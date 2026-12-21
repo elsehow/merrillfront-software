@@ -330,35 +330,57 @@ theorem die_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (pr
   rw [hd]
   generalize h.death died = d
   unfold dieWith
-  have hrules : h'.rules law d price exchange = h.rules law d price exchange := by
-    unfold rules factsAt successorsAt; rw [hb, hf]; rfl
-  have hpasses : h'.passes law d price exchange = h.passes law d price exchange := by
-    unfold passes successorsAt factsAt; rw [hb, hf]; rfl
+  have hrules : ∀ a, h'.rules law d price exchange (a.withCash c) = h.rules law d price exchange a := by
+    intro a; unfold rules factsAt successorsAt; rw [hb, hf]; rfl
+  have hsteps : ∀ x, h'.steps law d price exchange (x.withCash c) = h.steps law d price exchange x := by
+    intro x; unfold steps factsAt successorsAt; rw [hb, hf]; rfl
+  have hfirst : h'.firstPasses law d = h.firstPasses law d := by
+    unfold firstPasses passesWhere deemedBlock successorsAt factsAt; rw [hb, hf]; rfl
+  have hlast : h'.lastPasses law d = h.lastPasses law d := by
+    unfold lastPasses passesWhere deemedBlock successorsAt factsAt; rw [hb, hf]; rfl
   have hret : h'.retitling d = h.retitling d := by
     unfold retitling; rw [hb]; rfl
-  have free : ∀ p ∈ h.rules law d price exchange ++ h.passes law d price exchange, p.1.cashFree := by
-    intro p mem
-    rcases List.mem_append.mp mem with m | m
-    · exact cashFree_of_setsCost (h.rules_setsCost law d price exchange p.1 (List.mem_map_of_mem m))
-    · simp only [Household.passes, List.mem_flatMap, List.mem_map] at m
-      obtain ⟨_, -, _, -, rfl⟩ := m
-      trivial
-  have hpassing : h'.passing law d price exchange = h.passing law d price exchange := by
-    unfold passing; rw [hpasses, hret]
-  rw [hrules, hpasses, hpassing, hret, hb, hr, Books.book_withCash date c _ free]
-  cases Books.book date (h.rules law d price exchange ++ h.passes law d price exchange) h.books h.register with
+  have freePass : ∀ (keep : Account → ℕ → Bool), ∀ p ∈ h.passesWhere d keep, p.1.cashFree := by
+    intro keep p m
+    simp only [Household.passesWhere, List.mem_flatMap, List.mem_map] at m
+    obtain ⟨_, -, _, -, rfl⟩ := m
+    trivial
+  have freeFirst : ∀ p ∈ h.firstPasses law d, p.1.cashFree := freePass _
+  have freeLast : ∀ p ∈ h.lastPasses law d, p.1.cashFree := freePass _
+  rw [hfirst, hlast, hret, hb, hr, Books.book_withCash date c _ freeFirst]
+  cases Books.book date (h.firstPasses law d) h.books h.register with
   | none => exact Or.inl ⟨rfl, rfl⟩
   | some x =>
-    obtain ⟨passed, register⟩ := x
+    obtain ⟨a, r₁⟩ := x
     simp only [Option.map_some, Option.bind_some]
-    have free' : ∀ op ∈ [h.retitling d], op.cashFree := by
-      intro op mem; simp at mem; subst mem; trivial
-    rw [Books.run_withCash c _ free']
-    cases passed.run [h.retitling d] with
+    rw [hrules, Books.book_withCash date c _ (fun p m => cashFree_of_setsCost
+      (h.rules_setsCost law d price exchange a p.1 (List.mem_map_of_mem m)))]
+    cases Books.book date (h.rules law d price exchange a) a r₁ with
     | none => exact Or.inl ⟨rfl, rfl⟩
     | some y =>
-      obtain ⟨after, ch⟩ := y
-      exact Or.inr ⟨_, _, _, rfl, rfl, rfl, rfl, hf, hh, hp⟩
+      obtain ⟨b, r₂⟩ := y
+      simp only [Option.map_some, Option.bind_some]
+      rw [Books.book_withCash date c _ freeLast]
+      cases Books.book date (h.lastPasses law d) b r₂ with
+      | none => exact Or.inl ⟨rfl, rfl⟩
+      | some z =>
+        obtain ⟨c', r₃⟩ := z
+        simp only [Option.map_some, Option.bind_some]
+        rw [hsteps, Books.book_withCash date c _ (fun p m => cashFree_of_setsCost
+          (h.steps_setsCost law d price exchange c' p.1 (List.mem_map_of_mem m)))]
+        cases Books.book date (h.steps law d price exchange c') c' r₃ with
+        | none => exact Or.inl ⟨rfl, rfl⟩
+        | some w =>
+          obtain ⟨e, r₄⟩ := w
+          simp only [Option.map_some, Option.bind_some]
+          have free' : ∀ op ∈ [h.retitling d], op.cashFree := by
+            intro op mem; simp at mem; subst mem; trivial
+          rw [Books.run_withCash c _ free']
+          cases e.run [h.retitling d] with
+          | none => exact Or.inl ⟨rfl, rfl⟩
+          | some y =>
+            obtain ⟨after, ch⟩ := y
+            exact Or.inr ⟨_, _, _, rfl, rfl, rfl, rfl, hf, hh, hp⟩
 
 theorem live_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ)
     (c : Account → ℕ) (h h' : Household Jurisdiction Person Account Security Wrapper Status Item Carry)

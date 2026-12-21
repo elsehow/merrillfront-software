@@ -23,7 +23,7 @@ What is proved, for every event, every treatment and every household
    immediately before it, or as it leaves them (`Household.factsAt`,
    `TaxTreatment.moment`): on a survivor's, which stay theirs
    (`TaxTreatment.atDeathOn`), and then on the dead person's as each block
-   passes (`TaxTreatment.valued`). Then the holdings pass. Every country does, whether or not it taxes the person:
+   passes at their cost. Then the holdings pass. Every country does, whether or not it taxes the person:
    whoever acquires the shares takes the cost the rule gives, and a country
    taxes nothing of the record of someone it does not tax
    (`TaxTreatment.taxedOf`).
@@ -54,7 +54,7 @@ def live (h : Household Jurisdiction Person Account Security Wrapper Status Item
 /-- **What a life event does, for every treatment.** At a death, every
 country applies its own rule to the shares it counts as the dead person's,
 reading the facts at its legal moment of the death (`rules`, `factsAt`), and
-then the shares and the holdings pass (`passing`); any other event runs
+the shares pass, each country steps up, and the holdings pass (`die_ops`); any other event runs
 nothing on the books. The register records exactly the gains the history
 reports. Nothing else changes: the facts are as the event leaves them, and
 the heirs, every wrapper, and the losses and acquisitions to be matched are as
@@ -62,9 +62,12 @@ they were. -/
 theorem live_spec (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (e : LifeEvent Person Status) :
     let lived := h.live law quote exchange e
-    lived.2 = (if e.kind = .died then
-        (h.rules law (h.death e.person) (quote e.date) (exchange e.date)).map (·.1) ++
-          h.passing law (h.death e.person) (quote e.date) (exchange e.date) else []) ∧
+    (e.kind = .died → ∃ a c, lived.2 =
+        ((((h.firstPasses law (h.death e.person)).map (·.1) ++
+          (h.rules law (h.death e.person) (quote e.date) (exchange e.date) a).map (·.1)) ++
+          (h.lastPasses law (h.death e.person)).map (·.1)) ++
+          (h.steps law (h.death e.person) (quote e.date) (exchange e.date) c).map (·.1)) ++
+        [h.retitling (h.death e.person)]) ∧ (e.kind ≠ .died → lived.2 = []) ∧
       Books.Recorded h.books lived.1.books h.register lived.1.register lived.2 ∧
       lived.1.facts = e.apply h.facts ∧ lived.1.heirs = h.heirs ∧ lived.1.plan = h.plan ∧
       lived.1.books.holdings.wrapper = h.books.holdings.wrapper ∧
@@ -76,11 +79,11 @@ theorem live_spec (h : Household Jurisdiction Person Account Security Wrapper St
     have : lived = ({ after with facts := e.apply h.facts, spouse_other := e.apply_spouse_ne h.facts h.spouse_other },
         ops) := by simp [lived, live, died, is]
     rw [this]
-    exact ⟨by simpa [died] using h.die_ops law (quote e.date) (exchange e.date) e.date e.person is, recorded, rfl, heirs, forbidden,
+    exact ⟨fun _ => h.die_ops law (quote e.date) (exchange e.date) e.date e.person is, fun no => absurd died no, recorded, rfl, heirs, forbidden,
       wrapper, losses, acquisitions⟩
   · have : lived = ({ h with facts := e.apply h.facts, spouse_other := e.apply_spouse_ne h.facts h.spouse_other },
         []) := by simp [lived, live, died]
     rw [this]
-    exact ⟨by simp [died], Books.Recorded.of_run h.register rfl fun _ _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨fun yes => absurd yes died, fun _ => rfl, Books.Recorded.of_run h.register rfl fun _ _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end Merrillfront.Household

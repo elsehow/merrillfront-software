@@ -313,7 +313,10 @@ A death is one history on the books (`Household.die`), in three parts:
    are given their value at the day's quote, counted in the country's own
    currency (the value in cents, counted at the country's rate of the day, as
    a trade's proceeds are: `Outside.counted`), by a step-up or a deemed sale,
-   unless its rule carries the share over (`TaxTreatment.atDeath`). The rule
+   each amount worked out once for the key and set on whole records (a deemed
+   sale's value on the dead person's record under the key; a step-up's by the
+   law's one formula on the whole lot, `Passing.stepped`, divided among the
+   members whose shares are counted), unless its rule carries the share over (`TaxTreatment.atDeath`). The rule
    is told the status of the person who died and of their spouse for its
    purposes, if that spouse survives them and the share passes to them alone
    (`TaxTreatment.passing`): a share that passes by survivorship to another
@@ -321,18 +324,21 @@ A death is one history on the books (`Household.die`), in three parts:
    member's counted shares under one key are given their value at once, so
    under a pool the gain is the shares' value less their cost as s. 47(1)
    averages it.
-2. **The shares pass.** The dead person's shares of every block leave their
-   record with their cost and enter each successor's (`Books.pass`): in each
-   country, those its rule counts as the dead person's at the value it gives
-   them (`TaxTreatment.valued`, counted in the country's currency), the difference stepped up or realized, and
-   the rest at that cost. A deemed sale's gain is recorded on the day of the
-   death in the block's account. Taken out of a pool, shares take its
-   average cost, which taking them does not change (T4037: "Dispositions of
-   identical properties do not affect the ACB"), so where a rule reaches a
-   pool only in part, whoever acquires the shares it reaches takes them at
-   their value (ITA s. 70(5)(b)) and whoever acquires the others takes them
-   at their cost to the dead person immediately before the death, the pool's
-   average (s. 70(6)(d)(ii)), not the average of the two.
+2. **The shares pass, in this order** (`Household.dieWith`): first the blocks no
+   country deems sold, which leave the dead person's pool at its average cost
+   before the death (s. 70(6)(d)(ii)); then each country's deemed sales
+   (`TaxTreatment.atDeathOn`), on what is left of the dead person's record
+   under the key, which they now reach whole; then the blocks deemed sold,
+   which carry the cost just set (ITA s. 70(5)(b)); then each country's
+   step-ups (`TaxTreatment.steppedOn`), on the whole records of those who
+   acquired the shares, each lot's cost by the law's one formula
+   (`Passing.stepped`). The passing (`Books.pass`) values nothing: shares leave
+   the dead person's record with their cost and enter each successor's at it.
+   A deemed sale's gain is recorded on the day of the death in the account it
+   is realized in. Taken out of a pool, shares take its average cost (T4037:
+   "Dispositions of identical properties do not affect the ACB"). The order is
+   consistent where each block is deemed sold by every country that reaches it
+   or by none (`SoleDeemer`).
 3. **The holdings pass.** Every account comes to be held as its holding
    passes (`Books.Op.retitle`).
 

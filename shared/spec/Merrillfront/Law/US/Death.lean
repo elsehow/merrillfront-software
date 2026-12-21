@@ -170,18 +170,16 @@ def bought (holding : Holding Person) (shares cost : ℕ) : Option (Books Unit P
     (Date.mk 2000 1 1) (shares * Share.unit) 0 (fun _ => cost)).map (·.1)
 
 /-- `died`'s death, married to `spouse` if anyone, the property worth `price` a
-share: the US's rule at the death on a survivor's shares it counts as the
-decedent's, then the decedent's shares pass to `successors` at the value it
-gives them. Gives `owner`'s basis afterwards. -/
+share: the decedent's shares pass to `successors` at their cost, then the US's
+rule steps up the cost of what its heirs hold, the lot's one formula. Gives `owner`'s basis afterwards. -/
 def basisAfter (holding : Holding Person) (shares cost : ℕ) (died : Person) (spouse : Option Person)
     (successors : Ownership Person) (price : ℕ) (owner : Person) : Option ℕ :=
   let facts : Person → Facts Person Status := fun person =>
     ⟨person ≠ died, if person = died then spouse else none, usCitizenInUS⟩
   (bought holding shares cost).bind fun b =>
-    (b.run ((rules.atDeathOn b () facts died (fun _ => successors) (fun _ => price * Share.unit) id
-        ((FinEnum.toList Person).filter (· ≠ died))).map (·.1) ++
-      [.pass () 0 died successors fun _ => rules.valued b () facts died (fun _ => successors) (fun _ => price * Share.unit) id () 0])).map
-      fun (after, _) => ((after.records () owner).get (.lot () 0)).elim 0 (·.basis)
+    (b.run [.pass () 0 died successors fun _ => none]).bind fun (mid, _) =>
+      (mid.run ((rules.steppedOn b mid () facts died (fun _ => successors) (fun _ => price * Share.unit) id).map (·.1))).map
+        fun (after, _) => ((after.records () owner).get (.lot () 0)).elim 0 (·.basis)
 
 /-- IRS Pub. 551 (Rev. December 2025), "Inherited Property", "Property Held by
 Surviving Tenant", Example: John and Jim hold business property as joint

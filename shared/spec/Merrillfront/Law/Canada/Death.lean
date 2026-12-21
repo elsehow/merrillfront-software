@@ -175,13 +175,14 @@ def held (share : ℕ) : Option (Books Unit Person Unit Asset Wrapper) :=
     .acquire () .land (Date.mk 2000 1 1) Share.unit 0 (fun _ => 300_000_00)]).map (·.1)
 
 /-- The death, with no spouse, the share worth `shareValue` and the land
-$410,000: each block passes to the heir at the value Canada's rule gives it.
+$410,000: Canada's rule deems each block sold, then each passes to the heir at that value.
 Gives what the taxpayer realized and the heir's cost of the land. -/
 def dies (share shareValue : ℕ) : Option (ℤ × Option Lot) :=
   (held share).bind fun b =>
     let price : Asset → ℕ := fun | .share => shareValue * Share.unit | .land => 410_000_00 * Share.unit
-    (b.run ([0, 1].map fun slot => .pass () slot .taxpayer (.sole .heir) fun _ =>
-      rules.valued b () (fun _ => ⟨true, none, nonCitizenInCanada⟩) .taxpayer (fun _ => .sole .heir) price id () slot)).map
+    (b.run ((rules.atDeathOn b () (fun _ => ⟨true, none, nonCitizenInCanada⟩) .taxpayer (fun _ => .sole .heir) price id
+        (FinEnum.toList Person)).map (·.1) ++
+      [0, 1].map fun slot => .pass () slot .taxpayer (.sole .heir) fun _ => none)).map
       fun (after, changes) => ((changes () .taxpayer).gain, (after.records () .heir).get (.pool .land))
 
 /-- S6-F4-C1, Example 1, Step 4: the share and the vacant land are deemed

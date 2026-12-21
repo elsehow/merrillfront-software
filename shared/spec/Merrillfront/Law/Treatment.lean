@@ -284,6 +284,54 @@ theorem counted_le [Fintype Person] (shares count : Ownership Person) (died memb
       · exact Ownership.amountOf_filter_ne died member other shares.owners
     · exact Nat.zero_le _
 
+/-- **The law's step of a lot's cost toward its value**, one rounding for the step: a lot of `whole`
+shares, `counted` of them the dead owner's by the country's count, costing `basis` in all and worth
+`value` in all, costs after the death the cost moved toward the value by the counted fraction,
+`basis + counted/whole × (value - basis)` rounded to the nearest cent, or less the same if the value is
+below the cost; the value itself when the whole lot is counted (IRC §1014(a), (b)(9); §2040(b)). -/
+def stepped (basis value counted whole : ℕ) : ℕ :=
+  if whole ≤ counted then value
+  else if basis ≤ value then basis + nearest ((value - basis) * counted) whole
+  else basis - nearest ((basis - value) * counted) whole
+
+/-- **A lot counted whole is stepped to its value.** -/
+theorem stepped_whole (basis value whole : ℕ) : stepped basis value whole whole = value := by
+  simp [stepped]
+
+/-- **A lot of which none is counted keeps its cost.** -/
+theorem stepped_none (basis value whole : ℕ) (pos : 0 < whole) : stepped basis value 0 whole = basis := by
+  have : nearest 0 whole = 0 := by simp [nearest]
+  by_cases le : basis ≤ value <;> simp [stepped, Nat.pos_iff_ne_zero.mp pos, le, this]
+
+omit [DecidableEq Person] in
+/-- Those of `w`'s weights that are not nothing, as the owners of an amount to divide, if there are any. -/
+def weighing [FinEnum Person] (w : Person → ℕ) : Option (Ownership Person) :=
+  if positive : 0 < ((FinEnum.toList Person).map w).sum then
+    some ⟨((FinEnum.toList Person).filter fun p => decide (0 < w p)).map fun p => (p, w p),
+      by
+        have same : (((FinEnum.toList Person).filter fun p => decide (0 < w p)).map fun p => (p, w p)).map (·.1)
+            = (FinEnum.toList Person).filter fun p => decide (0 < w p) := by
+          simp [List.map_map, Function.comp_def]
+        rw [same]
+        exact FinEnum.nodup_toList.filter _,
+      by
+        have key : ∀ l : List Person, ((l.filter fun p => decide (0 < w p)).map w).sum = (l.map w).sum := by
+          intro l
+          induction l with
+          | nil => rfl
+          | cons x rest ih =>
+            by_cases pos : 0 < w x
+            · simp [pos, ih]
+            · have zero : w x = 0 := by omega
+              simp [zero, ih]
+        have e : (((FinEnum.toList Person).filter fun p => decide (0 < w p)).map fun p => (p, w p)).map (·.2)
+            = ((FinEnum.toList Person).filter fun p => decide (0 < w p)).map w := by
+          simp [List.map_map, Function.comp_def]
+        have this : ((((FinEnum.toList Person).filter fun p => decide (0 < w p)).map fun p => (p, w p)).map (·.2)).sum
+            = ((FinEnum.toList Person).map w).sum := by rw [e, key]
+        rw [this]; exact positive⟩
+  else none
+
 variable {Jurisdiction Account Security : Type}
 
 /-- The operation that gives `shares` of `member`'s under `key`, in country
@@ -348,84 +396,96 @@ def reached (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Juris
 
 variable [FinEnum Person] [FinEnum Account]
 
-/-- **What `t`, country `j`'s law, gives `died`'s shares of the block in slot
-`slot` of `account` as they pass to `successors`**, reading `facts` as they
-stand at its legal moment (`moment`): the shares of theirs it reaches
-(`reached`) go at their value at `price` a share, stepped up or deemed sold,
-and the rest at their cost (`Books.pass`). Taken out of a pool, shares take
-its average cost, which taking them does not change (s. 47(1)); so where a
-rule reaches a pool only in part, whoever acquires the shares it reaches
-takes them at their value (ITA s. 70(5)(b); IRC §1014(a)), and whoever
-acquires the others takes them at the cost they had to the dead owner, the
-pool's average before the death (s. 70(6)(d)(ii): "its adjusted cost base
-to the taxpayer immediately before the death").
-
-The shares' value is counted in country `j`'s currency: `count` is how `j` counts cents of the
-household's cash on the day (the way it counts a trade's proceeds), applied to the value rounded to
-cents. -/
-def valued (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
+/-- The shares of the lot under `key` that `member` acquires by the death, as the country counts them: their own
+shares it counts as the dead owner's, and their part of the dead owner's counted shares of each block, as the
+block's account passes them (`successors`). -/
+def acquired (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
     (j : Jurisdiction) (facts : Person → Facts Person Status) (died : Person)
-    (successors : Account → Ownership Person) (price : Security → ℕ) (count : ℕ → ℕ) (account : Account) (slot : ℕ) :
-    Option Valued :=
-  ((b.holdings.lots account)[slot]?).join.bind fun block =>
-    let rule := t.passing facts died successors account
-    let part := fun weigh =>
-      t.reached b j facts died successors rule died (b.keyOf account slot block.security j) weigh account slot block
-    rule.valued (part fun _ => 1) (count (Share.cents (part price)))
+    (successors : Account → Ownership Person) (key : Key Account Security) (member : Person) : ℕ :=
+  b.holdings.sum fun account slot block =>
+    (if member = died then 0 else t.reached b j facts died successors .stepUp member key (fun _ => 1) account slot block) +
+      (successors account).partOf (t.reached b j facts died successors .stepUp died key (fun _ => 1) account slot block) member
 
-omit [FinEnum Person] [FinEnum Account] in
-/-- **At par `valued` is the valuation at one price**: counting the value as it is, in cents. -/
-theorem valued_id (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
+/-- **The cost `member`'s whole record under `key` has after the step-up at `died`'s death** in country `j`,
+whose law is `t`, the shares having passed (`mid` the books after they did; `b` the books before). The lot's (or
+pool's) cost after is the law's one formula on the whole of it (`Passing.stepped`): the cost of every
+member's record under the key in `mid`, the value of all its shares at `price` a share counted in `j`'s
+currency by `count` (rounded once), and the fraction of its shares the country counts as the dead owner's.
+The step, a rise or a fall, is divided among those who acquire counted shares, in proportion to the shares
+they acquire (`acquired`, `Ownership.partOf`, which adds up to the whole step), and each takes their own cost
+less or plus their part: so the records after add up to the formula exactly, and a member who acquires no
+counted share keeps their cost. -/
+def stepCost (t : TaxTreatment year Person Wrapper Status Rates) (b mid : Books Jurisdiction Person Account Security Wrapper)
     (j : Jurisdiction) (facts : Person → Facts Person Status) (died : Person)
-    (successors : Account → Ownership Person) (price : Security → ℕ) (account : Account) (slot : ℕ) :
-    t.valued b j facts died successors price id account slot =
-      ((b.holdings.lots account)[slot]?).join.bind fun block =>
-        let rule := t.passing facts died successors account
-        let part := fun weigh =>
-          t.reached b j facts died successors rule died (b.keyOf account slot block.security j) weigh account slot block
-        rule.valued (part fun _ => 1) (Share.cents (part price)) := rfl
+    (successors : Account → Ownership Person) (price : Security → ℕ) (count : ℕ → ℕ) (member : Person)
+    (key : Key Account Security) : ℕ :=
+  let counted := fun p => b.holdings.sum (t.reached b j facts died successors .stepUp p key fun _ => 1)
+  let whole := b.holdings.sum fun account slot block =>
+    if b.keyOf account slot block.security j = key then block.shares else 0
+  let value := count (Share.cents (b.holdings.sum fun account slot block =>
+    if b.keyOf account slot block.security j = key then block.shares * price block.security else 0))
+  let cost := fun p => ((mid.records j p).get key).elim 0 (·.basis)
+  let before := ((FinEnum.toList Person).map cost).sum
+  let after := Passing.stepped before value (((FinEnum.toList Person).map counted).sum) whole
+  let part := fun amount => ((Passing.weighing (t.acquired b j facts died successors key)).elim 0 (·.partOf amount member))
+  if before ≤ after then cost member + part (after - before) else cost member - part (before - after)
 
-/-- **What `t`, country `j`'s law, does on the books at `died`'s death to the
-shares that stay**, reading `facts` as they stand at its legal moment
-(`moment`): those of each member in `staying` that it counts as the dead
-owner's. At a death these are a survivor's, as §2040(b) counts one-half of
-spouses' joint interest whatever each furnished, the dead owner's own being
-given their value as they pass (`valued`); at a departure, the departing
-person's own, which stay theirs (s. 128.1(4)(c)). For each such member, each
-key of their record, and each rule that gives shares their value, the shares
-it reaches (`reached`) are given their value at `price` a share, in one
-step-up or deemed sale, paired with the account it is realized in: the first
-that holds some of them. A carryover does nothing. Under a pool every block
-of the security is given its value at once, so the gain is the shares' value
-less their cost as s. 47(1) averages it; rebasing block by block would mix one
-block's value into the cost of the next. The value is counted in country `j`'s currency (`count`, as
-in `valued`). -/
+/-- **What `t`, country `j`'s law, does on the books at `died`'s death to the shares it deems sold**, reading
+`facts` as they stand at its legal moment (`moment`): for each member in `staying` and each key of their
+record, the shares of theirs it counts as the dead owner's and deems sold (`reached`) are given their
+value, once for the key (under a pool every block of the security at once, so the gain is the shares' value
+less their cost as s. 47(1) averages it), paired with the account it is realized in: the first that holds
+some of them. Whoever acquires them takes that value as their cost (ITA s. 70(5)(b)). The value is counted
+in country `j`'s currency (`count`). A rule that steps up or carries over does nothing here. -/
 def atDeathOn (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
     (j : Jurisdiction) (facts : Person → Facts Person Status) (died : Person)
     (successors : Account → Ownership Person) (price : Security → ℕ) (count : ℕ → ℕ) (staying : List Person) :
     List (Books.Op Jurisdiction Person Account Security × Account) :=
   staying.flatMap fun member =>
     ((b.records j member).entries.map (·.1)).flatMap fun key =>
-      [Passing.stepUp, .deemSale].filterMap fun rule =>
+      [Passing.deemSale].filterMap fun rule =>
         let part := t.reached b j facts died successors rule member key
         ((FinEnum.toList Account).find? fun account =>
             0 < Holdings.slotsSum (part (fun _ => 1) account) 0 (b.holdings.lots account)).bind fun account =>
-          (rule.op j member key (b.holdings.sum (part fun _ => 1)) (count (Share.cents (b.holdings.sum (part price))))).map (·, account)
+          (rule.op j member key (b.holdings.sum (part fun _ => 1))
+            (count (Share.cents (b.holdings.sum (part price))))).map (·, account)
 
-omit [FinEnum Person] in
-/-- **At par `atDeathOn` is the rule at one price**: the value counted as it is, in cents. -/
-theorem atDeathOn_id (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
+/-- **What `t`, country `j`'s law, does on the books after `died`'s shares have passed (`mid`) to the shares
+it steps up**: the whole record of each member who acquires counted shares, under each key it holds, is
+given the cost `stepCost` says. -/
+def steppedOn (t : TaxTreatment year Person Wrapper Status Rates) (b mid : Books Jurisdiction Person Account Security Wrapper)
     (j : Jurisdiction) (facts : Person → Facts Person Status) (died : Person)
-    (successors : Account → Ownership Person) (price : Security → ℕ) (staying : List Person) :
-    t.atDeathOn b j facts died successors price id staying =
-      staying.flatMap fun member =>
-        ((b.records j member).entries.map (·.1)).flatMap fun key =>
-          [Passing.stepUp, .deemSale].filterMap fun rule =>
-            let part := t.reached b j facts died successors rule member key
-            ((FinEnum.toList Account).find? fun account =>
-                0 < Holdings.slotsSum (part (fun _ => 1) account) 0 (b.holdings.lots account)).bind fun account =>
-              (rule.op j member key (b.holdings.sum (part fun _ => 1)) (Share.cents (b.holdings.sum (part price)))).map (·, account) :=
-  rfl
+    (successors : Account → Ownership Person) (price : Security → ℕ) (count : ℕ → ℕ) :
+    List (Books.Op Jurisdiction Person Account Security × Account) :=
+  (FinEnum.toList Person).flatMap fun member =>
+    ((mid.records j member).entries.map (·.1)).flatMap fun key =>
+      if 0 < t.acquired b j facts died successors key member ∧ 0 < (mid.records j member).sharesAt key then
+        match (FinEnum.toList Account).find? fun account =>
+            0 < Holdings.slotsSum (fun slot block => if b.keyOf account slot block.security j = key then block.shares else 0)
+              0 (b.holdings.lots account) with
+        | some account => [(Books.Op.stepUp j member key ((mid.records j member).sharesAt key)
+            (t.stepCost b mid j facts died successors price count member key), account)]
+        | none => []
+      else []
+
+/-- **The step-ups are never refused**: each gives a member's whole record under a key it holds the cost
+`stepCost` says. -/
+theorem steppedOn_setsCost (t : TaxTreatment year Person Wrapper Status Rates) (b mid : Books Jurisdiction Person Account Security Wrapper)
+    (j : Jurisdiction) (facts : Person → Facts Person Status) (died : Person)
+    (successors : Account → Ownership Person) (price : Security → ℕ) (count : ℕ → ℕ) :
+    ∀ x ∈ t.steppedOn b mid j facts died successors price count,
+      x.1.SetsCost fun j member => (mid.records j member).sharesAt := by
+  intro x mem
+  simp only [steppedOn, List.mem_flatMap] at mem
+  obtain ⟨member, -, key, -, mem⟩ := mem
+  split at mem
+  · rename_i ok
+    split at mem
+    · simp only [List.mem_singleton] at mem
+      subst mem
+      exact ⟨ok.2, le_rfl⟩
+    · simp at mem
+  · simp at mem
 
 /-- **A country's rule at a death is never refused.** Each of its step-ups and
 deemed sales gives some shares their value, and never more than the member

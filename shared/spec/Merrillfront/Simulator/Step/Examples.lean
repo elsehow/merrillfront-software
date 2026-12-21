@@ -371,13 +371,14 @@ example : ((now 3).books.records .canada .ben).get (.lot .tfsa 0) ≠ some ⟨10
 
 /-- February: checking's $3,000 pays the essentials in full, and the $500 of
 flexible spending is left unpaid. At Ada's death the US counts half the
-brokerage's 10 shares as hers: her 2.5 and 2.5 of Ben's 7.5 take their value, $100
-stepped up. Canada rolls her shares over at their $250 cost and realizes
+brokerage's 10 shares as hers: her 2.5 pass to Ben at their $250 cost, and the
+lot's cost is stepped up by $100 on Ben's record, the heir's. Canada rolls her shares over at their $250 cost and realizes
 nothing. Ben then holds
 every share and every account alone: his US basis of the block is his
 remaining $750 with $50 stepped up, and her $300. -/
 example : (report 3).essentials = ⟨3_000_00, 0⟩ ∧ (report 3).flexible = ⟨0, 500_00⟩ ∧
-    (report 3).changes .us .ada = { stepped := 50_00, entered := 0, left := 300_00 } ∧
+    (report 3).changes .us .ada = { left := 250_00 } ∧
+    (report 3).changes .us .ben = { stepped := 100_00, entered := 250_00 } ∧
     (report 3).changes .canada .ada = { left := 250_00 } ∧
     ((now 4).books.records .us .ben).get (.lot .brokerage 0) = some ⟨10 * Share.unit, 1_100_00, by decide⟩ := by
   decide

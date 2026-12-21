@@ -11,28 +11,31 @@ and the heirs, which are the household's (`Household.death`). It runs on the
 household's books, as one history, and is never refused
 (`Household.die`):
 
-1. **Each country's rule on the shares that stay**, under its treatment
-   (`TaxTreatment.atDeathOn`): in every account the country does not
-   shelter, a survivor's shares it counts as the dead person's
-   (`TaxTreatment.counts`), as §2040(b) counts one-half of spouses' joint
-   interest, are given their value, key by key, by a step-up or a deemed
-   sale, unless its rule carries the share over (`TaxTreatment.atDeath`). The
-   rule reads the facts at the country's legal moment of the death
-   (`factsAt`): the status of the person who died, and of the spouse who
-   survives them for its purposes, if the share passes to that spouse alone
-   (`TaxTreatment.passing`).
+1. **Each country's rule on the shares it counts as the dead person's**
+   (`TaxTreatment.atDeathOn`): in every account the country does not shelter,
+   the shares it counts as the dead person's (`TaxTreatment.counts`), as
+   §2040(b) counts one-half of spouses' joint interest, are given their value
+   by a step-up or a deemed sale, unless its rule carries the share over
+   (`TaxTreatment.atDeath`). Each amount is worked out once for the key, in the
+   country's currency: a deemed sale values the dead person's counted shares of
+   a pool at once, and sets that value as the cost of the whole of their
+   record under it; a step-up gives the lot the cost the law's formula gives
+   the whole of it (`Passing.stepped`), divided among the members whose shares
+   are counted (`TaxTreatment.stepCost`). The rule reads the facts at the
+   country's legal moment of the death (`factsAt`): the status of the person
+   who died, and of the spouse who survives them for its purposes, if the share
+   passes to that spouse alone (`TaxTreatment.passing`).
 2. **The shares pass.** The dead person's shares of each block pass to
    whoever takes their share of its account (`Books.pass`, by
    `Death.successorsOf`): the surviving joint owners alike, by survivorship,
    if it was held jointly, and otherwise the surviving spouse, or else the
    heirs in their shares. In each country they leave the dead person's record
-   at their cost, and go at the value its rule gives those it counts as the
-   dead person's (`TaxTreatment.valued`) and at that cost for the rest. So
-   where a rule reaches a pool only in part, whoever acquires the shares it
+   at their cost and enter the successors' at that cost, which the rule has
+   already made the value it gives them: whoever acquires shares a rule
    reaches takes them at their value (ITA s. 70(5)(b)) and whoever acquires
    the others takes them at their cost to the dead person, the pool's average
    (s. 70(6)(d)(ii)). A deemed sale's gain is recorded on the day of the
-   death, in the block's account.
+   death, in the account it is realized in.
 3. **The holdings pass.** Each account comes to be held as `Death.passHolding`
    says: the ownership passes as `Ownership.passTo` passes it, and a joint
    holding stays joint while two owners or more are left.
@@ -48,7 +51,7 @@ household:
    (`Death.passHolding_share`).
 3. **A death is never refused** (`Household.die_isSome`): no country counts
    an owner more shares than they hold (`Household.rules_setsCost`), and
-   passing realizes nothing for anyone but the dead person
+   passing realizes nothing for anyone
    (`Household.run_passing`).
 4. **A death runs on the books as one history, recorded** (`Household.die_spec`):
    it deposits, withdraws and receives nothing, so each country's books
@@ -257,52 +260,83 @@ def successorsAt (h : Household Jurisdiction Person Account Security Wrapper Sta
     Account → Ownership Person :=
   fun account => d.successorsOf (h.books.holdings.holding account)
 
-/-- **Each block's passing at `d`**, under each country's law, each lot of a
-security valued at `price` a share, each country counting the value in its own currency (`exchange`, as a trade's proceeds are), paired with its account: the dead
-person's shares of the block pass to whoever takes their share of its account,
-and each country first gives those its rule reaches their value
-(`TaxTreatment.valued`), reading the facts at its legal moment of the death.
-A deemed sale's gain is realized in the block's account. -/
-def passes (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (price : Security → ℕ) (exchange : Jurisdiction → ℕ → ℕ) :
+/-- Whether some country deems the dead person's shares of the block in slot `slot` of `account` sold
+(`TaxTreatment.reached` by a deemed sale), reading the facts at its legal moment of the death. -/
+def deemedBlock (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (account : Account) (slot : ℕ) : Bool :=
+  (FinEnum.toList Jurisdiction).any fun j =>
+    match (h.books.holdings.lots account)[slot]? with
+    | some (some block) =>
+      decide (0 < (law j).reached h.books j (h.factsAt d.died (law j).moment) d.died (h.successorsAt d) .deemSale d.died
+        (h.books.keyOf account slot block.security j) (fun _ => 1) account slot block)
+    | _ => false
+
+/-- **The condition the order of a death's script needs**: no country but `deemer` ever deems a share sold,
+whatever the status of the person who died or of their spouse. Then a block is deemed sold by every
+country that reaches it or by none, so the blocks no country deems sold pass before the deemed sale and
+the others after it, and no deemed sale is blended with a block that rolls over. -/
+def SoleDeemer (law : Laws Jurisdiction Person Wrapper Status Rates year) (deemer : Jurisdiction) : Prop :=
+  ∀ j, j ≠ deemer → ∀ died spouse, (law j).atDeath died spouse ≠ .deemSale
+
+/-- **The passing of the blocks `keep` says**, paired with their accounts: the dead person's shares of the
+block pass to whoever takes their share of its account, at their cost. Nothing is valued here: what each
+country's rule gives the shares it counts is set on the records before (a deemed sale) or after (a step-up). -/
+def passesWhere (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (d : Death Person)
+    (keep : Account → ℕ → Bool) : List (Books.Op Jurisdiction Person Account Security × Account) :=
+  (FinEnum.toList Account).flatMap fun account =>
+    ((List.range (h.books.holdings.lots account).length).filter (keep account)).map fun slot =>
+      (.pass account slot d.died (h.successorsAt d account) fun _ => none, account)
+
+/-- **The blocks no country deems sold pass first**: they leave the dead person's pool at its average cost
+before the death, the law's figure for them (ITA s. 70(6)(d)(ii)), before any deemed sale can blend theirs
+with the value of the rest. -/
+def firstPasses (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) :
     List (Books.Op Jurisdiction Person Account Security × Account) :=
-  (FinEnum.toList Account).flatMap fun account => (List.range (h.books.holdings.lots account).length).map fun slot =>
-    (.pass account slot d.died (h.successorsAt d account) fun j =>
-      (law j).valued h.books j (h.factsAt d.died (law j).moment) d.died (h.successorsAt d) price (exchange j) account slot,
-     account)
+  h.passesWhere d fun account slot => !h.deemedBlock law d account slot
+
+/-- **The blocks some country deems sold pass after the deemed sale**, carrying the cost it set. -/
+def lastPasses (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) :
+    List (Books.Op Jurisdiction Person Account Security × Account) :=
+  h.passesWhere d fun account slot => h.deemedBlock law d account slot
 
 /-- Every account comes to be held as its holding passes at `d`. -/
 def retitling (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (d : Death Person) :
     Books.Op Jurisdiction Person Account Security :=
   .retitle fun account => d.passHolding (h.books.holdings.holding account)
 
-/-- Each block's passing at `d`, then each account's. -/
-def passing (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (price : Security → ℕ) (exchange : Jurisdiction → ℕ → ℕ) :
-    List (Books.Op Jurisdiction Person Account Security) :=
-  (h.passes law d price exchange).map (·.1) ++ [h.retitling d]
-
-/-- **Each country's rule at `d`**, under its law, each lot of a security
-valued at `price` a share, counted by each country in its own currency (`exchange j`): what `TaxTreatment.atDeathOn` does, reading the
-facts at the country's legal moment of the death, with the account each gain
-is realized in. Every country applies its rule, whether or not it taxes the
-person who died: whoever acquires their shares takes the cost the rule gives
-(ITA s. 70(5)(b); IRC §1014(a)), and a country taxes nothing of the record of
-someone it does not tax (`TaxTreatment.taxedOf`). -/
+/-- **Each country's deemed sales at `d`**, under its law, on the books `a` after the shares no country deems
+sold have passed, each lot of a security valued at `price` a share, counted by each country in its own
+currency (`exchange j`): what `TaxTreatment.atDeathOn` does, reading the facts at the country's legal
+moment of the death, with the account each gain is realized in. Every country applies its rule, whether or
+not it taxes the person who died: whoever acquires their shares takes the cost the rule gives
+(ITA s. 70(5)(b)), and a country taxes nothing of the record of someone it does not tax
+(`TaxTreatment.taxedOf`). -/
 def rules (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (price : Security → ℕ) (exchange : Jurisdiction → ℕ → ℕ) :
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (price : Security → ℕ)
+    (exchange : Jurisdiction → ℕ → ℕ) (a : Books Jurisdiction Person Account Security Wrapper) :
     List (Books.Op Jurisdiction Person Account Security × Account) :=
   (FinEnum.toList Jurisdiction).flatMap fun j =>
-    (law j).atDeathOn h.books j (h.factsAt d.died (law j).moment) d.died (h.successorsAt d) price (exchange j)
-      ((FinEnum.toList Person).filter (· ≠ d.died))
+    (law j).atDeathOn a j (h.factsAt d.died (law j).moment) d.died (h.successorsAt d) price (exchange j)
+      (FinEnum.toList Person)
+
+/-- **Each country's step-ups at `d`**, on the books `c` after every block has passed: the whole record of
+each member who acquires shares the country counts as the dead person's is given the cost the law's one
+formula gives the lot (`TaxTreatment.stepCost`). -/
+def steps (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (price : Security → ℕ)
+    (exchange : Jurisdiction → ℕ → ℕ) (c : Books Jurisdiction Person Account Security Wrapper) :
+    List (Books.Op Jurisdiction Person Account Security × Account) :=
+  (FinEnum.toList Jurisdiction).flatMap fun j =>
+    (law j).steppedOn h.books c j (h.factsAt d.died (law j).moment) d.died (h.successorsAt d) price (exchange j)
 
 omit [FinEnum Jurisdiction] [FinEnum Person] in
-/-- Passing the blocks is never refused, and realizes nothing for anyone but
-the person who died. -/
-theorem run_passes (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (price : Security → ℕ) (exchange : Jurisdiction → ℕ → ℕ)
-    (b : Books Jurisdiction Person Account Security Wrapper) :
-    ∃ after changes, b.run ((h.passes law d price exchange).map (·.1)) = some (after, changes) ∧
+/-- Passing the blocks `keep` says is never refused, and realizes nothing for anyone but the person who
+died. -/
+theorem run_passes (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (d : Death Person)
+    (keep : Account → ℕ → Bool) (b : Books Jurisdiction Person Account Security Wrapper) :
+    ∃ after changes, b.run ((h.passesWhere d keep).map (·.1)) = some (after, changes) ∧
       ∀ j member, member ≠ d.died → (changes j member).gain = 0 := by
   have each : ∀ (ops : List (Books.Op Jurisdiction Person Account Security)),
       (∀ op ∈ ops, ∃ account slot successors valued, op = .pass account slot d.died successors valued) →
@@ -324,49 +358,52 @@ theorem run_passes (h : Household Jurisdiction Person Account Security Wrapper S
         · rfl
       simp [this, none j member other]
   exact each _ (fun op mem => by
-    simp only [Household.passes, List.mem_map, List.mem_flatMap] at mem
+    simp only [Household.passesWhere, List.mem_map, List.mem_flatMap] at mem
     obtain ⟨_, ⟨_, -, _, -, rfl⟩, rfl⟩ := mem
     exact ⟨_, _, _, _, rfl⟩) b
 
-omit [FinEnum Jurisdiction] [FinEnum Person] in
-/-- Passing the shares and the holdings is never refused, realizes nothing
-for anyone but the person who died, and leaves each account held as its
-holding passes. -/
-theorem run_passing (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (price : Security → ℕ) (exchange : Jurisdiction → ℕ → ℕ)
-    (b : Books Jurisdiction Person Account Security Wrapper) :
-    ∃ after changes, b.run (h.passing law d price exchange) = some (after, changes) ∧
-      (∀ j member, member ≠ d.died → (changes j member).gain = 0) ∧
-      after.holdings.holding = fun account => d.passHolding (h.books.holdings.holding account) := by
-  obtain ⟨after, changes, ran, none⟩ := h.run_passes law d price exchange b
-  exact ⟨after.retitle fun account => d.passHolding (h.books.holdings.holding account), changes + (0 + 0),
-    by simp [passing, retitling, Books.run_append, ran, Books.run, Books.step],
-    fun j member other => by simp [none j member other], rfl⟩
-
 omit [DecidableEq Jurisdiction] in
-/-- Each country's rule gives some shares their value, never more than the
-member holds (`TaxTreatment.atDeathOn_setsCost`). -/
+/-- Each country's deemed sales give some shares their value, never more than the member holds
+(`TaxTreatment.atDeathOn_setsCost`), on whatever books they are made on. -/
 theorem rules_setsCost (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (price : Security → ℕ) (exchange : Jurisdiction → ℕ → ℕ) :
-    ∀ op ∈ (h.rules law d price exchange).map (·.1), op.SetsCost fun j member => (h.books.records j member).sharesAt := by
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (price : Security → ℕ)
+    (exchange : Jurisdiction → ℕ → ℕ) (a : Books Jurisdiction Person Account Security Wrapper) :
+    ∀ op ∈ (h.rules law d price exchange a).map (·.1), op.SetsCost fun j member => (a.records j member).sharesAt := by
   intro op mem
   simp only [rules, List.map_flatMap, List.mem_flatMap, List.mem_map] at mem
   obtain ⟨j, -, x, found, rfl⟩ := mem
   exact TaxTreatment.atDeathOn_setsCost _ _ _ _ _ _ _ _ _ x found
 
-/-- **A resolved death on `date`**, under each country's law for the date's
-tax year, each lot of a security valued at `price` a share, counted by country `j` as `exchange j` counts cents. Each
-country's rule runs on the books on the shares that stay, then each block
-passes, the dead person's shares at the value each country's rule gives them
-or at their cost, each deemed sale's gain recorded on `date` in the account
-it is realized in (`Books.book`), then the holdings pass. -/
+omit [DecidableEq Jurisdiction] in
+/-- Each country's step-ups give a whole record the cost the law's formula gives it
+(`TaxTreatment.steppedOn_setsCost`). -/
+theorem steps_setsCost (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (price : Security → ℕ)
+    (exchange : Jurisdiction → ℕ → ℕ) (c : Books Jurisdiction Person Account Security Wrapper) :
+    ∀ op ∈ (h.steps law d price exchange c).map (·.1), op.SetsCost fun j member => (c.records j member).sharesAt := by
+  intro op mem
+  simp only [steps, List.map_flatMap, List.mem_flatMap, List.mem_map] at mem
+  obtain ⟨j, -, x, found, rfl⟩ := mem
+  exact TaxTreatment.steppedOn_setsCost _ _ _ _ _ _ _ _ _ x found
+
+/-- **A resolved death on `date`**, under each country's law for the date's tax year, each lot of a security
+valued at `price` a share, counted by country `j` as `exchange j` counts cents. The blocks no country deems
+sold pass first, at the dead person's cost; then each country's deemed sales, on what is left of the dead
+person's records, which they now reach whole; then the blocks they deem sold, carrying the cost just set;
+then each country's step-ups, on the whole records of those who acquired the shares; each gain recorded on
+`date` in the account it is realized in (`Books.book`); then the holdings pass. -/
 def dieWith (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (price : Security → ℕ) (exchange : Jurisdiction → ℕ → ℕ) (date : Date) (d : Death Person) :
     Option (Household Jurisdiction Person Account Security Wrapper Status Item Carry ×
       List (Books.Op Jurisdiction Person Account Security)) :=
-  (Books.book date (h.rules law d price exchange ++ h.passes law d price exchange) h.books h.register).bind fun (passed, register) =>
-    (passed.run [h.retitling d]).map fun (after, _) =>
-      ({ h with books := after, register }, (h.rules law d price exchange).map (·.1) ++ h.passing law d price exchange)
+  (Books.book date (h.firstPasses law d) h.books h.register).bind fun (a, r₁) =>
+  (Books.book date (h.rules law d price exchange a) a r₁).bind fun (b, r₂) =>
+  (Books.book date (h.lastPasses law d) b r₂).bind fun (c, r₃) =>
+  (Books.book date (h.steps law d price exchange c) c r₃).bind fun (e, r₄) =>
+    (e.run [h.retitling d]).map fun (after, _) =>
+      ({ h with books := after, register := r₄ },
+        ((((h.firstPasses law d).map (·.1) ++ (h.rules law d price exchange a).map (·.1)) ++
+          (h.lastPasses law d).map (·.1)) ++ (h.steps law d price exchange c).map (·.1)) ++ [h.retitling d])
 
 /-- The default succession uses the spouse and heirs read from the
 household (`survivor`, `heirsOf`). -/
@@ -381,8 +418,8 @@ from the household before it, and the register records exactly the gains it
 reports each member realizing (`Books.Recorded`), each deemed sale's on the
 day of the death. It deposits, withdraws and receives nothing, so each
 country's books balance by what it stepped up and realized
-(`Books.run_balances`). Afterwards each account is held as its holding passes
-(`Death.passHolding`), so the dead person owns no part of it and everyone
+(`Books.run_balances`). Afterwards each account is held as its holding
+passes (`Death.passHolding`), so the dead person owns no part of it and everyone
 else's share is theirs plus their part of the dead person's
 (`Death.passHolding_died`, `Death.passHolding_share`). The facts (which only
 the life event changes, `Household.live`), the heirs, the plan and every
@@ -398,24 +435,32 @@ theorem dieWith_spec (h : Household Jurisdiction Person Account Security Wrapper
       after.books.holdings.wrapper = h.books.holdings.wrapper ∧ after.facts = h.facts ∧ after.heirs = h.heirs ∧
       after.plan = h.plan ∧
       after.register.losses = h.register.losses ∧ after.register.acquisitions = h.register.acquisitions := by
-  obtain ⟨ruled, c₁, ran₁, -⟩ := Books.run_setsCost _ h.books (h.rules_setsCost law d price exchange)
-  obtain ⟨passed, c₂, ran₂, -⟩ := h.run_passes law d price exchange ruled
-  obtain ⟨register, booked, recorded₁, losses, acquisitions⟩ := Books.book_spec date
-    (h.rules law d price exchange ++ h.passes law d price exchange) h.books passed h.register (c₁ + c₂)
-    (by rw [List.map_append, Books.run_append, ran₁]; simp [ran₂])
-  set after := passed.retitle fun account => d.passHolding (h.books.holdings.holding account)
-  have ran₃ : passed.run [h.retitling d] = some (after, 0 + 0) := by simp [after, retitling, Books.run, Books.step]
-  have recorded := recorded₁.trans (Books.Recorded.of_run register ran₃ fun _ _ => rfl)
-  rw [List.map_append, List.append_assoc] at recorded
-  refine ⟨{ h with books := after, register }, _, by simp [dieWith, booked, ran₃, passing], recorded, ?_, rfl, ?_,
-    rfl, rfl, rfl, losses, acquisitions⟩
+  obtain ⟨a, c₀, ran₀, -⟩ := h.run_passes d (fun account slot => !h.deemedBlock law d account slot) h.books
+  obtain ⟨r₁, booked₁, rec₁, loss₁, acq₁⟩ := Books.book_spec date (h.firstPasses law d) h.books a h.register c₀ ran₀
+  obtain ⟨b, c₁, ran₁, -⟩ := Books.run_setsCost _ a (h.rules_setsCost law d price exchange a)
+  obtain ⟨r₂, booked₂, rec₂, loss₂, acq₂⟩ :=
+    Books.book_spec date (h.rules law d price exchange a) a b r₁ c₁ ran₁
+  obtain ⟨c, c₂, ran₂, -⟩ := h.run_passes d (fun account slot => h.deemedBlock law d account slot) b
+  obtain ⟨r₃, booked₃, rec₃, loss₃, acq₃⟩ := Books.book_spec date (h.lastPasses law d) b c r₂ c₂ ran₂
+  obtain ⟨e, c₃, ran₃, -⟩ := Books.run_setsCost _ c (h.steps_setsCost law d price exchange c)
+  obtain ⟨r₄, booked₄, rec₄, loss₄, acq₄⟩ := Books.book_spec date (h.steps law d price exchange c) c e r₃ c₃ ran₃
+  set after := e.retitle fun account => d.passHolding (h.books.holdings.holding account)
+  have ran₅ : e.run [h.retitling d] = some (after, 0 + 0) := by simp [after, retitling, Books.run, Books.step]
+  have recorded := (((rec₁.trans rec₂).trans rec₃).trans rec₄).trans (Books.Recorded.of_run r₄ ran₅ fun _ _ => rfl)
+  refine ⟨{ h with books := after, register := r₄ }, _, by simp [dieWith, booked₁, booked₂, booked₃, booked₄, ran₅], recorded, ?_,
+    rfl, ?_, rfl, rfl, rfl, by rw [loss₄, loss₃, loss₂, loss₁], by rw [acq₄, acq₃, acq₂, acq₁]⟩
   · intro op mem
-    rcases List.mem_append.mp mem with ruling | passes
-    · have := h.rules_setsCost law d price exchange op ruling
-      cases op <;> first | exact ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩ | exact this.elim
-    · simp only [Household.passes, retitling, List.map_flatMap, List.mem_append, List.mem_flatMap,
-        List.mem_map, List.mem_singleton] at passes
-      rcases passes with ⟨_, -, _, ⟨_, -, rfl⟩, rfl⟩ | rfl <;> exact ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩
+    simp only [List.mem_append, List.mem_map, List.mem_singleton] at mem
+    rcases mem with ((((⟨x, hx, rfl⟩ | ⟨x, hx, rfl⟩) | ⟨x, hx, rfl⟩) | ⟨x, hx, rfl⟩)) | rfl
+    · simp only [Household.firstPasses, Household.passesWhere, List.mem_flatMap, List.mem_map] at hx
+      obtain ⟨_, -, _, -, rfl⟩ := hx; exact ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩
+    · have := h.rules_setsCost law d price exchange a x.1 (List.mem_map_of_mem hx)
+      revert this; cases x.1 <;> first | exact fun _ => ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩ | exact fun t => t.elim
+    · simp only [Household.lastPasses, Household.passesWhere, List.mem_flatMap, List.mem_map] at hx
+      obtain ⟨_, -, _, -, rfl⟩ := hx; exact ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩
+    · have := h.steps_setsCost law d price exchange c x.1 (List.mem_map_of_mem hx)
+      revert this; cases x.1 <;> first | exact fun _ => ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩ | exact fun t => t.elim
+    · exact ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩
   · obtain ⟨_, ran, -⟩ := recorded
     exact Books.wrapper_run _ _ _ _ ran
 
@@ -432,16 +477,18 @@ theorem die_spec (h : Household Jurisdiction Person Account Security Wrapper Sta
       after.register.losses = h.register.losses ∧ after.register.acquisitions = h.register.acquisitions :=
   h.dieWith_spec law price exchange date (h.death died)
 
-/-- A death's history is each country's rule, then the shares and the
-holdings passing. -/
+/-- A death's history is the blocks no country deems sold passing, each country's deemed sales on the books
+then, the other blocks passing, each country's step-ups on the books then, and the holdings passing. -/
 theorem die_ops (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (price : Security → ℕ) (exchange : Jurisdiction → ℕ → ℕ) (date : Date) (died : Person)
     {after : Household Jurisdiction Person Account Security Wrapper Status Item Carry}
     {ops : List (Books.Op Jurisdiction Person Account Security)} (is : h.die law price exchange date died = some (after, ops)) :
-    ops = (h.rules law (h.death died) price exchange).map (·.1) ++ h.passing law (h.death died) price exchange := by
+    ∃ a c, ops = ((((h.firstPasses law (h.death died)).map (·.1) ++ (h.rules law (h.death died) price exchange a).map (·.1)) ++
+          (h.lastPasses law (h.death died)).map (·.1)) ++ (h.steps law (h.death died) price exchange c).map (·.1)) ++
+        [h.retitling (h.death died)] := by
   simp only [die, dieWith, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at is
-  obtain ⟨_, -, _, -, -, rfl⟩ := is
-  rfl
+  obtain ⟨⟨a, r₁⟩, -, ⟨b, r₂⟩, -, ⟨c, r₃⟩, -, ⟨e, r₄⟩, -, ⟨x, y⟩, -, -, rfl⟩ := is
+  exact ⟨a, c, rfl⟩
 
 /-- A death is never refused. -/
 theorem die_isSome (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)

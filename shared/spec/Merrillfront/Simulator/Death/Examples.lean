@@ -436,10 +436,11 @@ her death the brokerage passes to Ben alone and rolls over (70(6)); checking
 passes to Cy by survivorship, and Canada deems her 5 shares there sold at
 $450.00 (70(5)(a)), a $43.33 loss on their $493.33 of her pool's cost. Cy
 takes them at their value, $450.00, beside his own 5 at $540.00 (70(5)(b)).
-Ben takes her 2.5 at their cost to her immediately before the death, $246.67,
-her pool's average, not the brokerage's $200.00, beside his own 7.5 at $600.00
-(70(6)(d)(ii)). Giving her pool's 5 their value first, and then passing its
-shares at its average, would blend the two: $464.44 to Cy and $232.22 to
+Ben takes her 2.5 at their cost to her immediately before the death, $246.66
+(her pool's average, rounded down; so the loss is $43.34, a cent more), not the brokerage's $200.00, beside his own 7.5 at $600.00
+(70(6)(d)(ii)). Her 2.5 shares that roll over leave her pool before the deemed
+sale, so the sale's value is not blended into them, as it would be by giving
+her pool's 5 their value first and then passing: $464.44 to Cy and $232.22 to
 Ben. -/
 
 def cyInChecking : House :=
@@ -449,10 +450,12 @@ def cyInChecking : House :=
   { h with books := ((h.books.run [.acquire .checking .index (Date.mk 2020 1 2) (10 * Share.unit) 0 (cost 900_00 1_080_00),
       .acquire .brokerage .index (Date.mk 2020 1 2) (10 * Share.unit) 0 (cost 600_00 800_00)]).map (·.1)).getD h.books }
 
-example : reported cyInChecking .ada .canada = some (0, -43_33) ∧
+example : reported cyInChecking .ada .canada = some (0, -43_34) ∧
     after cyInChecking .ada .canada .cy (.pool .index) = some (some ⟨10 * Share.unit, 990_00, by decide⟩) ∧
-    after cyInChecking .ada .canada .ben (.pool .index) = some (some ⟨10 * Share.unit, 846_67, by decide⟩) := by decide
+    after cyInChecking .ada .canada .ben (.pool .index) = some (some ⟨10 * Share.unit, 846_66, by decide⟩) := by decide
 
+/-- The two shares that roll over leave her pool before the deemed sale, so the sale's value is not
+blended into them. -/
 example : after cyInChecking .ada .canada .cy (.pool .index) ≠ some (some ⟨10 * Share.unit, 1_004_44, by decide⟩) ∧
     after cyInChecking .ada .canada .ben (.pool .index) ≠ some (some ⟨10 * Share.unit, 832_22, by decide⟩) := by decide
 
@@ -510,5 +513,13 @@ example : reported twoBlocks .ben .canada = some (0, -200_00) ∧
     after twoBlocks .ben .canada .cy (.pool .index) = some (some ⟨10 * Share.unit, 900_00, by decide⟩) := by decide
 
 example : reported twoBlocks .ben .canada ≠ some (0, -150_00) := by decide
+
+/-- **The 2026 laws satisfy the condition on the order of a death's script**: only Canada deems shares sold,
+the US steps them up (`US.atDeath`). -/
+example : Household.SoleDeemer law2026 .canada := by
+  intro j hj died spouse
+  cases j with
+  | us => simp [law2026, US.y2026, US.atDeath]
+  | canada => exact absurd rfl hj
 
 end Merrillfront.DeathExamples

@@ -1384,17 +1384,17 @@ theorem live_moved (h : Household Jurisdiction Person Account Security Wrapper S
     Moved h lived.1 lived.2 0 0 ∧ lived.1.facts = e.apply h.facts ∧ lived.1.heirs = h.heirs ∧
       (e.kind ≠ .died → lived.1.books.holdings.holding = h.books.holdings.holding) := by
   intro lived
-  obtain ⟨ops, recorded, facts, heirs, forbidden, -⟩ := h.live_spec law quote exchange e
+  obtain ⟨-, opsNot, recorded, facts, heirs, forbidden, -⟩ := h.live_spec law quote exchange e
   have inside : ∀ op ∈ lived.2, op.deposited = 0 ∧ op.withdrawn = 0 ∧ (∀ j, op.received j = 0) ∧
       ∀ of, op.acquires of = false := by
     intro op mem
     by_cases died : e.kind = .died
     · obtain ⟨after, ops', is, -, each, -⟩ := h.die_spec law (quote e.date) (exchange e.date) e.date e.person
-      rw [ops, ← h.die_ops law _ _ _ _ is] at mem
-      simp only [died, ↓reduceIte] at mem
+      have same : lived.2 = ops' := by simp [lived, live, died, is]
+      rw [same] at mem
       exact each op mem
-    · rw [ops] at mem
-      simp [died] at mem
+    · rw [opsNot died] at mem
+      simp at mem
   have none : ∀ f : Books.Op Jurisdiction Person Account Security → ℕ, (∀ op ∈ lived.2, f op = 0) →
       (lived.2.map f).sum = 0 := fun f each => List.sum_eq_zero fun x mem => by
     obtain ⟨op, op_mem, rfl⟩ := List.mem_map.mp mem
@@ -1402,8 +1402,7 @@ theorem live_moved (h : Household Jurisdiction Person Account Security Wrapper S
   refine ⟨⟨recorded, fun op mem => (inside op mem).2.2.2 _,
     none _ fun op mem => (inside op mem).1, none _ fun op mem => (inside op mem).2.1, forbidden⟩, facts, heirs,
     fun not => ?_⟩
-  rw [ops] at recorded
-  simp only [not, ↓reduceIte] at recorded
+  rw [opsNot not] at recorded
   obtain ⟨_, ran, -⟩ := recorded
   simp only [Books.run, Option.some.injEq, Prod.mk.injEq] at ran
   rw [← ran.1]
