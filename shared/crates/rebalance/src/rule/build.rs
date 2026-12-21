@@ -101,7 +101,7 @@ impl Request {
     ///   cash. Its book lists every stock symbol among them, the offered lots'
     ///   and the section's stock fund as a fund holding one company, and its
     ///   allocation is the month's target in stock and the rest in bonds.
-    /// - No symbol is barred from purchase and there is no company limit.
+    /// - No symbol is stated non-tradable and there is no company limit.
     ///
     /// Refused only when the month's target is outside 0 to 1 or the price
     /// level is not positive; `propose` checks the rest, as for any request.

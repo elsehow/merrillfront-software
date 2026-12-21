@@ -852,42 +852,56 @@ fn sells(value: Value) -> bool {
     !run(value).sells.is_empty()
 }
 
+/// The funds the basket names as barred, each with the day it frees.
+fn barred(basket: &Basket) -> Vec<(&str, String)> {
+    basket
+        .barred
+        .iter()
+        .map(|b| (b.symbol.as_str(), b.buyable_on.to_string()))
+        .collect()
+}
+
+/// The basket with nothing barred: the request without its recent losses.
+fn unbarred(mut value: Value) -> Basket {
+    value["recent_losses"] = json!({});
+    run(value)
+}
+
 #[test]
-fn a_recent_loss_refuses_a_fund_and_names_the_day_it_frees() {
-    let because = "a loss on it, or on a security that lists it as a replacement, \
-                   was realized in the last 30 days";
+fn a_recent_loss_bars_a_fund_and_names_the_day_it_frees() {
     // The order is on 2026-06-30. A loss on 2026-06-10 is 20 days old; the fund
-    // may be bought from the 31st day after it.
+    // may be bought from the 31st day after it. The band sells 9 shares of EAST
+    // for bonds and buys no WORLD, so the basket is the one with nothing
+    // barred, the fund named.
     let mut value = east("4000");
     value["recent_losses"] = json!({"WORLD": ["2026-05-01", "2026-06-10"]});
+    let basket = run(value.clone());
+    assert_eq!(barred(&basket), [("WORLD", "2026-07-11".into())]);
+    assert_eq!(sold(&basket), [(0, d("9"), Reason::Band)]);
     assert_eq!(
-        refusal(value.clone()),
-        Some(format!(
-            "WORLD cannot be bought before 2026-07-11: {because}"
-        ))
+        Basket {
+            barred: vec![],
+            ..basket
+        },
+        unbarred(value.clone())
     );
-    // On the day before the one named it is still refused, and on that day it is not.
+    // On the day before the one named it is still barred, and on that day it is not.
     value["as_of"] = json!("2026-07-10");
     assert_eq!(
-        refusal(value.clone()),
-        Some(format!(
-            "WORLD cannot be bought before 2026-07-11: {because}"
-        ))
+        barred(&run(value.clone())),
+        [("WORLD", "2026-07-11".into())]
     );
     value["as_of"] = json!("2026-07-11");
-    assert_eq!(refusal(value), None);
-    // A loss today refuses the bond fund for 31 days; one dated tomorrow is not yet a loss.
+    assert!(run(value).barred.is_empty());
+    // A loss today bars the bond fund for 31 days; one dated tomorrow is not yet a loss.
     let mut value = east("4000");
     value["recent_losses"] = json!({"BONDS": ["2026-06-30"]});
-    assert_eq!(
-        refusal(value.clone()),
-        Some(format!(
-            "BONDS cannot be bought before 2026-07-31: {because}"
-        ))
-    );
+    let basket = run(value.clone());
+    assert_eq!(barred(&basket), [("BONDS", "2026-07-31".into())]);
+    assert!(basket.buys.is_empty());
     value["recent_losses"] = json!({"BONDS": ["2026-07-01"]});
-    assert_eq!(refusal(value), None);
-    // A fund that may not be bought has no day.
+    assert!(run(value).barred.is_empty());
+    // A fund that may not be bought at all still stops the rule, with no day.
     let mut value = east("4000");
     value["non_tradable"] = json!(["BONDS"]);
     assert_eq!(
@@ -897,30 +911,116 @@ fn a_recent_loss_refuses_a_fund_and_names_the_day_it_frees() {
 }
 
 #[test]
-fn a_recent_loss_refuses_the_funds_its_security_lists_and_not_the_other_way() {
-    let because = "a loss on it, or on a security that lists it as a replacement, \
-                   was realized in the last 30 days";
+fn a_recent_loss_bars_the_funds_its_security_lists_and_not_the_other_way() {
     let with = |replacements: Value| {
         let mut value = east("4000");
         value["recent_losses"] = json!({"OTHER": ["2026-06-20"]});
         value["rebalancing_rule"]["replacements"] = replacements;
-        refusal(value)
+        run(value).barred
     };
-    assert_eq!(with(json!({})), None);
+    assert!(with(json!({})).is_empty());
+    let day = |text: &str| -> NaiveDate { text.parse().unwrap() };
     assert_eq!(
         with(json!({"OTHER": ["BONDS"]})),
-        Some(format!(
-            "BONDS cannot be bought before 2026-07-21: {because}"
-        ))
+        [Barred {
+            symbol: "BONDS".into(),
+            buyable_on: day("2026-07-21")
+        }]
     );
     assert_eq!(
         with(json!({"OTHER": ["EAST", "WORLD"]})),
-        Some(format!(
-            "WORLD cannot be bought before 2026-07-21: {because}"
-        ))
+        [Barred {
+            symbol: "WORLD".into(),
+            buyable_on: day("2026-07-21")
+        }]
     );
     // The pair is read from the lost security's listing, not from the fund's.
-    assert_eq!(with(json!({"BONDS": ["OTHER"], "WORLD": ["OTHER"]})), None);
+    assert!(with(json!({"BONDS": ["OTHER"], "WORLD": ["OTHER"]})).is_empty());
+}
+
+#[test]
+fn a_barred_benchmark_fund_is_not_bought_and_no_stock_or_bond_is_sold_for_it() {
+    // Above the band: the lot at cost is cheap excess, taken whole for the
+    // band, and the lot at a 3% gain is sold as excess for WORLD. With WORLD
+    // barred the band takes only the 9 shares it needs, the excess sells
+    // nothing, and the 900 still buys bonds.
+    let above = request(
+        holdings(&[
+            ("WORLD", "Equity", "4000"),
+            ("EAST", "Equity", "5000"),
+            ("BONDS", "Bond", "1000"),
+        ]),
+        json!([
+            lot(0, "EAST", "30", "100", "2900"),
+            lot(1, "EAST", "20", "100", "2000"),
+            lot(2, "WORLD", "80", "50", "1000"),
+        ]),
+    );
+    let mut value = above.clone();
+    value["recent_losses"] = json!({"WORLD": ["2026-06-20"]});
+    let basket = run(value);
+    assert_eq!(barred(&basket), [("WORLD", "2026-07-21".into())]);
+    assert_eq!(sold(&basket), [(1, d("9"), Reason::Band)]);
+    assert_eq!(bought(&basket), [("BONDS", d("36"))]);
+    assert_eq!(
+        sold(&run(above)),
+        [(1, d("20"), Reason::Band), (0, d("30"), Reason::Excess)]
+    );
+    // Below the band no bond lot is sold for it, and spare cash the section
+    // says to invest stays cash.
+    let mut below = request(
+        holdings(&[("WORLD", "Equity", "7000"), ("BONDS", "Bond", "3000")]),
+        json!([bond(0, "60", "1400"), bond(1, "60", "1500")]),
+    );
+    below["recent_losses"] = json!({"WORLD": ["2026-06-20"]});
+    let basket = run(below.clone());
+    assert!(basket.sells.is_empty() && basket.buys.is_empty());
+    assert_eq!(basket.measures.band_usd, d("900"));
+    assert_eq!(basket.measures.band_shortfall_usd, d("900"));
+    let basket = invested(below);
+    assert!(basket.sells.is_empty() && basket.buys.is_empty());
+    assert_eq!(to_funds(&basket), (Decimal::ZERO, Decimal::ZERO));
+    // A company outside the limit stays outside: only the benchmark fund
+    // would bring it back.
+    let mut limited = east("4000");
+    limited["max_company_drift_weight"] = json!("0.05");
+    let open = run(limited.clone());
+    assert!(open.outside_company_limit.is_empty());
+    limited["recent_losses"] = json!({"WORLD": ["2026-06-20"]});
+    let basket = run(limited);
+    assert!(!basket.outside_company_limit.is_empty());
+    assert!(basket.sells.iter().all(|s| s.reason == Reason::Band));
+}
+
+#[test]
+fn a_barred_bond_fund_is_not_bought_and_the_band_still_sells_stock_into_cash() {
+    // As above the band in the test before: the band sells the lot at cost
+    // whole, 900 of it for bonds; the excess sells the other EAST lot for
+    // WORLD. With BONDS barred the same is sold, the same WORLD is bought, and
+    // the 900 stays cash.
+    let mut value = request(
+        holdings(&[
+            ("WORLD", "Equity", "4000"),
+            ("EAST", "Equity", "5000"),
+            ("BONDS", "Bond", "1000"),
+        ]),
+        json!([
+            lot(0, "EAST", "30", "100", "2900"),
+            lot(1, "EAST", "20", "100", "2000"),
+            lot(2, "WORLD", "80", "50", "1000"),
+        ]),
+    );
+    value["recent_losses"] = json!({"BONDS": ["2026-06-20"]});
+    let basket = run(value.clone());
+    let open = unbarred(value);
+    assert_eq!(barred(&basket), [("BONDS", "2026-07-21".into())]);
+    assert_eq!(sold(&basket), sold(&open));
+    assert_eq!(bought(&open)[0], ("BONDS", d("36")));
+    assert_eq!(bought(&basket), bought(&open)[1..]);
+    assert_eq!(
+        basket.measures.stock_after_usd,
+        open.measures.stock_after_usd
+    );
 }
 
 #[test]
@@ -1356,7 +1456,7 @@ fn proved_checks(request: &Request, basket: &Basket) -> ((u8, usize), (u8, usize
 fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
     let mut rng = Rng(23);
     let (mut baskets, mut sales, mut purchases) = (0, 0, 0);
-    let (mut held, mut fund_refused) = (0, 0);
+    let (mut held, mut fund_refused, mut barred_baskets) = (0, 0, 0);
     for case in 0..4_000 {
         let value = screened(&mut rng);
         let request: Request = serde_json::from_value(value.clone()).unwrap();
@@ -1365,6 +1465,7 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
         match propose(serde_json::from_value(value.clone()).unwrap()) {
             Ok(basket) => {
                 baskets += 1;
+                barred_baskets += usize::from(!basket.barred.is_empty());
                 sales += basket.sells.len();
                 purchases += basket.buys.len();
                 assert_eq!(
@@ -1386,8 +1487,8 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
         "{baskets} baskets, {sales} sales, {purchases} purchases"
     );
     assert!(
-        held > 300 && fund_refused > 50,
-        "{held} with a lot held back, {fund_refused} funds refused"
+        held > 300 && fund_refused > 50 && barred_baskets > 20,
+        "{held} with a lot held back, {fund_refused} funds refused, {barred_baskets} with a fund barred"
     );
 }
 
@@ -1401,17 +1502,13 @@ fn a_lot_the_finished_basket_check_refuses_is_held_back_as_if_it_were_not_offere
         if validate(&request).is_err() {
             continue;
         }
-        let Ok(plan) = sheltered_plan(&request) else {
+        let Ok((plan, screen, barred)) = gated(&request) else {
             continue;
         };
-        let screen = Screen::new(&request, &plan);
-        if screen.purchases_allowed(&request).is_err() {
-            continue;
-        }
         let held = screen.held_back(&request);
         request.lots.retain(|lot| !held.contains(&lot.lot));
         // The first basket the rule chooses, when the loss check refuses it.
-        let Ok(Err(refused)) = choose(&request, &plan, &screen) else {
+        let Ok(Err(refused)) = choose(&request, &plan, &screen, &barred) else {
             continue;
         };
         rounds += 1;
@@ -1883,39 +1980,43 @@ fn a_run_that_can_buy_nothing_is_not_held_to_purchases_it_will_not_make() {
     near["other_acquisitions"] =
         json!([{"symbol": "BONDS", "pool": null, "acquired": "2026-06-20"}]);
     assert!(run(near).sells.is_empty());
-    // A loss realized on a fund ten days ago, or a fund that is not tradable,
-    // refuses a review and does not refuse the cash run.
-    for (fact, symbols, refusal) in [
-        (
-            "recent_losses",
-            json!({"WORLD": ["2026-06-20"]}),
-            "WORLD cannot be bought before 2026-07-21",
-        ),
-        (
-            "non_tradable",
-            json!(["WORLD"]),
-            "WORLD cannot be bought: it is not tradable",
-        ),
-    ] {
-        let mut value = short(true);
-        value[fact] = symbols;
-        let error = propose(serde_json::from_value(value.clone()).unwrap()).unwrap_err();
-        assert!(error.starts_with(refusal), "{error}");
-        value["review"] = json!(false);
-        assert_eq!(sold(&run(value)), [(0, d("36"), Reason::Cash)]);
-    }
-    // Spare cash the section says to invest is a purchase: the run is refused
-    // again, and with invest_cash off it is not.
+    // A loss realized on a fund ten days ago bars it from a review, which
+    // still holds the lot back beside the bond fund it can buy; the cash run,
+    // which buys nothing, names no fund and sells the lot.
+    let mut value = short(true);
+    value["recent_losses"] = json!({"WORLD": ["2026-06-20"]});
+    let basket = run(value.clone());
+    assert_eq!(barred(&basket), [("WORLD", "2026-07-21".into())]);
+    assert!(basket.sells.is_empty());
+    value["review"] = json!(false);
+    let basket = run(value);
+    assert!(basket.barred.is_empty());
+    assert_eq!(sold(&basket), [(0, d("36"), Reason::Cash)]);
+    // A fund that is not tradable refuses a review and not the cash run.
+    let mut value = short(true);
+    value["non_tradable"] = json!(["WORLD"]);
+    let error = propose(serde_json::from_value(value.clone()).unwrap()).unwrap_err();
+    assert!(
+        error.starts_with("WORLD cannot be bought: it is not tradable"),
+        "{error}"
+    );
+    value["review"] = json!(false);
+    assert_eq!(sold(&run(value)), [(0, d("36"), Reason::Cash)]);
+    // Spare cash the section says to invest is a purchase: the bond fund is
+    // barred, and the spare cash it would have bought stays cash. With
+    // invest_cash off there is no purchase to bar.
     let mut spare = steady("0", "0", json!([]));
     spare["review"] = json!(false);
     spare["recent_losses"] = json!({"BONDS": ["2026-06-20"]});
-    assert!(run(spare.clone()).buys.is_empty());
+    let basket = run(spare.clone());
+    assert!(basket.buys.is_empty() && basket.barred.is_empty());
     spare["rebalancing_rule"]["invest_cash"] = json!(true);
-    let error = propose(serde_json::from_value(spare).unwrap()).unwrap_err();
-    assert!(
-        error.starts_with("BONDS cannot be bought before 2026-07-21"),
-        "{error}"
-    );
+    let basket = run(spare.clone());
+    assert_eq!(barred(&basket), [("BONDS", "2026-07-21".into())]);
+    assert!(basket.buys.is_empty());
+    assert_eq!(to_funds(&basket), (Decimal::ZERO, Decimal::ZERO));
+    spare["recent_losses"] = json!({});
+    assert_eq!(bought(&run(spare)), [("BONDS", d("39"))]);
 }
 
 fn invested(mut value: Value) -> Basket {
@@ -2132,10 +2233,21 @@ fn every_basket_keeps_the_cash_to_keep_or_reports_what_it_is_short() {
                 "case {case}: {value}"
             );
         }
-        // Spare cash is spent only when the section says so.
+        // Spare cash is spent only when the section says so, and none of it
+        // on a barred fund.
         let to_funds = measures.cash_to_stock_usd + measures.cash_to_bond_usd;
-        if section.invest_cash && spare {
+        if section.invest_cash && spare && basket.barred.is_empty() {
             assert_eq!(to_funds, request.cash_usd - keep, "case {case}: {value}");
+        } else if section.invest_cash && spare {
+            assert!(to_funds <= request.cash_usd - keep, "case {case}: {value}");
+            for (fund, part) in [
+                (&section.stock_fund, measures.cash_to_stock_usd),
+                (&section.bond_fund, measures.cash_to_bond_usd),
+            ] {
+                if basket.barred.iter().any(|b| b.symbol == *fund) {
+                    assert_eq!(part, Decimal::ZERO, "case {case}: {value}");
+                }
+            }
         } else {
             assert_eq!(to_funds, Decimal::ZERO, "case {case}: {value}");
         }
@@ -2545,6 +2657,7 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
     use portfolio::units::cents;
     let mut rng = Rng(61);
     let (mut planned, mut moved, mut short_of_bound, mut remainders) = (0, 0, 0, 0);
+    let mut barred_plans = 0;
     for case in 0..6_000 {
         let value = sheltered_book(&mut rng);
         let request: Request = serde_json::from_value(value.clone()).unwrap();
@@ -2673,8 +2786,34 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
         }
         moved += usize::from(total != 0);
         short_of_bound += usize::from(rest == 0 && total != 0);
-        // The basket reports the plan, and leaves the remainder to the taxable band.
+        // The basket reports the plan, and leaves the remainder to the taxable
+        // band. A basket that bars a fund reports the plan without the
+        // accounts that would buy it, and none of its exchanges buys one.
         if let Ok(basket) = propose(serde_json::from_value(value.clone()).unwrap()) {
+            let (gated_plan, _, _) = gated(&request).unwrap();
+            let plan = if basket.barred.is_empty() {
+                assert_eq!(gated_plan.rows, plan.rows, "case {case}: {value}");
+                plan
+            } else {
+                barred_plans += 1;
+                for e in &basket.exchanges {
+                    let account = request
+                        .sheltered
+                        .iter()
+                        .find(|a| a.account == e.account)
+                        .unwrap();
+                    for (fund, usd) in [(&account.stock, e.stock_usd), (&account.bond, e.bond_usd)]
+                    {
+                        assert!(
+                            usd <= Decimal::ZERO
+                                || basket.barred.iter().all(|b| b.symbol != fund.symbol),
+                            "case {case}: {value}"
+                        );
+                    }
+                }
+                gated_plan
+            };
+            let total = plan.moved;
             let reported: Vec<(usize, Decimal, Decimal, Decimal)> = plan
                 .rows
                 .iter()
@@ -2699,7 +2838,7 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
                 from_cents(sell + buy),
                 "case {case}"
             );
-            if rest == 0 {
+            if rest == 0 && basket.barred.is_empty() {
                 assert!(
                     basket.sells.iter().all(|s| s.reason != Reason::Band),
                     "case {case}: {value}"
@@ -2708,11 +2847,17 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
         }
     }
     println!(
-        "{planned} planned, {moved} moved stock, {short_of_bound} met the shift, {remainders} left a remainder"
+        "{planned} planned, {moved} moved stock, {short_of_bound} met the shift, {remainders} left a remainder, \
+         {barred_plans} planned again without an account"
     );
     assert!(
-        planned > 2_000 && moved > 1_000 && short_of_bound > 300 && remainders > 300,
-        "{planned} planned, {moved} moved stock, {short_of_bound} met the shift, {remainders} left a remainder"
+        planned > 2_000
+            && moved > 1_000
+            && short_of_bound > 300
+            && remainders > 300
+            && barred_plans > 20,
+        "{planned} planned, {moved} moved stock, {short_of_bound} met the shift, {remainders} left a remainder, \
+         {barred_plans} planned again without an account"
     );
 }
 
@@ -2781,28 +2926,32 @@ fn a_taxable_loss_beside_a_related_sheltered_purchase_or_recent_one_is_held_back
 }
 
 #[test]
-fn a_sheltered_purchase_after_a_related_recent_loss_refuses_the_basket_naming_the_day_it_frees() {
-    let because = "a loss on it, or on a security that lists it as a replacement, \
-                   was realized in the last 30 days";
+fn a_sheltered_purchase_after_a_related_recent_loss_is_barred_and_its_account_takes_no_part() {
     // A loss on EAST, which lists NOTES, was realized twelve days before the order.
     let lost = |sell: &[&str]| {
         let mut value = loss_beside(sell, json!({"EAST": ["NOTES"]}), None);
         value["recent_losses"] = json!({"EAST": ["2026-06-18"]});
         value
     };
-    assert_eq!(
-        refusal(lost(&["TFSA"])),
-        Some(format!(
-            "NOTES in TFSA cannot be bought before 2026-07-19: {because}"
-        ))
-    );
-    // On that day it may be bought.
+    // The TFSA would sell 700 of WORLD for NOTES. Barred, it exchanges nothing
+    // and the taxable account sells the band's whole 751, as with no order.
+    let basket = run(lost(&["TFSA"]));
+    assert_eq!(barred(&basket), [("NOTES", "2026-07-19".into())]);
+    assert!(basket.exchanges.is_empty());
+    assert_eq!(basket.measures.sheltered_usd, Decimal::ZERO);
+    let mut alone = lost(&[]);
+    alone["recent_losses"] = json!({});
+    assert_eq!(sold(&basket), sold(&run(alone)));
+    // On that day it may be bought, and the TFSA exchanges.
     let mut value = lost(&["TFSA"]);
     value["as_of"] = json!("2026-07-19");
-    assert_eq!(refusal(value), None);
-    // With no sheltered purchase there is nothing to refuse.
-    assert_eq!(refusal(lost(&[])), None);
-    // A fund that may not be bought is refused in a sheltered account too.
+    let basket = run(value);
+    assert!(basket.barred.is_empty());
+    assert_eq!(basket.exchanges.len(), 1);
+    // With no sheltered purchase there is nothing to bar.
+    assert!(run(lost(&[])).barred.is_empty());
+    // A fund that may not be bought at all still stops the rule in a
+    // sheltered account.
     let mut value = loss_beside(&["TFSA"], json!({}), None);
     value["non_tradable"] = json!(["NOTES"]);
     assert_eq!(
@@ -2812,10 +2961,36 @@ fn a_sheltered_purchase_after_a_related_recent_loss_refuses_the_basket_naming_th
 }
 
 #[test]
+fn an_account_whose_purchase_is_barred_leaves_the_shift_to_the_next_in_the_order() {
+    // Below the band with the TFSA first: it holds WORLD, which is barred, so
+    // the RRSP's 500 of cash and 770 of its bonds buy the whole 1,270 of EAST,
+    // as with the RRSP first.
+    let mut value = below(&["TFSA", "RRSP"]);
+    value["recent_losses"] = json!({"WORLD": ["2026-06-20"]});
+    let basket = run(value);
+    assert_eq!(barred(&basket), [("WORLD", "2026-07-21".into())]);
+    assert_eq!(
+        exchanged(&basket),
+        [(3, "RRSP", d("1270"), d("-770"), d("-500"))]
+    );
+    assert!(basket.sells.is_empty() && basket.buys.is_empty());
+    // Above the band with NOTES barred neither account may buy it, not even
+    // with its cash: neither exchanges, and the taxable account sells the
+    // band's 1,255 for BONDS.
+    let mut value = above("5000", "1500", "500", &["TFSA", "RRSP"]);
+    value["recent_losses"] = json!({"NOTES": ["2026-06-20"]});
+    let basket = run(value);
+    assert_eq!(barred(&basket), [("NOTES", "2026-07-21".into())]);
+    assert!(basket.exchanges.is_empty());
+    assert_eq!(sold(&basket), [(0, d("26"), Reason::Band)]);
+    assert_eq!(bought(&basket)[0].0, "BONDS");
+}
+
+#[test]
 fn no_basket_the_rule_returns_fails_the_two_proved_checks_with_its_sheltered_purchases() {
     let mut rng = Rng(67);
     let (mut baskets, mut exchanging, mut bought_sheltered) = (0, 0, 0);
-    let (mut held, mut refused_in_account) = (0, 0);
+    let (mut held, mut refused_in_account, mut barred_baskets) = (0, 0, 0);
     for case in 0..6_000 {
         let value = sheltered_book(&mut rng);
         let request: Request = serde_json::from_value(value.clone()).unwrap();
@@ -2830,6 +3005,7 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks_with_its_sheltered_pur
         match propose(serde_json::from_value(value.clone()).unwrap()) {
             Ok(basket) => {
                 baskets += 1;
+                barred_baskets += usize::from(!basket.barred.is_empty());
                 exchanging += usize::from(!basket.exchanges.is_empty());
                 bought_sheltered += usize::from(
                     basket
@@ -2851,15 +3027,17 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks_with_its_sheltered_pur
     }
     println!(
         "{baskets} baskets, {exchanging} exchanging, {bought_sheltered} buying in a sheltered account, \
-         {held} with a lot held back for a sheltered purchase, {refused_in_account} refused in an account"
+         {held} with a lot held back for a sheltered purchase, {refused_in_account} refused in an account, \
+         {barred_baskets} with a fund barred"
     );
     assert!(
         baskets > 2_500 && exchanging > 1_000 && bought_sheltered > 1_000,
         "{baskets} baskets, {exchanging} exchanging, {bought_sheltered} buying in a sheltered account"
     );
     assert!(
-        held > 50 && refused_in_account > 20,
-        "{held} with a lot held back for a sheltered purchase, {refused_in_account} refused in an account"
+        held > 50 && refused_in_account > 0 && barred_baskets > 20,
+        "{held} with a lot held back for a sheltered purchase, {refused_in_account} refused in an account, \
+         {barred_baskets} with a fund barred"
     );
 }
 

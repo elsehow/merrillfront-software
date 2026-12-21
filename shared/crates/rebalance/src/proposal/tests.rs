@@ -107,14 +107,19 @@ fn an_offered_lot_outside_the_lots_or_offered_twice_is_refused() {
     assert!(error.contains("offered twice"), "{error}");
 }
 
+/// The funds the proposal's basket names as barred, each with the day it frees.
+fn barred(value: Value) -> Vec<(String, String)> {
+    proposed(value)
+        .unwrap()
+        .basket
+        .barred
+        .iter()
+        .map(|b| (b.symbol.clone(), b.buyable_on.to_string()))
+        .collect()
+}
+
 #[test]
-fn a_loss_realized_on_a_purchase_fund_in_the_last_thirty_days_stops_the_proposal() {
-    let message = |fund: &str, frees: &str| {
-        format!(
-            "{fund} cannot be bought before {frees}: a loss on it, or on a security that lists \
-             it as a replacement, was realized in the last 30 days"
-        )
-    };
+fn a_loss_realized_on_a_purchase_fund_in_the_last_thirty_days_bars_it_from_the_proposal() {
     for (symbol, day, frees) in [
         ("WORLD", "2026-11-01", Some("2026-12-02")),
         ("WORLD", "2026-10-16", Some("2026-11-16")),
@@ -125,12 +130,20 @@ fn a_loss_realized_on_a_purchase_fund_in_the_last_thirty_days_stops_the_proposal
     ] {
         let mut value = request("100.45", "100", "41.1237", "31.5695");
         value["recent_losses"] = json!({symbol: [day]});
-        let result = proposed(value);
-        if let Some(frees) = frees {
-            assert_eq!(result.err(), Some(message(symbol, frees)), "{symbol} {day}");
-        } else {
-            assert!(result.is_ok(), "{symbol} {day}");
-        }
+        let proposed = proposed(value.clone()).unwrap();
+        assert!(
+            proposed
+                .basket
+                .buys
+                .iter()
+                .all(|b| Some(b.symbol.as_str()) != frees.map(|_| symbol)),
+            "{symbol} {day}"
+        );
+        let expected: Vec<(String, String)> = frees
+            .map(|frees| (symbol.to_string(), frees.to_string()))
+            .into_iter()
+            .collect();
+        assert_eq!(barred(value), expected, "{symbol} {day}");
     }
     let mut value = request("100.45", "100", "41.1237", "31.5695");
     value["non_tradable"] = json!(["BONDS"]);
@@ -141,20 +154,19 @@ fn a_loss_realized_on_a_purchase_fund_in_the_last_thirty_days_stops_the_proposal
 }
 
 #[test]
-fn a_loss_on_a_security_that_lists_a_purchase_fund_stops_the_proposal_one_way_only() {
+fn a_loss_on_a_security_that_lists_a_purchase_fund_bars_it_one_way_only() {
     let with = |replacements: Value| {
         let mut value = request("100.45", "100", "41.1237", "31.5695");
         value["recent_losses"] = json!({"OTHER": ["2026-11-01"]});
         value["rebalancing_rule"]["replacements"] = replacements;
-        proposed(value).err()
+        barred(value)
     };
-    assert_eq!(with(json!({})), None);
-    let error = with(json!({"OTHER": ["WORLD"]})).unwrap();
-    assert!(
-        error.starts_with("WORLD cannot be bought before 2026-12-02"),
-        "{error}"
+    assert!(with(json!({})).is_empty());
+    assert_eq!(
+        with(json!({"OTHER": ["WORLD"]})),
+        [("WORLD".to_string(), "2026-12-02".to_string())]
     );
-    assert_eq!(with(json!({"WORLD": ["OTHER"]})), None);
+    assert!(with(json!({"WORLD": ["OTHER"]})).is_empty());
 }
 
 /// The lots the rule's gate leaves on offer for a request.
@@ -691,14 +703,16 @@ fn the_sheltered_accounts_are_required_and_their_exchanges_reach_the_books() {
         .map(|a| (a.symbol.as_str(), a.acquired.to_string()))
         .collect();
     assert_eq!(acquired, [("NOTES", "2026-09-01".to_string())]);
-    // A recent loss on NOTES refuses the proposal for the RRSP's purchase.
+    // A recent loss on NOTES bars the RRSP's purchase: the RRSP exchanges
+    // nothing, and the proposal names the fund and the day it frees.
     let mut value = with_rrsp();
     value["recent_losses"] = json!({"NOTES": ["2026-11-01"]});
-    let error = run(&value).unwrap_err();
-    assert!(
-        error.starts_with("NOTES in RRSP cannot be bought before 2026-12-02"),
-        "{error}"
+    let reply = run(&value).unwrap();
+    assert_eq!(
+        reply["basket"]["barred"],
+        json!([{"symbol": "NOTES", "buyable_on": "2026-12-02"}])
     );
+    assert_eq!(reply["basket"]["exchanges"], json!([]));
 }
 
 #[test]

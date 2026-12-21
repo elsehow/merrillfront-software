@@ -549,11 +549,8 @@ fn timing() {
         let plan_us = per_call((0..n).collect(), |_| sheltered_plan(&request));
         let plan = sheltered_plan(&request).unwrap();
         let screen_us = per_call((0..n).collect(), |_| {
-            let screen = Screen::new(&request, &plan);
-            (
-                screen.purchases_allowed(&request),
-                screen.held_back(&request),
-            )
+            let mut screen = Screen::new(&request, &plan);
+            (screen.bar(&request), screen.held_back(&request))
         });
         let (_, _, stock_held) = totals(&request.projection);
         let mut symbols: BTreeSet<Symbol> = stock_held.keys().cloned().collect();
@@ -693,19 +690,19 @@ fn a_month_target_of_all_bonds_or_all_stock_is_answered_review_or_not() {
             }
         }
     }
-    // Every invented pooled household is answered at either target, but for a
-    // fund the gate refuses.
+    // Every invented pooled household is answered at either target: a fund
+    // the gate bars is named, not a refusal.
     let mut rng = Rng(97);
-    let mut baskets = 0;
+    let mut barred = 0;
     for case in 0..2_000 {
         let mut facts = facts(&mut rng, 40);
         facts.month_target = Decimal::from(case % 2);
         match propose(Request::single_company(facts).unwrap()) {
-            Ok(_) => baskets += 1,
-            Err(error) => assert!(error.contains("cannot be bought"), "case {case}: {error}"),
+            Ok(basket) => barred += usize::from(!basket.barred.is_empty()),
+            Err(error) => panic!("case {case}: {error}"),
         }
     }
-    assert!(baskets > 1_900, "{baskets}");
+    assert!(barred > 0, "{barred}");
 }
 
 #[test]

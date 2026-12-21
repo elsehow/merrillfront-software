@@ -105,7 +105,7 @@ state, and `rule::propose` decides on it as on any other.
 - Every stock symbol is a fund holding one synthetic company, so nothing is
   excess, and there is no company limit.
 - The projection's holdings are the taxable securities and cash, then each
-  sheltered account's funds and cash. No symbol is barred from purchase.
+  sheltered account's funds and cash. No symbol is stated non-tradable.
 
 `rule::idle(section, cash_usd, cash_needed_usd, review)` is true only when such
 a run can trade nothing: it is not a review, it has no cash beyond the cash to
@@ -271,14 +271,22 @@ pool; the acquisitions include each sheltered account's `last_bought`. So
 replaces.
 
 1. A fund the rule can buy in this run, or that the sheltered step buys, that
-   the purchase check refuses stops the rule:
-   `<symbol> cannot be bought: it is not tradable` for one in `non_tradable`, and
-   `<symbol> cannot be bought before <day>: ...` for one with a loss, on it or on
-   a security that lists it under `replacements`, realized in the last 30 days.
-   The day is the first on which the check accepts it. A sheltered purchase is
-   named `<symbol> in <account>`.
+   is in `non_tradable` stops the rule:
+   `<symbol> cannot be bought: it is not tradable` (a sheltered purchase is
+   named `<symbol> in <account>`). One with a loss, on it or on a security that
+   lists it under `replacements`, realized in the last 30 days, is barred: the
+   basket lists it under `barred` with `buyable_on`, the first day on which the
+   check accepts it, and is chosen as if it could not be bought. A step that
+   would buy it leaves that money in cash and a sale made only to pay for it
+   is not made: below the band no bond is sold for a barred benchmark fund,
+   the band sells above it only what it needs, the company limit and the excess
+   sell nothing, and spare cash meant for a barred fund stays cash. A
+   sheltered account whose exchange would buy it takes no part in the sheltered
+   step, which is planned again without it, so the next account in the order
+   takes the shift.
 2. An offered lot is held back when the loss check refuses a sale of it alone at
-   the marks beside both funds and the sheltered purchases (beside those
+   the marks beside the purchases the run can make, both funds and the
+   sheltered purchases less any that are barred (beside the sheltered
    purchases alone, in a run that can buy nothing):
    it is at a loss in US dollars at the marks, or
    in Canadian dollars at the marks against any of its three Canadian costs, and
