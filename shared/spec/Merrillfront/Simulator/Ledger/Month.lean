@@ -745,6 +745,6 @@ structure Piece where
 
 /-- The entries of a sale in the account `account`: one `sell` per piece. -/
 def sellOps (account : Fin N) (pieces : List Piece) : List (Books.Op J P (Fin N) Sec) :=
-  pieces.map fun p => Books.Op.sell account p.slot p.shares p.proceeds (fun _ => p.proceeds)
+  pieces.map fun p => Books.Op.sell account p.slot p.shares p.proceeds (fun _ x => x)
 
 end Merrillfront.Simulator.Ledger.Month

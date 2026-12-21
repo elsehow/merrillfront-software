@@ -51,7 +51,7 @@ def raiseCash (order : FundingOrder Account) (due : ℕ) (date : Date)
   | sale :: rest, b, r =>
     if due ≤ b.fundingCash order then some (b, r, [])
     else if sale.account ∈ order.accounts then
-      (b.make r law date (.sell sale.account sale.slot sale.shares sale.proceeds (fun _ => sale.proceeds))).bind fun (mid, r', sold) =>
+      (b.make r law date (.sell sale.account sale.slot sale.shares sale.proceeds (fun _ x => x))).bind fun (mid, r', sold) =>
         (raiseCash order due date law rest mid r').map fun (after, r'', more) => (after, r'', sold ++ more)
     else none
 
@@ -81,10 +81,10 @@ private theorem makeSale_cash (b after : Books Jurisdiction Person Account Secur
     (r next : Register Jurisdiction Person Account Security Wrapper) (date : Date)
     (law : Laws Jurisdiction Person Wrapper Status Rates date.taxYear) (sale : FundingSale Account)
     (ops : List (Op Jurisdiction Person Account Security))
-    (made : b.make r law date (.sell sale.account sale.slot sale.shares sale.proceeds (fun _ => sale.proceeds)) = some (after, next, ops)) :
+    (made : b.make r law date (.sell sale.account sale.slot sale.shares sale.proceeds (fun _ x => x)) = some (after, next, ops)) :
     after.holdings.cash = Function.update b.holdings.cash sale.account (b.holdings.cash sale.account + sale.proceeds) ∧
       after.holdings.totalCash = b.holdings.totalCash + sale.proceeds ∧
-      ops = [.sell sale.account sale.slot sale.shares sale.proceeds (fun _ => sale.proceeds)] := by
+      ops = [.sell sale.account sale.slot sale.shares sale.proceeds (fun _ x => x)] := by
   simp only [make, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at made
   obtain ⟨_, _, _, _, sold, rfl, rfl, rfl⟩ := made
   unfold sell at sold
@@ -108,7 +108,7 @@ theorem raiseCash_spec (order : FundingOrder Account) (due : ℕ) (date : Date)
     (sold : raiseCash order due date law sales b r = some (after, next, ops)) :
     Recorded b after r next ops ∧
       ∃ used : List (FundingSale Account), used <+: sales ∧
-        ops = used.map (fun sale => .sell sale.account sale.slot sale.shares sale.proceeds (fun _ => sale.proceeds)) ∧
+        ops = used.map (fun sale => .sell sale.account sale.slot sale.shares sale.proceeds (fun _ x => x)) ∧
         after.fundingCash order = b.fundingCash order + (used.map (·.proceeds)).sum ∧
         after.holdings.totalCash = b.holdings.totalCash + (used.map (·.proceeds)).sum ∧
         (∀ account ∉ order.accounts, after.holdings.cash account = b.holdings.cash account) ∧

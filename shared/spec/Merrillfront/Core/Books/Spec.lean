@@ -32,8 +32,9 @@ that sets a record's cost:
   record in each country at that country's cost, divided among the owners by
   their shares.
 * `sell`: shares leave a block, each owner giving their part; each owner's
-  part leaves their record with its cost, and the proceeds are divided among
-  them by the shares each sold.
+  part leaves their record with its cost, and the cash it paid is divided
+  among them by the shares each sold, each owner's part counted on its own in
+  each country's currency.
 * `split`: shares leave a block for a block of their own; each owner's part
   moves from the one key to the other with its cost.
 * `pass`: at a death, the dead owner's shares of a block pass to the
@@ -46,8 +47,9 @@ that sets a record's cost:
   cost, realizing the difference or not.
 
 Each reports, for each country and member, a `Change`: the gain realized, the
-cost stepped up, the loss denied, and the cost of shares that entered the
-record and what shares that left it fetched.
+cost stepped up, the loss denied, the cost of shares that entered the
+record and what shares that left it fetched, and of a sale, the member's part
+of the cash less what the country counts it at.
 
 What is proved, for every set of books and every operation:
 
@@ -60,14 +62,14 @@ What is proved, for every set of books and every operation:
    `run_record`).
 4. **Each country's books balance.** The household's cash plus every member's
    cost in a country moves only by what is deposited, withdrawn and received
-   without paying for it, and by what that country stepped up and realized,
-   less what it denied (`step_balances`, `run_balances`). This is what
+   without paying for it or paid beyond what the country counts, and by what
+   that country stepped up and realized, less what it denied (`step_balances`, `run_balances`). This is what
    replaces each country's "cash plus basis": the cash is the household's,
    and the basis each member's.
 5. **Under a pool, which block a sale takes does not change the gain**
-   (`sell_gain`, `sell_pooled`): a member's gain is their part of the
-   proceeds less the cost their record gives up under the key, and blocks
-   under one pool share the key.
+   (`sell_gain`, `sell_pooled`): a member's gain is their part of the cash,
+   counted in the country, less the cost their record gives up under the
+   key, and blocks under one pool share the key.
 6. **A split leaves a pool as it was** (`split_pooled`): the shares leave the
    pool and enter it again with their cost, so a split a lot-keyed country
    needs changes nothing a pooling country keeps.
@@ -190,13 +192,15 @@ structure Books (Jurisdiction Person Account Security Wrapper : Type) [Decidable
 /-- What an operation did to one member's record in one country: the gain it
 realized, the cost it stepped up, the loss it denied, the cost of the shares
 that entered the record, and what the shares that left it fetched: a sale's
-proceeds, or the cost a carryover took with them. -/
+proceeds, or the cost a carryover took with them; and of a sale, the member's
+part of the cash it paid less what the country counts that part at. -/
 @[ext] structure Change where
   gain : ℤ := 0
   stepped : ℤ := 0
   denied : ℕ := 0
   entered : ℕ := 0
   left : ℕ := 0
+  translated : ℤ := 0
 deriving DecidableEq, Repr
 
 namespace Change
@@ -205,15 +209,18 @@ instance : Zero Change := ⟨{}⟩
 
 /-- One change after another: each field adds up. -/
 instance : Add Change :=
-  ⟨fun a b => ⟨a.gain + b.gain, a.stepped + b.stepped, a.denied + b.denied, a.entered + b.entered, a.left + b.left⟩⟩
+  ⟨fun a b => ⟨a.gain + b.gain, a.stepped + b.stepped, a.denied + b.denied, a.entered + b.entered, a.left + b.left,
+    a.translated + b.translated⟩⟩
 
 @[simp] theorem zero_fields : (0 : Change).gain = 0 ∧ (0 : Change).stepped = 0 ∧ (0 : Change).denied = 0 ∧
-    (0 : Change).entered = 0 ∧ (0 : Change).left = 0 := ⟨rfl, rfl, rfl, rfl, rfl⟩
+    (0 : Change).entered = 0 ∧ (0 : Change).left = 0 ∧ (0 : Change).translated = 0 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 @[simp] theorem gain_add (a b : Change) : (a + b).gain = a.gain + b.gain := rfl
 @[simp] theorem stepped_add (a b : Change) : (a + b).stepped = a.stepped + b.stepped := rfl
 @[simp] theorem denied_add (a b : Change) : (a + b).denied = a.denied + b.denied := rfl
 @[simp] theorem entered_add (a b : Change) : (a + b).entered = a.entered + b.entered := rfl
 @[simp] theorem left_add (a b : Change) : (a + b).left = a.left + b.left := rfl
+@[simp] theorem translated_add (a b : Change) : (a + b).translated = a.translated + b.translated := rfl
 
 /-- What a change moves a record's cost by, less what left it: what entered,
 plus what was stepped up and realized, less what was denied. -/
@@ -266,6 +273,9 @@ theorem report_spec (v : Option Valued) (shares cost : ℕ) :
     (report v shares cost).left = carry v shares cost ∧ (report v shares cost).denied = 0 ∧
       (report v shares cost).stepped + (report v shares cost).gain = (carry v shares cost : ℤ) - cost := by
   unfold report; split <;> simp
+
+@[simp] theorem report_translated (v : Option Valued) (shares cost : ℕ) : (report v shares cost).translated = 0 := by
+  unfold report; split <;> rfl
 
 /-- No shares carry nothing but their cost. -/
 theorem carry_zero (v : Option Valued) (cost : ℕ) : carry v 0 cost = cost := by
@@ -544,13 +554,14 @@ theorem agrees_sell (b : Books Jurisdiction Person Account Security Wrapper) (ac
   exact agrees_leave (after := taking) b.agrees account slot shares taken took j member k
 
 /-- Sell `shares` out of the block in slot `slot` of `account`, paying `paid`
-into the account's cash and counting `proceeds j` in each country `j`. Each
-owner gives their part of the shares, in proportion to what each holds, and in
-each country their part leaves their record with its cost. Each owner realizes
-their part of the country's proceeds, divided by the shares each sold, less
-that cost. Refused exactly when the holdings refuse it. -/
+into the account's cash, an amount `x` of which each country `j` counts at
+`proceeds j x`. Each owner gives their part of the shares, in proportion to
+what each holds, and in each country their part leaves their record with its
+cost. Each owner's part of the cash, divided by the shares each sold, is
+counted on its own, as each owner's return counts it, and each owner realizes
+it less that cost. Refused exactly when the holdings refuse it. -/
 def sell (b : Books Jurisdiction Person Account Security Wrapper) (account : Account) (slot shares paid : ℕ)
-    (proceeds : Jurisdiction → ℕ) :
+    (proceeds : Jurisdiction → ℕ → ℕ) :
     Option (Books Jurisdiction Person Account Security Wrapper × (Jurisdiction → Person → Change)) :=
   match sold : b.holdings.sell account slot shares paid with
   | none => none
@@ -559,7 +570,9 @@ def sell (b : Books Jurisdiction Person Account Security Wrapper) (account : Acc
     some (⟨after, b.pools, fun j member => (out j member).1,
         agrees_sell b account slot shares paid after taken sold⟩,
       fun j member =>
-        { gain := (taken.owners.partOf (proceeds j) member : ℤ) - (out j member).2, left := taken.owners.partOf (proceeds j) member })
+        { gain := (proceeds j (taken.owners.partOf paid member) : ℤ) - (out j member).2,
+          left := proceeds j (taken.owners.partOf paid member),
+          translated := (taken.owners.partOf paid member : ℤ) - proceeds j (taken.owners.partOf paid member) })
 
 theorem agrees_split (b : Books Jurisdiction Person Account Security Wrapper) (account : Account) (slot shares : ℕ)
     (after : Holdings Person Account Security Wrapper) (taken : Block Person Security)
@@ -717,9 +730,9 @@ inductive Op (Jurisdiction Person Account Security : Type) where
   in each country `j`. -/
   | acquire (account : Account) (security : Security) (acquired : Date) (shares paid : ℕ)
       (cost : Jurisdiction → ℕ)
-  /-- Shares sold, paying `paid` into the account's cash, counted at
-  `proceeds j` in each country `j`. -/
-  | sell (account : Account) (slot shares paid : ℕ) (proceeds : Jurisdiction → ℕ)
+  /-- Shares sold, paying `paid` into the account's cash, an amount `x` of
+  which country `j` counts at `proceeds j x`. -/
+  | sell (account : Account) (slot shares paid : ℕ) (proceeds : Jurisdiction → ℕ → ℕ)
   | split (account : Account) (slot shares : ℕ)
   /-- At a death, the dead owner's shares of a block pass to the successors,
   at their cost or, where a country's rule gives some their value, at that. -/
@@ -752,11 +765,10 @@ def withdrawn : Op Jurisdiction Person Account Security → ℕ
   | _ => 0
 
 /-- What country `j` counts beyond the cash an operation moved: of a purchase,
-the block's cost there less what was paid for it; of a sale, what was paid
-less the proceeds there. An operation counted at its cash takes in none. -/
+the block's cost there less what was paid for it. An operation counted at its
+cash takes in none; a sale reports each member's part (`Change.translated`). -/
 def received (j : Jurisdiction) : Op Jurisdiction Person Account Security → ℤ
   | acquire _ _ _ _ paid cost => (cost j : ℤ) - paid
-  | sell _ _ _ paid proceeds => (paid : ℤ) - proceeds j
   | _ => 0
 
 end Op
@@ -1375,7 +1387,7 @@ theorem acquire_isSome (b : Books Jurisdiction Person Account Security Wrapper) 
 
 omit [DecidableEq Jurisdiction] in
 theorem sell_isSome (b : Books Jurisdiction Person Account Security Wrapper) (account : Account)
-    (slot shares paid : ℕ) (proceeds : Jurisdiction → ℕ) :
+    (slot shares paid : ℕ) (proceeds : Jurisdiction → ℕ → ℕ) :
     (b.sell account slot shares paid proceeds).isSome ↔
       ∃ held, (b.holdings.lots account)[slot]? = some (some held) ∧ 0 < shares ∧ shares ≤ held.shares := by
   rw [← b.holdings.sell_isSome account slot shares paid]
@@ -1407,15 +1419,15 @@ theorem rebase_isSome (b : Books Jurisdiction Person Account Security Wrapper) (
 /-! ## Under a pool, which block a sale takes does not change the gain -/
 
 omit [DecidableEq Jurisdiction] in
-/-- **A member's gain on a sale** is their part of the proceeds less the cost
-their record gives up under the block's key: the shares they sold, their part
-of the shares taken, as a proportion of the shares the entry holds, of its
-cost, rounded down. -/
+/-- **A member's gain on a sale** is their part of the cash, counted in the
+country, less the cost their record gives up under the block's key: the
+shares they sold, their part of the shares taken, as a proportion of the
+shares the entry holds, of its cost, rounded down. -/
 theorem sell_gain (b after : Books Jurisdiction Person Account Security Wrapper) (account : Account)
-    (slot shares paid : ℕ) (proceeds : Jurisdiction → ℕ) (changes : Jurisdiction → Person → Change)
+    (slot shares paid : ℕ) (proceeds : Jurisdiction → ℕ → ℕ) (changes : Jurisdiction → Person → Change)
     (sold : b.sell account slot shares paid proceeds = some (after, changes)) :
     ∃ (held : Block Person Security) (pos : 0 < shares), (b.holdings.lots account)[slot]? = some (some held) ∧
-      ∀ j member, (changes j member).gain = ((held.owners.apportion shares pos).partOf (proceeds j) member : ℤ)
+      ∀ j member, (changes j member).gain = (proceeds j ((held.owners.apportion shares pos).partOf paid member) : ℤ)
         - ((b.records j member).get (b.keyOf account slot held.security j)).elim 0
             (·.basisOf (held.owners.partOf shares member)) := by
   unfold sell at sold
@@ -1445,11 +1457,12 @@ omit [DecidableEq Jurisdiction] in
 /-- **Under a pool, which block a sale takes does not change the gain.** Two
 sales a member might make from the same books, out of two blocks of one
 security in accounts a country pools, selling the member as many shares for
-the same part of the proceeds, give the member the same gain in that
+the same part of the proceeds there, give the member the same gain in that
 country: both give up the cost of the same shares of the one pool. A country
 that keys each lot apart can give different gains for the same sale. -/
 theorem sell_pooled (b after after' : Books Jurisdiction Person Account Security Wrapper)
-    (account account' : Account) (slot slot' shares shares' paid paid' : ℕ) (proceeds proceeds' : Jurisdiction → ℕ)
+    (account account' : Account) (slot slot' shares shares' paid paid' : ℕ)
+    (proceeds proceeds' : Jurisdiction → ℕ → ℕ)
     (changes changes' : Jurisdiction → Person → Change)
     (sold : b.sell account slot shares paid proceeds = some (after, changes))
     (sold' : b.sell account' slot' shares' paid' proceeds' = some (after', changes')) (j : Jurisdiction) (member : Person)
@@ -1457,8 +1470,8 @@ theorem sell_pooled (b after after' : Books Jurisdiction Person Account Security
     (found' : (b.holdings.lots account')[slot']? = some (some held')) (security : held.security = held'.security)
     (pooled : b.pools j (b.holdings.wrapper account)) (pooled' : b.pools j (b.holdings.wrapper account'))
     (same_shares : held.owners.partOf shares member = held'.owners.partOf shares' member)
-    (same_proceeds : ∀ pos pos', (held.owners.apportion shares pos).partOf (proceeds j) member
-      = (held'.owners.apportion shares' pos').partOf (proceeds' j) member) :
+    (same_proceeds : ∀ pos pos', proceeds j ((held.owners.apportion shares pos).partOf paid member)
+      = proceeds' j ((held'.owners.apportion shares' pos').partOf paid' member)) :
     (changes j member).gain = (changes' j member).gain := by
   obtain ⟨held₁, pos, found₁, gain⟩ := sell_gain b after account slot shares paid proceeds changes sold
   obtain ⟨held₂, pos', found₂, gain'⟩ := sell_gain b after' account' slot' shares' paid' proceeds' changes' sold'
@@ -1542,15 +1555,41 @@ theorem sum_only (j : Jurisdiction) (member : Person) (c : Change) (f : Change �
 
 variable [Fintype Person]
 
+/-- What a country counted the cash an operation's sales paid at, short of
+the cash, over every member: each member's part of the cash less what the
+country counts that part at. -/
+def translated (changes : Jurisdiction → Person → Change) (j : Jurisdiction) : ℤ :=
+  ∑ member, (changes j member).translated
+
+omit [DecidableEq Person] [DecidableEq Jurisdiction] in
+@[simp] theorem translated_zero (j : Jurisdiction) : translated (0 : Jurisdiction → Person → Change) j = 0 := by
+  simp [translated]
+
+omit [DecidableEq Person] [DecidableEq Jurisdiction] in
+@[simp] theorem translated_add (x y : Jurisdiction → Person → Change) (j : Jurisdiction) :
+    translated (x + y) j = translated x j + translated y j := by
+  simp [translated, Finset.sum_add_distrib]
+
+@[simp] theorem translated_only (j : Jurisdiction) (member : Person) (c : Change) (j' : Jurisdiction) :
+    translated (only j member c) j' = if j' = j then c.translated else 0 := by
+  unfold translated only
+  split
+  · rename_i at_j
+    rw [Finset.sum_eq_single member (fun m _ other => by simp [at_j, other]) (by simp)]
+    simp [at_j]
+  · rename_i other
+    exact Finset.sum_eq_zero fun m _ => by simp [other]
+
 /-- What an operation moves the household's cash by: what it deposits and
 withdraws, the cost a country takes in without the household paying for it,
-and what left each member's record in that country less what entered it. -/
+what left each member's record in that country less what entered it, and
+what a sale paid each member beyond what the country counts. -/
 theorem step_flows (b after : Books Jurisdiction Person Account Security Wrapper)
     (op : Op Jurisdiction Person Account Security) (changes : Jurisdiction → Person → Change)
     (accepted : b.step op = some (after, changes)) (j : Jurisdiction) :
     (after.holdings.totalCash : ℤ) + ∑ member, ((changes j member).entered : ℤ)
       = b.holdings.totalCash + op.deposited - op.withdrawn + op.received j
-        + ∑ member, ((changes j member).left : ℤ) := by
+        + ∑ member, ((changes j member).left : ℤ) + translated changes j := by
   cases op with
   | deposit account amount =>
     simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
@@ -1575,7 +1614,7 @@ theorem step_flows (b after : Books Jurisdiction Person Account Security Wrapper
     have := b.holdings.totalCash_withdraw _ source amount drawn
     have := mid.holdings.totalCash_deposit target amount
     simp only [deposit, Op.deposited, Op.withdrawn, Op.received, Pi.zero_apply, Change.zero_fields, Nat.cast_zero,
-      Finset.sum_const_zero]
+      Finset.sum_const_zero, translated_zero]
     omega
   | acquire account security acquired shares paid cost =>
     simp only [step, acquire] at accepted
@@ -1590,7 +1629,7 @@ theorem step_flows (b after : Books Jurisdiction Person Account Security Wrapper
         have sum : ∑ member, ((b.holdings.block account security acquired shares pos).owners.partOf (cost j) member : ℤ)
             = cost j := by exact_mod_cast (b.holdings.block account security acquired shares pos).owners.sum_partOf (cost j)
         simp only [Op.deposited, Op.withdrawn, Op.received]
-        simp [sum]
+        simp [sum, translated]
         omega
     · cases accepted
   | sell account slot shares paid proceeds =>
@@ -1601,9 +1640,11 @@ theorem step_flows (b after : Books Jurisdiction Person Account Security Wrapper
       simp only [Option.some.injEq, Prod.mk.injEq] at accepted
       obtain ⟨rfl, rfl⟩ := accepted
       have := b.holdings.totalCash_sell after' account slot shares paid taken sold
-      have sum : ∑ member, (taken.owners.partOf (proceeds j) member : ℤ) = proceeds j := by
-        exact_mod_cast Ownership.sum_partOf taken.owners (proceeds j)
-      simp only [Op.deposited, Op.withdrawn, Op.received]
+      -- Each owner's part is counted on its own, so the parts a country counts
+      -- need not add up to the whole sale counted there; only the cash does.
+      have sum : ∑ member, (taken.owners.partOf paid member : ℤ) = paid := by
+        exact_mod_cast Ownership.sum_partOf taken.owners paid
+      simp only [Op.deposited, Op.withdrawn, Op.received, translated]
       simp [sum]
       omega
   | split account slot shares =>
@@ -1646,7 +1687,7 @@ theorem step_flows (b after : Books Jurisdiction Person Account Security Wrapper
           rw [leave_none _ _ _ _ _ (by simp [dying])]
           simp
       simp only [Op.deposited, Op.withdrawn, Op.received, Holdings.totalCash, cash, left, entered]
-      simp
+      simp [translated]
     · simp only [Prod.mk.injEq] at accepted
       obtain ⟨rfl, rfl⟩ := accepted
       simp [Op.deposited, Op.withdrawn, Op.received]
@@ -1696,7 +1737,8 @@ def realized (changes : Jurisdiction → Person → Change) (j : Jurisdiction) :
 /-- **Each country's books balance**, operation by operation. The household's
 cash plus every member's cost in a country moves by what was deposited, less
 what was withdrawn, plus the cost the country took in without the household
-paying for it, plus what it stepped up and realized, less what it denied. A
+paying for it and what a sale paid beyond what the country counted, plus what
+it stepped up and realized, less what it denied. A
 purchase turns cash into cost, a sale cost into cash with the gain, and a
 death's carryover moves cost from one member to others, so none of them
 appears. -/
@@ -1705,7 +1747,7 @@ theorem step_balances (b after : Books Jurisdiction Person Account Security Wrap
     (accepted : b.step op = some (after, changes)) (j : Jurisdiction) :
     (after.holdings.totalCash : ℤ) + ∑ member, ((after.records j member).basis : ℤ)
       = b.holdings.totalCash + ∑ member, ((b.records j member).basis : ℤ)
-        + op.deposited - op.withdrawn + op.received j + realized changes j := by
+        + op.deposited - op.withdrawn + op.received j + translated changes j + realized changes j := by
   have flows := step_flows b after op changes accepted j
   have each : ∑ member, (((after.records j member).basis : ℤ) + (changes j member).left)
       = ∑ member, (((b.records j member).basis : ℤ) + (changes j member).net) :=
@@ -1752,7 +1794,7 @@ theorem run_balances (b after : Books Jurisdiction Person Account Security Wrapp
     (after.holdings.totalCash : ℤ) + ∑ member, ((after.records j member).basis : ℤ)
       = b.holdings.totalCash + ∑ member, ((b.records j member).basis : ℤ)
         + (history.map fun op => (op.deposited : ℤ)).sum - (history.map fun op => (op.withdrawn : ℤ)).sum
-        + (history.map (Op.received j)).sum + realized changes j := by
+        + (history.map (Op.received j)).sum + translated changes j + realized changes j := by
   induction history generalizing b changes with
   | nil =>
     simp only [run, Option.some.injEq, Prod.mk.injEq] at accepted
@@ -1763,8 +1805,9 @@ theorem run_balances (b after : Books Jurisdiction Person Account Security Wrapp
     obtain ⟨next, first, stepped, after', later, ran, rfl, rfl⟩ := accepted
     have := step_balances b next op first stepped j
     have := ih next later ran
-    simp only [realized, Pi.add_apply, Change.stepped_add, Change.gain_add, Change.denied_add, List.map_cons,
-      List.sum_cons, Finset.sum_add_distrib, Finset.sum_sub_distrib, Nat.cast_add] at *
+    simp only [realized, translated, Pi.add_apply, Change.stepped_add, Change.gain_add, Change.denied_add,
+      Change.translated_add, List.map_cons, List.sum_cons, Finset.sum_add_distrib, Finset.sum_sub_distrib,
+      Nat.cast_add] at *
     omega
 
 end Books

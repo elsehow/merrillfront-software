@@ -75,7 +75,7 @@ def leapDaySale (date : Date) (period : Option US.HoldingPeriod) :
   let acquired := Date.mk 2024 2 29
   (opening.make .empty (fun _ => rules US.y2026 acquired.taxYear) acquired (buy .taxable .x 10 100_00)).bind
     fun (b, r, _) =>
-      (b.makeWithHolding r (fun _ => rules US.y2026 date.taxYear) date (.sell .taxable 0 10 75_00 (fun _ => 75_00)) () () period).map
+      (b.makeWithHolding r (fun _ => rules US.y2026 date.taxYear) date (.sell .taxable 0 10 75_00 (fun _ x => x)) () () period).map
         fun (_, gains) => (gains.map (·.character), US.CapitalRealization.net .shortTerm gains,
           US.CapitalRealization.net .longTerm gains)
 
@@ -125,7 +125,7 @@ on December 15 for $9,000, and the first 100 sold on January 3, 1955 for
 $9,000. -/
 def reg1 : List (Date × Trade Unit Acct Stock) :=
   [(Date.mk 1954 12 1, buy .taxable .m 100 10_000_00), (Date.mk 1954 12 15, buy .taxable .m 100 9_000_00),
-   (Date.mk 1955 1 3, .sell .taxable 0 100 9_000_00 (fun _ => 9_000_00))]
+   (Date.mk 1955 1 3, .sell .taxable 0 100 9_000_00 (fun _ x => x))]
 
 /-- "no loss from the sale is allowable as a deduction": the $1,000 loss goes
 into the shares of December 15, $9,000 + $1,000 (§1091(d)), and nothing is
@@ -140,7 +140,7 @@ December 21 for $2,750 and 25 on December 27 for $1,125; the first 100 sold on
 January 3, 1955 for $4,000. -/
 def reg2 : List (Date × Trade Unit Acct Stock) :=
   [(Date.mk 1954 9 21, buy .taxable .m 100 5_000_00), (Date.mk 1954 12 21, buy .taxable .m 50 2_750_00),
-   (Date.mk 1954 12 27, buy .taxable .m 25 1_125_00), (Date.mk 1955 1 3, .sell .taxable 0 100 4_000_00 (fun _ => 4_000_00))]
+   (Date.mk 1954 12 27, buy .taxable .m 25 1_125_00), (Date.mk 1955 1 3, .sell .taxable 0 100 4_000_00 (fun _ x => x))]
 
 /-- "the loss on the sale of 75 of the shares ($3,750−$3,000, or $750) is not
 allowable", $500 to the 50 shares and $250 to the 25 (§1.1091-1(c)); "The loss
@@ -159,7 +159,7 @@ example : report (us reg2 (Date.mk 1955 1 4)) ≠ some (0, 0) := by decide
 February 1, 1956 for $4,000; 50 bought on each of February 15 to 18, 1956, for
 $2,000. -/
 def reg3 : List (Date × Trade Unit Acct Stock) :=
-  [(Date.mk 1954 9 15, buy .taxable .m 100 5_000_00), (Date.mk 1956 2 1, .sell .taxable 0 100 4_000_00 (fun _ => 4_000_00)),
+  [(Date.mk 1954 9 15, buy .taxable .m 100 5_000_00), (Date.mk 1956 2 1, .sell .taxable 0 100 4_000_00 (fun _ x => x)),
    (Date.mk 1956 2 15, buy .taxable .m 50 2_000_00), (Date.mk 1956 2 16, buy .taxable .m 50 2_000_00),
    (Date.mk 1956 2 17, buy .taxable .m 50 2_000_00), (Date.mk 1956 2 18, buy .taxable .m 50 2_000_00)]
 
@@ -183,7 +183,7 @@ A share bought "in 1935" for $100 (July 1 taken), sold on January 15, 1955 for
 $80, and a new share bought on February 1, 1955. -/
 
 def reg2a (stock : Stock) (price : ℕ) : List (Date × Trade Unit Acct Stock) :=
-  [(Date.mk 1935 7 1, buy .taxable stock 1 100_00), (Date.mk 1955 1 15, .sell .taxable 0 1 80_00 (fun _ => 80_00)),
+  [(Date.mk 1935 7 1, buy .taxable stock 1 100_00), (Date.mk 1955 1 15, .sell .taxable 0 1 80_00 (fun _ x => x)),
    (Date.mk 1955 2 1, buy .taxable stock 1 price)]
 
 /-- Example 1: bought again for $90, "The basis of the new share is $110".
@@ -198,7 +198,7 @@ example : lots (us (reg2a .x 90_00) (Date.mk 1955 2 2)) .taxable = some [none, s
 /-- Example 1: 100 shares of X bought for $1,000 (January 2, 2025, taken), sold
 for $750 (March 3) and 100 bought again for $800 (March 24): "you cannot deduct
 your loss of $250 ... your basis in the new stock ... is $1,050." -/
-example : lots (us [(Date.mk 2025 1 2, buy .taxable .x 100 1_000_00), (Date.mk 2025 3 3, .sell .taxable 0 100 750_00 (fun _ => 750_00)),
+example : lots (us [(Date.mk 2025 1 2, buy .taxable .x 100 1_000_00), (Date.mk 2025 3 3, .sell .taxable 0 100 750_00 (fun _ x => x)),
       (Date.mk 2025 3 24, buy .taxable .x 100 800_00)] (Date.mk 2025 3 25)) .taxable
     = some [none, some ⟨100, 1_050_00, by decide⟩] := by
   decide
@@ -208,7 +208,7 @@ sold at a loss, and another award within 30 days: "you cannot deduct your loss
 on the sale". Invented numbers: an award worth $1,000, sold for $800, and one
 worth $800 two weeks later, each received, not paid for. -/
 example : report (us [(Date.mk 2025 1 2, .acquire .taxable .x 10 0 fun _ => 1_000_00),
-      (Date.mk 2025 3 3, .sell .taxable 0 10 800_00 (fun _ => 800_00)), (Date.mk 2025 3 17, .acquire .taxable .x 10 0 fun _ => 800_00)]
+      (Date.mk 2025 3 3, .sell .taxable 0 10 800_00 (fun _ x => x)), (Date.mk 2025 3 17, .acquire .taxable .x 10 0 fun _ => 800_00)]
       (Date.mk 2025 3 18)) = some (0, 0) := by
   decide
 
@@ -216,7 +216,7 @@ example : report (us [(Date.mk 2025 1 2, .acquire .taxable .x 10 0 fun _ => 1_00
 Example 2 in 2024 and 2025: $750 of the loss on 75 shares disallowed, $250
 deductible, the new bases $3,250 and $1,375. -/
 example : report (us [(Date.mk 2024 9 20, buy .taxable .m 100 5_000_00), (Date.mk 2024 12 13, buy .taxable .m 50 2_750_00),
-      (Date.mk 2024 12 20, buy .taxable .m 25 1_125_00), (Date.mk 2025 1 3, .sell .taxable 0 100 4_000_00 (fun _ => 4_000_00))]
+      (Date.mk 2024 12 20, buy .taxable .m 25 1_125_00), (Date.mk 2025 1 3, .sell .taxable 0 100 4_000_00 (fun _ x => x))]
       (Date.mk 2025 1 4)) = some (-250_00, 0) := by
   decide
 
@@ -224,7 +224,7 @@ example : report (us [(Date.mk 2024 9 20, buy .taxable .m 100 5_000_00), (Date.m
 $5,000, sold for $4,000, taken) and 50 bought on each of February 3 to 6 ($2,000
 each, taken): half the loss to the shares of February 3, half to those of
 February 4. -/
-example : deferredIn (us [(Date.mk 2024 9 16, buy .taxable .m 100 5_000_00), (Date.mk 2025 1 29, .sell .taxable 0 100 4_000_00 (fun _ => 4_000_00)),
+example : deferredIn (us [(Date.mk 2024 9 16, buy .taxable .m 100 5_000_00), (Date.mk 2025 1 29, .sell .taxable 0 100 4_000_00 (fun _ x => x)),
       (Date.mk 2025 2 3, buy .taxable .m 50 2_000_00), (Date.mk 2025 2 4, buy .taxable .m 50 2_000_00),
       (Date.mk 2025 2 5, buy .taxable .m 50 2_000_00), (Date.mk 2025 2 6, buy .taxable .m 50 2_000_00)]
       (Date.mk 2025 2 7)) = some [(some (.lot .taxable 1), 500_00), (some (.lot .taxable 2), 500_00)] := by
@@ -237,8 +237,8 @@ on December 27, 2024 at $125, and 250 identical shares bought on January 10,
 and the gains of $2,500 and $3,000 on the others are realized. The loss goes
 to the whole new lot of 250, not to 100 of its shares (`Simulator/README.md`). -/
 example : report (us [(Date.mk 2019 3 1, buy .taxable .x 100 15_800_00), (Date.mk 2019 6 3, buy .taxable .x 100 10_000_00),
-      (Date.mk 2019 9 3, buy .taxable .x 100 9_500_00), (Date.mk 2024 12 27, .sell .taxable 0 100 12_500_00 (fun _ => 12_500_00)),
-      (Date.mk 2024 12 27, .sell .taxable 1 100 12_500_00 (fun _ => 12_500_00)), (Date.mk 2024 12 27, .sell .taxable 2 100 12_500_00 (fun _ => 12_500_00)),
+      (Date.mk 2019 9 3, buy .taxable .x 100 9_500_00), (Date.mk 2024 12 27, .sell .taxable 0 100 12_500_00 (fun _ x => x)),
+      (Date.mk 2024 12 27, .sell .taxable 1 100 12_500_00 (fun _ x => x)), (Date.mk 2024 12 27, .sell .taxable 2 100 12_500_00 (fun _ x => x)),
       (Date.mk 2025 1 10, buy .taxable .x 250 31_250_00)] (Date.mk 2025 1 11)) = some (2_500_00 + 3_000_00, 0) := by
   decide
 
@@ -246,7 +246,7 @@ example : report (us [(Date.mk 2019 3 1, buy .taxable .x 100 15_800_00), (Date.m
 15 for $750, deemed the date of the sale (§1.1091-1(g)), and 100 bought on
 October 16 for $750: "You cannot deduct the $250 loss". The year, 2025, is
 taken; the short sale itself is not modelled. -/
-example : report (us [(Date.mk 2025 6 4, buy .taxable .x 100 1_000_00), (Date.mk 2025 10 15, .sell .taxable 0 100 750_00 (fun _ => 750_00)),
+example : report (us [(Date.mk 2025 6 4, buy .taxable .x 100 1_000_00), (Date.mk 2025 10 15, .sell .taxable 0 100 750_00 (fun _ x => x)),
       (Date.mk 2025 10 16, buy .taxable .x 100 750_00)] (Date.mk 2025 10 17)) = some (0, 0) := by
   decide
 
@@ -256,7 +256,7 @@ example : report (us [(Date.mk 2025 6 4, buy .taxable .x 100 1_000_00), (Date.mk
 taken), sells them on December 20, 2007 for $600, and A's IRA buys 100 on
 December 21 (for $600, taken). -/
 def revRul (account : Acct) : List (Date × Trade Unit Acct Stock) :=
-  [(Date.mk 2007 1 2, buy .taxable .x 100 1_000_00), (Date.mk 2007 12 20, .sell .taxable 0 100 600_00 (fun _ => 600_00)),
+  [(Date.mk 2007 1 2, buy .taxable .x 100 1_000_00), (Date.mk 2007 12 20, .sell .taxable 0 100 600_00 (fun _ x => x)),
    (Date.mk 2007 12 21, buy account .x 100 600_00)]
 
 /-- "The loss ... is disallowed under § 1091. A's basis in the individual
@@ -288,28 +288,28 @@ example : (us (revRul .ira) (Date.mk 2007 12 22)).map (fun (_, r, _) => r.realiz
 March 16: the earlier loss takes all of it (§1.1091-1(b), (e)), and the later
 is deducted. -/
 example : report (us [(Date.mk 2026 1 5, buy .taxable .m 10 1_000_00), (Date.mk 2026 1 6, buy .taxable .m 10 1_000_00),
-      (Date.mk 2026 3 2, .sell .taxable 0 10 800_00 (fun _ => 800_00)), (Date.mk 2026 3 9, .sell .taxable 1 10 700_00 (fun _ => 700_00)),
+      (Date.mk 2026 3 2, .sell .taxable 0 10 800_00 (fun _ x => x)), (Date.mk 2026 3 9, .sell .taxable 1 10 700_00 (fun _ x => x)),
       (Date.mk 2026 3 16, buy .taxable .m 10 700_00)] (Date.mk 2026 3 17)) = some (-300_00, 0) := by
   decide
 
 /-- The rest of the sold shares' own purchase replaces them: 4 of 10 sold at a
 loss, and the other 6 still held replace all 4. -/
-example : deferredIn (us [(Date.mk 2026 3 2, buy .taxable .m 10 1_000_00), (Date.mk 2026 3 9, .sell .taxable 0 4 300_00 (fun _ => 300_00))]
+example : deferredIn (us [(Date.mk 2026 3 2, buy .taxable .m 10 1_000_00), (Date.mk 2026 3 9, .sell .taxable 0 4 300_00 (fun _ x => x))]
     (Date.mk 2026 3 10)) = some [(some (.lot .taxable 0), 100_00)] := by
   decide
 
 /-- A loss inside an account the US shelters is none the rules disallow; 31 days
 after the sale is outside the period. -/
-example : deferredIn (us [(Date.mk 2026 1 5, buy .ira .x 100 1_000_00), (Date.mk 2026 3 2, .sell .ira 0 100 600_00 (fun _ => 600_00)),
+example : deferredIn (us [(Date.mk 2026 1 5, buy .ira .x 100 1_000_00), (Date.mk 2026 3 2, .sell .ira 0 100 600_00 (fun _ x => x)),
       (Date.mk 2026 3 3, buy .taxable .x 100 600_00)] (Date.mk 2026 3 4)) = some [] ∧
-    deferredIn (us [(Date.mk 2026 1 5, buy .taxable .m 10 1_000_00), (Date.mk 2026 3 2, .sell .taxable 0 10 800_00 (fun _ => 800_00)),
+    deferredIn (us [(Date.mk 2026 1 5, buy .taxable .m 10 1_000_00), (Date.mk 2026 3 2, .sell .taxable 0 10 800_00 (fun _ x => x)),
       (Date.mk 2026 4 2, buy .taxable .m 10 800_00)] (Date.mk 2026 4 3)) = some [] := by
   decide
 
 /-- A sale out of an empty slot, or of more shares than it holds, is refused. -/
-example : (runTrades (fun _ => US.y2026) one [(Date.mk 2026 3 2, .sell .taxable 0 1 1 (fun _ => 1))] opening .empty).isNone ∧
+example : (runTrades (fun _ => US.y2026) one [(Date.mk 2026 3 2, .sell .taxable 0 1 1 (fun _ x => x))] opening .empty).isNone ∧
     (runTrades (fun _ => US.y2026) one [(Date.mk 2026 1 5, buy .taxable .m 10 1_000_00),
-      (Date.mk 2026 3 2, .sell .taxable 0 11 1 (fun _ => 1))] opening .empty).isNone := by
+      (Date.mk 2026 3 2, .sell .taxable 0 11 1 (fun _ x => x))] opening .empty).isNone := by
   decide
 
 /-- A loss is decided under the law of its sale's tax year: were 2027's law to
@@ -318,7 +318,7 @@ still matched under 2026's rules, which it carries. -/
 def matchesNothing : TaxTreatment 2027 Unit Wrapper Status US.Rates := { rules US.y2026 2027 with replacing := ⟨0, false⟩ }
 
 example : ((runTrades (fun _ => US.y2026) one [(Date.mk 2026 1 5, buy .taxable .m 10 1_000_00),
-      (Date.mk 2026 12 21, .sell .taxable 0 10 800_00 (fun _ => 800_00))] opening .empty).bind fun (b, r, _) =>
+      (Date.mk 2026 12 21, .sell .taxable 0 10 800_00 (fun _ x => x))] opening .empty).bind fun (b, r, _) =>
       (runTrades (fun _ => matchesNothing) one [(Date.mk 2027 1 4, buy .taxable .m 10 800_00)] b r).bind
         fun (b, r, _) => (settleAll one (Date.mk 2027 1 5) [()] b r).map fun (b, _, _) => (b.records () ()).get (.lot .taxable 1))
     = some (some ⟨10, 1_000_00, by decide⟩) := by
@@ -365,7 +365,7 @@ def under {R : Type} (t : TaxTreatment 2026 Person Wrapper Status R) (trades : L
 March 2 for $800, a loss of $500; then `account` buys 20 on March 16 for
 $800. -/
 def replacedIn (account : Account) : List (Date × Trade Unit Account Stock) :=
-  [(Date.mk 2026 1 5, .acquire .ada .m 20 1_300_00 fun _ => 1_300_00), (Date.mk 2026 3 2, .sell .ada 0 20 800_00 (fun _ => 800_00)),
+  [(Date.mk 2026 1 5, .acquire .ada .m 20 1_300_00 fun _ => 1_300_00), (Date.mk 2026 3 2, .sell .ada 0 20 800_00 (fun _ x => x)),
    (Date.mk 2026 3 16, .acquire account .m 20 800_00 fun _ => 800_00)]
 
 /-- What `member`'s record in the run holds under `key`. -/
@@ -383,7 +383,7 @@ example : held Canada.y2026 (replacedIn .ada) (Date.mk 2026 4 2) .ada (.pool .m)
 
 /-- s. 54(b): sold again on April 1, the shares are not owned at the end of the
 period, and the loss is not superficial; the US has already deferred it. -/
-def resold : List (Date × Trade Unit Account Stock) := replacedIn .ada ++ [(Date.mk 2026 4 1, .sell .ada 1 20 900_00 (fun _ => 900_00))]
+def resold : List (Date × Trade Unit Account Stock) := replacedIn .ada ++ [(Date.mk 2026 4 1, .sell .ada 1 20 900_00 (fun _ x => x))]
 
 example : (under Canada.y2026 resold (Date.mk 2026 4 2)).map (fun (_, r, _) => r.realized () .ada)
       = some [⟨Date.mk 2026 3 2, .ada, -500_00⟩, ⟨Date.mk 2026 4 1, .ada, 100_00⟩] ∧
@@ -416,7 +416,7 @@ example : (under Canada.y2026 (replacedIn .adaTfsa) (Date.mk 2026 4 2)).bind
 /-- A loss inside Ada's TFSA is none Canada allows or disallows: bought back in
 her own account, her pool keeps its cost; the US defers it. -/
 def outOfTfsa : List (Date × Trade Unit Account Stock) :=
-  [(Date.mk 2026 1 5, .acquire .adaTfsa .m 20 1_300_00 fun _ => 1_300_00), (Date.mk 2026 3 2, .sell .adaTfsa 0 20 800_00 (fun _ => 800_00)),
+  [(Date.mk 2026 1 5, .acquire .adaTfsa .m 20 1_300_00 fun _ => 1_300_00), (Date.mk 2026 3 2, .sell .adaTfsa 0 20 800_00 (fun _ x => x)),
    (Date.mk 2026 3 16, .acquire .ada .m 20 800_00 fun _ => 800_00)]
 
 example : held Canada.y2026 outOfTfsa (Date.mk 2026 4 2) .ada (.pool .m) = some (some ⟨20, 800_00, by decide⟩) ∧
@@ -426,7 +426,7 @@ example : held Canada.y2026 outOfTfsa (Date.mk 2026 4 2) .ada (.pool .m) = some 
 /-- Fewer bought than sold: 5 of the 20. Both countries match 5 shares, $125 of
 the $500. -/
 def fewer : List (Date × Trade Unit Account Stock) :=
-  [(Date.mk 2026 1 5, .acquire .ada .m 20 1_300_00 fun _ => 1_300_00), (Date.mk 2026 3 2, .sell .ada 0 20 800_00 (fun _ => 800_00)),
+  [(Date.mk 2026 1 5, .acquire .ada .m 20 1_300_00 fun _ => 1_300_00), (Date.mk 2026 3 2, .sell .ada 0 20 800_00 (fun _ x => x)),
    (Date.mk 2026 3 16, .acquire .ada .m 5 200_00 fun _ => 200_00)]
 
 example : held Canada.y2026 fewer (Date.mk 2026 4 2) .ada (.pool .m) = some (some ⟨5, 325_00, by decide⟩) ∧
@@ -478,7 +478,7 @@ def taxedIn {R : Type} (t : TaxTreatment 2026 Unit Wrapper Status R) (year : Tax
 /-- 10 shares of M bought in `account` on January 5, 2026 for $1,000 and sold
 on `sold` for $1,400: a $400 gain. -/
 def sale (account : Acct) (sold : Date) : List (Date × Trade Unit Acct Stock) :=
-  [(Date.mk 2026 1 5, .acquire account .m 10 1_000_00 fun _ => 1_000_00), (sold, .sell account 0 10 1_400_00 (fun _ => 1_400_00))]
+  [(Date.mk 2026 1 5, .acquire account .m 10 1_000_00 fun _ => 1_000_00), (sold, .sell account 0 10 1_400_00 (fun _ x => x))]
 
 /-- A TFSA: the US taxes the gain, Canada does not. An RRSP: neither. A 529
 plan: Canada only. An ordinary account: both. -/
@@ -506,8 +506,8 @@ account once matched, so 2026's gain is nil in both countries; the TFSA's
 sale on June 1, 2027 for $1,000 realizes a $300 loss the US takes and a $200
 gain Canada does not tax. -/
 def tfsaSold : List (Date × Trade Unit Acct Stock) :=
-  [(Date.mk 2026 1 5, .acquire .taxable .m 10 1_300_00 fun _ => 1_300_00), (Date.mk 2026 12 21, .sell .taxable 0 10 800_00 (fun _ => 800_00)),
-   (Date.mk 2027 1 4, .acquire .tfsa .m 10 800_00 fun _ => 800_00), (Date.mk 2027 6 1, .sell .tfsa 0 10 1_000_00 (fun _ => 1_000_00))]
+  [(Date.mk 2026 1 5, .acquire .taxable .m 10 1_300_00 fun _ => 1_300_00), (Date.mk 2026 12 21, .sell .taxable 0 10 800_00 (fun _ x => x)),
+   (Date.mk 2027 1 4, .acquire .tfsa .m 10 800_00 fun _ => 800_00), (Date.mk 2027 6 1, .sell .tfsa 0 10 1_000_00 (fun _ x => x))]
 
 example : taxedIn US.y2026 2026 tfsaSold = some 0 ∧ taxedIn Canada.y2026 2026 tfsaSold = some 0 ∧
     taxedIn US.y2026 2027 tfsaSold = some (-300_00) ∧ taxedIn Canada.y2026 2027 tfsaSold = some 0 ∧

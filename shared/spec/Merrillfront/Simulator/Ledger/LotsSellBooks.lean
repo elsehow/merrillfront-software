@@ -26,7 +26,7 @@ lot, the pools are as they were, and each owner's part of the shares sold has le
 each country under the lot's key there. -/
 private theorem sale_books {b closing : RustSpecBooks 2 W} {a : Acct} {slot shares p : ℕ}
     {changes : Fin 2 → ℕ → Change}
-    (ran : b.run [.sell a slot shares p (fun _ => p), .withdraw a p] = some (closing, changes)) :
+    (ran : b.run [.sell a slot shares p (fun _ x => x), .withdraw a p] = some (closing, changes)) :
     ∃ (held : Block ℕ ℕ) (pos : 0 < shares), (b.holdings.lots a)[slot]? = some (some held) ∧
       shares ≤ held.shares ∧ closing.holdings.cash = b.holdings.cash ∧
       closing.holdings.wrapper = b.holdings.wrapper ∧ closing.holdings.holding = b.holdings.holding ∧
@@ -35,7 +35,7 @@ private theorem sale_books {b closing : RustSpecBooks 2 W} {a : Acct} {slot shar
       closing.pools = b.pools ∧
       closing.records = fun j m => (leaveOne (b.records j) m (b.keyOf a slot held.security j)
         ((held.taken shares pos).owners.weightOf m)).1 := by
-  cases sold : b.sell a slot shares p (fun _ => p) with
+  cases sold : b.sell a slot shares p (fun _ x => x) with
   | none => simp [Books.run, Books.step, sold] at ran
   | some sale =>
     obtain ⟨after, saleChanges⟩ := sale
@@ -74,7 +74,7 @@ keeps what is left of it and every other slot is as it was; a lot sold whole lea
 a lot sold in part stays a lot of the same security. -/
 theorem sale_block {b closing : RustSpecBooks 2 W} {a : Acct} {slot shares p : ℕ}
     {changes : Fin 2 → ℕ → Change}
-    (ran : b.run [.sell a slot shares p (fun _ => p), .withdraw a p] = some (closing, changes)) :
+    (ran : b.run [.sell a slot shares p (fun _ x => x), .withdraw a p] = some (closing, changes)) :
     ∃ held, (b.holdings.lots a)[slot]? = some (some held) ∧ 0 < shares ∧ shares ≤ held.shares ∧
       closing.holdings.lots =
         Function.update b.holdings.lots a ((b.holdings.lots a).set slot (held.less shares)) ∧
@@ -92,7 +92,7 @@ theorem sale_block {b closing : RustSpecBooks 2 W} {a : Acct} {slot shares p : �
 /-- The shard is as the real code needs after a sale and its sweep. -/
 theorem shardOk_sale {raw raw' : books.Books} {b closing : RustSpecBooks 2 W} {a : Acct}
     {slot shares p : ℕ} {changes : Fin 2 → ℕ → Change} (ok : ShardOk raw b)
-    (ran : b.run [.sell a slot shares p (fun _ => p), .withdraw a p] = some (closing, changes))
+    (ran : b.run [.sell a slot shares p (fun _ x => x), .withdraw a p] = some (closing, changes))
     (rep' : Represents 2 raw' closing) (len : raw'.accounts.length = raw.accounts.length) :
     ShardOk raw' closing := by
   obtain ⟨held, -, found, -, cash, wrapper, holding, lots, pools, -⟩ := sale_books ran
@@ -121,7 +121,7 @@ theorem shardOk_sale {raw raw' : books.Books} {b closing : RustSpecBooks 2 W} {a
 in shares or in cost. -/
 theorem sale_entries {raw : books.Books} {b closing : RustSpecBooks 2 W} {a : Acct}
     {slot shares p : ℕ} {changes : Fin 2 → ℕ → Change} (ok : ShardOk raw b) (small : a.val < 3)
-    (ran : b.run [.sell a slot shares p (fun _ => p), .withdraw a p] = some (closing, changes))
+    (ran : b.run [.sell a slot shares p (fun _ x => x), .withdraw a p] = some (closing, changes))
     {held : Block ℕ ℕ} (found : (b.holdings.lots a)[slot]? = some (some held)) (o q : ℕ) :
     (q ≠ held.security → (closing.records 1 o).get (.pool q) = (b.records 1 o).get (.pool q)) ∧
       sharesIn ((closing.records 1 o).get (.pool q)) ≤ sharesIn ((b.records 1 o).get (.pool q)) ∧
@@ -149,7 +149,7 @@ theorem sale_entries {raw : books.Books} {b closing : RustSpecBooks 2 W} {a : Ac
 /-- A sale and its sweep leave every holding's title as it was. -/
 theorem sale_titles {b closing : RustSpecBooks 2 W} {a : Acct} {slot shares p : ℕ}
     {changes : Fin 2 → ℕ → Change}
-    (ran : b.run [.sell a slot shares p (fun _ => p), .withdraw a p] = some (closing, changes)) :
+    (ran : b.run [.sell a slot shares p (fun _ x => x), .withdraw a p] = some (closing, changes)) :
     closing.holdings.holding = b.holdings.holding := by
   obtain ⟨-, -, -, -, -, -, holding, -⟩ := sale_books ran
   exact holding
@@ -157,7 +157,7 @@ theorem sale_titles {b closing : RustSpecBooks 2 W} {a : Acct} {slot shares p : 
 /-- The shares sold leave the books' total. -/
 theorem sale_total {b closing : RustSpecBooks 2 W} {a : Acct} {slot shares p : ℕ}
     {changes : Fin 2 → ℕ → Change}
-    (ran : b.run [.sell a slot shares p (fun _ => p), .withdraw a p] = some (closing, changes)) :
+    (ran : b.run [.sell a slot shares p (fun _ x => x), .withdraw a p] = some (closing, changes)) :
     closing.holdings.totalShares + shares = b.holdings.totalShares := by
   obtain ⟨held, -, found, enough, -, -, -, lots, -, -⟩ := sale_books ran
   have sums := b.holdings.sum_set (fun _ _ => Block.shares) a slot (some held) (held.less shares) found

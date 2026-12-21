@@ -433,10 +433,10 @@ structure Reported (Jurisdiction Person Account Item : Type) where
   fee : ℕ
   withheld : List (Withheld Jurisdiction Person)
   arrears : List (TaxPaid Jurisdiction)
-  /-- What each country counted of the month's purchases and sales beyond the
-  cash they moved: the cost it took in less what was paid, the cash a sale paid
-  less its proceeds there (`Books.Op.received`). Zero while a country's
-  currency is the household's. -/
+  /-- What each country counted of the month's purchases beyond the cash they
+  moved: the cost it took in less what was paid (`Books.Op.received`). Zero
+  while a country's currency is the household's. A sale's is each member's
+  (`Books.translated` of the changes). -/
   translated : Jurisdiction → ℤ
 
 namespace Reported
@@ -453,11 +453,12 @@ def refunded : ℕ := ((r.arrears ++ r.taxes).map (·.refunded)).sum
 /-- What a month moved country `j`'s cash plus cost by, as reported: what it
 stepped up and realized and the income paid in, gross, less what it denied
 and the spending, basket fee and tax paid, withheld included, the tax refunded
-counted in, and what the country counted of its purchases and sales beyond
-their cash (`translated`). -/
+counted in, and what the country counted of its purchases beyond their cash
+(`translated`) and what its sales paid beyond what it counted
+(`Books.translated`). -/
 def net [Fintype Person] (j : Jurisdiction) : ℤ :=
   Books.realized r.changes j + ((r.paid.map Payment.paidIn).sum + r.refunded : ℕ) -
-    (r.essentials.paid + r.flexible.paid + r.fee + r.taxPaid : ℕ) + r.translated j
+    (r.essentials.paid + r.flexible.paid + r.fee + r.taxPaid : ℕ) + r.translated j + Books.translated r.changes j
 
 end Reported
 
@@ -582,7 +583,7 @@ shares. -/
 def priced (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
     (exchange : Jurisdiction → ℕ → ℕ) (sells : List (Sell Account)) (buys : List (Buy Account Security)) :
     List (Books.Trade Jurisdiction Account Security) :=
-  (sells.zip (h.proceeds price [] sells)).map (fun (s, cash) => .sell s.account s.slot s.shares cash fun j => exchange j cash) ++
+  (sells.zip (h.proceeds price [] sells)).map (fun (s, cash) => .sell s.account s.slot s.shares cash exchange) ++
     buys.map fun b => .acquire b.account b.security b.shares (Share.value b.shares (price b.security))
       fun j => exchange j (Share.value b.shares (price b.security))
 

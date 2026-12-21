@@ -340,7 +340,7 @@ def BookJournal.reconciles [Fintype Person] (opening closing : S) : Prop :=
             + ∑ member, (((journal.books opening).records j member).basis : ℤ)
           + (added.map fun op => (op.deposited : ℤ)).sum
           - (added.map fun op => (op.withdrawn : ℤ)).sum
-          + (added.map (Books.Op.received j)).sum + Books.realized changes j
+          + (added.map (Books.Op.received j)).sum + Books.translated changes j + Books.realized changes j
 
 /-- The history includes the final attempted step, even when it refuses. -/
 theorem advance_journal_balance [Fintype Person] {E : Type}

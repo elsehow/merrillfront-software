@@ -534,14 +534,17 @@ theorem Record.Cov.leave_far {K K' : Type} [DecidableEq K] [DecidableEq K'] {S :
     rw [Record.get_take_ne ht _ (far k hk)]
     exact c k hk
 
-/-- What a sale realizes for one owner in one country: their part of the proceeds less the cost
-that left their record, and their part of the proceeds as what left it. -/
-def sellChange {P : Type} [DecidableEq P] (owners : Ownership P) (proceeds cost : ℕ) (m : P) : Change :=
-  { gain := (owners.partOf proceeds m : ℤ) - cost, left := owners.partOf proceeds m }
+/-- What a sale realizes for one owner in one country: their part of the cash, counted in the
+country, less the cost that left their record, that part counted as what left it, and the part
+less what it was counted at. -/
+def sellChange {P : Type} [DecidableEq P] (owners : Ownership P) (proceeds : ℕ → ℕ) (paid cost : ℕ) (m : P) :
+    Change :=
+  { gain := (proceeds (owners.partOf paid m) : ℤ) - cost, left := proceeds (owners.partOf paid m),
+    translated := (owners.partOf paid m : ℤ) - proceeds (owners.partOf paid m) }
 
 omit [DecidableEq J] in
 /-- **What an accepted sale did**. -/
-theorem Books.sell_inv {b b' : Books J P A S W} {account : A} {slot shares paid : ℕ} {proceeds : J → ℕ}
+theorem Books.sell_inv {b b' : Books J P A S W} {account : A} {slot shares paid : ℕ} {proceeds : J → ℕ → ℕ}
     {k : J → P → Change} (h : b.sell account slot shares paid proceeds = some (b', k)) :
     ∃ (held : Block P S) (pos : 0 < shares), (b.holdings.lots account)[slot]? = some (some held) ∧
       shares ≤ held.shares ∧
@@ -553,7 +556,7 @@ theorem Books.sell_inv {b b' : Books J P A S W} {account : A} {slot shares paid 
       (∀ j m, b'.records j m =
         (((b.records j m).take (b.keyOf account slot held.security j)
           ((held.taken shares pos).owners.weightOf m)).getD (b.records j m, 0)).1) ∧
-      (∀ j m, k j m = sellChange (held.taken shares pos).owners (proceeds j)
+      (∀ j m, k j m = sellChange (held.taken shares pos).owners (proceeds j) paid
         (((b.records j m).take (b.keyOf account slot held.security j)
           ((held.taken shares pos).owners.weightOf m)).getD (b.records j m, 0)).2 m) := by
   unfold Books.sell at h
@@ -567,7 +570,7 @@ theorem Books.sell_inv {b b' : Books J P A S W} {account : A} {slot shares paid 
     exact ⟨held, pos, found, enough, rfl, rfl, rfl, rfl, rfl, fun j m => rfl, fun j m => rfl⟩
 
 omit [DecidableEq J] in
-theorem Books.sell_of (b : Books J P A S W) (account : A) (slot shares paid : ℕ) (proceeds : J → ℕ)
+theorem Books.sell_of (b : Books J P A S W) (account : A) (slot shares paid : ℕ) (proceeds : J → ℕ → ℕ)
     (held : Block P S) (found : (b.holdings.lots account)[slot]? = some (some held)) (pos : 0 < shares)
     (enough : shares ≤ held.shares) : ∃ b' k, b.sell account slot shares paid proceeds = some (b', k) := by
   have sold : b.holdings.sell account slot shares paid ≠ none := by
@@ -1251,12 +1254,12 @@ theorem Block.less_some {held blk : Block ℕ ℕ} {shares : ℕ} (h : held.less
 
 variable [DecidableEq J] in
 /-- The household's proceeds, country by country, for a shard sale's. -/
-def proceeds (pr : Fin 2 → ℕ) : J → ℕ :=
+def proceeds {α : Type} (pr : Fin 2 → α) : J → α :=
   fun j => if j = R.canada then pr 1 else pr 0
 
 omit [DecidableEq P] [DecidableEq Sec] in
 variable [DecidableEq J] in
-theorem proceeds_country (pr : Fin 2 → ℕ) (j : Fin 2) : R.proceeds pr (R.country j) = pr j := by
+theorem proceeds_country {α : Type} (pr : Fin 2 → α) (j : Fin 2) : R.proceeds pr (R.country j) = pr j := by
   fin_cases j
   · simp [proceeds, country, R.us_ne_canada]
   · simp [proceeds, country]
@@ -1283,7 +1286,7 @@ The cash: a shard's sale deposits what it paid into the shard's own account `a` 
 no cash but this, and sweep it out with a `withdraw`), and the household's sale deposits the same
 into the taxable account; `Agree` does not read cash. -/
 theorem Agree.sell (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i < cnt s) {a : Acct}
-    {slot shares paid : ℕ} {pr : Fin 2 → ℕ} {c : RustSpecBooks 2 Z} {ch : Fin 2 → ℕ → Change}
+    {slot shares paid : ℕ} {pr : Fin 2 → ℕ → ℕ} {c : RustSpecBooks 2 Z} {ch : Fin 2 → ℕ → Change}
     (hst : (bs s i).step (.sell a slot shares paid pr) = some (c, ch)) :
     ∃ (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
       b.step (.sell R.taxable (slotOf s i a slot) shares paid (R.proceeds pr)) = some (b', k') ∧
@@ -1337,8 +1340,8 @@ theorem Agree.sell (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
   · intro j d hd
     have h1 := hbchg (R.country j) (R.who d)
     have w1 := hw ⟨d, hd⟩
-    have p1 : (y.taken shares pos2).owners.partOf (pr j) (R.person ⟨d, hd⟩) =
-        (held.taken shares pos).owners.partOf (pr j) d := hpart ⟨d, hd⟩ (pr j)
+    have p1 : (y.taken shares pos2).owners.partOf paid (R.person ⟨d, hd⟩) =
+        (held.taken shares pos).owners.partOf paid d := hpart ⟨d, hd⟩ paid
     rw [R.who_eq hd] at h1 ⊢
     rw [h1, hcchg j d, R.proceeds_country]
     simp only [sellChange]
@@ -2220,11 +2223,11 @@ theorem Agree.composeSale (ag : R.Agree slotOf cnt bs b) (s : Fin 2) (bm : ℕ �
 
 omit [DecidableEq P] [DecidableEq Sec] in
 variable [DecidableEq J] in
-theorem proceeds_const (p : ℕ) : R.proceeds (fun _ => p) = fun _ => p := by
+theorem proceeds_const {α : Type} (p : α) : R.proceeds (fun _ => p) = fun _ => p := by
   funext j; simp [proceeds]
 
 /-- One sale of a shard, as its script has it: a sell of `shares` of the block at `slot` of the account
-`a`, paying `paid` in both countries, then the withdrawal of what it paid. -/
+`a`, paying `paid`, which both countries count as it is, then the withdrawal of what it paid. -/
 structure SalePair where
   a : Acct
   slot : ℕ
@@ -2233,7 +2236,7 @@ structure SalePair where
 
 /-- The operations of one sale of a shard. -/
 def SalePair.ops (x : SalePair) : List (Books.Op (Fin 2) ℕ Acct ℕ) :=
-  [.sell x.a x.slot x.shares x.paid (fun _ => x.paid), .withdraw x.a x.paid]
+  [.sell x.a x.slot x.shares x.paid (fun _ x => x), .withdraw x.a x.paid]
 
 /-- A shard's script of sales, one after another. -/
 def pairsOps (xs : List SalePair) : List (Books.Op (Fin 2) ℕ Acct ℕ) := xs.flatMap SalePair.ops
@@ -2264,7 +2267,7 @@ theorem Agree.runPairs {s : Fin 2} {i : ℕ} (hi : i < cnt s) :
     refine ⟨b, 0, by simp [Month.sellOps, Books.run], ?_, by simp, fun j d _ => rfl, rfl, rfl⟩
     simpa [setShard] using ag
   | x :: xs, bs, b, ag, c, ch, hrun => by
-    have hrun' : (bs s i).run (.sell x.a x.slot x.shares x.paid (fun _ => x.paid) :: .withdraw x.a x.paid ::
+    have hrun' : (bs s i).run (.sell x.a x.slot x.shares x.paid (fun _ x => x) :: .withdraw x.a x.paid ::
         pairsOps xs) = some (c, ch) := by simpa [pairsOps, SalePair.ops] using hrun
     obtain ⟨⟨c1, ch1⟩, hst1, hr1⟩ := Option.bind_eq_some_iff.mp hrun'
     obtain ⟨⟨c2, l2⟩, hr2, he2⟩ := Option.map_eq_some_iff.mp hr1
@@ -2286,12 +2289,12 @@ theorem Agree.runPairs {s : Fin 2} {i : ℕ} (hi : i < cnt s) :
       Agree.runPairs hi xs _ b1 ag3 c4 l4 hr4'
     rw [setShard_setShard, setShard_setShard] at ag2
     refine ⟨b2, k1 + k2, ?_, ag2, ?_, ?_, ?_, ?_⟩
-    · have hb1' : b.step (Books.Op.sell R.taxable (slotOf s i x.a x.slot) x.shares x.paid (fun _ => x.paid)) =
+    · have hb1' : b.step (Books.Op.sell R.taxable (slotOf s i x.a x.slot) x.shares x.paid (fun _ x => x)) =
           some (b1, k1) := by
-        rw [← R.proceeds_const x.paid]; exact hb1
+        rw [← R.proceeds_const (fun x : ℕ => x)]; exact hb1
       have hsl : (Month.sellOps R.taxable ((x :: xs).map (SalePair.piece slotOf s i)) :
           List (Books.Op J P (Fin N) Sec)) =
-          Books.Op.sell R.taxable (slotOf s i x.a x.slot) x.shares x.paid (fun _ => x.paid) ::
+          Books.Op.sell R.taxable (slotOf s i x.a x.slot) x.shares x.paid (fun _ x => x) ::
             Month.sellOps R.taxable (xs.map (SalePair.piece slotOf s i)) := rfl
       rw [hsl]
       simp only [Books.run]

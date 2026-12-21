@@ -201,7 +201,7 @@ structure BooksImpl (J : ℕ) (W : Type) (RustBooks RustParts RustFlags RustAmou
     Represents r b → a.val < opened r → b.holdings.cash (Acct.of a) + proceeds.val ≤ U64.max →
     sell r a slot shares proceeds ⦃ out => opened out.2 = opened r ∧
       InPlaceReporting Represents (fun s changes => SaleReports (saleProceeds s) (saleCosts s) changes) r
-        (b.sell (Acct.of a) slot.val shares.val proceeds.val fun _ => proceeds.val) out ⦄
+        (b.sell (Acct.of a) slot.val shares.val proceeds.val fun _ x => x) out ⦄
   /-- Passing a block at a death, each country's valuation of the dead owner's
   shares given as the shares it reaches, none if it gives none, and their
   value, while each successor's record has room for what the dead owner's

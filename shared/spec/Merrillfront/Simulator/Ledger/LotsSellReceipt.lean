@@ -108,7 +108,7 @@ theorem sell_and_sweep_people {W : Type} {r : books.Books} {b : RustSpecBooks 2 
   unfold books.Books.sell_and_sweep
   step with WP.spec_and (sell_spec rep a slot lt shares proceeds fits) (sell_people rep a slot lt shares proceeds fits)
     as ⟨result, mid, length, soldRep, people⟩
-  cases soldEq : b.sell (Acct.of a) slot.val shares.val proceeds.val fun _ => proceeds.val with
+  cases soldEq : b.sell (Acct.of a) slot.val shares.val proceeds.val fun _ x => x with
   | none =>
     simp only [soldEq, InPlaceReporting] at soldRep
     obtain ⟨rfl, rfl⟩ := soldRep
@@ -166,7 +166,7 @@ theorem sell_lot_people {W Q : Type} (pricing : books.lots.Proceeds Q) (quote : 
       simp [limited] at takeEq
       omega
     have accepted : (b.sell (Acct.of selected.account) selected.slot.val take.val (rounded take).val
-        fun _ => (rounded take).val).isSome := by
+        fun _ x => x).isSome := by
       apply (b.sell_isSome _ _ _ _ _).mpr
       rw [List.getD_eq_getElem?_getD] at heldEq
       cases found : (b.holdings.lots (Acct.of selected.account))[selected.slot.val]? with

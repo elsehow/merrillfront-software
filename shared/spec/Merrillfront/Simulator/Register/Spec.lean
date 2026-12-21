@@ -150,10 +150,11 @@ def settleAll (told : Jurisdiction → Matching (Holder Person Account Security)
 /-- A trade, as a dated history holds it: `shares` of `security` acquired into
 a new block of `account`, paying `paid` from its cash, at `cost j` in each
 country `j`; or `shares` sold out of the block in slot `slot` of `account` for
-`paid` into its cash, counted at `proceeds j` in each country `j`. -/
+`paid` into its cash, an amount `x` of which country `j` counts at
+`proceeds j x`. -/
 inductive Trade (Jurisdiction Account Security : Type) where
   | acquire (account : Account) (security : Security) (shares paid : ℕ) (cost : Jurisdiction → ℕ)
-  | sell (account : Account) (slot shares paid : ℕ) (proceeds : Jurisdiction → ℕ)
+  | sell (account : Account) (slot shares paid : ℕ) (proceeds : Jurisdiction → ℕ → ℕ)
 
 /-- Each owner's part of a block just acquired, as acquisitions, none of it
 used. -/

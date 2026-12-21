@@ -48,12 +48,12 @@ def pools (wrapper : Wrapper) : Bool := !shelters wrapper
 /-- **Which lot a sale takes does not change Canada's gain.** In books whose
 records in country `j` are kept with Canada's pools, two sales a member might
 make out of lots of one security in accounts Canada does not shelter, selling
-them as many shares for the same part of the proceeds, give them the same
+them as many shares for the same part of the proceeds there, give them the same
 gain there: both take the cost of the same shares of the member's pool. -/
 theorem sell_pooled {Jurisdiction Person Account Security : Type} [DecidableEq Person] [DecidableEq Account]
     [DecidableEq Security] [Fintype Account] (b after after' : Books Jurisdiction Person Account Security Wrapper)
     (j : Jurisdiction) (canada : b.pools j = pools) (account account' : Account)
-    (slot slot' shares shares' paid paid' : ℕ) (proceeds proceeds' : Jurisdiction → ℕ)
+    (slot slot' shares shares' paid paid' : ℕ) (proceeds proceeds' : Jurisdiction → ℕ → ℕ)
     (changes changes' : Jurisdiction → Person → Change)
     (sold : b.sell account slot shares paid proceeds = some (after, changes))
     (sold' : b.sell account' slot' shares' paid' proceeds' = some (after', changes')) (member : Person)
@@ -61,8 +61,8 @@ theorem sell_pooled {Jurisdiction Person Account Security : Type} [DecidableEq P
     (found' : (b.holdings.lots account')[slot']? = some (some held')) (security : held.security = held'.security)
     (taxed : shelters (b.holdings.wrapper account) = false) (taxed' : shelters (b.holdings.wrapper account') = false)
     (same_shares : held.owners.partOf shares member = held'.owners.partOf shares' member)
-    (same_proceeds : ∀ pos pos', (held.owners.apportion shares pos).partOf (proceeds j) member
-      = (held'.owners.apportion shares' pos').partOf (proceeds' j) member) :
+    (same_proceeds : ∀ pos pos', proceeds j ((held.owners.apportion shares pos).partOf paid member)
+      = proceeds' j ((held'.owners.apportion shares' pos').partOf paid' member)) :
     (changes j member).gain = (changes' j member).gain :=
   Books.sell_pooled b after after' account account' slot slot' shares shares' paid paid' proceeds proceeds' changes changes'
     sold sold' j member held held' found found' security (by simp [canada, pools, taxed])

@@ -40,12 +40,12 @@ proceeds are counted at in both countries; and a withdrawal of cash from such a 
 they come in pairs (`Sold.ops`): each sale is followed by the withdrawal of exactly what it paid, from
 its holding, so the shard's cash is zero again. -/
 def SoldKind (_ : ℕ) (op : Books.Op (Fin 2) ℕ Acct ℕ) : Prop :=
-  (∃ (a : Acct) (slot shares p : ℕ), a.val < 3 ∧ op = .sell a slot shares p fun _ => p) ∨
+  (∃ (a : Acct) (slot shares p : ℕ), a.val < 3 ∧ op = .sell a slot shares p fun _ x => x) ∨
     ∃ (a : Acct) (p : ℕ), a.val < 3 ∧ op = .withdraw a p
 
 /-- The entries of one lot's sale in its shard: the sale, then the sweep of its proceeds out. -/
 def Sold.ops (s : Sold) : List (Books.Op (Fin 2) ℕ Acct ℕ) :=
-  [.sell (Acct.of s.ticket.holding) s.ticket.slot.val s.shares s.proceeds (fun _ => s.proceeds),
+  [.sell (Acct.of s.ticket.holding) s.ticket.slot.val s.shares s.proceeds (fun _ x => x),
     .withdraw (Acct.of s.ticket.holding) s.proceeds]
 
 /-- The script of shard `i`: the entries of the lots sold from it, in the order sold. -/
@@ -202,7 +202,7 @@ entry grows, in shares or in cost. -/
 private theorem sale_pool_entries {raw : books.Books} (bm : ℕ → RustSpecBooks 2 W) (i : ℕ)
     {closing : RustSpecBooks 2 W} {a : Acct} {slot shares p : ℕ} {changes : Fin 2 → ℕ → Change}
     (ok : ShardOk raw (bm i)) (small : a.val < 3)
-    (ran : (bm i).run [.sell a slot shares p (fun _ => p), .withdraw a p] = some (closing, changes))
+    (ran : (bm i).run [.sell a slot shares p (fun _ x => x), .withdraw a p] = some (closing, changes))
     {held : Block ℕ ℕ} (found : ((bm i).holdings.lots a)[slot]? = some (some held)) (q o : ℕ) :
     (q ≠ held.security → poolEntry (Function.update bm i closing) q o = poolEntry bm q o) ∧
       sharesIn (poolEntry (Function.update bm i closing) q o) ≤ sharesIn (poolEntry bm q o) ∧
@@ -249,7 +249,7 @@ theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {
     {after : books.Books} {closing : RustSpecBooks 2 W} {changes : Fin 2 → ℕ → Change} {shares p : ℕ}
     (long : Bool) (rep' : Represents 2 after closing)
     (acc : ∀ raw, records.val[i.val]? = some raw → after.accounts.length = raw.accounts.length)
-    (ran : (bm (t.pool.val / 8)).run [.sell (Acct.of t.holding) t.slot.val shares p (fun _ => p),
+    (ran : (bm (t.pool.val / 8)).run [.sell (Acct.of t.holding) t.slot.val shares p (fun _ x => x),
       .withdraw (Acct.of t.holding) p] = some (closing, changes)) :
     ∃ held, ((bm (t.pool.val / 8)).holdings.lots (Acct.of t.holding))[t.slot.val]? = some (some held) ∧
       held.security = t.pool.val ∧ 0 < shares ∧ shares ≤ held.shares ∧
