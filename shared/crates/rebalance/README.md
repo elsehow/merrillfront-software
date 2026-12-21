@@ -337,8 +337,7 @@ passed with explicit missing evidence or assumptions. `verified` means
 all checks passed without those limitations. The result
 never grants trading authority.
 
-The Rust adapter and its units remain outside any Lean proof. The
-gate exercises them with invented cases.
+The gate exercises the Rust adapter and its units with invented cases.
 
 ## Income summary
 

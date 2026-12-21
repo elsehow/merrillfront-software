@@ -189,9 +189,7 @@ to choose the next caller to check.
 9. **Replaced losses and holding periods.** The register matches losses
    by taxpayer and sale year. [US holding periods](Merrillfront/Law/US/HoldingPeriod.lean)
    cover the calendar boundary, inheritance and tacking.
-   Settlement partitions
-   each US owner's block across several matches, carries the adjusted
-   holding periods and supports selling a chosen part. Canada retains its
+   Canada retains its
    pool. The generic Lean step
    still uses aggregate slots. Matching
    across succession remains open.
