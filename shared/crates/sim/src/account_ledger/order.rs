@@ -21,7 +21,7 @@
 //!   purchase's cost at the mark, every sheltered account's change of cash,
 //!   and every withdrawal's withholding and net. A difference is an error
 //!   that ends the path, not a month without trade.
-use super::rule_facts::{FIRST_WINDOW, place_of, propose_windowed};
+use super::rule_facts::{FIRST_WINDOW, Sorted, place_of, propose_windowed};
 use super::{BOND, Ledger, STOCK, Taxable, rate_of, refused};
 use books::ledger::{self, Executed, Order, WHOLE};
 use books::lots::Pick;
@@ -126,7 +126,7 @@ impl Ledger {
     /// The cash needed beyond the section's reserve, in dollars: the bill due
     /// and the real dollars `spending` (essential, flexible, extra) less the
     /// real dollars `expected_income`, at today's price level, never negative.
-    fn cash_needed(&self, spending: [f64; 3], expected_income: f64) -> Decimal {
+    pub(super) fn cash_needed(&self, spending: [f64; 3], expected_income: f64) -> Decimal {
         let asked: i128 = spending
             .iter()
             .map(|&real| i128::from(self.nominal(real).max(0)))
@@ -170,8 +170,9 @@ impl Ledger {
         if !rule::idle(&at_level, cash, needed, review) {
             record.called = true;
             let month_target = Decimal::from_i128_with_scale((target * 1e6).round() as i128, 6);
+            let mut sorted: Sorted = [None, None];
             let (basket, how) = propose_windowed(FIRST_WINDOW, self.lot_counts(), |offer| {
-                let facts = self.rule_facts(month, level, &self.stated, offer)?;
+                let facts = self.rule_facts(month, level, &self.stated, offer, &mut sorted)?;
                 Ok(facts.household(section.clone(), price_level, month_target, needed, review))
             });
             record.requests = how.calls;
@@ -191,9 +192,8 @@ impl Ledger {
     /// The ledger's order for a basket.
     fn order_of(&self, basket: &Basket) -> Result<Order, String> {
         let section = &self.rules.rebalancing_rule;
-        let units = |sleeve: usize, shares: Decimal| {
-            let units =
-                shares * Decimal::from(self.stated.rule_share(sleeve)) * Decimal::from(WHOLE);
+        let units = |shares: Decimal| {
+            let units = shares * Decimal::from(WHOLE);
             if units.fract() != Decimal::ZERO || units <= Decimal::ZERO {
                 return Err(format!("the rule traded {shares} shares, not whole units"));
             }
@@ -204,7 +204,7 @@ impl Ledger {
             let (sleeve, place) = place_of(sale.lot);
             sales[sleeve].push(Pick {
                 place,
-                units: units(sleeve, sale.shares)?,
+                units: units(sale.shares)?,
             });
         }
         for picks in &mut sales {
@@ -223,7 +223,7 @@ impl Ledger {
                 ));
             };
             buys[sleeve] = buys[sleeve]
-                .checked_add(units(sleeve, purchase.shares)?)
+                .checked_add(units(purchase.shares)?)
                 .ok_or("the rule's purchases are out of range")?;
         }
         let mut plan = vec![[0i64; 2]; self.state.cash.accounts.len()];

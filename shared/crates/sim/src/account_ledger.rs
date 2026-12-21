@@ -221,10 +221,10 @@ pub struct Opening {
     /// different securities; none for the taxable account, whose lots are
     /// each of the security its Canadian pool names.
     pub account_funds: Vec<Option<[String; 2]>>,
-    /// The synthetic shares of the stock and of the bond sleeve in one share
-    /// as the rule counts it, so that a rule share is priced like a real
-    /// fund's: a whole number of the form 2^a 5^b.
-    pub rule_share_usd: [u32; 2],
+    /// The price of one share of the stock and of the bond sleeve on the first
+    /// month, in its US dollars, so that a share is priced like a real fund's.
+    /// The rule counts the ledger's own shares, exactly to the 1e-8 share.
+    pub share_price_usd: [f64; 2],
     pub positions: Vec<Position>,
     /// Nominal US dollars.
     pub us_short_term_loss_carryforward: f64,
@@ -435,6 +435,15 @@ impl Ledger {
             Holdings::new(pools.len(), pools[purchase], &owners.shares)
                 .ok_or("the owners' shares of the taxable holdings are not weights")
         };
+        // A share's opening price is at least a hundred-millionth of a cent,
+        // the least quote, and at most a million dollars.
+        let price = opening.share_price_usd;
+        if !price
+            .iter()
+            .all(|p| p.is_finite() && (1e-10..=1e6).contains(p))
+        {
+            return Err("a share's opening price is from 1e-10 to a million dollars".into());
+        }
         let mut books = [book(&section.stock_fund)?, book(&section.bond_fund)?];
         let mut balances = vec![[0.; 3]; n];
         for (i, p) in opening.positions.iter().enumerate() {
@@ -472,12 +481,18 @@ impl Ledger {
             let holding = position_owners
                 .and_then(|positions| positions[i])
                 .map_or(PURCHASE_HOLDING, |id| owners.index(id));
-            book.acquire(holding, id, acquired, p.value, [p.us_cost, p.ca_cost])?;
+            book.acquire(
+                holding,
+                id,
+                acquired,
+                p.value / price[k],
+                [p.us_cost, p.ca_cost],
+            )?;
         }
         if balances.iter().flatten().any(|&x| x < 0.) {
             return Err("an account sleeve opens below zero".into());
         }
-        // A share is worth a dollar at the opening, and a cent a hundredth.
+        // A share is worth its opening price, and a cent a hundredth.
         let accounts: Vec<Account> = balances
             .iter()
             .enumerate()
@@ -486,7 +501,10 @@ impl Ledger {
                 units: if a == taxable {
                     [0; 2]
                 } else {
-                    [to_units(row[STOCK]), to_units(row[BOND])]
+                    [
+                        to_units(row[STOCK] / price[STOCK]),
+                        to_units(row[BOND] / price[BOND]),
+                    ]
                 },
             })
             .collect();
@@ -502,7 +520,6 @@ impl Ledger {
             taxable,
             opening.account_names.clone(),
             opening.account_funds.clone(),
-            opening.rule_share_usd,
         )?;
         Ok(Self {
             start: opening.start,
@@ -554,7 +571,7 @@ impl Ledger {
             pool_names: pools.keys().map(|name| name.to_string()).collect(),
             last_bought: vec![[None; 2]; n],
             owners,
-            price: [1.; 2],
+            price,
             price_level: 1.,
             realized_gain_tax: 0.,
             assessed_tax: 0.,
@@ -1225,7 +1242,7 @@ mod tests {
                 Some(["PLAN-STOCK".into(), "PLAN-BOND".into()]),
                 Some(["ROTH-STOCK".into(), "ROTH-BOND".into()]),
             ],
-            rule_share_usd: [1, 1],
+            share_price_usd: [1., 1.],
             positions,
             us_short_term_loss_carryforward: 0.,
             us_long_term_loss_carryforward: 0.,
@@ -2016,7 +2033,9 @@ mod tests {
         assert!(bad(|o| o.account_funds[0] = Some(["A".into(), "B".into()])));
         assert!(bad(|o| o.account_funds[1] = Some(["A".into(), "A".into()])));
         assert!(bad(|o| o.account_funds[2] = None));
-        assert!(bad(|o| o.rule_share_usd = [3, 1]));
+        assert!(bad(|o| o.share_price_usd = [0., 1.]));
+        assert!(bad(|o| o.share_price_usd = [1., f64::NAN]));
+        assert!(bad(|o| o.share_price_usd = [2e6, 1.]));
         assert!(bad(|o| o.positions[0].account = 9));
         assert!(bad(|o| o.positions[0].pool = None));
         assert!(bad(|o| o.positions[0].us_cost = -1.));

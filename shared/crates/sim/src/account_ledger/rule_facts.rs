@@ -3,92 +3,96 @@
 //! start of a month before any trade, and the window of taxable lots offered.
 //!
 //! - Each taxable lot is a lot of the security named by its Canadian pool.
-//!   Its quantity is in rule shares: one rule share is `rule_share_usd`
-//!   synthetic shares of its sleeve, that is `rule_share_usd * 1e8` share
-//!   units, so a rule share is priced like a real fund's. Its price is exact,
-//!   that number of synthetic shares at the integer quote; its basis is its US
-//!   cost in cents; it was acquired, and its holding period starts, on the day
-//!   its ticket carries (the day a whole step-up restarts it at).
+//!   Its quantity is its share units as shares, exact to the 1e-8 share the
+//!   ledger counts; a share is priced like a real fund's, as the opening
+//!   states. Its price is the integer quote, exact; its basis is its US cost
+//!   in cents; it was acquired, and its holding period starts, on the day its
+//!   ticket carries (the day a whole step-up restarts it at).
 //! - A lot is a Canadian loss when its proceeds at the mark, converted at the
 //!   month's exchange rate, are below its owners' shares of their pooled
 //!   Canadian cost, each to the cent.
-//! - Each security's value is its pool's share units at the quote, rounded
-//!   once, offered or not. The lots not offered that were acquired within the
-//!   order review's screening days are stated as other acquisitions; the rule
-//!   reads no other.
+//! - The taxable stock and bonds are each sleeve's share units at the quote,
+//!   rounded once, offered or not. A lot of less than a whole share, which
+//!   the rule never sells, is never offered. The lots not offered that were
+//!   acquired within the order review's screening days are stated as other
+//!   acquisitions; the rule reads no other.
 //! - Recent losses are each pool's last loss day, from the listed sales the
-//!   ledger executed. Each sheltered account is stated with its name, its two
-//!   funds' values at the quotes, its cash, the last day it bought each, and
-//!   the withholding rate the ledger's withdrawal from it takes: the pretax
-//!   rate for a pretax account, none for another.
+//!   ledger executed, when it is within the replacement days of the order: no
+//!   older loss refuses a purchase. Each sheltered account is stated with its
+//!   name, its two funds' values at the quotes, its cash, the last day it
+//!   bought each, and the withholding rate the ledger's withdrawal from it
+//!   takes: the pretax rate for a pretax account, none for another.
 //!
 //! # The window
 //!
 //! A lot's distance is how far its US cost per unit lies from its sleeve's
 //! price per unit. Offered `n` lots of a sleeve, the ledger offers every lot
-//! no further than the `n`th nearest. The rule, for a household whose stock is
+//! no further than the `n`th nearest; offered none, it reads none of the
+//! sleeve's lots but the recent ones. The rule, for a household whose stock is
 //! one pooled company, sells a sleeve's lots in the order of that distance:
 //! bonds by their gain or loss per dollar, stock by its gain or loss per share
 //! over the price, which order the lots the same way since every lot of a
-//! sleeve has one price. It skips only lots of no whole share and lots the
-//! wash-sale gate holds back; a walk stops when it has what it wants or the
-//! lots run out. The gate holds a lot back at the marks, before any step, on
-//! the lot's own facts and the acquisitions near the order, which are the same
-//! in both requests: the lots outside the window that the gate could count are
-//! among the other acquisitions. It may also refuse a sale in the finished
-//! basket and choose the basket again without that lot; those rounds read the
-//! basket's fees, which depend on every lot sold. So a windowed basket is the
-//! one the full list gives when the gate held nothing back in rounds and, in
-//! each sleeve not offered whole,
+//! sleeve has one price. A walk passes over lots of no whole share and lots
+//! the wash-sale gate holds back, and stops when it has what it wants; the
+//! rule says when a walk reached the end of the offered lots while it still
+//! wanted one (`Basket::exhausted`). The gate holds a lot back at the marks,
+//! before any step, on the lot's own facts and the acquisitions near the
+//! order, which are the same in both requests: the lots outside the window
+//! that the gate could count are among the other acquisitions. It may also
+//! refuse a sale in the finished basket and choose the basket again without
+//! that lot; what it refuses reads only the basket. The rule says, over the
+//! basket and those it refused before it, whether a walk ran out, and names
+//! every lot the refused ones sold (`HeldByGate::sold_in_rounds`). So a
+//! windowed basket is the one the full list gives when, in each sleeve not
+//! offered whole, no walk of any round ran out and every lot any round sold is
+//! nearer than the window's edge by a margin far above the rounding of either
+//! side's arithmetic: round by round, every walk stopped where it would have
+//! stopped over every lot, before any lot outside the window, so each round's
+//! basket, and what the gate refused of it, is the full list's.
 //!
-//! - every lot it sells is nearer than the window's edge by a margin far above
-//!   the rounding of either side's arithmetic, so no lot outside comes first,
-//!   and
-//! - an offered lot the gate did not hold back still has a whole share
-//!   unsold, so the walk stopped because it had what it wanted.
-//!
-//! Otherwise the window of each such sleeve is doubled; after rounds, or a
-//! refusal, the request is asked again with every lot.
+//! The first request offers no taxable lot. A sleeve whose window does not
+//! stand is offered its nearest [`FIRST_WINDOW`] lots, then twice as many each
+//! time it does not stand again; after a refusal the request is asked again
+//! with every lot. Each sleeve's lots are put in order of their distance once
+//! a month, the first time a window needs them.
 use super::holdings::LotView;
 use super::{BOND, Date, Ledger, Opening, STOCK, Treatment, rate_of};
 use crate::realization::date_of;
-use books::basket::{SCREENING_DAYS, near};
+use books::basket::{REPLACEMENT_DAYS, SCREENING_DAYS, near};
 use books::postings::{convert, worth};
 use chrono::NaiveDate;
 use rebalance::policy::{RebalancingRule, TAXABLE};
 use rebalance::rule::{
-    self, Acquisition, Basket, HeldByGate, Holding, LastBought, Lot, PooledHousehold, Position,
-    Quote, ShelteredAccount,
+    self, Acquisition, Basket, HeldByGate, LastBought, Lot, PooledHousehold, Position, Quote,
+    ShelteredAccount,
 };
 use rust_decimal::Decimal;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-/// Share units in one synthetic share.
+/// The decimal places of a share count: share units are 1e-8 of a share.
+const SHARE_DIGITS: u32 = 8;
+/// Share units in one share.
 const SHARE: u64 = books::ledger::WHOLE;
 /// An integer quote is a dollar price times ten to this.
 const QUOTE_DIGITS: u32 = 10;
 
 /// What the household states of its accounts that the book does not hold:
-/// each account's name, the two funds each sheltered account holds, and the
-/// synthetic shares of each sleeve in one rule share.
+/// each account's name, and the two funds each sheltered account holds.
 #[derive(Clone, Debug)]
 pub(crate) struct Stated {
     names: Vec<String>,
     funds: Vec<Option<[String; 2]>>,
-    rule_share_usd: [u32; 2],
 }
 
 impl Stated {
-    /// Refused unless every account has a name of its own, every sheltered
-    /// account and no other names its stock and bond funds, two different
-    /// ones, and a rule share is a whole number of synthetic shares whose only
-    /// prime factors are 2 and 5, so that every quantity is an exact decimal.
+    /// Refused unless every account has a name of its own, and every
+    /// sheltered account and no other names its stock and bond funds, two
+    /// different ones.
     pub(crate) fn new(
         accounts: &[Treatment],
         taxable: usize,
         names: Vec<String>,
         funds: Vec<Option<[String; 2]>>,
-        rule_share_usd: [u32; 2],
     ) -> Result<Self, String> {
         let n = accounts.len();
         let mut seen: Vec<&String> = names.iter().collect();
@@ -108,32 +112,7 @@ impl Stated {
                 "name the two different funds of each sheltered account, and no other".into(),
             );
         }
-        let decimal = |k: u32| {
-            let mut k = k;
-            for p in [2, 5] {
-                while k > 0 && k % p == 0 {
-                    k /= p;
-                }
-            }
-            k == 1
-        };
-        if !rule_share_usd.into_iter().all(decimal) {
-            return Err(
-                "a rule share is a whole number of synthetic shares of the form 2^a 5^b".into(),
-            );
-        }
-        Ok(Self {
-            names,
-            funds,
-            rule_share_usd,
-        })
-    }
-}
-
-impl Stated {
-    /// The synthetic shares of `sleeve` in one rule share.
-    pub(crate) fn rule_share(&self, sleeve: usize) -> u32 {
-        self.rule_share_usd[sleeve]
+        Ok(Self { names, funds })
     }
 }
 
@@ -189,13 +168,16 @@ pub(crate) fn place_of(reference: usize) -> (usize, usize) {
     (reference % 2, reference / 2)
 }
 
-/// An offered lot as the window reads it.
+/// A taxable lot as it stands, and its distance.
 #[derive(Clone, Copy, Debug)]
-struct Offered {
-    sleeve: usize,
+pub(crate) struct Near {
+    view: LotView,
     distance: f64,
-    whole: Decimal,
 }
+
+/// Each sleeve's lots, nearest first and then by place, made the first time a
+/// window of the sleeve needs them.
+pub(crate) type Sorted = [Option<Vec<Near>>; 2];
 
 /// What a basket must show for the window it was chosen from to stand.
 #[derive(Clone, Debug)]
@@ -203,38 +185,28 @@ pub(crate) struct Window {
     /// For each sleeve not offered whole, the distance every sold lot must be
     /// nearer than.
     edges: [Option<f64>; 2],
-    offered: BTreeMap<usize, Offered>,
+    /// Each offered lot's distance, by reference, in the sleeves not offered
+    /// whole.
+    offered: BTreeMap<usize, f64>,
 }
 
 impl Window {
     /// For each sleeve, whether the full list would give the same sales, with
-    /// `held` the lots the gate held back.
+    /// `held` what the gate held back and what the baskets it refused sold.
     pub(crate) fn holds(&self, basket: &Basket, held: &HeldByGate) -> [bool; 2] {
-        let mut sold: BTreeMap<usize, Decimal> = BTreeMap::new();
-        for sale in &basket.sells {
-            *sold.entry(sale.lot).or_default() += sale.shares;
-        }
+        let ran_out = [basket.exhausted.stock, basket.exhausted.bonds];
         [STOCK, BOND].map(|sleeve| {
             let Some(edge) = self.edges[sleeve] else {
                 return true;
             };
-            if !held.in_rounds.is_empty() {
-                return false;
-            }
-            let inside = basket.sells.iter().all(|sale| {
-                self.offered
-                    .get(&sale.lot)
-                    .is_some_and(|lot| lot.sleeve != sleeve || lot.distance < edge)
-            });
-            // A walk stops with a whole share left in a lot the gate did not
-            // hold back only when it has what it wants; a later walk of the
-            // sleeve starts from the same order.
-            let satisfied = self.offered.iter().any(|(reference, lot)| {
-                lot.sleeve == sleeve
-                    && !held.at_marks.contains(reference)
-                    && lot.whole - sold.get(reference).copied().unwrap_or_default() >= Decimal::ONE
-            });
-            inside && satisfied
+            !ran_out[sleeve]
+                && basket
+                    .sells
+                    .iter()
+                    .map(|sale| sale.lot)
+                    .chain(held.sold_in_rounds.iter().copied())
+                    .filter(|lot| place_of(*lot).0 == sleeve)
+                    .all(|lot| self.offered.get(&lot).is_some_and(|d| *d < edge))
         })
     }
 }
@@ -242,7 +214,7 @@ impl Window {
 /// The facts of a month's request that come from the book.
 pub(crate) struct Facts {
     pub(crate) as_of: NaiveDate,
-    pub(crate) taxable: Vec<Holding>,
+    pub(crate) taxable_usd: [Decimal; 2],
     pub(crate) lots: Vec<Lot>,
     pub(crate) other_acquisitions: Vec<Acquisition>,
     pub(crate) recent_losses: BTreeMap<String, Vec<NaiveDate>>,
@@ -269,7 +241,8 @@ impl Facts {
             rebalancing_rule,
             price_level,
             month_target,
-            taxable: self.taxable,
+            taxable_stock_usd: self.taxable_usd[STOCK],
+            taxable_bonds_usd: self.taxable_usd[BOND],
             lots: self.lots,
             other_acquisitions: self.other_acquisitions,
             recent_losses: self.recent_losses,
@@ -295,13 +268,14 @@ pub(crate) struct Windowing {
     pub(crate) refused: bool,
 }
 
-/// The lots offered at first in each sleeve.
+/// The lots a sleeve is first offered when its walk runs out with none.
 pub(crate) const FIRST_WINDOW: usize = 16;
 
-/// The rule's basket for the household `ask` gives for an offer, from a window
-/// of `first` lots a sleeve: widened by doubling until the window stands, and
-/// asked with every lot after a refusal. `lots` is each sleeve's number of
-/// lots; a window that reaches it is the full list.
+/// The rule's basket for the household `ask` gives for an offer: first with
+/// no taxable lot, then with the nearest `first` lots of each sleeve whose
+/// window did not stand, doubled each time it does not stand again, and with
+/// every lot after a refusal. `lots` is each sleeve's number of lots; a window
+/// that reaches it is the full list.
 pub(crate) fn propose_windowed(
     first: usize,
     lots: [usize; 2],
@@ -315,7 +289,7 @@ pub(crate) fn propose_windowed(
         Ok::<_, String>((basket, held, window))
     };
     let whole = |n: usize, k: usize| (n < lots[k]).then_some(n);
-    let mut sizes = [whole(first, STOCK), whole(first, BOND)];
+    let mut sizes = [whole(0, STOCK), whole(0, BOND)];
     loop {
         let offer = Offer(sizes);
         let (basket, held, window) = match decide(offer, &mut how) {
@@ -332,13 +306,10 @@ pub(crate) fn propose_windowed(
             return (Ok(basket), how);
         }
         how.widened += 1;
-        // Rounds read every lot sold, which a wider window may change again.
-        let rounds = !held.in_rounds.is_empty();
         for k in [STOCK, BOND] {
             if !holds[k] {
                 sizes[k] = sizes[k]
-                    .filter(|_| !rounds)
-                    .and_then(|n| whole(n.saturating_mul(2), k));
+                    .and_then(|n| whole(if n == 0 { first } else { n.saturating_mul(2) }, k));
                 how.fallback |= sizes[k].is_none();
             }
         }
@@ -365,14 +336,16 @@ impl Ledger {
     }
 
     /// The facts of `month`'s request from the book as it stands, with `level`
-    /// the exchange level, `stated` what the household names, and `offer` the
-    /// taxable lots offered for sale.
+    /// the exchange level, `stated` what the household names, `offer` the
+    /// taxable lots offered for sale, and `sorted` each sleeve's lots in order
+    /// of their distance once a window has needed them.
     pub(crate) fn rule_facts(
         &self,
         month: usize,
         level: f64,
         stated: &Stated,
         offer: Offer,
+        sorted: &mut Sorted,
     ) -> Result<Facts, String> {
         let date = self.date(month);
         let today = crate::portfolio_state::proved::day(date);
@@ -384,7 +357,7 @@ impl Ledger {
         };
         let name = |pool: usize| self.pool_names[pool].clone();
 
-        let mut taxable = vec![];
+        let mut taxable_usd = [Decimal::ZERO; 2];
         let (mut lots, mut other_acquisitions) = (vec![], vec![]);
         let mut window = Window {
             edges: [None; 2],
@@ -392,93 +365,106 @@ impl Ledger {
         };
         for k in [STOCK, BOND] {
             let book = &self.books[k];
-            let pools: std::collections::BTreeSet<usize> =
-                book.index.lots.iter().map(|t| t.pool).collect();
-            for pool in pools {
-                let [first, second] = book.pool_entries(pool);
-                taxable.push(Holding {
-                    symbol: name(pool),
-                    bond: k == BOND,
-                    value_usd: dollars(worth_of(first.0 + second.0, k)?),
-                });
-            }
-            let views: Vec<LotView> = book.lot_views().collect();
-            // The sleeve's price and each lot's cost, in cents per share unit.
+            taxable_usd[k] = dollars(worth_of(book.total_units(), k)?);
+            // The sleeve's price, in cents per share unit.
             let price = quotes[k] as f64 / 1e16;
-            let distance = |v: &LotView| {
-                let cost = (v.basis[0] + v.basis[1]) as f64 / (v.units[0] + v.units[1]) as f64;
-                (cost - price).abs()
-            };
-            let distances: Vec<f64> = views.iter().map(distance).collect();
-            let edge = match offer.0[k] {
-                Some(n) if n < views.len() => {
-                    let mut sorted = distances.clone();
-                    let nth = n.saturating_sub(1);
-                    sorted.select_nth_unstable_by(nth, f64::total_cmp);
-                    Some(sorted[nth])
+            // A lot of less than a whole share is never sold, and never offered.
+            let whole = |v: &LotView| v.units[0] + v.units[1] >= SHARE;
+            let (views, edge): (Vec<LotView>, Option<f64>) = match offer.0[k] {
+                None => (book.lot_views().filter(whole).collect(), None),
+                Some(0) => (vec![], Some(f64::NEG_INFINITY)),
+                Some(n) => {
+                    let near = sorted[k].get_or_insert_with(|| {
+                        let distance = |v: &LotView| {
+                            let cost =
+                                (v.basis[0] + v.basis[1]) as f64 / (v.units[0] + v.units[1]) as f64;
+                            (cost - price).abs()
+                        };
+                        let mut all: Vec<Near> = book
+                            .lot_views()
+                            .filter(whole)
+                            .map(|view| Near {
+                                distance: distance(&view),
+                                view,
+                            })
+                            .collect();
+                        all.sort_by(|a, b| {
+                            a.distance
+                                .total_cmp(&b.distance)
+                                .then(a.view.place.cmp(&b.view.place))
+                        });
+                        all
+                    });
+                    // Offered every lot of a whole share, the sleeve is whole.
+                    if n >= near.len() {
+                        (near.iter().map(|lot| lot.view).collect(), None)
+                    } else {
+                        let nth = near[n - 1].distance;
+                        let mut offered: Vec<&Near> =
+                            near.iter().take_while(|lot| lot.distance <= nth).collect();
+                        offered.sort_by_key(|lot| lot.view.place);
+                        for lot in &offered {
+                            window
+                                .offered
+                                .insert(reference(k, lot.view.place), lot.distance);
+                        }
+                        // A sold lot must be nearer than the edge by a margin
+                        // many orders of magnitude above the rounding of a
+                        // distance in floating point or in the rule's
+                        // decimals, and far below any two costs that differ.
+                        let edge = nth - 1e-9 * (nth + price);
+                        (
+                            offered.into_iter().map(|lot| lot.view).collect(),
+                            Some(edge),
+                        )
+                    }
                 }
-                _ => None,
             };
-            // A lot no further than the edge is offered; a sold lot must be
-            // nearer than it by a margin many orders of magnitude above the
-            // rounding of a distance in floating point or in the rule's
-            // decimals, and far below any two costs that differ.
-            window.edges[k] = edge.map(|r| r - 1e-9 * (r + price));
-            let k_units = u64::from(stated.rule_share_usd[k]) * SHARE;
-            let share_price = Decimal::from_i128_with_scale(
-                i128::from(quotes[k]) * i128::from(stated.rule_share_usd[k]),
-                QUOTE_DIGITS,
-            );
-            for (v, d) in views.iter().zip(&distances) {
+            window.edges[k] = edge;
+            // The lots not offered that the gate could count: those acquired
+            // near the order.
+            let offered: BTreeSet<usize> = views.iter().map(|v| v.place).collect();
+            for (place, ticket) in book.index.lots.iter().enumerate() {
+                if near(ticket.metadata.day, today, SCREENING_DAYS) && !offered.contains(&place) {
+                    other_acquisitions.push(Acquisition {
+                        symbol: name(ticket.pool),
+                        pool: Some(name(ticket.pool)),
+                        acquired: naive(date_of(ticket.metadata.day)),
+                    });
+                }
+            }
+            let price_usd = Decimal::from_i128_with_scale(i128::from(quotes[k]), QUOTE_DIGITS);
+            for v in &views {
                 let units = v.units[0] + v.units[1];
                 // Inherited: dated at the death (26 U.S.C. 1014); 1091(a) counts only purchases.
                 let acquired = naive(date_of(v.day));
-                if edge.is_some_and(|r| *d > r) {
-                    if near(v.day, today, SCREENING_DAYS) {
-                        other_acquisitions.push(Acquisition {
-                            symbol: name(v.pool),
-                            pool: Some(name(v.pool)),
-                            acquired,
-                        });
-                    }
-                    continue;
-                }
                 let entries = book.pool_entries(v.pool);
                 let canadian_cost: u128 = (0..2)
                     .filter(|&i| entries[i].0 > 0)
                     .map(|i| scaled(entries[i].1, v.units[i], entries[i].0))
                     .sum();
-                let proceeds = worth_of(units, k)?;
-                let canadian = convert(proceeds, fx).unwrap_or(u64::MAX);
-                let reference = reference(k, v.place);
-                let lot = Lot {
-                    lot: reference,
+                let canadian = convert(worth_of(units, k)?, fx).unwrap_or(u64::MAX);
+                lots.push(Lot {
+                    lot: reference(k, v.place),
                     symbol: name(v.pool),
-                    quantity: Decimal::from(units) / Decimal::from(k_units),
-                    price_usd: share_price,
+                    quantity: Decimal::from_i128_with_scale(i128::from(units), SHARE_DIGITS),
+                    price_usd,
                     basis_usd: dollars(v.basis[0] + v.basis[1]),
                     holding_started: acquired,
                     acquired,
                     pool: Some(name(v.pool)),
                     canadian_loss: u128::from(canadian) < canadian_cost,
                     bond: k == BOND,
-                };
-                window.offered.insert(
-                    reference,
-                    Offered {
-                        sleeve: k,
-                        distance: *d,
-                        whole: lot.quantity.floor(),
-                    },
-                );
-                lots.push(lot);
+                });
             }
         }
 
         let mut recent_losses: BTreeMap<String, Vec<NaiveDate>> = BTreeMap::new();
         for book in &self.books {
             for (pool, day) in book.last_losses() {
-                recent_losses.insert(name(pool), vec![naive(date_of(day))]);
+                if today.saturating_sub(day) <= REPLACEMENT_DAYS {
+                    recent_losses.insert(name(pool), vec![naive(date_of(day))]);
+                }
             }
         }
 
@@ -516,15 +502,12 @@ impl Ledger {
         }
 
         let quote = |k: usize| Quote {
-            mark: Decimal::from_i128_with_scale(
-                i128::from(quotes[k]) * i128::from(stated.rule_share_usd[k]),
-                QUOTE_DIGITS,
-            ),
+            mark: Decimal::from_i128_with_scale(i128::from(quotes[k]), QUOTE_DIGITS),
             pool: Some(name(self.books[k].purchase_pool())),
         };
         Ok(Facts {
             as_of,
-            taxable,
+            taxable_usd,
             lots,
             other_acquisitions,
             recent_losses,
