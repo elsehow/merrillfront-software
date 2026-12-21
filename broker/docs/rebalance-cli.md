@@ -186,7 +186,13 @@ booking. The plan's sales, orders, cost and allocation come from that reply.
 Every company has one target: its
 weight in the benchmark fund times the household's stock. The rule sells what is
 held above a target, starting with the lots closest to their cost, and buys
-only the benchmark fund and the bond fund, in whole shares. It runs three steps:
+only the benchmark fund and the bond fund, in whole shares. It sells whole
+shares too, but for a full exit: a sale that leaves a security only parts of a
+share sells every lot of it in full, parts of a share and lots under one share
+included, and a walk closest to cost reaches a security held only in lots
+under one share last and exits it. A security with a lot that is not offered,
+that the wash-sale gate holds back or that waits for the long-term rate is
+never exited. It runs three steps:
 
 1. Band. When stock is outside its band the household trades to the nearer
    destination: above the band it sells stock and buys the bond fund, below it

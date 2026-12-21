@@ -23,8 +23,13 @@ more gain or loss per dollar of excess removed than the stated price). Sales
 are ordered by gain or loss per dollar of excess removed, lowest first. A fund
 is sold lot by lot; a directly held stock as one piece, its cheapest lots up to
 its company's excess, and only when the piece is worth an order. A directly
-held stock waits for the long-term rate. Purchases are the benchmark fund and
-the bond fund only, in whole shares. They are sized in whole cents from the rows
+held stock waits for the long-term rate. Sales are whole shares, but for a full
+exit: a sale that leaves a security only parts of a share sells every lot of it
+in full, parts of a share and lots under one share included; a walk closest to
+cost reaches the lots under one share last, so a security held only in them is
+exited when the walk reaches it; a security with a lot not offered, held back
+by the gate or waiting for the long-term rate is never exited. Purchases are the
+benchmark fund and the bond fund only, in whole shares. They are sized in whole cents from the rows
 the books post, so that at their limit prices, with every order's fees, the cash
 that closes is no less than the cash to keep (or the opening cash, if that is lower).
 
@@ -94,8 +99,9 @@ state, and `rule::propose` decides on it as on any other.
 Such a household sells each sleeve's lots closest to their cost first. The
 basket says, for stock and for bonds, whether a walk over the offered lots
 reached their end while it still looked for a lot to sell (`exhausted`), in the
-basket or in a basket the gate refused before it; a lot with no whole share,
-or held back by the gate, is passed over. `rule::propose_held` also names every
+basket or in a basket the gate refused before it; a lot under one share of a
+security the walk does not exit there, or a lot held back by the gate, is
+passed over. `rule::propose_held` also names every
 lot a refused basket sold (`HeldByGate::sold_in_rounds`). A caller that offers
 only the lots nearest their cost learns from the two when lots it did not offer
 could have been sold. With each sleeve, `exhausted` carries the most dollars of
