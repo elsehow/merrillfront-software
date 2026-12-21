@@ -28,9 +28,10 @@
 //! # The window
 //!
 //! A lot's distance is how far its US cost per unit lies from its sleeve's
-//! price per unit. Offered `n` lots of a sleeve, the ledger offers every lot
-//! no further than the `n`th nearest; offered none, it reads none of the
-//! sleeve's lots but the recent ones. The rule, for a household whose stock is
+//! price per unit. Offered `n` lots of a sleeve, the ledger offers every lot of
+//! at least a whole share no further than the `n`th nearest such lot; offered
+//! none, it reads none of the sleeve's lots but the recent ones; offered all
+//! it can sell, it offers every lot. The rule, for a household whose stock is
 //! one pooled company, sells a sleeve's lots in the order of that distance:
 //! bonds by their gain or loss per dollar, stock by its gain or loss per share
 //! over the price, which order the lots the same way since every unit of a
@@ -382,7 +383,19 @@ impl Ledger {
                 self.rule_facts(month, level, &self.stated, offer, &mut sorted.borrow_mut())?;
             Ok(household(facts))
         };
-        propose_windowed(self.lot_counts(), first, ask, reach)
+        propose_windowed(self.sellable(), first, ask, reach)
+    }
+
+    /// Each sleeve's number of lots of at least a whole share.
+    pub(crate) fn sellable(&self) -> [usize; 2] {
+        [STOCK, BOND].map(|k| {
+            self.books[k]
+                .lot_views()
+                .filter(|v| {
+                    v.units[0] + v.units[1] >= self.share_ticks[v.pool] * super::UNITS_PER_TICK
+                })
+                .count()
+        })
     }
 
     /// The number of `k`'s nearest lots that reach, beyond the first `from`,
@@ -406,7 +419,8 @@ impl Ledger {
         near.iter().map(|lot| lot.whole_usd).sum()
     }
 
-    /// A sleeve's lots, nearest their cost first and then by place.
+    /// A sleeve's lots of at least a whole share, nearest their cost first and
+    /// then by place.
     fn near_lots(&self, k: usize) -> Vec<Near> {
         let quote = self.quotes()[k];
         // The sleeve's price, in cents per share unit.
@@ -424,6 +438,9 @@ impl Ledger {
                 }
             })
             .collect();
+        // A walk passes over a lot with no whole share: a window holds only
+        // the lots it can sell. A sleeve offered whole offers every lot.
+        all.retain(|lot| lot.whole_usd > 0.);
         all.sort_by(|a, b| {
             a.distance
                 .total_cmp(&b.distance)
@@ -439,6 +456,7 @@ impl Ledger {
     }
 
     /// Each sleeve's number of taxable lots.
+    #[cfg(test)]
     pub(crate) fn lot_counts(&self) -> [usize; 2] {
         self.books.each_ref().map(|h| h.index.lots.len())
     }
@@ -481,9 +499,9 @@ impl Ledger {
                 Some(0) => (vec![], Some(f64::NEG_INFINITY)),
                 Some(n) => {
                     let near = sorted[k].get_or_insert_with(|| self.near_lots(k));
-                    // Offered every lot, the sleeve is whole.
+                    // Offered every lot it can sell, the sleeve is whole.
                     if n >= near.len() {
-                        (near.iter().map(|lot| lot.view).collect(), None)
+                        (book.lot_views().collect(), None)
                     } else {
                         let nth = near[n - 1].distance;
                         let mut offered: Vec<&Near> =

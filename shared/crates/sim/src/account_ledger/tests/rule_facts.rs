@@ -453,7 +453,7 @@ fn both(
     let full =
         household(Offer::ALL).and_then(|(h, _)| rule::propose(rule::Request::single_company(h)?));
     let reach = |k, from, dollars| l.reach(k, &mut sorted.borrow_mut(), from, dollars);
-    let windowed = propose_windowed(l.lot_counts(), [first; 2], household, reach);
+    let windowed = propose_windowed(l.sellable(), [first; 2], household, reach);
     (full, windowed)
 }
 
