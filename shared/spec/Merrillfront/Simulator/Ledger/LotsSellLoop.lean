@@ -13,10 +13,11 @@ in part, or when no ticket is left. This file says what the loop returns: books 
 scripts of the lots sold, each lot paid its part of the sale after the units sold before it, the
 observer's state reading those books and holding the rows of the lots sold, and why the loop stopped.
 
-The sale of one lot comes first (`lot_sale`), then the observer's call after it (`sale_round`). The
-two give what the general statement of the loop (`liquidate_replays`) asks of each step, and the
-record of sales that statement returns is read back, sale by sale, into the state after the last one
-(`history_sale`).
+The sale of one lot comes first (`lot_sale`), then the observer's call after it (`sale_round`); both
+are for the lot of any ticket kept, wherever it is in the list, so the sale of listed lots uses them
+too. For this loop, which keeps the first tickets of the list, the two give what the general
+statement of the loop (`liquidate_replays`) asks of each step, and the record of sales that
+statement returns is read back, sale by sale, into the state after the last one (`history_sale`).
 -/
 
 @[expose] public section
@@ -30,11 +31,12 @@ variable {W : Type}
 
 /-! ## The sale of one lot -/
 
-/-- What the sale of the lot of ticket `t`, the last ticket kept, leaves: `sale` is what the lot's
+/-- What the sale of the lot of ticket `t`, one of the tickets `kept`, leaves: `sale` is what the lot's
 sale returned, `after` are the shards and `bm'` the books they stand for, and `changes` is what the
 books' sale changed. -/
 structure LotSold (index : books.lots.Index) (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W)
-    (records : Slice books.Books) (n : ℕ) (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold)
+    (records : Slice books.Books) (kept : List (books.lots.Ticket books.lots.Scheduling))
+    (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold)
     (t : books.lots.Ticket books.lots.Scheduling) (before left quote : U64) (full : Bool)
     (sale : books.lots.Taken books.Sale) (after : Slice books.Books) (bm' : ℕ → RustSpecBooks 2 W)
     (changes : Fin 2 → ℕ → Change) : Prop where
@@ -45,8 +47,9 @@ structure LotSold (index : books.lots.Index) (shards : Slice books.Books) (bs : 
   /-- What is left to sell after the lot. -/
   remains : sale.left.val = if full then left.val else left.val - sale.take.val
   /-- The books after: the lot's entries go last in the scripts, and a lot sold out drops its ticket. -/
-  state : ∀ long : Bool, SaleBooks index shards bs after (if sale.exhausted then n else n + 1) bm'
-    (sold ++ [⟨t, sale.take.val, partPaid quote.val before.val sale.take.val, long, changes⟩])
+  state : ∀ long : Bool,
+    SaleBooks index shards bs after (if sale.exhausted then dropTicket kept t else kept) bm'
+      (sold ++ [⟨t, sale.take.val, partPaid quote.val before.val sale.take.val, long, changes⟩])
   /-- The entries of every other pool are as they were. -/
   same : ∀ q o, q ≠ t.pool.val → poolEntry bm' q o = poolEntry bm q o
   /-- The receipt reports what the sale changed. -/
@@ -58,25 +61,23 @@ structure LotSold (index : books.lots.Index) (shards : Slice books.Books) (bs : 
   /-- Each country's costs name the same people in the same order. -/
   samePeople : ∀ c ∈ sale.receipt.costs.val, (parts c).map (·.1) = (parts sale.receipt.proceeds).map (·.1)
 
-/-- **The sale of one lot.** With the books as `SaleBooks` says and `t` the last ticket kept, the
-sale of its lot returns. The lot holds some units. If none is to be taken, nothing changes;
-otherwise the sale is as `LotSold` says, paid as the part of the sale after `before` units. -/
+/-- **The sale of one lot.** With the books as `SaleBooks` says and `t` a ticket kept, the sale of
+its lot returns. The lot holds some units. If none is to be taken, nothing changes; otherwise the
+sale is as `LotSold` says, paid as the part of the sale after `before` units. -/
 theorem lot_sale {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
-    (inv : LotsInv index shards bs) {records : Slice books.Books} {n : ℕ} {bm : ℕ → RustSpecBooks 2 W}
-    {sold : List Sold} (st : SaleBooks index shards bs records (n + 1) bm sold)
-    {t : books.lots.Ticket books.lots.Scheduling} (found : index.lots.val[n]? = some t)
+    (inv : LotsInv index shards bs) {records : Slice books.Books}
+    {kept : List (books.lots.Ticket books.lots.Scheduling)} {bm : ℕ → RustSpecBooks 2 W}
+    {sold : List Sold} (st : SaleBooks index shards bs records kept bm sold)
+    {t : books.lots.Ticket books.lots.Scheduling} (found : t ∈ kept)
     (before left quote : U64) (full : Bool) :
     books.lots.sell_lot saleBook books.U64.Insts.BooksLotsProceeds records (ticketSelection t) before left full
         quote ⦃ out =>
       0 < indexedVolume records t ∧
         (if takeShares full left.val (indexedVolume records t) = 0 then out = (none, records) else
           ∃ sale bm' changes, out.1 = some sale ∧
-            LotSold index shards bs records n bm sold t before left quote full sale out.2 bm' changes) ⦄ := by
-  obtain ⟨inside, small, -⟩ := st.routed inv (List.mem_of_getElem? found)
-  have last : t ∈ index.lots.val.take (n + 1) := by
-    rw [List.take_add_one, found, Option.toList_some]
-    exact List.mem_append_right _ (List.mem_singleton.mpr rfl)
-  obtain ⟨blk, here, -⟩ := st.live t last
+            LotSold index shards bs records kept bm sold t before left quote full sale out.2 bm' changes) ⦄ := by
+  obtain ⟨inside, small, -⟩ := st.routed inv (st.sub.subset found)
+  obtain ⟨blk, here, -⟩ := st.live t found
   -- the ticket's shard, and the books it stands for
   have fitsIndex : t.pool.val / 8 < 2 ^ UScalarTy.Usize.numBits := by
     have := records.length_ineq
@@ -161,29 +162,33 @@ theorem lot_sale {index : books.lots.Index} {shards : Slice books.Books} {bs : �
 
 /-! ## The observer's call after a lot is sold -/
 
-/-- **One round of the loop.** A lot's sale returned `sale` and the shards `after`. Then the
-observer's call returns, and after it the shards stand for books reached by one more lot's entries,
-the lot paid its part of the sale after `before` units, and the observer's state reads those books
-and holds the lot's rows. A lot sold out drops its ticket. -/
+/-- **One round of the loop.** The sale of the lot of a ticket kept returned `sale` and the shards
+`after`. Then the observer's call returns, and after it the shards stand for books reached by one
+more lot's entries, the lot paid its part of the sale after `before` units, and the observer's state
+reads those books and holds the lot's rows. A lot sold out drops its ticket. -/
 theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lots.Index}
     {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs) {terms : T}
     (long : ∀ day, ∃ b, TermsInst.long terms day = .ok b)
     {rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize}
-    {gains : Array (Array I64 3#usize) 2#usize} {fx : U64} {records : Slice books.Books} {n : ℕ}
+    {gains : Array (Array I64 3#usize) 2#usize} {fx : U64} {records : Slice books.Books}
+    {kept : List (books.lots.Ticket books.lots.Scheduling)}
     {bm : ℕ → RustSpecBooks 2 W} {sold : List Sold} {eff : books.lots.Effects T}
-    (st : SaleBooks index shards bs records (n + 1) bm sold)
+    (st : SaleBooks index shards bs records kept bm sold)
     (ef : SaleEff TermsInst index fx terms gains rows bm sold eff)
     {t : books.lots.Ticket books.lots.Scheduling}
-    (found : index.lots.val[n]? = some t) (before left quote : U64) (full : Bool)
+    (found : t ∈ kept) (before left quote : U64) (full : Bool)
     {sale : books.lots.Taken books.Sale} {after : Slice books.Books}
     (sell : books.lots.sell_lot saleBook books.U64.Insts.BooksLotsProceeds records (ticketSelection t) before
       left full quote = .ok (some sale, after)) :
     books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe
         saleBook poolBook TermsInst eff after t sale.receipt ⦃ eff' =>
-      ∃ (bm' : ℕ → RustSpecBooks 2 W) (s : Sold), s.shares = sale.take.val ∧
+      ∃ (bm' : ℕ → RustSpecBooks 2 W) (s : Sold), s.ticket = t ∧ s.shares = sale.take.val ∧
         s.proceeds = partPaid quote.val before.val sale.take.val ∧
         sale.exhausted = decide (sale.take.val = indexedVolume records t) ∧
-        SaleBooks index shards bs after (if sale.exhausted then n else n + 1) bm' (sold ++ [s]) ∧
+        sale.take.val = takeShares full left.val (indexedVolume records t) ∧
+        (sale.left.val = if full then left.val else left.val - sale.take.val) ∧
+        SaleBooks index shards bs after (if sale.exhausted then dropTicket kept t else kept) bm'
+          (sold ++ [s]) ∧
         SaleEff TermsInst index fx terms gains rows bm' (sold ++ [s]) eff' ⦄ := by
   obtain ⟨-, posting⟩ := spec_of_eq (lot_sale inv st found before left quote full) sell
   by_cases zero : takeShares full left.val (indexedVolume records t) = 0
@@ -192,7 +197,7 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
   · rw [ite_eq_right zero] at posting
     obtain ⟨sold', bm', changes, reply, lot⟩ := posting
     obtain rfl : sale = sold' := Option.some.inj reply
-    have mem : t ∈ index.lots.val := List.mem_of_getElem? found
+    have mem : t ∈ index.lots.val := st.sub.subset found
     obtain ⟨-, -, cached⟩ := st.routed inv mem
     obtain ⟨held, answer⟩ := long t.metadata.day
     have st' := lot.state held
@@ -205,7 +210,7 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
       rw [ef.test, answer] at answer'
       exact Result.ok_injective answer'
     exact ⟨bm', ⟨t, sale.take.val, partPaid quote.val before.val sale.take.val, held, changes⟩, rfl, rfl,
-      lot.exhausted, st',
+      rfl, lot.exhausted, lot.take, lot.remains, st',
         { rate := rate.trans ef.rate
           test := test.trans ef.test
           pools := pools.trans ef.pools
@@ -228,11 +233,12 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
 
 /-! ## What the loop's general statement asks of each step -/
 
-/-- The books between two lots of the sale, for the loop: the shards stand for books reached by the
-scripts of the lots sold. -/
+/-- The books between two lots of the sale, for the loop, which keeps the first `n` tickets: the
+shards stand for books reached by the scripts of the lots sold. -/
 abbrev saleReady (index : books.lots.Index) (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W)
     (records : Slice books.Books) (n : ℕ) : Prop :=
-  ∃ (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold), SaleBooks index shards bs records n bm sold
+  ∃ (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold),
+    SaleBooks index shards bs records (index.lots.val.take n) bm sold
 
 /-- The observer between two lots of the sale, for the loop: its state reads the books the shards
 stand for and holds the rows of the lots sold. -/
@@ -240,7 +246,8 @@ abbrev effReady {T : Type} (TermsInst : books.lots.Terms T) (index : books.lots.
     (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W) (fx : U64) (terms : T)
     (gains : Array (Array I64 3#usize) 2#usize) (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize)
     (eff : books.lots.Effects T) (records : Slice books.Books) (n : ℕ) : Prop :=
-  ∃ (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold), SaleBooks index shards bs records n bm sold ∧
+  ∃ (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold),
+    SaleBooks index shards bs records (index.lots.val.take n) bm sold ∧
     SaleEff TermsInst index fx terms gains rows bm sold eff
 
 /-- A lot's sale as the loop records it: the real sale of the ticket's lot, after `before` units,
@@ -279,7 +286,7 @@ theorem sale_operations {T : Type} (TermsInst : books.lots.Terms T) {index : boo
   · intro records n t before left found ⟨bm, sold, st⟩
     rw [tickets_val] at found
     dsimp only
-    apply WP.spec_mono (spec_with_result (lot_sale inv st found before left quote full))
+    apply WP.spec_mono (spec_with_result (lot_sale inv st (last_kept found) before left quote full))
     rintro out ⟨returned, -, posting⟩
     by_cases zero : takeShares full left.val (indexedVolume records t) = 0
     · rw [ite_eq_left zero] at posting ⊢
@@ -289,16 +296,22 @@ theorem sale_operations {T : Type} (TermsInst : books.lots.Terms T) {index : boo
       have next := lot.state false
       refine ⟨sale, reply, ⟨before, left, sale, rfl, ?_, rfl, lot.take⟩, lot.take, ?_, ?_,
         fun gone => ⟨bm', sold ++ [⟨t, sale.take.val, partPaid quote.val before.val sale.take.val, false, changes⟩],
-          by rwa [gone, ite_eq_left rfl] at next⟩⟩
+          by rwa [gone, ite_eq_left rfl, dropTicket_last inv found] at next⟩⟩
       · exact returned.trans (congrArg Result.ok (Prod.ext reply rfl))
       · rw [lot.exhausted, lot.take]
       · rw [lot.remains, lot.take]
   · intro eff records after n t before left sale found _ ⟨bm, sold, st, ef⟩ sell _
     rw [tickets_val] at found
     apply WP.spec_mono
-      (spec_with_result (sale_round TermsInst inv long st ef found before left quote full sell))
-    rintro eff' ⟨returned, bm', s, -, -, -, st', ef'⟩
-    exact ⟨returned, bm', sold ++ [s], st', ef'⟩
+      (spec_with_result
+        (sale_round TermsInst inv long st ef (last_kept found) before left quote full sell))
+    rintro eff' ⟨returned, bm', s, -, -, -, -, -, -, st', ef'⟩
+    rw [dropTicket_last inv found] at st'
+    have st'' : SaleBooks index shards bs after
+        (index.lots.val.take (if sale.exhausted then n else n + 1)) bm' (sold ++ [s]) := by
+      rw [apply_ite (fun k => index.lots.val.take k)]
+      exact st'
+    exact ⟨returned, bm', sold ++ [s], st'', ef'⟩
 
 /-! ## The record of sales, read back -/
 
@@ -315,10 +328,11 @@ theorem history_sale {T : Type} (TermsInst : books.lots.Terms T) {index : books.
     {eff final : books.lots.Effects T} {sales : List (ℕ × ℕ)}
     (history : LiquidationHistory indexedVolume (lotPosted full quote) (lotObserved TermsInst) index.lots.val
       full records n count left eff closing kept remainder final sales)
-    {bm : ℕ → RustSpecBooks 2 W} {sold : List Sold} (st : SaleBooks index shards bs records n bm sold)
+    {bm : ℕ → RustSpecBooks 2 W} {sold : List Sold}
+    (st : SaleBooks index shards bs records (index.lots.val.take n) bm sold)
     (ef : SaleEff TermsInst index fx terms gains rows bm sold eff) :
     ∃ (bm' : ℕ → RustSpecBooks 2 W) (more : List Sold),
-      SaleBooks index shards bs closing kept bm' (sold ++ more) ∧
+      SaleBooks index shards bs closing (index.lots.val.take kept) bm' (sold ++ more) ∧
       SaleEff TermsInst index fx terms gains rows bm' (sold ++ more) final ∧
       more.map (·.proceeds) = saleParts (partPaid quote.val) count (more.map fun s => (0, s.shares)) ∧
       more.map (·.shares) = sales.map Prod.snd ∧
@@ -328,7 +342,7 @@ theorem history_sale {T : Type} (TermsInst : books.lots.Terms T) {index : books.
     exact ⟨bm, [], by rwa [List.append_nil], by rwa [List.append_nil], rfl, rfl, fun _ => rfl,
       fun _ => Or.inr rfl⟩
   | unsold found zero =>
-    obtain ⟨-, positive, -⟩ := WP.spec_exists (lot_sale inv st found 0#u64 0#u64 quote full)
+    obtain ⟨-, positive, -⟩ := WP.spec_exists (lot_sale inv st (last_kept found) 0#u64 0#u64 quote full)
     refine ⟨bm, [], by rwa [List.append_nil], by rwa [List.append_nil], rfl, rfl, fun all => ?_,
       fun limited => Or.inl ?_⟩
     · rw [takeShares, ite_eq_left all] at zero
@@ -337,8 +351,8 @@ theorem history_sale {T : Type} (TermsInst : books.lots.Terms T) {index : books.
       omega
   | partly limited found _ fewer posting seen =>
     obtain ⟨b, l, sale, rfl, sell, rfl, take⟩ := posting
-    obtain ⟨bm', s, shares, proceeds, exhausted, st', ef'⟩ :=
-      spec_of_eq (sale_round TermsInst inv long st ef found b l quote full sell) seen
+    obtain ⟨bm', s, -, shares, proceeds, exhausted, -, -, st', ef'⟩ :=
+      spec_of_eq (sale_round TermsInst inv long st ef (last_kept found) b l quote full sell) seen
     have stays : sale.exhausted = false := by
       rw [exhausted]
       exact decide_eq_false (by rw [take]; exact Nat.ne_of_lt fewer)
@@ -349,12 +363,12 @@ theorem history_sale {T : Type} (TermsInst : books.lots.Terms T) {index : books.
     · simp only [List.map_cons, List.map_nil, shares, take]
   | exhausted found _ _ posting seen _ ih =>
     obtain ⟨b, l, sale, rfl, sell, rfl, take⟩ := posting
-    obtain ⟨bm', s, shares, proceeds, exhausted, st', ef'⟩ :=
-      spec_of_eq (sale_round TermsInst inv long st ef found b l quote full sell) seen
+    obtain ⟨bm', s, -, shares, proceeds, exhausted, -, -, st', ef'⟩ :=
+      spec_of_eq (sale_round TermsInst inv long st ef (last_kept found) b l quote full sell) seen
     have gone : sale.exhausted = true := by
       rw [exhausted]
       exact decide_eq_true take
-    rw [gone, ite_eq_left rfl] at st'
+    rw [gone, ite_eq_left rfl, dropTicket_last inv found] at st'
     obtain ⟨bm'', more, st'', ef'', paid, units, ending⟩ := ih st' ef'
     rw [List.append_assoc] at st'' ef''
     refine ⟨bm'', s :: more, st'', ef'', ?_, ?_, ending⟩
@@ -380,7 +394,7 @@ theorem liquidate_sale {T : Type} (TermsInst : books.lots.Terms T) {index : book
       (alloc.vec.Vec.len index.lots) asked full quote
       { pools := index.pools, totals := index.totals, fx, terms, gains, rows } ⦃ out =>
       ∃ (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold),
-        SaleBooks index shards bs out.2.1 out.2.2.1.val bm sold ∧
+        SaleBooks index shards bs out.2.1 (index.lots.val.take out.2.2.1.val) bm sold ∧
         SaleEff TermsInst index fx terms gains rows bm sold out.2.2.2 ∧
         sold.map (·.proceeds) = saleParts (partPaid quote.val) 0 (sold.map fun s => (0, s.shares)) ∧
         out.2.2.1.val ≤ index.lots.val.length ∧
@@ -400,14 +414,17 @@ theorem liquidate_sale {T : Type} (TermsInst : books.lots.Terms T) {index : book
         rw [List.flatMap_nil, List.append_nil, List.take_of_length_le (rowsOf_length rows k)]
       tallied := fun _ _ _ => rfl
       longs := fun _ among => absurd among List.not_mem_nil }
+  have start : SaleBooks index shards bs shards (index.lots.val.take index.lots.val.length) bs [] := by
+    rw [List.take_length]
+    exact SaleBooks.start inv
   have ready : saleReady index shards bs shards (alloc.vec.Vec.len index.lots).val := by
     rw [lenEq]
-    exact ⟨bs, [], SaleBooks.start inv⟩
+    exact ⟨bs, [], start⟩
   have observing : effReady TermsInst index shards bs fx terms gains rows
       { pools := index.pools, totals := index.totals, fx, terms, gains, rows } shards
       (alloc.vec.Vec.len index.lots).val := by
     rw [lenEq]
-    exact ⟨bs, [], SaleBooks.start inv, opening⟩
+    exact ⟨bs, [], start, opening⟩
   apply WP.spec_mono (liquidate_replays scheduledTickets saleBook books.U64.Insts.BooksLotsProceeds
     (books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt saleBook poolBook TermsInst)
     quote full (alloc.vec.Vec.deref index.lots) indexedVolume ticketSelection (lotPosted full quote)
@@ -421,7 +438,7 @@ theorem liquidate_sale {T : Type} (TermsInst : books.lots.Terms T) {index : book
   rw [lenEq] at short
   rw [lenEq, tickets_val] at history
   obtain ⟨bm, sold, st, ef, paid, units, all, limited⟩ :=
-    history_sale TermsInst inv long quote full history (SaleBooks.start inv) opening
+    history_sale TermsInst inv long quote full history start opening
   refine ⟨bm, sold, st, ef, paid, ?_, all, fun part => ⟨?_, limited part⟩⟩
   · exact short
   · rw [ite_eq_right (by rw [part]; exact Bool.false_ne_true)] at conserved

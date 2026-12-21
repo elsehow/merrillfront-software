@@ -6,13 +6,15 @@ public import Merrillfront.Simulator.Ledger.LotsDeath
 /-!
 # The books while a sale of the sleeve runs
 
-A sale of the sleeve sells the lots of its tickets from the end of the list, one lot at a time, each
-in its pool's shard: a sale of the lot, then a sweep of its proceeds out. `SaleBooks` says what holds
-of the books between two lots: the shards stand for books reached from the books before the sale by
-the entries of the lots sold so far, every ticket kept names a lot of its pool, the slot of every
-ticket dropped is empty, no lot and no slot appears, no pool entry grows, and the units sold have
-left the books. It holds before any lot is sold, and selling the lot of the last ticket kept keeps
-it: sold whole, the ticket is dropped; sold in part, it stays.
+A sale of the sleeve sells the lots of its tickets one lot at a time, each in its pool's shard: a
+sale of the lot, then a sweep of its proceeds out. `SaleBooks` says what holds of the books between
+two lots, for the tickets still kept (some of the index's, in its order): the shards stand for
+books reached from the books before the sale by the entries of the lots sold so far, every ticket
+kept names a lot of its pool, the slot of every ticket dropped is empty, no lot and no slot appears,
+no pool entry grows, and the units sold have left the books. It holds before any lot is sold, with
+every ticket kept, and selling the lot of any ticket kept keeps it: sold whole, the ticket is
+dropped; sold in part, it stays. A sale from the end of the list keeps the first tickets
+(`dropTicket_last`); a sale of listed lots keeps tickets on both sides of the one it sells.
 -/
 
 @[expose] public section
@@ -94,18 +96,46 @@ theorem sold_by_shard (sold : List Sold) (n : ℕ) (f : Sold → ℕ)
       by_cases same : s.ticket.pool.val / 8 = i <;> simp [same]
     simp only [one, Finset.sum_add_distrib, Finset.sum_ite_eq, Finset.mem_range, here, ↓reduceIte]
 
-/-- The books while the sale runs, when the tickets from `n` up are sold out: `bm` are the books the
-real shards `records` stand for, reached from `bs` by the scripts of the lots `sold`. -/
+open Classical in
+/-- The tickets kept once the ticket `t` is dropped. -/
+noncomputable def dropTicket (kept : List (books.lots.Ticket books.lots.Scheduling))
+    (t : books.lots.Ticket books.lots.Scheduling) : List (books.lots.Ticket books.lots.Scheduling) :=
+  kept.filter fun u => u ≠ t
+
+theorem dropTicket_sublist (kept : List (books.lots.Ticket books.lots.Scheduling))
+    (t : books.lots.Ticket books.lots.Scheduling) : (dropTicket kept t).Sublist kept :=
+  List.filter_sublist
+
+theorem mem_dropTicket {kept : List (books.lots.Ticket books.lots.Scheduling)}
+    {t u : books.lots.Ticket books.lots.Scheduling} : u ∈ dropTicket kept t ↔ u ∈ kept ∧ u ≠ t := by
+  simp [dropTicket]
+
+open Classical in
+/-- Dropping a ticket that is in the list once leaves the tickets on both sides of it. -/
+theorem dropTicket_middle {before after : List (books.lots.Ticket books.lots.Scheduling)}
+    {t : books.lots.Ticket books.lots.Scheduling} (left : t ∉ before) (right : t ∉ after) :
+    dropTicket (before ++ t :: after) t = before ++ after := by
+  have keep : ∀ l : List (books.lots.Ticket books.lots.Scheduling), t ∉ l → dropTicket l t = l :=
+    fun l out => List.filter_eq_self.mpr fun u mem => decide_eq_true fun same => out (same ▸ mem)
+  have split : dropTicket (before ++ t :: after) t = dropTicket before t ++ dropTicket after t := by
+    simp [dropTicket, List.filter_append]
+  rw [split, keep before left, keep after right]
+
+/-- The books while the sale runs, when the tickets `kept` are those not sold out: `bm` are the books
+the real shards `records` stand for, reached from `bs` by the scripts of the lots `sold`. -/
 structure SaleBooks (index : books.lots.Index) (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W)
-    (records : Slice books.Books) (n : ℕ) (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold) : Prop where
+    (records : Slice books.Books) (kept : List (books.lots.Ticket books.lots.Scheduling))
+    (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold) : Prop where
   walk : Walk SoldKind records bs bm (scriptOf sold) (changesOf sold)
   len : records.length = shards.length
+  /-- The tickets kept are tickets of the index, in its order. -/
+  sub : kept.Sublist index.lots.val
   /-- Every ticket kept still names a lot of its pool. -/
-  live : ∀ t ∈ index.lots.val.take n, ∃ blk,
+  live : ∀ t ∈ kept, ∃ blk,
     ((bm (t.pool.val / 8)).holdings.lots (Acct.of t.holding))[t.slot.val]? = some (some blk) ∧
       blk.security = t.pool.val
   /-- The slot of every ticket dropped is empty. -/
-  gone : ∀ t ∈ index.lots.val.drop n,
+  gone : ∀ t ∈ index.lots.val, t ∉ kept →
     ((bm (t.pool.val / 8)).holdings.lots (Acct.of t.holding))[t.slot.val]? = some none
   /-- No lot appears where there was none. -/
   old : ∀ i (a : Acct) (slot : ℕ) (blk : Block ℕ ℕ), ((bm i).holdings.lots a)[slot]? = some (some blk) →
@@ -120,42 +150,70 @@ structure SaleBooks (index : books.lots.Index) (shards : Slice books.Books) (bs 
   /-- Every holding of every shard is titled as it was. -/
   titles : ∀ i, (bm i).holdings.holding = (bs i).holdings.holding
 
-/-- Before any lot is sold. -/
+/-- Before any lot is sold: every ticket is kept. -/
 theorem SaleBooks.start {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
-    (inv : LotsInv index shards bs) : SaleBooks index shards bs shards index.lots.val.length bs [] where
+    (inv : LotsInv index shards bs) : SaleBooks index shards bs shards index.lots.val bs [] where
   walk := ⟨inv.shard, fun _ => rfl, fun _ _ mem => by simp [scriptOf] at mem⟩
   len := rfl
+  sub := List.Sublist.refl _
   live := fun t mem => by
-    rw [List.take_length] at mem
     obtain ⟨blk, found, sec, -⟩ := inv.live t mem
     exact ⟨blk, found, sec⟩
-  gone := fun t mem => by simp at mem
+  gone := fun t mem out => absurd mem out
   old := fun _ _ _ blk found => ⟨blk, found⟩
   slots := fun _ _ => rfl
   shrink := fun _ _ => ⟨le_rfl, le_rfl⟩
   total := by simp
   titles := fun _ => rfl
 
-/-- A ticket at another place in the list than the ticket at place `n` names another slot: another
-shard, another holding, or another slot of the holding. -/
-private theorem ticket_apart {index : books.lots.Index} {shards : Slice books.Books}
+/-- No ticket is in the index's list twice. -/
+theorem tickets_nodup {index : books.lots.Index} {shards : Slice books.Books}
+    {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs) : index.lots.val.Nodup :=
+  inv.distinct.imp fun apart same => by
+    subst same
+    rcases apart with h | h | h <;> exact h rfl
+
+/-- A sale from the end of the list: dropping the last of the first `n + 1` tickets leaves the first
+`n`. -/
+theorem dropTicket_last {index : books.lots.Index} {shards : Slice books.Books}
     {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs) {n : ℕ}
-    {t u : books.lots.Ticket books.lots.Scheduling} (found : index.lots.val[n]? = some t)
-    (mem : u ∈ index.lots.val.take n ∨ u ∈ index.lots.val.drop (n + 1)) :
+    {t : books.lots.Ticket books.lots.Scheduling} (found : index.lots.val[n]? = some t) :
+    dropTicket (index.lots.val.take (n + 1)) t = index.lots.val.take n := by
+  have kept : index.lots.val.take (n + 1) = index.lots.val.take n ++ [t] := by
+    rw [List.take_add_one, found, Option.toList_some]
+  have nodup : (index.lots.val.take (n + 1)).Nodup := (tickets_nodup inv).sublist (List.take_sublist _ _)
+  rw [kept] at nodup ⊢
+  have out : t ∉ index.lots.val.take n := fun mem =>
+    (List.nodup_append.mp nodup).2.2 t mem t (List.mem_singleton.mpr rfl) rfl
+  rw [dropTicket_middle out List.not_mem_nil, List.append_nil]
+
+/-- The ticket at place `n` is among the first `n + 1`. -/
+theorem last_kept {index : books.lots.Index} {n : ℕ} {t : books.lots.Ticket books.lots.Scheduling}
+    (found : index.lots.val[n]? = some t) : t ∈ index.lots.val.take (n + 1) := by
+  rw [List.take_add_one, found, Option.toList_some]
+  exact List.mem_append_right _ (List.mem_singleton.mpr rfl)
+
+/-- Another ticket of the list names another slot: another shard, another holding, or another slot
+of the holding. -/
+private theorem ticket_apart {index : books.lots.Index} {shards : Slice books.Books}
+    {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs)
+    {t u : books.lots.Ticket books.lots.Scheduling} (here : t ∈ index.lots.val)
+    (there : u ∈ index.lots.val) (other : u ≠ t) :
     ¬ (Acct.of u.holding = Acct.of t.holding ∧ u.slot.val = t.slot.val ∧
       u.pool.val / 8 = t.pool.val / 8) := by
   rintro ⟨holding, slot, shard⟩
   have holding' : u.holding.val = t.holding.val := by rw [acct_inj.mp holding]
-  obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp found
+  obtain ⟨i, lt, rfl⟩ := List.mem_iff_getElem.mp here
+  obtain ⟨j, below, rfl⟩ := List.mem_iff_getElem.mp there
   have apart := List.pairwise_iff_getElem.mp inv.distinct
-  rcases mem with mem | mem
-  · obtain ⟨j, below, rfl⟩ := List.mem_take_iff_getElem.mp mem
-    rcases apart j n (by omega) lt (by omega) with h | h | h
+  rcases Nat.lt_trichotomy j i with before | same | after
+  · rcases apart j i below lt before with h | h | h
     · exact h holding'
     · exact h slot
     · exact h shard
-  · obtain ⟨j, below, rfl⟩ := List.mem_drop_iff_getElem.mp mem
-    rcases apart n (n + 1 + j) lt (by omega) (by omega) with h | h | h
+  · subst same
+    exact other rfl
+  · rcases apart i j lt below after with h | h | h
     · exact h holding'.symm
     · exact h slot.symm
     · exact h shard.symm
@@ -218,12 +276,13 @@ private theorem shares_append (sold : List Sold) (s : Sold) :
     ((sold ++ [s]).map (·.shares)).sum = (sold.map (·.shares)).sum + s.shares := by
   simp
 
-/-- **One lot sold.** The lot of the last active ticket is there, of the ticket's pool; its sale and
-sweep touch no other pool's entries; sold whole, the ticket is dropped; sold in part, it stays. -/
+/-- **One lot sold.** The lot of a ticket kept is there, of the ticket's pool; its sale and sweep
+touch no other pool's entries; sold whole, the ticket is dropped; sold in part, it stays. -/
 theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
-    (inv : LotsInv index shards bs) {records : Slice books.Books} {n : ℕ} {bm : ℕ → RustSpecBooks 2 W}
-    {sold : List Sold} (st : SaleBooks index shards bs records (n + 1) bm sold)
-    {t : books.lots.Ticket books.lots.Scheduling} (found : index.lots.val[n]? = some t)
+    (inv : LotsInv index shards bs) {records : Slice books.Books}
+    {kept : List (books.lots.Ticket books.lots.Scheduling)} {bm : ℕ → RustSpecBooks 2 W}
+    {sold : List Sold} (st : SaleBooks index shards bs records kept bm sold)
+    {t : books.lots.Ticket books.lots.Scheduling} (found : t ∈ kept)
     {i : Usize} (route : i.val = t.pool.val / 8)
     {after : books.Books} {closing : RustSpecBooks 2 W} {changes : Fin 2 → ℕ → Change} {shares p : ℕ}
     (long : Bool) (rep' : Represents 2 after closing)
@@ -234,22 +293,17 @@ theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {
       held.security = t.pool.val ∧ 0 < shares ∧ shares ≤ held.shares ∧
       (∀ q o, q ≠ t.pool.val →
         poolEntry (Function.update bm (t.pool.val / 8) closing) q o = poolEntry bm q o) ∧
-      (shares = held.shares → SaleBooks index shards bs (records.set i after) n
+      (shares = held.shares → SaleBooks index shards bs (records.set i after) (dropTicket kept t)
         (Function.update bm (t.pool.val / 8) closing) (sold ++ [⟨t, shares, p, long, changes⟩])) ∧
       (shares < held.shares →
-        SaleBooks index shards bs (records.set i after) (n + 1)
+        SaleBooks index shards bs (records.set i after) kept
           (Function.update bm (t.pool.val / 8) closing) (sold ++ [⟨t, shares, p, long, changes⟩])) := by
-  -- the ticket, its place in the list, and its lot
-  obtain ⟨inside, small⟩ := inv.ticketShard t (List.mem_of_getElem? found)
+  -- the ticket and its lot
+  have listed : t ∈ index.lots.val := st.sub.subset found
+  obtain ⟨inside, small⟩ := inv.ticketShard t listed
   have small' : (Acct.of t.holding).val < 3 := small
-  have kept : index.lots.val.take (n + 1) = index.lots.val.take n ++ [t] := by
-    rw [List.take_add_one, found, Option.toList_some]
-  have dropped : index.lots.val.drop n = t :: index.lots.val.drop (n + 1) := by
-    obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp found
-    exact List.drop_eq_getElem_cons lt
   obtain ⟨held, here, pos, enough, lots, whole, part⟩ := sale_block ran
-  obtain ⟨blk, here', sec⟩ :=
-    st.live t (by rw [kept]; exact List.mem_append_right _ (List.mem_singleton.mpr rfl))
+  obtain ⟨blk, here', sec⟩ := st.live t found
   obtain rfl : held = blk := Option.some.inj (Option.some.inj (here.symm.trans here'))
   -- the shard of the ticket, before and after
   have at_i : i.val < records.val.length := (route.trans_lt inside).trans_eq st.len.symm
@@ -259,11 +313,11 @@ theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {
   have entries := fun q o => sale_pool_entries bm (t.pool.val / 8) ok small' ran here q o
   have slot_after : (closing.holdings.lots (Acct.of t.holding))[t.slot.val]? = some (held.less shares) := by
     rw [lots, Function.update_self, List.getElem?_set_self (List.getElem?_eq_some_iff.mp here).1]
-  have untouched : ∀ u, u ∈ index.lots.val.take n ∨ u ∈ index.lots.val.drop (n + 1) →
+  have untouched : ∀ u ∈ index.lots.val, u ≠ t →
       ((Function.update bm (t.pool.val / 8) closing (u.pool.val / 8)).holdings.lots
           (Acct.of u.holding))[u.slot.val]? =
         ((bm (u.pool.val / 8)).holdings.lots (Acct.of u.holding))[u.slot.val]? :=
-    fun u mem => other_lot bm (t.pool.val / 8) lots _ _ _ (ticket_apart inv found mem)
+    fun u mem other => other_lot bm (t.pool.val / 8) lots _ _ _ (ticket_apart inv listed mem other)
   -- what holds after, whether the ticket is dropped or stays
   have kinds : ∀ j, ∀ op ∈ scriptOf (sold ++ [(⟨t, shares, p, long, changes⟩ : Sold)]) j, SoldKind j op := by
     intro j op mem
@@ -341,30 +395,31 @@ theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {
   refine ⟨held, here, sec, pos, enough, fun q o ne => (entries q o).1 (by rw [sec]; exact ne),
     fun all => ?_, fun fewer => ?_⟩
   · -- sold whole: the ticket is dropped and its slot is empty
-    refine ⟨walk, len, fun u mem => ?_, fun u mem => ?_, old, slots, shrink, total, titles⟩
-    · rw [untouched u (Or.inl mem)]
-      exact st.live u (by rw [kept]; exact List.mem_append_left _ mem)
-    · rw [dropped] at mem
-      rcases List.mem_cons.mp mem with same | mem
+    refine ⟨walk, len, (dropTicket_sublist kept t).trans st.sub, fun u mem => ?_, fun u mem out => ?_,
+      old, slots, shrink, total, titles⟩
+    · obtain ⟨mem', other⟩ := mem_dropTicket.mp mem
+      rw [untouched u (st.sub.subset mem') other]
+      exact st.live u mem'
+    · by_cases same : u = t
       · rw [same, Function.update_self, slot_after, whole all]
-      · rw [untouched u (Or.inr mem)]
-        exact st.gone u mem
+      · rw [untouched u mem same]
+        exact st.gone u mem fun mem' => out (mem_dropTicket.mpr ⟨mem', same⟩)
   · -- sold in part: the ticket stays, its lot left with fewer shares
     obtain ⟨rest, left, same⟩ := part fewer
-    refine ⟨walk, len, fun u mem => ?_, fun u mem => ?_, old, slots, shrink, total, titles⟩
-    · rw [kept] at mem
-      rcases List.mem_append.mp mem with mem | mem
-      · rw [untouched u (Or.inl mem)]
-        exact st.live u (by rw [kept]; exact List.mem_append_left _ mem)
-      · rw [List.mem_singleton.mp mem, Function.update_self, slot_after, left]
+    refine ⟨walk, len, st.sub, fun u mem => ?_, fun u mem out => ?_, old, slots, shrink, total, titles⟩
+    · by_cases here : u = t
+      · rw [here, Function.update_self, slot_after, left]
         exact ⟨rest, rfl, same.trans sec⟩
-    · rw [untouched u (Or.inr mem)]
-      exact st.gone u mem
+      · rw [untouched u (st.sub.subset mem) here]
+        exact st.live u mem
+    · rw [untouched u mem fun same => out (same ▸ found)]
+      exact st.gone u mem out
 
 /-- A ticket's shard is there, its holding is one of the sleeve's three, and its pool is cached. -/
 theorem SaleBooks.routed {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
-    (inv : LotsInv index shards bs) {records : Slice books.Books} {n : ℕ} {bm : ℕ → RustSpecBooks 2 W}
-    {sold : List Sold} (st : SaleBooks index shards bs records n bm sold)
+    (inv : LotsInv index shards bs) {records : Slice books.Books}
+    {kept : List (books.lots.Ticket books.lots.Scheduling)} {bm : ℕ → RustSpecBooks 2 W}
+    {sold : List Sold} (st : SaleBooks index shards bs records kept bm sold)
     {t : books.lots.Ticket books.lots.Scheduling} (mem : t ∈ index.lots.val) :
     t.pool.val / 8 < records.length ∧ t.holding.val < 3 ∧ t.pool.val < index.pools.val.length := by
   obtain ⟨inside, small⟩ := inv.ticketShard t mem

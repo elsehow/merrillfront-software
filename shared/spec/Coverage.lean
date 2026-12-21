@@ -34,6 +34,7 @@ import Merrillfront.Simulator.Ledger.Pay
 import Merrillfront.Simulator.Ledger.LotsSale
 import Merrillfront.Simulator.Ledger.LotsOpen
 import Merrillfront.Simulator.Ledger.Execute
+import Merrillfront.Simulator.Ledger.LotsListed
 
 /-!
 # Rust operations with a direct proof
@@ -289,6 +290,10 @@ run_cmd do
   covers ``books.lots.Ticket.Insts.BooksLotsSaleTicket.select ``Merrillfront.Monthly.Scheduled.ticket_selection_spec
   covers ``books.lots.liquidate ``Merrillfront.Monthly.Scheduled.indexed_liquidation_replays
   covers ``books.lots.liquidate ``Merrillfront.Monthly.Scheduled.live_liquidation_replays
+  -- The two calls of a listed order on a sleeve's lots.
+  covers ``books.lots.sell_listed_loop ``Merrillfront.Simulator.Ledger.Lots.sell_listed_loop_spec
+  covers ``books.lots.sell_listed ``Merrillfront.Simulator.Ledger.Lots.sell_listed_spec
+  covers ``books.lots.buy_units ``Merrillfront.Simulator.Ledger.Lots.buy_units_spec
   -- The year's tax arithmetic in whole cents: what each function computes, and when it gives no value.
   covers ``books.year.to_u64 ``Merrillfront.Simulator.Ledger.Year.to_u64_spec
   covers ``books.year.scale_u ``Merrillfront.Simulator.Ledger.Year.scale_u_spec

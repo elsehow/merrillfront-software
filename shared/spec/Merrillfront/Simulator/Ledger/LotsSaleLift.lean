@@ -189,10 +189,79 @@ theorem inheriting_sell {T : Type} {TI : books.lots.Terms T} {terms : T}
   · subst ht; rw [hpl]; exact hpool _
   · rw [hsl t ht]; exact hpool t
 
-/-- **`LotsJournal.sell_entries`, for the real sleeves**, from the sale's statement and the reading: the
-household's script is literally `sellOps R.taxable` of one piece per shard sale (shards in index order, each
-shard's sales in the order sold), the shard's slot renamed to the household's; the taxable account's cash
-rises by what the sale paid and the lots' units fall by what it sold. -/
+/-- **The household's entries for lots sold from one sleeve.** The real lots stood for `bs` and the
+household's books `b` read them; the lots `sold` were sold from sleeve `s'`, whose shards' scripts
+replay from `bs s'` to `bm`, and the lots after stand for those books. Then the household's script is
+literally `sellOps R.taxable` of one piece per lot sold (shards in index order, each shard's sales in
+the order sold), the shard's slot renamed to the household's: the pieces' shares and proceeds add up
+to the lots', the script replays on `b` to books that read the lots after, and the taxable account's
+cash rises by exactly the proceeds. Both sales of the sleeve, by cents and by list, post this way. -/
+theorem sold_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) {lots lots' : Inheriting}
+    {bs : Fin 2 → ℕ → RustSpecBooks 2 Z} {slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ}
+    {b : Books J P (Fin N) Sec W} (st : lots.Stand bs)
+    (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b)
+    (own : ∀ s, Ownership.MapsTo R.who (b.holdings.holding R.taxable).ownership
+      ((bs s (pool s / 8)).holdings.holding (Acct.of books.lots.PURCHASE_HOLDING)).ownership)
+    (hpool : ∀ s, (lots.sleeves s).index.purchase_pool.val = pool s)
+    (s' : Fin 2) {bm : ℕ → RustSpecBooks 2 Z} {sold : List Sold}
+    (st' : lots'.Stand (Function.update bs s' bm))
+    (hsl : ∀ t : Fin 2, t ≠ s' → lots'.sleeves t = lots.sleeves t)
+    (hlen : (lots'.sleeves s').shards.length = (lots.sleeves s').shards.length)
+    (hrunS : ∀ i, (bs s' i).run (scriptOf sold i) = some (bm i, changesOf sold i))
+    (hbound : ∀ x ∈ sold, x.ticket.pool.val / 8 < (lots.sleeves s').shards.length) :
+    ∃ (pieces : List Piece) (b' : Books J P (Fin N) Sec W) (k : _),
+      (pieces.map (·.shares)).sum = (sold.map (·.shares)).sum ∧
+      (pieces.map (·.proceeds)).sum = (sold.map (·.proceeds)).sum ∧
+      b.run (sellOps R.taxable pieces) = some (b', k) ∧
+      (inheritingSpec (W := W) (Z := Z) R pool).Rep lots' b' ∧
+      b'.holdings.cash R.taxable = b.holdings.cash R.taxable + (sold.map (·.proceeds)).sum ∧
+      ∀ a, a ≠ R.taxable → b'.holdings.cash a = b.holdings.cash a := by
+  have hrun' : ∀ i, i < (lots.sleeves s').shards.length →
+      (bs s' i).run (pairsOps (pairsOf sold i)) = some (bm i, changesOf sold i) := by
+    intro i _
+    rw [← scriptOf_eq]
+    exact hrunS i
+  obtain ⟨b', k', hrun, ag', hcash, -, hholds, htit'⟩ :=
+    ag.composePairs s' bm (pairsOf sold) (changesOf sold) hrun'
+  have hcnt : (fun t => (lots'.sleeves t).shards.length) = fun t => (lots.sleeves t).shards.length := by
+    funext t
+    by_cases ht : t = s'
+    · subst ht; exact hlen
+    · simp only [hsl t ht]
+  have hpl8 : ∀ t : Fin 2, pool t / 8 < (lots.sleeves t).shards.length := fun t => by
+    rw [← hpool t]; exact (st t).routed _ (st t).purchase
+  have hsumP : ∀ f : Sold → ℕ,
+      ∑ i ∈ Finset.range (lots.sleeves s').shards.length,
+        ((sold.filter fun x => x.ticket.pool.val / 8 = i).map f).sum = (sold.map f).sum :=
+    fun f => sum_regroup f _ sold hbound
+  have hpaid : ∑ i ∈ Finset.range (lots.sleeves s').shards.length, ((pairsOf sold i).map (·.paid)).sum =
+      (sold.map (·.proceeds)).sum := by
+    rw [← hsumP (·.proceeds)]
+    exact Finset.sum_congr rfl fun i _ => by simp [pairsOf, List.map_map, Function.comp_def, Sold.toPair]
+  refine ⟨(List.range (lots.sleeves s').shards.length).flatMap fun i =>
+    (pairsOf sold i).map (SalePair.piece slotOf s' i), b', k', ?_, ?_, hrun, ?_, ?_, ?_⟩
+  · rw [flatMap_range_sum, ← hsumP (·.shares)]
+    exact Finset.sum_congr rfl fun i _ => by
+      simp [pairsOf, List.map_map, Function.comp_def, SalePair.piece, Sold.toPair]
+  · rw [flatMap_range_sum, ← hsumP (·.proceeds)]
+    exact Finset.sum_congr rfl fun i _ => by
+      simp [pairsOf, List.map_map, Function.comp_def, SalePair.piece, Sold.toPair]
+  · refine ⟨Function.update bs s' bm, slotOf, st', ?_, ?_⟩
+    · rw [hcnt]; exact ag'
+    · intro t
+      rw [hholds]
+      by_cases ht : t = s'
+      · rw [ht, Function.update_self, htit' _ (hpl8 s')]
+        exact own _
+      · rw [Function.update_of_ne ht]
+        exact own t
+  · rw [hcash, Function.update_self, hpaid]
+  · intro a ha
+    rw [hcash, Function.update_of_ne ha]
+
+/-- **`LotsJournal.sell_entries`, for the real sleeves**, from the sale's statement and the reading
+(`sold_entries`): the taxable account's cash rises by what the sale paid and the lots' units fall by
+what it sold. -/
 theorem inheriting_sell_entries {T : Type} {TI : books.lots.Terms T} {terms : T}
     {gains0 : Array (Array I64 3#usize) 2#usize}
     (hlong : ∀ day, ∃ b, TI.long terms day = Result.ok b)
@@ -208,53 +277,13 @@ theorem inheriting_sell_entries {T : Type} {TI : books.lots.Terms T} {terms : T}
           b'.holdings.cash R.taxable = b.holdings.cash R.taxable + paid.val ∧
           ∀ a, a ≠ R.taxable → b'.holdings.cash a = b.holdings.cash a := by
   intro lots ⟨_, _, hpool⟩ s cents q full hs paid lots' hsell b ⟨bs, slotOf, st, ag, own⟩
-  obtain ⟨paid1, lots1, bm, sold, hc, st', hsl, hlen, hpl, hrunS, hbound, hsh, hpr, -, -, -, htit⟩ :=
+  obtain ⟨paid1, lots1, bm, sold, hc, st', hsl, hlen, -, hrunS, hbound, hsh, hpr, -, -, -, -⟩ :=
     inheritingSell_outcome hlong lots bs st s hs cents q full
   rw [hc] at hsell
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hsell)
-  set s' : Fin 2 := ⟨s.val, hs⟩ with hs'
-  have hrun' : ∀ i, i < (lots.sleeves s').shards.length →
-      (bs s' i).run (pairsOps (pairsOf sold i)) = some (bm i, changesOf sold i) := by
-    intro i _
-    rw [← scriptOf_eq]
-    exact hrunS i
-  obtain ⟨b', k', hrun, ag', hcash, -, hholds, htit'⟩ :=
-    ag.composePairs s' bm (pairsOf sold) (changesOf sold) hrun'
-  have hcnt : (fun t => (lots1.sleeves t).shards.length) = fun t => (lots.sleeves t).shards.length := by
-    funext t
-    by_cases ht : t = s'
-    · subst ht; exact hlen
-    · simp only [hsl t ht]
-  have hpl8 : ∀ t : Fin 2, pool t / 8 < (lots.sleeves t).shards.length := fun t => by
-    rw [← hpool t]; exact (st t).routed _ (st t).purchase
-  have hsumP : ∀ f : Sold → ℕ,
-      ∑ i ∈ Finset.range (lots.sleeves s').shards.length,
-        ((sold.filter fun x => x.ticket.pool.val / 8 = i).map f).sum = (sold.map f).sum :=
-    fun f => sum_regroup f _ sold hbound
-  have hpaid : ∑ i ∈ Finset.range (lots.sleeves s').shards.length, ((pairsOf sold i).map (·.paid)).sum =
-      paid1.val := by
-    rw [← hpr, ← hsumP (·.proceeds)]
-    exact Finset.sum_congr rfl fun i _ => by simp [pairsOf, List.map_map, Function.comp_def, Sold.toPair]
-  refine ⟨(List.range (lots.sleeves s').shards.length).flatMap fun i =>
-    (pairsOf sold i).map (SalePair.piece slotOf s' i), b', k', ?_, ?_, hrun, ?_, ?_, ?_⟩
-  · rw [flatMap_range_sum, ← hsh, ← hsumP (·.shares)]
-    exact Finset.sum_congr rfl fun i _ => by
-      simp [pairsOf, List.map_map, Function.comp_def, SalePair.piece, Sold.toPair]
-  · rw [flatMap_range_sum, ← hpr, ← hsumP (·.proceeds)]
-    exact Finset.sum_congr rfl fun i _ => by
-      simp [pairsOf, List.map_map, Function.comp_def, SalePair.piece, Sold.toPair]
-  · refine ⟨Function.update bs s' bm, slotOf, st', ?_, ?_⟩
-    · rw [hcnt]; exact ag'
-    · intro t
-      rw [hholds]
-      by_cases ht : t = s'
-      · rw [ht, Function.update_self, htit' _ (hpl8 s')]
-        exact own _
-      · rw [Function.update_of_ne ht]
-        exact own t
-  · rw [hcash, Function.update_self, hpaid]
-  · intro a ha
-    rw [hcash, Function.update_of_ne ha]
+  obtain ⟨pieces, b', k, shares, proceeds, run, rep, cash, others⟩ :=
+    sold_entries R pool st ag own hpool ⟨s.val, hs⟩ st' hsl hlen hrunS hbound
+  exact ⟨pieces, b', k, shares.trans hsh, proceeds.trans hpr, run, rep, by rw [cash, hpr], others⟩
 
 /-- **The real lots' journal contract, from the sale's statement alone.** The sale's statement
 is discharged by `sell_spec`; the one sale hypothesis is `hlong`, a fact about the constant `terms`; everything

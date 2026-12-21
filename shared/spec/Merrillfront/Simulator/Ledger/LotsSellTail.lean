@@ -157,16 +157,17 @@ theorem sell_loop_spec (v : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduli
       rw [← eq, all, List.drop_eq_nil_of_le (by rw [List.length_take]; omega), List.append_nil]
   · exact ⟨le, room, rfl⟩
 
-/-- **The invariant after the sale.** With the first `n` tickets kept, the books as the sales left
-them and a cache that reads those books, the sleeve's invariant holds again. -/
+/-- **The invariant after the sale.** With the tickets `left` kept, the books as the sales left them
+and a cache that reads those books, the sleeve's invariant holds again. -/
 theorem SaleBooks.kept {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
-    (inv : LotsInv index shards bs) {records : Slice books.Books} {n : ℕ} {bm : ℕ → RustSpecBooks 2 W}
-    {sold : List Sold} (st : SaleBooks index shards bs records n bm sold)
+    (inv : LotsInv index shards bs) {records : Slice books.Books}
+    {left : List (books.lots.Ticket books.lots.Scheduling)} {bm : ℕ → RustSpecBooks 2 W}
+    {sold : List Sold} (st : SaleBooks index shards bs records left bm sold)
     {pools : alloc.vec.Vec (Array (U64 × U64) 2#usize)} {totals : Array (U64 × U64) 2#usize}
     (cached : pools.val.length = index.pools.val.length)
     (cache : CacheAt { index with pools := pools, totals := totals } (poolEntry bm))
     {lots : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)}
-    (kept : lots.val = index.lots.val.take n) :
+    (kept : lots.val = left) :
     LotsInv { index with lots := lots, pools := pools, totals := totals } records bm := by
   have shardAt : ∀ i raw, records.val[i]? = some raw → ∃ raw0, shards.val[i]? = some raw0 :=
     fun i raw at_i => by
@@ -174,8 +175,8 @@ theorem SaleBooks.kept {index : books.lots.Index} {shards : Slice books.Books} {
         rw [← st.len]
         exact (List.getElem?_eq_some_iff.mp at_i).1
       exact ⟨_, List.getElem?_eq_getElem inside⟩
-  have first : ∀ t ∈ lots.val, t ∈ index.lots.val.take n := fun t mem => kept ▸ mem
-  have listed : ∀ t ∈ lots.val, t ∈ index.lots.val := fun t mem => List.mem_of_mem_take (first t mem)
+  have first : ∀ t ∈ lots.val, t ∈ left := fun t mem => kept ▸ mem
+  have listed : ∀ t ∈ lots.val, t ∈ index.lots.val := fun t mem => st.sub.subset (first t mem)
   -- no total grows, since no pool entry does
   have sumLe : ∀ f g : ℕ → ℕ, (∀ p, f p ≤ g p) →
       ∑ p : Fin pools.val.length, f p ≤ ∑ p : Fin index.pools.val.length, g p := fun f g le => by
@@ -217,7 +218,7 @@ theorem SaleBooks.kept {index : books.lots.Index} {shards : Slice books.Books} {
     exact cachedPool
   · show lots.val.Pairwise _
     rw [kept]
-    exact List.Pairwise.sublist (List.take_sublist _ _) inv.distinct
+    exact List.Pairwise.sublist st.sub inv.distinct
   · -- a lot of the books after sat where a lot sat before; its ticket is not one of those dropped
     obtain ⟨raw0, at0⟩ := shardAt i raw at_i
     obtain ⟨blk0, found0⟩ := st.old i a slot blk found
@@ -227,18 +228,15 @@ theorem SaleBooks.kept {index : books.lots.Index} {shards : Slice books.Books} {
     show t ∈ lots.val
     rw [kept]
     by_contra out
-    have split : t ∈ index.lots.val.take n ++ index.lots.val.drop n := by
-      rw [List.take_append_drop]
-      exact here
-    have gone := st.gone t ((List.mem_append.mp split).resolve_left out)
+    have gone := st.gone t here out
     rw [same, slotEq, shard, found] at gone
     exact absurd gone (by simp)
   · show TicketsSorted lots.val
     rw [kept]
-    exact List.Pairwise.sublist (List.take_sublist _ _) inv.sorted
+    exact List.Pairwise.sublist st.sub inv.sorted
   · show (lots.val.map (·.metadata.entered.val)).Nodup
     rw [kept]
-    exact List.Nodup.sublist ((List.take_sublist _ _).map _) inv.entered.1
+    exact List.Nodup.sublist (st.sub.map _) inv.entered.1
   · obtain ⟨raw0, at0⟩ := shardAt i raw at_i
     calc ∑ a : Acct, ((bm i).holdings.lots a).length = ∑ a : Acct, ((bs i).holdings.lots a).length :=
           Finset.sum_congr rfl fun a _ => st.slots i a
@@ -273,7 +271,7 @@ private theorem priced_spec {T : Type} (TermsInst : books.lots.Terms T) {index :
     (heldEq : held.val = sleeveTotal bs shards.length)
     {left : U64} {records1 : Slice books.Books} {active1 : Usize} {effects : books.lots.Effects T}
     {bm : ℕ → RustSpecBooks 2 W} {sold : List Sold}
-    (st : SaleBooks index shards bs records1 active1.val bm sold)
+    (st : SaleBooks index shards bs records1 (index.lots.val.take active1.val) bm sold)
     (ef : SaleEff TermsInst index fx terms gains rows bm sold effects)
     (paid : sold.map (·.proceeds) = saleParts (partPaid quote.val) 0 (sold.map fun s => (0, s.shares)))
     (whole : full = true → active1.val = 0)
@@ -366,7 +364,7 @@ theorem sellTail_spec {T : Type} (TermsInst : books.lots.Terms T) {index : books
     (heldEq : held.val = sleeveTotal bs shards.length)
     {left : U64} {records1 : Slice books.Books} {active1 : Usize} {effects : books.lots.Effects T}
     {bm : ℕ → RustSpecBooks 2 W} {sold : List Sold}
-    (st : SaleBooks index shards bs records1 active1.val bm sold)
+    (st : SaleBooks index shards bs records1 (index.lots.val.take active1.val) bm sold)
     (ef : SaleEff TermsInst index fx terms gains rows bm sold effects)
     (paid : sold.map (·.proceeds) = saleParts (partPaid quote.val) 0 (sold.map fun s => (0, s.shares)))
     (le : active1.val ≤ index.lots.val.length)
