@@ -562,6 +562,17 @@ fn the_ledger_carries_out_every_order_the_rule_gives_to_the_cent() {
 /// four sheltered accounts, the two plans and the two Roths each holding WORLD
 /// and AGG, all of them exchanging and named in the cash order.
 fn life_book(draws: &mut Draws, lots: usize, pools: usize, invest_cash: bool) -> Ledger {
+    priced_life_book(draws, lots, pools, invest_cash, [1., 1.])
+}
+
+/// [`life_book`] with each sleeve's opening share price.
+fn priced_life_book(
+    draws: &mut Draws,
+    lots: usize,
+    pools: usize,
+    invest_cash: bool,
+    share_price_usd: [f64; 2],
+) -> Ledger {
     let mut section = section("750", invest_cash);
     let names = ["taxable", "plan", "plan2", "roth", "roth2"].map(String::from);
     section.sheltered.buy_stock_order = names[1..].to_vec();
@@ -599,6 +610,7 @@ fn life_book(draws: &mut Draws, lots: usize, pools: usize, invest_cash: bool) ->
         ));
     }
     let mut o = opening(positions);
+    o.share_price_usd = share_price_usd;
     o.accounts = vec![
         Treatment::Taxable,
         Treatment::Pretax,
@@ -1130,6 +1142,314 @@ fn what_the_rule_does_over_invented_lives() {
             for b in &total {
                 println!("  {b:?}");
             }
+        }
+    }
+}
+
+/// How a life's month is run in the cash-drag analysis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Month {
+    /// Main's month: the old review in the review months (the cash above the
+    /// floor and every sheltered account's cash swept into bonds, then the
+    /// band's shift), then the old payment, which draws cash, then bonds, then
+    /// stock, account by account.
+    Main,
+    /// The rule's month with `invest_cash` as the section says.
+    Switch,
+    /// The rule's month with `invest_cash` only at a review.
+    ReviewOnly,
+}
+
+/// Main's month on `l`, as main's ledger ran it, with the floor and the
+/// band of the section and its trading cost.
+fn main_month(l: &mut Ledger, month: usize, spending: [f64; 3], income: f64) {
+    let order: Vec<usize> = (0..l.state.cash.accounts.len()).collect();
+    // The sheltered accounts the section's orders name, then the taxable
+    // account, as main's exchange orders listed them.
+    let names = ["taxable", "plan", "plan2", "roth", "roth2"];
+    let named = &l.rules.rebalancing_rule.sheltered.buy_stock_order;
+    let exchange: Vec<usize> = named
+        .iter()
+        .map(|name| names.iter().position(|n| n == name).unwrap())
+        .chain([0])
+        .collect();
+    let fee_rate = rate_of(0.0012);
+    if l.reviews(month) {
+        let share = l.stock_share();
+        let desired = if share < 0.5 {
+            0.55
+        } else if share > 0.7 {
+            0.65
+        } else {
+            share
+        };
+        let shift = l.nominal((desired - share) * l.total());
+        let floor = l.nominal(750.).max(0) as u64;
+        let quote = l.quotes();
+        let mut lots = Taxable {
+            fx: rate_of(l.usd_per_cad),
+            date: l.date(month),
+            books: &mut l.books,
+            gains: &mut l.state.tallies.gains,
+            sales: &mut l.state.tallies.rows,
+        };
+        let fee = books::ledger::review(
+            &mut l.state.cash,
+            &mut l.state.who,
+            &mut lots,
+            l.taxable,
+            month,
+            quote,
+            floor,
+            shift,
+            &exchange,
+            &exchange,
+            fee_rate,
+        )
+        .unwrap();
+        l.trading_costs += l.real(fee as i64);
+    }
+    let quote = l.quotes();
+    let cents = |real: f64| l.nominal(real).max(0) as u64;
+    let asked = spending.map(cents);
+    let income = l.nominal(income);
+    let (level, people, withholding) = (l.level(), l.withdrawal_people(), l.withholding);
+    let pretax = l.pretax.clone();
+    let mut lots = Taxable {
+        fx: rate_of(l.usd_per_cad),
+        date: l.date(month),
+        books: &mut l.books,
+        gains: &mut l.state.tallies.gains,
+        sales: &mut l.state.tallies.rows,
+    };
+    let paid = books::ledger::pay(
+        &mut l.state.cash,
+        &mut l.state.who,
+        &mut l.state.annual,
+        &mut lots,
+        l.taxable,
+        month,
+        income,
+        asked,
+        &order,
+        &pretax,
+        withholding,
+        quote,
+        level,
+        &people,
+        fee_rate,
+    )
+    .unwrap();
+    for &cents in &paid.withheld {
+        l.pretax_withdrawal_tax += l.real(cents as i64);
+    }
+    l.trading_costs += l.real(paid.fee as i64);
+}
+
+/// One life's months on `l`, run the `way` given: each account's real stock,
+/// bonds and cash at each year's end, the taxable and sheltered cash at each
+/// month's end, the month's real returns, and the fees, taxes and
+/// withholding at the end.
+struct Lived {
+    /// After each review's trade: the taxable cash, and whether a fund was
+    /// barred.
+    reviewed: Vec<(f64, bool)>,
+    shares: Vec<f64>,
+    years: Vec<Vec<[f64; 3]>>,
+    cash: Vec<[f64; 2]>,
+    returns: Vec<[f64; 2]>,
+    totals: Vec<f64>,
+    costs: [f64; 3],
+}
+
+fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
+    let mut draws = Draws(seed);
+    let (mut years, mut cash, mut returns, mut totals) = (vec![], vec![], vec![], vec![]);
+    let (mut reviewed, mut shares) = (vec![], vec![]);
+    let accounts = l.state.cash.accounts.len();
+    for month in 0..months {
+        let spending = [
+            draws.real(3_500., 5_000.),
+            draws.real(0., 1_500.),
+            draws.real(0., 400.),
+        ];
+        // Wages above spending for 30 years, then a pension below it.
+        let income = if month < 360 {
+            draws.real(7_000., 9_000.)
+        } else {
+            draws.real(1_500., 2_500.)
+        };
+        let review = l.reviews(month);
+        match way {
+            Month::Main => {
+                main_month(l, month, spending, income);
+            }
+            Month::Switch | Month::ReviewOnly => {
+                let invest = l.rules.rebalancing_rule.invest_cash;
+                if way == Month::ReviewOnly {
+                    l.rules.rebalancing_rule.invest_cash = l.reviews(month);
+                }
+                l.trade(month, 1., 0.6, spending, income).unwrap();
+                l.rules.rebalancing_rule.invest_cash = invest;
+                assert!(l.rule_month.refusal.is_none(), "{:?}", l.rule_month);
+                if review {
+                    reviewed.push((l.row(l.taxable)[2], l.rule_month.barred > 0));
+                }
+                l.pay(month, income, spending[0], spending[1], spending[2])
+                    .unwrap();
+            }
+        }
+        let r = [draws.real(-0.035, 0.045), draws.real(-0.008, 0.012)];
+        l.grow(r);
+        returns.push(r);
+        if l.closes_tax_year(month) {
+            l.close_tax_year(month, 1., false);
+        }
+        let rows: Vec<[f64; 3]> = (0..accounts).map(|a| l.row(a)).collect();
+        cash.push([
+            rows[l.taxable][2],
+            (0..accounts)
+                .filter(|a| *a != l.taxable)
+                .map(|a| rows[a][2])
+                .sum(),
+        ]);
+        totals.push(l.total());
+        shares.push(l.stock_share());
+        if month % 12 == 11 {
+            years.push(rows);
+        }
+    }
+    Lived {
+        reviewed,
+        shares,
+        years,
+        cash,
+        returns,
+        totals,
+        costs: [l.trading_costs, l.assessed_tax, l.pretax_withdrawal_tax],
+    }
+}
+
+#[test]
+#[ignore = "an analysis, run on its own"]
+fn where_the_switch_holds_cash_that_main_invested() {
+    let every = ["plan", "plan2", "roth", "roth2"];
+    println!("Every sheltered account named in the orders:");
+    cash_drag(&every, true);
+    println!("Only the two pretax plans named in the orders:");
+    cash_drag(&every[..2], true);
+}
+
+fn cash_drag(named: &[&str], per_account: bool) {
+    // Invented lives of 60 years with payouts on, wages above spending for
+    // 30 years, then retirement: main's month against the rule's, spare cash
+    // invested every month, at reviews only, or never. Prints each way's mean
+    // wealth and cash by year and per account, and how much of the wealth gap
+    // the cash the rule holds beyond main's explains at the bond return.
+    let months = 720;
+    let lives = 6u64;
+    let ways = [
+        ("main", Month::Main, false),
+        ("switch, invest every month", Month::Switch, true),
+        ("switch, invest at reviews", Month::ReviewOnly, true),
+        ("switch, never invest", Month::Switch, false),
+    ];
+    let mut all: Vec<Vec<Lived>> = vec![];
+    for (_, way, invest_cash) in ways {
+        let mut lived = vec![];
+        for life in 0..lives {
+            let mut l = priced_life_book(
+                &mut Draws(0xCA5D_0000 + life),
+                300,
+                30,
+                invest_cash,
+                [110., 70.],
+            );
+            let orders = &mut l.rules.rebalancing_rule.sheltered;
+            orders.buy_stock_order = named.iter().map(|n| n.to_string()).collect();
+            orders.sell_stock_order = orders.buy_stock_order.clone();
+            lived.push(live_way(&mut l, 0xCA5D_5EED + life, months, way));
+        }
+        all.push(lived);
+    }
+    let n = lives as f64;
+    let mean = |w: usize, f: &dyn Fn(&Lived) -> f64| all[w].iter().map(f).sum::<f64>() / n;
+    let cash_real = (1. + 0.012 / 12.) / (1.021f64).powf(1. / 12.) - 1.;
+    for (w, (name, ..)) in ways.iter().enumerate() {
+        let avg_cash = |k: usize| {
+            mean(w, &|l: &Lived| {
+                l.cash.iter().map(|c| c[k]).sum::<f64>() / months as f64
+            })
+        };
+        println!(
+            "{name}: mean taxable cash {:.0}, sheltered cash {:.0}; fees {:.0}, tax {:.0}, withheld {:.0}",
+            avg_cash(0),
+            avg_cash(1),
+            mean(w, &|l: &Lived| l.costs[0]),
+            mean(w, &|l: &Lived| l.costs[1]),
+            mean(w, &|l: &Lived| l.costs[2]),
+        );
+        let share = mean(w, &|l: &Lived| l.shares.iter().sum::<f64>() / months as f64);
+        let reviews = mean(w, &|l: &Lived| l.reviewed.len() as f64);
+        let barred = mean(w, &|l: &Lived| {
+            l.reviewed.iter().filter(|r| r.1).count() as f64
+        });
+        let after = mean(w, &|l: &Lived| {
+            l.reviewed.iter().map(|r| r.0).sum::<f64>() / l.reviewed.len().max(1) as f64
+        });
+        let after_barred = mean(w, &|l: &Lived| {
+            let b: Vec<f64> = l.reviewed.iter().filter(|r| r.1).map(|r| r.0).collect();
+            b.iter().sum::<f64>() / b.len().max(1) as f64
+        });
+        println!(
+            "  mean stock share {share:.4}; {reviews:.0} reviews, {barred:.1} with a fund barred; \
+             taxable cash after a review {after:.0}, after a barred one {after_barred:.0}"
+        );
+        if w == 0 {
+            continue;
+        }
+        // The cash the switch holds beyond main's, carried at the bond return
+        // against the cash return: what it would have earned in bonds.
+        println!("  year: wealth gap to main %, explained by extra taxable / sheltered cash %");
+        let mut line = String::new();
+        for year in [1usize, 2, 5, 10, 20, 30, 31, 40, 50, 60] {
+            let end = year * 12 - 1;
+            let mut gap = 0.;
+            let mut explained = [0.; 2];
+            for (main, switch) in all[0].iter().zip(&all[w]) {
+                gap += (main.totals[end] - switch.totals[end]) / main.totals[end] / n;
+                for (k, explained) in explained.iter_mut().enumerate() {
+                    let mut drag = 0.;
+                    for t in 0..=end {
+                        let extra = switch.cash[t][k] - main.cash[t][k];
+                        let r = main.returns[t][BOND];
+                        drag = drag * (1. + r) + extra * (r - cash_real);
+                    }
+                    *explained += drag / main.totals[end] / n;
+                }
+            }
+            line += &format!(
+                "  {year}: {:.3}% ({:.3}% + {:.3}%)",
+                100. * gap,
+                100. * explained[0],
+                100. * explained[1]
+            );
+        }
+        println!("{line}");
+    }
+    // Each account's mean real stock, bonds and cash at chosen year ends.
+    if !per_account {
+        return;
+    }
+    for year in [1usize, 5, 10, 30, 31, 45, 60] {
+        println!("year {year}:");
+        for (w, (name, ..)) in ways.iter().enumerate() {
+            let mut row = format!("  {name:28}");
+            for a in 0..5 {
+                let m = |k: usize| mean(w, &|l: &Lived| l.years[year - 1][a][k]) / 1e3;
+                row += &format!(" | a{a} {:6.0} {:6.0} {:5.1}", m(0), m(1), m(2));
+            }
+            println!("{row}");
         }
     }
 }
