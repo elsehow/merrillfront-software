@@ -11,7 +11,6 @@ use books::broker_cash as cash;
 mod basket;
 mod ledger;
 mod reprice;
-pub(crate) use basket::{day, unbuyable};
 pub(crate) use reprice::TaxContext;
 #[cfg(test)]
 mod tests;

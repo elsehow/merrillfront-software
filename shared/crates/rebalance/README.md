@@ -85,7 +85,8 @@ and reports their first refusal. When the sale check accepts, every sale names
 a lot once, sells more than nothing and no more than the lot holds, and a sale
 of part of a share is of a position whose lots are all sold. When the purchase
 check accepts, no purchase is of a barred symbol, of a symbol with a loss in
-the window, or of a symbol already bought.
+the window, or of a symbol already bought. A loss counts on its own symbol and
+on every symbol `replacements` lists under it, one way only.
 
 The loss check is a proved function too
 ([loss check proof](../../spec/Merrillfront/Household/BrokerLossCheck.lean)).
@@ -100,14 +101,29 @@ Canadian loss, or beside a lot acquired within the
 window of the order, before or after, that is of its symbol, of a related symbol
 or, for a Canadian loss, of its pool.
 
-The rule offers no lot at a loss, in US dollars at the marks or in Canadian
-dollars at the low-gain estimate of its Canadian cost, that these rules would bar: one whose symbol, or
-a symbol its group lists, was acquired by any lot within the 31-day screening
-window of the order (tested by the proved `near`), and one whose symbol is a
-purchase fund or is listed with one. A fund with a loss realized in the last 30
-days (the proved purchase check, with the 30-day window) or in
-`non_tradable` stops the proposal with `<symbol> cannot be bought now: a loss on it
-was realized in the last 30 days`. Both windows come from
+The rule runs the same checks itself, through one set of conversions
+([`gate.rs`](src/gate.rs)) that the review uses too, so no caller has a basket
+without them:
+
+1. A fund the rule buys that the purchase check refuses stops the rule:
+   `<symbol> cannot be bought: it is not tradable` for one in `non_tradable`, and
+   `<symbol> cannot be bought before <day>: ...` for one with a loss, on it or on
+   a security that lists it under `replacements`, realized in the last 30 days.
+   The day is the first on which the check accepts it.
+2. An offered lot is held back when the loss check refuses a sale of it alone at
+   the marks beside both funds: it is at a loss in US dollars at the marks, or
+   in Canadian dollars at the marks against any of its three Canadian costs, and
+   its symbol, a symbol `replacements` lists under it or (for a Canadian loss)
+   its Canadian pool is a fund the rule buys or was acquired by any lot of the
+   account within the 31-day screening window of the order (tested by the proved
+   `near`).
+3. The finished basket is checked on the rule's own cents (each sale's gross
+   and commission as the books post them and its share of the lot's cost)
+   beside what it buys. A basket the checks refuse is not returned: the
+   proposal stops with `no basket: the sale of <symbol> lot <n> is at a loss
+   after its commission, and ...`.
+
+Both windows come from
 [`books::basket`](../../spec/rust/src/basket.rs), proved equal to the 30 days of
 IRC section 1091 and ITA section 54 (and one more day).
 

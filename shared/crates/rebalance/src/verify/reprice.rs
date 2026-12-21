@@ -99,6 +99,12 @@ impl TaxContext {
         Ok(())
     }
 
+    /// The Canadian pool a purchase of `symbol` joins: the one stated for it,
+    /// else its own.
+    pub(crate) fn buy_pool<'a>(&'a self, symbol: &'a str) -> &'a str {
+        self.buy_pools.get(symbol).map_or(symbol, String::as_str)
+    }
+
     pub(super) fn covers_book(&self, count: usize) -> bool {
         self.native_basis.len() == count && (0..count).all(|i| self.native_basis.contains_key(&i))
     }

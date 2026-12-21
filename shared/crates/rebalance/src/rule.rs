@@ -28,10 +28,22 @@
 //! yet long-term is not sold, and no gain lot is sold while the stock's last
 //! one turns long-term by December 31. Funds do not wait.
 //!
-//! The rule knows no more about tax than that. The `proposal` module books the
-//! basket and prices it with the tax engine.
+//! The rule runs the wash-sale gate (`crate::gate`) itself, so no caller can
+//! have a basket without it:
+//!
+//! - A fund the rule buys that a recent loss refuses stops the rule, naming the
+//!   fund and the day it frees.
+//! - An offered lot whose sale alone at the marks the loss check refuses is
+//!   held back before any step.
+//! - The finished basket is checked on the rule's own cents, and one that the
+//!   checks refuse is not returned.
+//!
+//! The rule knows no more about tax than that and the long-term wait. The
+//! `proposal` module books the basket and prices it with the tax engine.
 use crate::cash_rows::{self, Opening, Schedule, Sold, cents, dollars, limit_cents, sale_rows};
+use crate::gate::{self, Index, Losses, Purchases};
 use crate::policy::RebalancingRule;
+use books::basket::{Bought, HeldLot, REPLACEMENT_DAYS, SCREENING_DAYS};
 use books::broker_cash as cash;
 use chrono::{Datelike, Days, NaiveDate};
 use domain::AssetClass;
@@ -46,7 +58,7 @@ use tax::us::cap_gains::long_term_anniversary;
 use tax_optimize::composition::{MarkedHolding, ProjectionRequest, project};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) const RANGE: &str = "a purchase exceeds the cent book";
 const MILLIONTHS: &str = "a band bound is not a whole number of millionths";
@@ -58,10 +70,13 @@ type Weights = Vec<(usize, Decimal)>;
 #[serde(deny_unknown_fields)]
 pub struct Quote {
     pub(crate) mark: Decimal,
+    /// The Canadian pool a purchase joins, when the account's lots have pools.
+    pub(crate) pool: Option<String>,
 }
 
-/// A lot the caller offers for sale. The caller has already left out lots
-/// that may not be sold (replacement-window losses, non-tradable positions).
+/// A lot the caller offers for sale. The caller has already left out
+/// non-tradable positions; the rule itself holds back the losses the wash-sale
+/// gate refuses.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lot {
@@ -72,8 +87,23 @@ pub struct Lot {
     pub(crate) price_usd: Decimal,
     pub(crate) basis_usd: Decimal,
     pub(crate) holding_started: NaiveDate,
+    /// The day the lot was acquired, as the replacement rules count it.
+    pub(crate) acquired: NaiveDate,
+    /// The lot's Canadian pool, when it has one.
+    pub(crate) pool: Option<String>,
+    /// Whether a sale at the mark is a loss in Canadian dollars.
+    pub(crate) canadian_loss: bool,
     #[serde(default)]
     pub(crate) bond: bool,
+}
+
+/// An acquisition the rule may not sell but the replacement rules count.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Acquisition {
+    pub(crate) symbol: String,
+    pub(crate) pool: Option<String>,
+    pub(crate) acquired: NaiveDate,
 }
 
 #[derive(Deserialize)]
@@ -84,6 +114,13 @@ pub struct Request {
     /// The look-through request with every marked holding of the household.
     pub(crate) projection: ProjectionRequest,
     pub(crate) lots: Vec<Lot>,
+    /// Every other acquisition the replacement rules count: the account's lots
+    /// that are not offered.
+    pub(crate) other_acquisitions: Vec<Acquisition>,
+    /// The days on which a loss was realized, by symbol.
+    pub(crate) recent_losses: BTreeMap<String, Vec<NaiveDate>>,
+    /// Symbols that may not be bought.
+    pub(crate) non_tradable: BTreeSet<String>,
     /// The policy's rebalancing rule: the band, the limits, the fees, the cash
     /// to keep and the two funds the rule buys.
     pub(crate) rebalancing_rule: RebalancingRule,
@@ -669,8 +706,173 @@ fn validate(request: &Request) -> Result<(), String> {
     Ok(())
 }
 
-pub fn propose(request: Request) -> Result<Basket, String> {
+/// The wash-sale gate over one request.
+pub(crate) struct Screen {
+    purchases: Purchases,
+    losses: Losses,
+    /// The purchases of the stock fund and of the bond fund.
+    funds: [Bought; 2],
+    /// Each offered lot as the loss check reads it, by the caller's reference.
+    lots: BTreeMap<usize, HeldLot>,
+}
+
+impl Screen {
+    pub(crate) fn new(request: &Request) -> Self {
+        let section = &request.rebalancing_rule;
+        let mut index = Index::default();
+        let funds = [
+            (&section.stock_fund, &request.stock_buy),
+            (&section.bond_fund, &request.bond_buy),
+        ]
+        .map(|(symbol, quote)| index.bought(symbol, quote.pool.as_deref()));
+        let related = index.related(&section.replacements);
+        let purchases = Purchases::new(
+            &mut index,
+            request.non_tradable.iter(),
+            &request.recent_losses,
+            &related,
+            request.as_of,
+        );
+        let lots: BTreeMap<usize, HeldLot> = request
+            .lots
+            .iter()
+            .map(|lot| {
+                let held = index.lot(&lot.symbol, lot.pool.as_deref(), lot.acquired);
+                (lot.lot, held)
+            })
+            .collect();
+        let others: Vec<HeldLot> = request
+            .other_acquisitions
+            .iter()
+            .map(|other| index.lot(&other.symbol, other.pool.as_deref(), other.acquired))
+            .collect();
+        let losses = Losses::new(request.as_of, lots.values().copied().chain(others), related);
+        Self {
+            purchases,
+            losses,
+            funds,
+            lots,
+        }
+    }
+
+    /// The two funds may be bought today, or the refusal: the fund and, for a
+    /// loss, the first day it may be bought.
+    fn purchases_allowed(&self, request: &Request) -> Result<(), String> {
+        let (reason, at) = self
+            .purchases
+            .refused(&self.funds.map(|fund| fund.security));
+        if reason == 0 {
+            return Ok(());
+        }
+        let section = &request.rebalancing_rule;
+        let (fund, bought) = [&section.stock_fund, &section.bond_fund]
+            .into_iter()
+            .zip(self.funds)
+            .nth(at)
+            .ok_or("the purchase check refused a fund that does not exist")?;
+        Err(match reason {
+            1 => format!("{fund} cannot be bought: it is not tradable"),
+            2 => {
+                let frees = request
+                    .as_of
+                    .checked_add_days(Days::new(self.purchases.frees_in(bought.security)))
+                    .ok_or("the day a fund frees is out of range")?;
+                format!(
+                    "{fund} cannot be bought before {frees}: a loss on it, or on a security \
+                     that lists it as a replacement, was realized in the last \
+                     {REPLACEMENT_DAYS} days"
+                )
+            }
+            _ => format!("{fund} is both funds the rule buys"),
+        })
+    }
+
+    /// The offered lots, by the caller's reference, whose sale alone at the
+    /// marks the loss check refuses: at a loss in US dollars at the marks or in
+    /// Canadian dollars as the request states, beside either fund the rule
+    /// buys or an acquisition near the order.
+    pub(crate) fn held_back(&self, request: &Request) -> BTreeSet<usize> {
+        request
+            .lots
+            .iter()
+            .filter(|lot| {
+                let us_loss = lot.quantity * lot.price_usd < lot.basis_usd;
+                self.losses
+                    .holds_back(self.lots[&lot.lot], us_loss, lot.canadian_loss, &self.funds)
+            })
+            .map(|lot| lot.lot)
+            .collect()
+    }
+
+    /// The finished basket passes the loss check on the rule's own cents (each
+    /// sale's gross and commission as the books post them, and its share of the
+    /// lot's cost) and the purchase check of what it buys; else why not.
+    fn basket_allowed(
+        &self,
+        request: &Request,
+        sells: &[Sale],
+        rows: &[cash::SaleRow],
+        buys: &[Purchase],
+    ) -> Result<(), String> {
+        let offered: BTreeMap<usize, &Lot> =
+            request.lots.iter().map(|lot| (lot.lot, lot)).collect();
+        let sales = sells
+            .iter()
+            .zip(rows)
+            .map(|(sale, row)| {
+                let lot = offered[&sale.lot];
+                let cost = cents(lot.basis_usd * sale.shares / lot.quantity)?;
+                Ok((
+                    self.lots[&sale.lot],
+                    gate::sale(row.gross, row.commission, cost, lot.canadian_loss),
+                ))
+            })
+            .collect::<Result<Vec<_>, &str>>()?;
+        let stock_fund = &request.rebalancing_rule.stock_fund;
+        let bought: Vec<Bought> = buys
+            .iter()
+            .map(|buy| self.funds[usize::from(buy.symbol != *stock_fund)])
+            .collect();
+        let (reason, at) = self.losses.refused(&sales, &bought);
+        if reason != 0 {
+            let sale = sells
+                .get(at)
+                .ok_or("the loss check refused a sale that does not exist")?;
+            let beside = if reason == 2 {
+                "the basket buys it, a security it lists as a replacement or its Canadian pool"
+                    .to_string()
+            } else {
+                format!(
+                    "a lot of it, of a security it lists as a replacement or of its Canadian \
+                     pool was acquired within {SCREENING_DAYS} days of the order"
+                )
+            };
+            return Err(format!(
+                "no basket: the sale of {} lot {} is at a loss after its commission, and {beside}",
+                sale.symbol, sale.lot
+            ));
+        }
+        let securities: Vec<usize> = bought.iter().map(|fund| fund.security).collect();
+        let (reason, at) = self.purchases.refused(&securities);
+        if reason != 0 {
+            let buy = buys
+                .get(at)
+                .ok_or("the purchase check refused a purchase that does not exist")?;
+            return Err(format!(
+                "no basket: the purchase check refuses {}",
+                buy.symbol
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub fn propose(mut request: Request) -> Result<Basket, String> {
     validate(&request)?;
+    let screen = Screen::new(&request);
+    screen.purchases_allowed(&request)?;
+    let kept_back = screen.held_back(&request);
+    request.lots.retain(|lot| !kept_back.contains(&lot.lot));
     let (mut household, mut stock) = (Decimal::ZERO, Decimal::ZERO);
     let mut stock_held: BTreeMap<Symbol, Decimal> = BTreeMap::new();
     for holding in &request.projection.holdings {
@@ -944,6 +1146,7 @@ pub fn propose(request: Request) -> Result<Basket, String> {
             spread_usd: dollars(bought.spread),
         });
     }
+    screen.basket_allowed(&request, &sells, &sale_book.rows, &buys)?;
     let fees = dollars(fees_cents);
     let outside_company_limit = run
         .unreachable

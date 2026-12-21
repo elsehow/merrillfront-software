@@ -27,6 +27,9 @@ fn request(holdings: Value, lots: Value) -> Value {
             "holdings": holdings
         },
         "lots": lots,
+        "other_acquisitions": [],
+        "recent_losses": {},
+        "non_tradable": [],
         "rebalancing_rule": {
             "schema_version": 1, "target": "0.8",
             "band": {"lower_trigger": "0.78", "lower_destination": "0.79",
@@ -59,7 +62,7 @@ fn holdings(rows: &[(&str, &str, &str)]) -> Value {
 
 fn lot(lot: usize, symbol: &str, quantity: &str, price: &str, basis: &str) -> Value {
     json!({"lot": lot, "symbol": symbol, "quantity": quantity, "price_usd": price, "basis_usd": basis,
-           "holding_started": "2020-01-02"})
+           "holding_started": "2020-01-02", "acquired": "2020-01-02", "canadian_loss": false})
 }
 
 fn sold(basket: &Basket) -> Vec<(usize, Decimal, Reason)> {
@@ -610,7 +613,7 @@ fn the_band_sells_whole_shares_that_cover_the_cents_it_asks() {
 
 /// A small deterministic generator (SplitMix64), so that the property tests
 /// need no new dependency and replay the same cases every run.
-struct Rng(u64);
+pub(crate) struct Rng(pub(crate) u64);
 
 impl Rng {
     fn next(&mut self) -> u64 {
@@ -622,12 +625,12 @@ impl Rng {
     }
 
     /// A value in `low..=high`.
-    fn between(&mut self, low: u64, high: u64) -> u64 {
+    pub(crate) fn between(&mut self, low: u64, high: u64) -> u64 {
         low + self.next() % (high - low + 1)
     }
 
     /// A decimal below `ceiling` with up to `places` decimal places.
-    fn decimal(&mut self, ceiling: u64, places: u32) -> Decimal {
+    pub(crate) fn decimal(&mut self, ceiling: u64, places: u32) -> Decimal {
         let scale = self.between(0, u64::from(places)) as u32;
         Decimal::new(self.between(0, ceiling * 10u64.pow(scale)) as i64, scale)
     }
@@ -801,4 +804,480 @@ fn a_basket_whose_sales_cannot_pay_their_own_fees_is_refused() {
     value["rebalancing_rule"]["fees"]["min_commission"] = json!("6000");
     let error = propose(serde_json::from_value(value).unwrap()).unwrap_err();
     assert!(error.contains("exceed the opening cash"), "{error}");
+}
+
+/// The household above its band with one EAST lot on offer, worth 5,000 and
+/// with the cost given.
+fn east(basis: &str) -> Value {
+    request(
+        holdings(&[
+            ("WORLD", "Equity", "4000"),
+            ("EAST", "Equity", "5000"),
+            ("BONDS", "Bond", "1000"),
+        ]),
+        json!([lot(0, "EAST", "50", "100", basis)]),
+    )
+}
+
+fn refusal(value: Value) -> Option<String> {
+    propose(serde_json::from_value(value).unwrap()).err()
+}
+
+/// Whether the rule sells anything.
+fn sells(value: Value) -> bool {
+    !run(value).sells.is_empty()
+}
+
+#[test]
+fn a_recent_loss_refuses_a_fund_and_names_the_day_it_frees() {
+    let because = "a loss on it, or on a security that lists it as a replacement, \
+                   was realized in the last 30 days";
+    // The order is on 2026-06-30. A loss on 2026-06-10 is 20 days old; the fund
+    // may be bought from the 31st day after it.
+    let mut value = east("4000");
+    value["recent_losses"] = json!({"WORLD": ["2026-05-01", "2026-06-10"]});
+    assert_eq!(
+        refusal(value.clone()),
+        Some(format!(
+            "WORLD cannot be bought before 2026-07-11: {because}"
+        ))
+    );
+    // On the day before the one named it is still refused, and on that day it is not.
+    value["as_of"] = json!("2026-07-10");
+    assert_eq!(
+        refusal(value.clone()),
+        Some(format!(
+            "WORLD cannot be bought before 2026-07-11: {because}"
+        ))
+    );
+    value["as_of"] = json!("2026-07-11");
+    assert_eq!(refusal(value), None);
+    // A loss today refuses the bond fund for 31 days; one dated tomorrow is not yet a loss.
+    let mut value = east("4000");
+    value["recent_losses"] = json!({"BONDS": ["2026-06-30"]});
+    assert_eq!(
+        refusal(value.clone()),
+        Some(format!(
+            "BONDS cannot be bought before 2026-07-31: {because}"
+        ))
+    );
+    value["recent_losses"] = json!({"BONDS": ["2026-07-01"]});
+    assert_eq!(refusal(value), None);
+    // A fund that may not be bought has no day.
+    let mut value = east("4000");
+    value["non_tradable"] = json!(["BONDS"]);
+    assert_eq!(
+        refusal(value),
+        Some("BONDS cannot be bought: it is not tradable".into())
+    );
+}
+
+#[test]
+fn a_recent_loss_refuses_the_funds_its_security_lists_and_not_the_other_way() {
+    let because = "a loss on it, or on a security that lists it as a replacement, \
+                   was realized in the last 30 days";
+    let with = |replacements: Value| {
+        let mut value = east("4000");
+        value["recent_losses"] = json!({"OTHER": ["2026-06-20"]});
+        value["rebalancing_rule"]["replacements"] = replacements;
+        refusal(value)
+    };
+    assert_eq!(with(json!({})), None);
+    assert_eq!(
+        with(json!({"OTHER": ["BONDS"]})),
+        Some(format!(
+            "BONDS cannot be bought before 2026-07-21: {because}"
+        ))
+    );
+    assert_eq!(
+        with(json!({"OTHER": ["EAST", "WORLD"]})),
+        Some(format!(
+            "WORLD cannot be bought before 2026-07-21: {because}"
+        ))
+    );
+    // The pair is read from the lost security's listing, not from the fund's.
+    assert_eq!(with(json!({"BONDS": ["OTHER"], "WORLD": ["OTHER"]})), None);
+}
+
+#[test]
+fn the_rule_holds_back_a_loss_beside_an_acquisition_near_the_order() {
+    let near = |acquired: &str, symbol: &str, replacements: Value| {
+        // The lot is worth 5,000 against a cost of 6,000.
+        let mut value = east("6000");
+        value["other_acquisitions"] =
+            json!([{"symbol": symbol, "pool": null, "acquired": acquired}]);
+        value["rebalancing_rule"]["replacements"] = replacements;
+        sells(value)
+    };
+    // The order is on 2026-06-30; a lot is near it from 31 days before to 31 days after.
+    assert!(near("2026-05-29", "EAST", json!({})));
+    assert!(!near("2026-05-30", "EAST", json!({})));
+    assert!(!near("2026-07-31", "EAST", json!({})));
+    assert!(near("2026-08-01", "EAST", json!({})));
+    // Another security counts only when the lot's own lists it.
+    assert!(near("2026-06-20", "OTHER", json!({})));
+    assert!(!near("2026-06-20", "OTHER", json!({"EAST": ["OTHER"]})));
+    assert!(near("2026-06-20", "OTHER", json!({"OTHER": ["EAST"]})));
+    // A gain is never held back.
+    let mut gain = east("4000");
+    gain["other_acquisitions"] =
+        json!([{"symbol": "EAST", "pool": null, "acquired": "2026-06-20"}]);
+    assert!(sells(gain));
+    // A loss lot acquired near the order is held back by itself.
+    let mut own = east("6000");
+    assert!(sells(own.clone()));
+    own["lots"][0]["acquired"] = json!("2026-06-20");
+    assert!(!sells(own));
+}
+
+#[test]
+fn the_rule_holds_back_a_loss_on_a_fund_it_buys_or_on_a_security_that_lists_one() {
+    let with = |replacements: Value| {
+        let mut value = east("6000");
+        value["rebalancing_rule"]["replacements"] = replacements;
+        sells(value)
+    };
+    assert!(with(json!({})));
+    assert!(!with(json!({"EAST": ["BONDS"]})));
+    assert!(!with(json!({"EAST": ["WORLD"]})));
+    assert!(with(json!({"BONDS": ["EAST"], "WORLD": ["EAST"]})));
+    // A loss lot of the benchmark fund itself is passed over for the gain lot.
+    let mut value = request(
+        holdings(&[("WORLD", "Equity", "9000"), ("BONDS", "Bond", "1000")]),
+        json!([
+            lot(0, "WORLD", "100", "50", "5001"),
+            lot(1, "WORLD", "80", "50", "3900")
+        ]),
+    );
+    assert_eq!(sold(&run(value.clone())), [(1, d("18"), Reason::Band)]);
+    value["lots"][1]["basis_usd"] = json!("4001");
+    assert!(!sells(value));
+}
+
+#[test]
+fn a_canadian_loss_is_held_back_beside_its_pool_and_a_us_loss_alone_is_not() {
+    let pooled = |us_basis: &str, canadian_loss: bool| {
+        let mut value = east(us_basis);
+        value["lots"][0]["pool"] = json!("P");
+        value["lots"][0]["canadian_loss"] = json!(canadian_loss);
+        value["other_acquisitions"] =
+            json!([{"symbol": "OTHER", "pool": "P", "acquired": "2026-06-20"}]);
+        sells(value)
+    };
+    // A lot of another security in the same pool, acquired ten days ago.
+    assert!(!pooled("4000", true));
+    assert!(pooled("4000", false));
+    assert!(pooled("6000", false));
+    // The pool the bond fund joins.
+    let mut value = east("4000");
+    value["lots"][0]["pool"] = json!("P");
+    value["lots"][0]["canadian_loss"] = json!(true);
+    assert!(sells(value.clone()));
+    value["bond_buy"]["pool"] = json!("P");
+    assert!(!sells(value));
+}
+
+#[test]
+fn a_basket_whose_booked_sale_is_a_barred_loss_is_not_returned() {
+    // The lot is at its cost at the marks, so it is not held back; the
+    // commission makes its sale a loss of a dollar, ten days after a purchase
+    // of the same security.
+    let mut value = east("5000");
+    value["rebalancing_rule"]["fees"]["min_commission"] = json!("1");
+    assert_eq!(refusal(value.clone()), None);
+    value["other_acquisitions"] =
+        json!([{"symbol": "EAST", "pool": null, "acquired": "2026-06-20"}]);
+    assert_eq!(
+        refusal(value.clone()),
+        Some(
+            "no basket: the sale of EAST lot 0 is at a loss after its commission, and a lot of \
+             it, of a security it lists as a replacement or of its Canadian pool was acquired \
+             within 31 days of the order"
+                .into()
+        )
+    );
+    // Beside a purchase the basket makes.
+    value["other_acquisitions"] = json!([]);
+    value["rebalancing_rule"]["replacements"] = json!({"EAST": ["BONDS"]});
+    assert_eq!(
+        refusal(value.clone()),
+        Some(
+            "no basket: the sale of EAST lot 0 is at a loss after its commission, and the \
+             basket buys it, a security it lists as a replacement or its Canadian pool"
+                .into()
+        )
+    );
+    // With no commission the sale is at its cost, and the basket stands.
+    value["rebalancing_rule"]["fees"]["min_commission"] = json!("0");
+    assert_eq!(refusal(value), None);
+}
+
+/// An invented household above or below its band, with lots at gains, at
+/// losses and at cost, acquired long ago or near the order, in Canadian pools
+/// or in none, with invented relations, losses and fees.
+fn screened(rng: &mut Rng) -> Value {
+    let symbols = ["EAST", "WORLD", "AAA", "BONDS"];
+    let pick = |rng: &mut Rng, from: &[&str]| {
+        from[rng.between(0, from.len() as u64 - 1) as usize].to_string()
+    };
+    let date = |rng: &mut Rng| {
+        if rng.between(0, 2) == 0 {
+            let as_of = NaiveDate::from_ymd_opt(2026, 6, 30).unwrap();
+            let day = as_of + chrono::Duration::days(rng.between(0, 80) as i64 - 40);
+            day.to_string()
+        } else {
+            "2020-01-02".to_string()
+        }
+    };
+    let pool = |rng: &mut Rng| match rng.between(0, 3) {
+        0 => json!("P1"),
+        1 => json!("P2"),
+        _ => json!(null),
+    };
+    let above = rng.between(0, 3) > 0;
+    let held = if above {
+        holdings(&[
+            ("WORLD", "Equity", "4000"),
+            ("EAST", "Equity", "4000"),
+            ("AAA", "Equity", "1000"),
+            ("BONDS", "Bond", "1000"),
+        ])
+    } else {
+        holdings(&[
+            ("WORLD", "Equity", "5000"),
+            ("EAST", "Equity", "1500"),
+            ("AAA", "Equity", "500"),
+            ("BONDS", "Bond", "3000"),
+        ])
+    };
+    let mut lots = vec![];
+    for at in 0..rng.between(2, 8) as usize {
+        let symbol = pick(rng, &symbols);
+        let quantity = Decimal::from(rng.between(3, 40));
+        let price = rng.decimal(60, 4).max(d("5"));
+        let factor = ["0.7", "0.98", "0.9999", "1", "1", "1.0001", "1.02", "1.3"];
+        let basis = (quantity * price * d(&pick(rng, &factor))).round_dp(2);
+        let mut row = lot(
+            at,
+            &symbol,
+            &quantity.to_string(),
+            &price.to_string(),
+            &basis.to_string(),
+        );
+        row["bond"] = json!(symbol == "BONDS");
+        row["acquired"] = json!(date(rng));
+        row["pool"] = pool(rng);
+        row["canadian_loss"] = json!(rng.between(0, 3) == 0);
+        lots.push(row);
+    }
+    let mut value = request(held, json!(lots));
+    let others: Vec<Value> = (0..rng.between(0, 3))
+        .map(|_| {
+            json!({"symbol": pick(rng, &["EAST", "WORLD", "AAA", "BONDS", "OTHER"]),
+                   "pool": pool(rng), "acquired": date(rng)})
+        })
+        .collect();
+    value["other_acquisitions"] = json!(others);
+    let mut replacements = serde_json::Map::new();
+    for _ in 0..rng.between(0, 2) {
+        let key = pick(rng, &symbols);
+        let listed = pick(rng, &symbols);
+        replacements.insert(key, json!([listed]));
+    }
+    value["rebalancing_rule"]["replacements"] = Value::Object(replacements);
+    if rng.between(0, 7) == 0 {
+        value["recent_losses"] =
+            json!({pick(rng, &["EAST", "WORLD", "AAA", "BONDS", "OTHER"]): [date(rng)]});
+    }
+    if rng.between(0, 19) == 0 {
+        value["non_tradable"] = json!([pick(rng, &symbols)]);
+    }
+    value["stock_buy"]["pool"] = pool(rng);
+    value["bond_buy"]["pool"] = pool(rng);
+    value["cash_usd"] = json!(rng.decimal(3_000, 2).to_string());
+    value["rebalancing_rule"]["fees"] = json!({
+        "commission_per_share": rng.decimal(1, 4).to_string(),
+        "min_commission": rng.decimal(3, 2).to_string(),
+        "spread_rate": (rng.decimal(1, 6) / Decimal::from(100)).to_string(),
+        "limit_buffer": (rng.decimal(1, 6) / Decimal::from(20)).to_string(),
+    });
+    value
+}
+
+/// The two proved checks of a basket, with every integer made here from the
+/// request and the basket: all the lots, whenever acquired, and nothing of
+/// the gate's own conversions.
+fn proved_checks(request: &Request, basket: &Basket) -> ((u8, usize), (u8, usize)) {
+    use crate::cash_rows::{Schedule, Sold, cents, sale_rows};
+    use books::basket::{
+        Bought, HeldLot, Loss, REPLACEMENT_DAYS, Related, SCREENING_DAYS, Sale as Booked,
+        check_buys, check_losses,
+    };
+
+    let mut names: Vec<String> = vec![];
+    let mut security = |symbol: &str| -> usize {
+        names
+            .iter()
+            .position(|name| name == symbol)
+            .unwrap_or_else(|| {
+                names.push(symbol.to_string());
+                names.len() - 1
+            })
+    };
+    let mut pools: Vec<String> = vec![];
+    let mut pool = |name: &Option<String>| -> usize {
+        match name {
+            Some(name) => pools.iter().position(|p| p == name).unwrap_or_else(|| {
+                pools.push(name.clone());
+                pools.len() - 1
+            }),
+            None => {
+                pools.push(format!("no pool {}", pools.len()));
+                pools.len() - 1
+            }
+        }
+    };
+    let day = |date: NaiveDate| u64::try_from(date.num_days_from_ce()).unwrap();
+    let section = &request.rebalancing_rule;
+
+    let mut lots: Vec<HeldLot> = request
+        .lots
+        .iter()
+        .map(|lot| HeldLot {
+            security: security(&lot.symbol),
+            pool: pool(&lot.pool),
+            day: day(lot.acquired),
+        })
+        .collect();
+    lots.extend(request.other_acquisitions.iter().map(|other| HeldLot {
+        security: security(&other.symbol),
+        pool: pool(&other.pool),
+        day: day(other.acquired),
+    }));
+    let schedule = Schedule {
+        min_commission: section.fees.min_commission,
+        commission_per_share: section.fees.commission_per_share,
+        spread_rate: section.fees.spread_rate,
+    };
+    let place = |reference: usize| {
+        request
+            .lots
+            .iter()
+            .position(|lot| lot.lot == reference)
+            .unwrap()
+    };
+    let sold: Vec<_> = basket
+        .sells
+        .iter()
+        .map(|sale| {
+            let lot = &request.lots[place(sale.lot)];
+            Sold {
+                slot: sale.lot,
+                symbol: &lot.symbol,
+                held: lot.quantity,
+                quantity: sale.shares,
+                price: lot.price_usd,
+            }
+        })
+        .collect();
+    let rows = sale_rows(&sold, &schedule).unwrap().rows;
+    let sales: Vec<Booked> = basket
+        .sells
+        .iter()
+        .zip(&rows)
+        .map(|(sale, row)| {
+            let lot = &request.lots[place(sale.lot)];
+            Booked {
+                lot: place(sale.lot),
+                gross: row.gross,
+                commission: row.commission,
+                cost: cents(lot.basis_usd * sale.shares / lot.quantity).unwrap(),
+                canadian: lot.canadian_loss,
+                ca_negative: lot.canadian_loss,
+                ca_proceeds: 0,
+                ca_cost0: 0,
+                ca_cost1: 0,
+                ca_cost2: 0,
+            }
+        })
+        .collect();
+    let buys: Vec<Bought> = basket
+        .buys
+        .iter()
+        .map(|buy| {
+            let quote = if buy.symbol == section.stock_fund {
+                &request.stock_buy
+            } else {
+                &request.bond_buy
+            };
+            Bought {
+                security: security(&buy.symbol),
+                pool: pool(&quote.pool),
+            }
+        })
+        .collect();
+    let mut related = vec![];
+    let mut losses = vec![];
+    for (symbol, listed) in &section.replacements {
+        for other in listed {
+            related.push(Related {
+                a: security(symbol),
+                b: security(other),
+            });
+        }
+    }
+    for (symbol, days) in &request.recent_losses {
+        for date in days {
+            let mut on = vec![symbol];
+            on.extend(section.replacements.get(symbol).into_iter().flatten());
+            for name in on {
+                losses.push(Loss {
+                    security: security(name),
+                    day: day(*date),
+                });
+            }
+        }
+    }
+    let barred: Vec<usize> = request.non_tradable.iter().map(|s| security(s)).collect();
+    let bought: Vec<usize> = buys.iter().map(|buy| buy.security).collect();
+    let today = day(request.as_of);
+    (
+        check_losses(&sales, &lots, &buys, &related, today, SCREENING_DAYS),
+        check_buys(&bought, &barred, &losses, today, REPLACEMENT_DAYS),
+    )
+}
+
+#[test]
+fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
+    let mut rng = Rng(23);
+    let (mut baskets, mut sales, mut purchases) = (0, 0, 0);
+    let (mut held, mut fund_refused, mut basket_refused) = (0, 0, 0);
+    for case in 0..4_000 {
+        let value = screened(&mut rng);
+        let request: Request = serde_json::from_value(value.clone()).unwrap();
+        held += usize::from(!Screen::new(&request).held_back(&request).is_empty());
+        match propose(serde_json::from_value(value.clone()).unwrap()) {
+            Ok(basket) => {
+                baskets += 1;
+                sales += basket.sells.len();
+                purchases += basket.buys.len();
+                assert_eq!(
+                    proved_checks(&request, &basket),
+                    ((0, 0), (0, 0)),
+                    "case {case}: {value}"
+                );
+            }
+            Err(error) if error.contains("cannot be bought") => fund_refused += 1,
+            Err(error) if error.starts_with("no basket") => basket_refused += 1,
+            Err(_) => {}
+        }
+    }
+    assert!(
+        baskets > 2_000 && sales > 2_000 && purchases > 2_000,
+        "{baskets} baskets, {sales} sales, {purchases} purchases"
+    );
+    assert!(
+        held > 300 && fund_refused > 50 && basket_refused > 10,
+        "{held} with a lot held back, {fund_refused} funds refused, {basket_refused} baskets refused"
+    );
 }

@@ -206,9 +206,10 @@ long-term by December 31. Funds do not wait. Held-back stocks appear in
 non-tradable or unclassified position, a lot of less than one share, and a lot
 indistinguishable from an identical twin that has no broker lot reference. The
 rule itself, in Rust, also holds back a lot at a loss in either country whose
-symbol or an equivalent was acquired inside the replacement window or is about to
-be bought. A loss realized on the benchmark or bond fund in the last 30 days stops
-the proposal.
+symbol, an equivalent or (for a Canadian loss) Canadian pool was acquired inside
+the replacement window or is about to be bought. A loss realized in the last 30
+days on the benchmark or bond fund, or on a security that lists one as a
+replacement, stops the proposal with the fund and the first day it may be bought.
 
 The owner states the settings in the `rebalancing_rule:` section of `config.yaml`.
 The Rust parser (`finplan-rebalance`, operation `rebalancing_rule`) reads it, refuses

@@ -1,9 +1,10 @@
 //! The rule's operation: choose a basket, then book and check that basket.
 //!
-//! The caller states every figure once. The rule reads the lots it may sell
-//! and the quotes, and the verifier reads all the lots, the basket's sales and
-//! orders, and the tax context. Both views are derived here from the one
-//! request, so the basket that is shown is the basket that is booked.
+//! The caller states every figure once. The rule reads the lots it may sell,
+//! the quotes and the facts of its wash-sale gate, and the verifier reads all
+//! the lots, the basket's sales and orders, and the tax context. Both views
+//! are derived here from the one request, so the basket that is shown is the
+//! basket that is booked.
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
@@ -11,8 +12,6 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use tax_optimize::composition_optimizer::OptimizerRequest;
-
-use books::basket::{SCREENING_DAYS, near};
 
 use crate::policy::RebalancingRule;
 use crate::rule::{self, Basket};
@@ -66,58 +65,33 @@ pub struct Proposed {
     pub receipt: Receipt,
 }
 
-fn section(request: &Request) -> &RebalancingRule {
-    &request.rebalancing_rule
-}
-
-/// Whether the symbol or one of the symbols the request lists with it is `other`.
-fn listed_with(request: &Request, symbol: &str, other: &str) -> bool {
-    symbol == other
-        || request
-            .rebalancing_rule
-            .replacements
-            .get(symbol)
-            .is_some_and(|group| group.contains(other))
-}
-
-/// Whether the offered lot `at` is held back for the replacement rules: it is
-/// at a loss, in US dollars at the marks or in Canadian dollars at the low-gain
-/// estimate of its Canadian cost, and its symbol, or one the request lists with it, was
-/// acquired within the screening window of the day of the order (by any lot,
-/// before or after, tested by the proved `near`), or is one of the two funds the
-/// rule buys or listed with one of them.
-fn held_for_replacement(request: &Request, at: usize) -> bool {
+/// Whether a sale of lot `at` at its mark is a loss in Canadian dollars
+/// against one of the three estimates of its Canadian cost. A lot with no
+/// stated Canadian cost has no Canadian result.
+fn canadian_loss(request: &Request, at: usize) -> bool {
     let lot = &request.lots[at];
     let market = lot.quantity * lot.price_usd;
-    let low_loss = request.tax.as_ref().and_then(|tax| {
-        let cost = tax.native_basis.get(&at)?.costs_cad[1];
-        Some(market / tax.reference.usd_per_cad < cost)
-    });
-    if !(market < lot.basis_usd || low_loss == Some(true)) {
-        return false;
-    }
-    let today = verify::day(request.as_of);
-    request.lots.iter().any(|other| {
-        listed_with(request, &lot.symbol, &other.symbol)
-            && near(verify::day(other.acquired), today, SCREENING_DAYS)
-    }) || [&section(request).stock_fund, &section(request).bond_fund]
-        .into_iter()
-        .any(|fund| listed_with(request, &lot.symbol, fund))
+    request.tax.as_ref().is_some_and(|tax| {
+        tax.native_basis.get(&at).is_some_and(|basis| {
+            let proceeds = market.checked_div(tax.reference.usd_per_cad);
+            basis
+                .costs_cad
+                .iter()
+                .any(|cost| proceeds.is_none_or(|proceeds| proceeds < *cost))
+        })
+    })
 }
 
-/// The rule's view of the request: the offered lots, less those held back for
-/// the replacement rules, and the quotes.
+/// The Canadian pool of lot `at`, when the request states one.
+fn pool(request: &Request, at: usize) -> Option<String> {
+    let basis = request.tax.as_ref()?.native_basis.get(&at)?;
+    Some(basis.pool.clone())
+}
+
+/// The rule's view of the request: the offered lots and the quotes, and the
+/// facts its wash-sale gate reads (every lot's symbol, Canadian pool and day of
+/// acquisition, the recent losses and what may not be bought).
 pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
-    if let Some(symbol) = verify::unbuyable(
-        [&section(request).stock_fund, &section(request).bond_fund].map(String::as_str),
-        request.non_tradable.iter(),
-        &request.recent_losses,
-        request.as_of,
-    ) {
-        return Err(format!(
-            "{symbol} cannot be bought now: a loss on it was realized in the last 30 days"
-        ));
-    }
     let mut seen = BTreeSet::new();
     let mut lots = Vec::with_capacity(request.offered.len());
     for offer in &request.offered {
@@ -128,9 +102,6 @@ pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
         if !seen.insert(offer.lot) {
             return Err(format!("lot {} is offered twice", offer.lot));
         }
-        if held_for_replacement(request, offer.lot) {
-            continue;
-        }
         lots.push(rule::Lot {
             lot: offer.lot,
             symbol: lot.symbol.clone(),
@@ -138,19 +109,42 @@ pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
             price_usd: lot.price_usd,
             basis_usd: lot.basis_usd,
             holding_started: lot.holding_started,
+            acquired: lot.acquired,
+            pool: pool(request, offer.lot),
+            canadian_loss: canadian_loss(request, offer.lot),
             bond: offer.bond,
         });
     }
-    let quote = |fund: &Fund| rule::Quote { mark: fund.mark };
+    let other_acquisitions = request
+        .lots
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| !seen.contains(at))
+        .map(|(at, lot)| rule::Acquisition {
+            symbol: lot.symbol.clone(),
+            pool: pool(request, at),
+            acquired: lot.acquired,
+        })
+        .collect();
+    let quote = |symbol: &String, fund: &Fund| rule::Quote {
+        mark: fund.mark,
+        pool: request
+            .tax
+            .as_ref()
+            .map(|tax| tax.buy_pool(symbol).to_string()),
+    };
     Ok(rule::Request {
         schema_version: request.schema_version,
         as_of: request.as_of,
         projection: request.composition.projection.clone(),
         lots,
+        other_acquisitions,
+        recent_losses: request.recent_losses.clone(),
+        non_tradable: request.non_tradable.clone(),
         rebalancing_rule: request.rebalancing_rule.clone(),
         max_company_drift_weight: Some(request.composition.max_company_drift_weight()),
-        stock_buy: quote(&request.stock_buy),
-        bond_buy: quote(&request.bond_buy),
+        stock_buy: quote(&request.rebalancing_rule.stock_fund, &request.stock_buy),
+        bond_buy: quote(&request.rebalancing_rule.bond_fund, &request.bond_buy),
         cash_usd: request.cash_usd,
     })
 }

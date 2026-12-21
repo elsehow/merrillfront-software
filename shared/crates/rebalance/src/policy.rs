@@ -5,7 +5,7 @@
 //! program that records the digest can show another ran the same section.
 use books::basket::{MILLION, outside};
 use portfolio::units::exact_units;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,18 +66,28 @@ impl Band {
 
     /// The band for a month whose target is not the policy's: every bound
     /// keeps its distance from the target, and is held within 0 to 1.
+    ///
+    /// A recentred bound is a whole number of millionths: the two lower bounds
+    /// are rounded down and the two upper ones up, so the band is never
+    /// narrower than the policy's, and `trade` answers for it whenever it
+    /// answers for the policy's band.
     pub fn around(&self, policy_target: Decimal, month_target: Decimal) -> Band {
-        let moved = |bound: Decimal| {
+        let moved = |bound: Decimal, toward: RoundingStrategy| {
             bound
                 .saturating_sub(policy_target)
                 .saturating_add(month_target)
+                .round_dp_with_strategy(6, toward)
                 .clamp(Decimal::ZERO, Decimal::ONE)
         };
+        let (down, up) = (
+            RoundingStrategy::ToNegativeInfinity,
+            RoundingStrategy::ToPositiveInfinity,
+        );
         Band {
-            lower_trigger: moved(self.lower_trigger),
-            lower_destination: moved(self.lower_destination),
-            upper_destination: moved(self.upper_destination),
-            upper_trigger: moved(self.upper_trigger),
+            lower_trigger: moved(self.lower_trigger, down),
+            lower_destination: moved(self.lower_destination, down),
+            upper_destination: moved(self.upper_destination, up),
+            upper_trigger: moved(self.upper_trigger, up),
         }
     }
 }
@@ -133,8 +143,10 @@ pub struct RebalancingRule {
     pub invest_cash: bool,
     /// Not yet supported: both orders must be empty.
     pub sheltered: Sheltered,
-    /// Securities the wash-sale checks treat as one: a loss on the key is held
-    /// back when a listed security was acquired near the order.
+    /// Securities the wash-sale checks treat as one, read one way: a loss on
+    /// the key is held back when a listed security was acquired near the order
+    /// or is bought, and a loss realized on the key refuses a purchase of a
+    /// listed security.
     pub replacements: BTreeMap<String, BTreeSet<String>>,
 }
 
@@ -376,12 +388,63 @@ mod tests {
             [Decimal::ZERO, d("0.005"), d("0.025"), d("0.035")]
         );
         assert_eq!(low.trade(1_000_000, 0), Some((0, 0)));
-        // A month's target with a fraction of a millionth leaves bounds the
-        // band cannot test.
+    }
+
+    #[test]
+    fn a_band_around_any_target_is_in_whole_millionths_and_no_narrower() {
+        let band = band(["0.78", "0.79", "0.81", "0.82"]);
+        let policy = d("0.8");
+        // A fraction of a millionth moves the lower bounds down to the
+        // millionth and the upper bounds up to it.
+        let odd = band.around(policy, d("0.6000001"));
         assert_eq!(
-            band.around(policy, d("0.6000001"))
-                .trade(1_000_000, 620_001),
-            None
+            bounds(&odd),
+            [d("0.58"), d("0.59"), d("0.610001"), d("0.620001")]
         );
+        assert_eq!(odd.trade(1_000_000, 620_001), Some((0, 0)));
+        assert_eq!(odd.trade(1_000_000, 620_002), Some((10_001, 0)));
+        // Whatever the two targets, the band can be tested, is in order and is
+        // at least as wide as the recentred policy band held within 0 to 1.
+        let targets = [
+            "0",
+            "1",
+            "0.5",
+            "0.3333333333",
+            "0.6666666666667",
+            "0.0000004",
+            "0.9999996",
+            "-0.25",
+            "1.75",
+            "0.8",
+            "0.123456789",
+        ];
+        for policy in targets {
+            for month in targets {
+                let (policy, month) = (d(policy), d(month));
+                let moved = band.around(policy, month);
+                assert!(
+                    moved.trade(1_000_000, 500_000).is_some(),
+                    "{policy} {month}"
+                );
+                let [low_trigger, low, high, high_trigger] = bounds(&moved);
+                assert!(
+                    Decimal::ZERO <= low_trigger
+                        && low_trigger <= low
+                        && low <= high
+                        && high <= high_trigger
+                        && high_trigger <= Decimal::ONE,
+                    "{policy} {month}"
+                );
+                let exact =
+                    |bound: Decimal| (bound - policy + month).clamp(Decimal::ZERO, Decimal::ONE);
+                assert!(
+                    low_trigger <= exact(band.lower_trigger)
+                        && low <= exact(band.lower_destination)
+                        && exact(band.upper_destination) <= high
+                        && exact(band.upper_trigger) <= high_trigger,
+                    "{policy} {month}"
+                );
+            }
+        }
     }
 }

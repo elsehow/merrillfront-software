@@ -1,4 +1,5 @@
 use super::*;
+use crate::rule::tests::Rng;
 use serde_json::{Value, json};
 
 /// The request for an invented household of one directly held stock sold down
@@ -105,39 +106,64 @@ fn an_offered_lot_outside_the_lots_or_offered_twice_is_refused() {
 
 #[test]
 fn a_loss_realized_on_a_purchase_fund_in_the_last_thirty_days_stops_the_proposal() {
-    let message = |fund: &str| {
-        format!("{fund} cannot be bought now: a loss on it was realized in the last 30 days")
+    let message = |fund: &str, frees: &str| {
+        format!(
+            "{fund} cannot be bought before {frees}: a loss on it, or on a security that lists \
+             it as a replacement, was realized in the last 30 days"
+        )
     };
-    for (symbol, day, refused) in [
-        ("WORLD", "2026-11-01", true),
-        ("WORLD", "2026-10-16", true),
-        ("WORLD", "2026-10-15", false),
-        ("BONDS", "2026-11-15", true),
-        ("BONDS", "2026-11-16", false),
-        ("OTHER", "2026-11-01", false),
+    for (symbol, day, frees) in [
+        ("WORLD", "2026-11-01", Some("2026-12-02")),
+        ("WORLD", "2026-10-16", Some("2026-11-16")),
+        ("WORLD", "2026-10-15", None),
+        ("BONDS", "2026-11-15", Some("2026-12-16")),
+        ("BONDS", "2026-11-16", None),
+        ("OTHER", "2026-11-01", None),
     ] {
         let mut value = request("100.45", "100", "41.1237", "31.5695");
         value["recent_losses"] = json!({symbol: [day]});
         let result = proposed(value);
-        if refused {
-            assert_eq!(result.err(), Some(message(symbol)), "{symbol} {day}");
+        if let Some(frees) = frees {
+            assert_eq!(result.err(), Some(message(symbol, frees)), "{symbol} {day}");
         } else {
             assert!(result.is_ok(), "{symbol} {day}");
         }
     }
     let mut value = request("100.45", "100", "41.1237", "31.5695");
     value["non_tradable"] = json!(["BONDS"]);
-    assert_eq!(proposed(value).err(), Some(message("BONDS")));
+    assert_eq!(
+        proposed(value).err(),
+        Some("BONDS cannot be bought: it is not tradable".into())
+    );
 }
 
-/// The lots the rule is offered by a request.
+#[test]
+fn a_loss_on_a_security_that_lists_a_purchase_fund_stops_the_proposal_one_way_only() {
+    let with = |replacements: Value| {
+        let mut value = request("100.45", "100", "41.1237", "31.5695");
+        value["recent_losses"] = json!({"OTHER": ["2026-11-01"]});
+        value["rebalancing_rule"]["replacements"] = replacements;
+        proposed(value).err()
+    };
+    assert_eq!(with(json!({})), None);
+    let error = with(json!({"OTHER": ["WORLD"]})).unwrap();
+    assert!(
+        error.starts_with("WORLD cannot be bought before 2026-12-02"),
+        "{error}"
+    );
+    assert_eq!(with(json!({"WORLD": ["OTHER"]})), None);
+}
+
+/// The lots the rule's gate leaves on offer for a request.
 fn rule_lots(value: Value) -> Vec<usize> {
     let request: Request = serde_json::from_value(value).unwrap();
-    rule_request(&request)
-        .unwrap()
+    let request = rule_request(&request).unwrap();
+    let held = rule::Screen::new(&request).held_back(&request);
+    request
         .lots
         .iter()
         .map(|lot| lot.lot)
+        .filter(|lot| !held.contains(lot))
         .collect()
 }
 
@@ -200,26 +226,236 @@ fn a_loss_lot_of_a_fund_the_rule_buys_or_its_equivalent_is_held_back() {
     assert_eq!(rule_lots(other_way), vec![0, 1]);
 }
 
+/// A tax context for the three lots of `replacement_request`: their pools, lot
+/// 0's three Canadian costs, and the pools the purchases join.
+fn tax(pools: [&str; 3], costs: [&str; 3], buy_pools: Value) -> Value {
+    json!({"owner_index": 0, "owner_evidenced": false, "low": null, "high": null,
+           "reference": {"year": 2026, "usd_per_cad": "0.8", "joint": false,
+                         "people": [{"born": "1980-01-01", "us": [], "canada": [],
+                                     "canada_losses": "0"}],
+                         "us_losses": ["0", "0"]},
+           "native_basis": {"0": {"pool": pools[0], "costs_cad": costs},
+                            "1": {"pool": pools[1], "costs_cad": ["1", "1", "1"]},
+                            "2": {"pool": pools[2], "costs_cad": ["1", "1", "1"]}},
+           "buy_pools": buy_pools, "provenance": "invented"})
+}
+
 #[test]
 fn a_loss_at_the_low_canadian_estimate_alone_holds_a_lot_back() {
     let mut value = replacement_request("2026-11-10");
     value["lots"][0]["basis_usd"] = json!("3000");
-    let tax = |cost: &str| {
-        json!({"owner_index": 0, "owner_evidenced": false, "low": null, "high": null,
-               "reference": {"year": 2026, "usd_per_cad": "0.8", "joint": false,
-                             "people": [{"born": "1980-01-01", "us": [], "canada": [],
-                                         "canada_losses": "0"}],
-                             "us_losses": ["0", "0"]},
-               "native_basis": {"0": {"pool": "AAA", "costs_cad": ["1", cost, "1"]},
-                                "1": {"pool": "AAA", "costs_cad": ["1", "1", "1"]},
-                                "2": {"pool": "BBB", "costs_cad": ["1", "1", "1"]}},
-               "buy_pools": {}, "provenance": "invented"})
-    };
     // Lot 0 is worth 4,500.2205 USD, 5,625.275625 CAD.
-    value["tax"] = tax("5625.28");
+    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "5625.28", "1"], json!({}));
     assert_eq!(rule_lots(value.clone()), vec![1]);
-    value["tax"] = tax("5625.27");
+    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "5625.27", "1"], json!({}));
     assert_eq!(rule_lots(value), vec![0, 1]);
+}
+
+/// The hold-back as it was before the gate moved into the rule, kept here only
+/// to compare: a loss in US dollars at the marks or at the low-gain Canadian
+/// cost, beside a lot of the symbol or of one it lists acquired near the order,
+/// or of a symbol that is, or lists, a fund the rule buys.
+fn held_before(request: &Request, at: usize) -> bool {
+    use books::basket::{SCREENING_DAYS, near};
+    let listed_with = |symbol: &str, other: &str| {
+        symbol == other
+            || request
+                .rebalancing_rule
+                .replacements
+                .get(symbol)
+                .is_some_and(|group| group.contains(other))
+    };
+    let lot = &request.lots[at];
+    let market = lot.quantity * lot.price_usd;
+    let low_loss = request.tax.as_ref().and_then(|tax| {
+        let cost = tax.native_basis.get(&at)?.costs_cad[1];
+        Some(market / tax.reference.usd_per_cad < cost)
+    });
+    if !(market < lot.basis_usd || low_loss == Some(true)) {
+        return false;
+    }
+    let today = crate::gate::day(request.as_of);
+    request.lots.iter().any(|other| {
+        listed_with(&lot.symbol, &other.symbol)
+            && near(crate::gate::day(other.acquired), today, SCREENING_DAYS)
+    }) || [
+        &request.rebalancing_rule.stock_fund,
+        &request.rebalancing_rule.bond_fund,
+    ]
+    .into_iter()
+    .any(|fund| listed_with(&lot.symbol, fund))
+}
+
+/// Whether lot 0 was held back before, and whether the gate holds it back.
+fn lot_0_held(value: Value) -> (bool, bool) {
+    let request: Request = serde_json::from_value(value.clone()).unwrap();
+    (held_before(&request, 0), !rule_lots(value).contains(&0))
+}
+
+#[test]
+fn the_gate_is_stricter_only_for_a_canadian_loss_at_another_cost_or_beside_its_pool() {
+    // Lot 0, of AAA, is worth 4,500.2205 USD against a cost of 3,000: a gain in
+    // US dollars. It is worth 5,625.275625 CAD.
+    let gain = |acquired: &str| {
+        let mut value = replacement_request(acquired);
+        value["lots"][0]["basis_usd"] = json!("3000");
+        value
+    };
+    // 1. A loss at the reference cost or at the high-gain cost, and not at the
+    //    low-gain one. BBB, which AAA lists, was acquired five days before the order.
+    for costs in [["5625.28", "1", "1"], ["1", "1", "5625.28"]] {
+        let mut value = gain("2026-11-10");
+        value["tax"] = tax(["AAA", "AAA", "BBB"], costs, json!({}));
+        assert_eq!(lot_0_held(value), (false, true), "{costs:?}");
+    }
+    // 2. A loss at the low-gain cost beside a lot of its Canadian pool acquired
+    //    five days before the order, of a security AAA does not list.
+    let mut value = gain("2026-11-10");
+    value["rebalancing_rule"]["replacements"] = json!({});
+    value["tax"] = tax(["P", "AAA", "P"], ["1", "5625.28", "1"], json!({}));
+    assert_eq!(lot_0_held(value.clone()), (false, true));
+    value["tax"] = tax(["P", "AAA", "Q"], ["1", "5625.28", "1"], json!({}));
+    assert_eq!(lot_0_held(value), (false, false));
+    // 3. A loss at the low-gain cost while a fund the rule buys joins its pool,
+    //    with no lot acquired near the order.
+    let mut value = gain("2026-01-01");
+    value["tax"] = tax(
+        ["P", "AAA", "BBB"],
+        ["1", "5625.28", "1"],
+        json!({"WORLD": "P"}),
+    );
+    assert_eq!(lot_0_held(value.clone()), (false, true));
+    value["tax"] = tax(["P", "AAA", "BBB"], ["1", "5625.28", "1"], json!({}));
+    assert_eq!(lot_0_held(value), (false, false));
+}
+
+/// An invented account: lots of five symbols at gains, at losses and at cost,
+/// acquired long ago or near the order, offered or not, with or without
+/// Canadian costs and pools, and invented one-way relations.
+fn invented_book(rng: &mut Rng) -> Value {
+    let symbols = ["AAA", "BBB", "CCC", "WORLD", "BONDS"];
+    let pick = |rng: &mut Rng, from: &[&str]| {
+        from[rng.between(0, from.len() as u64 - 1) as usize].to_string()
+    };
+    let as_of = NaiveDate::from_ymd_opt(2026, 11, 15).unwrap();
+    let mut value = request("100.45", "100", "41.1237", "31.5695");
+    let (mut lots, mut offered) = (vec![], vec![]);
+    let mut native = serde_json::Map::new();
+    for at in 0..rng.between(2, 7) as usize {
+        let symbol = pick(rng, &symbols);
+        let quantity = Decimal::from(rng.between(1, 50));
+        let price = rng.decimal(200, 4).max(Decimal::ONE);
+        let market = quantity * price;
+        let factor: Decimal = pick(rng, &["0.7", "0.999", "1", "1.001", "1.3"])
+            .parse()
+            .unwrap();
+        let acquired = if rng.between(0, 1) == 0 {
+            (as_of + chrono::Duration::days(rng.between(0, 80) as i64 - 40)).to_string()
+        } else {
+            "2020-01-02".to_string()
+        };
+        lots.push(json!({
+            "symbol": symbol, "lot_id": format!("invented-{at}"),
+            "quantity": quantity.to_string(), "price_usd": price.to_string(),
+            "basis_usd": (market * factor).round_dp(2).to_string(),
+            "acquired": acquired, "holding_started": acquired, "exposure": {"US": "1"}}));
+        if rng.between(0, 3) > 0 {
+            offered.push(json!({"lot": at, "bond": symbol == "BONDS"}));
+        }
+        if rng.between(0, 4) > 0 {
+            let costs: Vec<String> = (0..3)
+                .map(|_| {
+                    let factor: Decimal = pick(rng, &["0.8", "0.999", "1.001", "1.3"])
+                        .parse()
+                        .unwrap();
+                    (market / Decimal::new(8, 1) * factor)
+                        .round_dp(2)
+                        .to_string()
+                })
+                .collect();
+            let pool = pick(rng, &[symbol.as_str(), "PA", "PB"]);
+            native.insert(at.to_string(), json!({"pool": pool, "costs_cad": costs}));
+        }
+    }
+    value["lots"] = json!(lots);
+    value["offered"] = json!(offered);
+    let mut replacements = serde_json::Map::new();
+    for _ in 0..rng.between(0, 2) {
+        replacements.insert(pick(rng, &symbols), json!([pick(rng, &symbols)]));
+    }
+    value["rebalancing_rule"]["replacements"] = Value::Object(replacements);
+    if rng.between(0, 4) > 0 {
+        let buy_pools = match rng.between(0, 3) {
+            0 => json!({"WORLD": "PA"}),
+            1 => json!({"BONDS": "PB", "WORLD": "AAA"}),
+            _ => json!({}),
+        };
+        let mut context = tax(["x", "x", "x"], ["1", "1", "1"], buy_pools);
+        context["native_basis"] = Value::Object(native);
+        value["tax"] = context;
+    }
+    value
+}
+
+#[test]
+fn every_lot_held_back_before_is_held_back_by_the_gate() {
+    use books::basket::{SCREENING_DAYS, near};
+    let mut rng = Rng(41);
+    let (mut before, mut now, mut another_cost, mut its_pool) = (0, 0, 0, 0);
+    for case in 0..6_000 {
+        let value = invented_book(&mut rng);
+        let request: Request = serde_json::from_value(value.clone()).unwrap();
+        let facts = rule_request(&request).unwrap();
+        let held = rule::Screen::new(&facts).held_back(&facts);
+        for offer in &request.offered {
+            let at = offer.lot;
+            let (was, is) = (held_before(&request, at), held.contains(&at));
+            assert!(
+                !was || is,
+                "case {case}: lot {at} is no longer held back: {value}"
+            );
+            before += usize::from(was);
+            now += usize::from(is);
+            if was == is {
+                continue;
+            }
+            // The gate is stricter only for a lot with a Canadian result.
+            let lot = &request.lots[at];
+            let tax = request.tax.as_ref().expect("a tax context");
+            let basis = tax.native_basis.get(&at).expect("a Canadian cost");
+            let market = lot.quantity * lot.price_usd;
+            let canadian = market / tax.reference.usd_per_cad;
+            if !(market < lot.basis_usd || canadian < basis.costs_cad[1]) {
+                // No loss before: a loss at the reference or the high-gain cost.
+                assert!(
+                    canadian < basis.costs_cad[0] || canadian < basis.costs_cad[2],
+                    "case {case}: lot {at}: {value}"
+                );
+                another_cost += 1;
+                continue;
+            }
+            // A loss before that nothing barred: its Canadian pool does, by a
+            // lot acquired near the order or by a fund the rule buys.
+            let today = crate::gate::day(request.as_of);
+            let pooled_lot = request.lots.iter().enumerate().any(|(i, other)| {
+                near(crate::gate::day(other.acquired), today, SCREENING_DAYS)
+                    && tax
+                        .native_basis
+                        .get(&i)
+                        .is_some_and(|b| b.pool == basis.pool)
+            });
+            let section = &request.rebalancing_rule;
+            let pooled_fund = [&section.stock_fund, &section.bond_fund]
+                .into_iter()
+                .any(|fund| tax.buy_pool(fund) == basis.pool);
+            assert!(pooled_lot || pooled_fund, "case {case}: lot {at}: {value}");
+            its_pool += 1;
+        }
+    }
+    assert!(
+        before > 1_000 && another_cost > 100 && its_pool > 100,
+        "held before {before}, now {now}: {another_cost} another cost, {its_pool} its pool"
+    );
 }
 
 #[test]

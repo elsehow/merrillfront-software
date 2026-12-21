@@ -497,6 +497,28 @@ fn a_purchase_of_a_related_symbol_bars_a_loss_one_way_only() {
 }
 
 #[test]
+fn a_recent_loss_on_a_security_that_lists_the_purchase_bars_it_one_way_only() {
+    // The purchase is of ALT, and the loss was realized on GONE two weeks ago.
+    let with_group = |group: Value| {
+        let mut v = example();
+        v["recent_losses"] = json!({"GONE": ["2026-11-01"]});
+        v["replacement_groups"] = group;
+        check(v)
+    };
+    let r = with_group(json!({"GONE": ["ALT"]}));
+    assert!(violation(&r, "wash_sale"), "{:?}", r.violations);
+    assert!(
+        r.violations
+            .iter()
+            .any(|v| v.message == "Recent loss sale restricts buying ALT")
+    );
+    let r = with_group(json!({"ALT": ["GONE"]}));
+    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
+    let r = with_group(json!({}));
+    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
+}
+
+#[test]
 fn finalize_reports_the_cost_and_allocation_it_derives() {
     let run = |request: &Value| {
         let request = serde_json::from_value(request.clone()).map_err(|e| e.to_string())?;
