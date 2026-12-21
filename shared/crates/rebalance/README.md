@@ -138,10 +138,20 @@ trillionths, the proved postings' rate unit).
 `sell_stock_order` is used above the band and `buy_stock_order` below it; an
 account may be in both, and the taxable account is always last and not listed.
 An account in neither order is never exchanged and takes no part in the
-band's shift, but a review reinvests its cash (below). With both orders empty,
+band's shift, but a review invests its cash (below). With both orders empty,
 the default, nothing is exchanged.
 
-- A review first runs the sheltered step, before any taxable trade: the proved
+- A review first invests the cash of each account in neither order, in the
+  order the request lists them, as spare taxable cash is invested: its stock
+  fund while the household's stock, with what these purchases have bought so
+  far, is under the target (the proved `outside`), up to the target, and the
+  rest its bond fund, in cents as the step trades. Its holdings are never sold
+  or exchanged. The purchases meet the wash-sale gate as every sheltered
+  purchase does: a fund a recent loss bars leaves its part in cash, which
+  counts toward nothing, and one that is not tradable stops the rule. A run
+  that is not a review invests none of it.
+- The band then reads the household as it stands after those purchases, and
+  the review runs the sheltered step, before any taxable trade: the proved
   `postings::review_plan` of the [specification's
   postings](../../spec/rust/src/postings.rs) on the exchangeable accounts in
   whole cents (at the quote `PAR`, which makes a share unit a cent), with no
@@ -154,13 +164,6 @@ the default, nothing is exchanged.
 - So an exchangeable account's cash is always invested: in its stock fund as
   far as the band asks, otherwise in its bond fund. Inside the band, and in an
   account the active order does not name, it all goes to the bond fund.
-- A review reinvests the whole cash of each account in neither order in its
-  own two funds, in cents as the step trades, divided as the values it holds
-  of them are, the stock fund's part rounded down to the cent, and all of it
-  in its bond fund when it holds neither. The purchases meet the wash-sale
-  gate as every sheltered purchase does: a fund a recent loss bars leaves its
-  part in cash, and one that is not tradable stops the rule. They take no part
-  in the shift. A run that is not a review reinvests nothing.
 - The taxable band then acts only on what is left of the shift. Each company
   moves by its weight in the exchanging account's stock fund, and the
   household's stock by the stock exchanged, for the company limit, the excess,
@@ -169,7 +172,9 @@ the default, nothing is exchanged.
   stock_usd, bond_usd, cash_usd}`, signed: the stock fund and bond fund bought
   (negative: sold) and the change in cash. The household carries them out; the
   broker cannot. `measures.sheltered_usd` is the stock they move, negative when
-  out of stock, reinvested cash included. `measures.band_usd` is still the band's whole shift.
+  out of stock, the purchases with the cash of accounts in neither order
+  included. `measures.band_usd` is still the band's whole shift, read after
+  those purchases.
 - A run with `review` false exchanges nothing.
 - The section's `cash_order` lists, in turn, the accounts that give the cash to
   keep when the taxable account opens short of it: the reserved name `taxable`
@@ -344,9 +349,10 @@ trigger trades nothing. `measures.band_usd` is that amount.
 how far stock ends outside the band that applies after trading, in dollars. The
 band is the destinations when stock opened below the lower trigger or above the
 upper one, and the triggers otherwise. It is zero when stock ends inside, and
-otherwise the least amount to add or remove to be inside. The household and
-stock before and after (at the marks, after the whole-share purchases) are
-rounded to whole cents, and each band bound must be a whole number of
+otherwise the least amount to add or remove to be inside. The household, the
+stock as the band read it (after the purchases with the cash of sheltered
+accounts in neither order) and the stock after trading (at the marks, after
+the whole-share purchases) are rounded to whole cents, and each band bound must be a whole number of
 millionths.
 
 The broker replays retained orders against current inputs. The native receipt
