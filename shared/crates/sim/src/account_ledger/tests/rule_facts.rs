@@ -1178,7 +1178,7 @@ enum Month {
 
 /// Main's month on `l`, as main's ledger ran it, with the floor and the
 /// band of the section and its trading cost.
-fn main_month(l: &mut Ledger, month: usize, spending: [f64; 3], income: f64) {
+fn main_month(l: &mut Ledger, month: usize, spending: [f64; 3], income: f64) -> u64 {
     let order: Vec<usize> = (0..l.state.cash.accounts.len()).collect();
     // The sheltered accounts the section's orders name, then the taxable
     // account, as main's exchange orders listed them.
@@ -1260,13 +1260,40 @@ fn main_month(l: &mut Ledger, month: usize, spending: [f64; 3], income: f64) {
         l.pretax_withdrawal_tax += l.real(cents as i64);
     }
     l.trading_costs += l.real(paid.fee as i64);
+    asked.iter().sum::<u64>() - (paid.essential + paid.flexible + paid.extra)
+}
+
+/// The real taxable value in lots of less than one share, their number, and
+/// the real value of the part of a share every lot holds beyond its whole
+/// shares.
+fn small_lots(l: &Ledger) -> (f64, usize, f64) {
+    let quotes = l.quotes();
+    let (mut value, mut count, mut fractions) = (0., 0, 0.);
+    for k in [STOCK, BOND] {
+        for v in l.books[k].lot_views() {
+            let units = v.units[0] + v.units[1];
+            let part = units % books::ledger::WHOLE;
+            fractions += l.real(worth(part, quotes[k]).unwrap() as i64);
+            if units < books::ledger::WHOLE {
+                value += l.real(worth(units, quotes[k]).unwrap() as i64);
+                count += 1;
+            }
+        }
+    }
+    (value, count, fractions)
 }
 
 /// One life's months on `l`, run the `way` given: each account's real stock,
 /// bonds and cash at each year's end, the taxable and sheltered cash at each
-/// month's end, the month's real returns, and the fees, taxes and
-/// withholding at the end.
+/// month's end, the month's real returns, the fees, taxes and withholding at
+/// the end, the real gains and losses realized and the real tax on gains and
+/// in all, the real spending asked and not paid, and at each year's end the
+/// real taxable value in lots of less than a share and their number.
 struct Lived {
+    gains: [f64; 2],
+    taxes: [f64; 2],
+    missed: f64,
+    small: Vec<(f64, usize, f64)>,
     seconds: f64,
     /// The rule's months, calls, idle months and requests.
     calls: [u32; 4],
@@ -1286,8 +1313,10 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
     let start = std::time::Instant::now();
     let (mut years, mut cash, mut returns, mut totals) = (vec![], vec![], vec![], vec![]);
     let (mut reviewed, mut shares) = (vec![], vec![]);
+    let (mut gains, mut taxes, mut missed, mut small) = ([0.; 2], [0.; 2], 0., vec![]);
     let accounts = l.state.cash.accounts.len();
     for month in 0..months {
+        let rows_before = l.state.tallies.rows.each_ref().map(Vec::len);
         let spending = [
             draws.real(3_500., 5_000.),
             draws.real(0., 1_500.),
@@ -1300,10 +1329,8 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
             draws.real(1_500., 2_500.)
         };
         let review = l.reviews(month);
-        match way {
-            Month::Main => {
-                main_month(l, month, spending, income);
-            }
+        let unpaid = match way {
+            Month::Main => main_month(l, month, spending, income),
             Month::Switch => {
                 l.trade(month, 1., 0.6, spending, income).unwrap();
                 assert!(l.rule_month.refusal.is_none(), "{:?}", l.rule_month);
@@ -1312,13 +1339,21 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
                 }
                 l.pay(month, income, spending[0], spending[1], spending[2])
                     .unwrap();
+                l.rule_month.unpaid
             }
-        }
+        };
+        missed += l.real(unpaid as i64);
+        let (gain, loss) = rows_since(l, rows_before);
+        gains[0] += gain;
+        gains[1] += loss;
         let r = [draws.real(-0.035, 0.045), draws.real(-0.008, 0.012)];
         l.grow(r);
         returns.push(r);
         if l.closes_tax_year(month) {
+            let before = [l.realized_gain_tax, l.assessed_tax];
             l.close_tax_year(month, 1., false);
+            taxes[0] += (l.realized_gain_tax - before[0]) / l.price_level;
+            taxes[1] += (l.assessed_tax - before[1]) / l.price_level;
         }
         let rows: Vec<[f64; 3]> = (0..accounts).map(|a| l.row(a)).collect();
         cash.push([
@@ -1332,10 +1367,15 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
         shares.push(l.stock_share());
         if month % 12 == 11 {
             years.push(rows);
+            small.push(small_lots(l));
         }
     }
     let t = &l.rule;
     Lived {
+        gains,
+        taxes,
+        missed,
+        small,
         seconds: start.elapsed().as_secs_f64(),
         calls: [t.months, t.calls, t.idle, t.requests],
         reviewed,
@@ -1352,8 +1392,6 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
 #[ignore = "an analysis, run on its own"]
 fn where_the_switch_holds_cash_that_main_invested() {
     let every = ["plan", "plan2", "roth", "roth2"];
-    println!("Every sheltered account named in the orders:");
-    cash_drag(&every, true);
     println!("Only the two pretax plans named in the orders:");
     cash_drag(&every[..2], true);
 }
@@ -1361,8 +1399,9 @@ fn where_the_switch_holds_cash_that_main_invested() {
 fn cash_drag(named: &[&str], per_account: bool) {
     // Invented lives of 60 years with payouts on, wages above spending for
     // 30 years, then retirement: main's month against the rule's, spare cash
-    // invested every month, at reviews only, or never. Prints each way's mean
-    // wealth and cash by year and per account, and how much of the wealth gap
+    // invested at reviews or never. Prints each way's mean wealth and cash by
+    // year and per account, its gains and taxes, the spending it missed and
+    // what its lots hold in parts of a share, and how much of the wealth gap
     // the cash the rule holds beyond main's explains at the bond return.
     let months = 720;
     let lives = 6u64;
@@ -1406,6 +1445,27 @@ fn cash_drag(named: &[&str], per_account: bool) {
             mean(w, &|l: &Lived| l.costs[1]),
             mean(w, &|l: &Lived| l.costs[2]),
         );
+        println!(
+            "  real: gains realized {:.0}, losses {:.0}, tax on gains {:.0}, all tax {:.0}, \
+             spending missed {:.0}",
+            mean(w, &|l: &Lived| l.gains[0]),
+            mean(w, &|l: &Lived| l.gains[1]),
+            mean(w, &|l: &Lived| l.taxes[0]),
+            mean(w, &|l: &Lived| l.taxes[1]),
+            mean(w, &|l: &Lived| l.missed),
+        );
+        let mut line =
+            "  taxable value in lots under a share (real, lots; parts of a share in all lots):"
+                .to_string();
+        for year in [10usize, 30, 60] {
+            line += &format!(
+                " {year}y {:.0} ({:.0}; {:.0})",
+                mean(w, &|l: &Lived| l.small[year - 1].0),
+                mean(w, &|l: &Lived| l.small[year - 1].1 as f64),
+                mean(w, &|l: &Lived| l.small[year - 1].2),
+            );
+        }
+        println!("{line}");
         let share = mean(w, &|l: &Lived| l.shares.iter().sum::<f64>() / months as f64);
         let reviews = mean(w, &|l: &Lived| l.reviewed.len() as f64);
         let barred = mean(w, &|l: &Lived| {
@@ -1474,7 +1534,11 @@ fn cash_drag(named: &[&str], per_account: bool) {
             let mut row = format!("  {name:28}");
             for a in 0..5 {
                 let m = |k: usize| mean(w, &|l: &Lived| l.years[year - 1][a][k]) / 1e3;
-                row += &format!(" | a{a} {:6.0} {:6.0} {:5.1}", m(0), m(1), m(2));
+                let share = mean(w, &|l: &Lived| {
+                    let [stock, bonds, cash] = l.years[year - 1][a];
+                    stock / (stock + bonds + cash)
+                });
+                row += &format!(" | a{a} {:6.0} {:6.0} {:5.1} {share:.3}", m(0), m(1), m(2));
             }
             println!("{row}");
         }
