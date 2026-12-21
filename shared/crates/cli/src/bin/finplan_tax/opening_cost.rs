@@ -8,10 +8,8 @@
 use std::collections::BTreeMap;
 
 use books::rounding::split;
-use portfolio::units::from_cents;
+use portfolio::units::{cents, from_cents, shares};
 use rust_decimal::Decimal;
-
-use crate::cash_rows::{cents, shares};
 
 const POOL_OVERFLOW: &str = "Pooled shares or basis exceed the proved book's capacity";
 

@@ -30,6 +30,16 @@ pub fn to_cents(amount: Decimal) -> Option<u64> {
     exact_units(amount, 2)
 }
 
+/// A value rounded to the nearest cent, in whole cents.
+pub fn cents(v: Decimal) -> Result<u64, &'static str> {
+    to_cents(round_cents(v)).ok_or("USD/CAD value exceeds the cent book")
+}
+
+/// A share count in book share units, exact.
+pub fn shares(v: Decimal) -> Result<u64, &'static str> {
+    exact_units(v, 9).ok_or("Share count exceeds the share book or its precision")
+}
+
 /// Cents as an amount, with no trailing zeros.
 pub fn from_cents(cents: u64) -> Decimal {
     Decimal::from_i128_with_scale(i128::from(cents), 2).normalize()

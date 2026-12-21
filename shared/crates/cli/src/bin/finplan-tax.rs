@@ -16,6 +16,8 @@ use std::{
 
 #[path = "finplan_tax/opening_basis.rs"]
 mod opening_basis;
+#[path = "finplan_tax/opening_cost.rs"]
+mod opening_cost;
 
 fn main() -> anyhow::Result<()> {
     let mut text = String::new();

@@ -9,7 +9,6 @@ publish.workspace      = true
 [dependencies]
 domain    = { path = "../domain" }
 cashflow  = { path = "../cashflow" }
-portfolio = { path = "../portfolio" }
 chrono       = { workspace = true }
 rust_decimal = { workspace = true }
 serde        = { workspace = true }
@@ -21,7 +20,6 @@ taxes        = { path = "../../spec/taxes" }
 uuid         = { workspace = true }
 
 [dev-dependencies]
-proptest    = { workspace = true }
 serde_json  = { workspace = true }
 # Checks that the proved tax engine's translation is of its current source.
 sha2        = { workspace = true }

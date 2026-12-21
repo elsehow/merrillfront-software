@@ -1,7 +1,6 @@
 mod cash_rows;
 mod costs;
 mod gate;
-pub mod opening_cost;
 mod order_terms;
 pub mod policy;
 pub mod proposal;

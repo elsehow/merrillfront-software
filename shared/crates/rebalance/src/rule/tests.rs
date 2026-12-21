@@ -659,9 +659,10 @@ impl Rng {
 
 #[test]
 fn the_integer_prices_equal_the_decimal_formulas() {
-    use crate::cash_rows::{Schedule, cents, limit_cents, quote};
+    use crate::cash_rows::{Schedule, limit_cents, quote};
     use crate::costs::{commission, spread};
     use crate::order_terms::order_limit;
+    use portfolio::units::cents;
     use portfolio::units::{round_cents, to_cents};
 
     let mut rng = Rng(7);
@@ -1129,11 +1130,12 @@ fn screened(rng: &mut Rng) -> Value {
 /// request and the basket: all the lots, whenever acquired, and nothing of
 /// the gate's own conversions.
 fn proved_checks(request: &Request, basket: &Basket) -> ((u8, usize), (u8, usize)) {
-    use crate::cash_rows::{Schedule, Sold, cents, sale_rows};
+    use crate::cash_rows::{Schedule, Sold, sale_rows};
     use books::basket::{
         Bought, HeldLot, Loss, REPLACEMENT_DAYS, Related, SCREENING_DAYS, Sale as Booked,
         check_buys, check_losses,
     };
+    use portfolio::units::cents;
 
     let mut names: Vec<String> = vec![];
     let mut security = |symbol: &str| -> usize {
@@ -1866,8 +1868,8 @@ fn below_the_band_spare_cash_buys_stock_before_any_bond_lot_is_sold() {
 /// The cash at the close in whole cents, at the limit prices and at the
 /// marks, booked by the proved plan from the basket's own rows.
 fn closing_cash(request: &Request, basket: &Basket) -> (u64, u64) {
-    use crate::cash_rows::{Schedule, Sold, cents, quote, sale_rows};
-    use portfolio::units::to_cents;
+    use crate::cash_rows::{Schedule, Sold, quote, sale_rows};
+    use portfolio::units::{cents, to_cents};
 
     let fees = &request.rebalancing_rule.fees;
     let schedule = Schedule {
@@ -1941,7 +1943,7 @@ fn cash_book(rng: &mut Rng) -> Value {
 
 #[test]
 fn every_basket_keeps_the_cash_to_keep_or_reports_what_it_is_short() {
-    use crate::cash_rows::cents;
+    use portfolio::units::cents;
 
     let mut rng = Rng(41);
     let (mut baskets, mut raised, mut still_short, mut counted_first) = (0, 0, 0, 0);

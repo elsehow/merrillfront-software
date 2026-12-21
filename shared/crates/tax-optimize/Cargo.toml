@@ -8,7 +8,6 @@ publish.workspace      = true
 
 [dependencies]
 domain    = { path = "../domain" }
-tax       = { path = "../tax" }
 rust_decimal = { workspace = true }
 thiserror    = { workspace = true }
 serde        = { workspace = true }

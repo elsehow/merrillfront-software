@@ -303,10 +303,11 @@ name = "cli"
 version = "0.0.0-dev"
 dependencies = [
  "anyhow",
+ "books",
  "clap",
  "domain",
  "market",
- "rebalance",
+ "portfolio",
  "rust_decimal",
  "scoring",
  "serde",
@@ -1190,7 +1191,6 @@ version = "0.0.0-dev"
 dependencies = [
  "proptest",
  "serde",
- "sim",
  "thiserror",
 ]
 
@@ -1236,8 +1236,6 @@ dependencies = [
  "chrono",
  "domain",
  "num-bigint",
- "portfolio",
- "proptest",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -1259,7 +1257,6 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
- "tax",
  "thiserror",
 ]
 

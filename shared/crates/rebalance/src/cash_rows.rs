@@ -4,20 +4,11 @@
 use std::collections::BTreeMap;
 
 use books::broker_cash as cash;
-use portfolio::units::{common_weights, exact_units, from_cents, round_cents, to_cents};
+use portfolio::units::{cents, common_weights, from_cents, round_cents, shares, to_cents};
 use rust_decimal::Decimal;
 
 /// Book share units in one share: source brokers report nine decimal places.
 pub(crate) const SHARE_UNIT: u64 = 1_000_000_000;
-
-pub(crate) fn cents(v: Decimal) -> Result<u64, &'static str> {
-    to_cents(round_cents(v)).ok_or("USD/CAD value exceeds the cent book")
-}
-
-/// A share count in book share units, exact.
-pub(crate) fn shares(v: Decimal) -> Result<u64, &'static str> {
-    exact_units(v, 9).ok_or("Share count exceeds the share book or its precision")
-}
 
 /// The broker's charges as the decimals the request states them.
 #[derive(Clone, Copy)]

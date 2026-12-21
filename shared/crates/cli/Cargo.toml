@@ -12,10 +12,12 @@ path = "src/bin/finplan/main.rs"
 
 [dependencies]
 anyhow       = "1"
+# The proved apportionment, for the Canadian cost of imported rows (`finplan-tax`).
+books        = { path = "../../spec/rust" }
 clap         = { version = "4", features = ["derive"] }
 domain       = { path = "../domain" }
 market       = { path = "../market" }
-rebalance    = { path = "../rebalance" }
+portfolio    = { path = "../portfolio" }
 rust_decimal = { workspace = true }
 scoring      = { path = "../scoring" }
 serde        = { workspace = true }

@@ -9,8 +9,9 @@ use books::basket::{SCREENING_DAYS, Sale, Sold, check_losses, check_sales};
 use rust_decimal::Decimal;
 
 use super::{Receipt, Request, ledger};
-use crate::cash_rows::{SHARE_UNIT, cents};
+use crate::cash_rows::SHARE_UNIT;
 use crate::gate::{Index, Purchases, day};
+use portfolio::units::cents;
 
 /// Every sale names a lot, once, and sells part or all of it; a sale of part of a
 /// share is of a position sold in every lot. Stops at the first sale that is not.

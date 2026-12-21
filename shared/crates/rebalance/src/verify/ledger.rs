@@ -1,8 +1,8 @@
 use super::cash::{self, Refusal};
 use super::{BTreeMap, Datelike, Decimal, Request, Serialize};
-use crate::cash_rows::{self, cents};
+use crate::cash_rows;
 use books::{Books, Key, Part};
-use portfolio::units::{from_cents, round_cents};
+use portfolio::units::{cents, from_cents, round_cents};
 use tax::us::cap_gains::{GainCharacter, classify_holding_period};
 
 #[derive(Serialize)]
@@ -77,7 +77,7 @@ pub(super) struct Execution {
 // Source broker corporate actions can leave shares with nine decimal places.
 // The proved book operates in integral share units and is agnostic to this scale.
 pub(super) fn shares(v: Decimal) -> Result<u64, &'static str> {
-    cash_rows::shares(v)
+    portfolio::units::shares(v)
 }
 
 fn from_share_units(units: u64) -> Decimal {

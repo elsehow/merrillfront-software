@@ -4,6 +4,8 @@ mod broker;
 mod publish;
 mod shared;
 #[cfg(test)]
+mod program_layers;
+#[cfg(test)]
 mod spec_layers;
 
 use std::collections::BTreeMap;

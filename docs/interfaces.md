@@ -47,4 +47,3 @@ examples only, in tests and in the demo.
   which the forecast computes internally (`shared/spec/taxes`).
 - The forecast does not yet call the rebalancing rule; it carries an older
   review of its own.
-- `finplan-tax` uses one lot-cost routine that lives in the rebalancer crate.

@@ -37,11 +37,12 @@ fn shared_workspace_clients_of_the_translated_crates() {
     assert_eq!(
         clients,
         [
+            ("books", "cli", "normal"), // the tax program: Canadian cost of imported rows
             ("books", "portfolio", "normal"), // represented holdings
             ("books", "rebalance", "normal"), // verification of proposed trades
-            ("books", "sim", "normal"),       // scheduled and event-driven holdings
+            ("books", "sim", "normal"), // scheduled and event-driven holdings
             ("books", "tax-optimize", "dev"), // independent lot comparison
-            ("taxes", "tax", "normal"),       // annual engine
+            ("taxes", "tax", "normal"), // annual engine
         ],
         "Review the new client and its proof boundary in shared/spec/README.md"
     );

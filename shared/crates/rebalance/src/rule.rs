@@ -68,7 +68,7 @@
 //! nothing (not a review, and no spare cash to invest) has no purchase for the
 //! gate to protect: no fund refuses it, and a loss lot is held back only for
 //! an acquisition already made near the order.
-use crate::cash_rows::{self, Opening, Schedule, Sold, cents, dollars, limit_cents, sale_rows};
+use crate::cash_rows::{self, Opening, Schedule, Sold, dollars, limit_cents, sale_rows};
 use crate::gate::{self, Index, Losses, Purchases};
 use crate::policy::RebalancingRule;
 use books::basket::{Bought, HeldLot, MILLION, REPLACEMENT_DAYS, SCREENING_DAYS, outside};
@@ -77,7 +77,7 @@ use chrono::{Datelike, Days, NaiveDate};
 use domain::AssetClass;
 use domain::currency::Currency;
 use domain::symbol::Symbol;
-use portfolio::units::{exact_units, from_cents};
+use portfolio::units::{cents, exact_units, from_cents};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
