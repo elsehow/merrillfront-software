@@ -2015,19 +2015,15 @@ fn a_run_that_can_buy_nothing_is_not_held_to_purchases_it_will_not_make() {
     );
     value["review"] = json!(false);
     assert_eq!(sold(&run(value)), [(0, d("36"), Reason::Cash)]);
-    // Spare cash the section says to invest is a purchase only in a review:
-    // there the bond fund is barred, and the spare cash it would have bought
-    // stays cash. A run that is not a review invests none, with invest_cash
-    // on or off, so there is no purchase to bar.
+    // Spare cash the section says to invest is a purchase: the bond fund is
+    // barred, and the spare cash it would have bought stays cash. With
+    // invest_cash off there is no purchase to bar.
     let mut spare = steady("0", "0", json!([]));
     spare["review"] = json!(false);
     spare["recent_losses"] = json!({"BONDS": ["2026-06-20"]});
-    for invest_cash in [false, true] {
-        spare["rebalancing_rule"]["invest_cash"] = json!(invest_cash);
-        let basket = run(spare.clone());
-        assert!(basket.buys.is_empty() && basket.barred.is_empty());
-    }
-    spare["review"] = json!(true);
+    let basket = run(spare.clone());
+    assert!(basket.buys.is_empty() && basket.barred.is_empty());
+    spare["rebalancing_rule"]["invest_cash"] = json!(true);
     let basket = run(spare.clone());
     assert_eq!(barred(&basket), [("BONDS", "2026-07-21".into())]);
     assert!(basket.buys.is_empty());
@@ -2051,24 +2047,21 @@ fn to_funds(basket: &Basket) -> (Decimal, Decimal) {
 #[test]
 fn spare_cash_buys_the_benchmark_fund_up_to_the_target_and_then_the_bond_fund() {
     // On target with 1,000 of cash and nothing to keep. Left alone unless the
-    // section says to invest it; then a review puts all of it in bonds, and 39
-    // shares fit at their limit of 25.50. A run that is not a review leaves it.
+    // section says to invest it; then all of it is for bonds, and 39 shares fit
+    // at their limit of 25.50.
     let on_target = steady("0", "0", json!([]));
     let off = run(on_target.clone());
     assert!(off.buys.is_empty());
     assert_eq!(to_funds(&off), (Decimal::ZERO, Decimal::ZERO));
-    let mut value = on_target.clone();
-    value["review"] = json!(true);
-    let basket = invested(value);
-    assert!(basket.sells.is_empty());
-    assert_eq!(bought(&basket), [("BONDS", d("39"))]);
-    assert_eq!(to_funds(&basket), (Decimal::ZERO, d("1000")));
-    assert_eq!(cash(&basket), (Decimal::ZERO, Decimal::ZERO));
-    let mut value = on_target.clone();
-    value["review"] = json!(false);
-    let basket = invested(value);
-    assert!(basket.sells.is_empty() && basket.buys.is_empty());
-    assert_eq!(to_funds(&basket), (Decimal::ZERO, Decimal::ZERO));
+    for review in [true, false] {
+        let mut value = on_target.clone();
+        value["review"] = json!(review);
+        let basket = invested(value);
+        assert!(basket.sells.is_empty());
+        assert_eq!(bought(&basket), [("BONDS", d("39"))]);
+        assert_eq!(to_funds(&basket), (Decimal::ZERO, d("1000")));
+        assert_eq!(cash(&basket), (Decimal::ZERO, Decimal::ZERO));
+    }
     // Stock is 7,900 of 10,000, inside the band and 100 under the target: 100
     // is for stock and 900 for bonds. Bonds are sized first, at 918.00, and the
     // 82.00 left buys one share of stock at its limit of 51.
@@ -2196,7 +2189,7 @@ fn every_basket_keeps_the_cash_to_keep_or_reports_what_it_is_short() {
 
     let mut rng = Rng(41);
     let (mut baskets, mut raised, mut still_short, mut counted_first) = (0, 0, 0, 0);
-    let (mut invested, mut cash_runs, mut spare_left) = (0, 0, 0);
+    let (mut invested, mut cash_runs, mut cash_run_purchases) = (0, 0, 0);
     for case in 0..8_000 {
         let value = cash_book(&mut rng);
         let request: Request = serde_json::from_value(value.clone()).unwrap();
@@ -2253,13 +2246,12 @@ fn every_basket_keeps_the_cash_to_keep_or_reports_what_it_is_short() {
                 "case {case}: {value}"
             );
         }
-        // Spare cash is spent only by a review the section says to invest it
-        // in, and none of it on a barred fund.
+        // Spare cash is spent only when the section says so, and none of it
+        // on a barred fund.
         let to_funds = measures.cash_to_stock_usd + measures.cash_to_bond_usd;
-        let invests = section.invest_cash && request.review && spare;
-        if invests && basket.barred.is_empty() {
+        if section.invest_cash && spare && basket.barred.is_empty() {
             assert_eq!(to_funds, request.cash_usd - keep, "case {case}: {value}");
-        } else if invests {
+        } else if section.invest_cash && spare {
             assert!(to_funds <= request.cash_usd - keep, "case {case}: {value}");
             for (fund, part) in [
                 (&section.stock_fund, measures.cash_to_stock_usd),
@@ -2290,14 +2282,17 @@ fn every_basket_keeps_the_cash_to_keep_or_reports_what_it_is_short() {
             }
             assert!(basket.buys.is_empty(), "case {case}: {value}");
         }
-        // A run that is not a review sells only for cash and buys nothing,
-        // even with spare cash the section says to invest.
+        // A run that is not a review sells only for cash, and buys only with
+        // spare cash the section says to invest.
         if !request.review {
             cash_runs += 1;
             assert_eq!(for_cash, basket.sells.len(), "case {case}: {value}");
-            assert!(basket.buys.is_empty(), "case {case}: {value}");
+            assert!(
+                basket.buys.is_empty() || (section.invest_cash && spare),
+                "case {case}: {value}"
+            );
             assert_eq!(measures.band_usd, Decimal::ZERO, "case {case}: {value}");
-            spare_left += usize::from(section.invest_cash && spare);
+            cash_run_purchases += usize::from(!basket.buys.is_empty());
         }
         // The wash-sale gate's two proved checks pass.
         assert_eq!(
@@ -2312,8 +2307,8 @@ fn every_basket_keeps_the_cash_to_keep_or_reports_what_it_is_short() {
     }
     println!(
         "{baskets} baskets, {raised} raised, {still_short} still short, {counted_first} short with no sale for \
-         cash alone, {invested} invested, {cash_runs} cash runs, {spare_left} of them leaving \
-         spare cash to invest"
+         cash alone, {invested} invested, {cash_runs} cash runs of which \
+         {cash_run_purchases} bought"
     );
     assert!(
         baskets > 4_000 && raised > 500 && still_short > 300 && counted_first > 100,
@@ -2321,8 +2316,8 @@ fn every_basket_keeps_the_cash_to_keep_or_reports_what_it_is_short() {
          cash alone"
     );
     assert!(
-        invested > 500 && cash_runs > 1_000 && spare_left > 150,
-        "{invested} invested, {cash_runs} cash runs, {spare_left} leaving spare cash"
+        invested > 500 && cash_runs > 1_000 && cash_run_purchases > 150,
+        "{invested} invested, {cash_runs} cash runs of which {cash_run_purchases} bought"
     );
 }
 
@@ -2614,11 +2609,17 @@ fn a_review_first_invests_the_cash_of_an_account_no_order_names_toward_the_targe
             (3, "RRSP", d("740"), d("760"), d("-1500"))
         ]
     );
-    // With no cash, or outside a review, nothing is bought in it.
+    // With no cash nothing is bought in it. Outside a review it is bought
+    // only under invest_cash, and then the same 600 buys EAST.
     assert!(run(unnamed("2000", "1000", "0")).exchanges.is_empty());
     let mut value = toward(rrsp("600"));
     value["review"] = json!(false);
-    assert!(run(value).exchanges.is_empty());
+    assert!(run(value.clone()).exchanges.is_empty());
+    value["rebalancing_rule"]["invest_cash"] = json!(true);
+    assert_eq!(
+        exchanged(&run(value)),
+        [(3, "RRSP", d("600"), Decimal::ZERO, d("-600"))]
+    );
 }
 
 #[test]
@@ -2742,10 +2743,18 @@ fn inside_the_band_an_exchangeable_account_only_invests_its_cash_in_its_bond_fun
     );
     assert_eq!(basket.measures.band_usd, Decimal::ZERO);
     assert_eq!(basket.measures.sheltered_usd, Decimal::ZERO);
-    // A run that is not a review does not exchange.
+    // A run that is not a review does not exchange; under invest_cash it
+    // only buys with the accounts' cash.
     let mut value = above("5000", "1500", "500", &["TFSA", "RRSP"]);
     value["review"] = json!(false);
-    assert!(run(value).exchanges.is_empty());
+    assert!(run(value.clone()).exchanges.is_empty());
+    value["rebalancing_rule"]["invest_cash"] = json!(true);
+    let basket = run(value);
+    assert!(!basket.exchanges.is_empty());
+    for row in &basket.exchanges {
+        assert!(row.stock_usd >= Decimal::ZERO && row.bond_usd >= Decimal::ZERO);
+        assert_eq!(row.stock_usd + row.bond_usd, -row.cash_usd);
+    }
 }
 
 /// An invented household under the sixty-percent policy with up to three
@@ -3390,6 +3399,11 @@ fn a_run_idle_says_cannot_trade_gets_no_sale_purchase_or_exchange() {
             &request.rebalancing_rule,
             request.cash_usd,
             request.cash_needed_usd,
+            request
+                .sheltered
+                .iter()
+                .map(|account| account.cash_usd)
+                .sum(),
             request.review,
         );
         cash_runs += usize::from(!request.review);

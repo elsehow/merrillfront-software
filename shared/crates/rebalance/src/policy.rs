@@ -151,9 +151,9 @@ pub struct RebalancingRule {
     pub trading_cost: Decimal,
     /// Least dollars of one symbol an excess sale may total.
     pub min_order_usd: Decimal,
-    /// Whether a review invests cash beyond the cash to keep: in the
-    /// benchmark fund up to the target, then in the bond fund. A run that is
-    /// not a review never invests it.
+    /// Whether every run invests cash beyond the cash to keep, and every
+    /// sheltered account's cash: in the benchmark fund up to the target, then
+    /// in the bond fund (see `rule`).
     pub invest_cash: bool,
     /// The sheltered accounts the rule may exchange, and in what order.
     pub sheltered: Sheltered,

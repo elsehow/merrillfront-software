@@ -358,6 +358,11 @@ fn an_idle_run_gets_a_basket_with_no_sale_purchase_or_exchange() {
             &request.rebalancing_rule,
             request.cash_usd,
             request.cash_needed_usd,
+            request
+                .sheltered
+                .iter()
+                .map(|account| account.cash_usd)
+                .sum(),
             request.review,
         );
         let value = serde_json::to_value(&request).unwrap();
@@ -548,18 +553,23 @@ fn timing() {
 }
 
 #[test]
-fn idle_is_a_run_that_is_not_a_review_with_the_cash_to_keep() {
-    // 1,250 of reserve and 2,700 needed: 3,950 to keep. Spare cash beyond it
-    // is invested only in a review, so it leaves a run that is not one idle.
+fn idle_is_a_run_with_nothing_to_pay_and_no_cash_to_invest() {
+    // 1,250 of reserve and 2,700 needed: 3,950 to keep. Under invest_cash a
+    // cent beyond it, or a cent in a sheltered account, is cash to invest.
     let keep = d("3950");
     let cent = Decimal::new(1, 2);
     for invest_cash in [false, true] {
         let rule = section("1250", invest_cash, &[]);
-        assert!(idle(&rule, keep, d("2700"), false));
-        assert!(!idle(&rule, keep - cent, d("2700"), false));
-        assert!(!idle(&rule, keep, d("2700"), true));
-        assert!(idle(&rule, keep + cent, d("2700"), false));
-        assert!(!idle(&rule, keep + cent, d("2700"), true));
+        let none = Decimal::ZERO;
+        assert!(idle(&rule, keep, d("2700"), none, false));
+        assert!(!idle(&rule, keep - cent, d("2700"), none, false));
+        assert!(!idle(&rule, keep, d("2700"), none, true));
+        assert_eq!(
+            idle(&rule, keep + cent, d("2700"), none, false),
+            !invest_cash
+        );
+        assert_eq!(idle(&rule, keep, d("2700"), cent, false), !invest_cash);
+        assert!(!idle(&rule, keep + cent, d("2700"), none, true));
     }
 }
 
@@ -706,6 +716,11 @@ fn every_cash_order_gives_within_each_account_and_idle_stays_exact() {
             &request.rebalancing_rule,
             request.cash_usd,
             request.cash_needed_usd,
+            request
+                .sheltered
+                .iter()
+                .map(|account| account.cash_usd)
+                .sum(),
             request.review,
         );
         let keep = request.rebalancing_rule.min_cash_reserve + request.cash_needed_usd;

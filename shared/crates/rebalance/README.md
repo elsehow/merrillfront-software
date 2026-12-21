@@ -33,8 +33,8 @@ The cash to keep is the section's `min_cash_reserve` plus the request's
 The request's `review` says whether the run reviews the mix. Both are required.
 
 - Spare cash (more than the cash to keep) is left alone unless `invest_cash` is
-  true and the run is a review. Then, below the band, it buys the benchmark fund before any bond lot is
-  sold; what is left buys the benchmark fund while stock, at the marks after the
+  true. Then every run invests it: below the band, in a review, it buys the
+  benchmark fund before any bond lot is sold; what is left buys the benchmark fund while stock, at the marks after the
   three steps, is under the target (the proved `outside`), and the rest buys the
   bond fund. Each fund still has one purchase, sized by the same proved cent
   arithmetic, so about `limit_buffer` of the spare cash stays uninvested.
@@ -69,14 +69,14 @@ The request's `review` says whether the run reviews the mix. Both are required.
   whole cents as the books hold it, and the cash to keep is rounded up to the
   cent. A basket whose sales leave less cash than the account opened with is
   still refused.
-- With `review` false the band, the company limit and the excess do not run,
-  and spare cash is not invested, `invest_cash` or not: a purchase each month
-  would fall within the wash-sale window of nearly every later sale. The only
-  sales are those that raise cash, and nothing is bought.
-- So a run with `review` false has no purchases for the wash-sale gate below to
-  protect. No fund refuses it, and a lot at a loss is held back only for an
-  acquisition already made near the order. A review is held to both funds, as
-  before.
+- With `review` false the band, the company limit, the excess and the
+  exchanges do not run. The only sales are those that raise cash, and the only
+  purchases those of cash under `invest_cash`.
+- A run that can buy nothing (`review` false, and no cash that `invest_cash`
+  would spend) has no purchases for the wash-sale gate below to protect. No
+  fund refuses it, and a lot at a loss is held back only for an acquisition
+  already made near the order. A run whose taxable account can buy is held to
+  both funds.
 
 The review below holds the basket to the same cash to keep.
 
@@ -121,9 +121,11 @@ them.
   account's funds and cash: with one company only the totals matter. No
   symbol is stated non-tradable.
 
-`rule::idle(section, cash_usd, cash_needed_usd, review)` is true only when such
-a run can trade nothing: it is not a review and its cash is at least the cash
-to keep.
+`rule::idle(section, cash_usd, cash_needed_usd, sheltered_cash_usd, review)` is
+true only when such a run has nothing to pay and no cash to invest: it is not a
+review, its cash is at least the cash to keep, and under `invest_cash` its cash
+is no more than that and no sheltered account holds cash (`sheltered_cash_usd`
+is theirs in all).
 `propose` on the same facts then sells, buys and exchanges nothing, so a caller
 can skip the call. It reads no lot and runs no look-through. It does not check
 the request: `propose` still refuses a malformed one.
@@ -143,14 +145,15 @@ account may be in both, and the taxable account is always last and not listed.
 An account in neither order is never sold or exchanged and takes no part in
 the band's shift. With both orders empty, the default, nothing is exchanged.
 
-- A review first invests the cash of every sheltered account, named or not, in
-  the order the request lists them, as spare taxable cash is invested: its
+- A review, and under `invest_cash` every run, first invests the cash of every
+  sheltered account, named or not, in the order the request lists them, as spare taxable cash is invested: its
   stock fund while the household's stock, with what these purchases have
   bought so far, is under the target (the proved `outside`), up to the target,
   and the rest its bond fund, in cents as the step trades. The purchases meet
   the wash-sale gate as every sheltered purchase does: a fund a recent loss
   bars leaves its part in cash, which counts toward nothing, and one that is
-  not tradable stops the rule. A run that is not a review invests none of it.
+  not tradable stops the rule. Without `invest_cash` a run that is not a
+  review invests none of it.
 - The band then reads the household as it stands after those purchases, and
   the review exchanges, before any taxable trade, by the proved
   `postings::review_plan` of the [specification's
@@ -173,15 +176,16 @@ the band's shift. With both orders empty, the default, nothing is exchanged.
   broker cannot. `measures.sheltered_usd` is the stock they move, negative when
   out of stock, the purchases with cash included. `measures.band_usd` is still
   the band's whole shift, read after those purchases.
-- A run with `review` false exchanges nothing.
+- A run with `review` false exchanges nothing; under `invest_cash` it makes the
+  purchases with cash alone.
 - The section's `cash_order` lists, in turn, the accounts that give the cash to
   keep when the taxable account opens short of it: the reserved name `taxable`
   exactly once, and sheltered accounts by name. A sheltered account it does not
   name gives nothing; `[taxable]` is the taxable account alone. The accounts
   before `taxable` give first, for all that is short; the taxable account's
   turn is the cash step above, gate and all, on what they leave; the accounts
-  after it give what is still short. In a review the sheltered step invests and
-  exchanges first, and each turn acts on what it left. A sheltered account's
+  after it give what is still short. The sheltered step invests and, in a
+  review, exchanges first, and each turn acts on what it left. A sheltered account's
   turn uses its cash, then sells its bond fund, then its stock fund, and
   withdraws the smallest gross whose net, after withholding at its rate, covers
   what is still needed (by the proved `postings::gross_for`), or all it holds

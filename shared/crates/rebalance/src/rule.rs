@@ -5,14 +5,15 @@
 //! company review. What the household holds above a target is that company's
 //! excess, and drift is the sum of the excesses.
 //!
-//! Sheltered step. Before any taxable trade, a review first invests the cash
-//! of every sheltered account, in the order the request states them, toward
-//! the month's target as spare taxable cash is invested: its stock fund while
-//! the household's stock, with what these purchases have bought so far, is
-//! below the target, up to the target, and the rest its bond fund. A barred
-//! fund's part of the cash stays cash; the purchases meet the gate as every
-//! sheltered purchase does. The band then reads the household as it stands
-//! after these purchases, and the review exchanges stock and bonds inside the
+//! Sheltered step. Before any taxable trade, a review, and with `invest_cash`
+//! every run, first invests the cash of every sheltered account, in the order
+//! the request states them, toward the month's target as spare taxable cash is
+//! invested: its stock fund while the household's stock, with what these
+//! purchases have bought so far, is below the target, up to the target, and
+//! the rest its bond fund. A barred fund's part of the cash stays cash; the
+//! purchases meet the gate as every sheltered purchase does. In a review the
+//! band then reads the household as it stands after these purchases, and the
+//! review exchanges stock and bonds inside the
 //! sheltered accounts the section's orders name, by the proved
 //! `postings::review_plan` on those accounts as the purchases left them, with
 //! no cash to sweep: the band's shift is filled account by account in the
@@ -71,11 +72,11 @@
 //! it needs on hand beyond it (`cash_needed_usd`): the cash to keep. No
 //! purchase is paid out of it.
 //!
-//! - With more cash than that and `invest_cash` set, a review invests the
-//!   spare cash: below the band it buys the benchmark fund before any bond lot
-//!   is sold, then it buys the benchmark fund up to the policy's target, and
-//!   the rest buys the bond fund. A run that is not a review leaves it cash, so
-//!   no purchase falls within the wash-sale window of the months' cash sales.
+//! - With more cash than that and `invest_cash` set, every run invests the
+//!   spare cash: below the band, in a review, it buys the benchmark fund before
+//!   any bond lot is sold, then it buys the benchmark fund up to the policy's
+//!   target, and the rest buys the bond fund. Without `invest_cash` it stays
+//!   cash.
 //! - With less, the basket raises the difference and does not reinvest it,
 //!   whether the cash is short of the reserve alone or of what is needed
 //!   beyond it. Above the band the stock the band sells for bonds counts
@@ -98,10 +99,12 @@
 //! still sells stock above it and the proceeds stay cash, as does spare cash
 //! the rule would put in it.
 //!
-//! A run that is not a review (`review` false) skips the three steps and
-//! invests no spare cash: it sells only to raise cash and buys nothing. So it
-//! has no purchase for the gate to protect: no fund refuses it, and a loss lot
-//! is held back only for an acquisition already made near the order.
+//! A run that is not a review (`review` false) skips the three steps and the
+//! exchanges: it sells only to raise cash, and buys only with cash under
+//! `invest_cash`. A run that can buy nothing (not a review, and no cash that
+//! `invest_cash` would spend) has no purchase for the gate to protect: no fund
+//! refuses it, and a loss lot is held back only for an acquisition already
+//! made near the order.
 //!
 //! A Rust caller whose household holds its stock as one pooled sleeve builds
 //! its request with `Request::single_company` from typed facts: the request the
@@ -366,8 +369,7 @@ pub struct Measures {
     /// after those purchases.
     pub sheltered_usd: Decimal,
     /// Spare cash, beyond the cash to keep, that the rule set out to spend on
-    /// the benchmark fund and on the bond fund. Zero unless `invest_cash`, and
-    /// in a review.
+    /// the benchmark fund and on the bond fund. Zero unless `invest_cash`.
     pub cash_to_stock_usd: Decimal,
     pub cash_to_bond_usd: Decimal,
     /// When the account opens with less than the cash to keep: how far its
@@ -1259,8 +1261,8 @@ pub(crate) fn sheltered_plan(request: &Request) -> Result<ShelteredPlan, String>
     plan_without(request, &BTreeSet::new(), &[])
 }
 
-/// The sheltered step, run only by a review: first every sheltered account
-/// invests its cash toward the month's target (`invested`), then the proved
+/// The sheltered step: first every sheltered account invests its cash toward
+/// the month's target (`invested`), then, in a review, the proved
 /// `postings::review_plan` runs on the exchangeable accounts as they stand
 /// after those purchases, with no cash left to sweep, in whole cents, at the
 /// quote `PAR` that makes a share unit a cent, with no taxable row (its index
@@ -1302,17 +1304,17 @@ fn plan_without(
     Ok(plan)
 }
 
-/// What a review buys, in cents, with the cash of each sheltered account, in
-/// the order the request states them, as spare taxable cash is invested: its
-/// stock fund while the household's stock, with the stock these purchases
-/// have bought so far, is below the month's target, up to the target, and the
-/// rest its bond fund. A `barred` fund's part stays cash. By place, each
-/// account's stock and bond fund cents, and the stock cents bought in all;
-/// nothing outside a review.
+/// What a review, or with `invest_cash` any run, buys, in cents, with the
+/// cash of each sheltered account, in the order the request states them, as
+/// spare taxable cash is invested: its stock fund while the household's
+/// stock, with the stock these purchases have bought so far, is below the
+/// month's target, up to the target, and the rest its bond fund. A `barred`
+/// fund's part stays cash. By place, each account's stock and bond fund
+/// cents, and the stock cents bought in all.
 fn invested(request: &Request, barred: &[Barred]) -> Result<(Vec<[u64; 2]>, u64), String> {
     let mut parts = vec![[0u64; 2]; request.sheltered.len()];
     let mut bought = 0u64;
-    if !request.review {
+    if !request.review && !request.rebalancing_rule.invest_cash {
         return Ok((parts, bought));
     }
     let (household, stock, _) = totals(&request.projection);
@@ -1570,13 +1572,29 @@ fn cash_to_keep(
         .ok_or("the cash to keep exceeds the cent book")
 }
 
+/// Whether the taxable account can buy in this run: a review can, and so can
+/// a run with cash beyond the cash to keep that `invest_cash` spends.
+fn can_buy(
+    section: &RebalancingRule,
+    cash_usd: Decimal,
+    cash_needed_usd: Decimal,
+    review: bool,
+) -> bool {
+    review
+        || (section.invest_cash
+            && cash_to_keep(section, cash_needed_usd).is_ok_and(|keep| cash_usd > keep))
+}
+
 /// Whether a run on these facts can trade nothing, checked without the lots or
-/// the look-through: it is not a review, and its cash is at least the cash to
-/// keep. Then `propose` on a request with the same section, cash, cash needed
-/// and `review` sells nothing, buys nothing and exchanges nothing: a run that
-/// is not a review runs no sheltered step and no band, company limit or
-/// excess step, invests no spare cash, and sells only when its cash is below
-/// the cash to keep; with no sale it buys nothing.
+/// the look-through: it has nothing to pay and no cash to invest. It is not a
+/// review, its cash is at least the cash to keep, and under `invest_cash` it
+/// has no cash beyond it and no sheltered account holds cash
+/// (`sheltered_cash_usd` is theirs in all). Then `propose` on a request with
+/// the same section, cash, cash needed, sheltered cash and `review` sells
+/// nothing, buys nothing and exchanges nothing: a run that is not a review
+/// runs no exchange and no band, company limit or excess step, sells only when
+/// its cash is below the cash to keep, and buys only with cash `invest_cash`
+/// spends.
 ///
 /// It does not check the request: one `propose` refuses is not made valid by
 /// being idle. False is not a promise of a trade.
@@ -1584,9 +1602,12 @@ pub fn idle(
     section: &RebalancingRule,
     cash_usd: Decimal,
     cash_needed_usd: Decimal,
+    sheltered_cash_usd: Decimal,
     review: bool,
 ) -> bool {
-    !review && cash_to_keep(section, cash_needed_usd).is_ok_and(|keep| cash_usd >= keep)
+    !can_buy(section, cash_usd, cash_needed_usd, review)
+        && (!section.invest_cash || sheltered_cash_usd <= Decimal::ZERO)
+        && cash_to_keep(section, cash_needed_usd).is_ok_and(|keep| cash_usd >= keep)
 }
 
 /// A purchase the gate protects: what the checks read, the fund, and the
@@ -1605,8 +1626,9 @@ pub(crate) struct Screen {
     funds: [Bought; 2],
     /// The funds the sheltered step buys, once each by security.
     sheltered: Vec<Buying>,
-    /// What this run can buy: both funds, or none in a run that can buy
-    /// nothing, then the sheltered purchases of any other security.
+    /// What this run can buy: both funds, or none in a run whose taxable
+    /// account can buy nothing, then the sheltered purchases of any other
+    /// security.
     buyable: Vec<Buying>,
     /// Each offered lot as the loss check reads it, by the caller's reference.
     lots: BTreeMap<usize, HeldLot>,
@@ -1671,7 +1693,12 @@ impl Screen {
         }
         let losses = Losses::new(request.as_of, lots.values().copied().chain(others), related);
         let mut buyable = vec![];
-        if request.review {
+        if can_buy(
+            section,
+            request.cash_usd,
+            request.cash_needed_usd,
+            request.review,
+        ) {
             for (bought, symbol) in funds
                 .into_iter()
                 .zip([&section.stock_fund, &section.bond_fund])
@@ -2062,10 +2089,10 @@ fn choose(
     };
 
     // The cash to keep, and the spare cash beyond it in whole cents. Spare
-    // cash is invested only in a review, and when the section says so.
+    // cash is invested only when the section says so.
     let thresholds = Opening::new(request.cash_usd, keep)?;
     let short_of_keep = request.cash_usd < keep;
-    let spare = if section.invest_cash && request.review {
+    let spare = if section.invest_cash {
         thresholds.opening.saturating_sub(thresholds.protected())
     } else {
         0
