@@ -64,8 +64,7 @@ refunds, instalment bases and carry to the next year. The theorem assumes
 the input contract, including bounds on amounts and indices.
 
 The [Canadian claims](Merrillfront/Law/Engine/Proof/CanadaClaims.lean)
-and [US elections](Merrillfront/Law/Engine/Proof/USElections.lean) have
-proofs for specific calculations. Whether the evidence establishes
+have proofs for specific calculations. Whether the evidence establishes
 eligibility for a claim is a separate question.
 
 The account ledger, the input adapters and the tax optimizer have comparison

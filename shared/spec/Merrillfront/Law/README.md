@@ -2028,8 +2028,8 @@ year below the largest `u128`. `tax::us::cap_gains` converts chrono dates to tho
 
 `Engine/Proof/CanadaClaims.lean` relates the extracted arithmetic for
 CPP, the RRSP and terminal loss claims, regular
-tax and the country limits to their Lean definitions. No program calls
-these assessments or the US ones below: nothing supplied the evidence
+tax and the country limits to their Lean definitions. No program in this
+repository calls these assessments: nothing supplied the evidence
 they take, so the adapter that read it for the rebalancer's repricing was
 removed. Routing these inputs from monthly household events, the preceding
 return's tax reassessment, the estate's provincial return and treaty
