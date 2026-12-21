@@ -70,7 +70,7 @@ def inspect(bundle, portfolio, *, binary, today, identity_basis, candidates=(),
             max_ignored_fund_weight=max_ignored_fund_weight,
             unsourced_as_unidentified=unsourced_as_unidentified)
         result['inputs'] = inputs
-        native, engine = _invoke(inputs['request'], binary, 'composition-project')
+        native, engine = _invoke(inputs['request'], binary, 'composition_project')
     except (ValueError, OSError) as error:
         block('source_or_projection_invalid','portfolio','Repair the dated source or classification error; do not suppress it.',str(error))
         return finish()
@@ -100,7 +100,7 @@ def inspect(bundle, portfolio, *, binary, today, identity_basis, candidates=(),
     for symbol in symbols:
         holdings=[r for r in portfolio['holdings'] if r['symbol']==symbol]
         request=dict(inputs['request'],holdings=holdings)
-        view, check_engine = _invoke(request,binary,'composition-project')
+        view, check_engine = _invoke(request,binary,'composition_project')
         if check_engine!=engine:raise ValueError('Native engine changed during readiness inspection')
         snapshot=bundle['snapshots'].get(symbol)
         result['sources'].append(dict(symbol=symbol,held=bool(holdings),asset_class=instruments.get(symbol,'Equity'),
@@ -114,7 +114,7 @@ def inspect(bundle, portfolio, *, binary, today, identity_basis, candidates=(),
         request=dict(projection=inputs['request'],instruments=instruments,
             max_company_drift_weight=max_company_drift_weight,max_unidentified_weight=max_unidentified_weight)
         try:
-            model, check_engine = _invoke(request,binary,'composition-optimizer')
+            model, check_engine = _invoke(request,binary,'composition_optimizer')
             if check_engine!=engine:raise ValueError('Native engine changed during readiness inspection')
             result['native_model']=model
             # Native acceptance is authoritative for the quantified unknown budget.

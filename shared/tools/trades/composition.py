@@ -8,7 +8,6 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
-import tempfile
 
 from tools.comparison.contract import digest, seal
 from tools.facts.compositions import composition_book, load_bundle
@@ -50,14 +49,12 @@ def prepare(bundle, holdings, direct_rows, allocation, *, today, target_basis, i
         request=request, request_id=digest(request), estimated_identities=[], warning_context=warning_context))
 
 
-def _invoke(request, binary, command):
+def _invoke(request, binary, operation):
+    """One operation of the rebalancer (`finplan-rebalance`), by its stdin protocol."""
     binary = Path(binary).resolve()
     engine_id = hashlib.sha256(binary.read_bytes()).hexdigest()
-    with tempfile.TemporaryDirectory(prefix='composition-projection-') as temporary:
-        path = Path(temporary) / 'request.json'
-        path.write_text(json.dumps(request, allow_nan=False))
-        result = subprocess.run([str(binary), command, '--request', str(path)],
-                                capture_output=True, text=True, timeout=30)
+    payload = json.dumps(dict(operation=operation, request=request), allow_nan=False)
+    result = subprocess.run([str(binary)], input=payload, capture_output=True, text=True, timeout=30)
     if result.returncode:
         raise ValueError('Native composition projection failed: ' + result.stderr.strip())
     if hashlib.sha256(binary.read_bytes()).hexdigest() != engine_id:

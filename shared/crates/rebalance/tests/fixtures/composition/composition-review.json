@@ -1,0 +1,70 @@
+{
+ "model": {
+  "projection": {
+   "schema_version": 2,
+   "composition_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "target_fund": "VT",
+   "target_basis": "published_stock_only_v1",
+   "book": {
+    "funds": {
+     "VT": {
+      "A": "0.5",
+      "B": "0.5"
+     }
+    },
+    "direct": {
+     "A": "A",
+     "B": "B"
+    },
+    "fund_coverage": {
+     "VT": {
+      "published_equity_weight": "1",
+      "unweighted_equity_rows": 0,
+      "zero_weight_equity_rows": 0,
+      "reported_categories": {}
+     }
+    }
+   },
+   "allocation": {
+    "equity": "0.9",
+    "bond": "0",
+    "reit": "0",
+    "cash": "0.1"
+   },
+   "holdings": [
+    {
+     "symbol": "A",
+     "asset_class": "Equity",
+     "value_usd": "800"
+    },
+    {
+     "symbol": "B",
+     "asset_class": "Equity",
+     "value_usd": "200"
+    },
+    {
+     "symbol": "USD",
+     "asset_class": "Cash",
+     "value_usd": "100"
+    }
+   ]
+  },
+  "instruments": {
+   "A": "Equity",
+   "B": "Equity",
+   "VT": "Equity"
+  },
+  "max_company_drift_weight": "0.05"
+ },
+ "trades": [
+  {
+   "symbol": "A",
+   "delta_usd": "-250"
+  },
+  {
+   "symbol": "B",
+   "delta_usd": "240"
+  }
+ ],
+ "transaction_cost_usd": "0.70"
+}

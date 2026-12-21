@@ -33,7 +33,7 @@ def inputs(tmp_path, monkeypatch):
     monkeypatch.setattr(clock, 'today', lambda: DAY)
     module('composition')
     from tools.facts.compositions import Store
-    binary = Path(os.environ['MERRILLFRONT_BIN_DIR']) / 'finplan'
+    binary = Path(os.environ['MERRILLFRONT_BIN_DIR']) / 'finplan-rebalance'
     source = dict(provider='vanguard', page='https://example.invalid/page',
                   url='https://example.invalid/file', min_published_weight=1, max_turnover=.9)
     funds = ('VT',) + STOCKS

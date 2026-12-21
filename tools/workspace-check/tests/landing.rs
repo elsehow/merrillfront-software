@@ -325,7 +325,7 @@ fn publish_boundary_refuses_mixed_checkouts_and_staged_private_paths() {
     write(&worktree.join("transactions.csv"), "invented\n");
     write(&worktree.join("resume.md"), "invented\n");
     write(
-        &worktree.join("shared/target/debug/finplan"),
+        &worktree.join("shared/target/debug/finplan-tax"),
         "ignored build output\n",
     );
     write(&site.primary.join(".git/info/exclude"), "/resume.md\n");

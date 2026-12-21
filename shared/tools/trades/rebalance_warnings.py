@@ -21,7 +21,7 @@ def context(bundle, *, evaluated_on, identity_basis):
 def assess(facts, *, binary, projection=None, review=None, findings=(), expected_engine=None):
     from tools.trades.composition import _invoke
     request = dict(deepcopy(facts), projection=projection, review=review, findings=list(findings))
-    result, engine = _invoke(request, binary, 'rebalance-warnings')
+    result, engine = _invoke(request, binary, 'rebalance_warnings')
     if expected_engine is not None and engine != expected_engine:
         raise ValueError('Native engine changed during warning assessment')
     return result

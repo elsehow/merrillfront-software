@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "warnings": [
+    {
+      "code": "source_age",
+      "severity": "information",
+      "scope": "fund:INVENTED",
+      "message": "Holdings describe a dated snapshot.",
+      "next_action": "Consider the holdings age, not just download time.",
+      "evidence": {
+        "age_days": "41",
+        "as_of": "2026-09-30",
+        "source_id": "invented-source"
+      }
+    },
+    {
+      "code": "holdings_stale",
+      "severity": "blocker",
+      "scope": "fund:INVENTED",
+      "message": "Holdings exceed the selected age limit.",
+      "next_action": "Refresh holdings or explicitly revise the policy.",
+      "evidence": {
+        "age_days": "41",
+        "limit_days": "40",
+        "source_id": "invented-source"
+      }
+    },
+    {
+      "code": "issuer_relationship_unverified",
+      "severity": "caution",
+      "scope": "portfolio",
+      "message": "Security comparison groups do not verify issuer relationships.",
+      "next_action": "Review share classes, ADRs and issuer mappings.",
+      "evidence": {}
+    },
+    {
+      "code": "zero_weight_rows",
+      "severity": "caution",
+      "scope": "fund:INVENTED",
+      "message": "Some reported stock rows have zero displayed weight.",
+      "next_action": "Check market values and display precision; zero may be rounding.",
+      "evidence": {
+        "rows": "2",
+        "source_id": "invented-source"
+      }
+    },
+    {
+      "code": "taxes_omitted",
+      "severity": "caution",
+      "scope": "proposal",
+      "message": "This calculation omits tax costs.",
+      "next_action": "Use the tax-aware mode before assessing taxable trades.",
+      "evidence": {}
+    },
+    {
+      "code": "recommendation_unverified",
+      "severity": "information",
+      "scope": "proposal",
+      "message": "Composition review alone does not authorize a recommendation or orders.",
+      "next_action": "Complete the existing account, tax and execution checks.",
+      "evidence": {}
+    },
+    {
+      "code": "assessment_incomplete",
+      "severity": "caution",
+      "scope": "report",
+      "message": "Some warning domains were not assessed by this report.",
+      "next_action": "Do not interpret absent findings as passed checks.",
+      "evidence": {
+        "domains": "execution_and_settlement,exposure_coverage,household_scope,tax_completeness,total_error_bound"
+      }
+    }
+  ],
+  "unassessed_domains": [
+    "execution_and_settlement",
+    "exposure_coverage",
+    "household_scope",
+    "tax_completeness",
+    "total_error_bound"
+  ],
+  "execution_authority": false
+}

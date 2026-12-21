@@ -6,10 +6,6 @@ rust-version.workspace = true
 license.workspace      = true
 publish.workspace      = true
 
-[[bin]]
-name = "finplan"
-path = "src/bin/finplan/main.rs"
-
 [dependencies]
 anyhow       = "1"
 # The proved apportionment, for the Canadian cost of imported rows (`finplan-tax`).
@@ -26,5 +22,4 @@ sha2         = { workspace = true }
 sim          = { path = "../sim" }
 strategy     = { path = "../strategy" }
 tax          = { path = "../tax" }
-tax-optimize = { path = "../tax-optimize" }
 

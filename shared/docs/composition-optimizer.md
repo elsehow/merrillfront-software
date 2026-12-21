@@ -16,7 +16,7 @@ The packet embeds `bundle`, `direct_rows`, `allocation`, `security_classes`,
 `max_company_drift_weight`, `target_basis` (`published_stock_only_v1`) and
 `identity_basis` (`identifiers_only_v1`), plus `target_fund` and
 `additional_holdings` (default empty). The installed
-`MERRILLFRONT_BIN_DIR/finplan` and the evaluation date come from the
+`MERRILLFRONT_BIN_DIR/finplan-rebalance` and the evaluation date come from the
 application; the JSON cannot select an executable or override today's date.
 
 An invented test policy uses allocation

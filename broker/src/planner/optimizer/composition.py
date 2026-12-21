@@ -98,7 +98,7 @@ def prepare(policy, inputs, problem):
     request = dict(projection=frozen['request'], instruments=instruments,
                    max_company_drift_weight=policy.max_company_drift_weight,
                    max_unidentified_weight=policy.max_unidentified_weight)
-    model, engine_id = transport._invoke(request, policy.binary, 'composition-optimizer')
+    model, engine_id = transport._invoke(request, policy.binary, 'composition_optimizer')
     return dict(warning_findings=warning_findings, inputs=frozen, request=request, model=model, engine_id=engine_id, policy_id=policy_id(policy),
                 binary=str(Path(policy.binary).resolve()), source_id=_source(inputs.portfolio))
 

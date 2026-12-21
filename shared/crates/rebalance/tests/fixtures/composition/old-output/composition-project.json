@@ -1,0 +1,73 @@
+{
+  "schema_version": 2,
+  "composition_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "target_fund": "VT",
+  "target_basis": "published_fund",
+  "target_stock_denominator": null,
+  "portfolio_usd": "1000",
+  "companies": {
+    "A": {
+      "actual_usd": "380.0",
+      "target_usd": "420.00",
+      "drift_usd": "-40.00",
+      "drift_weight": "-0.04"
+    },
+    "B": {
+      "actual_usd": "320.0",
+      "target_usd": "280.00",
+      "drift_usd": "40.00",
+      "drift_weight": "0.04"
+    }
+  },
+  "equity": {
+    "actual_usd": "700",
+    "target_usd": "700.0",
+    "drift_usd": "0.0",
+    "drift_weight": "0"
+  },
+  "bonds": {
+    "actual_usd": "200",
+    "target_usd": "200.0",
+    "drift_usd": "0.0",
+    "drift_weight": "0"
+  },
+  "cash": {
+    "actual_usd": "100",
+    "target_usd": "100.0",
+    "drift_usd": "0.0",
+    "drift_weight": "0"
+  },
+  "actual_coverage": {
+    "reviewed_noncompany_nav_usd": "0",
+    "derivative_company_exposure_usd": "0",
+    "mapped_company_usd": "700.0",
+    "unidentified_published_stock_usd": "0.0",
+    "outside_published_stock_basis_usd": "0",
+    "missing_source_usd": "0",
+    "legacy_unclassified_usd": "0",
+    "legacy_unverified_symbols": [],
+    "arithmetic_rounding_adjustment_usd": "0.0",
+    "unweighted_stock_symbols": [],
+    "estimated_identity_symbols": [],
+    "reported_nonstock_symbols": []
+  },
+  "target_coverage": {
+    "reviewed_noncompany_nav_usd": "0",
+    "derivative_company_exposure_usd": "0",
+    "mapped_company_usd": "700.00",
+    "unidentified_published_stock_usd": "0.00",
+    "outside_published_stock_basis_usd": "0.0",
+    "missing_source_usd": "0",
+    "legacy_unclassified_usd": "0",
+    "legacy_unverified_symbols": [],
+    "arithmetic_rounding_adjustment_usd": "0.00",
+    "unweighted_stock_symbols": [],
+    "estimated_identity_symbols": [],
+    "reported_nonstock_symbols": []
+  },
+  "unresolved_actual_usd": "0",
+  "unresolved_target_usd": "0",
+  "unresolved_symbols": [],
+  "complete_published_stock_coverage": true,
+  "complete_coverage": true
+}

@@ -144,7 +144,7 @@ conditional bounds are not statistical confidence intervals. Missing quantities
 remain absent/unassessed, never silently zero. Different scopes/evidence survive
 deduplication; output ordering is stable.
 
-`finplan rebalance-warnings --request /path/request.json` accepts an evaluation
+`finplan-rebalance` operation `rebalance_warnings` accepts an evaluation
 date, optional native projection or review, source facts, identity basis,
 analysis assumptions and external typed findings. Rust owns freshness comparisons
 and quantitative warning generation, reusing native accounting results. Python

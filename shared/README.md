@@ -21,9 +21,9 @@ tax or welfare formula. A saved Plan selection is revoked when household facts,
 choices, market inputs, or engine identities change, and no receipt authorizes
 order execution.
 
-The command-line tools are `finplan` (runtime identity, security classification,
-composition projection and review, rebalance warnings), `finplan-tax`,
-`finplan-rebalance`, `mf-broker-import` and `finplan-tpaw-preview tpaw-preview`
+The command-line tools are `finplan-tax`, `finplan-rebalance` (which also does
+security classification, composition projection and review, and rebalance
+warnings), `mf-broker-import` and `finplan-tpaw-preview tpaw-preview`
 for approximate strategy comparisons.
 
 Software, source inputs, writable state, and credentials have separate locations.
@@ -51,7 +51,7 @@ recommendations.
 MERRILLFRONT_MODE=demo CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 \
   cargo build --locked -p cli \
   --features market/synthetic-data \
-  --bin finplan --bin finplan-tax --bin finplan-tpaw-preview
+  --bin finplan-tax --bin finplan-tpaw-preview
 ```
 
 From the repository root of an approved clean export, run both components'
@@ -83,7 +83,7 @@ uv run --locked python tools/demo/create.py \
 ```
 
 Input creation writes `runtime.json` and prepares the demo for offline commands.
-Use `finplan --help` to list the available native commands. Keep the selected
+The programs read JSON on standard input; see `docs/interfaces.md`. Keep the selected
 inputs and executable stable until publication. Freeze the complete installation,
 including coordinator modules, resources, dependencies and executables, before
 rebuilding in parallel with a study. The demo uses invented observations.
@@ -112,7 +112,7 @@ explicit overrides, never from the binary's former build directory.
 Private market builds require external `MERRILLFRONT_LICENSED_GFD_DIR` and
 `MERRILLFRONT_MARKET_DATA_DIR`. Licensed data
 and resulting restricted build artifacts stay in the private environment.
-`finplan runtime-info` identifies the compiled data profile. Synthetic binaries
+Synthetic binaries
 refuse private mode.
 
 Development also uses independently authored disability termination observations.

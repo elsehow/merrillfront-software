@@ -76,9 +76,9 @@ class Context:
     @cached_property
     def binary(self):
         from ..runtime import location
-        path = location('MERRILLFRONT_BIN_DIR') / 'finplan'
+        path = location('MERRILLFRONT_BIN_DIR') / 'finplan-rebalance'
         if not path.is_file():
-            raise ValueError('MERRILLFRONT_BIN_DIR has no finplan executable')
+            raise ValueError('MERRILLFRONT_BIN_DIR has no finplan-rebalance executable')
         return path
 
     @cached_property
@@ -102,7 +102,7 @@ class Context:
                            for p in root.rglob('*.py')
                            if 'tests' not in p.relative_to(root).parts and not p.name.startswith('test_')})
 
-        receipt = dict(finplan=self.engine_id, finplan_tax=engine_revision(),
+        receipt = dict(finplan_rebalance=self.engine_id, finplan_tax=engine_revision(),
                        broker_import=file_digest(importer_path()),
                        optimizer={p.name: file_digest(p) for p in binaries()},
                        broker_planner=source_hash(broker / 'src/planner'),
@@ -121,8 +121,8 @@ class Context:
     @cached_property
     def security_classes(self):
         """Native asset classes for every tradable symbol; never a local guess."""
-        result = subprocess.run([str(self.binary), 'classify-securities', *self.tradable_symbols],
-                                capture_output=True, text=True, timeout=30)
+        payload = json.dumps(dict(operation='classify_securities', request=dict(symbols=self.tradable_symbols)))
+        result = subprocess.run([str(self.binary)], input=payload, capture_output=True, text=True, timeout=30)
         if result.returncode:
             raise ValueError('Native classification failed: ' + result.stderr.strip())
         classes = json.loads(result.stdout)

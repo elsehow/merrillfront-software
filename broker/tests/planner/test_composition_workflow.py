@@ -18,7 +18,7 @@ def case(tmp_path,monkeypatch):
     monkeypatch.setattr(socket.socket,'connect',forbidden)
     monkeypatch.setenv('MERRILLFRONT_MODE','demo')
     with clock.freeze(DAY):
-        inputs=fixture(tmp_path/'store',Path(os.environ['MERRILLFRONT_BIN_DIR'])/'finplan')
+        inputs=fixture(tmp_path/'store',Path(os.environ['MERRILLFRONT_BIN_DIR'])/'finplan-rebalance')
         yield inputs
 
 

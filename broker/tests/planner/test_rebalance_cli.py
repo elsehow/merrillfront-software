@@ -347,7 +347,7 @@ def test_full_path_reaches_a_replayable_proposal(world):
     assert Path(proposal['directory']).name == f'{DAY}-{proposal["run_id"]}'
     configuration = json.loads((Path(proposal['directory']) / 'configuration.json').read_text())
     assert configuration['tax_confirmation']['subject'] == 'tax' and configuration['policy']['eligible_funds']
-    assert proposal['software']['finplan'] == proposal['inputs']['engine']
+    assert proposal['software']['finplan_rebalance'] == proposal['inputs']['engine']
     assert proposal['software']['broker_planner'] and proposal['software']['finplan_tax']
     assert proposal['stats']['transaction_cost'] >= 0
     # A proposal is never order authority: the existing export gates are carried, not waived.

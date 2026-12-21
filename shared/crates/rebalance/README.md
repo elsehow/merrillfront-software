@@ -2,7 +2,9 @@
 
 The broker passes policy, lots, quotes and reference data to
 `finplan-rebalance` over standard input. Each request contains an
-`operation` (`propose` or `review`) and a
+`operation` (`propose`, `review`, `rebalancing_rule`, or one of the composition
+operations `composition_project`, `composition_optimizer`, `composition_review`,
+`rebalance_warnings`, `classify_securities`) and a
 `request` object.
 
 ## Rule
