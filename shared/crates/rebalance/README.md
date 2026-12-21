@@ -93,10 +93,12 @@ state, and `rule::propose` decides on it as on any other.
 
 Such a household sells each sleeve's lots closest to their cost first. The
 basket says, for stock and for bonds, whether a walk over the offered lots
-reached their end while it still looked for a lot to sell (`exhausted`); a lot
-with no whole share, or held back by the gate, is passed over. A caller that
-offers only the lots nearest their cost learns from it when lots it did not
-offer could have been sold.
+reached their end while it still looked for a lot to sell (`exhausted`), in the
+basket or in a basket the gate refused before it; a lot with no whole share,
+or held back by the gate, is passed over. `rule::propose_held` also names every
+lot a refused basket sold (`HeldByGate::sold_in_rounds`). A caller that offers
+only the lots nearest their cost learns from the two when lots it did not offer
+could have been sold.
 
 - The section's settings in dollars (`min_cash_reserve`, `min_order_usd`,
   `fees.min_commission` and `fees.commission_per_share`) are multiplied by the

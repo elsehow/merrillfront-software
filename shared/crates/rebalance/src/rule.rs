@@ -398,7 +398,8 @@ pub struct Basket {
     /// once: none of them is bought.
     pub barred: Vec<Barred>,
     /// Whether a walk over the offered lots of stock, and of bonds, reached
-    /// their end while it still looked for a lot to sell.
+    /// their end while it still looked for a lot to sell, in this basket or
+    /// in a basket the gate refused before it.
     pub exhausted: Exhausted,
 }
 
@@ -1659,11 +1660,22 @@ pub fn propose(request: Request) -> Result<Basket, String> {
 /// The offered lots the wash-sale gate held back, by the caller's reference:
 /// those whose sale alone at the marks it refuses, held back before any step,
 /// and those whose sale in a finished basket it refused, after which the
-/// basket was chosen again without them.
+/// basket was chosen again without them; and every lot a basket the gate
+/// refused sold.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct HeldByGate {
     pub at_marks: BTreeSet<usize>,
     pub in_rounds: BTreeSet<usize>,
+    pub sold_in_rounds: BTreeSet<usize>,
+}
+
+/// A finished basket the loss check refused: the lots whose sales it refused,
+/// every lot the basket sold, and whether its walks ran out.
+#[derive(Debug)]
+pub(crate) struct Refused {
+    pub(crate) lots: Vec<usize>,
+    pub(crate) sold: Vec<usize>,
+    pub(crate) exhausted: Exhausted,
 }
 
 /// `propose`'s basket, and the offered lots the gate held back.
@@ -1687,8 +1699,9 @@ fn decide_held(mut request: Request) -> Result<(Basket, HeldByGate), String> {
     let (plan, screen, barred) = gated(&request)?;
     let mut held = HeldByGate {
         at_marks: screen.held_back(&request),
-        in_rounds: BTreeSet::new(),
+        ..HeldByGate::default()
     };
+    let mut ran_out = Exhausted::default();
     request.lots.retain(|lot| !held.at_marks.contains(&lot.lot));
     // A lot whose sale in the finished basket the loss check refuses is held
     // back too, and the basket is chosen again without it. Each round holds
@@ -1699,8 +1712,17 @@ fn decide_held(mut request: Request) -> Result<(Basket, HeldByGate), String> {
             .lots
             .retain(|lot| !held.in_rounds.contains(&lot.lot));
         match choose(&request, &plan, &screen, &barred)? {
-            Ok(basket) => return Ok((basket, held)),
-            Err(refused) => held.in_rounds.extend(refused),
+            Ok(mut basket) => {
+                basket.exhausted.stock |= ran_out.stock;
+                basket.exhausted.bonds |= ran_out.bonds;
+                return Ok((basket, held));
+            }
+            Err(refused) => {
+                held.in_rounds.extend(refused.lots);
+                held.sold_in_rounds.extend(refused.sold);
+                ran_out.stock |= refused.exhausted.stock;
+                ran_out.bonds |= refused.exhausted.bonds;
+            }
         }
     }
 }
@@ -1749,7 +1771,7 @@ fn choose(
     plan: &ShelteredPlan,
     screen: &Screen,
     barred: &[Barred],
-) -> Result<Result<Basket, Vec<usize>>, String> {
+) -> Result<Result<Basket, Refused>, String> {
     let (household, stock, stock_held) = totals(&request.projection);
     require(household > Decimal::ZERO, "the household holds nothing")?;
     let buy_symbol = Symbol::new(request.rebalancing_rule.stock_fund.as_str());
@@ -2246,7 +2268,14 @@ fn choose(
     }
     let refused = screen.refused_sales(request, &sells, &sale_book.rows, &buys)?;
     if !refused.is_empty() {
-        return Ok(Err(refused));
+        return Ok(Err(Refused {
+            lots: refused,
+            sold: sells.iter().map(|sale| sale.lot).collect(),
+            exhausted: Exhausted {
+                stock: run.ran_out,
+                bonds: bonds_ran_out,
+            },
+        }));
     }
     screen.purchases_pass(request, &buys)?;
     // The cash at the close, at the limit prices: the cash after the sales

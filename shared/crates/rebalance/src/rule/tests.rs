@@ -1511,6 +1511,7 @@ fn a_lot_the_finished_basket_check_refuses_is_held_back_as_if_it_were_not_offere
         let Ok(Err(refused)) = choose(&request, &plan, &screen, &barred) else {
             continue;
         };
+        let refused = refused.lots;
         rounds += 1;
         let whole = propose(serde_json::from_value(value.clone()).unwrap());
         let without = propose(serde_json::from_value(not_offered(&value, &refused)).unwrap());

@@ -840,11 +840,12 @@ fn walk_key(lot: &Lot) -> Decimal {
 #[test]
 fn a_window_whose_walks_did_not_run_out_answers_as_every_lot_would() {
     // Offer only the lots of one sleeve closest to their cost, stating the
-    // others as acquisitions. When no walk over that sleeve ran out, no lot
-    // was refused in a finished basket, and every lot sold is closer to its
-    // cost than any lot not offered, the basket is the one every lot gives.
+    // others as acquisitions. When no walk over that sleeve ran out, in the
+    // basket or a basket the gate refused before it, and every lot sold, by
+    // either, is closer to its cost than any lot not offered, the basket is
+    // the one every lot gives.
     let mut rng = Rng(151);
-    let (mut stood, mut ran_out, mut sold_inside) = (0, 0, 0);
+    let (mut stood, mut ran_out, mut sold_inside, mut in_rounds) = (0, 0, 0, 0);
     for case in 0..1_500 {
         let seed = rng.0;
         let full = propose_held(Request::single_company(facts(&mut rng, 60)).unwrap());
@@ -901,12 +902,15 @@ fn a_window_whose_walks_did_not_run_out_answers_as_every_lot_would() {
                 let inside = basket
                     .sells
                     .iter()
-                    .filter(|sale| bonds.contains(&sale.lot) == bond)
-                    .all(|sale| keyed[&sale.lot] < edge);
+                    .map(|sale| sale.lot)
+                    .chain(held.sold_in_rounds.iter().copied())
+                    .filter(|lot| bonds.contains(lot) == bond)
+                    .all(|lot| keyed[&lot] < edge);
                 if exhausted {
                     ran_out += 1;
-                } else if inside && held.in_rounds.is_empty() {
+                } else if inside {
                     stood += 1;
+                    in_rounds += usize::from(!held.in_rounds.is_empty());
                     sold_inside += usize::from(
                         basket
                             .sells
@@ -918,9 +922,13 @@ fn a_window_whose_walks_did_not_run_out_answers_as_every_lot_would() {
             }
         }
     }
-    println!("{stood} windows stood, {sold_inside} of them selling, {ran_out} ran out");
+    let said = format!(
+        "{stood} windows stood, {sold_inside} of them selling, {in_rounds} after rounds, \
+         {ran_out} ran out"
+    );
+    println!("{said}");
     assert!(
-        stood > 1_000 && sold_inside > 100 && ran_out > 300,
-        "{stood} windows stood, {sold_inside} of them selling, {ran_out} ran out"
+        stood > 1_000 && sold_inside > 100 && in_rounds > 10 && ran_out > 300,
+        "{said}"
     );
 }
