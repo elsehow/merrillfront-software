@@ -282,4 +282,38 @@ theorem pay_cash_slice (X : Fin N) (sleeve : Fin 2 → Sec)
     rw [owed_sum next first.2.2.2, hov, hU]
   · exact List.prefix_refl _
 
+/-- Two lists that name the same accounts, filtered by flags that agree on them, still name the
+same accounts. -/
+theorem filter_listed (skip : Fin N → Bool) (pretax : List Bool) :
+    ∀ (l : List (Fin N)) (o : List Usize), l.map Fin.val = o.map (·.val) →
+      (∀ j ∈ l, skip j = pretax[j.val]!) →
+      (l.filter (fun j => !skip j)).map Fin.val = (o.filter (fun a => !pretax[a.val]!)).map (·.val)
+  | [], [], _, _ => rfl
+  | [], _ :: _, h, _ => by simp at h
+  | _ :: _, [], h, _ => by simp at h
+  | j :: l, x :: o, h, hs => by
+    simp only [List.map_cons, List.cons.injEq] at h
+    obtain ⟨hj, hl⟩ := h
+    have ih := filter_listed skip pretax l o hl (fun k hk => hs k (List.mem_cons_of_mem _ hk))
+    have hsj : skip j = pretax[x.val]! := by rw [hs j List.mem_cons_self, hj]
+    rw [List.filter_cons, List.filter_cons, hsj]
+    by_cases hp : pretax[x.val]! = true
+    · simp only [hp, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      exact ih
+    · simp only [Bool.not_eq_true] at hp
+      simp only [hp, Bool.not_false, ↓reduceIte, List.map_cons]
+      rw [ih, hj]
+
+omit [DecidableEq J] in
+/-- **The specification pays from the ledger's order without its pretax accounts** (`hlink` of
+`pay_cash_slice`), when the action's funding order is the ledger's order of payment (`listed`), as the
+shell builds it, and the household's plans among its accounts are the ledger's pretax accounts
+(`plans_pretax`): the step skips the plans (`Household.funding`), `pay_cash` the pretax accounts. -/
+theorem payOrder_of_funding {Status Item Carry : Type} (h : Household J P (Fin N) Sec W Status Item Carry)
+    (plans : Plans J W) (funding : FundingOrder (Fin N)) (order : alloc.vec.Vec Usize)
+    (pretax : alloc.vec.Vec Bool) (listed : funding.accounts.map Fin.val = order.val.map (·.val))
+    (plans_pretax : ∀ j ∈ funding.accounts, h.isPlan plans j = pretax.val[j.val]!) :
+    (h.funding plans funding).accounts.map Fin.val = payOrder order.val pretax.val :=
+  filter_listed (h.isPlan plans) pretax.val funding.accounts order.val listed plans_pretax
+
 end Merrillfront.Simulator.Ledger.TiePayCash

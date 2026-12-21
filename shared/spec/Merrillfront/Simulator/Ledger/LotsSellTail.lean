@@ -80,7 +80,7 @@ theorem sell_eq {T : Type} (TermsInst : books.lots.Terms T) (index : books.lots.
           (books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt saleBook poolBook TermsInst)
           books.U64.Insts.BooksLotsProceeds records (alloc.vec.Vec.deref index.lots)
           (alloc.vec.Vec.len index.lots) asked full quote
-          { pools := index.pools, totals := index.totals, fx, terms, gains, rows }
+          { pools := index.pools, totals := index.totals, fx, terms, gains, rows, lost := false }
       sellTail index asked held quote full left records1 active1 effects) := by
   unfold books.lots.sell sellTail
   rfl

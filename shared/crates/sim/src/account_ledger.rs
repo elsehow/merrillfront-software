@@ -17,30 +17,19 @@
 //! except the units sold to raise a given amount, which round up. The integer
 //! postings are in [`books::postings`] and the year's figures in
 //! [`books::year`], neither with floating point; both are modules of the proved
-//! crate `books`, translated in the build, and no theorem is proved about them
-//! yet. This file converts the market's
+//! crate `books`, translated in the build. This file converts the market's
 //! floating-point figures (prices, the price level, the exchange level) and the
-//! callers' real dollars to integers once per phase, makes the policy
-//! decisions (the rebalance band is decided in floating point), and computes
-//! the real-dollar views a caller reads. The key that orders lots for sale is
-//! a floating-point cost per unit; lots of equal cost are ordered by its
-//! rounding noise.
+//! callers' real dollars to integers once per phase, and computes the
+//! real-dollar views a caller reads.
 //!
-//! A sale is one trade: its cash is the worth of the units sold, rounded once,
-//! and the worth of the taxable lots is that of all the units held. The cash
-//! is divided among the lots sold, in order: each is paid what the units sold
-//! through it are worth less what those sold before it were, so the proceeds
-//! the lots report for tax add up to the cash.
-//!
-//! Spending draws accounts in the declared order, cash before bonds before
-//! stocks. A taxable sale takes the lot with the highest US cost of a share
-//! first: the price it was bought at, or stepped up to at a death, or for a
-//! lot held at the start its cost divided by its units, rounded to 1e-8 of a
-//! cent. At an equal cost it takes the lot acquired later, then the one
-//! entered later. No floating point; no Lean statement of the rule exists
-//! yet. The sale realizes a US
-//! specific-lot gain and a Canadian pooled-cost gain through
-//! [`books::Books::sell`]. Costs stay nominal while the views are
+//! Each month the household's one rebalancing rule decides what to sell, buy,
+//! exchange and withdraw, and the proved ledger carries it out (see
+//! [`order`]). A taxable sale is of the lots the rule lists, each lot a sale
+//! of its own paid what its units are worth at the quote, rounded once; it
+//! realizes a US specific-lot gain and a Canadian pooled-cost gain. Payments
+//! are made from cash alone, in the section's cash order, pretax accounts
+//! skipped: the bill, then essential, flexible and extra spending. Costs stay
+//! nominal while the views are
 //! real, so gains include inflation. Each December the US federal schedule and
 //! the Canadian federal and British Columbia schedules assess the year's gains
 //! above that year's payouts and wages, net of the carried losses, through
@@ -52,7 +41,8 @@
 //! governmental plan owners given at opening.
 //! Only the taxable account's payouts enter the annual return.
 //!
-//! Unsupported: US state tax, another province, wash sales, minimum-tax
+//! Unsupported: US state tax, another province, a wash sale's disallowed loss
+//! (the rule's gate holds such a sale back), minimum-tax
 //! recovery, more than one taxable account and a change of tax residence.
 //! Every rate, yield and ordering is an
 //! explicit input; nothing here describes a particular household.
@@ -79,16 +69,17 @@ type SaleRows = [Vec<tax::engine::Sale>; 2];
 
 mod holdings;
 mod income;
-// Read by the month's order at the switch; until then only by its tests.
 #[cfg(test)]
 mod oracle;
+mod order;
 mod owners;
-#[cfg_attr(not(test), allow(dead_code))]
 mod rule_facts;
 mod wages;
 pub(crate) use books::postings::RATE;
 pub use income::{IncomeTax, PriorIncome};
+pub use order::{RuleMonth, RuleTally};
 pub use owners::{FirstDeath, OwnerOpening};
+pub use rebalance::policy::RebalancingRule;
 pub use wages::Wages;
 
 type Shares = [f64; 2];
@@ -223,16 +214,18 @@ pub struct Opening {
     /// First modeled month. Reviews and tax years follow the calendar.
     pub start: YearMonth,
     pub accounts: Vec<Treatment>,
-    /// Accounts drawn for spending, first to last. Each account once.
-    pub spending_order: Vec<usize>,
-    /// Accounts that exchange bonds for stocks when stocks are below the band.
-    pub buy_stock_order: Vec<usize>,
-    /// Accounts that exchange stocks for bonds when stocks are above the band.
-    pub sell_stock_order: Vec<usize>,
+    /// Each account's name, as the rebalancing rule's orders name it: each
+    /// its own, the taxable account's [`rebalance::policy::TAXABLE`].
+    pub account_names: Vec<String>,
+    /// The stock fund and the bond fund each sheltered account holds, two
+    /// different securities; none for the taxable account, whose lots are
+    /// each of the security its Canadian pool names.
+    pub account_funds: Vec<Option<[String; 2]>>,
+    /// The synthetic shares of the stock and of the bond sleeve in one share
+    /// as the rule counts it, so that a rule share is priced like a real
+    /// fund's: a whole number of the form 2^a 5^b.
+    pub rule_share_usd: [u32; 2],
     pub positions: Vec<Position>,
-    /// Canadian pools that receive later taxable purchases.
-    pub stock_purchase_pool: String,
-    pub bond_purchase_pool: String,
     /// Nominal US dollars.
     pub us_short_term_loss_carryforward: f64,
     pub us_long_term_loss_carryforward: f64,
@@ -256,15 +249,12 @@ pub struct Opening {
     pub working_months: usize,
 }
 
-/// Rates, yields and trading rules. All annual rates are decimal fractions.
+/// Rates, yields and the household's rebalancing rule. All annual rates are
+/// decimal fractions.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {
     pub pretax_withdrawal_tax_rate: f64,
-    /// Cost of a taxable purchase or sale, as a fraction of its value.
-    pub trade_cost_rate: f64,
-    /// Real cash kept in the taxable account at each review.
-    pub cash_floor: f64,
     /// Every sale is taxed: `false` is refused at opening. Requests carry it.
     #[serde(default = "yes")]
     pub tax_realized_gains: bool,
@@ -274,12 +264,12 @@ pub struct Rules {
     /// Nominal annual interest on cash.
     pub cash_interest: f64,
     pub inflation: f64,
-    /// Stocks further than this from the target trigger a trade at a review.
-    pub band: f64,
-    /// A triggered trade stops this far from the target.
-    pub band_inside: f64,
-    /// Calendar months, 1 to 12, in which the allocation is reviewed.
-    pub review_months: Vec<u32>,
+    /// The policy's rebalancing rule section, as stated: the month's order
+    /// is the rule's basket, its review months are the ledger's, its cash
+    /// order is the order the month's payment takes cash in, and its stock
+    /// and bond funds are the Canadian pools taxable purchases join. Its
+    /// dollar settings are in the dollars of the opening.
+    pub rebalancing_rule: RebalancingRule,
 }
 
 fn yes() -> bool {
@@ -301,16 +291,17 @@ pub struct Ledger {
     start: YearMonth,
     treatments: Vec<Treatment>,
     taxable: usize,
-    spending_order: Vec<usize>,
-    buy_stock_order: Vec<usize>,
-    sell_stock_order: Vec<usize>,
+    /// The accounts the month's payment takes cash from, first to last: the
+    /// section's cash order by account name.
+    cash_order: Vec<usize>,
+    /// What the household states of its accounts to the rule.
+    stated: rule_facts::Stated,
     rules: Rules,
     monthly_inflation: f64,
     /// The rules' rates as the integers the postings use, worked out once at
-    /// opening: the withholding on a pretax withdrawal, the cost of a trade,
-    /// and a month's inflation, cash interest and payouts.
+    /// opening: the withholding on a pretax withdrawal, and a month's
+    /// inflation, cash interest and payouts.
     withholding: u64,
-    trade_cost: u64,
     month_rates: Rates,
     review: [bool; 12],
     /// Each filer's date of birth, in filer order.
@@ -327,7 +318,6 @@ pub struct Ledger {
     state: State,
     books: [Holdings; 2],
     /// The name of each Canadian pool, by the index the books give it.
-    #[cfg_attr(not(test), allow(dead_code))]
     pool_names: Vec<String>,
     /// The last day, as `day` counts it, on which each account bought each of
     /// its stock and bond sleeves: a rise in its share units after a trade.
@@ -345,7 +335,12 @@ pub struct Ledger {
     /// Sum of signed annual settlements, before funding from the accounts.
     pub tax_settlements: f64,
     pub pretax_withdrawal_tax: f64,
+    /// The rule's fees, paid from the taxable account's cash as each order
+    /// is carried out.
     pub trading_costs: f64,
+    /// What this month's order did, and the totals since the opening.
+    pub rule_month: RuleMonth,
+    pub rule: RuleTally,
 }
 
 impl Ledger {
@@ -375,36 +370,24 @@ impl Ledger {
                 }
             }
         }
-        let mut spent = opening.spending_order.clone();
-        spent.sort_unstable();
-        if spent != (0..n).collect::<Vec<_>>() {
-            return Err("the spending order must name every account once".into());
-        }
-        let ordered = |order: &[usize]| {
-            let mut seen = order.to_vec();
-            seen.sort_unstable();
-            seen.dedup();
-            seen.len() == order.len() && order.iter().all(|&a| a < n)
-        };
-        if !ordered(&opening.buy_stock_order) || !ordered(&opening.sell_stock_order) {
-            return Err("an exchange order names an unknown or repeated account".into());
-        }
         let rate = |x: f64| x.is_finite() && (0.0..1.).contains(&x);
         if !(rate(rules.pretax_withdrawal_tax_rate)
-            && rate(rules.trade_cost_rate)
             && rate(rules.stock_payout_yield)
             && rate(rules.bond_payout_yield)
             && rate(rules.cash_interest)
-            && rate(rules.inflation)
-            && rules.cash_floor.is_finite()
-            && rules.cash_floor >= 0.
-            && rules.band.is_finite()
-            && rules.band_inside.is_finite()
-            && rules.band_inside >= 0.
-            && rules.band_inside <= rules.band)
+            && rate(rules.inflation))
         {
-            return Err("invalid ledger rate, yield, cash floor or band".into());
+            return Err("invalid ledger rate or yield".into());
         }
+        let section = rules.rebalancing_rule.clone().validated()?;
+        let withholding = rate_of(rules.pretax_withdrawal_tax_rate);
+        if withholding > order::MOST_WITHHELD {
+            return Err(format!(
+                "the pretax withholding rate {} is above what the rule can withdraw at",
+                rules.pretax_withdrawal_tax_rate
+            ));
+        }
+        let cash_order = rule_facts::accounts_named(opening, taxable, &section)?;
         if !rules.tax_realized_gains {
             return Err("every realized gain is taxed: `tax_realized_gains` must be true".into());
         }
@@ -421,10 +404,7 @@ impl Ledger {
             ));
         }
         let mut review = [false; 12];
-        for &month in &rules.review_months {
-            if !(1..=12).contains(&month) {
-                return Err("review months run from 1 to 12".into());
-            }
+        for &month in &section.review_months {
             review[month as usize - 1] = true;
         }
         let money = |x: f64| x.is_finite() && x >= 0.;
@@ -444,23 +424,18 @@ impl Ledger {
             .positions
             .iter()
             .filter_map(|p| p.pool.as_ref())
-            .chain([&opening.stock_purchase_pool, &opening.bond_purchase_pool])
+            .chain([&section.stock_fund, &section.bond_fund])
             .collect();
         let pools: BTreeMap<&String, usize> = names.into_iter().zip(0..).collect();
-        if opening.stock_purchase_pool == opening.bond_purchase_pool {
-            return Err("a Canadian pool cannot span the stock and bond sleeves".into());
-        }
+        // The section refuses one fund for both, so the purchase pools differ.
         let mut pool_sleeves = vec![None; pools.len()];
-        pool_sleeves[pools[&opening.stock_purchase_pool]] = Some(STOCK);
-        pool_sleeves[pools[&opening.bond_purchase_pool]] = Some(BOND);
+        pool_sleeves[pools[&section.stock_fund]] = Some(STOCK);
+        pool_sleeves[pools[&section.bond_fund]] = Some(BOND);
         let book = |purchase: &String| {
             Holdings::new(pools.len(), pools[purchase], &owners.shares)
                 .ok_or("the owners' shares of the taxable holdings are not weights")
         };
-        let mut books = [
-            book(&opening.stock_purchase_pool)?,
-            book(&opening.bond_purchase_pool)?,
-        ];
+        let mut books = [book(&section.stock_fund)?, book(&section.bond_fund)?];
         let mut balances = vec![[0.; 3]; n];
         for (i, p) in opening.positions.iter().enumerate() {
             if p.account >= n || !p.value.is_finite() {
@@ -522,17 +497,25 @@ impl Ledger {
             to_cents(opening.canadian_net_capital_loss),
         ];
         let monthly_inflation = (1. + rules.inflation).powf(1. / 12.);
+        let stated = rule_facts::Stated::new(
+            &opening.accounts,
+            taxable,
+            opening.account_names.clone(),
+            opening.account_funds.clone(),
+            opening.rule_share_usd,
+        )?;
         Ok(Self {
             start: opening.start,
             treatments: opening.accounts.clone(),
             taxable,
-            spending_order: opening.spending_order.clone(),
-            buy_stock_order: opening.buy_stock_order.clone(),
-            sell_stock_order: opening.sell_stock_order.clone(),
-            rules: rules.clone(),
+            cash_order,
+            stated,
+            rules: Rules {
+                rebalancing_rule: section.clone(),
+                ..rules.clone()
+            },
             monthly_inflation,
-            withholding: rate_of(rules.pretax_withdrawal_tax_rate),
-            trade_cost: rate_of(rules.trade_cost_rate),
+            withholding,
             month_rates: Rates {
                 inflation: rate_of(monthly_inflation),
                 interest: rate_of((1. + rules.cash_interest).powf(1. / 12.) - 1.),
@@ -579,6 +562,8 @@ impl Ledger {
             tax_settlements: 0.,
             pretax_withdrawal_tax: 0.,
             trading_costs: 0.,
+            rule_month: RuleMonth::default(),
+            rule: RuleTally::default(),
         })
     }
 
@@ -654,7 +639,7 @@ impl Ledger {
         [sleeve(STOCK), sleeve(BOND), self.real(account.cash as i64)]
     }
 
-    /// Assessed tax and trading costs not yet paid, in real dollars.
+    /// Assessed tax not yet paid, in real dollars.
     pub(crate) fn pending(&self) -> f64 {
         self.real(self.state.cash.bill)
     }
@@ -780,55 +765,6 @@ impl Ledger {
         }
     }
 
-    /// Sweep spare cash into bonds, then trade toward `target` when stocks are
-    /// outside the band. `level` is the real value of the Canadian dollar
-    /// against the opening rate.
-    pub(crate) fn rebalance(
-        &mut self,
-        target: f64,
-        level: f64,
-        month: usize,
-    ) -> Result<(), String> {
-        let share = self.stock_share();
-        let band = portfolio::band::Band {
-            lower_trigger: target - self.rules.band,
-            lower_destination: target - self.rules.band_inside,
-            upper_destination: target + self.rules.band_inside,
-            upper_trigger: target + self.rules.band,
-        };
-        let desired = band.destination(share).unwrap_or(share);
-        // The size of the trade is a decision in real dollars; the postings
-        // see it once, in nominal cents.
-        let shift = self.nominal((desired - share) * self.total());
-        let floor = self.nominal(self.rules.cash_floor).max(0) as u64;
-        let quote = self.quotes();
-        let before = self.sheltered_units();
-        let mut lots = Taxable {
-            fx: rate_of(self.usd_per_cad * level),
-            date: self.date(month),
-            books: &mut self.books,
-            gains: &mut self.state.tallies.gains,
-            sales: &mut self.state.tallies.rows,
-        };
-        let fee = ledger::review(
-            &mut self.state.cash,
-            &mut self.state.who,
-            &mut lots,
-            self.taxable,
-            month,
-            quote,
-            floor,
-            shift,
-            &self.buy_stock_order,
-            &self.sell_stock_order,
-            self.trade_cost,
-        )
-        .map_err(refused)?;
-        self.trading_costs += self.real(fee as i64);
-        self.note_purchases(&before, month);
-        Ok(())
-    }
-
     /// Each account's stock and bond share units; the taxable account's are
     /// its lots, so its row is zero.
     fn sheltered_units(&self) -> Vec<[u64; 2]> {
@@ -862,16 +798,10 @@ impl Ledger {
         }
     }
 
-    /// Add what a payment withheld and the fee it paid to the float totals.
-    fn report_taken(&mut self, withheld: &[u64], fee: u64) {
-        for &cents in withheld {
-            self.pretax_withdrawal_tax += self.real(cents as i64);
-        }
-        self.trading_costs += self.real(fee as i64);
-    }
-
-    /// Take `net_need` real dollars from the accounts. Returns what they could
-    /// not supply.
+    /// Take `net_need` real dollars from the accounts in the cash order, cash
+    /// before bonds before stocks, by the proved crate's old draw at no
+    /// trading cost. Returns what they could not supply. Only the tests of a
+    /// taxable sale's gains and tax use it, until the old draw is deleted.
     #[cfg(test)]
     fn cashflow(&mut self, net_need: f64, level: f64, month: usize) -> Result<f64, String> {
         let need = self.nominal(net_need) as i128;
@@ -892,64 +822,50 @@ impl Ledger {
             self.taxable,
             month,
             need,
-            &self.spending_order,
+            &self.cash_order,
             &self.pretax,
             self.withholding,
             quote,
             deflator,
             &people,
-            self.trade_cost,
+            0,
         )
         .map_err(Self::failed)?;
-        self.report_taken(&taken.withheld, taken.fee);
+        for &cents in &taken.withheld {
+            self.pretax_withdrawal_tax += self.real(cents as i64);
+        }
         Ok(self.real(taken.unfunded as i64))
     }
 
-    /// Settle the tax and costs already assessed, then pay this month's
-    /// spending in priority order from income and the accounts.
+    /// Settle the tax already assessed, then pay this month's spending in
+    /// priority order from income and the cash of the accounts in the cash
+    /// order, the pretax ones skipped. Nothing is sold.
     pub(crate) fn pay(
         &mut self,
         month: usize,
-        level: f64,
         income: f64,
         essential: f64,
         flexible: f64,
         extra: f64,
     ) -> Result<Paid, String> {
-        let quote = self.quotes();
         let cents = |real: f64| self.nominal(real).max(0) as u64;
         let asked = [cents(essential), cents(flexible), cents(extra)];
         let income_cents = self.nominal(income);
-        let deflator = self.level();
-        let people = self.withdrawal_people();
-        let mut lots = Taxable {
-            fx: rate_of(self.usd_per_cad * level),
-            date: self.date(month),
-            books: &mut self.books,
-            gains: &mut self.state.tallies.gains,
-            sales: &mut self.state.tallies.rows,
-        };
-        let paid = ledger::pay(
+        let paid = ledger::pay_cash(
             &mut self.state.cash,
             &mut self.state.who,
-            &mut self.state.annual,
-            &mut lots,
             self.taxable,
             month,
             income_cents,
             asked,
-            &self.spending_order,
+            &self.cash_order,
             &self.pretax,
-            self.withholding,
-            quote,
-            deflator,
-            &people,
-            self.trade_cost,
         )
-        .map_err(Self::failed)?;
-        // A refused payment discards the ledger, so its float totals are only
-        // read after a payment that went through.
-        self.report_taken(&paid.withheld, paid.fee);
+        .map_err(refused)?;
+        let unpaid =
+            (asked[0] - paid.essential) + (asked[1] - paid.flexible) + (asked[2] - paid.extra);
+        self.rule_month.unpaid = unpaid;
+        self.rule.unpaid = self.rule.unpaid.saturating_add(unpaid);
         let real = |cents: u64| self.real(cents as i64);
         // A payment made in full is reported as the amount asked, not as its
         // cents converted back, which can lie half a cent either side of it and
@@ -1234,19 +1150,37 @@ mod tests {
     mod rule_facts;
     mod scheduled;
 
+    /// An invented section: 60 percent stock, traded below 57 percent to 59
+    /// and above 63 percent to 61, reviewed in January and July, with no fees
+    /// and no reserve. The plan exchanges first, then the Roth when selling
+    /// stock; cash comes from the taxable account, then the plan, then the Roth.
+    fn section() -> RebalancingRule {
+        serde_json::from_value(serde_json::json!({
+            "schema_version": 1, "target": "0.6",
+            "band": {"lower_trigger": "0.57", "lower_destination": "0.59",
+                     "upper_destination": "0.61", "upper_trigger": "0.63"},
+            "review_months": [1, 7], "min_cash_reserve": "0",
+            "stock_fund": "STOCKS", "bond_fund": "BONDS",
+            "fees": {"commission_per_share": "0", "min_commission": "0",
+                     "spread_rate": "0", "limit_buffer": "0"},
+            "max_gain_per_excess": "0.3", "min_excess_share": "0.2",
+            "trading_cost": "0", "min_order_usd": "0", "invest_cash": false,
+            "sheltered": {"buy_stock_order": ["plan"], "sell_stock_order": ["plan", "roth"]},
+            "cash_order": ["taxable", "plan", "roth"],
+            "replacements": {}
+        }))
+        .unwrap()
+    }
+
     fn rules() -> Rules {
         Rules {
             pretax_withdrawal_tax_rate: 0.25,
-            trade_cost_rate: 0.,
-            cash_floor: 0.,
             tax_realized_gains: true,
             stock_payout_yield: 0.,
             bond_payout_yield: 0.,
             cash_interest: 0.,
             inflation: 0.,
-            band: 0.02,
-            band_inside: 0.01,
-            review_months: vec![1, 7],
+            rebalancing_rule: section(),
         }
     }
 
@@ -1285,12 +1219,14 @@ mod tests {
         Opening {
             start: YearMonth::new(2030, 1).unwrap(),
             accounts: vec![Treatment::Taxable, Treatment::Pretax, Treatment::Roth],
-            spending_order: vec![0, 1, 2],
-            buy_stock_order: vec![1, 0],
-            sell_stock_order: vec![1, 2, 0],
+            account_names: ["taxable", "plan", "roth"].map(String::from).to_vec(),
+            account_funds: vec![
+                None,
+                Some(["PLAN-STOCK".into(), "PLAN-BOND".into()]),
+                Some(["ROTH-STOCK".into(), "ROTH-BOND".into()]),
+            ],
+            rule_share_usd: [1, 1],
             positions,
-            stock_purchase_pool: "STOCKS".into(),
-            bond_purchase_pool: "BONDS".into(),
             us_short_term_loss_carryforward: 0.,
             us_long_term_loss_carryforward: 0.,
             canadian_net_capital_loss: 0.,
@@ -1431,10 +1367,19 @@ mod tests {
             income_tax: Some([IncomeTax::default(); 2]),
             wages: Some([Wages::default(); 2]),
             income,
+            expected_income: income,
             essential,
             flexible,
             extra,
         }
+    }
+
+    /// The month's order for `spending` (essential, flexible, extra) less
+    /// the `income` expected, at the stock share the book holds.
+    fn raise(l: &mut Ledger, month: usize, spending: [f64; 3], income: f64) {
+        let share = l.stock_share();
+        l.trade(month, 1., share, spending, income).unwrap();
+        assert!(l.rule_month.refusal.is_none(), "{:?}", l.rule_month);
     }
 
     /// Continue a ledger as a path that already ran the months before `month`.
@@ -1447,11 +1392,20 @@ mod tests {
 
     #[test]
     fn reviews_refuse_unrepresentable_trades_before_reporting_a_balance() {
-        for (price, cash) in [(0.0000005, 100_000.), (150_000_000., 0.70)] {
-            let mut l = ledger(vec![held(0, Asset::Cash, cash)]);
+        let mut investing = rules();
+        investing.rebalancing_rule.invest_cash = true;
+        // Cash for more bond units than the books can count is refused; cash
+        // short of one share buys nothing.
+        for (price, cash, refused) in [(0.0000005, 100_000., true), (150_000_000., 0.70, false)] {
+            let mut l = household(&opening(vec![held(0, Asset::Cash, cash)]), &investing).unwrap();
             l.price[BOND] = price;
-            let error = crate::runner::accounts::review(&mut l, 0, 1., 0.).unwrap_err();
-            assert!(error.contains("quantity"));
+            crate::runner::accounts::review(&mut l, 0, 1., 0.).unwrap();
+            assert_eq!(
+                l.rule_month.refusal.is_some(),
+                refused,
+                "{:?}",
+                l.rule_month
+            );
             assert!(l.books[BOND].index.lots.is_empty());
         }
     }
@@ -1575,13 +1529,15 @@ mod tests {
         let mut o = opening(vec![stock, bond]);
         assert!(household(&o, &rules()).unwrap_err().contains("SHARED"));
 
+        // The section's bond fund is the pool taxable bond purchases join.
         o.positions.pop();
-        o.bond_purchase_pool = "SHARED".into();
-        assert!(household(&o, &rules()).unwrap_err().contains("SHARED"));
+        let mut shared = rules();
+        shared.rebalancing_rule.bond_fund = "SHARED".into();
+        assert!(household(&o, &shared).unwrap_err().contains("SHARED"));
 
         o.positions.clear();
-        o.stock_purchase_pool = o.bond_purchase_pool.clone();
-        assert!(household(&o, &rules()).is_err());
+        shared.rebalancing_rule.stock_fund = "SHARED".into();
+        assert!(household(&o, &shared).is_err());
     }
 
     #[test]
@@ -1600,9 +1556,11 @@ mod tests {
         // Both countries tax a gain of half a million well above 10% and below half.
         assert!(bill > 50_000. && bill < 250_000., "{bill}");
         assert_eq!(l.realized_gain_tax, bill);
-        // The next payment settles the bill before spending.
+        // The next month's order raises the bill and the spending, and its
+        // payment settles the bill before spending.
         let before = l.total();
-        let paid = l.pay(12, 1., 0., 10., 0., 0.).unwrap();
+        raise(&mut l, 12, [10., 0., 0.], 0.);
+        let paid = l.pay(12, 0., 10., 0., 0.).unwrap();
         assert_eq!((paid.essential, paid.unfunded), (10., 0.));
         assert!((before - l.total() - bill - 10.).abs() < 1e-6);
         assert_eq!(l.pending(), 0.);
@@ -1616,13 +1574,14 @@ mod tests {
         let mut o = opening(vec![lot(Asset::Stock, 700_000., 0., 0.)]);
         o.start = YearMonth::new(2030, 12).unwrap();
         let mut l = household(&o, &inflating).unwrap();
-        l.pay(0, 1., 0., 700_000., 0., 0.).unwrap();
+        raise(&mut l, 0, [700_000., 0., 0.], 0.);
+        l.pay(0, 0., 700_000., 0., 0.).unwrap();
         l.grow([0.; 2]);
         l.close_tax_year(0, 1., false);
         let bill = l.pending();
         assert!(bill > 1_000.);
 
-        let january = l.pay(1, 1., 0., 10., 0., 0.).unwrap();
+        let january = l.pay(1, 0., 10., 0., 0.).unwrap();
         assert_eq!(january.essential, 0.);
         assert_eq!(january.unfunded, bill);
         assert_eq!(l.pending(), bill);
@@ -1633,20 +1592,20 @@ mod tests {
         l.grow([0.; 2]);
         let old_due = bill / inflation;
         assert!((l.pending() - old_due - 100.).abs() < 1e-2);
-        let february = l.pay(2, 1., old_due / 2., 10., 0., 0.).unwrap();
+        let february = l.pay(2, old_due / 2., 10., 0., 0.).unwrap();
         assert_eq!(february.essential, 0.);
         assert!((february.unfunded - 100.).abs() < 1e-2);
         assert!((l.pending() - old_due / 2. - 100.).abs() < 1e-2);
-        assert!(l.pay(3, 1., 0., 10., 0., 0.).unwrap().unfunded.abs() < 1e-8);
+        assert!(l.pay(3, 0., 10., 0., 0.).unwrap().unfunded.abs() < 1e-8);
 
-        let april = l.pay(4, 1., l.pending() + 20., 10., 0., 0.).unwrap();
+        let april = l.pay(4, l.pending() + 20., 10., 0., 0.).unwrap();
         assert!((april.essential - 10.).abs() < 1e-2);
         assert_eq!(april.unfunded, 0.);
         assert_eq!(l.pending(), 0.);
         assert!((l.resources() - 10.).abs() < 1e-2);
 
         l.set_pending(-5.);
-        assert_eq!(l.pay(5, 1., 0., 0., 0., 0.).unwrap().unfunded, 0.);
+        assert_eq!(l.pay(5, 0., 0., 0., 0.).unwrap().unfunded, 0.);
         assert_eq!(l.overdue(), 0.);
         assert!((l.resources() - 15.).abs() < 1e-2);
     }
@@ -1666,7 +1625,8 @@ mod tests {
         let (essential, flexible, extra) = (2_000.37, 1_111.113, 333.3333);
         let (mut dust, mut off_by_cents) = ([0.; 3], 0);
         for month in 0..240 {
-            let paid = l.pay(month, 1., 0., essential, flexible, extra).unwrap();
+            raise(&mut l, month, [essential, flexible, extra], 0.);
+            let paid = l.pay(month, 0., essential, flexible, extra).unwrap();
             assert_eq!(
                 (paid.essential, paid.flexible, paid.extra, paid.unfunded),
                 (essential, flexible, extra, 0.)
@@ -1711,7 +1671,7 @@ mod tests {
         // Essential is funded; flexible only in part; extra not at all.
         let had = cents(l.available());
         let (essential, flexible, extra) = (1_000.123, 2_000.456, 50.5);
-        let paid = l.pay(30, 1., 0., essential, flexible, extra).unwrap();
+        let paid = l.pay(30, 0., essential, flexible, extra).unwrap();
         assert_eq!(paid.essential, essential);
         let part = had - cents(essential);
         assert!(part > 0 && part < cents(flexible));
@@ -1851,9 +1811,16 @@ mod tests {
         assert!((l.payouts()[0][0] - 1.).abs() < 1e-9);
     }
 
+    /// The month's order with no spending and no income, at the section's
+    /// target.
+    fn trade(l: &mut Ledger, month: usize, target: f64) {
+        l.trade(month, 1., target, [0.; 3], 0.).unwrap();
+    }
+
     #[test]
     fn a_review_trades_sheltered_accounts_before_the_taxable_lots() {
-        // 90% stocks against an 80% target: sell 9 points of 1,000 to reach 81%.
+        // 90% stocks against a 60% target: the plan, then the Roth, exchange
+        // toward 61%.
         let positions = vec![
             lot(Asset::Stock, 500., 100., 100.),
             held(1, Asset::Stock, 60.),
@@ -1862,50 +1829,117 @@ mod tests {
         ];
         let mut l = ledger(positions);
         assert!(l.reviews(0) && !l.reviews(1) && l.reviews(6));
-        l.rebalance(0.80, 1., 0).unwrap();
-        assert!((l.stock_share() - 0.81).abs() < 1e-12);
-        // Pretax first (60), then Roth (30); the appreciated taxable lot is untouched.
+        trade(&mut l, 0, 0.6);
+        assert!(l.rule_month.called && l.rule_month.refusal.is_none());
+        assert!((l.stock_share() - 0.61).abs() < 1e-4, "{}", l.stock_share());
         assert_eq!(l.balances()[1], [0., 60., 0.]);
-        assert!(
-            (l.balances()[2][STOCK] - 310.).abs() < 1e-9
-                && (l.balances()[2][BOND] - 30.).abs() < 1e-9
-        );
+        assert!(l.balances()[2][BOND] > 200.);
+        // The appreciated taxable lot is untouched.
         assert_eq!(l.balances()[0][STOCK], 500.);
         assert_eq!(l.gains(), [[0.; 3]; 2]);
-        // Inside the band nothing trades.
+        // Inside the band nothing trades, and a month that is not a review
+        // with nothing to raise does not ask the rule.
         let before = l.balances().clone();
-        l.rebalance(0.80, 1., 6).unwrap();
+        trade(&mut l, 6, 0.6);
         assert_eq!(l.balances(), before);
+        trade(&mut l, 7, 0.6);
+        assert!(!l.rule_month.called);
+        assert_eq!((l.rule.months, l.rule.calls, l.rule.idle), (3, 2, 1));
     }
 
     #[test]
-    fn a_review_sweeps_cash_above_the_floor_into_bonds() {
-        let mut kept = rules();
-        kept.cash_floor = 30.;
+    fn spare_cash_above_the_reserve_is_invested_when_the_section_says_so() {
+        let mut investing = rules();
+        investing.rebalancing_rule.invest_cash = true;
+        investing.rebalancing_rule.min_cash_reserve = rust_decimal::Decimal::from(30);
         let positions = vec![
             held(0, Asset::Cash, 100.),
             lot(Asset::Stock, 400., 400., 400.),
             held(1, Asset::Cash, 10.),
         ];
-        let mut l = household(&opening(positions), &kept).unwrap();
-        l.rebalance(0.80, 1., 0).unwrap();
-        assert_eq!(l.balances()[0][CASH], 30.);
-        assert_eq!(l.balances()[1], [0., 10., 0.]);
-        // The swept cash became a taxable bond purchase at today's price.
-        assert!((l.books[BOND].units() - 70.).abs() < 1e-9);
+        let mut l = household(&opening(positions), &investing).unwrap();
+        // Not a review: only the taxable account's spare cash is spent, in
+        // whole shares of the stock fund below the target, then of bonds.
+        trade(&mut l, 1, 0.6);
+        let cash = l.balances()[0][CASH];
+        assert!((30. ..31.).contains(&cash), "{cash}");
+        assert_eq!(l.balances()[1], [0., 0., 10.]);
+        // A review exchanges the plan's cash too.
+        trade(&mut l, 6, 0.6);
+        assert_eq!(l.balances()[1][CASH], 0.);
     }
 
     #[test]
-    fn trading_costs_fall_due_with_the_next_payment() {
+    fn the_fee_is_paid_from_cash_when_the_order_is_carried_out() {
         let mut costly = rules();
-        costly.trade_cost_rate = 0.01;
+        costly.rebalancing_rule.fees.spread_rate = rust_decimal::Decimal::new(3, 3);
+        costly.rebalancing_rule.fees.min_commission = rust_decimal::Decimal::new(17, 1);
         let mut l = household(
-            &opening(vec![lot(Asset::Stock, 1_000., 1_000., 1_000.)]),
+            &opening(vec![
+                lot(Asset::Stock, 1_000., 500., 500.),
+                held(0, Asset::Cash, 40.),
+            ]),
             &costly,
         )
         .unwrap();
-        l.cashflow(100., 1., 0).unwrap();
-        assert!((l.pending() - 1.).abs() < 1e-9 && (l.trading_costs - 1.).abs() < 1e-9);
+        let before = l.total();
+        trade(&mut l, 0, 0.6);
+        let fee = l.rule_month.fee;
+        assert!(
+            fee > 0 && l.rule.fees == fee,
+            "{:?} {:?}",
+            l.rule_month,
+            l.balances()
+        );
+        assert!((l.trading_costs - fee as f64 / 100.).abs() < 1e-9);
+        assert!((before - l.total() - l.trading_costs).abs() < 1e-9);
+        assert_eq!(l.pending(), 0.);
+    }
+
+    #[test]
+    fn the_order_raises_the_months_spending_from_the_accounts_in_order() {
+        // No taxable cash: the rule sells taxable bonds for the spending.
+        let mut l = ledger(vec![
+            lot(Asset::Bond, 300., 300., 300.),
+            lot(Asset::Stock, 700., 700., 700.),
+        ]);
+        l.trade(1, 1., 0.6, [120., 0., 0.], 0.).unwrap();
+        assert!(l.rule_month.called);
+        assert!(l.balances()[0][CASH] >= 120.);
+        assert_eq!(l.balances()[0][STOCK], 700.);
+        let paid = l.pay(1, 0., 120., 0., 0.).unwrap();
+        assert_eq!((paid.essential, paid.unfunded), (120., 0.));
+
+        // An empty taxable account: the plan sells its bonds and withdraws
+        // the gross whose net, after withholding, meets the spending.
+        let mut l = ledger(vec![
+            held(1, Asset::Bond, 500.),
+            held(2, Asset::Stock, 500.),
+        ]);
+        l.trade(1, 1., 0.6, [90., 0., 0.], 0.).unwrap();
+        assert!(l.balances()[0][CASH] >= 90. && l.balances()[0][CASH] < 90.02);
+        assert_eq!(l.balances()[2], [500., 0., 0.]);
+        assert!(
+            (l.pretax_withdrawal_tax - 30.).abs() < 0.02,
+            "{}",
+            l.pretax_withdrawal_tax
+        );
+        assert_eq!(l.rule_month.cash_short, 0);
+        // Income expected covers what is asked: nothing to raise.
+        let mut l = ledger(vec![held(1, Asset::Bond, 500.)]);
+        l.trade(1, 1., 0.6, [90., 0., 0.], 90.).unwrap();
+        assert!(!l.rule_month.called);
+    }
+
+    #[test]
+    fn a_refusal_is_a_month_without_trade_recorded_with_its_reason() {
+        let mut l = ledger(vec![lot(Asset::Stock, 100., 100., 100.)]);
+        let before = l.balances().clone();
+        l.trade(0, 1., 1.5, [0.; 3], 0.).unwrap();
+        let reason = l.rule_month.refusal.clone().unwrap();
+        assert!(reason.contains("outside 0 to 1"), "{reason}");
+        assert_eq!(l.balances(), before);
+        assert_eq!(l.rule.refusals[&(1, reason)], 1);
     }
 
     #[test]
@@ -1976,9 +2010,13 @@ mod tests {
         };
         assert!(bad(|o| o.accounts[1] = Treatment::Taxable));
         assert!(bad(|o| o.accounts[0] = Treatment::Roth));
-        assert!(bad(|o| o.spending_order = vec![0, 1]));
-        assert!(bad(|o| o.sell_stock_order = vec![0, 0]));
-        assert!(bad(|o| o.buy_stock_order = vec![3]));
+        assert!(bad(|o| o.account_names[1] = "roth".into()));
+        assert!(bad(|o| o.account_names[0] = "brokerage".into()));
+        assert!(bad(|o| o.account_names[2] = "taxable".into()));
+        assert!(bad(|o| o.account_funds[0] = Some(["A".into(), "B".into()])));
+        assert!(bad(|o| o.account_funds[1] = Some(["A".into(), "A".into()])));
+        assert!(bad(|o| o.account_funds[2] = None));
+        assert!(bad(|o| o.rule_share_usd = [3, 1]));
         assert!(bad(|o| o.positions[0].account = 9));
         assert!(bad(|o| o.positions[0].pool = None));
         assert!(bad(|o| o.positions[0].us_cost = -1.));
@@ -2000,10 +2038,16 @@ mod tests {
         .unwrap_err();
         assert!(missing.contains("dates_of_birth"), "{missing}");
         let mut wide = rules();
-        wide.band_inside = 0.05;
+        wide.rebalancing_rule.band.lower_destination = rust_decimal::Decimal::new(5, 1);
         assert!(household(&opening(vec![]), &wide).is_err());
         let mut month = rules();
-        month.review_months = vec![13];
+        month.rebalancing_rule.review_months = vec![13];
         assert!(household(&opening(vec![]), &month).is_err());
+        let mut unknown = rules();
+        unknown.rebalancing_rule.cash_order.push("brokerage".into());
+        assert!(household(&opening(vec![]), &unknown).is_err());
+        let mut withheld = rules();
+        withheld.pretax_withdrawal_tax_rate = 0.995;
+        assert!(household(&opening(vec![]), &withheld).is_err());
     }
 }

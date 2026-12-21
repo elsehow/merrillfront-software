@@ -578,4 +578,42 @@ theorem withdraw_posts (cash : books.ledger.Cash) (annual : books.ledger.Annual)
 
 end Posts
 
+/-! ## The withdrawal's phase on the model book -/
+
+section Phase
+
+variable {M : Spec J P Sec W N L} {S : Type}
+
+/-- What a withdrawal needs of its arguments, on a ledger of `n` accounts: the taxable account and the
+account drawn on are among them, the account has a `pretax` entry, and a pretax account names an owner
+among two. -/
+def DrawPre (n : ℕ) (a : DrawArgs) : Prop :=
+  a.taxable.val < n ∧ a.plan.val < n ∧ a.plan.val < a.pretax.val.length ∧
+    (a.pretax.val[a.plan.val]! = true → a.plan.val < a.people.val.length) ∧
+    (∀ q, a.people.val[a.plan.val]! = some q → q.val < 2)
+
+/-- **A withdrawal's phase returns** for every outcome (`Unfit` included: the model book, not the
+phase, panics on it): it appends its entries to the journal, leaves as many accounts and the real
+lots as they were. -/
+theorem withdrawPhase_returns (s : MState M S) (a : DrawArgs)
+    (hpre : DrawPre s.g.cash.accounts.val.length a) (hlN : s.g.cash.accounts.val.length ≤ N) :
+    ∃ r s', withdrawPhase s a = Result.ok (r, s') ∧ (mjournal (M := M) (S := S)).appends s s' ∧
+      s'.g.cash.accounts.val.length = s.g.cash.accounts.val.length ∧ s'.lots = s.lots := by
+  obtain ⟨htax, hplan, hp, hpe, hq⟩ := hpre
+  unfold withdrawPhase
+  obtain ⟨out, hout, hpost⟩ := spec_ok_val (withdraw_posts s.g.cash s.g.annual a.taxable a.plan a.gross
+    a.pretax a.withhold a.level a.people htax hplan hp hpe hq hlN (b := journal.books s.g) (lots := s.lots)
+    ⟨s.inv, s.rep, rfl⟩)
+  rw [hout]
+  obtain ⟨r, cash', annual'⟩ := out
+  obtain ⟨e, b', k, hrun, ⟨hinv, hrep, hc⟩, hlen⟩ := hpost
+  obtain ⟨s', hs'⟩ := finish_returns s { s.g with cash := cash', annual := annual' } s.lots hinv (e, b')
+    ⟨⟨k, hrun⟩, withCash_eq_self _ _ hc, hrep⟩
+  obtain ⟨-, p, -, hg, hl, -⟩ := finish_spec hs'
+  refine ⟨r, s', ?_, finish_appends hs', by rw [hg]; exact hlen, hl⟩
+  simp only [bind_ok]
+  simp [hs']
+
+end Phase
+
 end Merrillfront.Simulator.Ledger.Withdraw

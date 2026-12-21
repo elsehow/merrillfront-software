@@ -19,6 +19,7 @@ sed 's/[[:blank:]]*$//' "$tmp/Monthly.lean" > "$dest/Monthly.lean"
     for file in "$source" crates/sim/src/runner/accounts.rs \
         crates/sim/src/runner/accounts/turn.rs crates/sim/src/runner/accounts/settlement.rs \
         crates/sim/src/account_ledger.rs crates/sim/src/account_ledger/holdings.rs \
+        crates/sim/src/account_ledger/order.rs \
         "$dest/Monthly.lean"; do
         echo "\"$file\" = \"$(sha256sum "$file" | cut -d ' ' -f 1)\""
     done

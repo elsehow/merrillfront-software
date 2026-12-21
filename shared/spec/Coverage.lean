@@ -130,7 +130,6 @@ run_cmd do
   covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_in_place
   covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_with_turns
   covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_books_balance
-  covers ``monthly.scheduled.settlement.review ``Merrillfront.Monthly.Scheduled.review_appends
   covers ``monthly.scheduled.settlement.settle ``Merrillfront.Monthly.Scheduled.settle_appends
   covers ``monthly.scheduled.settlement.close ``Merrillfront.Monthly.Scheduled.close_appends
   covers ``monthly.advance_in_place ``Merrillfront.Monthly.Scheduled.advance_books_balance
@@ -313,6 +312,7 @@ run_cmd do
   -- The two calls of a listed order on a sleeve's lots.
   covers ``books.lots.sell_listed_loop ``Merrillfront.Simulator.Ledger.Lots.sell_listed_loop_spec
   covers ``books.lots.sell_listed ``Merrillfront.Simulator.Ledger.Lots.sell_listed_spec
+  covers ``books.lots.note_loss ``Merrillfront.Simulator.Ledger.Lots.note_loss_spec
   covers ``books.lots.buy_units ``Merrillfront.Simulator.Ledger.Lots.buy_units_spec
   -- The year's tax arithmetic in whole cents: what each function computes, and when it gives no value.
   covers ``books.year.to_u64 ``Merrillfront.Simulator.Ledger.Year.to_u64_spec

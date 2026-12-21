@@ -6,6 +6,7 @@
 //! the spec's Ada and Ben.
 use super::*;
 use proptest::prelude::*;
+use rust_decimal::Decimal;
 
 fn ada_ben() -> [MemberId; 2] {
     joint().filers
@@ -332,17 +333,30 @@ fn fractional_shares_allocate_the_december_sale_in_quarters() {
     // 2.5 shares costing 250 and Ben 7.5 costing 750.
     let mut o = opening(vec![held(0, Asset::Cash, 2_000.)]);
     o.start = YearMonth::new(2026, 11).unwrap();
+    // The band's destinations are its target, so a review trades to it.
     let mut rules = rules();
-    rules.band_inside = 0.;
+    rules.rebalancing_rule.invest_cash = true;
+    let target = rules.rebalancing_rule.target;
+    rules.rebalancing_rule.band.lower_destination = target;
+    rules.rebalancing_rule.band.upper_destination = target;
     let facts = owned_by(quarter_and_three_quarters());
     let mut book = attributed(&o, &rules, &facts).unwrap();
-    // The band-triggered rebalance buys all stocks in November.
-    book.rebalance(1., 1., 0).unwrap();
+    let review = |book: &mut Ledger, month: usize, target: f64| {
+        book.order(month, 1., target, Decimal::ZERO, true).unwrap();
+        assert!(book.rule_month.refusal.is_none(), "{:?}", book.rule_month);
+    };
+    // The review buys all stocks in November.
+    review(&mut book, 0, 1.);
     assert_eq!(book.books[STOCK].owned_units(0), 500.);
     assert_eq!(book.books[STOCK].owned_units(1), 1_500.);
-    // Shares fall to $80.00, and the rebalance toward half sells half.
+    // Shares fall to $80.00, and in January half is sold to raise $800: in a
+    // month that is not a review, past the thirty days after the purchase,
+    // the gate does not hold the loss back. (A review, which can buy the
+    // stock fund, would.)
     book.grow([-0.2, 0.]);
-    book.rebalance(0.5, 1., 1).unwrap();
+    book.grow([0., 0.]);
+    book.order(2, 1., 0.5, Decimal::from(800), false).unwrap();
+    assert!(book.rule_month.refusal.is_none(), "{:?}", book.rule_month);
     for (person, shares, cost) in [(0, 2.5, 250.), (1, 7.5, 750.)] {
         near(book.books[STOCK].owned_units(person) / 100., shares);
         near(book.books[STOCK].canadian_cost(person), cost);
@@ -357,13 +371,14 @@ fn fractional_shares_allocate_the_december_sale_in_quarters() {
 
 /// A household whose accounts hold only cash, as the spec's `fund` has them:
 /// the first is the taxable account and each holds its amount, drawn in the
-/// given order. No withholding, so an account gives what it is asked.
+/// given order. The others are Roth accounts: the month's payment takes cash
+/// from no pretax account (the specification's `step_plans`), which gives its
+/// cash only by a withdrawal in the month's order.
 fn cash_household(held_cash: &[f64], order: &[usize]) -> Ledger {
     let treatments: Vec<_> = (0..held_cash.len())
         .map(|i| match i {
             0 => Treatment::Taxable,
-            i if i % 2 == 1 => Treatment::Roth,
-            _ => Treatment::Pretax,
+            _ => Treatment::Roth,
         })
         .collect();
     let mut o = opening(
@@ -373,11 +388,23 @@ fn cash_household(held_cash: &[f64], order: &[usize]) -> Ledger {
             .map(|(i, &v)| held(i, Asset::Cash, v))
             .collect(),
     );
+    o.account_names = (0..held_cash.len())
+        .map(|i| {
+            if i == 0 {
+                "taxable".into()
+            } else {
+                format!("account {i}")
+            }
+        })
+        .collect();
+    o.account_funds = (0..held_cash.len())
+        .map(|i| (i > 0).then(|| [format!("STOCK {i}"), format!("BOND {i}")]))
+        .collect();
     o.accounts = treatments;
-    o.spending_order = order.to_vec();
-    o.buy_stock_order = vec![];
-    o.sell_stock_order = vec![];
     let mut rules = rules();
+    rules.rebalancing_rule.cash_order = order.iter().map(|&a| o.account_names[a].clone()).collect();
+    rules.rebalancing_rule.sheltered.buy_stock_order.clear();
+    rules.rebalancing_rule.sheltered.sell_stock_order.clear();
     rules.pretax_withdrawal_tax_rate = 0.;
     household(&o, &rules).unwrap()
 }
@@ -398,7 +425,7 @@ fn the_split_spending_the_accounts_cannot_pay_is_spent_less() {
     // $1,000 each: each gives its $1,000 and $1,000 is unpaid. (Ledger:
     // the unpaid is due less `Paid`'s amounts; `unfunded` is the tax bill.)
     let mut book = cash_household(&[1_000., 1_000.], &[0, 1]);
-    let paid = book.pay(0, 1., 0., 3_000., 0., 0.).unwrap();
+    let paid = book.pay(0, 0., 3_000., 0., 0.).unwrap();
     assert_eq!(cash_of(&book), [0., 0.]);
     assert_eq!(paid.essential, 2_000.);
     assert_eq!(3_000. - spent(&paid), 1_000.);
@@ -410,7 +437,7 @@ fn the_split_spending_the_accounts_cannot_pay_is_spent_less() {
     // account, so the spending example, which leaves the RRSP, has no
     // counterpart.)
     let mut book = cash_household(&[600., 3_000., 1_000.], &[0, 1, 2]);
-    let paid = book.pay(0, 1., 0., 5_000., 0., 0.).unwrap();
+    let paid = book.pay(0, 0., 5_000., 0., 0.).unwrap();
     assert_eq!(cash_of(&book), [0., 0., 0.]);
     assert_eq!(5_000. - spent(&paid), 400.);
 }
@@ -422,21 +449,21 @@ fn what_is_unpaid_comes_off_flexible_before_essential() {
     // are due and the account holds $2,000: $1,500 and $500 are paid. The
     // ledger then pays extra spending last.
     let mut book = cash_household(&[2_000.], &[0]);
-    let paid = book.pay(0, 1., 0., 1_500., 1_500., 0.).unwrap();
+    let paid = book.pay(0, 0., 1_500., 1_500., 0.).unwrap();
     assert_eq!(
         (paid.essential, paid.flexible, paid.extra),
         (1_500., 500., 0.)
     );
     assert_eq!(cash_of(&book), [0.]);
     let mut book = cash_household(&[2_000.], &[0]);
-    let paid = book.pay(0, 1., 0., 1_500., 400., 400.).unwrap();
+    let paid = book.pay(0, 0., 1_500., 400., 400.).unwrap();
     assert_eq!(
         (paid.essential, paid.flexible, paid.extra),
         (1_500., 400., 100.)
     );
     // Not enough for essentials: nothing else is paid.
     let mut book = cash_household(&[1_000.], &[0]);
-    let paid = book.pay(0, 1., 0., 1_500., 400., 400.).unwrap();
+    let paid = book.pay(0, 0., 1_500., 400., 400.).unwrap();
     assert_eq!(
         (paid.essential, paid.flexible, paid.extra),
         (1_000., 0., 0.)
@@ -460,7 +487,7 @@ fn spending_exactly_what_the_household_holds_leaves_nothing_unpaid() {
     for (accounts, due, pay) in EXACT_FITS {
         let order: Vec<_> = (0..accounts.len()).collect();
         let mut book = cash_household(accounts, &order);
-        let paid = book.pay(0, 1., pay, due, 0., 0.).unwrap();
+        let paid = book.pay(0, pay, due, 0., 0.).unwrap();
         assert_eq!(paid.unfunded, 0., "{accounts:?}");
         assert!((due - spent(&paid)).abs() < 1e-9, "{accounts:?}");
         assert!(cash_of(&book).iter().all(|c| c.abs() < 1e-9));
@@ -474,7 +501,7 @@ fn with_pay_the_accounts_pay_the_rest_in_order() {
     // $2,000 and a Roth account $5,000: cash gives $1,500, the Roth account
     // nothing, and nothing is unpaid.
     let mut book = cash_household(&[2_000., 5_000.], &[0, 1]);
-    let paid = book.pay(0, 1., 1_500., 3_000., 0., 0.).unwrap();
+    let paid = book.pay(0, 1_500., 3_000., 0., 0.).unwrap();
     assert_eq!(cash_of(&book), [500., 5_000.]);
     assert_eq!(paid.essential, 3_000.);
     assert_eq!(paid.unfunded, 0.);
@@ -515,7 +542,7 @@ proptest! {
         // account for.
         let income = income.min(total_due);
         let mut book = cash_household(&cash.iter().map(|&c| dollars(c)).collect::<Vec<_>>(), &order);
-        let paid = book.pay(0, 1., dollars(income), dollars(due[0]), dollars(due[1]), dollars(due[2])).unwrap();
+        let paid = book.pay(0, dollars(income), dollars(due[0]), dollars(due[1]), dollars(due[2])).unwrap();
         let (gave, unpaid) = spec_fund(&cash, &order, total_due - income);
         let after = cash_of(&book);
         for (account, &held) in cash.iter().enumerate() {

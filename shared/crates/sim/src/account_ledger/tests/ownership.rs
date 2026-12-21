@@ -188,14 +188,20 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
     paying.stock_payout_yield = 0.12;
     paying.bond_payout_yield = 0.06;
     paying.cash_interest = 1.01_f64.powi(12) - 1.;
+    paying.rebalancing_rule.invest_cash = true;
     let mut book = configured(&o, &paying, &facts).unwrap();
     book.grow([0.01, 0.005]);
     near(book.payouts()[0][0], 1.);
     near(book.payouts()[1][0], 3.);
     near(book.payouts()[0][1], 1.);
     near(book.payouts()[1][1], 12.);
+    // The rule invests the whole dollars of cash in bonds, at a target of
+    // no stock, in a month that is not a review.
     let cash = book.balances()[0][CASH];
-    book.rebalance(book.stock_share(), 1., 1).unwrap();
+    assert_eq!(cash.fract(), 0.);
+    book.order(1, 1., 0., rust_decimal::Decimal::ZERO, false)
+        .unwrap();
+    assert_eq!(book.balances()[0][CASH], 0.);
     near(book.books[BOND].owned_units(0), 200. + cash * 0.25);
     near(book.books[BOND].owned_units(1), cash * 0.75);
     near(book.books[BOND].canadian_cost(0), 100. + cash * 0.25);

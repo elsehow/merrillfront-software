@@ -1059,7 +1059,10 @@ The ledger taxes investment payouts in its taxable account only.
 
 * **Where a funding policy's list comes from.** The step skips plan accounts
   in the supplied funding order. Where that order comes from is outside the
-  spec; the ledger reads it from the opening's `spending_order`.
+  spec; the ledger reads it from the rebalancing section's `cash_order`, by
+  account name, and pays from cash only, skipping its pretax accounts
+  (`TiePayCash.payOrder_of_funding`: the two orders agree when the action's
+  funding order is the ledger's and the plans are its pretax accounts).
 * **Funding sales.** The monthly step can pay spending in order or
   proportionally. `Books.fundWithSales` is proved separately. The step
   still relies on the action to include sales in the basket.

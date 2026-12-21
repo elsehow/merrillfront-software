@@ -1578,26 +1578,55 @@ pub fn propose(request: Request) -> Result<Basket, String> {
     decide(request).map(|(basket, _)| basket)
 }
 
+/// The offered lots the wash-sale gate held back, by the caller's reference:
+/// those whose sale alone at the marks it refuses, held back before any step,
+/// and those whose sale in a finished basket it refused, after which the
+/// basket was chosen again without them.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct HeldByGate {
+    pub at_marks: BTreeSet<usize>,
+    pub in_rounds: BTreeSet<usize>,
+}
+
+/// `propose`'s basket, and the offered lots the gate held back.
+pub fn propose_held(request: Request) -> Result<(Basket, HeldByGate), String> {
+    decide_held(request)
+}
+
 /// The basket, and every offered lot the gate held back, by the caller's
 /// reference: at the marks before any step, or after its sale in a finished
 /// basket was refused.
-pub(crate) fn decide(mut request: Request) -> Result<(Basket, BTreeSet<usize>), String> {
+pub(crate) fn decide(request: Request) -> Result<(Basket, BTreeSet<usize>), String> {
+    let (basket, held) = decide_held(request)?;
+    Ok((
+        basket,
+        held.at_marks.into_iter().chain(held.in_rounds).collect(),
+    ))
+}
+
+fn decide_held(mut request: Request) -> Result<(Basket, HeldByGate), String> {
     validate(&request)?;
     // The sheltered plan does not depend on the taxable lots, so the gate
     // knows every sheltered purchase before it screens them.
     let plan = sheltered_plan(&request)?;
     let screen = Screen::new(&request, &plan);
     screen.purchases_allowed(&request)?;
-    let mut kept_back = screen.held_back(&request);
+    let mut held = HeldByGate {
+        at_marks: screen.held_back(&request),
+        in_rounds: BTreeSet::new(),
+    };
+    request.lots.retain(|lot| !held.at_marks.contains(&lot.lot));
     // A lot whose sale in the finished basket the loss check refuses is held
     // back too, and the basket is chosen again without it. Each round holds
     // back a lot the last one sold, so the rounds end: at the latest with a
     // basket that sells nothing, which the loss check cannot refuse.
     loop {
-        request.lots.retain(|lot| !kept_back.contains(&lot.lot));
+        request
+            .lots
+            .retain(|lot| !held.in_rounds.contains(&lot.lot));
         match choose(&request, &plan, &screen)? {
-            Ok(basket) => return Ok((basket, kept_back)),
-            Err(refused) => kept_back.extend(refused),
+            Ok(basket) => return Ok((basket, held)),
+            Err(refused) => held.in_rounds.extend(refused),
         }
     }
 }

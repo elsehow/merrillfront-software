@@ -918,24 +918,6 @@ section Phase
 
 variable {M : Spec J P Sec W N L}
 
-/-- The arguments of the payment from cash. -/
-structure PayCashArgs where
-  taxable : Usize
-  month : Usize
-  income : I64
-  asked : Array U64 3#usize
-  order : alloc.vec.Vec Usize
-  pretax : alloc.vec.Vec Bool
-
-/-- The payment from cash on the model book: `ledger.pay_cash` on the ledger's cash and month; the
-lots are not touched. -/
-noncomputable def payCashPhase {S : Type} (s : MState M S) (a : PayCashArgs) :
-    Result (core.result.Result books.ledger.Spent books.postings.Fault × MState M S) := do
-  let out ← books.ledger.pay_cash s.g.cash s.g.who a.taxable a.month a.income a.asked a.order a.pretax
-  let (r, cash', who') := out
-  let s' ← finish s { s.g with cash := cash', who := who' } s.lots
-  Result.ok (r, s')
-
 /-- What the payment from cash needs of its arguments: the taxable index is one of the ledger's
 accounts, the spending order names accounts of the ledger and `pretax` has an entry for each of
 them, and the ledger has no more accounts than the books. -/

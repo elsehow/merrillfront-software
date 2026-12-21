@@ -593,4 +593,39 @@ theorem execute_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Sp
                   · simp [hi8, bond_c] at hu5 ⊢
                     omega)
 
+/-! ## 7. The order's phase on the model book -/
+
+section Phase
+
+variable {M : Spec J P Sec W N L} {S : Type}
+
+/-- **The order's phase returns** for every order, every outcome a refusal included: from a model
+state whose taxable index is the books' taxable account and one of the ledger's accounts, with no
+more accounts than the books, `executePhase` returns, appends its entries to the journal and leaves
+as many accounts. A lots implementation that broke `ListedJournal` could make it fail. -/
+theorem executePhase_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : ListedJournal I U M)
+    (s : MState M S) (taxable month : Usize) (quote : Array U64 2#usize) (o : books.ledger.Order)
+    (htax : taxable.val = M.taxable.val) (ha : taxable.val < s.g.cash.accounts.val.length)
+    (hlN : s.g.cash.accounts.val.length ≤ N) :
+    ∃ r s', executePhase I s taxable month quote o = Result.ok (r, s') ∧
+      (mjournal (M := M) (S := S)).appends s s' ∧
+      s'.g.cash.accounts.val.length = s.g.cash.accounts.val.length := by
+  unfold executePhase
+  obtain ⟨out, hout, hpost⟩ := spec_ok_val (execute_spec hj s.g.cash s.g.who s.lots taxable month quote o
+    s.inv htax ha hlN)
+  rw [hout]
+  obtain ⟨r, cash', who', lots'⟩ := out
+  obtain ⟨hinv, -, -, hposts, -, -⟩ := hpost
+  obtain ⟨e, b', k, hrun, ⟨-, hrep, hc⟩, hlen⟩ := hposts (journal.books s.g) ⟨s.inv, s.rep, rfl⟩
+  obtain ⟨s', hs'⟩ := finish_returns s { s.g with cash := cash', who := who' } lots' hinv (e, b')
+    ⟨⟨k, hrun⟩, withCash_eq_self _ _ hc, hrep⟩
+  refine ⟨r, s', ?_, finish_appends hs', ?_⟩
+  · simp only [bind_ok]
+    simp [hs']
+  · obtain ⟨-, p, -, hg, -, -⟩ := finish_spec hs'
+    rw [hg]
+    exact hlen
+
+end Phase
+
 end Merrillfront.Simulator.Ledger.Execute

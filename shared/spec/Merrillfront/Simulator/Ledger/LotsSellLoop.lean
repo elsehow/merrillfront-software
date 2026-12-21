@@ -189,7 +189,8 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
         (sale.left.val = if full then left.val else left.val - sale.take.val) ∧
         SaleBooks index shards bs after (if sale.exhausted then dropTicket kept t else kept) bm'
           (sold ++ [s]) ∧
-        SaleEff TermsInst index fx terms gains rows bm' (sold ++ [s]) eff' ⦄ := by
+        SaleEff TermsInst index fx terms gains rows bm' (sold ++ [s]) eff' ∧
+        (fx.val ≠ 0 → eff'.lost = lostFor fx.val s.changes) ⦄ := by
   obtain ⟨-, posting⟩ := spec_of_eq (lot_sale inv st found before left quote full) sell
   by_cases zero : takeShares full left.val (indexedVolume records t) = 0
   · rw [ite_eq_left zero] at posting
@@ -205,7 +206,7 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
     apply WP.spec_mono (observe_step TermsInst inv eff after bm bm' t sale.receipt changes reads ef.pools
       st'.walk.1 st'.len cached lot.same st'.shrink ⟨held, by rw [ef.test]; exact answer⟩ lot.reports lot.once
       lot.people lot.samePeople)
-    rintro eff' ⟨rate, test, pools, cache, held', answer', rowsEq, cellsEq⟩
+    rintro eff' ⟨rate, test, pools, cache, held', answer', rowsEq, cellsEq, lostEq⟩
     obtain rfl : held = held' := by
       rw [ef.test, answer] at answer'
       exact Result.ok_injective answer'
@@ -229,7 +230,8 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
             rcases List.mem_append.mp among with earlier | latest
             · exact ef.longs s earlier
             · rw [List.mem_singleton.mp latest]
-              exact ⟨mem, answer⟩ }⟩
+              exact ⟨mem, answer⟩ },
+        fun ne => by rw [lostEq (by rw [ef.rate]; exact ne), ef.rate]⟩
 
 /-! ## What the loop's general statement asks of each step -/
 
@@ -305,7 +307,7 @@ theorem sale_operations {T : Type} (TermsInst : books.lots.Terms T) {index : boo
     apply WP.spec_mono
       (spec_with_result
         (sale_round TermsInst inv long st ef (last_kept found) before left quote full sell))
-    rintro eff' ⟨returned, bm', s, -, -, -, -, -, -, st', ef'⟩
+    rintro eff' ⟨returned, bm', s, -, -, -, -, -, -, st', ef', -⟩
     rw [dropTicket_last inv found] at st'
     have st'' : SaleBooks index shards bs after
         (index.lots.val.take (if sale.exhausted then n else n + 1)) bm' (sold ++ [s]) := by
@@ -351,7 +353,7 @@ theorem history_sale {T : Type} (TermsInst : books.lots.Terms T) {index : books.
       omega
   | partly limited found _ fewer posting seen =>
     obtain ⟨b, l, sale, rfl, sell, rfl, take⟩ := posting
-    obtain ⟨bm', s, -, shares, proceeds, exhausted, -, -, st', ef'⟩ :=
+    obtain ⟨bm', s, -, shares, proceeds, exhausted, -, -, st', ef', -⟩ :=
       spec_of_eq (sale_round TermsInst inv long st ef (last_kept found) b l quote full sell) seen
     have stays : sale.exhausted = false := by
       rw [exhausted]
@@ -363,7 +365,7 @@ theorem history_sale {T : Type} (TermsInst : books.lots.Terms T) {index : books.
     · simp only [List.map_cons, List.map_nil, shares, take]
   | exhausted found _ _ posting seen _ ih =>
     obtain ⟨b, l, sale, rfl, sell, rfl, take⟩ := posting
-    obtain ⟨bm', s, -, shares, proceeds, exhausted, -, -, st', ef'⟩ :=
+    obtain ⟨bm', s, -, shares, proceeds, exhausted, -, -, st', ef', -⟩ :=
       spec_of_eq (sale_round TermsInst inv long st ef (last_kept found) b l quote full sell) seen
     have gone : sale.exhausted = true := by
       rw [exhausted]
@@ -392,7 +394,7 @@ theorem liquidate_sale {T : Type} (TermsInst : books.lots.Terms T) {index : book
       (books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt saleBook poolBook TermsInst)
       books.U64.Insts.BooksLotsProceeds shards (alloc.vec.Vec.deref index.lots)
       (alloc.vec.Vec.len index.lots) asked full quote
-      { pools := index.pools, totals := index.totals, fx, terms, gains, rows } ⦃ out =>
+      { pools := index.pools, totals := index.totals, fx, terms, gains, rows, lost := false } ⦃ out =>
       ∃ (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold),
         SaleBooks index shards bs out.2.1 (index.lots.val.take out.2.2.1.val) bm sold ∧
         SaleEff TermsInst index fx terms gains rows bm sold out.2.2.2 ∧
@@ -405,7 +407,7 @@ theorem liquidate_sale {T : Type} (TermsInst : books.lots.Terms T) {index : book
     alloc.vec.Vec.len_val index.lots
   have { cache := reads, .. } := inv
   have opening : SaleEff TermsInst index fx terms gains rows bs []
-      { pools := index.pools, totals := index.totals, fx, terms, gains, rows } :=
+      { pools := index.pools, totals := index.totals, fx, terms, gains, rows, lost := false } :=
     { rate := rfl
       test := rfl
       pools := rfl
@@ -421,7 +423,7 @@ theorem liquidate_sale {T : Type} (TermsInst : books.lots.Terms T) {index : book
     rw [lenEq]
     exact ⟨bs, [], start⟩
   have observing : effReady TermsInst index shards bs fx terms gains rows
-      { pools := index.pools, totals := index.totals, fx, terms, gains, rows } shards
+      { pools := index.pools, totals := index.totals, fx, terms, gains, rows, lost := false } shards
       (alloc.vec.Vec.len index.lots).val := by
     rw [lenEq]
     exact ⟨bs, [], start, opening⟩
@@ -430,7 +432,7 @@ theorem liquidate_sale {T : Type} (TermsInst : books.lots.Terms T) {index : book
     quote full (alloc.vec.Vec.deref index.lots) indexedVolume ticketSelection (lotPosted full quote)
     (lotObserved TermsInst) (saleReady index shards bs) (effReady TermsInst index shards bs fx terms gains rows)
     (sale_operations TermsInst inv long rows gains quote fx full) shards (alloc.vec.Vec.len index.lots) asked
-    { pools := index.pools, totals := index.totals, fx, terms, gains, rows }
+    { pools := index.pools, totals := index.totals, fx, terms, gains, rows, lost := false }
     (le_of_eq (lenEq.trans (congrArg List.length (tickets_val index).symm))) ready observing)
   rintro out ⟨sales, history, -⟩
   have short := (LiquidationHistory.ordered full (alloc.vec.Vec.deref index.lots) _ _ _ history).1

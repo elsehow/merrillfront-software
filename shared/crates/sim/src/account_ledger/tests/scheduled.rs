@@ -146,26 +146,22 @@ fn scheduled_unpaid_assessment_carries_forward_and_is_reported_once() {
 }
 
 #[test]
-fn scheduled_review_refusal_keeps_earlier_postings_and_skips_later_phases() {
+fn scheduled_rule_refusal_trades_nothing_and_the_month_goes_on() {
     let mut b = household(
         &opening(vec![
             held(0, Asset::Cash, 100_000.),
             lot(Asset::Stock, 100., 80., 60.),
         ]),
-        &Rules {
-            band: 0.,
-            band_inside: 0.,
-            ..rules()
-        },
+        &rules(),
     )
     .unwrap();
     b.price[BOND] = 0.0000005;
     // The budget and the market are drawn before the month's trades, once.
     let mut drawn = Vec::new();
-    let refused = run(
+    let months = run(
         &mut b,
         &mut drawn,
-        0..2,
+        0..1,
         |_, _, month| {
             assert_eq!(month, 0);
             choose(0.)
@@ -178,13 +174,19 @@ fn scheduled_review_refusal_keeps_earlier_postings_and_skips_later_phases() {
             drawn.push(("market", month));
             market(0.)
         },
-        |_, _, _, _| panic!("observer followed a refused review"),
+        |drawn, month, _, _| {
+            drawn.push(("observer", month));
+            Ok(ControlFlow::Continue(()))
+        },
     );
-    assert_eq!(drawn, [("budget", 0), ("market", 0)]);
-    assert!(matches!(refused, Err(RunError::Accounting(error)) if error.contains("quantity")));
-    assert!(b.books[STOCK].index.lots.is_empty());
+    // The rule refuses a purchase of more bond units than the books count:
+    // nothing trades, and the month is paid, grown and observed.
+    assert_eq!(months, Ok(1));
+    assert_eq!(drawn, [("budget", 0), ("market", 0), ("observer", 0)]);
+    assert!(b.rule_month.refusal.is_some(), "{:?}", b.rule_month);
+    assert_eq!(b.books[STOCK].index.lots.len(), 1);
     assert!(b.books[BOND].index.lots.is_empty());
-    assert_eq!(b.gains()[0], [0., 20., 40.]);
+    assert_eq!(b.gains()[0], [0.; 3]);
 }
 
 #[test]

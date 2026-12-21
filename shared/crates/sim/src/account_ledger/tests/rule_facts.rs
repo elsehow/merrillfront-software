@@ -23,7 +23,8 @@ fn day(text: &str) -> NaiveDate {
 fn stated(l: &Ledger, rule_share_usd: [u32; 2]) -> Stated {
     let funds = Some(["WORLD".to_string(), "AGG".to_string()]);
     Stated::new(
-        l,
+        &l.treatments,
+        l.taxable,
         vec!["brokerage".into(), "plan".into(), "roth".into()],
         vec![None, funds.clone(), funds],
         rule_share_usd,
@@ -139,21 +140,67 @@ fn the_household_states_its_names_and_a_decimal_rule_share() {
     let l = ledger(vec![held(0, Asset::Cash, 1.)]);
     let funds = || Some(["WORLD".to_string(), "AGG".to_string()]);
     let names = || vec!["a".to_string(), "b".into(), "c".into()];
-    assert!(Stated::new(&l, names(), vec![None, funds(), funds()], [125, 64]).is_ok());
-    assert!(Stated::new(&l, names(), vec![None, funds(), funds()], [30, 1]).is_err());
-    assert!(Stated::new(&l, names(), vec![None, funds(), funds()], [0, 1]).is_err());
     assert!(
         Stated::new(
-            &l,
+            &l.treatments,
+            l.taxable,
+            names(),
+            vec![None, funds(), funds()],
+            [125, 64]
+        )
+        .is_ok()
+    );
+    assert!(
+        Stated::new(
+            &l.treatments,
+            l.taxable,
+            names(),
+            vec![None, funds(), funds()],
+            [30, 1]
+        )
+        .is_err()
+    );
+    assert!(
+        Stated::new(
+            &l.treatments,
+            l.taxable,
+            names(),
+            vec![None, funds(), funds()],
+            [0, 1]
+        )
+        .is_err()
+    );
+    assert!(
+        Stated::new(
+            &l.treatments,
+            l.taxable,
             vec!["a".into(), "a".into(), "c".into()],
             vec![None, funds(), funds()],
             [1, 1]
         )
         .is_err()
     );
-    assert!(Stated::new(&l, names(), vec![funds(), funds(), funds()], [1, 1]).is_err());
+    assert!(
+        Stated::new(
+            &l.treatments,
+            l.taxable,
+            names(),
+            vec![funds(), funds(), funds()],
+            [1, 1]
+        )
+        .is_err()
+    );
     let same = Some(["AGG".to_string(), "AGG".to_string()]);
-    assert!(Stated::new(&l, names(), vec![None, same, funds()], [1, 1]).is_err());
+    assert!(
+        Stated::new(
+            &l.treatments,
+            l.taxable,
+            names(),
+            vec![None, same, funds()],
+            [1, 1]
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -244,7 +291,7 @@ fn a_review_that_buys_in_a_sheltered_account_dates_the_purchase() {
     // Stock far below the band: the pretax account, first to buy stock,
     // exchanges its bonds.
     let mut l = ledger(vec![held(0, Asset::Cash, 10.), held(1, Asset::Bond, 500.)]);
-    l.rebalance(0.5, 1., 6).unwrap();
+    l.order(6, 1., 0.5, Decimal::ZERO, true).unwrap();
     let facts = l
         .rule_facts(7, 1., &stated(&l, [1, 1]), Offer::ALL)
         .unwrap();
@@ -292,6 +339,7 @@ fn section(reserve: &str, invest_cash: bool) -> RebalancingRule {
         "trading_cost": "0.0012", "min_order_usd": "350",
         "invest_cash": invest_cash,
         "sheltered": {"buy_stock_order": ["plan"], "sell_stock_order": ["plan"]},
+        "cash_order": ["taxable", "plan"],
         "replacements": {}
     }))
     .unwrap()
@@ -299,7 +347,7 @@ fn section(reserve: &str, invest_cash: bool) -> RebalancingRule {
 
 /// A book of many taxable lots at costs on both sides of the price, some
 /// bought within the last month, some smaller than a rule share.
-fn many_lots(draws: &mut Draws, lots: usize) -> Ledger {
+fn many_lots(draws: &mut Draws, lots: usize, rules: &Rules) -> Ledger {
     let mut positions = vec![
         held(0, Asset::Cash, draws.real(0., 3_000.)),
         held(1, Asset::Stock, draws.real(0., 20_000.)),
@@ -322,7 +370,7 @@ fn many_lots(draws: &mut Draws, lots: usize) -> Ledger {
         let canadian = cost * draws.real(0.85, 1.15);
         positions.push(pooled(pool, value, cost, canadian, acquired));
     }
-    let mut l = ledger(positions);
+    let mut l = household(&opening(positions), rules).unwrap();
     l.price = [draws.real(0.6, 1.9), draws.real(0.8, 1.2)];
     l
 }
@@ -339,6 +387,7 @@ fn both(
         let facts = l.rule_facts(2, 1., stated, offer)?;
         Ok(facts.household(
             section("750", invest_cash),
+            Decimal::ONE,
             month_target,
             cash_needed,
             review,
@@ -355,17 +404,18 @@ fn a_windowed_basket_is_the_full_lists_basket() {
     let (mut cases, mut traded, mut at_first, mut widened) = (0, 0, 0, 0);
     let (mut fallbacks, mut refusals) = (0, 0);
     for _ in 0..12 {
-        let mut l = many_lots(&mut draws, 260);
-        // A loss sold this month on the second stock pool, so its loss lots
-        // and the purchases the gate sees meet a recent loss.
+        let mut l = many_lots(&mut draws, 260, &rules());
+        // A loss sold this month on a stock pool, so its loss lots and the
+        // purchases the gate sees meet a recent loss: on the stock fund's
+        // own pool, a run that can buy the fund is refused.
         if draws.pick(2) == 0 {
+            let pool = ["STOCKS2", "STOCKS"][draws.pick(2) as usize];
             let quote = l.quotes()[STOCK];
             let date = l.date(2);
             let loss = l.books[STOCK]
                 .lot_views()
                 .find(|v| {
-                    l.pool_names[v.pool] == "STOCKS2"
-                        && worth(v.units[0], quote).unwrap() < v.basis[0]
+                    l.pool_names[v.pool] == pool && worth(v.units[0], quote).unwrap() < v.basis[0]
                 })
                 .map(|v| Pick {
                     place: v.place,
@@ -412,8 +462,148 @@ fn a_windowed_basket_is_the_full_lists_basket() {
         "{cases} cases: {traded} trade, {at_first} at the first window, {widened} widened, \
          {fallbacks} widened to every lot, {refusals} refused"
     );
+    println!("{seen}");
     assert!(
         traded > cases / 4 && at_first > 0 && widened > 0 && fallbacks > 0 && refusals > 0,
         "{seen}"
+    );
+}
+
+/// The invented rules with `section`, whose withdrawals from the plan are
+/// withheld at 25 percent.
+fn rules_with(section: RebalancingRule) -> Rules {
+    Rules {
+        rebalancing_rule: section,
+        ..rules()
+    }
+}
+
+#[test]
+fn the_ledger_carries_out_every_order_the_rule_gives_to_the_cent() {
+    // Each month's order is executed and its withdrawals made by the proved
+    // ledger, which refuses an order it cannot carry out, and the shell
+    // compares the ledger's cents with the rule's: every sale's proceeds,
+    // every purchase at its mark, every exchanging account's cash, and every
+    // withdrawal's withholding and net. Any difference is an error.
+    let mut draws = Draws(0x0DE5_1A7E);
+    let (mut months, mut called, mut traded, mut withdrew, mut refused) = (0, 0, 0, 0, 0);
+    for book in 0..10 {
+        let invest_cash = book % 3 == 0;
+        let reserve = ["0", "750", "1300.5"][book % 3];
+        let mut l = many_lots(&mut draws, 120, &rules_with(section(reserve, invest_cash)));
+        for month in 0..14 {
+            let target = if draws.pick(5) == 0 {
+                draws.real(0., 1.)
+            } else {
+                draws.real(0.45, 0.75)
+            };
+            // Mostly a month's spending; now and then more than the taxable
+            // account holds, so the plan is drawn.
+            let spending = if draws.pick(6) == 0 {
+                [draws.real(200_000., 900_000.), 0., 0.]
+            } else {
+                [
+                    draws.real(0., 6_000.),
+                    draws.real(0., 2_500.),
+                    draws.real(0., 500.),
+                ]
+            };
+            let income = draws.real(0., 4_000.);
+            let (lots_before, withheld_before) = (l.lot_counts(), l.pretax_withdrawal_tax);
+            let level = draws.real(0.8, 1.25);
+            l.trade(month, level, target, spending, income).unwrap();
+            months += 1;
+            called += usize::from(l.rule_month.called);
+            refused += usize::from(l.rule_month.refusal.is_some());
+            traded += usize::from(l.lot_counts() != lots_before || l.rule_month.fee > 0);
+            withdrew += usize::from(l.pretax_withdrawal_tax > withheld_before);
+            l.pay(month, income, spending[0], spending[1], spending[2])
+                .unwrap();
+            l.grow([draws.real(-0.08, 0.08), draws.real(-0.02, 0.02)]);
+            if l.closes_tax_year(month) {
+                l.close_tax_year(month, level, false);
+            }
+        }
+    }
+    let seen = format!(
+        "{months} months: {called} asked, {traded} traded, {withdrew} withdrew, {refused} refused"
+    );
+    println!("{seen}");
+    assert!(
+        traded > months / 4 && withdrew > 0 && called < months,
+        "{seen}"
+    );
+}
+
+#[test]
+#[ignore = "a timing, run on its own"]
+fn timing_on_a_book_of_three_thousand_lots() {
+    use std::time::Instant;
+    let mut draws = Draws(0x7135_0003);
+    let l = many_lots(&mut draws, 3_000, &rules_with(section("750", false)));
+    let price_level = Decimal::ONE;
+    let runs = 20;
+    for (review, needed) in [(true, Decimal::ZERO), (false, Decimal::from(9_000))] {
+        let ask = |offer: Offer| {
+            let facts = l.rule_facts(2, 1., &l.stated, offer)?;
+            Ok(facts.household(section("750", false), price_level, d("0.6"), needed, review))
+        };
+        let time = |first: usize| {
+            let start = Instant::now();
+            let mut how = Windowing::default();
+            for _ in 0..runs {
+                how = propose_windowed(first, l.lot_counts(), ask).1;
+            }
+            (start.elapsed().as_secs_f64() * 1e3 / f64::from(runs), how)
+        };
+        let (window, how) = time(FIRST_WINDOW);
+        let (all, _) = time(usize::MAX);
+        println!(
+            "review {review}: window {window:.2} ms ({how:?}), all lots {all:.2} ms a month's decision"
+        );
+    }
+    // What main does in a month on the same book: the old review's band
+    // trade, and the old payment's draw of a month's spending.
+    let start = Instant::now();
+    for _ in 0..runs {
+        let mut book = l.clone();
+        let shift = book.nominal((0.6 - book.stock_share()) * book.total());
+        let quote = book.quotes();
+        let mut lots = Taxable {
+            fx: rate_of(book.usd_per_cad),
+            date: book.date(2),
+            books: &mut book.books,
+            gains: &mut book.state.tallies.gains,
+            sales: &mut book.state.tallies.rows,
+        };
+        books::ledger::review(
+            &mut book.state.cash,
+            &mut book.state.who,
+            &mut lots,
+            book.taxable,
+            2,
+            quote,
+            0,
+            shift,
+            &vec![1],
+            &vec![1],
+            0,
+        )
+        .unwrap();
+    }
+    let review = start.elapsed().as_secs_f64() * 1e3 / f64::from(runs);
+    let start = Instant::now();
+    for _ in 0..runs {
+        let mut book = l.clone();
+        book.cashflow(9_000., 1., 2).unwrap();
+    }
+    let draw = start.elapsed().as_secs_f64() * 1e3 / f64::from(runs);
+    let start = Instant::now();
+    for _ in 0..runs {
+        let _ = l.clone();
+    }
+    let clone = start.elapsed().as_secs_f64() * 1e3 / f64::from(runs);
+    println!(
+        "main's way: review {review:.2} ms, draw {draw:.2} ms, each with a clone of {clone:.2} ms"
     );
 }

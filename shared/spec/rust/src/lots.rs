@@ -593,8 +593,9 @@ pub trait Terms {
 }
 
 /// What a sale does after each lot sold: refresh the cached pool entry and
-/// totals, and record the lot's gains in the year's rows. It owns the state it
-/// changes; `sell` moves it in from the caller and back.
+/// totals, record the lot's gains in the year's rows, and say whether the lot
+/// was sold at a loss. It owns the state it changes; `sell` moves it in from
+/// the caller and back.
 struct Effects<T: Terms> {
     pools: Vec<[(u64, u64); 2]>,
     totals: [(u64, u64); 2],
@@ -602,6 +603,9 @@ struct Effects<T: Terms> {
     terms: T,
     gains: Gains,
     rows: Rows,
+    /// Whether the gains recorded of the lot last observed include a US or a
+    /// Canadian loss of some owner.
+    lost: bool,
 }
 
 impl<S: SaleBook + PoolBook, T: Terms> Observe<S, Ticket<Scheduling>, crate::Sale> for Effects<T> {
@@ -613,6 +617,7 @@ impl<S: SaleBook + PoolBook, T: Terms> Observe<S, Ticket<Scheduling>, crate::Sal
         } else {
             0
         };
+        self.lost = false;
         let mut k: usize = 0;
         while k < sold.proceeds.len() {
             let part = sold.proceeds[k];
@@ -623,6 +628,9 @@ impl<S: SaleBook + PoolBook, T: Terms> Observe<S, Ticket<Scheduling>, crate::Sal
                 None => u64::MAX,
             };
             let ca = gain_of(converted, crate::amount_of(i, &sold.costs[CANADA]));
+            if us < 0 || ca < 0 {
+                self.lost = true;
+            }
             record(&mut self.gains, &mut self.rows, i, term, us, ca);
             k += 1;
         }
@@ -657,6 +665,7 @@ pub fn sell<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
         terms,
         gains: *gains,
         rows: core::mem::replace(rows, [Vec::new(), Vec::new()]),
+        lost: false,
     };
     let left = liquidate(
         records,
@@ -688,6 +697,14 @@ pub fn sell<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
     }
 }
 
+/// After a lot of `pool` was observed: the pool joins `losses` when its
+/// recorded gains include a loss, while they number fewer than `usize::MAX`.
+fn note_loss<T: Terms>(effects: &Effects<T>, pool: usize, losses: &mut Vec<usize>) {
+    if effects.lost && losses.len() < usize::MAX {
+        losses.push(pool);
+    }
+}
+
 /// One lot of a listed sale: its place in the sleeve's list (`Index::lots`,
 /// ascending in the sale order) and the share units to sell from it.
 #[derive(Clone, Copy, Debug)]
@@ -704,7 +721,10 @@ pub struct Pick {
 /// added up. A lot sold out leaves the list and the others keep their order.
 /// `None` if the list was not met as given: a place out of order or past the
 /// end, a pick of no units or of more than its lot holds, or cash that does
-/// not fit. The sales made stay.
+/// not fit. The sales made stay. The pool of each lot sold whose recorded
+/// gains include a US or a Canadian loss of some owner joins `losses`, in the
+/// order sold (while they number fewer than `usize::MAX`, which no machine
+/// can hold).
 pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
     index: &mut Index,
     records: &mut [S],
@@ -714,6 +734,7 @@ pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
     terms: T,
     gains: &mut Gains,
     rows: &mut Rows,
+    losses: &mut Vec<usize>,
 ) -> Option<u64> {
     let mut effects = Effects {
         pools: core::mem::replace(&mut index.pools, Vec::new()),
@@ -722,6 +743,7 @@ pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
         terms,
         gains: *gains,
         rows: core::mem::replace(rows, [Vec::new(), Vec::new()]),
+        lost: false,
     };
     let mut kept = Vec::with_capacity(index.lots.len());
     let mut paid: u64 = 0;
@@ -737,6 +759,7 @@ pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
             match sell_lot(records, ticket.select(), 0, units, false, &quote) {
                 Some(sale) => {
                     effects.observe(records, &ticket, sale.receipt);
+                    note_loss(&effects, ticket.pool, losses);
                     match paid.checked_add(quote.cents(0, sale.take)) {
                         Some(sum) => paid = sum,
                         None => met = false,

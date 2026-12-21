@@ -21,18 +21,17 @@ set_option maxRecDepth 2048
 namespace monthly
 
 /-- Trait declaration: [monthly::scheduled::settlement::Book]
-    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 3:0-39:1 -/
+    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 3:0-33:1 -/
 structure scheduled.settlement.Book (Self : Type _) (Self_Level : Type _)
   (Self_Spending : Type _) (Self_Market : Type _) (Self_Paid : Type _)
   (Self_Receipt : Type _) (Self_Error : Type _) where
-  reviews : Self → Std.Usize → Result Bool
-  rebalance : Self → Std.Usize → Self_Level → Self_Level →
-    Self_Spending → Result ((core.result.Result Unit Self_Error) × Self)
+  trade : Self → Std.Usize → Self_Level → Self_Level → Self_Spending
+    → Result ((core.result.Result Unit Self_Error) × Self)
   record_wages : Self → Std.Usize → Self_Level → Self_Spending → Result
     Self
   record_income : Self → Self_Level → Self_Spending → Result Self
-  pay : Self → Std.Usize → Self_Level → Self_Spending → Result
-    ((core.result.Result Self_Paid Self_Error) × Self)
+  pay : Self → Std.Usize → Self_Spending → Result ((core.result.Result
+    Self_Paid Self_Error) × Self)
   grow : Self → Self_Spending → Self_Market → Result Self
   mark : Self → Self_Paid → Result Self_Receipt
   pass_at_death : Self → Std.Usize → Self_Level → Result Self
@@ -41,34 +40,8 @@ structure scheduled.settlement.Book (Self : Type _) (Self_Level : Type _)
     Result (Self × Self_Receipt)
   mark_terminal : Self → Self_Receipt → Result Self_Receipt
 
-/-- [monthly::scheduled::settlement::review]:
-    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 41:0-52:1 -/
-def scheduled.settlement.review
-  {B : Type _} {Clause0_Level : Type _} {Clause0_Spending : Type _}
-  {Clause0_Market : Type _} {Clause0_Paid : Type _} {Clause0_Receipt : Type _}
-  {Clause0_Error : Type _} (BookInst : scheduled.settlement.Book B
-  Clause0_Level Clause0_Spending Clause0_Market Clause0_Paid Clause0_Receipt
-  Clause0_Error) (book : B) (month : Std.Usize) (level : Clause0_Level)
-  (target : Clause0_Level) (spending : Clause0_Spending) :
-  Result ((core.result.Result Unit Clause0_Error) × B)
-  := do
-  let b ← BookInst.reviews book month
-  if b
-  then
-    let (r, book1) ← BookInst.rebalance book month level target spending
-    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-    match cf with
-    | core.ops.control_flow.ControlFlow.Continue _ =>
-      ok (core.result.Result.Ok (), book1)
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      let r1 ←
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          Unit (core.convert.FromSame Clause0_Error) residual
-      ok (r1, book1)
-  else ok (core.result.Result.Ok (), book)
-
 /-- [monthly::scheduled::settlement::settle]:
-    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 54:0-66:1 -/
+    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 35:0-47:1 -/
 def scheduled.settlement.settle
   {B : Type _} {Clause0_Level : Type _} {Clause0_Spending : Type _}
   {Clause0_Market : Type _} {Clause0_Paid : Type _} {Clause0_Receipt : Type _}
@@ -80,7 +53,7 @@ def scheduled.settlement.settle
   := do
   let book1 ← BookInst.record_wages book month level spending
   let book2 ← BookInst.record_income book1 level spending
-  let (r, book3) ← BookInst.pay book2 month level spending
+  let (r, book3) ← BookInst.pay book2 month spending
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
@@ -94,7 +67,7 @@ def scheduled.settlement.settle
     ok (r1, book3)
 
 /-- [monthly::scheduled::settlement::close]:
-    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 68:0-83:1 -/
+    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 49:0-64:1 -/
 def scheduled.settlement.close
   {B : Type _} {Clause0_Level : Type _} {Clause0_Spending : Type _}
   {Clause0_Market : Type _} {Clause0_Paid : Type _} {Clause0_Receipt : Type _}
@@ -356,8 +329,7 @@ def
   := do
   let (t, _, _) := draw
   let (r, t1) ←
-    scheduled.settlement.review settlementBookInst self.book self.month
-      d.level d.target t
+    settlementBookInst.trade self.book self.month d.level d.target t
   match r with
   | core.result.Result.Ok _ =>
     ok (core.result.Result.Ok (), { self with book := t1 })

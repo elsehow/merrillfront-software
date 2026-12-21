@@ -19,9 +19,9 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
     let opening = Opening {
         start: YearMonth::from_date(start),
         accounts: vec![Treatment::Taxable],
-        spending_order: vec![0],
-        buy_stock_order: vec![],
-        sell_stock_order: vec![],
+        account_names: vec!["taxable".into()],
+        account_funds: vec![None],
+        rule_share_usd: [1, 1],
         positions: vec![
             Position {
                 account: 0,
@@ -42,8 +42,6 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
                 acquired: None,
             },
         ],
-        stock_purchase_pool: "INDEX".into(),
-        bond_purchase_pool: "BONDS".into(),
         us_short_term_loss_carryforward: 0.,
         us_long_term_loss_carryforward: 0.,
         canadian_net_capital_loss: 0.,
@@ -60,16 +58,27 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
     };
     let rules = Rules {
         pretax_withdrawal_tax_rate: 0.,
-        trade_cost_rate: 0.,
-        cash_floor: 0.,
         tax_realized_gains: true,
         stock_payout_yield: 0.,
         bond_payout_yield: 0.,
         cash_interest: 0.,
         inflation: 0.,
-        band: 0.,
-        band_inside: 0.,
-        review_months: vec![],
+        // An invented section with no fees and no reserve, reviewed in
+        // September only, after the two months run.
+        rebalancing_rule: serde_json::from_value(serde_json::json!({
+            "schema_version": 1, "target": "0.7",
+            "band": {"lower_trigger": "0.6", "lower_destination": "0.65",
+                     "upper_destination": "0.75", "upper_trigger": "0.85"},
+            "review_months": [9], "min_cash_reserve": "0",
+            "stock_fund": "INDEX", "bond_fund": "BONDS",
+            "fees": {"commission_per_share": "0", "min_commission": "0",
+                     "spread_rate": "0", "limit_buffer": "0"},
+            "max_gain_per_excess": "0.3", "min_excess_share": "0.2",
+            "trading_cost": "0", "min_order_usd": "0", "invest_cash": false,
+            "sheltered": {"buy_stock_order": [], "sell_stock_order": []},
+            "cash_order": ["taxable"], "replacements": {}
+        }))
+        .unwrap(),
     };
     // The household's configuration: the stock lot is the first filer's.
     let [ada, ben] = [1, 2].map(|n| MemberId::from_path_local(1, n));
@@ -119,6 +128,7 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
                     income_tax: Some([IncomeTax::default(); 2]),
                     wages: Some([Wages::default(); 2]),
                     income: 0.,
+                    expected_income: 0.,
                     essential: dollars(essential[month]),
                     flexible: dollars(flexible[month]),
                     extra: 0.,

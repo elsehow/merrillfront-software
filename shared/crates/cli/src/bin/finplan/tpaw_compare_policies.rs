@@ -414,6 +414,12 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
                 rate_levels.push((x - fx.opening_log_deviation).exp());
             }
             let level = |m| rate_levels.get(m).copied().unwrap_or(1.);
+            // The income the plan expects in month `m`, at the last level known
+            // before it: the opening's in the first month.
+            let expected_income = |m: usize| {
+                let known = m.checked_sub(1).map_or(1., level);
+                r.months[m].income + r.months[m].local_currency_income * (known - 1.)
+            };
             let observed_budget = |m: usize| -> Result<Month> {
                 let mut budget = r.months[m];
                 if let Some(&level) = rate_levels.get(m) {
@@ -455,6 +461,7 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
                             Spending {
                                 income_tax: Some(a.annual_tax.months[m]),
                                 income: budget.income,
+                                expected_income: expected_income(m),
                                 essential: withdrawals.essential,
                                 flexible: withdrawals.flexible,
                                 extra: withdrawals.discretionary,
@@ -705,16 +712,45 @@ mod tests {
         assert!(compare(income).is_err());
     }
 
+    /// An invented section: 60 percent stock, traded below 53 percent to 57 and above 67
+    /// percent to 63, reviewed in January and July, buying STOCKS and BONDS.
     fn ledger_rules() -> Value {
-        json!({"pretax_withdrawal_tax_rate": 0.25, "trade_cost_rate": 0.0001, "cash_floor": 0.,
-               "tax_realized_gains": true, "stock_payout_yield": 0.012,
-               "bond_payout_yield": 0.012, "cash_interest": 0., "inflation": 0.02,
-               "band": 0.02, "band_inside": 0.01, "review_months": [1, 7]})
+        json!({"pretax_withdrawal_tax_rate": 0.25, "tax_realized_gains": true,
+               "stock_payout_yield": 0.012, "bond_payout_yield": 0.012, "cash_interest": 0.,
+               "inflation": 0.02,
+               "rebalancing_rule": {
+                   "schema_version": 1, "target": "0.6",
+                   "band": {"lower_trigger": "0.53", "lower_destination": "0.57",
+                            "upper_destination": "0.63", "upper_trigger": "0.67"},
+                   "review_months": [1, 7], "min_cash_reserve": "0",
+                   "stock_fund": "STOCKS", "bond_fund": "BONDS",
+                   "fees": {"commission_per_share": "0.004", "min_commission": "0.7",
+                            "spread_rate": "0.0003", "limit_buffer": "0.003"},
+                   "max_gain_per_excess": "0.3", "min_excess_share": "0.2",
+                   "trading_cost": "0.0011", "min_order_usd": "120", "invest_cash": false,
+                   "sheltered": {"buy_stock_order": [], "sell_stock_order": []},
+                   "cash_order": [], "replacements": {}}})
     }
+    /// The accounts of the kinds `accounts`, each named by its kind, the sheltered ones each
+    /// holding its own two funds; `order` is the cash order and every exchange order.
     fn household(accounts: Value, order: Value, positions: Value) -> Value {
-        json!({"start": "2030-01", "accounts": accounts, "spending_order": order,
-               "buy_stock_order": order, "sell_stock_order": order, "positions": positions,
-               "stock_purchase_pool": "STOCKS", "bond_purchase_pool": "BONDS",
+        let kinds = accounts.as_array().unwrap();
+        let funds: Vec<Value> = kinds
+            .iter()
+            .map(|k| {
+                if k == "taxable" {
+                    Value::Null
+                } else {
+                    json!([
+                        format!("{}-STOCK", k.as_str().unwrap()),
+                        format!("{}-BOND", k.as_str().unwrap())
+                    ])
+                }
+            })
+            .collect();
+        json!({"start": "2030-01", "accounts": accounts, "account_names": accounts,
+               "account_funds": funds, "rule_share_usd": [50, 20], "positions": positions,
+               "order": order,
                "us_short_term_loss_carryforward": 0., "us_long_term_loss_carryforward": 0.,
                "canadian_net_capital_loss": 0., "usd_per_cad": 1., "tax_year": 2026,
                "us_filing_status": "MarriedJoint", "dates_of_birth": ["1970-03-01", "1972-03-01"],
@@ -730,7 +766,22 @@ mod tests {
     fn accounts_in(opening: Value, rules: Value, months: usize) -> Accounts {
         serde_json::from_value(accounts_value(opening, rules, months)).unwrap()
     }
-    fn accounts_value(opening: Value, rules: Value, months: usize) -> Value {
+    fn accounts_value(mut opening: Value, mut rules: Value, months: usize) -> Value {
+        // The household's orders are the section's, by account name.
+        let order = opening.as_object_mut().unwrap().remove("order").unwrap();
+        let named = |taxable: bool| -> Vec<Value> {
+            order
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|a| opening["account_names"][a.as_u64().unwrap() as usize].clone())
+                .filter(|name| taxable || name != "taxable")
+                .collect()
+        };
+        let section = &mut rules["rebalancing_rule"];
+        section["cash_order"] = json!(named(true));
+        section["sheltered"] = json!({"buy_stock_order": named(false),
+                                      "sell_stock_order": named(false)});
         let ada = "00000000-0000-0000-0000-000000000001";
         let ben = "00000000-0000-0000-0000-000000000002";
         let kinds = opening["accounts"].as_array().unwrap().clone();
@@ -779,7 +830,9 @@ mod tests {
         rules["stock_payout_yield"] = json!(0.);
         rules["bond_payout_yield"] = json!(0.);
         rules["inflation"] = json!(0.);
-        rules["trade_cost_rate"] = json!(0.);
+        rules["rebalancing_rule"]["fees"] = json!({"commission_per_share": "0", "min_commission": "0",
+                                                  "spread_rate": "0", "limit_buffer": "0"});
+        rules["rebalancing_rule"]["trading_cost"] = json!("0");
         accounts_in(
             household(
                 json!(["taxable", "pretax", "roth"]),

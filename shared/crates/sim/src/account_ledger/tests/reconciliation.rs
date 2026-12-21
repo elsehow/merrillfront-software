@@ -31,9 +31,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
 
     let mut opening = opening(positions);
     opening.start = YearMonth::from_date(december);
-    let mut rules = rules();
-    rules.review_months.clear();
-    let mut scheduled = household(&opening, &rules).unwrap();
+    let mut scheduled = household(&opening, &rules()).unwrap();
 
     // This is the annual engine on the two years' gains, with no sale on the
     // other months. The household's gains are all its first filer's.
@@ -135,14 +133,15 @@ fn the_scheduled_settlement_carries_two_year_closes() {
     near(scheduled.realized_gain_tax, bill);
     assert_eq!(scheduled.pending(), 0.);
     near(scheduled.total(), 1_000_000. - bill - 100.);
-    near(
-        scheduled.books[STOCK].units(),
-        500_000. - (bill + 100.) / 2.,
-    );
-    // Funding the prior year's tax realizes a gain in the new tax year.
-    // Ten percent of the proceeds is basis. A partial sale removes only
-    // whole cents of that cost, carrying the fraction with the remaining lot.
-    let proceeds = bill + 100.;
+    // Funding the prior year's tax realizes a gain in the new tax year: the
+    // rule sells the whole shares, at $2, that raise the bill and the month's
+    // spending. Ten percent of the proceeds is basis. A partial sale removes
+    // only whole cents of that cost, carrying the fraction with the remaining
+    // lot.
+    let sold = 500_000. - scheduled.books[STOCK].units();
+    assert_eq!(sold.fract(), 0.);
+    let proceeds = 2. * sold;
+    assert!(proceeds >= bill + 100. && proceeds - 2. < bill + 100.);
     near(
         scheduled.gains()[0][1],
         proceeds - (proceeds * 10.).floor() / 100.,

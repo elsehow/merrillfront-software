@@ -20,6 +20,9 @@ pub struct Spending {
     /// The separate income field already includes spendable pay.
     pub wages: Option<[Wages; 2]>,
     pub income: f64,
+    /// The income the plan expects this month, known before the month's
+    /// trades: the month's order keeps cash for the spending less it.
+    pub expected_income: f64,
     pub essential: f64,
     pub flexible: f64,
     pub extra: f64,
@@ -51,18 +54,10 @@ pub enum RunError<E> {
     Policy(E),
 }
 
-/// Review a target without advancing time, including on an opening-only quote.
-/// Nothing is spent, so the review is given no spending.
-pub fn review(mut book: &mut Ledger, month: usize, level: f64, target: f64) -> Result<(), String> {
-    let nothing = Spending {
-        income_tax: None,
-        wages: None,
-        income: 0.,
-        essential: 0.,
-        flexible: 0.,
-        extra: 0.,
-    };
-    settlement::review(&mut book, month, &level, &target, &nothing)
+/// Review a target without advancing time, including on an opening-only quote:
+/// the rule's order as a review, with no cash needed beyond its reserve.
+pub fn review(book: &mut Ledger, month: usize, level: f64, target: f64) -> Result<(), String> {
+    book.order(month, level, target, rust_decimal::Decimal::ZERO, true)
 }
 
 /// Run to the horizon, or stop after a complete month at the observer's request.
@@ -152,19 +147,22 @@ impl settlement::Book for &mut Ledger {
     type Receipt = Receipt;
     type Error = String;
 
-    fn reviews(&self, month: usize) -> bool {
-        Ledger::reviews(self, month)
-    }
-
-    /// The review does not read the month's spending yet.
-    fn rebalance(
+    fn trade(
         &mut self,
         month: usize,
         level: &f64,
         target: &f64,
-        _: &Spending,
+        spending: &Spending,
     ) -> Result<(), String> {
-        Ledger::rebalance(self, *target, *level, month)
+        let asked = [spending.essential, spending.flexible, spending.extra];
+        Ledger::trade(
+            self,
+            month,
+            *level,
+            *target,
+            asked,
+            spending.expected_income,
+        )
     }
 
     fn record_wages(&mut self, month: usize, level: &f64, spending: &Spending) {
@@ -175,11 +173,10 @@ impl settlement::Book for &mut Ledger {
         Ledger::record_income(self, *level, spending.income_tax);
     }
 
-    fn pay(&mut self, month: usize, level: &f64, spending: &Spending) -> Result<Paid, String> {
+    fn pay(&mut self, month: usize, spending: &Spending) -> Result<Paid, String> {
         Ledger::pay(
             self,
             month,
-            *level,
             spending.income,
             spending.essential,
             spending.flexible,

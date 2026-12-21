@@ -1,6 +1,7 @@
 module
 
-public import Merrillfront.Simulator.Ledger.PayPosts
+public import Merrillfront.Simulator.Ledger.PayCash
+public import Merrillfront.Simulator.Ledger.Execute
 
 /-!
 # The model book returns
@@ -18,10 +19,94 @@ namespace Merrillfront.Simulator.Ledger.Total
 
 open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.Journal
   Merrillfront.Simulator.Ledger.Month Merrillfront.Simulator.Ledger.Posts
-  Merrillfront.Simulator.Ledger.PayPosts Merrillfront.Monthly.Scheduled monthly.scheduled
+  Merrillfront.Simulator.Ledger.PayPosts Merrillfront.Simulator.Ledger.PayCash
+  Merrillfront.Simulator.Ledger.Withdraw Merrillfront.Simulator.Ledger.Execute
+  Merrillfront.Monthly.Scheduled monthly.scheduled
 
 variable {J P Sec W : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ} {L S : Type}
   {Level Spending Market Paid Receipt E A : Type}
+
+/-! ## The month's order returns -/
+
+/-- What the month's order needs of its arguments, when there is one: its taxable index is the books'
+taxable account and one of the ledger's accounts, the ledger has no more accounts than the books, and
+each withdrawal's arguments are in range (`DrawPre`). -/
+def TradePre (M : Spec J P Sec W N L) (s : MState M S) : Option OrderArgs → Prop
+  | none => True
+  | some a => a.taxable.val = M.taxable.val ∧ a.taxable.val < s.g.cash.accounts.val.length ∧
+      s.g.cash.accounts.val.length ≤ N ∧ ∀ d ∈ a.draws, DrawPre s.g.cash.accounts.val.length d
+
+/-- **The order's withdrawals return**, appending to the journal, unless one of them does not fit
+the year's figures (`Unfit`), which is a panic in the model book as in the shell. -/
+theorem drawAll_returns {M : Spec J P Sec W N L} (C : Conv M S Level Spending Market Paid Receipt E A) :
+    ∀ (ds : List DrawArgs) (s : MState M S),
+      (∀ d ∈ ds, DrawPre s.g.cash.accounts.val.length d) → s.g.cash.accounts.val.length ≤ N →
+      (∃ r s', drawAll C s ds = Result.ok (r, s') ∧ (mjournal (M := M) (S := S)).appends s s') ∨
+      (drawAll C s ds = Result.fail Error.panic ∧ ∃ d ∈ ds, ∃ s1 s2 : MState M S,
+        withdrawPhase s1 d = Result.ok (core.result.Result.Err books.ledger.Failure.Unfit, s2))
+  | [], s, _, _ => Or.inl ⟨_, s, rfl, mjournal_unchanged ⟨rfl, rfl⟩⟩
+  | d :: ds, s, hpre, hlN => by
+    obtain ⟨r, s1, hw, ap, hlen, -⟩ := withdrawPhase_returns s d (hpre d List.mem_cons_self) hlN
+    have next : ∀ r', r' ≠ core.result.Result.Err books.ledger.Failure.Unfit →
+        withdrawPhase s d = Result.ok (r', s1) →
+        (∃ r s', drawAll C s (d :: ds) = Result.ok (r, s') ∧ (mjournal (M := M) (S := S)).appends s s') ∨
+        (drawAll C s (d :: ds) = Result.fail Error.panic ∧ ∃ d' ∈ d :: ds, ∃ s1 s2 : MState M S,
+          withdrawPhase s1 d' = Result.ok (core.result.Result.Err books.ledger.Failure.Unfit, s2)) := by
+      intro r' hne hw'
+      have hd : drawAll C s (d :: ds) = (match C.drawn s1 d r' with
+          | core.result.Result.Err e => Result.ok (core.result.Result.Err e, s1)
+          | core.result.Result.Ok sh => drawAll C { s1 with shell := sh } ds) := by
+        simp only [drawAll, hw', bind_ok]
+        rcases r' with _ | f
+        · rfl
+        · cases f with
+          | Unfit => exact absurd rfl hne
+          | Refused f => rfl
+      rw [hd]
+      cases hdr : C.drawn s1 d r' with
+      | Err e => exact Or.inl ⟨_, s1, rfl, ap⟩
+      | Ok sh =>
+        have hpre' : ∀ d' ∈ ds, DrawPre ({ s1 with shell := sh } : MState M S).g.cash.accounts.val.length d' :=
+          fun d' hd' => by
+            show DrawPre s1.g.cash.accounts.val.length d'
+            rw [hlen]; exact hpre d' (List.mem_cons_of_mem _ hd')
+        rcases drawAll_returns C ds { s1 with shell := sh } hpre' (by show s1.g.cash.accounts.val.length ≤ N; omega)
+          with ⟨r2, s2, h2, ap2⟩ | ⟨hf, d', hd', t1, t2, hu⟩
+        · exact Or.inl ⟨r2, s2, h2, mjournal.appends_trans ap ap2⟩
+        · exact Or.inr ⟨hf, d', List.mem_cons_of_mem _ hd', t1, t2, hu⟩
+    rcases r with _ | f
+    · exact next _ (by simp) hw
+    · cases f with
+      | Refused f => exact next _ (by simp) hw
+      | Unfit =>
+        refine Or.inr ⟨?_, d, List.mem_cons_self, s, s1, hw⟩
+        simp [drawAll, hw]
+
+/-- **The month's order returns**, appending to the journal, unless one of its withdrawals does not
+fit the year's figures. -/
+theorem orderPhase_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spec J P Sec W N L}
+    (hj : ListedJournal I U M) (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S)
+    (a : OrderArgs) (hpre : TradePre M s (some a)) :
+    (∃ r s', orderPhase I C s a = Result.ok (r, s') ∧ (mjournal (M := M) (S := S)).appends s s') ∨
+    (orderPhase I C s a = Result.fail Error.panic ∧ ∃ d ∈ a.draws, ∃ s1 s2 : MState M S,
+      withdrawPhase s1 d = Result.ok (core.result.Result.Err books.ledger.Failure.Unfit, s2)) := by
+  obtain ⟨htax, ha, hlN, hdraws⟩ := hpre
+  unfold orderPhase
+  rcases ho : a.order with _ | o
+  · exact drawAll_returns C a.draws s hdraws hlN
+  · obtain ⟨r, s1, hx, ap, hlen⟩ := executePhase_returns hj s a.taxable a.month a.quote o htax ha hlN
+    cases he : C.executed s s1 r with
+    | Err e => exact Or.inl ⟨core.result.Result.Err e, s1, by simp only [hx, bind_ok, he], ap⟩
+    | Ok sh =>
+      simp only [hx, bind_ok, he]
+      have hpre' : ∀ d ∈ a.draws, DrawPre ({ s1 with shell := sh } : MState M S).g.cash.accounts.val.length d :=
+        fun d hd => by
+          show DrawPre s1.g.cash.accounts.val.length d
+          rw [hlen]; exact hdraws d hd
+      rcases drawAll_returns C a.draws { s1 with shell := sh } hpre'
+          (by show s1.g.cash.accounts.val.length ≤ N; omega) with ⟨r2, s2, h2, ap2⟩ | ⟨hf, rest⟩
+      · exact Or.inl ⟨r2, s2, h2, mjournal.appends_trans ap ap2⟩
+      · exact Or.inr ⟨hf, rest⟩
 
 /-- **The model book returns whenever the shell's integer function does.** For every conversion and
 report `C` (arbitrary), under the two journal contracts of the lots, each of the seven methods of
@@ -30,43 +115,44 @@ the book that touch the books returns, and what it returns appends to the journa
 that failed everywhere satisfies none of the seven clauses: each one asserts `= Result.ok _`.
 
 The seven clauses, in the form each method really has:
-* `rebalance`: for arguments satisfying `ReviewPre`, it returns either `Ok ()` or the refusal
-  `C.refuse f` the review's fault `f` gives (a plan that faults); both leave appended entries.
+* `trade`: for an order satisfying `TradePre` (none, or one whose arguments are in range), it
+  returns, every outcome a refusal or an error of the shell included, and appends; the one outcome
+  that does not is a withdrawal of the order that does not fit the year's figures (`Unfit`), which
+  is `fail` in the model and a panic in the shell. The clause says so.
 * `record_wages`, `record_income`, `grow`, `assess`: if the conversions return and the integer
   function of the ghost returns `Ok`, the method returns. An integer function that returns `Err`
   is a `fail` in the model and a panic in the shell (the shell expects these to fit).
-* `pay`: for arguments satisfying `PayPre` the integer payment returns (`payPhase_returns`); a
-  refusal or a payment returns and appends; the one outcome that does not is `Failure::Unfit`
-  (a pretax withdrawal that does not fit the year's figures), which is `fail` in the model and a
-  panic in the shell. The clause says so: `Unfit` is `fail`, every other outcome returns.
+* `pay`: for arguments satisfying `PayCashPre` the payment from cash returns and appends, every
+  outcome a refusal included (`payCashPhase_returns`).
 * `pass_at_death`: no death returns the state itself; a death satisfying `DeathPre` (a decedent among two owners, and the lots' passing in range) returns.
 
 What remains assumed, and nothing else:
-* `LotsJournal I U M` and `BequestJournal BI M canada person`: what the real taxable lot code
+* `ListedJournal I U M` and `BequestJournal BI M canada person`: what the real taxable lot code
   does at the journal level (the pieces and the paid cents of a sale, the one acquisition of a
   purchase, the entries of a bequest). They are to be proved of the real lots when the lots'
   bookkeeping is in the proved crate.
 * For each method, that the shell method is the model method for the real conversions: for
-  `rebalance`, `pay`, `grow`, `pass_at_death` and `assess` that the shell's float-to-integer
-  conversions and reports are `C`'s (a `Conv` is arbitrary here), and for `record_wages` and
-  `record_income` the same.
+  `trade`, `pay`, `grow`, `pass_at_death` and `assess` that the shell's float-to-integer
+  conversions, its rule and its reports are `C`'s (a `Conv` is arbitrary here), and for
+  `record_wages` and `record_income` the same.
 * The `Pre` conditions are about the arguments the conversions give (accounts named by the
-  spending order, a decedent among two owners, and so on); they are assumed here, and the shell
+  order, a decedent among two owners, and so on); they are assumed here, and the shell
   is to be read for each where it builds those arguments.
 
 Sheltered accounts' units are ledger state outside the books, governed by `trade_laws` and
-`draw_laws`, not by the journal: the journal's books hold the taxable lots and every account's
+`withdraw_laws`, not by the journal: the journal's books hold the taxable lots and every account's
 cash. -/
 theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spec J P Sec W N L}
     {BI : books.ledger.Bequest L} {AI : books.ledger.Assessor A} {canada : J} {person : Fin 2 → P}
-    (hj : LotsJournal I U M) (hb : BequestJournal BI M canada person)
+    (hj : ListedJournal I U M) (hb : BequestJournal BI M canada person)
     (C : Conv M S Level Spending Market Paid Receipt E A) :
-    -- the review
-    (∀ (s : MState M S) m lv tg sp, ReviewPre M s (C.reviewArgs s m lv tg) →
-      (∃ s', (modelBook I BI AI C).rebalance s m lv tg sp = Result.ok (core.result.Result.Ok (), s') ∧
+    -- the month's order
+    (∀ (s : MState M S) m lv tg sp, TradePre M s (C.order s m lv tg sp) →
+      (∃ r s', (modelBook I BI AI C).trade s m lv tg sp = Result.ok (r, s') ∧
           (mjournal (M := M) (S := S)).appends s s') ∨
-      (∃ f s', (modelBook I BI AI C).rebalance s m lv tg sp =
-          Result.ok (core.result.Result.Err (C.refuse f), s') ∧ (mjournal (M := M) (S := S)).appends s s')) ∧
+      ((modelBook I BI AI C).trade s m lv tg sp = Result.fail Error.panic ∧
+        ∃ a, C.order s m lv tg sp = some a ∧ ∃ d ∈ a.draws, ∃ s1 s2 : MState M S,
+          withdrawPhase s1 d = Result.ok (core.result.Result.Err books.ledger.Failure.Unfit, s2))) ∧
     -- the wages
     (∀ (s : MState M S) m lv sp w, C.wages s m lv sp = Result.ok w →
       (w = none → (modelBook I BI AI C).record_wages s m lv sp = Result.ok s) ∧
@@ -82,14 +168,9 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
         ∃ s', (modelBook I BI AI C).record_income s lv sp = Result.ok s' ∧
           (mjournal (M := M) (S := S)).appends s s') ∧
     -- the payment
-    (∀ (s : MState M S) m lv sp, PayPre M s (C.payArgs s m lv sp) →
-      ∃ r s0, payPhase I s (C.payArgs s m lv sp) = Result.ok (r, s0) ∧
-        (mjournal (M := M) (S := S)).appends s s0 ∧
-        (r = core.result.Result.Err books.ledger.Failure.Unfit →
-          (modelBook I BI AI C).pay s m lv sp = Result.fail Error.panic) ∧
-        (r ≠ core.result.Result.Err books.ledger.Failure.Unfit →
-          ∃ res s', (modelBook I BI AI C).pay s m lv sp = Result.ok (res, s') ∧
-            (mjournal (M := M) (S := S)).appends s s')) ∧
+    (∀ (s : MState M S) m sp, PayCashPre M s (C.payArgs s m sp) →
+      ∃ r s', (modelBook I BI AI C).pay s m sp = Result.ok (r, s') ∧
+        (mjournal (M := M) (S := S)).appends s s') ∧
     -- the growth
     (∀ (s : MState M S) sp mk u g',
       s.g.grow (C.growArgs s sp mk).taxable (C.growArgs s sp mk).units (C.growArgs s sp mk).quote
@@ -112,14 +193,23 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
         (mjournal (M := M) (S := S)).appends s s') := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro s m lv tg sp hpre
-    obtain ⟨r, s', hph, hap⟩ := reviewPhase_returns hj s _ hpre
-    cases r with
-    | Ok fee =>
-      left
-      exact ⟨{ s' with shell := C.afterReview s fee }, by simp only [modelBook, hph, bind_ok]; rfl, hap⟩
-    | Err f =>
-      right
-      exact ⟨f, s', by simp only [modelBook, hph, bind_ok]; rfl, hap⟩
+    rcases ho : C.order s m lv tg sp with _ | a
+    · left
+      refine ⟨core.result.Result.Ok (), { s with shell := C.afterOrder s }, ?_, mjournal_unchanged ⟨rfl, rfl⟩⟩
+      simp only [modelBook, ho]
+    · rw [ho] at hpre
+      rcases orderPhase_returns hj C s a hpre with ⟨r, s1, h1, ap⟩ | ⟨hf, rest⟩
+      · left
+        cases r with
+        | Ok u =>
+          refine ⟨core.result.Result.Ok (), { s1 with shell := C.afterOrder s1 }, ?_, ap⟩
+          simp only [modelBook, ho, h1, bind_ok]
+        | Err e =>
+          refine ⟨core.result.Result.Err e, s1, ?_, ap⟩
+          simp only [modelBook, ho, h1, bind_ok]
+      · right
+        refine ⟨?_, a, rfl, rest⟩
+        simp only [modelBook, ho, hf, bind_fail]
   · intro s m lv sp w hw
     refine ⟨fun hn => ?_, fun cents fx u g' hs hr => ?_⟩
     · subst hn
@@ -143,21 +233,14 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
         exact hk
       · rw [mjournal_appends, (keep_spec hk).1]
         exact Ghost.recordIncome_preserves s.g facts fx _ _ hr
-  · intro s m lv sp hpre
-    obtain ⟨r, s0, hph, hap⟩ := payPhase_returns hj s _ hpre
-    refine ⟨r, s0, hph, hap, ?_, ?_⟩
-    · intro hr
-      subst hr
-      simp only [modelBook, hph, bind_ok]
-      rfl
-    · intro hr
-      cases r with
-      | Ok p =>
-        exact ⟨core.result.Result.Ok (C.report s p), { s0 with shell := C.afterPay s p }, by simp only [modelBook, hph, bind_ok]; rfl, hap⟩
-      | Err f =>
-        cases f with
-        | Refused f => exact ⟨core.result.Result.Err (C.refuse f), s0, by simp only [modelBook, hph, bind_ok]; rfl, hap⟩
-        | Unfit => exact absurd rfl hr
+  · intro s m sp hpre
+    obtain ⟨r, s0, hph, hap⟩ := payCashPhase_returns s _ hpre
+    cases r with
+    | Ok p =>
+      exact ⟨core.result.Result.Ok (C.report s p), { s0 with shell := C.afterPay s p },
+        by simp only [modelBook, hph, bind_ok]; rfl, hap⟩
+    | Err f =>
+      exact ⟨core.result.Result.Err (C.refuse f), s0, by simp only [modelBook, hph, bind_ok]; rfl, hap⟩
   · intro s sp mk u g' hr
     obtain ⟨s', hk⟩ := keep_returns s g' (C.growShell s sp mk) (grow_keeps s.g _ _ _ _ _ _ _ g' ⟨_, hr⟩)
     refine ⟨s', ?_, ?_⟩

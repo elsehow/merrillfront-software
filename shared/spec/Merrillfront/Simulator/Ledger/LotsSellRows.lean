@@ -86,6 +86,10 @@ def recordParts (fx term : ℕ) (sold : books.Sale) : (ℕ → ℕ → ℤ) → 
       (if partRow fx sold x = (0, 0) then f
         else recordCells f x.1 term (partRow fx sold x).1 (partRow fx sold x).2) rest
 
+/-- Whether some part of `l` gives its owner a row with a gain below zero, US or Canadian: a loss. -/
+def partsLost (fx : ℕ) (sold : books.Sale) (l : List (ℕ × ℕ)) : Bool :=
+  l.any fun x => decide ((partRow fx sold x).1 < 0) || decide ((partRow fx sold x).2 < 0)
+
 /-- A row is zero when both its gains are. -/
 private theorem row_zero (row : ℤ × ℤ) : row = (0, 0) ↔ row.1 = 0 ∧ row.2 = 0 := Prod.ext_iff
 
@@ -130,30 +134,34 @@ private theorem rows_step {fx n : ℕ} {sold : books.Sale} {x : ℕ × ℕ} {q :
 
 /-- **The observer's loop over one receipt.** Each part of the proceeds is recorded in turn for
 its owner; the tallies are `recordParts`, and each owner's rows gain the rows of their parts that
-are not zero, in order, cut at what a vector holds. It asks for no room in the rows. -/
+are not zero, in order, cut at what a vector holds. It asks for no room in the rows. The flag it
+is handed is raised when some part's row has a gain below zero (`partsLost`). -/
 theorem observe_loop_spec (fx : U64) (gains : Array (Array I64 3#usize) 2#usize)
-    (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) (sold : books.Sale) (term : Usize)
+    (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) (lost : Bool) (sold : books.Sale)
+    (term : Usize)
     (ht : term.val < 2) (two : sold.costs.val.length = 2)
     (people : ∀ x ∈ parts sold.proceeds, x.1 < 2)
     (once : ∀ c ∈ sold.costs.val, ((parts c).map (·.1)).Nodup) :
     books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop
-        fx gains rows sold term 0#usize ⦃ out =>
+        fx gains rows lost sold term 0#usize ⦃ out =>
       (∀ i j, cell out.1 i j = recordParts fx.val term.val sold (cell gains) (parts sold.proceeds) i j) ∧
-      (∀ k, rowsOf out.2 k = (rowsOf rows k ++
+      (∀ k, rowsOf out.2.1 k = (rowsOf rows k ++
         (((parts sold.proceeds).filter fun x => x.1 = k ∧ partRow fx.val sold x ≠ (0, 0)).map
-          fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])).take Usize.max) ⦄ := by
+          fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])).take Usize.max) ∧
+      out.2.2 = (lost || partsLost fx.val sold (parts sold.proceeds)) ⦄ := by
   unfold books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop
-  apply loop.spec_decr_nat (measure := fun (_, _, k) => sold.proceeds.length - k.val)
-    (inv := fun (g, r, k) => k.val ≤ sold.proceeds.length ∧
+  apply loop.spec_decr_nat (measure := fun (_, _, _, k) => sold.proceeds.length - k.val)
+    (inv := fun (g, r, b, k) => k.val ≤ sold.proceeds.length ∧
       recordParts fx.val term.val sold (cell g) ((parts sold.proceeds).drop k.val) =
         recordParts fx.val term.val sold (cell gains) (parts sold.proceeds) ∧
-      ∀ q, (rowsOf r q ++
+      (∀ q, (rowsOf r q ++
           ((((parts sold.proceeds).drop k.val).filter fun x => x.1 = q ∧ partRow fx.val sold x ≠ (0, 0)).map
             fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])).take Usize.max =
         (rowsOf rows q ++
           (((parts sold.proceeds).filter fun x => x.1 = q ∧ partRow fx.val sold x ≠ (0, 0)).map
-            fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])).take Usize.max)
-  · rintro ⟨g, r, k⟩ ⟨le, cells, rws⟩
+            fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])).take Usize.max) ∧
+      b = (lost || partsLost fx.val sold ((parts sold.proceeds).take k.val)))
+  · rintro ⟨g, r, b, k⟩ ⟨le, cells, rws, flag⟩
     simp only
     unfold books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop.body
     dsimp only
@@ -195,25 +203,44 @@ theorem observe_loop_spec (fx : U64) (gains : Array (Array I64 3#usize) 2#usize)
       have ca_row : ca.val = (partRow fx.val sold (part p)).2 := by
         rw [ca_eq, converted_eq, cost1_eq, ← at1]
         rfl
+      have raised : (if us < 0#i64 then (Result.ok true : Result Bool) else if ca < 0#i64 then Result.ok true else Result.ok b) =
+          Result.ok (b || (decide (us.val < 0) || decide (ca.val < 0))) := by
+        split_ifs with h1 h2
+        · have : us.val < 0 := by scalar_tac
+          simp [this]
+        · have : ca.val < 0 := by scalar_tac
+          simp [this]
+        · have n1 : ¬us.val < 0 := by scalar_tac
+          have n2 : ¬ca.val < 0 := by scalar_tac
+          simp [n1, n2]
+      rw [raised, bind_ok]
       step with record_spec g r p.person term us ca person (by omega) as ⟨g', r', cells', rows'⟩
       rw [us_row, ca_row] at cells' rows'
       step as ⟨k1, k1_eq⟩
-      refine ⟨by omega, ?_, fun q => ?_, by omega⟩
+      have taken : (parts sold.proceeds).take k1.val = (parts sold.proceeds).take k.val ++ [part p] := by
+        rw [k1_eq, List.take_add_one, List.getElem?_eq_getElem lt', parts_getElem sold.proceeds k.val lt,
+          ← p_eq, Option.toList_some]
+      refine ⟨by omega, ?_, fun q => ?_, ?_, by omega⟩
       · rw [k1_eq, cells_step (x := part p) _ cells', ← here]
         exact cells
       · rw [k1_eq, rows_step (x := part p) _ (rows' q), ← here]
         exact rws q
+      · rw [taken, flag, us_row, ca_row]
+        simp [partsLost, List.any_append, Bool.or_assoc]
     · have stop : k.val = sold.proceeds.length := by scalar_tac
       have spent : (parts sold.proceeds).drop k.val = [] := by
         rw [stop, ← length_parts, List.drop_length]
+      have whole : (parts sold.proceeds).take k.val = parts sold.proceeds := by
+        rw [stop, ← length_parts, List.take_length]
       rw [spent] at cells rws
+      rw [whole] at flag
       rw [recordParts] at cells
       simp only [WP.spec_ok]
-      refine ⟨fun i j => congrFun (congrFun cells i) j, fun q => ?_⟩
+      refine ⟨fun i j => congrFun (congrFun cells i) j, fun q => ?_, flag⟩
       have rest := rws q
       rw [List.filter_nil, List.map_nil, List.append_nil, List.take_of_length_le (rowsOf_length r q)] at rest
       exact rest
-  · exact ⟨by simp, by simp, by simp⟩
+  · exact ⟨by simp, by simp, by simp, by simp [partsLost]⟩
 
 /-! ## The same rows from the specification's changes -/
 
@@ -375,5 +402,67 @@ theorem cells_of_changes {fx term : ℕ} {sold : books.Sale} {ch : Fin 2 → ℕ
       exact zero (changeRow_absent reports same ne absent)
     have kept : i ∈ (parts sold.proceeds).map (·.1) ∧ changeRow fx ch i ≠ (0, 0) := ⟨listed, zero⟩
     rw [ite_eq_right zero, ite_eq_left kept]
+
+/-- Whether the rows one lot's sale gives the two owners, from what it changed, include a gain
+below zero, US or Canadian: a loss. -/
+def lostFor (fx : ℕ) (ch : Fin 2 → ℕ → Change) : Bool :=
+  decide ((changeRow fx ch 0).1 < 0) || decide ((changeRow fx ch 0).2 < 0) ||
+    decide ((changeRow fx ch 1).1 < 0) || decide ((changeRow fx ch 1).2 < 0)
+
+/-- **The loss from the changes.** Some part of one receipt gives its owner a gain below zero
+exactly when the changes give one of the two owners such a row. The rate must not be zero, as for
+`cells_of_changes`. -/
+theorem partsLost_changes {fx : ℕ} {sold : books.Sale} {ch : Fin 2 → ℕ → Change}
+    (reports : SaleReports (parts sold.proceeds) (sold.costs.val.map parts) ch)
+    (once : ((parts sold.proceeds).map (·.1)).Nodup)
+    (same : ∀ c ∈ sold.costs.val, (parts c).map (·.1) = (parts sold.proceeds).map (·.1))
+    (people : ∀ x ∈ parts sold.proceeds, x.1 < 2) (ne : fx ≠ 0) :
+    partsLost fx sold (parts sold.proceeds) = lostFor fx ch := by
+  have named : ∀ k, (decide ((changeRow fx ch k).1 < 0) || decide ((changeRow fx ch k).2 < 0)) = true →
+      ∃ x ∈ parts sold.proceeds, x.1 = k := by
+    intro k neg
+    by_contra none
+    have absent : k ∉ (parts sold.proceeds).map (·.1) := fun mem => by
+      obtain ⟨x, xmem, hx⟩ := List.mem_map.mp mem
+      exact none ⟨x, xmem, hx⟩
+    rw [changeRow_absent reports same ne absent] at neg
+    simp at neg
+  apply Bool.eq_iff_iff.mpr
+  constructor
+  · intro lost
+    obtain ⟨x, mem, hx⟩ := List.any_eq_true.mp lost
+    rw [partRow_of_change reports once mem] at hx
+    have small := people x mem
+    unfold lostFor
+    rcases (show x.1 = 0 ∨ x.1 = 1 by omega) with h | h
+    · rw [h] at hx
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at hx ⊢
+      rcases hx with hx | hx
+      · exact Or.inl (Or.inl (Or.inl hx))
+      · exact Or.inl (Or.inl (Or.inr hx))
+    · rw [h] at hx
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at hx ⊢
+      rcases hx with hx | hx
+      · exact Or.inl (Or.inr hx)
+      · exact Or.inr hx
+  · intro lost
+    unfold lostFor at lost
+    have either : (decide ((changeRow fx ch 0).1 < 0) || decide ((changeRow fx ch 0).2 < 0)) = true ∨
+        (decide ((changeRow fx ch 1).1 < 0) || decide ((changeRow fx ch 1).2 < 0)) = true := by
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at lost ⊢
+      rcases lost with ((h | h) | h) | h
+      · exact Or.inl (Or.inl h)
+      · exact Or.inl (Or.inr h)
+      · exact Or.inr (Or.inl h)
+      · exact Or.inr (Or.inr h)
+    rcases either with neg | neg
+    · obtain ⟨x, mem, hx⟩ := named 0 neg
+      refine List.any_eq_true.mpr ⟨x, mem, ?_⟩
+      rw [partRow_of_change reports once mem, hx]
+      exact neg
+    · obtain ⟨x, mem, hx⟩ := named 1 neg
+      refine List.any_eq_true.mpr ⟨x, mem, ?_⟩
+      rw [partRow_of_change reports once mem, hx]
+      exact neg
 
 end Merrillfront.Simulator.Ledger.Lots

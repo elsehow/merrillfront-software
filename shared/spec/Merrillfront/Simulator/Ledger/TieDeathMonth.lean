@@ -6,23 +6,22 @@ public import Merrillfront.Simulator.Ledger.TieDeathAll
 /-!
 # A month with a death, against the specification's `step`
 
-`TieMonth.quiet_month` ties a month with no review, death, draw or close. Here the month has a death:
-the ledger's month (`settlement.review`, `settlement.settle`, `settlement.close`) runs its death phase in
-the close, after the growth, and the specification's `step` runs the life event after the receipts, before
-the settling. Otherwise the month is quiet as `quiet_month`'s is, and the income covers the tax and the
-spending (no draw).
+`TieMonth.quiet_month` ties a month with an empty order, no death and no close. Here the month has a
+death: the ledger's month (the book's `trade`, `settlement.settle`, `settlement.close`) runs its death
+phase in the close, after the growth, and the specification's `step` runs the life event after the
+receipts, before the settling. Otherwise the month is quiet as `quiet_month`'s is: the payment from cash
+may draw on the accounts, whether or not the income covers it.
 
 * Section 1: the specification's month with life events: the quiet month's household, then the events
   (`step_lived_raw`); the events leave the register's waiting losses and acquisitions (`covered_liveAll`).
-* Section 2: the ledger's real lots through a settlement whose income covers it: unchanged
-  (`settle_lots_covered`).
+* Section 2: the ledger's real lots through a settlement: unchanged (`settle_lots`).
 * Section 3: the ledger's close with a death and no year's close (`close_death`).
 * Section 4: what the month is told on the two sides (`DeathIn`, extending `TieMonth.SettleIn`, the
   clauses shared with a quiet month), and the month (`death_month`): the state after stands for the
   household `step` gives, cash and taxable lots (`CorrAll`).
-* Section 5: a quiet month whose income covers it keeps the lots' clause of `CorrAll` too
-  (`quiet_month_lots`, beside `quiet_month`). The lots' clause at the opening is `TieOpen.opening_corrAll`;
-  not proved: across a month with a draw.
+* Section 5: a quiet month keeps the lots' clause of `CorrAll` too (`quiet_month_lots`, beside
+  `quiet_month`). The lots' clause at the opening is `TieOpen.opening_corrAll`; not proved: across a
+  month whose order trades.
 
 The taxable lots are carried as the specification's household with only its cash changed
 (`Household.CashOnly`, for the quiet part of `step`), read by lots the settlement leaves; the death's own
@@ -156,7 +155,7 @@ theorem live_died [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] 
       (g.liveAll law quote exchange [e]).1.register = g'.register := by
   simp [Household.liveAll, Household.live, hk, hd]
 
-/-! ## 2. The ledger's real lots through a settlement the income covers -/
+/-! ## 2. The ledger's real lots through a settlement -/
 
 /-- A phase that keeps the lots returns the lots it was given. -/
 theorem keep_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
@@ -220,77 +219,41 @@ theorem grow_keeps_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : S
   | Ok u => exact keep_lots h
   | Err f => simp at h
 
-/-- **A payment the income covers leaves the real lots**: it sells nothing (`ledger_pay_surplus`). -/
-theorem pay_keeps_lots_covered [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : LotsJournal I U M) (BI : books.ledger.Bequest L)
+/-- **The payment leaves the real lots**: the payment from cash does not touch them. -/
+theorem pay_keeps_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
+    (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s2 s3 : MState M S) (m : Usize) (lv : Level) (sp : Spending) (r : core.result.Result Paid E)
-    (a : PayArgs) (ha : C.payArgs s2 m lv sp = a) (pre : PayPre M s2 a)
-    (hav : ∀ W : Array U64 2#usize, (∀ k < 2, W.val[k]!.val = lotsWorth (U s2.lots k) (quoteAt a.quote k)) →
-      ∃ avail, spendableV s2.g.cash.accounts.val a.taxable.val W a.quote a.pretax.val a.withhold.val =
-        some avail)
-    (hsur : s2.g.cash.bill.val + ((a.asked.val[0]!.val + a.asked.val[1]!.val + a.asked.val[2]!.val : ℕ) : ℤ) ≤
-      a.income.val)
-    (hfit : (cashAt s2.g.cash.accounts.val a.taxable.val : ℤ) + a.income.val - s2.g.cash.bill.val ≤ top)
-    (h : (modelBook I BI AI C).pay s2 m lv sp = Result.ok (r, s3)) : s3.lots = s2.lots := by
-  obtain ⟨-, htl, hord, hpre, hpe, hq, -⟩ := pre
-  obtain ⟨⟨r1, cash', who', annual', lots'⟩, hout, hpost⟩ := spec_ok_val (ledger_pay_surplus I U
-    hj.toLotsContract s2.g.cash s2.g.who s2.g.annual s2.lots s2.inv a.taxable a.month a.income a.asked
-    a.order a.pretax a.withhold a.quote a.level a.people a.fee htl hord hpre hpe hq hav hsur hfit)
-  obtain ⟨-, -, -, -, -, -, -, hl, -⟩ := hpost
-  simp only at hl
+    (s2 s3 : MState M S) (m : Usize) (sp : Spending) (r : core.result.Result Paid E)
+    (h : (modelBook I BI AI C).pay s2 m sp = Result.ok (r, s3)) : s3.lots = s2.lots := by
   simp only [modelBook] at h
   obtain ⟨⟨r0, s'⟩, hrun, rest⟩ := bind_returned h
   have hs' : s'.lots = s2.lots := by
-    rw [ha] at hrun
-    unfold payPhase at hrun
-    obtain ⟨out, hout', hrun⟩ := bind_returned hrun
-    rw [hout] at hout'
-    cases Result.ok_injective hout'
+    unfold payCashPhase at hrun
+    obtain ⟨⟨r1, cash', who'⟩, -, hrun⟩ := bind_returned hrun
     obtain ⟨s'', hfin, hh⟩ := bind_returned hrun
     cases (Prod.mk.inj (Result.ok_injective hh)).2
-    obtain ⟨-, -, -, -, hl', -⟩ := finish_spec hfin
-    rw [hl', hl]
+    exact (finish_spec hfin).2.choose_spec.2.2.1
   cases r0 with
   | Ok p =>
     cases (Prod.mk.inj (Result.ok_injective rest)).2
     exact hs'
   | Err f =>
-    cases f with
-    | Refused f =>
-      cases (Prod.mk.inj (Result.ok_injective rest)).2
-      exact hs'
-    | Unfit => simp at rest
+    cases (Prod.mk.inj (Result.ok_injective rest)).2
+    exact hs'
 
-/-- **A settlement whose income covers the tax and the spending leaves the real lots.** -/
-theorem settle_lots_covered [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : LotsJournal I U M) (BI : books.ledger.Bequest L)
+/-- **A settlement leaves the real lots.** -/
+theorem settle_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
+    (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S)
-    (m : Usize) (lv : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
-    (R : Readings J P (Fin N) Item) (h : Household J P (Fin N) Sec W Status Item Carry)
-    (dues : List (TaxDue J)) (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
-    (specOrder : FundingOrder (Fin N)) (spendE spendF : ℕ) (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts)
-    (fx : U64) (pa : PayArgs)
-    (hin : IncomeIn I U BI AI C s m lv sp person year R h dues pays payouts specOrder spendE spendF
-      u0 c0 u1 c1 f0 f1 fx pa)
-    (covers : s.g.cash.bill.val + ((spendE + spendF : ℕ) : ℤ) ≤ pa.income.val)
+    (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
     (s1 s2 s3 s4 : MState M S) (r : core.result.Result Paid E)
     (h1 : (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1)
     (h2 : (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2)
-    (h3 : (modelBook I BI AI C).pay s2 m lv sp = Result.ok (r, s3))
+    (h3 : (modelBook I BI AI C).pay s2 m sp = Result.ok (r, s3))
     (h4 : (modelBook I BI AI C).grow s3 sp mk = Result.ok s4) : s4.lots = s.lots := by
-  obtain ⟨l1, c1', -⟩ := record_wages_keeps I BI AI C s s1 m lv sp h1
-  obtain ⟨l2, c2', -⟩ := record_income_keeps I BI AI C s1 s2 lv sp h2
-  have pre2 : PayPre M s2 pa := by
-    unfold PayPre
-    rw [c2', c1']
-    exact hin.pre
-  obtain ⟨hE, hF, hX⟩ := hin.asked
-  have l3 := pay_keeps_lots_covered hj BI AI C s2 s3 m lv sp r pa (hin.args s1 s2 h1 h2) pre2
-    (by rw [l2, l1, c2', c1']; exact hin.spendable)
-    (by rw [c2', c1', hE, hF, hX]; simpa using covers)
-    (by rw [c2', c1']; exact hin.covered_fits covers) h3
-  rw [grow_keeps_lots I BI AI C s3 s4 sp mk h4, l3, l2, l1]
+  obtain ⟨l1, -, -⟩ := record_wages_keeps I BI AI C s s1 m lv sp h1
+  obtain ⟨l2, -, -⟩ := record_income_keeps I BI AI C s1 s2 lv sp h2
+  rw [grow_keeps_lots I BI AI C s3 s4 sp mk h4, pay_keeps_lots I BI AI C s2 s3 m sp r h3, l2, l1]
 
 /-! ## 3. The ledger's close with a death -/
 
@@ -311,10 +274,9 @@ theorem close_death [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec 
 /-- **What a month with a death is told on the two sides, and that they correspond.** The ledger's lots
 are the real sleeves (`inheritingSpec Rl pool`, the bequest `inheritingBI`); `da` is the death's
 arguments the shell passes, `ev` the death in them, `e` the specification's life event and `dead` the
-ledger's owner who dies. Besides the review and settlement (`SettleIn`):
+ledger's owner who dies. Besides the settlement (`SettleIn`):
 
 The ledger's month:
-* `covers`: the month's income covers the bill and the spending (no draw), so the payment sells no lot.
 * `dies`, `opens`: at the state the settlement returns, the shell passes the death `da`, and after it the
   tax year does not close.
 * `told`, `decedent`: the death is `ev`, of the owner `dead`.
@@ -333,7 +295,7 @@ The specification's month and its correspondence to the ledger's:
 * `us_cents`, `fx_pos`, `ca_cents`: on the day of the death the US counts cents as they are and Canada at
   the lots' rate, which is not zero. -/
 structure DeathIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
-    (I : books.postings.Lots Lots.Inheriting) (U : Lots.Inheriting → ℕ → ℕ) (Rl : Lots.Reading J P Sec N)
+    (I : books.postings.Lots Lots.Inheriting) (Rl : Lots.Reading J P Sec N)
     (pool : Fin 2 → ℕ) (AI : books.ledger.Assessor A)
     (C : Conv (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S Level Spending Market Paid Receipt E A)
     (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S) (m : Usize) (lv closing : Level)
@@ -342,11 +304,10 @@ structure DeathIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] 
     (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec W Status Rates Item)
-    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayArgs)
+    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
     (da : DeathArgs) (ev : books.ledger.Death) (e : LifeEvent P Status) (dead : Fin 2) : Prop
-    extends SettleIn I U Lots.inheritingBI AI C s m lv sp mk person year R plans month law before h a o
+    extends SettleIn I Lots.inheritingBI AI C s m lv sp mk person year R plans month law before h a o
       u0 c0 u1 c1 f0 f1 fx pa where
-  covers : s.g.cash.bill.val + ((h.plan.essentials month + a.flexible : ℕ) : ℤ) ≤ pa.income.val
   dies : ∀ (r : core.result.Result Receipt E) (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S),
     monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI AI C) s m lv sp mk = Result.ok (r, s4) →
     C.death s4 m closing = Result.ok (some da)
@@ -375,19 +336,19 @@ structure DeathIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] 
 
 /-- **A month with a death of the ledger against the specification's `step`.** From a state that stands
 for a household the ledger covers, cash and taxable lots, whose bill is what the household carries unpaid
-(`CorrAll` with the dues `h.owed`), and month inputs that correspond (`DeathIn`): the driver's review,
-settlement and close return in turn, the review leaving the book and the close running the death; the
-state after stands for the household `step` gives, cash and taxable lots, whose bill is again what it
-carries unpaid; that household is covered; and the payment's essentials, flexible spending and fee are
-what `step` reports of each.
+(`CorrAll` with the dues `h.owed`), an empty order (`idle`) and month inputs that correspond at the state
+the book's `trade` leaves (`DeathIn`): the book's `trade`, the driver's settlement and close return in
+turn, the `trade` changing only the shell's record and the close running the death; the state after
+stands for the household `step` gives, cash and taxable lots, whose bill is again what it carries unpaid;
+that household is covered; the payment's essentials and flexible spending are what `step` reports of
+each, `step` charges no fee and nothing extra is paid. Whether or not the income covers the payment.
 
 Facts about the law (`nodeem`, `nostep`, `counts`): the US deems no sale at a death, Canada steps nothing
 up and counts a block as its owners hold it; `TieDeathLaw.death_law_facts` proves them for the 2026
 treatments and every year assumed from them. -/
 theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
-    {I : books.postings.Lots Lots.Inheriting} {U : Lots.Inheriting → ℕ → ℕ} (Rl : Lots.Reading J P Sec N)
-    (pool : Fin 2 → ℕ) (hj : LotsJournal I U (Lots.inheritingSpec (W := W) (Z := Z) Rl pool))
-    (AI : books.ledger.Assessor A)
+    (I : books.postings.Lots Lots.Inheriting) (Rl : Lots.Reading J P Sec N)
+    (pool : Fin 2 → ℕ) (AI : books.ledger.Assessor A)
     (C : Conv (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S Level Spending Market Paid Receipt E A)
     (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S) (m : Usize)
     (lv target closing : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
@@ -396,19 +357,20 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec W Status Rates Item)
-    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayArgs)
+    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
     (da : DeathArgs) (ev : books.ledger.Death) (e : LifeEvent P Status) (dead : Fin 2)
     (corr : CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s h h.owed)
-    (cov : Covered h)
-    (hin : DeathIn I U Rl pool AI C s m lv closing sp mk person year R plans month law before h a o
-      u0 c0 u1 c1 f0 f1 fx pa da ev e dead)
+    (cov : Covered h) (idle : C.order s m lv target sp = none)
+    (hin : DeathIn I Rl pool AI C { s with shell := C.afterOrder s } m lv closing sp mk person year R plans
+      month law before h a o u0 c0 u1 c1 f0 f1 fx pa da ev e dead)
     (nodeem : ∀ st sp, (law Rl.us).atDeath st sp ≠ .deemSale)
     (nostep : ∀ st sp, (law Rl.canada).atDeath st sp ≠ .stepUp)
     (counts : ∀ holding owners surv, (law Rl.canada).counts holding owners (Rl.person dead) surv = owners) :
-    ∃ (s2 s4 s' : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S) (paid : books.ledger.Payment),
-      monthly.scheduled.settlement.review (modelBook I Lots.inheritingBI AI C) s m lv target sp =
-        Result.ok (core.result.Result.Ok (), s) ∧
-      monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI AI C) s m lv sp mk =
+    ∃ (s2 s4 s' : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S) (paid : books.ledger.Spent),
+      (modelBook I Lots.inheritingBI AI C).trade s m lv target sp =
+        Result.ok (core.result.Result.Ok (), { s with shell := C.afterOrder s }) ∧
+      monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI AI C)
+        { s with shell := C.afterOrder s } m lv sp mk =
         Result.ok (core.result.Result.Ok (C.receipt s4 (C.report s2 paid)), s4) ∧
       monthly.scheduled.settlement.close (modelBook I Lots.inheritingBI AI C) s4 m closing false
         (C.receipt s4 (C.report s2 paid)) = Result.ok (C.receipt s4 (C.report s2 paid), s') ∧
@@ -418,21 +380,21 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
       Covered (Merrillfront.step plans identical assess month law before h a o).1 ∧
       paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
       paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
-      paid.fee.val = (Merrillfront.step plans identical assess month law before h a o).2.fee ∧
+      (Merrillfront.step plans identical assess month law before h a o).2.fee = 0 ∧
       paid.extra.val = 0 := by
   -- the quiet part of the ledger's month, as in `quiet_month`
-  obtain ⟨s1, s2, s3, paid, h1, h2, h3, hfee, hext, hess, hflex, -, corr3⟩ :=
-    income_phases hj Lots.inheritingBI AI C s m lv sp person year R h h.owed corr.1 o.pays []
-      (h.funding plans a.funding) o.quote (h.plan.essentials month) a.flexible (month + 1).first (a.day month)
-      (min a.charity a.flexible) u0 c0 u1 c1 f0 f1 fx pa hin.income
+  obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, hext, hess, hflex, -, corr3⟩ :=
+    income_phases I Lots.inheritingBI AI C { s with shell := C.afterOrder s } m lv sp person year R h h.owed
+      corr.1 o.pays [] plans a.funding o.quote (h.plan.essentials month) a.flexible (month + 1).first
+      (a.day month) (min a.charity a.flexible) u0 c0 u1 c1 f0 f1 fx pa hin.income
   obtain ⟨s4, h4, corr4, -⟩ := grow_phase I Lots.inheritingBI AI C s3 sp mk person year R
     (afterPayment h o.pays [] (h.funding plans a.funding) o.quote h.owed (h.plan.essentials month)
       a.flexible (month + 1).first (a.day month) (min a.charity a.flexible)) corr3 [] o.payouts
     (hin.growth s1 s2 _ s3 h1 h2 h3)
-  have hs := settle_runs I Lots.inheritingBI AI C s s1 s2 s3 s4 m lv sp mk (C.report s2 paid) h1 h2 h3 h4
-  have hl4 : s4.lots = s.lots := settle_lots_covered hj Lots.inheritingBI AI C s m lv sp mk person year R h
-    h.owed o.pays [] (h.funding plans a.funding) (h.plan.essentials month) a.flexible u0 c0 u1 c1 f0 f1 fx pa
-    hin.income hin.covers s1 s2 s3 s4 _ h1 h2 h3 h4
+  have hs := settle_runs I Lots.inheritingBI AI C { s with shell := C.afterOrder s } s1 s2 s3 s4 m lv sp mk
+    (C.report s2 paid) h1 h2 h3 h4
+  have hl4 : s4.lots = s.lots := settle_lots I Lots.inheritingBI AI C { s with shell := C.afterOrder s } m lv
+    sp mk s1 s2 s3 s4 _ h1 h2 h3 h4
   -- the ledger's death, in the close
   have pre4 : DeathPre Lots.inheritingBI (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) s4 da := by
     unfold DeathPre
@@ -500,8 +462,8 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     hin.no_withdrawals hin.ordered hin.pays_early hin.payouts_late
   have fee := step_quiet_fee plans identical assess month law before h a o hin.no_fee
   refine ⟨s2, s4, { s5 with shell := C.afterDeath s4 }, paid,
-    review_skipped I Lots.inheritingBI AI C s m lv target sp hin.no_review, hs, hclose, ⟨?_, ?_⟩, ?_,
-    hess.trans ess.symm, hflex.trans flex.symm, hfee.trans fee.symm, hext⟩
+    trade_skipped I Lots.inheritingBI AI C s m lv target sp idle, hs, hclose, ⟨?_, ?_⟩, ?_,
+    hess.trans ess.symm, hflex.trans flex.symm, fee, hext⟩
   · -- the cash side
     have xowed : (Merrillfront.step plans identical assess month law before h a o).1.owed =
         (afterPayment h o.pays [] (h.funding plans a.funding) o.quote h.owed (h.plan.essentials month)
@@ -534,13 +496,13 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
 
 /-! ## 5. The taxable lots through a quiet month -/
 
-/-- **A quiet month whose income covers it keeps the taxable lots' correspondence.** Beside
-`quiet_month`, for the clause of `CorrAll` it does not carry: from a state whose lots read the household's
-books (`LotsCorr`), and the inputs of a quiet month (`MonthIn`) whose income covers the bill and the
-spending, the state the settlement returns (which the review before it and the close after it leave, by
-`quiet_month`) has lots that read the books of the household `step` gives. -/
+/-- **A quiet month keeps the taxable lots' correspondence.** Beside `quiet_month`, for the clause of
+`CorrAll` it does not carry: from a state whose lots read the household's books (`LotsCorr`), an empty
+order and the inputs of a quiet month (`MonthIn`) at the state the book's `trade` leaves, the state the
+settlement returns (which the close after it leaves, by `quiet_month`) has lots that read the books of
+the household `step` gives. -/
 theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
-    {M : Spec J P Sec W N L} {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : LotsJournal I U M)
+    {M : Spec J P Sec W N L} (I : books.postings.Lots L)
     (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (m : Usize)
     (lv closing : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
@@ -549,28 +511,27 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec W Status Rates Item)
-    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayArgs)
+    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
     (corr : Tie.Corr M person year R s h h.owed) (lots : LotsCorr M s h) (cov : Covered h)
-    (hin : MonthIn I U BI AI C s m lv closing sp mk person year R plans month law before h a o
-      u0 c0 u1 c1 f0 f1 fx pa)
-    (covers : s.g.cash.bill.val + ((h.plan.essentials month + a.flexible : ℕ) : ℤ) ≤ pa.income.val)
+    (hin : MonthIn I BI AI C { s with shell := C.afterOrder s } m lv closing sp mk person year R plans
+      month law before h a o u0 c0 u1 c1 f0 f1 fx pa)
     (r : core.result.Result Receipt E) (s' : MState M S)
-    (hs : monthly.scheduled.settlement.settle (modelBook I BI AI C) s m lv sp mk = Result.ok (r, s')) :
+    (hs : monthly.scheduled.settlement.settle (modelBook I BI AI C) { s with shell := C.afterOrder s } m lv
+      sp mk = Result.ok (r, s')) :
     LotsCorr M s' (Merrillfront.step plans identical assess month law before h a o).1 := by
   obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, -, -, -, -, corr3⟩ :=
-    income_phases hj BI AI C s m lv sp person year R h h.owed corr o.pays [] (h.funding plans a.funding)
-      o.quote (h.plan.essentials month) a.flexible (month + 1).first (a.day month)
+    income_phases I BI AI C { s with shell := C.afterOrder s } m lv sp person year R h h.owed corr o.pays []
+      plans a.funding o.quote (h.plan.essentials month) a.flexible (month + 1).first (a.day month)
       (min a.charity a.flexible) u0 c0 u1 c1 f0 f1 fx pa hin.income
   obtain ⟨s4, h4, -, -⟩ := grow_phase I BI AI C s3 sp mk person year R
     (afterPayment h o.pays [] (h.funding plans a.funding) o.quote h.owed (h.plan.essentials month)
       a.flexible (month + 1).first (a.day month) (min a.charity a.flexible)) corr3 [] o.payouts
     (hin.growth s1 s2 _ s3 h1 h2 h3)
-  have hs4 := settle_runs I BI AI C s s1 s2 s3 s4 m lv sp mk (C.report s2 paid) h1 h2 h3 h4
+  have hs4 := settle_runs I BI AI C { s with shell := C.afterOrder s } s1 s2 s3 s4 m lv sp mk
+    (C.report s2 paid) h1 h2 h3 h4
   rw [hs4] at hs
   cases (Prod.mk.inj (Result.ok_injective hs)).2
-  have hl4 := settle_lots_covered hj BI AI C s m lv sp mk person year R h h.owed o.pays []
-    (h.funding plans a.funding) (h.plan.essentials month) a.flexible u0 c0 u1 c1 f0 f1 fx pa hin.income
-    covers s1 s2 s3 s' _ h1 h2 h3 h4
+  have hl4 := settle_lots I BI AI C { s with shell := C.afterOrder s } m lv sp mk s1 s2 s3 s' _ h1 h2 h3 h4
   obtain ⟨cb, -⟩ := quiet_cashOnly h o.pays o.payouts (h.funding plans a.funding) o.quote
     h.books.holdings.cash h.owed (h.plan.essentials month + a.flexible) FundingMethod.ordered
   have eq := step_quiet_household plans identical assess month law before h a o cov

@@ -89,7 +89,7 @@ impl<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Receipt, B::Erro
     }
 
     fn trade(&mut self, d: &Self::Decision, draw: &Self::Draw) -> Result<(), Self::Error> {
-        match settlement::review(&mut self.book, self.month, &d.level, &d.target, &draw.0) {
+        match self.book.trade(self.month, &d.level, &d.target, &draw.0) {
             Ok(()) => Ok(()),
             Err(reason) => Err(P::accounting(reason)),
         }
