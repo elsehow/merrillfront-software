@@ -178,6 +178,28 @@ impl Receipt {
     }
 }
 
+/// What tells a lot from another without its broker lot reference: its
+/// symbol, reference, dates, quantity and cost.
+pub(crate) type Identity<'a> = (
+    &'a str,
+    Option<&'a str>,
+    NaiveDate,
+    NaiveDate,
+    Decimal,
+    Decimal,
+);
+
+pub(crate) fn identity(lot: &Lot) -> Identity<'_> {
+    (
+        &lot.symbol,
+        lot.lot_id.as_deref(),
+        lot.acquired,
+        lot.holding_started,
+        lot.quantity,
+        lot.basis_usd,
+    )
+}
+
 fn close(a: Decimal, b: Decimal) -> bool {
     a.checked_sub(b).is_some_and(|delta| delta.abs() <= CENT)
 }
@@ -421,46 +443,37 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
     }
     basket::sales(r, out)?;
     let mut symbol_orders = BTreeMap::<_, (Decimal, Decimal)>::new();
-    let mut fallback_keys = BTreeMap::<_, usize>::new();
+    let mut references = BTreeMap::<_, usize>::new();
+    let mut identities = BTreeMap::<_, usize>::new();
     for (i, lot) in r.lots.iter().enumerate() {
         let position = symbol_orders.entry(lot.symbol.as_str()).or_default();
         position.0 += sold[i];
         position.1 += lot.quantity;
-        if lot.lot_id.is_none() || lot.originating_reference {
-            *fallback_keys
-                .entry((
-                    lot.symbol.as_str(),
-                    &lot.lot_id,
-                    lot.acquired,
-                    lot.holding_started,
-                    lot.quantity,
-                    lot.basis_usd,
-                ))
-                .or_default() += 1;
-        }
+        *references.entry((&lot.symbol, &lot.lot_id)).or_default() += 1;
+        *identities.entry(identity(lot)).or_default() += 1;
     }
+    // A lot is told apart by a broker lot reference no other lot of its symbol
+    // carries, or else by its dates, quantity and cost.
+    let ambiguous = |lot: &Lot| {
+        let referenced = lot.lot_id.is_some()
+            && !lot.originating_reference
+            && references[&(&lot.symbol, &lot.lot_id)] == 1;
+        !referenced && identities[&identity(lot)] > 1
+    };
     for (symbol, (quantity, held)) in symbol_orders {
         if quantity > Decimal::ZERO
             && quantity < held
-            && r.sells.iter().filter(|s| s.symbol == symbol).any(|s| {
-                r.lots.get(s.lot).is_some_and(|lot| {
-                    (lot.lot_id.is_none() || lot.originating_reference)
-                        && fallback_keys
-                            .get(&(
-                                symbol,
-                                &lot.lot_id,
-                                lot.acquired,
-                                lot.holding_started,
-                                lot.quantity,
-                                lot.basis_usd,
-                            ))
-                            .is_some_and(|count| *count > 1)
-                })
-            })
+            && (r.sells.iter())
+                .filter(|s| s.symbol == symbol)
+                .any(|s| r.lots.get(s.lot).is_some_and(ambiguous))
         {
             out.reject(
                 "lot_identity",
-                format!("{symbol} has an ambiguous lot reference in a partial position sale"),
+                format!(
+                    "{symbol} has an ambiguous lot reference in a partial position sale: a lot \
+                     sold has no broker lot reference of its own and a twin with the same \
+                     dates, quantity and cost"
+                ),
             );
         }
     }

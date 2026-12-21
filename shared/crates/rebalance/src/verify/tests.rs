@@ -343,6 +343,64 @@ fn the_proved_sale_check_names_each_refusal_by_its_kind() {
     assert!(!kinds(&r).contains(&"lot_quantity"), "{:?}", r.violations);
 }
 
+/// The partial sales the planner's export review blocked as fractional or as
+/// ambiguous by date, quantity and cost are refused here, and those it let
+/// through are not: one lot of OLD (2 shares) and a twin as each case states.
+#[test]
+fn every_sale_the_export_review_blocked_is_refused_and_no_other() {
+    let book = |twin: Option<(Value, bool)>, first: (Value, bool), sales: &[(usize, &str)]| {
+        let mut v = example();
+        v["tax"] = Value::Null;
+        v["lots"][0]["lot_id"] = first.0;
+        v["lots"][0]["originating_reference"] = json!(first.1);
+        if let Some((lot_id, originating)) = twin {
+            let mut other = v["lots"][0].clone();
+            other["lot_id"] = lot_id;
+            other["originating_reference"] = json!(originating);
+            v["lots"].as_array_mut().unwrap().push(other);
+        }
+        v["sells"] = json!([]);
+        for (lot, quantity) in sales {
+            sell(&mut v, *lot, quantity);
+        }
+        kinds(&check(v))
+    };
+    let id = |text: &str| (json!(text), false);
+    let origin = |text: &str| (json!(text), true);
+    let none = (Value::Null, false);
+    let ambiguous = |kinds: Vec<&str>| kinds.contains(&"lot_identity");
+    // A lot with no reference and no twin may be sold in part.
+    assert!(!ambiguous(book(None, none.clone(), &[(0, "1")])));
+    // Twins with no reference, or split from one order: a partial sale is
+    // refused, a sale of both in full is not.
+    for twin in [none.clone(), origin("order-1")] {
+        let first = if twin.1 { twin.clone() } else { none.clone() };
+        assert!(ambiguous(book(
+            Some(twin.clone()),
+            first.clone(),
+            &[(0, "1")]
+        )));
+        let both = [(0, "2"), (1, "2")];
+        assert!(!ambiguous(book(Some(twin), first, &both)));
+    }
+    // A broker reference that a lot split from an order also carries does not
+    // tell the lot apart.
+    assert!(ambiguous(book(
+        Some(origin("lot-1")),
+        id("lot-1"),
+        &[(0, "1")]
+    )));
+    assert!(!ambiguous(book(
+        Some(origin("lot-2")),
+        id("lot-1"),
+        &[(0, "1")]
+    )));
+    // Part of a share of a position not sold in full, even of a lot that has
+    // its own reference, is refused; of a position sold in full it is not.
+    let refused = book(None, id("lot-1"), &[(0, "1.5")]);
+    assert!(refused.contains(&"required_exit") && !ambiguous(refused));
+}
+
 #[test]
 fn a_part_share_of_a_position_sold_in_every_lot_is_not_refused() {
     let mut v = lots_and_sales();

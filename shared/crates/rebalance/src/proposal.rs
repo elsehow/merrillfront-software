@@ -137,27 +137,6 @@ fn pool(request: &Request, at: usize) -> Option<String> {
     Some(basis.pool.clone())
 }
 
-/// What tells a lot from another without its broker reference.
-type Identity<'a> = (
-    &'a str,
-    Option<&'a str>,
-    NaiveDate,
-    NaiveDate,
-    Decimal,
-    Decimal,
-);
-
-fn identity(lot: &verify::Lot) -> Identity<'_> {
-    (
-        &lot.symbol,
-        lot.lot_id.as_deref(),
-        lot.acquired,
-        lot.holding_started,
-        lot.quantity,
-        lot.basis_usd,
-    )
-}
-
 /// The lots the rule may sell, as each lot's index and whether it is a bond,
 /// in the request's order. Left out, and so other acquisitions: a lot of a
 /// symbol that is not tradable, a lot the caller blocked, a lot whose price is
@@ -172,7 +151,7 @@ fn offered(request: &Request) -> Result<Vec<(usize, bool)>, String> {
     }
     let mut twins = BTreeMap::<_, usize>::new();
     for lot in &request.lots {
-        *twins.entry(identity(lot)).or_default() += 1;
+        *twins.entry(verify::identity(lot)).or_default() += 1;
     }
     let offered = (request.lots.iter().enumerate()).filter_map(|(at, lot)| {
         let class = request.composition.asset_class(&lot.symbol)?;
@@ -184,7 +163,7 @@ fn offered(request: &Request) -> Result<Vec<(usize, bool)>, String> {
                 AssetClass::Equity | AssetClass::Reit | AssetClass::Bond
             );
         let referenced = lot.lot_id.is_some() && !lot.originating_reference;
-        let told_apart = referenced || twins[&identity(lot)] == 1;
+        let told_apart = referenced || twins[&verify::identity(lot)] == 1;
         (sellable && told_apart).then_some((at, class == AssetClass::Bond))
     });
     Ok(offered.collect())

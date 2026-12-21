@@ -378,8 +378,10 @@ inputs require fresh preparation.
 
 The shared integral books use cents and, for this isolated
 broker ledger, billionths of a share. A broker order or transaction
-can originate several adjusted lots. A partial sale needs an unambiguous
-reference. An annual assessment uses the shared Rust tax engine on
+can originate several adjusted lots. A partial sale of a position needs each
+lot it sells told apart: by a broker lot reference no other lot of the symbol
+carries, or else by its dates, quantity and cost; and it sells no part of a
+share. The receipt refuses any other. An annual assessment uses the shared Rust tax engine on
 the opening and closing facts, including released basis and fees.
 
 `rejected` identifies violations. `limited` means the modeled checks

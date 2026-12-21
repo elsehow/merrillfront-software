@@ -40,23 +40,15 @@ def test_only_a_rule_basket_can_pass_execution_review():
     assert any('not a rebalancing-rule basket' in message for message in other)
 
 
-def test_fractional_specific_lots_block_orders_even_with_unique_identity():
-    plan, book = fixture()
-    plan = replace(plan, sells=(replace(plan.sells[0], quantity=10.5),))
-    book = replace(book, lots=(replace(book.lots[0], lot_id=None),))
-    blockers = review_plan(plan, book, [])['export_blockers']
-    assert any('fractional' in w for w in blockers)
-    assert not any('ambiguous' in w for w in blockers)
-
-
 def test_transferred_lot_can_be_matched_by_unique_date_quantity_and_basis():
     plan, book = fixture()
     book = replace(book, lots=(replace(book.lots[0], lot_id=None),))
     review = review_plan(plan, book, [])
     assert not review['export_blockers']
     assert review['specific_lots'][0]['matching_reference'] == 'acquisition_date_quantity_basis'
+    # Twins are named ambiguous; the receipt refuses a partial sale of one (`verify::tests`).
     ambiguous = replace(book, lots=(book.lots[0], book.lots[0]))
-    assert any('ambiguous' in w for w in review_plan(plan, ambiguous, [])['export_blockers'])
+    assert review_plan(plan, ambiguous, [])['specific_lots'][0]['matching_reference'] == 'ambiguous'
 
 
 def test_failed_assessment_and_unknown_dates_are_not_a_zero_trade_verdict():

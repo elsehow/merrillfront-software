@@ -71,15 +71,7 @@ def review_plan(plan, portfolio, buy_orders):
         blockers.append('Canadian and US plan assessment is unavailable.')
     # Missing currency/holding-period fields can materially change tax cost.
     blockers += [w for w in portfolio.data_warnings if not w.startswith('US ')]
-    full_symbols = {symbol for symbol in {s.symbol for s in plan.sells}
-                    if abs(sum(s.quantity for s in plan.sells if s.symbol == symbol)
-                           - sum(float(l.quantity) for l in portfolio.lots if l.symbol == symbol)) < 1e-7}
-    for row in lots:
-        if row['symbol'] not in full_symbols:
-            if Decimal(row['quantity']) % 1:
-                blockers.append(f"{row['symbol']}: partial fractional specific-lot matching is unsupported; revise the trade before order export.")
-            if row['matching_reference'] == 'ambiguous':
-                blockers.append(f"{row['symbol']}: selected lot is ambiguous by date, quantity and basis; provide broker lot details or OriginatingTransactionID before a partial sale.")
+    # The receipt refuses a partial sale of part of a share or of a lot it cannot tell apart.
     instructions = [
         'Use the exact lots in specific-lots.csv. A symbol-level basket does not transmit tax-lot selection.',
         'An originating reference may cover several lots. Without a broker lot ID, also match acquisition date, source quantity and adjusted cost. Stop if the broker lot details do not match.',
