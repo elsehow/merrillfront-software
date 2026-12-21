@@ -221,18 +221,33 @@ impl Losses {
         )
     }
 
-    /// Whether the loss check refuses a sale of `lot` alone at the marks,
-    /// beside the purchases `buys`.
-    pub(crate) fn holds_back(
-        &self,
-        lot: HeldLot,
-        us_loss: bool,
-        canadian_loss: bool,
-        buys: &[Bought],
-    ) -> bool {
-        self.refused(&[(lot, marked(us_loss, canadian_loss))], buys)
-            .0
-            != 0
+    /// Whether the loss check refuses a sale of a lot alone at the marks,
+    /// beside the purchases `buys`: for each lot, at a loss in US dollars or
+    /// not and in Canadian dollars or not, `refused` of that one sale. The
+    /// near acquisitions are copied once for all the lots asked about.
+    pub(crate) fn holds_back<'s>(
+        &'s self,
+        buys: &'s [Bought],
+    ) -> impl FnMut(HeldLot, bool, bool) -> bool + 's {
+        let mut lots = self.near.clone();
+        move |lot, us_loss, canadian_loss| {
+            lots.push(lot);
+            let sale = Sale {
+                lot: lots.len() - 1,
+                ..marked(us_loss, canadian_loss)
+            };
+            let refused = check_losses(
+                &[sale],
+                &lots,
+                buys,
+                &self.related,
+                self.today,
+                SCREENING_DAYS,
+            )
+            .0 != 0;
+            lots.pop();
+            refused
+        }
     }
 }
 

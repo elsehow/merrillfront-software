@@ -77,6 +77,33 @@ The request's `review` says whether the run reviews the mix. Both are required.
 
 The review below holds the basket to the same cash to keep.
 
+## Library entry
+
+A Rust caller whose household holds its stock as one pooled sleeve, such as
+the lifetime simulator, states typed facts instead of JSON.
+`rule::Request::single_company` takes a `rule::PooledHousehold`: the policy's
+section as stated, the month's target, the taxable account's securities at the
+marks (`rule::Holding`) and the lots it offers (`rule::Lot`), its other
+acquisitions and recent losses, the sheltered accounts, the two funds' marks,
+the cash, the cash needed and `review`. It builds the request the JSON would
+state, and `rule::propose` decides on it as on any other.
+
+- The section's band is moved to the month's target with `Band::around`, and
+  that target becomes the section's. At the policy's target the section is
+  unchanged, so the basket's digest is the policy file's. With `invest_cash`
+  the month's target must be a whole number of millionths, as for any section.
+- Every stock symbol is a fund holding one synthetic company, so nothing is
+  excess, and there is no company limit.
+- The projection's holdings are the taxable securities and cash, then each
+  sheltered account's funds and cash. No symbol is barred from purchase.
+
+`rule::idle(section, cash_usd, cash_needed_usd, review)` is true only when such
+a run can trade nothing: it is not a review, it has no cash beyond the cash to
+keep for `invest_cash` to spend, and its cash is at least the cash to keep.
+`propose` on the same facts then sells, buys and exchanges nothing, so a caller
+can skip the call. It reads no lot and runs no look-through. It does not check
+the request: `propose` still refuses a malformed one.
+
 Sheltered accounts. The request's `sheltered` lists every sheltered account of
 the household as `{account, name, stock: {symbol, value_usd}, bond: {symbol,
 value_usd}, cash_usd, last_bought: {stock, bond}}`: one stock fund, one bond

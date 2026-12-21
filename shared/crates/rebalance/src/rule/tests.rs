@@ -2849,3 +2849,41 @@ fn malformed_sheltered_accounts_and_orders_are_refused() {
     .unwrap();
     assert!(missing.contains("sheltered"), "{missing}");
 }
+
+#[test]
+fn a_run_idle_says_cannot_trade_gets_no_sale_purchase_or_exchange() {
+    let mut rng = Rng(97);
+    let (mut idle_runs, mut cash_runs) = (0, 0);
+    for case in 0..8_000 {
+        let mut value = if case % 2 == 0 {
+            cash_book(&mut rng)
+        } else {
+            sheltered_book(&mut rng)
+        };
+        if case % 2 == 1 {
+            value["review"] = json!(rng.between(0, 1) == 0);
+            value["rebalancing_rule"]["invest_cash"] = json!(rng.between(0, 1) == 0);
+        }
+        let request: Request = serde_json::from_value(value.clone()).unwrap();
+        let is_idle = idle(
+            &request.rebalancing_rule,
+            request.cash_usd,
+            request.cash_needed_usd,
+            request.review,
+        );
+        cash_runs += usize::from(!request.review);
+        if !is_idle {
+            continue;
+        }
+        idle_runs += 1;
+        let basket = propose(request);
+        assert!(
+            basket.as_ref().is_ok_and(|basket| basket.sells.is_empty()
+                && basket.buys.is_empty()
+                && basket.exchanges.is_empty()),
+            "case {case}: {basket:?}: {value}"
+        );
+    }
+    println!("{idle_runs} idle of {cash_runs} runs that are not reviews");
+    assert!(idle_runs > 500, "{idle_runs} idle of {cash_runs}");
+}

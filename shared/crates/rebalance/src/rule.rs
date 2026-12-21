@@ -81,6 +81,12 @@
 //! nothing (not a review, and no spare cash to invest) has no purchase for the
 //! gate to protect: no fund refuses it, and a loss lot is held back only for
 //! an acquisition already made near the order.
+//!
+//! A Rust caller whose household holds its stock as one pooled sleeve builds
+//! its request with `Request::single_company` from typed facts: the request the
+//! JSON would state, decided by the same `propose`. `idle` says, from the
+//! section, the cash, the cash needed and `review` alone, when such a run can
+//! trade nothing, so the caller can leave the request unbuilt.
 use crate::cash_rows::{self, Opening, Schedule, Sold, dollars, limit_cents, sale_rows};
 use crate::gate::{self, Index, Losses, Purchases};
 use crate::policy::{PAR, RebalancingRule};
@@ -95,12 +101,16 @@ use portfolio::units::{cents, exact_units, from_cents};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use tax::us::cap_gains::long_term_anniversary;
 use tax_optimize::composition::{MarkedHolding, ProjectionRequest, project};
 
+mod build;
 #[cfg(test)]
 pub(crate) mod tests;
+
+pub use build::{Holding, PooledHousehold};
 
 pub(crate) const RANGE: &str = "a purchase exceeds the cent book";
 const MILLIONTHS: &str = "a band bound is not a whole number of millionths";
@@ -109,80 +119,94 @@ const MILLIONTHS: &str = "a band bound is not a whole number of millionths";
 type Weights = Vec<(usize, Decimal)>;
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(deny_unknown_fields)]
 pub struct Quote {
-    pub(crate) mark: Decimal,
+    /// The fund's price per share at the marks.
+    pub mark: Decimal,
     /// The Canadian pool a purchase joins, when the account's lots have pools.
-    pub(crate) pool: Option<String>,
+    pub pool: Option<String>,
 }
 
 /// A lot the caller offers for sale. The caller has already left out
 /// non-tradable positions; the rule itself holds back the losses the wash-sale
 /// gate refuses.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(deny_unknown_fields)]
 pub struct Lot {
     /// The caller's reference, returned unchanged.
-    pub(crate) lot: usize,
-    pub(crate) symbol: String,
-    pub(crate) quantity: Decimal,
-    pub(crate) price_usd: Decimal,
-    pub(crate) basis_usd: Decimal,
-    pub(crate) holding_started: NaiveDate,
+    pub lot: usize,
+    pub symbol: String,
+    /// Shares held; only whole shares are sold.
+    pub quantity: Decimal,
+    /// The price of one share at the marks, and the lot's US cost.
+    pub price_usd: Decimal,
+    pub basis_usd: Decimal,
+    /// The day the holding period starts, as the long-term rate counts it.
+    pub holding_started: NaiveDate,
     /// The day the lot was acquired, as the replacement rules count it.
-    pub(crate) acquired: NaiveDate,
+    pub acquired: NaiveDate,
     /// The lot's Canadian pool, when it has one.
-    pub(crate) pool: Option<String>,
+    pub pool: Option<String>,
     /// Whether a sale at the mark is a loss in Canadian dollars.
-    pub(crate) canadian_loss: bool,
+    pub canadian_loss: bool,
+    /// Whether the lot is of a bond fund rather than of stock.
     #[serde(default)]
-    pub(crate) bond: bool,
+    pub bond: bool,
 }
 
 /// An acquisition the rule may not sell but the replacement rules count.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(deny_unknown_fields)]
 pub struct Acquisition {
-    pub(crate) symbol: String,
-    pub(crate) pool: Option<String>,
-    pub(crate) acquired: NaiveDate,
+    pub symbol: String,
+    pub pool: Option<String>,
+    pub acquired: NaiveDate,
 }
 
 /// A fund a sheltered account holds, and its value at the marks.
 #[derive(Clone, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(deny_unknown_fields)]
 pub struct Position {
-    pub(crate) symbol: String,
-    pub(crate) value_usd: Decimal,
+    pub symbol: String,
+    /// The account's holding of the fund at the marks.
+    pub value_usd: Decimal,
 }
 
 /// The day a sheltered account last bought each of its funds, or null when it
 /// has bought none. Both are required, so an omission is stated, not silent.
 #[derive(Clone, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(deny_unknown_fields)]
 pub struct LastBought {
     #[serde(deserialize_with = "Option::deserialize")]
-    pub(crate) stock: Option<NaiveDate>,
+    pub stock: Option<NaiveDate>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub(crate) bond: Option<NaiveDate>,
+    pub bond: Option<NaiveDate>,
 }
 
 /// A sheltered account of the household: one stock fund, one bond fund and
 /// cash. Its funds are among the projection's holdings.
 #[derive(Clone, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(deny_unknown_fields)]
 pub struct ShelteredAccount {
     /// The caller's reference, returned unchanged.
-    pub(crate) account: usize,
+    pub account: usize,
     /// The name the section's orders use.
-    pub(crate) name: String,
-    pub(crate) stock: Position,
-    pub(crate) bond: Position,
-    pub(crate) cash_usd: Decimal,
-    pub(crate) last_bought: LastBought,
+    pub name: String,
+    pub stock: Position,
+    pub bond: Position,
+    /// The account's USD cash.
+    pub cash_usd: Decimal,
+    pub last_bought: LastBought,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(deny_unknown_fields)]
 pub struct Request {
     pub(crate) schema_version: u32,
@@ -479,6 +503,16 @@ fn weight_of(weights: &Weights, company: usize) -> Decimal {
         .iter()
         .find(|(at, _)| *at == company)
         .map_or(Decimal::ZERO, |(_, w)| *w)
+}
+
+/// Whole shares still unsold of each lot, by position in `held`: all of
+/// each lot whose symbol is not `skipped`.
+fn unsold(held: &[Held], skipped: &BTreeSet<Symbol>) -> BTreeMap<usize, Decimal> {
+    held.iter()
+        .enumerate()
+        .filter(|(_, lot)| !skipped.contains(&lot.symbol))
+        .map(|(at, lot)| (at, lot.whole))
+        .collect()
 }
 
 /// Whole shares that cover `dollars` at `price`, at most `available`.
@@ -850,7 +884,7 @@ fn validate(request: &Request) -> Result<(), String> {
         "as_of is outside years 1 to 9999",
     )?;
     let section = &request.rebalancing_rule;
-    section.clone().validated()?;
+    section.check()?;
     let mandate = &request.projection;
     require(
         section.target == mandate.allocation.equity.value(),
@@ -1072,20 +1106,48 @@ pub(crate) fn sheltered_plan(request: &Request) -> Result<ShelteredPlan, String>
 
 /// The cash to keep: the section's reserve and what the household needs on
 /// hand beyond it.
-fn cash_to_keep(request: &Request) -> Result<Decimal, &'static str> {
-    request
-        .rebalancing_rule
+fn cash_to_keep(
+    section: &RebalancingRule,
+    cash_needed_usd: Decimal,
+) -> Result<Decimal, &'static str> {
+    section
         .min_cash_reserve
-        .checked_add(request.cash_needed_usd)
+        .checked_add(cash_needed_usd)
         .ok_or("the cash to keep exceeds the cent book")
 }
 
 /// Whether the run can buy at all: a review can, and so can a run with cash
 /// beyond the cash to keep that the section says to invest.
-fn can_buy(request: &Request) -> bool {
-    request.review
-        || (request.rebalancing_rule.invest_cash
-            && cash_to_keep(request).is_ok_and(|keep| request.cash_usd > keep))
+fn can_buy(
+    section: &RebalancingRule,
+    cash_usd: Decimal,
+    cash_needed_usd: Decimal,
+    review: bool,
+) -> bool {
+    review
+        || (section.invest_cash
+            && cash_to_keep(section, cash_needed_usd).is_ok_and(|keep| cash_usd > keep))
+}
+
+/// Whether a run on these facts can trade nothing, checked without the lots or
+/// the look-through: it is not a review, it can buy nothing (no cash beyond the
+/// cash to keep that `invest_cash` would spend) and its cash is at least the
+/// cash to keep. Then `propose` on a request with the same section, cash,
+/// cash needed and `review` sells nothing, buys nothing and exchanges nothing:
+/// a run that is not a review runs no sheltered step and no band, company limit
+/// or excess step, and sells only when its cash is below the cash to keep; with
+/// no sale and nothing it can buy, it buys nothing.
+///
+/// It does not check the request: one `propose` refuses is not made valid by
+/// being idle. False is not a promise of a trade.
+pub fn idle(
+    section: &RebalancingRule,
+    cash_usd: Decimal,
+    cash_needed_usd: Decimal,
+    review: bool,
+) -> bool {
+    !can_buy(section, cash_usd, cash_needed_usd, review)
+        && cash_to_keep(section, cash_needed_usd).is_ok_and(|keep| cash_usd >= keep)
 }
 
 /// A purchase the gate protects: what the checks read, the fund, and the
@@ -1170,7 +1232,12 @@ impl Screen {
         }
         let losses = Losses::new(request.as_of, lots.values().copied().chain(others), related);
         let mut buyable = vec![];
-        if can_buy(request) {
+        if can_buy(
+            section,
+            request.cash_usd,
+            request.cash_needed_usd,
+            request.review,
+        ) {
             for (bought, symbol) in funds
                 .into_iter()
                 .zip([&section.stock_fund, &section.bond_fund])
@@ -1244,13 +1311,13 @@ impl Screen {
     /// buy, a fund the sheltered step buys, or an acquisition near the order.
     pub(crate) fn held_back(&self, request: &Request) -> BTreeSet<usize> {
         let buys: Vec<Bought> = self.buyable.iter().map(|b| b.bought).collect();
+        let mut holds_back = self.losses.holds_back(&buys);
         request
             .lots
             .iter()
             .filter(|lot| {
                 let us_loss = lot.quantity * lot.price_usd < lot.basis_usd;
-                self.losses
-                    .holds_back(self.lots[&lot.lot], us_loss, lot.canadian_loss, &buys)
+                holds_back(self.lots[&lot.lot], us_loss, lot.canadian_loss)
             })
             .map(|lot| lot.lot)
             .collect()
@@ -1385,7 +1452,7 @@ pub fn propose(mut request: Request) -> Result<Basket, String> {
     // The cash to keep, and the spare cash beyond it in whole cents. Spare
     // cash is invested only when the section says so.
     let section = &request.rebalancing_rule;
-    let keep = cash_to_keep(&request)?;
+    let keep = cash_to_keep(section, request.cash_needed_usd)?;
     let thresholds = Opening::new(request.cash_usd, keep)?;
     let short_of_keep = request.cash_usd < keep;
     let spare = if section.invest_cash {
@@ -1421,7 +1488,9 @@ pub fn propose(mut request: Request) -> Result<Basket, String> {
         let value = lot.quantity * lot.price_usd;
         (value - lot.basis_usd).abs() / value
     };
-    bonds.sort_by(|a, b| unsigned(a).cmp(&unsigned(b)).then(a.lot.cmp(&b.lot)));
+    // Each lot's key is figured once; the references are distinct, so no two
+    // keys tie.
+    bonds.sort_by_cached_key(|lot| (unsigned(lot), lot.lot));
     let mut bonds_left: Vec<Decimal> = bonds.iter().map(|lot| lot.quantity.floor()).collect();
     let bonds_sold = sell_bonds(
         &bonds,
@@ -1439,30 +1508,43 @@ pub fn propose(mut request: Request) -> Result<Basket, String> {
     }
 
     let (wait, held_back) = waiting(&request)?;
-    let held: Vec<Held> = request
-        .lots
-        .iter()
-        .filter(|lot| !lot.bond && lot.quantity.floor() > Decimal::ZERO && !wait.contains(&lot.lot))
-        .map(|lot| {
-            let symbol = Symbol::new(lot.symbol.as_str());
-            let gain_per_share = lot.price_usd - lot.basis_usd / lot.quantity;
-            let company = request
-                .projection
-                .book
-                .direct
-                .get(&symbol)
-                .and_then(|_| look.by_symbol[&symbol].first().map(|(at, _)| *at));
-            Held {
-                lot: lot.lot,
-                whole: lot.quantity.floor(),
-                price: lot.price_usd,
-                gain_per_share,
-                cost: gain_per_share.abs() / lot.price_usd,
-                company,
-                symbol,
-            }
-        })
-        .collect();
+    // The stock lots the steps may sell. A run that is not a review reads
+    // them only when the bond lots cannot raise the cash to keep, so it
+    // figures them only then.
+    let stock_lots = OnceCell::new();
+    let figure = || -> Vec<Held> {
+        request
+            .lots
+            .iter()
+            .filter(|lot| {
+                !lot.bond && lot.quantity.floor() > Decimal::ZERO && !wait.contains(&lot.lot)
+            })
+            .map(|lot| {
+                let symbol = Symbol::new(lot.symbol.as_str());
+                let gain_per_share = lot.price_usd - lot.basis_usd / lot.quantity;
+                let company = request
+                    .projection
+                    .book
+                    .direct
+                    .get(&symbol)
+                    .and_then(|_| look.by_symbol[&symbol].first().map(|(at, _)| *at));
+                Held {
+                    lot: lot.lot,
+                    whole: lot.quantity.floor(),
+                    price: lot.price_usd,
+                    gain_per_share,
+                    cost: gain_per_share.abs() / lot.price_usd,
+                    company,
+                    symbol,
+                }
+            })
+            .collect()
+    };
+    let held: &[Held] = if request.review {
+        stock_lots.get_or_init(figure)
+    } else {
+        &[]
+    };
 
     let mut direct: BTreeMap<Symbol, Vec<usize>> = BTreeMap::new();
     for (at, lot) in held.iter().enumerate() {
@@ -1490,7 +1572,7 @@ pub fn propose(mut request: Request) -> Result<Basket, String> {
         let mut run = Run {
             request: &request,
             look: &look,
-            held: &held,
+            held,
             direct: &direct,
             funds: &funds,
             buy,
@@ -1501,12 +1583,7 @@ pub fn propose(mut request: Request) -> Result<Basket, String> {
             above_policy: stock + sheltered + into_stock - equity * household,
             sold: Decimal::ZERO,
             raised: Decimal::ZERO,
-            left: held
-                .iter()
-                .enumerate()
-                .filter(|(_, lot)| !skipped.contains(&lot.symbol))
-                .map(|(at, lot)| (at, lot.whole))
-                .collect(),
+            left: unsold(held, &skipped),
             pieces: held
                 .iter()
                 .filter(|lot| lot.company.is_some() && !skipped.contains(&lot.symbol))
@@ -1586,7 +1663,7 @@ pub fn propose(mut request: Request) -> Result<Basket, String> {
     let mut cash_bond_sales = vec![];
     let mut for_stock = 0;
     if short_of_keep {
-        for (at, lot) in held.iter().enumerate() {
+        for (at, lot) in run.held.iter().enumerate() {
             if skipped.contains(&lot.symbol) {
                 run.left.insert(at, lot.whole);
             }
@@ -1636,6 +1713,10 @@ pub fn propose(mut request: Request) -> Result<Basket, String> {
             );
             let to_keep = dollars_of(out.saturating_sub(cash))?;
             if found < wanted && found < to_keep {
+                if stock_lots.get().is_none() {
+                    run.held = stock_lots.get_or_init(figure);
+                    run.left = unsold(run.held, &skipped);
+                }
                 found += run.raise(to_keep - found);
             }
             if found <= Decimal::ZERO {

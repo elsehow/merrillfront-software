@@ -162,6 +162,12 @@ pub struct RebalancingRule {
 impl RebalancingRule {
     /// The section when every setting is in range, else the reason it is not.
     pub fn validated(self) -> Result<Self, String> {
+        self.check()?;
+        Ok(self)
+    }
+
+    /// Every setting is in range, else the reason it is not.
+    pub(crate) fn check(&self) -> Result<(), String> {
         let refuse = |ok: bool, reason: &str| if ok { Ok(()) } else { Err(reason.to_string()) };
         refuse(
             self.schema_version == 1,
@@ -232,20 +238,23 @@ impl RebalancingRule {
                 .iter()
                 .all(|(symbol, group)| !symbol.is_empty() && group.iter().all(|s| !s.is_empty())),
             "a replacement lists an unnamed security",
-        )?;
-        Ok(self)
+        )
     }
 
     /// The SHA-256 of the section's canonical form, in lowercase hex: its
     /// fields in declaration order, every number without trailing zeros.
     pub fn sha256(&self) -> String {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut canonical = self.clone();
         canonical.normalize();
-        let text = serde_json::to_string(&canonical).expect("a rule section serializes");
-        Sha256::digest(text.as_bytes())
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
+        let mut hasher = Sha256::new();
+        serde_json::to_writer(&mut hasher, &canonical).expect("a rule section serializes");
+        let mut hex = String::with_capacity(64);
+        for byte in hasher.finalize() {
+            hex.push(char::from(HEX[usize::from(byte >> 4)]));
+            hex.push(char::from(HEX[usize::from(byte & 15)]));
+        }
+        hex
     }
 
     fn normalize(&mut self) {
