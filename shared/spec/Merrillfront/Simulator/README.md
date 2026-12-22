@@ -985,9 +985,21 @@ those tests or in the ledger's own comment:
   stepped up.
 * No account can be reserved from spending.
 * There are no wash sales or superficial losses.
-* The ledger posts a year's whole tax to its bill at the December close and
-  pays it the next month. The specification assesses the year on February 1
-  and pays instalments and each country's balance on the law's days.
+* The ledger assesses a year at its December close and keeps what it owes
+  until it falls due; the specification assesses it on February 1. Both
+  demand the instalments and each country's balance on the law's days.
+
+What the simulator assumes that the specification leaves open:
+
+* **Future tax law is today's law, indexed.** This is the forecast's
+  assumption, not a statute. The specification assesses each year under
+  the law it is told for that year. The simulator tells it that the law of
+  tax year `y` is today's law indexed by `L_y`, the price level of the
+  year's first month: the year's amounts are deflated by `L_y`, assessed
+  under today's law, and indexed back by `L_y` with the ledger's rounding.
+  It is exact by construction, since that is how the simulator assesses a
+  later year; it says what law the forecast runs under, not what law will
+  be enacted (`Ledger/IndexedLaw.lean`, `TodaysLawIndexed`).
 
 ### The step
 

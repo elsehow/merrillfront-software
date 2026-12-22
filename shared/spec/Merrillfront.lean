@@ -175,6 +175,7 @@ public import Merrillfront.Simulator.Ledger.TieDeathAll
 public import Merrillfront.Simulator.Ledger.TieDeathStepUp
 public import Merrillfront.Simulator.Ledger.LotsOpen
 public import Merrillfront.Simulator.Ledger.Corr
+public import Merrillfront.Simulator.Ledger.IndexedLaw
 public import Merrillfront.Simulator.Ledger.TieDraw
 public import Merrillfront.Simulator.Ledger.TieFund
 public import Merrillfront.Simulator.Ledger.TieBridge
