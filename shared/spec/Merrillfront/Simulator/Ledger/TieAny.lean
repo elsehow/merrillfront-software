@@ -72,7 +72,17 @@ input or a reading of it, not a fact the ledger proves:
   bill, a net refund received whole in the account the action names (`Action.refundTo`), the taxable
   account here (`IncomeIn.refund_into`);
 * the basket's fee is paid from the account the action names (`Action.feeFrom`), the taxable account
-  here (`TieExecute.OrderIn.fee_from`), refused when its cash does not cover it, as the ledger refuses.
+  here (`TieExecute.OrderIn.fee_from`), refused when its cash does not cover it, as the ledger refuses;
+* every account other than the taxable one is sheltered by every country's law
+  (`TieTradeMonth.GateIn.sheltered`, which a trading month takes): a household with an account that only
+  one country shelters is not reached, and the simulator cannot be told one. The ledger's accounts are of
+  three treatments only (taxable, a pretax plan, and an account every country shelters), it keeps no
+  basis outside the taxable account, and so it records neither gains nor losses there; an account one
+  country shelters and the other taxes (a TFSA or an RESP held by a US person) has gains and losses the
+  ledger cannot record. Each plan a pretax account may be read as is sheltered by both encoded laws
+  (`planWrapper_sheltered`); no wrapper the encoded laws know is sheltered by both and is not a plan
+  (`TieExamples.no_roth_reading`), so under them an account the ledger treats as sheltered and not a
+  plan is not reached in a month that trades.
 Two more are the shell's, outside this tie, which is of the ledger's integer month: each withdrawal from a
 pretax account is withheld at its plan's highest required percent toward its plan's one country (the
 ledger's `most_withheld_percent` and `withheld_toward`, proved in `Ledger/Withholding.lean`, are what the
@@ -87,19 +97,20 @@ For the real lots each of these is a fit of the order's own amounts (`Lots.SaleL
 the picks rise through the sleeve's tickets, each selling some units and no more than its lot holds
 (`Lots.ListedPlan`), what they are paid fits, and each purchase's cost converts and its index refuses it
 not (`Lots.SaleLift.RealBuy`). Besides that, the shell takes what the order carried out and the order's
-withdrawals go through (`Case.trading`).
+withdrawals go through (`Case.trading`). Of the basket's gate it takes what the rule's proved loss and
+purchase checks (`basket::check_losses`, `basket::check_buys`) accepted, and what they were told of the
+basket and the register (`TieTradeMonth.GateIn`, `GateTold`); that the basket leaves nothing to match is
+proved from them (`TieTradeMonth.gate_of_checks`).
 
 **What is still owed.**
 * a worked run that chains December, January and February from an opening (above);
 * a worked trading month whose order sells and buys in the taxable account;
-* the basket's gate (`TieTradeMonth.TradeIn.gate`: its sales and purchases leave nothing to match)
-  discharged from the ledger's loss check (`basket::check_losses`) instead of taken;
 * an opening in January or February (`TieDues.OpeningIn.late`), whose year before the ledger is not told;
 * a month with a life event other than one death, or with two.
 
 **What a month takes of the household's cash order.** Any month takes only that the action's funding
 order is the ledger's payment order and lists the taxable account (`IncomeIn.listed`,
-`IncomeIn.ordered`), so a cash order of mixed kinds (the taxable account, a plan, a TFSA-like account,
+`IncomeIn.ordered`), so a cash order of mixed kinds (the taxable account, a plan, an account that is not a plan,
 another plan) is reached in any kind of month. A trading month takes besides that the action pays the
 basket's fee from the taxable account (`TieExecute.OrderIn.fee_from`), as the ledger does: the
 specification refuses a fee that account's cash does not cover, the ledger an order whose taxable cash

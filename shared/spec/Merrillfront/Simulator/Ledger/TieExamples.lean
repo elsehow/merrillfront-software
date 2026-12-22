@@ -11,21 +11,24 @@ cannot hold. Here, for an invented household, concrete months are shown to satis
 
 The household: Ada and Ben (`Core/Cast.lean`), US citizens resident in Canada, with two accounts: an
 ordinary taxable account they hold in common in equal shares, kept by the US by lot and by Canada by
-pool under the encoded law (`StepExamples.law`), and Ada's TFSA, which opens with one block of the stock
-sleeve's security (`tfsaLot`), pooled by neither country. The ledger's side is the real lots, each
-sleeve opened by `lots::open` (section 1), and a shell whose conversions are constants (section 3).
+pool under the encoded law (`StepExamples.law`), and Ada's RRSP, which opens with one block of the stock
+sleeve's security (`rrspLot`), sheltered by both countries and pooled by neither, as the tie takes
+every account but the taxable one to be (`TieTradeMonth.GateIn.sheltered`); no month here draws from
+it. The ledger's side is the real lots, each sleeve opened by `lots::open` (section 1), and a shell
+whose conversions are constants (section 3).
 
 * Section 2: the household and the ledger's opening state, and the three openings `opening_tied` takes
   (`opening_cash`, `opening_lots`, `opening_tax`).
 * Section 4: **a quiet May** (`may_for`), the opening month: a pay into the taxable account and flexible
   spending paid from it, no order, no life event; the run from it ties (`may_tied`), and May is fed to that tie
   from its statement alone, its sales named there as none (`may_ran`).
-* Section 5: **a July that trades in the TFSA** (`july_for`), the opening month: the order sells half of
-  the TFSA's block and buys as much of the bond sleeve's security (`july_trade`, `july_returns`), the pay
+* Section 5: **a July that trades in the RRSP** (`july_for`), the opening month: the order sells half of
+  the RRSP's block and buys as much of the bond sleeve's security (`july_trade`, `july_returns`), the pay
   and spending as in May; the run from it ties (`july_tied`), and July is fed to that tie from its
-  statement alone, its sales named there as the TFSA's one sale (`july_shelter`) and no taxable one
-  (`july_taxable`) (`july_ran`). Its basket leaves nothing to match: the sale is of a security it does
-  not buy (`july_gate`, from `TieTradeMonth.trade_sells_losses`).
+  statement alone, its sales named there as the RRSP's one sale (`july_shelter`) and no taxable one
+  (`july_taxable`) (`july_ran`). Its basket leaves nothing to match: the RRSP, which both countries
+  shelter, leaves no loss, and the rule's two proved checks accept its one purchase (`july_gate`, as
+  `TieTradeMonth.GateIn` asks).
 * Section 6: **a December that closes the year** (`dec_for`), the opening month, quiet as May but for its
   close (`TieMonth.CloseIn`: the ledger closes in December and the assessor's taxes fit the close,
   `zero_assesses`); the run from it, January on, ties (`dec_tied`), and December is fed to that tie from
@@ -44,7 +47,7 @@ What the examples do not show, each a choice made to keep them small:
 * February starts from a built state (`febState`), not one a run reached: no worked run yet chains
   December, January and February from an opening, the examples' shell keeping one calendar month;
 * the taxable account holds no shares, and the growth pays no interest and no payout;
-* the order trades only in the TFSA, with no fee and no charge (a sheltered trade is charged nothing,
+* the order trades only in the RRSP, with no fee and no charge (a sheltered trade is charged nothing,
   `ShelterGiven.free`), so its taxable sales, purchases and fee are none.
 -/
 
@@ -184,7 +187,7 @@ def joint : Ownership Person := ⟨[(.ada, 1), (.ben, 1)], by decide, by decide�
 def person : Fin 2 → Person := ![.ada, .ben]
 
 /-- **How the ledger's lots read the household**: the taxable account is the first; sleeve `s`'s pool
-`p` is the security `2 p + s`; the TFSA holds of each sleeve the security of its first pool. -/
+`p` is the security `2 p + s`; the RRSP holds of each sleeve the security of its first pool. -/
 def reading : Lots.Reading Country Person ℕ 2 where
   us := .us
   canada := .canada
@@ -206,61 +209,76 @@ def pool : Fin 2 → ℕ := fun _ => 0
 /-- The household's owners of each of the three holdings of a sleeve. -/
 def title (_ : ℕ) : Ownership Person := joint
 
-/-- The accounts: the taxable one held in common by Ada and Ben in equal shares, the TFSA Ada's. -/
+/-- The accounts: the taxable one held in common by Ada and Ben in equal shares, the RRSP Ada's. -/
 def holdingOf : Fin 2 → Holding Person := ![Holding.inCommon joint, Holding.inCommon (.sole .ada)]
 
-/-- The accounts' wrappers: an ordinary account, then a TFSA. -/
-def wrapperOf : Fin 2 → Wrapper := ![.ordinary, .tfsa]
+/-- The accounts' wrappers: an ordinary account, then an RRSP. -/
+def wrapperOf : Fin 2 → Wrapper := ![.ordinary, .rrsp]
 
-/-- The accounts' cash: `cash` in the taxable account, `tfsa` in the TFSA. -/
-def cashOfs (cash tfsa : ℕ) : Fin 2 → ℕ := ![cash, tfsa]
+/-- **No account the ledger keeps outside its plans is sheltered by both encoded laws**: every wrapper
+the encoded plans do not count as a plan (an ordinary account, a TFSA, a 529 plan, an HSA) is one the
+US or Canada does not shelter, and the one a withdrawal that is not from a plan may be read as
+(`Plans.payout`), the TFSA, the US does not shelter. So under the encoded laws a household with a
+ledger account that is neither taxable nor pretax is not reached by a month that trades
+(`TieTradeMonth.GateIn.sheltered`). -/
+theorem no_roth_reading (w : Wrapper) (notPlan : StepExamples.plans.plan w = false) :
+    Law.US.shelters w = false ∨ Law.Canada.shelters w = false := by
+  cases w <;> first | (exact absurd notPlan (by decide)) | decide
 
-/-- The books before the TFSA's block: the two accounts holding `cash` and `tfsa` and no shares, each
+/-- A withdrawal that is not from a plan is read as one from a TFSA, which the US does not shelter. -/
+theorem payout_unsheltered (w : Wrapper) (pays : StepExamples.plans.payout w = true) :
+    Law.US.shelters w = false := by
+  cases w <;> first | (exact absurd pays (by decide)) | decide
+
+/-- The accounts' cash: `cash` in the taxable account, `rrsp` in the RRSP. -/
+def cashOfs (cash rrsp : ℕ) : Fin 2 → ℕ := ![cash, rrsp]
+
+/-- The books before the RRSP's block: the two accounts holding `cash` and `rrsp` and no shares, each
 country keeping its records as its 2026 law pools. -/
-def emptyBooks (cash tfsa : ℕ) : Books Country Person (Fin 2) ℕ Wrapper :=
-  .opening wrapperOf holdingOf (cashOfs cash tfsa) fun j => (law2026 j).pools
+def emptyBooks (cash rrsp : ℕ) : Books Country Person (Fin 2) ℕ Wrapper :=
+  .opening wrapperOf holdingOf (cashOfs cash rrsp) fun j => (law2026 j).pools
 
-/-- The units the TFSA opens with of the stock sleeve's security. -/
-def tfsaUnits : ℕ := 1_000
+/-- The units the RRSP opens with of the stock sleeve's security. -/
+def rrspUnits : ℕ := 1_000
 
-/-- **The TFSA's opening block**: `tfsaUnits` units of the stock sleeve's security, bought in March 2027
+/-- **The RRSP's opening block**: `rrspUnits` units of the stock sleeve's security, bought in March 2027
 at one dollar in each country. -/
-def tfsaLot : Lots.ShelterLot Country ℕ 2 := ⟨1, 0, Date.mk 2027 3 2, tfsaUnits, fun _ => 1_00⟩
+def rrspLot : Lots.ShelterLot Country ℕ 2 := ⟨1, 0, Date.mk 2027 3 2, rrspUnits, fun _ => 1_00⟩
 
-theorem tfsa_acquires (cash tfsa : ℕ) :
-    ((emptyBooks cash tfsa).acquire 1 0 (Date.mk 2027 3 2) tfsaUnits 0 fun _ => 1_00).isSome := by
+theorem rrsp_acquires (cash rrsp : ℕ) :
+    ((emptyBooks cash rrsp).acquire 1 0 (Date.mk 2027 3 2) rrspUnits 0 fun _ => 1_00).isSome := by
   rw [Books.acquire_isSome]
   exact ⟨by decide, Nat.zero_le _⟩
 
-/-- **The books at the opening**: the empty books with the TFSA's block acquired into them. -/
-def openBooks (cash tfsa : ℕ) : Books Country Person (Fin 2) ℕ Wrapper :=
-  (((emptyBooks cash tfsa).acquire 1 0 (Date.mk 2027 3 2) tfsaUnits 0 fun _ => 1_00).get
-    (tfsa_acquires cash tfsa)).1
+/-- **The books at the opening**: the empty books with the RRSP's block acquired into them. -/
+def openBooks (cash rrsp : ℕ) : Books Country Person (Fin 2) ℕ Wrapper :=
+  (((emptyBooks cash rrsp).acquire 1 0 (Date.mk 2027 3 2) rrspUnits 0 fun _ => 1_00).get
+    (rrsp_acquires cash rrsp)).1
 
-/-- **The household at the opening**, with `cash` in the taxable account and `tfsa` in the TFSA: Ada and
+/-- **The household at the opening**, with `cash` in the taxable account and `rrsp` in the RRSP: Ada and
 Ben married, everyone a US citizen resident in Canada, their heirs their children, no payment, tax or
 withholding on record. -/
-def house (cash tfsa : ℕ) : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit where
+def house (cash rrsp : ℕ) : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit where
   facts p := ⟨p ≠ .eve, Cast.spouse p, inCanada p⟩
   heirs
     | .ada | .ben => children
     | .cy => ⟨[(.di, 1), (.eve, 1)], by decide, by decide⟩
     | .di | .eve => .sole .cy
   spouse_other := by intro p; cases p <;> simp [Cast.spouse]
-  books := openBooks cash tfsa
+  books := openBooks cash rrsp
   register := .empty
   carried := ()
 
 /-- The ledger's taxable account, holding `cash` and no units. -/
 def account (cash : U64) : books.postings.Account := ⟨cash, Array.repeat 2#usize 0#u64⟩
 
-/-- The ledger's TFSA, holding `tfsa` and `tfsaUnits` units of the stock sleeve. -/
-def tfsaAccount (tfsa : U64) : books.postings.Account := ⟨tfsa, Array.make 2#usize [1_000#u64, 0#u64]⟩
+/-- The ledger's RRSP, holding `rrsp` and `rrspUnits` units of the stock sleeve. -/
+def rrspAccount (rrsp : U64) : books.postings.Account := ⟨rrsp, Array.make 2#usize [1_000#u64, 0#u64]⟩
 
 /-- **The ledger's opening figures**: the two accounts, nothing billed, owed, paid, withheld or
 received, the tax owing empty, at the price level `level`. -/
-def ghost (cash tfsa : U64) (level : U64) : Ghost Country Person ℕ Wrapper 2 where
-  cash := ⟨alloc.vec.Vec.from [account cash, tfsaAccount tfsa] (by simp; scalar_tac), 0#i64, 0#u64⟩
+def ghost (cash rrsp : U64) (level : U64) : Ghost Country Person ℕ Wrapper 2 where
+  cash := ⟨alloc.vec.Vec.from [account cash, rrspAccount rrsp] (by simp; scalar_tac), 0#i64, 0#u64⟩
   tallies := ⟨Array.repeat 2#usize (Array.repeat 3#usize 0#i64),
     Array.repeat 2#usize (alloc.vec.Vec.new _), Array.repeat 2#usize (Array.repeat 2#usize 0#u64),
     Array.repeat 2#usize (Array.repeat 3#usize 0#u64), Array.repeat 2#usize 0#u64, level⟩
@@ -269,65 +287,65 @@ def ghost (cash tfsa : U64) (level : U64) : Ghost Country Person ℕ Wrapper 2 w
   annual := ⟨Array.repeat 2#usize (Array.repeat 4#usize 0#u64), Array.repeat 2#usize (Array.repeat 2#usize 0#u64),
     Array.repeat 2#usize (Array.repeat 2#usize 0#u64)⟩
   owing := ⟨books.ledger.EMPTY_DUES, books.ledger.EMPTY_DUES⟩
-  lots := openBooks cash.val tfsa.val
+  lots := openBooks cash.val rrsp.val
   posted := []
 
 /-- The real lots' specification for this household. -/
 abbrev spec := Lots.inheritingSpec (W := Wrapper) (Z := Acct) reading pool
 
-theorem tfsa_acquired (cash tfsa : ℕ) :
-    (emptyBooks cash tfsa).acquire 1 0 (Date.mk 2027 3 2) tfsaUnits 0 (fun _ => 1_00) =
-      some (openBooks cash tfsa, (((emptyBooks cash tfsa).acquire 1 0 (Date.mk 2027 3 2) tfsaUnits 0
-        fun _ => 1_00).get (tfsa_acquires cash tfsa)).2) :=
-  (Option.some_get (tfsa_acquires cash tfsa)).symm
+theorem rrsp_acquired (cash rrsp : ℕ) :
+    (emptyBooks cash rrsp).acquire 1 0 (Date.mk 2027 3 2) rrspUnits 0 (fun _ => 1_00) =
+      some (openBooks cash rrsp, (((emptyBooks cash rrsp).acquire 1 0 (Date.mk 2027 3 2) rrspUnits 0
+        fun _ => 1_00).get (rrsp_acquires cash rrsp)).2) :=
+  (Option.some_get (rrsp_acquires cash rrsp)).symm
 
 /-- **The books at the opening**: the accounts' wrappers, owners, cash and pooling as at the start, no
-lot in the taxable account, and in the TFSA one block of `tfsaUnits` units of the stock sleeve's
+lot in the taxable account, and in the RRSP one block of `rrspUnits` units of the stock sleeve's
 security. -/
-theorem open_fields (cash tfsa : ℕ) :
-    (openBooks cash tfsa).holdings.wrapper = wrapperOf ∧ (openBooks cash tfsa).holdings.holding = holdingOf ∧
-      (openBooks cash tfsa).holdings.cash = cashOfs cash tfsa ∧
-      (openBooks cash tfsa).pools = (fun j => (law2026 j).pools) ∧
-      (openBooks cash tfsa).holdings.lots 0 = [] ∧
-      ∃ blk : Block Person ℕ, (openBooks cash tfsa).holdings.lots 1 = [some blk] ∧ blk.security = 0 ∧
-        blk.shares = tfsaUnits := by
-  obtain ⟨pos, paidFor, drawn, hh, hp, -⟩ := TieShelter.acquire_facts (tfsa_acquired cash tfsa)
+theorem open_fields (cash rrsp : ℕ) :
+    (openBooks cash rrsp).holdings.wrapper = wrapperOf ∧ (openBooks cash rrsp).holdings.holding = holdingOf ∧
+      (openBooks cash rrsp).holdings.cash = cashOfs cash rrsp ∧
+      (openBooks cash rrsp).pools = (fun j => (law2026 j).pools) ∧
+      (openBooks cash rrsp).holdings.lots 0 = [] ∧
+      ∃ blk : Block Person ℕ, (openBooks cash rrsp).holdings.lots 1 = [some blk] ∧ blk.security = 0 ∧
+        blk.shares = rrspUnits := by
+  obtain ⟨pos, paidFor, drawn, hh, hp, -⟩ := TieShelter.acquire_facts (rrsp_acquired cash rrsp)
   obtain ⟨-, hpf⟩ := Holdings.withdraw_accepted _ _ _ _ drawn
   rw [hh, hp, hpf]
-  refine ⟨rfl, rfl, ?_, rfl, rfl, (emptyBooks cash tfsa).holdings.block 1 0 (Date.mk 2027 3 2) tfsaUnits pos,
+  refine ⟨rfl, rfl, ?_, rfl, rfl, (emptyBooks cash rrsp).holdings.block 1 0 (Date.mk 2027 3 2) rrspUnits pos,
     by simp [Holdings.addBlock, emptyBooks, Books.opening], rfl, ?_⟩
   · funext a; simp [Function.update_eq_self, emptyBooks, Books.opening, Holdings.addBlock]
   · simp [Holdings.block, Block.shares, Ownership.total_apportion]
 
-theorem opening_eq (cash tfsa : ℕ) :
-    Books.opening (openBooks cash tfsa).holdings.wrapper (openBooks cash tfsa).holdings.holding
-      (openBooks cash tfsa).holdings.cash (openBooks cash tfsa).pools = emptyBooks cash tfsa := by
-  obtain ⟨hw, hh, hc, hp, -⟩ := open_fields cash tfsa
+theorem opening_eq (cash rrsp : ℕ) :
+    Books.opening (openBooks cash rrsp).holdings.wrapper (openBooks cash rrsp).holdings.holding
+      (openBooks cash rrsp).holdings.cash (openBooks cash rrsp).pools = emptyBooks cash rrsp := by
+  obtain ⟨hw, hh, hc, hp, -⟩ := open_fields cash rrsp
   rw [hw, hh, hc, hp]
   rfl
 
-theorem taxable_run (cash tfsa : ℕ) :
-    (emptyBooks cash tfsa).run (Lots.taxableOps reading holdingOf title []) = some (emptyBooks cash tfsa, 0) := by
+theorem taxable_run (cash rrsp : ℕ) :
+    (emptyBooks cash rrsp).run (Lots.taxableOps reading holdingOf title []) = some (emptyBooks cash rrsp, 0) := by
   have e : Function.update holdingOf reading.taxable (Holding.inCommon (title 2)) = holdingOf := by
     funext a; fin_cases a <;> rfl
   simp only [Lots.taxableOps, Lots.openOps, List.flatMap_nil, List.nil_append, Books.run, Books.step,
     Option.bind_some, Option.map_some, e]
   rfl
 
-theorem shelter_ran (cash tfsa : ℕ) :
-    ∃ ch, (emptyBooks cash tfsa).run (Lots.shelterOps [tfsaLot]) = some (openBooks cash tfsa, ch) := by
-  simp only [Lots.shelterOps, List.map_cons, List.map_nil, Books.run, Books.step, tfsaLot]
-  rw [tfsa_acquired]
+theorem shelter_ran (cash rrsp : ℕ) :
+    ∃ ch, (emptyBooks cash rrsp).run (Lots.shelterOps [rrspLot]) = some (openBooks cash rrsp, ch) := by
+  simp only [Lots.shelterOps, List.map_cons, List.map_nil, Books.run, Books.step, rrspLot]
+  rw [rrsp_acquired]
   exact ⟨_, rfl⟩
 
-theorem opening_run (cash tfsa : ℕ) :
-    ∃ k, (Books.opening (openBooks cash tfsa).holdings.wrapper (openBooks cash tfsa).holdings.holding
-      (openBooks cash tfsa).holdings.cash (openBooks cash tfsa).pools).run
-      (Lots.openingOps reading (openBooks cash tfsa).holdings.holding title [] [tfsaLot]) =
-        some (openBooks cash tfsa, k) := by
-  obtain ⟨ch, hs⟩ := shelter_ran cash tfsa
+theorem opening_run (cash rrsp : ℕ) :
+    ∃ k, (Books.opening (openBooks cash rrsp).holdings.wrapper (openBooks cash rrsp).holdings.holding
+      (openBooks cash rrsp).holdings.cash (openBooks cash rrsp).pools).run
+      (Lots.openingOps reading (openBooks cash rrsp).holdings.holding title [] [rrspLot]) =
+        some (openBooks cash rrsp, k) := by
+  obtain ⟨ch, hs⟩ := shelter_ran cash rrsp
   refine ⟨0 + ch, ?_⟩
-  rw [opening_eq, (open_fields cash tfsa).2.1, Lots.openingOps, Books.run_append, taxable_run, Option.bind_some]
+  rw [opening_eq, (open_fields cash rrsp).2.1, Lots.openingOps, Books.run_append, taxable_run, Option.bind_some]
   dsimp only
   rw [hs]
   rfl
@@ -341,48 +359,48 @@ theorem titled : ∀ i, i < 3 → (title i).owners =
   rw [this]
   simp [title, joint, Lots.titleOf, ones, reading, Lots.Reading.who, person]
 
-theorem us_lot (cash tfsa : ℕ) :
-    (emptyBooks cash tfsa).pools reading.us ((emptyBooks cash tfsa).holdings.wrapper reading.taxable) = false := by
+theorem us_lot (cash rrsp : ℕ) :
+    (emptyBooks cash rrsp).pools reading.us ((emptyBooks cash rrsp).holdings.wrapper reading.taxable) = false := by
   show (law2026 .us).pools .ordinary = false
   decide
 
-theorem ca_pool (cash tfsa : ℕ) :
-    (emptyBooks cash tfsa).pools reading.canada ((emptyBooks cash tfsa).holdings.wrapper reading.taxable) = true := by
+theorem ca_pool (cash rrsp : ℕ) :
+    (emptyBooks cash rrsp).pools reading.canada ((emptyBooks cash rrsp).holdings.wrapper reading.taxable) = true := by
   show (law2026 .canada).pools .ordinary = true
   decide
 
-/-- Neither country pools a TFSA's blocks. -/
-theorem tfsa_unpooled (c : Country) : (law2026 c).pools .tfsa = false := by
+/-- Neither country pools an RRSP's blocks. -/
+theorem rrsp_unpooled (c : Country) : (law2026 c).pools .rrsp = false := by
   cases c <;> decide
 
-theorem opening_reads (cash tfsa : ℕ) (day : U64) :
-    spec.LInv (lotsAt day) ∧ spec.Rep (lotsAt day) (openBooks cash tfsa) := by
+theorem opening_reads (cash rrsp : ℕ) (day : U64) :
+    spec.LInv (lotsAt day) ∧ spec.Rep (lotsAt day) (openBooks cash rrsp) := by
   obtain ⟨linv, b', k, hrun, rep⟩ := Lots.opening_reads reading pool (lotsAt day) units (shell_opening day)
-    (purchase_pool day) (emptyBooks cash tfsa) (us_lot cash tfsa) (ca_pool cash tfsa) rfl title titled []
+    (purchase_pool day) (emptyBooks cash rrsp) (us_lot cash rrsp) (ca_pool cash rrsp) rfl title titled []
     (by simp) (by simp) (by simp) (lotsAt day) rfl
-  have e := (taxable_run cash tfsa).symm.trans hrun
+  have e := (taxable_run cash rrsp).symm.trans hrun
   obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj e)
-  obtain ⟨ch, hs⟩ := shelter_ran cash tfsa
-  obtain ⟨hl, hh, hw, hp, hr⟩ := TieOpen.shelter_run reading.taxable [tfsaLot] _ _ ch hs (by simp [tfsaLot, reading])
+  obtain ⟨ch, hs⟩ := shelter_ran cash rrsp
+  obtain ⟨hl, hh, hw, hp, hr⟩ := TieOpen.shelter_run reading.taxable [rrspLot] _ _ ch hs (by simp [rrspLot, reading])
     (fun c x hx => by
       simp only [List.mem_singleton] at hx
       subst hx
-      rw [(open_fields cash tfsa).2.2.2.1, (open_fields cash tfsa).1]
-      exact tfsa_unpooled c)
+      rw [(open_fields cash rrsp).2.2.2.1, (open_fields cash rrsp).1]
+      exact rrsp_unpooled c)
   exact ⟨linv, spec.rep_frame _ _ _ rep hl (by rw [hh]) hw hp hr⟩
 
-/-- **The ledger's opening state**, with `cash` in the taxable account and `tfsa` in the TFSA, at the
+/-- **The ledger's opening state**, with `cash` in the taxable account and `rrsp` in the RRSP, at the
 price level `level`, the lots dated `day`. -/
-noncomputable def state (cash tfsa level day : U64) : MState spec Unit where
-  g := ghost cash tfsa level
+noncomputable def state (cash rrsp level day : U64) : MState spec Unit where
+  g := ghost cash rrsp level
   lots := lotsAt day
-  inv := (opening_reads cash.val tfsa.val day).1
-  rep := (spec.rep_cash _ _ _).mpr (opening_reads cash.val tfsa.val day).2
+  inv := (opening_reads cash.val rrsp.val day).1
+  rep := (spec.rep_cash _ _ _).mpr (opening_reads cash.val rrsp.val day).2
   shell := ()
 
 /-- **The opening, cash and figures** (`TieOpen.OpeningIn`), in any tax year. -/
-theorem opening_cash (cash tfsa level day : U64) (year : TaxYear) :
-    TieOpen.OpeningIn spec year (state cash tfsa level day) (house cash.val tfsa.val) where
+theorem opening_cash (cash rrsp level day : U64) (year : TaxYear) :
+    TieOpen.OpeningIn spec year (state cash rrsp level day) (house cash.val rrsp.val) where
   no_bill := rfl
   no_overdue := rfl
   no_owing := rfl
@@ -393,27 +411,27 @@ theorem opening_cash (cash tfsa level day : U64) (year : TaxYear) :
   no_payouts := rfl
   accounts := by simp [state, ghost]
   cash a := by
-    show (openBooks cash.val tfsa.val).holdings.cash a = _
+    show (openBooks cash.val rrsp.val).holdings.cash a = _
     rw [(open_fields _ _).2.2.1]
-    fin_cases a <;> simp [state, ghost, cashOfs, cashOf, account, tfsaAccount]
+    fin_cases a <;> simp [state, ghost, cashOfs, cashOf, account, rrspAccount]
   units a ne k := by
-    obtain ⟨-, -, -, -, -, blk, hl, hs, hn⟩ := open_fields cash.val tfsa.val
+    obtain ⟨-, -, -, -, -, blk, hl, hs, hn⟩ := open_fields cash.val rrsp.val
     have a1 : a = 1 := by fin_cases a; exact absurd rfl ne; rfl
     subst a1
-    show _ = (((((openBooks cash.val tfsa.val).holdings.lots 1).filterMap id).filter (·.security = k.val)).map
+    show _ = (((((openBooks cash.val rrsp.val).holdings.lots 1).filterMap id).filter (·.security = k.val)).map
       (·.shares)).sum
     rw [hl]
-    fin_cases k <;> simp [state, ghost, ledgerUnits, tfsaAccount, hs, hn, tfsaUnits]
+    fin_cases k <;> simp [state, ghost, ledgerUnits, rrspAccount, hs, hn, rrspUnits]
   nothing_owed := rfl
   no_payment := by simp [house]
   no_withholding := by simp [house]
   no_acquisitions _ := rfl
   no_losses _ := rfl
 
-/-- **The opening of the lots** (`TieOpen.LotsOpeningIn`): no taxable lot, and the TFSA's block. -/
-theorem opening_lots (cash tfsa level day : U64) :
-    TieOpen.LotsOpeningIn reading pool (lotsAt day) units [] title [tfsaLot] (state cash tfsa level day)
-      (house cash.val tfsa.val) where
+/-- **The opening of the lots** (`TieOpen.LotsOpeningIn`): no taxable lot, and the RRSP's block. -/
+theorem opening_lots (cash rrsp level day : U64) :
+    TieOpen.LotsOpeningIn reading pool (lotsAt day) units [] title [rrspLot] (state cash rrsp level day)
+      (house cash.val rrsp.val) where
   shell := shell_opening day
   purchase := purchase_pool day
   holdings := by simp
@@ -421,7 +439,7 @@ theorem opening_lots (cash tfsa level day : U64) :
   days := by simp
   received := rfl
   titled := titled
-  opened := opening_run cash.val tfsa.val
+  opened := opening_run cash.val rrsp.val
   us_lot := by
     show (openBooks _ _).pools _ ((openBooks _ _).holdings.wrapper _) = false
     rw [(open_fields _ _).2.2.2.1, (open_fields _ _).1]
@@ -430,17 +448,17 @@ theorem opening_lots (cash tfsa level day : U64) :
     show (openBooks _ _).pools _ ((openBooks _ _).holdings.wrapper _) = true
     rw [(open_fields _ _).2.2.2.1, (open_fields _ _).1]
     decide
-  sheltered := by simp [tfsaLot, reading]
+  sheltered := by simp [rrspLot, reading]
   unpooled c x hx := by
     simp only [List.mem_singleton] at hx
     subst hx
     show (openBooks _ _).pools _ ((openBooks _ _).holdings.wrapper _) = false
     rw [(open_fields _ _).2.2.2.1, (open_fields _ _).1]
-    exact tfsa_unpooled c
+    exact rrsp_unpooled c
 
 /-- **The opening of the tax** (`TieDues.OpeningIn`), in a month after February. -/
-theorem opening_tax (cash tfsa : ℕ) (now : Month) (late : 3 ≤ TieDues.calendar now) :
-    TieDues.OpeningIn now (house cash tfsa) where
+theorem opening_tax (cash rrsp : ℕ) (now : Month) (late : 3 ≤ TieDues.calendar now) :
+    TieDues.OpeningIn now (house cash rrsp) where
   late := late
   none_assessed _ _ := rfl
   nothing_paid _ := by simp [house, TaxDue.onAccount]
@@ -782,7 +800,7 @@ def mayArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit
   { m := 0#usize, lv := (), target := (), closing := (), sp := (), market := (), month := may,
     law := StepExamples.law may.taxYear, before := StepExamples.law may.taxYear.before, o := mayOut }
 
-/-- The opening state in May: 300 dollars in the taxable account, nothing in the TFSA. -/
+/-- The opening state in May: 300 dollars in the taxable account, nothing in the RRSP. -/
 noncomputable def mayState : MState spec Unit := state 300_00#u64 0#u64 1#u64 0#u64
 
 /-- May is quiet on the ledger's side. -/
@@ -923,7 +941,7 @@ theorem may_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
     Tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess n may
       mayState (house 300_00 0) :=
   opening_tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess hj
-    mayState (house 300_00 0) (lotsAt 0#u64) units [] title [tfsaLot] may (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
+    mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] may (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
     (opening_tax _ _ may (by decide)) n
 
 /-- **May, fed to the tie from its statement alone**: `Tied` names May's sales (none, a quiet month),
@@ -942,9 +960,9 @@ theorem may_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting �
   subst none
   exact R mayAction rfl (may_for I)
 
-/-! ## 5. A July that trades in the TFSA
+/-! ## 5. A July that trades in the RRSP
 
-July 2028, the opening month: the order sells 50 cents of the TFSA's stock fund and buys 50 cents of
+July 2028, the opening month: the order sells 50 cents of the RRSP's stock fund and buys 50 cents of
 its bond fund, each unit quoted at a tenth of a cent; nothing is sold or bought in the taxable
 account, and there is no fee. Ada is paid and the household spends as in May. -/
 
@@ -957,7 +975,7 @@ def julyDate : Date := Date.mk 2028 7 15
 /-- The quote of each sleeve: a tenth of a cent a unit. -/
 def julyQuote : Array U64 2#usize := Array.make 2#usize [1_000_000_000_000_000#u64, 1_000_000_000_000_000#u64]
 
-/-- The plan: the taxable account trades nothing; the TFSA sells 50 cents of its stock fund and buys
+/-- The plan: the taxable account trades nothing; the RRSP sells 50 cents of its stock fund and buys
 50 cents of its bond fund. -/
 def julyPlan : alloc.vec.Vec (Array I64 2#usize) :=
   alloc.vec.Vec.from [Array.make 2#usize [0#i64, 0#i64], Array.make 2#usize [(-50)#i64, 50#i64]]
@@ -969,11 +987,11 @@ def julyOrder : books.ledger.Order :=
   ⟨julyPlan, Array.make 2#usize [alloc.vec.Vec.new _, alloc.vec.Vec.new _], 0#u64,
     Array.make 2#usize [0#u64, 0#u64], Array.make 2#usize [0#u64, 0#u64]⟩
 
-/-- The opening state in July: 300 dollars in the taxable account, nothing in the TFSA's cash, the lots
+/-- The opening state in July: 300 dollars in the taxable account, nothing in the RRSP's cash, the lots
 dated the order's day. -/
 noncomputable def julyState : MState spec Unit := state 300_00#u64 0#u64 1#u64 (UScalar.ofNat julyDate.days)
 
-/-- The accounts after the plan's trades: the TFSA holds 500 units of each fund and no cash. -/
+/-- The accounts after the plan's trades: the RRSP holds 500 units of each fund and no cash. -/
 def julyTraded : alloc.vec.Vec books.postings.Account :=
   alloc.vec.Vec.from [account 300_00#u64, ⟨0#u64, Array.make 2#usize [500#u64, 500#u64]⟩] (by simp; scalar_tac)
 
@@ -1156,18 +1174,18 @@ theorem account_eq (x : books.postings.Account) (c u0 u1 : U64) (hc : x.cash.val
   rw [hab, ha, hb]
   rfl
 
-theorem july_start_values : (mStart [account 300_00#u64, tfsaAccount 0#u64]).cash 0 = 300_00 ∧
-    (mStart [account 300_00#u64, tfsaAccount 0#u64]).cash 1 = 0 ∧
-    (mStart [account 300_00#u64, tfsaAccount 0#u64]).units 0 0 = 0 ∧
-    (mStart [account 300_00#u64, tfsaAccount 0#u64]).units 0 1 = 0 ∧
-    (mStart [account 300_00#u64, tfsaAccount 0#u64]).units 1 0 = 1_000 ∧
-    (mStart [account 300_00#u64, tfsaAccount 0#u64]).units 1 1 = 0 := by
+theorem july_start_values : (mStart [account 300_00#u64, rrspAccount 0#u64]).cash 0 = 300_00 ∧
+    (mStart [account 300_00#u64, rrspAccount 0#u64]).cash 1 = 0 ∧
+    (mStart [account 300_00#u64, rrspAccount 0#u64]).units 0 0 = 0 ∧
+    (mStart [account 300_00#u64, rrspAccount 0#u64]).units 0 1 = 0 ∧
+    (mStart [account 300_00#u64, rrspAccount 0#u64]).units 1 0 = 1_000 ∧
+    (mStart [account 300_00#u64, rrspAccount 0#u64]).units 1 1 = 0 := by
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- **The plan's trades go through in July**, to the accounts `julyTraded`. -/
 theorem july_trade :
     books.postings.trade julyState.g.cash.accounts julyQuote julyPlan = Result.ok (.Ok (), julyTraded) := by
-  have A : julyState.g.cash.accounts.val = [account 300_00#u64, tfsaAccount 0#u64] := rfl
+  have A : julyState.g.cash.accounts.val = [account 300_00#u64, rrspAccount 0#u64] := rfl
   obtain ⟨c0, c1, u00, u01, u10, u11⟩ := july_start_values
   have hq : ∀ s, s < 2 → julyQuote.val[s]!.val = julyQ s := by
     intro s hs
@@ -1215,7 +1233,7 @@ theorem july_execute (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inherit
         s1.g.who = ⟨0#usize, julyState.g.who.last_closed, julyState.g.who.cash_weights⟩) ∧
       s1.g = { julyState.g with cash := s1.g.cash, who := s1.g.who, lots := s1.g.lots, posted := s1.g.posted } ∧
       s1.shell = julyState.shell := by
-  have A : julyState.g.cash.accounts.val = [account 300_00#u64, tfsaAccount 0#u64] := rfl
+  have A : julyState.g.cash.accounts.val = [account 300_00#u64, rrspAccount 0#u64] := rfl
   exact Execute.executePhase_of_ok hj julyState 0#usize 0#usize julyQuote julyOrder rfl (by rw [A]; decide)
     (by rw [A]; decide) (ex := julyEx)
     (fun (c : books.ledger.Cash) (w : books.ledger.Who) =>
@@ -1247,7 +1265,7 @@ picks are met paying nothing, and there is no fee and nothing to buy in the taxa
 theorem july_returns (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
     Execute.OrderReturns I julyState.lots julyState.g.cash.accounts 0#usize julyQuote julyOrder := by
-  have A : julyState.g.cash.accounts.val = [account 300_00#u64, tfsaAccount 0#u64] := rfl
+  have A : julyState.g.cash.accounts.val = [account 300_00#u64, rrspAccount 0#u64] := rfl
   obtain ⟨lots1, h1, inv1⟩ := hj.listed_none julyState.lots julyState.inv books.postings.STOCK
     (alloc.vec.Vec.deref julyOrder.sales.val[0]!) julyQuote.val[0]! (by simp [books.postings.STOCK]) rfl
   obtain ⟨lots2, h2, -⟩ := hj.listed_none lots1 inv1 books.postings.BOND
@@ -1281,13 +1299,13 @@ def julyPay : Pay Country Person (Fin 2) Item :=
 def julyOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
   { quote := fun _ _ => 1_000_000_000_000_000, events := [], pays := [julyPay] }
 
-/-- The TFSA's sale: 500 units of its block. -/
+/-- The RRSP's sale: 500 units of its block. -/
 def julySell : Sell (Fin 2) := ⟨1, 0, 500⟩
 
-/-- The TFSA's purchase: 500 units of the bond sleeve's security. -/
+/-- The RRSP's purchase: 500 units of the bond sleeve's security. -/
 def julyBuy : Buy (Fin 2) ℕ := ⟨1, 1, 500, 0⟩
 
-/-- What the household does in July: the TFSA's trade, on the order's day, and 400 dollars of flexible
+/-- What the household does in July: the RRSP's trade, on the order's day, and 400 dollars of flexible
 spending from the taxable account. -/
 def julyAction : Action Country (Fin 2) ℕ Unit :=
   { date := julyDate, sells := [julySell], buys := [julyBuy], flexible := 400_00, funding := ⟨[0], by simp⟩,
@@ -1302,7 +1320,7 @@ theorem july_day : julyDate.days = spec.day julyState.lots := by
   show julyDate.days = (UScalar.ofNat julyDate.days : U64).val
   simp [UScalar.ofNat, UScalar.ofNatCore_val_eq]
 
-/-- **What the TFSA is told at the order.** -/
+/-- **What the RRSP is told at the order.** -/
 theorem july_given : TieTradeMonth.ShelterGiven spec julyQuote (house 300_00 0) julyOut.quote julyDate (fun _ _ => 0) where
   two := by decide
   quoted j s _ := by fin_cases s <;> rfl
@@ -1316,7 +1334,7 @@ theorem july_given : TieTradeMonth.ShelterGiven spec julyQuote (house 300_00 0) 
     rw [hw, hp]
     have : j = 1 := by revert j; decide
     subst this
-    exact tfsa_unpooled c
+    exact rrsp_unpooled c
 
 /-- July trades, on the ledger's side. -/
 noncomputable def julyCase (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
@@ -1347,7 +1365,7 @@ theorem july_taxable (I : books.postings.Lots Lots.Inheriting) (tx : List (Sell 
   subst e0 e1
   rfl
 
-/-- **July's sheltered sale**: the TFSA sells 500 units of its block. -/
+/-- **July's sheltered sale**: the RRSP sells 500 units of its block. -/
 theorem july_shelter :
     TieOrder.shelterOf spec (house 300_00 0).books julyState.g.cash.accounts julyQuote julyOrder = [julySell] := by
   unfold TieOrder.shelterOf
@@ -1388,32 +1406,81 @@ theorem july_dues : orderedDues zeroAssess (house 300_00 0) july (StepExamples.l
   rw [← july_fresh]
   simp only [orderedDues, e, freshDues]
 
-/-- **July's basket leaves nothing to match**: its one sale is of the stock sleeve's security, which it
-does not buy. -/
-theorem july_gate : ∀ sold sales, ({ house 300_00 0 with register := Books.Register.empty } :
-      Household Country Person (Fin 2) ℕ Wrapper Status Item Unit).trade (StepExamples.law july.taxYear) identical
-      julyAction.date (julyOut.quote julyAction.date) julyOut.counted julyAction.sells julyAction.charges [] =
-      some (sold, sales) →
-    TieBasket.Apart identical sold.register.losses (house 300_00 0).register.acquisitions ∧
-    ∀ j, ∀ l ∈ (house 300_00 0).register.losses j ++ sold.register.losses j,
-      l.date.within l.replacing.days julyAction.date →
-      ∀ bu ∈ julyAction.buys, (decide (bu.security = l.security) || identical j l.security bu.security) = false := by
-  intro sold sales ok
-  obtain ⟨-, loss⟩ := trade_sells_losses _ _ _ _ _ _ _ _ _ _ ok
-  refine ⟨?_, fun j l mem _ bu hbu => ?_⟩
-  · intro j l _ a amem
-    simp [house, Books.Register.empty] at amem
-  obtain ⟨⟨x, hx, hb⟩, -⟩ := loss j l (by simpa [house, Books.Register.empty] using mem)
-  simp only [julyAction, List.mem_singleton] at hx hbu
-  subst hx hbu
-  obtain ⟨-, -, -, -, -, blk, hl, hs, -⟩ := open_fields 300_00 0
-  have : Execute.blockSec (house 300_00 0).books 1 0 = some 0 := by
-    show ((openBooks 300_00 0).holdings.lots 1)[0]?.join.map (·.security) = some 0
-    rw [hl]; simp [hs]
-  rw [show julySell.account = 1 from rfl, show julySell.slot = 0 from rfl, this] at hb
-  have e : l.security = 0 := (Option.some.inj hb).symm
-  rw [e]
-  rfl
+/-- The gate's inputs of July: no sale, no lot, the RRSP's purchase of the bond sleeve's security
+(security 1, pool 0), no pair, no recent loss, nothing barred. -/
+def noSales : Slice books.basket.Sale := Slice.from [] (by simp)
+/-- No lot is near July's order. -/
+def noLots : Slice books.basket.HeldLot := Slice.from [] (by simp)
+/-- July's one purchase, as the loss check reads it. -/
+def oneBuy : Slice books.basket.Bought := Slice.from [⟨1#usize, 0#usize⟩] (by simp; scalar_tac)
+/-- No security is related to another. -/
+def noRelated : Slice books.basket.Related := Slice.from [] (by simp)
+/-- No loss is recent. -/
+def noLosses : Slice books.basket.Loss := Slice.from [] (by simp)
+/-- July's one purchase, as the purchase check reads it. -/
+def oneBought : Slice Usize := Slice.from [1#usize] (by simp; scalar_tac)
+/-- Nothing is barred. -/
+def noBarred : Slice Usize := Slice.from [] (by simp)
+
+/-- A security occurs nowhere before the start. -/
+theorem occurs_start (xs : Slice Usize) (x : Usize) : books.basket.occurs xs x 0#usize = .ok false := by
+  unfold books.basket.occurs books.basket.occurs_loop
+  rw [loop]
+  simp [books.basket.occurs_loop.body]
+
+/-- With no recent loss, none is within the window. -/
+theorem lost_none (x : Usize) (t w : U64) : books.basket.lost_within noLosses x t w = .ok false := by
+  unfold books.basket.lost_within books.basket.lost_within_loop
+  rw [loop]
+  simp [books.basket.lost_within_loop.body, noLosses]
+
+/-- July's loss check accepts: there is no sale. -/
+theorem july_losses_checked :
+    books.basket.check_losses noSales noLots oneBuy noRelated 0#u64 31#u64 = .ok (0#u8, 0#usize) := by
+  unfold books.basket.check_losses books.basket.check_losses_loop
+  rw [loop]
+  simp [books.basket.check_losses_loop.body, noSales]
+
+/-- July's purchase check accepts its one purchase. -/
+theorem july_buys_checked :
+    books.basket.check_buys oneBought noBarred noLosses 0#u64 30#u64 = .ok (0#u8, 0#usize) := by
+  have hb : noBarred.len = 0#usize := by simp [noBarred]; rfl
+  unfold books.basket.check_buys books.basket.check_buys_loop
+  rw [loop]
+  simp [books.basket.check_buys_loop.body, oneBought, Slice.index_usize, hb, occurs_start, lost_none]
+  obtain ⟨z, hz, hv⟩ := spec_ok_val (Usize.add_spec (x := 0#usize) (y := 1#usize) (by scalar_tac))
+  rw [hz, bind_ok, loop]
+  simp [hv]
+
+/-- **July's gate, from the two checks**: the RRSP is sheltered by both countries' laws, and the rule's
+loss and purchase checks accept July's inputs, which state its one purchase; the RRSP's sale leaves no
+loss, as both countries shelter it, and the household waits on nothing. -/
+theorem july_gate : GateIn spec.taxable (StepExamples.law july.taxYear) identical (house 300_00 0) julyAction
+    (julyOut.quote julyAction.date) julyOut.counted julyAction.charges where
+  sheltered j acc h := by
+    have e : acc = 1 := by revert acc; decide
+    subst e
+    show (StepExamples.law july.taxYear j).shelters ((openBooks 300_00 0).holdings.wrapper 1) = true
+    rw [(open_fields 300_00 0).1]
+    cases j <;> simp only [StepExamples.law, show july.taxYear ≠ 2026 by decide, ↓reduceDIte] <;> decide
+  checked := by
+    refine ⟨⟨noSales, noLots, oneBuy, noRelated, noLosses, oneBought, noBarred, 0#u64, 31#u64, 30#u64⟩, id,
+      0#usize, 0#usize, by simp [oneBought, oneBuy], fun j => ?_, july_losses_checked, july_buys_checked,
+      fun sold ops ok => ?_⟩
+    · cases j <;> simp only [StepExamples.law, show july.taxYear ≠ 2026 by decide, ↓reduceDIte] <;> decide
+    obtain ⟨-, loss⟩ := trade_sells_losses _ _ _ _ _ _ _ _ _ _ ok
+    refine ⟨fun j l mem tx => ?_, fun j x hx => ?_, fun bu hbu => ?_, fun j l hl => ?_, fun j x y hid => ?_⟩
+    · obtain ⟨⟨x, hx, hxa, -⟩, -⟩ := loss j l mem
+      simp only [julyAction, List.mem_singleton] at hx
+      subst hx
+      rw [tx] at hxa
+      exact absurd hxa (by decide)
+    · simp [house, Books.Register.empty] at hx
+    · simp only [julyAction, List.mem_singleton] at hbu
+      subst hbu
+      exact ⟨⟨1#usize, 0#usize⟩, by simp [oneBuy], rfl⟩
+    · simp [house, Books.Register.empty] at hl
+    · cases hid
 
 theorem july_allowed : TieOrder.ShelterAllowed spec (house 300_00 0) julyOut.permissions where
   sellable _ _ _ := rfl
@@ -1537,7 +1604,7 @@ theorem july_income (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriti
   · rw [e]
     exact noFits _ _ _
 
-/-- **A July that trades in the TFSA is told as `Case.For` asks.** -/
+/-- **A July that trades in the RRSP is told as `Case.For` asks.** -/
 theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
     (julyCase I hj).For I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical
@@ -1594,10 +1661,10 @@ theorem july_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
     Tied I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical zeroAssess n july
       julyState (house 300_00 0) :=
   opening_tied I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical zeroAssess hj
-    julyState (house 300_00 0) (lotsAt _) units [] title [tfsaLot] july (opening_cash _ _ _ _ _)
+    julyState (house 300_00 0) (lotsAt _) units [] title [rrspLot] july (opening_cash _ _ _ _ _)
     (opening_lots _ _ _ _) (opening_tax _ _ july (by decide)) n
 
-/-- **July, fed to the tie from its statement alone**: `Tied` names July's sales, the TFSA's sale and no
+/-- **July, fed to the tie from its statement alone**: `Tied` names July's sales, the RRSP's sale and no
 taxable one, so the household's action in July, told as `Case.For` asks (`july_for`), is a month the
 ledger runs, to a state from which the rest of the run ties. -/
 theorem july_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
@@ -1795,7 +1862,7 @@ theorem dec_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
     Tied I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical zeroAssess n dec
       mayState (house 300_00 0) :=
   opening_tied I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical zeroAssess hj
-    mayState (house 300_00 0) (lotsAt 0#u64) units [] title [tfsaLot] dec (opening_cash _ _ _ _ _)
+    mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] dec (opening_cash _ _ _ _ _)
     (opening_lots _ _ _ _) (opening_tax _ _ dec (by decide)) n
 
 /-- **December, fed to the tie from its statement alone**: a quiet month whose close closes the year, to a
@@ -1909,7 +1976,7 @@ theorem feb_dues : TieDues.DuesCorr zeroReadings.country feb (house 300_00 0) fe
 lots, the tax owing as `feb_dues` says. -/
 theorem feb_inv : Inv reading pool person zeroReadings identical feb febState (house 300_00 0) := by
   obtain ⟨⟨⟨cc, fc, pc, -⟩, lc⟩, cov⟩ := TieOpen.opening_corrAll reading pool feb.taxYear mayState (house 300_00 0)
-    (lotsAt 0#u64) units [] title [tfsaLot] (opening_cash _ _ _ _ _) (opening_lots _ _ _ _) person zeroReadings
+    (lotsAt 0#u64) units [] title [rrspLot] (opening_cash _ _ _ _ _) (opening_lots _ _ _ _) person zeroReadings
   exact ⟨⟨⟨cc, fc, pc, rfl⟩, lc⟩, feb_dues, cov.clear identical, by simp [TieDues.Dated, house]⟩
 
 /-- Nothing falls due in February: no instalment's day is in it, and 2028's balance falls due later, in April. -/

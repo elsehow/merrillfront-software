@@ -2,6 +2,8 @@ module
 
 public import Merrillfront.Simulator.Ledger.Amounts
 public import Merrillfront.Law.Withholding
+public import Merrillfront.Law.US.Shelters
+public import Merrillfront.Law.Canada.Shelters
 
 /-! # What the ledger withholds from a plan
 
@@ -25,6 +27,12 @@ def planWrapper : books.withholding.PlanKind → Law.Wrapper
   | .Elective => .elective
   | .Governmental => .governmental
   | .RrspQuebec | .RrspOtherProvince | .RrspOutside => .rrsp
+
+/-- **Each plan a pretax account may be read as is sheltered by both encoded laws**: an IRA, a 401(k) or
+403(b), a governmental 457(b) plan and an RRSP, by the US and by Canada. -/
+theorem planWrapper_sheltered (plan : books.withholding.PlanKind) :
+    Law.US.shelters (planWrapper plan) = true ∧ Law.Canada.shelters (planWrapper plan) = true := by
+  cases plan <;> decide
 
 /-- Where the payee of a withdrawal from a plan resides, as Canada's withholding reads it; for a plan
 that is not an RRSP Canada requires nothing, wherever the payee resides. -/

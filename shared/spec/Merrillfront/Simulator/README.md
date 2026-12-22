@@ -971,7 +971,7 @@ What the ledger is:
   the run's last month, and no life event or one death. A run of months ties
   by induction from an opening in March or later (`Tied`, `opening_tied`).
   The worked months (`Ledger/TieExamples.lean`) are a quiet May, a July
-  that trades in a TFSA and a December that closes the year, each from an
+  that trades in an RRSP and a December that closes the year, each from an
   opening, and a February that assesses a balance left to pay, from a state
   built to stand for the household.
 * Floating point remains in the market figures and their conversion, in the
@@ -1044,6 +1044,14 @@ Two more are the shell's, not the tie's:
   the engine's tax on the open year so far, less what was withheld and
   demanded; a refund not yet demanded counts only once its cash arrives.
 
+* **Accounts every country shelters.** Every account other than the taxable
+  one is sheltered by every country's law: a household with an account that
+  only one country shelters is not reached, and the simulator cannot be told
+  one. The ledger keeps no basis outside the taxable account and records no
+  gain or loss there. A trading month's gate, that its basket leaves nothing
+  to match, is proved from what the rule's proved loss and purchase checks
+  accepted and were told (`TieTradeMonth.gate_of_checks`).
+
 Still owed:
 
 * a worked run that chains December, January and February from an opening;
@@ -1051,8 +1059,6 @@ Still owed:
   account (a trading month takes of its order only that its every part
   fits, `Execute.OrderReturns`, which the real lots give from the order's
   own amounts, `real_order_returns`);
-* the basket's gate (nothing left to match) discharged from the ledger's
-  loss check instead of taken;
 * an opening in January or February;
 * a month with a life event other than one death, or with two.
 
