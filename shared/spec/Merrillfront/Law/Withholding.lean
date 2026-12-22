@@ -60,11 +60,18 @@ namespace US
 /-- **The least the US requires withheld** from a withdrawal of `amount`
 cents the household orders from a plan with this wrapper (§3405): 20 percent
 from a 401(k), a 403(b) or a governmental §457(b) plan ((c)(1)(B)); 10
-percent from an IRA ((b)(1)); nothing from any other account. -/
+percent from an IRA ((b)(1)); nothing from any other account. A Roth IRA is
+not an IRA here: the part of a distribution it is reasonable to believe is not
+includible in gross income is no designated distribution ((e)(1)(B)(ii)), and
+only an IRA other than a Roth IRA has all of its distributions treated as
+includible, so a qualified distribution, which is not includible (§408A(d)(1),
+(2)), withholds nothing. What a nonqualified one withholds, (b)(1)'s rate on
+the part reasonably believed includible, is not read (`Law/README.md`,
+"Withholding from plans"). -/
 def minimumWithheld : Wrapper → ℕ → ℕ
   | .elective, amount | .governmental, amount => percentOf 20 amount
   | .ira, amount => percentOf 10 amount
-  | .ordinary, _ | .rrsp, _ | .tfsa, _ | .plan529, _ | .hsa, _ => 0
+  | .ordinary, _ | .rrsp, _ | .tfsa, _ | .plan529, _ | .hsa, _ | .rothIra _ _ _, _ => 0
 
 end US
 
@@ -99,7 +106,8 @@ in `residence`: from an RRSP, a lump sum, Reg. 103(4)'s rate (s. 153(1)(j);
 Reg. 103(6)(c)); nothing from any other account. -/
 def minimumWithheld (residence : Residence) : Wrapper → ℕ → ℕ
   | .rrsp, amount => percentOf (lumpSumRate residence amount) amount
-  | .ordinary, _ | .tfsa, _ | .ira, _ | .plan529, _ | .hsa, _ | .elective, _ | .governmental, _ => 0
+  | .ordinary, _ | .tfsa, _ | .ira, _ | .plan529, _ | .hsa, _ | .elective, _ | .governmental, _
+  | .rothIra _ _ _, _ => 0
 
 end Canada
 

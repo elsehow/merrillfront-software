@@ -27,8 +27,11 @@ RRIF ((a)(ii)), a TFSA ((a)(iii.2)) and a foreign retirement arrangement
 ((a)(x)), such as a US IRA: exactly the accounts Canada shelters
 (`Canada.shelters`), so the shares in them are not deemed sold. A 529 plan
 and an HSA are not among them, and Canada does not shelter them: their
-shares are. The household holds no real property or business; (iv) and (v)
-are not stated.
+shares are. Whether a Roth IRA is an excluded right, a pension fund or plan
+((a)(viii)) or a foreign retirement arrangement ((a)(x)), the supplied texts do
+not settle: it is read as any account is, its shares deemed sold exactly when
+Canada does not shelter it, which is a gap (`Law/README.md`). The household holds
+no real property or business; (iv) and (v) are not stated.
 
 **The election.** s. 220(4.5)(a): the Minister accepts security, instead of
 payment, for "A − B − [((A − B)/A) × C]", where A is the year's tax and B the
@@ -159,10 +162,10 @@ theorem security_le (trustTax withDeparture without paid : ℕ) :
 and (x): an RRSP, a TFSA, a US IRA, and a 401(k), 403(b) or governmental
 §457(b) plan, each "a superannuation or pension fund or plan", are excluded,
 and Canada shelters exactly them; a 529 plan and an HSA are not, and their
-shares are deemed sold. -/
-example : ∀ w : Wrapper, shelters w = true ↔
-    w = .rrsp ∨ w = .tfsa ∨ w = .ira ∨ w = .elective ∨ w = .governmental := by
-  intro w; cases w <;> decide
+shares are deemed sold. A Roth IRA is not settled here. -/
+example : ∀ w : Wrapper, (∀ d c q, w ≠ .rothIra d c q) → (shelters w = true ↔
+    w = .rrsp ∨ w = .tfsa ∨ w = .ira ∨ w = .elective ∨ w = .governmental) := by
+  intro w notRoth; cases w <;> first | decide | exact absurd rfl (notRoth _ _ _)
 
 /-- The CRA's page, "Deferring the tax owing": security is needed only where
 the federal tax on the deemed disposition is "more than $16,500". On invented

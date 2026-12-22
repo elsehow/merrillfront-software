@@ -251,7 +251,7 @@ official examples pin which rule.
 | What the death does to it (`atDeath`) | Its basis is its value (§1014(a)), and nothing is realized, whoever died. | It rolls over at its cost (70(6)(c), (d)(ii)) if the person who died was resident in Canada immediately before the death, the spouse or common-law partner it passes to was too (70(6)(a)), and their legal representative does not elect out (70(6.2)). Otherwise it is deemed sold for its value, which becomes its cost (70(5)(a), (b)), whoever died. |
 | How a loss is matched (`replacing`) | Acquired within 30 days before or after the sale (§1091(a)); decided as soon as both trades are past | Acquired within 30 days before or after the disposition, and owned at the end of that period (s. 54(a), (b)); decided once it has ended |
 | Shelters, our reading | an IRA, a 529 plan, an HSA, and an RRSP under the treaty | an RRSP, a TFSA, a US IRA |
-| Shelters, from the text | a 401(k) or 403(b) (§402(a)), a governmental §457(b) plan (§457(a)(1)(A), (g)(2)) | a US 401(k), 403(b) or governmental §457(b) plan, by the member's election (Art. XVIII(7)), each a qualifying retirement plan (General Note ¶10(b)) |
+| Shelters, from the text | a 401(k) or 403(b) (§402(a)), a governmental §457(b) plan (§457(a)(1)(A), (g)(2)), a Roth IRA (§408A(d)(1), (2)) | a US 401(k), 403(b) or governmental §457(b) plan, by the member's election (Art. XVIII(7)), each a qualifying retirement plan (General Note ¶10(b)); a Roth IRA, a pension (Art. XVIII(3)(b)), while its owner's election under Art. XVIII(7) is in force and nothing has been contributed to it while they were resident in Canada |
 | Does not shelter, our reading | an ordinary account, a TFSA | an ordinary account, a 529 plan, an HSA |
 
 Our reading of what each shelters rests on, for the US, IRC §408 and §408A
@@ -738,7 +738,7 @@ Canada's from Canadian cost.
 | Our reading | US | Canada |
 | --- | --- | --- |
 | Taxes a gain as it is realized in | an ordinary account, a TFSA | an ordinary account, a 529 plan, an HSA |
-| Taxes nothing as it arises in | an RRSP, an IRA, a 529 plan, an HSA, a 401(k) or 403(b), a governmental §457(b) plan | an RRSP, a TFSA, an IRA, a US 401(k), 403(b) or governmental §457(b) plan |
+| Taxes nothing as it arises in | an RRSP, an IRA, a 529 plan, an HSA, a 401(k) or 403(b), a governmental §457(b) plan, a Roth IRA | an RRSP, a TFSA, an IRA, a US 401(k), 403(b) or governmental §457(b) plan, a Roth IRA under the election with nothing contributed while resident |
 
 That is each treatment's `shelters` again, not a rule of its own, and so our
 reading too (above).
@@ -1635,7 +1635,9 @@ year (`Payment`), as each country reads them (`Payment.read`): income from
 outside, wherever it was deposited; what an account the country does not
 shelter earned, as it reads a gain; and a withdrawal from a pension, an RRSP
 or an IRA (`Wrapper.pension`), which both tax (the US under §408(d) and Rev.
-Proc. 2014-55, Canada under s. 146(8) and 56(1)(a)(i)(C.1)). Each country's
+Proc. 2014-55, Canada under s. 146(8) and 56(1)(a)(i)(C.1)), and a
+nonqualified distribution from a Roth IRA; a qualified one neither reads
+(§408A(d)(1); Art. XVIII(1)). Each country's
 own record of each person's gains, what it taxes of them in the year
 (`TaxTreatment.taxed`). Of each payment of wages from outside, what the
 person deferred out of it before tax into a plan of the employer that paid
@@ -1847,6 +1849,7 @@ requires (`Plans.minimum`, `step_minimum`; `Withholding.lean`):
 | --- | --- | --- |
 | 401(k), 403(b), governmental §457(b) | 20% (§3405(c)(1)(B)) | nothing |
 | IRA | 10% (§3405(b)(1)) | nothing |
+| Roth IRA, a qualified distribution | nothing (§3405(e)(1)(B)(ii); §408A(d)(1)) | nothing |
 | RRSP | nothing | Reg. 103(4): up to $5,000, $15,000 and above, 7%, 13% and 20% in a province other than Quebec, 5%, 10% and 15% in Quebec, 10%, 20% and 30% outside any province, by where the payee resides (Reg. 100(4)(b)) |
 
 Each is rounded down to a cent, and both together never exceed the
@@ -1865,6 +1868,10 @@ What the text leaves open, or the spec does not yet read:
   minimum. A direct rollover takes a 401(k)'s distribution out of the 20%
   (§3405(c)(2)); the spec has no rollover. Canada's reduced withholding on
   the CRA's authorization (s. 153(1.1)) was not supplied.
+* **A Roth IRA's nonqualified distribution.** Only its part reasonably
+  believed includible in gross income is a designated distribution
+  (§3405(e)(1)(B)(ii)), withheld from at (b)(1)'s rate; the step does not
+  read that part, and requires nothing withheld.
 * **What is an eligible rollover distribution.** §3405(c)(3) defers to
   §402(f)(2)(A), not supplied: a required minimum distribution, a hardship
   distribution or one of a series of substantially equal payments is not
@@ -1988,7 +1995,9 @@ input that means something (`input`, field for field) and is small enough
 Rust finishes without panicking, and its result means exactly the year the
 specification assesses (`output`).
 
-`Engine/Proof.lean` proves the translation is one (`Engine.taxImpl`). An input
+`Engine/Proof.lean` proves the translation is one (`Engine.taxImpl`). The
+Rust engine has no Roth IRA: every wrapper it reads is one of its own eight
+(`Engine/Proof/Basic.lean`, `wrapper`), so the proof says nothing of one. An input
 means something when every rate is at most 100% and every fraction over more
 than nothing, every date is a day, every person a payment, a spouse or a gift claim names is
 one of the people, each carryover is ten years long, the gifts carried five and the minimum tax's
@@ -2164,6 +2173,23 @@ Run the schedule check from `shared/` with
   it in an account it shelters (`taxed`). The matching of a loss reads the
   shelter too: a loss inside an account the country shelters is none it
   allows or disallows, so it is not matched.
+* **A Roth IRA, beyond its shelter and a qualified distribution.** The
+  household gives each Roth IRA three facts, as it gives its wrapper
+  (`Wrapper.rothIra`): whether its owner's election under Art. XVIII(7) is in
+  force, whether a contribution has been made to it while its owner was
+  resident in Canada, and whether what it pays is a qualified distribution
+  (§408A(d)(2)). Not encoded, the supplied texts not settling them or the
+  spec having nothing they apply to: the split, from such a contribution, into
+  a frozen pension and a savings account whose accretions Canada taxes as
+  they accrue (Art. XVIII(3)(b); Technical Explanation (2007), Article 13),
+  read here as the whole account unsheltered by Canada; the Canadian
+  exemption of the part of a nonqualified distribution the US would exclude
+  (Art. XVIII(1)), read here as all of it the arrangement's income; the
+  ordering of contributions before earnings (§408A(d)(4)(B)) beyond the
+  investment the US return carries; a Roth IRA at its owner's death, and what
+  a beneficiary, a spouse or not, takes of it; and whether it is an excluded
+  right or interest at a departure from Canada (s. 128.1(10), (a)(viii) or
+  (x)), read here, as every account, by whether Canada shelters it.
 * **Taxing a registered account at a death.** The basis rule applies only to
   accounts a country taxes. The monthly step passes ownership of sheltered
   accounts. The evidence-based final return applies the RRSP deemed benefit

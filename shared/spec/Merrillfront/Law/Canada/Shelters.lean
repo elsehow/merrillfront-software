@@ -55,12 +55,33 @@ namespace Merrillfront.Law.Canada
 /-- Whether Canada shelters an account with this wrapper. **Our reading:** an
 RRSP, a TFSA and a US IRA; not a 529 plan, an HSA or an ordinary account. A
 401(k), 403(b) or governmental §457(b) plan, each a qualifying retirement
-plan (General Note ¶10(b)), under the treaty's election (Art. XVIII(7)). -/
+plan (General Note ¶10(b)), under the treaty's election (Art. XVIII(7)).
+
+A Roth IRA from the treaty's text, on two conditions. It is a pension
+(Art. XVIII(3)(b)); its owner may elect to defer Canadian tax on the income
+accrued in it until it is distributed (Art. XVIII(7)); and a distribution that
+the US would exclude from the income of a US resident is exempt in Canada
+(Art. XVIII(1)), so in most cases none of it is taxed in Canada (Treasury's
+Technical Explanation (2007), Article 13). Sheltered when the election is in
+force and no contribution has been made to it while its owner was resident in
+Canada. From such a contribution its accretions are no pension
+(Art. XVIII(3)(b)) and are taxed in Canada as they accrue, the account split
+into a frozen pension and a savings account (Technical Explanation); this
+encoding does not split it, and reads such an account as not sheltered, the
+frozen part included (a gap, `Law/README.md`). Without the election, the
+accrued income is not deferred. -/
 def shelters : Wrapper → Bool
   | .ordinary | .plan529 | .hsa => false
   | .rrsp | .tfsa | .ira | .elective | .governmental => true
+  | .rothIra deferred contributed _ => deferred && !contributed
 
 /-! ## Examples, from our reading -/
+
+/-- A Roth IRA is sheltered under the election, while nothing is contributed in Canada. -/
+example : shelters (.rothIra true false true) = true := by decide
+
+/-- Without the election, or after a contribution made while resident, it is not. -/
+example : shelters (.rothIra false false true) = false ∧ shelters (.rothIra true true true) = false := by decide
 
 /-- A TFSA is sheltered in Canada (and not in the US). -/
 example : shelters .tfsa = true := by decide

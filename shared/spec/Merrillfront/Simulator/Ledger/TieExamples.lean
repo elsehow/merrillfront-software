@@ -215,20 +215,10 @@ def holdingOf : Fin 2 → Holding Person := ![Holding.inCommon joint, Holding.in
 /-- The accounts' wrappers: an ordinary account, then an RRSP. -/
 def wrapperOf : Fin 2 → Wrapper := ![.ordinary, .rrsp]
 
-/-- **No account the ledger keeps outside its plans is sheltered by both encoded laws**: every wrapper
-the encoded plans do not count as a plan (an ordinary account, a TFSA, a 529 plan, an HSA) is one the
-US or Canada does not shelter, and the one a withdrawal that is not from a plan may be read as
-(`Plans.payout`), the TFSA, the US does not shelter. So under the encoded laws a household with a
-ledger account that is neither taxable nor pretax is not reached by a month that trades
-(`TieTradeMonth.GateIn.sheltered`). -/
-theorem no_roth_reading (w : Wrapper) (notPlan : StepExamples.plans.plan w = false) :
-    Law.US.shelters w = false ∨ Law.Canada.shelters w = false := by
-  cases w <;> first | (exact absurd notPlan (by decide)) | decide
-
 /-- A withdrawal that is not from a plan is read as one from a TFSA, which the US does not shelter. -/
 theorem payout_unsheltered (w : Wrapper) (pays : StepExamples.plans.payout w = true) :
     Law.US.shelters w = false := by
-  cases w <;> first | (exact absurd pays (by decide)) | decide
+  cases w <;> first | (exact absurd pays (by decide)) | decide | exact absurd pays (by simp [StepExamples.plans])
 
 /-- The accounts' cash: `cash` in the taxable account, `rrsp` in the RRSP. -/
 def cashOfs (cash rrsp : ℕ) : Fin 2 → ℕ := ![cash, rrsp]

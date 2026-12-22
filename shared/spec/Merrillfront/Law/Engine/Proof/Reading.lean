@@ -313,6 +313,8 @@ def facts (n : ℕ) (f : taxes.Facts) : Facts (Fin n) Status :=
 
 def legal (n : ℕ) (l : taxes.Legal) : Legal (Fin n) := ⟨l.taxes, l.spouse.bind (person n)⟩
 
+/-- The engine's table of what a country shelters, read by wrapper. The engine has no Roth IRA: every
+account it reads is of one of its own wrappers (`wrapper`), so a Roth IRA is never read here. -/
 def shelters (s : taxes.Shelters) : Wrapper → Bool
   | .ordinary => s.ordinary
   | .rrsp => s.rrsp
@@ -322,6 +324,7 @@ def shelters (s : taxes.Shelters) : Wrapper → Bool
   | .hsa => s.hsa
   | .elective => s.elective
   | .governmental => s.governmental
+  | .rothIra _ _ _ => false
 
 /-- An account's wrapper, ordinary past the end. -/
 def wrappers (w : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : Wrapper := (w.val.map wrapper).getD a .ordinary

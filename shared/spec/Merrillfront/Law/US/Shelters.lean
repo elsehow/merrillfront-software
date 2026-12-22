@@ -7,7 +7,7 @@ public import Merrillfront.Law.Facts
 
 Which wrappers the US shelters: a country taxes nothing in an account it
 shelters as it happens. This is **our reading**, not yet encoded from the
-statute text: IRC §408 and §408A (IRAs), §529 (qualified tuition programs),
+statute text: IRC §408 (IRAs), §529 (qualified tuition programs),
 §223 (HSAs), and, for an RRSP, Article XVIII(7) of the treaty with Canada with
 Rev. Proc. 2014-55. A TFSA is not sheltered: for a US citizen it is an
 ordinary account.
@@ -39,10 +39,12 @@ namespace Merrillfront.Law.US
 /-- Whether the US shelters an account with this wrapper. **Our reading:** an
 IRA, a 529 plan and an HSA, and, under the treaty with Canada, an RRSP; not a
 TFSA or an ordinary account. From the text: a 401(k) or 403(b) (§402(a))
-and a governmental §457(b) plan (§457(a)(1)(A), (g)(2)(A)). -/
+and a governmental §457(b) plan (§457(a)(1)(A), (g)(2)(A)); a Roth IRA, in
+which nothing accrued is taxed and a qualified distribution is not includible
+in gross income (§408A(d)(1), (2)), whatever its owner elects in Canada. -/
 def shelters : Wrapper → Bool
   | .ordinary | .tfsa => false
-  | .rrsp | .ira | .plan529 | .hsa | .elective | .governmental => true
+  | .rrsp | .ira | .plan529 | .hsa | .elective | .governmental | .rothIra _ _ _ => true
 
 /-! ## Examples, from our reading -/
 
@@ -61,6 +63,9 @@ example : shelters .ordinary = false := by decide
 /-- A 401(k) and a governmental §457(b) plan are, from the text: nothing in
 them is income until it is distributed or paid. -/
 example : shelters .elective ∧ shelters .governmental := by decide
+
+/-- A Roth IRA is sheltered, with or without an election in Canada. -/
+example : shelters (.rothIra false true false) := by decide
 
 /-- Claiming the US shelters a TFSA fails. -/
 example : shelters .tfsa ≠ true := by decide

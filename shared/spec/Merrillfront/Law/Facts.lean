@@ -21,7 +21,7 @@ The invented facts at the end are for the examples.
 namespace Merrillfront.Law
 
 /-- How an account is registered for tax, as the treatments know it: an
-ordinary, taxable account, and seven that one country or both shelter. How
+ordinary, taxable account, and eight that one country or both shelter. How
 its owners hold it is not here but in its `Holding`. -/
 inductive Wrapper where
   | ordinary
@@ -36,6 +36,18 @@ inductive Wrapper where
   /-- An eligible deferred compensation plan of a US governmental employer
   (§457(b), (e)(1)(A)). -/
   | governmental
+  /-- A Roth IRA (§408A), with the two facts Canada's treatment of it turns
+  on: whether its owner's election under Art. XVIII(7) of the treaty, to defer
+  Canadian tax on income accrued in it until it is distributed, is in force
+  (`deferred`); and whether a contribution to it, other than a rollover from
+  another Roth IRA, has been made by or for its owner while resident in Canada
+  (`contributed`), from which time its accretions are no pension
+  (Art. XVIII(3)(b)); and whether what it pays is a qualified distribution
+  (`qualified`, §408A(d)(2)): paid on or after the day its owner attains 59½,
+  after their death or on their disability, and not within the five taxable
+  years beginning with the first for which a contribution was made to a Roth
+  IRA for them. -/
+  | rothIra (deferred contributed qualified : Bool)
 deriving DecidableEq, Repr
 
 /-- What the encodings need to know about a person at a death, as it stood

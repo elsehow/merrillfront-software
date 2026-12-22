@@ -153,20 +153,25 @@ registered retirement income funds (RRIFs) in Canada" (TE (2007), Article
 408(d), 457(a)(1)(A) and Rev. Proc. 2014-55, Canada under ITA s. 146(8) and
 56(1)(a)(i), with (C.1) for an IRA. A TFSA's withdrawal is no income in
 Canada, and the US taxes a TFSA as it earns; a 529 plan's and an HSA's are
-not stated. -/
+not stated. A Roth IRA is a pension (Art. XVIII(3)(b)), a US one: a qualified
+distribution from it is not includible in gross income (§408A(d)(1)) and so is
+exempt in Canada (Art. XVIII(1)), and neither reads it; a nonqualified one is
+read as a US pension's. -/
 def Wrapper.pension : Wrapper → Option Bool
   | .rrsp => some false
-  | .ira | .elective | .governmental => some true
+  | .ira | .elective | .governmental | .rothIra _ _ false => some true
   | _ => none
 
 /-- **What pays a withdrawal from a pension**, for §72, from the account's
 wrapper, its value `worth` just before and the amount withdrawn: an IRA's,
 valued after it (§408(d)(2)); a 401(k)'s or 403(b)'s, before its annuity
 starting date, recovering the investment ratably on the balance after it
-(§402(a); §72(e)(8)); a governmental §457(b) plan's (§457(a)(1)(A)); and an
-RRSP's under Rev. Proc. 2014-55, valued before it. -/
+(§402(a); §72(e)(8)); a governmental §457(b) plan's (§457(a)(1)(A)); a
+nonqualified one from a Roth IRA (§408A(d)); and an RRSP's under Rev. Proc.
+2014-55, valued before it. -/
 def Wrapper.plan : Wrapper → (worth amount : ℕ) → US.Plan
   | .ira, worth, amount => .ira (worth - amount)
+  | .rothIra _ _ qualified, _, _ => .roth qualified
   | .elective, worth, amount => .employer (.ratably (worth - amount))
   | .governmental, _, _ => .governmental
   | _, worth, _ => .canadian worth

@@ -80,9 +80,9 @@ input or a reading of it, not a fact the ledger proves:
   basis outside the taxable account, and so it records neither gains nor losses there; an account one
   country shelters and the other taxes (a TFSA or an RESP held by a US person) has gains and losses the
   ledger cannot record. Each plan a pretax account may be read as is sheltered by both encoded laws
-  (`planWrapper_sheltered`); no wrapper the encoded laws know is sheltered by both and is not a plan
-  (`TieExamples.no_roth_reading`), so under them an account the ledger treats as sheltered and not a
-  plan is not reached in a month that trades.
+  (`planWrapper_sheltered`). The encoded laws shelter one wrapper by both that is not a plan, a Roth
+  IRA under its facts (`Law.Wrapper.rothIra`); the step's plans do not yet pay out of one, so an
+  account the ledger treats as sheltered and not a plan is not reached in a month that trades.
 Two more are the shell's, outside this tie, which is of the ledger's integer month: each withdrawal from a
 pretax account is withheld at its plan's highest required percent toward its plan's one country (the
 ledger's `most_withheld_percent` and `withheld_toward`, proved in `Ledger/Withholding.lean`, are what the
