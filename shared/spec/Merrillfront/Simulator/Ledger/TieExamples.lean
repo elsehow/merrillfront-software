@@ -635,7 +635,8 @@ def mayOut : Outside Country Person (Fin 1) ℕ Wrapper Status Rates Item :=
 
 /-- What the household does in May: it spends 400 dollars of flexible spending from the account. -/
 def mayAction : Action Country (Fin 1) ℕ Unit :=
-  { date := Date.mk 2028 5 15, flexible := 400_00, funding := ⟨[0], by simp⟩, refundTo := 0, elections := () }
+  { date := Date.mk 2028 5 15, flexible := 400_00, funding := ⟨[0], by simp⟩, refundTo := 0, feeFrom := 0,
+    elections := () }
 
 /-- The payment's arguments in May: the pay's income, the flexible spending asked, the account. -/
 def mayPa : PayCashArgs :=

@@ -382,7 +382,7 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
         (policy : Permissions (Fin N) Sec) (plans : Plans J W) (a : Action J (Fin N) Sec Election),
         a.sells = sells → a.charges = charges →
         OrderIn M lots quote order h plans policy prices exchange date month a law
-          (shelterBuys M order A A') →
+          (shelterBuys M order A A') → h.isPlan plans M.taxable = false →
         ShelterAllowed M h policy →
         TieBasket.Clear identical h.register →
         (∀ sold sales, ({ h with register := Books.Register.empty } : Household J P (Fin N) Sec W Status Item
@@ -528,7 +528,7 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
       exact Or.inr (e ▸ (mem_gs g).mp hg)
     · obtain ⟨p, -, rfl⟩ := List.mem_map.mp m
       exact Or.inl rfl
-  intro law identical month policy plans a hsells hcharges hin allowedS clear no_wash
+  intro law identical month policy plans a hsells hcharges hin ordinary allowedS clear no_wash
   obtain rfl := hin.on_date
   subst hcharges
   have P0 := hpp0 _ (hin.priced 0)
@@ -550,7 +550,8 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
     rw [hsells, hproc, List.zip_map', List.map_map]
     simpa [lT, sellOps, toSell, Function.comp_def] using run_comp hrS (run_comp hr1 hr2)
   obtain ⟨fops, k3', hfee, hfee_ran⟩ :=
-    fee_taxable (h.funding plans a.funding) M.taxable order.fee.val hin.taxable_pays hr3
+    fee_taxable (h.funding plans (.only a.feeFrom)) M.taxable order.fee.val
+      (by simp [Household.funding, FundingOrder.skip, FundingOrder.only, hin.fee_from, ordinary]) hr3
   have purchases_ran : b3.run (a.buys.map fun bu => Books.Op.acquire bu.account bu.security a.date bu.shares
       (Share.value bu.shares (prices a.date bu.security) + bu.charge)
       (fun j => exchange a.date j (Share.value bu.shares (prices a.date bu.security) + bu.charge))) =
@@ -566,7 +567,7 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
     rcases List.mem_append.mp m with m | m
     · obtain ⟨ha, hs, hp⟩ := mem_buyOf m; exact ⟨ha, ⟨1, hs⟩, hp⟩
     · obtain ⟨ha, hs, hp⟩ := mem_buyOf m; exact ⟨ha, ⟨0, hs⟩, hp⟩
-  have allowed : (⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans a.funding, a.charges⟩ :
+  have allowed : (⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans (.only a.feeFrom), a.charges⟩ :
       Rebalance (Fin N) Sec).allowed { policy with transfer := h.routeAllowed policy plans } = true := by
     simp only [Rebalance.allowed, Bool.and_eq_true, List.all_eq_true]
     refine ⟨⟨fun s mem => ?_, by simp [hin.no_transfers]⟩, fun bu mem => ?_⟩
@@ -605,7 +606,7 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
     · exact (taxable_buy bu m).2.2
   obtain ⟨h', ops, hreb, heq, clear'⟩ := rebalance_runs h law identical month prices
     { policy with transfer := h.routeAllowed policy plans }
-    ⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans a.funding, a.charges⟩ exchange
+    ⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans (.only a.feeFrom), a.charges⟩ exchange
     hin.dated allowed hin.no_transfers forbidden pos clear b2 b3 b5 (kS + (k1 + k2)) k3' (kB + (k4 + k5))
     sales_ran fops (by rw [hin.fee]; exact hfee) hfee_ran no_wash purchases_ran
   have hb : h'.books = b5 := by rw [heq]

@@ -52,6 +52,10 @@ structure FundingOrder (Account : Type) where
   accounts : List Account
   once : accounts.Nodup
 
+/-- The order of one account alone. -/
+def FundingOrder.only {Account : Type} (account : Account) : FundingOrder Account :=
+  ⟨[account], List.nodup_singleton account⟩
+
 /-- `order` without the accounts `skipped` says, the rest in their order. -/
 def FundingOrder.skip {Account : Type} (order : FundingOrder Account) (skipped : Account → Bool) :
     FundingOrder Account :=

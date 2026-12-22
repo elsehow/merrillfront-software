@@ -297,8 +297,7 @@ for the ledger's order `order` at `quote` on the lots `lots`, on the date `date`
 * `sellable`, `buyable`: the policy lets the taxable account sell from any slot and buy each sleeve's
   security; `not_forbidden`: the household forbids neither.
 * `no_transfers`: the basket moves no cash between accounts.
-* `taxable_pays`: the taxable account is all the basket's funding order lists, after the plans are
-  skipped; `fee`: the basket's fee is the order's.
+* `fee_from`, `fee`: the basket's fee is paid from the taxable account, and is the order's.
 * `buys`: the basket's buys are the purchases `extra` elsewhere (the sheltered ones), then the order's
   whole units, the bonds then the stocks, of the sleeves' securities in the taxable account, each
   bearing the order's charge on its sleeve.
@@ -317,7 +316,7 @@ structure OrderIn {year : TaxYear} (M : Spec J P Sec W N L) (lots : L) (quote : 
   buyable : ∀ s, policy.buy M.taxable (M.sleeve s) = true
   not_forbidden : ∀ s, h.plan.forbidden (M.sleeve s) = false
   no_transfers : a.transfers = []
-  taxable_pays : (h.funding plans a.funding).accounts = [M.taxable]
+  fee_from : a.feeFrom = M.taxable
   fee : a.fee = order.fee.val
   buys : a.buys = extra ++ (buyOf M order 1 ++ buyOf M order 0)
   quoted : ∀ (s : Fin 2) sec, (M.InSleeve s sec ∨ sec = M.sleeve s) → prices date sec = quoteAt quote s.val

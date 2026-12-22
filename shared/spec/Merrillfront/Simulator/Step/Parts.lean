@@ -378,6 +378,8 @@ structure Action (Jurisdiction Account Security Election : Type) where
   elections : Election
   transfers : List (CashMove Account) := []
   fee : ℕ := 0
+  /-- The account the basket's fee is paid from: the taxable account, where the orders are placed. -/
+  feeFrom : Account
   /-- The charge on each order of the sells, those of one security from one account: what its
   fill costs against the price, the broker's commission and the spread. -/
   charges : Account → Security → ℕ := fun _ _ => 0

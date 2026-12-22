@@ -51,18 +51,13 @@ owes nothing at the end for the year before it opened). Its life events are none
 (`Passes`); a month with another life event, or two, is not yet told, so `month`, `last` and `Tied` say
 nothing of it.
 
-**What a month takes of the household's cash order.** A quiet or withdrawing month takes only that the
-action's funding order is the ledger's payment order and lists the taxable account (`IncomeIn.listed`,
+**What a month takes of the household's cash order.** Any month takes only that the action's funding
+order is the ledger's payment order and lists the taxable account (`IncomeIn.listed`,
 `IncomeIn.ordered`), so a cash order of mixed kinds (the taxable account, a plan, a TFSA-like account,
-another plan) is reached in it. A trading month takes besides that the funding order with the plans
-skipped (`Household.funding`) is exactly the taxable account (`TieExecute.OrderIn.taxable_pays`): the
-specification pays the basket's fee in that order (`Household.executeBasket`), the ledger always out of
-the taxable account (`execute`), and `TieExecute.fee_taxable` ties the two. So that cash order is not
-reached in a trading month. It would be if `taxable_pays` said only that the taxable account comes first,
-with `fee_taxable` proved for an order that goes on past it: the ledger refuses a fee the taxable cash
-does not cover, so the specification never reaches the accounts after. A cash order with another
-account before the taxable account differs when the fee is not nothing: the specification takes the fee
-from that account, the ledger from the taxable one.
+another plan) is reached in any kind of month. A trading month takes besides that the action pays the
+basket's fee from the taxable account (`TieExecute.OrderIn.fee_from`), as the ledger does: the
+specification refuses a fee that account's cash does not cover, the ledger an order whose taxable cash
+after its sales does not cover it, and the tie of the cash makes the two one condition.
 
 No month moves cash between accounts (`no_transfers` of `SettleIn`, `TieTradeMonth.DrawingIn` and
 `TieExecute.OrderIn`: the action's `transfers` are none). The ledger has no transfer between accounts, so

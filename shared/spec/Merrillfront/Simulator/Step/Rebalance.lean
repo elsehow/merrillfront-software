@@ -17,6 +17,8 @@ this basket. An order's charge, what its fill costs against the price (the
 broker's commission and the spread), is part of its trade: a sale is paid
 what the broker pays, a purchase costs it too. The fee here is a cash
 expense: only the part of a sale's charge more than its order is worth.
+The step pays it from the taxable account, where the orders are placed
+(`Action.feeFrom`), not as spending in the funding order.
 -/
 
 @[expose] public section
@@ -165,13 +167,15 @@ theorem route_preserves_owner (plans : Plans Jurisdiction Wrapper) (s t : Accoun
   cases hs : h.isPlan plans s <;> cases ht : h.isPlan plans t <;>
     simp [routeAllowed, hs, ht] at ok ⊢ <;> exact ok.1
 
-/-- The fee can draw only on ordinary accounts. A qualifying direct
+/-- The fee is paid from the account the action names (`Action.feeFrom`), refused when its cash
+does not cover the fee; the fee can draw only on an ordinary account, so one named that is a plan pays
+nothing and the basket is refused when there is a fee. A qualifying direct
 rollover goes straight between plans without a distribution or contribution. -/
 def executeBasket {Election : Type} (plans : Plans Jurisdiction Wrapper)
     (a : Action Jurisdiction Account Security Election) (exchange : Date → Jurisdiction → ℕ → ℕ) :=
   h.rebalance law identical month quote
     { policy with transfer := h.routeAllowed policy plans }
-    ⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans a.funding, a.charges⟩ exchange
+    ⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans (.only a.feeFrom), a.charges⟩ exchange
 
 end Household
 end Merrillfront

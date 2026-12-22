@@ -468,7 +468,7 @@ first pass. The last account gives one residual cent, exhausting its
 cash, and the first account gives the other. The monthly action selects
 `ordered` or `proportional` for spending. Both policies draw the same
 total from the eligible accounts and leave every reserved balance alone
-(`Books.run_fundBy`). Taxes and basket fees still use the funding order.
+(`Books.run_fundBy`). Taxes still use the funding order; a basket's fee does not.
 
 `Books.fundWithSales` accepts a list of priced lot slices for the funding
 date. It makes each offered sale through `Books.make` until the eligible
@@ -648,12 +648,14 @@ Within a month, in order:
 
 1. **The basket** (`Household.executeBasket`) must be dated in the month.
    Sales run at the day's quotes. The proceeds can fund transfers and
-   purchases. The funding order pays one fee before the purchases. The step
-   excludes plans from fee funding. Transfers require the same holding
+   purchases. One fee is paid before the purchases, from the account the
+   action names for it (`Action.feeFrom`, the taxable account, where the
+   orders are placed), not as spending in the funding order; a plan named
+   there pays nothing. Transfers require the same holding
    on both accounts. Ordinary routes and direct plan-to-plan cash rollovers
    need separate permissions. The caller must establish that an approved
    rollover is neutral in both countries. A plan cannot transfer directly
-   to ordinary cash or vice versa. An unpaid fee, a denied permission or a
+   to ordinary cash or vice versa. A fee its account's cash does not cover, a denied permission or a
    refusal by the books discards the entire basket. The report shows the
    fee actually paid, zero on refusal.
 2. **The contributions** the action orders (`Contribution`,

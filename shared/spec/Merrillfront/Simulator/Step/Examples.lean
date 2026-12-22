@@ -112,8 +112,9 @@ def checkingOnly : FundingOrder Acct := ⟨[.checking], by decide⟩
 
 /-! ## A basket with a cash transfer and a single fee
 
-The two ordinary accounts have the same owners. One holds $201, the
-other buys two shares for $200. The fee consumes the last dollar. -/
+The two ordinary accounts have the same owners. Checking holds $201 and
+moves it to the brokerage, which buys two shares for $200 and pays the fee,
+the last dollar, as the account the orders are placed in. -/
 
 namespace Rebalancing
 
@@ -129,10 +130,10 @@ def policy : Permissions Acct Fund where
 def basket : Rebalance Acct Fund where
   date := Date.mk 2026 6 1
   sells := []
-  transfers := [⟨.checking, .brokerage, 200_00⟩]
+  transfers := [⟨.checking, .brokerage, 201_00⟩]
   buys := [{ account := .brokerage, security := .index, shares := 2 * Share.unit }]
   fee := 1_00
-  funding := checkingOnly
+  funding := .only .brokerage
 
 def preview (b : Rebalance Acct Fund) :=
   opening.rebalance law2026 identical basket.date.toMonth (fun _ _ => 100_00 * Share.unit) policy b fun _ _ c => c
@@ -162,7 +163,7 @@ all $201 in checking, including the proposed transfer. -/
 def monthWithFee (fee : ℕ) :=
   step plans identical engine basket.date.toMonth (law 2026) (law 2025) opening
     { date := basket.date, sells := [], transfers := basket.transfers, buys := basket.buys,
-      fee, refundTo := .checking, funding := checkingOnly, flexible := 0, elections := fun _ => {} }
+      fee, refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, flexible := 0, elections := fun _ => {} }
     { quote := fun _ _ => 100_00 * Share.unit, events := [], permissions := policy }
 
 example : (monthWithFee 1_00).2.fee = 1_00 ∧ (monthWithFee 1_00).2.refused.basket = false ∧
@@ -176,7 +177,7 @@ The two owners get receipts for that $50, and no new income. -/
 def donation :=
   let initial := { opening with plan := { essentials := fun _ => 151_00 } }
   step plans identical engine basket.date.toMonth (law 2026) (law 2025) initial
-    { date := basket.date, refundTo := .checking, funding := checkingOnly, flexible := 100_00,
+    { date := basket.date, refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, flexible := 100_00,
       charity := 100_00, elections := fun _ => {} }
     { quote := fun _ _ => 100_00 * Share.unit, events := [] }
 
@@ -193,7 +194,7 @@ def direct (eligible : Bool) :=
   let accounts := Books.opening (fun _ : Acct => Wrapper.rrsp) (fun _ => held .rrsp)
     (fun a => if a = .rrsp then 500_00 else 0) fun j => (law2026 j).pools
   step plans identical engine basket.date.toMonth (law 2026) (law 2025) { opening with books := accounts }
-    { date := basket.date, refundTo := .checking, funding := checkingOnly, transfers := [⟨.rrsp, .brokerage, 300_00⟩],
+    { date := basket.date, refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, transfers := [⟨.rrsp, .brokerage, 300_00⟩],
       elections := fun _ => {} }
     { quote := fun _ _ => 100_00 * Share.unit, events := [],
       permissions := { rollover := fun s t => eligible && s == .rrsp && t == .brokerage } }
@@ -204,6 +205,28 @@ example :
     (direct true).2.paid = [] ∧ (direct true).2.withheld = [] ∧
     (direct false).2.refused.basket = true ∧
     (direct false).1.books.holdings.cash .rrsp = 500_00 := by decide
+
+/-- **The fee is the brokerage's, not spending.** Ben's TFSA comes first in the funding order and
+the brokerage after it, each holding $5; the basket trades nothing and bears a $1 fee. The
+brokerage pays it and the TFSA keeps its $5. A fee of $5.01, more than the brokerage holds, is
+refused, though the two together hold $10. -/
+def feeFirst (fee : ℕ) :=
+  let start := household inCanada held fun
+    | .tfsa | .brokerage => 5_00
+    | _ => 0
+  step plans identical engine basket.date.toMonth (law 2026) (law 2025)
+    { start with plan := { essentials := fun _ => 0 } }
+    { date := basket.date, fee, refundTo := .checking, feeFrom := .brokerage,
+      funding := ⟨[.tfsa, .brokerage], by decide⟩, elections := fun _ => {} }
+    { quote := fun _ _ => 100_00 * Share.unit, events := [] }
+
+example : (feeFirst 1_00).2.refused.basket = false ∧ (feeFirst 1_00).2.fee = 1_00 ∧
+    (feeFirst 1_00).1.books.holdings.cash .tfsa = 5_00 ∧
+    (feeFirst 1_00).1.books.holdings.cash .brokerage = 4_00 := by decide
+
+example : (feeFirst 5_01).2.refused.basket = true ∧
+    (feeFirst 5_01).1.books.holdings.cash .tfsa = 5_00 ∧
+    (feeFirst 5_01).1.books.holdings.cash .brokerage = 5_00 := by decide
 
 end Rebalancing
 
@@ -220,7 +243,7 @@ example :
       | _ => 100_00
     let a : Action Country Acct Fund (Person → Canada.GiftClaim Person) :=
       { date := Date.mk 2026 6 1, flexible := 40_00, spending := .proportional,
-        refundTo := .checking, funding := ⟨[.checking, .rrsp, .brokerage], by decide⟩, elections := fun _ => {} }
+        refundTo := .checking, feeFrom := .brokerage, funding := ⟨[.checking, .rrsp, .brokerage], by decide⟩, elections := fun _ => {} }
     let next := step plans identical engine a.date.toMonth (law _) (law _) h a
       { quote := fun _ _ => 0, events := [] }
     let cash := next.1.books.holdings.cash
@@ -241,7 +264,7 @@ private def spendingRow (x y z essential flexible : ℕ) : List (List ℕ) :=
   let h := { opening with books, plan := { essentials := fun _ => essential } }
   let a : Action Country Acct Fund (Person → Canada.GiftClaim Person) :=
     { date := Date.mk 2026 1 1, flexible, spending := .proportional,
-      refundTo := .checking, funding := ⟨[.checking, .brokerage, .tfsa], by decide⟩, elections := fun _ => {} }
+      refundTo := .checking, feeFrom := .brokerage, funding := ⟨[.checking, .brokerage, .tfsa], by decide⟩, elections := fun _ => {} }
   let (after, report) := step plans identical engine a.date.toMonth (law _) (law _) h a
     { quote := fun _ _ => 0, events := [] }
   let left := after.books.holdings.cash
@@ -266,12 +289,12 @@ example : spendingRows.all (fun row => match row with
 /-- What the household does in month `t` of the plan: a basket, flexible
 spending, and the funding order. The essentials are the plan's. -/
 def plan : ℕ → Action Country Acct Fund (Person → Canada.GiftClaim Person)
-  | 0 => { date := Date.mk 2026 11 2, buys := [{ account := .brokerage, security := .index, shares := 20 * Share.unit }], refundTo := .checking, funding := checkingOnly, elections := fun _ => {} }
-  | 1 => { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 10 * Share.unit⟩], refundTo := .checking, funding := checkingOnly, elections := fun _ => {} }
-  | 2 => { date := Date.mk 2027 1 4, buys := [{ account := .tfsa, security := .index, shares := 10 * Share.unit }], refundTo := .checking, funding := checkingOnly, elections := fun _ => {} }
-  | 3 => { date := Date.mk 2027 2 1, flexible := 500_00, refundTo := .checking, funding := checkingOnly, elections := fun _ => {} }
-  | 4 => { date := Date.mk 2027 3 1, flexible := 100_00, refundTo := .checking, funding := checkingThenBrokerage, elections := fun _ => {} }
-  | _ => { date := Date.mk 2027 4 1, refundTo := .checking, funding := checkingOnly, elections := fun _ => {} }
+  | 0 => { date := Date.mk 2026 11 2, buys := [{ account := .brokerage, security := .index, shares := 20 * Share.unit }], refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, elections := fun _ => {} }
+  | 1 => { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 10 * Share.unit⟩], refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, elections := fun _ => {} }
+  | 2 => { date := Date.mk 2027 1 4, buys := [{ account := .tfsa, security := .index, shares := 10 * Share.unit }], refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, elections := fun _ => {} }
+  | 3 => { date := Date.mk 2027 2 1, flexible := 500_00, refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, elections := fun _ => {} }
+  | 4 => { date := Date.mk 2027 3 1, flexible := 100_00, refundTo := .checking, feeFrom := .brokerage, funding := checkingThenBrokerage, elections := fun _ => {} }
+  | _ => { date := Date.mk 2027 4 1, refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, elections := fun _ => {} }
 
 /-- The policy follows the plan, by the month it is in. -/
 def follow : Plan := fun soFar => plan soFar.past.length
@@ -464,7 +487,7 @@ example : (law 2027 .us).taxed wrapperOf ((now 3).register.realized .us .ben) �
 
 /-- In December, an order to sell 30 shares out of a block of 20 is refused. -/
 def oversold : Action Country Acct Fund (Person → Canada.GiftClaim Person) :=
-  { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 30 * Share.unit⟩], refundTo := .checking, funding := checkingOnly, elections := fun _ => {} }
+  { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 30 * Share.unit⟩], refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, elections := fun _ => {} }
 
 /-- The step reports it refused, and the month goes as it would with no basket:
 the spending is paid, and the block is still whole. -/
@@ -480,7 +503,7 @@ example : (step plans identical engine december (law 2026) (law 2025) (now 1) (p
 /-- So is one that would buy the growth fund, which the household forbids,
 though checking could pay for it: nothing of it is bought. -/
 def buysGrowth : Action Country Acct Fund (Person → Canada.GiftClaim Person) :=
-  { date := Date.mk 2026 12 14, buys := [{ account := .checking, security := .growth, shares := 5 * Share.unit }], refundTo := .checking, funding := checkingOnly, elections := fun _ => {} }
+  { date := Date.mk 2026 12 14, buys := [{ account := .checking, security := .growth, shares := 5 * Share.unit }], refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, elections := fun _ => {} }
 
 example : (step plans identical engine december (law 2026) (law 2025) (now 1) buysGrowth (market 1)).2.refused.basket = true ∧
     (step plans identical engine december (law 2026) (law 2025) (now 1) buysGrowth (market 1)).1.books.holdings.sharesOf

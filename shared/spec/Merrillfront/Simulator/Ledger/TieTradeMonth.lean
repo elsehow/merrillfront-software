@@ -333,7 +333,7 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
         (policy : Permissions (Fin N) Sec) (plans : Plans J W) (a : Action J (Fin N) Sec Election),
         a.sells = sells → a.charges = charges →
         TieExecute.OrderIn M s.lots quote o h plans policy prices exchange date mo a law
-          (TieOrder.shelterBuys M o s.g.cash.accounts s1.g.cash.accounts) →
+          (TieOrder.shelterBuys M o s.g.cash.accounts s1.g.cash.accounts) → h.isPlan plans M.taxable = false →
         TieOrder.ShelterAllowed M h policy →
         TieBasket.Clear identical h.register →
         (∀ sold sales, ({ h with register := Books.Register.empty } : Household J P (Fin N) Sec W Status Item
@@ -353,9 +353,9 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
       given.free, given.unpooled⟩
   obtain ⟨sells, hsells, rest⟩ := TieOrder.order_basket M taxable htax s.g.cash.accounts s.lots quote o
     s1.g.cash.accounts s1.lots ex hruns hok h tie exchange date day prices charges start
-  refine ⟨sells, hsells, fun law identical mo policy plans a hs hch hin allowed clear gate => ?_⟩
+  refine ⟨sells, hsells, fun law identical mo policy plans a hs hch hin ordinary allowed clear gate => ?_⟩
   obtain ⟨hb, ops, hreb, heq, clear', ties, cashO, sharesO⟩ :=
-    rest law identical mo policy plans a hs hch hin allowed clear gate
+    rest law identical mo policy plans a hs hch hin ordinary allowed clear gate
   have hpaid : hb.paid = h.paid := by rw [heq]
   have hwh : hb.withheld = h.withheld := by rw [heq]
   have howed : hb.owed = h.owed := by rw [heq]
@@ -600,6 +600,20 @@ theorem withdraw_wrapper [FinEnum J] [FinEnum P]
   obtain ⟨moved, -⟩ := Household.withdraw_moved price date ws g
   obtain ⟨changes, ran, -⟩ := moved.1
   exact Books.wrapper_run _ _ _ _ ran
+
+/-- **The order keeps which accounts are plans**: neither the basket nor the withdrawals change a
+wrapper. -/
+theorem orderedOf_isPlan [FinEnum J] [FinEnum P] (h : Household J P (Fin N) Sec W Status Item Carry)
+    {year : TaxYear} (law : Laws J P W Status Rates year) (identical : J → Sec → Sec → Bool) (month : Month)
+    (plans : Plans J W) (a : Action J (Fin N) Sec Election) (o : Outside J P (Fin N) Sec W Status Rates Item) :
+    (orderedOf h law identical month plans a o).isPlan plans = h.isPlan plans := by
+  have hb : (basketOf h law identical month plans a o).books.holdings.wrapper = h.books.holdings.wrapper := by
+    unfold basketOf
+    cases hx : h.executeBasket law identical month o.quote o.permissions plans a o.counted with
+    | none => rfl
+    | some x => exact (basket_keeps h law identical month o.quote o.permissions plans a o.counted _ _ hx).1
+  funext acc
+  simp only [orderedOf, TieDrawMonth.kept, Household.isPlan, withdraw_wrapper, hb]
 
 /-- **The rest of a month whose order is carried out, of the ledger against the specification's `step`.**
 From a household `h` whose basket leaves `hb` (accepted, or refused and leaving `h`), with the books and
@@ -871,7 +885,9 @@ theorem trading_month [FinEnum J] [FinEnum P]
   refine ⟨sells, fun a hs hch hdate hin => ?_⟩
   subst hdate
   obtain ⟨hb, ops, hreb, heq, clearB, cA⟩ :=
-    rest law identical month o.permissions plans a hs hch (hin.order_in ex s1 hx) hin.allowed clear hin.gate
+    rest law identical month o.permissions plans a hs hch (hin.order_in ex s1 hx)
+      (by simpa [orderedOf_isPlan] using ((FundingOrder.mem_skip _ _ _).mp hin.income.ordered).2) hin.allowed clear
+      hin.gate
   have hbasket : (h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD (h, []) =
       (hb, ops) := by rw [hreb]; rfl
   obtain ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, fee, ext⟩ := ordered_month I BI AI C
