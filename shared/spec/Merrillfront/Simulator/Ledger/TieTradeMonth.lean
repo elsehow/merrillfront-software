@@ -824,7 +824,7 @@ keeping their contract (`hj`): on the order's day `date`, at the specification's
 them on that day, told with the month as `TradeIn` says, has: the driver's settlement and close return
 in turn, the close leaving the book; the state after stands for the household `step` gives (`CorrAll`),
 and its tax owing for that household's tax in the next month; its register is still clear; the payment's essentials and flexible spending are what `step` reports, `step`
-charges the order's fee and nothing extra is paid. -/
+charges the order's fee and nothing extra is paid; and the basket leaves the register clear. -/
 theorem trading_month [FinEnum J] [FinEnum P]
     {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : Execute.ListedJournal I U M)
     (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
@@ -868,7 +868,9 @@ theorem trading_month [FinEnum J] [FinEnum P]
         paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
         paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
         (Merrillfront.step plans identical assess month law before h a o).2.fee = a.fee ∧
-        paid.extra.val = 0 := by
+        paid.extra.val = 0 ∧
+        TieBasket.Clear identical
+          ((h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD (h, [])).1.register := by
   obtain ⟨ex, s1, sh, s2, hx, hdraws, hs3⟩ := trade_ran I BI AI C s s3 m lv target sp oa ord horder ho judgedX traded
   have hN : s.g.cash.accounts.val.length = N := corr.1.1.accounts
   have ha : oa.taxable.val < s.g.cash.accounts.val.length := by rw [hN, htax]; exact M.taxable.isLt
@@ -884,7 +886,7 @@ theorem trading_month [FinEnum J] [FinEnum P]
     { s1 with shell := sh } s2 s3 m lv sp mk person year R plans identical assess month law before h a o
     oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa judged hb ops hbasket heq clearB cA dc hdraws hs3
     (hin.order_in ex s1 hx).dated hin.toOrderedIn
-  refine ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, ?_, ext⟩
+  refine ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, ?_, ext, by rw [hbasket]; exact clearB⟩
   rw [fee, hreb]
   rfl
 

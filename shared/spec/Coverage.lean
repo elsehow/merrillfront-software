@@ -220,16 +220,11 @@ run_cmd do
   -- The month's dues: each returns, and in a month with no tax day nothing falls due.
   covers ``books.paying.share_of ``Merrillfront.Simulator.Ledger.Dues.share_of_spec
   covers ``books.paying.of ``Merrillfront.Simulator.Ledger.Dues.of_spec
-  covers ``books.paying.of ``Merrillfront.Simulator.Ledger.Dues.of_away
   covers ``books.ledger.instalments_loop ``Merrillfront.Simulator.Ledger.Dues.instalments_loop_spec
-  covers ``books.ledger.instalments_loop ``Merrillfront.Simulator.Ledger.Dues.instalments_loop_away
   covers ``books.ledger.instalments ``Merrillfront.Simulator.Ledger.Dues.instalments_spec
-  covers ``books.ledger.instalments ``Merrillfront.Simulator.Ledger.Dues.instalments_away
   covers ``books.ledger.fall_due_loop ``Merrillfront.Simulator.Ledger.Dues.fall_due_loop_spec
-  covers ``books.ledger.fall_due_loop ``Merrillfront.Simulator.Ledger.Dues.fall_due_loop_still
   covers ``books.ledger.fits ``Merrillfront.Simulator.Ledger.Dues.ledger_fits_spec
   covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.Dues.fall_due_spec
-  covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.Dues.fall_due_still
   covers ``books.ledger.post_dues ``Merrillfront.Simulator.Ledger.Dues.post_dues_spec
   covers ``books.ledger.post_dues ``Merrillfront.Simulator.Ledger.Dues.post_dues_ok
   -- The month's dues exactly: each country's instalments and balance, the total.
@@ -290,12 +285,12 @@ run_cmd do
   -- A whole month of the ledger against the specification's step, for each kind of month; the run
   -- of months (`TieAny.tied`) composes them.
   covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieMonth.quiet_month
-  covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieDeathMonth.death_month
+  covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieAny.settles
   covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieTradeMonth.drawing_month
   covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieTradeMonth.trading_month
-  -- The close of each month but one with a death (`TieAny.close_month`), December's the year's.
+  -- The close of each month after its death phase, if anyone dies (`TieAny.passes`), December's the
+  -- year's.
   covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieAny.close_month
-  covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieDeathMonth.death_month
   -- The run's last close: the year so far closed, and the ending's balances in the bill.
   covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieAny.close_last
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec

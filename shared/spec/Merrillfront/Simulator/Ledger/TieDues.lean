@@ -17,9 +17,8 @@ has passed.
 * Section 1: the specification's month keeps what it demands on account (`step_onAccount`): what was
   demanded on account of each year after a month is what was before, and what the month demanded; and a
   month that assesses nothing keeps the assessments (`step_assessed`).
-* Section 2: `DuesCorr`, and that it holds at the opening (`opening`), gives the ledger's `Dues.Still` in
-  a month with no tax day (`DuesCorr.still`), and carries over such a month (`DuesCorr.next`), the
-  specification's month among them (`step_next`).
+* Section 2: `DuesCorr`, and that it holds at the opening (`opening`); after a month before December it
+  is the next month's (`DuesAt.next`), and after December the next year's January's (`DuesAt.close`).
 -/
 
 @[expose] public section
@@ -360,26 +359,6 @@ abbrev DuesCorr (country : Fin 2 → J) (month : Month) (h : Household J P (Fin 
     (o : books.ledger.Owing) : Prop :=
   DuesAt country (calendar month) month.taxYear h o
 
-/-- A month with no tax day: May, July, August, October or November. -/
-def Away (month : Month) : Prop :=
-  calendar month = 5 ∨ calendar month = 7 ∨ calendar month = 8 ∨ calendar month = 10 ∨ calendar month = 11
-
-theorem turned_away {month : Month} (away : Away month) (o : books.ledger.Owing) :
-    turned (calendar month) o = o := by
-  unfold turned
-  have : calendar month ≠ 1 := by unfold Away at away; omega
-  simp only [this, ↓reduceIte]
-
-/-- **In a month with no tax day, each balance of the year before has fallen due once it is assessed**, as
-the ledger's `Dues.Still` asks. -/
-theorem DuesCorr.still {country : Fin 2 → J} {month : Month} {h : Household J P (Fin N) Sec W Status Item Carry}
-    {o : books.ledger.Owing} (dc : DuesCorr country month h o) (away : Away month) :
-    o.before.assessed = true → ∀ k : Fin 2, o.before.settled.val[k.val]! = true := by
-  intro ha k
-  have s := (dc.settled k).mpr
-  rw [turned_away away] at s
-  exact s ⟨ha, by unfold Away at away; omega⟩
-
 /-- Before December, the next month is the next in the calendar, of the same tax year. -/
 theorem next_month {month : Month} (c12 : calendar month ≠ 12) :
     calendar (month + 1) = calendar month + 1 ∧ (month + 1).taxYear = month.taxYear := by
@@ -389,57 +368,6 @@ theorem next_month {month : Month} (c12 : calendar month ≠ 12) :
   simp only [Month.taxYear, Month.year, e]
   congr 1
   omega
-
-/-- The month after a month with no tax day is in the same tax year, and its place is one later. -/
-theorem away_next {month : Month} (away : Away month) :
-    calendar (month + 1) = calendar month + 1 ∧ (month + 1).taxYear = month.taxYear :=
-  next_month (by unfold Away at away; omega)
-
-/-- **The correspondence carries over a month with no tax day** to the household after it, if that keeps
-the assessments, what was demanded on account of each year and what was withheld toward the year
-before, the ledger's tax owing being as it was. -/
-theorem DuesCorr.next {country : Fin 2 → J} {month : Month} {h h' : Household J P (Fin N) Sec W Status Item Carry}
-    {o : books.ledger.Owing} (dc : DuesCorr country month h o) (away : Away month)
-    (assessed : h'.assessed = h.assessed)
-    (onAccount : ∀ j Y, TaxDue.onAccount h'.demanded j Y = TaxDue.onAccount h.demanded j Y)
-    (kept : ∀ k : Fin 2, Withheld.toward h'.withheld (country k) month.taxYear.before =
-      Withheld.toward h.withheld (country k) month.taxYear.before) :
-    DuesCorr country (month + 1) h' o := by
-  obtain ⟨ec, ey⟩ := away_next away
-  have t1 := turned_away away o
-  have t2 : turned (calendar (month + 1)) o = o := by
-    have : calendar month + 1 ≠ 1 := by unfold Away at away; omega
-    unfold turned; rw [ec]; simp only [this, ↓reduceIte]
-  have dof : ∀ Y d, DuesOf country h Y d → DuesOf country h' Y d := fun Y d hd =>
-    ⟨fun k => by rw [hd.demanded k, onAccount], fun k => by rw [hd.base k, assessed],
-      fun k => by rw [hd.assessed k, assessed], hd.closed⟩
-  have b := dc.before
-  have th := dc.this
-  have st := dc.settled
-  have un := dc.unsettled
-  have cw := dc.closed_withheld
-  have cl := dc.closed_left
-  have cf := dc.closed_from
-  have op := dc.this_open
-  rw [t1] at b th st un cw cl cf op
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [t2, ey]; exact dof _ _ b
-  · rw [t2, ey]; exact dof _ _ th
-  · intro k
-    rw [t2, st k, ec]
-    unfold Away at away
-    constructor <;> rintro ⟨ha, -⟩ <;> exact ⟨ha, by omega⟩
-  · intro k; rw [t2]; exact un k
-  · intro h2; rw [ec] at h2; unfold Away at away; omega
-  · intro k c hc; rw [t2] at hc; rw [ey, kept k]; exact cw k c hc
-  · intro k c hc a ha; rw [t2] at hc; rw [ey] at ha ⊢; rw [kept k]
-    exact cl k c hc a (by rw [← assessed]; exact ha)
-  · intro c hc; rw [t2] at hc; exact cf c hc
-  · rw [t2]; exact op
-  · intro j Y' hY'
-    rw [ey] at hY'
-    obtain ⟨l1, l2⟩ := dc.later j Y' hY'
-    exact ⟨by rw [assessed]; exact l1, by rw [onAccount]; exact l2⟩
 
 /-- **The scope of the opening, for its tax**, at the opening month `now`:
 * `late`: the opening month is after February, so that no month of the run assesses the year before the
@@ -486,26 +414,6 @@ theorem opening (country : Fin 2 → J) {month : Month} {h : Household J P (Fin 
   · rw [t]; unfold books.ledger.EMPTY_DUES; rfl
   · exact fun j Y hY => ⟨none_assessed j Y, nothing_later j Y hY⟩
 
-/-- **The correspondence carries over a month with no tax day, no assessment and no fresh dues** to the
-household the specification's month gives, the ledger's tax owing being as it was. -/
-theorem step_next [FinEnum J] [FinEnum P] {Rates : J → Type} {Election : Type}
-    (plans : Plans J W) (identical : J → Sec → Sec → Bool)
-    (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
-    (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
-    (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item) {country : Fin 2 → J} {ow : books.ledger.Owing}
-    (dc : DuesCorr country month h ow) (away : Away month) (hassess : Laws.assessing month before = false)
-    (fresh : ∀ demanded withheld, Laws.dues month law before h.assessed h.assessed demanded withheld = [])
-    (kept : ∀ k : Fin 2, Withheld.toward (step plans identical assess month law before h a o).2.withheld
-      (country k) month.taxYear.before = 0) :
-    DuesCorr country (month + 1) (step plans identical assess month law before h a o).1 ow := by
-  have ka := step_assessed plans identical assess month law before h a o hassess
-  refine dc.next away ka (fun j Y => ?_) fun k => ?_
-  · rw [step_onAccount, ka, fresh]
-    simp [TaxDue.onAccount]
-  · rw [(step_taxKept plans identical assess month law before h a o).2, toward_append, kept k,
-      Nat.add_zero]
-
 /-- **After a month before December, the correspondence at the month's end is the next month's.** -/
 theorem DuesAt.next {country : Fin 2 → J} {month : Month} {h : Household J P (Fin N) Sec W Status Item Carry}
     {o : books.ledger.Owing} (c12 : calendar month ≠ 12) (d : DuesAt country (calendar month + 1) month.taxYear h o) :
@@ -526,6 +434,19 @@ theorem december_next {month : Month} (c12 : calendar month = 12) :
 
 theorem next_before (Y : TaxYear) : (⟨Y.year + 1⟩ : TaxYear).before = Y := by
   cases Y; simp [TaxYear.before]
+
+/-- **The correspondence reads only the household's assessments, what was demanded and what was
+withheld**: another household with the same stands for it too. -/
+theorem DuesAt.records {country : Fin 2 → J} {c : ℕ} {Y : TaxYear} {h h' : Household J P (Fin N) Sec W Status Item Carry}
+    {o : books.ledger.Owing} (d : DuesAt country c Y h o) (ha : h'.assessed = h.assessed)
+    (hd : h'.demanded = h.demanded) (hw : h'.withheld = h.withheld) : DuesAt country c Y h' o := by
+  obtain ⟨b, t, st, un, asb, cw, cl, cf, op, lt⟩ := d
+  have dof : ∀ Y d, DuesOf country h Y d → DuesOf country h' Y d := fun Y d hd' =>
+    ⟨fun k => by rw [hd'.demanded k, hd], fun k => by rw [hd'.base k, ha], fun k => by rw [hd'.assessed k, ha],
+      hd'.closed⟩
+  exact ⟨dof _ _ b, dof _ _ t, st, un, asb, fun k cl' e => by rw [hw]; exact cw k cl' e,
+    fun k cl' e a' e' => by rw [hw]; exact cl k cl' e a' (by rw [← ha]; exact e'), cf, op,
+    fun j Y' hY => by rw [ha, hd]; exact lt j Y' hY⟩
 
 /-- **The year's close turns the correspondence at the end of the year into the next year's January's**:
 from the end of the tax year `Y` (after December's dues), the close (`cl`, recorded as this year's, made from

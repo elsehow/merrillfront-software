@@ -15,7 +15,7 @@ the specification's month. Here the same is said of the phases the month proof r
   it carried (`Corr`), return, and the state after stands for the household after the specification's
   receipt, first tax payment and spending (`TieIncome.afterPayment`), whether or not the income covers
   the payment. The month's fresh dues `dues` are what the ledger's `fall_due` demands
-  (`TieFallDue.fall_due_posted` says when), none in a quiet month (`Dues.fall_due_still_eq`).
+  (`TieFallDue.fall_due_posted` says when).
 * `grow_phase`: the model book's `grow`, from a state that stands for a household owing exactly its dues
   (the state a payment leaves), returns, and the state after stands for the household after the
   specification's receipt of the rest of the month (`TieGrow.afterGrowth`).
@@ -512,27 +512,6 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     rw [ht3, etal]
     exact payout_kept person year R s.g.tallies h pays payouts specOrder M.taxable priced dues spendE spendF day
       gift htal hin.quiet
-
-/-- **In a month in which nothing falls due, `fall_due` leaves the tax owing as it was.** -/
-theorem quiet_owing {ow o' : books.ledger.Owing} {annual : books.ledger.Annual} {month : U32} {v : I64}
-    (hq : Dues.Still month ow) (hw : (Closes.withheldV (rowsOf annual.withheld)).isSome)
-    (hf : books.ledger.fall_due ow annual month = Result.ok (.Ok v, o')) : o' = ow := by
-  rw [Dues.fall_due_still_eq ow annual month hq hw] at hf
-  simp only [Result.ok.injEq, Prod.mk.injEq] at hf
-  exact hf.2.symm
-
-omit [DecidableEq J] in
-/-- **In a month with no fresh dues, what was carried fits `i64`**: it is the ledger's bill. -/
-theorem quiet_fits {s : MState M S} {person : Fin 2 → P} {year : TaxYear} {R : Readings J P (Fin N) Item}
-    {h : Household J P (Fin N) Sec W Status Item Carry} {ow : books.ledger.Owing}
-    (corr : Tie.Corr M person year R s h [] ow) :
-    -2 ^ 63 ≤ (h.owed : ℤ) + (([] : List (TaxDue J)).map (·.amount)).sum ∧
-      (h.owed : ℤ) + (([] : List (TaxDue J)).map (·.amount)).sum < 2 ^ 63 := by
-  have e := corr.1.bill
-  have b := s.g.cash.bill.hBounds
-  simp only [List.map_nil, List.sum_nil, add_zero] at e ⊢
-  rw [← e]
-  scalar_tac
 
 /-- **The model book's growth against the specification's receipt of the rest of the month.** From a
 state that stands for a household `g` owing exactly its dues (the state a payment leaves), and inputs

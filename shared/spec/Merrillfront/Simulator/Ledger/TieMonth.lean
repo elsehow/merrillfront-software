@@ -8,7 +8,7 @@ public import Merrillfront.Simulator.Step.Spec
 /-!
 # One quiet month of the ledger against the specification's `step`
 
-A quiet month is one whose order is empty (the rule is not asked, or refuses), with no death. Here the
+A quiet month is one whose order is empty (the rule is not asked, or refuses), with no life event. Here the
 ledger's month up to its close, as the driver runs it on the model book (the book's `trade`, then
 `settlement.settle`: the order `Scheduled.phases` fixes), is set against the whole of the specification's
 `step`; the close, the year's in December, is `TieAny.close_month`'s, from what the month is told of it
@@ -23,10 +23,10 @@ account the order of payment lists that is not pretax, whether or not the month'
 * Section 2: so `step` is the receipt of the pays, the first tax payment, the spending and the receipt
   of the payouts (`step_quiet_household`), and reports the spending paid and no fee
   (`step_quiet_spending`, `step_quiet_fee`).
-* Section 3: the driver's phases on the model book, when the order is empty, and the close when no death
-  or close is due; what the close is told (`CloseIn`).
-* Section 4: what the month is told on the two sides (`MonthIn`, extending `SettleIn`, the clauses a
-  month with a death shares), and the month (`quiet_month`).
+* Section 3: the driver's phases on the model book, when the order is empty; what the close is told
+  (`CloseIn`).
+* Section 4: what the month is told on the two sides (`MonthIn`, extending `SettleIn`, the clauses the
+  months with an order share), and the month (`quiet_month`).
 
 **The month's tax.** The month's fresh dues (`freshDues`: instalments on the law's days, the balance on
 its due day once the year is assessed) are what the ledger's `fall_due` demands, from a tax owing that
@@ -385,28 +385,18 @@ theorem settle_runs [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec 
   simp [monthly.scheduled.settlement.settle, h1, h2, h3, h4, h5,
     core.result.Result.Insts.CoreOpsTry.branch]
 
-/-- With no death and no year's close due, the driver's close leaves the book and the receipt. -/
-theorem close_skipped [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (m : Usize) (lv : Level)
-    (receipt : Receipt) (alive : C.death s m lv = Result.ok none) (open_ : C.closes s m = false) :
-    monthly.scheduled.settlement.close (modelBook I BI AI C) s m lv false receipt =
-      Result.ok (receipt, s) := by
-  simp [monthly.scheduled.settlement.close, modelBook, alive, open_]
-
-/-- **What the driver's close of a month is told**, at the state `s4` the settlement leaves, the month
-`m`, the level `closing` there, of the specification's month `month`:
-* `alive`: no death is passed;
+/-- **What the driver's close of a month is told**, at the state `s5` the death phase leaves (the
+settlement's if no one dies), the month `m`, the level `closing` there, of the specification's month
+`month`:
 * `closes`: the ledger closes the tax year exactly in December;
 * `close_ok`: in December the year's close returns. -/
 structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L} (AI : books.ledger.Assessor A)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s4 : MState M S) (m : Usize) (closing : Level)
+    (C : Conv M S Level Spending Market Paid Receipt E A) (s5 : MState M S) (m : Usize) (closing : Level)
     (month : Month) : Prop where
-  alive : C.death s4 m closing = Result.ok none
-  closes : C.closes s4 m = decide (month.index % 12 + 1 = 12)
-  close_ok : month.index % 12 + 1 = 12 → ∃ closed g', Ghost.close AI s4.g (C.assessor s4 m closing) m
-    (C.closeArgs s4 m closing false).level (C.closeArgs s4 m closing false).fx
-    (C.closeArgs s4 m closing false).marks = Result.ok (core.result.Result.Ok closed, g')
+  closes : C.closes s5 m = decide (month.index % 12 + 1 = 12)
+  close_ok : month.index % 12 + 1 = 12 → ∃ closed g', Ghost.close AI s5.g (C.assessor s5 m closing) m
+    (C.closeArgs s5 m closing false).level (C.closeArgs s5 m closing false).fx
+    (C.closeArgs s5 m closing false).marks = Result.ok (core.result.Result.Ok closed, g')
 
 /-! ## 4. The month -/
 

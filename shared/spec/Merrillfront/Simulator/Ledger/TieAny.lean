@@ -4,30 +4,35 @@ public import Merrillfront.Simulator.Ledger.TieTradeMonth
 public import Merrillfront.Simulator.Ledger.TieOpen
 public import Merrillfront.Simulator.Ledger.TieDues
 public import Merrillfront.Simulator.Ledger.TieLast
+public import Merrillfront.Simulator.Ledger.TieDied
 
 /-!
 # Any month, and runs of months, of the ledger against the specification's `step`
 
-The months tied so far are each one theorem: a quiet month (`TieMonth.quiet_month`, with the taxable
-lots `TieDeathMonth.quiet_month_lots`), a month with a death (`TieDeathMonth.death_month`), a month whose
-order only withdraws (`TieTradeMonth.drawing_month`) and one whose order trades
-(`TieTradeMonth.trading_month`), all for the real lots (`Lots.inheritingSpec`). Each goes from a state that
-stands for a household with a clear register to a state that stands for the household `step` gives, whose
-register is clear. That is the invariant of a run at the start of a month (`Inv`): the ledger's state
-stands for the household, cash and taxable lots, with the dues it carries unpaid (`CorrAll`), its tax owing
-stands for the household's tax as the month reads it (`TieDues.DuesCorr`), and nothing in its register can
-replace anything (`TieBasket.Clear`).
+The month's settlement is tied for each kind of order, each one theorem: an empty order
+(`TieMonth.quiet_month`, with the taxable lots `TieDeathMonth.quiet_month_lots`), an order that only
+withdraws (`TieTradeMonth.drawing_month`) and one that trades (`TieTradeMonth.trading_month`), all for the
+real lots (`Lots.inheritingSpec`), of the month without its life events. A death at the month's end is
+tied after any of them (`TieDied.died_after`): the ledger passes it in the close's death phase, the
+specification's `step` before it settles, and with the register clear the two agree. The close after it
+is tied in any month (`close_month`, `close_last`). Each goes from a state that stands for a household
+with a clear register to a state that stands for the household `step` gives, whose register is clear.
+That is the invariant of a run at the start of a month (`Inv`): the ledger's state stands for the
+household, cash and taxable lots, with the dues it carries unpaid (`CorrAll`), its tax owing stands for
+the household's tax as the month reads it (`TieDues.DuesCorr`), and nothing in its register can replace
+anything (`TieBasket.Clear`).
 
 * Section 1: what carries from one month to the next besides the invariant: which accounts are plans
   (`step_isPlan`), read by `IncomeIn.plans_pretax` and `TieDrawMonth.DrawIn`.
-* Section 2: **the month's close** (`close_month`): before December it leaves the book; in December it
-  closes the year, and the state after stands for the household at the start of the next year; and **the
-  run's last close** (`close_last`, told as `LastIn` says): it closes the year so far and leaves in the
-  bill what was carried and the ending's balances (`TieLast.left_over_ending`).
-* Section 3: what one month is told (`Args`), what kind of month it is on the ledger's side (`Case`), what
-  the specification's action must be told for its settlement (`Case.In`), and with its close (`Case.For`,
-  or `Case.ForLast` for the run's last); the settlement of any month with no death (`settles`), **any
-  month `Case.For` allows** (`month`) and **any last month `Case.ForLast` allows** (`last`).
+* Section 2: **the month's close** after its death phase (`close_month`): before December it leaves the
+  book; in December it closes the year, and the state after stands for the household at the start of
+  the next year; and **the run's last close** (`close_last`, told as `LastIn` says): it closes the year so
+  far and leaves in the bill what was carried and the ending's balances (`TieLast.left_over_ending`).
+* Section 3: what one month is told (`Args`), what kind of order it has on the ledger's side (`Case`),
+  what the specification's action must be told for its settlement (`Case.In`), its life events
+  (`Passes`), and with its close (`Case.For`, or `Case.ForLast` for the run's last); the settlement of any
+  month (`settles`), the death phase after it (`passes`), **any month `Case.For` allows** (`month`) and
+  **any last month `Case.ForLast` allows** (`last`).
 * Section 4: **runs of months**: `Tied n now s h` says that a run from the month `now` whose last month
   is `n` months later ties from `s` and `h`, for each month that `Case.For` or `Case.ForLast` allows (see
   below); `tied` proves it from the invariant by induction, and `opening_tied` from the opening, its tax
@@ -35,22 +40,15 @@ replace anything (`TieBasket.Clear`).
 
 **Which months this reaches today.** Every kind of month takes, through `Case.For`, that the law assesses
 the year before in February only (`replacing`: each country's period is the encoded law's, so
-`TieFallDue.assessing_february`), and that the month's pays and payouts are dated in its tax year. A
-quiet month, or one whose order withdraws or trades,
-may have fresh dues, instalments and balances, in February the assessment of the year before, under the
-forecast's assumption about its law (`indexed`: `IndexedLaw.TodaysLawIndexed`), and in December the
-year's close (`CloseIn`: the ledger closes exactly in December, and the close returns), or, as the run's
-last, the close of the year so far and the ending (`LastIn`: the close returns, the year's law and, in
-January, the year before's are today's indexed, and a run that ends in the year it opened owes nothing
-at the end for the year before it opened); a month with a
-death still takes that it has no tax day (`away`: May, July, August, October or November) and that the
-law demands nothing fresh in it whatever was paid (`no_fresh_dues`). Under the encoded laws
-(`Law.US.paying`, `Law.Canada.paying`: instalments in January, March, April, June, September and
-December, balances in April, assessment on February 1, the close in December) a month with no death can
-be any month, the run's last included, and one with a death May, July, August, October or November and
-not the run's last. In any other month `Case.For` or `Case.ForLast` cannot hold, so `month`, `last` and
-`Tied` say nothing of it. A death in a month with dues or the close, or in the run's last month, is
-still to be proved.
+`TieFallDue.assessing_february`), and that the month's pays and payouts are dated in its tax year. Any
+month may have fresh dues, instalments and balances, in February the assessment of the year before,
+under the forecast's assumption about its law (`indexed`: `IndexedLaw.TodaysLawIndexed`), and in
+December the year's close (`CloseIn`: the ledger closes exactly in December, and the close returns), or,
+as the run's last, the close of the year so far and the ending (`LastIn`: the close returns, the year's
+law and, in January, the year before's are today's indexed, and a run that ends in the year it opened
+owes nothing at the end for the year before it opened). Its life events are none or one death
+(`Passes`); a month with another life event, or two, is not yet told, so `month`, `last` and `Tied` say
+nothing of it.
 
 What `month` and `last` take of the ledger once for the run: the shell takes only an order carried out
 (`judgedX`) and withdrawals made (`judged`), and the lots keep their contract for a listed order (`hj`,
@@ -177,8 +175,8 @@ theorem close_withheld (person : Fin 2 → P) (R : Readings J P (Fin N) Item) (m
       exact e.2.symm
   · cases hwv
 
-/-- **The driver's close of a month, of the ledger against the specification.** From the state `s4` the
-settlement leaves, standing for the household `h` the month's `step` gives, with its tax owing standing
+/-- **The driver's close of a month, of the ledger against the specification.** From the state `s5` the
+death phase leaves after the settlement's `s4` (`passes`; with no death, `s4` itself), standing for the household `h` the month's `step` gives, with its tax owing standing
 for `h`'s tax at the month's end, `h`'s records dated no later than the month's tax year, what the readings
 make of its withholding what it withheld toward each country, and the close told as `CloseIn` says: the
 close returns, and the state after stands for `h` at the start of the next month, its tax owing for `h`'s
@@ -186,22 +184,22 @@ tax there. Before December the close leaves the book and the receipt; in Decembe
 (`IndexedLaw.close_records`), the figures of the next year, none yet, and the year's close recorded for its
 assessment in February (`TieDues.DuesAt.close`). -/
 theorem close_month (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s4 : MState M S) (m : Usize) (closing : Level)
-    (r : Receipt) (person : Fin 2 → P) (R : Readings J P (Fin N) Item) (month : Month)
+    (C : Conv M S Level Spending Market Paid Receipt E A) (s4 s5 : MState M S) (m : Usize) (closing : Level)
+    (passes : (modelBook I BI AI C).pass_at_death s4 m closing = Result.ok s5) (r : Receipt) (person : Fin 2 → P) (R : Readings J P (Fin N) Item) (month : Month)
     (h : Household J P (Fin N) Sec W Status Item Carry) (ow : books.ledger.Owing)
-    (corr : CorrAll M person month.taxYear R s4 h [] ow)
+    (corr : CorrAll M person month.taxYear R s5 h [] ow)
     (d : TieDues.DuesAt R.country (TieDues.calendar month + 1) month.taxYear h ow)
     (dated : TieDues.Dated month.taxYear h)
     (rw : ∀ k : Fin 2, withheldFigure (R.withheld k) month.taxYear (person 0) h.withheld +
       withheldFigure (R.withheld k) month.taxYear (person 1) h.withheld =
       Withheld.toward h.withheld (R.country k) month.taxYear)
-    (cin : TieMonth.CloseIn AI C s4 m closing month) :
+    (cin : TieMonth.CloseIn AI C s5 m closing month) :
     ∃ s' r', monthly.scheduled.settlement.close (modelBook I BI AI C) s4 m closing false r = Result.ok (r', s') ∧
       CorrAll M person (month + 1).taxYear R s' h [] s'.g.owing ∧
       TieDues.DuesCorr R.country (month + 1) h s'.g.owing ∧ TieDues.Dated (month + 1).taxYear h := by
-  have eo : s4.g.owing = ow := corr.1.2.2.2
+  have eo : s5.g.owing = ow := corr.1.2.2.2
   by_cases c12 : TieDues.calendar month = 12
-  · have closes : C.closes s4 m = true := by
+  · have closes : C.closes s5 m = true := by
       rw [cin.closes]; unfold TieDues.calendar at c12; simp [c12]
     obtain ⟨closed, g', hg⟩ := cin.close_ok c12
     have hg' := hg
@@ -212,20 +210,22 @@ theorem close_month (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
     subst hr0
     obtain ⟨tax, cl, hfrom, hwv, howing, hcash, -, hpo, hann, hpay⟩ :=
       IndexedLaw.close_records AI _ _ m _ _ _ closed st' hcl
-    obtain ⟨s', hkeep⟩ := keep_returns s4 g' (C.afterClose s4 closed) (by rw [← hgg])
+    obtain ⟨s', hkeep⟩ := keep_returns s5 g' (C.afterClose s5 closed) (by rw [← hgg])
     have hs'g := (keep_spec hkeep).1
     have gc : g'.cash = st'.cash := by rw [← hgg]
     have gt : g'.tallies = st'.tallies := by rw [← hgg]
     have gp : g'.pay = st'.pay := by rw [← hgg]
     have ga : g'.annual = st'.annual := by rw [← hgg]
     have go : g'.owing = st'.owing := by rw [← hgg]
-    have hs'l : s'.lots = s4.lots := by
-      have hl : g'.lots = s4.g.lots := by rw [← hgg]
+    have hs'l : s'.lots = s5.lots := by
+      have hl : g'.lots = s5.g.lots := by rw [← hgg]
       unfold keep at hkeep
       simp only [hl, ↓reduceDIte] at hkeep
       rw [← Result.ok_injective hkeep]
-    refine ⟨s', C.estate s4 closed r, ?_, ?_, ?_, ?_⟩
-    · simp [monthly.scheduled.settlement.close, modelBook, cin.alive, closes, hg, settleLast, hkeep]
+    refine ⟨s', C.estate s5 closed r, ?_, ?_, ?_, ?_⟩
+    · unfold monthly.scheduled.settlement.close
+      rw [passes]
+      simp [modelBook, closes, hg, settleLast, hkeep]
     · obtain ⟨ec, ey⟩ := TieDues.december_next c12
       rw [ey]
       obtain ⟨fc, pc⟩ := fresh_figures person month.taxYear R h dated st'.tallies hpo
@@ -237,24 +237,26 @@ theorem close_month (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
     · obtain ⟨ec, ey⟩ := TieDues.december_next c12
       show TieDues.DuesAt R.country (TieDues.calendar (month + 1)) (month + 1).taxYear h s'.g.owing
       rw [ec, ey, hs'g, go, howing]
-      have d13 : TieDues.DuesAt R.country 13 month.taxYear h s4.g.owing := by
+      have d13 : TieDues.DuesAt R.country 13 month.taxYear h s5.g.owing := by
         rw [eo, show (13 : ℕ) = TieDues.calendar month + 1 by omega]; exact d
-      exact d13.close cl tax _ hfrom (close_withheld person R month h s4 ow corr rw cl hwv)
+      exact d13.close cl tax _ hfrom (close_withheld person R month h s5 ow corr rw cl hwv)
     · obtain ⟨-, ey⟩ := TieDues.december_next c12
       rw [ey]
       exact ⟨fun p hp => by have := dated.1 p hp; simp; omega, fun w hw => by have := dated.2 w hw; simp; omega⟩
-  · have closes : C.closes s4 m = false := by
+  · have closes : C.closes s5 m = false := by
       rw [cin.closes]; unfold TieDues.calendar at c12; simp [c12]
     obtain ⟨-, ey⟩ := TieDues.next_month c12
-    refine ⟨s4, r, TieMonth.close_skipped I BI AI C s4 m closing r cin.alive closes, ?_, ?_, ?_⟩
+    refine ⟨s5, r, ?_, ?_, ?_, ?_⟩
+    · unfold monthly.scheduled.settlement.close
+      rw [passes]
+      simp [modelBook, closes]
     · rw [ey, eo]; exact corr
     · rw [eo]; exact TieDues.DuesAt.next c12 d
     · rw [ey]; exact dated
 
-/-- **What the driver's close of a run's last month is told**, at the state `s4` the settlement leaves,
+/-- **What the driver's close of a run's last month is told**, at the state `s5` the death phase leaves,
 the month `m`, the level `closing` there, of the specification's last month `month`, its law `law` and the
 year before's `before`, the household `h` at its end and the ending's `price` and elections `el`:
-* `alive`: no death is passed;
 * `close_ok`: the year's close returns;
 * `indexed`, `fits`: the year's law is today's indexed (`IndexedLaw.TodaysLawIndexed`), the year's
   assessment at the end being the assessor's tax the close was made from, indexed; and each country's tax
@@ -265,18 +267,17 @@ year before's `before`, the household `h` at its end and the ending's `price` an
   ending's assessment of the year before leaves no balance;
 * `sum_fits`, `bill_fits`: the ending's balances, and with what was carried, fit `i64`. -/
 structure LastIn [FinEnum J] [FinEnum P] {M : Spec J P Sec W N L} (AI : books.ledger.Assessor A)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s4 : MState M S) (m : Usize) (closing : Level)
+    (C : Conv M S Level Spending Market Paid Receipt E A) (s5 : MState M S) (m : Usize) (closing : Level)
     (R : Readings J P (Fin N) Item) (plans : Plans J W)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (price : Sec → ℕ) (el : Election) : Prop where
-  alive : C.death s4 m closing = Result.ok none
-  close_ok : ∃ closed g', Ghost.close AI s4.g (C.assessor s4 m closing) m
-    (C.closeArgs s4 m closing true).level (C.closeArgs s4 m closing true).fx
-    (C.closeArgs s4 m closing true).marks = Result.ok (core.result.Result.Ok closed, g')
-  indexed : ∀ closed g', Ghost.close AI s4.g (C.assessor s4 m closing) m
-    (C.closeArgs s4 m closing true).level (C.closeArgs s4 m closing true).fx
-    (C.closeArgs s4 m closing true).marks = Result.ok (core.result.Result.Ok closed, g') →
+  close_ok : ∃ closed g', Ghost.close AI s5.g (C.assessor s5 m closing) m
+    (C.closeArgs s5 m closing true).level (C.closeArgs s5 m closing true).fx
+    (C.closeArgs s5 m closing true).marks = Result.ok (core.result.Result.Ok closed, g')
+  indexed : ∀ closed g', Ghost.close AI s5.g (C.assessor s5 m closing) m
+    (C.closeArgs s5 m closing true).level (C.closeArgs s5 m closing true).fx
+    (C.closeArgs s5 m closing true).marks = Result.ok (core.result.Result.Ok closed, g') →
     ∀ cl tax level, g'.owing.this.closed = some cl → IndexedLaw.ClosedFrom cl tax level →
     IndexedLaw.TodaysLawIndexed R.country (assess month.taxYear law h el).tax tax level
   fits : ∀ k : Fin 2,
@@ -286,17 +287,17 @@ structure LastIn [FinEnum J] [FinEnum P] {M : Spec J P Sec W N L} (AI : books.le
     (((assess month.taxYear law h el).tax (R.country k)).due : ℤ) -
       ((assess month.taxYear law h el).tax (R.country k)).refund -
       Withheld.toward h.withheld (R.country k) month.taxYear < 2 ^ 63
-  indexed_before : s4.g.owing.before.assessed = false → ∀ cl0 tax0 level0,
-    s4.g.owing.before.closed = some cl0 → IndexedLaw.ClosedFrom cl0 tax0 level0 →
+  indexed_before : s5.g.owing.before.assessed = false → ∀ cl0 tax0 level0,
+    s5.g.owing.before.closed = some cl0 → IndexedLaw.ClosedFrom cl0 tax0 level0 →
     IndexedLaw.TodaysLawIndexed R.country (assess month.taxYear.before before h el).tax tax0 level0
-  fits_before : s4.g.owing.before.assessed = false → ∀ k : Fin 2,
+  fits_before : s5.g.owing.before.assessed = false → ∀ k : Fin 2,
     -2 ^ 63 ≤ (((assess month.taxYear.before before h el).tax (R.country k)).due : ℤ) -
       ((assess month.taxYear.before before h el).tax (R.country k)).refund -
       Withheld.toward h.withheld (R.country k) month.taxYear.before ∧
     (((assess month.taxYear.before before h el).tax (R.country k)).due : ℤ) -
       ((assess month.taxYear.before before h el).tax (R.country k)).refund -
       Withheld.toward h.withheld (R.country k) month.taxYear.before < 2 ^ 63
-  opened : s4.g.owing.before.closed = none → ∀ k : Fin 2,
+  opened : s5.g.owing.before.closed = none → ∀ k : Fin 2,
     TieLast.bal h (R.country k) month.taxYear.before ((assess month.taxYear.before before h el).tax (R.country k)) = 0
   sum_fits : -2 ^ 63 ≤ ((ending assess plans month law before h price el).balances.map (·.amount)).sum ∧
     ((ending assess plans month law before h price el).balances.map (·.amount)).sum < 2 ^ 63
@@ -304,30 +305,31 @@ structure LastIn [FinEnum J] [FinEnum P] {M : Spec J P Sec W N L} (AI : books.le
     (h.owed : ℤ) + ((ending assess plans month law before h price el).balances.map (·.amount)).sum < 2 ^ 63
 
 /-- **The driver's close of a run's last month, of the ledger against the specification's ending.** From
-the state `s4` the settlement leaves, standing for the household `h` the last month's `step` gives, its
+the state `s5` the death phase leaves after the settlement's `s4` (`passes`), standing for the household `h` the last month's `step` gives, its
 tax owing for `h`'s tax at the month's end, what the readings make of its withholding what it withheld
 toward each country, each country's paying of the year before the encoded law's, and the close told as
 `LastIn` says: the close returns, and the bill it leaves is what was carried and the ending's balances
 (`CashCorr` with them as the dues): everything owed at the end is owed (`TieLast.left_over_ending`); the
 rest of the cash and the lots still stand for `h`'s. -/
 theorem close_last [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A) (s4 : MState M S)
-    (m : Usize) (closing : Level) (r : Receipt) (person : Fin 2 → P) (R : Readings J P (Fin N) Item)
+    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A) (s4 s5 : MState M S)
+    (m : Usize) (closing : Level) (passes : (modelBook I BI AI C).pass_at_death s4 m closing = Result.ok s5)
+    (r : Receipt) (person : Fin 2 → P) (R : Readings J P (Fin N) Item)
     (plans : Plans J W) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (price : Sec → ℕ) (el : Election)
-    (ow : books.ledger.Owing) (corr : CorrAll M person month.taxYear R s4 h [] ow)
+    (ow : books.ledger.Owing) (corr : CorrAll M person month.taxYear R s5 h [] ow)
     (d : TieDues.DuesAt R.country (TieDues.calendar month + 1) month.taxYear h ow)
     (rw : ∀ k : Fin 2, withheldFigure (R.withheld k) month.taxYear (person 0) h.withheld +
       withheldFigure (R.withheld k) month.taxYear (person 1) h.withheld =
       Withheld.toward h.withheld (R.country k) month.taxYear)
     (bij : Function.Bijective R.country) (hY : 1 ≤ month.year)
     (pays : ∀ k : Fin 2, TieFallDue.PaysAs (DuesFall.payingOf k.val) (before (R.country k)).paying)
-    (lin : LastIn AI C s4 m closing R plans assess month law before h price el) :
+    (lin : LastIn AI C s5 m closing R plans assess month law before h price el) :
     ∃ s' r', monthly.scheduled.settlement.close (modelBook I BI AI C) s4 m closing true r = Result.ok (r', s') ∧
       CashCorr M.taxable M.held s'.g.cash h (ending assess plans month law before h price el).balances ∧
       M.Rep s'.lots h.books := by
-  have eo : s4.g.owing = ow := corr.1.2.2.2
+  have eo : s5.g.owing = ow := corr.1.2.2.2
   obtain ⟨closed, g', hg⟩ := lin.close_ok
   have hg' := hg
   unfold Journal.Ghost.close at hg'
@@ -338,8 +340,8 @@ theorem close_last [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : boo
     IndexedLaw.close_records AI _ _ m _ _ _ closed st' hcl
   have go : g'.owing = st'.owing := by rw [← hgg]
   have gc : g'.cash = st'.cash := by rw [← hgg]
-  have gl : g'.lots = s4.g.lots := by rw [← hgg]
-  have hw := close_withheld person R month h s4 ow corr rw cl hwv
+  have gl : g'.lots = s5.g.lots := by rw [← hgg]
+  have hw := close_withheld person R month h s5 ow corr rw cl hwv
   have go' : g'.owing = { ow with this := { ow.this with closed := some cl } } := by
     rw [go, howing, eo]
   have hsum := TieLast.left_over_ending R.country bij assess plans month law before h price el hY ow d pays
@@ -360,18 +362,19 @@ theorem close_last [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : boo
     obtain ⟨r1, cash', owing'⟩ := x
     simp only at hv1 hv2 hv3 hv4
     subst hv1
-    obtain ⟨s', hkeep⟩ := keep_returns s4 { g' with cash := cash', owing := owing' } (C.afterClose s4 closed) gl
+    obtain ⟨s', hkeep⟩ := keep_returns s5 { g' with cash := cash', owing := owing' } (C.afterClose s5 closed) gl
     have hs'g := (keep_spec hkeep).1
-    have hs'l : s'.lots = s4.lots := by
+    have hs'l : s'.lots = s5.lots := by
       unfold keep at hkeep
       simp only [gl, ↓reduceDIte] at hkeep
       rw [← Result.ok_injective hkeep]
-    refine ⟨s', C.terminal s' (C.estate s4 closed r), ?_, ?_, ?_⟩
-    · simp [monthly.scheduled.settlement.close, modelBook, lin.alive, hg, settleLast, Journal.Ghost.settleUp, hsu,
-        hkeep]
+    refine ⟨s', C.terminal s' (C.estate s5 closed r), ?_, ?_, ?_⟩
+    · unfold monthly.scheduled.settlement.close
+      rw [passes]
+      simp [modelBook, hg, settleLast, Journal.Ghost.settleUp, hsu, hkeep]
     · rw [hs'g]
       show CashCorr M.taxable M.held cash' h _
-      have gc4 : g'.cash = s4.g.cash := by rw [gc, hcash]
+      have gc4 : g'.cash = s5.g.cash := by rw [gc, hcash]
       have c4 := corr.1.1
       rw [← gc4] at c4
       rw [hv3]
@@ -434,28 +437,32 @@ def Inv (now : Month) (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool
     TieDues.DuesCorr R.country now h s.g.owing ∧ TieBasket.Clear identical h.register ∧
     TieDues.Dated now.taxYear h
 
+/-- **The month's outside without its life events**: what `step` settles before the month's events
+(`TieDied.received`) reads only this. -/
+def Args.noEvents (x : Args J P Sec W Status Rates N Item Level Spending Market) :
+    Outside J P (Fin N) Sec W Status Rates Item :=
+  { x.o with events := [] }
+
+omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P] in
+theorem Args.noEvents_eq (x : Args J P Sec W Status Rates N Item Level Spending Market)
+    (hev : x.o.events = []) : x.noEvents = x.o := by
+  unfold Args.noEvents
+  rw [← hev]
+
 /-- **What kind of month it is, on the ledger's side**, at the state `s` the month starts at, for the
 household `h`, with what the comparison fixes of it:
-* `quiet`: the order is empty (`idle`) and nobody dies; the shell's pay, income facts, rate and payment
-  arguments.
-* `death`: the order is empty and someone dies: the same, the death's arguments and event, and facts about
-  the month's law (`nodeem`, `nostep`, `counts`, as `death_month` takes them).
+* `quiet`: the order is empty (`idle`); the shell's pay, income facts, rate and payment arguments.
 * `drawing`: the order only withdraws: the order, the accounts, owners and countries of its withdrawals,
   and the state `s3` the book's `trade` returned with `Ok`.
 * `trading`: the order trades and withdraws: the same, what it carries out, its taxable index the books',
   and the order's day `date`, the charges `charges` and the sheltered accounts told as `ShelterGiven`
-  says. -/
+  says.
+Whether someone dies at the month's end is told with its close (`Passes`). -/
 inductive Case (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry)
     (x : Args J P Sec W Status Rates N Item Level Spending Market) : Type where
   | quiet (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
       (idle : C.order s x.m x.lv x.target x.sp = none)
-  | death (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
-      (da : DeathArgs) (ev : books.ledger.Death) (e : LifeEvent P Status) (dead : Fin 2)
-      (idle : C.order s x.m x.lv x.target x.sp = none)
-      (nodeem : ∀ st sp, (x.law Rl.us).atDeath st sp ≠ .deemSale)
-      (nostep : ∀ st sp, (x.law Rl.canada).atDeath st sp ≠ .stepUp)
-      (counts : ∀ holding owners surv, (x.law Rl.canada).counts holding owners (Rl.person dead) surv = owners)
   | drawing (oa : OrderArgs) (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
       (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
       (s3 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
@@ -474,68 +481,85 @@ inductive Case (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
       (shelters : ShelterGiven (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) oa.quote h x.o.quote date charges)
 
 /-- **What the specification's action must be told for the month's settlement, and that the two sides
-correspond**: for each kind of month, the inputs its theorem takes (`MonthIn`, `DeathIn`, `DrawingIn`,
-`TradeIn`), and for a month that trades, that the action has the order's charges and day. -/
+correspond**: for each kind of month, the inputs its theorem takes (`MonthIn`, `DrawingIn`, `TradeIn`) of
+the month without its life events (`Args.noEvents`), and for a month that trades, that the action has the
+order's charges and day. -/
 def Case.In {s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S}
     {h : Household J P (Fin N) Sec W Status Item Carry}
     {x : Args J P Sec W Status Rates N Item Level Spending Market} :
     Case I Rl pool AI C s h x → Action J (Fin N) Sec Election → Prop
   | .quiet u0 c0 u1 c1 f0 f1 fx pa _, a =>
     MonthIn I Lots.inheritingBI AI C { s with shell := C.afterOrder s } x.m x.lv x.sp x.market person x.month.taxYear
-      R plans assess x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1 fx pa
-  | .death u0 c0 u1 c1 f0 f1 fx pa da ev e dead _ _ _ _, a =>
-    DeathIn I Rl pool AI C { s with shell := C.afterOrder s } x.m x.lv x.closing x.sp x.market person x.month.taxYear R plans
-      assess x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1 fx pa da ev e dead
+      R plans assess x.month x.law x.before h a x.noEvents u0 c0 u1 c1 f0 f1 fx pa
   | .drawing oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 _ _ _, a =>
     DrawingIn I Lots.inheritingBI AI C s3 x.m x.lv x.sp x.market person x.month.taxYear R plans identical assess x.month
-      x.law x.before h a x.o oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa
+      x.law x.before h a x.noEvents oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa
   | .trading oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 _ _ _ _ date _ charges _, a =>
     a.charges = charges ∧ a.date = date ∧
       TradeIn I Lots.inheritingBI AI C s s3 x.m x.lv x.sp x.market person x.month.taxYear R plans identical assess x.month
-        x.law x.before h a x.o oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa
+        x.law x.before h a x.noEvents oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa
 
-/-- **What the month's close is told** (`P`), at whatever state the book's `trade` and the driver's
+/-- **What the month's close is told** (`Q`), at whatever state the book's `trade` and the driver's
 settlement return in turn. -/
 def Closes (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (x : Args J P Sec W Status Rates N Item Level Spending Market)
-    (P : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S → Prop) : Prop :=
+    (Q : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S → Prop) : Prop :=
   ∀ s3 (r : core.result.Result Receipt E) s4,
     (modelBook I Lots.inheritingBI AI C).trade s x.m x.lv x.target x.sp = Result.ok (core.result.Result.Ok (), s3) →
     monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI AI C) s3 x.m x.lv x.sp x.market =
-      Result.ok (r, s4) → P s4
+      Result.ok (r, s4) → Q s4
+
+/-- **The month's life events, at the state `s4` the settlement leaves, and what its close is told
+after them** (`Q`): either the month has none and the shell passes no death, `Q` holding at `s4`; or its
+one event is a death, told on the two sides as `TieDied.DeathAt` says of the household the month gives
+without its events, of a law that deems no US sale at a death, steps nothing up in Canada and counts a
+block in Canada as its owners hold it (as `TieDeathLift` takes them; `TieDeathLaw.death_law_facts`
+proves them for the 2026 treatments), and `Q` holds at whatever state the death phase returns, with the
+shell's record of the death. -/
+def Passes (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
+    (x : Args J P Sec W Status Rates N Item Level Spending Market)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
+    (Q : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S → Prop) : Prop :=
+  (x.o.events = [] ∧ C.death s4 x.m x.closing = Result.ok none ∧ Q s4) ∨
+  ∃ (da : DeathArgs) (ev : books.ledger.Death) (e : LifeEvent P Status) (dead : Fin 2),
+    TieDied.DeathAt Rl pool C s4 x.m x.closing x.law
+      (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1 x.o da ev e dead ∧
+    (∀ st sp, (x.law Rl.us).atDeath st sp ≠ .deemSale) ∧
+    (∀ st sp, (x.law Rl.canada).atDeath st sp ≠ .stepUp) ∧
+    (∀ holding owners surv, (x.law Rl.canada).counts holding owners (Rl.person dead) surv = owners) ∧
+    ∀ s5, deathPhase Lots.inheritingBI s4 da = Result.ok s5 → Q { s5 with shell := C.afterDeath s4 }
 
 /-- **What the specification's action must be told for a month that is not the run's last**: its
-settlement's inputs (`Case.In`), and, with no death, its close told as `TieMonth.CloseIn` says (a month
-with a death closes as `death_month` takes it). -/
+settlement's inputs (`Case.In`), and its life events and close told as `Passes` and
+`TieMonth.CloseIn` say. -/
 def Case.For {s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S}
     {h : Household J P (Fin N) Sec W Status Item Carry}
     {x : Args J P Sec W Status Rates N Item Level Spending Market}
     (c : Case I Rl pool AI C s h x) (a : Action J (Fin N) Sec Election) : Prop :=
   c.In I Rl pool AI C person R plans identical assess a ∧
-    match c with
-    | .death .. => True
-    | _ => Closes I Rl pool AI C s x fun s4 => TieMonth.CloseIn AI C s4 x.m x.closing x.month
+    Closes I Rl pool AI C s x fun s4 => Passes Rl pool C plans identical assess s4 x h a fun s5 =>
+      TieMonth.CloseIn AI C s5 x.m x.closing x.month
 
 /-- **What the specification's action must be told for the run's last month**, ending at the quote
-`price` with the elections `el`: its settlement's inputs (`Case.In`) and its close told as `LastIn` says
-of the household `step` gives. A last month with a death is not yet tied. -/
+`price` with the elections `el`: its settlement's inputs (`Case.In`), and its life events and close told
+as `Passes` and `LastIn` say, of the household `step` gives. -/
 def Case.ForLast {s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S}
     {h : Household J P (Fin N) Sec W Status Item Carry}
     {x : Args J P Sec W Status Rates N Item Level Spending Market}
     (c : Case I Rl pool AI C s h x) (price : Sec → ℕ) (el : Election) (a : Action J (Fin N) Sec Election) : Prop :=
   c.In I Rl pool AI C person R plans identical assess a ∧
-    match c with
-    | .death .. => False
-    | _ => Closes I Rl pool AI C s x fun s4 => LastIn AI C s4 x.m x.closing R plans assess x.month x.law x.before
+    Closes I Rl pool AI C s x fun s4 => Passes Rl pool C plans identical assess s4 x h a fun s5 =>
+      LastIn AI C s5 x.m x.closing R plans assess x.month x.law x.before
         (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 price el
 
-/-- **The settlement of a month with no death, of the ledger against the specification's `step`.** From
-the invariant (`Inv`), for any kind of month but one with a death: there are sales (none unless the order
-trades) such that for any action of them told as the kind of month asks (`Case.In`), the book's `trade`
-and the driver's settlement return in turn, to a state that stands for the household `step` gives, its
-tax owing for the household's tax at the month's end, what the readings make of its withholding what it
-withheld toward each country, its register clear and its records dated in the month's tax year; and the
-month's countries and paying are as `SettleIn` tells them. -/
+/-- **The settlement of any month, of the ledger against the specification's `step`.** From the
+invariant (`Inv`), for any kind of month: there are sales (none unless the order trades) such that for
+any action of them told as the kind of month asks (`Case.In`), the book's `trade` and the driver's
+settlement return in turn, to a state that stands for the household `step` gives of the month without its
+life events, its tax owing for the household's tax at the month's end, what the readings make of its
+withholding what it withheld toward each country, its register clear and its records dated in the
+month's tax year; the register `step` settles (`TieDied.received`) is clear; and the month's countries and
+paying are as `SettleIn` tells them. -/
 theorem settles
     (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh → ∃ ex, r = core.result.Result.Ok ex)
     (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh → ∃ x, r = core.result.Result.Ok (some x))
@@ -544,9 +568,7 @@ theorem settles
     (h : Household J P (Fin N) Sec W Status Item Carry)
     (x : Args J P Sec W Status Rates N Item Level Spending Market)
     (inv : Inv Rl pool person R identical x.month s h) (c : Case I Rl pool AI C s h x) :
-    match c with
-    | .death .. => True
-    | _ => ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
+    ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
       c.In I Rl pool AI C person R plans identical assess a →
       ∃ (s3 s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S) (r : Receipt) (ow' : books.ledger.Owing),
         (modelBook I Lots.inheritingBI AI C).trade s x.m x.lv x.target x.sp =
@@ -554,61 +576,133 @@ theorem settles
         monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI AI C) s3 x.m x.lv x.sp x.market =
           Result.ok (core.result.Result.Ok r, s4) ∧
         CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person x.month.taxYear R s4
-          (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 [] ow' ∧
+          (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1 [] ow' ∧
         TieDues.DuesAt R.country (TieDues.calendar x.month + 1) x.month.taxYear
-          (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 ow' ∧
+          (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1 ow' ∧
         (∀ k : Fin 2,
           withheldFigure (R.withheld k) x.month.taxYear (person 0)
-              (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.withheld +
+              (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1.withheld +
             withheldFigure (R.withheld k) x.month.taxYear (person 1)
-              (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.withheld =
-          Withheld.toward (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.withheld
+              (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1.withheld =
+          Withheld.toward (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1.withheld
             (R.country k) x.month.taxYear) ∧
-        TieBasket.Clear identical (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.register ∧
-        TieDues.Dated x.month.taxYear (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 ∧
+        TieBasket.Clear identical
+          (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1.register ∧
+        TieDues.Dated x.month.taxYear (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1 ∧
+        TieBasket.Clear identical (TieDied.received plans identical assess x.month x.law x.before h a x.o).register ∧
         Function.Bijective R.country ∧ 1 ≤ x.month.year ∧
         ∀ k : Fin 2, TieFallDue.PaysAs (DuesFall.payingOf k.val) (x.before (R.country k)).paying := by
   obtain ⟨corr, dc, clear, dated⟩ := inv
   cases c with
-  | death => trivial
   | quiet u0 c0 u1 c1 f0 f1 fx pa idle =>
     refine ⟨[], fun a _ hin => ?_⟩
     obtain ⟨_, s4, _, ow', ht, hs, corr', dc', rw', clear', -⟩ := quiet_month I Lots.inheritingBI AI C s x.m x.lv
-      x.target x.sp x.market person x.month.taxYear R plans identical assess x.month x.law x.before h a x.o u0
+      x.target x.sp x.market person x.month.taxYear R plans identical assess x.month x.law x.before h a x.noEvents u0
       c0 u1 c1 f0 f1 fx pa corr.1 dc clear idle hin
     have lots := quiet_month_lots I Lots.inheritingBI AI C s x.m x.lv x.sp x.market person x.month.taxYear R
-      plans identical assess x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1 fx pa corr.1 dc corr.2
+      plans identical assess x.month x.law x.before h a x.noEvents u0 c0 u1 c1 f0 f1 fx pa corr.1 dc corr.2
       clear hin _ s4 hs
+    have clearR : TieBasket.Clear identical (TieDied.received plans identical assess x.month x.law x.before h a x.o).register := by
+      rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o hin.no_contributions,
+        basket_nothing h x.law identical x.month x.o.quote x.o.permissions plans a x.o.counted hin.no_sells hin.no_buys
+          hin.no_transfers hin.no_fee]
+      exact clear
     exact ⟨_, s4, _, ow', ht, hs, ⟨corr', lots⟩, dc', rw', clear',
-      TieDues.step_dated plans identical assess x.month x.law x.before h a x.o hin.pays_year hin.payouts_year dated,
-      hin.countries, by have := hin.year_two; omega, fun k => (hin.paying k).2⟩
+      TieDues.step_dated plans identical assess x.month x.law x.before h a x.noEvents hin.pays_year hin.payouts_year dated,
+      clearR, hin.countries, by have := hin.year_two; omega, fun k => (hin.paying k).2⟩
   | drawing oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 horder ho traded =>
     refine ⟨[], fun a _ hin => ?_⟩
     obtain ⟨_, s4, _, ow', hs, cA4, dc', rw', clear', -⟩ := drawing_month I Lots.inheritingBI AI C s s3 x.m x.lv
-      x.target x.sp x.market person x.month.taxYear R plans identical assess x.month x.law x.before h a x.o
+      x.target x.sp x.market person x.month.taxYear R plans identical assess x.month x.law x.before h a x.noEvents
       oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa judged corr dc clear horder ho traded hin
+    have clearR : TieBasket.Clear identical (TieDied.received plans identical assess x.month x.law x.before h a x.o).register := by
+      rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o hin.no_contributions,
+        basket_nothing h x.law identical x.month x.o.quote x.o.permissions plans a x.o.counted hin.no_sells hin.no_buys
+          hin.no_transfers hin.no_fee]
+      exact clear
     exact ⟨s3, s4, _, ow', traded, hs, cA4, dc', rw', clear',
-      TieDues.step_dated plans identical assess x.month x.law x.before h a x.o hin.pays_year hin.payouts_year dated,
-      hin.countries, by have := hin.year_two; omega, fun k => (hin.paying k).2⟩
+      TieDues.step_dated plans identical assess x.month x.law x.before h a x.noEvents hin.pays_year hin.payouts_year dated,
+      clearR, hin.countries, by have := hin.year_two; omega, fun k => (hin.paying k).2⟩
   | trading oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 horder ho htax traded date day charges
       shelters =>
     obtain ⟨sells, H⟩ := trading_month hj Lots.inheritingBI AI C s s3 x.m x.lv x.target x.sp x.market person
-      x.month.taxYear R plans identical assess x.month x.law x.before h x.o oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1
-      fx pa judgedX judged corr dc clear horder ho htax traded date day charges shelters
+      x.month.taxYear R plans identical assess x.month x.law x.before h x.noEvents oa ord planOf ownerOf countryOf u0 c0
+      u1 c1 f0 f1 fx pa judgedX judged corr dc clear horder ho htax traded date day charges shelters
     refine ⟨sells, fun a hs hin => ?_⟩
     obtain ⟨hch, hdate, hin⟩ := hin
-    obtain ⟨_, s4, _, ow', hset, cA4, dc', rw', clear', -⟩ := H a hs hch hdate hin
+    obtain ⟨_, s4, _, ow', hset, cA4, dc', rw', clear', -, -, -, -, clearB⟩ := H a hs hch hdate hin
+    have clearR : TieBasket.Clear identical (TieDied.received plans identical assess x.month x.law x.before h a x.o).register := by
+      rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o hin.no_contributions]
+      exact clearB
     exact ⟨s3, s4, _, ow', traded, hset, cA4, dc', rw', clear',
-      TieDues.step_dated plans identical assess x.month x.law x.before h a x.o hin.pays_year hin.payouts_year dated,
-      hin.countries, by have := hin.year_two; omega, fun k => (hin.paying k).2⟩
+      TieDues.step_dated plans identical assess x.month x.law x.before h a x.noEvents hin.pays_year hin.payouts_year dated,
+      clearR, hin.countries, by have := hin.year_two; omega, fun k => (hin.paying k).2⟩
+
+/-- **After the month's life events, of the ledger against the specification's `step`.** From the state
+`s4` the settlement leaves, standing for the household the month gives without its life events, as
+`settles` says, and the month's events told as `Passes` says with the close told `Q`: the shell's death
+phase returns some state `s5` at which `Q` holds, standing for the household `step` gives, with the same
+tax owing and the readings of its withholding, its register clear and its records dated in the month's
+tax year. -/
+theorem passes (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
+    (x : Args J P Sec W Status Rates N Item Level Spending Market)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
+    (Q : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S → Prop) (ow' : books.ledger.Owing)
+    (cA4 : CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person x.month.taxYear R s4
+      (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1 [] ow')
+    (dc' : TieDues.DuesAt R.country (TieDues.calendar x.month + 1) x.month.taxYear
+      (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1 ow')
+    (rw' : ∀ k : Fin 2,
+      withheldFigure (R.withheld k) x.month.taxYear (person 0)
+          (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1.withheld +
+        withheldFigure (R.withheld k) x.month.taxYear (person 1)
+          (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1.withheld =
+      Withheld.toward (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1.withheld
+        (R.country k) x.month.taxYear)
+    (clear' : TieBasket.Clear identical
+      (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1.register)
+    (dt : TieDues.Dated x.month.taxYear (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1)
+    (clearR : TieBasket.Clear identical (TieDied.received plans identical assess x.month x.law x.before h a x.o).register)
+    (ps : Passes Rl pool C plans identical assess s4 x h a Q) :
+    ∃ s5, (modelBook I Lots.inheritingBI AI C).pass_at_death s4 x.m x.closing = Result.ok s5 ∧ Q s5 ∧
+      CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person x.month.taxYear R s5
+        (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 [] ow' ∧
+      TieDues.DuesAt R.country (TieDues.calendar x.month + 1) x.month.taxYear
+        (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 ow' ∧
+      (∀ k : Fin 2,
+        withheldFigure (R.withheld k) x.month.taxYear (person 0)
+            (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.withheld +
+          withheldFigure (R.withheld k) x.month.taxYear (person 1)
+            (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.withheld =
+        Withheld.toward (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.withheld
+          (R.country k) x.month.taxYear) ∧
+      TieBasket.Clear identical (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.register ∧
+      TieDues.Dated x.month.taxYear (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 := by
+  rcases ps with ⟨hev, alive, q⟩ | ⟨da, ev, e, dead, din, nodeem, nostep, counts, q⟩
+  · rw [Args.noEvents_eq x hev] at cA4 dc' rw' clear' dt
+    exact ⟨s4, by simp [modelBook, alive], q, cA4, dc', rw', clear', dt⟩
+  · obtain ⟨s5, hs5, hp, cA5, clear5⟩ := TieDied.died_after I Rl pool AI C s4 x.m x.closing person
+      x.month.taxYear R plans identical assess x.month x.law x.before h a x.o ow' cA4 clearR da ev e dead din
+      nodeem nostep counts
+    have ha : (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.assessed =
+        (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1.assessed := rfl
+    have hd : (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.demanded =
+        (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1.demanded := rfl
+    have hw : (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.withheld =
+        (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1.withheld := rfl
+    have hpd : (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.paid =
+        (Merrillfront.step plans identical assess x.month x.law x.before h a x.noEvents).1.paid := rfl
+    refine ⟨_, hp, q s5 hs5, cA5, dc'.records ha hd hw, by rw [hw]; exact rw', clear5, ?_⟩
+    unfold TieDues.Dated
+    rw [hpd, hw]
+    exact dt
 
 /-- **Any month of the ledger against the specification's `step`.** From a state that stands for a
 household with a clear register at the start of the month (`Inv`), for any month and any kind of month
-(`Case`) in which `Case.For` can hold (today: dues, an assessment and the close only in a month with no
-death; the module's note): there are sales (none unless the order trades: those the order made) such that
-for any action of them told as the kind of month asks (`Case.For`), the ledger's month runs (`Ran`) to a
-state that stands for the household `step` gives, whose register is clear, at the start of the next month
-(`Inv` again). -/
+(`Case`): there are sales (none unless the order trades: those the order made) such that for any action
+of them told as the kind of month asks (`Case.For`), the ledger's month runs (`Ran`) to a state that
+stands for the household `step` gives, whose register is clear, at the start of the next month (`Inv`
+again). -/
 theorem month
     (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh → ∃ ex, r = core.result.Result.Ok ex)
     (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh → ∃ x, r = core.result.Result.Ok (some x))
@@ -622,28 +716,14 @@ theorem month
       ∃ s', Ran I Rl pool AI C s x s' ∧
         Inv Rl pool person R identical (x.month + 1) s'
           (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 := by
-  have S := settles I Rl pool AI C person R plans identical assess judgedX judged hj s h x inv c
-  obtain ⟨corr, dc, clear, dated⟩ := inv
-  cases c
-  case death u0 c0 u1 c1 f0 f1 fx pa da ev e dead idle nodeem nostep counts =>
-    refine ⟨[], fun a _ hin => ?_⟩
-    obtain ⟨hin, -⟩ := hin
-    obtain ⟨_, s4, s', _, ht, hs, hc, corr', dc', clear', -⟩ := death_month I Rl pool AI C s x.m x.lv x.target
-      x.closing x.sp x.market person x.month.taxYear R plans identical assess x.month x.law x.before h a x.o u0 c0 u1
-      c1 f0 f1 fx pa da ev e dead corr dc clear idle hin nodeem nostep counts
-    have e := corr'.1.2.2.2
-    have hy := (TieDues.next_month (month := x.month) (by unfold TieDues.calendar; have := hin.away; omega)).2
-    have dt := TieDues.step_dated plans identical assess x.month x.law x.before h a x.o hin.pays_year
-      hin.payouts_year dated
-    exact ⟨s', ⟨_, s4, _, _, ht, hs, hc⟩, by rw [e, hy]; exact corr', by rw [e]; exact dc', clear',
-      by rw [hy]; exact dt⟩
-  all_goals
-    obtain ⟨sells, H⟩ := S
-    refine ⟨sells, fun a hs hin => ?_⟩
-    obtain ⟨s3, s4, r, ow', ht, hset, cA4, dc', rw', clear', dt, -, -, -⟩ := H a hs hin.1
-    obtain ⟨s', r', hc, cA, dA, dt'⟩ := close_month I Lots.inheritingBI AI C s4 x.m x.closing r person R x.month _ ow'
-      cA4 dc' dt rw' (hin.2 s3 _ s4 ht hset)
-    exact ⟨s', ⟨s3, s4, r, r', ht, hset, hc⟩, cA, dA, clear', dt'⟩
+  obtain ⟨sells, H⟩ := settles I Rl pool AI C person R plans identical assess judgedX judged hj s h x inv c
+  refine ⟨sells, fun a hs hin => ?_⟩
+  obtain ⟨s3, s4, r, ow', ht, hset, cA4, dc', rw', clear', dt, clearR, -, -, -⟩ := H a hs hin.1
+  obtain ⟨s5, hp, cin, cA5, dc5, rw5, clear5, dt5⟩ := passes I Rl pool AI C person R plans identical assess s4 x h
+    a _ ow' cA4 dc' rw' clear' dt clearR (hin.2 s3 _ s4 ht hset)
+  obtain ⟨s', r', hc, cA, dA, dt'⟩ := close_month I Lots.inheritingBI AI C s4 s5 x.m x.closing hp r person R
+    x.month _ ow' cA5 dc5 dt5 rw5 cin
+  exact ⟨s', ⟨s3, s4, r, r', ht, hset, hc⟩, cA, dA, clear5, dt'⟩
 
 /-- **The ledger's last month ran from `s` to `s'`**: the book's `trade`, the driver's settlement and its
 close of the run's last month returned in turn. -/
@@ -659,11 +739,11 @@ def RanLast (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
       Result.ok (r', s')
 
 /-- **The run's last month of the ledger against the specification's `step` and `ending`.** From the
-invariant (`Inv`), for any kind of month in which `Case.ForLast` can hold (today: none with a death),
-ending at the quote `price` with the elections `el`: there are sales such that for any action of them
-told as the kind of month asks, the ledger's last month runs (`RanLast`) to a state whose bill is what the
-household `step` gives carried and the ending's balances (`CashCorr`, with them as the dues), the rest of
-its cash and its lots standing for that household's. -/
+invariant (`Inv`), for any kind of month, ending at the quote `price` with the elections `el`: there are
+sales such that for any action of them told as the kind of month asks (`Case.ForLast`), the ledger's last
+month runs (`RanLast`) to a state whose bill is what the household `step` gives carried and the ending's
+balances (`CashCorr`, with them as the dues), the rest of its cash and its lots standing for that
+household's. -/
 theorem last
     (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh → ∃ ex, r = core.result.Result.Ok ex)
     (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh → ∃ x, r = core.result.Result.Ok (some x))
@@ -683,16 +763,14 @@ theorem last
             (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 price el).balances ∧
         (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).Rep s'.lots
           (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.books := by
-  have S := settles I Rl pool AI C person R plans identical assess judgedX judged hj s h x inv c
-  cases c
-  case death => exact ⟨[], fun a _ hin => hin.2.elim⟩
-  all_goals
-    obtain ⟨sells, H⟩ := S
-    refine ⟨sells, fun a hs hin => ?_⟩
-    obtain ⟨s3, s4, r, ow', ht, hset, cA4, dc', rw', -, -, bij, hY, pays⟩ := H a hs hin.1
-    obtain ⟨s', r', hc, cc, rep⟩ := close_last I Lots.inheritingBI AI C s4 x.m x.closing r person R plans assess
-      x.month x.law x.before _ price el ow' cA4 dc' rw' bij hY pays (hin.2 s3 _ s4 ht hset)
-    exact ⟨s', ⟨s3, s4, r, r', ht, hset, hc⟩, cc, rep⟩
+  obtain ⟨sells, H⟩ := settles I Rl pool AI C person R plans identical assess judgedX judged hj s h x inv c
+  refine ⟨sells, fun a hs hin => ?_⟩
+  obtain ⟨s3, s4, r, ow', ht, hset, cA4, dc', rw', clear', dt, clearR, bij, hY, pays⟩ := H a hs hin.1
+  obtain ⟨s5, hp, lin, cA5, dc5, rw5, -, -⟩ := passes I Rl pool AI C person R plans identical assess s4 x h
+    a _ ow' cA4 dc' rw' clear' dt clearR (hin.2 s3 _ s4 ht hset)
+  obtain ⟨s', r', hc, cc, rep⟩ := close_last I Lots.inheritingBI AI C s4 s5 x.m x.closing hp r person R plans assess
+    x.month x.law x.before _ price el ow' cA5 dc5 rw5 bij hY pays lin
+  exact ⟨s', ⟨s3, s4, r, r', ht, hset, hc⟩, cc, rep⟩
 
 /-! ## 4. Runs of months -/
 
@@ -704,8 +782,8 @@ quote with any elections), the ledger's last month runs (`RanLast`) to a state w
 carried and the ending's balances (`CashCorr`), its lots the household's; otherwise (`Case.For`) the
 ledger's month runs (`Ran`) to a state from which the rest of the run ties, from `now + 1`, for the
 household `step` gives. A month in which its `Case.For` or `Case.ForLast` cannot hold (today: one with
-dues, an assessment or the close and a death, or a last month with a death) satisfies this vacuously, so
-`Tied` is a whole run's tie only once every month can be told. -/
+a life event other than one death) satisfies this vacuously, so `Tied` is a whole run's tie only once
+every month can be told. -/
 def Tied : ℕ → Month → MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S →
     Household J P (Fin N) Sec W Status Item Carry → Prop
   | 0, now, s, h => Inv Rl pool person R identical now s h ∧
@@ -732,8 +810,8 @@ def Tied : ℕ → Month → MState (Lots.inheritingSpec (W := W) (Z := Z) Rl po
 /-- **Runs of months tie, by induction on the months.** From a state that stands for a household with a
 clear register, every run of months ties (`Tied`): each month's conclusion is the next month's
 invariant, and the last month's is the ending's (`last`). `Tied` speaks only of months `Case.For` and
-`Case.ForLast` can hold in: today, dues, an assessment and the close only in a month with no death, and a
-last month with no death (the module's note), so this is not yet every run. -/
+`Case.ForLast` can hold in: today, those whose life events are none or one death (the module's note), so
+this is not yet every run. -/
 theorem tied
     (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh → ∃ ex, r = core.result.Result.Ok ex)
     (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh → ∃ x, r = core.result.Result.Ok (some x))
@@ -761,8 +839,7 @@ end Month
 /-- **Runs of months from the opening tie.** From the opening, cash (`OpeningIn`), taxable lots
 (`LotsOpeningIn`) and tax (`TieDues.OpeningIn`, at the opening month `now`), every run of months from
 `now` ties (`Tied`), whoever the two owners are and however the
-readings read the records; as `tied` says, with dues, an assessment and the close only in a month with no
-death, and a last month with no death. -/
+readings read the records; as `tied` says, of months whose life events are none or one death. -/
 theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
     (I : books.postings.Lots Lots.Inheriting) (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (AI : books.ledger.Assessor A)
