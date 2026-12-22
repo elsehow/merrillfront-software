@@ -604,8 +604,8 @@ the `trade` changing only the shell's record; the month's fresh dues are paid wi
 state after stands for the household `step` gives, whose bill is again what it carries unpaid, and its tax
 owing for that household's tax at the month's end; what the readings make of its withholding is what it
 withheld toward each country in the month's tax year; that household's register is still clear; the payment's essentials and flexible spending are what `step` reports of
-each, `step` charges no fee and nothing extra is paid. Whether or not the month's income covers the
-payment, on any accounts. -/
+each, `step` charges no fee and nothing extra is paid; and the year before's close is the one the month's
+dues read (`DuesFall.prepared`). Whether or not the month's income covers the payment, on any accounts. -/
 theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
     {M : Spec J P Sec W N L} (I : books.postings.Lots L)
     (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
@@ -640,7 +640,8 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
       paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
       paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
       (Merrillfront.step plans identical assess month law before h a o).2.fee = 0 ∧
-      paid.extra.val = 0 := by
+      paid.extra.val = 0 ∧
+      ow'.before.closed = (DuesFall.prepared ow (TieDues.calendar month)).before.closed := by
   have hY1 : 1 ≤ month.year := by have := hin.year_two; omega
   have hne := TieFallDue.year_ne hY1
   have hnow : TieDues.calendar month ≠ 2 → knownIn assess month before h a = h.assessed := fun c2 =>
@@ -710,7 +711,8 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (fun c1 cl tax level hcl => hin.indexed_jan c1 cl tax level (by rw [corr.2.2.2]; exact hcl)) hin.fits_jan
     (fun c2 cl tax level hcl => hin.indexed c2 cl tax level (by rw [corr.2.2.2]; exact hcl)) hin.left_fits
   refine ⟨s2, s4, paid, o', trade_skipped I BI AI C s m lv target sp idle, hs, ?_, dc',
-    fun k => by rw [hwith]; exact hin.read_withheld k, ?_, hess.trans ess.symm, hflex.trans flex.symm, fee, hext⟩
+    fun k => by rw [hwith]; exact hin.read_withheld k, ?_, hess.trans ess.symm, hflex.trans flex.symm, fee, hext,
+    (congrArg (·.closed) st1.before_rest).trans (congrArg (·.closed) s0.before_rest)⟩
   · rw [eq]
     exact corr_passengers person year R s4 _ _ _ _ corr4
   · refine clear_of_register clear ?_
