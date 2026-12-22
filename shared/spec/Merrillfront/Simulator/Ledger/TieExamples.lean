@@ -1186,17 +1186,24 @@ def julyEx : books.ledger.Executed :=
   ⟨Array.make 2#usize [0#u64, 0#u64], Array.make 2#usize [0#u64, 0#u64]⟩
 
 /-- **July's order is carried out**: the plan fits and trades through, and the order lists no taxable
-lot, buys no unit there and has no fee. -/
+lot, buys no unit there and has no fee; the state after has the traded accounts and the order's month
+recorded, and is the state before otherwise, but for its lots and journal. -/
 theorem july_execute (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    ∃ s1, executePhase I julyState 0#usize 0#usize julyQuote julyOrder = Result.ok (.Ok julyEx, s1) := by
+    ∃ s1, executePhase I julyState 0#usize 0#usize julyQuote julyOrder = Result.ok (.Ok julyEx, s1) ∧
+      (s1.g.cash = ⟨julyTraded, julyState.g.cash.bill, julyState.g.cash.overdue⟩ ∧
+        s1.g.who = ⟨0#usize, julyState.g.who.last_closed, julyState.g.who.cash_weights⟩) ∧
+      s1.g = { julyState.g with cash := s1.g.cash, who := s1.g.who, lots := s1.g.lots, posted := s1.g.posted } ∧
+      s1.shell = julyState.shell := by
   have A : julyState.g.cash.accounts.val = [account 300_00#u64, tfsaAccount 0#u64] := rfl
-  refine Execute.executePhase_of_ok hj julyState 0#usize 0#usize julyQuote julyOrder rfl (by rw [A]; decide)
-    (by rw [A]; decide)
+  exact Execute.executePhase_of_ok hj julyState 0#usize 0#usize julyQuote julyOrder rfl (by rw [A]; decide)
+    (by rw [A]; decide) (ex := julyEx)
+    (fun (c : books.ledger.Cash) (w : books.ledger.Who) =>
+      c = ⟨julyTraded, julyState.g.cash.bill, julyState.g.cash.overdue⟩ ∧
+        w = ⟨0#usize, julyState.g.who.last_closed, julyState.g.who.cash_weights⟩)
     (Execute.execute_sheltered_ok hj julyState.g.cash julyState.g.who julyState.lots 0#usize 0#usize julyQuote
       julyOrder julyState.inv (by rw [A]; decide) (by rw [A]; decide) ⟨by rw [A]; rfl, fun _ => ⟨rfl, rfl⟩⟩
-      (fun p hp => by rw [show julyOrder.plan = julyPlan from rfl, july_trade] at hp; rw [← Result.ok_injective hp])
-      (fun s => by fin_cases s <;> rfl) (fun s => by fin_cases s <;> rfl) rfl)
+      julyTraded july_trade (fun s => by fin_cases s <;> rfl) (fun s => by fin_cases s <;> rfl) rfl)
 
 /-- The state after July's order. -/
 noncomputable def julyS1 (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
@@ -1206,9 +1213,10 @@ noncomputable def julyS1 (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inh
 /-- The arguments of July's order: the taxable account, the plan's order at the quote, no withdrawal. -/
 def julyOA : OrderArgs := ⟨0#usize, 0#usize, julyQuote, some julyOrder, []⟩
 
-/-- The payment's arguments in July: no income and nothing asked. -/
+/-- The payment's arguments in July, as in May: the pay's income, the flexible spending asked, the
+taxable account. -/
 def julyPa : PayCashArgs :=
-  ⟨0#usize, 0#usize, 0#i64, Array.make 3#usize [0#u64, 0#u64, 0#u64],
+  ⟨0#usize, 0#usize, 1_000_00#i64, Array.make 3#usize [0#u64, 400_00#u64, 0#u64],
     alloc.vec.Vec.from [0#usize] (by simp; scalar_tac), alloc.vec.Vec.from [false] (by simp; scalar_tac)⟩
 
 /-- The shell in July. -/
@@ -1219,8 +1227,99 @@ theorem july_traded (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriti
     (hj : Execute.ListedJournal I U spec) :
     (modelBook I Lots.inheritingBI zeroAssessor julyConv).trade julyState 0#usize () () () =
       Result.ok (core.result.Result.Ok (), { julyS1 I hj with shell := () }) := by
-  have e := (july_execute I hj).choose_spec
+  have e : executePhase I julyState 0#usize 0#usize julyQuote julyOrder = Result.ok (.Ok julyEx, julyS1 I hj) :=
+    (july_execute I hj).choose_spec.1
   simp only [modelBook, julyConv, conv, orderPhase, julyOA]
   rw [e]
   simp only [bind_ok, drawAll]
+
+/-- Ada's pay in July. -/
+def julyPay : Pay Country Person (Fin 2) Item :=
+  { person := .ada, date := Date.mk 2028 7 1, account := 0, amount := 1_000_00, item := .wages false false }
+
+/-- What comes from outside in July: every security quoted at a tenth of a cent a unit. -/
+def julyOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
+  { quote := fun _ _ => 1_000_000_000_000_000, events := [], pays := [julyPay] }
+
+/-- The TFSA's sale: 500 units of its block. -/
+def julySell : Sell (Fin 2) := ⟨1, 0, 500⟩
+
+/-- The TFSA's purchase: 500 units of the bond sleeve's security. -/
+def julyBuy : Buy (Fin 2) ℕ := ⟨1, 1, 500, 0⟩
+
+/-- What the household does in July: the TFSA's trade, on the order's day, and 400 dollars of flexible
+spending from the taxable account. -/
+def julyAction : Action Country (Fin 2) ℕ Unit :=
+  { date := julyDate, sells := [julySell], buys := [julyBuy], flexible := 400_00, funding := ⟨[0], by simp⟩,
+    refundTo := 0, feeFrom := 0, elections := () }
+
+/-- What July is told, on the two sides. -/
+def julyArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
+  { m := 0#usize, lv := (), target := (), closing := (), sp := (), market := (), month := july,
+    law := StepExamples.law july.taxYear, before := StepExamples.law july.taxYear.before, o := julyOut }
+
+theorem july_day : julyDate.days = spec.day julyState.lots := by
+  show julyDate.days = (UScalar.ofNat julyDate.days : U64).val
+  simp [UScalar.ofNat, UScalar.ofNatCore_val_eq]
+
+/-- **What the TFSA is told at the order.** -/
+theorem july_given : TieTradeMonth.ShelterGiven spec julyQuote (house 300_00 0) julyOut.quote julyDate (fun _ _ => 0) where
+  two := by decide
+  quoted j s _ := by fin_cases s <;> rfl
+  small s := by
+    have : (1_000_000_000_000_000 : ℕ) < perCent := by unfold perCent; decide +kernel
+    fin_cases s <;> exact this
+  free _ _ _ := rfl
+  unpooled c j _ := by
+    obtain ⟨hw, -, -, hp, -⟩ := open_fields 300_00 0
+    show (openBooks 300_00 0).pools c ((openBooks 300_00 0).holdings.wrapper j) = false
+    rw [hw, hp]
+    have : j = 1 := by revert j; decide
+    subst this
+    exact tfsa_unpooled c
+
+/-- July trades, on the ledger's side. -/
+noncomputable def julyCase (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
+    (hj : Execute.ListedJournal I U spec) :
+    Case I reading pool zeroAssessor julyConv julyState (house 300_00 0) julyArgs :=
+  .trading julyOA julyOrder (fun _ => 0) (fun _ => 0) (fun _ => .us) 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx
+    julyPa { julyS1 I hj with shell := () } rfl rfl rfl (july_traded I hj) julyDate july_day (fun _ _ => 0)
+    july_given
+
+
+/-- **A sale of no picks sells no lot**: the lots' `Picked` of an empty list of picks is empty. -/
+theorem picked_nil {lots : Lots.Inheriting} {s : ℕ} {picks : Slice books.lots.Pick}
+    {b : Books Country Person (Fin 2) ℕ Wrapper} {slots : List (ℕ × ℕ)} (h : spec.Picked lots s picks b slots)
+    (hp : picks.val = []) : slots = [] := by
+  obtain ⟨hs, bs, slotOf, -, -, tickets, ht, hsl⟩ := h
+  rw [hp, List.map_nil] at ht
+  have : tickets = [] := List.map_eq_nil_iff.mp ht
+  subst this
+  rw [hsl]
+  simp
+
+/-- July's order sells nothing in the taxable account. -/
+theorem july_taxable (I : books.postings.Lots Lots.Inheriting) (tx : List (Sell (Fin 2)))
+    (h : TieOrder.TaxableSales spec I (house 300_00 0).books julyState.lots julyQuote julyOrder tx) : tx = [] := by
+  obtain ⟨ps0, ps1, b0, b1, k, o1, lots1, -, p0, -, -, p1, rfl⟩ := h
+  have e0 := List.map_eq_nil_iff.mp (picked_nil p0 rfl)
+  have e1 := List.map_eq_nil_iff.mp (picked_nil p1 rfl)
+  subst e0 e1
+  rfl
+
+/-- **July's sheltered sale**: the TFSA sells 500 units of its block. -/
+theorem july_shelter :
+    TieOrder.shelterOf spec (house 300_00 0).books julyState.g.cash.accounts julyQuote julyOrder = [julySell] := by
+  unfold TieOrder.shelterOf
+  rw [show julyOrder.plan = julyPlan from rfl, TieOrder.tradedAccounts_eq july_trade]
+  have g : TieOrder.shelterGroups spec julyOrder = [(1, 0), (1, 1)] := by decide
+  have u0 : TieOrder.soldUnits julyState.g.cash.accounts julyTraded (1 : Fin 2).val (0 : Fin 2).val = 500 := rfl
+  have u1 : TieOrder.soldUnits julyState.g.cash.accounts julyTraded (1 : Fin 2).val (1 : Fin 2).val = 0 := rfl
+  have h0 : spec.held 1 0 = 0 := rfl
+  have h1 : spec.held 1 1 = 1 := rfl
+  obtain ⟨-, -, -, -, -, blk, hl, hs, hn⟩ := open_fields 300_00 0
+  have hl' : (house 300_00 0).books.holdings.lots 1 = [some blk] := hl
+  rw [g]
+  simp only [TieShelterAll.shelterSales, List.flatMap_cons, List.flatMap_nil, hl', u0, u1,
+    TieShelter.takeSells, TieShelter.takeFrom, hs, hn, h0, h1]
   rfl

@@ -879,11 +879,13 @@ theorem execute_sheltered_ok {I : books.postings.Lots L} {U : L → ℕ → ℕ}
     (taxable month : Usize) (quote : Array U64 2#usize) (order : books.ledger.Order)
     (hI : M.LInv lots) (ha : taxable.val < cash.accounts.val.length) (hlN : cash.accounts.val.length ≤ N)
     (fits : OrderFits taxable cash.accounts order)
-    (traded : ∀ p, books.postings.trade cash.accounts quote order.plan = Result.ok p → p.1 = .Ok ())
+    (A1 : alloc.vec.Vec books.postings.Account)
+    (traded : books.postings.trade cash.accounts quote order.plan = Result.ok (.Ok (), A1))
     (no_sales : ∀ s : Fin 2, (order.sales.val[s.val]!).val = [])
     (no_buys : ∀ s : Fin 2, order.buys.val[s.val]! = 0#u64) (no_fee : order.fee = 0#u64) :
     books.ledger.execute I cash who lots taxable month quote order ⦃ p =>
-      p.1 = .Ok ⟨Array.make 2#usize [0#u64, 0#u64] (by simp), Array.make 2#usize [0#u64, 0#u64] (by simp)⟩ ⦄ := by
+      p.1 = .Ok ⟨Array.make 2#usize [0#u64, 0#u64] (by simp), Array.make 2#usize [0#u64, 0#u64] (by simp)⟩ ∧
+      p.2.1 = { cash with accounts := A1 } ∧ p.2.2.1 = { who with tax_month := month } ⦄ := by
   unfold books.ledger.execute
   simp only [alloc.vec.Vec.len, alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_mut_slice_index]
   split
@@ -921,8 +923,8 @@ theorem execute_sheltered_ok {I : books.postings.Lots L} {U : L → ℕ → ℕ}
   all_goals (
     apply WP.spec_bind (spec_eq (trade_step (M := M) cash.accounts lots quote order.plan hle hlN))
     rintro ⟨r, v⟩ ⟨⟨hT, -⟩, heq⟩
-    have hr : r = .Ok () := traded _ heq
-    subst hr
+    obtain ⟨hr, hv⟩ := Prod.mk.inj (Result.ok_injective (heq.symm.trans traded))
+    subst hr hv
     simp only [uncurry_apply_pair, branch_Ok', bind_ok]
     obtain ⟨paid, spent, hlen1, -⟩ := hT rfl
     have ha1 : taxable.val < v.val.length := by rw [hlen1]; exact ha
@@ -965,7 +967,21 @@ theorem execute_sheltered_ok {I : books.postings.Lots L} {U : L → ℕ → ℕ}
     subst z9
     rw [buy_whole_zero]
     simp only [uncurry_apply_pair, branch_Ok', bind_ok]
-    exact (WP.spec_ok _).mpr rfl)
+    have e7 : i7 = a2.cash := by rw [no_fee] at hi7; scalar_tac
+    have eb : back { cash := i7, units := a2.units } = v := by
+      rw [hback, e7, ha2e]
+      apply alloc.vec.Vec.ext
+      simp only [alloc.vec.Vec.set_val_eq]
+      apply List.ext_getElem (by simp)
+      intro n h1 h2
+      simp only [List.getElem_set]
+      split
+      · rename_i e
+        subst e
+        rfl
+      · rfl
+    rw [eb]
+    exact (WP.spec_ok _).mpr ⟨rfl, rfl, rfl⟩)
 
 /-! ## 7. The order's phase on the model book -/
 
@@ -1000,24 +1016,34 @@ theorem executePhase_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ}
     rw [hg]
     exact hlen
 
-/-- **The order's phase carries out an order `execute` carries out**: when `execute` returns `Ok ex`, so
-does the phase. -/
+/-- **The order's phase carries out an order `execute` carries out**: when `execute` returns `Ok ex`
+with cash and the month's records `Q` holds of, so does the phase, to a state whose ghost is the one
+before with that cash and those records (its lots and journal posted), and whose shell is the one
+before. -/
 theorem executePhase_of_ok {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : ListedJournal I U M)
     (s : MState M S) (taxable month : Usize) (quote : Array U64 2#usize) (o : books.ledger.Order)
     (htax : taxable.val = M.taxable.val) (ha : taxable.val < s.g.cash.accounts.val.length)
     (hlN : s.g.cash.accounts.val.length ≤ N) {ex : books.ledger.Executed}
-    (hok : books.ledger.execute I s.g.cash s.g.who s.lots taxable month quote o ⦃ p => p.1 = .Ok ex ⦄) :
-    ∃ s1, executePhase I s taxable month quote o = Result.ok (.Ok ex, s1) := by
+    (Q : books.ledger.Cash → books.ledger.Who → Prop)
+    (hok : books.ledger.execute I s.g.cash s.g.who s.lots taxable month quote o ⦃ p =>
+      p.1 = .Ok ex ∧ Q p.2.1 p.2.2.1 ⦄) :
+    ∃ s1, executePhase I s taxable month quote o = Result.ok (.Ok ex, s1) ∧ Q s1.g.cash s1.g.who ∧
+      s1.g = { s.g with cash := s1.g.cash, who := s1.g.who, lots := s1.g.lots, posted := s1.g.posted } ∧
+      s1.shell = s.shell := by
   obtain ⟨r, s', hrun, -, -⟩ := executePhase_returns hj s taxable month quote o htax ha hlN
-  obtain ⟨out, hout, hp⟩ := spec_ok_val hok
+  obtain ⟨out, hout, hp, hq⟩ := spec_ok_val hok
   obtain ⟨r0, cash', who', lots'⟩ := out
-  simp only at hp
+  simp only at hp hq
   subst hp
   unfold executePhase at hrun ⊢
   rw [hout] at hrun ⊢
   simp only [bind_ok] at hrun ⊢
   cases hf : finish s { s.g with cash := cash', who := who' } lots' with
-  | ret s1' => exact ⟨s1', by simp [hf]⟩
+  | ret s1' =>
+    obtain ⟨-, p, -, hg, -, hsh⟩ := finish_spec hf
+    refine ⟨s1', by simp [hf], ?_, ?_, hsh⟩
+    · rw [hg]; exact hq
+    · rw [hg]
   | vis e k => simp [hf] at hrun
   | div => simp [hf] at hrun
 
