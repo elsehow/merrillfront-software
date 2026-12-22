@@ -61,18 +61,14 @@ basket's fee from the taxable account (`TieExecute.OrderIn.fee_from`), as the le
 specification refuses a fee that account's cash does not cover, the ledger an order whose taxable cash
 after its sales does not cover it, and the tie of the cash makes the two one condition.
 
-**What a month takes of its income.** Any month takes that one of the month's pays is deposited into
-the taxable account (`IncomeIn.source`: the taxable account is among the accounts the pays deposit
-into). This is of the specification's input, the month's pays, not of the shell, so nothing the shell
-does discharges it. A pay of nothing into the taxable account meets it (its deposit of nothing makes
-the account a source), but a month whose pays are none does not, so a month with no income at all, late
-in life, is reached only if its input lists such a pay. To reach a month with no pays the proof needs
-`IncomeIn.source` to give way, when the ledger's income is nothing, to the taxable account holding
-nothing above what it held before (`Household.fundAbove_single` and `Household.spendFrom_greedy` from that):
-the tax is then paid and the spending made by the funding order alone on both sides. A refund deposited
-in such a month is spent first from the taxable account by the ledger and by the funding order by the
-specification (it is no source), so the two agree there only when the funding order lists the taxable
-account first.
+**What a month takes of its income.** The simulator's household is one whose income is paid into the
+taxable account, which is therefore the account it spends from first; the month's income, even when it
+is nothing, is told to the specification as a pay into that account (`IncomeIn.source`: the taxable
+account is among the accounts the month's pays deposit into; a pay of nothing deposits nothing there and
+still makes it one, as `TieIncome.receive_into` gives). So a ledger month with no income is tied to the
+specification's month with one pay of nothing, and is reached; what is not reached is a household whose
+income lands elsewhere. The worked months tell their income so (`TieExamples.mayOut`, `julyOut`: one pay
+into the taxable account).
 
 **What a trading month takes of the exchange.** The specification counts the cost of each of the
 order's taxable purchases as the lots count it (`TieExecute.OrderIn.counted`). For the real lots
