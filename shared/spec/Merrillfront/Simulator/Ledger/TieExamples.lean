@@ -1180,3 +1180,47 @@ theorem july_trade :
     account_eq x1 0#u64 500#u64 500#u64 (by rw [xc1, v1]; rfl) (by rw [xu1 0 (by decide), v4]; rfl)
       (by rw [xu1 1 (by decide), v5]; rfl)]
   rfl
+
+/-- What `execute` returns of July's order: nothing sold or bought in the taxable account. -/
+def julyEx : books.ledger.Executed :=
+  ⟨Array.make 2#usize [0#u64, 0#u64], Array.make 2#usize [0#u64, 0#u64]⟩
+
+/-- **July's order is carried out**: the plan fits and trades through, and the order lists no taxable
+lot, buys no unit there and has no fee. -/
+theorem july_execute (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
+    (hj : Execute.ListedJournal I U spec) :
+    ∃ s1, executePhase I julyState 0#usize 0#usize julyQuote julyOrder = Result.ok (.Ok julyEx, s1) := by
+  have A : julyState.g.cash.accounts.val = [account 300_00#u64, tfsaAccount 0#u64] := rfl
+  refine Execute.executePhase_of_ok hj julyState 0#usize 0#usize julyQuote julyOrder rfl (by rw [A]; decide)
+    (by rw [A]; decide)
+    (Execute.execute_sheltered_ok hj julyState.g.cash julyState.g.who julyState.lots 0#usize 0#usize julyQuote
+      julyOrder julyState.inv (by rw [A]; decide) (by rw [A]; decide) ⟨by rw [A]; rfl, fun _ => ⟨rfl, rfl⟩⟩
+      (fun p hp => by rw [show julyOrder.plan = julyPlan from rfl, july_trade] at hp; rw [← Result.ok_injective hp])
+      (fun s => by fin_cases s <;> rfl) (fun s => by fin_cases s <;> rfl) rfl)
+
+/-- The state after July's order. -/
+noncomputable def julyS1 (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
+    (hj : Execute.ListedJournal I U spec) : MState spec Unit :=
+  (july_execute I hj).choose
+
+/-- The arguments of July's order: the taxable account, the plan's order at the quote, no withdrawal. -/
+def julyOA : OrderArgs := ⟨0#usize, 0#usize, julyQuote, some julyOrder, []⟩
+
+/-- The payment's arguments in July: no income and nothing asked. -/
+def julyPa : PayCashArgs :=
+  ⟨0#usize, 0#usize, 0#i64, Array.make 3#usize [0#u64, 0#u64, 0#u64],
+    alloc.vec.Vec.from [0#usize] (by simp; scalar_tac), alloc.vec.Vec.from [false] (by simp; scalar_tac)⟩
+
+/-- The shell in July. -/
+def julyConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv (some julyOA) 7#u32 julyPa false 1#u64
+
+/-- **The book's trade in July** returns, to the state after the order. -/
+theorem july_traded (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
+    (hj : Execute.ListedJournal I U spec) :
+    (modelBook I Lots.inheritingBI zeroAssessor julyConv).trade julyState 0#usize () () () =
+      Result.ok (core.result.Result.Ok (), { julyS1 I hj with shell := () }) := by
+  have e := (july_execute I hj).choose_spec
+  simp only [modelBook, julyConv, conv, orderPhase, julyOA]
+  rw [e]
+  simp only [bind_ok, drawAll]
+  rfl

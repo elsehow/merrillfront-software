@@ -873,7 +873,7 @@ theorem buy_whole_zero (I : books.postings.Lots L) (accounts : alloc.vec.Vec boo
 
 /-- **An order that trades only in the sheltered accounts is carried out**: when the plan fits, its
 trades go through, no taxable lot is listed for sale, no unit is bought in the taxable account and
-there is no fee, `execute` returns `Ok`. -/
+there is no fee, `execute` returns `Ok`, having sold and bought nothing there. -/
 theorem execute_sheltered_ok {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spec J P Sec W N L}
     (hj : ListedJournal I U M) (cash : books.ledger.Cash) (who : books.ledger.Who) (lots : L)
     (taxable month : Usize) (quote : Array U64 2#usize) (order : books.ledger.Order)
@@ -882,7 +882,8 @@ theorem execute_sheltered_ok {I : books.postings.Lots L} {U : L → ℕ → ℕ}
     (traded : ∀ p, books.postings.trade cash.accounts quote order.plan = Result.ok p → p.1 = .Ok ())
     (no_sales : ∀ s : Fin 2, (order.sales.val[s.val]!).val = [])
     (no_buys : ∀ s : Fin 2, order.buys.val[s.val]! = 0#u64) (no_fee : order.fee = 0#u64) :
-    books.ledger.execute I cash who lots taxable month quote order ⦃ p => ∃ ex, p.1 = .Ok ex ⦄ := by
+    books.ledger.execute I cash who lots taxable month quote order ⦃ p =>
+      p.1 = .Ok ⟨Array.make 2#usize [0#u64, 0#u64] (by simp), Array.make 2#usize [0#u64, 0#u64] (by simp)⟩ ⦄ := by
   unfold books.ledger.execute
   simp only [alloc.vec.Vec.len, alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_mut_slice_index]
   split
@@ -964,7 +965,7 @@ theorem execute_sheltered_ok {I : books.postings.Lots L} {U : L → ℕ → ℕ}
     subst z9
     rw [buy_whole_zero]
     simp only [uncurry_apply_pair, branch_Ok', bind_ok]
-    exact (WP.spec_ok _).mpr ⟨_, rfl⟩)
+    exact (WP.spec_ok _).mpr rfl)
 
 /-! ## 7. The order's phase on the model book -/
 
@@ -998,6 +999,27 @@ theorem executePhase_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ}
   · obtain ⟨-, p, -, hg, -, -⟩ := finish_spec hs'
     rw [hg]
     exact hlen
+
+/-- **The order's phase carries out an order `execute` carries out**: when `execute` returns `Ok ex`, so
+does the phase. -/
+theorem executePhase_of_ok {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : ListedJournal I U M)
+    (s : MState M S) (taxable month : Usize) (quote : Array U64 2#usize) (o : books.ledger.Order)
+    (htax : taxable.val = M.taxable.val) (ha : taxable.val < s.g.cash.accounts.val.length)
+    (hlN : s.g.cash.accounts.val.length ≤ N) {ex : books.ledger.Executed}
+    (hok : books.ledger.execute I s.g.cash s.g.who s.lots taxable month quote o ⦃ p => p.1 = .Ok ex ⦄) :
+    ∃ s1, executePhase I s taxable month quote o = Result.ok (.Ok ex, s1) := by
+  obtain ⟨r, s', hrun, -, -⟩ := executePhase_returns hj s taxable month quote o htax ha hlN
+  obtain ⟨out, hout, hp⟩ := spec_ok_val hok
+  obtain ⟨r0, cash', who', lots'⟩ := out
+  simp only at hp
+  subst hp
+  unfold executePhase at hrun ⊢
+  rw [hout] at hrun ⊢
+  simp only [bind_ok] at hrun ⊢
+  cases hf : finish s { s.g with cash := cash', who := who' } lots' with
+  | ret s1' => exact ⟨s1', by simp [hf]⟩
+  | vis e k => simp [hf] at hrun
+  | div => simp [hf] at hrun
 
 end Phase
 
