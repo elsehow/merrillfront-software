@@ -203,7 +203,7 @@ structure Purchase (Jurisdiction Account Security : Type) where
 
 /-- **A history of purchases is accepted when the books accept it, on a quiet register where no
 purchase replaces a loss.** Each purchase, dated `date`, is made on the books exactly as the books
-run it as an operation, and the register's losses are as they were. -/
+run it as an operation, the register's losses are as they were, and it is still quiet. -/
 theorem runTrades_buys (date : Date) (law : Laws Jurisdiction Person Wrapper Status Rates year)
     (told : Jurisdiction → Matching (Holder Person Account Security) Security) :
     ∀ (qs : List (Purchase Jurisdiction Account Security)) (b b' : Books Jurisdiction Person Account Security Wrapper)
@@ -214,11 +214,11 @@ theorem runTrades_buys (date : Date) (law : Laws Jurisdiction Person Wrapper Sta
       b.run (qs.map fun q => Books.Op.acquire q.account q.security date q.shares q.paid q.cost) = some (b', k) →
       ∃ r' ops, Books.runTrades law told
           (qs.map fun q => (date, Books.Trade.acquire q.account q.security q.shares q.paid q.cost)) b r =
-            some (b', r', ops) ∧ ∀ j, r'.losses j = r.losses j
-  | [], b, b', k, r, _, _, _, ran => by
+            some (b', r', ops) ∧ (∀ j, r'.losses j = r.losses j) ∧ Quiet told date r'
+  | [], b, b', k, r, _, quiet, _, ran => by
     simp only [List.map_nil, Books.run, Option.some.injEq, Prod.mk.injEq] at ran
     obtain ⟨rfl, -⟩ := ran
-    exact ⟨r, [], rfl, fun _ => rfl⟩
+    exact ⟨r, [], rfl, fun _ => rfl, quiet⟩
   | q :: rest, b, b', k, r, pos, quiet, replaces, ran => by
     simp only [List.map_cons, Books.run, Option.bind_eq_some_iff, Option.map_eq_some_iff,
       Prod.exists, Prod.mk.injEq, Books.step] at ran
@@ -232,12 +232,13 @@ theorem runTrades_buys (date : Date) (law : Laws Jurisdiction Person Wrapper Sta
       rcases List.mem_append.mp amem with old | fresh
       · exact quiet j l mem a old
       · rw [own a fresh]; exact replaces j l mem q List.mem_cons_self
-    obtain ⟨r', ops, ok, kept⟩ := runTrades_buys date law told rest next after later r₁
+    obtain ⟨r', ops, ok, kept, quiet''⟩ := runTrades_buys date law told rest next after later r₁
       (fun q' mem => pos q' (List.mem_cons_of_mem _ mem)) quiet'
       (fun j l mem q' qmem => by
         rw [show r₁.losses j = r.losses j from congrFun losses j] at mem
         exact replaces j l mem q' (List.mem_cons_of_mem _ qmem)) ran
-    refine ⟨r', [] ++ [Books.Op.acquire q.account q.security date q.shares q.paid q.cost] ++ ops, ?_, fun j => by rw [kept j]; exact congrFun losses j⟩
+    refine ⟨r', [] ++ [Books.Op.acquire q.account q.security date q.shares q.paid q.cost] ++ ops, ?_,
+      fun j => by rw [kept j]; exact congrFun losses j, quiet''⟩
     simp [Books.runTrades, Books.trade, quiet.settleAll, made, ok]
 
 /-! ## 3. The whole basket -/
@@ -249,7 +250,8 @@ no transfers, no purchase of a forbidden security, and the household holds no ac
 sales run on the books as operations, the fee is paid in full from what is left, and the purchases
 run on the books after that. No sale leaves a loss that a purchase may replace. Then the
 specification's all-or-nothing basket (`Household.rebalance`) is accepted, and the household
-afterwards is the one before with the books those operations leave (and some register). -/
+afterwards is the one before with the books those operations leave and a register that is quiet:
+nothing in it can replace any of its losses. -/
 theorem rebalance_runs
     (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (law : Laws Jurisdiction Person Wrapper Status Rates year)
@@ -279,7 +281,7 @@ theorem rebalance_runs
         (fun j => exchange basket.date j (Share.value bu.shares (quote basket.date bu.security) + bu.charge))) =
       some (b3, k3)) :
     ∃ h' ops, h.rebalance law identical month quote policy basket exchange = some (h', ops) ∧
-      h' = { h with books := b3, register := h'.register } := by
+      h' = { h with books := b3, register := h'.register } ∧ Quiet (h.matching law identical) basket.date h'.register := by
   obtain ⟨r₁, ops₁, sold_ok, empty₁⟩ := runTrades_sells basket.date law (h.matching law identical)
     (exchange basket.date) _ h.books b1 k1 h.register empty sales_ran
   have traded : h.trade law identical basket.date (quote basket.date) exchange basket.sells basket.charges [] =
@@ -300,7 +302,7 @@ theorem rebalance_runs
   let qs : List (Purchase Jurisdiction Account Security) := basket.buys.map fun bu =>
     ⟨bu.account, bu.security, bu.shares, Share.value bu.shares (quote basket.date bu.security) + bu.charge,
       fun j => exchange basket.date j (Share.value bu.shares (quote basket.date bu.security) + bu.charge)⟩
-  obtain ⟨r₂, ops₂, bought_ok, _⟩ := runTrades_buys basket.date law (h.matching law identical)
+  obtain ⟨r₂, ops₂, bought_ok, -, quiet₂⟩ := runTrades_buys basket.date law (h.matching law identical)
     qs b2 b3 k3 r₁ (fun q mem => by
       obtain ⟨bu, bmem, rfl⟩ := List.mem_map.mp mem
       exact pos bu bmem)
@@ -329,6 +331,6 @@ theorem rebalance_runs
       ↓reduceIte, traded, transfers, Household.routes, List.map_nil, Books.run, bind, pure, Option.bind_some, spent]
     rw [bought]
     rfl
-  exact ⟨_, _, rebalanced, rfl⟩
+  exact ⟨_, _, rebalanced, rfl, quiet₂⟩
 
 end Merrillfront.Simulator.Ledger.TieBasket

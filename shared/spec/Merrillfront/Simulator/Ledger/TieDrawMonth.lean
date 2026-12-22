@@ -502,7 +502,8 @@ theorem DrawIn.same {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : TaxY
 
 /-- **The month's withdrawals on both sides.** From a ledger state `s` that stands for the household
 `h`, the ledger's withdrawals `ds` in turn (`drawAll`), when they all go through, leave a state that
-stands for the household after the specification's withdrawals `ws`, one `drawOf` for each, with their
+stands for the household after the specification's withdrawals `ws`, one `drawOf` for each, of what
+the ledger withheld (`heldV`), with their
 payments and withholding kept, with the same dues. Each is told as `DrawIn` says; the shell takes a
 withdrawal only when the ledger made it (`judged`: the simulator's `withdraw` is an error otherwise). -/
 theorem draw_month [FinEnum J] [FinEnum P] [FinEnum (Fin N)] {Level Spending Market Paid Receipt E A : Type}
@@ -516,7 +517,8 @@ theorem draw_month [FinEnum J] [FinEnum P] [FinEnum (Fin N)] {Level Spending Mar
       (∀ d ∈ ds, DrawIn M person year R plans h d (planOf d) (ownerOf d) (countryOf d) date) →
       drawAll C s ds = Result.ok (core.result.Result.Ok (), s') →
       ∃ ws : List (Withdrawal J (Fin N)),
-        List.Forall₂ (fun d w => ∃ x le, w = drawOf M d (planOf d) (countryOf d) x le) ds ws ∧
+        List.Forall₂ (fun d w => ∃ x le, heldV d.pretax.val[d.plan.val]! d.gross.val d.withhold.val = some x ∧
+          w = drawOf M d (planOf d) (countryOf d) x le) ds ws ∧
         CorrAll M person year R s' (kept h price date ws) dues
   | [], h, s, s', corr, _, _, run => by
     simp only [drawAll] at run
@@ -551,7 +553,7 @@ theorem draw_month [FinEnum J] [FinEnum P] [FinEnum (Fin N)] {Level Spending Mar
     have i0 := ins d List.mem_cons_self
     obtain ⟨le, c1⟩ := draw_one person year R plans h dues s s1 d (planOf d) (ownerOf d) (countryOf d)
       date price x corr p0 i0 hw
-    obtain ⟨hcash, -, -, -, hlen, -⟩ := withdrawPhase_made s d p0 hw
+    obtain ⟨hcash, hheld, -, -, hlen, -⟩ := withdrawPhase_made s d p0 hw
     set w := drawOf M d (planOf d) (countryOf d) x.val le with hw'
     have held : w.amount ≤ h.books.holdings.cash w.plan := by
       show d.gross.val ≤ h.books.holdings.cash (planOf d)
@@ -566,6 +568,6 @@ theorem draw_month [FinEnum J] [FinEnum P] [FinEnum (Fin N)] {Level Spending Mar
       (fun d' m => by have := pre d' (List.mem_cons_of_mem _ m); rw [← hlen] at this; exact this)
       (fun d' m => (ins d' (List.mem_cons_of_mem _ m)).same wr ho) hrest
     obtain ⟨b, o, p, wh⟩ := kept_cons h price date w ws held
-    exact ⟨w :: ws, List.Forall₂.cons ⟨x.val, le, rfl⟩ f2, corrAll_congr c2 b o p wh⟩
+    exact ⟨w :: ws, List.Forall₂.cons ⟨x.val, le, hheld, rfl⟩ f2, corrAll_congr c2 b o p wh⟩
 
 end Merrillfront.Simulator.Ledger.TieDrawMonth

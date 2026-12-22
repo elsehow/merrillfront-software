@@ -361,7 +361,8 @@ such that any basket of them with those charges, whose buys are the sheltered pu
 taxable ones (`OrderIn`), that the policy allows (`ShelterAllowed`), on a household whose register
 holds no acquisition and none of whose sales leaves a loss a purchase of it replaces (what
 `BrokerLossCheck.Cleared` is to discharge), is accepted. The household after is the one before with
-other books and register, and those books agree with the ledger after the order in every account:
+other books and a quiet register (`TieBasket.Quiet`: nothing in it can replace any of its losses), and
+those books agree with the ledger after the order in every account:
 the taxable account (`TaxTies`), each other account's cash, and each sheltered account's shares of
 each sleeve. -/
 theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : Spec J P Sec W N L)
@@ -389,7 +390,8 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
             (decide (bu.security = l.security) || (h.matching law identical j).identical l.security bu.security) =
               false) →
         ∃ h' ops, h.executeBasket law identical month prices policy plans a exchange = some (h', ops) ∧
-          h' = { h with books := h'.books, register := h'.register } ∧ TaxTies M h'.books A' lots' ∧
+          h' = { h with books := h'.books, register := h'.register } ∧
+          TieBasket.Quiet (h.matching law identical) a.date h'.register ∧ TaxTies M h'.books A' lots' ∧
           (∀ j, j ≠ M.taxable → h'.books.holdings.cash j = cashAt A'.val j.val) ∧
           (∀ j, j ≠ M.taxable → ∀ s : Fin 2, shareOf h'.books j (M.held j s) = unitsOf A'.val j.val s.val) := by
   obtain ⟨A1, -, -, -, ⟨paid, spent, hT⟩, -, hcashA, hunitsA, -, hcosts, -⟩ := ok
@@ -600,13 +602,13 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
     · obtain ⟨_, _, _, rfl, p⟩ := mem_shelterBuys m
       exact p
     · exact (taxable_buy bu m).2.2
-  obtain ⟨h', ops, hreb, heq⟩ := rebalance_runs h law identical month prices
+  obtain ⟨h', ops, hreb, heq, quiet⟩ := rebalance_runs h law identical month prices
     { policy with transfer := h.routeAllowed policy plans }
     ⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans a.funding, a.charges⟩ exchange
     hin.dated allowed hin.no_transfers forbidden pos empty b2 b3 b5 (kS + (k1 + k2)) k3' (kB + (k4 + k5))
     sales_ran fops (by rw [hin.fee]; exact hfee) hfee_ran no_wash purchases_ran
   have hb : h'.books = b5 := by rw [heq]
-  refine ⟨h', ops, hreb, by rw [hb]; exact heq, hb ▸ hT5, fun j ne => ?_, fun j ne s => ?_⟩
+  refine ⟨h', ops, hreb, by rw [hb]; exact heq, quiet, hb ▸ hT5, fun j ne => ?_, fun j ne s => ?_⟩
   · -- the cash of another account
     rw [hb, (K5.2.2 j ne).2]
     have cB := hcashB j
