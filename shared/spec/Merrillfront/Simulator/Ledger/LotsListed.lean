@@ -13,7 +13,8 @@ A listed order reaches the taxable lots by two calls: `lots::sell_listed`, which
 list of picks names in one pass over the sleeve's tickets, and `lots::buy_units`, which buys whole
 units as one lot of the purchase pool. This file proves both of the real sleeve and lifts them to the
 household's contract for a listed order (`Execute.ListedJournal`), so `execute_spec` holds of the real
-lots (`execute_real`), and an order whose every part fits is carried out (`execute_real_returns`).
+lots (`execute_real`), and an order whose every part fits for them is one `Execute.execute_of_returns`
+carries out (`real_order_returns`).
 
 The sale of one lot (`lot_sale`, then the observer's call after it, `sale_round`) is for the ticket at
 the pass's place, with the tickets kept being those already passed and not sold out, then those not
@@ -1850,22 +1851,20 @@ theorem RealBuy.mono {lots lots' : Inheriting} {s : Fin 2} {units q charge : U64
   · exact .inl hz
   · exact .inr ⟨cents, canadian, hc, fx ▸ hcv, takes _ _ refuses⟩
 
-/-- **An order of the real lots whose every part fits is carried out.** For lots in the invariant
-and a plan that fits and trades through to `A1`: each sleeve's picks are a list its sale can meet
-(`ListedPlan`), paying what `plannedPaid` says; each sleeve's purchase is one the lots take
+/-- **An order of the real lots whose every part fits** (`Execute.OrderReturns`). For lots in the
+invariant and a plan that fits and trades through to `A1`: each sleeve's picks are a list its sale can
+meet (`ListedPlan`), paying what `plannedPaid` says; each sleeve's purchase is one the lots take
 (`RealBuy`), costing `cost0` and `cost1`; the taxable account's cash with what the sales pay fits a
-`u64` and covers the fee and both purchases. Then `execute` returns `Ok`. -/
-theorem execute_real_returns {T : Type} {TI : books.lots.Terms T} {terms : T}
+`u64` and covers the fee and both purchases. -/
+theorem real_order_returns {T : Type} {TI : books.lots.Terms T} {terms : T}
     {gains0 : Array (Array I64 3#usize) 2#usize}
     (hlong : ∀ day, ∃ b, TI.long terms day = Result.ok b)
-    (R : Reading J P Sec N) (pool : Fin 2 → ℕ)
-    (cash : books.ledger.Cash) (who : books.ledger.Who) (lots : Inheriting)
-    (taxable month : Usize) (quote : Array U64 2#usize) (order : books.ledger.Order)
+    (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (lots : Inheriting)
+    (accounts : alloc.vec.Vec books.postings.Account)
+    (taxable : Usize) (quote : Array U64 2#usize) (order : books.ledger.Order)
     (hI : (inheritingSpec (W := W) (Z := Z) R pool).LInv lots)
-    (htax : taxable.val = R.taxable.val)
-    (ha : taxable.val < cash.accounts.val.length) (hlN : cash.accounts.val.length ≤ N)
-    (fits : Execute.OrderFits taxable cash.accounts order) (A1 : alloc.vec.Vec books.postings.Account)
-    (traded : books.postings.trade cash.accounts quote order.plan = Result.ok (.Ok (), A1))
+    (fits : Execute.OrderFits taxable accounts order) (A1 : alloc.vec.Vec books.postings.Account)
+    (traded : books.postings.trade accounts quote order.plan = Result.ok (.Ok (), A1))
     (plan0 : ListedPlan (lots.sleeves 0).index (lots.sleeves 0).shards
       (alloc.vec.Vec.deref order.sales.val[0]!).val quote.val[0]!.val)
     (plan1 : ListedPlan (lots.sleeves 1).index (lots.sleeves 1).shards
@@ -1882,9 +1881,8 @@ theorem execute_real_returns {T : Type} {TI : books.lots.Terms T} {terms : T}
     (covers : order.fee.val + cost1 + cost0 ≤ cashAt A1.val taxable.val +
       plannedPaid (lots.sleeves 0).index.lots.val quote.val[0]!.val [] (alloc.vec.Vec.deref order.sales.val[0]!).val +
       plannedPaid (lots.sleeves 1).index.lots.val quote.val[1]!.val [] (alloc.vec.Vec.deref order.sales.val[1]!).val) :
-    books.ledger.execute (inheritingLots (inheritingListed TI terms gains0))
-        cash who lots taxable month quote order ⦃ p => ∃ ex, p.1 = .Ok ex ⦄ := by
-  obtain ⟨bs, st, hpools⟩ := hI
+    Execute.OrderReturns (inheritingLots (inheritingListed TI terms gains0)) lots accounts taxable quote order := by
+  obtain ⟨bs, st, -⟩ := hI
   have h0 : books.postings.STOCK.val < 2 := by simp [books.postings.STOCK]
   have h1 : books.postings.BOND.val < 2 := by simp [books.postings.BOND]
   have f0 : (⟨books.postings.STOCK.val, h0⟩ : Fin 2) = 0 := Fin.ext (by simp [books.postings.STOCK])
@@ -1908,8 +1906,7 @@ theorem execute_real_returns {T : Type} {TI : books.lots.Terms T} {terms : T}
   rw [f1, s11] at hpaid1
   rw [f1] at room1 other2
   have s20 : lots2.sleeves 0 = lots1.sleeves 0 := other2 0 (by decide)
-  refine Execute.execute_returns (inheritingListedJournal (W := W) (Z := Z) hlong R pool) cash who lots taxable month quote order
-    ⟨bs, st, hpools⟩ htax ha hlN fits A1 traded paid0 paid1 lots1 lots2 call0 call1 (by omega) (by omega) ?_
+  refine ⟨fits, A1, paid0, paid1, lots1, lots2, traded, call0, call1, by omega, by omega, ?_⟩
   -- the bonds' purchase, then the stocks'
   have bond : RealBuy lots2 ⟨books.postings.BOND.val, h1⟩ order.buys.val[1]! quote.val[1]! order.charges.val[1]! := by
     rw [f1]

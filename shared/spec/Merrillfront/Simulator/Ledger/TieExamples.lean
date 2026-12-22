@@ -21,7 +21,7 @@ sleeve opened by `lots::open` (section 1), and a shell whose conversions are con
   spending paid from it, no order, no life event; the run from it ties (`may_tied`), and May is fed to that tie
   from its statement alone, its sales named there as none (`may_ran`).
 * Section 5: **a July that trades in the TFSA** (`july_for`), the opening month: the order sells half of
-  the TFSA's block and buys as much of the bond sleeve's security (`july_trade`, `july_traded`), the pay
+  the TFSA's block and buys as much of the bond sleeve's security (`july_trade`, `july_returns`), the pay
   and spending as in May; the run from it ties (`july_tied`), and July is fed to that tie from its
   statement alone, its sales named there as the TFSA's one sale (`july_shelter`) and no taxable one
   (`july_taxable`) (`july_ran`). Its basket leaves nothing to match: the sale is of a security it does
@@ -1242,16 +1242,36 @@ def julyPa : PayCashArgs :=
 /-- The shell in July. -/
 def julyConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv (some julyOA) 7#u32 julyPa false 1#u64
 
-/-- **The book's trade in July** returns, to the state after the order. -/
-theorem july_traded (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
+/-- **July's order fits in every part**: the plan fits and trades through, the two listed sales of no
+picks are met paying nothing, and there is no fee and nothing to buy in the taxable account. -/
+theorem july_returns (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    (modelBook I Lots.inheritingBI zeroAssessor julyConv).trade julyState 0#usize () () () =
-      Result.ok (core.result.Result.Ok (), { julyS1 I hj with shell := () }) := by
+    Execute.OrderReturns I julyState.lots julyState.g.cash.accounts 0#usize julyQuote julyOrder := by
+  have A : julyState.g.cash.accounts.val = [account 300_00#u64, tfsaAccount 0#u64] := rfl
+  obtain ⟨lots1, h1, inv1⟩ := hj.listed_none julyState.lots julyState.inv books.postings.STOCK
+    (alloc.vec.Vec.deref julyOrder.sales.val[0]!) julyQuote.val[0]! (by simp [books.postings.STOCK]) rfl
+  obtain ⟨lots2, h2, -⟩ := hj.listed_none lots1 inv1 books.postings.BOND
+    (alloc.vec.Vec.deref julyOrder.sales.val[1]!) julyQuote.val[1]! (by simp [books.postings.BOND]) rfl
+  refine ⟨⟨by rw [A]; rfl, fun _ => ⟨rfl, rfl⟩⟩, julyTraded, 0#u64, 0#u64, lots1, lots2, july_trade, h1, h2,
+    ?_, ?_, .inl ⟨rfl, .inl ⟨rfl, trivial⟩⟩⟩
+  · have := TiePayCash.cashAt_le julyTraded.val 0
+    show cashAt julyTraded.val 0 + 0 + 0 ≤ top
+    omega
+  · exact Nat.zero_le _
+
+/-- **The shell takes July's order**: it accepts what the order carried out, and the order withdraws
+nothing, to the state after it. -/
+theorem july_accepts (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
+    (hj : Execute.ListedJournal I U spec) :
+    ∀ ex s1, executePhase I julyState julyOA.taxable julyOA.month julyOA.quote julyOrder = Result.ok (.Ok ex, s1) →
+      ∃ sh s2, julyConv.executed julyState s1 ex = .Ok sh ∧
+        drawAll julyConv { s1 with shell := sh } julyOA.draws = Result.ok (core.result.Result.Ok (), s2) ∧
+        { julyS1 I hj with shell := () } = { s2 with shell := julyConv.afterOrder s2 } := by
+  intro ex s1 hx
   have e : executePhase I julyState 0#usize 0#usize julyQuote julyOrder = Result.ok (.Ok julyEx, julyS1 I hj) :=
     (july_execute I hj).choose_spec.1
-  simp only [modelBook, julyConv, conv, orderPhase, julyOA]
-  rw [e]
-  simp only [bind_ok, drawAll]
+  obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective (e.symm.trans hx))
+  exact ⟨(), _, rfl, rfl, rfl⟩
 
 /-- Ada's pay in July. -/
 def julyPay : Pay Country Person (Fin 2) Item :=
@@ -1303,8 +1323,8 @@ noncomputable def julyCase (I : books.postings.Lots Lots.Inheriting) {U : Lots.I
     (hj : Execute.ListedJournal I U spec) :
     Case I reading pool zeroAssessor julyConv julyState (house 300_00 0) julyArgs :=
   .trading julyOA julyOrder (fun _ => 0) (fun _ => 0) (fun _ => .us) 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx
-    julyPa { julyS1 I hj with shell := () } rfl rfl rfl (july_traded I hj) julyDate july_day (fun _ _ => 0)
-    july_given
+    julyPa { julyS1 I hj with shell := () } rfl rfl rfl (july_returns I hj) (july_accepts I hj) julyDate july_day
+    (fun _ _ => 0) july_given
 
 
 /-- **A sale of no picks sells no lot**: the lots' `Picked` of an empty list of picks is empty. -/

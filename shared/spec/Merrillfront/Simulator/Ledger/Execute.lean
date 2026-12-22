@@ -1245,6 +1245,38 @@ theorem execute_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M :
     simp only [uncurry_apply_pair, branch_Ok', bind_ok]
     exact (WP.spec_ok _).mpr ⟨_, rfl⟩)
 
+/-- **An order whose every part fits**, from the accounts `accounts` and the lots `lots`: the plan fits
+and its trades go through (`trade_returns` gives this of a plan that fits, `TradeFits`); the stock
+sleeve's listed sale is met, and the bond sleeve's from the lots it leaves; the taxable account's cash
+with what both pay fits a `u64` and covers the fee; and the purchases, the bonds' then the stocks',
+fit the cash left (`BuyFits`). -/
+def OrderReturns (I : books.postings.Lots L) (lots : L) (accounts : alloc.vec.Vec books.postings.Account)
+    (taxable : Usize) (quote : Array U64 2#usize) (order : books.ledger.Order) : Prop :=
+  OrderFits taxable accounts order ∧
+  ∃ (A1 : alloc.vec.Vec books.postings.Account) (paid0 paid1 : U64) (lots1 lots2 : L),
+    books.postings.trade accounts quote order.plan = Result.ok (.Ok (), A1) ∧
+    I.sell_listed lots books.postings.STOCK (alloc.vec.Vec.deref order.sales.val[0]!) quote.val[0]! =
+      Result.ok (some paid0, lots1) ∧
+    I.sell_listed lots1 books.postings.BOND (alloc.vec.Vec.deref order.sales.val[1]!) quote.val[1]! =
+      Result.ok (some paid1, lots2) ∧
+    cashAt A1.val taxable.val + paid0.val + paid1.val ≤ top ∧
+    order.fee.val ≤ cashAt A1.val taxable.val + paid0.val + paid1.val ∧
+    BuyFits I lots2 books.postings.BOND order.buys.val[1]! quote.val[1]! order.charges.val[1]!
+      (cashAt A1.val taxable.val + paid0.val + paid1.val - order.fee.val) fun lots3 left =>
+        BuyFits I lots3 books.postings.STOCK order.buys.val[0]! quote.val[0]! order.charges.val[0]! left
+          fun _ _ => True
+
+/-- `execute_returns`, of an order whose every part fits. -/
+theorem execute_of_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spec J P Sec W N L}
+    (hj : ListedJournal I U M) (cash : books.ledger.Cash) (who : books.ledger.Who) (lots : L)
+    (taxable month : Usize) (quote : Array U64 2#usize) (order : books.ledger.Order)
+    (hI : M.LInv lots) (htax : taxable.val = M.taxable.val) (ha : taxable.val < cash.accounts.val.length)
+    (hlN : cash.accounts.val.length ≤ N) (returns : OrderReturns I lots cash.accounts taxable quote order) :
+    books.ledger.execute I cash who lots taxable month quote order ⦃ p => ∃ ex, p.1 = .Ok ex ⦄ := by
+  obtain ⟨fits, A1, paid0, paid1, lots1, lots2, traded, met0, met1, room, fee, buys⟩ := returns
+  exact execute_returns hj cash who lots taxable month quote order hI htax ha hlN fits A1 traded paid0 paid1
+    lots1 lots2 met0 met1 room fee buys
+
 /-! ## 7. The order's phase on the model book -/
 
 section Phase
@@ -1308,6 +1340,19 @@ theorem executePhase_of_ok {I : books.postings.Lots L} {U : L → ℕ → ℕ} (
     · rw [hg]
   | vis e k => simp [hf] at hrun
   | div => simp [hf] at hrun
+
+/-- **The order's phase carries out an order whose every part fits** (`OrderReturns`). -/
+theorem executePhase_of_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : ListedJournal I U M)
+    (s : MState M S) (taxable month : Usize) (quote : Array U64 2#usize) (o : books.ledger.Order)
+    (htax : taxable.val = M.taxable.val) (ha : taxable.val < s.g.cash.accounts.val.length)
+    (hlN : s.g.cash.accounts.val.length ≤ N)
+    (returns : OrderReturns I s.lots s.g.cash.accounts taxable quote o) :
+    ∃ ex s1, executePhase I s taxable month quote o = Result.ok (.Ok ex, s1) := by
+  obtain ⟨out, hout, ex, hex⟩ := spec_ok_val (execute_of_returns hj s.g.cash s.g.who s.lots taxable month quote o
+    s.inv htax ha hlN returns)
+  obtain ⟨s1, h1, -⟩ := executePhase_of_ok hj s taxable month quote o htax ha hlN (ex := ex) (fun _ _ => True)
+    (by rw [hout]; exact (WP.spec_ok _).mpr ⟨hex, trivial⟩)
+  exact ⟨ex, s1, h1⟩
 
 end Phase
 

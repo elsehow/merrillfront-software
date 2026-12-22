@@ -79,11 +79,19 @@ ledger's `most_withheld_percent` and `withheld_toward`, proved in `Ledger/Withho
 shell calls); and the resources the household's rule reads count the tax on the year so far, a refund not
 yet demanded counted only once it arrives.
 
+**What a trading month takes of its order.** Not that the order returns: that its every part fits
+(`Execute.OrderReturns`): the plan's trades go through (`trade_returns` gives it of a plan that fits),
+each sleeve's listed sale is met, the taxable cash with what they pay fits and covers the fee, and the
+purchases fit what is left (`Execute.BuyFits`); then the order is carried out (`Execute.execute_returns`).
+For the real lots each of these is a fit of the order's own amounts (`Lots.SaleLift.real_order_returns`):
+the picks rise through the sleeve's tickets, each selling some units and no more than its lot holds
+(`Lots.ListedPlan`), what they are paid fits, and each purchase's cost converts and its index refuses it
+not (`Lots.SaleLift.RealBuy`). Besides that, the shell takes what the order carried out and the order's
+withdrawals go through (`Case.trading`).
+
 **What is still owed.**
 * a worked run that chains December, January and February from an opening (above);
-* the taxable order's returns: that `sell_picks` and `buy_whole` return when their amounts fit, as
-  `trade_returns` shows of the plan's trades, so that a trading month's order need not be given as
-  returned;
+* a worked trading month whose order sells and buys in the taxable account;
 * the basket's gate (`TieTradeMonth.TradeIn.gate`: its sales and purchases leave nothing to match)
   discharged from the ledger's loss check (`basket::check_losses`) instead of taken;
 * an opening in January or February (`TieDues.OpeningIn.late`), whose year before the ledger is not told;
@@ -582,9 +590,11 @@ household `h`, with what the comparison fixes of it:
 * `quiet`: the order is empty (`idle`); the shell's pay, income facts, rate and payment arguments.
 * `drawing`: the order only withdraws: the order, the accounts, owners and countries of its withdrawals,
   and the state `s3` the book's `trade` returned with `Ok`.
-* `trading`: the order trades and withdraws: the same, what it carries out, its taxable index the books',
-  and the order's day `date`, the charges `charges` and the sheltered accounts told as `ShelterGiven`
-  says.
+* `trading`: the order trades and withdraws: the same, but for the book's `trade`: the order's every part
+  fits (`Execute.OrderReturns`, its plan's trades, its listed sales met, its cash covering the fee and its
+  purchases), and the shell takes what it carried out, its withdrawals going through to `s3`; its taxable
+  index the books', and the order's day `date`, the charges `charges` and the sheltered accounts told as
+  `ShelterGiven` says.
 Whether someone dies at the month's end is told with its close (`Passes`). -/
 inductive Case (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry)
@@ -602,8 +612,11 @@ inductive Case (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
       (s3 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
       (horder : C.order s x.m x.lv x.target x.sp = some oa) (ho : oa.order = some ord)
       (htax : oa.taxable.val = (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).taxable.val)
-      (traded : (modelBook I Lots.inheritingBI AI C).trade s x.m x.lv x.target x.sp =
-        Result.ok (core.result.Result.Ok (), s3))
+      (returns : Execute.OrderReturns I s.lots s.g.cash.accounts oa.taxable oa.quote ord)
+      (accepts : ∀ ex s1, executePhase I s oa.taxable oa.month oa.quote ord = Result.ok (.Ok ex, s1) →
+        ∃ sh s2, C.executed s s1 ex = .Ok sh ∧
+          drawAll C { s1 with shell := sh } oa.draws = Result.ok (core.result.Result.Ok (), s2) ∧
+          s3 = { s2 with shell := C.afterOrder s2 })
       (date : Date) (day : date.days = (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).day s.lots)
       (charges : Fin N → Sec → ℕ)
       (shelters : ShelterGiven (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) oa.quote h x.o.quote date charges)
@@ -622,7 +635,7 @@ def Case.In {s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S}
   | .drawing oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 _ _ _, a =>
     DrawingIn I Lots.inheritingBI AI C s3 x.m x.lv x.sp x.market person x.month.taxYear R plans identical assess x.month
       x.law x.before h a x.noEvents oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa
-  | .trading oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 _ _ _ _ date _ charges _, a =>
+  | .trading oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 _ _ _ _ _ date _ charges _, a =>
     a.charges = charges ∧ a.date = date ∧
       TradeIn I Lots.inheritingBI AI C s s3 x.m x.lv x.sp x.market person x.month.taxYear R plans identical assess x.month
         x.law x.before h a x.noEvents oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa
@@ -765,8 +778,11 @@ theorem settles
     exact ⟨s3, s4, _, ow', traded, hs, cA4, dc', rw', clear',
       TieDues.step_dated plans identical assess x.month x.law x.before h a x.noEvents hin.pays_year hin.payouts_year dated,
       clearR, hin.countries, by have := hin.year_two; omega, fun k => (hin.paying k).2⟩
-  | trading oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 horder ho htax traded date day charges
-      shelters =>
+  | trading oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 horder ho htax returns accepts date day
+      charges shelters =>
+    have hN : s.g.cash.accounts.val.length = N := corr.1.1.accounts
+    have traded := TieTradeMonth.trade_of_returns hj Lots.inheritingBI AI C s s3 x.m x.lv x.target x.sp oa ord
+      horder ho htax (by rw [hN, htax]; exact Fin.isLt _) (le_of_eq hN) returns accepts
     obtain ⟨sells, hnamed, H⟩ := trading_month hj Lots.inheritingBI AI C s s3 x.m x.lv x.target x.sp x.market person
       x.month.taxYear R plans identical assess x.month x.law x.before h x.noEvents oa ord planOf ownerOf countryOf u0 c0
       u1 c1 f0 f1 fx pa corr dc clear horder ho htax traded date day charges shelters

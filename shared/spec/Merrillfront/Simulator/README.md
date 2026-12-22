@@ -1047,9 +1047,10 @@ Two more are the shell's, not the tie's:
 Still owed:
 
 * a worked run that chains December, January and February from an opening;
-* that the taxable order's sales and purchases (`sell_picks`, `buy_whole`)
-  return when their amounts fit, as the plan's trades do (`trade_returns`),
-  so that a trading month's order need not be given as returned;
+* a worked trading month whose order sells and buys in the taxable
+  account (a trading month takes of its order only that its every part
+  fits, `Execute.OrderReturns`, which the real lots give from the order's
+  own amounts, `real_order_returns`);
 * the basket's gate (nothing left to match) discharged from the ledger's
   loss check instead of taken;
 * an opening in January or February;

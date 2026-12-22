@@ -228,10 +228,11 @@ to choose the next caller to check.
     the real-dollar views callers read.
     The ledger has fractional share units where the spec has whole shares,
     one taxable account, no wash sales and no account reserved from spending.
+    A trading month takes of its order only that its every part fits.
     Still owed: a worked run chaining December, January and February from
-    an opening, that the taxable order's sales and purchases return when
-    their amounts fit, the basket's gate discharged from the loss check, an
-    opening in January or February, and other life events.
+    an opening, a worked month that sells and buys in the taxable account,
+    the basket's gate discharged from the loss check, an opening in January
+    or February, and other life events.
     See ["How production compares"](Merrillfront/Simulator/README.md#how-production-compares).
 
 ### Returns and decisions

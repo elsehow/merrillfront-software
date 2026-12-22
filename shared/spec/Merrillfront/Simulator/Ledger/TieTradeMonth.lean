@@ -432,6 +432,26 @@ theorem trade_ran (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI 
         exact ⟨ex, s1, sh, s2, hx, hop, hs3⟩
     · simp at hop
 
+/-- **The book's `trade` returns with an order whose every part fits** (`Execute.OrderReturns`): the
+order's phase is carried out (`Execute.executePhase_of_returns`), and when the shell takes what it did
+and the withdrawals go through, to `s2`, the trade returns `Ok`, the shell recording the month. -/
+theorem trade_of_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : Execute.ListedJournal I U M)
+    (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize) (lv target : Level)
+    (sp : Spending) (oa : OrderArgs) (ord : books.ledger.Order)
+    (horder : C.order s m lv target sp = some oa) (ho : oa.order = some ord)
+    (htax : oa.taxable.val = M.taxable.val) (ha : oa.taxable.val < s.g.cash.accounts.val.length)
+    (hlN : s.g.cash.accounts.val.length ≤ N)
+    (returns : Execute.OrderReturns I s.lots s.g.cash.accounts oa.taxable oa.quote ord)
+    (accepts : ∀ ex s1, executePhase I s oa.taxable oa.month oa.quote ord = Result.ok (.Ok ex, s1) →
+      ∃ sh s2, C.executed s s1 ex = .Ok sh ∧
+        drawAll C { s1 with shell := sh } oa.draws = Result.ok (core.result.Result.Ok (), s2) ∧
+        s3 = { s2 with shell := C.afterOrder s2 }) :
+    (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3) := by
+  obtain ⟨ex, s1, hx⟩ := Execute.executePhase_of_returns hj s oa.taxable oa.month oa.quote ord htax ha hlN returns
+  obtain ⟨sh, s2, hsh, hd, rfl⟩ := accepts ex s1 hx
+  simp only [modelBook, horder, orderPhase, ho, hx, bind_ok, hsh, hd]
+
 /-- The household the specification's basket leaves, made or refused. -/
 def basketOf [FinEnum J] (h : Household J P (Fin N) Sec W Status Item Carry) {year : TaxYear}
     (law : Laws J P W Status Rates year) (identical : J → Sec → Sec → Bool) (month : Month) (plans : Plans J W)
