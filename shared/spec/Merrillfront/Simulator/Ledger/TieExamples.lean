@@ -1403,7 +1403,7 @@ theorem july_gate : ∀ sold sales, ({ house 300_00 0 with register := Books.Reg
   refine ⟨?_, fun j l mem _ bu hbu => ?_⟩
   · intro j l _ a amem
     simp [house, Books.Register.empty] at amem
-  obtain ⟨x, hx, hb⟩ := loss j l (by simpa [house, Books.Register.empty] using mem)
+  obtain ⟨⟨x, hx, hb⟩, -⟩ := loss j l (by simpa [house, Books.Register.empty] using mem)
   simp only [julyAction, List.mem_singleton] at hx hbu
   subst hx hbu
   obtain ⟨-, -, -, -, -, blk, hl, hs, -⟩ := open_fields 300_00 0

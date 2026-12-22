@@ -2,6 +2,8 @@ module
 
 public import Merrillfront.Simulator.Ledger.TieDrawMonth
 public import Merrillfront.Simulator.Ledger.TieDeathMonth
+public import Merrillfront.Household.BrokerLossCheck
+public import Merrillfront.Household.BrokerBasketCheck
 
 /-!
 # A month whose order trades, against the specification's `step`
@@ -670,7 +672,8 @@ theorem basketOf_shape [FinEnum J] (h : Household J P (Fin N) Sec W Status Item 
     exact ⟨_, _, rfl⟩
 
 /-- **A history of sales on a register with no acquisitions leaves none**, and each loss it leaves is one
-the register held or of the security of a block the sales sell from, as the books before read it. -/
+the register held or of the security of a block the sales sell from, as the books before read it, dated
+on the sales' day and matched by the rules of the country's law. -/
 theorem sells_losses [FinEnum J] {year : TaxYear} (law : Laws J P W Status Rates year)
     (told : J → Matching (Books.Holder P (Fin N) Sec) Sec) (date : Date) (ex : J → ℕ → ℕ) :
     ∀ (ps : List (Sell (Fin N) × ℕ)) (b b' : Books J P (Fin N) Sec W)
@@ -680,7 +683,8 @@ theorem sells_losses [FinEnum J] {year : TaxYear} (law : Laws J P W Status Rates
         b r = some (b', r', ops) →
       (∀ j, r'.acquisitions j = []) ∧
         ∀ j, ∀ l ∈ r'.losses j, l ∈ r.losses j ∨
-          ∃ p ∈ ps, Execute.blockSec b p.1.account p.1.slot = some l.security
+          (∃ p ∈ ps, Execute.blockSec b p.1.account p.1.slot = some l.security) ∧ l.date = date ∧
+            l.replacing = (law j).replacing
   | [], b, b', r, r', ops, noAcq, ran => by
     simp only [List.map_nil, Books.runTrades, Option.some.injEq, Prod.mk.injEq] at ran
     obtain ⟨-, rfl, -⟩ := ran
@@ -694,21 +698,21 @@ theorem sells_losses [FinEnum J] {year : TaxYear} (law : Laws J P W Status Rates
       b4, r4, o4, later, rfl, rfl, rfl⟩ := ran
     obtain ⟨acq', loss'⟩ := sells_losses law told date ex rest _ _ _ _ _ (by exact noAcq) later
     refine ⟨acq', fun j l mem => ?_⟩
-    rcases loss' j l mem with m | ⟨q, hq, hb⟩
+    rcases loss' j l mem with m | ⟨⟨q, hq, hb⟩, hd, hr⟩
     · rcases List.mem_append.mp m with m | m
       · exact Or.inl m
       · right
-        refine ⟨p, List.mem_cons_self, ?_⟩
         simp only [Books.lossesOf, List.mem_filterMap] at m
         obtain ⟨_, _, e⟩ := m
         split at e
         · cases e
-          simp [Execute.blockSec, hheld]
+          exact ⟨⟨p, List.mem_cons_self, by simp [Execute.blockSec, hheld]⟩, rfl, rfl⟩
         · cases e
-    · exact Or.inr ⟨q, List.mem_cons_of_mem _ hq, TieExecute.sell_blockSec hsell _ _ _ hb⟩
+    · exact Or.inr ⟨⟨q, List.mem_cons_of_mem _ hq, TieExecute.sell_blockSec hsell _ _ _ hb⟩, hd, hr⟩
 
 /-- **What a basket's sales leave to match, on an empty register**: no acquisition, and only losses of
-the securities of the blocks they sell from, as the books before read them. -/
+the securities of the blocks they sell from, as the books before read them, dated on the basket's day
+and matched by the rules of the country's law. -/
 theorem trade_sells_losses [FinEnum J] (h : Household J P (Fin N) Sec W Status Item Carry) {year : TaxYear}
     (law : Laws J P W Status Rates year) (identical : J → Sec → Sec → Bool) (date : Date) (price : Sec → ℕ)
     (exchange : Date → J → ℕ → ℕ) (sells : List (Sell (Fin N))) (charge : Fin N → Sec → ℕ)
@@ -716,7 +720,8 @@ theorem trade_sells_losses [FinEnum J] (h : Household J P (Fin N) Sec W Status I
     (ok : ({ h with register := Books.Register.empty } : Household J P (Fin N) Sec W Status Item Carry).trade
       law identical date price exchange sells charge [] = some (sold, sales)) :
     (∀ j, sold.register.acquisitions j = []) ∧
-      ∀ j, ∀ l ∈ sold.register.losses j, ∃ x ∈ sells, Execute.blockSec h.books x.account x.slot = some l.security := by
+      ∀ j, ∀ l ∈ sold.register.losses j, (∃ x ∈ sells, Execute.blockSec h.books x.account x.slot = some l.security) ∧
+        l.date = date ∧ l.replacing = (law j).replacing := by
   unfold Household.trade at ok
   simp only [List.any_nil, Bool.false_eq_true, ↓reduceIte] at ok
   obtain ⟨⟨b', r', ops⟩, ran, e⟩ := Option.map_eq_some_iff.mp ok
@@ -724,9 +729,123 @@ theorem trade_sells_losses [FinEnum J] (h : Household J P (Fin N) Sec W Status I
   simp only [Household.priced, List.map_nil, List.append_nil, List.map_map, Function.comp_def] at ran
   obtain ⟨acq, loss⟩ := sells_losses law _ date (exchange date) _ _ _ _ _ _ (fun _ => rfl) ran
   refine ⟨acq, fun j l mem => ?_⟩
-  rcases loss j l mem with m | ⟨p, hp, hb⟩
+  rcases loss j l mem with m | ⟨⟨p, hp, hb⟩, hd, hr⟩
   · cases m
-  · exact ⟨p.1, (List.of_mem_zip hp).1, hb⟩
+  · exact ⟨⟨p.1, (List.of_mem_zip hp).1, hb⟩, hd, hr⟩
+
+open Merrillfront.BrokerCash.Native in
+/-- **What the rule's wash-sale gate is told, against the household**: the inputs of the proved loss
+check (`basket::check_losses`: the sales, the lots near the order, the purchases and the related pairs,
+the day and the screening window `screen`) and of the proved purchase check (`basket::check_buys`: the
+recent losses and the replacement window `replace`), with each security named by its index `sec`:
+* `sold`: every loss the basket's sales leave is of a sale stated at a loss, in US or Canadian
+  dollars, of a lot of its security;
+* `near`: every acquisition waiting within `screen` days of the order is a lot stated near it, of its
+  security;
+* `bought`: every purchase of the basket is stated, of its security;
+* `waiting`: every loss waiting whose period the order falls in is stated as a recent loss, of its own
+  security and of each security the pairs relate to it;
+* `related`: the pairs relate every security to the ones the countries take as identical to it. -/
+structure GateTold [FinEnum J] (identical : J → Sec → Sec → Bool)
+    (h sold : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
+    (sec : Sec → ℕ) (sales : Slice books.basket.Sale) (lots : Slice books.basket.HeldLot)
+    (buys : Slice books.basket.Bought) (related : Slice books.basket.Related)
+    (losses : Slice books.basket.Loss) (today screen replace : U64) : Prop where
+  sold : ∀ j, ∀ l ∈ sold.register.losses j, ∃ s ∈ sales.val, (UsLoss s ∨ CaLoss s) ∧
+    ∀ lot, lots.val[s.lot.val]? = some lot → lot.security.val = sec l.security
+  near : ∀ j, ∀ x ∈ h.register.acquisitions j, x.acquired.within screen.val a.date →
+    ∃ hl ∈ lots.val, Near hl.day.val today.val screen.val ∧ hl.security.val = sec x.security
+  bought : ∀ bu ∈ a.buys, ∃ b ∈ buys.val, b.security.val = sec bu.security
+  waiting : ∀ j, ∀ l ∈ h.register.losses j, l.date.within l.replacing.days a.date →
+    ∀ t, (t = sec l.security ∨ ∃ p ∈ related.val, p.a.val = sec l.security ∧ p.b.val = t) →
+      ∃ x ∈ losses.val, x.security.val = t ∧ x.day.val ≤ today.val ∧ today.val - x.day.val ≤ replace.val
+  related : ∀ j x y, identical j x y = true → ∃ p ∈ related.val, p.a.val = sec x ∧ p.b.val = sec y
+
+/-- A date within `n` days of another is within any more. -/
+theorem within_mono {d a : Date} {n m : ℕ} (w : d.within n a) (le : n ≤ m) : d.within m a := by
+  rw [Date.within_iff] at w ⊢
+  omega
+
+open Merrillfront.BrokerCash.Native in
+/-- **The gate from the proved checks.** When the loss check and the purchase check both accept
+(reason 0) inputs told as `GateTold` says, with the purchase check reading the purchases' securities and
+no country's period longer than the screening window, the basket's sales and purchases leave nothing to
+match: the losses the sales leave (on a register with nothing waiting) are apart from the acquisitions
+waiting, and no purchase is of the security of a loss, waiting or left by the sales, whose period it
+falls in, or of one identical to it (what `TradeIn.gate` takes). -/
+theorem gate_of_checks [FinEnum J] (h : Household J P (Fin N) Sec W Status Item Carry) {year : TaxYear}
+    (law : Laws J P W Status Rates year) (identical : J → Sec → Sec → Bool) (a : Action J (Fin N) Sec Election)
+    (price : Sec → ℕ) (exchange : Date → J → ℕ → ℕ) (charge : Fin N → Sec → ℕ) (sec : Sec → ℕ)
+    (sales : Slice books.basket.Sale) (lots : Slice books.basket.HeldLot) (buys : Slice books.basket.Bought)
+    (related : Slice books.basket.Related) (losses : Slice books.basket.Loss) (bought barred : Slice Usize)
+    (today screen replace : U64) (r1 r2 : U8) (at1 at2 : Usize)
+    (hbought : bought.val = buys.val.map (·.security))
+    (days : ∀ j, (law j).replacing.days ≤ screen.val)
+    (rl : books.basket.check_losses sales lots buys related today screen = .ok (r1, at1)) (hr1 : r1.val = 0)
+    (rb : books.basket.check_buys bought barred losses today replace = .ok (r2, at2)) (hr2 : r2.val = 0)
+    (told : ∀ sold ops, ({ h with register := Books.Register.empty } : Household J P (Fin N) Sec W Status Item
+      Carry).trade law identical a.date price exchange a.sells charge [] = some (sold, ops) →
+      GateTold identical h sold a sec sales lots buys related losses today screen replace) :
+    ∀ sold ops, ({ h with register := Books.Register.empty } : Household J P (Fin N) Sec W Status Item
+      Carry).trade law identical a.date price exchange a.sells charge [] = some (sold, ops) →
+    TieBasket.Apart identical sold.register.losses h.register.acquisitions ∧
+    ∀ j, ∀ l ∈ h.register.losses j ++ sold.register.losses j, l.date.within l.replacing.days a.date →
+      ∀ bu ∈ a.buys, (decide (bu.security = l.security) || identical j l.security bu.security) = false := by
+  intro sold ops ok
+  have T := told sold ops ok
+  obtain ⟨-, dated⟩ := trade_sells_losses h law identical a.date price exchange a.sells charge sold ops ok
+  obtain ⟨v1, e1, p1⟩ := spec_ok_val (check_losses_spec sales lots buys related today screen)
+  obtain rfl := Result.ok_injective (e1.symm.trans rl)
+  have C := p1 hr1
+  obtain ⟨v2, e2, p2⟩ := spec_ok_val (check_buys_spec bought barred losses today replace)
+  obtain rfl := Result.ok_injective (e2.symm.trans rb)
+  obtain ⟨-, B, -⟩ := p2 hr2
+  have cleared : ∀ j, ∀ l ∈ sold.register.losses j, ∃ lot : books.basket.HeldLot,
+      (∀ b ∈ buys.val, b.security.val ≠ lot.security.val) ∧
+      (∀ b ∈ buys.val, ∀ p ∈ related.val, ¬ (p.a.val = lot.security.val ∧ p.b.val = b.security.val)) ∧
+      (∀ l' ∈ lots.val, Near l'.day.val today.val screen.val →
+        l'.security.val ≠ lot.security.val ∧
+        ∀ p ∈ related.val, ¬ (p.a.val = lot.security.val ∧ p.b.val = l'.security.val)) ∧
+      lot.security.val = sec l.security := by
+    intro j l mem
+    obtain ⟨s, hs, loss, hsec⟩ := T.sold j l mem
+    obtain ⟨lot, hlot, cl⟩ := C s hs
+    obtain ⟨c1, c2, -, c4⟩ := cl loss
+    exact ⟨lot, c1, c2, fun l' m n => ⟨(c4 l' m n).1, (c4 l' m n).2.1⟩, hsec lot hlot⟩
+  refine ⟨fun j l mem x xmem w => ?_, fun j l mem w bu hbu => ?_⟩
+  · obtain ⟨-, hd, hr⟩ := dated j l mem
+    have wx : x.acquired.within screen.val a.date := by
+      rw [Date.within_comm, ← hd]
+      exact within_mono w (by rw [hr]; exact days j)
+    obtain ⟨hl, hlm, hn, hhs⟩ := T.near j x xmem wx
+    obtain ⟨lot, -, -, c3, hls⟩ := cleared j l mem
+    obtain ⟨ne, nrel⟩ := c3 hl hlm hn
+    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not]
+    refine ⟨fun e => ne (by rw [hhs, hls, e]), ?_⟩
+    cases hid : identical j l.security x.security
+    · rfl
+    · obtain ⟨p, hp, pa, pb⟩ := T.related j _ _ hid
+      exact absurd ⟨by rw [pa, hls], by rw [pb, hhs]⟩ (nrel p hp)
+  · obtain ⟨b, hb, hbs⟩ := T.bought bu hbu
+    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not]
+    rcases List.mem_append.mp mem with mem | mem
+    · have bar : ∀ t, (t = sec l.security ∨ ∃ p ∈ related.val, p.a.val = sec l.security ∧ p.b.val = t) →
+          t ≠ sec bu.security := by
+        intro t ht e
+        obtain ⟨x, hx, xs, xd, xw⟩ := T.waiting j l mem w t ht
+        have hbm : b.security ∈ bought.val := by rw [hbought]; exact List.mem_map_of_mem hb
+        exact B x hx b.security hbm (by rw [xs, e, hbs]) ⟨xd, xw⟩
+      refine ⟨fun e => bar _ (.inl rfl) (by rw [e]), ?_⟩
+      cases hid : identical j l.security bu.security
+      · rfl
+      · obtain ⟨p, hp, pa, pb⟩ := T.related j _ _ hid
+        exact absurd rfl (bar _ (.inr ⟨p, hp, pa, pb⟩))
+    · obtain ⟨lot, c1, c2, -, hls⟩ := cleared j l mem
+      refine ⟨fun e => c1 b hb (by rw [hbs, hls, e]), ?_⟩
+      cases hid : identical j l.security bu.security
+      · rfl
+      · obtain ⟨p, hp, pa, pb⟩ := T.related j _ _ hid
+        exact absurd ⟨by rw [pa, hls], by rw [pb, hbs]⟩ (c2 b hb p hp)
 
 /-- **The rest of a month whose order is carried out, of the ledger against the specification's `step`.**
 From a household `h` whose basket leaves `hb` (accepted, or refused and leaving `h`), with the books and
