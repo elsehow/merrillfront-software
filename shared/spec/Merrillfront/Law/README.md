@@ -521,7 +521,7 @@ the loss to the whole lot (`../Simulator/README.md`).
 | US: a short sale's date is the day it is entered into (Treas. Reg. §1.1091-1(g)) | Pub. 550, "Short sales", Example: the $250 loss | The short sale itself, run as the sale (g) deems it; the year |
 | US: a replacement in the taxpayer's IRA disallows the loss and adds no basis; so the US shelters an IRA (`US.shelters`) | Rev. Rul. 2008-5: the $400 loss ($1,000 − $600) denied | When A bought the shares and the IRA's price, taken |
 | US: the required annual payment, the lesser of 90% of the year's tax and 100%, or 110% above $150,000 of adjusted gross income, of the year before's (§6654(d)(1)(B), (C); `US.requiredAnnual`) | Pub. 505 (2026), "Required Annual Payment—Line 12c", Example: $64,128 and $46,839, the required annual payment $46,839 | The cents: the spec keeps $64,127.70 and $46,839.10 |
-| US: each installment is the required installments to its day less what was paid by then (§6654(b)(3); `Paying.owing`) | Pub. 505 (2026), "Regular Installment Method", Example: $1,800 refigured at $4,100, the third payment $2,175 and the fourth $1,025 (Worksheet 2-12). "Estimated Tax Payments Not Required": withholding of a quarter by each due date leaves nothing to pay | The base is a current-year estimate there; the step pays on the year before's |
+| US: each installment is the required installments to its day less what was paid by then (§6654(b)(3); `Paying.owing`) | Pub. 505 (2026), "Regular Installment Method", Example: $1,800 refigured at $4,100, the third payment $2,175 and the fourth $1,025 (Worksheet 2-12). "Estimated Tax Payments Not Required": withholding of a quarter by each due date leaves nothing to pay | The base is a current-year estimate there; the step pays on the year before's, or the household's estimate of the year's tax so far if that is less |
 | Canada: instalments required only if net tax owing is over $3,000 for the year and for one of the two before (s. 156.1(1), (2)(b); `Canada.required`) | The CRA, "Options to calculate" (2026-01-20), Hugh: $3,500 for several years, then $500 with $250 a month more withheld, and no instalments for 2026. "Who has to pay": over $3,000 for 2026 "and in either 2025 or 2024". The 2026 calculation chart: net tax owing, line 21, the base divided by 4 | The year's own net tax owing, which the step cannot know; the chart's CPP and EI on self-employment |
 | Canada: identical properties averaged, an acquisition adding to the pool's number and cost and a disposition taking its proportion (s. 47(1)) | T4037 (Rev. 25), "Identical properties", Example 1: $4,500 for 250, $3,600 for the 200 sold, $900 for 50, $8,250 for 400. Example 2: $16,170.00 for 893.1799 units and $17,625.30 for 963.7228 | Example 2's sale: the guide takes $7,316.00 at the average rounded to a cent; the pool's proportion is $7,315.50 (below) |
 
@@ -1943,10 +1943,27 @@ pinned (the modules' examples; "Official examples", above).
   and the year before's part (§6654(d)(1)(B)(i)), and its $1,000 floor reads
   the year's tax less what was withheld ((e)(1)); Canada's s. 156(1)(a)(i)
   takes an estimate of it, and s. 156.1(2)(b) requires none if it is at most
-  $3,000. The household cannot know it before the year is over, so the step
-  pays on the year before's alone, which never asks less than the lesser of
-  the two. The annualized installment (§6654(d)(2)) and Canada's
-  second-preceding-year option (s. 156(1)(b)) are not stated.
+  $3,000. The household cannot know it before the year is over. The law
+  (`Paying.owing`) takes the year before's base and a cap, and the step
+  pays by each instalment day the lesser of the year before's shares to
+  date and the household's estimate (`Household.estimates`,
+  `../Simulator/Step/Spec.lean`): the tax on the year's records through the
+  end of the month before, less what was withheld toward that country where
+  its law does not count withholding toward the instalments, the US's
+  instalments being gross of the withholding that counts as paid toward
+  them. This is the household's behaviour, not a safe harbour. The US has
+  no such election: the estimate can be under both parts of
+  §6654(d)(1)(B), the year's 90% and the year before's part, and the
+  addition to tax of §6654(a) on the shortfall is not stated. Canada's
+  s. 156(1)(a)(i) names one estimate of the tax "for the year"; the
+  household re-estimates it at each instalment, of the tax built up so
+  far, and nets it of withholding, as the CRA reads net tax owing, which
+  the supplied text does not say; the interest of s. 161 on instalments
+  paid short is not stated. Under progressive rates the tax on the records
+  to date is less than its share of the year's, so the household pays later
+  than a fair estimate of the whole year would. The annualized installment
+  (§6654(d)(2)) and Canada's second-preceding-year option (s. 156(1)(b)) are
+  not stated.
 * **Our readings.** §6654(g)(1) deems withholding paid in equal parts on the
   due dates unless the taxpayer establishes when it was withheld; the step
   counts it on its dates, which the household reports, as the equal parts
@@ -1970,7 +1987,9 @@ pinned (the modules' examples; "Official examples", above).
   §6621's rate, ITA ss. 161 and 163.1 on interest and the penalty, and
   s. 248(1)'s "balance-due day": the due days are the Pub. 54 and 5000-G
   dates. Interest and penalties are left out, so an instalment left unpaid
-  is made up at the next and otherwise moves to the balance.
+  is made up at the next and otherwise moves to the balance, and an
+  instalment the household's estimate holds below the year before's share
+  costs nothing (s. 161; §6654(a)).
 * **Withholding on withdrawals, our readings.** What is withheld from a
   withdrawal is an input, and nothing checks it against what a payer must
   withhold: Pub. 505 (2026) withholds 10% of a nonperiodic payment unless the

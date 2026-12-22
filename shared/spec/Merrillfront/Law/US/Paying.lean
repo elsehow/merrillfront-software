@@ -37,6 +37,16 @@ Pub. 505 (2026) and, for the balance, Pub. 54 (12/2025):
   installment is the required installments to its day less what was paid on
   account by then (`Paying.owing`), as Pub. 505's Worksheet 2-12 figures the
   "next required payment".
+* **The household's reduced installments, its behaviour and not the law.**
+  The household pays no more by a due date than its estimate of the year's
+  tax so far: the tax on the year's records through the end of the month
+  before, withholding counting as paid (`Paying.owing`'s `cap`,
+  `Laws.instalments`). Section 6654 has no such election: each required
+  installment is a quarter of the lesser of the two parts of (d)(1)(B), and
+  the estimate can be under both, since under progressive rates the tax on
+  part of a year is less than that part's share of the year's tax. So the
+  household pays later than (d) asks, and owes the addition of (a), which is
+  not stated.
 * The return is due, and its tax paid, on April 15 of the next year (Pub. 54;
   §§6072 and 6151 were not supplied).
 
@@ -45,7 +55,8 @@ below which no addition is imposed, read of the year's own tax, unknown when
 the installments fall due; (e)(2), no tax for a preceding year of 12 months,
 which a base of nothing already pays; (h), a return filed by January 31; the
 addition itself, at §6621's rate (not supplied), so an installment left
-unpaid is made up at the next; and the rules for farmers, nonresident aliens
+unpaid, or reduced to the household's estimate, is made up at the next
+without it; and the rules for farmers, nonresident aliens
 and estates ((i), (j), (l)).
 -/
 
@@ -110,7 +121,7 @@ example : priorYear 42_581_00 100_000_00 true = 46_839_10 ∧ priorYear 42_581_0
 $1,800, paid $450 on April 15 and on June 15, is refigured at $4,100 after a
 gain in July. The third payment is $2,175, 75% of $4,100 less the $900 paid
 (Worksheet 2-12), and the fourth $1,025, if nothing changes again. -/
-example : (Paying.owing 2026 4_100_00
+example : (Paying.owing 2026 4_100_00 (fun _ => 4_100_00)
       (fun d => if d = Date.mk 2026 9 15 then 900_00 else if d = Date.mk 2027 1 15 then 900_00 + 2_175_00 else 0)
       paying.instalments 0).drop 2 = [(Date.mk 2026 9 15, 2_175_00), (Date.mk 2027 1 15, 1_025_00)] := by
   decide
@@ -120,12 +131,25 @@ example : (Paying.owing 2026 4_100_00
 of your required annual payment". Of $46,839.10 required, a quarter is
 $11,709.77; with that much more withheld by each due date, nothing is left to
 pay, and a cent less by April 15 leaves a cent. -/
-example : (Paying.owing 2026 46_839_10 (fun d => if d = Date.mk 2026 4 15 then 11_709_77 else
+example : (Paying.owing 2026 46_839_10 (fun _ => 46_839_10) (fun d => if d = Date.mk 2026 4 15 then 11_709_77 else
       if d = Date.mk 2026 6 15 then 23_419_54 else if d = Date.mk 2026 9 15 then 35_129_31 else 46_839_08)
       paying.instalments 0).map (·.2) = [0, 0, 0, 0] ∧
-    (Paying.owing 2026 46_839_10 (fun d => if d = Date.mk 2026 4 15 then 11_709_76 else
+    (Paying.owing 2026 46_839_10 (fun _ => 46_839_10) (fun d => if d = Date.mk 2026 4 15 then 11_709_76 else
       if d = Date.mk 2026 6 15 then 23_419_54 else if d = Date.mk 2026 9 15 then 35_129_31 else 46_839_08)
       paying.instalments 0).map (·.2) = [1, 0, 0, 0] := by
+  decide
+
+/-- **The household's reduced installments**, invented: a base of $4,000,
+and the household's estimate of the year's tax by each due date $500,
+$1,500, $3,500 and $4,500, nothing withheld. Each installment pays up to the
+lesser of the quarters to its day and the estimate, less what was paid: $500,
+$1,000, then $1,500, catching up to three quarters, and the last $1,000. -/
+example : (Paying.owing 2026 4_000_00
+      (fun d => if d = Date.mk 2026 4 15 then 500_00 else if d = Date.mk 2026 6 15 then 1_500_00 else
+        if d = Date.mk 2026 9 15 then 3_500_00 else 4_500_00)
+      (fun d => if d = Date.mk 2026 4 15 then 0 else if d = Date.mk 2026 6 15 then 500_00 else
+        if d = Date.mk 2026 9 15 then 1_500_00 else 3_000_00)
+      paying.instalments 0).map (·.2) = [500_00, 1_000_00, 1_500_00, 1_000_00] := by
   decide
 
 end Merrillfront.Law.US

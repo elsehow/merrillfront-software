@@ -156,8 +156,13 @@ impl Ledger {
             .map(|&real| i128::from(self.nominal(real).max(0)))
             .sum();
         let mut owing = self.state.owing;
-        let falling = ledger::fall_due(&mut owing, &self.state.annual, self.calendar_month(month))
-            .expect("the tax falling due fits");
+        let falling = ledger::fall_due(
+            &mut owing,
+            &self.state.annual,
+            self.calendar_month(month),
+            self.estimate,
+        )
+        .expect("the tax falling due fits");
         let need = i128::from(self.state.cash.bill) + i128::from(falling) + asked
             - i128::from(self.nominal(expected_income));
         dollars(need.max(0))

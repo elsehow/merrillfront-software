@@ -15,9 +15,23 @@ the balance's day, the CRA's 5000-G (2025):
 * Every individual "shall pay ... on or before March 15, June 15,
   September 15 and December 15 in the year, an amount equal to 1/4 of ...
   the individual's instalment base for the preceding taxation year"
-  (s. 156(1)(a)(ii)), the prior-year option. The other options, the year's
-  own estimate ((a)(i)) and the second preceding year's base ((b)), are not
-  stated.
+  (s. 156(1)(a)(ii)), the prior-year option, or 1/4 of "the amount
+  estimated by the individual to be the tax payable under this Part by the
+  individual for the year" ((a)(i)). The second preceding year's base ((b))
+  is not stated.
+* **The household's reduced instalments, its behaviour.** The household
+  pays no more by an instalment day than its estimate of the year's tax so
+  far: the tax on the year's records through the end of the month before,
+  less what was withheld toward it (`Paying.owing`'s `cap`,
+  `Laws.instalments`). Two readings are ours, not the supplied text's: the
+  estimate made again at each instalment, and of the tax built up by then,
+  where (a)(i) names one estimate "for the year", a quarter of it paid each
+  time; and the estimate net of withholding, which is the CRA's (its chart
+  figures net tax owing, s. 156.1(1)), where (a)(i) reads the tax payable.
+  And the tax so far falls short of the year's tax in proportion: under
+  progressive rates the tax on part of a year is less than that part's
+  share of the year's tax, so the household pays later than (a)(i) asks of
+  a fair estimate, and owes the interest of s. 161, which is not stated.
 * The instalment base is "determined in prescribed manner" (s. 156(3)); the
   regulation was not supplied. **Our reading**, from the CRA's chart: the
   year's net tax owing (s. 156.1(1)), "Net federal tax", the social benefits
@@ -51,7 +65,8 @@ the balance's day, the CRA's 5000-G (2025):
 and formula; a deceased individual's instalments, not required on or after
 the day of death (s. 156.1(3)); a graduated rate estate (s. 156.1(2)(c));
 interest and the penalty on deficient instalments (ss. 161, 163.1, not
-supplied), so an instalment left unpaid is made up at the next.
+supplied), so an instalment left unpaid, or reduced to the household's
+estimate, is made up at the next without them.
 -/
 
 @[expose] public section

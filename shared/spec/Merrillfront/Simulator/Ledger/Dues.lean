@@ -35,12 +35,23 @@ theorem share_of_spec (share base : U64) :
 
 attribute [local step] share_of_spec
 
+/-- The capped shares: the shares so far, or the cap if that is less. -/
+theorem capped (shares : I128) (cap : U64) :
+    ∃ paid : I128, (if shares < UScalar.hcast .I128 cap then Result.ok shares
+      else Result.ok (UScalar.hcast .I128 cap) : Result I128) = Result.ok paid ∧ paid.val = min shares.val cap.val := by
+  have hc := Year.i128_of_u64 cap
+  by_cases hlt : shares < UScalar.hcast .I128 cap
+  · have : shares.val < cap.val := by rw [← hc]; exact hlt
+    exact ⟨shares, by simp [hlt], by omega⟩
+  · have : ¬ shares.val < cap.val := by rw [← hc]; exact hlt
+    exact ⟨UScalar.hcast .I128 cap, by simp [hlt], by rw [hc]; omega⟩
+
 theorem instalments_loop_spec (a : Array U64 2#usize) (a1 : Array books.paying.Instalment 4#usize)
-    (country : Usize) (hc : country.val < 2) (next : Bool) (month : U32) (credited : I128)
+    (country : Usize) (hc : country.val < 2) (next : Bool) (month : U32) (cap : U64) (credited : I128)
     (hcr : 0 ≤ credited.val) (shares total : I128) (i : Usize) (hi : i.val ≤ 4)
     (hs : 0 ≤ shares.val ∧ shares.val ≤ i.val * 2 ^ 64)
     (ht : 0 ≤ total.val ∧ total.val ≤ i.val * 2 ^ 67) :
-    books.ledger.instalments_loop a a1 country next month credited shares total i ⦃ r =>
+    books.ledger.instalments_loop a a1 country next month cap credited shares total i ⦃ r =>
       0 ≤ r.val ∧ r.val ≤ 2 ^ 69 ⦄ := by
   unfold books.ledger.instalments_loop
   apply loop.spec_decr_nat (measure := fun (_, _, i) => 4 - i.val)
@@ -58,11 +69,14 @@ theorem instalments_loop_spec (a : Array U64 2#usize) (a1 : Array books.paying.I
       have hi3 := Year.i128_of_u64 i2
       step as ⟨shares1, hsh⟩
       rw [hi3] at hsh
+      obtain ⟨paid, hpaid, hpv⟩ := capped shares1 cap
+      rw [hpaid, bind_ok]
+      have hcap0 : 0 ≤ cap.val := by scalar_tac
       have hj1 : (j.val + 1) * 2 ^ 64 = j.val * 2 ^ 64 + 2 ^ 64 := by ring
       have hj2 : (j.val + 1) * 2 ^ 67 = j.val * 2 ^ 67 + 2 ^ 67 := by ring
       by_cases hn : instalment.day.next = next <;> by_cases hm : instalment.day.month = month <;>
-        by_cases hg : shares1 > credited <;> simp only [hn, hm, hg, ite_true, ite_false, bind_ok]
-      · have hg' : credited.val < shares1.val := hg
+        by_cases hg : paid > credited <;> simp only [hn, hm, hg, ite_true, ite_false, bind_ok]
+      · have hg' : credited.val < paid.val := hg
         step as ⟨i4, hi4⟩
         step as ⟨t2, ht2⟩
         step as ⟨k, hk⟩
@@ -83,8 +97,8 @@ theorem instalments_loop_spec (a : Array U64 2#usize) (a1 : Array books.paying.I
     exact ⟨hi, hs.1, hs.2, ht.1, ht.2⟩
 
 theorem instalments_spec (dues : books.ledger.Dues) (law : books.paying.Paying) (country : Usize)
-    (hc : country.val < 2) (next : Bool) (month : U32) (withheld : U64) :
-    books.ledger.instalments dues law country next month withheld ⦃ r =>
+    (hc : country.val < 2) (next : Bool) (month : U32) (withheld cap : U64) :
+    books.ledger.instalments dues law country next month withheld cap ⦃ r =>
       0 ≤ r.1.val ∧ r.1.val ≤ 2 ^ 69 ⦄ := by
   unfold books.ledger.instalments
   simp only [lift, bind_ok]
@@ -96,7 +110,7 @@ theorem instalments_spec (dues : books.ledger.Dues) (law : books.paying.Paying) 
   split
   · step as ⟨credited, hcr⟩
     rw [e1, e2] at hcr
-    apply WP.spec_bind (instalments_loop_spec dues.base law.instalments country hc next month credited
+    apply WP.spec_bind (instalments_loop_spec dues.base law.instalments country hc next month cap credited
       (by omega) 0#i128 0#i128 0#usize (by simp) (by simp) (by simp))
     intro t ⟨ht0, ht1⟩
     step as ⟨i3, hi3⟩
@@ -106,7 +120,7 @@ theorem instalments_spec (dues : books.ledger.Dues) (law : books.paying.Paying) 
     split <;> step*
   · step as ⟨credited, hcr⟩
     rw [e1] at hcr
-    apply WP.spec_bind (instalments_loop_spec dues.base law.instalments country hc next month credited
+    apply WP.spec_bind (instalments_loop_spec dues.base law.instalments country hc next month cap credited
       (by simp at hcr; omega) 0#i128 0#i128 0#usize (by simp) (by simp) (by simp))
     intro t ⟨ht0, ht1⟩
     step as ⟨i3, hi3⟩
@@ -123,12 +137,67 @@ theorem of_spec (country : Usize) : books.paying.of country ⦃ _ => True ⦄ :=
 
 attribute [local step] of_spec
 
+/-- **A closed year's estimate, exactly** (`ledger::estimate_of`): what its close left, with what was
+withheld if the law counts it, never below nothing and at most the largest `u64`. -/
+theorem estimate_of_val (law : books.paying.Paying) (left : I64) (withheld : U64) :
+    books.ledger.estimate_of law left withheld ⦃ r =>
+      r.val = min (2 ^ 64 - 1) (left.val + if law.counts_withheld then (withheld.val : ℤ) else 0).toNat ⦄ := by
+  unfold books.ledger.estimate_of
+  have e1 := Year.i128_of_i64 left
+  have e2 := Year.i128_of_u64 withheld
+  have hl := left.hBounds
+  have hw : withheld.val ≤ 2 ^ 64 - 1 := by scalar_tac
+  simp only [lift, bind_ok]
+  obtain ⟨i1, hi1, hv⟩ : ∃ i1 : I128, (if law.counts_withheld then Result.ok (UScalar.hcast .I128 withheld)
+      else Result.ok 0#i128 : Result I128) = Result.ok i1 ∧ i1.val = if law.counts_withheld then (withheld.val : ℤ) else 0 := by
+    split
+    · exact ⟨_, rfl, by simp [*]⟩
+    · exact ⟨_, rfl, by simp [*]⟩
+  rw [hi1, bind_ok]
+  have hm : (UScalar.hcast .I128 core.num.U64.MAX : I128).val = 2 ^ 64 - 1 := by
+    rw [Year.i128_of_u64]; simp [core.num.U64.MAX, U64.rMax]
+  have hb1 : 0 ≤ i1.val ∧ i1.val ≤ 2 ^ 64 - 1 := by rw [hv]; split <;> omega
+  have hl' : -2 ^ 63 ≤ (IScalar.cast .I128 left).val ∧ (IScalar.cast .I128 left).val < 2 ^ 63 := by
+    rw [e1]; simpa using hl
+  step as ⟨tax, htax⟩
+  rw [e1, hv] at htax
+  rw [← htax]
+  by_cases h0 : tax < 0#i128
+  · have h0' : tax.val < 0 := h0
+    simp only [h0, ite_true, WP.spec_ok]
+    have : tax.val.toNat = 0 := by omega
+    rw [this]
+    rfl
+  · have h0' : 0 ≤ tax.val := by have : ¬ tax.val < 0 := h0; omega
+    simp only [h0, ite_false]
+    by_cases h1 : tax > UScalar.hcast .I128 core.num.U64.MAX
+    · have h1' : 2 ^ 64 - 1 < tax.val := by rw [← hm]; exact h1
+      simp only [h1, ite_true, WP.spec_ok]
+      have : min (2 ^ 64 - 1) tax.val.toNat = 2 ^ 64 - 1 := by omega
+      rw [this]
+      simp [core.num.U64.MAX, U64.rMax]
+    · have h1' : tax.val ≤ 2 ^ 64 - 1 := by
+        have : ¬ (UScalar.hcast .I128 core.num.U64.MAX : I128).val < tax.val := h1
+        omega
+      simp only [h1, ite_false, WP.spec_ok]
+      have : min (2 ^ 64 - 1) tax.val.toNat = tax.val.toNat := by omega
+      rw [this, IScalar.hcast_val_eq]
+      have e : tax.val % 2 ^ UScalarTy.U64.numBits = tax.val :=
+        Int.emod_eq_of_lt h0' (by simp only [UScalarTy.numBits]; omega)
+      rw [e]
+
+theorem estimate_of_spec (law : books.paying.Paying) (left : I64) (withheld : U64) :
+    books.ledger.estimate_of law left withheld ⦃ _ => True ⦄ :=
+  WP.spec_mono (estimate_of_val law left withheld) (fun _ _ => trivial)
+
+attribute [local step] estimate_of_spec
+
 /-- A bound on the fresh dues of the countries before `country`. -/
 def Within (t : ℤ) (country : ℕ) : Prop := -(country * 2 ^ 71 : ℤ) ≤ t ∧ t ≤ country * 2 ^ 71
 
-theorem fall_due_loop_spec (owing : books.ledger.Owing) (month : U32) (withheld : Array U64 2#usize)
+theorem fall_due_loop_spec (owing : books.ledger.Owing) (month : U32) (estimate withheld : Array U64 2#usize)
     (total : I128) (country : Usize) (hc : country.val ≤ 2) (ht : Within total.val country.val) :
-    books.ledger.fall_due_loop owing month withheld total country ⦃ r => Within r.2.val 2 ⦄ := by
+    books.ledger.fall_due_loop owing month estimate withheld total country ⦃ r => Within r.2.val 2 ⦄ := by
   unfold books.ledger.fall_due_loop
   apply loop.spec_decr_nat (measure := fun (_, _, c) => 2 - c.val)
     (inv := fun (_, t, c) => c.val ≤ 2 ∧ Within t.val c.val)
@@ -170,8 +239,9 @@ theorem ledger_fits_spec (t : I128) : books.ledger.fits t ⦃ _ => True ⦄ := b
 attribute [local step] ledger_fits_spec fall_due_loop_spec
 
 /-- `fall_due` never fails. -/
-theorem fall_due_spec (owing : books.ledger.Owing) (annual : books.ledger.Annual) (month : U32) :
-    books.ledger.fall_due owing annual month ⦃ _ => True ⦄ := by
+theorem fall_due_spec (owing : books.ledger.Owing) (annual : books.ledger.Annual) (month : U32)
+    (estimate : Array U64 2#usize) :
+    books.ledger.fall_due owing annual month estimate ⦃ _ => True ⦄ := by
   unfold books.ledger.fall_due
   generalize hw : (if month = 1#u32 then _ else _ : Result books.ledger.Owing) = first
   obtain ⟨owing1, rfl⟩ : ∃ o, first = Result.ok o := by
@@ -188,7 +258,7 @@ theorem fall_due_spec (owing : books.ledger.Owing) (annual : books.ledger.Annual
   apply WP.spec_bind (Closes.withheld_toward_spec annual)
   rintro (w | e) _
   · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    apply WP.spec_bind (fall_due_loop_spec owing2 month w 0#i128 0#usize (by simp)
+    apply WP.spec_bind (fall_due_loop_spec owing2 month estimate w 0#i128 0#usize (by simp)
       (by simp [Within]))
     rintro ⟨o3, t⟩ _
     step*
@@ -200,10 +270,10 @@ attribute [local step] fall_due_spec owe_spec
 
 /-- `post_dues` never fails. -/
 theorem post_dues_spec (cash : books.ledger.Cash) (owing : books.ledger.Owing)
-    (annual : books.ledger.Annual) (month : U32) :
-    books.ledger.post_dues cash owing annual month ⦃ _ => True ⦄ := by
+    (annual : books.ledger.Annual) (month : U32) (estimate : Array U64 2#usize) :
+    books.ledger.post_dues cash owing annual month estimate ⦃ _ => True ⦄ := by
   unfold books.ledger.post_dues
-  apply WP.spec_bind (fall_due_spec owing annual month)
+  apply WP.spec_bind (fall_due_spec owing annual month estimate)
   rintro ⟨r, o⟩ _
   cases r with
   | Ok v =>
@@ -219,9 +289,10 @@ theorem post_dues_spec (cash : books.ledger.Cash) (owing : books.ledger.Owing)
 /-- **The month's dues posted**: when `fall_due` gives `v`, the bill grows by it, held to `i64`, the tax
 owing is what `fall_due` leaves, and nothing else of the cash changes. -/
 theorem post_dues_ok (cash : books.ledger.Cash) (owing : books.ledger.Owing)
-    (annual : books.ledger.Annual) (month : U32) (v : I64) (o1 : books.ledger.Owing)
-    (hf : books.ledger.fall_due owing annual month = Result.ok (.Ok v, o1)) :
-    books.ledger.post_dues cash owing annual month ⦃ r =>
+    (annual : books.ledger.Annual) (month : U32) (estimate : Array U64 2#usize) (v : I64)
+    (o1 : books.ledger.Owing)
+    (hf : books.ledger.fall_due owing annual month estimate = Result.ok (.Ok v, o1)) :
+    books.ledger.post_dues cash owing annual month estimate ⦃ r =>
       r.1 = .Ok v ∧ r.2.2 = o1 ∧ r.2.1 = { cash with bill := r.2.1.bill } ∧
         r.2.1.bill.val = clampV (cash.bill.val + v.val) ⦄ := by
   unfold books.ledger.post_dues
@@ -233,11 +304,11 @@ theorem post_dues_ok (cash : books.ledger.Cash) (owing : books.ledger.Owing)
 
 /-- The month's dues on the ghost always return. -/
 theorem Ghost.postDues_returns {J P Sec W : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ}
-    (s : Ghost J P Sec W N) (month : U32) :
-    ∃ r g', s.postDues month = Result.ok (r, g') := by
-  have hs := post_dues_spec s.cash s.owing s.annual month
-  obtain ⟨⟨r, c, o⟩, h⟩ : ∃ v, books.ledger.post_dues s.cash s.owing s.annual month = .ok v := by
-    cases hm : books.ledger.post_dues s.cash s.owing s.annual month with
+    (s : Ghost J P Sec W N) (month : U32) (estimate : Array U64 2#usize) :
+    ∃ r g', s.postDues month estimate = Result.ok (r, g') := by
+  have hs := post_dues_spec s.cash s.owing s.annual month estimate
+  obtain ⟨⟨r, c, o⟩, h⟩ : ∃ v, books.ledger.post_dues s.cash s.owing s.annual month estimate = .ok v := by
+    cases hm : books.ledger.post_dues s.cash s.owing s.annual month estimate with
     | ret v => exact ⟨v, rfl⟩
     | vis e k => rw [hm] at hs; simp [WP.spec_vis] at hs
     | div => rw [hm] at hs; simp at hs
@@ -246,13 +317,13 @@ theorem Ghost.postDues_returns {J P Sec W : Type} [DecidableEq P] [DecidableEq S
 /-- **The month's dues on the ghost**, when `fall_due` gives `v`: the bill grows by it, held to `i64`,
 and the tax owing is what `fall_due` leaves. -/
 theorem Ghost.postDues_ok {J P Sec W : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ}
-    (s : Ghost J P Sec W N) (month : U32) (v : I64) (o1 : books.ledger.Owing)
-    (hf : books.ledger.fall_due s.owing s.annual month = Result.ok (.Ok v, o1)) :
-    ∃ bill : I64, s.postDues month =
+    (s : Ghost J P Sec W N) (month : U32) (estimate : Array U64 2#usize) (v : I64) (o1 : books.ledger.Owing)
+    (hf : books.ledger.fall_due s.owing s.annual month estimate = Result.ok (.Ok v, o1)) :
+    ∃ bill : I64, s.postDues month estimate =
         Result.ok (.Ok v, { s with cash := { s.cash with bill := bill }, owing := o1 }) ∧
       bill.val = clampV (s.cash.bill.val + v.val) := by
-  have hs := post_dues_ok s.cash s.owing s.annual month v o1 hf
-  cases hm : books.ledger.post_dues s.cash s.owing s.annual month with
+  have hs := post_dues_ok s.cash s.owing s.annual month estimate v o1 hf
+  cases hm : books.ledger.post_dues s.cash s.owing s.annual month estimate with
   | ret x =>
     rw [hm] at hs
     obtain ⟨r, c, o⟩ := x

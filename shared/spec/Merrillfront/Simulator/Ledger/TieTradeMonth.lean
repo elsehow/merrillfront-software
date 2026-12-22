@@ -135,7 +135,7 @@ theorem step_trading_household [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
     (same : hb = { h with books := hb.books, register := hb.register })
     (clear : TieBasket.Clear identical hb.register)
     (dues : List (TaxDue J)) (hdues : Laws.dues month law before h.assessed
-      (TieMonth.knownIn assess month before h a) h.demanded
+      (TieMonth.knownIn assess month before h a) (Household.estimates assess month law before h a.elections) h.demanded
       (h.withheld ++ ((hb.withdraw (o.quote a.date) a.date ws).2.2.2.1 ++ o.pays.flatMap Pay.withholdings))
       = dues)
     (hcontrib : a.contributions = []) (hws : a.withdrawals.filter (h.makes plans month a) = ws)
@@ -159,7 +159,7 @@ theorem step_trading_household [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
   set taken := hb.withdraw (o.quote a.date) a.date ws with htaken
   have e8 : Laws.dues month law before h.assessed
       (Assessed.record month (if Laws.assessing month before then
-        some (assess month.taxYear.before before h a.elections) else none) h.assessed) h.demanded
+        some (assess month.taxYear.before before h a.elections) else none) h.assessed) (Household.estimates assess month law before h a.elections) h.demanded
       (h.withheld ++ (taken.2.2.2.1 ++ (taken.1.receive o.pays []).2.2.2)) = dues := hdues
   have e9 := TieMonth.settle_nothing
     ((((taken.1.receive o.pays []).1.payTax (h.funding plans a.funding)
@@ -203,7 +203,7 @@ theorem step_trading_report [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [F
       (hb, ops))
     (same : hb = { h with books := hb.books, register := hb.register })
     (dues : List (TaxDue J)) (hdues : Laws.dues month law before h.assessed
-      (TieMonth.knownIn assess month before h a) h.demanded
+      (TieMonth.knownIn assess month before h a) (Household.estimates assess month law before h a.elections) h.demanded
       (h.withheld ++ ((hb.withdraw (o.quote a.date) a.date ws).2.2.2.1 ++ o.pays.flatMap Pay.withholdings))
       = dues)
     (hcontrib : a.contributions = []) (hws : a.withdrawals.filter (h.makes plans month a) = ws)
@@ -232,7 +232,7 @@ theorem step_trading_report [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [F
   set taken := hb.withdraw (o.quote a.date) a.date ws with htaken
   have e8 : Laws.dues month law before h.assessed
       (Assessed.record month (if Laws.assessing month before then
-        some (assess month.taxYear.before before h a.elections) else none) h.assessed) h.demanded
+        some (assess month.taxYear.before before h a.elections) else none) h.assessed) (Household.estimates assess month law before h a.elections) h.demanded
       (h.withheld ++ (taken.2.2.2.1 ++ (taken.1.receive o.pays []).2.2.2)) = dues := hdues
   have hp : hb.paid = h.paid := by rw [same]
   have hw : hb.withheld = h.withheld := by rw [same]
@@ -477,7 +477,7 @@ def orderedDues [FinEnum J] [FinEnum P] (assess : Assess J P (Fin N) Sec W Statu
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (identical : J → Sec → Sec → Bool) (plans : Plans J W) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec W Status Rates Item) : List (TaxDue J) :=
-  Laws.dues month law before h.assessed (TieMonth.knownIn assess month before h a) h.demanded
+  Laws.dues month law before h.assessed (TieMonth.knownIn assess month before h a) (Household.estimates assess month law before h a.elections) h.demanded
     ((orderedOf h law identical month plans a o).withheld ++ o.pays.flatMap Pay.withholdings)
 
 /-- **What a month whose order is carried out is told after the basket, on the two sides, and that they
@@ -498,6 +498,7 @@ the pays':
   carried, fit `i64`, and what was demanded on account of each year fits `u64`.
 * `indexed`, `left_fits`: in February, as for a quiet month, of the assessment of the household before
   the order.
+* `estimate`, `indexed_jan`, `fits_jan`: as for a quiet month, of the household before the order.
 * `no_contributions`, `ordered`, `no_events`: no contribution, the spending paid in turn, no life event.
 * `pays_early`, `payouts_late`: every pay is dated on or before the action's day, every payout after.
 
@@ -555,6 +556,21 @@ structure OrderedIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : bo
     (((assess month.taxYear.before before h a.elections).tax (R.country k)).due : ℤ) -
       ((assess month.taxYear.before before h a.elections).tax (R.country k)).refund -
       Withheld.toward h.withheld (R.country k) month.taxYear.before < 2 ^ 63
+  estimate : ∀ s1 s2, (modelBook I BI AI C).record_wages s3 m lv sp = Result.ok s1 →
+    (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → ∀ k : Fin 2,
+      ((C.estimate s2 m).val[k.val]!).val = Household.estimate assess month.taxYear law h a.elections (R.country k)
+  indexed_jan : month.index % 12 + 1 = 1 → ∀ cl tax level, s3.g.owing.this.closed = some cl →
+    IndexedLaw.ClosedFrom cl tax level →
+    IndexedLaw.TodaysLawIndexed R.country (assess month.taxYear.before before h a.elections).tax tax level
+  fits_jan : month.index % 12 + 1 = 1 → ∀ k : Fin 2,
+    -2 ^ 63 ≤ (((assess month.taxYear.before before h a.elections).tax (R.country k)).due : ℤ) -
+      ((assess month.taxYear.before before h a.elections).tax (R.country k)).refund -
+      Withheld.toward h.withheld (R.country k) month.taxYear.before ∧
+    (((assess month.taxYear.before before h a.elections).tax (R.country k)).due : ℤ) -
+      ((assess month.taxYear.before before h a.elections).tax (R.country k)).refund -
+      Withheld.toward h.withheld (R.country k) month.taxYear.before < 2 ^ 63 ∧
+    (((assess month.taxYear.before before h a.elections).tax (R.country k)).due : ℤ) -
+      ((assess month.taxYear.before before h a.elections).tax (R.country k)).refund < 2 ^ 64
   no_contributions : a.contributions = []
   ordered : a.spending = FundingMethod.ordered
   no_events : o.events = []
@@ -968,10 +984,10 @@ theorem ordered_month [FinEnum J] [FinEnum P]
     have hw : hb.withheld = h.withheld := by rw [heq]
     simp only [hkdef, TieDrawMonth.kept, hw, htaken]
   set dues := orderedDues assess h month law before identical plans a o with hddef
-  have hdd : dues = Laws.dues month law before h.assessed (TieMonth.knownIn assess month before h a) h.demanded
+  have hdd : dues = Laws.dues month law before h.assessed (TieMonth.knownIn assess month before h a) (Household.estimates assess month law before h a.elections) h.demanded
       (hk.withheld ++ o.pays.flatMap Pay.withholdings) := by
     simp only [hddef, orderedDues, hk']
-  have hdues : Laws.dues month law before h.assessed (TieMonth.knownIn assess month before h a) h.demanded
+  have hdues : Laws.dues month law before h.assessed (TieMonth.knownIn assess month before h a) (Household.estimates assess month law before h a.elections) h.demanded
       (h.withheld ++ (taken.2.2.2.1 ++ o.pays.flatMap Pay.withholdings)) = dues := by
     rw [hdd, hkw, List.append_assoc]
   have eq := step_trading_household plans identical assess month law before h a o hb ops ws hbasket heq clearB
@@ -1013,21 +1029,30 @@ theorem ordered_month [FinEnum J] [FinEnum P]
   have c3 : Tie.Corr M person year R s3 hk [] ow := by rw [hs3]; exact c2.1
   have bf := hin.bill_fits
   rw [← hkowed] at bf
+  have capB := TieFallDue.estimate_before assess month law before h a.elections R.country ow hY1 dc
+    (fun k => (hin.paying k).2) (fun c1 cl tax level hcl => hin.indexed_jan c1 cl tax level (by rw [c3.2.2.2]; exact hcl))
+    hin.fits_jan
   obtain ⟨t1, t2, t3, paid, h1, h2, h3, -, hext, hess, hflex, -, hW0, ⟨v0, hf0⟩, corr3⟩ :=
     income_phases I BI AI C s3 m lv sp person year R hk dues c3 o.pays []
       (fun s1 s2 h1 h2 hw => by
         obtain ⟨v, o', -, -, -, -, hf, hv, -⟩ := TieFallDue.fall_due_posted R.country hin.countries month law
           before h (TieMonth.knownIn assess month before h a) hnow (hk.withheld ++ o.pays.flatMap Pay.withholdings)
+          (Household.estimates assess month law before h a.elections) (C.estimate s2 m)
           ow s2.g.annual (C.calendar s2 m) (hin.calendar s1 s2 h1 h2) hY1 dc hin.paying
-          (by rw [hw, rw' 0, rw' 1]) kept (by rw [← hdd]; exact hin.dues_fit)
+          (by rw [hw, rw' 0, rw' 1]) kept
+          (TieFallDue.estimate_this assess month law before h a.elections R.country _ (hin.estimate s1 s2 h1 h2))
+          capB (by rw [← hdd]; exact hin.dues_fit)
         exact ⟨v, o', hf, by rw [hv, ← hdd]⟩)
       bf plans a.funding a.refundTo o.quote
       (h.plan.essentials month) a.flexible (a.day month) (min a.charity a.flexible)
       u0 c0 u1 c1 f0 f1 fx pa hinc
   obtain ⟨v, o', o1, w, d0, d1, hf, -, hwk, st0, st1⟩ := TieFallDue.fall_due_posted R.country hin.countries
     month law before h (TieMonth.knownIn assess month before h a) hnow (hk.withheld ++ o.pays.flatMap Pay.withholdings)
+    (Household.estimates assess month law before h a.elections) (C.estimate t2 m)
     ow t2.g.annual (C.calendar t2 m) (hin.calendar t1 t2 h1 h2) hY1 dc hin.paying
-    (by rw [hW0, rw' 0, rw' 1]) kept (by rw [← hdd]; exact hin.dues_fit)
+    (by rw [hW0, rw' 0, rw' 1]) kept
+    (TieFallDue.estimate_this assess month law before h a.elections R.country _ (hin.estimate t1 t2 h1 h2))
+    capB (by rw [← hdd]; exact hin.dues_fit)
   rw [hf] at hf0
   simp only [Result.ok.injEq, Prod.mk.injEq, core.result.Result.Ok.injEq] at hf0
   obtain ⟨-, ho⟩ := hf0
@@ -1075,12 +1100,14 @@ theorem ordered_month [FinEnum J] [FinEnum P]
     have k := (step_taxKept plans identical assess month law before h a o).2
     rw [hwith, hkw, List.append_assoc] at k
     exact (List.append_cancel_left k).symm
-  have dc' := TieFallDue.step_posted plans identical assess month law before h a o R.country ow o1 o' w d0 d1
+  have dc' := TieFallDue.step_posted plans identical assess month law before h a o R.country ow o1 o'
+    (C.estimate t2 m) w d0 d1
     hin.year_two (TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1) dc st0 st1 hin.paying
     (fun k => by rw [hwith]; exact hwk k)
     (fun k => by
       rw [hrw, TieDues.toward_append, tk, TieMonth.toward_none _ _ _ _ (TieMonth.pays_withheld_year _ _ hin.pays_year) hne])
-    (fun k => by rw [hdem]; exact hin.on_account_fit k)
+    (fun k => by rw [hdem]; exact hin.on_account_fit k) (hin.estimate t1 t2 h1 h2)
+    (fun c1 cl tax level hcl => hin.indexed_jan c1 cl tax level (by rw [c3.2.2.2]; exact hcl)) hin.fits_jan
     (fun c2 cl tax level hcl => hin.indexed c2 cl tax level (by rw [c3.2.2.2]; exact hcl)) hin.left_fits
   refine ⟨t2, t4, paid, o', hs, ⟨?_, ?_⟩, dc', fun k => by rw [hwith]; exact rw' k, ?_,
     hess.trans rep_ess.symm, hflex.trans rep_flex.symm, ?_, hext⟩

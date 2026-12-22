@@ -793,10 +793,12 @@ fn fits(total: i128) -> Result<i64, Fault> {
 
 /// The instalments of a country's tax for the year of `dues` whose day is in
 /// `month` of the year (`next` false) or of the year after (`next` true)
-/// (`Paying.owing`): each the shares of the base up to its day, less what
-/// was demanded toward the year before the month and, if the law counts it,
-/// what was `withheld` toward the country by the day; never below nothing.
-/// Each is demanded toward the year. Gives them added up.
+/// (`Paying.owing`): each the shares of the base up to its day, never more
+/// than the household's estimate `cap` of the year's tax so far on the
+/// base's footing, less what was demanded toward the year before the month
+/// and, if the law counts it, what was `withheld` toward the country by the
+/// day; never below nothing. Each is demanded toward the year. Gives them
+/// added up.
 fn instalments(
     dues: &mut Dues,
     law: &Paying,
@@ -804,6 +806,7 @@ fn instalments(
     next: bool,
     month: u32,
     withheld: u64,
+    cap: u64,
 ) -> i128 {
     let credited = dues.demanded[country] as i128
         + if law.counts_withheld {
@@ -817,8 +820,13 @@ fn instalments(
     while i < 4 {
         let instalment = law.instalments[i];
         shares += share_of(instalment.share, dues.base[country]) as i128;
-        if instalment.day.next == next && instalment.day.month == month && shares > credited {
-            total += shares - credited;
+        let paid = if shares < cap as i128 {
+            shares
+        } else {
+            cap as i128
+        };
+        if instalment.day.next == next && instalment.day.month == month && paid > credited {
+            total += paid - credited;
         }
         i += 1;
     }
@@ -839,12 +847,22 @@ fn instalments(
 /// in the month, toward the year before and toward this year (see
 /// [`instalments`]), with what was withheld toward the country in that year
 /// so far, the month's own withholding, recorded before its payment,
-/// included; and each country's balance of the year before, once assessed,
+/// included, each capped at the household's estimate of that year's tax on
+/// the base's footing: this year's, `estimate`, the shell's, from the
+/// year's figures as the month began; the year before's, once closed, its
+/// closing's tax, `left` with its withholding if the law counts it, never
+/// below nothing, and without a cap while it is not closed; and each
+/// country's balance of the year before, once assessed,
 /// in the month of its due day or the first after: its tax less its refund
 /// and withholding (`Closing.left`) less what its instalments demanded, a
 /// refund if negative, demanded once. Gives them added up, a refund
 /// negative.
-pub fn fall_due(owing: &mut Owing, annual: &Annual, month: u32) -> Result<i64, Fault> {
+pub fn fall_due(
+    owing: &mut Owing,
+    annual: &Annual,
+    month: u32,
+    estimate: [u64; 2],
+) -> Result<i64, Fault> {
     if month == 1 {
         owing.before = owing.this;
         owing.this = EMPTY_DUES;
@@ -860,11 +878,22 @@ pub fn fall_due(owing: &mut Owing, annual: &Annual, month: u32) -> Result<i64, F
     let mut country = 0;
     while country < 2 {
         let law = paying::of(country);
-        let earlier = match owing.before.closed {
-            Some(closing) => closing.withheld[country],
-            None => 0,
+        let (earlier, closed_cap) = match owing.before.closed {
+            Some(closing) => (
+                closing.withheld[country],
+                estimate_of(&law, closing.left[country], closing.withheld[country]),
+            ),
+            None => (0, u64::MAX),
         };
-        total += instalments(&mut owing.before, &law, country, true, month, earlier);
+        total += instalments(
+            &mut owing.before,
+            &law,
+            country,
+            true,
+            month,
+            earlier,
+            closed_cap,
+        );
         total += instalments(
             &mut owing.this,
             &law,
@@ -872,6 +901,7 @@ pub fn fall_due(owing: &mut Owing, annual: &Annual, month: u32) -> Result<i64, F
             false,
             month,
             withheld[country],
+            estimate[country],
         );
         if owing.before.assessed && !owing.before.settled[country] && month >= law.due.month {
             if let Some(closing) = owing.before.closed {
@@ -884,14 +914,34 @@ pub fn fall_due(owing: &mut Owing, annual: &Annual, month: u32) -> Result<i64, F
     fits(total)
 }
 
+/// A closed year's tax on its instalment base's footing: what its close left
+/// to pay, `left`, with what was `withheld` toward it if the law counts the
+/// withholding as paid on account, never below nothing.
+fn estimate_of(law: &Paying, left: i64, withheld: u64) -> u64 {
+    let tax = left as i128
+        + if law.counts_withheld {
+            withheld as i128
+        } else {
+            0
+        };
+    if tax < 0 {
+        0
+    } else if tax > u64::MAX as i128 {
+        u64::MAX
+    } else {
+        tax as u64
+    }
+}
+
 /// The month's fresh dues (see [`fall_due`]) into the bill. Gives them.
 pub fn post_dues(
     cash: &mut Cash,
     owing: &mut Owing,
     annual: &Annual,
     month: u32,
+    estimate: [u64; 2],
 ) -> Result<i64, Fault> {
-    let dues = fall_due(owing, annual, month)?;
+    let dues = fall_due(owing, annual, month, estimate)?;
     cash.bill = owe(cash.bill, dues as i128);
     Ok(dues)
 }

@@ -165,9 +165,11 @@ impl Ledger {
         }
         let quote = self.quotes();
         let fx = rate_of(self.usd_per_cad * level);
-        // The year so far assessed at the month's end stands unless the rate
-        // differs from the one it was assessed at or someone died.
-        if fx != self.fx || death.is_some() {
+        // The year so far assessed at the month's end, and the estimate made
+        // from it, stand unless the rate differs from the one it was assessed
+        // at or someone died; then both are made again after the death.
+        let fresh = fx != self.fx || death.is_some();
+        if fresh {
             self.so_far = None;
         }
         self.fx = fx;
@@ -184,6 +186,11 @@ impl Ledger {
             death,
             quote,
         );
+        if fresh {
+            let (so_far, estimate) = self.assess_open();
+            self.so_far = Some(so_far);
+            self.estimate = estimate;
+        }
     }
 }
 

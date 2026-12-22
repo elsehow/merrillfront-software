@@ -5627,12 +5627,13 @@ structure paying.Paying where
   counts_withheld : Bool
 
 /-- [books::ledger::instalments]: loop body 0:
-    Source: 'src/ledger.rs', lines 817:4-824:5 -/
+    Source: 'src/ledger.rs', lines 820:4-832:5 -/
 @[rust_loop_body]
 def ledger.instalments_loop.body
   (a : Array Std.U64 2#usize) (a1 : Array paying.Instalment 4#usize)
-  (country : Std.Usize) (next : Bool) (month : Std.U32) (credited : Std.I128)
-  (shares : Std.I128) (total1 : Std.I128) (i : Std.Usize) :
+  (country : Std.Usize) (next : Bool) (month : Std.U32) (cap : Std.U64)
+  (credited : Std.I128) (shares : Std.I128) (total1 : Std.I128) (i : Std.Usize)
+  :
   Result (ControlFlow (Std.I128 × Std.I128 × Std.Usize) Std.I128)
   := do
   if i < 4#usize
@@ -5642,41 +5643,47 @@ def ledger.instalments_loop.body
     let i2 ← paying.share_of instalment.share i1
     let i3 ← lift (UScalar.hcast .I128 i2)
     let shares1 ← shares + i3
+    let i4 ← lift (UScalar.hcast .I128 cap)
+    let paid ←
+      if shares1 < i4
+      then ok shares1
+      else ok (UScalar.hcast .I128 cap)
     let total2 ←
       if instalment.day.next = next
       then
         if instalment.day.month = month
         then
-          if shares1 > credited
+          if paid > credited
           then do
-               let i4 ← shares1 - credited
-               total1 + i4
+               let i5 ← paid - credited
+               total1 + i5
           else ok total1
         else ok total1
       else ok total1
-    let i4 ← i + 1#usize
-    ok (cont (shares1, total2, i4))
+    let i5 ← i + 1#usize
+    ok (cont (shares1, total2, i5))
   else ok (done total1)
 
 /-- [books::ledger::instalments]: loop 0:
-    Source: 'src/ledger.rs', lines 817:4-824:5 -/
+    Source: 'src/ledger.rs', lines 820:4-832:5 -/
 @[rust_loop]
 def ledger.instalments_loop
   (a : Array Std.U64 2#usize) (a1 : Array paying.Instalment 4#usize)
-  (country : Std.Usize) (next : Bool) (month : Std.U32) (credited : Std.I128)
-  (shares : Std.I128) (total1 : Std.I128) (i : Std.Usize) :
+  (country : Std.Usize) (next : Bool) (month : Std.U32) (cap : Std.U64)
+  (credited : Std.I128) (shares : Std.I128) (total1 : Std.I128) (i : Std.Usize)
+  :
   Result Std.I128
   := do
   loop
     (fun (shares1, total2, i1) => ledger.instalments_loop.body a a1 country
-      next month credited shares1 total2 i1)
+      next month cap credited shares1 total2 i1)
     (shares, total1, i)
 
 /-- [books::ledger::instalments]:
-    Source: 'src/ledger.rs', lines 800:0-832:1 -/
+    Source: 'src/ledger.rs', lines 802:0-840:1 -/
 def ledger.instalments
   (dues : ledger.Dues) (law : paying.Paying) (country : Std.Usize)
-  (next : Bool) (month : Std.U32) (withheld : Std.U64) :
+  (next : Bool) (month : Std.U32) (withheld : Std.U64) (cap : Std.U64) :
   Result (Std.I128 × ledger.Dues)
   := do
   let i ← Array.index_usize dues.demanded country
@@ -5687,7 +5694,7 @@ def ledger.instalments
     else ok 0#i128
   let credited ← i1 + i2
   let total1 ←
-    ledger.instalments_loop dues.base law.instalments country next month
+    ledger.instalments_loop dues.base law.instalments country next month cap
       credited 0#i128 0#i128 0#usize
   let i3 ← Array.index_usize dues.demanded country
   let i4 ← lift (UScalar.hcast .I128 i3)
@@ -5751,33 +5758,58 @@ def paying.of (country : Std.Usize) : Result paying.Paying := do
     Visibility: public -/
 @[global_simps, irreducible] def paying.ASSESSED_IN : Std.U32 := 2#u32
 
+/-- [books::ledger::estimate_of]:
+    Source: 'src/ledger.rs', lines 920:0-934:1 -/
+def ledger.estimate_of
+  (law : paying.Paying) (left : Std.I64) (withheld : Std.U64) :
+  Result Std.U64
+  := do
+  let i ← lift (IScalar.cast .I128 left)
+  let i1 ←
+    if law.counts_withheld
+    then ok (UScalar.hcast .I128 withheld)
+    else ok 0#i128
+  let tax ← i + i1
+  if tax < 0#i128
+  then ok 0#u64
+  else
+    let i2 ← lift (UScalar.hcast .I128 core.num.U64.MAX)
+    if tax > i2
+    then ok core.num.U64.MAX
+    else ok (IScalar.hcast .U64 tax)
+
 /-- [books::ledger::fall_due]: loop body 0:
-    Source: 'src/ledger.rs', lines 861:4-883:5
+    Source: 'src/ledger.rs', lines 879:4-913:5
     Visibility: public -/
 @[rust_loop_body]
 def ledger.fall_due_loop.body
-  (month : Std.U32) (withheld : Array Std.U64 2#usize) (owing : ledger.Owing)
-  (total1 : Std.I128) (country : Std.Usize) :
+  (month : Std.U32) (estimate : Array Std.U64 2#usize)
+  (withheld : Array Std.U64 2#usize) (owing : ledger.Owing) (total1 : Std.I128)
+  (country : Std.Usize) :
   Result (ControlFlow (ledger.Owing × Std.I128 × Std.Usize) (ledger.Owing ×
     Std.I128))
   := do
   if country < 2#usize
   then
     let law ← paying.of country
-    let (o, earlier) ←
+    let (o, earlier, closed_cap) ←
       match owing.before.closed with
-      | none => ok (none, 0#u64)
+      | none => ok (none, 0#u64, core.num.U64.MAX)
       | some closing =>
         do
-        let earlier1 ← Array.index_usize closing.withheld country
-        ok (owing.before.closed, earlier1)
+        let i ← Array.index_usize closing.withheld country
+        let i1 ← Array.index_usize closing.left country
+        let i2 ← ledger.estimate_of law i1 i
+        ok (owing.before.closed, i, i2)
     let (i, d) ←
       ledger.instalments { owing.before with closed := o } law country true
-        month earlier
+        month earlier closed_cap
     let total2 ← total1 + i
     let i1 ← Array.index_usize withheld country
-    let (i2, d1) ← ledger.instalments owing.this law country false month i1
-    let total3 ← total2 + i2
+    let i2 ← Array.index_usize estimate country
+    let (i3, d1) ←
+      ledger.instalments owing.this law country false month i1 i2
+    let total3 ← total2 + i3
     if d.assessed
     then
       let b ← Array.index_usize d.settled country
@@ -5793,12 +5825,12 @@ def ledger.fall_due_loop.body
             let country1 ← country + 1#usize
             ok (cont ({ before := d, this := d1 }, total3, country1))
           | some closing =>
-            let i3 ← Array.index_usize closing.left country
-            let i4 ← lift (IScalar.cast .I128 i3)
-            let i5 ← Array.index_usize d.demanded country
-            let i6 ← lift (UScalar.hcast .I128 i5)
-            let i7 ← i4 - i6
-            let total4 ← total3 + i7
+            let i4 ← Array.index_usize closing.left country
+            let i5 ← lift (IScalar.cast .I128 i4)
+            let i6 ← Array.index_usize d.demanded country
+            let i7 ← lift (UScalar.hcast .I128 i6)
+            let i8 ← i5 - i7
+            let total4 ← total3 + i8
             let a ← Array.update d.settled country true
             let country1 ← country + 1#usize
             ok (cont ({ before := { d with settled := a }, this := d1 },
@@ -5812,24 +5844,26 @@ def ledger.fall_due_loop.body
   else ok (done (owing, total1))
 
 /-- [books::ledger::fall_due]: loop 0:
-    Source: 'src/ledger.rs', lines 861:4-883:5
+    Source: 'src/ledger.rs', lines 879:4-913:5
     Visibility: public -/
 @[rust_loop]
 def ledger.fall_due_loop
-  (owing : ledger.Owing) (month : Std.U32) (withheld : Array Std.U64 2#usize)
-  (total1 : Std.I128) (country : Std.Usize) :
+  (owing : ledger.Owing) (month : Std.U32) (estimate : Array Std.U64 2#usize)
+  (withheld : Array Std.U64 2#usize) (total1 : Std.I128) (country : Std.Usize)
+  :
   Result (ledger.Owing × Std.I128)
   := do
   loop
-    (fun (owing1, total2, country1) => ledger.fall_due_loop.body month withheld
-      owing1 total2 country1)
+    (fun (owing1, total2, country1) => ledger.fall_due_loop.body month estimate
+      withheld owing1 total2 country1)
     (owing, total1, country)
 
 /-- [books::ledger::fall_due]:
-    Source: 'src/ledger.rs', lines 847:0-885:1
+    Source: 'src/ledger.rs', lines 860:0-915:1
     Visibility: public -/
 def ledger.fall_due
-  (owing : ledger.Owing) (annual : ledger.Annual) (month : Std.U32) :
+  (owing : ledger.Owing) (annual : ledger.Annual) (month : Std.U32)
+  (estimate : Array Std.U64 2#usize) :
   Result ((core.result.Result Std.I64 postings.Fault) × ledger.Owing)
   := do
   let owing1 ←
@@ -5861,7 +5895,7 @@ def ledger.fall_due
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
     let (owing3, total1) ←
-      ledger.fall_due_loop owing2 month val 0#i128 0#usize
+      ledger.fall_due_loop owing2 month estimate val 0#i128 0#usize
     let r1 ← ledger.fits total1
     ok (r1, owing3)
   | core.ops.control_flow.ControlFlow.Break residual =>
@@ -5871,15 +5905,15 @@ def ledger.fall_due
     ok (r1, owing2)
 
 /-- [books::ledger::post_dues]:
-    Source: 'src/ledger.rs', lines 888:0-897:1
+    Source: 'src/ledger.rs', lines 937:0-947:1
     Visibility: public -/
 def ledger.post_dues
   (cash : ledger.Cash) (owing : ledger.Owing) (annual : ledger.Annual)
-  (month : Std.U32) :
+  (month : Std.U32) (estimate : Array Std.U64 2#usize) :
   Result ((core.result.Result Std.I64 postings.Fault) × ledger.Cash ×
     ledger.Owing)
   := do
-  let (r, owing1) ← ledger.fall_due owing annual month
+  let (r, owing1) ← ledger.fall_due owing annual month estimate
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
@@ -5893,7 +5927,7 @@ def ledger.post_dues
     ok (r1, cash, owing1)
 
 /-- [books::ledger::left_over]: loop body 0:
-    Source: 'src/ledger.rs', lines 905:8-910:9 -/
+    Source: 'src/ledger.rs', lines 955:8-960:9 -/
 @[rust_loop_body]
 def ledger.left_over_loop.body
   (a : Array Std.U64 2#usize) (a1 : Array Bool 2#usize) (total1 : Std.I128)
@@ -5920,7 +5954,7 @@ def ledger.left_over_loop.body
   else ok (done total1)
 
 /-- [books::ledger::left_over]: loop 0:
-    Source: 'src/ledger.rs', lines 905:8-910:9 -/
+    Source: 'src/ledger.rs', lines 955:8-960:9 -/
 @[rust_loop]
 def ledger.left_over_loop
   (a : Array Std.U64 2#usize) (a1 : Array Bool 2#usize) (total1 : Std.I128)
@@ -5933,7 +5967,7 @@ def ledger.left_over_loop
     (total1, closing, country)
 
 /-- [books::ledger::left_over]:
-    Source: 'src/ledger.rs', lines 901:0-913:1 -/
+    Source: 'src/ledger.rs', lines 951:0-963:1 -/
 def ledger.left_over (dues : ledger.Dues) : Result Std.I128 := do
   match dues.closed with
   | none => ok 0#i128
@@ -5941,7 +5975,7 @@ def ledger.left_over (dues : ledger.Dues) : Result Std.I128 := do
     ledger.left_over_loop dues.demanded dues.settled 0#i128 closing 0#usize
 
 /-- [books::ledger::outstanding]:
-    Source: 'src/ledger.rs', lines 918:0-920:1
+    Source: 'src/ledger.rs', lines 968:0-970:1
     Visibility: public -/
 def ledger.outstanding
   (owing : ledger.Owing) :
@@ -5953,7 +5987,7 @@ def ledger.outstanding
   ledger.fits i2
 
 /-- [books::ledger::settle_up]:
-    Source: 'src/ledger.rs', lines 924:0-934:1
+    Source: 'src/ledger.rs', lines 974:0-984:1
     Visibility: public -/
 def ledger.settle_up
   (cash : ledger.Cash) (owing : ledger.Owing) :

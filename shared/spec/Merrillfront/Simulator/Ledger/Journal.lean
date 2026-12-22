@@ -624,11 +624,12 @@ theorem Ghost.recordIncome_preserves [DecidableEq J] (s : Ghost J P Sec W N)
 /-! ## 9. The tax that falls due: phases that post nothing -/
 
 /-- The month's fresh dues into the bill: `ledger.post_dues` on the cash, the tax owing and the
-year's figures, in the calendar month `month`. It changes only the bill and the tax owing, and
-posts nothing: the dues are paid by the payment. -/
-noncomputable def Ghost.postDues (s : Ghost J P Sec W N) (month : U32) :
+year's figures, in the calendar month `month`, with the shell's `estimate` of each country's tax
+on the open year. It changes only the bill and the tax owing, and posts nothing: the dues are paid
+by the payment. -/
+noncomputable def Ghost.postDues (s : Ghost J P Sec W N) (month : U32) (estimate : Array U64 2#usize) :
     Result (core.result.Result I64 books.postings.Fault × Ghost J P Sec W N) := do
-  let (r, cash', owing') ← books.ledger.post_dues s.cash s.owing s.annual month
+  let (r, cash', owing') ← books.ledger.post_dues s.cash s.owing s.annual month estimate
   Result.ok (r, { s with cash := cash', owing := owing' })
 
 /-- The end of a horizon: `ledger.settle_up`, every closed year's balance not yet demanded into the
@@ -639,9 +640,10 @@ noncomputable def Ghost.settleUp (s : Ghost J P Sec W N) :
   Result.ok (r, { s with cash := cash', owing := owing' })
 
 theorem post_dues_accounts (cash : books.ledger.Cash) (owing : books.ledger.Owing)
-    (annual : books.ledger.Annual) (month : U32) {r : core.result.Result I64 books.postings.Fault}
+    (annual : books.ledger.Annual) (month : U32) (estimate : Array U64 2#usize)
+    {r : core.result.Result I64 books.postings.Fault}
     {cash' : books.ledger.Cash} {owing' : books.ledger.Owing}
-    (h : books.ledger.post_dues cash owing annual month = Result.ok (r, cash', owing')) :
+    (h : books.ledger.post_dues cash owing annual month estimate = Result.ok (r, cash', owing')) :
     cash'.accounts = cash.accounts := by
   unfold books.ledger.post_dues at h
   obtain ⟨⟨r0, o1⟩, -, h⟩ := bind_returned h
@@ -684,14 +686,15 @@ theorem settle_up_accounts (cash : books.ledger.Cash) (owing : books.ledger.Owin
 
 /-- The month's dues append nothing, whatever the phase returns: the accounts, the lots and the
 entries are as they were. -/
-theorem Ghost.postDues_preserves [DecidableEq J] (s : Ghost J P Sec W N) (month : U32) :
-    Preserves journal.appends s (s.postDues month) := by
+theorem Ghost.postDues_preserves [DecidableEq J] (s : Ghost J P Sec W N) (month : U32)
+    (estimate : Array U64 2#usize) :
+    Preserves journal.appends s (s.postDues month estimate) := by
   intro value closing h
   unfold Ghost.postDues at h
   obtain ⟨⟨r, cash', owing'⟩, hp, hh⟩ := bind_returned h
   have hcl := (Prod.mk.inj (Result.ok_injective hh)).2
   subst hcl
-  have hacc := post_dues_accounts s.cash s.owing s.annual month hp
+  have hacc := post_dues_accounts s.cash s.owing s.annual month estimate hp
   apply journal.appends_of_unchanged
   exact ⟨by simp [journal, hacc], by simp [journal]⟩
 

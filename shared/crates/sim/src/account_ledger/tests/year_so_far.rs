@@ -11,6 +11,7 @@ use super::*;
 fn quiet_month(l: &mut Ledger, month: usize) {
     l.pay(month, 0., 0., 0., 0.).unwrap();
     l.grow([0.; 2]);
+    l.end_month(1.);
     if l.closes_tax_year(month) {
         l.close_tax_year(month, 1., false);
     }
@@ -53,15 +54,16 @@ fn the_same_gross_leaves_the_same_resources_whatever_its_plan_withholds() {
         (l, seen)
     });
     // The year's tax is more than any plan withholds, so each owes a
-    // balance in April, above the instalments toward the next year that its
-    // return makes (Canada's in March, the US's in April).
+    // balance in April. Its return makes a base of instalments toward the
+    // next year (Canada's in March, the US's in April), but that year has no
+    // tax so far, so the household's estimate asks none of them.
     let tax = lives[0].0.assessed_tax;
-    let next = |l: &Ledger| l.state.owing.this.demanded.map(|c| c as f64 / 100.);
+    let base = |l: &Ledger| l.state.owing.this.base;
     for (l, _) in &lives {
         assert_eq!(l.assessed_tax, tax);
-        let [us, canada] = next(l);
-        let balance = tax - l.pretax_withdrawal_tax;
-        assert!(balance > us + canada, "{balance} {us} {canada}");
+        assert!(tax - l.pretax_withdrawal_tax > 0.);
+        assert!(base(l)[books::paying::US] > 0);
+        assert_eq!(l.state.owing.this.demanded, [0, 0]);
     }
     // Right after the withdrawal, through the December close, February's
     // assessment and March's instalment, the three households count the same
@@ -74,23 +76,20 @@ fn the_same_gross_leaves_the_same_resources_whatever_its_plan_withholds() {
         }
     }
     // What each counts is the plan's cash left after the planning estimate
-    // of its tax, a quarter, and the withdrawal after its whole tax; after
-    // April's settlement, less what it paid toward the next year, which has
-    // no tax so far. The two US plans are asked the same instalments; the
-    // RRSP's household, whose Canadian tax was withheld, is not asked
-    // Canada's, so it is not short of them in April.
+    // of its tax, a quarter, and the withdrawal after its whole tax, through
+    // April's settlement too. The two US plans make the same base; the
+    // RRSP's household, whose Canadian tax was withheld, makes none toward
+    // Canada.
     let plan_left = 0.75 * (500_000. - gross);
-    for (l, seen) in &lives {
-        let [us, canada] = next(l);
+    for (_, seen) in &lives {
         for (month, resources) in seen.iter().enumerate() {
-            let paid = if month == 15 { us + canada } else { 0. };
-            let expected = plan_left + gross - tax - paid;
+            let expected = plan_left + gross - tax;
             assert!((resources - expected).abs() < 1e-6, "{month}: {resources}");
         }
     }
-    assert_eq!(next(&lives[0].0), next(&lives[1].0));
-    let [_, canada] = next(&lives[2].0);
-    assert!(next(&lives[0].0)[1] > 0. && canada == 0.);
+    assert_eq!(base(&lives[0].0), base(&lives[1].0));
+    assert!(base(&lives[0].0)[books::paying::CANADA] > 0);
+    assert_eq!(base(&lives[2].0)[books::paying::CANADA], 0);
 }
 
 #[test]
@@ -122,18 +121,18 @@ fn a_sale_counts_its_tax_in_its_month_and_the_close_leaves_the_resources() {
     }
     assert!(pending.iter().all(|p| *p == pending[0]));
     assert_eq!(l.realized_gain_tax, tax);
-    // Canada's March instalment toward the next year is a prepayment of it:
-    // it lowers the cash and what is pending alike.
+    // Canada's March instalment toward the next year, of the base the
+    // year's return makes, is held to nothing by the household's estimate:
+    // the next year has no tax so far. The cash and what is pending stay.
     quiet_month(&mut l, 14);
-    let canada = l.state.owing.this.demanded[books::paying::CANADA] as f64 / 100.;
-    assert!(canada > 0.);
-    assert!((l.resources() - after).abs() < 1e-6);
-    assert!((l.pending() - (pending[0] - canada)).abs() < 1e-6);
-    // April pays the balance and the US's instalment; the instalments, paid
-    // toward a year with no tax so far, are counted when they come back.
+    assert!(l.state.owing.this.base[books::paying::CANADA] > 0);
+    assert_eq!(l.state.owing.this.demanded, [0, 0]);
+    assert_eq!(l.resources(), after);
+    assert_eq!(l.pending(), pending[0]);
+    // April pays the balance; the US's instalment is nothing too.
     quiet_month(&mut l, 15);
-    let paid = l.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
-    assert!((l.resources() - (after - paid)).abs() < 1e-6);
+    assert_eq!(l.state.owing.this.demanded, [0, 0]);
+    assert!((l.resources() - after).abs() < 1e-6);
     assert_eq!(l.resources(), l.available());
 }
 

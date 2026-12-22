@@ -737,10 +737,22 @@ Within a month, in order:
    days are in the month (`Laws.instalments`), for the year before under its
    law and for the month's year under its own, each the shares of the base
    assessed for the year before its own scheduled up to its day (nothing if
-   that year was not assessed), less what was demanded on account of its
-   year before the month, paid or still owed, and, if its law counts it,
+   that year was not assessed), or the household's estimate of its year's
+   tax if that is less (`Household.estimates`), less what was demanded on
+   account of its year before the month, paid or still owed, and, if its law counts it,
    what was withheld toward
-   the year so far, the whole month's included (`Paying.owing`); then each country's balance for the year before
+   the year so far, the whole month's included (`Paying.owing`). The estimate
+   is the tax the year's engine assesses on the household as the month
+   begins, its books to the end of the month before, less what it refunds
+   and, toward Canada, whose law does not count withholding toward the
+   instalments as paid, less what was withheld toward the year; for the
+   closed year in January, the same of its close. It is the household's
+   behaviour, not the law's: under progressive rates the tax on the records
+   to date is less than a fair share of the year's, so the household pays
+   later than an estimate of the whole year would, and the interest of s. 161
+   and the addition of §6654(a) on what it pays late are not modelled
+   (`../Law/README.md`). Nothing of the month's own records, pays, payouts or
+   quotes is an argument of the estimate, so it cannot read them; then each country's balance for the year before
    (`Laws.balances`), in the month of its due day once the year is assessed,
    or in the month of the assessment if that is later: the year's tax less
    what it refunds and what was demanded and withheld on account of it,
@@ -771,7 +783,7 @@ Within a month, in order:
 | The household changes only as its parts change it. Facts change only by life events: at the month's end they are its events applied in turn to the facts at its start. No heirs change, and no account's wrapper; a month with no death leaves every holding as it was, and a death passes each as `die_spec` says. | `step_household` |
 | What is due is paid or reported unpaid, essentials first: of each kind, what was paid and what was left unpaid add up to what was due, the essentials the plan sets and the flexible spending the action sets out; and nothing flexible is paid while an essential is unpaid. | `step_paid` |
 | No loss of a year is decided after the year is assessed: by the month's start, when the assessment is made, every acquisition that could replace any of the year's losses, in any country, was made, and every period it had to be held to has ended. | `Laws.closedBy_decided`, `step_assessed_decided` |
-| The month's tax is one net amount, paid or reported unpaid, as the law schedules it: what was carried unpaid, plus each country's instalments whose days are in the month and each balance due in it, each read with what was demanded on account before it and, as its law says, withheld, the whole month's withholding included; a net amount owed is paid before the spending, what was paid and what was left unpaid adding up to it, and a net refund is deposited whole. Each country's tax for a year, and what each person carries, change only in the month that assesses the year, as the engine says. | `step_tax` |
+| The month's tax is one net amount, paid or reported unpaid, as the law schedules it: what was carried unpaid, plus each country's instalments whose days are in the month, each no more than the household's estimate of its year's tax as the month began, and each balance due in it, each read with what was demanded on account before it and, as its law says, withheld, the whole month's withholding included; a net amount owed is paid before the spending, what was paid and what was left unpaid adding up to it, and a net refund is deposited whole. Each country's tax for a year, and what each person carries, change only in the month that assesses the year, as the engine says. | `step_tax` |
 | A year's withholding, instalments and balance make its tax, less what it refunds: in the month that pays a country's balance for a year, what was withheld toward the year, plus what was demanded on account of it, paid or still owed, plus the balance, is the year's tax as assessed less the tax of the year before it refunds. | `step_balance` |
 | What is still owed is carried, as one amount: what the household owes after the month is what the month left unpaid of its net tax. | `step_owed` |
 | The end of a horizon reports what is left owing, and changes nothing: at the end everything owed is owed. After a run's last month, each year not yet assessed (that month's, and the year before it if it was not either) is assessed early as if it ended there, and each country's balance for it, and for the year before if that was assessed but its balance is due after the last month, net of what was paid or withheld on account and of the instalments carried, is dated the first day after: a run ending in March 2028 owes the balance of 2027, assessed in February and due in April. What is left unpaid is what the balances, net, exceed what the household holds, plans net of what each country requires withheld, once it has paid what it carried; what it carried was reported unpaid when first left so, and is not counted again. It is at most the balances, and nothing if what was carried and the balances are within what is held. | `ending`, `Run.ending`, `ending_unpaid_le`, `ending_covered`, `ending_owes_the_balance_not_yet_due` |
@@ -879,18 +891,19 @@ absorbs her $10.58 over her part of the re-sourced gains' limit, leaving him
 $99.61. The 2026 tax was paid on account by the withholding and by
 instalments, each a quarter of the base from 2025 the opening gives: the
 US's 2025 tax, $200, and Ada's net tax owing to Canada, $8,000 of its $26,000
-once what was withheld in 2025 is taken off. Three of each were paid before
-November, Canada's fourth, $2,000, on December 15, which the November
-withholding does not lower, and the US's, $50, on January 15. So on April 15,
-2027 the US's balance is $46.55, and on April 30 Canada refunds $2,198.60, its
-$24,801.40 less the $8,000 of instalments and the $19,000 withheld. The 2027
+once what was withheld in 2025 is taken off, each no more than the
+household's estimate of the year's tax so far. Three of each were paid before
+November; Canada's fourth, on December 15, is nothing, the tax on the year's
+records through November, less the $19,000 withheld in November, being under
+the $6,000 already paid; the US's, $50, on January 15. So on April 15, 2027
+the US's balance is $46.55, and on April 30 Canada refunds $198.60, its
+$24,801.40 less the $6,000 of instalments and the $19,000 withheld. The 2027
 bases are the US's 2026 tax, $246.55, and Ada's 2026 net tax owing, her
 federal and BC tax less the $19,000, $31.88: under $3,000, but her 2025
 net tax owing was over it, so Canada still asks for instalments. The first
-2027 instalments are $7.97 to Canada on March 15, where they were $507.97
-with nothing withheld from the withdrawal and $6,200.35 before withholding
-was read, and $61.63 to the US on April 15, and checking ends April with
-$69,032.45. A withdrawal of $40,000 from the RRSP, which holds $30,000, is
+2027 instalments, a quarter of each base, $7.97 to Canada on March 15 and
+$61.63 to the US on April 15, are nothing, 2027 having no tax so far, and
+checking ends April with $69,102.05. A withdrawal of $40,000 from the RRSP, which holds $30,000, is
 not made, and nothing is withheld from it. A funding order that names the
 RRSP first skips it, so checking pays November's essentials and the RRSP
 gives only the withdrawal ordered; a withdrawal from checking, not a plan,
@@ -914,12 +927,14 @@ toward the US on June 12, and deposited $114,000 and $66,000 in checking and
 $40,000 and $30,000 in the plans. A $10,000 withdrawal from Ben's 401(k) is
 made with $2,000 withheld toward the US, 20%, and refused with $1,000. The
 US's June 15 instalment, on a 2026 base
-of $44,000, 110% of their $40,000 2025 tax, is half of it, $22,000, less the
-$11,000 paid in April and the $10,000 withheld by then (§6654(g)(1)):
-$1,000. The household acts on payday, June 12, so the pays come before the
-instalment is paid. Paid on June 30, after the instalment's day, the
-withholding would still count toward June's: the forecast resolves time to
-the month. The 2026 joint
+of $44,000, 110% of their $40,000 2025 tax, would be half of it, $22,000, less
+the $11,000 paid in April and the $10,000 withheld by then (§6654(g)(1)):
+$1,000; but the household's estimate of its 2026 tax as June began, with no
+2026 record in its books, is nothing, so it pays nothing. With an estimate
+as large as the base, and the pays on June 30, after the instalment's day,
+their withholding would still count toward June's $1,000: the forecast
+resolves time to the month; an estimate of $21,500 holds it to $500, one of
+$15,000 to nothing. The 2026 joint
 return excludes $32,500 of Ben's deferral, the $24,500 limit and the $8,000
 catch-up at 58, his employer having paid him $140,000 in 2025, and $24,500 of
 Ada's, a §457(b) plan's limit; Ben carries the $160,000 his employer paid him

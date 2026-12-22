@@ -68,6 +68,12 @@ input or a reading of it, not a fact the ledger proves:
 * the month is the resolution: every due the law dates in the month, whatever its day, is demanded
   before the month's spending, and the month's withholding counts toward its instalments (`step`,
   `Laws.instalments`);
+* the household's estimate of each country's tax, which caps its instalments (`Household.estimates`), is
+  the shell's: what the shell passes as the month's estimate of the open year (`Conv.estimate`) is the
+  year's engine's tax on the books as the month began, less what it refunds and, toward Canada, what was
+  withheld (`TieMonth.SettleIn.estimate`); in January, the estimate of the year just closed is read off
+  its close, under the same assumption about its law as February's (`indexed_jan`: the year's tax fits
+  the close, `fits_jan`), `TieFallDue.estimate_before`;
 * the month's tax is one net amount: its fresh dues, balances and refunds with what was carried, one
   bill, a net refund received whole in the account the action names (`Action.refundTo`), the taxable
   account here (`IncomeIn.refund_into`);

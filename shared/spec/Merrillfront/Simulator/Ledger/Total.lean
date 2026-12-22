@@ -233,19 +233,19 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
       · rw [mjournal_appends, (keep_spec hk).1]
         exact Ghost.recordIncome_preserves s.g facts fx _ _ hr
   · intro s m sp hpre
-    obtain ⟨rd, g1, hd⟩ := Dues.Ghost.postDues_returns s.g (C.calendar s m)
+    obtain ⟨rd, g1, hd⟩ := Dues.Ghost.postDues_returns s.g (C.calendar s m) (C.estimate s m)
     have hacc : g1.cash.accounts = s.g.cash.accounts := by
       unfold Ghost.postDues at hd
       obtain ⟨⟨r0, c, o⟩, hp, hh⟩ := bind_returned hd
       rw [← (Prod.mk.inj (Result.ok_injective hh)).2]
-      exact post_dues_accounts _ _ _ _ hp
+      exact post_dues_accounts _ _ _ _ _ hp
     have hlots : g1.lots = s.g.lots := by
       unfold Ghost.postDues at hd
       obtain ⟨⟨r0, c, o⟩, hp, hh⟩ := bind_returned hd
       rw [← (Prod.mk.inj (Result.ok_injective hh)).2]
     obtain ⟨s1, hk⟩ := keep_returns s g1 s.shell hlots
     have a0 : (mjournal (M := M) (S := S)).appends s s1 := mjournal_appends.mpr (by
-      rw [(keep_spec hk).1]; exact Ghost.postDues_preserves s.g _ _ _ hd)
+      rw [(keep_spec hk).1]; exact Ghost.postDues_preserves s.g _ _ _ _ hd)
     cases rd with
     | Err f =>
       exact ⟨core.result.Result.Err (C.refuse f), s1, by simp [modelBook, hd, hk], a0⟩

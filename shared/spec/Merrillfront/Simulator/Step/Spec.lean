@@ -76,17 +76,19 @@ theorem Laws.closedBy_decided {year : TaxYear} (law : Laws Jurisdiction Person W
 year before, under its law `before`, and for the month's year, under `law`,
 each instalment whose day is in the month (`Paying.owing`): the shares of the
 base `assessed` for the year before its own scheduled up to its day, nothing
-if that year was not assessed, less what was demanded on account of its year
-before the month (`demanded`), paid or still owed, and, if its law counts it,
-what was `withheld` toward the year so far, the whole month's included,
-whatever its day: the forecast resolves time to the month. -/
+if that year was not assessed, or the household's `estimate` of its year's tax
+if that is less, less what was demanded on account of its year before the
+month (`demanded`), paid or still owed, and, if its law counts it, what was
+`withheld` toward the year so far, the whole month's included, whatever its
+day: the forecast resolves time to the month. -/
 def Laws.instalments (month : Month) (law : Laws Jurisdiction Person Wrapper Status Rates month.taxYear)
     (before : Laws Jurisdiction Person Wrapper Status Rates month.taxYear.before)
-    (assessed : Jurisdiction → TaxYear → Option Assessment) (demanded : List (TaxDue Jurisdiction))
+    (assessed : Jurisdiction → TaxYear → Option Assessment) (estimate : Jurisdiction → TaxYear → ℕ)
+    (demanded : List (TaxDue Jurisdiction))
     (withheld : List (Withheld Jurisdiction Person)) : List (TaxDue Jurisdiction) :=
   (FinEnum.toList Jurisdiction).flatMap fun j =>
     let due : TaxYear → Paying → List (TaxDue Jurisdiction) := fun year paying =>
-      (Paying.owing year ((assessed j year.before).elim 0 (·.base))
+      (Paying.owing year ((assessed j year.before).elim 0 (·.base)) (fun _ => estimate j year)
           (fun _ => TaxDue.onAccount demanded j year +
             if paying.countsWithheld then Withheld.toward withheld j year else 0)
           paying.instalments 0).filterMap fun (day, amount) =>
@@ -117,9 +119,10 @@ balances (`Laws.balances`), the balances reckoned with this month's
 instalments counted as demanded. -/
 def Laws.dues (month : Month) (law : Laws Jurisdiction Person Wrapper Status Rates month.taxYear)
     (before : Laws Jurisdiction Person Wrapper Status Rates month.taxYear.before)
-    (was now : Jurisdiction → TaxYear → Option Assessment) (demanded : List (TaxDue Jurisdiction))
+    (was now : Jurisdiction → TaxYear → Option Assessment) (estimate : Jurisdiction → TaxYear → ℕ)
+    (demanded : List (TaxDue Jurisdiction))
     (withheld : List (Withheld Jurisdiction Person)) : List (TaxDue Jurisdiction) :=
-  let instalments := Laws.instalments month law before now demanded withheld
+  let instalments := Laws.instalments month law before now estimate demanded withheld
   instalments ++ Laws.balances month before was now (demanded ++ instalments) withheld
 
 /-- **What a year's assessment gives**: each country's tax for the year and
@@ -147,6 +150,29 @@ def Assessed.record {Carry : Type} (month : Month) (assessed : Option (Assessed 
     | some r => if year = month.taxYear.before then some (r.tax j) else was j year
     | none => was j year
 
+/-- **The household's estimate of a country's tax for a year**, from the
+household `h` as a month begins: the tax the year's engine assesses on it,
+under the year's law, on the action's elections, less what it refunds, and,
+unless the law counts withholding toward the instalments as paid, less what
+`h` had withheld toward the year. It reads the books to date only: nothing of
+the month's own records, pays, payouts or quotes is an argument. -/
+def Household.estimate (assess : Assess Jurisdiction Person Account Security Wrapper Status Item Carry Election Rates)
+    (year : TaxYear) (law : Laws Jurisdiction Person Wrapper Status Rates year)
+    (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (elections : Election)
+    (j : Jurisdiction) : ℕ :=
+  let tax := (assess year law h elections).tax j
+  tax.due - tax.refund - if (law j).paying.countsWithheld then 0 else Withheld.toward h.withheld j year
+
+/-- **The household's estimates as a month begins**, of the month's year under
+its law `law` and of the year before under `before` (`Household.estimate`). -/
+def Household.estimates (assess : Assess Jurisdiction Person Account Security Wrapper Status Item Carry Election Rates)
+    (month : Month) (law : Laws Jurisdiction Person Wrapper Status Rates month.taxYear)
+    (before : Laws Jurisdiction Person Wrapper Status Rates month.taxYear.before)
+    (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (elections : Election) :
+    Jurisdiction → TaxYear → ℕ :=
+  fun j year => if year = month.taxYear then Household.estimate assess month.taxYear law h elections j
+    else Household.estimate assess month.taxYear.before before h elections j
+
 /-- **The step**: a month of the household, under the law of the month's tax
 year. Which securities each country takes as identical is given once for the
 run (`identical`), and so is the year's tax engine (`assess`); whose
@@ -162,7 +188,8 @@ withheld from it paid on account of the owners' tax; the month's income, from ou
 each deposited in its account, what is dated on or before the action's day
 (`Action.day`) first; the month's tax, one net amount: what was carried unpaid from the months
 before and the month's fresh dues, each country's instalments whose days are in the month
-(`Laws.instalments`) and each balance due in it (`Laws.balances`), a balance refunded counted
+(`Laws.instalments`), the household paying by each no more than its estimate of the year's tax as the
+month begins (`Household.estimates`), and each balance due in it (`Laws.balances`), a balance refunded counted
 negative (`Laws.dues`); owed, it is paid first out of the income just deposited (each account it was
 deposited into, in the order it was paid, gives what it holds above what it held before it,
 `Household.spendFrom`) and then from the funding order, what is not paid left unpaid; refunded, it is
@@ -176,7 +203,11 @@ the month, whatever its day, is demanded and paid before the month's spending, a
 recorded in the month counts toward the month's instalments: a due is paid in the month the law dates
 it, never later, and possibly some days early. The law's days are as the statutes give them
 (`Paying`); only the step reads them at the month. A household that is refunded and owes in the same
-month uses the one toward the other. What the payment leaves unpaid is carried, one amount, into the
+month uses the one toward the other. The estimate the instalments are reduced to is structurally
+blind to the month: `Household.estimates` is given the household as the month begins and the action's
+elections, and nothing of the month's outside (`Outside`), its records or its withholding; the
+withholding the law counts as paid toward an instalment is credited against it, the month's included,
+as the law says. What the payment leaves unpaid is carried, one amount, into the
 next month's tax. The report gives what the whole month did to each member's record, each gain
 realized, each kind of spending, each due and the month's tax, paid and left unpaid or refunded, and
 each payment to or from each person, which the household keeps. -/
@@ -197,7 +228,8 @@ def step (plans : Plans Jurisdiction Wrapper) (identical : Jurisdiction → Secu
     let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
     let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
     let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
-    let dues := Laws.dues month law before h.assessed known h.demanded withheld
+    let dues := Laws.dues month law before h.assessed known (Household.estimates assess month law before h a.elections)
+      h.demanded withheld
     let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
       (h.owed + (dues.map (·.amount)).sum)
     let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
@@ -264,7 +296,8 @@ theorem step_moved :
     let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
     let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
     let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
-    let dues := Laws.dues month law before h.assessed known h.demanded withheld
+    let dues := Laws.dues month law before h.assessed known (Household.estimates assess month law before h a.elections)
+      h.demanded withheld
     let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
       (h.owed + (dues.map (·.amount)).sum)
     let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
@@ -328,9 +361,9 @@ omit [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype 
   [FinEnum Person] [FinEnum Account] in
 theorem Laws.instalments_balance (law : Laws Jurisdiction Person Wrapper Status Rates month.taxYear)
     (before : Laws Jurisdiction Person Wrapper Status Rates month.taxYear.before)
-    (assessed : Jurisdiction → TaxYear → Option Assessment) (demanded : List (TaxDue Jurisdiction))
-    (withheld : List (Withheld Jurisdiction Person)) :
-    ∀ d ∈ Laws.instalments month law before assessed demanded withheld, d.balance = false := by
+    (assessed : Jurisdiction → TaxYear → Option Assessment) (estimate : Jurisdiction → TaxYear → ℕ)
+    (demanded : List (TaxDue Jurisdiction)) (withheld : List (Withheld Jurisdiction Person)) :
+    ∀ d ∈ Laws.instalments month law before assessed estimate demanded withheld, d.balance = false := by
   intro d mem
   simp only [Laws.instalments, List.mem_flatMap, List.mem_append, List.mem_filterMap] at mem
   obtain ⟨j, -, (⟨⟨day, amount⟩, -, is⟩ | ⟨⟨day, amount⟩, -, is⟩)⟩ := mem <;> simp only at is <;> split at is <;>
@@ -374,7 +407,8 @@ theorem step_taxed :
     let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
     let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
     let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
-    let dues := Laws.dues month law before h.assessed known h.demanded withheld
+    let dues := Laws.dues month law before h.assessed known (Household.estimates assess month law before h a.elections)
+      h.demanded withheld
     let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
       (h.owed + (dues.map (·.amount)).sum)
     let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
@@ -548,7 +582,8 @@ theorem step_tax :
     let after := (step plans identical assess month law before h a o).1
     r.tax.due = (h.owed + (r.taxes.map (·.amount)).sum).toNat ∧
       r.refunded = (-(h.owed + (r.taxes.map (·.amount)).sum)).toNat ∧
-      r.taxes = Laws.dues month law before h.assessed after.assessed h.demanded after.withheld ∧
+      r.taxes = Laws.dues month law before h.assessed after.assessed
+        (Household.estimates assess month law before h a.elections) h.demanded after.withheld ∧
       after.assessed = Assessed.record month assessed h.assessed ∧
       after.carried = (assessed.map fun r => r.carried).getD h.carried := by
   intro assessed r after
@@ -574,15 +609,17 @@ theorem step_balance :
   generalize (step plans identical assess month law before h a o).2.taxes = ds at mem taxes kept
   subst taxes
   have listed : d ∈ Laws.balances month before h.assessed after.assessed
-      (h.demanded ++ Laws.instalments month law before after.assessed h.demanded after.withheld) after.withheld := by
+      (h.demanded ++ Laws.instalments month law before after.assessed
+        (Household.estimates assess month law before h a.elections) h.demanded after.withheld) after.withheld := by
     simp only [Laws.dues, List.mem_append] at mem
     rcases mem with m | m
-    · have := Laws.instalments_balance month law before _ _ _ d m
+    · have := Laws.instalments_balance month law before _ _ _ _ d m
       rw [balance] at this
       cases this
     · exact m
   have sums : TaxDue.onAccount after.demanded d.jurisdiction d.year =
-      TaxDue.onAccount (h.demanded ++ Laws.instalments month law before after.assessed h.demanded after.withheld)
+      TaxDue.onAccount (h.demanded ++ Laws.instalments month law before after.assessed
+        (Household.estimates assess month law before h a.elections) h.demanded after.withheld)
         d.jurisdiction d.year := by
     rw [kept]
     simp only [Laws.dues, TaxDue.onAccount_append]
@@ -642,8 +679,10 @@ theorem step_records (assess' : Assess Jurisdiction Person Account Security Wrap
     (if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none) h.assessed
   let known' := Assessed.record month
     (if Laws.assessing month before then some (assess' month.taxYear.before before h a.elections) else none) h.assessed
-  let dues := Laws.dues month law before h.assessed known h.demanded withheld
-  let dues' := Laws.dues month law before h.assessed known' h.demanded withheld
+  let dues := Laws.dues month law before h.assessed known (Household.estimates assess month law before h a.elections)
+      h.demanded withheld
+  let dues' := Laws.dues month law before h.assessed known' (Household.estimates assess' month law before h a.elections)
+      h.demanded withheld
   let rest := fun (ds : List (TaxDue Jurisdiction)) =>
     Household.afterIncome income.1 order o.quote o.counted taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
       a.refundTo (h.plan.essentials month + a.flexible) a.spending later.1 later.2
@@ -755,7 +794,8 @@ theorem step_plans :
     let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
     let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
     let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
-    let dues := Laws.dues month law before h.assessed known h.demanded withheld
+    let dues := Laws.dues month law before h.assessed known (Household.estimates assess month law before h a.elections)
+      h.demanded withheld
     let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
       (h.owed + (dues.map (·.amount)).sum)
     let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
@@ -805,7 +845,8 @@ theorem step_spending_day :
     let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
     let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
     let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
-    let dues := Laws.dues month law before h.assessed known h.demanded withheld
+    let dues := Laws.dues month law before h.assessed known (Household.estimates assess month law before h a.elections)
+      h.demanded withheld
     let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
       (h.owed + (dues.map (·.amount)).sum)
     let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)

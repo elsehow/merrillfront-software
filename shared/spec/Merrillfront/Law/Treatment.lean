@@ -133,11 +133,13 @@ def Payday.on (p : Payday) (year : TaxYear) : Date :=
 
 /-- **When a country's tax for a year is paid**: instalments on account, each
 on its day and a share of the year's base, what the year before's returns
-make it (`Assessment.base`); and the balance, what the year's tax less its
-refund leaves after what was paid on account of it, on its due day, or when
-the year is assessed if that is later. Tax withheld at source toward the year
-is paid on account of it; whether it also counts toward the instalments, as
-paid on the day it is withheld, is the law's (`countsWithheld`). -/
+make it (`Assessment.base`), never more than the household's estimate of the
+year's tax by then; and the balance, what the year's tax less its refund
+leaves after what was paid on account of it, on its due day, or when the
+year is assessed if that is later. Tax withheld at source toward the year is
+paid on account of it; whether it also counts toward the instalments, as
+paid on the day it is withheld, is the law's (`countsWithheld`), and so
+whether the estimate is of the tax or of the tax less what was withheld. -/
 structure Paying where
   instalments : List (Payday × Rate)
   due : Payday
@@ -145,15 +147,18 @@ structure Paying where
 
 /-- **The instalments due**, of `base`, in tax year `year`, as each day comes:
 the shares of the base the instalments up to and including its day make
-(`before`, those before them), less what is `credited` as paid on account
-of the year by the day, never below nothing. So a shortfall is made up at the
-next instalment, and a payment that runs ahead, or tax withheld that counts,
-lowers the next. -/
-def Paying.owing (year : TaxYear) (base : ℕ) (credited : Date → ℕ) :
+(`before`, those before them), or the household's estimate `cap` of the
+year's tax by the day if that is less, less what is `credited` as paid on
+account of the year by the day, never below nothing. So a shortfall is made
+up at the next instalment, a payment that runs ahead, or tax withheld that
+counts, lowers the next, and an estimate that grows is caught up with up to
+the shares. -/
+def Paying.owing (year : TaxYear) (base : ℕ) (cap credited : Date → ℕ) :
     List (Payday × Rate) → (before : ℕ) → List (Date × ℕ)
   | [], _ => []
   | (day, share) :: rest, before =>
-    (day.on year, before + share.of base - credited (day.on year)) :: Paying.owing year base credited rest (before + share.of base)
+    (day.on year, min (before + share.of base) (cap (day.on year)) - credited (day.on year)) ::
+      Paying.owing year base cap credited rest (before + share.of base)
 
 /-- One country's tax rules for the tax year `year`, as far as the theorems use
 them. `Person` is everyone a run can involve, `Wrapper` whatever kinds of

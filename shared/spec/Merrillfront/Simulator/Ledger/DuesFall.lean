@@ -7,8 +7,9 @@ public import Merrillfront.Simulator.Ledger.Dues
 
 `Dues.lean` shows that the ledger's dues return; this file says what they are. Each country's
 instalments toward a year (`ledger::instalments`) add up, over the instalments whose day is in the month,
-what the shares of the base up to and including each make less what was credited, never below nothing
-(`instOwed`): the specification's `Paying.owing`, read by the ledger's own figures.
+what the shares of the base up to and including each make, or the household's estimate if that is
+less, less what was credited, never below nothing (`instOwed`): the specification's `Paying.owing`, read
+by the ledger's own figures.
 -/
 
 @[expose] public section
@@ -44,29 +45,30 @@ theorem share_of_val (share base : U64) (whole : share.val ≤ 1000000) :
 
 /-- **What a country's instalments demand in a month**, of the instalments `xs` in turn, from the
 shares `shares` of the base the instalments before them made: at each instalment, its share of the base
-is added, and if its day is in the month (`next`, `month`), what the shares make beyond what was
-`credited`, never below nothing. -/
-def instOwed (base : ℕ) (next : Bool) (month : ℕ) (credited : ℕ) :
+is added, and if its day is in the month (`next`, `month`), what the shares make, or the estimate `cap`
+if that is less, beyond what was `credited`, never below nothing. -/
+def instOwed (base : ℕ) (next : Bool) (month : ℕ) (cap credited : ℕ) :
     List books.paying.Instalment → ℕ → ℕ
   | [], _ => 0
   | x :: rest, shares =>
     let s := shares + x.share.val * base / 1000000
-    (if x.day.next = next ∧ x.day.month.val = month then s - credited else 0) +
-      instOwed base next month credited rest s
+    (if x.day.next = next ∧ x.day.month.val = month then min s cap - credited else 0) +
+      instOwed base next month cap credited rest s
 
 theorem instalments_loop_val (a : Array U64 2#usize) (a1 : Array books.paying.Instalment 4#usize)
-    (country : Usize) (hc : country.val < 2) (next : Bool) (month : U32) (credited : ℕ) (cr : I128)
-    (hcr : cr.val = credited) (whole : ∀ x ∈ a1.val, x.share.val ≤ 1000000) (sn tn : ℕ)
+    (country : Usize) (hc : country.val < 2) (next : Bool) (month : U32) (cap : U64) (credited : ℕ)
+    (cr : I128) (hcr : cr.val = credited) (whole : ∀ x ∈ a1.val, x.share.val ≤ 1000000) (sn tn : ℕ)
     (shares total : I128) (i : Usize) (hi : i.val ≤ 4) (hs : shares.val = sn) (hsb : sn ≤ i.val * 2 ^ 64)
     (ht : total.val = tn) (htb : tn ≤ i.val * 2 ^ 67) :
-    books.ledger.instalments_loop a a1 country next month cr shares total i ⦃ r =>
-      r.val = tn + instOwed (a.val[country.val]!).val next month.val credited (a1.val.drop i.val) sn ∧
+    books.ledger.instalments_loop a a1 country next month cap cr shares total i ⦃ r =>
+      r.val = tn + instOwed (a.val[country.val]!).val next month.val cap.val credited (a1.val.drop i.val) sn ∧
         r.val ≤ 2 ^ 69 ⦄ := by
   unfold books.ledger.instalments_loop
   apply loop.spec_decr_nat (measure := fun (_, _, i) => 4 - i.val)
     (inv := fun (s, t, j) => j.val ≤ 4 ∧ ∃ sj tj : ℕ, s.val = sj ∧ t.val = tj ∧ sj ≤ j.val * 2 ^ 64 ∧
-      tj ≤ j.val * 2 ^ 67 ∧ tj + instOwed (a.val[country.val]!).val next month.val credited (a1.val.drop j.val) sj =
-        tn + instOwed (a.val[country.val]!).val next month.val credited (a1.val.drop i.val) sn)
+      tj ≤ j.val * 2 ^ 67 ∧
+        tj + instOwed (a.val[country.val]!).val next month.val cap.val credited (a1.val.drop j.val) sj =
+        tn + instOwed (a.val[country.val]!).val next month.val cap.val credited (a1.val.drop i.val) sn)
   · rintro ⟨s, t, j⟩ ⟨hj, sj, tj, hs0, ht0, hs1, ht1, heq⟩
     simp only [books.ledger.instalments_loop.body]
     split
@@ -81,6 +83,8 @@ theorem instalments_loop_val (a : Array U64 2#usize) (a1 : Array books.paying.In
       have hi3 := Year.i128_of_u64 i2
       step as ⟨shares1, hsh⟩
       rw [hi3] at hsh
+      obtain ⟨paid, hpaid, hpv⟩ := Dues.capped shares1 cap
+      rw [hpaid, bind_ok]
       have hlen : j.val < a1.val.length := by simp; omega
       have hdrop : a1.val.drop j.val = a1.val[j.val] :: a1.val.drop (j.val + 1) :=
         List.drop_eq_getElem_cons hlen
@@ -95,25 +99,27 @@ theorem instalments_loop_val (a : Array U64 2#usize) (a1 : Array books.paying.In
       have hsv : shares1.val = (sj + i2.val : ℕ) := by rw [hsh, hs0]; push_cast; ring
       have hmv : instalment.day.month.val = month.val ↔ instalment.day.month = month :=
         ⟨UScalar.eq_of_val_eq, fun h => h ▸ rfl⟩
+      have hpv' : paid.val = (min (sj + i2.val) cap.val : ℕ) := by rw [hpv, hsv]; push_cast; rfl
       by_cases hn : instalment.day.next = next <;> by_cases hm : instalment.day.month = month <;>
-        by_cases hg : shares1 > cr <;> simp only [hmv, hn, hm, hg, ite_true, ite_false, bind_ok, true_and,
+        by_cases hg : paid > cr <;> simp only [hmv, hn, hm, hg, ite_true, ite_false, bind_ok, true_and,
           and_true, false_and] at heq ⊢
-      · have hg' : cr.val < shares1.val := hg
+      · have hg' : cr.val < paid.val := hg
         step as ⟨i4, hi4⟩
         step as ⟨t2, ht2⟩
         step as ⟨k, hk⟩
         have hk' : k.val = j.val + 1 := by rw [hk]
-        refine ⟨by omega, ⟨sj + i2.val, tj + (sj + i2.val - credited), hsv, ?_, by omega, ?_, ?_⟩, by omega⟩
-        · rw [ht2, hi4, ht0, hsv, hcr]; omega
+        refine ⟨by omega, ⟨sj + i2.val, tj + (min (sj + i2.val) cap.val - credited), hsv, ?_, by omega, ?_, ?_⟩,
+          by omega⟩
+        · rw [ht2, hi4, ht0, hpv', hcr]; omega
         · rw [hk']; omega
         · rw [hk', ← heq]; ring
-      · have hg' : ¬ cr.val < shares1.val := hg
+      · have hg' : ¬ cr.val < paid.val := hg
         step as ⟨k, hk⟩
         have hk' : k.val = j.val + 1 := by rw [hk]
         refine ⟨by omega, ⟨sj + i2.val, tj, hsv, ht0, by omega,
           le_trans ht1 (by rw [hk']; exact Nat.mul_le_mul_right _ (Nat.le_succ _)), ?_⟩, by omega⟩
         rw [hk', ← heq]
-        have : sj + i2.val - credited = 0 := by omega
+        have : min (sj + i2.val) cap.val - credited = 0 := by omega
         rw [this]; ring
       all_goals
         step as ⟨k, hk⟩
@@ -135,11 +141,11 @@ theorem instalments_loop_val (a : Array U64 2#usize) (a1 : Array books.paying.In
 with what was demanded and, if the law counts it, what was `withheld`; what was demanded grows by it, at
 most to the largest `u64`, and nothing else of the dues changes. -/
 theorem instalments_val (dues : books.ledger.Dues) (law : books.paying.Paying) (country : Usize)
-    (hc : country.val < 2) (next : Bool) (month : U32) (withheld : U64)
+    (hc : country.val < 2) (next : Bool) (month : U32) (withheld cap : U64)
     (whole : ∀ x ∈ law.instalments.val, x.share.val ≤ 1000000) :
-    books.ledger.instalments dues law country next month withheld ⦃ r =>
+    books.ledger.instalments dues law country next month withheld cap ⦃ r =>
       ∃ t : ℕ, r.1.val = t ∧ t ≤ 2 ^ 69 ∧
-        t = instOwed (dues.base.val[country.val]!).val next month.val
+        t = instOwed (dues.base.val[country.val]!).val next month.val cap.val
           ((dues.demanded.val[country.val]!).val + if law.counts_withheld then withheld.val else 0)
           law.instalments.val 0 ∧
         r.2 = { dues with demanded := r.2.demanded } ∧
@@ -157,7 +163,7 @@ theorem instalments_val (dues : books.ledger.Dues) (law : books.paying.Paying) (
   all_goals
     simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
     step as ⟨credited, hcr⟩
-    apply WP.spec_bind (instalments_loop_val dues.base law.instalments country hc next month
+    apply WP.spec_bind (instalments_loop_val dues.base law.instalments country hc next month cap
       (d0.val + if law.counts_withheld then withheld.val else 0) credited
       (by rw [hcr, hcw]; simp [e1, e2]) whole 0 0 0#i128 0#i128 0#usize
       (by simp) (by simp) (by simp) (by simp) (by simp))
@@ -166,10 +172,10 @@ theorem instalments_val (dues : books.ledger.Dues) (law : books.paying.Paying) (
     have e3 := Year.i128_of_u64 i3
     have hb3 : i3.val ≤ 2 ^ 64 - 1 := by scalar_tac
     step as ⟨demanded, hdm⟩
-    have hN : t.val = (instOwed (dues.base.val[country.val]!).val next month.val
+    have hN : t.val = (instOwed (dues.base.val[country.val]!).val next month.val cap.val
         ((dues.demanded.val[country.val]!).val + if law.counts_withheld then withheld.val else 0)
         law.instalments.val 0 : ℕ) := by rw [ht, ← hd0']; simp
-    obtain ⟨N, hNdef⟩ : ∃ N, N = instOwed (dues.base.val[country.val]!).val next month.val
+    obtain ⟨N, hNdef⟩ : ∃ N, N = instOwed (dues.base.val[country.val]!).val next month.val cap.val
         ((dues.demanded.val[country.val]!).val + if law.counts_withheld then withheld.val else 0)
         law.instalments.val 0 := ⟨_, rfl⟩
     rw [← hNdef] at hN
@@ -242,18 +248,26 @@ after. -/
 def balanceDue (d : books.ledger.Dues) (c : ℕ) (month : ℕ) : Bool :=
   d.assessed && !(d.settled.val[c]!) && decide ((payingOf c).due.month.val ≤ month) && d.closed.isSome
 
+/-- **A closed year's estimate of country `c`'s tax** (`ledger::estimate_of`), from its close: what the
+close left to pay, with what was withheld toward it if the law counts withholding, never below nothing
+and at most the largest `u64`. -/
+def closedCap (c : ℕ) (cl : books.ledger.Closing) : ℕ :=
+  min (2 ^ 64 - 1) ((cl.left.val[c]!).val +
+    if (payingOf c).counts_withheld then ((cl.withheld.val[c]!).val : ℤ) else 0).toNat
+
 /-- The instalments toward the year before of country `c` in the month, as `fall_due` reckons them from
-the owing `o`: credited with what they demanded and, if the law counts it, what the close withheld. -/
+the owing `o`: capped at the close's estimate (`closedCap`), at the largest `u64` while the year is not
+closed, and credited with what they demanded and, if the law counts it, what the close withheld. -/
 def instBefore (o : books.ledger.Owing) (c month : ℕ) : ℕ :=
-  instOwed (o.before.base.val[c]!).val true month
+  instOwed (o.before.base.val[c]!).val true month (o.before.closed.elim (2 ^ 64 - 1) (closedCap c))
     ((o.before.demanded.val[c]!).val +
       if (payingOf c).counts_withheld then o.before.closed.elim 0 (fun cl => (cl.withheld.val[c]!).val) else 0)
     (payingOf c).instalments.val 0
 
-/-- The instalments toward this year of country `c` in the month: credited with what they demanded and,
-if the law counts it, what was withheld so far (`w`). -/
-def instThis (o : books.ledger.Owing) (w : Array U64 2#usize) (c month : ℕ) : ℕ :=
-  instOwed (o.this.base.val[c]!).val false month
+/-- The instalments toward this year of country `c` in the month: capped at the shell's estimate (`e`),
+and credited with what they demanded and, if the law counts it, what was withheld so far (`w`). -/
+def instThis (o : books.ledger.Owing) (e w : Array U64 2#usize) (c month : ℕ) : ℕ :=
+  instOwed (o.this.base.val[c]!).val false month (e.val[c]!).val
     ((o.this.demanded.val[c]!).val + if (payingOf c).counts_withheld then (w.val[c]!).val else 0)
     (payingOf c).instalments.val 0
 
@@ -262,54 +276,57 @@ def instThis (o : books.ledger.Owing) (w : Array U64 2#usize) (c month : ℕ) : 
 it demanded, at most to the largest `u64`; and the year before's balance, its close's `left` less what its
 instalments demanded, if it falls due (`balanceDue`), which marks it settled. Nothing else of the owing
 changes. -/
-structure CountryStep (month : ℕ) (w : Array U64 2#usize) (c : ℕ) (o o' : books.ledger.Owing) (delta : ℤ) :
+structure CountryStep (month : ℕ) (e w : Array U64 2#usize) (c : ℕ) (o o' : books.ledger.Owing) (delta : ℤ) :
     Prop where
   before_demanded : (o'.before.demanded.val[c]!).val =
     min (2 ^ 64 - 1) ((o.before.demanded.val[c]!).val + instBefore o c month)
   this_demanded : (o'.this.demanded.val[c]!).val =
-    min (2 ^ 64 - 1) ((o.this.demanded.val[c]!).val + instThis o w c month)
+    min (2 ^ 64 - 1) ((o.this.demanded.val[c]!).val + instThis o e w c month)
   before_other : ∀ k, k ≠ c → o'.before.demanded.val[k]! = o.before.demanded.val[k]!
   this_other : ∀ k, k ≠ c → o'.this.demanded.val[k]! = o.this.demanded.val[k]!
   before_rest : o'.before = { o.before with demanded := o'.before.demanded, settled := o'.before.settled }
   this_rest : o'.this = { o.this with demanded := o'.this.demanded }
   settled : o'.before.settled.val =
     if balanceDue o.before c month then o.before.settled.val.set c true else o.before.settled.val
-  delta_eq : delta = instBefore o c month + instThis o w c month + if balanceDue o.before c month then
+  delta_eq : delta = instBefore o c month + instThis o e w c month + if balanceDue o.before c month then
     (o.before.closed.elim (0 : ℤ) (fun cl => (cl.left.val[c]!).val) - (o'.before.demanded.val[c]!).val) else 0
 
-theorem body_val (month : U32) (w : Array U64 2#usize) (o : books.ledger.Owing) (t : I128) (c : Usize)
+theorem body_val (month : U32) (e w : Array U64 2#usize) (o : books.ledger.Owing) (t : I128) (c : Usize)
     (hc : c.val < 2) (ht : Dues.Within t.val c.val) :
-    books.ledger.fall_due_loop.body month w o t c ⦃ r => ∃ o' t' c', r = .cont (o', t', c') ∧
-      c'.val = c.val + 1 ∧ CountryStep month.val w c.val o o' (t'.val - t.val) ∧ Dues.Within t'.val c'.val ⦄ := by
+    books.ledger.fall_due_loop.body month e w o t c ⦃ r => ∃ o' t' c', r = .cont (o', t', c') ∧
+      c'.val = c.val + 1 ∧ CountryStep month.val e w c.val o o' (t'.val - t.val) ∧ Dues.Within t'.val c'.val ⦄ := by
   simp only [books.ledger.fall_due_loop.body]
   have hlt : c < 2#usize := by scalar_tac
   simp only [hlt, ite_true, of_eq, bind_ok]
   rcases hcl : o.before.closed with _ | closing
   on_goal 1 =>
     simp only [bind_ok]
-    step with instalments_val _ (payingOf c.val) c hc true month _ (payingOf_whole _) as
+    step with instalments_val _ (payingOf c.val) c hc true month _ _ (payingOf_whole _) as
       ⟨i, d, ti, hti, htib, hti_eq, hdrest, hddem, hdoth⟩
     rw [← hcl] at hdrest
     have hB : ti = instBefore o c.val month.val := by
-      rw [hti_eq]; unfold instBefore; rw [hcl]; simp
+      rw [hti_eq]; unfold instBefore; rw [hcl]; simp [U64.rMax]
     clear hti_eq hcl
   on_goal 2 =>
     step as ⟨earlier, hearlier⟩
-    step with instalments_val _ (payingOf c.val) c hc true month _ (payingOf_whole _) as
+    step as ⟨lft, hlft⟩
+    step with Dues.estimate_of_val as ⟨cap, hcap⟩
+    step with instalments_val _ (payingOf c.val) c hc true month _ _ (payingOf_whole _) as
       ⟨i, d, ti, hti, htib, hti_eq, hdrest, hddem, hdoth⟩
     rw [← hcl] at hdrest
     have hB : ti = instBefore o c.val month.val := by
-      rw [hti_eq, hearlier]; unfold instBefore; rw [hcl]; simp [getElem!_pos, hc]
-    clear hti_eq hearlier hcl
+      rw [hti_eq, hcap, hearlier, hlft]; unfold instBefore closedCap; rw [hcl]; simp [getElem!_pos, hc]
+    clear hti_eq hearlier hcl hcap hlft
   all_goals
     obtain ⟨htb0, htb1⟩ := ht
     step as ⟨t2, ht2⟩
     step as ⟨wc, hwc⟩
-    apply WP.spec_bind (instalments_val o.this (payingOf c.val) c hc false month wc (payingOf_whole _))
+    step as ⟨ec, hec⟩
+    apply WP.spec_bind (instalments_val o.this (payingOf c.val) c hc false month wc ec (payingOf_whole _))
     rintro ⟨i2, d1⟩ ⟨ti2, hti2, hti2b, hti2_eq, hd1rest, hd1dem, hd1oth⟩
     simp only at hti2 hd1rest hd1dem hd1oth ⊢
-    have hT : ti2 = instThis o w c.val month.val := by
-      rw [hti2_eq, hwc]; unfold instThis; simp [getElem!_pos, hc]
+    have hT : ti2 = instThis o e w c.val month.val := by
+      rw [hti2_eq, hwc, hec]; unfold instThis; simp [getElem!_pos, hc]
     clear hti2_eq
     step as ⟨t3, ht3⟩
     have hda : d.assessed = o.before.assessed := by rw [hdrest]
@@ -461,23 +478,23 @@ theorem body_val (month : U32) (w : Array U64 2#usize) (o : books.ledger.Owing) 
 
 /-- **The month's dues, country by country**: from the owing `o`, the US's (`CountryStep` at 0) and then
 Canada's (at 1), what each adds making the total. -/
-theorem fall_due_loop_val (o : books.ledger.Owing) (month : U32) (w : Array U64 2#usize) :
-    books.ledger.fall_due_loop o month w 0#i128 0#usize ⦃ r => ∃ o1 d0 d1,
-      CountryStep month.val w 0 o o1 d0 ∧ CountryStep month.val w 1 o1 r.1 d1 ∧ r.2.val = d0 + d1 ∧
+theorem fall_due_loop_val (o : books.ledger.Owing) (month : U32) (e w : Array U64 2#usize) :
+    books.ledger.fall_due_loop o month e w 0#i128 0#usize ⦃ r => ∃ o1 d0 d1,
+      CountryStep month.val e w 0 o o1 d0 ∧ CountryStep month.val e w 1 o1 r.1 d1 ∧ r.2.val = d0 + d1 ∧
         Dues.Within r.2.val 2 ⦄ := by
   unfold books.ledger.fall_due_loop
   apply loop.spec_decr_nat (measure := fun (_, _, c) => 2 - c.val)
     (inv := fun (o', t, c) => (c.val = 0 ∧ o' = o ∧ t.val = 0) ∨
-      (c.val = 1 ∧ CountryStep month.val w 0 o o' t.val ∧ Dues.Within t.val 1) ∨
-      (c.val = 2 ∧ ∃ o1 d0 d1, CountryStep month.val w 0 o o1 d0 ∧ CountryStep month.val w 1 o1 o' d1 ∧
+      (c.val = 1 ∧ CountryStep month.val e w 0 o o' t.val ∧ Dues.Within t.val 1) ∨
+      (c.val = 2 ∧ ∃ o1 d0 d1, CountryStep month.val e w 0 o o1 d0 ∧ CountryStep month.val e w 1 o1 o' d1 ∧
         t.val = d0 + d1 ∧ Dues.Within t.val 2))
   · rintro ⟨o', t, c⟩ hinv
     rcases hinv with ⟨hc, rfl, ht⟩ | ⟨hc, hs0, hw1⟩ | ⟨hc, rest⟩
-    · apply WP.spec_mono (body_val month w o' t c (by omega) (by simp [Dues.Within, ht, hc]))
+    · apply WP.spec_mono (body_val month e w o' t c (by omega) (by simp [Dues.Within, ht, hc]))
       rintro r ⟨o2, t2, c2, rfl, hc2, hstep, hw2⟩
       refine ⟨Or.inr (Or.inl ⟨by omega, ?_, by rw [hc2, hc] at hw2; exact hw2⟩), by simp only; omega⟩
       rw [ht] at hstep; simpa [hc] using hstep
-    · apply WP.spec_mono (body_val month w o' t c (by omega) (by rw [hc]; exact hw1))
+    · apply WP.spec_mono (body_val month e w o' t c (by omega) (by rw [hc]; exact hw1))
       rintro r ⟨o2, t2, c2, rfl, hc2, hstep, hw2⟩
       refine ⟨Or.inr (Or.inr ⟨by omega, o', t.val, t2.val - t.val, hs0, by rw [hc] at hstep; exact hstep,
         by ring, by rw [hc2, hc] at hw2; exact hw2⟩), by simp only; omega⟩
@@ -507,10 +524,10 @@ def prepared (o : books.ledger.Owing) (month : ℕ) : books.ledger.Owing :=
 `u64` (`w`, what `withheld_toward` gives), from the owing as `prepared` reads it, the US's dues and then
 Canada's (`CountryStep`), and their total, if it fits `i64`, is what falls due. -/
 theorem fall_due_val (owing : books.ledger.Owing) (annual : books.ledger.Annual) (month : U32)
-    (hw : (Closes.withheldV (Figures.rowsOf annual.withheld)).isSome) :
-    books.ledger.fall_due owing annual month ⦃ r => ∃ (w : Array U64 2#usize) (o1 : books.ledger.Owing) (d0 d1 : ℤ),
+    (e : Array U64 2#usize) (hw : (Closes.withheldV (Figures.rowsOf annual.withheld)).isSome) :
+    books.ledger.fall_due owing annual month e ⦃ r => ∃ (w : Array U64 2#usize) (o1 : books.ledger.Owing) (d0 d1 : ℤ),
       Closes.withheldV (Figures.rowsOf annual.withheld) = some ((w.val[0]!).val, (w.val[1]!).val) ∧
-      CountryStep month.val w 0 (prepared owing month.val) o1 d0 ∧ CountryStep month.val w 1 o1 r.2 d1 ∧
+      CountryStep month.val e w 0 (prepared owing month.val) o1 d0 ∧ CountryStep month.val e w 1 o1 r.2 d1 ∧
       Dues.Within (d0 + d1) 2 ∧
       (-2 ^ 63 ≤ d0 + d1 → d0 + d1 < 2 ^ 63 → ∃ v : I64, r.1 = .Ok v ∧ v.val = d0 + d1) ⦄ := by
   unfold books.ledger.fall_due
@@ -547,7 +564,7 @@ theorem fall_due_val (owing : books.ledger.Owing) (annual : books.ledger.Annual)
   apply WP.spec_bind (Closes.withheld_toward_spec annual)
   rintro (w | e) hg
   · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    step with fall_due_loop_val owing2 month w as ⟨o3, t, o1, d0, d1, s0, s1, ht, hwt⟩
+    step with fall_due_loop_val owing2 month e w as ⟨o3, t, o1, d0, d1, s0, s1, ht, hwt⟩
     have hgw : Closes.withheldV (Figures.rowsOf annual.withheld) = some ((w.val[0]!).val, (w.val[1]!).val) := by
       revert hg; generalize Closes.withheldV (Figures.rowsOf annual.withheld) = x
       cases x <;> simp [Year.Got]

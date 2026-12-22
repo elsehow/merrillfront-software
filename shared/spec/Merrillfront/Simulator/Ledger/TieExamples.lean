@@ -508,7 +508,8 @@ def growArgs : GrowArgs :=
     ⟨Array.make 2#usize [1#u64, 1#u64], Array.make 2#usize [1#u64, 1#u64], Array.make 2#usize [1#u64, 1#u64]⟩⟩
 
 /-- **The shell, its conversions constants**: the order `order`, the calendar month `cal`, the payment's
-arguments `pa`, whether the month closes the year `closes`, the close's price level `level`. Each
+arguments `pa`, whether the month closes the year `closes`, the close's price level `level`, and an
+estimate of nothing toward each country, the assessors here finding no tax on the open year. Each
 conversion goes through. -/
 def conv (order : Option OrderArgs) (cal : U32) (pa : PayCashArgs) (closes : Bool) (level : U64) :
     Conv spec Unit Unit Unit Unit Unit Unit Unit Unit where
@@ -524,6 +525,7 @@ def conv (order : Option OrderArgs) (cal : U32) (pa : PayCashArgs) (closes : Boo
   income _ _ _ := Result.ok (some (Array.make 2#usize [noFacts, noFacts], fx))
   afterIncome _ _ := ()
   calendar _ _ := cal
+  estimate _ _ := Array.repeat 2#usize 0#u64
   payArgs _ _ _ := pa
   afterPay _ _ := ()
   report _ _ := ()
@@ -912,6 +914,10 @@ theorem may_for (I : books.postings.Lots Lots.Inheriting) :
         on_account_fit := ?_
         indexed := fun h => absurd h (by decide)
         left_fits := fun h => absurd h (by decide)
+        estimate := fun _ _ _ _ k => by
+          fin_cases k <;> simp [mayConv, conv, Household.estimate, zeroAssess, Array.repeat]
+        indexed_jan := fun h => absurd h (by decide)
+        fits_jan := fun h => absurd h (by decide)
         no_sells := rfl
         no_buys := rfl
         no_transfers := rfl
@@ -1634,6 +1640,10 @@ theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
         on_account_fit := fun k => by rw [july_dues]; simp [house, TaxDue.onAccount]
         indexed := fun h => absurd h (by decide)
         left_fits := fun h => absurd h (by decide)
+        estimate := fun _ _ _ _ k => by
+          fin_cases k <;> simp [julyConv, conv, Household.estimate, zeroAssess, Array.repeat]
+        indexed_jan := fun h => absurd h (by decide)
+        fits_jan := fun h => absurd h (by decide)
         no_contributions := rfl
         ordered := rfl
         no_events := rfl
@@ -1836,6 +1846,10 @@ theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
         on_account_fit := fun k => by fin_cases k <;> decide +kernel
         indexed := fun h => absurd h (by decide)
         left_fits := fun h => absurd h (by decide)
+        estimate := fun _ _ _ _ k => by
+          fin_cases k <;> simp [decConv, conv, Household.estimate, zeroAssess, Array.repeat]
+        indexed_jan := fun h => absurd h (by decide)
+        fits_jan := fun h => absurd h (by decide)
         no_sells := rfl
         no_buys := rfl
         no_transfers := rfl
@@ -2083,6 +2097,10 @@ theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
           subst e
           exact feb_indexed tax level hc
         left_fits := fun _ k => by fin_cases k <;> decide +kernel
+        estimate := fun _ _ _ _ k => by
+          fin_cases k <;> simp [febConv, conv, Household.estimate, febAssess, Array.repeat] <;> decide
+        indexed_jan := fun h => absurd h (by decide)
+        fits_jan := fun h => absurd h (by decide)
         no_sells := rfl
         no_buys := rfl
         no_transfers := rfl

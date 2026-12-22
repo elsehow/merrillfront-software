@@ -57,7 +57,7 @@ def received (plans : Plans J W) (identical : J → Sec → Sec → Bool)
   let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
   let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
   let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
-  let dues := Laws.dues month law before h.assessed known h.demanded withheld
+  let dues := Laws.dues month law before h.assessed known (Household.estimates assess month law before h a.elections) h.demanded withheld
   let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
     (h.owed + (dues.map (·.amount)).sum)
   let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)

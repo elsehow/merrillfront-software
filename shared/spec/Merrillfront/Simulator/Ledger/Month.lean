@@ -329,6 +329,9 @@ structure Conv (M : Spec J P Sec W N L) (S : Type) (Level Spending Market Paid R
   afterIncome : MState M S → Array U64 2#usize → S
   /-- The calendar month of a month of the run, in which the year's tax falls due. -/
   calendar : MState M S → Usize → U32
+  /-- The household's estimate of each country's tax on the open year, on its instalment base's
+  footing, that the shell made as the month began (`ledger::fall_due`'s `estimate`). -/
+  estimate : MState M S → Usize → Array U64 2#usize
   payArgs : MState M S → Usize → Spending → PayCashArgs
   afterPay : MState M S → books.ledger.Spent → S
   report : MState M S → books.ledger.Spent → Paid
@@ -458,7 +461,7 @@ noncomputable def modelBook (I : books.postings.Lots L) (BI : books.ledger.Beque
       | core.result.Result.Ok credits => keep s g' (C.afterIncome s credits)
       | core.result.Result.Err _ => Result.fail Error.panic
   pay s m sp := do
-    let (rd, g1) ← Ghost.postDues s.g (C.calendar s m)
+    let (rd, g1) ← Ghost.postDues s.g (C.calendar s m) (C.estimate s m)
     let s1 ← keep s g1 s.shell
     match rd with
     | core.result.Result.Err f => Result.ok (core.result.Result.Err (C.refuse f), s1)
@@ -653,7 +656,7 @@ theorem model_operations (I : books.postings.Lots L) (BI : books.ledger.Bequest 
     obtain ⟨⟨rd, g1⟩, hd, h⟩ := bind_returned h
     obtain ⟨s1, hk, h⟩ := bind_returned h
     have a0 : mjournal.appends b s1 := mjournal_appends.mpr (by
-      rw [(keep_spec hk).1]; exact Ghost.postDues_preserves b.g _ _ _ hd)
+      rw [(keep_spec hk).1]; exact Ghost.postDues_preserves b.g _ _ _ _ hd)
     cases rd with
     | Err f =>
       have := (Prod.mk.inj (Result.ok_injective h)).2

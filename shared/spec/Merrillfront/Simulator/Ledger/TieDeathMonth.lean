@@ -225,14 +225,20 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
   have kept : ∀ k : Fin 2, Withheld.toward (h.withheld ++ o.pays.flatMap Pay.withholdings) (R.country k)
       month.taxYear.before = Withheld.toward h.withheld (R.country k) month.taxYear.before := fun k => by
     rw [TieDues.toward_append, toward_none _ _ _ _ (pays_withheld_year _ _ hin.pays_year) hne, Nat.add_zero]
+  have capB := TieFallDue.estimate_before assess month law before h a.elections R.country ow hY1 dc
+    (fun k => (hin.paying k).2) (fun c1 cl tax level hcl => hin.indexed_jan c1 cl tax level (by rw [corr.2.2.2]; exact hcl))
+    hin.fits_jan
   obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, -, -, -, -, -, -, corr3⟩ :=
     income_phases I BI AI C { s with shell := C.afterOrder s } m lv sp person year R h (freshDues assess month law before h a o)
       corr o.pays []
       (fun s1 s2 h1 h2 hw => by
         obtain ⟨v, o', -, -, -, -, hf, hv, -⟩ := TieFallDue.fall_due_posted R.country hin.countries month law
-          before h (knownIn assess month before h a) hnow (h.withheld ++ o.pays.flatMap Pay.withholdings) ow
+          before h (knownIn assess month before h a) hnow (h.withheld ++ o.pays.flatMap Pay.withholdings)
+          (Household.estimates assess month law before h a.elections) (C.estimate s2 m) ow
           s2.g.annual (C.calendar s2 m) (hin.calendar s1 s2 h1 h2) hY1 dc hin.paying
-          (by rw [hw, hin.read_withheld 0, hin.read_withheld 1]) kept hin.dues_fit
+          (by rw [hw, hin.read_withheld 0, hin.read_withheld 1]) kept
+          (TieFallDue.estimate_this assess month law before h a.elections R.country _ (hin.estimate s1 s2 h1 h2))
+          capB hin.dues_fit
         exact ⟨v, o', hf, hv⟩)
       hin.bill_fits plans a.funding a.refundTo o.quote (h.plan.essentials month) a.flexible (a.day month)
       (min a.charity a.flexible) u0 c0 u1 c1 f0 f1 fx pa hin.income

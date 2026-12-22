@@ -129,6 +129,7 @@ impl Ledger {
             self.record_wages(0, m.level, Some(m.wages));
             self.record_income(m.level, Some(m.income));
         }
+        self.estimate = self.assess_open().1;
         Ok(())
     }
 
