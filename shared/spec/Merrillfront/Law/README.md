@@ -20,15 +20,15 @@ examples of its own, each marked with where it comes from.
 | `US/Basis.lean` | That the US keeps a basis for each lot, pooling nothing. From Pub. 550. |
 | `US/WashSale.lean` | How the US matches a loss: IRC §1091(a), and the holding period of §1223(3). From the statute text. |
 | `US/HoldingPeriod.lean` | Short- and long-term character for a dated sale, including an eligible inheritance and wash-sale replacement. IRC §§1222 and 1223, Treas. Reg. §1.1223-1(d), and Pub. 550. |
-| `US.lean` | The US for 2026 (`US.y2026`), put together from its statute modules. |
+| `US.lean` | The US for 2025, 2026 and 2027 (`US.y2025`, `US.y2026`, `US.y2027`), put together from its statute modules. |
 | `Canada/Death.lean` | What a death does in Canada: ITA s. 70(5), 70(6) and 70(6.2). From the statute text, checked on the CRA folio's worked examples. |
 | `Canada/Shelters.lean` | Which accounts Canada shelters. Our reading, with a CRA passage that agrees; a US 401(k), 403(b) or governmental §457(b) plan by the election of treaty Art. XVIII(7), each a qualifying retirement plan by the General Note's ¶10(b). |
 | `Canada/SuperficialLoss.lean` | How Canada matches a loss: ITA s. 54 "superficial loss", with s. 40(2)(g)(i) and 53(1)(f). From the statute text. |
 | `Canada/IdenticalProperties.lean` | A taxpayer's identical properties as one pool, in every account Canada does not shelter: ITA s. 47(1). From the statute text, checked on T4037's examples. Which lot a sale takes does not change Canada's gain. |
-| `Canada.lean` | Canada for 2026 (`Canada.y2026`), put together from its statute modules. |
+| `Canada.lean` | Canada for 2025, 2026 and 2027 (`Canada.y2025`, `Canada.y2026`, `Canada.y2027`), put together from its statute modules. |
 | `Schedule.lean` | A bracket schedule, what is proved about every one, and an invented one. |
 | `ForeignTax.lean` | A return's income by kind and by where it arises (`Income`, `Source`), with what the treaty re-sources apart, and the arithmetic of a credit for foreign tax, the same for every country (`share`, `credit`). |
-| `US/Rates.lean` | The US's rates for a tax year, its figures (`US.Figures`) with §1(h)'s schedules rising: §1's schedule for each filing and §1(h)'s on capital gains, and the year's limits on deferrals and IRA contributions (`US.Limits`); 2026's, enacted, from Rev. Proc. 2025-32 and Notice 2025-67 (`US.rates2026`); what a later year keeps of them, the deduction for seniors ending after 2028 (`US.Rates.inForce`, `US.assume_ends`). |
+| `US/Rates.lean` | The US's rates for a tax year, its figures (`US.Figures`) with §1(h)'s schedules rising: §1's schedule for each filing and §1(h)'s on capital gains, and the year's limits on deferrals and IRA contributions (`US.Limits`); 2026's, enacted, from Rev. Proc. 2025-32 and Notice 2025-67 (`US.rates2026`); 2027's, enacted, from Rev. Proc. 2026-35 (2026-48 I.R.B. 988) and Notice 2026-66 (`US.rates2027`); 2025's (`US.rates2025`); what a later year keeps of them, the deduction for seniors ending after 2028 (`US.Rates.inForce`, `US.assume_ends`). |
 | `US/StockSales.lean` | Separate payment and loss tests, the capital gain limitation and the three examples from §1.904(b)-1(a)(4). |
 | `US/ForeignTaxCredit.lean` | The US's credit: IRC §901 and §904(a), (d), by category and re-sourced income apart, with each foreign tax allocated among the categories (Treas. Reg. §1.904-6(a), §1.861-20); the source of a sale (§865); a capital gain in the limit, in each basket's part (§904(b)(2); Treas. Reg. §1.904(b)-1); and the credit or a deduction instead (§164(a)(3), §275(a)(4)). From the statute text. |
 | `US/NetInvestmentIncome.lean` | The US's NIIT, IRC §1411, on modified adjusted gross income and net investment income. From the statute text. |
@@ -51,7 +51,7 @@ examples of its own, each marked with where it comes from.
 | `Canada/Carryover.lean` | The minimum tax carried forward seven years (s. 120.2), net capital losses carried forward with no end (s. 111(1)(b), (8)), and gifts carried forward five years (s. 118.1(1), (2.1)), per person. From the statute text. |
 | `Canada/RRSPDeath.lean` | RRSP benefit immediately before death and the later refund-of-premiums deduction, applied to the annuitant's return. |
 | `Canada/TerminalLoss.lean` | Loss claims on the deceased's final and immediately preceding returns, including deductions against other income under s. 111(2). |
-| `Canada/Rates.lean` | Canada's and BC's amounts for 2026 (`Canada.rates2026`, which `Canada.y2026` carries), from the CRA's indexation table and the BC government's pages, with the dollar amounts the Act fixes and does not index (s. 118.1(3)'s $200, s. 156.1(1)'s $3,000 instalment threshold), each in the year's unit of account; the minimum tax in 2026; invented returns where the text makes the tax fall as income rises. |
+| `Canada/Rates.lean` | Canada's and BC's amounts for 2026 (`Canada.rates2026`, which `Canada.y2026` carries), from the CRA's indexation table and the BC government's pages, and for 2027 (`Canada.rates2027`), from the same table, T4127 and BC's freeze of its amounts (BC ITA s. 4.52(4.25)), and for 2025 (`Canada.rates2025`), with the dollar amounts the Act fixes and does not index (s. 118.1(3)'s $200, s. 156.1(1)'s $3,000 instalment threshold), each in the year's unit of account; the minimum tax in 2026; invented returns where the text makes the tax fall as income rises. |
 | `Returns.lean` | A year's returns in both countries for a household of US citizens resident in Canada, read from what was reported: who files and how, what each member deferred out of wages into an employer's plan, each return's tax from the pieces above, the credits in the treaty's order, and the US's unused foreign tax carried per person (`Returns.of`). |
 | `Withholding.lean` | The least each country requires the payer of a withdrawal from a plan to withhold: §3405(b)(1), (c)(1)(B) for an IRA, a 401(k) or 403(b) and a governmental §457(b) plan; s. 153(1)(j) with Regs. 100(4)(b), 103(4) and 103(6)(c) for an RRSP. From the text. |
 | `Canada/Departure.lean` | Leaving Canada: the deemed disposition of s. 128.1(4)(b), (c) on the books, as a death's deemed sale, the security of s. 220(4.5) to (4.52), and the part-year return of the year of departure (s. 114). From the statute text, with the CRA's emigrant pages. |
@@ -159,13 +159,13 @@ books").
 **Which year's law.** A treatment is one tax year's law, and its type says
 which: `TaxTreatment year Person Wrapper Status Rates`. A tax year (`TaxYear`) is a label
 for a year's law. An event takes the law of the tax year it falls in, and a
-date's tax year is its calendar year (below). Only 2026 is written down. A
-later year's law, enacted or assumed, is another treatment of the same
+date's tax year is its calendar year (below). 2025, 2026 and 2027 are
+written down. A later year's law, enacted or assumed, is another treatment of the same
 family, built from the same statute modules where the law has not changed,
 and every theorem holds for every year.
 
-**Enacted or assumed.** Every treatment says which it is (`standing`). 2026's
-are enacted. Law for a year not yet enacted, such as every year a simulation
+**Enacted or assumed.** Every treatment says which it is (`standing`). 2025's,
+2026's and 2027's are enacted. Law for a year not yet enacted, such as every year a simulation
 runs past today, is assumed, and states its assumption:
 `US.y2026.assume 2027 "2026 rules continue unchanged"` keeps 2026's rules and is
 marked assumed (`assume_rules`). So a result that relies on future law shows
@@ -185,8 +185,8 @@ end. Canada's 2026 amounts have none either; s. 118(11)'s top-up tax credit,
 spec. Indexing a later year's amounts for inflation is not a lapse. A treatment carries the year's rates too
 (`rates`), so one value per country and year carries its standing: the US's
 2026 treatment has §1's 2026 schedules (`US.rates2026`), and Canada's its
-federal and BC schedules and credit amounts (`Canada.rates2026`). A run starts from today's law for
-every year, later years assumed, and law enacted along the way comes from
+federal and BC schedules and credit amounts (`Canada.rates2026`). A run starts from the law of the year
+it opens in for every year, later years assumed from it, and law enacted along the way comes from
 outside, a month at a time (`../Simulator/README.md`, "Time"): the law in force
 for a year is the latest enactment for it announced before the month, or else
 the opening's.
@@ -199,6 +199,19 @@ keeps the rules of its sale's year as they stood at the sale (`Loss.replacing`,
 law then in force (`taxedOf`), takes the new law's shelters and rates. Redoing
 earlier months' events under the new law, such as a death's rule or a match,
 is not stated.
+
+**Open: BC's tax reduction after 2030.** The consolidated BC Income Tax Act
+gives the s. 4.301 reduction, $690 since 2026, no end; the BC government's
+page of personal income tax credits describes it as for "the 2026 to 2030"
+tax years. The statute is followed: no end is encoded. Nothing on hand
+settles whether an amendment ends it after 2030.
+
+**BC's amounts are not indexed for 2027 to 2030.** BC ITA s. 4.52(4.25)
+leaves every dollar amount of ss. 4.1(1), 4.3(1), 4.301, 4.31, 4.5 and 4.51
+unadjusted for those years (the renter's credit excepted), so 2027's BC part
+is 2026's (`Canada.rates2027`). A run assumes every later year's law from its
+opening's, indexed at the run's price level; the pause is not yet a rule of
+that assumption.
 
 **The tax year of a date.** `TaxYear.lean` gives a date its tax year, its
 calendar year (`Date.taxYear`), and a month its own (`Month.taxYear`). A
@@ -2203,6 +2216,12 @@ Run the schedule check from `shared/` with
   take eligible claims and allocated amounts from the caller. For example,
   the US foreign credit limit takes taxable income and tax by group.
   The household engine cannot infer those groups from a broker statement.
+* **Provisions of 2027 nothing reads.** The US Saver's Match (§6433), which
+  replaces the Saver's Credit (§25B) for elective contributions from 2027;
+  §1202's dollar amounts, indexed from 2027 (Rev. Proc. 2026-35, §2.01); the
+  proposed Build Canada Workers Benefit in place of the Canada Workers
+  Benefit, "on Royal Assent"; and the 2027 TFSA dollar limit, $7,500 on the
+  CRA's indexation table. None is encoded.
 * **Which schedule applies.** The schedule theorems hold for any schedule
   with the stated rate bounds. The caller supplies filing and residence
   facts. The Canadian provincial calculation covers BC. Table indices can

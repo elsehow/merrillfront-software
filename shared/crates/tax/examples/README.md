@@ -38,11 +38,11 @@ From `shared`, build the exporter and print the revised blocks.
 
 ```sh
 cargo build --locked --offline -p tax --features market/synthetic-data --example tax_schedules
-target/debug/examples/tax_schedules canada
-target/debug/examples/tax_schedules us
+target/debug/examples/tax_schedules canada 2027
+target/debug/examples/tax_schedules us 2027
 ```
 
-Replace the marked blocks and review the independent worked examples and
-Rust assessment tests against the cited sources. The gate checks both
-blocks against the exporter. Projected indices, exchange rates and the
+Each vendored year has its own marked blocks. Replace them and review the
+independent worked examples and Rust assessment tests against the cited
+sources. The gate checks every year's blocks against the exporter. Projected indices, exchange rates and the
 US senior deduction's enacted end are applied by the assessment adapter.

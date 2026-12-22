@@ -33,16 +33,25 @@ pub(super) fn us_documents(table: i32) -> PerFiling<&'static Value> {
         let yaml = include_str!("../../../../../data/tax/us/brackets_separate_2026.yaml");
         serde_yaml::from_str(yaml).expect("vendored US separate tax table is malformed")
     });
+    static SEPARATE_2027: LazyLock<Value> = LazyLock::new(|| {
+        let yaml = include_str!("../../../../../data/tax/us/brackets_separate_2027.yaml");
+        serde_yaml::from_str(yaml).expect("vendored US separate tax table is malformed")
+    });
     match table {
         2025 => PerFiling {
             joint: crate::us::brackets_doc_2025(),
             separate: &SEPARATE_2025,
             other: crate::us::brackets_doc_single_2025(),
         },
-        _ => PerFiling {
+        2026 => PerFiling {
             joint: crate::us::brackets_doc_2026(),
             separate: &SEPARATE_2026,
             other: crate::us::brackets_doc_single_2026(),
+        },
+        _ => PerFiling {
+            joint: crate::us::brackets_doc_2027(),
+            separate: &SEPARATE_2027,
+            other: crate::us::brackets_doc_single_2027(),
         },
     }
 }

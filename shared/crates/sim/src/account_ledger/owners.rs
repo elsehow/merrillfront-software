@@ -62,6 +62,8 @@ pub(super) struct Filers {
     pub(super) plans: Vec<Option<usize>>,
     first_death: Option<FirstDeath>,
     pub(super) died: Option<(MemberId, Date)>,
+    /// The opening's `tax_year`, whose law every year is assessed on.
+    table: i32,
 }
 
 /// Whole cents, as the dollars the tax engine reads: exact.
@@ -284,6 +286,7 @@ impl Filers {
             plans: Vec::new(),
             first_death: facts.first_death,
             died: None,
+            table: opening.tax_year,
         };
         Ok((filers, cash_weights))
     }
@@ -355,6 +358,7 @@ impl Filers {
             &household,
             &account::Year {
                 year: x.year,
+                table: self.table,
                 joint,
                 joint_before: joint || self.died.is_some_and(|(_, date)| date.year() + 1 == x.year),
                 usd_per_cad: fx,

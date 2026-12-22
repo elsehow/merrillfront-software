@@ -75,8 +75,22 @@ fn canadian_part(out: &mut String, name: &str, p: &Part, basic_from: &str, basic
     .unwrap();
 }
 
-pub fn canada() -> String {
-    let y = figures::canada_rates(TableIndices::BASE, Decimal::ONE).unwrap();
+/// The year whose blocks name figures the specification's proofs read:
+/// `federal29From`, `federal33From`, `lower2026` and `seniorThrough`.
+const NAMED: i32 = 2026;
+
+/// The marked Canadian block for a vendored year.
+pub fn canada(year: i32) -> String {
+    if year == NAMED {
+        canada_named()
+    } else {
+        canada_of(year)
+    }
+}
+
+/// 2026's block (`NAMED`), its 29% and 33% thresholds named.
+fn canada_named() -> String {
+    let (_, y) = figures::figures(NAMED, TableIndices::BASE, Decimal::ONE).unwrap();
     let mut out = String::from("-- Begin figures from data/tax/{ca,bc}/brackets_2026.yaml\n");
     let from = y.federal.basic_from;
     let to = from + y.federal.basic_width;
@@ -119,10 +133,9 @@ pub fn canada() -> String {
     out
 }
 
-/// The block for an earlier vendored year, whose figures stand alone: what
-/// its tables leave unstated is a parameter of the definitions that hold it.
-pub fn canada_of(year: i32) -> String {
-    assert!(year < figures::YEAR, "the newest year's block is `canada`");
+/// The block for another vendored year, whose figures stand alone: what its
+/// tables leave unstated is a parameter of the definitions that hold it.
+fn canada_of(year: i32) -> String {
     let (y, unstated) = figures::canada_stated(year, TableIndices::BASE, Decimal::ONE).unwrap();
     let mut out = format!("-- Begin figures from data/tax/{{ca,bc}}/brackets_{year}.yaml\n");
     let from = y.federal.basic_from;
@@ -193,24 +206,13 @@ fn per_filing<T>(
     }
 }
 
-pub fn us() -> String {
-    us_block(figures::YEAR)
-}
-
-/// The block for an earlier vendored year (`us`), its unstated retirement
-/// limits a parameter of its rates.
-pub fn us_of(year: i32) -> String {
-    assert!(year < figures::YEAR, "the newest year's block is `us`");
-    us_block(year)
-}
-
-fn us_block(year: i32) -> String {
-    let newest = year == figures::YEAR;
+/// The marked US block for a vendored year: 2026's (`NAMED`) with its lower
+/// bands and the senior deduction's last year named; another's unstated
+/// retirement limits a parameter of its rates.
+pub fn us(year: i32) -> String {
+    let named = year == NAMED;
     let (y, limits_unstated) = figures::us_stated(year, Decimal::ONE).unwrap();
-    assert!(
-        !(newest && limits_unstated),
-        "the newest year states its limits"
-    );
+    assert!(!(named && limits_unstated), "2026 states its limits");
     let mut out = format!("-- Begin figures from data/tax/us/brackets*_{year}.yaml\n");
     for (name, s) in [
         ("joint", &y.ordinary.joint),
@@ -221,7 +223,7 @@ fn us_block(year: i32) -> String {
         out.push_str(&schedule(s, 10_000, |n| n.to_string()));
         out.push('\n');
     }
-    if newest {
+    if named {
         writeln!(
             out,
             "def lower{year} : List Band := single{year}.bands.take 5\n"
@@ -286,7 +288,7 @@ fn us_block(year: i32) -> String {
         )
         .unwrap();
     }
-    if newest {
+    if named {
         writeln!(
             out,
             "\ndef seniorThrough : ℕ := {}",

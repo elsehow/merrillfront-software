@@ -87,6 +87,7 @@ fn the_survivor_of_a_sole_owner_is_assessed_as_one_filer_by_the_annual_engine() 
         &single,
         &Year {
             year: 2031,
+            table: 2026,
             joint: false,
             joint_before: false,
             usd_per_cad: Decimal::ONE,

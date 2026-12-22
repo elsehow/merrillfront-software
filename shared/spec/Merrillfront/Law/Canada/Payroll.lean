@@ -190,10 +190,14 @@ example : payroll2026.credited 20000000 = 351945 + 112307 ∧ payroll2026.enhanc
     payroll2026.baseCpp.tax 300000 = 0 ∧ payroll2026.premium.tax 300000 = 4890 := by
   decide
 
+/-- The contributions on wages for 2027: 2026's, with the changes in force
+from 2027 (`Payroll.inForce`), the payroll of `Canada.rates2027`. -/
+def payroll2027 : Payroll := Payroll.inForce 2027 payroll2026
+
 /-- CRA 2027 ceilings of $76,700 and $87,400, at the rates in CPP Schedules 1 and 2.
 The first ceiling gives $3,477 base and $732 enhanced. CPP2 adds at most $428. -/
 example :
-    let p := Payroll.inForce 2027 payroll2026
+    let p := payroll2027
     p.baseCpp.tax 7670000 = 347700 ∧ p.enhanced.tax 7670000 = 73200 ∧
     p.enhanced.tax 8740000 = 73200 + 42800 := by
   decide

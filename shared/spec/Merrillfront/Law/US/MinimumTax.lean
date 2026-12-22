@@ -173,4 +173,17 @@ example : (Exemption.mk 14020000 100000000).nilFrom (pct 50) = 128040000 ∧
 28% above it; on $300,000, $63,570 plus $15,540. -/
 example : (minimumRates 24450000).tax 30000000 = 6357000 + 1554000 := by decide
 
+/-- Rev. Proc. 2026-35, §3.11, for 2027: the exemptions of `rates2027`,
+$144,700 joint, $93,000 unmarried and $72,350 separate, phasing out at 50%
+above $1,031,900, $515,950 and $515,950, are nil at the "Complete Phaseout
+Amount", $1,321,300, $701,950 and $660,650; and 28% applies above $252,500
+($126,250 separate). -/
+example :
+    let r := rates2027
+    (r.exemption .joint).nilFrom r.phaseOut = 132130000 ∧ (r.exemption .other).nilFrom r.phaseOut = 70195000 ∧
+      (r.exemption .separate).nilFrom r.phaseOut = 66065000 ∧
+      (r.exemption .joint).allowed r.phaseOut 132130000 = 0 ∧
+      r.minimum .joint = minimumRates 25250000 ∧ r.minimum .separate = minimumRates 12625000 := by
+  refine ⟨?_, ?_, ?_, ?_, rfl, rfl⟩ <;> decide
+
 end Merrillfront.Law.US

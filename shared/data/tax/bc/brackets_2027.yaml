@@ -1,0 +1,64 @@
+# British Columbia provincial income tax — tax year 2027
+#
+# Sources (supplied documents; see PROVENANCE.toml [bc.provincial_2027]):
+#   CRA T4127 Payroll Deductions Formulas, 124th edition, effective January 1,
+#   2027: Table 8.1 (BC thresholds and rates), Table 8.2 (BC basic amount and
+#   S2), the BC factor S (tax reduction).
+#   BC Income Tax Act s. 4.52(4.25): for the 2027 to 2030 taxation years no
+#   dollar amount in a relevant provision (ss. 4.1(1), 4.3(1), 4.301, 4.31,
+#   4.5, 4.51) is adjusted, except the renter's tax credit (s. 8.3(6)). Every
+#   indexed amount below is therefore its 2026 level.
+#
+# All thresholds are in 2027 nominal CAD.
+base_year: 2027
+jurisdiction: bc_provincial
+
+# No adjustment for 2027 (s. 4.52(4.25); T4127 Table 8.2, BC index rate "–").
+indexation_factor: 1.000
+
+# T4127 Table 8.1, BC; BC ITA s. 4.1(1) rates (5.6% lowest).
+brackets:
+  - threshold: 0
+    marginal_rate: 0.0560
+  - threshold: 50363
+    marginal_rate: 0.0770
+  - threshold: 100728
+    marginal_rate: 0.1050
+  - threshold: 115648
+    marginal_rate: 0.1229
+  - threshold: 140430
+    marginal_rate: 0.1470
+  - threshold: 190405
+    marginal_rate: 0.1680
+  - threshold: 265545
+    marginal_rate: 0.2050
+
+# T4127 Table 8.2, BC basic amount.
+basic_personal_amount: 13216
+
+# BC ITA s. 4.31 (15%), its amounts frozen at 2026's by s. 4.52(4.25) (the BC
+# government's 2026 page of credits: $5,927, $44,119); s. 4.32's $1,000, not
+# indexed; s. 4.301 as T4127's factor S states it for 2027: $690 less 3.56% of
+# net income over $25,570.
+age_amount:
+  amount: 5927
+  phaseout_start: 44119
+  phaseout_rate: 0.15
+pension_amount: 1000
+tax_reduction:
+  amount: 690
+  phaseout_start: 25570
+  phaseout_rate: 0.0356
+
+# BC ITA s. 4.4: first $200 at the lowest rate; 20.5% on the lesser of the
+# excess gift and taxable income above the top threshold; 16.8% on the rest.
+charitable_credit_first_tier_threshold: 200
+charitable_credit_mid_rate: 0.168
+
+# BC ITA s. 4.69: 15% of the other-than-eligible gross-up and 43 11/19% of the
+# eligible gross-up, which are 1.96% and 12% of the grossed-up amounts.
+bc_dividend_tax_credit_eligible: 0.12
+bc_dividend_tax_credit_non_eligible: 0.0196
+dividend_credit_on_gross_up:
+  eligible: { numerator: 828, denominator: 1900 }
+  non_eligible: { numerator: 15, denominator: 100 }

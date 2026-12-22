@@ -21,6 +21,7 @@ fn due(filers: [Filer; 2]) -> f64 {
         &household,
         &Year {
             year: 2030,
+            table: 2026,
             joint: true,
             joint_before: true,
             usd_per_cad: Decimal::ONE,

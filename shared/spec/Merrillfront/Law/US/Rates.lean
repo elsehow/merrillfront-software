@@ -7,7 +7,7 @@ public import Merrillfront.Law.Treatment
 # The US's rates for a tax year
 
 IRC §1 as amended through Pub. L. 119-21 (2025), with the amounts Rev. Proc.
-2025-32 sets for 2026. §1(j)(2)'s tables, 10% to 37%, apply "in lieu of" those
+2025-32 sets for 2026 and Rev. Proc. 2026-35 for 2027. §1(j)(2)'s tables, 10% to 37%, apply "in lieu of" those
 of §1(a) to (e) for every taxable year beginning after 2017: Pub. L. 119-21,
 §70101, struck their end after 2025. §1(j)(3)(B) has the Secretary prescribe
 each later year's tables, adjusted for inflation, and §1(j)(5) sets §1(h)'s
@@ -29,6 +29,8 @@ breakpoints the same way.
 * `rates2026`: 2026, from Rev. Proc. 2025-32, §§4.01, 4.03, 4.10 and 4.14,
   §55(d)(4) and §151(d)(5)(C) as amended, and Notice 2025-67, the rates of
   `US.y2026`.
+* `rates2027`: 2027, from Rev. Proc. 2026-35, §§3.01, 3.03, 3.11 and 3.15,
+  and Notice 2026-66, the rates of `US.y2027`.
 
 §1's highest rate, which §904(b)(3)(E)(i)(I) divides a gain's rate by, is the
 rate of each 2026 schedule's top band: 37%, as it was from 2018 to 2025. So
@@ -307,6 +309,117 @@ example :
     l.deferral = 2450000 ∧ l.catchUpAt 49 = 0 ∧ l.catchUpAt 50 = 800000 ∧ l.catchUpAt 59 = 800000 ∧
       l.catchUpAt 60 = 1125000 ∧ l.catchUpAt 63 = 1125000 ∧ l.catchUpAt 64 = 800000 ∧
       l.rothCatchUp = 15000000 ∧ l.iraAt 49 = 750000 ∧ l.iraAt 50 = 750000 + 110000 := by
+  decide
+
+/-! ## 2027
+
+The figures for 2027, enacted: Rev. Proc. 2026-35, 2026-48 I.R.B. 988,
+§§3.01, 3.03, 3.11 and 3.15(1), (3), which sets them out "as in effect on
+November 6, 2026"; §55(d)(4) and §151(d)(5)(C) as amended, as for 2026; and
+Notice 2026-66, 2026-48 I.R.B. 984, for the retirement limits. The US's
+treatment for 2027 carries them (`US.y2027`). -/
+
+-- Begin figures from data/tax/us/brackets*_2027.yaml
+def joint2027 : Schedule :=
+  ⟨[⟨2560000, pct 10⟩,
+    ⟨10405000 - 2560000, pct 12⟩,
+    ⟨21825000 - 10405000, pct 22⟩,
+    ⟨41665000 - 21825000, pct 24⟩,
+    ⟨52910000 - 41665000, pct 32⟩,
+    ⟨79365000 - 52910000, pct 35⟩], pct 37⟩
+
+def separate2027 : Schedule :=
+  ⟨[⟨1280000, pct 10⟩,
+    ⟨5202500 - 1280000, pct 12⟩,
+    ⟨10912500 - 5202500, pct 22⟩,
+    ⟨20832500 - 10912500, pct 24⟩,
+    ⟨26455000 - 20832500, pct 32⟩,
+    ⟨39682500 - 26455000, pct 35⟩], pct 37⟩
+
+def single2027 : Schedule :=
+  ⟨[⟨1280000, pct 10⟩,
+    ⟨5202500 - 1280000, pct 12⟩,
+    ⟨10912500 - 5202500, pct 22⟩,
+    ⟨20832500 - 10912500, pct 24⟩,
+    ⟨26455000 - 20832500, pct 32⟩,
+    ⟨66137500 - 26455000, pct 35⟩], pct 37⟩
+
+def rates2027 : Rates where
+  ordinary | .joint => joint2027 | .separate => separate2027 | .other => single2027
+  capitalGains
+    | .joint => capitalGainRates 10210000 (63360000 - 10210000)
+    | .separate => capitalGainRates 5105000 (31680000 - 5105000)
+    | .other => capitalGainRates 5105000 (56320000 - 5105000)
+  rising f := by cases f <;> exact capitalGainRates_rising _ _
+  basicDeduction
+    | .joint => 3320000
+    | .separate => 1660000
+    | .other => 1660000
+  agedDeduction
+    | .joint => 170000
+    | .separate => 170000
+    | .other => 210000
+  senior := 600000
+  exemption
+    | .joint => ⟨14470000, 103190000⟩
+    | .separate => ⟨7235000, 51595000⟩
+    | .other => ⟨9300000, 51595000⟩
+  phaseOut := pct 50
+  minimum
+    | .joint => minimumRates 25250000
+    | .separate => minimumRates 12625000
+    | .other => minimumRates 25250000
+  limits := ⟨2550000, 850000, 1175000, 15500000, 750000, 110000⟩
+-- End US figures
+
+/-- Rev. Proc. 2026-35, §3.01 Table 1: the joint tax is $2,560 at $25,600,
+$11,974 at $104,050, $37,098 at $218,250, $84,714 at $416,650, $120,698 at
+$529,100 and $213,290.50 at $793,650, "plus 37% of the excess". -/
+example :
+    let s := rates2027.ordinary .joint
+    s.tax 2560000 = 256000 ∧ s.tax 10405000 = 1197400 ∧ s.tax 21825000 = 3709800 ∧
+      s.tax 41665000 = 8471400 ∧ s.tax 52910000 = 12069800 ∧ s.tax 79365000 = 21329050 ∧
+      s.tax 79465000 = 21329050 + 37000 := by
+  decide
+
+/-- Table 3: $1,280 at $12,800, $5,987 at $52,025, $18,549 at $109,125,
+$42,357 at $208,325, $60,349 at $264,550 and $199,237.75 at $661,375. -/
+example :
+    let s := rates2027.ordinary .other
+    s.tax 1280000 = 128000 ∧ s.tax 5202500 = 598700 ∧ s.tax 10912500 = 1854900 ∧
+      s.tax 20832500 = 4235700 ∧ s.tax 26455000 = 6034900 ∧ s.tax 66137500 = 19923775 := by
+  decide
+
+/-- Table 4: the same up to $264,550, then $106,645.25 at $396,825, "plus 37%
+of the excess". -/
+example :
+    let s := rates2027.ordinary .separate
+    s.tax 26455000 = 6034900 ∧ s.tax 39682500 = 10664525 ∧ s.tax 39782500 = 10664525 + 37000 := by
+  decide
+
+/-- §3.03, on invented figures: a joint return with $90,000 of other taxable
+income and $20,000 of adjusted net capital gain is taxed at 0% on $12,100 of
+the gain, up to the maximum zero rate amount of $102,100, and at 15% on the
+other $7,900: $1,185. On a separate return the 0% band ends at $51,050, so
+all of it is taxed at 15%: $3,000. -/
+example :
+    let joint := rates2027.capitalGains .joint
+    let separate := rates2027.capitalGains .separate
+    Schedule.owed joint.bands joint.top (9000000 + 2000000) - Schedule.owed joint.bands joint.top 9000000 =
+        150000 * 790000 ∧
+      Schedule.owed separate.bands separate.top (9000000 + 2000000) -
+        Schedule.owed separate.bands separate.top 9000000 = 150000 * 2000000 := by
+  decide
+
+/-- Notice 2026-66, for 2027: §402(g)(1) and §457(e)(15), $25,500; the
+catch-up at 50, $8,500, and for those who attain 60, 61, 62 or 63, $11,750;
+the Roth catch-up wage threshold for 2026's wages, $155,000; §219(b)(5)(A),
+$7,500, and $1,100 more at 50, both "remains". -/
+example :
+    let l := rates2027.limits
+    l.deferral = 2550000 ∧ l.catchUpAt 49 = 0 ∧ l.catchUpAt 50 = 850000 ∧ l.catchUpAt 60 = 1175000 ∧
+      l.catchUpAt 63 = 1175000 ∧ l.catchUpAt 64 = 850000 ∧ l.rothCatchUp = 15500000 ∧
+      l.iraAt 49 = 750000 ∧ l.iraAt 50 = 750000 + 110000 := by
   decide
 
 /-! ## 2025

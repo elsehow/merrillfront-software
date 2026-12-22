@@ -73,9 +73,11 @@ gives
 
 Each year is assessed on its own rate tables (`shared/data/tax`: US, federal
 Canada and British Columbia, and CPP and EI), never on another year's. Tables
-exist for tax years 2025 and 2026; a request for any other year is refused,
-and assessing another earlier return or amendment needs that year's tables
-added first.
+exist for tax years 2025, 2026 and 2027; a request for any other year is
+refused, and assessing another earlier return or amendment needs that year's
+tables added first. The 2027 tables are the published 2027 amounts (Rev. Proc.
+2026-35, Notice 2026-66, the CRA's 2027 indexation table and T4127, and BC's
+amounts frozen at 2026's for 2027 to 2030); they state every figure 2026's do.
 
 The 2025 tables hold only what the public 2025 documents they were read from
 state (Rev. Proc. 2024-40, the 2025 Form 1040 and Form 6251 instructions, the

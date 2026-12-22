@@ -13,7 +13,7 @@ pub fn evaluate(request: Trial) -> anyhow::Result<TrialYear> {
         YEARS.contains(&request.year),
         "{} cannot be assessed: it has no rate tables (the years with tables are {})",
         request.year,
-        YEARS.map(|y| y.to_string()).join(" and ")
+        YEARS.map(|y| y.to_string()).join(", ")
     );
     Ok(trial_with_sales(&request, &[])?.0)
 }

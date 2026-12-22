@@ -1,6 +1,6 @@
-//! Sanity tests for vendored 2026 statutory bracket data.
+//! Sanity tests for vendored 2026 and 2027 statutory bracket data.
 //!
-//! Each test confirms the YAML parses, the base_year is 2026, and the
+//! Each test confirms the YAML parses, the base_year is its year, and the
 //! key structural fields are present with sane shapes. These do not
 //! validate the underlying numbers — for that, see the provenance trail
 //! in `data/tax/PROVENANCE.toml`.
@@ -22,9 +22,15 @@ fn load_yaml(rel: &str) -> serde_yaml::Value {
 }
 
 #[test]
-fn us_fed_2026_loads() {
-    let v = load_yaml("us/brackets_2026.yaml");
-    assert_eq!(v["base_year"].as_i64(), Some(2026));
+fn us_fed_loads() {
+    for year in [2026, 2027] {
+        us_fed_year_loads(year);
+    }
+}
+
+fn us_fed_year_loads(year: i64) {
+    let v = load_yaml(&format!("us/brackets_{year}.yaml"));
+    assert_eq!(v["base_year"].as_i64(), Some(year));
     assert_eq!(v["filing_status"].as_str(), Some("mfj"));
 
     // Standard deduction present + positive
@@ -63,9 +69,15 @@ fn us_fed_2026_loads() {
 }
 
 #[test]
-fn ca_fed_2026_loads() {
-    let v = load_yaml("ca/brackets_2026.yaml");
-    assert_eq!(v["base_year"].as_i64(), Some(2026));
+fn ca_fed_loads() {
+    for year in [2026, 2027] {
+        ca_fed_year_loads(year);
+    }
+}
+
+fn ca_fed_year_loads(year: i64) {
+    let v = load_yaml(&format!("ca/brackets_{year}.yaml"));
+    assert_eq!(v["base_year"].as_i64(), Some(year));
     assert_eq!(v["jurisdiction"].as_str(), Some("ca_federal"));
     assert_eq!(v["capital_gains_inclusion_rate"].as_f64(), Some(0.50));
     assert_eq!(v["eligible_dividend_gross_up"].as_f64(), Some(0.38));
@@ -94,9 +106,15 @@ fn ca_fed_2026_loads() {
 }
 
 #[test]
-fn bc_2026_loads() {
-    let v = load_yaml("bc/brackets_2026.yaml");
-    assert_eq!(v["base_year"].as_i64(), Some(2026));
+fn bc_loads() {
+    for year in [2026, 2027] {
+        bc_year_loads(year);
+    }
+}
+
+fn bc_year_loads(year: i64) {
+    let v = load_yaml(&format!("bc/brackets_{year}.yaml"));
+    assert_eq!(v["base_year"].as_i64(), Some(year));
     assert_eq!(v["jurisdiction"].as_str(), Some("bc_provincial"));
 
     // BPA present + positive

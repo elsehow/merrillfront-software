@@ -471,8 +471,9 @@ impl Ledger {
         if !rules.tax_realized_gains {
             return Err("every realized gain is taxed: `tax_realized_gains` must be true".into());
         }
-        if opening.tax_year != tax::engine::figures::YEAR {
-            return Err(format!("no tax data for {}", opening.tax_year));
+        let (year, base) = (opening.tax_year, tax::numeraire::TableIndices::BASE);
+        if let Err(e) = tax::engine::figures::figures_on(year, year, base, Decimal::ONE) {
+            return Err(format!("no tax data for {year}: {e}"));
         }
         let filers = 2;
         if opening.dates_of_birth.len() != filers {

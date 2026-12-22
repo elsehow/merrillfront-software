@@ -1,0 +1,84 @@
+# Canada federal income tax — tax year 2027
+#
+# Sources (supplied documents; see PROVENANCE.toml [ca.annual_assessment_2027]):
+#   CRA "Indexation adjustment for personal income tax and benefit amounts"
+#   (2024 to 2027, modified 2026-11-26), 2027 column; CRA T4127 Payroll
+#   Deductions Formulas, 124th edition, effective January 1, 2027 (Table 8.1,
+#   Table 8.2, the BPAF formula).
+#
+# Statutory authority:
+#   ITA § 117(2) — rates; § 117.1 — indexation (2.6% for 2027)
+#   ITA § 118(1.1), (2), (3), (10); § 118.1; § 121; § 127.53(1)(a); § 146(1);
+#   § 156.1(1)
+#
+# All thresholds are in 2027 nominal CAD.
+base_year: 2027
+jurisdiction: ca_federal
+
+# Indexation table, "Indexation increase", 2027: 2.6% (T4127 Table 8.2, 0.026).
+indexation_factor: 1.026
+
+# Indexation table, "Tax bracket thresholds", 2027; T4127 Table 8.1. The rates
+# are s. 117(2)'s (14% lowest), as T4127 Table 8.1 states them for 2027.
+brackets:
+  - threshold: 0
+    marginal_rate: 0.140
+  - threshold: 60044
+    marginal_rate: 0.205
+  - threshold: 120088
+    marginal_rate: 0.260
+  - threshold: &fourth_bracket 186157
+    marginal_rate: 0.290
+  - threshold: &top_bracket 265203
+    marginal_rate: 0.330
+
+# Indexation table, 2027: $16,879 up to the 29% threshold, $15,214 from the
+# 33% threshold (a $1,665 enhanced amount); T4127's BPAF formula.
+basic_personal_amount:
+  max: 16879
+  min: 15214
+  phaseout_start: *fourth_bracket
+  phaseout_end: *top_bracket
+
+# Indexation table, 2027: age amount $9,448, threshold $47,639 (15%, s.
+# 118(2)); Canada employment amount $1,540; OAS repayment threshold $97,801.
+# The pension amount is s. 118(3)'s $2,000, not indexed.
+age_amount:
+  amount: 9448
+  phaseout_start: 47639
+  phaseout_rate: 0.15
+pension_amount: 2000
+employment_amount: 1540
+oas_recovery_threshold: 97801
+
+# s. 127.53(1)(a): the first dollar amount in s. 117(2)(d), the 29% threshold.
+# s. 156.1(1), "instalment threshold", (b): $3,000, not indexed.
+# s. 146(1), "RRSP dollar limit", (a): the money purchase limit for 2026,
+# $35,390, as the CRA's registered-plans limits page reports it (announcement
+# of 2025-10-30). No document on hand states it; see PROVENANCE.toml.
+minimum_tax_exemption: *fourth_bracket
+instalment_threshold: 3000
+rrsp_dollar_limit: 35390
+
+# ITA s. 118.1: the first $200 at the lowest rate; 29%; 33% on the part up to
+# taxable income over the top threshold; 75% of net income; 5 years.
+charitable_credit_first_tier_threshold: 200
+charitable_credit_high_rate: 0.33
+charitable_credit_mid_rate: 0.29
+charitable_net_income_limit: 0.75
+charitable_carryforward_years: 5
+
+# ITA s. 38(a): one-half.
+capital_gains_inclusion_rate: 0.50
+
+# ITA s. 82(1)(b): 138% and 115%.
+eligible_dividend_gross_up: 0.38
+non_eligible_dividend_gross_up: 0.15
+
+# ITA s. 121(a)(ii), (b)(iv): 9/13 and 6/11 of the gross-up (9.0301% and
+# 15.0198% of the grossed-up amount to four places).
+federal_dividend_tax_credit_eligible: 0.150198
+federal_dividend_tax_credit_non_eligible: 0.090301
+dividend_credit_on_gross_up:
+  eligible: { numerator: 6, denominator: 11 }
+  non_eligible: { numerator: 9, denominator: 13 }

@@ -221,7 +221,7 @@ fn us_figures_are_the_specifications() {
 
 #[test]
 fn canada_figures_are_the_specifications() {
-    let got = figures::canada_rates(TableIndices::BASE, Decimal::ONE).unwrap();
+    let (_, got) = figures::figures(2026, TableIndices::BASE, Decimal::ONE).unwrap();
     let want = canada2026();
     assert_eq!(got.federal, want.federal);
     assert_eq!(got.payroll, want.payroll);
@@ -261,19 +261,38 @@ fn figures_scale_with_the_rate_and_the_index() {
     assert_eq!(us.senior, 600000);
 }
 
+/// A run opening in 2026 assesses every later year on 2026's tables, never
+/// on a later vendored year's; the deduction for seniors ends after 2028.
 #[test]
 fn senior_deduction_expires_after_2028_without_changing_other_figures() {
-    assert_eq!(figures::us_figures(2028, Decimal::ONE).unwrap(), us2026());
+    let on_2026 = |year| {
+        figures::figures_on(2026, year, TableIndices::BASE, Decimal::ONE)
+            .unwrap()
+            .0
+    };
+    for year in [2026, 2027, 2028] {
+        assert_eq!(on_2026(year), us2026());
+    }
     let mut later = us2026();
     later.senior = 0;
     for year in [2029, 2055] {
-        assert_eq!(
-            figures::figures(year, TableIndices::BASE, Decimal::ONE)
-                .unwrap()
-                .0,
-            later
-        );
+        assert_eq!(on_2026(year), later);
     }
+}
+
+/// A run's tables are a vendored year's, no later than the year assessed.
+#[test]
+fn a_run_reads_only_its_opening_years_tables() {
+    let on = |table, year| figures::figures_on(table, year, TableIndices::BASE, Decimal::ONE);
+    assert!(on(2027, 2026).is_err());
+    assert!(on(2028, 2030).is_err());
+    assert!(on(2024, 2026).is_err());
+    assert_eq!(
+        on(2027, 2028).unwrap().0,
+        figures::us_figures(2027, Decimal::ONE).unwrap()
+    );
+    assert_eq!(on(2027, 2030).unwrap().0.senior, 0);
+    assert_ne!(on(2026, 2027).unwrap().0, on(2027, 2027).unwrap().0);
 }
 
 /// Canada Pension Plan, Schedule 1 as amended by 2026 c. 22, ss. 42–43.

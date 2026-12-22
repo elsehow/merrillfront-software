@@ -11,7 +11,7 @@ public import Merrillfront.Law.Canada.Paying
 /-!
 # Canada
 
-Canada's treatment for each tax year written down: 2025 and 2026, put together
+Canada's treatment for each tax year written down: 2025, 2026 and 2027, put together
 from its statute modules (`Canada/Taxpayers.lean`, from Folio S5-F2-C1 and
 the treaty; `Canada/Shelters.lean`, our reading;
 `Canada/IdenticalProperties.lean`, from ITA s. 47; `Canada/Death.lean`, from ITA
@@ -57,6 +57,24 @@ theorem assumed_base (year : TaxYear) (after : 2027 ≤ year.year) :
   simp [TaxTreatment.assume, y2026, Rates.inForce, Payroll.inForce, after]
 
 example : (Rates.inForce 2027 rates2026).payroll.premium.tax 8000000 = 116112 := by decide
+
+/-- Canada for 2027, enacted (`rates2027`): BC's amounts frozen at 2026's
+(BC ITA s. 4.52(4.25)). -/
+def y2027 {Person : Type} [DecidableEq Person] : TaxTreatment 2027 Person Wrapper Status Rates where
+  standing := .enacted
+  rates := rates2027
+  view := view
+  moment := moment
+  shelters := shelters
+  pools := pools
+  counts := counts
+  atDeath := atDeath
+  replacing := replacing
+  paying := paying
+  lapse := Rates.inForce
+
+/-- 2027's rates are in force in 2027 as written: its payroll is already 2027's. -/
+example : Rates.inForce 2027 rates2027 = rates2027 := rfl
 
 /-- Canada for 2025, a year already past, assessed on its own figures
 (`rates2025`). What its supplied sources leave unstated is a parameter: the

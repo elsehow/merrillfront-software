@@ -131,7 +131,7 @@ fn production_2026_us_schedules_are_the_specifications() {
             .find(|(filing, _, _)| *filing == name)
             .expect("a specification filing")
     };
-    let figures = figures::us_figures(figures::YEAR, Decimal::ONE).unwrap();
+    let figures = figures::us_figures(2026, Decimal::ONE).unwrap();
     let shipped = |s: &taxes::schedule::Schedule| Schedule {
         bands: s
             .bands

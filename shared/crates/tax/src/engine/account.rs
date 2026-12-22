@@ -58,6 +58,9 @@ pub struct Filer {
 
 pub struct Year<'a> {
     pub year: i32,
+    /// The year whose law the run assesses on: the vendored year it opens in
+    /// (`figures::figures_on`).
+    pub table: i32,
     pub joint: bool,
     pub joint_before: bool,
     pub usd_per_cad: Decimal,
@@ -151,7 +154,8 @@ fn input(household: &Household, year: &Year<'_>) -> Result<Input, EngineError> {
     if fx <= Decimal::ZERO {
         return Err(EngineError::Currency);
     }
-    let (us_figures, canada_rates) = figures::figures(year.year, TableIndices::BASE, fx)?;
+    let (us_figures, canada_rates) =
+        figures::figures_on(year.table, year.year, TableIndices::BASE, fx)?;
     let end = taxes::Date {
         year: year.year.max(0) as u128,
         month: 12,
@@ -411,8 +415,11 @@ mod tests {
                 let household = Household::citizens_in_canada(&members[..n]);
                 for usd_per_cad in [Decimal::ONE, Decimal::new(7_255_091_765_321, 13)] {
                     for filers in [filers, baseline, sub_cent, losses_only] {
+                        // The annual engine's own tables, which the
+                        // reference assesses on.
                         let input = Year {
                             year,
+                            table: figures::table_year(year).unwrap(),
                             joint,
                             joint_before,
                             usd_per_cad,
@@ -475,6 +482,7 @@ mod tests {
             ] {
                 let input = Year {
                     year: 2028,
+                    table: figures::table_year(2028).unwrap(),
                     joint: true,
                     joint_before: true,
                     usd_per_cad,
@@ -500,6 +508,7 @@ mod tests {
                 &household,
                 &Year {
                     year: 2028,
+                    table: 2026,
                     joint: false,
                     joint_before: false,
                     usd_per_cad: Decimal::ONE,

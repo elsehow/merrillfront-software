@@ -12,8 +12,8 @@ recovery threshold from the same table; BC's schedule (BC ITA s. 4.1(1), "5.6%"
 in the lowest band) and credit amounts as the BC government's pages for 2026
 state them (indexed by 2.2%, BC ITA s. 4.52(4.24)); and the contributions on
 wages (`payroll2026`). Canada's treatment for 2026 carries them
-(`Canada.y2026`); a later year's treatment carries its own, assumed until
-enacted (`Standing`).
+(`Canada.y2026`); 2027's carries its own, enacted (`rates2027`); a later
+year's treatment carries its own, assumed until enacted (`Standing`).
 
 The rates fixed in the text are the text's: the 15% taper of the age amount
 (s. 118(2); BC ITA s. 4.31), the $2,000 and $1,000 pension amounts (s. 118(3);
@@ -265,6 +265,90 @@ example :
     let x : Return := { income := { employment := 2000000, topUp := 1000000, parentalEi := 3000000 } }
     x.income.received = 5000000 ∧ payroll2026.credited 2000000 1000000 = 81675 + 16300 ∧
       x.taxable rates2026 = 5000000 - 16500 := by decide
+
+/-! ## 2027
+
+The figures for 2027, enacted: the federal schedule and credit amounts as
+the CRA's indexation table for 2024 to 2027 (modified 2026-11-26) states
+them, indexed by 2.6% (s. 117.1), with T4127 (124th edition, effective
+January 1, 2027), Tables 8.1 and 8.2, agreeing; the OAS recovery threshold
+from the same table; the RRSP dollar limit, $35,390, the money purchase limit
+for 2026 (s. 146(1)), as the CRA's limits page reports it; and BC's schedule
+and credit amounts frozen at 2026's for 2027 to 2030 (BC ITA s. 4.52(4.25)),
+as T4127's BC tables and factor S state them. Canada's treatment for 2027
+carries them (`Canada.y2027`). -/
+
+-- Begin figures from data/tax/{ca,bc}/brackets_2027.yaml
+def federal2027Schedule : Schedule :=
+  ⟨[⟨6004400, pct 1400⟩,
+    ⟨12008800 - 6004400, pct 2050⟩,
+    ⟨18615700 - 12008800, pct 2600⟩,
+    ⟨26520300 - 18615700, pct 2900⟩], pct 3300⟩
+
+def federal2027 : Part where
+  schedule := federal2027Schedule
+  basic := 1687900
+  basicCut := 166500
+  basicFrom := 18615700
+  basicWidth := 26520300 - 18615700
+  age := ⟨944800, 4763900, pct 1500⟩
+  pension := 200000
+  employment := 154000
+  reduction := ⟨0, 0, pct 0⟩
+  otherCredit := ⟨9, 13, by decide⟩
+  eligibleCredit := ⟨6, 11, by decide⟩
+  giftRate := pct 2900
+  giftFirst := 20000
+
+def bc2027Schedule : Schedule :=
+  ⟨[⟨5036300, pct 560⟩,
+    ⟨10072800 - 5036300, pct 770⟩,
+    ⟨11564800 - 10072800, pct 1050⟩,
+    ⟨14043000 - 11564800, pct 1229⟩,
+    ⟨19040500 - 14043000, pct 1470⟩,
+    ⟨26554500 - 19040500, pct 1680⟩], pct 2050⟩
+
+def bc2027 : Part where
+  schedule := bc2027Schedule
+  basic := 1321600
+  basicCut := 0
+  basicFrom := 0
+  basicWidth := 0
+  age := ⟨592700, 4411900, pct 1500⟩
+  pension := 100000
+  employment := 0
+  reduction := ⟨69000, 2557000, pct 356⟩
+  otherCredit := ⟨15, 100, by decide⟩
+  eligibleCredit := ⟨828, 1900, by decide⟩
+  giftRate := pct 1680
+  giftFirst := 20000
+
+def rates2027 : Rates where
+  rrspLimit := 3539000
+  federal := federal2027
+  province := bc2027
+  payroll := payroll2027
+  oasThreshold := 9780100
+  minimumExemption := 18615700
+  instalmentThreshold := 300000
+-- End Canadian figures
+
+/-- The indexation table, 2027: the basic personal amount is $16,879 for net
+income up to $186,157 and $15,214 from $265,203. The first bracket's tax is
+14% of $60,044, $8,406.16. The lowest rates are 14% and 5.6%, and BC's
+minimum tax is 40% of the federal, as in 2026. -/
+example :
+    federal2027.basicAmount 18615700 = 1687900 ∧ federal2027.basicAmount 26520300 = 1521400 ∧
+      federal2027.basicAmount 30000000 = 1521400 ∧ federal2027.owed 6004400 = 840616000000 ∧
+      federal2027.lowest.millionths = 140000 ∧ bc2027.lowest.millionths = 56000 ∧
+      Return.provincialShare rates2027 = 400 := by
+  decide
+
+/-- BC's amounts are not adjusted for 2027 (BC ITA s. 4.52(4.25)): its part
+is 2026's. T4127's factor S: the reduction is $690 up to $25,570 of net
+income and nil from $44,953, as in 2026. -/
+example : bc2027 = bc2026 ∧ bc2027.reduction.amountAt 2557000 = 69000 ∧
+    bc2027.reduction.amountAt 4495300 = 0 := ⟨rfl, by decide⟩
 
 /-! ## 2025
 

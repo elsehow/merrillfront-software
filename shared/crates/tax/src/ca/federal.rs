@@ -1,5 +1,5 @@
-//! The 2025 and 2026 federal bracket tables (ITA § 117(2)), parsed once from
-//! the vendored `data/tax/ca/brackets_2025.yaml` and `brackets_2026.yaml`.
+//! The 2025, 2026 and 2027 federal bracket tables (ITA § 117(2)), parsed once
+//! from the vendored `data/tax/ca/brackets_{2025,2026,2027}.yaml`.
 
 use crate::brackets::{BracketTable, parse_bracket_sequence};
 use domain::currency::CAD;
@@ -27,10 +27,16 @@ static BRACKETS_2025: LazyLock<BracketTable<CAD>> = LazyLock::new(|| {
         .expect("vendored data/tax/ca/brackets_2025.yaml has malformed `brackets`")
 });
 
+static BRACKETS_2027: LazyLock<BracketTable<CAD>> = LazyLock::new(|| {
+    parse_bracket_sequence::<CAD>(super::brackets_doc_2027(), 2027)
+        .expect("vendored data/tax/ca/brackets_2027.yaml has malformed `brackets`")
+});
+
 pub(crate) fn load_brackets(tax_year: i32) -> Result<&'static BracketTable<CAD>, CaTaxError> {
     match tax_year {
         2025 => Ok(&BRACKETS_2025),
         2026 => Ok(&BRACKETS_2026),
+        2027 => Ok(&BRACKETS_2027),
         _ => Err(CaTaxError::NoBracketData(tax_year)),
     }
 }

@@ -1,0 +1,37 @@
+# US federal income tax for married individuals filing separately, 2027.
+# Source: IRS Rev. Proc. 2026-35, 2026-48 I.R.B. 988, §§ 3.01 Table 4, 3.03, 3.11 and 3.15(1), (3).
+# See PROVENANCE.toml [us.annual_assessment_2027].
+# Amounts and thresholds are in nominal USD.
+base_year: 2027
+filing_status: mfs
+
+standard_deduction: 16600
+aged_deduction: 1700
+minimum_tax:
+  exemption: 72350
+  phaseout_start: 515950
+  breakpoint: 126250
+
+brackets:
+  - threshold: 0
+    marginal_rate: 0.10
+  - threshold: 12800
+    marginal_rate: 0.12
+  - threshold: 52025
+    marginal_rate: 0.22
+  - threshold: 109125
+    marginal_rate: 0.24
+  - threshold: 208325
+    marginal_rate: 0.32
+  - threshold: 264550
+    marginal_rate: 0.35
+  - threshold: 396825
+    marginal_rate: 0.37
+
+ltcg_brackets:
+  - threshold: 0
+    marginal_rate: 0.00
+  - threshold: 51050
+    marginal_rate: 0.15
+  - threshold: 316800
+    marginal_rate: 0.20

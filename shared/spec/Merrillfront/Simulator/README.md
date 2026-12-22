@@ -176,7 +176,8 @@ takes `Law month.taxYear`, and a `TaxTreatment 2027` is not a `TaxTreatment
 2026`. So no event can take another year's law.
 
 **The law in force is in the past.** A run starts from the law of every tax
-year as it stands at the opening: today's law, later years assumed. A month's
+year as it stands at the opening: the law of the year the run opens in (the
+opening's `tax_year`), later years assumed from it. A month's
 outside events may carry enactments (`Enactment`: a country, a tax year and
 its treatment, rates and all), in force from the next month on
 (`Outside.enact`): the law in force for a year is the latest enactment for it
@@ -1013,11 +1014,16 @@ What the simulator assumes:
   stay as the statutes give them (`Paying`); only the step reads them at
   the month (`step`, `Laws.instalments`).
 * **Future tax law is today's law, indexed.** This is the forecast's
-  assumption, not a statute. The specification assesses each year under
-  the law it is told for that year. The simulator tells it that the law of
-  tax year `y` is today's law indexed by `L_y`, the price level of the
-  year's first month: the year's amounts are deflated by `L_y`, assessed
-  under today's law, and indexed back by `L_y` with the ledger's rounding.
+  assumption, not a statute. Today's law is the law of the year the run
+  opens in (the opening's `tax_year`, which must have vendored tables), not
+  the newest year written down: a run never reads a later year's tables. The
+  specification assesses each year under the law it is told for that year.
+  The simulator tells it that the law of tax year `y` is that law indexed by
+  `L_y`, the price level of the year's first month, with the changes it
+  enacts for later years (the deduction for seniors ends after 2028, CPP's
+  base rate falls in 2027): the year's amounts are deflated by `L_y`, assessed
+  under the opening year's law, and indexed back by `L_y` with the ledger's
+  rounding.
   It is exact by construction, since that is how the simulator assesses a
   later year; it says what law the forecast runs under, not what law will
   be enacted (`Ledger/IndexedLaw.lean`, `TodaysLawIndexed`).

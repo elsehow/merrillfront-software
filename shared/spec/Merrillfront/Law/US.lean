@@ -11,7 +11,7 @@ public import Merrillfront.Law.US.Paying
 /-!
 # The US
 
-The US's treatment for each tax year written down: 2025 and 2026, put together
+The US's treatment for each tax year written down: 2025, 2026 and 2027, put together
 from its statute modules (`US/Taxpayers.lean`, from Pub. 54 and the treaty;
 `US/Shelters.lean`, our reading; `US/Basis.lean`,
 from Pub. 550; `US/Death.lean`,
@@ -50,6 +50,27 @@ example : ((y2026 (Person := Unit)).assume 2028 "2026 rules continue").rates.sen
   decide
 
 example : (y2026 (Person := Unit)).standing = .enacted ∧ (y2026 (Person := Unit)).rates = rates2026 := ⟨rfl, rfl⟩
+
+/-- **The US for the 2027 tax year**, enacted (`rates2027`). -/
+def y2027 {Person : Type} [DecidableEq Person] : TaxTreatment 2027 Person Wrapper Status Rates where
+  standing := .enacted
+  rates := rates2027
+  view := view
+  moment := moment
+  shelters := shelters
+  pools := pools
+  counts := counts
+  atDeath := atDeath
+  replacing := replacing
+  paying := paying
+  lapse := Rates.inForce
+
+/-- 2027's rules assumed for 2028 keep §151(d)(5)(C)'s $6,000 and every other
+2027 figure; assumed for 2029 they do not keep the deduction. -/
+example : ((y2027 (Person := Unit)).assume 2028 "2027 rules continue").rates = rates2027 ∧
+    ((y2027 (Person := Unit)).assume 2029 "2027 rules continue").rates.senior = 0 ∧
+    (y2027 (Person := Unit)).standing = .enacted :=
+  ⟨(assume_ends y2027 rfl 2028 _).2 (by decide), (assume_ends y2027 rfl 2029 _).1 (by decide), rfl⟩
 
 /-- **The US for the 2025 tax year**, a year already past, assessed on its own
 figures (`rates2025`). Its supplied sources do not state all its retirement

@@ -23,10 +23,9 @@ mod inputs;
 
 /// The tax years whose tables production vendors, oldest first. A year with
 /// a table is assessed on its own figures; nothing reads another year's.
-pub const YEARS: [i32; 2] = [2025, 2026];
+pub const YEARS: [i32; 3] = [2025, 2026, 2027];
 
-/// The newest vendored year. Its figures are projected to a later simulated
-/// year subject to enacted end dates (US.Rates.inForce).
+/// The newest vendored year.
 pub const YEAR: i32 = YEARS[YEARS.len() - 1];
 
 /// The vendored year whose tables assess `year`: its own, or the newest for a
@@ -38,6 +37,20 @@ pub fn table_year(year: i32) -> Result<i32, EngineError> {
         .copied()
         .find(|table| *table <= year)
         .ok_or(EngineError::NoTables(year))
+}
+
+/// `table` as the tables assessing `year`: a vendored year, `year` or before.
+/// A simulated run assesses every year on the tables of the year it opens
+/// in, projected subject to enacted end dates (US.Rates.inForce); it never
+/// reads a later vendored year's.
+fn table_for(table: i32, year: i32) -> Result<i32, EngineError> {
+    if YEARS.contains(&table) && table <= year {
+        Ok(table)
+    } else {
+        Err(EngineError::Data(format!(
+            "no vendored {table} tables to assess {year} on"
+        )))
+    }
 }
 
 /// What a year's supplied sources leave unstated. The engine's figures hold
@@ -194,7 +207,12 @@ pub fn us_figures(year: i32, index: Decimal) -> Result<Figures, EngineError> {
 /// limits unstated (then nil). The senior deduction is a nominal amount with
 /// an enacted end.
 pub fn us_stated(year: i32, index: Decimal) -> Result<(Figures, bool), EngineError> {
-    let table = table_year(year)?;
+    us_stated_on(table_year(year)?, year, index)
+}
+
+/// [`us_stated`] for `year` on `table`'s tables (`table_for`).
+fn us_stated_on(table: i32, year: i32, index: Decimal) -> Result<(Figures, bool), EngineError> {
+    let table = table_for(table, year)?;
     let common = inputs::us_common(table)?;
     let amount = u128::from(common.senior_deduction.amount) * 100;
     let senior = match common.senior_deduction.through_year {
@@ -359,7 +377,17 @@ pub fn canada_stated(
     indices: TableIndices,
     usd_per_cad: Decimal,
 ) -> Result<(canada::Rates, Unstated), EngineError> {
-    let table = table_year(year)?;
+    canada_stated_on(table_year(year)?, year, indices, usd_per_cad)
+}
+
+/// [`canada_stated`] for `year` on `table`'s tables (`table_for`).
+fn canada_stated_on(
+    table: i32,
+    year: i32,
+    indices: TableIndices,
+    usd_per_cad: Decimal,
+) -> Result<(canada::Rates, Unstated), EngineError> {
+    let table = table_for(table, year)?;
     let fed = indices.ca.value() * usd_per_cad;
     let prov = indices.bc_index().value() * usd_per_cad;
     static POLICY: inputs::PerYear<crate::income::CaPolicy> =
@@ -464,8 +492,18 @@ pub fn stated(
     indices: TableIndices,
     usd_per_cad: Decimal,
 ) -> Result<Stated, EngineError> {
-    let (us, retirement_limits) = us_stated(year, indices.us.value())?;
-    let (canada, mut unstated) = canada_stated(year, indices, usd_per_cad)?;
+    stated_on(table_year(year)?, year, indices, usd_per_cad)
+}
+
+/// [`stated`] for `year` on `table`'s tables (`table_for`).
+fn stated_on(
+    table: i32,
+    year: i32,
+    indices: TableIndices,
+    usd_per_cad: Decimal,
+) -> Result<Stated, EngineError> {
+    let (us, retirement_limits) = us_stated_on(table, year, indices.us.value())?;
+    let (canada, mut unstated) = canada_stated_on(table, year, indices, usd_per_cad)?;
     unstated.retirement_limits = retirement_limits;
     Ok(Stated {
         us,
@@ -482,9 +520,21 @@ pub fn figures(
     indices: TableIndices,
     usd_per_cad: Decimal,
 ) -> Result<(Figures, canada::Rates), EngineError> {
-    let s = stated(year, indices, usd_per_cad)?;
+    figures_on(table_year(year)?, year, indices, usd_per_cad)
+}
+
+/// [`figures`] for `year` on the tables of `table`, a vendored year no later
+/// than `year`: a simulated run's, the year it opens in. Tables leaving a
+/// figure unstated are refused.
+pub fn figures_on(
+    table: i32,
+    year: i32,
+    indices: TableIndices,
+    usd_per_cad: Decimal,
+) -> Result<(Figures, canada::Rates), EngineError> {
+    let s = stated_on(table, year, indices, usd_per_cad)?;
     if s.unstated != Unstated::default() {
-        return Err(EngineError::Unstated(year, s.unstated.names().join(", ")));
+        return Err(EngineError::Unstated(table, s.unstated.names().join(", ")));
     }
     Ok((s.us, s.canada))
 }

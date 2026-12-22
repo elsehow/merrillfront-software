@@ -388,7 +388,8 @@ fn other_uses_of_the_figures_refuse_2025() {
     ));
     assert_eq!(figures::table_year(2025).unwrap(), 2025);
     assert_eq!(figures::table_year(2026).unwrap(), 2026);
-    assert_eq!(figures::table_year(2030).unwrap(), 2026);
+    assert_eq!(figures::table_year(2027).unwrap(), 2027);
+    assert_eq!(figures::table_year(2030).unwrap(), 2027);
     let stated = figures::stated(2025, TableIndices::BASE, Decimal::ONE).unwrap();
     // Rev. Proc. 2024-40 § 2.01 Table 1's first band and the 2025 Form 1040
     // standard deduction; the T1's 14.5% and BC428's 5.06%.

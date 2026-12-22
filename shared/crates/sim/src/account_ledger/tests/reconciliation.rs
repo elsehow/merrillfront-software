@@ -52,6 +52,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
             &couple,
             &Year {
                 year,
+                table: 2026,
                 joint: true,
                 joint_before: true,
                 usd_per_cad: Decimal::ONE,
