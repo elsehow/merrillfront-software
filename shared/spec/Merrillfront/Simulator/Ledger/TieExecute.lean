@@ -7,12 +7,12 @@ public import Merrillfront.Simulator.Step.Rebalance
 /-!
 # The ledger's order of the taxable account against the specification's basket
 
-An order whose plan trades nothing is the taxable account's alone: the stock sale, the bond sale,
-the fee, the purchase of the bonds and the purchase of the stocks (`Execute.Runs`). Here it is set
+In the taxable account an order is the stock sale, the bond sale, the fee, the purchase of the bonds
+and the purchase of the stocks (`Execute.Runs`); here the order's plan trades nothing elsewhere. Here it is set
 against the specification's all-or-nothing basket (`Household.executeBasket`): the pieces of the two
 sales are the basket's sales, paid as the specification pays them; the fee is drawn from the taxable
 account; the purchases are the basket's buys. The basket is accepted, and the books it leaves agree
-with the ledger after the order.
+with the ledger in the taxable account after the order.
 
 * Section 1: the pieces as the basket's sales, and their proceeds (`proceeds_paidAs`).
 * Section 2: a sale leaves each block of its security or empty (`sellOps_blockSec`), so the two sleeves'
@@ -333,18 +333,19 @@ structure OrderIn {year : TaxYear} (M : Spec J P Sec W N L) (lots : L) (quote : 
 
 /-- **A taxable order against the specification's basket.** The order runs as `Runs` says from the
 accounts `A` and the lots `lots` to `A'` and `lots'`, its purchases costing what `ExecuteOk` says; the
-household's books agree with the ledger before (`Ties`). On the lots' day, there are sales of the
+household's books agree with the ledger in the taxable account before (`TaxTies`). On the lots' day, there are sales of the
 taxable account (the order's pieces) such that any basket of them told as `OrderIn` says, on a
 household whose register holds no acquisition, none of whose sales leaves a loss a purchase of it
-replaces (what `BrokerLossCheck.Cleared` is to discharge), is accepted; the household after is the one before with other books and register, and the
-books agree with the ledger after the order. -/
+replaces (what `BrokerLossCheck.Cleared` is to discharge), is accepted; the household after is the
+one before with other books and register, and the books agree with the ledger in the taxable account
+after the order. -/
 theorem order_basket [FinEnum J] {year : TaxYear} (M : Spec J P Sec W N L) (A : alloc.vec.Vec books.postings.Account)
     (lots : L) (quote : Array U64 2#usize) (order : books.ledger.Order)
     (A' : alloc.vec.Vec books.postings.Account) (lots' : L) (ex : books.ledger.Executed)
     (runs : Runs M A lots quote order A' lots' ex)
     (costs : ∀ s < 2, costV order.buys.val[s]!.val (quoteAt quote s) order.charges.val[s]!.val =
       some ex.bought.val[s]!.val)
-    (h : Household J P (Fin N) Sec W Status Item Carry) (tie : Ties M h.books A lots)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (tie : TaxTies M h.books A lots)
     (exchange : Date → J → ℕ → ℕ) (date : Date) (day : date.days = M.day lots) :
     ∃ sells : List (Sell (Fin N)), (∀ s ∈ sells, s.account = M.taxable) ∧
       ∀ (law : Laws J P W Status Rates year) (identical : J → Sec → Sec → Bool) (month : Month)
@@ -358,9 +359,10 @@ theorem order_basket [FinEnum J] {year : TaxYear} (M : Spec J P Sec W N L) (A : 
             (decide (bu.security = l.security) || (h.matching law identical j).identical l.security bu.security) =
               false) →
         ∃ h' ops, h.executeBasket law identical month prices policy plans a exchange = some (h', ops) ∧
-          h' = { h with books := h'.books, register := h'.register } ∧ Ties M h'.books A' lots' := by
-  obtain ⟨ps0, ps1, b1, b2, b3, b4, b5, k1, k2, k3, k4, k5, hr1, hr2, hr3, hr4, hr5, hT5, hpp0, hpp1⟩ :=
+          h' = { h with books := h'.books, register := h'.register } ∧ TaxTies M h'.books A' lots' := by
+  obtain ⟨ps0, ps1, b1, b2, b3, k1, k2, k3, Amid, lotsMid, hr1, hr2, hr3, hT3, hbuy, hpp0, hpp1⟩ :=
     runs h.books tie (exchange date) date day
+  obtain ⟨b4, b5, k4, k5, hr4, hr5, hT5⟩ := hbuy b3 hT3
   refine ⟨(ps0 ++ ps1).map (toSell M.taxable), fun s mem => ?_, ?_⟩
   · obtain ⟨p, -, rfl⟩ := List.mem_map.mp mem
     rfl

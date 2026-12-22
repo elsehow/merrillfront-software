@@ -19,8 +19,8 @@ hypotheses to be proved of the real lots, what the two calls of a listed order d
 invariant; the plan's trades do not reach the lots. `execute_spec` is the one
 statement of the order under it: the order returns, the lots keep the invariant, the entries of
 every step replay on the books (`Posts`), an order carried out conserves cash and units
-(`ExecuteOk`), and an order of the taxable account alone posts, entry by entry, the pieces of its
-sales, its fee and its purchases (`Runs`).
+(`ExecuteOk`), and in the taxable account it posts, entry by entry, the pieces of its sales, its fee
+and its purchases (`Runs`).
 -/
 
 @[expose] public section
@@ -216,6 +216,34 @@ theorem withdraw_posts {M : Spec J P Sec W N L} {A A' : alloc.vec.Vec books.post
   obtain ⟨b', k, hr, hT⟩ := withdraw_ties htax hx hc hset b hb
   exact ⟨_, b', k, hr, hT, by simp [hset]⟩
 
+/-- **The books agree with the ledger in the taxable account**: the lots are in the invariant, the
+books read them, and the taxable account's cash is the ledger's. The other accounts' cash is not
+read: an order's sheltered trades are tied to the books apart. -/
+def TaxTies (M : Spec J P Sec W N L) (b : Books J P (Fin N) Sec W)
+    (A : alloc.vec.Vec books.postings.Account) (lots : L) : Prop :=
+  M.LInv lots ∧ M.Rep lots b ∧ b.holdings.cash M.taxable = cashAt A.val M.taxable.val
+
+/-- A withdrawal from the taxable account's cash, on books that agree with the ledger there: one
+`withdraw` of the cents, after which they agree again. -/
+theorem withdraw_taxTies {M : Spec J P Sec W N L} {A A' : alloc.vec.Vec books.postings.Account}
+    {lots : L} {tx : Usize} {a : books.postings.Account} {c : U64} {d : ℕ}
+    (htax : tx.val = M.taxable.val) (hx : A.val[tx.val]? = some a) (hc : c.val + d = a.cash.val)
+    (hset : A'.val = A.val.set tx.val { a with cash := c }) (b : Books J P (Fin N) Sec W)
+    (hb : TaxTies M b A lots) :
+    ∃ (b' : Books J P (Fin N) Sec W) (k : _), b.run [Books.Op.withdraw M.taxable d] = some (b', k) ∧
+      TaxTies M b' A' lots := by
+  have hlt : tx.val < A.val.length := (List.getElem?_eq_some_iff.mp hx).1
+  have hcm : b.holdings.cash M.taxable = a.cash.val := by
+    rw [hb.2.2]; simp [cashAt, ← htax, hx]
+  refine ⟨withCash b (Function.update b.holdings.cash M.taxable (b.holdings.cash M.taxable - d)), 0 + 0,
+    run_snoc (e := []) (k1 := 0) (by simp [Books.run]) (withdraw_step b _ _ (by omega)),
+    ⟨hb.1, ?_, ?_⟩⟩
+  · rw [M.rep_cash]; exact hb.2.1
+  · show _ = cashOf A'.val M.taxable.val
+    simp only [withCash_cash, hset, cashOf_set _ _ _ hlt]
+    simp [htax, hcm]
+    omega
+
 /-! ## 3. The plan's trades -/
 
 /-- `trade`, with its laws and its entries in one statement: the lots are not touched. -/
@@ -245,15 +273,15 @@ def Keeps (M : Spec J P Sec W N L) (lots lots' : L) (s : ℕ) : Prop :=
 
 /-- **What a listed sale carried out posts**, from the accounts `A` and lots `lots` to `A'` and
 `lots'`, the list `picks` of the sleeve `s` met at the quote `q` and paying `paid`: on any books that
-agree with the ledger before, however the countries count the proceeds, one `sell` per piece, to
-books that agree with it after; the pieces are paid `paid`, and, when the picks are priced as
+agree with the ledger before in the taxable account (`TaxTies`), however the countries count the
+proceeds, one `sell` per piece, to books that agree with it after; the pieces are paid `paid`, and, when the picks are priced as
 `M.Priced` says, as the specification pays a basket's sales. -/
 def SaleRuns (M : Spec J P Sec W N L) (A : alloc.vec.Vec books.postings.Account) (lots : L)
     (A' : alloc.vec.Vec books.postings.Account) (lots' : L) (s : Fin 2) (picks : Slice books.lots.Pick)
     (q paid : ℕ) : Prop :=
-  ∀ b : Books J P (Fin N) Sec W, Ties M b A lots → ∀ exchange : J → ℕ → ℕ,
+  ∀ b : Books J P (Fin N) Sec W, TaxTies M b A lots → ∀ exchange : J → ℕ → ℕ,
     ∃ (pieces : List Piece) (b' : Books J P (Fin N) Sec W) (k : _),
-      b.run (sellOps M.taxable exchange pieces) = some (b', k) ∧ Ties M b' A' lots' ∧
+      b.run (sellOps M.taxable exchange pieces) = some (b', k) ∧ TaxTies M b' A' lots' ∧
       (pieces.map (·.proceeds)).sum = paid ∧
       ∀ charge, M.Priced lots s.val picks q charge → PiecesPriced b M.taxable q charge (M.InSleeve s) pieces
 
@@ -264,13 +292,13 @@ def acquireOps (M : Spec J P Sec W N L) (s : Fin 2) (date : Date) (units cost : 
   if units = 0 then [] else [Books.Op.acquire M.taxable (M.sleeve s) date units cost c]
 
 /-- **What a purchase carried out posts**, from the accounts `A` and lots `lots` to `A'` and `lots'`:
-on any books that agree with the ledger before, dated on the lots' day and counted as the lots count
-it, `acquireOps`, to books that agree with it after. -/
+on any books that agree with the ledger before in the taxable account, dated on the lots' day and
+counted as the lots count it, `acquireOps`, to books that agree with it after. -/
 def BuyRuns (M : Spec J P Sec W N L) (A : alloc.vec.Vec books.postings.Account) (lots : L)
     (A' : alloc.vec.Vec books.postings.Account) (lots' : L) (s : Fin 2) (units cost : ℕ) : Prop :=
-  ∀ b : Books J P (Fin N) Sec W, Ties M b A lots → ∀ date : Date, date.days = M.day lots →
+  ∀ b : Books J P (Fin N) Sec W, TaxTies M b A lots → ∀ date : Date, date.days = M.day lots →
     ∃ (b' : Books J P (Fin N) Sec W) (k : _),
-      b.run (acquireOps M s date units cost (M.counted lots cost)) = some (b', k) ∧ Ties M b' A' lots'
+      b.run (acquireOps M s date units cost (M.counted lots cost)) = some (b', k) ∧ TaxTies M b' A' lots'
 
 /-- `sell_picks`, for every outcome it returns. The lots keep the invariant, the sleeve holds no
 more units than it did and the other sleeve the same, only the taxable account's cash may have
@@ -347,17 +375,15 @@ theorem sell_picks_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M :
           (by rw [hd paid rfl]; exact hv) hset
       · injection hp with hp
         subst hp
-        refine ⟨by rw [hset, hcv, hv]; simp [cashAt, hx], fun b hb exchange => ?_⟩
-        obtain ⟨ps, b', k, -, hpaid, hpr, hrun, hrep', hcT, hothc⟩ := hent exchange b hb.2.1
-        have hc1 : b'.holdings.cash = Function.update b.holdings.cash ⟨taxable.val, hN⟩
-            (b.holdings.cash ⟨taxable.val, hN⟩ + (ps.map (·.proceeds)).sum) := by
-          funext j
-          by_cases hjt : j = M.taxable
-          · subst hjt; rw [hTf]; simpa using hcT
-          · rw [hTf, Function.update_of_ne hjt]; exact hothc j hjt
-        exact ⟨ps, b', k, hrun,
-          credit_ties hinv hrep' hb.2.2 hc1 (fun _ => rfl) ha hx (by rw [hpaid paid rfl]; exact hv) hset,
-          hpaid paid rfl, fun charge pr => hpr charge pr rfl⟩
+        have hcash' : cashAt (back { a2 with cash := v }).val taxable.val =
+            cashAt accounts.val taxable.val + paid.val := by
+          rw [hset, hcv, hv]; simp [cashAt, hx]
+        refine ⟨hcash', fun b hb exchange => ?_⟩
+        obtain ⟨ps, b', k, -, hpaid, hpr, hrun, hrep', hcT, -⟩ := hent exchange b hb.2.1
+        refine ⟨ps, b', k, hrun, ⟨hinv, hrep', ?_⟩, hpaid paid rfl, fun charge pr => hpr charge pr rfl⟩
+        have hcT' : b'.holdings.cash M.taxable = b.holdings.cash M.taxable + (ps.map (·.proceeds)).sum := by
+          simpa using hcT
+        rw [hcT', hb.2.2, hpaid paid rfl, ← htax, hcash']
 
 /-! ## 5. The purchase of whole units -/
 
@@ -464,21 +490,16 @@ theorem buy_whole_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : 
                 simp [cashAt, hx, hi]
                 omega
               · have hcm : b.holdings.cash M.taxable = a2.cash.val := by
-                  rw [hb.2.2]; simp [cashOf, ← htax, hx]
+                  rw [hb.2.2]; simp [cashAt, ← htax, hx]
                 obtain ⟨date0, c, b', k, hd0, hc0, hrun, hrep', hcT, hothc⟩ :=
                   (hent b hb.2.1).2 rfl cost.val hpos hcost (by omega)
                 obtain rfl : date = date0 := Date.days_injective (hdate.trans hd0.symm)
                 subst hc0
                 refine ⟨b', k, by simpa [acquireOps, Nat.pos_iff_ne_zero.mp hpos] using hrun, hinv, hrep', ?_⟩
-                funext j
+                show _ = cashOf _ M.taxable.val
                 rw [hset, cashOf_set _ _ _ ha]
-                by_cases hjt : j = M.taxable
-                · subst hjt
-                  simp [htax, hi]
-                  omega
-                · have : j.val ≠ taxable.val := fun e => hjt (Fin.ext (e.trans htax))
-                  simp only [this, ite_false]
-                  rw [hothc j hjt, hb.2.2]
+                simp [htax, hi]
+                omega
 
 /-! ## 6. The order -/
 
@@ -519,31 +540,34 @@ def ExecuteOk (U : L → ℕ → ℕ) (taxable : Usize)
       some ex.bought.val[s]!.val) ∧
     (∀ s < 2, U lots' s + sold s = U lots s + order.buys.val[s]!.val)
 
-/-- The order's plan trades nothing: every row of it is zero (the order is the taxable account's). -/
-def ZeroPlan (order : books.ledger.Order) : Prop :=
-  ∀ j < order.plan.val.length, planAt order.plan j 0 = 0 ∧ planAt order.plan j 1 = 0
-
-/-- **What an order of the taxable account alone, carried out, posts**, from the accounts `A` and
-the lots `lots` to `A'` and `lots'`, returning `ex`: on any books that agree with the ledger before,
-however the countries count the proceeds and on any date of the lots' day, the pieces of the stock
-sale, then those of the bond sale, then the fee withdrawn, then the purchase of the bonds and then of
-the stocks (`acquireOps`, counted as the lots count them), to books that agree with the ledger after.
-When each sleeve's picks are priced as `M.Priced` says, its pieces are paid as the specification pays
-a basket's sales, their blocks read in the books before them. -/
+/-- **What an order carried out posts in the taxable account**, from the accounts `A` and the lots
+`lots` to `A'` and `lots'`, returning `ex`: on any books that agree with the ledger before in the
+taxable account (`TaxTies`), however the countries count the proceeds and on any date of the lots'
+day, the pieces of the stock sale, then those of the bond sale, then the fee withdrawn, to books that
+agree with the ledger there at the accounts `Amid` and the lots `lotsMid`; and from any books that
+agree so, the purchase of the bonds and then of the stocks (`acquireOps`, counted as the lots count
+them), to books that agree with the ledger after. The purchases are stated from any such books, so
+that what an order does elsewhere (its sheltered purchases) may come between. When each sleeve's
+picks are priced as `M.Priced` says, its pieces are paid as the specification pays a basket's sales,
+their blocks read in the books before them. -/
 def Runs (M : Spec J P Sec W N L) (A : alloc.vec.Vec books.postings.Account) (lots : L)
     (quote : Array U64 2#usize) (order : books.ledger.Order) (A' : alloc.vec.Vec books.postings.Account)
     (lots' : L) (ex : books.ledger.Executed) : Prop :=
-  ∀ b : Books J P (Fin N) Sec W, Ties M b A lots → ∀ (exchange : J → ℕ → ℕ) (date : Date),
+  ∀ b : Books J P (Fin N) Sec W, TaxTies M b A lots → ∀ (exchange : J → ℕ → ℕ) (date : Date),
     date.days = M.day lots →
-    ∃ (ps0 ps1 : List Piece) (b1 b2 b3 b4 b5 : Books J P (Fin N) Sec W) (k1 k2 k3 k4 k5 : J → P → Change),
+    ∃ (ps0 ps1 : List Piece) (b1 b2 b3 : Books J P (Fin N) Sec W) (k1 k2 k3 : J → P → Change)
+      (Amid : alloc.vec.Vec books.postings.Account) (lotsMid : L),
       b.run (sellOps M.taxable exchange ps0) = some (b1, k1) ∧
       b1.run (sellOps M.taxable exchange ps1) = some (b2, k2) ∧
       b2.run [Books.Op.withdraw M.taxable order.fee.val] = some (b3, k3) ∧
-      b3.run (acquireOps M 1 date order.buys.val[1]!.val ex.bought.val[1]!.val
-        (M.counted lots ex.bought.val[1]!.val)) = some (b4, k4) ∧
-      b4.run (acquireOps M 0 date order.buys.val[0]!.val ex.bought.val[0]!.val
-        (M.counted lots ex.bought.val[0]!.val)) = some (b5, k5) ∧
-      Ties M b5 A' lots' ∧
+      TaxTies M b3 Amid lotsMid ∧
+      (∀ b3' : Books J P (Fin N) Sec W, TaxTies M b3' Amid lotsMid →
+        ∃ (b4 b5 : Books J P (Fin N) Sec W) (k4 k5 : J → P → Change),
+          b3'.run (acquireOps M 1 date order.buys.val[1]!.val ex.bought.val[1]!.val
+            (M.counted lots ex.bought.val[1]!.val)) = some (b4, k4) ∧
+          b4.run (acquireOps M 0 date order.buys.val[0]!.val ex.bought.val[0]!.val
+            (M.counted lots ex.bought.val[0]!.val)) = some (b5, k5) ∧
+          TaxTies M b5 A' lots') ∧
       (∀ charge, M.Priced lots 0 (alloc.vec.Vec.deref order.sales.val[0]!) (quoteAt quote 0) charge →
         PiecesPriced b M.taxable (quoteAt quote 0) charge (M.InSleeve 0) ps0) ∧
       (∀ charge, M.Priced lots 1 (alloc.vec.Vec.deref order.sales.val[1]!) (quoteAt quote 1) charge →
@@ -556,8 +580,7 @@ the books' taxable account and one of the ledger's accounts, and accounts no mor
   accounts change;
 * the entries of everything done replay (`Posts`): on any books that agree with the accounts and
   lots before, to books that agree with those after, whatever the outcome;
-* an order carried out (`Ok`) is as `ExecuteOk` says, and, when its plan trades nothing, as `Runs`
-  says;
+* an order carried out (`Ok`) is as `ExecuteOk` and `Runs` say;
 * a plan that does not fit is refused with nothing but the month changed. -/
 theorem execute_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spec J P Sec W N L}
     (hj : ListedJournal I U M) (cash : books.ledger.Cash) (who : books.ledger.Who) (lots : L)
@@ -570,8 +593,7 @@ theorem execute_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Sp
       Posts M cash.accounts lots p.2.1.accounts p.2.2.2 ∧
       (∀ ex, p.1 = .Ok ex →
         ExecuteOk U taxable cash.accounts lots quote order p.2.1.accounts p.2.2.2 ex) ∧
-      (∀ ex, p.1 = .Ok ex → ZeroPlan order →
-        Runs M cash.accounts lots quote order p.2.1.accounts p.2.2.2 ex) ∧
+      (∀ ex, p.1 = .Ok ex → Runs M cash.accounts lots quote order p.2.1.accounts p.2.2.2 ex) ∧
       (¬ OrderFits taxable cash.accounts order →
         p.1 = .Err .Range ∧ p.2.1 = cash ∧ p.2.2.2 = lots) ⦄ := by
   unfold books.ledger.execute
@@ -732,37 +754,28 @@ theorem execute_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Sp
                 apply (WP.spec_ok _).mpr
                 refine ⟨hinv5, rfl, rfl,
                   ((((hP1.trans hP2).trans hP3).trans hP4).trans hP5).trans hP6,
-                  fun ex h => ?_, fun ex h hz => ?_, fun hn => absurd hfit hn⟩
+                  fun ex h => ?_, fun ex h => ?_, fun hn => absurd hfit hn⟩
                 rotate_left
                 · injection h with h
                   subst h
                   intro b hb exchange date hdate
-                  have hT0 : Ties M b v lots := by
-                    refine ⟨hb.1, hb.2.1, ?_⟩
-                    rw [hb.2.2]
-                    funext j
-                    show cashAt cash.accounts.val j.val = cashAt v.val j.val
-                    rcases Nat.lt_or_ge j.val order.plan.val.length with hj | hj
-                    · exact ((hzero _ hj (hz _ hj).1 (hz _ hj).2).1).symm
-                    · rcases Nat.lt_or_ge j.val cash.accounts.val.length with hj' | hj'
-                      · exact (hbeyond _ hj hj').1.symm
-                      · have h1 : cash.accounts.val[j.val]? = none := List.getElem?_eq_none hj'
-                        have h2 : v.val[j.val]? = none := List.getElem?_eq_none (by rw [hlen1]; exact hj')
-                        simp [cashAt, h1, h2]
+                  have hT0 : TaxTies M b v lots := ⟨hb.1, hb.2.1, by rw [hb.2.2, ← htax, hc1]⟩
                   obtain ⟨ps0, b1, k1, hr1, hT1, -, hpr0⟩ := hR2 b hT0 exchange
                   obtain ⟨ps1, b2, k2, hr2, hT2, -, hpr1⟩ := hR3 b1 hT1 exchange
-                  obtain ⟨b3, k3, hr3, hT3⟩ := withdraw_ties (d := order.fee.val) htax hx (by omega) hset b2 hT2
+                  obtain ⟨b3, k3, hr3, hT3⟩ :=
+                    withdraw_taxTies (d := order.fee.val) htax hx (by omega) hset b2 hT2
                   have hday3 : M.day lots3 = M.day lots := hK3.1.trans hK2.1
                   have hcnt3 : M.counted lots3 = M.counted lots := hK3.2.1.trans hK2.2.1
-                  obtain ⟨b4, k4, hr4, hT4⟩ := hB5 b3 hT3 date (hdate.trans hday3.symm)
-                  obtain ⟨b5, k5, hr5, hT5⟩ := hB6 b4 hT4 date (by rw [hd4, hday3]; exact hdate)
                   have e0 : (⟨books.postings.STOCK.val, by simp [stock_c]⟩ : Fin 2) = 0 := Fin.ext stock_c
                   have e1 : (⟨books.postings.BOND.val, by simp [bond_c]⟩ : Fin 2) = 1 := Fin.ext bond_c
-                  refine ⟨ps0, ps1, b1, b2, b3, b4, b5, k1, k2, k3, k4, k5, hr1, hr2, hr3, ?_, ?_, hT5, ?_, ?_⟩
-                  · rw [e1, hcnt3] at hr4
-                    simpa [Array.make, hi8, bond_c] using hr4
-                  · rw [e0, hn4, hcnt3] at hr5
-                    simpa [Array.make, hi9, stock_c] using hr5
+                  refine ⟨ps0, ps1, b1, b2, b3, k1, k2, k3, _, lots3, hr1, hr2, hr3, hT3, fun b3' hT3' => ?_, ?_, ?_⟩
+                  · obtain ⟨b4, k4, hr4, hT4⟩ := hB5 b3' hT3' date (hdate.trans hday3.symm)
+                    obtain ⟨b5, k5, hr5, hT5⟩ := hB6 b4 hT4 date (by rw [hd4, hday3]; exact hdate)
+                    refine ⟨b4, b5, k4, k5, ?_, ?_, hT5⟩
+                    · rw [e1, hcnt3] at hr4
+                      simpa [Array.make, hi8, bond_c] using hr4
+                    · rw [e0, hn4, hcnt3] at hr5
+                      simpa [Array.make, hi9, stock_c] using hr5
                   · intro charge pr
                     rw [e0] at hpr0
                     have := hpr0 charge (by simpa [hv1, hi5, quoteAt, stock_c] using pr)
