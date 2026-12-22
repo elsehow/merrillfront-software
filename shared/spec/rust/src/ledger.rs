@@ -123,7 +123,7 @@ pub struct Closing {
 }
 
 /// What of a tax year's tax has fallen due, nominal US cents (`Household.assessed`,
-/// `Household.taxPaid`, `Household.owed`).
+/// `Household.demanded`, `Household.owed`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Dues {
     /// Each country's base of the year's instalments: the year before's, once

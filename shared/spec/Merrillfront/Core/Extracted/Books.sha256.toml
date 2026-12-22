@@ -5,7 +5,7 @@
 "src/basket.rs" = "bca94f39c5484d60d2dcd3af796552d6758d9735d6deaa34d050e3f4fb81fa48"
 "src/postings.rs" = "92bbf2d93db48ddf218165df8f5da9fdf1fe4eb73c9876a35dad0236928e19a9"
 "src/year.rs" = "916d8abad12d3ba48a4848f7eb9c37649c890ca4b935bac32e4eaf245a9b4d0c"
-"src/ledger.rs" = "a56a697fb0599db8ae441383a9678bb91af923609099926dd3aa41c0abd7a0e2"
+"src/ledger.rs" = "feb5d26288df189bd5a7085fb5726e42be500e9f505169aaf73d87bc5e3f45dd"
 "src/lots.rs" = "e49289ace4fd3ade9c3a213b0ac1b1b93b1fd16c39a58d2f1c03f8e999fdf904"
 "src/paying.rs" = "96c170186a648196c097c2615fe770a127acc842c35bf00939277eb72160bea7"
 "src/withholding.rs" = "92f54e71d89836aad24b82deec39082a7941d7d9a781569386d1026e2a89dc8a"
