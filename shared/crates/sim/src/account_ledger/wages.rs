@@ -1,7 +1,6 @@
 //! Record gross pay separately from spendable income. Each currency is
 //! translated at the start of the month when the person earns it.
 use super::{Ledger, rate_of};
-use crate::portfolio_state::proved::to_cents;
 use books::ledger;
 use serde::Deserialize;
 
@@ -47,7 +46,7 @@ impl Ledger {
                 f.died.is_none_or(|(id, _)| id != f.ids[i]) || wage == Wages::default(),
                 "wages after death"
             );
-            cents[i] = [to_cents(wage.usd), to_cents(wage.cad)];
+            cents[i] = [wage.usd, wage.cad].map(|real| self.nominal(real).max(0) as u64);
         }
         ledger::record_pay(&mut self.state.pay, cents, fx).expect("the year's pay fits");
     }

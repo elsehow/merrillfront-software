@@ -4,10 +4,12 @@
 //! cents, signed, as the proved books pay them: a US short-term and a US
 //! long-term gain and a Canadian gain for each owner (the Canadian one in
 //! nominal Canadian cents), and one row `[US, Canadian]` for each sale. The
-//! carried losses are nominal cents, in the currency of their country. What
-//! the tax engine reads in base-year ("real") cents is tallied in real cents
-//! as it comes: the payouts, which are deflated month by month, the wages, the
-//! benefits, the leave and the withholding.
+//! carried losses are nominal cents, in the currency of their country. The
+//! payouts, the wages, the benefits, the leave and the withholding are
+//! tallied in nominal cents too. A tax year has one price level, the level at
+//! its first month: the tax engine reads base-year ("real") cents, every
+//! nominal amount of the year's return deflated once by that level, and what
+//! it assesses is indexed back by it.
 //!
 //! The price level and the exchange rate are integers over `RATE`, like every
 //! rate. A nominal amount is deflated, and a real one indexed, by the one rule
@@ -37,10 +39,10 @@ pub type Rows = [Vec<[i64; 2]>; 2];
 /// interest.
 pub type Payouts = [[u64; 2]; 2];
 
-/// The fine units in a real cent. A month's payout is deflated and divided
-/// among the owners in these, so the cent a division leaves to its last owner
-/// is no more than `1 / FINE` of one, and a year's tally is whole cents once,
-/// when the return is made, by [`whole`].
+/// The fine units in a cent. A month's payout is divided among the owners in
+/// these, so the cent a division leaves to its last owner is no more than
+/// `1 / FINE` of one, and a year's tally is whole real cents once, when the
+/// return is made, by [`deflate_u`] and [`whole`].
 pub const FINE: u64 = 10_000;
 /// Each owner's carried losses, nominal cents: US short-term, US long-term,
 /// Canadian.
@@ -197,15 +199,7 @@ fn add(total: u64, more: u64) -> Result<u64, Fault> {
     }
 }
 
-/// Nominal cents as real fine units.
-fn deflate_fine(cents: u64, level: u64) -> Option<u64> {
-    match cents.checked_mul(FINE) {
-        Some(fine) => deflate_u(fine, level),
-        None => None,
-    }
-}
-
-/// A tally of fine units, in whole real cents.
+/// A tally of fine units, in whole cents.
 pub fn whole(fine: u64) -> u64 {
     match nearest(fine as u128, FINE as u128) {
         Some(q) => q as u64,
@@ -213,21 +207,13 @@ pub fn whole(fine: u64) -> u64 {
     }
 }
 
-/// Tally a month's payouts of the taxable account in real fine units, divided among
-/// the owners. The stock and bond payouts are deflated by the level after the
-/// month's inflation, the cash interest by the level before it. The stock
-/// payout is the owners' dividends, and the bond payout and the interest their
-/// interest.
-pub fn tally_payouts(
-    payouts: &mut Payouts,
-    got: &Got,
-    weights: &Weights,
-    after: u64,
-    before: u64,
-) -> Result<(), Fault> {
-    let stock = got!(deflate_fine(got.stock, after));
-    let bond = got!(deflate_fine(got.bond, after));
-    let interest = got!(deflate_fine(got.interest, before));
+/// Tally a month's payouts of the taxable account in nominal fine units,
+/// divided among the owners. The stock payout is the owners' dividends, and
+/// the bond payout and the interest their interest.
+pub fn tally_payouts(payouts: &mut Payouts, got: &Got, weights: &Weights) -> Result<(), Fault> {
+    let stock = got!(got.stock.checked_mul(FINE));
+    let bond = got!(got.bond.checked_mul(FINE));
+    let interest = got!(got.interest.checked_mul(FINE));
     let stock = divide(stock, weights.stock)?;
     let bond = divide(bond, weights.bond)?;
     let cash = divide(interest, weights.cash)?;
@@ -279,7 +265,7 @@ pub fn view_payouts(
     Ok(out)
 }
 
-/// Add `usd` and `cad` of pay, real cents, to a person's total, each currency
+/// Add `usd` and `cad` of pay, nominal cents, to a person's total, each currency
 /// to the other at the exchange rate `fx`: the total is `[US, Canadian]`.
 pub fn add_pay(total: &mut [u64; 2], usd: u64, cad: u64, fx: u64) -> Result<(), Fault> {
     let as_usd = got!(part(cad, fx));
@@ -306,7 +292,7 @@ pub fn to_cad(usd: u64, fx: u64) -> Result<u64, Fault> {
     Ok(got!(convert(usd, fx)))
 }
 
-/// A running total of real cents, plus one more amount.
+/// A running total of cents, plus one more amount.
 pub fn accrue(total: &mut u64, more: u64) -> Result<(), Fault> {
     *total = add(*total, more)?;
     Ok(())

@@ -497,7 +497,6 @@ impl Ledger {
     fn withdraw(&mut self, row: &Withdrawal) -> Result<(), String> {
         let gross = u64::try_from(whole_cents(row.gross_usd)?)
             .map_err(|_| "the rule's withdrawal is negative")?;
-        let level = self.level();
         let people = self.withdrawal_people();
         let withheld = ledger::withdraw(
             &mut self.state.cash,
@@ -507,7 +506,6 @@ impl Ledger {
             gross,
             &self.pretax,
             self.withholding,
-            level,
             &people,
             self.withheld_toward[row.account],
         )

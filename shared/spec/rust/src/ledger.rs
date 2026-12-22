@@ -17,8 +17,8 @@ use crate::postings::{
     STOCK,
 };
 use crate::year::{
-    accrue, add_canadian, add_pay, clamp, clear, credit, deflate_u, due, post_bill, tally_payouts,
-    to_usd, Banks, Gains, Payouts, Rows, Weights,
+    accrue, add_canadian, add_pay, clamp, clear, credit, due, post_bill, tally_payouts, to_usd,
+    Banks, Gains, Payouts, Rows, Weights,
 };
 
 /// The ledger's money: each account's cash and sheltered units, and the tax
@@ -42,13 +42,16 @@ pub struct Tallies {
     pub gains: Gains,
     /// Realized sales in nominal cents, one row for each.
     pub rows: Rows,
-    /// Taxable payouts in real fine units.
+    /// Taxable payouts in nominal fine units.
     pub payouts: Payouts,
     /// Carried losses, nominal cents of their country.
     pub banks: Banks,
-    /// Each owner's net tax owing to Canada for the year before, real US
+    /// Each owner's net tax owing to Canada for the year before, nominal US
     /// cents, which the threshold of the next year's instalments reads.
     pub canada_owing: [u64; 2],
+    /// The tax year's price level, over `RATE`: the level at its first month,
+    /// which deflates every nominal amount of its return, once.
+    pub level: u64,
 }
 
 /// Where the ledger stands in the owners' tax year, and whose the cash
@@ -66,26 +69,26 @@ pub struct Who {
 /// The owners' gross pay this tax year, recorded month by month.
 #[derive(Clone, Debug, Default)]
 pub struct Pay {
-    /// Each owner's pay, real cents: US, Canadian.
+    /// Each owner's pay, nominal cents: US, Canadian.
     pub total: [[u64; 2]; 2],
 }
 
 /// The year's income figures, which the ledger reconciles.
 #[derive(Clone, Debug, Default)]
 pub struct Annual {
-    /// Each owner's benefits this tax year, real US cents: CPP, OAS, Social
-    /// Security, governmental plan.
+    /// Each owner's benefits this tax year, nominal US cents: CPP, OAS,
+    /// Social Security, governmental plan.
     pub benefits: [[u64; 4]; 2],
-    /// Each owner's parental EI and qualifying top-up, real US cents.
+    /// Each owner's parental EI and qualifying top-up, nominal US cents.
     pub leave: [[u64; 2]; 2],
     /// Each owner's withholding this tax year, toward the US and toward
     /// Canada, nominal US cents.
     pub withheld: [[u64; 2]; 2],
 }
 
-/// What one owner's income facts come to in cents, each in its own currency:
-/// what was withheld, nominal, toward the US and toward Canada, each of US
-/// and of Canadian dollars; the rest real.
+/// What one owner's income facts come to in nominal cents, each in its own
+/// currency: what was withheld toward the US and toward Canada, each of US
+/// and of Canadian dollars, and the leave and the benefits.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Facts {
     pub withheld: [[u64; 2]; 2],
@@ -145,9 +148,8 @@ pub struct Owing {
 }
 
 /// One month's growth: interest and payouts into the accounts, and the
-/// taxable account's payouts tallied for the year, deflated
-/// at the level `after` the month's inflation (the cash interest at the level
-/// `before`). `units` is what the taxable lots hold of each sleeve, `quote`
+/// taxable account's payouts tallied for the year in nominal cents. `units`
+/// is what the taxable lots hold of each sleeve, `quote`
 /// the price of a share before the month's return, and `weights` what divides
 /// the payouts among the owners. The steps run in this order, and an earlier
 /// step's changes stay when a later one gives out.
@@ -159,11 +161,9 @@ pub fn grow(
     quote: [u64; 2],
     rates: &Rates,
     weights: &Weights,
-    before: u64,
-    after: u64,
 ) -> Result<(), Fault> {
     let got = pay_out(&mut cash.accounts, taxable, units, quote, rates)?;
-    tally_payouts(&mut tallies.payouts, &got, weights, after, before)
+    tally_payouts(&mut tallies.payouts, &got, weights)
 }
 
 /// A month's gross pay into the owners' totals: each owner's `[US, Canadian]`
@@ -369,13 +369,12 @@ pub enum Failure {
     Unfit,
 }
 
-/// One pretax withdrawal into the year's income figures: the gross, in real
-/// cents, into the person's governmental benefits, the withholding, nominal,
-/// into the person's toward the country `toward`.
+/// One pretax withdrawal into the year's income figures, in nominal cents:
+/// the gross into the person's governmental benefits, the withholding into
+/// the person's toward the country `toward`.
 fn distribute(
     annual: &mut Annual,
     people: &Vec<Option<usize>>,
-    level: u64,
     a: usize,
     gross: u64,
     withheld: u64,
@@ -384,10 +383,6 @@ fn distribute(
     if toward > CANADA {
         return Err(Failure::Unfit);
     }
-    let gross = match deflate_u(gross, level) {
-        Some(cents) => cents,
-        None => return Err(Failure::Unfit),
-    };
     let person = match people[a] {
         Some(person) => person,
         None => return Err(Failure::Unfit),
@@ -410,8 +405,8 @@ fn distribute(
 /// more than the gross; the gross taken from the account's cash; the rest, the
 /// net, added to the taxable account's cash; and, from a pretax account only,
 /// the withdrawal into the year's income figures, as a payment's withdrawals
-/// are, at the price `level` under the person `people` names for the plan,
-/// withheld toward the country `toward`.
+/// are, under the person `people` names for the plan, withheld toward the
+/// country `toward`.
 /// From any other account it is a plain move of cash. Gives what was withheld,
 /// or nothing if the withdrawal was skipped. An earlier step's changes stay
 /// when a later one gives out.
@@ -423,7 +418,6 @@ pub fn withdraw(
     gross: u64,
     pretax: &Vec<bool>,
     withhold: u64,
-    level: u64,
     people: &Vec<Option<usize>>,
     toward: usize,
 ) -> Result<Option<u64>, Failure> {
@@ -446,7 +440,7 @@ pub fn withdraw(
     if let Err(fault) = move_cash(cash, taxable, plan, gross, gross - withheld) {
         return Err(Failure::Refused(fault));
     }
-    distribute(annual, people, level, plan, gross, withheld, toward)?;
+    distribute(annual, people, plan, gross, withheld, toward)?;
     Ok(Some(withheld))
 }
 
@@ -643,7 +637,8 @@ pub struct Tax {
     pub due: [i64; 2],
     /// Each country's base of the next year's instalments (`Assessment.base`).
     pub base: [u64; 2],
-    /// Each owner's net tax owing to Canada for the year (`Carry.owing`).
+    /// Each owner's net tax owing to Canada for the year (`Carry.owing`),
+    /// nominal cents.
     pub owing: [u64; 2],
     /// The losses the return carries forward.
     pub banks: Banks,
@@ -652,9 +647,12 @@ pub struct Tax {
 /// The tax engine, behind the ledger's seam.
 pub trait Assessor {
     /// Assess the year from the ledger's `state` and the `gains` to count
-    /// (the state's, or the state's with a deemed disposition added), at the
-    /// price `level` and the exchange rate `fx`; `estate` asks for the
-    /// return of a death in the year instead of the living return.
+    /// (the state's, or the state's with a deemed disposition added), every
+    /// nominal amount of the return deflated once by the year's price
+    /// `level`, at the exchange rate `fx`; `estate` asks for the return of a
+    /// death in the year instead of the living return. Gives the assessment
+    /// in real cents, but `owing` and `banks` in nominal cents, indexed by
+    /// `level`.
     fn assess(&self, estate: bool, state: &State, gains: &Gains, level: u64, fx: u64) -> Tax;
 }
 
@@ -697,8 +695,8 @@ fn left_of(tax: &Tax, withheld: [u64; 2], level: u64) -> Result<[i64; 2], Fault>
 }
 
 /// The close of the tax year that ends in `month`, in this order: the year
-/// assessed at the price `level` and the exchange rate `fx`, and its tax
-/// taken as nominal cents at that level; its liability and what remains due
+/// assessed at its price level (`Tallies.level`) and the exchange rate `fx`,
+/// and its tax taken as nominal cents at that level; its liability and what remains due
 /// of each country's tax after what was withheld toward it; if
 /// `estate_marks` is given (each owner's Canadian gain on a deemed
 /// disposition, nominal Canadian cents), the return of a death in the year,
@@ -706,7 +704,8 @@ fn left_of(tax: &Tax, withheld: [u64; 2], level: u64) -> Result<[i64; 2], Fault>
 /// and the year's instalments; the year's tax and each country's base of
 /// the next year's instalments kept until they fall due (see [`fall_due`]);
 /// the carried losses and Canadian net tax owing; the year's income figures,
-/// gains, sales, payouts and pay cleared; and the next month the open tax
+/// gains, sales, payouts and pay cleared; the next tax year's price level
+/// `level`, the level at its first month; and the next month the open tax
 /// balances.
 pub fn close<A: Assessor>(
     st: &mut State,
@@ -716,6 +715,8 @@ pub fn close<A: Assessor>(
     fx: u64,
     estate_marks: Option<[i64; 2]>,
 ) -> Result<Closed, Fault> {
+    let next_level = level;
+    let level = st.tallies.level;
     let assessed = a.assess(false, &*st, &st.tallies.gains, level, fx);
     let withheld = withheld_toward(&st.annual)?;
     let owed = nominal(
@@ -761,6 +762,7 @@ pub fn close<A: Assessor>(
     clear(&mut st.tallies.gains, &mut st.tallies.rows);
     st.tallies.payouts = [[0; 2]; 2];
     st.pay.total = [[0; 2]; 2];
+    st.tallies.level = next_level;
     st.who.tax_month = month + 1;
     Ok(Closed {
         liability: owed,

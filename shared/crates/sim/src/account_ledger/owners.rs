@@ -9,7 +9,7 @@ use super::{
 use crate::{realization::Inheritance, runner::Death};
 use books::ledger::{self, Annual, Pay};
 use books::postings::RATE;
-use books::year::{Banks, Gains, Payouts, carry_us, deflate, real_us, to_cad, whole};
+use books::year::{Banks, Gains, Payouts, carry_us, deflate, deflate_u, real_us, to_cad, whole};
 use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Deserialize;
@@ -210,12 +210,30 @@ pub(super) struct Income<'a> {
     pub gains: Gains,
     pub payouts: Payouts,
     pub banks: Banks,
-    /// Each owner's Canadian net tax owing for the year before, real cents.
+    /// Each owner's Canadian net tax owing for the year before, nominal
+    /// cents.
     pub owing: [u64; 2],
+    /// The year's price level, which deflates every nominal amount, once.
     pub level: u64,
     pub fx: u64,
     pub pay: &'a Pay,
     pub annual: &'a Annual,
+}
+
+/// The year's pay and income figures, nominal cents, as real cents at the
+/// year's price `level`, each amount deflated once.
+pub(super) fn real_income(pay: &Pay, annual: &Annual, level: u64) -> (Pay, Annual) {
+    let real = |cents: u64| deflate_u(cents, level).expect("the year's amounts fit");
+    (
+        Pay {
+            total: pay.total.map(|row| row.map(real)),
+        },
+        Annual {
+            benefits: annual.benefits.map(|row| row.map(real)),
+            leave: annual.leave.map(|row| row.map(real)),
+            withheld: annual.withheld.map(|row| row.map(real)),
+        },
+    )
 }
 
 impl Filers {
@@ -299,21 +317,22 @@ impl Filers {
         let fits = "the year's amounts fit";
         let real = |nominal: i64| exact(deflate(nominal, x.level).expect(fits));
         let loss = |nominal: u64| u128::from(real_us(nominal, x.level).expect(fits));
+        let (pay, annual) = real_income(x.pay, x.annual, x.level);
         let mut filers = [account::Filer::default(); 2];
         for (p, &(id, _, _)) in people.iter().enumerate() {
             let i = self.index(id);
             let [us_short, us_long, canada_gain] = x.gains[i].map(real);
             let [short_loss, long_loss, canada_loss] = x.banks[i].map(loss);
             let payouts = x.payouts[i].map(|fine| {
-                let usd = whole(fine);
+                let usd = whole(deflate_u(fine, x.level).expect(fits));
                 (exact(usd), exact(to_cad(usd, x.fx).expect(fits)))
             });
-            let [parental_ei, qualifying_top_up] = x.annual.leave[i].map(exact);
+            let [parental_ei, qualifying_top_up] = annual.leave[i].map(exact);
             filers[p] = account::Filer {
                 parental_ei,
                 qualifying_top_up,
-                retirement: retirement(x.annual, i),
-                wages: (exact(x.pay.total[i][0]), exact(x.pay.total[i][1])),
+                retirement: retirement(&annual, i),
+                wages: (exact(pay.total[i][0]), exact(pay.total[i][1])),
                 dividends: payouts[0],
                 interest: payouts[1],
                 us_short,
@@ -324,8 +343,8 @@ impl Filers {
                     us_long: long_loss,
                     canada: canada_loss,
                 },
-                canada_withheld: real(x.annual.withheld[i][books::paying::CANADA] as i64),
-                canada_owing_before: u128::from(x.owing[i]),
+                canada_withheld: exact(annual.withheld[i][books::paying::CANADA]),
+                canada_owing_before: u128::from(real_us(x.owing[i], x.level).expect(fits)),
             };
         }
         // Joint filers are in household order. After the death year only
@@ -351,7 +370,8 @@ impl Filers {
             .zip(assessed.canada_owing)
         {
             if died.is_none() {
-                owing[self.index(id)] = u64::try_from(canada_owing).expect(fits);
+                owing[self.index(id)] =
+                    carry_us(u64::try_from(canada_owing).expect(fits), x.level).expect(fits);
                 let out = |c: u128| u64::try_from(c).expect(fits);
                 banks[self.index(id)] = [
                     carry_us(out(carry.us_short), x.level).expect(fits),

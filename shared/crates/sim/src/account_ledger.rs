@@ -693,6 +693,7 @@ impl Ledger {
                     payouts: [[0; 2]; 2],
                     banks,
                     canada_owing: [0; 2],
+                    level: rate_of(1.),
                 },
                 who: Who {
                     tax_month: 0,
@@ -862,7 +863,7 @@ impl Ledger {
             .map(|owner| owner.map(|c| c as f64 / 100.))
     }
 
-    /// Set an owner's payouts so far this year, in real dollars.
+    /// Set an owner's payouts so far this year, in nominal dollars.
     #[cfg(test)]
     fn set_payouts(&mut self, owner: usize, dollars: [f64; 2]) {
         self.state.tallies.payouts[owner] = dollars.map(|d| to_cents(d) * year::FINE);
@@ -1031,33 +1032,21 @@ impl Ledger {
     }
 
     /// Apply one month of real total returns to stocks and bonds, pay out the
-    /// yields as cash. The taxable account's payouts are tallied in real cents:
-    /// stock and bond payouts at the level after the month's inflation, the
-    /// cash interest at the level before it.
+    /// yields as cash. The taxable account's payouts are tallied in nominal
+    /// cents.
     pub(crate) fn grow(&mut self, returns: [f64; 2]) {
         let inflation = self.monthly_inflation;
         let yields = [self.rules.stock_payout_yield, self.rules.bond_payout_yield];
         let rates = self.month_rates;
         let (lots, quote) = (self.lots(), self.quotes());
-        let before = self.level();
         for k in 0..2 {
             self.price[k] *= (1. + returns[k] - yields[k] / 12.) * inflation;
         }
         self.price_level *= inflation;
-        let (weights, after) = (self.weights(), self.level());
+        let weights = self.weights();
         let State { cash, tallies, .. } = &mut self.state;
-        ledger::grow(
-            cash,
-            tallies,
-            self.taxable,
-            lots,
-            quote,
-            &rates,
-            &weights,
-            before,
-            after,
-        )
-        .expect("a month's growth fits");
+        ledger::grow(cash, tallies, self.taxable, lots, quote, &rates, &weights)
+            .expect("a month's growth fits");
     }
 
     /// A year's taxable payouts at the balances the real dollars `taxable`
@@ -1074,10 +1063,11 @@ impl Ledger {
 
     /// The tax on `gains` above the year's payouts and wage, both countries'
     /// returns assessed by the proved engine with
-    /// the credits between them, and the losses carried forward. The gains and
-    /// the losses are cents of the price `level` (over `RATE`; real cents at
-    /// `RATE`), the payouts real fine units, and `fx` is the exchange rate over
-    /// `RATE`.
+    /// the credits between them, and the losses carried forward. The gains,
+    /// the losses, the payouts (fine units), the pay, the income figures and
+    /// the Canadian net tax owing are cents of the price `level` (over
+    /// `RATE`; real cents at `RATE`), each deflated by it once, and `fx` is
+    /// the exchange rate over `RATE`.
     #[allow(clippy::too_many_arguments)]
     fn assess(
         &self,
@@ -1124,7 +1114,7 @@ impl Ledger {
             self.state.tallies.canada_owing,
             &self.state.pay,
             &self.state.annual,
-            self.level(),
+            self.state.tallies.level,
             fx,
         );
         bill.gains as f64 / 100.
@@ -1132,7 +1122,7 @@ impl Ledger {
 
     /// The year's sales as the engine's rows, in real US cents.
     fn realized_rows(&self, fx: u64) -> SaleRows {
-        let level = self.level();
+        let level = self.state.tallies.level;
         self.state.tallies.rows.each_ref().map(|lots| {
             lots.iter()
                 .map(|&row| {
@@ -1190,6 +1180,15 @@ impl Ledger {
         let banks = self.state.tallies.banks.map(|losses| {
             losses.map(|c| year::spread_real(c, years as u64, self.level()).expect("a loss fits"))
         });
+        // The year's figures so far, at its price level, as the real cents of
+        // the view.
+        let level = self.state.tallies.level;
+        let (pay, annual) = owners::real_income(&self.state.pay, &self.state.annual, level);
+        let owing = self
+            .state
+            .tallies
+            .canada_owing
+            .map(|c| year::real_us(c, level).expect("the year's amounts fit"));
         let bill = self
             .assess(
                 Assessment::Current(month),
@@ -1197,9 +1196,9 @@ impl Ledger {
                 &sales,
                 &payouts,
                 &banks,
-                self.state.tallies.canada_owing,
-                &self.state.pay,
-                &self.state.annual,
+                owing,
+                &pay,
+                &annual,
                 RATE as u64,
                 fx,
             )
@@ -1234,7 +1233,9 @@ impl Ledger {
         // The estate is what is available less what is pending before the
         // year's tax joins it.
         let (available, pending) = (self.available(), self.pending());
-        let price_level = self.level();
+        // The close follows the month's growth, so today's level is the next
+        // tax year's, at its first month.
+        let next_level = self.level();
         // The engine reads the state it is given, not the ledger's.
         let mut state = std::mem::take(&mut self.state);
         let closed = ledger::close(
@@ -1245,7 +1246,7 @@ impl Ledger {
                 rows: &rows,
             },
             month,
-            price_level,
+            next_level,
             fx,
             marks,
         )
@@ -1741,6 +1742,26 @@ mod tests {
         let instalments = l.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
         assert!((before - l.total() - bill - instalments - 40.).abs() < 1e-6);
         assert_eq!(l.pending(), 0.);
+    }
+
+    #[test]
+    fn a_tax_year_is_deflated_by_the_level_at_its_first_month() {
+        let mut inflating = rules();
+        inflating.inflation = 0.12;
+        let mut o = opening(vec![lot(Asset::Stock, 700_000., 0., 0.)]);
+        o.start = YearMonth::new(2030, 1).unwrap();
+        let mut l = household(&o, &inflating).unwrap();
+        assert_eq!(l.state.tallies.level, l.level());
+        for month in 0..12 {
+            l.pay(month, 0., 0., 0., 0.).unwrap();
+            l.grow([0.; 2]);
+        }
+        let first = l.state.tallies.level;
+        assert_eq!(first, rate_of(1.));
+        l.close_tax_year(11, 1., false);
+        // The next year opens at the level after December's inflation.
+        assert_eq!(l.state.tallies.level, l.level());
+        assert!(l.state.tallies.level > first);
     }
 
     #[test]

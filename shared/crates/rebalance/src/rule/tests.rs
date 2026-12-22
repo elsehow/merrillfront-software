@@ -3754,7 +3754,6 @@ fn the_net_of_a_gross_is_what_the_proved_withdrawal_leaves_and_gross_for_meets_i
             gross,
             &vec![false, true],
             rate,
-            postings::RATE as u64,
             &vec![None, Some(0)],
             books::paying::US,
         )

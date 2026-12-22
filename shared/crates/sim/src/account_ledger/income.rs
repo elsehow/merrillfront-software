@@ -5,7 +5,6 @@ use super::{
     owners::{Filers, exact},
     rate_of,
 };
-use crate::portfolio_state::proved::to_cents;
 use books::ledger::{self, Annual, Facts};
 use serde::Deserialize;
 use tax::engine::account::Retirement;
@@ -142,15 +141,16 @@ impl Ledger {
                 p.valid()
                     && (f.died.is_none_or(|(id, _)| id != f.ids[i]) || p == IncomeTax::default())
             );
-            let nominal = |w: Wages| [w.usd, w.cad].map(|real| self.nominal(real).max(0) as u64);
+            let nominal = |real: f64| self.nominal(real).max(0) as u64;
+            let both = |w: Wages| [w.usd, w.cad].map(nominal);
             facts[i] = Facts {
-                withheld: [nominal(p.withheld.us), nominal(p.withheld.canada)],
-                parental_ei_cad: to_cents(p.parental_ei_cad),
-                top_up_cad: to_cents(p.qualifying_top_up_cad),
-                cpp_cad: to_cents(p.cpp_cad),
-                oas_cad: to_cents(p.oas_cad),
-                social_security_usd: to_cents(p.social_security_usd),
-                governmental_usd: to_cents(p.governmental_usd),
+                withheld: [both(p.withheld.us), both(p.withheld.canada)],
+                parental_ei_cad: nominal(p.parental_ei_cad),
+                top_up_cad: nominal(p.qualifying_top_up_cad),
+                cpp_cad: nominal(p.cpp_cad),
+                oas_cad: nominal(p.oas_cad),
+                social_security_usd: nominal(p.social_security_usd),
+                governmental_usd: nominal(p.governmental_usd),
             };
         }
         let credits = ledger::record_income(&mut self.state.annual, facts, fx)
