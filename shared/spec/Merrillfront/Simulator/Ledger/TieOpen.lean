@@ -14,10 +14,12 @@ opening.
 
 The ledger has no opening function of its own: its shell builds the opening state. So the opening is
 given as one definition, `OpeningIn`, in three parts: what the shell writes into the state (nothing
-billed, nothing overdue, every figure and tally of the year zero), how it converts the opening balances
+billed, nothing overdue, the year's figures and payout tallies as the opening states them of the months
+before it, which stand for the household's records of the year), how it converts the opening balances
 (each account's cash to the cent, each sheltered account's units of the two sleeves), and the scope of
-the opening household (it owes nothing, its records hold nothing dated in the opening tax year, and its
-register has nothing waiting). `opening_corr` gives `Corr` and `Covered` from it.
+the opening household (it owes nothing, and its register has nothing waiting). `opening_corr` gives
+`Corr` and `Covered` from it; an opening with nothing of its year before it meets the figures' part
+(`nothing_to_date`).
 
 The taxable lots (`LotsCorr`, the other half of `CorrAll`) are established for the real sleeves from the
 shell's opening of the lots (`LotsOpeningIn`, read by `Lots.opening_reads`), and kept by the sheltered
@@ -26,7 +28,8 @@ accounts' opening blocks, which the household's books acquire after them (`shelt
 `TieAny.opening_tied` takes from here.
 
 Not read at the opening, as `CorrAll` does not read them: the loss carryforwards the shell writes into the
-tallies' banks, the gain tallies, and the years the opening household holds as assessed.
+tallies' banks, the gain tallies and sale rows (those of the months before the opening as stated), and
+the years the opening household holds as assessed.
 -/
 
 @[expose] public section
@@ -94,13 +97,14 @@ theorem withheldFigure_other_years [DecidableEq P] (read : Withheld J P → ℕ)
 /-! ## 2. The opening -/
 
 /-- **The opening on the two sides, and that they correspond**: the ledger's opening state `s`, as its
-shell builds it, and the specification's opening household `h`, in the tax year `year` of the opening.
+shell builds it, and the specification's opening household `h`, in the tax year `year` of the opening,
+`person i` being the ledger's owner `i` and `R` the readings of the household's records.
 
 What the shell writes into the state:
 * `no_bill`, `no_overdue`: nothing is billed and nothing is overdue.
-* `no_pay`, `no_leave`, `no_benefits`, `no_withheld`: every pay, leave and benefit figure of the year is
-  zero, and nothing is withheld toward either country.
-* `no_payouts`: every payout tally is zero.
+* `figures`, `payouts`: the year's pay, leave, benefit and withholding figures and its payout tallies, as
+  the opening states them of the months before it (the shell's `YearToDate`), are the household's
+  records of the year as `R` reads them (`FigureCorr`, `PayoutCorr`).
 
 How the shell converts the opening balances:
 * `accounts`: the ledger has exactly the household's accounts.
@@ -110,25 +114,19 @@ How the shell converts the opening balances:
 
 The scope of the opening household:
 * `nothing_owed`: it carries no unpaid tax.
-* `no_payment`, `no_withholding`: none of its payments and nothing withheld from it is dated in the
-  opening tax year; records of earlier years are free.
 * `no_acquisitions`, `no_losses`: its register has no acquisition and no loss waiting to be matched. -/
 structure OpeningIn [DecidableEq P] [DecidableEq Sec] (M : Spec J P Sec W N L) (year : TaxYear)
-    (s : MState M S) (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
+    (s : MState M S) (h : Household J P (Fin N) Sec W Status Item Carry) (person : Fin 2 → P)
+    (R : Readings J P (Fin N) Item) : Prop where
   no_bill : s.g.cash.bill = 0#i64
   no_overdue : s.g.cash.overdue = 0#u64
-  no_pay : s.g.pay.total = Array.repeat 2#usize (Array.repeat 2#usize 0#u64)
-  no_leave : s.g.annual.leave = Array.repeat 2#usize (Array.repeat 2#usize 0#u64)
-  no_benefits : s.g.annual.benefits = Array.repeat 2#usize (Array.repeat 4#usize 0#u64)
-  no_withheld : s.g.annual.withheld = Array.repeat 2#usize (Array.repeat 2#usize 0#u64)
-  no_payouts : s.g.tallies.payouts = Array.repeat 2#usize (Array.repeat 2#usize 0#u64)
+  figures : FigureCorr person year R s.g.pay s.g.annual h
+  payouts : PayoutCorr person year R s.g.tallies h
   accounts : s.g.cash.accounts.val.length = N
   cash : ∀ a : Fin N, h.books.holdings.cash a = cashOf s.g.cash.accounts.val a.val
   units : ∀ a : Fin N, a ≠ M.taxable → ∀ k : Fin 2,
     ledgerUnits s.g.cash a.val k.val = blockShares h a (M.held a k)
   nothing_owed : h.owed = 0
-  no_payment : ∀ x ∈ h.paid, x.date.taxYear ≠ year
-  no_withholding : ∀ w ∈ h.withheld, w.date.taxYear ≠ year
   no_acquisitions : ∀ j, h.register.acquisitions j = []
   no_losses : ∀ j, h.register.losses j = []
 
@@ -137,26 +135,41 @@ no fresh dues and nothing carried unpaid, in the opening tax year, whoever the t
 however the readings read the records; and the ledger covers the household. -/
 theorem opening_corr [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
     (year : TaxYear) (s : MState M S) (h : Household J P (Fin N) Sec W Status Item Carry)
-    (hin : OpeningIn M year s h) (person : Fin 2 → P) (R : Readings J P (Fin N) Item) :
+    {person : Fin 2 → P} {R : Readings J P (Fin N) Item} (hin : OpeningIn M year s h person R) :
     Tie.Corr M person year R s h [] s.g.owing ∧ Covered h := by
-  refine ⟨⟨⟨hin.accounts, hin.cash, hin.units, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩, ?_⟩,
+  refine ⟨⟨⟨hin.accounts, hin.cash, hin.units, ?_, ?_⟩, hin.figures, hin.payouts, rfl⟩,
     ⟨hin.no_acquisitions, hin.no_losses⟩⟩
   · rw [hin.no_bill, hin.nothing_owed]
     rfl
   · rw [hin.no_overdue, hin.nothing_owed]
     rfl
+
+/-- **An opening with nothing of its year before it**: if every figure and payout tally of the year is
+zero, and none of the household's payments and nothing withheld from it is dated in the opening year,
+the figures stand for its records, whoever the owners are and however the readings read them. -/
+theorem nothing_to_date [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (year : TaxYear)
+    (pay : books.ledger.Pay) (annual : books.ledger.Annual) (tallies : books.ledger.Tallies) (h : Household J P (Fin N) Sec W Status Item Carry)
+    (person : Fin 2 → P) (R : Readings J P (Fin N) Item)
+    (no_pay : pay.total = Array.repeat 2#usize (Array.repeat 2#usize 0#u64))
+    (no_leave : annual.leave = Array.repeat 2#usize (Array.repeat 2#usize 0#u64))
+    (no_benefits : annual.benefits = Array.repeat 2#usize (Array.repeat 4#usize 0#u64))
+    (no_withheld : annual.withheld = Array.repeat 2#usize (Array.repeat 2#usize 0#u64))
+    (no_payouts : tallies.payouts = Array.repeat 2#usize (Array.repeat 2#usize 0#u64))
+    (no_payment : ∀ x ∈ h.paid, x.date.taxYear ≠ year)
+    (no_withholding : ∀ w ∈ h.withheld, w.date.taxYear ≠ year) :
+    FigureCorr person year R pay annual h ∧ PayoutCorr person year R tallies h := by
+  refine ⟨⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩⟩
   · intro i k
-    rw [hin.no_pay, zero_two, paidFigure_other_years _ _ _ _ hin.no_payment]
+    rw [no_pay, zero_two, paidFigure_other_years _ _ _ _ no_payment]
   · intro i k
-    rw [hin.no_leave, zero_two, paidFigure_other_years _ _ _ _ hin.no_payment]
+    rw [no_leave, zero_two, paidFigure_other_years _ _ _ _ no_payment]
   · intro i k
-    rw [hin.no_benefits, zero_four, paidFigure_other_years _ _ _ _ hin.no_payment,
-      drawnFigure_other_years _ _ _ _ hin.no_payment]
+    rw [no_benefits, zero_four, paidFigure_other_years _ _ _ _ no_payment,
+      drawnFigure_other_years _ _ _ _ no_payment]
   · intro i k
-    rw [hin.no_withheld, zero_two, withheldFigure_other_years _ _ _ _ hin.no_withholding]
+    rw [no_withheld, zero_two, withheldFigure_other_years _ _ _ _ no_withholding]
   · intro i k
-    rw [hin.no_payouts, zero_two, receivedFigure_other_years _ _ _ _ hin.no_payment]
-  · rfl
+    rw [no_payouts, zero_two, receivedFigure_other_years _ _ _ _ no_payment]
 
 /-! ## 3. The lots at the opening -/
 
@@ -257,12 +270,12 @@ theorem opening_corrAll [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : 
     (h : Household J P (Fin N) Sec W Status Item Carry) (lots0 : Lots.Inheriting)
     (units : Array (Array U64 2#usize) 3#usize) (os : List Lots.OpenLot) (title : ℕ → Ownership P)
     (xs : List (Lots.ShelterLot J Sec N))
-    (hin : OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) year s h)
-    (lin : LotsOpeningIn Rl pool lots0 units os title xs s h) (person : Fin 2 → P)
-    (R : Readings J P (Fin N) Item) :
+    {person : Fin 2 → P} {R : Readings J P (Fin N) Item}
+    (hin : OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) year s h person R)
+    (lin : LotsOpeningIn Rl pool lots0 units os title xs s h) :
     CorrAll (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) person year R s h [] s.g.owing ∧
       Covered h := by
-  obtain ⟨corr, cov⟩ := opening_corr year s h hin person R
+  obtain ⟨corr, cov⟩ := opening_corr year s h hin
   obtain ⟨-, b', k, hrun, rep⟩ := Lots.opening_reads Rl pool lots0 units lin.shell lin.purchase
     (Books.opening h.books.holdings.wrapper h.books.holdings.holding h.books.holdings.cash h.books.pools)
     lin.us_lot lin.ca_pool rfl title lin.titled os lin.holdings lin.days lin.pools s.lots lin.received

@@ -78,10 +78,10 @@ input or a reading of it, not a fact the ledger proves:
   stated, is the law's of the year before, which February assesses at the stated figures (`indexed`); the
   household filed the year before's return, so the stated US base is §6654(d)(1)(B)(ii)'s prior-year part,
   a 12-month year with a return filed; it pays Canada by the prior-year option capped by its estimate,
-  never the CRA's no-calculation option, which would base March and June on the second year before; and
-  the opening year's income, withholding, payouts and sales before the opening are not stated, so the
-  opening year's close assesses only the months from the opening, and what was paid toward the year
-  before the opening is credited against that;
+  never the CRA's no-calculation option, which would base March and June on the second year before; the
+  opening year's figures before the opening are the household's records of those months
+  (`TieOpen.OpeningIn.figures`, `payouts`), and its gains and sales to date, which no correspondence
+  reads, are what the year's close assesses under the same assumption about its law (`indexed`);
 * the month's tax is one net amount: its fresh dues, balances and refunds with what was carried, one
   bill, a net refund received whole in the account the action names (`Action.refundTo`), the taxable
   account here (`IncomeIn.refund_into`);
@@ -1032,11 +1032,12 @@ theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum 
     (h : Household J P (Fin N) Sec W Status Item Carry) (lots0 : Lots.Inheriting)
     (units : Array (Array U64 2#usize) 3#usize) (os : List Lots.OpenLot) (title : ℕ → Ownership P)
     (xs : List (Lots.ShelterLot J Sec N))
-    (now : Month) (opening : TieOpen.OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) now.taxYear s h)
+    (now : Month)
+    (opening : TieOpen.OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) now.taxYear s h person R)
     (lin : TieOpen.LotsOpeningIn Rl pool lots0 units os title xs s h) (p : books.ledger.Position)
     (tax : TieDues.OpeningIn R.country now h p s.g.owing) (n : ℕ) :
     Tied I Rl pool AI C person R plans identical assess n now s h := by
-  obtain ⟨corr, cov⟩ := TieOpen.opening_corrAll Rl pool now.taxYear s h lots0 units os title xs opening lin person R
+  obtain ⟨corr, cov⟩ := TieOpen.opening_corrAll Rl pool now.taxYear s h lots0 units os title xs opening lin
   have dc := TieDues.opening R.country tax
   exact tied I Rl pool AI C person R plans identical assess hj n now s h
     ⟨corr, dc, cov.clear identical, tax.dated⟩

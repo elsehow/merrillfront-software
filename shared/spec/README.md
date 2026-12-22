@@ -238,8 +238,9 @@ to choose the next caller to check.
     in Canada, every payout a qualified distribution: so both laws shelter
     it and neither taxes its payouts.
     Every opening states the household's tax position for the year before,
-    which the ledger opens by a proved rule in any month. Still owed: the
-    opening year's own figures before the opening, and other life events.
+    which the ledger opens by a proved rule in any month, and the opening
+    year's own figures before the opening, which stand for the household's
+    records of those months. Still owed: other life events.
     See ["How production compares"](Merrillfront/Simulator/README.md#how-production-compares).
 
 ### Returns and decisions

@@ -193,16 +193,17 @@ noncomputable def stateG (cash roth level day : U64) : MState spec Unit where
   rep := (spec.rep_cash _ _ _).mpr (gain_reads cash.val roth.val day).2
   shell := ()
 
-/-- **The opening, cash and figures** (`TieOpen.OpeningIn`), in any tax year. -/
-theorem gain_cash (cash roth level day : U64) (year : TaxYear) :
-    TieOpen.OpeningIn spec year (stateG cash roth level day) (houseG cash.val roth.val) where
+/-- **The opening, cash and figures** (`TieOpen.OpeningIn`), in any tax year, nothing of it before the
+opening (`TieOpen.nothing_to_date`), whoever the owners are and however the readings read the records. -/
+theorem gain_cash (cash roth level day : U64) (year : TaxYear) {person : Fin 2 → Person}
+    {R : Readings Country Person (Fin 2) Item} :
+    TieOpen.OpeningIn spec year (stateG cash roth level day) (houseG cash.val roth.val) person R where
   no_bill := rfl
   no_overdue := rfl
-  no_pay := rfl
-  no_leave := rfl
-  no_benefits := rfl
-  no_withheld := rfl
-  no_payouts := rfl
+  figures := (TieOpen.nothing_to_date year (stateG cash roth level day).g.pay (stateG cash roth level day).g.annual (stateG cash roth level day).g.tallies _ person R rfl rfl rfl
+    rfl rfl (by simp [houseG, house]) (by simp [houseG, house])).1
+  payouts := (TieOpen.nothing_to_date year (stateG cash roth level day).g.pay (stateG cash roth level day).g.annual (stateG cash roth level day).g.tallies _ person R rfl rfl rfl
+    rfl rfl (by simp [houseG, house]) (by simp [houseG, house])).2
   accounts := by simp [stateG, ghostG]
   cash a := by
     show (gainBooks cash.val roth.val).holdings.cash a = _
@@ -216,8 +217,6 @@ theorem gain_cash (cash roth level day : U64) (year : TaxYear) :
     rw [(gain_fields _ _).2.2.2.2.1]
     fin_cases k <;> simp [stateG, ghostG, ledgerUnits, account, Array.repeat]
   nothing_owed := rfl
-  no_payment := by simp [houseG, house]
-  no_withholding := by simp [houseG, house]
   no_acquisitions _ := rfl
   no_losses _ := rfl
 

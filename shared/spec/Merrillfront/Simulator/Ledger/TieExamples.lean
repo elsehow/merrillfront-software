@@ -443,16 +443,17 @@ noncomputable def state (cash rrsp level day : U64) : MState spec Unit where
   rep := (spec.rep_cash _ _ _).mpr (opening_reads cash.val rrsp.val day).2
   shell := ()
 
-/-- **The opening, cash and figures** (`TieOpen.OpeningIn`), in any tax year. -/
-theorem opening_cash (cash rrsp level day : U64) (year : TaxYear) :
-    TieOpen.OpeningIn spec year (state cash rrsp level day) (house cash.val rrsp.val) where
+/-- **The opening, cash and figures** (`TieOpen.OpeningIn`), in any tax year, nothing of it before the
+opening (`TieOpen.nothing_to_date`), whoever the owners are and however the readings read the records. -/
+theorem opening_cash (cash rrsp level day : U64) (year : TaxYear) {person : Fin 2 → Person}
+    {R : Readings Country Person (Fin 2) Item} :
+    TieOpen.OpeningIn spec year (state cash rrsp level day) (house cash.val rrsp.val) person R where
   no_bill := rfl
   no_overdue := rfl
-  no_pay := rfl
-  no_leave := rfl
-  no_benefits := rfl
-  no_withheld := rfl
-  no_payouts := rfl
+  figures := (TieOpen.nothing_to_date year (state cash rrsp level day).g.pay (state cash rrsp level day).g.annual (state cash rrsp level day).g.tallies _ person R rfl rfl rfl
+    rfl rfl (by simp [house]) (by simp [house])).1
+  payouts := (TieOpen.nothing_to_date year (state cash rrsp level day).g.pay (state cash rrsp level day).g.annual (state cash rrsp level day).g.tallies _ person R rfl rfl rfl
+    rfl rfl (by simp [house]) (by simp [house])).2
   accounts := by simp [state, ghost]
   cash a := by
     show (openBooks cash.val rrsp.val).holdings.cash a = _
@@ -467,8 +468,6 @@ theorem opening_cash (cash rrsp level day : U64) (year : TaxYear) :
     rw [hl]
     fin_cases k <;> simp [state, ghost, ledgerUnits, rrspAccount, hs, hn, rrspUnits]
   nothing_owed := rfl
-  no_payment := by simp [house]
-  no_withholding := by simp [house]
   no_acquisitions _ := rfl
   no_losses _ := rfl
 
@@ -2048,7 +2047,7 @@ theorem feb_dues : TieDues.DuesCorr zeroReadings.country feb (house 300_00 0) fe
 lots, the tax owing as `feb_dues` says. -/
 theorem feb_inv : Inv reading pool person zeroReadings identical feb febState (house 300_00 0) := by
   obtain ⟨⟨⟨cc, fc, pc, -⟩, lc⟩, cov⟩ := TieOpen.opening_corrAll reading pool feb.taxYear mayState (house 300_00 0)
-    (lotsAt 0#u64) units [] title [rrspLot] (opening_cash _ _ _ _ _) (opening_lots _ _ _ _) person zeroReadings
+    (lotsAt 0#u64) units [] title [rrspLot] (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
   exact ⟨⟨⟨cc, fc, pc, rfl⟩, lc⟩, feb_dues, cov.clear identical, by simp [TieDues.Dated, house]⟩
 
 /-- Nothing falls due in February: no instalment's day is in it, and 2028's balance falls due later, in April. -/
