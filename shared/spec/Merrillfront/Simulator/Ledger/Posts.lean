@@ -249,6 +249,31 @@ theorem refund_posted {M : Spec J P Sec W N L} {b b1 : Books J P (Fin N) Sec W} 
     · subst hj; simp [hc1, hb, hcashOf]
     · simp [hc1, hj, hb, hcashOf]
 
+omit [DecidableEq J] in
+/-- The books after a sale credited to the account's cash agree with the ledger after it. -/
+theorem credit_ties {M : Spec J P Sec W N L} {b b1 : Books J P (Fin N) Sec W}
+    {accounts accounts1 acc2 : alloc.vec.Vec books.postings.Account} {lots1 : L} {a : Usize}
+    {hN : a.val < N} {d : ℕ} {a2 : books.postings.Account} {v1 : U64}
+    (hI : M.LInv lots1) (hrep : M.Rep lots1 b1)
+    (hb : b.holdings.cash = fun j => cashOf accounts.val j.val)
+    (hc1 : b1.holdings.cash = Function.update b.holdings.cash ⟨a.val, hN⟩
+      (b.holdings.cash ⟨a.val, hN⟩ + d))
+    (hcashOf : ∀ j, cashOf accounts1.val j = cashOf accounts.val j)
+    (ha1 : a.val < accounts1.val.length) (hx : accounts1.val[a.val]? = some a2)
+    (hv1 : v1.val = a2.cash.val + d)
+    (hset : acc2.val = accounts1.val.set a.val { a2 with cash := v1 }) :
+    Ties M b1 acc2 lots1 := by
+  refine ⟨hI, hrep, ?_⟩
+  · funext j
+    rw [hset, cashOf_set _ _ _ ha1]
+    by_cases hj : j.val = a.val
+    · have : j = ⟨a.val, hN⟩ := Fin.ext hj
+      subst this
+      have hcx : cashOf accounts.val a.val = a2.cash.val := by rw [← hcashOf]; simp [cashOf, hx]
+      simp [hc1, hb, hv1, hcx]
+    · have : j ≠ ⟨a.val, hN⟩ := fun e => hj (by simp [e])
+      simp [hc1, hj, this, hb, hcashOf]
+
 /-- A sale that paid `d` cents, credited to the account's cash in the ledger. -/
 theorem credit_posted {M : Spec J P Sec W N L} {b b1 : Books J P (Fin N) Sec W} {e k}
     {accounts accounts1 acc2 : alloc.vec.Vec books.postings.Account} {lots1 : L} {a : Usize}
@@ -262,17 +287,8 @@ theorem credit_posted {M : Spec J P Sec W N L} {b b1 : Books J P (Fin N) Sec W} 
     (ha1 : a.val < accounts1.val.length) (hx : accounts1.val[a.val]? = some a2)
     (hv1 : v1.val = a2.cash.val + d)
     (hset : acc2.val = accounts1.val.set a.val { a2 with cash := v1 }) :
-    Posted M b accounts acc2 lots1 := by
-  refine ⟨e, b1, k, hrun, ⟨hI, hrep, ?_⟩, by rw [hset]; simp [hlen]⟩
-  · funext j
-    rw [hset, cashOf_set _ _ _ ha1]
-    by_cases hj : j.val = a.val
-    · have : j = ⟨a.val, hN⟩ := Fin.ext hj
-      subst this
-      have hcx : cashOf accounts.val a.val = a2.cash.val := by rw [← hcashOf]; simp [cashOf, hx]
-      simp [hc1, hb, hv1, hcx]
-    · have : j ≠ ⟨a.val, hN⟩ := fun e => hj (by simp [e])
-      simp [hc1, hj, this, hb, hcashOf]
+    Posted M b accounts acc2 lots1 :=
+  ⟨e, b1, k, hrun, credit_ties hI hrep hb hc1 hcashOf ha1 hx hv1 hset, by rw [hset]; simp [hlen]⟩
 
 section Trade
 

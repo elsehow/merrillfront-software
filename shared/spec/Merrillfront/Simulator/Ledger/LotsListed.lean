@@ -1394,6 +1394,9 @@ theorem execute_real {T : Type} {TI : books.lots.Terms T} {terms : T}
       (∀ ex, p.1 = .Ok ex →
         Execute.ExecuteOk
           inheritingUnits taxable cash.accounts lots quote order p.2.1.accounts p.2.2.2 ex) ∧
+      (∀ ex, p.1 = .Ok ex → Execute.ZeroPlan order →
+        Execute.Runs (inheritingSpec (W := W) (Z := Z) R pool) cash.accounts lots quote order p.2.1.accounts
+          p.2.2.2 ex) ∧
       (¬ Execute.OrderFits taxable cash.accounts order →
         p.1 = .Err .Range ∧ p.2.1 = cash ∧ p.2.2.2 = lots) ⦄ :=
   Execute.execute_spec (inheritingListedJournal hlong R pool) cash who lots taxable month quote order hI
