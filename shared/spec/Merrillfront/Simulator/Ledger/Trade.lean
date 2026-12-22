@@ -12,7 +12,8 @@ negative entries first, each joining the account's cash, then the purchases of t
 entries, each spending the planned cents or the cash there is. The steps are written below on the
 state `MS` of `Sleeves.lean` (cash and units of each account, `pay` the cents each account's sleeve
 sales paid), with one more reading: in a trade `tk j` is the pair of cents account `j` spent on
-purchases of stocks and of bonds.
+purchases of stocks and of bonds. `trade_returns` says when the trades return: each account's row of
+the plan fits (`RowFits`).
 -/
 
 @[expose] public section
@@ -1321,5 +1322,164 @@ theorem spec_eq {α : Type} {m : Result α} {p : α → Prop} (h : m ⦃ p ⦄) 
   obtain ⟨v, hv, hp⟩ := spec_ok_val h
   rw [hv]
   exact (WP.spec_ok _).mpr ⟨hp, rfl⟩
+
+/-! ## When the trades return
+
+The plan's trades return, with no fault, when each account's row fits: its sales are priced, its cash
+with what they pay fits, that cash covers its purchases, and each purchase buys a unit that fits. The
+condition is enough, not needed: a purchase the cash covers in part may also return. -/
+
+/-- **One account's row of the plan fits**, at the quotes `q`, for the account's `cash` and `units`:
+there are the cents `p s` each sleeve's sale pays (nothing for a sleeve the row does not sell), such
+that each sale is priced (`saleV`: the units that raise its cents, and their worth, fit), the cash with
+what the sales pay fits `u64`, the cash with what the sales pay covers what the row buys, and each
+purchase buys at least one unit and the sleeve's units after fit `u64`. -/
+def RowFits (q : ℕ → ℕ) (row : ℕ → ℤ) (cash : ℕ) (units : ℕ → ℕ) : Prop :=
+  ∃ p : ℕ → ℕ, (∀ s, s < 2 →
+      (row s < 0 → ∃ n, saleV (units s) (-(row s)).toNat (q s) = some (n, p s)) ∧ (0 ≤ row s → p s = 0) ∧
+      (0 < row s → ∃ u, unitsForV (row s).toNat (q s) = some u ∧ 0 < u ∧ units s + u ≤ top)) ∧
+    cash + (p 0 + p 1) ≤ top ∧ (row 0).toNat + (row 1).toNat ≤ cash + (p 0 + p 1)
+
+/-- A sale step whose sale is priced and whose cash with its pay fits returns: the account's cash more by
+the pay, every other sleeve as it was; a row that does not sell the sleeve leaves everything. -/
+theorem saleStep_fits {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a s p : ℕ} {m : MS}
+    (hs : pl a s < 0 → ∃ n, saleV (m.units a s) (-(pl a s)).toNat (q s) = some (n, p))
+    (hz : 0 ≤ pl a s → p = 0) (hfit : m.cash a + p ≤ top) :
+    ∃ m1, saleStep q pl a s m = (m1, none) ∧ m1.cash a = m.cash a + p ∧
+      (∀ j, j ≠ a → m1.cash j = m.cash j) ∧ (∀ j t, (j ≠ a ∨ t ≠ s) → m1.units j t = m.units j t) ∧
+      (0 ≤ pl a s → m1 = m) := by
+  unfold saleStep
+  by_cases hl : pl a s < 0
+  · obtain ⟨n, hn⟩ := hs hl
+    simp only [saleV, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at hn
+    obtain ⟨n', hsold, p', hw, rfl, rfl⟩ := hn
+    have hsell : sellM q a s (-(pl a s)).toNat m =
+        ((m.setUnits a s (m.units a s - n')).addPay a s p', some p') := by
+      simp [sellM, hsold, hw]
+    have hsum : sumV (((m.setUnits a s (m.units a s - n')).addPay a s p').cash a) p' = some (m.cash a + p') := by
+      simp [sumV, hfit]
+    refine ⟨((m.setUnits a s (m.units a s - n')).addPay a s p').setCash a (m.cash a + p'), ?_, ?_, ?_, ?_,
+      fun h => absurd h (by omega)⟩
+    · simp only [hl, ↓reduceIte, hsell, hsum]
+    · simp [setCash_cash]
+    · intro j hj; simp [setCash_cash, hj]
+    · intro j t hjt
+      simp only [setCash_units, addPay_units, setUnits_units, show ¬(j = a ∧ t = s) by tauto, ↓reduceIte]
+  · have hp := hz (by omega)
+    subst hp
+    exact ⟨m, by simp [hl], by simp, fun _ _ => rfl, fun _ _ _ => rfl, fun _ => rfl⟩
+
+/-- A purchase step whose cents the cash covers and whose units fit returns: the account's cash less by
+the cents, every other sleeve as it was. -/
+theorem buyStep_fits {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a s : ℕ} {m m1 : MS} {g : Option books.postings.Fault}
+    (hb : 0 < pl a s → ∃ u, unitsForV (pl a s).toNat (q s) = some u ∧ 0 < u ∧ m.units a s + u ≤ top)
+    (hc : (pl a s).toNat ≤ m.cash a) (h : buyStepR q pl a s m m1 g) :
+    g = none ∧ m1.cash a = m.cash a - (pl a s).toNat ∧ (∀ j, j ≠ a → m1.cash j = m.cash j) ∧
+      (∀ j t, (j ≠ a ∨ t ≠ s) → m1.units j t = m.units j t) := by
+  unfold buyStepR at h
+  by_cases hl : 0 < pl a s
+  · simp only [hl, ↓reduceIte, min_eq_left hc] at h
+    obtain ⟨u, hu, hu0, hfit⟩ := hb hl
+    have hne : (pl a s).toNat ≠ 0 := by omega
+    rcases h with ⟨h0, -⟩ | ⟨-, hlt, -⟩ | ⟨-, -, h⟩
+    · exact absurd h0 hne
+    · omega
+    · rcases h with ⟨h1, -⟩ | ⟨h1, -⟩ | ⟨u', h1, -, h2, -⟩ | ⟨u', h1, -, -, rfl, rfl⟩
+      · rw [hu] at h1; cases h1
+      · rw [hu] at h1; cases h1; omega
+      · rw [hu] at h1; cases h1; omega
+      · refine ⟨rfl, by simp [bought_cash], fun j hj => by simp [bought_cash, hj], fun j t hjt => ?_⟩
+        simp only [bought_units, show ¬(j = a ∧ t = s) by tauto, ↓reduceIte]
+  · simp only [hl, ↓reduceIte] at h
+    obtain ⟨rfl, rfl⟩ := h
+    have : (pl a s).toNat = 0 := by omega
+    exact ⟨rfl, by omega, fun _ _ => rfl, fun _ _ _ => rfl⟩
+
+/-- **One account's trades return when its row fits** (`RowFits`). -/
+theorem tradeAcc_fits {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a : ℕ} {m m' : MS} {f : Option books.postings.Fault}
+    (hfit : RowFits q (pl a) (m.cash a) (m.units a)) (h : tradeAccR q pl a m m' f) : f = none := by
+  obtain ⟨p, hs, htop, hcov⟩ := hfit
+  obtain ⟨s0, z0, b0⟩ := hs 0 (by omega)
+  obtain ⟨s1, z1, b1⟩ := hs 1 (by omega)
+  obtain ⟨mA, eA, cA, -, uA, kA⟩ := saleStep_fits (q := q) (pl := pl) (a := a) (s := 0) (m := m) s0 z0 (by omega)
+  obtain ⟨mB, eB, cB, -, uB, kB⟩ := saleStep_fits (q := q) (pl := pl) (a := a) (s := 1) (m := mA)
+    (by rw [uA a 1 (Or.inr (by omega))]; exact s1) z1 (by omega)
+  have hsales : salesN q pl a 2 0 m = (mB, none) := by
+    simp only [salesN, show (0 : ℕ) < 2 from by omega, show (1 : ℕ) < 2 from by omega, ite_true, eA]
+    simp [eB]
+  unfold tradeAccR at h
+  rw [hsales] at h
+  simp only [purchN, show (0 : ℕ) < 2 from by omega, show (1 : ℕ) < 2 from by omega, ite_true] at h
+  obtain ⟨mC, g, hC, h⟩ := h
+  have u0 : mB.units a 0 = m.units a 0 ∨ pl a 0 ≤ 0 := by
+    by_cases hl : 0 < pl a 0
+    · left; rw [uB a 0 (Or.inr (by omega)), kA (by omega)]
+    · right; omega
+  have bb0 : 0 < pl a 0 → ∃ u, unitsForV (pl a 0).toNat (q 0) = some u ∧ 0 < u ∧ mB.units a 0 + u ≤ top := by
+    intro hl
+    rcases u0 with e | e
+    · rw [e]; exact b0 hl
+    · exact absurd hl (not_lt.mpr e)
+  have cc0 : (pl a 0).toNat ≤ mB.cash a := by
+    rw [cB, cA, Nat.add_assoc]; exact le_trans (Nat.le_add_right _ _) hcov
+  obtain ⟨rfl, cC, -, uC⟩ := buyStep_fits bb0 cc0 hC
+  dsimp only at h
+  obtain ⟨mD, g', hD, h⟩ := h
+  have u1 : mC.units a 1 = m.units a 1 ∨ pl a 1 ≤ 0 := by
+    by_cases hl : 0 < pl a 1
+    · left; rw [uC a 1 (Or.inr (by omega)), kB (by omega), uA a 1 (Or.inr (by omega))]
+    · right; omega
+  have bb1 : 0 < pl a 1 → ∃ u, unitsForV (pl a 1).toNat (q 1) = some u ∧ 0 < u ∧ mC.units a 1 + u ≤ top := by
+    intro hl
+    rcases u1 with e | e
+    · rw [e]; exact b1 hl
+    · exact absurd hl (not_lt.mpr e)
+  have cc1 : (pl a 1).toNat ≤ mC.cash a := by
+    rw [cC]; exact Nat.le_sub_of_add_le (by rw [Nat.add_comm, cB, cA, Nat.add_assoc]; exact hcov)
+  obtain ⟨rfl, -, -, -⟩ := buyStep_fits bb1 cc1 hD
+  dsimp only at h
+  exact h.2
+
+/-- **The accounts' trades return when each account's row fits.** -/
+theorem tradeFrom_fits {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} (n : ℕ) :
+    ∀ (a : ℕ) (m m' : MS) (f : Option books.postings.Fault),
+      (∀ j, a ≤ j → j < a + n → RowFits q (pl j) (m.cash j) (m.units j)) →
+      tradeFrom q pl n a m m' f → f = none := by
+  induction n with
+  | zero => intro a m m' f _ h; exact h.2
+  | succ n ih =>
+    intro a m m' f hfit h
+    obtain ⟨m1, g, hacc, h⟩ := h
+    obtain rfl := tradeAcc_fits (hfit a le_rfl (by omega)) hacc
+    obtain ⟨p0, p1, c0, c1, eC, -, -, -, eU, -⟩ := tradeAcc_eff hacc
+    refine ih (a + 1) m1 m' f (fun j hj hjn => ?_) h
+    have hne : j ≠ a := by omega
+    have e1 : m1.cash j = m.cash j := by rw [eC j]; simp only [hne, ↓reduceIte]
+    rw [e1, eU j hne]
+    exact hfit j (by omega) (by omega)
+
+/-- **Each account's row of the plan fits** (`RowFits`), at the plan's quotes, for the account's cash and
+units. -/
+def TradeFits (accounts : alloc.vec.Vec books.postings.Account) (quote : Array U64 2#usize)
+    (plan : alloc.vec.Vec (Array I64 2#usize)) : Prop :=
+  ∀ j, j < plan.val.length →
+    RowFits (quoteAt quote) (planAt plan j) (cashAt accounts.val j) (unitsOf accounts.val j)
+
+/-- **`trade` returns when the plan fits** (`TradeFits`), and does as `trade_laws` says. -/
+theorem trade_returns (accounts : alloc.vec.Vec books.postings.Account)
+    (quote : Array U64 2#usize) (plan : alloc.vec.Vec (Array I64 2#usize))
+    (hle : plan.val.length ≤ accounts.val.length) (hfit : TradeFits accounts quote plan) :
+    books.postings.trade accounts quote plan ⦃ p => p.1 = .Ok () ∧ TradeOk accounts quote plan p.2 ⦄ := by
+  obtain ⟨v, hv, m1, f, hm, hr, -, -⟩ := spec_ok_val (trade_spec accounts quote plan (quoteAt quote)
+    (planAt plan) (mStart accounts.val) (fun s _ => rfl) (fun a s _ _ => rfl) hle (mStart_accRep accounts.val))
+  obtain ⟨v', hv', hT⟩ := spec_ok_val (trade_laws accounts quote plan hle)
+  rw [hv] at hv'
+  obtain rfl := Result.ok_injective hv'
+  rw [hv]
+  have hfit' : ∀ j, 0 ≤ j → j < 0 + plan.val.length → RowFits (quoteAt quote) (planAt plan j)
+      ((mStart accounts.val).cash j) ((mStart accounts.val).units j) := fun j _ hj => hfit j (by omega)
+  have hf : f = none := tradeFrom_fits plan.val.length 0 _ m1 f hfit' hm
+  subst hf
+  exact (WP.spec_ok _).mpr ⟨hr, hT hr⟩
 
 end Merrillfront.Simulator.Ledger
