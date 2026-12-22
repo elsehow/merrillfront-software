@@ -20,8 +20,8 @@ what the specification's month demands (`Laws.dues`).
 * Section 2: the law's dues of one country and one year, and how they add up (`dues_sum`).
 * Section 3: **a country's dues in the month, ledger against law** (`country_tie`), and so the month's
   (`fall_due_dues`); as what `fall_due` returns (`fall_due_posted`).
-* Section 4: **the tax owing after the month's dues** stands for the household's tax in the next month,
-  in a month before December: one that is not February and assesses nothing (`DuesCorr.posted`), and
+* Section 4: **the tax owing after the month's dues** stands for the household's tax at the month's end
+  (`TieDues.DuesAt`): in a month that is not February and assesses nothing (`DuesCorr.posted`), and
   February, which assesses the year before (`DuesCorr.assessing`), under the forecast's assumption about
   its law (`IndexedLaw.TodaysLawIndexed`); the specification's month among them (`step_posted`).
 -/
@@ -874,8 +874,8 @@ theorem onAccount_dues_later [FinEnum J] (M : Month) (law : Laws J P W Status Ra
   have h2 : M.taxYear ≠ Y := fun e => by rw [e] at hY; omega
   simp [h1, h2]
 
-/-- **The tax owing after the month's dues stands for the household's tax in the next month**, in a month
-before December that assesses nothing (the year before's assessments are the household's after as
+/-- **The tax owing after the month's dues stands for the household's tax at the month's end**
+(`TieDues.DuesAt`), in a month that assesses nothing (the year before's assessments are the household's after as
 before, and the month is not February, when the ledger assesses): `fall_due`'s steps (`CountryStep`), from
 an owing that stands for the household `h`, leave one that stands for a household `h'` with the same
 assessments that was demanded on account what `h` was and what the month's dues demanded on account
@@ -1121,8 +1121,8 @@ theorem DuesCorr.assessing [FinEnum J] (country : Fin 2 → J) (M : Month)
     rw [hdemL j Y' hY', l2]
 
 /-- **The correspondence carries over a month with fresh dues** to the household the specification's
-month gives, in a month before December, February's assessing the year before: `fall_due`'s steps leave a
-tax owing that stands for it. Taken as for `DuesCorr.posted`, the withholding the ledger reads being the
+month gives, at the month's end, February's assessing the year before: `fall_due`'s steps leave a tax
+owing that stands for it. Taken as for `DuesCorr.posted`, the withholding the ledger reads being the
 household's after the month, and nothing of the month's withheld toward the year before; the law
 assessing in February only (`hassess`); and, in February, as for `DuesCorr.assessing`, of the
 assessment the month makes. -/

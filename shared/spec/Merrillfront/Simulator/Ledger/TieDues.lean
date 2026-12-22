@@ -77,6 +77,221 @@ theorem step_assessed (hassess : Laws.assessing month before = false) :
 
 end Step
 
+/-! ## 1a. What the specification's month dates -/
+
+section Dating
+
+/-- **The household's records are dated no later than the tax year `Y`**: every payment and every amount
+withheld. -/
+def Dated (Y : TaxYear) (h : Household J P (Fin N) Sec W Status Item Carry) : Prop :=
+  (∀ p ∈ h.paid, p.date.taxYear.year ≤ Y.year) ∧ ∀ w ∈ h.withheld, w.date.taxYear.year ≤ Y.year
+
+/-- **What withdrawals withhold is dated on their day.** -/
+theorem withdraw_dated (price : Sec → ℕ) (date : Date) :
+    ∀ (ws : List (Withdrawal J (Fin N))) (g : Household J P (Fin N) Sec W Status Item Carry),
+      ∀ x ∈ (g.withdraw price date ws).2.2.2.1, x.date = date
+  | [], g => by simp [Household.withdraw]
+  | w :: rest, g => by
+    intro x hx
+    unfold Household.withdraw at hx
+    split at hx
+    · simp only [List.mem_append] at hx
+      rcases hx with hx | hx
+      · simp only [Withdrawal.withholdings, List.mem_flatMap, List.mem_map] at hx
+        obtain ⟨_, -, _, -, rfl⟩ := hx
+        rfl
+      · exact withdraw_dated price date rest _ x hx
+    · exact withdraw_dated price date rest g x hx
+
+omit [DecidableEq J] in
+/-- The payments a history's withdrawals make are dated on their day. -/
+theorem drawn_dated (g : Household J P (Fin N) Sec W Status Item Carry) (price : Sec → ℕ) (date : Date) :
+    ∀ (ops : List (Books.Op J P (Fin N) Sec)), ∀ x ∈ g.drawn (Item := Item) price date ops, x.date = date := by
+  intro ops x hx
+  simp only [Household.drawn, List.mem_flatMap] at hx
+  obtain ⟨op, -, hx⟩ := hx
+  cases op with
+  | withdraw account amount =>
+    simp only [List.mem_map] at hx
+    obtain ⟨_, -, rfl⟩ := hx
+    rfl
+  | _ => simp at hx
+
+/-- **What withdrawals pay is dated on their day.** -/
+theorem withdraw_paid_dated (price : Sec → ℕ) (date : Date) :
+    ∀ (ws : List (Withdrawal J (Fin N))) (g : Household J P (Fin N) Sec W Status Item Carry),
+      ∀ x ∈ (g.withdraw price date ws).2.2.1, x.date = date
+  | [], g => by simp [Household.withdraw]
+  | w :: rest, g => by
+    intro x hx
+    unfold Household.withdraw at hx
+    split at hx
+    · simp only [List.mem_append] at hx
+      rcases hx with hx | hx
+      · exact drawn_dated g price date _ x hx
+      · exact withdraw_paid_dated price date rest _ x hx
+    · exact withdraw_paid_dated price date rest g x hx
+
+/-- **What contributions pay is dated on their day.** -/
+theorem contribute_dated (date : Date) :
+    ∀ (cs : List (Contribution (Fin N))) (g : Household J P (Fin N) Sec W Status Item Carry),
+      ∀ x ∈ (g.contribute date cs).2.2.1, x.date = date
+  | [], g => by simp [Household.contribute]
+  | c :: rest, g => by
+    intro x hx
+    simp only [Household.contribute, List.mem_append, List.mem_map] at hx
+    rcases hx with ⟨_, -, rfl⟩ | hx
+    · rfl
+    · exact contribute_dated date rest _ x hx
+
+omit [DecidableEq J] in
+/-- **What is given in cash is dated on its day.** -/
+theorem cashGifts_dated (g : Household J P (Fin N) Sec W Status Item Carry) (date : Date) :
+    ∀ (e r : ℕ) (ops : List (Books.Op J P (Fin N) Sec)), ∀ x ∈ g.cashGifts (Item := Item) date e r ops, x.date = date
+  | _, _, [] => by simp [Household.cashGifts]
+  | e, r, op :: rest => by
+    intro x hx
+    cases op with
+    | withdraw account amount =>
+      simp only [Household.cashGifts, List.mem_append] at hx
+      rcases hx with hx | hx
+      · unfold Household.giftFrom at hx
+        split at hx
+        · simp at hx
+        · simp only [List.mem_map] at hx
+          obtain ⟨_, -, rfl⟩ := hx
+          rfl
+      · exact cashGifts_dated g date _ _ rest x hx
+    | _ => simp only [Household.cashGifts] at hx; exact cashGifts_dated g date _ _ rest x hx
+
+/-- **What is received is dated on the day of its pay or its payout**, and what is withheld from it on
+the day of its pay. -/
+theorem receive_dated [FinEnum (Fin N)] (g : Household J P (Fin N) Sec W Status Item Carry)
+    (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item)) (Y : TaxYear)
+    (hp : ∀ p ∈ pays, p.date.taxYear = Y) (hpo : ∀ x ∈ payouts, x.date.taxYear = Y) :
+    (∀ x ∈ (g.receive pays payouts).2.2.1, x.date.taxYear = Y) ∧
+      ∀ w ∈ (g.receive pays payouts).2.2.2, w.date.taxYear = Y := by
+  refine ⟨fun x hx => ?_, fun w hw => ?_⟩
+  · simp only [Household.receive, List.mem_append, List.mem_map, List.mem_flatMap] at hx
+    rcases hx with ⟨p, hpm, rfl⟩ | ⟨y, hy, hx⟩
+    · exact hp p hpm
+    · simp only [Household.earnings, List.mem_flatMap, List.mem_map] at hx
+      obtain ⟨_, -, _, -, rfl⟩ := hx
+      exact hpo y hy
+  · simp only [Household.receive, List.mem_flatMap, Pay.withholdings, List.mem_map] at hw
+    obtain ⟨p, hpm, _, -, rfl⟩ := hw
+    exact hp p hpm
+
+omit [DecidableEq P] [DecidableEq Sec] in
+theorem taxYear_of_toMonth {d : Date} {month : Month} (h : d.toMonth = month) : d.taxYear = month.taxYear := by
+  rw [← Date.taxYear_toMonth, h]
+
+/-- **A month's records are dated in its tax year**, when its pays and payouts are: what the month
+contributes and withdraws is dated on the action's date, made only when that is in the month; what is drawn
+and given, on the action's day of the month; what is received, on its pay's or payout's day. So a household
+whose records are dated no later than the month's tax year still is after the month. -/
+theorem step_dated [FinEnum J] [FinEnum P] {Rates : J → Type} {Election : Type}
+    (plans : Plans J W) (identical : J → Sec → Sec → Bool)
+    (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
+    (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
+    (o : Outside J P (Fin N) Sec W Status Rates Item)
+    (hp : ∀ p ∈ o.pays, p.date.taxYear = month.taxYear) (hpo : ∀ x ∈ o.payouts, x.date.taxYear = month.taxYear)
+    (d : Dated month.taxYear h) :
+    Dated month.taxYear (step plans identical assess month law before h a o).1 := by
+  let assessed := if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none
+  let known := Assessed.record month assessed h.assessed
+  let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
+  let order := h.funding plans a.funding
+  let traded := h.executeBasket law identical month o.quote o.permissions plans a o.counted
+  let basket := traded.getD (h, [])
+  let given := basket.1.contribute a.date (a.contributionsIn month)
+  let taken := given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
+  let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
+  let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
+  let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
+  let dues := Laws.dues month law before h.assessed known h.demanded withheld
+  let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
+    (h.owed + (dues.map (·.amount)).sum)
+  let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+    (h.plan.essentials month + a.flexible) a.spending
+  let received := spent.1.receive later.1 later.2
+  have hpaid : (step plans identical assess month law before h a o).1.paid = h.paid ++
+      (given.2.2.1 ++ taken.2.2.1 ++ income.2.2.1 ++
+        income.1.drawn (o.quote (a.day month)) (a.day month) first.2.1 ++
+        first.1.drawn (o.quote (a.day month)) (a.day month) spent.2.1 ++
+        first.1.cashGifts (a.day month) (h.plan.essentials month) (min a.charity a.flexible) spent.2.1 ++
+        received.2.2.1) := rfl
+  have hwith : (step plans identical assess month law before h a o).1.withheld = withheld := rfl
+  have hday : (a.day month).taxYear = month.taxYear := taxYear_of_toMonth (a.day_toMonth month).1
+  have hpE : ∀ p ∈ o.pays.filter (early ·.date), p.date.taxYear = month.taxYear :=
+    fun p hm => hp p (List.mem_filter.mp hm).1
+  have hpL : ∀ p ∈ later.1, p.date.taxYear = month.taxYear := fun p hm => hp p (List.mem_filter.mp hm).1
+  have hoE : ∀ x ∈ o.payouts.filter (early ·.date), x.date.taxYear = month.taxYear :=
+    fun x hm => hpo x (List.mem_filter.mp hm).1
+  have hoL : ∀ x ∈ later.2, x.date.taxYear = month.taxYear := fun x hm => hpo x (List.mem_filter.mp hm).1
+  have rI := receive_dated taken.1 _ _ month.taxYear hpE hoE
+  have rL := receive_dated spent.1 later.1 later.2 month.taxYear hpL hoL
+  have hact : ∀ x : Date, x = a.date →
+      (a.contributionsIn month ≠ [] ∨ a.withdrawals.filter (h.makes plans month a) ≠ []) →
+      x.taxYear = month.taxYear := by
+    intro x hx hne
+    rw [hx]
+    by_cases hd : a.date.toMonth = month
+    · exact taxYear_of_toMonth hd
+    · exfalso
+      rcases hne with hne | hne
+      · exact hne (by simp [Action.contributionsIn, hd])
+      · exact hne (List.filter_eq_nil_iff.mpr fun w _ => by simp [Household.makes, hd])
+  have hG : ∀ x ∈ given.2.2.1, x.date.taxYear = month.taxYear := by
+    intro x hx
+    refine hact x.date (contribute_dated a.date _ basket.1 x hx) (Or.inl fun e => ?_)
+    have : given.2.2.1 = [] := by
+      show (basket.1.contribute a.date (a.contributionsIn month)).2.2.1 = []
+      rw [e]; simp [Household.contribute]
+    rw [this] at hx; cases hx
+  have hT : ∀ x ∈ taken.2.2.1, x.date.taxYear = month.taxYear := by
+    intro x hx
+    refine hact x.date (withdraw_paid_dated _ a.date _ given.1 x hx) (Or.inr fun e => ?_)
+    have : taken.2.2.1 = [] := by
+      show (given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))).2.2.1 = []
+      rw [e]; simp [Household.withdraw]
+    rw [this] at hx; cases hx
+  have hTW : ∀ x ∈ taken.2.2.2.1, x.date.taxYear = month.taxYear := by
+    intro x hx
+    refine hact x.date (withdraw_dated _ a.date _ given.1 x hx) (Or.inr fun e => ?_)
+    have : taken.2.2.2.1 = [] := by
+      show (given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))).2.2.2.1 = []
+      rw [e]; simp [Household.withdraw]
+    rw [this] at hx; cases hx
+  refine ⟨fun p hm => ?_, fun w hm => ?_⟩
+  · rw [hpaid] at hm
+    rcases List.mem_append.mp hm with hm | hm
+    · exact d.1 p hm
+    · suffices e : p.date.taxYear = month.taxYear by rw [e]
+      simp only [List.mem_append] at hm
+      rcases hm with ((((((hm | hm) | hm) | hm) | hm) | hm) | hm)
+      · exact hG p hm
+      · exact hT p hm
+      · exact rI.1 p hm
+      · rw [drawn_dated _ _ _ _ p hm]; exact hday
+      · rw [drawn_dated _ _ _ _ p hm]; exact hday
+      · rw [cashGifts_dated _ _ _ _ _ p hm]; exact hday
+      · exact rL.1 p hm
+  · rw [hwith] at hm
+    rcases List.mem_append.mp hm with hm | hm
+    · exact d.2 w hm
+    · suffices e : w.date.taxYear = month.taxYear by rw [e]
+      simp only [List.mem_append] at hm
+      rcases hm with (hm | hm) | hm
+      · exact hTW w hm
+      · exact rI.2 w hm
+      · simp only [List.mem_flatMap, Pay.withholdings, List.mem_map] at hm
+        obtain ⟨p, hpm, _, -, rfl⟩ := hm
+        exact hpL p hpm
+
+end Dating
+
 /-! ## 2. The tax owing against the household's tax -/
 
 omit [DecidableEq P] [DecidableEq Sec] in
@@ -231,20 +446,22 @@ theorem DuesCorr.next {country : Fin 2 → J} {month : Month} {h h' : Household 
   opening, whose tax the ledger is not told;
 * `none_assessed`: the household has no assessed year;
 * `nothing_paid`: nothing was demanded on account of the opening year's tax or the year before's, or of
-  any later year's. -/
+  any later year's;
+* `dated`: the household's records are dated no later than the opening year. -/
 structure OpeningIn (now : Month) (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
   late : 3 ≤ calendar now
   none_assessed : ∀ j Y, h.assessed j Y = none
   nothing_paid : ∀ j, TaxDue.onAccount h.demanded j now.taxYear = 0 ∧
     TaxDue.onAccount h.demanded j now.taxYear.before = 0
   nothing_later : ∀ j Y, now.taxYear.year < Y.year → TaxDue.onAccount h.demanded j Y = 0
+  dated : Dated now.taxYear h
 
 /-- **At the opening the tax owing stands for the household's tax**: the ledger opens owing nothing of
 either year (`ledger::EMPTY_DUES`), and the household opens as `OpeningIn` says. -/
 theorem opening (country : Fin 2 → J) {month : Month} {h : Household J P (Fin N) Sec W Status Item Carry}
     (oin : OpeningIn month h) :
     DuesCorr country month h { before := books.ledger.EMPTY_DUES, this := books.ledger.EMPTY_DUES } := by
-  obtain ⟨late, none_assessed, nothing_paid, nothing_later⟩ := oin
+  obtain ⟨late, none_assessed, nothing_paid, nothing_later, -⟩ := oin
   have t : turned (calendar month) { before := books.ledger.EMPTY_DUES, this := books.ledger.EMPTY_DUES } =
       { before := books.ledger.EMPTY_DUES, this := books.ledger.EMPTY_DUES } := by
     unfold turned; have : calendar month ≠ 1 := by omega

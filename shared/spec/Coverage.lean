@@ -286,8 +286,9 @@ run_cmd do
   covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieDeathMonth.death_month
   covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieTradeMonth.drawing_month
   covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieTradeMonth.trading_month
-  covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieTradeMonth.drawing_month
-  covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieTradeMonth.trading_month
+  -- The close of each month but one with a death (`TieAny.close_month`), December's the year's.
+  covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieAny.close_month
+  covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieDeathMonth.death_month
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec

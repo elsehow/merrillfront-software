@@ -6,7 +6,7 @@ public import Merrillfront.Simulator.Ledger.TieDeathAll
 /-!
 # A month with a death, against the specification's `step`
 
-`TieMonth.quiet_month` ties a month with an empty order, no death and no close. Here the month has a
+`TieMonth.quiet_month` ties a month with an empty order and no death. Here the month has a
 death: the ledger's month (the book's `trade`, `settlement.settle`, `settlement.close`) runs its death
 phase in the close, after the growth, and the specification's `step` runs the life event after the
 receipts, before the settling. Otherwise the month is quiet as `quiet_month`'s is: the payment from cash
@@ -515,7 +515,7 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     have k := (step_taxKept plans identical assess month law before h a o).2
     rw [hw] at k
     rw [← List.append_cancel_left k]
-    exact toward_none _ _ _ _ hin.dated (TieFallDue.year_ne hY1)
+    exact toward_none _ _ _ _ (pays_withheld_year _ _ hin.pays_year) (TieFallDue.year_ne hY1)
   refine ⟨s2, s4, { s5 with shell := C.afterDeath s4 }, paid,
     trade_skipped I Lots.inheritingBI AI C s m lv target sp idle, hs, hclose, ⟨?_, ?_⟩, dc', ?_,
     hess.trans ess.symm, hflex.trans flex.symm, fee, hext⟩
@@ -577,7 +577,7 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
     knownIn_quiet assess month before h a (by rw [(TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1)]; simp only [decide_eq_false_iff_not]; exact c2)
   have kept : ∀ k : Fin 2, Withheld.toward (h.withheld ++ o.pays.flatMap Pay.withholdings) (R.country k)
       month.taxYear.before = Withheld.toward h.withheld (R.country k) month.taxYear.before := fun k => by
-    rw [TieDues.toward_append, toward_none _ _ _ _ hin.dated hne, Nat.add_zero]
+    rw [TieDues.toward_append, toward_none _ _ _ _ (pays_withheld_year _ _ hin.pays_year) hne, Nat.add_zero]
   obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, -, -, -, -, -, -, corr3⟩ :=
     income_phases I BI AI C { s with shell := C.afterOrder s } m lv sp person year R h (freshDues assess month law before h a o)
       corr o.pays []

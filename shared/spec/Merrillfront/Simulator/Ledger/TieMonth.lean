@@ -8,10 +8,11 @@ public import Merrillfront.Simulator.Step.Spec
 /-!
 # One quiet month of the ledger against the specification's `step`
 
-A quiet month is one whose order is empty (the rule is not asked, or refuses), with no death and not
-the tax year's close. Here the ledger's whole month, as the driver runs it on the model book (the
-book's `trade`, then `settlement.settle`, then `settlement.close`: the order `Scheduled.phases` fixes),
-is set against the whole of the specification's `step`. The payment from cash may draw on any
+A quiet month is one whose order is empty (the rule is not asked, or refuses), with no death. Here the
+ledger's month up to its close, as the driver runs it on the model book (the book's `trade`, then
+`settlement.settle`: the order `Scheduled.phases` fixes), is set against the whole of the specification's
+`step`; the close, the year's in December, is `TieAny.close_month`'s, from what the month is told of it
+(`CloseIn`). The payment from cash may draw on any
 account the order of payment lists that is not pretax, whether or not the month's income covers it.
 
 * Section 1: each part of `step` the ledger has no counterpart for does nothing in such a month: the
@@ -22,8 +23,8 @@ account the order of payment lists that is not pretax, whether or not the month'
 * Section 2: so `step` is the receipt of the pays, the first tax payment, the spending and the receipt
   of the payouts (`step_quiet_household`), and reports the spending paid and no fee
   (`step_quiet_spending`, `step_quiet_fee`).
-* Section 3: the driver's three phases on the model book, when the order is empty and no death or close
-  is due.
+* Section 3: the driver's phases on the model book, when the order is empty, and the close when no death
+  or close is due; what the close is told (`CloseIn`).
 * Section 4: what the month is told on the two sides (`MonthIn`, extending `SettleIn`, the clauses a
   month with a death shares), and the month (`quiet_month`).
 
@@ -31,10 +32,9 @@ account the order of payment lists that is not pretax, whether or not the month'
 its due day once the year is assessed) are what the ledger's `fall_due` demands, from a tax owing that
 stands for the household's tax (`TieDues.DuesCorr`, `TieFallDue.fall_due_posted`); the ledger adds them
 to its bill and pays them with what was carried, as the specification's step pays them, and the tax
-owing after stands for the household's tax in the next month (`TieFallDue.step_posted`). In February
+owing after stands for the household's tax at the month's end (`TieFallDue.step_posted`). In February
 both assess the year before (`knownIn`), the ledger from its close of the year, the specification under
-the year's law, taken to be today's law indexed (`SettleIn.indexed`). December, when the ledger closes
-the year, is not yet covered (`SettleIn.before_december`).
+the year's law, taken to be today's law indexed (`SettleIn.indexed`).
 -/
 
 @[expose] public section
@@ -394,6 +394,20 @@ theorem close_skipped [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spe
       Result.ok (receipt, s) := by
   simp [monthly.scheduled.settlement.close, modelBook, alive, open_]
 
+/-- **What the driver's close of a month is told**, at the state `s4` the settlement leaves, the month
+`m`, the level `closing` there, of the specification's month `month`:
+* `alive`: no death is passed;
+* `closes`: the ledger closes the tax year exactly in December;
+* `close_ok`: in December the year's close returns. -/
+structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L} (AI : books.ledger.Assessor A)
+    (C : Conv M S Level Spending Market Paid Receipt E A) (s4 : MState M S) (m : Usize) (closing : Level)
+    (month : Month) : Prop where
+  alive : C.death s4 m closing = Result.ok none
+  closes : C.closes s4 m = decide (month.index % 12 + 1 = 12)
+  close_ok : month.index % 12 + 1 = 12 → ∃ closed g', Ghost.close AI s4.g (C.assessor s4 m closing) m
+    (C.closeArgs s4 m closing false).level (C.closeArgs s4 m closing false).fx
+    (C.closeArgs s4 m closing false).marks = Result.ok (core.result.Result.Ok closed, g')
+
 /-! ## 4. The month -/
 
 /-- The records `step` keeps beside those the correspondence reads do not matter to it. -/
@@ -429,6 +443,14 @@ theorem toward_none [DecidableEq J] (X : List (Withheld J P)) (j : J) (Y Y' : Ta
     intro _ hY
     exact ne (hY.symm.trans this)
 
+/-- What a month's pays withhold is dated on their days. -/
+theorem pays_withheld_year (pays : List (Pay J P (Fin N) Item)) (Y : TaxYear)
+    (dated : ∀ p ∈ pays, p.date.taxYear = Y) : ∀ w ∈ pays.flatMap Pay.withholdings, w.date.taxYear = Y := by
+  intro w hw
+  simp only [List.mem_flatMap, Pay.withholdings, List.mem_map] at hw
+  obtain ⟨p, hp, _, -, rfl⟩ := hw
+  exact dated p hp
+
 /-- **What a month's settlement is told on the two sides, and that they correspond**: what `Outside`, the
 action and the laws must be for the ledger's month inputs, the order, the close and the life events
 aside. The ledger's side is the shell's conversions `C` at the state `s` the settlement starts from, the
@@ -436,16 +458,15 @@ month `m`, the level `lv`, the spending `sp` and the market `mk`; the specificat
 `month`, its laws, the action `a` and what comes from outside, `o`.
 
 The specification's month:
-* `year_two`, `before_december`: the month is of a year after the first two, and is not December (when
-  the ledger closes the year).
+* `year_two`: the month is of a year after the first two.
 * `calendar`: the shell's calendar month of it, at the state the income records leave, is its own.
 * `countries`, `paying`, `replacing`: the readings' two countries are the household's, each country's
   paying is the ledger's (`TieFallDue.PaysAs`), and its period around a sale in the year before is the
   encoded law's (`TieFallDue.replacingOf`), so that the law assesses the year before in February and in
   no other month, as the ledger does (`TieFallDue.assessing_february`).
-* `read_withheld`, `dated`: what the readings make of the two owners' withholding toward each country is
-  what the household withheld toward it, the month's pays' included, and the month's pays withhold toward
-  the month's tax year.
+* `read_withheld`, `pays_year`, `payouts_year`: what the readings make of the two owners' withholding
+  toward each country is what the household withheld toward it, the month's pays' included, and the
+  month's pays and payouts are dated in its tax year.
 * `dues_fit`, `bill_fits`, `on_account_fit`: the month's fresh dues (`freshDues`), with what was carried,
   fit `i64`, and what was demanded on account of each year, theirs included, fits `u64`.
 * `indexed`, `left_fits`: in February, the law of the year before is today's law indexed
@@ -477,7 +498,6 @@ structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
     (o : Outside J P (Fin N) Sec W Status Rates Item)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs) : Prop where
   year_two : 2 ≤ month.year
-  before_december : month.index % 12 + 1 ≠ 12
   calendar : ∀ s1 s2, (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
     (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → (C.calendar s2 m).val = month.index % 12 + 1
   countries : Function.Bijective R.country
@@ -488,7 +508,8 @@ structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
     withheldFigure (R.withheld k) year (person 0) (h.withheld ++ o.pays.flatMap Pay.withholdings) +
       withheldFigure (R.withheld k) year (person 1) (h.withheld ++ o.pays.flatMap Pay.withholdings) =
     Withheld.toward (h.withheld ++ o.pays.flatMap Pay.withholdings) (R.country k) month.taxYear
-  dated : ∀ w ∈ o.pays.flatMap Pay.withholdings, w.date.taxYear = month.taxYear
+  pays_year : ∀ p ∈ o.pays, p.date.taxYear = month.taxYear
+  payouts_year : ∀ x ∈ o.payouts, x.date.taxYear = month.taxYear
   dues_fit : -2 ^ 63 ≤ ((freshDues assess month law before h a o).map (·.amount)).sum ∧
     ((freshDues assess month law before h a o).map (·.amount)).sum < 2 ^ 63
   bill_fits : -2 ^ 63 ≤ (h.owed : ℤ) + ((freshDues assess month law before h a o).map (·.amount)).sum ∧
@@ -528,7 +549,8 @@ structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
 
 /-- **What a quiet month is told on the two sides, and that they correspond**: the settlement's inputs
 (`SettleIn`), and the month is quiet at the close (`closing` is the level there) and in its events:
-* `quiet_close`: at the state the settlement returns, no death is passed and the tax year does not close.
+* `closing`: at the state the settlement returns, the close is told as `CloseIn` says: no death, and the
+  year's close in December.
 * `no_events`: no life event comes from outside. -/
 structure MonthIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
     {M : Spec J P Sec W N L} (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
@@ -543,9 +565,9 @@ structure MonthIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] 
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs) : Prop
     extends SettleIn I BI AI C s m lv sp mk person year R plans assess month law before h a o
       u0 c0 u1 c1 f0 f1 fx pa where
-  quiet_close : ∀ (r : core.result.Result Receipt E) (s4 : MState M S),
+  closing : ∀ (r : core.result.Result Receipt E) (s4 : MState M S),
     monthly.scheduled.settlement.settle (modelBook I BI AI C) s m lv sp mk = Result.ok (r, s4) →
-    C.death s4 m closing = Result.ok none ∧ C.closes s4 m = false
+    CloseIn AI C s4 m closing month
   no_events : o.events = []
 
 /-- **The household after a quiet month withheld what the month's pays did.** -/
@@ -566,11 +588,11 @@ theorem quiet_withheld [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
 a household whose register is clear (`TieBasket.Clear`), whose bill is what the household carries unpaid
 (`Corr` with no fresh dues) and whose tax owing stands for the household's tax (`TieDues.DuesCorr`), an
 empty order (`idle`: the rule is not asked, or refuses) and month inputs that correspond at the state the
-book's `trade` leaves (`MonthIn`): the book's `trade`, the driver's settlement and close return in turn,
-the `trade` changing only the shell's record and the close leaving the book; the month's fresh dues are
-paid with what was carried; the state after stands for the household `step` gives, whose bill is again
-what it carries unpaid, and its tax owing for that household's tax in the next month; that household's
-register is still clear; the payment's essentials and flexible spending are what `step` reports of
+book's `trade` leaves (`MonthIn`): the book's `trade` and the driver's settlement return in turn,
+the `trade` changing only the shell's record; the month's fresh dues are paid with what was carried; the
+state after stands for the household `step` gives, whose bill is again what it carries unpaid, and its tax
+owing for that household's tax at the month's end; what the readings make of its withholding is what it
+withheld toward each country in the month's tax year; that household's register is still clear; the payment's essentials and flexible spending are what `step` reports of
 each, `step` charges no fee and nothing extra is paid. Whether or not the month's income covers the
 payment, on any accounts. -/
 theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
@@ -595,10 +617,14 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
         Result.ok (core.result.Result.Ok (), { s with shell := C.afterOrder s }) ∧
       monthly.scheduled.settlement.settle (modelBook I BI AI C) { s with shell := C.afterOrder s } m lv sp mk =
         Result.ok (core.result.Result.Ok (C.receipt s' (C.report s2 paid)), s') ∧
-      monthly.scheduled.settlement.close (modelBook I BI AI C) s' m closing false
-        (C.receipt s' (C.report s2 paid)) = Result.ok (C.receipt s' (C.report s2 paid), s') ∧
       Tie.Corr M person year R s' (Merrillfront.step plans identical assess month law before h a o).1 [] ow' ∧
-      TieDues.DuesCorr R.country (month + 1) (Merrillfront.step plans identical assess month law before h a o).1 ow' ∧
+      TieDues.DuesAt R.country (TieDues.calendar month + 1) month.taxYear
+        (Merrillfront.step plans identical assess month law before h a o).1 ow' ∧
+      (∀ k : Fin 2,
+        withheldFigure (R.withheld k) year (person 0) (Merrillfront.step plans identical assess month law before h a o).1.withheld +
+          withheldFigure (R.withheld k) year (person 1) (Merrillfront.step plans identical assess month law before h a o).1.withheld =
+        Withheld.toward (Merrillfront.step plans identical assess month law before h a o).1.withheld (R.country k)
+          month.taxYear) ∧
       TieBasket.Clear identical (Merrillfront.step plans identical assess month law before h a o).1.register ∧
       paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
       paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
@@ -610,7 +636,7 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     knownIn_quiet assess month before h a (by rw [(TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1)]; simp only [decide_eq_false_iff_not]; exact c2)
   have kept : ∀ k : Fin 2, Withheld.toward (h.withheld ++ o.pays.flatMap Pay.withholdings) (R.country k)
       month.taxYear.before = Withheld.toward h.withheld (R.country k) month.taxYear.before := fun k => by
-    rw [TieDues.toward_append, toward_none _ _ _ _ hin.dated hne, Nat.add_zero]
+    rw [TieDues.toward_append, toward_none _ _ _ _ (pays_withheld_year _ _ hin.pays_year) hne, Nat.add_zero]
   obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, hext, hess, hflex, -, hW0, ⟨v0, hf0⟩, corr3⟩ :=
     income_phases I BI AI C { s with shell := C.afterOrder s } m lv sp person year R h (freshDues assess month law before h a o)
       corr o.pays []
@@ -636,7 +662,6 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (hin.growth s1 s2 _ s3 h1 h2 h3)
   have hs := settle_runs I BI AI C { s with shell := C.afterOrder s } s1 s2 s3 s4 m lv sp mk
     (C.report s2 paid) h1 h2 h3 h4
-  obtain ⟨alive, open_⟩ := hin.quiet_close _ s4 hs
   have eq := step_quiet_household plans identical assess month law before h a o clear
     _ rfl hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
     hin.no_contributions hin.no_withdrawals hin.ordered hin.no_events hin.pays_early hin.payouts_late
@@ -656,16 +681,14 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     have k := (step_taxKept plans identical assess month law before h a o).2
     rw [hwith] at k
     exact (List.append_cancel_left k).symm
-  have dc' := TieDues.DuesAt.next hin.before_december <|
-    TieFallDue.step_posted plans identical assess month law before h a o R.country ow o1 o' w d0 d1
+  have dc' := TieFallDue.step_posted plans identical assess month law before h a o R.country ow o1 o' w d0 d1
     hin.year_two (TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1) dc s0 st1 hin.paying
     (fun k => by rw [hwith]; exact hwk k)
-    (fun k => by rw [hrw]; exact toward_none _ _ _ _ hin.dated hne)
+    (fun k => by rw [hrw]; exact toward_none _ _ _ _ (pays_withheld_year _ _ hin.pays_year) hne)
     (fun k => by rw [hdem]; exact hin.on_account_fit k)
     (fun c2 cl tax level hcl => hin.indexed c2 cl tax level (by rw [corr.2.2.2]; exact hcl)) hin.left_fits
-  refine ⟨s2, s4, paid, o', trade_skipped I BI AI C s m lv target sp idle, hs,
-    close_skipped I BI AI C s4 m closing _ alive open_, ?_, dc', ?_, hess.trans ess.symm, hflex.trans flex.symm,
-    fee, hext⟩
+  refine ⟨s2, s4, paid, o', trade_skipped I BI AI C s m lv target sp idle, hs, ?_, dc',
+    fun k => by rw [hwith]; exact hin.read_withheld k, ?_, hess.trans ess.symm, hflex.trans flex.symm, fee, hext⟩
   · rw [eq]
     exact corr_passengers person year R s4 _ _ _ _ corr4
   · refine clear_of_register clear ?_

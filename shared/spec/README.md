@@ -214,13 +214,12 @@ to choose the next caller to check.
     floating point. They are modules of the proved crate `books` and are
     translated in the build by `rust/extract.sh`. The ledger's month is tied
     to the specification's step
-    ([`TieAny.lean`](Merrillfront/Simulator/Ledger/TieAny.lean)) only in
-    months with no close, and with tax due or February's assessment only
-    in a month with no death (the year before's law taken as today's,
-    indexed): under the encoded laws such a month can be any but December,
-    one with a death May, July, August, October or November, and none a
-    run's last month. A whole year is not tied yet: the December close, tax
-    due in a month with a death, and the last month remain. Floating point
+    ([`TieAny.lean`](Merrillfront/Simulator/Ledger/TieAny.lean)) with tax
+    due, February's assessment and December's close only in a month with no
+    death (the year before's law taken as today's, indexed): under the
+    encoded laws such a month can be any month, one with a death May, July,
+    August, October or November, and none a run's last month. Tax due in a
+    month with a death, and the last month, remain. Floating point
     remains in the market figures and their conversion, the rebalance band and
     the real-dollar views callers read.
     The ledger has fractional share units where the spec has whole shares,
