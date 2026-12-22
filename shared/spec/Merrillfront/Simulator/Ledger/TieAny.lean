@@ -339,7 +339,7 @@ theorem close_month (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
     have e := Prod.mk.inj (Result.ok_injective hh)
     obtain ⟨hr0, hgg⟩ := e
     subst hr0
-    obtain ⟨tax, cl, hfrom, hwv, howing, hcash, -, hpo, hann, hpay⟩ :=
+    obtain ⟨tax, cl, -, hfrom, hwv, howing, hcash, -, hpo, hann, hpay⟩ :=
       IndexedLaw.close_records AI _ _ m _ _ _ closed st' hcl
     obtain ⟨s', hkeep⟩ := keep_returns s5 g' (C.afterClose s5 closed) (by rw [← hgg])
     have hs'g := (keep_spec hkeep).1
@@ -472,7 +472,7 @@ theorem close_last [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : boo
   obtain ⟨⟨r0, st'⟩, hcl, hh⟩ := bind_returned hg'
   obtain ⟨hr0, hgg⟩ := Prod.mk.inj (Result.ok_injective hh)
   subst hr0
-  obtain ⟨tax, cl, hfrom, hwv, howing, hcash, -, -, -, -⟩ :=
+  obtain ⟨tax, cl, -, hfrom, hwv, howing, hcash, -, -, -, -⟩ :=
     IndexedLaw.close_records AI _ _ m _ _ _ closed st' hcl
   have go : g'.owing = st'.owing := by rw [← hgg]
   have gc : g'.cash = st'.cash := by rw [← hgg]
