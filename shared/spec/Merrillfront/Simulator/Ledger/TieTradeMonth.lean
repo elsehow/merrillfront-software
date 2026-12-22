@@ -651,7 +651,9 @@ theorem ordered_month [FinEnum J] [FinEnum P]
   have c3 : Tie.Corr M person year R s3 hk [] ow := by rw [hs3]; exact c2.1
   obtain ⟨t1, t2, t3, paid, h1, h2, h3, -, hext, hess, hflex, -, corr3⟩ :=
     income_phases I BI AI C s3 m lv sp person year R hk [] c3
-      (fun s1 s2 h1 h2 => ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩) o.pays [] plans a.funding a.refundTo o.quote
+      o.pays [] 0#i64 ow (fun s1 s2 h1 h2 hw => Dues.fall_due_still_eq ow _ _
+        ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩ (by rw [hw]; rfl))
+      (by simp) (quiet_fits c3) plans a.funding a.refundTo o.quote
       (h.plan.essentials month) a.flexible (a.day month) (min a.charity a.flexible)
       u0 c0 u1 c1 f0 f1 fx pa hinc
   simp only [hfund] at hess hflex corr3

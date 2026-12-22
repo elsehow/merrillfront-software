@@ -10,11 +10,12 @@ public import Merrillfront.Simulator.Ledger.TiePayCash
 the specification's month. Here the same is said of the phases the month proof runs on the model state
 (`MState`, the model book of `Month.lean`), so that the statements speak of `Corr` itself:
 
-* `income_phases`: the model book's `record_wages`, `record_income` and `pay` (the payment from cash),
-  in that order, from a state that stands for the household `h` with the dues `dues` (`Corr`), return,
-  and the state after stands for the household after the specification's receipt, first tax payment
-  and spending (`TieIncome.afterPayment`), with the dues it carries, whether or not the income covers
-  the payment.
+* `income_phases`: the model book's `record_wages`, `record_income` and `pay` (the month's dues posted,
+  then the payment from cash), in that order, from a state that stands for the household `h` owing what
+  it carried (`Corr`), return, and the state after stands for the household after the specification's
+  receipt, first tax payment and spending (`TieIncome.afterPayment`), whether or not the income covers
+  the payment. The month's fresh dues `dues` are what the ledger's `fall_due` demands
+  (`TieFallDue.fall_due_posted` says when), none in a quiet month (`Dues.fall_due_still_eq`).
 * `grow_phase`: the model book's `grow`, from a state that stands for a household owing exactly its dues
   (the state a payment leaves), returns, and the state after stands for the household after the
   specification's receipt of the rest of the month (`TieGrow.afterGrowth`).
@@ -80,33 +81,34 @@ theorem record_income_state (I : books.postings.Lots L) (BI : books.ledger.Beque
   refine ⟨s1, ?_, hg, hl, hsh⟩
   simp [modelBook, hi, Ghost.recordIncome, hr, hk]
 
-/-- The model book's `pay`, in a month in which nothing of the tax owing falls due (`Dues.Still`), when
-the payment from cash returned what was spent: the report of it, and the shell takes it. The payment is
-made from the state as it was. -/
+/-- The model book's `pay`, when the month's dues are posted (`Ghost.postDues` returns `v`, the bill
+`bill` and the tax owing `o'`) and the payment from cash then returned what was spent: the report of it,
+and the shell takes it. The payment is made from the state the dues leave. -/
 theorem pay_state (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s : MState M S) (m : Usize) (sp : Spending) (hq : Dues.Still (C.calendar s m) s.g.owing)
-    (hw : (Closes.withheldV (rowsOf s.g.annual.withheld)).isSome) :
-    ∃ s1, s1.g = s.g ∧ s1.lots = s.lots ∧ s1.shell = s.shell ∧
+    (s : MState M S) (m : Usize) (sp : Spending) (v bill : I64) (o' : books.ledger.Owing)
+    (hd : Ghost.postDues s.g (C.calendar s m) =
+      Result.ok (.Ok v, { s.g with cash := { s.g.cash with bill := bill }, owing := o' })) :
+    ∃ s1, s1.g = { s.g with cash := { s.g.cash with bill := bill }, owing := o' } ∧ s1.lots = s.lots ∧ s1.shell = s.shell ∧
       ∀ s' paid, payCashPhase s1 (C.payArgs s m sp) = Result.ok (core.result.Result.Ok paid, s') →
         (modelBook I BI AI C).pay s m sp =
           Result.ok (core.result.Result.Ok (C.report s paid), { s' with shell := C.afterPay s paid }) := by
-  have hd := Dues.Ghost.postDues_still s.g (C.calendar s m) hq hw
-  obtain ⟨s1, hk, hg, hl, hsh⟩ := keep_state s s.g s.shell rfl
+  obtain ⟨s1, hk, hg, hl, hsh⟩ := keep_state s
+    { s.g with cash := { s.g.cash with bill := bill }, owing := o' } s.shell rfl
   refine ⟨s1, hg, hl, hsh, fun s' paid hp => ?_⟩
   simp [modelBook, hd, hk, hp]
 
-/-- Each country's withholding of the year fits `u64` when the two owners' toward it, added, do. -/
-theorem withheldV_some (w : Array (Array U64 2#usize) 2#usize)
+/-- **Each country's withholding of the year**, the two owners' toward it added, when they fit `u64`. -/
+theorem withheldV_eq (w : Array (Array U64 2#usize) 2#usize)
     (h : ∀ k : Fin 2, figureAt w 0 k.val + figureAt w 1 k.val ≤ top) :
-    (Closes.withheldV (rowsOf w)).isSome := by
+    Closes.withheldV (rowsOf w) =
+      some (figureAt w 0 0 + figureAt w 1 0, figureAt w 0 1 + figureAt w 1 1) := by
   have h0 := h 0
   have h1 := h 1
-  unfold figureAt at h0 h1
+  unfold figureAt at h0 h1 ⊢
   unfold Closes.withheldV
-  simp only [Fin.val_zero, Fin.val_one, List.getElem!_eq_getElem?_getD] at h0 h1
-  simp only [List.getElem!_eq_getElem?_getD]
-  exact Option.isSome_iff_exists.mpr ⟨_, ite_eq_left ⟨h0, h1⟩⟩
+  simp only [Fin.val_zero, Fin.val_one, List.getElem!_eq_getElem?_getD] at h0 h1 ⊢
+  exact ite_eq_left ⟨h0, h1⟩
 
 /-- The model book's `grow`, when the integer growth goes through: the cash and the tallies are the
 growth's, the pay and income figures and the real lots are as they were. -/
@@ -226,7 +228,8 @@ flexible spending `F`.
   received in (`refundTo`, as the action names it) is the taxable account, where the ledger banks it; the taxable
   account is in the funding order and among the receipt's sources, nothing extra is asked, the receipt
   deposits the ledger's income in the taxable account, the cash that can be spent fits 64 bits, and so
-  does the taxable account's cash with what a covering income leaves over.
+  does the taxable account's cash with what a covering income leaves over once the month's tax (what was
+  carried and the fresh `dues`) is paid.
 * `listed`, `plans_pretax`: the action's funding order is the ledger's order of payment, and the
   household's plans among its accounts are the ledger's pretax accounts. From them the two sides pay
   from the same accounts in the same order (`TiePayCash.payOrder_of_funding`).
@@ -261,8 +264,8 @@ structure IncomeIn (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
   received : ∀ j, (h.receive pays payouts).1.books.holdings.cash j =
     h.books.holdings.cash j + if j = M.taxable then a.income.val.toNat else 0
   cash_fits : cashIn s.g.cash.accounts.val a.order.val a.pretax.val ≤ top
-  covered_fits : s.g.cash.bill.val + ((spendE + spendF : ℕ) : ℤ) ≤ a.income.val →
-    (cashAt s.g.cash.accounts.val a.taxable.val : ℤ) + a.income.val - s.g.cash.bill.val -
+  covered_fits : (h.owed : ℤ) + (dues.map (·.amount)).sum + ((spendE + spendF : ℕ) : ℤ) ≤ a.income.val →
+    (cashAt s.g.cash.accounts.val a.taxable.val : ℤ) + a.income.val - (h.owed + (dues.map (·.amount)).sum) -
       ((spendE + spendF : ℕ) : ℤ) ≤ top
   listed : funding.accounts.map Fin.val = a.order.val.map (·.val)
   plans_pretax : ∀ j ∈ funding.accounts, h.isPlan plans j = a.pretax.val[j.val]!
@@ -320,21 +323,32 @@ structure GrowIn (C : Conv M S Level Spending Market Paid Receipt E A) (s : MSta
 /-! ## 4. The phases -/
 
 /-- **The model book's pay, income and payment phases against the specification's receipt, first tax
-payment and spending.** From a state that stands for the household `h` with the dues `dues`, and inputs
-that correspond (`IncomeIn`), `record_wages`, `record_income` and `pay` return in turn, the payment is
-reported, and the state after stands for the household after (`afterPayment`), which owes what the tax
-payment left unpaid. What was paid of the essentials and of the flexible spending is what
-the specification's `step` reports of each; nothing extra is paid. This holds whether or not the income
-covers the payment, on any accounts: the payment from cash touches neither the lots nor the sheltered
-units, nor the pretax accounts. -/
+payment and spending.** From a state that stands for the household `h`, owing what it carried (`Corr` with
+no fresh dues), and inputs that correspond (`IncomeIn`), `record_wages`, `record_income` and `pay` return
+in turn, the payment is reported, and the state after stands for the household after (`afterPayment`),
+which owes what the tax payment left unpaid. The month's fresh dues are `dues`: the ledger's `fall_due`,
+from the tax owing `ow`, on the year's figures with the month's income (each country's withholding being
+the two owners' figures added), demands `v`, their total, and leaves the tax owing `ow'`, which the state
+after holds; their total with what was carried fits `i64` (`bill_fits`). What was paid of the essentials
+and of the flexible spending is what the specification's `step` reports of each; nothing extra is paid.
+This holds whether or not the income covers the payment, on any accounts: the payment from cash touches
+neither the lots nor the sheltered units, nor the pretax accounts. -/
 theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (m : Usize) (lv : Level)
     (sp : Spending) (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
-    {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s h dues ow)
-    (still : ∀ s1 s2, (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
-      (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → Dues.Still (C.calendar s2 m) ow)
-    (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
+    {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s h [] ow)
+    (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item)) (v : I64) (ow' : books.ledger.Owing)
+    (due : ∀ s1 s2, (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
+      (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 →
+      Closes.withheldV (rowsOf s2.g.annual.withheld) =
+        some (withheldFigure (R.withheld 0) year (person 0) (h.withheld ++ pays.flatMap Pay.withholdings) +
+            withheldFigure (R.withheld 0) year (person 1) (h.withheld ++ pays.flatMap Pay.withholdings),
+          withheldFigure (R.withheld 1) year (person 0) (h.withheld ++ pays.flatMap Pay.withholdings) +
+            withheldFigure (R.withheld 1) year (person 1) (h.withheld ++ pays.flatMap Pay.withholdings)) →
+      books.ledger.fall_due ow s2.g.annual (C.calendar s2 m) = Result.ok (.Ok v, ow'))
+    (posted : v.val = (dues.map (·.amount)).sum)
+    (bill_fits : -2 ^ 63 ≤ (h.owed : ℤ) + (dues.map (·.amount)).sum ∧ (h.owed : ℤ) + (dues.map (·.amount)).sum < 2 ^ 63)
     (plans : Plans J W) (funding : FundingOrder (Fin N)) (refundTo : Fin N) (priced : Date → Sec → ℕ)
     (spendE spendF : ℕ) (day : Date) (gift : ℕ) (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64)
     (a : PayCashArgs)
@@ -354,9 +368,9 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
       paid.essential.val = min spendE (spendE + spendF - spent.2.2) ∧
       paid.flexible.val = spendE + spendF - spent.2.2 - min spendE (spendE + spendF - spent.2.2) ∧
       paid.unfunded.val = first.2.2.1.unpaid -
-        olderV s.g.cash.bill.val s.g.cash.overdue.val first.2.2.1.unpaid ∧
+        olderV (h.owed + (dues.map (·.amount)).sum) h.owed first.2.2.1.unpaid ∧
       Tie.Corr M person year R s3
-        (afterPayment h pays payouts specOrder refundTo priced dues spendE spendF day gift) [] ow := by
+        (afterPayment h pays payouts specOrder refundTo priced dues spendE spendF day gift) [] ow' := by
   intro specOrder inc sources first spent
   have into := hin.refund_into
   subst into
@@ -415,28 +429,43 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
   -- the month's dues, then the payment
   have hargs := hin.args s1 s2 hs1 hs2
   have eannual : s2.g.annual = annual' := by rw [hg2]
-  have toward : (Closes.withheldV (rowsOf s2.g.annual.withheld)).isSome := by
-    rw [eannual]
-    refine withheldV_some _ fun k => ?_
-    have h0 := hwa 0 k
-    have h1 := hwa 1 k
-    have g0 := hfig.withheld 0 k
-    have g1 := hfig.withheld 1 k
-    simp only [Fin.val_zero, Fin.val_one] at h0 h1 g0 g1
-    rw [h0, h1, g0, g1]
-    have t := hin.fits.toward k
-    rw [withheldFigure_append, withheldFigure_append] at t
-    simp only [wt]
-    omega
-  have still2 : Dues.Still (C.calendar s2 m) s2.g.owing := by
-    rw [hg2, hg1, hquiet]; exact still s1 s2 hs1 hs2
-  obtain ⟨sd, hgd, hld, -, hpayd⟩ := pay_state I BI AI C s2 m sp still2 toward
-  have ecash : sd.g.cash = s.g.cash := by rw [hgd, hg2, hg1]
+  have hW : ∀ i k : Fin 2, figureAt annual'.withheld i.val k.val =
+      withheldFigure (R.withheld k) year (person i) (h.withheld ++ pays.flatMap Pay.withholdings) :=
+    fun i k => by rw [hwa i k, hfig.withheld i k, withheldFigure_append]
+  have toward : Closes.withheldV (rowsOf s2.g.annual.withheld) =
+      some (withheldFigure (R.withheld 0) year (person 0) (h.withheld ++ pays.flatMap Pay.withholdings) +
+          withheldFigure (R.withheld 0) year (person 1) (h.withheld ++ pays.flatMap Pay.withholdings),
+        withheldFigure (R.withheld 1) year (person 0) (h.withheld ++ pays.flatMap Pay.withholdings) +
+          withheldFigure (R.withheld 1) year (person 1) (h.withheld ++ pays.flatMap Pay.withholdings)) := by
+    have e00 := hW 0 0
+    have e10 := hW 1 0
+    have e01 := hW 0 1
+    have e11 := hW 1 1
+    simp only [Fin.val_zero, Fin.val_one] at e00 e10 e01 e11
+    rw [eannual, withheldV_eq _ fun k => ?_, e00, e10, e01, e11]
+    have a0 := hW 0 k
+    have a1 := hW 1 k
+    simp only [Fin.val_zero, Fin.val_one] at a0 a1
+    rw [a0, a1]
+    exact hin.fits.toward k
+  have eowing : s2.g.owing = ow := by rw [hg2, hg1, hquiet]
+  obtain ⟨bill, hpd, hbv⟩ := Dues.Ghost.postDues_ok s2.g (C.calendar s2 m) v ow'
+    (by rw [eowing]; exact due s1 s2 hs1 hs2 toward)
+  obtain ⟨sd, hgd, hld, -, hpayd⟩ := pay_state I BI AI C s2 m sp v bill ow' hpd
+  have ecash : sd.g.cash = { s.g.cash with bill := bill } := by rw [hgd, hg2, hg1]
   have ewho : sd.g.who = s.g.who := by rw [hgd, hg2, hg1]
   have eannuald : sd.g.annual = annual' := by rw [hgd, hg2]
   have epay : sd.g.pay = pay' := by rw [hgd, hg2, hg1]
   have etal : sd.g.tallies = s.g.tallies := by rw [hgd, hg2, hg1]
   have elots : sd.lots = s.lots := hld.trans (hl2.trans hl1)
+  have hbill : bill.val = (h.owed : ℤ) + (dues.map (·.amount)).sum := by
+    have ec2 : s2.g.cash = s.g.cash := by rw [hg2, hg1]
+    rw [hbv, ec2, hcash.bill, posted]
+    unfold clampV lo hi
+    simp only [List.map_nil, List.sum_nil, add_zero]
+    omega
+  have hcashd : CashCorr M.taxable M.held { s.g.cash with bill := bill } h dues :=
+    ⟨hcash.accounts, hcash.cash, hcash.units, hbill, hcash.overdue⟩
   have pre2 : PayCashPre M sd a := by
     unfold PayCashPre
     rw [ecash]
@@ -445,14 +474,15 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
   obtain ⟨r, cash', who', s3, hpayeq, hphase, hc3, ha3, hp3, ht3, ho3, hl3, -⟩ := payCashPhase_state sd a pre2
   rw [ecash, ewho] at hpayeq
   have hlink := TiePayCash.payOrder_of_funding h plans funding a.order a.pretax hin.listed hin.plans_pretax
-  have hps := TiePayCash.pay_cash_slice M.taxable M.held s.g.cash s.g.who a.taxable a.month a.income
-    a.asked a.order a.pretax htl hord h dues hcash pays payouts specOrder spendE spendF
+  have hps := TiePayCash.pay_cash_slice M.taxable M.held { s.g.cash with bill := bill } s.g.who a.taxable
+    a.month a.income a.asked a.order a.pretax htl hord h dues hcashd pays payouts specOrder spendE spendF
     hin.taxable hin.ordered hin.asked hlink hin.source hin.income_nonneg hin.received
-    hin.cash_fits hin.covered_fits
+    hin.cash_fits (by rw [hbill]; exact hin.covered_fits)
   rw [hpayeq] at hps
   obtain ⟨paid, hp1, hext, hess, hflex, hunf, hcorr, -⟩ := (WP.spec_ok _).mp hps
   simp only at hp1 hcorr
   subst hp1
+  rw [hbill, hcash.overdue] at hunf
   refine ⟨s1, s2, { s3 with shell := C.afterPay s2 paid }, paid, hs1, hs2,
     hpayd s3 paid (by rw [hargs]; exact hphase), hl3.trans elots, hext, hess, hflex,
     hunf, ?_, ?_, ?_, ?_⟩
@@ -472,9 +502,21 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     rw [ht3, etal]
     exact payout_kept person year R s.g.tallies h pays payouts specOrder M.taxable priced dues spendE spendF day
       gift htal hin.quiet
-  · show s3.g.owing = ow
-    rw [ho3, hgd, hg2, hg1]
-    exact hquiet
+  · show s3.g.owing = ow'
+    rw [ho3, hgd]
+
+omit [DecidableEq J] in
+/-- **In a month with no fresh dues, what was carried fits `i64`**: it is the ledger's bill. -/
+theorem quiet_fits {s : MState M S} {person : Fin 2 → P} {year : TaxYear} {R : Readings J P (Fin N) Item}
+    {h : Household J P (Fin N) Sec W Status Item Carry} {ow : books.ledger.Owing}
+    (corr : Tie.Corr M person year R s h [] ow) :
+    -2 ^ 63 ≤ (h.owed : ℤ) + (([] : List (TaxDue J)).map (·.amount)).sum ∧
+      (h.owed : ℤ) + (([] : List (TaxDue J)).map (·.amount)).sum < 2 ^ 63 := by
+  have e := corr.1.bill
+  have b := s.g.cash.bill.hBounds
+  simp only [List.map_nil, List.sum_nil, add_zero] at e ⊢
+  rw [← e]
+  scalar_tac
 
 /-- **The model book's growth against the specification's receipt of the rest of the month.** From a
 state that stands for a household `g` owing exactly its dues (the state a payment leaves), and inputs

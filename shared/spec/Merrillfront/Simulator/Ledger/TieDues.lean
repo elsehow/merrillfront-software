@@ -128,16 +128,20 @@ theorem DuesCorr.still {country : Fin 2 → J} {month : Month} {h : Household J 
   rw [turned_away away] at s
   exact s ⟨ha, by unfold Away at away; omega⟩
 
-/-- The month after a month with no tax day is in the same tax year, and its place is one later. -/
-theorem away_next {month : Month} (away : Away month) :
+/-- Before December, the next month is the next in the calendar, of the same tax year. -/
+theorem next_month {month : Month} (c12 : calendar month ≠ 12) :
     calendar (month + 1) = calendar month + 1 ∧ (month + 1).taxYear = month.taxYear := by
-  unfold Away calendar at away
-  unfold calendar
+  unfold calendar at c12 ⊢
   have e : (month + 1).index = month.index + 1 := rfl
   refine ⟨by rw [e]; omega, ?_⟩
   simp only [Month.taxYear, Month.year, e]
   congr 1
   omega
+
+/-- The month after a month with no tax day is in the same tax year, and its place is one later. -/
+theorem away_next {month : Month} (away : Away month) :
+    calendar (month + 1) = calendar month + 1 ∧ (month + 1).taxYear = month.taxYear :=
+  next_month (by unfold Away at away; omega)
 
 /-- **The correspondence carries over a month with no tax day** to the household after it, if that keeps
 the assessments and what was demanded on account of each year, the ledger's tax owing being as it

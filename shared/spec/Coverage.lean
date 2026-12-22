@@ -229,7 +229,7 @@ run_cmd do
   covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.Dues.fall_due_spec
   covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.Dues.fall_due_still
   covers ``books.ledger.post_dues ``Merrillfront.Simulator.Ledger.Dues.post_dues_spec
-  covers ``books.ledger.post_dues ``Merrillfront.Simulator.Ledger.Dues.post_dues_still
+  covers ``books.ledger.post_dues ``Merrillfront.Simulator.Ledger.Dues.post_dues_ok
   -- The month's dues exactly: each country's instalments and balance, the total.
   covers ``books.paying.share_of ``Merrillfront.Simulator.Ledger.DuesFall.share_of_val
   covers ``books.paying.of ``Merrillfront.Simulator.Ledger.DuesFall.of_eq

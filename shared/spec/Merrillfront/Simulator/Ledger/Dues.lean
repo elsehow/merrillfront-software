@@ -7,7 +7,9 @@ public import Merrillfront.Simulator.Ledger.Closes
 
 `ledger.post_dues` and `ledger.settle_up` never fail: every sum they form fits `i128`. Each
 instalment is a share of a `u64` base, at most four of them to a country, so a country's fresh dues
-are at most a few times `2^64`; each balance is an `i64` less a `u64`.
+are at most a few times `2^64`; each balance is an `i64` less a `u64`. When `fall_due` gives the
+month's total, `post_dues` adds it to the bill, held to `i64` (`post_dues_ok`, `Ghost.postDues_ok`); in a
+month in which nothing falls due it gives nothing and changes nothing (`fall_due_still_eq`).
 -/
 
 @[expose] public section
@@ -408,29 +410,35 @@ theorem fall_due_still (owing : books.ledger.Owing) (annual : books.ledger.Annua
     rw [hn] at hw
     simp at hw
 
-/-- **The month's dues in a `Still` month**: nothing is posted, and the cash and the tax owing are as
-they were. -/
-theorem post_dues_still (cash : books.ledger.Cash) (owing : books.ledger.Owing)
-    (annual : books.ledger.Annual) (month : U32) (hq : Still month owing)
-    (hw : (Closes.withheldV (Figures.rowsOf annual.withheld)).isSome) :
+/-- **The month's dues posted**: when `fall_due` gives `v`, the bill grows by it, held to `i64`, the tax
+owing is what `fall_due` leaves, and nothing else of the cash changes. -/
+theorem post_dues_ok (cash : books.ledger.Cash) (owing : books.ledger.Owing)
+    (annual : books.ledger.Annual) (month : U32) (v : I64) (o1 : books.ledger.Owing)
+    (hf : books.ledger.fall_due owing annual month = Result.ok (.Ok v, o1)) :
     books.ledger.post_dues cash owing annual month ⦃ r =>
-      r.1 = .Ok 0#i64 ∧ r.2.1 = cash ∧ r.2.2 = owing ⦄ := by
+      r.1 = .Ok v ∧ r.2.2 = o1 ∧ r.2.1 = { cash with bill := r.2.1.bill } ∧
+        r.2.1.bill.val = clampV (cash.bill.val + v.val) ⦄ := by
   unfold books.ledger.post_dues
-  apply WP.spec_bind (fall_due_still owing annual month hq hw)
-  rintro ⟨r, o⟩ ⟨hr, ho⟩
-  simp only at hr ho
-  subst hr
-  have e := Year.i128_of_i64 0#i64
+  rw [hf]
+  have e := Year.i128_of_i64 v
   simp only [core.result.Result.Insts.CoreOpsTry.branch, lift, bind_ok]
   step*
-  · have : clampV (cash.bill.val + (0 : ℤ)) = cash.bill.val := by
-      unfold clampV lo hi
-      have := cash.bill.hBounds
-      scalar_tac
-    refine ⟨?_, ho⟩
-    cases cash
-    simp only [books.ledger.Cash.mk.injEq, and_true, true_and]
-    scalar_tac
+  rw [e]; scalar_tac
+
+/-- `fall_due` in a `Still` month, as an equation: nothing falls due and the tax owing is as it was. -/
+theorem fall_due_still_eq (owing : books.ledger.Owing) (annual : books.ledger.Annual) (month : U32)
+    (hq : Still month owing) (hw : (Closes.withheldV (Figures.rowsOf annual.withheld)).isSome) :
+    books.ledger.fall_due owing annual month = Result.ok (.Ok 0#i64, owing) := by
+  have hs := fall_due_still owing annual month hq hw
+  cases hm : books.ledger.fall_due owing annual month with
+  | ret v =>
+    rw [hm] at hs
+    obtain ⟨r, o⟩ := v
+    obtain ⟨hr, ho⟩ := (WP.spec_ok _).mp hs
+    simp only at hr ho
+    rw [hr, ho]
+  | vis e k => rw [hm] at hs; simp [WP.spec_vis] at hs
+  | div => rw [hm] at hs; simp at hs
 
 /-- The month's dues on the ghost always return. -/
 theorem Ghost.postDues_returns {J P Sec W : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ}
@@ -444,19 +452,24 @@ theorem Ghost.postDues_returns {J P Sec W : Type} [DecidableEq P] [DecidableEq S
     | div => rw [hm] at hs; simp at hs
   exact ⟨r, { s with cash := c, owing := o }, by simp [Ghost.postDues, h]⟩
 
-/-- The month's dues on the ghost in a `Still` month: nothing posted, nothing changed. -/
-theorem Ghost.postDues_still {J P Sec W : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ}
-    (s : Ghost J P Sec W N) (month : U32) (hq : Still month s.owing)
-    (hw : (Closes.withheldV (Figures.rowsOf s.annual.withheld)).isSome) :
-    s.postDues month = Result.ok (.Ok 0#i64, s) := by
-  have hs := post_dues_still s.cash s.owing s.annual month hq hw
+/-- **The month's dues on the ghost**, when `fall_due` gives `v`: the bill grows by it, held to `i64`,
+and the tax owing is what `fall_due` leaves. -/
+theorem Ghost.postDues_ok {J P Sec W : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ}
+    (s : Ghost J P Sec W N) (month : U32) (v : I64) (o1 : books.ledger.Owing)
+    (hf : books.ledger.fall_due s.owing s.annual month = Result.ok (.Ok v, o1)) :
+    ∃ bill : I64, s.postDues month =
+        Result.ok (.Ok v, { s with cash := { s.cash with bill := bill }, owing := o1 }) ∧
+      bill.val = clampV (s.cash.bill.val + v.val) := by
+  have hs := post_dues_ok s.cash s.owing s.annual month v o1 hf
   cases hm : books.ledger.post_dues s.cash s.owing s.annual month with
-  | ret v =>
+  | ret x =>
     rw [hm] at hs
-    obtain ⟨r, c, o⟩ := v
-    obtain ⟨hr, hc, ho⟩ := (WP.spec_ok _).mp hs
-    simp only at hr hc ho
-    subst hr hc ho
+    obtain ⟨r, c, o⟩ := x
+    obtain ⟨hr, ho, hc, hb⟩ := (WP.spec_ok _).mp hs
+    simp only at hr ho hc hb
+    subst hr ho
+    refine ⟨c.bill, ?_, hb⟩
+    rw [← hc]
     simp [Ghost.postDues, hm]
   | vis e k => rw [hm] at hs; simp [WP.spec_vis] at hs
   | div => rw [hm] at hs; simp at hs
