@@ -76,6 +76,20 @@ def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq
   taxable := R.taxable
   sleeve := fun s => R.secOf s (pool s)
   held := R.held
+  InSleeve s sec := ∃ p, R.secOf s p = sec
+  apart sec := by
+    rintro ⟨p, rfl⟩ ⟨p', e⟩
+    exact absurd (R.secOf_inj _ _ _ _ e).1 (by decide)
+  Priced lots s picks q charge := ∃ hs : s < 2, ∀ p ∈ picks.val, ∀ t,
+    (lots.sleeves ⟨s, hs⟩).index.lots.val[p.place.val]? = some t →
+      p.charge.val = charge (R.secOf ⟨s, hs⟩ t.pool.val) ∧
+      p.order.val = ((picks.val.filter fun p' =>
+        ((lots.sleeves ⟨s, hs⟩).index.lots.val[p'.place.val]?).map (·.pool.val) = some t.pool.val).map
+          (·.units.val)).sum ∧
+      p.order.val * q ≤ Merrillfront.Simulator.Ledger.perCent * Merrillfront.Simulator.Ledger.top
+  day lots := lots.day.val
+  counted lots x := R.proceeds fun i : Fin 2 =>
+    if i = 0 then x else (Merrillfront.Simulator.Ledger.convertV x lots.fx.val).getD 0
   PassRange lots s died _ quote := ∀ bs : Fin 2 → ℕ → RustSpecBooks 2 Z, lots.Stand bs → ∀ h : s.val < 2,
     PassFits (lots.sleeves ⟨s.val, h⟩).index (bs ⟨s.val, h⟩) died.val quote.val lots.fx.val
 

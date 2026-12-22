@@ -1,6 +1,7 @@
 module
 
 public import Merrillfront.Simulator.Ledger.Posts
+public import Merrillfront.Simulator.Step.Parts
 
 /-!
 # Executing a listed order
@@ -39,6 +40,34 @@ nothing for no units, else their worth and the charge. -/
 def costV (units quote charge : ℕ) : Option ℕ :=
   if units = 0 then some 0 else (worthV units quote).map (· + charge)
 
+/-- The security of the block in slot `slot` of the account `a` of the books `b`, if it holds one:
+what a sale out of that slot sells (`Household.sold`). -/
+def blockSec (b : Books J P (Fin N) Sec W) (a : Fin N) (slot : ℕ) : Option Sec :=
+  ((b.holdings.lots a)[slot]?.join).map (·.security)
+
+/-- The shares the pieces `l` sell of the security `sec`, their blocks read in the account `a` of
+the books `b`. -/
+def secShares (b : Books J P (Fin N) Sec W) (a : Fin N) (sec : Sec) (l : List Piece) : ℕ :=
+  ((l.filter fun p => blockSec b a p.slot = some sec).map (·.shares)).sum
+
+/-- What `take` shares of an order of `n` shares at the price `q` are paid after `before` of its
+shares, the order bearing the charge `c`, as the specification pays a sale (`Household.sale`): what
+the shares sold through them are worth less what those before them were, less the part of the
+charge they bear. -/
+def specPart (q c n before take : ℕ) : ℕ :=
+  (Share.value (before + take) q - Share.value before q) -
+    (Household.borne c n (before + take) q - Household.borne c n before q)
+
+/-- **Pieces priced as the specification prices a basket's sales**, their blocks read in the
+account `a` of the books `b`, at the price `q`, each security's order bearing the charge `charge`:
+each piece sells from a block of a security `InS` admits, and is paid its part of the order of
+that security, after the shares the pieces before it sell of it, the order being all the shares the
+pieces sell of it. -/
+def PiecesPriced (b : Books J P (Fin N) Sec W) (a : Fin N) (q : ℕ) (charge : Sec → ℕ) (InS : Sec → Prop)
+    (pieces : List Piece) : Prop :=
+  ∀ pre p post, pieces = pre ++ p :: post → ∃ sec, InS sec ∧ blockSec b a p.slot = some sec ∧
+    p.proceeds = specPart q (charge sec) (secShares b a sec pieces) (secShares b a sec pre) p.shares
+
 /-- The contract of the taxable lots for a listed order. For lots in the invariant and a sleeve
 among the two:
 
@@ -48,27 +77,35 @@ among the two:
   `sold` shares together, whose entries (one `sell` per piece) replay on `b` to books reading the
   lots after, the taxable account's cash more by the pieces'
   proceeds and the other accounts' cash as it was. When the sale is met the proceeds add up to
-  exactly `paid`. A sale that is not met keeps what it sold: its pieces are posted all the same.
+  exactly `paid`, and when the picks are priced as `M.Priced` says, each piece is paid as the
+  specification pays a sale (`PiecesPriced`). A sale that is not met keeps what it sold: its pieces
+  are posted all the same.
 * `units_entries`: the purchase of whole units returns and keeps the invariant; the other sleeve is
   unchanged. A refusal leaves the sleeve's units and every books' reading as they were. Otherwise
   the sleeve holds exactly the units more, and for books `b` reading the lots whose taxable cash
   covers what the units cost (`costV`: their worth and their charge), the purchase is one
-  `acquire` of exactly the units for exactly that cost, the taxable account's cash that much less
+  `acquire` of exactly the units for exactly that cost, dated on the lots' day and counted in each
+  country as the lots count it (`M.day`, `M.counted`), the taxable account's cash that much less
   and the other accounts' cash as it was.
 
 A lots implementation that pays a cent the pieces do not show, or adds a unit not asked for,
 violates it. -/
 structure ListedJournal (I : books.postings.Lots L) (U : L → ℕ → ℕ) (M : Spec J P Sec W N L) :
     Prop where
-  listed_entries : ∀ lots, M.LInv lots → ∀ (s : Usize) (picks : Slice books.lots.Pick) (q : U64),
-    s.val < 2 →
+  listed_entries : ∀ lots, M.LInv lots → ∀ (s : Usize) (picks : Slice books.lots.Pick) (q : U64)
+    (hs : s.val < 2),
     ∃ (o : Option U64) (lots' : L) (sold : ℕ),
       I.sell_listed lots s picks q = Result.ok (o, lots') ∧ M.LInv lots' ∧
       U lots' s.val + sold = U lots s.val ∧ (∀ t, t < 2 → t ≠ s.val → U lots' t = U lots t) ∧
+      M.day lots' = M.day lots ∧ M.counted lots' = M.counted lots ∧
+      (∀ t, t < 2 → t ≠ s.val → ∀ picks' q' charge, M.Priced lots t picks' q' charge →
+        M.Priced lots' t picks' q' charge) ∧
       ∀ (exchange : J → ℕ → ℕ) (b : Books J P (Fin N) Sec W), M.Rep lots b →
         ∃ (pieces : List Piece) (b' : Books J P (Fin N) Sec W) (k : _),
           (pieces.map (·.shares)).sum = sold ∧
           (∀ paid, o = some paid → (pieces.map (·.proceeds)).sum = paid.val) ∧
+          (∀ charge, M.Priced lots s.val picks q.val charge → o.isSome →
+            PiecesPriced b M.taxable q.val charge (M.InSleeve ⟨s.val, hs⟩) pieces) ∧
           b.run (sellOps M.taxable exchange pieces) = some (b', k) ∧ M.Rep lots' b' ∧
           b'.holdings.cash M.taxable = b.holdings.cash M.taxable + (pieces.map (·.proceeds)).sum ∧
           ∀ a, a ≠ M.taxable → b'.holdings.cash a = b.holdings.cash a
@@ -76,6 +113,7 @@ structure ListedJournal (I : books.postings.Lots L) (U : L → ℕ → ℕ) (M :
     ∃ (r : core.result.Result Unit Str) (lots' : L),
       I.buy_units lots s units q charge = Result.ok (r, lots') ∧ M.LInv lots' ∧
       (∀ t, t < 2 → t ≠ s.val → U lots' t = U lots t) ∧
+      M.day lots' = M.day lots ∧ M.counted lots' = M.counted lots ∧
       (∀ why, r = core.result.Result.Err why → U lots' s.val = U lots s.val) ∧
       (r = core.result.Result.Ok () → U lots' s.val = U lots s.val + units.val) ∧
       ∀ b : Books J P (Fin N) Sec W, M.Rep lots b →
@@ -83,6 +121,7 @@ structure ListedJournal (I : books.postings.Lots L) (U : L → ℕ → ℕ) (M :
         (r = core.result.Result.Ok () → ∀ cost, 0 < units.val →
           costV units.val q.val charge.val = some cost → cost ≤ b.holdings.cash M.taxable →
           ∃ (date : _) (c : _) (b' : Books J P (Fin N) Sec W) (k : _),
+            date.days = M.day lots ∧ c = M.counted lots cost ∧
             b.run [Books.Op.acquire M.taxable (M.sleeve ⟨s.val, hs⟩) date units.val cost c] =
               some (b', k) ∧
             M.Rep lots' b' ∧ b'.holdings.cash M.taxable + cost = b.holdings.cash M.taxable ∧
@@ -203,7 +242,7 @@ theorem sell_picks_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M :
       ∀ paid, p.1 = .Ok paid →
         cashAt p.2.1.val taxable.val = cashAt accounts.val taxable.val + paid.val ⦄ := by
   unfold books.ledger.sell_picks
-  obtain ⟨o, lots', sold, hcall, hinv, hsold, hoth, hent⟩ := hj.listed_entries lots hI s picks q hs
+  obtain ⟨o, lots', sold, hcall, hinv, hsold, hoth, -, -, -, hent⟩ := hj.listed_entries lots hI s picks q hs
   rw [hcall]
   simp only [bind_ok]
   have hN : taxable.val < N := by rw [htax]; exact M.taxable.isLt
@@ -215,7 +254,7 @@ theorem sell_picks_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M :
         b'.holdings.cash = Function.update b.holdings.cash ⟨taxable.val, hN⟩
           (b.holdings.cash ⟨taxable.val, hN⟩ + d) := by
     intro b hb
-    obtain ⟨ps, b', k, -, hpaid, hrun, hrep', hcT, hothc⟩ := hent (fun _ x => x) b hb.2.1
+    obtain ⟨ps, b', k, -, hpaid, -, hrun, hrep', hcT, hothc⟩ := hent (fun _ x => x) b hb.2.1
     refine ⟨_, _, b', k, hpaid, hrun, hrep', ?_⟩
     funext j
     by_cases hjt : j = M.taxable
@@ -322,7 +361,7 @@ theorem buy_whole_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : 
         · rename_i hlt
           have hle : cost.val ≤ a1.cash.val := by
             by_contra h; exact hlt ((UScalar.lt_equiv _ _).2 (by omega))
-          obtain ⟨r, lots', hcall, hinv, hoth, hErr, hOk, hent⟩ :=
+          obtain ⟨r, lots', hcall, hinv, hoth, -, -, hErr, hOk, hent⟩ :=
             hj.units_entries lots hI s units q charge hs
           rw [hcall]
           simp only [bind_ok]
@@ -344,7 +383,7 @@ theorem buy_whole_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : 
             refine ⟨hinv, by rw [hset]; exact hF, hoth, fun b hb => ?_, fun c hc => ?_⟩
             · have hcm : b.holdings.cash M.taxable = a2.cash.val := by
                 rw [hb.2.2]; simp [cashOf, ← htax, hx]
-              obtain ⟨date, c, b', k, hrun, hrep', hcT, hothc⟩ :=
+              obtain ⟨date, c, b', k, -, -, hrun, hrep', hcT, hothc⟩ :=
                 (hent b hb.2.1).2 rfl cost.val hpos hcost (by omega)
               refine ⟨_, b', k, hrun, ⟨hinv, hrep', ?_⟩, by simp [hset]⟩
               funext j

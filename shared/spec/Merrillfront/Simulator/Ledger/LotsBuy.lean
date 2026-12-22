@@ -285,9 +285,9 @@ theorem received_entries {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Decid
     (hother : ∀ t : Fin 2, t ≠ ⟨s.val, hs⟩ → lots'.sleeves t = lots.sleeves t)
     (hlen : (lots'.sleeves ⟨s.val, hs⟩).shards.length = (lots.sleeves ⟨s.val, hs⟩).shards.length)
     (hcash : paid ≤ b.holdings.cash R.taxable) :
-    ∃ (c : J → ℕ) (b' : Books J P (Fin N) Sec W) (k : J → P → Change),
+    ∃ (b' : Books J P (Fin N) Sec W) (k : J → P → Change),
       b.run [Books.Op.acquire R.taxable ((inheritingSpec (W := W) (Z := Z) R pool).sleeve ⟨s.val, hs⟩) date
-          u paid c] = some (b', k) ∧
+          u paid (R.proceeds cost)] = some (b', k) ∧
       (inheritingSpec (W := W) (Z := Z) R pool).Rep lots' b' ∧
       b'.holdings.cash R.taxable + paid = b.holdings.cash R.taxable ∧
       ∀ a, a ≠ R.taxable → b'.holdings.cash a = b.holdings.cash a := by
@@ -311,7 +311,7 @@ theorem received_entries {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Decid
     by_cases ht : t = ⟨s.val, hs⟩
     · subst ht; exact hlen
     · rw [hother t ht]
-  refine ⟨R.proceeds cost, b', k' + 0, ?_, ⟨Reading.setShard bs ⟨s.val, hs⟩ (sl.index.purchase_pool.val / 8) closing,
+  refine ⟨b', k' + 0, ?_, ⟨Reading.setShard bs ⟨s.val, hs⟩ (sl.index.purchase_pool.val / 8) closing,
     Reading.extendSlot slotOf ⟨s.val, hs⟩ (sl.index.purchase_pool.val / 8) (Acct.of books.lots.PURCHASE_HOLDING)
       ((bs ⟨s.val, hs⟩ (sl.index.purchase_pool.val / 8)).holdings.lots (Acct.of books.lots.PURCHASE_HOLDING)).length
       (b.holdings.lots R.taxable).length, st', ?_, ?_⟩, ?_, ?_⟩

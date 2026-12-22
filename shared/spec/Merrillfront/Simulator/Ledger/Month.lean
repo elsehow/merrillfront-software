@@ -71,6 +71,19 @@ structure Spec (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) (L
   sleeve : Fin 2 → Sec
   /-- The security a sheltered account holds of each sleeve: its own stock fund and bond fund. -/
   held : Fin N → Fin 2 → Sec
+  /-- The securities of a sleeve's lots: what its listed sale sells. -/
+  InSleeve : Fin 2 → Sec → Prop
+  /-- No security is of both sleeves. -/
+  apart : ∀ sec, InSleeve 0 sec → InSleeve 1 sec → False
+  /-- What a sleeve's listed sale is told of its prices: `Priced lots s picks q charge` says that the
+  picks of sleeve `s`, at the quote `q`, bear for each security the charge `charge` puts on it, that
+  each pick's order is all the units the list sells of its lot's security, and that it is worth what
+  fits a whole number of cents. -/
+  Priced : L → ℕ → Slice books.lots.Pick → ℕ → (Sec → ℕ) → Prop
+  /-- The day the lots date their acquisitions on. -/
+  day : L → ℕ
+  /-- What each country counts a purchase's cents as, at the lots' exchange rate. -/
+  counted : L → ℕ → J → ℕ
   /-- The household bound a sleeve's passing at a death is proved for: the real lots `lots`, passing
   the sleeve `sleeve` from the decedent `died`, with a deemed sale when `deemed`, at `quote`. -/
   PassRange : L → Usize → Usize → Bool → U64 → Prop

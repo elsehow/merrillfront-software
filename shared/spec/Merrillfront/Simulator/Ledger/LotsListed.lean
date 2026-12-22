@@ -1,6 +1,7 @@
 module
 
 public import Merrillfront.Simulator.Ledger.Execute
+public import Merrillfront.Simulator.Ledger.LotsPriced
 public import Merrillfront.Simulator.Ledger.LotsBuy
 public import Merrillfront.Simulator.Ledger.LotsSellLoop
 public import Merrillfront.Simulator.Ledger.LotsReading
@@ -927,6 +928,10 @@ theorem sold_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) {lots lots' 
     (hrunS : ∀ i, (bs s' i).run (scriptOf sold i) = some (bm i, changesOf sold i))
     (hbound : ∀ x ∈ sold, x.ticket.pool.val / 8 < (lots.sleeves s').shards.length) :
     ∃ (pieces : List Piece) (b' : Books J P (Fin N) Sec W) (k : _),
+      pieces = ((List.range (lots.sleeves s').shards.length).flatMap fun i =>
+        sold.filter fun x => x.ticket.pool.val / 8 = i).map
+          (fun x => ⟨slotOf s' (x.ticket.pool.val / 8) (Acct.of x.ticket.holding) x.ticket.slot.val, x.shares,
+            x.proceeds⟩) ∧
       (pieces.map (·.shares)).sum = (sold.map (·.shares)).sum ∧
       (pieces.map (·.proceeds)).sum = (sold.map (·.proceeds)).sum ∧
       b.run (sellOps R.taxable (fun _ x => x) pieces) = some (b', k) ∧
@@ -956,7 +961,13 @@ theorem sold_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) {lots lots' 
     rw [← hsumP (·.proceeds)]
     exact Finset.sum_congr rfl fun i _ => by simp [pairsOf, List.map_map, Function.comp_def, Sold.toPair]
   refine ⟨(List.range (lots.sleeves s').shards.length).flatMap fun i =>
-    (pairsOf sold i).map (SalePair.piece slotOf s' i), b', k', ?_, ?_, hrun, ?_, ?_, ?_⟩
+    (pairsOf sold i).map (SalePair.piece slotOf s' i), b', k', ?_, ?_, ?_, hrun, ?_, ?_, ?_⟩
+  · rw [List.map_flatMap]
+    refine List.flatMap_congr fun i _ => ?_
+    simp only [pairsOf, List.map_map]
+    refine List.map_congr_left fun x hx => ?_
+    simp only [List.mem_filter, decide_eq_true_eq] at hx
+    simp [SalePair.piece, Sold.toPair, hx.2]
   · rw [flatMap_range_sum, ← hsumP (·.shares)]
     exact Finset.sum_congr rfl fun i _ => by
       simp [pairsOf, List.map_map, Function.comp_def, SalePair.piece, Sold.toPair]
@@ -1011,9 +1022,16 @@ theorem inheritingListed_outcome {T : Type} {TI : books.lots.Terms T} {terms : T
       (∀ x ∈ sold, x.ticket.pool.val / 8 < (lots.sleeves ⟨s.val, hs⟩).shards.length) ∧
       inheritingUnits lots' s.val + (sold.map (·.shares)).sum = inheritingUnits lots s.val ∧
       (∀ paid, o = some paid → (sold.map (·.proceeds)).sum = paid.val) ∧
-      (∀ t, t < 2 → t ≠ s.val → inheritingUnits lots' t = inheritingUnits lots t) := by
+      (∀ x ∈ sold, x.ticket ∈ (lots.sleeves ⟨s.val, hs⟩).index.lots.val) ∧
+      (∀ k x, sold[k]? = some x → ∃ p ∈ picks.val,
+        (lots.sleeves ⟨s.val, hs⟩).index.lots.val[p.place.val]? = some x.ticket ∧
+        x.proceeds = orderPaid q.val p.charge.val p.order.val (poolSold (sold.take k) x.ticket.pool.val) x.shares) ∧
+      (∀ paid, o = some paid → sold.map (fun x => (some x.ticket, x.shares)) =
+        picks.val.map fun p => ((lots.sleeves ⟨s.val, hs⟩).index.lots.val[p.place.val]?, p.units.val)) ∧
+      (∀ t, t < 2 → t ≠ s.val → inheritingUnits lots' t = inheritingUnits lots t) ∧
+      lots'.day = lots.day ∧ lots'.fx = lots.fx := by
   have st0 := st ⟨s.val, hs⟩
-  obtain ⟨⟨o, index', shards', g', r', l', f'⟩, hout, bm, sold, w, li, hlen, hpool, -, htotal, -, hpaid, hheld,
+  obtain ⟨⟨o, index', shards', g', r', l', f'⟩, hout, bm, sold, w, li, hlen, hpool, -, htotal, heach, hpaid, hheld,
       -, -, -, -⟩ :=
     spec_ok_val (sell_listed_spec TI st0 picks q lots.fx terms gains0 emptyRows (alloc.vec.Vec.new Usize)
       (alloc.vec.Vec.new (Array Bool 2#usize)) hlong)
@@ -1045,7 +1063,7 @@ theorem inheritingListed_outcome {T : Type} {TI : books.lots.Terms T} {terms : T
     rw [inheritingUnits_eq st' hs, Function.update_self, hsl0]
     simp only
     rw [hlen]
-  refine ⟨o, _, bm, sold, hcall, st', hsl, ?_, ?_, fun i => w.2.1 i, ?_, ?_, ?_, ?_⟩
+  refine ⟨o, _, bm, sold, hcall, st', hsl, ?_, ?_, fun i => w.2.1 i, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, rfl⟩
   · rw [hsl0]; exact hlen
   · rw [hsl0]; exact hpool
   · intro x hx
@@ -1053,6 +1071,9 @@ theorem inheritingListed_outcome {T : Type} {TI : books.lots.Terms T} {terms : T
   · rw [hU', hU]; exact htotal
   · intro paid some
     exact ((hpaid paid some).1).symm
+  · exact fun x hx => (hheld x hx).1
+  · exact heach
+  · exact fun paid some => (hpaid paid some).2
   · intro t ht hne
     have : (⟨t, ht⟩ : Fin 2) ≠ ⟨s.val, hs⟩ := fun e => hne (by simpa using congrArg Fin.val e)
     simp only [inheritingUnits, ht, ↓reduceDIte]
@@ -1069,11 +1090,13 @@ theorem inheritingBuyUnits_outcome (listed) (lots : Inheriting) (bs : Fin 2 → 
     ∃ (r : core.result.Result Unit Str) (lots' : Inheriting),
       (inheritingLots listed).buy_units lots s units q charge = Result.ok (r, lots') ∧
       (∀ t : Fin 2, (lots'.sleeves t).index.purchase_pool = (lots.sleeves t).index.purchase_pool) ∧
+      lots'.day = lots.day ∧ lots'.fx = lots.fx ∧
       ((lots' = lots ∧ ((∃ why, r = core.result.Result.Err why) ∨ (r = core.result.Result.Ok () ∧ units.val = 0))) ∨
        (r = core.result.Result.Ok () ∧ 0 < units.val ∧
         ∃ (cents : U64) (date : Date) (cost : Fin 2 → ℕ) (closing : RustSpecBooks 2 Z)
             (changes : Fin 2 → ℕ → Change),
           (worthV units.val q.val).map (· + charge.val) = some cents.val ∧ date.days = lots.day.val ∧
+          cost = (fun i : Fin 2 => if i = 0 then cents.val else (convertV cents.val lots.fx.val).getD 0) ∧
           (lots.sleeves ⟨s.val, hs⟩).index.purchase_pool.val / 8 < (lots.sleeves ⟨s.val, hs⟩).shards.length ∧
           (bs ⟨s.val, hs⟩ ((lots.sleeves ⟨s.val, hs⟩).index.purchase_pool.val / 8)).acquire
               (Acct.of books.lots.PURCHASE_HOLDING) (lots.sleeves ⟨s.val, hs⟩).index.purchase_pool.val date
@@ -1094,7 +1117,7 @@ theorem inheritingBuyUnits_outcome (listed) (lots : Inheriting) (bs : Fin 2 → 
     simp only [bind_ok]
     rfl
   obtain ⟨hlen, hpool⟩ := buy_units_frame _ _ _ _ _ _ _ _ _ _ _ _ hout
-  refine ⟨r, _, hb, ?_, ?_⟩
+  refine ⟨r, _, hb, ?_, rfl, rfl, ?_⟩
   · intro t
     by_cases ht : t = ⟨s.val, hs⟩
     · subst ht; simpa [Inheriting.withSleeve] using hpool
@@ -1102,7 +1125,7 @@ theorem inheritingBuyUnits_outcome (listed) (lots : Inheriting) (bs : Fin 2 → 
   have same : ∀ (h1 : index' = (lots.sleeves ⟨s.val, hs⟩).index) (h2 : shards' = (lots.sleeves ⟨s.val, hs⟩).shards),
       lots.withSleeve ⟨s.val, hs⟩ index' shards' = lots := by
     intro h1 h2; subst h1 h2; exact Inheriting.withSleeve_self lots _
-  rcases post with ⟨hz, h⟩ | ⟨-, -, ⟨why, h⟩⟩ | ⟨-, -, ⟨why, h⟩⟩ | ⟨hu, cents, canadian, acquired, hw, -, hday, rp⟩
+  rcases post with ⟨hz, h⟩ | ⟨-, -, ⟨why, h⟩⟩ | ⟨-, -, ⟨why, h⟩⟩ | ⟨hu, cents, canadian, acquired, hw, hcv, hday, rp⟩
   · simp only [Prod.mk.injEq] at h
     obtain ⟨rfl, h1, h2⟩ := h
     exact Or.inl ⟨same h1 h2, Or.inr ⟨rfl, hz⟩⟩
@@ -1115,10 +1138,92 @@ theorem inheritingBuyUnits_outcome (listed) (lots : Inheriting) (bs : Fin 2 → 
   · rcases received_outcome lots bs st s hs hlen rp with ⟨unchanged, why, hr⟩ |
       ⟨hr, pos, closing, changes, hlt, acq, st', hn, hlen', hun, hot⟩
     · exact Or.inl ⟨unchanged, Or.inl ⟨why, hr⟩⟩
-    · exact Or.inr ⟨hr, pos, cents, acquired, _, closing, changes, hw, hday, hlt, acq, st', hn, hlen',
+    · refine Or.inr ⟨hr, pos, cents, acquired, _, closing, changes, hw, hday, ?_, hlt, acq, st', hn, hlen',
         hun, hot⟩
+      funext i
+      fin_cases i
+      · simp [Std.Array.make]
+      · simp [Std.Array.make, hcv]
 
 variable {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
+
+/-- The shares of a list's members that pass a test, as a sum over the whole list. -/
+theorem sum_filter_ite {α : Type} (l : List α) (p : α → Bool) (f : α → ℕ) :
+    ((l.filter p).map f).sum = (l.map fun x => if p x then f x else 0).sum := by
+  induction l with
+  | nil => rfl
+  | cons x l ih => by_cases h : p x <;> simp [h, ih]
+
+/-- **A listed sale met in full posts pieces paid as the specification pays a basket's sales**, when
+its picks are priced as `Priced` says. The lots sold are paid their part of their pool's order
+(`each`), each pool's order is all the units the list sells of it, and a pool is a security of the
+sleeve; the pieces, shard by shard, keep each pool's lots in the order sold. -/
+theorem listed_priced (R : Reading J P Sec N) {pool : Fin 2 → ℕ} {lots : Inheriting}
+    {bs : Fin 2 → ℕ → RustSpecBooks 2 Z} {slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ} {b : Books J P (Fin N) Sec W}
+    (st : lots.Stand bs) (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b)
+    {s : Usize} {hs : s.val < 2} {picks : Slice books.lots.Pick} {q : U64} {sold : List Sold}
+    (hmem : ∀ x ∈ sold, x.ticket ∈ (lots.sleeves ⟨s.val, hs⟩).index.lots.val)
+    (heach : ∀ k x, sold[k]? = some x → ∃ p ∈ picks.val,
+      (lots.sleeves ⟨s.val, hs⟩).index.lots.val[p.place.val]? = some x.ticket ∧
+      x.proceeds = orderPaid q.val p.charge.val p.order.val (poolSold (sold.take k) x.ticket.pool.val) x.shares)
+    (halign : sold.map (fun x => (some x.ticket, x.shares)) =
+      picks.val.map fun p => ((lots.sleeves ⟨s.val, hs⟩).index.lots.val[p.place.val]?, p.units.val))
+    {charge : Sec → ℕ} (priced : (inheritingSpec (W := W) (Z := Z) R pool).Priced lots s.val picks q.val charge) :
+    Execute.PiecesPriced b R.taxable q.val charge ((inheritingSpec (W := W) (Z := Z) R pool).InSleeve ⟨s.val, hs⟩)
+      (((List.range (lots.sleeves ⟨s.val, hs⟩).shards.length).flatMap fun i =>
+        sold.filter fun x => x.ticket.pool.val / 8 = i).map
+          (fun x => ⟨slotOf ⟨s.val, hs⟩ (x.ticket.pool.val / 8) (Acct.of x.ticket.holding) x.ticket.slot.val,
+            x.shares, x.proceeds⟩)) := by
+  obtain ⟨hs', hp⟩ := priced
+  set sl := lots.sleeves ⟨s.val, hs⟩ with hsl
+  let T : ℕ → ℕ := fun P => ((sold.filter fun y => y.ticket.pool.val = P).map (·.shares)).sum
+  have hsum : ∀ P, T P = ((picks.val.filter fun p' =>
+      (sl.index.lots.val[p'.place.val]?).map (·.pool.val) = some P).map (·.units.val)).sum := by
+    intro P
+    have := congrArg (fun l : List (Option (books.lots.Ticket books.lots.Scheduling) × ℕ) =>
+      (l.map fun x => if x.1.map (·.pool.val) = some P then x.2 else 0).sum) halign
+    simp only [List.map_map] at this
+    simp only [T, sum_filter_ite]
+    convert this using 2 <;> simp [Function.comp_def]
+  have grouped : Grouped (fun x : Sold => x.ticket.pool.val) (·.shares) (·.proceeds)
+      (fun P before take => Execute.specPart q.val (charge (R.secOf ⟨s.val, hs⟩ P)) (T P) before take) sold := by
+    intro pre x post e
+    dsimp only
+    have hk : sold[pre.length]? = some x := by rw [e]; simp
+    have htake : sold.take pre.length = pre := by rw [e]; simp
+    obtain ⟨p, hpmem, hplace, hproc⟩ := heach _ _ hk
+    rw [htake] at hproc
+    obtain ⟨hc, ho, hb⟩ := hp p hpmem x.ticket hplace
+    have hT : T x.ticket.pool.val = p.order.val := by rw [hsum, ho]
+    have hle : ((pre.filter fun y => y.ticket.pool.val = x.ticket.pool.val).map (·.shares)).sum + x.shares ≤
+        T x.ticket.pool.val := by
+      simp only [T, e, List.filter_append, List.filter_cons, decide_true, ↓reduceIte, List.map_append,
+        List.map_cons, List.sum_append, List.sum_cons]
+      omega
+    have hmax : p.order.val ≤ U64.max := by scalar_tac
+    have hpool : poolSold pre x.ticket.pool.val =
+        ((pre.filter fun y => y.ticket.pool.val = x.ticket.pool.val).map (·.shares)).sum := by
+      unfold poolSold; exact Nat.min_eq_left (by omega)
+    rw [hproc, hpool, hc, orderPaid_eq_specPart (by omega) hmax hb (by simp [top]; scalar_tac), hT]
+  have mem_sold : ∀ z ∈ ((List.range sl.shards.length).flatMap fun i =>
+      sold.filter fun x => x.ticket.pool.val / 8 = i), z ∈ sold := by
+    intro z hz
+    simp only [List.mem_flatMap, List.mem_filter] at hz
+    obtain ⟨_, _, hz, -⟩ := hz
+    exact hz
+  refine priced_of_grouped (key := fun x : Sold => x.ticket.pool.val) (sh := (·.shares)) (val := (·.proceeds))
+    _ b R.taxable q.val charge _ (R.secOf ⟨s.val, hs⟩) T (grouped.regroup (· / 8) _)
+    (fun z _ y _ e => (R.secOf_inj _ _ _ _ e).2) (fun z hz => ?_) (fun _ => rfl) (fun _ => rfl)
+    (fun z _ => ⟨_, rfl⟩) (fun z hz => ?_)
+  · have ht := hmem z (mem_sold z hz)
+    obtain ⟨blk, hblk, hsec, -⟩ := (st ⟨s.val, hs⟩).live z.ticket ht
+    have hi : z.ticket.pool.val / 8 < sl.shards.length := ((st ⟨s.val, hs⟩).ticketShard z.ticket ht).1
+    have hn := (List.getElem?_eq_some_iff.mp hblk).1
+    have rel := ag.blocks ⟨s.val, hs⟩ _ _ _ hi hn
+    rw [hblk] at rel
+    obtain ⟨y', hy', hys, -⟩ := rel
+    simp only [Execute.blockSec, hy', Option.join_some, Option.map_some, hys, hsec]
+  · exact (regroup_sum sold (· / 8) _ _ ((st ⟨s.val, hs⟩).ticketShard z.ticket (hmem z (mem_sold z hz))).1).symm
 
 /-- **`ListedJournal.listed_entries`, for the real sleeves**, from the listed sale's statement and
 the reading (`sold_entries`). -/
@@ -1127,17 +1232,26 @@ theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : 
     (hlong : ∀ day, ∃ b, TI.long terms day = Result.ok b)
     (R : Reading J P Sec N) (pool : Fin 2 → ℕ) :
     ∀ lots, (inheritingSpec (W := W) (Z := Z) R pool).LInv lots →
-      ∀ (s : Usize) (picks : Slice books.lots.Pick) (q : U64), s.val < 2 →
+      ∀ (s : Usize) (picks : Slice books.lots.Pick) (q : U64) (hs : s.val < 2),
       ∃ (o : Option U64) (lots' : Inheriting) (sold : ℕ),
         inheritingListed TI terms gains0 lots s picks q = Result.ok (o, lots') ∧
         (inheritingSpec (W := W) (Z := Z) R pool).LInv lots' ∧
         inheritingUnits lots' s.val + sold = inheritingUnits lots s.val ∧
         (∀ t, t < 2 → t ≠ s.val → inheritingUnits lots' t = inheritingUnits lots t) ∧
+        (inheritingSpec (W := W) (Z := Z) R pool).day lots' = (inheritingSpec (W := W) (Z := Z) R pool).day lots ∧
+        (inheritingSpec (W := W) (Z := Z) R pool).counted lots' =
+          (inheritingSpec (W := W) (Z := Z) R pool).counted lots ∧
+        (∀ t, t < 2 → t ≠ s.val → ∀ picks' q' charge,
+          (inheritingSpec (W := W) (Z := Z) R pool).Priced lots t picks' q' charge →
+          (inheritingSpec (W := W) (Z := Z) R pool).Priced lots' t picks' q' charge) ∧
         ∀ (exchange : J → ℕ → ℕ) (b : Books J P (Fin N) Sec W),
           (inheritingSpec (W := W) (Z := Z) R pool).Rep lots b →
           ∃ (pieces : List Piece) (b' : Books J P (Fin N) Sec W) (k : _),
             (pieces.map (·.shares)).sum = sold ∧
             (∀ paid, o = some paid → (pieces.map (·.proceeds)).sum = paid.val) ∧
+            (∀ charge, (inheritingSpec (W := W) (Z := Z) R pool).Priced lots s.val picks q.val charge →
+              o.isSome → Execute.PiecesPriced b (inheritingSpec (W := W) (Z := Z) R pool).taxable q.val charge
+                ((inheritingSpec (W := W) (Z := Z) R pool).InSleeve ⟨s.val, hs⟩) pieces) ∧
             b.run (sellOps (inheritingSpec (W := W) (Z := Z) R pool).taxable exchange pieces) =
               some (b', k) ∧
             (inheritingSpec (W := W) (Z := Z) R pool).Rep lots' b' ∧
@@ -1147,23 +1261,33 @@ theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : 
             ∀ a, a ≠ (inheritingSpec (W := W) (Z := Z) R pool).taxable →
               b'.holdings.cash a = b.holdings.cash a := by
   intro lots ⟨bs0, st0, hpool⟩ s picks q hs
-  obtain ⟨o, lots', bm0, sold0, hc, st0', hsl, -, hpl, -, -, hunits0, -, hother⟩ :=
+  obtain ⟨o, lots', bm0, sold0, hc, st0', hsl, -, hpl, -, -, hunits0, -, -, -, -, hother, hday, hfx⟩ :=
     inheritingListed_outcome hlong lots bs0 st0 s hs picks q
-  refine ⟨o, lots', (sold0.map (·.shares)).sum, hc, ⟨_, st0', fun t => ?_⟩, hunits0, hother, ?_⟩
+  refine ⟨o, lots', (sold0.map (·.shares)).sum, hc, ⟨_, st0', fun t => ?_⟩, hunits0, hother,
+    by simp [inheritingSpec, hday], by simp [inheritingSpec, hfx], fun t ht hne picks' q' charge pr => ?_, ?_⟩
   · by_cases ht : t = ⟨s.val, hs⟩
     · subst ht; rw [hpl]; exact hpool _
     · rw [hsl t ht]; exact hpool t
+  · obtain ⟨ht', hp⟩ := pr
+    refine ⟨ht', ?_⟩
+    have : (⟨t, ht'⟩ : Fin 2) ≠ ⟨s.val, hs⟩ := fun e => hne (by simpa using congrArg Fin.val e)
+    rw [hsl _ this]
+    exact hp
   intro exchange b ⟨bs, slotOf, st, ag, own⟩
-  obtain ⟨o1, lots1, bm, sold, hc1, st', hsl1, hlen, -, hrunS, hbound, hunits, hpaid, -⟩ :=
+  obtain ⟨o1, lots1, bm, sold, hc1, st', hsl1, hlen, -, hrunS, hbound, hunits, hpaid, hmem, heach, halign, -, -, -⟩ :=
     inheritingListed_outcome hlong lots bs st s hs picks q
   rw [hc] at hc1
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hc1)
-  obtain ⟨pieces, b', k, shares, proceeds, run, rep, cash, others⟩ :=
+  obtain ⟨pieces, b', k, hpieces, shares, proceeds, run, rep, cash, others⟩ :=
     sold_entries R pool st ag own hpool ⟨s.val, hs⟩ st' hsl1 hlen hrunS hbound
   obtain ⟨k', run'⟩ := run_sellOps_exchange _ _ exchange pieces b b' k run
-  refine ⟨pieces, b', k', by omega, fun paid some => proceeds.trans (hpaid paid some), run', rep, ?_, others⟩
-  rw [proceeds]
-  exact cash
+  refine ⟨pieces, b', k', by omega, fun paid some => proceeds.trans (hpaid paid some), ?_, run', rep, ?_, others⟩
+  · intro charge priced met
+    obtain ⟨paid, hsome⟩ := Option.isSome_iff_exists.mp met
+    rw [hpieces]
+    exact listed_priced R st ag hmem heach (halign paid hsome) priced
+  · rw [proceeds]
+    exact cash
 
 /-- **`ListedJournal.units_entries`, for the real sleeves**, from the purchase's statement and the
 reading (`received_entries`). -/
@@ -1174,6 +1298,9 @@ theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) 
         (inheritingLots listed).buy_units lots s units q charge = Result.ok (r, lots') ∧
         (inheritingSpec (W := W) (Z := Z) R pool).LInv lots' ∧
         (∀ t, t < 2 → t ≠ s.val → inheritingUnits lots' t = inheritingUnits lots t) ∧
+        (inheritingSpec (W := W) (Z := Z) R pool).day lots' = (inheritingSpec (W := W) (Z := Z) R pool).day lots ∧
+        (inheritingSpec (W := W) (Z := Z) R pool).counted lots' =
+          (inheritingSpec (W := W) (Z := Z) R pool).counted lots ∧
         (∀ why, r = core.result.Result.Err why → inheritingUnits lots' s.val = inheritingUnits lots s.val) ∧
         (r = core.result.Result.Ok () → inheritingUnits lots' s.val = inheritingUnits lots s.val + units.val) ∧
         ∀ b : Books J P (Fin N) Sec W, (inheritingSpec (W := W) (Z := Z) R pool).Rep lots b →
@@ -1182,6 +1309,8 @@ theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) 
             Execute.costV units.val q.val charge.val = some cost →
             cost ≤ b.holdings.cash (inheritingSpec (W := W) (Z := Z) R pool).taxable →
             ∃ (date : _) (c : _) (b' : Books J P (Fin N) Sec W) (k : _),
+              date.days = (inheritingSpec (W := W) (Z := Z) R pool).day lots ∧
+              c = (inheritingSpec (W := W) (Z := Z) R pool).counted lots cost ∧
               b.run [Books.Op.acquire (inheritingSpec (W := W) (Z := Z) R pool).taxable
                   ((inheritingSpec (W := W) (Z := Z) R pool).sleeve ⟨s.val, hs⟩) date units.val cost c] =
                 some (b', k) ∧
@@ -1191,13 +1320,13 @@ theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) 
               ∀ a, a ≠ (inheritingSpec (W := W) (Z := Z) R pool).taxable →
                 b'.holdings.cash a = b.holdings.cash a) := by
   intro lots ⟨bs0, st0, hlpool⟩ s units q charge hs
-  obtain ⟨r, lots', hb, hpl, out0⟩ := inheritingBuyUnits_outcome listed lots bs0 st0 s hs units q charge
+  obtain ⟨r, lots', hb, hpl, hday, hfx, out0⟩ := inheritingBuyUnits_outcome listed lots bs0 st0 s hs units q charge
   have hp' : ∀ t, (lots'.sleeves t).index.purchase_pool.val = pool t := fun t => by rw [hpl t]; exact hlpool t
-  refine ⟨r, lots', hb, ?_, ?_, ?_, ?_, ?_⟩
-  · rcases out0 with ⟨rfl, -⟩ | ⟨-, -, cents, date, cost, closing, changes, -, -, -, -, st', -⟩
+  refine ⟨r, lots', hb, ?_, ?_, by simp [inheritingSpec, hday], by simp [inheritingSpec, hfx], ?_, ?_, ?_⟩
+  · rcases out0 with ⟨rfl, -⟩ | ⟨-, -, cents, date, cost, closing, changes, -, -, -, -, -, st', -⟩
     · exact ⟨bs0, st0, hp'⟩
     · exact ⟨_, st', hp'⟩
-  · rcases out0 with ⟨rfl, -⟩ | ⟨-, -, cents, date, cost, closing, changes, -, -, -, -, -, -, -, -, hot⟩
+  · rcases out0 with ⟨rfl, -⟩ | ⟨-, -, cents, date, cost, closing, changes, -, -, -, -, -, -, -, -, -, hot⟩
     · exact fun _ _ _ => rfl
     · exact hot
   · intro why hr
@@ -1205,22 +1334,30 @@ theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) 
     · rfl
     · rw [hok] at hr; cases hr
   · intro hr
-    rcases out0 with ⟨rfl, ⟨why, h1⟩ | ⟨-, hz⟩⟩ | ⟨-, -, cents, date, cost, closing, changes, -, -, -, -, -, -, -, hun, -⟩
+    rcases out0 with ⟨rfl, ⟨why, h1⟩ | ⟨-, hz⟩⟩ | ⟨-, -, cents, date, cost, closing, changes, -, -, -, -, -, -, -, -, hun, -⟩
     · rw [h1] at hr; cases hr
     · omega
     · exact hun
   intro b ⟨bs, slotOf, st, ag, own⟩
-  obtain ⟨r1, lots1, hb1, -, out⟩ := inheritingBuyUnits_outcome listed lots bs st s hs units q charge
+  obtain ⟨r1, lots1, hb1, -, -, -, out⟩ := inheritingBuyUnits_outcome listed lots bs st s hs units q charge
   rw [hb] at hb1
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hb1)
-  rcases out with ⟨rfl, h1 | ⟨-, hz⟩⟩ | ⟨hr, -, cents, date, cost0, closing, changes, hw, -, hlt, acq, st', hother, hlen, -, -⟩
+  rcases out with ⟨rfl, h1 | ⟨-, hz⟩⟩ |
+    ⟨hr, -, cents, date, cost0, closing, changes, hw, hday, hcost0, hlt, acq, st', hother, hlen, -, -⟩
   · obtain ⟨why, rfl⟩ := h1
     exact ⟨fun _ _ => ⟨bs, slotOf, st, ag, own⟩, fun h => (by cases h)⟩
   · exact ⟨fun _ _ => ⟨bs, slotOf, st, ag, own⟩, fun _ _ pos => absurd hz (by omega)⟩
-  · refine ⟨fun why h => (by rw [hr] at h; cases h), fun _ cost _ worth hcash => ?_⟩
-    obtain ⟨c, b', k, run, rep, cash, others⟩ :=
+  · refine ⟨fun why h => (by rw [hr] at h; cases h), fun _ cost pos worth hcash => ?_⟩
+    obtain ⟨b', k, run, rep, cash, others⟩ :=
       received_entries R pool st ag own hlpool s hs hlt acq st' hother hlen hcash
-    exact ⟨date, c, b', k, run, rep, cash, others⟩
+    have hc : cost = cents.val := by
+      have : units.val ≠ 0 := by omega
+      simp only [Execute.costV, this, ↓reduceIte] at worth
+      rw [hw] at worth
+      exact (Option.some.inj worth).symm
+    refine ⟨date, _, b', k, hday, ?_, run, rep, cash, others⟩
+    rw [hcost0, hc]
+    rfl
 
 /-- **The real lots meet the contract of a listed order.** The listed sale's statement is discharged
 by `sell_listed_spec`, the purchase's by `buy_units_spec`; the one hypothesis is `hlong`, a fact about
