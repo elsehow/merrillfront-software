@@ -25,6 +25,15 @@ replace anything (`TieBasket.Clear`).
 What `month` takes of the ledger once for the run: the shell takes only an order carried out
 (`judgedX`) and withdrawals made (`judged`), and the lots keep their contract for a listed order (`hj`,
 which `Lots.inheritingListedJournal` gives for the real lots).
+
+**What this does not reach yet.** Each kind of month is tied only when the month has no fresh dues, assesses
+no year and closes none (the scope fields of `MonthIn`, `DeathIn`, `DrawingIn` and `TradeIn`). Under the
+encoded laws the specification makes dues on each instalment day and each balance day, assesses the year
+before in February, and the ledger closes its year in December, so `month` applies in May, July, August,
+October and November only, and `Tied` says nothing of a run from its first other month on. The ledger and
+the specification differ at the year's end (the ledger posts one bill at its December close; the
+specification assesses in February and demands instalments and a balance on the law's days); the last
+month of a life and a death in a month that trades, withdraws or closes a year are not tied either.
 -/
 
 @[expose] public section
