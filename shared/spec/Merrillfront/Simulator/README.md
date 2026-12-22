@@ -957,8 +957,11 @@ What the ledger is:
   [`year.rs`](../../rust/src/year.rs) contain no floating point. They are
   modules of the proved crate `books` (`shared/spec/rust`), and every public
   function in them is translated in the build (Charon and Aeneas, by
-  `rust/extract.sh`) into `Core/Extracted/Books.lean`. No theorem is proved
-  about them yet.
+  `rust/extract.sh`) into `Core/Extracted/Books.lean`. The ledger's month is
+  tied to the specification's step (`Ledger/TieAny.lean`) only in months
+  with no tax due, no assessment and no close: under the encoded laws May,
+  July, August, October and November, and not a run's last month. A whole
+  run is not tied yet.
 * Floating point remains in the market figures and their conversion, in the
   band decision of the rebalance review, in the real-dollar views a caller
   reads (`total`, `available`, `resources`, `stock_share`,
@@ -982,6 +985,9 @@ those tests or in the ledger's own comment:
   stepped up.
 * No account can be reserved from spending.
 * There are no wash sales or superficial losses.
+* The ledger posts a year's whole tax to its bill at the December close and
+  pays it the next month. The specification assesses the year on February 1
+  and pays instalments and each country's balance on the law's days.
 
 ### The step
 

@@ -212,8 +212,15 @@ to choose the next caller to check.
     amount round up). The postings and the year's figures
     ([`postings.rs`](rust/src/postings.rs), [`year.rs`](rust/src/year.rs)) contain no
     floating point. They are modules of the proved crate `books` and are
-    translated in the build by `rust/extract.sh`; no theorem is proved about
-    them yet. Floating point
+    translated in the build by `rust/extract.sh`. The ledger's month is tied
+    to the specification's step
+    ([`TieAny.lean`](Merrillfront/Simulator/Ledger/TieAny.lean)) only in
+    months with no tax due, no assessment and no close: under the encoded
+    laws May, July, August, October and November, and not a run's last
+    month. A whole run is not tied yet: the ledger posts a year's tax at
+    the December close and pays it in January, where the specification
+    assesses on February 1 and pays instalments and the balance on each
+    country's days. Floating point
     remains in the market figures and their conversion, the rebalance band and
     the real-dollar views callers read.
     The ledger has fractional share units where the spec has whole shares,
