@@ -98,7 +98,6 @@ shell builds it, and the specification's opening household `h`, in the tax year 
 
 What the shell writes into the state:
 * `no_bill`, `no_overdue`: nothing is billed and nothing is overdue.
-* `no_owing`: neither tax year's dues have anything of them yet (`ledger::EMPTY_DUES`, the default).
 * `no_pay`, `no_leave`, `no_benefits`, `no_withheld`: every pay, leave and benefit figure of the year is
   zero, and nothing is withheld toward either country.
 * `no_payouts`: every payout tally is zero.
@@ -118,7 +117,6 @@ structure OpeningIn [DecidableEq P] [DecidableEq Sec] (M : Spec J P Sec W N L) (
     (s : MState M S) (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
   no_bill : s.g.cash.bill = 0#i64
   no_overdue : s.g.cash.overdue = 0#u64
-  no_owing : s.g.owing = { before := books.ledger.EMPTY_DUES, this := books.ledger.EMPTY_DUES }
   no_pay : s.g.pay.total = Array.repeat 2#usize (Array.repeat 2#usize 0#u64)
   no_leave : s.g.annual.leave = Array.repeat 2#usize (Array.repeat 2#usize 0#u64)
   no_benefits : s.g.annual.benefits = Array.repeat 2#usize (Array.repeat 4#usize 0#u64)

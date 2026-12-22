@@ -11,8 +11,8 @@ each country and held by Ada and Ben in equal shares, and its second account is 
 the ledger's third treatment (`rothAccount`), holding only cash. The ledger's side is the real lots
 of `TieExamples`, each sleeve opened by `lots::open`, with the shell's receipt of the lot
 (`gain_accepted`: `receive` refuses none of a fresh sleeve's). The three openings `TieAny.opening_tied`
-takes hold (`gain_cash`, `gain_lots`, `gain_tax`), so a run from it ties (`gain_tied`) in any month
-after February, whatever the shell's conversions.
+takes hold (`gain_cash`, `gain_lots`, `gain_tax`, a year before of no tax), so a run from it ties
+(`gain_tied`) in any month of 2027 after April, whatever the shell's conversions.
 -/
 
 @[expose] public section
@@ -174,9 +174,10 @@ theorem gain_fields (cash roth : ℕ) :
   · simp [Holdings.block, Block.shares, Ownership.total_apportion]
 
 /-- **The household at the opening with a taxable lot**: as `house`, its taxable account holding the
-opening lot, its second account a Roth IRA holding `roth` and no shares. -/
+opening lot, its second account a Roth IRA holding `roth` and no shares; every year before 2027 assessed at
+no tax and no base, as an opening in 2027 states its year before. -/
 def houseG (cash roth : ℕ) : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit :=
-  { house cash roth with books := gainBooks cash roth }
+  { house cash roth with books := gainBooks cash roth, assessed := fun _ Y => if Y.year < 2027 then some ⟨0, 0, 0⟩ else none }
 
 /-- **The ledger's opening figures**: as `ghost`, the second account holding `roth` and no units. -/
 def ghostG (cash roth : U64) (level : U64) : Ghost Country Person ℕ Wrapper 2 :=
@@ -197,7 +198,6 @@ theorem gain_cash (cash roth level day : U64) (year : TaxYear) :
     TieOpen.OpeningIn spec year (stateG cash roth level day) (houseG cash.val roth.val) where
   no_bill := rfl
   no_overdue := rfl
-  no_owing := rfl
   no_pay := rfl
   no_leave := rfl
   no_benefits := rfl
@@ -249,25 +249,36 @@ theorem gain_lots (cash roth level day : U64) :
   sheltered := by simp
   unpooled := by simp
 
-/-- **The opening of the tax** (`TieDues.OpeningIn`), in a month after February. -/
-theorem gain_tax (cash roth : ℕ) (now : Month) (late : 3 ≤ TieDues.calendar now) :
-    TieDues.OpeningIn now (houseG cash roth) where
-  late := late
-  none_assessed _ _ := rfl
-  nothing_paid _ := by simp [houseG, house, TaxDue.onAccount]
-  nothing_later _ _ _ := by simp [houseG, house, TaxDue.onAccount]
+/-- **The opening of the tax** (`TieDues.OpeningIn`), in a month of 2027 after April: the year before
+with no tax (`zeroPos`). -/
+theorem gain_tax (cash roth : ℕ) (now : Month) (after : 5 ≤ TieDues.calendar now)
+    (year : now.taxYear.year = 2027) :
+    TieDues.OpeningIn zeroReadings.country now (houseG cash roth) zeroPos zeroOwing where
+  built := zero_opens _ after (by unfold TieDues.calendar; omega)
+  tax_fits k := by rcases TieDues.fin2 k with rfl | rfl <;> simp [zeroPos]
+  assessed_before k := by
+    simp only [show 3 ≤ TieDues.calendar now by omega, ↓reduceIte]
+    rcases TieDues.fin2 k with rfl | rfl <;> simp [houseG, zeroPos, TaxYear.before, year]
+  base_before k := by
+    rcases TieDues.fin2 k with rfl | rfl <;> simp [houseG, zeroPos, TaxYear.before, year]
+  this_unassessed k := by simp [houseG, year]
+  withheld_before k := by
+    rcases TieDues.fin2 k with rfl | rfl <;> simp [houseG, house, zeroPos, Withheld.toward]
+  paid_before k := by rcases TieDues.fin2 k with rfl | rfl <;> simp [houseG, house, zeroPos, TaxDue.onAccount]
+  paid_this k := by rcases TieDues.fin2 k with rfl | rfl <;> simp [houseG, house, zeroPos, TaxDue.onAccount]
+  nothing_later _ Y hY := by simp [houseG, house, TaxDue.onAccount]; omega
   dated := by simp [TieDues.Dated, houseG, house]
 
-/-- **A run from the opening with a taxable lot ties**, from any month after February, whatever the
+/-- **A run from the opening with a taxable lot ties**, from any month of 2027 after April, whatever the
 shell's conversions `C`. -/
 theorem gain_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) {Level Spending Market Paid Receipt E : Type}
     (C : Conv spec Unit Level Spending Market Paid Receipt E Unit) (cash roth level day : U64) (now : Month)
-    (late : 3 ≤ TieDues.calendar now) (n : ℕ) :
+    (after : 5 ≤ TieDues.calendar now) (year : now.taxYear.year = 2027) (n : ℕ) :
     Tied I reading pool zeroAssessor C person zeroReadings StepExamples.plans identical zeroAssess n now
       (stateG cash roth level day) (houseG cash.val roth.val) :=
   opening_tied I reading pool zeroAssessor C person zeroReadings StepExamples.plans identical zeroAssess hj
     (stateG cash roth level day) (houseG cash.val roth.val) (lotsAt day) units [gainLot] title [] now
-    (gain_cash _ _ _ _ _) (gain_lots _ _ _ _) (gain_tax _ _ now late) n
+    (gain_cash _ _ _ _ _) (gain_lots _ _ _ _) zeroPos (gain_tax _ _ now after year) n
 
 end Merrillfront.Simulator.Ledger.TieExamples

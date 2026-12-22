@@ -37,8 +37,8 @@ anything (`TieBasket.Clear`).
   **any last month `Case.ForLast` allows** (`last`).
 * Section 4: **runs of months**: `Tied n now s h` says that a run from the month `now` whose last month
   is `n` months later ties from `s` and `h`, for each month that `Case.For` or `Case.ForLast` allows (see
-  below); `tied` proves it from the invariant by induction, and `opening_tied` from the opening, its tax
-  as `TieDues.OpeningIn` says.
+  below); `tied` proves it from the invariant by induction, and `opening_tied` from the opening, in any
+  month, its tax as the opening's tax position for the year before makes it (`TieDues.OpeningIn`).
 
 **Which months this reaches today.** Every kind of month takes, through `Case.For`, that the law assesses
 the year before in February only (`replacing`: each country's period is the encoded law's, so
@@ -48,8 +48,7 @@ under the forecast's assumption about its law (`indexed`: `IndexedLaw.TodaysLawI
 December the year's close (`CloseIn`: the ledger closes exactly in December, and the assessor's taxes and
 the year's withholding fit the close), or, as the run's last, the close of the year so far and the ending
 (`LastIn`: the assessor's taxes and the year's withholding fit the close, the year's
-law and, in January, the year before's are today's indexed, and a run that ends in the year it opened
-owes nothing at the end for the year before it opened). Its life events are none or one death
+law and, in January, the year before's are today's indexed). Its life events are none or one death
 (`Passes`); a month with another life event, or two, is not yet told, so `month`, `last` and `Tied` say
 nothing of it.
 
@@ -75,6 +74,14 @@ input or a reading of it, not a fact the ledger proves:
   withheld (`TieMonth.SettleIn.estimate`); in January, the estimate of the year just closed is read off
   its close, under the same assumption about its law as February's (`indexed_jan`: the year's tax fits
   the close, `fits_jan`), `TieFallDue.estimate_before`;
+* the opening's tax position for the year before is the household's (`TieDues.OpeningIn`): its tax, as
+  stated, is the law's of the year before, which February assesses at the stated figures (`indexed`); the
+  household filed the year before's return, so the stated US base is §6654(d)(1)(B)(ii)'s prior-year part,
+  a 12-month year with a return filed; it pays Canada by the prior-year option capped by its estimate,
+  never the CRA's no-calculation option, which would base March and June on the second year before; and
+  the opening year's income, withholding, payouts and sales before the opening are not stated, so the
+  opening year's close assesses only the months from the opening, and what was paid toward the year
+  before the opening is credited against that;
 * the month's tax is one net amount: its fresh dues, balances and refunds with what was carried, one
   bill, a net refund received whole in the account the action names (`Action.refundTo`), the taxable
   account here (`IncomeIn.refund_into`);
@@ -117,7 +124,6 @@ basket and the register (`TieTradeMonth.GateIn`, `GateTold`); that the basket le
 proved from them (`TieTradeMonth.gate_of_checks`).
 
 **What is still owed.**
-* an opening in January or February (`TieDues.OpeningIn.late`), whose year before the ledger is not told;
 * a month with a life event other than one death, or with two.
 
 **What a month takes of the household's cash order.** Any month takes only that the action's funding
@@ -395,8 +401,6 @@ year before's `before`, the household `h` at its end and the ending's `price` an
   of it, less its refund and what was withheld toward it, fits `i64`;
 * `indexed_before`, `fits_before`: likewise of the year before, if it is not yet assessed (a run that ends
   in January);
-* `opened`: if the ledger has no close of the year before (a run that ends in the year it opened), the
-  ending's assessment of the year before leaves no balance;
 * `sum_fits`, `bill_fits`: the ending's balances, and with what was carried, fit `i64`. -/
 structure LastIn [FinEnum J] [FinEnum P] {M : Spec J P Sec W N L} (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s5 : MState M S) (m : Usize) (closing : Level)
@@ -429,8 +433,6 @@ structure LastIn [FinEnum J] [FinEnum P] {M : Spec J P Sec W N L} (AI : books.le
     (((assess month.taxYear.before before h el).tax (R.country k)).due : ℤ) -
       ((assess month.taxYear.before before h el).tax (R.country k)).refund -
       Withheld.toward h.withheld (R.country k) month.taxYear.before < 2 ^ 63
-  opened : s5.g.owing.before.closed = none → ∀ k : Fin 2,
-    TieLast.bal h (R.country k) month.taxYear.before ((assess month.taxYear.before before h el).tax (R.country k)) = 0
   sum_fits : -2 ^ 63 ≤ ((ending assess plans month law before h price el).balances.map (·.amount)).sum ∧
     ((ending assess plans month law before h price el).balances.map (·.amount)).sum < 2 ^ 63
   bill_fits : -2 ^ 63 ≤ (h.owed : ℤ) + ((ending assess plans month law before h price el).balances.map (·.amount)).sum ∧
@@ -482,7 +484,6 @@ theorem close_last [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : boo
   have hsum := TieLast.left_over_ending R.country bij assess plans month law before h price el hY ow d pays
     cl tax _ hfrom hw (lin.indexed closed g' hg cl tax _ (by rw [go']) hfrom) lin.fits
     (by rw [← eo]; exact lin.indexed_before) (by rw [← eo]; exact lin.fits_before)
-    (by rw [← eo]; exact lin.opened)
   have hb : g'.cash.bill.val = h.owed := by
     rw [gc, hcash, corr.1.1.bill]; simp
   have sf := lin.sum_fits
@@ -1016,7 +1017,8 @@ theorem tied
 end Month
 
 /-- **Runs of months from the opening tie.** From the opening, cash (`OpeningIn`), taxable lots
-(`LotsOpeningIn`) and tax (`TieDues.OpeningIn`, at the opening month `now`), every run of months from
+(`LotsOpeningIn`) and tax (`TieDues.OpeningIn`, at the opening month `now`, from the opening's tax position
+`p` for the year before), every run of months from
 `now` ties (`Tied`), whoever the two owners are and however the
 readings read the records; as `tied` says, of months whose life events are none or one death. -/
 theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
@@ -1031,12 +1033,11 @@ theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum 
     (units : Array (Array U64 2#usize) 3#usize) (os : List Lots.OpenLot) (title : ℕ → Ownership P)
     (xs : List (Lots.ShelterLot J Sec N))
     (now : Month) (opening : TieOpen.OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) now.taxYear s h)
-    (lin : TieOpen.LotsOpeningIn Rl pool lots0 units os title xs s h) (tax : TieDues.OpeningIn now h)
-    (n : ℕ) :
+    (lin : TieOpen.LotsOpeningIn Rl pool lots0 units os title xs s h) (p : books.ledger.Position)
+    (tax : TieDues.OpeningIn R.country now h p s.g.owing) (n : ℕ) :
     Tied I Rl pool AI C person R plans identical assess n now s h := by
   obtain ⟨corr, cov⟩ := TieOpen.opening_corrAll Rl pool now.taxYear s h lots0 units os title xs opening lin person R
   have dc := TieDues.opening R.country tax
-  rw [← opening.no_owing] at dc
   exact tied I Rl pool AI C person R plans identical assess hj n now s h
     ⟨corr, dc, cov.clear identical, tax.dated⟩
 

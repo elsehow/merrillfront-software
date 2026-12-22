@@ -985,7 +985,10 @@ What the ledger is:
   tied to the specification's step (`Ledger/TieAny.lean`) in any month:
   with tax due, February's assessment of the year before, December's close,
   the run's last month, and no life event or one death. A run of months ties
-  by induction from an opening in March or later (`Tied`, `opening_tied`).
+  by induction from an opening in any month (`Tied`, `opening_tied`), its
+  tax owing what the proved `ledger::opening_owing` makes of the year
+  before the opening states (`TieDues.OpeningIn`): the year closed, assessed
+  from March, its balance falling in April.
   The worked months (`Ledger/TieExamples.lean`) are a quiet May, a July
   that trades in an RRSP and a December that closes the year, each from an
   opening, and a February that assesses a balance left to pay, from a state

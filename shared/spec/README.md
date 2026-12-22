@@ -237,9 +237,9 @@ to choose the next caller to check.
     owner's treaty election is in force, nothing contributed while resident
     in Canada, every payout a qualified distribution: so both laws shelter
     it and neither taxes its payouts.
-    Still owed: a worked run chaining December, January and February from
-    an opening, a worked month that sells and buys in the taxable account,
-    an opening in January or February, and other life events.
+    Every opening states the household's tax position for the year before,
+    which the ledger opens by a proved rule in any month. Still owed: the
+    opening year's own figures before the opening, and other life events.
     See ["How production compares"](Merrillfront/Simulator/README.md#how-production-compares).
 
 ### Returns and decisions

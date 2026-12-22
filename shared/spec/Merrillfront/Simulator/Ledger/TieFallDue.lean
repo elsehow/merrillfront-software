@@ -516,7 +516,7 @@ theorem inst_before_tie [FinEnum J] (country : Fin 2 → J) (M : Month) (law : L
   rw [he, same.instBefore]
   unfold DuesFall.instBefore
   by_cases h1 : TieDues.calendar M = 1
-  · obtain ⟨cl, hcl⟩ := Option.isSome_iff_exists.mp (dc.assessable (by omega)).1
+  · obtain ⟨cl, hcl⟩ := Option.isSome_iff_exists.mp dc.closed_before
     rw [hcl, dc.before.base k, dc.before.demanded k]
     simp only [Option.elim, dc.closed_withheld k cl hcl, kept, capB h1 cl hcl]
   · have none : ∀ x ∈ (payingOf k.val).instalments.val,
@@ -989,7 +989,7 @@ theorem DuesCorr.posted [FinEnum J] (country : Fin 2 → J) (M : Month) (law : L
         have := hst.mp rfl
         simp only [Bool.or_true, true_and, true_iff]
         omega
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [t2]
     refine ⟨dB, fun k => ?_, fun k => ?_, fun hA => ?_⟩
     · rw [b1, b0, dc.before.base k, assessed]
@@ -1003,8 +1003,10 @@ theorem DuesCorr.posted [FinEnum J] (country : Fin 2 → J) (M : Month) (law : L
   · intro k; rw [t2]; exact dS k
   · intro k; rw [t2, ts1, ts0]; exact dc.unsettled k
   · intro h2
-    rw [t2, c1, c0, a1, a0]
+    rw [t2, a1, a0]
     exact dc.assessable (by omega)
+  · rw [t2, c1, c0]
+    exact dc.closed_before
   · intro k cl hcl
     rw [t2, c1, c0] at hcl
     rw [kept k]
@@ -1079,9 +1081,9 @@ theorem DuesCorr.assessing [FinEnum J] (country : Fin 2 → J) (M : Month)
   have hcw := dc.closed_withheld
   have hcf := dc.closed_from
   have hop := dc.this_open
-  have has := dc.assessable (by omega)
-  rw [t1] at hb ht hst hun hcw hcf has hop
-  obtain ⟨hcs, hna⟩ := has
+  have hna := dc.assessable (by omega)
+  have hcs := dc.closed_before
+  rw [t1] at hb ht hst hun hcw hcf hna hcs hop
   obtain ⟨cl, hcl⟩ := Option.isSome_iff_exists.mp hcs
   have hp : prepared o 2 =
       (⟨{ o.before with assessed := true }, { o.this with base := cl.next }⟩ : books.ledger.Owing) := by
@@ -1108,7 +1110,7 @@ theorem DuesCorr.assessing [FinEnum J] (country : Fin 2 → J) (M : Month)
     · rw [sQ.bdem, e1, sP.bdem]
     · rw [sQ.tdem, e2, sP.tdem]
     · rw [sQ.bsettled, e3]; exact sP.bsettled
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [t2]
     refine ⟨fun k => ?_, fun k => ?_, fun k => ?_, fun _ => ?_⟩
     · rw [(keepD k).1, hb.demanded k, (hdem k).1]
@@ -1128,6 +1130,7 @@ theorem DuesCorr.assessing [FinEnum J] (country : Fin 2 → J) (M : Month)
     simp
   · intro k; rw [t2, ts1, ts0]; exact hun k
   · intro h2; rw [c2] at h2; omega
+  · rw [t2, c1, c0, hcl]; rfl
   · intro k cl' hcl'
     rw [t2, c1, c0, hcl] at hcl'
     cases hcl'

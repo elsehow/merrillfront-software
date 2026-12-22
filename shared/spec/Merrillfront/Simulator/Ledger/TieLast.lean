@@ -97,9 +97,7 @@ country's paying of the year before the encoded law's (`pays`: its balance in Ap
 the household withheld toward it (`hw`): what of the year before and of this year has not fallen due,
 `ow` with the close recorded (`SettleUp.leftOverV`), is what the ending's balances add up to. Taken: the
 year's law is today's indexed (`indexed`), and so, if it is not yet assessed, the year before's
-(`indexed_before`), each balance fitting `i64` (`fits`, `fits_before`); and, if the ledger has no close of
-the year before (a run that ends in the year it opened), that the ending's assessment of the year before
-leaves no balance (`opened`). -/
+(`indexed_before`), each balance fitting `i64` (`fits`, `fits_before`). -/
 theorem left_over_ending [FinEnum J] [FinEnum P] (country : Fin 2 → J) (bij : Function.Bijective country)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
     (plans : Plans J W) (M : Month) (law : Laws J P W Status Rates M.taxYear)
@@ -125,9 +123,7 @@ theorem left_over_ending [FinEnum J] [FinEnum P] (country : Fin 2 → J) (bij : 
         Withheld.toward h.withheld (country k) M.taxYear.before ∧
       (((assess M.taxYear.before before h el).tax (country k)).due : ℤ) -
         ((assess M.taxYear.before before h el).tax (country k)).refund -
-        Withheld.toward h.withheld (country k) M.taxYear.before < 2 ^ 63)
-    (opened : ow.before.closed = none → ∀ k : Fin 2,
-      bal h (country k) M.taxYear.before ((assess M.taxYear.before before h el).tax (country k)) = 0) :
+        Withheld.toward h.withheld (country k) M.taxYear.before < 2 ^ 63) :
     leftOverV ow.before + leftOverV { ow.this with closed := some cl } =
       ((ending assess plans M law before h price el).balances.map (·.amount)).sum := by
   have t : TieDues.turned (TieDues.calendar M + 1) ow = ow := by
@@ -142,7 +138,8 @@ theorem left_over_ending [FinEnum J] [FinEnum P] (country : Fin 2 → J) (bij : 
   have dL := d.closed_left
   have dF := d.closed_from
   have dO := d.this_open
-  rw [t] at dB dT dS dU dW dL dF dO
+  have dC := d.closed_before
+  rw [t] at dB dT dS dU dW dL dF dO dC
   have uT : Unassessed h M.taxYear = true :=
     (unassessed_iff country bij h M.taxYear).mpr (none_of_assessed dT dO)
   rw [ending_sum, uT]
@@ -171,15 +168,7 @@ theorem left_over_ending [FinEnum J] [FinEnum P] (country : Fin 2 → J) (bij : 
     intro k
     rw [(TieFallDue.due_day _ (pays k).due_next M hY).1, ← (pays k).due_month, TieFallDue.payingOf_due]
   rcases hcl : ow.before.closed with _ | cl0
-  · have ha : ow.before.assessed = false := by
-      cases e : ow.before.assessed
-      · rfl
-      · have := dB.closed e; rw [hcl] at this; simp at this
-    have uB : Unassessed h M.taxYear.before = true :=
-      (unassessed_iff country bij h M.taxYear.before).mpr (none_of_assessed dB ha)
-    have lB : leftOverV ow.before = 0 := by unfold leftOverV; rw [hcl]
-    rw [lB, uB, none_of_assessed dB ha 0, none_of_assessed dB ha 1, opened hcl 0, opened hcl 1]
-    simp
+  · rw [hcl] at dC; simp at dC
   · have lB : leftOverV ow.before = termV ow.before cl0 0 + termV ow.before cl0 1 := by
       unfold leftOverV; rw [hcl]
     rw [lB]

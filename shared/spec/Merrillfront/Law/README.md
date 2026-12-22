@@ -1990,6 +1990,21 @@ pinned (the modules' examples; "Official examples", above).
   is made up at the next and otherwise moves to the balance, and an
   instalment the household's estimate holds below the year before's share
   costs nothing (s. 161; §6654(a)).
+* **The year before at an opening.** A run opens stating each country's tax
+  of the year before, what was withheld and paid toward it, its base for the
+  opening year, the year before's own base and what was already paid toward
+  the opening year, in whole US cents, converted by whoever states the opening
+  (the ledger converts none of them). The step takes the year before as
+  closed, assessed from March and its balance or refund falling in April;
+  after April it is settled, its cash in the opening's. An overpayment of the
+  year before applied to the opening year's estimated tax (§6402(b); the
+  CRA's transfer of a refund to instalments) is no separate figure: after
+  April it is part of what was already paid toward the opening year. Through
+  April the year before's overpayment is still to come and is refunded in
+  April; applying it to the opening year instead is not read. Interest of s. 161 and the addition of §6654(a) on an
+  underpaid year before have no figure: the opening states none owed. When a
+  refund is paid is not in the supplied texts (ITA s. 164 and §6402 were not
+  supplied): the step refunds it in April, as it pays a balance.
 * **Withholding on withdrawals, our readings.** What is withheld from a
   withdrawal is an input, and nothing checks it against what a payer must
   withhold: Pub. 505 (2026) withholds 10% of a nonperiodic payment unless the

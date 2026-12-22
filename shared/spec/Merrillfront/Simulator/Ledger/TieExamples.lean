@@ -18,7 +18,7 @@ it. The ledger's side is the real lots, each sleeve opened by `lots::open` (sect
 whose conversions are constants (section 3).
 
 * Section 2: the household and the ledger's opening state, and the three openings `opening_tied` takes
-  (`opening_cash`, `opening_lots`, `opening_tax`).
+  (`opening_cash`, `opening_lots`, `opening_tax`), the year before of no tax (`zeroPos`, `zeroOwing`).
 * Section 4: **a quiet May** (`may_for`), the opening month: a pay into the taxable account and flexible
   spending paid from it, no order, no life event; the run from it ties (`may_tied`), and May is fed to that tie
   from its statement alone, its sales named there as none (`may_ran`).
@@ -264,7 +264,8 @@ def openBooks (cash rrsp : ℕ) : Books Country Person (Fin 2) ℕ Wrapper :=
 
 /-- **The household at the opening**, with `cash` in the taxable account and `rrsp` in the RRSP: Ada and
 Ben married, everyone a US citizen resident in Canada, their heirs their children, no payment, tax or
-withholding on record. -/
+withholding on record; every year before 2028 assessed at no tax and no base, as an opening in 2028
+states its year before. -/
 def house (cash rrsp : ℕ) : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit where
   facts p := ⟨p ≠ .eve, Cast.spouse p, inCanada p⟩
   heirs
@@ -275,6 +276,42 @@ def house (cash rrsp : ℕ) : Household Country Person (Fin 2) ℕ Wrapper Statu
   books := openBooks cash rrsp
   register := .empty
   carried := ()
+  assessed _ Y := if Y.year < 2028 then some ⟨0, 0, 0⟩ else none
+
+/-- **A year before with no tax**, as an opening states it (`ledger::Position`): nothing assessed, withheld
+or paid toward it, no base, and nothing paid toward the opening year. -/
+def zeroPos : books.ledger.Position :=
+  ⟨Array.repeat 2#usize 0#i64, Array.repeat 2#usize 0#u64, Array.repeat 2#usize 0#u64,
+    Array.repeat 2#usize 0#u64, Array.repeat 2#usize 0#u64, Array.repeat 2#usize 0#u64⟩
+
+/-- The close of a year with no tax: nothing left, withheld or to base the next year's instalments on. -/
+def zeroClose : books.ledger.Closing :=
+  ⟨Array.repeat 2#usize 0#i64, Array.repeat 2#usize 0#u64, Array.repeat 2#usize 0#u64⟩
+
+/-- **The tax owing an opening after April makes of a year before with no tax** (`ledger::opening_owing`):
+the year before closed with nothing left, assessed and its balances fallen due; nothing of this year. -/
+def zeroOwing : books.ledger.Owing :=
+  ⟨{ base := Array.repeat 2#usize 0#u64, demanded := Array.repeat 2#usize 0#u64, closed := some zeroClose,
+      assessed := true, settled := Array.repeat 2#usize true }, books.ledger.EMPTY_DUES⟩
+
+/-- **An opening after April with no tax the year before opens owing `zeroOwing`**, in its month of the
+calendar. -/
+theorem zero_opens (c : ℕ) (after : 5 ≤ c) (le : c ≤ 12) :
+    ∃ m : U32, m.val = c ∧ books.ledger.opening_owing m zeroPos = Result.ok (core.result.Result.Ok zeroOwing) := by
+  have b : c ≤ UScalar.cMax .U32 := by
+    have : UScalar.cMax .U32 = 4294967295 := by decide
+    omega
+  refine ⟨UScalar.ofNat c b, by simp [UScalar.ofNat, UScalar.ofNatCore_val_eq], ?_⟩
+  have hm : (UScalar.ofNat c b : U32).val = c := by simp [UScalar.ofNat, UScalar.ofNatCore_val_eq]
+  have fits : TieDues.OpeningFits (UScalar.ofNat c b : U32).val zeroPos := by
+    rw [hm]
+    refine ⟨by omega, le, fun h => absurd h (by omega), fun k => ?_⟩
+    rcases TieDues.fin2 k with rfl | rfl <;> simp [zeroPos, TieDues.LeftFits]
+  rw [TieDues.opening_owing_eq _ zeroPos fits (by omega) (Array.repeat 2#usize 0#i64)
+    (fun k => by rcases TieDues.fin2 k with rfl | rfl <;> simp [zeroPos])]
+  unfold TieDues.openedBefore TieDues.openedThis zeroOwing zeroClose books.ledger.EMPTY_DUES
+  simp [hm, show 2 < c by omega, show 4 < c by omega, zeroPos]
+  rfl
 
 /-- The ledger's taxable account, holding `cash` and no units. -/
 def account (cash : U64) : books.postings.Account := ⟨cash, Array.repeat 2#usize 0#u64⟩
@@ -283,7 +320,7 @@ def account (cash : U64) : books.postings.Account := ⟨cash, Array.repeat 2#usi
 def rrspAccount (rrsp : U64) : books.postings.Account := ⟨rrsp, Array.make 2#usize [1_000#u64, 0#u64]⟩
 
 /-- **The ledger's opening figures**: the two accounts, nothing billed, owed, paid, withheld or
-received, the tax owing empty, at the price level `level`. -/
+received, the year before closed with no tax (`zeroOwing`), at the price level `level`. -/
 def ghost (cash rrsp : U64) (level : U64) : Ghost Country Person ℕ Wrapper 2 where
   cash := ⟨alloc.vec.Vec.from [account cash, rrspAccount rrsp] (by simp; scalar_tac), 0#i64, 0#u64⟩
   tallies := ⟨Array.repeat 2#usize (Array.repeat 3#usize 0#i64),
@@ -293,7 +330,7 @@ def ghost (cash rrsp : U64) (level : U64) : Ghost Country Person ℕ Wrapper 2 w
   pay := ⟨Array.repeat 2#usize (Array.repeat 2#usize 0#u64)⟩
   annual := ⟨Array.repeat 2#usize (Array.repeat 4#usize 0#u64), Array.repeat 2#usize (Array.repeat 2#usize 0#u64),
     Array.repeat 2#usize (Array.repeat 2#usize 0#u64)⟩
-  owing := ⟨books.ledger.EMPTY_DUES, books.ledger.EMPTY_DUES⟩
+  owing := zeroOwing
   lots := openBooks cash.val rrsp.val
   posted := []
 
@@ -410,7 +447,6 @@ theorem opening_cash (cash rrsp level day : U64) (year : TaxYear) :
     TieOpen.OpeningIn spec year (state cash rrsp level day) (house cash.val rrsp.val) where
   no_bill := rfl
   no_overdue := rfl
-  no_owing := rfl
   no_pay := rfl
   no_leave := rfl
   no_benefits := rfl
@@ -463,15 +499,6 @@ theorem opening_lots (cash rrsp level day : U64) :
     rw [(open_fields _ _).2.2.2.1, (open_fields _ _).1]
     exact rrsp_unpooled c
 
-/-- **The opening of the tax** (`TieDues.OpeningIn`), in a month after February. -/
-theorem opening_tax (cash rrsp : ℕ) (now : Month) (late : 3 ≤ TieDues.calendar now) :
-    TieDues.OpeningIn now (house cash rrsp) where
-  late := late
-  none_assessed _ _ := rfl
-  nothing_paid _ := by simp [house, TaxDue.onAccount]
-  nothing_later _ _ _ := by simp [house, TaxDue.onAccount]
-  dated := by simp [TieDues.Dated, house]
-
 /-! ## 3. The two sides' fixed parts -/
 
 /-- The readings read nothing, of any payment, withholding or receipt; the ledger's countries are the
@@ -484,6 +511,25 @@ def zeroReadings : Readings Country Person (Fin 2) Item where
   withheld _ _ := 0
   payout _ _ := 0
   country := ![.us, .canada]
+
+/-- **The opening of the tax** (`TieDues.OpeningIn`), in a month of 2028 after April: the year before
+with no tax (`zeroPos`). -/
+theorem opening_tax (cash rrsp : ℕ) (now : Month) (after : 5 ≤ TieDues.calendar now)
+    (year : now.taxYear.year = 2028) :
+    TieDues.OpeningIn zeroReadings.country now (house cash rrsp) zeroPos zeroOwing where
+  built := zero_opens _ after (by unfold TieDues.calendar; omega)
+  tax_fits k := by rcases TieDues.fin2 k with rfl | rfl <;> simp [zeroPos]
+  assessed_before k := by
+    simp only [show 3 ≤ TieDues.calendar now by omega, ↓reduceIte]
+    rcases TieDues.fin2 k with rfl | rfl <;> simp [house, zeroPos, TaxYear.before, year]
+  base_before k := by
+    rcases TieDues.fin2 k with rfl | rfl <;> simp [house, zeroPos, TaxYear.before, year]
+  this_unassessed k := by simp [house, year]
+  withheld_before k := by rcases TieDues.fin2 k with rfl | rfl <;> simp [house, zeroPos, Withheld.toward]
+  paid_before k := by rcases TieDues.fin2 k with rfl | rfl <;> simp [house, zeroPos, TaxDue.onAccount]
+  paid_this k := by rcases TieDues.fin2 k with rfl | rfl <;> simp [house, zeroPos, TaxDue.onAccount]
+  nothing_later _ Y hY := by simp [house, TaxDue.onAccount]; omega
+  dated := by simp [TieDues.Dated, house]
 
 /-- No two securities are identical. -/
 def identical : Country → ℕ → ℕ → Bool := fun _ _ _ => false
@@ -955,7 +1001,7 @@ theorem may_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
       mayState (house 300_00 0) :=
   opening_tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess hj
     mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] may (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
-    (opening_tax _ _ may (by decide)) n
+    zeroPos (opening_tax 300_00 0 may (by decide) (by decide)) n
 
 /-- **May, fed to the tie from its statement alone**: `Tied` names May's sales (none, a quiet month),
 so the household's action in May, told as `Case.For` asks (`may_for`), is a month the ledger runs, to a
@@ -1679,7 +1725,7 @@ theorem july_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
       julyState (house 300_00 0) :=
   opening_tied I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical zeroAssess hj
     julyState (house 300_00 0) (lotsAt _) units [] title [rrspLot] july (opening_cash _ _ _ _ _)
-    (opening_lots _ _ _ _) (opening_tax _ _ july (by decide)) n
+    (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 july (by decide) (by decide)) n
 
 /-- **July, fed to the tie from its statement alone**: `Tied` names July's sales, the RRSP's sale and no
 taxable one, so the household's action in July, told as `Case.For` asks (`july_for`), is a month the
@@ -1884,7 +1930,7 @@ theorem dec_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
       mayState (house 300_00 0) :=
   opening_tied I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical zeroAssess hj
     mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] dec (opening_cash _ _ _ _ _)
-    (opening_lots _ _ _ _) (opening_tax _ _ dec (by decide)) n
+    (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 dec (by decide) (by decide)) n
 
 /-- **December, fed to the tie from its statement alone**: a quiet month whose close closes the year, to a
 state from which the rest of the run, January on, ties. -/
@@ -1981,17 +2027,22 @@ theorem feb_dues : TieDues.DuesCorr zeroReadings.country feb (house 300_00 0) fe
   settled k := by fin_cases k <;> decide +kernel
   unsettled k := by fin_cases k <;> decide +kernel
   assessable _ := by decide +kernel
+  closed_before := by decide +kernel
   closed_withheld k cl h := by
     have e : cl = febClose := (Option.some.inj h).symm
     subst e
     fin_cases k <;> decide +kernel
-  closed_left _ _ _ _ h := by simp [house] at h
+  closed_left _ _ _ _ h := by
+    have : feb.taxYear.before.year = 2028 := by decide
+    simp [house, this] at h
   closed_from cl h := by
     have e : cl = febClose := (Option.some.inj h).symm
     subst e
     exact ⟨febTax, rate, feb_closed_from⟩
   this_open := by decide +kernel
-  later _ _ _ := by simp [house, TaxDue.onAccount]
+  later _ Y hY := by
+    have : feb.taxYear.year = 2029 := by decide
+    simp [house, TaxDue.onAccount]; omega
 
 /-- **The built state stands for the household at the start of February** (`Inv`): the opening's cash and
 lots, the tax owing as `feb_dues` says. -/

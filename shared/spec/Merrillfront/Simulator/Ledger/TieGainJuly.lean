@@ -859,7 +859,7 @@ theorem g_for (hlong : ∀ day, ∃ b, TI.long terms day = Result.ok b) :
 theorem g_tied (hlong : ∀ day, ∃ b, TI.long terms day = Result.ok b) (n : ℕ) :
     Tied (realLots TI terms gains0) reading pool zeroAssessor gConv person zeroReadings StepExamples.plans identical
       zeroAssess n gMonth gStart (houseG 300_00 0) :=
-  gain_tied _ (g_journal hlong) gConv 300_00#u64 0#u64 1#u64 gDay gMonth (by decide) n
+  gain_tied _ (g_journal hlong) gConv 300_00#u64 0#u64 1#u64 gDay gMonth (by decide) (by decide) n
 
 /-- **The gain July, fed to the tie from its statement alone**: `Tied` names its sales, the taxable
 sale of half the opening lot and no sheltered one, so the household's action, told as `Case.For` asks

@@ -17,8 +17,9 @@ has passed.
 * Section 1: the specification's month keeps what it demands on account (`step_onAccount`): what was
   demanded on account of each year after a month is what was before, and what the month demanded; and a
   month that assesses nothing keeps the assessments (`step_assessed`).
-* Section 2: `DuesCorr`, and that it holds at the opening (`opening`); after a month before December it
-  is the next month's (`DuesAt.next`), and after December the next year's January's (`DuesAt.close`).
+* Section 2: `DuesCorr`, and that it holds at the opening (`opening`), whose tax owing the proved rule
+  makes from the opening's tax position (`opening_owing_spec`); after a month before December it is the
+  next month's (`DuesAt.next`), and after December the next year's January's (`DuesAt.close`).
 -/
 
 @[expose] public section
@@ -327,8 +328,9 @@ before the year's close; its dues read as `fall_due` reads them in the month (`t
 * `settled`: each balance of the year before has fallen due exactly when the year is assessed and April,
   each balance's month (`paying::us`, `paying::canada`), has passed;
 * `unsettled`: no balance of this year has fallen due;
-* `assessable`: in January and February the year before is closed and not yet assessed, so that the ledger
-  assesses it in February as the household's is assessed;
+* `assessable`: in January and February the year before is not yet assessed, so that the ledger assesses it
+  in February as the household's is assessed;
+* `closed_before`: the year before is closed, by the opening or by the ledger's own close;
 * `closed_withheld`, `closed_left`: once the year before is closed, its close's withholding toward each
   country is the household's withholding toward the year, and its tax left, for a year the household has
   assessed, is the assessment's tax less its refund and that withholding;
@@ -343,7 +345,8 @@ structure DuesAt (country : Fin 2 → J) (c : ℕ) (Y : TaxYear) (h : Household 
   settled : ∀ k : Fin 2, (turned c o).before.settled.val[k.val]! = true ↔
     ((turned c o).before.assessed = true ∧ 4 < c)
   unsettled : ∀ k : Fin 2, (turned c o).this.settled.val[k.val]! = false
-  assessable : c ≤ 2 → (turned c o).before.closed.isSome ∧ (turned c o).before.assessed = false
+  assessable : c ≤ 2 → (turned c o).before.assessed = false
+  closed_before : (turned c o).before.closed.isSome
   closed_withheld : ∀ (k : Fin 2) cl, (turned c o).before.closed = some cl →
     (cl.withheld.val[k.val]!).val = Withheld.toward h.withheld (country k) Y.before
   closed_left : ∀ (k : Fin 2) cl, (turned c o).before.closed = some cl → ∀ a,
@@ -369,50 +372,360 @@ theorem next_month {month : Month} (c12 : calendar month ≠ 12) :
   congr 1
   omega
 
-/-- **The scope of the opening, for its tax**, at the opening month `now`:
-* `late`: the opening month is after February, so that no month of the run assesses the year before the
-  opening, whose tax the ledger is not told;
-* `none_assessed`: the household has no assessed year;
-* `nothing_paid`: nothing was demanded on account of the opening year's tax or the year before's, or of
-  any later year's;
+/-! ### The opening's tax owing (`ledger::opening_owing`) -/
+
+/-- **What the opening refuses of a country** (`ledger::opening_left`): its tax of the year before less its
+withholding `t - w`, and that less what was paid `t - w - pd`, fit `i64`, and so does the base `n`. -/
+def LeftFits (t : ℤ) (w pd n : ℕ) : Prop :=
+  -2 ^ 63 ≤ t - w ∧ t - w ≤ 2 ^ 63 - 1 ∧ -2 ^ 63 ≤ t - w - pd ∧ t - w - pd ≤ 2 ^ 63 - 1 ∧ n ≤ 2 ^ 63 - 1
+
+/-- **A country's tax of the year before, as the opening states it, less its withholding**
+(`ledger::opening_left`): given back exactly when it fits (`LeftFits`). -/
+theorem opening_left_spec (t : I64) (w pd n : U64) :
+    books.ledger.opening_left t w pd n ⦃ r =>
+      (LeftFits t.val w.val pd.val n.val → ∃ l, r = core.result.Result.Ok l) ∧
+      ∀ l, r = core.result.Result.Ok l → l.val = t.val - w.val ∧ n.val ≤ 2 ^ 63 - 1 ⦄ := by
+  unfold books.ledger.opening_left
+  simp only [lift, bind_ok]
+  have h1 := Year.i128_of_i64 t
+  have h2 := Year.i128_of_u64 w
+  have h3 := Year.i128_of_u64 pd
+  step with IScalar.sub_spec (x := IScalar.cast .I128 t) (y := UScalar.hcast .I128 w)
+    (by rw [h1, h2]; scalar_tac) (by rw [h1, h2]; scalar_tac) as ⟨left, hl⟩
+  step with IScalar.sub_spec (x := left) (y := UScalar.hcast .I128 pd)
+    (by rw [hl, h1, h2, h3]; scalar_tac) (by rw [hl, h1, h2, h3]; scalar_tac) as ⟨bal, hb⟩
+  have mx : (IScalar.cast .I128 core.num.I64.MAX).val = 2 ^ 63 - 1 := by decide +kernel
+  have mn : (IScalar.cast .I128 core.num.I64.MIN).val = -2 ^ 63 := by decide +kernel
+  have mu : (IScalar.hcast .U64 core.num.I64.MAX).val = 2 ^ 63 - 1 := by decide +kernel
+  rw [h1, h2] at hl
+  rw [hl, h3] at hb
+  split_ifs with c1 c2 c3 c4 c5 <;>
+    simp only [WP.spec_ok, reduceCtorEq, false_imp_iff, implies_true, and_true, exists_false, imp_false,
+      LeftFits, not_and]
+  · have : left.val < (IScalar.cast .I128 core.num.I64.MIN).val := c1
+    omega
+  · have : (IScalar.cast .I128 core.num.I64.MAX).val < left.val := c2
+    omega
+  · have : bal.val < (IScalar.cast .I128 core.num.I64.MIN).val := c3
+    omega
+  · have : (IScalar.cast .I128 core.num.I64.MAX).val < bal.val := c4
+    omega
+  · have : (IScalar.hcast .U64 core.num.I64.MAX).val < n.val := c5
+    omega
+  refine ⟨fun _ => ⟨_, rfl⟩, ?_⟩
+  intro l hl'
+  simp only [core.result.Result.Ok.injEq] at hl'
+  subst hl'
+  have ilo : (IScalar.cast .I128 core.num.I64.MIN).val ≤ left.val := not_lt.mp c1
+  have ihi : left.val ≤ (IScalar.cast .I128 core.num.I64.MAX).val := not_lt.mp c2
+  rw [mn] at ilo
+  rw [mx] at ihi
+  have := Year.i64_of_i128 left ⟨by simp only [Merrillfront.Simulator.Ledger.lo]; omega,
+    by simp only [Merrillfront.Simulator.Ledger.hi]; omega⟩
+  refine ⟨by rw [this, hl], ?_⟩
+  have h5 : n.val ≤ (IScalar.hcast .U64 core.num.I64.MAX).val := not_lt.mp c5
+  rw [mu] at h5
+  exact_mod_cast h5
+
+/-- A pair's entry at an index below two. -/
+theorem ix2 {α : Type} [Inhabited α] (x : Array α 2#usize) (i : Usize) (hi : i.val < 2) :
+    x.index_usize i = .ok x.val[i.val]! := by
+  have hl : x.val.length = 2 := by simp
+  have : i.val < x.val.length := by omega
+  simp [Array.index_usize, List.getElem?_eq_getElem this, getElem!_pos x.val i.val this]
+
+/-- Two pairs with the same two entries are the same. -/
+theorem arr2_ext {α : Type} [Inhabited α] (x y : Array α 2#usize) (h0 : x.val[0]! = y.val[0]!)
+    (h1 : x.val[1]! = y.val[1]!) : x = y := by
+  apply Aeneas.Std.Array.ext
+  have hx : x.val.length = 2 := by simp
+  have hy : y.val.length = 2 := by simp
+  apply List.ext_getElem (by rw [hx, hy])
+  intro i i1 i2
+  have : i = 0 ∨ i = 1 := by omega
+  rcases this with rfl | rfl
+  · rwa [getElem!_pos x.val 0 i1, getElem!_pos y.val 0 i2] at h0
+  · rwa [getElem!_pos x.val 1 i1, getElem!_pos y.val 1 i2] at h1
+
+/-- The year before as the opening leaves it in the month `c` (`ledger::opening_owing`). -/
+def openedBefore (p : books.ledger.Position) (cl : books.ledger.Closing) (c : ℕ) : books.ledger.Dues :=
+  { base := p.base, demanded := p.paid, closed := some cl, assessed := decide (2 < c),
+    settled := Array.make 2#usize [decide (2 < c ∧ 4 < c), decide (2 < c ∧ 4 < c)] }
+
+/-- The opening year as the opening leaves it in the month `c`. -/
+def openedThis (p : books.ledger.Position) (c : ℕ) : books.ledger.Dues :=
+  { base := if 2 < c then p.next else Array.repeat 2#usize 0#u64, demanded := p.paid_this_year,
+    closed := none, assessed := false, settled := Array.repeat 2#usize false }
+
+/-- **The tax owing as the run opens** (`ledger::opening_owing`): given back only for a month of the calendar,
+and in January only if nothing was paid toward the opening year; as the month's dues read it (`turned`), the
+year before is closed with the stated tax less its withholding left, assessed from March, its balances
+fallen due after April (`openedBefore`), and this year has the year before's base from March and what was
+paid toward it (`openedThis`). -/
+theorem opening_owing_spec (m : U32) (p : books.ledger.Position) :
+    books.ledger.opening_owing m p ⦃ r => ∀ o, r = core.result.Result.Ok o →
+      1 ≤ m.val ∧ m.val ≤ 12 ∧
+      (m.val = 1 → ∀ k : Fin 2, (p.paid_this_year.val[k.val]!).val = 0) ∧
+      ∃ cl : books.ledger.Closing, cl.withheld = p.withheld ∧ cl.next = p.next ∧
+        (∀ k : Fin 2, (cl.left.val[k.val]!).val = (p.tax.val[k.val]!).val - (p.withheld.val[k.val]!).val ∧
+          (p.next.val[k.val]!).val ≤ 2 ^ 63 - 1) ∧
+        turned m.val o = ⟨openedBefore p cl m.val, openedThis p m.val⟩ ⦄ := by
+  unfold books.ledger.opening_owing
+  split
+  · simp
+  split
+  · simp
+  rename_i c1 c2
+  have hm1 : 1 ≤ m.val := by have : (1#u32).val ≤ m.val := not_lt.mp c1; simpa using this
+  have hm12 : m.val ≤ 12 := by have : m.val ≤ (12#u32).val := not_lt.mp c2; simpa using this
+  have us : books.paying.US.val = 0 := by simp [books.paying.US]
+  have ca : books.paying.CANADA.val = 1 := by simp [books.paying.CANADA]
+  simp only [ix2 _ books.paying.US (by omega), ix2 _ books.paying.CANADA (by omega), us, ca, bind_ok]
+  step with opening_left_spec as ⟨ru, _, hru⟩
+  rcases ru with lu | fu
+  swap
+  · simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
+  obtain ⟨hlu, hnu⟩ := hru lu rfl
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  step with opening_left_spec as ⟨rc, _, hrc⟩
+  rcases rc with lc | fc
+  swap
+  · simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
+  obtain ⟨hlc, hnc⟩ := hrc lc rfl
+  simp only [bind_ok]
+  have hc : books.paying.CANADA ≠ books.paying.US := by simp [books.paying.US, books.paying.CANADA]
+  simp only [books.paying.of, books.paying.us, books.paying.canada, books.paying.quarter, hc, ↓reduceIte,
+    bind_ok, books.paying.ASSESSED_IN]
+  have left_k : ∀ k : Fin 2, ((Array.make 2#usize [lu, lc] (by simp)).val[k.val]!).val =
+      (p.tax.val[k.val]!).val - (p.withheld.val[k.val]!).val ∧ (p.next.val[k.val]!).val ≤ 2 ^ 63 - 1 := by
+    intro k; rcases fin2 k with rfl | rfl
+    · exact ⟨by simpa using hlu, hnu⟩
+    · exact ⟨by simpa using hlc, hnc⟩
+  by_cases h1 : m.val = 1
+  · have e1 : m = 1#u32 := by scalar_tac
+    have n2 : ¬ m > 2#u32 := by scalar_tac
+    have t1 : (m = 1#u32) = True := eq_true e1
+    simp only [n2, ↓reduceIte, bind_ok, t1]
+    split
+    · simp
+    split
+    · simp
+    rename_i z0 z1
+    simp only [WP.spec_ok, core.result.Result.Ok.injEq]
+    rintro o rfl
+    have p0 : (p.paid_this_year.val[0]!).val = 0 := by simpa using z0
+    have p1 : (p.paid_this_year.val[1]!).val = 0 := by simpa using z1
+    have pz : p.paid_this_year = Array.repeat 2#usize 0#u64 :=
+      arr2_ext _ _ (by apply UScalar.eq_of_val_eq; simpa using p0) (by apply UScalar.eq_of_val_eq; simpa using p1)
+    refine ⟨hm1, hm12, fun _ k => ?_, ⟨Array.make 2#usize [lu, lc] (by simp), p.withheld, p.next⟩, rfl, rfl,
+      left_k, ?_⟩
+    · rcases fin2 k with rfl | rfl
+      · exact p0
+      · exact p1
+    · unfold turned openedBefore openedThis
+      simp only [h1, ↓reduceIte, pz]
+      unfold books.ledger.EMPTY_DUES
+      simp
+  · have t1 : (m = 1#u32) = False := eq_false (fun e => h1 (by rw [e]; rfl))
+    by_cases h2 : 2 < m.val
+    · have g2 : m > 2#u32 := by scalar_tac
+      simp only [g2, ↓reduceIte, bind_ok, t1, WP.spec_ok, core.result.Result.Ok.injEq]
+      rintro o rfl
+      refine ⟨hm1, hm12, fun e => absurd e h1, ⟨Array.make 2#usize [lu, lc] (by simp), p.withheld, p.next⟩, rfl, rfl,
+        left_k, ?_⟩
+      unfold turned openedBefore openedThis
+      have g4 : decide (m > 4#u32) = decide (2 < m.val ∧ 4 < m.val) := by
+        simp only [decide_eq_decide]; constructor <;> intro h <;> scalar_tac
+      simp only [h1, h2, ↓reduceIte, g4, decide_true]
+    · have g2 : ¬ m > 2#u32 := by scalar_tac
+      simp only [g2, ↓reduceIte, bind_ok, t1, WP.spec_ok, core.result.Result.Ok.injEq]
+      rintro o rfl
+      refine ⟨hm1, hm12, fun e => absurd e h1, ⟨Array.make 2#usize [lu, lc] (by simp), p.withheld, p.next⟩, rfl, rfl,
+        left_k, ?_⟩
+      unfold turned openedBefore openedThis
+      simp only [h1, h2, ↓reduceIte]
+      simp
+
+/-- **What the opening refuses** (`ledger::opening_owing`): it opens in a month of the calendar, in January
+with nothing paid toward the opening year, and each country's figures fit (`LeftFits`). -/
+def OpeningFits (m : ℕ) (p : books.ledger.Position) : Prop :=
+  1 ≤ m ∧ m ≤ 12 ∧ (m = 1 → ∀ k : Fin 2, (p.paid_this_year.val[k.val]!).val = 0) ∧
+    ∀ k : Fin 2, LeftFits (p.tax.val[k.val]!).val (p.withheld.val[k.val]!).val (p.paid.val[k.val]!).val
+      (p.next.val[k.val]!).val
+
+/-- **The opening refuses only what it says** (`OpeningFits`): otherwise it opens. -/
+theorem opening_owing_ok (m : U32) (p : books.ledger.Position) (hf : OpeningFits m.val p) :
+    books.ledger.opening_owing m p ⦃ r => ∃ o, r = core.result.Result.Ok o ⦄ := by
+  obtain ⟨hm1, hm12, jan, fits⟩ := hf
+  unfold books.ledger.opening_owing
+  have c1 : ¬ m < 1#u32 := by scalar_tac
+  have c2 : ¬ m > 12#u32 := by scalar_tac
+  have us : books.paying.US.val = 0 := by simp [books.paying.US]
+  have ca : books.paying.CANADA.val = 1 := by simp [books.paying.CANADA]
+  simp only [c1, c2, ↓reduceIte, ix2 _ books.paying.US (by omega), ix2 _ books.paying.CANADA (by omega), us,
+    ca, bind_ok]
+  step with opening_left_spec as ⟨ru, hru, _⟩
+  obtain ⟨lu, rfl⟩ := hru (fits 0)
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  step with opening_left_spec as ⟨rc, hrc, _⟩
+  obtain ⟨lc, rfl⟩ := hrc (fits 1)
+  simp only [bind_ok]
+  have hc : books.paying.CANADA ≠ books.paying.US := by simp [books.paying.US, books.paying.CANADA]
+  simp only [books.paying.of, books.paying.us, books.paying.canada, books.paying.quarter, hc, ↓reduceIte,
+    bind_ok, books.paying.ASSESSED_IN]
+  have jan' : m = 1#u32 → p.paid_this_year.val[0]! = 0#u64 ∧ p.paid_this_year.val[1]! = 0#u64 := by
+    intro e
+    have e' : m.val = 1 := by rw [e]; rfl
+    exact ⟨UScalar.eq_of_val_eq (by simpa using jan e' 0), UScalar.eq_of_val_eq (by simpa using jan e' 1)⟩
+  split_ifs <;> simp_all
+
+/-- **What the opening makes, when it opens**: the owing as `opening_owing_spec` reads it. -/
+theorem opening_owing_opens (m : U32) (p : books.ledger.Position) (hf : OpeningFits m.val p) :
+    ∃ o cl, books.ledger.opening_owing m p = Result.ok (core.result.Result.Ok o) ∧
+      cl.withheld = p.withheld ∧ cl.next = p.next ∧
+      (∀ k : Fin 2, (cl.left.val[k.val]!).val = (p.tax.val[k.val]!).val - (p.withheld.val[k.val]!).val) ∧
+      turned m.val o = ⟨openedBefore p cl m.val, openedThis p m.val⟩ := by
+  obtain ⟨r, hr, ⟨o, rfl⟩, H⟩ :=
+    Journal.ok_of_spec (WP.spec_and (opening_owing_ok m p hf) (opening_owing_spec m p))
+  obtain ⟨-, -, -, cl, hw, hn, hl, ht⟩ := H o rfl
+  exact ⟨o, cl, hr, hw, hn, fun k => (hl k).1, ht⟩
+
+/-- **What an opening after January makes**, given its closes' left `left`: the year before closed with
+that left, its withholding and base, as `openedBefore`; this year as `openedThis`. -/
+theorem opening_owing_eq (m : U32) (p : books.ledger.Position) (hf : OpeningFits m.val p) (h1 : m.val ≠ 1)
+    (left : Array I64 2#usize)
+    (hl : ∀ k : Fin 2, (left.val[k.val]!).val = (p.tax.val[k.val]!).val - (p.withheld.val[k.val]!).val) :
+    books.ledger.opening_owing m p = Result.ok (core.result.Result.Ok
+      ⟨openedBefore p ⟨left, p.withheld, p.next⟩ m.val, openedThis p m.val⟩) := by
+  obtain ⟨o, ⟨l, w, n⟩, hb, hw, hn, hl', ht⟩ := opening_owing_opens m p hf
+  simp only at hw hn hl'
+  subst hw hn
+  have e : l = left := arr2_ext _ _ (IScalar.eq_of_val_eq ((hl' 0).trans (hl 0).symm))
+    (IScalar.eq_of_val_eq ((hl' 1).trans (hl 1).symm))
+  subst e
+  have t : turned m.val o = o := by unfold turned; simp [h1]
+  rw [t] at ht
+  rw [hb, ht]
+
+/-- A figure scaled by a level over itself is itself, when it fits `i64` and is not its least. -/
+theorem scaledI_same (v : ℤ) (d : ℕ) (hd : 0 < d) (lo : -2 ^ 63 < v) (hi : v ≤ 2 ^ 63 - 1) :
+    Year.scaledI v d d = some v := by
+  have hq : ratioV (v.natAbs * d) d = some v.natAbs := by
+    unfold ratioV
+    rw [ite_eq_right (Nat.pos_iff_ne_zero.mp hd), nearest_mul _ _ hd, ite_eq_left (by unfold top; omega)]
+  have t3 : ¬ ((v.natAbs : ℤ) > Merrillfront.Simulator.Ledger.hi) := by
+    unfold Merrillfront.Simulator.Ledger.hi; omega
+  unfold Year.scaledI Year.scaleU
+  rw [hq]
+  dsimp only
+  rw [ite_eq_right t3]
+  congr 1
+  split <;> omega
+
+/-- **At the unit level a figure is nominal as it is** (`Closes.nominalV`). -/
+theorem nominalV_rate (v : ℤ) (lo : -2 ^ 63 < v) (hi : v ≤ 2 ^ 63 - 1) : Closes.nominalV v rate = some v := by
+  have hr : 0 < rate := by unfold rate; positivity
+  rw [Closes.nominalV, Year.postBill, Year.inflate, scaledI_same v rate hr lo hi, Option.map_some]
+  congr 1
+  unfold clampV Merrillfront.Simulator.Ledger.hi Merrillfront.Simulator.Ledger.lo
+  omega
+
+/-- **The scope of the opening, for its tax**, at the opening month `now`, the ledger's owing `o` being
+what the opening's tax position `p` makes:
+* `built`: the shell opens the owing by the proved rule (`ledger::opening_owing`), in the opening's
+  month of the calendar;
+* `tax_fits`: each country's tax of the year before is above the least `i64`, as a close's is (a fit
+  bound: the ledger does not refuse the least `i64` itself);
+* `assessed_before`: from March the household's year before is assessed at the stated tax less its refund
+  and base; before March it is not yet assessed;
+* `base_before`: the year before's own base is the one the year before it made;
+* `this_unassessed`: the opening year is not assessed;
+* `withheld_before`, `paid_before`, `paid_this`: what was withheld toward the year before, and what was
+  demanded on account of it and of the opening year, are the stated figures; an overpayment of the year
+  before applied to the opening year, after April, is part of what was demanded on account of the opening
+  year;
+* `nothing_later`: no later year is assessed or was demanded anything on account;
 * `dated`: the household's records are dated no later than the opening year. -/
-structure OpeningIn (now : Month) (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
-  late : 3 ≤ calendar now
-  none_assessed : ∀ j Y, h.assessed j Y = none
-  nothing_paid : ∀ j, TaxDue.onAccount h.demanded j now.taxYear = 0 ∧
-    TaxDue.onAccount h.demanded j now.taxYear.before = 0
-  nothing_later : ∀ j Y, now.taxYear.year < Y.year → TaxDue.onAccount h.demanded j Y = 0
+structure OpeningIn (country : Fin 2 → J) (now : Month) (h : Household J P (Fin N) Sec W Status Item Carry)
+    (p : books.ledger.Position) (o : books.ledger.Owing) : Prop where
+  built : ∃ m : U32, m.val = calendar now ∧ books.ledger.opening_owing m p = Result.ok (core.result.Result.Ok o)
+  tax_fits : ∀ k : Fin 2, -2 ^ 63 < (p.tax.val[k.val]!).val
+  assessed_before : ∀ k : Fin 2, h.assessed (country k) now.taxYear.before =
+    if 3 ≤ calendar now then
+      some ⟨(p.tax.val[k.val]!).val.toNat, (-(p.tax.val[k.val]!).val).toNat, (p.next.val[k.val]!).val⟩
+    else none
+  base_before : ∀ k : Fin 2,
+    (h.assessed (country k) now.taxYear.before.before).elim 0 (·.base) = (p.base.val[k.val]!).val
+  this_unassessed : ∀ k : Fin 2, h.assessed (country k) now.taxYear = none
+  withheld_before : ∀ k : Fin 2,
+    Withheld.toward h.withheld (country k) now.taxYear.before = (p.withheld.val[k.val]!).val
+  paid_before : ∀ k : Fin 2,
+    TaxDue.onAccount h.demanded (country k) now.taxYear.before = (p.paid.val[k.val]!).val
+  paid_this : ∀ k : Fin 2,
+    TaxDue.onAccount h.demanded (country k) now.taxYear = (p.paid_this_year.val[k.val]!).val
+  nothing_later : ∀ j Y, now.taxYear.year < Y.year → h.assessed j Y = none ∧ TaxDue.onAccount h.demanded j Y = 0
   dated : Dated now.taxYear h
 
-/-- **At the opening the tax owing stands for the household's tax**: the ledger opens owing nothing of
-either year (`ledger::EMPTY_DUES`), and the household opens as `OpeningIn` says. -/
-theorem opening (country : Fin 2 → J) {month : Month} {h : Household J P (Fin N) Sec W Status Item Carry}
-    (oin : OpeningIn month h) :
-    DuesCorr country month h { before := books.ledger.EMPTY_DUES, this := books.ledger.EMPTY_DUES } := by
-  obtain ⟨late, none_assessed, nothing_paid, nothing_later, -⟩ := oin
-  have t : turned (calendar month) { before := books.ledger.EMPTY_DUES, this := books.ledger.EMPTY_DUES } =
-      { before := books.ledger.EMPTY_DUES, this := books.ledger.EMPTY_DUES } := by
-    unfold turned; have : calendar month ≠ 1 := by omega
-    simp only [this, ↓reduceIte]
-  have empty : ∀ Y, (∀ j, TaxDue.onAccount h.demanded j Y = 0) →
-      DuesOf country h Y books.ledger.EMPTY_DUES := fun Y hy =>
-    ⟨fun k => by
-        rcases fin2 k with rfl | rfl <;> unfold books.ledger.EMPTY_DUES <;>
-          simp [hy],
-      fun k => by rcases fin2 k with rfl | rfl <;> unfold books.ledger.EMPTY_DUES <;> simp [none_assessed],
-      fun k => by unfold books.ledger.EMPTY_DUES; simp [none_assessed],
-      fun ha => by unfold books.ledger.EMPTY_DUES at ha; simp at ha⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [t]; exact empty _ fun j => (nothing_paid j).2
-  · rw [t]; exact empty _ fun j => (nothing_paid j).1
-  · intro k; rw [t]; rcases fin2 k with rfl | rfl <;> unfold books.ledger.EMPTY_DUES <;> simp
-  · intro k; rw [t]; rcases fin2 k with rfl | rfl <;> unfold books.ledger.EMPTY_DUES <;> simp
-  · intro h2; omega
-  · intro k c hc; rw [t] at hc; unfold books.ledger.EMPTY_DUES at hc; cases hc
-  · intro k c hc; rw [t] at hc; unfold books.ledger.EMPTY_DUES at hc; cases hc
-  · intro c hc; rw [t] at hc; unfold books.ledger.EMPTY_DUES at hc; cases hc
-  · rw [t]; unfold books.ledger.EMPTY_DUES; rfl
-  · exact fun j Y hY => ⟨none_assessed j Y, nothing_later j Y hY⟩
+/-- **At the opening the tax owing stands for the household's tax**: the ledger opens owing what the
+opening's tax position makes (`ledger::opening_owing`), and the household opens as `OpeningIn` says. A
+close the opening states is made from its own tax at the unit level (`closed_from`). -/
+theorem opening (country : Fin 2 → J) {now : Month} {h : Household J P (Fin N) Sec W Status Item Carry}
+    {p : books.ledger.Position} {o : books.ledger.Owing} (oin : OpeningIn country now h p o) :
+    DuesCorr country now h o := by
+  obtain ⟨m, hm, hb⟩ := oin.built
+  have spec := opening_owing_spec m p
+  rw [hb, WP.spec_ok] at spec
+  obtain ⟨-, -, jan, cl, hw, hn, hl, ht⟩ := spec o rfl
+  unfold DuesCorr
+  rw [← hm]
+  have hab := oin.assessed_before
+  rw [← hm] at hab
+  refine ⟨?_, ?_, fun k => ?_, fun k => ?_, fun hc => ?_, ?_, fun k c hc => ?_, fun k c hc a ha => ?_,
+    fun c hc => ?_, ?_, oin.nothing_later⟩ <;> simp only [ht] at *
+  · refine ⟨fun k => ?_, fun k => ?_, fun k => ?_, fun _ => rfl⟩
+    · exact (oin.paid_before k).symm
+    · exact (oin.base_before k).symm
+    · simp only [openedBefore, hab k]
+      by_cases h3 : 3 ≤ m.val <;> simp [h3] <;> omega
+  · refine ⟨fun k => ?_, fun k => ?_, fun k => ?_, ?_⟩
+    · exact (oin.paid_this k).symm
+    · simp only [openedThis, hab k]
+      by_cases h3 : 3 ≤ m.val
+      · simp [show 2 < m.val by omega, h3]
+      · simp only [show ¬ 2 < m.val by omega, h3, ↓reduceIte, Option.elim_none]
+        rcases fin2 k with rfl | rfl <;> rfl
+    · simp [openedThis, oin.this_unassessed k]
+    · simp [openedThis]
+  · rcases fin2 k with rfl | rfl <;> simp [openedBefore]
+  · rcases fin2 k with rfl | rfl <;> simp [openedThis]
+  · simp [openedBefore]; omega
+  · simp [openedBefore]
+  · simp only [openedBefore, Option.some.injEq] at hc
+    subst hc
+    rw [hw]; exact (oin.withheld_before k).symm
+  · simp only [openedBefore, Option.some.injEq] at hc
+    subst hc
+    rw [hab k] at ha
+    split at ha
+    · cases ha
+      rw [(hl k).1, oin.withheld_before k, Int.toNat_sub_toNat_neg]
+    · cases ha
+  · simp only [openedBefore, Option.some.injEq] at hc
+    subst hc
+    refine ⟨⟨0#i64, p.tax, p.next, Array.repeat 2#usize 0#u64, Array.repeat 2#usize (Array.repeat 3#usize 0#u64)⟩,
+      rate, fun k => ⟨(p.tax.val[k.val]!).val, (p.next.val[k.val]!).val, ?_, ?_, ?_, ?_⟩⟩
+    · exact nominalV_rate _ (oin.tax_fits k) (by have := (p.tax.val[k.val]!).hBounds; scalar_tac)
+    · dsimp only
+      rw [Year.i64_of_u64 _ (by unfold Merrillfront.Simulator.Ledger.hi; have := (hl k).2; omega)]
+      exact nominalV_rate _ (by omega) (by have := (hl k).2; omega)
+    · have b := (cl.left.val[k.val]!).hBounds
+      rw [(hl k).1] at b
+      rw [(hl k).1, hw]
+      unfold Year.dueP clampV Merrillfront.Simulator.Ledger.hi Merrillfront.Simulator.Ledger.lo
+      simp only [IScalarTy.numBits] at b
+      omega
+    · rw [hn]; simp
+  · rfl
 
 /-- **After a month before December, the correspondence at the month's end is the next month's.** -/
 theorem DuesAt.next {country : Fin 2 → J} {month : Month} {h : Household J P (Fin N) Sec W Status Item Carry}
@@ -440,11 +753,11 @@ withheld**: another household with the same stands for it too. -/
 theorem DuesAt.records {country : Fin 2 → J} {c : ℕ} {Y : TaxYear} {h h' : Household J P (Fin N) Sec W Status Item Carry}
     {o : books.ledger.Owing} (d : DuesAt country c Y h o) (ha : h'.assessed = h.assessed)
     (hd : h'.demanded = h.demanded) (hw : h'.withheld = h.withheld) : DuesAt country c Y h' o := by
-  obtain ⟨b, t, st, un, asb, cw, cl, cf, op, lt⟩ := d
+  obtain ⟨b, t, st, un, asb, cb, cw, cl, cf, op, lt⟩ := d
   have dof : ∀ Y d, DuesOf country h Y d → DuesOf country h' Y d := fun Y d hd' =>
     ⟨fun k => by rw [hd'.demanded k, hd], fun k => by rw [hd'.base k, ha], fun k => by rw [hd'.assessed k, ha],
       hd'.closed⟩
-  exact ⟨dof _ _ b, dof _ _ t, st, un, asb, fun k cl' e => by rw [hw]; exact cw k cl' e,
+  exact ⟨dof _ _ b, dof _ _ t, st, un, asb, cb, fun k cl' e => by rw [hw]; exact cw k cl' e,
     fun k cl' e a' e' => by rw [hw]; exact cl k cl' e a' (by rw [← ha]; exact e'), cf, op,
     fun j Y' hY => by rw [ha, hd]; exact lt j Y' hY⟩
 
@@ -471,7 +784,7 @@ theorem DuesAt.close {country : Fin 2 → J} {Y : TaxYear} {h : Household J P (F
   have t1 : turned 1 { o with this := { o.this with closed := some cl } } =
       ⟨{ o.this with closed := some cl }, books.ledger.EMPTY_DUES⟩ := by
     unfold turned; simp
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [t1, next_before]
     exact ⟨dt.demanded, dt.base, dt.assessed, fun _ => by simp⟩
   · rw [t1]
@@ -488,7 +801,8 @@ theorem DuesAt.close {country : Fin 2 → J} {Y : TaxYear} {h : Household J P (F
     simp only [du k, Bool.false_eq_true, false_iff, not_and]
     omega
   · intro k; rw [t1]; rcases fin2 k with rfl | rfl <;> unfold books.ledger.EMPTY_DUES <;> simp
-  · intro _; rw [t1]; exact ⟨by simp, op⟩
+  · intro _; rw [t1]; exact op
+  · rw [t1]; simp
   · intro k cl' hcl
     rw [t1] at hcl
     cases hcl
