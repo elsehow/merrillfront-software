@@ -37,6 +37,7 @@ import Merrillfront.Simulator.Ledger.LotsOpen
 import Merrillfront.Simulator.Ledger.Execute
 import Merrillfront.Simulator.Ledger.LotsListed
 import Merrillfront.Simulator.Ledger.TieAny
+import Merrillfront.Simulator.Ledger.DuesFall
 
 /-!
 # Rust operations with a direct proof
@@ -228,6 +229,13 @@ run_cmd do
   covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.Dues.fall_due_still
   covers ``books.ledger.post_dues ``Merrillfront.Simulator.Ledger.Dues.post_dues_spec
   covers ``books.ledger.post_dues ``Merrillfront.Simulator.Ledger.Dues.post_dues_still
+  -- The month's dues exactly: each country's instalments and balance, the total.
+  covers ``books.paying.share_of ``Merrillfront.Simulator.Ledger.DuesFall.share_of_val
+  covers ``books.paying.of ``Merrillfront.Simulator.Ledger.DuesFall.of_eq
+  covers ``books.ledger.instalments_loop ``Merrillfront.Simulator.Ledger.DuesFall.instalments_loop_val
+  covers ``books.ledger.instalments ``Merrillfront.Simulator.Ledger.DuesFall.instalments_val
+  covers ``books.ledger.fall_due_loop ``Merrillfront.Simulator.Ledger.DuesFall.fall_due_loop_val
+  covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.DuesFall.fall_due_val
   -- Ledger review plan: the sweep and the filling of the shift, account by account.
   covers ``books.postings.review_plan ``Merrillfront.Simulator.Ledger.review_plan_spec
   covers ``books.postings.review_plan_loop1 ``Merrillfront.Simulator.Ledger.review_plan_loop1_spec

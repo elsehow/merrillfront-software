@@ -142,6 +142,7 @@ public import Merrillfront.Simulator.Ledger.Journal
 public import Merrillfront.Simulator.Ledger.Figures
 public import Merrillfront.Simulator.Ledger.Closes
 public import Merrillfront.Simulator.Ledger.Dues
+public import Merrillfront.Simulator.Ledger.DuesFall
 public import Merrillfront.Simulator.Ledger.Month
 public import Merrillfront.Simulator.Ledger.Posts
 public import Merrillfront.Simulator.Ledger.Total
