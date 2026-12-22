@@ -16,15 +16,21 @@ the quiet month's, from the household the order leaves.
   alike.
 * Section 2: the specification's month that trades: the basket, the withdrawals, then the quiet
   month's parts from the household they leave (`step_trading_household`, and what it reports:
-  `step_trading_report`); the month's settling finds nothing to match in the quiet register the basket
-  leaves (`settle_quiet`).
+  `step_trading_report`); the month's settling finds nothing to match in the clear register the basket
+  leaves (`TieMonth.settle_nothing`).
 * Section 3: the ledger's order carried out, against the basket, the whole state (`execute_corr`).
 * Section 4: the book's `trade` with an order that trades (`trade_ran`), what the month is told on the
-  two sides (`TradeIn`), and the month (`trading_month`).
+  two sides after the basket (`OrderedIn`) and with it (`TradeIn`), the rest of the month after the
+  basket (`ordered_month`), and the month (`trading_month`); the same for an order that only withdraws
+  (`draw_ran`, `DrawingIn`, `drawing_month`).
 
-The household's register is empty going in (`Covered`), as for a quiet month; the basket leaves it
-quiet (`TieBasket.Quiet`), which is what the month's settling needs. A month whose order only
-withdraws, and a run of months whose registers are not empty, are not here.
+The household's register is clear going in (`TieBasket.Clear`: no acquisition within the period of a
+loss could replace it), as for a quiet month; the basket leaves it clear when its sales and purchases
+leave nothing to match (`TradeIn.gate`), which is what the month's settling needs.
+
+The rest of the month after the basket is one theorem (`ordered_month`, told as `OrderedIn` says), so a
+month whose order only withdraws (`drawing_month`, told as `DrawingIn` says) is the same month with the
+basket empty.
 -/
 
 @[expose] public section
@@ -104,16 +110,6 @@ theorem receive_nil_withheld [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
     (g : Household J P (Fin N) Sec W Status Item Carry) (payouts : List (Payout Sec Item)) :
     (g.receive [] payouts).2.2.2 = [] := rfl
 
-/-- **Settling a quiet register does nothing**, on any day. -/
-theorem settle_quiet [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] {year : TaxYear}
-    (g : Household J P (Fin N) Sec W Status Item Carry) (law : Laws J P W Status Rates year)
-    (identical : J → Sec → Sec → Bool) (d d' : Date)
-    (quiet : TieBasket.Quiet (g.matching law identical) d' g.register) :
-    g.settle law identical d = (g, []) := by
-  unfold Household.settle
-  rw [TieBasket.Quiet.settleAll (now := d) quiet]
-  rfl
-
 /-- The withdrawals leave the register. -/
 theorem withdraw_register [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
     (g : Household J P (Fin N) Sec W Status Item Carry) (price : Sec → ℕ) (date : Date)
@@ -122,7 +118,7 @@ theorem withdraw_register [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [Fin
   rw [e]
 
 /-- **The household after the specification's month that trades**, as `step` writes it. For a household
-whose basket the books accept (`basket`), leaving a quiet register, in a month that assesses nothing and
+whose basket the books accept (`basket`), leaving a clear register, in a month that assesses nothing and
 in which the law demands nothing fresh, with no contribution and no life event, the withdrawals the step
 makes being `ws`, every pay dated on or before the action's day and every payout after it: `step` is
 the basket, the withdrawals, and then the quiet month's receipt of the pays, payment of what is carried
@@ -138,7 +134,7 @@ theorem step_trading_household [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
     (basket : (h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD (h, []) =
       (hb, ops))
     (same : hb = { h with books := hb.books, register := hb.register })
-    (quiet : TieBasket.Quiet (h.matching law identical) a.date hb.register)
+    (clear : TieBasket.Clear identical hb.register)
     (hassess : Laws.assessing month before = false)
     (hdues : Laws.dues month law before h.assessed h.assessed h.taxPaid
       (h.withheld ++ ((hb.withdraw (o.quote a.date) a.date ws).2.2.2.1 ++ o.pays.flatMap Pay.withholdings))
@@ -165,12 +161,12 @@ theorem step_trading_household [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
   have e8 : Laws.dues month law before h.assessed
       (Assessed.record month (none : Option (Assessed J Carry)) h.assessed) h.taxPaid
       (h.withheld ++ (taken.2.2.2.1 ++ (taken.1.receive o.pays []).2.2.2)) h.owed = [] := hdues
-  have e9 := settle_quiet
+  have e9 := TieMonth.settle_nothing
     ((((taken.1.receive o.pays []).1.payTaxesFrom (h.funding plans a.funding) o.quote
       taken.1.books.holdings.cash (Household.sourcesOf (taken.1.receive o.pays []).2.1) h.owed).1.spendFrom
       (h.funding plans a.funding) taken.1.books.holdings.cash (Household.sourcesOf (taken.1.receive o.pays []).2.1)
-      (h.plan.essentials month + a.flexible)).1.receive [] o.payouts).1 law identical (month + 1).first a.date
-    (by rw [quiet_register, htaken, withdraw_register]; exact quiet)
+      (h.plan.essentials month + a.flexible)).1.receive [] o.payouts).1 law identical (month + 1).first
+    (by rw [quiet_register, htaken, withdraw_register]; exact clear)
   have hp : hb.paid = h.paid := by rw [same]
   have hw : hb.withheld = h.withheld := by rw [same]
   have ht : hb.taxPaid = h.taxPaid := by rw [same]
@@ -314,10 +310,10 @@ structure ShelterGiven (M : Spec J P Sec W N L) (quote : Array U64 2#usize)
   unpooled : ∀ c j, j ≠ M.taxable → h.books.pools c (h.books.holdings.wrapper j) = false
 
 /-- **An order carried out against the specification's basket, the whole state.** From a state that
-stands for the household `h` (`CorrAll`), whose register holds no acquisition, an order the ledger
+stands for the household `h` (`CorrAll`), an order the ledger
 carried out (`executePhase` returned `Ok`), told as `TieOrder.order_basket` asks: there are the sales of
-`order_basket`, such that any basket of them it allows is accepted, the household after is the one
-before with other books and a quiet register, and the state after the order stands for it, with the
+`order_basket`, such that any basket of them it allows, on a clear register and leaving nothing to
+match, is accepted, the household after is the one before with other books and a clear register, and the state after the order stands for it, with the
 same dues. -/
 theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U : L → ℕ → ℕ}
     (hj : Execute.ListedJournal I U M) (s s1 : MState M S) (taxable month : Usize)
@@ -327,7 +323,7 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
     (run : executePhase I s taxable month quote o = Result.ok (core.result.Result.Ok ex, s1))
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
-    (corr : CorrAll M person year R s h dues) (empty : ∀ j, h.register.acquisitions j = [])
+    (corr : CorrAll M person year R s h dues)
     (exchange : Date → J → ℕ → ℕ) (date : Date) (day : date.days = M.day s.lots)
     (prices : Date → Sec → ℕ) (charges : Fin N → Sec → ℕ)
     (given : ShelterGiven M quote h prices date charges) :
@@ -339,14 +335,15 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
         TieExecute.OrderIn M s.lots quote o h plans policy prices exchange date mo a law
           (TieOrder.shelterBuys M o s.g.cash.accounts s1.g.cash.accounts) →
         TieOrder.ShelterAllowed M h policy →
-        (∀ sold sales, h.trade law identical a.date (prices a.date) exchange a.sells a.charges [] =
-            some (sold, sales) →
-          ∀ j, ∀ l ∈ sold.register.losses j, ∀ bu ∈ a.buys,
-            (decide (bu.security = l.security) || (h.matching law identical j).identical l.security bu.security) =
-              false) →
+        TieBasket.Clear identical h.register →
+        (∀ sold sales, ({ h with register := Books.Register.empty } : Household J P (Fin N) Sec W Status Item
+            Carry).trade law identical a.date (prices a.date) exchange a.sells a.charges [] = some (sold, sales) →
+          TieBasket.Apart identical sold.register.losses h.register.acquisitions ∧
+          ∀ j, ∀ l ∈ h.register.losses j ++ sold.register.losses j, l.date.within l.replacing.days a.date →
+            ∀ bu ∈ a.buys, (decide (bu.security = l.security) || identical j l.security bu.security) = false) →
         ∃ hb ops, h.executeBasket law identical mo prices policy plans a exchange = some (hb, ops) ∧
           hb = { h with books := hb.books, register := hb.register } ∧
-          TieBasket.Quiet (h.matching law identical) a.date hb.register ∧
+          TieBasket.Clear identical hb.register ∧
           CorrAll M person year R s1 hb dues := by
   obtain ⟨hok, hruns, hc, han, hpay, htal⟩ := executePhase_made hj s taxable month quote o htax ha hlN run
   obtain ⟨⟨cc, fc, pc⟩, lc⟩ := corr
@@ -356,16 +353,16 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
       given.free, given.unpooled⟩
   obtain ⟨sells, hsells, rest⟩ := TieOrder.order_basket M taxable htax s.g.cash.accounts s.lots quote o
     s1.g.cash.accounts s1.lots ex hruns hok h tie exchange date day prices charges start
-  refine ⟨sells, hsells, fun law identical mo policy plans a hs hch hin allowed gate => ?_⟩
-  obtain ⟨hb, ops, hreb, heq, quiet, ties, cashO, sharesO⟩ :=
-    rest law identical mo policy plans a hs hch hin allowed empty gate
+  refine ⟨sells, hsells, fun law identical mo policy plans a hs hch hin allowed clear gate => ?_⟩
+  obtain ⟨hb, ops, hreb, heq, clear', ties, cashO, sharesO⟩ :=
+    rest law identical mo policy plans a hs hch hin allowed clear gate
   have hpaid : hb.paid = h.paid := by rw [heq]
   have hwh : hb.withheld = h.withheld := by rw [heq]
   have howed : hb.owed = h.owed := by rw [heq]
   obtain ⟨A1, sold, -, -, -, hlen, -⟩ := hok
   have hbill : s1.g.cash.bill = s.g.cash.bill := by rw [hc]
   have hover : s1.g.cash.overdue = s.g.cash.overdue := by rw [hc]
-  refine ⟨hb, ops, hreb, heq, quiet, ⟨⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩⟩, ties.2.1⟩⟩
+  refine ⟨hb, ops, hreb, heq, clear', ⟨⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩⟩, ties.2.1⟩⟩
   · rw [hlen]; exact cc.accounts
   · intro j
     by_cases hj' : j = M.taxable
@@ -448,21 +445,16 @@ def orderedOf [FinEnum J] [FinEnum P] (h : Household J P (Fin N) Sec W Status It
     Household J P (Fin N) Sec W Status Item Carry :=
   TieDrawMonth.kept (basketOf h law identical month plans a o) (o.quote a.date) a.date a.withdrawals
 
-/-- **What a month that trades is told on the two sides, and that they correspond**: the ledger's order
-`oa`, carrying out `ord`, then its withdrawals, at the state `s`; the state `s3` the book's `trade`
-leaves; the specification's month `month`, its laws, the action `a` and what comes from outside, `o`.
+/-- **What a month whose order is carried out is told after the basket, on the two sides, and that they
+correspond**: the ledger's order `oa`, whose withdrawals are made after its basket; the state `s3` the
+book's `trade` leaves; the specification's month `month`, its laws, the action `a` and what comes from
+outside, `o`.
 
 The specification's month, as for a quiet month (`TieMonth.SettleIn`):
 * `not_assessing`, `no_fresh_dues`: the month assesses no year and the law demands nothing fresh, with
   what the withdrawals withheld counted.
 * `no_contributions`, `ordered`, `no_events`: no contribution, the spending paid in turn, no life event.
 * `pays_early`, `payouts_late`: every pay is dated on or before the action's day, every payout after.
-
-The order:
-* `order_in`: the basket is the order's, as `TieExecute.OrderIn` says, its sheltered purchases those the
-  order made.
-* `allowed`: the policy lets the sheltered accounts trade (`TieOrder.ShelterAllowed`).
-* `gate`: no sale of the basket leaves a loss a purchase of it may replace.
 
 The withdrawals:
 * `draws_pre`, `draws_in`: each fits the ledger's accounts and is told as `TieDrawMonth.DrawIn` says, of
@@ -472,14 +464,14 @@ The withdrawals:
 
 The rest of the month, at the state `s3`, from the household the order leaves (`orderedOf`):
 * `income`, `growth`, `quiet_close`: as for a quiet month. -/
-structure TradeIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
+structure OrderedIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s s3 : MState M S) (m : Usize) (lv closing : Level) (sp : Spending) (mk : Market)
+    (s3 : MState M S) (m : Usize) (lv closing : Level) (sp : Spending) (mk : Market)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (plans : Plans J W) (identical : J → Sec → Sec → Bool) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item) (oa : OrderArgs) (ord : books.ledger.Order)
+    (o : Outside J P (Fin N) Sec W Status Rates Item) (oa : OrderArgs)
     (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs) : Prop where
   not_assessing : Laws.assessing month before = false
@@ -491,16 +483,6 @@ structure TradeIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : book
   no_events : o.events = []
   pays_early : ∀ p ∈ o.pays, p.date.days ≤ (a.day month).days
   payouts_late : ∀ p ∈ o.payouts, (a.day month).days < p.date.days
-  order_in : ∀ ex s1, executePhase I s oa.taxable oa.month oa.quote ord =
-      Result.ok (core.result.Result.Ok ex, s1) →
-    TieExecute.OrderIn M s.lots oa.quote ord h plans o.permissions o.quote o.counted a.date month a law
-      (TieOrder.shelterBuys M ord s.g.cash.accounts s1.g.cash.accounts)
-  allowed : TieOrder.ShelterAllowed M h o.permissions
-  gate : ∀ sold sales, h.trade law identical a.date (o.quote a.date) o.counted a.sells a.charges [] =
-      some (sold, sales) →
-    ∀ j, ∀ l ∈ sold.register.losses j, ∀ bu ∈ a.buys,
-      (decide (bu.security = l.security) || (h.matching law identical j).identical l.security bu.security) =
-        false
   draws_pre : ∀ d ∈ oa.draws, Withdraw.DrawPre N d
   draws_in : ∀ d ∈ oa.draws,
     TieDrawMonth.DrawIn M person year R plans h d (planOf d) (ownerOf d) (countryOf d) a.date
@@ -526,6 +508,38 @@ structure TradeIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : book
     monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk = Result.ok (r, s4) →
     C.death s4 m closing = Result.ok none ∧ C.closes s4 m = false
 
+/-- **What a month that trades is told on the two sides, and that they correspond**: what a month whose
+order is carried out is told after the basket (`OrderedIn`), of the ledger's order `oa` carrying out
+`ord` at the state `s`, and the basket:
+* `order_in`: the basket is the order's, as `TieExecute.OrderIn` says, its sheltered purchases those the
+  order made.
+* `allowed`: the policy lets the sheltered accounts trade (`TieOrder.ShelterAllowed`).
+* `gate`: the basket's sales and purchases leave nothing to match: the losses its sales leave (on a
+  register with nothing waiting) are apart from the acquisitions waiting, and no purchase is of the
+  security of a loss, waiting or left by the sales, whose period it falls in, or of one identical to it. -/
+structure TradeIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
+    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (s s3 : MState M S) (m : Usize) (lv closing : Level) (sp : Spending) (mk : Market)
+    (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
+    (plans : Plans J W) (identical : J → Sec → Sec → Bool) (month : Month)
+    (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
+    (o : Outside J P (Fin N) Sec W Status Rates Item) (oa : OrderArgs) (ord : books.ledger.Order)
+    (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
+    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs) : Prop
+    extends OrderedIn I BI AI C s3 m lv closing sp mk person year R plans identical month law before h a o oa
+      planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa where
+  order_in : ∀ ex s1, executePhase I s oa.taxable oa.month oa.quote ord =
+      Result.ok (core.result.Result.Ok ex, s1) →
+    TieExecute.OrderIn M s.lots oa.quote ord h plans o.permissions o.quote o.counted a.date month a law
+      (TieOrder.shelterBuys M ord s.g.cash.accounts s1.g.cash.accounts)
+  allowed : TieOrder.ShelterAllowed M h o.permissions
+  gate : ∀ sold sales, ({ h with register := Books.Register.empty } : Household J P (Fin N) Sec W Status Item
+      Carry).trade law identical a.date (o.quote a.date) o.counted a.sells a.charges [] = some (sold, sales) →
+    TieBasket.Apart identical sold.register.losses h.register.acquisitions ∧
+    ∀ j, ∀ l ∈ h.register.losses j ++ sold.register.losses j, l.date.within l.replacing.days a.date →
+      ∀ bu ∈ a.buys, (decide (bu.security = l.security) || identical j l.security bu.security) = false
+
 /-- The withdrawals leave the wrappers. -/
 theorem withdraw_wrapper [FinEnum J] [FinEnum P]
     (g : Household J P (Fin N) Sec W Status Item Carry) (price : Sec → ℕ) (date : Date)
@@ -535,93 +549,86 @@ theorem withdraw_wrapper [FinEnum J] [FinEnum P]
   obtain ⟨changes, ran, -⟩ := moved.1
   exact Books.wrapper_run _ _ _ _ ran
 
-/-- **One month whose order trades, of the ledger against the specification's `step`.** From a state
-that stands for a household the ledger covers, cash and taxable lots (`CorrAll`, with the dues `h.owed`),
-an order `oa` that trades (`ord`) and withdraws, which the book's `trade` carried out to the state `s3`,
-the shell taking only an order carried out and withdrawals made (`judgedX`, `judged`), and the lots
-keeping their contract (`hj`): on the order's day `date`, at the specification's prices and charges
-`charges`, the sheltered accounts told as `ShelterGiven` says, there are sales such that any action of
-them on that day, told with the month as `TradeIn` says, has: the driver's settlement and close return
-in turn, the close leaving the book; the state after stands for the household `step` gives (`CorrAll`);
-its register is quiet; the payment's essentials and flexible spending are what `step` reports, `step`
-charges the order's fee and nothing extra is paid. -/
-theorem trading_month [FinEnum J] [FinEnum P]
-    {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : Execute.ListedJournal I U M)
-    (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize)
-    (lv target closing : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
+/-- **The rest of a month whose order is carried out, of the ledger against the specification's `step`.**
+From a household `h` whose basket leaves `hb` (accepted, or refused and leaving `h`), with the books and
+the register of the household changed only, and the register clear; a state `sB` that stands for `hb`
+(`CorrAll`, with the dues `h.owed`) at which the ledger made the order's withdrawals in turn to `s2`, the
+shell taking only withdrawals made (`judged`), and recorded the month in `s3`; the action dated in the
+month and the rest of the month told as `OrderedIn` says: the driver's settlement and close return in
+turn, the close leaving the book; the state after stands for the household `step` gives (`CorrAll`);
+its register is clear; the payment's essentials and flexible spending are what `step` reports, `step`
+charges the action's fee if the basket is accepted and nothing if not, and nothing extra is paid. -/
+theorem ordered_month [FinEnum J] [FinEnum P]
+    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (C : Conv M S Level Spending Market Paid Receipt E A) (sB s2 s3 : MState M S) (m : Usize)
+    (lv closing : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
-    (h : Household J P (Fin N) Sec W Status Item Carry) (o : Outside J P (Fin N) Sec W Status Rates Item)
-    (oa : OrderArgs) (ord : books.ledger.Order)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
+    (o : Outside J P (Fin N) Sec W Status Rates Item) (oa : OrderArgs)
     (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
-    (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh →
-      ∃ ex, r = core.result.Result.Ok ex)
     (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh →
       ∃ x, r = core.result.Result.Ok (some x))
-    (corr : CorrAll M person year R s h h.owed) (cov : Covered h)
-    (horder : C.order s m lv target sp = some oa) (ho : oa.order = some ord)
-    (htax : oa.taxable.val = M.taxable.val)
-    (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3))
-    (date : Date) (day : date.days = M.day s.lots) (charges : Fin N → Sec → ℕ)
-    (given : ShelterGiven M oa.quote h o.quote date charges) :
-    ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election,
-      a.sells = sells → a.charges = charges → a.date = date →
-      TradeIn I BI AI C s s3 m lv closing sp mk person year R plans identical month law before h a o oa ord
-        planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa →
-      ∃ (s2 s' : MState M S) (paid : books.ledger.Spent),
-        monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk =
-          Result.ok (core.result.Result.Ok (C.receipt s' (C.report s2 paid)), s') ∧
-        monthly.scheduled.settlement.close (modelBook I BI AI C) s' m closing false
-          (C.receipt s' (C.report s2 paid)) = Result.ok (C.receipt s' (C.report s2 paid), s') ∧
-        CorrAll M person year R s' (Merrillfront.step plans identical assess month law before h a o).1
-          (Merrillfront.step plans identical assess month law before h a o).1.owed ∧
-        TieBasket.Quiet (h.matching law identical) a.date
-          (Merrillfront.step plans identical assess month law before h a o).1.register ∧
-        paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
-        paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
-        (Merrillfront.step plans identical assess month law before h a o).2.fee = a.fee ∧
-        paid.extra.val = 0 := by
-  obtain ⟨ex, s1, sh, s2, hx, hdraws, hs3⟩ := trade_ran I BI AI C s s3 m lv target sp oa ord horder ho judgedX traded
-  have hN : s.g.cash.accounts.val.length = N := corr.1.1.accounts
-  have ha : oa.taxable.val < s.g.cash.accounts.val.length := by rw [hN, htax]; exact M.taxable.isLt
-  obtain ⟨sells, -, rest⟩ := execute_corr hj s s1 oa.taxable oa.month oa.quote ord htax ha (le_of_eq hN) hx
-    person year R h h.owed corr cov.no_acquisitions o.counted date day o.quote charges given
-  refine ⟨sells, fun a hs hch hdate hin => ?_⟩
-  subst hdate
-  obtain ⟨hb, ops, hreb, heq, quiet, cA⟩ :=
-    rest law identical month o.permissions plans a hs hch (hin.order_in ex s1 hx) hin.allowed hin.gate
-  obtain ⟨hwrap, hhold⟩ := basket_keeps h law identical month o.quote o.permissions plans a o.counted hb ops hreb
-  have hN1 : ({ s1 with shell := sh } : MState M S).g.cash.accounts.val.length = N := cA.1.1.accounts
+    (hb : Household J P (Fin N) Sec W Status Item Carry) (ops : List (Books.Op J P (Fin N) Sec))
+    (hbasket : (h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD (h, []) =
+      (hb, ops))
+    (heq : hb = { h with books := hb.books, register := hb.register })
+    (clearB : TieBasket.Clear identical hb.register) (cA : CorrAll M person year R sB hb h.owed)
+    (hdraws : drawAll C sB oa.draws = Result.ok (core.result.Result.Ok (), s2))
+    (hs3 : s3 = { s2 with shell := C.afterOrder s2 }) (dated : a.date.toMonth = month)
+    (hin : OrderedIn I BI AI C s3 m lv closing sp mk person year R plans identical month law before h a o oa
+      planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa) :
+    ∃ (s2 s' : MState M S) (paid : books.ledger.Spent),
+      monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk =
+        Result.ok (core.result.Result.Ok (C.receipt s' (C.report s2 paid)), s') ∧
+      monthly.scheduled.settlement.close (modelBook I BI AI C) s' m closing false
+        (C.receipt s' (C.report s2 paid)) = Result.ok (C.receipt s' (C.report s2 paid), s') ∧
+      CorrAll M person year R s' (Merrillfront.step plans identical assess month law before h a o).1
+        (Merrillfront.step plans identical assess month law before h a o).1.owed ∧
+      TieBasket.Clear identical (Merrillfront.step plans identical assess month law before h a o).1.register ∧
+      paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
+      paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
+      (Merrillfront.step plans identical assess month law before h a o).2.fee =
+        (if (h.executeBasket law identical month o.quote o.permissions plans a o.counted).isSome then a.fee
+          else 0) ∧
+      paid.extra.val = 0 := by
+  obtain ⟨hwrap, hhold⟩ : hb.books.holdings.wrapper = h.books.holdings.wrapper ∧
+      hb.books.holdings.holding = h.books.holdings.holding := by
+    cases hx : h.executeBasket law identical month o.quote o.permissions plans a o.counted with
+    | none =>
+      rw [hx] at hbasket
+      cases hbasket
+      exact ⟨rfl, rfl⟩
+    | some x =>
+      rw [hx] at hbasket
+      cases hbasket
+      exact basket_keeps h law identical month o.quote o.permissions plans a o.counted _ _ hx
+  have hN1 : sB.g.cash.accounts.val.length = N := cA.1.1.accounts
   obtain ⟨ws, f2, c2⟩ := TieDrawMonth.draw_month C person year R plans h.owed a.date (o.quote a.date)
-    planOf ownerOf countryOf judged oa.draws hb { s1 with shell := sh } s2 cA
+    planOf ownerOf countryOf judged oa.draws hb sB s2 cA
     (fun d mem => by rw [hN1]; exact hin.draws_pre d mem)
     (fun d mem => (hin.draws_in d mem).same hwrap hhold) hdraws
   have hws := hin.withdrawals ws f2
-  have oin := hin.order_in ex s1 hx
   have hfilter : a.withdrawals.filter (h.makes plans month a) = ws := by
     rw [hws]
     refine List.filter_eq_self.mpr fun w mem => ?_
     obtain ⟨d, dm, x, le, hheld, rfl⟩ := forall₂_mem_right f2 w mem
     have made := TieDrawMonth.drawOf_made le (hin.draws_in d dm)
     have meets := hin.meets d dm x le hheld
-    have dated : a.date.toMonth = month := oin.dated
     unfold Household.makes
     rw [Bool.and_eq_true, Bool.and_eq_true]
     refine ⟨⟨decide_eq_true dated, ?_⟩, meets⟩
     rcases made with p | ⟨p, z⟩
     · simp [p]
     · simp [p, z]
-  have hbasket : (h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD (h, []) =
-      (hb, ops) := by rw [hreb]; rfl
   have hb' : basketOf h law identical month plans a o = hb := by simp only [basketOf, hbasket]
   have hk' : orderedOf h law identical month plans a o = TieDrawMonth.kept hb (o.quote a.date) a.date ws := by
     simp only [orderedOf, hb', hws]
   have hdues := hin.no_fresh_dues
   rw [hb', hws] at hdues
-  have eq := step_trading_household plans identical assess month law before h a o hb ops ws hbasket heq quiet
+  have eq := step_trading_household plans identical assess month law before h a o hb ops ws hbasket heq clearB
     hin.not_assessing hdues hin.no_contributions hfilter hin.ordered hin.no_events hin.pays_early
     hin.payouts_late
   obtain ⟨rep_ess, rep_flex, rep_fee⟩ := step_trading_report plans identical assess month law before h a o hb ops
@@ -676,9 +683,165 @@ theorem trading_month [FinEnum J] [FinEnum P]
     rw [books, cb, hl4, hs3]
     exact (M.rep_cash _ hk.books _).mpr c2.2
   · rw [register, creg, hkreg]
-    exact quiet
-  · rw [rep_fee, hreb]
-    rfl
+    exact clearB
+  · exact rep_fee
+
+/-- **One month whose order trades, of the ledger against the specification's `step`.** From a state
+that stands for a household whose register is clear, cash and taxable lots (`CorrAll`, with the dues `h.owed`),
+an order `oa` that trades (`ord`) and withdraws, which the book's `trade` carried out to the state `s3`,
+the shell taking only an order carried out and withdrawals made (`judgedX`, `judged`), and the lots
+keeping their contract (`hj`): on the order's day `date`, at the specification's prices and charges
+`charges`, the sheltered accounts told as `ShelterGiven` says, there are sales such that any action of
+them on that day, told with the month as `TradeIn` says, has: the driver's settlement and close return
+in turn, the close leaving the book; the state after stands for the household `step` gives (`CorrAll`);
+its register is still clear; the payment's essentials and flexible spending are what `step` reports, `step`
+charges the order's fee and nothing extra is paid. -/
+theorem trading_month [FinEnum J] [FinEnum P]
+    {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : Execute.ListedJournal I U M)
+    (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize)
+    (lv target closing : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
+    (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)
+    (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
+    (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (o : Outside J P (Fin N) Sec W Status Rates Item)
+    (oa : OrderArgs) (ord : books.ledger.Order)
+    (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
+    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
+    (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh →
+      ∃ ex, r = core.result.Result.Ok ex)
+    (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh →
+      ∃ x, r = core.result.Result.Ok (some x))
+    (corr : CorrAll M person year R s h h.owed) (clear : TieBasket.Clear identical h.register)
+    (horder : C.order s m lv target sp = some oa) (ho : oa.order = some ord)
+    (htax : oa.taxable.val = M.taxable.val)
+    (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3))
+    (date : Date) (day : date.days = M.day s.lots) (charges : Fin N → Sec → ℕ)
+    (given : ShelterGiven M oa.quote h o.quote date charges) :
+    ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election,
+      a.sells = sells → a.charges = charges → a.date = date →
+      TradeIn I BI AI C s s3 m lv closing sp mk person year R plans identical month law before h a o oa ord
+        planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa →
+      ∃ (s2 s' : MState M S) (paid : books.ledger.Spent),
+        monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk =
+          Result.ok (core.result.Result.Ok (C.receipt s' (C.report s2 paid)), s') ∧
+        monthly.scheduled.settlement.close (modelBook I BI AI C) s' m closing false
+          (C.receipt s' (C.report s2 paid)) = Result.ok (C.receipt s' (C.report s2 paid), s') ∧
+        CorrAll M person year R s' (Merrillfront.step plans identical assess month law before h a o).1
+          (Merrillfront.step plans identical assess month law before h a o).1.owed ∧
+        TieBasket.Clear identical (Merrillfront.step plans identical assess month law before h a o).1.register ∧
+        paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
+        paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
+        (Merrillfront.step plans identical assess month law before h a o).2.fee = a.fee ∧
+        paid.extra.val = 0 := by
+  obtain ⟨ex, s1, sh, s2, hx, hdraws, hs3⟩ := trade_ran I BI AI C s s3 m lv target sp oa ord horder ho judgedX traded
+  have hN : s.g.cash.accounts.val.length = N := corr.1.1.accounts
+  have ha : oa.taxable.val < s.g.cash.accounts.val.length := by rw [hN, htax]; exact M.taxable.isLt
+  obtain ⟨sells, -, rest⟩ := execute_corr hj s s1 oa.taxable oa.month oa.quote ord htax ha (le_of_eq hN) hx
+    person year R h h.owed corr o.counted date day o.quote charges given
+  refine ⟨sells, fun a hs hch hdate hin => ?_⟩
+  subst hdate
+  obtain ⟨hb, ops, hreb, heq, clearB, cA⟩ :=
+    rest law identical month o.permissions plans a hs hch (hin.order_in ex s1 hx) hin.allowed clear hin.gate
+  have hbasket : (h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD (h, []) =
+      (hb, ops) := by rw [hreb]; rfl
+  obtain ⟨t2, t4, paid, hs, hc, cs, cl, ess, flex, fee, ext⟩ := ordered_month I BI AI C { s1 with shell := sh } s2 s3
+    m lv closing sp mk person year R plans identical assess month law before h a o oa planOf ownerOf countryOf
+    u0 c0 u1 c1 f0 f1 fx pa judged hb ops hbasket heq clearB cA hdraws hs3 (hin.order_in ex s1 hx).dated
+    hin.toOrderedIn
+  refine ⟨t2, t4, paid, hs, hc, cs, cl, ess, flex, ?_, ext⟩
+  rw [fee, hreb]
+  rfl
+
+/-- **The book's `trade` with an order that only withdraws, when it goes through**: the withdrawals are
+made in turn (`drawAll`) from the state the month starts at, and the shell records the month. -/
+theorem draw_ran (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize) (lv target : Level)
+    (sp : Spending) (oa : OrderArgs) (horder : C.order s m lv target sp = some oa) (ho : oa.order = none)
+    (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3)) :
+    ∃ s2, drawAll C s oa.draws = Result.ok (core.result.Result.Ok (), s2) ∧
+      s3 = { s2 with shell := C.afterOrder s2 } := by
+  simp only [modelBook, horder] at traded
+  obtain ⟨⟨r, s2⟩, hop, traded⟩ := bind_returned traded
+  cases r with
+  | Err e => simp at traded
+  | Ok u =>
+    cases u
+    have hs3 : s3 = { s2 with shell := C.afterOrder s2 } :=
+      ((Prod.mk.inj (Result.ok_injective traded)).2).symm
+    unfold orderPhase at hop
+    rw [ho] at hop
+    exact ⟨s2, hop, hs3⟩
+
+/-- **What a month whose order only withdraws is told on the two sides, and that they correspond**: what
+a month whose order is carried out is told after the basket (`OrderedIn`), and the action:
+* `dated`: its day is in the month.
+* `no_sells`, `no_buys`, `no_transfers`, `no_fee`: its basket is empty. -/
+structure DrawingIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
+    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (s3 : MState M S) (m : Usize) (lv closing : Level) (sp : Spending) (mk : Market)
+    (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
+    (plans : Plans J W) (identical : J → Sec → Sec → Bool) (month : Month)
+    (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
+    (o : Outside J P (Fin N) Sec W Status Rates Item) (oa : OrderArgs)
+    (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
+    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs) : Prop
+    extends OrderedIn I BI AI C s3 m lv closing sp mk person year R plans identical month law before h a o oa
+      planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa where
+  dated : a.date.toMonth = month
+  no_sells : a.sells = []
+  no_buys : a.buys = []
+  no_transfers : a.transfers = []
+  no_fee : a.fee = 0
+
+/-- **One month whose order only withdraws, of the ledger against the specification's `step`.** From a
+state that stands for a household whose register is clear, cash and taxable lots (`CorrAll`, with the
+dues `h.owed`), an order `oa` that trades nothing and withdraws, which the book's `trade` carried out to
+the state `s3`, the shell taking only withdrawals made (`judged`), and an action told with the month as
+`DrawingIn` says: the driver's settlement and close return in turn, the close leaving the book; the state
+after stands for the household `step` gives (`CorrAll`); its register is clear; the payment's
+essentials and flexible spending are what `step` reports, `step` charges no fee and nothing extra is
+paid. -/
+theorem drawing_month [FinEnum J] [FinEnum P]
+    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize)
+    (lv target closing : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
+    (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)
+    (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
+    (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
+    (o : Outside J P (Fin N) Sec W Status Rates Item) (oa : OrderArgs)
+    (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
+    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
+    (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh →
+      ∃ x, r = core.result.Result.Ok (some x))
+    (corr : CorrAll M person year R s h h.owed) (clear : TieBasket.Clear identical h.register)
+    (horder : C.order s m lv target sp = some oa) (ho : oa.order = none)
+    (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3))
+    (hin : DrawingIn I BI AI C s3 m lv closing sp mk person year R plans identical month law before h a o oa
+      planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa) :
+    ∃ (s2 s' : MState M S) (paid : books.ledger.Spent),
+      monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk =
+        Result.ok (core.result.Result.Ok (C.receipt s' (C.report s2 paid)), s') ∧
+      monthly.scheduled.settlement.close (modelBook I BI AI C) s' m closing false
+        (C.receipt s' (C.report s2 paid)) = Result.ok (C.receipt s' (C.report s2 paid), s') ∧
+      CorrAll M person year R s' (Merrillfront.step plans identical assess month law before h a o).1
+        (Merrillfront.step plans identical assess month law before h a o).1.owed ∧
+      TieBasket.Clear identical (Merrillfront.step plans identical assess month law before h a o).1.register ∧
+      paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
+      paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
+      (Merrillfront.step plans identical assess month law before h a o).2.fee = a.fee ∧
+      paid.extra.val = 0 := by
+  obtain ⟨s2, hdraws, hs3⟩ := draw_ran I BI AI C s s3 m lv target sp oa horder ho traded
+  have hbasket := TieMonth.basket_nothing h law identical month o.quote o.permissions plans a o.counted
+    hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
+  obtain ⟨t2, t4, paid, hs, hc, cs, cl, ess, flex, fee, ext⟩ := ordered_month I BI AI C s s2 s3 m lv closing
+    sp mk person year R plans identical assess month law before h a o oa planOf ownerOf countryOf
+    u0 c0 u1 c1 f0 f1 fx pa judged h [] hbasket rfl clear corr hdraws hs3 hin.dated hin.toOrderedIn
+  refine ⟨t2, t4, paid, hs, hc, cs, cl, ess, flex, ?_, ext⟩
+  rw [fee, hin.no_fee]
+  split <;> rfl
 
 end Month
 

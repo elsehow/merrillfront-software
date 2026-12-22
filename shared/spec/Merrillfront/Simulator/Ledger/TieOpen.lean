@@ -6,22 +6,22 @@ public import Merrillfront.Simulator.Ledger.LotsOpen
 /-!
 # The opening: the ledger's opening state stands for the specification's opening household
 
-`TieMonth.quiet_month` carries the correspondence `Corr` (with the dues the household carries unpaid) and
-the cover `Covered` from one month to the next. Here both are established at the opening.
+Each month of a run carries the correspondence `Corr` (with the dues the household carries unpaid) and a
+clear register (`TieBasket.Clear`) from one month to the next. Here the correspondence and the cover
+`Covered`, a register with nothing waiting and so clear (`Covered.clear`), are established at the
+opening.
 
 The ledger has no opening function of its own: its shell builds the opening state. So the opening is
 given as one definition, `OpeningIn`, in three parts: what the shell writes into the state (nothing
 billed, nothing overdue, every figure and tally of the year zero), how it converts the opening balances
 (each account's cash to the cent, each sheltered account's units of the two sleeves), and the scope of
 the opening household (it owes nothing, its records hold nothing dated in the opening tax year, and its
-register has nothing waiting). `opening_corr` gives `Corr` and `Covered` from it, and `first_month` the
-first quiet month from the opening.
+register has nothing waiting). `opening_corr` gives `Corr` and `Covered` from it.
 
 The taxable lots (`LotsCorr`, the other half of `CorrAll`) are established for the real sleeves from the
 shell's opening of the lots (`LotsOpeningIn`, read by `Lots.opening_reads`): `opening_corrAll` gives
-`CorrAll` and `Covered`, the correspondence going into the first month of `quiet_month`,
-`quiet_month_lots` and `death_month`. `two_months` composes them: from the opening, a quiet month and then
-a month with a death, with no correspondence assumed.
+`CorrAll` and `Covered`, the correspondence going into the first month of a run, which
+`TieAny.opening_tied` takes from here.
 
 Not read at the opening, as `CorrAll` does not read them: the loss carryforwards the shell writes into the
 tallies' banks, the gain tallies, and the years the opening household holds as assessed.
@@ -154,43 +154,6 @@ theorem opening_corr [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec
   · intro i k
     rw [hin.no_payouts, zero_two, receivedFigure_other_years _ _ _ _ hin.no_payment]
 
-/-- **The first month from the opening.** From the opening (`OpeningIn`), an empty order and a first
-month whose inputs correspond (`MonthIn`), the conclusions of `quiet_month` hold: the book's `trade`,
-the driver's settlement and close return, the state after stands for the household `step` gives, which
-is covered, the payment's essentials and flexible spending are what `step` reports, and `step` charges
-no fee. -/
-theorem first_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
-    {M : Spec J P Sec W N L} (I : books.postings.Lots L)
-    (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (m : Usize)
-    (lv target closing : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
-    (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)
-    (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
-    (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
-    (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item)
-    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
-    (opening : OpeningIn M year s h) (idle : C.order s m lv target sp = none)
-    (hin : MonthIn I BI AI C { s with shell := C.afterOrder s } m lv closing sp mk person year R plans
-      month law before h a o u0 c0 u1 c1 f0 f1 fx pa) :
-    ∃ (s2 s' : MState M S) (paid : books.ledger.Spent),
-      (modelBook I BI AI C).trade s m lv target sp =
-        Result.ok (core.result.Result.Ok (), { s with shell := C.afterOrder s }) ∧
-      monthly.scheduled.settlement.settle (modelBook I BI AI C) { s with shell := C.afterOrder s } m lv sp mk =
-        Result.ok (core.result.Result.Ok (C.receipt s' (C.report s2 paid)), s') ∧
-      monthly.scheduled.settlement.close (modelBook I BI AI C) s' m closing false
-        (C.receipt s' (C.report s2 paid)) = Result.ok (C.receipt s' (C.report s2 paid), s') ∧
-      Tie.Corr M person year R s' (Merrillfront.step plans identical assess month law before h a o).1
-        (Merrillfront.step plans identical assess month law before h a o).1.owed ∧
-      Covered (Merrillfront.step plans identical assess month law before h a o).1 ∧
-      paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
-      paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
-      (Merrillfront.step plans identical assess month law before h a o).2.fee = 0 ∧
-      paid.extra.val = 0 :=
-  quiet_month I BI AI C s m lv target closing sp mk person year R plans identical assess month law before
-    h a o u0 c0 u1 c1 f0 f1 fx pa (opening_corr year s h opening person R).1
-    (opening_corr year s h opening person R).2 idle hin
-
 /-! ## 3. The taxable lots at the opening -/
 
 /-- **The opening of the taxable lots on the two sides**: the real lots of the ledger's opening state `s`
@@ -257,81 +220,5 @@ theorem opening_corrAll [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : 
   show (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool).Rep s.lots h.books
   rw [hb]
   exact rep
-
-/-! ## 4. Two months from the opening -/
-
-/-- **From the opening, a quiet month and then a month with a death.** From the opening, cash
-(`OpeningIn`) and taxable lots (`LotsOpeningIn`); a first month with an empty order whose inputs
-correspond (`MonthIn`); and a second month with an empty order at the state the first month's settlement
-returns, whose inputs correspond (`DeathIn`), the household being the one the first `step` gives: the
-book's `trade`, the driver's settlement and close return in each month, and the state after the second
-stands for the household the specification's two `step`s give, cash and taxable lots, whose bill is what
-it carries unpaid; that household is covered.
-
-Facts about the law of the second month (`nodeem`, `nostep`, `counts`), as `death_month` takes them. -/
-theorem two_months [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
-    (I : books.postings.Lots Lots.Inheriting) (Rl : Lots.Reading J P Sec N)
-    (pool : Fin 2 → ℕ) (AI : books.ledger.Assessor A)
-    (C : Conv (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S Level Spending Market Paid Receipt E A)
-    (s : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S) (person : Fin 2 → P)
-    (year : TaxYear) (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)
-    (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
-    (h : Household J P (Fin N) Sec W Status Item Carry) (lots0 : Lots.Inheriting)
-    (units : Array (Array U64 2#usize) 3#usize) (os : List Lots.OpenLot) (title : ℕ → Ownership P)
-    (m1 : Usize) (lv1 target1 closing1 : Level) (sp1 : Spending) (mk1 : Market) (month1 : Month)
-    (law1 : Laws J P W Status Rates month1.taxYear) (before1 : Laws J P W Status Rates month1.taxYear.before)
-    (a1 : Action J (Fin N) Sec Election) (o1 : Outside J P (Fin N) Sec W Status Rates Item)
-    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa1 : PayCashArgs)
-    (m2 : Usize) (lv2 target2 closing2 : Level) (sp2 : Spending) (mk2 : Market) (month2 : Month)
-    (law2 : Laws J P W Status Rates month2.taxYear) (before2 : Laws J P W Status Rates month2.taxYear.before)
-    (a2 : Action J (Fin N) Sec Election) (o2 : Outside J P (Fin N) Sec W Status Rates Item)
-    (v0 d0 v1 d1 : U64) (g0 g1 : books.ledger.Facts) (gx : U64) (pa2 : PayCashArgs)
-    (da : DeathArgs) (ev : books.ledger.Death) (e : LifeEvent P Status) (dead : Fin 2)
-    (opening : OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) year s h)
-    (lin : LotsOpeningIn Rl pool lots0 units os title s h)
-    (idle1 : C.order s m1 lv1 target1 sp1 = none)
-    (first : MonthIn I Lots.inheritingBI AI C { s with shell := C.afterOrder s } m1 lv1 closing1 sp1 mk1
-      person year R plans month1 law1 before1 h a1 o1 u0 c0 u1 c1 f0 f1 fx pa1)
-    (second : ∀ (r : core.result.Result Receipt E) (s1 : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S),
-      monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI AI C) { s with shell := C.afterOrder s }
-        m1 lv1 sp1 mk1 = Result.ok (r, s1) →
-      C.order s1 m2 lv2 target2 sp2 = none ∧
-      DeathIn I Rl pool AI C { s1 with shell := C.afterOrder s1 } m2 lv2 closing2 sp2 mk2 person year R plans
-        month2 law2 before2 (Merrillfront.step plans identical assess month1 law1 before1 h a1 o1).1 a2 o2
-        v0 d0 v1 d1 g0 g1 gx pa2 da ev e dead)
-    (nodeem : ∀ st sp, (law2 Rl.us).atDeath st sp ≠ .deemSale)
-    (nostep : ∀ st sp, (law2 Rl.canada).atDeath st sp ≠ .stepUp)
-    (counts : ∀ holding owners surv, (law2 Rl.canada).counts holding owners (Rl.person dead) surv = owners) :
-    ∃ (s1 s4 s' : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S) (r1 r2 : Receipt),
-      (modelBook I Lots.inheritingBI AI C).trade s m1 lv1 target1 sp1 =
-        Result.ok (core.result.Result.Ok (), { s with shell := C.afterOrder s }) ∧
-      monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI AI C) { s with shell := C.afterOrder s }
-        m1 lv1 sp1 mk1 = Result.ok (core.result.Result.Ok r1, s1) ∧
-      monthly.scheduled.settlement.close (modelBook I Lots.inheritingBI AI C) s1 m1 closing1 false r1 =
-        Result.ok (r1, s1) ∧
-      (modelBook I Lots.inheritingBI AI C).trade s1 m2 lv2 target2 sp2 =
-        Result.ok (core.result.Result.Ok (), { s1 with shell := C.afterOrder s1 }) ∧
-      monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI AI C) { s1 with shell := C.afterOrder s1 }
-        m2 lv2 sp2 mk2 = Result.ok (core.result.Result.Ok r2, s4) ∧
-      monthly.scheduled.settlement.close (modelBook I Lots.inheritingBI AI C) s4 m2 closing2 false r2 =
-        Result.ok (r2, s') ∧
-      CorrAll (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) person year R s'
-        (Merrillfront.step plans identical assess month2 law2 before2
-          (Merrillfront.step plans identical assess month1 law1 before1 h a1 o1).1 a2 o2).1
-        (Merrillfront.step plans identical assess month2 law2 before2
-          (Merrillfront.step plans identical assess month1 law1 before1 h a1 o1).1 a2 o2).1.owed ∧
-      Covered (Merrillfront.step plans identical assess month2 law2 before2
-        (Merrillfront.step plans identical assess month1 law1 before1 h a1 o1).1 a2 o2).1 := by
-  obtain ⟨corr0, cov0⟩ := opening_corrAll Rl pool year s h lots0 units os title opening lin person R
-  obtain ⟨s2, s1, paid, hrev1, hset1, hclose1, corr1, cov1, -⟩ := quiet_month I Lots.inheritingBI AI C s m1
-    lv1 target1 closing1 sp1 mk1 person year R plans identical assess month1 law1 before1 h a1 o1
-    u0 c0 u1 c1 f0 f1 fx pa1 corr0.1 cov0 idle1 first
-  have lots1 := quiet_month_lots I Lots.inheritingBI AI C s m1 lv1 closing1 sp1 mk1 person year R plans
-    identical assess month1 law1 before1 h a1 o1 u0 c0 u1 c1 f0 f1 fx pa1 corr0.1 corr0.2 cov0 first _ s1 hset1
-  obtain ⟨idle2, second2⟩ := second _ s1 hset1
-  obtain ⟨s2', s4, s', paid', hrev2, hset2, hclose2, corr2, cov2, -⟩ := death_month I Rl pool AI C s1 m2
-    lv2 target2 closing2 sp2 mk2 person year R plans identical assess month2 law2 before2 _ a2 o2
-    v0 d0 v1 d1 g0 g1 gx pa2 da ev e dead ⟨corr1, lots1⟩ cov1 idle2 second2 nodeem nostep counts
-  exact ⟨s1, s4, s', _, _, hrev1, hset1, hclose1, hrev2, hset2, hclose2, corr2, cov2⟩
 
 end Merrillfront.Simulator.Ledger.TieOpen

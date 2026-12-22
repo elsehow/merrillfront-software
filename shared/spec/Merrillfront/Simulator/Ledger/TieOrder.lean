@@ -358,11 +358,12 @@ says and was carried out as `ExecuteOk` says, from the accounts `A` and the lots
 sheltered accounts (`ShelterStart`). On the lots' day, at the prices `prices` and with the charges
 `charges`, there are sales, of the sheltered accounts the plan reaches and of the taxable account,
 such that any basket of them with those charges, whose buys are the sheltered purchases and the
-taxable ones (`OrderIn`), that the policy allows (`ShelterAllowed`), on a household whose register
-holds no acquisition and none of whose sales leaves a loss a purchase of it replaces (what
-`BrokerLossCheck.Cleared` is to discharge), is accepted. The household after is the one before with
-other books and a quiet register (`TieBasket.Quiet`: nothing in it can replace any of its losses), and
-those books agree with the ledger after the order in every account:
+taxable ones (`OrderIn`), that the policy allows (`ShelterAllowed`), on a household whose register is
+clear (`TieBasket.Clear`), is accepted when its sales and purchases leave nothing to match (what
+`BrokerLossCheck.Cleared` is to discharge): the losses the sales leave (on a register with nothing
+waiting) are apart from the acquisitions waiting, and no purchase is of the security of a loss, waiting
+or left by the sales, whose period it falls in, or of one identical to it. The household after is the
+one before with other books and a register still clear, and those books agree with the ledger after the order in every account:
 the taxable account (`TaxTies`), each other account's cash, and each sheltered account's shares of
 each sleeve. -/
 theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : Spec J P Sec W N L)
@@ -383,15 +384,15 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
         OrderIn M lots quote order h plans policy prices exchange date month a law
           (shelterBuys M order A A') →
         ShelterAllowed M h policy →
-        (∀ j, h.register.acquisitions j = []) →
-        (∀ sold sales, h.trade law identical a.date (prices a.date) exchange a.sells a.charges [] =
-            some (sold, sales) →
-          ∀ j, ∀ l ∈ sold.register.losses j, ∀ bu ∈ a.buys,
-            (decide (bu.security = l.security) || (h.matching law identical j).identical l.security bu.security) =
-              false) →
+        TieBasket.Clear identical h.register →
+        (∀ sold sales, ({ h with register := Books.Register.empty } : Household J P (Fin N) Sec W Status Item
+            Carry).trade law identical a.date (prices a.date) exchange a.sells a.charges [] = some (sold, sales) →
+          TieBasket.Apart identical sold.register.losses h.register.acquisitions ∧
+          ∀ j, ∀ l ∈ h.register.losses j ++ sold.register.losses j, l.date.within l.replacing.days a.date →
+            ∀ bu ∈ a.buys, (decide (bu.security = l.security) || identical j l.security bu.security) = false) →
         ∃ h' ops, h.executeBasket law identical month prices policy plans a exchange = some (h', ops) ∧
           h' = { h with books := h'.books, register := h'.register } ∧
-          TieBasket.Quiet (h.matching law identical) a.date h'.register ∧ TaxTies M h'.books A' lots' ∧
+          TieBasket.Clear identical h'.register ∧ TaxTies M h'.books A' lots' ∧
           (∀ j, j ≠ M.taxable → h'.books.holdings.cash j = cashAt A'.val j.val) ∧
           (∀ j, j ≠ M.taxable → ∀ s : Fin 2, shareOf h'.books j (M.held j s) = unitsOf A'.val j.val s.val) := by
   obtain ⟨A1, -, -, -, ⟨paid, spent, hT⟩, -, hcashA, hunitsA, -, hcosts, -⟩ := ok
@@ -527,7 +528,7 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
       exact Or.inr (e ▸ (mem_gs g).mp hg)
     · obtain ⟨p, -, rfl⟩ := List.mem_map.mp m
       exact Or.inl rfl
-  intro law identical month policy plans a hsells hcharges hin allowedS empty no_wash
+  intro law identical month policy plans a hsells hcharges hin allowedS clear no_wash
   obtain rfl := hin.on_date
   subst hcharges
   have P0 := hpp0 _ (hin.priced 0)
@@ -602,13 +603,13 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
     · obtain ⟨_, _, _, rfl, p⟩ := mem_shelterBuys m
       exact p
     · exact (taxable_buy bu m).2.2
-  obtain ⟨h', ops, hreb, heq, quiet⟩ := rebalance_runs h law identical month prices
+  obtain ⟨h', ops, hreb, heq, clear'⟩ := rebalance_runs h law identical month prices
     { policy with transfer := h.routeAllowed policy plans }
     ⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans a.funding, a.charges⟩ exchange
-    hin.dated allowed hin.no_transfers forbidden pos empty b2 b3 b5 (kS + (k1 + k2)) k3' (kB + (k4 + k5))
+    hin.dated allowed hin.no_transfers forbidden pos clear b2 b3 b5 (kS + (k1 + k2)) k3' (kB + (k4 + k5))
     sales_ran fops (by rw [hin.fee]; exact hfee) hfee_ran no_wash purchases_ran
   have hb : h'.books = b5 := by rw [heq]
-  refine ⟨h', ops, hreb, by rw [hb]; exact heq, quiet, hb ▸ hT5, fun j ne => ?_, fun j ne s => ?_⟩
+  refine ⟨h', ops, hreb, by rw [hb]; exact heq, clear', hb ▸ hT5, fun j ne => ?_, fun j ne s => ?_⟩
   · -- the cash of another account
     rw [hb, (K5.2.2 j ne).2]
     have cB := hcashB j

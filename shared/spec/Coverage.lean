@@ -36,6 +36,7 @@ import Merrillfront.Simulator.Ledger.LotsSale
 import Merrillfront.Simulator.Ledger.LotsOpen
 import Merrillfront.Simulator.Ledger.Execute
 import Merrillfront.Simulator.Ledger.LotsListed
+import Merrillfront.Simulator.Ledger.TieAny
 
 /-!
 # Rust operations with a direct proof
@@ -233,6 +234,14 @@ run_cmd do
   covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.PayCash.pay_cash_laws
   covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.PayCash.pay_cash_posts
   covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.TiePayCash.pay_cash_slice
+  -- A whole month of the ledger against the specification's step, for each kind of month; the run
+  -- of months (`TieAny.tied`) composes them.
+  covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieMonth.quiet_month
+  covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieDeathMonth.death_month
+  covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieTradeMonth.drawing_month
+  covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieTradeMonth.trading_month
+  covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieTradeMonth.drawing_month
+  covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieTradeMonth.trading_month
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec
