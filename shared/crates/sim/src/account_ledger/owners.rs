@@ -161,8 +161,9 @@ impl Ledger {
             filers.died = Some((event.died, date));
         }
         let quote = self.quotes();
+        self.fx = rate_of(self.usd_per_cad * level);
         let mut lots = Inherited {
-            fx: rate_of(self.usd_per_cad * level),
+            fx: self.fx,
             books: &mut self.books,
             steps,
         };

@@ -368,6 +368,11 @@ pub struct Ledger {
     /// Each filer's date of birth, in filer order.
     born: [Date; 2],
     usd_per_cad: f64,
+    /// The exchange rate, over `RATE`, the year so far is assessed at
+    /// ([`Self::pending`]): the opening's, then that of the end of the last
+    /// month the owners' ledger closed (`pass_at_death`), the rate a close
+    /// in that month assesses the year at.
+    fx: u64,
     /// Whether each account is pretax.
     pretax: Vec<bool>,
     /// What each account's withdrawals are withheld at, over `RATE`, and the
@@ -663,6 +668,7 @@ impl Ledger {
             review,
             born: [opening.dates_of_birth[0], opening.dates_of_birth[1]],
             usd_per_cad: opening.usd_per_cad,
+            fx: rate_of(opening.usd_per_cad),
             pretax: opening
                 .accounts
                 .iter()
@@ -786,11 +792,65 @@ impl Ledger {
         [sleeve(STOCK), sleeve(BOND), self.real(account.cash as i64)]
     }
 
-    /// Assessed tax not yet paid, in real dollars: the bill, and what of the
-    /// closed years' tax has not yet fallen due.
+    /// Tax not yet paid, in real dollars, a refund negative, whenever it is
+    /// assessed and paid: the bill, what has fallen due; the closed years'
+    /// balances not yet demanded (`ledger::outstanding`); and the year so far
+    /// ([`Self::year_so_far`]).
+    ///
+    /// The three parts neither overlap nor leave a gap. Each instalment,
+    /// toward either year, and each year's balance, when it falls due, leaves
+    /// the part that counted it for the bill, by the same cents; paying the
+    /// bill lowers the cash by what it lowers the bill. The December close
+    /// makes `Closing.left` from the year's figures as the year so far reads
+    /// them, with the same arithmetic, keeps it in `owing.this` and clears the
+    /// figures: what the year so far counted, `outstanding` now counts, `left`
+    /// less what was demanded toward the year, and the year so far reads the
+    /// next year, whose figures are empty and whose dues are not yet in
+    /// `owing` (the January turn makes them): it is nothing. So at the
+    /// close's exchange rate the close changes the sum by nothing it does not
+    /// round the same way. January's turn moves the closed year from
+    /// `owing.this` to `owing.before`, both of which `outstanding` counts.
+    /// February's assessment of the year before marks it assessed and sets
+    /// this year's instalment bases, which no part reads.
     pub(crate) fn pending(&self) -> f64 {
+        self.real(self.closed_pending().saturating_add(self.year_so_far()))
+    }
+
+    /// The bill and the closed years' balances not yet demanded, nominal
+    /// cents, a refund negative.
+    fn closed_pending(&self) -> i64 {
         let left = ledger::outstanding(&self.state.owing).expect("the tax owing fits");
-        self.real(self.state.cash.bill.saturating_add(left))
+        self.state.cash.bill.saturating_add(left)
+    }
+
+    /// The year so far, nominal cents, a refund negative: for each country,
+    /// the tax the engine assesses (`Tax.due`) on the open tax year's figures
+    /// as they stand, as a close now would assess them (its realized gains
+    /// and sales, payouts, pay, benefits and withholding, carried losses and
+    /// Canadian net tax owing, at the year's price level and the exchange
+    /// rate `fx`, with no unrealized gain), nominal at the year's level, less
+    /// what was withheld toward the country this year, as `ledger::close`
+    /// makes `Closing.left`; less what this year's instalments demanded
+    /// toward it while the year is open (not yet closed in `owing.this`).
+    fn year_so_far(&self) -> i64 {
+        let tax = self.assess_open_year(self.fx);
+        let level = self.state.tallies.level;
+        let this = &self.state.owing.this;
+        let fits = "the year's tax fits";
+        let mut total = 0i128;
+        for country in [books::paying::US, books::paying::CANADA] {
+            let withheld = (self.state.annual.withheld.iter())
+                .try_fold(0u64, |sum, owner| sum.checked_add(owner[country]))
+                .expect(fits);
+            let owed = year::post_bill(0, tax.due[country], level).expect(fits);
+            let demanded = if this.closed.is_none() {
+                this.demanded[country]
+            } else {
+                0
+            };
+            total += i128::from(year::due(owed, withheld)) - i128::from(demanded);
+        }
+        i64::try_from(total).expect(fits)
     }
 
     /// Real dollars of stocks, bonds and cash in each account.
@@ -883,9 +943,16 @@ impl Ledger {
             .sum()
     }
 
-    /// `available` less the tax and costs already assessed.
+    /// `available` less the tax not yet paid ([`Self::pending`]): the bill,
+    /// and the rest when it is owed. A refund not yet demanded is not
+    /// counted: it is counted when it falls due, which the month's payment
+    /// pays into cash. At the end of the horizon every balance is demanded,
+    /// so the bill holds everything owed or due, signed.
     pub fn resources(&self) -> f64 {
-        (self.available() - self.pending()).max(0.)
+        let left = ledger::outstanding(&self.state.owing).expect("the tax owing fits");
+        let undemanded = left.saturating_add(self.year_so_far()).max(0);
+        let owed = self.state.cash.bill.saturating_add(undemanded);
+        (self.available() - self.real(owed)).max(0.)
     }
 
     /// Debt that remains at the horizon, excluding missed bills already
@@ -1097,8 +1164,14 @@ impl Ledger {
 
     /// Tax on the gains realized so far this year, as if the year closed now.
     pub fn tax_on_gains_to_date(&self, level: f64) -> f64 {
-        let fx = rate_of(self.usd_per_cad * level);
-        let bill = self.assess(
+        let bill = self.assess_open_year(rate_of(self.usd_per_cad * level));
+        bill.gains as f64 / 100.
+    }
+
+    /// The open tax year's return as a close now would assess it, at the
+    /// exchange rate `fx`: its figures as they stand, at its price level.
+    fn assess_open_year(&self, fx: u64) -> TaxBill {
+        self.assess(
             Assessment::Current(self.state.who.tax_month),
             &self.state.tallies.gains,
             &self.realized_rows(fx),
@@ -1109,8 +1182,7 @@ impl Ledger {
             &self.state.annual,
             self.state.tallies.level,
             fx,
-        );
-        bill.gains as f64 / 100.
+        )
     }
 
     /// The year's sales as the engine's rows, in real US cents.
@@ -1131,7 +1203,9 @@ impl Ledger {
     /// carried losses are spread over the same years. This is what a plan
     /// should not count as its own: face value overstates what the taxable
     /// lots can pay for. The marks are figures in dollars; each enters the
-    /// year in cents, rounded once.
+    /// year in cents, rounded once. The gains realized this year are not
+    /// among them: their tax is the year so far's ([`Self::pending`]), and
+    /// this is only the tax the unrealized gains would add.
     pub fn deferred_gain_tax(&self, month: usize, level: f64, years: usize) -> f64 {
         let years = years.max(1);
         let spread = years as f64;
@@ -1223,9 +1297,9 @@ impl Ledger {
         } else {
             None
         };
-        // The estate is what is available less what is pending before the
-        // year's tax joins it.
-        let (available, pending) = (self.available(), self.pending());
+        // The estate is what is available less the bill and the closed
+        // years' balances: the year's own tax is in the return of a death.
+        let (available, pending) = (self.available(), self.real(self.closed_pending()));
         // The close follows the month's growth, so today's level is the next
         // tax year's, at its first month.
         let next_level = self.level();
@@ -1299,6 +1373,7 @@ mod tests {
     mod reconciliation;
     mod rule_facts;
     mod scheduled;
+    mod year_so_far;
 
     /// An invented section: 60 percent stock, traded below 57 percent to 59
     /// and above 63 percent to 61, reviewed in January and July, with no fees
@@ -1617,21 +1692,33 @@ mod tests {
         )
         .unwrap();
         assert_eq!(months, 5);
-        assert_eq!(observed[0], (0., Some(0.), 200_000.));
-        // The year's tax is pending from its close in December until its
-        // balance falls due in April; nothing of it is paid before.
+        // The sale's tax is the year so far's from the month of the sale, so
+        // December's resources are already net of it; the close leaves it
+        // pending until its balance falls due in April, nothing of it paid
+        // before.
         let tax = branch.realized_gain_tax;
+        assert_eq!((observed[0].0, observed[0].1), (0., Some(0.)));
+        assert!((observed[0].2 - (200_000. - tax)).abs() < 1e-6);
+        // From March the year's instalments on account of the next fall due
+        // too, each country's on its days, of the base the year's return
+        // makes: paid toward a year with no tax so far, each lowers what is
+        // pending by what it takes from the cash, so the resources do not
+        // change, until April's balance is paid and the sale that raised it
+        // has its tax. The instalments paid beyond the year's tax so far are
+        // a refund not yet received.
+        let [us, canada] = branch.state.owing.this.demanded.map(|c| c as f64 / 100.);
         for (k, row) in observed.iter().enumerate().skip(1) {
-            assert_eq!(row.0, tax, "month {}", 11 + k);
+            let paid = if k == 4 { canada } else { 0. };
+            assert!((row.0 - (tax - paid)).abs() < 1e-6, "month {}", 11 + k);
             assert_eq!(row.1, None);
         }
-        assert!((observed[1].2 - (200_000. - tax - 10.)).abs() < 1e-6);
-        assert!((observed[2].2 - (200_000. - tax - 20.)).abs() < 1e-6);
-        // From March the year's instalments on account of the next fall due
-        // too, each country's on its days, of the base the year's return makes.
-        let instalments = branch.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
-        assert_eq!(branch.pending(), 0.);
-        assert!((observed[4].2 - (200_000. - tax - 40. - instalments)).abs() < 1e-6);
+        for (k, spent) in [(1, 10.), (2, 20.), (3, 30.)] {
+            assert!((observed[k].2 - (200_000. - tax - spent)).abs() < 1e-6);
+        }
+        let april = branch.tax_on_gains_to_date(1.);
+        assert!(april > 0.);
+        assert!((branch.pending() + us + canada - april).abs() < 0.02);
+        assert!((observed[4].2 - (200_000. - tax - 40. - us - canada)).abs() < 1e-6);
         assert_eq!(opening.total(), 700_000.);
         assert_eq!(opening.realized_gain_tax, 0.);
     }
@@ -1714,10 +1801,13 @@ mod tests {
             held(0, Asset::Cash, 100.),
         ]);
         assert_eq!(l.spend(500_100., 1., 0).unwrap(), 0.);
-        assert_eq!(l.pending(), 0.);
+        // The sale's tax is pending from the sale, as the year so far's; the
+        // close moves it to the closed year's balance, to the cent.
+        let so_far = l.pending();
         assert!(!l.closes_tax_year(10) && l.closes_tax_year(11));
         assert_eq!(l.close_tax_year(11, 1., false), 0.);
         let bill = l.pending();
+        assert_eq!(bill, so_far);
         // Both countries tax a gain of half a million well above 10% and below half.
         assert!(bill > 50_000. && bill < 250_000., "{bill}");
         assert_eq!(l.realized_gain_tax, bill);
@@ -1730,13 +1820,22 @@ mod tests {
             raise(&mut l, month, [10., 0., 0.], 0.);
             let paid = l.pay(month, 0., 10., 0., 0.).unwrap();
             assert_eq!((paid.essential, paid.unfunded), (10., 0.));
+            // An instalment toward the next year, which has no tax so far,
+            // is a prepayment of it.
+            let instalments = l.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
             if month < 15 {
-                assert!((l.pending() - bill).abs() < 1e-6);
+                assert!((l.pending() - (bill - instalments)).abs() < 1e-6);
             }
         }
         let instalments = l.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
         assert!((before - l.total() - bill - instalments - 40.).abs() < 1e-6);
-        assert_eq!(l.pending(), 0.);
+        // What is pending is the next year so far: the tax on April's sale,
+        // which raised the balance from the lots, less the instalments. With
+        // no other income that is the tax its gains add, to a cent of each
+        // country's rounding.
+        let april = l.tax_on_gains_to_date(1.);
+        assert!(april > 0.);
+        assert!((l.pending() + instalments - april).abs() < 0.02);
     }
 
     #[test]
@@ -1764,7 +1863,8 @@ mod tests {
         let mut inflating = rules();
         inflating.inflation = 0.12;
         let inflation = (1. + inflating.inflation).powf(1. / 12.);
-        let mut o = opening(vec![lot(Asset::Stock, 700_000., 0., 0.)]);
+        // Stock bought at its value: its sale leaves the year no tax.
+        let mut o = opening(vec![lot(Asset::Stock, 700_000., 700_000., 700_000.)]);
         o.start = YearMonth::new(2030, 12).unwrap();
         let mut l = household(&o, &inflating).unwrap();
         raise(&mut l, 0, [700_000., 0., 0.], 0.);

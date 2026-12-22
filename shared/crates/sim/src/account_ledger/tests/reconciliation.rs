@@ -87,11 +87,13 @@ fn the_scheduled_settlement_carries_two_year_closes() {
                     assert_eq!(book.gains(), [[0.; 3]; 2]);
                     assert_eq!(book.pending(), 0.);
                 }
+                // The second year's tax is pending from its sale, as the
+                // year so far's, and its close leaves it so.
                 2 => {
                     for (got, expected) in book.gains()[0].into_iter().zip(year_two) {
                         near(got, expected.to_f64().unwrap());
                     }
-                    assert_eq!(book.pending(), 0.);
+                    near(book.pending(), bill);
                 }
                 13 => {
                     check_carry(book, &assessment);
@@ -99,10 +101,13 @@ fn the_scheduled_settlement_carries_two_year_closes() {
                     near(book.pending(), bill);
                     near(book.resources(), book.available() - bill);
                 }
-                // The second year's tax falls due in April.
+                // The second year's tax falls due in April. Canada's March
+                // instalment toward the third year, which has no tax so far,
+                // is a prepayment of it.
                 14 | 15 => near(book.pending(), bill),
                 16 => {
-                    near(book.pending(), bill);
+                    let canada = book.state.owing.this.demanded[books::paying::CANADA];
+                    near(book.pending(), bill - canada as f64 / 100.);
                     let cash = book.state.cash.accounts[book.taxable].cash as f64 / 100.;
                     *april = (book.books[STOCK].units(), cash, book.gains());
                 }
@@ -140,11 +145,14 @@ fn the_scheduled_settlement_carries_two_year_closes() {
     .unwrap();
     assert_eq!(months, 17);
     near(scheduled.realized_gain_tax, bill);
-    assert_eq!(scheduled.pending(), 0.);
     // The next year's instalments, of the base the second year's return
-    // makes: Canada's in March and the US's in April.
+    // makes: Canada's in March and the US's in April. What is pending is the
+    // third year so far: the tax on April's sale, none at this income, less
+    // those instalments.
     let instalments = scheduled.state.owing.this.demanded;
     let [us, canada] = instalments.map(|cents| cents as f64 / 100.);
+    assert_eq!(scheduled.tax_on_gains_to_date(1.), 0.);
+    near(scheduled.pending(), -us - canada);
     near(scheduled.total(), 1_000_000. - bill - us - canada - 100.);
     // Funding the prior year's tax realizes a gain in the new tax year: in
     // April the rule sells the whole shares, at $2, that raise the balance,

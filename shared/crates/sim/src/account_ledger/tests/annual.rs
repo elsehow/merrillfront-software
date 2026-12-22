@@ -212,13 +212,17 @@ fn gross_plan_draws_are_taxable_whatever_is_withheld() {
         near(take - b.pending(), 100_000. - taxes);
         // The year's balance, its tax less what was withheld, falls due in
         // April; until then only the next year's instalments do, left unpaid.
+        // An instalment is paid toward the next year, which has no tax so
+        // far: it moves from the year so far to the bill, and what is pending
+        // is the year's balance throughout.
         let balance = taxes - 100_000. * rate;
         for month in 12..16 {
             b.pay(month, 0., 0., 0., 0.).unwrap();
             let left = ledger::outstanding(&b.state.owing).unwrap() as f64 / 100.;
             near(left, if month < 15 { balance } else { 0. });
             let instalments = b.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
-            near(b.pending() - b.total(), balance + instalments);
+            assert_eq!(b.year_so_far() as f64 / 100., -instalments);
+            near(b.pending() - b.total(), balance);
         }
     }
 }
