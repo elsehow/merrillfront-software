@@ -44,8 +44,9 @@ What the examples do not show, each a choice made to keep them small:
 * the tax engine assesses nothing, and so does the ledger's assessor, but for 2028 in February
   (`febAssess`): Canada's tax of 300 dollars, given, not derived from the household's records of 2028,
   which are empty;
-* February starts from a built state (`febState`), not one a run reached: no worked run yet chains
-  December, January and February from an opening, the examples' shell keeping one calendar month;
+* February starts from a built state (`febState`), not one a run reached, the examples' shell keeping
+  one calendar month (`TieChain` chains December, January and February from the opening, its shell
+  counting the months);
 * the taxable account holds no shares (`TieGainExamples` opens one that holds a lot, from which a run
   ties, and `TieGainJuly` sells half of it), and the growth pays no interest and no payout;
 * July's order trades only in the RRSP, with no fee and no charge (a sheltered trade is charged nothing,

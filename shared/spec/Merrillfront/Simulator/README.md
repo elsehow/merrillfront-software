@@ -992,7 +992,9 @@ What the ledger is:
   built to stand for the household. From an opening whose taxable account
   holds a lot (`Ledger/TieGainExamples.lean`), a July sells half of it at a
   gain in each country and buys in the taxable account, on the real lots
-  (`Ledger/TieGainJuly.lean`).
+  (`Ledger/TieGainJuly.lean`). A run chains December, January and
+  February from the opening, each month from the state the month before
+  left (`Ledger/TieChain.lean`).
 * Floating point remains in the market figures and their conversion, in the
   band decision of the rebalance review, in the real-dollar views a caller
   reads (`total`, `available`, `resources`, `stock_share`,
@@ -1085,7 +1087,6 @@ Two more are the shell's, not the tie's:
 
 Still owed:
 
-* a worked run that chains December, January and February from an opening;
 * an opening in January or February;
 * a month with a life event other than one death, or with two.
 

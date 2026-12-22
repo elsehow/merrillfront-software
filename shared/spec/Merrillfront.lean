@@ -214,3 +214,4 @@ public import Merrillfront.Simulator.Ledger.TieAny
 public import Merrillfront.Simulator.Ledger.TieExamples
 public import Merrillfront.Simulator.Ledger.TieGainExamples
 public import Merrillfront.Simulator.Ledger.TieGainJuly
+public import Merrillfront.Simulator.Ledger.TieChain
