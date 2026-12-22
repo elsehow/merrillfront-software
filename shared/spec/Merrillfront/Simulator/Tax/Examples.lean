@@ -48,16 +48,16 @@ set_option maxRecDepth 4000
 def essentials (m : Month) : ℕ :=
   if m = november then 10_000_00 else if m = december then 2_000_00 else 0
 
-/-- An instalment of `amount` toward `country`'s 2026 tax, paid on `date`. -/
-def instalment (country : Country) (date : Date) (amount : ℕ) : TaxPaid Country :=
-  ⟨⟨country, 2026, date, false, amount⟩, ⟨amount, 0⟩, 0⟩
+/-- An instalment of `amount` toward `country`'s 2026 tax, due on `date`. -/
+def instalment (country : Country) (date : Date) (amount : ℕ) : TaxDue Country :=
+  ⟨country, 2026, date, false, amount⟩
 
 /-- The household on November 1, 2026: $5,000 in checking, $10,000 in the
 brokerage, $30,000 in Ada's RRSP, and no shares. Its 2025 tax was $200 to the
 US, whose instalments are its whole 2025 tax (§6654(d)(1)(B)(ii)), and $26,000
 to Canada, whose are Ada's 2025 net tax owing, $8,000 once what her employer
-withheld is taken off (s. 156.1(1)), which she carries. It has paid three of
-each country's 2026 instalments, a quarter of each base. -/
+withheld is taken off (s. 156.1(1)), which she carries. Three of each
+country's 2026 instalments fell due, a quarter of each base, and it paid them. -/
 def opening : House :=
   { household inCanada held fun
       | .checking => 5_000_00
@@ -67,7 +67,7 @@ def opening : House :=
     with plan := { essentials },
          assessed := fun j year =>
            if year = 2025 then some (if j = .us then ⟨200_00, 0, 200_00⟩ else ⟨26_000_00, 0, 8_000_00⟩) else none,
-         taxPaid := [instalment .canada (Date.mk 2026 3 15) 2_000_00, instalment .us (Date.mk 2026 4 15) 50_00,
+         demanded := [instalment .canada (Date.mk 2026 3 15) 2_000_00, instalment .us (Date.mk 2026 4 15) 50_00,
            instalment .canada (Date.mk 2026 6 15) 2_000_00, instalment .us (Date.mk 2026 6 15) 50_00,
            instalment .canada (Date.mk 2026 9 15) 2_000_00, instalment .us (Date.mk 2026 9 15) 50_00],
          carried := fun p => if p = .ada then { Carry.none with owing := 8_000_00 } else .none }
@@ -370,19 +370,19 @@ $6,200.35, a quarter of the whole $24,801.40, before withholding was read);
 on April 15 the US's, a quarter of $246.55, $61.63, and the US's balance for
 2026, $246.55 less the $200 paid on account, $46.55; and on April 30 Canada
 refunds $2,198.60: its $24,801.40 less the $8,000 of instalments and the
-$19,000 withheld, deposited in checking. Checking, $5,000 + $8,000 −
-$10,000 + $73,000 − $2,000 − $2,000 − $5,000 − $50 − $7.97 − $61.63 −
-$46.55 + $2,198.60, holds $69,032.45. The engine assessed what the returns
+$19,000 withheld. April's tax is the three, net: a refund of $2,090.42,
+deposited in checking. Checking, $5,000 + $8,000 − $10,000 + $73,000 −
+$2,000 − $2,000 − $5,000 − $50 − $7.97 + $2,090.42, holds $69,032.45. The engine assessed what the returns
 owe, and each person carries what they say, Ada her net tax owing. -/
 example : (report 0).taxes = [] ∧ (report 1).taxes = [instalment .canada (Date.mk 2026 12 15) 2_000_00] ∧
     (report 2).taxes = [instalment .us (Date.mk 2027 1 15) 50_00] ∧
     (now 4).assessed .us 2026 = some ⟨246_55, 0, 246_55⟩ ∧ (now 4).assessed .canada 2026 = some ⟨24_801_40, 0, 31_88⟩ ∧
     returns2026.due = 246_55 + 24_801_40 ∧ returns2026.refund = 0 ∧ (report 3).taxes = [] ∧
     ((now 4).carried .ada).owing = 31_88 ∧
-    (report 4).taxes = [⟨⟨.canada, 2027, Date.mk 2027 3 15, false, 7_97⟩, ⟨7_97, 0⟩, 0⟩] ∧
-    (report 5).taxes = [⟨⟨.us, 2027, Date.mk 2027 4 15, false, 61_63⟩, ⟨61_63, 0⟩, 0⟩,
-      ⟨⟨.us, 2026, Date.mk 2027 4 15, true, 46_55⟩, ⟨46_55, 0⟩, 0⟩,
-      ⟨⟨.canada, 2026, Date.mk 2027 4 30, true, -2_198_60⟩, ⟨0, 0⟩, 2_198_60⟩] ∧
+    (report 4).taxes = [⟨.canada, 2027, Date.mk 2027 3 15, false, 7_97⟩] ∧ (report 4).tax = ⟨7_97, 0⟩ ∧
+    (report 5).taxes = [⟨.us, 2027, Date.mk 2027 4 15, false, 61_63⟩, ⟨.us, 2026, Date.mk 2027 4 15, true, 46_55⟩,
+      ⟨.canada, 2026, Date.mk 2027 4 30, true, -2_198_60⟩] ∧
+    (report 5).tax = ⟨0, 0⟩ ∧ (report 5).refunded = 2_090_42 ∧
     (now 6).books.holdings.cash .checking = 69_032_45 ∧
     (((now 4).carried .ada).foreign .general .canada).left = ((returns2026.carried .ada).foreign .general .canada).left := by
   decide
@@ -397,17 +397,61 @@ example : Canada.exempt Canada.rates2026 31_88 8_000_00 = false ∧
 the US's $200 on account and its $46.55 balance are its $246.55, and Canada's
 $19,000 withheld, from the withdrawal and the wages, and $8,000 on account
 less its $2,198.60 refunded are its $24,801.40. -/
-example : TaxPaid.onAccount (now 6).taxPaid .us 2026 = 200_00 ∧ Withheld.toward (now 6).withheld .us 2026 = 0 ∧
-    TaxPaid.onAccount (now 6).taxPaid .canada 2026 = 8_000_00 ∧ Withheld.toward (now 6).withheld .canada 2026 = 19_000_00 ∧
+example : TaxDue.onAccount (now 6).demanded .us 2026 = 200_00 ∧ Withheld.toward (now 6).withheld .us 2026 = 0 ∧
+    TaxDue.onAccount (now 6).demanded .canada 2026 = 8_000_00 ∧ Withheld.toward (now 6).withheld .canada 2026 = 19_000_00 ∧
     200_00 + 46_55 = 246_55 ∧ (19_000_00 + 8_000_00 : ℤ) - 2_198_60 = 24_801_40 := by
   decide
 
 /-- Claiming each balance is the year's whole tax, as if nothing were paid on
 account, fails; so does claiming Canada's balance ignores what was withheld,
 or only what was withheld from the wages. -/
-example : ((report 5).taxes.map (·.owed.amount)) ≠ [61_63, 246_55, 24_801_40] ∧
-    ((report 5).taxes.map (·.owed.amount)) ≠ [61_63, 46_55, 16_801_40] ∧
-    ((report 5).taxes.map (·.owed.amount)) ≠ [61_63, 46_55, -198_60] := by decide
+example : ((report 5).taxes.map (·.amount)) ≠ [61_63, 246_55, 24_801_40] ∧
+    ((report 5).taxes.map (·.amount)) ≠ [61_63, 46_55, 16_801_40] ∧
+    ((report 5).taxes.map (·.amount)) ≠ [61_63, 46_55, -198_60] := by decide
+
+/-! ## A refund and a payment in one month
+
+A household that is refunded and owes in the same month uses the one toward the other. In April
+2027 the US's first 2027 instalment, a quarter of a $1,200 base, is $300, and its 2026 balance, a
+$1,000 tax less the $1,100 demanded on account of it, a refund of $100. The month's tax is the two,
+net: $200 owed. -/
+
+/-- An April household: `checking` and `brokerage` in its two accounts, the US's 2026 tax assessed
+at $1,000 with a $1,200 base for 2027, and $1,100 of instalments demanded on account of 2026. -/
+def refunding (checking brokerage : ℕ) : House :=
+  { household inCanada held fun
+      | .checking => checking
+      | .brokerage => brokerage
+      | _ => 0
+    with assessed := fun j year => if j = .us ∧ year = 2026 then some ⟨1_000_00, 0, 1_200_00⟩ else none,
+         demanded := [⟨.us, 2026, Date.mk 2026 9 15, false, 1_100_00⟩] }
+
+/-- April 2027. -/
+def april : Month := (Date.mk 2027 4 1).toMonth
+
+/-- April 2027 of `refunding checking brokerage`, paying from `order`, with nothing to spend. -/
+def refundingApril (order : FundingOrder Acct) (checking brokerage : ℕ) :=
+  step plans identical engine april (law 2027) (law 2026) (refunding checking brokerage)
+    { date := Date.mk 2027 4 1, funding := order, elections := fun _ => {} }
+    { quote := fun _ _ => 100_00 * Share.unit, events := [] }
+
+/-- Paying from checking alone, which holds $200: the $200 net is paid whole, and nothing is left
+owed. Paid one by one, the instalment would have left $100 unpaid and owed, and the refund put $100
+back in checking. -/
+example : (refundingApril checkingOnly 200_00 0).2.taxes =
+      [⟨.us, 2027, Date.mk 2027 4 15, false, 300_00⟩, ⟨.us, 2026, Date.mk 2027 4 15, true, -100_00⟩] ∧
+    (refundingApril checkingOnly 200_00 0).2.tax = ⟨200_00, 0⟩ ∧ (refundingApril checkingOnly 200_00 0).2.refunded = 0 ∧
+    (refundingApril checkingOnly 200_00 0).1.books.holdings.cash .checking = 0 ∧
+    (refundingApril checkingOnly 200_00 0).1.owed = 0 := by
+  decide
+
+/-- Paying from checking, empty, then the brokerage, which holds $1,000: the $200 net comes from the
+brokerage, which keeps $800, and checking stays empty. Paid one by one, the brokerage would have paid
+the $300 instalment and the refund put $100 in checking. -/
+example : (refundingApril ⟨[.checking, .brokerage], by decide⟩ 0 1_000_00).2.tax = ⟨200_00, 0⟩ ∧
+    (refundingApril ⟨[.checking, .brokerage], by decide⟩ 0 1_000_00).1.books.holdings.cash .checking = 0 ∧
+    (refundingApril ⟨[.checking, .brokerage], by decide⟩ 0 1_000_00).1.books.holdings.cash .brokerage = 800_00 := by
+  decide
 
 /-! ## The end of the horizon
 
@@ -431,7 +475,7 @@ it holds, $105,000, pays what it carried first, and the $5,000 left meets
 the balances, so $25,047.95 less $5,000, $20,047.95, is left unpaid; the
 $100,000 carried is not counted again. -/
 def owing : House :=
-  { now 2 with taxPaid := [], withheld := [], owed := [⟨.us, 2025, Date.mk 2026 12 1, true, 100_000_00⟩] }
+  { now 2 with demanded := [], withheld := [], owed := 100_000_00 }
 
 example : (ending engine plans december (law 2026) (law 2025) owing (fun _ => 150_00 * Share.unit) (fun _ => {})).balances.map
       (fun d => d.amount) = [246_55, 24_801_40] ∧
@@ -500,7 +544,7 @@ def saver : Household Country Person Saving Fund Wrapper Status Item (Person →
   register := .empty
   carried p := if p = .ben then { Carry.none with sponsorWages := 140_000_00 } else .none
   assessed j year := if j = .us ∧ year = 2025 then some ⟨40_000_00, 0, 44_000_00⟩ else none
-  taxPaid := [⟨⟨.us, 2026, Date.mk 2026 4 15, false, 11_000_00⟩, ⟨11_000_00, 0⟩, 0⟩]
+  demanded := [⟨.us, 2026, Date.mk 2026 4 15, false, 11_000_00⟩]
 
 /-- June 2026: each pay, its deferral deposited in the plan and what is
 withheld paid toward the US. -/
@@ -527,8 +571,8 @@ assessed nothing for 2025, so its instalment is nil. Each pay's gross is what it
 example : saved.2.paid.take 2 = [⟨.ben, Date.mk 2026 6 12, .checking, 160_000_00, .income (.wages true false) (some ⟨.k401, 40_000_00⟩)⟩,
       ⟨.ada, Date.mk 2026 6 12, .checking, 100_000_00, .income (.wages true false) (some ⟨.gov457, 30_000_00⟩)⟩] ∧
     saved.2.withheld = [⟨.ben, .us, Date.mk 2026 6 12, 6_000_00⟩, ⟨.ada, .us, Date.mk 2026 6 12, 4_000_00⟩] ∧
-    saved.2.taxes = [⟨⟨.us, 2026, Date.mk 2026 6 15, false, 1_000_00⟩, ⟨1_000_00, 0⟩, 0⟩,
-      ⟨⟨.canada, 2026, Date.mk 2026 6 15, false, 0⟩, ⟨0, 0⟩, 0⟩] ∧
+    saved.2.taxes = [⟨.us, 2026, Date.mk 2026 6 15, false, 1_000_00⟩, ⟨.canada, 2026, Date.mk 2026 6 15, false, 0⟩] ∧
+    saved.2.tax = ⟨1_000_00, 0⟩ ∧
     saved.1.books.holdings.cash .checking = 179_000_00 ∧ saved.1.books.holdings.cash .k401 = 40_000_00 ∧
     saved.1.books.holdings.cash .gov457 = 30_000_00 := by
   decide
@@ -546,9 +590,9 @@ example :
 /-- The forecast resolves time to the month: had the pays come on June 30,
 after the instalment's day, what they withheld would still count toward
 June's instalment, $1,000. -/
-example : (Laws.instalments june (law 2026) (law 2025) saver.assessed saver.taxPaid
+example : (Laws.instalments june (law 2026) (law 2025) saver.assessed saver.demanded
       ([⟨.ben, .us, Date.mk 2026 6 30, 6_000_00⟩, ⟨.ada, .us, Date.mk 2026 6 30, 4_000_00⟩] : List (Withheld Country Person))
-      []).map (·.amount) =
+      ).map (·.amount) =
       [1_000_00, 0] := by
   decide
 

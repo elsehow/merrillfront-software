@@ -105,7 +105,7 @@ theorem grow_slice (X : Fin N) (held : Fin N → Fin 2 → Sec) (cash : books.le
     (tallies : books.ledger.Tallies) (taxable : Usize) (units quote : Array U64 2#usize)
     (rates : books.postings.Rates) (weights : books.year.Weights)
     (g : Household J P (Fin N) Sec W Status Item Carry)
-    (corr : CashCorr X held cash g g.owed)
+    (corr : CashCorr X held cash g [])
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (tal : PayoutCorr person year R tallies g)
     (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
@@ -123,7 +123,7 @@ theorem grow_slice (X : Fin N) (held : Fin N → Fin 2 → Sec) (cash : books.le
         p.2.2.banks = tallies.banks ∧ (∀ f, p.1 = .Err f → f = .Range) ∧
         (p.1 = .Ok () →
           p.2.1.bill.val = cash.bill.val ∧
-          CashCorr X held p.2.1 (afterGrowth g pays payouts) g.owed ∧
+          CashCorr X held p.2.1 (afterGrowth g pays payouts) [] ∧
           PayoutCorr person year R p.2.2 (afterGrowth g pays payouts)) ⦄ := by
   apply WP.spec_mono (ledger_grow_spec (N := N) cash tallies taxable units quote rates weights)
   intro p post
@@ -134,8 +134,8 @@ theorem grow_slice (X : Fin N) (held : Fin N → Fin 2 → Sec) (cash : books.le
   have taxIn : taxable.val < cash.accounts.val.length := by
     rw [corr.accounts, hX]
     exact X.isLt
-  refine ⟨hbill, ⟨by rw [hlen]; exact corr.accounts, fun a => ?_, fun a ne k => ?_, ?_, ?_,
-    List.prefix_refl _⟩, ⟨fun i k => ?_⟩⟩
+  refine ⟨hbill, ⟨by rw [hlen]; exact corr.accounts, fun a => ?_, fun a ne k => ?_, ?_, ?_⟩,
+    ⟨fun i k => ?_⟩⟩
   · obtain ⟨acct, r, hL, hr, hc⟩ := hdone a.val (by rw [corr.accounts]; exact a.isLt)
     show (g.receive pays payouts).1.books.holdings.cash a = cashOf p.2.1.accounts.val a.val
     rw [hgrow a r hr, hc, corr.cash a]
@@ -149,7 +149,7 @@ theorem grow_slice (X : Fin N) (held : Fin N → Fin 2 → Sec) (cash : books.le
     simp [ledgerUnits, hx, hy, hxy]
   · rw [hbill]
     exact corr.bill
-  · show (p.2.1.overdue.val : ℤ) = _
+  · show p.2.1.overdue.val = _
     rw [hov]
     exact corr.overdue
   · obtain ⟨add, hadd, hfig⟩ := tally_adds htal
@@ -194,16 +194,16 @@ theorem payout_kept (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (F
     (tallies : books.ledger.Tallies) (h : Household J P (Fin N) Sec W Status Item Carry)
     (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
     (specOrder : FundingOrder (Fin N)) (priced : Date → Sec → ℕ) (dues : List (TaxDue J)) (E F : ℕ)
-    (next day : Date) (gift : ℕ) (tal : PayoutCorr person year R tallies h)
+    (day : Date) (gift : ℕ) (tal : PayoutCorr person year R tallies h)
     (quiet : ∀ i k : Fin 2,
       receivedFigure (R.payout k) year (person i) (h.receive pays payouts).2.2.1 = 0) :
-    PayoutCorr person year R tallies (afterPayment h pays payouts specOrder priced dues E F next day gift) := by
+    PayoutCorr person year R tallies (afterPayment h pays payouts specOrder priced dues E F day gift) := by
   refine ⟨fun i k => ?_⟩
   have fold := month_received (R.payout k) year (person i) (h.receive pays payouts).1
-    (h.receive pays payouts).2.2.1 specOrder priced h.books.holdings.cash
-    (Household.sourcesOf (h.receive pays payouts).2.1) dues (priced day) day E gift
-    (((h.receive pays payouts).1.payTaxesFrom specOrder priced h.books.holdings.cash
-      (Household.sourcesOf (h.receive pays payouts).2.1) dues).1.spendFrom specOrder h.books.holdings.cash
+    (h.receive pays payouts).2.2.1 specOrder h.books.holdings.cash
+    (Household.sourcesOf (h.receive pays payouts).2.1) (h.owed + (dues.map (·.amount)).sum) (priced day) day E gift
+    (((h.receive pays payouts).1.payTax specOrder h.books.holdings.cash
+      (Household.sourcesOf (h.receive pays payouts).2.1) (h.owed + (dues.map (·.amount)).sum)).1.spendFrom specOrder h.books.holdings.cash
       (Household.sourcesOf (h.receive pays payouts).2.1) (E + F)).2.1 h.paid
   rw [quiet i k, Nat.add_zero] at fold
   rw [tal.payouts i k]

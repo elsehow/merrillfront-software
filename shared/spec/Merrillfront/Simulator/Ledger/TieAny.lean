@@ -112,12 +112,12 @@ def Ran (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
       Result.ok (r, s')
 
 /-- **The invariant of a run, at the start of the month `now`**: the ledger's state stands for the
-household, cash and taxable lots, with the dues it carries unpaid; its tax owing stands for the
+household, cash and taxable lots, with no fresh dues; its tax owing stands for the
 household's tax (`TieDues.DuesCorr`, `R.country k` being the ledger's country `k`); and the household's
 register is clear. -/
 def Inv (now : Month) (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry) : Prop :=
-  CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s h h.owed s.g.owing ∧
+  CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s h [] s.g.owing ∧
     TieDues.DuesCorr R.country now h s.g.owing ∧ TieBasket.Clear identical h.register
 
 /-- **What kind of month it is, on the ledger's side**, at the state `s` the month starts at, for the
@@ -307,7 +307,7 @@ theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum 
     (n : ℕ) :
     Tied I Rl pool AI C person year R plans identical assess n now s h := by
   obtain ⟨corr, cov⟩ := TieOpen.opening_corrAll Rl pool year s h lots0 units os title opening lin person R
-  have dc := TieDues.opening R.country tax opening.nothing_owed
+  have dc := TieDues.opening R.country tax
   rw [← opening.no_owing] at dc
   exact tied I Rl pool AI C person year R plans identical assess judgedX judged hj n now s h
     ⟨corr, dc, cov.clear identical⟩

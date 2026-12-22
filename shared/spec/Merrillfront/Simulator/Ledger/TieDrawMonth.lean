@@ -257,7 +257,7 @@ theorem draw_one [FinEnum J] [FinEnum P] [FinEnum (Fin N)] (person : Fin 2 → P
     · exact absurd e.symm hin.two
     · exact absurd e hin.two
     · rfl
-  refine ⟨⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩, by rw [howing]; exact oq⟩, ?_⟩
+  refine ⟨⟨⟨?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩, by rw [howing]; exact oq⟩, ?_⟩
   · -- accounts
     rw [hlen]; exact cc.accounts
   · -- cash
@@ -291,7 +291,6 @@ theorem draw_one [FinEnum J] [FinEnum P] [FinEnum (Fin N)] (person : Fin 2 → P
     exact cc.units a ha k
   · rw [hbill]; exact cc.bill
   · rw [hover]; exact cc.overdue
-  · exact cc.carried_first
   · -- pay
     intro i k
     rw [hpay, fc.pay i k]
@@ -429,7 +428,7 @@ theorem corrAll_congr {M : Spec J P Sec W N L} {S : Type} {person : Fin 2 → P}
   obtain ⟨⟨cc, fc, pc, oq⟩, lc⟩ := c
   have bs : ∀ a sec, blockShares g' a sec = blockShares g a sec := fun a sec => by simp [blockShares, hb]
   refine ⟨⟨⟨cc.accounts, fun a => by rw [hb]; exact cc.cash a, fun a ha k => by rw [bs]; exact cc.units a ha k,
-    cc.bill, by rw [ho]; exact cc.overdue, by rw [ho]; exact cc.carried_first⟩,
+    by rw [ho]; exact cc.bill, by rw [ho]; exact cc.overdue⟩,
     ⟨fun i k => by rw [hp]; exact fc.pay i k, fun i k => by rw [hp]; exact fc.leave i k,
       fun i k => by rw [hp]; exact fc.benefits i k, fun i k => by rw [hw]; exact fc.withheld i k⟩,
     ⟨fun i k => by rw [hp]; exact pc.payouts i k⟩, oq⟩, ?_⟩

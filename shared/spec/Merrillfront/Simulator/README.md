@@ -440,7 +440,7 @@ the withdrawals, a history the books run, and what is left unpaid. An order
 carries a proof that it lists no account twice, so one that would draw on the
 same cash twice cannot be written down.
 
-The month's first tax payment and then its spending are paid first out of the month's income (`Books.fundAbove`, `Household.spendFrom`): each account the income was deposited into, in the order it was paid, gives what it holds above its cash before the income, and the order pays the rest; what is left of the income stays where it was paid.
+The month's tax, net, and then its spending are paid first out of the month's income (`Books.fundAbove`, `Household.spendFrom`): each account the income was deposited into, in the order it was paid, gives what it holds above its cash before the income, and the order pays the rest; what is left of the income stays where it was paid.
 
 | Claim | Where |
 | --- | --- |
@@ -635,10 +635,10 @@ searches for one, stays outside what is proved.
   person (`Payment`, `Law/Taxed.lean`): income from outside, what an account
   earned on their shares, and each withdrawal, divided among the account's
   owners and told what the account was worth just before, each with its date
-  and account; each payment toward each country's tax (`TaxPaid`): an
-  instalment or a year's balance, what was due, paid, left unpaid and
-  refunded; and each amount withheld at source toward each country's tax
-  (`Withheld`). A payment is the
+  and account; the month's dues toward each country's tax (`TaxDue`): each
+  instalment or year's balance demanded; the month's tax, net, what was paid
+  of it and left unpaid (`Spent`), and the refund deposited; and each amount
+  withheld at source toward each country's tax (`Withheld`). A payment is the
   same in every country, so it is reported
   once, and each country reads it through its own law, as it reads a gain
   through its shelters. That is enough to summarize a path without working
@@ -719,33 +719,37 @@ Within a month, in order:
    keeps each country's tax for each year (`Household.assessed`), and each
    person carries out of the year what the engine says. Nothing is paid at
    the assessment: it is final, and what was paid before it was on account.
-9. **The month's tax payments**, each from the action's funding order on its
-   day, without the plans it names, as the spending is, what the accounts cannot pay reported unpaid, each withdrawal
-   reported as a payment of its day. First what was carried unpaid from the
-   months before (`Household.owed`), demanded again, whatever its date; then
-   the month's fresh dues (`Laws.dues`), all before the spending, whatever
-   their days: the forecast resolves time to the month. The dues are first each country's instalments whose
+9. **The month's tax**, one net amount (`Household.payTax`): what was carried
+   unpaid from the months before (`Household.owed`) and the month's fresh
+   dues (`Laws.dues`), both countries', a refund counted negative, added up.
+   A household refunded and owing in the same month uses the one toward the
+   other. A net amount owed is paid before the spending, whatever the dues'
+   days (the forecast resolves time to the month), from the action's funding
+   order on its day, without the plans it names, as the spending is, each
+   withdrawal reported as a payment of its day; what the accounts cannot pay
+   is reported unpaid and carried, as one amount, into the next month's tax.
+   A net refund is deposited whole into the funding order's first account.
+   The dues are first each country's instalments whose
    days are in the month (`Laws.instalments`), for the year before under its
    law and for the month's year under its own, each the shares of the base
    assessed for the year before its own scheduled up to its day (nothing if
-   that year was not assessed), less what was paid on account of its year
-   before the month, what is still owed of the earlier instalments, which
-   counts as demanded, and, if its law counts it, what was withheld toward
+   that year was not assessed), less what was demanded on account of its
+   year before the month, paid or still owed, and, if its law counts it,
+   what was withheld toward
    the year so far, the whole month's included (`Paying.owing`); then each country's balance for the year before
    (`Laws.balances`), in the month of its due day once the year is assessed,
    or in the month of the assessment if that is later: the year's tax less
-   what it refunds and what was paid on account of it, every instalment
-   demanded or paid and every amount withheld toward it (`paidOnAccount`,
-   `TaxDue.onAccount`), negative if they paid
-   too much, which the country refunds into the funding order's first
-   account. What is left unpaid of a payment is carried: demanded again,
-   first, in the next month, dated its first day.
+   what it refunds and what was demanded and withheld on account of it,
+   every instalment demanded and every amount withheld toward it
+   (`paidOnAccount`, `TaxDue.onAccount`), negative if they paid too much.
    Each treatment says its days (`TaxTreatment.paying`,
    `../Law/README.md`, "A tax treatment"): the US's on April 15, June 15 and
    September 15 and January 15 after, the balance on April 15 after;
    Canada's on March 15, June 15, September 15 and December 15, the balance
-   on April 30 after. The household keeps every payment (`Household.taxPaid`),
-   each payment of what was carried reported apart (`Reported.arrears`).
+   on April 30 after. The household keeps every due demanded
+   (`Household.demanded`); the month reports its dues (`Reported.taxes`), its
+   net tax paid and left unpaid (`Reported.tax`) and the refund deposited
+   (`Reported.refunded`).
 
 | Claim | Where |
 | --- | --- |
@@ -763,12 +767,12 @@ Within a month, in order:
 | The household changes only as its parts change it. Facts change only by life events: at the month's end they are its events applied in turn to the facts at its start. No heirs change, and no account's wrapper; a month with no death leaves every holding as it was, and a death passes each as `die_spec` says. | `step_household` |
 | What is due is paid or reported unpaid, essentials first: of each kind, what was paid and what was left unpaid add up to what was due, the essentials the plan sets and the flexible spending the action sets out; and nothing flexible is paid while an essential is unpaid. | `step_paid` |
 | No loss of a year is decided after the year is assessed: by the month's start, when the assessment is made, every acquisition that could replace any of the year's losses, in any country, was made, and every period it had to be held to has ended. | `Laws.closedBy_decided`, `step_assessed_decided` |
-| Each tax payment is paid or reported unpaid, as the law schedules it: a month's tax payments are first what was carried unpaid, then each country's instalments whose days are in it, then each balance due in it, each read with what was demanded on account before it and, as its law says, withheld, the whole month's withholding included; all are paid before the spending; of each, what was paid and what was left unpaid add up to what was due, and a balance refunded is deposited whole. Each country's tax for a year, and what each person carries, change only in the month that assesses the year, as the engine says. | `step_tax` |
-| A year's withholding, instalments and balance make its tax, less what it refunds: in the month that pays a country's balance for a year, what was withheld toward the year, plus what the household has paid or still owes on account of it, plus the balance, is the year's tax as assessed less the tax of the year before it refunds. | `step_balance` |
-| What is carried is demanded again first, and what is still owed is carried: the payments of what was carried are those of what the household owed, and what it owes after is what the month left unpaid of them and of its own, each dated the first day of the next month. | `step_owed` |
+| The month's tax is one net amount, paid or reported unpaid, as the law schedules it: what was carried unpaid, plus each country's instalments whose days are in the month and each balance due in it, each read with what was demanded on account before it and, as its law says, withheld, the whole month's withholding included; a net amount owed is paid before the spending, what was paid and what was left unpaid adding up to it, and a net refund is deposited whole. Each country's tax for a year, and what each person carries, change only in the month that assesses the year, as the engine says. | `step_tax` |
+| A year's withholding, instalments and balance make its tax, less what it refunds: in the month that pays a country's balance for a year, what was withheld toward the year, plus what was demanded on account of it, paid or still owed, plus the balance, is the year's tax as assessed less the tax of the year before it refunds. | `step_balance` |
+| What is still owed is carried, as one amount: what the household owes after the month is what the month left unpaid of its net tax. | `step_owed` |
 | The end of a horizon reports what is left owing, and changes nothing: at the end everything owed is owed. After a run's last month, each year not yet assessed (that month's, and the year before it if it was not either) is assessed early as if it ended there, and each country's balance for it, and for the year before if that was assessed but its balance is due after the last month, net of what was paid or withheld on account and of the instalments carried, is dated the first day after: a run ending in March 2028 owes the balance of 2027, assessed in February and due in April. What is left unpaid is what the balances, net, exceed what the household holds, plans net of what each country requires withheld, once it has paid what it carried; what it carried was reported unpaid when first left so, and is not counted again. It is at most the balances, and nothing if what was carried and the balances are within what is held. | `ending`, `Run.ending`, `ending_unpaid_le`, `ending_covered`, `ending_owes_the_balance_not_yet_due` |
 | A year's tax changes no record: whatever the engine assesses, and so whatever the household elects for its returns, each country's records, the register, each account's shares and how it is held end the month the same; paying the tax only withdraws cash. | `step_records` |
-| The household keeps every payment reported: at the start of month `t` they are the opening's, followed by each month's as reported. So the year's returns, at the start of any month, read the opening's records and every month's reports, and only what is dated in the year; and what was paid on account of a year's tax is what the opening and every month reported paid of its instalments and withheld toward it. | `step_kept`, `step_taxKept`, `Run.paid`, `Run.taxPaid`, `Run.returns` |
+| The household keeps every payment reported: at the start of month `t` they are the opening's, followed by each month's as reported. So the year's returns, at the start of any month, read the opening's records and every month's reports, and only what is dated in the year; and what was demanded on account of a year's tax is what the opening and every month demanded of its instalments, and what was withheld toward it. | `step_kept`, `step_taxKept`, `Run.paid`, `Run.demanded`, `Run.returns` |
 | No policy can change the essentials due: for any policy and any scenario, the essentials due in each month are what the opening's plan sets for it, and the plan stays the opening's. | `Run.essentials`, `Run.plan` |
 
 By the type of `Step`, a month runs under the law of its own tax year, and a

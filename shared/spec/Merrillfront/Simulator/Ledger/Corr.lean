@@ -59,10 +59,9 @@ of account `a`.
 * `cash`: each account's cash is the household's, to the cent.
 * `units`: each sheltered (not taxable) account holds, of each of the two sleeves, as many units as
   its blocks of the security it holds of the sleeve hold shares.
-* `bill`: what the ledger will settle in its payment, the bill, is the total of the demands the
-  specification will make of the month: what was carried (`h.owed`) first, then the fresh dues.
+* `bill`: what the ledger will settle in its payment, the bill, is the month's tax as the
+  specification reckons it: what was carried (`h.owed`) and the month's fresh `dues`, net.
 * `overdue`: what the ledger carries as overdue is what the household carries as owed.
-* `carried_first`: the carried dues are the first of the demands.
 
 The taxable lots are not here: they are the books' side, read elsewhere. -/
 structure CashCorr (taxable : Fin N) (held : Fin N → Fin 2 → Sec) (c : books.ledger.Cash)
@@ -70,9 +69,8 @@ structure CashCorr (taxable : Fin N) (held : Fin N → Fin 2 → Sec) (c : books
   accounts : c.accounts.val.length = N
   cash : ∀ a : Fin N, h.books.holdings.cash a = cashOf c.accounts.val a.val
   units : ∀ a : Fin N, a ≠ taxable → ∀ k : Fin 2, ledgerUnits c a.val k.val = blockShares h a (held a k)
-  bill : c.bill.val = (dues.map (·.amount)).sum
-  overdue : (c.overdue.val : ℤ) = (h.owed.map (·.amount)).sum
-  carried_first : h.owed <+: dues
+  bill : c.bill.val = h.owed + (dues.map (·.amount)).sum
+  overdue : c.overdue.val = h.owed
 
 /-- Whether a payment is income from outside the household (`Flow.income`): pay, a benefit, interest a
 payer pays. What an account earns on its shares, a withdrawal, a contribution and a gift are not. -/

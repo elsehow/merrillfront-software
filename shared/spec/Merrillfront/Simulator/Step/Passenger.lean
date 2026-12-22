@@ -480,15 +480,10 @@ theorem receive_cashOnly (h : Household Jurisdiction Person Account Security Wra
     · exact ⟨_, _, Or.inl rfl⟩
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-theorem payTaxesFrom_cashOnly (order : FundingOrder Account) (quote : Date → Security → ℕ) (floor : Account → ℕ)
-    (sources : List Account) (once : sources.Nodup) :
-    ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
-      CashOnly h (h.payTaxesFrom order quote floor sources dues).1
-  | [], h => CashOnly.refl h
-  | d :: rest, h => by
-    simp only [payTaxesFrom]
-    exact ((spendFrom_cashOnly h order floor sources once d.amount.toNat .ordered).trans (depositIn_cashOnly _ order _)).trans
-      (payTaxesFrom_cashOnly order quote floor sources once rest _)
+theorem payTax_cashOnly (order : FundingOrder Account) (floor : Account → ℕ) (sources : List Account)
+    (once : sources.Nodup) (net : ℤ) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) :
+    CashOnly h (h.payTax order floor sources net).1 :=
+  (spendFrom_cashOnly h order floor sources once net.toNat .ordered).trans (depositIn_cashOnly _ order _)
 
 omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 /-- Two households that each differ from one only in cash differ from each other only in cash. -/
@@ -505,16 +500,16 @@ theorem alike_of_cashOnly {h h' k k' : Household Jurisdiction Person Account Sec
   · rw [b4, c4, a4]
   · rw [b5, c5, a5]
 
-/-- What is left of the month from the income on: the tax first due paid, the spending, the later income, the tax
+/-- What is left of the month from the income on: the month's tax `net` paid, the spending, the later income, the tax
 due after, each life event, and the settling. -/
 def afterIncome (income : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (order : FundingOrder Account) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (floor : Account → ℕ) (sources : List Account)
     (due : ℕ) (method : FundingMethod)
     (pays : List (Pay Jurisdiction Person Account Item)) (payouts : List (Payout Security Item))
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (events : List (LifeEvent Person Status))
-    (identical : Jurisdiction → Security → Security → Bool) (date : Date) (dues : List (TaxDue Jurisdiction)) :
+    (identical : Jurisdiction → Security → Security → Bool) (date : Date) (net : ℤ) :
     Household Jurisdiction Person Account Security Wrapper Status Item Carry :=
-  let first := income.payTaxesFrom order quote floor sources dues
+  let first := income.payTax order floor sources net
   let spent := first.1.spendFrom order floor sources due method
   let received := spent.1.receive pays payouts
   (received.1.liveAll law quote exchange events).1.settle law identical date |>.1
@@ -524,12 +519,12 @@ theorem afterIncome_alike (income : Household Jurisdiction Person Account Securi
     (once : sources.Nodup) (due : ℕ) (method : FundingMethod)
     (pays : List (Pay Jurisdiction Person Account Item)) (payouts : List (Payout Security Item))
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (events : List (LifeEvent Person Status))
-    (identical : Jurisdiction → Security → Security → Bool) (date : Date) (a₁ a₂ : List (TaxDue Jurisdiction)) :
+    (identical : Jurisdiction → Security → Security → Bool) (date : Date) (a₁ a₂ : ℤ) :
     ∃ c, Alike c (afterIncome income order quote exchange floor sources due method pays payouts law events identical date a₁)
       (afterIncome income order quote exchange floor sources due method pays payouts law events identical date a₂) := by
   have start : Alike income.books.holdings.cash income income := ⟨rfl, rfl, rfl, rfl, rfl⟩
-  have r₁ := alike_of_cashOnly start (payTaxesFrom_cashOnly order quote floor sources once a₁ income)
-    (payTaxesFrom_cashOnly order quote floor sources once a₂ income)
+  have r₁ := alike_of_cashOnly start (payTax_cashOnly order floor sources once a₁ income)
+    (payTax_cashOnly order floor sources once a₂ income)
   have r₂ := alike_of_cashOnly r₁ (spendFrom_cashOnly _ order floor sources once due method)
     (spendFrom_cashOnly _ order floor sources once due method)
   have r₃ := alike_of_cashOnly r₂ (receive_cashOnly _ pays payouts) (receive_cashOnly _ pays payouts)

@@ -259,8 +259,8 @@ theorem death_keeps_corr {BI : books.ledger.Bequest L} {canada : J} {person : Fi
   · rw [hg]
     obtain ⟨hc, -, -, -⟩ := hc
     exact ⟨hc.accounts, fun a => by rw [hcash]; exact hc.cash a,
-      fun a ha k => (hc.units a ha k).trans (hsh a _).symm, hc.bill, by rw [howed]; exact hc.overdue,
-      by rw [howed]; exact hc.carried_first⟩
+      fun a ha k => (hc.units a ha k).trans (hsh a _).symm, by rw [howed]; exact hc.bill,
+      by rw [howed]; exact hc.overdue⟩
   · obtain ⟨-, hf, -, -⟩ := hc
     exact ⟨fun i k => by rw [hpay, hpaid]; exact hf.pay i k,
       fun i k => by rw [hann, hpaid]; exact hf.leave i k,

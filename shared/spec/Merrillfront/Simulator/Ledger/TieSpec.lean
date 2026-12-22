@@ -101,42 +101,20 @@ theorem depositIn_zero_cash (h : Household Jurisdiction Person Account Security 
     simp [Household.depositIn, first, Books.run, Books.step, Books.deposit, Holdings.deposit]
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- **Paying taxes the income covers leaves only the taxable account's cash changed**, by what was
-paid, and leaves nothing unpaid, when no due is a refund. -/
-theorem payTaxesFrom_covered (order : FundingOrder Account) (quote : Date → Security → ℕ)
-    (floor : Account → ℕ) (sources : List Account) (once : sources.Nodup)
-    (X : Account) (hXo : X ∈ order.accounts) (hXs : X ∈ sources) :
-    ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
-      (∀ d ∈ dues, 0 ≤ d.amount) → (∀ j, j ≠ X → h.books.holdings.cash j - floor j = 0) →
-      (dues.map (·.amount.toNat)).sum ≤ h.books.holdings.cash X - floor X →
-      let paid := h.payTaxesFrom order quote floor sources dues
-      paid.1.books.holdings.cash = Function.update h.books.holdings.cash X
-          (h.books.holdings.cash X - (dues.map (·.amount.toNat)).sum) ∧
-        ∀ p ∈ paid.2.2.2, p.spent.unpaid = 0
-  | [], h, _, _, _ => ⟨by simp [Household.payTaxesFrom], fun p mem => by simp [Household.payTaxesFrom] at mem⟩
-  | d :: rest, h, nonneg, zero, covers => by
-    have dnn := nonneg d List.mem_cons_self
-    have hneg : (-d.amount).toNat = 0 := by omega
-    simp only [List.map_cons, List.sum_cons] at covers ⊢
-    obtain ⟨unpaid, cash⟩ := spendFrom_covered h order floor sources once X hXo hXs zero d.amount.toNat (by omega)
-    have dep : ((h.spendFrom order floor sources d.amount.toNat).1.depositIn order (-d.amount).toNat).1.books.holdings.cash =
-        (h.spendFrom order floor sources d.amount.toNat).1.books.holdings.cash := by
-      rw [hneg]; exact depositIn_zero_cash _ order
-    obtain ⟨cash₂, unpaid₂⟩ := payTaxesFrom_covered order quote floor sources once X hXo hXs rest
-      ((h.spendFrom order floor sources d.amount.toNat).1.depositIn order (-d.amount).toNat).1
-      (fun e mem => nonneg e (List.mem_cons_of_mem _ mem))
-      (fun j ne => by rw [dep, cash, Function.update_of_ne ne]; exact zero j ne)
-      (by rw [dep, cash]; simp; omega)
-    refine ⟨?_, fun p mem => ?_⟩
-    · simp only [Household.payTaxesFrom]
-      rw [cash₂, dep, cash]
-      funext j
-      by_cases e : j = X
-      · subst e; simp; omega
-      · simp [Function.update_of_ne e]
-    · simp only [Household.payTaxesFrom, List.mem_cons] at mem
-      rcases mem with rfl | mem
-      · exact unpaid
-      · exact unpaid₂ p mem
+/-- **Paying a tax owed that the income covers leaves only the taxable account's cash changed**, by what
+was paid, and leaves nothing unpaid. -/
+theorem payTax_covered (order : FundingOrder Account) (floor : Account → ℕ) (sources : List Account)
+    (once : sources.Nodup) (X : Account) (hXo : X ∈ order.accounts) (hXs : X ∈ sources)
+    (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (net : ℤ) (nonneg : 0 ≤ net)
+    (zero : ∀ j, j ≠ X → h.books.holdings.cash j - floor j = 0)
+    (covers : net.toNat ≤ h.books.holdings.cash X - floor X) :
+    let paid := h.payTax order floor sources net
+    paid.1.books.holdings.cash = Function.update h.books.holdings.cash X (h.books.holdings.cash X - net.toNat) ∧
+      paid.2.2.1.unpaid = 0 := by
+  have hneg : (-net).toNat = 0 := by omega
+  obtain ⟨unpaid, cash⟩ := spendFrom_covered h order floor sources once X hXo hXs zero net.toNat covers
+  refine ⟨?_, unpaid⟩
+  simp only [Household.payTax]
+  rw [hneg, depositIn_zero_cash, cash]
 
 end Merrillfront.Household

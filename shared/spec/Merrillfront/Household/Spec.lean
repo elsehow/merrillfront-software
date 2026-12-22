@@ -42,9 +42,10 @@ from each person (`Payment`), kept as the register keeps each gain realized,
 which a year's returns read; what each person carries from one year's
 returns to the next (`Carry`, whatever the tax engine carries: for the US
 and Canada, `Law.Carry`); and each country's tax for each year it has
-assessed (`Assessment`), with every payment toward it (`TaxPaid`) and every
+assessed (`Assessment`), with every due toward it (`TaxDue`) and every
 amount withheld toward it at source (`Withheld`), which the next year's
-instalments and the year's balance read.
+instalments and the year's balance read, and what of the tax fallen due it
+has not yet paid, one amount (`Household.owed`).
 
 So a household that breaks any of these cannot be written down, and no
 theorem is needed to say it does not.
@@ -93,30 +94,11 @@ structure TaxDue (Jurisdiction : Type) where
   amount : ℤ
 deriving DecidableEq, Repr
 
-/-- **A payment toward a tax, as made**: what was due, what was paid and left
-unpaid of it, and what was refunded. -/
-structure TaxPaid (Jurisdiction : Type) where
-  owed : TaxDue Jurisdiction
-  spent : Spent
-  refunded : ℕ
-deriving DecidableEq, Repr
-
-/-- **What was paid on account of country `j`'s tax for `year`**, by the
-payments `ps`: the instalments paid. -/
-def TaxPaid.onAccount {Jurisdiction : Type} [DecidableEq Jurisdiction] (ps : List (TaxPaid Jurisdiction))
+/-- **What was demanded on account of country `j`'s tax for `year`**, of the
+dues `demanded`: its instalments, paid or still owed. -/
+def TaxDue.onAccount {Jurisdiction : Type} [DecidableEq Jurisdiction] (demanded : List (TaxDue Jurisdiction))
     (j : Jurisdiction) (year : TaxYear) : ℕ :=
-  ((ps.filter fun p => p.owed.jurisdiction = j ∧ p.owed.year = year ∧ p.owed.balance = false).map (·.spent.paid)).sum
-
-/-- **What is still owed on account of country `j`'s tax for `year`**, of
-the payments `owed`: the instalments carried. -/
-def TaxDue.onAccount {Jurisdiction : Type} [DecidableEq Jurisdiction] (owed : List (TaxDue Jurisdiction))
-    (j : Jurisdiction) (year : TaxYear) : ℕ :=
-  ((owed.filter fun d => d.jurisdiction = j ∧ d.year = year ∧ d.balance = false).map (·.amount.toNat)).sum
-
-/-- What of a payment is still owed once made: what was left unpaid of it,
-due again on `next`. -/
-def TaxPaid.left {Jurisdiction : Type} (next : Date) (p : TaxPaid Jurisdiction) : Option (TaxDue Jurisdiction) :=
-  if p.spent.unpaid = 0 then none else some { p.owed with amount := p.spent.unpaid, date := next }
+  ((demanded.filter fun d => d.jurisdiction = j ∧ d.year = year ∧ d.balance = false).map (·.amount.toNat)).sum
 
 /-- **Tax withheld at source** from a payment to `person` on `date`, `amount`
 cents paid by the payer toward country `jurisdiction`'s tax for the year of
@@ -135,11 +117,11 @@ def Withheld.toward {Jurisdiction Person : Type} [DecidableEq Jurisdiction] (ws 
   ((ws.filter fun w => w.jurisdiction = j ∧ w.date.taxYear = year).map (·.amount)).sum
 
 /-- **What was paid on account of country `j`'s tax for `year`**: the
-instalments `paid` (`TaxPaid.onAccount`) and the amounts `withheld` toward
-it. -/
-def paidOnAccount {Jurisdiction Person : Type} [DecidableEq Jurisdiction] (paid : List (TaxPaid Jurisdiction))
+instalments `demanded` (`TaxDue.onAccount`), what of them is unpaid being owed
+still, and the amounts `withheld` toward it. -/
+def paidOnAccount {Jurisdiction Person : Type} [DecidableEq Jurisdiction] (demanded : List (TaxDue Jurisdiction))
     (withheld : List (Withheld Jurisdiction Person)) (j : Jurisdiction) (year : TaxYear) : ℕ :=
-  TaxPaid.onAccount paid j year + Withheld.toward withheld j year
+  TaxDue.onAccount demanded j year + Withheld.toward withheld j year
 
 /-- A household: each person's facts and heirs, the books, what each country
 keeps beside them, its plan, every payment to or from each person, of
@@ -174,12 +156,11 @@ structure Household (Jurisdiction Person Account Security Wrapper Status Item Ca
   /-- Each country's tax for each year it has assessed; the opening gives the
   years before it. -/
   assessed : Jurisdiction → TaxYear → Option Assessment := fun _ _ => none
-  /-- Every payment toward each country's tax, in the order made. -/
-  taxPaid : List (TaxPaid Jurisdiction) := []
-  /-- Each payment toward a country's tax that fell due and is still owed,
-  what is left of it, in the order left: demanded again, first, the next month,
-  each dated the first day of the month in which it is demanded again. -/
-  owed : List (TaxDue Jurisdiction) := []
+  /-- Every due toward each country's tax, as it fell due, in order. -/
+  demanded : List (TaxDue Jurisdiction) := []
+  /-- What of the tax fallen due is not yet paid, in cents: one amount, carried
+  into the next month's tax. -/
+  owed : ℕ := 0
   /-- Every amount withheld at source toward each country's tax, in the order
   withheld. -/
   withheld : List (Withheld Jurisdiction Person) := []

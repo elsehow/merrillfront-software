@@ -27,7 +27,7 @@ account the order of payment lists that is not pretax, whether or not the month'
   month with a death shares), and the month (`quiet_month`).
 
 **Where the two months differ.** `SettleIn.no_fresh_dues` asks that the law demand nothing fresh in the
-month, and the correspondence going in (`Corr` with the dues `h.owed`) that the ledger's bill be what the
+month, and the correspondence going in (`Corr` with no fresh dues) that the ledger's bill be what the
 household carries unpaid; the ledger's side, that nothing of its tax owing falls due (`Dues.Still`, which
 the run's `TieDues.DuesCorr` gives in such a month). Neither is a matter of scope alone: the specification dates a year's tax by the
 law's calendar (`Laws.dues`: instalments on the law's days, the balance on its due day once the year is
@@ -116,31 +116,31 @@ theorem _root_.Merrillfront.Simulator.Ledger.Tie.Covered.clear [DecidableEq P] [
 /-- The receipts, the tax payment and the spending of a quiet month leave the register. -/
 theorem quiet_register [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
     (h : Household J P (Fin N) Sec W Status Item Carry) (pays : List (Pay J P (Fin N) Item))
-    (payouts : List (Payout Sec Item)) (order : FundingOrder (Fin N)) (priced : Date → Sec → ℕ)
-    (floor : Fin N → ℕ) (dues : List (TaxDue J)) (due : ℕ) (method : FundingMethod) :
-    ((((h.receive pays []).1.payTaxesFrom order priced floor (Household.sourcesOf (h.receive pays []).2.1)
-      dues).1.spendFrom order floor (Household.sourcesOf (h.receive pays []).2.1) due method).1.receive []
+    (payouts : List (Payout Sec Item)) (order : FundingOrder (Fin N))
+    (floor : Fin N → ℕ) (net : ℤ) (due : ℕ) (method : FundingMethod) :
+    ((((h.receive pays []).1.payTax order floor (Household.sourcesOf (h.receive pays []).2.1)
+      net).1.spendFrom order floor (Household.sourcesOf (h.receive pays []).2.1) due method).1.receive []
         payouts).1.register = h.register :=
   ((Household.receive_cashOnly h pays []).trans
-    ((Household.payTaxesFrom_cashOnly order priced floor _ (Household.sourcesOf_nodup _) dues _).trans
+    ((Household.payTax_cashOnly order floor _ (Household.sourcesOf_nodup _) net _).trans
       ((Household.spendFrom_cashOnly _ order floor _ (Household.sourcesOf_nodup _) due method).trans
         (Household.receive_cashOnly _ [] payouts)))).2.1
 
 /-! ## 2. The specification's quiet month -/
 
-/-- The specification's first tax payment of a quiet month: what is carried unpaid, paid from the month's
-pays first. -/
+/-- The specification's first tax payment of a quiet month: what is carried unpaid, with no fresh due,
+paid from the month's pays first. -/
 def firstPaid [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
     (h : Household J P (Fin N) Sec W Status Item Carry) (pays : List (Pay J P (Fin N) Item))
-    (order : FundingOrder (Fin N)) (priced : Date → Sec → ℕ) :=
-  (h.receive pays []).1.payTaxesFrom order priced h.books.holdings.cash
-    (Household.sourcesOf (h.receive pays []).2.1) h.owed
+    (order : FundingOrder (Fin N)) :=
+  (h.receive pays []).1.payTax order h.books.holdings.cash
+    (Household.sourcesOf (h.receive pays []).2.1) (h.owed + (([] : List (TaxDue J)).map (·.amount)).sum)
 
 /-- The specification's spending of a quiet month, `due` asked, after the first tax payment. -/
 def spentAfter [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
     (h : Household J P (Fin N) Sec W Status Item Carry) (pays : List (Pay J P (Fin N) Item))
-    (order : FundingOrder (Fin N)) (priced : Date → Sec → ℕ) (due : ℕ) :=
-  (firstPaid h pays order priced).1.spendFrom order h.books.holdings.cash
+    (order : FundingOrder (Fin N)) (due : ℕ) :=
+  (firstPaid h pays order).1.spendFrom order h.books.holdings.cash
     (Household.sourcesOf (h.receive pays []).2.1) due
 
 /-- The household after the payment and then the growth, written as `step` writes it: the household
@@ -148,28 +148,30 @@ after the last receipt, with the month's records. -/
 theorem after_quiet [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
     (h : Household J P (Fin N) Sec W Status Item Carry) (pays : List (Pay J P (Fin N) Item))
     (payouts : List (Payout Sec Item)) (order : FundingOrder (Fin N)) (priced : Date → Sec → ℕ)
-    (spendE spendF : ℕ) (next day : Date) (gift : ℕ) :
-    afterGrowth (afterPayment h pays [] order priced h.owed spendE spendF next day gift) [] payouts =
-      { ((spentAfter h pays order priced (spendE + spendF)).1.receive [] payouts).1 with
-        owed := (firstPaid h pays order priced).2.2.2.filterMap (TaxPaid.left next)
-        paid := h.paid ++ ((h.receive pays []).2.2.1 ++ (firstPaid h pays order priced).2.2.1 ++
-          (firstPaid h pays order priced).1.drawn (priced day) day
-            (spentAfter h pays order priced (spendE + spendF)).2.1 ++
-          (firstPaid h pays order priced).1.cashGifts day spendE gift
-            (spentAfter h pays order priced (spendE + spendF)).2.1 ++
-          ((spentAfter h pays order priced (spendE + spendF)).1.receive [] payouts).2.2.1)
+    (spendE spendF : ℕ) (day : Date) (gift : ℕ) :
+    afterGrowth (afterPayment h pays [] order priced [] spendE spendF day gift) [] payouts =
+      { ((spentAfter h pays order (spendE + spendF)).1.receive [] payouts).1 with
+        owed := (firstPaid h pays order).2.2.1.unpaid
+        paid := h.paid ++ ((h.receive pays []).2.2.1 ++
+          (h.receive pays []).1.drawn (priced day) day (firstPaid h pays order).2.1 ++
+          (firstPaid h pays order).1.drawn (priced day) day
+            (spentAfter h pays order (spendE + spendF)).2.1 ++
+          (firstPaid h pays order).1.cashGifts day spendE gift
+            (spentAfter h pays order (spendE + spendF)).2.1 ++
+          ((spentAfter h pays order (spendE + spendF)).1.receive [] payouts).2.2.1)
         withheld := h.withheld ++ (h.receive pays []).2.2.2
-        taxPaid := h.taxPaid ++ (firstPaid h pays order priced).2.2.2 } := by
-  have e1 : ((afterPayment h pays [] order priced h.owed spendE spendF next day gift).receive []
+        demanded := h.demanded ++ [] } := by
+  have e1 : ((afterPayment h pays [] order priced [] spendE spendF day gift).receive []
       payouts).2.2.2 = [] := rfl
-  have e2 : (afterPayment h pays [] order priced h.owed spendE spendF next day gift).paid ++
-      ((afterPayment h pays [] order priced h.owed spendE spendF next day gift).receive [] payouts).2.2.1 =
-      h.paid ++ ((h.receive pays []).2.2.1 ++ (firstPaid h pays order priced).2.2.1 ++
-        (firstPaid h pays order priced).1.drawn (priced day) day
-          (spentAfter h pays order priced (spendE + spendF)).2.1 ++
-        (firstPaid h pays order priced).1.cashGifts day spendE gift
-          (spentAfter h pays order priced (spendE + spendF)).2.1 ++
-        ((afterPayment h pays [] order priced h.owed spendE spendF next day gift).receive [] payouts).2.2.1) :=
+  have e2 : (afterPayment h pays [] order priced [] spendE spendF day gift).paid ++
+      ((afterPayment h pays [] order priced [] spendE spendF day gift).receive [] payouts).2.2.1 =
+      h.paid ++ ((h.receive pays []).2.2.1 ++
+        (h.receive pays []).1.drawn (priced day) day (firstPaid h pays order).2.1 ++
+        (firstPaid h pays order).1.drawn (priced day) day
+          (spentAfter h pays order (spendE + spendF)).2.1 ++
+        (firstPaid h pays order).1.cashGifts day spendE gift
+          (spentAfter h pays order (spendE + spendF)).2.1 ++
+        ((afterPayment h pays [] order priced [] spendE spendF day gift).receive [] payouts).2.2.1) :=
     List.append_assoc _ _ _
   unfold afterGrowth
   rw [e1, List.append_nil, e2]
@@ -184,28 +186,30 @@ theorem step_quiet_raw [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec W Status Rates Item) (clear : TieBasket.Clear identical h.register)
     (hassess : Laws.assessing month before = false)
-    (hdues : Laws.dues month law before h.assessed h.assessed h.taxPaid
-      (h.withheld ++ o.pays.flatMap Pay.withholdings) h.owed = [])
+    (hdues : Laws.dues month law before h.assessed h.assessed h.demanded
+      (h.withheld ++ o.pays.flatMap Pay.withholdings) = [])
     (hsells : a.sells = []) (hbuys : a.buys = []) (htransfers : a.transfers = []) (hfee : a.fee = 0)
     (hcontrib : a.contributions = []) (hwithdraw : a.withdrawals = [])
     (hmethod : a.spending = FundingMethod.ordered) (hevents : o.events = [])
     (hpays : ∀ p ∈ o.pays, p.date.days ≤ (a.day month).days)
     (hpayouts : ∀ p ∈ o.payouts, (a.day month).days < p.date.days) :
     (Merrillfront.step plans identical assess month law before h a o).1 =
-      { ((spentAfter h o.pays (h.funding plans a.funding) o.quote (h.plan.essentials month + a.flexible)).1.receive []
+      { ((spentAfter h o.pays (h.funding plans a.funding) (h.plan.essentials month + a.flexible)).1.receive []
           o.payouts).1 with
-        paid := h.paid ++ ((h.receive o.pays []).2.2.1 ++ (firstPaid h o.pays (h.funding plans a.funding) o.quote).2.2.1 ++
-          (firstPaid h o.pays (h.funding plans a.funding) o.quote).1.drawn (o.quote (a.day month)) (a.day month)
-            (spentAfter h o.pays (h.funding plans a.funding) o.quote (h.plan.essentials month + a.flexible)).2.1 ++
-          (firstPaid h o.pays (h.funding plans a.funding) o.quote).1.cashGifts (a.day month) (h.plan.essentials month)
+        paid := h.paid ++ ((h.receive o.pays []).2.2.1 ++
+          (h.receive o.pays []).1.drawn (o.quote (a.day month)) (a.day month)
+            (firstPaid h o.pays (h.funding plans a.funding)).2.1 ++
+          (firstPaid h o.pays (h.funding plans a.funding)).1.drawn (o.quote (a.day month)) (a.day month)
+            (spentAfter h o.pays (h.funding plans a.funding) (h.plan.essentials month + a.flexible)).2.1 ++
+          (firstPaid h o.pays (h.funding plans a.funding)).1.cashGifts (a.day month) (h.plan.essentials month)
             (min a.charity a.flexible)
-            (spentAfter h o.pays (h.funding plans a.funding) o.quote (h.plan.essentials month + a.flexible)).2.1 ++
-          ((spentAfter h o.pays (h.funding plans a.funding) o.quote (h.plan.essentials month + a.flexible)).1.receive []
+            (spentAfter h o.pays (h.funding plans a.funding) (h.plan.essentials month + a.flexible)).2.1 ++
+          ((spentAfter h o.pays (h.funding plans a.funding) (h.plan.essentials month + a.flexible)).1.receive []
             o.payouts).2.2.1)
         carried := h.carried
         assessed := Assessed.record month (none : Option (Assessed J Carry)) h.assessed
-        taxPaid := h.taxPaid ++ (firstPaid h o.pays (h.funding plans a.funding) o.quote).2.2.2
-        owed := (firstPaid h o.pays (h.funding plans a.funding) o.quote).2.2.2.filterMap (TaxPaid.left (month + 1).first)
+        demanded := h.demanded ++ []
+        owed := (firstPaid h o.pays (h.funding plans a.funding)).2.2.1.unpaid
         withheld := h.withheld ++ (h.receive o.pays []).2.2.2 } := by
   have e1 := basket_nothing h law identical month o.quote o.permissions plans a o.counted hsells hbuys
     htransfers hfee
@@ -217,21 +221,22 @@ theorem step_quiet_raw [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
   have e6 : o.pays.filter (fun p => !decide (p.date.days ≤ (a.day month).days)) = [] :=
     List.filter_eq_nil_iff.mpr fun p mem => by simpa using hpays p mem
   have e8 : Laws.dues month law before h.assessed
-      (Assessed.record month (none : Option (Assessed J Carry)) h.assessed) h.taxPaid
-      (h.withheld ++ (h.receive o.pays []).2.2.2) h.owed = [] := hdues
+      (Assessed.record month (none : Option (Assessed J Carry)) h.assessed) h.demanded
+      (h.withheld ++ (h.receive o.pays []).2.2.2) = [] := hdues
   have e7 : o.payouts.filter (fun p => !decide (p.date.days ≤ (a.day month).days)) = o.payouts :=
     List.filter_eq_self.mpr fun p mem => by simpa using hpayouts p mem
   have e9 := settle_nothing
-    ((((h.receive o.pays []).1.payTaxesFrom (h.funding plans a.funding) o.quote h.books.holdings.cash
-      (Household.sourcesOf (h.receive o.pays []).2.1) h.owed).1.spendFrom (h.funding plans a.funding)
+    ((((h.receive o.pays []).1.payTax (h.funding plans a.funding) h.books.holdings.cash
+      (Household.sourcesOf (h.receive o.pays []).2.1)
+      (h.owed + (([] : List (TaxDue J)).map (·.amount)).sum)).1.spendFrom (h.funding plans a.funding)
       h.books.holdings.cash (Household.sourcesOf (h.receive o.pays []).2.1)
       (h.plan.essentials month + a.flexible)).1.receive [] o.payouts).1 law identical (month + 1).first
-    (clear_of_register clear (quiet_register h o.pays o.payouts _ _ _ _ _ _))
+    (clear_of_register clear (quiet_register h o.pays o.payouts _ _ _ _ _))
   simp only [Merrillfront.step]
   simp only [hassess, Bool.false_eq_true, ↓reduceIte, e1, e2, hwithdraw,
     List.filter_nil, Household.contribute, Household.withdraw, e4, e5, e6, e7, List.flatMap_nil,
     List.append_nil, List.nil_append, e8, hevents, Household.liveAll, hmethod,
-    List.take_append_drop, Option.map_none, Option.getD_none, e9, firstPaid, spentAfter]
+    Option.map_none, Option.getD_none, e9, firstPaid, spentAfter]
 
 /-- **The household after the specification's quiet month.** For a household the ledger covers, in a
 month that assesses nothing and in which the law demands nothing fresh, with a basket of nothing, no
@@ -245,16 +250,16 @@ theorem step_quiet_household [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec W Status Rates Item) (clear : TieBasket.Clear identical h.register)
     (hassess : Laws.assessing month before = false)
-    (hdues : Laws.dues month law before h.assessed h.assessed h.taxPaid
-      (h.withheld ++ o.pays.flatMap Pay.withholdings) h.owed = [])
+    (hdues : Laws.dues month law before h.assessed h.assessed h.demanded
+      (h.withheld ++ o.pays.flatMap Pay.withholdings) = [])
     (hsells : a.sells = []) (hbuys : a.buys = []) (htransfers : a.transfers = []) (hfee : a.fee = 0)
     (hcontrib : a.contributions = []) (hwithdraw : a.withdrawals = [])
     (hmethod : a.spending = FundingMethod.ordered) (hevents : o.events = [])
     (hpays : ∀ p ∈ o.pays, p.date.days ≤ (a.day month).days)
     (hpayouts : ∀ p ∈ o.payouts, (a.day month).days < p.date.days) :
     (Merrillfront.step plans identical assess month law before h a o).1 =
-      { afterGrowth (afterPayment h o.pays [] (h.funding plans a.funding) o.quote h.owed
-          (h.plan.essentials month) a.flexible (month + 1).first (a.day month) (min a.charity a.flexible))
+      { afterGrowth (afterPayment h o.pays [] (h.funding plans a.funding) o.quote []
+          (h.plan.essentials month) a.flexible (a.day month) (min a.charity a.flexible))
           [] o.payouts with carried := h.carried, assessed := h.assessed } := by
   rw [step_quiet_raw plans identical assess month law before h a o clear hassess hdues hsells hbuys htransfers
     hfee hcontrib hwithdraw hmethod hevents hpays hpayouts]
@@ -263,7 +268,7 @@ theorem step_quiet_household [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [
       ({ x with carried := h.carried, assessed := h.assessed } :
         Household J P (Fin N) Sec W Status Item Carry))
     (after_quiet h o.pays o.payouts (h.funding plans a.funding) o.quote (h.plan.essentials month)
-      a.flexible (month + 1).first (a.day month) (min a.charity a.flexible))).symm
+      a.flexible (a.day month) (min a.charity a.flexible))).symm
 
 /-- **What the specification's quiet month reports of the spending**: what was paid, essentials first. -/
 theorem step_quiet_spending [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
@@ -273,8 +278,8 @@ theorem step_quiet_spending [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [F
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec W Status Rates Item)
     (hassess : Laws.assessing month before = false)
-    (hdues : Laws.dues month law before h.assessed h.assessed h.taxPaid
-      (h.withheld ++ o.pays.flatMap Pay.withholdings) h.owed = [])
+    (hdues : Laws.dues month law before h.assessed h.assessed h.demanded
+      (h.withheld ++ o.pays.flatMap Pay.withholdings) = [])
     (hsells : a.sells = []) (hbuys : a.buys = []) (htransfers : a.transfers = []) (hfee : a.fee = 0)
     (hcontrib : a.contributions = []) (hwithdraw : a.withdrawals = [])
     (hmethod : a.spending = FundingMethod.ordered)
@@ -282,12 +287,12 @@ theorem step_quiet_spending [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [F
     (hpayouts : ∀ p ∈ o.payouts, (a.day month).days < p.date.days) :
     (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid =
       min (h.plan.essentials month) (h.plan.essentials month + a.flexible -
-        (spentAfter h o.pays (h.funding plans a.funding) o.quote (h.plan.essentials month + a.flexible)).2.2) ∧
+        (spentAfter h o.pays (h.funding plans a.funding) (h.plan.essentials month + a.flexible)).2.2) ∧
     (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid =
       h.plan.essentials month + a.flexible -
-        (spentAfter h o.pays (h.funding plans a.funding) o.quote (h.plan.essentials month + a.flexible)).2.2 -
+        (spentAfter h o.pays (h.funding plans a.funding) (h.plan.essentials month + a.flexible)).2.2 -
       min (h.plan.essentials month) (h.plan.essentials month + a.flexible -
-        (spentAfter h o.pays (h.funding plans a.funding) o.quote (h.plan.essentials month + a.flexible)).2.2) := by
+        (spentAfter h o.pays (h.funding plans a.funding) (h.plan.essentials month + a.flexible)).2.2) := by
   have e1 := basket_nothing h law identical month o.quote o.permissions plans a o.counted hsells hbuys
     htransfers hfee
   have e2 : a.contributionsIn month = [] := by simp [Action.contributionsIn, hcontrib]
@@ -298,8 +303,8 @@ theorem step_quiet_spending [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [F
   have e6 : o.pays.filter (fun p => !decide (p.date.days ≤ (a.day month).days)) = [] :=
     List.filter_eq_nil_iff.mpr fun p mem => by simpa using hpays p mem
   have e8 : Laws.dues month law before h.assessed
-      (Assessed.record month (none : Option (Assessed J Carry)) h.assessed) h.taxPaid
-      (h.withheld ++ (h.receive o.pays []).2.2.2) h.owed = [] := hdues
+      (Assessed.record month (none : Option (Assessed J Carry)) h.assessed) h.demanded
+      (h.withheld ++ (h.receive o.pays []).2.2.2) = [] := hdues
   simp only [Merrillfront.step]
   simp only [hassess, Bool.false_eq_true, ↓reduceIte, e1, e2, hwithdraw,
     List.filter_nil, Household.contribute, Household.withdraw, e4, e5, e6, List.flatMap_nil,
@@ -364,7 +369,7 @@ theorem corr_passengers [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : S
     (assessed : J → TaxYear → Option Assessment) {ow : books.ledger.Owing}
     (corr : Tie.Corr M person year R s g dues ow) :
     Tie.Corr M person year R s { g with carried := carried, assessed := assessed } dues ow :=
-  ⟨⟨corr.1.accounts, corr.1.cash, corr.1.units, corr.1.bill, corr.1.overdue, corr.1.carried_first⟩,
+  ⟨⟨corr.1.accounts, corr.1.cash, corr.1.units, corr.1.bill, corr.1.overdue⟩,
     ⟨corr.2.1.pay, corr.2.1.leave, corr.2.1.benefits, corr.2.1.withheld⟩, ⟨corr.2.2.1.payouts⟩, corr.2.2.2⟩
 
 /-- **What a month's settlement is told on the two sides, and that they correspond**: what `Outside`, the
@@ -377,8 +382,8 @@ The specification's month:
 * `not_assessing`: the month assesses no year.
 * `away`, `calendar`: the month is one in which no country's tax has a day (May, July, August, October,
   November), and the shell's calendar month of it, at the state the income records leave, is its own.
-* `no_fresh_dues`: the law demands nothing fresh in the month, instalment or balance, whatever was paid,
-  withheld and carried before; what is paid is what the household carries unpaid.
+* `no_fresh_dues`: the law demands nothing fresh in the month, instalment or balance, whatever was
+  demanded and withheld before; what is paid is what the household carries unpaid.
 * `no_sells`, `no_buys`, `no_transfers`, `no_fee`: the action's basket is of nothing.
 * `no_contributions`, `no_withdrawals`: it contributes nothing and withdraws nothing from a plan.
 * `ordered`: the spending is paid from the funding order in turn.
@@ -389,7 +394,7 @@ The month's parts correspond:
   after its payment.
 * `income`: the pay, the income and the payment correspond (`IncomeIn`), the specification's side being
   the month's pays, the action's funding order, the plan's essentials and the action's flexible
-  spending, with what is carried unpaid as the dues.
+  spending, with no fresh dues.
 * `growth`: at the state the payment returns, the growth corresponds (`GrowIn`), the specification's
   side being the month's payouts. -/
 structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
@@ -407,7 +412,7 @@ structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
     month.index % 12 + 1 = 10 ∨ month.index % 12 + 1 = 11
   calendar : ∀ s1 s2, (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
     (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → (C.calendar s2 m).val = month.index % 12 + 1
-  no_fresh_dues : ∀ paid withheld owed, Laws.dues month law before h.assessed h.assessed paid withheld owed = []
+  no_fresh_dues : ∀ demanded withheld, Laws.dues month law before h.assessed h.assessed demanded withheld = []
   no_sells : a.sells = []
   no_buys : a.buys = []
   no_transfers : a.transfers = []
@@ -417,15 +422,15 @@ structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
   ordered : a.spending = FundingMethod.ordered
   pays_early : ∀ p ∈ o.pays, p.date.days ≤ (a.day month).days
   payouts_late : ∀ p ∈ o.payouts, (a.day month).days < p.date.days
-  income : IncomeIn I BI AI C s m lv sp person year R h h.owed o.pays [] plans a.funding
+  income : IncomeIn I BI AI C s m lv sp person year R h [] o.pays [] plans a.funding
     (h.plan.essentials month) a.flexible u0 c0 u1 c1 f0 f1 fx pa
   growth : ∀ (s1 s2 : MState M S) (r : core.result.Result Paid E) (s3 : MState M S),
     (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
     (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 →
     (modelBook I BI AI C).pay s2 m sp = Result.ok (r, s3) →
     GrowIn C s3 sp mk person year R
-      (afterPayment h o.pays [] (h.funding plans a.funding) o.quote h.owed (h.plan.essentials month)
-        a.flexible (month + 1).first (a.day month) (min a.charity a.flexible)) [] o.payouts
+      (afterPayment h o.pays [] (h.funding plans a.funding) o.quote [] (h.plan.essentials month)
+        a.flexible (a.day month) (min a.charity a.flexible)) [] o.payouts
 
 /-- **What a quiet month is told on the two sides, and that they correspond**: the settlement's inputs
 (`SettleIn`), and the month is quiet at the close (`closing` is the level there) and in its events:
@@ -449,8 +454,8 @@ structure MonthIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] 
   no_events : o.events = []
 
 /-- **One quiet month of the ledger against the specification's `step`.** From a state that stands for
-a household whose register is clear (`TieBasket.Clear`), whose bill is what the household carries unpaid (`Corr` with the dues
-`h.owed`), an empty order (`idle`: the rule is not asked, or refuses) and month inputs that correspond
+a household whose register is clear (`TieBasket.Clear`), whose bill is what the household carries unpaid (`Corr` with no fresh
+dues), an empty order (`idle`: the rule is not asked, or refuses) and month inputs that correspond
 at the state the book's `trade` leaves (`MonthIn`): the book's `trade`, the driver's settlement and close
 return in turn, the `trade` changing only the shell's record and the close leaving the book; the state
 after stands for the household `step` gives, whose bill is again what it carries unpaid; that household's
@@ -468,7 +473,7 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec W Status Rates Item)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
-    {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s h h.owed ow)
+    {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s h [] ow)
     (settled : ow.before.assessed = true → ∀ k : Fin 2, ow.before.settled.val[k.val]! = true)
     (clear : TieBasket.Clear identical h.register)
     (idle : C.order s m lv target sp = none)
@@ -481,30 +486,29 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
         Result.ok (core.result.Result.Ok (C.receipt s' (C.report s2 paid)), s') ∧
       monthly.scheduled.settlement.close (modelBook I BI AI C) s' m closing false
         (C.receipt s' (C.report s2 paid)) = Result.ok (C.receipt s' (C.report s2 paid), s') ∧
-      Tie.Corr M person year R s' (Merrillfront.step plans identical assess month law before h a o).1
-        (Merrillfront.step plans identical assess month law before h a o).1.owed ow ∧
+      Tie.Corr M person year R s' (Merrillfront.step plans identical assess month law before h a o).1 [] ow ∧
       TieBasket.Clear identical (Merrillfront.step plans identical assess month law before h a o).1.register ∧
       paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
       paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
       (Merrillfront.step plans identical assess month law before h a o).2.fee = 0 ∧
       paid.extra.val = 0 := by
   obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, hext, hess, hflex, -, corr3⟩ :=
-    income_phases I BI AI C { s with shell := C.afterOrder s } m lv sp person year R h h.owed corr
+    income_phases I BI AI C { s with shell := C.afterOrder s } m lv sp person year R h [] corr
       (fun s1 s2 h1 h2 => ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩) o.pays []
-      plans a.funding o.quote (h.plan.essentials month) a.flexible (month + 1).first (a.day month)
+      plans a.funding o.quote (h.plan.essentials month) a.flexible (a.day month)
       (min a.charity a.flexible) u0 c0 u1 c1 f0 f1 fx pa hin.income
   obtain ⟨s4, h4, corr4, -⟩ := grow_phase I BI AI C s3 sp mk person year R
-    (afterPayment h o.pays [] (h.funding plans a.funding) o.quote h.owed (h.plan.essentials month)
-      a.flexible (month + 1).first (a.day month) (min a.charity a.flexible)) corr3 [] o.payouts
+    (afterPayment h o.pays [] (h.funding plans a.funding) o.quote [] (h.plan.essentials month)
+      a.flexible (a.day month) (min a.charity a.flexible)) corr3 [] o.payouts
     (hin.growth s1 s2 _ s3 h1 h2 h3)
   have hs := settle_runs I BI AI C { s with shell := C.afterOrder s } s1 s2 s3 s4 m lv sp mk
     (C.report s2 paid) h1 h2 h3 h4
   obtain ⟨alive, open_⟩ := hin.quiet_close _ s4 hs
   have eq := step_quiet_household plans identical assess month law before h a o clear
-    hin.not_assessing (hin.no_fresh_dues _ _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
+    hin.not_assessing (hin.no_fresh_dues _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
     hin.no_contributions hin.no_withdrawals hin.ordered hin.no_events hin.pays_early hin.payouts_late
   obtain ⟨ess, flex⟩ := step_quiet_spending plans identical assess month law before h a o
-    hin.not_assessing (hin.no_fresh_dues _ _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
+    hin.not_assessing (hin.no_fresh_dues _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
     hin.no_contributions hin.no_withdrawals hin.ordered hin.pays_early hin.payouts_late
   have fee := step_quiet_fee plans identical assess month law before h a o hin.no_fee
   refine ⟨s2, s4, paid, trade_skipped I BI AI C s m lv target sp idle, hs,
@@ -514,7 +518,8 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     exact corr_passengers person year R s4 _ _ h.carried h.assessed corr4
   · refine clear_of_register clear ?_
     rw [eq]
-    exact quiet_register h o.pays o.payouts (h.funding plans a.funding) o.quote h.books.holdings.cash h.owed
-      (h.plan.essentials month + a.flexible) FundingMethod.ordered
+    exact quiet_register h o.pays o.payouts (h.funding plans a.funding) h.books.holdings.cash
+      (h.owed + (([] : List (TaxDue J)).map (·.amount)).sum) (h.plan.essentials month + a.flexible)
+      FundingMethod.ordered
 
 end Merrillfront.Simulator.Ledger.TieMonth

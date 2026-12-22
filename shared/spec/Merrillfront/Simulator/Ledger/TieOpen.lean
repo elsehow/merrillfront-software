@@ -126,20 +126,20 @@ structure OpeningIn [DecidableEq P] [DecidableEq Sec] (M : Spec J P Sec W N L) (
   cash : ∀ a : Fin N, h.books.holdings.cash a = cashOf s.g.cash.accounts.val a.val
   units : ∀ a : Fin N, a ≠ M.taxable → ∀ k : Fin 2,
     ledgerUnits s.g.cash a.val k.val = blockShares h a (M.held a k)
-  nothing_owed : h.owed = []
+  nothing_owed : h.owed = 0
   no_payment : ∀ x ∈ h.paid, x.date.taxYear ≠ year
   no_withholding : ∀ w ∈ h.withheld, w.date.taxYear ≠ year
   no_acquisitions : ∀ j, h.register.acquisitions j = []
   no_losses : ∀ j, h.register.losses j = []
 
 /-- **Establishment.** The ledger's opening state stands for the specification's opening household, with
-the dues the household carries unpaid (none), in the opening tax year, whoever the two owners are and
+no fresh dues and nothing carried unpaid, in the opening tax year, whoever the two owners are and
 however the readings read the records; and the ledger covers the household. -/
 theorem opening_corr [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
     (year : TaxYear) (s : MState M S) (h : Household J P (Fin N) Sec W Status Item Carry)
     (hin : OpeningIn M year s h) (person : Fin 2 → P) (R : Readings J P (Fin N) Item) :
-    Tie.Corr M person year R s h h.owed s.g.owing ∧ Covered h := by
-  refine ⟨⟨⟨hin.accounts, hin.cash, hin.units, ?_, ?_, List.prefix_refl _⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩, ?_⟩,
+    Tie.Corr M person year R s h [] s.g.owing ∧ Covered h := by
+  refine ⟨⟨⟨hin.accounts, hin.cash, hin.units, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩, ?_⟩,
     ⟨hin.no_acquisitions, hin.no_losses⟩⟩
   · rw [hin.no_bill, hin.nothing_owed]
     rfl
@@ -203,8 +203,8 @@ structure LotsOpeningIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : 
   ca_pool : h.books.pools Rl.canada (h.books.holdings.wrapper Rl.taxable) = true
 
 /-- **Establishment of the whole correspondence.** The ledger's opening state stands for the
-specification's opening household, cash and taxable lots (`CorrAll`), with the dues the household carries
-unpaid (none), in the opening tax year, whoever the two owners are and however the readings read the
+specification's opening household, cash and taxable lots (`CorrAll`), with no fresh dues and nothing
+carried unpaid, in the opening tax year, whoever the two owners are and however the readings read the
 records; and the ledger covers the household. -/
 theorem opening_corrAll [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : Lots.Reading J P Sec N)
     (pool : Fin 2 → ℕ) (year : TaxYear) (s : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S)
@@ -213,7 +213,7 @@ theorem opening_corrAll [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : 
     (hin : OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) year s h)
     (lin : LotsOpeningIn Rl pool lots0 units os title s h) (person : Fin 2 → P)
     (R : Readings J P (Fin N) Item) :
-    CorrAll (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) person year R s h h.owed s.g.owing ∧
+    CorrAll (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) person year R s h [] s.g.owing ∧
       Covered h := by
   obtain ⟨corr, cov⟩ := opening_corr year s h hin person R
   obtain ⟨-, b', k, hrun, rep⟩ := Lots.opening_reads Rl pool lots0 units lin.shell lin.purchase

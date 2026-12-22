@@ -139,7 +139,8 @@ Regenerate the book, rounding, posting, basket-check, loss-check and band-measur
 | `paid` | Every payment to or from each person, in the order made, kept as the register keeps each gain realized: income from outside, what each account earned, and each withdrawal (`Payment`). A year's returns read it. |
 | `carried` | What each person carries from one year's returns to the next, of whatever type the tax engine carries: for the US and Canada, the US's unused foreign tax in each separate limitation and the investment in each contract (`Law.Carry`). Only the year's tax changes it. |
 | `assessed` | Each country's tax for each year it has assessed, the tax of the year before it refunds, and the base of the next year's instalments, as the law reads the year's returns (`Assessment`); the opening gives the years before it. The next year's instalments are shares of the base, and the year's balance is what is left of its tax after what was paid on account. Only a year's assessment changes it. |
-| `taxPaid` | Every payment toward each country's tax, in the order made (`TaxPaid`): an instalment or a year's balance, what was due, paid, left unpaid and refunded. What was paid on account of a year by instalments is read from it (`TaxPaid.onAccount`). |
+| `demanded` | Every due demanded toward each country's tax, in the order demanded (`TaxDue`): an instalment or a year's balance, paid or still owed. What was paid on account of a year by instalments is read from it (`TaxDue.onAccount`). |
+| `owed` | What the household's tax payments left unpaid, carried as one amount into the next month's tax. |
 | `withheld` | Every amount withheld at source toward each country's tax, in the order withheld (`Withheld`): from whom, toward which country, on what day, how much. It is paid on account of the tax of the year of its day (`Withheld.toward`, `paidOnAccount`). |
 
 An account's wrapper is how it is registered for tax: an ordinary account, an

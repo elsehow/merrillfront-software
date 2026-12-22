@@ -45,8 +45,8 @@ theorem corr_of_same {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : Tax
   · show CashCorr M.taxable M.held s'.g.cash g' dues
     rw [cash]
     exact ⟨hc.accounts, fun a => by rw [hcash]; exact hc.cash a,
-      fun a ha k => (hc.units a ha k).trans (hsh a _).symm, hc.bill, by rw [howed]; exact hc.overdue,
-      by rw [howed]; exact hc.carried_first⟩
+      fun a ha k => (hc.units a ha k).trans (hsh a _).symm, by rw [howed]; exact hc.bill,
+      by rw [howed]; exact hc.overdue⟩
   · show FigureCorr person year R s'.g.pay s'.g.annual g'
     exact ⟨fun i k => by rw [pay, hpaid]; exact hf.pay i k,
       fun i k => by rw [annual, hpaid]; exact hf.leave i k,

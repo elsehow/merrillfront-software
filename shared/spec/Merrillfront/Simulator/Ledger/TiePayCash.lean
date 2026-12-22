@@ -7,9 +7,10 @@ public import Merrillfront.Simulator.Ledger.TieSpec
 /-!
 # The payment from cash against the specification
 
-The specification pays each tax due and then the spending, each from the month's income first and
-then from the accounts in the funding order (`Household.payTaxesFrom`, `Household.spendFrom`); it
-spends only cash and its funding order holds no plan. The ledger's payment from cash
+The specification pays the month's tax, net, and then the spending, each from the month's income first
+and then from the accounts in the funding order (`Household.payTax`, `Household.spendFrom`), a net
+refund deposited in the order's first account; it spends only cash and its funding order holds no
+plan. The ledger's payment from cash
 (`ledger.pay_cash`) does the same in one step: it banks what the income leaves in the taxable
 account, or draws what it does not cover, greedily, from the accounts in the order that are not
 pretax. Here the two are tied, whether or not the income covers the payment, on any accounts: units
@@ -29,26 +30,36 @@ variable {Jurisdiction Person Account Security Wrapper Status Item Carry : Type}
   [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account]
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- **Paying the tax and then the spending, out of an income paid into `X`, when the income does not
-cover them**: each account's cash after is the greedy draw, over the order, of what the income leaves
-unpaid, from what the accounts held before the income; what is left unpaid of the tax and of the
-spending add up to what the draw leaves unpaid. -/
-theorem pay_funded (order : FundingOrder Account) (quote : Date → Security → ℕ)
-    (sources : List Account) (once : sources.Nodup) (X : Account) (hXo : X ∈ order.accounts)
-    (hXs : X ∈ sources)
+/-- A deposit into an order whose first account is `X` adds to `X`'s cash. -/
+theorem depositIn_head_cash (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (order : FundingOrder Account) (X : Account) (head : order.accounts.head? = some X) (n : ℕ) :
+    (h.depositIn order n).1.books.holdings.cash =
+      Function.update h.books.holdings.cash X (h.books.holdings.cash X + n) := by
+  funext j
+  by_cases e : j = X
+  · subst e; simp [Household.depositIn, head, Books.run, Books.step, Books.deposit, Holdings.deposit]
+  · simp [Household.depositIn, head, Books.run, Books.step, Books.deposit, Holdings.deposit,
+      Function.update_of_ne e]
+
+omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
+/-- **Paying the month's tax and then the spending, out of an income paid into `X`**: when the tax is
+a refund, deposited in `X`, it is more income; then each account's cash after is the spending, from
+`X`'s cash above what it held before the income and then from the order, of what is owed of the tax and
+the spending; what is left unpaid of the tax is what that leaves unpaid of it, and what is left unpaid
+of the two adds up to what that leaves unpaid of their sum. -/
+theorem pay_net (order : FundingOrder Account) (sources : List Account) (once : sources.Nodup)
+    (X : Account) (hXo : X ∈ order.accounts) (hXs : X ∈ sources)
     (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (c0 : Account → ℕ) (In : ℕ)
-    (hrec : ∀ j, h.books.holdings.cash j = c0 j + if j = X then In else 0)
-    (dues : List (TaxDue Jurisdiction)) (nonneg : ∀ d ∈ dues, 0 ≤ d.amount) (S : ℕ)
-    (hshort : In ≤ (dues.map (·.amount.toNat)).sum + S) :
-    let first := h.payTaxesFrom order quote c0 sources dues
+    (hrec : ∀ j, h.books.holdings.cash j = c0 j + if j = X then In else 0) (net : ℤ)
+    (head : net < 0 → order.accounts.head? = some X) (S : ℕ) :
+    let first := h.payTax order c0 sources net
     let spent := first.1.spendFrom order c0 sources S
-    (∀ a, spent.1.books.holdings.cash a =
-        (greedyCash c0 order.accounts ((dues.map (·.amount.toNat)).sum + S - In)).1 a) ∧
-      (first.2.2.2.map (·.spent.unpaid)).sum = ((dues.map (·.amount.toNat)).sum - In) - (order.accounts.map c0).sum ∧
-      spent.2.2 + (first.2.2.2.map (·.spent.unpaid)).sum =
-        ((dues.map (·.amount.toNat)).sum + S - In) - (order.accounts.map c0).sum := by
-  intro first spent
+    let c1 := Function.update c0 X (c0 X + (In + (-net).toNat))
+    spent.1.books.holdings.cash = (spendCash X (c0 X) order.accounts c1 (net.toNat + S)).1 ∧
+      first.2.2.1.unpaid = (spendCash X (c0 X) order.accounts c1 net.toNat).2 ∧
+      spent.2.2 + first.2.2.1.unpaid = (spendCash X (c0 X) order.accounts c1 (net.toNat + S)).2 := by
+  intro first spent c1
   have hc1 : h.books.holdings.cash = Function.update c0 X (c0 X + In) := by
     funext j
     rw [hrec j]
@@ -57,36 +68,46 @@ theorem pay_funded (order : FundingOrder Account) (quote : Date → Security →
     · rw [Function.update_of_ne hj, ite_eq_right hj, Nat.add_zero]
   have zero : ∀ j, j ≠ X → h.books.holdings.cash j - c0 j = 0 := fun j ne => by
     rw [hrec j]; simp [ne]
-  have hX0 : h.books.holdings.cash X - c0 X = In := by rw [hrec X]; simp
-  obtain ⟨cash₁, unpaid₁⟩ := payTaxesFrom_greedy order quote c0 sources once X hXo hXs dues h nonneg zero
+  -- what the tax leaves in each account, and what it leaves unpaid
+  have hfirst : first.1.books.holdings.cash = (spendCash X (c0 X) order.accounts c1 net.toNat).1 ∧
+      first.2.2.1.unpaid = (spendCash X (c0 X) order.accounts c1 net.toNat).2 := by
+    by_cases hn : 0 ≤ net
+    · have hneg : (-net).toNat = 0 := by omega
+      have e1 : c1 = h.books.holdings.cash := by simp only [c1, hneg, Nat.add_zero, hc1]
+      rw [e1]
+      exact Household.payTax_greedy order c0 sources once X hXo hXs h net hn zero
+    · have hpos : net.toNat = 0 := by omega
+      obtain ⟨cash₀, unpaid₀⟩ := Household.spendFrom_greedy h order c0 sources once X hXo hXs zero net.toNat
+      have s0 : spendCash X (c0 X) order.accounts h.books.holdings.cash 0 = (h.books.holdings.cash, 0) := by
+        simp [spendCash, greedyCash_zero]
+      have s1 : spendCash X (c0 X) order.accounts c1 0 = (c1, 0) := by
+        simp [spendCash, greedyCash_zero]
+      rw [hpos] at cash₀ unpaid₀ ⊢
+      rw [s0] at cash₀ unpaid₀
+      rw [s1]
+      refine ⟨?_, ?_⟩
+      · show (((h.spendFrom order c0 sources net.toNat).1.depositIn order (-net).toNat).1.books.holdings.cash) = _
+        rw [hpos, depositIn_head_cash _ order X (head (by omega)), cash₀, hc1]
+        funext j
+        by_cases hj : j = X
+        · subst hj; simp [c1]; omega
+        · simp [c1, Function.update_of_ne hj]
+      · show (h.spendFrom order c0 sources net.toNat).2.2 = 0
+        rw [hpos]; exact unpaid₀
+  obtain ⟨cash₁, unpaid₁⟩ := hfirst
   have zero₂ : ∀ j, j ≠ X → first.1.books.holdings.cash j - c0 j = 0 := fun j ne => by
     rw [cash₁]
-    have := spendCash_le X (c0 X) order.accounts h.books.holdings.cash
-      (dues.map (·.amount.toNat)).sum j
-    have := zero j ne
+    have := spendCash_le X (c0 X) order.accounts c1 net.toNat j
+    have h2 : c1 j = c0 j := by simp [c1, Function.update_of_ne ne]
     omega
   obtain ⟨cash₂, unpaid₂⟩ := spendFrom_greedy first.1 order c0 sources once X hXo hXs zero₂ S
-  obtain ⟨sq1, sq2⟩ := spendCash_seq X (c0 X) order.accounts order.once h.books.holdings.cash
-    (dues.map (·.amount.toNat)).sum S
-  rw [← cash₁] at sq1
-  have hc1' : spendCash X (c0 X) order.accounts h.books.holdings.cash
-      ((dues.map (·.amount.toNat)).sum + S) = greedyCash c0 order.accounts
-        ((dues.map (·.amount.toNat)).sum + S - In) := by
-    rw [hc1]; exact (spendCash_income X order.accounts order.once c0 In _).1 hshort
-  refine ⟨fun a => ?_, ?_, ?_⟩
-  · show spent.1.books.holdings.cash a = _
-    rw [cash₂, sq1, hc1']
-  · rw [unpaid₁, hc1]
-    exact (spendCash_income X order.accounts order.once c0 In _).2
-  · have e1 : (spendCash X (c0 X) order.accounts h.books.holdings.cash (dues.map (·.amount.toNat)).sum).2 =
-        ((dues.map (·.amount.toNat)).sum - In) - (order.accounts.map c0).sum := by
-      rw [hc1]; exact (spendCash_income X order.accounts order.once c0 In _).2
-    have e2 : (spendCash X (c0 X) order.accounts h.books.holdings.cash
-        ((dues.map (·.amount.toNat)).sum + S)).2 =
-        ((dues.map (·.amount.toNat)).sum + S - In) - (order.accounts.map c0).sum := by
-      rw [hc1]; exact (spendCash_income X order.accounts order.once c0 In _).2
-    show spent.2.2 + _ = _
-    rw [unpaid₂, unpaid₁, cash₁]
+  obtain ⟨sq1, sq2⟩ := spendCash_seq X (c0 X) order.accounts order.once c1 net.toNat S
+  rw [← cash₁] at sq1 sq2
+  refine ⟨?_, unpaid₁, ?_⟩
+  · show spent.1.books.holdings.cash = _
+    rw [cash₂, sq1]
+  · show spent.2.2 + _ = _
+    rw [unpaid₂, unpaid₁, ← sq2, ← unpaid₁]
     omega
 
 end Merrillfront.Household
@@ -108,13 +129,6 @@ theorem essentials_first (E ess flex : ℕ) (within : ess ≤ E) (order : flex �
     omega
 
 
-/-- Payments that leave nothing unpaid leave, together, nothing unpaid. -/
-theorem unpaid_none {J : Type} (l : List (TaxPaid J)) (paid : ∀ q ∈ l, q.spent.unpaid = 0) :
-    (l.map (·.spent.unpaid)).sum = 0 := by
-  refine List.sum_eq_zero fun x mem => ?_
-  obtain ⟨q, found, rfl⟩ := List.mem_map.mp mem
-  exact paid q found
-
 /-- The figures of a payment the accounts fund: what the ledger draws and what the specification does
 not pay agree. -/
 theorem funded_arith (A T In E F cv m1 m' ut us : ℕ) (income : ℤ) (hIn : (In : ℤ) = income)
@@ -123,16 +137,6 @@ theorem funded_arith (A T In E F cv m1 m' ut us : ℕ) (income : ℤ) (hIn : (In
     (hut : ut = (T - In) - A) (hus : us + ut = (T + (E + F) - In) - A) :
     (m1 ≠ m' → A ≤ m1 ∧ A ≤ m') ∧ m1 - A = ut ∧ min (E + F) cv + us = E + F ∧ min (m1 - A) T = ut := by
   refine ⟨fun hne => ?_, ?_, ?_, ?_⟩ <;> omega
-
-theorem owed_sum {J : Type} (next : Date) :
-    ∀ l : List (TaxPaid J), (((l.filterMap (TaxPaid.left next)).map (·.amount)).sum : ℤ) =
-      (((l.map (·.spent.unpaid)).sum : ℕ) : ℤ)
-  | [] => by simp
-  | p :: rest => by
-    have := owed_sum next rest
-    by_cases h0 : p.spent.unpaid = 0
-    · simp [TaxPaid.left, h0, this]
-    · simp [TaxPaid.left, h0, this]
 
 /-- An account's cash fits a `u64`. -/
 theorem cashAt_le (A : List books.postings.Account) (j : ℕ) : cashAt A j ≤ top := by
@@ -159,21 +163,23 @@ variable {J P Sec W Status Item Carry : Type} [DecidableEq J] [DecidableEq P] [D
   {N : ℕ}
 
 /-- **The payment from cash tied to the specification, whether or not the month's income covers
-it.** From a ledger whose cash stands for the household `h` (`CashCorr`), whose dues are `dues`, and
-receipts that deposit exactly the ledger's income in the taxable account `X`, the ledger's payment
-from cash returns and does what the specification does: the household that receives the pays pays
-each of `dues` and then spends `E + F`, each from the income first and then from the accounts in
-the funding order (`payTaxesFrom`, `spendFrom`). The specification's funding order is the ledger's
-order with its pretax accounts left out (`hlink`).
+it, and whether the month's tax is owed or refunded.** From a ledger whose cash stands for the household
+`h` (`CashCorr`) with the month's fresh `dues` in its bill, and receipts that deposit exactly the ledger's
+income in the taxable account `X`, the ledger's payment from cash returns and does what the
+specification does: the household that receives the pays pays the month's tax, what it carried and the
+dues, net, and then spends `E + F`, each from the income first and then from the accounts in the funding
+order (`payTax`, `spendFrom`), a refund deposited in the order's first account, which is then `X`
+(`head`). The specification's funding order is the ledger's order with its pretax accounts left out
+(`hlink`).
 
 * Nothing extra is paid; what the ledger pays of the essentials and of the flexible spending is what
   the specification's `step` reports paid of each: of all that was paid, `E + F` less what the
   spending leaves unpaid, the essentials first.
 * The ledger's unfunded figure is the tax the specification leaves unpaid, less what was already
   overdue.
-* The ledger's cash after stands for the household after, which owes what the specification carries
-  (each payment left unpaid, due again on `next`): each account's cash is the same on both sides,
-  each account's units are untouched, the bill and what is overdue are what is owed.
+* The ledger's cash after stands for the household after, which owes what the specification leaves
+  unpaid: each account's cash is the same on both sides, each account's units are untouched, the bill
+  and what is overdue are what is owed.
 * The open tax month is `month`.
 
 What can be spent from the accounts that pay must fit a `u64` (`hin`), and when the income covers
@@ -185,10 +191,11 @@ theorem pay_cash_slice (X : Fin N) (held : Fin N → Fin 2 → Sec)
     (htax : taxable.val < cash.accounts.val.length)
     (hord : ∀ x ∈ order.val, x.val < cash.accounts.val.length ∧ x.val < pretax.val.length)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
-    (corr : CashCorr X held cash h dues) (nonneg : ∀ d ∈ dues, 0 ≤ d.amount)
+    (corr : CashCorr X held cash h dues)
     (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
-    (specOrder : FundingOrder (Fin N)) (priced : Date → Sec → ℕ) (E F : ℕ) (next : Date)
+    (specOrder : FundingOrder (Fin N)) (E F : ℕ)
     (hX : taxable.val = X.val) (hXo : X ∈ specOrder.accounts)
+    (head : (h.owed : ℤ) + (dues.map (·.amount)).sum < 0 → specOrder.accounts.head? = some X)
     (hasked : asked.val[0]!.val = E ∧ asked.val[1]!.val = F ∧ asked.val[2]!.val = 0)
     (hlink : specOrder.accounts.map Fin.val = payOrder order.val pretax.val)
     (hsrc : X ∈ Household.sourcesOf (h.receive pays payouts).2.1)
@@ -200,34 +207,23 @@ theorem pay_cash_slice (X : Fin N) (held : Fin N → Fin 2 → Sec)
       (cashAt cash.accounts.val taxable.val : ℤ) + income.val - cash.bill.val - ((E + F : ℕ) : ℤ) ≤ top) :
     let inc := (h.receive pays payouts).1
     let sources := Household.sourcesOf (h.receive pays payouts).2.1
-    let first := inc.payTaxesFrom specOrder priced h.books.holdings.cash sources dues
+    let first := inc.payTax specOrder h.books.holdings.cash sources (h.owed + (dues.map (·.amount)).sum)
     let spent := first.1.spendFrom specOrder h.books.holdings.cash sources (E + F)
     books.ledger.pay_cash cash who taxable month income asked order pretax ⦃ p =>
       ∃ s, p.1 = .Ok s ∧ s.extra.val = 0 ∧
         s.essential.val = min E (E + F - spent.2.2) ∧
         s.flexible.val = E + F - spent.2.2 - min E (E + F - spent.2.2) ∧
-        s.unfunded.val = (first.2.2.2.map (·.spent.unpaid)).sum -
-          olderV cash.bill.val cash.overdue.val (first.2.2.2.map (·.spent.unpaid)).sum ∧
-        CashCorr X held p.2.1
-          { spent.1 with owed := first.2.2.2.filterMap (TaxPaid.left next) }
-          (first.2.2.2.filterMap (TaxPaid.left next)) ∧
+        s.unfunded.val = first.2.2.1.unpaid - olderV cash.bill.val cash.overdue.val first.2.2.1.unpaid ∧
+        CashCorr X held p.2.1 { spent.1 with owed := first.2.2.1.unpaid } [] ∧
         p.2.2 = { who with tax_month := month } ⦄ := by
   intro inc sources first spent
   obtain ⟨hE0, hF0, hX0⟩ := hasked
-  -- the dues, the accounts and the order on both sides
-  have hsum' : (dues.map fun x => ((x.amount.toNat : ℕ) : ℤ)).sum = (dues.map (·.amount)).sum := by
-    clear * - nonneg
-    induction dues with
-    | nil => simp
-    | cons d rest ih =>
-      have := nonneg d List.mem_cons_self
-      simp only [List.map_cons, List.sum_cons]
-      rw [ih (fun e mem => nonneg e (List.mem_cons_of_mem _ mem))]
-      omega
-  have hsum : (((dues.map (·.amount.toNat)).sum : ℕ) : ℤ) = (dues.map (·.amount)).sum := by
-    push_cast; simpa [List.map_map, Function.comp_def] using hsum'
-  set T := (dues.map (·.amount.toNat)).sum with hT
-  have hbill : cash.bill.val = (T : ℤ) := by rw [corr.bill, ← hsum]
+  -- the month's tax on both sides
+  set net : ℤ := (h.owed : ℤ) + (dues.map (·.amount)).sum with hnet
+  have hbill : cash.bill.val = net := corr.bill
+  set Tn := net.toNat with hTn
+  set In' := income.val.toNat + (-net).toNat with hIn'
+  have hD : (In' : ℤ) - Tn = income.val - cash.bill.val := by rw [hbill]; omega
   have once := Household.sourcesOf_nodup (Jurisdiction := J) (Person := P) (Account := Fin N)
     (Security := Sec) (h.receive pays payouts).2.1
   set c' := cashAt cash.accounts.val with hc'
@@ -243,9 +239,18 @@ theorem pay_cash_slice (X : Fin N) (held : Fin N → Fin 2 → Sec)
     rw [← hlink]; exact List.Nodup.map Fin.val_injective specOrder.once
   have call : Household.CashOnly h spent.1 :=
     ((Household.receive_cashOnly h pays payouts).trans
-      (Household.payTaxesFrom_cashOnly specOrder priced h.books.holdings.cash sources once dues inc)).trans
+      (Household.payTax_cashOnly specOrder h.books.holdings.cash sources once net inc)).trans
       (Household.spendFrom_cashOnly first.1 specOrder h.books.holdings.cash sources once (E + F) .ordered)
   have hlotsEq : spent.1.books.holdings.lots = h.books.holdings.lots := by rw [call.1]; rfl
+  -- the specification's payment, as one spending
+  obtain ⟨pcash, punpaid, psum⟩ := Household.pay_net specOrder sources once X hXo hsrc inc
+    h.books.holdings.cash income.val.toNat hrec net head (E + F)
+  set c1 := Function.update h.books.holdings.cash X (h.books.holdings.cash X + In') with hc1
+  replace pcash : spent.1.books.holdings.cash = (Household.spendCash X (h.books.holdings.cash X) specOrder.accounts c1 (Tn + (E + F))).1 :=
+    pcash
+  replace punpaid : first.2.2.1.unpaid = (Household.spendCash X (h.books.holdings.cash X) specOrder.accounts c1 Tn).2 := punpaid
+  replace psum : spent.2.2 + first.2.2.1.unpaid =
+      (Household.spendCash X (h.books.holdings.cash X) specOrder.accounts c1 (Tn + (E + F))).2 := psum
   -- the ledger's figures
   obtain ⟨a1, -, a3, a4, a5, -⟩ := paid_properties (cashV A income.val cash.bill.val)
     asked.val[0]!.val asked.val[1]!.val asked.val[2]!.val
@@ -263,65 +268,57 @@ theorem pay_cash_slice (X : Fin N) (held : Fin N → Fin 2 → Sec)
     rw [hnd]; simp only [NeedOf]; rw [hPsum]
   set Fl := flowV c' taxable.val ord nd with hFl
   -- the two sides agree, whether or not the income covers the payment
-  have key : FlowFits c' taxable.val nd ∧ Fl.2 = (first.2.2.2.map (·.spent.unpaid)).sum ∧ Fl.2 ≤ T ∧
+  have key : FlowFits c' taxable.val nd ∧ Fl.2 = first.2.2.1.unpaid ∧ Fl.2 ≤ Tn ∧
       min (E + F) cv + spent.2.2 = E + F ∧
       ∀ a : Fin N, spent.1.books.holdings.cash a = Fl.1 a.val := by
     by_cases hcover : cash.bill.val + ((E + F : ℕ) : ℤ) ≤ income.val
-    · have zero : ∀ j, j ≠ X → inc.books.holdings.cash j - h.books.holdings.cash j = 0 := fun j ne => by
-        rw [hrec j]; simp [ne]
-      have hincX : inc.books.holdings.cash X = h.books.holdings.cash X + income.val.toNat := by
-        rw [hrec X]; simp
-      have covers₁ : T ≤ inc.books.holdings.cash X - h.books.holdings.cash X := by
-        rw [hincX]; omega
-      obtain ⟨cash₁, unpaid₁⟩ := Household.payTaxesFrom_covered specOrder priced h.books.holdings.cash
-        sources once X hXo hsrc dues inc nonneg zero covers₁
-      have zero₂ : ∀ j, j ≠ X → first.1.books.holdings.cash j - h.books.holdings.cash j = 0 := fun j ne => by
-        rw [cash₁, Function.update_of_ne ne]; exact zero j ne
-      have covers₂ : E + F ≤ first.1.books.holdings.cash X - h.books.holdings.cash X := by
-        rw [cash₁, Function.update_self, hincX]; omega
-      obtain ⟨unpaid₂, cash₂⟩ := Household.spendFrom_covered first.1 specOrder h.books.holdings.cash sources
-        once X hXo hsrc zero₂ (E + F) covers₂
-      have u2 : spent.2.2 = 0 := unpaid₂
-      have hsc : spent.1.books.holdings.cash =
-          Function.update first.1.books.holdings.cash X (first.1.books.holdings.cash X - (E + F)) := cash₂
+    · have hle : Tn + (E + F) ≤ In' := by omega
+      have hX1 : c1 X - h.books.holdings.cash X = In' := by simp [hc1]
+      have sp : ∀ n, n ≤ In' → Household.spendCash X (h.books.holdings.cash X) specOrder.accounts c1 n =
+          (Function.update c1 X (c1 X - n), 0) := fun n hn => by
+        simp only [Household.spendCash, hX1, Nat.min_eq_left hn, Nat.sub_self, greedyCash_zero]
+      rw [sp _ hle] at pcash psum
+      rw [sp _ (by omega)] at punpaid
+      have u2 : spent.2.2 = 0 := by simp at psum; omega
       have hcvE : E + F ≤ cv := by rw [hcv]; omega
       have hmin : min (E + F) cv = E + F := Nat.min_eq_left hcvE
       have hndE : nd = cash.bill.val + ((E + F : ℕ) : ℤ) - income.val := by rw [hndv, hmin]
       have hnd0 : nd ≤ 0 := by omega
       have hF : Fl = (Function.update c' taxable.val (c' taxable.val + (-nd).toNat), 0) := by
         rw [hFl]; simp [flowV, hnd0]
-      have hspec0 : (first.2.2.2.map (·.spent.unpaid)).sum = 0 := unpaid_none _ unpaid₁
       have hfit' := hfit hcover
-      refine ⟨fun _ => ?_, by rw [hF, hspec0], by rw [hF]; omega, by rw [hmin, u2, Nat.add_zero], fun a => ?_⟩
+      refine ⟨fun _ => ?_, by rw [hF, punpaid], by rw [hF]; omega, by rw [hmin, u2, Nat.add_zero], fun a => ?_⟩
       · omega
-      · rw [hsc, cash₁, hF]
+      · rw [pcash, hF]
         by_cases ea : a = X
         · rw [ea]
-          simp only [Function.update_self, hincX]
+          simp only [Function.update_self, hc1]
           rw [hX, Function.update_self, hc0 X]
           omega
         · have ne : a.val ≠ taxable.val := fun e => ea (Fin.ext (by omega))
-          simp only [Function.update_of_ne ea, Function.update_of_ne ne]
-          rw [hrec a]
-          simp only [ea, ↓reduceIte, Nat.add_zero]
+          simp only [Function.update_of_ne ea, Function.update_of_ne ne, hc1]
           exact hc0 a
     · have hshort : income.val < cash.bill.val + ((E + F : ℕ) : ℤ) := by omega
-      have hIn : (income.val.toNat : ℤ) = income.val := by omega
-      obtain ⟨pfcash, pfut, pfus⟩ := Household.pay_funded specOrder priced sources once X hXo hsrc inc
-        h.books.holdings.cash income.val.toNat hrec dues nonneg (E + F) (by omega)
-      rw [hsumA] at pfut pfus
+      have hIn : (In' : ℤ) = (In' : ℤ) := rfl
+      obtain ⟨si1, si2⟩ := spendCash_income X specOrder.accounts specOrder.once h.books.holdings.cash In'
+        (Tn + (E + F))
+      obtain ⟨-, si3⟩ := spendCash_income X specOrder.accounts specOrder.once h.books.holdings.cash In' Tn
+      rw [← hc1] at si1 si2 si3
+      rw [hsumA] at si2 si3
+      have pfcash : ∀ a, spent.1.books.holdings.cash a =
+          (greedyCash h.books.holdings.cash specOrder.accounts (Tn + (E + F) - In')).1 a := by
+        intro a; rw [pcash, si1 (by omega)]
+      have pfut' : first.2.2.1.unpaid = (Tn - In') - A := by rw [punpaid, si3]
+      have pfus' : spent.2.2 + first.2.2.1.unpaid = (Tn + (E + F) - In') - A := by rw [psum, si2]
       have hnd0 : 0 ≤ nd := by rw [hndv, hcv]; omega
       have hFg : Fl = greedyCash c' ord nd.toNat := by rw [hFl]; exact flowV_of_nonneg _ _ _ _ hnd0
       set m1 := nd.toNat with hm1
-      set m' := T + (E + F) - income.val.toNat with hm'
-      have pfut' : (first.2.2.2.map (·.spent.unpaid)).sum = (T - income.val.toNat) - A := pfut
-      have pfus' : spent.2.2 + (first.2.2.2.map (·.spent.unpaid)).sum =
-          (T + (E + F) - income.val.toNat) - A := pfus
-      have hm1'' : m1 = (T + ((min (E + F) cv : ℕ) : ℤ) - income.val).toNat := by
-        rw [hm1, hndv, hbill]
-      have hcvT : cv = (A + income.val - T).toNat := by rw [hcv, hbill]
-      obtain ⟨hkey, hUt, hP, hB⟩ := funded_arith A T income.val.toNat E F cv m1 m' _ _ income.val hIn
-        (by rw [← hbill]; exact hshort) hcvT hm1'' hm' pfut' pfus'
+      set m' := Tn + (E + F) - In' with hm'
+      have hm1'' : m1 = (Tn + ((min (E + F) cv : ℕ) : ℤ) - (In' : ℤ)).toNat := by
+        rw [hm1, hndv]; omega
+      have hcvT : cv = (A + (In' : ℤ) - Tn).toNat := by rw [hcv]; omega
+      obtain ⟨hkey, hUt, hP, hB⟩ := funded_arith A Tn In' E F cv m1 m' _ _ (In' : ℤ) hIn
+        (by omega) hcvT hm1'' hm' pfut' pfus'
       have hordsum : (ord.map c').sum = A := rfl
       have hunp : (greedyCash c' ord m1).2 = m1 - A := by
         rw [greedyCash_unpaid _ hnodup, hordsum]
@@ -371,10 +368,12 @@ theorem pay_cash_slice (X : Fin N) (held : Fin N → Fin 2 → Sec)
     rw [he, hfl, ← hE0]; exact a5
   obtain ⟨m1, m2⟩ := essentials_first E s.essential.val s.flexible.val hw ho
   have hpaid : E + F - spent.2.2 = s.essential.val + s.flexible.val := by omega
-  have hU : unpaidV cash.bill.val Fl.2 = (first.2.2.2.map (·.spent.unpaid)).sum := by
-    rw [← hF2]; simp only [unpaidV]; omega
+  have hU : unpaidV cash.bill.val Fl.2 = first.2.2.1.unpaid := by
+    have e : unpaidV cash.bill.val Fl.2 = Fl.2 := by
+      simp only [unpaidV]; rw [hbill]; omega
+    rw [e, hF2]
   refine ⟨s, hs, hext0, by rw [hpaid, m1], by rw [hpaid, m2], by rw [hunf, hF2], ?_, hwho⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · rw [hl]; exact corr.accounts
   · intro a
     show spent.1.books.holdings.cash a = cashOf p.2.1.accounts.val a.val
@@ -385,11 +384,10 @@ theorem pay_cash_slice (X : Fin N) (held : Fin N → Fin 2 → Sec)
     have : ledgerUnits p.2.1 a.val k.val = ledgerUnits cash a.val k.val := hu a.val k.val
     rw [this, corr.units a ne k]
     simp only [blockShares, hlotsEq]
-  · show (p.2.1.bill.val : ℤ) = ((first.2.2.2.filterMap (TaxPaid.left next)).map (·.amount)).sum
-    rw [owed_sum next first.2.2.2, hbill', hU]
-  · show (p.2.1.overdue.val : ℤ) = ((first.2.2.2.filterMap (TaxPaid.left next)).map (·.amount)).sum
-    rw [owed_sum next first.2.2.2, hov, hU]
-  · exact List.prefix_refl _
+  · show p.2.1.bill.val = (first.2.2.1.unpaid : ℤ) + (([] : List (TaxDue J)).map (·.amount)).sum
+    rw [hbill', hU]; simp
+  · show p.2.1.overdue.val = first.2.2.1.unpaid
+    rw [hov, hU]
 
 /-- Two lists that name the same accounts, filtered by flags that agree on them, still name the
 same accounts. -/

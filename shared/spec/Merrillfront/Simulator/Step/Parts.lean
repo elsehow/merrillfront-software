@@ -40,13 +40,14 @@ what has happened so far (`SoFar`), and chooses the actions.
   withdrawals, net of what is withheld (`Household.contribute`,
   `Household.withdraw`); then the income dated on or before the spending's
   day, net of what is deferred and withheld (`Household.receive`); then the
-  tax carried unpaid from the months before and the month's fresh dues, each
-  country's instalments and each balance (`Household.payTaxesFrom`); then the
+  month's tax, net: what was carried unpaid from the months before and the
+  month's fresh dues, each country's instalments and each balance, a refund
+  netted against what is owed (`Household.payTax`); then the
   spending (`Household.spend`); then the rest of the income; then each life
   event, in date order (`Household.liveAll`);
   then the settling of the matches whose period has closed, on the first day
-  of the next month (`Household.settle`). What a payment leaves unpaid is
-  carried, and demanded again first the next month.
+  of the next month (`Household.settle`). What the payment leaves unpaid is
+  carried, one amount, into the next month's tax.
 
 The step is never refused. A basket dated outside its month, or one the books
 refuse, is refused as a whole: it changes nothing, and the report says so.
@@ -424,10 +425,9 @@ in and out) and each gain realized, where and when; essentials and flexible
 spending, each paid and left unpaid; what of the action was refused
 (`Refused`); each payment to or from each person (`Payment`): income from outside, what each
 account earned on their shares, and each withdrawal, with its date, account
-and what it is; each payment toward each country's tax (`TaxPaid`): an
-instalment or a year's balance, what was due, paid, left unpaid and refunded,
-the month's fresh dues in `taxes`, and in `arrears` each payment of what was
-carried unpaid from the months before;
+and what it is; each country's dues that fell due in the month (`taxes`), each an
+instalment or a year's balance, a refund negative; the month's tax, what was
+carried unpaid and the dues, net, paid and left unpaid (`tax`), or refunded;
 what the household contributed to its plans and withdrew from them, gross, in
 all; and each amount withheld at source toward each country's tax
 (`Withheld`), from pay and from withdrawals. A payment is the same in every country, so it is reported once, and each
@@ -440,12 +440,15 @@ structure Reported (Jurisdiction Person Account Item : Type) where
   flexible : Spent
   refused : Refused Jurisdiction Account
   paid : List (Payment Person Account Item)
-  taxes : List (TaxPaid Jurisdiction)
+  taxes : List (TaxDue Jurisdiction)
   contributed : ℕ
   withdrawn : ℕ
   fee : ℕ
   withheld : List (Withheld Jurisdiction Person)
-  arrears : List (TaxPaid Jurisdiction)
+  /-- Of the month's tax, what was carried and the dues, net, if owed: what was paid and left unpaid. -/
+  tax : Spent
+  /-- Of the month's tax, net, if refunded: what was deposited. -/
+  refunded : ℕ
   /-- What each country counted of the month's purchases beyond the cash they
   moved: the cost it took in less what was paid (`Books.Op.received`). Zero
   while a country's currency is the household's. A sale's is each member's
@@ -456,12 +459,9 @@ namespace Reported
 
 variable {Jurisdiction Person Account Item : Type} (r : Reported Jurisdiction Person Account Item)
 
-/-- The tax a month paid, toward every country: its tax payments, and what
+/-- The tax a month paid, toward every country: what it paid of its tax, and what
 was withheld at source, which left the household with its payer. -/
-def taxPaid : ℕ := ((r.arrears ++ r.taxes).map (·.spent.paid)).sum + (r.withheld.map (·.amount)).sum
-
-/-- The tax a month had refunded, by every country. -/
-def refunded : ℕ := ((r.arrears ++ r.taxes).map (·.refunded)).sum
+def taxPaid : ℕ := r.tax.paid + (r.withheld.map (·.amount)).sum
 
 /-- What a month moved country `j`'s cash plus cost by, as reported: what it
 stepped up and realized and the income paid in, gross, less what it denied
@@ -1298,89 +1298,58 @@ theorem withdraw_moved (price : Security → ℕ) (date : Date) : ∀ (ws : List
     · simp only [withdraw, held, ↓reduceIte]
       exact withdraw_moved price date rest h
 
-/-- **Pay each of `dues` in turn, first from the month's income** (`spendFrom`), at `quote`: what
-is due is withdrawn from the accounts `sources` above `floor`, then from the order, as spending is; what
-is left unpaid is reported; a balance the country refunds is deposited in the order's first account
-(`depositIn`), and counts as that account's income if it is one of the `sources`. Never refused. Gives
-the household after, the history, the withdrawals as payments to the accounts' owners, and each payment
-as made. -/
-def payTaxesFrom (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
-    (quote : Date → Security → ℕ) (floor : Account → ℕ) (sources : List Account) :
-    List (TaxDue Jurisdiction) →
-      Household Jurisdiction Person Account Security Wrapper Status Item Carry ×
-        List (Books.Op Jurisdiction Person Account Security) × List (Payment Person Account Item) × List (TaxPaid Jurisdiction)
-  | [] => (h, [], [], [])
-  | d :: rest =>
-    let spent := h.spendFrom order floor sources d.amount.toNat
-    let refunded := spent.1.depositIn order (-d.amount).toNat
-    let later := refunded.1.payTaxesFrom order quote floor sources rest
-    (later.1, spent.2.1 ++ refunded.2 ++ later.2.1, h.drawn (quote d.date) d.date spent.2.1 ++ later.2.2.1,
-      ⟨d, ⟨d.amount.toNat - spent.2.2, spent.2.2⟩, (refunded.2.map Books.Op.deposited).sum⟩ :: later.2.2.2)
+/-- **Pay the month's tax `net`, first from the month's income** (`spendFrom`): if it is owed, it is
+withdrawn from the accounts `sources` above `floor`, then from the order, as spending is, and what is
+left unpaid is reported; if it is a refund, it is deposited in the order's first account (`depositIn`),
+and counts as that account's income if it is one of the `sources`. Never refused. Gives the household
+after, the history, what was paid and left unpaid of what was owed, and what was refunded. -/
+def payTax (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
+    (floor : Account → ℕ) (sources : List Account) (net : ℤ) :
+    Household Jurisdiction Person Account Security Wrapper Status Item Carry ×
+      List (Books.Op Jurisdiction Person Account Security) × Spent × ℕ :=
+  let spent := h.spendFrom order floor sources net.toNat
+  let refunded := spent.1.depositIn order (-net).toNat
+  (refunded.1, spent.2.1 ++ refunded.2, ⟨net.toNat - spent.2.2, spent.2.2⟩, (refunded.2.map Books.Op.deposited).sum)
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 /-- **Paying tax moves only cash.** The history withdraws what was paid and deposits what was refunded,
-and changes no record, no share, no holding, the register, facts and heirs. Each payment is what was
-due, in order: what was paid and left unpaid add up to it, and a balance refunded is deposited whole if
-the order names an account. -/
-theorem payTaxesFrom_moved (order : FundingOrder Account) (quote : Date → Security → ℕ) (floor : Account → ℕ)
-    (sources : List Account) (once : sources.Nodup) :
-    ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
-      let paid := h.payTaxesFrom order quote floor sources dues
-      Moved h paid.1 paid.2.1 (paid.2.2.2.map (·.refunded)).sum (paid.2.2.2.map (·.spent.paid)).sum ∧
-        paid.1.books.records = h.books.records ∧ paid.1.books.holdings.lots = h.books.holdings.lots ∧
-        paid.1.books.holdings.holding = h.books.holdings.holding ∧ paid.1.register = h.register ∧
-        paid.1.facts = h.facts ∧ paid.1.heirs = h.heirs ∧ paid.2.2.2.map (·.owed) = dues ∧
-        (∀ p ∈ paid.2.2.2, p.spent.due = p.owed.amount.toNat ∧
-          (order.accounts ≠ [] → p.refunded = (-p.owed.amount).toNat)) ∧
-        ∀ account ∉ order.accounts, paid.1.books.holdings.cash account = h.books.holdings.cash account
-  | [], h => ⟨Moved.refl h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp [payTaxesFrom], fun _ _ => rfl⟩
-  | d :: rest, h => by
-    obtain ⟨moved₁, unpaid, facts₁, heirs₁, holding₁⟩ := h.spendFrom_moved order floor sources once d.amount.toNat
-    obtain ⟨records₁, lots₁, register₁, kept₁⟩ := h.spendFrom_books order floor sources once d.amount.toNat
-    obtain ⟨moved₂, records₂, lots₂, holding₂, register₂, facts₂, heirs₂⟩ :=
-      (h.spendFrom order floor sources d.amount.toNat).1.depositIn_moved order (-d.amount).toNat
-    obtain ⟨moved₃, records₃, lots₃, holding₃, register₃, facts₃, heirs₃, owed₃, each₃, kept₃⟩ :=
-      payTaxesFrom_moved order quote floor sources once rest
-        ((h.spendFrom order floor sources d.amount.toNat).1.depositIn order (-d.amount).toNat).1
-    have deposited : ∀ account ∉ order.accounts,
-        ((h.spendFrom order floor sources d.amount.toNat).1.depositIn order (-d.amount).toNat).1.books.holdings.cash account =
-          (h.spendFrom order floor sources d.amount.toNat).1.books.holdings.cash account := by
-      intro account out
-      cases first : order.accounts.head? with
-      | none => simp [Household.depositIn, first, Books.run]
-      | some other =>
-        have : account ≠ other := fun same => out (same ▸ List.mem_of_mem_head? first)
-        simp [Household.depositIn, first, Books.run, Books.step, Books.deposit, Holdings.deposit, this]
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · refine ((moved₁.trans moved₂).trans moved₃).congr ?_ ?_ <;>
-        simp only [payTaxesFrom, List.map_cons, List.sum_cons] <;> omega
-    · simp only [payTaxesFrom]; rw [records₃, records₂, records₁]
-    · simp only [payTaxesFrom]; rw [lots₃, lots₂, lots₁]
-    · simp only [payTaxesFrom]; rw [holding₃, holding₂, holding₁]
-    · simp only [payTaxesFrom]; rw [register₃, register₂, register₁]
-    · simp only [payTaxesFrom]; rw [facts₃, facts₂, facts₁]
-    · simp only [payTaxesFrom]; rw [heirs₃, heirs₂, heirs₁]
-    · simp only [payTaxesFrom, List.map_cons, owed₃]
-    · intro p mem
-      simp only [payTaxesFrom, List.mem_cons] at mem
-      rcases mem with rfl | mem
-      · refine ⟨by simp only [Spent.due]; omega, fun named => ?_⟩
-        obtain ⟨first, others, is⟩ := List.exists_cons_of_ne_nil named
-        simp [Household.depositIn, is, Books.Op.deposited]
-      · exact each₃ p mem
-    · intro account out
-      simp only [payTaxesFrom]
-      rw [kept₃ account out, deposited account out, kept₁ account out]
-
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- Paying tax from the income first pays nothing in to anyone. -/
-theorem payTaxesFrom_paidIn (order : FundingOrder Account) (quote : Date → Security → ℕ) (floor : Account → ℕ)
-    (sources : List Account) :
-    ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
-      ((h.payTaxesFrom order quote floor sources dues).2.2.1.map Payment.paidIn).sum = 0
-  | [], h => rfl
-  | d :: rest, h => by
-    simp only [payTaxesFrom, List.map_append, List.sum_append, drawn_paidIn, payTaxesFrom_paidIn order quote floor sources rest, Nat.add_zero]
+and changes no record, no share, no holding, the register, facts and heirs. What was paid and left
+unpaid add up to what was owed, and a refund is deposited whole if the order names an account. -/
+theorem payTax_moved (order : FundingOrder Account) (floor : Account → ℕ) (sources : List Account)
+    (once : sources.Nodup) (net : ℤ) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) :
+    let paid := h.payTax order floor sources net
+    Moved h paid.1 paid.2.1 paid.2.2.2 paid.2.2.1.paid ∧
+      paid.1.books.records = h.books.records ∧ paid.1.books.holdings.lots = h.books.holdings.lots ∧
+      paid.1.books.holdings.holding = h.books.holdings.holding ∧ paid.1.register = h.register ∧
+      paid.1.facts = h.facts ∧ paid.1.heirs = h.heirs ∧ paid.2.2.1.due = net.toNat ∧
+      (order.accounts ≠ [] → paid.2.2.2 = (-net).toNat) ∧
+      ∀ account ∉ order.accounts, paid.1.books.holdings.cash account = h.books.holdings.cash account := by
+  obtain ⟨moved₁, unpaid, facts₁, heirs₁, holding₁⟩ := h.spendFrom_moved order floor sources once net.toNat
+  obtain ⟨records₁, lots₁, register₁, kept₁⟩ := h.spendFrom_books order floor sources once net.toNat
+  obtain ⟨moved₂, records₂, lots₂, holding₂, register₂, facts₂, heirs₂⟩ :=
+    (h.spendFrom order floor sources net.toNat).1.depositIn_moved order (-net).toNat
+  have deposited : ∀ account ∉ order.accounts,
+      ((h.spendFrom order floor sources net.toNat).1.depositIn order (-net).toNat).1.books.holdings.cash account =
+        (h.spendFrom order floor sources net.toNat).1.books.holdings.cash account := by
+    intro account out
+    cases first : order.accounts.head? with
+    | none => simp [Household.depositIn, first, Books.run]
+    | some other =>
+      have : account ≠ other := fun same => out (same ▸ List.mem_of_mem_head? first)
+      simp [Household.depositIn, first, Books.run, Books.step, Books.deposit, Holdings.deposit, this]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun named => ?_, fun account out => ?_⟩
+  · refine (moved₁.trans moved₂).congr ?_ ?_ <;> simp only [payTax] <;> omega
+  · simp only [payTax]; rw [records₂, records₁]
+  · simp only [payTax]; rw [lots₂, lots₁]
+  · simp only [payTax]; rw [holding₂, holding₁]
+  · simp only [payTax]; rw [register₂, register₁]
+  · simp only [payTax]; rw [facts₂, facts₁]
+  · simp only [payTax]; rw [heirs₂, heirs₁]
+  · simp only [payTax, Spent.due]; omega
+  · obtain ⟨first, others, is⟩ := List.exists_cons_of_ne_nil named
+    simp [payTax, Household.depositIn, is, Books.Op.deposited]
+  · simp only [payTax]
+    rw [deposited account out, kept₁ account out]
 
 omit [FinEnum Person] [FinEnum Account] in
 /-- Settling moves the books by its matches, which bring nothing in. Facts,

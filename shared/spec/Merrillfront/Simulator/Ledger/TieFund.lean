@@ -166,43 +166,19 @@ theorem spendCash_le {α : Type} [DecidableEq α] (X : α) (fl : ℕ) (ord : Lis
   · simp [Function.update_of_ne hj]
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- **Paying the dues one after another is paying their sum.** When no due is a refund and only `X` holds
-anything above its floor, the cash after paying the dues is the spending of their total, and what is left
-unpaid adds up to what is left unpaid of the total. -/
-theorem payTaxesFrom_greedy (order : FundingOrder Account) (quote : Date → Security → ℕ)
-    (floor : Account → ℕ) (sources : List Account) (once : sources.Nodup)
-    (X : Account) (hXo : X ∈ order.accounts) (hXs : X ∈ sources) :
-    ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
-      (∀ d ∈ dues, 0 ≤ d.amount) → (∀ j, j ≠ X → h.books.holdings.cash j - floor j = 0) →
-      let paid := h.payTaxesFrom order quote floor sources dues
-      paid.1.books.holdings.cash =
-          (spendCash X (floor X) order.accounts h.books.holdings.cash (dues.map (·.amount.toNat)).sum).1 ∧
-        (paid.2.2.2.map (·.spent.unpaid)).sum =
-          (spendCash X (floor X) order.accounts h.books.holdings.cash (dues.map (·.amount.toNat)).sum).2
-  | [], h, _, _ => by
-    simp [Household.payTaxesFrom, spendCash, greedyCash_zero]
-  | d :: rest, h, nonneg, zero => by
-    have dnn := nonneg d List.mem_cons_self
-    have hneg : (-d.amount).toNat = 0 := by omega
-    obtain ⟨cash, unpaid⟩ := spendFrom_greedy h order floor sources once X hXo hXs zero d.amount.toNat
-    have dep : ((h.spendFrom order floor sources d.amount.toNat).1.depositIn order (-d.amount).toNat).1.books.holdings.cash =
-        (h.spendFrom order floor sources d.amount.toNat).1.books.holdings.cash := by
-      rw [hneg]; exact depositIn_zero_cash _ order
-    obtain ⟨cash₂, unpaid₂⟩ := payTaxesFrom_greedy order quote floor sources once X hXo hXs rest
-      ((h.spendFrom order floor sources d.amount.toNat).1.depositIn order (-d.amount).toNat).1
-      (fun e mem => nonneg e (List.mem_cons_of_mem _ mem))
-      (fun j ne => by
-        rw [dep, cash]
-        have := spendCash_le X (floor X) order.accounts h.books.holdings.cash d.amount.toNat j
-        have := zero j ne
-        omega)
-    obtain ⟨sq1, sq2⟩ := spendCash_seq X (floor X) order.accounts order.once h.books.holdings.cash d.amount.toNat
-      (rest.map (·.amount.toNat)).sum
-    simp only [List.map_cons, List.sum_cons]
-    refine ⟨?_, ?_⟩
-    · simp only [Household.payTaxesFrom]
-      rw [cash₂, dep, cash, sq1]
-    · simp only [Household.payTaxesFrom, List.map_cons, List.sum_cons]
-      rw [unpaid₂, dep, cash, unpaid, ← sq2]
+/-- **Paying a tax owed is spending it.** When only `X` holds anything above its floor, the cash after
+paying a tax owed is the spending of it, and what is left unpaid is what the spending leaves unpaid. -/
+theorem payTax_greedy (order : FundingOrder Account) (floor : Account → ℕ) (sources : List Account)
+    (once : sources.Nodup) (X : Account) (hXo : X ∈ order.accounts) (hXs : X ∈ sources)
+    (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (net : ℤ) (nonneg : 0 ≤ net)
+    (zero : ∀ j, j ≠ X → h.books.holdings.cash j - floor j = 0) :
+    let paid := h.payTax order floor sources net
+    paid.1.books.holdings.cash = (spendCash X (floor X) order.accounts h.books.holdings.cash net.toNat).1 ∧
+      paid.2.2.1.unpaid = (spendCash X (floor X) order.accounts h.books.holdings.cash net.toNat).2 := by
+  have hneg : (-net).toNat = 0 := by omega
+  obtain ⟨cash, unpaid⟩ := spendFrom_greedy h order floor sources once X hXo hXs zero net.toNat
+  refine ⟨?_, unpaid⟩
+  simp only [Household.payTax]
+  rw [hneg, depositIn_zero_cash, cash]
 
 end Merrillfront.Household

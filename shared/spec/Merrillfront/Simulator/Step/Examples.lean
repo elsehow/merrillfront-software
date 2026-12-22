@@ -380,8 +380,8 @@ assessed for 2025, so 2026's instalments, Canada's on December 15 and the
 US's on January 15, are nil, and nothing is paid in November, December or
 January. -/
 example : (report 0).taxes = [] ∧
-    (report 1).taxes = [⟨⟨.canada, 2026, Date.mk 2026 12 15, false, 0⟩, ⟨0, 0⟩, 0⟩] ∧
-    (report 2).taxes = [⟨⟨.us, 2026, Date.mk 2027 1 15, false, 0⟩, ⟨0, 0⟩, 0⟩] ∧
+    (report 1).taxes = [⟨.canada, 2026, Date.mk 2026 12 15, false, 0⟩] ∧ (report 1).tax = ⟨0, 0⟩ ∧
+    (report 2).taxes = [⟨.us, 2026, Date.mk 2027 1 15, false, 0⟩] ∧ (report 2).tax = ⟨0, 0⟩ ∧
     (now 4).assessed .us 2026 = some ⟨0, 0, 0⟩ ∧ (now 4).assessed .canada 2026 = some ⟨0, 0, 0⟩ ∧
     Laws.assessing (Date.mk 2027 2 1).toMonth (law 2026) = true ∧
     Laws.assessing (Date.mk 2027 1 1).toMonth (law 2026) = false ∧ Laws.assessing december (law 2025) = false := by
