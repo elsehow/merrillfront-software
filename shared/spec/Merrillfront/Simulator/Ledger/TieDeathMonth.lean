@@ -357,11 +357,12 @@ structure DeathIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] 
 
 /-- **A month with a death of the ledger against the specification's `step`.** From a state that stands
 for a household whose register is clear, cash and taxable lots, whose bill is what the household carries unpaid
-(`CorrAll` with no fresh dues), an empty order (`idle`) and month inputs that correspond at the state
-the book's `trade` leaves (`DeathIn`): the book's `trade`, the driver's settlement and close return in
-turn, the `trade` changing only the shell's record and the close running the death; the state after
-stands for the household `step` gives, cash and taxable lots, whose bill is again what it carries unpaid;
-that household's register is still clear; the payment's essentials and flexible spending are what `step` reports of
+(`CorrAll` with no fresh dues) and whose tax owing stands for the household's tax (`TieDues.DuesCorr`), an
+empty order (`idle`) and month inputs that correspond at the state the book's `trade` leaves (`DeathIn`):
+the book's `trade`, the driver's settlement and close return in turn, the `trade` changing only the
+shell's record and the close running the death; the state after stands for the household `step` gives,
+cash and taxable lots, whose bill is again what it carries unpaid, and its tax owing for that household's
+tax in the next month; that household's register is still clear; the payment's essentials and flexible spending are what `step` reports of
 each, `step` charges no fee and nothing extra is paid. Whether or not the income covers the payment.
 
 Facts about the law (`nodeem`, `nostep`, `counts`): the US deems no sale at a death, Canada steps nothing
@@ -381,7 +382,7 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
     (da : DeathArgs) (ev : books.ledger.Death) (e : LifeEvent P Status) (dead : Fin 2)
     {ow : books.ledger.Owing} (corr : CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s h [] ow)
-    (settled : ow.before.assessed = true → ∀ k : Fin 2, ow.before.settled.val[k.val]! = true)
+    (dc : TieDues.DuesCorr R.country month h ow)
     (clear : TieBasket.Clear identical h.register) (idle : C.order s m lv target sp = none)
     (hin : DeathIn I Rl pool AI C { s with shell := C.afterOrder s } m lv closing sp mk person year R plans
       month law before h a o u0 c0 u1 c1 f0 f1 fx pa da ev e dead)
@@ -398,12 +399,14 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
         (C.receipt s4 (C.report s2 paid)) = Result.ok (C.receipt s4 (C.report s2 paid), s') ∧
       CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s'
         (Merrillfront.step plans identical assess month law before h a o).1 [] ow ∧
+      TieDues.DuesCorr R.country (month + 1) (Merrillfront.step plans identical assess month law before h a o).1 ow ∧
       TieBasket.Clear identical (Merrillfront.step plans identical assess month law before h a o).1.register ∧
       paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
       paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
       (Merrillfront.step plans identical assess month law before h a o).2.fee = 0 ∧
       paid.extra.val = 0 := by
   have e0 : freshDues month law before h o = [] := hin.no_fresh_dues _ _
+  have settled := dc.still hin.away
   have hinc := hin.income
   rw [e0] at hinc
   have hgrow := hin.growth
@@ -492,8 +495,22 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     [] (hin.no_fresh_dues _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee hin.no_contributions
     hin.no_withdrawals hin.ordered hin.pays_early hin.payouts_late
   have fee := step_quiet_fee plans identical assess month law before h a o hin.no_fee
+  -- the tax owing, for the next month
+  have dc' : TieDues.DuesCorr R.country (month + 1) (Merrillfront.step plans identical assess month law before h a o).1
+      ow := by
+    refine TieDues.step_next plans identical assess month law before h a o dc hin.away hin.not_assessing
+      hin.no_fresh_dues fun k => ?_
+    have hw : (Merrillfront.step plans identical assess month law before h a o).1.withheld =
+        h.withheld ++ o.pays.flatMap Pay.withholdings := by
+      rw [records.2.2]
+      exact (quiet_withheld h o.pays o.payouts (h.funding plans a.funding) a.refundTo o.quote []
+        (h.plan.essentials month) a.flexible (a.day month) (min a.charity a.flexible) h.carried h.assessed).1
+    have k := (step_taxKept plans identical assess month law before h a o).2
+    rw [hw] at k
+    rw [← List.append_cancel_left k]
+    exact toward_none _ _ _ _ hin.dated (TieFallDue.year_ne hin.year_one)
   refine ⟨s2, s4, { s5 with shell := C.afterDeath s4 }, paid,
-    trade_skipped I Lots.inheritingBI AI C s m lv target sp idle, hs, hclose, ⟨?_, ?_⟩, ?_,
+    trade_skipped I Lots.inheritingBI AI C s m lv target sp idle, hs, hclose, ⟨?_, ?_⟩, dc', ?_,
     hess.trans ess.symm, hflex.trans flex.symm, fee, hext⟩
   · -- the cash side
     obtain ⟨hg, hpay, hann, hpo, how⟩ := deathPhase_keeps hs5

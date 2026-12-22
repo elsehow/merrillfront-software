@@ -216,11 +216,11 @@ to choose the next caller to check.
     to the specification's step
     ([`TieAny.lean`](Merrillfront/Simulator/Ledger/TieAny.lean)) only in
     months with no assessment and no close, and with tax due only in a
-    month with no order and no death: under the encoded laws such a month
-    can be any but February and December, the others May, July, August,
-    October and November, and none a run's last month. A whole run is not
-    tied yet: February's assessment, the December close, tax due in a month
-    with an order or a death, and the last month remain. Floating point
+    month with no death: under the encoded laws such a month can be any
+    but February and December, one with a death May, July, August, October
+    or November, and none a run's last month. A whole year is not tied yet:
+    February's assessment, the December close, tax due in a month with a
+    death, and the last month remain. Floating point
     remains in the market figures and their conversion, the rebalance band and
     the real-dollar views callers read.
     The ledger has fractional share units where the spec has whole shares,
