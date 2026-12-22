@@ -11,14 +11,14 @@ household files, reports, credentials, original Git/task history or private stud
 outputs. The development execution environment must not have private-system
 access. Synthetic market data does not support financial recommendations.
 
-Run `python3 tools/check.py` for both components. Use the pinned toolchains and
+Run `python3 tools/check.py` before landing. Use the pinned toolchains and
 locks. Keep tests bounded; full-lifetime diagnostics are separate explicit work.
 Do not refresh live portfolio quotes, connect a real broker, or run private
 validation here. Never reuse reserved study futures for tests or tuning.
 
 Keep one shared Rust implementation of accounting, simulation and scoring.
-The broker adapter consumes that implementation. Record unsupported assumptions
-and failed checks honestly. A passing synthetic test is not model validation.
+Broker-specific code and household workflow live outside this repository and
+call its programs. Record unsupported assumptions and failed checks honestly. A passing synthetic test is not model validation.
 
 The owner authorized this private software repository and isolated development
 VM on 2026-10-15. Publish only reviewed software and invented inputs here.
