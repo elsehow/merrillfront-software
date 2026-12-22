@@ -1143,11 +1143,6 @@ month 12. A gain of $400 owes no tax, so the test runs the amounts at 1 and at
 
 ### What each country taxes as it arises
 
-`the_shelters_are_the_specifications_table` in
-[`treatment.rs`](../../../crates/tax/src/treatment.rs) checks each account type
-against the specification's table of wrappers: ordinary accounts are sheltered
-by neither country, a TFSA by Canada alone, a 529 plan and an HSA by the US
-alone, and an RRSP, an IRA, a 401(k) and a governmental 457(b) plan by both.
 The ledger taxes investment payouts in its taxable account only.
 
 ## What is left out, on purpose

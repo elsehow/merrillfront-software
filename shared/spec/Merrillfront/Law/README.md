@@ -2184,9 +2184,11 @@ Run the schedule check from `shared/` with
   they accrue (Art. XVIII(3)(b); Technical Explanation (2007), Article 13),
   read here as the whole account unsheltered by Canada; the Canadian
   exemption of the part of a nonqualified distribution the US would exclude
-  (Art. XVIII(1)), read here as all of it the arrangement's income; the
-  ordering of contributions before earnings (§408A(d)(4)(B)) beyond the
-  investment the US return carries; a Roth IRA at its owner's death, and what
+  (Art. XVIII(1)), read here as all of it the arrangement's income, which
+  overstates Canada's tax; the ordering of contributions before earnings
+  (§408A(d)(4)(B)) beyond the investment the US return carries, which a
+  contribution made in the run does not add to, so a later nonqualified
+  payout of it overstates the US tax too; a Roth IRA at its owner's death, and what
   a beneficiary, a spouse or not, takes of it; and whether it is an excluded
   right or interest at a departure from Canada (s. 128.1(10), (a)(viii) or
   (x)), read here, as every account, by whether Canada shelters it.

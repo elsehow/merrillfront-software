@@ -155,11 +155,22 @@ registered retirement income funds (RRIFs) in Canada" (TE (2007), Article
 Canada, and the US taxes a TFSA as it earns; a 529 plan's and an HSA's are
 not stated. A Roth IRA is a pension (Art. XVIII(3)(b)), a US one: a qualified
 distribution from it is not includible in gross income (§408A(d)(1)) and so is
-exempt in Canada (Art. XVIII(1)), and neither reads it; a nonqualified one is
-read as a US pension's. -/
+exempt in Canada (Art. XVIII(1)), and neither reads it. A nonqualified one is
+read as a US pension's, which **overstates Canada's tax and is not the law**:
+Canada includes all of it as the arrangement's income (`caIncome`), where
+Art. XVIII(1) exempts in Canada what the US would exclude for its own resident,
+its contributions not yet recovered (§408A(d)(4)(B)(i)); that exemption is not
+encoded (`Law/README.md`, "What is left out"). The US excludes up to the
+investment carried in its contract (`US.Plan.roth`, `Carry.investment`): what
+the household gives, less what is recovered; a contribution made in the run
+does not add to it, so a later nonqualified payout of that contribution
+overstates the US tax too. -/
 def Wrapper.pension : Wrapper → Option Bool
   | .rrsp => some false
-  | .ira | .elective | .governmental | .rothIra _ _ false => some true
+  | .ira | .elective | .governmental => some true
+  /- Nonqualified: overstates both countries' tax where the investment carried is short, and
+  Canada's always (Art. XVIII(1) not encoded); see above. -/
+  | .rothIra _ _ false => some true
   | _ => none
 
 /-- **What pays a withdrawal from a pension**, for §72, from the account's
