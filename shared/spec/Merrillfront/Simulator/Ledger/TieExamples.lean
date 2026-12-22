@@ -46,7 +46,8 @@ What the examples do not show, each a choice made to keep them small:
   which are empty;
 * February starts from a built state (`febState`), not one a run reached: no worked run yet chains
   December, January and February from an opening, the examples' shell keeping one calendar month;
-* the taxable account holds no shares, and the growth pays no interest and no payout;
+* the taxable account holds no shares (`TieGainExamples` opens one that holds a lot, from which a run
+  ties), and the growth pays no interest and no payout;
 * the order trades only in the RRSP, with no fee and no charge (a sheltered trade is charged nothing,
   `ShelterGiven.free`), so its taxable sales, purchases and fee are none.
 -/
@@ -173,7 +174,7 @@ theorem purchase_pool (day : U64) (s : Fin 2) : ((lotsAt day).sleeves s).index.p
   obtain ⟨o, ho, post⟩ := Journal.ok_of_spec (open_spec 1#usize 0#usize units)
   rw [open_eq] at ho
   obtain rfl := Result.ok_injective ho
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, e, -⟩ := post raw count index rfl
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, e, -⟩ := post raw count index rfl
   simp [lotsAt, e]
 
 end Open

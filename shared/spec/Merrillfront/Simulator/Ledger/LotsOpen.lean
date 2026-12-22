@@ -189,9 +189,9 @@ theorem open_cache (pools : Usize) :
 /-- **`open`, the constructor of a sleeve's opening state.** What it returns (the shard, the number of
 shards and the index) is what the opening needs: the shard stands for books `b` with no lot and no
 record, its three holdings titled by the units given; the index has a zero cache entry for each of
-the `pools` pools, which that many shards cover, no lot, zero totals and the purchase pool asked for,
-one of its pools; and (the point) the index and any shards that are the shard copied the returned
-number of times are in the invariant, for the books `b` in every shard. It refuses a purchase pool
+the `pools` pools, which that many shards cover, no lot, nothing received, zero totals and the purchase
+pool asked for, one of its pools; and (the point) the index and any shards that are the shard copied
+the returned number of times are in the invariant, for the books `b` in every shard. It refuses a purchase pool
 that is not one of the pools and units that are not weights. -/
 theorem open_spec (pools purchase_pool : Usize) (units : Array (Array U64 2#usize) 3#usize) :
     books.lots.open pools purchase_pool units ⦃ out => ∀ raw k index, out = some (raw, k, index) →
@@ -199,7 +199,7 @@ theorem open_spec (pools purchase_pool : Usize) (units : Array (Array U64 2#usiz
         ShardOk raw b ∧ (∀ a, b.holdings.lots a = []) ∧ b.records = (fun _ _ => Record.empty) ∧
         (∀ a : Acct, a.val < 3 → (b.holdings.holding a).ownership.owners = titleOf (units.val[a.val]!)) ∧
         index.pools.val.length = pools.val ∧ pools.val ≤ 8 * k.val ∧ index.lots.val = [] ∧
-        (∀ p o, p < index.pools.val.length → o < 2 →
+        index.received.val = 0 ∧ (∀ p o, p < index.pools.val.length → o < 2 →
           (index.pools.val[p]!.val[o]!).1.val = 0 ∧ (index.pools.val[p]!.val[o]!).2.val = 0) ∧
         (∀ o, o < 2 → (index.totals.val[o]!).1.val = 0 ∧ (index.totals.val[o]!).2.val = 0) ∧
         index.purchase_pool = purchase_pool ∧ purchase_pool.val < pools.val ∧
@@ -278,7 +278,7 @@ theorem open_spec (pools purchase_pool : Usize) (units : Array (Array U64 2#usiz
     intro o two
     obtain rfl | rfl : o = 0 ∨ o = 1 := by omega
     all_goals simp [Array.repeat]
-  refine ⟨b3, shardOk, noBlock, st3.empty, fun a lt => ?_, by simp [hcache], covers, rfl,
+  refine ⟨b3, shardOk, noBlock, st3.empty, fun a lt => ?_, by simp [hcache], covers, rfl, rfl,
     by simpa [hcache] using zeroCache, zeroTotals, rfl, below, fun shards copies =>
       opening_state _ shards shard3 b3 shardOk noBlock count.val copies (by simpa [hcache] using covers) rfl
         (by simpa [hcache] using zeroCache) zeroTotals (by simpa [hcache] using below)⟩
@@ -646,7 +646,7 @@ theorem opening_reads (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (lots0 : In
     obtain ⟨out, hout, post⟩ := spec_ok_val (open_spec pools purchase units)
     rw [built] at hout
     obtain rfl := Result.ok_injective hout
-    obtain ⟨b, -, hemp, hrec, htit, -, -, -, -, -, -, -, linv⟩ := post raw k _ rfl
+    obtain ⟨b, -, hemp, hrec, htit, -, -, -, -, -, -, -, -, linv⟩ := post raw k _ rfl
     exact ⟨b, linv _ copies, hemp, hrec, htit⟩
   choose bsh linv hemp hrec hown using each
   have st : lots0.Stand (fun s _ => bsh s) := fun s => linv s
