@@ -649,6 +649,65 @@ theorem basketOf_shape [FinEnum J] (h : Household J P (Fin N) Sec W Status Item 
     cases e2
     exact ⟨_, _, rfl⟩
 
+/-- **A history of sales on a register with no acquisitions leaves none**, and each loss it leaves is one
+the register held or of the security of a block the sales sell from, as the books before read it. -/
+theorem sells_losses [FinEnum J] {year : TaxYear} (law : Laws J P W Status Rates year)
+    (told : J → Matching (Books.Holder P (Fin N) Sec) Sec) (date : Date) (ex : J → ℕ → ℕ) :
+    ∀ (ps : List (Sell (Fin N) × ℕ)) (b b' : Books J P (Fin N) Sec W)
+      (r r' : Books.Register J P (Fin N) Sec W) (ops : List (Books.Op J P (Fin N) Sec)),
+      (∀ j, r.acquisitions j = []) →
+      Books.runTrades law told (ps.map fun p => (date, Books.Trade.sell p.1.account p.1.slot p.1.shares p.2 ex))
+        b r = some (b', r', ops) →
+      (∀ j, r'.acquisitions j = []) ∧
+        ∀ j, ∀ l ∈ r'.losses j, l ∈ r.losses j ∨
+          ∃ p ∈ ps, Execute.blockSec b p.1.account p.1.slot = some l.security
+  | [], b, b', r, r', ops, noAcq, ran => by
+    simp only [List.map_nil, Books.runTrades, Option.some.injEq, Prod.mk.injEq] at ran
+    obtain ⟨-, rfl, -⟩ := ran
+    exact ⟨noAcq, fun j l mem => Or.inl mem⟩
+  | p :: rest, b, b', r, r', ops, noAcq, ran => by
+    have clear : TieBasket.Clear (fun j => (told j).identical) r := fun j l _ a amem => by
+      rw [noAcq j] at amem; cases amem
+    simp only [List.map_cons, Books.runTrades, Books.trade, clear.settleAll, Option.bind_some,
+      Books.make, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.exists, Prod.mk.injEq] at ran
+    obtain ⟨b1, r1, o1, ⟨b2, r2, o2, ⟨held, hheld, b3, k3, hsell, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩,
+      b4, r4, o4, later, rfl, rfl, rfl⟩ := ran
+    obtain ⟨acq', loss'⟩ := sells_losses law told date ex rest _ _ _ _ _ (by exact noAcq) later
+    refine ⟨acq', fun j l mem => ?_⟩
+    rcases loss' j l mem with m | ⟨q, hq, hb⟩
+    · rcases List.mem_append.mp m with m | m
+      · exact Or.inl m
+      · right
+        refine ⟨p, List.mem_cons_self, ?_⟩
+        simp only [Books.lossesOf, List.mem_filterMap] at m
+        obtain ⟨_, _, e⟩ := m
+        split at e
+        · cases e
+          simp [Execute.blockSec, hheld]
+        · cases e
+    · exact Or.inr ⟨q, List.mem_cons_of_mem _ hq, TieExecute.sell_blockSec hsell _ _ _ hb⟩
+
+/-- **What a basket's sales leave to match, on an empty register**: no acquisition, and only losses of
+the securities of the blocks they sell from, as the books before read them. -/
+theorem trade_sells_losses [FinEnum J] (h : Household J P (Fin N) Sec W Status Item Carry) {year : TaxYear}
+    (law : Laws J P W Status Rates year) (identical : J → Sec → Sec → Bool) (date : Date) (price : Sec → ℕ)
+    (exchange : Date → J → ℕ → ℕ) (sells : List (Sell (Fin N))) (charge : Fin N → Sec → ℕ)
+    (sold : Household J P (Fin N) Sec W Status Item Carry) (sales : List (Books.Op J P (Fin N) Sec))
+    (ok : ({ h with register := Books.Register.empty } : Household J P (Fin N) Sec W Status Item Carry).trade
+      law identical date price exchange sells charge [] = some (sold, sales)) :
+    (∀ j, sold.register.acquisitions j = []) ∧
+      ∀ j, ∀ l ∈ sold.register.losses j, ∃ x ∈ sells, Execute.blockSec h.books x.account x.slot = some l.security := by
+  unfold Household.trade at ok
+  simp only [List.any_nil, Bool.false_eq_true, ↓reduceIte] at ok
+  obtain ⟨⟨b', r', ops⟩, ran, e⟩ := Option.map_eq_some_iff.mp ok
+  cases e
+  simp only [Household.priced, List.map_nil, List.append_nil, List.map_map, Function.comp_def] at ran
+  obtain ⟨acq, loss⟩ := sells_losses law _ date (exchange date) _ _ _ _ _ _ (fun _ => rfl) ran
+  refine ⟨acq, fun j l mem => ?_⟩
+  rcases loss j l mem with m | ⟨p, hp, hb⟩
+  · cases m
+  · exact ⟨p.1, (List.of_mem_zip hp).1, hb⟩
+
 /-- **The rest of a month whose order is carried out, of the ledger against the specification's `step`.**
 From a household `h` whose basket leaves `hb` (accepted, or refused and leaving `h`), with the books and
 the register of the household changed only, and the register clear; a state `sB` that stands for `hb`
