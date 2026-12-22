@@ -1086,10 +1086,6 @@ Two more are the shell's, not the tie's:
 Still owed:
 
 * a worked run that chains December, January and February from an opening;
-* a worked trading month whose order sells and buys in the taxable
-  account (a trading month takes of its order only that its every part
-  fits, `Execute.OrderReturns`, which the real lots give from the order's
-  own amounts, `real_order_returns`);
 * an opening in January or February;
 * a month with a life event other than one death, or with two.
 

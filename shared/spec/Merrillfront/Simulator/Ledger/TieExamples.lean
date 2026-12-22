@@ -47,9 +47,10 @@ What the examples do not show, each a choice made to keep them small:
 * February starts from a built state (`febState`), not one a run reached: no worked run yet chains
   December, January and February from an opening, the examples' shell keeping one calendar month;
 * the taxable account holds no shares (`TieGainExamples` opens one that holds a lot, from which a run
-  ties), and the growth pays no interest and no payout;
-* the order trades only in the RRSP, with no fee and no charge (a sheltered trade is charged nothing,
-  `ShelterGiven.free`), so its taxable sales, purchases and fee are none.
+  ties, and `TieGainJuly` sells half of it), and the growth pays no interest and no payout;
+* July's order trades only in the RRSP, with no fee and no charge (a sheltered trade is charged nothing,
+  `ShelterGiven.free`), so its taxable sales, purchases and fee are none; `TieGainJuly`'s sells and buys
+  in the taxable account, with a fee and charges, at a gain, so its gate is told of no loss sale.
 -/
 
 @[expose] public section

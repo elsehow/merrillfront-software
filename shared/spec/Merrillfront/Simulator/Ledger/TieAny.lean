@@ -56,9 +56,10 @@ nothing of it.
 **The worked months** (`TieExamples`) show these hypotheses satisfied: a quiet May, a July that trades
 and a December that closes the year, each from an opening (`may_ran`, `july_ran`, `dec_ran`), and a
 February that assesses the year before, with a balance left to pay, from a state built to satisfy `Inv`
-(`feb_ran`, through `month`). No worked run yet chains December, January and February from an opening:
-that example is still owed; it is not a gap in the theorem, which reaches February from any state
-satisfying `Inv`.
+(`feb_ran`, through `month`); from an opening whose taxable account holds a lot, a July sells half of it
+at a gain and buys in the taxable account, on the real lots (`TieGainJuly`, `g_ran`). No worked run
+yet chains December, January and February from an opening: that example is still owed; it is not a gap
+in the theorem, which reaches February from any state satisfying `Inv`.
 
 **What the tie assumes of the simulator.** Each is how the specification reads the simulator's month, an
 input or a reading of it, not a fact the ledger proves:
@@ -117,7 +118,6 @@ proved from them (`TieTradeMonth.gate_of_checks`).
 
 **What is still owed.**
 * a worked run that chains December, January and February from an opening (above);
-* a worked trading month whose order sells and buys in the taxable account;
 * an opening in January or February (`TieDues.OpeningIn.late`), whose year before the ledger is not told;
 * a month with a life event other than one death, or with two.
 
