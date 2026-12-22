@@ -184,12 +184,14 @@ pub struct Position {
 }
 
 /// A country's tax of the year before less what was withheld toward it
-/// (`Closing.left`), refused unless it, and it less what was `paid` toward
-/// it, fit `i64`, and the base `next` makes fits `i64`.
+/// (`Closing.left`), refused unless the tax is above the least `i64`, as a
+/// close's is, it less what was withheld, and that less what was `paid`
+/// toward it, fit `i64`, and the base `next` makes fits `i64`.
 fn opening_left(tax: i64, withheld: u64, paid: u64, next: u64) -> Result<i64, Fault> {
     let left = tax as i128 - withheld as i128;
     let balance = left - paid as i128;
-    if left < i64::MIN as i128
+    if tax == i64::MIN
+        || left < i64::MIN as i128
         || left > i64::MAX as i128
         || balance < i64::MIN as i128
         || balance > i64::MAX as i128

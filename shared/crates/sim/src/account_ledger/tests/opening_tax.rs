@@ -48,13 +48,13 @@ fn an_april_opening_pays_one_countrys_balance_and_receives_the_others_refund() {
         tax: [3_000 * 100, 500 * 100],
         withheld: [1_000 * 100, 900 * 100],
         paid: [500 * 100, 0],
-        next: [2_000 * 100, 800 * 100],
+        next: [1_900 * 100, 800 * 100],
         ..nothing()
     };
     let mut l = opened(4, position).unwrap();
     let before = l.state.owing.before;
     assert!(before.assessed && before.settled == [false; 2]);
-    assert_eq!(l.state.owing.this.base, [2_000 * 100, 800 * 100]);
+    assert_eq!(l.state.owing.this.base, [1_900 * 100, 800 * 100]);
     // The balances are pending from the opening.
     assert!((l.pending() - 1_100.).abs() < 1e-9);
     let opening_cash = cash(&l);
@@ -143,12 +143,27 @@ fn what_was_paid_toward_the_opening_year_counts_toward_its_instalments() {
 fn the_opening_refuses_a_position_the_ledger_cannot_hold() {
     let refused = |month: u32, position: TaxPosition| opened(month, position).is_err();
     assert!(!refused(1, nothing()));
-    // The year before's tax less its withholding does not fit.
+    // A tax no close can make: the least `i64`.
     assert!(refused(
         6,
         TaxPosition {
             tax: [i64::MIN, 0],
-            withheld: [1, 0],
+            ..nothing()
+        }
+    ));
+    assert!(!refused(
+        6,
+        TaxPosition {
+            tax: [i64::MIN + 1, 0],
+            ..nothing()
+        }
+    ));
+    // The year before's tax less its withholding does not fit.
+    assert!(refused(
+        6,
+        TaxPosition {
+            tax: [i64::MIN + 1, 0],
+            withheld: [2, 0],
             ..nothing()
         }
     ));
@@ -156,8 +171,8 @@ fn the_opening_refuses_a_position_the_ledger_cannot_hold() {
     assert!(refused(
         6,
         TaxPosition {
-            tax: [0, i64::MIN],
-            paid: [0, 1],
+            tax: [0, i64::MIN + 1],
+            paid: [0, 2],
             ..nothing()
         }
     ));

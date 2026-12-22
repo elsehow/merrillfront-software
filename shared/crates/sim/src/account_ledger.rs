@@ -334,8 +334,10 @@ pub struct TaxPosition {
     /// instalment toward the year before.
     pub base: [u64; 2],
     /// What was already paid toward the opening year on account of its
-    /// instalments, any overpayment of the year before applied to them
-    /// included; nothing in a January opening.
+    /// instalments; nothing in a January opening. After April it includes
+    /// any overpayment of the year before applied to them. Through April
+    /// the year before's overpayment is still to come and is refunded in
+    /// April, so it is not stated here.
     pub paid_this_year: [u64; 2],
     /// Each filer's Canadian net tax owing for the year before (s. 156.1(1)),
     /// in filer order, which the opening year's close reads for the next
