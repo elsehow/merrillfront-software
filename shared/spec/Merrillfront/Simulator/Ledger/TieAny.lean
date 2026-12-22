@@ -68,6 +68,14 @@ action's `withdrawals` (`TieDrawMonth.drawOf`), not a transfer. What it leaves o
 cash between the household's own accounts, a top-up of one account from another or a direct rollover
 between plans, which the ledger does not do.
 
+**What the opening takes of the household's holdings.** `opening_tied` starts from a household that
+opens with blocks in its sheltered accounts as well as lots in its taxable one (`TieOpen.LotsOpeningIn`:
+the books are the opening's operations, the taxable lots' and then the sheltered blocks', `xs`): each
+sheltered block is in an account other than the taxable one that no country pools, and the ledger holds
+of each sheltered account, of each sleeve, as many units as its blocks of the sleeve's security hold
+shares (`TieOpen.OpeningIn.units`). The sheltered blocks leave the taxable lots' reading as it was
+(`TieOpen.shelter_run`).
+
 What `month` and `last` take of the ledger once for the run: the lots keep their contract for a listed
 order (`hj`, which `Lots.inheritingListedJournal` gives for the real lots).
 -/
@@ -907,11 +915,12 @@ theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum 
     (s : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry) (lots0 : Lots.Inheriting)
     (units : Array (Array U64 2#usize) 3#usize) (os : List Lots.OpenLot) (title : ℕ → Ownership P)
+    (xs : List (Lots.ShelterLot J Sec N))
     (now : Month) (opening : TieOpen.OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) now.taxYear s h)
-    (lin : TieOpen.LotsOpeningIn Rl pool lots0 units os title s h) (tax : TieDues.OpeningIn now h)
+    (lin : TieOpen.LotsOpeningIn Rl pool lots0 units os title xs s h) (tax : TieDues.OpeningIn now h)
     (n : ℕ) :
     Tied I Rl pool AI C person R plans identical assess n now s h := by
-  obtain ⟨corr, cov⟩ := TieOpen.opening_corrAll Rl pool now.taxYear s h lots0 units os title opening lin person R
+  obtain ⟨corr, cov⟩ := TieOpen.opening_corrAll Rl pool now.taxYear s h lots0 units os title xs opening lin person R
   have dc := TieDues.opening R.country tax
   rw [← opening.no_owing] at dc
   exact tied I Rl pool AI C person R plans identical assess hj n now s h

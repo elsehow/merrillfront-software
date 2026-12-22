@@ -573,6 +573,15 @@ theorem open_all (R : Reading J P Sec N) (base : Fin N → Holding P) (title : �
 
 end All
 
+/-- A block a sheltered account opens with: `shares` of `security`, acquired on `acquired`, at
+`cost j` in each country `j`. -/
+structure ShelterLot (J Sec : Type) (N : ℕ) where
+  account : Fin N
+  security : Sec
+  acquired : Date
+  shares : ℕ
+  cost : J → ℕ
+
 section Opening
 
 variable {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
@@ -586,16 +595,27 @@ structure ShellOpening (lots0 : Inheriting) (s : Fin 2) (units : Array (Array U6
     books.lots.open pools purchase units = Result.ok (some (raw, k, (lots0.sleeves s).index)) ∧
     (lots0.sleeves s).shards.val = List.replicate k.val raw
 
-/-- **The specification's operations of the opening**: the opening lots' (`openOps`), then the taxable
-account retitled to `title 2`, the owners of the purchase holding named by the persons. -/
-def openingOps (R : Reading J P Sec N) (base : Fin N → Holding P) (title : ℕ → Ownership P)
+/-- **The specification's operations of the taxable lots' opening**: the opening lots' (`openOps`), then
+the taxable account retitled to `title 2`, the owners of the purchase holding named by the persons. -/
+def taxableOps (R : Reading J P Sec N) (base : Fin N → Holding P) (title : ℕ → Ownership P)
     (os : List OpenLot) : List (Books.Op J P (Fin N) Sec) :=
   openOps R base title os ++ [Books.Op.retitle (Function.update base R.taxable (Holding.inCommon (title 2)))]
 
+/-- The acquisitions of the sheltered blocks `xs`, each for nothing: the cash a sheltered account opens
+with is its own. -/
+def shelterOps (xs : List (ShelterLot J Sec N)) : List (Books.Op J P (Fin N) Sec) :=
+  xs.map fun x => .acquire x.account x.security x.acquired x.shares 0 x.cost
+
+/-- **The specification's operations of the opening**: the taxable lots' (`taxableOps`), then the
+sheltered accounts' blocks `xs` (`shelterOps`). -/
+def openingOps (R : Reading J P Sec N) (base : Fin N → Holding P) (title : ℕ → Ownership P)
+    (os : List OpenLot) (xs : List (ShelterLot J Sec N)) : List (Books.Op J P (Fin N) Sec) :=
+  taxableOps R base title os ++ shelterOps xs
+
 /-- **The opening.** For the opening the shell performs and accepts, the real lots are in the invariant
 (`LInv`: both sleeves stand for books, each sleeve's purchase pool is the household's `pool s`) and the
-household's books after the opening's operations (`openingOps`: each lot's holding's owners, then the
-purchase holding's, `title i` naming the owners of the `i`th holding by the persons) read them (`Rep`). The
+household's books after the taxable lots' operations (`taxableOps`: each lot's holding's owners, then
+the purchase holding's, `title i` naming the owners of the `i`th holding by the persons) read them (`Rep`). The
 shell facts it takes: each sleeve is what the constructor `lots::open` returned for the same units of the
 three holdings, its shard copied as `ShellOpening` says; the purchase pool of sleeve `s` is `pool s`; the
 household's books are empty, their taxable account keyed by lot in the US and pooled in Canada; every
@@ -615,7 +635,7 @@ theorem opening_reads (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (lots0 : In
     (h : lots0.openLots os = Result.ok (core.result.Result.Ok (), lots')) :
     (inheritingSpec (W := W) (Z := Acct) R pool).LInv lots' ∧
     ∃ (b' : Books J P (Fin N) Sec W) (k : J → P → Change),
-      b0.run (openingOps R b0.holdings.holding title os) = some (b', k) ∧
+      b0.run (taxableOps R b0.holdings.holding title os) = some (b', k) ∧
       (inheritingSpec (W := W) (Z := Acct) R pool).Rep lots' b' := by
   have small2 : (Acct.of books.lots.PURCHASE_HOLDING).val = 2 := by rw [purchase_eq]; simp [Acct.of]
   have each : ∀ s : Fin 2, ∃ b : RustSpecBooks 2 Acct, LotsInv (lots0.sleeves s).index (lots0.sleeves s).shards
@@ -645,7 +665,7 @@ theorem opening_reads (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (lots0 : In
       some (b2, 0 + 0) := by
     simp [Books.run, Books.step, b2, change_add_zero]
   refine ⟨⟨bs', st', hpool'⟩, b2, k + (0 + 0), ?_, ⟨bs', slotOf', st', ?_, ?_⟩⟩
-  · rw [openingOps, Books.run_append, hrun]
+  · rw [taxableOps, Books.run_append, hrun]
     simp [run2]
   · exact ag'.congr (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) rfl rfl rfl rfl
   · intro s

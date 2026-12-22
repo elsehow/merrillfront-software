@@ -230,11 +230,11 @@ abbrev spec := Lots.inheritingSpec (W := Wrapper) (Z := Acct) reading pool
 theorem opening_run (cash : ℕ) :
     (Books.opening (openBooks cash).holdings.wrapper (openBooks cash).holdings.holding
       (openBooks cash).holdings.cash (openBooks cash).pools).run
-      (Lots.openingOps reading (openBooks cash).holdings.holding title []) = some (openBooks cash, 0) := by
+      (Lots.openingOps reading (openBooks cash).holdings.holding title [] []) = some (openBooks cash, 0) := by
   have e : Function.update holdingOf reading.taxable (Holding.inCommon (title 2)) = holdingOf := by
     funext a; fin_cases a; rfl
   have e2 : (openBooks cash).holdings.holding = holdingOf := rfl
-  simp only [Lots.openingOps, Lots.openOps, List.flatMap_nil, List.nil_append, Books.run, Books.step,
+  simp only [Lots.openingOps, Lots.taxableOps, Lots.shelterOps, List.map_nil, List.append_nil, Lots.openOps, List.flatMap_nil, List.nil_append, Books.run, Books.step,
     Option.bind_some, Option.map_some, e2, e]
   rfl
 
@@ -296,7 +296,7 @@ theorem opening_cash (cash level day : U64) (year : TaxYear) :
 
 /-- **The opening of the taxable lots** (`TieOpen.LotsOpeningIn`): no lot. -/
 theorem opening_lots (cash level day : U64) :
-    TieOpen.LotsOpeningIn reading pool (lotsAt day) units [] title (state cash level day) (house cash.val) where
+    TieOpen.LotsOpeningIn reading pool (lotsAt day) units [] title [] (state cash level day) (house cash.val) where
   shell := shell_opening day
   purchase := purchase_pool day
   holdings := by simp
@@ -307,6 +307,8 @@ theorem opening_lots (cash level day : U64) :
   opened := ⟨0, opening_run cash.val⟩
   us_lot := us_lot cash.val
   ca_pool := ca_pool cash.val
+  sheltered := by simp
+  unpooled := by simp
 
 /-- **The opening of the tax** (`TieDues.OpeningIn`), in a month after February. -/
 theorem opening_tax (cash : ℕ) (now : Month) (late : 3 ≤ TieDues.calendar now) :
@@ -793,7 +795,7 @@ theorem may_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
     Tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess n may
       mayState (house 300_00) :=
   opening_tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess hj
-    mayState (house 300_00) (lotsAt 0#u64) units [] title may (opening_cash _ _ _ _) (opening_lots _ _ _)
+    mayState (house 300_00) (lotsAt 0#u64) units [] title [] may (opening_cash _ _ _ _) (opening_lots _ _ _)
     (opening_tax _ may (by decide)) n
 
 /-- **May, fed to the tie from its statement alone**: `Tied` names May's sales (none, a quiet month),

@@ -2,6 +2,7 @@ module
 
 public import Merrillfront.Simulator.Ledger.TieDeathMonth
 public import Merrillfront.Simulator.Ledger.LotsOpen
+public import Merrillfront.Simulator.Ledger.TieShelter
 
 /-!
 # The opening: the ledger's opening state stands for the specification's opening household
@@ -19,8 +20,9 @@ the opening household (it owes nothing, its records hold nothing dated in the op
 register has nothing waiting). `opening_corr` gives `Corr` and `Covered` from it.
 
 The taxable lots (`LotsCorr`, the other half of `CorrAll`) are established for the real sleeves from the
-shell's opening of the lots (`LotsOpeningIn`, read by `Lots.opening_reads`): `opening_corrAll` gives
-`CorrAll` and `Covered`, the correspondence going into the first month of a run, which
+shell's opening of the lots (`LotsOpeningIn`, read by `Lots.opening_reads`), and kept by the sheltered
+accounts' opening blocks, which the household's books acquire after them (`shelter_run`):
+`opening_corrAll` gives `CorrAll` and `Covered`, the correspondence going into the first month of a run, which
 `TieAny.opening_tied` takes from here.
 
 Not read at the opening, as `CorrAll` does not read them: the loss carryforwards the shell writes into the
@@ -158,13 +160,55 @@ theorem opening_corr [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec
     rw [hin.no_payouts, zero_two, receivedFigure_other_years _ _ _ _ hin.no_payment]
   · rfl
 
-/-! ## 3. The taxable lots at the opening -/
+/-! ## 3. The lots at the opening -/
 
-/-- **The opening of the taxable lots on the two sides**: the real lots of the ledger's opening state `s`
-(the real sleeves, `inheritingSpec Rl pool`) are what the shell's opening returns, and the household's
-books are its opening books with the opening lots acquired into them. `lots0` is the real lots before any
-lot is received, `units` the units of the three holdings the shell opens each sleeve with, `os` the opening
-lots in the order the shell receives them, and `title i` the household's owners of the `i`th holding.
+/-- **The sheltered blocks leave the taxable lots as they were.** Acquiring the sheltered blocks `xs`,
+none in the account `t` and none in an account a country pools, leaves `t`'s blocks, the holdings'
+owners, the wrappers, the pooling and every record under a key that is not another account's lot as they
+were. -/
+theorem shelter_run [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (t : Fin N) :
+    ∀ (xs : List (Lots.ShelterLot J Sec N)) (b b' : Books J P (Fin N) Sec W) (ch : J → P → Change),
+      b.run (Lots.shelterOps xs) = some (b', ch) → (∀ x ∈ xs, x.account ≠ t) →
+      (∀ c, ∀ x ∈ xs, b'.pools c (b'.holdings.wrapper x.account) = false) →
+      b'.holdings.lots t = b.holdings.lots t ∧ b'.holdings.holding = b.holdings.holding ∧
+        b'.holdings.wrapper = b.holdings.wrapper ∧ b'.pools = b.pools ∧
+        ∀ (c : J) (m : P) (k : Key (Fin N) Sec), (∀ a n, k = .lot a n → a = t) →
+          (b'.records c m).get k = (b.records c m).get k
+  | [], b, b', ch, ran, _, _ => by
+    simp only [Lots.shelterOps, List.map_nil, Books.run, Option.some.injEq, Prod.mk.injEq] at ran
+    obtain ⟨rfl, -⟩ := ran
+    exact ⟨rfl, rfl, rfl, rfl, fun _ _ _ _ => rfl⟩
+  | x :: rest, b, b', ch, ran, other, unpooled => by
+    simp only [Lots.shelterOps, List.map_cons, Books.run, Books.step, Option.bind_eq_some_iff,
+      Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at ran
+    obtain ⟨b1, c1, stepped, b2, c2, ran', e, -⟩ := ran
+    rw [e] at ran'
+    obtain ⟨_, paidFor, drawn, hh, hp, hr⟩ := TieShelter.acquire_facts stepped
+    have lots_same : paidFor.lots = b.holdings.lots := Holdings.lots_withdraw _ _ _ _ drawn
+    obtain ⟨-, hpf⟩ := Holdings.withdraw_accepted _ _ _ _ drawn
+    have hw1 : b1.holdings.wrapper = b.holdings.wrapper := by rw [hh, hpf]; rfl
+    have hh1 : b1.holdings.holding = b.holdings.holding := by rw [hh, hpf]; rfl
+    have hl1 : b1.holdings.lots t = b.holdings.lots t := by
+      rw [hh]
+      simp [Holdings.addBlock, Function.update_of_ne (other x List.mem_cons_self).symm, lots_same]
+    obtain ⟨l2, h2, w2, p2, r2⟩ := shelter_run t rest b1 b' c2 ran'
+      (fun y hy => other y (List.mem_cons_of_mem _ hy)) (fun c y hy => unpooled c y (List.mem_cons_of_mem _ hy))
+    refine ⟨l2.trans hl1, h2.trans hh1, w2.trans hw1, p2.trans hp, fun c m k hk => ?_⟩
+    rw [r2 c m k hk, hr]
+    refine TieShelter.get_enter _ _ _ _ _ _ _ ?_
+    rintro rfl
+    have u := unpooled c x List.mem_cons_self
+    rw [p2.trans hp, w2.trans hw1] at u
+    simp only [Books.keyOf, Key.of, u] at hk
+    exact other x List.mem_cons_self (hk _ _ rfl)
+
+/-- **The opening of the lots on the two sides**: the real lots of the ledger's opening state `s` (the
+real sleeves, `inheritingSpec Rl pool`) are what the shell's opening returns, and the household's books
+are its opening books with the opening lots acquired into them and then the sheltered accounts' opening
+blocks `xs`. `lots0` is the real lots before any lot is received, `units` the units of the three
+holdings the shell opens each sleeve with, `os` the opening lots in the order the shell receives them,
+and `title i` the household's owners of the `i`th holding. The sheltered blocks are the household's own:
+the ledger holds of them only the units each sheltered account holds of each sleeve (`OpeningIn.units`).
 
 What the shell does:
 * `shell`: each sleeve is what the constructor `lots::open` returned for `units`, its shard copied as many
@@ -181,13 +225,15 @@ How it converts the opening lots:
 * `opened`: the household's books are its opening books (`Books.opening` of its accounts and cash: no
   shares, every record empty) after the opening's operations (`openingOps`: each lot acquired for nothing
   at its basis into the taxable account retitled to its holding's owners, then the taxable account
-  retitled to the purchase holding's).
+  retitled to the purchase holding's, then each sheltered block acquired for nothing).
 
 The scope of the opening household:
-* `us_lot`, `ca_pool`: its taxable account keys the US by lot and pools Canada. -/
+* `us_lot`, `ca_pool`: its taxable account keys the US by lot and pools Canada.
+* `sheltered`, `unpooled`: each sheltered block is in an account other than the taxable one, which no
+  country pools. -/
 structure LotsOpeningIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : Lots.Reading J P Sec N)
     (pool : Fin 2 → ℕ) (lots0 : Lots.Inheriting) (units : Array (Array U64 2#usize) 3#usize)
-    (os : List Lots.OpenLot) (title : ℕ → Ownership P)
+    (os : List Lots.OpenLot) (title : ℕ → Ownership P) (xs : List (Lots.ShelterLot J Sec N))
     (s : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
   shell : ∀ k, Lots.ShellOpening lots0 k units
@@ -198,9 +244,11 @@ structure LotsOpeningIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : 
   received : lots0.openLots os = Result.ok (core.result.Result.Ok (), s.lots)
   titled : ∀ i, i < 3 → (title i).owners = (Lots.titleOf (units.val[i]!)).map fun e => (Rl.who e.1, e.2)
   opened : ∃ k, (Books.opening h.books.holdings.wrapper h.books.holdings.holding h.books.holdings.cash
-    h.books.pools).run (Lots.openingOps Rl h.books.holdings.holding title os) = some (h.books, k)
+    h.books.pools).run (Lots.openingOps Rl h.books.holdings.holding title os xs) = some (h.books, k)
   us_lot : h.books.pools Rl.us (h.books.holdings.wrapper Rl.taxable) = false
   ca_pool : h.books.pools Rl.canada (h.books.holdings.wrapper Rl.taxable) = true
+  sheltered : ∀ x ∈ xs, x.account ≠ Rl.taxable
+  unpooled : ∀ c, ∀ x ∈ xs, h.books.pools c (h.books.holdings.wrapper x.account) = false
 
 /-- **Establishment of the whole correspondence.** The ledger's opening state stands for the
 specification's opening household, cash and taxable lots (`CorrAll`), with no fresh dues and nothing
@@ -210,8 +258,9 @@ theorem opening_corrAll [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : 
     (pool : Fin 2 → ℕ) (year : TaxYear) (s : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry) (lots0 : Lots.Inheriting)
     (units : Array (Array U64 2#usize) 3#usize) (os : List Lots.OpenLot) (title : ℕ → Ownership P)
+    (xs : List (Lots.ShelterLot J Sec N))
     (hin : OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) year s h)
-    (lin : LotsOpeningIn Rl pool lots0 units os title s h) (person : Fin 2 → P)
+    (lin : LotsOpeningIn Rl pool lots0 units os title xs s h) (person : Fin 2 → P)
     (R : Readings J P (Fin N) Item) :
     CorrAll (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) person year R s h [] s.g.owing ∧
       Covered h := by
@@ -220,10 +269,13 @@ theorem opening_corrAll [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : 
     (Books.opening h.books.holdings.wrapper h.books.holdings.holding h.books.holdings.cash h.books.pools)
     lin.us_lot lin.ca_pool rfl title lin.titled os lin.holdings lin.days lin.pools s.lots lin.received
   obtain ⟨k', hk'⟩ := lin.opened
-  have hb : h.books = b' := (Prod.mk.inj (Option.some.inj (hk'.symm.trans hrun))).1
+  have hrun' : (Books.opening h.books.holdings.wrapper h.books.holdings.holding h.books.holdings.cash
+      h.books.pools).run (Lots.taxableOps Rl h.books.holdings.holding title os) = some (b', k) := hrun
+  rw [Lots.openingOps, Books.run_append, hrun', Option.bind_some, Option.map_eq_some_iff] at hk'
+  obtain ⟨⟨b'', ch⟩, ran, e⟩ := hk'
+  obtain ⟨rfl, -⟩ := Prod.mk.inj e
+  obtain ⟨hl, hh, hw, hp, hr⟩ := shelter_run Rl.taxable xs b' h.books ch ran lin.sheltered lin.unpooled
   refine ⟨⟨corr, ?_⟩, cov⟩
-  show (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool).Rep s.lots h.books
-  rw [hb]
-  exact rep
+  exact (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool).rep_frame _ _ _ rep hl (by rw [hh]) hw hp hr
 
 end Merrillfront.Simulator.Ledger.TieOpen
