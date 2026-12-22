@@ -921,3 +921,262 @@ theorem may_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting �
   have none : sells = [] := named
   subst none
   exact R mayAction rfl (may_for I)
+
+/-! ## 5. A July that trades in the TFSA
+
+July 2028, the opening month: the order sells 50 cents of the TFSA's stock fund and buys 50 cents of
+its bond fund, each unit quoted at a tenth of a cent; nothing is sold or bought in the taxable
+account, and there is no fee. -/
+
+/-- July 2028. -/
+def july : Month := (Date.mk 2028 7 1).toMonth
+
+/-- The order's day: July 15, 2028. -/
+def julyDate : Date := Date.mk 2028 7 15
+
+/-- The quote of each sleeve: a tenth of a cent a unit. -/
+def julyQuote : Array U64 2#usize := Array.make 2#usize [1_000_000_000_000_000#u64, 1_000_000_000_000_000#u64]
+
+/-- The plan: the taxable account trades nothing; the TFSA sells 50 cents of its stock fund and buys
+50 cents of its bond fund. -/
+def julyPlan : alloc.vec.Vec (Array I64 2#usize) :=
+  alloc.vec.Vec.from [Array.make 2#usize [0#i64, 0#i64], Array.make 2#usize [(-50)#i64, 50#i64]]
+    (by simp; scalar_tac)
+
+/-- **The ledger's order in July**: the plan, no taxable lot listed, no fee, no unit bought in the
+taxable account. -/
+def julyOrder : books.ledger.Order :=
+  ⟨julyPlan, Array.make 2#usize [alloc.vec.Vec.new _, alloc.vec.Vec.new _], 0#u64,
+    Array.make 2#usize [0#u64, 0#u64], Array.make 2#usize [0#u64, 0#u64]⟩
+
+/-- The opening state in July: 300 dollars in the taxable account, nothing in the TFSA's cash, the lots
+dated the order's day. -/
+noncomputable def julyState : MState spec Unit := state 300_00#u64 0#u64 1#u64 (UScalar.ofNat julyDate.days)
+
+/-- The accounts after the plan's trades: the TFSA holds 500 units of each fund and no cash. -/
+def julyTraded : alloc.vec.Vec books.postings.Account :=
+  alloc.vec.Vec.from [account 300_00#u64, ⟨0#u64, Array.make 2#usize [500#u64, 500#u64]⟩] (by simp; scalar_tac)
+
+/-- The plan's trades, of the model: the quote and the plan as numbers. -/
+def julyQ : ℕ → ℕ := fun _ => 1_000_000_000_000_000
+def julyPl : ℕ → ℕ → ℤ := fun a s => if a = 1 then (if s = 0 then -50 else 50) else 0
+
+theorem july_sell1 (m0 : MS) (u10 : m0.units 1 0 = 1_000) :
+    sellM julyQ 1 0 50 m0 = ((m0.setUnits 1 0 500).addPay 1 0 50, some 50) := by
+  have e1 : soldV 1_000 50 1_000_000_000_000_000 = some 500 := by
+    unfold soldV worthV ratioV unitsSoldV unitsToRaiseV ratioUpV perCent top nearest
+    decide +kernel
+  have e2 : worthV 500 1_000_000_000_000_000 = some 50 := by
+    unfold worthV ratioV perCent top nearest
+    decide +kernel
+  have q : julyQ 0 = 1_000_000_000_000_000 := rfl
+  rw [sellM, u10, q, e1]
+  simp only [e2]
+
+theorem s0 (m0 : MS) (c1 : m0.cash 1 = 0) (u10 : m0.units 1 0 = 1_000) :
+    saleStep julyQ julyPl 1 0 m0 = (((m0.setUnits 1 0 500).addPay 1 0 50).setCash 1 50, none) := by
+  have lt : julyPl 1 0 < 0 := by decide
+  have e : (-(julyPl 1 0)).toNat = 50 := rfl
+  have c1' : (((m0.setUnits 1 0 500).addPay 1 0 50)).cash 1 = 0 := c1
+  have sv : sumV 0 50 = some 50 := by unfold sumV top; decide +kernel
+  simp only [saleStep, lt, ↓reduceIte]
+  rw [e, july_sell1 m0 u10]
+  simp only [c1', sv]
+
+theorem july_sales1 (m0 : MS) (c1 : m0.cash 1 = 0) (u10 : m0.units 1 0 = 1_000) :
+    salesN julyQ julyPl 1 2 0 m0 = (((m0.setUnits 1 0 500).addPay 1 0 50).setCash 1 50, none) := by
+  have s1 : ∀ m : MS, saleStep julyQ julyPl 1 1 m = (m, none) := by
+    intro m
+    have : ¬ julyPl 1 1 < 0 := by decide
+    simp only [saleStep, this, ↓reduceIte]
+  rw [salesN, ite_eq_left_of_eq_true _ _ (eq_true (by decide)), s0 m0 c1 u10]
+  dsimp only
+  rw [salesN, ite_eq_left_of_eq_true _ _ (eq_true (by decide)), s1]
+  dsimp only
+  rw [salesN]
+
+theorem july_acc0 (m0 m2 : MS) (g : Option books.postings.Fault) (h : tradeAccR julyQ julyPl 0 m0 m2 g) :
+    m2 = m0 ∧ g = none := by
+  have s : ∀ s, saleStep julyQ julyPl 0 s m0 = (m0, none) := by
+    intro s
+    have : ¬ julyPl 0 s < 0 := by simp [julyPl]
+    simp only [saleStep, this, ↓reduceIte]
+  have b : ∀ s m' f, buyStepR julyQ julyPl 0 s m0 m' f ↔ m' = m0 ∧ f = none := by
+    intro s m' f
+    have : ¬ 0 < julyPl 0 s := by simp [julyPl]
+    simp only [buyStepR, this, ↓reduceIte]
+  have sales : salesN julyQ julyPl 0 2 0 m0 = (m0, none) := by
+    rw [salesN, ite_eq_left_of_eq_true _ _ (eq_true (by decide)), s]
+    dsimp only
+    rw [salesN, ite_eq_left_of_eq_true _ _ (eq_true (by decide)), s]
+    dsimp only
+    rw [salesN]
+  rw [tradeAccR, sales] at h
+  dsimp only at h
+  rw [purchN, ite_eq_left_of_eq_true _ _ (eq_true (by decide))] at h
+  obtain ⟨m4, g4, h4, h⟩ := h
+  obtain ⟨rfl, rfl⟩ := (b _ _ _).mp h4
+  dsimp only at h
+  rw [purchN, ite_eq_left_of_eq_true _ _ (eq_true (by decide))] at h
+  obtain ⟨m5, g5, h5, h⟩ := h
+  obtain ⟨rfl, rfl⟩ := (b _ _ _).mp h5
+  dsimp only at h
+  rw [purchN] at h
+  exact h
+
+
+theorem july_buy1 (m3 m1 : MS) (g : Option books.postings.Fault) (c1 : m3.cash 1 = 50)
+    (u11 : m3.units 1 1 = 0) (h : purchN julyQ julyPl 1 2 0 m3 m1 g) :
+    m1 = m3.bought 1 1 50 500 ∧ g = none := by
+  have e : unitsForV 50 1_000_000_000_000_000 = some 500 := by
+    unfold unitsForV ratioV perCent top nearest
+    decide +kernel
+  have t : (0 : ℕ) + 500 ≤ top := by unfold top; decide +kernel
+  have big : ¬ top < 0 + 500 := by unfold top; decide +kernel
+  have b0 : ∀ m' f, buyStepR julyQ julyPl 1 0 m3 m' f ↔ m' = m3 ∧ f = none := by
+    intro m' f
+    have : ¬ 0 < julyPl 1 0 := by decide
+    simp only [buyStepR, this, ↓reduceIte]
+  have b1 : ∀ m' f, buyStepR julyQ julyPl 1 1 m3 m' f ↔ m' = m3.bought 1 1 50 500 ∧ f = none := by
+    have pos : 0 < julyPl 1 1 := by decide
+    have mn : min (julyPl 1 1).toNat (m3.cash 1) = 50 := by rw [c1]; rfl
+    have q : julyQ 1 = 1_000_000_000_000_000 := rfl
+    intro m' f
+    simp only [buyStepR, pos, ↓reduceIte]
+    rw [mn]
+    simp only [BuyR, q, e, c1, u11]
+    constructor
+    · rintro (⟨h, -⟩ | ⟨-, h, -⟩ | ⟨-, -, ⟨h, -⟩ | ⟨h, -⟩ | ⟨u, hu, -, hb, -⟩ | ⟨u, hu, -, -, hm, hf⟩⟩)
+      · exact absurd h (by decide)
+      · exact absurd h (by decide)
+      · cases h
+      · cases h
+      · cases hu; exact absurd hb big
+      · cases hu; exact ⟨hm, hf⟩
+    · rintro ⟨rfl, rfl⟩
+      exact Or.inr (Or.inr ⟨by decide, le_rfl, Or.inr (Or.inr (Or.inr ⟨500, rfl, by decide, t, rfl, rfl⟩))⟩)
+  rw [purchN, ite_eq_left_of_eq_true _ _ (eq_true (by decide))] at h
+  obtain ⟨m4, g4, h4, h⟩ := h
+  obtain ⟨rfl, rfl⟩ := (b0 _ _).mp h4
+  dsimp only at h
+  rw [purchN, ite_eq_left_of_eq_true _ _ (eq_true (by decide))] at h
+  obtain ⟨m5, g5, h5, h⟩ := h
+  obtain ⟨rfl, rfl⟩ := (b1 _ _).mp h5
+  dsimp only at h
+  rw [purchN] at h
+  exact h
+
+theorem july_tf0 (m0 m1 : MS) (f : Option books.postings.Fault) (h : tradeFrom julyQ julyPl 2 0 m0 m1 f) :
+    tradeFrom julyQ julyPl 1 1 m0 m1 f := by
+  rw [tradeFrom] at h
+  obtain ⟨m2, g, h0, h⟩ := h
+  obtain ⟨rfl, rfl⟩ := july_acc0 _ _ _ h0
+  exact h
+
+theorem july_tf1 (m0 m1 : MS) (f : Option books.postings.Fault) (c1 : m0.cash 1 = 0)
+    (u10 : m0.units 1 0 = 1_000) (u11 : m0.units 1 1 = 0) (h : tradeFrom julyQ julyPl 1 1 m0 m1 f) :
+    m1 = (((m0.setUnits 1 0 500).addPay 1 0 50).setCash 1 50).bought 1 1 50 500 ∧ f = none := by
+  rw [tradeFrom] at h
+  obtain ⟨m3, g3, h1, h⟩ := h
+  rw [tradeAccR, july_sales1 m0 c1 u10] at h1
+  dsimp only at h1
+  have c' : (((m0.setUnits 1 0 500).addPay 1 0 50).setCash 1 50).cash 1 = 50 := by simp [MS.setCash]
+  have u' : (((m0.setUnits 1 0 500).addPay 1 0 50).setCash 1 50).units 1 1 = 0 := by
+    simp only [MS.setCash, MS.addPay, MS.setUnits]
+    simpa using u11
+  obtain ⟨rfl, rfl⟩ := july_buy1 _ _ _ c' u' h1
+  dsimp only at h
+  rw [tradeFrom] at h
+  exact h
+
+theorem july_values (m0 : MS) (c0 : m0.cash 0 = 300_00) (u00 : m0.units 0 0 = 0) (u01 : m0.units 0 1 = 0)
+    (u11 : m0.units 1 1 = 0) :
+    let m1 := (((m0.setUnits 1 0 500).addPay 1 0 50).setCash 1 50).bought 1 1 50 500
+    m1.cash 0 = 300_00 ∧ m1.cash 1 = 0 ∧ m1.units 0 0 = 0 ∧ m1.units 0 1 = 0 ∧
+      m1.units 1 0 = 500 ∧ m1.units 1 1 = 500 := by
+  intro m1
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · show (MS.bought _ 1 1 50 500).cash 0 = _
+    rw [bought_cash]
+    simp only [show (0 : ℕ) ≠ 1 from by decide, ↓reduceIte, MS.setCash, MS.addPay, MS.setUnits]
+    rw [Function.update_of_ne (by decide)]
+    exact c0
+  · show (MS.bought _ 1 1 50 500).cash 1 = _
+    rw [bought_cash]
+    simp [MS.setCash]
+  · show (MS.bought _ 1 1 50 500).units 0 0 = _
+    rw [bought_units]
+    simpa [MS.setCash, MS.addPay, MS.setUnits] using u00
+  · show (MS.bought _ 1 1 50 500).units 0 1 = _
+    rw [bought_units]
+    simpa [MS.setCash, MS.addPay, MS.setUnits] using u01
+  · show (MS.bought _ 1 1 50 500).units 1 0 = _
+    rw [bought_units]
+    simp [MS.setCash, MS.addPay, MS.setUnits]
+  · show (MS.bought _ 1 1 50 500).units 1 1 = _
+    rw [bought_units]
+    simpa [MS.setCash, MS.addPay, MS.setUnits] using u11
+
+/-- An account of the ledger is its cash and its units of the two sleeves. -/
+theorem account_eq (x : books.postings.Account) (c u0 u1 : U64) (hc : x.cash.val = c.val)
+    (h0 : unitsAt x 0 = u0.val) (h1 : unitsAt x 1 = u1.val) :
+    x = ⟨c, Array.make 2#usize [u0, u1]⟩ := by
+  obtain ⟨xc, xu⟩ := x
+  have hc' : xc = c := UScalar.eq_of_val_eq hc
+  subst hc'
+  congr 1
+  apply Aeneas.Std.Array.ext
+  have len : xu.val.length = 2 := xu.property
+  obtain ⟨a, b, hab⟩ : ∃ a b, xu.val = [a, b] := by
+    match e : xu.val, len with
+    | [a, b], _ => exact ⟨a, b, rfl⟩
+  simp only [unitsAt, hab] at h0 h1
+  have ha : a = u0 := UScalar.eq_of_val_eq (by simpa using h0)
+  have hb : b = u1 := UScalar.eq_of_val_eq (by simpa using h1)
+  rw [hab, ha, hb]
+  rfl
+
+theorem july_start_values : (mStart [account 300_00#u64, tfsaAccount 0#u64]).cash 0 = 300_00 ∧
+    (mStart [account 300_00#u64, tfsaAccount 0#u64]).cash 1 = 0 ∧
+    (mStart [account 300_00#u64, tfsaAccount 0#u64]).units 0 0 = 0 ∧
+    (mStart [account 300_00#u64, tfsaAccount 0#u64]).units 0 1 = 0 ∧
+    (mStart [account 300_00#u64, tfsaAccount 0#u64]).units 1 0 = 1_000 ∧
+    (mStart [account 300_00#u64, tfsaAccount 0#u64]).units 1 1 = 0 := by
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- **The plan's trades go through in July**, to the accounts `julyTraded`. -/
+theorem july_trade :
+    books.postings.trade julyState.g.cash.accounts julyQuote julyPlan = Result.ok (.Ok (), julyTraded) := by
+  have A : julyState.g.cash.accounts.val = [account 300_00#u64, tfsaAccount 0#u64] := rfl
+  obtain ⟨c0, c1, u00, u01, u10, u11⟩ := july_start_values
+  have hq : ∀ s, s < 2 → julyQuote.val[s]!.val = julyQ s := by
+    intro s hs
+    rcases (by omega : s = 0 ∨ s = 1) with rfl | rfl <;> rfl
+  have hpl : ∀ a s, a < julyPlan.val.length → s < 2 → julyPlan.val[a]!.val[s]!.val = julyPl a s := by
+    intro a s ha hs
+    have ha' : a < 2 := ha
+    rcases (by omega : a = 0 ∨ a = 1) with rfl | rfl <;> rcases (by omega : s = 0 ∨ s = 1) with rfl | rfl <;> rfl
+  obtain ⟨p, hp, m1, f, tf, hres, hrep, hlen⟩ := spec_ok_val (trade_spec julyState.g.cash.accounts julyQuote julyPlan
+    julyQ julyPl (mStart julyState.g.cash.accounts.val) hq hpl (by rw [A]; rfl) (mStart_accRep _))
+  rw [A] at tf hlen
+  have tf1 := july_tf1 _ _ _ c1 u10 u11 (july_tf0 _ _ _ tf)
+  obtain ⟨rfl, rfl⟩ := tf1
+  obtain ⟨v0, v1, v2, v3, v4, v5⟩ := july_values _ c0 u00 u01 u11
+  rw [hp]
+  obtain ⟨r, B⟩ := p
+  simp only at hres hrep hlen
+  subst hres
+  congr 2
+  apply alloc.vec.Vec.ext
+  obtain ⟨x0, e0, xc0, xu0⟩ := hrep 0 (by rw [hlen]; decide)
+  obtain ⟨x1, e1, xc1, xu1⟩ := hrep 1 (by rw [hlen]; decide)
+  have hB : B.val = [x0, x1] := by
+    match hB : B.val, hlen, e0, e1 with
+    | [y0, y1], _, e0, e1 =>
+      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at e0 e1
+      rw [e0, e1]
+  rw [hB, account_eq x0 300_00#u64 0#u64 0#u64 (by rw [xc0, v0]; rfl) (by rw [xu0 0 (by decide), v2]; rfl)
+      (by rw [xu0 1 (by decide), v3]; rfl),
+    account_eq x1 0#u64 500#u64 500#u64 (by rw [xc1, v1]; rfl) (by rw [xu1 0 (by decide), v4]; rfl)
+      (by rw [xu1 1 (by decide), v5]; rfl)]
+  rfl
