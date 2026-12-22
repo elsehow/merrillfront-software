@@ -988,7 +988,9 @@ What the ledger is:
   by induction from an opening in any month (`Tied`, `opening_tied`), its
   tax owing what the proved `ledger::opening_owing` makes of the year
   before the opening states (`TieDues.OpeningIn`): the year closed, assessed
-  from March, its balance falling in April.
+  from March, its balance falling in April; openings in January, February
+  and April with tax the year before are worked in
+  `Ledger/TieOpeningExamples.lean`.
   The worked months (`Ledger/TieExamples.lean`) are a quiet May, a July
   that trades in an RRSP and a December that closes the year, each from an
   opening, and a February that assesses a balance left to pay, from a state

@@ -18,7 +18,8 @@ it. The ledger's side is the real lots, each sleeve opened by `lots::open` (sect
 whose conversions are constants (section 3).
 
 * Section 2: the household and the ledger's opening state, and the three openings `opening_tied` takes
-  (`opening_cash`, `opening_lots`, `opening_tax`), the year before of no tax (`zeroPos`, `zeroOwing`).
+  (`opening_cash`, `opening_lots`, `opening_tax`), the year before of no tax (`zeroPos`, `zeroOwing`);
+  openings with a year before that had tax are in `TieOpeningExamples`.
 * Section 4: **a quiet May** (`may_for`), the opening month: a pay into the taxable account and flexible
   spending paid from it, no order, no life event; the run from it ties (`may_tied`), and May is fed to that tie
   from its statement alone, its sales named there as none (`may_ran`).
