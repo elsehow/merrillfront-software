@@ -5,26 +5,19 @@ public import Merrillfront.Simulator.Ledger.Execute
 public import Merrillfront.Simulator.Step.Rebalance
 
 /-!
-# The ledger's order of the taxable account against the specification's basket
+# The ledger's taxable order against the specification's basket: its parts
 
 In the taxable account an order is the stock sale, the bond sale, the fee, the purchase of the bonds
-and the purchase of the stocks (`Execute.Runs`); here the order's plan trades nothing elsewhere. Here it is set
-against the specification's all-or-nothing basket (`Household.executeBasket`): the pieces of the two
-sales are the basket's sales, paid as the specification pays them; the fee is drawn from the taxable
-account; the purchases are the basket's buys. The basket is accepted, and the books it leaves agree
-with the ledger in the taxable account after the order.
+and the purchase of the stocks (`Execute.Runs`). Here are the parts that set it against the
+specification's all-or-nothing basket (`Household.executeBasket`); the whole order, its sheltered
+trades too, is set against it in `TieOrder`.
 
 * Section 1: the pieces as the basket's sales, and their proceeds (`proceeds_paidAs`).
 * Section 2: a sale leaves each block of its security or empty (`sellOps_blockSec`), so the two sleeves'
   pieces, the bond sale's read after the stock sale's, are paid together as the basket pays them
   (`paidAs_append`).
 * Section 3: the fee and the purchases.
-* Section 4: what the basket is told (`OrderIn`) and the order (`order_basket`).
-
-**What the basket theorem assumes beyond the inputs.** The household's register holds no acquisition
-(`empty`: the state the month starts from), and no sale of the basket leaves a loss a purchase of it
-replaces (`no_wash`): the rule's proved loss check (`BrokerLossCheck.Cleared`: no purchase of the
-sold lot's security or of one related to it) is what is to discharge it.
+* Section 4: what the basket is told of the taxable account (`OrderIn`).
 -/
 
 @[expose] public section
@@ -306,8 +299,9 @@ for the ledger's order `order` at `quote` on the lots `lots`, on the date `date`
 * `no_transfers`: the basket moves no cash between accounts.
 * `taxable_pays`: the taxable account is all the basket's funding order lists, after the plans are
   skipped; `fee`: the basket's fee is the order's.
-* `buys`: the basket's buys are the order's whole units, the bonds then the stocks, of the sleeves'
-  securities in the taxable account, each bearing the order's charge on its sleeve.
+* `buys`: the basket's buys are the purchases `extra` elsewhere (the sheltered ones), then the order's
+  whole units, the bonds then the stocks, of the sleeves' securities in the taxable account, each
+  bearing the order's charge on its sleeve.
 * `quoted`: each of a sleeve's securities, and the security a sleeve buys, is priced at the sleeve's
   quote.
 * `counted`: each country counts the cents as the lots count them.
@@ -316,7 +310,7 @@ structure OrderIn {year : TaxYear} (M : Spec J P Sec W N L) (lots : L) (quote : 
     (order : books.ledger.Order) (h : Household J P (Fin N) Sec W Status Item Carry)
     (plans : Plans J W) (policy : Permissions (Fin N) Sec) (prices : Date → Sec → ℕ)
     (exchange : Date → J → ℕ → ℕ) (date : Date) (month : Month) (a : Action J (Fin N) Sec Election)
-    (_law : Laws J P W Status Rates year) : Prop where
+    (_law : Laws J P W Status Rates year) (extra : List (Buy (Fin N) Sec)) : Prop where
   on_date : a.date = date
   dated : date.toMonth = month
   sellable : ∀ slot, policy.sell M.taxable slot = true
@@ -325,107 +319,10 @@ structure OrderIn {year : TaxYear} (M : Spec J P Sec W N L) (lots : L) (quote : 
   no_transfers : a.transfers = []
   taxable_pays : (h.funding plans a.funding).accounts = [M.taxable]
   fee : a.fee = order.fee.val
-  buys : a.buys = buyOf M order 1 ++ buyOf M order 0
+  buys : a.buys = extra ++ (buyOf M order 1 ++ buyOf M order 0)
   quoted : ∀ (s : Fin 2) sec, (M.InSleeve s sec ∨ sec = M.sleeve s) → prices date sec = quoteAt quote s.val
   counted : ∀ j x, exchange date j x = M.counted lots x j
   priced : ∀ s : Fin 2, M.Priced lots s.val (alloc.vec.Vec.deref order.sales.val[s.val]!) (quoteAt quote s.val)
     (a.charges M.taxable)
-
-/-- **A taxable order against the specification's basket.** The order runs as `Runs` says from the
-accounts `A` and the lots `lots` to `A'` and `lots'`, its purchases costing what `ExecuteOk` says; the
-household's books agree with the ledger in the taxable account before (`TaxTies`). On the lots' day, there are sales of the
-taxable account (the order's pieces) such that any basket of them told as `OrderIn` says, on a
-household whose register holds no acquisition, none of whose sales leaves a loss a purchase of it
-replaces (what `BrokerLossCheck.Cleared` is to discharge), is accepted; the household after is the
-one before with other books and register, and the books agree with the ledger in the taxable account
-after the order. -/
-theorem order_basket [FinEnum J] {year : TaxYear} (M : Spec J P Sec W N L) (A : alloc.vec.Vec books.postings.Account)
-    (lots : L) (quote : Array U64 2#usize) (order : books.ledger.Order)
-    (A' : alloc.vec.Vec books.postings.Account) (lots' : L) (ex : books.ledger.Executed)
-    (runs : Runs M A lots quote order A' lots' ex)
-    (costs : ∀ s < 2, costV order.buys.val[s]!.val (quoteAt quote s) order.charges.val[s]!.val =
-      some ex.bought.val[s]!.val)
-    (h : Household J P (Fin N) Sec W Status Item Carry) (tie : TaxTies M h.books A lots)
-    (exchange : Date → J → ℕ → ℕ) (date : Date) (day : date.days = M.day lots) :
-    ∃ sells : List (Sell (Fin N)), (∀ s ∈ sells, s.account = M.taxable) ∧
-      ∀ (law : Laws J P W Status Rates year) (identical : J → Sec → Sec → Bool) (month : Month)
-        (prices : Date → Sec → ℕ) (policy : Permissions (Fin N) Sec) (plans : Plans J W)
-        (a : Action J (Fin N) Sec Election),
-        a.sells = sells → OrderIn M lots quote order h plans policy prices exchange date month a law →
-        (∀ j, h.register.acquisitions j = []) →
-        (∀ sold sales, h.trade law identical a.date (prices a.date) exchange a.sells a.charges [] =
-            some (sold, sales) →
-          ∀ j, ∀ l ∈ sold.register.losses j, ∀ bu ∈ a.buys,
-            (decide (bu.security = l.security) || (h.matching law identical j).identical l.security bu.security) =
-              false) →
-        ∃ h' ops, h.executeBasket law identical month prices policy plans a exchange = some (h', ops) ∧
-          h' = { h with books := h'.books, register := h'.register } ∧ TaxTies M h'.books A' lots' := by
-  obtain ⟨ps0, ps1, b1, b2, b3, k1, k2, k3, Amid, lotsMid, hr1, hr2, hr3, hT3, hbuy, hpp0, hpp1⟩ :=
-    runs h.books tie (exchange date) date day
-  obtain ⟨b4, b5, k4, k5, hr4, hr5, hT5⟩ := hbuy b3 hT3
-  refine ⟨(ps0 ++ ps1).map (toSell M.taxable), fun s mem => ?_, ?_⟩
-  · obtain ⟨p, -, rfl⟩ := List.mem_map.mp mem
-    rfl
-  intro law identical month prices policy plans a hsells hin empty no_wash
-  obtain rfl := hin.on_date
-  have P0 := hpp0 _ (hin.priced 0)
-  have P1 := hpp1 _ (hin.priced 1)
-  have mono := sellOps_blockSec M.taxable _ ps0 h.books b1 k1 hr1 M.taxable
-  have paid : PaidAs h.books M.taxable (prices a.date) (a.charges M.taxable) (ps0 ++ ps1) :=
-    paidAs_append M.apart mono P0 P1 _ (fun sec hs => hin.quoted 0 sec (Or.inl hs))
-      (fun sec hs => hin.quoted 1 sec (Or.inl hs))
-  have hproc := proceeds_paidAs h (prices a.date) a.charges M.taxable _ paid
-  have sales_ran : h.books.run ((a.sells.zip (h.proceeds (prices a.date) a.charges a.sells [] a.sells)).map
-      fun p => Books.Op.sell p.1.account p.1.slot p.1.shares p.2 (exchange a.date)) = some (b2, k1 + k2) := by
-    rw [hsells, hproc, List.zip_map', List.map_map]
-    simpa [sellOps, toSell, Function.comp_def] using run_comp hr1 hr2
-  obtain ⟨fops, k3', hfee, hfee_ran⟩ :=
-    fee_taxable (h.funding plans a.funding) M.taxable order.fee.val hin.taxable_pays hr3
-  have purchases_ran : b3.run (a.buys.map fun bu => Books.Op.acquire bu.account bu.security a.date bu.shares
-      (Share.value bu.shares (prices a.date bu.security) + bu.charge)
-      (fun j => exchange a.date j (Share.value bu.shares (prices a.date bu.security) + bu.charge))) =
-      some (b5, k4 + k5) := by
-    rw [hin.buys, List.map_append,
-      buyOf_ops M order ex quote 1 (prices a.date) (exchange a.date) a.date (M.counted lots) (costs 1 (by decide))
-        (hin.quoted 1 _ (Or.inr rfl)) hin.counted,
-      buyOf_ops M order ex quote 0 (prices a.date) (exchange a.date) a.date (M.counted lots) (costs 0 (by decide))
-        (hin.quoted 0 _ (Or.inr rfl)) hin.counted]
-    exact run_comp hr4 hr5
-  have allowed : (⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans a.funding, a.charges⟩ :
-      Rebalance (Fin N) Sec).allowed { policy with transfer := h.routeAllowed policy plans } = true := by
-    simp only [Rebalance.allowed, Bool.and_eq_true, List.all_eq_true]
-    refine ⟨⟨fun s mem => ?_, by simp [hin.no_transfers]⟩, fun bu mem => ?_⟩
-    · rw [hsells] at mem
-      obtain ⟨p, -, rfl⟩ := List.mem_map.mp mem
-      exact hin.sellable _
-    · rw [hin.buys] at mem
-      rcases List.mem_append.mp mem with m | m
-      · obtain ⟨ha, hs, -⟩ := mem_buyOf m
-        rw [ha, hs]; exact hin.buyable 1
-      · obtain ⟨ha, hs, -⟩ := mem_buyOf m
-        rw [ha, hs]; exact hin.buyable 0
-  have forbidden : (a.buys.any fun bu => h.plan.forbidden bu.security) = false := by
-    rw [List.any_eq_false]
-    intro bu mem
-    rw [hin.buys] at mem
-    rcases List.mem_append.mp mem with m | m
-    · obtain ⟨-, hs, -⟩ := mem_buyOf m
-      rw [hs, hin.not_forbidden]; decide
-    · obtain ⟨-, hs, -⟩ := mem_buyOf m
-      rw [hs, hin.not_forbidden]; decide
-  have pos : ∀ bu ∈ a.buys, 0 < bu.shares := fun bu mem => by
-    rw [hin.buys] at mem
-    rcases List.mem_append.mp mem with m | m
-    · exact (mem_buyOf m).2.2
-    · exact (mem_buyOf m).2.2
-  obtain ⟨h', ops, hreb, heq⟩ := rebalance_runs h law identical month prices
-    { policy with transfer := h.routeAllowed policy plans }
-    ⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans a.funding, a.charges⟩ exchange
-    hin.dated allowed hin.no_transfers forbidden pos empty b2 b3 b5 (k1 + k2) k3' (k4 + k5) sales_ran fops
-    (by rw [hin.fee]; exact hfee) hfee_ran no_wash purchases_ran
-  have hb : h'.books = b5 := by rw [heq]
-  refine ⟨h', ops, hreb, ?_, hb ▸ hT5⟩
-  rw [hb]
-  exact heq
 
 end Merrillfront.Simulator.Ledger.TieExecute
