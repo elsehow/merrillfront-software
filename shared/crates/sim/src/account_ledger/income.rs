@@ -90,7 +90,6 @@ impl Ledger {
         governmental: &[Option<MemberId>],
         history: Option<&[PriorIncome]>,
     ) -> Result<(), String> {
-        self.so_far = None;
         let history = match history {
             None => &[],
             Some(history) if history.len() + 1 == self.start.month() as usize => history,
@@ -129,12 +128,10 @@ impl Ledger {
             self.record_wages(0, m.level, Some(m.wages));
             self.record_income(m.level, Some(m.income));
         }
-        self.estimate = self.assess_open().1;
         Ok(())
     }
 
     pub(crate) fn record_income(&mut self, level: f64, payments: Option<[IncomeTax; 2]>) {
-        self.so_far = None;
         let f = &self.owners;
         let fx = rate_of(self.usd_per_cad * level);
         let payments = payments.expect("missing monthly income facts");

@@ -32,7 +32,6 @@ impl Wages {
 
 impl Ledger {
     pub(crate) fn record_wages(&mut self, month: usize, level: f64, pay: Option<[Wages; 2]>) {
-        self.so_far = None;
         let f = &self.owners;
         let pay = pay.expect("missing wages for this month");
         let fx = self.usd_per_cad * level;
