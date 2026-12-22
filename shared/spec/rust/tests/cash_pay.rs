@@ -177,7 +177,7 @@ fn figures() -> Annual {
     Annual {
         benefits: [[0; 4], [7, 0, 0, 100]],
         leave: [[0; 2]; 2],
-        withheld: 50,
+        withheld: [[0; 2], [50, 0]],
     }
 }
 
@@ -193,6 +193,7 @@ fn a_withdrawal_moves_the_gross_less_what_is_withheld() {
         let mut cash = cash_of(&[d.below(1_000_00), plan_cash], 3, 1);
         let before = cash.clone();
         let mut annual = figures();
+        let toward = d.below(2) as usize;
         let withheld = withdraw(
             &mut cash,
             &mut annual,
@@ -201,8 +202,8 @@ fn a_withdrawal_moves_the_gross_less_what_is_withheld() {
             gross,
             &pretax,
             rate,
-            RATE as u64,
             &people,
+            toward,
         )
         .unwrap()
         .unwrap();
@@ -213,9 +214,12 @@ fn a_withdrawal_moves_the_gross_less_what_is_withheld() {
             withheld as u128,
             nearest(gross as u128 * rate as u128, RATE)
         );
-        // At the price level one the figures take the cents as they are.
+        // The figures take the nominal cents as they are, the withholding
+        // toward the country it is withheld for.
         assert_eq!(annual.benefits[1][3], 100 + gross);
-        assert_eq!(annual.withheld, 50 + withheld);
+        let mut expected = figures().withheld;
+        expected[1][toward] += withheld;
+        assert_eq!(annual.withheld, expected);
         assert_eq!(annual.benefits[0], [0; 4]);
         assert_eq!(annual.benefits[1][..3], [7, 0, 0]);
         assert_eq!((cash.bill, cash.overdue), (3, 1));
@@ -245,8 +249,8 @@ fn a_withdrawal_from_an_account_not_pretax_is_a_plain_move() {
             gross,
             &pretax,
             rate,
-            RATE as u64,
             &people,
+            0,
         );
         assert_eq!(got, Ok(Some(0)));
         assert_eq!(cash.accounts[0].cash, before.accounts[0].cash + gross);
@@ -266,8 +270,8 @@ fn a_withdrawal_from_an_account_not_pretax_is_a_plain_move() {
         10_00,
         &pretax,
         0,
-        RATE as u64,
         &people,
+        0,
     );
     assert_eq!(got, Err(Failure::Refused(Fault::Range)));
     assert_eq!(
@@ -292,8 +296,8 @@ fn a_withdrawal_is_skipped_or_refused() {
         100_00,
         &pretax,
         0,
-        RATE as u64,
         &people,
+        0,
     );
     assert_eq!(got, Ok(None));
     assert_eq!(
@@ -310,8 +314,8 @@ fn a_withdrawal_is_skipped_or_refused() {
         5_01,
         &pretax,
         0,
-        RATE as u64,
         &people,
+        0,
     );
     assert_eq!(got, Ok(None));
     assert_eq!(
@@ -327,8 +331,8 @@ fn a_withdrawal_is_skipped_or_refused() {
         10_00,
         &pretax,
         2 * RATE as u64,
-        RATE as u64,
         &people,
+        0,
     );
     assert_eq!(got, Err(Failure::Refused(Fault::Range)));
     assert_eq!(
@@ -345,8 +349,8 @@ fn a_withdrawal_is_skipped_or_refused() {
         10_00,
         &pretax,
         0,
-        RATE as u64,
         &people,
+        0,
     );
     assert_eq!(got, Err(Failure::Refused(Fault::Range)));
     assert_eq!(
@@ -363,8 +367,22 @@ fn a_withdrawal_is_skipped_or_refused() {
         10_00,
         &pretax,
         0,
-        RATE as u64,
         &[None, None].to_vec(),
+        0,
+    );
+    assert_eq!(got, Err(Failure::Unfit));
+    // Withholding toward no country: the figures refuse it.
+    let mut cash = cash_of(&[0, 10_00], 0, 0);
+    let got = withdraw(
+        &mut cash,
+        &mut annual,
+        0,
+        1,
+        10_00,
+        &pretax,
+        0,
+        &people,
+        2,
     );
     assert_eq!(got, Err(Failure::Unfit));
 }
