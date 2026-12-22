@@ -310,6 +310,8 @@ pub struct Opening {
     /// The household's tax position as the run opens: the year before's
     /// tax and what was paid toward it and toward the opening year.
     pub tax_position: TaxPosition,
+    /// The opening year's own figures before the opening month.
+    pub year_to_date: YearToDate,
 }
 
 /// The household's tax position as the run opens, in whole nominal US
@@ -362,6 +364,70 @@ impl TaxPosition {
              opening has something paid toward its year"
                 .to_string()
         })
+    }
+}
+
+/// The opening year's own figures before the opening month, as the ledger's
+/// tallies hold them: what the year's first close assesses with the months
+/// from the opening, and what the household's estimate of the year and the
+/// US's instalments read until then. Each owner in filer order. Whoever
+/// states the opening converts; the ledger converts none of them. A
+/// withdrawal from a pretax plan is stated as its owner's benefit and
+/// withholding, as the ledger records one. Nothing in a January opening; a
+/// year with nothing before the opening is all zeros, its rows empty.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct YearToDate {
+    /// Each owner's gross pay: the whole of it in nominal US cents, and the
+    /// whole of it in nominal Canadian cents.
+    pub pay: [[u64; 2]; 2],
+    /// Each owner's benefits, nominal US cents: CPP, OAS, Social Security,
+    /// and a governmental plan's payments with the gross of each withdrawal
+    /// from the owner's pretax plans.
+    pub benefits: [[u64; 4]; 2],
+    /// Each owner's parental EI and qualifying top-up, nominal US cents.
+    pub leave: [[u64; 2]; 2],
+    /// What was withheld from each owner toward the US and toward Canada,
+    /// nominal US cents.
+    pub withheld: [[u64; 2]; 2],
+    /// Each owner's payouts in the taxable account, dividends and interest,
+    /// nominal US cents.
+    pub payouts: [[u64; 2]; 2],
+    /// Each owner's realized gains: US short-term and long-term, nominal US
+    /// cents, and Canadian, nominal Canadian cents.
+    pub gains: Gains,
+    /// Each owner's sales, a row `[US gain, Canadian gain]` for each, in the
+    /// gains' units.
+    pub rows: Rows,
+}
+
+impl YearToDate {
+    /// Nothing before the opening.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.pay == [[0; 2]; 2]
+            && self.benefits == [[0; 4]; 2]
+            && self.leave == [[0; 2]; 2]
+            && self.withheld == [[0; 2]; 2]
+            && self.payouts == [[0; 2]; 2]
+            && self.gains == [[0; 3]; 2]
+            && self.rows.iter().all(Vec::is_empty)
+    }
+
+    /// The payouts in the fine units the ledger tallies them in; refused in
+    /// a January opening, which nothing of its year precedes, or if they do
+    /// not fit.
+    fn payouts(&self, month: u32) -> Result<Payouts, String> {
+        if month == 1 && !self.is_empty() {
+            return Err("a January opening has nothing of its year before it".into());
+        }
+        let fine = |cents: u64| cents.checked_mul(year::FINE);
+        let mut payouts = [[0; 2]; 2];
+        for (owner, row) in payouts.iter_mut().zip(self.payouts) {
+            for (tally, cents) in owner.iter_mut().zip(row) {
+                *tally = fine(cents).ok_or("the opening's payouts to date do not fit")?;
+            }
+        }
+        Ok(payouts)
     }
 }
 
@@ -713,6 +779,13 @@ impl Ledger {
             opening.account_funds.clone(),
         )?;
         let owing = opening.tax_position.owing(opening.start.month())?;
+        let to_date = &opening.year_to_date;
+        let payouts = to_date.payouts(opening.start.month())?;
+        // What was withheld before the opening is reported as withheld, as a
+        // month's withholding is.
+        let withheld_to_date = (to_date.withheld.iter().flatten())
+            .try_fold(0u64, |sum, cents| sum.checked_add(*cents))
+            .ok_or("the opening's withholding to date does not fit")?;
         Ok(Self {
             start: opening.start,
             treatments: opening.accounts.clone(),
@@ -752,9 +825,9 @@ impl Ledger {
                     overdue: 0,
                 },
                 tallies: Tallies {
-                    gains: [[0; 3]; 2],
-                    rows: Default::default(),
-                    payouts: [[0; 2]; 2],
+                    gains: to_date.gains,
+                    rows: to_date.rows.clone(),
+                    payouts,
                     banks,
                     canada_owing: opening.tax_position.canada_owing,
                     level: rate_of(1.),
@@ -764,8 +837,12 @@ impl Ledger {
                     last_closed: None,
                     cash_weights,
                 },
-                pay: Pay::default(),
-                annual: Annual::default(),
+                pay: Pay { total: to_date.pay },
+                annual: Annual {
+                    benefits: to_date.benefits,
+                    leave: to_date.leave,
+                    withheld: to_date.withheld,
+                },
                 owing,
             },
             books,
@@ -777,7 +854,7 @@ impl Ledger {
             price_level: 1.,
             realized_gain_tax: 0.,
             assessed_tax: 0.,
-            income_withheld: 0.,
+            income_withheld: withheld_to_date as f64 / 100.,
             tax_settlements: 0.,
             pretax_withdrawal_tax: 0.,
             trading_costs: 0.,
@@ -1464,6 +1541,7 @@ mod tests {
     mod rule_facts;
     mod scheduled;
     mod year_so_far;
+    mod year_to_date;
 
     /// An invented section: 60 percent stock, traded below 57 percent to 59
     /// and above 63 percent to 61, reviewed in January and July, with no fees
@@ -1576,6 +1654,16 @@ mod tests {
                 base: [0; 2],
                 paid_this_year: [0; 2],
                 canada_owing: [0; 2],
+            },
+            // Nothing of the opening year before the opening.
+            year_to_date: YearToDate {
+                pay: [[0; 2]; 2],
+                benefits: [[0; 4]; 2],
+                leave: [[0; 2]; 2],
+                withheld: [[0; 2]; 2],
+                payouts: [[0; 2]; 2],
+                gains: [[0; 3]; 2],
+                rows: Default::default(),
             },
         }
     }

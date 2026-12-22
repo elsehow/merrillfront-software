@@ -1,7 +1,7 @@
 //! Tax attribution for two US-citizen spouses resident in Canada.
 
 use super::{
-    Ledger, Opening, PriorIncome, Rules, SaleRows, Shares,
+    IncomeTax, Ledger, Opening, PriorIncome, Rules, SaleRows, Shares, Wages,
     holdings::{Holdings, share_units},
     income::retirement,
     rate_of,
@@ -83,7 +83,9 @@ impl Ledger {
     /// naming the filer who owns each pretax governmental plan (and no other
     /// account). `history` is the income of the months of the opening's year
     /// before it: `Some` takes one observation for each, `None` takes none and
-    /// leaves the opening month unchecked.
+    /// leaves the opening month unchecked. A history with any income is
+    /// refused beside a stated year to date, which would count its months
+    /// twice.
     pub fn open_with_owners(
         opening: &Opening,
         rules: &Rules,
@@ -91,6 +93,15 @@ impl Ledger {
         plans: &[Option<MemberId>],
         history: Option<&[PriorIncome]>,
     ) -> Result<Self, String> {
+        let told = |m: &PriorIncome| {
+            m.wages != [Wages::default(); 2] || m.income != [IncomeTax::default(); 2]
+        };
+        if history.is_some_and(|months| months.iter().any(told)) && !opening.year_to_date.is_empty()
+        {
+            return Err(
+                "state the months before the opening once: a history or a year to date".into(),
+            );
+        }
         let (filers, cash_weights) = Filers::new(opening, facts)?;
         let mut book =
             Self::open_book(opening, rules, filers, cash_weights, Some(&facts.positions))?;

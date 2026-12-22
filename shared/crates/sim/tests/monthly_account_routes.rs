@@ -3,7 +3,7 @@ use portfolio::units;
 use sim::{
     account_ledger::{
         Asset, IncomeTax, Ledger, Opening, OwnerOpening, Position, PriorIncome, Rules, TaxPosition,
-        Treatment, Wages,
+        Treatment, Wages, YearToDate,
     },
     runner::accounts,
 };
@@ -67,6 +67,15 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
             base: [0; 2],
             paid_this_year: [0; 2],
             canada_owing: [0; 2],
+        },
+        year_to_date: YearToDate {
+            pay: [[0; 2]; 2],
+            benefits: [[0; 4]; 2],
+            leave: [[0; 2]; 2],
+            withheld: [[0; 2]; 2],
+            payouts: [[0; 2]; 2],
+            gains: [[0; 3]; 2],
+            rows: Default::default(),
         },
     };
     let rules = Rules {
