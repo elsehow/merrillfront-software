@@ -45,16 +45,31 @@ A small index for review, not a count of all the functions translated by Aeneas.
 Each row must name a theorem whose statement mentions that exact translated
 operation. Read the theorem for its preconditions and conclusion. In particular,
 a proof for one part of a caller does not cover the whole caller.
+
+Every row's theorem, and the run theorem `TieAny.opening_tied`, must depend on no
+axiom beyond Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`),
+so an axiom arriving through an import, a translation's included, fails the build.
 -/
 
 open Lean Elab Command
 open Merrillfront Merrillfront.Law
+
+/-- Fails unless `proof` depends on no axiom beyond Lean's standard three. -/
+private def standardAxiomsOnly (proof : Name) : CommandElabM Unit := do
+  let used ← collectAxioms proof
+  let extra := used.toList.filter
+    (fun a => a ∉ [``propext, ``Classical.choice, ``Quot.sound])
+  unless extra.isEmpty do
+    throwError "{proof} depends on the axioms {extra}"
 
 private def covers (operation proof : Name) : CommandElabM Unit := do
   let some (.thmInfo thm) := (← getEnv).find? proof
     | throwError "{proof} is not a theorem"
   unless thm.type.getUsedConstants.contains operation do
     throwError "{proof} does not state a result about {operation}"
+  standardAxiomsOnly proof
+
+run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieAny.opening_tied
 
 run_cmd do
   -- Operations on a represented book, with the amount and index bounds
