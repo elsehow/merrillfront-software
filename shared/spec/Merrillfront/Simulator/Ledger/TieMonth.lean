@@ -656,8 +656,9 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     have k := (step_taxKept plans identical assess month law before h a o).2
     rw [hwith] at k
     exact (List.append_cancel_left k).symm
-  have dc' := TieFallDue.step_posted plans identical assess month law before h a o R.country ow o1 o' w d0 d1
-    hin.year_two hin.before_december (TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1) dc s0 st1 hin.paying
+  have dc' := TieDues.DuesAt.next hin.before_december <|
+    TieFallDue.step_posted plans identical assess month law before h a o R.country ow o1 o' w d0 d1
+    hin.year_two (TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1) dc s0 st1 hin.paying
     (fun k => by rw [hwith]; exact hwk k)
     (fun k => by rw [hrw]; exact toward_none _ _ _ _ hin.dated hne)
     (fun k => by rw [hdem]; exact hin.on_account_fit k)

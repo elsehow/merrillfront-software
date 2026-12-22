@@ -106,8 +106,9 @@ structure DuesOf (country : Fin 2 → J) (h : Household J P (Fin N) Sec W Status
   assessed : ∀ k : Fin 2, d.assessed = (h.assessed (country k) Y).isSome
   closed : d.assessed = true → d.closed.isSome
 
-/-- **The ledger's tax owing `o` stands for the household's tax at the start of `month`**, its dues read
-as `fall_due` reads them in the month (`turned`):
+/-- **The ledger's tax owing `o` stands for the household's tax at the place `c` of the tax year `Y`**:
+the start of its month `c` (1 for January, up to 12 for December), or its end, 13, after December's dues and
+before the year's close; its dues read as `fall_due` reads them in the month (`turned`):
 * `before`, `this`: the year before's and this year's dues stand for the household's tax of those years;
 * `settled`: each balance of the year before has fallen due exactly when the year is assessed and April,
   each balance's month (`paying::us`, `paying::canada`), has passed;
@@ -118,23 +119,31 @@ as `fall_due` reads them in the month (`turned`):
   country is the household's withholding toward the year, and its tax left, for a year the household has
   assessed, is the assessment's tax less its refund and that withholding;
 * `closed_from`: the year before's close is made from an assessor's tax at a price level
-  (`IndexedLaw.ClosedFrom`), as `ledger.close` makes it. -/
-structure DuesCorr (country : Fin 2 → J) (month : Month) (h : Household J P (Fin N) Sec W Status Item Carry)
+  (`IndexedLaw.ClosedFrom`), as `ledger.close` makes it;
+* `this_open`: this year is not assessed;
+* `later`: no later year is assessed or was demanded anything on account. -/
+structure DuesAt (country : Fin 2 → J) (c : ℕ) (Y : TaxYear) (h : Household J P (Fin N) Sec W Status Item Carry)
     (o : books.ledger.Owing) : Prop where
-  before : DuesOf country h month.taxYear.before (turned (calendar month) o).before
-  this : DuesOf country h month.taxYear (turned (calendar month) o).this
-  settled : ∀ k : Fin 2, (turned (calendar month) o).before.settled.val[k.val]! = true ↔
-    ((turned (calendar month) o).before.assessed = true ∧ 4 < calendar month)
-  unsettled : ∀ k : Fin 2, (turned (calendar month) o).this.settled.val[k.val]! = false
-  assessable : calendar month ≤ 2 → (turned (calendar month) o).before.closed.isSome ∧
-    (turned (calendar month) o).before.assessed = false
-  closed_withheld : ∀ (k : Fin 2) cl, (turned (calendar month) o).before.closed = some cl →
-    (cl.withheld.val[k.val]!).val = Withheld.toward h.withheld (country k) month.taxYear.before
-  closed_left : ∀ (k : Fin 2) cl, (turned (calendar month) o).before.closed = some cl → ∀ a,
-    h.assessed (country k) month.taxYear.before = some a →
-    (cl.left.val[k.val]!).val = (a.due : ℤ) - a.refund - Withheld.toward h.withheld (country k) month.taxYear.before
-  closed_from : ∀ cl, (turned (calendar month) o).before.closed = some cl →
-    ∃ tax level, IndexedLaw.ClosedFrom cl tax level
+  before : DuesOf country h Y.before (turned c o).before
+  this : DuesOf country h Y (turned c o).this
+  settled : ∀ k : Fin 2, (turned c o).before.settled.val[k.val]! = true ↔
+    ((turned c o).before.assessed = true ∧ 4 < c)
+  unsettled : ∀ k : Fin 2, (turned c o).this.settled.val[k.val]! = false
+  assessable : c ≤ 2 → (turned c o).before.closed.isSome ∧ (turned c o).before.assessed = false
+  closed_withheld : ∀ (k : Fin 2) cl, (turned c o).before.closed = some cl →
+    (cl.withheld.val[k.val]!).val = Withheld.toward h.withheld (country k) Y.before
+  closed_left : ∀ (k : Fin 2) cl, (turned c o).before.closed = some cl → ∀ a,
+    h.assessed (country k) Y.before = some a →
+    (cl.left.val[k.val]!).val = (a.due : ℤ) - a.refund - Withheld.toward h.withheld (country k) Y.before
+  closed_from : ∀ cl, (turned c o).before.closed = some cl → ∃ tax level, IndexedLaw.ClosedFrom cl tax level
+  this_open : (turned c o).this.assessed = false
+  later : ∀ j Y', Y.year < Y'.year → h.assessed j Y' = none ∧ TaxDue.onAccount h.demanded j Y' = 0
+
+/-- **The ledger's tax owing `o` stands for the household's tax at the start of `month`** (`DuesAt`, at the
+month's place in its tax year). -/
+abbrev DuesCorr (country : Fin 2 → J) (month : Month) (h : Household J P (Fin N) Sec W Status Item Carry)
+    (o : books.ledger.Owing) : Prop :=
+  DuesAt country (calendar month) month.taxYear h o
 
 /-- A month with no tax day: May, July, August, October or November. -/
 def Away (month : Month) : Prop :=
@@ -196,8 +205,9 @@ theorem DuesCorr.next {country : Fin 2 → J} {month : Month} {h h' : Household 
   have cw := dc.closed_withheld
   have cl := dc.closed_left
   have cf := dc.closed_from
-  rw [t1] at b th st un cw cl cf
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  have op := dc.this_open
+  rw [t1] at b th st un cw cl cf op
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [t2, ey]; exact dof _ _ b
   · rw [t2, ey]; exact dof _ _ th
   · intro k
@@ -210,24 +220,31 @@ theorem DuesCorr.next {country : Fin 2 → J} {month : Month} {h h' : Household 
   · intro k c hc a ha; rw [t2] at hc; rw [ey] at ha ⊢; rw [kept k]
     exact cl k c hc a (by rw [← assessed]; exact ha)
   · intro c hc; rw [t2] at hc; exact cf c hc
+  · rw [t2]; exact op
+  · intro j Y' hY'
+    rw [ey] at hY'
+    obtain ⟨l1, l2⟩ := dc.later j Y' hY'
+    exact ⟨by rw [assessed]; exact l1, by rw [onAccount]; exact l2⟩
 
 /-- **The scope of the opening, for its tax**, at the opening month `now`:
 * `late`: the opening month is after February, so that no month of the run assesses the year before the
   opening, whose tax the ledger is not told;
 * `none_assessed`: the household has no assessed year;
-* `nothing_paid`: nothing was demanded on account of the opening year's tax or the year before's. -/
+* `nothing_paid`: nothing was demanded on account of the opening year's tax or the year before's, or of
+  any later year's. -/
 structure OpeningIn (now : Month) (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
   late : 3 ≤ calendar now
   none_assessed : ∀ j Y, h.assessed j Y = none
   nothing_paid : ∀ j, TaxDue.onAccount h.demanded j now.taxYear = 0 ∧
     TaxDue.onAccount h.demanded j now.taxYear.before = 0
+  nothing_later : ∀ j Y, now.taxYear.year < Y.year → TaxDue.onAccount h.demanded j Y = 0
 
 /-- **At the opening the tax owing stands for the household's tax**: the ledger opens owing nothing of
 either year (`ledger::EMPTY_DUES`), and the household opens as `OpeningIn` says. -/
 theorem opening (country : Fin 2 → J) {month : Month} {h : Household J P (Fin N) Sec W Status Item Carry}
     (oin : OpeningIn month h) :
     DuesCorr country month h { before := books.ledger.EMPTY_DUES, this := books.ledger.EMPTY_DUES } := by
-  obtain ⟨late, none_assessed, nothing_paid⟩ := oin
+  obtain ⟨late, none_assessed, nothing_paid, nothing_later⟩ := oin
   have t : turned (calendar month) { before := books.ledger.EMPTY_DUES, this := books.ledger.EMPTY_DUES } =
       { before := books.ledger.EMPTY_DUES, this := books.ledger.EMPTY_DUES } := by
     unfold turned; have : calendar month ≠ 1 := by omega
@@ -240,7 +257,7 @@ theorem opening (country : Fin 2 → J) {month : Month} {h : Household J P (Fin 
       fun k => by rcases fin2 k with rfl | rfl <;> unfold books.ledger.EMPTY_DUES <;> simp [none_assessed],
       fun k => by unfold books.ledger.EMPTY_DUES; simp [none_assessed],
       fun ha => by unfold books.ledger.EMPTY_DUES at ha; simp at ha⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [t]; exact empty _ fun j => (nothing_paid j).2
   · rw [t]; exact empty _ fun j => (nothing_paid j).1
   · intro k; rw [t]; rcases fin2 k with rfl | rfl <;> unfold books.ledger.EMPTY_DUES <;> simp
@@ -249,6 +266,8 @@ theorem opening (country : Fin 2 → J) {month : Month} {h : Household J P (Fin 
   · intro k c hc; rw [t] at hc; unfold books.ledger.EMPTY_DUES at hc; cases hc
   · intro k c hc; rw [t] at hc; unfold books.ledger.EMPTY_DUES at hc; cases hc
   · intro c hc; rw [t] at hc; unfold books.ledger.EMPTY_DUES at hc; cases hc
+  · rw [t]; unfold books.ledger.EMPTY_DUES; rfl
+  · exact fun j Y hY => ⟨none_assessed j Y, nothing_later j Y hY⟩
 
 /-- **The correspondence carries over a month with no tax day, no assessment and no fresh dues** to the
 household the specification's month gives, the ledger's tax owing being as it was. -/
@@ -269,5 +288,83 @@ theorem step_next [FinEnum J] [FinEnum P] {Rates : J → Type} {Election : Type}
     simp [TaxDue.onAccount]
   · rw [(step_taxKept plans identical assess month law before h a o).2, toward_append, kept k,
       Nat.add_zero]
+
+/-- **After a month before December, the correspondence at the month's end is the next month's.** -/
+theorem DuesAt.next {country : Fin 2 → J} {month : Month} {h : Household J P (Fin N) Sec W Status Item Carry}
+    {o : books.ledger.Owing} (c12 : calendar month ≠ 12) (d : DuesAt country (calendar month + 1) month.taxYear h o) :
+    DuesCorr country (month + 1) h o := by
+  obtain ⟨ec, ey⟩ := next_month c12
+  show DuesAt country (calendar (month + 1)) (month + 1).taxYear h o
+  rw [ec, ey]; exact d
+
+/-- After December, the next month is the next year's January. -/
+theorem december_next {month : Month} (c12 : calendar month = 12) :
+    calendar (month + 1) = 1 ∧ (month + 1).taxYear = ⟨month.taxYear.year + 1⟩ := by
+  unfold calendar at c12 ⊢
+  have e : (month + 1).index = month.index + 1 := rfl
+  refine ⟨by rw [e]; omega, ?_⟩
+  simp only [Month.taxYear, Month.year, e]
+  congr 1
+  omega
+
+theorem next_before (Y : TaxYear) : (⟨Y.year + 1⟩ : TaxYear).before = Y := by
+  cases Y; simp [TaxYear.before]
+
+/-- **The year's close turns the correspondence at the end of the year into the next year's January's**:
+from the end of the tax year `Y` (after December's dues), the close (`cl`, recorded as this year's, made from
+the assessor's tax at a price level, its withholding toward each country the household's toward `Y`)
+leaves a tax owing that stands for the same household at the start of the next year, where `fall_due`
+turns the year. -/
+theorem DuesAt.close {country : Fin 2 → J} {Y : TaxYear} {h : Household J P (Fin N) Sec W Status Item Carry}
+    {o : books.ledger.Owing} (d : DuesAt country 13 Y h o) (cl : books.ledger.Closing) (tax : books.ledger.Tax)
+    (level : ℕ) (hfrom : IndexedLaw.ClosedFrom cl tax level)
+    (hw : ∀ k : Fin 2, (cl.withheld.val[k.val]!).val = Withheld.toward h.withheld (country k) Y) :
+    DuesAt country 1 ⟨Y.year + 1⟩ h { o with this := { o.this with closed := some cl } } := by
+  have t13 : turned 13 o = o := by unfold turned; simp
+  have db := d.before
+  have dt := d.this
+  have du := d.unsettled
+  have op := d.this_open
+  rw [t13] at db dt du op
+  have hnone : ∀ k : Fin 2, h.assessed (country k) Y = none := fun k => by
+    have e := dt.assessed k
+    rw [op] at e
+    exact Option.not_isSome_iff_eq_none.mp (by rw [← e]; simp)
+  have t1 : turned 1 { o with this := { o.this with closed := some cl } } =
+      ⟨{ o.this with closed := some cl }, books.ledger.EMPTY_DUES⟩ := by
+    unfold turned; simp
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [t1, next_before]
+    exact ⟨dt.demanded, dt.base, dt.assessed, fun _ => by simp⟩
+  · rw [t1]
+    refine ⟨fun k => ?_, fun k => ?_, fun k => ?_, fun ha => ?_⟩
+    · rw [(d.later (country k) ⟨Y.year + 1⟩ (by simp)).2]
+      rcases fin2 k with rfl | rfl <;> unfold books.ledger.EMPTY_DUES <;> simp
+    · rw [next_before, hnone k]
+      rcases fin2 k with rfl | rfl <;> unfold books.ledger.EMPTY_DUES <;> simp
+    · rw [(d.later (country k) ⟨Y.year + 1⟩ (by simp)).1]
+      unfold books.ledger.EMPTY_DUES; simp
+    · unfold books.ledger.EMPTY_DUES at ha; simp at ha
+  · intro k
+    rw [t1]
+    simp only [du k, Bool.false_eq_true, false_iff, not_and]
+    omega
+  · intro k; rw [t1]; rcases fin2 k with rfl | rfl <;> unfold books.ledger.EMPTY_DUES <;> simp
+  · intro _; rw [t1]; exact ⟨by simp, op⟩
+  · intro k cl' hcl
+    rw [t1] at hcl
+    cases hcl
+    rw [next_before]
+    exact hw k
+  · intro k cl' hcl a ha
+    rw [next_before, hnone k] at ha
+    cases ha
+  · intro cl' hcl
+    rw [t1] at hcl
+    cases hcl
+    exact ⟨tax, level, hfrom⟩
+  · rw [t1]; unfold books.ledger.EMPTY_DUES; rfl
+  · intro j Y' hY'
+    exact d.later j Y' (by simp at hY'; omega)
 
 end Merrillfront.Simulator.Ledger.TieDues

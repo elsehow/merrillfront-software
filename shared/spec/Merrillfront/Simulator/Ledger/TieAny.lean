@@ -99,7 +99,7 @@ variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum 
   (I : books.postings.Lots Lots.Inheriting) (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
   (AI : books.ledger.Assessor A)
   (C : Conv (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S Level Spending Market Paid Receipt E A)
-  (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item) (plans : Plans J W)
+  (person : Fin 2 → P) (R : Readings J P (Fin N) Item) (plans : Plans J W)
   (identical : J → Sec → Sec → Bool) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
 
 /-- **The ledger's month ran from `s` to `s'`**: the book's `trade`, the driver's settlement and its close
@@ -116,12 +116,12 @@ def Ran (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
       Result.ok (r, s')
 
 /-- **The invariant of a run, at the start of the month `now`**: the ledger's state stands for the
-household, cash and taxable lots, with no fresh dues; its tax owing stands for the
+household, cash and taxable lots, with no fresh dues, its figures those of the month's tax year; its tax owing stands for the
 household's tax (`TieDues.DuesCorr`, `R.country k` being the ledger's country `k`); and the household's
 register is clear. -/
 def Inv (now : Month) (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry) : Prop :=
-  CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s h [] s.g.owing ∧
+  CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person now.taxYear R s h [] s.g.owing ∧
     TieDues.DuesCorr R.country now h s.g.owing ∧ TieBasket.Clear identical h.register
 
 /-- **What kind of month it is, on the ledger's side**, at the state `s` the month starts at, for the
@@ -171,17 +171,17 @@ def Case.For {s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S}
     {x : Args J P Sec W Status Rates N Item Level Spending Market} :
     Case I Rl pool AI C s h x → Action J (Fin N) Sec Election → Prop
   | .quiet u0 c0 u1 c1 f0 f1 fx pa _, a =>
-    MonthIn I Lots.inheritingBI AI C { s with shell := C.afterOrder s } x.m x.lv x.closing x.sp x.market person year
+    MonthIn I Lots.inheritingBI AI C { s with shell := C.afterOrder s } x.m x.lv x.closing x.sp x.market person x.month.taxYear
       R plans assess x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1 fx pa
   | .death u0 c0 u1 c1 f0 f1 fx pa da ev e dead _ _ _ _, a =>
-    DeathIn I Rl pool AI C { s with shell := C.afterOrder s } x.m x.lv x.closing x.sp x.market person year R plans
+    DeathIn I Rl pool AI C { s with shell := C.afterOrder s } x.m x.lv x.closing x.sp x.market person x.month.taxYear R plans
       assess x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1 fx pa da ev e dead
   | .drawing oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 _ _ _, a =>
-    DrawingIn I Lots.inheritingBI AI C s3 x.m x.lv x.closing x.sp x.market person year R plans identical assess x.month
+    DrawingIn I Lots.inheritingBI AI C s3 x.m x.lv x.closing x.sp x.market person x.month.taxYear R plans identical assess x.month
       x.law x.before h a x.o oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa
   | .trading oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 _ _ _ _ date _ charges _, a =>
     a.charges = charges ∧ a.date = date ∧
-      TradeIn I Lots.inheritingBI AI C s s3 x.m x.lv x.closing x.sp x.market person year R plans identical assess x.month
+      TradeIn I Lots.inheritingBI AI C s s3 x.m x.lv x.closing x.sp x.market person x.month.taxYear R plans identical assess x.month
         x.law x.before h a x.o oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa
 
 /-- **Any month of the ledger against the specification's `step`.** From a state that stands for a
@@ -197,48 +197,52 @@ theorem month
     (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry)
     (x : Args J P Sec W Status Rates N Item Level Spending Market)
-    (inv : Inv Rl pool person year R identical x.month s h) (c : Case I Rl pool AI C s h x) :
+    (inv : Inv Rl pool person R identical x.month s h) (c : Case I Rl pool AI C s h x) :
     ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
-      c.For I Rl pool AI C person year R plans identical assess a →
+      c.For I Rl pool AI C person R plans identical assess a →
       ∃ s', Ran I Rl pool AI C s x s' ∧
-        Inv Rl pool person year R identical (x.month + 1) s'
+        Inv Rl pool person R identical (x.month + 1) s'
           (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 := by
   obtain ⟨corr, dc, clear⟩ := inv
   cases c with
   | quiet u0 c0 u1 c1 f0 f1 fx pa idle =>
     refine ⟨[], fun a _ hin => ?_⟩
     obtain ⟨_, s', _, _, ht, hs, hc, corr', dc', clear', -⟩ := quiet_month I Lots.inheritingBI AI C s x.m x.lv
-      x.target x.closing x.sp x.market person year R plans identical assess x.month x.law x.before h a x.o u0 c0 u1 c1
+      x.target x.closing x.sp x.market person x.month.taxYear R plans identical assess x.month x.law x.before h a x.o u0 c0 u1 c1
       f0 f1 fx pa corr.1 dc clear idle hin
-    have lots := quiet_month_lots I Lots.inheritingBI AI C s x.m x.lv x.closing x.sp x.market person year R plans
+    have lots := quiet_month_lots I Lots.inheritingBI AI C s x.m x.lv x.closing x.sp x.market person x.month.taxYear R plans
       identical assess x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1 fx pa corr.1 dc corr.2
       clear hin _ s' hs
     have e := corr'.2.2.2
-    exact ⟨s', ⟨_, s', _, ht, hs, hc⟩, by rw [e]; exact ⟨corr', lots⟩, by rw [e]; exact dc', clear'⟩
+    have hy := (TieDues.next_month hin.before_december).2
+    exact ⟨s', ⟨_, s', _, ht, hs, hc⟩, by rw [e, hy]; exact ⟨corr', lots⟩, by rw [e]; exact dc', clear'⟩
   | death u0 c0 u1 c1 f0 f1 fx pa da ev e dead idle nodeem nostep counts =>
     refine ⟨[], fun a _ hin => ?_⟩
     obtain ⟨_, s4, s', _, ht, hs, hc, corr', dc', clear', -⟩ := death_month I Rl pool AI C s x.m x.lv x.target
-      x.closing x.sp x.market person year R plans identical assess x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1
+      x.closing x.sp x.market person x.month.taxYear R plans identical assess x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1
       fx pa da ev e dead corr dc clear idle hin nodeem nostep counts
     have e := corr'.1.2.2.2
-    exact ⟨s', ⟨_, s4, _, ht, hs, hc⟩, by rw [e]; exact corr', by rw [e]; exact dc', clear'⟩
+    have hy := (TieDues.next_month hin.before_december).2
+    exact ⟨s', ⟨_, s4, _, ht, hs, hc⟩, by rw [e, hy]; exact corr', by rw [e]; exact dc', clear'⟩
   | drawing oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 horder ho traded =>
     refine ⟨[], fun a _ hin => ?_⟩
     obtain ⟨_, s', _, _, hs, hc, corr', dc', clear', -⟩ := drawing_month I Lots.inheritingBI AI C s s3 x.m x.lv
-      x.target x.closing x.sp x.market person year R plans identical assess x.month x.law x.before h a x.o oa planOf
+      x.target x.closing x.sp x.market person x.month.taxYear R plans identical assess x.month x.law x.before h a x.o oa planOf
       ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa judged corr dc clear horder ho traded hin
     have e := corr'.1.2.2.2
-    exact ⟨s', ⟨s3, s', _, traded, hs, hc⟩, by rw [e]; exact corr', by rw [e]; exact dc', clear'⟩
+    have hy := (TieDues.next_month hin.before_december).2
+    exact ⟨s', ⟨s3, s', _, traded, hs, hc⟩, by rw [e, hy]; exact corr', by rw [e]; exact dc', clear'⟩
   | trading oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 horder ho htax traded date day charges
       shelters =>
     obtain ⟨sells, H⟩ := trading_month hj Lots.inheritingBI AI C s s3 x.m x.lv x.target x.closing x.sp x.market person
-      year R plans identical assess x.month x.law x.before h x.o oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1
+      x.month.taxYear R plans identical assess x.month x.law x.before h x.o oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1
       fx pa judgedX judged corr dc clear horder ho htax traded date day charges shelters
     refine ⟨sells, fun a hs hin => ?_⟩
     obtain ⟨hch, hdate, hin⟩ := hin
     obtain ⟨_, s', _, _, hset, hc, corr', dc', clear', -⟩ := H a hs hch hdate hin
     have e := corr'.1.2.2.2
-    exact ⟨s', ⟨s3, s', _, traded, hset, hc⟩, by rw [e]; exact corr', by rw [e]; exact dc', clear'⟩
+    have hy := (TieDues.next_month hin.before_december).2
+    exact ⟨s', ⟨s3, s', _, traded, hset, hc⟩, by rw [e, hy]; exact corr', by rw [e]; exact dc', clear'⟩
 
 /-! ## 3. Runs of months -/
 
@@ -250,12 +254,12 @@ the household `step` gives. A month in which `Case.For` cannot hold (today: one 
 with dues or an assessment and a death) satisfies this vacuously, so `Tied` is a whole run's tie only once every month can be told. -/
 def Tied : ℕ → Month → MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S →
     Household J P (Fin N) Sec W Status Item Carry → Prop
-  | 0, now, s, h => Inv Rl pool person year R identical now s h
-  | n + 1, now, s, h => Inv Rl pool person year R identical now s h ∧
+  | 0, now, s, h => Inv Rl pool person R identical now s h
+  | n + 1, now, s, h => Inv Rl pool person R identical now s h ∧
     ∀ (x : Args J P Sec W Status Rates N Item Level Spending Market) (c : Case I Rl pool AI C s h x),
       x.month = now →
       ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
-        c.For I Rl pool AI C person year R plans identical assess a →
+        c.For I Rl pool AI C person R plans identical assess a →
         ∃ s', Ran I Rl pool AI C s x s' ∧
           Tied n (now + 1) s' (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1
 
@@ -269,14 +273,14 @@ theorem tied
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Z) Rl pool)) :
     ∀ (n : ℕ) (now : Month) (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
       (h : Household J P (Fin N) Sec W Status Item Carry),
-      Inv Rl pool person year R identical now s h →
-        Tied I Rl pool AI C person year R plans identical assess n now s h
+      Inv Rl pool person R identical now s h →
+        Tied I Rl pool AI C person R plans identical assess n now s h
   | 0, _, _, _, inv => by unfold Tied; exact inv
   | n + 1, now, s, h, inv => by
     unfold Tied
     refine ⟨inv, fun x c hm => ?_⟩
     subst hm
-    obtain ⟨sells, H⟩ := month I Rl pool AI C person year R plans identical assess judgedX judged hj s h x inv c
+    obtain ⟨sells, H⟩ := month I Rl pool AI C person R plans identical assess judgedX judged hj s h x inv c
     refine ⟨sells, fun a hs hin => ?_⟩
     obtain ⟨s', ran, inv'⟩ := H a hs hin
     exact ⟨s', ran, tied judgedX judged hj n _ s' _ inv'⟩
@@ -292,7 +296,7 @@ theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum 
     (I : books.postings.Lots Lots.Inheriting) (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (AI : books.ledger.Assessor A)
     (C : Conv (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S Level Spending Market Paid Receipt E A)
-    (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item) (plans : Plans J W)
+    (person : Fin 2 → P) (R : Readings J P (Fin N) Item) (plans : Plans J W)
     (identical : J → Sec → Sec → Bool) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
     (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh → ∃ ex, r = core.result.Result.Ok ex)
     (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh → ∃ x, r = core.result.Result.Ok (some x))
@@ -300,14 +304,14 @@ theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum 
     (s : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry) (lots0 : Lots.Inheriting)
     (units : Array (Array U64 2#usize) 3#usize) (os : List Lots.OpenLot) (title : ℕ → Ownership P)
-    (opening : TieOpen.OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) year s h)
-    (lin : TieOpen.LotsOpeningIn Rl pool lots0 units os title s h) (now : Month) (tax : TieDues.OpeningIn now h)
+    (now : Month) (opening : TieOpen.OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) now.taxYear s h)
+    (lin : TieOpen.LotsOpeningIn Rl pool lots0 units os title s h) (tax : TieDues.OpeningIn now h)
     (n : ℕ) :
-    Tied I Rl pool AI C person year R plans identical assess n now s h := by
-  obtain ⟨corr, cov⟩ := TieOpen.opening_corrAll Rl pool year s h lots0 units os title opening lin person R
+    Tied I Rl pool AI C person R plans identical assess n now s h := by
+  obtain ⟨corr, cov⟩ := TieOpen.opening_corrAll Rl pool now.taxYear s h lots0 units os title opening lin person R
   have dc := TieDues.opening R.country tax
   rw [← opening.no_owing] at dc
-  exact tied I Rl pool AI C person year R plans identical assess judgedX judged hj n now s h
+  exact tied I Rl pool AI C person R plans identical assess judgedX judged hj n now s h
     ⟨corr, dc, cov.clear identical⟩
 
 end Merrillfront.Simulator.Ledger.TieAny

@@ -25,7 +25,7 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Simulator.Ledger.IndexedLaw
 
-open Merrillfront Merrillfront.Simulator.Ledger
+open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger
 
 /-- **A country's assessment of a year, indexed back from real cents**: of what the ledger's assessor
 gives for the year (`tax`, in real cents), the ledger's country `k`'s tax less what it refunds and the
@@ -102,5 +102,240 @@ theorem TodaysLawIndexed.closed {J : Type} {country : Fin 2 → J} {assessed : J
   have e1 : ((due.toNat : ℕ) : ℤ) - ((-due).toNat : ℕ) = due := by omega
   rw [e1] at lo' hi' ⊢
   omega
+
+/-- A residual of a failed step is an error. -/
+theorem residual_err {T : Type} {res : core.result.Result Never books.postings.Fault}
+    {r : core.result.Result T books.postings.Fault}
+    (h : core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual T
+      (core.convert.FromSame books.postings.Fault) res = Result.ok r) : ∃ e, r = .Err e := by
+  cases res with
+  | Ok x => cases x
+  | Err e =>
+    simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at h
+    exact ⟨e, h.symm⟩
+
+theorem branch_ok {T : Type} {r : core.result.Result T books.postings.Fault} {v : T}
+    (h : core.result.Result.Insts.CoreOpsTry.branch r = Result.ok (.Continue v)) : r = .Ok v := by
+  cases r <;> simp [core.result.Result.Insts.CoreOpsTry.branch] at h ⊢
+  exact h
+
+/-- What the close records of a tax from its values, country by country. -/
+theorem closedFrom_of {tax : books.ledger.Tax} {level : ℕ} {cl : books.ledger.Closing}
+    {du dc l0 l1 : I64} {bu bc wu wc n0 n1 : U64} {u c b0 b1 : ℤ}
+    (hd : tax.due.val = [du, dc]) (hb : tax.base.val = [bu, bc])
+    (hl : cl.left.val = [l0, l1]) (hw : cl.withheld.val = [wu, wc]) (hn : cl.next.val = [n0, n1])
+    (gu : Closes.nominalV du.val level = some u) (gc : Closes.nominalV dc.val level = some c)
+    (g0 : Closes.nominalV (UScalar.hcast .I64 bu).val level = some b0)
+    (g1 : Closes.nominalV (UScalar.hcast .I64 bc).val level = some b1)
+    (el0 : l0.val = Year.dueP u wu.val) (el1 : l1.val = Year.dueP c wc.val)
+    (en0 : n0.val = b0.toNat) (en1 : n1.val = b1.toNat) : ClosedFrom cl tax level := by
+  intro k
+  rcases k with ⟨_ | _ | _, hk⟩
+  · exact ⟨u, b0, by simp [hd, gu], by simpa [hb] using g0, by simp [hl, hw, el0], by simp [hn, en0]⟩
+  · exact ⟨c, b1, by simp [hd, gc], by simpa [hb] using g1, by simp [hl, hw, el1], by simp [hn, en1]⟩
+  · omega
+
+/-- The close's base of the next year's instalments: nothing below nothing. -/
+theorem clip_val {x : I64} {n : U64}
+    (h : (if x < 0#i64 then Result.ok 0#u64 else Result.ok (IScalar.hcast .U64 x)) = Result.ok n) :
+    n.val = x.val.toNat := by
+  split at h
+  · rename_i hlt
+    rw [← Result.ok_injective h]
+    have : x.val < 0 := hlt
+    simp
+    omega
+  · rename_i hlt
+    rw [← Result.ok_injective h]
+    have : ¬ x.val < 0 := hlt
+    have hx : x.val < 2 ^ 63 := by scalar_tac
+    simp only [IScalar.hcast_val_eq, UScalarTy.U64_numBits_eq]
+    rw [Int.emod_eq_of_lt (by omega) (by omega)]
+
+/-- A table of zeros, `n` rows of `m`. -/
+abbrev zeros (n m : Usize) : Array (Array U64 m) n := Array.repeat n (Array.repeat m 0#u64)
+
+/-- **What a year's close that returns records**: the year's close (`this.closed`) made from the
+assessor's tax at the year's price level (`ClosedFrom`), its withholding toward each country the
+year's (`Closes.withheldV`), the rest of the tax owing as it was; the cash as it was; the year's pay
+and income figures and payout tallies cleared, and the next year's price level `level`. -/
+theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State) (a : A)
+    (month : Usize) (level fx : U64) (marks : Option (Array I64 2#usize)) (closed : books.ledger.Closed)
+    (st' : books.ledger.State)
+    (h : books.ledger.close AI st a month level fx marks = Result.ok (core.result.Result.Ok closed, st')) :
+    ∃ (tax : books.ledger.Tax) (cl : books.ledger.Closing),
+      ClosedFrom cl tax st.tallies.level.val ∧
+      Closes.withheldV (Figures.rowsOf st.annual.withheld) =
+        some ((cl.withheld.val[0]!).val, (cl.withheld.val[1]!).val) ∧
+      st'.owing = { st.owing with this := { st.owing.this with closed := some cl } } ∧
+      st'.cash = st.cash ∧ st'.tallies.level = level ∧ st'.tallies.payouts = zeros 2#usize 2#usize ∧
+      st'.annual = ⟨zeros 2#usize 4#usize, zeros 2#usize 2#usize, zeros 2#usize 2#usize⟩ ∧
+      st'.pay = ⟨zeros 2#usize 2#usize⟩ := by
+  unfold books.ledger.close at h
+  obtain ⟨tax, -, h⟩ := bind_returned h
+  obtain ⟨w, hw, h⟩ := bind_returned h
+  obtain ⟨cf, hcf, h⟩ := bind_returned h
+  cases cf with
+  | Break res =>
+    obtain ⟨r1, hr1, h⟩ := bind_returned h
+    obtain ⟨e, rfl⟩ := residual_err hr1
+    simp at h
+  | Continue wv =>
+  have gw : Year.Got (fun w : Array U64 2#usize => (w.val[0]!.val, w.val[1]!.val)) (.Ok wv)
+      (Closes.withheldV (Figures.rowsOf st.annual.withheld)) := by
+    obtain ⟨v, hv, p⟩ := Journal.ok_of_spec (Closes.withheld_toward_spec st.annual)
+    rw [hw] at hv
+    rw [← Result.ok_injective hv, branch_ok hcf] at p
+    exact p
+  obtain ⟨du, dc, hd⟩ := Figures.arr2v tax.due
+  obtain ⟨bu, bc, hb⟩ := Figures.arr2v tax.base
+  obtain ⟨wu, wc, hwv⟩ := Figures.arr2v wv
+  obtain ⟨x1, -, h⟩ := bind_returned h
+  obtain ⟨x2, -, h⟩ := bind_returned h
+  obtain ⟨x3, -, h⟩ := bind_returned h
+  obtain ⟨x4, -, h⟩ := bind_returned h
+  obtain ⟨x5, -, h⟩ := bind_returned h
+  obtain ⟨x6, -, h⟩ := bind_returned h
+  obtain ⟨x7, -, h⟩ := bind_returned h
+  obtain ⟨cf1, -, h⟩ := bind_returned h
+  cases cf1 with
+  | Break res =>
+    obtain ⟨r1, hr1, h⟩ := bind_returned h
+    obtain ⟨e, rfl⟩ := residual_err hr1
+    simp at h
+  | Continue v1 =>
+  obtain ⟨r2, hr2, h⟩ := bind_returned h
+  obtain ⟨cf2, hcf2, h⟩ := bind_returned h
+  cases cf2 with
+  | Break res =>
+    obtain ⟨r1, hr1, h⟩ := bind_returned h
+    obtain ⟨e, rfl⟩ := residual_err hr1
+    simp at h
+  | Continue v2 =>
+  have gl : Year.Got (fun l : Array I64 2#usize => (l.val[0]!.val, l.val[1]!.val)) (.Ok v2)
+      (Closes.leftV du.val dc.val wu.val wc.val st.tallies.level.val) := by
+    obtain ⟨v, hv, p⟩ := Journal.ok_of_spec (Closes.left_of_spec tax wv st.tallies.level du dc hd wu wc hwv)
+    rw [hr2] at hv
+    rw [← Result.ok_injective hv, branch_ok hcf2] at p
+    exact p
+  obtain ⟨y1, -, h⟩ := bind_returned h
+  obtain ⟨y2, -, h⟩ := bind_returned h
+  obtain ⟨y3, -, h⟩ := bind_returned h
+  obtain ⟨y4, -, h⟩ := bind_returned h
+  obtain ⟨y5, -, h⟩ := bind_returned h
+  obtain ⟨y6, -, h⟩ := bind_returned h
+  obtain ⟨y7, -, h⟩ := bind_returned h
+  obtain ⟨cf3, -, h⟩ := bind_returned h
+  cases cf3 with
+  | Break res =>
+    obtain ⟨r1, hr1, h⟩ := bind_returned h
+    obtain ⟨e, rfl⟩ := residual_err hr1
+    simp at h
+  | Continue v3 =>
+  obtain ⟨i11, hi11, h⟩ := bind_returned h
+  obtain ⟨i12, hi12, h⟩ := bind_returned h
+  obtain ⟨r4, hr4, h⟩ := bind_returned h
+  obtain ⟨cf4, hcf4, h⟩ := bind_returned h
+  cases cf4 with
+  | Break res =>
+    obtain ⟨r1, hr1, h⟩ := bind_returned h
+    obtain ⟨e, rfl⟩ := residual_err hr1
+    simp at h
+  | Continue v4 =>
+  obtain ⟨i13, hi13, h⟩ := bind_returned h
+  obtain ⟨i14, hi14, h⟩ := bind_returned h
+  obtain ⟨r5, hr5, h⟩ := bind_returned h
+  obtain ⟨cf5, hcf5, h⟩ := bind_returned h
+  cases cf5 with
+  | Break res =>
+    obtain ⟨r1, hr1, h⟩ := bind_returned h
+    obtain ⟨e, rfl⟩ := residual_err hr1
+    simp at h
+  | Continue v5 =>
+  have e0 : i11 = bu := by
+    rw [Closes.us_eq, Figures.ix0 _ hb] at hi11; exact (Result.ok_injective hi11).symm
+  have e1 : i13 = bc := by
+    rw [Closes.canada_eq, Figures.ix1 _ hb] at hi13; exact (Result.ok_injective hi13).symm
+  have e2 : i12 = UScalar.hcast .I64 bu := by
+    rw [← e0]; exact (Result.ok_injective hi12).symm
+  have e3 : i14 = UScalar.hcast .I64 bc := by
+    rw [← e1]; exact (Result.ok_injective hi14).symm
+  have g4 : Closes.nominalV (UScalar.hcast .I64 bu).val st.tallies.level.val = some v4.val := by
+    obtain ⟨v, hv, p⟩ := Journal.ok_of_spec (Closes.nominal_spec i12 st.tallies.level)
+    rw [hr4] at hv
+    rw [← Result.ok_injective hv, branch_ok hcf4, e2] at p
+    exact Year.got_ok p
+  have g5 : Closes.nominalV (UScalar.hcast .I64 bc).val st.tallies.level.val = some v5.val := by
+    obtain ⟨v, hv, p⟩ := Journal.ok_of_spec (Closes.nominal_spec i14 st.tallies.level)
+    rw [hr5] at hv
+    rw [← Result.ok_injective hv, branch_ok hcf5, e3] at p
+    exact Year.got_ok p
+  have gw' := Year.got_ok gw
+  have gl' := Year.got_ok gl
+  obtain ⟨l0, l1, hl⟩ := Figures.arr2v v2
+  unfold Closes.leftV at gl'
+  split at gl'
+  case h_2 => cases gl'
+  rename_i u c gu gc
+  have el := Option.some.inj gl'
+  simp only [hl, Prod.mk.injEq] at el
+  cases marks with
+  | none =>
+    obtain ⟨i15, hi15, h⟩ := bind_returned h
+    obtain ⟨i16, hi16, h⟩ := bind_returned h
+    obtain ⟨i17, hi17, h⟩ := bind_returned h
+    obtain ⟨i18, hi18, h⟩ := bind_returned h
+    obtain ⟨z1, -, h⟩ := bind_returned h
+    obtain ⟨z2, -, h⟩ := bind_returned h
+    rw [Closes.us_eq, Figures.ix0 _ rfl] at hi15
+    rw [Closes.canada_eq, Figures.ix1 _ rfl] at hi17
+    rw [← Result.ok_injective hi15] at hi16
+    rw [← Result.ok_injective hi17] at hi18
+    have e := Result.ok_injective h
+    simp only [Prod.mk.injEq] at e
+    obtain ⟨-, rfl⟩ := e
+    refine ⟨tax, _, closedFrom_of hd hb hl hwv rfl gu gc g4 g5 el.1.symm el.2.symm (clip_val hi16)
+      (clip_val hi18), gw', rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | some mk =>
+    obtain ⟨m1, -, h⟩ := bind_returned h
+    obtain ⟨m2, -, h⟩ := bind_returned h
+    obtain ⟨m3, -, h⟩ := bind_returned h
+    obtain ⟨m4, -, h⟩ := bind_returned h
+    obtain ⟨m5, -, h⟩ := bind_returned h
+    obtain ⟨m6, -, h⟩ := bind_returned h
+    obtain ⟨cf6, -, h⟩ := bind_returned h
+    cases cf6 with
+    | Break res =>
+      obtain ⟨r1, hr1, h⟩ := bind_returned h
+      obtain ⟨e, rfl⟩ := residual_err hr1
+      simp at h
+    | Continue v6 =>
+    obtain ⟨n1, -, h⟩ := bind_returned h
+    obtain ⟨n2, -, h⟩ := bind_returned h
+    obtain ⟨n3, -, h⟩ := bind_returned h
+    obtain ⟨n4, -, h⟩ := bind_returned h
+    obtain ⟨n5, -, h⟩ := bind_returned h
+    obtain ⟨n6, -, h⟩ := bind_returned h
+    obtain ⟨n7, -, h⟩ := bind_returned h
+    obtain ⟨n8, -, h⟩ := bind_returned h
+    obtain ⟨n9, -, h⟩ := bind_returned h
+    obtain ⟨n10, -, h⟩ := bind_returned h
+    obtain ⟨n11, -, h⟩ := bind_returned h
+    obtain ⟨n12, -, h⟩ := bind_returned h
+    obtain ⟨i28, hi28, h⟩ := bind_returned h
+    obtain ⟨i29, hi29, h⟩ := bind_returned h
+    obtain ⟨i30, hi30, h⟩ := bind_returned h
+    obtain ⟨i31, hi31, h⟩ := bind_returned h
+    obtain ⟨z1, -, h⟩ := bind_returned h
+    obtain ⟨z2, -, h⟩ := bind_returned h
+    rw [Closes.us_eq, Figures.ix0 _ rfl] at hi28
+    rw [Closes.canada_eq, Figures.ix1 _ rfl] at hi30
+    rw [← Result.ok_injective hi28] at hi29
+    rw [← Result.ok_injective hi30] at hi31
+    have e := Result.ok_injective h
+    simp only [Prod.mk.injEq] at e
+    obtain ⟨-, rfl⟩ := e
+    refine ⟨tax, _, closedFrom_of hd hb hl hwv rfl gu gc g4 g5 el.1.symm el.2.symm (clip_val hi29)
+      (clip_val hi31), gw', rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end Merrillfront.Simulator.Ledger.IndexedLaw

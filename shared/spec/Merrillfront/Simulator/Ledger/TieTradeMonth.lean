@@ -814,8 +814,9 @@ theorem ordered_month [FinEnum J] [FinEnum P]
     have k := (step_taxKept plans identical assess month law before h a o).2
     rw [hwith, hkw, List.append_assoc] at k
     exact (List.append_cancel_left k).symm
-  have dc' := TieFallDue.step_posted plans identical assess month law before h a o R.country ow o1 o' w d0 d1
-    hin.year_two hin.before_december (TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1) dc st0 st1 hin.paying
+  have dc' := TieDues.DuesAt.next hin.before_december <|
+    TieFallDue.step_posted plans identical assess month law before h a o R.country ow o1 o' w d0 d1
+    hin.year_two (TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1) dc st0 st1 hin.paying
     (fun k => by rw [hwith]; exact hwk k)
     (fun k => by
       rw [hrw, TieDues.toward_append, tk, TieMonth.toward_none _ _ _ _ hin.pays_dated hne])
