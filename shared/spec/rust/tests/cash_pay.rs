@@ -262,17 +262,7 @@ fn a_withdrawal_from_an_account_not_pretax_is_a_plain_move() {
     // Into a taxable account that cannot take it: refused after the gross left.
     let mut cash = cash_of(&[u64::MAX, 10_00, 0], 0, 0);
     let mut annual = figures();
-    let got = withdraw(
-        &mut cash,
-        &mut annual,
-        0,
-        1,
-        10_00,
-        &pretax,
-        0,
-        &people,
-        0,
-    );
+    let got = withdraw(&mut cash, &mut annual, 0, 1, 10_00, &pretax, 0, &people, 0);
     assert_eq!(got, Err(Failure::Refused(Fault::Range)));
     assert_eq!(
         (cash.accounts[0].cash, cash.accounts[1].cash),
@@ -288,17 +278,7 @@ fn a_withdrawal_is_skipped_or_refused() {
     // Short of cash: skipped, nothing changes.
     let mut cash = cash_of(&[5_00, 99_99], 0, 0);
     let mut annual = figures();
-    let got = withdraw(
-        &mut cash,
-        &mut annual,
-        0,
-        1,
-        100_00,
-        &pretax,
-        0,
-        &people,
-        0,
-    );
+    let got = withdraw(&mut cash, &mut annual, 0, 1, 100_00, &pretax, 0, &people, 0);
     assert_eq!(got, Ok(None));
     assert_eq!(
         (cash.accounts[0].cash, cash.accounts[1].cash),
@@ -306,17 +286,7 @@ fn a_withdrawal_is_skipped_or_refused() {
     );
     assert!(same_annual(&annual, &figures()));
     // Not a pretax account and short of cash: skipped too.
-    let got = withdraw(
-        &mut cash,
-        &mut annual,
-        1,
-        0,
-        5_01,
-        &pretax,
-        0,
-        &people,
-        0,
-    );
+    let got = withdraw(&mut cash, &mut annual, 1, 0, 5_01, &pretax, 0, &people, 0);
     assert_eq!(got, Ok(None));
     assert_eq!(
         (cash.accounts[0].cash, cash.accounts[1].cash),
@@ -341,17 +311,7 @@ fn a_withdrawal_is_skipped_or_refused() {
     );
     // A net that does not fit the taxable account: refused after the gross left the plan.
     let mut cash = cash_of(&[u64::MAX, 10_00], 0, 0);
-    let got = withdraw(
-        &mut cash,
-        &mut annual,
-        0,
-        1,
-        10_00,
-        &pretax,
-        0,
-        &people,
-        0,
-    );
+    let got = withdraw(&mut cash, &mut annual, 0, 1, 10_00, &pretax, 0, &people, 0);
     assert_eq!(got, Err(Failure::Refused(Fault::Range)));
     assert_eq!(
         (cash.accounts[0].cash, cash.accounts[1].cash),
@@ -373,16 +333,6 @@ fn a_withdrawal_is_skipped_or_refused() {
     assert_eq!(got, Err(Failure::Unfit));
     // Withholding toward no country: the figures refuse it.
     let mut cash = cash_of(&[0, 10_00], 0, 0);
-    let got = withdraw(
-        &mut cash,
-        &mut annual,
-        0,
-        1,
-        10_00,
-        &pretax,
-        0,
-        &people,
-        2,
-    );
+    let got = withdraw(&mut cash, &mut annual, 0, 1, 10_00, &pretax, 0, &people, 2);
     assert_eq!(got, Err(Failure::Unfit));
 }
