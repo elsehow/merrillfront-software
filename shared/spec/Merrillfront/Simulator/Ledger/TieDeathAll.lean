@@ -35,13 +35,13 @@ theorem corr_of_same {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : Tax
     {R : Readings J P (Fin N) Item} {s s' : MState M S} {g g' : Household J P (Fin N) Sec W Status Item Carry}
     {dues : List (TaxDue J)} (hc : Corr M person year R s g dues)
     (cash : s'.g.cash = s.g.cash) (pay : s'.g.pay = s.g.pay) (annual : s'.g.annual = s.g.annual)
-    (payouts : s'.g.tallies.payouts = s.g.tallies.payouts)
+    (payouts : s'.g.tallies.payouts = s.g.tallies.payouts) (owing : s'.g.owing = s.g.owing)
     (hcash : g'.books.holdings.cash = g.books.holdings.cash)
     (hsh : ∀ a sec, blockShares g' a sec = blockShares g a sec) (howed : g'.owed = g.owed)
     (hpaid : g'.paid = g.paid) (hwith : g'.withheld = g.withheld) :
     Corr M person year R s' g' dues := by
-  obtain ⟨hc, hf, hp⟩ := hc
-  refine ⟨?_, ?_, ?_⟩
+  obtain ⟨hc, hf, hp, hq⟩ := hc
+  refine ⟨?_, ?_, ?_, by rw [owing]; exact hq⟩
   · show CashCorr M.taxable M.held s'.g.cash g' dues
     rw [cash]
     exact ⟨hc.accounts, fun a => by rw [hcash]; exact hc.cash a,
@@ -51,7 +51,7 @@ theorem corr_of_same {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : Tax
     exact ⟨fun i k => by rw [pay, hpaid]; exact hf.pay i k,
       fun i k => by rw [annual, hpaid]; exact hf.leave i k,
       fun i k => by rw [annual, hpaid]; exact hf.benefits i k,
-      by rw [annual, hwith]; exact hf.withheld⟩
+      fun i k => by rw [annual, hwith]; exact hf.withheld i k⟩
   · show PayoutCorr person year R s'.g.tallies g'
     exact ⟨fun i k => by rw [payouts, hpaid]; exact hp.payouts i k⟩
 
@@ -98,8 +98,8 @@ theorem death_keeps_corrAll (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
   obtain ⟨s', hs'⟩ := deathPhase_returns inheritingBI (inheritingBequest (W := W) (Z := Z) Rl pool) s a hpre
   obtain ⟨⟨h', ops⟩, hd⟩ := Option.isSome_iff_exists.mp (h.die_isSome law price exchange date (Rl.person m))
   obtain ⟨hcash, hsh, howed, hpaid, hwith⟩ := die_keeps h law price exchange date _ hd
-  obtain ⟨hg, hpay, hann, hpo⟩ := deathPhase_keeps hs'
-  exact ⟨s', h', ops, hs', hd, corr_of_same hc.1 hg hpay hann hpo hcash hsh howed hpaid hwith,
+  obtain ⟨hg, hpay, hann, hpo, how⟩ := deathPhase_keeps hs'
+  exact ⟨s', h', ops, hs', hd, corr_of_same hc.1 hg hpay hann hpo how hcash hsh howed hpaid hwith,
     death_keeps_lotsCorr_month Rl pool hev hpre hc.2 hs' m hm hd common share deemed_iff hprice us_cents
       fx_pos ca_cents nodeem nostep counts⟩
 

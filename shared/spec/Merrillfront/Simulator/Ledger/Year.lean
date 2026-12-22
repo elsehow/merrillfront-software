@@ -362,28 +362,19 @@ theorem gain_of_clamps :
 theorem fine_val : books.year.FINE.val = FINE := by
   unfold books.year.FINE; decide +kernel
 
-def deflateFine (c level : ℕ) : Option ℕ := (mulP c FINE).bind (deflateU · level)
+/-- A nominal amount in fine units, if it fits. -/
+def fineOf (c : ℕ) : Option ℕ := mulP c FINE
 
-theorem deflate_fine_spec (c level : U64) :
-    books.year.deflate_fine c level ⦃ r => Same r (deflateFine c.val level.val) ⦄ := by
-  unfold books.year.deflate_fine
-  simp only [lift, bind_ok]
+theorem fine_of_spec (c : U64) :
+    (lift (U64.checked_mul c books.year.FINE) : Result (Option U64)) ⦃ r => Same r (fineOf c.val) ⦄ := by
   have := checked_mul_same c books.year.FINE
   rw [fine_val] at this
-  cases e : U64.checked_mul c books.year.FINE with
-  | none =>
-    rw [e] at this
-    simp only [Same, Option.map_none] at this
-    simp [WP.spec_ok, Same, deflateFine, ← this]
-  | some z =>
-    rw [e] at this
-    simp only [Same, Option.map_some] at this
-    simpa [deflateFine, ← this] using deflate_u_spec z level
+  simpa [lift, WP.spec_ok, fineOf] using this
 
 theorem nearest_le (n d : ℕ) : nearest n d ≤ n / d + 1 := by
   simp only [nearest]; split <;> omega
 
-/-- A year's tally in whole real cents, from the fine units. It never fails. -/
+/-- A year's tally in whole cents, from the fine units. It never fails. -/
 theorem whole_spec (fine : U64) :
     books.year.whole fine ⦃ r => r.val = nearest fine.val FINE ⦄ := by
   unfold books.year.whole
@@ -1656,20 +1647,20 @@ theorem tally_loop_spec (stock bond cash : Array U64 2#usize) (payouts : Array (
         exact ⟨D0, I0, D1, I1, h0, h1, ht⟩
   · left; exact ⟨rfl, hp⟩
 
-/-- A month's taxable payouts, deflated to real fine units and shared among the two owners,
-join each owner's tallies. `Err Range` when a deflation or a sum does not fit, or a division
+/-- A month's taxable payouts, in nominal fine units and shared among the two owners,
+join each owner's tallies. `Err Range` when a conversion or a sum does not fit, or a division
 fails; then owner 1's tallies are untouched, and owner 0's may already have taken their shares
 (the tallies are the caller's to discard on failure). -/
 theorem tally_payouts_spec (payouts : Array (Array U64 2#usize) 2#usize) (d0 i0 d1 i1 : ℕ)
     (hp : tallyVals payouts = [[d0, i0], [d1, i1]]) (got : books.postings.Got)
-    (weights : books.year.Weights) (after before : U64)
+    (weights : books.year.Weights)
     (ws0 ws1 wb0 wb1 wc0 wc1 : U64) (hs : weights.stock.val = [ws0, ws1])
     (hb : weights.bond.val = [wb0, wb1]) (hc : weights.cash.val = [wc0, wc1]) :
-    books.year.tally_payouts payouts got weights after before ⦃ r => match r.1 with
+    books.year.tally_payouts payouts got weights ⦃ r => match r.1 with
       | .Ok () => ∃ V V1 V2 s0 s1 b0 b1 c0 c1 D0 I0 D1 I1,
-          deflateFine got.stock.val after.val = some V ∧
-          deflateFine got.bond.val after.val = some V1 ∧
-          deflateFine got.interest.val before.val = some V2 ∧
+          fineOf got.stock.val = some V ∧
+          fineOf got.bond.val = some V1 ∧
+          fineOf got.interest.val = some V2 ∧
           Divides V ws0.val ws1.val s0 s1 ∧ Divides V1 wb0.val wb1.val b0 b1 ∧
           Divides V2 wc0.val wc1.val c0 c1 ∧
           rowTally d0 i0 s0 b0 c0 D0 I0 ∧ rowTally d1 i1 s1 b1 c1 D1 I1 ∧
@@ -1677,13 +1668,13 @@ theorem tally_payouts_spec (payouts : Array (Array U64 2#usize) 2#usize) (d0 i0 
       | .Err f => f = .Range ∧ (tallyVals r.2 = [[d0, i0], [d1, i1]] ∨
           ∃ D0 I0, tallyVals r.2 = [[D0, I0], [d1, i1]]) ⦄ := by
   unfold books.year.tally_payouts
-  apply WP.spec_bind (deflate_fine_spec got.stock after)
+  apply WP.spec_bind (fine_of_spec got.stock)
   rintro (_|v) h
   · simp [WP.spec_ok, hp]
-  · apply WP.spec_bind (deflate_fine_spec got.bond after)
+  · apply WP.spec_bind (fine_of_spec got.bond)
     rintro (_|v1) h1
     · simp [WP.spec_ok, hp]
-    · apply WP.spec_bind (deflate_fine_spec got.interest before)
+    · apply WP.spec_bind (fine_of_spec got.interest)
       rintro (_|v2) h2
       · simp [WP.spec_ok, hp]
       · apply WP.spec_bind (divide_spec v weights.stock ws0 ws1 hs)

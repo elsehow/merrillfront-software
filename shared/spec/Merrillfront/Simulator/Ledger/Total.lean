@@ -2,6 +2,7 @@ module
 
 public import Merrillfront.Simulator.Ledger.PayCash
 public import Merrillfront.Simulator.Ledger.Execute
+public import Merrillfront.Simulator.Ledger.Dues
 
 /-!
 # The model book returns
@@ -174,8 +175,7 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
     -- the growth
     (∀ (s : MState M S) sp mk u g',
       s.g.grow (C.growArgs s sp mk).taxable (C.growArgs s sp mk).units (C.growArgs s sp mk).quote
-        (C.growArgs s sp mk).rates (C.growArgs s sp mk).weights (C.growArgs s sp mk).before
-        (C.growArgs s sp mk).after = Result.ok (core.result.Result.Ok u, g') →
+        (C.growArgs s sp mk).rates (C.growArgs s sp mk).weights = Result.ok (core.result.Result.Ok u, g') →
       ∃ s', (modelBook I BI AI C).grow s sp mk = Result.ok s' ∧
         (mjournal (M := M) (S := S)).appends s s') ∧
     -- the death
@@ -185,10 +185,11 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
         ∃ s', (modelBook I BI AI C).pass_at_death s m lv = Result.ok s' ∧
           (mjournal (M := M) (S := S)).appends s s') ∧
     -- the year's close
-    (∀ (s : MState M S) m lv last receipt closed g',
+    (∀ (s : MState M S) m lv last receipt closed g' g'',
       s.g.close AI (C.assessor s m lv) m (C.closeArgs s m lv last).level (C.closeArgs s m lv last).fx
         (C.closeArgs s m lv last).marks =
           Result.ok (core.result.Result.Ok closed, g') →
+      settleLast g' last = Result.ok g'' →
       ∃ s', (modelBook I BI AI C).assess s m lv last receipt = Result.ok (s', C.estate s closed receipt) ∧
         (mjournal (M := M) (S := S)).appends s s') := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -234,20 +235,42 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
       · rw [mjournal_appends, (keep_spec hk).1]
         exact Ghost.recordIncome_preserves s.g facts fx _ _ hr
   · intro s m sp hpre
-    obtain ⟨r, s0, hph, hap⟩ := payCashPhase_returns s _ hpre
-    cases r with
-    | Ok p =>
-      exact ⟨core.result.Result.Ok (C.report s p), { s0 with shell := C.afterPay s p },
-        by simp only [modelBook, hph, bind_ok]; rfl, hap⟩
+    obtain ⟨rd, g1, hd⟩ := Dues.Ghost.postDues_returns s.g (C.calendar s m)
+    have hacc : g1.cash.accounts = s.g.cash.accounts := by
+      unfold Ghost.postDues at hd
+      obtain ⟨⟨r0, c, o⟩, hp, hh⟩ := bind_returned hd
+      rw [← (Prod.mk.inj (Result.ok_injective hh)).2]
+      exact post_dues_accounts _ _ _ _ hp
+    have hlots : g1.lots = s.g.lots := by
+      unfold Ghost.postDues at hd
+      obtain ⟨⟨r0, c, o⟩, hp, hh⟩ := bind_returned hd
+      rw [← (Prod.mk.inj (Result.ok_injective hh)).2]
+    obtain ⟨s1, hk⟩ := keep_returns s g1 s.shell hlots
+    have a0 : (mjournal (M := M) (S := S)).appends s s1 := mjournal_appends.mpr (by
+      rw [(keep_spec hk).1]; exact Ghost.postDues_preserves s.g _ _ _ hd)
+    cases rd with
     | Err f =>
-      exact ⟨core.result.Result.Err (C.refuse f), s0, by simp only [modelBook, hph, bind_ok]; rfl, hap⟩
+      exact ⟨core.result.Result.Err (C.refuse f), s1, by simp [modelBook, hd, hk], a0⟩
+    | Ok _ =>
+      have hpre1 : PayCashPre M s1 (C.payArgs s m sp) := by
+        have : s1.g.cash.accounts = s.g.cash.accounts := by rw [(keep_spec hk).1, hacc]
+        unfold PayCashPre at hpre ⊢
+        rw [this]; exact hpre
+      obtain ⟨r, s0, hph, hap⟩ := payCashPhase_returns s1 _ hpre1
+      cases r with
+      | Ok p =>
+        exact ⟨core.result.Result.Ok (C.report s p), { s0 with shell := C.afterPay s p },
+          by simp [modelBook, hd, hk, hph], mjournal.appends_trans a0 hap⟩
+      | Err f =>
+        exact ⟨core.result.Result.Err (C.refuse f), s0, by simp [modelBook, hd, hk, hph],
+          mjournal.appends_trans a0 hap⟩
   · intro s sp mk u g' hr
-    obtain ⟨s', hk⟩ := keep_returns s g' (C.growShell s sp mk) (grow_keeps s.g _ _ _ _ _ _ _ g' ⟨_, hr⟩)
+    obtain ⟨s', hk⟩ := keep_returns s g' (C.growShell s sp mk) (grow_keeps s.g _ _ _ _ _ g' ⟨_, hr⟩)
     refine ⟨s', ?_, ?_⟩
     · simp only [modelBook, hr, bind_ok]
       exact hk
     · rw [mjournal_appends, (keep_spec hk).1]
-      exact Ghost.grow_appends s.g g' _ _ _ _ _ _ _ hr
+      exact Ghost.grow_appends s.g g' _ _ _ _ _ hr
   · intro s m lv d hd
     refine ⟨fun hn => ?_, fun a hs hpre => ?_⟩
     · subst hn
@@ -263,13 +286,12 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
           change finish s _ _ = _ at hrun
           exact finish_appends hrun
         exact this
-  · intro s m lv last receipt closed g' hr
-    obtain ⟨s', hk⟩ := keep_returns s g' (C.afterClose s closed)
-      (close_keeps AI s.g _ m _ _ _ _ g' hr)
+  · intro s m lv last receipt closed g' g'' hr hl
+    obtain ⟨s', hk⟩ := keep_returns s g'' (C.afterClose s closed)
+      (by rw [settleLast_lots hl]; exact close_keeps AI s.g _ m _ _ _ _ g' hr)
     refine ⟨s', ?_, ?_⟩
-    · simp only [modelBook, hr, bind_ok]
-      simp [hk]
+    · simp [modelBook, hr, hl, hk]
     · rw [mjournal_appends, (keep_spec hk).1]
-      exact Ghost.close_preserves AI s.g _ _ _ _ _ _ _ hr
+      exact journal.appends_trans (Ghost.close_preserves AI s.g _ _ _ _ _ _ _ hr) (settleLast_appends hl)
 
 end Merrillfront.Simulator.Ledger.Total

@@ -226,12 +226,12 @@ withholding and the payout tallies. -/
 theorem deathPhase_keeps {BI : books.ledger.Bequest L} {s : MState M S} {a : DeathArgs} {s' : MState M S}
     (h : deathPhase BI s a = Result.ok s') :
     s'.g.cash = s.g.cash ∧ s'.g.pay = s.g.pay ∧ s'.g.annual = s.g.annual ∧
-      s'.g.tallies.payouts = s.g.tallies.payouts := by
+      s'.g.tallies.payouts = s.g.tallies.payouts ∧ s'.g.owing = s.g.owing := by
   unfold deathPhase at h
   obtain ⟨⟨who', gains', lots'⟩, -, h2⟩ := bind_returned h
   obtain ⟨-, p, -, hg, -⟩ := finish_spec h2
   rw [hg]
-  exact ⟨rfl, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 variable [FinEnum J] [FinEnum P] {year : TaxYear} {Rates : J → Type}
 
@@ -254,19 +254,19 @@ theorem death_keeps_corr {BI : books.ledger.Bequest L} {canada : J} {person : Fi
   obtain ⟨s', hs'⟩ := deathPhase_returns BI hb s a hpre
   obtain ⟨⟨h', ops⟩, hd⟩ := Option.isSome_iff_exists.mp (h.die_isSome law price exchange date died)
   obtain ⟨hcash, hsh, howed, hpaid, hwith⟩ := die_keeps h law price exchange date died hd
-  obtain ⟨hg, hpay, hann, hpo⟩ := deathPhase_keeps hs'
-  refine ⟨s', h', ops, hs', hd, ?_, ?_, ?_⟩
+  obtain ⟨hg, hpay, hann, hpo, how⟩ := deathPhase_keeps hs'
+  refine ⟨s', h', ops, hs', hd, ?_, ?_, ?_, by rw [how]; exact hc.2.2.2⟩
   · rw [hg]
-    obtain ⟨hc, -, -⟩ := hc
+    obtain ⟨hc, -, -, -⟩ := hc
     exact ⟨hc.accounts, fun a => by rw [hcash]; exact hc.cash a,
       fun a ha k => (hc.units a ha k).trans (hsh a _).symm, hc.bill, by rw [howed]; exact hc.overdue,
       by rw [howed]; exact hc.carried_first⟩
-  · obtain ⟨-, hf, -⟩ := hc
+  · obtain ⟨-, hf, -, -⟩ := hc
     exact ⟨fun i k => by rw [hpay, hpaid]; exact hf.pay i k,
       fun i k => by rw [hann, hpaid]; exact hf.leave i k,
       fun i k => by rw [hann, hpaid]; exact hf.benefits i k,
-      by rw [hann, hwith]; exact hf.withheld⟩
-  · obtain ⟨-, -, hp⟩ := hc
+      fun i k => by rw [hann, hwith]; exact hf.withheld i k⟩
+  · obtain ⟨-, -, hp, -⟩ := hc
     exact ⟨fun i k => by rw [hpo, hpaid]; exact hp.payouts i k⟩
 
 end Phase

@@ -267,7 +267,8 @@ section Order
 variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
 
 /-- **What an order carried out did**, read off the order's phase: as `ExecuteOk` and `Runs` say, with
-only the accounts of the cash changed, and the year's figures, the pay and the tallies as they were. -/
+only the accounts of the cash changed, and the year's figures, the pay, the tallies and the tax owing as
+they were. -/
 theorem executePhase_made {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : Execute.ListedJournal I U M)
     (s : MState M S) (taxable month : Usize) (quote : Array U64 2#usize) (o : books.ledger.Order)
     (htax : taxable.val = M.taxable.val) (ha : taxable.val < s.g.cash.accounts.val.length)
@@ -276,7 +277,7 @@ theorem executePhase_made {I : books.postings.Lots L} {U : L → ℕ → ℕ} (h
     Execute.ExecuteOk U taxable s.g.cash.accounts s.lots quote o s1.g.cash.accounts s1.lots ex ∧
       Execute.Runs M s.g.cash.accounts s.lots quote o s1.g.cash.accounts s1.lots ex ∧
       s1.g.cash = { s.g.cash with accounts := s1.g.cash.accounts } ∧ s1.g.annual = s.g.annual ∧
-      s1.g.pay = s.g.pay ∧ s1.g.tallies = s.g.tallies := by
+      s1.g.pay = s.g.pay ∧ s1.g.tallies = s.g.tallies ∧ s1.g.owing = s.g.owing := by
   unfold executePhase at run
   obtain ⟨out, hout, hpost⟩ := spec_ok_val (Execute.execute_spec hj s.g.cash s.g.who s.lots taxable month
     quote o s.inv htax ha hlN)
@@ -292,7 +293,7 @@ theorem executePhase_made {I : books.postings.Lots L} {U : L → ℕ → ℕ} (h
     have hok' := hok ex rfl
     have hruns' := hruns ex rfl
     rw [hg, hl]
-    exact ⟨hok', hruns', hc, rfl, rfl, rfl⟩
+    exact ⟨hok', hruns', hc, rfl, rfl, rfl, rfl⟩
   | vis e k => simp [hf] at run
   | div => simp [hf] at run
 
@@ -345,8 +346,8 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
           hb = { h with books := hb.books, register := hb.register } ∧
           TieBasket.Clear identical hb.register ∧
           CorrAll M person year R s1 hb dues := by
-  obtain ⟨hok, hruns, hc, han, hpay, htal⟩ := executePhase_made hj s taxable month quote o htax ha hlN run
-  obtain ⟨⟨cc, fc, pc⟩, lc⟩ := corr
+  obtain ⟨hok, hruns, hc, han, hpay, htal, how⟩ := executePhase_made hj s taxable month quote o htax ha hlN run
+  obtain ⟨⟨cc, fc, pc, oq⟩, lc⟩ := corr
   have tie : Execute.TaxTies M h.books s.g.cash.accounts s.lots := ⟨s.inv, lc, cc.cash M.taxable⟩
   have start : TieOrder.ShelterStart M s.g.cash.accounts quote h prices date charges :=
     ⟨fun j _ => cc.cash j, fun j ne k => (cc.units j ne k).symm, given.two, given.quoted, given.small,
@@ -362,7 +363,8 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
   obtain ⟨A1, sold, -, -, -, hlen, -⟩ := hok
   have hbill : s1.g.cash.bill = s.g.cash.bill := by rw [hc]
   have hover : s1.g.cash.overdue = s.g.cash.overdue := by rw [hc]
-  refine ⟨hb, ops, hreb, heq, clear', ⟨⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩⟩, ties.2.1⟩⟩
+  refine ⟨hb, ops, hreb, heq, clear', ⟨⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩,
+    by rw [how]; exact oq⟩, ties.2.1⟩⟩
   · rw [hlen]; exact cc.accounts
   · intro j
     by_cases hj' : j = M.taxable
@@ -376,7 +378,7 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
   · intro i k; rw [hpay, hpaid]; exact fc.pay i k
   · intro i k; rw [han, hpaid]; exact fc.leave i k
   · intro i k; rw [han, hpaid]; exact fc.benefits i k
-  · rw [han, hwh]; exact fc.withheld
+  · intro i k; rw [han, hwh]; exact fc.withheld i k
   · intro i k; rw [htal, hpaid]; exact pc.payouts i k
 
 end Order

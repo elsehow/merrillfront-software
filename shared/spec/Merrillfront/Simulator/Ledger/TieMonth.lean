@@ -369,7 +369,7 @@ theorem corr_passengers [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : S
     (assessed : J → TaxYear → Option Assessment) (corr : Tie.Corr M person year R s g dues) :
     Tie.Corr M person year R s { g with carried := carried, assessed := assessed } dues :=
   ⟨⟨corr.1.accounts, corr.1.cash, corr.1.units, corr.1.bill, corr.1.overdue, corr.1.carried_first⟩,
-    ⟨corr.2.1.pay, corr.2.1.leave, corr.2.1.benefits, corr.2.1.withheld⟩, ⟨corr.2.2.payouts⟩⟩
+    ⟨corr.2.1.pay, corr.2.1.leave, corr.2.1.benefits, corr.2.1.withheld⟩, ⟨corr.2.2.1.payouts⟩, corr.2.2.2⟩
 
 /-- **What a month's settlement is told on the two sides, and that they correspond**: what `Outside`, the
 action and the laws must be for the ledger's month inputs, the order, the close and the life events

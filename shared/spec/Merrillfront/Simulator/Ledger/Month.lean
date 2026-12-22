@@ -232,8 +232,9 @@ structure DrawArgs where
   gross : U64
   pretax : alloc.vec.Vec Bool
   withhold : U64
-  level : U64
   people : alloc.vec.Vec (Option Usize)
+  /-- The country the withholding is toward: 0 the US, 1 Canada. -/
+  toward : Usize
 
 structure GrowArgs where
   taxable : Usize
@@ -241,8 +242,6 @@ structure GrowArgs where
   quote : Array U64 2#usize
   rates : books.postings.Rates
   weights : books.year.Weights
-  before : U64
-  after : U64
 
 structure DeathArgs where
   month : Usize
@@ -286,7 +285,7 @@ noncomputable def executePhase (I : books.postings.Lots L) (s : MState M S) (tax
 noncomputable def withdrawPhase (s : MState M S) (a : DrawArgs) :
     Result (core.result.Result (Option U64) books.ledger.Failure × MState M S) := do
   let out ← books.ledger.withdraw s.g.cash s.g.annual a.taxable a.plan a.gross a.pretax a.withhold
-    a.level a.people
+    a.people a.toward
   let (r, cash', annual') := out
   let s' ← finish s { s.g with cash := cash', annual := annual' } s.lots
   Result.ok (r, s')
@@ -324,6 +323,8 @@ structure Conv (M : Spec J P Sec W N L) (S : Type) (Level Spending Market Paid R
   income : MState M S → Level → Spending →
     Result (Option (Array books.ledger.Facts 2#usize × U64))
   afterIncome : MState M S → Array U64 2#usize → S
+  /-- The calendar month of a month of the run, in which the year's tax falls due. -/
+  calendar : MState M S → Usize → U32
   payArgs : MState M S → Usize → Spending → PayCashArgs
   afterPay : MState M S → books.ledger.Spent → S
   report : MState M S → books.ledger.Spent → Paid
@@ -371,6 +372,48 @@ noncomputable def orderPhase (I : books.postings.Lots L)
     | core.result.Result.Err e => Result.ok (core.result.Result.Err e, out.2)
     | core.result.Result.Ok sh => drawAll C { out.2 with shell := sh } a.draws
 
+/-- After the year's close, on the last month of the horizon, every closed year's balance not yet
+demanded comes due (`settle_up`); a balance that does not fit the bill is a panic, as in the
+shell. -/
+noncomputable def settleLast (g : Ghost J P Sec W N) (last : Bool) : Result (Ghost J P Sec W N) :=
+  if last then do
+    let (r, g') ← g.settleUp
+    match r with
+    | core.result.Result.Ok _ => Result.ok g'
+    | core.result.Result.Err _ => Result.fail Error.panic
+  else Result.ok g
+
+theorem settleLast_appends {g g' : Ghost J P Sec W N} {last : Bool}
+    (h : settleLast g last = Result.ok g') : journal.appends g g' := by
+  unfold settleLast at h
+  cases last
+  · simp only [Bool.false_eq_true, ↓reduceIte] at h
+    rw [Result.ok_injective h]
+    exact journal.appends_of_unchanged ⟨rfl, rfl⟩
+  · simp only [↓reduceIte] at h
+    obtain ⟨⟨r, g2⟩, hs, h⟩ := bind_returned h
+    cases r with
+    | Ok _ =>
+      rw [← Result.ok_injective h]
+      exact Ghost.settleUp_preserves g _ _ hs
+    | Err _ => simp at h
+
+omit [DecidableEq J] in
+theorem settleLast_lots {g g' : Ghost J P Sec W N} {last : Bool}
+    (h : settleLast g last = Result.ok g') : g'.lots = g.lots := by
+  unfold settleLast at h
+  cases last
+  · simp only [Bool.false_eq_true, ↓reduceIte] at h
+    rw [Result.ok_injective h]
+  · simp only [↓reduceIte] at h
+    obtain ⟨⟨r, g2⟩, hs, h⟩ := bind_returned h
+    unfold Ghost.settleUp at hs
+    obtain ⟨⟨r0, c, o⟩, -, hh⟩ := bind_returned hs
+    have := (Prod.mk.inj (Result.ok_injective hh)).2
+    cases r with
+    | Ok _ => rw [← Result.ok_injective h, ← this]
+    | Err _ => simp at h
+
 /-- The model book: each method is its conversions, the integer function, the ghost update that
 posts the phase's entries, and the report. -/
 noncomputable def modelBook (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
@@ -403,14 +446,19 @@ noncomputable def modelBook (I : books.postings.Lots L) (BI : books.ledger.Beque
       | core.result.Result.Ok credits => keep s g' (C.afterIncome s credits)
       | core.result.Result.Err _ => Result.fail Error.panic
   pay s m sp := do
-    let (r, s') ← payCashPhase s (C.payArgs s m sp)
-    match r with
-    | core.result.Result.Ok p => Result.ok (core.result.Result.Ok (C.report s p),
-        { s' with shell := C.afterPay s p })
-    | core.result.Result.Err f => Result.ok (core.result.Result.Err (C.refuse f), s')
+    let (rd, g1) ← Ghost.postDues s.g (C.calendar s m)
+    let s1 ← keep s g1 s.shell
+    match rd with
+    | core.result.Result.Err f => Result.ok (core.result.Result.Err (C.refuse f), s1)
+    | core.result.Result.Ok _ =>
+      let (r, s') ← payCashPhase s1 (C.payArgs s m sp)
+      match r with
+      | core.result.Result.Ok p => Result.ok (core.result.Result.Ok (C.report s p),
+          { s' with shell := C.afterPay s p })
+      | core.result.Result.Err f => Result.ok (core.result.Result.Err (C.refuse f), s')
   grow s sp mk := do
     let a := C.growArgs s sp mk
-    let (r, g') ← Ghost.grow s.g a.taxable a.units a.quote a.rates a.weights a.before a.after
+    let (r, g') ← Ghost.grow s.g a.taxable a.units a.quote a.rates a.weights
     match r with
     | core.result.Result.Ok _ => keep s g' (C.growShell s sp mk)
     | core.result.Result.Err _ => Result.fail Error.panic
@@ -428,7 +476,8 @@ noncomputable def modelBook (I : books.postings.Lots L) (BI : books.ledger.Beque
     let (r, g') ← Ghost.close AI s.g (C.assessor s m lv) m a.level a.fx a.marks
     match r with
     | core.result.Result.Ok closed =>
-      let s' ← keep s g' (C.afterClose s closed)
+      let g'' ← settleLast g' last
+      let s' ← keep s g'' (C.afterClose s closed)
       Result.ok (s', C.estate s closed receipt)
     | core.result.Result.Err _ => Result.fail Error.panic
   mark_terminal s r := Result.ok (C.terminal s r)
@@ -585,23 +634,32 @@ theorem model_operations (I : books.postings.Lots L) (BI : books.ledger.Bequest 
       | Err f => simp at h
   · intro b month spending v c h
     simp only [modelBook] at h
-    obtain ⟨⟨r, s'⟩, hrun, rest⟩ := bind_returned h
-    have ap := payCashPhase_appends hrun
-    cases r with
-    | Ok p =>
-      have := (Prod.mk.inj (Result.ok_injective rest)).2
-      subst this
-      exact mjournal.appends_trans ap (shell_appends s' _)
+    obtain ⟨⟨rd, g1⟩, hd, h⟩ := bind_returned h
+    obtain ⟨s1, hk, h⟩ := bind_returned h
+    have a0 : mjournal.appends b s1 := mjournal_appends.mpr (by
+      rw [(keep_spec hk).1]; exact Ghost.postDues_preserves b.g _ _ _ hd)
+    cases rd with
     | Err f =>
-      have := (Prod.mk.inj (Result.ok_injective rest)).2
-      subst this; exact ap
+      have := (Prod.mk.inj (Result.ok_injective h)).2
+      subst this; exact a0
+    | Ok _ =>
+      obtain ⟨⟨r, s'⟩, hrun, rest⟩ := bind_returned h
+      have ap := mjournal.appends_trans a0 (payCashPhase_appends hrun)
+      cases r with
+      | Ok p =>
+        have := (Prod.mk.inj (Result.ok_injective rest)).2
+        subst this
+        exact mjournal.appends_trans ap (shell_appends s' _)
+      | Err f =>
+        have := (Prod.mk.inj (Result.ok_injective rest)).2
+        subst this; exact ap
   · intro b after spending market h
     simp only [modelBook] at h
     obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h
     cases r with
     | Ok u =>
       have hg := (keep_spec h).1
-      exact mjournal_appends.mpr (by rw [hg]; exact Ghost.grow_appends b.g g' _ _ _ _ _ _ _ hrun)
+      exact mjournal_appends.mpr (by rw [hg]; exact Ghost.grow_appends b.g g' _ _ _ _ _ hrun)
     | Err f => simp at h
   · intro b after month level h
     simp only [modelBook] at h
@@ -622,11 +680,15 @@ theorem model_operations (I : books.postings.Lots L) (BI : books.ledger.Bequest 
     obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h
     cases r with
     | Ok closed =>
+      obtain ⟨g'', hl, h⟩ := bind_returned h
       obtain ⟨s', hk, h⟩ := bind_returned h
       have := (Prod.mk.inj (Result.ok_injective h)).1
       subst this
       have hg := (keep_spec hk).1
-      exact mjournal_appends.mpr (by rw [hg]; exact Ghost.close_preserves AI b.g _ _ _ _ _ _ _ hrun)
+      exact mjournal_appends.mpr (by
+        rw [hg]
+        exact journal.appends_trans (Ghost.close_preserves AI b.g _ _ _ _ _ _ _ hrun)
+          (settleLast_appends hl))
     | Err f => simp at h
 
 /-! ## 7. The phases that keep the real lots never fail
@@ -665,9 +727,9 @@ theorem close_keeps {A : Type} (AI : books.ledger.Assessor A) (s : Ghost J P Sec
 omit [DecidableEq J] in
 /-- A growth that returns leaves the lots as they were. -/
 theorem grow_keeps (s : Ghost J P Sec W N) (taxable : Usize) (units quote : Array U64 2#usize)
-    (rates : books.postings.Rates) (weights : books.year.Weights) (before after : U64)
+    (rates : books.postings.Rates) (weights : books.year.Weights)
     (g' : Ghost J P Sec W N)
-    (h : ∃ r, s.grow taxable units quote rates weights before after = Result.ok (r, g')) :
+    (h : ∃ r, s.grow taxable units quote rates weights = Result.ok (r, g')) :
     g'.lots = s.lots := by
   obtain ⟨r, h⟩ := h
   unfold Ghost.grow at h

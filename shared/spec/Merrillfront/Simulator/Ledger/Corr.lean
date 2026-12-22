@@ -1,6 +1,7 @@
 module
 
 public import Merrillfront.Simulator.Ledger.Month
+public import Merrillfront.Simulator.Ledger.Dues
 public import Merrillfront.Simulator.Ledger.Figures
 public import Merrillfront.Simulator.Step.Spec
 
@@ -22,7 +23,7 @@ yet.
 
 The specification keeps every payment (`Household.paid`) and every amount withheld
 (`Household.withheld`), each with its date, in the household's one unit of cash, and a year's return
-reads those of the year. The ledger keeps running totals instead, in its own units: real cents, each
+reads those of the year. The ledger keeps running totals instead, in its own units: nominal cents, each
 owner's pay once in US and once in Canadian cents, the two currencies added to each other at the
 month's rate. What a payment comes to in those units is not in the specification's record of it, so it
 is given: a reading of each record (`Readings`). Each of the ledger's figures is then the sum of one
@@ -113,10 +114,11 @@ def receivedFigure {A : Type} (read : Payment P A Item → ℕ) (year : TaxYear)
     (paid : List (Payment P A Item)) : ℕ :=
   ((paid.filter fun x => decide (x.person = person ∧ x.date.taxYear = year) && isReceipt x).map read).sum
 
-/-- **A year's figure of what was withheld at source**: what `read` makes of each amount withheld on a
-date in `year`, from anyone and toward any country, added up. -/
-def withheldFigure (read : Withheld J P → ℕ) (year : TaxYear) (withheld : List (Withheld J P)) : ℕ :=
-  ((withheld.filter fun w => decide (w.date.taxYear = year)).map read).sum
+/-- **A year's figure of what was withheld at source from `person`**: what `read` makes of each amount
+withheld from `person` on a date in `year`, toward any country, added up. -/
+def withheldFigure (read : Withheld J P → ℕ) (year : TaxYear) (person : P)
+    (withheld : List (Withheld J P)) : ℕ :=
+  ((withheld.filter fun w => decide (w.person = person ∧ w.date.taxYear = year)).map read).sum
 
 /-- The entry in row `i`, column `k` of one of the ledger's tables of figures; nothing where there is
 none. -/
@@ -124,20 +126,21 @@ def figureAt {n m : Aeneas.Std.Usize} (t : Aeneas.Std.Array (Aeneas.Std.Array Ae
     (i k : ℕ) : ℕ :=
   ((Figures.rowsOf t)[i]!)[k]!
 
-/-- **How the ledger's units read the specification's records.** The ledger's figures are real cents,
-and an owner's pay is kept once in US and once in Canadian cents; a record of the specification holds
+/-- **How the ledger's units read the specification's records.** The ledger's figures are nominal
+cents, and an owner's pay is kept once in US and once in Canadian cents; a record of the specification holds
 one amount, in the household's cash. So what a record comes to in each of the ledger's figures is given:
 `pay k` for the pay total in currency `k` (US, Canadian), `leave k` for the leave figure `k` (parental
 insurance, qualifying top-up), `benefit k` for the benefit figure `k` (CPP, OAS, Social Security,
-governmental plan), each read of a payment, and `drawn k` for what a withdrawal adds to it; `withheld`
-for the year's withholding, read of an amount withheld; and `payout k` for the payout tally `k`
+governmental plan), each read of a payment, and `drawn k` for what a withdrawal adds to it; `withheld k`
+for the withholding toward country `k` (the US, Canada), read of an amount withheld; and `payout k` for
+the payout tally `k`
 (dividends, interest), read of a receipt. -/
 structure Readings (J P A Item : Type) where
   pay : Fin 2 → Payment P A Item → ℕ
   leave : Fin 2 → Payment P A Item → ℕ
   benefit : Fin 4 → Payment P A Item → ℕ
   drawn : Fin 4 → Payment P A Item → ℕ
-  withheld : Withheld J P → ℕ
+  withheld : Fin 2 → Withheld J P → ℕ
   payout : Fin 2 → Payment P A Item → ℕ
 
 /-- **The ledger's pay and income figures stand for the household's records of the tax year `year`**,
@@ -147,7 +150,8 @@ as the readings `R` read them; `person i` is the ledger's owner `i`.
   `person i`.
 * `leave`, `benefits`: the same for each leave figure and each benefit figure, a benefit figure also
   what `R.drawn k` makes of the year's withdrawals paid to `person i`.
-* `withheld`: the year's withholding is what `R.withheld` makes of every amount withheld in the year. -/
+* `withheld`: owner `i`'s withholding toward country `k` is what `R.withheld k` makes of every amount
+  withheld from `person i` in the year. -/
 structure FigureCorr (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (pay : books.ledger.Pay) (annual : books.ledger.Annual)
     (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
@@ -156,7 +160,8 @@ structure FigureCorr (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (
   benefits : ∀ (i : Fin 2) (k : Fin 4),
     figureAt annual.benefits i.val k.val =
       paidFigure (R.benefit k) year (person i) h.paid + drawnFigure (R.drawn k) year (person i) h.paid
-  withheld : annual.withheld.val = withheldFigure R.withheld year h.withheld
+  withheld : ∀ i k : Fin 2,
+    figureAt annual.withheld i.val k.val = withheldFigure (R.withheld k) year (person i) h.withheld
 
 /-- **The ledger's payout tallies stand for the household's records of the tax year `year`**, as the
 readings `R` read them: owner `i`'s tally `k` (dividends, interest) is what `R.payout k` makes of the
@@ -169,13 +174,13 @@ structure PayoutCorr (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (
 /-- **The ledger's state stands for the household `h`, whose tax demands for the coming payment are
 `dues`**, in the tax year `year`, except for the taxable lots: its cash does (`CashCorr`), and its pay and
 income figures and its payout tallies are the household's records of the year as `R` reads them
-(`FigureCorr`, `PayoutCorr`), `person i` being the ledger's owner `i`. The ledger has one place where
-income is paid, the taxable account, so the households it covers receive their income in the taxable
-account. -/
+(`FigureCorr`, `PayoutCorr`), `person i` being the ledger's owner `i`; and nothing of its tax owing can
+fall due (`OwingQuiet`). The ledger has one place where income is paid, the taxable account, so the
+households it covers receive their income in the taxable account. -/
 def Corr (M : Spec J P Sec W N L) (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (s : MState M S) (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J)) : Prop :=
   CashCorr M.taxable M.held s.g.cash h dues ∧ FigureCorr person year R s.g.pay s.g.annual h ∧
-    PayoutCorr person year R s.g.tallies h
+    PayoutCorr person year R s.g.tallies h ∧ Dues.OwingQuiet s.g.owing
 
 /-- **The households the ledger covers**: the ledger keeps no wash register, so the household's has
 no acquisition and no loss waiting to be matched. -/

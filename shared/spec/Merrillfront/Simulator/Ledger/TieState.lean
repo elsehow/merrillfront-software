@@ -80,15 +80,34 @@ theorem record_income_state (I : books.postings.Lots L) (BI : books.ledger.Beque
   refine ⟨s1, ?_, hg, hl, hsh⟩
   simp [modelBook, hi, Ghost.recordIncome, hr, hk]
 
-/-- The model book's `pay`, when the payment from cash returned what was spent: the report of it, and
-the shell takes it. -/
+/-- The model book's `pay`, when the month's dues post nothing on a quiet tax owing and the payment from
+cash returned what was spent: the report of it, and the shell takes it. The payment is made from the
+state with the new tax owing, which is quiet. -/
 theorem pay_state (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s s' : MState M S) (m : Usize) (sp : Spending) (paid : books.ledger.Spent)
-    (hp : payCashPhase s (C.payArgs s m sp) = Result.ok (core.result.Result.Ok paid, s')) :
-    (modelBook I BI AI C).pay s m sp =
-      Result.ok (core.result.Result.Ok (C.report s paid), { s' with shell := C.afterPay s paid }) := by
-  simp [modelBook, hp]
+    (s : MState M S) (m : Usize) (sp : Spending) (hq : Dues.OwingQuiet s.g.owing)
+    (hw : (Closes.withheldV (rowsOf s.g.annual.withheld)).isSome) :
+    ∃ s1, s1.g = { s.g with owing := s1.g.owing } ∧ s1.lots = s.lots ∧ s1.shell = s.shell ∧
+      Dues.OwingQuiet s1.g.owing ∧
+      ∀ s' paid, payCashPhase s1 (C.payArgs s m sp) = Result.ok (core.result.Result.Ok paid, s') →
+        (modelBook I BI AI C).pay s m sp =
+          Result.ok (core.result.Result.Ok (C.report s paid), { s' with shell := C.afterPay s paid }) := by
+  obtain ⟨o, hd, ho⟩ := Dues.Ghost.postDues_quiet s.g (C.calendar s m) hq hw
+  obtain ⟨s1, hk, hg, hl, hsh⟩ := keep_state s { s.g with owing := o } s.shell rfl
+  refine ⟨s1, by rw [hg], hl, hsh, by rw [hg]; exact ho, fun s' paid hp => ?_⟩
+  simp [modelBook, hd, hk, hp]
+
+/-- Each country's withholding of the year fits `u64` when the two owners' toward it, added, do. -/
+theorem withheldV_some (w : Array (Array U64 2#usize) 2#usize)
+    (h : ∀ k : Fin 2, figureAt w 0 k.val + figureAt w 1 k.val ≤ top) :
+    (Closes.withheldV (rowsOf w)).isSome := by
+  have h0 := h 0
+  have h1 := h 1
+  unfold figureAt at h0 h1
+  unfold Closes.withheldV
+  simp only [Fin.val_zero, Fin.val_one, List.getElem!_eq_getElem?_getD] at h0 h1
+  simp only [List.getElem!_eq_getElem?_getD]
+  exact Option.isSome_iff_exists.mpr ⟨_, ite_eq_left ⟨h0, h1⟩⟩
 
 /-- The model book's `grow`, when the integer growth goes through: the cash and the tallies are the
 growth's, the pay and income figures and the real lots are as they were. -/
@@ -97,19 +116,18 @@ theorem grow_state (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (s : MState M S) (sp : Spending) (mk : Market) (cash' : books.ledger.Cash)
     (tallies' : books.ledger.Tallies)
     (hg : books.ledger.grow s.g.cash s.g.tallies (C.growArgs s sp mk).taxable (C.growArgs s sp mk).units
-      (C.growArgs s sp mk).quote (C.growArgs s sp mk).rates (C.growArgs s sp mk).weights
-      (C.growArgs s sp mk).before (C.growArgs s sp mk).after =
+      (C.growArgs s sp mk).quote (C.growArgs s sp mk).rates (C.growArgs s sp mk).weights =
         Result.ok (core.result.Result.Ok (), cash', tallies')) :
     ∃ s', (modelBook I BI AI C).grow s sp mk = Result.ok s' ∧ s'.g.cash = cash' ∧
-      s'.g.tallies = tallies' ∧ s'.g.pay = s.g.pay ∧ s'.g.annual = s.g.annual ∧ s'.lots = s.lots ∧
-      s'.shell = C.growShell s sp mk := by
+      s'.g.tallies = tallies' ∧ s'.g.pay = s.g.pay ∧ s'.g.annual = s.g.annual ∧ s'.g.owing = s.g.owing ∧
+      s'.lots = s.lots ∧ s'.shell = C.growShell s sp mk := by
   obtain ⟨s', hk, hg', hl, hsh⟩ := keep_state s
     { s.g with
       cash := cash', tallies := tallies'
       posted := s.g.posted ++ growEntries s.g.cash.accounts.val (C.growArgs s sp mk).taxable.val
         (C.growArgs s sp mk).units (C.growArgs s sp mk).rates (C.growArgs s sp mk).quote }
     (C.growShell s sp mk) rfl
-  refine ⟨s', ?_, by rw [hg'], by rw [hg'], by rw [hg'], by rw [hg'], hl, hsh⟩
+  refine ⟨s', ?_, by rw [hg'], by rw [hg'], by rw [hg'], by rw [hg'], by rw [hg'], hl, hsh⟩
   simp [modelBook, Ghost.grow, hg, hk]
 
 /-- The payment from cash, under its preconditions: the integer payment returns, the phase returns its
@@ -120,7 +138,8 @@ theorem payCashPhase_state (s : MState M S) (a : PayCashArgs) (hpre : PayCashPre
       books.ledger.pay_cash s.g.cash s.g.who a.taxable a.month a.income a.asked a.order a.pretax =
         Result.ok (r, cash', who') ∧
       payCashPhase s a = Result.ok (r, s') ∧ s'.g.cash = cash' ∧ s'.g.annual = s.g.annual ∧
-      s'.g.pay = s.g.pay ∧ s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots ∧ s'.shell = s.shell := by
+      s'.g.pay = s.g.pay ∧ s'.g.tallies = s.g.tallies ∧ s'.g.owing = s.g.owing ∧ s'.lots = s.lots ∧
+      s'.shell = s.shell := by
   obtain ⟨htl, hord, hlN⟩ := hpre
   obtain ⟨out, hout, hpost⟩ := spec_ok_val (pay_cash_posts s.g.cash s.g.who a.taxable a.month a.income
     a.asked a.order a.pretax htl hord hlN (b := journal.books s.g) (lots := s.lots) ⟨s.inv, s.rep, rfl⟩)
@@ -129,7 +148,7 @@ theorem payCashPhase_state (s : MState M S) (a : PayCashArgs) (hpre : PayCashPre
   obtain ⟨s', hs'⟩ := finish_returns s { s.g with cash := cash', who := who' } s.lots hinv
     (e, b') ⟨⟨k, hrun⟩, withCash_eq_self _ _ hcash, hrep⟩
   obtain ⟨-, p, -, hg, hl, hsh⟩ := finish_spec hs'
-  refine ⟨r, cash', who', s', hout, ?_, by rw [hg], by rw [hg], by rw [hg], by rw [hg], hl, hsh⟩
+  refine ⟨r, cash', who', s', hout, ?_, by rw [hg], by rw [hg], by rw [hg], by rw [hg], by rw [hg], hl, hsh⟩
   unfold payCashPhase
   rw [hout]
   simp only [bind_ok]
@@ -144,7 +163,7 @@ theorem figureCorr_after (person : Fin 2 → P) (year : TaxYear) (R : Readings J
     (pay pay' : books.ledger.Pay) (annual annual' annual'' : books.ledger.Annual)
     (h : Household J P (Fin N) Sec W Status Item Carry) (pays : List (Pay J P (Fin N) Item))
     (payouts : List (Payout Sec Item)) (specOrder : FundingOrder (Fin N)) (priced : Date → Sec → ℕ)
-    (dues : List (TaxDue J)) (E F : ℕ) (next day : Date) (gift w : ℕ)
+    (dues : List (TaxDue J)) (E F : ℕ) (next day : Date) (gift : ℕ)
     (fig : FigureCorr person year R pay annual h)
     (hpay : ∀ i k : Fin 2, figureAt pay'.total i.val k.val =
       figureAt pay.total i.val k.val + paidFigure (R.pay k) year (person i) (pays.map Pay.payment))
@@ -153,9 +172,9 @@ theorem figureCorr_after (person : Fin 2 → P) (year : TaxYear) (R : Readings J
     (hba : ∀ (i : Fin 2) (k : Fin 4), figureAt annual'.benefits i.val k.val =
       figureAt annual.benefits i.val k.val +
         paidFigure (R.benefit k) year (person i) (pays.map Pay.payment))
-    (hwa : annual'.withheld.val = annual.withheld.val + w)
-    (hw : w = withheldFigure R.withheld year (pays.flatMap Pay.withholdings))
-    (hwp : annual''.withheld.val = annual'.withheld.val)
+    (hwa : ∀ i k : Fin 2, figureAt annual'.withheld i.val k.val = figureAt annual.withheld i.val k.val +
+      withheldFigure (R.withheld k) year (person i) (pays.flatMap Pay.withholdings))
+    (hwp : rowsOf annual''.withheld = rowsOf annual'.withheld)
     (hlp : rowsOf annual''.leave = rowsOf annual'.leave)
     (hbp : rowsOf annual''.benefits = rowsOf annual'.benefits)
     (zero : ∀ (x : Payment P (Fin N) Item) (k : Fin 4), x.account ∈ specOrder.accounts → isDrawn x = true →
@@ -170,7 +189,7 @@ theorem figureCorr_after (person : Fin 2 → P) (year : TaxYear) (R : Readings J
       (((h.receive pays payouts).1.payTaxesFrom specOrder priced h.books.holdings.cash
         (Household.sourcesOf (h.receive pays payouts).2.1) dues).1.spendFrom specOrder h.books.holdings.cash
         (Household.sourcesOf (h.receive pays payouts).2.1) (E + F)).2.1 h.paid
-  refine ⟨fun i k => ?_, fun i k => ?_, fun i k => ?_, ?_⟩
+  refine ⟨fun i k => ?_, fun i k => ?_, fun i k => ?_, fun i k => ?_⟩
   · rw [hpay i k, fig.pay i k, fold]
   · have same : figureAt annual''.leave i.val k.val = figureAt annual'.leave i.val k.val := by
       unfold figureAt; rw [hlp]
@@ -184,8 +203,10 @@ theorem figureCorr_after (person : Fin 2 → P) (year : TaxYear) (R : Readings J
     show _ = _ + drawnFigure (R.drawn k) year (person i) (h.paid ++ _)
     rw [drawn]
     omega
-  · show annual''.withheld.val = withheldFigure R.withheld year (h.withheld ++ pays.flatMap Pay.withholdings)
-    rw [hwp, hwa, fig.withheld, hw, withheldFigure_append]
+  · have same : figureAt annual''.withheld i.val k.val = figureAt annual'.withheld i.val k.val := by
+      unfold figureAt; rw [hwp]
+    show _ = withheldFigure _ _ _ (h.withheld ++ pays.flatMap Pay.withholdings)
+    rw [same, hwa i k, fig.withheld i k, withheldFigure_append]
 
 /-! ## 3. The inputs that correspond -/
 
@@ -208,7 +229,9 @@ flexible spending `F`.
   from the same accounts in the same order (`TiePayCash.payOrder_of_funding`).
 * `no_drawn`: the readings read nothing in the benefit figures of a withdrawal from an account that is
   not pretax.
-* `owner0`, `owner1`, `withheld`: each owner's amounts are what the readings make of the pays.
+* `owner0`, `owner1`, `withheld`: each owner's amounts are what the readings make of the pays; what each
+  owner's facts had withheld toward each country, in US cents, is what the readings make of what the pays
+  withheld toward it.
 * `fits`: the year's figures with the month's fit 64 bits.
 * `quiet`: the receipts before the spending read nothing in the payout tallies. -/
 structure IncomeIn (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
@@ -244,9 +267,11 @@ structure IncomeIn (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     isDrawn x = true → R.drawn k x = 0
   owner0 : OwnerIn R year (person 0) u0 c0 f0 fx (pays.map Pay.payment)
   owner1 : OwnerIn R year (person 1) u1 c1 f1 fx (pays.map Pay.payment)
-  withheld : ∃ w0 w1, Year.credit f0.withheld_usd.val f0.withheld_cad.val fx.val = some w0 ∧
-    Year.credit f1.withheld_usd.val f1.withheld_cad.val fx.val = some w1 ∧
-    w0 + w1 = withheldFigure R.withheld year (pays.flatMap Pay.withholdings)
+  withheld : ∀ k : Fin 2,
+    Year.credit (wv f0 k.val 0) (wv f0 k.val 1) fx.val =
+      some (withheldFigure (R.withheld k) year (person 0) (pays.flatMap Pay.withholdings)) ∧
+    Year.credit (wv f1 k.val 0) (wv f1 k.val 1) fx.val =
+      some (withheldFigure (R.withheld k) year (person 1) (pays.flatMap Pay.withholdings))
   fits : FiguresFit person year R (h.paid ++ pays.map Pay.payment)
     (h.withheld ++ pays.flatMap Pay.withholdings)
   quiet : ∀ i k : Fin 2,
@@ -270,7 +295,7 @@ structure GrowIn (C : Conv M S Level Spending Market Paid Receipt E A) (s : MSta
   taxable : (C.growArgs s sp mk).taxable.val = M.taxable.val
   goes : ∀ p, books.ledger.grow s.g.cash s.g.tallies (C.growArgs s sp mk).taxable
     (C.growArgs s sp mk).units (C.growArgs s sp mk).quote (C.growArgs s sp mk).rates
-    (C.growArgs s sp mk).weights (C.growArgs s sp mk).before (C.growArgs s sp mk).after = Result.ok p →
+    (C.growArgs s sp mk).weights = Result.ok p →
     p.1 = core.result.Result.Ok ()
   receipts : ∀ (j : Fin N) (r : ℕ × ℕ × ℕ),
     receiptAt s.g.cash.accounts.val (C.growArgs s sp mk).taxable.val (C.growArgs s sp mk).units
@@ -280,13 +305,14 @@ structure GrowIn (C : Conv M S Level Spending Market Paid Receipt E A) (s : MSta
     receiptAt s.g.cash.accounts.val (C.growArgs s sp mk).taxable.val (C.growArgs s sp mk).units
       (C.growArgs s sp mk).rates (C.growArgs s sp mk).quote (C.growArgs s sp mk).taxable.val =
         some (got.interest.val, got.stock.val, got.bond.val) →
-    TallyAdds got (C.growArgs s sp mk).weights (C.growArgs s sp mk).after (C.growArgs s sp mk).before add →
+    TallyAdds got (C.growArgs s sp mk).weights add →
     ∀ i k : Fin 2, add i k = receivedFigure (R.payout k) year (person i) (g.receive pays payouts).2.2.1
   no_pay : ∀ i k : Fin 2, paidFigure (R.pay k) year (person i) (g.receive pays payouts).2.2.1 = 0
   no_leave : ∀ i k : Fin 2, paidFigure (R.leave k) year (person i) (g.receive pays payouts).2.2.1 = 0
   no_benefit : ∀ (i : Fin 2) (k : Fin 4),
     paidFigure (R.benefit k) year (person i) (g.receive pays payouts).2.2.1 = 0
-  no_withheld : withheldFigure R.withheld year (g.receive pays payouts).2.2.2 = 0
+  no_withheld : ∀ i k : Fin 2,
+    withheldFigure (R.withheld k) year (person i) (g.receive pays payouts).2.2.2 = 0
 
 /-! ## 4. The phases -/
 
@@ -328,8 +354,9 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
         (afterPayment h pays payouts specOrder priced dues spendE spendF next day gift)
         (first.2.2.2.filterMap (TaxPaid.left next)) := by
   intro specOrder inc sources first spent
-  obtain ⟨hcash, hfig, htal⟩ := corr
-  obtain ⟨w0, w1, hw0, hw1, hw⟩ := hin.withheld
+  obtain ⟨hcash, hfig, htal, hquiet⟩ := corr
+  let wt : Fin 2 → Fin 2 → ℕ := fun i k =>
+    withheldFigure (R.withheld k) year (person i) (pays.flatMap Pay.withholdings)
   have fitPay : ∀ i k : Fin 2, figureAt s.g.pay.total i.val k.val +
       paidFigure (R.pay k) year (person i) (pays.map Pay.payment) ≤ top := fun i k => by
     rw [hfig.pay i k, ← paidFigure_append]
@@ -348,9 +375,16 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     rw [paidFigure_append, drawnFigure_append, z] at f
     rw [hfig.benefits i k]
     omega
-  have fitW : s.g.annual.withheld.val + (w0 + w1) ≤ top := by
-    rw [hfig.withheld, hw, ← withheldFigure_append]
-    exact hin.fits.withheld
+  have fitw : ∀ i k : Fin 2, figureAt s.g.annual.withheld i.val k.val + wt i k ≤ top := fun i k => by
+    have c := hin.fits.credit i
+    rw [withheldFigure_append, withheldFigure_append] at c
+    rw [hfig.withheld i k]
+    rcases fin2 k with rfl | rfl <;> simp only [wt] <;> omega
+  have fitc : ∀ i : Fin 2, wt i 0 + wt i 1 ≤ top := fun i => by
+    have c := hin.fits.credit i
+    rw [withheldFigure_append, withheldFigure_append] at c
+    simp only [wt]
+    omega
   -- the pay record
   obtain ⟨⟨r1, pay'⟩, hrp, hr1, hpay⟩ := ok_of_spec (record_pay_adds s.g.pay u0 c0 u1 c1 fx
     (fun i k => paidFigure (R.pay k) year (person i) (pays.map Pay.payment))
@@ -361,29 +395,47 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
   -- the income record
   have ha1 : s1.g.annual = s.g.annual := by rw [hg1]
   obtain ⟨⟨r2, annual'⟩, hri, ⟨credits, hc2, -⟩, hwa, hla, hba⟩ := ok_of_spec (record_income_adds
-    s.g.annual f0 f1 fx (fun i k => paidFigure (R.leave k) year (person i) (pays.map Pay.payment))
-    (fun i k => paidFigure (R.benefit k) year (person i) (pays.map Pay.payment)) w0 w1 hw0 hw1
+    s.g.annual f0 f1 fx
+    wt (fun i k => paidFigure (R.leave k) year (person i) (pays.map Pay.payment))
+    (fun i k => paidFigure (R.benefit k) year (person i) (pays.map Pay.payment))
+    (hin.withheld 0).1 (hin.withheld 1).1 (hin.withheld 0).2 (hin.withheld 1).2
     hin.owner0.parental hin.owner0.top_up hin.owner0.cpp hin.owner0.oas hin.owner0.social_security
     hin.owner0.governmental hin.owner1.parental hin.owner1.top_up hin.owner1.cpp hin.owner1.oas
-    hin.owner1.social_security hin.owner1.governmental fitW fitLeave fitBen)
+    hin.owner1.social_security hin.owner1.governmental fitw fitc fitLeave fitBen)
   simp only at hc2 hwa hla hba
   subst hc2
   obtain ⟨s2, hs2, hg2, hl2, hsh2⟩ := record_income_state I BI AI C s1 lv sp _ fx credits annual'
     (hin.income s1 hs1) (by rw [ha1]; exact hri)
-  -- the payment
+  -- the month's dues, then the payment
   have hargs := hin.args s1 s2 hs1 hs2
-  have ecash : s2.g.cash = s.g.cash := by rw [hg2, hg1]
-  have ewho : s2.g.who = s.g.who := by rw [hg2, hg1]
   have eannual : s2.g.annual = annual' := by rw [hg2]
-  have epay : s2.g.pay = pay' := by rw [hg2, hg1]
-  have etal : s2.g.tallies = s.g.tallies := by rw [hg2, hg1]
-  have elots : s2.lots = s.lots := hl2.trans hl1
-  have pre2 : PayCashPre M s2 a := by
+  have toward : (Closes.withheldV (rowsOf s2.g.annual.withheld)).isSome := by
+    rw [eannual]
+    refine withheldV_some _ fun k => ?_
+    have h0 := hwa 0 k
+    have h1 := hwa 1 k
+    have g0 := hfig.withheld 0 k
+    have g1 := hfig.withheld 1 k
+    simp only [Fin.val_zero, Fin.val_one] at h0 h1 g0 g1
+    rw [h0, h1, g0, g1]
+    have t := hin.fits.toward k
+    rw [withheldFigure_append, withheldFigure_append] at t
+    simp only [wt]
+    omega
+  have quiet2 : Dues.OwingQuiet s2.g.owing := by rw [hg2, hg1]; exact hquiet
+  obtain ⟨sd, hgd, hld, -, hqd, hpayd⟩ := pay_state I BI AI C s2 m sp quiet2 toward
+  have ecash : sd.g.cash = s.g.cash := by rw [hgd, hg2, hg1]
+  have ewho : sd.g.who = s.g.who := by rw [hgd, hg2, hg1]
+  have eannuald : sd.g.annual = annual' := by rw [hgd, hg2]
+  have epay : sd.g.pay = pay' := by rw [hgd, hg2, hg1]
+  have etal : sd.g.tallies = s.g.tallies := by rw [hgd, hg2, hg1]
+  have elots : sd.lots = s.lots := hld.trans (hl2.trans hl1)
+  have pre2 : PayCashPre M sd a := by
     unfold PayCashPre
     rw [ecash]
     exact hin.pre
   obtain ⟨htl, hord, -⟩ := hin.pre
-  obtain ⟨r, cash', who', s3, hpayeq, hphase, hc3, ha3, hp3, ht3, hl3, -⟩ := payCashPhase_state s2 a pre2
+  obtain ⟨r, cash', who', s3, hpayeq, hphase, hc3, ha3, hp3, ht3, ho3, hl3, -⟩ := payCashPhase_state sd a pre2
   rw [ecash, ewho] at hpayeq
   have hlink := TiePayCash.payOrder_of_funding h plans funding a.order a.pretax hin.listed hin.plans_pretax
   have hps := TiePayCash.pay_cash_slice M.taxable M.held s.g.cash s.g.who a.taxable a.month a.income
@@ -395,15 +447,15 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
   simp only at hp1 hcorr
   subst hp1
   refine ⟨s1, s2, { s3 with shell := C.afterPay s2 paid }, paid, hs1, hs2,
-    pay_state I BI AI C s2 s3 m sp paid (by rw [hargs]; exact hphase), hl3.trans elots, hext, hess, hflex,
-    hunf, ?_, ?_, ?_⟩
+    hpayd s3 paid (by rw [hargs]; exact hphase), hl3.trans elots, hext, hess, hflex,
+    hunf, ?_, ?_, ?_, ?_⟩
   · show CashCorr M.taxable M.held s3.g.cash _ _
     rw [hc3]
     exact cashCorr_records hcorr rfl rfl
   · show FigureCorr person year R s3.g.pay s3.g.annual _
-    rw [hp3, epay, ha3, eannual]
+    rw [hp3, epay, ha3, eannuald]
     exact figureCorr_after person year R s.g.pay pay' s.g.annual annual' annual' h pays payouts specOrder
-      priced dues spendE spendF next day gift (w0 + w1) hfig hpay hla hba hwa hw rfl rfl rfl
+      priced dues spendE spendF next day gift hfig hpay hla hba hwa rfl rfl rfl
       fun x k mem d => by
         obtain ⟨inF, notPlan⟩ := (FundingOrder.mem_skip _ _ _).mp mem
         refine hin.no_drawn x k ?_ d
@@ -413,6 +465,9 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     rw [ht3, etal]
     exact payout_kept person year R s.g.tallies h pays payouts specOrder priced dues spendE spendF next day
       gift htal hin.quiet
+  · show Dues.OwingQuiet s3.g.owing
+    rw [ho3]
+    exact hqd
 
 /-- **The model book's growth against the specification's receipt of the rest of the month.** From a
 state that stands for a household `g` owing exactly its dues (the state a payment leaves), and inputs
@@ -427,16 +482,16 @@ theorem grow_phase (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (hin : GrowIn C s sp mk person year R g pays payouts) :
     ∃ s', (modelBook I BI AI C).grow s sp mk = Result.ok s' ∧
       Tie.Corr M person year R s' (afterGrowth g pays payouts) g.owed ∧ s'.lots = s.lots := by
-  obtain ⟨hcash, hfig, htal⟩ := corr
+  obtain ⟨hcash, hfig, htal, hquiet⟩ := corr
   obtain ⟨⟨r, cash', tallies'⟩, hgrow, -, -, -, -, -, hOk⟩ := ok_of_spec (grow_slice M.taxable M.held
     s.g.cash s.g.tallies (C.growArgs s sp mk).taxable (C.growArgs s sp mk).units (C.growArgs s sp mk).quote
-    (C.growArgs s sp mk).rates (C.growArgs s sp mk).weights (C.growArgs s sp mk).before
-    (C.growArgs s sp mk).after g hcash person year R htal pays payouts hin.taxable hin.receipts hin.tallies)
+    (C.growArgs s sp mk).rates (C.growArgs s sp mk).weights g hcash person year R htal pays payouts
+    hin.taxable hin.receipts hin.tallies)
   have ok : r = core.result.Result.Ok () := hin.goes _ hgrow
   subst ok
   obtain ⟨-, hcorr, hpayout⟩ := hOk rfl
-  obtain ⟨s', hs', hc, ht, hp, ha, hl, -⟩ := grow_state I BI AI C s sp mk cash' tallies' hgrow
-  refine ⟨s', hs', ⟨?_, ?_, ?_⟩, hl⟩
+  obtain ⟨s', hs', hc, ht, hp, ha, ho, hl, -⟩ := grow_state I BI AI C s sp mk cash' tallies' hgrow
+  refine ⟨s', hs', ⟨?_, ?_, ?_, by rw [ho]; exact hquiet⟩, hl⟩
   · show CashCorr M.taxable M.held s'.g.cash _ _
     rw [hc]
     exact hcorr

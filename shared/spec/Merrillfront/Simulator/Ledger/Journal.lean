@@ -51,6 +51,7 @@ structure Ghost (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) w
   who : books.ledger.Who
   pay : books.ledger.Pay
   annual : books.ledger.Annual
+  owing : books.ledger.Owing
   lots : Books J P (Fin N) Sec W
   posted : List (Books.Op J P (Fin N) Sec)
 
@@ -386,18 +387,18 @@ theorem grow_books (accounts : alloc.vec.Vec books.postings.Account) (taxable : 
 /-! ## 5. The ledger's month of growth -/
 
 /-- What `tally_payouts_spec` says of a successful tally: the opening tallies and the
-weights are numbers, the payouts are deflated and divided among the owners, and each owner's
-two tallies take their share. -/
+weights are numbers, the payouts are taken in fine units and divided among the owners, and each
+owner's two tallies take their share. -/
 def TallyOk (payouts : Array (Array U64 2#usize) 2#usize) (got : books.postings.Got)
-    (weights : books.year.Weights) (after before : U64)
+    (weights : books.year.Weights)
     (out : Array (Array U64 2#usize) 2#usize) : Prop :=
   ∃ d0 i0 d1 i1, Year.tallyVals payouts = [[d0, i0], [d1, i1]] ∧
   ∃ ws0 ws1 wb0 wb1 wc0 wc1 : U64, weights.stock.val = [ws0, ws1] ∧ weights.bond.val = [wb0, wb1] ∧
     weights.cash.val = [wc0, wc1] ∧
   ∃ V V1 V2 s0 s1 b0 b1 c0 c1 D0 I0 D1 I1,
-    Year.deflateFine got.stock.val after.val = some V ∧
-    Year.deflateFine got.bond.val after.val = some V1 ∧
-    Year.deflateFine got.interest.val before.val = some V2 ∧
+    Year.fineOf got.stock.val = some V ∧
+    Year.fineOf got.bond.val = some V1 ∧
+    Year.fineOf got.interest.val = some V2 ∧
     Year.Divides V ws0.val ws1.val s0 s1 ∧ Year.Divides V1 wb0.val wb1.val b0 b1 ∧
     Year.Divides V2 wc0.val wc1.val c0 c1 ∧
     Year.rowTally d0 i0 s0 b0 c0 D0 I0 ∧ Year.rowTally d1 i1 s1 b1 c1 D1 I1 ∧
@@ -406,41 +407,39 @@ def TallyOk (payouts : Array (Array U64 2#usize) 2#usize) (got : books.postings.
 /-- What a successful `ledger.grow` did besides the cash of the accounts. -/
 def GrowOk (cash : books.ledger.Cash) (tallies : books.ledger.Tallies) (taxable : Usize)
     (units quote : Array U64 2#usize) (rates : books.postings.Rates) (weights : books.year.Weights)
-    (before after : U64) (cash' : books.ledger.Cash) (tallies' : books.ledger.Tallies) : Prop :=
+    (cash' : books.ledger.Cash) (tallies' : books.ledger.Tallies) : Prop :=
   cash'.accounts.val.length = cash.accounts.val.length ∧
   (∀ j < cash.accounts.val.length, ∃ a b, cash.accounts.val[j]? = some a ∧
     cash'.accounts.val[j]? = some b ∧ b.units = a.units) ∧
-  indexV cash.bill.val cash.overdue.val rates.inflation.val = some cash'.bill.val ∧
+  cash'.bill = cash.bill ∧
   ∃ got : books.postings.Got,
     (taxable.val < cash.accounts.val.length →
       receiptAt cash.accounts.val taxable.val units rates quote taxable.val
         = some (got.interest.val, got.stock.val, got.bond.val)) ∧
     (cash.accounts.val.length ≤ taxable.val → got.stock.val = 0 ∧ got.bond.val = 0 ∧ got.interest.val = 0) ∧
-    TallyOk tallies.payouts got weights after before tallies'.payouts
+    TallyOk tallies.payouts got weights tallies'.payouts
 
 /-- What a refused `ledger.grow` left. -/
-def GrowErr (cash : books.ledger.Cash) (tallies : books.ledger.Tallies)
-    (rates : books.postings.Rates) (cash' : books.ledger.Cash) (tallies' : books.ledger.Tallies) : Prop :=
-  (cash'.bill = cash.bill ∨ indexV cash.bill.val cash.overdue.val rates.inflation.val = some cash'.bill.val) ∧
+def GrowErr (cash : books.ledger.Cash) (tallies : books.ledger.Tallies) (cash' : books.ledger.Cash) (tallies' : books.ledger.Tallies) : Prop :=
+  cash'.bill = cash.bill ∧
   (Year.tallyVals tallies'.payouts)[1]? = (Year.tallyVals tallies.payouts)[1]?
 
 /-- The month's growth of the ledger, in the terms of the books. If it succeeds, every account
 has grown (`GrewTo` all of them), and `GrowOk`. If it is refused, it is with `Range`, some
 accounts (a prefix, none when a paying quote overflows) have grown, and `GrowErr`. In both, the
-overdue part of the bill and the tallies of gains, sale rows and carried losses are as they
+bill, its overdue part and the tallies of gains, sale rows and carried losses are as they
 were. -/
 def GrowPost (N : ℕ) (cash : books.ledger.Cash) (tallies : books.ledger.Tallies) (taxable : Usize)
     (units quote : Array U64 2#usize) (rates : books.postings.Rates) (weights : books.year.Weights)
-    (before after : U64)
     (p : core.result.Result Unit books.postings.Fault × books.ledger.Cash × books.ledger.Tallies) : Prop :=
   p.2.1.overdue = cash.overdue ∧ p.2.2.gains = tallies.gains ∧ p.2.2.rows = tallies.rows ∧
   p.2.2.banks = tallies.banks ∧
   (p.1 = .Ok () → GrewTo N cash.accounts.val p.2.1.accounts.val taxable.val units rates quote
       cash.accounts.val.length ∧
-    GrowOk cash tallies taxable units quote rates weights before after p.2.1 p.2.2) ∧
+    GrowOk cash tallies taxable units quote rates weights p.2.1 p.2.2) ∧
   (∀ f, p.1 = .Err f → f = .Range ∧
     (∃ k, GrewTo N cash.accounts.val p.2.1.accounts.val taxable.val units rates quote k) ∧
-    GrowErr cash tallies rates p.2.1 p.2.2)
+    GrowErr cash tallies p.2.1 p.2.2)
 
 /-- A total specification gives the value the computation returns. -/
 theorem ok_of_spec {α : Type} {m : Result α} {p : α → Prop} (h : m ⦃ p ⦄) : ∃ v, m = .ok v ∧ p v := by
@@ -449,76 +448,14 @@ theorem ok_of_spec {α : Type} {m : Result α} {p : α → Prop} (h : m ⦃ p �
   | vis e k => rw [hm] at h; simp [WP.spec_vis] at h
   | div => rw [hm] at h; simp at h
 
-/-- A product past the type's range is the failure `integerOverflow`. -/
-theorem umul_overflow {ty : UScalarTy} (x y : UScalar ty) (h : UScalar.max ty < x.val * y.val) :
-    (x * y : Result (UScalar ty)) = .fail .integerOverflow := by
-  show UScalar.mul x y = _
-  simp only [UScalar.mul, UScalar.tryMk, UScalar.tryMkOpt, Result.ofOption]
-  have : ¬ UScalar.check_bounds ty (x.val * y.val) := by
-    simp only [UScalar.max] at h
-    simp; omega
-  simp [this]
-
-private theorem hcast_val' (x : U64) : (UScalar.hcast .I128 x).val = x.val := by
-  simp only [UScalar.hcast_val_eq]
-  have : (x.val : ℤ) < 2 ^ 64 := by scalar_tac
-  rw [Int.bmod_eq_of_le] <;> norm_num; omega
-
-private theorem icast_val' (x : I64) : (IScalar.cast .I128 x).val = x.val :=
-  IScalar.val_mod_pow_greater_numBits .I128 x (by decide)
-
-/-- When the product `|bill - overdue| * inflation` does not fit `u128`, `index_bill` does not return a
-value: the multiplication of the translation is `UScalar.mul`, which is `Result.fail integerOverflow`
-there (the crate is built with overflow checks), and everything before it cannot fail. -/
-theorem index_bill_overflow (bill : I64) (overdue inflation : U64)
-    (hn : ¬ (bill.val - overdue.val).natAbs * inflation.val ≤ U128.max) :
-    books.postings.index_bill bill overdue inflation = .fail .integerOverflow := by
-  unfold books.postings.index_bill
-  simp only [lift, bind_ok]
-  obtain ⟨fresh, hfe, hf⟩ := ok_of_spec (m := IScalar.cast IScalarTy.I128 bill - UScalar.hcast IScalarTy.I128 overdue)
-    (p := fun z => z.val = bill.val - overdue.val) (by
-      apply WP.spec_mono (IScalar.sub_spec (x := IScalar.cast IScalarTy.I128 bill) (y := UScalar.hcast IScalarTy.I128 overdue) (by simp only [icast_val', hcast_val']; scalar_tac) (by simp only [icast_val', hcast_val']; scalar_tac))
-      intro z hz
-      simpa only [icast_val', hcast_val'] using hz)
-  rw [hfe]
-  simp only [bind_ok]
-  obtain ⟨fresh1, hf1e, hf1⟩ := ok_of_spec (m := if fresh < 0#i128 then -.fresh else Result.ok fresh)
-    (p := fun z => z.val = |fresh.val|) (by
-      split
-      · step as ⟨n, hn⟩
-        have : fresh.val < 0 := by scalar_tac
-        rw [abs_of_neg this]; exact hn
-      · have : ¬ fresh.val < 0 := by scalar_tac
-        simp only [WP.spec_ok]
-        rw [abs_of_nonneg (by omega)])
-  rw [hf1e]
-  simp only [bind_ok]
-  have hsize : (IScalar.hcast .U128 fresh1).val = (bill.val - overdue.val).natAbs := by
-    simp only [IScalar.hcast_val_eq, UScalarTy.U128_numBits_eq]
-    rw [hf1, hf]
-    have b1 : -2 ^ 63 ≤ bill.val := by scalar_tac
-    have b2 : bill.val < 2 ^ 63 := by scalar_tac
-    have o2 : overdue.val < 2 ^ 64 := by scalar_tac
-    rcases abs_cases ((bill.val : ℤ) - overdue.val) with ⟨e, _⟩ | ⟨e, _⟩ <;> rw [e] <;>
-      rw [Int.emod_eq_of_lt (by omega) (by omega)] <;> omega
-  rw [umul_overflow]
-  · simp
-  · rw [hsize]
-    have hc : (UScalar.cast .U128 inflation).val = inflation.val :=
-      UScalar.cast_val_mod_pow_greater_numBits_eq .U128 inflation (by decide)
-    rw [hc, UScalar.max_UScalarTy_U128_eq]
-    omega
-
 private theorem arr2 {α : Type} (x : Array α 2#usize) : ∃ a b, x.val = [a, b] := by
   obtain ⟨a, b, h⟩ := List.length_eq_two.mp (by simp : x.val.length = 2)
   exact ⟨a, b, h⟩
 
 theorem ledger_grow_spec (cash : books.ledger.Cash) (tallies : books.ledger.Tallies) (taxable : Usize)
-    (units quote : Array U64 2#usize) (rates : books.postings.Rates) (weights : books.year.Weights)
-    (before after : U64)
-    (fits : (cash.bill.val - cash.overdue.val).natAbs * rates.inflation.val ≤ U128.max) :
-    books.ledger.grow cash tallies taxable units quote rates weights before after ⦃ p =>
-      GrowPost N cash tallies taxable units quote rates weights before after p ⦄ := by
+    (units quote : Array U64 2#usize) (rates : books.postings.Rates) (weights : books.year.Weights) :
+    books.ledger.grow cash tallies taxable units quote rates weights ⦃ p =>
+      GrowPost N cash tallies taxable units quote rates weights p ⦄ := by
   unfold books.ledger.grow
   apply WP.spec_bind (grow_books (N := N) cash.accounts taxable units quote rates)
   rintro ⟨r, v⟩ ⟨k, hk, hOk, hErr⟩
@@ -527,47 +464,36 @@ theorem ledger_grow_spec (cash : books.ledger.Cash) (tallies : books.ledger.Tall
     simp [core.result.Result.Insts.CoreOpsTry.branch, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from, bind_tc_eq]
     refine ⟨rfl, rfl, rfl, rfl, (fun h => by cases h), fun f' h => ?_⟩
     cases h
-    exact ⟨hErr f rfl, ⟨k, hk⟩, Or.inl rfl, rfl⟩
+    exact ⟨hErr f rfl, ⟨k, hk⟩, rfl, rfl⟩
   | Ok g =>
     obtain ⟨hkl, hlen, hunits, hrec, hzero⟩ := hOk g rfl
     subst hkl
     simp [core.result.Result.Insts.CoreOpsTry.branch, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from, bind_tc_eq]
-    apply WP.spec_bind (index_bill_spec cash.bill cash.overdue rates.inflation fits)
-    rintro r1 ⟨hr1, hf1⟩
-    cases r1 with
+    obtain ⟨r0, r1, hr⟩ := arr2 tallies.payouts
+    obtain ⟨x0, y0, h0⟩ := arr2 r0
+    obtain ⟨x1, y1, h1⟩ := arr2 r1
+    obtain ⟨ws0, ws1, hs⟩ := arr2 weights.stock
+    obtain ⟨wb0, wb1, hb⟩ := arr2 weights.bond
+    obtain ⟨wc0, wc1, hc⟩ := arr2 weights.cash
+    have hp : Year.tallyVals tallies.payouts = [[x0.val, y0.val], [x1.val, y1.val]] := by
+      simp [Year.tallyVals, hr, h0, h1]
+    apply WP.spec_bind (Year.tally_payouts_spec tallies.payouts x0.val y0.val x1.val y1.val hp g
+      weights ws0 ws1 wb0 wb1 wc0 wc1 hs hb hc)
+    rintro ⟨r2, a⟩ post
+    apply (WP.spec_ok _).mpr
+    cases r2 with
+    | Ok u =>
+      obtain ⟨V, V1, V2, s0, s1, b0, b1, c0, c1, D0, I0, D1, I1, e1, e2, e3, dv1, dv2, dv3, rt0, rt1, out⟩ := post
+      refine ⟨rfl, rfl, rfl, rfl, fun _ => ⟨hk, hlen, hunits, rfl, g, hrec, hzero,
+        x0.val, y0.val, x1.val, y1.val, hp, ws0, ws1, wb0, wb1, wc0, wc1, hs, hb, hc,
+        V, V1, V2, s0, s1, b0, b1, c0, c1, D0, I0, D1, I1, e1, e2, e3, dv1, dv2, dv3, rt0, rt1, out⟩,
+        fun f' h => by cases h⟩
     | Err f =>
-      simp
+      obtain ⟨hf, hrows⟩ := post
       refine ⟨rfl, rfl, rfl, rfl, (fun h => by cases h), fun f' h => ?_⟩
       cases h
-      exact ⟨hf1 f rfl, ⟨_, hk⟩, Or.inl rfl, rfl⟩
-    | Ok b =>
-      simp
-      have hb' : indexV cash.bill.val cash.overdue.val rates.inflation.val = some b.val := hr1.symm
-      obtain ⟨r0, r1, hr⟩ := arr2 tallies.payouts
-      obtain ⟨x0, y0, h0⟩ := arr2 r0
-      obtain ⟨x1, y1, h1⟩ := arr2 r1
-      obtain ⟨ws0, ws1, hs⟩ := arr2 weights.stock
-      obtain ⟨wb0, wb1, hb⟩ := arr2 weights.bond
-      obtain ⟨wc0, wc1, hc⟩ := arr2 weights.cash
-      have hp : Year.tallyVals tallies.payouts = [[x0.val, y0.val], [x1.val, y1.val]] := by
-        simp [Year.tallyVals, hr, h0, h1]
-      apply WP.spec_bind (Year.tally_payouts_spec tallies.payouts x0.val y0.val x1.val y1.val hp g
-        weights after before ws0 ws1 wb0 wb1 wc0 wc1 hs hb hc)
-      rintro ⟨r2, a⟩ post
-      apply (WP.spec_ok _).mpr
-      cases r2 with
-      | Ok u =>
-        obtain ⟨V, V1, V2, s0, s1, b0, b1, c0, c1, D0, I0, D1, I1, e1, e2, e3, dv1, dv2, dv3, rt0, rt1, out⟩ := post
-        refine ⟨rfl, rfl, rfl, rfl, fun _ => ⟨hk, hlen, hunits, hb', g, hrec, hzero,
-          x0.val, y0.val, x1.val, y1.val, hp, ws0, ws1, wb0, wb1, wc0, wc1, hs, hb, hc,
-          V, V1, V2, s0, s1, b0, b1, c0, c1, D0, I0, D1, I1, e1, e2, e3, dv1, dv2, dv3, rt0, rt1, out⟩,
-          fun f' h => by cases h⟩
-      | Err f =>
-        obtain ⟨hf, hrows⟩ := post
-        refine ⟨rfl, rfl, rfl, rfl, (fun h => by cases h), fun f' h => ?_⟩
-        cases h
-        refine ⟨hf, ⟨_, hk⟩, Or.inr hb', ?_⟩
-        rcases hrows with h | ⟨D0, I0, h⟩ <;> simp [h, hp]
+      refine ⟨hf, ⟨_, hk⟩, rfl, ?_⟩
+      rcases hrows with h | ⟨D0, I0, h⟩ <;> simp [h, hp]
 
 /-! ## 6. The growth phase of the ghost state -/
 
@@ -575,10 +501,10 @@ theorem ledger_grow_spec (cash : books.ledger.Cash) (tallies : books.ledger.Tall
 the list the deposits that growth made (`growEntries` of the accounts as they were), whether or
 not the growth was refused. The lots book is not touched. -/
 def Ghost.grow (s : Ghost J P Sec W N) (taxable : Usize) (units quote : Array U64 2#usize)
-    (rates : books.postings.Rates) (weights : books.year.Weights) (before after : U64) :
+    (rates : books.postings.Rates) (weights : books.year.Weights) :
     Result (core.result.Result Unit books.postings.Fault × Ghost J P Sec W N) := do
   let (r, c2, t2) ←
-    books.ledger.grow s.cash s.tallies taxable units quote rates weights before after
+    books.ledger.grow s.cash s.tallies taxable units quote rates weights
   let added := growEntries s.cash.accounts.val taxable.val units rates quote
   Result.ok (r, { s with cash := c2, tallies := t2, posted := s.posted ++ added })
 
@@ -587,17 +513,14 @@ the state after appends to the journal: the books it denotes are the books befor
 deposits `growEntries` run on them. Besides, `GrowPost` says what the ledger did to the rest of
 its state, and that the lots book is untouched. -/
 theorem Ghost.grow_spec [DecidableEq J] (s : Ghost J P Sec W N) (taxable : Usize)
-    (units quote : Array U64 2#usize) (rates : books.postings.Rates) (weights : books.year.Weights)
-    (before after : U64)
-    (fits : (s.cash.bill.val - s.cash.overdue.val).natAbs * rates.inflation.val ≤ U128.max) :
-    s.grow taxable units quote rates weights before after ⦃ p =>
-      GrowPost N s.cash s.tallies taxable units quote rates weights before after
+    (units quote : Array U64 2#usize) (rates : books.postings.Rates) (weights : books.year.Weights) :
+    s.grow taxable units quote rates weights ⦃ p =>
+      GrowPost N s.cash s.tallies taxable units quote rates weights
         (p.1, p.2.cash, p.2.tallies) ∧
       journal.appends s p.2 ∧ p.2.lots = s.lots ∧
       p.2.posted = s.posted ++ growEntries s.cash.accounts.val taxable.val units rates quote ⦄ := by
   unfold Ghost.grow
-  apply WP.spec_bind (ledger_grow_spec (N := N) s.cash s.tallies taxable units quote rates weights
-    before after fits)
+  apply WP.spec_bind (ledger_grow_spec (N := N) s.cash s.tallies taxable units quote rates weights)
   rintro ⟨r, c', t'⟩ post
   apply (WP.spec_ok _).mpr
   refine ⟨post, ?_, rfl, rfl⟩
@@ -611,50 +534,21 @@ theorem Ghost.grow_spec [DecidableEq J] (s : Ghost J P Sec W N) (taxable : Usize
     hdone hrest hstop
 
 /-- The growth phase, in the form `BookOperations` asks of a phase that takes a mutable book
-and may be refused: every returned state, refusal included, appends to the journal. No bound is
-assumed: when `|bill - overdue| * inflation` does not fit `u128`, `index_bill` fails
-(`index_bill_overflow`), so the growth returns only if the accounts' growth was itself refused
-before the bill was indexed, and that refusal appends its prefix. -/
+and may be refused: every returned state, refusal included, appends to the journal. -/
 theorem Ghost.grow_preserves [DecidableEq J] (s : Ghost J P Sec W N) (taxable : Usize)
-    (units quote : Array U64 2#usize) (rates : books.postings.Rates) (weights : books.year.Weights)
-    (before after : U64) :
-    Preserves journal.appends s (s.grow taxable units quote rates weights before after) := by
+    (units quote : Array U64 2#usize) (rates : books.postings.Rates) (weights : books.year.Weights) :
+    Preserves journal.appends s (s.grow taxable units quote rates weights) := by
   intro value closing h
-  by_cases fits : (s.cash.bill.val - s.cash.overdue.val).natAbs * rates.inflation.val ≤ U128.max
-  · have := Ghost.grow_spec s taxable units quote rates weights before after fits
-    rw [h] at this
-    exact ((WP.spec_ok _).mp this).2.1
-  · unfold Ghost.grow at h
-    obtain ⟨⟨r, c2, t2⟩, hlg, hh⟩ := bind_returned h
-    have hcl := (Prod.mk.inj (Result.ok_injective hh)).2
-    unfold books.ledger.grow at hlg
-    obtain ⟨⟨r0, v⟩, hg, hrest⟩ := bind_returned hlg
-    have sp := grow_books (N := N) s.cash.accounts taxable units quote rates
-    rw [hg] at sp
-    obtain ⟨k, hk, -, -⟩ := (WP.spec_ok _).mp sp
-    cases r0 with
-    | Ok g =>
-      exfalso
-      simp [core.result.Result.Insts.CoreOpsTry.branch] at hrest
-      rw [index_bill_overflow _ _ _ fits] at hrest
-      simp at hrest
-    | Err f =>
-      simp [core.result.Result.Insts.CoreOpsTry.branch,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        core.convert.FromSame.from] at hrest
-      obtain ⟨-, rfl, rfl⟩ := hrest
-      subst hcl
-      obtain ⟨hdone, hrest', hstop⟩ := hk
-      exact ⟨growEntries s.cash.accounts.val taxable.val units rates quote, 0, rfl,
-        run_growEntries s.cash.accounts.val v.val taxable.val units rates quote s.lots k hdone hrest' hstop⟩
+  have := Ghost.grow_spec s taxable units quote rates weights
+  rw [h] at this
+  exact ((WP.spec_ok _).mp this).2.1
 
 /-- The growth phase on success, the form of `BookOperations.grow`. -/
 theorem Ghost.grow_appends [DecidableEq J] (s s' : Ghost J P Sec W N) (taxable : Usize)
     (units quote : Array U64 2#usize) (rates : books.postings.Rates) (weights : books.year.Weights)
-    (before after : U64)
-    (ran : s.grow taxable units quote rates weights before after = .ok (.Ok (), s')) :
+    (ran : s.grow taxable units quote rates weights = .ok (.Ok (), s')) :
     journal.appends s s' :=
-  Ghost.grow_preserves s taxable units quote rates weights before after _ _ ran
+  Ghost.grow_preserves s taxable units quote rates weights _ _ ran
 
 /-! ## 7. At the types the proved books use
 
@@ -726,5 +620,91 @@ theorem Ghost.recordIncome_preserves [DecidableEq J] (s : Ghost J P Sec W N)
     (facts : Array books.ledger.Facts 2#usize) (fx : U64) :
     Preserves journal.appends s (s.recordIncome facts fx) := fun v c h =>
   journal.appends_of_unchanged (Ghost.recordIncome_figures s facts fx v c h).1.unchanged
+
+/-! ## 9. The tax that falls due: phases that post nothing -/
+
+/-- The month's fresh dues into the bill: `ledger.post_dues` on the cash, the tax owing and the
+year's figures, in the calendar month `month`. It changes only the bill and the tax owing, and
+posts nothing: the dues are paid by the payment. -/
+noncomputable def Ghost.postDues (s : Ghost J P Sec W N) (month : U32) :
+    Result (core.result.Result I64 books.postings.Fault × Ghost J P Sec W N) := do
+  let (r, cash', owing') ← books.ledger.post_dues s.cash s.owing s.annual month
+  Result.ok (r, { s with cash := cash', owing := owing' })
+
+/-- The end of a horizon: `ledger.settle_up`, every closed year's balance not yet demanded into the
+bill. It changes only the bill and the tax owing, and posts nothing. -/
+noncomputable def Ghost.settleUp (s : Ghost J P Sec W N) :
+    Result (core.result.Result I64 books.postings.Fault × Ghost J P Sec W N) := do
+  let (r, cash', owing') ← books.ledger.settle_up s.cash s.owing
+  Result.ok (r, { s with cash := cash', owing := owing' })
+
+theorem post_dues_accounts (cash : books.ledger.Cash) (owing : books.ledger.Owing)
+    (annual : books.ledger.Annual) (month : U32) {r : core.result.Result I64 books.postings.Fault}
+    {cash' : books.ledger.Cash} {owing' : books.ledger.Owing}
+    (h : books.ledger.post_dues cash owing annual month = Result.ok (r, cash', owing')) :
+    cash'.accounts = cash.accounts := by
+  unfold books.ledger.post_dues at h
+  obtain ⟨⟨r0, o1⟩, -, h⟩ := bind_returned h
+  obtain ⟨cf, -, h⟩ := bind_returned h
+  cases cf with
+  | Continue val =>
+    obtain ⟨i, -, h⟩ := bind_returned h
+    obtain ⟨i1, -, h⟩ := bind_returned h
+    have e := Result.ok_injective h
+    simp only [Prod.mk.injEq] at e
+    rw [← e.2.1]
+  | Break res =>
+    obtain ⟨r1, -, h⟩ := bind_returned h
+    have e := Result.ok_injective h
+    simp only [Prod.mk.injEq] at e
+    rw [← e.2.1]
+
+theorem settle_up_accounts (cash : books.ledger.Cash) (owing : books.ledger.Owing)
+    {r : core.result.Result I64 books.postings.Fault} {cash' : books.ledger.Cash}
+    {owing' : books.ledger.Owing}
+    (h : books.ledger.settle_up cash owing = Result.ok (r, cash', owing')) :
+    cash'.accounts = cash.accounts := by
+  unfold books.ledger.settle_up at h
+  obtain ⟨r0, -, h⟩ := bind_returned h
+  obtain ⟨cf, -, h⟩ := bind_returned h
+  cases cf with
+  | Continue val =>
+    obtain ⟨a, -, h⟩ := bind_returned h
+    obtain ⟨a1, -, h⟩ := bind_returned h
+    obtain ⟨i, -, h⟩ := bind_returned h
+    obtain ⟨i1, -, h⟩ := bind_returned h
+    have e := Result.ok_injective h
+    simp only [Prod.mk.injEq] at e
+    rw [← e.2.1]
+  | Break res =>
+    obtain ⟨r1, -, h⟩ := bind_returned h
+    have e := Result.ok_injective h
+    simp only [Prod.mk.injEq] at e
+    rw [← e.2.1]
+
+/-- The month's dues append nothing, whatever the phase returns: the accounts, the lots and the
+entries are as they were. -/
+theorem Ghost.postDues_preserves [DecidableEq J] (s : Ghost J P Sec W N) (month : U32) :
+    Preserves journal.appends s (s.postDues month) := by
+  intro value closing h
+  unfold Ghost.postDues at h
+  obtain ⟨⟨r, cash', owing'⟩, hp, hh⟩ := bind_returned h
+  have hcl := (Prod.mk.inj (Result.ok_injective hh)).2
+  subst hcl
+  have hacc := post_dues_accounts s.cash s.owing s.annual month hp
+  apply journal.appends_of_unchanged
+  exact ⟨by simp [journal, hacc], by simp [journal]⟩
+
+/-- The end of a horizon appends nothing, whatever the phase returns. -/
+theorem Ghost.settleUp_preserves [DecidableEq J] (s : Ghost J P Sec W N) :
+    Preserves journal.appends s s.settleUp := by
+  intro value closing h
+  unfold Ghost.settleUp at h
+  obtain ⟨⟨r, cash', owing'⟩, hp, hh⟩ := bind_returned h
+  have hcl := (Prod.mk.inj (Result.ok_injective hh)).2
+  subst hcl
+  have hacc := settle_up_accounts s.cash s.owing hp
+  apply journal.appends_of_unchanged
+  exact ⟨by simp [journal, hacc], by simp [journal]⟩
 
 end Merrillfront.Simulator.Ledger.Journal

@@ -8,8 +8,8 @@ public import Merrillfront.Simulator.Ledger.CorrLots
 # The rule's withdrawals against the specification's
 
 After the order, the ledger makes the rule's withdrawals in turn (`Month.drawAll`): each is
-`ledger.withdraw`, from a pretax account withheld at the ledger's rate, from any other a plain move of
-cash into the taxable account. The specification's step makes the action's withdrawals the same way
+`ledger.withdraw`, from a pretax account withheld at the ledger's rate toward the country it names, from
+any other a plain move of cash into the taxable account. The specification's step makes the action's withdrawals the same way
 (`Household.withdraw`): from a plan withholding at least each country's minimum, from a shelter that
 pays out (`Plans.payout`) withholding nothing; each pays its gross out of the account to its owners
 and deposits the rest in the account it names. Here the two are set side by side, withdrawal for
@@ -100,7 +100,7 @@ variable {M : Spec J P Sec W N L} {S : Type}
 `x` was withheld (`heldV`), no more than the gross; the gross left the account and the rest joined the
 taxable account; the units, the bill and what is overdue stay; from a pretax account the gross and the
 withholding went into the year's figures as `withdraw_laws` says, from any other nothing was withheld
-and the figures stay; and the pay, the tallies and the lots stay. -/
+and the figures stay; and the pay, the tallies, the tax owing and the lots stay. -/
 theorem withdrawPhase_made (s : MState M S) (d : DrawArgs) (hpre : DrawPre s.g.cash.accounts.val.length d)
     {x : U64} {s' : MState M S} (run : withdrawPhase s d = Result.ok (core.result.Result.Ok (some x), s')) :
     d.gross.val ≤ cashAt s.g.cash.accounts.val d.plan.val ∧
@@ -111,16 +111,17 @@ theorem withdrawPhase_made (s : MState M S) (d : DrawArgs) (hpre : DrawPre s.g.c
       (∀ j k, unitsOf s'.g.cash.accounts.val j k = unitsOf s.g.cash.accounts.val j k) ∧
       s'.g.cash.bill = s.g.cash.bill ∧ s'.g.cash.overdue = s.g.cash.overdue ∧
       (d.pretax.val[d.plan.val]! = true →
-        ∃ g hx q, Year.deflateU d.gross.val d.level.val = some g ∧ Year.deflateU x.val d.level.val = some hx ∧
-          d.people.val[d.plan.val]! = some q ∧
-          post (Figures.rowsOf s.g.annual.benefits) q 3#usize g = some (Figures.rowsOf s'.g.annual.benefits) ∧
-          s'.g.annual.withheld.val = s.g.annual.withheld.val + hx ∧
+        ∃ q, d.toward.val ≤ 1 ∧ d.people.val[d.plan.val]! = some q ∧
+          post (Figures.rowsOf s.g.annual.benefits) q 3#usize d.gross.val =
+            some (Figures.rowsOf s'.g.annual.benefits) ∧
+          post (Figures.rowsOf s.g.annual.withheld) q d.toward x.val =
+            some (Figures.rowsOf s'.g.annual.withheld) ∧
           Figures.rowsOf s'.g.annual.leave = Figures.rowsOf s.g.annual.leave) ∧
       (d.pretax.val[d.plan.val]! = false → x.val = 0 ∧ s'.g.annual = s.g.annual) ∧
-      s'.g.pay = s.g.pay ∧ s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots := by
+      s'.g.pay = s.g.pay ∧ s'.g.tallies = s.g.tallies ∧ s'.g.owing = s.g.owing ∧ s'.lots = s.lots := by
   obtain ⟨htax, hplan, hp, hpe, hq⟩ := hpre
   obtain ⟨out, hout, post⟩ := spec_ok_val (Withdraw.withdraw_laws s.g.cash s.g.annual d.taxable d.plan d.gross
-    d.pretax d.withhold d.level d.people htax hplan hp hpe hq)
+    d.pretax d.withhold d.people d.toward htax hplan hp hpe hq)
   unfold withdrawPhase at run
   rw [hout] at run
   obtain ⟨r, cash', annual'⟩ := out
@@ -132,7 +133,7 @@ theorem withdrawPhase_made (s : MState M S) (d : DrawArgs) (hpre : DrawPre s.g.c
     obtain ⟨-, p, -, hg, hl, -⟩ := finish_spec hf
     obtain ⟨h1, h2, h3, h4, -, h6, h7, h8, h9, h10, h11⟩ := post x rfl
     rw [hg]
-    exact ⟨h1, h2, h3, h4, h6, h7, h8, h9, h10, h11, rfl, rfl, hl⟩
+    exact ⟨h1, h2, h3, h4, h6, h7, h8, h9, h10, h11, rfl, rfl, rfl, hl⟩
   | vis e k => simp [hf] at run
   | div => simp [hf] at run
 
@@ -165,8 +166,9 @@ of the tax year `year`, on the date `date`.
 * `people`, `sole`, `two`: a pretax account is the ledger's owner `q`'s, and the household's account is
   held by `person q` alone; the ledger's two owners are two people.
 * `read_drawn`, `read_nothing`, `read_withheld`: the readings take the withdrawal from a pretax account
-  at the gross, in real cents, into the fourth benefit figure (the plans'), and what it withholds at that
-  in real cents; and they read nothing of a withdrawal from an account that is not pretax. -/
+  at the gross into the fourth benefit figure (the plans'), and what it withholds at that toward the
+  country the draw names (`toward`), and toward no other; and they read nothing of a withdrawal from an
+  account that is not pretax. -/
 structure DrawIn (M : Spec J P Sec W N L) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (h : Household J P (Fin N) Sec W Status Item Carry)
     (d : DrawArgs) (plan : Fin N) (q : Fin 2) (country : J) (date : Date) : Prop where
@@ -180,12 +182,13 @@ structure DrawIn (M : Spec J P Sec W N L) (person : Fin 2 → P) (year : TaxYear
   sole : d.pretax.val[d.plan.val]! = true →
     ∀ amount, (h.books.holdings.holding plan).ownership.divide amount = [(person q, amount)]
   two : person 0 ≠ person 1
-  read_drawn : d.pretax.val[d.plan.val]! = true → ∀ g, Year.deflateU d.gross.val d.level.val = some g →
-    ∀ (k : Fin 4) v, R.drawn k ⟨person q, date, plan, d.gross.val, .withdrawn v⟩ = if k.val = 3 then g else 0
+  read_drawn : d.pretax.val[d.plan.val]! = true →
+    ∀ (k : Fin 4) v, R.drawn k ⟨person q, date, plan, d.gross.val, .withdrawn v⟩ =
+      if k.val = 3 then d.gross.val else 0
   read_nothing : ∀ (y : Payment P (Fin N) Item) (k : Fin 4), d.pretax.val[y.account.val]! = false →
     isDrawn y = true → R.drawn k y = 0
-  read_withheld : d.pretax.val[d.plan.val]! = true → ∀ x hx, Year.deflateU x d.level.val = some hx →
-    R.withheld ⟨person q, country, date, x⟩ = hx
+  read_withheld : d.pretax.val[d.plan.val]! = true → ∀ (k : Fin 2) x,
+    R.withheld k ⟨person q, country, date, x⟩ = if k.val = d.toward.val then x else 0
 
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 theorem fin2_cases (i : Fin 2) : i = 0 ∨ i = 1 := by
@@ -211,10 +214,10 @@ theorem draw_one [FinEnum J] [FinEnum P] [FinEnum (Fin N)] (person : Fin 2 → P
     (run : withdrawPhase s d = Result.ok (core.result.Result.Ok (some x), s')) :
     ∃ le : x.val ≤ d.gross.val,
       CorrAll M person year R s' (kept h price date [drawOf M d plan country x.val le]) dues := by
-  obtain ⟨hcash, hheld, hle, hmove, hlen, hunits, hbill, hover, hpretax, hplain, hpay, htal, hlots⟩ :=
+  obtain ⟨hcash, hheld, hle, hmove, hlen, hunits, hbill, hover, hpretax, hplain, hpay, htal, howing, hlots⟩ :=
     withdrawPhase_made s d hpre run
   refine ⟨hle, ?_⟩
-  obtain ⟨⟨cc, fc, pc⟩, lc⟩ := corr
+  obtain ⟨⟨cc, fc, pc, oq⟩, lc⟩ := corr
   set w := drawOf M d plan country x.val hle with hw
   have wplan : w.plan = plan := rfl
   have hc : ∀ a : Fin N, h.books.holdings.cash a = cashAt s.g.cash.accounts.val a.val := cc.cash
@@ -246,7 +249,15 @@ theorem draw_one [FinEnum J] [FinEnum P] [FinEnum (Fin N)] (person : Fin 2 → P
   have iff_tax : ∀ a : Fin N, a.val = d.taxable.val ↔ a = M.taxable := fun a =>
     ⟨fun e => Fin.ext (e.trans hin.taxable), fun e => e ▸ hin.taxable.symm⟩
   have hgross : d.gross.val ≤ h.books.holdings.cash plan := held
-  refine ⟨⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩⟩, ?_⟩
+  have two_ne : ∀ i q : Fin 2, i ≠ q → person q ≠ person i := by
+    intro i q hi e
+    apply hi
+    rcases fin2_cases i with rfl | rfl <;> rcases fin2_cases q with rfl | rfl
+    · rfl
+    · exact absurd e.symm hin.two
+    · exact absurd e hin.two
+    · rfl
+  refine ⟨⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩, by rw [howing]; exact oq⟩, ?_⟩
   · -- accounts
     rw [hlen]; exact cc.accounts
   · -- cash
@@ -291,7 +302,7 @@ theorem draw_one [FinEnum J] [FinEnum P] [FinEnum (Fin N)] (person : Fin 2 → P
     intro i k
     have hl : Figures.rowsOf s'.g.annual.leave = Figures.rowsOf s.g.annual.leave := by
       by_cases hp : d.pretax.val[d.plan.val]! = true
-      · obtain ⟨-, -, -, -, -, -, -, -, l⟩ := hpretax hp
+      · obtain ⟨-, -, -, -, -, l⟩ := hpretax hp
         exact l
       · rw [(hplain (by simpa using hp)).2]
     have e : figureAt s'.g.annual.leave i.val k.val = figureAt s.g.annual.leave i.val k.val := by
@@ -306,43 +317,49 @@ theorem draw_one [FinEnum J] [FinEnum P] [FinEnum (Fin N)] (person : Fin 2 → P
     rw [paidFigure_append, paidFigure_none _ _ _ _ fun y m => not_income (pays_not y m),
       drawnFigure_append, Nat.add_zero, ← Nat.add_assoc, ← fc.benefits i k]
     by_cases hp : d.pretax.val[d.plan.val]! = true
-    · obtain ⟨g, hx, q', hg, -, hq', hpost, -, -⟩ := hpretax hp
+    · obtain ⟨q', -, hq', hpost, -, -⟩ := hpretax hp
       have qq := hin.people q' hq'
       have pays : h.drawn price date [Books.Op.withdraw plan d.gross.val] =
           [⟨person q, date, plan, d.gross.val, .withdrawn (h.worth price plan)⟩] := by
         simp [Household.drawn, hin.sole hp]
-      rw [figureAt_post _ _ q' 3#usize g hpost (by rw [qq]; exact q.isLt) (by decide) i.val k.val, pays]
-      have rd := hin.read_drawn hp g hg k (h.worth price plan)
+      rw [figureAt_post _ _ q' 3#usize d.gross.val hpost (by rw [qq]; exact q.isLt) (by decide) i.val k.val,
+        pays]
+      have rd := hin.read_drawn hp k (h.worth price plan)
       unfold drawnFigure
       by_cases hi : i = q
       · subst hi
         by_cases hk : k.val = 3
         · simp [hin.dated, isDrawn, rd, qq, hk]
         · simp [hin.dated, isDrawn, rd, qq, hk]
-      · have pne : person q ≠ person i := by
-          intro e
-          apply hi
-          rcases fin2_cases i with rfl | rfl <;> rcases fin2_cases q with rfl | rfl
-          · rfl
-          · exact absurd e.symm hin.two
-          · exact absurd e hin.two
-          · rfl
+      · have pne : person q ≠ person i := two_ne i q hi
         have : ¬(i.val = q'.val) := by rw [qq]; exact fun e => hi (Fin.ext e)
         simp [pne, this]
     · rw [(hplain (by simpa using hp)).2, drawnFigure_none _ _ _ _ fun y m dr =>
         hin.read_nothing y k (by rw [pays_from y m, hin.plan_is]; simpa using hp) dr]
       rfl
   · -- withheld
-    show s'.g.annual.withheld.val = withheldFigure R.withheld year
+    intro i k
+    show _ = withheldFigure (R.withheld k) year (person i)
       (h.withheld ++ w.withholdings (h.books.holdings.holding plan).ownership date)
-    rw [withheldFigure_append, ← fc.withheld]
+    rw [withheldFigure_append, ← fc.withheld i k]
     by_cases hp : d.pretax.val[d.plan.val]! = true
-    · obtain ⟨g, hx, q', -, hhx, -, -, hwith, -⟩ := hpretax hp
+    · obtain ⟨q', ht, hq', -, hwith, -⟩ := hpretax hp
+      have qq := hin.people q' hq'
       have e : w.withholdings (h.books.holdings.holding plan).ownership date =
           [⟨person q, country, date, x.val⟩] := by
         simp [Withdrawal.withholdings, hw, drawOf, hp, hin.sole hp]
-      rw [hwith, e]
-      simp [withheldFigure, hin.dated, hin.read_withheld hp x.val hx hhx]
+      rw [figureAt_post _ _ q' d.toward x.val hwith (by rw [qq]; exact q.isLt) (by simp; omega) i.val k.val,
+        e]
+      have rw' := hin.read_withheld hp k x.val
+      unfold withheldFigure
+      by_cases hi : i = q
+      · subst hi
+        by_cases hk : k.val = d.toward.val
+        · simp [hin.dated, rw', qq, hk]
+        · simp [hin.dated, rw', qq, hk]
+      · have pne : person q ≠ person i := two_ne i q hi
+        have : ¬(i.val = q'.val) := by rw [qq]; exact fun e => hi (Fin.ext e)
+        simp [pne, this]
     · have e : w.withholdings (h.books.holdings.holding plan).ownership date = [] := by
         simp [Withdrawal.withholdings, hw, drawOf, hp]
       rw [(hplain (by simpa using hp)).2, e]
@@ -409,13 +426,13 @@ theorem corrAll_congr {M : Spec J P Sec W N L} {S : Type} {person : Fin 2 → P}
     {dues : List (TaxDue J)} (c : CorrAll M person year R s g dues) (hb : g'.books = g.books)
     (ho : g'.owed = g.owed) (hp : g'.paid = g.paid) (hw : g'.withheld = g.withheld) :
     CorrAll M person year R s g' dues := by
-  obtain ⟨⟨cc, fc, pc⟩, lc⟩ := c
+  obtain ⟨⟨cc, fc, pc, oq⟩, lc⟩ := c
   have bs : ∀ a sec, blockShares g' a sec = blockShares g a sec := fun a sec => by simp [blockShares, hb]
   refine ⟨⟨⟨cc.accounts, fun a => by rw [hb]; exact cc.cash a, fun a ha k => by rw [bs]; exact cc.units a ha k,
     cc.bill, by rw [ho]; exact cc.overdue, by rw [ho]; exact cc.carried_first⟩,
     ⟨fun i k => by rw [hp]; exact fc.pay i k, fun i k => by rw [hp]; exact fc.leave i k,
-      fun i k => by rw [hp]; exact fc.benefits i k, by rw [hw]; exact fc.withheld⟩,
-    ⟨fun i k => by rw [hp]; exact pc.payouts i k⟩⟩, ?_⟩
+      fun i k => by rw [hp]; exact fc.benefits i k, fun i k => by rw [hw]; exact fc.withheld i k⟩,
+    ⟨fun i k => by rw [hp]; exact pc.payouts i k⟩, oq⟩, ?_⟩
   show M.Rep s.lots g'.books
   rw [hb]; exact lc
 

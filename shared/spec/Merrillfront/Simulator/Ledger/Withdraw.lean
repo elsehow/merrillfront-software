@@ -154,15 +154,14 @@ pretax account (`partV`, nothing if that does not fit), nothing from any other. 
 def heldV (taxed : Bool) (gross withhold : ℕ) : Option ℕ :=
   if taxed then partV gross withhold else some 0
 
-/-- The year's figures after a withdrawal of `gross` withholding `w` from the account `a`: from a
-pretax account what `distribute` makes of them at the price `level`, from any other account the
-figures as they were. `run.1` says whether they took it. -/
-def figuresRun (annual : books.ledger.Annual) (people : alloc.vec.Vec (Option Usize)) (level : U64)
-    (taxed : Bool) (a : Usize) (gross w : ℕ) : Bool × List (List ℕ) × ℕ :=
+/-- The year's figures after a withdrawal of `gross` withholding `w` toward the country `toward`
+from the account `a`: from a pretax account what `distribute` makes of them, from any other account
+the figures as they were. `run.1` says whether they took it. -/
+def figuresRun (annual : books.ledger.Annual) (people : alloc.vec.Vec (Option Usize)) (toward : Usize)
+    (taxed : Bool) (a : Usize) (gross w : ℕ) : Bool × List (List ℕ) × List (List ℕ) :=
   if taxed then
-    distRun (Year.deflateU gross level.val) (Year.deflateU w level.val) (people.val[a.val]!)
-      (rowsOf annual.benefits) annual.withheld.val
-  else (true, rowsOf annual.benefits, annual.withheld.val)
+    distRun (people.val[a.val]!) toward gross w (rowsOf annual.benefits) (rowsOf annual.withheld)
+  else (true, rowsOf annual.benefits, rowsOf annual.withheld)
 
 /-- **One withdrawal, for every return.** The bill, what is overdue, the number of accounts and every
 account's units stay. Write `t` for whether the account `plan` is pretax.
@@ -176,13 +175,13 @@ account's units stay. Write `t` for whether the account `plan` is pretax.
   makes of them: from a pretax account what `distribute` makes of them, from any other account the
   figures as they were, untouched. When they take it, the withdrawal gives `w`; when not, `Unfit`. -/
 theorem withdraw_spec (cash : books.ledger.Cash) (annual : books.ledger.Annual)
-    (taxable plan : Usize) (gross : U64) (pretax : alloc.vec.Vec Bool) (withhold level : U64)
-    (people : alloc.vec.Vec (Option Usize))
+    (taxable plan : Usize) (gross : U64) (pretax : alloc.vec.Vec Bool) (withhold : U64)
+    (people : alloc.vec.Vec (Option Usize)) (toward : Usize)
     (htax : taxable.val < cash.accounts.val.length) (hplan : plan.val < cash.accounts.val.length)
     (hpre : plan.val < pretax.val.length)
     (hpe : pretax.val[plan.val]! = true → plan.val < people.val.length)
     (hq : ∀ q, people.val[plan.val]! = some q → q.val < 2) :
-    books.ledger.withdraw cash annual taxable plan gross pretax withhold level people ⦃ p =>
+    books.ledger.withdraw cash annual taxable plan gross pretax withhold people toward ⦃ p =>
       p.2.1.bill = cash.bill ∧ p.2.1.overdue = cash.overdue ∧
       p.2.1.accounts.val.length = cash.accounts.val.length ∧
       (∀ j s, unitsOf p.2.1.accounts.val j s = unitsOf cash.accounts.val j s) ∧
@@ -204,12 +203,12 @@ theorem withdraw_spec (cash : books.ledger.Cash) (annual : books.ledger.Annual)
               (∀ j, cashAt p.2.1.accounts.val j =
                 cashAt cash.accounts.val j - (if j = plan.val then gross.val else 0) +
                   (if j = taxable.val then gross.val - w else 0)) ∧
-              ((figuresRun annual people level pretax.val[plan.val]! plan gross.val w).1 = true →
+              ((figuresRun annual people toward pretax.val[plan.val]! plan gross.val w).1 = true →
                 ∃ x : U64, p.1 = .Ok (some x) ∧ x.val = w) ∧
-              ((figuresRun annual people level pretax.val[plan.val]! plan gross.val w).1 = false →
+              ((figuresRun annual people toward pretax.val[plan.val]! plan gross.val w).1 = false →
                 p.1 = .Err .Unfit) ∧
-              rowsOf p.2.2.benefits = (figuresRun annual people level pretax.val[plan.val]! plan gross.val w).2.1 ∧
-              p.2.2.withheld.val = (figuresRun annual people level pretax.val[plan.val]! plan gross.val w).2.2 ∧
+              rowsOf p.2.2.benefits = (figuresRun annual people toward pretax.val[plan.val]! plan gross.val w).2.1 ∧
+              rowsOf p.2.2.withheld = (figuresRun annual people toward pretax.val[plan.val]! plan gross.val w).2.2 ∧
               rowsOf p.2.2.leave = rowsOf annual.leave ∧
               (pretax.val[plan.val]! = false → p.2.2 = annual)))) ⦄ := by
   unfold books.ledger.withdraw
@@ -288,7 +287,7 @@ theorem withdraw_spec (cash : books.ledger.Cash) (annual : books.ledger.Annual)
           swap
           · have := (hbig1 (by omega)).1; cases this
           have hc := (hfit1 hfits).2
-          apply WP.spec_bind (distribute_spec annual people level plan gross cents (hpe hbv) hq)
+          apply WP.spec_bind (distribute_spec annual people plan gross cents toward (hpe hbv) hq)
           rintro ⟨r, annual1⟩ ⟨hr, hben, hw', hleave⟩
           apply WP.spec_bind (core.result.Result.Insts.CoreOpsTry.branch.step_spec _)
           intro cf hcf
@@ -376,29 +375,29 @@ theorem withdraw_spec (cash : books.ledger.Cash) (annual : books.ledger.Annual)
 
 /-! ## 3. A withdrawal that was made, in plain terms -/
 
-/-- A figure step that went through: the gross went into the person's fourth benefit row
-(`post`), the withholding into the year's withheld. -/
-theorem distRun_true {g h : Option ℕ} {q : Option Usize} {ben : List (List ℕ)} {w : ℕ}
-    (hr : (distRun g h q ben w).1 = true) :
-    ∃ g' h' q', g = some g' ∧ h = some h' ∧ q = some q' ∧
-      post ben q' 3#usize g' = some (distRun g h q ben w).2.1 ∧ (distRun g h q ben w).2.2 = w + h' := by
+/-- A figure step that went through: the country is one of the two, the gross went into the
+person's fourth benefit row (`post`), the withholding into the person's withheld toward the
+country. -/
+theorem distRun_true {q : Option Usize} {toward : Usize} {g h : ℕ} {ben w : List (List ℕ)}
+    (hr : (distRun q toward g h ben w).1 = true) :
+    ∃ q', toward.val ≤ 1 ∧ q = some q' ∧
+      post ben q' 3#usize g = some (distRun q toward g h ben w).2.1 ∧
+      post w q' toward h = some (distRun q toward g h ben w).2.2 := by
   unfold distRun at hr ⊢
-  cases g with
-  | none => simp at hr
-  | some g' =>
-  cases h with
-  | none => simp at hr
-  | some h' =>
+  by_cases ht : toward > 1#usize
+  · simp [ht] at hr
+  have ht' : toward.val ≤ 1 := by scalar_tac
+  simp only [ht, ite_false] at hr ⊢
   cases q with
   | none => simp at hr
   | some q' =>
-  refine ⟨g', h', q', rfl, rfl, rfl, ?_⟩
-  cases hp : post ben q' 3#usize g' with
+  refine ⟨q', ht', rfl, ?_⟩
+  cases hp : post ben q' 3#usize g with
   | none => simp [hp] at hr
   | some ben' =>
-    cases hs : sumV w h' with
+    cases hs : post w q' toward h with
     | none => simp [hp, hs] at hr
-    | some w' => simp [hp, hs, (sumV_some hs).1]
+    | some w' => simp [hp, hs]
 
 /-- An indicator summed over the accounts is its amount, for an account among them. -/
 theorem sum_ite_at (n a d : ℕ) (ha : a < n) :
@@ -415,19 +414,19 @@ account, nothing from any other) and at most the gross.
   the accounts plus what was withheld is what the accounts held before: the withholding is all that
   left them.
 * The units, the bill and what is overdue stay.
-* From a pretax account the year's figures are what `distribute` gives: the gross, at the price
-  level, into the fourth benefit row of the person the plan names, and the withholding into the
-  year's withheld; the leave stays.
+* From a pretax account the year's figures are what `distribute` gives: the gross into the fourth
+  benefit row of the person the plan names, and the withholding into that person's withheld toward
+  the country `toward`, one of the two; the leave stays.
 * From any other account nothing was withheld and the year's figures are untouched: a plain move of
   cash. -/
 theorem withdraw_laws (cash : books.ledger.Cash) (annual : books.ledger.Annual)
-    (taxable plan : Usize) (gross : U64) (pretax : alloc.vec.Vec Bool) (withhold level : U64)
-    (people : alloc.vec.Vec (Option Usize))
+    (taxable plan : Usize) (gross : U64) (pretax : alloc.vec.Vec Bool) (withhold : U64)
+    (people : alloc.vec.Vec (Option Usize)) (toward : Usize)
     (htax : taxable.val < cash.accounts.val.length) (hplan : plan.val < cash.accounts.val.length)
     (hpre : plan.val < pretax.val.length)
     (hpe : pretax.val[plan.val]! = true → plan.val < people.val.length)
     (hq : ∀ q, people.val[plan.val]! = some q → q.val < 2) :
-    books.ledger.withdraw cash annual taxable plan gross pretax withhold level people ⦃ p =>
+    books.ledger.withdraw cash annual taxable plan gross pretax withhold people toward ⦃ p =>
       ∀ x, p.1 = .Ok (some x) →
         gross.val ≤ cashAt cash.accounts.val plan.val ∧
         heldV pretax.val[plan.val]! gross.val withhold.val = some x.val ∧ x.val ≤ gross.val ∧
@@ -439,12 +438,12 @@ theorem withdraw_laws (cash : books.ledger.Cash) (annual : books.ledger.Annual)
         (∀ j s, unitsOf p.2.1.accounts.val j s = unitsOf cash.accounts.val j s) ∧
         p.2.1.bill = cash.bill ∧ p.2.1.overdue = cash.overdue ∧
         (pretax.val[plan.val]! = true →
-          ∃ g h q, Year.deflateU gross.val level.val = some g ∧ Year.deflateU x.val level.val = some h ∧
-            people.val[plan.val]! = some q ∧
-            post (rowsOf annual.benefits) q 3#usize g = some (rowsOf p.2.2.benefits) ∧
-            p.2.2.withheld.val = annual.withheld.val + h ∧ rowsOf p.2.2.leave = rowsOf annual.leave) ∧
+          ∃ q, toward.val ≤ 1 ∧ people.val[plan.val]! = some q ∧
+            post (rowsOf annual.benefits) q 3#usize gross.val = some (rowsOf p.2.2.benefits) ∧
+            post (rowsOf annual.withheld) q toward x.val = some (rowsOf p.2.2.withheld) ∧
+            rowsOf p.2.2.leave = rowsOf annual.leave) ∧
         (pretax.val[plan.val]! = false → x.val = 0 ∧ p.2.2 = annual) ⦄ := by
-  apply WP.spec_mono (withdraw_spec cash annual taxable plan gross pretax withhold level people htax
+  apply WP.spec_mono (withdraw_spec cash annual taxable plan gross pretax withhold people toward htax
     hplan hpre hpe hq)
   rintro p ⟨hbill, hov, hlen, hunits, hskip, hmade⟩ x hx
   have hge : gross.val ≤ cashAt cash.accounts.val plan.val := by
@@ -464,7 +463,7 @@ theorem withdraw_laws (cash : books.ledger.Cash) (annual : books.ledger.Annual)
     swap
     · rw [(hbig (by omega)).1] at hx; cases hx
     obtain ⟨hcash, hok, hunfit, hben, hwh, hleave, hann⟩ := hfit hf
-    cases hrun : (figuresRun annual people level pretax.val[plan.val]! plan gross.val w).1 with
+    cases hrun : (figuresRun annual people toward pretax.val[plan.val]! plan gross.val w).1 with
     | false => rw [hunfit hrun] at hx; cases hx
     | true =>
       obtain ⟨y, hy, hyw⟩ := hok hrun
@@ -484,10 +483,10 @@ theorem withdraw_laws (cash : books.ledger.Cash) (annual : books.ledger.Annual)
         omega
       · have hrun' := hrun
         simp only [figuresRun, ht, ite_true] at hrun'
-        obtain ⟨g, h, q, hg, hh, hq', hpost, hw2⟩ := distRun_true hrun'
-        refine ⟨g, h, q, hg, by rw [hxw]; exact hh, hq', ?_, ?_, hleave⟩
+        obtain ⟨q, hto, hq', hpost, hw2⟩ := distRun_true hrun'
+        refine ⟨q, hto, hq', ?_, ?_, hleave⟩
         · rw [hben]; simp only [figuresRun, ht, ite_true]; exact hpost
-        · rw [hwh]; simp only [figuresRun, ht, ite_true]; exact hw2
+        · rw [hwh, hxw]; simp only [figuresRun, ht, ite_true]; exact hw2
       · rw [hf'] at hpv
         simp only [heldV] at hpv
         cases hpv
@@ -540,17 +539,17 @@ after and the same lots. A withdrawal that was made withdraws the gross from the
 deposits the net in the taxable account (what was withheld leaves the books); one refused at the
 taxable account withdraws the gross alone; one skipped or refused before posts nothing. -/
 theorem withdraw_posts (cash : books.ledger.Cash) (annual : books.ledger.Annual)
-    (taxable plan : Usize) (gross : U64) (pretax : alloc.vec.Vec Bool) (withhold level : U64)
-    (people : alloc.vec.Vec (Option Usize))
+    (taxable plan : Usize) (gross : U64) (pretax : alloc.vec.Vec Bool) (withhold : U64)
+    (people : alloc.vec.Vec (Option Usize)) (toward : Usize)
     (htax : taxable.val < cash.accounts.val.length) (hplan : plan.val < cash.accounts.val.length)
     (hpre : plan.val < pretax.val.length)
     (hpe : pretax.val[plan.val]! = true → plan.val < people.val.length)
     (hq : ∀ q, people.val[plan.val]! = some q → q.val < 2)
     (hlN : cash.accounts.val.length ≤ N) {b : Books J P (Fin N) Sec W} {lots : L}
     (hb : Ties M b cash.accounts lots) :
-    books.ledger.withdraw cash annual taxable plan gross pretax withhold level people ⦃ p =>
+    books.ledger.withdraw cash annual taxable plan gross pretax withhold people toward ⦃ p =>
       Posted M b cash.accounts p.2.1.accounts lots ⦄ := by
-  apply WP.spec_mono (withdraw_spec cash annual taxable plan gross pretax withhold level people htax
+  apply WP.spec_mono (withdraw_spec cash annual taxable plan gross pretax withhold people toward htax
     hplan hpre hpe hq)
   rintro p ⟨-, -, hlen, -, hskip, hmade⟩
   have hcO : ∀ (A : alloc.vec.Vec books.postings.Account) j, cashOf A.val j = cashAt A.val j :=
@@ -603,7 +602,7 @@ theorem withdrawPhase_returns (s : MState M S) (a : DrawArgs)
   obtain ⟨htax, hplan, hp, hpe, hq⟩ := hpre
   unfold withdrawPhase
   obtain ⟨out, hout, hpost⟩ := spec_ok_val (withdraw_posts s.g.cash s.g.annual a.taxable a.plan a.gross
-    a.pretax a.withhold a.level a.people htax hplan hp hpe hq hlN (b := journal.books s.g) (lots := s.lots)
+    a.pretax a.withhold a.people a.toward htax hplan hp hpe hq hlN (b := journal.books s.g) (lots := s.lots)
     ⟨s.inv, s.rep, rfl⟩)
   rw [hout]
   obtain ⟨r, cash', annual'⟩ := out

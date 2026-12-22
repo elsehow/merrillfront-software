@@ -115,38 +115,45 @@ theorem record_pay_adds (pay : books.ledger.Pay) (u0 c0 u1 c1 fx : U64) (add : F
   rcases fin2 i with rfl | rfl <;> rcases fin2 k with rfl | rfl <;>
     simp [figureAt, rows, hrows] <;> omega
 
-theorem factsRun_first {w l00 l01 l10 l11 b00 b01 b02 b03 b10 b11 b12 b13 wu wc pe tc cp op ss gv fx c p t
-    cpp opp : ℕ}
-    (hc : Year.credit wu wc fx = some c) (hp : partV pe fx = some p) (ht : partV tc fx = some t)
+theorem factsRun_first {w00 w01 w10 w11 l00 l01 l10 l11 b00 b01 b02 b03 b10 b11 b12 b13 uu uc cu cc pe tc
+    cp op ss gv fx us ca p t cpp opp : ℕ}
+    (hu : Year.credit uu uc fx = some us) (hc : Year.credit cu cc fx = some ca)
+    (hp : partV pe fx = some p) (ht : partV tc fx = some t)
     (hcp : partV cp fx = some cpp) (hop : partV op fx = some opp)
-    (fw : w + c ≤ top) (f1 : l00 + p ≤ top) (f2 : l01 + t ≤ top) (f3 : b00 + cpp ≤ top)
+    (fu : w00 + us ≤ top) (fc : w01 + ca ≤ top) (fs : us + ca ≤ top)
+    (f1 : l00 + p ≤ top) (f2 : l01 + t ≤ top) (f3 : b00 + cpp ≤ top)
     (f4 : b01 + opp ≤ top) (f5 : b02 + ss ≤ top) (f6 : b03 + gv ≤ top) :
-    factsRun ⟨w, [[l00, l01], [l10, l11]], [[b00, b01, b02, b03], [b10, b11, b12, b13]]⟩ 0#usize
-        wu wc pe tc cp op ss gv fx =
-      (true, ⟨w + c, [[l00 + p, l01 + t], [l10, l11]],
+    factsRun ⟨[[w00, w01], [w10, w11]], [[l00, l01], [l10, l11]],
+        [[b00, b01, b02, b03], [b10, b11, b12, b13]]⟩ 0#usize uu uc cu cc pe tc cp op ss gv fx =
+      (true, ⟨[[w00 + us, w01 + ca], [w10, w11]], [[l00 + p, l01 + t], [l10, l11]],
         [[b00 + cpp, b01 + opp, b02 + ss, b03 + gv], [b10, b11, b12, b13]]⟩) := by
-  simp [factsRun, post, sumV, hc, hp, ht, hcp, hop, fw, f1, f2, f3, f4, f5, f6]
+  simp [factsRun, post, sumV, hu, hc, hp, ht, hcp, hop, fu, fc, fs, f1, f2, f3, f4, f5, f6]
 
-theorem factsRun_second {w l00 l01 l10 l11 b00 b01 b02 b03 b10 b11 b12 b13 wu wc pe tc cp op ss gv fx c p t
-    cpp opp : ℕ}
-    (hc : Year.credit wu wc fx = some c) (hp : partV pe fx = some p) (ht : partV tc fx = some t)
+theorem factsRun_second {w00 w01 w10 w11 l00 l01 l10 l11 b00 b01 b02 b03 b10 b11 b12 b13 uu uc cu cc pe tc
+    cp op ss gv fx us ca p t cpp opp : ℕ}
+    (hu : Year.credit uu uc fx = some us) (hc : Year.credit cu cc fx = some ca)
+    (hp : partV pe fx = some p) (ht : partV tc fx = some t)
     (hcp : partV cp fx = some cpp) (hop : partV op fx = some opp)
-    (fw : w + c ≤ top) (f1 : l10 + p ≤ top) (f2 : l11 + t ≤ top) (f3 : b10 + cpp ≤ top)
+    (fu : w10 + us ≤ top) (fc : w11 + ca ≤ top) (fs : us + ca ≤ top)
+    (f1 : l10 + p ≤ top) (f2 : l11 + t ≤ top) (f3 : b10 + cpp ≤ top)
     (f4 : b11 + opp ≤ top) (f5 : b12 + ss ≤ top) (f6 : b13 + gv ≤ top) :
-    factsRun ⟨w, [[l00, l01], [l10, l11]], [[b00, b01, b02, b03], [b10, b11, b12, b13]]⟩ 1#usize
-        wu wc pe tc cp op ss gv fx =
-      (true, ⟨w + c, [[l00, l01], [l10 + p, l11 + t]],
+    factsRun ⟨[[w00, w01], [w10, w11]], [[l00, l01], [l10, l11]],
+        [[b00, b01, b02, b03], [b10, b11, b12, b13]]⟩ 1#usize uu uc cu cc pe tc cp op ss gv fx =
+      (true, ⟨[[w00, w01], [w10 + us, w11 + ca]], [[l00, l01], [l10 + p, l11 + t]],
         [[b00, b01, b02, b03], [b10 + cpp, b11 + opp, b12 + ss, b13 + gv]]⟩) := by
-  simp [factsRun, post, sumV, hc, hp, ht, hcp, hop, fw, f1, f2, f3, f4, f5, f6]
+  simp [factsRun, post, sumV, hu, hc, hp, ht, hcp, hop, fu, fc, fs, f1, f2, f3, f4, f5, f6]
 
 /-- **A month's income facts recorded.** When each owner's amounts convert and the year's figures with
-them fit, the record goes through: it returns each owner's credit (the US withholding and the Canadian
-withholding in US cents), the year's withholding grows by both, and each owner's leave and benefit
-figures grow by the month's. `leave i k` and `ben i k` name what owner `i`'s figure `k` grows by. -/
+them fit, the record goes through: it returns each owner's credit (the withholding toward the US and
+toward Canada, each in US cents, added up), each owner's withholding toward each country grows by the
+month's, and each owner's leave and benefit figures grow by the month's. `wt i k`, `leave i k` and
+`ben i k` name what owner `i`'s figure `k` grows by. -/
 theorem record_income_adds (annual : books.ledger.Annual) (f0 f1 : books.ledger.Facts) (fx : U64)
-    (leave : Fin 2 → Fin 2 → ℕ) (ben : Fin 2 → Fin 4 → ℕ) (w0 w1 : ℕ)
-    (hw0 : Year.credit f0.withheld_usd.val f0.withheld_cad.val fx.val = some w0)
-    (hw1 : Year.credit f1.withheld_usd.val f1.withheld_cad.val fx.val = some w1)
+    (wt : Fin 2 → Fin 2 → ℕ) (leave : Fin 2 → Fin 2 → ℕ) (ben : Fin 2 → Fin 4 → ℕ)
+    (hw00 : Year.credit (wv f0 0 0) (wv f0 0 1) fx.val = some (wt 0 0))
+    (hw01 : Year.credit (wv f0 1 0) (wv f0 1 1) fx.val = some (wt 0 1))
+    (hw10 : Year.credit (wv f1 0 0) (wv f1 0 1) fx.val = some (wt 1 0))
+    (hw11 : Year.credit (wv f1 1 0) (wv f1 1 1) fx.val = some (wt 1 1))
     (pe0 : partV f0.parental_ei_cad.val fx.val = some (leave 0 0))
     (tc0 : partV f0.top_up_cad.val fx.val = some (leave 0 1))
     (cp0 : partV f0.cpp_cad.val fx.val = some (ben 0 0))
@@ -157,26 +164,39 @@ theorem record_income_adds (annual : books.ledger.Annual) (f0 f1 : books.ledger.
     (cp1 : partV f1.cpp_cad.val fx.val = some (ben 1 0))
     (oa1 : partV f1.oas_cad.val fx.val = some (ben 1 1))
     (ss1 : f1.social_security_usd.val = ben 1 2) (gv1 : f1.governmental_usd.val = ben 1 3)
-    (fitw : annual.withheld.val + (w0 + w1) ≤ top)
+    (fitw : ∀ i k : Fin 2, figureAt annual.withheld i.val k.val + wt i k ≤ top)
+    (fitc : ∀ i : Fin 2, wt i 0 + wt i 1 ≤ top)
     (fitl : ∀ i k : Fin 2, figureAt annual.leave i.val k.val + leave i k ≤ top)
     (fitb : ∀ (i : Fin 2) (k : Fin 4), figureAt annual.benefits i.val k.val + ben i k ≤ top) :
     books.ledger.record_income annual (Array.make 2#usize [f0, f1]) fx ⦃ p =>
-      (∃ c : Array U64 2#usize, p.1 = .Ok c ∧ c.val.map (·.val) = [w0, w1]) ∧
-        p.2.withheld.val = annual.withheld.val + (w0 + w1) ∧
+      (∃ c : Array U64 2#usize, p.1 = .Ok c ∧
+          c.val.map (·.val) = [wt 0 0 + wt 0 1, wt 1 0 + wt 1 1]) ∧
+        (∀ i k : Fin 2, figureAt p.2.withheld i.val k.val = figureAt annual.withheld i.val k.val + wt i k) ∧
         (∀ i k : Fin 2, figureAt p.2.leave i.val k.val = figureAt annual.leave i.val k.val + leave i k) ∧
         (∀ (i : Fin 2) (k : Fin 4),
           figureAt p.2.benefits i.val k.val = figureAt annual.benefits i.val k.val + ben i k) ⦄ := by
+  obtain ⟨z0, z1, hz⟩ : ∃ z0 z1, annual.withheld.val = [z0, z1] := List.length_eq_two.mp (by simp)
+  obtain ⟨w00, w01, hz0⟩ := Year.row2 z0
+  obtain ⟨w10, w11, hz1⟩ := Year.row2 z1
   obtain ⟨x0, x1, hl⟩ : ∃ x0 x1, annual.leave.val = [x0, x1] := List.length_eq_two.mp (by simp)
   obtain ⟨l00, l01, hx0⟩ := Year.row2 x0
   obtain ⟨l10, l11, hx1⟩ := Year.row2 x1
   obtain ⟨y0, y1, hb⟩ : ∃ y0 y1, annual.benefits.val = [y0, y1] := List.length_eq_two.mp (by simp)
   obtain ⟨b00, b01, b02, b03, hy0⟩ := list4 y0.val (by simp)
   obtain ⟨b10, b11, b12, b13, hy1⟩ := list4 y1.val (by simp)
+  have wrows : rowsOf annual.withheld = [[w00.val, w01.val], [w10.val, w11.val]] := by
+    simp [rowsOf, hz, hz0, hz1]
   have lrows : rowsOf annual.leave = [[l00.val, l01.val], [l10.val, l11.val]] := by
     simp [rowsOf, hl, hx0, hx1]
   have brows : rowsOf annual.benefits =
       [[b00.val, b01.val, b02.val, b03.val], [b10.val, b11.val, b12.val, b13.val]] := by
     simp [rowsOf, hb, hy0, hy1]
+  have W00 := fitw 0 0
+  have W01 := fitw 0 1
+  have W10 := fitw 1 0
+  have W11 := fitw 1 1
+  have C0 := fitc 0
+  have C1 := fitc 1
   have L00 := fitl 0 0
   have L01 := fitl 0 1
   have L10 := fitl 1 0
@@ -189,50 +209,54 @@ theorem record_income_adds (annual : books.ledger.Annual) (f0 f1 : books.ledger.
   have B11 := fitb 1 1
   have B12 := fitb 1 2
   have B13 := fitb 1 3
+  simp [figureAt, wrows] at W00 W01 W10 W11
   simp [figureAt, lrows] at L00 L01 L10 L11
   simp [figureAt, brows] at B00 B01 B02 B03 B10 B11 B12 B13
-  have r0 : factsRun ⟨annual.withheld.val, [[l00.val, l01.val], [l10.val, l11.val]],
-        [[b00.val, b01.val, b02.val, b03.val], [b10.val, b11.val, b12.val, b13.val]]⟩ 0#usize
-        f0.withheld_usd.val f0.withheld_cad.val f0.parental_ei_cad.val f0.top_up_cad.val f0.cpp_cad.val
-        f0.oas_cad.val f0.social_security_usd.val f0.governmental_usd.val fx.val =
-      (true, ⟨annual.withheld.val + w0, [[l00.val + leave 0 0, l01.val + leave 0 1], [l10.val, l11.val]],
-        [[b00.val + ben 0 0, b01.val + ben 0 1, b02.val + f0.social_security_usd.val,
-          b03.val + f0.governmental_usd.val], [b10.val, b11.val, b12.val, b13.val]]⟩) :=
-    factsRun_first hw0 pe0 tc0 cp0 oa0 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-      (by omega)
-  have r1 : factsRun ⟨annual.withheld.val + w0,
+  have r0 : runFacts ⟨[[w00.val, w01.val], [w10.val, w11.val]], [[l00.val, l01.val], [l10.val, l11.val]],
+        [[b00.val, b01.val, b02.val, b03.val], [b10.val, b11.val, b12.val, b13.val]]⟩ 0#usize f0 fx =
+      (true, ⟨[[w00.val + wt 0 0, w01.val + wt 0 1], [w10.val, w11.val]],
         [[l00.val + leave 0 0, l01.val + leave 0 1], [l10.val, l11.val]],
         [[b00.val + ben 0 0, b01.val + ben 0 1, b02.val + f0.social_security_usd.val,
-          b03.val + f0.governmental_usd.val], [b10.val, b11.val, b12.val, b13.val]]⟩ 1#usize
-        f1.withheld_usd.val f1.withheld_cad.val f1.parental_ei_cad.val f1.top_up_cad.val f1.cpp_cad.val
-        f1.oas_cad.val f1.social_security_usd.val f1.governmental_usd.val fx.val =
-      (true, ⟨annual.withheld.val + w0 + w1,
+          b03.val + f0.governmental_usd.val], [b10.val, b11.val, b12.val, b13.val]]⟩) :=
+    factsRun_first hw00 hw01 pe0 tc0 cp0 oa0 (by omega) (by omega) (by omega) (by omega) (by omega)
+      (by omega) (by omega) (by omega) (by omega)
+  have r1 : runFacts ⟨[[w00.val + wt 0 0, w01.val + wt 0 1], [w10.val, w11.val]],
+        [[l00.val + leave 0 0, l01.val + leave 0 1], [l10.val, l11.val]],
+        [[b00.val + ben 0 0, b01.val + ben 0 1, b02.val + f0.social_security_usd.val,
+          b03.val + f0.governmental_usd.val], [b10.val, b11.val, b12.val, b13.val]]⟩ 1#usize f1 fx =
+      (true, ⟨[[w00.val + wt 0 0, w01.val + wt 0 1], [w10.val + wt 1 0, w11.val + wt 1 1]],
         [[l00.val + leave 0 0, l01.val + leave 0 1], [l10.val + leave 1 0, l11.val + leave 1 1]],
         [[b00.val + ben 0 0, b01.val + ben 0 1, b02.val + f0.social_security_usd.val,
           b03.val + f0.governmental_usd.val],
           [b10.val + ben 1 0, b11.val + ben 1 1, b12.val + f1.social_security_usd.val,
             b13.val + f1.governmental_usd.val]]⟩) :=
-    factsRun_second hw1 pe1 tc1 cp1 oa1 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-      (by omega)
-  have run : incomeRun ⟨annual.withheld.val, rowsOf annual.leave, rowsOf annual.benefits⟩ f0 f1 fx =
-      (true, ⟨annual.withheld.val + w0 + w1,
+    factsRun_second hw10 hw11 pe1 tc1 cp1 oa1 (by omega) (by omega) (by omega) (by omega) (by omega)
+      (by omega) (by omega) (by omega) (by omega)
+  have run : incomeRun ⟨rowsOf annual.withheld, rowsOf annual.leave, rowsOf annual.benefits⟩ f0 f1 fx =
+      (true, ⟨[[w00.val + wt 0 0, w01.val + wt 0 1], [w10.val + wt 1 0, w11.val + wt 1 1]],
         [[l00.val + leave 0 0, l01.val + leave 0 1], [l10.val + leave 1 0, l11.val + leave 1 1]],
         [[b00.val + ben 0 0, b01.val + ben 0 1, b02.val + f0.social_security_usd.val,
           b03.val + f0.governmental_usd.val],
           [b10.val + ben 1 0, b11.val + ben 1 1, b12.val + f1.social_security_usd.val,
             b13.val + f1.governmental_usd.val]]⟩) := by
-    rw [lrows, brows]
-    simp only [incomeRun, runFacts, r0, r1, ite_true]
+    rw [wrows, lrows, brows]
+    simp only [incomeRun, r0, r1, ite_true]
+  have cr0 : creditF f0 fx = some (wt 0 0 + wt 0 1) := by
+    simp [creditF, creditOf, hw00, hw01, sumV, C0]
+  have cr1 : creditF f1 fx = some (wt 1 0 + wt 1 1) := by
+    simp [creditF, creditOf, hw10, hw11, sumV, C1]
   apply WP.spec_mono (record_income_spec annual _ f0 f1 (by simp) fx)
   rintro ⟨r, annual'⟩ ⟨hcred, hw, hlv, hbn⟩
   simp only [run, ite_true] at hcred hw hlv hbn
   obtain ⟨c, hc, hcv⟩ := hcred
   refine ⟨⟨c, hc, ?_⟩, ?_, ?_, ?_⟩
   · obtain ⟨a, b, hab⟩ := Year.row2 c
-    rw [hab, hw0, hw1] at hcv
+    rw [hab, cr0, cr1] at hcv
     rw [hab]
     simpa using hcv
-  · rw [hw]; omega
+  · intro i k
+    rcases fin2 i with rfl | rfl <;> rcases fin2 k with rfl | rfl <;>
+      simp [figureAt, wrows, hw]
   · intro i k
     rcases fin2 i with rfl | rfl <;> rcases fin2 k with rfl | rfl <;>
       simp [figureAt, lrows, hlv]
@@ -250,9 +274,11 @@ theorem paidFigure_append {A : Type} (read : Payment P A Item → ℕ) (year : T
     paidFigure read year person (a ++ b) = paidFigure read year person a + paidFigure read year person b := by
   simp [paidFigure]
 
-omit [DecidableEq J] [DecidableEq P] in
-theorem withheldFigure_append (read : Withheld J P → ℕ) (year : TaxYear) (a b : List (Withheld J P)) :
-    withheldFigure read year (a ++ b) = withheldFigure read year a + withheldFigure read year b := by
+omit [DecidableEq J] in
+theorem withheldFigure_append (read : Withheld J P → ℕ) (year : TaxYear) (person : P)
+    (a b : List (Withheld J P)) :
+    withheldFigure read year person (a ++ b) =
+      withheldFigure read year person a + withheldFigure read year person b := by
   simp [withheldFigure]
 
 /-- Payments that are not income add nothing to a year's figure. -/
@@ -719,14 +745,19 @@ structure OwnerIn (R : Readings J P (Fin N) Item) (year : TaxYear) (who : P) (us
   governmental : f.governmental_usd.val = paidFigure (R.benefit 3) year who paid
 
 /-- **The year's figures fit the ledger's 64 bits**: each figure of the payments `paid` and of the
-amounts withheld `withheld`, as the readings read them, is within the range. -/
+amounts withheld `withheld`, as the readings read them, is within the range; for what was withheld,
+each owner's withholding toward the two countries added up is, and so is the two owners' withholding
+toward each country. -/
 structure FiguresFit (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (paid : List (Payment P (Fin N) Item)) (withheld : List (Withheld J P)) : Prop where
   pay : ∀ i k : Fin 2, paidFigure (R.pay k) year (person i) paid ≤ top
   leave : ∀ i k : Fin 2, paidFigure (R.leave k) year (person i) paid ≤ top
   benefits : ∀ (i : Fin 2) (k : Fin 4),
     paidFigure (R.benefit k) year (person i) paid + drawnFigure (R.drawn k) year (person i) paid ≤ top
-  withheld : withheldFigure R.withheld year withheld ≤ top
+  credit : ∀ i : Fin 2, withheldFigure (R.withheld 0) year (person i) withheld +
+    withheldFigure (R.withheld 1) year (person i) withheld ≤ top
+  toward : ∀ k : Fin 2, withheldFigure (R.withheld k) year (person 0) withheld +
+    withheldFigure (R.withheld k) year (person 1) withheld ≤ top
 
 /-! ## 5. The three steps as one unit -/
 

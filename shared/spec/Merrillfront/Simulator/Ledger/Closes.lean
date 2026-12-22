@@ -2,6 +2,7 @@ module
 
 public import Merrillfront.Simulator.Ledger.Journal
 public import Merrillfront.Simulator.Ledger.Year
+public import Merrillfront.Simulator.Ledger.Figures
 
 /-!
 # The year close and the death
@@ -27,100 +28,79 @@ def markedCell (g : Array (Array I64 3#usize) 2#usize) (marks : Array I64 2#usiz
   let c0 := fun i j => if i = 0 ∧ j = 2 then clampV (Year.cell g 0 2 + m0) else Year.cell g i j
   if i = 1 ∧ j = 2 then clampV (c0 1 2 + m1) else c0 i j
 
-/-- The state a close leaves, after the bill `v`, for the opening state `st` closed in `month`
-with the assessor's carried losses `banks`. -/
-def Closed' (st : books.ledger.State) (month : Usize) (v : I64) (banks : Array (Array U64 3#usize) 2#usize)
-    (st' : books.ledger.State) : Prop :=
-  st'.cash.bill.val = v.val ∧ st'.cash.accounts = st.cash.accounts ∧
-  st'.cash.overdue = st.cash.overdue ∧ st'.tallies.banks = banks ∧
-  (∀ i j, Year.cell st'.tallies.gains i j = 0) ∧ (∀ k, Year.rowsOf st'.tallies.rows k = []) ∧
-  st'.tallies.payouts = Array.repeat 2#usize (Array.repeat 2#usize 0#u64) ∧
-  st'.who.last_closed = st.who.last_closed ∧ st'.who.cash_weights = st.who.cash_weights ∧
-  st'.who.tax_month.val = month.val + 1 ∧
-  st'.pay.total = Array.repeat 2#usize (Array.repeat 2#usize 0#u64) ∧
-  st'.annual =
-    { benefits := Array.repeat 2#usize (Array.repeat 4#usize 0#u64),
-      leave := Array.repeat 2#usize (Array.repeat 2#usize 0#u64), withheld := 0#u64 }
+theorem us_eq : books.paying.US = 0#usize := by unfold books.paying.US; rfl
+theorem canada_eq : books.paying.CANADA = 1#usize := by unfold books.paying.CANADA; rfl
 
-theorem post_bill_step (bill due : I64) (level : U64) :
-    books.year.post_bill bill due level ⦃ r =>
-      (∃ v, r = .Ok v ∧ Year.postBill bill.val due.val level.val = some v.val) ∨
-        (r = .Err .Range ∧ Year.postBill bill.val due.val level.val = none) ⦄ := by
-  apply WP.spec_mono (Year.post_bill_spec bill due level)
-  intro r hr
-  cases r with
-  | Ok v => exact Or.inl ⟨v, rfl, Year.got_ok hr⟩
-  | Err e => obtain ⟨rfl, h⟩ := Year.got_err hr; exact Or.inr ⟨rfl, h⟩
+/-- Each country's withholding of the year, the two owners' added, US first, then Canada: none
+when either does not fit `u64`. -/
+def withheldV (w : List (List ℕ)) : Option (ℕ × ℕ) :=
+  let us := (w[0]!)[0]! + (w[1]!)[0]!
+  let ca := (w[0]!)[1]! + (w[1]!)[1]!
+  if us ≤ top ∧ ca ≤ top then some (us, ca) else none
 
-attribute [local step] Year.add_canadian_spec Year.due_spec post_bill_step Year.clear_spec
+theorem withheld_toward_spec (annual : books.ledger.Annual) :
+    books.ledger.withheld_toward annual ⦃ r =>
+      Year.Got (fun w : Array U64 2#usize => (w.val[0]!.val, w.val[1]!.val)) r
+        (withheldV (Figures.rowsOf annual.withheld)) ⦄ := by
+  obtain ⟨r0, r1, hw⟩ := Figures.arr2v annual.withheld
+  obtain ⟨a, b, h0⟩ := Figures.arr2v r0
+  obtain ⟨c, d, h1⟩ := Figures.arr2v r1
+  unfold books.ledger.withheld_toward
+  simp only [us_eq, canada_eq, Figures.ix0 _ hw, Figures.ix1 _ hw, Figures.ix0 _ h0, Figures.ix1 _ h0,
+    Figures.ix0 _ h1, Figures.ix1 _ h1, lift, bind_ok]
+  have ha := Year.up128 a
+  have hb := Year.up128 b
+  have hc := Year.up128 c
+  have hd := Year.up128 d
+  have hm : U64.rMax = 18446744073709551615 := by simp [U64.rMax]
+  step*
+  all_goals simp_all [withheldV, Figures.rowsOf, Year.Got, top]
+  all_goals (first | (rw [ite_eq_right_of_eq_false _ _ (by simp; omega)]; trivial) | omega)
 
-theorem ledger_close_spec {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State)
-    (a : A) (month : Usize) (level fx : U64)
-    (estate_marks : Option (Array I64 2#usize)) (t : books.ledger.Tax)
-    (ht : AI.assess a false st st.tallies.gains level fx = Result.ok t)
-    (hdeath : ∀ marks, estate_marks = some marks → ∀ g1 : Array (Array I64 3#usize) 2#usize,
-      (∀ i j, Year.cell g1 i j = markedCell st.tallies.gains marks i j) →
-        ∃ t' : books.ledger.Tax, AI.assess a true st g1 level fx = Result.ok t')
-    (hmonth : month.val + 1 ≤ Usize.max) :
-    books.ledger.close AI st a month level fx estate_marks ⦃ p =>
-      let prepaid : ℕ := st.annual.withheld.val
-      let owed : ℤ := t.total.val
-      let remaining := Year.dueP owed prepaid
-      match Year.postBill st.cash.bill.val remaining level.val with
-      | none => p.1 = .Err .Range ∧ p.2 = st
-      | some v => ∃ c : books.ledger.Closed, p.1 = .Ok c ∧ c.liability.val = owed ∧ c.due.val = remaining ∧
-          c.gains = t.gains ∧
-          (estate_marks = none → c.death = none) ∧
-          (∀ marks, estate_marks = some marks →
-            ∃ (g1 : Array (Array I64 3#usize) 2#usize) (t' : books.ledger.Tax),
-              (∀ i j, Year.cell g1 i j = markedCell st.tallies.gains marks i j) ∧
-                AI.assess a true st g1 level fx = Result.ok t' ∧
-                c.death.map (fun x : I64 => x.val) = some (Year.dueP t'.total.val prepaid)) ∧
-          ∃ b : I64, b.val = v ∧ Closed' st month b t.banks p.2 ⦄ := by
-  unfold books.ledger.close
-  simp only [ht, bind_ok]
-  cases estate_marks with
-  | none =>
-    simp only [bind_ok]
-    step*
-    all_goals subst_vars
-    all_goals (rw [← remaining_post])
-    all_goals (rcases r_post with ⟨v1, rfl, hpb⟩ | ⟨rfl, hpb⟩)
-    all_goals (simp only at cf_post)
-    all_goals (try simp only [reduceCtorEq] at cf_post)
-    · simp only [core.ops.control_flow.ControlFlow.Continue.injEq] at cf_post
-      subst cf_post
-      simp only [hpb]
-      refine ⟨_, rfl, rfl, rfl, rfl, rfl, (fun m h => by cases h), ⟨val, rfl, ?_⟩⟩
-      simp [Closed', gains_post, gains_post1, i_post]
-    · simp_all
-  | some marks =>
-    step*
-    rename_i a0 b0 e0 g0 bg0 f0 a1 b1 e1
-    have hlen : marks.val.length = 2 := by simp
-    have hx : ∀ i j, Year.cell x i j = markedCell st.tallies.gains marks i j := by
-      intro i j
-      rw [x_post, e1, f0 1 2, f0 i j, e0]
-      simp [markedCell, hlen]
-    obtain ⟨t', ht'⟩ := hdeath marks rfl x hx
-    rw [ht']
-    step*
-    all_goals subst_vars
-    all_goals (rw [← remaining_post])
-    all_goals (rcases r_post with ⟨v1, rfl, hpb⟩ | ⟨rfl, hpb⟩)
-    all_goals (simp only at cf_post)
-    all_goals (try simp only [reduceCtorEq] at cf_post)
-    · simp only [core.ops.control_flow.ControlFlow.Continue.injEq] at cf_post
-      subst cf_post
-      simp only [hpb]
-      refine ⟨_, rfl, rfl, rfl, rfl, (fun h => by cases h), ?_, ⟨val, rfl, ?_⟩⟩
-      · intro m' h
-        cases h
-        refine ⟨_, t', hx, ht', ?_⟩
-        simp [*]
-      · simp [Closed', gains_post, gains_post1, i_post]
-    · simp_all
+/-- Real cents as nominal cents at the price `level`, as the close takes them. -/
+def nominalV (real : ℤ) (level : ℕ) : Option ℤ := Year.postBill 0 real level
 
+theorem nominal_spec (real : I64) (level : U64) :
+    books.ledger.nominal real level ⦃ r => Year.Got (·.val) r (nominalV real.val level.val) ⦄ := by
+  unfold books.ledger.nominal
+  simpa [nominalV] using Year.post_bill_spec 0#i64 real level
+
+/-- Each country's tax, nominal at `level`, less what was withheld toward it. -/
+def leftV (us ca : ℤ) (wu wc level : ℕ) : Option (ℤ × ℤ) :=
+  match nominalV us level, nominalV ca level with
+  | some u, some c => some (Year.dueP u wu, Year.dueP c wc)
+  | _, _ => none
+
+theorem left_of_spec (tax : books.ledger.Tax) (withheld : Array U64 2#usize) (level : U64)
+    (du dc : I64) (hd : tax.due.val = [du, dc]) (wu wc : U64) (hw : withheld.val = [wu, wc]) :
+    books.ledger.left_of tax withheld level ⦃ r =>
+      Year.Got (fun l : Array I64 2#usize => (l.val[0]!.val, l.val[1]!.val)) r
+        (leftV du.val dc.val wu.val wc.val level.val) ⦄ := by
+  unfold books.ledger.left_of
+  simp only [us_eq, canada_eq, Figures.ix0 _ hd, Figures.ix1 _ hd, Figures.ix0 _ hw, Figures.ix1 _ hw,
+    bind_ok]
+  apply WP.spec_bind (nominal_spec du level)
+  rintro (u | e) hu
+  · have hu' := Year.got_ok hu
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    apply WP.spec_bind (Year.due_spec u wu)
+    intro i2 hi2
+    apply WP.spec_bind (nominal_spec dc level)
+    rintro (c | e) hc
+    · have hc' := Year.got_ok hc
+      simp only [bind_ok]
+      apply WP.spec_bind (Year.due_spec c wc)
+      intro i5 hi5
+      simp [WP.spec_ok, Year.Got, leftV, hu', hc', hi2, hi5]
+    · obtain ⟨rfl, hc'⟩ := Year.got_err hc
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from, WP.spec_ok, Year.Got, leftV, hu', hc']
+  · obtain ⟨rfl, hu'⟩ := Year.got_err hu
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from, WP.spec_ok, Year.Got, leftV, hu']
+
+attribute [local step] Year.add_canadian_spec Year.due_spec Year.clear_spec
 
 /-- The two sleeves of a death, stock (0) then bond (1), each at its quote, for an arbitrary
 bequest: the decedent's Canadian gain takes the two returned gains in that order, each sum held to
@@ -263,45 +243,40 @@ theorem ledger_pass_death_fails {B : Type} (BI : books.ledger.Bequest B) (who : 
   simp only [books.year.add_canadian, hb, bind_fail]
   exact ⟨Error.arrayOutOfBounds, by simp⟩
 
-/-- Whatever the assessor answers, a close that returns leaves every account (cash and units)
-as it was: only the bill, the tallies, the month and the figures move. -/
+/-- Whatever the assessor answers, a close that returns leaves the cash as it was: every account
+(cash and units) and the bill. Only the tallies, the month, the figures and the tax owing move. -/
+theorem ledger_close_cash {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State)
+    (a : A) (month : Usize) (level fx : U64)
+    (estate_marks : Option (Array I64 2#usize)) (r : core.result.Result books.ledger.Closed books.postings.Fault)
+    (st' : books.ledger.State)
+    (h : books.ledger.close AI st a month level fx estate_marks = Result.ok (r, st')) :
+    st'.cash = st.cash := by
+  unfold books.ledger.close at h
+  repeat' (first
+    | (obtain ⟨_, _, h⟩ := bind_returned h)
+    | (split at h)
+    | (have e := Result.ok_injective h; simp only [Prod.mk.injEq] at e; rw [← e.2]))
+
 theorem ledger_close_accounts {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State)
     (a : A) (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize)) (r : core.result.Result books.ledger.Closed books.postings.Fault)
     (st' : books.ledger.State)
     (h : books.ledger.close AI st a month level fx estate_marks = Result.ok (r, st')) :
     st'.cash.accounts = st.cash.accounts := by
-  unfold books.ledger.close at h
-  obtain ⟨t, -, h⟩ := bind_returned h
-  obtain ⟨rem, -, h⟩ := bind_returned h
-  obtain ⟨death, -, h⟩ := bind_returned h
-  obtain ⟨rr, -, h⟩ := bind_returned h
-  obtain ⟨cf, -, h⟩ := bind_returned h
-  cases cf with
-  | Continue val =>
-    obtain ⟨⟨g, a3⟩, -, h⟩ := bind_returned h
-    obtain ⟨i1, -, h⟩ := bind_returned h
-    have := (Prod.mk.inj (Result.ok_injective h)).2
-    subst this
-    rfl
-  | Break res =>
-    obtain ⟨r1, -, h⟩ := bind_returned h
-    have := (Prod.mk.inj (Result.ok_injective h)).2
-    subst this
-    rfl
+  rw [ledger_close_cash AI st a month level fx estate_marks r st' h]
 
 /-- A year's assessment on the state the journal reads: `ledger.close` on the whole ledger state
-(cash, tallies, who, pay, annual). It posts nothing: no cash and no lot moves, the bill (outside
+(cash, tallies, who, pay, annual, the tax owing). It posts nothing: no cash and no lot moves, the bill (outside
 the books) and the figures change. -/
 def _root_.Merrillfront.Simulator.Ledger.Journal.Ghost.close {A : Type} (AI : books.ledger.Assessor A) (s : Ghost J P Sec W N) (a : A)
     (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize)) :
     Result (core.result.Result books.ledger.Closed books.postings.Fault × Ghost J P Sec W N) := do
-  let (r, st') ← books.ledger.close AI ⟨s.cash, s.tallies, s.who, s.pay, s.annual⟩ a month level fx
-    estate_marks
+  let (r, st') ← books.ledger.close AI ⟨s.cash, s.tallies, s.who, s.pay, s.annual, s.owing⟩ a month
+    level fx estate_marks
   let s' : Ghost J P Sec W N :=
     { s with cash := st'.cash, tallies := st'.tallies, who := st'.who, pay := st'.pay,
-             annual := st'.annual }
+             annual := st'.annual, owing := st'.owing }
   Result.ok (r, s')
 
 /-- A year's assessment appends nothing, whatever the assessor answers and whether the bill was

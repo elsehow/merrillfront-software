@@ -82,8 +82,9 @@ theorem drawnFigure_other_years [DecidableEq P] {B : Type} (read : Payment P B I
   rfl
 
 /-- Amounts withheld in other years add nothing to a year's figure of withholding. -/
-theorem withheldFigure_other_years (read : Withheld J P → ℕ) (year : TaxYear) (l : List (Withheld J P))
-    (other : ∀ w ∈ l, w.date.taxYear ≠ year) : withheldFigure read year l = 0 := by
+theorem withheldFigure_other_years [DecidableEq P] (read : Withheld J P → ℕ) (year : TaxYear) (person : P)
+    (l : List (Withheld J P)) (other : ∀ w ∈ l, w.date.taxYear ≠ year) :
+    withheldFigure read year person l = 0 := by
   unfold withheldFigure
   rw [List.filter_eq_nil_iff.mpr fun w mem => by simp [other w mem]]
   rfl
@@ -95,8 +96,9 @@ shell builds it, and the specification's opening household `h`, in the tax year 
 
 What the shell writes into the state:
 * `no_bill`, `no_overdue`: nothing is billed and nothing is overdue.
+* `no_owing`: neither tax year's dues have anything of them yet (`ledger::EMPTY_DUES`, the default).
 * `no_pay`, `no_leave`, `no_benefits`, `no_withheld`: every pay, leave and benefit figure of the year is
-  zero, and nothing is withheld.
+  zero, and nothing is withheld toward either country.
 * `no_payouts`: every payout tally is zero.
 
 How the shell converts the opening balances:
@@ -114,10 +116,11 @@ structure OpeningIn [DecidableEq P] [DecidableEq Sec] (M : Spec J P Sec W N L) (
     (s : MState M S) (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
   no_bill : s.g.cash.bill = 0#i64
   no_overdue : s.g.cash.overdue = 0#u64
+  no_owing : s.g.owing = { before := books.ledger.EMPTY_DUES, this := books.ledger.EMPTY_DUES }
   no_pay : s.g.pay.total = Array.repeat 2#usize (Array.repeat 2#usize 0#u64)
   no_leave : s.g.annual.leave = Array.repeat 2#usize (Array.repeat 2#usize 0#u64)
   no_benefits : s.g.annual.benefits = Array.repeat 2#usize (Array.repeat 4#usize 0#u64)
-  no_withheld : s.g.annual.withheld = 0#u64
+  no_withheld : s.g.annual.withheld = Array.repeat 2#usize (Array.repeat 2#usize 0#u64)
   no_payouts : s.g.tallies.payouts = Array.repeat 2#usize (Array.repeat 2#usize 0#u64)
   accounts : s.g.cash.accounts.val.length = N
   cash : ∀ a : Fin N, h.books.holdings.cash a = cashOf s.g.cash.accounts.val a.val
@@ -136,7 +139,7 @@ theorem opening_corr [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec
     (year : TaxYear) (s : MState M S) (h : Household J P (Fin N) Sec W Status Item Carry)
     (hin : OpeningIn M year s h) (person : Fin 2 → P) (R : Readings J P (Fin N) Item) :
     Tie.Corr M person year R s h h.owed ∧ Covered h := by
-  refine ⟨⟨⟨hin.accounts, hin.cash, hin.units, ?_, ?_, List.prefix_refl _⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩⟩,
+  refine ⟨⟨⟨hin.accounts, hin.cash, hin.units, ?_, ?_, List.prefix_refl _⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩, ?_⟩,
     ⟨hin.no_acquisitions, hin.no_losses⟩⟩
   · rw [hin.no_bill, hin.nothing_owed]
     rfl
@@ -149,10 +152,12 @@ theorem opening_corr [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec
   · intro i k
     rw [hin.no_benefits, zero_four, paidFigure_other_years _ _ _ _ hin.no_payment,
       drawnFigure_other_years _ _ _ _ hin.no_payment]
-  · rw [hin.no_withheld, withheldFigure_other_years _ _ _ hin.no_withholding]
-    rfl
+  · intro i k
+    rw [hin.no_withheld, zero_two, withheldFigure_other_years _ _ _ _ hin.no_withholding]
   · intro i k
     rw [hin.no_payouts, zero_two, receivedFigure_other_years _ _ _ _ hin.no_payment]
+  · rw [hin.no_owing]
+    refine ⟨?_, ?_, ?_, ?_⟩ <;> unfold books.ledger.EMPTY_DUES <;> simp
 
 /-! ## 3. The taxable lots at the opening -/
 

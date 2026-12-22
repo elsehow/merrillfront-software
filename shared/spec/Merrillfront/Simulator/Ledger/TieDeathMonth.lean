@@ -220,27 +220,36 @@ theorem grow_keeps_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : S
   | Ok u => exact keep_lots h
   | Err f => simp at h
 
-/-- **The payment leaves the real lots**: the payment from cash does not touch them. -/
+/-- **The payment leaves the real lots**: neither the month's dues nor the payment from cash touch
+them. -/
 theorem pay_keeps_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
     (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s2 s3 : MState M S) (m : Usize) (sp : Spending) (r : core.result.Result Paid E)
     (h : (modelBook I BI AI C).pay s2 m sp = Result.ok (r, s3)) : s3.lots = s2.lots := by
   simp only [modelBook] at h
-  obtain ⟨⟨r0, s'⟩, hrun, rest⟩ := bind_returned h
-  have hs' : s'.lots = s2.lots := by
-    unfold payCashPhase at hrun
-    obtain ⟨⟨r1, cash', who'⟩, -, hrun⟩ := bind_returned hrun
-    obtain ⟨s'', hfin, hh⟩ := bind_returned hrun
-    cases (Prod.mk.inj (Result.ok_injective hh)).2
-    exact (finish_spec hfin).2.choose_spec.2.2.1
-  cases r0 with
-  | Ok p =>
-    cases (Prod.mk.inj (Result.ok_injective rest)).2
-    exact hs'
+  obtain ⟨⟨rd, g1⟩, -, h⟩ := bind_returned h
+  obtain ⟨s1, hk, h⟩ := bind_returned h
+  have l1 := keep_lots hk
+  cases rd with
   | Err f =>
-    cases (Prod.mk.inj (Result.ok_injective rest)).2
-    exact hs'
+    cases (Prod.mk.inj (Result.ok_injective h)).2
+    exact l1
+  | Ok _ =>
+    obtain ⟨⟨r0, s'⟩, hrun, rest⟩ := bind_returned h
+    have hs' : s'.lots = s1.lots := by
+      unfold payCashPhase at hrun
+      obtain ⟨⟨r1, cash', who'⟩, -, hrun⟩ := bind_returned hrun
+      obtain ⟨s'', hfin, hh⟩ := bind_returned hrun
+      cases (Prod.mk.inj (Result.ok_injective hh)).2
+      exact (finish_spec hfin).2.choose_spec.2.2.1
+    cases r0 with
+    | Ok p =>
+      cases (Prod.mk.inj (Result.ok_injective rest)).2
+      exact hs'.trans l1
+    | Err f =>
+      cases (Prod.mk.inj (Result.ok_injective rest)).2
+      exact hs'.trans l1
 
 /-- **A settlement leaves the real lots.** -/
 theorem settle_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
@@ -471,9 +480,9 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
           a.flexible (month + 1).first (a.day month) (min a.charity a.flexible)).owed := by
       rw [eqX]; rfl
     rw [xowed]
-    obtain ⟨hg, hpay, hann, hpo⟩ := deathPhase_keeps hs5
+    obtain ⟨hg, hpay, hann, hpo, how⟩ := deathPhase_keeps hs5
     obtain ⟨-, hsh'', -⟩ := die_keeps h law (o.quote e.date) (o.counted e.date) e.date _ hd
-    refine corr_of_same corr4 hg hpay hann hpo ?_ ?_ records.1 records.2.1 records.2.2
+    refine corr_of_same corr4 hg hpay hann hpo how ?_ ?_ records.1 records.2.1 records.2.2
     · rw [xbooks, alx.1, ybooks]
       rfl
     · intro acct sec

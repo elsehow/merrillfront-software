@@ -201,14 +201,33 @@ run_cmd do
   covers ``books.ledger.record_facts ``Merrillfront.Simulator.Ledger.Figures.record_facts_spec
   covers ``books.ledger.record_facts ``Merrillfront.Simulator.Ledger.Figures.record_facts_ok
   covers ``books.ledger.record_income ``Merrillfront.Simulator.Ledger.Figures.record_income_spec
-  covers ``books.ledger.record_income ``Merrillfront.Simulator.Ledger.Figures.record_income_withheld
+  covers ``books.ledger.record_income ``Merrillfront.Simulator.Ledger.TieIncome.record_income_adds
   covers ``books.ledger.distribute ``Merrillfront.Simulator.Ledger.Figures.distribute_spec
-  covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_spec
+  covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_cash
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_accounts
   covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_spec
   covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_death_spec
   covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_death_fails
   covers ``books.ledger.pass_loop ``Merrillfront.Simulator.Ledger.Closes.pass_loop_spec
+  -- The year's tax: withholding toward each country, the nominal amounts, what is left to pay.
+  covers ``books.ledger.withheld_toward ``Merrillfront.Simulator.Ledger.Closes.withheld_toward_spec
+  covers ``books.ledger.nominal ``Merrillfront.Simulator.Ledger.Closes.nominal_spec
+  covers ``books.ledger.left_of ``Merrillfront.Simulator.Ledger.Closes.left_of_spec
+  -- The month's dues: each returns, and on a quiet tax owing nothing falls due.
+  covers ``books.paying.share_of ``Merrillfront.Simulator.Ledger.Dues.share_of_spec
+  covers ``books.paying.share_of ``Merrillfront.Simulator.Ledger.Dues.share_of_zero
+  covers ``books.paying.of ``Merrillfront.Simulator.Ledger.Dues.of_spec
+  covers ``books.ledger.instalments_loop ``Merrillfront.Simulator.Ledger.Dues.instalments_loop_spec
+  covers ``books.ledger.instalments_loop ``Merrillfront.Simulator.Ledger.Dues.instalments_loop_zero
+  covers ``books.ledger.instalments ``Merrillfront.Simulator.Ledger.Dues.instalments_spec
+  covers ``books.ledger.instalments ``Merrillfront.Simulator.Ledger.Dues.instalments_zero
+  covers ``books.ledger.fall_due_loop ``Merrillfront.Simulator.Ledger.Dues.fall_due_loop_spec
+  covers ``books.ledger.fall_due_loop ``Merrillfront.Simulator.Ledger.Dues.fall_due_loop_quiet
+  covers ``books.ledger.fits ``Merrillfront.Simulator.Ledger.Dues.ledger_fits_spec
+  covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.Dues.fall_due_spec
+  covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.Dues.fall_due_quiet
+  covers ``books.ledger.post_dues ``Merrillfront.Simulator.Ledger.Dues.post_dues_spec
+  covers ``books.ledger.post_dues ``Merrillfront.Simulator.Ledger.Dues.post_dues_quiet
   -- Ledger review plan: the sweep and the filling of the shift, account by account.
   covers ``books.postings.review_plan ``Merrillfront.Simulator.Ledger.review_plan_spec
   covers ``books.postings.review_plan_loop1 ``Merrillfront.Simulator.Ledger.review_plan_loop1_spec
@@ -335,7 +354,6 @@ run_cmd do
   covers ``books.year.clear ``Merrillfront.Simulator.Ledger.Year.clear_spec
   covers ``books.year.divide ``Merrillfront.Simulator.Ledger.Year.divide_spec
   covers ``books.year.add ``Merrillfront.Simulator.Ledger.Year.add_spec
-  covers ``books.year.deflate_fine ``Merrillfront.Simulator.Ledger.Year.deflate_fine_spec
   covers ``books.year.whole ``Merrillfront.Simulator.Ledger.Year.whole_spec
   covers ``books.year.tally_payouts ``Merrillfront.Simulator.Ledger.Year.tally_payouts_spec
   covers ``books.year.tally_payouts_loop ``Merrillfront.Simulator.Ledger.Year.tally_loop_spec

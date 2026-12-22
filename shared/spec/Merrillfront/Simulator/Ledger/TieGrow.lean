@@ -7,12 +7,12 @@ public import Merrillfront.Simulator.Step.Passenger
 # The month's growth against the specification
 
 After the payment the ledger grows the month (`ledger.grow`): each account is paid its interest and the
-payouts of its two sleeves, the bill is indexed, and the taxable account's receipts are added, deflated
-and divided between the owners, to the year's payout tallies. The specification is told what was paid:
+payouts of its two sleeves, and the taxable account's receipts are added, in fine units and divided
+between the owners, to the year's payout tallies. The specification is told what was paid:
 after the spending, `step` receives the rest of the month's pays and payouts (`receive`), each a deposit
 in its account and a record.
 
-`grow_slice` ties the two at the level of what the month is told was paid. Its two input hypotheses say
+`grow_slice` ties the two. Its two input hypotheses say
 that the specification's receipt deposits in each account what the ledger computed for it (`hgrow`), and
 that what the ledger adds to each owner's tallies is what the readings make of the receipt's records
 (`htally`). How the ledger computes a payout (the paying quote, the worth of the units) against how the
@@ -20,12 +20,10 @@ specification does (`earnings`: the worth of the shares at the amount paid a sha
 holders), and the ledger's division between the owners by weights against the specification's division
 among each account's holders, are not tied here.
 
-## The bill's indexing
+## The bill
 
-The ledger indexes by the month's inflation the part of the bill that is not overdue. After a payment
-there is no such part: what the payment leaves of the bill is exactly what it carries as overdue
-(`CashCorr` with the dues the household owes). So the indexing leaves the bill (`index_overdue`), as the
-specification carries what is unpaid at its amount.
+The ledger's bill is nominal, and the growth leaves it, as the specification carries what is unpaid at
+its amount.
 -/
 
 @[expose] public section
@@ -43,42 +41,26 @@ theorem partV_zero_units (r : ℕ) : partV 0 r = some 0 := by
   rw [Nat.zero_mul, ratioV_ne (by unfold rate; omega)]
   simp [nearest]
 
-/-- **A bill that is all overdue is left by the month's indexing.** -/
-theorem index_overdue {bill : ℤ} {overdue inflation : ℕ} {x : ℤ} (all : bill = overdue)
-    (h : indexV bill overdue inflation = some x) : x = bill := by
-  subst all
-  have part : partV (((overdue : ℤ) - overdue).natAbs) inflation = some 0 := by
-    rw [sub_self, Int.natAbs_zero]
-    exact partV_zero_units inflation
-  unfold indexV at h
-  rw [part] at h
-  simp at h
-  unfold narrowV at h
-  split at h
-  · exact (Option.some.inj h).symm
-  · cases h
-
 /-- **What a month's growth adds to the owners' payout tallies.** The taxable account's receipts `got`
-are deflated (the payouts at the level after the month, the interest at the level before) and each is
-divided between the two owners by its weights; `add i k` is what owner `i`'s tally `k` grows by: the
+are taken in fine units and each is divided between the two owners by its weights; `add i k` is what owner `i`'s tally `k` grows by: the
 stock's share for the dividends, the bond's and the cash's shares for the interest. -/
-def TallyAdds (got : books.postings.Got) (weights : books.year.Weights) (after before : U64)
+def TallyAdds (got : books.postings.Got) (weights : books.year.Weights)
     (add : Fin 2 → Fin 2 → ℕ) : Prop :=
   ∃ ws0 ws1 wb0 wb1 wc0 wc1 : U64, weights.stock.val = [ws0, ws1] ∧ weights.bond.val = [wb0, wb1] ∧
     weights.cash.val = [wc0, wc1] ∧
   ∃ V V1 V2 s0 s1 b0 b1 c0 c1,
-    Year.deflateFine got.stock.val after.val = some V ∧
-    Year.deflateFine got.bond.val after.val = some V1 ∧
-    Year.deflateFine got.interest.val before.val = some V2 ∧
+    Year.fineOf got.stock.val = some V ∧
+    Year.fineOf got.bond.val = some V1 ∧
+    Year.fineOf got.interest.val = some V2 ∧
     Year.Divides V ws0.val ws1.val s0 s1 ∧ Year.Divides V1 wb0.val wb1.val b0 b1 ∧
     Year.Divides V2 wc0.val wc1.val c0 c1 ∧
     add 0 0 = s0 ∧ add 0 1 = b0 + c0 ∧ add 1 0 = s1 ∧ add 1 1 = b1 + c1
 
 /-- A tally that went through added, to each owner's two tallies, the month's. -/
 theorem tally_adds {payouts out : Array (Array U64 2#usize) 2#usize} {got : books.postings.Got}
-    {weights : books.year.Weights} {after before : U64}
-    (h : TallyOk payouts got weights after before out) :
-    ∃ add, TallyAdds got weights after before add ∧
+    {weights : books.year.Weights}
+    (h : TallyOk payouts got weights out) :
+    ∃ add, TallyAdds got weights add ∧
       ∀ i k : Fin 2, figureAt out i.val k.val = figureAt payouts i.val k.val + add i k := by
   obtain ⟨d0, i0, d1, i1, hin, ws0, ws1, wb0, wb1, wc0, wc1, hws, hwb, hwc, V, V1, V2, s0, s1, b0, b1, c0, c1,
     D0, I0, D1, I1, hV, hV1, hV2, hs, hb, hcd, ⟨hD0, F0, hF0, hI0⟩, ⟨hD1, F1, hF1, hI1⟩, hout⟩ := h
@@ -107,7 +89,7 @@ def afterGrowth (g : Household J P (Fin N) Sec W Status Item Carry) (pays : List
     withheld := g.withheld ++ (g.receive pays payouts).2.2.2 }
 
 /-- **The month's growth tied to the specification's receipt of the rest of the month's pays and
-payouts**, at the level of what the month is told was paid. The ledger's cash stands for the household
+payouts**. The ledger's cash stands for the household
 `g`, which owes exactly its dues (`corr`: the state a payment leaves), and its payout tallies for `g`'s
 records of the year (`tal`). The specification is told the pays and payouts of the rest of the month;
 they correspond to what the ledger computes: the receipt deposits in each account the ledger's receipts
@@ -117,12 +99,11 @@ and:
 
 * what is overdue and the tallies of gains, sale rows and carried losses are as they were, and a refusal
   is `Range`;
-* when it goes through, the bill is as it was (it is all overdue, so nothing of it is indexed), the
-  ledger's cash after stands for the household after, still owing its dues, and the payout tallies after
+* when it goes through, the bill is as it was, the ledger's cash after stands for the household after, still owing its dues, and the payout tallies after
   are the tallies of the household after. -/
 theorem grow_slice (X : Fin N) (held : Fin N → Fin 2 → Sec) (cash : books.ledger.Cash)
     (tallies : books.ledger.Tallies) (taxable : Usize) (units quote : Array U64 2#usize)
-    (rates : books.postings.Rates) (weights : books.year.Weights) (before after : U64)
+    (rates : books.postings.Rates) (weights : books.year.Weights)
     (g : Household J P (Fin N) Sec W Status Item Carry)
     (corr : CashCorr X held cash g g.owed)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
@@ -135,26 +116,21 @@ theorem grow_slice (X : Fin N) (held : Fin N → Fin 2 → Sec) (cash : books.le
     (htally : ∀ (got : books.postings.Got) (add : Fin 2 → Fin 2 → ℕ),
       receiptAt cash.accounts.val taxable.val units rates quote taxable.val =
         some (got.interest.val, got.stock.val, got.bond.val) →
-      TallyAdds got weights after before add →
+      TallyAdds got weights add →
       ∀ i k : Fin 2, add i k = receivedFigure (R.payout k) year (person i) (g.receive pays payouts).2.2.1) :
-    books.ledger.grow cash tallies taxable units quote rates weights before after ⦃ p =>
+    books.ledger.grow cash tallies taxable units quote rates weights ⦃ p =>
       p.2.1.overdue = cash.overdue ∧ p.2.2.gains = tallies.gains ∧ p.2.2.rows = tallies.rows ∧
         p.2.2.banks = tallies.banks ∧ (∀ f, p.1 = .Err f → f = .Range) ∧
         (p.1 = .Ok () →
           p.2.1.bill.val = cash.bill.val ∧
           CashCorr X held p.2.1 (afterGrowth g pays payouts) g.owed ∧
           PayoutCorr person year R p.2.2 (afterGrowth g pays payouts)) ⦄ := by
-  have same : cash.bill.val = (cash.overdue.val : ℤ) := by rw [corr.bill, corr.overdue]
-  have fits : (cash.bill.val - cash.overdue.val).natAbs * rates.inflation.val ≤ U128.max := by
-    rw [same, sub_self]
-    simp
-  apply WP.spec_mono (ledger_grow_spec (N := N) cash tallies taxable units quote rates weights before after
-    fits)
+  apply WP.spec_mono (ledger_grow_spec (N := N) cash tallies taxable units quote rates weights)
   intro p post
   obtain ⟨hov, hgains, hrows, hbanks, hOk, hErr⟩ := post
   refine ⟨hov, hgains, hrows, hbanks, fun f hf => (hErr f hf).1, fun ok => ?_⟩
-  obtain ⟨⟨hdone, -, -⟩, hlen, hunits, hindex, got, hgot, -, htal⟩ := hOk ok
-  have hbill : p.2.1.bill.val = cash.bill.val := index_overdue same hindex
+  obtain ⟨⟨hdone, -, -⟩, hlen, hunits, hb, got, hgot, -, htal⟩ := hOk ok
+  have hbill : p.2.1.bill.val = cash.bill.val := by rw [hb]
   have taxIn : taxable.val < cash.accounts.val.length := by
     rw [corr.accounts, hX]
     exact X.isLt
@@ -191,9 +167,9 @@ theorem figures_kept (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (
     (ql : ∀ i k : Fin 2, paidFigure (R.leave k) year (person i) (g.receive pays payouts).2.2.1 = 0)
     (qb : ∀ (i : Fin 2) (k : Fin 4),
       paidFigure (R.benefit k) year (person i) (g.receive pays payouts).2.2.1 = 0)
-    (qw : withheldFigure R.withheld year (g.receive pays payouts).2.2.2 = 0) :
+    (qw : ∀ i k : Fin 2, withheldFigure (R.withheld k) year (person i) (g.receive pays payouts).2.2.2 = 0) :
     FigureCorr person year R pay annual (afterGrowth g pays payouts) := by
-  refine ⟨fun i k => ?_, fun i k => ?_, fun i k => ?_, ?_⟩
+  refine ⟨fun i k => ?_, fun i k => ?_, fun i k => ?_, fun i k => ?_⟩
   · rw [fig.pay i k]
     show _ = paidFigure _ _ _ (g.paid ++ _)
     rw [paidFigure_append, qp i k]
@@ -206,9 +182,9 @@ theorem figures_kept (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (
     show _ = paidFigure _ _ _ (g.paid ++ _) + drawnFigure _ _ _ (g.paid ++ _)
     rw [paidFigure_append, qb i k, drawnFigure_append, drawnFigure_receive]
     rfl
-  · rw [fig.withheld]
-    show _ = withheldFigure _ _ (g.withheld ++ _)
-    rw [withheldFigure_append, qw]
+  · rw [fig.withheld i k]
+    show _ = withheldFigure _ _ _ (g.withheld ++ _)
+    rw [withheldFigure_append, qw i k]
     rfl
 
 /-- **The payment leaves the payout tallies standing for the household**, when the month's receipts up to
