@@ -45,9 +45,6 @@ use rust_decimal::{Decimal, RoundingStrategy};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// The highest withholding rate, over `RATE`, the rule withdraws at: 0.99.
-pub(super) const MOST_WITHHELD: u64 = 990_000_000_000;
-
 /// What one month's order did. Cents are the month's nominal cents.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RuleMonth {
@@ -498,6 +495,7 @@ impl Ledger {
         let gross = u64::try_from(whole_cents(row.gross_usd)?)
             .map_err(|_| "the rule's withdrawal is negative")?;
         let people = self.withdrawal_people();
+        let (rate, toward) = self.withheld[row.account];
         let withheld = ledger::withdraw(
             &mut self.state.cash,
             &mut self.state.annual,
@@ -505,9 +503,9 @@ impl Ledger {
             row.account,
             gross,
             &self.pretax,
-            self.withholding,
+            rate,
             &people,
-            self.withheld_toward[row.account],
+            toward,
         )
         .map_err(Self::failed)?
         .ok_or_else(|| format!("account {} holds less than the rule withdrew", row.account))?;

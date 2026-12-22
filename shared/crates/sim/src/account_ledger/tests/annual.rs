@@ -180,7 +180,6 @@ fn a_sale_changes_the_full_return_exactly_once() {
 
 #[test]
 fn gross_plan_draws_are_taxable_whatever_is_withheld() {
-    let o = opening(vec![held(1, Asset::Cash, 100_000.)]);
     let taxes = due([
         Filer {
             retirement: Retirement {
@@ -192,15 +191,18 @@ fn gross_plan_draws_are_taxable_whatever_is_withheld() {
         Filer::default(),
     ]);
     assert!(taxes > 0.);
-    for rate in [0.2, 0.25, 0.5] {
-        let mut b = book(
-            &o,
-            &Rules {
-                pretax_withdrawal_tax_rate: rate,
-                ..rules()
-            },
-            &owner_opening(&[None]),
-        );
+    // Each plan withholds what the law requires from it, whatever the
+    // planning estimate of the tax on a pretax dollar (a quarter here).
+    for (plan, rate) in [
+        (Plan::Ira, 0.1),
+        (Plan::Governmental, 0.2),
+        (Plan::RrspOutside, 0.3),
+    ] {
+        let o = Opening {
+            account_plans: vec![None, Some(plan), None],
+            ..opening(vec![held(1, Asset::Cash, 100_000.)])
+        };
+        let mut b = book(&o, &rules(), &owner_opening(&[None]));
         let take = 100_000. * (1. - rate);
         raise(&mut b, 0, [take, 0., 0.], 0.);
         near(b.pay(0, 0., take, 0., 0.).unwrap().essential, take);
@@ -248,15 +250,16 @@ fn benefits_follow_the_months_exchange_rate_and_survivor_in_a_fork() {
     .unwrap();
     fork.pass_at_death(0, 0.5);
     for (mut branch, who) in [(fork, 1), (b, 0)] {
+        // The governmental plan withholds a fifth of the gross.
         raise(&mut branch, 1, [30_000., 0., 0.], 0.);
         branch.pay(1, 0., 30_000., 0., 0.).unwrap();
         let y = &branch.state.annual;
         assert_eq!(retirement(y, 0).cpp, 3000.into());
-        assert_eq!(retirement(y, who).governmental, 40000.into());
+        assert_eq!(retirement(y, who).governmental, 37500.into());
         assert_eq!(retirement(y, 1 - who).governmental, 0.into());
         near(
             y.withheld.iter().flatten().sum::<u64>() as f64 / 100.,
-            10370.,
+            7870.,
         );
     }
 }

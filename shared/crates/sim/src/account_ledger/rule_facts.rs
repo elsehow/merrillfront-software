@@ -25,7 +25,7 @@
 //!   older loss refuses a purchase. Each sheltered account is stated with its
 //!   name, its two funds' values at the quotes, its cash, the last day it
 //!   bought each, and the withholding rate the ledger's withdrawal from it
-//!   takes: the pretax rate for a pretax account, none for another.
+//!   takes: its plan's for a pretax account, none for another.
 //!
 //! # The window
 //!
@@ -662,7 +662,7 @@ impl Ledger {
                     bond: bought(BOND),
                 },
                 withholding_rate: if self.pretax[a] {
-                    Decimal::from_i128_with_scale(i128::from(self.withholding), 12)
+                    Decimal::from_i128_with_scale(i128::from(self.withheld[a].0), 12)
                 } else {
                     Decimal::ZERO
                 },

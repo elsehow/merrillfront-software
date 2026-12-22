@@ -198,6 +198,18 @@ pub enum Plan {
 }
 
 impl Plan {
+    /// What a withdrawal from the plan is withheld at, over `RATE`, and the
+    /// country it is withheld toward: the most the law requires withheld from
+    /// it, toward the one country that requires it.
+    fn withheld(self) -> (u64, usize) {
+        let plan = self.proved();
+        let percent = books::withholding::most_withheld_percent(plan);
+        (
+            (u128::from(percent) * RATE / 100) as u64,
+            books::withholding::withheld_toward(plan),
+        )
+    }
+
     fn proved(self) -> books::withholding::PlanKind {
         use books::withholding::PlanKind as P;
         match self {
@@ -263,9 +275,9 @@ pub struct Opening {
     /// different securities; none for the taxable account, whose lots are
     /// each of the security its Canadian pool names.
     pub account_funds: Vec<Option<[String; 2]>>,
-    /// The plan each pretax account is; none for any other account. The
-    /// ledger opens only if its pretax withholding rate reaches, for each,
-    /// the most the law requires withheld from a withdrawal from it.
+    /// The plan each pretax account is; none for any other account. Each
+    /// withdrawal from it is withheld at the most the law requires withheld
+    /// from a withdrawal from its plan.
     pub account_plans: Vec<Option<Plan>>,
     /// The price of one share of the stock fund and of the bond fund the
     /// rule buys on the first month, in US dollars to the hundredth of a
@@ -302,6 +314,9 @@ pub struct Opening {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {
+    /// The planning estimate of the tax a pretax dollar bears when it is
+    /// withdrawn, which [`Ledger::available`] takes off a pretax balance; not
+    /// what is withheld from a withdrawal, which is its plan's.
     pub pretax_withdrawal_tax_rate: f64,
     /// Every sale is taxed: `false` is refused at opening. Requests carry it.
     #[serde(default = "yes")]
@@ -347,9 +362,7 @@ pub struct Ledger {
     rules: Rules,
     monthly_inflation: f64,
     /// The rules' rates as the integers the postings use, worked out once at
-    /// opening: the withholding on a pretax withdrawal, and a month's
-    /// inflation, cash interest and payouts.
-    withholding: u64,
+    /// opening: a month's inflation, cash interest and payouts.
     month_rates: Rates,
     review: [bool; 12],
     /// Each filer's date of birth, in filer order.
@@ -357,11 +370,12 @@ pub struct Ledger {
     usd_per_cad: f64,
     /// Whether each account is pretax.
     pretax: Vec<bool>,
-    /// The country each account's withdrawals are withheld toward, by
-    /// `books::paying`'s index: its plan's
-    /// (`books::withholding::withheld_toward`), the US for an account that is
-    /// not a plan, from which nothing is withheld.
-    withheld_toward: Vec<usize>,
+    /// What each account's withdrawals are withheld at, over `RATE`, and the
+    /// country they are withheld toward, by `books::paying`'s index: its
+    /// plan's most withheld percent (`books::withholding::most_withheld_percent`)
+    /// toward its plan's country (`books::withholding::withheld_toward`);
+    /// nothing, toward the US, for an account that is not a plan.
+    withheld: Vec<(u64, usize)>,
     /// The integer state: each account's cash in nominal cents and, if
     /// sheltered, its stock and bond share units (the taxable account's stocks
     /// and bonds are `books`); the bill and the part of it already reported;
@@ -437,13 +451,6 @@ impl Ledger {
             return Err("invalid ledger rate or yield".into());
         }
         let section = rules.rebalancing_rule.clone().validated()?;
-        let withholding = rate_of(rules.pretax_withdrawal_tax_rate);
-        if withholding > order::MOST_WITHHELD {
-            return Err(format!(
-                "the pretax withholding rate {} is above what the rule can withdraw at",
-                rules.pretax_withdrawal_tax_rate
-            ));
-        }
         if opening.account_plans.len() != n
             || (0..n).any(|a| {
                 (opening.accounts[a] == Treatment::Pretax) != opening.account_plans[a].is_some()
@@ -454,16 +461,6 @@ impl Ledger {
                         account, none for any other"
                     .into(),
             );
-        }
-        for plan in opening.account_plans.iter().flatten() {
-            if !books::withholding::withholds_enough(plan.proved(), withholding) {
-                return Err(format!(
-                    "the pretax withholding rate {} is below the {} percent the law requires \
-                     withheld from a withdrawal from a plan of kind {plan:?}",
-                    rules.pretax_withdrawal_tax_rate,
-                    books::withholding::most_withheld_percent(plan.proved())
-                ));
-            }
         }
         let cash_order = rule_facts::accounts_named(opening, taxable, &section)?;
         if !rules.tax_realized_gains {
@@ -657,7 +654,6 @@ impl Ledger {
                 ..rules.clone()
             },
             monthly_inflation,
-            withholding,
             month_rates: Rates {
                 inflation: rate_of(monthly_inflation),
                 interest: rate_of((1. + rules.cash_interest).powf(1. / 12.) - 1.),
@@ -672,14 +668,10 @@ impl Ledger {
                 .iter()
                 .map(|t| *t == Treatment::Pretax)
                 .collect(),
-            withheld_toward: opening
+            withheld: opening
                 .account_plans
                 .iter()
-                .map(|plan| {
-                    plan.map_or(books::paying::US, |plan| {
-                        books::withholding::withheld_toward(plan.proved())
-                    })
-                })
+                .map(|plan| plan.map_or((0, books::paying::US), Plan::withheld))
                 .collect(),
             state: State {
                 cash: Cash {
@@ -876,7 +868,8 @@ impl Ledger {
             .sum()
     }
 
-    /// Spendable at the modeled withholding rate, before annual settlement.
+    /// Every account at face value, but each pretax balance less the planning
+    /// estimate of its tax (`Rules::pretax_withdrawal_tax_rate`).
     pub fn available(&self) -> f64 {
         (0..self.state.cash.accounts.len())
             .map(|a| {
@@ -1300,6 +1293,7 @@ mod tests {
     use super::*;
     use domain::tax_attribution::TaxAttribution;
 
+    mod life;
     mod ownership;
     mod receipts;
     mod reconciliation;
@@ -1653,13 +1647,14 @@ mod tests {
         ]);
         assert_eq!(l.spend(25., 1., 0).unwrap(), 0.);
         assert_eq!(l.balances()[0], [30., 5., 0.]);
-        // The rest of the taxable account, then pretax dollars worth 75 cents each.
+        // The rest of the taxable account, then pretax dollars worth 80
+        // cents each: the governmental plan withholds a fifth of a withdrawal.
         assert_eq!(l.spend(35. + 30., 1., 0).unwrap(), 0.);
         assert_eq!(l.balances()[0], [0.; 3]);
-        assert_eq!(l.balances()[1], [0., 60., 0.]);
-        assert_eq!(l.pretax_withdrawal_tax, 10.);
+        assert_eq!(l.balances()[1], [0., 62.5, 0.]);
+        assert_eq!(l.pretax_withdrawal_tax, 7.5);
         // Roth last, at face value; an unmet remainder is reported.
-        assert_eq!(l.spend(45. + 50. + 7., 1., 0).unwrap(), 7.);
+        assert_eq!(l.spend(50. + 50. + 7., 1., 0).unwrap(), 7.);
         assert_eq!(l.total(), 0.);
     }
 
@@ -2146,8 +2141,9 @@ mod tests {
         l.trade(1, 1., 0.6, [90., 0., 0.], 0.).unwrap();
         assert!(l.balances()[0][CASH] >= 90. && l.balances()[0][CASH] < 90.02);
         assert_eq!(l.balances()[2], [500., 0., 0.]);
+        // The governmental plan withholds a fifth of the gross.
         assert!(
-            (l.pretax_withdrawal_tax - 30.).abs() < 0.02,
+            (l.pretax_withdrawal_tax - 22.5).abs() < 0.02,
             "{}",
             l.pretax_withdrawal_tax
         );
@@ -2325,13 +2321,14 @@ mod tests {
         let mut unknown = rules();
         unknown.rebalancing_rule.cash_order.push("brokerage".into());
         assert!(household(&opening(vec![]), &unknown).is_err());
-        let mut withheld = rules();
-        withheld.pretax_withdrawal_tax_rate = 0.995;
-        assert!(household(&opening(vec![]), &withheld).is_err());
+        // The planning estimate of the tax on a pretax dollar is a rate.
+        let mut estimate = rules();
+        estimate.pretax_withdrawal_tax_rate = 1.;
+        assert!(household(&opening(vec![]), &estimate).is_err());
     }
 
     #[test]
-    fn each_pretax_account_states_its_plan_and_the_rate_withholds_what_the_law_requires() {
+    fn each_pretax_account_states_its_plan_and_withholds_what_the_law_requires() {
         // Each pretax account states its plan, and no other account does.
         let bad = |change: fn(&mut Opening)| household_with(change, 0.4).is_err();
         assert!(bad(|o| o.account_plans[1] = None));
@@ -2339,32 +2336,72 @@ mod tests {
         assert!(bad(|o| {
             o.account_plans.pop();
         }));
-        // The rate reaches the most the law requires withheld from a
-        // withdrawal from the plan: from an RRSP, its highest bracket. (The
-        // IRA's is proved, `most_withheld_percent_spec`.)
-        for (plan, least) in [
-            (Plan::Elective, 0.2),
-            (Plan::Governmental, 0.2),
-            (Plan::RrspQuebec, 0.15),
-            (Plan::RrspOtherProvince, 0.2),
-            (Plan::RrspOutside, 0.3),
+        // A withdrawal from the plan withholds the most the law requires
+        // withheld from a withdrawal from it, toward the country that requires
+        // it, whatever the planning estimate of the tax on a pretax dollar:
+        // from an RRSP, Canada's highest bracket. (The IRA's is proved,
+        // `most_withheld_percent_spec`.) The rule is told that rate.
+        use books::paying::{CANADA, US};
+        for (plan, percent, toward) in [
+            (Plan::Ira, 10, US),
+            (Plan::Elective, 20, US),
+            (Plan::Governmental, 20, US),
+            (Plan::RrspQuebec, 15, CANADA),
+            (Plan::RrspOtherProvince, 20, CANADA),
+            (Plan::RrspOutside, 30, CANADA),
         ] {
-            let with = |rate: f64| {
-                household(
-                    &Opening {
-                        account_plans: vec![None, Some(plan), None],
-                        ..opening(vec![])
-                    },
-                    &Rules {
-                        pretax_withdrawal_tax_rate: rate,
-                        ..rules()
-                    },
-                )
-            };
-            assert!(with(least).is_ok(), "{plan:?}");
-            let why = with(least - 1e-12).unwrap_err();
-            assert!(why.contains("the law requires"), "{why}");
+            for estimate in [0., 0.25, 0.9] {
+                let o = Opening {
+                    account_plans: vec![None, Some(plan), None],
+                    ..opening(vec![held(1, Asset::Cash, 1_000.)])
+                };
+                let mut l = household_with_rate(&o, estimate);
+                let facts = l
+                    .rule_facts(
+                        0,
+                        1.,
+                        &l.stated,
+                        super::rule_facts::Offer::ALL,
+                        &mut [None, None],
+                    )
+                    .unwrap();
+                let stated: Vec<Decimal> = facts
+                    .sheltered
+                    .iter()
+                    .map(|account| account.withholding_rate * Decimal::ONE_HUNDRED)
+                    .collect();
+                assert_eq!(stated, [Decimal::from(percent), Decimal::ZERO]);
+                // A month that is not a review raises 100 dollars of spending
+                // from the plan's cash: the gross whose net meets it.
+                l.trade(1, 1., 0.6, [100., 0., 0.], 0.).unwrap();
+                let rate = percent as f64 / 100.;
+                let gross = 100. / (1. - rate);
+                let withheld = l.pretax_withdrawal_tax;
+                assert!(
+                    (withheld - gross * rate).abs() < 0.02,
+                    "{plan:?} {withheld}"
+                );
+                assert!((l.balances()[1][CASH] - (1_000. - gross)).abs() < 0.02);
+                let mut by_country = [0.; 2];
+                by_country[toward] = withheld;
+                assert_eq!(
+                    l.state.annual.withheld[0].map(|cents| cents as f64 / 100.),
+                    by_country,
+                    "{plan:?}"
+                );
+            }
         }
+    }
+
+    fn household_with_rate(o: &Opening, rate: f64) -> Ledger {
+        household(
+            o,
+            &Rules {
+                pretax_withdrawal_tax_rate: rate,
+                ..rules()
+            },
+        )
+        .unwrap()
     }
 
     fn household_with(change: fn(&mut Opening), rate: f64) -> Result<Ledger, String> {

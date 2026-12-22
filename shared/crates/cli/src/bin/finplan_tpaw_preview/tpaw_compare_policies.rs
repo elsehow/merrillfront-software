@@ -1138,7 +1138,8 @@ mod tests {
             r.accounts = alone_in(account, 100., 24);
             compare(r).unwrap()
         };
-        // 24 months of 4 cost 96: a Roth pays it, a pretax account taxed at 25% cannot.
+        // 24 months of 4 cost 96: a Roth pays it, a 401(k), which withholds a
+        // fifth of every withdrawal, cannot.
         let (roth, pretax) = (all_in(2), all_in(1));
         for i in 0..2 {
             assert_eq!(roth["policies"][i]["joint_funded"], 3);
@@ -1147,7 +1148,7 @@ mod tests {
                 pretax["policies"][i]["withdrawal_withheld"]["p50"]
                     .as_f64()
                     .unwrap()
-                    > 24.
+                    > 19.
             );
         }
     }
