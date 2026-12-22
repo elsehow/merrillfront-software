@@ -209,6 +209,7 @@ run_cmd do
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_cash
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_accounts
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.IndexedLaw.close_records
+  covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.CloseOk.close_ok
   covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_spec
   covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_death_spec
   covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_death_fails

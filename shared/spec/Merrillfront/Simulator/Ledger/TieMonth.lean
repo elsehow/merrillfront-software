@@ -3,6 +3,7 @@ module
 public import Merrillfront.Simulator.Ledger.TieState
 public import Merrillfront.Simulator.Ledger.TieBasket
 public import Merrillfront.Simulator.Ledger.TieFallDue
+public import Merrillfront.Simulator.Ledger.CloseOk
 public import Merrillfront.Simulator.Step.Spec
 
 /-!
@@ -387,16 +388,20 @@ theorem settle_runs [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec 
 
 /-- **What the driver's close of a month is told**, at the state `s5` the death phase leaves (the
 settlement's if no one dies), the month `m`, the level `closing` there, of the specification's month
-`month`:
+`month`, the readings `R` and the household `h` at the month's end:
 * `closes`: the ledger closes the tax year exactly in December;
-* `close_ok`: in December the year's close returns. -/
+* `assesses`, `withheld_fits`, `month_fits`: in December the assessor's taxes fit the close
+  (`CloseOk.Assesses`), what the household withheld toward each country in the year fits `u64`, and the
+  month is not the ledger's last, so that the year's close returns (`CloseOk.ghost_close_ok`). -/
 structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L} (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s5 : MState M S) (m : Usize) (closing : Level)
-    (month : Month) : Prop where
+    (month : Month) (R : Readings J P (Fin N) Item) (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
   closes : C.closes s5 m = decide (month.index % 12 + 1 = 12)
-  close_ok : month.index % 12 + 1 = 12 → ∃ closed g', Ghost.close AI s5.g (C.assessor s5 m closing) m
-    (C.closeArgs s5 m closing false).level (C.closeArgs s5 m closing false).fx
-    (C.closeArgs s5 m closing false).marks = Result.ok (core.result.Result.Ok closed, g')
+  assesses : month.index % 12 + 1 = 12 →
+    CloseOk.Assesses AI s5.g (C.assessor s5 m closing) (C.closeArgs s5 m closing false).fx
+  withheld_fits : month.index % 12 + 1 = 12 → ∀ k : Fin 2,
+    Withheld.toward h.withheld (R.country k) month.taxYear ≤ top
+  month_fits : month.index % 12 + 1 = 12 → m.val < Usize.max
 
 /-! ## 4. The month -/
 

@@ -43,8 +43,9 @@ the year before in February only (`replacing`: each country's period is the enco
 `TieFallDue.assessing_february`), and that the month's pays and payouts are dated in its tax year. Any
 month may have fresh dues, instalments and balances, in February the assessment of the year before,
 under the forecast's assumption about its law (`indexed`: `IndexedLaw.TodaysLawIndexed`), and in
-December the year's close (`CloseIn`: the ledger closes exactly in December, and the close returns), or,
-as the run's last, the close of the year so far and the ending (`LastIn`: the close returns, the year's
+December the year's close (`CloseIn`: the ledger closes exactly in December, and the assessor's taxes and
+the year's withholding fit the close), or, as the run's last, the close of the year so far and the ending
+(`LastIn`: the assessor's taxes and the year's withholding fit the close, the year's
 law and, in January, the year before's are today's indexed, and a run that ends in the year it opened
 owes nothing at the end for the year before it opened). Its life events are none or one death
 (`Passes`); a month with another life event, or two, is not yet told, so `month`, `last` and `Tied` say
@@ -174,6 +175,26 @@ theorem close_withheld (person : Fin 2 → P) (R : Readings J P (Fin N) Item) (m
       exact e.2.symm
   · cases hwv
 
+/-- **The year's withholding fits `u64` on the ledger** when what the household withheld toward each
+country in the year does, the ledger's figures standing for the household's and the readings reading
+its withholding. -/
+theorem withheld_isSome (person : Fin 2 → P) (R : Readings J P (Fin N) Item) (month : Month)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (s : MState M S) (ow : books.ledger.Owing)
+    (corr : CorrAll M person month.taxYear R s h [] ow)
+    (rw : ∀ k : Fin 2, withheldFigure (R.withheld k) month.taxYear (person 0) h.withheld +
+      withheldFigure (R.withheld k) month.taxYear (person 1) h.withheld =
+      Withheld.toward h.withheld (R.country k) month.taxYear)
+    (fits : ∀ k : Fin 2, Withheld.toward h.withheld (R.country k) month.taxYear ≤ top) :
+    (Closes.withheldV (Figures.rowsOf s.g.annual.withheld)).isSome := by
+  have fw := corr.1.2.1.withheld
+  rw [TieState.withheldV_eq _ fun k => by
+    have e := fw 0 k
+    have e' := fw 1 k
+    simp only [Fin.val_zero, Fin.val_one] at e e'
+    rw [e, e', rw k]
+    exact fits k]
+  rfl
+
 /-- **The driver's close of a month, of the ledger against the specification.** From the state `s5` the
 death phase leaves after the settlement's `s4` (`passes`; with no death, `s4` itself), standing for the household `h` the month's `step` gives, with its tax owing standing
 for `h`'s tax at the month's end, `h`'s records dated no later than the month's tax year, what the readings
@@ -192,7 +213,7 @@ theorem close_month (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
     (rw : ∀ k : Fin 2, withheldFigure (R.withheld k) month.taxYear (person 0) h.withheld +
       withheldFigure (R.withheld k) month.taxYear (person 1) h.withheld =
       Withheld.toward h.withheld (R.country k) month.taxYear)
-    (cin : TieMonth.CloseIn AI C s5 m closing month) :
+    (cin : TieMonth.CloseIn AI C s5 m closing month R h) :
     ∃ s' r', monthly.scheduled.settlement.close (modelBook I BI AI C) s4 m closing false r = Result.ok (r', s') ∧
       CorrAll M person (month + 1).taxYear R s' h [] s'.g.owing ∧
       TieDues.DuesCorr R.country (month + 1) h s'.g.owing ∧ TieDues.Dated (month + 1).taxYear h := by
@@ -200,7 +221,10 @@ theorem close_month (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
   by_cases c12 : TieDues.calendar month = 12
   · have closes : C.closes s5 m = true := by
       rw [cin.closes]; unfold TieDues.calendar at c12; simp [c12]
-    obtain ⟨closed, g', hg⟩ := cin.close_ok c12
+    obtain ⟨closed, g', hg⟩ := CloseOk.ghost_close_ok AI s5.g (C.assessor s5 m closing) m
+      (C.closeArgs s5 m closing false).level (C.closeArgs s5 m closing false).fx
+      (C.closeArgs s5 m closing false).marks (cin.assesses c12)
+      (withheld_isSome person R month h s5 ow corr rw (cin.withheld_fits c12)) (cin.month_fits c12)
     have hg' := hg
     unfold Journal.Ghost.close at hg'
     obtain ⟨⟨r0, st'⟩, hcl, hh⟩ := bind_returned hg'
@@ -256,7 +280,9 @@ theorem close_month (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
 /-- **What the driver's close of a run's last month is told**, at the state `s5` the death phase leaves,
 the month `m`, the level `closing` there, of the specification's last month `month`, its law `law` and the
 year before's `before`, the household `h` at its end and the ending's `price` and elections `el`:
-* `close_ok`: the year's close returns;
+* `assesses`, `withheld_fits`, `month_fits`: the assessor's taxes fit the close (`CloseOk.Assesses`), what
+  the household withheld toward each country in the year fits `u64`, and the month is not the ledger's
+  last, so that the year's close returns (`CloseOk.ghost_close_ok`);
 * `indexed`, `fits`: the year's law is today's indexed (`IndexedLaw.TodaysLawIndexed`), the year's
   assessment at the end being the assessor's tax the close was made from, indexed; and each country's tax
   of it, less its refund and what was withheld toward it, fits `i64`;
@@ -271,9 +297,9 @@ structure LastIn [FinEnum J] [FinEnum P] {M : Spec J P Sec W N L} (AI : books.le
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (price : Sec → ℕ) (el : Election) : Prop where
-  close_ok : ∃ closed g', Ghost.close AI s5.g (C.assessor s5 m closing) m
-    (C.closeArgs s5 m closing true).level (C.closeArgs s5 m closing true).fx
-    (C.closeArgs s5 m closing true).marks = Result.ok (core.result.Result.Ok closed, g')
+  assesses : CloseOk.Assesses AI s5.g (C.assessor s5 m closing) (C.closeArgs s5 m closing true).fx
+  withheld_fits : ∀ k : Fin 2, Withheld.toward h.withheld (R.country k) month.taxYear ≤ top
+  month_fits : m.val < Usize.max
   indexed : ∀ closed g', Ghost.close AI s5.g (C.assessor s5 m closing) m
     (C.closeArgs s5 m closing true).level (C.closeArgs s5 m closing true).fx
     (C.closeArgs s5 m closing true).marks = Result.ok (core.result.Result.Ok closed, g') →
@@ -329,7 +355,10 @@ theorem close_last [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : boo
       CashCorr M.taxable M.held s'.g.cash h (ending assess plans month law before h price el).balances ∧
       M.Rep s'.lots h.books := by
   have eo : s5.g.owing = ow := corr.1.2.2.2
-  obtain ⟨closed, g', hg⟩ := lin.close_ok
+  obtain ⟨closed, g', hg⟩ := CloseOk.ghost_close_ok AI s5.g (C.assessor s5 m closing) m
+    (C.closeArgs s5 m closing true).level (C.closeArgs s5 m closing true).fx
+    (C.closeArgs s5 m closing true).marks lin.assesses
+    (withheld_isSome person R month h s5 ow corr rw lin.withheld_fits) lin.month_fits
   have hg' := hg
   unfold Journal.Ghost.close at hg'
   obtain ⟨⟨r0, st'⟩, hcl, hh⟩ := bind_returned hg'
@@ -537,7 +566,8 @@ def Case.For {s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S}
     (c : Case I Rl pool AI C s h x) (a : Action J (Fin N) Sec Election) : Prop :=
   c.In I Rl pool AI C person R plans identical assess a ∧
     Closes I Rl pool AI C s x fun s4 => Passes Rl pool C plans identical assess s4 x h a fun s5 =>
-      TieMonth.CloseIn AI C s5 x.m x.closing x.month
+      TieMonth.CloseIn AI C s5 x.m x.closing x.month R
+        (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1
 
 /-- **What the specification's action must be told for the run's last month**, ending at the quote
 `price` with the elections `el`: its settlement's inputs (`Case.In`), and its life events and close told
