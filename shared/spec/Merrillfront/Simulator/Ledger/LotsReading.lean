@@ -1225,6 +1225,35 @@ theorem Agree.congr (ag : R.Agree slotOf cnt bs b) {bs' : Fin 2 → ℕ → Rust
     rw [hl s i h1, hr s i h1, hbr]
     exact ag.recs j s i m h1
 
+/-- **The shards agree with books that keep what they read**: the taxable account's blocks, the
+wrappers, the pooling and the records under every key that is not another account's lot. -/
+theorem Agree.frame (ag : R.Agree slotOf cnt bs b) {b' : Books J P (Fin N) Sec W}
+    (hbl : b'.holdings.lots R.taxable = b.holdings.lots R.taxable)
+    (hbw : b'.holdings.wrapper = b.holdings.wrapper) (hbp : b'.pools = b.pools)
+    (hbr : ∀ (c : J) (m : P) (k : Key (Fin N) Sec), (∀ a n, k = .lot a n → a = R.taxable) →
+      (b'.records c m).get k = (b.records c m).get k) : R.Agree slotOf cnt bs b' where
+  us_lot := by rw [hbp, hbw]; exact ag.us_lot
+  ca_pool := by rw [hbp, hbw]; exact ag.ca_pool
+  slot_inj := ag.slot_inj
+  shape := ag.shape
+  sec8 := ag.sec8
+  owned := ag.owned
+  slot_lt := by
+    intro s i a n h1 l1
+    rw [hbl]
+    exact ag.slot_lt s i a n h1 l1
+  blocks := by
+    intro s i a n h1 l1
+    rw [hbl]
+    exact ag.blocks s i a n h1 l1
+  recs := by
+    intro j s i m h1 k hk
+    rw [ag.recs j s i m h1 k hk, hbr]
+    intro a n e
+    cases k with
+    | lot a' n' => simp only [Reading.key, Key.lot.injEq] at e; exact e.1.symm
+    | pool p => simp [Reading.key] at e
+
 theorem pass_none_gen {J P A S W : Type} [DecidableEq J] [DecidableEq P] [DecidableEq A] [DecidableEq S]
     [Fintype A] (b : Books J P A S W) (a : A) (slot : ℕ) (d : P) (o : Ownership P)
     (v : J → Option Valued) (none : ∀ held, (b.holdings.lots a)[slot]? ≠ some (some held)) :

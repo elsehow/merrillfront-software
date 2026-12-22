@@ -68,6 +68,16 @@ structure Spec (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) (L
   Rep : L → Books J P (Fin N) Sec W → Prop
   rep_cash : ∀ lots b c, Rep lots (withCash b c) ↔ Rep lots b
   taxable : Fin N
+  /-- The lots read the books only through the taxable account's blocks and holding, the wrappers,
+  the pooling and the records under keys that are not another account's lot: books that keep those
+  are read as before, whatever the other accounts hold. -/
+  rep_frame : ∀ lots (b b' : Books J P (Fin N) Sec W), Rep lots b →
+    b'.holdings.lots taxable = b.holdings.lots taxable →
+    b'.holdings.holding taxable = b.holdings.holding taxable →
+    b'.holdings.wrapper = b.holdings.wrapper → b'.pools = b.pools →
+    (∀ (c : J) (m : P) (k : Key (Fin N) Sec), (∀ a n, k = .lot a n → a = taxable) →
+      (b'.records c m).get k = (b.records c m).get k) →
+    Rep lots b'
   sleeve : Fin 2 → Sec
   /-- The security a sheltered account holds of each sleeve: its own stock fund and bond fund. -/
   held : Fin N → Fin 2 → Sec

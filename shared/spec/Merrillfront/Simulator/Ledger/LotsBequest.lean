@@ -74,6 +74,9 @@ def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq
     · rintro ⟨bs, sl, h1, a, o⟩; exact ⟨bs, sl, h1, (h sl bs).mp a, o⟩
     · rintro ⟨bs, sl, h1, a, o⟩; exact ⟨bs, sl, h1, (h sl bs).mpr a, o⟩
   taxable := R.taxable
+  rep_frame lots b b' hrep hl hh hw hp hr := by
+    obtain ⟨bs, sl, h1, a, o⟩ := hrep
+    exact ⟨bs, sl, h1, a.frame hl hw hp hr, fun s => by rw [hh]; exact o s⟩
   sleeve := fun s => R.secOf s (pool s)
   held := R.held
   InSleeve s sec := ∃ p, R.secOf s p = sec
