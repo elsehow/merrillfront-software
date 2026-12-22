@@ -427,6 +427,31 @@ theorem sell_picks_none {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M :
     apply alloc.vec.Vec.ext
     simp [alloc.vec.Vec.set_val_eq]
 
+/-- **`sell_picks` returns when the sale is met and its cash fits**: the lots meet the list, paying
+`paid`, and the taxable account's cash with it fits `u64`. -/
+theorem sell_picks_returns (I : books.postings.Lots L) (accounts : alloc.vec.Vec books.postings.Account)
+    (taxable : Usize) (lots : L) (s : Usize) (picks : Slice books.lots.Pick) (q paid : U64) (lots' : L)
+    (ha : taxable.val < accounts.val.length)
+    (met : I.sell_listed lots s picks q = Result.ok (some paid, lots'))
+    (fits : cashAt accounts.val taxable.val + paid.val ≤ top) :
+    books.ledger.sell_picks I accounts taxable lots s picks q ⦃ p => p.1 = .Ok paid ⦄ := by
+  unfold books.ledger.sell_picks
+  rw [met]
+  simp only [bind_ok, alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_mut_slice_index]
+  step with alloc.vec.Vec.index_usize_spec accounts taxable ha as ⟨a1, ha1⟩
+  have hx : accounts.val[taxable.val]? = some a1 := by
+    rw [ha1]; simp [List.getElem?_eq_getElem ha]
+  have hc : a1.cash.val + paid.val ≤ U64.max := by
+    rw [← top_eq]; simpa [cashAt, hx] using fits
+  simp only [lift, bind_ok]
+  have h := U64.checked_add_bv_spec a1.cash paid
+  cases eq : a1.cash.checked_add paid with
+  | none => rw [eq] at h; simp at h; omega
+  | some v =>
+    apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec accounts taxable ha)
+    rintro ⟨a2, back⟩ -
+    exact (WP.spec_ok _).mpr rfl
+
 /-! ## 5. The purchase of whole units -/
 
 /-- `buy_whole`, for every outcome it returns. The lots keep the invariant, the other sleeve holds

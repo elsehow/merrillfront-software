@@ -55,6 +55,26 @@ structure LotSold (index : books.lots.Index) (shards : Slice books.Books) (bs : 
   /-- Each country's costs name the same people in the same order. -/
   samePeople : ∀ c ∈ sale.receipt.costs.val, (parts c).map (·.1) = (parts sale.receipt.proceeds).map (·.1)
 
+/-- **What a ticket kept holds**: its lot, and the units the records read for it are the lot's. -/
+theorem SaleBooks.volume {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
+    (inv : LotsInv index shards bs) {records : Slice books.Books}
+    {kept : List (books.lots.Ticket books.lots.Scheduling)} {bm : ℕ → RustSpecBooks 2 W}
+    {sold : List Sold} (st : SaleBooks index shards bs records kept bm sold)
+    {t : books.lots.Ticket books.lots.Scheduling} (found : t ∈ kept) :
+    ∃ blk, ((bm (t.pool.val / 8)).holdings.lots (Acct.of t.holding))[t.slot.val]? = some (some blk) ∧
+      indexedVolume records t = blk.shares := by
+  obtain ⟨inside, small, -⟩ := st.routed inv (st.sub.subset found)
+  obtain ⟨blk, here, -⟩ := st.live t found
+  have bound : t.pool.val / 8 < records.val.length := inside
+  have got : records.val[t.pool.val / 8]? = some (records.val[t.pool.val / 8]'bound) :=
+    List.getElem?_eq_getElem bound
+  have shard : ShardOk (records.val[t.pool.val / 8]'bound) (bm (t.pool.val / 8)) := st.walk.1 _ _ got
+  have account : t.holding.val < (records.val[t.pool.val / 8]'bound).accounts.length := by
+    rw [shard.opened]
+    exact small
+  refine ⟨blk, here, (indexed_volume_at got shard.represents account).trans ?_⟩
+  simp [List.getD_eq_getElem?_getD, here]
+
 /-- **The sale of one lot.** With the books as `SaleBooks` says and `t` a ticket kept, the sale of
 its lot returns. The lot holds some units. If none is to be taken, nothing changes; otherwise the
 sale is as `LotSold` says, paid as the part of the order `o` after `before` units, less the part of its charge. -/

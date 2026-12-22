@@ -131,6 +131,10 @@ structure SaleBooks (index : books.lots.Index) (shards : Slice books.Books) (bs 
   total : sleeveTotal bm shards.length + (sold.map (·.shares)).sum = sleeveTotal bs shards.length
   /-- Every holding of every shard is titled as it was. -/
   titles : ∀ i, (bm i).holdings.holding = (bs i).holdings.holding
+  /-- A ticket kept that no lot sold names holds its lot as it was. -/
+  fresh : ∀ t ∈ kept, t ∉ sold.map (·.ticket) →
+    ((bm (t.pool.val / 8)).holdings.lots (Acct.of t.holding))[t.slot.val]? =
+      ((bs (t.pool.val / 8)).holdings.lots (Acct.of t.holding))[t.slot.val]?
 
 /-- Before any lot is sold: every ticket is kept. -/
 theorem SaleBooks.start {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
@@ -147,6 +151,7 @@ theorem SaleBooks.start {index : books.lots.Index} {shards : Slice books.Books} 
   shrink := fun _ _ => ⟨le_rfl, le_rfl⟩
   total := by simp
   titles := fun _ => rfl
+  fresh := fun _ _ _ => rfl
 
 /-- No ticket is in the index's list twice. -/
 theorem tickets_nodup {index : books.lots.Index} {shards : Slice books.Books}
@@ -358,7 +363,7 @@ theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {
     fun all => ?_, fun fewer => ?_⟩
   · -- sold whole: the ticket is dropped and its slot is empty
     refine ⟨walk, len, (dropTicket_sublist kept t).trans st.sub, fun u mem => ?_, fun u mem out => ?_,
-      old, slots, shrink, total, titles⟩
+      old, slots, shrink, total, titles, fun u mem out => ?_⟩
     · obtain ⟨mem', other⟩ := mem_dropTicket.mp mem
       rw [untouched u (st.sub.subset mem') other]
       exact st.live u mem'
@@ -366,9 +371,13 @@ theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {
       · rw [same, Function.update_self, slot_after, whole all]
       · rw [untouched u mem same]
         exact st.gone u mem fun mem' => out (mem_dropTicket.mpr ⟨mem', same⟩)
+    · obtain ⟨mem', other⟩ := mem_dropTicket.mp mem
+      rw [untouched u (st.sub.subset mem') other]
+      exact st.fresh u mem' fun was => out (by rw [List.map_append]; exact List.mem_append_left _ was)
   · -- sold in part: the ticket stays, its lot left with fewer shares
     obtain ⟨rest, left, same⟩ := part fewer
-    refine ⟨walk, len, st.sub, fun u mem => ?_, fun u mem out => ?_, old, slots, shrink, total, titles⟩
+    refine ⟨walk, len, st.sub, fun u mem => ?_, fun u mem out => ?_, old, slots, shrink, total, titles,
+      fun u mem out => ?_⟩
     · by_cases here : u = t
       · rw [here, Function.update_self, slot_after, left]
         exact ⟨rest, rfl, same.trans sec⟩
@@ -376,6 +385,9 @@ theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {
         exact st.live u mem
     · rw [untouched u mem fun same => out (same ▸ found)]
       exact st.gone u mem out
+    · have other : u ≠ t := fun e => out (by simp [e])
+      rw [untouched u (st.sub.subset mem) other]
+      exact st.fresh u mem fun was => out (by rw [List.map_append]; exact List.mem_append_left _ was)
 
 /-- A ticket's shard is there, its holding is one of the sleeve's three, and its pool is cached. -/
 theorem SaleBooks.routed {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
