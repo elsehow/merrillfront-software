@@ -30,11 +30,19 @@ sleeve opened by `lots::open` (section 1), and a shell whose conversions are con
   close (`TieMonth.CloseIn`: the ledger closes in December and the assessor's taxes fit the close,
   `zero_assesses`); the run from it, January on, ties (`dec_tied`), and December is fed to that tie from
   its statement alone (`dec_ran`).
+* Section 7: **a February that assesses the year before** (`feb_for`), from a state built to stand for the
+  household with 2028 closed (`feb_inv`), a balance of Canadian tax left to pay: the assessment is the
+  close's tax indexed (`feb_indexed`, `IndexedLaw.TodaysLawIndexed`), and the month is fed to
+  `TieAny.month`, to a state that stands for the household with 2028 assessed (`feb_ran`).
 
 What the examples do not show, each a choice made to keep them small:
 * the readings read nothing (`zeroReadings`): the ledger's pay, leave, benefit, withholding and payout
   figures stay at nothing, whatever is paid; so nothing is withheld from the pay;
-* the tax engine assesses nothing, and so does the ledger's assessor;
+* the tax engine assesses nothing, and so does the ledger's assessor, but for 2028 in February
+  (`febAssess`): Canada's tax of 300 dollars, given, not derived from the household's records of 2028,
+  which are empty;
+* February starts from a built state (`febState`), not one a run reached: no worked run yet chains
+  December, January and February from an opening, the examples' shell keeping one calendar month;
 * the taxable account holds no shares, and the growth pays no interest and no payout;
 * the order trades only in the TFSA, with no fee and no charge (a sheltered trade is charged nothing,
   `ShelterGiven.free`), so its taxable sales, purchases and fee are none.
@@ -1784,3 +1792,236 @@ theorem dec_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting �
   have none : sells = [] := named
   subst none
   exact R decAction rfl (dec_for I)
+
+/-! ## 7. A February that assesses the year before
+
+February 2029, from a state built to stand for the household with 2028 closed: the ledger's close of 2028
+left Canada 300 dollars of tax to pay, nothing withheld, and the tax engine assesses 2028 so. The pay and
+spending as in May, no order, no life event. The month is fed to `TieAny.month` from that state, not
+reached from an opening. -/
+
+/-- February 2029. -/
+def feb : Month := (Date.mk 2029 2 1).toMonth
+
+/-- Ada's pay in February. -/
+def febPay : Pay Country Person (Fin 2) Item :=
+  { person := .ada, date := Date.mk 2029 2 1, account := 0, amount := 1_000_00, item := .wages false false }
+
+/-- What comes from outside in February. -/
+def febOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
+  { quote := fun _ _ => 0, events := [], pays := [febPay] }
+
+/-- What the household does in February: 400 dollars of flexible spending from the taxable account. -/
+def febAction : Action Country (Fin 2) ℕ Unit :=
+  { date := Date.mk 2029 2 15, flexible := 400_00, funding := ⟨[0], by simp⟩, refundTo := 0, feeFrom := 0,
+    elections := () }
+
+/-- **The tax engine in this example**: of 2028 it assesses Canada's tax at 300 dollars, nothing due to
+the US and no base for the next year's instalments; of any other year, nothing. -/
+def febAssess : Assess Country Person (Fin 2) ℕ Wrapper Status Item Unit Unit Rates :=
+  fun y _ _ _ => ⟨fun j => if y = feb.taxYear.before ∧ j = .canada then ⟨300_00, 0, 0⟩ else ⟨0, 0, 0⟩, ()⟩
+
+/-- The close of 2028 the ledger carries into February 2029: Canada's tax left to pay, 300 dollars, nothing
+withheld, nothing to base the next year's instalments on. -/
+def febClose : books.ledger.Closing :=
+  ⟨Array.make 2#usize [0#i64, 300_00#i64], Array.repeat 2#usize 0#u64, Array.repeat 2#usize 0#u64⟩
+
+/-- The ledger's tax owing at the start of February 2029: 2028 closed (`febClose`) and not yet assessed,
+nothing demanded of either year. -/
+def febOwing : books.ledger.Owing :=
+  ⟨{ base := Array.repeat 2#usize 0#u64, demanded := Array.repeat 2#usize 0#u64, closed := some febClose,
+      assessed := false, settled := Array.repeat 2#usize false }, books.ledger.EMPTY_DUES⟩
+
+/-- **The ledger's state at the start of February 2029**, built, not reached: May's opening state but for
+its tax owing, which carries 2028's close. -/
+noncomputable def febState : MState spec Unit :=
+  { g := { mayState.g with owing := febOwing }, lots := mayState.lots, inv := mayState.inv, rep := mayState.rep,
+    shell := () }
+
+/-- The shell in February. -/
+def febConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv none 2#u32 mayPa false 1#u64
+
+/-- What February is told, on the two sides. -/
+def febArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
+  { m := 0#usize, lv := (), target := (), closing := (), sp := (), market := (), month := feb,
+    law := StepExamples.law feb.taxYear, before := StepExamples.law feb.taxYear.before, o := febOut }
+
+/-- February is quiet on the ledger's side. -/
+def febCase (I : books.postings.Lots Lots.Inheriting) :
+    Case I reading pool zeroAssessor febConv febState (house 300_00 0) febArgs :=
+  .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa rfl
+
+/-- The assessor's tax for 2028 the close was made from: Canada's 300 dollars. -/
+def febTax : books.ledger.Tax := ⟨0#i64, Array.make 2#usize [0#i64, 300_00#i64], Array.repeat 2#usize 0#u64,
+    Array.repeat 2#usize 0#u64, Array.repeat 2#usize (Array.repeat 3#usize 0#u64)⟩
+
+/-- The close was made from that tax, at the price level of one (the ledger's `rate`), where indexing
+leaves an amount as it is. -/
+theorem feb_closed_from : IndexedLaw.ClosedFrom febClose febTax rate := by
+  intro k
+  fin_cases k
+  · refine ⟨0, 0, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  · refine ⟨300_00, 0, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+
+/-- **The tax owing stands for the household's tax in February**: 2028 closed, its withholding the
+household's (nothing), not yet assessed; nothing demanded or assessed of either year. -/
+theorem feb_dues : TieDues.DuesCorr zeroReadings.country feb (house 300_00 0) febOwing where
+  before := ⟨fun k => by fin_cases k <;> decide +kernel, fun k => by fin_cases k <;> decide +kernel,
+    fun k => by fin_cases k <;> decide +kernel, fun h => absurd h (by decide +kernel)⟩
+  this := ⟨fun k => by fin_cases k <;> decide +kernel, fun k => by fin_cases k <;> decide +kernel,
+    fun k => by fin_cases k <;> decide +kernel, fun h => absurd h (by decide +kernel)⟩
+  settled k := by fin_cases k <;> decide +kernel
+  unsettled k := by fin_cases k <;> decide +kernel
+  assessable _ := by decide +kernel
+  closed_withheld k cl h := by
+    have e : cl = febClose := (Option.some.inj h).symm
+    subst e
+    fin_cases k <;> decide +kernel
+  closed_left _ _ _ _ h := by simp [house] at h
+  closed_from cl h := by
+    have e : cl = febClose := (Option.some.inj h).symm
+    subst e
+    exact ⟨febTax, rate, feb_closed_from⟩
+  this_open := by decide +kernel
+  later _ _ _ := by simp [house, TaxDue.onAccount]
+
+/-- **The built state stands for the household at the start of February** (`Inv`): the opening's cash and
+lots, the tax owing as `feb_dues` says. -/
+theorem feb_inv : Inv reading pool person zeroReadings identical feb febState (house 300_00 0) := by
+  obtain ⟨⟨⟨cc, fc, pc, -⟩, lc⟩, cov⟩ := TieOpen.opening_corrAll reading pool feb.taxYear mayState (house 300_00 0)
+    (lotsAt 0#u64) units [] title [tfsaLot] (opening_cash _ _ _ _ _) (opening_lots _ _ _ _) person zeroReadings
+  exact ⟨⟨⟨cc, fc, pc, rfl⟩, lc⟩, feb_dues, cov.clear identical, by simp [TieDues.Dated, house]⟩
+
+/-- Nothing falls due in February: no instalment's day is in it, and 2028's balance falls due later, in April. -/
+theorem feb_fresh : freshDues febAssess feb (StepExamples.law feb.taxYear) (StepExamples.law feb.taxYear.before)
+    (house 300_00 0) febAction febOut = [] := by
+  decide +kernel
+
+/-- **The pay and the payment in February correspond.** -/
+theorem feb_income (I : books.postings.Lots Lots.Inheriting) :
+    IncomeIn I Lots.inheritingBI zeroAssessor febConv { febState with shell := () } 0#usize () () person
+      feb.taxYear zeroReadings (house 300_00 0)
+      (freshDues febAssess feb (StepExamples.law feb.taxYear) (StepExamples.law feb.taxYear.before)
+        (house 300_00 0) febAction febOut)
+      febOut.pays [] StepExamples.plans febAction.funding febAction.refundTo ((house 300_00 0).plan.essentials feb)
+      febAction.flexible 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa := by
+  rw [feb_fresh]
+  refine
+    { wages := rfl
+      income := fun _ _ => rfl
+      args := fun _ _ _ _ => rfl
+      taxable := rfl
+      pre := ?_
+      refund_into := rfl
+      ordered := ?_
+      asked := ?_
+      source := ?_
+      income_nonneg := by decide
+      received := ?_
+      cash_fits := ?_
+      covered_fits := ?_
+      listed := ?_
+      plans_pretax := ?_
+      no_drawn := fun _ _ _ _ => rfl
+      owner0 := noOwner _ _ _
+      owner1 := noOwner _ _ _
+      withheld := ?_
+      fits := noFits _ _ _
+      quiet := fun _ _ => received_zero _ _ _ }
+  · simp [PayCash.PayCashPre, febState, mayState, state, ghost, mayPa]
+  · decide
+  · decide
+  · decide
+  · intro j; fin_cases j <;> decide
+  · simp [PayCash.cashIn, PayCash.payOrder, febState, mayState, state, ghost, mayPa, cashAt, account, top]
+  · intro _; simp [cashAt, febState, mayState, state, ghost, mayPa, account, house, febAction, top]
+  · decide
+  · decide
+  · intro k
+    fin_cases k <;> simp [withheld_zero, Year.credit, Figures.wv, noFacts, Figures.rowsOf, part_zero, sumV, top]
+
+/-- **The year's assessment is the close's tax, indexed**: of any assessor's tax the close of 2028 was made
+from, at any level, Canada's tax is 300 dollars and the US's nothing, as `febAssess` assesses. -/
+theorem feb_indexed (tax : books.ledger.Tax) (level : ℕ) (hc : IndexedLaw.ClosedFrom febClose tax level) :
+    IndexedLaw.TodaysLawIndexed zeroReadings.country
+      (febAssess feb.taxYear.before (StepExamples.law feb.taxYear.before) (house 300_00 0) ()).tax tax level := by
+  intro k
+  obtain ⟨due, base, hd, hb, hl, hn⟩ := hc k
+  unfold IndexedLaw.indexedAssessment
+  rw [hd, hb]
+  simp only
+  have w : ∀ k : Fin 2, ((febClose.withheld.val[k.val]!).val : ℕ) = 0 := by decide +kernel
+  rw [w, Year.dueP, clampV] at hl
+  have n0 : base.toNat = 0 := by rw [← hn]; fin_cases k <;> decide +kernel
+  rw [n0]
+  fin_cases k
+  · have l0 : ((febClose.left.val[0]!).val : ℤ) = 0 := by decide +kernel
+    have : due = 0 := by rw [l0] at hl; simp [lo, hi] at hl; omega
+    subst this
+    rfl
+  · have l1 : ((febClose.left.val[1]!).val : ℤ) = 300_00 := by decide +kernel
+    have : due = 300_00 := by rw [l1] at hl; simp [lo, hi] at hl; omega
+    subst this
+    rfl
+
+/-- **A quiet February that assesses the year before is told as `Case.For` asks.** -/
+theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
+    (febCase I).For I reading pool zeroAssessor febConv person zeroReadings StepExamples.plans identical
+      febAssess febAction := by
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, rfl, ?_⟩⟩
+  · show MonthIn I Lots.inheritingBI zeroAssessor febConv { febState with shell := () } 0#usize () () ()
+      person feb.taxYear zeroReadings StepExamples.plans febAssess feb (StepExamples.law feb.taxYear)
+      (StepExamples.law feb.taxYear.before) (house 300_00 0) febAction febOut 0#u64 0#u64 0#u64 0#u64 noFacts
+      noFacts fx mayPa
+    refine
+      { no_events := rfl
+        year_two := by decide
+        calendar := fun _ _ _ _ => rfl
+        countries := by decide
+        paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
+        replacing := fun k => (law_paying _ (by decide) k).2
+        read_withheld := ?_
+        pays_year := ?_
+        payouts_year := by simp [febOut]
+        dues_fit := by rw [feb_fresh]; decide
+        bill_fits := by rw [feb_fresh]; decide
+        on_account_fit := fun k => by rw [feb_fresh]; simp [house, TaxDue.onAccount]
+        indexed := fun _ cl tax level h hc => by
+          have e : cl = febClose := (Option.some.inj h).symm
+          subst e
+          exact feb_indexed tax level hc
+        left_fits := fun _ k => by fin_cases k <;> decide +kernel
+        no_sells := rfl
+        no_buys := rfl
+        no_transfers := rfl
+        no_fee := rfl
+        no_contributions := rfl
+        no_withdrawals := rfl
+        ordered := rfl
+        pays_early := ?_
+        payouts_late := by simp [febOut]
+        income := feb_income I
+        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ _ s3 _ _ }
+    · intro k; simp [withheld_zero, house, febOut, febPay, Pay.withholdings, Withheld.toward]
+    · simp [febOut, febPay]; decide
+    · intro p hp
+      simp only [febOut, List.mem_singleton] at hp
+      subst hp
+      decide
+  · beta_reduce
+    exact ⟨by simp only [febConv, conv]; decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
+      fun h => absurd h (by decide)⟩
+
+/-- **February, from a state that stands for the household with 2028 closed**: a month the ledger runs, to
+a state that stands for the household after it, 2028 assessed. -/
+theorem feb_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
+    (hj : Execute.ListedJournal I U spec) :
+    ∃ s', Ran I reading pool zeroAssessor febConv febState febArgs s' ∧
+      Inv reading pool person zeroReadings identical (feb + 1) s'
+        (Merrillfront.step StepExamples.plans identical febAssess feb (StepExamples.law feb.taxYear)
+          (StepExamples.law feb.taxYear.before) (house 300_00 0) febAction febOut).1 := by
+  obtain ⟨sells, named, R⟩ := TieAny.month I reading pool zeroAssessor febConv person zeroReadings
+    StepExamples.plans identical febAssess hj febState (house 300_00 0) febArgs feb_inv (febCase I)
+  have none : sells = [] := named
+  subst none
+  exact R febAction rfl (feb_for I)

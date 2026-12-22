@@ -53,6 +53,13 @@ owes nothing at the end for the year before it opened). Its life events are none
 (`Passes`); a month with another life event, or two, is not yet told, so `month`, `last` and `Tied` say
 nothing of it.
 
+**The worked months** (`TieExamples`) show these hypotheses satisfied: a quiet May, a July that trades
+and a December that closes the year, each from an opening (`may_ran`, `july_ran`, `dec_ran`), and a
+February that assesses the year before, with a balance left to pay, from a state built to satisfy `Inv`
+(`feb_ran`, through `month`). No worked run yet chains December, January and February from an opening:
+that example is still owed; it is not a gap in the theorem, which reaches February from any state
+satisfying `Inv`.
+
 **What a month takes of the household's cash order.** Any month takes only that the action's funding
 order is the ledger's payment order and lists the taxable account (`IncomeIn.listed`,
 `IncomeIn.ordered`), so a cash order of mixed kinds (the taxable account, a plan, a TFSA-like account,
