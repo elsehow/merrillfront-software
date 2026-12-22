@@ -82,7 +82,6 @@ theorem apr_opens : books.ledger.opening_owing 4#u32 aprPos = Result.ok (core.re
 /-- **The April opening** (`TieDues.OpeningIn`). -/
 theorem aprIn : TieDues.OpeningIn zeroReadings.country april houseApr aprPos aprOwing where
   built := ⟨4#u32, by decide, apr_opens⟩
-  tax_fits k := by rcases TieDues.fin2 k with rfl | rfl <;> simp [aprPos]
   assessed_before k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
   base_before k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
   this_unassessed k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
@@ -132,7 +131,6 @@ theorem feb_opens : books.ledger.opening_owing 2#u32 febPos = Result.ok (core.re
 /-- **The February opening** (`TieDues.OpeningIn`). -/
 theorem febIn : TieDues.OpeningIn zeroReadings.country february houseFeb febPos febOwing where
   built := ⟨2#u32, by decide, feb_opens⟩
-  tax_fits k := by rcases TieDues.fin2 k with rfl | rfl <;> simp [febPos]
   assessed_before k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
   base_before k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
   this_unassessed k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
@@ -179,7 +177,6 @@ theorem jan_opening_dues : ∃ o, books.ledger.opening_owing 1#u32 janPos = Resu
   refine ⟨o, hb, TieDues.opening zeroReadings.country (p := janPos) ?_⟩
   exact {
     built := ⟨1#u32, by decide, hb⟩
-    tax_fits := fun k => by rcases TieDues.fin2 k with rfl | rfl <;> simp [janPos]
     assessed_before := fun k => by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
     base_before := fun k => by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
     this_unassessed := fun k => by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel

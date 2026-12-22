@@ -519,7 +519,6 @@ theorem opening_tax (cash rrsp : ℕ) (now : Month) (after : 5 ≤ TieDues.calen
     (year : now.taxYear.year = 2028) :
     TieDues.OpeningIn zeroReadings.country now (house cash rrsp) zeroPos zeroOwing where
   built := zero_opens _ after (by unfold TieDues.calendar; omega)
-  tax_fits k := by rcases TieDues.fin2 k with rfl | rfl <;> simp [zeroPos]
   assessed_before k := by
     simp only [show 3 ≤ TieDues.calendar now by omega, ↓reduceIte]
     rcases TieDues.fin2 k with rfl | rfl <;> simp [house, zeroPos, TaxYear.before, year]

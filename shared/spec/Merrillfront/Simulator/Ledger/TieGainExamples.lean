@@ -255,7 +255,6 @@ theorem gain_tax (cash roth : ℕ) (now : Month) (after : 5 ≤ TieDues.calendar
     (year : now.taxYear.year = 2027) :
     TieDues.OpeningIn zeroReadings.country now (houseG cash roth) zeroPos zeroOwing where
   built := zero_opens _ after (by unfold TieDues.calendar; omega)
-  tax_fits k := by rcases TieDues.fin2 k with rfl | rfl <;> simp [zeroPos]
   assessed_before k := by
     simp only [show 3 ≤ TieDues.calendar now by omega, ↓reduceIte]
     rcases TieDues.fin2 k with rfl | rfl <;> simp [houseG, zeroPos, TaxYear.before, year]
