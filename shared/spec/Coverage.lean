@@ -38,6 +38,7 @@ import Merrillfront.Simulator.Ledger.Execute
 import Merrillfront.Simulator.Ledger.LotsListed
 import Merrillfront.Simulator.Ledger.TieAny
 import Merrillfront.Simulator.Ledger.DuesFall
+import Merrillfront.Simulator.Ledger.TieFallDue
 
 /-!
 # Rust operations with a direct proof
@@ -236,6 +237,8 @@ run_cmd do
   covers ``books.ledger.instalments ``Merrillfront.Simulator.Ledger.DuesFall.instalments_val
   covers ``books.ledger.fall_due_loop ``Merrillfront.Simulator.Ledger.DuesFall.fall_due_loop_val
   covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.DuesFall.fall_due_val
+  -- The month's dues are the law's, country by country, from a tax owing that stands for the household's.
+  covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.TieFallDue.fall_due_dues
   -- Ledger review plan: the sweep and the filling of the shift, account by account.
   covers ``books.postings.review_plan ``Merrillfront.Simulator.Ledger.review_plan_spec
   covers ``books.postings.review_plan_loop1 ``Merrillfront.Simulator.Ledger.review_plan_loop1_spec
