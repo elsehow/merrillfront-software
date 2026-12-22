@@ -265,17 +265,25 @@ theorem worthV_value {u q w : ℕ} (h : worthV u q = some w) : w = Share.value u
 
 omit [DecidableEq J] in
 /-- **The basket's purchase of a sleeve runs as the ledger's**: at the sleeve's quote, each country
-counting the cost as the lots count it, the specification's entry for the purchase is the ledger's. -/
+counting the purchase's cost as the lots count it, the specification's entry for the purchase is the
+ledger's. -/
 theorem buyOf_ops (M : Spec J P Sec W N L) (order : books.ledger.Order) (ex : books.ledger.Executed)
     (quote : Array U64 2#usize) (s : Fin 2) (price : Sec → ℕ) (exch : J → ℕ → ℕ) (date : Date)
     (cnt : ℕ → J → ℕ)
     (cost : costV order.buys.val[s.val]!.val (quoteAt quote s.val) order.charges.val[s.val]!.val =
       some ex.bought.val[s.val]!.val)
-    (q : price (M.sleeve s) = quoteAt quote s.val) (c : ∀ j x, exch j x = cnt x j) :
+    (q : price (M.sleeve s) = quoteAt quote s.val)
+    (c : ∀ bu ∈ buyOf M order s, ∀ j, exch j (Share.value bu.shares (price bu.security) + bu.charge) =
+      cnt (Share.value bu.shares (price bu.security) + bu.charge) j) :
     (buyOf M order s).map (fun bu => Books.Op.acquire bu.account bu.security date bu.shares
       (Share.value bu.shares (price bu.security) + bu.charge)
       (fun j => exch j (Share.value bu.shares (price bu.security) + bu.charge))) =
     acquireOps M s date order.buys.val[s.val]!.val ex.bought.val[s.val]!.val (cnt ex.bought.val[s.val]!.val) := by
+  have c1 : ¬ order.buys.val[s.val]!.val = 0 → _ := fun hz =>
+    c ⟨M.taxable, M.sleeve s, order.buys.val[s.val]!.val, order.charges.val[s.val]!.val⟩ (by
+      unfold buyOf
+      rw [ite_eq_right_of_eq_false _ _ (eq_false hz)]
+      exact List.mem_singleton_self _)
   unfold buyOf acquireOps
   split_ifs with hz
   · rfl
@@ -283,10 +291,12 @@ theorem buyOf_ops (M : Spec J P Sec W N L) (order : books.ledger.Order) (ex : bo
     obtain ⟨w, hw, hx⟩ := cost
     have hv : Share.value order.buys.val[s.val]!.val (price (M.sleeve s)) + order.charges.val[s.val]!.val =
         ex.bought.val[s.val]!.val := by rw [q, ← worthV_value hw, hx]
+    have c2 := c1 hz
+    simp only [hv] at c2
     simp only [List.map_cons, List.map_nil, hv]
     congr 2
     funext j
-    exact c j _
+    exact c2 j
 
 /-! ## 4. The order against the basket -/
 
@@ -303,7 +313,9 @@ for the ledger's order `order` at `quote` on the lots `lots`, on the date `date`
   bearing the order's charge on its sleeve.
 * `quoted`: each of a sleeve's securities, and the security a sleeve buys, is priced at the sleeve's
   quote.
-* `counted`: each country counts the cents as the lots count them.
+* `counted`: each country counts the cost of each of the order's purchases as the lots count it (for
+  the real lots, `TieAny.counted_of_rate` gives this of an exchange at the lots' rate, when each cost
+  converts).
 * `priced`: each sleeve's picks are priced as `Spec.Priced` says, with the basket's charges. -/
 structure OrderIn {year : TaxYear} (M : Spec J P Sec W N L) (lots : L) (quote : Array U64 2#usize)
     (order : books.ledger.Order) (h : Household J P (Fin N) Sec W Status Item Carry)
@@ -320,7 +332,9 @@ structure OrderIn {year : TaxYear} (M : Spec J P Sec W N L) (lots : L) (quote : 
   fee : a.fee = order.fee.val
   buys : a.buys = extra ++ (buyOf M order 1 ++ buyOf M order 0)
   quoted : ∀ (s : Fin 2) sec, (M.InSleeve s sec ∨ sec = M.sleeve s) → prices date sec = quoteAt quote s.val
-  counted : ∀ j x, exchange date j x = M.counted lots x j
+  counted : ∀ (s : Fin 2), ∀ bu ∈ buyOf M order s, ∀ j,
+    exchange date j (Share.value bu.shares (prices date bu.security) + bu.charge) =
+      M.counted lots (Share.value bu.shares (prices date bu.security) + bu.charge) j
   priced : ∀ s : Fin 2, M.Priced lots s.val (alloc.vec.Vec.deref order.sales.val[s.val]!) (quoteAt quote s.val)
     (a.charges M.taxable)
 

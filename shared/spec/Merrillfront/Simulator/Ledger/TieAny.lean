@@ -61,6 +61,25 @@ basket's fee from the taxable account (`TieExecute.OrderIn.fee_from`), as the le
 specification refuses a fee that account's cash does not cover, the ledger an order whose taxable cash
 after its sales does not cover it, and the tie of the cash makes the two one condition.
 
+**What a month takes of its income.** Any month takes that one of the month's pays is deposited into
+the taxable account (`IncomeIn.source`: the taxable account is among the accounts the pays deposit
+into). This is of the specification's input, the month's pays, not of the shell, so nothing the shell
+does discharges it. A pay of nothing into the taxable account meets it (its deposit of nothing makes
+the account a source), but a month whose pays are none does not, so a month with no income at all, late
+in life, is reached only if its input lists such a pay. To reach a month with no pays the proof needs
+`IncomeIn.source` to give way, when the ledger's income is nothing, to the taxable account holding
+nothing above what it held before (`Household.fundAbove_single` and `Household.spendFrom_greedy` from that):
+the tax is then paid and the spending made by the funding order alone on both sides. A refund deposited
+in such a month is spent first from the taxable account by the ledger and by the funding order by the
+specification (it is no source), so the two agree there only when the funding order lists the taxable
+account first.
+
+**What a trading month takes of the exchange.** The specification counts the cost of each of the
+order's taxable purchases as the lots count it (`TieExecute.OrderIn.counted`). For the real lots
+`counted_of_rate` gives this of an exchange at the lots' rate, one for one outside Canada and in Canada
+the scale of a rate over the lots' `fx`, when each cost converts (`convertV` fits): a fit bound on the
+costs. A cost too large to convert is out of range; the lots would count it as nothing in Canada.
+
 No month moves cash between accounts (`no_transfers` of `SettleIn`, `TieTradeMonth.DrawingIn` and
 `TieExecute.OrderIn`: the action's `transfers` are none). The ledger has no transfer between accounts, so
 this leaves out nothing the ledger does; a withdrawal from a plan into the taxable account is one of the
@@ -457,6 +476,30 @@ structure Args (J P Sec W Status : Type) (Rates : J → Type) (N : ℕ) (Item Le
   law : Laws J P W Status Rates month.taxYear
   before : Laws J P W Status Rates month.taxYear.before
   o : Outside J P (Fin N) Sec W Status Rates Item
+
+/-- **The specification counts a cost as the real lots count it** when its exchange on the day is the
+lots' rate (one for one outside Canada; in Canada the scale of a rate over the lots' `fx`) and the cost
+converts (`convertV` fits). A cost too large to convert the lots count as nothing in Canada; the fit
+bound leaves it out of range. -/
+theorem counted_of_rate [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : Lots.Reading J P Sec N)
+    (pool : Fin 2 → ℕ) (o : Outside J P (Fin N) Sec W Status Rates Item) (day : Date) (lots : Lots.Inheriting)
+    (one : ∀ j, j ≠ Rl.canada → (o.exchange day j).num = (o.exchange day j).den)
+    (ca_num : (o.exchange day Rl.canada).num = rate) (ca_den : (o.exchange day Rl.canada).den = lots.fx.val)
+    (x : ℕ) (fits : (convertV x lots.fx.val).isSome) (j : J) :
+    o.counted day j x = (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).counted lots x j := by
+  simp only [Outside.counted, Lots.inheritingSpec]
+  unfold Lots.Reading.proceeds Quote.count
+  by_cases hj : j = Rl.canada
+  · subst hj
+    simp only [↓reduceIte, ca_num, ca_den, Fin.one_eq_zero_iff]
+    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp fits
+    rw [hv, Option.getD_some]
+    unfold convertV ratioV at hv
+    split_ifs at hv
+    exact (Option.some.inj hv)
+  · simp only [hj, ↓reduceIte]
+    rw [one j hj]
+    exact nearest_mul x _ (o.exchange day j).den_pos
 
 section Month
 

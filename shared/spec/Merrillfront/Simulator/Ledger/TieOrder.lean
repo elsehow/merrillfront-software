@@ -630,9 +630,9 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
       some (b5, kB + (k4 + k5)) := by
     rw [hin.buys, List.map_append, List.map_append,
       buyOf_ops M order ex quote 1 (prices a.date) (exchange a.date) a.date (M.counted lots) (hcosts 1 (by decide))
-        (hin.quoted 1 _ (Or.inr rfl)) hin.counted,
+        (hin.quoted 1 _ (Or.inr rfl)) (hin.counted 1),
       buyOf_ops M order ex quote 0 (prices a.date) (exchange a.date) a.date (M.counted lots) (hcosts 0 (by decide))
-        (hin.quoted 0 _ (Or.inr rfl)) hin.counted]
+        (hin.quoted 0 _ (Or.inr rfl)) (hin.counted 0)]
     exact run_comp hrB (run_comp hr4 hr5)
   have taxable_buy : ∀ bu ∈ buyOf M order 1 ++ buyOf M order 0,
       bu.account = M.taxable ∧ (∃ s, bu.security = M.sleeve s) ∧ 0 < bu.shares := fun bu m => by

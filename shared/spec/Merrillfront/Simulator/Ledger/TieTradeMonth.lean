@@ -617,6 +617,38 @@ theorem orderedOf_isPlan [FinEnum J] [FinEnum P] (h : Household J P (Fin N) Sec 
   funext acc
   simp only [orderedOf, TieDrawMonth.kept, Household.isPlan, withdraw_wrapper, hb]
 
+/-- **The basket changes only the household's books and register**, made or refused. -/
+theorem basketOf_shape [FinEnum J] (h : Household J P (Fin N) Sec W Status Item Carry) {year : TaxYear}
+    (law : Laws J P W Status Rates year) (identical : J → Sec → Sec → Bool) (month : Month) (plans : Plans J W)
+    (a : Action J (Fin N) Sec Election) (o : Outside J P (Fin N) Sec W Status Rates Item) :
+    ∃ b r, basketOf h law identical month plans a o = { h with books := b, register := r } := by
+  unfold basketOf
+  cases hx : h.executeBasket law identical month o.quote o.permissions plans a o.counted with
+  | none => exact ⟨h.books, h.register, rfl⟩
+  | some x =>
+    obtain ⟨hb, ops⟩ := x
+    simp only [Option.getD_some]
+    unfold Household.executeBasket Household.rebalance at hx
+    split at hx
+    · cases hx
+    simp only [Bind.bind, Option.bind_eq_some_iff, Prod.exists] at hx
+    obtain ⟨sold, sales, sale, books, changes, -, ok⟩ := hx
+    split at ok
+    · cases ok
+    simp only [Option.bind_eq_some_iff, Prod.exists] at ok
+    obtain ⟨bought, purchases, purchase, ok⟩ := ok
+    cases ok
+    unfold Household.trade at sale purchase
+    split at sale
+    · cases sale
+    split at purchase
+    · cases purchase
+    obtain ⟨⟨b1, r1, o1⟩, -, e1⟩ := Option.map_eq_some_iff.mp sale
+    obtain ⟨⟨b2, r2, o2⟩, -, e2⟩ := Option.map_eq_some_iff.mp purchase
+    cases e1
+    cases e2
+    exact ⟨_, _, rfl⟩
+
 /-- **The rest of a month whose order is carried out, of the ledger against the specification's `step`.**
 From a household `h` whose basket leaves `hb` (accepted, or refused and leaving `h`), with the books and
 the register of the household changed only, and the register clear; a state `sB` that stands for `hb`
