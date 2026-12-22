@@ -179,8 +179,8 @@ theorem step_trading_household [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
     exact ht
   simp only [Merrillfront.step]
   simp only [hassess, Bool.false_eq_true, ↓reduceIte, basket, e2, hws,
-    List.filter_nil, Household.contribute, e4, e5, e6, e7, List.flatMap_nil,
-    List.append_nil, List.nil_append, e8, Household.payTaxes, hevents, Household.liveAll, hmethod,
+    Household.contribute, e4, e5, e6, e7, List.flatMap_nil,
+    List.append_nil, List.nil_append, e8, hevents, Household.liveAll, hmethod,
     List.take_append_drop, Option.map_none, Option.getD_none, ← htaken, e9]
   rw [hk]
   simp only [afterGrowth, afterPayment, receive_relabel, payTaxesFrom_relabel, spendFrom_relabel,
@@ -241,7 +241,7 @@ theorem step_trading_report [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [F
   simp only [left, spending, hk, receive_relabel, payTaxesFrom_relabel, spendFrom_relabel]
   simp only [Merrillfront.step]
   simp only [hassess, Bool.false_eq_true, ↓reduceIte, basket, e2, hws,
-    List.filter_nil, Household.contribute, e4, e5, e6, List.flatMap_nil, List.append_nil, e8,
+    Household.contribute, e4, e5, e6, List.flatMap_nil, List.append_nil, e8,
     hmethod, ← htaken]
   refine ⟨?_, ?_, ?_⟩ <;> first | rfl | trivial
 

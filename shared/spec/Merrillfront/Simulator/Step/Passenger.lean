@@ -480,16 +480,6 @@ theorem receive_cashOnly (h : Household Jurisdiction Person Account Security Wra
     · exact ⟨_, _, Or.inl rfl⟩
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-theorem payTaxes_cashOnly (order : FundingOrder Account) (quote : Date → Security → ℕ) :
-    ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
-      CashOnly h (h.payTaxes order quote dues).1
-  | [], h => CashOnly.refl h
-  | d :: rest, h => by
-    simp only [payTaxes]
-    exact ((spend_cashOnly h order d.amount.toNat .ordered).trans (depositIn_cashOnly _ order _)).trans
-      (payTaxes_cashOnly order quote rest _)
-
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 theorem payTaxesFrom_cashOnly (order : FundingOrder Account) (quote : Date → Security → ℕ) (floor : Account → ℕ)
     (sources : List Account) (once : sources.Nodup) :
     ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
@@ -522,30 +512,28 @@ def afterIncome (income : Household Jurisdiction Person Account Security Wrapper
     (due : ℕ) (method : FundingMethod)
     (pays : List (Pay Jurisdiction Person Account Item)) (payouts : List (Payout Security Item))
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (events : List (LifeEvent Person Status))
-    (identical : Jurisdiction → Security → Security → Bool) (date : Date) (dues₁ dues₂ : List (TaxDue Jurisdiction)) :
+    (identical : Jurisdiction → Security → Security → Bool) (date : Date) (dues : List (TaxDue Jurisdiction)) :
     Household Jurisdiction Person Account Security Wrapper Status Item Carry :=
-  let first := income.payTaxesFrom order quote floor sources dues₁
+  let first := income.payTaxesFrom order quote floor sources dues
   let spent := first.1.spendFrom order floor sources due method
   let received := spent.1.receive pays payouts
-  let second := received.1.payTaxes order quote dues₂
-  (second.1.liveAll law quote exchange events).1.settle law identical date |>.1
+  (received.1.liveAll law quote exchange events).1.settle law identical date |>.1
 
 theorem afterIncome_alike (income : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (order : FundingOrder Account) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (floor : Account → ℕ) (sources : List Account)
     (once : sources.Nodup) (due : ℕ) (method : FundingMethod)
     (pays : List (Pay Jurisdiction Person Account Item)) (payouts : List (Payout Security Item))
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (events : List (LifeEvent Person Status))
-    (identical : Jurisdiction → Security → Security → Bool) (date : Date) (a₁ a₂ b₁ b₂ : List (TaxDue Jurisdiction)) :
-    ∃ c, Alike c (afterIncome income order quote exchange floor sources due method pays payouts law events identical date a₁ b₁)
-      (afterIncome income order quote exchange floor sources due method pays payouts law events identical date a₂ b₂) := by
+    (identical : Jurisdiction → Security → Security → Bool) (date : Date) (a₁ a₂ : List (TaxDue Jurisdiction)) :
+    ∃ c, Alike c (afterIncome income order quote exchange floor sources due method pays payouts law events identical date a₁)
+      (afterIncome income order quote exchange floor sources due method pays payouts law events identical date a₂) := by
   have start : Alike income.books.holdings.cash income income := ⟨rfl, rfl, rfl, rfl, rfl⟩
   have r₁ := alike_of_cashOnly start (payTaxesFrom_cashOnly order quote floor sources once a₁ income)
     (payTaxesFrom_cashOnly order quote floor sources once a₂ income)
   have r₂ := alike_of_cashOnly r₁ (spendFrom_cashOnly _ order floor sources once due method)
     (spendFrom_cashOnly _ order floor sources once due method)
   have r₃ := alike_of_cashOnly r₂ (receive_cashOnly _ pays payouts) (receive_cashOnly _ pays payouts)
-  have r₄ := alike_of_cashOnly r₃ (payTaxes_cashOnly order quote b₁ _) (payTaxes_cashOnly order quote b₂ _)
-  obtain ⟨-, r₅⟩ := liveAll_alike law quote exchange _ events _ _ r₄
+  obtain ⟨-, r₅⟩ := liveAll_alike law quote exchange _ events _ _ r₃
   obtain ⟨-, r₆⟩ := settle_alike law identical date _ _ _ r₅
   exact ⟨_, r₆⟩
 

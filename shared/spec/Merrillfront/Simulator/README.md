@@ -723,16 +723,15 @@ Within a month, in order:
    day, without the plans it names, as the spending is, what the accounts cannot pay reported unpaid, each withdrawal
    reported as a payment of its day. First what was carried unpaid from the
    months before (`Household.owed`), demanded again, whatever its date; then
-   the month's fresh dues (`Laws.dues`), those dated on or before the
-   spending's day before the spending and the rest after the month's later
-   income. The dues are first each country's instalments whose
+   the month's fresh dues (`Laws.dues`), all before the spending, whatever
+   their days: the forecast resolves time to the month. The dues are first each country's instalments whose
    days are in the month (`Laws.instalments`), for the year before under its
    law and for the month's year under its own, each the shares of the base
    assessed for the year before its own scheduled up to its day (nothing if
    that year was not assessed), less what was paid on account of its year
    before the month, what is still owed of the earlier instalments, which
-   counts as demanded, and, if its law counts it, what was withheld by the day
-   (`Paying.owing`); then each country's balance for the year before
+   counts as demanded, and, if its law counts it, what was withheld toward
+   the year so far, the whole month's included (`Paying.owing`); then each country's balance for the year before
    (`Laws.balances`), in the month of its due day once the year is assessed,
    or in the month of the assessment if that is later: the year's tax less
    what it refunds and what was paid on account of it, every instalment
@@ -764,7 +763,7 @@ Within a month, in order:
 | The household changes only as its parts change it. Facts change only by life events: at the month's end they are its events applied in turn to the facts at its start. No heirs change, and no account's wrapper; a month with no death leaves every holding as it was, and a death passes each as `die_spec` says. | `step_household` |
 | What is due is paid or reported unpaid, essentials first: of each kind, what was paid and what was left unpaid add up to what was due, the essentials the plan sets and the flexible spending the action sets out; and nothing flexible is paid while an essential is unpaid. | `step_paid` |
 | No loss of a year is decided after the year is assessed: by the month's start, when the assessment is made, every acquisition that could replace any of the year's losses, in any country, was made, and every period it had to be held to has ended. | `Laws.closedBy_decided`, `step_assessed_decided` |
-| Each tax payment is paid or reported unpaid, as the law schedules it: a month's tax payments are first what was carried unpaid, then each country's instalments whose days are in it, then each balance due in it, each read with what was demanded on account before it and, as its law says, withheld; those dated by the spending's day are paid before the spending, the rest after; of each, what was paid and what was left unpaid add up to what was due, and a balance refunded is deposited whole. Each country's tax for a year, and what each person carries, change only in the month that assesses the year, as the engine says. | `step_tax` |
+| Each tax payment is paid or reported unpaid, as the law schedules it: a month's tax payments are first what was carried unpaid, then each country's instalments whose days are in it, then each balance due in it, each read with what was demanded on account before it and, as its law says, withheld, the whole month's withholding included; all are paid before the spending; of each, what was paid and what was left unpaid add up to what was due, and a balance refunded is deposited whole. Each country's tax for a year, and what each person carries, change only in the month that assesses the year, as the engine says. | `step_tax` |
 | A year's withholding, instalments and balance make its tax, less what it refunds: in the month that pays a country's balance for a year, what was withheld toward the year, plus what the household has paid or still owes on account of it, plus the balance, is the year's tax as assessed less the tax of the year before it refunds. | `step_balance` |
 | What is carried is demanded again first, and what is still owed is carried: the payments of what was carried are those of what the household owed, and what it owes after is what the month left unpaid of them and of its own, each dated the first day of the next month. | `step_owed` |
 | The end of a horizon reports what is left owing, and changes nothing: at the end everything owed is owed. After a run's last month, each year not yet assessed (that month's, and the year before it if it was not either) is assessed early as if it ended there, and each country's balance for it, and for the year before if that was assessed but its balance is due after the last month, net of what was paid or withheld on account and of the instalments carried, is dated the first day after: a run ending in March 2028 owes the balance of 2027, assessed in February and due in April. What is left unpaid is what the balances, net, exceed what the household holds, plans net of what each country requires withheld, once it has paid what it carried; what it carried was reported unpaid when first left so, and is not counted again. It is at most the balances, and nothing if what was carried and the balances are within what is held. | `ending`, `Run.ending`, `ending_unpaid_le`, `ending_covered`, `ending_owes_the_balance_not_yet_due` |
@@ -909,8 +908,10 @@ made with $2,000 withheld toward the US, 20%, and refused with $1,000. The
 US's June 15 instalment, on a 2026 base
 of $44,000, 110% of their $40,000 2025 tax, is half of it, $22,000, less the
 $11,000 paid in April and the $10,000 withheld by then (§6654(g)(1)):
-$1,000. Paid on June 30, after the instalment's day, the withholding would
-count toward September's instead. The 2026 joint
+$1,000. The household acts on payday, June 12, so the pays come before the
+instalment is paid. Paid on June 30, after the instalment's day, the
+withholding would still count toward June's: the forecast resolves time to
+the month. The 2026 joint
 return excludes $32,500 of Ben's deferral, the $24,500 limit and the $8,000
 catch-up at 58, his employer having paid him $140,000 in 2025, and $24,500 of
 Ada's, a §457(b) plan's limit; Ben carries the $160,000 his employer paid him
@@ -989,8 +990,15 @@ those tests or in the ledger's own comment:
   until it falls due; the specification assesses it on February 1. Both
   demand the instalments and each country's balance on the law's days.
 
-What the simulator assumes that the specification leaves open:
+What the simulator assumes:
 
+* **Time resolves to the month.** A month has one action. Every due the
+  law dates in the month, whatever its day, is demanded and paid before
+  the month's spending, and the withholding recorded in the month counts
+  toward the month's instalments. So a due is paid in the month the law
+  dates it, never later, and possibly some days early. The law's days
+  stay as the statutes give them (`Paying`); only the step reads them at
+  the month (`step`, `Laws.instalments`).
 * **Future tax law is today's law, indexed.** This is the forecast's
   assumption, not a statute. The specification assesses each year under
   the law it is told for that year. The simulator tells it that the law of

@@ -1811,7 +1811,9 @@ The step pays them (`../Simulator/README.md`, "The step"). Each instalment is
 the shares of the base scheduled up to its day, less what was paid on account
 of the year by then, never below nothing (`Paying.owing`): the instalments
 paid before its month and, where the law counts it, what was withheld by its
-day. So a shortfall is made up at the next instalment, and withholding that
+day; the simulator's step reads that day at the month, counting the whole
+month's withholding (`../Simulator/README.md`, "What the simulator
+assumes"). So a shortfall is made up at the next instalment, and withholding that
 counts lowers the instalments. The balance, once the year is assessed, is the
 year's tax less what it refunds and less what was paid on account of it, the
 instalments and every amount withheld toward it (`paidOnAccount`), negative

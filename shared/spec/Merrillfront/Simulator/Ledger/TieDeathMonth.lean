@@ -142,7 +142,7 @@ theorem step_lived_raw [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
   simp only [Merrillfront.step]
   simp only [hassess, Bool.false_eq_true, ↓reduceIte, e1, e2, hwithdraw,
     List.filter_nil, Household.contribute, Household.withdraw, e4, e5, e6, e7, List.flatMap_nil,
-    List.append_nil, List.nil_append, e8, Household.payTaxes, hmethod,
+    List.append_nil, List.nil_append, e8, hmethod,
     List.take_append_drop, Option.map_none, Option.getD_none, e9, firstPaid, spentAfter]
 
 /-- A death event runs the specification's death: the household after it has the books and the register

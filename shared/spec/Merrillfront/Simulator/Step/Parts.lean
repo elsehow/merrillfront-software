@@ -40,10 +40,10 @@ what has happened so far (`SoFar`), and chooses the actions.
   withdrawals, net of what is withheld (`Household.contribute`,
   `Household.withdraw`); then the income dated on or before the spending's
   day, net of what is deferred and withheld (`Household.receive`); then the
-  tax carried unpaid from the months before and the tax due by that day, each
-  country's instalments and each balance (`Household.payTaxes`); then the
-  spending (`Household.spend`); then the rest of the income; then the rest of
-  the month's tax; then each life event, in date order (`Household.liveAll`);
+  tax carried unpaid from the months before and the month's fresh dues, each
+  country's instalments and each balance (`Household.payTaxesFrom`); then the
+  spending (`Household.spend`); then the rest of the income; then each life
+  event, in date order (`Household.liveAll`);
   then the settling of the matches whose period has closed, on the first day
   of the next month (`Household.settle`). What a payment leaves unpaid is
   carried, and demanded again first the next month.
@@ -1298,101 +1298,12 @@ theorem withdraw_moved (price : Security → ℕ) (date : Date) : ∀ (ws : List
     · simp only [withdraw, held, ↓reduceIte]
       exact withdraw_moved price date rest h
 
-/-- **Pay each of `dues` in turn**, from the accounts `order` lists, on its
-day, at `quote`: what is due is withdrawn as spending is (`spend`), and what is
-left unpaid is reported; a balance the country refunds is deposited in the
-order's first account (`depositIn`). Never refused. Gives the household after,
-the history, the withdrawals as payments to the accounts' owners, and each
-payment as made. -/
-def payTaxes (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
-    (quote : Date → Security → ℕ) :
-    List (TaxDue Jurisdiction) →
-      Household Jurisdiction Person Account Security Wrapper Status Item Carry ×
-        List (Books.Op Jurisdiction Person Account Security) × List (Payment Person Account Item) × List (TaxPaid Jurisdiction)
-  | [] => (h, [], [], [])
-  | d :: rest =>
-    let spent := h.spend order d.amount.toNat
-    let refunded := spent.1.depositIn order (-d.amount).toNat
-    let later := refunded.1.payTaxes order quote rest
-    (later.1, spent.2.1 ++ refunded.2 ++ later.2.1, h.drawn (quote d.date) d.date spent.2.1 ++ later.2.2.1,
-      ⟨d, ⟨d.amount.toNat - spent.2.2, spent.2.2⟩, (refunded.2.map Books.Op.deposited).sum⟩ :: later.2.2.2)
-
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- **Paying tax moves only cash.** The history withdraws what was paid and
-deposits what was refunded, and changes no record, no share, no holding, the
-register, facts and heirs. Each payment is what was due, in order: what was
-paid and left unpaid add up to it, and a balance refunded is deposited whole
-if the order names an account. -/
-theorem payTaxes_moved (order : FundingOrder Account) (quote : Date → Security → ℕ) :
-    ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
-      let paid := h.payTaxes order quote dues
-      Moved h paid.1 paid.2.1 (paid.2.2.2.map (·.refunded)).sum (paid.2.2.2.map (·.spent.paid)).sum ∧
-        paid.1.books.records = h.books.records ∧ paid.1.books.holdings.lots = h.books.holdings.lots ∧
-        paid.1.books.holdings.holding = h.books.holdings.holding ∧ paid.1.register = h.register ∧
-        paid.1.facts = h.facts ∧ paid.1.heirs = h.heirs ∧ paid.2.2.2.map (·.owed) = dues ∧
-        ∀ p ∈ paid.2.2.2, p.spent.due = p.owed.amount.toNat ∧
-          (order.accounts ≠ [] → p.refunded = (-p.owed.amount).toNat)
-  | [], h => ⟨Moved.refl h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp [payTaxes]⟩
-  | d :: rest, h => by
-    obtain ⟨moved₁, unpaid, facts₁, heirs₁, holding₁⟩ := h.spend_moved order d.amount.toNat
-    obtain ⟨funded, ran, lots₁, records₁, -⟩ := Books.run_fund h.books order.accounts order.once d.amount.toNat
-    have books₁ : (h.spend order d.amount.toNat).1.books = funded := by simp [Household.spend, Books.fundBy, ran]
-    obtain ⟨moved₂, records₂, lots₂, holding₂, register₂, facts₂, heirs₂⟩ :=
-      (h.spend order d.amount.toNat).1.depositIn_moved order (-d.amount).toNat
-    obtain ⟨moved₃, records₃, lots₃, holding₃, register₃, facts₃, heirs₃, owed₃, each₃⟩ :=
-      payTaxes_moved order quote rest ((h.spend order d.amount.toNat).1.depositIn order (-d.amount).toNat).1
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · refine ((moved₁.trans moved₂).trans moved₃).congr ?_ ?_ <;>
-        simp only [payTaxes, List.map_cons, List.sum_cons] <;> omega
-    · simp only [payTaxes]; rw [records₃, records₂, books₁, records₁]
-    · simp only [payTaxes]; rw [lots₃, lots₂, books₁, lots₁]
-    · simp only [payTaxes]; rw [holding₃, holding₂, holding₁]
-    · simp only [payTaxes]; rw [register₃, register₂]; rfl
-    · simp only [payTaxes]; rw [facts₃, facts₂, facts₁]
-    · simp only [payTaxes]; rw [heirs₃, heirs₂, heirs₁]
-    · simp only [payTaxes, List.map_cons, owed₃]
-    · intro p mem
-      simp only [payTaxes, List.mem_cons] at mem
-      rcases mem with rfl | mem
-      · refine ⟨by simp only [Spent.due]; omega, fun named => ?_⟩
-        obtain ⟨first, others, is⟩ := List.exists_cons_of_ne_nil named
-        simp [Household.depositIn, is, Books.Op.deposited]
-      · exact each₃ p mem
-
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- Paying tax pays nothing in to anyone: its payments are withdrawals. -/
-theorem payTaxes_paidIn (order : FundingOrder Account) (quote : Date → Security → ℕ) :
-    ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
-      ((h.payTaxes order quote dues).2.2.1.map Payment.paidIn).sum = 0
-  | [], h => rfl
-  | d :: rest, h => by
-    simp only [payTaxes, List.map_append, List.sum_append, drawn_paidIn, payTaxes_paidIn order quote rest, Nat.add_zero]
-
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- **Paying tax touches no account the order does not list**: each keeps its
-cash. -/
-theorem payTaxes_reserved (order : FundingOrder Account) (quote : Date → Security → ℕ) :
-    ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-      (account : Account), account ∉ order.accounts →
-        (h.payTaxes order quote dues).1.books.holdings.cash account = h.books.holdings.cash account
-  | [], _, _, _ => rfl
-  | d :: rest, h, account, out => by
-    obtain ⟨funded, ran, -, -, kept, -⟩ := Books.run_fund h.books order.accounts order.once d.amount.toNat
-    have spent : (h.spend order d.amount.toNat).1.books = funded := by simp [Household.spend, Books.fundBy, ran]
-    have deposited : ((h.spend order d.amount.toNat).1.depositIn order (-d.amount).toNat).1.books.holdings.cash account =
-        (h.spend order d.amount.toNat).1.books.holdings.cash account := by
-      cases first : order.accounts.head? with
-      | none => simp [Household.depositIn, first, Books.run]
-      | some other =>
-        have : account ≠ other := fun same => out (same ▸ List.mem_of_mem_head? first)
-        simp [Household.depositIn, first, Books.run, Books.step, Books.deposit, Holdings.deposit, this]
-    simp only [payTaxes]
-    rw [payTaxes_reserved order quote rest _ account out, deposited, spent, kept account out]
-
-/-- **Pay each of `dues` in turn, first from the month's income** (`spendFrom`), then as `payTaxes`: what
-is due is withdrawn from the accounts `sources` above `floor`, then from the order; what is left unpaid
-is reported; a balance the country refunds is deposited in the order's first account, and counts as
-that account's income if it is one of the `sources`. With no income this is `payTaxes`. -/
+/-- **Pay each of `dues` in turn, first from the month's income** (`spendFrom`), at `quote`: what
+is due is withdrawn from the accounts `sources` above `floor`, then from the order, as spending is; what
+is left unpaid is reported; a balance the country refunds is deposited in the order's first account
+(`depositIn`), and counts as that account's income if it is one of the `sources`. Never refused. Gives
+the household after, the history, the withdrawals as payments to the accounts' owners, and each payment
+as made. -/
 def payTaxesFrom (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
     (quote : Date → Security → ℕ) (floor : Account → ℕ) (sources : List Account) :
     List (TaxDue Jurisdiction) →
@@ -1407,17 +1318,10 @@ def payTaxesFrom (h : Household Jurisdiction Person Account Security Wrapper Sta
       ⟨d, ⟨d.amount.toNat - spent.2.2, spent.2.2⟩, (refunded.2.map Books.Op.deposited).sum⟩ :: later.2.2.2)
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- **With no income, paying tax is as it was.** -/
-theorem payTaxesFrom_nil (order : FundingOrder Account) (quote : Date → Security → ℕ) (floor : Account → ℕ) :
-    ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
-      h.payTaxesFrom order quote floor [] dues = h.payTaxes order quote dues
-  | [], h => rfl
-  | d :: rest, h => by
-    simp only [payTaxesFrom, payTaxes, spendFrom_nil, payTaxesFrom_nil order quote floor rest]
-
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- **Paying tax from the income first moves only cash**, as `payTaxes_moved` says of paying from the
-order. -/
+/-- **Paying tax moves only cash.** The history withdraws what was paid and deposits what was refunded,
+and changes no record, no share, no holding, the register, facts and heirs. Each payment is what was
+due, in order: what was paid and left unpaid add up to it, and a balance refunded is deposited whole if
+the order names an account. -/
 theorem payTaxesFrom_moved (order : FundingOrder Account) (quote : Date → Security → ℕ) (floor : Account → ℕ)
     (sources : List Account) (once : sources.Nodup) :
     ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),

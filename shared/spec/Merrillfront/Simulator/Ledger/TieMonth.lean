@@ -15,7 +15,7 @@ account the order of payment lists that is not pretax, whether or not the month'
 
 * Section 1: each part of `step` the ledger has no counterpart for does nothing in such a month: the
   basket (`basket_nothing`), the contributions (`contributions_nothing`), the withdrawals
-  (`withdrawals_nothing`), the dues dated after the action's day (`late_dues_nothing`), the life events
+  (`withdrawals_nothing`), the life events
   (`events_nothing`), and the settling of the registers, where the wash sales are matched
   (`settle_nothing`), for a household whose register is clear (`TieBasket.Clear`).
 * Section 2: so `step` is the receipt of the pays, the first tax payment, the spending and the receipt
@@ -81,12 +81,6 @@ theorem withdrawals_nothing [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
     (price : Sec → ℕ) (keep : Withdrawal J (Fin N) → Bool) (none : a.withdrawals = []) :
     h.withdraw price a.date (a.withdrawals.filter keep) = (h, [], [], [], 0) := by
   rw [none]
-  rfl
-
-/-- **With no due dated after the action's day, the second tax payment pays nothing.** -/
-theorem late_dues_nothing [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
-    (h : Household J P (Fin N) Sec W Status Item Carry) (order : FundingOrder (Fin N))
-    (quote : Date → Sec → ℕ) : h.payTaxes order quote [] = (h, [], [], []) :=
   rfl
 
 /-- **With no life event, nobody's facts or shares change.** -/
@@ -235,7 +229,7 @@ theorem step_quiet_raw [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
   simp only [Merrillfront.step]
   simp only [hassess, Bool.false_eq_true, ↓reduceIte, e1, e2, hwithdraw,
     List.filter_nil, Household.contribute, Household.withdraw, e4, e5, e6, e7, List.flatMap_nil,
-    List.append_nil, List.nil_append, e8, Household.payTaxes, hevents, Household.liveAll, hmethod,
+    List.append_nil, List.nil_append, e8, hevents, Household.liveAll, hmethod,
     List.take_append_drop, Option.map_none, Option.getD_none, e9, firstPaid, spentAfter]
 
 /-- **The household after the specification's quiet month.** For a household the ledger covers, in a

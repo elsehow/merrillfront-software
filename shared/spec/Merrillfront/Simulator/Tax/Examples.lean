@@ -506,10 +506,10 @@ def saver : Household Country Person Saving Fund Wrapper Status Item (Person →
 withheld paid toward the US. -/
 def june : Month := (Date.mk 2026 6 1).toMonth
 
-/-- The month, run on the step, with the US and Canadian tax engine. -/
+/-- The month, run on the step, with the US and Canadian tax engine; the household acts on payday. -/
 def saved :=
   step plans identical (Household.assess .us .canada (fun _ law => law .us) (fun _ law => law .canada) born fun _ => true)
-    june (law 2026) (law 2025) saver { date := Date.mk 2026 6 1, funding := ⟨[.checking], by decide⟩, elections := fun _ => {} }
+    june (law 2026) (law 2025) saver { date := Date.mk 2026 6 12, funding := ⟨[.checking], by decide⟩, elections := fun _ => {} }
     { quote := fun _ _ => 100_00 * Share.unit, events := [],
       pays := [{ person := .ben, date := Date.mk 2026 6 12, account := .checking, amount := 160_000_00,
                  item := .wages true false, deferral := some ⟨.k401, 40_000_00⟩, withheld := [(.us, 6_000_00)] },
@@ -543,15 +543,10 @@ example :
     saver.makes plans june action short = false ∧ saver.makes plans june action full = true := by
   decide
 
-/-- Had the pays come on June 30, after the instalment's day, nothing would
-have been withheld by June 15, and the instalment would be the whole
-quarter, $11,000; the withholding then counts toward September's. -/
+/-- The forecast resolves time to the month: had the pays come on June 30,
+after the instalment's day, what they withheld would still count toward
+June's instalment, $1,000. -/
 example : (Laws.instalments june (law 2026) (law 2025) saver.assessed saver.taxPaid
-      ([⟨.ben, .us, Date.mk 2026 6 30, 6_000_00⟩, ⟨.ada, .us, Date.mk 2026 6 30, 4_000_00⟩] : List (Withheld Country Person))
-      []).map (·.amount) =
-      [11_000_00, 0] ∧
-    (Laws.instalments (Date.mk 2026 9 1).toMonth (law 2026) (law 2025) saver.assessed
-      (saver.taxPaid ++ [⟨⟨.us, 2026, Date.mk 2026 6 15, false, 11_000_00⟩, ⟨11_000_00, 0⟩, 0⟩])
       ([⟨.ben, .us, Date.mk 2026 6 30, 6_000_00⟩, ⟨.ada, .us, Date.mk 2026 6 30, 4_000_00⟩] : List (Withheld Country Person))
       []).map (·.amount) =
       [1_000_00, 0] := by
