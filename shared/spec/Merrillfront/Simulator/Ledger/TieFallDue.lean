@@ -4,6 +4,8 @@ public import Merrillfront.Simulator.Ledger.DuesFall
 public import Merrillfront.Simulator.Ledger.TieDues
 public import Merrillfront.Law.US.Paying
 public import Merrillfront.Law.Canada.Paying
+public import Merrillfront.Law.US
+public import Merrillfront.Law.Canada
 public import Merrillfront.Core.Time.Calendar
 
 /-!
@@ -349,6 +351,87 @@ theorem dues_sum [FinEnum J] (country : Fin 2 → J) (bij : Function.Bijective c
   rw [List.map_append, List.sum_append, hI, hB, sum_countries country bij, sum_countries country bij]
   simp only [g]
   ring
+
+/-- The encoded law's period around a sale in which a replacement counts, of the ledger's country `k`:
+the US's (`Law.US.replacing`, §1091), then Canada's (`Law.Canada.replacing`, s. 54). -/
+def replacingOf (k : Fin 2) : Replacing :=
+  if k.val = 0 then Law.US.replacing else Law.Canada.replacing
+
+theorem replacingOf_days (k : Fin 2) : (replacingOf k).days = 30 := by
+  unfold replacingOf; split <;> rfl
+
+omit [DecidableEq J] in
+/-- The longest period of a law whose every country's is thirty days is thirty days. -/
+theorem window_thirty [FinEnum J] {Y : TaxYear} (law : Laws J P W Status Rates Y) (j0 : J)
+    (all : ∀ j, (law j).replacing.days = 30) : Laws.window law = 30 := by
+  unfold Laws.window
+  have mem := FinEnum.mem_toList j0
+  generalize FinEnum.toList J = js at mem
+  induction js with
+  | nil => cases mem
+  | cons k rest ih =>
+    simp only [List.map_cons, List.foldr_cons, all k]
+    by_cases hr : j0 ∈ rest
+    · rw [ih hr]; rfl
+    · have le : ∀ l : List J, (l.map fun j => (law j).replacing.days).foldr max 0 ≤ 30 := by
+        intro l
+        induction l with
+        | nil => simp
+        | cons x xs ihx => simp only [List.map_cons, List.foldr_cons, all x]; omega
+      have := le rest
+      omega
+
+omit [DecidableEq J] in
+/-- On the first day of a month of the year after `Y`, the year is closed under a law whose longest
+period is thirty days exactly when the month is not January. -/
+theorem closedBy_first [FinEnum J] {Y : TaxYear} (law : Laws J P W Status Rates Y) (hw : Laws.window law = 30)
+    (m : Month) (hm : m.year = Y.year + 1) :
+    Laws.closedBy law m.first = decide (m.index % 12 ≠ 0) := by
+  unfold Laws.closedBy
+  rw [hw]
+  simp only [Month.first, Date.days, hm]
+  have h1 : m.index % 12 + 1 - 1 = m.index % 12 := by omega
+  rw [h1]
+  by_cases h0 : m.index % 12 = 0
+  · rw [h0]; simp [monthsDays]
+  · have ge := monthsDays_mono (Y.year + 1) (show 1 ≤ m.index % 12 by omega)
+    have one : monthsDays (Y.year + 1) 1 = 31 := by simp [monthsDays, daysIn]
+    simp only [h0, ne_eq, not_false_eq_true, decide_true, decide_eq_true_eq]
+    omega
+
+omit [DecidableEq J] in
+/-- **The encoded laws assess the year before in February and in no other month** (`Laws.assessing`), the
+ledger's month of assessing (`ASSESSED_IN`): with each country's period of the year before the encoded
+law's (`replacingOf`), every loss of the year is decided by February 1 and not by January 1. -/
+theorem assessing_february [FinEnum J] (country : Fin 2 → J) (bij : Function.Bijective country) (M : Month)
+    (before : Laws J P W Status Rates M.taxYear.before)
+    (replacing : ∀ k : Fin 2, (before (country k)).replacing = replacingOf k) (hY : 1 ≤ M.year) :
+    Laws.assessing M before = decide (TieDues.calendar M = 2) := by
+  have hw : Laws.window before = 30 := window_thirty before (country 0) fun j => by
+    obtain ⟨k, rfl⟩ := bij.2 j
+    rw [replacing k, replacingOf_days]
+  have hyear : ∀ m : Month, m.year = M.year → m.year = M.taxYear.before.year + 1 := fun m e => by
+    rw [e]; simp only [TaxYear.before, Month.taxYear]; omega
+  unfold Laws.assessing
+  rw [closedBy_first before hw M (hyear M rfl)]
+  unfold TieDues.calendar
+  by_cases h0 : M.index % 12 = 0
+  · simp [h0]
+  · have hp : (⟨M.index - 1⟩ : Month).year = M.year := by
+      simp only [Month.year]; omega
+    rw [closedBy_first before hw _ (hyear _ hp)]
+    have e : (M.index - 1) % 12 = M.index % 12 - 1 := by omega
+    simp only [e]
+    by_cases h1 : M.index % 12 = 1
+    · simp [h1]
+    · simp only [h0, ne_eq, not_false_eq_true, decide_true, Bool.true_and]
+      have : M.index % 12 - 1 ≠ 0 := by omega
+      simp [this]
+      omega
+
+/-- The encoded US and Canada laws have the ledger's periods. -/
+example : (Law.US.y2026 (Person := Unit)).replacing = replacingOf 0 ∧
+    (Law.Canada.y2026 (Person := Unit)).replacing = replacingOf 1 := ⟨rfl, rfl⟩
 
 end Law
 

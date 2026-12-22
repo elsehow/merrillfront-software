@@ -406,10 +406,11 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
       paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
       (Merrillfront.step plans identical assess month law before h a o).2.fee = 0 ∧
       paid.extra.val = 0 := by
-  have hna : Laws.assessing month before = false := by
-    rw [hin.assessing]; have := hin.away; simp only [decide_eq_false_iff_not]; omega
-  have hk := knownIn_quiet assess month before h a hna
   have hY1 : 1 ≤ month.year := by have := hin.year_two; omega
+  have hna : Laws.assessing month before = false := by
+    rw [(TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1)]
+    have := hin.away; unfold TieDues.calendar; simp only [decide_eq_false_iff_not]; omega
+  have hk := knownIn_quiet assess month before h a hna
   have e0 : freshDues assess month law before h a o = [] := by
     unfold freshDues; rw [hk]; exact hin.no_fresh_dues _ _
   have settled := dc.still hin.away
@@ -573,7 +574,7 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
   have hY1 : 1 ≤ month.year := by have := hin.year_two; omega
   have hne := TieFallDue.year_ne hY1
   have hnow : TieDues.calendar month ≠ 2 → knownIn assess month before h a = h.assessed := fun c2 =>
-    knownIn_quiet assess month before h a (by rw [hin.assessing]; simp only [decide_eq_false_iff_not]; exact c2)
+    knownIn_quiet assess month before h a (by rw [(TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1)]; simp only [decide_eq_false_iff_not]; exact c2)
   have kept : ∀ k : Fin 2, Withheld.toward (h.withheld ++ o.pays.flatMap Pay.withholdings) (R.country k)
       month.taxYear.before = Withheld.toward h.withheld (R.country k) month.taxYear.before := fun k => by
     rw [TieDues.toward_append, toward_none _ _ _ _ hin.dated hne, Nat.add_zero]

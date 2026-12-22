@@ -27,7 +27,8 @@ replace anything (`TieBasket.Clear`).
   opening, its tax as `TieDues.OpeningIn` says.
 
 **Which months this reaches today.** Every kind of month takes, through `Case.For`, that the law assesses
-the year before in February only (`assessing`), that the month is not December (`before_december`) and
+the year before in February only (`replacing`: each country's period is the encoded law's, so
+`TieFallDue.assessing_february`), that the month is not December (`before_december`) and
 that the ledger does not close the year in it (`C.closes s4 m = false`); and `Ran` closes every month as
 not the run's last. A quiet month, or one whose order withdraws or trades, may have fresh dues,
 instalments and balances, and in February the assessment of the year before, under the forecast's

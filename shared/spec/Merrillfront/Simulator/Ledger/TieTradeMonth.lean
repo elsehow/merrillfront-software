@@ -479,12 +479,13 @@ outside, `o`.
 
 The specification's month, as for a quiet month (`TieMonth.SettleIn`), the withdrawals' withholding with
 the pays':
-* `assessing`, `year_two`, `before_december`, `calendar`: the law assesses the year before in February
-  only, the month is of a year after the first two, is not December, and is the shell's calendar month
-  at the state `s3`'s income records.
-* `countries`, `paying`, `read_withheld`, `pays_dated`: the readings' countries are the household's, each
-  paying is the ledger's, what the readings make of the owners' withholding is what the household withheld
-  after the order, the month's pays' included, and the month's pays withhold toward the month's tax year.
+* `year_two`, `before_december`, `calendar`: the month is of a year after the first two, is not
+  December, and is the shell's calendar month at the state `s3`'s income records.
+* `countries`, `paying`, `replacing`, `read_withheld`, `pays_dated`: the readings' countries are the
+  household's, each paying is the ledger's, each period around a sale in the year before is the encoded
+  law's (so the law assesses in February only), what the readings make of the owners' withholding is what
+  the household withheld after the order, the month's pays' included, and the month's pays withhold
+  toward the month's tax year.
 * `dues_fit`, `bill_fits`, `on_account_fit`: the month's fresh dues (`orderedDues`), with what was
   carried, fit `i64`, and what was demanded on account of each year fits `u64`.
 * `indexed`, `left_fits`: in February, as for a quiet month, of the assessment of the household before
@@ -511,7 +512,6 @@ structure OrderedIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : bo
     (o : Outside J P (Fin N) Sec W Status Rates Item) (oa : OrderArgs)
     (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs) : Prop where
-  assessing : Laws.assessing month before = decide (month.index % 12 + 1 = 2)
   year_two : 2 ≤ month.year
   before_december : month.index % 12 + 1 ≠ 12
   calendar : ∀ s1 s2, (modelBook I BI AI C).record_wages s3 m lv sp = Result.ok s1 →
@@ -519,6 +519,7 @@ structure OrderedIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : bo
   countries : Function.Bijective R.country
   paying : ∀ k : Fin 2, TieFallDue.PaysAs (DuesFall.payingOf k.val) (law (R.country k)).paying ∧
     TieFallDue.PaysAs (DuesFall.payingOf k.val) (before (R.country k)).paying
+  replacing : ∀ k : Fin 2, (before (R.country k)).replacing = TieFallDue.replacingOf k
   read_withheld : ∀ k : Fin 2,
     withheldFigure (R.withheld k) year (person 0)
         ((orderedOf h law identical month plans a o).withheld ++ o.pays.flatMap Pay.withholdings) +
@@ -737,7 +738,7 @@ theorem ordered_month [FinEnum J] [FinEnum P]
   have hne := TieFallDue.year_ne hY1
   have hnow : TieDues.calendar month ≠ 2 → TieMonth.knownIn assess month before h a = h.assessed := fun c2 =>
     TieMonth.knownIn_quiet assess month before h a
-      (by rw [hin.assessing]; simp only [decide_eq_false_iff_not]; exact c2)
+      (by rw [(TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1)]; simp only [decide_eq_false_iff_not]; exact c2)
   have hY : a.date.taxYear = month.taxYear := by rw [← Date.taxYear_toMonth, dated]
   have tk : ∀ j, Withheld.toward taken.2.2.2.1 j month.taxYear.before = 0 := fun j =>
     TieMonth.toward_none _ _ _ _ (fun x hx => by rw [withdraw_dated _ _ ws hb x hx, hY]) hne
@@ -814,7 +815,7 @@ theorem ordered_month [FinEnum J] [FinEnum P]
     rw [hwith, hkw, List.append_assoc] at k
     exact (List.append_cancel_left k).symm
   have dc' := TieFallDue.step_posted plans identical assess month law before h a o R.country ow o1 o' w d0 d1
-    hin.year_two hin.before_december hin.assessing dc st0 st1 hin.paying
+    hin.year_two hin.before_december (TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1) dc st0 st1 hin.paying
     (fun k => by rw [hwith]; exact hwk k)
     (fun k => by
       rw [hrw, TieDues.toward_append, tk, TieMonth.toward_none _ _ _ _ hin.pays_dated hne])
