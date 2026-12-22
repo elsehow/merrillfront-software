@@ -396,13 +396,14 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
       (Merrillfront.step plans identical assess month law before h a o).2.fee = 0 ∧
       paid.extra.val = 0 := by
   -- the quiet part of the ledger's month, as in `quiet_month`
-  obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, hext, hess, hflex, -, corr3⟩ :=
+  obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, hext, hess, hflex, -, hW0, ⟨v0, hf0⟩, corr3⟩ :=
     income_phases I Lots.inheritingBI AI C { s with shell := C.afterOrder s } m lv sp person year R h []
-      corr.1 o.pays [] 0#i64 ow (fun s1 s2 h1 h2 hw => Dues.fall_due_still_eq ow _ _
-        ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩ (by rw [hw]; rfl))
-      (by simp) (quiet_fits corr.1) plans
+      corr.1 o.pays [] (fun s1 s2 h1 h2 hw => ⟨0#i64, ow, Dues.fall_due_still_eq ow _ _
+        ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩ (by rw [hw]; rfl), by simp⟩)
+      (quiet_fits corr.1) plans
       a.funding a.refundTo o.quote (h.plan.essentials month) a.flexible
       (a.day month) (min a.charity a.flexible) u0 c0 u1 c1 f0 f1 fx pa hin.income
+  rw [quiet_owing ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩ (by rw [hW0]; rfl) hf0] at corr3
   obtain ⟨s4, h4, corr4, -⟩ := grow_phase I Lots.inheritingBI AI C s3 sp mk person year R
     (afterPayment h o.pays [] (h.funding plans a.funding) a.refundTo o.quote [] (h.plan.essentials month)
       a.flexible (a.day month) (min a.charity a.flexible)) corr3 [] o.payouts
@@ -532,13 +533,14 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
     (hs : monthly.scheduled.settlement.settle (modelBook I BI AI C) { s with shell := C.afterOrder s } m lv
       sp mk = Result.ok (r, s')) :
     LotsCorr M s' (Merrillfront.step plans identical assess month law before h a o).1 := by
-  obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, -, -, -, -, corr3⟩ :=
+  obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, -, -, -, -, hW0, ⟨v0, hf0⟩, corr3⟩ :=
     income_phases I BI AI C { s with shell := C.afterOrder s } m lv sp person year R h [] corr
-      o.pays [] 0#i64 ow (fun s1 s2 h1 h2 hw => Dues.fall_due_still_eq ow _ _
-        ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩ (by rw [hw]; rfl))
-      (by simp) (quiet_fits corr)
+      o.pays [] (fun s1 s2 h1 h2 hw => ⟨0#i64, ow, Dues.fall_due_still_eq ow _ _
+        ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩ (by rw [hw]; rfl), by simp⟩)
+      (quiet_fits corr)
       plans a.funding a.refundTo o.quote (h.plan.essentials month) a.flexible (a.day month)
       (min a.charity a.flexible) u0 c0 u1 c1 f0 f1 fx pa hin.income
+  rw [quiet_owing ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩ (by rw [hW0]; rfl) hf0] at corr3
   obtain ⟨s4, h4, -, -⟩ := grow_phase I BI AI C s3 sp mk person year R
     (afterPayment h o.pays [] (h.funding plans a.funding) a.refundTo o.quote [] (h.plan.essentials month)
       a.flexible (a.day month) (min a.charity a.flexible)) corr3 [] o.payouts

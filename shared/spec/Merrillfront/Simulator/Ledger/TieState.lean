@@ -328,8 +328,8 @@ no fresh dues), and inputs that correspond (`IncomeIn`), `record_wages`, `record
 in turn, the payment is reported, and the state after stands for the household after (`afterPayment`),
 which owes what the tax payment left unpaid. The month's fresh dues are `dues`: the ledger's `fall_due`,
 from the tax owing `ow`, on the year's figures with the month's income (each country's withholding being
-the two owners' figures added), demands `v`, their total, and leaves the tax owing `ow'`, which the state
-after holds; their total with what was carried fits `i64` (`bill_fits`). What was paid of the essentials
+the two owners' figures added, as the conclusion says), demands their total (`due`), and the state after
+holds the tax owing it leaves; their total with what was carried fits `i64` (`bill_fits`). What was paid of the essentials
 and of the flexible spending is what the specification's `step` reports of each; nothing extra is paid.
 This holds whether or not the income covers the payment, on any accounts: the payment from cash touches
 neither the lots nor the sheltered units, nor the pretax accounts. -/
@@ -338,7 +338,7 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     (sp : Spending) (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
     {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s h [] ow)
-    (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item)) (v : I64) (ow' : books.ledger.Owing)
+    (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
     (due : ∀ s1 s2, (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
       (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 →
       Closes.withheldV (rowsOf s2.g.annual.withheld) =
@@ -346,8 +346,9 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
             withheldFigure (R.withheld 0) year (person 1) (h.withheld ++ pays.flatMap Pay.withholdings),
           withheldFigure (R.withheld 1) year (person 0) (h.withheld ++ pays.flatMap Pay.withholdings) +
             withheldFigure (R.withheld 1) year (person 1) (h.withheld ++ pays.flatMap Pay.withholdings)) →
-      books.ledger.fall_due ow s2.g.annual (C.calendar s2 m) = Result.ok (.Ok v, ow'))
-    (posted : v.val = (dues.map (·.amount)).sum)
+      ∃ (v : I64) (o' : books.ledger.Owing),
+        books.ledger.fall_due ow s2.g.annual (C.calendar s2 m) = Result.ok (.Ok v, o') ∧
+        v.val = (dues.map (·.amount)).sum)
     (bill_fits : -2 ^ 63 ≤ (h.owed : ℤ) + (dues.map (·.amount)).sum ∧ (h.owed : ℤ) + (dues.map (·.amount)).sum < 2 ^ 63)
     (plans : Plans J W) (funding : FundingOrder (Fin N)) (refundTo : Fin N) (priced : Date → Sec → ℕ)
     (spendE spendF : ℕ) (day : Date) (gift : ℕ) (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64)
@@ -369,8 +370,14 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
       paid.flexible.val = spendE + spendF - spent.2.2 - min spendE (spendE + spendF - spent.2.2) ∧
       paid.unfunded.val = first.2.2.1.unpaid -
         olderV (h.owed + (dues.map (·.amount)).sum) h.owed first.2.2.1.unpaid ∧
+      Closes.withheldV (rowsOf s2.g.annual.withheld) =
+        some (withheldFigure (R.withheld 0) year (person 0) (h.withheld ++ pays.flatMap Pay.withholdings) +
+          withheldFigure (R.withheld 0) year (person 1) (h.withheld ++ pays.flatMap Pay.withholdings),
+        withheldFigure (R.withheld 1) year (person 0) (h.withheld ++ pays.flatMap Pay.withholdings) +
+          withheldFigure (R.withheld 1) year (person 1) (h.withheld ++ pays.flatMap Pay.withholdings)) ∧
+      (∃ v : I64, books.ledger.fall_due ow s2.g.annual (C.calendar s2 m) = Result.ok (.Ok v, s3.g.owing)) ∧
       Tie.Corr M person year R s3
-        (afterPayment h pays payouts specOrder refundTo priced dues spendE spendF day gift) [] ow' := by
+        (afterPayment h pays payouts specOrder refundTo priced dues spendE spendF day gift) [] s3.g.owing := by
   intro specOrder inc sources first spent
   have into := hin.refund_into
   subst into
@@ -449,8 +456,8 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     rw [a0, a1]
     exact hin.fits.toward k
   have eowing : s2.g.owing = ow := by rw [hg2, hg1, hquiet]
-  obtain ⟨bill, hpd, hbv⟩ := Dues.Ghost.postDues_ok s2.g (C.calendar s2 m) v ow'
-    (by rw [eowing]; exact due s1 s2 hs1 hs2 toward)
+  obtain ⟨v, ow', hf, posted⟩ := due s1 s2 hs1 hs2 toward
+  obtain ⟨bill, hpd, hbv⟩ := Dues.Ghost.postDues_ok s2.g (C.calendar s2 m) v ow' (by rw [eowing]; exact hf)
   obtain ⟨sd, hgd, hld, -, hpayd⟩ := pay_state I BI AI C s2 m sp v bill ow' hpd
   have ecash : sd.g.cash = { s.g.cash with bill := bill } := by rw [hgd, hg2, hg1]
   have ewho : sd.g.who = s.g.who := by rw [hgd, hg2, hg1]
@@ -485,7 +492,10 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
   rw [hbill, hcash.overdue] at hunf
   refine ⟨s1, s2, { s3 with shell := C.afterPay s2 paid }, paid, hs1, hs2,
     hpayd s3 paid (by rw [hargs]; exact hphase), hl3.trans elots, hext, hess, hflex,
-    hunf, ?_, ?_, ?_, ?_⟩
+    hunf, toward, ⟨v, ?_⟩, ?_, ?_, ?_, rfl⟩
+  · show books.ledger.fall_due ow s2.g.annual (C.calendar s2 m) = Result.ok (.Ok v, s3.g.owing)
+    rw [ho3, hgd]
+    exact hf
   · show CashCorr M.taxable M.held s3.g.cash _ _
     rw [hc3]
     exact cashCorr_records hcorr rfl rfl
@@ -502,8 +512,14 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     rw [ht3, etal]
     exact payout_kept person year R s.g.tallies h pays payouts specOrder M.taxable priced dues spendE spendF day
       gift htal hin.quiet
-  · show s3.g.owing = ow'
-    rw [ho3, hgd]
+
+/-- **In a month in which nothing falls due, `fall_due` leaves the tax owing as it was.** -/
+theorem quiet_owing {ow o' : books.ledger.Owing} {annual : books.ledger.Annual} {month : U32} {v : I64}
+    (hq : Dues.Still month ow) (hw : (Closes.withheldV (rowsOf annual.withheld)).isSome)
+    (hf : books.ledger.fall_due ow annual month = Result.ok (.Ok v, o')) : o' = ow := by
+  rw [Dues.fall_due_still_eq ow annual month hq hw] at hf
+  simp only [Result.ok.injEq, Prod.mk.injEq] at hf
+  exact hf.2.symm
 
 omit [DecidableEq J] in
 /-- **In a month with no fresh dues, what was carried fits `i64`**: it is the ledger's bill. -/

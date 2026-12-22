@@ -649,13 +649,14 @@ theorem ordered_month [FinEnum J] [FinEnum P]
     show plans.plan (hk.books.holdings.wrapper acc) = plans.plan (h.books.holdings.wrapper acc)
     rw [w]
   have c3 : Tie.Corr M person year R s3 hk [] ow := by rw [hs3]; exact c2.1
-  obtain ⟨t1, t2, t3, paid, h1, h2, h3, -, hext, hess, hflex, -, corr3⟩ :=
+  obtain ⟨t1, t2, t3, paid, h1, h2, h3, -, hext, hess, hflex, -, hW0, ⟨v0, hf0⟩, corr3⟩ :=
     income_phases I BI AI C s3 m lv sp person year R hk [] c3
-      o.pays [] 0#i64 ow (fun s1 s2 h1 h2 hw => Dues.fall_due_still_eq ow _ _
-        ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩ (by rw [hw]; rfl))
-      (by simp) (quiet_fits c3) plans a.funding a.refundTo o.quote
+      o.pays [] (fun s1 s2 h1 h2 hw => ⟨0#i64, ow, Dues.fall_due_still_eq ow _ _
+        ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩ (by rw [hw]; rfl), by simp⟩)
+      (quiet_fits c3) plans a.funding a.refundTo o.quote
       (h.plan.essentials month) a.flexible (a.day month) (min a.charity a.flexible)
       u0 c0 u1 c1 f0 f1 fx pa hinc
+  rw [quiet_owing ⟨by rw [hin.calendar t1 t2 h1 h2]; exact hin.away, settled⟩ (by rw [hW0]; rfl) hf0] at corr3
   simp only [hfund] at hess hflex corr3
   have hgrow := hin.growth t1 t2 _ t3 h1 h2 h3
   rw [hk'] at hgrow
