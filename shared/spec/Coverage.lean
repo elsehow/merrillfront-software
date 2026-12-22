@@ -46,21 +46,21 @@ Each row must name a theorem whose statement mentions that exact translated
 operation. Read the theorem for its preconditions and conclusion. In particular,
 a proof for one part of a caller does not cover the whole caller.
 
-Every row's theorem, and the run theorem `TieAny.opening_tied`, must depend on no
-axiom beyond Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`),
-so an axiom arriving through an import, a translation's included, fails the build.
+Every row's theorem, and the run theorem `TieAny.opening_tied`, must assume nothing
+beyond Lean's standard three (`propext`, `Classical.choice`, `Quot.sound`), so an
+assumption arriving through an import, a translation's included, fails the build.
 -/
 
 open Lean Elab Command
 open Merrillfront Merrillfront.Law
 
-/-- Fails unless `proof` depends on no axiom beyond Lean's standard three. -/
+/-- Fails unless `proof` assumes nothing beyond Lean's standard three. -/
 private def standardAxiomsOnly (proof : Name) : CommandElabM Unit := do
   let used ← collectAxioms proof
   let extra := used.toList.filter
     (fun a => a ∉ [``propext, ``Classical.choice, ``Quot.sound])
   unless extra.isEmpty do
-    throwError "{proof} depends on the axioms {extra}"
+    throwError "{proof} assumes {extra}"
 
 private def covers (operation proof : Name) : CommandElabM Unit := do
   let some (.thmInfo thm) := (← getEnv).find? proof
