@@ -26,6 +26,10 @@ sleeve opened by `lots::open` (section 1), and a shell whose conversions are con
   statement alone, its sales named there as the TFSA's one sale (`july_shelter`) and no taxable one
   (`july_taxable`) (`july_ran`). Its basket leaves nothing to match: the sale is of a security it does
   not buy (`july_gate`, from `TieTradeMonth.trade_sells_losses`).
+* Section 6: **a December that closes the year** (`dec_for`), the opening month, quiet as May but for its
+  close (`TieMonth.CloseIn`: the ledger closes in December and the assessor's taxes fit the close,
+  `zero_assesses`); the run from it, January on, ties (`dec_tied`), and December is fed to that tie from
+  its statement alone (`dec_ran`).
 
 What the examples do not show, each a choice made to keep them small:
 * the readings read nothing (`zeroReadings`): the ledger's pay, leave, benefit, withholding and payout
@@ -1584,3 +1588,199 @@ theorem july_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
   exact R julyAction rfl (july_for I hj)
 
 end JulyFor
+
+/-! ## 6. A December that closes the year
+
+December 2028, the opening month: the pay and spending as in May, no order, no life event; the month's
+close closes the year, the assessor's taxes (nothing) fitting it. Canada asks its last instalment of the
+year, of nothing, no year having been assessed. -/
+
+/-- December 2028. -/
+def dec : Month := (Date.mk 2028 12 1).toMonth
+
+/-- Ada's pay in December. -/
+def decPay : Pay Country Person (Fin 2) Item :=
+  { person := .ada, date := Date.mk 2028 12 1, account := 0, amount := 1_000_00, item := .wages false false }
+
+/-- What comes from outside in December. -/
+def decOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
+  { quote := fun _ _ => 0, events := [], pays := [decPay] }
+
+/-- What the household does in December: 400 dollars of flexible spending from the taxable account. -/
+def decAction : Action Country (Fin 2) ℕ Unit :=
+  { date := Date.mk 2028 12 15, flexible := 400_00, funding := ⟨[0], by simp⟩, refundTo := 0, feeFrom := 0,
+    elections := () }
+
+/-- The shell in December: the month closes the year. -/
+def decConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv none 12#u32 mayPa true 1#u64
+
+/-- What December is told, on the two sides. -/
+def decArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
+  { m := 0#usize, lv := (), target := (), closing := (), sp := (), market := (), month := dec,
+    law := StepExamples.law dec.taxYear, before := StepExamples.law dec.taxYear.before, o := decOut }
+
+/-- December is quiet on the ledger's side. -/
+def decCase (I : books.postings.Lots Lots.Inheriting) :
+    Case I reading pool zeroAssessor decConv mayState (house 300_00 0) decArgs :=
+  .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa rfl
+
+/-- **What falls due in December**: Canada's last instalment of the year, of nothing, as no year has been
+assessed. -/
+theorem dec_dues : ((freshDues zeroAssess dec (StepExamples.law dec.taxYear) (StepExamples.law dec.taxYear.before)
+    (house 300_00 0) decAction decOut).map (·.amount)) = [0] := by
+  decide +kernel
+
+theorem dec_dues_sum : ((freshDues zeroAssess dec (StepExamples.law dec.taxYear)
+    (StepExamples.law dec.taxYear.before) (house 300_00 0) decAction decOut).map (·.amount)).sum = 0 := by
+  rw [dec_dues]; rfl
+
+/-- **The pay and the payment in December correspond.** -/
+theorem dec_income (I : books.postings.Lots Lots.Inheriting) :
+    IncomeIn I Lots.inheritingBI zeroAssessor decConv { mayState with shell := () } 0#usize () () person
+      dec.taxYear zeroReadings (house 300_00 0)
+      (freshDues zeroAssess dec (StepExamples.law dec.taxYear) (StepExamples.law dec.taxYear.before)
+        (house 300_00 0) decAction decOut)
+      decOut.pays [] StepExamples.plans decAction.funding decAction.refundTo ((house 300_00 0).plan.essentials dec)
+      decAction.flexible 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa := by
+  refine
+    { wages := rfl
+      income := fun _ _ => rfl
+      args := fun _ _ _ _ => rfl
+      taxable := rfl
+      pre := ?_
+      refund_into := rfl
+      ordered := ?_
+      asked := ?_
+      source := ?_
+      income_nonneg := by decide
+      received := ?_
+      cash_fits := ?_
+      covered_fits := ?_
+      listed := ?_
+      plans_pretax := ?_
+      no_drawn := fun _ _ _ _ => rfl
+      owner0 := noOwner _ _ _
+      owner1 := noOwner _ _ _
+      withheld := ?_
+      fits := noFits _ _ _
+      quiet := fun _ _ => received_zero _ _ _ }
+  · simp [PayCash.PayCashPre, mayState, state, ghost, mayPa]
+  · decide
+  · decide
+  · decide
+  · intro j; fin_cases j <;> decide
+  · simp [PayCash.cashIn, PayCash.payOrder, mayState, state, ghost, mayPa, cashAt, account, top]
+  · intro _
+    rw [dec_dues_sum]
+    simp [cashAt, mayState, state, ghost, mayPa, account, house, decAction, top]
+  · decide
+  · decide
+  · intro k
+    fin_cases k <;> simp [withheld_zero, Year.credit, Figures.wv, noFacts, Figures.rowsOf, part_zero, sumV, top]
+
+theorem nominal_zero (level : ℕ) : CloseOk.Nominal level 0 := by
+  simp only [CloseOk.Nominal, Closes.nominalV, Year.postBill, Year.inflate, Year.scaledI, Year.scaleU,
+    Nat.zero_mul, Int.natAbs_zero]
+  have : ratioV 0 rate = some 0 := by simp [ratioV, rate, nearest, top]
+  rw [this]
+  simp [Ledger.hi]
+
+/-- The tax the ledger's assessor gives: nothing. -/
+def zeroTax : books.ledger.Tax := ⟨0#i64, Array.repeat 2#usize 0#i64, Array.repeat 2#usize 0#u64,
+    Array.repeat 2#usize 0#u64, Array.repeat 2#usize (Array.repeat 3#usize 0#u64)⟩
+
+theorem zero_dueFits (level : ℕ) : CloseOk.DueFits zeroTax level := by
+  intro du dc h
+  simp [zeroTax, Array.repeat] at h
+  obtain ⟨rfl, rfl⟩ := h
+  exact ⟨nominal_zero level, nominal_zero level⟩
+
+/-- **The assessor's taxes fit any close**, being nothing. -/
+theorem zero_assesses (g : Journal.Ghost Country Person ℕ Wrapper 2) (fx : U64) :
+    CloseOk.Assesses zeroAssessor g () fx := by
+  refine ⟨(WP.spec_ok _).mpr ⟨zero_dueFits _, ?_, ?_, ?_⟩, fun _ => (WP.spec_ok _).mpr (zero_dueFits _)⟩
+  · intro du dc h
+    simp [Array.repeat] at h
+    obtain ⟨rfl, rfl⟩ := h
+    have : clampV ((0#i64 : I64).val + (0#i64 : I64).val) = 0 := by
+      simp [clampV, Ledger.lo, Ledger.hi]
+    rw [this]
+    exact nominal_zero _
+  · simpa [zeroTax] using nominal_zero _
+  · intro bu bc h
+    simp [Array.repeat] at h
+    obtain ⟨rfl, rfl⟩ := h
+    simpa using nominal_zero _
+
+/-- **A quiet December that closes the year is told as `Case.For` asks.** -/
+theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
+    (decCase I).For I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical
+      zeroAssess decAction := by
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, rfl, ?_⟩⟩
+  · show MonthIn I Lots.inheritingBI zeroAssessor decConv { mayState with shell := () } 0#usize () () ()
+      person dec.taxYear zeroReadings StepExamples.plans zeroAssess dec (StepExamples.law dec.taxYear)
+      (StepExamples.law dec.taxYear.before) (house 300_00 0) decAction decOut 0#u64 0#u64 0#u64 0#u64 noFacts
+      noFacts fx mayPa
+    refine
+      { no_events := rfl
+        year_two := by decide
+        calendar := fun _ _ _ _ => rfl
+        countries := by decide
+        paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
+        replacing := fun k => (law_paying _ (by decide) k).2
+        read_withheld := ?_
+        pays_year := ?_
+        payouts_year := by simp [decOut]
+        dues_fit := by rw [dec_dues_sum]; decide
+        bill_fits := by rw [dec_dues_sum]; decide
+        on_account_fit := fun k => by fin_cases k <;> decide +kernel
+        indexed := fun h => absurd h (by decide)
+        left_fits := fun h => absurd h (by decide)
+        no_sells := rfl
+        no_buys := rfl
+        no_transfers := rfl
+        no_fee := rfl
+        no_contributions := rfl
+        no_withdrawals := rfl
+        ordered := rfl
+        pays_early := ?_
+        payouts_late := by simp [decOut]
+        income := dec_income I
+        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ _ s3 _ _ }
+    · intro k; simp [withheld_zero, house, decOut, decPay, Pay.withholdings, Withheld.toward]
+    · simp [decOut, decPay]; decide
+    · intro p hp
+      simp only [decOut, List.mem_singleton] at hp
+      subst hp
+      decide
+  · beta_reduce
+    refine ⟨by simp only [decConv, conv]; decide, fun _ => zero_assesses _ _, fun _ k => ?_, fun _ => ?_⟩
+    · show Withheld.toward ([] ++ _) _ _ ≤ top
+      simp [decAction, Household.withdraw, Household.receive, decArgs, decOut, decPay, Withheld.toward]
+      fin_cases k <;> decide +kernel
+    · show (0#usize).val < Usize.max
+      scalar_tac
+
+/-- **The run from December ties**, for any number of months, from the opening in December. -/
+theorem dec_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
+    (hj : Execute.ListedJournal I U spec) (n : ℕ) :
+    Tied I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical zeroAssess n dec
+      mayState (house 300_00 0) :=
+  opening_tied I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical zeroAssess hj
+    mayState (house 300_00 0) (lotsAt 0#u64) units [] title [tfsaLot] dec (opening_cash _ _ _ _ _)
+    (opening_lots _ _ _ _) (opening_tax _ _ dec (by decide)) n
+
+/-- **December, fed to the tie from its statement alone**: a quiet month whose close closes the year, to a
+state from which the rest of the run, January on, ties. -/
+theorem dec_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
+    (hj : Execute.ListedJournal I U spec) (n : ℕ) :
+    ∃ s', Ran I reading pool zeroAssessor decConv mayState decArgs s' ∧
+      Tied I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical zeroAssess n
+        (dec + 1) s'
+        (Merrillfront.step StepExamples.plans identical zeroAssess dec (StepExamples.law dec.taxYear)
+          (StepExamples.law dec.taxYear.before) (house 300_00 0) decAction decOut).1 := by
+  obtain ⟨-, H⟩ := dec_tied I hj (n + 1)
+  obtain ⟨sells, named, R⟩ := H decArgs (decCase I) rfl
+  have none : sells = [] := named
+  subst none
+  exact R decAction rfl (dec_for I)
