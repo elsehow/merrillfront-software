@@ -38,6 +38,7 @@ import Merrillfront.Simulator.Ledger.Execute
 import Merrillfront.Simulator.Ledger.LotsListed
 import Merrillfront.Simulator.Ledger.TieAny
 import Merrillfront.Simulator.Ledger.DuesFall
+import Merrillfront.Simulator.Ledger.SettleUp
 import Merrillfront.Simulator.Ledger.TieFallDue
 
 /-!
@@ -240,6 +241,10 @@ run_cmd do
   covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.DuesFall.fall_due_val
   -- The month's dues are the law's, country by country, from a tax owing that stands for the household's.
   covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.TieFallDue.fall_due_dues
+  -- The end of a run: what of the closed years' tax has not fallen due, into the bill.
+  covers ``books.ledger.left_over_loop ``Merrillfront.Simulator.Ledger.SettleUp.left_over_loop_val
+  covers ``books.ledger.left_over ``Merrillfront.Simulator.Ledger.SettleUp.left_over_val
+  covers ``books.ledger.settle_up ``Merrillfront.Simulator.Ledger.SettleUp.settle_up_spec
   -- Ledger review plan: the sweep and the filling of the shift, account by account.
   covers ``books.postings.review_plan ``Merrillfront.Simulator.Ledger.review_plan_spec
   covers ``books.postings.review_plan_loop1 ``Merrillfront.Simulator.Ledger.review_plan_loop1_spec
@@ -289,6 +294,8 @@ run_cmd do
   -- The close of each month but one with a death (`TieAny.close_month`), December's the year's.
   covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieAny.close_month
   covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieDeathMonth.death_month
+  -- The run's last close: the year so far closed, and the ending's balances in the bill.
+  covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieAny.close_last
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec

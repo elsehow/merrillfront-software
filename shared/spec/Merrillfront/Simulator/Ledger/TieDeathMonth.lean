@@ -555,7 +555,7 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
     {M : Spec J P Sec W N L} (I : books.postings.Lots L)
     (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (m : Usize)
-    (lv closing : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
+    (lv : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
@@ -565,7 +565,7 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
     {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s h [] ow)
     (dc : TieDues.DuesCorr R.country month h ow) (lots : LotsCorr M s h)
     (clear : TieBasket.Clear identical h.register)
-    (hin : MonthIn I BI AI C { s with shell := C.afterOrder s } m lv closing sp mk person year R plans
+    (hin : MonthIn I BI AI C { s with shell := C.afterOrder s } m lv sp mk person year R plans
       assess month law before h a o u0 c0 u1 c1 f0 f1 fx pa)
     (r : core.result.Result Receipt E) (s' : MState M S)
     (hs : monthly.scheduled.settlement.settle (modelBook I BI AI C) { s with shell := C.afterOrder s } m lv

@@ -483,10 +483,10 @@ The withdrawals:
 * `withdrawals`: the action's withdrawals are the ledger's, one for each, of what the ledger withheld.
 
 The rest of the month, at the state `s3`, from the household the order leaves (`orderedOf`):
-* `income`, `growth`, `closing`: as for a quiet month. -/
+* `income`, `growth`: as for a quiet month. -/
 structure OrderedIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s3 : MState M S) (m : Usize) (lv closing : Level) (sp : Spending) (mk : Market)
+    (s3 : MState M S) (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
@@ -558,9 +558,6 @@ structure OrderedIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : bo
         (orderedDues assess h month law before identical plans a o) (h.plan.essentials month) a.flexible (a.day month)
         (min a.charity a.flexible))
       [] o.payouts
-  closing : ∀ (r : core.result.Result Receipt E) (s4 : MState M S),
-    monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk = Result.ok (r, s4) →
-    TieMonth.CloseIn AI C s4 m closing month
 
 /-- **What a month that trades is told on the two sides, and that they correspond**: what a month whose
 order is carried out is told after the basket (`OrderedIn`), of the ledger's order `oa` carrying out
@@ -573,7 +570,7 @@ order is carried out is told after the basket (`OrderedIn`), of the ledger's ord
   security of a loss, waiting or left by the sales, whose period it falls in, or of one identical to it. -/
 structure TradeIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s s3 : MState M S) (m : Usize) (lv closing : Level) (sp : Spending) (mk : Market)
+    (s s3 : MState M S) (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
@@ -582,7 +579,7 @@ structure TradeIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : book
     (o : Outside J P (Fin N) Sec W Status Rates Item) (oa : OrderArgs) (ord : books.ledger.Order)
     (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs) : Prop
-    extends OrderedIn I BI AI C s3 m lv closing sp mk person year R plans identical assess month law before h a o oa
+    extends OrderedIn I BI AI C s3 m lv sp mk person year R plans identical assess month law before h a o oa
       planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa where
   order_in : ∀ ex s1, executePhase I s oa.taxable oa.month oa.quote ord =
       Result.ok (core.result.Result.Ok ex, s1) →
@@ -617,7 +614,7 @@ charges the action's fee if the basket is accepted and nothing if not, and nothi
 theorem ordered_month [FinEnum J] [FinEnum P]
     (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (sB s2 s3 : MState M S) (m : Usize)
-    (lv closing : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
+    (lv : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
@@ -635,7 +632,7 @@ theorem ordered_month [FinEnum J] [FinEnum P]
     (dc : TieDues.DuesCorr R.country month h ow)
     (hdraws : drawAll C sB oa.draws = Result.ok (core.result.Result.Ok (), s2))
     (hs3 : s3 = { s2 with shell := C.afterOrder s2 }) (dated : a.date.toMonth = month)
-    (hin : OrderedIn I BI AI C s3 m lv closing sp mk person year R plans identical assess month law before h a o oa
+    (hin : OrderedIn I BI AI C s3 m lv sp mk person year R plans identical assess month law before h a o oa
       planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa) :
     ∃ (s2 s' : MState M S) (paid : books.ledger.Spent) (ow' : books.ledger.Owing),
       monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk =
@@ -832,7 +829,7 @@ theorem trading_month [FinEnum J] [FinEnum P]
     {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : Execute.ListedJournal I U M)
     (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize)
-    (lv target closing : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
+    (lv target : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
@@ -854,7 +851,7 @@ theorem trading_month [FinEnum J] [FinEnum P]
     (given : ShelterGiven M oa.quote h o.quote date charges) :
     ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election,
       a.sells = sells → a.charges = charges → a.date = date →
-      TradeIn I BI AI C s s3 m lv closing sp mk person year R plans identical assess month law before h a o oa ord
+      TradeIn I BI AI C s s3 m lv sp mk person year R plans identical assess month law before h a o oa ord
         planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa →
       ∃ (s2 s' : MState M S) (paid : books.ledger.Spent) (ow' : books.ledger.Owing),
         monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk =
@@ -884,7 +881,7 @@ theorem trading_month [FinEnum J] [FinEnum P]
   have hbasket : (h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD (h, []) =
       (hb, ops) := by rw [hreb]; rfl
   obtain ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, fee, ext⟩ := ordered_month I BI AI C
-    { s1 with shell := sh } s2 s3 m lv closing sp mk person year R plans identical assess month law before h a o
+    { s1 with shell := sh } s2 s3 m lv sp mk person year R plans identical assess month law before h a o
     oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa judged hb ops hbasket heq clearB cA dc hdraws hs3
     (hin.order_in ex s1 hx).dated hin.toOrderedIn
   refine ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, ?_, ext⟩
@@ -917,7 +914,7 @@ a month whose order is carried out is told after the basket (`OrderedIn`), and t
 * `no_sells`, `no_buys`, `no_transfers`, `no_fee`: its basket is empty. -/
 structure DrawingIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s3 : MState M S) (m : Usize) (lv closing : Level) (sp : Spending) (mk : Market)
+    (s3 : MState M S) (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
@@ -926,7 +923,7 @@ structure DrawingIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : bo
     (o : Outside J P (Fin N) Sec W Status Rates Item) (oa : OrderArgs)
     (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs) : Prop
-    extends OrderedIn I BI AI C s3 m lv closing sp mk person year R plans identical assess month law before h a o oa
+    extends OrderedIn I BI AI C s3 m lv sp mk person year R plans identical assess month law before h a o oa
       planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa where
   dated : a.date.toMonth = month
   no_sells : a.sells = []
@@ -946,7 +943,7 @@ paid. -/
 theorem drawing_month [FinEnum J] [FinEnum P]
     (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize)
-    (lv target closing : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
+    (lv target : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
@@ -961,7 +958,7 @@ theorem drawing_month [FinEnum J] [FinEnum P]
     (clear : TieBasket.Clear identical h.register)
     (horder : C.order s m lv target sp = some oa) (ho : oa.order = none)
     (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3))
-    (hin : DrawingIn I BI AI C s3 m lv closing sp mk person year R plans identical assess month law before h a o oa
+    (hin : DrawingIn I BI AI C s3 m lv sp mk person year R plans identical assess month law before h a o oa
       planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa) :
     ∃ (s2 s' : MState M S) (paid : books.ledger.Spent) (ow' : books.ledger.Owing),
       monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk =
@@ -983,7 +980,7 @@ theorem drawing_month [FinEnum J] [FinEnum P]
   have hbasket := TieMonth.basket_nothing h law identical month o.quote o.permissions plans a o.counted
     hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
   obtain ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, fee, ext⟩ := ordered_month I BI AI C s s2 s3 m lv
-    closing sp mk person year R plans identical assess month law before h a o oa planOf ownerOf countryOf
+    sp mk person year R plans identical assess month law before h a o oa planOf ownerOf countryOf
     u0 c0 u1 c1 f0 f1 fx pa judged h [] hbasket rfl clear corr dc hdraws hs3 hin.dated hin.toOrderedIn
   refine ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, ?_, ext⟩
   rw [fee, hin.no_fee]

@@ -143,6 +143,7 @@ public import Merrillfront.Simulator.Ledger.Figures
 public import Merrillfront.Simulator.Ledger.Closes
 public import Merrillfront.Simulator.Ledger.Dues
 public import Merrillfront.Simulator.Ledger.DuesFall
+public import Merrillfront.Simulator.Ledger.SettleUp
 public import Merrillfront.Simulator.Ledger.Month
 public import Merrillfront.Simulator.Ledger.Posts
 public import Merrillfront.Simulator.Ledger.Total
@@ -206,4 +207,5 @@ public import Merrillfront.Simulator.Ledger.TieTradeMonth
 public import Merrillfront.Simulator.Ledger.TieOpen
 public import Merrillfront.Simulator.Ledger.TieDues
 public import Merrillfront.Simulator.Ledger.TieFallDue
+public import Merrillfront.Simulator.Ledger.TieLast
 public import Merrillfront.Simulator.Ledger.TieAny

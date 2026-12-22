@@ -548,14 +548,12 @@ structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
         (h.plan.essentials month) a.flexible (a.day month) (min a.charity a.flexible)) [] o.payouts
 
 /-- **What a quiet month is told on the two sides, and that they correspond**: the settlement's inputs
-(`SettleIn`), and the month is quiet at the close (`closing` is the level there) and in its events:
-* `closing`: at the state the settlement returns, the close is told as `CloseIn` says: no death, and the
-  year's close in December.
+(`SettleIn`), and the month is quiet in its events:
 * `no_events`: no life event comes from outside. -/
 structure MonthIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
     {M : Spec J P Sec W N L} (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s : MState M S) (m : Usize) (lv closing : Level) (sp : Spending) (mk : Market)
+    (s : MState M S) (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (plans : Plans J W) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
     (month : Month) (law : Laws J P W Status Rates month.taxYear)
@@ -565,9 +563,6 @@ structure MonthIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] 
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs) : Prop
     extends SettleIn I BI AI C s m lv sp mk person year R plans assess month law before h a o
       u0 c0 u1 c1 f0 f1 fx pa where
-  closing : ∀ (r : core.result.Result Receipt E) (s4 : MState M S),
-    monthly.scheduled.settlement.settle (modelBook I BI AI C) s m lv sp mk = Result.ok (r, s4) →
-    CloseIn AI C s4 m closing month
   no_events : o.events = []
 
 /-- **The household after a quiet month withheld what the month's pays did.** -/
@@ -599,7 +594,7 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     {M : Spec J P Sec W N L} (I : books.postings.Lots L)
     (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (m : Usize)
-    (lv target closing : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
+    (lv target : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
@@ -610,7 +605,7 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (dc : TieDues.DuesCorr R.country month h ow)
     (clear : TieBasket.Clear identical h.register)
     (idle : C.order s m lv target sp = none)
-    (hin : MonthIn I BI AI C { s with shell := C.afterOrder s } m lv closing sp mk person year R plans
+    (hin : MonthIn I BI AI C { s with shell := C.afterOrder s } m lv sp mk person year R plans
       assess month law before h a o u0 c0 u1 c1 f0 f1 fx pa) :
     ∃ (s2 s' : MState M S) (paid : books.ledger.Spent) (ow' : books.ledger.Owing),
       (modelBook I BI AI C).trade s m lv target sp =
