@@ -415,9 +415,8 @@ theorem inst_before_tie [FinEnum J] (country : Fin 2 → J) (M : Month) (law : L
     (hY : 1 ≤ M.year) (same : SameAt k.val Pw (TieDues.turned (TieDues.calendar M) o))
     (dc : TieDues.DuesCorr country M h o)
     (pays : PaysAs (payingOf k.val) (before (country k)).paying)
-    (closedW : ∀ cl, (TieDues.turned (TieDues.calendar M) o).before.closed = some cl →
-      (cl.withheld.val[k.val]!).val = Withheld.toward withheld (country k) M.taxYear.before)
-    (january : TieDues.calendar M = 1 → (TieDues.turned (TieDues.calendar M) o).before.closed.isSome) :
+    (kept : Withheld.toward withheld (country k) M.taxYear.before =
+      Withheld.toward h.withheld (country k) M.taxYear.before) :
     instBefore Pw k.val (TieDues.calendar M) = TaxDue.onAccount
       (Laws.instalments M law before h.assessed h.demanded withheld) (country k) M.taxYear.before := by
   have e := inst_tie M law before h.assessed h.demanded withheld hY (country k) false k.val
@@ -426,9 +425,9 @@ theorem inst_before_tie [FinEnum J] (country : Fin 2 → J) (M : Month) (law : L
   rw [e, same.instBefore]
   unfold DuesFall.instBefore
   by_cases h1 : TieDues.calendar M = 1
-  · obtain ⟨cl, hcl⟩ := Option.isSome_iff_exists.mp (january h1)
+  · obtain ⟨cl, hcl⟩ := Option.isSome_iff_exists.mp (dc.assessable (by omega))
     rw [hcl, dc.before.base k, dc.before.demanded k]
-    simp only [Option.elim, closedW cl hcl]
+    simp only [Option.elim, dc.closed_withheld k cl hcl, kept]
   · have none : ∀ x ∈ (payingOf k.val).instalments.val,
         ¬ (x.day.next = true ∧ x.day.month.val = TieDues.calendar M) :=
       fun x hx hnm => h1 (hnm.2 ▸ (payingOf_days _ x hx).1 hnm.1)
@@ -456,8 +455,8 @@ agrees at country `k` with the tax owing as the month reads it (`TieDues.turned`
 household's tax (`TieDues.DuesCorr`), the ledger's step at `k` (`CountryStep`) adds what the law's month
 demands of `country k`: its instalments on account of the year before and of this year, and its
 balance. Taken: the law's paying is the ledger's (`pays`); the ledger's withholding of the year so far is
-the household's (`hwk`), and its close's of the year before (`closedW`) with its tax left (`closedL`);
-in January, the year before is closed (`january`); the month assesses nothing (`now` is as was). -/
+the household's (`hwk`), and what the law reads withheld toward the year before is what the household had
+(`kept`); the month assesses nothing (`now` is as was). -/
 theorem country_tie [FinEnum J] (country : Fin 2 → J) (M : Month) (law : Laws J P W Status Rates M.taxYear)
     (before : Laws J P W Status Rates M.taxYear.before) (h : Household J P (Fin N) Sec W Status Item Carry)
     (withheld : List (Withheld J P)) (o : books.ledger.Owing) (w : Array U64 2#usize) (k : Fin 2)
@@ -467,12 +466,8 @@ theorem country_tie [FinEnum J] (country : Fin 2 → J) (M : Month) (law : Laws 
     (dc : TieDues.DuesCorr country M h o)
     (pays : PaysAs (payingOf k.val) (law (country k)).paying ∧ PaysAs (payingOf k.val) (before (country k)).paying)
     (hwk : (w.val[k.val]!).val = Withheld.toward withheld (country k) M.taxYear)
-    (closedW : ∀ cl, (TieDues.turned (TieDues.calendar M) o).before.closed = some cl →
-      (cl.withheld.val[k.val]!).val = Withheld.toward withheld (country k) M.taxYear.before)
-    (closedL : ∀ cl, (TieDues.turned (TieDues.calendar M) o).before.closed = some cl → ∀ a,
-      h.assessed (country k) M.taxYear.before = some a →
-      (cl.left.val[k.val]!).val = (a.due : ℤ) - a.refund - Withheld.toward withheld (country k) M.taxYear.before)
-    (january : TieDues.calendar M = 1 → (TieDues.turned (TieDues.calendar M) o).before.closed.isSome) :
+    (kept : Withheld.toward withheld (country k) M.taxYear.before =
+      Withheld.toward h.withheld (country k) M.taxYear.before) :
     let insts := Laws.instalments M law before h.assessed h.demanded withheld
     delta = (TaxDue.onAccount insts (country k) M.taxYear.before : ℤ) +
       TaxDue.onAccount insts (country k) M.taxYear +
@@ -480,7 +475,7 @@ theorem country_tie [FinEnum J] (country : Fin 2 → J) (M : Month) (law : Laws 
   intro insts
   set c := TieDues.calendar M with hcdef
   set T := TieDues.turned c o with hT
-  have hB := inst_before_tie country M law before h withheld o k Pw hY same dc pays.2 closedW january
+  have hB := inst_before_tie country M law before h withheld o k Pw hY same dc pays.2 kept
   have hTh := inst_this_tie country M law before h withheld o w k Pw hY same dc pays.1 hwk
   rw [step.delta_eq, hB, hTh]
   congr 1
@@ -525,7 +520,7 @@ theorem country_tie [FinEnum J] (country : Fin 2 → J) (M : Month) (law : Laws 
       rw [ite_eq_left_of_eq_true _ _ (eq_true cond)]
       simp only [Option.elim]
       simp only [paidOnAccount]
-      rw [hz, Nat.add_zero, Nat.min_eq_right hdle, closedL cl hcl a ha, dc.before.demanded k,
+      rw [hz, Nat.add_zero, Nat.min_eq_right hdle, dc.closed_left k cl hcl a ha, ← kept, dc.before.demanded k,
         TaxDue.onAccount_append, hzs]
       push_cast; ring
     · have hbd : DuesFall.balanceDue T.before k.val c = false := by
@@ -592,9 +587,8 @@ theorem february [FinEnum J] (M : Month) (law : Laws J P W Status Rates M.taxYea
 nothing: `fall_due`, from a tax owing that stands for the household's tax (`TieDues.DuesCorr`), adds up the
 law's dues of the month (`Laws.dues`), the US's step and then Canada's (`CountryStep`), and gives their
 total if it fits `i64`. Taken, as for `country_tie`, for each country: the law's paying is the ledger's
-(`pays`); the year's withholding the ledger reads is the household's (`hw`), and so is its close's of the
-year before (`closedW`) with its tax left (`closedL`); in January the year before is closed
-(`january`). -/
+(`pays`); the year's withholding the ledger reads is the household's (`hw`), and what the law reads
+withheld toward the year before is what the household had (`kept`). -/
 theorem fall_due_dues [FinEnum J] (country : Fin 2 → J) (bij : Function.Bijective country) (M : Month)
     (law : Laws J P W Status Rates M.taxYear) (before : Laws J P W Status Rates M.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (withheld : List (Withheld J P))
@@ -604,12 +598,8 @@ theorem fall_due_dues [FinEnum J] (country : Fin 2 → J) (bij : Function.Biject
       PaysAs (payingOf k.val) (law (country k)).paying ∧ PaysAs (payingOf k.val) (before (country k)).paying)
     (hw : Closes.withheldV (Figures.rowsOf annual.withheld) =
       some (Withheld.toward withheld (country 0) M.taxYear, Withheld.toward withheld (country 1) M.taxYear))
-    (closedW : ∀ (k : Fin 2) cl, (TieDues.turned (TieDues.calendar M) o).before.closed = some cl →
-      (cl.withheld.val[k.val]!).val = Withheld.toward withheld (country k) M.taxYear.before)
-    (closedL : ∀ (k : Fin 2) cl, (TieDues.turned (TieDues.calendar M) o).before.closed = some cl → ∀ a,
-      h.assessed (country k) M.taxYear.before = some a →
-      (cl.left.val[k.val]!).val = (a.due : ℤ) - a.refund - Withheld.toward withheld (country k) M.taxYear.before)
-    (january : TieDues.calendar M = 1 → (TieDues.turned (TieDues.calendar M) o).before.closed.isSome) :
+    (kept : ∀ k : Fin 2, Withheld.toward withheld (country k) M.taxYear.before =
+      Withheld.toward h.withheld (country k) M.taxYear.before) :
     books.ledger.fall_due o annual month ⦃ r => ∃ (w : Array U64 2#usize) (o1 : books.ledger.Owing) (d0 d1 : ℤ),
       (∀ k : Fin 2, (w.val[k.val]!).val = Withheld.toward withheld (country k) M.taxYear) ∧
       CountryStep month.val w 0 (prepared o month.val) o1 d0 ∧ CountryStep month.val w 1 o1 r.2 d1 ∧
@@ -636,9 +626,9 @@ theorem fall_due_dues [FinEnum J] (country : Fin 2 → J) (bij : Function.Biject
   · have hp : prepared o (TieDues.calendar M) = TieDues.turned (TieDues.calendar M) o := by
       unfold prepared turnedL TieDues.turned; simp [c2]
     rw [country_tie country M law before h withheld o w 0 _ o1 d0 hY s0 (hp ▸ SameAt.refl _ _) dc (pays 0)
-        (hwk 0) (closedW 0) (closedL 0) january,
+        (hwk 0) (kept 0),
       country_tie country M law before h withheld o w 1 o1 r.2 d1 hY s1
-        ((CountryStep.same s0 1 (by decide)).trans (hp ▸ SameAt.refl _ _)) dc (pays 1) (hwk 1) (closedW 1) (closedL 1) january]
+        ((CountryStep.same s0 1 (by decide)).trans (hp ▸ SameAt.refl _ _)) dc (pays 1) (hwk 1) (kept 1)]
 
 /-- **`fall_due` in the month, as what it returns**: under the hypotheses of `fall_due_dues`, when the
 law's dues of the month add up to an `i64`, `fall_due` gives their total, and the tax owing it leaves is
@@ -652,12 +642,8 @@ theorem fall_due_posted [FinEnum J] (country : Fin 2 → J) (bij : Function.Bije
       PaysAs (payingOf k.val) (law (country k)).paying ∧ PaysAs (payingOf k.val) (before (country k)).paying)
     (hw : Closes.withheldV (Figures.rowsOf annual.withheld) =
       some (Withheld.toward withheld (country 0) M.taxYear, Withheld.toward withheld (country 1) M.taxYear))
-    (closedW : ∀ (k : Fin 2) cl, (TieDues.turned (TieDues.calendar M) o).before.closed = some cl →
-      (cl.withheld.val[k.val]!).val = Withheld.toward withheld (country k) M.taxYear.before)
-    (closedL : ∀ (k : Fin 2) cl, (TieDues.turned (TieDues.calendar M) o).before.closed = some cl → ∀ a,
-      h.assessed (country k) M.taxYear.before = some a →
-      (cl.left.val[k.val]!).val = (a.due : ℤ) - a.refund - Withheld.toward withheld (country k) M.taxYear.before)
-    (january : TieDues.calendar M = 1 → (TieDues.turned (TieDues.calendar M) o).before.closed.isSome)
+    (kept : ∀ k : Fin 2, Withheld.toward withheld (country k) M.taxYear.before =
+      Withheld.toward h.withheld (country k) M.taxYear.before)
     (fit : -2 ^ 63 ≤ ((Laws.dues M law before h.assessed h.assessed h.demanded withheld).map (·.amount)).sum ∧
       ((Laws.dues M law before h.assessed h.assessed h.demanded withheld).map (·.amount)).sum < 2 ^ 63) :
     ∃ (v : I64) (o' o1 : books.ledger.Owing) (w : Array U64 2#usize) (d0 d1 : ℤ),
@@ -666,8 +652,7 @@ theorem fall_due_posted [FinEnum J] (country : Fin 2 → J) (bij : Function.Bije
       (∀ k : Fin 2, (w.val[k.val]!).val = Withheld.toward withheld (country k) M.taxYear) ∧
       CountryStep (TieDues.calendar M) w 0 (prepared o (TieDues.calendar M)) o1 d0 ∧
       CountryStep (TieDues.calendar M) w 1 o1 o' d1 := by
-  have hs := fall_due_dues country bij M law before h withheld o annual month hm hY dc pays hw closedW closedL
-    january
+  have hs := fall_due_dues country bij M law before h withheld o annual month hm hY dc pays hw kept
   cases hf : books.ledger.fall_due o annual month with
   | ret x =>
     rw [hf] at hs
@@ -759,23 +744,23 @@ before December that assesses nothing (the year before's assessments are the hou
 before, and the month is not February, when the ledger assesses): `fall_due`'s steps (`CountryStep`), from
 an owing that stands for the household `h`, leave one that stands for a household `h'` with the same
 assessments that was demanded on account what `h` was and what the month's dues demanded on account
-(`Laws.dues`). Taken as for `fall_due_dues`, with `h'`'s instalments toward each year fitting `u64`. -/
+(`Laws.dues`, on `h'`'s withholding), and withheld toward the year before what `h` had (`kept`). Taken as
+for `fall_due_dues`, with `h'`'s instalments toward each year fitting `u64`. -/
 theorem DuesCorr.posted [FinEnum J] (country : Fin 2 → J) (M : Month) (law : Laws J P W Status Rates M.taxYear)
     (before : Laws J P W Status Rates M.taxYear.before) (h h' : Household J P (Fin N) Sec W Status Item Carry)
-    (withheld : List (Withheld J P)) (o o1 o' : books.ledger.Owing) (w : Array U64 2#usize) (d0 d1 : ℤ)
+    (o o1 o' : books.ledger.Owing) (w : Array U64 2#usize) (d0 d1 : ℤ)
     (hY : 1 ≤ M.year) (c2 : TieDues.calendar M ≠ 2) (c12 : TieDues.calendar M ≠ 12)
     (dc : TieDues.DuesCorr country M h o)
     (s0 : CountryStep (TieDues.calendar M) w 0 (prepared o (TieDues.calendar M)) o1 d0)
     (s1 : CountryStep (TieDues.calendar M) w 1 o1 o' d1)
     (pays : ∀ k : Fin 2,
       PaysAs (payingOf k.val) (law (country k)).paying ∧ PaysAs (payingOf k.val) (before (country k)).paying)
-    (hwk : ∀ k : Fin 2, (w.val[k.val]!).val = Withheld.toward withheld (country k) M.taxYear)
-    (closedW : ∀ (k : Fin 2) cl, (TieDues.turned (TieDues.calendar M) o).before.closed = some cl →
-      (cl.withheld.val[k.val]!).val = Withheld.toward withheld (country k) M.taxYear.before)
-    (january : TieDues.calendar M = 1 → (TieDues.turned (TieDues.calendar M) o).before.closed.isSome)
+    (hwk : ∀ k : Fin 2, (w.val[k.val]!).val = Withheld.toward h'.withheld (country k) M.taxYear)
+    (kept : ∀ k : Fin 2, Withheld.toward h'.withheld (country k) M.taxYear.before =
+      Withheld.toward h.withheld (country k) M.taxYear.before)
     (assessed : h'.assessed = h.assessed)
     (hdem : ∀ j Y, TaxDue.onAccount h'.demanded j Y = TaxDue.onAccount h.demanded j Y +
-      TaxDue.onAccount (Laws.dues M law before h.assessed h.assessed h.demanded withheld) j Y)
+      TaxDue.onAccount (Laws.dues M law before h.assessed h.assessed h.demanded h'.withheld) j Y)
     (fits : ∀ k : Fin 2, TaxDue.onAccount h'.demanded (country k) M.taxYear.before ≤ 2 ^ 64 - 1 ∧
       TaxDue.onAccount h'.demanded (country k) M.taxYear ≤ 2 ^ 64 - 1) :
     TieDues.DuesCorr country (M + 1) h' o' := by
@@ -786,7 +771,7 @@ theorem DuesCorr.posted [FinEnum J] (country : Fin 2 → J) (M : Month) (law : L
   have t2 : TieDues.turned (TieDues.calendar (M + 1)) o' = o' := by
     have : TieDues.calendar M + 1 ≠ 1 := by unfold TieDues.calendar; omega
     unfold TieDues.turned; rw [ec]; simp only [this, ↓reduceIte]
-  have ins := onAccount_dues M law before h.assessed h.assessed h.demanded withheld
+  have ins := onAccount_dues M law before h.assessed h.assessed h.demanded h'.withheld
   obtain ⟨b1, a1, c1, tb1, ta1, tc1, ts1⟩ := CountryStep.keeps s1
   obtain ⟨b0, a0, c0, tb0, ta0, tc0, ts0⟩ := CountryStep.keeps s0
   have dB : ∀ k : Fin 2, (o'.before.demanded.val[k.val]!).val =
@@ -796,7 +781,7 @@ theorem DuesCorr.posted [FinEnum J] (country : Fin 2 → J) (M : Month) (law : L
     have f := (fits k).1
     rw [hdem, ins] at f ⊢
     rw [sQ.bdem, st.before_demanded, sP.bdem, dc.before.demanded k,
-      inst_before_tie country M law before h withheld o k Pw hY sP dc (pays k).2 (closedW k) january]
+      inst_before_tie country M law before h h'.withheld o k Pw hY sP dc (pays k).2 (kept k)]
     exact Nat.min_eq_right f
   have dT : ∀ k : Fin 2, (o'.this.demanded.val[k.val]!).val =
       TaxDue.onAccount h'.demanded (country k) M.taxYear := by
@@ -805,7 +790,7 @@ theorem DuesCorr.posted [FinEnum J] (country : Fin 2 → J) (M : Month) (law : L
     have f := (fits k).2
     rw [hdem, ins] at f ⊢
     rw [sQ.tdem, st.this_demanded, sP.tdem, dc.this.demanded k,
-      inst_this_tie country M law before h withheld o w k Pw hY sP dc (pays k).1 (hwk k)]
+      inst_this_tie country M law before h h'.withheld o w k Pw hY sP dc (pays k).1 (hwk k)]
     exact Nat.min_eq_right f
   have dS : ∀ k : Fin 2, o'.before.settled.val[k.val]! = true ↔
       (o'.before.assessed = true ∧ 4 < TieDues.calendar M + 1) := by
@@ -834,7 +819,7 @@ theorem DuesCorr.posted [FinEnum J] (country : Fin 2 → J) (M : Month) (law : L
         have := hst.mp rfl
         simp only [Bool.or_true, true_and, true_iff]
         omega
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [t2, ey]
     refine ⟨dB, fun k => ?_, fun k => ?_, fun hA => ?_⟩
     · rw [b1, b0, dc.before.base k, assessed]
@@ -850,12 +835,21 @@ theorem DuesCorr.posted [FinEnum J] (country : Fin 2 → J) (M : Month) (law : L
   · intro h2
     rw [ec] at h2
     rw [t2, c1, c0]
-    exact january (by omega)
+    exact dc.assessable (by omega)
+  · intro k cl hcl
+    rw [t2, c1, c0] at hcl
+    rw [ey, kept k]
+    exact dc.closed_withheld k cl hcl
+  · intro k cl hcl a ha
+    rw [t2, c1, c0] at hcl
+    rw [ey] at ha ⊢
+    rw [kept k]
+    exact dc.closed_left k cl hcl a (by rw [← assessed]; exact ha)
 
 /-- **The correspondence carries over a month with fresh dues** to the household the specification's
 month gives, in a month before December that is not February and assesses nothing: `fall_due`'s steps
 leave a tax owing that stands for it. Taken as for `DuesCorr.posted`, the withholding the ledger reads
-being the household's after the month. -/
+being the household's after the month, and nothing of the month's withheld toward the year before. -/
 theorem step_posted [FinEnum J] [FinEnum P] {Election : Type}
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (M : Month)
@@ -871,10 +865,8 @@ theorem step_posted [FinEnum J] [FinEnum P] {Election : Type}
       PaysAs (payingOf k.val) (law (country k)).paying ∧ PaysAs (payingOf k.val) (before (country k)).paying)
     (hwk : ∀ k : Fin 2, (w.val[k.val]!).val =
       Withheld.toward (step plans identical assess M law before h a o).1.withheld (country k) M.taxYear)
-    (closedW : ∀ (k : Fin 2) cl, (TieDues.turned (TieDues.calendar M) ow).before.closed = some cl →
-      (cl.withheld.val[k.val]!).val =
-        Withheld.toward (step plans identical assess M law before h a o).1.withheld (country k) M.taxYear.before)
-    (january : TieDues.calendar M = 1 → (TieDues.turned (TieDues.calendar M) ow).before.closed.isSome)
+    (kept : ∀ k : Fin 2,
+      Withheld.toward (step plans identical assess M law before h a o).2.withheld (country k) M.taxYear.before = 0)
     (fits : ∀ k : Fin 2,
       TaxDue.onAccount (step plans identical assess M law before h a o).1.demanded (country k) M.taxYear.before ≤
         2 ^ 64 - 1 ∧
@@ -882,9 +874,11 @@ theorem step_posted [FinEnum J] [FinEnum P] {Election : Type}
         2 ^ 64 - 1) :
     TieDues.DuesCorr country (M + 1) (step plans identical assess M law before h a o).1 ow' := by
   have ka := TieDues.step_assessed plans identical assess M law before h a o hassess
-  refine DuesCorr.posted country M law before h _ _ ow o1 ow' w d0 d1 hY c2 c12 dc s0 s1 pays hwk closedW
-    january ka (fun j Y => ?_) fits
-  rw [TieDues.step_onAccount, ka]
+  refine DuesCorr.posted country M law before h _ ow o1 ow' w d0 d1 hY c2 c12 dc s0 s1 pays hwk (fun k => ?_)
+    ka (fun j Y => ?_) fits
+  · rw [(step_taxKept plans identical assess M law before h a o).2, TieDues.toward_append, kept k,
+      Nat.add_zero]
+  · rw [TieDues.step_onAccount, ka]
 
 end Tie
 

@@ -120,6 +120,13 @@ def Inv (now : Month) (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool
   CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s h [] s.g.owing ∧
     TieDues.DuesCorr R.country now h s.g.owing ∧ TieBasket.Clear identical h.register
 
+/-- **Nothing the month withholds is toward the year before**: what the specification's month withholds
+toward each country's tax is toward this year's, as the ledger's close of the year before takes it. -/
+def InYear (x : Args J P Sec W Status Rates N Item Level Spending Market)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election) : Prop :=
+  ∀ k : Fin 2, Withheld.toward (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).2.withheld
+    (R.country k) x.month.taxYear.before = 0
+
 /-- **What kind of month it is, on the ledger's side**, at the state `s` the month starts at, for the
 household `h`, with what the comparison fixes of it:
 * `quiet`: the order is empty (`idle`) and nobody dies; the shell's pay, income facts, rate and payment
@@ -184,7 +191,8 @@ def Case.For {s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S}
 household with a clear register at the start of the month (`Inv`), for any month and any kind of month (`Case`) in which `Case.For`
 can hold (today: no dues, no assessment, no close; the module's note): there are sales
 (none unless the order trades: those the order made) such that for any action of them told as the kind
-of month asks (`Case.For`), the ledger's month runs (`Ran`) to a state that stands for the household
+of month asks (`Case.For`), whose month withholds nothing toward the year before (`InYear`), the ledger's
+month runs (`Ran`) to a state that stands for the household
 `step` gives, whose register is clear, at the start of the next month (`Inv` again). -/
 theorem month
     (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh → ∃ ex, r = core.result.Result.Ok ex)
@@ -195,16 +203,16 @@ theorem month
     (x : Args J P Sec W Status Rates N Item Level Spending Market)
     (inv : Inv Rl pool person year R identical x.month s h) (c : Case I Rl pool AI C s h x) :
     ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
-      c.For I Rl pool AI C person year R plans identical a →
+      c.For I Rl pool AI C person year R plans identical a → InYear R plans identical assess x h a →
       ∃ s', Ran I Rl pool AI C s x s' ∧
         Inv Rl pool person year R identical (x.month + 1) s'
           (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 := by
   obtain ⟨corr, dc, clear⟩ := inv
-  have next := fun a away hassess fresh =>
-    TieDues.step_next plans identical assess x.month x.law x.before h a x.o dc away hassess fresh
+  have next := fun a away hassess fresh kept =>
+    TieDues.step_next plans identical assess x.month x.law x.before h a x.o dc away hassess fresh kept
   cases c with
   | quiet u0 c0 u1 c1 f0 f1 fx pa idle =>
-    refine ⟨[], fun a _ hin => ?_⟩
+    refine ⟨[], fun a _ hin kept => ?_⟩
     obtain ⟨_, s', _, ht, hs, hc, corr', clear', -⟩ := quiet_month I Lots.inheritingBI AI C s x.m x.lv x.target
       x.closing x.sp x.market person year R plans identical assess x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1 fx
       pa corr.1 (dc.still hin.away) clear idle hin
@@ -213,41 +221,41 @@ theorem month
       clear hin _ s' hs
     have e := corr'.2.2.2
     exact ⟨s', ⟨_, s', _, ht, hs, hc⟩, by rw [e]; exact ⟨corr', lots⟩, by
-      rw [e]; exact next a hin.away hin.not_assessing hin.no_fresh_dues, clear'⟩
+      rw [e]; exact next a hin.away hin.not_assessing hin.no_fresh_dues kept, clear'⟩
   | death u0 c0 u1 c1 f0 f1 fx pa da ev e dead idle nodeem nostep counts =>
-    refine ⟨[], fun a _ hin => ?_⟩
+    refine ⟨[], fun a _ hin kept => ?_⟩
     obtain ⟨_, s4, s', _, ht, hs, hc, corr', clear', -⟩ := death_month I Rl pool AI C s x.m x.lv x.target x.closing
       x.sp x.market person year R plans identical assess x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1 fx pa da ev e
       dead corr (dc.still hin.away) clear idle hin nodeem nostep counts
     have e := corr'.1.2.2.2
     exact ⟨s', ⟨_, s4, _, ht, hs, hc⟩, by rw [e]; exact corr', by
-      rw [e]; exact next a hin.away hin.not_assessing hin.no_fresh_dues, clear'⟩
+      rw [e]; exact next a hin.away hin.not_assessing hin.no_fresh_dues kept, clear'⟩
   | drawing oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 horder ho traded =>
-    refine ⟨[], fun a _ hin => ?_⟩
+    refine ⟨[], fun a _ hin kept => ?_⟩
     obtain ⟨_, s', _, hs, hc, corr', clear', -⟩ := drawing_month I Lots.inheritingBI AI C s s3 x.m x.lv x.target
       x.closing x.sp x.market person year R plans identical assess x.month x.law x.before h a x.o oa planOf ownerOf
       countryOf u0 c0 u1 c1 f0 f1 fx pa judged corr (dc.still hin.away) clear horder ho traded hin
     have e := corr'.1.2.2.2
     exact ⟨s', ⟨s3, s', _, traded, hs, hc⟩, by rw [e]; exact corr', by
-      rw [e]; exact next a hin.away hin.not_assessing hin.no_fresh_dues, clear'⟩
+      rw [e]; exact next a hin.away hin.not_assessing hin.no_fresh_dues kept, clear'⟩
   | trading oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 horder ho htax traded date day charges
       shelters =>
     obtain ⟨sells, H⟩ := trading_month hj Lots.inheritingBI AI C s s3 x.m x.lv x.target x.closing x.sp x.market person
       year R plans identical assess x.month x.law x.before h x.o oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1
       fx pa judgedX judged corr dc.still clear horder ho htax traded date day charges shelters
-    refine ⟨sells, fun a hs hin => ?_⟩
+    refine ⟨sells, fun a hs hin kept => ?_⟩
     obtain ⟨hch, hdate, hin⟩ := hin
     obtain ⟨_, s', _, hset, hc, corr', clear', -⟩ := H a hs hch hdate hin
     have e := corr'.1.2.2.2
     exact ⟨s', ⟨s3, s', _, traded, hset, hc⟩, by rw [e]; exact corr', by
-      rw [e]; exact next a hin.away hin.not_assessing hin.no_fresh_dues, clear'⟩
+      rw [e]; exact next a hin.away hin.not_assessing hin.no_fresh_dues kept, clear'⟩
 
 /-! ## 3. Runs of months -/
 
 /-- **The next `n` months from the month `now`, `s` and `h` tie**: the ledger's state stands for the
 household with a clear register at the start of `now` (`Inv`), and, unless no month is left, whatever the
 month `now` is told (`Args`) and whatever kind of month it is (`Case`), there are sales such that for any action of them told as the kind of month
-asks (`Case.For`), the ledger's month runs (`Ran`) to a state from which the next `n - 1` months from `now + 1` tie, for
+asks (`Case.For`) and withholding nothing toward the year before (`InYear`), the ledger's month runs (`Ran`) to a state from which the next `n - 1` months from `now + 1` tie, for
 the household `step` gives. A month in which `Case.For` cannot hold (today: one with dues, an assessment
 or a close) satisfies this vacuously, so `Tied` is a whole run's tie only once every month can be told. -/
 def Tied : ℕ → Month → MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S →
@@ -257,7 +265,7 @@ def Tied : ℕ → Month → MState (Lots.inheritingSpec (W := W) (Z := Z) Rl po
     ∀ (x : Args J P Sec W Status Rates N Item Level Spending Market) (c : Case I Rl pool AI C s h x),
       x.month = now →
       ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
-        c.For I Rl pool AI C person year R plans identical a →
+        c.For I Rl pool AI C person year R plans identical a → InYear R plans identical assess x h a →
         ∃ s', Ran I Rl pool AI C s x s' ∧
           Tied n (now + 1) s' (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1
 
@@ -279,8 +287,8 @@ theorem tied
     refine ⟨inv, fun x c hm => ?_⟩
     subst hm
     obtain ⟨sells, H⟩ := month I Rl pool AI C person year R plans identical assess judgedX judged hj s h x inv c
-    refine ⟨sells, fun a hs hin => ?_⟩
-    obtain ⟨s', ran, inv'⟩ := H a hs hin
+    refine ⟨sells, fun a hs hin kept => ?_⟩
+    obtain ⟨s', ran, inv'⟩ := H a hs hin kept
     exact ⟨s', ran, tied judgedX judged hj n _ s' _ inv'⟩
 
 end Month
