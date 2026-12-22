@@ -9,22 +9,23 @@ public import Merrillfront.Simulator.Step.Examples
 `TieAny.Tied` speaks of every month whose `Case.For` holds and says nothing of a month whose `Case.For`
 cannot hold. Here, for an invented household, concrete months are shown to satisfy every hypothesis.
 
-The household: Ada and Ben (`Core/Cast.lean`), US citizens resident in Canada, with one account, an
+The household: Ada and Ben (`Core/Cast.lean`), US citizens resident in Canada, with two accounts: an
 ordinary taxable account they hold in common in equal shares, kept by the US by lot and by Canada by
-pool under the encoded law (`StepExamples.law`). The ledger's side is the real lots, each sleeve opened
-by `lots::open` (section 1), and a shell whose conversions are constants (section 3).
+pool under the encoded law (`StepExamples.law`), and Ada's TFSA, which opens with one block of the stock
+sleeve's security (`tfsaLot`), pooled by neither country. The ledger's side is the real lots, each
+sleeve opened by `lots::open` (section 1), and a shell whose conversions are constants (section 3).
 
 * Section 2: the household and the ledger's opening state, and the three openings `opening_tied` takes
   (`opening_cash`, `opening_lots`, `opening_tax`).
-* Section 4: **a quiet May** (`may_for`), the opening month: a pay into the account and flexible spending
-  paid from it, no order, no life event; the run from it ties (`may_tied`), and May is fed to that tie
+* Section 4: **a quiet May** (`may_for`), the opening month: a pay into the taxable account and flexible
+  spending paid from it, no order, no life event; the run from it ties (`may_tied`), and May is fed to that tie
   from its statement alone, its sales named there as none (`may_ran`).
 
 What the examples do not show, each a choice made to keep them small:
 * the readings read nothing (`zeroReadings`): the ledger's pay, leave, benefit, withholding and payout
   figures stay at nothing, whatever is paid; so nothing is withheld from the pay;
 * the tax engine assesses nothing, and so does the ledger's assessor;
-* the account holds no shares, and the growth pays no interest and no payout.
+* the taxable account holds no shares, and the growth pays no interest and no payout.
 -/
 
 @[expose] public section
@@ -162,9 +163,9 @@ def joint : Ownership Person := ⟨[(.ada, 1), (.ben, 1)], by decide, by decide�
 /-- The two owners of the ledger: Ada, then Ben. -/
 def person : Fin 2 → Person := ![.ada, .ben]
 
-/-- **How the ledger's lots read the household**: the taxable account is the one account; sleeve `s`'s
-pool `p` is the security `2 p + s`. -/
-def reading : Lots.Reading Country Person ℕ 1 where
+/-- **How the ledger's lots read the household**: the taxable account is the first; sleeve `s`'s pool
+`p` is the security `2 p + s`; the TFSA holds of each sleeve the security of its first pool. -/
+def reading : Lots.Reading Country Person ℕ 2 where
   us := .us
   canada := .canada
   taxable := 0
@@ -185,34 +186,61 @@ def pool : Fin 2 → ℕ := fun _ => 0
 /-- The household's owners of each of the three holdings of a sleeve. -/
 def title (_ : ℕ) : Ownership Person := joint
 
-/-- The account: held in common by Ada and Ben in equal shares. -/
-def holdingOf : Fin 1 → Holding Person := fun _ => Holding.inCommon joint
+/-- The accounts: the taxable one held in common by Ada and Ben in equal shares, the TFSA Ada's. -/
+def holdingOf : Fin 2 → Holding Person := ![Holding.inCommon joint, Holding.inCommon (.sole .ada)]
 
-/-- The books at the opening: one ordinary account holding `cash` and no shares, each country keeping
-its records as its 2026 law pools. -/
-def openBooks (cash : ℕ) : Books Country Person (Fin 1) ℕ Wrapper :=
-  .opening (fun _ => .ordinary) holdingOf (fun _ => cash) fun j => (law2026 j).pools
+/-- The accounts' wrappers: an ordinary account, then a TFSA. -/
+def wrapperOf : Fin 2 → Wrapper := ![.ordinary, .tfsa]
 
-/-- **The household at the opening**, with `cash` in its account: Ada and Ben married, everyone a US
-citizen resident in Canada, their heirs their children, no payment, tax or withholding on record. -/
-def house (cash : ℕ) : Household Country Person (Fin 1) ℕ Wrapper Status Item Unit where
+/-- The accounts' cash: `cash` in the taxable account, `tfsa` in the TFSA. -/
+def cashOfs (cash tfsa : ℕ) : Fin 2 → ℕ := ![cash, tfsa]
+
+/-- The books before the TFSA's block: the two accounts holding `cash` and `tfsa` and no shares, each
+country keeping its records as its 2026 law pools. -/
+def emptyBooks (cash tfsa : ℕ) : Books Country Person (Fin 2) ℕ Wrapper :=
+  .opening wrapperOf holdingOf (cashOfs cash tfsa) fun j => (law2026 j).pools
+
+/-- The units the TFSA opens with of the stock sleeve's security. -/
+def tfsaUnits : ℕ := 1_000
+
+/-- **The TFSA's opening block**: `tfsaUnits` units of the stock sleeve's security, bought in March 2027
+at one dollar in each country. -/
+def tfsaLot : Lots.ShelterLot Country ℕ 2 := ⟨1, 0, Date.mk 2027 3 2, tfsaUnits, fun _ => 1_00⟩
+
+theorem tfsa_acquires (cash tfsa : ℕ) :
+    ((emptyBooks cash tfsa).acquire 1 0 (Date.mk 2027 3 2) tfsaUnits 0 fun _ => 1_00).isSome := by
+  rw [Books.acquire_isSome]
+  exact ⟨by decide, Nat.zero_le _⟩
+
+/-- **The books at the opening**: the empty books with the TFSA's block acquired into them. -/
+def openBooks (cash tfsa : ℕ) : Books Country Person (Fin 2) ℕ Wrapper :=
+  (((emptyBooks cash tfsa).acquire 1 0 (Date.mk 2027 3 2) tfsaUnits 0 fun _ => 1_00).get
+    (tfsa_acquires cash tfsa)).1
+
+/-- **The household at the opening**, with `cash` in the taxable account and `tfsa` in the TFSA: Ada and
+Ben married, everyone a US citizen resident in Canada, their heirs their children, no payment, tax or
+withholding on record. -/
+def house (cash tfsa : ℕ) : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit where
   facts p := ⟨p ≠ .eve, Cast.spouse p, inCanada p⟩
   heirs
     | .ada | .ben => children
     | .cy => ⟨[(.di, 1), (.eve, 1)], by decide, by decide⟩
     | .di | .eve => .sole .cy
   spouse_other := by intro p; cases p <;> simp [Cast.spouse]
-  books := openBooks cash
+  books := openBooks cash tfsa
   register := .empty
   carried := ()
 
-/-- The ledger's one account, holding `cash` and no units. -/
+/-- The ledger's taxable account, holding `cash` and no units. -/
 def account (cash : U64) : books.postings.Account := ⟨cash, Array.repeat 2#usize 0#u64⟩
 
-/-- **The ledger's opening figures**: the one account, nothing billed, owed, paid, withheld or
+/-- The ledger's TFSA, holding `tfsa` and `tfsaUnits` units of the stock sleeve. -/
+def tfsaAccount (tfsa : U64) : books.postings.Account := ⟨tfsa, Array.make 2#usize [1_000#u64, 0#u64]⟩
+
+/-- **The ledger's opening figures**: the two accounts, nothing billed, owed, paid, withheld or
 received, the tax owing empty, at the price level `level`. -/
-def ghost (cash : U64) (level : U64) : Ghost Country Person ℕ Wrapper 1 where
-  cash := ⟨alloc.vec.Vec.from [account cash] (by simp; scalar_tac), 0#i64, 0#u64⟩
+def ghost (cash tfsa : U64) (level : U64) : Ghost Country Person ℕ Wrapper 2 where
+  cash := ⟨alloc.vec.Vec.from [account cash, tfsaAccount tfsa] (by simp; scalar_tac), 0#i64, 0#u64⟩
   tallies := ⟨Array.repeat 2#usize (Array.repeat 3#usize 0#i64),
     Array.repeat 2#usize (alloc.vec.Vec.new _), Array.repeat 2#usize (Array.repeat 2#usize 0#u64),
     Array.repeat 2#usize (Array.repeat 3#usize 0#u64), Array.repeat 2#usize 0#u64, level⟩
@@ -221,21 +249,67 @@ def ghost (cash : U64) (level : U64) : Ghost Country Person ℕ Wrapper 1 where
   annual := ⟨Array.repeat 2#usize (Array.repeat 4#usize 0#u64), Array.repeat 2#usize (Array.repeat 2#usize 0#u64),
     Array.repeat 2#usize (Array.repeat 2#usize 0#u64)⟩
   owing := ⟨books.ledger.EMPTY_DUES, books.ledger.EMPTY_DUES⟩
-  lots := openBooks cash.val
+  lots := openBooks cash.val tfsa.val
   posted := []
 
 /-- The real lots' specification for this household. -/
 abbrev spec := Lots.inheritingSpec (W := Wrapper) (Z := Acct) reading pool
 
-theorem opening_run (cash : ℕ) :
-    (Books.opening (openBooks cash).holdings.wrapper (openBooks cash).holdings.holding
-      (openBooks cash).holdings.cash (openBooks cash).pools).run
-      (Lots.openingOps reading (openBooks cash).holdings.holding title [] []) = some (openBooks cash, 0) := by
+theorem tfsa_acquired (cash tfsa : ℕ) :
+    (emptyBooks cash tfsa).acquire 1 0 (Date.mk 2027 3 2) tfsaUnits 0 (fun _ => 1_00) =
+      some (openBooks cash tfsa, (((emptyBooks cash tfsa).acquire 1 0 (Date.mk 2027 3 2) tfsaUnits 0
+        fun _ => 1_00).get (tfsa_acquires cash tfsa)).2) :=
+  (Option.some_get (tfsa_acquires cash tfsa)).symm
+
+/-- **The books at the opening**: the accounts' wrappers, owners, cash and pooling as at the start, no
+lot in the taxable account, and in the TFSA one block of `tfsaUnits` units of the stock sleeve's
+security. -/
+theorem open_fields (cash tfsa : ℕ) :
+    (openBooks cash tfsa).holdings.wrapper = wrapperOf ∧ (openBooks cash tfsa).holdings.holding = holdingOf ∧
+      (openBooks cash tfsa).holdings.cash = cashOfs cash tfsa ∧
+      (openBooks cash tfsa).pools = (fun j => (law2026 j).pools) ∧
+      (openBooks cash tfsa).holdings.lots 0 = [] ∧
+      ∃ blk : Block Person ℕ, (openBooks cash tfsa).holdings.lots 1 = [some blk] ∧ blk.security = 0 ∧
+        blk.shares = tfsaUnits := by
+  obtain ⟨pos, paidFor, drawn, hh, hp, -⟩ := TieShelter.acquire_facts (tfsa_acquired cash tfsa)
+  obtain ⟨-, hpf⟩ := Holdings.withdraw_accepted _ _ _ _ drawn
+  rw [hh, hp, hpf]
+  refine ⟨rfl, rfl, ?_, rfl, rfl, (emptyBooks cash tfsa).holdings.block 1 0 (Date.mk 2027 3 2) tfsaUnits pos,
+    by simp [Holdings.addBlock, emptyBooks, Books.opening], rfl, ?_⟩
+  · funext a; simp [Function.update_eq_self, emptyBooks, Books.opening, Holdings.addBlock]
+  · simp [Holdings.block, Block.shares, Ownership.total_apportion]
+
+theorem opening_eq (cash tfsa : ℕ) :
+    Books.opening (openBooks cash tfsa).holdings.wrapper (openBooks cash tfsa).holdings.holding
+      (openBooks cash tfsa).holdings.cash (openBooks cash tfsa).pools = emptyBooks cash tfsa := by
+  obtain ⟨hw, hh, hc, hp, -⟩ := open_fields cash tfsa
+  rw [hw, hh, hc, hp]
+  rfl
+
+theorem taxable_run (cash tfsa : ℕ) :
+    (emptyBooks cash tfsa).run (Lots.taxableOps reading holdingOf title []) = some (emptyBooks cash tfsa, 0) := by
   have e : Function.update holdingOf reading.taxable (Holding.inCommon (title 2)) = holdingOf := by
-    funext a; fin_cases a; rfl
-  have e2 : (openBooks cash).holdings.holding = holdingOf := rfl
-  simp only [Lots.openingOps, Lots.taxableOps, Lots.shelterOps, List.map_nil, List.append_nil, Lots.openOps, List.flatMap_nil, List.nil_append, Books.run, Books.step,
-    Option.bind_some, Option.map_some, e2, e]
+    funext a; fin_cases a <;> rfl
+  simp only [Lots.taxableOps, Lots.openOps, List.flatMap_nil, List.nil_append, Books.run, Books.step,
+    Option.bind_some, Option.map_some, e]
+  rfl
+
+theorem shelter_ran (cash tfsa : ℕ) :
+    ∃ ch, (emptyBooks cash tfsa).run (Lots.shelterOps [tfsaLot]) = some (openBooks cash tfsa, ch) := by
+  simp only [Lots.shelterOps, List.map_cons, List.map_nil, Books.run, Books.step, tfsaLot]
+  rw [tfsa_acquired]
+  exact ⟨_, rfl⟩
+
+theorem opening_run (cash tfsa : ℕ) :
+    ∃ k, (Books.opening (openBooks cash tfsa).holdings.wrapper (openBooks cash tfsa).holdings.holding
+      (openBooks cash tfsa).holdings.cash (openBooks cash tfsa).pools).run
+      (Lots.openingOps reading (openBooks cash tfsa).holdings.holding title [] [tfsaLot]) =
+        some (openBooks cash tfsa, k) := by
+  obtain ⟨ch, hs⟩ := shelter_ran cash tfsa
+  refine ⟨0 + ch, ?_⟩
+  rw [opening_eq, (open_fields cash tfsa).2.1, Lots.openingOps, Books.run_append, taxable_run, Option.bind_some]
+  dsimp only
+  rw [hs]
   rfl
 
 theorem titled : ∀ i, i < 3 → (title i).owners =
@@ -247,36 +321,48 @@ theorem titled : ∀ i, i < 3 → (title i).owners =
   rw [this]
   simp [title, joint, Lots.titleOf, ones, reading, Lots.Reading.who, person]
 
-theorem us_lot (cash : ℕ) : (openBooks cash).pools reading.us ((openBooks cash).holdings.wrapper reading.taxable) = false := by
+theorem us_lot (cash tfsa : ℕ) :
+    (emptyBooks cash tfsa).pools reading.us ((emptyBooks cash tfsa).holdings.wrapper reading.taxable) = false := by
   show (law2026 .us).pools .ordinary = false
   decide
 
-theorem ca_pool (cash : ℕ) :
-    (openBooks cash).pools reading.canada ((openBooks cash).holdings.wrapper reading.taxable) = true := by
+theorem ca_pool (cash tfsa : ℕ) :
+    (emptyBooks cash tfsa).pools reading.canada ((emptyBooks cash tfsa).holdings.wrapper reading.taxable) = true := by
   show (law2026 .canada).pools .ordinary = true
   decide
 
-theorem opening_reads (cash : ℕ) (day : U64) :
-    spec.LInv (lotsAt day) ∧ spec.Rep (lotsAt day) (openBooks cash) := by
-  obtain ⟨linv, b', k, hrun, rep⟩ := Lots.opening_reads reading pool (lotsAt day) units (shell_opening day)
-    (purchase_pool day) (openBooks cash) (us_lot cash) (ca_pool cash) rfl title titled [] (by simp) (by simp)
-    (by simp) (lotsAt day) rfl
-  have e := (opening_run cash).symm.trans hrun
-  obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj e)
-  exact ⟨linv, rep⟩
+/-- Neither country pools a TFSA's blocks. -/
+theorem tfsa_unpooled (c : Country) : (law2026 c).pools .tfsa = false := by
+  cases c <;> decide
 
-/-- **The ledger's opening state**, with `cash` in the account, at the price level `level`, the lots
-dated `day`. -/
-noncomputable def state (cash level day : U64) : MState spec Unit where
-  g := ghost cash level
+theorem opening_reads (cash tfsa : ℕ) (day : U64) :
+    spec.LInv (lotsAt day) ∧ spec.Rep (lotsAt day) (openBooks cash tfsa) := by
+  obtain ⟨linv, b', k, hrun, rep⟩ := Lots.opening_reads reading pool (lotsAt day) units (shell_opening day)
+    (purchase_pool day) (emptyBooks cash tfsa) (us_lot cash tfsa) (ca_pool cash tfsa) rfl title titled []
+    (by simp) (by simp) (by simp) (lotsAt day) rfl
+  have e := (taxable_run cash tfsa).symm.trans hrun
+  obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj e)
+  obtain ⟨ch, hs⟩ := shelter_ran cash tfsa
+  obtain ⟨hl, hh, hw, hp, hr⟩ := TieOpen.shelter_run reading.taxable [tfsaLot] _ _ ch hs (by simp [tfsaLot, reading])
+    (fun c x hx => by
+      simp only [List.mem_singleton] at hx
+      subst hx
+      rw [(open_fields cash tfsa).2.2.2.1, (open_fields cash tfsa).1]
+      exact tfsa_unpooled c)
+  exact ⟨linv, spec.rep_frame _ _ _ rep hl (by rw [hh]) hw hp hr⟩
+
+/-- **The ledger's opening state**, with `cash` in the taxable account and `tfsa` in the TFSA, at the
+price level `level`, the lots dated `day`. -/
+noncomputable def state (cash tfsa level day : U64) : MState spec Unit where
+  g := ghost cash tfsa level
   lots := lotsAt day
-  inv := (opening_reads cash.val day).1
-  rep := (spec.rep_cash _ _ _).mpr (opening_reads cash.val day).2
+  inv := (opening_reads cash.val tfsa.val day).1
+  rep := (spec.rep_cash _ _ _).mpr (opening_reads cash.val tfsa.val day).2
   shell := ()
 
 /-- **The opening, cash and figures** (`TieOpen.OpeningIn`), in any tax year. -/
-theorem opening_cash (cash level day : U64) (year : TaxYear) :
-    TieOpen.OpeningIn spec year (state cash level day) (house cash.val) where
+theorem opening_cash (cash tfsa level day : U64) (year : TaxYear) :
+    TieOpen.OpeningIn spec year (state cash tfsa level day) (house cash.val tfsa.val) where
   no_bill := rfl
   no_overdue := rfl
   no_owing := rfl
@@ -286,17 +372,28 @@ theorem opening_cash (cash level day : U64) (year : TaxYear) :
   no_withheld := rfl
   no_payouts := rfl
   accounts := by simp [state, ghost]
-  cash a := by fin_cases a; simp [state, ghost, house, openBooks, cashOf, account, Books.opening]
-  units a ne := absurd (Subsingleton.elim a _) ne
+  cash a := by
+    show (openBooks cash.val tfsa.val).holdings.cash a = _
+    rw [(open_fields _ _).2.2.1]
+    fin_cases a <;> simp [state, ghost, cashOfs, cashOf, account, tfsaAccount]
+  units a ne k := by
+    obtain ⟨-, -, -, -, -, blk, hl, hs, hn⟩ := open_fields cash.val tfsa.val
+    have a1 : a = 1 := by fin_cases a; exact absurd rfl ne; rfl
+    subst a1
+    show _ = (((((openBooks cash.val tfsa.val).holdings.lots 1).filterMap id).filter (·.security = k.val)).map
+      (·.shares)).sum
+    rw [hl]
+    fin_cases k <;> simp [state, ghost, ledgerUnits, tfsaAccount, hs, hn, tfsaUnits]
   nothing_owed := rfl
   no_payment := by simp [house]
   no_withholding := by simp [house]
   no_acquisitions _ := rfl
   no_losses _ := rfl
 
-/-- **The opening of the taxable lots** (`TieOpen.LotsOpeningIn`): no lot. -/
-theorem opening_lots (cash level day : U64) :
-    TieOpen.LotsOpeningIn reading pool (lotsAt day) units [] title [] (state cash level day) (house cash.val) where
+/-- **The opening of the lots** (`TieOpen.LotsOpeningIn`): no taxable lot, and the TFSA's block. -/
+theorem opening_lots (cash tfsa level day : U64) :
+    TieOpen.LotsOpeningIn reading pool (lotsAt day) units [] title [tfsaLot] (state cash tfsa level day)
+      (house cash.val tfsa.val) where
   shell := shell_opening day
   purchase := purchase_pool day
   holdings := by simp
@@ -304,15 +401,26 @@ theorem opening_lots (cash level day : U64) :
   days := by simp
   received := rfl
   titled := titled
-  opened := ⟨0, opening_run cash.val⟩
-  us_lot := us_lot cash.val
-  ca_pool := ca_pool cash.val
-  sheltered := by simp
-  unpooled := by simp
+  opened := opening_run cash.val tfsa.val
+  us_lot := by
+    show (openBooks _ _).pools _ ((openBooks _ _).holdings.wrapper _) = false
+    rw [(open_fields _ _).2.2.2.1, (open_fields _ _).1]
+    decide
+  ca_pool := by
+    show (openBooks _ _).pools _ ((openBooks _ _).holdings.wrapper _) = true
+    rw [(open_fields _ _).2.2.2.1, (open_fields _ _).1]
+    decide
+  sheltered := by simp [tfsaLot, reading]
+  unpooled c x hx := by
+    simp only [List.mem_singleton] at hx
+    subst hx
+    show (openBooks _ _).pools _ ((openBooks _ _).holdings.wrapper _) = false
+    rw [(open_fields _ _).2.2.2.1, (open_fields _ _).1]
+    exact tfsa_unpooled c
 
 /-- **The opening of the tax** (`TieDues.OpeningIn`), in a month after February. -/
-theorem opening_tax (cash : ℕ) (now : Month) (late : 3 ≤ TieDues.calendar now) :
-    TieDues.OpeningIn now (house cash) where
+theorem opening_tax (cash tfsa : ℕ) (now : Month) (late : 3 ≤ TieDues.calendar now) :
+    TieDues.OpeningIn now (house cash tfsa) where
   late := late
   none_assessed _ _ := rfl
   nothing_paid _ := by simp [house, TaxDue.onAccount]
@@ -323,7 +431,7 @@ theorem opening_tax (cash : ℕ) (now : Month) (late : 3 ≤ TieDues.calendar no
 
 /-- The readings read nothing, of any payment, withholding or receipt; the ledger's countries are the
 US, then Canada. -/
-def zeroReadings : Readings Country Person (Fin 1) Item where
+def zeroReadings : Readings Country Person (Fin 2) Item where
   pay _ _ := 0
   leave _ _ := 0
   benefit _ _ := 0
@@ -336,7 +444,7 @@ def zeroReadings : Readings Country Person (Fin 1) Item where
 def identical : Country → ℕ → ℕ → Bool := fun _ _ _ => false
 
 /-- The tax engine assesses nothing. -/
-def zeroAssess : Assess Country Person (Fin 1) ℕ Wrapper Status Item Unit Unit Rates :=
+def zeroAssess : Assess Country Person (Fin 2) ℕ Wrapper Status Item Unit Unit Rates :=
   fun _ _ _ _ => ⟨fun _ => ⟨0, 0, 0⟩, ()⟩
 
 /-- The ledger's assessor finds no tax. -/
@@ -552,7 +660,7 @@ theorem grow_goes (cash : books.ledger.Cash) (tallies : books.ledger.Tallies)
   obtain ⟨q, eq, hq⟩ := Journal.ok_of_spec
     (grow_spec cash.accounts growArgs.taxable growArgs.units growArgs.quote growArgs.rates)
   obtain ⟨q', eq', hq'⟩ := Journal.ok_of_spec
-    (Journal.grow_books (N := 1) cash.accounts growArgs.taxable growArgs.units growArgs.quote growArgs.rates)
+    (Journal.grow_books (N := 2) cash.accounts growArgs.taxable growArgs.units growArgs.quote growArgs.rates)
   rw [eq] at eq'
   obtain rfl := Result.ok_injective eq'
   rw [eq] at h
@@ -594,7 +702,7 @@ theorem grow_goes (cash : books.ledger.Cash) (tallies : books.ledger.Tallies)
 
 /-- **The growth of nothing corresponds**, at any state, for any household receiving nothing more. -/
 theorem grows (order : Option OrderArgs) (cal : U32) (pa : PayCashArgs) (closes : Bool) (level : U64)
-    (s : MState spec Unit) (Y : TaxYear) (g : Household Country Person (Fin 1) ℕ Wrapper Status Item Unit) :
+    (s : MState spec Unit) (Y : TaxYear) (g : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit) :
     GrowIn (conv order cal pa closes level) s () () person Y zeroReadings g [] [] where
   taxable := rfl
   goes p h := grow_goes _ _ p h
@@ -622,26 +730,26 @@ end Grow
 
 /-! ## 4. A quiet May
 
-May 2028, the opening month: a pay of 1,000 dollars to Ada into the account, and 400 dollars of flexible
-spending; no order, no life event. -/
+May 2028, the opening month: a pay of 1,000 dollars to Ada into the taxable account, and 400 dollars of
+flexible spending; no order, no life event. -/
 
 /-- May 2028. -/
 def may : Month := (Date.mk 2028 5 1).toMonth
 
 /-- Ada's pay in May. -/
-def mayPay : Pay Country Person (Fin 1) Item :=
+def mayPay : Pay Country Person (Fin 2) Item :=
   { person := .ada, date := Date.mk 2028 5 1, account := 0, amount := 1_000_00, item := .wages false false }
 
 /-- What comes from outside in May. -/
-def mayOut : Outside Country Person (Fin 1) ℕ Wrapper Status Rates Item :=
+def mayOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
   { quote := fun _ _ => 0, events := [], pays := [mayPay] }
 
-/-- What the household does in May: it spends 400 dollars of flexible spending from the account. -/
-def mayAction : Action Country (Fin 1) ℕ Unit :=
+/-- What the household does in May: it spends 400 dollars of flexible spending from the taxable account. -/
+def mayAction : Action Country (Fin 2) ℕ Unit :=
   { date := Date.mk 2028 5 15, flexible := 400_00, funding := ⟨[0], by simp⟩, refundTo := 0, feeFrom := 0,
     elections := () }
 
-/-- The payment's arguments in May: the pay's income, the flexible spending asked, the account. -/
+/-- The payment's arguments in May: the pay's income, the flexible spending asked, the taxable account. -/
 def mayPa : PayCashArgs :=
   ⟨0#usize, 0#usize, 1_000_00#i64, Array.make 3#usize [0#u64, 400_00#u64, 0#u64],
     alloc.vec.Vec.from [0#usize] (by simp; scalar_tac), alloc.vec.Vec.from [false] (by simp; scalar_tac)⟩
@@ -650,28 +758,28 @@ def mayPa : PayCashArgs :=
 def mayConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv none 5#u32 mayPa false 1#u64
 
 /-- What May is told, on the two sides. -/
-def mayArgs : Args Country Person ℕ Wrapper Status Rates 1 Item Unit Unit Unit :=
+def mayArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
   { m := 0#usize, lv := (), target := (), closing := (), sp := (), market := (), month := may,
     law := StepExamples.law may.taxYear, before := StepExamples.law may.taxYear.before, o := mayOut }
 
-/-- The opening state in May: 300 dollars in the account. -/
-noncomputable def mayState : MState spec Unit := state 300_00#u64 1#u64 0#u64
+/-- The opening state in May: 300 dollars in the taxable account, nothing in the TFSA. -/
+noncomputable def mayState : MState spec Unit := state 300_00#u64 0#u64 1#u64 0#u64
 
 /-- May is quiet on the ledger's side. -/
 def mayCase (I : books.postings.Lots Lots.Inheriting) :
-    Case I reading pool zeroAssessor mayConv mayState (house 300_00) mayArgs :=
+    Case I reading pool zeroAssessor mayConv mayState (house 300_00 0) mayArgs :=
   .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa rfl
 
 /-- Nothing falls due in May: no instalment's day is in May, and no year is assessed. -/
 theorem may_dues : freshDues zeroAssess may (StepExamples.law may.taxYear) (StepExamples.law may.taxYear.before)
-    (house 300_00) mayAction mayOut = [] := by
+    (house 300_00 0) mayAction mayOut = [] := by
   decide +kernel
 
 theorem convert_zero (r : ℕ) (h : r ≠ 0) : convertV 0 r = some 0 := by
   simp [convertV, ratioV, h, nearest, top]
 
 /-- An owner of no pay and no income facts, as the readings read the payments. -/
-theorem noOwner (paid : List (Payment Person (Fin 1) Item)) (Y : TaxYear) (p : Person) :
+theorem noOwner (paid : List (Payment Person (Fin 2) Item)) (Y : TaxYear) (p : Person) :
     TieIncome.OwnerIn zeroReadings Y p 0#u64 0#u64 noFacts fx paid where
   us := ⟨0, part_zero _, by simp [zeroReadings, paid_zero]⟩
   canadian := ⟨0, convert_zero _ (by decide), by simp [zeroReadings, paid_zero]⟩
@@ -683,7 +791,7 @@ theorem noOwner (paid : List (Payment Person (Fin 1) Item)) (Y : TaxYear) (p : P
   governmental := by simp [noFacts, zeroReadings, paid_zero]
 
 /-- Whatever is paid and withheld, the readings' figures are nothing, and fit. -/
-theorem noFits (paid : List (Payment Person (Fin 1) Item)) (ws : List (Withheld Country Person)) (Y : TaxYear) :
+theorem noFits (paid : List (Payment Person (Fin 2) Item)) (ws : List (Withheld Country Person)) (Y : TaxYear) :
     TieIncome.FiguresFit person Y zeroReadings paid ws where
   pay _ _ := by simp [zeroReadings, paid_zero]
   leave _ _ := by simp [zeroReadings, paid_zero]
@@ -694,10 +802,10 @@ theorem noFits (paid : List (Payment Person (Fin 1) Item)) (ws : List (Withheld 
 /-- **The pay and the payment in May correspond.** -/
 theorem may_income (I : books.postings.Lots Lots.Inheriting) :
     IncomeIn I Lots.inheritingBI zeroAssessor mayConv { mayState with shell := () } 0#usize () () person
-      may.taxYear zeroReadings (house 300_00)
+      may.taxYear zeroReadings (house 300_00 0)
       (freshDues zeroAssess may (StepExamples.law may.taxYear) (StepExamples.law may.taxYear.before)
-        (house 300_00) mayAction mayOut)
-      mayOut.pays [] StepExamples.plans mayAction.funding mayAction.refundTo ((house 300_00).plan.essentials may)
+        (house 300_00 0) mayAction mayOut)
+      mayOut.pays [] StepExamples.plans mayAction.funding mayAction.refundTo ((house 300_00 0).plan.essentials may)
       mayAction.flexible 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa := by
   rw [may_dues]
   refine
@@ -726,7 +834,7 @@ theorem may_income (I : books.postings.Lots Lots.Inheriting) :
   · decide
   · decide
   · decide
-  · intro j; fin_cases j; decide
+  · intro j; fin_cases j <;> decide
   · simp [PayCash.cashIn, PayCash.payOrder, mayState, state, ghost, mayPa, cashAt, account, top]
   · intro _; simp [cashAt, mayState, state, ghost, mayPa, account, house, mayAction, top]
   · decide
@@ -744,7 +852,7 @@ theorem may_for (I : books.postings.Lots Lots.Inheriting) :
   refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, rfl, ?_⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor mayConv { mayState with shell := () } 0#usize () () ()
       person may.taxYear zeroReadings StepExamples.plans zeroAssess may (StepExamples.law may.taxYear)
-      (StepExamples.law may.taxYear.before) (house 300_00) mayAction mayOut 0#u64 0#u64 0#u64 0#u64 noFacts
+      (StepExamples.law may.taxYear.before) (house 300_00 0) mayAction mayOut 0#u64 0#u64 0#u64 0#u64 noFacts
       noFacts fx mayPa
     refine
       { no_events := rfl
@@ -793,10 +901,10 @@ the ledger's state in May. -/
 theorem may_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
     Tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess n may
-      mayState (house 300_00) :=
+      mayState (house 300_00 0) :=
   opening_tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess hj
-    mayState (house 300_00) (lotsAt 0#u64) units [] title [] may (opening_cash _ _ _ _) (opening_lots _ _ _)
-    (opening_tax _ may (by decide)) n
+    mayState (house 300_00 0) (lotsAt 0#u64) units [] title [tfsaLot] may (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
+    (opening_tax _ _ may (by decide)) n
 
 /-- **May, fed to the tie from its statement alone**: `Tied` names May's sales (none, a quiet month),
 so the household's action in May, told as `Case.For` asks (`may_for`), is a month the ledger runs, to a
@@ -807,7 +915,7 @@ theorem may_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting �
       Tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess n
         (may + 1) s'
         (Merrillfront.step StepExamples.plans identical zeroAssess may (StepExamples.law may.taxYear)
-          (StepExamples.law may.taxYear.before) (house 300_00) mayAction mayOut).1 := by
+          (StepExamples.law may.taxYear.before) (house 300_00 0) mayAction mayOut).1 := by
   obtain ⟨-, H⟩ := may_tied I hj (n + 1)
   obtain ⟨sells, named, R⟩ := H mayArgs (mayCase I) rfl
   have none : sells = [] := named
