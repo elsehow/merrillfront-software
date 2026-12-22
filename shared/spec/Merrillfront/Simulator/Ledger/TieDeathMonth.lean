@@ -102,22 +102,22 @@ theorem step_lived_raw [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
     (hpays : ∀ p ∈ o.pays, p.date.days ≤ (a.day month).days)
     (hpayouts : ∀ p ∈ o.payouts, (a.day month).days < p.date.days) :
     (Merrillfront.step plans identical assess month law before h a o).1 =
-      { (((spentAfter h o.pays (h.funding plans a.funding) a.refundTo (h.plan.essentials month + a.flexible)).1.receive []
+      { (((spentAfter h o.pays (h.funding plans a.funding) a.refundTo [] (h.plan.essentials month + a.flexible)).1.receive []
           o.payouts).1.liveAll law o.quote o.counted o.events).1 with
         paid := h.paid ++ ((h.receive o.pays []).2.2.1 ++
           (h.receive o.pays []).1.drawn (o.quote (a.day month)) (a.day month)
-            (firstPaid h o.pays (h.funding plans a.funding) a.refundTo).2.1 ++
-          (firstPaid h o.pays (h.funding plans a.funding) a.refundTo).1.drawn (o.quote (a.day month)) (a.day month)
-            (spentAfter h o.pays (h.funding plans a.funding) a.refundTo (h.plan.essentials month + a.flexible)).2.1 ++
-          (firstPaid h o.pays (h.funding plans a.funding) a.refundTo).1.cashGifts (a.day month) (h.plan.essentials month)
+            (firstPaid h o.pays (h.funding plans a.funding) a.refundTo []).2.1 ++
+          (firstPaid h o.pays (h.funding plans a.funding) a.refundTo []).1.drawn (o.quote (a.day month)) (a.day month)
+            (spentAfter h o.pays (h.funding plans a.funding) a.refundTo [] (h.plan.essentials month + a.flexible)).2.1 ++
+          (firstPaid h o.pays (h.funding plans a.funding) a.refundTo []).1.cashGifts (a.day month) (h.plan.essentials month)
             (min a.charity a.flexible)
-            (spentAfter h o.pays (h.funding plans a.funding) a.refundTo (h.plan.essentials month + a.flexible)).2.1 ++
-          ((spentAfter h o.pays (h.funding plans a.funding) a.refundTo (h.plan.essentials month + a.flexible)).1.receive []
+            (spentAfter h o.pays (h.funding plans a.funding) a.refundTo [] (h.plan.essentials month + a.flexible)).2.1 ++
+          ((spentAfter h o.pays (h.funding plans a.funding) a.refundTo [] (h.plan.essentials month + a.flexible)).1.receive []
             o.payouts).2.2.1)
         carried := h.carried
         assessed := Assessed.record month (none : Option (Assessed J Carry)) h.assessed
         demanded := h.demanded ++ []
-        owed := (firstPaid h o.pays (h.funding plans a.funding) a.refundTo).2.2.1.unpaid
+        owed := (firstPaid h o.pays (h.funding plans a.funding) a.refundTo []).2.2.1.unpaid
         withheld := h.withheld ++ (h.receive o.pays []).2.2.2 } := by
   have e1 := basket_nothing h law identical month o.quote o.permissions plans a o.counted hsells hbuys
     htransfers hfee
@@ -444,10 +444,10 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (hin.no_fresh_dues _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee hin.no_contributions
     hin.no_withdrawals hin.ordered hin.pays_early hin.payouts_late
   rw [hin.event] at eqX
-  have eqY := after_quiet h o.pays o.payouts (h.funding plans a.funding) a.refundTo o.quote (h.plan.essentials month)
+  have eqY := after_quiet h o.pays o.payouts (h.funding plans a.funding) a.refundTo [] o.quote (h.plan.essentials month)
     a.flexible (a.day month) (min a.charity a.flexible)
   obtain ⟨xb, xr⟩ := live_died
-    ((spentAfter h o.pays (h.funding plans a.funding) a.refundTo (h.plan.essentials month + a.flexible)).1.receive []
+    ((spentAfter h o.pays (h.funding plans a.funding) a.refundTo [] (h.plan.essentials month + a.flexible)).1.receive []
       o.payouts).1 law o.quote o.counted e hin.died (by rw [hin.who]; exact hx')
   have xbooks : (Merrillfront.step plans identical assess month law before h a o).1.books = x'.books := by
     rw [eqX]; exact xb
@@ -476,7 +476,7 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     rw [eqY]; rfl
   -- the report
   obtain ⟨ess, flex⟩ := step_quiet_spending plans identical assess month law before h a o hin.not_assessing
-    (hin.no_fresh_dues _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee hin.no_contributions
+    [] (hin.no_fresh_dues _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee hin.no_contributions
     hin.no_withdrawals hin.ordered hin.pays_early hin.payouts_late
   have fee := step_quiet_fee plans identical assess month law before h a o hin.no_fee
   refine ⟨s2, s4, { s5 with shell := C.afterDeath s4 }, paid,
@@ -502,7 +502,7 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     exact ((Lots.inheritingSpec (W := W) (Z := Z) Rl pool).rep_cash s5.lots h''.books _).mpr lots5
   · -- the register
     have clear₂ := clear_liveAll law o.quote o.counted [e]
-      ((spentAfter h o.pays (h.funding plans a.funding) a.refundTo (h.plan.essentials month + a.flexible)).1.receive []
+      ((spentAfter h o.pays (h.funding plans a.funding) a.refundTo [] (h.plan.essentials month + a.flexible)).1.receive []
         o.payouts).1 (clear_of_register clear cr)
     rw [eqX]
     exact clear₂
@@ -553,9 +553,9 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
   obtain ⟨cb, -⟩ := quiet_cashOnly h o.pays o.payouts (h.funding plans a.funding)
     h.books.holdings.cash a.refundTo (h.owed + (([] : List (TaxDue J)).map (·.amount)).sum) (h.plan.essentials month + a.flexible) FundingMethod.ordered
   have eq := step_quiet_household plans identical assess month law before h a o clear
-    hin.not_assessing (hin.no_fresh_dues _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
+    hin.not_assessing [] (hin.no_fresh_dues _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
     hin.no_contributions hin.no_withdrawals hin.ordered hin.no_events hin.pays_early hin.payouts_late
-  have eqY := after_quiet h o.pays o.payouts (h.funding plans a.funding) a.refundTo o.quote (h.plan.essentials month)
+  have eqY := after_quiet h o.pays o.payouts (h.funding plans a.funding) a.refundTo [] o.quote (h.plan.essentials month)
     a.flexible (a.day month) (min a.charity a.flexible)
   have books : (Merrillfront.step plans identical assess month law before h a o).1.books =
       ((((h.receive o.pays []).1.payTax (h.funding plans a.funding) h.books.holdings.cash
