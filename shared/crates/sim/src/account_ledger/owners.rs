@@ -102,6 +102,7 @@ impl Ledger {
     /// clear an inherited schedule or bind its own observed death. Cloned
     /// ledgers retain transfers that already happened.
     pub fn set_first_death(&mut self, death: Option<FirstDeath>) -> Result<(), String> {
+        self.so_far = None;
         if let Some(event) = death {
             let filers = &self.owners;
             if !filers.ids.contains(&event.died) {
@@ -163,7 +164,13 @@ impl Ledger {
             filers.died = Some((event.died, date));
         }
         let quote = self.quotes();
-        self.fx = rate_of(self.usd_per_cad * level);
+        let fx = rate_of(self.usd_per_cad * level);
+        // The year so far assessed at the month's end stands unless the rate
+        // differs from the one it was assessed at or someone died.
+        if fx != self.fx || death.is_some() {
+            self.so_far = None;
+        }
+        self.fx = fx;
         let mut lots = Inherited {
             fx: self.fx,
             books: &mut self.books,

@@ -399,6 +399,11 @@ pub struct Ledger {
     /// Only the sheltered accounts' are kept.
     last_bought: Vec<[Option<u64>; 2]>,
     owners: owners::Filers,
+    /// The year so far ([`Self::year_so_far`]) as last assessed, while the
+    /// figures it reads are unchanged: assessed once a month, at the end of
+    /// the month's settlement ([`Self::end_month`]), and again by a close or
+    /// a death; cleared by anything else that changes the ledger.
+    so_far: Option<i64>,
     /// Nominal price of a hundred million units of each sleeve, a dollar at
     /// the opening.
     price: [f64; 2],
@@ -670,6 +675,7 @@ impl Ledger {
             born: [opening.dates_of_birth[0], opening.dates_of_birth[1]],
             usd_per_cad: opening.usd_per_cad,
             fx: rate_of(opening.usd_per_cad),
+            so_far: None,
             pretax: opening
                 .accounts
                 .iter()
@@ -834,6 +840,31 @@ impl Ledger {
     /// makes `Closing.left`; less what this year's instalments demanded
     /// toward it while the year is open (not yet closed in `owing.this`).
     fn year_so_far(&self) -> i64 {
+        match self.so_far {
+            Some(so_far) => {
+                debug_assert_eq!(
+                    so_far,
+                    self.assess_year_so_far(),
+                    "the year so far is current"
+                );
+                so_far
+            }
+            None => self.assess_year_so_far(),
+        }
+    }
+
+    /// **The end of a month's settlement**: the exchange rate becomes the
+    /// month's closing rate, `level` being the Canadian dollar's real value
+    /// at the month's end, the rate the owners' ledger closes the month at
+    /// ([`Self::pass_at_death`]), and the year so far is assessed once, at
+    /// it, for every read until the ledger next changes.
+    pub(crate) fn end_month(&mut self, level: f64) {
+        self.fx = rate_of(self.usd_per_cad * level);
+        self.so_far = Some(self.assess_year_so_far());
+    }
+
+    /// The year so far, assessed now (see [`Self::year_so_far`]).
+    fn assess_year_so_far(&self) -> i64 {
         let tax = self.assess_open_year(self.fx);
         let level = self.state.tallies.level;
         let this = &self.state.owing.this;
@@ -865,6 +896,7 @@ impl Ledger {
     /// Owe `real` dollars, at today's price level, instead of the bill.
     #[cfg(test)]
     fn set_pending(&mut self, real: f64) {
+        self.so_far = None;
         self.state.cash.bill = self.nominal(real);
     }
 
@@ -876,6 +908,7 @@ impl Ledger {
 
     #[cfg(test)]
     fn set_overdue(&mut self, nominal: f64) {
+        self.so_far = None;
         self.state.cash.overdue = (nominal * 100.).round_ties_even() as u64;
     }
 
@@ -919,6 +952,7 @@ impl Ledger {
     /// Set an owner's payouts so far this year, in nominal dollars.
     #[cfg(test)]
     fn set_payouts(&mut self, owner: usize, dollars: [f64; 2]) {
+        self.so_far = None;
         self.state.tallies.payouts[owner] = dollars.map(|d| to_cents(d) * year::FINE);
     }
 
@@ -992,6 +1026,7 @@ impl Ledger {
     /// Date each sheltered sleeve whose share units rose since `before` as
     /// bought in `month`.
     fn note_purchases(&mut self, before: &[[u64; 2]], month: usize) {
+        self.so_far = None;
         let today = day(self.date(month));
         for (a, units) in before.iter().enumerate() {
             for k in [STOCK, BOND] {
@@ -1023,6 +1058,7 @@ impl Ledger {
     /// sale's gains and tax.
     #[cfg(test)]
     fn spend(&mut self, net_need: f64, level: f64, month: usize) -> Result<f64, String> {
+        self.so_far = None;
         let cents = self.nominal(net_need).max(0);
         let needed = Decimal::new(cents, 2);
         self.order(month, level, self.stock_share(), needed, false)?;
@@ -1047,6 +1083,7 @@ impl Ledger {
         flexible: f64,
         extra: f64,
     ) -> Result<Paid, String> {
+        self.so_far = None;
         let cents = |real: f64| self.nominal(real).max(0) as u64;
         let asked = [cents(essential), cents(flexible), cents(extra)];
         let income_cents = self.nominal(income);
@@ -1096,6 +1133,7 @@ impl Ledger {
     /// yields as cash. The taxable account's payouts are tallied in nominal
     /// cents.
     pub(crate) fn grow(&mut self, returns: [f64; 2]) {
+        self.so_far = None;
         let inflation = self.monthly_inflation;
         let yields = [self.rules.stock_payout_yield, self.rules.bond_payout_yield];
         let rates = self.month_rates;
@@ -1286,6 +1324,7 @@ impl Ledger {
     /// With `last`, returns the estate after a Canadian deemed disposition of
     /// the taxable lots; the US cost steps up.
     pub(crate) fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
+        self.so_far = None;
         let usd_per_cad = self.usd_per_cad * level;
         let fx = rate_of(usd_per_cad);
         let rows = self.realized_rows(fx);

@@ -175,6 +175,7 @@ impl Ledger {
         spending: [f64; 3],
         expected_income: f64,
     ) -> Result<(), String> {
+        self.so_far = None;
         let needed = self.cash_needed(month, spending, expected_income);
         self.order(month, level, target, needed, self.reviews(month))
     }
@@ -189,6 +190,7 @@ impl Ledger {
         needed: Decimal,
         review: bool,
     ) -> Result<(), String> {
+        self.so_far = None;
         let mut record = RuleMonth::default();
         let price_level = Decimal::from_i128_with_scale(i128::from(self.level()), 12);
         let section = self.rules.rebalancing_rule.clone();
@@ -385,6 +387,7 @@ impl Ledger {
         basket: &Basket,
         record: &mut RuleMonth,
     ) -> Result<(), String> {
+        self.so_far = None;
         let order = self.order_of(basket)?;
         record.cash_short = u64::try_from(whole_cents(basket.measures.cash_short_usd)?)
             .map_err(|_| "the rule's cash short is negative")?;
@@ -492,6 +495,7 @@ impl Ledger {
     /// One of the rule's withdrawals, by the proved ledger; refused unless
     /// the account holds the gross and the withholding and net are the rule's.
     fn withdraw(&mut self, row: &Withdrawal) -> Result<(), String> {
+        self.so_far = None;
         let gross = u64::try_from(whole_cents(row.gross_usd)?)
             .map_err(|_| "the rule's withdrawal is negative")?;
         let people = self.withdrawal_people();

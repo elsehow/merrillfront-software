@@ -186,6 +186,7 @@ impl settlement::Book for &mut Ledger {
 
     fn grow(&mut self, _: &Spending, market: &Market) {
         Ledger::grow(self, market.returns);
+        self.end_month(market.closing_level);
     }
 
     fn mark(&self, paid: Paid) -> Receipt {
