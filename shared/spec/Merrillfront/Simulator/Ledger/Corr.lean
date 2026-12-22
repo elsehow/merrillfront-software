@@ -80,6 +80,19 @@ def isIncome {A : Type} (p : Payment P A Item) : Bool :=
   | .income _ _ => true
   | _ => false
 
+/-- Whether a payment is a withdrawal from an account (`Flow.withdrawn`): out of a plan or a payout
+the household ordered, or what its spending and its tax took of an account. -/
+def isDrawn {A : Type} (p : Payment P A Item) : Bool :=
+  match p.flow with
+  | .withdrawn _ => true
+  | _ => false
+
+/-- **A year's figure of the household's withdrawals**: what `read` makes of each withdrawal paid to
+`person` dated in `year`, added up. -/
+def drawnFigure {A : Type} (read : Payment P A Item → ℕ) (year : TaxYear) (person : P)
+    (paid : List (Payment P A Item)) : ℕ :=
+  ((paid.filter fun x => decide (x.person = person ∧ x.date.taxYear = year) && isDrawn x).map read).sum
+
 /-- **A year's figure of the household's payments**: what `read` makes of each payment of income to
 `person` dated in `year`, added up. -/
 def paidFigure {A : Type} (read : Payment P A Item → ℕ) (year : TaxYear) (person : P)
@@ -116,12 +129,14 @@ and an owner's pay is kept once in US and once in Canadian cents; a record of th
 one amount, in the household's cash. So what a record comes to in each of the ledger's figures is given:
 `pay k` for the pay total in currency `k` (US, Canadian), `leave k` for the leave figure `k` (parental
 insurance, qualifying top-up), `benefit k` for the benefit figure `k` (CPP, OAS, Social Security,
-governmental plan), each read of a payment; `withheld` for the year's withholding, read of an amount
-withheld; and `payout k` for the payout tally `k` (dividends, interest), read of a receipt. -/
+governmental plan), each read of a payment, and `drawn k` for what a withdrawal adds to it; `withheld`
+for the year's withholding, read of an amount withheld; and `payout k` for the payout tally `k`
+(dividends, interest), read of a receipt. -/
 structure Readings (J P A Item : Type) where
   pay : Fin 2 → Payment P A Item → ℕ
   leave : Fin 2 → Payment P A Item → ℕ
   benefit : Fin 4 → Payment P A Item → ℕ
+  drawn : Fin 4 → Payment P A Item → ℕ
   withheld : Withheld J P → ℕ
   payout : Fin 2 → Payment P A Item → ℕ
 
@@ -130,7 +145,8 @@ as the readings `R` read them; `person i` is the ledger's owner `i`.
 
 * `pay`: owner `i`'s pay total in currency `k` is what `R.pay k` makes of the year's income paid to
   `person i`.
-* `leave`, `benefits`: the same for each leave figure and each benefit figure.
+* `leave`, `benefits`: the same for each leave figure and each benefit figure, a benefit figure also
+  what `R.drawn k` makes of the year's withdrawals paid to `person i`.
 * `withheld`: the year's withholding is what `R.withheld` makes of every amount withheld in the year. -/
 structure FigureCorr (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (pay : books.ledger.Pay) (annual : books.ledger.Annual)
@@ -138,7 +154,8 @@ structure FigureCorr (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (
   pay : ∀ i k : Fin 2, figureAt pay.total i.val k.val = paidFigure (R.pay k) year (person i) h.paid
   leave : ∀ i k : Fin 2, figureAt annual.leave i.val k.val = paidFigure (R.leave k) year (person i) h.paid
   benefits : ∀ (i : Fin 2) (k : Fin 4),
-    figureAt annual.benefits i.val k.val = paidFigure (R.benefit k) year (person i) h.paid
+    figureAt annual.benefits i.val k.val =
+      paidFigure (R.benefit k) year (person i) h.paid + drawnFigure (R.drawn k) year (person i) h.paid
   withheld : annual.withheld.val = withheldFigure R.withheld year h.withheld
 
 /-- **The ledger's payout tallies stand for the household's records of the tax year `year`**, as the

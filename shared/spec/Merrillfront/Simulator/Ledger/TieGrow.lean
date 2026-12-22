@@ -203,8 +203,8 @@ theorem figures_kept (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (
     rw [paidFigure_append, ql i k]
     rfl
   · rw [fig.benefits i k]
-    show _ = paidFigure _ _ _ (g.paid ++ _)
-    rw [paidFigure_append, qb i k]
+    show _ = paidFigure _ _ _ (g.paid ++ _) + drawnFigure _ _ _ (g.paid ++ _)
+    rw [paidFigure_append, qb i k, drawnFigure_append, drawnFigure_receive]
     rfl
   · rw [fig.withheld]
     show _ = withheldFigure _ _ (g.withheld ++ _)

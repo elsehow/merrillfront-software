@@ -413,6 +413,213 @@ theorem month_received (read : Payment P (Fin N) Item → ℕ) (year : TaxYear) 
     receivedFigure_none read year person _ (cashGifts_not_receipt _ day ops essentials gift)]
   rfl
 
+/-! ## 3. The withdrawals the month's records hold -/
+
+theorem drawnFigure_append {A : Type} (read : Payment P A Item → ℕ) (year : TaxYear) (person : P)
+    (a b : List (Payment P A Item)) :
+    drawnFigure read year person (a ++ b) = drawnFigure read year person a + drawnFigure read year person b := by
+  simp [drawnFigure]
+
+/-- Payments that are no withdrawal, or that `read` reads as nothing, add nothing to a year's figure of
+withdrawals. -/
+theorem drawnFigure_none {A : Type} (read : Payment P A Item → ℕ) (year : TaxYear) (person : P)
+    (l : List (Payment P A Item)) (none : ∀ x ∈ l, isDrawn x = true → read x = 0) :
+    drawnFigure read year person l = 0 := by
+  unfold drawnFigure
+  apply List.sum_eq_zero
+  intro v hv
+  obtain ⟨x, hx, e⟩ := List.mem_map.mp hv
+  obtain ⟨hl, keep⟩ := List.mem_filter.mp hx
+  simp only [Bool.and_eq_true] at keep
+  rw [← e]
+  exact none x hl keep.2
+
+omit [DecidableEq P] in
+/-- What is a receipt from outside is no withdrawal. -/
+theorem receipt_not_drawn {A : Type} {x : Payment P A Item} (r : isReceipt x = true) : isDrawn x = false := by
+  unfold isReceipt at r
+  unfold isDrawn
+  cases flow : x.flow <;> simp_all
+
+omit [DecidableEq J] in
+/-- What a security pays on the shares held is no withdrawal. -/
+theorem earnings_not_drawn (h : Household J P (Fin N) Sec W Status Item Carry) (x : Payout Sec Item) :
+    ∀ y ∈ h.earnings x, isDrawn y = false := by
+  intro y mem
+  simp only [Household.earnings, List.mem_flatMap, List.mem_map] at mem
+  obtain ⟨account, -, ⟨holder, cents⟩, -, rfl⟩ := mem
+  rfl
+
+omit [DecidableEq J] [DecidableEq P] in
+/-- A pay is no withdrawal. -/
+theorem pay_not_drawn (x : Pay J P (Fin N) Item) : isDrawn x.payment = false := rfl
+
+/-- Of what `receive` records, none is a withdrawal. -/
+theorem drawnFigure_receive (read : Payment P (Fin N) Item → ℕ) (year : TaxYear) (person : P)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (pays : List (Pay J P (Fin N) Item))
+    (payouts : List (Payout Sec Item)) :
+    drawnFigure read year person (h.receive pays payouts).2.2.1 = 0 := by
+  show drawnFigure read year person (pays.map Pay.payment ++ payouts.flatMap h.earnings) = 0
+  refine drawnFigure_none read year person _ fun x mem d => ?_
+  rcases List.mem_append.mp mem with mem | mem
+  · obtain ⟨p, -, rfl⟩ := List.mem_map.mp mem
+    simp [pay_not_drawn] at d
+  · obtain ⟨y, -, mem⟩ := List.mem_flatMap.mp mem
+    simp [earnings_not_drawn h y x mem] at d
+
+/-- Withdrawals all from the accounts that `S` holds of. -/
+def DrawsFrom (S : Fin N → Prop) (ops : List (Books.Op J P (Fin N) Sec)) : Prop :=
+  ∀ a amount, Books.Op.withdraw a amount ∈ ops → S a
+
+omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
+theorem DrawsFrom.append {S : Fin N → Prop} {a b : List (Books.Op J P (Fin N) Sec)} (ha : DrawsFrom S a)
+    (hb : DrawsFrom S b) : DrawsFrom S (a ++ b) := fun x m mem => by
+  rcases List.mem_append.mp mem with mem | mem
+  · exact ha x m mem
+  · exact hb x m mem
+
+omit [DecidableEq J] in
+theorem fund_from (b : Books J P (Fin N) Sec W) :
+    ∀ (accounts : List (Fin N)) (due : ℕ), DrawsFrom (· ∈ accounts) (b.fund accounts due).1
+  | [], _ => by simp [DrawsFrom, Books.fund]
+  | first :: rest, due => by
+    intro a m mem
+    simp only [Books.fund] at mem
+    split at mem
+    · exact List.mem_cons_of_mem _ (fund_from b rest _ a m mem)
+    · rcases List.mem_cons.mp mem with e | mem
+      · cases e; exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (fund_from b rest _ a m mem)
+
+omit [DecidableEq J] in
+theorem fundAbove_from (b : Books J P (Fin N) Sec W) (floor : Fin N → ℕ) :
+    ∀ (accounts : List (Fin N)) (due : ℕ), DrawsFrom (· ∈ accounts) (b.fundAbove floor accounts due).1
+  | [], _ => by simp [DrawsFrom, Books.fundAbove]
+  | first :: rest, due => by
+    intro a m mem
+    simp only [Books.fundAbove] at mem
+    split at mem
+    · exact List.mem_cons_of_mem _ (fundAbove_from b floor rest _ a m mem)
+    · rcases List.mem_cons.mp mem with e | mem
+      · cases e; exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (fundAbove_from b floor rest _ a m mem)
+
+theorem fundBy_from (b : Books J P (Fin N) Sec W) (method : FundingMethod) (order : FundingOrder (Fin N))
+    (due : ℕ) : DrawsFrom (· ∈ order.accounts) (b.fundBy method order due).1 := by
+  cases method with
+  | ordered => exact fund_from b order.accounts due
+  | proportional =>
+    intro a m mem
+    simp only [Books.fundBy] at mem
+    cases hp : b.fundProportional order due with
+    | none => simp [hp] at mem
+    | some r =>
+      rw [hp] at mem
+      simp only [Option.getD_some] at mem
+      unfold Books.fundProportional at hp
+      cases hr : b.run (Books.fixedWithdrawals (fun a => min due (order.accounts.map b.holdings.cash).sum *
+          b.holdings.cash a / (order.accounts.map b.holdings.cash).sum) order.accounts) with
+      | none => simp [hr] at hp
+      | some mid =>
+        simp only [hr, Option.map_some, Option.some.injEq] at hp
+        subst hp
+        rcases List.mem_append.mp mem with mem | mem
+        · simp only [Books.fixedWithdrawals, List.mem_map, List.mem_filter] at mem
+          obtain ⟨x, ⟨hx, -⟩, e⟩ := mem
+          cases e
+          exact hx
+        · exact (FundingOrder.largestFirst_perm order b.holdings.cash).mem_iff.mpr
+            (fund_from mid.1 _ _ a m mem)
+
+theorem spend_from (h : Household J P (Fin N) Sec W Status Item Carry) (order : FundingOrder (Fin N))
+    (due : ℕ) (method : FundingMethod) : DrawsFrom (· ∈ order.accounts) (h.spend order due method).2.1 :=
+  fundBy_from h.books method order due
+
+theorem spendFrom_from (h : Household J P (Fin N) Sec W Status Item Carry) (order : FundingOrder (Fin N))
+    (floor : Fin N → ℕ) (sources : List (Fin N)) (due : ℕ) (method : FundingMethod) :
+    DrawsFrom (· ∈ order.accounts) (h.spendFrom order floor sources due method).2.1 := by
+  refine DrawsFrom.append (fun a m mem => ?_) (spend_from _ order _ method)
+  have := fundAbove_from h.books floor _ due a m mem
+  exact (List.mem_filter.mp this).2 |> of_decide_eq_true
+
+omit [DecidableEq J] in
+/-- What a history's withdrawals pay is paid from the accounts they draw on. -/
+theorem drawn_from (h : Household J P (Fin N) Sec W Status Item Carry) (price : Sec → ℕ) (date : Date)
+    {S : Fin N → Prop} (ops : List (Books.Op J P (Fin N) Sec)) (from_ : DrawsFrom S ops) :
+    ∀ x ∈ h.drawn price date ops, S x.account := by
+  intro x mem
+  obtain ⟨op, opm, mem⟩ := List.mem_flatMap.mp mem
+  cases op with
+  | withdraw account amount =>
+    obtain ⟨owner, -, rfl⟩ := List.mem_map.mp mem
+    exact from_ account amount opm
+  | _ => simp at mem
+
+/-- What a tax payment records is paid from the funding order's accounts. -/
+theorem payTaxesFrom_from (order : FundingOrder (Fin N)) (quote : Date → Sec → ℕ)
+    (floor : Fin N → ℕ) (sources : List (Fin N)) :
+    ∀ (dues : List (TaxDue J)) (h : Household J P (Fin N) Sec W Status Item Carry),
+      ∀ x ∈ (h.payTaxesFrom order quote floor sources dues).2.2.1, x.account ∈ order.accounts
+  | [], h => by simp [Household.payTaxesFrom]
+  | d :: rest, h => by
+    intro x mem
+    simp only [Household.payTaxesFrom] at mem
+    rcases List.mem_append.mp mem with mem | mem
+    · exact drawn_from h _ _ _ (spendFrom_from h order floor sources _ .ordered) x mem
+    · exact payTaxesFrom_from order quote floor sources rest _ x mem
+
+omit [DecidableEq J] in
+theorem giftFrom_not_drawn (h : Household J P (Fin N) Sec W Status Item Carry) (date : Date)
+    (account : Fin N) (amount : ℕ) : ∀ x ∈ h.giftFrom date account amount, isDrawn x = false := by
+  intro x mem
+  unfold Household.giftFrom at mem
+  split at mem
+  · simp at mem
+  · obtain ⟨owner, -, rfl⟩ := List.mem_map.mp mem
+    rfl
+
+omit [DecidableEq J] in
+theorem cashGifts_not_drawn (h : Household J P (Fin N) Sec W Status Item Carry) (date : Date) :
+    ∀ (ops : List (Books.Op J P (Fin N) Sec)) (essentials requested : ℕ),
+      ∀ x ∈ h.cashGifts date essentials requested ops, isDrawn x = false := by
+  intro ops
+  induction ops with
+  | nil => intro _ _ x mem; simp [Household.cashGifts] at mem
+  | cons op rest ih =>
+    intro essentials requested x mem
+    cases op <;> simp only [Household.cashGifts] at mem <;> first
+      | exact ih _ _ x mem
+      | (rcases List.mem_append.mp mem with mem | mem
+         · exact giftFrom_not_drawn h date _ _ x mem
+         · exact ih _ _ x mem)
+
+/-- **The month's records up to the spending, as a year's figure of withdrawals.** What `step` records
+of the receipt is no withdrawal, and its tax payment and spending draw on the funding order's accounts:
+a reading of nothing of a withdrawal from those accounts reads nothing of the month's records. -/
+theorem month_drawn (read : Payment P (Fin N) Item → ℕ) (year : TaxYear) (person : P)
+    (h g : Household J P (Fin N) Sec W Status Item Carry) (pays : List (Pay J P (Fin N) Item))
+    (payouts : List (Payout Sec Item)) (order : FundingOrder (Fin N)) (quote : Date → Sec → ℕ)
+    (floor : Fin N → ℕ) (sources : List (Fin N)) (dues : List (TaxDue J)) (price : Sec → ℕ) (day : Date)
+    (essentials gift due : ℕ) (method : FundingMethod) (before : List (Payment P (Fin N) Item))
+    (zero : ∀ x : Payment P (Fin N) Item, x.account ∈ order.accounts → isDrawn x = true → read x = 0) :
+    let ops := ((g.payTaxesFrom order quote floor sources dues).1.spendFrom order floor sources due method).2.1
+    drawnFigure read year person
+        (before ++ ((h.receive pays payouts).2.2.1 ++ (g.payTaxesFrom order quote floor sources dues).2.2.1 ++
+          (g.payTaxesFrom order quote floor sources dues).1.drawn price day ops ++
+          (g.payTaxesFrom order quote floor sources dues).1.cashGifts day essentials gift ops)) =
+      drawnFigure read year person before := by
+  intro ops
+  have t := drawnFigure_none read year person (g.payTaxesFrom order quote floor sources dues).2.2.1
+    fun x mem => zero x (payTaxesFrom_from order quote floor sources dues g x mem)
+  have d := drawnFigure_none read year person ((g.payTaxesFrom order quote floor sources dues).1.drawn price day ops)
+    fun x mem => zero x (drawn_from _ price day ops (spendFrom_from _ order floor sources due method) x mem)
+  have c := drawnFigure_none read year person
+    ((g.payTaxesFrom order quote floor sources dues).1.cashGifts day essentials gift ops)
+    fun (x : Payment P (Fin N) Item) mem d => by
+      simp [cashGifts_not_drawn _ day ops essentials gift x mem] at d
+  simp only [drawnFigure_append, drawnFigure_receive]
+  omega
+
 omit [DecidableEq J] in
 /-- The cash correspondence reads only the books and what is owed: a household with the same books and
 the same owed corresponds as well, whatever its records. -/
@@ -517,7 +724,8 @@ structure FiguresFit (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (
     (paid : List (Payment P (Fin N) Item)) (withheld : List (Withheld J P)) : Prop where
   pay : ∀ i k : Fin 2, paidFigure (R.pay k) year (person i) paid ≤ top
   leave : ∀ i k : Fin 2, paidFigure (R.leave k) year (person i) paid ≤ top
-  benefits : ∀ (i : Fin 2) (k : Fin 4), paidFigure (R.benefit k) year (person i) paid ≤ top
+  benefits : ∀ (i : Fin 2) (k : Fin 4),
+    paidFigure (R.benefit k) year (person i) paid + drawnFigure (R.drawn k) year (person i) paid ≤ top
   withheld : withheldFigure R.withheld year withheld ≤ top
 
 /-! ## 5. The three steps as one unit -/

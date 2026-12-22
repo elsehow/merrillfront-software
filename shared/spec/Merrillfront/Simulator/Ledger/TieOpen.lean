@@ -73,6 +73,14 @@ theorem receivedFigure_other_years [DecidableEq P] {B : Type} (read : Payment P 
   rw [List.filter_eq_nil_iff.mpr fun x mem => by simp [other x mem]]
   rfl
 
+/-- Payments dated in other years add nothing to a year's figure of withdrawals. -/
+theorem drawnFigure_other_years [DecidableEq P] {B : Type} (read : Payment P B Item → ℕ)
+    (year : TaxYear) (person : P) (l : List (Payment P B Item)) (other : ∀ x ∈ l, x.date.taxYear ≠ year) :
+    drawnFigure read year person l = 0 := by
+  unfold drawnFigure
+  rw [List.filter_eq_nil_iff.mpr fun x mem => by simp [other x mem]]
+  rfl
+
 /-- Amounts withheld in other years add nothing to a year's figure of withholding. -/
 theorem withheldFigure_other_years (read : Withheld J P → ℕ) (year : TaxYear) (l : List (Withheld J P))
     (other : ∀ w ∈ l, w.date.taxYear ≠ year) : withheldFigure read year l = 0 := by
@@ -139,7 +147,8 @@ theorem opening_corr [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec
   · intro i k
     rw [hin.no_leave, zero_two, paidFigure_other_years _ _ _ _ hin.no_payment]
   · intro i k
-    rw [hin.no_benefits, zero_four, paidFigure_other_years _ _ _ _ hin.no_payment]
+    rw [hin.no_benefits, zero_four, paidFigure_other_years _ _ _ _ hin.no_payment,
+      drawnFigure_other_years _ _ _ _ hin.no_payment]
   · rw [hin.no_withheld, withheldFigure_other_years _ _ _ hin.no_withholding]
     rfl
   · intro i k

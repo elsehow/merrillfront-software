@@ -157,7 +157,9 @@ theorem figureCorr_after (person : Fin 2 → P) (year : TaxYear) (R : Readings J
     (hw : w = withheldFigure R.withheld year (pays.flatMap Pay.withholdings))
     (hwp : annual''.withheld.val = annual'.withheld.val)
     (hlp : rowsOf annual''.leave = rowsOf annual'.leave)
-    (hbp : rowsOf annual''.benefits = rowsOf annual'.benefits) :
+    (hbp : rowsOf annual''.benefits = rowsOf annual'.benefits)
+    (zero : ∀ (x : Payment P (Fin N) Item) (k : Fin 4), x.account ∈ specOrder.accounts → isDrawn x = true →
+      R.drawn k x = 0) :
     FigureCorr person year R pay' annual''
       (afterPayment h pays payouts specOrder priced dues E F next day gift) := by
   have fold : ∀ (read : Payment P (Fin N) Item → ℕ) (who : P),
@@ -175,7 +177,13 @@ theorem figureCorr_after (person : Fin 2 → P) (year : TaxYear) (R : Readings J
     rw [same, hla i k, fig.leave i k, fold]
   · have same : figureAt annual''.benefits i.val k.val = figureAt annual'.benefits i.val k.val := by
       unfold figureAt; rw [hbp]
+    have drawn := month_drawn (R.drawn k) year (person i) h (h.receive pays payouts).1 pays payouts specOrder
+      priced h.books.holdings.cash (Household.sourcesOf (h.receive pays payouts).2.1) dues (priced day) day E
+      gift (E + F) .ordered h.paid fun x m d => zero x k m d
     rw [same, hba i k, fig.benefits i k, fold]
+    show _ = _ + drawnFigure (R.drawn k) year (person i) (h.paid ++ _)
+    rw [drawn]
+    omega
   · show annual''.withheld.val = withheldFigure R.withheld year (h.withheld ++ pays.flatMap Pay.withholdings)
     rw [hwp, hwa, fig.withheld, hw, withheldFigure_append]
 
@@ -198,6 +206,8 @@ flexible spending `F`.
 * `listed`, `plans_pretax`: the action's funding order is the ledger's order of payment, and the
   household's plans among its accounts are the ledger's pretax accounts. From them the two sides pay
   from the same accounts in the same order (`TiePayCash.payOrder_of_funding`).
+* `no_drawn`: the readings read nothing in the benefit figures of a withdrawal from an account that is
+  not pretax.
 * `owner0`, `owner1`, `withheld`: each owner's amounts are what the readings make of the pays.
 * `fits`: the year's figures with the month's fit 64 bits.
 * `quiet`: the receipts before the spending read nothing in the payout tallies. -/
@@ -230,6 +240,8 @@ structure IncomeIn (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
       ((spendE + spendF : ℕ) : ℤ) ≤ top
   listed : funding.accounts.map Fin.val = a.order.val.map (·.val)
   plans_pretax : ∀ j ∈ funding.accounts, h.isPlan plans j = a.pretax.val[j.val]!
+  no_drawn : ∀ (x : Payment P (Fin N) Item) (k : Fin 4), a.pretax.val[x.account.val]! = false →
+    isDrawn x = true → R.drawn k x = 0
   owner0 : OwnerIn R year (person 0) u0 c0 f0 fx (pays.map Pay.payment)
   owner1 : OwnerIn R year (person 1) u1 c1 f1 fx (pays.map Pay.payment)
   withheld : ∃ w0 w1, Year.credit f0.withheld_usd.val f0.withheld_cad.val fx.val = some w0 ∧
@@ -328,8 +340,14 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     exact hin.fits.leave i k
   have fitBen : ∀ (i : Fin 2) (k : Fin 4), figureAt s.g.annual.benefits i.val k.val +
       paidFigure (R.benefit k) year (person i) (pays.map Pay.payment) ≤ top := fun i k => by
-    rw [hfig.benefits i k, ← paidFigure_append]
-    exact hin.fits.benefits i k
+    have f := hin.fits.benefits i k
+    have z : drawnFigure (R.drawn k) year (person i) (pays.map Pay.payment) = 0 :=
+      drawnFigure_none _ _ _ _ fun x mem d => by
+        obtain ⟨p, -, rfl⟩ := List.mem_map.mp mem
+        simp [pay_not_drawn] at d
+    rw [paidFigure_append, drawnFigure_append, z] at f
+    rw [hfig.benefits i k]
+    omega
   have fitW : s.g.annual.withheld.val + (w0 + w1) ≤ top := by
     rw [hfig.withheld, hw, ← withheldFigure_append]
     exact hin.fits.withheld
@@ -386,6 +404,11 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     rw [hp3, epay, ha3, eannual]
     exact figureCorr_after person year R s.g.pay pay' s.g.annual annual' annual' h pays payouts specOrder
       priced dues spendE spendF next day gift (w0 + w1) hfig hpay hla hba hwa hw rfl rfl rfl
+      fun x k mem d => by
+        obtain ⟨inF, notPlan⟩ := (FundingOrder.mem_skip _ _ _).mp mem
+        refine hin.no_drawn x k ?_ d
+        rw [← hin.plans_pretax _ inF]
+        simpa using notPlan
   · show PayoutCorr person year R s3.g.tallies _
     rw [ht3, etal]
     exact payout_kept person year R s.g.tallies h pays payouts specOrder priced dues spendE spendF next day
