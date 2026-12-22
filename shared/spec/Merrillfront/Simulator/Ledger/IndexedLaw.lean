@@ -68,4 +68,39 @@ theorem TodaysLawIndexed.net {J : Type} {country : Fin 2 → J} {assessed : J �
     omega
   · cases hk
 
+/-- **What a year's close recorded of the assessor's tax** `tax`, at the year's price level `level`, as
+`ledger.close` records it: each country's tax, nominal (`Closes.nominalV`), less what was withheld toward
+it (`left`, held to `i64` as `Year.dueP` holds it), and the base of the next year's instalments, nominal,
+no less than nothing (`next`). -/
+def ClosedFrom (cl : books.ledger.Closing) (tax : books.ledger.Tax) (level : ℕ) : Prop :=
+  ∀ k : Fin 2, ∃ due base, Closes.nominalV (tax.due.val[k.val]!).val level = some due ∧
+    Closes.nominalV (UScalar.hcast .I64 (tax.base.val[k.val]!)).val level = some base ∧
+    (cl.left.val[k.val]!).val = Year.dueP due (cl.withheld.val[k.val]!).val ∧
+    (cl.next.val[k.val]!).val = base.toNat
+
+/-- **Under the assumption, a close records the year's assessment**: of a close made from the assessor's
+tax (`ClosedFrom`), each country's base of the next year's instalments is the assessment's base, and,
+when it fits `i64`, its tax left is the assessment's tax less its refund and what the close records
+withheld. -/
+theorem TodaysLawIndexed.closed {J : Type} {country : Fin 2 → J} {assessed : J → Assessment}
+    {tax : books.ledger.Tax} {level : ℕ} {cl : books.ledger.Closing}
+    (h : TodaysLawIndexed country assessed tax level) (hc : ClosedFrom cl tax level) (k : Fin 2) :
+    (cl.next.val[k.val]!).val = (assessed (country k)).base ∧
+      (-2 ^ 63 ≤ ((assessed (country k)).due : ℤ) - (assessed (country k)).refund - (cl.withheld.val[k.val]!).val →
+        ((assessed (country k)).due : ℤ) - (assessed (country k)).refund - (cl.withheld.val[k.val]!).val < 2 ^ 63 →
+        (cl.left.val[k.val]!).val =
+          ((assessed (country k)).due : ℤ) - (assessed (country k)).refund - (cl.withheld.val[k.val]!).val) := by
+  obtain ⟨due, base, hd, hb, hl, hn⟩ := hc k
+  have hk := h k
+  unfold indexedAssessment at hk
+  rw [hd, hb] at hk
+  have e := (Option.some.inj hk).symm
+  rw [e]
+  refine ⟨hn, fun lo' hi' => ?_⟩
+  rw [hl]
+  simp only [Year.dueP, clampV, lo, hi] at lo' hi' ⊢
+  have e1 : ((due.toNat : ℕ) : ℤ) - ((-due).toNat : ℕ) = due := by omega
+  rw [e1] at lo' hi' ⊢
+  omega
+
 end Merrillfront.Simulator.Ledger.IndexedLaw

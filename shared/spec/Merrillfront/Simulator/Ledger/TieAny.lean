@@ -23,21 +23,22 @@ replace anything (`TieBasket.Clear`).
   the specification's action must be told for it (`Case.For`), and **any month `Case.For` allows** (`month`).
 * Section 3: **runs of months**: `Tied n now s h` says that the next `n` months from the month `now`, `s`
   and `h` tie, for each month that `Case.For` allows (see below: today no assessment or close, and
-  dues only in a month with no death); `tied` proves it from the invariant by induction, and `opening_tied` from the
+  dues or an assessment only in a month with no death); `tied` proves it from the invariant by induction, and `opening_tied` from the
   opening, its tax as `TieDues.OpeningIn` says.
 
-**Which months this reaches today.** Every kind of month takes, through `Case.For`, that the month
-assesses no year (`not_assessing`) and that the ledger does not close the year in it
-(`C.closes s4 m = false`); and `Ran` closes every month as not the run's last. A quiet month, or one
-whose order withdraws or trades, may have fresh dues, instalments and balances, in any month but
-February and December (`not_february`, `before_december`); a month with a death still takes that it has
-no tax day (`away`: May, July, August, October or November) and that the law demands nothing fresh in
-it whatever was paid (`no_fresh_dues`). Under the encoded laws (`Law.US.paying`, `Law.Canada.paying`:
-instalments in January, March, April, June, September and December, balances in April, assessment on
-February 1, the close in December) a month with no death can be any but February and December, and one
-with a death May, July, August, October or November; none is a run's last. In any other month
+**Which months this reaches today.** Every kind of month takes, through `Case.For`, that the law assesses
+the year before in February only (`assessing`), that the month is not December (`before_december`) and
+that the ledger does not close the year in it (`C.closes s4 m = false`); and `Ran` closes every month as
+not the run's last. A quiet month, or one whose order withdraws or trades, may have fresh dues,
+instalments and balances, and in February the assessment of the year before, under the forecast's
+assumption about its law (`indexed`: `IndexedLaw.TodaysLawIndexed`); a month with a death still takes
+that it has no tax day (`away`: May, July, August, October or November) and that the law demands nothing
+fresh in it whatever was paid (`no_fresh_dues`). Under the encoded laws (`Law.US.paying`,
+`Law.Canada.paying`: instalments in January, March, April, June, September and December, balances in
+April, assessment on February 1, the close in December) a month with no death can be any but December,
+and one with a death May, July, August, October or November; none is a run's last. In any other month
 `Case.For` cannot hold, so `month` and `Tied` say nothing of it: **a whole year is not yet tied.**
-February, December, a death in a month with dues, and the last month, are still to be proved.
+December, a death in a month with dues, and the last month, are still to be proved.
 
 What `month` takes of the ledger once for the run: the shell takes only an order carried out
 (`judgedX`) and withdrawals made (`judged`), and the lots keep their contract for a listed order (`hj`,
@@ -170,21 +171,21 @@ def Case.For {s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S}
     Case I Rl pool AI C s h x → Action J (Fin N) Sec Election → Prop
   | .quiet u0 c0 u1 c1 f0 f1 fx pa _, a =>
     MonthIn I Lots.inheritingBI AI C { s with shell := C.afterOrder s } x.m x.lv x.closing x.sp x.market person year
-      R plans x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1 fx pa
+      R plans assess x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1 fx pa
   | .death u0 c0 u1 c1 f0 f1 fx pa da ev e dead _ _ _ _, a =>
     DeathIn I Rl pool AI C { s with shell := C.afterOrder s } x.m x.lv x.closing x.sp x.market person year R plans
-      x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1 fx pa da ev e dead
+      assess x.month x.law x.before h a x.o u0 c0 u1 c1 f0 f1 fx pa da ev e dead
   | .drawing oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 _ _ _, a =>
-    DrawingIn I Lots.inheritingBI AI C s3 x.m x.lv x.closing x.sp x.market person year R plans identical x.month
+    DrawingIn I Lots.inheritingBI AI C s3 x.m x.lv x.closing x.sp x.market person year R plans identical assess x.month
       x.law x.before h a x.o oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa
   | .trading oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 _ _ _ _ date _ charges _, a =>
     a.charges = charges ∧ a.date = date ∧
-      TradeIn I Lots.inheritingBI AI C s s3 x.m x.lv x.closing x.sp x.market person year R plans identical x.month
+      TradeIn I Lots.inheritingBI AI C s s3 x.m x.lv x.closing x.sp x.market person year R plans identical assess x.month
         x.law x.before h a x.o oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa
 
 /-- **Any month of the ledger against the specification's `step`.** From a state that stands for a
 household with a clear register at the start of the month (`Inv`), for any month and any kind of month (`Case`) in which `Case.For`
-can hold (today: no assessment, no close, dues only in a month with no death; the module's note): there are sales
+can hold (today: no close, dues and an assessment only in a month with no death; the module's note): there are sales
 (none unless the order trades: those the order made) such that for any action of them told as the kind
 of month asks (`Case.For`), the ledger's month runs (`Ran`) to a state that stands for the household
 `step` gives, whose register is clear, at the start of the next month (`Inv` again). -/
@@ -197,7 +198,7 @@ theorem month
     (x : Args J P Sec W Status Rates N Item Level Spending Market)
     (inv : Inv Rl pool person year R identical x.month s h) (c : Case I Rl pool AI C s h x) :
     ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
-      c.For I Rl pool AI C person year R plans identical a →
+      c.For I Rl pool AI C person year R plans identical assess a →
       ∃ s', Ran I Rl pool AI C s x s' ∧
         Inv Rl pool person year R identical (x.month + 1) s'
           (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 := by
@@ -244,8 +245,8 @@ theorem month
 household with a clear register at the start of `now` (`Inv`), and, unless no month is left, whatever the
 month `now` is told (`Args`) and whatever kind of month it is (`Case`), there are sales such that for any action of them told as the kind of month
 asks (`Case.For`), the ledger's month runs (`Ran`) to a state from which the next `n - 1` months from `now + 1` tie, for
-the household `step` gives. A month in which `Case.For` cannot hold (today: one with an assessment or a
-close, or with dues and a death) satisfies this vacuously, so `Tied` is a whole run's tie only once every month can be told. -/
+the household `step` gives. A month in which `Case.For` cannot hold (today: one with a close, or
+with dues or an assessment and a death) satisfies this vacuously, so `Tied` is a whole run's tie only once every month can be told. -/
 def Tied : ℕ → Month → MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S →
     Household J P (Fin N) Sec W Status Item Carry → Prop
   | 0, now, s, h => Inv Rl pool person year R identical now s h
@@ -253,14 +254,14 @@ def Tied : ℕ → Month → MState (Lots.inheritingSpec (W := W) (Z := Z) Rl po
     ∀ (x : Args J P Sec W Status Rates N Item Level Spending Market) (c : Case I Rl pool AI C s h x),
       x.month = now →
       ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
-        c.For I Rl pool AI C person year R plans identical a →
+        c.For I Rl pool AI C person year R plans identical assess a →
         ∃ s', Ran I Rl pool AI C s x s' ∧
           Tied n (now + 1) s' (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1
 
 /-- **Runs of months tie, by induction on the months.** From a state that stands for a household with a
 clear register, every run of months ties (`Tied`): each month's conclusion is the next month's
-invariant. `Tied` speaks only of months `Case.For` can hold in: today, months with no assessment and no
-close, dues only in a month with no death, and not a run's last (the module's note), so this is not yet a whole run. -/
+invariant. `Tied` speaks only of months `Case.For` can hold in: today, months with no close, dues and an
+assessment only in a month with no death, and not a run's last (the module's note), so this is not yet a whole run. -/
 theorem tied
     (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh → ∃ ex, r = core.result.Result.Ok ex)
     (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh → ∃ x, r = core.result.Result.Ok (some x))
@@ -284,8 +285,8 @@ end Month
 /-- **Runs of months from the opening tie.** From the opening, cash (`OpeningIn`), taxable lots
 (`LotsOpeningIn`) and tax (`TieDues.OpeningIn`, at the opening month `now`), every run of months from
 `now` ties (`Tied`), whoever the two owners are and however the
-readings read the records; as `tied` says, only in months with no assessment or close, dues only in a month with no
-death, and not a run's last. -/
+readings read the records; as `tied` says, only in months with no close, dues and an assessment only in a month with
+no death, and not a run's last. -/
 theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
     (I : books.postings.Lots Lots.Inheriting) (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (AI : books.ledger.Assessor A)
