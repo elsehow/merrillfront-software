@@ -54,7 +54,11 @@ def Inheriting.Stand (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2
 
 /-- The specification of the real lots at the household level. The security of sleeve `s` (what its
 purchases buy) is the security of its purchase pool `pool s`, in the household's naming. The taxable
-account's holding apportions a purchase as each sleeve's purchase holding does (`MapsParts`). -/
+account's holding apportions a purchase as each sleeve's purchase holding does (`MapsParts`). A listed
+sale sells each pick's units out of the household's slot that a reading of the lots puts the pick's lot
+in (`Picked`), shard by shard; two slots alike in their security, owners and records can each be the
+one a reading names, and either is right, since nothing the law or the household's books read can tell
+them apart. -/
 def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
     (R : Reading J P Sec N) (pool : Fin 2 → ℕ) : Spec J P Sec W N Inheriting where
   LInv lots := ∃ bs : Fin 2 → ℕ → RustSpecBooks 2 Z, lots.Stand bs ∧
@@ -90,6 +94,15 @@ def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq
         ((lots.sleeves ⟨s, hs⟩).index.lots.val[p'.place.val]?).map (·.pool.val) = some t.pool.val).map
           (·.units.val)).sum ∧
       p.order.val * q ≤ Merrillfront.Simulator.Ledger.perCent * Merrillfront.Simulator.Ledger.top
+  Picked lots s picks b slots := ∃ hs : s < 2, ∃ (bs : Fin 2 → ℕ → RustSpecBooks 2 Z)
+      (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ), lots.Stand bs ∧
+      R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b ∧
+      ∃ tickets : List (books.lots.Ticket books.lots.Scheduling × ℕ),
+        tickets.map (fun x => (some x.1, x.2)) =
+          picks.val.map (fun p => ((lots.sleeves ⟨s, hs⟩).index.lots.val[p.place.val]?, p.units.val)) ∧
+        slots = ((List.range (lots.sleeves ⟨s, hs⟩).shards.length).flatMap fun i =>
+          tickets.filter fun x => x.1.pool.val / 8 = i).map
+            fun x => (slotOf ⟨s, hs⟩ (x.1.pool.val / 8) (Acct.of x.1.holding) x.1.slot.val, x.2)
   day lots := lots.day.val
   counted lots x := R.proceeds fun i : Fin 2 =>
     if i = 0 then x else (Merrillfront.Simulator.Ledger.convertV x lots.fx.val).getD 0

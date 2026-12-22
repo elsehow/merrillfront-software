@@ -90,6 +90,10 @@ structure Spec (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) (L
   each pick's order is all the units the list sells of its lot's security, and that it is worth what
   fits a whole number of cents. -/
   Priced : L → ℕ → Slice books.lots.Pick → ℕ → (Sec → ℕ) → Prop
+  /-- Which slots a sleeve's listed sale sells out of: `Picked lots s picks b slots` says that
+  `slots`, each a slot of the taxable account in the books `b` with the shares sold out of it, are the
+  picks of sleeve `s`, each pick's units out of the slot that holds its lot. -/
+  Picked : L → ℕ → Slice books.lots.Pick → Books J P (Fin N) Sec W → List (ℕ × ℕ) → Prop
   /-- The day the lots date their acquisitions on. -/
   day : L → ℕ
   /-- What each country counts a purchase's cents as, at the lots' exchange rate. -/

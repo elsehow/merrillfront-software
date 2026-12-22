@@ -1252,6 +1252,8 @@ theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : 
             (∀ charge, (inheritingSpec (W := W) (Z := Z) R pool).Priced lots s.val picks q.val charge →
               o.isSome → Execute.PiecesPriced b (inheritingSpec (W := W) (Z := Z) R pool).taxable q.val charge
                 ((inheritingSpec (W := W) (Z := Z) R pool).InSleeve ⟨s.val, hs⟩) pieces) ∧
+            (o.isSome → (inheritingSpec (W := W) (Z := Z) R pool).Picked lots s.val picks b
+              (pieces.map fun p => (p.slot, p.shares))) ∧
             b.run (sellOps (inheritingSpec (W := W) (Z := Z) R pool).taxable exchange pieces) =
               some (b', k) ∧
             (inheritingSpec (W := W) (Z := Z) R pool).Rep lots' b' ∧
@@ -1281,11 +1283,19 @@ theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : 
   obtain ⟨pieces, b', k, hpieces, shares, proceeds, run, rep, cash, others⟩ :=
     sold_entries R pool st ag own hpool ⟨s.val, hs⟩ st' hsl1 hlen hrunS hbound
   obtain ⟨k', run'⟩ := run_sellOps_exchange _ _ exchange pieces b b' k run
-  refine ⟨pieces, b', k', by omega, fun paid some => proceeds.trans (hpaid paid some), ?_, run', rep, ?_, others⟩
+  refine ⟨pieces, b', k', by omega, fun paid some => proceeds.trans (hpaid paid some), ?_, ?_, run', rep, ?_,
+    others⟩
   · intro charge priced met
     obtain ⟨paid, hsome⟩ := Option.isSome_iff_exists.mp met
     rw [hpieces]
     exact listed_priced R st ag hmem heach (halign paid hsome) priced
+  · intro met
+    obtain ⟨paid, hsome⟩ := Option.isSome_iff_exists.mp met
+    refine ⟨hs, bs, slotOf, st, ag, sold.map fun x => (x.ticket, x.shares), ?_, ?_⟩
+    · rw [← halign paid hsome, List.map_map]
+      rfl
+    · rw [hpieces]
+      simp [List.map_flatMap, List.filter_map, Function.comp_def]
   · rw [proceeds]
     exact cash
 
@@ -1395,7 +1405,8 @@ theorem execute_real {T : Type} {TI : books.lots.Terms T} {terms : T}
         Execute.ExecuteOk
           inheritingUnits taxable cash.accounts lots quote order p.2.1.accounts p.2.2.2 ex) ∧
       (∀ ex, p.1 = .Ok ex →
-        Execute.Runs (inheritingSpec (W := W) (Z := Z) R pool) cash.accounts lots quote order p.2.1.accounts
+        Execute.Runs (inheritingSpec (W := W) (Z := Z) R pool)
+          (inheritingLots (inheritingListed TI terms gains0)) cash.accounts lots quote order p.2.1.accounts
           p.2.2.2 ex) ∧
       (¬ Execute.OrderFits taxable cash.accounts order →
         p.1 = .Err .Range ∧ p.2.1 = cash ∧ p.2.2.2 = lots) ⦄ :=

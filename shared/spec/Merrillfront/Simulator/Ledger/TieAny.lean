@@ -29,7 +29,9 @@ anything (`TieBasket.Clear`).
   the next year; and **the run's last close** (`close_last`, told as `LastIn` says): it closes the year so
   far and leaves in the bill what was carried and the ending's balances (`TieLast.left_over_ending`).
 * Section 3: what one month is told (`Args`), what kind of order it has on the ledger's side (`Case`),
-  what the specification's action must be told for its settlement (`Case.In`), its life events
+  the sales its action makes (`Case.Sells`: none unless the order trades, then the order's sheltered
+  sales, named, and its taxable ones, the picks' lots as the lots' reading places them), what the
+  specification's action must be told for its settlement (`Case.In`), its life events
   (`Passes`), and with its close (`Case.For`, or `Case.ForLast` for the run's last); the settlement of any
   month (`settles`), the death phase after it (`passes`), **any month `Case.For` allows** (`month`) and
   **any last month `Case.ForLast` allows** (`last`).
@@ -542,6 +544,20 @@ def Case.In {s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S}
       TradeIn I Lots.inheritingBI AI C s s3 x.m x.lv x.sp x.market person x.month.taxYear R plans identical assess x.month
         x.law x.before h a x.noEvents oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa
 
+/-- **The sales the month's action makes, as the ledger's order says them**: none for an empty order or
+one that only withdraws; for an order that trades, its sheltered sales (`TieOrder.shelterOf`), named, then
+its taxable sales, bounded by the lots' `Spec.Picked` (`TieOrder.TaxableSales`). -/
+def Case.Sells {s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S}
+    {h : Household J P (Fin N) Sec W Status Item Carry}
+    {x : Args J P Sec W Status Rates N Item Level Spending Market} :
+    Case I Rl pool AI C s h x → List (Sell (Fin N)) → Prop
+  | .quiet .., sells => sells = []
+  | .drawing .., sells => sells = []
+  | .trading oa ord .., sells =>
+    ∃ tx, TieOrder.TaxableSales (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) I h.books s.lots oa.quote ord tx ∧
+      sells = TieOrder.shelterOf (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) h.books s.g.cash.accounts oa.quote
+        ord ++ tx
+
 /-- **What the month's close is told** (`Q`), at whatever state the book's `trade` and the driver's
 settlement return in turn. -/
 def Closes (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
@@ -597,7 +613,7 @@ def Case.ForLast {s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S}
         (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 price el
 
 /-- **The settlement of any month, of the ledger against the specification's `step`.** From the
-invariant (`Inv`), for any kind of month: there are sales (none unless the order trades) such that for
+invariant (`Inv`), for any kind of month: there are the month's sales (`Case.Sells`) such that for
 any action of them told as the kind of month asks (`Case.In`), the book's `trade` and the driver's
 settlement return in turn, to a state that stands for the household `step` gives of the month without its
 life events, its tax owing for the household's tax at the month's end, what the readings make of its
@@ -610,7 +626,8 @@ theorem settles
     (h : Household J P (Fin N) Sec W Status Item Carry)
     (x : Args J P Sec W Status Rates N Item Level Spending Market)
     (inv : Inv Rl pool person R identical x.month s h) (c : Case I Rl pool AI C s h x) :
-    ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
+    ∃ sells : List (Sell (Fin N)), c.Sells I Rl pool AI C sells ∧
+      ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
       c.In I Rl pool AI C person R plans identical assess a →
       ∃ (s3 s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S) (r : Receipt) (ow' : books.ledger.Owing),
         (modelBook I Lots.inheritingBI AI C).trade s x.m x.lv x.target x.sp =
@@ -637,7 +654,7 @@ theorem settles
   obtain ⟨corr, dc, clear, dated⟩ := inv
   cases c with
   | quiet u0 c0 u1 c1 f0 f1 fx pa idle =>
-    refine ⟨[], fun a _ hin => ?_⟩
+    refine ⟨[], rfl, fun a _ hin => ?_⟩
     obtain ⟨_, s4, _, ow', ht, hs, corr', dc', rw', clear', -⟩ := quiet_month I Lots.inheritingBI AI C s x.m x.lv
       x.target x.sp x.market person x.month.taxYear R plans identical assess x.month x.law x.before h a x.noEvents u0
       c0 u1 c1 f0 f1 fx pa corr.1 dc clear idle hin
@@ -653,7 +670,7 @@ theorem settles
       TieDues.step_dated plans identical assess x.month x.law x.before h a x.noEvents hin.pays_year hin.payouts_year dated,
       clearR, hin.countries, by have := hin.year_two; omega, fun k => (hin.paying k).2⟩
   | drawing oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 horder ho traded =>
-    refine ⟨[], fun a _ hin => ?_⟩
+    refine ⟨[], rfl, fun a _ hin => ?_⟩
     obtain ⟨_, s4, _, ow', hs, cA4, dc', rw', clear', -⟩ := drawing_month I Lots.inheritingBI AI C s s3 x.m x.lv
       x.target x.sp x.market person x.month.taxYear R plans identical assess x.month x.law x.before h a x.noEvents
       oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa corr dc clear horder ho traded hin
@@ -667,10 +684,10 @@ theorem settles
       clearR, hin.countries, by have := hin.year_two; omega, fun k => (hin.paying k).2⟩
   | trading oa ord planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa s3 horder ho htax traded date day charges
       shelters =>
-    obtain ⟨sells, H⟩ := trading_month hj Lots.inheritingBI AI C s s3 x.m x.lv x.target x.sp x.market person
+    obtain ⟨sells, hnamed, H⟩ := trading_month hj Lots.inheritingBI AI C s s3 x.m x.lv x.target x.sp x.market person
       x.month.taxYear R plans identical assess x.month x.law x.before h x.noEvents oa ord planOf ownerOf countryOf u0 c0
       u1 c1 f0 f1 fx pa corr dc clear horder ho htax traded date day charges shelters
-    refine ⟨sells, fun a hs hin => ?_⟩
+    refine ⟨sells, hnamed, fun a hs hin => ?_⟩
     obtain ⟨hch, hdate, hin⟩ := hin
     obtain ⟨_, s4, _, ow', hset, cA4, dc', rw', clear', -, -, -, -, clearB⟩ := H a hs hch hdate hin
     have clearR : TieBasket.Clear identical (TieDied.received plans identical assess x.month x.law x.before h a x.o).register := by
@@ -741,7 +758,7 @@ theorem passes (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
 
 /-- **Any month of the ledger against the specification's `step`.** From a state that stands for a
 household with a clear register at the start of the month (`Inv`), for any month and any kind of month
-(`Case`): there are sales (none unless the order trades: those the order made) such that for any action
+(`Case`): there are the month's sales (`Case.Sells`) such that for any action
 of them told as the kind of month asks (`Case.For`), the ledger's month runs (`Ran`) to a state that
 stands for the household `step` gives, whose register is clear, at the start of the next month (`Inv`
 again). -/
@@ -751,13 +768,14 @@ theorem month
     (h : Household J P (Fin N) Sec W Status Item Carry)
     (x : Args J P Sec W Status Rates N Item Level Spending Market)
     (inv : Inv Rl pool person R identical x.month s h) (c : Case I Rl pool AI C s h x) :
-    ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
+    ∃ sells : List (Sell (Fin N)), c.Sells I Rl pool AI C sells ∧
+      ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
       c.For I Rl pool AI C person R plans identical assess a →
       ∃ s', Ran I Rl pool AI C s x s' ∧
         Inv Rl pool person R identical (x.month + 1) s'
           (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 := by
-  obtain ⟨sells, H⟩ := settles I Rl pool AI C person R plans identical assess hj s h x inv c
-  refine ⟨sells, fun a hs hin => ?_⟩
+  obtain ⟨sells, hS, H⟩ := settles I Rl pool AI C person R plans identical assess hj s h x inv c
+  refine ⟨sells, hS, fun a hs hin => ?_⟩
   obtain ⟨s3, s4, r, ow', ht, hset, cA4, dc', rw', clear', dt, clearR, -, -, -⟩ := H a hs hin.1
   obtain ⟨s5, hp, cin, cA5, dc5, rw5, clear5, dt5⟩ := passes I Rl pool AI C person R plans identical assess s4 x h
     a _ ow' cA4 dc' rw' clear' dt clearR (hin.2 s3 _ s4 ht hset)
@@ -780,7 +798,7 @@ def RanLast (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
 
 /-- **The run's last month of the ledger against the specification's `step` and `ending`.** From the
 invariant (`Inv`), for any kind of month, ending at the quote `price` with the elections `el`: there are
-sales such that for any action of them told as the kind of month asks (`Case.ForLast`), the ledger's last
+month's sales (`Case.Sells`) such that for any action of them told as the kind of month asks (`Case.ForLast`), the ledger's last
 month runs (`RanLast`) to a state whose bill is what the household `step` gives carried and the ending's
 balances (`CashCorr`, with them as the dues), the rest of its cash and its lots standing for that
 household's. -/
@@ -791,7 +809,8 @@ theorem last
     (x : Args J P Sec W Status Rates N Item Level Spending Market)
     (inv : Inv Rl pool person R identical x.month s h) (c : Case I Rl pool AI C s h x) (price : Sec → ℕ)
     (el : Election) :
-    ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
+    ∃ sells : List (Sell (Fin N)), c.Sells I Rl pool AI C sells ∧
+      ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
       c.ForLast I Rl pool AI C person R plans identical assess price el a →
       ∃ s', RanLast I Rl pool AI C s x s' ∧
         CashCorr (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).taxable
@@ -801,8 +820,8 @@ theorem last
             (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 price el).balances ∧
         (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).Rep s'.lots
           (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.books := by
-  obtain ⟨sells, H⟩ := settles I Rl pool AI C person R plans identical assess hj s h x inv c
-  refine ⟨sells, fun a hs hin => ?_⟩
+  obtain ⟨sells, hS, H⟩ := settles I Rl pool AI C person R plans identical assess hj s h x inv c
+  refine ⟨sells, hS, fun a hs hin => ?_⟩
   obtain ⟨s3, s4, r, ow', ht, hset, cA4, dc', rw', clear', dt, clearR, bij, hY, pays⟩ := H a hs hin.1
   obtain ⟨s5, hp, lin, cA5, dc5, rw5, -, -⟩ := passes I Rl pool AI C person R plans identical assess s4 x h
     a _ ow' cA4 dc' rw' clear' dt clearR (hin.2 s3 _ s4 ht hset)
@@ -814,7 +833,7 @@ theorem last
 
 /-- **A run whose last month is `n` months after the month `now` ties from `s` and `h`**: the ledger's
 state stands for the household with a clear register at the start of `now` (`Inv`), and whatever the
-month `now` is told (`Args`) and whatever kind of month it is (`Case`), there are sales such that for any
+month `now` is told (`Args`) and whatever kind of month it is (`Case`), there are the month's sales (`Case.Sells`) such that for any
 action of them told as the kind of month asks: if `now` is the last month (`Case.ForLast`, ending at any
 quote with any elections), the ledger's last month runs (`RanLast`) to a state whose bill is what was
 carried and the ending's balances (`CashCorr`), its lots the household's; otherwise (`Case.For`) the
@@ -827,7 +846,8 @@ def Tied : ℕ → Month → MState (Lots.inheritingSpec (W := W) (Z := Z) Rl po
   | 0, now, s, h => Inv Rl pool person R identical now s h ∧
     ∀ (x : Args J P Sec W Status Rates N Item Level Spending Market) (c : Case I Rl pool AI C s h x)
       (price : Sec → ℕ) (el : Election), x.month = now →
-      ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
+      ∃ sells : List (Sell (Fin N)), c.Sells I Rl pool AI C sells ∧
+      ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
         c.ForLast I Rl pool AI C person R plans identical assess price el a →
         ∃ s', RanLast I Rl pool AI C s x s' ∧
           CashCorr (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).taxable
@@ -840,7 +860,8 @@ def Tied : ℕ → Month → MState (Lots.inheritingSpec (W := W) (Z := Z) Rl po
   | n + 1, now, s, h => Inv Rl pool person R identical now s h ∧
     ∀ (x : Args J P Sec W Status Rates N Item Level Spending Market) (c : Case I Rl pool AI C s h x),
       x.month = now →
-      ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
+      ∃ sells : List (Sell (Fin N)), c.Sells I Rl pool AI C sells ∧
+      ∀ a : Action J (Fin N) Sec Election, a.sells = sells →
         c.For I Rl pool AI C person R plans identical assess a →
         ∃ s', Ran I Rl pool AI C s x s' ∧
           Tied n (now + 1) s' (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1
@@ -865,8 +886,8 @@ theorem tied
     unfold Tied
     refine ⟨inv, fun x c hm => ?_⟩
     subst hm
-    obtain ⟨sells, H⟩ := month I Rl pool AI C person R plans identical assess hj s h x inv c
-    refine ⟨sells, fun a hs hin => ?_⟩
+    obtain ⟨sells, hS, H⟩ := month I Rl pool AI C person R plans identical assess hj s h x inv c
+    refine ⟨sells, hS, fun a hs hin => ?_⟩
     obtain ⟨s', ran, inv'⟩ := H a hs hin
     exact ⟨s', ran, tied hj n _ s' _ inv'⟩
 

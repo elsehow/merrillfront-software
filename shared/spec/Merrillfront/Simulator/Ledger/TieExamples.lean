@@ -17,7 +17,8 @@ by `lots::open` (section 1), and a shell whose conversions are constants (sectio
 * Section 2: the household and the ledger's opening state, and the three openings `opening_tied` takes
   (`opening_cash`, `opening_lots`, `opening_tax`).
 * Section 4: **a quiet May** (`may_for`), the opening month: a pay into the account and flexible spending
-  paid from it, no order, no life event; and the run from it ties (`may_tied`).
+  paid from it, no order, no life event; the run from it ties (`may_tied`), and May is fed to that tie
+  from its statement alone, its sales named there as none (`may_ran`).
 
 What the examples do not show, each a choice made to keep them small:
 * the readings read nothing (`zeroReadings`): the ledger's pay, leave, benefit, withholding and payout
@@ -794,3 +795,19 @@ theorem may_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
   opening_tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess hj
     mayState (house 300_00) (lotsAt 0#u64) units [] title may (opening_cash _ _ _ _) (opening_lots _ _ _)
     (opening_tax _ may (by decide)) n
+
+/-- **May, fed to the tie from its statement alone**: `Tied` names May's sales (none, a quiet month),
+so the household's action in May, told as `Case.For` asks (`may_for`), is a month the ledger runs, to a
+state from which the rest of the run ties. -/
+theorem may_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
+    (hj : Execute.ListedJournal I U spec) (n : ℕ) :
+    ∃ s', Ran I reading pool zeroAssessor mayConv mayState mayArgs s' ∧
+      Tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess n
+        (may + 1) s'
+        (Merrillfront.step StepExamples.plans identical zeroAssess may (StepExamples.law may.taxYear)
+          (StepExamples.law may.taxYear.before) (house 300_00) mayAction mayOut).1 := by
+  obtain ⟨-, H⟩ := may_tied I hj (n + 1)
+  obtain ⟨sells, named, R⟩ := H mayArgs (mayCase I) rfl
+  have none : sells = [] := named
+  subst none
+  exact R mayAction rfl (may_for I)

@@ -14,8 +14,8 @@ a time: each group is a number of shares of one security in one account.
   together (`PaidList.append`).
 * Section 2: the sales of one group with their proceeds (`groupSells`), and that they are paid as the
   specification pays them.
-* Section 3: the sales of all the groups run, and are paid as the specification pays them
-  (`shelter_sells`).
+* Section 3: the sales of all the groups (`shelterSales`) run, and are paid as the specification pays
+  them (`shelter_sells`).
 * Section 4: the purchases all run when each account holds the cash for its own (`shelter_buys`).
 -/
 
@@ -196,7 +196,87 @@ theorem sellsFrom_blockSec (a : Fin N) (q : ℕ) (ex : J → ℕ → ℕ) :
     exact fun a' s sec h' =>
       TieExecute.sell_blockSec hs a' s sec (sellsFrom_blockSec a q ex ps _ b1 b2 k2 hr a' s sec h')
 
+omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
+/-- The sales of a group's pairs, without their proceeds, are the pairs out of its account. -/
+theorem groupSells_fst (a : Fin N) (q : ℕ) :
+    ∀ (before : ℕ) (ps : List (ℕ × ℕ)),
+      (groupSells a q before ps).map (·.1) = ps.map fun p => (⟨a, p.1, p.2⟩ : Sell (Fin N))
+  | _, [] => rfl
+  | before, (slot, sh) :: ps => by
+    simp only [groupSells, List.map_cons, groupSells_fst a q (before + sh) ps]
+
+omit [DecidableEq P] in
+/-- A slot that holds no block of `sec'` is passed over by the sales of `sec'`. -/
+theorem takeFrom_skip (sec' : Sec) (x : Option (Block P Sec)) (rest : List (Option (Block P Sec)))
+    (start n : ℕ) (skip : ∀ blk, x = some blk → blk.security ≠ sec') :
+    takeFrom (x :: rest) sec' start n = takeFrom rest sec' (start + 1) n := by
+  cases x with
+  | none => rfl
+  | some blk => simp [takeFrom, skip blk rfl]
+
+omit [DecidableEq P] in
+/-- **Changing a slot that holds no block of `sec'` to another such leaves the sales of `sec'`.** -/
+theorem takeFrom_set_skip (sec' : Sec) :
+    ∀ (l : List (Option (Block P Sec))) (i start n : ℕ) (y : Option (Block P Sec)),
+      (∀ blk, l[i]? = some (some blk) → blk.security ≠ sec') → (∀ blk, y = some blk → blk.security ≠ sec') →
+      takeFrom (l.set i y) sec' start n = takeFrom l sec' start n
+  | [], _, _, _, _, _, _ => rfl
+  | x :: rest, 0, start, n, y, hx, hy => by
+    rw [List.set_cons_zero, takeFrom_skip sec' y rest start n hy,
+      takeFrom_skip sec' x rest start n (fun blk e => hx blk (by simp [e]))]
+  | x :: rest, i + 1, start, n, y, hx, hy => by
+    rw [List.set_cons_succ]
+    have hrest := takeFrom_set_skip sec' rest i (start + 1) n y (fun blk e => hx blk (by simpa using e)) hy
+    cases x with
+    | none => simp only [takeFrom]; exact hrest
+    | some blk =>
+      simp only [takeFrom]
+      split_ifs
+      · rw [takeFrom_set_skip sec' rest i (start + 1) _ y (fun blk e => hx blk (by simpa using e)) hy]
+      · exact hrest
+
+/-- **Sales out of blocks of `sec` leave the sales of another security `sec'`**: the account's slots
+are read for `sec'` as they were. -/
+theorem sellsFrom_takeFrom (a : Fin N) (q : ℕ) (ex : J → ℕ → ℕ) (sec sec' : Sec) (ne : sec ≠ sec') :
+    ∀ (ps : List (ℕ × ℕ)) (before : ℕ) (b b' : Books J P (Fin N) Sec W) (k : J → P → Change),
+      b.run (sellsFrom a q ex before ps) = some (b', k) →
+      (∀ p ∈ ps, ∀ blk, (b.holdings.lots a)[p.1]? = some (some blk) → blk.security = sec) →
+      ∀ start n, takeFrom (b'.holdings.lots a) sec' start n = takeFrom (b.holdings.lots a) sec' start n
+  | [], before, b, b', k, hr, _ => by
+    simp only [sellsFrom, Books.run, Option.some.injEq, Prod.mk.injEq] at hr
+    obtain ⟨rfl, -⟩ := hr
+    exact fun _ _ => rfl
+  | (slot, sh) :: ps, before, b, b', k, hr, hsec => by
+    simp only [sellsFrom, Books.run, Books.step, Option.bind_eq_some_iff,
+      Option.map_eq_some_iff, Prod.exists, Prod.mk.injEq] at hr
+    obtain ⟨b1, k1, hs, b2, k2, hr, rfl, -⟩ := hr
+    obtain ⟨taking, taken, took, hh, -, -⟩ := sell_facts hs
+    obtain ⟨held, -, found, -, -, rfl⟩ := Holdings.takeOut_accepted _ _ _ _ _ _ took
+    have hheld : held.security = sec := hsec (slot, sh) List.mem_cons_self held found
+    have lots1 : b1.holdings.lots a = (b.holdings.lots a).set slot (held.less sh) := by
+      rw [hh]; simp [Holdings.deposit]
+    have less_sec : ∀ blk, held.less sh = some blk → blk.security = sec := fun blk e => by
+      rw [Holdings.security_less held sh e, hheld]
+    have hsec1 : ∀ p ∈ ps, ∀ blk, (b1.holdings.lots a)[p.1]? = some (some blk) → blk.security = sec := by
+      intro p mem blk e
+      rw [lots1, List.getElem?_set] at e
+      split_ifs at e with hp
+      · simp only [Option.some.injEq] at e
+        exact less_sec blk e
+      · exact hsec p (List.mem_cons_of_mem _ mem) blk e
+    intro start n
+    rw [sellsFrom_takeFrom a q ex sec sec' ne ps _ b1 b2 k2 hr hsec1 start n, lots1]
+    exact takeFrom_set_skip sec' _ slot start n _
+      (fun blk e => by rw [hsec (slot, sh) List.mem_cons_self blk e]; exact ne)
+      (fun blk e => by rw [less_sec blk e]; exact ne)
+
 /-! ## 3. The sheltered sales -/
+
+/-- **The sheltered sales of the groups**: for each group in turn, the shares it sells of its
+security, taken out of its account's slots in slot order (`takeSells`), as read in the books `b`. -/
+def shelterSales (b : Books J P (Fin N) Sec W) (sec : Fin N → Fin 2 → Sec) (n : Fin N → Fin 2 → ℕ)
+    (gs : List (Fin N × Fin 2)) : List (Sell (Fin N)) :=
+  gs.flatMap fun g => (takeSells (b.holdings.lots g.1) (sec g.1 g.2) (n g.1 g.2)).map fun p => ⟨g.1, p.1, p.2⟩
 
 /-- **The sheltered sales run, and are paid as the specification pays them**, with what they leave. -/
 theorem shelter_aux (sec : Fin N → Fin 2 → Sec) (q : Fin 2 → ℕ) (n : Fin N → Fin 2 → ℕ)
@@ -219,14 +299,15 @@ theorem shelter_aux (sec : Fin N → Fin 2 → Sec) (q : Fin 2 → ℕ) (n : Fin
         b'.pools = b.pools ∧
         (∀ c m k', (∀ g ∈ gs, ∀ slot, k' ≠ Key.of (b.pools c) b.holdings.wrapper g.1 slot (sec g.1 g.2)) →
           (b'.records c m).get k' = (b.records c m).get k') ∧
-        (∀ a s', (∀ g ∈ gs, ¬(g.1 = a ∧ sec g.1 g.2 = s')) → shareOf b' a s' = shareOf b a s') := by
+        (∀ a s', (∀ g ∈ gs, ¬(g.1 = a ∧ sec g.1 g.2 = s')) → shareOf b' a s' = shareOf b a s') ∧
+        l.map (·.1) = shelterSales b sec n gs := by
   intro gs
   induction gs with
   | nil =>
     intro b _ _ _ _ _ _
     exact ⟨[], b, 0, by simp [Books.run], fun _ _ _ e => by simp at e,
       by simp, by simp, by simp, fun _ _ => rfl, rfl, rfl, rfl, fun _ _ _ _ => rfl,
-      fun _ _ _ => rfl⟩
+      fun _ _ _ => rfl, rfl⟩
   | cons g gs ih =>
     intro b hnd hdist hn hbs hq hc
     obtain ⟨hgn, hnd'⟩ := List.nodup_cons.mp hnd
@@ -247,7 +328,7 @@ theorem shelter_aux (sec : Fin N → Fin 2 → Sec) (q : Fin 2 → ℕ) (n : Fin
       · rw [shareOf_eq, shareOf_eq, lots1 a' ha]
     have mono1 : ∀ a' s' sc, Execute.blockSec b1 a' s' = some sc → Execute.blockSec b a' s' = some sc :=
       sellsFrom_blockSec _ _ _ _ _ _ _ _ run1
-    obtain ⟨l2, b', k2, run2, paid2, mem2, cash2, shares2, lots2, wrap2, hold2, pools2, rec2, keep2⟩ :=
+    obtain ⟨l2, b', k2, run2, paid2, mem2, cash2, shares2, lots2, wrap2, hold2, pools2, rec2, keep2, names2⟩ :=
       ih b1 hnd'
         (fun g' m g'' m' => hdist g' (List.mem_cons_of_mem _ m) g'' (List.mem_cons_of_mem _ m'))
         (fun g' m => by
@@ -286,7 +367,7 @@ theorem shelter_aux (sec : Fin N → Fin 2 → Sec) (q : Fin 2 → ℕ) (n : Fin
       rw [hacc, soldOf_all h _ _ _ allpre, pay, hc g List.mem_cons_self, hq g List.mem_cons_self]
       simp [specPart, Household.borne, List.map_map, Function.comp_def]
     refine ⟨groupSells g.1 (q g.2) 0 (takeSells (b.holdings.lots g.1) (sec g.1 g.2) (n g.1 g.2)) ++ l2,
-      b', k1 + k2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      b', k1 + k2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [List.map_append, hl1]
       exact run_comp run1 run2
     · refine paid1.append paid2 ?_
@@ -328,6 +409,23 @@ theorem shelter_aux (sec : Fin N → Fin 2 → Sec) (q : Fin 2 → ℕ) (n : Fin
     · intro a' s' hno
       rw [keep2 a' s' (fun g' m => hno g' (List.mem_cons_of_mem _ m))]
       refine hsame a' s' fun ha hs => hno g List.mem_cons_self ⟨ha.symm, hs.symm⟩
+    · rw [List.map_append, groupSells_fst, names2]
+      simp only [shelterSales, List.flatMap_cons]
+      congr 1
+      refine List.flatMap_congr fun g' m => ?_
+      by_cases e : g'.1 = g.1
+      · have ne := hother g' m e
+        have hblk : ∀ p ∈ takeSells (b.holdings.lots g.1) (sec g.1 g.2) (n g.1 g.2), ∀ blk,
+            (b.holdings.lots g.1)[p.1]? = some (some blk) → blk.security = sec g.1 g.2 := by
+          intro p pm blk found
+          obtain ⟨-, -, blk', found', hsec', -⟩ := takeFrom_mem _ _ _ _ p pm
+          simp only [Nat.sub_zero] at found'
+          rw [found] at found'
+          rw [Option.some.inj (Option.some.inj found'), hsec']
+        have same := sellsFrom_takeFrom g.1 (q g.2) ex _ _ (Ne.symm ne) _ 0 b b1 k1 run1 hblk 0 (n g'.1 g'.2)
+        simp only [takeSells, e] at same ⊢
+        rw [same]
+      · rw [lots1 g'.1 e]
 
 /-- **The sheltered sales run, and are paid as the specification pays them.** Given groups of
 shares, each a number of shares of one security in one account, no two the same, and no two in one
@@ -336,8 +434,8 @@ books `b` when the books' blocks are read, in the household's books, as they are
 quotes are the groups', and the charges are nothing. The sales are paid as the specification pays
 them, each is of a group's account and security, each account's cash grows by what its groups'
 shares are worth, each group's security in its account falls by the shares sold, accounts with no
-group keep their slots, registrations, holdings and pools are as they were, and the records change
-only under keys of the groups' securities. -/
+group keep their slots, registrations, holdings and pools are as they were, the records change
+only under keys of the groups' securities, and the sales are the groups' (`shelterSales`). -/
 theorem shelter_sells (sec : Fin N → Fin 2 → Sec) (q : Fin 2 → ℕ) (n : Fin N → Fin 2 → ℕ)
     (ex : J → ℕ → ℕ)
     (h : Household J P (Fin N) Sec W Status Item Carry) (price : Sec → ℕ) (charges : Fin N → Sec → ℕ) :
@@ -357,11 +455,12 @@ theorem shelter_sells (sec : Fin N → Fin 2 → Sec) (q : Fin 2 → ℕ) (n : F
         b'.holdings.wrapper = b.holdings.wrapper ∧ b'.holdings.holding = b.holdings.holding ∧
         b'.pools = b.pools ∧
         (∀ c m k', (∀ g ∈ gs, ∀ slot, k' ≠ Key.of (b.pools c) b.holdings.wrapper g.1 slot (sec g.1 g.2)) →
-          (b'.records c m).get k' = (b.records c m).get k') := by
+          (b'.records c m).get k' = (b.records c m).get k') ∧
+        l.map (·.1) = shelterSales b sec n gs := by
   intro gs b nd dist enough bs hq hc
-  obtain ⟨l, b', k, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, -⟩ :=
+  obtain ⟨l, b', k, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, -, r11⟩ :=
     shelter_aux sec q n ex h price charges gs b nd dist enough bs hq hc
-  exact ⟨l, b', k, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10⟩
+  exact ⟨l, b', k, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11⟩
 
 /-! ## 4. The sheltered purchases -/
 

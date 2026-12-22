@@ -274,7 +274,7 @@ theorem executePhase_made {I : books.postings.Lots L} {U : L → ℕ → ℕ} (h
     (hlN : s.g.cash.accounts.val.length ≤ N) {ex : books.ledger.Executed} {s1 : MState M S}
     (run : executePhase I s taxable month quote o = Result.ok (core.result.Result.Ok ex, s1)) :
     Execute.ExecuteOk U taxable s.g.cash.accounts s.lots quote o s1.g.cash.accounts s1.lots ex ∧
-      Execute.Runs M s.g.cash.accounts s.lots quote o s1.g.cash.accounts s1.lots ex ∧
+      Execute.Runs M I s.g.cash.accounts s.lots quote o s1.g.cash.accounts s1.lots ex ∧
       s1.g.cash = { s.g.cash with accounts := s1.g.cash.accounts } ∧ s1.g.annual = s.g.annual ∧
       s1.g.pay = s.g.pay ∧ s1.g.tallies = s.g.tallies ∧ s1.g.owing = s.g.owing := by
   unfold executePhase at run
@@ -329,6 +329,8 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
     (given : ShelterGiven M quote h prices date charges) :
     ∃ sells : List (Sell (Fin N)),
       (∀ x ∈ sells, x.account = M.taxable ∨ x.account ∈ TieOrder.shelteredIn M o) ∧
+      (∃ tx, TieOrder.TaxableSales M I h.books s.lots quote o tx ∧
+        sells = TieOrder.shelterOf M h.books s.g.cash.accounts quote o ++ tx) ∧
       ∀ (law : Laws J P W Status Rates ty) (identical : J → Sec → Sec → Bool) (mo : Month)
         (policy : Permissions (Fin N) Sec) (plans : Plans J W) (a : Action J (Fin N) Sec Election),
         a.sells = sells → a.charges = charges →
@@ -351,9 +353,9 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
   have start : TieOrder.ShelterStart M s.g.cash.accounts quote h prices date charges :=
     ⟨fun j _ => cc.cash j, fun j ne k => (cc.units j ne k).symm, given.two, given.quoted, given.small,
       given.free, given.unpooled⟩
-  obtain ⟨sells, hsells, rest⟩ := TieOrder.order_basket M taxable htax s.g.cash.accounts s.lots quote o
-    s1.g.cash.accounts s1.lots ex hruns hok h tie exchange date day prices charges start
-  refine ⟨sells, hsells, fun law identical mo policy plans a hs hch hin ordinary allowed clear gate => ?_⟩
+  obtain ⟨sells, hsells, hnamed, rest⟩ := TieOrder.order_basket M I taxable htax s.g.cash.accounts s.lots
+    quote o s1.g.cash.accounts s1.lots ex hruns hok h tie exchange date day prices charges start
+  refine ⟨sells, hsells, hnamed, fun law identical mo policy plans a hs hch hin ordinary allowed clear gate => ?_⟩
   obtain ⟨hb, ops, hreb, heq, clear', ties, cashO, sharesO⟩ :=
     rest law identical mo policy plans a hs hch hin ordinary allowed clear gate
   have hpaid : hb.paid = h.paid := by rw [heq]
@@ -830,7 +832,8 @@ theorem ordered_month [FinEnum J] [FinEnum P]
 that stands for a household whose register is clear, cash and taxable lots (`CorrAll`, with no fresh dues),
 and tax (`TieDues.DuesCorr`), an order `oa` that trades (`ord`) and withdraws, which the book's `trade` carried out to the state `s3`,
 and the lots keeping their contract (`hj`): on the order's day `date`, at the specification's prices and charges
-`charges`, the sheltered accounts told as `ShelterGiven` says, there are sales such that any action of
+`charges`, the sheltered accounts told as `ShelterGiven` says, there are sales, the order's sheltered
+sales (`TieOrder.shelterOf`) then its taxable ones (`TieOrder.TaxableSales`), such that any action of
 them on that day, told with the month as `TradeIn` says, has: the driver's settlement and close return
 in turn, the close leaving the book; the state after stands for the household `step` gives (`CorrAll`),
 and its tax owing for that household's tax in the next month; its register is still clear; the payment's essentials and flexible spending are what `step` reports, `step`
@@ -855,7 +858,10 @@ theorem trading_month [FinEnum J] [FinEnum P]
     (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3))
     (date : Date) (day : date.days = M.day s.lots) (charges : Fin N → Sec → ℕ)
     (given : ShelterGiven M oa.quote h o.quote date charges) :
-    ∃ sells : List (Sell (Fin N)), ∀ a : Action J (Fin N) Sec Election,
+    ∃ sells : List (Sell (Fin N)),
+      (∃ tx, TieOrder.TaxableSales M I h.books s.lots oa.quote ord tx ∧
+        sells = TieOrder.shelterOf M h.books s.g.cash.accounts oa.quote ord ++ tx) ∧
+      ∀ a : Action J (Fin N) Sec Election,
       a.sells = sells → a.charges = charges → a.date = date →
       TradeIn I BI AI C s s3 m lv sp mk person year R plans identical assess month law before h a o oa ord
         planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa →
@@ -880,9 +886,9 @@ theorem trading_month [FinEnum J] [FinEnum P]
   obtain ⟨ex, s1, sh, s2, hx, hdraws, hs3⟩ := trade_ran I BI AI C s s3 m lv target sp oa ord horder ho traded
   have hN : s.g.cash.accounts.val.length = N := corr.1.1.accounts
   have ha : oa.taxable.val < s.g.cash.accounts.val.length := by rw [hN, htax]; exact M.taxable.isLt
-  obtain ⟨sells, -, rest⟩ := execute_corr hj s s1 oa.taxable oa.month oa.quote ord htax ha (le_of_eq hN) hx
-    person year R h [] corr o.counted date day o.quote charges given
-  refine ⟨sells, fun a hs hch hdate hin => ?_⟩
+  obtain ⟨sells, -, hnamed, rest⟩ := execute_corr hj s s1 oa.taxable oa.month oa.quote ord htax ha (le_of_eq hN)
+    hx person year R h [] corr o.counted date day o.quote charges given
+  refine ⟨sells, hnamed, fun a hs hch hdate hin => ?_⟩
   subst hdate
   obtain ⟨hb, ops, hreb, heq, clearB, cA⟩ :=
     rest law identical month o.permissions plans a hs hch (hin.order_in ex s1 hx)

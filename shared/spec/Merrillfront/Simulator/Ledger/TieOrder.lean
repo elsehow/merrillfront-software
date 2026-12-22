@@ -22,7 +22,9 @@ every account (`order_basket`).
   unit of a share.
 * Section 3: the sheltered accounts the plan reaches, their purchases as the basket's
   (`shelterBuys`), and what is told of them (`ShelterStart`, `ShelterAllowed`).
-* Section 4: the whole order (`order_basket`).
+* Section 4: the order's sales: the sheltered ones (`shelterOf`), named, and the taxable ones, bounded
+  by the lots' `Spec.Picked` (`TaxableSales`).
+* Section 5: the whole order (`order_basket`).
 
 **What the order theorem assumes beyond the inputs.** The household's register holds no acquisition
 (the state the month starts from), and no sale of the basket leaves a loss a purchase of it, sheltered
@@ -349,7 +351,64 @@ theorem shelterBuys_shares (M : Spec J P Sec W N L) (order : books.ledger.Order)
   rw [keep 0, keep 1]
   fin_cases s <;> simp_all
 
-/-! ## 4. The whole order against the basket -/
+/-! ## 4. The order's sales -/
+
+/-- The accounts the ledger's trade of the plan leaves: its sheltered sales and purchases (the accounts
+as they were if the trade is refused). -/
+noncomputable def tradedAccounts (A : alloc.vec.Vec books.postings.Account) (quote : Array U64 2#usize)
+    (plan : alloc.vec.Vec (Array I64 2#usize)) : alloc.vec.Vec books.postings.Account :=
+  open Classical in
+  if t : ∃ A1, books.postings.trade A quote plan = .ok (.Ok (), A1) then t.choose else A
+
+theorem tradedAccounts_eq {A A1 : alloc.vec.Vec books.postings.Account} {quote : Array U64 2#usize}
+    {plan : alloc.vec.Vec (Array I64 2#usize)} (t : books.postings.trade A quote plan = .ok (.Ok (), A1)) :
+    tradedAccounts A quote plan = A1 := by
+  have e : ∃ A1, books.postings.trade A quote plan = .ok (.Ok (), A1) := ⟨A1, t⟩
+  simp only [tradedAccounts, dite_eq_left e]
+  have c := e.choose_spec
+  exact ((Prod.mk.inj (Result.ok_injective (c.symm.trans t))).2)
+
+/-- The groups of the sheltered sales: each sheltered account the plan reaches, its stocks, then its
+bonds. -/
+def shelterGroups (M : Spec J P Sec W N L) (order : books.ledger.Order) : List (Fin N × Fin 2) :=
+  (shelteredIn M order).flatMap fun j => [(j, 0), (j, 1)]
+
+/-- **The order's sheltered sales** out of the books `b`: in each sheltered account the plan reaches,
+the units the ledger's trade sells of each sleeve's security, out of the account's slots in slot order
+(`TieShelterAll.shelterSales`). -/
+noncomputable def shelterOf (M : Spec J P Sec W N L) (b : Books J P (Fin N) Sec W) (A : alloc.vec.Vec books.postings.Account)
+    (quote : Array U64 2#usize) (order : books.ledger.Order) : List (Sell (Fin N)) :=
+  shelterSales b M.held (fun j s => soldUnits A (tradedAccounts A quote order.plan) j.val s.val)
+    (shelterGroups M order)
+
+/-- The books `b'` are `b` as far as the account `a` and what the lots read go: its blocks and its
+holding, the wrappers, the pooling, and the records under every key that is not another account's
+lot (what `Spec.rep_frame` reads). -/
+def TaxFrame (a : Fin N) (b b' : Books J P (Fin N) Sec W) : Prop :=
+  b'.holdings.lots a = b.holdings.lots a ∧ b'.holdings.holding a = b.holdings.holding a ∧
+    b'.holdings.wrapper = b.holdings.wrapper ∧ b'.pools = b.pools ∧
+    ∀ (c : J) (m : P) (k : Key (Fin N) Sec), (∀ a' n, k = .lot a' n → a' = a) →
+      (b'.records c m).get k = (b.records c m).get k
+
+/-- **The order's taxable sales** `l`, from the books `b` and the lots `lots`: the stock sale's pieces,
+then the bond sale's, each out of the taxable account. The stock sale's sell its picks' lots
+(`Spec.Picked`) in books `b0` that are `b` in the taxable account (the sheltered sales coming between);
+the bond sale's sell its picks' lots in the books the stock sale leaves, of the lots `sell_listed`
+leaves after the stock sale. How the countries count the proceeds does not change the books after
+(`run_sellOps_exchange`). -/
+def TaxableSales (M : Spec J P Sec W N L) (I : books.postings.Lots L) (b : Books J P (Fin N) Sec W)
+    (lots : L) (quote : Array U64 2#usize) (order : books.ledger.Order) (l : List (Sell (Fin N))) : Prop :=
+  ∃ (ps0 ps1 : List Piece) (b0 b1 : Books J P (Fin N) Sec W) (k : J → P → Change) (o1 : Option U64)
+    (lots1 : L),
+    TaxFrame M.taxable b b0 ∧
+    M.Picked lots 0 (alloc.vec.Vec.deref order.sales.val[0]!) b0 (ps0.map fun p => (p.slot, p.shares)) ∧
+    b0.run (sellOps M.taxable (fun _ x => x) ps0) = some (b1, k) ∧
+    I.sell_listed lots books.postings.STOCK (alloc.vec.Vec.deref order.sales.val[0]!) quote.val[0]! =
+      .ok (o1, lots1) ∧
+    M.Picked lots1 1 (alloc.vec.Vec.deref order.sales.val[1]!) b1 (ps1.map fun p => (p.slot, p.shares)) ∧
+    l = (ps0 ++ ps1).map (toSell M.taxable)
+
+/-! ## 5. The whole order against the basket -/
 
 set_option maxHeartbeats 1000000 in
 /-- **An order against the specification's basket.** The order runs in the taxable account as `Runs`
@@ -367,10 +426,10 @@ one before with other books and a register still clear, and those books agree wi
 the taxable account (`TaxTies`), each other account's cash, and each sheltered account's shares of
 each sleeve. -/
 theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : Spec J P Sec W N L)
-    (taxable : Usize) (htax : taxable.val = M.taxable.val)
+    (I : books.postings.Lots L) (taxable : Usize) (htax : taxable.val = M.taxable.val)
     (A : alloc.vec.Vec books.postings.Account) (lots : L) (quote : Array U64 2#usize)
     (order : books.ledger.Order) (A' : alloc.vec.Vec books.postings.Account) (lots' : L)
-    (ex : books.ledger.Executed) (runs : Runs M A lots quote order A' lots' ex)
+    (ex : books.ledger.Executed) (runs : Runs M I A lots quote order A' lots' ex)
     (ok : ExecuteOk U taxable A lots quote order A' lots' ex)
     (h : Household J P (Fin N) Sec W Status Item Carry) (tie : TaxTies M h.books A lots)
     (exchange : Date → J → ℕ → ℕ) (date : Date) (day : date.days = M.day lots)
@@ -378,6 +437,7 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
     (start : ShelterStart M A quote h prices date charges) :
     ∃ sells : List (Sell (Fin N)),
       (∀ s ∈ sells, s.account = M.taxable ∨ s.account ∈ shelteredIn M order) ∧
+      (∃ tx, TaxableSales M I h.books lots quote order tx ∧ sells = shelterOf M h.books A quote order ++ tx) ∧
       ∀ (law : Laws J P W Status Rates year) (identical : J → Sec → Sec → Bool) (month : Month)
         (policy : Permissions (Fin N) Sec) (plans : Plans J W) (a : Action J (Fin N) Sec Election),
         a.sells = sells → a.charges = charges →
@@ -395,7 +455,8 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
           TieBasket.Clear identical h'.register ∧ TaxTies M h'.books A' lots' ∧
           (∀ j, j ≠ M.taxable → h'.books.holdings.cash j = cashAt A'.val j.val) ∧
           (∀ j, j ≠ M.taxable → ∀ s : Fin 2, shareOf h'.books j (M.held j s) = unitsOf A'.val j.val s.val) := by
-  obtain ⟨A1, -, -, -, ⟨paid, spent, hT⟩, -, hcashA, hunitsA, -, hcosts, -⟩ := ok
+  obtain ⟨A1, -, -, htrade, ⟨paid, spent, hT⟩, -, hcashA, hunitsA, -, hcosts, -⟩ := ok
+  have hA1 : tradedAccounts A quote order.plan = A1 := tradedAccounts_eq htrade
   have tne : ∀ j : Fin N, j ≠ M.taxable → j.val ≠ taxable.val := fun j ne e => ne (Fin.ext (e.trans htax))
   have bA : ∀ j s, boughtUnits A A' j s = boughtUnits A A1 j s := fun j s => by simp [boughtUnits, hunitsA]
   have nd := shelteredIn_nodup M order
@@ -425,7 +486,7 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
     fun a => flatMap_filter_own (fun j => [(j, 0), (j, 1)]) Prod.fst
       (fun j g m => by simp only [List.mem_cons, List.not_mem_nil, or_false] at m; rcases m with rfl | rfl <;> rfl)
       a _ nd
-  obtain ⟨lS, bS, kS, hrS, hpaidS, hmemS, hcashS, hsharesS, hlotsS, hwrapS, hholdS, hpoolsS, hrecS⟩ :=
+  obtain ⟨lS, bS, kS, hrS, hpaidS, hmemS, hcashS, hsharesS, hlotsS, hwrapS, hholdS, hpoolsS, hrecS, hnamesS⟩ :=
     shelter_sells M.held (fun s => quoteAt quote s.val) (fun j s => soldUnits A A1 j.val s.val) (exchange date)
       h (prices date) charges gs h.books gs_nd
       (fun g hg g' _ e ne => by
@@ -455,7 +516,8 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
       rw [hcashS, this]
       simpa using tie.2.2
   -- the taxable sales and the fee
-  obtain ⟨ps0, ps1, b1, b2, b3, k1, k2, k3, Amid, lotsMid, hr1, hr2, hr3, hT3, hbuy, hpp0, hpp1⟩ :=
+  obtain ⟨ps0, ps1, b1, b2, b3, k1, k2, k3, Amid, lotsMid, hr1, hr2, hr3, hT3, hbuy, hpp0, hpp1, hpk0, o1,
+      lots1, hl1, hpk1⟩ :=
     runs bS tieS (exchange date) date day
   have K3 : Kept M.taxable bS b3 :=
     (sellOps_kept _ _ _ _ _ _ hr1).trans ((sellOps_kept _ _ _ _ _ _ hr2).trans (withdraw_kept hr3))
@@ -521,13 +583,23 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
   have K5 : Kept M.taxable bB b5 := (acquireOps_kept hr4).trans (acquireOps_kept hr5)
   -- the sales of the basket
   let lT : List (Sell (Fin N) × ℕ) := (ps0 ++ ps1).map fun p => (toSell M.taxable p, p.proceeds)
-  refine ⟨(lS ++ lT).map (·.1), fun s hs => ?_, ?_⟩
+  refine ⟨(lS ++ lT).map (·.1), fun s hs => ?_, ⟨(ps0 ++ ps1).map (toSell M.taxable), ?_, ?_⟩, ?_⟩
   · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hs
     rcases List.mem_append.mp hx with m | m
     · obtain ⟨g, hg, e, -⟩ := hmemS x m
       exact Or.inr (e ▸ (mem_gs g).mp hg)
     · obtain ⟨p, -, rfl⟩ := List.mem_map.mp m
       exact Or.inl rfl
+  · obtain ⟨k1', hr1'⟩ := run_sellOps_exchange M.taxable (exchange date) (fun _ x => x) ps0 bS b1 k1 hr1
+    refine ⟨ps0, ps1, bS, b1, k1', o1, lots1, ⟨hlotsS _ hne, by rw [hholdS], hwrapS, hpoolsS, ?_⟩, hpk0, hr1',
+      hl1, hpk1, rfl⟩
+    intro c m k hk
+    refine hrecS c m k fun g hg slot e => ?_
+    rw [unpooled_key h.books rfl rfl c g.1 slot _ (hne g hg)] at e
+    exact hne g hg (hk _ _ e)
+  · rw [List.map_append, hnamesS]
+    simp only [shelterOf, shelterGroups, hA1, lT, List.map_map, Function.comp_def]
+    rfl
   intro law identical month policy plans a hsells hcharges hin ordinary allowedS clear no_wash
   obtain rfl := hin.on_date
   subst hcharges
