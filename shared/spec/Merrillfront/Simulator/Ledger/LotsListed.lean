@@ -397,6 +397,8 @@ structure ListedAt {T : Type} (TermsInst : books.lots.Terms T) (index : books.lo
   whenMet : met = true → paid.val = (sold.map (·.proceeds)).sum ∧
     sold.map (fun s => (some s.ticket, s.shares)) =
       (picks.val.take next).map fun p => (index.lots.val[p.place.val]?, p.units.val)
+  /-- With no picks the list stays met, none of it taken. -/
+  noPicks : picks.val = [] → met = true ∧ next = 0
 
 /-- **The listed sale's pass.** From place `i`, with the tickets passed and not sold out in `kept`,
 the pass returns, and at its end the state is as `ListedAt` says with exactly the tickets it kept. -/
@@ -487,6 +489,10 @@ theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index
       · -- what the turn does to the books, the observer, the running totals and the cash
         split
         · have inPicks : next1.val < picks.length := by scalar_tac
+          have filled : picks.val ≠ [] := fun e => by
+            have l : next1.val < picks.val.length := inPicks
+            rw [e] at l
+            exact Nat.not_lt_zero _ l
           step with Slice.index_usize_spec picks next1 inPicks as ⟨p, hp⟩
           split
           · -- the next pick names this ticket: its lot is sold, after its pool's units sold before
@@ -516,7 +522,8 @@ theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index
                   runLen := at1.runLen
                   running := at1.running
                   each := at1.each
-                  whenMet := fun h => absurd h Bool.false_ne_true }⟩
+                  whenMet := fun h => absurd h Bool.false_ne_true
+                  noPicks := fun e => absurd e filled }⟩
             · rw [ite_eq_right none] at posting
               obtain ⟨sale, bm0, changes0, reply, lot0⟩ := posting
               dsimp only at reply
@@ -644,7 +651,8 @@ theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index
                           List.sum_cons, List.sum_nil, Nat.add_zero]
                         omega
                       · rw [takeEq, List.map_append, List.map_append, matched]
-                        exact congrArg (fun x => _ ++ [x]) last }⟩
+                        exact congrArg (fun x => _ ++ [x]) last
+                    noPicks := fun e => absurd e filled }⟩
               simp only [lift, bind_ok]
               have added := U64.checked_add_bv_spec paid1 c
               cases total : U64.checked_add paid1 c with
@@ -745,7 +753,9 @@ def ListedPost {T : Type} (TermsInst : books.lots.Terms T) (index : books.lots.I
   -- the pools of the lots sold at a loss follow those the caller gave, in the order sold
   (fx.val ≠ 0 → out.2.2.2.2.2.1.val.map (·.val) = lossesAfter fx.val (losses.val.map (·.val)) sold) ∧
   -- each lot's flags of a loss in each country follow those the caller gave, in the order sold
-  (fx.val ≠ 0 → out.2.2.2.2.2.2.val.map (·.val) = flagsAfter fx.val (flags.val.map (·.val)) sold)
+  (fx.val ≠ 0 → out.2.2.2.2.2.2.val.map (·.val) = flagsAfter fx.val (flags.val.map (·.val)) sold) ∧
+  -- a list of no picks is met
+  (picks.val = [] → out.1.isSome)
 
 /-- **The listed sale of the sleeve's lots.** Under the invariant, when the caller's test of long
 holding answers for every day (`long`), the call returns, and there are shard books `bm` and lots
@@ -802,7 +812,8 @@ theorem sell_listed_spec {T : Type} (TermsInst : books.lots.Terms T) {index : bo
         running := fun q hq => by
           simp [runAt, poolSold, zeros, hq]
         each := fun _ _ found => by simp at found
-        whenMet := fun _ => ⟨by simp, by simp⟩ }
+        whenMet := fun _ => ⟨by simp, by simp⟩
+        noPicks := fun _ => ⟨rfl, rfl⟩ }
   unfold books.lots.sell_listed
   simp only [core.mem.replace]
   step with alloc.vec.from_elem_global_spec core.clone.CloneU64 0#u64 (alloc.vec.Vec.len index.pools)
@@ -818,15 +829,15 @@ theorem sell_listed_spec {T : Type} (TermsInst : books.lots.Terms T) {index : bo
   have inv' : LotsInv { index with lots := kept1, pools := effects.pools, totals := effects.totals }
       records1 bm := ending.state.kept inv ending.observer.pools cached rfl
   have post : ∀ o : Option U64, (∀ p, o = some p → p = paid ∧ met = true ∧ next.val = picks.val.length) →
-      ListedPost TermsInst index shards bs picks quote fx terms gains rows losses flags bm sold
+      (picks.val = [] → o.isSome) → ListedPost TermsInst index shards bs picks quote fx terms gains rows losses flags bm sold
         (o, { index with lots := kept1, pools := effects.pools, totals := effects.totals }, records1,
           effects.gains, effects.rows, losses1, flags1) := by
-    intro o answered
+    intro o answered filled
     unfold ListedPost
     dsimp only
     refine ⟨ending.state.walk, inv', ending.state.len, rfl, ending.state.titles, ending.state.total,
       ending.each, fun p some => ?_, ending.observer.longs, ending.observer.collected,
-      ending.observer.tallied, ending.lossy, ending.flagged⟩
+      ending.observer.tallied, ending.lossy, ending.flagged, filled⟩
     obtain ⟨rfl, was, all⟩ := answered p some
     have matched := ending.whenMet was
     rw [all, List.take_length] at matched
@@ -836,9 +847,19 @@ theorem sell_listed_spec {T : Type} (TermsInst : books.lots.Terms T) {index : bo
     split
     · rename_i all
       have len : next.val = picks.val.length := by rw [all]; exact Slice.len_val picks
-      exact (WP.spec_ok _).mpr ⟨bm, sold, post _ fun p some => ⟨(Option.some.inj some).symm, was, len⟩⟩
-    · exact (WP.spec_ok _).mpr ⟨bm, sold, post _ fun p some => absurd some (by simp)⟩
-  · exact (WP.spec_ok _).mpr ⟨bm, sold, post _ fun p some => absurd some (by simp)⟩
+      exact (WP.spec_ok _).mpr ⟨bm, sold, post _ (fun p some => ⟨(Option.some.inj some).symm, was, len⟩)
+        fun _ => rfl⟩
+    · rename_i short
+      refine (WP.spec_ok _).mpr ⟨bm, sold, post _ (fun p some => absurd some (by simp)) fun e => ?_⟩
+      exfalso
+      apply short
+      have n0 := (ending.noPicks e).2
+      have l0 : picks.val.length = 0 := by rw [e]; rfl
+      have l1 : picks.len.val = 0 := by rw [Slice.len_val]; exact l0
+      scalar_tac
+  · rename_i unmet
+    exact (WP.spec_ok _).mpr ⟨bm, sold, post _ (fun p some => absurd some (by simp))
+      fun e => absurd (ending.noPicks e).1 unmet⟩
 
 end Shards
 
@@ -1001,6 +1022,38 @@ def inheritingListed {T : Type} (TI : books.lots.Terms T) (terms : T)
       (alloc.vec.Vec.new Usize) (alloc.vec.Vec.new (Array Bool 2#usize))
     Result.ok (paid, lots.withSleeve ⟨s.val, h⟩ index' shards')
   else Result.fail Error.panic
+
+/-- **A listed sale of no picks of the real lots pays nothing**: the call answers no cents. -/
+theorem inheritingListed_none {T : Type} {TI : books.lots.Terms T} {terms : T}
+    {gains0 : Array (Array I64 3#usize) 2#usize}
+    (hlong : ∀ day, ∃ b, TI.long terms day = Result.ok b)
+    (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (st : lots.Stand bs)
+    (s : Usize) (hs : s.val < 2) (picks : Slice books.lots.Pick) (q : U64) (none : picks.val = []) :
+    ∃ lots', inheritingListed TI terms gains0 lots s picks q = Result.ok (some 0#u64, lots') := by
+  obtain ⟨⟨o, index', shards', g', r', l', f'⟩, hout, bm, sold, -, -, -, -, -, -, heach, hpaid, -, -, -, -, -,
+      filled⟩ :=
+    spec_ok_val (sell_listed_spec TI (st ⟨s.val, hs⟩) picks q lots.fx terms gains0 emptyRows
+      (alloc.vec.Vec.new Usize) (alloc.vec.Vec.new (Array Bool 2#usize)) hlong)
+  simp only at filled hpaid heach
+  obtain ⟨paid, rfl⟩ := Option.isSome_iff_exists.mp (filled none)
+  have nosold : sold = [] := by
+    cases sold with
+    | nil => rfl
+    | cons x rest =>
+      obtain ⟨p, mem, -⟩ := heach 0 x rfl
+      rw [none] at mem
+      cases mem
+  have zero : paid = 0#u64 := by
+    have e := (hpaid paid rfl).1
+    rw [nosold] at e
+    simp at e
+    scalar_tac
+  subst zero
+  refine ⟨lots.withSleeve ⟨s.val, hs⟩ index' shards', ?_⟩
+  simp only [inheritingListed, hs, ↓reduceDIte]
+  rw [hout]
+  simp only [bind_ok]
+  rfl
 
 /-- **What a listed sale does to the real lots**, from books `bs` they stand for: the call returns,
 the lots after stand for the books `bm` in the sleeve sold from and the books before in the other,
@@ -1380,6 +1433,14 @@ theorem inheritingListedJournal {T : Type} {TI : books.lots.Terms T} {terms : T}
       (inheritingLots (inheritingListed TI terms gains0))
       inheritingUnits (inheritingSpec (W := W) (Z := Z) R pool) where
   listed_entries := inheriting_listed_entries hlong R pool
+  listed_none lots hI s picks q hs none := by
+    obtain ⟨o, lots', -, hcall, hinv, -⟩ := inheriting_listed_entries (gains0 := gains0) hlong R pool lots hI s
+      picks q hs
+    obtain ⟨bs, st, -⟩ := hI
+    obtain ⟨lots'', hnone⟩ := inheritingListed_none (gains0 := gains0) hlong lots bs st s hs picks q none
+    have e := hcall.symm.trans hnone
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective e)
+    exact ⟨lots', hcall, hinv⟩
   units_entries := inheriting_units_entries R pool _
 
 /-- **`execute`, of the real lots.** `execute_spec` with the real sleeves for the taxable lots: for

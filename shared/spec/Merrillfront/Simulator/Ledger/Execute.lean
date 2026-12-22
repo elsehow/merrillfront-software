@@ -112,6 +112,10 @@ structure ListedJournal (I : books.postings.Lots L) (U : L → ℕ → ℕ) (M :
           b.run (sellOps M.taxable exchange pieces) = some (b', k) ∧ M.Rep lots' b' ∧
           b'.holdings.cash M.taxable = b.holdings.cash M.taxable + (pieces.map (·.proceeds)).sum ∧
           ∀ a, a ≠ M.taxable → b'.holdings.cash a = b.holdings.cash a
+  /-- A list of no picks is met: the sale answers no cents, and the lots keep the invariant. -/
+  listed_none : ∀ lots, M.LInv lots → ∀ (s : Usize) (picks : Slice books.lots.Pick) (q : U64),
+    s.val < 2 → picks.val = [] →
+      ∃ lots', I.sell_listed lots s picks q = Result.ok (some 0#u64, lots') ∧ M.LInv lots'
   units_entries : ∀ lots, M.LInv lots → ∀ (s : Usize) (units q charge : U64) (hs : s.val < 2),
     ∃ (r : core.result.Result Unit Str) (lots' : L),
       I.buy_units lots s units q charge = Result.ok (r, lots') ∧ M.LInv lots' ∧
@@ -389,6 +393,39 @@ theorem sell_picks_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M :
         have hcT' : b'.holdings.cash M.taxable = b.holdings.cash M.taxable + (ps.map (·.proceeds)).sum := by
           simpa using hcT
         rw [hcT', hb.2.2, hpaid paid rfl, ← htax, hcash']
+
+/-- **A listed sale of no picks returns and leaves the accounts**: the sale answers no cents, so the
+accounts are as they were, and the lots keep the invariant. -/
+theorem sell_picks_none {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spec J P Sec W N L}
+    (hj : ListedJournal I U M) (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize)
+    (lots : L) (s : Usize) (picks : Slice books.lots.Pick) (q : U64) (hI : M.LInv lots)
+    (ha : taxable.val < accounts.val.length) (hs : s.val < 2) (none : picks.val = []) :
+    books.ledger.sell_picks I accounts taxable lots s picks q ⦃ p =>
+      p.1 = .Ok 0#u64 ∧ p.2.1 = accounts ∧ M.LInv p.2.2 ⦄ := by
+  unfold books.ledger.sell_picks
+  obtain ⟨lots', hcall, hinv⟩ := hj.listed_none lots hI s picks q hs none
+  rw [hcall]
+  simp only [bind_ok, alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_mut_slice_index]
+  step with alloc.vec.Vec.index_usize_spec accounts taxable ha as ⟨a1, ha1⟩
+  simp only [lift, bind_ok]
+  have h := U64.checked_add_bv_spec a1.cash 0#u64
+  cases eq : a1.cash.checked_add 0#u64 with
+  | none =>
+    exfalso
+    rw [eq] at h
+    scalar_tac
+  | some v =>
+    rw [eq] at h
+    have hv : v = a1.cash := by scalar_tac
+    apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec accounts taxable ha)
+    rintro ⟨a2, back⟩ ⟨ha2, hback⟩
+    apply (WP.spec_ok _).mpr
+    refine ⟨rfl, ?_, hinv⟩
+    have e : { a2 with cash := v } = a2 := by rw [hv, ha2, ← ha1]
+    rw [e, hback, ha2]
+    show accounts.set taxable _ = accounts
+    apply alloc.vec.Vec.ext
+    simp [alloc.vec.Vec.set_val_eq]
 
 /-! ## 5. The purchase of whole units -/
 
@@ -825,6 +862,109 @@ theorem execute_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Sp
                     omega
                   · simp [hi8, bond_c] at hu5 ⊢
                     omega)
+
+/-- A purchase of no units returns nothing and changes nothing. -/
+theorem buy_whole_zero (I : books.postings.Lots L) (accounts : alloc.vec.Vec books.postings.Account)
+    (taxable : Usize) (lots : L) (s : Usize) (q charge : U64) :
+    books.ledger.buy_whole I accounts taxable lots s 0#u64 q charge =
+      Result.ok (core.result.Result.Ok 0#u64, accounts, lots) := by
+  unfold books.ledger.buy_whole
+  simp
+
+/-- **An order that trades only in the sheltered accounts is carried out**: when the plan fits, its
+trades go through, no taxable lot is listed for sale, no unit is bought in the taxable account and
+there is no fee, `execute` returns `Ok`. -/
+theorem execute_sheltered_ok {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spec J P Sec W N L}
+    (hj : ListedJournal I U M) (cash : books.ledger.Cash) (who : books.ledger.Who) (lots : L)
+    (taxable month : Usize) (quote : Array U64 2#usize) (order : books.ledger.Order)
+    (hI : M.LInv lots) (ha : taxable.val < cash.accounts.val.length) (hlN : cash.accounts.val.length ≤ N)
+    (fits : OrderFits taxable cash.accounts order)
+    (traded : ∀ p, books.postings.trade cash.accounts quote order.plan = Result.ok p → p.1 = .Ok ())
+    (no_sales : ∀ s : Fin 2, (order.sales.val[s.val]!).val = [])
+    (no_buys : ∀ s : Fin 2, order.buys.val[s.val]! = 0#u64) (no_fee : order.fee = 0#u64) :
+    books.ledger.execute I cash who lots taxable month quote order ⦃ p => ∃ ex, p.1 = .Ok ex ⦄ := by
+  unfold books.ledger.execute
+  simp only [alloc.vec.Vec.len, alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_mut_slice_index]
+  split
+  · rename_i hgt
+    exfalso
+    have := fits.1
+    scalar_tac
+  have hle : order.plan.val.length ≤ cash.accounts.val.length := fits.1
+  split
+  on_goal 1 =>
+    rename_i hlt
+    have hlt' : taxable.val < order.plan.val.length := by scalar_tac
+    have z := fits.2 hlt'
+    step with alloc.vec.Vec.index_usize_spec order.plan taxable hlt' as ⟨row, hrow⟩
+    step with Array.index_usize_spec row books.postings.STOCK (by simp [stock_c]) as ⟨i3, hi3⟩
+    have h0 : planAt order.plan taxable.val 0 = i3.val := by
+      subst hi3 hrow
+      simp [planAt, hlt', stock_c]
+    split
+    · rename_i hne3
+      exfalso
+      have e3 : i3.val = 0 := by rw [← h0]; exact z.1
+      have : i3 = 0#i64 := by scalar_tac
+      simp [this] at hne3
+    step with Array.index_usize_spec row books.postings.BOND (by simp [bond_c]) as ⟨i4, hi4⟩
+    have h1 : planAt order.plan taxable.val 1 = i4.val := by
+      subst hi4 hrow
+      simp [planAt, hlt', bond_c]
+    split
+    · rename_i hne4
+      exfalso
+      have e4 : i4.val = 0 := by rw [← h1]; exact z.2
+      have : i4 = 0#i64 := by scalar_tac
+      simp [this] at hne4
+  all_goals (
+    apply WP.spec_bind (spec_eq (trade_step (M := M) cash.accounts lots quote order.plan hle hlN))
+    rintro ⟨r, v⟩ ⟨⟨hT, -⟩, heq⟩
+    have hr : r = .Ok () := traded _ heq
+    subst hr
+    simp only [uncurry_apply_pair, branch_Ok', bind_ok]
+    obtain ⟨paid, spent, hlen1, -⟩ := hT rfl
+    have ha1 : taxable.val < v.val.length := by rw [hlen1]; exact ha
+    step with Array.index_usize_spec order.sales books.postings.STOCK (by simp [stock_c]) as ⟨v1, hv1⟩
+    step with Array.index_usize_spec quote books.postings.STOCK (by simp [stock_c]) as ⟨i5, hi5⟩
+    apply WP.spec_bind (sell_picks_none hj v taxable lots books.postings.STOCK (alloc.vec.Vec.deref v1) i5 hI ha1
+      (by simp [stock_c]) (by simpa [hv1, stock_c, alloc.vec.Vec.deref, Slice.from_val] using no_sales 0))
+    rintro ⟨r1, v2, lots2⟩ ⟨hr1, hv2, hinv2⟩
+    dsimp only at hr1 hv2 hinv2
+    subst hr1
+    subst v2
+    simp only [uncurry_apply_pair, branch_Ok', bind_ok]
+    step with Array.index_usize_spec order.sales books.postings.BOND (by simp [bond_c]) as ⟨v3, hv3⟩
+    step with Array.index_usize_spec quote books.postings.BOND (by simp [bond_c]) as ⟨i6, hi6⟩
+    apply WP.spec_bind (sell_picks_none hj v taxable lots2 books.postings.BOND (alloc.vec.Vec.deref v3) i6 hinv2 ha1
+      (by simp [bond_c]) (by simpa [hv3, bond_c, alloc.vec.Vec.deref, Slice.from_val] using no_sales 1))
+    rintro ⟨r2, v4, lots3⟩ ⟨hr2, hv4, -⟩
+    dsimp only at hr2 hv4
+    subst hr2
+    subst v4
+    simp only [uncurry_apply_pair, branch_Ok', bind_ok]
+    step with alloc.vec.Vec.index_usize_spec v taxable ha1 as ⟨a1, ha1e⟩
+    split
+    · rename_i hfee
+      exfalso
+      rw [no_fee] at hfee
+      scalar_tac
+    apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec v taxable ha1)
+    rintro ⟨a2, back⟩ ⟨ha2e, hback⟩
+    step as ⟨i7, hi7⟩
+    step with Array.index_usize_spec order.buys books.postings.BOND (by simp [bond_c]) as ⟨i8, hi8⟩
+    step with Array.index_usize_spec order.charges books.postings.BOND (by simp [bond_c]) as ⟨k8, hk8⟩
+    have z8 : i8 = 0#u64 := by rw [hi8]; simpa [bond_c] using no_buys 1
+    subst z8
+    rw [buy_whole_zero]
+    simp only [uncurry_apply_pair, branch_Ok', bind_ok]
+    step with Array.index_usize_spec order.buys books.postings.STOCK (by simp [stock_c]) as ⟨i9, hi9⟩
+    step with Array.index_usize_spec order.charges books.postings.STOCK (by simp [stock_c]) as ⟨k9, hk9⟩
+    have z9 : i9 = 0#u64 := by rw [hi9]; simpa [stock_c] using no_buys 0
+    subst z9
+    rw [buy_whole_zero]
+    simp only [uncurry_apply_pair, branch_Ok', bind_ok]
+    exact (WP.spec_ok _).mpr ⟨_, rfl⟩)
 
 /-! ## 7. The order's phase on the model book -/
 
