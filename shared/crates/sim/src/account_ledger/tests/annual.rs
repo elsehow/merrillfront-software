@@ -88,7 +88,10 @@ fn payroll_pension_dividends_and_interest_settle_even_without_sales() {
             1.,
             Some([
                 IncomeTax {
-                    withheld: Wages { usd: 0., cad: held },
+                    withheld: Withheld {
+                        canada: Wages { usd: 0., cad: held },
+                        ..Withheld::default()
+                    },
                     ..IncomeTax::default()
                 },
                 IncomeTax {
@@ -138,9 +141,12 @@ fn a_sale_changes_the_full_return_exactly_once() {
         1.,
         Some([
             IncomeTax {
-                withheld: Wages {
-                    usd: 28_000.,
-                    cad: 0.,
+                withheld: Withheld {
+                    us: Wages {
+                        usd: 28_000.,
+                        cad: 0.,
+                    },
+                    ..Withheld::default()
                 },
                 ..IncomeTax::default()
             },
@@ -224,9 +230,9 @@ fn benefits_follow_the_months_exchange_rate_and_survivor_in_a_fork() {
         Some([
             IncomeTax {
                 cpp_cad: 6000.,
-                withheld: Wages {
-                    cad: 500.,
-                    usd: 120.,
+                withheld: Withheld {
+                    us: Wages { usd: 120., cad: 0. },
+                    canada: Wages { usd: 0., cad: 500. },
                 },
                 ..IncomeTax::default()
             },
@@ -349,9 +355,12 @@ fn midyear_history_changes_the_return_once_without_redepositing_cash() {
         ],
         income: [
             IncomeTax {
-                withheld: Wages {
-                    usd: 0.,
-                    cad: 20000.,
+                withheld: Withheld {
+                    canada: Wages {
+                        usd: 0.,
+                        cad: 20000.,
+                    },
+                    ..Withheld::default()
                 },
                 ..IncomeTax::default()
             },
@@ -461,9 +470,12 @@ fn leave_is_reported_by_owner_and_net_cash_is_not_deposited_twice() {
             IncomeTax {
                 parental_ei_cad: 30_000.,
                 qualifying_top_up_cad: 10_000.,
-                withheld: Wages {
-                    cad: 8_000.,
-                    usd: 0.,
+                withheld: Withheld {
+                    canada: Wages {
+                        usd: 0.,
+                        cad: 8_000.,
+                    },
+                    ..Withheld::default()
                 },
                 ..IncomeTax::default()
             },

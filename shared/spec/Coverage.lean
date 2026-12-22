@@ -157,6 +157,7 @@ run_cmd do
   -- What a plan's payer must withhold: the opening's test of the pretax withholding rate.
   covers ``books.withholding.most_withheld_percent ``Merrillfront.Simulator.Ledger.most_withheld_percent_spec
   covers ``books.withholding.withholds_enough ``Merrillfront.Simulator.Ledger.withholds_enough_spec
+  covers ``books.withholding.withheld_toward ``Merrillfront.Simulator.Ledger.withheld_toward_spec
   covers ``books.postings.cost_of_a_share ``Merrillfront.Simulator.Ledger.cost_of_a_share_spec
   covers ``books.postings.units_for ``Merrillfront.Simulator.Ledger.units_for_spec
   covers ``books.postings.units_to_raise ``Merrillfront.Simulator.Ledger.units_to_raise_spec
@@ -168,7 +169,6 @@ run_cmd do
   covers ``books.postings.payments ``Merrillfront.Simulator.Ledger.payments_spec
   covers ``books.postings.payments ``Merrillfront.Simulator.Ledger.payments_properties
   covers ``books.postings.carry ``Merrillfront.Simulator.Ledger.carry_spec
-  covers ``books.postings.index_bill ``Merrillfront.Simulator.Ledger.index_bill_spec
   covers ``books.postings.sells_before ``Merrillfront.Simulator.Ledger.sells_before_spec
   covers ``books.postings.sells_before ``Merrillfront.Simulator.Ledger.sells_before_irrefl
   covers ``books.postings.sells_before ``Merrillfront.Simulator.Ledger.sells_before_total

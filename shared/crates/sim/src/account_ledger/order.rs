@@ -142,10 +142,12 @@ fn nearest_cents(usd: Decimal) -> Result<i64, String> {
 
 impl Ledger {
     /// The cash needed beyond the section's reserve in `month`, in dollars:
-    /// the bill, with the tax that falls due in the month as the income
-    /// recorded so far leaves it (`ledger::fall_due`), and the real dollars
-    /// `spending` (essential, flexible, extra) less the real dollars
-    /// `expected_income`, at today's price level, never negative.
+    /// the bill, the month's fresh dues (`ledger::fall_due`) as the
+    /// withholding recorded before the month leaves them, so never less than
+    /// what falls due, the month's own withholding being recorded after the
+    /// order, and the real dollars `spending` (essential, flexible, extra)
+    /// less the real dollars `expected_income`, at today's price level,
+    /// never negative.
     pub(super) fn cash_needed(
         &self,
         month: usize,
@@ -158,9 +160,9 @@ impl Ledger {
             .sum();
         let mut owing = self.state.owing;
         let falling = ledger::fall_due(&mut owing, &self.state.annual, self.calendar_month(month))
-            .and_then(|dues| books::year::post_bill(self.state.cash.bill, dues, self.level()))
             .expect("the tax falling due fits");
-        let need = i128::from(falling) + asked - i128::from(self.nominal(expected_income));
+        let need = i128::from(self.state.cash.bill) + i128::from(falling) + asked
+            - i128::from(self.nominal(expected_income));
         dollars(need.max(0))
     }
 

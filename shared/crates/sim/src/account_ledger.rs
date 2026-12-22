@@ -82,7 +82,7 @@ mod owners;
 mod rule_facts;
 mod wages;
 pub(crate) use books::postings::RATE;
-pub use income::{IncomeTax, PriorIncome};
+pub use income::{IncomeTax, PriorIncome, Withheld};
 pub use order::{RuleMonth, RuleTally};
 pub use owners::{FirstDeath, OwnerOpening};
 pub use rebalance::policy::RebalancingRule;
@@ -198,18 +198,6 @@ pub enum Plan {
 }
 
 impl Plan {
-    /// The country a withdrawal from the plan is withheld toward, by
-    /// `books::paying`'s index: each plan is withheld from by one country
-    /// only (`books::withholding::most_withheld_percent`), the US from an
-    /// IRA, a 401(k), a 403(b) or a governmental 457(b) plan, Canada from an
-    /// RRSP.
-    fn withheld_toward(self) -> usize {
-        match self {
-            Plan::Ira | Plan::Elective | Plan::Governmental => books::paying::US,
-            Plan::RrspQuebec | Plan::RrspOtherProvince | Plan::RrspOutside => books::paying::CANADA,
-        }
-    }
-
     fn proved(self) -> books::withholding::PlanKind {
         use books::withholding::PlanKind as P;
         match self {
@@ -370,8 +358,9 @@ pub struct Ledger {
     /// Whether each account is pretax.
     pretax: Vec<bool>,
     /// The country each account's withdrawals are withheld toward, by
-    /// `books::paying`'s index: its plan's (`Plan::withheld_toward`), the US
-    /// for an account that is not a plan.
+    /// `books::paying`'s index: its plan's
+    /// (`books::withholding::withheld_toward`), the US for an account that is
+    /// not a plan, from which nothing is withheld.
     withheld_toward: Vec<usize>,
     /// The integer state: each account's cash in nominal cents and, if
     /// sheltered, its stock and bond share units (the taxable account's stocks
@@ -686,7 +675,11 @@ impl Ledger {
             withheld_toward: opening
                 .account_plans
                 .iter()
-                .map(|plan| plan.map_or(books::paying::US, Plan::withheld_toward))
+                .map(|plan| {
+                    plan.map_or(books::paying::US, |plan| {
+                        books::withholding::withheld_toward(plan.proved())
+                    })
+                })
                 .collect(),
             state: State {
                 cash: Cash {
@@ -804,7 +797,7 @@ impl Ledger {
     /// closed years' tax has not yet fallen due.
     pub(crate) fn pending(&self) -> f64 {
         let left = ledger::outstanding(&self.state.owing).expect("the tax owing fits");
-        self.real(self.state.cash.bill) + left as f64 / 100.
+        self.real(self.state.cash.bill.saturating_add(left))
     }
 
     /// Real dollars of stocks, bonds and cash in each account.
@@ -995,13 +988,12 @@ impl Ledger {
         let cents = |real: f64| self.nominal(real).max(0) as u64;
         let asked = [cents(essential), cents(flexible), cents(extra)];
         let income_cents = self.nominal(income);
-        let (calendar, level) = (self.calendar_month(month), self.level());
+        let calendar = self.calendar_month(month);
         ledger::post_dues(
             &mut self.state.cash,
             &mut self.state.owing,
             &self.state.annual,
             calendar,
-            level,
         )
         .map_err(refused)?;
         let paid = ledger::pay_cash(
@@ -1259,16 +1251,15 @@ impl Ledger {
         )
         .expect("the bill fits");
         if last {
-            ledger::settle_up(&mut state.cash, &mut state.owing, price_level)
-                .expect("the bill fits");
+            ledger::settle_up(&mut state.cash, &mut state.owing).expect("the bill fits");
         }
         self.state = state;
-        self.assessed_tax += closed.liability as f64 / 100.;
-        self.tax_settlements += closed.due as f64 / 100.;
-        self.realized_gain_tax += closed.gains as f64 / 100.;
+        self.assessed_tax += self.real(closed.liability);
+        self.tax_settlements += self.real(closed.due);
+        self.realized_gain_tax += self.real(closed.gains);
         let mut estate = 0.;
         if let Some(death) = closed.death {
-            estate = (available - pending - death as f64 / 100.).max(0.);
+            estate = (available - pending - self.real(death)).max(0.);
         }
         estate
     }
@@ -1753,7 +1744,7 @@ mod tests {
     }
 
     #[test]
-    fn unpaid_assessments_keep_nominal_principal_and_report_each_shortfall_once() {
+    fn unpaid_dues_keep_nominal_principal_and_report_each_shortfall_once() {
         let mut inflating = rules();
         inflating.inflation = 0.12;
         let inflation = (1. + inflating.inflation).powf(1. / 12.);
@@ -1772,16 +1763,17 @@ mod tests {
         assert_eq!(january.unfunded, bill);
         assert_eq!(l.pending(), bill);
 
-        // A newly assessed charge is still in real dollars. Only the debt
-        // already left unpaid is revalued until the next payment.
+        // Every amount demanded keeps its nominal principal until paid, so a
+        // month's inflation lowers what the bill is in real dollars; only the
+        // debt not yet reported is reported unpaid.
         l.set_pending(l.pending() + 100.);
         l.grow([0.; 2]);
-        let old_due = bill / inflation;
-        assert!((l.pending() - old_due - 100.).abs() < 1e-2);
+        let (old_due, fresh) = (bill / inflation, 100. / inflation);
+        assert!((l.pending() - old_due - fresh).abs() < 1e-2);
         let february = l.pay(2, old_due / 2., 10., 0., 0.).unwrap();
         assert_eq!(february.essential, 0.);
-        assert!((february.unfunded - 100.).abs() < 1e-2);
-        assert!((l.pending() - old_due / 2. - 100.).abs() < 1e-2);
+        assert!((february.unfunded - fresh).abs() < 1e-2);
+        assert!((l.pending() - old_due / 2. - fresh).abs() < 1e-2);
         assert!(l.pay(3, 0., 10., 0., 0.).unwrap().unfunded.abs() < 1e-8);
 
         let april = l.pay(4, l.pending() + 20., 10., 0., 0.).unwrap();

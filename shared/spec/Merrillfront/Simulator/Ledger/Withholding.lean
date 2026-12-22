@@ -93,4 +93,17 @@ theorem withholds_enough_spec (plan : books.withholding.PlanKind) (withhold : U6
     _ ≤ amount * (withhold.val * 100) := Nat.mul_le_mul_left _ le
     _ = amount * withhold.val * 100 := by rw [Nat.mul_assoc]
 
+/-- **The country a plan's withholding goes toward**: the one country that requires anything withheld
+from it, the US (`books.paying.US`) from an IRA, a 401(k), a 403(b) or a governmental 457(b) plan and
+Canada (`books.paying.CANADA`) from an RRSP; the other requires nothing of any withdrawal from it. -/
+theorem withheld_toward_spec (plan : books.withholding.PlanKind) :
+    books.withholding.withheld_toward plan ⦃ c =>
+      (c = books.paying.US → ∀ amount,
+        Law.Canada.minimumWithheld (planResidence plan) (planWrapper plan) amount = 0) ∧
+      (c = books.paying.CANADA → ∀ amount, Law.US.minimumWithheld (planWrapper plan) amount = 0) ∧
+      (c = books.paying.US ∨ c = books.paying.CANADA) ⦄ := by
+  unfold books.withholding.withheld_toward
+  cases plan <;> simp [planWrapper, planResidence, Law.US.minimumWithheld, Law.Canada.minimumWithheld,
+    books.paying.US, books.paying.CANADA]
+
 end Merrillfront.Simulator.Ledger

@@ -324,7 +324,7 @@ impl Filers {
                     us_long: long_loss,
                     canada: canada_loss,
                 },
-                canada_withheld: exact(x.annual.withheld[i][books::paying::CANADA]),
+                canada_withheld: real(x.annual.withheld[i][books::paying::CANADA] as i64),
                 canada_owing_before: u128::from(x.owing[i]),
             };
         }

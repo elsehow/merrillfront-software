@@ -13,9 +13,10 @@ use tax::engine::account::Retirement;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IncomeTax {
-    /// Canadian payroll contributions and tax already taken from gross
-    /// wages or benefits. Excludes private deductions and workplace savings.
-    pub withheld: Wages,
+    /// Payroll contributions and tax already taken from gross wages or
+    /// benefits, toward each country. Excludes private deductions and
+    /// workplace savings.
+    pub withheld: Withheld,
     /// Gross Canadian maternity or parental EI. Already included net in cash.
     #[serde(default)]
     pub parental_ei_cad: f64,
@@ -29,9 +30,19 @@ pub struct IncomeTax {
     pub governmental_usd: f64,
 }
 
+/// What a month's payments had withheld from them, real dollars, toward the
+/// US and toward Canada: each of US-dollar and of Canadian-dollar payments.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Withheld {
+    pub us: Wages,
+    pub canada: Wages,
+}
+
 impl IncomeTax {
     pub fn valid(&self) -> bool {
-        self.withheld.valid()
+        self.withheld.us.valid()
+            && self.withheld.canada.valid()
             && [
                 self.parental_ei_cad,
                 self.qualifying_top_up_cad,
@@ -131,9 +142,9 @@ impl Ledger {
                 p.valid()
                     && (f.died.is_none_or(|(id, _)| id != f.ids[i]) || p == IncomeTax::default())
             );
+            let nominal = |w: Wages| [w.usd, w.cad].map(|real| self.nominal(real).max(0) as u64);
             facts[i] = Facts {
-                withheld_usd: to_cents(p.withheld.usd),
-                withheld_cad: to_cents(p.withheld.cad),
+                withheld: [nominal(p.withheld.us), nominal(p.withheld.canada)],
                 parental_ei_cad: to_cents(p.parental_ei_cad),
                 top_up_cad: to_cents(p.qualifying_top_up_cad),
                 cpp_cad: to_cents(p.cpp_cad),
@@ -145,7 +156,7 @@ impl Ledger {
         let credits = ledger::record_income(&mut self.state.annual, facts, fx)
             .expect("the year's amounts fit");
         for credit in credits {
-            self.income_withheld += credit as f64 / 100.;
+            self.income_withheld += self.real(credit as i64);
         }
     }
 }

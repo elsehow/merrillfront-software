@@ -565,14 +565,6 @@ pub fn carry(
     Ok(unfunded - older)
 }
 
-/// One month of inflation on the part of the bill not yet overdue.
-pub fn index_bill(bill: i64, overdue: u64, inflation: u64) -> Result<i64, Fault> {
-    let fresh = bill as i128 - overdue as i128;
-    let size = if fresh < 0 { -fresh } else { fresh } as u128;
-    let grown = got!(ratio(size * inflation as u128, RATE)) as i128;
-    narrow(overdue as i128 + if fresh < 0 { -grown } else { grown })
-}
-
 /// What the taxable account received in a month, nominal cents.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Got {

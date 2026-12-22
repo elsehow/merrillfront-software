@@ -824,7 +824,7 @@ mod tests {
             })
             .collect();
         let pay = json!({"usd": 0., "cad": 0.});
-        let none = json!({"withheld": pay, "cpp_cad": 0., "oas_cad": 0.,
+        let none = json!({"withheld": {"us": pay, "canada": pay}, "cpp_cad": 0., "oas_cad": 0.,
                           "social_security_usd": 0., "governmental_usd": 0.});
         json!({
             "opening": opening,
@@ -934,9 +934,12 @@ mod tests {
             .unwrap();
             let monthly = IncomeTax {
                 governmental_usd: 4_000.,
-                withheld: Wages {
-                    usd: 1_000.,
-                    cad: 0.,
+                withheld: sim::account_ledger::Withheld {
+                    us: Wages {
+                        usd: 1_000.,
+                        cad: 0.,
+                    },
+                    ..Default::default()
                 },
                 ..IncomeTax::default()
             };
@@ -951,7 +954,9 @@ mod tests {
         };
         let report = run(24).unwrap();
         for policy in report["policies"].as_array().unwrap() {
-            assert_eq!(policy["income_withheld"]["p50"], 24_000.);
+            // Withholding is kept in nominal cents and reported in real dollars.
+            let withheld = policy["income_withheld"]["p50"].as_f64().unwrap();
+            assert!((withheld - 24_000.).abs() < 0.01);
             assert!(policy["assessed_tax"]["p50"].as_f64().unwrap() > 0.);
             assert!(policy["tax_settlements"]["p50"].is_number());
         }

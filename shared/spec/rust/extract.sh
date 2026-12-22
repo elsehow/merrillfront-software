@@ -30,7 +30,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::rounding::units --start-from books::broker_cash::price_group \
     --start-from books::rounding::nearest --start-from books::rounding::split \
     --start-from books::rounding::part_cents \
-    --start-from books::withholding::withholds_enough \
+    --start-from books::withholding::withholds_enough --start-from books::withholding::withheld_toward \
     --start-from books::basket::check_sales --start-from books::basket::check_buys \
     --start-from books::basket::check_losses --start-from books::basket::outside \
     --start-from books::basket::band_shortfall \
@@ -42,7 +42,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::postings::review_plan --start-from books::postings::trade \
     --start-from books::postings::payments --start-from books::postings::carry \
     --start-from books::postings::gross_for \
-    --start-from books::postings::index_bill --start-from books::postings::grow \
+    --start-from books::postings::grow \
     --start-from books::year::clamp --start-from books::year::deflate \
     --start-from books::year::deflate_at --start-from books::year::deflate_u \
     --start-from books::year::gain_of --start-from books::year::record \

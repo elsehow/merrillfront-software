@@ -577,4 +577,33 @@ example : ∀ t, (Run.path (step plans identical engine) Outside.enact law fruga
     = essentials (november + t) :=
   Run.essentials plans identical engine law frugal november opening market
 
+/-! ## At the end everything owed is owed
+
+A run ends in March 2028. 2027 was assessed on February 1, the US owing
+$100.00 for it with no instalments; its balance falls due on April 15,
+after the horizon, and the end of the horizon counts it. 2028 is assessed
+early, here by an engine owing nothing. -/
+
+/-- An engine owing nothing, for this example. -/
+def owesNothing : Assess Country Person Acct Fund Wrapper Status Item (Person → Carry Acct)
+    (Person → Canada.GiftClaim Person) Rates :=
+  fun _ _ h _ => ⟨fun _ => ⟨0, 0, 0⟩, h.carried⟩
+
+/-- The household as the horizon ends: 2027 assessed, the US owing $100.00
+for it. -/
+def assessed2027 : House :=
+  { house with assessed := fun j year => if year = 2027 then some ⟨if j = .us then 100_00 else 0, 0, 0⟩ else none }
+
+/-- **The end of a horizon owes the balance not yet due**: 2027's balances,
+due in April and April 30, after the last month, are owed with 2028's, all
+dated April 1, 2028, and nothing held pays the $100.00. -/
+theorem ending_owes_the_balance_not_yet_due :
+    let e := ending owesNothing plans (Date.mk 2028 3 1).toMonth (law _) (law _) assessed2027 (fun _ => 0)
+      (fun _ => {})
+    e.assessed.map (·.1) = [2028] ∧
+      e.balances = [⟨.us, 2028, Date.mk 2028 4 1, true, 0⟩, ⟨.canada, 2028, Date.mk 2028 4 1, true, 0⟩,
+        ⟨.us, 2027, Date.mk 2028 4 1, true, 100_00⟩, ⟨.canada, 2027, Date.mk 2028 4 1, true, 0⟩] ∧
+      e.unpaid = 100_00 := by
+  decide
+
 end Merrillfront.StepExamples

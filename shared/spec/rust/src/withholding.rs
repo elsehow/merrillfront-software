@@ -43,3 +43,19 @@ pub fn most_withheld_percent(plan: PlanKind) -> u64 {
 pub fn withholds_enough(plan: PlanKind, withhold: u64) -> bool {
     withhold as u128 * 100 >= most_withheld_percent(plan) as u128 * crate::postings::RATE
 }
+
+/// The country a withdrawal from `plan` is withheld toward, by
+/// `crate::paying`'s index: the one country that requires anything withheld
+/// from it (`Law.US.minimumWithheld`, `Law.Canada.minimumWithheld`), the US
+/// from an IRA, a 401(k), a 403(b) or a governmental 457(b) plan, Canada from
+/// an RRSP.
+pub fn withheld_toward(plan: PlanKind) -> usize {
+    match plan {
+        PlanKind::Ira => crate::paying::US,
+        PlanKind::Elective => crate::paying::US,
+        PlanKind::Governmental => crate::paying::US,
+        PlanKind::RrspQuebec => crate::paying::CANADA,
+        PlanKind::RrspOtherProvince => crate::paying::CANADA,
+        PlanKind::RrspOutside => crate::paying::CANADA,
+    }
+}

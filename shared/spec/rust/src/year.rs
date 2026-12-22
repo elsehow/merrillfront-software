@@ -312,7 +312,7 @@ pub fn accrue(total: &mut u64, more: u64) -> Result<(), Fault> {
     Ok(())
 }
 
-/// What remains due after the prepayments, real cents.
+/// What remains due after the prepayments, in the cents of both.
 pub fn due(liability: i64, prepaid: u64) -> i64 {
     clamp(liability as i128 - prepaid as i128)
 }

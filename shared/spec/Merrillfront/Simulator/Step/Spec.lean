@@ -962,15 +962,18 @@ def Household.resources (h : Household Jurisdiction Person Account Security Wrap
       w - ((FinEnum.toList Jurisdiction).map (plans.minimum (h.books.holdings.wrapper account) w)).sum
     else w).sum
 
-/-- **What is left owing at the end of a horizon**: each year not yet assessed,
-the last month's and the year before it if that was not either, assessed early
-as if it ended with the month; each country's balance for it, dated the first
-day after; and what of those balances, net, what the household holds cannot
-pay (`unpaid`). What it carried unpaid (`Household.owed`) was reported unpaid
-when it was first left so, and is not counted again: the instalments among it
-are already taken off the balances, as they were demanded, and the household
-pays it first from what it holds, so only what is left of its resources
-(`Household.resources`) meets the balances. -/
+/-- **What is left owing at the end of a horizon**: at the end everything owed
+is owed. Each year not yet assessed, the last month's and the year before it
+if that was not either, is assessed early as if it ended with the month; each
+country's balance for it, and for the year before if that was assessed but
+its balance has not yet fallen due (`Laws.balances`: its due day is after the
+last month), is dated the first day after; and what of those balances, net,
+what the household holds cannot pay (`unpaid`). What it carried unpaid
+(`Household.owed`) was reported unpaid when it was first left so, and is not
+counted again: the instalments among it are already taken off the balances,
+as they were demanded, and the household pays it first from what it holds,
+so only what is left of its resources (`Household.resources`) meets the
+balances. -/
 structure Ending (Jurisdiction Carry : Type) where
   assessed : List (TaxYear × Assessed Jurisdiction Carry)
   balances : List (TaxDue Jurisdiction)
@@ -988,9 +991,16 @@ def ending (assess : Assess Jurisdiction Person Account Security Wrapper Status 
   let assessed :=
     (if unassessed month.taxYear.before then [(month.taxYear.before, assess _ before h elections)] else []) ++
     (if unassessed month.taxYear then [(month.taxYear, assess _ law h elections)] else [])
-  let balances := assessed.flatMap fun (year, r) => (FinEnum.toList Jurisdiction).map fun j =>
-    (⟨j, year, (month + 1).first, true, ((r.tax j).due : ℤ) - (r.tax j).refund -
+  let balance := fun j year (a : Assessment) =>
+    (⟨j, year, (month + 1).first, true, (a.due : ℤ) - a.refund -
       paidOnAccount h.taxPaid h.withheld j year - TaxDue.onAccount h.owed j year⟩ : TaxDue Jurisdiction)
+  let pending := (FinEnum.toList Jurisdiction).filterMap fun j =>
+    (h.assessed j month.taxYear.before).bind fun a =>
+      if (month + 1).first.days ≤ ((before j).paying.due.on month.taxYear.before).days then
+        some (balance j month.taxYear.before a)
+      else none
+  let balances := (assessed.flatMap fun (year, r) => (FinEnum.toList Jurisdiction).map fun j =>
+    balance j year (r.tax j)) ++ pending
   let carried : ℕ := (h.owed.map fun d : TaxDue Jurisdiction => d.amount.toNat).sum
   ⟨assessed, balances, ((balances.map (fun d : TaxDue Jurisdiction => d.amount)).sum - ((h.resources plans price : ℤ) - carried).toNat).toNat⟩
 
