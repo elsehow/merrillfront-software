@@ -28,7 +28,8 @@ account the order of payment lists that is not pretax, whether or not the month'
 
 **Where the two months differ.** `SettleIn.no_fresh_dues` asks that the law demand nothing fresh in the
 month, and the correspondence going in (`Corr` with the dues `h.owed`) that the ledger's bill be what the
-household carries unpaid. Neither is a matter of scope alone: the specification dates a year's tax by the
+household carries unpaid; the ledger's side, that nothing of its tax owing falls due (`Dues.Still`, which
+the run's `TieDues.DuesCorr` gives in such a month). Neither is a matter of scope alone: the specification dates a year's tax by the
 law's calendar (`Laws.dues`: instalments on the law's days, the balance on its due day once the year is
 assessed), and the ledger posts a year's whole tax to its bill at the year's close and settles it in the
 next payment. The month theorem holds where both are silent.
@@ -360,8 +361,9 @@ theorem close_skipped [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spe
 theorem corr_passengers [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item) (s : MState M S)
     (g : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J)) (carried : Carry)
-    (assessed : J → TaxYear → Option Assessment) (corr : Tie.Corr M person year R s g dues) :
-    Tie.Corr M person year R s { g with carried := carried, assessed := assessed } dues :=
+    (assessed : J → TaxYear → Option Assessment) {ow : books.ledger.Owing}
+    (corr : Tie.Corr M person year R s g dues ow) :
+    Tie.Corr M person year R s { g with carried := carried, assessed := assessed } dues ow :=
   ⟨⟨corr.1.accounts, corr.1.cash, corr.1.units, corr.1.bill, corr.1.overdue, corr.1.carried_first⟩,
     ⟨corr.2.1.pay, corr.2.1.leave, corr.2.1.benefits, corr.2.1.withheld⟩, ⟨corr.2.2.1.payouts⟩, corr.2.2.2⟩
 
@@ -373,8 +375,10 @@ month `m`, the level `lv`, the spending `sp` and the market `mk`; the specificat
 
 The specification's month:
 * `not_assessing`: the month assesses no year.
-* `no_fresh_dues`: the law demands nothing fresh in the month, instalment or balance; what is paid is
-  what the household carries unpaid.
+* `away`, `calendar`: the month is one in which no country's tax has a day (May, July, August, October,
+  November), and the shell's calendar month of it, at the state the income records leave, is its own.
+* `no_fresh_dues`: the law demands nothing fresh in the month, instalment or balance, whatever was paid,
+  withheld and carried before; what is paid is what the household carries unpaid.
 * `no_sells`, `no_buys`, `no_transfers`, `no_fee`: the action's basket is of nothing.
 * `no_contributions`, `no_withdrawals`: it contributes nothing and withdraws nothing from a plan.
 * `ordered`: the spending is paid from the funding order in turn.
@@ -399,8 +403,11 @@ structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
     (o : Outside J P (Fin N) Sec W Status Rates Item)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs) : Prop where
   not_assessing : Laws.assessing month before = false
-  no_fresh_dues : Laws.dues month law before h.assessed h.assessed h.taxPaid
-    (h.withheld ++ o.pays.flatMap Pay.withholdings) h.owed = []
+  away : month.index % 12 + 1 = 5 ∨ month.index % 12 + 1 = 7 ∨ month.index % 12 + 1 = 8 ∨
+    month.index % 12 + 1 = 10 ∨ month.index % 12 + 1 = 11
+  calendar : ∀ s1 s2, (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
+    (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → (C.calendar s2 m).val = month.index % 12 + 1
+  no_fresh_dues : ∀ paid withheld owed, Laws.dues month law before h.assessed h.assessed paid withheld owed = []
   no_sells : a.sells = []
   no_buys : a.buys = []
   no_transfers : a.transfers = []
@@ -461,7 +468,9 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec W Status Rates Item)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
-    (corr : Tie.Corr M person year R s h h.owed) (clear : TieBasket.Clear identical h.register)
+    {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s h h.owed ow)
+    (settled : ow.before.assessed = true → ∀ k : Fin 2, ow.before.settled.val[k.val]! = true)
+    (clear : TieBasket.Clear identical h.register)
     (idle : C.order s m lv target sp = none)
     (hin : MonthIn I BI AI C { s with shell := C.afterOrder s } m lv closing sp mk person year R plans
       month law before h a o u0 c0 u1 c1 f0 f1 fx pa) :
@@ -473,14 +482,15 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
       monthly.scheduled.settlement.close (modelBook I BI AI C) s' m closing false
         (C.receipt s' (C.report s2 paid)) = Result.ok (C.receipt s' (C.report s2 paid), s') ∧
       Tie.Corr M person year R s' (Merrillfront.step plans identical assess month law before h a o).1
-        (Merrillfront.step plans identical assess month law before h a o).1.owed ∧
+        (Merrillfront.step plans identical assess month law before h a o).1.owed ow ∧
       TieBasket.Clear identical (Merrillfront.step plans identical assess month law before h a o).1.register ∧
       paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
       paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
       (Merrillfront.step plans identical assess month law before h a o).2.fee = 0 ∧
       paid.extra.val = 0 := by
   obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, hext, hess, hflex, -, corr3⟩ :=
-    income_phases I BI AI C { s with shell := C.afterOrder s } m lv sp person year R h h.owed corr o.pays []
+    income_phases I BI AI C { s with shell := C.afterOrder s } m lv sp person year R h h.owed corr
+      (fun s1 s2 h1 h2 => ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩) o.pays []
       plans a.funding o.quote (h.plan.essentials month) a.flexible (month + 1).first (a.day month)
       (min a.charity a.flexible) u0 c0 u1 c1 f0 f1 fx pa hin.income
   obtain ⟨s4, h4, corr4, -⟩ := grow_phase I BI AI C s3 sp mk person year R
@@ -491,10 +501,10 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (C.report s2 paid) h1 h2 h3 h4
   obtain ⟨alive, open_⟩ := hin.quiet_close _ s4 hs
   have eq := step_quiet_household plans identical assess month law before h a o clear
-    hin.not_assessing hin.no_fresh_dues hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
+    hin.not_assessing (hin.no_fresh_dues _ _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
     hin.no_contributions hin.no_withdrawals hin.ordered hin.no_events hin.pays_early hin.payouts_late
   obtain ⟨ess, flex⟩ := step_quiet_spending plans identical assess month law before h a o
-    hin.not_assessing hin.no_fresh_dues hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
+    hin.not_assessing (hin.no_fresh_dues _ _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
     hin.no_contributions hin.no_withdrawals hin.ordered hin.pays_early hin.payouts_late
   have fee := step_quiet_fee plans identical assess month law before h a o hin.no_fee
   refine ⟨s2, s4, paid, trade_skipped I BI AI C s m lv target sp idle, hs,

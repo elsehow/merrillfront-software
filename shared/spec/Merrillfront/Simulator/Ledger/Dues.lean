@@ -18,16 +18,6 @@ namespace Merrillfront.Simulator.Ledger.Dues
 
 open Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.Journal
 
-/-- **Nothing of the ledger's tax owing can fall due**: neither tax year it keeps is closed, and neither
-has a base for instalments, so no instalment and no balance falls due in any month. The ledger's tax
-owing is so from an opening until it closes a year. The months with a close, and the months after one,
-are where the tax owing must stand for the household's assessed tax instead. -/
-structure OwingQuiet (o : books.ledger.Owing) : Prop where
-  before_open : o.before.closed = none
-  this_open : o.this.closed = none
-  before_base : ∀ x ∈ o.before.base.val, x.val = 0
-  this_base : ∀ x ∈ o.this.base.val, x.val = 0
-
 theorem share_of_spec (share base : U64) :
     books.paying.share_of share base ⦃ _ => True ⦄ := by
   unfold books.paying.share_of
@@ -225,59 +215,52 @@ theorem post_dues_spec (cash : books.ledger.Cash) (owing : books.ledger.Owing)
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from]
 
-/-! ## When nothing can fall due -/
+/-! ## A month in which nothing falls due -/
 
-theorem share_of_zero (share base : U64) (hb : base.val = 0) :
-    books.paying.share_of share base ⦃ r => r.val = 0 ⦄ := by
-  unfold books.paying.share_of
-  simp only [lift, bind_ok]
-  have h1 := Year.up128 share
-  have h2 := Year.up128 base
-  step as ⟨i2, hi2⟩
-  step as ⟨i3, hi3⟩
-  rw [hi2, h1, h2, hb] at hi3
-  simp only [mul_zero, Nat.zero_div] at hi3
-  simp [UScalar.cast_val_eq, hi3]
+/-- **A month in which nothing of the tax owing `o` falls due**: `month` is no country's instalment
+month (`paying::us`, `paying::canada`) and neither January, when the year turns, nor February
+(`ASSESSED_IN`), when the year before is assessed; and each balance of the year before falls due once it
+is assessed, so once it is, it has fallen due already (every month a `Still` month can be is after April,
+each balance's month). -/
+structure Still (month : U32) (o : books.ledger.Owing) : Prop where
+  away : month.val = 5 ∨ month.val = 7 ∨ month.val = 8 ∨ month.val = 10 ∨ month.val = 11
+  settled : o.before.assessed = true → ∀ k : Fin 2, o.before.settled.val[k.val]! = true
 
-theorem instalments_loop_zero (a : Array U64 2#usize) (a1 : Array books.paying.Instalment 4#usize)
-    (country : Usize) (hc : country.val < 2) (ha : ∀ x ∈ a.val, x.val = 0) (next : Bool) (month : U32)
-    (credited : I128) (hcr : 0 ≤ credited.val) (i : Usize) (hi : i.val ≤ 4) :
-    books.ledger.instalments_loop a a1 country next month credited 0#i128 0#i128 i ⦃ r => r.val = 0 ⦄ := by
-  have hz : (a.val[country.val]!).val = 0 := by
-    apply ha
-    have : country.val < a.val.length := by simp; omega
-    simp [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem this]
+theorem instalments_loop_away (a : Array U64 2#usize) (a1 : Array books.paying.Instalment 4#usize)
+    (country : Usize) (hc : country.val < 2) (next : Bool) (month : U32) (credited : I128)
+    (away : ∀ x ∈ a1.val, x.day.month ≠ month) (shares : I128) (i : Usize) (hi : i.val ≤ 4)
+    (hs : 0 ≤ shares.val ∧ shares.val ≤ i.val * 2 ^ 64) :
+    books.ledger.instalments_loop a a1 country next month credited shares 0#i128 i ⦃ r => r.val = 0 ⦄ := by
   unfold books.ledger.instalments_loop
   apply loop.spec_decr_nat (measure := fun (_, _, i) => 4 - i.val)
-    (inv := fun (s, t, i) => i.val ≤ 4 ∧ s.val = 0 ∧ t.val = 0)
-  · rintro ⟨s, t, j⟩ ⟨hj, hs0, ht0⟩
+    (inv := fun (s, t, i) => i.val ≤ 4 ∧ 0 ≤ s.val ∧ s.val ≤ i.val * 2 ^ 64 ∧ t.val = 0)
+  · rintro ⟨s, t, j⟩ ⟨hj, hs0, hs1, ht0⟩
     simp only [books.ledger.instalments_loop.body]
     split
-    · step as ⟨instalment, _⟩
-      step as ⟨i1, hi1⟩
-      have hi1z : i1.val = 0 := by
-        have hlt : country.val < a.val.length := by simp; omega
-        rw [hi1]; simpa [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hlt] using hz
-      apply WP.spec_bind (share_of_zero instalment.share i1 hi1z)
-      intro i2 hi2
+    · have hj' : j.val < 4 := by scalar_tac
+      step as ⟨instalment, hinst⟩
+      have hm : instalment.day.month ≠ month := by rw [hinst]; exact away _ (List.getElem_mem _)
+      step as ⟨i1, _⟩
+      step as ⟨i2⟩
+      have hi2 : i2.val ≤ 2 ^ 64 - 1 := by scalar_tac
       simp only [lift, bind_ok]
       have hi3 := Year.i128_of_u64 i2
       step as ⟨shares1, hsh⟩
-      rw [hi3, hi2, hs0] at hsh
-      have hng : ¬ shares1 > credited := by
-        intro hgt; have : credited.val < shares1.val := hgt; omega
-      simp only [hng, ite_false]
-      split_ifs <;> (step as ⟨k, hk⟩; refine ⟨by scalar_tac, by simpa using hsh, ht0, by scalar_tac⟩)
+      rw [hi3] at hsh
+      have hj1 : (j.val + 1) * 2 ^ 64 = j.val * 2 ^ 64 + 2 ^ 64 := by ring
+      simp only [hm, ite_false, ite_self, bind_ok]
+      step as ⟨k, hk⟩
+      have hk' : k.val = j.val + 1 := by rw [hk]
+      refine ⟨by omega, by omega, ?_, ht0, by omega⟩
+      rw [hk']; omega
     · apply (WP.spec_ok _).mpr
       exact ht0
-  · exact ⟨hi, rfl, rfl⟩
+  · exact ⟨hi, hs.1, hs.2, rfl⟩
 
-theorem instalments_zero (dues : books.ledger.Dues) (law : books.paying.Paying) (country : Usize)
-    (hc : country.val < 2) (hb : ∀ x ∈ dues.base.val, x.val = 0) (next : Bool) (month : U32)
-    (withheld : U64) :
-    books.ledger.instalments dues law country next month withheld ⦃ r =>
-      r.1.val = 0 ∧ r.2.base = dues.base ∧ r.2.closed = dues.closed ∧ r.2.assessed = dues.assessed ∧
-        r.2.settled = dues.settled ⦄ := by
+theorem instalments_away (dues : books.ledger.Dues) (law : books.paying.Paying) (country : Usize)
+    (hc : country.val < 2) (next : Bool) (month : U32) (withheld : U64)
+    (away : ∀ x ∈ law.instalments.val, x.day.month ≠ month) :
+    books.ledger.instalments dues law country next month withheld ⦃ r => r.1.val = 0 ∧ r.2 = dues ⦄ := by
   unfold books.ledger.instalments
   simp only [lift, bind_ok]
   step as ⟨d0, hd0⟩
@@ -286,107 +269,154 @@ theorem instalments_zero (dues : books.ledger.Dues) (law : books.paying.Paying) 
   have hb0 : d0.val ≤ 2 ^ 64 - 1 := by scalar_tac
   have hb1 : withheld.val ≤ 2 ^ 64 - 1 := by scalar_tac
   split
-  · step as ⟨credited, hcr⟩
-    rw [e1, e2] at hcr
-    apply WP.spec_bind (instalments_loop_zero dues.base law.instalments country hc hb next month credited
-      (by omega) 0#usize (by simp))
+  all_goals
+    step as ⟨credited, hcr⟩
+    apply WP.spec_bind (instalments_loop_away dues.base law.instalments country hc next month credited
+      away 0#i128 0#usize (by simp) (by simp))
     intro t ht
     step as ⟨i3, hi3⟩
     have e3 := Year.i128_of_u64 i3
+    have hb3 : i3.val ≤ 2 ^ 64 - 1 := by scalar_tac
     step as ⟨demanded, hdm⟩
-    split <;> step*
-  · step as ⟨credited, hcr⟩
-    rw [e1] at hcr
-    apply WP.spec_bind (instalments_loop_zero dues.base law.instalments country hc hb next month credited
-      (by simp at hcr; omega) 0#usize (by simp))
-    intro t ht
-    step as ⟨i3, hi3⟩
-    have e3 := Year.i128_of_u64 i3
-    step as ⟨demanded, hdm⟩
-    split <;> step*
+    have hdv : demanded.val = i3.val := by rw [hdm, e3, ht]; ring
+    have hle : ¬ demanded > UScalar.hcast .I128 core.num.U64.MAX := by
+      intro hgt
+      have : (UScalar.hcast .I128 core.num.U64.MAX : I128).val < demanded.val := hgt
+      simp [core.num.U64.MAX, U64.rMax] at this
+      omega
+    simp only [hle, ite_false, bind_ok]
+    have hcast : IScalar.hcast .U64 demanded = i3 := by
+      apply UScalar.eq_of_val_eq
+      simp only [IScalar.hcast_val_eq, hdv]
+      scalar_tac
+    rw [hcast]
+    step as ⟨arr, harr⟩
+    have : arr = dues.demanded := by
+      rw [harr, hi3]; simp only [Array.eq_iff, Array.set_val_eq]; exact List.set_getElem_self _
+    subst this
+    simp [ht]
 
-theorem fall_due_loop_quiet (owing : books.ledger.Owing) (month : U32) (withheld : Array U64 2#usize)
-    (country : Usize) (hc : country.val ≤ 2) (hq : OwingQuiet owing) :
-    books.ledger.fall_due_loop owing month withheld 0#i128 country ⦃ r =>
-      r.2.val = 0 ∧ OwingQuiet r.1 ⦄ := by
+/-- In a `Still` month, the paying of either country has no instalment in it. -/
+theorem of_away (country : Usize) (month : U32)
+    (away : month.val = 5 ∨ month.val = 7 ∨ month.val = 8 ∨ month.val = 10 ∨ month.val = 11) :
+    books.paying.of country ⦃ law => ∀ x ∈ law.instalments.val, x.day.month ≠ month ⦄ := by
+  unfold books.paying.of books.paying.us books.paying.canada books.paying.quarter
+  split
+  all_goals
+    simp [Array.make]
+    omega
+
+theorem fall_due_loop_still (owing : books.ledger.Owing) (month : U32) (withheld : Array U64 2#usize)
+    (country : Usize) (hc : country.val ≤ 2) (hq : Still month owing) :
+    books.ledger.fall_due_loop owing month withheld 0#i128 country ⦃ r => r.1 = owing ∧ r.2.val = 0 ⦄ := by
   unfold books.ledger.fall_due_loop
   apply loop.spec_decr_nat (measure := fun (_, _, c) => 2 - c.val)
-    (inv := fun (o, t, c) => c.val ≤ 2 ∧ t.val = 0 ∧ OwingQuiet o)
-  · rintro ⟨o, t, c⟩ ⟨hc, ht0, hq⟩
+    (inv := fun (o, t, c) => c.val ≤ 2 ∧ o = owing ∧ t.val = 0)
+  · rintro ⟨o, t, c⟩ ⟨hc, rfl, ht0⟩
     simp only [books.ledger.fall_due_loop.body]
     split
     · have hc' : c.val < 2 := by scalar_tac
-      step as ⟨law⟩
-      simp only [hq.before_open, bind_ok]
-      apply WP.spec_bind (instalments_zero ⟨o.before.base, o.before.demanded, none, o.before.assessed,
-        o.before.settled⟩ law c hc' hq.before_base true month 0#u64)
-      rintro ⟨i, d⟩ ⟨hi, hdb, hdc, -, -⟩
-      simp only at hi hdb hdc
-      step as ⟨t2, ht2⟩
-      step as ⟨w⟩
-      apply WP.spec_bind (instalments_zero _ law c hc' hq.this_base false month w)
-      rintro ⟨i2, d1⟩ ⟨hi2, hdb1, hdc1, -, -⟩
-      simp only at hi2 hdb1 hdc1
-      step as ⟨t3, ht3⟩
-      have hq' : OwingQuiet { before := d, this := d1 } :=
-        ⟨by rw [hdc], by rw [hdc1]; exact hq.this_open, by rw [hdb]; exact hq.before_base,
-          by rw [hdb1]; exact hq.this_base⟩
-      have ht3' : t3.val = 0 := by rw [ht3, ht2, ht0, hi, hi2]; rfl
-      simp only [hdc]
-      step*
-    · apply (WP.spec_ok _).mpr
-      exact ⟨ht0, hq⟩
-  · exact ⟨hc, rfl, hq⟩
-
-/-- **Nothing falls due when nothing can.** On a quiet tax owing, with each country's withholding of
-the year fitting `u64`, `fall_due` demands nothing and leaves the tax owing quiet. -/
-theorem fall_due_quiet (owing : books.ledger.Owing) (annual : books.ledger.Annual) (month : U32)
-    (hq : OwingQuiet owing) (hw : (Closes.withheldV (Figures.rowsOf annual.withheld)).isSome) :
-    books.ledger.fall_due owing annual month ⦃ r => r.1 = .Ok 0#i64 ∧ OwingQuiet r.2 ⦄ := by
-  unfold books.ledger.fall_due
-  have hE : OwingQuiet { before := owing.this, this := books.ledger.EMPTY_DUES } := by
-    refine ⟨hq.this_open, ?_, hq.this_base, ?_⟩
-    · unfold books.ledger.EMPTY_DUES; rfl
-    · unfold books.ledger.EMPTY_DUES; simp
-  apply WP.spec_bind (Pₘ := fun o => OwingQuiet o)
-  · split
-    · exact (WP.spec_ok _).mpr hE
-    · exact (WP.spec_ok _).mpr hq
-  intro owing1 hq1
-  apply WP.spec_bind (Pₘ := fun o => OwingQuiet o)
-  · split
-    · split
+      apply WP.spec_bind (of_away c month hq.away)
+      intro law hlaw
+      have hd : ∀ cl : Option books.ledger.Closing, cl = o.before.closed →
+          ({ o.before with closed := cl } : books.ledger.Dues) = o.before := by
+        rintro cl rfl; rfl
+      rcases hcl : o.before.closed with _ | closing
       · simp only [bind_ok]
-        exact (WP.spec_ok _).mpr ⟨hq1.before_open, hq1.this_open, hq1.before_base, hq1.this_base⟩
-      · simp only [hq1.before_open, bind_ok]
-        exact (WP.spec_ok _).mpr ⟨rfl, hq1.this_open, hq1.before_base, hq1.this_base⟩
-    · exact (WP.spec_ok _).mpr hq1
-  intro owing2 hq2
+        step with instalments_away _ law c hc' true month _ hlaw as ⟨i, d, hi, hdd⟩
+        rw [hd none hcl.symm] at hdd
+        subst hdd
+        step as ⟨t2, ht2⟩
+        step as ⟨w⟩
+        apply WP.spec_bind (instalments_away o.this law c hc' false month w hlaw)
+        rintro ⟨i2, d1⟩ ⟨hi2, hdd1⟩
+        simp only at hi2 hdd1
+        subst hdd1
+        step as ⟨t3, ht3⟩
+        have ht3' : t3.val = 0 := by rw [ht3, ht2, ht0, hi, hi2]; rfl
+        by_cases ha : o.before.assessed = true
+        · have hs := hq.settled ha ⟨c.val, hc'⟩
+          have hl : c.val < o.before.settled.val.length := by simp; omega
+          simp only [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hl, Option.getD_some] at hs
+          simp only [ha, ite_true]
+          step as ⟨b, hb2⟩
+          have hbt : b = true := by rw [hb2]; exact hs
+          simp only [hbt, ite_true]
+          step as ⟨c1, hc1⟩
+          repeat (apply And.intro)
+          all_goals scalar_tac
+        · simp only [ha, Bool.false_eq_true, ite_false]
+          step as ⟨c1, hc1⟩
+          repeat (apply And.intro)
+          all_goals scalar_tac
+      · step as ⟨earlier⟩
+        step with instalments_away _ law c hc' true month _ hlaw as ⟨i, d, hi, hdd⟩
+        rw [hd (some closing) hcl.symm] at hdd
+        subst hdd
+        step as ⟨t2, ht2⟩
+        step as ⟨w⟩
+        apply WP.spec_bind (instalments_away o.this law c hc' false month w hlaw)
+        rintro ⟨i2, d1⟩ ⟨hi2, hdd1⟩
+        simp only at hi2 hdd1
+        subst hdd1
+        step as ⟨t3, ht3⟩
+        have ht3' : t3.val = 0 := by rw [ht3, ht2, ht0, hi, hi2]; rfl
+        by_cases ha : o.before.assessed = true
+        · have hs := hq.settled ha ⟨c.val, hc'⟩
+          have hl : c.val < o.before.settled.val.length := by simp; omega
+          simp only [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hl, Option.getD_some] at hs
+          simp only [ha, ite_true]
+          step as ⟨b, hb2⟩
+          have hbt : b = true := by rw [hb2]; exact hs
+          simp only [hbt, ite_true]
+          step as ⟨c1, hc1⟩
+          repeat (apply And.intro)
+          all_goals scalar_tac
+        · simp only [ha, Bool.false_eq_true, ite_false]
+          step as ⟨c1, hc1⟩
+          repeat (apply And.intro)
+          all_goals scalar_tac
+    · apply (WP.spec_ok _).mpr
+      exact ⟨rfl, ht0⟩
+  · exact ⟨hc, rfl, rfl⟩
+
+/-- **Nothing falls due in a `Still` month.** With each country's withholding of the year fitting `u64`,
+`fall_due` demands nothing and leaves the tax owing as it was. -/
+theorem fall_due_still (owing : books.ledger.Owing) (annual : books.ledger.Annual) (month : U32)
+    (hq : Still month owing) (hw : (Closes.withheldV (Figures.rowsOf annual.withheld)).isSome) :
+    books.ledger.fall_due owing annual month ⦃ r => r.1 = .Ok 0#i64 ∧ r.2 = owing ⦄ := by
+  unfold books.ledger.fall_due
+  have h1 : month ≠ 1#u32 := by
+    intro he; have := congrArg UScalar.val he; rcases hq.away with h | h | h | h | h <;> simp_all
+  have h2 : month ≠ books.paying.ASSESSED_IN := by
+    unfold books.paying.ASSESSED_IN
+    intro he; have := congrArg UScalar.val he; rcases hq.away with h | h | h | h | h <;> simp_all
+  simp only [h1, h2, ite_false, bind_ok]
   apply WP.spec_bind (Closes.withheld_toward_spec annual)
   rintro (w | e) hg
   · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    apply WP.spec_bind (fall_due_loop_quiet owing2 month w 0#usize (by simp) hq2)
-    rintro ⟨o3, t⟩ ⟨ht, hq3⟩
-    simp only at ht hq3
+    apply WP.spec_bind (fall_due_loop_still owing month w 0#usize (by simp) hq)
+    rintro ⟨o3, t⟩ ⟨ho3, ht⟩
+    simp only at ht ho3
     unfold books.ledger.fits
     simp only [lift, bind_ok]
     have : t = 0#i128 := by scalar_tac
     subst this
     have h0 : IScalar.cast .I64 (0#i128) = 0#i64 := by rfl
-    simp [I64.rMax, I64.rMin, h0, hq3]
+    simp [I64.rMax, I64.rMin, h0, ho3]
   · obtain ⟨-, hn⟩ := Year.got_err hg
     rw [hn] at hw
     simp at hw
 
-/-- **The month's dues on a quiet tax owing**: nothing is posted, the cash is as it was, and the tax
-owing stays quiet. -/
-theorem post_dues_quiet (cash : books.ledger.Cash) (owing : books.ledger.Owing)
-    (annual : books.ledger.Annual) (month : U32) (hq : OwingQuiet owing)
+/-- **The month's dues in a `Still` month**: nothing is posted, and the cash and the tax owing are as
+they were. -/
+theorem post_dues_still (cash : books.ledger.Cash) (owing : books.ledger.Owing)
+    (annual : books.ledger.Annual) (month : U32) (hq : Still month owing)
     (hw : (Closes.withheldV (Figures.rowsOf annual.withheld)).isSome) :
     books.ledger.post_dues cash owing annual month ⦃ r =>
-      r.1 = .Ok 0#i64 ∧ r.2.1 = cash ∧ OwingQuiet r.2.2 ⦄ := by
+      r.1 = .Ok 0#i64 ∧ r.2.1 = cash ∧ r.2.2 = owing ⦄ := by
   unfold books.ledger.post_dues
-  apply WP.spec_bind (fall_due_quiet owing annual month hq hw)
+  apply WP.spec_bind (fall_due_still owing annual month hq hw)
   rintro ⟨r, o⟩ ⟨hr, ho⟩
   simp only at hr ho
   subst hr
@@ -414,22 +444,22 @@ theorem Ghost.postDues_returns {J P Sec W : Type} [DecidableEq P] [DecidableEq S
     | div => rw [hm] at hs; simp at hs
   exact ⟨r, { s with cash := c, owing := o }, by simp [Ghost.postDues, h]⟩
 
-/-- The month's dues on a ghost whose tax owing is quiet: nothing posted, only the tax owing changes,
-and it stays quiet. -/
-theorem Ghost.postDues_quiet {J P Sec W : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ}
-    (s : Ghost J P Sec W N) (month : U32) (hq : OwingQuiet s.owing)
+/-- The month's dues on the ghost in a `Still` month: nothing posted, nothing changed. -/
+theorem Ghost.postDues_still {J P Sec W : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ}
+    (s : Ghost J P Sec W N) (month : U32) (hq : Still month s.owing)
     (hw : (Closes.withheldV (Figures.rowsOf s.annual.withheld)).isSome) :
-    ∃ o, s.postDues month = Result.ok (.Ok 0#i64, { s with owing := o }) ∧ OwingQuiet o := by
-  have hs := post_dues_quiet s.cash s.owing s.annual month hq hw
+    s.postDues month = Result.ok (.Ok 0#i64, s) := by
+  have hs := post_dues_still s.cash s.owing s.annual month hq hw
   cases hm : books.ledger.post_dues s.cash s.owing s.annual month with
   | ret v =>
     rw [hm] at hs
     obtain ⟨r, c, o⟩ := v
     obtain ⟨hr, hc, ho⟩ := (WP.spec_ok _).mp hs
     simp only at hr hc ho
-    subst hr hc
-    exact ⟨o, by simp [Ghost.postDues, hm], ho⟩
+    subst hr hc ho
+    simp [Ghost.postDues, hm]
   | vis e k => rw [hm] at hs; simp [WP.spec_vis] at hs
   | div => rw [hm] at hs; simp at hs
 
 end Merrillfront.Simulator.Ledger.Dues
+

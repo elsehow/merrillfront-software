@@ -142,6 +142,7 @@ structure Readings (J P A Item : Type) where
   drawn : Fin 4 → Payment P A Item → ℕ
   withheld : Fin 2 → Withheld J P → ℕ
   payout : Fin 2 → Payment P A Item → ℕ
+  country : Fin 2 → J
 
 /-- **The ledger's pay and income figures stand for the household's records of the tax year `year`**,
 as the readings `R` read them; `person i` is the ledger's owner `i`.
@@ -174,13 +175,14 @@ structure PayoutCorr (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (
 /-- **The ledger's state stands for the household `h`, whose tax demands for the coming payment are
 `dues`**, in the tax year `year`, except for the taxable lots: its cash does (`CashCorr`), and its pay and
 income figures and its payout tallies are the household's records of the year as `R` reads them
-(`FigureCorr`, `PayoutCorr`), `person i` being the ledger's owner `i`; and nothing of its tax owing can
-fall due (`OwingQuiet`). The ledger has one place where income is paid, the taxable account, so the
+(`FigureCorr`, `PayoutCorr`), `person i` being the ledger's owner `i`; and its tax owing is `ow`, which a
+month's phases carry and the run's invariant relates to the household's tax (`DuesCorr`). The ledger has one place where income is paid, the taxable account, so the
 households it covers receive their income in the taxable account. -/
 def Corr (M : Spec J P Sec W N L) (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
-    (s : MState M S) (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J)) : Prop :=
+    (s : MState M S) (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
+    (ow : books.ledger.Owing) : Prop :=
   CashCorr M.taxable M.held s.g.cash h dues ∧ FigureCorr person year R s.g.pay s.g.annual h ∧
-    PayoutCorr person year R s.g.tallies h ∧ Dues.OwingQuiet s.g.owing
+    PayoutCorr person year R s.g.tallies h ∧ s.g.owing = ow
 
 /-- **The households the ledger covers**: the ledger keeps no wash register, so the household's has
 no acquisition and no loss waiting to be matched. -/

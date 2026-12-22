@@ -369,7 +369,8 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (o : Outside J P (Fin N) Sec W Status Rates Item)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
     (da : DeathArgs) (ev : books.ledger.Death) (e : LifeEvent P Status) (dead : Fin 2)
-    (corr : CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s h h.owed)
+    {ow : books.ledger.Owing} (corr : CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s h h.owed ow)
+    (settled : ow.before.assessed = true → ∀ k : Fin 2, ow.before.settled.val[k.val]! = true)
     (clear : TieBasket.Clear identical h.register) (idle : C.order s m lv target sp = none)
     (hin : DeathIn I Rl pool AI C { s with shell := C.afterOrder s } m lv closing sp mk person year R plans
       month law before h a o u0 c0 u1 c1 f0 f1 fx pa da ev e dead)
@@ -386,7 +387,7 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
         (C.receipt s4 (C.report s2 paid)) = Result.ok (C.receipt s4 (C.report s2 paid), s') ∧
       CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s'
         (Merrillfront.step plans identical assess month law before h a o).1
-        (Merrillfront.step plans identical assess month law before h a o).1.owed ∧
+        (Merrillfront.step plans identical assess month law before h a o).1.owed ow ∧
       TieBasket.Clear identical (Merrillfront.step plans identical assess month law before h a o).1.register ∧
       paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
       paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
@@ -395,7 +396,8 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
   -- the quiet part of the ledger's month, as in `quiet_month`
   obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, hext, hess, hflex, -, corr3⟩ :=
     income_phases I Lots.inheritingBI AI C { s with shell := C.afterOrder s } m lv sp person year R h h.owed
-      corr.1 o.pays [] plans a.funding o.quote (h.plan.essentials month) a.flexible (month + 1).first
+      corr.1 (fun s1 s2 h1 h2 => ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩) o.pays [] plans
+      a.funding o.quote (h.plan.essentials month) a.flexible (month + 1).first
       (a.day month) (min a.charity a.flexible) u0 c0 u1 c1 f0 f1 fx pa hin.income
   obtain ⟨s4, h4, corr4, -⟩ := grow_phase I Lots.inheritingBI AI C s3 sp mk person year R
     (afterPayment h o.pays [] (h.funding plans a.funding) o.quote h.owed (h.plan.essentials month)
@@ -434,7 +436,7 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
   obtain ⟨rfl, rfl⟩ := hx
   -- the specification's month
   have eqX := step_lived_raw plans identical assess month law before h a o clear hin.not_assessing
-    hin.no_fresh_dues hin.no_sells hin.no_buys hin.no_transfers hin.no_fee hin.no_contributions
+    (hin.no_fresh_dues _ _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee hin.no_contributions
     hin.no_withdrawals hin.ordered hin.pays_early hin.payouts_late
   rw [hin.event] at eqX
   have eqY := after_quiet h o.pays o.payouts (h.funding plans a.funding) o.quote (h.plan.essentials month)
@@ -468,7 +470,7 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     rw [eqY]; rfl
   -- the report
   obtain ⟨ess, flex⟩ := step_quiet_spending plans identical assess month law before h a o hin.not_assessing
-    hin.no_fresh_dues hin.no_sells hin.no_buys hin.no_transfers hin.no_fee hin.no_contributions
+    (hin.no_fresh_dues _ _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee hin.no_contributions
     hin.no_withdrawals hin.ordered hin.pays_early hin.payouts_late
   have fee := step_quiet_fee plans identical assess month law before h a o hin.no_fee
   refine ⟨s2, s4, { s5 with shell := C.afterDeath s4 }, paid,
@@ -522,7 +524,8 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec W Status Rates Item)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
-    (corr : Tie.Corr M person year R s h h.owed) (lots : LotsCorr M s h) (clear : TieBasket.Clear identical h.register)
+    {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s h h.owed ow)
+    (settled : ow.before.assessed = true → ∀ k : Fin 2, ow.before.settled.val[k.val]! = true) (lots : LotsCorr M s h) (clear : TieBasket.Clear identical h.register)
     (hin : MonthIn I BI AI C { s with shell := C.afterOrder s } m lv closing sp mk person year R plans
       month law before h a o u0 c0 u1 c1 f0 f1 fx pa)
     (r : core.result.Result Receipt E) (s' : MState M S)
@@ -530,7 +533,8 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
       sp mk = Result.ok (r, s')) :
     LotsCorr M s' (Merrillfront.step plans identical assess month law before h a o).1 := by
   obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, -, -, -, -, corr3⟩ :=
-    income_phases I BI AI C { s with shell := C.afterOrder s } m lv sp person year R h h.owed corr o.pays []
+    income_phases I BI AI C { s with shell := C.afterOrder s } m lv sp person year R h h.owed corr
+      (fun s1 s2 h1 h2 => ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩) o.pays []
       plans a.funding o.quote (h.plan.essentials month) a.flexible (month + 1).first (a.day month)
       (min a.charity a.flexible) u0 c0 u1 c1 f0 f1 fx pa hin.income
   obtain ⟨s4, h4, -, -⟩ := grow_phase I BI AI C s3 sp mk person year R
@@ -545,7 +549,7 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
   obtain ⟨cb, -⟩ := quiet_cashOnly h o.pays o.payouts (h.funding plans a.funding) o.quote
     h.books.holdings.cash h.owed (h.plan.essentials month + a.flexible) FundingMethod.ordered
   have eq := step_quiet_household plans identical assess month law before h a o clear
-    hin.not_assessing hin.no_fresh_dues hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
+    hin.not_assessing (hin.no_fresh_dues _ _ _) hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
     hin.no_contributions hin.no_withdrawals hin.ordered hin.no_events hin.pays_early hin.payouts_late
   have eqY := after_quiet h o.pays o.payouts (h.funding plans a.funding) o.quote (h.plan.essentials month)
     a.flexible (month + 1).first (a.day month) (min a.charity a.flexible)

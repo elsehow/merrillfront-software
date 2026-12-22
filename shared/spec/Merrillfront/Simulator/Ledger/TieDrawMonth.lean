@@ -209,11 +209,11 @@ theorem draw_one [FinEnum J] [FinEnum P] [FinEnum (Fin N)] (person : Fin 2 → P
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (h : Household J P (Fin N) Sec W Status Item Carry)
     (dues : List (TaxDue J)) (s s' : MState M S) (d : DrawArgs) (plan : Fin N) (q : Fin 2) (country : J)
     (date : Date) (price : Sec → ℕ) (x : U64)
-    (corr : CorrAll M person year R s h dues) (hpre : DrawPre s.g.cash.accounts.val.length d)
+    {ow : books.ledger.Owing} (corr : CorrAll M person year R s h dues ow) (hpre : DrawPre s.g.cash.accounts.val.length d)
     (hin : DrawIn M person year R plans h d plan q country date)
     (run : withdrawPhase s d = Result.ok (core.result.Result.Ok (some x), s')) :
     ∃ le : x.val ≤ d.gross.val,
-      CorrAll M person year R s' (kept h price date [drawOf M d plan country x.val le]) dues := by
+      CorrAll M person year R s' (kept h price date [drawOf M d plan country x.val le]) dues ow := by
   obtain ⟨hcash, hheld, hle, hmove, hlen, hunits, hbill, hover, hpretax, hplain, hpay, htal, howing, hlots⟩ :=
     withdrawPhase_made s d hpre run
   refine ⟨hle, ?_⟩
@@ -423,9 +423,9 @@ omit [DecidableEq J] in
 withholding. -/
 theorem corrAll_congr {M : Spec J P Sec W N L} {S : Type} {person : Fin 2 → P} {year : TaxYear}
     {R : Readings J P (Fin N) Item} {s : MState M S} {g g' : Household J P (Fin N) Sec W Status Item Carry}
-    {dues : List (TaxDue J)} (c : CorrAll M person year R s g dues) (hb : g'.books = g.books)
+    {dues : List (TaxDue J)} {ow : books.ledger.Owing} (c : CorrAll M person year R s g dues ow) (hb : g'.books = g.books)
     (ho : g'.owed = g.owed) (hp : g'.paid = g.paid) (hw : g'.withheld = g.withheld) :
-    CorrAll M person year R s g' dues := by
+    CorrAll M person year R s g' dues ow := by
   obtain ⟨⟨cc, fc, pc, oq⟩, lc⟩ := c
   have bs : ∀ a sec, blockShares g' a sec = blockShares g a sec := fun a sec => by simp [blockShares, hb]
   refine ⟨⟨⟨cc.accounts, fun a => by rw [hb]; exact cc.cash a, fun a ha k => by rw [bs]; exact cc.units a ha k,
@@ -525,18 +525,18 @@ payments and withholding kept, with the same dues. Each is told as `DrawIn` says
 withdrawal only when the ledger made it (`judged`: the simulator's `withdraw` is an error otherwise). -/
 theorem draw_month [FinEnum J] [FinEnum P] [FinEnum (Fin N)] {Level Spending Market Paid Receipt E A : Type}
     (C : Conv M S Level Spending Market Paid Receipt E A) (person : Fin 2 → P) (year : TaxYear)
-    (R : Readings J P (Fin N) Item) (plans : Plans J W) (dues : List (TaxDue J)) (date : Date)
-    (price : Sec → ℕ) (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
+    (R : Readings J P (Fin N) Item) (plans : Plans J W) (dues : List (TaxDue J)) (ow : books.ledger.Owing)
+    (date : Date) (price : Sec → ℕ) (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
     (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh → ∃ x, r = core.result.Result.Ok (some x)) :
     ∀ (ds : List DrawArgs) (h : Household J P (Fin N) Sec W Status Item Carry) (s s' : MState M S),
-      CorrAll M person year R s h dues →
+      CorrAll M person year R s h dues ow →
       (∀ d ∈ ds, DrawPre s.g.cash.accounts.val.length d) →
       (∀ d ∈ ds, DrawIn M person year R plans h d (planOf d) (ownerOf d) (countryOf d) date) →
       drawAll C s ds = Result.ok (core.result.Result.Ok (), s') →
       ∃ ws : List (Withdrawal J (Fin N)),
         List.Forall₂ (fun d w => ∃ x le, heldV d.pretax.val[d.plan.val]! d.gross.val d.withhold.val = some x ∧
           w = drawOf M d (planOf d) (countryOf d) x le) ds ws ∧
-        CorrAll M person year R s' (kept h price date ws) dues
+        CorrAll M person year R s' (kept h price date ws) dues ow
   | [], h, s, s', corr, _, _, run => by
     simp only [drawAll] at run
     have := (Prod.mk.inj (Result.ok_injective run)).2
@@ -580,7 +580,7 @@ theorem draw_month [FinEnum J] [FinEnum P] [FinEnum (Fin N)] {Level Spending Mar
       simp only [kept, one]; rfl
     have ho : (kept h price date [w]).books.holdings.holding = h.books.holdings.holding := by
       simp only [kept, one]; rfl
-    obtain ⟨ws, f2, c2⟩ := draw_month C person year R plans dues date price planOf ownerOf countryOf judged
+    obtain ⟨ws, f2, c2⟩ := draw_month C person year R plans dues ow date price planOf ownerOf countryOf judged
       ds (kept h price date [w]) { s1 with shell := sh } s' c1
       (fun d' m => by have := pre d' (List.mem_cons_of_mem _ m); rw [← hlen] at this; exact this)
       (fun d' m => (ins d' (List.mem_cons_of_mem _ m)).same wr ho) hrest

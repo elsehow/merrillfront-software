@@ -80,21 +80,20 @@ theorem record_income_state (I : books.postings.Lots L) (BI : books.ledger.Beque
   refine ⟨s1, ?_, hg, hl, hsh⟩
   simp [modelBook, hi, Ghost.recordIncome, hr, hk]
 
-/-- The model book's `pay`, when the month's dues post nothing on a quiet tax owing and the payment from
-cash returned what was spent: the report of it, and the shell takes it. The payment is made from the
-state with the new tax owing, which is quiet. -/
+/-- The model book's `pay`, in a month in which nothing of the tax owing falls due (`Dues.Still`), when
+the payment from cash returned what was spent: the report of it, and the shell takes it. The payment is
+made from the state as it was. -/
 theorem pay_state (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s : MState M S) (m : Usize) (sp : Spending) (hq : Dues.OwingQuiet s.g.owing)
+    (s : MState M S) (m : Usize) (sp : Spending) (hq : Dues.Still (C.calendar s m) s.g.owing)
     (hw : (Closes.withheldV (rowsOf s.g.annual.withheld)).isSome) :
-    ∃ s1, s1.g = { s.g with owing := s1.g.owing } ∧ s1.lots = s.lots ∧ s1.shell = s.shell ∧
-      Dues.OwingQuiet s1.g.owing ∧
+    ∃ s1, s1.g = s.g ∧ s1.lots = s.lots ∧ s1.shell = s.shell ∧
       ∀ s' paid, payCashPhase s1 (C.payArgs s m sp) = Result.ok (core.result.Result.Ok paid, s') →
         (modelBook I BI AI C).pay s m sp =
           Result.ok (core.result.Result.Ok (C.report s paid), { s' with shell := C.afterPay s paid }) := by
-  obtain ⟨o, hd, ho⟩ := Dues.Ghost.postDues_quiet s.g (C.calendar s m) hq hw
-  obtain ⟨s1, hk, hg, hl, hsh⟩ := keep_state s { s.g with owing := o } s.shell rfl
-  refine ⟨s1, by rw [hg], hl, hsh, by rw [hg]; exact ho, fun s' paid hp => ?_⟩
+  have hd := Dues.Ghost.postDues_still s.g (C.calendar s m) hq hw
+  obtain ⟨s1, hk, hg, hl, hsh⟩ := keep_state s s.g s.shell rfl
+  refine ⟨s1, hg, hl, hsh, fun s' paid hp => ?_⟩
   simp [modelBook, hd, hk, hp]
 
 /-- Each country's withholding of the year fits `u64` when the two owners' toward it, added, do. -/
@@ -328,7 +327,9 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (m : Usize) (lv : Level)
     (sp : Spending) (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
-    (corr : Tie.Corr M person year R s h dues)
+    {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s h dues ow)
+    (still : ∀ s1 s2, (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
+      (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → Dues.Still (C.calendar s2 m) ow)
     (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
     (plans : Plans J W) (funding : FundingOrder (Fin N)) (priced : Date → Sec → ℕ) (spendE spendF : ℕ)
     (next day : Date) (gift : ℕ) (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64)
@@ -352,7 +353,7 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
         olderV s.g.cash.bill.val s.g.cash.overdue.val (first.2.2.2.map (·.spent.unpaid)).sum ∧
       Tie.Corr M person year R s3
         (afterPayment h pays payouts specOrder priced dues spendE spendF next day gift)
-        (first.2.2.2.filterMap (TaxPaid.left next)) := by
+        (first.2.2.2.filterMap (TaxPaid.left next)) ow := by
   intro specOrder inc sources first spent
   obtain ⟨hcash, hfig, htal, hquiet⟩ := corr
   let wt : Fin 2 → Fin 2 → ℕ := fun i k =>
@@ -422,8 +423,9 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     rw [withheldFigure_append, withheldFigure_append] at t
     simp only [wt]
     omega
-  have quiet2 : Dues.OwingQuiet s2.g.owing := by rw [hg2, hg1]; exact hquiet
-  obtain ⟨sd, hgd, hld, -, hqd, hpayd⟩ := pay_state I BI AI C s2 m sp quiet2 toward
+  have still2 : Dues.Still (C.calendar s2 m) s2.g.owing := by
+    rw [hg2, hg1, hquiet]; exact still s1 s2 hs1 hs2
+  obtain ⟨sd, hgd, hld, -, hpayd⟩ := pay_state I BI AI C s2 m sp still2 toward
   have ecash : sd.g.cash = s.g.cash := by rw [hgd, hg2, hg1]
   have ewho : sd.g.who = s.g.who := by rw [hgd, hg2, hg1]
   have eannuald : sd.g.annual = annual' := by rw [hgd, hg2]
@@ -465,9 +467,9 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     rw [ht3, etal]
     exact payout_kept person year R s.g.tallies h pays payouts specOrder priced dues spendE spendF next day
       gift htal hin.quiet
-  · show Dues.OwingQuiet s3.g.owing
-    rw [ho3]
-    exact hqd
+  · show s3.g.owing = ow
+    rw [ho3, hgd, hg2, hg1]
+    exact hquiet
 
 /-- **The model book's growth against the specification's receipt of the rest of the month.** From a
 state that stands for a household `g` owing exactly its dues (the state a payment leaves), and inputs
@@ -477,11 +479,11 @@ theorem grow_phase (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s : MState M S) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (g : Household J P (Fin N) Sec W Status Item Carry)
-    (corr : Tie.Corr M person year R s g g.owed)
+    {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s g g.owed ow)
     (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
     (hin : GrowIn C s sp mk person year R g pays payouts) :
     ∃ s', (modelBook I BI AI C).grow s sp mk = Result.ok s' ∧
-      Tie.Corr M person year R s' (afterGrowth g pays payouts) g.owed ∧ s'.lots = s.lots := by
+      Tie.Corr M person year R s' (afterGrowth g pays payouts) g.owed ow ∧ s'.lots = s.lots := by
   obtain ⟨hcash, hfig, htal, hquiet⟩ := corr
   obtain ⟨⟨r, cash', tallies'⟩, hgrow, -, -, -, -, -, hOk⟩ := ok_of_spec (grow_slice M.taxable M.held
     s.g.cash s.g.tallies (C.growArgs s sp mk).taxable (C.growArgs s sp mk).units (C.growArgs s sp mk).quote

@@ -246,11 +246,11 @@ theorem death_keeps_corr {BI : books.ledger.Bequest L} {canada : J} {person : Fi
     (hb : BequestJournal BI M canada person) (R : Readings J P (Fin N) Item) (s : MState M S) (a : DeathArgs)
     (hpre : DeathPre BI M s a)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
-    (hc : Corr M person year R s h dues)
+    {ow : books.ledger.Owing} (hc : Corr M person year R s h dues ow)
     (law : Laws J P W Status Rates year) (price : Sec → ℕ) (exchange : J → ℕ → ℕ) (date : Date) (died : P) :
     ∃ (s' : MState M S) (h' : Household J P (Fin N) Sec W Status Item Carry) (ops : List (Books.Op J P (Fin N) Sec)),
       deathPhase BI s a = Result.ok s' ∧ h.die law price exchange date died = some (h', ops) ∧
-        Corr M person year R s' h' dues := by
+        Corr M person year R s' h' dues ow := by
   obtain ⟨s', hs'⟩ := deathPhase_returns BI hb s a hpre
   obtain ⟨⟨h', ops⟩, hd⟩ := Option.isSome_iff_exists.mp (h.die_isSome law price exchange date died)
   obtain ⟨hcash, hsh, howed, hpaid, hwith⟩ := die_keeps h law price exchange date died hd

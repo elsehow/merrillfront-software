@@ -35,7 +35,8 @@ def LotsCorr (M : Spec J P Sec W N L) (s : MState M S)
 `dues`**: the cash (`Corr`) and the taxable lots (`LotsCorr`). -/
 def CorrAll (M : Spec J P Sec W N L) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (s : MState M S)
-    (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J)) : Prop :=
-  Corr M person year R s h dues ∧ LotsCorr M s h
+    (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
+    (ow : books.ledger.Owing) : Prop :=
+  Corr M person year R s h dues ow ∧ LotsCorr M s h
 
 end Merrillfront.Simulator.Ledger.Tie

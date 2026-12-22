@@ -138,7 +138,7 @@ however the readings read the records; and the ledger covers the household. -/
 theorem opening_corr [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
     (year : TaxYear) (s : MState M S) (h : Household J P (Fin N) Sec W Status Item Carry)
     (hin : OpeningIn M year s h) (person : Fin 2 → P) (R : Readings J P (Fin N) Item) :
-    Tie.Corr M person year R s h h.owed ∧ Covered h := by
+    Tie.Corr M person year R s h h.owed s.g.owing ∧ Covered h := by
   refine ⟨⟨⟨hin.accounts, hin.cash, hin.units, ?_, ?_, List.prefix_refl _⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩, ?_⟩,
     ⟨hin.no_acquisitions, hin.no_losses⟩⟩
   · rw [hin.no_bill, hin.nothing_owed]
@@ -156,8 +156,7 @@ theorem opening_corr [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec
     rw [hin.no_withheld, zero_two, withheldFigure_other_years _ _ _ _ hin.no_withholding]
   · intro i k
     rw [hin.no_payouts, zero_two, receivedFigure_other_years _ _ _ _ hin.no_payment]
-  · rw [hin.no_owing]
-    refine ⟨?_, ?_, ?_, ?_⟩ <;> unfold books.ledger.EMPTY_DUES <;> simp
+  · rfl
 
 /-! ## 3. The taxable lots at the opening -/
 
@@ -214,7 +213,8 @@ theorem opening_corrAll [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : 
     (hin : OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) year s h)
     (lin : LotsOpeningIn Rl pool lots0 units os title s h) (person : Fin 2 → P)
     (R : Readings J P (Fin N) Item) :
-    CorrAll (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) person year R s h h.owed ∧ Covered h := by
+    CorrAll (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) person year R s h h.owed s.g.owing ∧
+      Covered h := by
   obtain ⟨corr, cov⟩ := opening_corr year s h hin person R
   obtain ⟨-, b', k, hrun, rep⟩ := Lots.opening_reads Rl pool lots0 units lin.shell lin.purchase
     (Books.opening h.books.holdings.wrapper h.books.holdings.holding h.books.holdings.cash h.books.pools)

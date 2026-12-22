@@ -33,13 +33,13 @@ what it owes, what it was paid and what was withheld.** Two states alike in the 
 alike in the second correspond alike. -/
 theorem corr_of_same {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : TaxYear}
     {R : Readings J P (Fin N) Item} {s s' : MState M S} {g g' : Household J P (Fin N) Sec W Status Item Carry}
-    {dues : List (TaxDue J)} (hc : Corr M person year R s g dues)
+    {dues : List (TaxDue J)} {ow : books.ledger.Owing} (hc : Corr M person year R s g dues ow)
     (cash : s'.g.cash = s.g.cash) (pay : s'.g.pay = s.g.pay) (annual : s'.g.annual = s.g.annual)
     (payouts : s'.g.tallies.payouts = s.g.tallies.payouts) (owing : s'.g.owing = s.g.owing)
     (hcash : g'.books.holdings.cash = g.books.holdings.cash)
     (hsh : ∀ a sec, blockShares g' a sec = blockShares g a sec) (howed : g'.owed = g.owed)
     (hpaid : g'.paid = g.paid) (hwith : g'.withheld = g.withheld) :
-    Corr M person year R s' g' dues := by
+    Corr M person year R s' g' dues ow := by
   obtain ⟨hc, hf, hp, hq⟩ := hc
   refine ⟨?_, ?_, ?_, by rw [owing]; exact hq⟩
   · show CashCorr M.taxable M.held s'.g.cash g' dues
@@ -72,7 +72,7 @@ theorem death_keeps_corrAll (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     {ev : books.ledger.Death} (hev : a.death = some ev)
     (hpre : DeathPre inheritingBI (inheritingSpec (W := W) (Z := Z) Rl pool) s a)
     {h : Household J P (Fin N) Sec W Status Item Carry} {dues : List (TaxDue J)}
-    (hc : CorrAll (inheritingSpec (W := W) (Z := Z) Rl pool) Rl.person year R s h dues)
+    {ow : books.ledger.Owing} (hc : CorrAll (inheritingSpec (W := W) (Z := Z) Rl pool) Rl.person year R s h dues ow)
     {lawYear : TaxYear} (law : Laws J P W Status Rates lawYear) (price : Sec → ℕ) (exchange : J → ℕ → ℕ)
     (date : Date) (m : Fin 2) (hm : ev.decedent.val = m.val)
     (common : ∀ c, h.books.holdings.holding Rl.taxable = .inCommon c →
@@ -94,7 +94,7 @@ theorem death_keeps_corrAll (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
       (h' : Household J P (Fin N) Sec W Status Item Carry) (ops : List (Books.Op J P (Fin N) Sec)),
       deathPhase inheritingBI s a = Result.ok s' ∧
       h.die law price exchange date (Rl.person m) = some (h', ops) ∧
-      CorrAll (inheritingSpec (W := W) (Z := Z) Rl pool) Rl.person year R s' h' dues := by
+      CorrAll (inheritingSpec (W := W) (Z := Z) Rl pool) Rl.person year R s' h' dues ow := by
   obtain ⟨s', hs'⟩ := deathPhase_returns inheritingBI (inheritingBequest (W := W) (Z := Z) Rl pool) s a hpre
   obtain ⟨⟨h', ops⟩, hd⟩ := Option.isSome_iff_exists.mp (h.die_isSome law price exchange date (Rl.person m))
   obtain ⟨hcash, hsh, howed, hpaid, hwith⟩ := die_keeps h law price exchange date _ hd
