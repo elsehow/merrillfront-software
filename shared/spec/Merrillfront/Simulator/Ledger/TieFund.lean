@@ -170,9 +170,9 @@ omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 paying a tax owed is the spending of it, and what is left unpaid is what the spending leaves unpaid. -/
 theorem payTax_greedy (order : FundingOrder Account) (floor : Account → ℕ) (sources : List Account)
     (once : sources.Nodup) (X : Account) (hXo : X ∈ order.accounts) (hXs : X ∈ sources)
-    (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (net : ℤ) (nonneg : 0 ≤ net)
-    (zero : ∀ j, j ≠ X → h.books.holdings.cash j - floor j = 0) :
-    let paid := h.payTax order floor sources net
+    (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (refundTo : Account) (net : ℤ)
+    (nonneg : 0 ≤ net) (zero : ∀ j, j ≠ X → h.books.holdings.cash j - floor j = 0) :
+    let paid := h.payTax order floor sources refundTo net
     paid.1.books.holdings.cash = (spendCash X (floor X) order.accounts h.books.holdings.cash net.toNat).1 ∧
       paid.2.2.1.unpaid = (spendCash X (floor X) order.accounts h.books.holdings.cash net.toNat).2 := by
   have hneg : (-net).toNat = 0 := by omega

@@ -728,7 +728,8 @@ Within a month, in order:
    order on its day, without the plans it names, as the spending is, each
    withdrawal reported as a payment of its day; what the accounts cannot pay
    is reported unpaid and carried, as one amount, into the next month's tax.
-   A net refund is deposited whole into the funding order's first account.
+   A net refund is deposited whole in the account the action names
+   (`Action.refundTo`), as each pay names its own.
    The dues are first each country's instalments whose
    days are in the month (`Laws.instalments`), for the year before under its
    law and for the month's year under its own, each the shares of the base
@@ -763,7 +764,7 @@ Within a month, in order:
 | A forbidden security never enters. A month leaves the household forbidding what it did and holding no more shares of a forbidden security than before; so, for any policy and any scenario, if the opening holds none, no month does. Only an acquisition brings a security in: a sale, a split, a death's passing and every rule that sets cost bring none (`Books.sharesOf_run`). | `step_forbidden`, `Run.forbidden` |
 | A refused action changes nothing. The month goes as it would with no basket, when the basket is refused, and as it would without the contributions and withdrawals refused: the same household at its end, and the same report of every record, of the spending, of every payment and of the tax. | `step_refused_unchanged` |
 | Spending is dated on the action's day, in the month, after the contributions and withdrawals of that day: each payment the spending reports carries it, and what they deposited that day pays for it. | `step_spending_day`, `Action.day_toMonth` |
-| Plans stay out of funding orders. The spending and the tax are paid from the action's funding order without the plans it names, the rest in their order, so every plan keeps its cash through them, a refund included: a plan pays out only by the withdrawals the household orders. | `step_plans` |
+| Plans stay out of funding orders. The spending and the tax are paid from the action's funding order without the plans it names, the rest in their order, so every plan keeps its cash through them, unless the action names it to receive a refund: a plan pays out only by the withdrawals the household orders. | `step_plans` |
 | The household changes only as its parts change it. Facts change only by life events: at the month's end they are its events applied in turn to the facts at its start. No heirs change, and no account's wrapper; a month with no death leaves every holding as it was, and a death passes each as `die_spec` says. | `step_household` |
 | What is due is paid or reported unpaid, essentials first: of each kind, what was paid and what was left unpaid add up to what was due, the essentials the plan sets and the flexible spending the action sets out; and nothing flexible is paid while an essential is unpaid. | `step_paid` |
 | No loss of a year is decided after the year is assessed: by the month's start, when the assessment is made, every acquisition that could replace any of the year's losses, in any country, was made, and every period it had to be held to has ended. | `Laws.closedBy_decided`, `step_assessed_decided` |

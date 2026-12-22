@@ -91,9 +91,10 @@ theorem cashGifts_relabel (g : Household J P (Fin N) Sec W Status Item Carry) (d
     cases op <;> simp only [Household.cashGifts, cashGifts_relabel g date _ _ rest]; rfl
 
 theorem payTax_relabel (order : FundingOrder (Fin N)) (floor : Fin N → ℕ) (sources : List (Fin N))
-    (net : ℤ) (g : Household J P (Fin N) Sec W Status Item Carry) :
-    (relabel g paid withheld).payTax order floor sources net =
-      (relabel (g.payTax order floor sources net).1 paid withheld, (g.payTax order floor sources net).2) := by
+    (refundTo : Fin N) (net : ℤ) (g : Household J P (Fin N) Sec W Status Item Carry) :
+    (relabel g paid withheld).payTax order floor sources refundTo net =
+      (relabel (g.payTax order floor sources refundTo net).1 paid withheld,
+        (g.payTax order floor sources refundTo net).2) := by
   simp only [Household.payTax, spendFrom_relabel, depositIn_relabel]
 
 end Relabel
@@ -140,7 +141,7 @@ theorem step_trading_household [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
     (hpayouts : ∀ p ∈ o.payouts, (a.day month).days < p.date.days) :
     (Merrillfront.step plans identical assess month law before h a o).1 =
       { afterGrowth (afterPayment (TieDrawMonth.kept hb (o.quote a.date) a.date ws) o.pays []
-          (h.funding plans a.funding) o.quote [] (h.plan.essentials month) a.flexible
+          (h.funding plans a.funding) a.refundTo o.quote [] (h.plan.essentials month) a.flexible
           (a.day month) (min a.charity a.flexible)) [] o.payouts with
         carried := h.carried, assessed := h.assessed } := by
   have e2 : a.contributionsIn month = [] := by simp [Action.contributionsIn, hcontrib]
@@ -158,7 +159,7 @@ theorem step_trading_household [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
       (h.withheld ++ (taken.2.2.2.1 ++ (taken.1.receive o.pays []).2.2.2)) = [] := hdues
   have e9 := TieMonth.settle_nothing
     ((((taken.1.receive o.pays []).1.payTax (h.funding plans a.funding)
-      taken.1.books.holdings.cash (Household.sourcesOf (taken.1.receive o.pays []).2.1) (h.owed + (([] : List (TaxDue J)).map (·.amount)).sum)).1.spendFrom
+      taken.1.books.holdings.cash (Household.sourcesOf (taken.1.receive o.pays []).2.1) a.refundTo (h.owed + (([] : List (TaxDue J)).map (·.amount)).sum)).1.spendFrom
       (h.funding plans a.funding) taken.1.books.holdings.cash (Household.sourcesOf (taken.1.receive o.pays []).2.1)
       (h.plan.essentials month + a.flexible)).1.receive [] o.payouts).1 law identical (month + 1).first
     (by rw [quiet_register, htaken, withdraw_register]; exact clear)
@@ -207,7 +208,7 @@ theorem step_trading_report [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [F
     (hpayouts : ∀ p ∈ o.payouts, (a.day month).days < p.date.days) :
     let g := TieDrawMonth.kept hb (o.quote a.date) a.date ws
     let left := (((g.receive o.pays []).1.payTax (h.funding plans a.funding)
-      g.books.holdings.cash (Household.sourcesOf (g.receive o.pays []).2.1) (h.owed + (([] : List (TaxDue J)).map (·.amount)).sum)).1.spendFrom
+      g.books.holdings.cash (Household.sourcesOf (g.receive o.pays []).2.1) a.refundTo (h.owed + (([] : List (TaxDue J)).map (·.amount)).sum)).1.spendFrom
       (h.funding plans a.funding) g.books.holdings.cash (Household.sourcesOf (g.receive o.pays []).2.1)
       (h.plan.essentials month + a.flexible)).2.2
     let spending := h.plan.essentials month + a.flexible - left
@@ -496,13 +497,13 @@ structure OrderedIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : bo
       some x ∧ w = TieDrawMonth.drawOf M d (planOf d) (countryOf d) x le) oa.draws ws →
     a.withdrawals = ws
   income : IncomeIn I BI AI C s3 m lv sp person year R (orderedOf h law identical month plans a o) []
-    o.pays [] plans a.funding (h.plan.essentials month) a.flexible u0 c0 u1 c1 f0 f1 fx pa
+    o.pays [] plans a.funding a.refundTo (h.plan.essentials month) a.flexible u0 c0 u1 c1 f0 f1 fx pa
   growth : ∀ (s1 s2 : MState M S) (r : core.result.Result Paid E) (s3' : MState M S),
     (modelBook I BI AI C).record_wages s3 m lv sp = Result.ok s1 →
     (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 →
     (modelBook I BI AI C).pay s2 m sp = Result.ok (r, s3') →
     GrowIn C s3' sp mk person year R
-      (afterPayment (orderedOf h law identical month plans a o) o.pays [] (h.funding plans a.funding) o.quote
+      (afterPayment (orderedOf h law identical month plans a o) o.pays [] (h.funding plans a.funding) a.refundTo o.quote
         [] (h.plan.essentials month) a.flexible (a.day month) (min a.charity a.flexible))
       [] o.payouts
   quiet_close : ∀ (r : core.result.Result Receipt E) (s4 : MState M S),
@@ -650,31 +651,31 @@ theorem ordered_month [FinEnum J] [FinEnum P]
   have c3 : Tie.Corr M person year R s3 hk [] ow := by rw [hs3]; exact c2.1
   obtain ⟨t1, t2, t3, paid, h1, h2, h3, -, hext, hess, hflex, -, corr3⟩ :=
     income_phases I BI AI C s3 m lv sp person year R hk [] c3
-      (fun s1 s2 h1 h2 => ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩) o.pays [] plans a.funding o.quote
+      (fun s1 s2 h1 h2 => ⟨by rw [hin.calendar s1 s2 h1 h2]; exact hin.away, settled⟩) o.pays [] plans a.funding a.refundTo o.quote
       (h.plan.essentials month) a.flexible (a.day month) (min a.charity a.flexible)
       u0 c0 u1 c1 f0 f1 fx pa hinc
   simp only [hfund] at hess hflex corr3
   have hgrow := hin.growth t1 t2 _ t3 h1 h2 h3
   rw [hk'] at hgrow
   obtain ⟨t4, h4, corr4, -⟩ := grow_phase I BI AI C t3 sp mk person year R
-    (afterPayment hk o.pays [] (h.funding plans a.funding) o.quote [] (h.plan.essentials month)
+    (afterPayment hk o.pays [] (h.funding plans a.funding) a.refundTo o.quote [] (h.plan.essentials month)
       a.flexible (a.day month) (min a.charity a.flexible)) corr3 [] o.payouts hgrow
   have hs := settle_runs I BI AI C s3 t1 t2 t3 t4 m lv sp mk (C.report t2 paid) h1 h2 h3 h4
   obtain ⟨alive, open_⟩ := hin.quiet_close _ t4 hs
   have hl4 := TieDeathMonth.settle_lots I BI AI C s3 m lv sp mk t1 t2 t3 t4 _ h1 h2 h3 h4
   obtain ⟨cb, creg, -⟩ := TieDeathMonth.quiet_cashOnly hk o.pays o.payouts (h.funding plans a.funding)
-    hk.books.holdings.cash (hk.owed + (([] : List (TaxDue J)).map (·.amount)).sum)
+    hk.books.holdings.cash a.refundTo (hk.owed + (([] : List (TaxDue J)).map (·.amount)).sum)
     (h.plan.essentials month + a.flexible) FundingMethod.ordered
   have books : (Merrillfront.step plans identical assess month law before h a o).1.books =
       ((((hk.receive o.pays []).1.payTax (h.funding plans a.funding) hk.books.holdings.cash
-        (Household.sourcesOf (hk.receive o.pays []).2.1)
+        (Household.sourcesOf (hk.receive o.pays []).2.1) a.refundTo
         (hk.owed + (([] : List (TaxDue J)).map (·.amount)).sum)).1.spendFrom (h.funding plans a.funding)
         hk.books.holdings.cash (Household.sourcesOf (hk.receive o.pays []).2.1)
         (h.plan.essentials month + a.flexible) FundingMethod.ordered).1.receive [] o.payouts).1.books := by
     rw [eq]; rfl
   have register : (Merrillfront.step plans identical assess month law before h a o).1.register =
       ((((hk.receive o.pays []).1.payTax (h.funding plans a.funding) hk.books.holdings.cash
-        (Household.sourcesOf (hk.receive o.pays []).2.1)
+        (Household.sourcesOf (hk.receive o.pays []).2.1) a.refundTo
         (hk.owed + (([] : List (TaxDue J)).map (·.amount)).sum)).1.spendFrom (h.funding plans a.funding)
         hk.books.holdings.cash (Household.sourcesOf (hk.receive o.pays []).2.1)
         (h.plan.essentials month + a.flexible) FundingMethod.ordered).1.receive [] o.payouts).1.register := by

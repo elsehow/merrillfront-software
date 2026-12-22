@@ -481,9 +481,10 @@ theorem receive_cashOnly (h : Household Jurisdiction Person Account Security Wra
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 theorem payTax_cashOnly (order : FundingOrder Account) (floor : Account → ℕ) (sources : List Account)
-    (once : sources.Nodup) (net : ℤ) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) :
-    CashOnly h (h.payTax order floor sources net).1 :=
-  (spendFrom_cashOnly h order floor sources once net.toNat .ordered).trans (depositIn_cashOnly _ order _)
+    (once : sources.Nodup) (refundTo : Account) (net : ℤ)
+    (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) :
+    CashOnly h (h.payTax order floor sources refundTo net).1 :=
+  (spendFrom_cashOnly h order floor sources once net.toNat .ordered).trans (depositIn_cashOnly _ _ _)
 
 omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 /-- Two households that each differ from one only in cash differ from each other only in cash. -/
@@ -504,27 +505,29 @@ theorem alike_of_cashOnly {h h' k k' : Household Jurisdiction Person Account Sec
 due after, each life event, and the settling. -/
 def afterIncome (income : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (order : FundingOrder Account) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (floor : Account → ℕ) (sources : List Account)
-    (due : ℕ) (method : FundingMethod)
+    (refundTo : Account) (due : ℕ) (method : FundingMethod)
     (pays : List (Pay Jurisdiction Person Account Item)) (payouts : List (Payout Security Item))
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (events : List (LifeEvent Person Status))
     (identical : Jurisdiction → Security → Security → Bool) (date : Date) (net : ℤ) :
     Household Jurisdiction Person Account Security Wrapper Status Item Carry :=
-  let first := income.payTax order floor sources net
+  let first := income.payTax order floor sources refundTo net
   let spent := first.1.spendFrom order floor sources due method
   let received := spent.1.receive pays payouts
   (received.1.liveAll law quote exchange events).1.settle law identical date |>.1
 
 theorem afterIncome_alike (income : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (order : FundingOrder Account) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (floor : Account → ℕ) (sources : List Account)
-    (once : sources.Nodup) (due : ℕ) (method : FundingMethod)
+    (once : sources.Nodup) (refundTo : Account) (due : ℕ) (method : FundingMethod)
     (pays : List (Pay Jurisdiction Person Account Item)) (payouts : List (Payout Security Item))
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (events : List (LifeEvent Person Status))
     (identical : Jurisdiction → Security → Security → Bool) (date : Date) (a₁ a₂ : ℤ) :
-    ∃ c, Alike c (afterIncome income order quote exchange floor sources due method pays payouts law events identical date a₁)
-      (afterIncome income order quote exchange floor sources due method pays payouts law events identical date a₂) := by
+    ∃ c, Alike c (afterIncome income order quote exchange floor sources refundTo due method pays payouts law events
+        identical date a₁)
+      (afterIncome income order quote exchange floor sources refundTo due method pays payouts law events
+        identical date a₂) := by
   have start : Alike income.books.holdings.cash income income := ⟨rfl, rfl, rfl, rfl, rfl⟩
-  have r₁ := alike_of_cashOnly start (payTax_cashOnly order floor sources once a₁ income)
-    (payTax_cashOnly order floor sources once a₂ income)
+  have r₁ := alike_of_cashOnly start (payTax_cashOnly order floor sources once refundTo a₁ income)
+    (payTax_cashOnly order floor sources once refundTo a₂ income)
   have r₂ := alike_of_cashOnly r₁ (spendFrom_cashOnly _ order floor sources once due method)
     (spendFrom_cashOnly _ order floor sources once due method)
   have r₃ := alike_of_cashOnly r₂ (receive_cashOnly _ pays payouts) (receive_cashOnly _ pays payouts)

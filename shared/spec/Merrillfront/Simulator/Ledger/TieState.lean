@@ -161,7 +161,7 @@ the month only the pays are income. -/
 theorem figureCorr_after (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (pay pay' : books.ledger.Pay) (annual annual' annual'' : books.ledger.Annual)
     (h : Household J P (Fin N) Sec W Status Item Carry) (pays : List (Pay J P (Fin N) Item))
-    (payouts : List (Payout Sec Item)) (specOrder : FundingOrder (Fin N)) (priced : Date → Sec → ℕ)
+    (payouts : List (Payout Sec Item)) (specOrder : FundingOrder (Fin N)) (refundTo : Fin N) (priced : Date → Sec → ℕ)
     (dues : List (TaxDue J)) (E F : ℕ) (day : Date) (gift : ℕ)
     (fig : FigureCorr person year R pay annual h)
     (hpay : ∀ i k : Fin 2, figureAt pay'.total i.val k.val =
@@ -179,15 +179,15 @@ theorem figureCorr_after (person : Fin 2 → P) (year : TaxYear) (R : Readings J
     (zero : ∀ (x : Payment P (Fin N) Item) (k : Fin 4), x.account ∈ specOrder.accounts → isDrawn x = true →
       R.drawn k x = 0) :
     FigureCorr person year R pay' annual''
-      (afterPayment h pays payouts specOrder priced dues E F day gift) := by
+      (afterPayment h pays payouts specOrder refundTo priced dues E F day gift) := by
   have fold : ∀ (read : Payment P (Fin N) Item → ℕ) (who : P),
-      paidFigure read year who (afterPayment h pays payouts specOrder priced dues E F day gift).paid =
+      paidFigure read year who (afterPayment h pays payouts specOrder refundTo priced dues E F day gift).paid =
         paidFigure read year who h.paid + paidFigure read year who (pays.map Pay.payment) := fun read who =>
     month_figure read year who h (h.receive pays payouts).1 pays payouts specOrder
-      h.books.holdings.cash (Household.sourcesOf (h.receive pays payouts).2.1)
+      h.books.holdings.cash (Household.sourcesOf (h.receive pays payouts).2.1) refundTo
       (h.owed + (dues.map (·.amount)).sum) (priced day) day E gift
       (((h.receive pays payouts).1.payTax specOrder h.books.holdings.cash
-        (Household.sourcesOf (h.receive pays payouts).2.1) (h.owed + (dues.map (·.amount)).sum)).1.spendFrom
+        (Household.sourcesOf (h.receive pays payouts).2.1) refundTo (h.owed + (dues.map (·.amount)).sum)).1.spendFrom
         specOrder h.books.holdings.cash
         (Household.sourcesOf (h.receive pays payouts).2.1) (E + F)).2.1 h.paid
   refine ⟨fun i k => ?_, fun i k => ?_, fun i k => ?_, fun i k => ?_⟩
@@ -198,7 +198,7 @@ theorem figureCorr_after (person : Fin 2 → P) (year : TaxYear) (R : Readings J
   · have same : figureAt annual''.benefits i.val k.val = figureAt annual'.benefits i.val k.val := by
       unfold figureAt; rw [hbp]
     have drawn := month_drawn (R.drawn k) year (person i) h (h.receive pays payouts).1 pays payouts specOrder
-      h.books.holdings.cash (Household.sourcesOf (h.receive pays payouts).2.1)
+      h.books.holdings.cash (Household.sourcesOf (h.receive pays payouts).2.1) refundTo
       (h.owed + (dues.map (·.amount)).sum) (priced day) day E
       gift (E + F) .ordered h.paid fun x m d => zero x k m d
     rw [same, hba i k, fig.benefits i k, fold]
@@ -222,8 +222,8 @@ flexible spending `F`.
   (`f0`, `f1`) at one rate `fx`, and the payment's arguments `a`.
 * `taxable`, `pre`: the payment's taxable index is the books' taxable account, and its arguments are in
   range (`PayCashPre`).
-* `refund_into` to `covered_fits`: what `TiePayCash.pay_cash_slice` asks: a month's tax refunded on
-  balance is deposited in the taxable account, which heads the order, the taxable
+* `refund_into` to `covered_fits`: what `TiePayCash.pay_cash_slice` asks: the account a net refund is
+  received in (`refundTo`, as the action names it) is the taxable account, where the ledger banks it; the taxable
   account is in the funding order and among the receipt's sources, nothing extra is asked, the receipt
   deposits the ledger's income in the taxable account, the cash that can be spent fits 64 bits, and so
   does the taxable account's cash with what a covering income leaves over.
@@ -243,7 +243,7 @@ structure IncomeIn (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
     (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
-    (plans : Plans J W) (funding : FundingOrder (Fin N)) (spendE spendF : ℕ)
+    (plans : Plans J W) (funding : FundingOrder (Fin N)) (refundTo : Fin N) (spendE spendF : ℕ)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (a : PayCashArgs) : Prop where
   wages : C.wages s m lv sp = Result.ok
     (some (Array.make 2#usize [Array.make 2#usize [u0, c0], Array.make 2#usize [u1, c1]], fx))
@@ -253,8 +253,7 @@ structure IncomeIn (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → C.payArgs s2 m sp = a
   taxable : a.taxable.val = M.taxable.val
   pre : PayCashPre M s a
-  refund_into : (h.owed : ℤ) + (dues.map (·.amount)).sum < 0 →
-    (h.funding plans funding).accounts.head? = some M.taxable
+  refund_into : refundTo = M.taxable
   ordered : M.taxable ∈ (h.funding plans funding).accounts
   asked : a.asked.val[0]!.val = spendE ∧ a.asked.val[1]!.val = spendF ∧ a.asked.val[2]!.val = 0
   source : M.taxable ∈ Household.sourcesOf (h.receive pays payouts).2.1
@@ -336,15 +335,15 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     (still : ∀ s1 s2, (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
       (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → Dues.Still (C.calendar s2 m) ow)
     (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
-    (plans : Plans J W) (funding : FundingOrder (Fin N)) (priced : Date → Sec → ℕ) (spendE spendF : ℕ)
-    (day : Date) (gift : ℕ) (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64)
+    (plans : Plans J W) (funding : FundingOrder (Fin N)) (refundTo : Fin N) (priced : Date → Sec → ℕ)
+    (spendE spendF : ℕ) (day : Date) (gift : ℕ) (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64)
     (a : PayCashArgs)
-    (hin : IncomeIn I BI AI C s m lv sp person year R h dues pays payouts plans funding spendE spendF
+    (hin : IncomeIn I BI AI C s m lv sp person year R h dues pays payouts plans funding refundTo spendE spendF
       u0 c0 u1 c1 f0 f1 fx a) :
     let specOrder := h.funding plans funding
     let inc := (h.receive pays payouts).1
     let sources := Household.sourcesOf (h.receive pays payouts).2.1
-    let first := inc.payTax specOrder h.books.holdings.cash sources (h.owed + (dues.map (·.amount)).sum)
+    let first := inc.payTax specOrder h.books.holdings.cash sources refundTo (h.owed + (dues.map (·.amount)).sum)
     let spent := first.1.spendFrom specOrder h.books.holdings.cash sources (spendE + spendF)
     ∃ s1 s2 s3 paid,
       (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 ∧
@@ -357,8 +356,10 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
       paid.unfunded.val = first.2.2.1.unpaid -
         olderV s.g.cash.bill.val s.g.cash.overdue.val first.2.2.1.unpaid ∧
       Tie.Corr M person year R s3
-        (afterPayment h pays payouts specOrder priced dues spendE spendF day gift) [] ow := by
+        (afterPayment h pays payouts specOrder refundTo priced dues spendE spendF day gift) [] ow := by
   intro specOrder inc sources first spent
+  have into := hin.refund_into
+  subst into
   obtain ⟨hcash, hfig, htal, hquiet⟩ := corr
   let wt : Fin 2 → Fin 2 → ℕ := fun i k =>
     withheldFigure (R.withheld k) year (person i) (pays.flatMap Pay.withholdings)
@@ -446,7 +447,7 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
   have hlink := TiePayCash.payOrder_of_funding h plans funding a.order a.pretax hin.listed hin.plans_pretax
   have hps := TiePayCash.pay_cash_slice M.taxable M.held s.g.cash s.g.who a.taxable a.month a.income
     a.asked a.order a.pretax htl hord h dues hcash pays payouts specOrder spendE spendF
-    hin.taxable hin.ordered hin.refund_into hin.asked hlink hin.source hin.income_nonneg hin.received
+    hin.taxable hin.ordered hin.asked hlink hin.source hin.income_nonneg hin.received
     hin.cash_fits hin.covered_fits
   rw [hpayeq] at hps
   obtain ⟨paid, hp1, hext, hess, hflex, hunf, hcorr, -⟩ := (WP.spec_ok _).mp hps
@@ -461,7 +462,7 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
   · show FigureCorr person year R s3.g.pay s3.g.annual _
     rw [hp3, epay, ha3, eannuald]
     exact figureCorr_after person year R s.g.pay pay' s.g.annual annual' annual' h pays payouts specOrder
-      priced dues spendE spendF day gift hfig hpay hla hba hwa rfl rfl rfl
+      M.taxable priced dues spendE spendF day gift hfig hpay hla hba hwa rfl rfl rfl
       fun x k mem d => by
         obtain ⟨inF, notPlan⟩ := (FundingOrder.mem_skip _ _ _).mp mem
         refine hin.no_drawn x k ?_ d
@@ -469,7 +470,7 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
         simpa using notPlan
   · show PayoutCorr person year R s3.g.tallies _
     rw [ht3, etal]
-    exact payout_kept person year R s.g.tallies h pays payouts specOrder priced dues spendE spendF day
+    exact payout_kept person year R s.g.tallies h pays payouts specOrder M.taxable priced dues spendE spendF day
       gift htal hin.quiet
   · show s3.g.owing = ow
     rw [ho3, hgd, hg2, hg1]

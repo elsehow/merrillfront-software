@@ -30,15 +30,15 @@ variable {Jurisdiction Person Account Security Wrapper Status Item Carry : Type}
   [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account]
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- A deposit into an order whose first account is `X` adds to `X`'s cash. -/
-theorem depositIn_head_cash (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (order : FundingOrder Account) (X : Account) (head : order.accounts.head? = some X) (n : ℕ) :
-    (h.depositIn order n).1.books.holdings.cash =
+/-- A deposit into `X` adds to `X`'s cash. -/
+theorem depositIn_one_cash (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (X : Account) (n : ℕ) :
+    (h.depositIn ⟨[X], List.nodup_singleton _⟩ n).1.books.holdings.cash =
       Function.update h.books.holdings.cash X (h.books.holdings.cash X + n) := by
   funext j
   by_cases e : j = X
-  · subst e; simp [Household.depositIn, head, Books.run, Books.step, Books.deposit, Holdings.deposit]
-  · simp [Household.depositIn, head, Books.run, Books.step, Books.deposit, Holdings.deposit,
+  · subst e; simp [Household.depositIn, Books.run, Books.step, Books.deposit, Holdings.deposit]
+  · simp [Household.depositIn, Books.run, Books.step, Books.deposit, Holdings.deposit,
       Function.update_of_ne e]
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
@@ -51,9 +51,8 @@ theorem pay_net (order : FundingOrder Account) (sources : List Account) (once : 
     (X : Account) (hXo : X ∈ order.accounts) (hXs : X ∈ sources)
     (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (c0 : Account → ℕ) (In : ℕ)
-    (hrec : ∀ j, h.books.holdings.cash j = c0 j + if j = X then In else 0) (net : ℤ)
-    (head : net < 0 → order.accounts.head? = some X) (S : ℕ) :
-    let first := h.payTax order c0 sources net
+    (hrec : ∀ j, h.books.holdings.cash j = c0 j + if j = X then In else 0) (net : ℤ) (S : ℕ) :
+    let first := h.payTax order c0 sources X net
     let spent := first.1.spendFrom order c0 sources S
     let c1 := Function.update c0 X (c0 X + (In + (-net).toNat))
     spent.1.books.holdings.cash = (spendCash X (c0 X) order.accounts c1 (net.toNat + S)).1 ∧
@@ -75,7 +74,7 @@ theorem pay_net (order : FundingOrder Account) (sources : List Account) (once : 
     · have hneg : (-net).toNat = 0 := by omega
       have e1 : c1 = h.books.holdings.cash := by simp only [c1, hneg, Nat.add_zero, hc1]
       rw [e1]
-      exact Household.payTax_greedy order c0 sources once X hXo hXs h net hn zero
+      exact Household.payTax_greedy order c0 sources once X hXo hXs h X net hn zero
     · have hpos : net.toNat = 0 := by omega
       obtain ⟨cash₀, unpaid₀⟩ := Household.spendFrom_greedy h order c0 sources once X hXo hXs zero net.toNat
       have s0 : spendCash X (c0 X) order.accounts h.books.holdings.cash 0 = (h.books.holdings.cash, 0) := by
@@ -86,8 +85,9 @@ theorem pay_net (order : FundingOrder Account) (sources : List Account) (once : 
       rw [s0] at cash₀ unpaid₀
       rw [s1]
       refine ⟨?_, ?_⟩
-      · show (((h.spendFrom order c0 sources net.toNat).1.depositIn order (-net).toNat).1.books.holdings.cash) = _
-        rw [hpos, depositIn_head_cash _ order X (head (by omega)), cash₀, hc1]
+      · show (((h.spendFrom order c0 sources net.toNat).1.depositIn ⟨[X], List.nodup_singleton _⟩
+          (-net).toNat).1.books.holdings.cash) = _
+        rw [hpos, depositIn_one_cash _ X, cash₀, hc1]
         funext j
         by_cases hj : j = X
         · subst hj; simp [c1]; omega
@@ -168,8 +168,7 @@ it, and whether the month's tax is owed or refunded.** From a ledger whose cash 
 income in the taxable account `X`, the ledger's payment from cash returns and does what the
 specification does: the household that receives the pays pays the month's tax, what it carried and the
 dues, net, and then spends `E + F`, each from the income first and then from the accounts in the funding
-order (`payTax`, `spendFrom`), a refund deposited in the order's first account, which is then `X`
-(`head`). The specification's funding order is the ledger's order with its pretax accounts left out
+order (`payTax`, `spendFrom`), a net refund received in `X`, as the ledger banks it. The specification's funding order is the ledger's order with its pretax accounts left out
 (`hlink`).
 
 * Nothing extra is paid; what the ledger pays of the essentials and of the flexible spending is what
@@ -195,7 +194,6 @@ theorem pay_cash_slice (X : Fin N) (held : Fin N → Fin 2 → Sec)
     (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
     (specOrder : FundingOrder (Fin N)) (E F : ℕ)
     (hX : taxable.val = X.val) (hXo : X ∈ specOrder.accounts)
-    (head : (h.owed : ℤ) + (dues.map (·.amount)).sum < 0 → specOrder.accounts.head? = some X)
     (hasked : asked.val[0]!.val = E ∧ asked.val[1]!.val = F ∧ asked.val[2]!.val = 0)
     (hlink : specOrder.accounts.map Fin.val = payOrder order.val pretax.val)
     (hsrc : X ∈ Household.sourcesOf (h.receive pays payouts).2.1)
@@ -207,7 +205,7 @@ theorem pay_cash_slice (X : Fin N) (held : Fin N → Fin 2 → Sec)
       (cashAt cash.accounts.val taxable.val : ℤ) + income.val - cash.bill.val - ((E + F : ℕ) : ℤ) ≤ top) :
     let inc := (h.receive pays payouts).1
     let sources := Household.sourcesOf (h.receive pays payouts).2.1
-    let first := inc.payTax specOrder h.books.holdings.cash sources (h.owed + (dues.map (·.amount)).sum)
+    let first := inc.payTax specOrder h.books.holdings.cash sources X (h.owed + (dues.map (·.amount)).sum)
     let spent := first.1.spendFrom specOrder h.books.holdings.cash sources (E + F)
     books.ledger.pay_cash cash who taxable month income asked order pretax ⦃ p =>
       ∃ s, p.1 = .Ok s ∧ s.extra.val = 0 ∧
@@ -239,12 +237,12 @@ theorem pay_cash_slice (X : Fin N) (held : Fin N → Fin 2 → Sec)
     rw [← hlink]; exact List.Nodup.map Fin.val_injective specOrder.once
   have call : Household.CashOnly h spent.1 :=
     ((Household.receive_cashOnly h pays payouts).trans
-      (Household.payTax_cashOnly specOrder h.books.holdings.cash sources once net inc)).trans
+      (Household.payTax_cashOnly specOrder h.books.holdings.cash sources once X net inc)).trans
       (Household.spendFrom_cashOnly first.1 specOrder h.books.holdings.cash sources once (E + F) .ordered)
   have hlotsEq : spent.1.books.holdings.lots = h.books.holdings.lots := by rw [call.1]; rfl
   -- the specification's payment, as one spending
   obtain ⟨pcash, punpaid, psum⟩ := Household.pay_net specOrder sources once X hXo hsrc inc
-    h.books.holdings.cash income.val.toNat hrec net head (E + F)
+    h.books.holdings.cash income.val.toNat hrec net (E + F)
   set c1 := Function.update h.books.holdings.cash X (h.books.holdings.cash X + In') with hc1
   replace pcash : spent.1.books.holdings.cash = (Household.spendCash X (h.books.holdings.cash X) specOrder.accounts c1 (Tn + (E + F))).1 :=
     pcash

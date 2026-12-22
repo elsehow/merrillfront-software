@@ -81,10 +81,10 @@ def fromRrsp : Withdrawal Country Acct :=
 Ada's RRSP; in December sell 40; the essentials and every tax payment from
 checking. -/
 def plan : ℕ → Action Country Acct Fund (Person → Canada.GiftClaim Person)
-  | 0 => { date := Date.mk 2026 11 2, buys := [{ account := .brokerage, security := .index, shares := 100 * Share.unit }], funding := checkingOnly, withdrawals := [fromRrsp], elections := fun _ => {} }
-  | 1 => { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 40 * Share.unit⟩], funding := checkingOnly, elections := fun _ => {} }
-  | 2 => { date := Date.mk 2027 1 4, funding := checkingOnly, contributions := [⟨.checking, .rrsp, 5_000_00⟩], elections := fun _ => {} }
-  | t => { date := (november + t).first, funding := checkingOnly, elections := fun _ => {} }
+  | 0 => { date := Date.mk 2026 11 2, buys := [{ account := .brokerage, security := .index, shares := 100 * Share.unit }], refundTo := .checking, funding := checkingOnly, withdrawals := [fromRrsp], elections := fun _ => {} }
+  | 1 => { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 40 * Share.unit⟩], refundTo := .checking, funding := checkingOnly, elections := fun _ => {} }
+  | 2 => { date := Date.mk 2027 1 4, refundTo := .checking, funding := checkingOnly, contributions := [⟨.checking, .rrsp, 5_000_00⟩], elections := fun _ => {} }
+  | t => { date := (november + t).first, refundTo := .checking, funding := checkingOnly, elections := fun _ => {} }
 
 /-- The policy follows the plan. -/
 def follow : StepExamples.Plan := fun soFar => plan soFar.past.length
@@ -180,7 +180,7 @@ example :
     let quiet : Out :=
       { quote := fun _ _ => 100_00 * Share.unit, events := [], permissions := { transfer := fun _ _ => true } }
     let action : Action Country Acct Fund (Person → Canada.GiftClaim Person) :=
-      { date := Date.mk 2026 11 2, funding := checkingOnly, elections := fun _ => {} }
+      { date := Date.mk 2026 11 2, refundTo := .checking, funding := checkingOnly, elections := fun _ => {} }
     let fromTfsa : Withdrawal Country Acct := { plan := .tfsa, account := .brokerage, amount := 1_00 }
     let paidOut := step plans identical engine november (law _) (law _) start
       { action with withdrawals := [fromTfsa] } quiet
@@ -432,7 +432,7 @@ def april : Month := (Date.mk 2027 4 1).toMonth
 /-- April 2027 of `refunding checking brokerage`, paying from `order`, with nothing to spend. -/
 def refundingApril (order : FundingOrder Acct) (checking brokerage : ℕ) :=
   step plans identical engine april (law 2027) (law 2026) (refunding checking brokerage)
-    { date := Date.mk 2027 4 1, funding := order, elections := fun _ => {} }
+    { date := Date.mk 2027 4 1, refundTo := .checking, funding := order, elections := fun _ => {} }
     { quote := fun _ _ => 100_00 * Share.unit, events := [] }
 
 /-- Paying from checking alone, which holds $200: the $200 net is paid whole, and nothing is left
@@ -553,7 +553,7 @@ def june : Month := (Date.mk 2026 6 1).toMonth
 /-- The month, run on the step, with the US and Canadian tax engine; the household acts on payday. -/
 def saved :=
   step plans identical (Household.assess .us .canada (fun _ law => law .us) (fun _ law => law .canada) born fun _ => true)
-    june (law 2026) (law 2025) saver { date := Date.mk 2026 6 12, funding := ⟨[.checking], by decide⟩, elections := fun _ => {} }
+    june (law 2026) (law 2025) saver { date := Date.mk 2026 6 12, refundTo := .checking, funding := ⟨[.checking], by decide⟩, elections := fun _ => {} }
     { quote := fun _ _ => 100_00 * Share.unit, events := [],
       pays := [{ person := .ben, date := Date.mk 2026 6 12, account := .checking, amount := 160_000_00,
                  item := .wages true false, deferral := some ⟨.k401, 40_000_00⟩, withheld := [(.us, 6_000_00)] },
@@ -583,7 +583,7 @@ refuse it, with $2,000 make it. -/
 example :
     let short : Withdrawal Country Saving := { plan := .k401, account := .checking, amount := 10_000_00, withheld := [(.us, 1_000_00)] }
     let full : Withdrawal Country Saving := { plan := .k401, account := .checking, amount := 10_000_00, withheld := [(.us, 2_000_00)] }
-    let action : Action Country Saving Fund (Person → Canada.GiftClaim Person) := { date := Date.mk 2026 6 1, funding := ⟨[.checking], by decide⟩, withdrawals := [short, full], elections := fun _ => {} }
+    let action : Action Country Saving Fund (Person → Canada.GiftClaim Person) := { date := Date.mk 2026 6 1, refundTo := .checking, funding := ⟨[.checking], by decide⟩, withdrawals := [short, full], elections := fun _ => {} }
     saver.makes plans june action short = false ∧ saver.makes plans june action full = true := by
   decide
 

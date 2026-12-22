@@ -371,6 +371,8 @@ structure Action (Jurisdiction Account Security Election : Type) where
   buys : List (Buy Account Security) := []
   flexible : ℕ := 0
   funding : FundingOrder Account
+  /-- The account a net tax refund of the month is received in, as each pay names its own. -/
+  refundTo : Account
   contributions : List (Contribution Account) := []
   withdrawals : List (Withdrawal Jurisdiction Account) := []
   elections : Election
@@ -1300,44 +1302,43 @@ theorem withdraw_moved (price : Security → ℕ) (date : Date) : ∀ (ws : List
 
 /-- **Pay the month's tax `net`, first from the month's income** (`spendFrom`): if it is owed, it is
 withdrawn from the accounts `sources` above `floor`, then from the order, as spending is, and what is
-left unpaid is reported; if it is a refund, it is deposited in the order's first account (`depositIn`),
+left unpaid is reported; if it is a refund, it is deposited in the account `refundTo` (`depositIn`),
 and counts as that account's income if it is one of the `sources`. Never refused. Gives the household
 after, the history, what was paid and left unpaid of what was owed, and what was refunded. -/
 def payTax (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
-    (floor : Account → ℕ) (sources : List Account) (net : ℤ) :
+    (floor : Account → ℕ) (sources : List Account) (refundTo : Account) (net : ℤ) :
     Household Jurisdiction Person Account Security Wrapper Status Item Carry ×
       List (Books.Op Jurisdiction Person Account Security) × Spent × ℕ :=
   let spent := h.spendFrom order floor sources net.toNat
-  let refunded := spent.1.depositIn order (-net).toNat
+  let refunded := spent.1.depositIn ⟨[refundTo], List.nodup_singleton _⟩ (-net).toNat
   (refunded.1, spent.2.1 ++ refunded.2, ⟨net.toNat - spent.2.2, spent.2.2⟩, (refunded.2.map Books.Op.deposited).sum)
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 /-- **Paying tax moves only cash.** The history withdraws what was paid and deposits what was refunded,
 and changes no record, no share, no holding, the register, facts and heirs. What was paid and left
-unpaid add up to what was owed, and a refund is deposited whole if the order names an account. -/
+unpaid add up to what was owed, and a refund is deposited whole, in `refundTo`. -/
 theorem payTax_moved (order : FundingOrder Account) (floor : Account → ℕ) (sources : List Account)
-    (once : sources.Nodup) (net : ℤ) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) :
-    let paid := h.payTax order floor sources net
+    (once : sources.Nodup) (refundTo : Account) (net : ℤ)
+    (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) :
+    let paid := h.payTax order floor sources refundTo net
     Moved h paid.1 paid.2.1 paid.2.2.2 paid.2.2.1.paid ∧
       paid.1.books.records = h.books.records ∧ paid.1.books.holdings.lots = h.books.holdings.lots ∧
       paid.1.books.holdings.holding = h.books.holdings.holding ∧ paid.1.register = h.register ∧
       paid.1.facts = h.facts ∧ paid.1.heirs = h.heirs ∧ paid.2.2.1.due = net.toNat ∧
-      (order.accounts ≠ [] → paid.2.2.2 = (-net).toNat) ∧
-      ∀ account ∉ order.accounts, paid.1.books.holdings.cash account = h.books.holdings.cash account := by
+      paid.2.2.2 = (-net).toNat ∧
+      ∀ account ∉ order.accounts, account ≠ refundTo →
+        paid.1.books.holdings.cash account = h.books.holdings.cash account := by
   obtain ⟨moved₁, unpaid, facts₁, heirs₁, holding₁⟩ := h.spendFrom_moved order floor sources once net.toNat
   obtain ⟨records₁, lots₁, register₁, kept₁⟩ := h.spendFrom_books order floor sources once net.toNat
   obtain ⟨moved₂, records₂, lots₂, holding₂, register₂, facts₂, heirs₂⟩ :=
-    (h.spendFrom order floor sources net.toNat).1.depositIn_moved order (-net).toNat
-  have deposited : ∀ account ∉ order.accounts,
-      ((h.spendFrom order floor sources net.toNat).1.depositIn order (-net).toNat).1.books.holdings.cash account =
+    (h.spendFrom order floor sources net.toNat).1.depositIn_moved ⟨[refundTo], List.nodup_singleton _⟩ (-net).toNat
+  have deposited : ∀ account, account ≠ refundTo →
+      ((h.spendFrom order floor sources net.toNat).1.depositIn ⟨[refundTo], List.nodup_singleton _⟩
+        (-net).toNat).1.books.holdings.cash account =
         (h.spendFrom order floor sources net.toNat).1.books.holdings.cash account := by
-    intro account out
-    cases first : order.accounts.head? with
-    | none => simp [Household.depositIn, first, Books.run]
-    | some other =>
-      have : account ≠ other := fun same => out (same ▸ List.mem_of_mem_head? first)
-      simp [Household.depositIn, first, Books.run, Books.step, Books.deposit, Holdings.deposit, this]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun named => ?_, fun account out => ?_⟩
+    intro account ne
+    simp [Household.depositIn, Books.run, Books.step, Books.deposit, Holdings.deposit, ne]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun account out ne => ?_⟩
   · refine (moved₁.trans moved₂).congr ?_ ?_ <;> simp only [payTax] <;> omega
   · simp only [payTax]; rw [records₂, records₁]
   · simp only [payTax]; rw [lots₂, lots₁]
@@ -1346,10 +1347,9 @@ theorem payTax_moved (order : FundingOrder Account) (floor : Account → ℕ) (s
   · simp only [payTax]; rw [facts₂, facts₁]
   · simp only [payTax]; rw [heirs₂, heirs₁]
   · simp only [payTax, Spent.due]; omega
-  · obtain ⟨first, others, is⟩ := List.exists_cons_of_ne_nil named
-    simp [payTax, Household.depositIn, is, Books.Op.deposited]
+  · simp [payTax, Household.depositIn, Books.Op.deposited]
   · simp only [payTax]
-    rw [deposited account out, kept₁ account out]
+    rw [deposited account ne, kept₁ account out]
 
 omit [FinEnum Person] [FinEnum Account] in
 /-- Settling moves the books by its matches, which bring nothing in. Facts,

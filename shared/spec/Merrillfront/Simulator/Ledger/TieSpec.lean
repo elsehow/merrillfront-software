@@ -3,11 +3,10 @@ module
 public import Merrillfront.Simulator.Ledger.Corr
 
 /-!
-# The specification's payment when the income covers it
+# Funding from one account above its floor
 
-When the income deposited in the taxable account covers the tax and the spending, the specification
-pays all of it out of that income: nothing is drawn from the order, and the taxable account's cash
-falls by what was paid.
+What the specification's funding from above a floor does when only one account holds anything above
+it, a withdrawal the account can meet, and a deposit of nothing: the parts the payment's tie reads.
 -/
 
 @[expose] public section
@@ -66,32 +65,6 @@ theorem run_withdraw_cash (b : Books Jurisdiction Person Account Security Wrappe
 variable [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account]
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- **Spending the income covers leaves only the taxable account's cash changed.** When only `X` holds
-anything above the floor, and it holds `due` or more, spending `due` withdraws it all from `X`'s
-income and leaves nothing unpaid. -/
-theorem spendFrom_covered (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (order : FundingOrder Account) (floor : Account → ℕ) (sources : List Account) (once : sources.Nodup)
-    (X : Account) (hXo : X ∈ order.accounts) (hXs : X ∈ sources)
-    (zero : ∀ j, j ≠ X → h.books.holdings.cash j - floor j = 0) (due : ℕ)
-    (covers : due ≤ h.books.holdings.cash X - floor X) :
-    let s := h.spendFrom order floor sources due
-    s.2.2 = 0 ∧ s.1.books.holdings.cash = Function.update h.books.holdings.cash X (h.books.holdings.cash X - due) := by
-  intro s
-  have mem : X ∈ sources.filter fun account => decide (account ∈ order.accounts) := by simp [hXs, hXo]
-  have hdraw := fundAbove_single h.books floor X _ mem (once.filter _) (fun j hj ne => zero j ne) due
-  have hmin : min due (h.books.holdings.cash X - floor X) = due := Nat.min_eq_left covers
-  have spend0 : ∀ g : Household Jurisdiction Person Account Security Wrapper Status Item Carry,
-      g.spend order 0 .ordered = (g, [], 0) := fun g => by
-    simp [Household.spend, Books.fundBy, Books.fund_zero, Books.run]
-  by_cases none : due = 0
-  · subst none
-    simp [s, Household.spendFrom, hdraw, Books.run, spend0]
-  · obtain ⟨after, ran, kept⟩ := run_withdraw_cash h.books X due (by omega)
-    simp only [s, Household.spendFrom, hdraw, hmin, none, ↓reduceIte, ran, Option.map_some, Option.getD_some, Nat.sub_self,
-      spend0]
-    exact ⟨trivial, kept⟩
-
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 /-- A deposit of nothing changes no cash. -/
 theorem depositIn_zero_cash (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (order : FundingOrder Account) : (h.depositIn order 0).1.books.holdings.cash = h.books.holdings.cash := by
@@ -99,22 +72,5 @@ theorem depositIn_zero_cash (h : Household Jurisdiction Person Account Security 
   | none => simp [Household.depositIn, first, Books.run]
   | some other =>
     simp [Household.depositIn, first, Books.run, Books.step, Books.deposit, Holdings.deposit]
-
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- **Paying a tax owed that the income covers leaves only the taxable account's cash changed**, by what
-was paid, and leaves nothing unpaid. -/
-theorem payTax_covered (order : FundingOrder Account) (floor : Account → ℕ) (sources : List Account)
-    (once : sources.Nodup) (X : Account) (hXo : X ∈ order.accounts) (hXs : X ∈ sources)
-    (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (net : ℤ) (nonneg : 0 ≤ net)
-    (zero : ∀ j, j ≠ X → h.books.holdings.cash j - floor j = 0)
-    (covers : net.toNat ≤ h.books.holdings.cash X - floor X) :
-    let paid := h.payTax order floor sources net
-    paid.1.books.holdings.cash = Function.update h.books.holdings.cash X (h.books.holdings.cash X - net.toNat) ∧
-      paid.2.2.1.unpaid = 0 := by
-  have hneg : (-net).toNat = 0 := by omega
-  obtain ⟨unpaid, cash⟩ := spendFrom_covered h order floor sources once X hXo hXs zero net.toNat covers
-  refine ⟨?_, unpaid⟩
-  simp only [Household.payTax]
-  rw [hneg, depositIn_zero_cash, cash]
 
 end Merrillfront.Household
