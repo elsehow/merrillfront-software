@@ -213,6 +213,23 @@ is 2026's (`Canada.rates2027`). A run assumes every later year's law from its
 opening's, indexed at the run's price level; the pause is not yet a rule of
 that assumption.
 
+**Open: the RRSP room a year carries out.** The room carried out of a year
+adds 18% of its earned income up to that year's own RRSP dollar limit
+(`Returns.of`, `Canada.newRoom ca.rates.rrspLimit`), where s. 146(1), "RRSP
+deduction limit", reads the next year's dollar limit, which is the year's
+money purchase limit (s. 146(1), "RRSP dollar limit", (a)). Unfixed, because
+2027's money purchase limit is not on hand. For a 2026 return the room
+carried into 2027 is capped at $33,810 instead of $35,390: it is short for
+earned income over $187,833, by up to $1,580 from $196,611. No tax of the
+year moves, and the simulator does not report the room.
+
+**Open: the simulator does not follow BC's pause.** Its simulated years
+index BC's amounts by the run's price level throughout, where BC ITA s.
+4.52(4.25) leaves them unadjusted for 2027 to 2030. The fix is designed and
+deferred: a dated `bcFrozenThrough` (2030) beside `US.seniorThrough`, and a
+separate BC level in the indexing assumption (`TodaysLawIndexed`), one for
+the federal amounts and one for BC's.
+
 **The tax year of a date.** `TaxYear.lean` gives a date its tax year, its
 calendar year (`Date.taxYear`), and a month its own (`Month.taxYear`). A
 trade's date is its trade date, not the date it settles. Both are pinned by

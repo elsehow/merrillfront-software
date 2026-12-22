@@ -80,7 +80,7 @@ amount = 6/11 of the gross-up) are unchanged for 2026.
 """
 
 [ca.annual_assessment]
-source = "CRA 2024 to 2027 indexation table, modified 2026-11-26; CRA T4040 Chart 3, line 32; BC personal income tax credits for 2026"
+source = "CRA 2024 to 2027 indexation table, modified 2026-11-26; CRA T4040 Chart 3, line 31; BC personal income tax credits for 2026"
 source_url = "https://www.canada.ca/en/revenue-agency/services/tax/individuals/frequently-asked-questions-individuals/adjustment-personal-income-tax-benefit-amounts.html"
 rrsp_source_url = "https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/t4040/rrsps-other-registered-plans-retirement.html"
 bc_source_url = "https://www2.gov.bc.ca/gov/content/taxes/income-taxes/personal/credits/basic"

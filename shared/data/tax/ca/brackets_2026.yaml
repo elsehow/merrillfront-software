@@ -57,7 +57,7 @@ pension_amount: 2000
 employment_amount: 1501
 oas_recovery_threshold: 95323
 
-# CRA T4040 Chart 3, line 32; ITA §§ 127.51, 156.1(1).
+# CRA T4040 Chart 3, line 31; ITA §§ 127.51, 156.1(1).
 rrsp_dollar_limit: 33810
 minimum_tax_exemption: *fourth_bracket
 instalment_threshold: 3000

@@ -241,7 +241,7 @@ threshold", (b); `Canada/Paying.lean`), fixed by the Act and not indexed (s.
 117.1(2) does not name it). Each is in the treatment's unit of account. Which
 year they are, and whether enacted, is the treatment's that carries them. -/
 structure Rates where
-  /-- The RRSP dollar limit for the year (T4040, Chart 3, line 32). -/
+  /-- The RRSP dollar limit for the year (T4040, Chart 3, line 31). -/
   rrspLimit : ℕ
   federal : Part
   province : Part

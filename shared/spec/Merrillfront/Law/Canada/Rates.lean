@@ -42,7 +42,7 @@ def pct (n : ℕ) (atMost : n ≤ 10000 := by decide) : Rate := ⟨n * 100, by o
 /-! The federal basic personal amount phases out from the 29% threshold to
  the 33% threshold (ITA s. 118(1.1)). The minimum tax exemption starts at the
  29% threshold (s. 127.51). The RRSP dollar limit is from T4040, Chart 3, line
- 32. The instalment threshold is fixed by s. 156.1(1)(b). -/
+ 31. The instalment threshold is fixed by s. 156.1(1)(b). -/
 
 -- Begin figures from data/tax/{ca,bc}/brackets_2026.yaml
 def federal29From : ℕ := 18144000
