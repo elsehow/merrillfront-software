@@ -197,5 +197,6 @@ public import Merrillfront.Simulator.Ledger.TieExecute
 public import Merrillfront.Simulator.Ledger.TieShelter
 public import Merrillfront.Simulator.Ledger.TieShelterAll
 public import Merrillfront.Simulator.Ledger.TieOrder
+public import Merrillfront.Simulator.Ledger.TieDrawMonth
 public import Merrillfront.Simulator.Ledger.TieDeathMonth
 public import Merrillfront.Simulator.Ledger.TieOpen
