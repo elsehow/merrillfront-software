@@ -50,9 +50,8 @@ owes nothing at the end for the year before it opened). Its life events are none
 (`Passes`); a month with another life event, or two, is not yet told, so `month`, `last` and `Tied` say
 nothing of it.
 
-What `month` and `last` take of the ledger once for the run: the shell takes only an order carried out
-(`judgedX`) and withdrawals made (`judged`), and the lots keep their contract for a listed order (`hj`,
-which `Lots.inheritingListedJournal` gives for the real lots).
+What `month` and `last` take of the ledger once for the run: the lots keep their contract for a listed
+order (`hj`, which `Lots.inheritingListedJournal` gives for the real lots).
 -/
 
 @[expose] public section
@@ -561,8 +560,6 @@ withholding what it withheld toward each country, its register clear and its rec
 month's tax year; the register `step` settles (`TieDied.received`) is clear; and the month's countries and
 paying are as `SettleIn` tells them. -/
 theorem settles
-    (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh → ∃ ex, r = core.result.Result.Ok ex)
-    (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh → ∃ x, r = core.result.Result.Ok (some x))
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Z) Rl pool))
     (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry)
@@ -614,7 +611,7 @@ theorem settles
     refine ⟨[], fun a _ hin => ?_⟩
     obtain ⟨_, s4, _, ow', hs, cA4, dc', rw', clear', -⟩ := drawing_month I Lots.inheritingBI AI C s s3 x.m x.lv
       x.target x.sp x.market person x.month.taxYear R plans identical assess x.month x.law x.before h a x.noEvents
-      oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa judged corr dc clear horder ho traded hin
+      oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa corr dc clear horder ho traded hin
     have clearR : TieBasket.Clear identical (TieDied.received plans identical assess x.month x.law x.before h a x.o).register := by
       rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o hin.no_contributions,
         basket_nothing h x.law identical x.month x.o.quote x.o.permissions plans a x.o.counted hin.no_sells hin.no_buys
@@ -627,7 +624,7 @@ theorem settles
       shelters =>
     obtain ⟨sells, H⟩ := trading_month hj Lots.inheritingBI AI C s s3 x.m x.lv x.target x.sp x.market person
       x.month.taxYear R plans identical assess x.month x.law x.before h x.noEvents oa ord planOf ownerOf countryOf u0 c0
-      u1 c1 f0 f1 fx pa judgedX judged corr dc clear horder ho htax traded date day charges shelters
+      u1 c1 f0 f1 fx pa corr dc clear horder ho htax traded date day charges shelters
     refine ⟨sells, fun a hs hin => ?_⟩
     obtain ⟨hch, hdate, hin⟩ := hin
     obtain ⟨_, s4, _, ow', hset, cA4, dc', rw', clear', -, -, -, -, clearB⟩ := H a hs hch hdate hin
@@ -704,8 +701,6 @@ of them told as the kind of month asks (`Case.For`), the ledger's month runs (`R
 stands for the household `step` gives, whose register is clear, at the start of the next month (`Inv`
 again). -/
 theorem month
-    (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh → ∃ ex, r = core.result.Result.Ok ex)
-    (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh → ∃ x, r = core.result.Result.Ok (some x))
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Z) Rl pool))
     (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry)
@@ -716,7 +711,7 @@ theorem month
       ∃ s', Ran I Rl pool AI C s x s' ∧
         Inv Rl pool person R identical (x.month + 1) s'
           (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 := by
-  obtain ⟨sells, H⟩ := settles I Rl pool AI C person R plans identical assess judgedX judged hj s h x inv c
+  obtain ⟨sells, H⟩ := settles I Rl pool AI C person R plans identical assess hj s h x inv c
   refine ⟨sells, fun a hs hin => ?_⟩
   obtain ⟨s3, s4, r, ow', ht, hset, cA4, dc', rw', clear', dt, clearR, -, -, -⟩ := H a hs hin.1
   obtain ⟨s5, hp, cin, cA5, dc5, rw5, clear5, dt5⟩ := passes I Rl pool AI C person R plans identical assess s4 x h
@@ -745,8 +740,6 @@ month runs (`RanLast`) to a state whose bill is what the household `step` gives 
 balances (`CashCorr`, with them as the dues), the rest of its cash and its lots standing for that
 household's. -/
 theorem last
-    (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh → ∃ ex, r = core.result.Result.Ok ex)
-    (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh → ∃ x, r = core.result.Result.Ok (some x))
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Z) Rl pool))
     (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry)
@@ -763,7 +756,7 @@ theorem last
             (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 price el).balances ∧
         (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).Rep s'.lots
           (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.books := by
-  obtain ⟨sells, H⟩ := settles I Rl pool AI C person R plans identical assess judgedX judged hj s h x inv c
+  obtain ⟨sells, H⟩ := settles I Rl pool AI C person R plans identical assess hj s h x inv c
   refine ⟨sells, fun a hs hin => ?_⟩
   obtain ⟨s3, s4, r, ow', ht, hset, cA4, dc', rw', clear', dt, clearR, bij, hY, pays⟩ := H a hs hin.1
   obtain ⟨s5, hp, lin, cA5, dc5, rw5, -, -⟩ := passes I Rl pool AI C person R plans identical assess s4 x h
@@ -813,8 +806,6 @@ invariant, and the last month's is the ending's (`last`). `Tied` speaks only of 
 `Case.ForLast` can hold in: today, those whose life events are none or one death (the module's note), so
 this is not yet every run. -/
 theorem tied
-    (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh → ∃ ex, r = core.result.Result.Ok ex)
-    (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh → ∃ x, r = core.result.Result.Ok (some x))
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Z) Rl pool)) :
     ∀ (n : ℕ) (now : Month) (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
       (h : Household J P (Fin N) Sec W Status Item Carry),
@@ -824,15 +815,15 @@ theorem tied
     unfold Tied
     refine ⟨inv, fun x c price el hm => ?_⟩
     subst hm
-    exact last I Rl pool AI C person R plans identical assess judgedX judged hj s h x inv c price el
+    exact last I Rl pool AI C person R plans identical assess hj s h x inv c price el
   | n + 1, now, s, h, inv => by
     unfold Tied
     refine ⟨inv, fun x c hm => ?_⟩
     subst hm
-    obtain ⟨sells, H⟩ := month I Rl pool AI C person R plans identical assess judgedX judged hj s h x inv c
+    obtain ⟨sells, H⟩ := month I Rl pool AI C person R plans identical assess hj s h x inv c
     refine ⟨sells, fun a hs hin => ?_⟩
     obtain ⟨s', ran, inv'⟩ := H a hs hin
-    exact ⟨s', ran, tied judgedX judged hj n _ s' _ inv'⟩
+    exact ⟨s', ran, tied hj n _ s' _ inv'⟩
 
 end Month
 
@@ -846,8 +837,6 @@ theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum 
     (C : Conv (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S Level Spending Market Paid Receipt E A)
     (person : Fin 2 → P) (R : Readings J P (Fin N) Item) (plans : Plans J W)
     (identical : J → Sec → Sec → Bool) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
-    (judgedX : ∀ s s1 r sh, C.executed s s1 r = core.result.Result.Ok sh → ∃ ex, r = core.result.Result.Ok ex)
-    (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh → ∃ x, r = core.result.Result.Ok (some x))
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool))
     (s : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry) (lots0 : Lots.Inheriting)
@@ -859,7 +848,7 @@ theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum 
   obtain ⟨corr, cov⟩ := TieOpen.opening_corrAll Rl pool now.taxYear s h lots0 units os title opening lin person R
   have dc := TieDues.opening R.country tax
   rw [← opening.no_owing] at dc
-  exact tied I Rl pool AI C person R plans identical assess judgedX judged hj n now s h
+  exact tied I Rl pool AI C person R plans identical assess hj n now s h
     ⟨corr, dc, cov.clear identical, tax.dated⟩
 
 end Merrillfront.Simulator.Ledger.TieAny

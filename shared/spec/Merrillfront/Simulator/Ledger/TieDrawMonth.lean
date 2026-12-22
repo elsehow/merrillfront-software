@@ -520,13 +520,12 @@ theorem DrawIn.same {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : TaxY
 `h`, the ledger's withdrawals `ds` in turn (`drawAll`), when they all go through, leave a state that
 stands for the household after the specification's withdrawals `ws`, one `drawOf` for each, of what
 the ledger withheld (`heldV`), with their
-payments and withholding kept, with the same dues. Each is told as `DrawIn` says; the shell takes a
-withdrawal only when the ledger made it (`judged`: the simulator's `withdraw` is an error otherwise). -/
+payments and withholding kept, with the same dues. Each is told as `DrawIn` says; a withdrawal goes
+through only when the ledger made it (`drawAll`). -/
 theorem draw_month [FinEnum J] [FinEnum P] [FinEnum (Fin N)] {Level Spending Market Paid Receipt E A : Type}
     (C : Conv M S Level Spending Market Paid Receipt E A) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (dues : List (TaxDue J)) (ow : books.ledger.Owing)
-    (date : Date) (price : Sec → ℕ) (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
-    (judged : ∀ s1 d r sh, C.drawn s1 d r = core.result.Result.Ok sh → ∃ x, r = core.result.Result.Ok (some x)) :
+    (date : Date) (price : Sec → ℕ) (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J) :
     ∀ (ds : List DrawArgs) (h : Household J P (Fin N) Sec W Status Item Carry) (s s' : MState M S),
       CorrAll M person year R s h dues ow →
       (∀ d ∈ ds, DrawPre s.g.cash.accounts.val.length d) →
@@ -546,25 +545,19 @@ theorem draw_month [FinEnum J] [FinEnum P] [FinEnum (Fin N)] {Level Spending Mar
   | d :: ds, h, s, s', corr, pre, ins, run => by
     simp only [drawAll] at run
     obtain ⟨⟨r1, s1⟩, hw, run⟩ := bind_returned run
-    have rest : ∀ r1', (match C.drawn s1 d r1' with
-        | core.result.Result.Err e => Result.ok (core.result.Result.Err e, s1)
-        | core.result.Result.Ok sh => drawAll C { s1 with shell := sh } ds) =
-          Result.ok (core.result.Result.Ok (), s') →
-        ∃ sh, C.drawn s1 d r1' = core.result.Result.Ok sh ∧
-          drawAll C { s1 with shell := sh } ds = Result.ok (core.result.Result.Ok (), s') := by
-      intro r1' h
-      cases hd : C.drawn s1 d r1' with
-      | Err e => rw [hd] at h; simp at h
-      | Ok sh => rw [hd] at h; exact ⟨sh, rfl, h⟩
-    have got : ∃ sh, C.drawn s1 d r1 = core.result.Result.Ok sh ∧
+    have got : ∃ x sh, r1 = core.result.Result.Ok (some x) ∧
         drawAll C { s1 with shell := sh } ds = Result.ok (core.result.Result.Ok (), s') := by
-      rcases r1 with _ | f
-      · exact rest _ run
-      · cases f with
-        | Unfit => simp at run
-        | Refused f => exact rest _ run
-    obtain ⟨sh, hd, hrest⟩ := got
-    obtain ⟨x, rfl⟩ := judged _ _ _ _ hd
+      rcases r1 with (_ | x) | f
+      · simp at run
+      · replace run : (match C.drawn s1 d x with
+            | core.result.Result.Err e => Result.ok (core.result.Result.Err e, s1)
+            | core.result.Result.Ok sh => drawAll C { s1 with shell := sh } ds) =
+              Result.ok (core.result.Result.Ok (), s') := run
+        cases hd : C.drawn s1 d x with
+        | Err e => rw [hd] at run; simp at run
+        | Ok sh => rw [hd] at run; exact ⟨x, sh, rfl, run⟩
+      · cases f <;> simp at run
+    obtain ⟨x, sh, rfl, hrest⟩ := got
     have p0 := pre d List.mem_cons_self
     have i0 := ins d List.mem_cons_self
     obtain ⟨le, c1⟩ := draw_one person year R plans h dues s s1 d (planOf d) (ownerOf d) (countryOf d)
@@ -579,7 +572,7 @@ theorem draw_month [FinEnum J] [FinEnum P] [FinEnum (Fin N)] {Level Spending Mar
       simp only [kept, one]; rfl
     have ho : (kept h price date [w]).books.holdings.holding = h.books.holdings.holding := by
       simp only [kept, one]; rfl
-    obtain ⟨ws, f2, c2⟩ := draw_month C person year R plans dues ow date price planOf ownerOf countryOf judged
+    obtain ⟨ws, f2, c2⟩ := draw_month C person year R plans dues ow date price planOf ownerOf countryOf
       ds (kept h price date [w]) { s1 with shell := sh } s' c1
       (fun d' m => by have := pre d' (List.mem_cons_of_mem _ m); rw [← hlen] at this; exact this)
       (fun d' m => (ins d' (List.mem_cons_of_mem _ m)).same wr ho) hrest

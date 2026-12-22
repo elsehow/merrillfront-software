@@ -48,23 +48,17 @@ theorem drawAll_returns {M : Spec J P Sec W N L} (C : Conv M S Level Spending Ma
   | [], s, _, _ => Or.inl ⟨_, s, rfl, mjournal_unchanged ⟨rfl, rfl⟩⟩
   | d :: ds, s, hpre, hlN => by
     obtain ⟨r, s1, hw, ap, hlen, -⟩ := withdrawPhase_returns s d (hpre d List.mem_cons_self) hlN
-    have next : ∀ r', r' ≠ core.result.Result.Err books.ledger.Failure.Unfit →
-        withdrawPhase s d = Result.ok (r', s1) →
+    have next : ∀ x : U64, withdrawPhase s d = Result.ok (core.result.Result.Ok (some x), s1) →
         (∃ r s', drawAll C s (d :: ds) = Result.ok (r, s') ∧ (mjournal (M := M) (S := S)).appends s s') ∨
         (drawAll C s (d :: ds) = Result.fail Error.panic ∧ ∃ d' ∈ d :: ds, ∃ s1 s2 : MState M S,
           withdrawPhase s1 d' = Result.ok (core.result.Result.Err books.ledger.Failure.Unfit, s2)) := by
-      intro r' hne hw'
-      have hd : drawAll C s (d :: ds) = (match C.drawn s1 d r' with
+      intro x hw'
+      have hd : drawAll C s (d :: ds) = (match C.drawn s1 d x with
           | core.result.Result.Err e => Result.ok (core.result.Result.Err e, s1)
           | core.result.Result.Ok sh => drawAll C { s1 with shell := sh } ds) := by
-        simp only [drawAll, hw', bind_ok]
-        rcases r' with _ | f
-        · rfl
-        · cases f with
-          | Unfit => exact absurd rfl hne
-          | Refused f => rfl
+        simp only [drawAll, hw', bind_ok]; rfl
       rw [hd]
-      cases hdr : C.drawn s1 d r' with
+      cases hdr : C.drawn s1 d x with
       | Err e => exact Or.inl ⟨_, s1, rfl, ap⟩
       | Ok sh =>
         have hpre' : ∀ d' ∈ ds, DrawPre ({ s1 with shell := sh } : MState M S).g.cash.accounts.val.length d' :=
@@ -75,10 +69,11 @@ theorem drawAll_returns {M : Spec J P Sec W N L} (C : Conv M S Level Spending Ma
           with ⟨r2, s2, h2, ap2⟩ | ⟨hf, d', hd', t1, t2, hu⟩
         · exact Or.inl ⟨r2, s2, h2, mjournal.appends_trans ap ap2⟩
         · exact Or.inr ⟨hf, d', List.mem_cons_of_mem _ hd', t1, t2, hu⟩
-    rcases r with _ | f
-    · exact next _ (by simp) hw
+    rcases r with (_ | x) | f
+    · exact Or.inl ⟨_, s1, by simp only [drawAll, hw, bind_ok]; rfl, ap⟩
+    · exact next x hw
     · cases f with
-      | Refused f => exact next _ (by simp) hw
+      | Refused f => exact Or.inl ⟨_, s1, by simp only [drawAll, hw, bind_ok]; rfl, ap⟩
       | Unfit =>
         refine Or.inr ⟨?_, d, List.mem_cons_self, s, s1, hw⟩
         simp [drawAll, hw]
@@ -96,7 +91,10 @@ theorem orderPhase_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ} {
   rcases ho : a.order with _ | o
   · exact drawAll_returns C a.draws s hdraws hlN
   · obtain ⟨r, s1, hx, ap, hlen⟩ := executePhase_returns hj s a.taxable a.month a.quote o htax ha hlN
-    cases he : C.executed s s1 r with
+    rcases r with ex | f
+    swap
+    · exact Or.inl ⟨_, s1, by simp only [hx, bind_ok]; rfl, ap⟩
+    cases he : C.executed s s1 ex with
     | Err e => exact Or.inl ⟨core.result.Result.Err e, s1, by simp only [hx, bind_ok, he], ap⟩
     | Ok sh =>
       simp only [hx, bind_ok, he]

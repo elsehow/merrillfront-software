@@ -312,10 +312,10 @@ noncomputable def deathPhase (BI : books.ledger.Bequest L) (s : MState M S) (a :
 decisions that skip or refuse a core call (`Result` is a panic), the float totals it keeps. -/
 structure Conv (M : Spec J P Sec W N L) (S : Type) (Level Spending Market Paid Receipt E A : Type) where
   order : MState M S → Usize → Level → Level → Spending → Option OrderArgs
-  executed : MState M S → MState M S →
-    core.result.Result books.ledger.Executed books.postings.Fault → core.result.Result S E
-  drawn : MState M S → DrawArgs → core.result.Result (Option U64) books.ledger.Failure →
-    core.result.Result S E
+  executed : MState M S → MState M S → books.ledger.Executed → core.result.Result S E
+  unexecuted : books.postings.Fault → E
+  drawn : MState M S → DrawArgs → U64 → core.result.Result S E
+  undrawn : MState M S → DrawArgs → Option books.postings.Fault → E
   afterOrder : MState M S → S
   refuse : books.postings.Fault → E
   wages : MState M S → Usize → Level → Spending →
@@ -344,9 +344,10 @@ structure Conv (M : Spec J P Sec W N L) (S : Type) (Level Spending Market Paid R
 
 variable {Level Spending Market Paid Receipt E A : Type}
 
-/-- The order's withdrawals in turn, each judged by the shell (`C.drawn`: the rule's cents, or an
-error that ends the month); a withdrawal that does not fit the year's figures (`Unfit`) is a panic,
-as in the shell. -/
+/-- The order's withdrawals in turn. A withdrawal the ledger makes is judged by the shell (`C.drawn`:
+the rule's cents, or an error that ends the month); one it refuses, or does not make because the
+account holds less, is an error that ends the month (`C.undrawn`), and one that does not fit the
+year's figures (`Unfit`) is a panic, as in the shell. -/
 noncomputable def drawAll (C : Conv M S Level Spending Market Paid Receipt E A) :
     MState M S → List DrawArgs → Result (core.result.Result Unit E × MState M S)
   | s, [] => Result.ok (core.result.Result.Ok (), s)
@@ -354,13 +355,17 @@ noncomputable def drawAll (C : Conv M S Level Spending Market Paid Receipt E A) 
     let out ← withdrawPhase s d
     match out.1 with
     | core.result.Result.Err books.ledger.Failure.Unfit => Result.fail Error.panic
-    | _ =>
-      match C.drawn out.2 d out.1 with
+    | core.result.Result.Err (books.ledger.Failure.Refused f) =>
+      Result.ok (core.result.Result.Err (C.undrawn out.2 d (some f)), out.2)
+    | core.result.Result.Ok none => Result.ok (core.result.Result.Err (C.undrawn out.2 d none), out.2)
+    | core.result.Result.Ok (some x) =>
+      match C.drawn out.2 d x with
       | core.result.Result.Err e => Result.ok (core.result.Result.Err e, out.2)
       | core.result.Result.Ok sh => drawAll C { out.2 with shell := sh } ds
 
-/-- The month's order carried out: `execute` when it trades something, judged by the shell
-(`C.executed`: the rule's cents, or an error that ends the month), then the withdrawals. -/
+/-- The month's order carried out: `execute` when it trades something, then the withdrawals. An
+execution is judged by the shell (`C.executed`: the rule's cents, or an error that ends the month); one
+the ledger refuses is an error that ends the month (`C.unexecuted`), as in the shell. -/
 noncomputable def orderPhase (I : books.postings.Lots L)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (a : OrderArgs) :
     Result (core.result.Result Unit E × MState M S) :=
@@ -368,9 +373,12 @@ noncomputable def orderPhase (I : books.postings.Lots L)
   | none => drawAll C s a.draws
   | some o => do
     let out ← executePhase I s a.taxable a.month a.quote o
-    match C.executed s out.2 out.1 with
-    | core.result.Result.Err e => Result.ok (core.result.Result.Err e, out.2)
-    | core.result.Result.Ok sh => drawAll C { out.2 with shell := sh } a.draws
+    match out.1 with
+    | core.result.Result.Err f => Result.ok (core.result.Result.Err (C.unexecuted f), out.2)
+    | core.result.Result.Ok ex =>
+      match C.executed s out.2 ex with
+      | core.result.Result.Err e => Result.ok (core.result.Result.Err e, out.2)
+      | core.result.Result.Ok sh => drawAll C { out.2 with shell := sh } a.draws
 
 /-- After the year's close, on the last month of the horizon, every closed year's balance not yet
 demanded comes due (`settle_up`); a balance that does not fit the bill is a panic, as in the
@@ -535,26 +543,26 @@ theorem drawAll_appends (C : Conv M S Level Spending Market Paid Receipt E A) :
     simp only [drawAll] at h
     obtain ⟨⟨r1, s1⟩, hw, h⟩ := bind_returned h
     have a1 := withdrawPhase_appends hw
-    have rest : ∀ r1', (match C.drawn s1 d r1' with
-        | core.result.Result.Err e => Result.ok (core.result.Result.Err e, s1)
-        | core.result.Result.Ok sh => drawAll C { s1 with shell := sh } ds) = Result.ok (r, s') →
+    have stop : ∀ e : E, Result.ok (core.result.Result.Err e, s1) = Result.ok (r, s') →
         mjournal.appends s s' := by
-      intro r1' h
-      cases hd : C.drawn s1 d r1' with
-      | Err e =>
-        rw [hd] at h
-        have := (Prod.mk.inj (Result.ok_injective h)).2
-        subst this
-        exact a1
+      intro e h
+      have := (Prod.mk.inj (Result.ok_injective h)).2
+      subst this
+      exact a1
+    rcases r1 with (_ | x) | f
+    · exact stop _ h
+    · replace h : (match C.drawn s1 d x with
+          | core.result.Result.Err e => Result.ok (core.result.Result.Err e, s1)
+          | core.result.Result.Ok sh => drawAll C { s1 with shell := sh } ds) = Result.ok (r, s') := h
+      cases hd : C.drawn s1 d x with
+      | Err e => rw [hd] at h; exact stop _ h
       | Ok sh =>
         rw [hd] at h
         exact mjournal.appends_trans a1
           (mjournal.appends_trans (shell_appends s1 sh) (drawAll_appends C ds _ _ _ h))
-    rcases r1 with _ | f
-    · exact rest _ h
     · cases f with
       | Unfit => simp at h
-      | Refused f => exact rest _ h
+      | Refused f => exact stop _ h
 
 /-- Every return of the month's order appends to the journal. -/
 theorem orderPhase_appends (I : books.postings.Lots L) (C : Conv M S Level Spending Market Paid Receipt E A)
@@ -567,19 +575,23 @@ theorem orderPhase_appends (I : books.postings.Lots L) (C : Conv M S Level Spend
   · rw [ho] at h
     obtain ⟨⟨r1, s1⟩, hx, h⟩ := bind_returned h
     have a1 := executePhase_appends hx
-    replace h : (match C.executed s s1 r1 with
-        | core.result.Result.Err e => Result.ok (core.result.Result.Err e, s1)
-        | core.result.Result.Ok sh => drawAll C { s1 with shell := sh } a.draws) = Result.ok (r, s') := h
-    cases he : C.executed s s1 r1 with
-    | Err e =>
-      simp only [he] at h
-      have := (Prod.mk.inj (Result.ok_injective h)).2
+    rcases r1 with ex | f
+    · replace h : (match C.executed s s1 ex with
+          | core.result.Result.Err e => Result.ok (core.result.Result.Err e, s1)
+          | core.result.Result.Ok sh => drawAll C { s1 with shell := sh } a.draws) = Result.ok (r, s') := h
+      cases he : C.executed s s1 ex with
+      | Err e =>
+        simp only [he] at h
+        have := (Prod.mk.inj (Result.ok_injective h)).2
+        subst this
+        exact a1
+      | Ok sh =>
+        simp only [he] at h
+        exact mjournal.appends_trans a1
+          (mjournal.appends_trans (shell_appends s1 sh) (drawAll_appends C _ _ _ _ h))
+    · have := (Prod.mk.inj (Result.ok_injective h)).2
       subst this
       exact a1
-    | Ok sh =>
-      simp only [he] at h
-      exact mjournal.appends_trans a1
-        (mjournal.appends_trans (shell_appends s1 sh) (drawAll_appends C _ _ _ _ h))
 
 /-- The model book keeps every obligation of `BookOperations`, for every conversion and report.
 Every returned state appends: the phases that move the real lots return only states whose entries
