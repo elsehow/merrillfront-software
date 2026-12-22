@@ -1422,6 +1422,46 @@ theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) 
     rw [hcost0, hc]
     rfl
 
+/-- **The real lots take a purchase that fits**: of some units, whose cost with its charge (`cents`)
+and that cost in Canadian cents at the lots' rate (`canadian`) fit, and which the sleeve's index takes
+(not `Refuses`: the units, the cost and the sleeve's totals after them fit, and the index has room for
+one more receipt). -/
+theorem inheriting_buy_ok (listed) (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z)
+    (st : lots.Stand bs) (s : Usize) (hs : s.val < 2) (units q charge cents canadian : U64)
+    (hz : 0 < units.val) (hc : (worthV units.val q.val).map (· + charge.val) = some cents.val)
+    (hcv : convertV cents.val lots.fx.val = some canadian.val)
+    (takes : ¬ Refuses (lots.sleeves ⟨s.val, hs⟩).index units (Std.Array.make 2#usize [cents, canadian])) :
+    ∃ lots', (inheritingLots listed).buy_units lots s units q charge = Result.ok (.Ok (), lots') := by
+  obtain ⟨out, hout, post⟩ := spec_ok_val (buy_units_spec (st ⟨s.val, hs⟩) units q charge lots.fx lots.day)
+  obtain ⟨r, index', shards'⟩ := out
+  have hb : (inheritingLots listed).buy_units lots s units q charge =
+      Result.ok (r, lots.withSleeve ⟨s.val, hs⟩ index' shards') := by
+    simp only [inheritingLots, hs, ↓reduceDIte]
+    rw [hout]
+    simp only [bind_ok]
+    rfl
+  obtain ⟨w, hw, hwc⟩ := Option.map_eq_some_iff.mp hc
+  rcases post with ⟨hz0, -⟩ | ⟨-, big, -⟩ | ⟨-, ⟨c, hw', -, none⟩, -⟩ | ⟨-, cents', canadian', acquired, hw', hcv', -, rp⟩
+  · omega
+  · have h1 := big w hw
+    have h2 : cents.val ≤ U64.max := by scalar_tac
+    rw [top_eq] at h1; omega
+  · rw [hw] at hw'; obtain rfl := Option.some.inj hw'
+    rw [hwc, hcv] at none; cases none
+  · have e1 : cents' = cents := by
+      apply UScalar.eq_of_val_eq
+      rw [hc] at hw'; exact (Option.some.inj hw').symm
+    subst e1
+    have e2 : canadian' = canadian := by
+      apply UScalar.eq_of_val_eq
+      rw [hcv] at hcv'; exact (Option.some.inj hcv').symm
+    subst e2
+    rcases rp with ⟨refuses, -⟩ | ⟨-, ok, -⟩
+    · exact absurd refuses takes
+    · simp only at ok
+      subst ok
+      exact ⟨_, hb⟩
+
 /-- **The real lots meet the contract of a listed order.** The listed sale's statement is discharged
 by `sell_listed_spec`, the purchase's by `buy_units_spec`; the one hypothesis is `hlong`, a fact about
 the constant `terms`. -/

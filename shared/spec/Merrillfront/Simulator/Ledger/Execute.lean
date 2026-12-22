@@ -543,6 +543,56 @@ theorem buy_whole_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : 
                 simp [htax, hi]
                 omega
 
+/-- **`buy_whole` returns when the purchase fits**: no units, or units whose cost (`costV`: their worth
+and their charge) fits `u64` and the taxable account's cash covers, and which the lots take
+(`buy_units` returns `Ok`). -/
+theorem buy_whole_returns (I : books.postings.Lots L) (accounts : alloc.vec.Vec books.postings.Account)
+    (taxable : Usize) (lots : L) (s : Usize) (units q charge : U64) (ha : taxable.val < accounts.val.length)
+    (fits : units.val = 0 ∨ ∃ cost, costV units.val q.val charge.val = some cost ∧ cost ≤ top ∧
+      cost ≤ cashAt accounts.val taxable.val ∧
+      ∃ lots', I.buy_units lots s units q charge = Result.ok (.Ok (), lots')) :
+    books.ledger.buy_whole I accounts taxable lots s units q charge ⦃ p => ∃ c, p.1 = .Ok c ⦄ := by
+  unfold books.ledger.buy_whole
+  split
+  · exact (WP.spec_ok _).mpr ⟨_, rfl⟩
+  rename_i hz
+  have hz' : units.val ≠ 0 := fun h => hz (UScalar.eq_of_val_eq (by simpa using h))
+  obtain ⟨cost, hcost, htop, hcash, lots', hcall⟩ := fits.resolve_left hz'
+  rw [top_eq] at htop
+  apply WP.spec_bind (Merrillfront.Simulator.Ledger.worth_spec units q)
+  intro o ho
+  have hw : ∃ w, worthV units.val q.val = some w ∧ w + charge.val = cost := by
+    simp only [costV, hz', ↓reduceIte, Option.map_eq_some_iff] at hcost
+    exact hcost
+  obtain ⟨w, hw, hwc⟩ := hw
+  cases o with
+  | none => rw [← ho] at hw; cases hw
+  | some worth =>
+    simp only [Option.map_some, hw, Option.some.injEq] at ho
+    simp only [lift, bind_ok]
+    have added := U64.checked_add_bv_spec worth charge
+    cases hadd : U64.checked_add worth charge with
+    | none => rw [hadd] at added; simp at added; omega
+    | some c =>
+      rw [hadd] at added
+      have hc : c.val = cost := by have := added.2.1; omega
+      simp only [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_mut_slice_index]
+      step with alloc.vec.Vec.index_usize_spec accounts taxable ha as ⟨a1, ha1⟩
+      have hx : accounts.val[taxable.val]? = some a1 := by
+        rw [ha1]; simp [List.getElem?_eq_getElem ha]
+      have hle : c.val ≤ a1.cash.val := by
+        rw [hc]; simpa [cashAt, hx] using hcash
+      split
+      · rename_i hlt; exact absurd ((UScalar.lt_equiv _ _).1 hlt) (by omega)
+      rw [hcall]
+      simp only [bind_ok]
+      apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec accounts taxable ha)
+      rintro ⟨a2, back⟩ ⟨ha2, -⟩
+      have ha2' : a2 = a1 := by rw [ha2]; simpa [List.getElem?_eq_getElem ha] using hx
+      subst ha2'
+      step as ⟨i, hi⟩
+      exact ⟨_, rfl⟩
+
 /-! ## 6. The order -/
 
 /-- The order's plan is one `execute` carries out: no longer than the accounts, and with the
