@@ -215,12 +215,12 @@ to choose the next caller to check.
     translated in the build by `rust/extract.sh`. The ledger's month is tied
     to the specification's step
     ([`TieAny.lean`](Merrillfront/Simulator/Ledger/TieAny.lean)) only in
-    months with no tax due, no assessment and no close: under the encoded
-    laws May, July, August, October and November, and not a run's last
-    month. A whole run is not tied yet: the ledger posts a year's tax at
-    the December close and pays it in January, where the specification
-    assesses on February 1 and pays instalments and the balance on each
-    country's days. Floating point
+    months with no assessment and no close, and with tax due only in a
+    month with no order and no death: under the encoded laws such a month
+    can be any but February and December, the others May, July, August,
+    October and November, and none a run's last month. A whole run is not
+    tied yet: February's assessment, the December close, tax due in a month
+    with an order or a death, and the last month remain. Floating point
     remains in the market figures and their conversion, the rebalance band and
     the real-dollar views callers read.
     The ledger has fractional share units where the spec has whole shares,

@@ -448,11 +448,11 @@ correspond**: the ledger's order `oa`, whose withdrawals are made after its bask
 book's `trade` leaves; the specification's month `month`, its laws, the action `a` and what comes from
 outside, `o`.
 
-The specification's month, as for a quiet month (`TieMonth.SettleIn`):
+The specification's month:
 * `not_assessing`, `no_fresh_dues`: the month assesses no year and the law demands nothing fresh, whatever
   was paid, withheld and carried before.
-* `away`, `calendar`: as for a quiet month, the shell's calendar month at the state `s3`'s income
-  records.
+* `away`, `calendar`: the month has no tax day (May, July, August, October or November), and the shell's
+  calendar month at the state `s3`'s income records is its own.
 * `no_contributions`, `ordered`, `no_events`: no contribution, the spending paid in turn, no life event.
 * `pays_early`, `payouts_late`: every pay is dated on or before the action's day, every payout after.
 
