@@ -1,7 +1,7 @@
 #!/bin/sh
 # Regenerate the translations the proofs are about:
 # ../Merrillfront/Core/Extracted/Books.lean from src (the books, orders, rounding, the
-# ledger's integer postings and the tax year's figures), and
+# ledger's integer postings, the tax year's figures and when its tax is paid), and
 # ../Merrillfront/Law/Extracted/Taxes.lean from ../taxes/src (the tax engine,
 # from its assessment and sales projection entry points).
 #
@@ -60,6 +60,12 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::ledger::record_income --start-from books::ledger::execute \
     --start-from books::ledger::withdraw --start-from books::ledger::pay_cash \
     --start-from books::ledger::pass --start-from books::ledger::close \
+    --start-from books::ledger::fall_due --start-from books::ledger::post_dues \
+    --start-from books::ledger::outstanding --start-from books::ledger::settle_up \
+    --start-from books::paying::us --start-from books::paying::canada \
+    --start-from books::paying::of --start-from books::paying::share_of \
+    --start-from books::paying::US --start-from books::paying::CANADA \
+    --start-from books::paying::ASSESSED_IN \
     --start-from books::lots::refresh_pool_entry \
     --start-from books::lots::Ticket::select \
     --start-from books::lots::receive \
@@ -80,7 +86,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
 sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
-  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/withholding.rs ../Merrillfront/Core/Extracted/Books.lean; do
+  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/paying.rs src/withholding.rs ../Merrillfront/Core/Extracted/Books.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml

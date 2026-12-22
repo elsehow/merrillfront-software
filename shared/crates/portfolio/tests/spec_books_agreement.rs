@@ -40,6 +40,7 @@ fn the_proof_is_about_these_books() {
             "src/year.rs",
             "src/ledger.rs",
             "src/lots.rs",
+            "src/paying.rs",
             "src/withholding.rs",
             "../Merrillfront/Core/Extracted/Books.lean"
         ]

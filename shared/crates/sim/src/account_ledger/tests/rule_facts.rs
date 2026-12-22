@@ -733,7 +733,7 @@ fn priced_life_book(
 /// The month's windowed basket, as the order asks for it, is the one the full
 /// list gives.
 fn check_month(l: &Ledger, month: usize, spending: [f64; 3], income: f64, checked: &mut Checked) {
-    let needed = l.cash_needed(spending, income);
+    let needed = l.cash_needed(month, spending, income);
     let review = l.reviews(month);
     let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
     let section = l.rules.rebalancing_rule.clone();
@@ -1011,7 +1011,7 @@ fn month_decision(
     income: f64,
     full: bool,
 ) -> Option<Decided> {
-    let needed = l.cash_needed(spending, income);
+    let needed = l.cash_needed(month, spending, income);
     let review = l.reviews(month);
     let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
     let section = l.rules.rebalancing_rule.clone();
@@ -1142,7 +1142,7 @@ fn timing_of_a_real_shaped_life() {
         let mut l = book;
         live_retired(&mut l, 0x5A9E_5EED, months, |l, month, spending, income| {
             toggle(l, month);
-            let needed = l.cash_needed(spending, income);
+            let needed = l.cash_needed(month, spending, income);
             let review = l.reviews(month);
             let section = l.rules.rebalancing_rule.clone();
             let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
@@ -1309,7 +1309,7 @@ fn behave(l: &mut Ledger, seed: u64, months: usize) -> Behaviour {
         {
             let above = l.stock_share() > 0.6;
             let level = l.price_level;
-            let needed = l.cash_needed(spending, income);
+            let needed = l.cash_needed(month, spending, income);
             let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
             let section = l.rules.rebalancing_rule.clone();
             let acquired = std::cell::RefCell::new(BTreeMap::new());

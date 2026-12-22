@@ -141,16 +141,26 @@ fn nearest_cents(usd: Decimal) -> Result<i64, String> {
 }
 
 impl Ledger {
-    /// The cash needed beyond the section's reserve, in dollars: the bill due
-    /// and the real dollars `spending` (essential, flexible, extra) less the
-    /// real dollars `expected_income`, at today's price level, never negative.
-    pub(super) fn cash_needed(&self, spending: [f64; 3], expected_income: f64) -> Decimal {
+    /// The cash needed beyond the section's reserve in `month`, in dollars:
+    /// the bill, with the tax that falls due in the month as the income
+    /// recorded so far leaves it (`ledger::fall_due`), and the real dollars
+    /// `spending` (essential, flexible, extra) less the real dollars
+    /// `expected_income`, at today's price level, never negative.
+    pub(super) fn cash_needed(
+        &self,
+        month: usize,
+        spending: [f64; 3],
+        expected_income: f64,
+    ) -> Decimal {
         let asked: i128 = spending
             .iter()
             .map(|&real| i128::from(self.nominal(real).max(0)))
             .sum();
-        let need =
-            i128::from(self.state.cash.bill) + asked - i128::from(self.nominal(expected_income));
+        let mut owing = self.state.owing;
+        let falling = ledger::fall_due(&mut owing, &self.state.annual, self.calendar_month(month))
+            .and_then(|dues| books::year::post_bill(self.state.cash.bill, dues, self.level()))
+            .expect("the tax falling due fits");
+        let need = i128::from(falling) + asked - i128::from(self.nominal(expected_income));
         dollars(need.max(0))
     }
 
@@ -166,7 +176,7 @@ impl Ledger {
         spending: [f64; 3],
         expected_income: f64,
     ) -> Result<(), String> {
-        let needed = self.cash_needed(spending, expected_income);
+        let needed = self.cash_needed(month, spending, expected_income);
         self.order(month, level, target, needed, self.reviews(month))
     }
 
@@ -497,6 +507,7 @@ impl Ledger {
             self.withholding,
             level,
             &people,
+            self.withheld_toward[row.account],
         )
         .map_err(Self::failed)?
         .ok_or_else(|| format!("account {} holds less than the rule withdrew", row.account))?;

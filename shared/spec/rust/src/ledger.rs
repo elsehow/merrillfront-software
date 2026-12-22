@@ -11,23 +11,24 @@
 #![allow(clippy::too_many_arguments)]
 
 use crate::lots::Pick;
+use crate::paying::{self, share_of, Paying, ASSESSED_IN, CANADA, US};
 use crate::postings::{
     carry, grow as pay_out, index_bill, part, payments, trade, worth, Account, Fault, Lots, Rates,
     BOND, STOCK,
 };
 use crate::year::{
-    accrue, add_canadian, add_pay, clear, credit, deflate_u, due, post_bill, tally_payouts, to_usd,
-    Banks, Gains, Payouts, Rows, Weights,
+    accrue, add_canadian, add_pay, clamp, clear, credit, deflate_u, due, post_bill, tally_payouts,
+    to_usd, Banks, Gains, Payouts, Rows, Weights,
 };
 
-/// The ledger's money: each account's cash and sheltered units, and the
-/// assessed tax and costs not yet paid.
+/// The ledger's money: each account's cash and sheltered units, and the tax
+/// fallen due and costs not yet paid.
 #[derive(Clone, Debug, Default)]
 pub struct Cash {
     /// Each account's cash in nominal cents and, if sheltered, its stock and
     /// bond share units.
     pub accounts: Vec<Account>,
-    /// Assessed tax and trading costs not yet paid, in nominal cents; a
+    /// Tax fallen due and trading costs not yet paid, in nominal cents; a
     /// refund is negative.
     pub bill: i64,
     /// The already reported portion of `bill`, which no inflation indexes.
@@ -45,6 +46,9 @@ pub struct Tallies {
     pub payouts: Payouts,
     /// Carried losses, nominal cents of their country.
     pub banks: Banks,
+    /// Each owner's net tax owing to Canada for the year before, real US
+    /// cents, which the threshold of the next year's instalments reads.
+    pub canada_owing: [u64; 2],
 }
 
 /// Where the ledger stands in the owners' tax year, and whose the cash
@@ -74,8 +78,9 @@ pub struct Annual {
     pub benefits: [[u64; 4]; 2],
     /// Each owner's parental EI and qualifying top-up, real US cents.
     pub leave: [[u64; 2]; 2],
-    /// The year's withholding, real US cents.
-    pub withheld: u64,
+    /// Each owner's withholding this tax year, toward the US and toward
+    /// Canada, real US cents.
+    pub withheld: [[u64; 2]; 2],
 }
 
 /// What one owner's income facts come to in cents, each in its own currency.
@@ -99,6 +104,43 @@ pub struct State {
     pub who: Who,
     pub pay: Pay,
     pub annual: Annual,
+    pub owing: Owing,
+}
+
+/// A tax year's tax once the year is closed, real US cents: each country's
+/// tax less what it refunds and what was withheld toward it, what was
+/// withheld toward each, and each country's base of the next year's
+/// instalments (`Assessment`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Closing {
+    pub left: [i64; 2],
+    pub withheld: [u64; 2],
+    pub next: [u64; 2],
+}
+
+/// What of a tax year's tax has fallen due, real US cents (`Household.assessed`,
+/// `Household.taxPaid`, `Household.owed`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Dues {
+    /// Each country's base of the year's instalments: the year before's, once
+    /// that is assessed.
+    pub base: [u64; 2],
+    /// What each country's instalments have demanded toward the year.
+    pub demanded: [u64; 2],
+    /// The year's tax, once the year is closed.
+    pub closed: Option<Closing>,
+    /// Whether the year is assessed: from the February after it.
+    pub assessed: bool,
+    /// Whether each country's balance has fallen due.
+    pub settled: [bool; 2],
+}
+
+/// The two tax years whose tax can still fall due: the year before's and
+/// this year's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Owing {
+    pub before: Dues,
+    pub this: Dues,
 }
 
 /// One month's growth: interest and payouts into the accounts, the bill
@@ -133,11 +175,14 @@ pub fn record_pay(pay: &mut Pay, cents: [[u64; 2]; 2], fx: u64) -> Result<(), Fa
 }
 
 /// One owner's month of income facts into the year's figures, in this order:
-/// the withholding (gives what it comes to in US cents), the leave, then
+/// the withholding (gives what it comes to in US cents), the US dollars
+/// toward the US and the Canadian toward Canada, the leave, then
 /// the benefits, both Canadian ones converted before any is added.
 fn record_facts(annual: &mut Annual, who: usize, facts: Facts, fx: u64) -> Result<u64, Fault> {
     let withheld = credit(facts.withheld_usd, facts.withheld_cad, fx)?;
-    accrue(&mut annual.withheld, withheld)?;
+    let canadian = to_usd(facts.withheld_cad, fx)?;
+    accrue(&mut annual.withheld[who][US], facts.withheld_usd)?;
+    accrue(&mut annual.withheld[who][CANADA], canadian)?;
     let parental = to_usd(facts.parental_ei_cad, fx)?;
     accrue(&mut annual.leave[who][0], parental)?;
     let top_up = to_usd(facts.top_up_cad, fx)?;
@@ -324,7 +369,7 @@ pub enum Failure {
 
 /// One pretax withdrawal into the year's income figures, in real cents: the
 /// gross into the person's governmental benefits, the withholding into the
-/// year's.
+/// person's toward the country `toward`.
 fn distribute(
     annual: &mut Annual,
     people: &Vec<Option<usize>>,
@@ -332,7 +377,11 @@ fn distribute(
     a: usize,
     gross: u64,
     withheld: u64,
+    toward: usize,
 ) -> Result<(), Failure> {
+    if toward > CANADA {
+        return Err(Failure::Unfit);
+    }
     let gross = match deflate_u(gross, level) {
         Some(cents) => cents,
         None => return Err(Failure::Unfit),
@@ -349,7 +398,7 @@ fn distribute(
         Ok(()) => {}
         Err(_) => return Err(Failure::Unfit),
     }
-    match accrue(&mut annual.withheld, withheld) {
+    match accrue(&mut annual.withheld[person][toward], withheld) {
         Ok(()) => Ok(()),
         Err(_) => Err(Failure::Unfit),
     }
@@ -363,7 +412,8 @@ fn distribute(
 /// more than the gross; the gross taken from the account's cash; the rest, the
 /// net, added to the taxable account's cash; and, from a pretax account only,
 /// the withdrawal into the year's income figures, as a payment's withdrawals
-/// are, at the price `level` under the person `people` names for the plan.
+/// are, at the price `level` under the person `people` names for the plan,
+/// withheld toward the country `toward`.
 /// From any other account it is a plain move of cash. Gives what was withheld,
 /// or nothing if the withdrawal was skipped. An earlier step's changes stay
 /// when a later one gives out.
@@ -377,6 +427,7 @@ pub fn withdraw(
     withhold: u64,
     level: u64,
     people: &Vec<Option<usize>>,
+    toward: usize,
 ) -> Result<Option<u64>, Failure> {
     if cash.accounts[plan].cash < gross {
         return Ok(None);
@@ -397,7 +448,7 @@ pub fn withdraw(
     if let Err(fault) = move_cash(cash, taxable, plan, gross, gross - withheld) {
         return Err(Failure::Refused(fault));
     }
-    distribute(annual, people, level, plan, gross, withheld)?;
+    distribute(annual, people, level, plan, gross, withheld, toward)?;
     Ok(Some(withheld))
 }
 
@@ -590,8 +641,12 @@ pub fn pass<B: Bequest>(
 pub struct Tax {
     /// The tax the gains add.
     pub gains: i64,
-    /// The whole return's tax.
-    pub total: i64,
+    /// Each country's tax for the year less what it refunds (`Assessment`).
+    pub due: [i64; 2],
+    /// Each country's base of the next year's instalments (`Assessment.base`).
+    pub base: [u64; 2],
+    /// Each owner's net tax owing to Canada for the year (`Carry.owing`).
+    pub owing: [u64; 2],
     /// The losses the return carries forward.
     pub banks: Banks,
 }
@@ -610,22 +665,35 @@ pub trait Assessor {
 pub struct Closed {
     /// The tax the household owes for the year, before the prepayments.
     pub liability: i64,
-    /// What remains due after the prepayments: a refund if negative.
+    /// What remains due after the year's withholding: a refund if negative.
     pub due: i64,
     /// The tax the gains add.
     pub gains: i64,
-    /// What would remain due if the owners died this year, when asked.
+    /// What would remain due if the owners died this year, when asked: the
+    /// return of a death, less the year's withholding and instalments.
     pub death: Option<i64>,
+}
+
+/// Each owner's withholding this year toward each country, added up.
+fn withheld_toward(annual: &Annual) -> Result<[u64; 2], Fault> {
+    let us = annual.withheld[0][US] as u128 + annual.withheld[1][US] as u128;
+    let ca = annual.withheld[0][CANADA] as u128 + annual.withheld[1][CANADA] as u128;
+    if us > u64::MAX as u128 || ca > u64::MAX as u128 {
+        return Err(Fault::Range);
+    }
+    Ok([us as u64, ca as u64])
 }
 
 /// The close of the tax year that ends in `month`, in this order: the year
 /// assessed at the price `level` and the exchange rate `fx`; its liability
-/// and what remains due after the prepayments, the year's withholding;
-/// if `estate_marks` is given (each owner's Canadian gain on a deemed
+/// and what remains due of each country's tax after what was withheld toward
+/// it; if `estate_marks` is given (each owner's Canadian gain on a deemed
 /// disposition, nominal Canadian cents), the return of a death in the year,
-/// with those gains added, and what remains due on it; the due amount into
-/// the bill; the carried losses; the year's income figures, gains, sales,
-/// payouts and pay cleared; and the next month the open tax balances.
+/// with those gains added, and what remains due on it after the withholding
+/// and the year's instalments; the year's tax kept until it falls due (see
+/// [`fall_due`]); the carried losses and Canadian net tax owing; the year's
+/// income figures, gains, sales, payouts and pay cleared; and the next month
+/// the open tax balances.
 pub fn close<A: Assessor>(
     st: &mut State,
     a: &A,
@@ -635,23 +703,37 @@ pub fn close<A: Assessor>(
     estate_marks: Option<[i64; 2]>,
 ) -> Result<Closed, Fault> {
     let assessed = a.assess(false, &*st, &st.tallies.gains, level, fx);
-    let prepayments = st.annual.withheld;
-    let owed = assessed.total;
-    let remaining = due(owed, prepayments);
+    let withheld = withheld_toward(&st.annual)?;
+    let owed = clamp(assessed.due[US] as i128 + assessed.due[CANADA] as i128);
+    let left = [
+        due(assessed.due[US], withheld[US]),
+        due(assessed.due[CANADA], withheld[CANADA]),
+    ];
+    let remaining = clamp(left[US] as i128 + left[CANADA] as i128);
     let mut death = None;
     if let Some(marks) = estate_marks {
         let mut gains = st.tallies.gains;
         add_canadian(&mut gains, 0, marks[0]);
         add_canadian(&mut gains, 1, marks[1]);
         let dying = a.assess(true, &*st, &gains, level, fx);
-        death = Some(due(dying.total, prepayments));
+        let paid = st.owing.this.demanded[US] as i128 + st.owing.this.demanded[CANADA] as i128;
+        death = Some(clamp(
+            due(dying.due[US], withheld[US]) as i128
+                + due(dying.due[CANADA], withheld[CANADA]) as i128
+                - paid,
+        ));
     }
-    st.cash.bill = post_bill(st.cash.bill, remaining, level)?;
+    st.owing.this.closed = Some(Closing {
+        left,
+        withheld,
+        next: assessed.base,
+    });
     st.tallies.banks = assessed.banks;
+    st.tallies.canada_owing = assessed.owing;
     st.annual = Annual {
         benefits: [[0; 4]; 2],
         leave: [[0; 2]; 2],
-        withheld: 0,
+        withheld: [[0; 2]; 2],
     };
     clear(&mut st.tallies.gains, &mut st.tallies.rows);
     st.tallies.payouts = [[0; 2]; 2];
@@ -663,4 +745,155 @@ pub fn close<A: Assessor>(
         gains: assessed.gains,
         death,
     })
+}
+
+/// A sum of dues, refused if it leaves the range of the bill.
+fn fits(total: i128) -> Result<i64, Fault> {
+    if total > i64::MAX as i128 || total < i64::MIN as i128 {
+        return Err(Fault::Range);
+    }
+    Ok(total as i64)
+}
+
+/// The instalments of a country's tax for the year of `dues` whose day is in
+/// `month` of the year (`next` false) or of the year after (`next` true)
+/// (`Paying.owing`): each the shares of the base up to its day, less what
+/// was demanded toward the year before the month and, if the law counts it,
+/// what was `withheld` toward the country; never below nothing. Each is
+/// demanded toward the year. Gives them added up.
+fn instalments(
+    dues: &mut Dues,
+    law: &Paying,
+    country: usize,
+    next: bool,
+    month: u32,
+    withheld: u64,
+) -> i128 {
+    let credited = dues.demanded[country] as i128
+        + if law.counts_withheld {
+            withheld as i128
+        } else {
+            0
+        };
+    let mut shares: i128 = 0;
+    let mut total: i128 = 0;
+    let mut i = 0;
+    while i < 4 {
+        let instalment = law.instalments[i];
+        shares += share_of(instalment.share, dues.base[country]) as i128;
+        if instalment.day.next == next && instalment.day.month == month && shares > credited {
+            total += shares - credited;
+        }
+        i += 1;
+    }
+    let demanded = dues.demanded[country] as i128 + total;
+    dues.demanded[country] = if demanded > u64::MAX as i128 {
+        u64::MAX
+    } else {
+        demanded as u64
+    };
+    total
+}
+
+/// **The month's fresh dues** (`Laws.dues`), real US cents, in `month` of
+/// the calendar (1 to 12), in this order: in January the year turns, this
+/// year's becoming the year before's; in February (`ASSESSED_IN`) the year
+/// before is assessed, if it was closed, and its bases become this year's;
+/// each country's instalments whose day is in the month, toward the year
+/// before and toward this year (see [`instalments`]), with what was withheld
+/// toward the country in that year so far; and each country's balance of the
+/// year before, once assessed, in the month of its due day or the first
+/// after: its tax less its refund and withholding (`Closing.left`) less what
+/// its instalments demanded, a refund if negative, demanded once. Gives
+/// them added up, a refund negative.
+pub fn fall_due(owing: &mut Owing, annual: &Annual, month: u32) -> Result<i64, Fault> {
+    if month == 1 {
+        owing.before = owing.this;
+        owing.this = Dues::default();
+    }
+    if month == ASSESSED_IN && !owing.before.assessed {
+        if let Some(closing) = owing.before.closed {
+            owing.before.assessed = true;
+            owing.this.base = closing.next;
+        }
+    }
+    let withheld = withheld_toward(annual)?;
+    let mut total: i128 = 0;
+    let mut country = 0;
+    while country < 2 {
+        let law = paying::of(country);
+        let earlier = match owing.before.closed {
+            Some(closing) => closing.withheld[country],
+            None => 0,
+        };
+        total += instalments(&mut owing.before, &law, country, true, month, earlier);
+        total += instalments(
+            &mut owing.this,
+            &law,
+            country,
+            false,
+            month,
+            withheld[country],
+        );
+        if owing.before.assessed && !owing.before.settled[country] && month >= law.due.month {
+            if let Some(closing) = owing.before.closed {
+                total += closing.left[country] as i128 - owing.before.demanded[country] as i128;
+                owing.before.settled[country] = true;
+            }
+        }
+        country += 1;
+    }
+    fits(total)
+}
+
+/// The month's fresh dues (see [`fall_due`]) into the bill, at the price
+/// `level` (see [`post_bill`]). Gives them, real cents.
+pub fn post_dues(
+    cash: &mut Cash,
+    owing: &mut Owing,
+    annual: &Annual,
+    month: u32,
+    level: u64,
+) -> Result<i64, Fault> {
+    let dues = fall_due(owing, annual, month)?;
+    cash.bill = post_bill(cash.bill, dues, level)?;
+    Ok(dues)
+}
+
+/// What of a year's closed tax has not fallen due: each country's balance
+/// not yet demanded.
+fn left_over(dues: &Dues) -> i128 {
+    let mut total: i128 = 0;
+    if let Some(closing) = dues.closed {
+        let mut country = 0;
+        while country < 2 {
+            if !dues.settled[country] {
+                total += closing.left[country] as i128 - dues.demanded[country] as i128;
+            }
+            country += 1;
+        }
+    }
+    total
+}
+
+/// What of the closed years' tax has not fallen due, real cents, a refund
+/// negative: the balances of the year before and of this year not yet
+/// demanded.
+pub fn outstanding(owing: &Owing) -> Result<i64, Fault> {
+    fits(left_over(&owing.before) + left_over(&owing.this))
+}
+
+/// **The end of a horizon** (`ending`): every closed year's balance not yet
+/// demanded falls due (see [`outstanding`]), into the bill at the price
+/// `level`. Gives it, real cents.
+pub fn settle_up(cash: &mut Cash, owing: &mut Owing, level: u64) -> Result<i64, Fault> {
+    let left = outstanding(owing)?;
+    if owing.before.closed.is_some() {
+        owing.before.settled = [true; 2];
+    }
+    if owing.this.closed.is_some() {
+        owing.this.settled = [true; 2];
+    }
+    cash.bill = post_bill(cash.bill, left, level)?;
+    Ok(left)
 }

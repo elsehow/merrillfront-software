@@ -210,6 +210,8 @@ pub(super) struct Income<'a> {
     pub gains: Gains,
     pub payouts: Payouts,
     pub banks: Banks,
+    /// Each owner's Canadian net tax owing for the year before, real cents.
+    pub owing: [u64; 2],
     pub level: u64,
     pub fx: u64,
     pub pay: &'a Pay,
@@ -322,6 +324,8 @@ impl Filers {
                     us_long: long_loss,
                     canada: canada_loss,
                 },
+                canada_withheld: exact(x.annual.withheld[i][books::paying::CANADA]),
+                canada_owing_before: u128::from(x.owing[i]),
             };
         }
         // Joint filers are in household order. After the death year only
@@ -340,8 +344,14 @@ impl Filers {
         )
         .expect("validated account return");
         let mut banks = [[0; 3]; 2];
-        for ((id, _, died), carry) in people.into_iter().zip(assessed.carried) {
+        let mut owing = [0; 2];
+        for (((id, _, died), carry), canada_owing) in people
+            .into_iter()
+            .zip(assessed.carried)
+            .zip(assessed.canada_owing)
+        {
             if died.is_none() {
+                owing[self.index(id)] = u64::try_from(canada_owing).expect(fits);
                 let out = |c: u128| u64::try_from(c).expect(fits);
                 banks[self.index(id)] = [
                     carry_us(out(carry.us_short), x.level).expect(fits),
@@ -350,9 +360,14 @@ impl Filers {
                 ];
             }
         }
+        let signed = |dollars: Decimal| i64::try_from(signed_cents(dollars)).expect(fits);
         super::TaxBill {
-            gains: i64::try_from(signed_cents(assessed.incremental_tax)).expect(fits),
-            total: i64::try_from(signed_cents(assessed.total_tax)).expect(fits),
+            gains: signed(assessed.incremental_tax),
+            due: assessed.due.map(signed),
+            base: assessed
+                .instalment_base
+                .map(|dollars| u64::try_from(signed_cents(dollars)).expect(fits)),
+            owing,
             banks,
         }
     }

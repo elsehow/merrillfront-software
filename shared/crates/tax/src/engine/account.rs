@@ -48,6 +48,12 @@ pub struct Filer {
     pub us_long: Decimal,
     pub canada_gain: Decimal,
     pub carried: CapitalLosses,
+    /// Tax withheld from the filer toward Canada in the year, in common USD,
+    /// which their Canadian net tax owing is reckoned after.
+    pub canada_withheld: Decimal,
+    /// The filer's Canadian net tax owing for the year before, cents in
+    /// common USD, which the threshold of the next year's instalments reads.
+    pub canada_owing_before: u128,
 }
 
 pub struct Year<'a> {
@@ -59,7 +65,7 @@ pub struct Year<'a> {
     pub filers: &'a [Filer],
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Assessment {
     /// Both returns after inter-country credits, including Canadian employee
     /// contributions and net of refundable credits. Excludes cash prepayments.
@@ -68,6 +74,15 @@ pub struct Assessment {
     pub incremental_tax: Decimal,
     /// Loss carryovers in household order.
     pub carried: Vec<CapitalLosses>,
+    /// Each country's tax, the US's less what it refunds, in USD: the US's,
+    /// then Canada's.
+    pub due: [Decimal; 2],
+    /// Each country's base of the next year's instalments, in USD
+    /// (`Engine.usBase`, `Engine.canadaBase`).
+    pub instalment_base: [Decimal; 2],
+    /// Each filer's Canadian net tax owing for the year, cents in common USD,
+    /// in household order (`Engine.carriedOut`).
+    pub canada_owing: Vec<u128>,
 }
 
 /// Assess the baseline and actual year with the shared annual engine.
@@ -88,6 +103,8 @@ pub fn assess_sales(
     let mut input = input(household, year)?;
     super::validate_sales(sales, input.people.len())?;
     let (returns, _) = sales::project(&input, sales);
+    let settled = taxes::returns::settle(&input, returns);
+    let returns = settled.year;
     let (us, canada) = net_due(&returns);
     let carried = returns
         .carried
@@ -115,6 +132,9 @@ pub fn assess_sales(
         total_tax: us + canada,
         incremental_tax: us + canada - base_us - base_canada,
         carried,
+        due: [us, canada],
+        instalment_base: [dollars(settled.us_base), dollars(settled.canada_base)],
+        canada_owing: settled.carried.iter().map(|c| c.owing).collect(),
     })
 }
 
@@ -205,7 +225,9 @@ fn input(household: &Household, year: &Year<'_>) -> Result<Input, EngineError> {
         carry.us_losses.long = filer.carried.us_long;
         carry.canada_losses =
             translate_cents(filer.carried.canada, fx, false).ok_or(EngineError::Currency)?;
+        carry.owing = filer.canada_owing_before;
         let mut person = engine_person(household, p, year.year, carry);
+        person.withheld = cents(filer.canada_withheld);
         (person.us_short_gain, person.us_short_loss) = short_term(filer.us_short)?;
         person.us_gains = gains(filer.us_long);
         person.canada_gains = gains(filer.canada_gain * fx);
@@ -311,6 +333,7 @@ mod tests {
                     canada: c.canada_losses,
                 })
                 .collect(),
+            ..Default::default()
         }
     }
 
@@ -332,6 +355,7 @@ mod tests {
                     us_long: 290_033,
                     canada: 148_220,
                 },
+                ..Filer::default()
             },
             Filer {
                 parental_ei: Decimal::ZERO,
@@ -348,6 +372,7 @@ mod tests {
                     us_long: 1_103_000,
                     canada: 1_480_099,
                 },
+                ..Filer::default()
             },
         ]
     }

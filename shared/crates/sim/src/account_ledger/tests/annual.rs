@@ -198,13 +198,20 @@ fn gross_plan_draws_are_taxable_whatever_is_withheld() {
         let take = 100_000. * (1. - rate);
         raise(&mut b, 0, [take, 0., 0.], 0.);
         near(b.pay(0, 0., take, 0., 0.).unwrap().essential, take);
-        b.close_tax_year(0, 1., false);
+        b.close_tax_year(11, 1., false);
         near(b.total(), 0.);
         near(b.pretax_withdrawal_tax, 100_000. * rate);
         near(take - b.pending(), 100_000. - taxes);
-        let missed = b.pay(1, 0., 0., 0., 0.).unwrap().unfunded;
-        near(missed, (taxes - 100_000. * rate).max(0.));
-        near(b.pay(2, 0., 0., 0., 0.).unwrap().unfunded, 0.);
+        // The year's balance, its tax less what was withheld, falls due in
+        // April; until then only the next year's instalments do, left unpaid.
+        let balance = taxes - 100_000. * rate;
+        for month in 12..16 {
+            b.pay(month, 0., 0., 0., 0.).unwrap();
+            let left = ledger::outstanding(&b.state.owing).unwrap() as f64 / 100.;
+            near(left, if month < 15 { balance } else { 0. });
+            let instalments = b.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
+            near(b.pending() - b.total(), balance + instalments);
+        }
     }
 }
 
@@ -241,7 +248,10 @@ fn benefits_follow_the_months_exchange_rate_and_survivor_in_a_fork() {
         assert_eq!(retirement(y, 0).cpp, 3000.into());
         assert_eq!(retirement(y, who).governmental, 40000.into());
         assert_eq!(retirement(y, 1 - who).governmental, 0.into());
-        near(y.withheld as f64 / 100., 10370.);
+        near(
+            y.withheld.iter().flatten().sum::<u64>() as f64 / 100.,
+            10370.,
+        );
     }
 }
 
@@ -377,6 +387,11 @@ fn midyear_history_changes_the_return_once_without_redepositing_cash() {
         assert!(path.assessed_tax > 0.);
         near(path.pending(), path.assessed_tax - 20000.);
         let first = path.pending();
+        // A year of months that pay nothing: the first year's balance and
+        // the second's instalments fall due unpaid.
+        for month in end + 1..end + 12 {
+            path.pay(month, 0., 0., 0., 0.).unwrap();
+        }
         path.close_tax_year(end + 12, 1., false);
         near(path.pending(), first);
     }
@@ -457,6 +472,10 @@ fn leave_is_reported_by_owner_and_net_cash_is_not_deposited_twice() {
     near(b.available(), 100_000.);
     b.close_tax_year(11, 1., false);
     near(b.pending(), tax - 8_000.);
+    // The year's balance falls due in April, a refund here, deposited once.
+    for month in 12..23 {
+        b.pay(month, 0., 0., 0., 0.).unwrap();
+    }
     b.close_tax_year(23, 1., false);
-    near(b.pending(), tax - 8_000.);
+    near(b.pending() - (b.total() - 100_000.), tax - 8_000.);
 }

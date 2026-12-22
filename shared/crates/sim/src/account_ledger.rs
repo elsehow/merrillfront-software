@@ -51,7 +51,9 @@
 //! Every rate, yield and ordering is an
 //! explicit input; nothing here describes a particular household.
 
-use books::ledger::{self, Annual, Assessor, Cash, Pay, State, Tallies, Tax as TaxBill, Who};
+use books::ledger::{
+    self, Annual, Assessor, Cash, Owing, Pay, State, Tallies, Tax as TaxBill, Who,
+};
 use books::lots::{PURCHASE_HOLDING, Pick};
 use books::postings::{Account, Fault, Lots, Rates};
 use books::year::{self, Banks, Gains, Payouts, Rows, Weights};
@@ -196,6 +198,18 @@ pub enum Plan {
 }
 
 impl Plan {
+    /// The country a withdrawal from the plan is withheld toward, by
+    /// `books::paying`'s index: each plan is withheld from by one country
+    /// only (`books::withholding::most_withheld_percent`), the US from an
+    /// IRA, a 401(k), a 403(b) or a governmental 457(b) plan, Canada from an
+    /// RRSP.
+    fn withheld_toward(self) -> usize {
+        match self {
+            Plan::Ira | Plan::Elective | Plan::Governmental => books::paying::US,
+            Plan::RrspQuebec | Plan::RrspOtherProvince | Plan::RrspOutside => books::paying::CANADA,
+        }
+    }
+
     fn proved(self) -> books::withholding::PlanKind {
         use books::withholding::PlanKind as P;
         match self {
@@ -355,6 +369,10 @@ pub struct Ledger {
     usd_per_cad: f64,
     /// Whether each account is pretax.
     pretax: Vec<bool>,
+    /// The country each account's withdrawals are withheld toward, by
+    /// `books::paying`'s index: its plan's (`Plan::withheld_toward`), the US
+    /// for an account that is not a plan.
+    withheld_toward: Vec<usize>,
     /// The integer state: each account's cash in nominal cents and, if
     /// sheltered, its stock and bond share units (the taxable account's stocks
     /// and bonds are `books`); the bill and the part of it already reported;
@@ -665,6 +683,11 @@ impl Ledger {
                 .iter()
                 .map(|t| *t == Treatment::Pretax)
                 .collect(),
+            withheld_toward: opening
+                .account_plans
+                .iter()
+                .map(|plan| plan.map_or(books::paying::US, Plan::withheld_toward))
+                .collect(),
             state: State {
                 cash: Cash {
                     accounts,
@@ -676,6 +699,7 @@ impl Ledger {
                     rows: Default::default(),
                     payouts: [[0; 2]; 2],
                     banks,
+                    canada_owing: [0; 2],
                 },
                 who: Who {
                     tax_month: 0,
@@ -684,6 +708,7 @@ impl Ledger {
                 },
                 pay: Pay::default(),
                 annual: Annual::default(),
+                owing: Owing::default(),
             },
             books,
             pool_names: pools.keys().map(|name| name.to_string()).collect(),
@@ -775,9 +800,11 @@ impl Ledger {
         [sleeve(STOCK), sleeve(BOND), self.real(account.cash as i64)]
     }
 
-    /// Assessed tax not yet paid, in real dollars.
+    /// Assessed tax not yet paid, in real dollars: the bill, and what of the
+    /// closed years' tax has not yet fallen due.
     pub(crate) fn pending(&self) -> f64 {
-        self.real(self.state.cash.bill)
+        let left = ledger::outstanding(&self.state.owing).expect("the tax owing fits");
+        self.real(self.state.cash.bill) + left as f64 / 100.
     }
 
     /// Real dollars of stocks, bonds and cash in each account.
@@ -953,9 +980,10 @@ impl Ledger {
         Ok(self.real(cents - taken as i64))
     }
 
-    /// Settle the tax already assessed, then pay this month's spending in
-    /// priority order from income and the cash of the accounts in the cash
-    /// order, the pretax ones skipped. Nothing is sold.
+    /// Post the tax that falls due this month to the bill, settle the bill,
+    /// then pay this month's spending in priority order from income and the
+    /// cash of the accounts in the cash order, the pretax ones skipped.
+    /// Nothing is sold.
     pub(crate) fn pay(
         &mut self,
         month: usize,
@@ -967,6 +995,15 @@ impl Ledger {
         let cents = |real: f64| self.nominal(real).max(0) as u64;
         let asked = [cents(essential), cents(flexible), cents(extra)];
         let income_cents = self.nominal(income);
+        let (calendar, level) = (self.calendar_month(month), self.level());
+        ledger::post_dues(
+            &mut self.state.cash,
+            &mut self.state.owing,
+            &self.state.annual,
+            calendar,
+            level,
+        )
+        .map_err(refused)?;
         let paid = ledger::pay_cash(
             &mut self.state.cash,
             &mut self.state.who,
@@ -1057,6 +1094,7 @@ impl Ledger {
         sales: &SaleRows,
         payouts: &Payouts,
         banks: &Banks,
+        owing: [u64; 2],
         pay: &Pay,
         annual: &Annual,
         level: u64,
@@ -1074,6 +1112,7 @@ impl Ledger {
             sales,
             payouts: *payouts,
             banks: *banks,
+            owing,
             level,
             fx,
             pay,
@@ -1090,6 +1129,7 @@ impl Ledger {
             &self.realized_rows(fx),
             &self.state.tallies.payouts,
             &self.state.tallies.banks,
+            self.state.tallies.canada_owing,
             &self.state.pay,
             &self.state.annual,
             self.level(),
@@ -1165,6 +1205,7 @@ impl Ledger {
                 &sales,
                 &payouts,
                 &banks,
+                self.state.tallies.canada_owing,
                 &self.state.pay,
                 &self.state.annual,
                 RATE as u64,
@@ -1179,7 +1220,9 @@ impl Ledger {
         (self.resources() - self.deferred_gain_tax(month, level, years)).max(0.)
     }
 
-    /// Close the tax year that ends in `month`. The bill joins `pending`.
+    /// Close the tax year that ends in `month`: its tax joins `pending`, and
+    /// falls due on the law's days (`ledger::fall_due`); with `last`, the end
+    /// of the horizon, every closed year's balance falls due now.
     /// `level` is the Canadian dollar's real value after this month's change.
     /// With `last`, returns the estate after a Canadian deemed disposition of
     /// the taxable lots; the US cost steps up.
@@ -1197,7 +1240,7 @@ impl Ledger {
             None
         };
         // The estate is what is available less what is pending before the
-        // bill joins it.
+        // year's tax joins it.
         let (available, pending) = (self.available(), self.pending());
         let price_level = self.level();
         // The engine reads the state it is given, not the ledger's.
@@ -1215,6 +1258,10 @@ impl Ledger {
             marks,
         )
         .expect("the bill fits");
+        if last {
+            ledger::settle_up(&mut state.cash, &mut state.owing, price_level)
+                .expect("the bill fits");
+        }
         self.state = state;
         self.assessed_tax += closed.liability as f64 / 100.;
         self.tax_settlements += closed.due as f64 / 100.;
@@ -1247,6 +1294,7 @@ impl Assessor for Engine<'_> {
             self.rows,
             &state.tallies.payouts,
             &state.tallies.banks,
+            state.tallies.canada_owing,
             &state.pay,
             &state.annual,
             level,
@@ -1538,7 +1586,7 @@ mod tests {
     }
 
     #[test]
-    fn projection_keeps_the_calendar_and_settles_the_bill_after_december() {
+    fn projection_keeps_the_calendar_and_pays_the_year_on_the_laws_days() {
         use crate::runner::accounts::{Allocation, Market, run};
         use std::ops::ControlFlow;
 
@@ -1546,11 +1594,11 @@ mod tests {
         let mut branch = resumed(opening.clone(), 11);
         let mut observed = Vec::new();
         // A look at the start of December. The proposal spends from a
-        // copy, and can stop after January without a second terminal close.
+        // copy, and can stop after April without a terminal close.
         let months = run(
             &mut branch,
             &mut observed,
-            11..15,
+            11..17,
             |_, book, m| {
                 if m == 12 {
                     assert!(book.pending() > 0.);
@@ -1574,7 +1622,7 @@ mod tests {
             },
             |rows, m, receipt, bill| {
                 rows.push((bill, receipt.estate, receipt.resources));
-                Ok(if m == 12 {
+                Ok(if m == 15 {
                     ControlFlow::Break(())
                 } else {
                     ControlFlow::Continue(())
@@ -1582,12 +1630,22 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(months, 2);
+        assert_eq!(months, 5);
         assert_eq!(observed[0], (0., Some(0.), 200_000.));
-        assert_eq!(observed[1].0, branch.realized_gain_tax);
-        assert_eq!(observed[1].1, None);
-        assert!((observed[1].2 - (200_000. - branch.realized_gain_tax - 10.)).abs() < 1e-6);
+        // The year's tax is pending from its close in December until its
+        // balance falls due in April; nothing of it is paid before.
+        let tax = branch.realized_gain_tax;
+        for (k, row) in observed.iter().enumerate().skip(1) {
+            assert_eq!(row.0, tax, "month {}", 11 + k);
+            assert_eq!(row.1, None);
+        }
+        assert!((observed[1].2 - (200_000. - tax - 10.)).abs() < 1e-6);
+        assert!((observed[2].2 - (200_000. - tax - 20.)).abs() < 1e-6);
+        // From March the year's instalments on account of the next fall due
+        // too, each country's on its days, of the base the year's return makes.
+        let instalments = branch.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
         assert_eq!(branch.pending(), 0.);
+        assert!((observed[4].2 - (200_000. - tax - 40. - instalments)).abs() < 1e-6);
         assert_eq!(opening.total(), 700_000.);
         assert_eq!(opening.realized_gain_tax, 0.);
     }
@@ -1661,7 +1719,7 @@ mod tests {
     }
 
     #[test]
-    fn a_large_gain_is_billed_the_month_after_the_tax_year_closes() {
+    fn a_large_gain_falls_due_on_the_balance_day_after_the_tax_year_closes() {
         // What is left after the sale pays the bill: both countries' tax,
         // and the US's NIIT on top, which no credit reaches.
         let mut l = ledger(vec![
@@ -1676,13 +1734,21 @@ mod tests {
         // Both countries tax a gain of half a million well above 10% and below half.
         assert!(bill > 50_000. && bill < 250_000., "{bill}");
         assert_eq!(l.realized_gain_tax, bill);
-        // The next month's order raises the bill and the spending, and its
-        // payment settles the bill before spending.
+        // Each month's order raises what falls due and the spending, and its
+        // payment settles that before spending: nothing of the year's tax in
+        // January and February, the next year's first Canadian instalment in
+        // March, and in April the year's balances and the first US instalment.
         let before = l.total();
-        raise(&mut l, 12, [10., 0., 0.], 0.);
-        let paid = l.pay(12, 0., 10., 0., 0.).unwrap();
-        assert_eq!((paid.essential, paid.unfunded), (10., 0.));
-        assert!((before - l.total() - bill - 10.).abs() < 1e-6);
+        for month in 12..16 {
+            raise(&mut l, month, [10., 0., 0.], 0.);
+            let paid = l.pay(month, 0., 10., 0., 0.).unwrap();
+            assert_eq!((paid.essential, paid.unfunded), (10., 0.));
+            if month < 15 {
+                assert!((l.pending() - bill).abs() < 1e-6);
+            }
+        }
+        let instalments = l.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
+        assert!((before - l.total() - bill - instalments - 40.).abs() < 1e-6);
         assert_eq!(l.pending(), 0.);
     }
 
@@ -1697,9 +1763,9 @@ mod tests {
         raise(&mut l, 0, [700_000., 0., 0.], 0.);
         l.pay(0, 0., 700_000., 0., 0.).unwrap();
         l.grow([0.; 2]);
-        l.close_tax_year(0, 1., false);
+        // A bill fallen due and left unpaid.
+        l.set_pending(4_321.);
         let bill = l.pending();
-        assert!(bill > 1_000.);
 
         let january = l.pay(1, 0., 10., 0., 0.).unwrap();
         assert_eq!(january.essential, 0.);
@@ -1888,12 +1954,18 @@ mod tests {
         book.record_wages(0, 1., Some([wages, Wages::default()]));
         book.close_tax_year(11, 1., false);
         book.spend(200_000., 1., 12).unwrap();
+        // The months of the second year pay nothing: what falls due is left
+        // unpaid, the first year's balance and the second's instalments.
+        for month in 12..23 {
+            book.pay(month, 0., 0., 0., 0.).unwrap();
+        }
         book.set_payouts(0, [10_000., 30_000.]);
         let quote = book.tax_on_gains_to_date(1.);
         book.close_tax_year(23, 1., false);
         assert!(quote > 0.);
         // The quote is the tax the sales add, which the close books as the
-        // realized gain tax; the bill is the whole return of both years.
+        // realized gain tax; what is pending is the whole return of both
+        // years, fallen due or not.
         assert_eq!(quote, book.realized_gain_tax);
         assert!((book.pending() - (book.assessed_tax - book.income_withheld)).abs() < 1e-6);
     }

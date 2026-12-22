@@ -74,11 +74,13 @@ fn the_scheduled_settlement_carries_two_year_closes() {
         }
     };
 
+    // The stock lots' units, the taxable cash and the gains as April begins.
+    let mut april = (0., 0., [[0.; 3]; 2]);
     let months = accounts::run(
         &mut scheduled,
-        &mut (),
-        0..15,
-        |_, book, month| {
+        &mut april,
+        0..18,
+        |april, book, month| {
             match month {
                 1 => {
                     check_carry(book, &carry);
@@ -97,6 +99,13 @@ fn the_scheduled_settlement_carries_two_year_closes() {
                     near(book.pending(), bill);
                     near(book.resources(), book.available() - bill);
                 }
+                // The second year's tax falls due in April.
+                14 | 15 => near(book.pending(), bill),
+                16 => {
+                    near(book.pending(), bill);
+                    let cash = book.state.cash.accounts[book.taxable].cash as f64 / 100.;
+                    *april = (book.books[STOCK].units(), cash, book.gains());
+                }
                 _ => {}
             }
             Ok::<_, ()>(accounts::Allocation {
@@ -109,7 +118,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
             let essential = match month {
                 0 => 200_100.,
                 1 => 300_000.,
-                13 => 100.,
+                16 => 100.,
                 _ => 0.,
             };
             (quiet_spending(0., essential, 0., 0.), essential)
@@ -121,7 +130,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
         |_, month, receipt, essential| {
             near(receipt.paid.essential, essential);
             assert_eq!(receipt.paid.unfunded, 0.);
-            Ok(if month == 13 {
+            Ok(if month == 16 {
                 ControlFlow::Break(())
             } else {
                 ControlFlow::Continue(())
@@ -129,21 +138,30 @@ fn the_scheduled_settlement_carries_two_year_closes() {
         },
     )
     .unwrap();
-    assert_eq!(months, 14);
+    assert_eq!(months, 17);
     near(scheduled.realized_gain_tax, bill);
     assert_eq!(scheduled.pending(), 0.);
-    near(scheduled.total(), 1_000_000. - bill - 100.);
-    // Funding the prior year's tax realizes a gain in the new tax year: the
-    // rule sells the whole shares, at $2, that raise the bill and the month's
-    // spending. Ten percent of the proceeds is basis. A partial sale removes
-    // only whole cents of that cost, carrying the fraction with the remaining
-    // lot.
-    let sold = 500_000. - scheduled.books[STOCK].units();
+    // The next year's instalments, of the base the second year's return
+    // makes: Canada's in March and the US's in April.
+    let instalments = scheduled.state.owing.this.demanded;
+    let [us, canada] = instalments.map(|cents| cents as f64 / 100.);
+    near(scheduled.total(), 1_000_000. - bill - us - canada - 100.);
+    // Funding the prior year's tax realizes a gain in the new tax year: in
+    // April the rule sells the whole shares, at $2, that raise the balance,
+    // the US instalment and the month's spending beyond the cash March left.
+    // Ten percent of the proceeds is basis. A partial sale removes only whole
+    // cents of that cost, carrying the fraction with the remaining lot.
+    let (units, cash, gains) = april;
+    let sold = units - scheduled.books[STOCK].units();
     assert_eq!(sold.fract(), 0.);
     let proceeds = 2. * sold;
-    assert!(proceeds >= bill + 100. && proceeds - 2. < bill + 100.);
+    let needed = bill + us + 100. - cash;
+    assert!(
+        proceeds >= needed && proceeds - 2. < needed,
+        "{proceeds} {needed}"
+    );
     near(
-        scheduled.gains()[0][1],
+        scheduled.gains()[0][1] - gains[0][1],
         proceeds - (proceeds * 10.).floor() / 100.,
     );
 }
