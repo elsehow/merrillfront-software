@@ -73,6 +73,7 @@ fn public_book_operations_have_proof_links() {
                 && !row.starts_with("ledger.")
                 && !row.starts_with("lots.")
                 && !row.starts_with("withholding.")
+                && !row.starts_with("paying.")
         })
         .map(|row| {
             row.split_whitespace()
@@ -111,6 +112,7 @@ fn public_order_and_rounding_operations_have_proof_links() {
             "withholding",
             include_str!("../../../spec/rust/src/withholding.rs"),
         ),
+        ("paying", include_str!("../../../spec/rust/src/paying.rs")),
     ] {
         for name in source
             .lines()

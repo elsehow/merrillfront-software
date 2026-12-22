@@ -214,6 +214,16 @@ def payingOf (c : ℕ) : books.paying.Paying :=
         ⟨⟨false, 9#u32, 15#u32⟩, 250000#u64⟩, ⟨⟨false, 12#u32, 15#u32⟩, 250000#u64⟩],
       due := ⟨true, 4#u32, 30#u32⟩, counts_withheld := false }
 
+/-- The ledger's US paying is the specification's of the US's index. -/
+theorem us_eq : books.paying.us = Result.ok (payingOf 0) := by
+  unfold books.paying.us books.paying.quarter payingOf
+  simp
+
+/-- The ledger's Canadian paying is the specification's of Canada's index. -/
+theorem canada_eq : books.paying.canada = Result.ok (payingOf 1) := by
+  unfold books.paying.canada books.paying.quarter payingOf
+  simp
+
 theorem of_eq (c : Usize) : books.paying.of c = Result.ok (payingOf c.val) := by
   unfold books.paying.of books.paying.us books.paying.canada books.paying.quarter payingOf
   have hus : books.paying.US = 0#usize := by simp only [books.paying.US]

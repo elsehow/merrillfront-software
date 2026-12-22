@@ -235,6 +235,8 @@ run_cmd do
   -- The month's dues exactly: each country's instalments and balance, the total.
   covers ``books.paying.share_of ``Merrillfront.Simulator.Ledger.DuesFall.share_of_val
   covers ``books.paying.of ``Merrillfront.Simulator.Ledger.DuesFall.of_eq
+  covers ``books.paying.us ``Merrillfront.Simulator.Ledger.DuesFall.us_eq
+  covers ``books.paying.canada ``Merrillfront.Simulator.Ledger.DuesFall.canada_eq
   covers ``books.ledger.instalments_loop ``Merrillfront.Simulator.Ledger.DuesFall.instalments_loop_val
   covers ``books.ledger.instalments ``Merrillfront.Simulator.Ledger.DuesFall.instalments_val
   covers ``books.ledger.fall_due_loop ``Merrillfront.Simulator.Ledger.DuesFall.fall_due_loop_val
