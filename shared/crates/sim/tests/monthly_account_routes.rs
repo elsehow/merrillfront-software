@@ -2,8 +2,8 @@ use domain::{YearMonth, id::MemberId, tax_attribution::TaxAttribution, time::Dat
 use portfolio::units;
 use sim::{
     account_ledger::{
-        Asset, IncomeTax, Ledger, Opening, OwnerOpening, Position, PriorIncome, Rules, Treatment,
-        Wages,
+        Asset, IncomeTax, Ledger, Opening, OwnerOpening, Position, PriorIncome, Rules, TaxPosition,
+        Treatment, Wages,
     },
     runner::accounts,
 };
@@ -58,6 +58,16 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
         wage_usd: 0.,
         wage_cad: 0.,
         working_months: 0,
+        // A year before with no tax, nothing paid toward either year.
+        tax_position: TaxPosition {
+            tax: [0; 2],
+            withheld: [0; 2],
+            paid: [0; 2],
+            next: [0; 2],
+            base: [0; 2],
+            paid_this_year: [0; 2],
+            canada_owing: [0; 2],
+        },
     };
     let rules = Rules {
         pretax_withdrawal_tax_rate: 0.,

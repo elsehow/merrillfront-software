@@ -62,6 +62,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::ledger::pass --start-from books::ledger::close \
     --start-from books::ledger::fall_due --start-from books::ledger::post_dues \
     --start-from books::ledger::outstanding --start-from books::ledger::settle_up \
+    --start-from books::ledger::opening_owing \
     --start-from books::paying::us --start-from books::paying::canada \
     --start-from books::paying::of --start-from books::paying::share_of \
     --start-from books::paying::US --start-from books::paying::CANADA \

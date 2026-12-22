@@ -766,7 +766,11 @@ mod tests {
                "us_short_term_loss_carryforward": 0., "us_long_term_loss_carryforward": 0.,
                "canadian_net_capital_loss": 0., "usd_per_cad": 1., "tax_year": 2026,
                "us_filing_status": "MarriedJoint", "dates_of_birth": ["1970-03-01", "1972-03-01"],
-               "wage_usd": 0., "wage_cad": 0., "working_months": 0})
+               "wage_usd": 0., "wage_cad": 0., "working_months": 0,
+               // A year before with no tax, nothing paid toward either year.
+               "tax_position": {"tax": [0, 0], "withheld": [0, 0], "paid": [0, 0],
+                                "next": [0, 0], "base": [0, 0], "paid_this_year": [0, 0],
+                                "canada_owing": [0, 0]}})
     }
     /// A lot of the fund the rule buys, at its share price of 50 or 20 dollars.
     fn lot(asset: &str, value: f64, cost: f64) -> Value {

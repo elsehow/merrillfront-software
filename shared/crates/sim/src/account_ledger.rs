@@ -307,6 +307,60 @@ pub struct Opening {
     pub wage_usd: f64,
     pub wage_cad: f64,
     pub working_months: usize,
+    /// The household's tax position as the run opens: the year before's
+    /// tax and what was paid toward it and toward the opening year.
+    pub tax_position: TaxPosition,
+}
+
+/// The household's tax position as the run opens, in whole nominal US
+/// cents, each `[US, Canada]` pair the US's figure first; whoever states the
+/// opening converts any Canadian dollars. The year before the opening year
+/// is always stated, closed: from March as assessed, in January and
+/// February as February will assess it. A year with no tax is all zeros.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaxPosition {
+    /// The year before's tax less what it refunds, a net refund negative.
+    pub tax: [i64; 2],
+    /// What was withheld toward the year before.
+    pub withheld: [u64; 2],
+    /// What its instalments paid toward the year before.
+    pub paid: [u64; 2],
+    /// The base of the opening year's instalments that the year before's
+    /// assessment makes.
+    pub next: [u64; 2],
+    /// The base of the year before's own instalments, which the year before
+    /// it made; only an opening in January reads it, for the US's January
+    /// instalment toward the year before.
+    pub base: [u64; 2],
+    /// What was already paid toward the opening year on account of its
+    /// instalments, any overpayment of the year before applied to them
+    /// included; nothing in a January opening.
+    pub paid_this_year: [u64; 2],
+    /// Each filer's Canadian net tax owing for the year before (s. 156.1(1)),
+    /// in filer order, which the opening year's close reads for the next
+    /// year's instalments.
+    pub canada_owing: [u64; 2],
+}
+
+impl TaxPosition {
+    /// The tax owing as the run opens in `month` of the calendar, by the
+    /// proved rule (`ledger::opening_owing`).
+    fn owing(&self, month: u32) -> Result<Owing, String> {
+        let position = ledger::Position {
+            tax: self.tax,
+            withheld: self.withheld,
+            paid: self.paid,
+            next: self.next,
+            base: self.base,
+            paid_this_year: self.paid_this_year,
+        };
+        ledger::opening_owing(month, &position).map_err(|_| {
+            "the opening's tax position does not fit the ledger, or a January \
+             opening has something paid toward its year"
+                .to_string()
+        })
+    }
 }
 
 /// Rates, yields and the household's rebalancing rule. All annual rates are
@@ -656,6 +710,7 @@ impl Ledger {
             opening.account_names.clone(),
             opening.account_funds.clone(),
         )?;
+        let owing = opening.tax_position.owing(opening.start.month())?;
         Ok(Self {
             start: opening.start,
             treatments: opening.accounts.clone(),
@@ -699,7 +754,7 @@ impl Ledger {
                     rows: Default::default(),
                     payouts: [[0; 2]; 2],
                     banks,
-                    canada_owing: [0; 2],
+                    canada_owing: opening.tax_position.canada_owing,
                     level: rate_of(1.),
                 },
                 who: Who {
@@ -709,7 +764,7 @@ impl Ledger {
                 },
                 pay: Pay::default(),
                 annual: Annual::default(),
-                owing: Owing::default(),
+                owing,
             },
             books,
             pool_names: pools.keys().map(|name| name.to_string()).collect(),
@@ -1400,6 +1455,7 @@ mod tests {
     use domain::tax_attribution::TaxAttribution;
 
     mod life;
+    mod opening_tax;
     mod ownership;
     mod receipts;
     mod reconciliation;
@@ -1509,6 +1565,16 @@ mod tests {
             wage_usd: 0.,
             wage_cad: 0.,
             working_months: 0,
+            // A year before with no tax, nothing paid toward either year.
+            tax_position: TaxPosition {
+                tax: [0; 2],
+                withheld: [0; 2],
+                paid: [0; 2],
+                next: [0; 2],
+                base: [0; 2],
+                paid_this_year: [0; 2],
+                canada_owing: [0; 2],
+            },
         }
     }
 

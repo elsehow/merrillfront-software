@@ -158,6 +158,107 @@ pub struct Owing {
     pub this: Dues,
 }
 
+/// The household's tax position as the run opens, each country's, nominal
+/// US cents: the year before the opening year, closed, as its close would
+/// leave it (`Closing`), and what was paid toward each year.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Position {
+    /// The year before's tax less what it refunds, a net refund negative:
+    /// as assessed, or for an opening in January or February, as February
+    /// will assess it.
+    pub tax: [i64; 2],
+    /// What was withheld toward the year before.
+    pub withheld: [u64; 2],
+    /// What its instalments paid toward the year before.
+    pub paid: [u64; 2],
+    /// The base of the opening year's instalments the year before makes
+    /// (`Closing.next`).
+    pub next: [u64; 2],
+    /// The base of the year before's own instalments, which the year before
+    /// it made (`Dues.base`).
+    pub base: [u64; 2],
+    /// What was already paid toward the opening year on account of its
+    /// instalments, any overpayment of the year before applied to them
+    /// included.
+    pub paid_this_year: [u64; 2],
+}
+
+/// A country's tax of the year before less what was withheld toward it
+/// (`Closing.left`), refused unless it, and it less what was `paid` toward
+/// it, fit `i64`, and the base `next` makes fits `i64`.
+fn opening_left(tax: i64, withheld: u64, paid: u64, next: u64) -> Result<i64, Fault> {
+    let left = tax as i128 - withheld as i128;
+    let balance = left - paid as i128;
+    if left < i64::MIN as i128
+        || left > i64::MAX as i128
+        || balance < i64::MIN as i128
+        || balance > i64::MAX as i128
+        || next > i64::MAX as u64
+    {
+        return Err(Fault::Range);
+    }
+    Ok(left as i64)
+}
+
+/// **The tax owing as the run opens**, in `month` of the calendar (1 to 12),
+/// one rule for every month: the year before is closed (`position`); it is
+/// assessed from March, `ASSESSED_IN` having passed, its base then this
+/// year's; each country's balance of it has fallen due once it is assessed
+/// and the balance's month has passed. In January the owing is as December
+/// left it, the year before still this year's, for January to turn; so
+/// nothing can have been paid toward the opening year. Refused for a month
+/// outside the calendar, figures that do not fit (see [`opening_left`]), or
+/// a January opening with something paid toward its year.
+pub fn opening_owing(month: u32, position: &Position) -> Result<Owing, Fault> {
+    if month < 1 || month > 12 {
+        return Err(Fault::Range);
+    }
+    let us = opening_left(
+        position.tax[US],
+        position.withheld[US],
+        position.paid[US],
+        position.next[US],
+    )?;
+    let canada = opening_left(
+        position.tax[CANADA],
+        position.withheld[CANADA],
+        position.paid[CANADA],
+        position.next[CANADA],
+    )?;
+    let assessed = month > ASSESSED_IN;
+    let before = Dues {
+        base: position.base,
+        demanded: position.paid,
+        closed: Some(Closing {
+            left: [us, canada],
+            withheld: position.withheld,
+            next: position.next,
+        }),
+        assessed,
+        settled: [
+            assessed && month > paying::of(US).due.month,
+            assessed && month > paying::of(CANADA).due.month,
+        ],
+    };
+    let this = Dues {
+        base: if assessed { position.next } else { [0; 2] },
+        demanded: position.paid_this_year,
+        closed: None,
+        assessed: false,
+        settled: [false; 2],
+    };
+    if month == 1 {
+        if position.paid_this_year[US] != 0 || position.paid_this_year[CANADA] != 0 {
+            return Err(Fault::Range);
+        }
+        return Ok(Owing {
+            before: EMPTY_DUES,
+            this: before,
+        });
+    }
+    Ok(Owing { before, this })
+}
+
 /// One month's growth: interest and payouts into the accounts, and the
 /// taxable account's payouts tallied for the year in nominal cents. `units`
 /// is what the taxable lots hold of each sleeve, `quote`
