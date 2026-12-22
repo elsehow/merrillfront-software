@@ -157,8 +157,8 @@ assessed under that year's law on the household as the month begins; the
 basket, including its transfers and fee, if it is
 permitted and the books accept it, and otherwise nothing; the contributions and then the
 withdrawals, on the basket's day, if it is in the month, each withdrawal only
-from a plan (`Household.makes`), what is withheld from it paid on account of
-the owners' tax; the month's income, from outside and from the shares held,
+from a plan, or a payout withholding nothing (`Household.makes`), what is
+withheld from it paid on account of the owners' tax; the month's income, from outside and from the shares held,
 each deposited in its account, what is dated on or before the action's day
 (`Action.day`) first; the month's tax payments, each on its day, paid first out of
 the income just deposited (each account it was deposited into, in the order it was paid, gives what it
@@ -761,8 +761,8 @@ exactly when it cannot be executed. `Household.rebalance_iff` gives the
 date, permission, funding and trade conditions for acceptance. Every
 contribution and every withdrawal is reported refused when the action is
 dated outside its month; and otherwise each withdrawal from an account that
-is not a plan, or withholding toward a country less than it requires
-(`Household.makes_iff`), and no other. -/
+is neither a plan nor a payout withholding nothing, or withholding toward a
+country less than it requires (`Household.makes_iff`), and no other. -/
 theorem step_refused :
     ((step plans identical assess month law before h a o).2.refused.basket = true ↔
       h.executeBasket law identical month o.quote o.permissions plans a o.counted = none) ∧

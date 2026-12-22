@@ -167,6 +167,34 @@ example :
       month.1.books.holdings.cash .checking = 76_000_00 := by
   decide
 
+/-- **A payout from a TFSA.** Ben's TFSA, his alone, holds $3.00 and the brokerage, which he holds
+jointly with Ada, nothing; the household spends nothing this month. Ben takes $1.00 out of the TFSA
+into the brokerage (`Plans.payout`): the step makes it, withholding nothing, and reports it paid to
+him, a withdrawal that neither country reads as income (`Payment.read`: a TFSA holds no pension).
+The TFSA ends with $2.00 and the brokerage with $1.00. The same move as a basket's transfer, though
+transfers are permitted, is refused: the two accounts are not held alike
+(`Household.routeAllowed`), and nothing moves. -/
+example :
+    let start : House := { household inCanada held (fun a => if a = .tfsa then 3_00 else 0) with
+      plan := { essentials := fun _ => 0 } }
+    let quiet : Out :=
+      { quote := fun _ _ => 100_00 * Share.unit, events := [], permissions := { transfer := fun _ _ => true } }
+    let action : Action Country Acct Fund (Person → Canada.GiftClaim Person) :=
+      { date := Date.mk 2026 11 2, funding := checkingOnly, elections := fun _ => {} }
+    let fromTfsa : Withdrawal Country Acct := { plan := .tfsa, account := .brokerage, amount := 1_00 }
+    let paidOut := step plans identical engine november (law _) (law _) start
+      { action with withdrawals := [fromTfsa] } quiet
+    let moved := step plans identical engine november (law _) (law _) start
+      { action with transfers := [⟨.tfsa, .brokerage, 1_00⟩] } quiet
+    paidOut.2.refused.withdrawals = [] ∧ paidOut.2.withdrawn = 1_00 ∧ paidOut.2.withheld = [] ∧
+      paidOut.1.books.holdings.cash .tfsa = 2_00 ∧ paidOut.1.books.holdings.cash .brokerage = 1_00 ∧
+      paidOut.2.paid = [⟨.ben, Date.mk 2026 11 2, .tfsa, 1_00, .withdrawn 3_00⟩] ∧
+      paidOut.2.paid.all (fun x => (Payment.read wrapperOf Canada.shelters x).isNone) ∧
+      paidOut.2.paid.all (fun x => (Payment.read wrapperOf US.shelters x).isNone) ∧
+      moved.2.refused.basket = true ∧ moved.1.books.holdings.cash .tfsa = 3_00 ∧
+      moved.1.books.holdings.cash .brokerage = 0 := by
+  decide
+
 /-- November's action dated December 2, with a contribution of $1,000 from
 checking to the RRSP: the basket, the withdrawal and the contribution are each
 refused and reported (`step_refused`). Nothing leaves the RRSP or is withheld

@@ -106,11 +106,11 @@ end Household
 wrappers `plan` says are plans, and what each country requires withheld from
 a withdrawal from one (`Law.US.minimumWithheld`, toward `usJ`;
 `Law.Canada.minimumWithheld`, toward `caJ`, its payee residing in
-`residence`). -/
+`residence`); no other wrapper pays out (`Plans.payout`). -/
 def Plans.usCanada [DecidableEq Jurisdiction] (usJ caJ : Jurisdiction) (plan : Wrapper → Bool)
     (residence : Canada.Residence) : Plans Jurisdiction Wrapper :=
-  ⟨plan, fun w amount j =>
-    if j = usJ then US.minimumWithheld w amount else if j = caJ then Canada.minimumWithheld residence w amount else 0⟩
+  { plan, minimum := fun w amount j =>
+      if j = usJ then US.minimumWithheld w amount else if j = caJ then Canada.minimumWithheld residence w amount else 0 }
 
 namespace Run
 

@@ -51,8 +51,9 @@ what has happened so far (`SoFar`), and chooses the actions.
 The step is never refused. A basket dated outside its month, or one the books
 refuse, is refused as a whole: it changes nothing, and the report says so.
 So are the contributions and withdrawals of an action dated outside its
-month, and a withdrawal from an account that is not a plan; a plan a funding
-order names is skipped (`Plans`, `step_plans`).
+month, and a withdrawal from an account that is neither a plan nor a payout
+withholding nothing (`Plans.payout`); a plan a funding order names is skipped
+(`Plans`, `step_plans`).
 Spending the accounts cannot pay is left unpaid and reported, essentials
 paid first. A life event and a settling are never refused.
 
@@ -283,7 +284,10 @@ each country's tax, paid to that country on account of the owners' tax for
 the year, and deposits the rest in `account`. Together they are never more
 than the gross (`within`). What is withheld is the household's to give, as a
 pay's is (`Pay.withheld`): what it elects on Form W-4R, or asks an RRSP's
-issuer to withhold, figured outside the spec. -/
+issuer to withhold, figured outside the spec. A withdrawal may also be a
+payout from a shelter that is not a plan, a TFSA say (`Plans.payout`): its
+owners take their own cash out, nothing withheld, and put it in `account`,
+whoever holds that. -/
 structure Withdrawal (Jurisdiction Account : Type) where
   plan : Account
   account : Account
@@ -341,11 +345,15 @@ plan with each wrapper to withhold toward its tax (`minimum`; for the US and
 Canada, `Law.US.minimumWithheld`, `Law.Canada.minimumWithheld`). A plan pays
 out only by a withdrawal the household orders, which its payer withholds from
 (`Withdrawal`): the step skips a plan a funding order names, and refuses a
-withdrawal from an account that is not a plan, or one that withholds less
-than its minimum. -/
+withdrawal that withholds less than its minimum. Which other wrappers pay out
+by a withdrawal the household orders, nothing withheld (`payout`): a shelter
+that is not a plan, such as a TFSA, whose owners may take their cash out into
+any account, as no transfer between accounts may (`Household.routeAllowed`).
+The step refuses a withdrawal from any other account. -/
 structure Plans (Jurisdiction Wrapper : Type) where
   plan : Wrapper → Bool
   minimum : Wrapper → ℕ → Jurisdiction → ℕ
+  payout : Wrapper → Bool := fun _ => false
 
 /-- What a household chooses at the start of a month: a basket traded on
 `date`, its sales and then its purchases, each at that day's quote; its
@@ -481,23 +489,43 @@ def isPlan (h : Household Jurisdiction Person Account Security Wrapper Status It
     (account : Account) : Bool :=
   plans.plan (h.books.holdings.wrapper account)
 
+/-- Whether `account` pays out by a withdrawal with nothing withheld: its wrapper is one `plans`
+says does (`Plans.payout`). -/
+def paysOut (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (plans : Plans Jurisdiction Wrapper) (account : Account) : Bool :=
+  plans.payout (h.books.holdings.wrapper account)
+
 /-- Whether the step makes withdrawal `w` of action `a` in `month` from `h`'s
-accounts: only if `a` is dated in the month, `w` is from a plan, and it
-withholds toward each country at least what that country requires
-(`Plans.minimum`). -/
+accounts: only if `a` is dated in the month, `w` is from a plan or is a payout
+that withholds nothing (`Plans.payout`), and it withholds toward each country
+at least what that country requires (`Plans.minimum`). -/
 def makes [FinEnum Jurisdiction] (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (plans : Plans Jurisdiction Wrapper) (month : Month) (a : Action Jurisdiction Account Security Election)
     (w : Withdrawal Jurisdiction Account) : Bool :=
-  decide (a.date.toMonth = month) && h.isPlan plans w.plan && w.meets (plans.minimum (h.books.holdings.wrapper w.plan))
+  decide (a.date.toMonth = month) &&
+    (h.isPlan plans w.plan || h.paysOut plans w.plan && decide ((w.withheld.map (·.2)).sum = 0)) &&
+    w.meets (plans.minimum (h.books.holdings.wrapper w.plan))
 
 /-- **What the step makes of a withdrawal**: exactly one dated in the month,
-from a plan, withholding toward each country at least its minimum. -/
+from a plan or a payout withholding nothing, withholding toward each country at
+least its minimum. -/
 theorem makes_iff [FinEnum Jurisdiction] (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (plans : Plans Jurisdiction Wrapper) (month : Month) (a : Action Jurisdiction Account Security Election)
     (w : Withdrawal Jurisdiction Account) :
-    h.makes plans month a w = true ↔ a.date.toMonth = month ∧ h.isPlan plans w.plan = true ∧
+    h.makes plans month a w = true ↔ a.date.toMonth = month ∧
+      (h.isPlan plans w.plan = true ∨ h.paysOut plans w.plan = true ∧ (w.withheld.map (·.2)).sum = 0) ∧
       ∀ j, plans.minimum (h.books.holdings.wrapper w.plan) w.amount j ≤ w.toward j := by
   simp [makes, Withdrawal.meets_iff, Bool.and_eq_true, and_assoc]
+
+/-- **What the step makes of a withdrawal from an account that pays out only as a plan**:
+exactly one dated in the month, from a plan, withholding toward each country at
+least its minimum. -/
+theorem makes_plan_iff [FinEnum Jurisdiction] (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (plans : Plans Jurisdiction Wrapper) (month : Month) (a : Action Jurisdiction Account Security Election)
+    (w : Withdrawal Jurisdiction Account) (only : h.paysOut plans w.plan = false) :
+    h.makes plans month a w = true ↔ a.date.toMonth = month ∧ h.isPlan plans w.plan = true ∧
+      ∀ j, plans.minimum (h.books.holdings.wrapper w.plan) w.amount j ≤ w.toward j := by
+  simp [makes, Withdrawal.meets_iff, Bool.and_eq_true, and_assoc, only]
 
 /-- The funding order the step pays by from `h`'s accounts: `order` without
 the plans it names. -/
