@@ -966,10 +966,14 @@ What the ledger is:
   modules of the proved crate `books` (`shared/spec/rust`), and every public
   function in them is translated in the build (Charon and Aeneas, by
   `rust/extract.sh`) into `Core/Extracted/Books.lean`. The ledger's month is
-  tied to the specification's step (`Ledger/TieAny.lean`) only in months
-  with no tax due, no assessment and no close: under the encoded laws May,
-  July, August, October and November, and not a run's last month. A whole
-  run is not tied yet.
+  tied to the specification's step (`Ledger/TieAny.lean`) in any month:
+  with tax due, February's assessment of the year before, December's close,
+  the run's last month, and no life event or one death. A run of months ties
+  by induction from an opening in March or later (`Tied`, `opening_tied`).
+  The worked months (`Ledger/TieExamples.lean`) are a quiet May, a July
+  that trades in a TFSA and a December that closes the year, each from an
+  opening, and a February that assesses a balance left to pay, from a state
+  built to stand for the household.
 * Floating point remains in the market figures and their conversion, in the
   band decision of the rebalance review, in the real-dollar views a caller
   reads (`total`, `available`, `resources`, `stock_share`,
@@ -993,9 +997,11 @@ those tests or in the ledger's own comment:
   stepped up.
 * No account can be reserved from spending.
 * There are no wash sales or superficial losses.
-* The ledger assesses a year at its December close and keeps what it owes
-  until it falls due; the specification assesses it on February 1. Both
-  demand the instalments and each country's balance on the law's days.
+* The ledger reckons a year's tax at its December close, at the year's
+  price level, and assesses it in February, when the specification assesses
+  it under the law it is told; the two agree under the indexed-law
+  assumption below. Both demand the instalments and each country's balance
+  on the law's days.
 
 What the simulator assumes:
 
@@ -1015,6 +1021,39 @@ What the simulator assumes:
   It is exact by construction, since that is how the simulator assesses a
   later year; it says what law the forecast runs under, not what law will
   be enacted (`Ledger/IndexedLaw.lean`, `TodaysLawIndexed`).
+* **One price level a tax year.** A year's amounts are deflated once by
+  the level at its first month, and its tax is indexed back once by it. A
+  demanded amount is fixed in nominal cents when it is demanded.
+* **The month's tax is one net amount.** The month's fresh dues, balances
+  and refunds and what was carried are one bill; a net refund is received
+  whole in the account the action names (`refundTo`), the taxable account
+  in the tie.
+* **The basket's fee is paid from the trading account.** The fee the
+  trades do not bear is paid from the account the action names
+  (`feeFrom`), the taxable account in the tie, and the basket is refused
+  when that account's cash does not cover it, as the ledger refuses.
+
+Two more are the shell's, not the tie's:
+
+* **Withholding by plan kind.** Each withdrawal from a pretax account is
+  withheld at its plan's highest percent the law requires, toward its
+  plan's one country (`books::withholding`, proved in
+  `Ledger/Withholding.lean`).
+* **Resources count the year so far.** What the household's rule reads as
+  pending tax is the bill, the closed years' balances not yet demanded and
+  the engine's tax on the open year so far, less what was withheld and
+  demanded; a refund not yet demanded counts only once its cash arrives.
+
+Still owed:
+
+* a worked run that chains December, January and February from an opening;
+* that the taxable order's sales and purchases (`sell_picks`, `buy_whole`)
+  return when their amounts fit, as the plan's trades do (`trade_returns`),
+  so that a trading month's order need not be given as returned;
+* the basket's gate (nothing left to match) discharged from the ledger's
+  loss check instead of taken;
+* an opening in January or February;
+* a month with a life event other than one death, or with two.
 
 ### The step
 

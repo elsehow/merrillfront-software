@@ -216,7 +216,11 @@ to choose the next caller to check.
     to the specification's step
     ([`TieAny.lean`](Merrillfront/Simulator/Ledger/TieAny.lean)) in any
     month, with tax due, February's assessment, December's close, the run's
-    last month and a death (each year's law taken as today's, indexed). At
+    last month and a death (each year's law taken as today's, indexed). It
+    assumes one price level a tax year, the month as the resolution, the
+    month's tax as one net amount and the basket's fee paid from the
+    trading account; withholding by plan kind and resources that count the
+    year so far are the shell's. At
     the end the ledger's bill is what was carried and the ending's
     balances. A month's life events are tied when they are none or one
     death; other life events, and two in a month, remain. Floating point
@@ -224,8 +228,10 @@ to choose the next caller to check.
     the real-dollar views callers read.
     The ledger has fractional share units where the spec has whole shares,
     one taxable account, no wash sales and no account reserved from spending.
-    Equivalence across pricing, income, succession and annual assessment is
-    still open.
+    Still owed: a worked run chaining December, January and February from
+    an opening, that the taxable order's sales and purchases return when
+    their amounts fit, the basket's gate discharged from the loss check, an
+    opening in January or February, and other life events.
     See ["How production compares"](Merrillfront/Simulator/README.md#how-production-compares).
 
 ### Returns and decisions

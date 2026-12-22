@@ -60,6 +60,35 @@ February that assesses the year before, with a balance left to pay, from a state
 that example is still owed; it is not a gap in the theorem, which reaches February from any state
 satisfying `Inv`.
 
+**What the tie assumes of the simulator.** Each is how the specification reads the simulator's month, an
+input or a reading of it, not a fact the ledger proves:
+* one price level a tax year, the level at its first month: the year's amounts are deflated by it once
+  and its tax indexed back by it once (`Closes.nominalV`), and the law of each year is today's law indexed
+  by it (`IndexedLaw.TodaysLawIndexed`, above);
+* the month is the resolution: every due the law dates in the month, whatever its day, is demanded
+  before the month's spending, and the month's withholding counts toward its instalments (`step`,
+  `Laws.instalments`);
+* the month's tax is one net amount: its fresh dues, balances and refunds with what was carried, one
+  bill, a net refund received whole in the account the action names (`Action.refundTo`), the taxable
+  account here (`IncomeIn.refund_into`);
+* the basket's fee is paid from the account the action names (`Action.feeFrom`), the taxable account
+  here (`TieExecute.OrderIn.fee_from`), refused when its cash does not cover it, as the ledger refuses.
+Two more are the shell's, outside this tie, which is of the ledger's integer month: each withdrawal from a
+pretax account is withheld at its plan's highest required percent toward its plan's one country (the
+ledger's `most_withheld_percent` and `withheld_toward`, proved in `Ledger/Withholding.lean`, are what the
+shell calls); and the resources the household's rule reads count the tax on the year so far, a refund not
+yet demanded counted only once it arrives.
+
+**What is still owed.**
+* a worked run that chains December, January and February from an opening (above);
+* the taxable order's returns: that `sell_picks` and `buy_whole` return when their amounts fit, as
+  `trade_returns` shows of the plan's trades, so that a trading month's order need not be given as
+  returned;
+* the basket's gate (`TieTradeMonth.TradeIn.gate`: its sales and purchases leave nothing to match)
+  discharged from the ledger's loss check (`basket::check_losses`) instead of taken;
+* an opening in January or February (`TieDues.OpeningIn.late`), whose year before the ledger is not told;
+* a month with a life event other than one death, or with two.
+
 **What a month takes of the household's cash order.** Any month takes only that the action's funding
 order is the ledger's payment order and lists the taxable account (`IncomeIn.listed`,
 `IncomeIn.ordered`), so a cash order of mixed kinds (the taxable account, a plan, a TFSA-like account,
