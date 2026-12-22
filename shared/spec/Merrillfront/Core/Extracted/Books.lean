@@ -8548,20 +8548,8 @@ def withholding.most_withheld_percent
   | withholding.PlanKind.RrspOtherProvince => ok 20#u64
   | withholding.PlanKind.RrspOutside => ok 30#u64
 
-/-- [books::withholding::withholds_enough]:
-    Source: 'src/withholding.rs', lines 43:0-45:1
-    Visibility: public -/
-def withholding.withholds_enough
-  (plan : withholding.PlanKind) (withhold : Std.U64) : Result Bool := do
-  let i ← lift (UScalar.cast .U128 withhold)
-  let i1 ← i * 100#u128
-  let i2 ← withholding.most_withheld_percent plan
-  let i3 ← lift (UScalar.cast .U128 i2)
-  let i4 ← i3 * postings.RATE
-  ok (i1 >= i4)
-
 /-- [books::withholding::withheld_toward]:
-    Source: 'src/withholding.rs', lines 52:0-61:1
+    Source: 'src/withholding.rs', lines 45:0-54:1
     Visibility: public -/
 def withholding.withheld_toward
   (plan : withholding.PlanKind) : Result Std.Usize := do

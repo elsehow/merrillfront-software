@@ -37,13 +37,6 @@ pub fn most_withheld_percent(plan: PlanKind) -> u64 {
     }
 }
 
-/// Whether withholding at the rate `withhold`, over `postings::RATE`, from
-/// every withdrawal from `plan` withholds at least what the law requires,
-/// whatever its amount: whether the rate is at least the highest percent.
-pub fn withholds_enough(plan: PlanKind, withhold: u64) -> bool {
-    withhold as u128 * 100 >= most_withheld_percent(plan) as u128 * crate::postings::RATE
-}
-
 /// The country a withdrawal from `plan` is withheld toward, by
 /// `crate::paying`'s index: the one country that requires anything withheld
 /// from it (`Law.US.minimumWithheld`, `Law.Canada.minimumWithheld`), the US
