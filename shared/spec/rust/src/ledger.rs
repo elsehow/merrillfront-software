@@ -139,6 +139,17 @@ pub struct Dues {
     pub settled: [bool; 2],
 }
 
+/// A tax year's dues before anything of it has fallen due: no base, nothing
+/// demanded, not closed, assessed or settled. Spelled out rather than
+/// `Dues::default()`, whose `Option` default has no translation.
+const EMPTY_DUES: Dues = Dues {
+    base: [0; 2],
+    demanded: [0; 2],
+    closed: None,
+    assessed: false,
+    settled: [false; 2],
+};
+
 /// The two tax years whose tax can still fall due: the year before's and
 /// this year's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -836,7 +847,7 @@ fn instalments(
 pub fn fall_due(owing: &mut Owing, annual: &Annual, month: u32) -> Result<i64, Fault> {
     if month == 1 {
         owing.before = owing.this;
-        owing.this = Dues::default();
+        owing.this = EMPTY_DUES;
     }
     if month == ASSESSED_IN && !owing.before.assessed {
         if let Some(closing) = owing.before.closed {
