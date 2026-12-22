@@ -6,7 +6,7 @@ public import Merrillfront.Simulator.Ledger.TieExamples
 # A household that opens with a taxable lot
 
 The worked months of `TieExamples` open with no share in the taxable account. Here the same household
-opens with one taxable lot, 100 units of the stock sleeve's security bought in March 2027 for $80 in
+opens with one taxable lot, 100,000 units of the stock sleeve's security bought in March 2027 for $80 in
 each country and held by Ada and Ben in equal shares, and its second account is a Roth IRA, read as
 the ledger's third treatment (`rothAccount`), holding only cash. The ledger's side is the real lots
 of `TieExamples`, each sleeve opened by `lots::open`, with the shell's receipt of the lot
@@ -29,8 +29,8 @@ open Merrillfront Merrillfront.Law Merrillfront.Cast Merrillfront.Monthly Merril
 
 /-- The day the opening lot was bought. -/
 def gainDate : Date := Date.mk 2027 3 2
-/-- The opening lot's units: 100 of the stock sleeve's security. -/
-def gainUnits : U64 := 100#u64
+/-- The opening lot's units: 100,000 of the stock sleeve's security. -/
+def gainUnits : U64 := 100_000#u64
 /-- The opening lot's basis, US then Canadian: $80 in each country. -/
 def gainBasis : Array U64 2#usize := Array.make 2#usize [80_00#u64, 80_00#u64]
 /-- **The opening lot**: received into the purchase holding, Ada's and Ben's in equal shares, of the
@@ -78,18 +78,18 @@ def emptyG (cash roth : ℕ) : Books Country Person (Fin 2) ℕ Wrapper :=
 /-- The opening lot's cost in each country. -/
 def gainCost : Country → ℕ := reading.proceeds fun j => (gainBasis.val[j.val]!).val
 
-theorem gain_acquires (cash roth : ℕ) : ((emptyG cash roth).acquire 0 0 gainDate 100 0 gainCost).isSome := by
+theorem gain_acquires (cash roth : ℕ) : ((emptyG cash roth).acquire 0 0 gainDate 100_000 0 gainCost).isSome := by
   rw [Books.acquire_isSome]
   exact ⟨by decide, Nat.zero_le _⟩
 
 /-- **The books at the opening**: the empty books with the opening lot acquired into the taxable
 account. -/
 def gainBooks (cash roth : ℕ) : Books Country Person (Fin 2) ℕ Wrapper :=
-  (((emptyG cash roth).acquire 0 0 gainDate 100 0 gainCost).get (gain_acquires cash roth)).1
+  (((emptyG cash roth).acquire 0 0 gainDate 100_000 0 gainCost).get (gain_acquires cash roth)).1
 
 theorem gain_acquired (cash roth : ℕ) :
-    (emptyG cash roth).acquire 0 0 gainDate 100 0 gainCost =
-      some (gainBooks cash roth, (((emptyG cash roth).acquire 0 0 gainDate 100 0 gainCost).get (gain_acquires cash roth)).2) :=
+    (emptyG cash roth).acquire 0 0 gainDate 100_000 0 gainCost =
+      some (gainBooks cash roth, (((emptyG cash roth).acquire 0 0 gainDate 100_000 0 gainCost).get (gain_acquires cash roth)).2) :=
   (Option.some_get (gain_acquires cash roth)).symm
 
 /-- Retitling the taxable account to the purchase holding's owners leaves the holdings as they are. -/
@@ -106,7 +106,7 @@ theorem gain_run (cash roth : ℕ) : ∃ k,
     List.flatMap_nil, List.map_nil, List.append_nil, List.cons_append, List.nil_append, retitled]
   have t : Function.update holdingOf reading.taxable (Holding.inCommon (title gainLot.holding.val)) = holdingOf :=
     retitled
-  have q : gainLot.q.val = 100 := rfl
+  have q : gainLot.q.val = 100_000 := rfl
   have hold : (gainBooks cash roth).holdings.holding = holdingOf := by
     obtain ⟨pos, paidFor, drawn, hh, -, -⟩ := TieShelter.acquire_facts (gain_acquired cash roth)
     obtain ⟨-, hpf⟩ := Holdings.withdraw_accepted _ _ _ _ drawn
@@ -114,7 +114,7 @@ theorem gain_run (cash roth : ℕ) : ∃ k,
   rw [t, q]
   simp only [Books.run, Books.step, Option.bind_some, Option.map_some]
   rw [r _ rfl]
-  change ∃ k, Option.map _ (((emptyG cash roth).acquire 0 0 gainDate 100 0 gainCost).bind _) = _
+  change ∃ k, Option.map _ (((emptyG cash roth).acquire 0 0 gainDate 100_000 0 gainCost).bind _) = _
   rw [gain_acquired]
   simp only [Option.bind_some, r _ hold, Option.map_some]
   exact ⟨_, rfl⟩
@@ -156,7 +156,7 @@ theorem gain_reads (cash roth : ℕ) (day : U64) :
 
 
 /-- **The books at the opening**: the accounts' wrappers, owners, cash and pooling as at the start,
-nothing in the Roth IRA, and in the taxable account one block of 100 units of the stock sleeve's
+nothing in the Roth IRA, and in the taxable account one block of 100,000 units of the stock sleeve's
 security. -/
 theorem gain_fields (cash roth : ℕ) :
     (gainBooks cash roth).holdings.wrapper = wrapperG ∧ (gainBooks cash roth).holdings.holding = holdingOf ∧
@@ -164,11 +164,11 @@ theorem gain_fields (cash roth : ℕ) :
       (gainBooks cash roth).pools = (fun j => (law2026 j).pools) ∧
       (gainBooks cash roth).holdings.lots 1 = [] ∧
       ∃ blk : Block Person ℕ, (gainBooks cash roth).holdings.lots 0 = [some blk] ∧ blk.security = 0 ∧
-        blk.shares = 100 := by
+        blk.shares = 100_000 := by
   obtain ⟨pos, paidFor, drawn, hh, hp, -⟩ := TieShelter.acquire_facts (gain_acquired cash roth)
   obtain ⟨-, hpf⟩ := Holdings.withdraw_accepted _ _ _ _ drawn
   rw [hh, hp, hpf]
-  refine ⟨rfl, rfl, ?_, rfl, rfl, (emptyG cash roth).holdings.block 0 0 gainDate 100 pos,
+  refine ⟨rfl, rfl, ?_, rfl, rfl, (emptyG cash roth).holdings.block 0 0 gainDate 100_000 pos,
     by simp [Holdings.addBlock, emptyG, Books.opening], rfl, ?_⟩
   · funext a; simp [Function.update_eq_self, emptyG, Books.opening, Holdings.addBlock]
   · simp [Holdings.block, Block.shares, Ownership.total_apportion]

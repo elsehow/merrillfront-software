@@ -989,7 +989,10 @@ What the ledger is:
   The worked months (`Ledger/TieExamples.lean`) are a quiet May, a July
   that trades in an RRSP and a December that closes the year, each from an
   opening, and a February that assesses a balance left to pay, from a state
-  built to stand for the household.
+  built to stand for the household. From an opening whose taxable account
+  holds a lot (`Ledger/TieGainExamples.lean`), a July sells half of it at a
+  gain in each country and buys in the taxable account, on the real lots
+  (`Ledger/TieGainJuly.lean`).
 * Floating point remains in the market figures and their conversion, in the
   band decision of the rebalance review, in the real-dollar views a caller
   reads (`total`, `available`, `resources`, `stock_share`,
