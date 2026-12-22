@@ -215,10 +215,24 @@ def holdingOf : Fin 2 → Holding Person := ![Holding.inCommon joint, Holding.in
 /-- The accounts' wrappers: an ordinary account, then an RRSP. -/
 def wrapperOf : Fin 2 → Wrapper := ![.ordinary, .rrsp]
 
-/-- A withdrawal that is not from a plan is read as one from a TFSA, which the US does not shelter. -/
-theorem payout_unsheltered (w : Wrapper) (pays : StepExamples.plans.payout w = true) :
-    Law.US.shelters w = false := by
-  cases w <;> first | (exact absurd pays (by decide)) | decide | exact absurd pays (by simp [StepExamples.plans])
+/-- **How an account of the ledger's third treatment is read**, neither taxable nor pretax: as a Roth
+IRA whose owner's election under Art. XVIII(7) of the treaty is in force, to which nothing has been
+contributed while its owner was resident in Canada, and whose every payout is a qualified
+distribution (`Law.Wrapper.rothIra`). These are the household's facts, not the ledger's
+(`TieAny`'s reach note). -/
+def rothAccount : Wrapper := .rothIra true false true
+
+/-- **The reading exists, and both laws shelter it under its facts**: the step's plans do not count a
+`rothAccount` a plan, pay out of it withholding nothing toward either country, and neither return reads
+its payout (`Law.Wrapper.pension`); every year's US and Canadian law shelters it, as a trading month
+takes of every account but the taxable one (`TieTradeMonth.GateIn.sheltered`). -/
+theorem roth_reading : StepExamples.plans.plan rothAccount = false ∧ StepExamples.plans.payout rothAccount = true ∧
+    (∀ amount j, StepExamples.plans.minimum rothAccount amount j = 0) ∧ rothAccount.pension = none ∧
+    ∀ y j, (StepExamples.law y j).shelters rothAccount = true := by
+  refine ⟨by decide, by decide, fun amount j => by cases j <;> rfl, rfl, fun y j => ?_⟩
+  by_cases e : y = 2026
+  · subst e; cases j <;> rfl
+  · cases j <;> simp only [StepExamples.law, e, ↓reduceDIte] <;> exact rfl
 
 /-- The accounts' cash: `cash` in the taxable account, `rrsp` in the RRSP. -/
 def cashOfs (cash rrsp : ℕ) : Fin 2 → ℕ := ![cash, rrsp]

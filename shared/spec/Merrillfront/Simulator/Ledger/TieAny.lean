@@ -80,9 +80,16 @@ input or a reading of it, not a fact the ledger proves:
   basis outside the taxable account, and so it records neither gains nor losses there; an account one
   country shelters and the other taxes (a TFSA or an RESP held by a US person) has gains and losses the
   ledger cannot record. Each plan a pretax account may be read as is sheltered by both encoded laws
-  (`planWrapper_sheltered`). The encoded laws shelter one wrapper by both that is not a plan, a Roth
-  IRA under its facts (`Law.Wrapper.rothIra`); the step's plans do not yet pay out of one, so an
-  account the ledger treats as sheltered and not a plan is not reached in a month that trades.
+  (`planWrapper_sheltered`). An account of the third treatment is read as a Roth IRA
+  (`TieExamples.rothAccount`), on three facts about the household the ledger does not carry: the
+  owner's election under Art. XVIII(7) of the treaty to defer Canadian tax on what accrues in it is in
+  force; nothing is contributed to it while the owner is resident in Canada (the ledger has no
+  contributions, so this is already so); and every payout from it is a qualified distribution under
+  §408A(d)(2). The simulator does not model the tax and additional tax on an early distribution of
+  earnings, nor the ordering of contributions before earnings. Under these facts both encoded laws
+  shelter it, the step's plans pay out of it withholding nothing, and neither return reads its payout
+  (`TieExamples.roth_reading`). The encoded TFSA, which the US does not shelter, is no reading of a
+  ledger account.
 Two more are the shell's, outside this tie, which is of the ledger's integer month: each withdrawal from a
 pretax account is withheld at its plan's highest required percent toward its plan's one country (the
 ledger's `most_withheld_percent` and `withheld_toward`, proved in `Ledger/Withholding.lean`, are what the

@@ -56,15 +56,15 @@ def identical : Country → Fund → Fund → Bool := fun _ _ _ => false
 
 /-- Which wrappers are plans, paying out only by a withdrawal the household
 orders: an RRSP, an IRA, a 401(k) or 403(b), and a governmental §457(b) plan.
-A TFSA is not one: it pays out by a withdrawal with nothing withheld
-(`Plans.payout`). What each country requires withheld from a withdrawal is
+A TFSA or a Roth IRA is not one: each pays out by a withdrawal with nothing
+withheld (`Plans.payout`). What each country requires withheld from a withdrawal is
 its law's, Ada and Ben residing in British Columbia (`Plans.usCanada`). -/
 def plans : Plans Country Wrapper :=
   { Plans.usCanada .us .canada (fun
       | .rrsp | .ira | .elective | .governmental => true
       | _ => false) .otherProvince with
     payout := fun
-      | .tfsa => true
+      | .tfsa | .rothIra _ _ _ => true
       | _ => false }
 
 /-- When each was born: Ada on January 15, 1970, Ben on July 1, 1968, and their

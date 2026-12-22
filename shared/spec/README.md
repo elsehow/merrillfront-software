@@ -233,6 +233,10 @@ to choose the next caller to check.
     it takes every account but the taxable one to be sheltered by every
     country's law, so an account only one country shelters (a TFSA or RESP
     of a US person) is not reached, and the simulator cannot be told one.
+    An account neither taxable nor pretax is read as a Roth IRA whose
+    owner's treaty election is in force, nothing contributed while resident
+    in Canada, every payout a qualified distribution: so both laws shelter
+    it and neither taxes its payouts.
     Still owed: a worked run chaining December, January and February from
     an opening, a worked month that sells and buys in the taxable account,
     an opening in January or February, and other life events.

@@ -1048,7 +1048,14 @@ Two more are the shell's, not the tie's:
   one is sheltered by every country's law: a household with an account that
   only one country shelters is not reached, and the simulator cannot be told
   one. The ledger keeps no basis outside the taxable account and records no
-  gain or loss there. A trading month's gate, that its basket leaves nothing
+  gain or loss there. An account of the ledger's third treatment, neither
+  taxable nor pretax, is read as a Roth IRA (`TieExamples.roth_reading`),
+  on three facts about the household: its owner's election under Art.
+  XVIII(7) of the treaty is in force, nothing is contributed to it while
+  they are resident in Canada (the ledger has no contributions), and every
+  payout from it is a qualified distribution (§408A(d)(2)). The tax and
+  additional tax on an early distribution of earnings, and the ordering of
+  contributions before earnings, are not modelled. A trading month's gate, that its basket leaves nothing
   to match, is proved from what the rule's proved loss and purchase checks
   accepted and were told (`TieTradeMonth.gate_of_checks`).
 
