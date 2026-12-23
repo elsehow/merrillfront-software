@@ -991,31 +991,8 @@ impl Ledger {
     /// one assessment of the open year.
     fn assess_open(&self) -> (i64, [u64; 2]) {
         let tax = self.assess_open_year(self.fx);
-        let level = self.state.tallies.level;
-        let this = &self.state.owing.this;
-        let fits = "the year's tax fits";
-        let mut total = 0i128;
-        let mut estimate = [0u64; 2];
-        for country in [books::paying::US, books::paying::CANADA] {
-            let withheld = (self.state.annual.withheld.iter())
-                .try_fold(0u64, |sum, owner| sum.checked_add(owner[country]))
-                .expect(fits);
-            let owed = year::post_bill(0, tax.due[country], level).expect(fits);
-            let demanded = if this.closed.is_none() {
-                this.demanded[country]
-            } else {
-                0
-            };
-            let left = year::due(owed, withheld);
-            total += i128::from(left) - i128::from(demanded);
-            let footing = if books::paying::of(country).counts_withheld {
-                owed
-            } else {
-                left
-            };
-            estimate[country] = u64::try_from(footing.max(0)).expect(fits);
-        }
-        (i64::try_from(total).expect(fits), estimate)
+        ledger::estimate_open(&tax, &self.state, self.state.tallies.level)
+            .expect("the year's tax fits")
     }
 
     /// Real dollars of stocks, bonds and cash in each account.

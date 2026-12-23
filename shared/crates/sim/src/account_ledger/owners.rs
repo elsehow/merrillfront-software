@@ -8,7 +8,7 @@ use super::{
 use crate::{realization::Inheritance, runner::Death};
 use books::ledger::{self, Annual, Pay};
 use books::postings::RATE;
-use books::year::{Banks, Gains, Payouts, carry_us, deflate, deflate_u, real_us, to_cad, whole};
+use books::year::{Banks, Gains, Payouts, deflate_u};
 use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Deserialize;
@@ -395,9 +395,9 @@ impl Filers {
         usize::from(id == self.ids[1])
     }
 
-    /// The year's tax: each owner's figures as real cents, the year's
-    /// tables, and the proved assessment (`taxes::account::assess`), its
-    /// carries indexed back to nominal cents.
+    /// The year's tax: the ledger's year (`books::ledger::account_year`) at the
+    /// year's tables, assessed by the proved engine (`taxes::account::assess`),
+    /// as the ledger's tax (`books::ledger::tax_of`).
     pub(super) fn assess(&self, x: Income<'_>) -> super::TaxBill {
         let fits = "the year's amounts fit";
         let date = |d: Date| tax::engine::taxes::Date {
@@ -405,68 +405,31 @@ impl Filers {
             month: u128::from(d.month()),
             day: u128::from(d.day()),
         };
-        let (pay, annual) = real_income(x.pay, x.annual, x.level);
-        let real = |nominal: i64| i128::from(deflate(nominal, x.level).expect(fits));
-        let loss = |nominal: u64| u128::from(real_us(nominal, x.level).expect(fits));
-        let owners = (0..2)
-            .map(|i| {
-                let died = [self.died, self.last_died]
-                    .into_iter()
-                    .flatten()
-                    .find(|(who, _)| *who == self.ids[i])
-                    .map(|(_, d)| date(d));
-                let [us_short, us_long, canada_gain] = x.gains[i].map(real);
-                let [short_loss, long_loss, canada_loss] = x.banks[i].map(loss);
-                let [dividends, interest] = x.payouts[i].map(|fine| {
-                    let usd = whole(deflate_u(fine, x.level).expect(fits));
-                    (u128::from(usd), u128::from(to_cad(usd, x.fx).expect(fits)))
-                });
-                let [parental_ei, top_up] = annual.leave[i].map(u128::from);
-                let [cpp, oas, social_security, governmental] = annual.benefits[i].map(u128::from);
-                account::Owner {
-                    born: date(x.born[i]),
-                    died,
-                    wages: (pay.total[i][0].into(), pay.total[i][1].into()),
-                    interest,
-                    dividends,
-                    parental_ei,
-                    top_up,
-                    social_security,
-                    cpp,
-                    oas,
-                    governmental,
-                    us_short,
-                    us_long,
-                    canada_gain,
-                    short_loss,
-                    long_loss,
-                    canada_loss,
-                    withheld: annual.withheld[i][books::paying::CANADA].into(),
-                    owing: u128::from(real_us(x.owing[i], x.level).expect(fits)),
-                    sales: x.sales[i].clone(),
-                }
-            })
-            .collect();
-        let (us, canada) = figures::tables_on(self.table, x.year).expect("the run's tables");
-        let year = account::Year {
+        let died = [0, 1].map(|i| {
+            [self.died, self.last_died]
+                .into_iter()
+                .flatten()
+                .find(|(who, _)| *who == self.ids[i])
+                .map(|(_, d)| date(d))
+        });
+        let ledger_year = ledger::Return {
             year: x.year.max(0) as u128,
-            owners,
+            born: x.born.map(date),
+            died,
             terminal: x.terminal.map(date),
-            fx: u128::from(x.fx),
-            per: RATE,
-            canada,
+            gains: x.gains,
+            sales: x.sales.clone(),
+            payouts: x.payouts,
+            banks: x.banks,
+            owing: x.owing,
+            pay: x.pay.total,
+            annual: x.annual.clone(),
+            level: x.level,
+            fx: x.fx,
         };
-        let assessed = account::assess(&year, us).expect("validated account return");
-        let signed = |cents: i128| i64::try_from(cents).expect(fits);
-        let carried = |real: u128| carry_us(u64::try_from(real).expect(fits), x.level).expect(fits);
-        let kept = |i: usize| assessed.kept[i];
-        super::TaxBill {
-            gains: signed(assessed.gains),
-            due: [assessed.us, assessed.canada].map(signed),
-            base: [assessed.us_base, assessed.canada_base]
-                .map(|cents| u64::try_from(cents).expect(fits)),
-            owing: [0, 1].map(|i| carried(kept(i).owing)),
-            banks: [0, 1].map(|i| [kept(i).short, kept(i).long, kept(i).canada].map(carried)),
-        }
+        let (us, canada) = figures::tables_on(self.table, x.year).expect("the run's tables");
+        let given = ledger::account_year(&ledger_year, canada).expect(fits);
+        let assessed = account::assess(&given, us).expect("validated account return");
+        ledger::tax_of(&assessed, x.level).expect(fits)
     }
 }

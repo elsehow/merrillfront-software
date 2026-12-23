@@ -59,13 +59,14 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::year::real_sales \
     --start-from books::year::step_up --start-from books::year::deemed \
     --start-from books::year::deemed_gain \
+    --start-from books::ledger::account_year --start-from books::ledger::tax_of \
     --start-from books::ledger::grow --start-from books::ledger::record_pay \
     --start-from books::ledger::record_income --start-from books::ledger::execute \
     --start-from books::ledger::withdraw --start-from books::ledger::pay_cash \
     --start-from books::ledger::pass --start-from books::ledger::close \
     --start-from books::ledger::fall_due --start-from books::ledger::post_dues \
     --start-from books::ledger::outstanding --start-from books::ledger::settle_up \
-    --start-from books::ledger::opening_owing \
+    --start-from books::ledger::opening_owing --start-from books::ledger::estimate_open \
     --start-from books::paying::us --start-from books::paying::canada \
     --start-from books::paying::of --start-from books::paying::share_of \
     --start-from books::paying::US --start-from books::paying::CANADA \
@@ -88,6 +89,8 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from '{books::lots::Terms for _}::long' \
     --include taxes::holding --include taxes::min --include taxes::Date \
     --include taxes::returns::sales \
+    --include taxes::account::Owner --include taxes::account::Year --include taxes::account::Kept \
+    --include taxes::account::Assessment --include taxes::canada --include taxes::schedule \
     --dest-file=target/books.llbc
 "$tools/aeneas" -backend lean -abort-on-error target/books.llbc -dest ../Merrillfront/Core/Extracted
 sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
@@ -96,7 +99,7 @@ sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
 sed -i "s|'$(cd .. && pwd)/|'../|" ../Merrillfront/Core/Extracted/Books.lean
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
-  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/paying.rs src/withholding.rs ../taxes/src/lib.rs ../taxes/src/holding.rs ../taxes/src/returns/sales.rs ../Merrillfront/Core/Extracted/Books.lean; do
+  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/paying.rs src/withholding.rs ../taxes/src/lib.rs ../taxes/src/holding.rs ../taxes/src/returns/sales.rs ../taxes/src/account.rs ../taxes/src/canada.rs ../taxes/src/schedule.rs ../Merrillfront/Core/Extracted/Books.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml

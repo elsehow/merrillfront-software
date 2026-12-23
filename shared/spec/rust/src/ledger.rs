@@ -17,9 +17,10 @@ use crate::postings::{
     STOCK,
 };
 use crate::year::{
-    accrue, add_canadian, add_pay, clamp, clear, credit, due, post_bill, tally_payouts, to_usd,
-    Banks, Gains, Payouts, Rows, Weights,
+    self, accrue, add_canadian, add_pay, clamp, clear, credit, due, post_bill, tally_payouts,
+    to_usd, Banks, Gains, Payouts, Rows, Weights,
 };
+use taxes::returns::sales::Sale;
 
 /// The ledger's money: each account's cash and sheltered units, and the tax
 /// fallen due and costs not yet paid.
@@ -1084,4 +1085,208 @@ pub fn settle_up(cash: &mut Cash, owing: &mut Owing) -> Result<i64, Fault> {
     }
     cash.bill = owe(cash.bill, left as i128);
     Ok(left)
+}
+
+/// One country's footing of the open year's estimate: the tax `owed` where
+/// the law counts the withholding as paid on account, what is `left` after
+/// it otherwise, never less than nothing.
+fn footing(law: &Paying, owed: i64, left: i64) -> u64 {
+    let tax = if law.counts_withheld { owed } else { left };
+    if tax > 0 {
+        tax as u64
+    } else {
+        0
+    }
+}
+
+/// **The household's estimate of the open year's tax**, from `tax`, the open
+/// year's assessment at its price `level`: the year so far, what both
+/// countries' returns leave after the year's withholding less what their
+/// instalments demanded toward the year unless it is closed; and each
+/// country's footing of the estimate.
+pub fn estimate_open(tax: &Tax, state: &State, level: u64) -> Result<(i64, [u64; 2]), Fault> {
+    let withheld = withheld_toward(&state.annual)?;
+    let left = left_of(tax, withheld, level)?;
+    let owed = [
+        nominal(tax.due[US], level)?,
+        nominal(tax.due[CANADA], level)?,
+    ];
+    let demanded = if state.owing.this.closed.is_none() {
+        state.owing.this.demanded
+    } else {
+        [0, 0]
+    };
+    let total =
+        left[US] as i128 - demanded[US] as i128 + left[CANADA] as i128 - demanded[CANADA] as i128;
+    let estimate = [
+        footing(&paying::of(US), owed[US], left[US]),
+        footing(&paying::of(CANADA), owed[CANADA], left[CANADA]),
+    ];
+    if total < i64::MIN as i128 || total > i64::MAX as i128 {
+        Err(Fault::Range)
+    } else {
+        Ok((total as i64, estimate))
+    }
+}
+
+/// One year of the ledger for the tax engine, every amount nominal cents of
+/// the year's price `level` (`gains`, `banks`, `owing`, `pay` and `annual` as
+/// the ledger tallies them, `payouts` in fine units), at the exchange rate `fx`
+/// over `RATE`, with each owner's date of birth, the day each died, if they
+/// did, and the day of an estate's quote, if the year is one.
+#[derive(Clone, Debug)]
+pub struct Return {
+    pub year: u128,
+    pub born: [taxes::Date; 2],
+    pub died: [Option<taxes::Date>; 2],
+    pub terminal: Option<taxes::Date>,
+    pub gains: Gains,
+    pub sales: [Vec<Sale>; 2],
+    pub payouts: Payouts,
+    pub banks: Banks,
+    pub owing: [u64; 2],
+    pub pay: [[u64; 2]; 2],
+    pub annual: Annual,
+    pub level: u64,
+    pub fx: u64,
+}
+
+/// Real unsigned cents of the year: deflated once by its level.
+fn real_of(cents: u64, level: u64) -> Result<u128, Fault> {
+    match year::deflate_u(cents, level) {
+        Some(real) => Ok(real as u128),
+        None => Err(Fault::Range),
+    }
+}
+
+/// Real signed cents of the year: deflated once by its level.
+fn real_gain(cents: i64, level: u64) -> Result<i128, Fault> {
+    match year::deflate(cents, level) {
+        Some(real) => Ok(real as i128),
+        None => Err(Fault::Range),
+    }
+}
+
+/// A payout of fine units as real cents in both currencies: US, Canadian.
+fn payout_of(fine: u64, level: u64, fx: u64) -> Result<(u128, u128), Fault> {
+    let usd = match year::deflate_u(fine, level) {
+        Some(real) => year::whole(real),
+        None => return Err(Fault::Range),
+    };
+    let cad = year::to_cad(usd, fx)?;
+    Ok((usd as u128, cad as u128))
+}
+
+/// One owner's sales, copied.
+fn copy_sales(v: &Vec<Sale>) -> Vec<Sale> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < v.len() {
+        out.push(v[i]);
+        i += 1;
+    }
+    out
+}
+
+/// Owner `i`'s year as the engine reads it: each amount deflated once, the
+/// payouts and the wages in both currencies.
+fn account_owner(r: &Return, i: usize) -> Result<taxes::account::Owner, Fault> {
+    let level = r.level;
+    let gains = r.gains[i];
+    let banks = r.banks[i];
+    let benefits = r.annual.benefits[i];
+    let leave = r.annual.leave[i];
+    Ok(taxes::account::Owner {
+        born: r.born[i],
+        died: r.died[i],
+        wages: (real_of(r.pay[i][0], level)?, real_of(r.pay[i][1], level)?),
+        interest: payout_of(r.payouts[i][1], level, r.fx)?,
+        dividends: payout_of(r.payouts[i][0], level, r.fx)?,
+        parental_ei: real_of(leave[0], level)?,
+        top_up: real_of(leave[1], level)?,
+        social_security: real_of(benefits[2], level)?,
+        cpp: real_of(benefits[0], level)?,
+        oas: real_of(benefits[1], level)?,
+        governmental: real_of(benefits[3], level)?,
+        us_short: real_gain(gains[0], level)?,
+        us_long: real_gain(gains[1], level)?,
+        canada_gain: real_gain(gains[2], level)?,
+        short_loss: real_of(banks[0], level)?,
+        long_loss: real_of(banks[1], level)?,
+        canada_loss: real_of(banks[2], level)?,
+        withheld: real_of(r.annual.withheld[i][CANADA], level)?,
+        owing: real_of(r.owing[i], level)?,
+        sales: copy_sales(&r.sales[i]),
+    })
+}
+
+/// **The ledger's year as the tax engine is given it**: both owners' figures
+/// as real cents, with Canada's table `canada` at the year's rate.
+pub fn account_year(
+    r: &Return,
+    canada: taxes::canada::Rates,
+) -> Result<taxes::account::Year, Fault> {
+    let mut owners = Vec::new();
+    let mut i = 0;
+    while i < 2 {
+        let o = account_owner(r, i)?;
+        owners.push(o);
+        i += 1;
+    }
+    Ok(taxes::account::Year {
+        year: r.year,
+        owners,
+        terminal: r.terminal,
+        fx: r.fx as u128,
+        per: crate::postings::RATE,
+        canada,
+    })
+}
+
+/// A signed engine figure as the ledger's cents.
+fn signed(cents: i128) -> Result<i64, Fault> {
+    if cents < i64::MIN as i128 || cents > i64::MAX as i128 {
+        Err(Fault::Range)
+    } else {
+        Ok(cents as i64)
+    }
+}
+
+/// An unsigned engine figure as the ledger's cents.
+fn unsigned(cents: u128) -> Result<u64, Fault> {
+    if cents > u64::MAX as u128 {
+        Err(Fault::Range)
+    } else {
+        Ok(cents as u64)
+    }
+}
+
+/// A carry out of real cents in nominal cents: indexed back by the `level`.
+fn carried(real: u128, level: u64) -> Result<u64, Fault> {
+    year::carry_us(unsigned(real)?, level)
+}
+
+/// **The engine's assessment as the ledger's tax**: the figures in real cents,
+/// what each owner carries out indexed back to nominal cents by the `level`.
+pub fn tax_of(a: &taxes::account::Assessment, level: u64) -> Result<Tax, Fault> {
+    let first = a.kept[0];
+    let second = a.kept[1];
+    Ok(Tax {
+        gains: signed(a.gains)?,
+        due: [signed(a.us)?, signed(a.canada)?],
+        base: [unsigned(a.us_base)?, unsigned(a.canada_base)?],
+        owing: [carried(first.owing, level)?, carried(second.owing, level)?],
+        banks: [
+            [
+                carried(first.short, level)?,
+                carried(first.long, level)?,
+                carried(first.canada, level)?,
+            ],
+            [
+                carried(second.short, level)?,
+                carried(second.long, level)?,
+                carried(second.canada, level)?,
+            ],
+        ],
+    })
 }
