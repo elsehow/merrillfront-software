@@ -468,8 +468,7 @@ the adjustment then comes off each basket's share (line 1a) and off the whole (l
 
 Left out until one assembly forms the baskets from each sale: the adjustment of foreign capital losses
 ((d)), the special rule of (c)(1)(ii) for a net US long-term loss beside short-term gains, the ordering
-before §904(f) ((h)), the minimum tax's credit, which `owedOn` does not yet read from `amtCredit`, and
-a basket the adjustment and its share of deductions
+before §904(f) ((h)), and a basket the adjustment and its share of deductions
 take below nothing, read here as nothing, which the law treats as a separate limitation loss
 (§904(f)(5)). -/
 
@@ -682,8 +681,8 @@ def owedOn (y : Rates) (filing : Filing) (t : Totals)
   let regular := regularTax y filing t
   let foreign := regularCredit y filing t t.preferredIn paid
   let credit := foreign + min treaty (regular - foreign)
-  let amtCredit := creditOn (tentativeTax y filing t) (amti y filing t) (bears filing t (amti y filing t)) paid
-  { regular, credit, minimum := (tentativeTax y filing t - amtCredit) - (regular - credit),
+  let minimumCredit := amtCredit y filing t t.preferredIn paid
+  { regular, credit, minimum := (tentativeTax y filing t - minimumCredit) - (regular - credit),
     niit := niitOn filing t, additional := additional t }
 
 /-- Tax on the unadjusted sum of the members' receipts. -/
@@ -737,10 +736,8 @@ theorem credit_le_regular (y : Rates) (filing : Filing) (members : List Received
 
 /-- **The minimum tax's credit never exceeds the tentative minimum tax.** -/
 theorem amtCredit_le_tentative (y : Rates) (filing : Filing) (t : Totals)
-    (paid : Category → Source → ℕ) :
-    creditOn (tentativeTax y filing t) (amti y filing t) (bears filing t (amti y filing t)) paid ≤ tentativeTax y filing t := by
-  have := (creditOn_le (tentativeTax y filing t) (amti y filing t) _ paid (bears_fits filing t (amti y filing t))).2
-  omega
+    (pref paid : Category → Source → ℕ) :
+    amtCredit y filing t pref paid ≤ tentativeTax y filing t := Nat.min_le_left _ _
 
 /-- **The tax is the sum of its parts**: the larger of the regular tax and
 the tentative minimum tax, each less its credit, plus the NIIT and the
@@ -751,8 +748,7 @@ theorem total_eq (y : Rates) (filing : Filing) (members : List Received)
       = max (regularTax y filing (totals y.limits members) -
             regularCredit y filing (totals y.limits members) (totals y.limits members).preferredIn paid)
           (tentativeTax y filing (totals y.limits members) -
-            creditOn (tentativeTax y filing (totals y.limits members)) (amti y filing (totals y.limits members))
-              (bears filing (totals y.limits members) (amti y filing (totals y.limits members))) paid)
+            amtCredit y filing (totals y.limits members) (totals y.limits members).preferredIn paid)
         + niitOn filing (totals y.limits members) + additional (totals y.limits members) := by
   have := regularCredit_le y filing (totals y.limits members) (totals y.limits members).preferredIn paid
   simp only [owed, owedOn, Owed.total]

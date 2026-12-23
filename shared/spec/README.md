@@ -264,8 +264,8 @@ The [regular US credit limit](Merrillfront/Law/US/CreditLimit.lean)
 reclassifies high-tax groups and applies §904(b) to vetted taxable amounts
 and foreign taxes, with the election out of the rate differential
 adjustment derived from the return (`US.electsOut`); `US.regularCredit`
-states the same adjustment for the household's return, not yet used by
-its tax. Expense and loss allocation, disallowed credits, third-country US treatment,
+and the minimum tax's own limit (`US.amtCredit`, §59(a), without the
+simplified limitation election) apply it to the household's return. Expense and loss allocation, disallowed credits, third-country US treatment,
 mixed payroll and US self-employment are still open. No program calls
 the evidence operations: nothing supplied the evidence they take, and the
 adapter that read it was removed.

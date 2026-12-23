@@ -2579,6 +2579,286 @@ theorem us_regular_credit_of (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : U
   step with regular_credit_spec regular l paid fits paidSmall as ⟨r, r_eq⟩
   rw [r_eq, US.regularCredit, regular_eq, lw, li]
 
+/-! ## The minimum tax's credit's limit -/
+
+theorem us_amtGain_le (y : US.Rates) (f : US.Filing) (t : US.Totals) :
+    US.amtGain y f t ≤ US.taxableExcess y f t := Nat.min_le_right _ _
+
+theorem us_amtGain_le_big (y : US.Rates) (f : US.Filing) (t : US.Totals) (small : usTotalsWithin big t) :
+    US.amtGain y f t ≤ big :=
+  le_trans (Nat.min_le_left _ _) (le_trans (us_preferred_le t) small.preferred)
+
+@[step]
+theorem amt_gain_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : US.Rates)
+    (hy : y'.toFigures = figures y) (ok : figuresOk y) (fs : usFiguresSmall y) (small : usTotalsWithin big (totals t)) :
+    taxes.us.amt_gain y f t ⦃ r => r.val = US.amtGain y' (filing f) (totals t) ⦄ := by
+  unfold taxes.us.amt_gain
+  step with preferred_spec t small as ⟨p, p_eq⟩
+  step with taxable_excess_spec y f t y' hy ok fs small as ⟨x, x_eq⟩
+  step as ⟨r, r_eq⟩
+  rw [r_eq, p_eq, x_eq]; rfl
+
+@[step]
+theorem amt_gain_part_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals) (c : taxes.us.Category)
+    (s : taxes.Source) (y' : US.Rates) (hy : y'.toFigures = figures y) (ok : figuresOk y) (fs : usFiguresSmall y)
+    (small : usTotalsWithin big (totals t)) :
+    taxes.us.amt_gain_part y f t c s ⦃ r =>
+      r.val = US.amtGainPart y' (filing f) (totals t) (totals t).preferredIn (category c) (source s) ⦄ := by
+  have := us_big_eq
+  have := us_amtGain_le_big y' (filing f) (totals t) small
+  unfold taxes.us.amt_gain_part
+  step with amt_gain_spec y f t y' hy ok fs small as ⟨p, p_eq⟩
+  step as ⟨b, b_eq⟩
+  step with preferred_total_spec t small as ⟨w, w_eq⟩
+  have hb : b.val ≤ big := by rw [b_eq]; exact us_baskets_le (us_preferred_facts small) _ _
+  have : p.val * min b.val w.val ≤ U128.max :=
+    us_fits (m := 1) (n := 1) (by omega) (le_trans (Nat.min_le_left _ _) (by omega)) (by decide)
+  step with share_spec p b w this as ⟨r, r_eq⟩
+  rw [r_eq, p_eq, b_eq, w_eq]; rfl
+
+theorem us_amtGainPart_le (y : US.Rates) (f : US.Filing) (t : US.Totals) (pref : US.Category → Source → ℕ)
+    (c : US.Category) (s : Source) : US.amtGainPart y f t pref c s ≤ US.amtGain y f t := share_le _ _ _
+
+@[step]
+theorem amt_foreign_preferred_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : US.Rates)
+    (hy : y'.toFigures = figures y) (ok : figuresOk y) (fs : usFiguresSmall y) (small : usTotalsWithin big (totals t)) :
+    taxes.us.amt_foreign_preferred y f t ⦃ r =>
+      r.val = US.amtForeignPreferred y' (filing f) (totals t) (totals t).preferredIn ⦄ := by
+  have := us_big_eq
+  have := U128.max_eq
+  have := us_amtGain_le_big y' (filing f) (totals t) small
+  have g := us_amtGainPart_le y' (filing f) (totals t) (totals t).preferredIn
+  unfold taxes.us.amt_foreign_preferred
+  step with amt_gain_part_spec y f t .Passive .Canada y' hy ok fs small as ⟨a, a_eq⟩
+  step with amt_gain_part_spec y f t .Passive .Resourced y' hy ok fs small as ⟨b, b_eq⟩
+  have := g .passive .canada; have := g .passive .resourced
+  have : a.val + b.val ≤ U128.max := by rw [a_eq, b_eq]; simp only [category, source]; omega
+  step as ⟨x, x_eq⟩
+  step with amt_gain_part_spec y f t .General .Canada y' hy ok fs small as ⟨c, c_eq⟩
+  have := g .general .canada; have := g .general .resourced
+  have : x.val + c.val ≤ U128.max := by rw [x_eq, a_eq, b_eq, c_eq]; simp only [category, source]; omega
+  step as ⟨z, z_eq⟩
+  step with amt_gain_part_spec y f t .General .Resourced y' hy ok fs small as ⟨d, d_eq⟩
+  have : z.val + d.val ≤ U128.max := by
+    rw [z_eq, x_eq, a_eq, b_eq, c_eq, d_eq]; simp only [category, source]; omega
+  step as ⟨r, r_eq⟩
+  rw [r_eq, z_eq, x_eq, a_eq, b_eq, c_eq, d_eq]
+  simp [US.amtForeignPreferred, US.baskets, category, source, Nat.add_assoc]
+
+@[step]
+theorem amt_counted_part_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals) (part : U128)
+    (y' : US.Rates) (hy : y'.toFigures = figures y) (ok : figuresOk y) (fs : usFiguresSmall y)
+    (small : usTotalsWithin big (totals t)) :
+    taxes.us.amt_counted_part y f t part ⦃ r => r.val = US.amtCountedPart y' (filing f) (totals t) part.val ⦄ := by
+  have := us_taxableIncome_le y' (filing f) (totals t)
+  have := us_agi_le (filing f) small
+  have := us_regularBase_le y' (filing f) (totals t)
+  have := us_amtGain_le_big y' (filing f) (totals t) small
+  unfold taxes.us.amt_counted_part
+  step as ⟨m, m_eq⟩
+  step as ⟨s, s_eq⟩
+  step with regular_base_spec y f t y' hy fs small as ⟨b, b_eq⟩
+  step with amt_gain_spec y f t y' hy ok fs small as ⟨g, g_eq⟩
+  subst m_eq s_eq
+  step with counted_spec _ _ b g part (ok.1 (filing f)).2.1 (ok.1 (filing f)).2.2.2 (by omega) (by omega)
+    as ⟨r, r_eq⟩
+  rw [r_eq, b_eq, g_eq]
+  simp only [US.amtCountedPart, hy, us_figures_minimum, us_figures_capitalGains, schedule]
+
+@[step]
+theorem amt_elects_out_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : US.Rates)
+    (hy : y'.toFigures = figures y) (ok : figuresOk y) (fs : usFiguresSmall y) (small : usTotalsWithin big (totals t)) :
+    taxes.us.amt_elects_out y f t ⦃ r => r = decide (US.amtElectsOut y' (filing f) (totals t) (totals t).preferredIn) ⦄ := by
+  unfold taxes.us.amt_elects_out taxes.us.highest_gain_rate
+  step as ⟨o, o_eq⟩
+  step as ⟨m, m_eq⟩
+  step with regular_base_spec y f t y' hy fs small as ⟨b, b_eq⟩
+  step as ⟨b1, b1_eq⟩
+  subst o_eq m_eq
+  step with rate_at_spec _ _ (ok.1 (filing f)).1.1 (ok.1 (filing f)).1.2 0#usize b1 as ⟨r1, r1_eq⟩
+  have hA : US.rateAt (y'.ordinary (filing f)).bands (y'.ordinary (filing f)).top
+      (US.regularBase y' (filing f) (totals t) - 1) = r1.val := by
+    rw [r1_eq, b1_eq, b_eq, hy, us_figures_ordinary]; simp [schedule]
+  split
+  · rename_i lA
+    have lA' : r1.val ≤ 280000 := by scalar_tac
+    step with amt_foreign_preferred_spec y f t y' hy ok fs small as ⟨fp, fp_eq⟩
+    split
+    · rename_i lB
+      have lB' : fp.val < 2000000 := by scalar_tac
+      step with taxable_excess_spec y f t y' hy ok fs small as ⟨x, x_eq⟩
+      step with amt_gain_spec y f t y' hy ok fs small as ⟨g, g_eq⟩
+      step as ⟨p7, p7_eq⟩
+      step as ⟨p8, p8_eq⟩
+      step with rate_at_spec _ _ (ok.1 (filing f)).2.2.1 (ok.1 (filing f)).2.2.2 0#usize p8 as ⟨r2, r2_eq⟩
+      have hD : US.rateAt (y'.minimum (filing f)).bands (y'.minimum (filing f)).top
+          (US.taxableExcess y' (filing f) (totals t) - US.amtGain y' (filing f) (totals t) - 1) = r2.val := by
+        rw [r2_eq, p8_eq, p7_eq, g_eq, x_eq, hy, us_figures_minimum]; simp [schedule]
+      have iff : US.amtElectsOut y' (filing f) (totals t) (totals t).preferredIn ↔ r2.val ≤ 260000 := by
+        simp only [US.amtElectsOut, hA, us_highestGainRate, ← fp_eq, hD, us_pct26]
+        simp [lA', lB']
+      simp only [iff]
+      rw [decide_eq_decide]
+      constructor <;> intro <;> scalar_tac
+    · rename_i lB
+      have lB' : ¬ fp.val < 2000000 := by scalar_tac
+      have : ¬ US.amtElectsOut y' (filing f) (totals t) (totals t).preferredIn :=
+        fun h => lB' (by rw [fp_eq]; exact h.2.1)
+      simp [this]
+  · rename_i lA
+    have lA' : ¬ r1.val ≤ 280000 := by scalar_tac
+    have : ¬ US.amtElectsOut y' (filing f) (totals t) (totals t).preferredIn :=
+      fun h => lA' (by have := h.1; rw [hA, us_highestGainRate] at this; exact this)
+    simp [this]
+
+@[step]
+theorem amt_differential_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : US.Rates)
+    (hy : y'.toFigures = figures y) (ok : figuresOk y) (fs : usFiguresSmall y) (small : usTotalsWithin big (totals t)) :
+    taxes.us.amt_differential y f t ⦃ r => r = decide (US.amtDifferential y' (filing f) (totals t)) ⦄ := by
+  have := us_big_eq
+  have := U128.max_eq
+  have := us_taxableIncome_le y' (filing f) (totals t)
+  have := us_agi_le (filing f) small
+  have := us_regularBase_le y' (filing f) (totals t)
+  have := us_amti_le_big y' (filing f) (totals t) small (by rw [hy, us_figures_exemption]; exact fs.amount _)
+  have := us_taxableExcess_le y' (filing f) (totals t)
+  have := us_amtGain_le y' (filing f) (totals t)
+  unfold taxes.us.amt_differential
+  step with taxable_excess_spec y f t y' hy ok fs small as ⟨x, x_eq⟩
+  step with amt_gain_spec y f t y' hy ok fs small as ⟨g, g_eq⟩
+  step as ⟨m, m_eq⟩
+  step as ⟨i, i_eq⟩
+  split
+  · rename_i hpos
+    step as ⟨c, c_eq⟩
+    step with regular_base_spec y f t y' hy fs small as ⟨b, b_eq⟩
+    subst m_eq c_eq
+    step with stacked_spec _ _ i g b (ok.1 (filing f)).2.2 (ok.1 (filing f)).2.1 (by omega) (by omega) (by omega)
+      as ⟨st, st_eq⟩
+    have : 1000000 * x.val ≤ U128.max := by omega
+    step with owed_all_spec _ x (ok.1 (filing f)).2.2 this as ⟨w, w_eq⟩
+    have hi : 0 < i.val := by scalar_tac
+    simp only [US.amtDifferential, hy, us_figures_minimum, us_figures_capitalGains, ← b_eq, ← g_eq, ← x_eq,
+      ← i_eq, hi, true_and]
+    rw [← st_eq, ← w_eq]
+    simp
+  · rename_i hpos
+    have hi : ¬ 0 < i.val := by scalar_tac
+    simp [US.amtDifferential, ← x_eq, ← g_eq, ← i_eq, hi]
+
+@[step]
+theorem amt_adjusts_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : US.Rates)
+    (hy : y'.toFigures = figures y) (ok : figuresOk y) (fs : usFiguresSmall y) (small : usTotalsWithin big (totals t)) :
+    taxes.us.amt_adjusts y f t ⦃ r => r = decide (US.amtAdjusts y' (filing f) (totals t) (totals t).preferredIn) ⦄ := by
+  unfold taxes.us.amt_adjusts
+  step with amt_differential_spec y f t y' hy ok fs small as ⟨d, d_eq⟩
+  split
+  · rename_i hd
+    step with amt_elects_out_spec y f t y' hy ok fs small as ⟨e, e_eq⟩
+    have : US.amtDifferential y' (filing f) (totals t) := by simpa [hd] using d_eq.symm
+    subst e_eq
+    simp [US.amtAdjusts, this]
+  · rename_i hd
+    have : ¬ US.amtDifferential y' (filing f) (totals t) := by simpa [hd] using d_eq.symm
+    simp [US.amtAdjusts, this]
+
+@[step]
+theorem amt_less_uncounted_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals)
+    (shares : taxes.us.PerCategory (taxes.PerSource U128)) (c : taxes.us.Category) (s : taxes.Source) (y' : US.Rates)
+    (hy : y'.toFigures = figures y) (ok : figuresOk y) (fs : usFiguresSmall y) (small : usTotalsWithin big (totals t)) :
+    taxes.us.amt_less_uncounted y f t shares c s ⦃ r => r.val = baskets shares (category c) (source s) -
+      (US.amtGainPart y' (filing f) (totals t) (totals t).preferredIn (category c) (source s) -
+        US.amtCountedPart y' (filing f) (totals t)
+          (US.amtGainPart y' (filing f) (totals t) (totals t).preferredIn (category c) (source s))) ⦄ := by
+  unfold taxes.us.amt_less_uncounted
+  step with amt_gain_part_spec y f t c s y' hy ok fs small as ⟨g, g_eq⟩
+  step as ⟨b, b_eq⟩
+  step with amt_counted_part_spec y f t g y' hy ok fs small as ⟨k, k_eq⟩
+  step as ⟨d, d_eq⟩
+  step as ⟨r, r_eq⟩
+  rw [r_eq, d_eq, b_eq, k_eq, g_eq]
+
+@[step]
+theorem amt_less_uncounted_sources_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals)
+    (shares : taxes.us.PerCategory (taxes.PerSource U128)) (c : taxes.us.Category) (y' : US.Rates)
+    (hy : y'.toFigures = figures y) (ok : figuresOk y) (fs : usFiguresSmall y) (small : usTotalsWithin big (totals t)) :
+    taxes.us.amt_less_uncounted_sources y f t shares c ⦃ r => ∀ s, amounts r s = baskets shares (category c) s -
+      (US.amtGainPart y' (filing f) (totals t) (totals t).preferredIn (category c) s -
+        US.amtCountedPart y' (filing f) (totals t)
+          (US.amtGainPart y' (filing f) (totals t) (totals t).preferredIn (category c) s)) ⦄ := by
+  unfold taxes.us.amt_less_uncounted_sources
+  step with amt_less_uncounted_spec y f t shares c .Us y' hy ok fs small as ⟨a, a_eq⟩
+  step with amt_less_uncounted_spec y f t shares c .Canada y' hy ok fs small as ⟨b, b_eq⟩
+  step with amt_less_uncounted_spec y f t shares c .Resourced y' hy ok fs small as ⟨d, d_eq⟩
+  intro s
+  cases s
+  · exact a_eq
+  · exact b_eq
+  · exact d_eq
+
+theorem us_amtLimitIncome_le (y : US.Rates) (f : US.Filing) (t : US.Totals) (pref : US.Category → Source → ℕ)
+    (c : US.Category) (s : Source) : US.amtLimitIncome y f t pref c s ≤ US.amti y f t := by
+  have : US.bears f t (US.amti y f t) c s ≤ US.amti y f t := share_le _ _ _
+  unfold US.amtLimitIncome; split <;> omega
+
+/-- **The Rust limit of the minimum tax's credit is the specification's**. -/
+@[step]
+theorem amt_limit_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : US.Rates)
+    (hy : y'.toFigures = figures y) (ok : figuresOk y) (fs : usFiguresSmall y) (small : usTotalsWithin big (totals t)) :
+    taxes.us.amt_limit y f t ⦃ l => l.whole.val = US.amtLimitWhole y' (filing f) (totals t) (totals t).preferredIn ∧
+      baskets l.income = US.amtLimitIncome y' (filing f) (totals t) (totals t).preferredIn ⦄ := by
+  have := us_big_eq
+  have := U128.max_eq
+  have := us_amti_le_big y' (filing f) (totals t) small (by rw [hy, us_figures_exemption]; exact fs.amount _)
+  unfold taxes.us.amt_limit
+  step with amti_spec y f t y' hy ok fs small as ⟨a, a_eq⟩
+  step with bears_all_spec f t a small (by rw [a_eq]; omega) as ⟨sh, sh_eq⟩
+  step with amt_adjusts_spec y f t y' hy ok fs small as ⟨b, b_eq⟩
+  split
+  · rename_i hb
+    have hadj : US.amtAdjusts y' (filing f) (totals t) (totals t).preferredIn := by simpa [hb] using b_eq.symm
+    step with amt_gain_spec y f t y' hy ok fs small as ⟨g, g_eq⟩
+    step with amt_counted_part_spec y f t g y' hy ok fs small as ⟨k, k_eq⟩
+    step as ⟨d, d_eq⟩
+    step as ⟨w, w_eq⟩
+    step with amt_less_uncounted_sources_spec y f t sh .Passive y' hy ok fs small as ⟨ps, ps_eq⟩
+    step with amt_less_uncounted_sources_spec y f t sh .General y' hy ok fs small as ⟨gs, gs_eq⟩
+    refine ⟨?_, ?_⟩
+    · simp only [US.amtLimitWhole, hadj, ↓reduceIte]; rw [w_eq, d_eq, a_eq, k_eq, g_eq]
+    · funext c s
+      simp only [US.amtLimitIncome, hadj, ↓reduceIte]
+      cases c
+      · have := ps_eq s; rw [sh_eq, a_eq] at this; exact this
+      · have := gs_eq s; rw [sh_eq, a_eq] at this; exact this
+  · rename_i hb
+    have hadj : ¬ US.amtAdjusts y' (filing f) (totals t) (totals t).preferredIn := by simpa [hb] using b_eq.symm
+    simp only [WP.spec_ok]
+    refine ⟨?_, ?_⟩
+    · simp only [US.amtLimitWhole, hadj, ↓reduceIte]; exact a_eq
+    · funext c s
+      simp only [US.amtLimitIncome, hadj, ↓reduceIte]
+      rw [sh_eq, a_eq]
+
+/-- **The Rust minimum tax's credit is the specification's**, on the Rust limit. -/
+theorem us_amt_credit_of (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : US.Rates)
+    (tentative : U128) (l : taxes.us.Limit) (paid : taxes.us.PerCategory (taxes.PerSource U128))
+    (tentative_eq : tentative.val = US.tentativeTax y' (filing f) (totals t))
+    (lw : l.whole.val = US.amtLimitWhole y' (filing f) (totals t) (totals t).preferredIn)
+    (li : baskets l.income = US.amtLimitIncome y' (filing f) (totals t) (totals t).preferredIn)
+    (amount : (y'.exemption (filing f)).amount ≤ big)
+    (small : usTotalsWithin big (totals t)) (paidSmall : usBasketsWithin big paid) :
+    taxes.us.amt_credit tentative l paid ⦃ r =>
+      r.val = US.amtCredit y' (filing f) (totals t) (totals t).preferredIn (baskets paid) ⦄ := by
+  have := us_amti_le_big y' (filing f) (totals t) small amount
+  have := us_tentativeTax_le y' (filing f) (totals t)
+  have := us_taxableExcess_le y' (filing f) (totals t)
+  have fits : ∀ c s, tentative.val * min (baskets l.income c s) l.whole.val ≤ U128.max := fun c s => by
+    have := us_amtLimitIncome_le y' (filing f) (totals t) (totals t).preferredIn c s
+    exact us_fits (m := 8) (n := 8) (by omega) (le_trans (Nat.min_le_left _ _) (by rw [li]; omega)) (by decide)
+  unfold taxes.us.amt_credit
+  step with regular_credit_spec tentative l paid fits paidSmall as ⟨r, r_eq⟩
+  rw [r_eq, US.amtCredit, tentative_eq, lw, li]
+
 /-! ## The tax -/
 
 theorem us_creditOn_le_paid (tax whole : ℕ) (foreign paid : taxes.us.PerCategory (taxes.PerSource U128))
@@ -2618,10 +2898,8 @@ theorem us_owed_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.
   step as ⟨i1, i1_eq⟩
   step as ⟨credit, credit_eq⟩
   step with tentative_tax_spec y f t y' hy ok fs small as ⟨tentative, tentative_eq⟩
-  step with amti_spec y f t y' hy ok fs small as ⟨a, a_eq⟩
-  step with bears_all_spec f t a small (by rw [a_eq]; omega) as ⟨pc1, pc1_eq⟩
-  step with credit_on_spec tentative a pc1 paid (by rw [tentative_eq]; omega) (by rw [a_eq]; omega) paidSmall
-    as ⟨amt, amt_eq⟩
+  step with amt_limit_spec y f t y' hy ok fs small as ⟨al, alw, ali⟩
+  step with us_amt_credit_of f t y' tentative al paid tentative_eq alw ali hamount small paidSmall as ⟨amt, amt_eq⟩
   step as ⟨i2, i2_eq⟩
   step as ⟨i3, i3_eq⟩
   step as ⟨i4, i4_eq⟩
@@ -2630,7 +2908,7 @@ theorem us_owed_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.
   simp only [owed, US.owed, US.owedOn, hm', US.Owed.mk.injEq]
   refine ⟨regular_eq, ?_, ?_, i5_eq, i6_eq⟩
   · rw [credit_eq, i1_eq, i_eq, foreign_eq, regular_eq]
-  · rw [i4_eq, i2_eq, i3_eq, amt_eq, pc1_eq, tentative_eq, a_eq, credit_eq, i1_eq, i_eq, foreign_eq, regular_eq]
+  · rw [i4_eq, i2_eq, i3_eq, amt_eq, tentative_eq, credit_eq, i1_eq, i_eq, foreign_eq, regular_eq]
 
 /-- **Each part of a return's tax is at most a few times `big`**, when what
 its members' years add up to is at most `big`. -/

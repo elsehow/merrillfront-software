@@ -108,6 +108,29 @@ theorem us_regular_credit_wide_of (f : taxes.us.Filing) (t : taxes.us.Totals) (y
   step as ⟨r, r_eq⟩
   rw [r_eq, c_eq, US.regularCredit, regular_eq, lw, li]
 
+/-- **The Rust minimum tax's credit is the specification's** (`us_amt_credit_of`), for foreign tax paid
+up to `wide` in each basket. -/
+theorem us_amt_credit_wide_of (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : US.Rates)
+    (tentative : U128) (l : taxes.us.Limit) (paid : taxes.us.PerCategory (taxes.PerSource U128))
+    (tentative_eq : tentative.val = US.tentativeTax y' (filing f) (totals t))
+    (lw : l.whole.val = US.amtLimitWhole y' (filing f) (totals t) (totals t).preferredIn)
+    (li : baskets l.income = US.amtLimitIncome y' (filing f) (totals t) (totals t).preferredIn)
+    (amount : (y'.exemption (filing f)).amount ≤ big)
+    (small : usTotalsWithin big (totals t)) (paidSmall : usBasketsWithin wide paid) :
+    taxes.us.amt_credit tentative l paid ⦃ r =>
+      r.val = US.amtCredit y' (filing f) (totals t) (totals t).preferredIn (baskets paid) ⦄ := by
+  have := us_big_eq
+  have := us_amti_le_big y' (filing f) (totals t) small amount
+  have := us_tentativeTax_le y' (filing f) (totals t)
+  have := us_taxableExcess_le y' (filing f) (totals t)
+  have fits : ∀ c s, tentative.val * min (baskets l.income c s) l.whole.val ≤ U128.max := fun c s => by
+    have := us_amtLimitIncome_le y' (filing f) (totals t) (totals t).preferredIn c s
+    exact us_fits (m := 8) (n := 8) (by omega) (le_trans (Nat.min_le_left _ _) (by rw [li]; omega)) (by decide)
+  unfold taxes.us.amt_credit taxes.us.regular_credit
+  step with credit_on_wide_spec tentative l.whole l.income paid (by omega) fits paidSmall as ⟨c, c_eq⟩
+  step as ⟨r, r_eq⟩
+  rw [r_eq, c_eq, US.amtCredit, tentative_eq, lw, li]
+
 /-- **The Rust return's tax is the specification's** (`us_owed_spec`), for
 foreign tax paid up to `wide` in each basket. -/
 theorem us_owed_on_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals)
@@ -134,11 +157,8 @@ theorem us_owed_on_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : t
   step as ⟨i1, i1_eq⟩
   step as ⟨credit, credit_eq⟩
   step with tentative_tax_spec y f t y' hy ok fs small as ⟨tentative, tentative_eq⟩
-  step with amti_spec y f t y' hy ok fs small as ⟨a, a_eq⟩
-  step with bears_all_spec f t a small (by rw [a_eq]; omega) as ⟨pc1, pc1_eq⟩
-  step with credit_on_wide_spec tentative a pc1 paid (by rw [tentative_eq]; omega)
-    (fun _ _ => us_fits (m := 16) (n := 16) (by rw [tentative_eq]; omega)
-      (le_trans (Nat.min_le_right _ _) (by rw [a_eq]; omega)) (by decide)) paidSmall
+  step with amt_limit_spec y f t y' hy ok fs small as ⟨al, alw, ali⟩
+  step with us_amt_credit_wide_of f t y' tentative al paid tentative_eq alw ali hamount small paidSmall
     as ⟨amt, amt_eq⟩
   step as ⟨i2, i2_eq⟩
   step as ⟨i3, i3_eq⟩
@@ -148,7 +168,7 @@ theorem us_owed_on_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : t
   simp only [owed, US.owedOn, US.Owed.mk.injEq]
   refine ⟨regular_eq, ?_, ?_, i5_eq, i6_eq⟩
   · rw [credit_eq, i1_eq, i_eq, foreign_eq, regular_eq]
-  · rw [i4_eq, i2_eq, i3_eq, amt_eq, pc1_eq, tentative_eq, a_eq, credit_eq, i1_eq, i_eq, foreign_eq, regular_eq]
+  · rw [i4_eq, i2_eq, i3_eq, amt_eq, tentative_eq, credit_eq, i1_eq, i_eq, foreign_eq, regular_eq]
 
 theorem us_owed_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals)
     (paid : taxes.us.PerCategory (taxes.PerSource U128)) (treaty : U128) (y' : US.Rates)

@@ -238,9 +238,7 @@ example :
     tentativeTax rates2026 .other t = 43_574_00 ∧
     creditOn (tentativeTax rates2026 .other t) (amti rates2026 .other t)
       (bears .other t (amti rates2026 .other t)) paid = 42_549_33 ∧
-    amtCredit rates2026 .other t t.preferredIn paid = 43_573_99 ∧
-    tentativeTax rates2026 .other t - amtCredit rates2026 .other t t.preferredIn paid ≤
-      regularTax rates2026 .other t - (owedOn rates2026 .other t paid).credit := by
+    amtCredit rates2026 .other t t.preferredIn paid = 43_573_99 ∧ (owedOn rates2026 .other t paid).minimum = 0 := by
   decide
 
 /-- **The same at a larger gain.** Wages $250,000 and a $200,000 gain, Canada's tax $85,000 and $27,000:
@@ -257,9 +255,7 @@ example :
     tentativeTax rates2026 .other t = 71_574_00 ∧
     creditOn (tentativeTax rates2026 .other t) (amti rates2026 .other t)
       (bears .other t (amti rates2026 .other t)) paid = 66_763_33 ∧
-    amtCredit rates2026 .other t t.preferredIn paid = 71_573_99 ∧
-    tentativeTax rates2026 .other t - amtCredit rates2026 .other t t.preferredIn paid ≤
-      regularTax rates2026 .other t - (owedOn rates2026 .other t paid).credit := by
+    amtCredit rates2026 .other t t.preferredIn paid = 71_573_99 ∧ (owedOn rates2026 .other t paid).minimum = 0 := by
   decide
 
 /-- **Canada's tax mostly on the gain: the minimum tax's credit falls.** Wages $100,000 taxed by Canada
@@ -278,9 +274,7 @@ example :
     let paid := basket 15_000_00 54_000_00
     creditOn (tentativeTax rates2026 .other t) (amti rates2026 .other t)
       (bears .other t (amti rates2026 .other t)) paid = 62_574_00 ∧
-    amtCredit rates2026 .other t t.preferredIn paid = 57_664_09 ∧
-    tentativeTax rates2026 .other t - amtCredit rates2026 .other t t.preferredIn paid ≤
-      regularTax rates2026 .other t - (owedOn rates2026 .other t paid).credit := by
+    amtCredit rates2026 .other t t.preferredIn paid = 57_664_09 ∧ (owedOn rates2026 .other t paid).minimum = 0 := by
   decide
 
 end Merrillfront.Law.US
