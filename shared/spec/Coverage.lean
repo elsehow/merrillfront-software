@@ -11,6 +11,7 @@ import Merrillfront.Household.BrokerRounding
 import Merrillfront.Simulator.Ledger.Withholding
 import Merrillfront.Simulator.Ledger.RealSales
 import Merrillfront.Simulator.Ledger.TieLastDeaths
+import Merrillfront.Simulator.Ledger.TieLastGain
 import Merrillfront.Household.BrokerSaleRows
 import Merrillfront.Household.BrokerPurchases
 import Merrillfront.Household.BrokerBasketCheck
@@ -84,6 +85,7 @@ private def covers (operation proof : Name) : CommandElabM Unit := do
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieAny.opening_tied
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealPair.real_tied
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieExamples.last_ran
+run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieExamples.ld_ran
 
 run_cmd do
   -- Operations on a represented book, with the amount and index bounds
