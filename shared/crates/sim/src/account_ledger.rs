@@ -1449,12 +1449,16 @@ impl Ledger {
     /// of the horizon, every closed year's balance falls due now.
     /// `level` is the Canadian dollar's real value after this month's change.
     /// With `last`, returns the estate after a Canadian deemed disposition of
-    /// the taxable lots; the US cost steps up.
+    /// the taxable lots; the US cost steps up. After a stated last death the
+    /// death phase has made that disposition and the year's return is the
+    /// survivor's last: the estate is what is available less the bill.
+    /// Otherwise a second return quotes every survivor dying in the month.
     pub(crate) fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
         let usd_per_cad = self.usd_per_cad * level;
         let fx = rate_of(usd_per_cad);
         let rows = self.realized_rows(fx);
-        let marks = if last {
+        let died = self.owners.last_died.is_some();
+        let marks = if last && !died {
             let mut remaining = [[0.; 3]; 2];
             for (book, price) in self.books.iter().zip(self.price) {
                 book.mark_canada(price, usd_per_cad, &mut remaining);
@@ -1494,6 +1498,9 @@ impl Ledger {
         let mut estate = 0.;
         if let Some(death) = closed.death {
             estate = (available - pending - self.real(death)).max(0.);
+        }
+        if last && died {
+            estate = (available - self.real(self.closed_pending())).max(0.);
         }
         estate
     }

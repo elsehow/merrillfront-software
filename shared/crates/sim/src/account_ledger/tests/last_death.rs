@@ -68,20 +68,19 @@ fn lived(mut book: Ledger, horizon: usize) -> (Vec<f64>, f64, f64) {
 fn the_run_ends_with_the_month_of_the_last_death() {
     // In the opening month, both deaths in one month; in a December, where
     // the year's close is the run's; in a January, whose run closes the year
-    // before and the month.
-    for (first, last) in [(0, 0), (4, 11), (4, 12), (12, 12)] {
+    // before and the month; in the horizon's last month.
+    for (first, last) in [(0, 0), (4, 11), (4, 12), (12, 12), (4, 23)] {
         let (months, estate, assessed) = lived(book(Some(first), Some(last)).unwrap(), 24);
         assert_eq!(months.len(), last + 1);
-        // The same as a run whose horizon is the month of the last death.
-        let cut = lived(book(Some(first), None).unwrap(), last + 1);
-        assert_eq!((months, estate, assessed), cut);
+        // A run whose horizon is the month of the last death lives the same
+        // months, and quotes the same estate from its second return.
+        let (cut, quoted, living) = lived(book(Some(first), None).unwrap(), last + 1);
+        assert_eq!(months[..last], cut[..last]);
+        assert!((estate - quoted).abs() < 0.05, "{estate} {quoted}");
         assert!(estate > 0.);
+        // Its own return is the death's: the deemed gain is in the tax.
+        assert!(assessed > living, "{assessed} {living}");
     }
-    // A last death in the horizon's last month changes nothing.
-    assert_eq!(
-        lived(book(Some(4), Some(23)).unwrap(), 24),
-        lived(book(Some(4), None).unwrap(), 24)
-    );
     // A last death after the horizon leaves it as it is.
     assert_eq!(book(Some(4), Some(30)).unwrap().end_of_run(24), 24);
 }

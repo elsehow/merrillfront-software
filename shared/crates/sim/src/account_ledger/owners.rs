@@ -78,6 +78,8 @@ pub(super) struct Filers {
     /// The month of the last death, the run's last month.
     pub(super) last_death: Option<usize>,
     pub(super) died: Option<(MemberId, Date)>,
+    /// The survivor and the date of their death, once it has passed.
+    pub(super) last_died: Option<(MemberId, Date)>,
     /// The opening's `tax_year`, whose law every year is assessed on.
     table: i32,
 }
@@ -197,18 +199,19 @@ impl Ledger {
             .owners
             .first_death
             .take_if(|event| event.month == month);
-        let mut steps: [Option<Inheritance>; 3] = Default::default();
-        let mut death = None;
+        let date = self.date(month);
+        let citizen = Facts {
+            us_citizen: true,
+            resident_in_canada: true,
+            elects_out_of_rollover: false,
+        };
+        // The month's deaths in turn, the first then the last; a month with
+        // none still closes.
+        let mut deaths: Vec<([Option<Inheritance>; 3], Option<ledger::Death>)> = vec![];
         if let Some(event) = event {
-            let date = self.date(month);
             let filers = &mut self.owners;
             let decedent = filers.index(event.died);
             let survivor = 1 - decedent;
-            let citizen = Facts {
-                us_citizen: true,
-                resident_in_canada: true,
-                elects_out_of_rollover: false,
-            };
             let facts = Death {
                 died: event.died,
                 facts: Facts {
@@ -218,34 +221,65 @@ impl Ledger {
                 spouse: Some((filers.ids[survivor], citizen)),
                 successors: vec![(filers.ids[survivor], Decimal::ONE)],
             };
-            steps = filers.holdings.each_ref().map(|holding| {
+            let steps = filers.holdings.each_ref().map(|holding| {
                 let share = US.counted_share(holding, facts.died, facts.spouse);
                 (!share.is_zero() && facts.passing(&US, holding) == Passing::StepUp)
                     .then(|| Inheritance::new(share_rate(share), date))
             });
             // Both filers hold their own Canadian pool for each property. The
             // decedent's share of any holding passes entirely to their spouse.
-            death = Some(ledger::Death {
+            let death = ledger::Death {
                 decedent,
                 deemed: facts.passing(&CANADA, &filers.holdings[decedent]) == Passing::DeemSale,
-            });
+            };
+            deaths.push((steps, Some(death)));
             filers.died = Some((event.died, date));
+        }
+        if self.owners.last_death == Some(month) {
+            let filers = &mut self.owners;
+            let (first, _) = filers.died.expect("the last death follows the first");
+            let decedent = 1 - filers.index(first);
+            // No spouse survives: each country's rule for a death with none.
+            // The survivor holds every lot since the first death, so the US
+            // counts the whole of each holding. The other owner's place takes
+            // the lots, standing for the heirs; the run ends with the month.
+            let facts = Death {
+                died: filers.ids[decedent],
+                facts: citizen,
+                spouse: None,
+                successors: vec![],
+            };
+            let steps = filers.holdings.each_ref().map(|holding| {
+                (facts.passing(&US, holding) == Passing::StepUp)
+                    .then(|| Inheritance::new(share_rate(Decimal::ONE), date))
+            });
+            let death = ledger::Death {
+                decedent,
+                deemed: facts.passing(&CANADA, &filers.holdings[decedent]) == Passing::DeemSale,
+            };
+            deaths.push((steps, Some(death)));
+            filers.last_died = Some((facts.died, date));
         }
         let quote = self.quotes();
         self.fx = rate_of(self.usd_per_cad * level);
-        let mut lots = Inherited {
-            fx: self.fx,
-            books: &mut self.books,
-            steps,
-        };
-        ledger::pass(
-            &mut self.state.who,
-            &mut self.state.tallies.gains,
-            &mut lots,
-            month,
-            death,
-            quote,
-        );
+        if deaths.is_empty() {
+            deaths.push((Default::default(), None));
+        }
+        for (steps, death) in deaths {
+            let mut lots = Inherited {
+                fx: self.fx,
+                books: &mut self.books,
+                steps,
+            };
+            ledger::pass(
+                &mut self.state.who,
+                &mut self.state.tallies.gains,
+                &mut lots,
+                month,
+                death,
+                quote,
+            );
+        }
     }
 }
 
@@ -362,6 +396,7 @@ impl Filers {
             first_death: facts.first_death,
             last_death: facts.last_death.map(|event| event.month),
             died: None,
+            last_died: None,
             table: opening.tax_year,
         };
         Ok((filers, cash_weights))
@@ -377,13 +412,24 @@ impl Filers {
             .into_iter()
             .zip(x.born)
             .filter_map(|(id, born)| {
-                let died = self
-                    .died
-                    .filter(|(who, _)| *who == id)
+                let died = [self.died, self.last_died]
+                    .into_iter()
+                    .flatten()
+                    .find(|(who, _)| *who == id)
                     .map(|(_, date)| date);
                 (died.is_none_or(|d| d.year() >= x.year)).then_some((id, born, died))
             })
             .collect();
+        // No one files a year after the last death.
+        if people.is_empty() {
+            return super::TaxBill {
+                gains: 0,
+                due: [0; 2],
+                base: [0; 2],
+                owing: [0; 2],
+                banks: [[0; 3]; 2],
+            };
+        }
         // Keep the original death dates for payroll and for prior-year exclusions.
         // Only the estate quote marks all survivors as dying this year.
         let mut household = Household::citizens_in_canada(&people);

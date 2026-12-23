@@ -960,28 +960,35 @@ mod tests {
         };
         // In the opening month, both deaths in one month; in a December, where
         // the year's close is the run's; in a January, whose run closes the
-        // year before and the month.
-        for (first, last) in [(0, 0), (3, 11), (3, 12), (12, 12)] {
+        // year before and the month; in the horizon's last month.
+        for (first, last) in [(0, 0), (3, 11), (3, 12), (12, 12), (3, 23)] {
             let ended = compare(request(24, Some(first), Some(last))).unwrap();
             let cut = compare(request(last + 1, Some(first), None)).unwrap();
             // A fixed target lives the months to the death as a run that ends
-            // there does, and is measured over them alone.
+            // there does, and is measured over them alone; the run's last
+            // return is the death's, so only its tax and what it leaves move.
             for i in [0, 1] {
-                assert_eq!(ended["policies"][i], cut["policies"][i], "{first} {last}");
+                let [ended, cut] = [&ended, &cut].map(|r| &r["policies"][i]);
+                for line in [
+                    "joint_funded",
+                    "gift_delivered",
+                    "lifestyle_gap",
+                    "cut_months",
+                    "extra_usd_per_year",
+                    "withdrawal_withheld",
+                    "income_withheld",
+                    "trading_costs",
+                ] {
+                    assert_eq!(ended[line], cut[line], "{first} {last} {line}");
+                }
+                let p50 = |r: &Value, line: &str| r[line]["p50"].as_f64().unwrap();
+                let estate = p50(ended, "estate_after_final_tax");
+                assert!(estate > 0.);
+                assert!((estate - p50(cut, "estate_after_final_tax")).abs() < 0.05);
+                assert!(p50(ended, "assessed_tax") > p50(cut, "assessed_tax"));
             }
             assert_eq!(ended["gift_target"], cut["gift_target"]);
-            assert!(
-                ended["policies"][1]["estate_after_final_tax"]["p50"]
-                    .as_f64()
-                    .unwrap()
-                    > 0.
-            );
         }
-        // A last death in the horizon's last month changes nothing.
-        assert_eq!(
-            compare(request(24, Some(3), Some(23))).unwrap(),
-            compare(request(24, Some(3), None)).unwrap()
-        );
         assert!(compare(request(24, Some(3), Some(24))).is_err());
         assert!(compare(request(24, None, Some(5))).is_err());
         assert!(compare(request(24, Some(6), Some(5))).is_err());

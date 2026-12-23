@@ -1021,10 +1021,14 @@ those tests or in the ledger's own comment:
 * Only the first death moves property, to the spouse. The last death is an
   estate figure: the tax after Canada's deemed disposition, with the US basis
   stepped up. A request that states it (`OwnerOpening.last_death`, in the
-  month of the first death or after it) ends the run with its month: that
-  month's close is the run's last, the estate is what the heirs receive on
-  that date, and no month after it is modeled or measured. Without one, the
-  estate is quoted at the horizon's end as if every survivor died then. The
+  month of the first death or after it) ends the run with its month: the
+  death phase passes the survivor's lots as each country's rule for a death
+  with no spouse says (Canada's deemed disposition, the US step-up of every
+  holding), that month's close assesses the year as the survivor's last
+  return, which the bill takes, and the estate is what is available less the
+  bill, what the heirs receive on that date. No month after it is modeled or
+  measured. Without one, a second return quotes the estate at the horizon's
+  end as if every survivor died then. The
   estate counts each pretax account at the stated planning rate
   (`Rules::pretax_withdrawal_tax_rate`); the law of a plan at the last death
   is not encoded (`Law/README.md`, "What is left out, on purpose").
