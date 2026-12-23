@@ -622,7 +622,9 @@ theorem chain_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
   have inv0 := (opening_tied I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans identical
     zeroAssess hj mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] dec (opening_cash _ _ _ _ _)
     (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 dec (by decide) (by decide))
-    (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t) 0).1
+    (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
+    (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
+      fun k t _ _ => TieRows.rowsOf_new k t) 0).1
   obtain ⟨sells, hS, H⟩ := month I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans
     identical zeroAssess hj mayState (house 300_00 0) cDecArgs inv0 (cDecCase I)
   have e : sells = [] := hS

@@ -461,7 +461,8 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
               (∀ m, ∀ x ∈ fresh m, x.date = a.date ∧ x.account = M.taxable) ∧
               (∀ m, (fresh m).length ≤ a.sells.length) ∧
               ∀ m, (h'.register.sold m).filter (fun x => x.account = M.taxable) =
-                (h.register.sold m).filter (fun x => x.account = M.taxable) ++ fresh m) := by
+                (h.register.sold m).filter (fun x => x.account = M.taxable) ++ fresh m) ∧
+          ((∀ j, exchange a.date j 0 = 0) → TieBasket.GrewBySales h.register h'.register) := by
   obtain ⟨A1, -, -, htrade, ⟨paid, spent, hT⟩, -, hcashA, hunitsA, -, hcosts, -⟩ := ok
   have hA1 : tradedAccounts A quote order.plan = A1 := tradedAccounts_eq htrade
   have tne : ∀ j : Fin N, j ≠ M.taxable → j.val ≠ taxable.val := fun j ne e => ne (Fin.ext (e.trans htax))
@@ -683,13 +684,14 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
     · obtain ⟨_, _, _, rfl, p⟩ := mem_shelterBuys m
       exact p
     · exact (taxable_buy bu m).2.2
-  obtain ⟨h', ops, hreb, heq, clear', hsold⟩ := rebalance_runs h law identical month prices
+  obtain ⟨h', ops, hreb, heq, clear', hsold, grew⟩ := rebalance_runs h law identical month prices
     { policy with transfer := h.routeAllowed policy plans }
     ⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans (.only a.feeFrom), a.charges⟩ exchange
     hin.dated allowed hin.no_transfers forbidden pos clear b2 b3 b5 (kS + (k1 + k2)) k3' (kB + (k4 + k5))
     sales_ran fops (by rw [hin.fee]; exact hfee) hfee_ran no_wash purchases_ran
   have hb : h'.books = b5 := by rw [heq]
-  refine ⟨h', ops, hreb, by rw [hb]; exact heq, clear', hb ▸ hT5, fun j ne => ?_, fun j ne s => ?_, fun hex => ?_⟩
+  refine ⟨h', ops, hreb, by rw [hb]; exact heq, clear', hb ▸ hT5, fun j ne => ?_, fun j ne s => ?_, fun hex => ?_,
+    grew⟩
   rotate_left 2
   · -- the parts of the taxable sales
     have hz : a.sells.zip (h.proceeds (prices a.date) a.charges a.sells [] a.sells) = lS ++ lT := by

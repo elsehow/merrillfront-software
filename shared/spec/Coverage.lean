@@ -290,7 +290,8 @@ run_cmd do
   covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieTradeMonth.drawing_month
   covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieTradeMonth.trading_month
   -- The close of each month after its death phase, if anyone dies (`TieAny.passes`), December's the
-  -- year's.
+  -- year's; the death phase keeps the gain tallies standing for the register (`TieAny.passes_gains`).
+  covers ``monthly.scheduled.settlement.Book.pass_at_death ``Merrillfront.Simulator.Ledger.TieAny.passes_gains
   covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieAny.close_month
   -- The run's last close: the year so far closed, and the ending's balances in the bill.
   covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieAny.close_last

@@ -1453,7 +1453,7 @@ theorem inheritingBuyUnits_outcome (listed) (lots : Inheriting) (bs : Fin 2 → 
     ∃ (r : core.result.Result Unit Str) (lots' : Inheriting),
       (inheritingLots listed).buy_units lots s units q charge = Result.ok (r, lots') ∧
       (∀ t : Fin 2, (lots'.sleeves t).index.purchase_pool = (lots.sleeves t).index.purchase_pool) ∧
-      lots'.day = lots.day ∧ lots'.fx = lots.fx ∧ lots'.rows = lots.rows ∧
+      lots'.day = lots.day ∧ lots'.fx = lots.fx ∧ lots'.rows = lots.rows ∧ lots'.gains = lots.gains ∧
       ((lots' = lots ∧ ((∃ why, r = core.result.Result.Err why) ∨ (r = core.result.Result.Ok () ∧ units.val = 0))) ∨
        (r = core.result.Result.Ok () ∧ 0 < units.val ∧
         ∃ (cents : U64) (date : Date) (cost : Fin 2 → ℕ) (closing : RustSpecBooks 2 Z)
@@ -1486,7 +1486,7 @@ theorem inheritingBuyUnits_outcome (listed) (lots : Inheriting) (bs : Fin 2 → 
     rfl
 
   obtain ⟨hlen, hpool⟩ := buy_units_frame _ _ _ _ _ _ _ _ _ _ _ _ hout
-  refine ⟨r, _, hb, ?_, rfl, rfl, rfl, ?_⟩
+  refine ⟨r, _, hb, ?_, rfl, rfl, rfl, rfl, ?_⟩
   · intro t
     by_cases ht : t = ⟨s.val, hs⟩
     · subst ht; simpa [Inheriting.withSleeve] using hpool
@@ -1594,6 +1594,91 @@ theorem listed_priced (R : Reading J P Sec N) {pool : Fin 2 → ℕ} {lots : Inh
     simp only [Execute.blockSec, hy', Option.join_some, Option.map_some, hys, hsec]
   · exact (regroup_sum sold (· / 8) _ _ ((st ⟨s.val, hs⟩).ticketShard z.ticket (hmem z (mem_sold z hz))).1).symm
 
+/-- A sum that fits the range is held to itself. -/
+theorem clampV_fit {x : ℤ} (h : |x| ≤ Merrillfront.Simulator.Ledger.hi) : clampV x = x := by
+  have h' := abs_le.mp h
+  have : Merrillfront.Simulator.Ledger.lo ≤ -Merrillfront.Simulator.Ledger.hi := by
+    simp [Merrillfront.Simulator.Ledger.lo, Merrillfront.Simulator.Ledger.hi]
+  rw [clampV, min_eq_right h'.2, max_eq_right (this.trans h'.1)]
+
+theorem clampV_add_fit {a b : ℤ} (h : |a| + |b| ≤ Merrillfront.Simulator.Ledger.hi) : clampV (a + b) = a + b :=
+  clampV_fit ((abs_add_le a b).trans h)
+
+/-- **One lot's sale adds its rows' gains to each owner's tallies**, when the sums fit the range. -/
+theorem saleCells_owner (fx τ : ℕ) (hτ : τ < 2) (ch : Fin 2 → ℕ → Change) (f : ℕ → ℕ → ℤ) (k : ℕ)
+    (fit0 : ∀ t, t < 2 → |f k t| + colAbs 0 (rowsFor fx τ ch k t) ≤ Merrillfront.Simulator.Ledger.hi)
+    (fit2 : |f k 2| + colAbs 1 (rowsFor fx τ ch k 0) + colAbs 1 (rowsFor fx τ ch k 1) ≤
+      Merrillfront.Simulator.Ledger.hi) :
+    (∀ t, t < 2 → saleCells fx τ ch f k t = f k t + colSum 0 (rowsFor fx τ ch k t)) ∧
+    saleCells fx τ ch f k 2 = f k 2 + colSum 1 (rowsFor fx τ ch k 0) + colSum 1 (rowsFor fx τ ch k 1) := by
+  by_cases z : changeRow fx ch k = (0, 0)
+  · simp [saleCells, rowsFor, z, colSum]
+  have f0 := fit0 0 (by omega)
+  have f1 := fit0 1 (by omega)
+  rcases (by omega : τ = 0 ∨ τ = 1) with rfl | rfl
+  · simp only [rowsFor, z, colAbs, colSum, List.map_cons, List.map_nil, List.sum_cons,
+      List.sum_nil, List.getD_cons_zero, List.getD_cons_succ, add_zero,
+      show (1 : ℕ) ≠ 0 from by omega, ↓reduceIte] at f0 f1 fit2 ⊢
+    refine ⟨fun t ht => ?_, ?_⟩
+    · rcases (by omega : t = 0 ∨ t = 1) with rfl | rfl
+      · simp [saleCells, Year.recordCells, z, clampV_add_fit f0]
+      · simp [saleCells, Year.recordCells, z]
+    · simp [saleCells, Year.recordCells, z, clampV_add_fit fit2]
+  · simp only [rowsFor, z, colAbs, colSum, List.map_cons, List.map_nil, List.sum_cons,
+      List.sum_nil, List.getD_cons_zero, List.getD_cons_succ, add_zero,
+      show (0 : ℕ) ≠ 1 from by omega, ↓reduceIte] at f0 f1 fit2 ⊢
+    refine ⟨fun t ht => ?_, ?_⟩
+    · rcases (by omega : t = 0 ∨ t = 1) with rfl | rfl
+      · simp [saleCells, Year.recordCells, z]
+      · simp [saleCells, Year.recordCells, z, clampV_add_fit f1]
+    · simp [saleCells, Year.recordCells, z, clampV_add_fit fit2]
+
+/-- **The lots sold in turn add their rows' gains to each owner's tallies**, when the sums fit the
+range. -/
+theorem foldl_saleCells (fx k : ℕ) :
+    ∀ (sold : List Sold) (f : ℕ → ℕ → ℤ),
+      (∀ t, t < 2 → |f k t| + colAbs 0 (sold.flatMap fun x => rowsFor fx (if x.long then 1 else 0) x.changes k t) ≤
+        Merrillfront.Simulator.Ledger.hi) →
+      |f k 2| + colAbs 1 (sold.flatMap fun x => rowsFor fx (if x.long then 1 else 0) x.changes k 0) +
+        colAbs 1 (sold.flatMap fun x => rowsFor fx (if x.long then 1 else 0) x.changes k 1) ≤
+        Merrillfront.Simulator.Ledger.hi →
+      (∀ t, t < 2 → sold.foldl (fun f x => saleCells fx (if x.long then 1 else 0) x.changes f) f k t =
+        f k t + colSum 0 (sold.flatMap fun x => rowsFor fx (if x.long then 1 else 0) x.changes k t)) ∧
+      sold.foldl (fun f x => saleCells fx (if x.long then 1 else 0) x.changes f) f k 2 =
+        f k 2 + colSum 1 (sold.flatMap fun x => rowsFor fx (if x.long then 1 else 0) x.changes k 0) +
+          colSum 1 (sold.flatMap fun x => rowsFor fx (if x.long then 1 else 0) x.changes k 1)
+  | [], f, _, _ => ⟨fun _ _ => by simp [colSum], by simp [colSum]⟩
+  | x :: rest, f, fit0, fit2 => by
+    simp only [List.flatMap_cons, colAbs_append, colSum_append, List.foldl_cons] at fit0 fit2 ⊢
+    set τ := if x.long then 1 else 0
+    have hτ : τ < 2 := by simp only [τ]; split <;> omega
+    have one := saleCells_owner fx τ hτ x.changes f k
+      (fun t ht => by
+        have := fit0 t ht
+        have := colAbs_nonneg 0 (rest.flatMap fun x => rowsFor fx (if x.long then 1 else 0) x.changes k t)
+        omega)
+      (by
+        have := colAbs_nonneg 1 (rest.flatMap fun x => rowsFor fx (if x.long then 1 else 0) x.changes k 0)
+        have := colAbs_nonneg 1 (rest.flatMap fun x => rowsFor fx (if x.long then 1 else 0) x.changes k 1)
+        omega)
+    have ih := foldl_saleCells fx k rest (saleCells fx τ x.changes f)
+      (fun t ht => by
+        rw [one.1 t ht]
+        have := fit0 t ht
+        have := abs_colSum_le 0 (rowsFor fx τ x.changes k t)
+        have := abs_add_le (f k t) (colSum 0 (rowsFor fx τ x.changes k t))
+        omega)
+      (by
+        rw [one.2]
+        have := abs_colSum_le 1 (rowsFor fx τ x.changes k 0)
+        have := abs_colSum_le 1 (rowsFor fx τ x.changes k 1)
+        have := abs_add_le (f k 2 + colSum 1 (rowsFor fx τ x.changes k 0)) (colSum 1 (rowsFor fx τ x.changes k 1))
+        have := abs_add_le (f k 2) (colSum 1 (rowsFor fx τ x.changes k 0))
+        omega)
+    refine ⟨fun t ht => ?_, ?_⟩
+    · rw [ih.1 t ht, one.1 t ht]; ring
+    · rw [ih.2, one.2]; ring
+
 /-- **The shell's holding terms are the law's**: on a sale dated `d` of a lot acquired on `day`, the terms
 call the lot long-term exactly when the law's holding period does. The books' terms `SaleDay` do
 (`SaleTerms.saleDay_longAgrees`). -/
@@ -1660,7 +1745,7 @@ theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : 
     exact hp
   intro exchange b ⟨bs, slotOf, st, ag, own, dt⟩
   obtain ⟨o1, lots1, bm, sold, hc1, st', hsl1, hlen, -, hrunS, hbound, hunits, hpaid, hmem, heach, halign, -, -, hfx1,
-      hsub, -, hlg, hrows, -, hrep⟩ :=
+      hsub, -, hlg, hrows, hcells, hrep⟩ :=
     inheritingListed_outcome hlong lots bs st s hs picks q
   rw [hc] at hc1
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hc1)
@@ -1681,20 +1766,43 @@ theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : 
     · rw [hpieces]
       simp [List.map_flatMap, List.filter_map, Function.comp_def]
   · intro date hdate
-    refine ⟨hfx1, fun fx0 fit k t hk ht => ?_⟩
     have hl : ∀ x ∈ sold, ∀ y, (b.holdings.lots R.taxable)[(Sold.piece slotOf ⟨s.val, hs⟩ x).slot]? =
         some (some y) → x.long = Books.heldLong y date := by
       intro x hx y hy
       have dy := dt ⟨s.val, hs⟩ x.ticket (hmem x hx) y hy
       have e := (hlg x hx).symm.trans (hterm lots.day x.ticket.metadata.day date y.acquired hdate dy)
       simpa [Books.heldLong] using e
-    obtain ⟨-, -, -, hr⟩ := Agree.composeSold (R := R) ag ⟨s.val, hs⟩ fx0 date bm sold (fun i _ => hrep i) hl
     have grouped : ((List.range (lots.sleeves ⟨s.val, hs⟩).shards.length).flatMap fun i =>
         sold.filter fun x => x.ticket.pool.val / 8 = i).Perm sold := by
       have := perm_regroup (fun x : Sold => x.ticket.pool.val / 8) sold (lots.sleeves ⟨s.val, hs⟩).shards.length
       rwa [List.filter_eq_self.mpr fun x hx => decide_eq_true (hbound x hx)] at this
     have hpk : pieces = ((List.range (lots.sleeves ⟨s.val, hs⟩).shards.length).flatMap fun i =>
         sold.filter fun x => x.ticket.pool.val / 8 = i).map (Sold.piece slotOf ⟨s.val, hs⟩) := hpieces
+    refine ⟨⟨hfx1, fun fx0 fit k t hk ht => ?_⟩, fun fx0 fit k hk => ?_⟩
+    rotate_left
+    · obtain ⟨-, -, -, hr⟩ := Agree.composeSold (R := R) ag ⟨s.val, hs⟩ fx0 date bm sold (fun i _ => hrep i) hl
+      have hsr : ∀ t, t < 2 → ∀ c, colSum c (soldRows R.us R.canada t
+            (TieBasket.salesSold date (rowsEx R lots.fx.val) (asSells R.taxable pieces) b (R.who k))) =
+            colSum c (sold.flatMap fun x => rowsFor lots.fx.val (if x.long then 1 else 0) x.changes k t) ∧
+          colAbs c (soldRows R.us R.canada t
+            (TieBasket.salesSold date (rowsEx R lots.fx.val) (asSells R.taxable pieces) b (R.who k))) =
+            colAbs c (sold.flatMap fun x => rowsFor lots.fx.val (if x.long then 1 else 0) x.changes k t) :=
+        fun t _ c => by
+          have p2 := grouped.flatMap_right fun x => rowsFor lots.fx.val (if x.long then 1 else 0) x.changes k t
+          rw [hpk, hr k hk t]
+          exact ⟨colSum_perm c p2, colAbs_perm c p2⟩
+      change ∀ k, k < 2 → _ at fit
+      simp only [inheritingSpec] at fit
+      have fk := fit k hk
+      rw [(hsr 0 (by omega) 1).2, (hsr 1 (by omega) 1).2] at fk
+      have fold := foldl_saleCells lots.fx.val k sold (Year.cell lots.gains)
+        (fun t ht => by have := fk.1 t ht; rwa [(hsr t ht 0).2] at this) fk.2
+      refine ⟨fun t ht => ?_, ?_⟩
+      · rw [hcells fx0 k t, fold.1 t ht]
+        exact congrArg _ (hsr t ht 0).1.symm
+      · rw [hcells fx0 k 2, fold.2]
+        exact congrArg₂ _ (congrArg _ (hsr 0 (by omega) 1).1.symm) (hsr 1 (by omega) 1).1.symm
+    obtain ⟨-, -, -, hr⟩ := Agree.composeSold (R := R) ag ⟨s.val, hs⟩ fx0 date bm sold (fun i _ => hrep i) hl
     show (Year.rowsOf lots'.rows k t).Perm (Year.rowsOf lots.rows k t ++ soldRows R.us R.canada t
       (TieBasket.salesSold date (rowsEx R lots.fx.val) (asSells R.taxable pieces) b (R.who k)))
     rw [hpk, hr k hk t, hrows fx0 k t]
@@ -1748,11 +1856,11 @@ theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) 
               ∀ a, a ≠ (inheritingSpec (W := W) (Z := Z) R pool).taxable →
                 b'.holdings.cash a = b.holdings.cash a) := by
   intro lots ⟨bs0, st0, hlpool⟩ s units q charge hs
-  obtain ⟨r, lots', hb, hpl, hday, hfx, hrw, out0⟩ :=
+  obtain ⟨r, lots', hb, hpl, hday, hfx, hrw, hgw, out0⟩ :=
     inheritingBuyUnits_outcome listed lots bs0 st0 s hs units q charge
   have hp' : ∀ t, (lots'.sleeves t).index.purchase_pool.val = pool t := fun t => by rw [hpl t]; exact hlpool t
   refine ⟨r, lots', hb, ?_, ?_, by simp [inheritingSpec, hday], by simp [inheritingSpec, hfx],
-    by simp [inheritingSpec, hfx], ⟨hfx, fun _ _ k t _ _ => ?_⟩, ?_, ?_, ?_⟩
+    by simp [inheritingSpec, hfx], ⟨⟨hfx, fun _ _ k t _ _ => ?_⟩, fun _ => hgw ▸ CellsGrow.refl R lots.gains⟩, ?_, ?_, ?_⟩
   on_goal 3 =>
     simp only [hrw, soldRows, List.filterMap_nil, List.append_nil]
     exact List.Perm.refl _
@@ -1772,7 +1880,7 @@ theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) 
     · omega
     · exact hun
   intro b ⟨bs, slotOf, st, ag, own, dt⟩
-  obtain ⟨r1, lots1, hb1, -, -, -, -, out⟩ := inheritingBuyUnits_outcome listed lots bs st s hs units q charge
+  obtain ⟨r1, lots1, hb1, -, -, -, -, -, out⟩ := inheritingBuyUnits_outcome listed lots bs st s hs units q charge
   rw [hb] at hb1
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hb1)
   rcases out with ⟨rfl, h1 | ⟨-, hz⟩⟩ |
@@ -1899,7 +2007,7 @@ theorem inheriting_buy_frame (listed) (lots : Inheriting) (bs : Fin 2 → ℕ �
     (call : (inheritingLots listed).buy_units lots s units q charge = Result.ok (r, lots')) :
     (∃ bs' : Fin 2 → ℕ → RustSpecBooks 2 Z, lots'.Stand bs') ∧
       (∀ t : Fin 2, t ≠ ⟨s.val, hs⟩ → lots'.sleeves t = lots.sleeves t) ∧ lots'.fx = lots.fx := by
-  obtain ⟨r', lots'', call', -, -, fx, -, outcome⟩ := inheritingBuyUnits_outcome listed lots bs st s hs units q charge
+  obtain ⟨r', lots'', call', -, -, fx, -, -, outcome⟩ := inheritingBuyUnits_outcome listed lots bs st s hs units q charge
   obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective (call.symm.trans call'))
   refine ⟨?_, ?_, fx⟩
   · rcases outcome with ⟨rfl, -⟩ | ⟨-, -, _, _, _, _, _, -, -, -, -, -, st', -⟩

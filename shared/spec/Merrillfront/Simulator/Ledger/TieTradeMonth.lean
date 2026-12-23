@@ -357,7 +357,8 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
               (∀ m, ∀ x ∈ fresh m, x.date = a.date ∧ x.account = M.taxable) ∧
               (∀ m, (fresh m).length ≤ a.sells.length) ∧
               ∀ m, (hb.register.sold m).filter (fun x => x.account = M.taxable) =
-                (h.register.sold m).filter (fun x => x.account = M.taxable) ++ fresh m) := by
+                (h.register.sold m).filter (fun x => x.account = M.taxable) ++ fresh m) ∧
+          ((∀ j, exchange a.date j 0 = 0) → TieBasket.GrewBySales h.register hb.register) := by
   obtain ⟨hok, hruns, hc, han, hpay, htal, how⟩ := executePhase_made hj s taxable month quote o htax ha hlN run
   obtain ⟨⟨cc, fc, pc, oq⟩, lc⟩ := corr
   have tie : Execute.TaxTies M h.books s.g.cash.accounts (M.lend s.lots s.g.tallies) :=
@@ -369,7 +370,7 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
     (M.lend s.lots s.g.tallies)
     quote o s1.g.cash.accounts s1.lots ex hruns hok h tie exchange date day prices charges start
   refine ⟨sells, hsells, hnamed, fun law identical mo policy plans a hs hch hin ordinary allowed clear gate => ?_⟩
-  obtain ⟨hb, ops, hreb, heq, clear', ties, cashO, sharesO, rowsO⟩ :=
+  obtain ⟨hb, ops, hreb, heq, clear', ties, cashO, sharesO, rowsO, grew⟩ :=
     rest law identical mo policy plans a hs hch hin ordinary allowed clear gate
   have hpaid : hb.paid = h.paid := by rw [heq]
   have hwh : hb.withheld = h.withheld := by rw [heq]
@@ -378,7 +379,7 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
   have hbill : s1.g.cash.bill = s.g.cash.bill := by rw [hc]
   have hover : s1.g.cash.overdue = s.g.cash.overdue := by rw [hc]
   refine ⟨hb, ops, hreb, heq, clear', ⟨⟨⟨?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩,
-    by rw [how]; exact oq⟩, ties.2.1⟩, htal, rowsO⟩
+    by rw [how]; exact oq⟩, ties.2.1⟩, htal, rowsO, grew⟩
   · rw [hlen]; exact cc.accounts
   · intro j
     by_cases hj' : j = M.taxable
@@ -1178,6 +1179,15 @@ theorem ordered_month [FinEnum J] [FinEnum P]
     exact clearB
   · exact rep_fee
 
+omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
+/-- No cents count as no cents, in any country on any day. -/
+theorem counted_zero (o : Outside J P (Fin N) Sec W Status Rates Item) (day : Date) (j : J) :
+    o.counted day j 0 = 0 := by
+  have := nearest_mul 0 _ (o.exchange day j).den_pos
+  rw [Nat.zero_mul] at this
+  simp only [Outside.counted, Quote.count, Nat.zero_mul]
+  exact this
+
 /-- **One month whose order trades, of the ledger against the specification's `step`.** From a state
 that stands for a household whose register is clear, cash and taxable lots (`CorrAll`, with no fresh dues),
 and tax (`TieDues.DuesCorr`), an order `oa` that trades (`ord`) and withdraws, which the book's `trade` carried out to the state `s3`,
@@ -1240,7 +1250,9 @@ theorem trading_month [FinEnum J] [FinEnum P]
             (∀ m, (fresh m).length ≤ a.sells.length) ∧
             ∀ m, (((h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD
                 (h, [])).1.register.sold m).filter (fun x => x.account = M.taxable) =
-              (h.register.sold m).filter (fun x => x.account = M.taxable) ++ fresh m) := by
+              (h.register.sold m).filter (fun x => x.account = M.taxable) ++ fresh m) ∧
+        TieBasket.GrewBySales h.register
+          ((h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD (h, [])).1.register := by
   obtain ⟨ex, s1, sh, s2, hx, hdraws, hs3⟩ := trade_ran I BI AI C s s3 m lv target sp oa ord horder ho traded
   have hl3 : s3.lots = s1.lots := by rw [hs3]; exact (drawAll_keeps C _ _ _ _ hdraws).2
   have hN : s.g.cash.accounts.val.length = N := corr.1.1.accounts
@@ -1249,7 +1261,7 @@ theorem trading_month [FinEnum J] [FinEnum P]
     hx person year R h [] corr o.counted date day o.quote charges given
   refine ⟨sells, hnamed, fun a hs hch hdate hin => ?_⟩
   subst hdate
-  obtain ⟨hb, ops, hreb, heq, clearB, cA, -, rowsB⟩ :=
+  obtain ⟨hb, ops, hreb, heq, clearB, cA, -, rowsB, grewB⟩ :=
     rest law identical month o.permissions plans a hs hch (hin.order_in ex s1 hx)
       (by simpa [orderedOf_isPlan] using ((FundingOrder.mem_skip _ _ _).mp hin.income.ordered).2) hin.allowed clear
       (gate_of_checks h law identical a (o.quote a.date) o.counted a.charges M.taxable hin.gate)
@@ -1260,11 +1272,13 @@ theorem trading_month [FinEnum J] [FinEnum P]
     oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa hb ops hbasket heq clearB cA dc hdraws hs3
     (hin.order_in ex s1 hx).dated hin.toOrderedIn
   refine ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, ?_, ext, by rw [hbasket]; exact clearB,
-    fun hex => ?_⟩
+    fun hex => ?_, ?_⟩
   · rw [fee, hreb]
     rfl
   · rw [hbasket, hl3]
     exact rowsB hex
+  · rw [hbasket]
+    exact grewB fun j => counted_zero o a.date j
 
 /-- **The book's `trade` with an order that only withdraws, when it goes through**: the withdrawals are
 made in turn (`drawAll`) from the state the month starts at, and the shell records the month. -/

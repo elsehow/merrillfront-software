@@ -116,7 +116,7 @@ structure Spec (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) (L
   rowsExchange : L → J → ℕ → ℕ
   /-- **The lots' rows grow by parts of sales**: `SoldRows lots lots' parts` says that the rows of
   sales `lots'` hold are those `lots` held and a row for each of `parts`, each person's parts of
-  sales, in some order. -/
+  sales, in some order, and that their gain tallies took those rows' gains. -/
   SoldRows : L → L → (P → List (Books.Sold J (Fin N))) → Prop
   sold_refl : ∀ lots, SoldRows lots lots fun _ => []
   sold_trans : ∀ a b c p q, SoldRows a b p → SoldRows b c q → SoldRows a c fun m => p m ++ q m

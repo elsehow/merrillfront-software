@@ -158,7 +158,8 @@ abbrev zeros (n m : Usize) : Array (Array U64 m) n := Array.repeat n (Array.repe
 /-- **What a year's close that returns records**: the year's close (`this.closed`) made from the tax
 the assessor returns at the year's price level (`ClosedFrom`), its withholding toward each country the
 year's (`Closes.withheldV`), the rest of the tax owing as it was; the cash as it was; the year's pay
-and income figures and payout tallies cleared, and the next year's price level `level`. -/
+and income figures, payout tallies, gain tallies and sale rows cleared, and the next year's price level
+`level`. -/
 theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State) (a : A)
     (month : Usize) (level fx : U64) (marks : Option (Array I64 2#usize)) (closed : books.ledger.Closed)
     (st' : books.ledger.State)
@@ -171,14 +172,15 @@ theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledg
       st'.owing = { st.owing with this := { st.owing.this with closed := some cl } } ∧
       st'.cash = st.cash ∧ st'.tallies.level = level ∧ st'.tallies.payouts = zeros 2#usize 2#usize ∧
       st'.annual = ⟨zeros 2#usize 4#usize, zeros 2#usize 2#usize, zeros 2#usize 2#usize⟩ ∧
-      st'.pay = ⟨zeros 2#usize 2#usize⟩ ∧ ∀ k t, Year.rowsOf st'.tallies.rows k t = [] := by
+      st'.pay = ⟨zeros 2#usize 2#usize⟩ ∧ (∀ i j, Year.cell st'.tallies.gains i j = 0) ∧
+      ∀ k t, Year.rowsOf st'.tallies.rows k t = [] := by
   have cleared : ∀ z, books.year.clear st.tallies.gains st.tallies.rows = Result.ok z →
-      ∀ k t, Year.rowsOf z.2 k t = [] := by
+      (∀ i j, Year.cell z.1 i j = 0) ∧ ∀ k t, Year.rowsOf z.2 k t = [] := by
     intro z hz
     obtain ⟨v, hv, p⟩ := Journal.ok_of_spec (Year.clear_spec st.tallies.gains st.tallies.rows)
     rw [hz] at hv
     rw [Result.ok_injective hv]
-    exact p.2
+    exact p
   unfold books.ledger.close at h
   obtain ⟨tax, htax, h⟩ := bind_returned h
   obtain ⟨w, hw, h⟩ := bind_returned h

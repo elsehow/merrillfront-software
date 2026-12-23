@@ -122,6 +122,98 @@ theorem RowsGrow.trans {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : �
   rw [soldRows_append, ← List.append_assoc]
   exact pc.trans ((pb k t hk ht).append_right _)
 
+/-- The sum of column `c` of rows (0 the US gains, 1 the Canadian). -/
+def colSum (c : ℕ) (l : List (List ℤ)) : ℤ := (l.map fun r => r.getD c 0).sum
+
+/-- The sum of the sizes of column `c` of rows. -/
+def colAbs (c : ℕ) (l : List (List ℤ)) : ℤ := (l.map fun r => |r.getD c 0|).sum
+
+theorem colSum_append (c : ℕ) (l l' : List (List ℤ)) : colSum c (l ++ l') = colSum c l + colSum c l' := by
+  simp [colSum]
+
+theorem colAbs_append (c : ℕ) (l l' : List (List ℤ)) : colAbs c (l ++ l') = colAbs c l + colAbs c l' := by
+  simp [colAbs]
+
+theorem colAbs_nonneg (c : ℕ) (l : List (List ℤ)) : 0 ≤ colAbs c l :=
+  List.sum_nonneg fun _ m => by obtain ⟨r, -, rfl⟩ := List.mem_map.mp m; exact abs_nonneg _
+
+theorem abs_colSum_le (c : ℕ) : ∀ l : List (List ℤ), |colSum c l| ≤ colAbs c l
+  | [] => by simp [colSum, colAbs]
+  | r :: l => by
+    have := abs_colSum_le c l
+    simp only [colSum, colAbs, List.map_cons, List.sum_cons] at this ⊢
+    exact (abs_add_le _ _).trans (by omega)
+
+theorem colSum_perm (c : ℕ) {l l' : List (List ℤ)} (p : l.Perm l') : colSum c l = colSum c l' :=
+  (p.map _).sum_eq
+
+theorem colAbs_perm (c : ℕ) {l l' : List (List ℤ)} (p : l.Perm l') : colAbs c l = colAbs c l' :=
+  (p.map _).sum_eq
+
+/-- **The gain tallies `g'` are `g` with the gains of the rows of `parts`**, owner by owner, each
+owner the household's person for them: the US tally of each term takes the US gains of that term's
+rows and the Canadian tally the Canadian gains of both terms', when none of those sums leaves the
+range a tally holds. -/
+def CellsGrow {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} (R : Reading J P Sec N)
+    (g g' : Array (Array I64 3#usize) 2#usize) (parts : P → List (Books.Sold J (Fin N))) : Prop :=
+  (∀ k, k < 2 → (∀ t, t < 2 → |Year.cell g k t| + colAbs 0 (soldRows R.us R.canada t (parts (R.who k))) ≤
+      Merrillfront.Simulator.Ledger.hi) ∧
+    |Year.cell g k 2| + colAbs 1 (soldRows R.us R.canada 0 (parts (R.who k))) +
+      colAbs 1 (soldRows R.us R.canada 1 (parts (R.who k))) ≤ Merrillfront.Simulator.Ledger.hi) →
+  ∀ k, k < 2 → (∀ t, t < 2 → Year.cell g' k t =
+      Year.cell g k t + colSum 0 (soldRows R.us R.canada t (parts (R.who k)))) ∧
+    Year.cell g' k 2 = Year.cell g k 2 + colSum 1 (soldRows R.us R.canada 0 (parts (R.who k))) +
+      colSum 1 (soldRows R.us R.canada 1 (parts (R.who k)))
+
+theorem CellsGrow.refl {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} (R : Reading J P Sec N)
+    (g : Array (Array I64 3#usize) 2#usize) : CellsGrow R g g fun _ => [] := fun _ k _ =>
+  ⟨fun t _ => by simp [soldRows, colSum], by simp [soldRows, colSum]⟩
+
+theorem CellsGrow.trans {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} {R : Reading J P Sec N}
+    {a b c : Array (Array I64 3#usize) 2#usize} {p q : P → List (Books.Sold J (Fin N))} (h1 : CellsGrow R a b p)
+    (h2 : CellsGrow R b c q) : CellsGrow R a c fun m => p m ++ q m := by
+  intro fit
+  simp only [soldRows_append, colAbs_append] at fit
+  have e1 := h1 fun k hk => ⟨fun t ht => by
+      have := (fit k hk).1 t ht
+      have := colAbs_nonneg 0 (soldRows R.us R.canada t (q (R.who k)))
+      omega, by
+      have := (fit k hk).2
+      have := colAbs_nonneg 1 (soldRows R.us R.canada 0 (q (R.who k)))
+      have := colAbs_nonneg 1 (soldRows R.us R.canada 1 (q (R.who k)))
+      omega⟩
+  have e2 := h2 fun k hk => ⟨fun t ht => by
+      rw [(e1 k hk).1 t ht]
+      have := (fit k hk).1 t ht
+      have := abs_colSum_le 0 (soldRows R.us R.canada t (p (R.who k)))
+      have := abs_add_le (Year.cell a k t) (colSum 0 (soldRows R.us R.canada t (p (R.who k))))
+      omega, by
+      rw [(e1 k hk).2]
+      have := (fit k hk).2
+      have := abs_colSum_le 1 (soldRows R.us R.canada 0 (p (R.who k)))
+      have := abs_colSum_le 1 (soldRows R.us R.canada 1 (p (R.who k)))
+      have := abs_add_le (Year.cell a k 2 + colSum 1 (soldRows R.us R.canada 0 (p (R.who k))))
+        (colSum 1 (soldRows R.us R.canada 1 (p (R.who k))))
+      have := abs_add_le (Year.cell a k 2) (colSum 1 (soldRows R.us R.canada 0 (p (R.who k))))
+      omega⟩
+  intro k hk
+  refine ⟨fun t ht => ?_, ?_⟩
+  · rw [(e2 k hk).1 t ht, (e1 k hk).1 t ht, soldRows_append, colSum_append]
+    ring
+  · rw [(e2 k hk).2, (e1 k hk).2, soldRows_append, soldRows_append, colSum_append, colSum_append]
+    ring
+
+/-- **The real lots' rows and gain tallies grow by the rows of `parts`** (`RowsGrow`, and `CellsGrow` at
+an exchange rate that is not zero). -/
+def SalesGrow {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} (R : Reading J P Sec N)
+    (lots lots' : Inheriting) (parts : P → List (Books.Sold J (Fin N))) : Prop :=
+  RowsGrow R lots lots' parts ∧ (lots.fx.val ≠ 0 → CellsGrow R lots.gains lots'.gains parts)
+
+theorem SalesGrow.trans {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} {R : Reading J P Sec N}
+    {a b c : Inheriting} {p q : P → List (Books.Sold J (Fin N))} (h1 : SalesGrow R a b p)
+    (h2 : SalesGrow R b c q) : SalesGrow R a c fun m => p m ++ q m :=
+  ⟨h1.1.trans h2.1, fun fx0 => (h1.2 fx0).trans (h2.2 (by rw [h1.1.1]; exact fx0))⟩
+
 /-- The specification of the real lots at the household level. The security of sleeve `s` (what its
 purchases buy) is the security of its purchase pool `pool s`, in the household's naming. The taxable
 account's holding apportions a purchase as each sleeve's purchase holding does (`MapsParts`). A listed
@@ -186,10 +278,10 @@ def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq
   lend_rep _ _ _ h := h
   kept_other lots _ := ⟨lots.gains, lots.rows, rfl⟩
   rowsExchange lots := rowsEx R lots.fx.val
-  SoldRows lots lots' parts := RowsGrow R lots lots' parts
-  sold_refl lots := ⟨rfl, fun _ _ k t _ _ => by
+  SoldRows lots lots' parts := SalesGrow R lots lots' parts
+  sold_refl lots := ⟨⟨rfl, fun _ _ k t _ _ => by
     simp only [soldRows, List.filterMap_nil, List.append_nil]
-    exact List.Perm.refl _⟩
+    exact List.Perm.refl _⟩, fun _ => CellsGrow.refl R lots.gains⟩
   sold_trans _ _ _ _ _ h1 h2 := h1.trans h2
 
 /-- **A passing restarts the lots' days**: each ticket after it is a ticket of the sleeve before it, its

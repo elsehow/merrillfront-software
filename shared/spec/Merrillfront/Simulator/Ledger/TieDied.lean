@@ -169,7 +169,11 @@ life event and `dead` the ledger's owner who dies.
 * `us_cents`, `fx_pos`, `ca_cents`: on the day of the death the US counts cents as they are and Canada at
   the lots' rate, which is not zero.
 * `start`: a holding's step that gives the whole of a lot starts on the US inherited start of the day of
-  the death (the shell's `DeathArgs`, `realization.rs`). -/
+  the death (the shell's `DeathArgs`, `realization.rs`).
+* `deemed`: what the two sleeves' passings return as their gains, `g0` and `g1`, is what the death adds to
+  the dead owner's record in Canada in the taxable account beyond their sales in the month's tax year,
+  and the death adds nothing else beyond the sales to any record in that account in any year.
+* `fits`: the dead owner's Canadian gain tally with `g0`, and with both, fits the range. -/
 structure DeathAt [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (law : Laws J P W Status Rates year) (g : Household J P (Fin N) Sec W Status Item Carry)
@@ -196,6 +200,18 @@ structure DeathAt [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J 
   start : ∀ (a : Acct) (stp : books.lots.Step), Lots.stepOf s4.lots.steps a = some stp →
     books.postings.RATE.val ≤ stp.share.val →
     ∃ day, Law.US.inheritedHoldingStart e.date = some day ∧ stp.start_day.val = day.days
+  deemed : ∀ (q0 q1 : U64) (g0 g1 : I64) (l1 l2 : Lots.Inheriting) (x' : Household J P (Fin N) Sec W Status Item Carry)
+      (ops : List (Books.Op J P (Fin N) Sec)), da.quote.val = [q0, q1] →
+    Lots.inheritingBI.pass s4.lots 0#usize ev.decedent ev.deemed q0 = Result.ok (g0, l1) →
+    Lots.inheritingBI.pass l1 1#usize ev.decedent ev.deemed q1 = Result.ok (g1, l2) →
+    g.die law (o.quote e.date) (o.counted e.date) e.date (Rl.person dead) = some (x', ops) →
+    ∀ j p y, TieBasket.residual x'.register j p Rl.taxable y = TieBasket.residual g.register j p Rl.taxable y +
+      if j = Rl.canada ∧ p = Rl.person dead ∧ y = year.year then g0.val + g1.val else 0
+  fits : ∀ (q0 q1 : U64) (g0 g1 : I64) (l1 l2 : Lots.Inheriting), da.quote.val = [q0, q1] →
+    Lots.inheritingBI.pass s4.lots 0#usize ev.decedent ev.deemed q0 = Result.ok (g0, l1) →
+    Lots.inheritingBI.pass l1 1#usize ev.decedent ev.deemed q1 = Result.ok (g1, l2) →
+    |Year.cell s4.g.tallies.gains dead.val 2 + g0.val| ≤ Merrillfront.Simulator.Ledger.hi ∧
+      |Year.cell s4.g.tallies.gains dead.val 2 + g0.val + g1.val| ≤ Merrillfront.Simulator.Ledger.hi
 
 /-- **A death at the end of a month, of the ledger against the specification's `step`.** From the state
 `s4` the death phase is called on, standing for the household the month gives of the events `pre` before
