@@ -15,8 +15,8 @@ before sets (`step_tax`). So from December's close to February's assessment the 
 holds what the year just closed carries out, the household still what that year carried in. Both mean
 **the carry into the open year** (`carryInto`): in January and February what the year before's
 assessment carries out of it, under any law of the year and any elections, as February does not yet
-know its elections; in any later month the household's carry. `CarryCorr` says the ledger's carry is
-that one, read as the ledger reads a carry (`carry`). December's close makes it (`CarryCorr.close`, from
+know its elections; in any later month the household's carry. `CarryCorr` says that is the ledger's
+carry, read as the specification's (`carry`). December's close makes it (`CarryCorr.close`, from
 `TieMonth.CloseIn.carried`), and every other month keeps it (`CarryCorr.next`): January because it
 leaves the year before's assessment as it was, February because it assesses the year before, and the
 months after because they assess nothing.
@@ -77,22 +77,22 @@ def carryInto (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rate
   if TieDues.calendar now ≤ 2 then (assess now.taxYear.before law h el).carried else h.carried
 
 /-- **The ledger's carry is the carry into the open year**: under any law of the year before and any
-elections, the carry into the open year (`carryInto`), read as the ledger reads a carry (`carry`), is
-the carried losses and the Canadian tax owing of the tallies `t`. -/
-def CarryCorr (carry : Carry → Carried) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
+elections, the carry into the open year (`carryInto`) is the carried losses and the Canadian tax owing
+of the tallies `t`, read as the specification's carry (`carry`). -/
+def CarryCorr (carry : Carried → Carry) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
     (now : Month) (h : Household J P (Fin N) Sec W Status Item Carry) (t : books.ledger.Tallies) : Prop :=
   ∀ (law : Laws J P W Status Rates now.taxYear.before) (el : Election),
-    carry (carryInto assess now law h el) = carriedOf t
+    carryInto assess now law h el = carry (carriedOf t)
 
 omit [DecidableEq J] [FinEnum J] [FinEnum P] in
 /-- **December's close makes the carry into the next year**: the assessor's tax the close is made from
 carries what the year's assessment of `h` carries out of it, under any law and elections, and the close
 leaves that in the tallies `t`. In January the carry into the open year is that. -/
-theorem CarryCorr.close (carry : Carry → Carried) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
+theorem CarryCorr.close (carry : Carried → Carry) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
     (month : Month) (h : Household J P (Fin N) Sec W Status Item Carry) (t : books.ledger.Tallies)
     (c12 : TieDues.calendar month = 12) (tax : books.ledger.Tax)
     (hc : ∀ (law : Laws J P W Status Rates month.taxYear) (el : Election),
-      carry (assess month.taxYear law h el).carried = (tax.banks, tax.owing))
+      (assess month.taxYear law h el).carried = carry (tax.banks, tax.owing))
     (ht : carriedOf t = (tax.banks, tax.owing)) :
     CarryCorr carry assess (month + 1) h t := by
   obtain ⟨ec, ey⟩ := TieDues.december_next c12
@@ -108,7 +108,7 @@ it carrying what `t` did before it, and the year before assessed in February onl
 January leaves the year before's assessment as it was (`jan`), February assesses the year before and
 the household takes its carry (`step_tax`), and a later month assesses nothing. -/
 theorem CarryCorr.next (plans : Plans J W) (identical : J → Sec → Sec → Bool)
-    (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (carry : Carry → Carried) (month : Month)
+    (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (carry : Carried → Carry) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec W Status Rates Item)

@@ -544,8 +544,8 @@ def zeroAssessor : books.ledger.Assessor Unit :=
   ⟨fun _ _ _ _ _ _ => Result.ok ⟨0#i64, Array.repeat 2#usize 0#i64, Array.repeat 2#usize 0#u64,
     Array.repeat 2#usize 0#u64, Array.repeat 2#usize (Array.repeat 3#usize 0#u64)⟩⟩
 
-/-- The ledger reads every carry as nothing carried: no loss and no Canadian tax owing. -/
-def zeroCarry : Unit → TieMonth.Carried := fun _ => (IndexedLaw.zeros 2#usize 3#usize, Array.repeat 2#usize 0#u64)
+/-- The household's carry is nothing to read. -/
+def zeroCarry : TieMonth.Carried → Unit := fun _ => ()
 
 /-- The exchange rate the shell passes: one, at the ledger's scale. -/
 def fx : U64 := 1_000_000_000_000#u64
@@ -1917,16 +1917,14 @@ theorem zero_assessed {month : Month} {h : Household Country Person (Fin 2) ℕ 
   rw [z0, zb, nominalV_zero]
   rfl
 
-/-- **What the year's assessment carries is the close's**: nothing, as the assessor's tax of nothing carries. -/
+/-- **What the year's assessment carries is the close's**, the household's carry being nothing to read. -/
 theorem zero_carried {month : Month} {h : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit}
     {a : Unit} {dying : Bool} {st : books.ledger.State} {gains : Array (Array I64 3#usize) 2#usize}
     {level fx : U64} :
     ∀ tax, zeroAssessor.assess a dying st gains level fx = Result.ok tax →
       ∀ (law : Laws Country Person Wrapper Status Rates month.taxYear) el,
-        zeroCarry (zeroAssess month.taxYear law h el).carried = (tax.banks, tax.owing) := by
-  intro tax ht _ _
-  cases Result.ok_injective ht
-  rfl
+        (zeroAssess month.taxYear law h el).carried = zeroCarry (tax.banks, tax.owing) :=
+  fun _ _ _ _ => rfl
 
 /-- **A quiet December that closes the year is told as `Case.For` asks.** -/
 theorem dec_for (I : books.postings.Lots Lots.Inheriting) :

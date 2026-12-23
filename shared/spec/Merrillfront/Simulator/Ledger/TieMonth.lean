@@ -403,12 +403,12 @@ settlement's if no one dies), the month `m`, the level `closing` there, of the s
   assessment of `h` (`assess`) under any law of the year and any elections. The forecast's assessor and
   law make it so (`ForecastTax.todays_law_indexed`);
 * `carried`: in December, what the year's assessment of `h` carries into the next year, under any law of
-  the year and any elections, read as the ledger reads a carry (`carry`), is the carried losses and the
-  Canadian tax owing of the assessor's tax the close is made from. -/
+  the year and any elections, is the carried losses and the Canadian tax owing of the assessor's tax the
+  close is made from, read as the specification's carry (`carry`). -/
 structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L} (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s5 : MState M S) (m : Usize) (closing : Level)
     (month : Month) (R : Readings J P (Fin N) Item) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
-    (carry : Carry → Carried) (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
+    (carry : Carried → Carry) (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
   closes : C.closes s5 m = decide (month.index % 12 + 1 = 12)
   assesses : month.index % 12 + 1 = 12 →
     CloseOk.Assesses AI s5.g (C.assessor s5 m closing) (C.closeArgs s5 m closing false).fx
@@ -424,7 +424,7 @@ structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J 
     AI.assess (C.assessor s5 m closing) false (CloseOk.stateOf s5.g) s5.g.tallies.gains s5.g.tallies.level
       (C.closeArgs s5 m closing false).fx = Result.ok tax →
     ∀ (law : Laws J P W Status Rates month.taxYear) (el : Election),
-      carry (assess month.taxYear law h el).carried = (tax.banks, tax.owing)
+      (assess month.taxYear law h el).carried = carry (tax.banks, tax.owing)
 
 /-! ## 4. The month -/
 

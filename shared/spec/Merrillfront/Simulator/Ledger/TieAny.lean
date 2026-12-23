@@ -362,7 +362,7 @@ theorem close_month (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
     (rw : ∀ k : Fin 2, withheldFigure (R.withheld k) month.taxYear (person 0) h.withheld +
       withheldFigure (R.withheld k) month.taxYear (person 1) h.withheld =
       Withheld.toward h.withheld (R.country k) month.taxYear)
-    (carry : Carry → TieMonth.Carried) (cin : TieMonth.CloseIn AI C s5 m closing month R assess carry h) :
+    (carry : TieMonth.Carried → Carry) (cin : TieMonth.CloseIn AI C s5 m closing month R assess carry h) :
     ∃ s' r', monthly.scheduled.settlement.close (modelBook I BI AI C) s4 m closing false r = Result.ok (r', s') ∧
       CorrAll M person (month + 1).taxYear R s' h [] s'.g.owing ∧
       TieDues.DuesCorr R.country (month + 1) h s'.g.owing ∧ TieDues.Dated (month + 1).taxYear h ∧
@@ -667,7 +667,7 @@ variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum 
   (C : Conv (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S Level Spending Market Paid Receipt E A)
   (person : Fin 2 → P) (R : Readings J P (Fin N) Item) (plans : Plans J W)
   (identical : J → Sec → Sec → Bool) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
-  (carry : Carry → TieMonth.Carried)
+  (carry : TieMonth.Carried → Carry)
 
 /-- **The ledger's month ran from `s` to `s'`**: the book's `trade`, the driver's settlement and its close
 returned in turn, the close with its receipt. -/
@@ -689,8 +689,8 @@ register is clear; its records are dated no later than the month's tax year; the
 stand for the household's taxable sales of the month's tax year (`TieRows.RowsCorr`); and the year's gain
 tallies for those rows' gains and what the household's records realized beyond its sales in the taxable
 account (`TieGains.GainsCorr`); in January and February the year before's close is the year's
-assessment (`TieDues.Awaiting`); and its carried losses and Canadian tax owing are the carry into the
-open year, read as `carry` reads one (`TieCarry.CarryCorr`). -/
+assessment (`TieDues.Awaiting`); and its carried losses and Canadian tax owing, read as `carry` reads
+them, are the carry into the open year (`TieCarry.CarryCorr`). -/
 def Inv (now : Month) (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry) : Prop :=
   CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person now.taxYear R s h [] s.g.owing ∧
@@ -1548,7 +1548,7 @@ theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum 
     (C : Conv (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S Level Spending Market Paid Receipt E A)
     (person : Fin 2 → P) (R : Readings J P (Fin N) Item) (plans : Plans J W)
     (identical : J → Sec → Sec → Bool) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
-    (carry : Carry → TieMonth.Carried)
+    (carry : TieMonth.Carried → Carry)
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool))
     (s : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S)
     (h : Household J P (Fin N) Sec W Status Item Carry) (lots0 : Lots.Inheriting)
