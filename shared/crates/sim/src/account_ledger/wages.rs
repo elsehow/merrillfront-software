@@ -39,6 +39,10 @@ impl Ledger {
         let fx = rate_of(fx);
         assert!(fx > 0);
         assert_eq!(month, self.state.who.last_closed.map_or(0, |last| last + 1));
+        assert!(
+            f.last_death.is_none_or(|last| month <= last),
+            "a month after the last death"
+        );
         let mut cents = [[0; 2]; 2];
         for (i, wage) in pay.into_iter().enumerate() {
             assert!(wage.valid(), "invalid monthly gross pay");

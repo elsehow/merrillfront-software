@@ -1409,9 +1409,10 @@ starts at fair market value. A matured plan excludes the surviving
 partner's qualifying portion. A later deduction depends on the qualifying
 payments, intervening payouts and remaining value at the statutory
 valuation time. The formula, bounds and two invented examples are in
-`Canada/RRSPDeath.lean`. The explicit death-year assessment includes the
-benefit net of the supported claim as RRSP income, once per plan identifier.
-The caller supplies valuation and claim evidence. Recipient income,
+`Canada/RRSPDeath.lean`, and the Rust (`taxes::canadian_claims::rrsp_death`)
+is proved against it (`Engine/Proof/CanadaClaims.lean`). No assessment calls
+it: the simulator's estate counts an RRSP, as every pretax plan, at the
+stated planning rate. Recipient income,
 recipient rollovers and the timing of any reassessment remain outside the
 monthly step.
 
@@ -2258,9 +2259,20 @@ Run the schedule check from `shared/` with
   (x)), read here, as every account, by whether Canada shelters it.
 * **Taxing a registered account at a death.** The basis rule applies only to
   accounts a country taxes. The monthly step passes ownership of sheltered
-  accounts. The evidence-based final return applies the RRSP deemed benefit
-  and deduction separately. Recipient and spouse rollover treatment remain
-  open (roadmap item 6).
+  accounts. Recipient and spouse rollover treatment remain open (roadmap
+  item 6).
+* **A plan at the last death, and the estate.** The simulator's estate, at a
+  stated last death or at the horizon's end, counts each pretax plan at the
+  stated planning rate (`Rules::pretax_withdrawal_tax_rate`), which no law
+  states, and the heirs receive it on the date of the death, with no
+  administration period. Not encoded: a RRIF at its annuitant's death
+  (s. 146.3(6)); what Canada taxes of a US plan (an IRA, a 401(k), a
+  governmental §457(b) plan) held by a resident at death; income in respect
+  of a decedent (§691), as a plan's payments to its beneficiary are; the US
+  estate tax (§§2001, 2010) and the treaty's credit for Canada's tax at
+  death against it (Art. XXIX B). Encoded but not called:
+  the RRSP at the annuitant's death (`Canada/RRSPDeath.lean`) and an
+  estate's own return (`Canada/Estate.lean`).
 * **Eligibility and allocation.** The [US](#a-us-return) and
   [Canadian](#a-canadian-return) returns apply the deductions, credits
   and minimum taxes defined for their inputs. The separate 2026 assessments

@@ -84,7 +84,7 @@ mod wages;
 pub(crate) use books::postings::RATE;
 pub use income::{IncomeTax, PriorIncome, Withheld};
 pub use order::{RuleMonth, RuleTally};
-pub use owners::{FirstDeath, OwnerOpening};
+pub use owners::{FirstDeath, LastDeath, OwnerOpening};
 pub use rebalance::policy::RebalancingRule;
 pub use wages::Wages;
 
@@ -1533,6 +1533,7 @@ mod tests {
     use super::*;
     use domain::tax_attribution::TaxAttribution;
 
+    mod last_death;
     mod life;
     mod opening_tax;
     mod ownership;
@@ -1731,6 +1732,7 @@ mod tests {
             wages_usd: [o.wage_usd, 0.],
             opening_loss_owner: ada,
             first_death: None,
+            last_death: None,
         };
         configured(o, rules, &facts)
     }
@@ -1768,6 +1770,7 @@ mod tests {
                 wages_usd: wages,
                 opening_loss_owner: facts.opening_loss_owner,
                 first_death: facts.first_death,
+                last_death: None,
             },
         )?;
         let mut book = Ledger::open_book(o, rules, filers, cash_weights, None)?;

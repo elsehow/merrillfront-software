@@ -142,6 +142,7 @@ fn owner_opening(positions: &[Option<usize>]) -> OwnerOpening {
         wages_usd: [0.; 2],
         opening_loss_owner: b,
         first_death: None,
+        last_death: None,
     }
 }
 

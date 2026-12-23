@@ -333,6 +333,10 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
             owners.first_death.is_none_or(|event| event.month < n),
             "first death is outside the simulated months"
         );
+        ensure!(
+            owners.last_death.is_none_or(|event| event.month < n),
+            "last death is outside the simulated months"
+        );
         let ledger = Ledger::open_with_owners(
             &accounts.opening,
             &accounts.rules,
@@ -347,6 +351,9 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
         );
         (accounts, ledger)
     };
+    // The run ends with the month of the last death; no month after it is
+    // modeled or measured.
+    let end = account_book.1.end_of_run(n);
     for row in &r.returns {
         ensure!(
             row.iter()
@@ -440,7 +447,7 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
                 accounts::run(
                     &mut ledger,
                     &mut p,
-                    0..n,
+                    0..end,
                     |_, ledger, m| {
                         let budget = observed_budget(m)?;
                         let level = level(m);
@@ -535,9 +542,9 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
             .into(),
     ];
     let mut report = json!({"paths":r.paths,"block_months":r.block_months,"gamma":r.gamma,"planned_spending":r.planned_spending,"seed":r.seed,
-        "gift_target":r.months.iter().map(|m|m.gift).sum::<f64>(),
-        "scheduled_tax":r.months.iter().map(|m|m.tax_bill).sum::<f64>(),
-        "policies":(0..3).map(|i|summarize(&histories[i],names[i],weights[i],n as f64/12.,
+        "gift_target":r.months[..end].iter().map(|m|m.gift).sum::<f64>(),
+        "scheduled_tax":r.months[..end].iter().map(|m|m.tax_bill).sum::<f64>(),
+        "policies":(0..3).map(|i|summarize(&histories[i],names[i],weights[i],end as f64/12.,
             r.report_certainty_equivalent.then_some(f64::from(r.gamma)))).collect::<Vec<_>>()});
     report["sale_taxes"] = json!("lots");
     // What TPAW may not count as its own on the first month.
@@ -926,6 +933,58 @@ mod tests {
             late["policies"][1]["realized_gain_tax"]
         );
         assert!(run(24).is_err());
+    }
+
+    #[test]
+    fn the_last_death_ends_the_run_with_its_month() {
+        let a = "00000000-0000-0000-0000-000000000001";
+        let b = "00000000-0000-0000-0000-000000000002";
+        // A request over `months` months with Ada's death in `first` and Ben's
+        // in `last`.
+        let request = |months: usize, first: Option<usize>, last: Option<usize>| {
+            let mut r = drawdown();
+            r.months.truncate(months);
+            r.accounts.wages.truncate(months);
+            r.accounts.annual_tax.months.truncate(months);
+            r.accounts.owner_opening = serde_json::from_value(json!({
+                "filers": [a, b], "positions": [a, a], "purchase_owner": {"SoleOwner": a},
+                "cash_interest_owner": {"SoleOwner": a}, "wages_usd": [0., 0.],
+                "opening_loss_owner": a,
+                "first_death": first.map(|month| json!({
+                    "month": month, "died": a, "elects_out_of_rollover": false
+                })),
+                "last_death": last.map(|month| json!({"month": month}))
+            }))
+            .unwrap();
+            r
+        };
+        // In the opening month, both deaths in one month; in a December, where
+        // the year's close is the run's; in a January, whose run closes the
+        // year before and the month.
+        for (first, last) in [(0, 0), (3, 11), (3, 12), (12, 12)] {
+            let ended = compare(request(24, Some(first), Some(last))).unwrap();
+            let cut = compare(request(last + 1, Some(first), None)).unwrap();
+            // A fixed target lives the months to the death as a run that ends
+            // there does, and is measured over them alone.
+            for i in [0, 1] {
+                assert_eq!(ended["policies"][i], cut["policies"][i], "{first} {last}");
+            }
+            assert_eq!(ended["gift_target"], cut["gift_target"]);
+            assert!(
+                ended["policies"][1]["estate_after_final_tax"]["p50"]
+                    .as_f64()
+                    .unwrap()
+                    > 0.
+            );
+        }
+        // A last death in the horizon's last month changes nothing.
+        assert_eq!(
+            compare(request(24, Some(3), Some(23))).unwrap(),
+            compare(request(24, Some(3), None)).unwrap()
+        );
+        assert!(compare(request(24, Some(3), Some(24))).is_err());
+        assert!(compare(request(24, None, Some(5))).is_err());
+        assert!(compare(request(24, Some(6), Some(5))).is_err());
     }
 
     #[test]

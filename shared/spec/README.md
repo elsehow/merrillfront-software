@@ -276,7 +276,7 @@ statistics across scenarios stay outside the spec.
 15. **Other taxpayers.** Resolved succession can include outside heirs.
     The [estate](Merrillfront/Law/Canada/Estate.lean)
     has its own retained investment income, federal tax before credits and
-    filing date. `finplan-tax` assesses this federal estate case for 2026.
+    filing date. Nothing calls it.
     General trust and estate returns, distributions, provincial
     tax and annual household routing remain open.
 
@@ -298,6 +298,9 @@ US citizens resident in Canada. At a first death the taxable account
 passes to the survivor after the month's trades and growth. Each country
 applies its own share and basis rules. Income through the death month
 remains with its recipient. The following year only the survivor files.
+A stated last death ends the run with its month, whose close assesses the
+estate the heirs receive on that date; without one the estate is quoted at
+the horizon's end.
 
 **Annual settlement.** The [annual specification](Merrillfront/Simulator/Tax/Annual.lean)
 starts with the opening records and the monthly reports. The return receives

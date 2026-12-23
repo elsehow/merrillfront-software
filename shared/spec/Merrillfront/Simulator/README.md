@@ -1020,7 +1020,14 @@ those tests or in the ledger's own comment:
   hold balances by asset class, not lots.
 * Only the first death moves property, to the spouse. The last death is an
   estate figure: the tax after Canada's deemed disposition, with the US basis
-  stepped up.
+  stepped up. A request that states it (`OwnerOpening.last_death`, in the
+  month of the first death or after it) ends the run with its month: that
+  month's close is the run's last, the estate is what the heirs receive on
+  that date, and no month after it is modeled or measured. Without one, the
+  estate is quoted at the horizon's end as if every survivor died then. The
+  estate counts each pretax account at the stated planning rate
+  (`Rules::pretax_withdrawal_tax_rate`); the law of a plan at the last death
+  is not encoded (`Law/README.md`, "What is left out, on purpose").
 * No account can be reserved from spending.
 * There are no wash sales or superficial losses.
 * The ledger reckons a year's tax at its December close, at the year's
@@ -1136,7 +1143,8 @@ of `Death/Examples.lean` and `Core/Books/Examples.lean` (`lean_examples.rs`):
 
 The ledger's owners are two US-citizen spouses resident in Canada
 (`account_ledger/owners.rs`). It moves property only at the first death, to
-the spouse, and gives the last death as an estate.
+the spouse, and gives the last death as an estate, at the end of the run,
+which a stated last death brings to its month.
 
 ### Funding
 

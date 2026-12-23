@@ -40,6 +40,10 @@ pub struct OwnerOpening {
     pub wages_usd: [f64; 2],
     pub opening_loss_owner: MemberId,
     pub first_death: Option<FirstDeath>,
+    /// The death of the one who survives the first death, which ends the run:
+    /// none if both are alive at the horizon.
+    #[serde(default)]
+    pub last_death: Option<LastDeath>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -49,6 +53,16 @@ pub struct FirstDeath {
     pub month: usize,
     pub died: MemberId,
     pub elects_out_of_rollover: bool,
+}
+
+/// The survivor's death, in the month of the first death or after it. The
+/// run ends with that month: its close is the run's last, assessed as the
+/// end of the horizon is, and no month after it is modeled.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LastDeath {
+    /// Zero-based month.
+    pub month: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -61,10 +75,14 @@ pub(super) struct Filers {
     /// The filer who owns each pretax governmental plan, by account.
     pub(super) plans: Vec<Option<usize>>,
     first_death: Option<FirstDeath>,
+    /// The month of the last death, the run's last month.
+    pub(super) last_death: Option<usize>,
     pub(super) died: Option<(MemberId, Date)>,
     /// The opening's `tax_year`, whose law every year is assessed on.
     table: i32,
 }
+
+const LAST_AFTER_FIRST: &str = "the last death needs a first death in its month or before it";
 
 /// Whole cents, as the dollars the tax engine reads: exact.
 pub(super) fn exact(cents: impl Into<i128>) -> Decimal {
@@ -129,8 +147,48 @@ impl Ledger {
                 return Err("first death cannot change a period already modeled".into());
             }
         }
+        if let Some(last) = self.owners.last_death
+            && self.owners.died.is_none()
+            && death.is_none_or(|event| event.month > last)
+        {
+            return Err(LAST_AFTER_FIRST.into());
+        }
         self.owners.first_death = death;
         Ok(())
+    }
+
+    /// Replace the scheduled last death before its month is modeled. It needs
+    /// a first death in its month or before it, scheduled or already passed:
+    /// set the first death before the last, and clear the last before the
+    /// first.
+    pub fn set_last_death(&mut self, death: Option<LastDeath>) -> Result<(), String> {
+        if let Some(event) = death {
+            if event.month < self.state.who.tax_month
+                || self
+                    .state
+                    .who
+                    .last_closed
+                    .is_some_and(|last| event.month <= last)
+            {
+                return Err("last death cannot change a period already modeled".into());
+            }
+            let filers = &self.owners;
+            let first = (filers.first_death.map(|first| self.date(first.month)))
+                .or(filers.died.map(|(_, date)| date));
+            if first.is_none_or(|date| date > self.date(event.month)) {
+                return Err(LAST_AFTER_FIRST.into());
+            }
+        }
+        self.owners.last_death = death.map(|event| event.month);
+        Ok(())
+    }
+
+    /// The end of a run over the months before `horizon`: the month after the
+    /// last death, if it comes first. A run is `start..end_of_run(horizon)`,
+    /// so that the month of the last death is its last and its close the end
+    /// of the horizon; nothing after it is modeled.
+    pub fn end_of_run(&self, horizon: usize) -> usize {
+        (self.owners.last_death).map_or(horizon, |month| horizon.min(month + 1))
     }
 
     pub(crate) fn pass_at_death(&mut self, month: usize, level: f64) {
@@ -273,6 +331,12 @@ impl Filers {
         {
             return Err("position owners, losses and death must name the joint filers".into());
         }
+        if facts
+            .last_death
+            .is_some_and(|last| (facts.first_death).is_none_or(|first| first.month > last.month))
+        {
+            return Err(LAST_AFTER_FIRST.into());
+        }
         let total: f64 = facts.wages_usd.iter().sum();
         if facts
             .wages_usd
@@ -296,6 +360,7 @@ impl Filers {
             opening_loss_owner: usize::from(facts.opening_loss_owner == ids[1]),
             plans: Vec::new(),
             first_death: facts.first_death,
+            last_death: facts.last_death.map(|event| event.month),
             died: None,
             table: opening.tax_year,
         };

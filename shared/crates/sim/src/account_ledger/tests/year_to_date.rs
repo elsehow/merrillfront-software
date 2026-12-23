@@ -168,6 +168,7 @@ fn the_opening_refuses_a_year_to_date_it_cannot_hold() {
         wages_usd: [0.; 2],
         opening_loss_owner: ben,
         first_death: None,
+        last_death: None,
     };
     let plans = pretax_plans(&o, facts.filers[0]);
     let told = PriorIncome {

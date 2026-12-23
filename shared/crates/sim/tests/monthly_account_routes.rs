@@ -121,6 +121,7 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
             wages_usd: [0.; 2],
             opening_loss_owner: ada,
             first_death: None,
+            last_death: None,
         },
         &[None],
         Some(&[quiet; 2]),
