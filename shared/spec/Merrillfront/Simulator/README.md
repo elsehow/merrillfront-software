@@ -1016,7 +1016,10 @@ What the ledger is:
   gain in each country and buys in the taxable account, on the real lots
   (`Ledger/TieGainJuly.lean`). A run chains December, January and
   February from the opening, each month from the state the month before
-  left (`Ledger/TieChain.lean`). A first death in March and the last in
+  left (`Ledger/TieChain.lean`). A loss carried across December's close is
+  the carry into the open year through January and February and the
+  household's after February's assessment, read as the forecast's engine
+  reads the ledger's carry (`Ledger/TieCarryChain.lean`). A first death in March and the last in
   August, the run ending in August, are worked on the specification's
   household and the ledger's death formulas
   (`Ledger/LastDeathExample.lean`): Canada deems the survivor's block sold,

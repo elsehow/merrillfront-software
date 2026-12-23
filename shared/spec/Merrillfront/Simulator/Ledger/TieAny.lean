@@ -86,7 +86,9 @@ February that assesses the year before, with a balance left to pay, from a state
 (`feb_ran`, through `month`); from an opening whose taxable account holds a lot, a July sells half of it
 at a gain and buys in the taxable account, on the real lots (`TieGainJuly`, `g_ran`); and a run chains
 December, January and February from an opening, one shell counting its months, each month from the
-state the month before left (`TieChain`, `chain_ran`). A first death and, months later, the last, with
+state the month before left (`TieChain`, `chain_ran`); a loss carried across December's close is the carry
+into the open year in January and February and the household's after February's assessment, read as the
+forecast's engine reads the carry (`TieCarryChain`). A first death and, months later, the last, with
 the run's end in the last death's month, are worked on the specification's household and the ledger's
 integer death formulas (`LastDeathExample`: a deemed gain taxed in Canada, the US basis stepped up, and
 the same with both deaths in one month); no ledger month with a death is yet worked through `month` or
