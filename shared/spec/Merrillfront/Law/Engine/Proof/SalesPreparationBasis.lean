@@ -48,7 +48,7 @@ variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
 and reported sale classification. -/
 def saleBasisAt (us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates)
     (p : Fin x.people.length) (row : StockSales.Sourced) : ModelBasket :=
-  openingSaleBasis ((receiveWithGain (g := g) (us := us) p .us).totals us.rates.limits).foreign
+  openingSaleBasis ((receiveInUS (g := g) (us := us) p).totals us.rates.limits).foreign
     ((usGainS x g us p).toNat + x.people.val[p.val].us_short_gain.val) row
 
 /-- The basis and summary appended for one member use the same sourced gross
@@ -56,7 +56,7 @@ sale gains. The retained annual income is computed with the gains in the US. -/
 theorem prepare_body_appends_basis (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {ctx : AssemblyView x g ca} {base y after : taxes.returns.Year1}
     (tables : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain base)
-    (same : FilingTablesUnchanged base y) (gainLength : y.gain_at.length = x.people.length)
+    (same : FilingTablesUnchanged base y)
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale))
     (empty : alloc.vec.Vec taxes.returns.sales.Sale) (basis basisAfter : alloc.vec.Vec Weights)
     (rows rowsAfter : alloc.vec.Vec taxes.returns.sales.Sources) (p q : Usize) (lt : p.val < x.people.length)
@@ -100,7 +100,6 @@ theorem prepare_body_appends_basis (hv : InputValid x) (hs : (input x).Small) (h
   obtain ⟨⟨row, _, _⟩, _, run⟩ := bind_success run
   obtain ⟨⟨foreignLoss, domesticLoss⟩, _, run⟩ := bind_success run
   obtain ⟨paymentRows, _, run⟩ := bind_success run
-  obtain ⟨⟨_, back⟩, sourceRun, run⟩ := bind_success run
   obtain ⟨raw, receivedRun, run⟩ := bind_success run
   obtain ⟨total, totalRun, run⟩ := bind_success run
   obtain ⟨net, netRun, run⟩ := bind_success run
@@ -114,30 +113,15 @@ theorem prepare_body_appends_basis (hv : InputValid x) (hs : (input x).Small) (h
   obtain ⟨rs, pushRow, run⟩ := bind_success run
   obtain ⟨_, _, finish⟩ := bind_success run
   obtain ⟨rfl, rfl, rfl, rfl⟩ := ControlFlow.cont.inj (Result.ok_injective finish)
-  let sourceRows := back taxes.Source.Us
-  have newLength := shape.gainAtLength.trans gainLength
-  have haveSource : p.val < sourceRows.length := by
-    have : sourceRows.length = x.people.length := newLength
-    omega
-  have readSource : sourceRows.val[p.val]'haveSource = .Us := by
-    have backEq : back = y.gain_at.set p := by
-      rw [alloc.vec.Vec.index_mut_slice_index, alloc.vec.Vec.index_mut_usize] at sourceRun
-      obtain ⟨_, _, ends⟩ := bind_success sourceRun
-      exact (Prod.mk.inj (Result.ok_injective ends)).2.symm
-    simp only [sourceRows, backEq, alloc.vec.Vec.set_val_eq]
-    exact List.getElem_set_self _
-  let prepared := { y with gain_at := sourceRows, treaty := treatyRows, canada_paid := paymentRows }
+  let prepared := { y with treaty := treatyRows, canada_paid := paymentRows }
   have stable : FilingTablesUnchanged base prepared :=
     ⟨same.paid, same.xsUS, same.usGain, same.caGain, same.filed⟩
-  have actualReceipt := received_of_with_gain_spec hv hs hd tables stable p lt newLength
+  have actualReceipt := received_of_unchanged_spec hv hs hd tables stable p lt
   rw [receivedRun, WP.spec_ok] at actualReceipt
   obtain ⟨valid, within, _, rawEq⟩ := actualReceipt
   have totalEq := member_totals_spec x.us_figures.limits raw valid (small_usFigures hs).limits within
   rw [totalRun, WP.spec_ok, ← limits_eq hd, rawEq] at totalEq
-  change totals total = (receiveWithGain (g := g) (us := us) P (source (sourceRows.val[p.val]'haveSource))).totals
-    us.rates.limits at totalEq
-  rw [readSource] at totalEq
-  simp only [source] at totalEq
+  change totals total = (receiveInUS (g := g) (us := us) P).totals us.rates.limits at totalEq
   have foreignEq := congrArg US.Totals.foreign totalEq
   have netEq := to_nat_spec usGain
   rw [netRun, WP.spec_ok] at netEq
@@ -193,12 +177,12 @@ theorem prepare_first_pass_basis (hv : InputValid x) (hs : (input x).Small) (hd 
   have maxSize : x.people.length ≤ Usize.max := by have := x.people.property; scalar_tac
   unfold taxes.returns.sales.prepare_loop0 at run
   refine successful_loop _
-    (fun (t, b, r, i) => FilingTablesUnchanged base t ∧ t.gain_at.length = x.people.length ∧
+    (fun (t, b, r, i) => FilingTablesUnchanged base t ∧
       b.length = i.val ∧ r.length = i.val ∧ SaleBasisRows (g := g) us b r i.val)
     (fun (_, _, t, b, r) => SaleBasisRows (g := g) us b r x.people.length)
     (fun (_, _, _, i) => x.people.length - i.val) ?_ _ _
-    ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, tables.gain_at_len, rfl, rfl, by simp [SaleBasisRows]⟩ run
-  rintro ⟨t, b, r, i⟩ out ⟨stable, glen, blen, rlen, ih⟩ body
+    ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, by simp [SaleBasisRows]⟩ run
+  rintro ⟨t, b, r, i⟩ out ⟨stable, blen, rlen, ih⟩ body
   have shape := prepare_body_shape x ctx.cad sales (alloc.vec.Vec.new _) t b r i out body
   cases out with
   | done final =>
@@ -211,15 +195,15 @@ theorem prepare_first_pass_basis (hv : InputValid x) (hs : (input x).Small) (hd 
     exact fun p hp => ih p (hp.trans_le endAt)
   | cont next =>
     obtain ⟨following, followingBasis, followingRows, j⟩ := next
-    obtain ⟨lengths, basisGrow, rowsGrow, raised, inside⟩ := shape
+    obtain ⟨-, basisGrow, rowsGrow, raised, inside⟩ := shape
     have keep := (prepare_body_preserves x ctx.cad sales (alloc.vec.Vec.new _) t b r i _ body).1
-    obtain ⟨row, rowsAppend, basisAppend⟩ := prepare_body_appends_basis hv hs hd tables stable glen
+    obtain ⟨row, rowsAppend, basisAppend⟩ := prepare_body_appends_basis hv hs hd tables stable
       sales (alloc.vec.Vec.new _) b followingBasis r followingRows i j inside (by omega) (by omega) body
     have mappedBasisLength : (b.val.map baskets).length = i.val := by simpa using blen
     have mappedRowsLength : (r.val.map sourced).length = i.val := by simpa using rlen
     refine ⟨⟨⟨keep.paid.trans stable.paid, keep.xsUS.trans stable.xsUS, keep.usGain.trans stable.usGain,
         keep.caGain.trans stable.caGain, keep.filed.trans stable.filed⟩,
-      lengths.gainAtLength.trans glen, by omega, by omega, ?_⟩, ?_⟩
+      by omega, by omega, ?_⟩, ?_⟩
     · intro p previous
       by_cases thisMember : p.val = i.val
       · refine ⟨row, ?_, ?_⟩

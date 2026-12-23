@@ -405,8 +405,6 @@ pub(super) fn prepare(
             passive.canada = us::tax_on(tax, &b, Category::Passive, Source::Canada);
             passive.resourced = us::tax_on(tax, &b, Category::Passive, Source::Resourced);
         }
-        // The receipt places the year's gains in the US; the sales source them.
-        y.gain_at[p] = Source::Us;
         let received = received_of(input, y, p);
         let mut amounts = us::member_totals(&input.us_figures.limits, &received).foreign;
         let old = to_nat(y.us_gain[p]) + member.us_short_gain as u128;

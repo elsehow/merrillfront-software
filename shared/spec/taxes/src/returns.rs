@@ -1125,7 +1125,6 @@ struct Year1 {
     ca_gain: Vec<i128>,
     /// Canada's return of each person, as filed.
     filed: Vec<Return>,
-    gain_at: Vec<Source>,
     /// The treaty's credit on each kind arising in the US.
     treaty: Vec<FromUs>,
     /// Canada's tax on each category's income from each source, for §904.
@@ -1315,7 +1314,6 @@ fn year1_at(input: &Input, paid_ca: &Vec<Payment>) -> Year1 {
     );
     let tax = us_tax(input, &xs_us, &paid, &us_gain, &groups);
     let mut filed = Vec::new();
-    let mut gain_at = Vec::new();
     let mut treaty_credit = Vec::new();
     let mut canada_paid = Vec::new();
     let mut p = 0;
@@ -1389,24 +1387,10 @@ fn year1_at(input: &Input, paid_ca: &Vec<Payment>) -> Year1 {
         untaxed.foreign_tax = 0;
         let b = canada::return_tax(&input.canada_rates, &untaxed);
         let a = canada::return_tax(&input.canada_rates, &x);
-        // Allocate Canadian tax only to the inclusion left after carried losses.
-        // The annual share estimates tax paid on the gain for §865(g)(2).
+        // The inclusion left after carried losses. The sales source the gains
+        // and give Canada's tax on them; here they stand in the US.
         let net_gain = sub(canada::capital(&x.income), canada::loss_deduction(&x));
-        let whole = income_total(&ca_base_at(
-            abroad,
-            paid_ca,
-            &input.paid,
-            xs,
-            net_gain,
-            Source::Canada,
-            deducted,
-        ));
-        let at = treaty::source(
-            abroad,
-            to_nat(us_gain[p] + person.us_short_gain as i128 - person.us_short_loss as i128),
-            treaty::Item::Gains(share(b, net_gain, whole)),
-        );
-        let base = ca_base_at(abroad, paid_ca, &input.paid, xs, net_gain, at, deducted);
+        let base = ca_base_at(abroad, paid_ca, &input.paid, xs, net_gain, Source::Us, deducted);
         // The treaty's credits on each kind arising in the US.
         let total = income_total(&base);
         let canada_on = FromUs {
@@ -1465,7 +1449,6 @@ fn year1_at(input: &Input, paid_ca: &Vec<Payment>) -> Year1 {
             general: canada_paid_sources(&left, b, &base, Category::General),
         });
         filed.push(x);
-        gain_at.push(at);
         p += 1;
     }
     Year1 {
@@ -1474,7 +1457,6 @@ fn year1_at(input: &Input, paid_ca: &Vec<Payment>) -> Year1 {
         us_gain,
         ca_gain,
         filed,
-        gain_at,
         treaty: treaty_credit,
         canada_paid,
     }
@@ -1504,7 +1486,7 @@ fn received_of(input: &Input, y: &Year1, p: usize) -> Received {
         p,
         &y.xs_us[p],
         y.us_gain[p],
-        y.gain_at[p],
+        Source::Us,
         contributed,
         cash,
     )

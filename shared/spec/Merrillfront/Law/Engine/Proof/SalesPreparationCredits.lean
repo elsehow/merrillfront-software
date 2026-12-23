@@ -2,7 +2,7 @@ module
 
 public import Merrillfront.Law.Engine.Proof.SalesPreparationShape
 
-/-! Read the gain source and treaty rows written by sale preparation. -/
+/-! Read the treaty rows written by sale preparation. -/
 
 @[expose] public section
 
@@ -12,31 +12,26 @@ namespace Merrillfront.Law.RustTaxes
 
 open SalesShape
 
-abbrev SaleCreditRows := List taxes.Source × List taxes.returns.FromUs
+abbrev SaleCreditRows := List taxes.returns.FromUs
 
-/-- The receipt places the year's gains in the US; the sales source them.
-A person outside the Canadian tax view has zero modeled treaty credit. -/
+/-- A person outside the Canadian tax view has zero modeled treaty credit. -/
 def saleCreditStep (people : alloc.vec.Vec taxes.returns.Person) (rows : SaleCreditRows) (p : ℕ) : SaleCreditRows :=
   match people.val[p]? with
   | none => rows
-  | some member =>
-    (rows.1.set p .Us,
-      if member.canada_view.taxes then rows.2 else rows.2.set p ⟨0#u128, 0#u128, 0#u128⟩)
+  | some member => if member.canada_view.taxes then rows else rows.set p ⟨0#u128, 0#u128, 0#u128⟩
 
 def saleCreditPrefix (input : taxes.returns.Input) (base : taxes.returns.Year1) (i : ℕ) : SaleCreditRows :=
-  (List.range i).foldl (saleCreditStep input.people) (base.gain_at.val, base.treaty.val)
+  (List.range i).foldl (saleCreditStep input.people) base.treaty.val
 
 private theorem saleCreditPrefix_lookup (input : taxes.returns.Input) (base : taxes.returns.Year1)
-    (p : Fin input.people.length) (gain : taxes.Source) (treaty : taxes.returns.FromUs)
-    (hg : base.gain_at.val[p.val]? = some gain) (ht : base.treaty.val[p.val]? = some treaty) (i : ℕ) :
+    (p : Fin input.people.length) (treaty : taxes.returns.FromUs)
+    (ht : base.treaty.val[p.val]? = some treaty) (i : ℕ) :
     let m := input.people.val[p.val]'p.isLt
     let rows := saleCreditPrefix input base i
-    (rows.1[p.val]?, rows.2[p.val]?) =
-      (some (if p.val < i then .Us else gain),
-        some (if p.val < i ∧ !m.canada_view.taxes then ⟨0#u128, 0#u128, 0#u128⟩ else treaty)) := by
+    rows[p.val]? = some (if p.val < i ∧ !m.canada_view.taxes then ⟨0#u128, 0#u128, 0#u128⟩ else treaty) := by
   dsimp only
   induction i with
-  | zero => simp [saleCreditPrefix, hg, ht]
+  | zero => simp [saleCreditPrefix, ht]
   | succ i ih =>
     have grow : saleCreditPrefix input base (i + 1) =
         saleCreditStep input.people (saleCreditPrefix input base i) i := by
@@ -45,13 +40,11 @@ private theorem saleCreditPrefix_lookup (input : taxes.returns.Input) (base : ta
     by_cases same : i = p.val
     · subst i
       simp only [lt_self_iff_false, false_and, ↓reduceIte, Nat.lt_succ_self, true_and] at ih ⊢
-      obtain ⟨priorGain, priorTreaty⟩ := Prod.mk.inj ih
-      obtain ⟨gInside, _⟩ := List.getElem?_eq_some_iff.mp priorGain
-      obtain ⟨tInside, _⟩ := List.getElem?_eq_some_iff.mp priorTreaty
+      obtain ⟨tInside, _⟩ := List.getElem?_eq_some_iff.mp ih
       rw [saleCreditStep, List.getElem?_eq_getElem p.isLt]
       cases taxed : input.people.val[p.val].canada_view.taxes <;>
         simp only [taxed, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          List.getElem?_set_self gInside, List.getElem?_set_self tInside, priorTreaty]
+          List.getElem?_set_self tInside, ih]
     · have visited : p.val < i + 1 ↔ p.val < i := by omega
       simp only [visited]
       unfold saleCreditStep
@@ -62,16 +55,14 @@ private theorem saleCreditPrefix_lookup (input : taxes.returns.Input) (base : ta
           simpa [List.getElem?_set_ne same] using ih
 
 /-- Every member keeps their preliminary treaty credits when subject to
-Canadian tax and receives zero otherwise. Every member's receipt places
-their gains in the US. -/
+Canadian tax and receives zero otherwise. -/
 theorem saleCreditRows_at (input : taxes.returns.Input) (base : taxes.returns.Year1)
-    (p : Fin input.people.length) (gain : taxes.Source) (treaty : taxes.returns.FromUs)
-    (hg : base.gain_at.val[p.val]? = some gain) (ht : base.treaty.val[p.val]? = some treaty) :
+    (p : Fin input.people.length) (treaty : taxes.returns.FromUs)
+    (ht : base.treaty.val[p.val]? = some treaty) :
     let m := input.people.val[p.val]'p.isLt
     let rows := saleCreditPrefix input base input.people.length
-    rows.1[p.val]? = some .Us ∧
-      rows.2[p.val]? = some (if m.canada_view.taxes then treaty else ⟨0#u128, 0#u128, 0#u128⟩) := by
-  have read := saleCreditPrefix_lookup input base p gain treaty hg ht input.people.length
+    rows[p.val]? = some (if m.canada_view.taxes then treaty else ⟨0#u128, 0#u128, 0#u128⟩) := by
+  have read := saleCreditPrefix_lookup input base p treaty ht input.people.length
   dsimp only at ⊢
   cases taxed : input.people.val[p.val].canada_view.taxes <;>
     simpa [p.isLt, taxed] using read
@@ -99,8 +90,8 @@ theorem prepare_body_credits (input : taxes.returns.Input) (paid : alloc.vec.Vec
     (rows : alloc.vec.Vec taxes.returns.sales.Sources) (p : Usize) (out)
     (run : taxes.returns.sales.prepare_loop0.body input paid sales empty y basis rows p = .ok out) :
     match out with
-    | .done (_, _, final, _, _) => (final.gain_at.val, final.treaty.val) = (y.gain_at.val, y.treaty.val)
-    | .cont (after, _, _, _) => (after.gain_at.val, after.treaty.val) = saleCreditStep input.people (y.gain_at.val, y.treaty.val) p.val := by
+    | .done (_, _, final, _, _) => final.treaty.val = y.treaty.val
+    | .cont (after, _, _, _) => after.treaty.val = saleCreditStep input.people y.treaty.val p.val := by
   unfold taxes.returns.sales.prepare_loop0.body at run
   dsimp only at run
   by_cases inside : p < input.people.len
@@ -136,33 +127,29 @@ theorem prepare_body_credits (input : taxes.returns.Input) (paid : alloc.vec.Vec
       clear run
       have run := rest
       clear rest
-    obtain ⟨_, _, run⟩ := bind_success run
-    obtain ⟨⟨_, back⟩, readBack, run⟩ := bind_success run
-    have gainRead : (back taxes.Source.Us).val = y.gain_at.val.set p.val .Us := by
-      simp only [index_set_of_success readBack, alloc.vec.Vec.set_val_eq]
     repeat'
       obtain ⟨_, _, rest⟩ := bind_success run
       clear run
       have run := rest
       clear rest
     obtain rfl := Result.ok_injective run
-    simp only [saleCreditStep, haveMember, gainRead, treatyRead]
+    simp only [saleCreditStep, haveMember, treatyRead]
   · simp only [inside, ↓reduceIte] at run
     obtain rfl := Result.ok_injective run
     rfl
 
 /-- On success, the per-person preparation visits every member in order
-and applies exactly the modeled source and treaty updates. -/
+and applies exactly the modeled treaty updates. -/
 theorem prepare_first_pass_credit_rows (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale))
     (base : taxes.returns.Year1) (people joint y basis rows)
     (run : taxes.returns.sales.prepare_loop0 input paid sales base
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize = .ok (people, joint, y, basis, rows)) :
-    (y.gain_at.val, y.treaty.val) = saleCreditPrefix input base input.people.length := by
+    y.treaty.val = saleCreditPrefix input base input.people.length := by
   unfold taxes.returns.sales.prepare_loop0 at run
   refine successful_loop _
-    (fun (t, _, _, i) => i.val ≤ input.people.length ∧ (t.gain_at.val, t.treaty.val) = saleCreditPrefix input base i.val)
-    (fun (_, _, t, _, _) => (t.gain_at.val, t.treaty.val) = saleCreditPrefix input base input.people.length)
+    (fun (t, _, _, i) => i.val ≤ input.people.length ∧ t.treaty.val = saleCreditPrefix input base i.val)
+    (fun (_, _, t, _, _) => t.treaty.val = saleCreditPrefix input base input.people.length)
     (fun (_, _, _, i) => input.people.length - i.val) ?_ _ _ ⟨by simp, rfl⟩ run
   rintro ⟨t, b, r, p⟩ out ⟨le, ih⟩ ok
   have credit := prepare_body_credits input paid sales (alloc.vec.Vec.new _) t b r p out ok
@@ -183,12 +170,12 @@ theorem prepare_first_pass_credit_rows (input : taxes.returns.Input) (paid : all
     exact credit
 
 /-- The allocated basis changes weights. The additional filing-group pass
-carries forward exactly the source and treaty rows computed for members. -/
+carries forward exactly the treaty rows computed for members. -/
 theorem prepare_credit_rows (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale))
     (base : taxes.returns.Year1) (out)
     (run : taxes.returns.sales.prepare input paid sales base = .ok out) :
-    (out.2.gain_at.val, out.2.treaty.val) = saleCreditPrefix input base input.people.length := by
+    out.2.treaty.val = saleCreditPrefix input base input.people.length := by
   unfold taxes.returns.sales.prepare at run
   obtain ⟨⟨people, joint, y, basis, rows⟩, first, run⟩ := bind_success run
   have read := prepare_first_pass_credit_rows input paid sales base people joint y basis rows first
@@ -203,7 +190,7 @@ theorem prepare_credit_rows_spec (input : taxes.returns.Input) (paid : alloc.vec
     (P : (alloc.vec.Vec Weights × alloc.vec.Vec taxes.returns.sales.Sources) × taxes.returns.Year1 → Prop)
     (ready : taxes.returns.sales.prepare input paid sales base ⦃ r => P r ⦄) :
     taxes.returns.sales.prepare input paid sales base ⦃ r =>
-      (r.2.gain_at.val, r.2.treaty.val) = saleCreditPrefix input base input.people.length ∧ P r ⦄ := by
+      r.2.treaty.val = saleCreditPrefix input base input.people.length ∧ P r ⦄ := by
   cases run : taxes.returns.sales.prepare input paid sales base with
   | ret out =>
     simp only [run, WP.spec_ok] at ready ⊢

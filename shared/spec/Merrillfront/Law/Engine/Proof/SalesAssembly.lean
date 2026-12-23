@@ -52,46 +52,29 @@ theorem opening_covers (P : Fin x.people.length) (s : Source) :
   simp only [openingS, sourcedS, Returns.Stage.opening, ↓reduceIte]
   omega
 
-theorem first_pass_gainAt {base y : taxes.returns.Year1} (tables : TablesRep x g us ca base)
-    (credits : (y.gain_at.val, y.treaty.val) = saleCreditPrefix x base x.people.length) (P : Fin x.people.length) :
-    y.gain_at.val[P.val]? = some .Us := by
-  obtain ⟨_, _, _, _, _, _, gain, treaty, _, _, _, _, _, _, gainAt, treatyAt, _, _, _⟩ := tables.row P
-  have := (saleCreditRows_at x base P gain treaty gainAt treatyAt).1
-  rw [← credits] at this
-  exact this
-
 theorem opening_le (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {base y : taxes.returns.Year1} (tables : TablesRep x g us ca base) (same : FilingTablesUnchanged base y)
-    (lengths : SaleTableLengthsUnchanged base y)
-    (credits : (y.gain_at.val, y.treaty.val) = saleCreditPrefix x base x.people.length)
     (P : Fin x.people.length) (c : US.Category) (s : Source) :
     openingS g us ca P c s ≤ 10 * 2 ^ 50 := by
-  have gainLength : y.gain_at.length = x.people.length := lengths.gainAtLength.trans tables.gain_at_len
   have people := hs.people
   have peopleLe : x.people.length < 2 ^ 32 := people
   obtain ⟨p, index⟩ : ∃ p : Usize, p.val = P.val := ⟨Usize.ofNat P.val (by scalar_tac), by simp⟩
   have lt : p.val < x.people.length := by rw [index]; exact P.isLt
-  obtain ⟨r, -, -, -, small, read⟩ := ok_of_spec (received_of_with_gain_spec (ctx := commonView x g ca) hv hs hd
-    tables same p lt gainLength)
+  obtain ⟨r, -, -, -, small, read⟩ := ok_of_spec (received_of_unchanged_spec (ctx := commonView x g ca) hv hs hd
+    tables same p lt)
   have who : (⟨p.val, lt⟩ : Fin x.people.length) = P := Fin.ext index
-  have allUs : ∀ (i : ℕ) (h : i < y.gain_at.val.length), y.gain_at.val[i] = .Us := by
-    intro i h
-    have lt : i < x.people.length := by change i < y.gain_at.length at h; omega
-    have := first_pass_gainAt tables credits ⟨i, lt⟩
-    rw [List.getElem?_eq_getElem h] at this
-    exact Option.some.inj this
-  rw [allUs, who] at read
+  rw [who] at read
   have foreign := us_received_foreign_le us.rates.limits r small c s
-  rw [read, show source taxes.Source.Us = Source.us from rfl] at foreign
+  rw [read] at foreign
   obtain ⟨gains, -, -⟩ := sourced_small hs hd P
   have gainAt : (sourcedS g us ca P).gainAt s ≤ 2 ^ 51 := by
     have := gains
     simp only [StockSales.Sourced.gains] at this
     cases s <;> simp only [sourcedS, StockSales.Sourced.gainAt] <;> omega
   simp only [openingS, Returns.Stage.opening]
-  change ((receiveWithGain (g := g) (us := us) P .us).totals us.rates.limits).foreign c s - _ + _ ≤ _
+  change ((receiveInUS (g := g) (us := us) P).totals us.rates.limits).foreign c s - _ + _ ≤ _
   simp only [sourcedS] at gainAt
-  generalize ((receiveWithGain (g := g) (us := us) P .us).totals us.rates.limits).foreign c s = F at foreign ⊢
+  generalize ((receiveInUS (g := g) (us := us) P).totals us.rates.limits).foreign c s = F at foreign ⊢
   split <;> split <;> omega
 
 theorem basis_read (hd : (input x).Describes g us ca) {base y : taxes.returns.Year1}
@@ -149,7 +132,7 @@ theorem allocation_ready (hv : InputValid x) (hs : (input x).Small) (hd : (input
   obtain ⟨le, untouched⟩ := allocations_le (sourcedS g us ca) (G.take i) (openingS g us ca)
     (fun grp mem => (each grp (List.mem_of_mem_take mem)).1) (apart.sublist (List.take_sublist _ _))
     (fun grp _ p _ s => opening_covers p s)
-  have openLe := opening_le hv hs hd tables first.same first.lengths first.credits
+  have openLe := opening_le hv hs hd tables first.same
   have included : ∀ p ∈ (groupAs x.people.length group).1, ∀ s,
       (sourcedS g us ca p).gainAt s ≤ B p .passive s := by
     intro p mem s
@@ -195,7 +178,7 @@ abbrev receiptStage (g : Given (Fin x.people.length) ℕ)
 
 theorem paid_le {base : taxes.returns.Year1} (tables : TablesRep x g us ca base) (P : Fin x.people.length)
     (c : US.Category) (s : Source) : paidStage g us ca P c s ≤ 2 ^ 76 := by
-  obtain ⟨_, _, _, _, _, _, _, _, cp, _, _, _, _, _, _, _, _, _, second⟩ := tables.row P
+  obtain ⟨_, _, _, _, _, _, _, cp, _, _, _, _, _, _, _, _, second⟩ := tables.row P
   have cell := second.canadaPaidLe c s
   rw [second.canadaPaid] at cell
   have before := second.before
@@ -213,13 +196,14 @@ theorem paid_le {base : taxes.returns.Year1} (tables : TablesRep x g us ca base)
 
 theorem treaty_read {base y : taxes.returns.Year1} (hd : (input x).Describes g us ca)
     (tables : TablesRep x g us ca base)
-    (credits : (y.gain_at.val, y.treaty.val) = saleCreditPrefix x base x.people.length) (P : Fin x.people.length) :
+    (credits : y.treaty.val = saleCreditPrefix x base x.people.length) (P : Fin x.people.length) :
     ∃ row, y.treaty.val[P.val]? = some row ∧ row.wages.val = treatyStage g us ca P .wages ∧
       row.dividends.val = treatyStage g us ca P .dividends ∧ row.pensions.val = treatyStage g us ca P .pensions ∧
       treatyStage g us ca P .wages ≤ 4 * big ∧ treatyStage g us ca P .dividends ≤ 4 * big ∧
       treatyStage g us ca P .pensions ≤ 4 * big := by
-  obtain ⟨_, _, _, _, _, _, gain, treaty, _, _, _, _, _, _, gainAt, treatyAt, _, _, second⟩ := tables.row P
-  have read := (saleCreditRows_at x base P gain treaty gainAt treatyAt).2
+  obtain ⟨_, _, _, _, _, _, treaty, _, _, _, _, _, _, treatyAt, _, _, second⟩ := tables.row P
+  have read := saleCreditRows_at x base P treaty treatyAt
+  dsimp only at read
   rw [← credits] at read
   have taxes : (x.people.val[P.val]'P.isLt).canada_view.taxes = Returns.Stage.taxes g ca P := by
     unfold Returns.Stage.taxes
@@ -245,23 +229,15 @@ theorem us_rows (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Descr
     {basis : alloc.vec.Vec Weights} {rows : alloc.vec.Vec taxes.returns.sales.Sources}
     (first : FirstPassRows (g := g) (ca := ca) us base basis rows y) :
     USRows x y (receiptStage g us) (paidStage g us ca) (treatyStage g us ca) := by
-  have gainLength : y.gain_at.length = x.people.length := first.lengths.gainAtLength.trans tables.gain_at_len
   have paidLength : y.canada_paid.length = x.people.length :=
     first.lengths.canadaPaidLength.trans tables.canada_paid_len
   have treatyLength : y.treaty.length = x.people.length := first.lengths.treatyLength.trans tables.treaty_len
-  have allUs : ∀ (i : ℕ) (h : i < y.gain_at.val.length), y.gain_at.val[i] = .Us := by
-    intro i h
-    have lt : i < x.people.length := by change i < y.gain_at.length at h; omega
-    have := first_pass_gainAt tables first.credits ⟨i, lt⟩
-    rw [List.getElem?_eq_getElem h] at this
-    exact Option.some.inj this
   refine ⟨fun p lt => ?_, paidLength, fun P => ?_, fun P c s => paid_le tables P c s, treatyLength, fun P => ?_,
     fun P => ?_⟩
-  · apply WP.spec_mono (received_of_with_gain_spec (ctx := commonView x g ca) hv hs hd tables first.same p lt
-      gainLength)
+  · apply WP.spec_mono (received_of_unchanged_spec (ctx := commonView x g ca) hv hs hd tables first.same p lt)
     rintro r ⟨valid, within, small, read⟩
     refine ⟨valid, within, small, ?_⟩
-    rw [read, allUs]
+    rw [read]
     rfl
   · have inside : P.val < y.canada_paid.val.length := by change P.val < y.canada_paid.length; rw [paidLength]; exact P.isLt
     have := first.paid P
@@ -358,7 +334,7 @@ theorem weights_le (hv : InputValid x) (hs : (input x).Small) (hd : (input x).De
   obtain ⟨each, apart⟩ := groups_facts (g := g) (us := us)
   obtain ⟨le, -⟩ := allocations_le (sourcedS g us ca) (Stages.groups g us (paidS x) (usGainS x g us))
     (openingS g us ca) (fun grp mem => (each grp mem).1) apart (fun grp _ p _ s => opening_covers p s)
-  have open' := opening_le hv hs hd tables first.same first.lengths first.credits P c s
+  have open' := opening_le hv hs hd tables first.same P c s
   have eq : weightsStage g us ca P c s = (Stages.groups g us (paidS x) (usGainS x g us)).foldl
       (fun b grp => StockSales.allocate (List.finRange x.people.length) grp.1 grp.2 (sourcedS g us ca) b)
       (openingS g us ca) P c s := by

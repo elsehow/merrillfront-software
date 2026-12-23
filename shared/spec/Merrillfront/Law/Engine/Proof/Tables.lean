@@ -501,35 +501,6 @@ theorem canada_paid_sources_spec (left : taxes.returns.FromUs) (before : U128) (
   · simpa [amounts, perSource, source] using b_eq
   · simpa [amounts, perSource, source] using d_eq
 
-theorem sale_at_home_wide_spec (usPerson homeAbroad : Bool) (gain paid : U128) (fits : 10 * paid.val ≤ U128.max) :
-    taxes.us.sale_at_home usPerson homeAbroad gain paid ⦃ r => r = US.saleAtHome usPerson homeAbroad gain.val paid.val ⦄ := by
-  unfold taxes.us.sale_at_home
-  cases homeAbroad <;> cases usPerson <;> simp [US.saleAtHome]
-  step as ⟨i, i_eq⟩
-  simp [i_eq]
-
-theorem at_home_wide_spec (homeAbroad : Bool) (gross : U128) (i : taxes.treaty.Item)
-    (fits : ∀ t, treatyItem i = .gains t → 10 * t ≤ U128.max) :
-    taxes.treaty.at_home homeAbroad gross i ⦃ r => r = CanadaUS.atHome homeAbroad gross.val (treatyItem i) ⦄ := by
-  cases i with
-  | Gains t =>
-    simp only [taxes.treaty.at_home, treatyItem, CanadaUS.atHome]
-    exact sale_at_home_wide_spec _ _ _ _ (fits t.val rfl)
-  | Benefits b => cases b <;> simp [taxes.treaty.at_home, treatyItem, CanadaUS.atHome, benefit]
-  | _ => simp [taxes.treaty.at_home, treatyItem, CanadaUS.atHome]
-
-/-- **Where an item arises**, for a gain on which Canada's tax, times ten,
-fits in 128 bits. -/
-theorem treaty_source_wide_spec (homeAbroad : Bool) (gross : U128) (i : taxes.treaty.Item)
-    (fits : ∀ t, treatyItem i = .gains t → 10 * t ≤ U128.max) :
-    taxes.treaty.source homeAbroad gross i ⦃ r => source r = CanadaUS.source homeAbroad gross.val (treatyItem i) ⦄ := by
-  unfold taxes.treaty.source
-  step as ⟨b, b_eq⟩
-  split
-  · simp_all [CanadaUS.source, source]
-  · step with at_home_wide_spec homeAbroad gross i fits as ⟨h, h_eq⟩
-    split <;> simp_all [CanadaUS.source, source]
-
 /-- **What the US would tax a non-citizen on items is at most twice what they
 pay.** -/
 theorem nonCitizenTax_le (rates : US.Rates) (married : Bool) (items : List (ℕ × CanadaUS.Item)) :
@@ -1489,12 +1460,11 @@ small enough for its lemmas; Canada's tax on it before the foreign tax credit,
 at most 2⁷⁵; where their gain arises; the treaty's credits on each kind
 arising in the US, each at most four times `big`; and Canada's tax on each
 category's income from each source, each at most 2⁷⁶. -/
-structure Rep1At (view : Stages.Views x.people.length) (caGain : Fin x.people.length → ℤ) (q : Fin x.people.length) (f : taxes.canada.Return) (ga : taxes.Source) (t : taxes.returns.FromUs)
+structure Rep1At (view : Stages.Views x.people.length) (caGain : Fin x.people.length → ℤ) (q : Fin x.people.length) (f : taxes.canada.Return) (t : taxes.returns.FromUs)
     (cp : taxes.us.PerCategory (taxes.PerSource U128)) : Prop where
   filed : canadaReturn f = Stages.At.filed g us ca view (usGainS x g us) caGain (input x).carried q
   filedSmall : ReturnSmall x.canada_rates f
   before : Stages.At.before g us ca view (usGainS x g us) caGain (input x).carried q ≤ 2 ^ 75
-  gainAt : source ga = Stages.At.gainAt g us ca view (usGainS x g us) caGain (input x).carried q
   wages : t.wages.val = Stages.At.treaty g us ca view (usGainS x g us) caGain (input x).carried q .wages
   dividends :
     t.dividends.val = Stages.At.treaty g us ca view (usGainS x g us) caGain (input x).carried q .dividends
@@ -1548,25 +1518,24 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
     (tax : alloc.vec.Vec taxes.returns.FromUs)
     (htax : ∀ q : Fin x.people.length, ∃ t, tax.val[q.val]? = some t ∧ RepTax (x := x) (g := g) (us := us) q t) :
     taxes.returns.year1_at_loop1 x.year x.people x.wrappers x.joint x.joint_before x.us_shelters x.canada_shelters
-      x.us_figures x.canada_rates x.paid x.sales cad (alloc.vec.Vec.len x.people) paid xs_us xs_ca us_gain ca_gain tax
-      (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize ⦃ r =>
-      r.1.length = x.people.length ∧ r.2.1.length = x.people.length ∧ r.2.2.1.length = x.people.length ∧
-      r.2.2.2.length = x.people.length ∧
-      ∀ q : Fin x.people.length, ∃ f ga t cp, r.1.val[q.val]? = some f ∧ r.2.1.val[q.val]? = some ga ∧
-        r.2.2.1.val[q.val]? = some t ∧ r.2.2.2.val[q.val]? = some cp ∧ Rep1At x g us ca view caGain q f ga t cp ⦄ := by
+      x.us_figures x.canada_rates x.paid x.sales cad (alloc.vec.Vec.len x.people) paid xs_us xs_ca ca_gain tax
+      (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize ⦃ r =>
+      r.1.length = x.people.length ∧ r.2.1.length = x.people.length ∧ r.2.2.length = x.people.length ∧
+      ∀ q : Fin x.people.length, ∃ f t cp, r.1.val[q.val]? = some f ∧
+        r.2.1.val[q.val]? = some t ∧ r.2.2.val[q.val]? = some cp ∧ Rep1At x g us ca view caGain q f t cp ⦄ := by
   unfold taxes.returns.year1_at_loop1
   obtain ⟨lp, lu, lc, lg, lcg, h0⟩ := h0
   have hb : (2 : ℕ) ^ 50 ≤ big := by simp [big]
   have hbig : big = 2 ^ 56 := rfl
   have rs := small_canadaRates hv hs
   have hrates : ca.rates = canadaRates x.canada_rates := hd.canadaRates
-  apply loop.spec_decr_nat (measure := fun (_, _, _, _, i) => x.people.length - i.val)
-    (inv := fun (filed, gain_at, tc, cps, i) => i.val ≤ x.people.length ∧ filed.length = i.val ∧
-      gain_at.length = i.val ∧ tc.length = i.val ∧ cps.length = i.val ∧
-      ∀ q : Fin x.people.length, q.val < i.val → ∃ f ga t cp, filed.val[q.val]? = some f ∧
-        gain_at.val[q.val]? = some ga ∧ tc.val[q.val]? = some t ∧ cps.val[q.val]? = some cp ∧
-        Rep1At x g us ca view caGain q f ga t cp)
-  · rintro ⟨filed, gain_at, tc, cps, i⟩ ⟨le, l1, l2, l3, l4, facts⟩
+  apply loop.spec_decr_nat (measure := fun (_, _, _, i) => x.people.length - i.val)
+    (inv := fun (filed, tc, cps, i) => i.val ≤ x.people.length ∧ filed.length = i.val ∧
+      tc.length = i.val ∧ cps.length = i.val ∧
+      ∀ q : Fin x.people.length, q.val < i.val → ∃ f t cp, filed.val[q.val]? = some f ∧
+        tc.val[q.val]? = some t ∧ cps.val[q.val]? = some cp ∧
+        Rep1At x g us ca view caGain q f t cp)
+  · rintro ⟨filed, tc, cps, i⟩ ⟨le, l1, l3, l4, facts⟩
     simp only
     unfold taxes.returns.year1_at_loop1.body
     split
@@ -1773,38 +1742,8 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
         rw [netGain_eq, included_eq, i13_eq]
         exact le_trans (Nat.sub_le _ _) (le_trans (Nat.sub_le _ _)
           (show Canada.taxableCapitalGain cg.val.toNat ≤ 2 ^ 49 by unfold Canada.taxableCapitalGain; omega))
-      -- Where the gain arises.
-      step with ca_base_at_spec (personOr x.people.length P) cad x.paid g P _ hab c netGain .Canada deducted rep.caPlaced sourcePlaced (by omega) caFits2
-        as ⟨i20, i20_eq⟩
-      have i20le : ∀ k s, (income i20).amount k s ≤ 2 * 2 ^ 50 + 2 ^ 49 := fun k s => by
-        rw [i20_eq]
-        exact le_trans (caBaseAt_amount_le _ _ _ _ _ _ _ _ _) (Nat.add_le_add (Nat.mul_le_mul_left 2 (caItemsW _)) tcgle)
-      step with us_income_total_spec i20 (usIncomeWithin_of i20 fun k s => le_trans (i20le k s) (by simp [big]))
-        as ⟨whole, whole_eq⟩
-      have wholeLe : whole.val ≤ 2 * 2 ^ 50 + 2 ^ 49 := by
-        rw [whole_eq, i20_eq]
-        exact le_trans (caBaseAt_total_le _ _ _ _ _ _ _) (Nat.add_le_add (Nat.mul_le_mul_left 2 (caItemsW _)) tcgle)
-      step with alloc.vec.Vec.index_usize_spec us_gain i glt as ⟨i21, i21_eq⟩
-      rw [hug] at i21_eq
-      subst i21
-      have shorts := small_short hs P
-      rw [← person_eq] at shorts
-      have sgLe := shorts.1
-      have slLe := shorts.2
-      have ugBounds := int_le_of_natAbs ugle
-      step with UScalar.hcast_inBounds_spec .I128 person.us_short_gain (by scalar_tac) as ⟨shortGain, shortGain_eq⟩
-      step as ⟨withGain, withGain_eq⟩
-      step with UScalar.hcast_inBounds_spec .I128 person.us_short_loss (by scalar_tac) as ⟨shortLoss, shortLoss_eq⟩
-      step as ⟨withShort, withShort_eq⟩
-      step as ⟨i22, i22_eq⟩
-      have := Nat.mul_le_mul b2le (le_trans (Nat.min_le_left netGain.val whole.val) tcgle)
-      step with share_spec b2 netGain whole (by scalar_tac) as ⟨i25, i25_eq⟩
-      have i25le : i25.val ≤ 2 ^ 75 := by rw [i25_eq]; exact le_trans (share_le _ _ _) b2le
-      have i25USDle : i25.val ≤ 2 ^ 75 := i25le
-      step with treaty_source_wide_spec person.facts.status.resident_in_canada i22 (.Gains i25)
-        (fun t' ht' => by simp only [treatyItem, CanadaUS.Item.gains.injEq] at ht'; subst ht'; scalar_tac)
-        as ⟨at1, at1_eq⟩
-      step with ca_base_at_spec (personOr x.people.length P) cad x.paid g P _ hab c netGain at1 deducted rep.caPlaced sourcePlaced (by omega) caFits2
+      -- The gains stand in the US.
+      step with ca_base_at_spec (personOr x.people.length P) cad x.paid g P _ hab c netGain .Us deducted rep.caPlaced sourcePlaced (by omega) caFits2
         as ⟨base, base_eq⟩
       have basele : ∀ k s, (income base).amount k s ≤ 2 * 2 ^ 50 + 2 ^ 49 := fun k s => by
         rw [base_eq]
@@ -1896,26 +1835,10 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
         unfold Stages.At.netGain Returns.netCapital
         rw [filedS, netGain_eq, included_eq, loss_eq]
         rfl
-      have gainAtS : Stages.At.gainAt g us ca view (usGainS x g us) caGain (input x).carried P =
-          source at1 := by
-        unfold Stages.At.gainAt
-        rw [hUS, beforeS, netGainS, dedS, ← rep.xsCA, ← rep.usGain, hab, at1_eq]
-        simp only [treatyItem]
-        rw [i25_eq, whole_eq, i20_eq, i22_eq]
-        have sg := hd.shortGain P
-        have sl := hd.shortLoss P
-        change (g.usShort (input x).year P).toNat = _ at sg
-        change (-(g.usShort (input x).year P)).toNat = _ at sl
-        rw [show (input x).usShortGain P = person.us_short_gain.val by rw [person_eq]; rfl] at sg
-        rw [show (input x).usShortLoss P = person.us_short_loss.val by rw [person_eq]; rfl] at sl
-        have net : withShort.val = ug.val + g.usShort (input x).year P := by
-          rw [withShort_eq, withGain_eq, shortGain_eq, shortLoss_eq]
-          omega
-        rw [net, sourceItems]
-        rfl
       have baseS : Stages.At.base g us ca view (usGainS x g us) caGain (input x).carried P = income base := by
         unfold Stages.At.base
-        rw [hUS, gainAtS, netGainS, dedS, ← rep.xsCA, base_eq, sourceItems]
+        rw [hUS, netGainS, dedS, ← rep.xsCA, base_eq, sourceItems]
+        rfl
       have onS : ∀ k (r y : U128), (income base).amount k .us = y.val → r.val = share b2.val y.val tot.val →
           Stages.At.canadaOn g us ca view (usGainS x g us) caGain (input x).carried P k = r.val := by
         intro k r y hy hr
@@ -1969,8 +1892,6 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
         b2 base .General _ lw ld lp baseW fitsP (by simp only; scalar_tac) as ⟨ps1, ps1_eq⟩
       step with alloc.vec.Vec.push_spec cps _ (by simp only [alloc.vec.Vec.length] at l4; omega) as ⟨cps1, cps1_eq⟩
       step with alloc.vec.Vec.push_spec filed _ (by simp only [alloc.vec.Vec.length] at l1; omega) as ⟨filed1, filed1_eq⟩
-      step with alloc.vec.Vec.push_spec gain_at _ (by simp only [alloc.vec.Vec.length] at l2; omega)
-        as ⟨gain_at1, gain_at1_eq⟩
       step as ⟨i39, i39_eq⟩
       have cpS : baskets { passive := ps, general := ps1 } =
           Stages.At.canadaPaid g us ca view (usGainS x g us) caGain (input x).carried P := by
@@ -1983,9 +1904,9 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       have rep1 : Rep1At x g us ca view caGain P
           { income := i13, aged := (65#u128 <= i14), rrsp_deduction := i15, foreign := i17, foreign_tax := i18,
             carried := i19, net_capital_losses := person.carried.canada_losses,
-            gifts := gs, donated := dn, death_year := decide (¬person.facts.member = true) } at1 { wages := i33, dividends := i34, pensions := i35 }
+            gifts := gs, donated := dn, death_year := decide (¬person.facts.member = true) } { wages := i33, dividends := i34, pensions := i35 }
           { passive := ps, general := ps1 } := by
-        refine ⟨filedS.symm, small1, by rw [beforeS]; exact b2le, gainAtS.symm,
+        refine ⟨filedS.symm, small1, by rw [beforeS]; exact b2le,
           treatyS .wages i33 t.wages st.wages part26 part30 tw.symm asw onw cdw i33_eq,
           treatyS .dividends i34 t.dividends st.dividends part27 part31 td.symm asd ond cdd i34_eq,
           treatyS .pensions i35 t.pensions st.pensions part28 part32 tp.symm asp onp cdp i35_eq,
@@ -2004,37 +1925,35 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
               exact (leftover_le _ _ _ _).trans ((share_le _ _ _).trans b2le)
             exact (fromUS_filter_le _ _ cat (each .wages) (each .dividends) (each .pensions)).trans (by decide)
           · exact ((share_le _ _ _).trans b2le).trans (by decide)
-      simp only [alloc.vec.Vec.length] at l1 l2 l3 l4
-      refine ⟨by omega, ?_, ?_, ?_, ?_, fun r hr => ?_, by omega⟩
+      simp only [alloc.vec.Vec.length] at l1 l3 l4
+      refine ⟨by omega, ?_, ?_, ?_, fun r hr => ?_, by omega⟩
       · simp only [alloc.vec.Vec.length, filed1_eq, List.length_append, List.length_singleton]; omega
-      · simp only [alloc.vec.Vec.length, gain_at1_eq, List.length_append, List.length_singleton]; omega
       · simp only [alloc.vec.Vec.length, tc1_eq, List.length_append, List.length_singleton]; omega
       · simp only [alloc.vec.Vec.length, cps1_eq, List.length_append, List.length_singleton]; omega
       · by_cases old : r.val < i.val
-        · obtain ⟨f', ga', t', cp', e1, e2, e3, e4, e5⟩ := facts r old
-          exact ⟨f', ga', t', cp', by rw [getElem?_push_old filed1_eq (by omega), e1],
-            by rw [getElem?_push_old gain_at1_eq (by omega), e2], by rw [getElem?_push_old tc1_eq (by omega), e3],
+        · obtain ⟨f', t', cp', e1, e3, e4, e5⟩ := facts r old
+          exact ⟨f', t', cp', by rw [getElem?_push_old filed1_eq (by omega), e1],
+            by rw [getElem?_push_old tc1_eq (by omega), e3],
             by rw [getElem?_push_old cps1_eq (by omega), e4], e5⟩
         · have : r = P := Fin.ext (by simp only [P]; omega)
           subst this
-          exact ⟨_, _, _, _, getElem?_push_new filed1_eq (by omega), getElem?_push_new gain_at1_eq (by omega),
+          exact ⟨_, _, _, getElem?_push_new filed1_eq (by omega),
             getElem?_push_new tc1_eq (by omega), getElem?_push_new cps1_eq (by omega), rep1⟩
     · have all : i.val = x.people.length := by scalar_tac
       simp only [WP.spec_ok]
-      exact ⟨by omega, by omega, by omega, by omega, fun q => facts q (by omega)⟩
-  · refine ⟨by simp, by simp, by simp, by simp, by simp, fun q hq => by simp at hq⟩
+      exact ⟨by omega, by omega, by omega, fun q => facts q (by omega)⟩
+  · refine ⟨by simp, by simp, by simp, by simp, fun q hq => by simp at hq⟩
 set_option maxHeartbeats 4000000 in
 theorem year1_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {paid xs_us xs_ca us_gain ca_gain} (h0 : Tab0 x g us ca paid xs_us xs_ca us_gain ca_gain)
     (tax : alloc.vec.Vec taxes.returns.FromUs)
     (htax : ∀ q : Fin x.people.length, ∃ t, tax.val[q.val]? = some t ∧ RepTax (x := x) (g := g) (us := us) q t) :
     taxes.returns.year1_at_loop1 x.year x.people x.wrappers x.joint x.joint_before x.us_shelters x.canada_shelters
-      x.us_figures x.canada_rates x.paid x.sales x.paid (alloc.vec.Vec.len x.people) paid xs_us xs_ca us_gain ca_gain tax
-      (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize ⦃ r =>
-      r.1.length = x.people.length ∧ r.2.1.length = x.people.length ∧ r.2.2.1.length = x.people.length ∧
-      r.2.2.2.length = x.people.length ∧
-      ∀ q : Fin x.people.length, ∃ f ga t cp, r.1.val[q.val]? = some f ∧ r.2.1.val[q.val]? = some ga ∧
-        r.2.2.1.val[q.val]? = some t ∧ r.2.2.2.val[q.val]? = some cp ∧ Rep1 x g us ca q f ga t cp ⦄ := by
+      x.us_figures x.canada_rates x.paid x.sales x.paid (alloc.vec.Vec.len x.people) paid xs_us xs_ca ca_gain tax
+      (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize ⦃ r =>
+      r.1.length = x.people.length ∧ r.2.1.length = x.people.length ∧ r.2.2.length = x.people.length ∧
+      ∀ q : Fin x.people.length, ∃ f t cp, r.1.val[q.val]? = some f ∧
+        r.2.1.val[q.val]? = some t ∧ r.2.2.val[q.val]? = some cp ∧ Rep1 x g us ca q f t cp ⦄ := by
   apply year1_loop1_at_spec hv hs hd x.paid (Stages.Views.common (paidS x)) rfl (caGainS x g ca)
     (by intro; rfl) rfl (small_giftGain hs) (caGainS_le (g := g) (ca := ca) hs) h0 (paidRep_of hs h0) _ tax htax
   intro p c hc
@@ -2067,14 +1986,13 @@ structure TablesRepAt (cad : alloc.vec.Vec taxes.Payment) (view : Stages.Views x
   us_gain_len : y.us_gain.val.length = x.people.length
   ca_gain_len : y.ca_gain.val.length = x.people.length
   filed_len : y.filed.val.length = x.people.length
-  gain_at_len : y.gain_at.val.length = x.people.length
   treaty_len : y.treaty.val.length = x.people.length
   canada_paid_len : y.canada_paid.val.length = x.people.length
   first : ∀ p : Fin x.people.length, ∃ c, Rep0At x g us ca cad view.canada p (y.paid.val[p.val]'(by rw [paid_len]; exact p.isLt))
     (y.xs_us.val[p.val]'(by rw [xs_us_len]; exact p.isLt)) c
     (y.us_gain.val[p.val]'(by rw [us_gain_len]; exact p.isLt)) (y.ca_gain.val[p.val]'(by rw [ca_gain_len]; exact p.isLt))
   second : ∀ p : Fin x.people.length, Rep1At x g us ca view caGain p (y.filed.val[p.val]'(by rw [filed_len]; exact p.isLt))
-    (y.gain_at.val[p.val]'(by rw [gain_at_len]; exact p.isLt)) (y.treaty.val[p.val]'(by rw [treaty_len]; exact p.isLt))
+    (y.treaty.val[p.val]'(by rw [treaty_len]; exact p.isLt))
     (y.canada_paid.val[p.val]'(by rw [canada_paid_len]; exact p.isLt))
 
 abbrev TablesRep := TablesRepAt x g us ca x.paid (Stages.Views.common (paidS x)) (caGainS x g ca)
@@ -2190,9 +2108,9 @@ theorem year1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x)
     have same := Option.some.inj (eq.symm.trans found)
     subst same
     exact sourceRead p c row.xsCA row.caPlaced
-  step with year1_loop1_at_spec hv hs hd cad view hUS caGain gainLaw sameLength boundGift boundGain h0 hpaid sourced tax htax as ⟨filed, gain_at, tc, cps, l1, l2, l3, l4, rows1⟩
-  simp only [alloc.vec.Vec.length] at lp lu lc lg lcg l1 l2 l3 l4
-  refine ⟨⟨lp, lu, lg, lcg, l1, l2, l3, l4, fun p => ?_, fun p => ?_⟩, hpaid⟩
+  step with year1_loop1_at_spec hv hs hd cad view hUS caGain gainLaw sameLength boundGift boundGain h0 hpaid sourced tax htax as ⟨filed, tc, cps, l1, l3, l4, rows1⟩
+  simp only [alloc.vec.Vec.length] at lp lu lc lg lcg l1 l3 l4
+  refine ⟨⟨lp, lu, lg, lcg, l1, l3, l4, fun p => ?_, fun p => ?_⟩, hpaid⟩
   · obtain ⟨a, u, c, ug, cg, ha, hu, -, hug, hcg, rep⟩ := rows p
     obtain ⟨_, ha⟩ := List.getElem?_eq_some_iff.mp ha
     obtain ⟨_, hu⟩ := List.getElem?_eq_some_iff.mp hu
@@ -2200,12 +2118,11 @@ theorem year1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x)
     obtain ⟨_, hcg⟩ := List.getElem?_eq_some_iff.mp hcg
     simp only [ha, hu, hug, hcg]
     exact ⟨c, rep⟩
-  · obtain ⟨f, ga, t, cp, hf, hga, ht, hcp, rep⟩ := rows1 p
+  · obtain ⟨f, t, cp, hf, ht, hcp, rep⟩ := rows1 p
     obtain ⟨_, hf⟩ := List.getElem?_eq_some_iff.mp hf
-    obtain ⟨_, hga⟩ := List.getElem?_eq_some_iff.mp hga
     obtain ⟨_, ht⟩ := List.getElem?_eq_some_iff.mp ht
     obtain ⟨_, hcp⟩ := List.getElem?_eq_some_iff.mp hcp
-    simp only [hf, hga, ht, hcp]
+    simp only [hf, ht, hcp]
     exact rep
 
 theorem year1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca) :

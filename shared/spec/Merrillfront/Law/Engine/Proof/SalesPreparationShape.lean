@@ -34,16 +34,15 @@ end SalesShape
 
 open SalesShape
 
-/-- Shape of the three filing tables whose entries sale preparation can update. -/
+/-- Shape of the two filing tables whose entries sale preparation can update. -/
 structure SaleTableLengthsUnchanged (base prepared : taxes.returns.Year1) : Prop where
-  gainAtLength : prepared.gain_at.length = base.gain_at.length
   treatyLength : prepared.treaty.length = base.treaty.length
   canadaPaidLength : prepared.canada_paid.length = base.canada_paid.length
 
 private theorem SaleTableLengthsUnchanged.trans {a b c : taxes.returns.Year1}
     (first : SaleTableLengthsUnchanged a b) (later : SaleTableLengthsUnchanged b c) :
     SaleTableLengthsUnchanged a c :=
-  ⟨later.gainAtLength.trans first.gainAtLength, later.treatyLength.trans first.treatyLength,
+  ⟨later.treatyLength.trans first.treatyLength,
     later.canadaPaidLength.trans first.canadaPaidLength⟩
 
 /-- Successful preparation preserves the filing table dimensions and writes
@@ -108,8 +107,6 @@ theorem prepare_body_shape (input : taxes.returns.Input) (paid : alloc.vec.Vec t
           obtain ⟨_, _, passive⟩ := bind_success passive
         obtain rfl := Result.ok_injective passive
         exact index_mut_length read _
-    obtain ⟨⟨_, back⟩, read, run⟩ := bind_success run
-    have gainLength : (back taxes.Source.Us).length = y.gain_at.length := index_mut_length read _
     -- Read income totals, replace the annual gain by the classified amounts.
     iterate 9
       obtain ⟨_, _, rest⟩ := bind_success run
@@ -120,7 +117,7 @@ theorem prepare_body_shape (input : taxes.returns.Input) (paid : alloc.vec.Vec t
     obtain ⟨_, rowPush, run⟩ := bind_success run
     obtain ⟨_, next, run⟩ := bind_success run
     obtain rfl := Result.ok_injective run
-    refine ⟨⟨gainLength, zeroedLengths.1, passiveLength.trans zeroedLengths.2⟩,
+    refine ⟨⟨zeroedLengths.1, passiveLength.trans zeroedLengths.2⟩,
       push_length basisPush, push_length rowPush, ?_, lt⟩
     have arithmetic := UScalar.add_equiv p 1#usize
     rw [next] at arithmetic
@@ -128,7 +125,7 @@ theorem prepare_body_shape (input : taxes.returns.Input) (paid : alloc.vec.Vec t
   · have done : input.people.length ≤ p.val := by scalar_tac
     simp only [hp, ↓reduceIte] at run
     obtain rfl := Result.ok_injective run
-    exact ⟨⟨rfl, rfl, rfl⟩, rfl, rfl, done⟩
+    exact ⟨⟨rfl, rfl⟩, rfl, rfl, done⟩
 
 private theorem prepare_loop0_shape (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (y : taxes.returns.Year1)
@@ -157,7 +154,7 @@ private theorem prepare_loop0_shape (input : taxes.returns.Input) (paid : alloc.
       obtain ⟨t', b', r', q⟩ := next
       obtain ⟨kept, basisEq, rowsEq, increment, active⟩ := shape
       exact ⟨⟨tables.trans kept, by omega, by omega, by omega⟩, by simp only; omega⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, rfl, rfl, by scalar_tac⟩
+  · exact ⟨⟨rfl, rfl⟩, rfl, rfl, by scalar_tac⟩
 
 private theorem prepare_loop1_preserves_length (allocation : SaleAllocationPreservesLength)
     (basis : alloc.vec.Vec Weights) (rows : alloc.vec.Vec taxes.returns.sales.Sources)

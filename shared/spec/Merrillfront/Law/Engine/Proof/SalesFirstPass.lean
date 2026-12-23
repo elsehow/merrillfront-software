@@ -186,7 +186,7 @@ variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
 
 theorem prepare_body_ok (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {base y : taxes.returns.Year1} (tables : TablesRep x g us ca base) (same : FilingTablesUnchanged base y)
-    (gainLength : y.gain_at.length = x.people.length) (treatyLength : y.treaty.length = x.people.length)
+    (treatyLength : y.treaty.length = x.people.length)
     (paidLength : y.canada_paid.length = x.people.length)
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale))
     (basis : alloc.vec.Vec Weights) (rows : alloc.vec.Vec taxes.returns.sales.Sources) (p : Usize)
@@ -268,7 +268,7 @@ theorem prepare_body_ok (hv : InputValid x) (hs : (input x).Small) (hd : (input 
   have shortGainFit := row.shortFits.1
   have shortLossFit := row.shortFits.2
   let P : Fin x.people.length := ⟨p.val, lt⟩
-  obtain ⟨_, _, _, ug, cg, _, _, _, _, _, _, ugAt, cgAt, _, _, _, _, rep0, _⟩ := tables.row P
+  obtain ⟨_, _, _, ug, cg, _, _, _, _, _, ugAt, cgAt, _, _, _, rep0, _⟩ := tables.row P
   have ugEq : ug = row.annualUS := by
     have := row.usAt
     rw [show base.us_gain.val[p.val]? = some ug from ugAt] at this
@@ -398,21 +398,13 @@ theorem prepare_body_ok (hv : InputValid x) (hs : (input x).Small) (hd : (input 
         omega
       step with tax_on_wide_spec bill _ .Passive .Canada apportioned apportionedFits as ⟨t1, t1Eq⟩
       step with tax_on_wide_spec bill _ .Passive .Resourced apportioned apportionedFits as ⟨t2, t2Eq⟩
-  have gainIn : p.val < y.gain_at.length := by rw [gainLength]; exact lt
-  step as ⟨oldSource, sourceBack, oldSourceEq, sourceBackEq⟩
   let prepared : taxes.returns.Year1 :=
     { xs_us := y.xs_us, paid := base.paid, us_gain := base.us_gain, ca_gain := base.ca_gain,
-      filed := base.filed, gain_at := sourceBack taxes.Source.Us, treaty := treatyRows, canada_paid := paidAfter }
+      filed := base.filed, treaty := treatyRows, canada_paid := paidAfter }
   have stable : FilingTablesUnchanged base prepared := ⟨rfl, same.xsUS, rfl, rfl, rfl⟩
-  have newLength : prepared.gain_at.length = x.people.length := by
-    simp [prepared, sourceBackEq, gainLength]
   let common : AssemblyView x g ca :=
     ⟨x.paid, Stages.Views.common (paidS x), caGainS x g ca, rfl, fun _ => rfl, fun _ => rfl⟩
-  step with received_of_with_gain_spec (ctx := common) hv hs hd tables stable p lt newLength as ⟨raw, valid, within, within50, rawEq⟩
-  have readSource : prepared.gain_at.val[p.val]'(by change p.val < prepared.gain_at.length; rw [newLength]; exact lt) =
-      .Us := by
-    simp [prepared, sourceBackEq]
-  rw [readSource] at rawEq
+  step with received_of_unchanged_spec (ctx := common) hv hs hd tables stable p lt as ⟨raw, valid, within, within50, rawEq⟩
   step with member_totals_spec x.us_figures.limits raw valid (small_usFigures hs).limits within as ⟨t, tEq⟩
   have totalsEq := tEq
   rw [← limits_eq hd, rawEq] at totalsEq
@@ -436,11 +428,11 @@ theorem prepare_body_ok (hv : InputValid x) (hs : (input x).Small) (hd : (input 
     have foreignEq := congrArg (fun t => t.foreign .passive .us) totalsEq
     simp only [totals, baskets, perCategory, amounts, perSource] at foreignEq
     rw [foreignEq]
-    have gains := gains_le_foreignIn (receiveWithGain (g := g) (us := us) P .us).income .us
+    have gains := gains_le_foreignIn (receiveInUS (g := g) (us := us) P).income .us
     have shortEq : row.member.us_short_gain.val = (g.usShort (input x).year P).toNat := by
       rw [← memberEq]; exact (hd.shortGain P).symm
     rw [oldEq, i11Eq, i12Eq, shortEq, rep0.usGain]
-    simp only [US.Received.totals, receiveWithGain, Returns.usReceived, source, and_self, ↓reduceIte,
+    simp only [US.Received.totals, receiveInUS, Returns.usReceived, and_self, ↓reduceIte,
       reduceCtorEq] at gains ⊢
     have key : ∀ a b c d e : ℕ, a ≤ b → a + e ≤ b - 0 + c + d + e := by omega
     exact key _ _ _ _ _ gains
@@ -503,9 +495,8 @@ theorem bases_total (P : Fin x.people.length) :
       (input x).carried P = Returns.Stage.netGain g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).carried P :=
     rfl
   rw [net]
-  generalize Stages.At.gainAt g us ca (Stages.Views.common (paidS x)) (usGainS x g us) (caGainS x g ca)
-    (input x).carried P = place
-  cases place <;> simp only [reduceCtorEq, ↓reduceIte] <;> omega
+  simp only [reduceCtorEq, ↓reduceIte]
+  omega
 
 theorem treaty_stage (P : Fin x.people.length) (k : Kind) (hk : k ≠ .gains) :
     Stages.At.treaty g us ca (Stages.Views.common (paidS x)) (usGainS x g us) (caGainS x g ca) (input x).carried P k =
@@ -861,7 +852,7 @@ theorem member_ready (hs : (input x).Small) (hd : (input x).Describes g us ca) {
   let member := x.people.val[P.val]'(by simp)
   have memberAt : x.people.val[p.val]? = some member := by
     rw [index]; exact List.getElem?_eq_getElem _
-  obtain ⟨_, _, _, annualUS, annualCA, _, _, _, cp, _, _, usAt, caAt, _, _, _, cpAt, first, second⟩ := tables.row P
+  obtain ⟨_, _, _, annualUS, annualCA, _, _, cp, _, _, usAt, caAt, _, _, cpAt, first, second⟩ := tables.row P
   rw [← index] at usAt caAt cpAt
   have usEq : annualUS.val = usGainS x g us P := first.usGain
   have caEq : annualCA.val = caGainS x g ca P := first.caGain
@@ -944,14 +935,13 @@ theorem first_pass_ok (hv : InputValid x) (hs : (input x).Small) (hd : (input x)
       b.length = p.val ∧ r.length = p.val ∧ p.val ≤ x.people.length)
     (fun (_, _, t, b, r) => SaleTableLengthsUnchanged base t ∧ b.length = x.people.length ∧
       r.length = x.people.length)
-    (fun (_, _, _, p) => x.people.length - p.val) ?_ (base, alloc.vec.Vec.new _, alloc.vec.Vec.new _, 0#usize) ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, rfl, rfl, by simp⟩
+    (fun (_, _, _, p) => x.people.length - p.val) ?_ (base, alloc.vec.Vec.new _, alloc.vec.Vec.new _, 0#usize) ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl⟩, rfl, rfl, by simp⟩
   rintro ⟨t, b, r, p⟩ ⟨same, lengths, bLength, rLength, le⟩
   by_cases active : p.val < x.people.length
   · let P : Fin x.people.length := ⟨p.val, active⟩
     obtain ⟨row, evidence, -⟩ := member_ready hs hd tables P p rfl
     have room : p.val < Usize.max := by scalar_tac
     obtain ⟨out, run⟩ := prepare_body_ok hv hs hd tables same
-      (by rw [lengths.gainAtLength]; exact tables.gain_at_len)
       (by rw [lengths.treatyLength]; exact tables.treaty_len)
       (by rw [lengths.canadaPaidLength]; exact tables.canada_paid_len)
       (alloc.vec.Vec.deref x.sales) b r p (by omega) (by omega) row evidence
@@ -963,7 +953,7 @@ theorem first_pass_ok (hv : InputValid x) (hs : (input x).Small) (hd : (input x)
     obtain ⟨lengthsNext, nbLength, nrLength, -, -⟩ := shape
     refine ⟨⟨⟨unchanged.paid.trans same.paid, unchanged.xsUS.trans same.xsUS, unchanged.usGain.trans same.usGain,
       unchanged.caGain.trans same.caGain, unchanged.filed.trans same.filed⟩,
-      ⟨lengthsNext.gainAtLength.trans lengths.gainAtLength, lengthsNext.treatyLength.trans lengths.treatyLength,
+      ⟨lengthsNext.treatyLength.trans lengths.treatyLength,
         lengthsNext.canadaPaidLength.trans lengths.canadaPaidLength⟩, by omega, by omega, by omega⟩, ?_⟩
     simp only
     omega
@@ -980,8 +970,7 @@ abbrev commonView (x : taxes.returns.Input) (g : Given (Fin x.people.length) ℕ
 
 /-- **What the first pass leaves**: the filing tables, each member's
 sourced dispositions and Canadian tax by category and source as the
-specification gives them, the receipts' gains placed in the US, and each
-member's opening credit basis. -/
+specification gives them, and each member's opening credit basis. -/
 structure FirstPassRows (us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates)
     (base : taxes.returns.Year1) (basis : alloc.vec.Vec Weights) (rows : alloc.vec.Vec taxes.returns.sales.Sources)
     (y : taxes.returns.Year1) : Prop where
@@ -993,7 +982,7 @@ structure FirstPassRows (us : TaxTreatment (input x).year (Fin x.people.length) 
     (Returns.Stage.sourced g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried)
   paid : ∀ P : Fin x.people.length, y.canada_paid.val[P.val]?.map baskets =
     some (Returns.Stage.canadaPaid g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried P)
-  credits : (y.gain_at.val, y.treaty.val) = saleCreditPrefix x base x.people.length
+  credits : y.treaty.val = saleCreditPrefix x base x.people.length
   opening : SaleBasisRows (g := g) us basis rows x.people.length
 
 theorem first_pass_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)

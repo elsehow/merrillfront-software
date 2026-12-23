@@ -82,12 +82,8 @@ def filed (p : Fin n) : Canada.Return :=
 def before (p : Fin n) := Canada.Return.tax ca.rates { filed g us ca view usGain caGain carried p with foreignTax := 0 }
 def after (p : Fin n) := Canada.Return.tax ca.rates (filed g us ca view usGain caGain carried p)
 def netGain (p : Fin n) := netCapital (filed g us ca view usGain caGain carried p)
-def gainAt (p : Fin n) := CanadaUS.source (g.abroad p) (usGain p + g.usShort year p).toNat
-  (.gains (share (before g us ca view usGain caGain carried p) (netGain g us ca view usGain caGain carried p)
-    (caBaseAt g p (xsCA g ca view.canada p) (xsCA g ca view.us p) (netGain g us ca view usGain caGain carried p) .canada (deducted g us ca view usGain carried p)).total))
 def base (p : Fin n) := caBaseAt g p (xsCA g ca view.canada p) (xsCA g ca view.us p) (netGain g us ca view usGain caGain carried p)
-  (gainAt g us ca view usGain caGain carried p)
-  (deducted g us ca view usGain carried p)
+  .us (deducted g us ca view usGain carried p)
 def canadaOn (p : Fin n) (k : Kind) := share (before g us ca view usGain caGain carried p)
   ((base g us ca view usGain caGain carried p).amount k .us) (base g us ca view usGain caGain carried p).total
 def credited (p : Fin n) (k : Kind) := share
@@ -101,7 +97,7 @@ def canadaPaid (p : Fin n) (c : US.Category) (s : Source) :=
   if s = .us then total (fromUS.filter (US.category · = c)) (left g us ca view usGain caGain carried p)
   else US.taxOn (before g us ca view usGain caGain carried p) (base g us ca view usGain caGain carried p) c s
 def received (p : Fin n) := usReceived g (year := year) p (xsUS g us view.us p) (usGain p)
-  (gainAt g us ca view usGain caGain carried p) (carried p).investment (contributedTo g.wrapper (view.us p) .ira)
+  .us (carried p).investment (contributedTo g.wrapper (view.us p) .ira)
   (carried p).sponsorWages (carried p).usLosses (givenOf (view.us p) true)
 
 /-- A group's return given the member rows and the baskets supplied to the
@@ -159,14 +155,13 @@ abbrev filed := At.filed g us ca (Views.common paid) usGain caGain carried
 abbrev before := At.before g us ca (Views.common paid) usGain caGain carried
 abbrev after := At.after g us ca (Views.common paid) usGain caGain carried
 abbrev netGain := At.netGain g us ca (Views.common paid) usGain caGain carried
-abbrev gainAt := At.gainAt g us ca (Views.common paid) usGain caGain carried
 abbrev base := At.base g us ca (Views.common paid) usGain caGain carried
 abbrev canadaOn := At.canadaOn g us ca (Views.common paid) usGain caGain carried
 abbrev credited := At.credited g us ca (Views.common paid) usGain caGain carried
 abbrev treaty := At.treaty g us ca (Views.common paid) usGain caGain carried
 abbrev left := At.left g us ca (Views.common paid) usGain caGain carried
 abbrev canadaPaid := At.canadaPaid g us ca (Views.common paid) usGain caGain carried
-abbrev received := At.received g us ca (Views.common paid) usGain caGain carried
+abbrev received := At.received g us (Views.common paid) usGain carried
 abbrev caReturn := At.caReturn g us ca (Views.common paid) usGain caGain carried
 abbrev caReturns := At.caReturns g us ca (Views.common paid) usGain caGain carried
 

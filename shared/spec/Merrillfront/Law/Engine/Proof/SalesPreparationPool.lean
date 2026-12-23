@@ -366,7 +366,7 @@ theorem preparationPoolAt_tables_and_paid_spec (hs : (input x).Small) (hd : (inp
               (Stages.xsCA g ca ctx.views.us q) ca.rates
               (Stages.At.filed g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q)
               member.canada_view.taxes) := by
-  obtain ⟨selected, _, _, _, _, filed, _, _, _, selectedAt, _, _, _, filedAt, _, _, _, first, second⟩ :=
+  obtain ⟨selected, _, _, _, _, filed, _, _, selectedAt, _, _, _, filedAt, _, _, first, second⟩ :=
     tables.row q
   let who := personOr x.people.length q
   have selectedCA : placesAs who ctx.cad selected = ctx.views.canada q :=
