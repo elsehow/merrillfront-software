@@ -621,8 +621,8 @@ deflate (`realYear`), the household's year does too (`householdYear`), alike but
 sales. -/
 theorem shell_year (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear)
     (a : ShellArgs) (st : books.ledger.State) (level fx : U64) {us : taxes.us.Figures}
-    {canada : books.taxes.canada.Rates}
-    (told : ShellTold a st fx Y (bornArr c) (diedArr c h Y) us canada) (hca : canada = c.canada Y)
+    {canada : books.taxes.canada.Rates} {est : Option (Array U64 2#usize)}
+    (told : ShellTold a st fx Y (bornArr c) (diedArr c h Y) us canada est) (hca : canada = c.canada Y)
     (hfx : fx.val = c.fx) (hl : st.tallies.level = level) (hlv : level.val = c.level Y)
     (fig : Tie.FigureCorr c.person Y c.R st.pay st.annual h) (po : Tie.PayoutCorr c.person Y c.R st.tallies h)
     (hr : TieRows.RowsCorr c.Rl Y st.tallies.rows h.register.sold)

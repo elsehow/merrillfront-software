@@ -73,26 +73,31 @@ def shellAssess (a : ShellArgs) (estate : Bool) (st : books.ledger.State)
 /-- **The shell's assessor.** -/
 def shellAssessor : books.ledger.Assessor ShellArgs := ⟨shellAssess⟩
 
-/-- **What the shell copies into its assessor** (class (b)), of the close of the tax year `year` at the
-state `st` and the exchange rate `fx`: the year, the owners' birth and death dates `born`, `died`, the
+/-- **What the shell copies into its assessor** (class (b)), of an assessment of the tax year `year` at
+the state `st` and the exchange rate `fx`: the year, the owners' birth and death dates `born`, `died`, the
 year's sales the rows of `year::real_sales` of the state's sale rows, and the tables `us`, `canada` of
-the year. -/
+the year; and, of the open year's assessment a month begins with (`est`, `begin_month`), that the
+household's estimate the shell keeps (`self.estimate`) is what `estimate_open` makes of it, both
+returning (`assess_open`'s `expect`). -/
 structure ShellTold (a : ShellArgs) (st : books.ledger.State) (fx : U64) (year : TaxYear)
     (born : Array books.taxes.Date 2#usize) (died : Array (Option books.taxes.Date) 2#usize)
-    (us : taxes.us.Figures) (canada : books.taxes.canada.Rates) : Prop where
+    (us : taxes.us.Figures) (canada : books.taxes.canada.Rates) (est : Option (Array U64 2#usize)) : Prop where
   year : a.year.val = year.year
   born : a.born = born
   died : a.died = died
   sales : books.year.real_sales st.tallies.rows st.tallies.level fx = .ok (.Ok a.sales)
   us : a.us = us
   canada : a.canada = canada
+  estimate : ∀ e, est = some e → ∃ tax t, shellAssessor.assess a false st st.tallies.gains st.tallies.level fx = .ok tax ∧
+    books.ledger.estimate_open tax st st.tallies.level = .ok (.Ok (t, e))
 
 /-- **The year's ledger figures, as the shell told them**: of a current close, the year, the dates and
 the tables told, the sales `year::real_sales` makes of the state's rows, and the rest the state's and
 the close's. -/
 theorem shell_return {a : ShellArgs} {st : books.ledger.State} {fx : U64} {year : TaxYear}
     {born : Array books.taxes.Date 2#usize} {died : Array (Option books.taxes.Date) 2#usize}
-    {us : taxes.us.Figures} {canada : books.taxes.canada.Rates} (told : ShellTold a st fx year born died us canada)
+    {us : taxes.us.Figures} {canada : books.taxes.canada.Rates} {est : Option (Array U64 2#usize)}
+    (told : ShellTold a st fx year born died us canada est)
     (gains : Array (Array I64 3#usize) 2#usize) (level : U64) :
     (shellReturn a false st gains level fx).year.val = year.year ∧
       (shellReturn a false st gains level fx).born = born ∧ (shellReturn a false st gains level fx).died = died ∧

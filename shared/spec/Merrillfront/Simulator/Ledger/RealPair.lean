@@ -1,0 +1,237 @@
+module
+
+public import Merrillfront.Simulator.Ledger.HouseholdYear
+
+/-!
+# The real pair: the shell's assessor and the forecast's engine
+
+The specification's engine of the forecast (`assessOf`) assesses a year of the household as the
+forecast's law assesses the household's year (`HouseholdYear.householdYear`): each country's tax
+today's law indexed (`ForecastTax.forecastTax` of `HouseholdYear.figuresOf`), what it carries out the
+engine's carries as the ledger's tax holds them (`AccountReturn.taxOf`). Whenever the shell's assessor
+returns a tax of a state that stands for a household (`Stands`), under what the shell copies into it
+(`ShellAssessor.ShellTold`, class (b)), the forecast's law (`LawOk`, class (a)) and the year's figures
+fitting the engine and the ledger (`YearFit`, class (a)), that tax is the engine's assessment of the
+household, indexed, and what it carries is the engine's (`real_close`).
+-/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std
+
+namespace Merrillfront.Simulator.Ledger.RealPair
+
+open Merrillfront Merrillfront.Law Merrillfront.Law.Engine Merrillfront.Law.RustTaxes
+open Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.AccountReturn
+  Merrillfront.Simulator.Ledger.ForecastTax Merrillfront.Simulator.Ledger.ShellAssessor
+  Merrillfront.Simulator.Ledger.HouseholdYear
+
+/-- **The forecast's law of each year is the one the shell's assessor runs** (class (a)): today's US
+figures within the engine's, each country's treatment of the year with those figures, Canada's table of
+the year at the run's rate, each country's shelters, and each filer read as the engine's input reads
+them, whatever the number of filers. -/
+structure LawOk {J P Sec : Type} {N : ℕ} {Item : Type} (c : Run J P Sec N Item) (L : ForecastLaw) : Prop where
+  us_ok : ∀ yr, figuresOk (L.us yr)
+  us : ∀ yr n, (L.ust yr n).rates.toFigures = figures (L.us yr)
+  ca : ∀ yr n, (L.ca yr n).rates = (canadaRates (Bridge.rates (c.canada yr))).at c.fx books.postings.RATE.val
+  us_shelters : ∀ yr n, (L.ust yr n).shelters = usShelters
+  ca_shelters : ∀ yr n, (L.ca yr n).shelters = canadaShelters
+  us_view : ∀ yr n f, (L.ust yr n).view f = ⟨true, f.spouse⟩
+  ca_view : ∀ yr n f, (L.ca yr n).view f = ⟨true, f.spouse⟩
+
+section Pair
+
+variable {J P Sec W Status Item Election : Type} {Rates : J → Type} {N : ℕ}
+  [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
+
+/-- **The forecast's engine**: of the year `Y` of a household, under any law and elections, each
+country's tax the forecast's of the household's year, today's law indexed by the run's price level of
+the year, and what it carries out the engine's carries, as the ledger's tax holds them. Nothing, and the
+carry in, when the household's year does not deflate or its tax leaves the ledger's cents. -/
+def assessOf (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2) :
+    Assess J P (Fin N) Sec W Status Item CarryN Election Rates := fun Y _ h _ =>
+  match householdYear c h Y with
+  | some Yh =>
+    ⟨fun j => (forecastTax (figuresOf L Yh) (c.level Y) (country j)).getD ⟨0, 0, 0⟩,
+      match taxOf (figuresOf L Yh) (keptBy L Yh) (c.level Y) with
+      | some T => (T.banks, T.owing)
+      | none => h.carried⟩
+  | none => ⟨fun _ => ⟨0, 0, 0⟩, h.carried⟩
+
+/-- **The household's year `Y` fits the engine and the ledger** (class (a)): each owner's sales of the
+year number no more than `usize` holds; and of its year, alike but for the order of the sales, the
+engine's bounds, the input small, each base fitting `i64` and each country's tax indexed back within
+the ledger's cents. -/
+def YearFit (c : Run J P Sec N Item) (L : ForecastLaw) (h : Household J P (Fin N) Sec W Status Item CarryN)
+    (Y : TaxYear) : Prop :=
+  (∀ k, k < 2 → (rowsH c h Y 0 k).length + (rowsH c h Y 1 k).length ≤ Usize.max) ∧
+  ∀ Yh, householdYear c h Y = some Yh →
+    (figuresOf L Yh).2.2.2.1 < 2 ^ 63 ∧ (figuresOf L Yh).2.2.2.2 < 2 ^ 63 ∧
+    (∀ k, (forecastTax (figuresOf L Yh) (c.level Y) k).isSome) ∧
+    ∀ Y', Alike Y' Yh → (Y'.toInput (figures (L.us Y))).Small ∧
+      ∀ y, yearRead y = Y' → YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧ canadaRatesOk (Bridge.year y).canada
+
+/-- **The ledger's state stands for the household in the year `Y`, for the forecast's engine**: its
+pay and income figures and payout tallies for the household's records of the year, its sale rows for
+the household's taxable sales of the year, its gain tallies for their gains and what the household's
+Canadian record realized beyond them, its carried losses and Canadian tax owing, read, for the
+household's carry, and its price level the run's of the year. -/
+structure Stands (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear)
+    (st : books.ledger.State) : Prop where
+  figures : Tie.FigureCorr c.person Y c.R st.pay st.annual h
+  payouts : Tie.PayoutCorr c.person Y c.R st.tallies h
+  rows : TieRows.RowsCorr c.Rl Y st.tallies.rows h.register.sold
+  gains : TieGains.Tallied c.Rl Y st.tallies.gains st.tallies.rows h.register
+  carry : carryRead (st.tallies.banks, st.tallies.canada_owing) = h.carried
+  level : st.tallies.level.val = c.level Y
+
+omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
+/-- A tax the shell's assessor returns is of a year whose figures deflate. -/
+theorem realYear_of_ok {a : ShellArgs} {estate : Bool} {st : books.ledger.State}
+    {gains : Array (Array I64 3#usize) 2#usize} {level fx : U64} {tax : books.ledger.Tax}
+    (ht : shellAssessor.assess a estate st gains level fx = .ok tax) :
+    ∃ Y, realYear (shellReturn a estate st gains level fx) a.canada = some Y := by
+  change shellAssess a estate st gains level fx = .ok tax at ht
+  obtain ⟨res, hres, hgot⟩ := Journal.ok_of_spec (account_year_spec (shellReturn a estate st gains level fx) a.canada)
+  unfold shellAssess at ht
+  rw [hres] at ht
+  simp only [bind_ok] at ht
+  cases res with
+  | Err e => simp at ht
+  | Ok y =>
+    revert hgot
+    cases realYear (shellReturn a estate st gains level fx) a.canada with
+    | none => intro hgot; cases hgot
+    | some Y => intro _; exact ⟨Y, rfl⟩
+
+omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
+theorem realYear_two {r : books.ledger.Return} {ca : books.taxes.canada.Rates} {Y : AccountYear}
+    (hY : realYear r ca = some Y) : Y.owners.length = 2 ∧ Y.year = r.year.val := by
+  simp only [realYear] at hY
+  revert hY
+  cases realOwner r 0 <;> cases realOwner r 1 <;> simp
+  intro h; rw [← h]; exact ⟨rfl, rfl⟩
+
+omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
+theorem carryRead_taxRead (t : books.ledger.Tax) :
+    carryRead (t.banks, t.owing) = ((taxRead t).banks, (taxRead t).owing) := by
+  simp only [carryRead, taxRead]
+  simp (disch := simp) only [figureAt_at, getElem!_pos]
+
+omit [DecidableEq J] in
+/-- **The real pair agrees at a close.** When the shell's assessor returns a tax `tax` of a state `st`
+that stands for the household `h` in the year `Y` (`Stands`), under what the shell copies into it
+(`ShellTold`, class (b)), the forecast's law (`LawOk`) and the year fitting (`YearFit`, class (a)): under
+any law and elections, the year's tax is today's law indexed, the forecast's engine's assessment of the
+year being `tax` indexed back, and what that assessment carries out is what `tax` carries, read. -/
+theorem real_close (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2)
+    (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L)
+    (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear) (a : ShellArgs) (st : books.ledger.State)
+    (fx : U64) {est : Option (Array U64 2#usize)}
+    (told : ShellTold a st fx Y (bornArr c) (diedArr c h Y) (L.us Y) (c.canada Y) est)
+    (hfx : fx.val = c.fx) (sd : Stands c h Y st) (fit : YearFit c L h Y) (tax : books.ledger.Tax)
+    (ht : shellAssessor.assess a false st st.tallies.gains st.tallies.level fx = .ok tax) :
+    ∀ (law : Laws J P W Status Rates Y) (el : Election),
+      IndexedLaw.TodaysLawIndexed c.R.country (assessOf c L country Y law h el).tax tax st.tallies.level.val ∧
+        (assessOf c L country Y law h el).carried = carryRead (tax.banks, tax.owing) := by
+  intro law el
+  obtain ⟨Yl, hYl⟩ := realYear_of_ok ht
+  obtain ⟨Yh, hYh, al⟩ := shell_year c h Y a st st.tallies.level fx told rfl hfx rfl sd.level sd.figures sd.payouts
+    sd.rows sd.gains sd.carry (fun k hk => by
+      rw [(sd.rows.2 k 0 hk (by decide)).length_eq, (sd.rows.2 k 1 hk (by decide)).length_eq]
+      exact fit.1 k hk) hYl
+  obtain ⟨hb0, hb1, hsome, hfits⟩ := fit.2 Yh hYh
+  obtain ⟨two, hyr⟩ := realYear_two hYl
+  have hyr' : (⟨Yl.year⟩ : TaxYear) = Y := by
+    rw [hyr]; exact congrArg TaxYear.mk (by simpa [shellReturn] using told.year)
+  have hus : a.us = L.us ⟨Yl.year⟩ := by rw [told.us, hyr']
+  obtain ⟨small, yfits⟩ := hfits Yl al
+  have hfig := (alike_figures L al)
+  have hY' := hYl
+  have hy3 : ∀ us, (Yl.toInput us).year = Y := fun _ => hyr'
+  have hca : Yl.canada.at Yl.fx Yl.per = (canadaRates (Bridge.rates (c.canada Y))).at c.fx books.postings.RATE.val := by
+    have e := hYl
+    simp only [realYear] at e
+    revert e
+    cases realOwner (shellReturn a false st st.tallies.gains st.tallies.level fx) 0 <;>
+      cases realOwner (shellReturn a false st st.tallies.gains st.tallies.level fx) 1 <;> simp
+    intro e
+    rw [← e]
+    simp only [shellReturn, told.canada, hfx]
+  have T := shell_tax a false st st.tallies.gains st.tallies.level fx (by rw [hus]; exact lok.us_ok _) hYl
+    yfits two (joint := jointOf Yl) (fun _ => rfl)
+    (ust := L.ust (Yl.toInput (figures a.us)).year (Yl.toInput (figures a.us)).people)
+    (ca := L.ca (Yl.toInput (figures a.us)).year (Yl.toInput (figures a.us)).people)
+    (by rw [lok.us, hus]; rfl) (by rw [lok.ca, hca, hy3]) (lok.us_shelters _ _) (lok.ca_shelters _ _)
+    (fun p => by rw [lok.us_view]; rfl) (fun p => by rw [lok.ca_view]; rfl) (by rw [hus, hyr']; exact small)
+    (by rw [hus, ← figuresOf_eq, ← hfig.1]; exact ⟨hb0, hb1⟩) tax ht
+  rw [hus, ← figuresOf_eq, ← keptBy_eq, ← hfig.1, ← hfig.2, sd.level] at T
+  obtain ⟨hidx, htax⟩ := T
+  unfold assessOf
+  rw [hYh]
+  simp only
+  refine ⟨fun k => ?_, ?_⟩
+  · rw [sd.level, hidx]
+    simp only [hc]
+    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp (hsome k)
+    rw [hv]
+    rfl
+  · rw [htax]
+    exact (carryRead_taxRead tax).symm
+
+/-- **The real pair agrees on the open year's estimate.** When the shell's estimate `e` is what
+`estimate_open` makes of its assessment of a state that stands for the household `h` in the year `Y`
+(`ShellTold`, class (b)), under the forecast's law and the year fitting (class (a)), of a law of the year
+counting withholding toward each country's instalments as the ledger's paying does and what the
+readings make of the household's withholding what it withheld toward each country: each country's
+estimate is the household's (`Household.estimate`) under the forecast's engine. -/
+theorem real_estimate (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2)
+    (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L)
+    (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear) (a : ShellArgs) (st : books.ledger.State)
+    (fx : U64) (e : Array U64 2#usize)
+    (told : ShellTold a st fx Y (bornArr c) (diedArr c h Y) (L.us Y) (c.canada Y) (some e))
+    (hfx : fx.val = c.fx) (sd : Stands c h Y st) (fit : YearFit c L h Y)
+    (law : Laws J P W Status Rates Y) (el : Election)
+    (pays : ∀ k : Fin 2, (DuesFall.payingOf k.val).counts_withheld = (law (c.R.country k)).paying.countsWithheld)
+    (rw : ∀ k : Fin 2, Tie.withheldFigure (c.R.withheld k) Y (c.person 0) h.withheld +
+      Tie.withheldFigure (c.R.withheld k) Y (c.person 1) h.withheld = Withheld.toward h.withheld (c.R.country k) Y) :
+    ∀ k : Fin 2, (e.val[k.val]!).val = Household.estimate (assessOf c L country) Y law h el (c.R.country k) := by
+  obtain ⟨tax, t, ht, he⟩ := told.estimate e rfl
+  have TL := (real_close c L country hc lok h Y a st fx told hfx sd fit tax ht law el).1
+  obtain ⟨du, dc, hd⟩ := Figures.arr2v tax.due
+  have hs := estimate_open_spec tax st st.tallies.level du dc hd
+  rw [he, WP.spec_ok] at hs
+  have hE := Year.got_ok hs
+  cases hw : Closes.withheldV (Figures.rowsOf st.annual.withheld) with
+  | none => simp [estimateV, hw] at hE
+  | some w =>
+    obtain ⟨w0, w1⟩ := w
+    obtain ⟨f0, f1⟩ := estimate_footing hd TL hw hE
+    have fw := sd.figures.withheld
+    have hw' := hw
+    dsimp only [Closes.withheldV] at hw'
+    split at hw'
+    · have ew := Option.some.inj hw'
+      simp only [Prod.mk.injEq] at ew
+      intro k
+      unfold Household.estimate
+      rcases TieDues.fin2 k with rfl | rfl
+      · have e0 : w0 = Withheld.toward h.withheld (c.R.country 0) Y := by
+          rw [← rw 0, ← fw 0 0, ← fw 1 0]
+          simp only [Tie.figureAt]
+          exact ew.1.symm
+        have p0 : (DuesFall.payingOf 0).counts_withheld = (law (c.R.country 0)).paying.countsWithheld := pays 0
+        refine f0.trans ?_
+        rw [p0, e0]
+      · have e1 : w1 = Withheld.toward h.withheld (c.R.country 1) Y := by
+          rw [← rw 1, ← fw 0 1, ← fw 1 1]
+          simp only [Tie.figureAt]
+          exact ew.2.symm
+        have p1 : (DuesFall.payingOf 1).counts_withheld = (law (c.R.country 1)).paying.countsWithheld := pays 1
+        refine f1.trans ?_
+        rw [p1, e1]
+    · cases hw'
+
+end Pair
+
+end Merrillfront.Simulator.Ledger.RealPair
