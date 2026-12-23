@@ -210,7 +210,8 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
     (o : Outside J P (Fin N) Sec W Status Rates Item)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
     {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s h [] ow)
-    (dc : TieDues.DuesCorr R.country month h ow) (lots : LotsCorr M s h)
+    (dc : TieDues.DuesCorr R.country month h ow) (aw : TieDues.Awaiting R.country assess month h ow)
+    (lots : LotsCorr M s h)
     (clear : TieBasket.Clear identical h.register)
     (hin : MonthIn I BI AI C { s with shell := C.afterOrder s } m lv sp mk person year R plans
       assess month law before h a o u0 c0 u1 c1 f0 f1 fx pa)
@@ -226,8 +227,7 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
       month.taxYear.before = Withheld.toward h.withheld (R.country k) month.taxYear.before := fun k => by
     rw [TieDues.toward_append, toward_none _ _ _ _ (pays_withheld_year _ _ hin.pays_year) hne, Nat.add_zero]
   have capB := TieFallDue.estimate_before assess month law before h a.elections R.country ow hY1 dc
-    (fun k => (hin.paying k).2) (fun c1 cl tax level hcl => hin.indexed_jan c1 cl tax level (by rw [corr.2.2.2]; exact hcl))
-    hin.fits_jan
+    (fun k => (hin.paying k).2) aw hin.fits_jan
   obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, -, -, -, -, -, -, corr3⟩ :=
     income_phases I BI AI C { s with shell := C.afterOrder s } m lv sp person year R h (freshDues assess month law before h a o)
       corr o.pays []

@@ -114,9 +114,9 @@ theorem left_over_ending [FinEnum J] [FinEnum P] (country : Fin 2 → J) (bij : 
       (((assess M.taxYear law h el).tax (country k)).due : ℤ) -
         ((assess M.taxYear law h el).tax (country k)).refund - Withheld.toward h.withheld (country k) M.taxYear <
         2 ^ 63)
-    (indexed_before : ow.before.assessed = false → ∀ cl0 tax0 level0, ow.before.closed = some cl0 →
-      IndexedLaw.ClosedFrom cl0 tax0 level0 →
-      IndexedLaw.TodaysLawIndexed country (assess M.taxYear.before before h el).tax tax0 level0)
+    (indexed_before : ow.before.assessed = false → ∀ cl0, ow.before.closed = some cl0 →
+      ∃ tax0 level0, IndexedLaw.ClosedFrom cl0 tax0 level0 ∧
+        IndexedLaw.TodaysLawIndexed country (assess M.taxYear.before before h el).tax tax0 level0)
     (fits_before : ow.before.assessed = false → ∀ k : Fin 2,
       -2 ^ 63 ≤ (((assess M.taxYear.before before h el).tax (country k)).due : ℤ) -
         ((assess M.taxYear.before before h el).tax (country k)).refund -
@@ -136,10 +136,9 @@ theorem left_over_ending [FinEnum J] [FinEnum P] (country : Fin 2 → J) (bij : 
   have dU := d.unsettled
   have dW := d.closed_withheld
   have dL := d.closed_left
-  have dF := d.closed_from
   have dO := d.this_open
   have dC := d.closed_before
-  rw [t] at dB dT dS dU dW dL dF dO dC
+  rw [t] at dB dT dS dU dW dL dO dC
   have uT : Unassessed h M.taxYear = true :=
     (unassessed_iff country bij h M.taxYear).mpr (none_of_assessed dT dO)
   rw [ending_sum, uT]
@@ -175,8 +174,7 @@ theorem left_over_ending [FinEnum J] [FinEnum P] (country : Fin 2 → J) (bij : 
     cases ha : ow.before.assessed
     · have uB : Unassessed h M.taxYear.before = true :=
         (unassessed_iff country bij h M.taxYear.before).mpr (none_of_assessed dB ha)
-      obtain ⟨tax0, level0, hf0⟩ := dF cl0 hcl
-      have hi := indexed_before ha cl0 tax0 level0 hcl hf0
+      obtain ⟨tax0, level0, hf0, hi⟩ := indexed_before ha cl0 hcl
       have hB : ∀ k : Fin 2, termV ow.before cl0 k.val =
           bal h (country k) M.taxYear.before ((assess M.taxYear.before before h el).tax (country k)) := by
         intro k

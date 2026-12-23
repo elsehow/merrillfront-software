@@ -874,11 +874,9 @@ theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
         dues_fit := by rw [g_dues]; decide
         bill_fits := by rw [g_dues]; decide
         on_account_fit := fun k => by rw [g_dues]; simp [houseG, house, TaxDue.onAccount]
-        indexed := fun h => absurd h (by decide)
         left_fits := fun h => absurd h (by decide)
         estimate := fun _ _ _ _ k => by
           fin_cases k <;> simp [gConv, conv, Household.estimate, zeroAssess, Array.repeat]
-        indexed_jan := fun h => absurd h (by decide)
         fits_jan := fun h => absurd h (by decide)
         no_contributions := rfl
         ordered := rfl
@@ -904,7 +902,7 @@ theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
       decide
   · beta_reduce
     exact ⟨by simp only [gConv, conv]; decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
-      fun h => absurd h (by decide)⟩
+      fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
 
 /-- **The run from the gain July ties**, for any number of months. -/
 theorem g_tied (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
