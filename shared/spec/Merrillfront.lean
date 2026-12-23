@@ -111,7 +111,6 @@ public import Merrillfront.Simulator.Funding.Sales
 public import Merrillfront.Simulator.Funding.Proportional
 public import Merrillfront.Simulator.Funding.Examples
 public import Merrillfront.Simulator.Register.Spec
-public import Merrillfront.Simulator.Register.HoldingPeriod
 public import Merrillfront.Simulator.Register.Examples
 public import Merrillfront.Simulator.Death.Spec
 public import Merrillfront.Simulator.Death.Examples

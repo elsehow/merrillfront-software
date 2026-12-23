@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Simulator.Register.HoldingPeriod
+public import Merrillfront.Simulator.Register.Spec
 public import Merrillfront.Law.US
 public import Merrillfront.Law.Canada
 public import Merrillfront.Core.Cast
@@ -69,28 +69,19 @@ def opening : Books Unit Unit Acct Stock Wrapper :=
 def buy (account : Acct) (stock : Stock) (shares cost : ℕ) : Trade Unit Acct Stock :=
   .acquire account stock shares cost fun _ => cost
 
-/-- One invented position purchased on leap day and sold at a $25 loss. -/
-def leapDaySale (date : Date) (period : Option US.HoldingPeriod) :
-    Option (List US.GainCharacter × ℤ × ℤ) :=
+/-- One invented position purchased on leap day and sold at a $25 loss: the register's sale, whether
+it was held long-term, and its loss. -/
+def leapDaySale (date : Date) : Option (List (Bool × ℤ)) :=
   let acquired := Date.mk 2024 2 29
   (opening.make .empty (fun _ => rules US.y2026 acquired.taxYear) acquired (buy .taxable .x 10 100_00)).bind
     fun (b, r, _) =>
-      (b.makeWithHolding r (fun _ => rules US.y2026 date.taxYear) date (.sell .taxable 0 10 75_00 (fun _ x => x)) () () period).map
-        fun (_, gains) => (gains.map (·.character), US.CapitalRealization.net .shortTerm gains,
-          US.CapitalRealization.net .longTerm gains)
+      (b.make r (fun _ => rules US.y2026 date.taxYear) date (.sell .taxable 0 10 75_00 (fun _ x => x))).map
+        fun (_, r', _) => (r'.sold ()).map fun s => (s.long, s.gain ())
 
-example :
-    let ordinary := some (US.HoldingPeriod.purchased (Date.mk 2024 2 29))
-    leapDaySale (Date.mk 2025 2 28) ordinary = some ([.shortTerm], -25_00, 0) ∧
-    leapDaySale (Date.mk 2025 3 1) ordinary = some ([.longTerm], 0, -25_00) ∧
-    leapDaySale (Date.mk 2025 3 1) none = none ∧
-    leapDaySale (Date.mk 2025 3 1) (some (.purchased (Date.mk 2024 2 28))) = none := by decide
-
-example :
-    let inherited := (US.HoldingPeriod.purchased (Date.mk 2024 2 29)).inherit (Date.mk 2024 3 1)
-    let tacked := (US.HoldingPeriod.purchased (Date.mk 2024 1 1)).replacement (Date.mk 2024 1 27) (Date.mk 2024 2 29)
-    leapDaySale (Date.mk 2024 3 2) inherited = some ([.longTerm], 0, -25_00) ∧
-    leapDaySale (Date.mk 2025 2 4) tacked = some ([.longTerm], 0, -25_00) := by decide
+/-- Bought on leap day 2024, a sale on February 28, 2025 is short-term and one on March 1 is
+long-term (`Law.US.classifyHoldingPeriod`). -/
+example : leapDaySale (Date.mk 2025 2 28) = some [(false, -25_00)] ∧
+    leapDaySale (Date.mk 2025 3 1) = some [(true, -25_00)] := by decide
 
 /-- Run dated trades under the US's rules, then settle on `close`. Gives the
 books, the register and every operation run. -/

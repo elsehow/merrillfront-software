@@ -587,9 +587,9 @@ the allocation of matched shares come from the matching rules.
 actual purchase and adjusted start. The short- and long-term signed totals
 sum to the original realized amount. `US.CapitalRealization.taxed_record`
 proves the same equality after applying the year's shelter rules.
-`Books.makeWithHolding` attaches
-supplied holding evidence to the record of a dated sale. The register
-still applies settlement without assigning adjusted dates to replacement
+The simulator's register classifies each sale by
+`classifyHoldingPeriod` on the sold block's date (`Books.heldLong`); it
+applies settlement without assigning adjusted dates to replacement
 shares.
 
 ## Wash sales and superficial losses

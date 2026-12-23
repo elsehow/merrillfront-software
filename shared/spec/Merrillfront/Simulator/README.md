@@ -10,7 +10,6 @@ summaries are outside the spec.
 | File | What it is |
 | --- | --- |
 | `Register/Spec.lean`, `Register/Examples.lean` | Matching losses on the household's books, taxpayer by taxpayer: settling, trades and booking a dated history, with each member's record tied to what the books report and every deferral tied to its sale. Every official wash-sale example, Canada's rules on invented trades with each spouse's loss their own, and what each country taxes of each member's record. |
-| `Register/HoldingPeriod.lean` | Attach actual and adjusted US holding dates to a member's realization on a dated trade. The sum of both character nets equals the member's gain or loss on the books. |
 | `Death/Spec.lean`, `Death/Examples.lean` | What a death does to the household: each country's rule on the books, the shares and the holdings passing, never refused. Births and marriages in the examples. |
 | `Life/Spec.lean` | A life event on the household: a death on the books, then everyone's facts as the event leaves them. |
 | `Funding/Spec.lean`, `Funding/Examples.lean` | Paying a need out of a list of accounts, in order, on the books. |
