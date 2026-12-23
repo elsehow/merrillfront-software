@@ -1390,7 +1390,15 @@ fn year1_at(input: &Input, paid_ca: &Vec<Payment>) -> Year1 {
         // The inclusion left after carried losses. The sales source the gains
         // and give Canada's tax on them; here they stand in the US.
         let net_gain = sub(canada::capital(&x.income), canada::loss_deduction(&x));
-        let base = ca_base_at(abroad, paid_ca, &input.paid, xs, net_gain, Source::Us, deducted);
+        let base = ca_base_at(
+            abroad,
+            paid_ca,
+            &input.paid,
+            xs,
+            net_gain,
+            Source::Us,
+            deducted,
+        );
         // The treaty's credits on each kind arising in the US.
         let total = income_total(&base);
         let canada_on = FromUs {
