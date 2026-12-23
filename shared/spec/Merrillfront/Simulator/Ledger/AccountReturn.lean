@@ -649,7 +649,7 @@ theorem year_tax_spec (r : books.ledger.Return) (ca : books.taxes.canada.Rates) 
     {e : Input} (he : Y.toInput (figures us) = e) {g : Given (Fin e.people) ℕ}
     {ust : TaxTreatment e.year (Fin e.people) Wrapper Status US.Rates}
     {c : TaxTreatment e.year (Fin e.people) Wrapper Status Canada.Rates}
-    (hs : e.Small) (hd : e.Describes g ust c) :
+    (hs : e.Small) (hd : Y.filing ≠ [] → e.Describes g ust c) :
     ∃ y, books.ledger.account_year r ca = .ok (.Ok y) ∧ yearRead y = Y ∧
     ∃ A, taxes.account.assess (Bridge.year y) us = .ok (some A) ∧
       books.ledger.tax_of (Bridge.assessment A) r.level ⦃ res => Year.Got taxRead res
@@ -660,7 +660,7 @@ theorem year_tax_spec (r : books.ledger.Return) (ca : books.taxes.canada.Rates) 
   obtain ⟨y, rfl, hy⟩ := got_some_ok hgot
   obtain ⟨yf, rf, cok⟩ := fits y hy
   have he' : (accountYear (Bridge.year y)).toInput (figures us) = e := by rw [← he, ← hy]; rfl
-  obtain ⟨o, ho, A, rfl, hk, hf⟩ := ok_of_spec (account_assess_spec (Bridge.year y) us yf rf fok cok he' hs hd)
+  obtain ⟨o, ho, A, rfl, hk, hf⟩ := ok_of_spec (account_assess_spec (Bridge.year y) us yf rf fok cok he' hs (by rw [show accountYear (Bridge.year y) = Y from hy]; exact hd))
   refine ⟨y, hres, hy, A, ho, ?_⟩
   have two : Y.owners.length = 2 := by
     simp only [realYear] at hY

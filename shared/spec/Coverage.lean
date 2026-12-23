@@ -24,6 +24,7 @@ import Merrillfront.Law.Engine.Proof.AtRate
 import Merrillfront.Law.Engine.Proof.Account
 import Merrillfront.Law.Engine.Proof.AccountAssess
 import Merrillfront.Simulator.Ledger.AccountReturn
+import Merrillfront.Simulator.Ledger.ForecastTax
 import Merrillfront.Household.BrokerWindow
 import Merrillfront.Simulator.Ledger.Amounts
 import Merrillfront.Simulator.Ledger.Year
@@ -231,6 +232,7 @@ run_cmd do
   covers ``books.ledger.account_year ``Merrillfront.Simulator.Ledger.AccountReturn.account_year_spec
   covers ``books.ledger.account_year ``Merrillfront.Simulator.Ledger.AccountReturn.year_tax_spec
   covers ``books.ledger.tax_of ``Merrillfront.Simulator.Ledger.AccountReturn.tax_of_spec
+  covers ``books.ledger.tax_of ``Merrillfront.Simulator.Ledger.ForecastTax.todays_law_indexed
   covers ``books.ledger.estimate_open ``Merrillfront.Simulator.Ledger.AccountReturn.estimate_open_spec
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_cash
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_accounts

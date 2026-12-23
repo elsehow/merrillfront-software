@@ -1064,7 +1064,8 @@ theorem kept_nobody (y : taxes.account.Year) {n : ℕ} (a : Assessed (Fin n)) (h
   simp [this]
 
 /-- **The ledger's year, assessed in Rust, is the specification's.** For any
-reading of `AccountYear.toInput` the household's law describes, and sale rows
+reading of `AccountYear.toInput` the household's law describes if someone
+files, and sale rows
 within their bound (`RowsFit`): when nobody files, nothing; otherwise each
 country's tax on the specification's returns (the US's less what it refunds of
 the year before), what the gains, sales and carried capital losses add to the
@@ -1075,7 +1076,7 @@ theorem account_assess_spec (y : taxes.account.Year) (us : taxes.us.Figures) (yf
     {e : Input} (he : (accountYear y).toInput (figures us) = e) {g : Given (Fin e.people) ℕ}
     {ust : TaxTreatment e.year (Fin e.people) Wrapper Status US.Rates}
     {ca : TaxTreatment e.year (Fin e.people) Wrapper Status Canada.Rates}
-    (hs : e.Small) (hd : e.Describes g ust ca) :
+    (hs : e.Small) (hd : (accountYear y).filing ≠ [] → e.Describes g ust ca) :
     taxes.account.assess y us ⦃ o => ∃ A, o = some A ∧
       A.kept.val.map keptRead = (accountYear y).kept (e.assess g ust ca) ∧
       (A.us.val, A.canada.val, A.gains.val, (A.us_base.val : ℕ), (A.canada_base.val : ℕ)) =
@@ -1104,7 +1105,7 @@ theorem account_assess_spec (y : taxes.account.Year) (us : taxes.us.Figures) (yf
     have h0' : ¬(accountYear y).filing = [] := fun h => h0 (empty.mpr h)
     step with takes_spec y f yf rf below hidx as ⟨b, b_eq⟩
     simp only [b_eq, ↓reduceIte]
-    apply WP.spec_bind (account_tax_spec y f us yf fok cok below hf hidx he hs hd)
+    apply WP.spec_bind (account_tax_spec y f us yf fok cok below hf hidx he hs (hd h0'))
     rintro A ⟨a1, a2, a3, a4, a5, a6⟩
     simp only [WP.spec_ok]
     exact ⟨A, rfl, a6, by simp only [AccountYear.assessment, h0', ite_false, a1, a2, a3, a4, a5]⟩
