@@ -1,6 +1,7 @@
 module
 
 public import Merrillfront.Simulator.Ledger.TieRows
+public import Merrillfront.Simulator.Ledger.TieDeemed
 
 /-!
 # The year's gain tallies through the month
@@ -321,15 +322,20 @@ theorem deathPhase_none_tallies {M : Spec J P Sec W N L} {BI : books.ledger.Bequ
   rw [hg]
 
 /-- **The ledger's death keeps the correspondence of the gain tallies with the specification's.** From
-the state `s4` the death phase is called on and the household `g` the month gives of the events before
-it, the death told as `TieDied.DeathAt` says: the ledger's death phase and the specification's death of
-the same person leave tallies standing for the register after. -/
+the state `s4` the death phase is called on, its lots read by the household `g` the month gives of the
+events before it, the death told as `TieDied.DeathAt` says and the law's facts at the death: the ledger's
+death phase and the specification's death of the same person leave tallies standing for the register
+after, the deemed gain being the same figure on the two sides (`Tie.deemed_residual`). -/
 theorem died_gains (Rl : Reading J P Sec N) (pool : Fin 2 → ℕ)
     {s4 s5 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S} {year : TaxYear}
     {law : Laws J P W Status Rates year} {g x' : Household J P (Fin N) Sec W Status Item Carry}
     {o : Outside J P (Fin N) Sec W Status Rates Item} {da : DeathArgs} {ev : books.ledger.Death}
     {e : LifeEvent P Status} {dead : Fin 2} {ops : List (Books.Op J P (Fin N) Sec)}
     (din : TieDied.DeathAt Rl pool s4 law g o da ev e dead)
+    (rep : (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).Rep s4.lots g.books)
+    (nodeem : ∀ st sp, (law Rl.us).atDeath st sp ≠ .deemSale)
+    (counts : ∀ holding owners surv, (law Rl.canada).counts holding owners (Rl.person dead) surv = owners)
+    (countries : ∀ j, j = Rl.us ∨ j = Rl.canada)
     (hs5 : deathPhase Lots.inheritingBI s4 da = Result.ok s5)
     (hd : g.die law (o.quote e.date) (o.counted e.date) e.date (Rl.person dead) = some (x', ops))
     (c : GainsCorr Rl year s4.g.tallies.gains s4.g.tallies.rows g.register) :
@@ -366,7 +372,7 @@ theorem died_gains (Rl : Reading J P Sec N) (pool : Fin 2 → ℕ)
   obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj hd')
   rw [TieRows.deathPhase_rows hs5]
   exact GainsCorr.death dead g0.val g1.val c hcell (din.fits q0 q1 g0 g1 l1 l2 hq h0 h1)
-    (din.deemed q0 q1 g0 g1 l1 l2 x' ops hq h0 h1 hd) (Household.dieWith_sold _ _ _ _ _ _ hd)
+    (Tie.deemed_residual Rl pool din rep nodeem counts countries hq h0 h1 hd) (Household.dieWith_sold _ _ _ _ _ _ hd)
     fun p => by obtain ⟨added, h, -⟩ := each Rl.canada p; exact ⟨added, h⟩
 
 end Death
