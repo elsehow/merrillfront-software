@@ -25,6 +25,8 @@ public import Merrillfront.Law.Taxed
 public import Merrillfront.Law.Currency
 public import Merrillfront.Law.Engine.Proof.Currency
 public import Merrillfront.Law.Engine.Proof.AtRate
+public import Merrillfront.Law.Engine.AccountYear
+public import Merrillfront.Law.Engine.Proof.Account
 public import Merrillfront.Law.Facts
 public import Merrillfront.Law.Life
 public import Merrillfront.Law.Residence

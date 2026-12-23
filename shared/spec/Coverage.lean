@@ -21,6 +21,7 @@ import Merrillfront.Law.Engine.Proof.SalesAssembly
 import Merrillfront.Law.Engine.Proof.SalesAllocation
 import Merrillfront.Law.Engine.Proof.Holding
 import Merrillfront.Law.Engine.Proof.AtRate
+import Merrillfront.Law.Engine.Proof.Account
 import Merrillfront.Household.BrokerWindow
 import Merrillfront.Simulator.Ledger.Amounts
 import Merrillfront.Simulator.Ledger.Year
@@ -108,6 +109,12 @@ run_cmd do
   -- Canada's figures at the year's rate, in whole cents.
   covers ``taxes.currency.nearest ``RustTaxes.currency_nearest_spec
   covers ``taxes.currency.canada_at ``RustTaxes.canada_at_spec
+
+  -- The ledger's year, as the engine is given it, and its assessment.
+  covers ``taxes.account.filing ``RustTaxes.filing_spec
+  covers ``taxes.account.input ``RustTaxes.input_spec
+  covers ``taxes.returns.carry_none ``RustTaxes.carry_none_spec
+  covers ``taxes.returns.assess ``RustTaxes.input_assess_spec
 
   -- A valid common-unit year, and the reusable settlement of an assembled year.
   covers ``taxes.returns.assess ``RustTaxes.assess_spec
