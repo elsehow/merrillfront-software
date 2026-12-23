@@ -428,6 +428,28 @@ theorem die_runs (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc
   exact ⟨fr, fp, fw, rfl, lots f ranH⟩
 
 omit [DecidableEq Jc] in
+/-- A country's deemed sale in a death's history, with the account it is booked in: of whose shares,
+under which key, how many and at what value, the account holding some of them. -/
+theorem mem_rules_pair {h : Household Jc Pn Ac Sc Wr Status Item Carry} {law : Laws Jc Pn Wr Status Rates year}
+    {d : Death Pn} {price : Sc → ℕ} {exchange : Jc → ℕ → ℕ} {a : Books Jc Pn Ac Sc Wr}
+    {x : Books.Op Jc Pn Ac Sc × Ac} (mem : x ∈ h.rules law d price exchange a) :
+    ∃ j member key, x.1 = .deemSale j member key
+        (a.holdings.sum ((law j).reached a j (h.factsAt d.died (law j).moment) d.died (h.successorsAt d)
+          .deemSale member key fun _ => 1))
+        (exchange j (Share.cents (a.holdings.sum ((law j).reached a j (h.factsAt d.died (law j).moment)
+          d.died (h.successorsAt d) .deemSale member key price)))) ∧
+      0 < Holdings.slotsSum ((law j).reached a j (h.factsAt d.died (law j).moment) d.died (h.successorsAt d)
+        .deemSale member key (fun _ => 1) x.2) 0 (a.holdings.lots x.2) := by
+  simp only [Household.rules, TaxTreatment.atDeathOn, List.mem_flatMap, List.mem_filterMap,
+    List.mem_singleton, exists_eq_left] at mem
+  obtain ⟨j, -, member, -, key, -, mem⟩ := mem
+  simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Passing.op, Option.some.injEq,
+    exists_eq_left'] at mem
+  obtain ⟨account, hf, rfl⟩ := mem
+  have := List.find?_some hf
+  exact ⟨j, member, key, rfl, by simpa using this⟩
+
+omit [DecidableEq Jc] in
 /-- A country's deemed sale in a death's history: of whose shares, under which key, how many and at
 what value, and an account that holds some of them. -/
 theorem mem_rules {h : Household Jc Pn Ac Sc Wr Status Item Carry} {law : Laws Jc Pn Wr Status Rates year}
@@ -441,14 +463,8 @@ theorem mem_rules {h : Household Jc Pn Ac Sc Wr Status Item Carry} {law : Laws J
       0 < Holdings.slotsSum ((law j).reached a j (h.factsAt d.died (law j).moment) d.died (h.successorsAt d)
         .deemSale member key (fun _ => 1) account) 0 (a.holdings.lots account) := by
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
-  simp only [Household.rules, TaxTreatment.atDeathOn, List.mem_flatMap, List.mem_filterMap,
-    List.mem_singleton, exists_eq_left] at hx
-  obtain ⟨j, -, member, -, key, -, hx⟩ := hx
-  simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Passing.op, Option.some.injEq,
-    exists_eq_left'] at hx
-  obtain ⟨account, hf, rfl⟩ := hx
-  have := List.find?_some hf
-  exact ⟨j, member, key, account, rfl, by simpa using this⟩
+  obtain ⟨j, member, key, e, pos⟩ := mem_rules_pair hx
+  exact ⟨j, member, key, x.2, e, pos⟩
 
 omit [DecidableEq Jc] in
 /-- A country's step-up in a death's history: of whose record, under which key, the whole of it, at the
@@ -886,6 +902,157 @@ theorem rules_mem {h : Household Jc Pn Ac Sc Wr Status Item Carry} {law : Laws J
   refine ⟨j, FinEnum.mem_toList j, member, FinEnum.mem_toList member, key, hkey, ?_⟩
   simp only [hfind, Option.bind_some, Passing.op, Option.map_some]
 
+/-- **The dead owner's record under a pool's key through a death's deemed sales**, in a country that
+counts a block as its owners hold it, every block under the key that has some of the dead owner's shares
+sitting in one account `t`. Where the country deems the dead owner's share of that account sold and they
+hold shares under the key, the first passes leave every record under the key as it was and the deemed
+sales give the dead owner's the value of all of those shares at once, counted in the country's currency;
+otherwise the deemed sales leave the dead owner's record under the key as the first passes left it. -/
+theorem rules_died (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc Pn Wr Status Rates year)
+    (price : Sc → ℕ) (exchange : Jc → ℕ → ℕ) (died : Pn) (j : Jc) (t : Ac) (sec : Sc)
+    {a b : Books Jc Pn Ac Sc Wr} {ch1 ch2 : Jc → Pn → Change}
+    (ran1 : h.books.run ((h.firstPasses law (h.death died)).map (·.1)) = some (a, ch1))
+    (ran2 : a.run ((h.rules law (h.death died) price exchange a).map (·.1)) = some (b, ch2))
+    (pa : a.pools = h.books.pools) (wa : a.holdings.wrapper = h.books.holdings.wrapper)
+    (la : ∀ (acc : Ac) (s : ℕ), (a.holdings.lots acc)[s]? =
+      if h.deemedBlock law (h.death died) acc s = true then (h.books.holdings.lots acc)[s]?
+      else ((h.books.holdings.lots acc)[s]?).map
+        (Option.map (Block.pass · died (h.successorsAt (h.death died) acc))))
+    (home : ∀ acc s held, (h.books.holdings.lots acc)[s]? = some (some held) →
+      h.books.keyOf acc s held.security j = .pool sec → 0 < held.owners.weightOf died → acc = t)
+    (counts : ∀ holding owners surv, (law j).counts holding owners died surv = owners) :
+    ((((law j).shelters (h.books.holdings.wrapper t) = false ∧
+        (law j).passing (h.factsAt died (law j).moment) died (h.successorsAt (h.death died)) t = .deemSale) ∧
+        0 < (h.books.records j died).sharesAt (.pool sec)) →
+      (∀ m, (a.records j m).get (.pool sec) = (h.books.records j m).get (.pool sec)) ∧
+      basisIn ((b.records j died).get (.pool sec)) =
+        exchange j (Share.cents ((h.books.records j died).sharesAt (.pool sec) * price sec))) ∧
+    (¬(((law j).shelters (h.books.holdings.wrapper t) = false ∧
+        (law j).passing (h.factsAt died (law j).moment) died (h.successorsAt (h.death died)) t = .deemSale) ∧
+        0 < (h.books.records j died).sharesAt (.pool sec)) →
+      (b.records j died).get (.pool sec) = (a.records j died).get (.pool sec)) := by
+  have dd : (h.death died).died = died := rfl
+  generalize hk : (Key.pool sec : Key Ac Sc) = k at home ⊢
+  -- a block of the books between the passes that has some of the dead owner's shares has not passed
+  have mid : ∀ acc s blk, (a.holdings.lots acc)[s]? = some (some blk) → 0 < blk.owners.weightOf died →
+      (h.books.holdings.lots acc)[s]? = some (some blk) ∧ h.deemedBlock law (h.death died) acc s = true := by
+    intro acc s blk fnd pos
+    rw [la acc s] at fnd
+    split at fnd
+    · rename_i hdb
+      exact ⟨fnd, hdb⟩
+    · simp only [Option.map_eq_some_iff] at fnd
+      obtain ⟨o1, -, held0, -, rfl⟩ := fnd
+      rw [weight_passed held0 died _ (died_out h died acc)] at pos
+      omega
+  have keyA : ∀ acc s sc, a.keyOf acc s sc j = h.books.keyOf acc s sc j := fun acc s sc => by
+    simp [Books.keyOf, pa, wa]
+  have reachA : ∀ m w acc s blk, (law j).reached a j (h.factsAt died (law j).moment) died
+      (h.successorsAt (h.death died)) .deemSale m k w acc s blk =
+      if (law j).shelters (h.books.holdings.wrapper acc) = false ∧
+          (law j).passing (h.factsAt died (law j).moment) died (h.successorsAt (h.death died)) acc = .deemSale ∧
+          h.books.keyOf acc s blk.security j = k
+      then (if m = died then blk.owners.weightOf died else 0) * w blk.security else 0 := by
+    intro m w acc s blk
+    unfold TaxTreatment.reached
+    rw [counts, counted_own, keyA, wa]
+  obtain ⟨-, -, -, hg2⟩ := run_rebases _ a b ch2 ran2 (rules_rebase h law (h.death died) price exchange a)
+  refine ⟨fun ⟨ds, qpos⟩ => ?_, fun nds => ?_⟩
+  · -- deemed: the first passes leave the records under the key
+    have far : ∀ x ∈ slotsWhere h (fun account slot => !h.deemedBlock law (h.death died) account slot),
+        ∀ held, (h.books.holdings.lots x.1)[x.2]? = some (some held) →
+        h.books.keyOf x.1 x.2 held.security j = k → held.owners.weightOf died = 0 := by
+      rintro ⟨xa, xs⟩ hx held fnd e
+      by_contra hw
+      have pos := Nat.pos_of_ne_zero hw
+      have ht : xa = t := home xa xs held fnd e pos
+      subst ht
+      have hdb : h.deemedBlock law (h.death died) xa xs = true := by
+        unfold Household.deemedBlock
+        rw [List.any_eq_true]
+        refine ⟨j, FinEnum.mem_toList j, ?_⟩
+        simp only [fnd, decide_eq_true_eq, dd]
+        unfold TaxTreatment.reached
+        rw [counts, counted_own]
+        simp [ds.1, ds.2, pos]
+      have := (mem_slotsWhere h _ xa xs).mp hx
+      simp [hdb] at this
+    rw [Household.firstPasses, passesWhere_ops] at ran1
+    have sameA : ∀ m, (a.records j m).get k = (h.books.records j m).get k :=
+      run_passOps_same died _ (died_out h died) j k _ h.books a ch1 ran1 far
+    have qa : (a.records j died).sharesAt k = (h.books.records j died).sharesAt k :=
+      congrArg sharesIn (sameA died)
+    have nA : a.holdings.sum ((law j).reached a j (h.factsAt died (law j).moment) died
+        (h.successorsAt (h.death died)) .deemSale died k fun _ => 1) = (a.records j died).sharesAt k := by
+      rw [a.agrees]
+      unfold Holdings.sharesUnder
+      apply sum_congr_held
+      intro acc s blk fnd
+      rw [reachA, Holdings.under_eq]
+      have ek : Key.of (a.pools j) a.holdings.wrapper acc s blk.security = h.books.keyOf acc s blk.security j :=
+        keyA acc s _
+      rw [ek]
+      by_cases e : h.books.keyOf acc s blk.security j = k
+      · by_cases pos : 0 < blk.owners.weightOf died
+        · have ht := home acc s blk (mid acc s blk fnd pos).1 e pos
+          subst ht
+          simp [e, ds.1, ds.2]
+        · have : blk.owners.weightOf died = 0 := by omega
+          simp [this]
+      · simp [e]
+    have vA : a.holdings.sum ((law j).reached a j (h.factsAt died (law j).moment) died
+        (h.successorsAt (h.death died)) .deemSale died k price) = (a.records j died).sharesAt k * price sec := by
+      rw [← nA, ← sum_mul_const]
+      apply sum_congr_held
+      intro acc s blk fnd
+      rw [reachA, reachA]
+      by_cases e : h.books.keyOf acc s blk.security j = k
+      · have : blk.security = sec := keyOf_pool (e.trans hk.symm)
+        simp [this]
+      · simp [e]
+    have allD : ∀ op ∈ (h.rules law (h.death died) price exchange a).map (·.1), rebaseAt j died k op = none ∨
+        rebaseAt j died k op = some ((a.records j died).sharesAt k,
+          exchange j (Share.cents ((h.books.records j died).sharesAt k * price sec))) := by
+      intro op mem
+      obtain ⟨j', member, key, account, rfl, -⟩ := mem_rules mem
+      simp only [rebaseAt]
+      split
+      · rename_i at_
+        obtain ⟨rfl, rfl, rfl⟩ := at_
+        right
+        simp only [dd, nA, vA, qa]
+      · exact Or.inl rfl
+    have exD : ∃ op ∈ (h.rules law (h.death died) price exchange a).map (·.1), rebaseAt j died k op ≠ none := by
+      have hpos : 0 < a.holdings.sum ((law j).reached a j (h.factsAt died (law j).moment) died
+          (h.successorsAt (h.death died)) .deemSale died k fun _ => 1) := by
+        rw [nA, qa]
+        exact qpos
+      obtain ⟨acc, hacc⟩ := sum_pos_account _ _ hpos
+      exact ⟨_, rules_mem (d := h.death died) j died k (by rw [qa]; exact qpos) acc hacc, by simp [rebaseAt]⟩
+    exact ⟨sameA, (hg2 j died k).2 _ allD exD⟩
+  · -- not deemed: no deemed sale of the dead owner's record under the key
+    refine (hg2 j died k).1 fun op mem => ?_
+    obtain ⟨j', member, key, account, rfl, pos⟩ := mem_rules mem
+    simp only [rebaseAt]
+    split
+    · rename_i at_
+      obtain ⟨rfl, rfl, rfl⟩ := at_
+      exfalso
+      obtain ⟨i, blk, fnd, hp⟩ := slotsSum_pos_exists' _ 0 _ pos
+      simp only [dd, Nat.zero_add] at hp
+      rw [reachA] at hp
+      split at hp
+      · rename_i cond
+        simp only [↓reduceIte, Nat.mul_one] at hp
+        obtain ⟨f0, -⟩ := mid account i blk fnd hp
+        have ht := home account i blk f0 cond.2.2 hp
+        subst ht
+        have le := h.books.block_le account i blk f0 j' member
+        rw [cond.2.2] at le
+        exact nds ⟨⟨cond.1, cond.2.1⟩, by omega⟩
+      · omega
+    · rfl
+
 /-- **A pool's cost after a death, in a country that pools, counts a block as its owners hold it and
 never steps up**: every block that falls under the pool's key and has some of the dead owner's shares
 sitting in one account, whose share of theirs passes to one survivor, the survivor's record under the
@@ -915,8 +1082,9 @@ theorem die_pool (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc
         basisIn ((h'.books.records j heir).get (.pool sec)) = pairBasis h.books j died heir (.pool sec)) := by
   obtain ⟨a, b, c, e, ch1, ch2, ch3, ch4, ran1, ran2, ran3, ran4, after, ⟨pa, wa, -, la⟩, ⟨hb, pb⟩,
     ⟨pc, wc, -, lc⟩, -⟩ := die_trace h law price exchange date died hd
+  have rd := rules_died h law price exchange died j t sec ran1 ran2 pa wa la home counts
   have dd : (h.death died).died = died := rfl
-  generalize hk : (Key.pool sec : Key Ac Sc) = k at home ⊢
+  generalize hk : (Key.pool sec : Key Ac Sc) = k at home rd ⊢
   -- a block of the books between the passes that has some of the dead owner's shares has not passed
   have mid : ∀ acc s blk, (a.holdings.lots acc)[s]? = some (some blk) → 0 < blk.owners.weightOf died →
       (h.books.holdings.lots acc)[s]? = some (some blk) ∧ h.deemedBlock law (h.death died) acc s = true := by
@@ -940,18 +1108,6 @@ theorem die_pool (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc
     intro m w acc s blk
     unfold TaxTreatment.reached
     rw [counts, counted_own, keyA, wa]
-  have deemed_of : ((law j).shelters (h.books.holdings.wrapper t) = false ∧
-      (law j).passing (h.factsAt died (law j).moment) died (h.successorsAt (h.death died)) t = .deemSale) →
-      ∀ s blk, (h.books.holdings.lots t)[s]? = some (some blk) → h.books.keyOf t s blk.security j = k →
-      0 < blk.owners.weightOf died → h.deemedBlock law (h.death died) t s = true := by
-    intro ds s blk fnd _ pos
-    unfold Household.deemedBlock
-    rw [List.any_eq_true]
-    refine ⟨j, FinEnum.mem_toList j, ?_⟩
-    simp only [fnd, decide_eq_true_eq, dd]
-    unfold TaxTreatment.reached
-    rw [counts, counted_own]
-    simp [ds.1, ds.2, pos]
   have K0 : ∀ acc s held, (h.books.holdings.lots acc)[s]? = some (some held) →
       h.books.keyOf acc s held.security j = k → 0 < held.owners.weightOf died →
       (h.successorsAt (h.death died) acc).owners = [(heir, 1)] := fun acc s held fnd e pos => by
@@ -1029,98 +1185,13 @@ theorem die_pool (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc
       (a.records j died).sharesAt k + (a.records j heir).sharesAt k
     rw [hs2 j died, hs2 j heir]
   refine ⟨eS.trans sbS, fun ⟨ds, qpos⟩ => ?_, fun nds => ?_⟩
-  · -- deemed: the first passes leave the records under the key
-    have far : ∀ x ∈ slotsWhere h (fun account slot => !h.deemedBlock law (h.death died) account slot),
-        ∀ held, (h.books.holdings.lots x.1)[x.2]? = some (some held) →
-        h.books.keyOf x.1 x.2 held.security j = k → held.owners.weightOf died = 0 := by
-      rintro ⟨xa, xs⟩ hx held fnd e
-      by_contra hw
-      have pos := Nat.pos_of_ne_zero hw
-      have ht : xa = t := home xa xs held fnd e pos
-      subst ht
-      have hdb := deemed_of ds xs held fnd e pos
-      have := (mem_slotsWhere h _ xa xs).mp hx
-      simp [hdb] at this
-    have sameA : ∀ m, (a.records j m).get k = (h.books.records j m).get k :=
-      run_passOps_same died _ (died_out h died) j k _ h.books a ch1 ran1 far
-    have qa : (a.records j died).sharesAt k = (h.books.records j died).sharesAt k :=
-      congrArg sharesIn (sameA died)
-    have nA : a.holdings.sum ((law j).reached a j (h.factsAt died (law j).moment) died
-        (h.successorsAt (h.death died)) .deemSale died k fun _ => 1) = (a.records j died).sharesAt k := by
-      rw [a.agrees]
-      unfold Holdings.sharesUnder
-      apply sum_congr_held
-      intro acc s blk fnd
-      rw [reachA, Holdings.under_eq]
-      have ek : Key.of (a.pools j) a.holdings.wrapper acc s blk.security = h.books.keyOf acc s blk.security j :=
-        keyA acc s _
-      rw [ek]
-      by_cases e : h.books.keyOf acc s blk.security j = k
-      · by_cases pos : 0 < blk.owners.weightOf died
-        · have ht := home acc s blk (mid acc s blk fnd pos).1 e pos
-          subst ht
-          simp [e, ds.1, ds.2]
-        · have : blk.owners.weightOf died = 0 := by omega
-          simp [this]
-      · simp [e]
-    have vA : a.holdings.sum ((law j).reached a j (h.factsAt died (law j).moment) died
-        (h.successorsAt (h.death died)) .deemSale died k price) = (a.records j died).sharesAt k * price sec := by
-      rw [← nA, ← sum_mul_const]
-      apply sum_congr_held
-      intro acc s blk fnd
-      rw [reachA, reachA]
-      by_cases e : h.books.keyOf acc s blk.security j = k
-      · have : blk.security = sec := keyOf_pool (e.trans hk.symm)
-        simp [this]
-      · simp [e]
-    have allD : ∀ op ∈ (h.rules law (h.death died) price exchange a).map (·.1), rebaseAt j died k op = none ∨
-        rebaseAt j died k op = some ((a.records j died).sharesAt k,
-          exchange j (Share.cents ((h.books.records j died).sharesAt k * price sec))) := by
-      intro op mem
-      obtain ⟨j', member, key, account, rfl, -⟩ := mem_rules mem
-      simp only [rebaseAt]
-      split
-      · rename_i at_
-        obtain ⟨rfl, rfl, rfl⟩ := at_
-        right
-        simp only [dd, nA, vA, qa]
-      · exact Or.inl rfl
-    have exD : ∃ op ∈ (h.rules law (h.death died) price exchange a).map (·.1), rebaseAt j died k op ≠ none := by
-      have hpos : 0 < a.holdings.sum ((law j).reached a j (h.factsAt died (law j).moment) died
-          (h.successorsAt (h.death died)) .deemSale died k fun _ => 1) := by
-        rw [nA, qa]
-        exact qpos
-      obtain ⟨acc, hacc⟩ := sum_pos_account _ _ hpos
-      exact ⟨_, rules_mem (d := h.death died) j died k (by rw [qa]; exact qpos) acc hacc, by simp [rebaseAt]⟩
+  · obtain ⟨sameA, hbD⟩ := rd.1 ⟨ds, qpos⟩
     rw [eB]
     unfold pairBasis
-    rw [(hg2 j died k).2 _ allD exD, (hg2 j heir k).1 noneH, sameA heir]
-  · -- not deemed: no deemed sale of the dead owner's record under the key
-    have noneD : ∀ op ∈ (h.rules law (h.death died) price exchange a).map (·.1), rebaseAt j died k op = none := by
-      intro op mem
-      obtain ⟨j', member, key, account, rfl, pos⟩ := mem_rules mem
-      simp only [rebaseAt]
-      split
-      · rename_i at_
-        obtain ⟨rfl, rfl, rfl⟩ := at_
-        exfalso
-        obtain ⟨i, blk, fnd, hp⟩ := slotsSum_pos_exists' _ 0 _ pos
-        simp only [dd, Nat.zero_add] at hp
-        rw [reachA] at hp
-        split at hp
-        · rename_i cond
-          simp only [↓reduceIte, Nat.mul_one] at hp
-          obtain ⟨f0, -⟩ := mid account i blk fnd hp
-          have ht := home account i blk f0 cond.2.2 hp
-          subst ht
-          have le := h.books.block_le account i blk f0 j' member
-          rw [cond.2.2] at le
-          exact nds ⟨⟨cond.1, cond.2.1⟩, by omega⟩
-        · omega
-      · rfl
-    rw [eB]
+    rw [hbD, (hg2 j heir k).1 noneH, sameA heir]
+  · rw [eB]
     unfold pairBasis
-    rw [(hg2 j died k).1 noneD, (hg2 j heir k).1 noneH]
+    rw [rd.2 nds, (hg2 j heir k).1 noneH]
     exact z1
 
 end Die
