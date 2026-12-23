@@ -249,6 +249,17 @@ theorem forall₂_mem {α β : Type} {r : α → β → Prop} :
     · obtain ⟨y, hy, h⟩ := forall₂_mem hrest hx
       exact ⟨y, List.mem_cons_of_mem _ hy, h⟩
 
+/-- A pair of lists related member for member: each member of the second is related to one of the
+first. -/
+theorem forall₂_mem_right {α β : Type} {Rel : α → β → Prop} :
+    ∀ {l₁ : List α} {l₂ : List β}, List.Forall₂ Rel l₁ l₂ → ∀ b ∈ l₂, ∃ a ∈ l₁, Rel a b
+  | _, _, .nil, _, m => absurd m List.not_mem_nil
+  | _, _, .cons r rest, b, m => by
+    rcases List.mem_cons.mp m with rfl | m
+    · exact ⟨_, List.mem_cons_self, r⟩
+    · obtain ⟨a, am, ra⟩ := forall₂_mem_right rest b m
+      exact ⟨a, List.mem_cons_of_mem _ am, ra⟩
+
 theorem instOwed_none (base : ℕ) (nxt : Bool) (c cap cred : ℕ) :
     ∀ (lx : List books.paying.Instalment) (b : ℕ), (∀ x ∈ lx, ¬ (x.day.next = nxt ∧ x.day.month.val = c)) →
       instOwed base nxt c cap cred lx b = 0
@@ -263,6 +274,23 @@ next year. -/
 theorem payingOf_days (k : ℕ) : ∀ x ∈ (payingOf k).instalments.val,
     (x.day.next = true → x.day.month.val = 1) ∧ x.day.month.val ≠ 2 := by
   unfold payingOf; split <;> simp [Array.make]
+
+theorem payingOf_late (k : ℕ) : ∀ x ∈ (payingOf k).instalments.val,
+    x.day.next = false → 3 ≤ x.day.month.val := by
+  unfold payingOf; split <;> simp [Array.make]
+
+/-- **An instalment toward a month's year falls in it only from March on**, of a paying the ledger's. So
+the open year's estimate is read only once the year before is assessed, and the carry into the open year
+is the household's (`TieCarry.carryInto`). -/
+theorem falls_late {p : Paying} {k : ℕ} (pays : PaysAs (payingOf k) p) {M : Month}
+    (hf : p.fallsIn M.taxYear M = true) : 3 ≤ TieDues.calendar M := by
+  simp only [Paying.fallsIn, List.any_eq_true, decide_eq_true_eq] at hf
+  obtain ⟨d, hd, hm⟩ := hf
+  obtain ⟨hn, hmo⟩ := (on_toMonth d.1 M.taxYear M false (by simp [Month.taxYear])).mp hm
+  obtain ⟨x, hx, hc⟩ := forall₂_mem_right pays.instalments d hd
+  have := payingOf_late k x hx (hc.2.1.trans hn)
+  rw [hc.2.2, hmo] at this
+  exact this
 
 omit [DecidableEq J] in
 theorem sum_filterMap {α : Type} (l : List α) (f : α → Option (TaxDue J)) :

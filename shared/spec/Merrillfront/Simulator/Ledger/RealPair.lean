@@ -245,16 +245,18 @@ def realReads (c : Run J P Sec N Item) (L : ForecastLaw) :
     fun a st fx Y h est => ShellTold a st fx Y (bornArr c) (diedArr c h Y) (L.us Y) (c.canada Y) est ∧ fx.val = c.fx,
     fun Y h => YearFit c L h Y ∧ TieGains.YearFits c.Rl Y h.register⟩
 
-omit [DecidableEq J] in
-/-- **The real pair agrees at every close** (`TieAny.Agrees`), the shell's assessor and the forecast's
-engine, under the forecast's law (`LawOk`, class (a)). -/
+/-- **The real pair agrees** (`TieAny.Agrees`), the shell's assessor and the forecast's engine, at every
+close and on every estimate of the open year, under the forecast's law (`LawOk`, class (a)). -/
 theorem real_agrees [FinEnum J] [FinEnum P] (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2)
     (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L) :
     TieAny.Agrees (W := W) (Status := Status) (Election := Election) (Rates := Rates) c.Rl shellAssessor c.person c.R
       (assessOf c L country) (realReads c L) := by
-  intro a st fx Y h tax fig po rows gains cc lv told fits ht law el
-  exact real_close c L country hc lok h Y a st fx told.1 told.2 ⟨fig, po, rows, gains.2.2 fits.2, cc, lv⟩ fits.1 tax
-    ht law el
+  refine ⟨fun a st fx Y h tax fig po rows gains cc lv told fits ht law el => ?_,
+    fun a st fx Y h e fig po rows gains cc lv told fits law el pays rw => ?_⟩
+  · exact real_close c L country hc lok h Y a st fx told.1 told.2 ⟨fig, po, rows, gains.2.2 fits.2, cc, lv⟩ fits.1
+      tax ht law el
+  · exact real_estimate c L country hc lok h Y a st fx e told.1 told.2 ⟨fig, po, rows, gains.2.2 fits.2, cc, lv⟩
+      fits.1 law el pays rw
 
 end Pair
 

@@ -281,6 +281,6 @@ theorem gain_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
     (gain_cash _ _ _ _ _) (gain_lots _ _ _ _) zeroPos (gain_tax _ _ now after year)
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
-      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by omega)) (fun _ _ => rfl) rfl zero_local zero_agrees n
+      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by omega)) (fun _ _ => rfl) rfl (house_withheld cash.val roth.val _) zero_local zero_agrees n
 
 end Merrillfront.Simulator.Ledger.TieExamples

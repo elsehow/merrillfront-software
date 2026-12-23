@@ -215,6 +215,7 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
     (clear : TieBasket.Clear identical h.register)
     (hin : MonthIn I BI AI C { s with shell := C.afterOrder s } m lv sp mk person year R plans
       assess month law before h a o u0 c0 u1 c1 f0 f1 fx pa)
+    (est : TieMonth.Estimated I BI AI C { s with shell := C.afterOrder s } m lv sp R assess month law h a.elections)
     (r : core.result.Result Receipt E) (s' : MState M S)
     (hs : monthly.scheduled.settlement.settle (modelBook I BI AI C) { s with shell := C.afterOrder s } m lv
       sp mk = Result.ok (r, s')) :
@@ -237,7 +238,7 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
           (Household.estimates assess month law before h a.elections) (C.estimate s2 m) ow
           s2.g.annual (C.calendar s2 m) (hin.calendar s1 s2 h1 h2) hY1 dc hin.paying
           (by rw [hw, hin.read_withheld 0, hin.read_withheld 1]) kept
-          (TieFallDue.estimate_this assess month law before h a.elections R.country _ (hin.estimate s1 s2 h1 h2))
+          (TieFallDue.estimate_this assess month law before h a.elections R.country _ (est s1 s2 h1 h2))
           capB hin.dues_fit
         exact ⟨v, o', hf, hv⟩)
       hin.bill_fits plans a.funding a.refundTo o.quote (h.plan.essentials month) a.flexible (a.day month)

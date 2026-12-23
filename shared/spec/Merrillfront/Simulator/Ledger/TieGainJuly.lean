@@ -835,7 +835,7 @@ theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
     rw [f]
     rfl
   refine ⟨⟨rfl, rfl, ?_, by rw [hfx]; decide, fun k t _ _ => ?_, ?_⟩,
-    fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+    fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · intro p hp _ j y hy
     have hz : (houseG 300_00 0).proceeds (gOut.quote gAction.date) gAction.charges gAction.sells []
         gAction.sells = [49_00] := by
@@ -875,8 +875,6 @@ theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
         bill_fits := by rw [g_dues]; decide
         on_account_fit := fun k => by rw [g_dues]; simp [houseG, house, TaxDue.onAccount]
         left_fits := fun h => absurd h (by decide)
-        estimate := fun _ _ _ _ k => by
-          fin_cases k <;> simp [gConv, conv, Household.estimate, zeroAssess, Array.repeat]
         fits_jan := fun h => absurd h (by decide)
         no_contributions := rfl
         ordered := rfl

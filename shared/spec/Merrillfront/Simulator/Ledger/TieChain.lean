@@ -126,7 +126,7 @@ theorem cdec_income (I : books.postings.Lots Lots.Inheriting) :
 theorem cdec_for (I : books.postings.Lots Lots.Inheriting) :
     (cDecCase I).For I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry decAction := by
-  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨?_, fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor chainConv { mayState with shell := () } 0#usize () () ()
       person dec.taxYear zeroReadings StepExamples.plans zeroAssess dec (StepExamples.law dec.taxYear)
       (StepExamples.law dec.taxYear.before) (house 300_00 0) decAction decOut 0#u64 0#u64 0#u64 0#u64 noFacts
@@ -145,8 +145,6 @@ theorem cdec_for (I : books.postings.Lots Lots.Inheriting) :
         bill_fits := by rw [dec_dues_sum]; decide
         on_account_fit := fun k => by fin_cases k <;> decide +kernel
         left_fits := fun h => absurd h (by decide)
-        estimate := fun _ _ _ _ k => by
-          fin_cases k <;> simp [chainConv, conv, Household.estimate, zeroAssess, Array.repeat]
         fits_jan := fun h => absurd h (by decide)
         no_sells := rfl
         no_buys := rfl
@@ -167,7 +165,7 @@ theorem cdec_for (I : books.postings.Lots Lots.Inheriting) :
       decide
   · beta_reduce
     refine ⟨by simp only [chainConv]; decide, fun _ => zero_assesses _ _, fun _ k => ?_, fun _ => ?_,
-      fun _ => rfl, fun _ => trivial, fun _ => trivial⟩
+      fun _ => rfl, fun _ _ he => (nomatch he), fun _ => trivial⟩
     · show Withheld.toward ([] ++ _) _ _ ≤ top
       simp [decAction, Household.withdraw, Household.receive, Withheld.toward]
       fin_cases k <;> decide +kernel
@@ -277,7 +275,7 @@ theorem jan_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec Unit
     (janCase I s1).For I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry janAction := by
   have len : s1.g.cash.accounts.val.length = 2 := inv.1.1.1.accounts
-  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨?_, fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor chainConv { s1 with shell := () } 1#usize () () ()
       person jan.taxYear zeroReadings StepExamples.plans zeroAssess jan (StepExamples.law jan.taxYear)
       (StepExamples.law jan.taxYear.before) h1 janAction janOut 0#u64 0#u64 0#u64 0#u64 noFacts
@@ -296,8 +294,6 @@ theorem jan_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec Unit
         bill_fits := by rw [jan_dues]; unfold h1; decide +kernel
         on_account_fit := fun k => by unfold h1; fin_cases k <;> decide +kernel
         left_fits := fun h => absurd h (by decide)
-        estimate := fun _ _ _ _ k => by
-          fin_cases k <;> simp [chainConv, conv, Household.estimate, zeroAssess, Array.repeat]
         fits_jan := fun _ k => by unfold h1; fin_cases k <;> decide +kernel
         no_sells := rfl
         no_buys := rfl
@@ -417,7 +413,7 @@ theorem cfeb_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec Uni
     (cfebCase I s1).For I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry cfebAction := by
   have len : s1.g.cash.accounts.val.length = 2 := inv.1.1.1.accounts
-  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨?_, fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor chainConv { s1 with shell := () } 2#usize () () ()
       person feb.taxYear zeroReadings StepExamples.plans zeroAssess feb (StepExamples.law feb.taxYear)
       (StepExamples.law feb.taxYear.before) h2 cfebAction cfebOut 0#u64 0#u64 0#u64 0#u64 noFacts
@@ -436,8 +432,6 @@ theorem cfeb_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec Uni
         bill_fits := by rw [cfeb_dues]; unfold h2 h1; decide +kernel
         on_account_fit := fun k => by unfold h2 h1; fin_cases k <;> decide +kernel
         left_fits := fun _ k => by unfold h2 h1; fin_cases k <;> decide +kernel
-        estimate := fun _ _ _ _ k => by
-          fin_cases k <;> simp [chainConv, conv, Household.estimate, zeroAssess, Array.repeat]
         fits_jan := fun h => absurd h (by decide)
         no_sells := rfl
         no_buys := rfl
@@ -487,7 +481,7 @@ theorem chain_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
     (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 dec (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
-      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl zero_local zero_agrees 0).1
+      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) zero_local zero_agrees 0).1
   obtain ⟨sells, hS, H⟩ := month I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans
     identical zeroAssess zeroCarry hj zero_local zero_agrees mayState (house 300_00 0) cDecArgs inv0 (cDecCase I)
   have e : sells = [] := hS

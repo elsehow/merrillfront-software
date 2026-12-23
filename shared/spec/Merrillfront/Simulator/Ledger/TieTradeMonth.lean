@@ -405,18 +405,6 @@ section Month
 
 variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
 
-omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
-/-- A pair of lists related member for member: each member of the second is related to one of the
-first. -/
-theorem forall₂_mem_right {α β : Type} {Rel : α → β → Prop} :
-    ∀ {l₁ : List α} {l₂ : List β}, List.Forall₂ Rel l₁ l₂ → ∀ b ∈ l₂, ∃ a ∈ l₁, Rel a b
-  | _, _, .nil, _, m => absurd m List.not_mem_nil
-  | _, _, .cons r rest, b, m => by
-    rcases List.mem_cons.mp m with rfl | m
-    · exact ⟨_, List.mem_cons_self, r⟩
-    · obtain ⟨a, am, ra⟩ := forall₂_mem_right rest b m
-      exact ⟨a, List.mem_cons_of_mem _ am, ra⟩
-
 /-- A withdrawal keeps the tallies and the lots. -/
 theorem withdrawPhase_keeps {s s' : MState M S} {d : DrawArgs} {r : _}
     (h : withdrawPhase s d = Result.ok (r, s')) : s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots := by
@@ -556,7 +544,7 @@ the pays':
 * `dues_fit`, `bill_fits`, `on_account_fit`: the month's fresh dues (`orderedDues`), with what was
   carried, fit `i64`, and what was demanded on account of each year fits `u64`.
 * `left_fits`: in February, as for a quiet month, of the assessment of the household before the order.
-* `estimate`, `fits_jan`: as for a quiet month, of the household before the order.
+* `fits_jan`: as for a quiet month, of the household before the order.
 * `no_contributions`, `ordered`, `no_events`: no contribution, the spending paid in turn, no life event.
 * `pays_early`, `payouts_late`: every pay is dated on or before the action's day, every payout after.
 
@@ -611,10 +599,6 @@ structure OrderedIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : bo
     (((assess month.taxYear.before before h a.elections).tax (R.country k)).due : ℤ) -
       ((assess month.taxYear.before before h a.elections).tax (R.country k)).refund -
       Withheld.toward h.withheld (R.country k) month.taxYear.before < 2 ^ 63
-  estimate : ∀ s1 s2, (modelBook I BI AI C).record_wages s3 m lv sp = Result.ok s1 →
-    (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → ∀ k : Fin 2,
-      (law (R.country k)).paying.fallsIn month.taxYear month = true →
-      ((C.estimate s2 m).val[k.val]!).val = Household.estimate assess month.taxYear law h a.elections (R.country k)
   fits_jan : month.index % 12 + 1 = 1 → ∀ k : Fin 2,
     -2 ^ 63 ≤ (((assess month.taxYear.before before h a.elections).tax (R.country k)).due : ℤ) -
       ((assess month.taxYear.before before h a.elections).tax (R.country k)).refund -
@@ -980,7 +964,8 @@ theorem ordered_month [FinEnum J] [FinEnum P]
     (hdraws : drawAll C sB oa.draws = Result.ok (core.result.Result.Ok (), s2))
     (hs3 : s3 = { s2 with shell := C.afterOrder s2 }) (dated : a.date.toMonth = month)
     (hin : OrderedIn I BI AI C s3 m lv sp mk person year R plans identical assess month law before h a o oa
-      planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa) :
+      planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa)
+    (est : TieMonth.Estimated I BI AI C s3 m lv sp R assess month law h a.elections) :
     ∃ (s2 s' : MState M S) (paid : books.ledger.Spent) (ow' : books.ledger.Owing),
       monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk =
         Result.ok (core.result.Result.Ok (C.receipt s' (C.report s2 paid)), s') ∧
@@ -1020,7 +1005,7 @@ theorem ordered_month [FinEnum J] [FinEnum P]
   have hfilter : a.withdrawals.filter (h.makes plans month a) = ws := by
     rw [hws]
     refine List.filter_eq_self.mpr fun w mem => ?_
-    obtain ⟨d, dm, x, le, hheld, rfl⟩ := forall₂_mem_right f2 w mem
+    obtain ⟨d, dm, x, le, hheld, rfl⟩ := TieFallDue.forall₂_mem_right f2 w mem
     have made := TieDrawMonth.drawOf_made le (hin.draws_in d dm)
     have meets := hin.meets d dm x le hheld
     unfold Household.makes
@@ -1093,7 +1078,7 @@ theorem ordered_month [FinEnum J] [FinEnum P]
           (Household.estimates assess month law before h a.elections) (C.estimate s2 m)
           ow s2.g.annual (C.calendar s2 m) (hin.calendar s1 s2 h1 h2) hY1 dc hin.paying
           (by rw [hw, rw' 0, rw' 1]) kept
-          (TieFallDue.estimate_this assess month law before h a.elections R.country _ (hin.estimate s1 s2 h1 h2))
+          (TieFallDue.estimate_this assess month law before h a.elections R.country _ (est s1 s2 h1 h2))
           capB (by rw [← hdd]; exact hin.dues_fit)
         exact ⟨v, o', hf, by rw [hv, ← hdd]⟩)
       bf plans a.funding a.refundTo o.quote
@@ -1104,7 +1089,7 @@ theorem ordered_month [FinEnum J] [FinEnum P]
     (Household.estimates assess month law before h a.elections) (C.estimate t2 m)
     ow t2.g.annual (C.calendar t2 m) (hin.calendar t1 t2 h1 h2) hY1 dc hin.paying
     (by rw [hW0, rw' 0, rw' 1]) kept
-    (TieFallDue.estimate_this assess month law before h a.elections R.country _ (hin.estimate t1 t2 h1 h2))
+    (TieFallDue.estimate_this assess month law before h a.elections R.country _ (est t1 t2 h1 h2))
     capB (by rw [← hdd]; exact hin.dues_fit)
   rw [hf] at hf0
   simp only [Result.ok.injEq, Prod.mk.injEq, core.result.Result.Ok.injEq] at hf0
@@ -1159,7 +1144,7 @@ theorem ordered_month [FinEnum J] [FinEnum P]
     (fun k => by rw [hwith]; exact hwk k)
     (fun k => by
       rw [hrw, TieDues.toward_append, tk, TieMonth.toward_none _ _ _ _ (TieMonth.pays_withheld_year _ _ hin.pays_year) hne])
-    (fun k => by rw [hdem]; exact hin.on_account_fit k) (hin.estimate t1 t2 h1 h2) aw hin.fits_jan hin.left_fits
+    (fun k => by rw [hdem]; exact hin.on_account_fit k) (est t1 t2 h1 h2) aw hin.fits_jan hin.left_fits
   refine ⟨t2, t4, paid, o', hs, ⟨?_, ?_⟩, dc', fun k => by rw [hwith]; exact rw' k, ?_,
     hess.trans rep_ess.symm, hflex.trans rep_flex.symm, ?_, hext,
     (congrArg (·.closed) st1.before_rest).trans (congrArg (·.closed) st0.before_rest)⟩
@@ -1218,6 +1203,7 @@ theorem trading_month [FinEnum J] [FinEnum P]
       a.sells = sells → a.charges = charges → a.date = date →
       TradeIn I BI AI C s s3 m lv sp mk person year R plans identical assess month law before h a o oa ord
         planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa →
+      TieMonth.Estimated I BI AI C s3 m lv sp R assess month law h a.elections →
       ∃ (s2 s' : MState M S) (paid : books.ledger.Spent) (ow' : books.ledger.Owing),
         monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk =
           Result.ok (core.result.Result.Ok (C.receipt s' (C.report s2 paid)), s') ∧
@@ -1253,7 +1239,7 @@ theorem trading_month [FinEnum J] [FinEnum P]
   have ha : oa.taxable.val < s.g.cash.accounts.val.length := by rw [hN, htax]; exact M.taxable.isLt
   obtain ⟨sells, -, hnamed, rest⟩ := execute_corr hj s s1 oa.taxable oa.month oa.quote ord htax ha (le_of_eq hN)
     hx person year R h [] corr o.counted date day o.quote charges given
-  refine ⟨sells, hnamed, fun a hs hch hdate hin => ?_⟩
+  refine ⟨sells, hnamed, fun a hs hch hdate hin est => ?_⟩
   subst hdate
   obtain ⟨hb, ops, hreb, heq, clearB, cA, -, rowsB, grewB⟩ :=
     rest law identical month o.permissions plans a hs hch (hin.order_in ex s1 hx)
@@ -1264,7 +1250,7 @@ theorem trading_month [FinEnum J] [FinEnum P]
   obtain ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, fee, ext, bc⟩ := ordered_month I BI AI C
     { s1 with shell := sh } s2 s3 m lv sp mk person year R plans identical assess month law before h a o
     oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa hb ops hbasket heq clearB cA dc aw hdraws hs3
-    (hin.order_in ex s1 hx).dated hin.toOrderedIn
+    (hin.order_in ex s1 hx).dated hin.toOrderedIn est
   refine ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, ?_, ext, bc, by rw [hbasket]; exact clearB,
     fun hex => ?_, ?_⟩
   · rw [fee, hreb]
@@ -1343,7 +1329,8 @@ theorem drawing_month [FinEnum J] [FinEnum P]
     (horder : C.order s m lv target sp = some oa) (ho : oa.order = none)
     (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3))
     (hin : DrawingIn I BI AI C s3 m lv sp mk person year R plans identical assess month law before h a o oa
-      planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa) :
+      planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa)
+    (est : TieMonth.Estimated I BI AI C s3 m lv sp R assess month law h a.elections) :
     ∃ (s2 s' : MState M S) (paid : books.ledger.Spent) (ow' : books.ledger.Owing),
       monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk =
         Result.ok (core.result.Result.Ok (C.receipt s' (C.report s2 paid)), s') ∧
@@ -1366,7 +1353,7 @@ theorem drawing_month [FinEnum J] [FinEnum P]
     hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
   obtain ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, fee, ext, bc⟩ := ordered_month I BI AI C s s2 s3 m lv
     sp mk person year R plans identical assess month law before h a o oa planOf ownerOf countryOf
-    u0 c0 u1 c1 f0 f1 fx pa h [] hbasket rfl clear corr dc aw hdraws hs3 hin.dated hin.toOrderedIn
+    u0 c0 u1 c1 f0 f1 fx pa h [] hbasket rfl clear corr dc aw hdraws hs3 hin.dated hin.toOrderedIn est
   refine ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, ?_, ext, bc⟩
   rw [fee, hin.no_fee]
   split <;> rfl

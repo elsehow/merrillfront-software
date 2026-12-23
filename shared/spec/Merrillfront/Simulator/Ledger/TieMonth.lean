@@ -475,6 +475,24 @@ theorem pays_withheld_year (pays : List (Pay J P (Fin N) Item)) (Y : TaxYear)
   obtain ⟨p, hp, _, -, rfl⟩ := hw
   exact dated p hp
 
+/-- **The shell's estimate is the household's**: in a month in which an instalment of the open year falls
+under its law (`Paying.fallsIn`), the only month that reads it, the shell's estimate of each country's tax
+on the open year (made as the month began and read at the state the income records leave) is the
+household's as the month began (`Household.estimate`): the year's engine's tax on the books to date, less
+what it refunds and, toward Canada, what was withheld. `TieAny.settles` proves it from the run's pair
+agreeing (`TieAny.Agrees`). -/
+def Estimated [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
+    (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
+    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (s : MState M S) (m : Usize) (lv : Level) (sp : Spending) (R : Readings J P (Fin N) Item)
+    (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
+    (month : Month) (law : Laws J P W Status Rates month.taxYear)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (el : Election) : Prop :=
+  ∀ s1 s2, (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
+    (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → ∀ k : Fin 2,
+      (law (R.country k)).paying.fallsIn month.taxYear month = true →
+      ((C.estimate s2 m).val[k.val]!).val = Household.estimate assess month.taxYear law h el (R.country k)
+
 /-- **What a month's settlement is told on the two sides, and that they correspond**: what `Outside`, the
 action and the laws must be for the ledger's month inputs, the order, the close and the life events
 aside. The ledger's side is the shell's conversions `C` at the state `s` the settlement starts from, the
@@ -496,11 +514,6 @@ The specification's month:
 * `left_fits`: in February, each country's tax of the year before as assessed (`assess`), less its
   refund and what was withheld toward it, fits `i64` (that the assessment is the close's,
   `TieDues.Awaiting`, the month takes of the run).
-* `estimate`: in a month in which an instalment of the open year falls under its law (`Paying.fallsIn`),
-  the only month that reads it, the shell's estimate of each country's tax on the open year (made as the
-  month began and read at the state the income records leave) is the household's as the month began
-  (`Household.estimate`): the year's engine's tax on the books to date, less what it refunds and, toward
-  Canada, what was withheld.
 * `fits_jan`: in January, as `left_fits` in February, and each country's tax of the year before fits
   `i64`, so that its close's estimate is the household's (`TieFallDue.estimate_before`).
 * `no_sells`, `no_buys`, `no_transfers`, `no_fee`: the action's basket is of nothing.
@@ -555,10 +568,6 @@ structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
     (((assess month.taxYear.before before h a.elections).tax (R.country k)).due : ℤ) -
       ((assess month.taxYear.before before h a.elections).tax (R.country k)).refund -
       Withheld.toward h.withheld (R.country k) month.taxYear.before < 2 ^ 63
-  estimate : ∀ s1 s2, (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
-    (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → ∀ k : Fin 2,
-      (law (R.country k)).paying.fallsIn month.taxYear month = true →
-      ((C.estimate s2 m).val[k.val]!).val = Household.estimate assess month.taxYear law h a.elections (R.country k)
   fits_jan : month.index % 12 + 1 = 1 → ∀ k : Fin 2,
     -2 ^ 63 ≤ (((assess month.taxYear.before before h a.elections).tax (R.country k)).due : ℤ) -
       ((assess month.taxYear.before before h a.elections).tax (R.country k)).refund -
@@ -646,7 +655,8 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (clear : TieBasket.Clear identical h.register)
     (idle : C.order s m lv target sp = none)
     (hin : MonthIn I BI AI C { s with shell := C.afterOrder s } m lv sp mk person year R plans
-      assess month law before h a o u0 c0 u1 c1 f0 f1 fx pa) :
+      assess month law before h a o u0 c0 u1 c1 f0 f1 fx pa)
+    (est : Estimated I BI AI C { s with shell := C.afterOrder s } m lv sp R assess month law h a.elections) :
     ∃ (s2 s' : MState M S) (paid : books.ledger.Spent) (ow' : books.ledger.Owing),
       (modelBook I BI AI C).trade s m lv target sp =
         Result.ok (core.result.Result.Ok (), { s with shell := C.afterOrder s }) ∧
@@ -684,7 +694,7 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
           (Household.estimates assess month law before h a.elections) (C.estimate s2 m) ow
           s2.g.annual (C.calendar s2 m) (hin.calendar s1 s2 h1 h2) hY1 dc hin.paying
           (by rw [hw, hin.read_withheld 0, hin.read_withheld 1]) kept
-          (TieFallDue.estimate_this assess month law before h a.elections R.country _ (hin.estimate s1 s2 h1 h2))
+          (TieFallDue.estimate_this assess month law before h a.elections R.country _ (est s1 s2 h1 h2))
           capB hin.dues_fit
         exact ⟨v, o', hf, hv⟩)
       hin.bill_fits plans a.funding a.refundTo o.quote (h.plan.essentials month) a.flexible (a.day month)
@@ -694,7 +704,7 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (Household.estimates assess month law before h a.elections) (C.estimate s2 m) ow
     s2.g.annual (C.calendar s2 m) (hin.calendar s1 s2 h1 h2) hY1 dc hin.paying
     (by rw [hW0, hin.read_withheld 0, hin.read_withheld 1]) kept
-    (TieFallDue.estimate_this assess month law before h a.elections R.country _ (hin.estimate s1 s2 h1 h2))
+    (TieFallDue.estimate_this assess month law before h a.elections R.country _ (est s1 s2 h1 h2))
     capB hin.dues_fit
   rw [hf] at hf0
   simp only [Result.ok.injEq, Prod.mk.injEq, core.result.Result.Ok.injEq] at hf0
@@ -730,7 +740,7 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     hin.year_two (TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1) dc s0 st1 hin.paying
     (fun k => by rw [hwith]; exact hwk k)
     (fun k => by rw [hrw]; exact toward_none _ _ _ _ (pays_withheld_year _ _ hin.pays_year) hne)
-    (fun k => by rw [hdem]; exact hin.on_account_fit k) (hin.estimate s1 s2 h1 h2) aw hin.fits_jan hin.left_fits
+    (fun k => by rw [hdem]; exact hin.on_account_fit k) (est s1 s2 h1 h2) aw hin.fits_jan hin.left_fits
   refine ⟨s2, s4, paid, o', trade_skipped I BI AI C s m lv target sp idle, hs, ?_, dc',
     fun k => by rw [hwith]; exact hin.read_withheld k, ?_, hess.trans ess.symm, hflex.trans flex.symm, fee, hext,
     (congrArg (·.closed) st1.before_rest).trans (congrArg (·.closed) s0.before_rest)⟩
