@@ -118,8 +118,8 @@ says). -/
 theorem shell_tax (a : ShellArgs) (estate : Bool) (st : books.ledger.State)
     (gains : Array (Array I64 3#usize) 2#usize) (level fx : U64) (fok : figuresOk a.us) {Y : AccountYear}
     (hY : realYear (shellReturn a estate st gains level fx) a.canada = some Y)
-    (fits : ∀ y, yearRead y = Y → YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧
-      canadaRatesOk (Bridge.year y).canada)
+    (fits : ∀ y, books.ledger.account_year (shellReturn a estate st gains level fx) a.canada = .ok (.Ok y) →
+      YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧ canadaRatesOk (Bridge.year y).canada)
     (two : Y.owners.length = 2) {joint : TaxYear → Bool} (hj : Y.JointWhileBoth joint)
     {ust : TaxTreatment (Y.toInput (figures a.us)).year (Fin (Y.toInput (figures a.us)).people) Wrapper Status US.Rates}
     {ca : TaxTreatment (Y.toInput (figures a.us)).year (Fin (Y.toInput (figures a.us)).people) Wrapper Status Canada.Rates}

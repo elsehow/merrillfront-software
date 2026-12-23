@@ -107,7 +107,7 @@ assesses it, and every tax `tax_of` makes of that is, indexed back, the
 forecast's tax of `Y` (`forecastTax` of `assessed`). -/
 theorem todays_law_indexed (r : books.ledger.Return) (ca' : books.taxes.canada.Rates) (us : taxes.us.Figures)
     (fok : figuresOk us) {Y : AccountYear} (hY : realYear r ca' = some Y)
-    (fits : ∀ y, yearRead y = Y → YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧
+    (fits : ∀ y, books.ledger.account_year r ca' = .ok (.Ok y) → YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧
       canadaRatesOk (Bridge.year y).canada)
     (two : Y.owners.length = 2) {joint : TaxYear → Bool} (hj : Y.JointWhileBoth joint)
     {ust : TaxTreatment (Y.toInput (figures us)).year (Fin (Y.toInput (figures us)).people) Wrapper Status US.Rates}

@@ -133,10 +133,11 @@ theorem fits_within {F : ℤ × ℤ × ℤ × ℕ × ℕ} {K : List (ℕ × ℕ 
 
 /-! ## 2. The shell's assessor returns -/
 
-/-- **A year fits the engine**: the engine's bounds, and the input small. -/
-def EngineFits (L : ForecastLaw) (Y : AccountYear) : Prop :=
+/-- **A return's year fits the engine**: the input of the year `Y` it deflates to small, and the engine's
+bounds of the Rust year `account_year` returns for it. -/
+def EngineFits (L : ForecastLaw) (r : books.ledger.Return) (ca : books.taxes.canada.Rates) (Y : AccountYear) : Prop :=
   (Y.toInput (figures (L.us ⟨Y.year⟩))).Small ∧
-    ∀ y, yearRead y = Y → YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧ canadaRatesOk (Bridge.year y).canada
+    ∀ y, books.ledger.account_year r ca = .ok (.Ok y) → YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧ canadaRatesOk (Bridge.year y).canada
 
 section Real
 
@@ -149,7 +150,7 @@ theorem shell_fits (c : Run J P Sec N Item) (L : ForecastLaw) (lok : LawOk c L) 
     (st : books.ledger.State) (gains : Array (Array I64 3#usize) 2#usize) (level fx : U64) {Y : AccountYear}
     (hY : realYear (shellReturn a estate st gains level fx) a.canada = some Y)
     (hus : a.us = L.us ⟨a.year.val⟩) (hca : a.canada = c.canada ⟨a.year.val⟩) (hfx : fx.val = c.fx)
-    (fit : EngineFits L Y) (w : Within (figuresOf L Y) (keptBy L Y)) (hl : level.val ≤ 2048 * rate) :
+    (fit : EngineFits L (shellReturn a estate st gains level fx) a.canada Y) (w : Within (figuresOf L Y) (keptBy L Y)) (hl : level.val ≤ 2048 * rate) :
     shellAssessor.assess a estate st gains level fx ⦃ t => CloseOk.Fits t level.val ⦄ := by
   obtain ⟨two, hyr⟩ := realYear_two hY
   have hyr' : Y.year = a.year.val := hyr
@@ -261,7 +262,8 @@ bound. -/
 def EstateFits (L : ForecastLaw) (a : ShellArgs) (st : books.ledger.State) (fx : U64)
     (mk : Array I64 2#usize) : Prop :=
   ∀ gains, CloseOk.Deemed st.tallies.gains mk gains →
-    ∃ Y, realYear (shellReturn a true st gains st.tallies.level fx) a.canada = some Y ∧ EngineFits L Y ∧
+    ∃ Y, realYear (shellReturn a true st gains st.tallies.level fx) a.canada = some Y ∧
+      EngineFits L (shellReturn a true st gains st.tallies.level fx) a.canada Y ∧
       Within (figuresOf L Y) (keptBy L Y)
 
 omit [DecidableEq J] in
@@ -299,7 +301,8 @@ theorem real_assesses (c : Run J P Sec N Item) (L : ForecastLaw) (lok : LawOk c 
       rw [show Yl.year = a.year.val from (realYear_two hYl).2]; exact hyr
     have ef := (fit.2 Yh hYh).2.2.2 Yl al
     have figs := alike_figures L al
-    exact shell_fits c L lok a false _ _ _ fx hYl hus hca hfx ⟨by rw [hyl]; exact ef.1, ef.2⟩
+    exact shell_fits c L lok a false _ _ _ fx hYl hus hca hfx ⟨by rw [hyl]; exact ef.1, fun y hy =>
+        ef.2 _ y told.born told.died (by rw [← told.canada]; exact hy) (year_reads hYl hy)⟩
       (by rw [← figs.1, ← figs.2]; exact w) hl
   · intro mk hmk gains dg
     obtain ⟨Ye, hYe, ef, we⟩ := estate mk hmk gains dg

@@ -65,8 +65,11 @@ def assessOf (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2) 
 
 /-- **The household's year `Y` fits the engine and the ledger** (class (a)): each owner's sales of the
 year number no more than `usize` holds; and of its year, alike but for the order of the sales, the
-engine's bounds, the input small, each base fitting `i64` and each country's tax indexed back within
-the ledger's cents. -/
+input small, each base fitting `i64`, each country's tax indexed back within the ledger's cents, and the
+engine's bounds of the Rust year `account_year` returns for it, from a return with the run's dates and
+Canada's table. The bounds are asked of no other Rust year: one with a date that is no day reads as a year
+with that date the first of its year (`RustTaxes.date`), so asking them of every year that reads alike
+would exclude an owner born on January 1. -/
 def YearFit (c : Run J P Sec N Item) (L : ForecastLaw) (h : Household J P (Fin N) Sec W Status Item CarryN)
     (Y : TaxYear) : Prop :=
   (∀ k, k < 2 → (rowsH c h Y 0 k).length + (rowsH c h Y 1 k).length ≤ Usize.max) ∧
@@ -74,7 +77,8 @@ def YearFit (c : Run J P Sec N Item) (L : ForecastLaw) (h : Household J P (Fin N
     (figuresOf L Yh).2.2.2.1 < 2 ^ 63 ∧ (figuresOf L Yh).2.2.2.2 < 2 ^ 63 ∧
     (∀ k, (forecastTax (figuresOf L Yh) (c.level Y) k).isSome) ∧
     ∀ Y', Alike Y' Yh → (Y'.toInput (figures (L.us Y))).Small ∧
-      ∀ y, yearRead y = Y' → YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧ canadaRatesOk (Bridge.year y).canada
+      ∀ r y, r.born = bornArr c → r.died = diedArr c h Y →
+        books.ledger.account_year r (c.canada Y) = .ok (.Ok y) → yearRead y = Y' → YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧ canadaRatesOk (Bridge.year y).canada
 
 /-- **The ledger's state stands for the household in the year `Y`, for the forecast's engine**: its
 pay and income figures and payout tallies for the household's records of the year, its sale rows for
@@ -108,6 +112,15 @@ theorem realYear_of_ok {a : ShellArgs} {estate : Bool} {st : books.ledger.State}
     cases realYear (shellReturn a estate st gains level fx) a.canada with
     | none => intro hgot; cases hgot
     | some Y => intro _; exact ⟨Y, rfl⟩
+
+omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
+/-- The Rust year `account_year` returns reads as the year the return deflates to. -/
+theorem year_reads {r : books.ledger.Return} {ca : books.taxes.canada.Rates} {Y : AccountYear}
+    (hY : realYear r ca = some Y) {y : books.taxes.account.Year} (hy : books.ledger.account_year r ca = .ok (.Ok y)) :
+    yearRead y = Y := by
+  have h := account_year_spec r ca
+  rw [hy, WP.spec_ok, hY] at h
+  exact h
 
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 theorem realYear_two {r : books.ledger.Return} {ca : books.taxes.canada.Rates} {Y : AccountYear}
@@ -164,7 +177,8 @@ theorem real_close (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → F
     rw [← e]
     simp only [shellReturn, told.canada, hfx]
   have T := shell_tax a false st st.tallies.gains st.tallies.level fx (by rw [hus]; exact lok.us_ok _) hYl
-    yfits two (joint := jointOf Yl) (fun _ => rfl)
+    (fun y hy => yfits _ y told.born told.died (by rw [← told.canada]; exact hy) (year_reads hYl hy))
+    two (joint := jointOf Yl) (fun _ => rfl)
     (ust := L.ust (Yl.toInput (figures a.us)).year (Yl.toInput (figures a.us)).people)
     (ca := L.ca (Yl.toInput (figures a.us)).year (Yl.toInput (figures a.us)).people)
     (by rw [lok.us, hus]; rfl) (by rw [lok.ca, hca, hy3]) (lok.us_shelters _ _) (lok.ca_shelters _ _)
