@@ -1,6 +1,11 @@
 use super::*;
-use crate::realization::is_long_term;
+use tax::us::cap_gains::{GainCharacter, classify_holding_period};
 use test_support::ymd;
+
+/// The calendar date of a date, for the tax crate's own classifier.
+fn naive(date: Date) -> chrono::NaiveDate {
+    chrono::NaiveDate::from_ymd_opt(date.year(), date.month(), date.day()).expect("a calendar date")
+}
 
 struct Example {
     quantity: f64,
@@ -57,7 +62,8 @@ fn full_sales_reconcile_to_receipts_within_the_rounding_bound() {
             for lot in lots.iter().filter(|lot| lot.quantity > 0.) {
                 let us_gain = lot.quantity * (price - lot.us_per_unit);
                 let ca_gain = lot.quantity * (price / cad_to_usd - lot.ca_per_unit);
-                let long_term = is_long_term(lot.acquired_at, sale_date);
+                let long_term = classify_holding_period(naive(lot.acquired_at), naive(sale_date))
+                    == GainCharacter::LongTerm;
                 expected[usize::from(long_term)] += us_gain;
                 expected[2] += ca_gain;
                 short_term_lots += usize::from(!long_term);

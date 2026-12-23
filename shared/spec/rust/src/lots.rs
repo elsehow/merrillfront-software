@@ -580,6 +580,18 @@ pub trait Terms {
     fn long(&self, day: u64) -> bool;
 }
 
+/// The terms of a sale on a day counted from 1 January of year 0: a lot
+/// acquired on a day is long term by the law's holding period
+/// (`taxes::holding::long_term_days`).
+#[derive(Clone, Copy)]
+pub struct SaleDay(pub u64);
+
+impl Terms for SaleDay {
+    fn long(&self, day: u64) -> bool {
+        taxes::holding::long_term_days(day, self.0)
+    }
+}
+
 /// What a sale does after each lot sold: refresh the cached pool entry and
 /// totals, and record the lot's gains in the year's rows. It owns the state it
 /// changes; `sell_listed` moves it in from the caller and back.

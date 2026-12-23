@@ -42,6 +42,8 @@ fn the_proof_is_about_these_books() {
             "src/lots.rs",
             "src/paying.rs",
             "src/withholding.rs",
+            "../taxes/src/lib.rs",
+            "../taxes/src/holding.rs",
             "../Merrillfront/Core/Extracted/Books.lean"
         ]
     );

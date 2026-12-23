@@ -144,6 +144,9 @@ dependencies = [
 [[package]]
 name = "books"
 version = "0.1.0"
+dependencies = [
+ "taxes",
+]
 
 [[package]]
 name = "borsh"

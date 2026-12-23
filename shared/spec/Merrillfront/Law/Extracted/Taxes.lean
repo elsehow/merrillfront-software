@@ -1192,8 +1192,95 @@ def holding.long_term (start : Date) (sold : Date) : Result Bool := do
   let d ← holding.holding_anniversary start
   holding.before d sold
 
+/-- [taxes::holding::year_start]:
+    Source: 'src/holding.rs', lines 75:0-78:1 -/
+def holding.year_start (year : Std.U64) : Result Std.U128 := do
+  let year1 ← lift (UScalar.cast .U128 year)
+  let i ← 365#u128 * year1
+  let i1 ← year1 + 3#u128
+  let i2 ← i1 / 4#u128
+  let i3 ← i + i2
+  let i4 ← year1 + 99#u128
+  let i5 ← i4 / 100#u128
+  let i6 ← i3 - i5
+  let i7 ← year1 + 399#u128
+  let i8 ← i7 / 400#u128
+  i6 + i8
+
+/-- [taxes::holding::date_of_day]:
+    Source: 'src/holding.rs', lines 83:0-117:1
+    Visibility: public -/
+def holding.date_of_day (day : Std.U64) : Result Date := do
+  let i ← lift (UScalar.cast .U128 day)
+  let i1 ← i * 400#u128
+  let i2 ← i1 / 146097#u128
+  let guess ← lift (UScalar.cast .U64 i2)
+  let i3 ← guess + 1#u64
+  let i4 ← holding.year_start i3
+  let i5 ← lift (UScalar.cast .U128 day)
+  let year ←
+    if i4 <= i5
+    then ok i3
+    else
+      do
+      let i6 ← lift (UScalar.cast .U128 day)
+      let i7 ← holding.year_start guess
+      if i6 < i7
+      then guess - 1#u64
+      else ok guess
+  let year_u ← lift (UScalar.cast .U128 year)
+  let i6 ← lift (UScalar.cast .U128 day)
+  let i7 ← holding.year_start year
+  let rest ← i6 - i7
+  let b ← holding.is_leap year_u
+  let leap ← if b
+               then ok 1#u128
+               else ok 0#u128
+  if rest < 31#u128
+  then
+    let i8 ← rest + 1#u128
+    ok { year := year_u, month := 1#u128, day := i8 }
+  else
+    let i8 ← 59#u128 + leap
+    if rest < i8
+    then
+      let i9 ← rest - 30#u128
+      ok { year := year_u, month := 2#u128, day := i9 }
+    else
+      let i9 ← rest - 59#u128
+      let from_march ← i9 - leap
+      let i10 ← 5#u128 * from_march
+      let i11 ← i10 + 2#u128
+      let months ← i11 / 153#u128
+      let i12 ← months + 3#u128
+      let i13 ← 153#u128 * months
+      let i14 ← i13 + 2#u128
+      let i15 ← i14 / 5#u128
+      let i16 ← from_march - i15
+      let i17 ← i16 + 1#u128
+      ok { year := year_u, month := i12, day := i17 }
+
+/-- [taxes::holding::long_term_days]:
+    Source: 'src/holding.rs', lines 62:0-72:1
+    Visibility: public -/
+def holding.long_term_days
+  (start : Std.U64) (sold : Std.U64) : Result Bool := do
+  if sold <= start
+  then ok false
+  else
+    let i ← sold - start
+    if i < 366#u64
+    then ok false
+    else
+      if i > 366#u64
+      then ok true
+      else
+        let d ← holding.date_of_day start
+        let d1 ← holding.date_of_day sold
+        holding.long_term d d1
+
 /-- [taxes::holding::previous]:
-    Source: 'src/holding.rs', lines 60:0-82:1 -/
+    Source: 'src/holding.rs', lines 120:0-142:1 -/
 def holding.previous (d : Date) : Result Date := do
   if d.day > 1#u128
   then let i ← d.day - 1#u128
@@ -1212,7 +1299,7 @@ def holding.previous (d : Date) : Result Date := do
       else ok d
 
 /-- [taxes::holding::inherited_holding_start]:
-    Source: 'src/holding.rs', lines 88:0-102:1
+    Source: 'src/holding.rs', lines 148:0-162:1
     Visibility: public -/
 def holding.inherited_holding_start (death : Date) : Result (Option Date) := do
   if death.year = 0#u128

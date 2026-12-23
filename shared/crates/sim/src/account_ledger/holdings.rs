@@ -6,9 +6,9 @@
 use super::{Date, Shares};
 use crate::{
     portfolio_state::proved::{SHARE_UNITS, US, day, to_cents, to_units},
-    realization::{Inheritance, date_of, is_long_term},
+    realization::Inheritance,
 };
-use books::lots::{self, Index, Inherit, Intake, Pick, PoolBook, SaleBook, Terms, shard};
+use books::lots::{self, Index, Inherit, Intake, Pick, PoolBook, SaleBook, SaleDay, shard};
 #[cfg(test)]
 use books::lots::{Scheduling, Ticket};
 use books::postings::cost_of_a_share;
@@ -16,16 +16,6 @@ use books::year::{Gains, Rows};
 use books::{Books, Key};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
-
-/// The sale's date, which says whether a lot acquired on a day is long term.
-#[derive(Clone, Copy)]
-struct SaleDate(Date);
-
-impl Terms for SaleDate {
-    fn long(&self, day: u64) -> bool {
-        is_long_term(date_of(day), self.0)
-    }
-}
 
 /// A view of gains in dollars: a planning mark, never a posting.
 pub(super) type Marks = [[f64; 3]; 2];
@@ -376,7 +366,7 @@ impl Holdings {
             picks,
             quote,
             fx,
-            SaleDate(date),
+            SaleDay(day(date)),
             gains,
             rows,
             &mut losses,
@@ -412,7 +402,7 @@ impl Holdings {
             picks,
             quote,
             fx,
-            SaleDate(date),
+            SaleDay(day(date)),
             &mut gains,
             &mut rows,
             &mut vec![],

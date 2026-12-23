@@ -1,7 +1,8 @@
 #!/bin/sh
 # Regenerate the translations the proofs are about:
 # ../Merrillfront/Core/Extracted/Books.lean from src (the books, orders, rounding, the
-# ledger's integer postings, the tax year's figures and when its tax is paid), and
+# ledger's integer postings, the tax year's figures and when its tax is paid, with the
+# holding period of ../taxes/src/holding.rs that a sale's terms read), and
 # ../Merrillfront/Law/Extracted/Taxes.lean from ../taxes/src (the tax engine,
 # from its assessment entry point).
 #
@@ -82,12 +83,16 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from '{books::lots::Inherit for _}::retitle_to' \
     --start-from '{books::lots::Proceeds for _}::cents' \
     --start-from books::lots::Effects::observe \
+    --start-from '{books::lots::Terms for _}::long' \
+    --include taxes::holding --include taxes::min --include taxes::Date \
     --dest-file=target/books.llbc
 "$tools/aeneas" -backend lean -abort-on-error target/books.llbc -dest ../Merrillfront/Core/Extracted
 sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
+# The holding period's source is outside this crate: name it from here, not by its full path.
+sed -i "s|'$(cd .. && pwd)/|'../|" ../Merrillfront/Core/Extracted/Books.lean
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
-  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/paying.rs src/withholding.rs ../Merrillfront/Core/Extracted/Books.lean; do
+  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/paying.rs src/withholding.rs ../taxes/src/lib.rs ../taxes/src/holding.rs ../Merrillfront/Core/Extracted/Books.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml

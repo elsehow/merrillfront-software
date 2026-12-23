@@ -20,6 +20,204 @@ set_option maxRecDepth 2048
 
 namespace books
 
+/-- [taxes::holding::is_leap]:
+    Source: '../taxes/src/holding.rs', lines 13:0-13:34
+    Name pattern: [taxes::holding::is_leap]
+    Visibility: public -/
+@[rust_fun "taxes::holding::is_leap"]
+def taxes.holding.is_leap (year : Std.U128) : Result Bool := do
+  let i ← year % 4#u128
+  if i = 0#u128
+  then
+    let i1 ← year % 100#u128
+    if i1 != 0#u128
+    then ok true
+    else let i2 ← year % 400#u128
+         ok (i2 = 0#u128)
+  else ok false
+
+/-- [taxes::holding::days_in]:
+    Source: '../taxes/src/holding.rs', lines 19:0-19:47
+    Name pattern: [taxes::holding::days_in]
+    Visibility: public -/
+@[rust_fun "taxes::holding::days_in"]
+def taxes.holding.days_in
+  (year : Std.U128) (month : Std.U128) : Result Std.U128 := do
+  if month = 2#u128
+  then
+    let b ← taxes.holding.is_leap year
+    if b
+    then ok 29#u128
+    else ok 28#u128
+  else
+    if month = 4#u128
+    then ok 30#u128
+    else
+      if month = 6#u128
+      then ok 30#u128
+      else
+        if month = 9#u128
+        then ok 30#u128
+        else if month = 11#u128
+             then ok 30#u128
+             else ok 31#u128
+
+/-- [taxes::Date]
+    Source: '../taxes/src/lib.rs', lines 217:0-217:15
+    Name pattern: [taxes::Date]
+    Visibility: public -/
+@[rust_type "taxes::Date"]
+structure taxes.Date where
+  year : Std.U128
+  month : Std.U128
+  day : Std.U128
+
+/-- [taxes::holding::before]:
+    Source: '../taxes/src/holding.rs', lines 34:0-34:41
+    Name pattern: [taxes::holding::before]
+    Visibility: public -/
+@[rust_fun "taxes::holding::before"]
+def taxes.holding.before (a : taxes.Date) (b : taxes.Date) : Result Bool := do
+  if a.year < b.year
+  then ok true
+  else
+    if a.year = b.year
+    then
+      if a.month < b.month
+      then ok true
+      else if a.month = b.month
+           then ok (a.day < b.day)
+           else ok false
+    else ok false
+
+/-- [taxes::min]:
+    Source: '../taxes/src/lib.rs', lines 78:0-78:36
+    Name pattern: [taxes::min]
+    Visibility: public -/
+@[rust_fun "taxes::min"]
+def taxes.min (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
+  if a <= b
+  then ok a
+  else ok b
+
+/-- [taxes::holding::holding_anniversary]:
+    Source: '../taxes/src/holding.rs', lines 41:0-41:48
+    Name pattern: [taxes::holding::holding_anniversary]
+    Visibility: public -/
+@[rust_fun "taxes::holding::holding_anniversary"]
+def taxes.holding.holding_anniversary
+  (start : taxes.Date) : Result taxes.Date := do
+  if start.year = core.num.U128.MAX
+  then ok start
+  else
+    let year ← start.year + 1#u128
+    let i ← taxes.holding.days_in year start.month
+    let i1 ← taxes.min start.day i
+    ok { start with year, day := i1 }
+
+/-- [taxes::holding::long_term]:
+    Source: '../taxes/src/holding.rs', lines 55:0-55:51
+    Name pattern: [taxes::holding::long_term]
+    Visibility: public -/
+@[rust_fun "taxes::holding::long_term"]
+def taxes.holding.long_term
+  (start : taxes.Date) (sold : taxes.Date) : Result Bool := do
+  let d ← taxes.holding.holding_anniversary start
+  taxes.holding.before d sold
+
+/-- [taxes::holding::year_start]:
+    Source: '../taxes/src/holding.rs', lines 75:0-75:32
+    Name pattern: [taxes::holding::year_start] -/
+@[rust_fun "taxes::holding::year_start"]
+def taxes.holding.year_start (year : Std.U64) : Result Std.U128 := do
+  let year1 ← lift (UScalar.cast .U128 year)
+  let i ← 365#u128 * year1
+  let i1 ← year1 + 3#u128
+  let i2 ← i1 / 4#u128
+  let i3 ← i + i2
+  let i4 ← year1 + 99#u128
+  let i5 ← i4 / 100#u128
+  let i6 ← i3 - i5
+  let i7 ← year1 + 399#u128
+  let i8 ← i7 / 400#u128
+  i6 + i8
+
+/-- [taxes::holding::date_of_day]:
+    Source: '../taxes/src/holding.rs', lines 83:0-83:36
+    Name pattern: [taxes::holding::date_of_day]
+    Visibility: public -/
+@[rust_fun "taxes::holding::date_of_day"]
+def taxes.holding.date_of_day (day : Std.U64) : Result taxes.Date := do
+  let i ← lift (UScalar.cast .U128 day)
+  let i1 ← i * 400#u128
+  let i2 ← i1 / 146097#u128
+  let guess ← lift (UScalar.cast .U64 i2)
+  let i3 ← guess + 1#u64
+  let i4 ← taxes.holding.year_start i3
+  let i5 ← lift (UScalar.cast .U128 day)
+  let year ←
+    if i4 <= i5
+    then ok i3
+    else
+      do
+      let i6 ← lift (UScalar.cast .U128 day)
+      let i7 ← taxes.holding.year_start guess
+      if i6 < i7
+      then guess - 1#u64
+      else ok guess
+  let year_u ← lift (UScalar.cast .U128 year)
+  let i6 ← lift (UScalar.cast .U128 day)
+  let i7 ← taxes.holding.year_start year
+  let rest ← i6 - i7
+  let b ← taxes.holding.is_leap year_u
+  let leap ← if b
+               then ok 1#u128
+               else ok 0#u128
+  if rest < 31#u128
+  then
+    let i8 ← rest + 1#u128
+    ok { year := year_u, month := 1#u128, day := i8 }
+  else
+    let i8 ← 59#u128 + leap
+    if rest < i8
+    then
+      let i9 ← rest - 30#u128
+      ok { year := year_u, month := 2#u128, day := i9 }
+    else
+      let i9 ← rest - 59#u128
+      let from_march ← i9 - leap
+      let i10 ← 5#u128 * from_march
+      let i11 ← i10 + 2#u128
+      let months ← i11 / 153#u128
+      let i12 ← months + 3#u128
+      let i13 ← 153#u128 * months
+      let i14 ← i13 + 2#u128
+      let i15 ← i14 / 5#u128
+      let i16 ← from_march - i15
+      let i17 ← i16 + 1#u128
+      ok { year := year_u, month := i12, day := i17 }
+
+/-- [taxes::holding::long_term_days]:
+    Source: '../taxes/src/holding.rs', lines 62:0-62:52
+    Name pattern: [taxes::holding::long_term_days]
+    Visibility: public -/
+@[rust_fun "taxes::holding::long_term_days"]
+def taxes.holding.long_term_days
+  (start : Std.U64) (sold : Std.U64) : Result Bool := do
+  if sold <= start
+  then ok false
+  else
+    let i ← sold - start
+    if i < 366#u64
+    then ok false
+    else
+      if i > 366#u64
+      then ok true
+      else
+        let d ← taxes.holding.date_of_day start
+        let d1 ← taxes.holding.date_of_day sold
+        taxes.holding.long_term d d1
+
 /-- [books::basket::Sold]
     Source: 'src/basket.rs', lines 18:0-21:1
     Visibility: public -/
@@ -4129,7 +4327,7 @@ def ledger.record_income
     ok (r1, annual1)
 
 /-- [books::lots::Pick]
-    Source: 'src/lots.rs', lines 664:0-671:1
+    Source: 'src/lots.rs', lines 676:0-683:1
     Visibility: public -/
 structure lots.Pick where
   place : Std.Usize
@@ -7438,8 +7636,21 @@ def lots.owned (index : lots.Index) : Result (Array Std.U64 2#usize) := do
 structure lots.Terms (Self : Type _) where
   long : Self → Std.U64 → Result Bool
 
+/-- [books::lots::SaleDay]
+    Source: 'src/lots.rs', lines 587:0-587:28
+    Visibility: public -/
+@[reducible]
+def lots.SaleDay := Std.U64
+
+/-- [books::lots::{impl books::lots::Terms for books::lots::SaleDay}::long]:
+    Source: 'src/lots.rs', lines 590:4-592:5
+    Visibility: public -/
+def lots.SaleDay.Insts.BooksLotsTerms.long
+  (self : lots.SaleDay) (day : Std.U64) : Result Bool := do
+  taxes.holding.long_term_days day self
+
 /-- [books::lots::Effects]
-    Source: 'src/lots.rs', lines 586:0-593:1 -/
+    Source: 'src/lots.rs', lines 598:0-605:1 -/
 structure lots.Effects (T : Type _) where
   pools : alloc.vec.Vec (Array (Std.U64 × Std.U64) 2#usize)
   totals : Array (Std.U64 × Std.U64) 2#usize
@@ -7458,7 +7669,7 @@ def year.gain_of (proceeds : Std.U64) (cost : Std.U64) : Result Std.I64 := do
   year.clamp i2
 
 /-- [books::lots::losses_of]: loop body 0:
-    Source: 'src/lots.rs', lines 603:4-617:5
+    Source: 'src/lots.rs', lines 615:4-629:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.losses_of_loop.body
@@ -7499,7 +7710,7 @@ def lots.losses_of_loop.body
   else ok (done lost)
 
 /-- [books::lots::losses_of]: loop 0:
-    Source: 'src/lots.rs', lines 603:4-617:5
+    Source: 'src/lots.rs', lines 615:4-629:5
     Visibility: public -/
 @[rust_loop]
 def lots.losses_of_loop
@@ -7511,7 +7722,7 @@ def lots.losses_of_loop
     (lost, k)
 
 /-- [books::lots::losses_of]:
-    Source: 'src/lots.rs', lines 600:0-619:1
+    Source: 'src/lots.rs', lines 612:0-631:1
     Visibility: public -/
 def lots.losses_of
   (sold : Sale) (fx : Std.U64) : Result (Array Bool 2#usize) := do
@@ -7609,7 +7820,7 @@ def year.record
     else ok (gains, rows)
 
 /-- [books::lots::{books::lots::Effects<T>}::observe]: loop body 0:
-    Source: 'src/lots.rs', lines 637:8-648:9 -/
+    Source: 'src/lots.rs', lines 649:8-660:9 -/
 @[rust_loop_body]
 def lots.Effects.observe_loop.body
   (i : Std.U64) (sold : Sale) (term : Std.Usize)
@@ -7648,7 +7859,7 @@ def lots.Effects.observe_loop.body
   else ok (done (a, a1))
 
 /-- [books::lots::{books::lots::Effects<T>}::observe]: loop 0:
-    Source: 'src/lots.rs', lines 637:8-648:9 -/
+    Source: 'src/lots.rs', lines 649:8-660:9 -/
 @[rust_loop]
 def lots.Effects.observe_loop
   (i : Std.U64) (a : Array (Array Std.I64 3#usize) 2#usize)
@@ -7662,7 +7873,7 @@ def lots.Effects.observe_loop
     (a, a1, k)
 
 /-- [books::lots::{books::lots::Effects<T>}::observe]:
-    Source: 'src/lots.rs', lines 623:4-649:5 -/
+    Source: 'src/lots.rs', lines 635:4-661:5 -/
 def lots.Effects.observe
   {T : Type _} {S : Type _} {Clause1_Receipt : Type _} (TermsInst : lots.Terms
   T) (SaleBookInst : lots.SaleBook S Clause1_Receipt) (PoolBookInst :
@@ -7687,7 +7898,7 @@ def lots.Effects.observe
   ok { self with pools := v, totals := a2, gains := a3, rows := a4 }
 
 /-- [books::lots::note_loss]:
-    Source: 'src/lots.rs', lines 655:0-659:1 -/
+    Source: 'src/lots.rs', lines 667:0-671:1 -/
 def lots.note_loss
   (lost : Array Bool 2#usize) (pool : Std.Usize)
   (losses : alloc.vec.Vec Std.Usize) :
@@ -7711,7 +7922,7 @@ def lots.note_loss
     else ok losses
 
 /-- [books::lots::sell_listed]: loop body 0:
-    Source: 'src/lots.rs', lines 716:4-753:5
+    Source: 'src/lots.rs', lines 728:4-765:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.sell_listed_loop.body
@@ -7803,7 +8014,7 @@ def lots.sell_listed_loop.body
   else ok (done (records, losses, flags, effects, kept, paid, met, next))
 
 /-- [books::lots::sell_listed]: loop 0:
-    Source: 'src/lots.rs', lines 716:4-753:5
+    Source: 'src/lots.rs', lines 728:4-765:5
     Visibility: public -/
 @[rust_loop]
 def lots.sell_listed_loop
@@ -7828,7 +8039,7 @@ def lots.sell_listed_loop
     (records, losses, flags, effects, kept, sold, paid, met, next, i)
 
 /-- [books::lots::sell_listed]:
-    Source: 'src/lots.rs', lines 689:0-764:1
+    Source: 'src/lots.rs', lines 701:0-776:1
     Visibility: public -/
 def lots.sell_listed
   {S : Type _} {T : Type _} (SaleBookSSaleInst : lots.SaleBook S Sale)
@@ -7896,14 +8107,14 @@ def lots.sell_listed
       }, records1, effects.gains, effects.rows, losses1, flags1)
 
 /-- [books::lots::Step]
-    Source: 'src/lots.rs', lines 769:0-772:1
+    Source: 'src/lots.rs', lines 781:0-784:1
     Visibility: public -/
 structure lots.Step where
   share : Std.U64
   start_day : Std.U64
 
 /-- [books::lots::sort_lots]: loop body 1:
-    Source: 'src/lots.rs', lines 781:8-784:9 -/
+    Source: 'src/lots.rs', lines 793:8-796:9 -/
 @[rust_loop_body]
 def lots.sort_lots_loop0_loop0.body
   (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (j : Std.Usize) :
@@ -7932,7 +8143,7 @@ def lots.sort_lots_loop0_loop0.body
   else ok (done list)
 
 /-- [books::lots::sort_lots]: loop 1:
-    Source: 'src/lots.rs', lines 781:8-784:9 -/
+    Source: 'src/lots.rs', lines 793:8-796:9 -/
 @[rust_loop]
 def lots.sort_lots_loop0_loop0
   (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (j : Std.Usize) :
@@ -7943,7 +8154,7 @@ def lots.sort_lots_loop0_loop0
     (list, j)
 
 /-- [books::lots::sort_lots]: loop body 0:
-    Source: 'src/lots.rs', lines 779:4-786:5 -/
+    Source: 'src/lots.rs', lines 791:4-798:5 -/
 @[rust_loop_body]
 def lots.sort_lots_loop0.body
   (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (i : Std.Usize) :
@@ -7959,7 +8170,7 @@ def lots.sort_lots_loop0.body
   else ok (done list)
 
 /-- [books::lots::sort_lots]: loop 0:
-    Source: 'src/lots.rs', lines 779:4-786:5 -/
+    Source: 'src/lots.rs', lines 791:4-798:5 -/
 @[rust_loop]
 def lots.sort_lots_loop0
   (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (i : Std.Usize) :
@@ -7970,7 +8181,7 @@ def lots.sort_lots_loop0
     (list, i)
 
 /-- [books::lots::sort_lots]:
-    Source: 'src/lots.rs', lines 777:0-787:1 -/
+    Source: 'src/lots.rs', lines 789:0-799:1 -/
 @[reducible]
 def lots.sort_lots
   (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) :
@@ -8023,7 +8234,7 @@ def year.step_up
                      ok (some i2)
 
 /-- [books::lots::pass]: loop body 0:
-    Source: 'src/lots.rs', lines 810:8-821:9
+    Source: 'src/lots.rs', lines 822:8-833:9
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop0.body
@@ -8069,7 +8280,7 @@ def lots.pass_loop0.body
       index.received, records, gain))
 
 /-- [books::lots::pass]: loop 0:
-    Source: 'src/lots.rs', lines 810:8-821:9
+    Source: 'src/lots.rs', lines 822:8-833:9
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop0
@@ -8086,7 +8297,7 @@ def lots.pass_loop0
     (records, gain, pool)
 
 /-- [books::lots::pass]: loop body 1:
-    Source: 'src/lots.rs', lines 824:4-857:5
+    Source: 'src/lots.rs', lines 836:4-869:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop1.body
@@ -8169,7 +8380,7 @@ def lots.pass_loop1.body
   else ok (done (v, records))
 
 /-- [books::lots::pass]: loop 1:
-    Source: 'src/lots.rs', lines 824:4-857:5
+    Source: 'src/lots.rs', lines 836:4-869:5
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop1
@@ -8185,7 +8396,7 @@ def lots.pass_loop1
     (v, records, i)
 
 /-- [books::lots::pass]: loop body 2:
-    Source: 'src/lots.rs', lines 862:4-865:5
+    Source: 'src/lots.rs', lines 874:4-877:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop2.body
@@ -8206,7 +8417,7 @@ def lots.pass_loop2.body
       index.received))
 
 /-- [books::lots::pass]: loop 2:
-    Source: 'src/lots.rs', lines 862:4-865:5
+    Source: 'src/lots.rs', lines 874:4-877:5
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop2
@@ -8222,7 +8433,7 @@ def lots.pass_loop2
     (index, pool)
 
 /-- [books::lots::pass]: loop body 3:
-    Source: 'src/lots.rs', lines 824:4-857:5
+    Source: 'src/lots.rs', lines 836:4-869:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop3.body
@@ -8307,7 +8518,7 @@ def lots.pass_loop3.body
       index.received, records))
 
 /-- [books::lots::pass]: loop 3:
-    Source: 'src/lots.rs', lines 824:4-857:5
+    Source: 'src/lots.rs', lines 836:4-869:5
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop3
@@ -8325,7 +8536,7 @@ def lots.pass_loop3
     (index, records, i)
 
 /-- [books::lots::pass]: loop body 4:
-    Source: 'src/lots.rs', lines 862:4-865:5
+    Source: 'src/lots.rs', lines 874:4-877:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop4.body
@@ -8346,7 +8557,7 @@ def lots.pass_loop4.body
       index.received))
 
 /-- [books::lots::pass]: loop 4:
-    Source: 'src/lots.rs', lines 862:4-865:5
+    Source: 'src/lots.rs', lines 874:4-877:5
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop4
@@ -8362,7 +8573,7 @@ def lots.pass_loop4
     (index, pool)
 
 /-- [books::lots::pass]:
-    Source: 'src/lots.rs', lines 796:0-867:1
+    Source: 'src/lots.rs', lines 808:0-879:1
     Visibility: public -/
 def lots.pass
   {S : Type _} (InheritInst : lots.Inherit S) (PoolBookInst : lots.PoolBook S)

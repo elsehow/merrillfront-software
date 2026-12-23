@@ -56,6 +56,66 @@ pub fn long_term(start: &Date, sold: &Date) -> bool {
     before(&holding_anniversary(start), sold)
 }
 
+/// Whether a sale on the day `sold` is long-term for a holding that started
+/// on the day `start`, each counted from 1 January of year 0 (`long_term` of
+/// their dates, `date_of_day`).
+pub fn long_term_days(start: u64, sold: u64) -> bool {
+    // The anniversary is 365 or 366 days after the start, so only a sale 366
+    // days after it needs the calendar.
+    if sold <= start || sold - start < 366 {
+        return false;
+    }
+    if sold - start > 366 {
+        return true;
+    }
+    long_term(&date_of_day(start), &date_of_day(sold))
+}
+
+/// The days from 1 January of year 0 to 1 January of `year` (`yearStart`).
+fn year_start(year: u64) -> u128 {
+    let year = year as u128;
+    365 * year + (year + 3) / 4 - (year + 99) / 100 + (year + 399) / 400
+}
+
+/// The date of the day `day` counted from 1 January of year 0 (the inverse of
+/// `Date.days`): the year whose days hold it, from an estimate at most a year
+/// off, then the month whose days hold what is left of it.
+pub fn date_of_day(day: u64) -> Date {
+    let guess = (day as u128 * 400 / 146097) as u64;
+    let year = if year_start(guess + 1) <= day as u128 {
+        guess + 1
+    } else if (day as u128) < year_start(guess) {
+        guess - 1
+    } else {
+        guess
+    };
+    let year_u = year as u128;
+    let rest = day as u128 - year_start(year);
+    let leap = if is_leap(year_u) { 1 } else { 0 };
+    if rest < 31 {
+        return Date {
+            year: year_u,
+            month: 1,
+            day: rest + 1,
+        };
+    }
+    if rest < 59 + leap {
+        return Date {
+            year: year_u,
+            month: 2,
+            day: rest - 30,
+        };
+    }
+    // From March the months' lengths repeat 31, 30, 31, 30, 31 every 153 days.
+    let from_march = rest - 59 - leap;
+    let months = (5 * from_march + 2) / 153;
+    Date {
+        year: year_u,
+        month: months + 3,
+        day: from_march - (153 * months + 2) / 5 + 1,
+    }
+}
+
 /// The day before `d`, or `d` if it is the first day of year 0.
 fn previous(d: &Date) -> Date {
     if d.day > 1 {
@@ -128,6 +188,18 @@ mod tests {
         assert!(long_term(&leap, &date(2025, 3, 1)));
         assert!(!long_term(&start, &date(2024, 12, 31)));
         assert!(!long_term(&start, &date(2023, 1, 1)));
+    }
+
+    #[test]
+    fn day_counts_name_their_dates() {
+        assert_eq!(date_of_day(0), date(0, 1, 1));
+        assert_eq!(date_of_day(59), date(0, 2, 29));
+        assert_eq!(date_of_day(366), date(1, 1, 1));
+        assert_eq!(date_of_day(739_310), date(2024, 2, 29));
+        let last = date_of_day(u64::MAX);
+        assert!(1 <= last.day && last.day <= days_in(last.year, last.month));
+        assert!(!long_term_days(739_310, 739_310 + 365));
+        assert!(long_term_days(739_310, 739_310 + 366));
     }
 
     #[test]
