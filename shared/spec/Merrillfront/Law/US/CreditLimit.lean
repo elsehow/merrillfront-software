@@ -17,7 +17,8 @@ In the two-category model a high-taxed group goes to general along with
 its tax. The source stays the same. The adjustment then reduces both
 the numerator and denominator of the regular credit limit. The calculation
 covers the usual 0%, 15% and 20% capital gain rates. Special rate groups,
-formation of groups, carryovers and the AMT limit are separate issues.
+formation of groups and carryovers are separate issues; the minimum tax's
+limit is `US.amtCredit`, with examples at the end.
 Whether the household is eligible to elect out of the adjustment, and so
 taken to, is derived from the return (`US.electsOut`).
 -/
@@ -203,5 +204,83 @@ example :
     creditOn (regularTax rates2026 .other t) (taxableIncome rates2026 .other t)
       (bears .other t (taxableIncome rates2026 .other t)) paid = 9_869_99 ∧
     regularCredit rates2026 .other t (basket 0 100_000_00) paid = 7_439_02 := by decide
+
+/-! ### The minimum tax's credit
+
+The Form 6251 instructions (2025), "Line 8": a gain the minimum tax taxes at 15 percent counts 0.5357 of
+itself, at 20 percent 0.7143, so that 0.4643 and 0.2857 of it come off the whole ("AMT Worksheet for
+Line 18"). Then invented households: a single filer in Canada with wages taxed by Canada above the US
+rate and a long-term gain in the treaty's separate passive category, as above. -/
+
+/-- **The instructions' factors**: $10,000 of gain at 15 percent counts $5,357.14 (0.5357), at 20 percent
+$7,142.85 (0.7143). -/
+example :
+    counted (rates2026.minimum .other).top (rates2026.capitalGains .other) 100_000_00 10_000_00 10_000_00 = 5_357_14 ∧
+    counted (rates2026.minimum .other).top (rates2026.capitalGains .other) 700_000_00 10_000_00 10_000_00 = 7_142_85 := by
+  decide
+
+/-- **The regular adjustment leaves a minimum tax, which the minimum tax's own takes back.** Wages
+$200,000 and a $100,000 gain, Canada's tax $66,000 on the wages and $13,500 on the gain. The regular
+credit is all but two cents of the regular tax of $51,734. Counted whole, the gain's basket keeps limit
+its Canadian tax does not fill, and the minimum tax's credit was $42,549.33 of $43,574, a minimum tax of
+$1,024.65; counted at 15/28, that limit moves to the wages, whose Canadian tax fills it, and the
+minimum tax is nothing. -/
+example :
+    let basket (gen res : ℕ) : Category → Source → ℕ := fun c s =>
+      if c = .general ∧ s = .canada then gen else if c = .passive ∧ s = .resourced then res else 0
+    let t := { Totals.zero with
+      wages := 200_000_00
+      capital := ⟨100_000_00, 0, 0, 0⟩
+      foreign := basket 200_000_00 100_000_00
+      preferredIn := basket 0 100_000_00 }
+    let paid := basket 66_000_00 13_500_00
+    regularTax rates2026 .other t = 51_734_00 ∧ (owedOn rates2026 .other t paid).credit = 51_733_98 ∧
+    tentativeTax rates2026 .other t = 43_574_00 ∧
+    creditOn (tentativeTax rates2026 .other t) (amti rates2026 .other t)
+      (bears .other t (amti rates2026 .other t)) paid = 42_549_33 ∧
+    amtCredit rates2026 .other t t.preferredIn paid = 43_573_99 ∧
+    tentativeTax rates2026 .other t - amtCredit rates2026 .other t t.preferredIn paid ≤
+      regularTax rates2026 .other t - (owedOn rates2026 .other t paid).credit := by
+  decide
+
+/-- **The same at a larger gain.** Wages $250,000 and a $200,000 gain, Canada's tax $85,000 and $27,000:
+the minimum tax counted whole was $4,810.65, and is nothing. -/
+example :
+    let basket (gen res : ℕ) : Category → Source → ℕ := fun c s =>
+      if c = .general ∧ s = .canada then gen else if c = .passive ∧ s = .resourced then res else 0
+    let t := { Totals.zero with
+      wages := 250_000_00
+      capital := ⟨200_000_00, 0, 0, 0⟩
+      foreign := basket 250_000_00 200_000_00
+      preferredIn := basket 0 200_000_00 }
+    let paid := basket 85_000_00 27_000_00
+    tentativeTax rates2026 .other t = 71_574_00 ∧
+    creditOn (tentativeTax rates2026 .other t) (amti rates2026 .other t)
+      (bears .other t (amti rates2026 .other t)) paid = 66_763_33 ∧
+    amtCredit rates2026 .other t t.preferredIn paid = 71_573_99 ∧
+    tentativeTax rates2026 .other t - amtCredit rates2026 .other t t.preferredIn paid ≤
+      regularTax rates2026 .other t - (owedOn rates2026 .other t paid).credit := by
+  decide
+
+/-- **Canada's tax mostly on the gain: the minimum tax's credit falls.** Wages $100,000 taxed by Canada
+below the US rate, $15,000, and a $400,000 gain taxed $54,000. The gain's basket has more Canadian tax
+than its limit and the wages' too little: counted at 15/28 the gain moves limit to the wages, which
+cannot fill it, and the minimum tax's credit falls from $62,574 to $57,664.09. The regular tax less its
+credit is still the larger, so the tax does not change here. -/
+example :
+    let basket (gen res : ℕ) : Category → Source → ℕ := fun c s =>
+      if c = .general ∧ s = .canada then gen else if c = .passive ∧ s = .resourced then res else 0
+    let t := { Totals.zero with
+      wages := 100_000_00
+      capital := ⟨400_000_00, 0, 0, 0⟩
+      foreign := basket 100_000_00 400_000_00
+      preferredIn := basket 0 400_000_00 }
+    let paid := basket 15_000_00 54_000_00
+    creditOn (tentativeTax rates2026 .other t) (amti rates2026 .other t)
+      (bears .other t (amti rates2026 .other t)) paid = 62_574_00 ∧
+    amtCredit rates2026 .other t t.preferredIn paid = 57_664_09 ∧
+    tentativeTax rates2026 .other t - amtCredit rates2026 .other t t.preferredIn paid ≤
+      regularTax rates2026 .other t - (owedOn rates2026 .other t paid).credit := by
+  decide
 
 end Merrillfront.Law.US

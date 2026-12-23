@@ -468,7 +468,8 @@ the adjustment then comes off each basket's share (line 1a) and off the whole (l
 
 Left out until one assembly forms the baskets from each sale: the adjustment of foreign capital losses
 ((d)), the special rule of (c)(1)(ii) for a net US long-term loss beside short-term gains, the ordering
-before §904(f) ((h)), the minimum tax's credit, and a basket the adjustment and its share of deductions
+before §904(f) ((h)), the minimum tax's credit, which `owedOn` does not yet read from `amtCredit`, and
+a basket the adjustment and its share of deductions
 take below nothing, read here as nothing, which the law treats as a separate limitation loss
 (§904(f)(5)). -/
 
@@ -564,6 +565,94 @@ regular credit's limit, what its foreign taxes are credited up to and a carried 
 def basketLimit (c : Category) (s : Source) : ℕ :=
   if s = .us then 0 else
     share (regularTax y filing t) (limitIncome y filing t t.preferredIn c s) (limitWhole y filing t t.preferredIn)
+
+/-! ## The capital gain rate differential in the minimum tax's credit
+
+IRC §59(a)(1) and the Form 6251 instructions (2025), "Line 8—Alternative Minimum Tax Foreign Tax Credit
+(AMTFTC)": the credit is figured "using the same limitation rules that apply to the foreign tax credit for
+regular tax purposes, but with AMT amounts". Foreign qualified dividends and capital gains are adjusted
+"if: Line 38 of Form 6251 is smaller than line 39, and Line 17 of Form 6251 is greater than zero", that is
+§1(h)'s rates lower the tentative minimum tax and the taxable excess has more than the gain in it
+(`amtDifferential`), by "0.5357 if [they] are taxed at a rate of 15%, and by 0.7143 if they are taxed at a
+rate of 20%", those at 0% left out: each counted at its rate's share of 28 percent, the minimum tax's
+highest rate (`amtCountedPart`, `counted` at `(y.minimum filing).top`). The whole, AMT Form 1116 line 18,
+is the alternative minimum taxable income (Form 6251, line 4) less the same uncounted parts ("AMT
+Worksheet for Line 18": 0.4643 of the 15% group, 0.2857 of the 20%). There is no adjustment if the
+household qualifies "for the adjustment exception" of the regular credit and "Line 17 of Form 6251 isn't
+more than $239,100", the rate on the taxable excess less the gain at most 26 percent (`amtElectsOut`).
+
+**The simplified limitation election** (§59(a)(3); the instructions' "Simplified Limitation Election")
+would take the regular credit's net foreign income ("The amount on line 17 of your AMT Form 1116 will be
+the same as the amount on line 17 of your regular tax Form 1116") over the minimum tax's whole. It "must
+[be made] for the first tax year after 1997 for which you claim an AMTFTC. If you don't make the election
+for that year, you may not make it for a later year. Once made, the election applies to all later tax
+years and may be revoked only with IRS consent." The household is taken not to have made it: without it
+the minimum tax's limit is the regular limit's rule on the minimum tax's amounts, the same three steps at
+the minimum tax's schedule; with it the credit would mix the regular numerator with the minimum tax's
+whole, a further rule, and bind every later year. -/
+
+/-- The adjusted net capital gain in the taxable excess, which §55(b)(3) taxes at §1(h)'s rates. -/
+def amtGain : ℕ := min t.preferred (taxableExcess y filing t)
+
+/-- **A capital gain rate differential in the minimum tax** (Form 6251 instructions, "Line 8"): taxable
+excess besides the gain (line 17 above zero), and §1(h)'s rates lowering the tax on it (line 38 below
+line 39). -/
+def amtDifferential : Prop :=
+  0 < taxableExcess y filing t - amtGain y filing t ∧
+    stacked (y.minimum filing) (y.capitalGains filing) (taxableExcess y filing t - amtGain y filing t)
+        (amtGain y filing t) (regularBase y filing t) <
+      Schedule.owed (y.minimum filing).bands (y.minimum filing).top (taxableExcess y filing t)
+
+instance : Decidable (amtDifferential y filing t) := by unfold amtDifferential; infer_instance
+
+/-- A basket's part of the gain in the taxable excess, as `gainPart` divides the regular one. -/
+def amtGainPart (c : Category) (s : Source) : ℕ :=
+  share (amtGain y filing t) (pref c s) (sumOf groupings fun g => pref g.1 g.2)
+
+/-- The gain in the taxable excess from sources outside the US. -/
+def amtForeignPreferred : ℕ := (baskets.map fun b => amtGainPart y filing t pref b.1 b.2).sum
+
+/-- How much of `part` of the gain the minimum tax's limit counts: at its rate's share of 28 percent. -/
+def amtCountedPart (part : ℕ) : ℕ :=
+  counted (y.minimum filing).top (y.capitalGains filing) (regularBase y filing t) (amtGain y filing t) part
+
+/-- **Eligible to make no adjustment, and so taken to** (Form 6251 instructions, "Line 8" and "Step 4"):
+the regular credit's adjustment exception, its gains as refigured for the minimum tax, and the rate on the
+taxable excess less the gain at most 26 percent ("Line 17 ... isn't more than $239,100"). -/
+def amtElectsOut : Prop :=
+  rateAt (y.ordinary filing).bands (y.ordinary filing).top (regularBase y filing t - 1) ≤
+      highestGainRate.millionths ∧
+    amtForeignPreferred y filing t pref < 20_000_00 ∧
+    rateAt (y.minimum filing).bands (y.minimum filing).top (taxableExcess y filing t - amtGain y filing t - 1) ≤
+      (pct 26).millionths
+
+instance : Decidable (amtElectsOut y filing t pref) := by unfold amtElectsOut; infer_instance
+
+/-- **The minimum tax's limit adjusts the gain.** -/
+def amtAdjusts : Prop := amtDifferential y filing t ∧ ¬ amtElectsOut y filing t pref
+
+instance : Decidable (amtAdjusts y filing t pref) := by unfold amtAdjusts; infer_instance
+
+/-- **The whole the minimum tax's limit divides by** (AMT Form 1116, line 18): alternative minimum taxable
+income with the gain counted as `amtCountedPart` counts it. -/
+def amtLimitWhole : ℕ :=
+  if amtAdjusts y filing t pref then amti y filing t - (amtGain y filing t - amtCountedPart y filing t (amtGain y filing t))
+  else amti y filing t
+
+/-- **A basket's income in the minimum tax's limit**: its share of alternative minimum taxable income by
+gross income, less the part of its gain the limit does not count. -/
+def amtLimitIncome (c : Category) (s : Source) : ℕ :=
+  if amtAdjusts y filing t pref then
+    bears filing t (amti y filing t) c s -
+      (amtGainPart y filing t pref c s - amtCountedPart y filing t (amtGainPart y filing t pref c s))
+  else bears filing t (amti y filing t) c s
+
+/-- **The minimum tax's foreign tax credit** (§59(a)): each basket's foreign taxes up to its share of
+the tentative minimum tax in the minimum tax's limit, in all no more than the tentative minimum tax, as
+`regularCredit` is no more than the regular tax. -/
+def amtCredit : ℕ :=
+  min (tentativeTax y filing t)
+    (creditOn (tentativeTax y filing t) (amtLimitWhole y filing t pref) (amtLimitIncome y filing t pref) paid)
 
 end
 
