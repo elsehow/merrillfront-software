@@ -1,6 +1,7 @@
 module
 
 public import Merrillfront.Simulator.Ledger.HouseholdYear
+public import Merrillfront.Simulator.Ledger.TieAny
 
 /-!
 # The real pair: the shell's assessor and the forecast's engine
@@ -12,7 +13,9 @@ engine's carries as the ledger's tax holds them (`AccountReturn.taxOf`). Wheneve
 returns a tax of a state that stands for a household (`Stands`), under what the shell copies into it
 (`ShellAssessor.ShellTold`, class (b)), the forecast's law (`LawOk`, class (a)) and the year's figures
 fitting the engine and the ledger (`YearFit`, class (a)), that tax is the engine's assessment of the
-household, indexed, and what it carries is the engine's (`real_close`).
+household, indexed, and what it carries is the engine's (`real_close`); so the pair agrees, as the month
+tie takes it (`real_agrees`, `TieAny.Agrees`), read as `realReads` reads. Likewise of the open year's
+estimate (`real_estimate`).
 -/
 
 @[expose] public section
@@ -231,6 +234,27 @@ theorem real_estimate (c : Run J P Sec N Item) (L : ForecastLaw) (country : J �
         refine f1.trans ?_
         rw [p1, e1]
     · cases hw'
+
+/-- **What the forecast's engine reads besides the household**: the ledger's carry, read
+(`HouseholdYear.carryRead`), the run's price level of each year, the shell's assessor told as `ShellTold`
+says (class (b)) at the run's exchange rate, and a year fitting as `YearFit` says and as the gain
+tallies need (`TieGains.YearFits`), class (a). -/
+def realReads (c : Run J P Sec N Item) (L : ForecastLaw) :
+    TieMonth.Reads ShellArgs CarryN (Household J P (Fin N) Sec W Status Item CarryN) :=
+  ⟨carryRead, c.level,
+    fun a st fx Y h est => ShellTold a st fx Y (bornArr c) (diedArr c h Y) (L.us Y) (c.canada Y) est ∧ fx.val = c.fx,
+    fun Y h => YearFit c L h Y ∧ TieGains.YearFits c.Rl Y h.register⟩
+
+omit [DecidableEq J] in
+/-- **The real pair agrees at every close** (`TieAny.Agrees`), the shell's assessor and the forecast's
+engine, under the forecast's law (`LawOk`, class (a)). -/
+theorem real_agrees [FinEnum J] [FinEnum P] (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2)
+    (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L) :
+    TieAny.Agrees (W := W) (Status := Status) (Election := Election) (Rates := Rates) c.Rl shellAssessor c.person c.R
+      (assessOf c L country) (realReads c L) := by
+  intro a st fx Y h tax fig po rows gains cc lv told fits ht law el
+  exact real_close c L country hc lok h Y a st fx told.1 told.2 ⟨fig, po, rows, gains.2.2 fits.2, cc, lv⟩ fits.1 tax
+    ht law el
 
 end Pair
 

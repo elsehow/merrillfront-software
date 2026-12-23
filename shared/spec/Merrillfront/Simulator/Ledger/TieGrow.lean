@@ -128,7 +128,8 @@ theorem grow_slice (X : Fin N) (held : Fin N → Fin 2 → Sec) (cash : books.le
   apply WP.spec_mono (ledger_grow_spec (N := N) cash tallies taxable units quote rates weights)
   intro p post
   obtain ⟨hov, hgains, hrows, hbanks, hOk, hErr⟩ := post
-  refine ⟨hov, hgains, hrows, hbanks, fun f hf => (hErr f hf).1, fun ok => ?_⟩
+  refine ⟨hov, hgains, hrows, by simp only [Prod.mk.injEq] at hbanks ⊢; exact ⟨hbanks.1, hbanks.2.1⟩,
+    fun f hf => (hErr f hf).1, fun ok => ?_⟩
   obtain ⟨⟨hdone, -, -⟩, hlen, hunits, hb, got, hgot, -, htal⟩ := hOk ok
   have hbill : p.2.1.bill.val = cash.bill.val := by rw [hb]
   have taxIn : taxable.val < cash.accounts.val.length := by

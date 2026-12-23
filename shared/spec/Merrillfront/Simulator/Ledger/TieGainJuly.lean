@@ -902,7 +902,8 @@ theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
       decide
   · beta_reduce
     exact ⟨by simp only [gConv, conv]; decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
-      fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
+      fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide),
+      fun h => absurd h (by decide)⟩
 
 /-- **The run from the gain July ties**, for any number of months. -/
 theorem g_tied (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)

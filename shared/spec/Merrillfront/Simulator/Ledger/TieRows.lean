@@ -75,7 +75,7 @@ theorem trade_rows_none (I : books.postings.Lots L) (BI : books.ledger.Bequest L
 /-- What the month's settlement keeps of the tallies: the sale rows, the gain tallies, the carried
 losses and the Canadian tax owing. -/
 abbrev settleKept (t : books.ledger.Tallies) :=
-  (t.rows, t.gains, t.banks, t.canada_owing)
+  (t.rows, t.gains, (t.banks, t.canada_owing), t.level)
 
 /-- **The month's settlement keeps the sale rows, the gain tallies, the carried losses and the Canadian
 tax owing**: the wages and income touch only their figures, the payment the cash and the tax owing, and
@@ -164,9 +164,10 @@ theorem settle_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
       have := Result.ok_injective hv
       subst this
       obtain ⟨-, hg, hr, hb, -⟩ := post.1
-      obtain ⟨hb1, hb2⟩ := Prod.mk.inj hb
+      simp only [Prod.mk.injEq] at hb
+      obtain ⟨hb1, hb2, hb3⟩ := hb
       show (_, _, _, _) = _
-      rw [hr, hg, hb1, hb2]
+      rw [hr, hg, hb1, hb2, hb3]
     | Err f => simp at h
   unfold monthly.scheduled.settlement.settle at hs
   obtain ⟨b1, w1, hs⟩ := bind_returned hs
@@ -186,8 +187,9 @@ theorem settle_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
     rw [← (Prod.mk.inj (Result.ok_injective ended)).2]
     exact (grow _ _ w4).trans e3
 
-/-- What a death keeps of the tallies: the sale rows, the carried losses and the Canadian tax owing. -/
-abbrev deathKept (t : books.ledger.Tallies) := (t.rows, t.banks, t.canada_owing)
+/-- What a death keeps of the tallies: the sale rows, the carried losses and the Canadian tax owing, and
+the price level. -/
+abbrev deathKept (t : books.ledger.Tallies) := (t.rows, (t.banks, t.canada_owing), t.level)
 
 /-- A death changes only the gain tallies, and keeps the sale rows, the carried losses and the Canadian
 tax owing. -/

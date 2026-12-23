@@ -17,7 +17,7 @@ holds what the year just closed carries out, the household still what that year 
 assessment carries out of it, under any law of the year and any elections, as February does not yet
 know its elections; in any later month the household's carry. `CarryCorr` says that is the ledger's
 carry, read as the specification's (`carry`). December's close makes it (`CarryCorr.close`, from
-`TieMonth.CloseIn.carried`), and every other month keeps it (`CarryCorr.next`): January because it
+`TieAny.Agrees`), and every other month keeps it (`CarryCorr.next`): January because it
 leaves the year before's assessment as it was, February because it assesses the year before, and the
 months after because they assess nothing.
 -/
@@ -43,13 +43,14 @@ section Ledger
 
 variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
 
-/-- **The book's `trade` keeps the carry**: with no order, or one that only withdraws, it keeps the
-tallies; with one that trades the lots keep only their gains and rows (`Spec.kept_other`). -/
+/-- **The book's `trade` keeps the carry and the price level**: with no order, or one that only
+withdraws, it keeps the tallies; with one that trades the lots keep only their gains and rows
+(`Spec.kept_other`). -/
 theorem trade_carried (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize) (lv target : Level)
     (sp : Spending)
     (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3)) :
-    carriedOf s3.g.tallies = carriedOf s.g.tallies := by
+    (carriedOf s3.g.tallies, s3.g.tallies.level) = (carriedOf s.g.tallies, s.g.tallies.level) := by
   cases ho : C.order s m lv target sp with
   | none => rw [TieRows.trade_rows_none I BI AI C s s3 m lv target sp (Or.inl ho) traded]
   | some oa =>

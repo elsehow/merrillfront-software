@@ -36,7 +36,7 @@ to its bill and pays them with what was carried, as the specification's step pay
 owing after stands for the household's tax at the month's end (`TieFallDue.step_posted`). In February
 both assess the year before (`knownIn`), the ledger from its close of the year, the specification under
 the year's law: the close is the year's assessment (`TieDues.Awaiting`), as December's close made it under
-the year's law taken to be today's law indexed (`CloseIn.indexed`).
+the year's law taken to be today's law indexed (`TieAny.Agrees`).
 -/
 
 @[expose] public section
@@ -391,6 +391,20 @@ theorem settle_runs [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec 
 tax owing (`tallies.canada_owing`), which only the opening and the year's close write. -/
 abbrev Carried := Array (Array U64 3#usize) 2#usize × Array U64 2#usize
 
+/-- **What the run's engine reads besides the household**, for the month tie, of the assessor's
+arguments `A` and the households `H`: how it reads the ledger's carry into a year (`carry`), the run's
+price level of each year (`level`, class (a)), what the ledger's assessor is told at an assessment
+(`told`: of its arguments, the state, the exchange rate, the year and the household, and the estimate
+the shell keeps of it, if any; class (b) for the simulator's shell, `ShellAssessor.ShellTold`), and when
+a year of a household fits the engine (`fits`, class (a)). -/
+structure Reads (A Carry H : Type) where
+  carry : Carried → Carry
+  level : TaxYear → ℕ
+  told : A → books.ledger.State → U64 → TaxYear → H → Option (Array U64 2#usize) → Prop
+  fits : TaxYear → H → Prop
+
+instance {A Carry H : Type} : CoeFun (Reads A Carry H) (fun _ => Carried → Carry) := ⟨Reads.carry⟩
+
 /-- **What the driver's close of a month is told**, at the state `s5` the death phase leaves (the
 settlement's if no one dies), the month `m`, the level `closing` there, of the specification's month
 `month`, the readings `R` and the household `h` at the month's end:
@@ -398,33 +412,25 @@ settlement's if no one dies), the month `m`, the level `closing` there, of the s
 * `assesses`, `withheld_fits`, `month_fits`: in December the assessor's taxes fit the close
   (`CloseOk.Assesses`), what the household withheld toward each country in the year fits `u64`, and the
   month is not the ledger's last, so that the year's close returns (`CloseOk.ghost_close_ok`);
-* `indexed`: in December the year's law is today's indexed (`IndexedLaw.TodaysLawIndexed`): the
-  assessor's tax of the state the close is made from, at the year's price level, is, indexed, the year's
-  assessment of `h` (`assess`) under any law of the year and any elections. The forecast's assessor and
-  law make it so (`ForecastTax.todays_law_indexed`);
-* `carried`: in December, what the year's assessment of `h` carries into the next year, under any law of
-  the year and any elections, is the carried losses and the Canadian tax owing of the assessor's tax the
-  close is made from, read as the specification's carry (`carry`). -/
+* `level`: in December the level the close sets is the run's of the next year (class (a));
+* `told`, `fits`: in December what the assessor is told of the state the close is made from, and the
+  year of `h` fitting the engine (`Reads`), so that the year's assessment of `h` is the assessor's tax,
+  indexed, and carries what it carries (`TieAny.Agrees`). -/
 structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L} (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s5 : MState M S) (m : Usize) (closing : Level)
     (month : Month) (R : Readings J P (Fin N) Item) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
-    (carry : Carried → Carry) (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
+    (carry : Reads A Carry (Household J P (Fin N) Sec W Status Item Carry))
+    (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
   closes : C.closes s5 m = decide (month.index % 12 + 1 = 12)
   assesses : month.index % 12 + 1 = 12 →
     CloseOk.Assesses AI s5.g (C.assessor s5 m closing) (C.closeArgs s5 m closing false).fx
   withheld_fits : month.index % 12 + 1 = 12 → ∀ k : Fin 2,
     Withheld.toward h.withheld (R.country k) month.taxYear ≤ top
   month_fits : month.index % 12 + 1 = 12 → m.val < Usize.max
-  indexed : month.index % 12 + 1 = 12 → ∀ tax,
-    AI.assess (C.assessor s5 m closing) false (CloseOk.stateOf s5.g) s5.g.tallies.gains s5.g.tallies.level
-      (C.closeArgs s5 m closing false).fx = Result.ok tax →
-    ∀ (law : Laws J P W Status Rates month.taxYear) (el : Election),
-      IndexedLaw.TodaysLawIndexed R.country (assess month.taxYear law h el).tax tax s5.g.tallies.level.val
-  carried : month.index % 12 + 1 = 12 → ∀ tax,
-    AI.assess (C.assessor s5 m closing) false (CloseOk.stateOf s5.g) s5.g.tallies.gains s5.g.tallies.level
-      (C.closeArgs s5 m closing false).fx = Result.ok tax →
-    ∀ (law : Laws J P W Status Rates month.taxYear) (el : Election),
-      (assess month.taxYear law h el).carried = carry (tax.banks, tax.owing)
+  level : month.index % 12 + 1 = 12 → (C.closeArgs s5 m closing false).level.val = carry.level (month + 1).taxYear
+  told : month.index % 12 + 1 = 12 →
+    carry.told (C.assessor s5 m closing) (CloseOk.stateOf s5.g) (C.closeArgs s5 m closing false).fx month.taxYear h none
+  fits : month.index % 12 + 1 = 12 → carry.fits month.taxYear h
 
 /-! ## 4. The month -/
 
