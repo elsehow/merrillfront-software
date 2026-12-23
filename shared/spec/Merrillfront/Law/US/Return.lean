@@ -684,8 +684,14 @@ theorem creditOn_le_shares (tax whole : ℕ) (foreign paid : Category → Source
 limitations' limits**: the tax is at least the regular tax less the four baskets' limits, plus the NIIT
 and the additional tax. With the rate differential adjustment the limits can together pass the share of
 the regular tax the foreign income bears, so that the credit reaches some of the tax on income arising
-in the US: the limit's whole counts the gain at its rate's share of the top rate, while a basket of
-ordinary income keeps its share of taxable income. -/
+in the US: the limit's whole counts the gain at its rate's share of the top rate, not at the rate the
+ordinary income bears, while a basket of ordinary income keeps its share of taxable income. So under
+graduated rates the old property, that no credit reaches the regular tax on income arising in the US,
+is false. An invented example: ordinary rates of 10 percent up to 100 and 40 percent above, gains at 20
+percent, and taxable income of 200 of Canadian wages and 100 of US qualified dividends. The regular tax
+is 50 on the wages and 20 on the dividends, 70; the rate on the wages is above 28 percent, so the
+return adjusts; the dividends count as 20 / 40 percent = 50, the whole is 250, and the wages' limit is
+70 × 200 / 250 = 56, which is 6 more than the tax the wages bear. -/
 theorem owed_ge (y : Rates) (filing : Filing) (members : List Received)
     (paid : Category → Source → ℕ) :
     (owed y filing members paid).regular -
