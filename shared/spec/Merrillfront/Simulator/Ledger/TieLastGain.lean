@@ -1038,7 +1038,7 @@ engine find no tax, nothing was withheld, and the ending's balances are nothing.
 theorem ld_close (s5 : MState spec Unit) :
     LastIn zeroAssessor gConvL s5 0#usize () zeroReadings StepExamples.plans zeroAssess zeroCarry may
       (StepExamples.law may.taxYear) (StepExamples.law may.taxYear.before) gEnded (fun _ => 0) () where
-  assesses := zero_assesses _ _
+  assesses := zero_assesses _ _ _
   withheld_fits := by decide +kernel
   month_fits := by scalar_tac
   told := fun _ h => by cases h

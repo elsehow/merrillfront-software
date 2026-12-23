@@ -1031,9 +1031,9 @@ theorem zero_dueFits (level : ℕ) : CloseOk.DueFits zeroTax level := by
   exact ⟨nominal_zero level, nominal_zero level⟩
 
 /-- **The assessor's taxes fit any close**, being nothing. -/
-theorem zero_assesses (g : Journal.Ghost Country Person ℕ Wrapper 2) (fx : U64) :
-    CloseOk.Assesses zeroAssessor g () fx := by
-  refine ⟨(WP.spec_ok _).mpr ⟨zero_dueFits _, ?_, ?_, ?_⟩, fun _ => (WP.spec_ok _).mpr (zero_dueFits _)⟩
+theorem zero_assesses (g : Journal.Ghost Country Person ℕ Wrapper 2) (fx : U64)
+    (marks : Option (Array I64 2#usize)) : CloseOk.Assesses zeroAssessor g () fx marks := by
+  refine ⟨(WP.spec_ok _).mpr ⟨zero_dueFits _, ?_, ?_, ?_⟩, fun _ _ _ _ => (WP.spec_ok _).mpr (zero_dueFits _)⟩
   · intro du dc h
     simp [Array.repeat] at h
     obtain ⟨rfl, rfl⟩ := h
@@ -1979,7 +1979,7 @@ theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
       subst hp
       decide
   · beta_reduce
-    refine ⟨by simp only [decConv, conv]; decide, fun _ => zero_assesses _ _, fun _ k => ?_, fun _ => ?_,
+    refine ⟨by simp only [decConv, conv]; decide, fun _ => zero_assesses _ _ _, fun _ k => ?_, fun _ => ?_,
       fun _ => rfl, fun _ _ he => (nomatch he), fun _ => trivial⟩
     · show Withheld.toward ([] ++ _) _ _ ≤ top
       simp [decAction, Household.withdraw, Household.receive, decArgs, decOut, decPay, Withheld.toward]

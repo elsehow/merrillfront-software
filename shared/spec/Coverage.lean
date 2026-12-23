@@ -46,6 +46,7 @@ import Merrillfront.Simulator.Ledger.Execute
 import Merrillfront.Simulator.Ledger.LotsListed
 import Merrillfront.Simulator.Ledger.TieAny
 import Merrillfront.Simulator.Ledger.RealPair
+import Merrillfront.Simulator.Ledger.RealClose
 import Merrillfront.Simulator.Ledger.DuesFall
 import Merrillfront.Simulator.Ledger.SettleUp
 import Merrillfront.Simulator.Ledger.TieFallDue
@@ -58,8 +59,8 @@ Each row must name a theorem whose statement mentions that exact translated
 operation. Read the theorem for its preconditions and conclusion. In particular,
 a proof for one part of a caller does not cover the whole caller.
 
-Every row's theorem, and the run theorems `TieAny.opening_tied` and
-`RealPair.real_tied`, must assume nothing beyond Lean's standard three
+Every row's theorem, the run theorems `TieAny.opening_tied` and
+`RealPair.real_tied`, and `RealClose.real_assesses` must assume nothing beyond Lean's standard three
 (`propext`, `Classical.choice`, `Quot.sound`), so an assumption arriving
 through an import, a translation's included, fails the build.
 -/
@@ -84,6 +85,7 @@ private def covers (operation proof : Name) : CommandElabM Unit := do
 
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieAny.opening_tied
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealPair.real_tied
+run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealClose.real_assesses
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieExamples.last_ran
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieExamples.ld_ran
 

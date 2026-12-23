@@ -411,8 +411,9 @@ instance {A Carry P H : Type} : CoeFun (Reads A Carry P H) (fun _ => Carried →
 settlement's if no one dies), the month `m`, the level `closing` there, of the specification's month
 `month`, the readings `R` and the household `h` at the month's end:
 * `closes`: the ledger closes the tax year exactly in December;
-* `assesses`, `withheld_fits`, `month_fits`: in December the assessor's taxes fit the close
-  (`CloseOk.Assesses`), what the household withheld toward each country in the year fits `u64`, and the
+* `assesses`, `withheld_fits`, `month_fits`: in December the assessor's taxes fit the close, an
+  estate's only if the close is given its marks (`CloseOk.Assesses`; of the shell's assessor, from bounds,
+  `RealClose.real_assesses`), what the household withheld toward each country in the year fits `u64`, and the
   month is not the ledger's last, so that the year's close returns (`CloseOk.ghost_close_ok`);
 * `level`: in December the level the close sets is the run's of the next year (class (a));
 * `told`, `fits`: in December what the assessor is told of the state the close is made from, and the
@@ -426,6 +427,7 @@ structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J 
   closes : C.closes s5 m = decide (month.index % 12 + 1 = 12)
   assesses : month.index % 12 + 1 = 12 →
     CloseOk.Assesses AI s5.g (C.assessor s5 m closing) (C.closeArgs s5 m closing false).fx
+      (C.closeArgs s5 m closing false).marks
   withheld_fits : month.index % 12 + 1 = 12 → ∀ k : Fin 2,
     Withheld.toward h.withheld (R.country k) month.taxYear ≤ top
   month_fits : month.index % 12 + 1 = 12 → m.val < Usize.max

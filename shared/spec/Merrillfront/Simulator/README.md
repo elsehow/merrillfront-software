@@ -1001,8 +1001,12 @@ What the ledger is:
   the run's last month may end with the last death, its close tied in
   everything but the lots, which pass to heirs the ledger does not name. A run of months ties
   by induction from an opening in any month (`Tied`, `opening_tied`; for
-  the shell's assessor and the forecast's engine, with nothing of the pair
-  assumed, `Ledger/RealPair.lean`, `real_tied`), its
+  the shell's assessor and the forecast's engine, `Ledger/RealPair.lean`,
+  `real_tied`, their agreement proved, and that the assessor's taxes fit a
+  close proved from bounds on the year and its tax,
+  `Ledger/RealClose.lean`, `real_assesses`; the bound on the tax is worked
+  for one couple's year, `Ledger/RealCloseExample.lean`, and no run is yet
+  worked with this pair), its
   tax owing what the proved `ledger::opening_owing` makes of the year
   before the opening states (`TieDues.OpeningIn`): the year closed, assessed
   from March, its balance falling in April; openings in January, February

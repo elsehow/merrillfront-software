@@ -492,9 +492,10 @@ theorem close_month (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
 /-- **What the driver's close of a run's last month is told**, at the state `s5` the death phase leaves,
 the month `m`, the level `closing` there, of the specification's last month `month`, its law `law` and the
 year before's `before`, the household `h` at its end and the ending's `price` and elections `el`:
-* `assesses`, `withheld_fits`, `month_fits`: the assessor's taxes fit the close (`CloseOk.Assesses`), what
-  the household withheld toward each country in the year fits `u64`, and the month is not the ledger's
-  last, so that the year's close returns (`CloseOk.ghost_close_ok`);
+* `assesses`, `withheld_fits`, `month_fits`: the assessor's taxes fit the close, an estate's only if the
+  close is given its marks (`CloseOk.Assesses`), what the household withheld toward each country in the
+  year fits `u64`, and the month is not the ledger's last, so that the year's close returns
+  (`CloseOk.ghost_close_ok`);
 * `told`, `year_fits`: what the assessor is told of the state the close is made from, and the last year
   of the household the ending assesses it on (`Household.atEnd`) fitting the engine (`TieMonth.Reads`), so
   that the year's assessment is the assessor's tax, indexed (`TieAny.Agrees`);
@@ -511,6 +512,7 @@ structure LastIn [FinEnum J] [FinEnum P] {M : Spec J P Sec W N L} (AI : books.le
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (price : Sec → ℕ) (el : Election) : Prop where
   assesses : CloseOk.Assesses AI s5.g (C.assessor s5 m closing) (C.closeArgs s5 m closing true).fx
+      (C.closeArgs s5 m closing true).marks
   withheld_fits : ∀ k : Fin 2, Withheld.toward h.withheld (R.country k) month.taxYear ≤ top
   month_fits : m.val < Usize.max
   told : carry.told (C.assessor s5 m closing) (CloseOk.stateOf s5.g) (C.closeArgs s5 m closing true).fx

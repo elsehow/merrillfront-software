@@ -314,10 +314,12 @@ end Pair
 /-- **Runs of months from the opening tie, for the simulator's shell and the forecast's engine.** For the
 shell's assessor (`ShellAssessor.shellAssessor`), the forecast's engine (`assessOf`) and what it reads
 (`realReads`), from an opening as `TieAny.opening_tied` takes it, every run of months from the opening ties
-(`TieAny.Tied`), as `TieAny.tied` says, of months whose life events are none or deaths. Nothing of the pair is
-assumed: their agreement (`real_agrees`) and the engine reading a year's records only (`real_local`) are
-proved. What is taken is of class (a), the run (`Run`), the forecast's law (`LawOk`), the countries' order
-(`hc`), the opening's facts and what each month is told, and of class (b), the shell's copies into its
+(`TieAny.Tied`), as `TieAny.tied` says, of months whose life events are none or deaths. The pair's agreement
+(`real_agrees`) and the engine reading a year's records only (`real_local`) are proved, not taken. That the
+assessor returns, and its taxes fit, at each close is taken by the month (`TieMonth.CloseIn.assesses`,
+`TieAny.LastIn.assesses`), and of this assessor follows from bounds on the year and its tax
+(`RealClose.real_assesses`). What is taken besides is of class (a), the run (`Run`), the forecast's law
+(`LawOk`), the countries' order (`hc`), the opening's facts and what each month is told, and of class (b), the shell's copies into its
 assessor (`ShellAssessor.ShellTold`, told at each close, last close and falling estimate). Outside the proof
 is the estate figure reported at a horizon reached with survivors (the second return, `closed.death`, with the
 terminal marks). -/

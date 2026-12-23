@@ -164,7 +164,7 @@ theorem cdec_for (I : books.postings.Lots Lots.Inheriting) :
       subst hp
       decide
   · beta_reduce
-    refine ⟨by simp only [chainConv]; decide, fun _ => zero_assesses _ _, fun _ k => ?_, fun _ => ?_,
+    refine ⟨by simp only [chainConv]; decide, fun _ => zero_assesses _ _ _, fun _ k => ?_, fun _ => ?_,
       fun _ => rfl, fun _ _ he => (nomatch he), fun _ => trivial⟩
     · show Withheld.toward ([] ++ _) _ _ ≤ top
       simp [decAction, Household.withdraw, Household.receive, Withheld.toward]
