@@ -2240,6 +2240,22 @@ Run the schedule check from `shared/` with
 
 ## What is left out, on purpose
 
+* **The source and category of a stock loss abroad.** A US citizen's loss
+  on a disposition is read as foreign passive income whenever a gain on it
+  would have been taxable abroad at a high enough top rate
+  (`StockSales.foreignLoss`), and outside the category of income the treaty
+  re-sources, so it does not net against a re-sourced gain. Treas. Reg.
+  §1.865-2(a)(3)(i)'s rule for a US citizen with a foreign tax home would
+  settle it: whether the test is a hypothetical rate or a payment, which
+  category the loss falls in, and whether it reaches re-sourced income. The
+  gain-and-loss example of `Household/SaleExamples.lean` rests on this reading.
+* **The measure of Canada's tax paid on one gain.** §865(g)(2) asks for the
+  tax "actually paid ... with respect to that gain". The forecast's estimate
+  is Canada's tax on the net inclusion, shared among the gains by their
+  positive Canadian gain; a marginal measure, the tax with and without the
+  gain, can pass the test where the shared one fails. A regulation or ruling
+  under §865(g)(2) on how to measure the tax on one gain beside the year's
+  other sales would settle it. The same example rests on this reading.
 * **Parts of the rate differential adjustment.** Left out until one
   assembly forms the baskets from each sale (each with the direction of its
   effect on US tax, which depends on where unused Canadian tax sits):

@@ -103,6 +103,7 @@ public import Merrillfront.Household.BrokerWindow
 public import Merrillfront.Household.BrokerBandMeasure
 public import Merrillfront.Household.Spec
 public import Merrillfront.Household.Examples
+public import Merrillfront.Household.SaleExamples
 -- The simulator: funding, matching a loss to its replacements, a death, a run month by month, and
 -- the step.
 public import Merrillfront.Simulator.Funding.Spec
