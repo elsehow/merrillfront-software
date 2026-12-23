@@ -774,21 +774,13 @@ def lossesOn (members : List Person) (out : US.Losses) (capital : Person → US.
   | [a, b] => [(a, (out.split (capital a) (capital b)).1), (b, (out.split (capital a) (capital b)).2)]
   | _ => []
 
-/-- The Canadian §20(11) deduction and treaty ceiling are measured in CAD. -/
-def canadaTreatyCredit (toCA : ℕ → ℕ) (k : Kind) (income usTax atSource : ℕ) : ℕ × ℕ :=
-  (Canada.overFifteen k income (toCA usTax),
-   min (Canada.nonBusinessIncomeTax k income (toCA usTax) 0) (toCA atSource))
-
-/-- Allocate tax in the filing currency before translating the cents allocated. -/
-def translatedTaxShare (translate : ℕ → ℕ) (tax part whole : ℕ) : ℕ :=
-  translate (share tax part whole)
-
-/-- The US treaty credit and §904 remainder in USD for one kind of
-US-source income. The weights and the Canadian return's taxes are in CAD. -/
-def usTreatyCredit (toUS : ℕ → ℕ) (usTax atSource before after income totalIncome creditable totalCreditable : ℕ) :
+/-- The US treaty credit and §904 remainder for one kind of US-source income:
+Canada's tax shared to it by its income, and its credit shared by what Canada
+credits. -/
+def usTreatyCredit (usTax atSource before after income totalIncome creditable totalCreditable : ℕ) :
     ℕ × ℕ :=
-  let canadaOn := translatedTaxShare toUS before income totalIncome
-  let credited := translatedTaxShare toUS (before - after) creditable totalCreditable
+  let canadaOn := share before income totalIncome
+  let credited := share (before - after) creditable totalCreditable
   (CanadaUS.usCredit usTax atSource canadaOn credited, CanadaUS.leftover usTax atSource canadaOn credited)
 
 /-- The income `i` with its capital gains placed as `gains` says. -/
@@ -898,7 +890,7 @@ def base (p : Person) :=
 §1.861-20(f)), none for a person Canada does not tax, and what is left of
 Canada's tax for §904. -/
 def usCredit (p : Person) (k : Kind) :=
-  usTreatyCredit id (usTax g us paid usGain carried p k) (atSource g us paid p k)
+  usTreatyCredit (usTax g us paid usGain carried p k) (atSource g us paid p k)
     (before g us ca paid usGain caGain carried p) (after g us ca paid usGain caGain carried p)
     ((base g us ca paid usGain caGain sales carried p).amount k .us) (base g us ca paid usGain caGain sales carried p).total
     (creditable g us ca paid usGain carried p k) (total fromUS (creditable g us ca paid usGain carried p))

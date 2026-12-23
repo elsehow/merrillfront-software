@@ -1533,25 +1533,12 @@ theorem paidRep_of (hs : (input x).Small) {paid xs_us xs_ca us_gain ca_gain}
   obtain ⟨a, u, c, ug, cg, ha, -, -, -, -, rep⟩ := rows q
   exact ⟨a, ha, rep.range, rep.paid, small_paidS hs q⟩
 
-/-- The views' two translations leave every amount as it is: the annual
-engine reads each payment in the common unit. -/
-def CreditView (x : taxes.returns.Input) (view : Stages.Views x.people.length) : Prop :=
-  (∀ (p : Fin x.people.length) (a : ℕ), view.toCA p a = a) ∧
-  (∀ (p : Fin x.people.length) (a : ℕ), view.toUS p a = a)
-
-private theorem commonCreditView (x : taxes.returns.Input) : CreditView x (Stages.Views.common (paidS x)) :=
-  ⟨fun _ _ => rfl, fun _ _ => rfl⟩
-
 set_option maxHeartbeats 4000000 in
 theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     (cad : alloc.vec.Vec taxes.Payment) (view : Stages.Views x.people.length)
     (hUS : view.us = paidS x) (caGain : Fin x.people.length → ℤ)
     (gainLaw : ∀ p, caGain p = ca.taxed g.wrapper ((input x).canadaGains p) - Returns.donated (view.canada p) true)
     (sameLength : cad.length = x.paid.length)
-    (chosen : CreditView x view)
-    (smallUS : ∀ p a, a ≤ 2 ^ 75 → view.toUS p a ≤ 2 ^ 75)
-    (smallCA : ∀ p a, a ≤ 4 * big → view.toCA p a ≤ 8 * big)
-    (smallCap : ∀ p a, a ≤ 2 * 2 ^ 50 → view.toCA p a ≤ 4 * 2 ^ 50)
     (boundGift : ∀ p, total (view.canada p) giftGain ≤ 2 ^ 50)
     (boundGain : ∀ p, (caGain p).natAbs ≤ 2 ^ 50)
     {paid xs_us xs_ca us_gain ca_gain} (h0 : Tab0At x g us ca cad view.canada paid xs_us xs_ca us_gain ca_gain)
@@ -1631,8 +1618,6 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       step with alloc.vec.Vec.index_usize_spec xs_ca i clt as ⟨xs, xs_eq⟩
       rw [hc] at xs_eq
       subst xs
-      have cid := chosen.1 P
-      have uid := chosen.2 P
       step with alloc.vec.Vec.index_usize_spec xs_us i ult as ⟨v3, v3_eq⟩
       rw [hu] at v3_eq
       subst v3
@@ -1673,18 +1658,12 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       step with alloc.vec.Vec.index_usize_spec tax i tlt as ⟨ut, ut_eq⟩
       rw [ht] at ut_eq
       subst ut
-      have twCAle := smallCA P t.wages.val twle
-      have tdCAle := smallCA P t.dividends.val tdle
-      have tpCAle := smallCA P t.pensions.val tple
-      have swCAle := smallCap P st.wages.val stw
-      have sdCAle := smallCap P st.dividends.val std
-      have spCAle := smallCap P st.pensions.val stp
-      rw [cid] at twCAle
-      rw [cid] at tdCAle
-      rw [cid] at tpCAle
-      rw [cid] at swCAle
-      rw [cid] at sdCAle
-      rw [cid] at spCAle
+      have twCAle : t.wages.val ≤ 8 * big := by omega
+      have tdCAle : t.dividends.val ≤ 8 * big := by omega
+      have tpCAle : t.pensions.val ≤ 8 * big := by omega
+      have swCAle : st.wages.val ≤ 4 * 2 ^ 50 := by omega
+      have sdCAle : st.dividends.val ≤ 4 * 2 ^ 50 := by omega
+      have spCAle : st.pensions.val ≤ 4 * 2 ^ 50 := by omega
       -- s. 20(11).
       step with canada_over_fifteen_spec .Wages fu.wages.us t.wages (by omega) as ⟨i1, i1_eq⟩
       step with canada_over_fifteen_spec .Dividends fu.dividends.us t.dividends (by omega) as ⟨i2, i2_eq⟩
@@ -1698,7 +1677,7 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       have dedS : Stages.At.deducted g us ca view (usGainS x g us) (input x).carried P = deducted.val := by
         unfold Stages.At.deducted
         simp only [total, Returns.fromUS, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
-        rw [cfw, cfd, cfp, hUS, ← tw, ← td, ← tp, cid, cid, cid, deducted_eq, i5_eq, i4_eq, i1_eq, i2_eq, i3_eq]
+        rw [cfw, cfd, cfp, hUS, ← tw, ← td, ← tp, deducted_eq, i5_eq, i4_eq, i1_eq, i2_eq, i3_eq]
         rfl
       -- What Canada credits.
       step with canada_non_business_income_tax_spec .Wages fu.wages.us t.wages 0#u128 (by omega) as ⟨i6, i6_eq⟩
@@ -1711,16 +1690,16 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       step as ⟨i11, i11_eq⟩
       have crS : ∀ k (r : U128) (y : U128) (f : U128) (tk : U128) (ak : U128) (kk : taxes.Kind), kind kk = k →
           Stages.At.caFromUS g ca view P k = f.val →
-          view.toCA P (Stages.usTax g us (paidS x) (usGainS x g us) (input x).carried P k) = tk.val →
-          view.toCA P (Stages.atSource g us (paidS x) P k) = ak.val →
+          Stages.usTax g us (paidS x) (usGainS x g us) (input x).carried P k = tk.val →
+          Stages.atSource g us (paidS x) P k = ak.val →
           y.val = Canada.nonBusinessIncomeTax (kind kk) f.val tk.val (0#u128).val → r.val = min y.val ak.val →
           Stages.At.creditable g us ca view (usGainS x g us) (input x).carried P k = r.val := by
         intro k r y f tk ak kk hk hf ht ha hy hr
         unfold Stages.At.creditable
         rw [hUS, hf, ht, ha, hr, hy, hk]; rfl
-      have crw := crS .wages i7 i6 fu.wages.us t.wages st.wages .Wages rfl cfw (by rw [← tw]; exact cid _) (by rw [asw]; exact cid _) i6_eq i7_eq
-      have crd := crS .dividends i9 i8 fu.dividends.us t.dividends st.dividends .Dividends rfl cfd (by rw [← td]; exact cid _) (by rw [asd]; exact cid _) i8_eq i9_eq
-      have crp := crS .pensions i11 i10 fu.pensions.us t.pensions st.pensions .Pensions rfl cfp (by rw [← tp]; exact cid _) (by rw [asp]; exact cid _) i10_eq i11_eq
+      have crw := crS .wages i7 i6 fu.wages.us t.wages st.wages .Wages rfl cfw (by rw [← tw]) asw i6_eq i7_eq
+      have crd := crS .dividends i9 i8 fu.dividends.us t.dividends st.dividends .Dividends rfl cfd (by rw [← td]) asd i8_eq i9_eq
+      have crp := crS .pensions i11 i10 fu.pensions.us t.pensions st.pensions .Pensions rfl cfp (by rw [← tp]) asp i10_eq i11_eq
       have h7 : i7.val ≤ st.wages.val := by rw [i7_eq]; exact Nat.min_le_right _ _
       have h9 : i9.val ≤ st.dividends.val := by rw [i9_eq]; exact Nat.min_le_right _ _
       have h11 : i11.val ≤ st.pensions.val := by rw [i11_eq]; exact Nat.min_le_right _ _
@@ -1821,8 +1800,7 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       have := Nat.mul_le_mul b2le (le_trans (Nat.min_le_left netGain.val whole.val) tcgle)
       step with share_spec b2 netGain whole (by scalar_tac) as ⟨i25, i25_eq⟩
       have i25le : i25.val ≤ 2 ^ 75 := by rw [i25_eq]; exact le_trans (share_le _ _ _) b2le
-      have i25USDle := smallUS P i25.val i25le
-      rw [uid] at i25USDle
+      have i25USDle : i25.val ≤ 2 ^ 75 := i25le
       step with treaty_source_wide_spec person.facts.status.resident_in_canada i22 (.Gains i25)
         (fun t' ht' => by simp only [treatyItem, CanadaUS.Item.gains.injEq] at ht'; subst ht'; scalar_tac)
         as ⟨at1, at1_eq⟩
@@ -1844,17 +1822,17 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       have part26le : part26.val ≤ 2 ^ 75 := by
         rw [part26_eq]
         exact (share_le _ _ _).trans b2le
-      have i26_eq := part26_eq.trans (uid _).symm
+      have i26_eq := part26_eq
       step with share_spec b2 base.dividends.us tot (fitsB _) as ⟨part27, part27_eq⟩
       have part27le : part27.val ≤ 2 ^ 75 := by
         rw [part27_eq]
         exact (share_le _ _ _).trans b2le
-      have i27_eq := part27_eq.trans (uid _).symm
+      have i27_eq := part27_eq
       step with share_spec b2 base.pensions.us tot (fitsB _) as ⟨part28, part28_eq⟩
       have part28le : part28.val ≤ 2 ^ 75 := by
         rw [part28_eq]
         exact (share_le _ _ _).trans b2le
-      have i28_eq := part28_eq.trans (uid _).symm
+      have i28_eq := part28_eq
       step as ⟨i29, i29_eq⟩
       have fitsC : ∀ y : U128, y.val ≤ 4 * 2 ^ 50 → i29.val * min y.val i18.val ≤ U128.max := fun y hy => by
         have := Nat.mul_le_mul (show i29.val ≤ 2 ^ 75 by rw [i29_eq]; omega)
@@ -1864,17 +1842,17 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       have part30le : part30.val ≤ 2 ^ 75 := by
         rw [part30_eq]
         exact (share_le _ _ _).trans (by omega)
-      have i30_eq := part30_eq.trans (uid _).symm
+      have i30_eq := part30_eq
       step with share_spec i29 i9 i18 (fitsC _ (by omega)) as ⟨part31, part31_eq⟩
       have part31le : part31.val ≤ 2 ^ 75 := by
         rw [part31_eq]
         exact (share_le _ _ _).trans (by omega)
-      have i31_eq := part31_eq.trans (uid _).symm
+      have i31_eq := part31_eq
       step with share_spec i29 i11 i18 (fitsC _ (by omega)) as ⟨part32, part32_eq⟩
       have part32le : part32.val ≤ 2 ^ 75 := by
         rw [part32_eq]
         exact (share_le _ _ _).trans (by omega)
-      have i32_eq := part32_eq.trans (uid _).symm
+      have i32_eq := part32_eq
       step as ⟨i33, i33_eq⟩
       step as ⟨i34, i34_eq⟩
       step as ⟨i35, i35_eq⟩
@@ -1923,7 +1901,7 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
         unfold Stages.At.gainAt
         rw [hUS, beforeS, netGainS, dedS, ← rep.xsCA, ← rep.usGain, hab, at1_eq]
         simp only [treatyItem]
-        rw [uid, i25_eq, whole_eq, i20_eq, i22_eq]
+        rw [i25_eq, whole_eq, i20_eq, i22_eq]
         have sg := hd.shortGain P
         have sl := hd.shortLoss P
         change (g.usShort (input x).year P).toNat = _ at sg
@@ -1938,7 +1916,7 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       have baseS : Stages.At.base g us ca view (usGainS x g us) caGain (input x).carried P = income base := by
         unfold Stages.At.base
         rw [hUS, gainAtS, netGainS, dedS, ← rep.xsCA, base_eq, sourceItems]
-      have onS : ∀ k (r y : U128), (income base).amount k .us = y.val → r.val = view.toUS P (share b2.val y.val tot.val) →
+      have onS : ∀ k (r y : U128), (income base).amount k .us = y.val → r.val = share b2.val y.val tot.val →
           Stages.At.canadaOn g us ca view (usGainS x g us) caGain (input x).carried P k = r.val := by
         intro k r y hy hr
         unfold Stages.At.canadaOn
@@ -1947,7 +1925,7 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       have ond := onS .dividends part27 base.dividends.us rfl i27_eq
       have onp := onS .pensions part28 base.pensions.us rfl i28_eq
       have credS : ∀ k (r y : U128), Stages.At.creditable g us ca view (usGainS x g us) (input x).carried P k = y.val →
-          r.val = view.toUS P (share i29.val y.val i18.val) →
+          r.val = share i29.val y.val i18.val →
           Stages.At.credited g us ca view (usGainS x g us) caGain (input x).carried P k = r.val := by
         intro k r y hy hr
         unfold Stages.At.credited
@@ -2000,8 +1978,8 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
         unfold Stages.At.canadaPaid
         rw [beforeS, baseS]
         cases cat
-        · rw [uid]; exact ps_eq src
-        · rw [uid]; exact ps1_eq src
+        · exact ps_eq src
+        · exact ps1_eq src
       have rep1 : Rep1At x g us ca view caGain P
           { income := i13, aged := (65#u128 <= i14), rrsp_deduction := i15, foreign := i17, foreign_tax := i18,
             carried := i19, net_capital_losses := person.carried.canada_losses,
@@ -2023,9 +2001,9 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
               intro k
               unfold Stages.At.left Stages.At.canadaOn
               rw [beforeS]
-              exact (leftover_le _ _ _ _).trans (smallUS P _ ((share_le _ _ _).trans b2le))
+              exact (leftover_le _ _ _ _).trans ((share_le _ _ _).trans b2le)
             exact (fromUS_filter_le _ _ cat (each .wages) (each .dividends) (each .pensions)).trans (by decide)
-          · exact (smallUS P _ ((share_le _ _ _).trans b2le)).trans (by decide)
+          · exact ((share_le _ _ _).trans b2le).trans (by decide)
       simp only [alloc.vec.Vec.length] at l1 l2 l3 l4
       refine ⟨by omega, ?_, ?_, ?_, ?_, fun r hr => ?_, by omega⟩
       · simp only [alloc.vec.Vec.length, filed1_eq, List.length_append, List.length_singleton]; omega
@@ -2058,10 +2036,7 @@ theorem year1_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input
       ∀ q : Fin x.people.length, ∃ f ga t cp, r.1.val[q.val]? = some f ∧ r.2.1.val[q.val]? = some ga ∧
         r.2.2.1.val[q.val]? = some t ∧ r.2.2.2.val[q.val]? = some cp ∧ Rep1 x g us ca q f ga t cp ⦄ := by
   apply year1_loop1_at_spec hv hs hd x.paid (Stages.Views.common (paidS x)) rfl (caGainS x g ca)
-    (by intro; rfl) rfl (commonCreditView x) (by intro p a h; exact h)
-    (by intro p a bound; change a ≤ 8 * big; omega)
-    (by intro p a bound; change a ≤ 4 * 2 ^ 50; omega)
-    (small_giftGain hs) (caGainS_le (g := g) (ca := ca) hs) h0 (paidRep_of hs h0) _ tax htax
+    (by intro; rfl) rfl (small_giftGain hs) (caGainS_le (g := g) (ca := ca) hs) h0 (paidRep_of hs h0) _ tax htax
   intro p c hc
   obtain ⟨-, -, -, -, -, rows⟩ := h0
   obtain ⟨a, u, c', ug, cg, -, -, hc', -, -, rep⟩ := rows p
@@ -2168,10 +2143,6 @@ theorem year1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x)
     (hUS : view.us = paidS x) (caGain : Fin x.people.length → ℤ)
     (gainLaw : ∀ p, caGain p = ca.taxed g.wrapper ((input x).canadaGains p) - Returns.donated (view.canada p) true)
     (sameLength : cad.length = x.paid.length)
-    (chosen : CreditView x view)
-    (smallUS : ∀ p a, a ≤ 2 ^ 75 → view.toUS p a ≤ 2 ^ 75)
-    (smallCA : ∀ p a, a ≤ 4 * big → view.toCA p a ≤ 8 * big)
-    (smallCap : ∀ p a, a ≤ 2 * 2 ^ 50 → view.toCA p a ≤ 4 * 2 ^ 50)
     (boundGift : ∀ p, total (view.canada p) giftGain ≤ 2 ^ 50)
     (boundGain : ∀ p, (caGain p).natAbs ≤ 2 ^ 50)
     (selectCA : ∀ p places, (∀ i ∈ places.val, i.val < x.paid.length) →
@@ -2219,8 +2190,7 @@ theorem year1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x)
     have same := Option.some.inj (eq.symm.trans found)
     subst same
     exact sourceRead p c row.xsCA row.caPlaced
-  step with year1_loop1_at_spec hv hs hd cad view hUS caGain gainLaw sameLength chosen smallUS smallCA
-    smallCap boundGift boundGain h0 hpaid sourced tax htax as ⟨filed, gain_at, tc, cps, l1, l2, l3, l4, rows1⟩
+  step with year1_loop1_at_spec hv hs hd cad view hUS caGain gainLaw sameLength boundGift boundGain h0 hpaid sourced tax htax as ⟨filed, gain_at, tc, cps, l1, l2, l3, l4, rows1⟩
   simp only [alloc.vec.Vec.length] at lp lu lc lg lcg l1 l2 l3 l4
   refine ⟨⟨lp, lu, lg, lcg, l1, l2, l3, l4, fun p => ?_, fun p => ?_⟩, hpaid⟩
   · obtain ⟨a, u, c, ug, cg, ha, hu, -, hug, hcg, rep⟩ := rows p
@@ -2242,9 +2212,7 @@ theorem year1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).De
     taxes.returns.year1 x ⦃ y => TablesRep x g us ca y ⦄ := by
   unfold taxes.returns.year1
   step with year1_at_spec hv hs hd x.paid (Stages.Views.common (paidS x)) rfl (caGainS x g ca) (by intro; rfl)
-    rfl (commonCreditView x) (by intro p a bound; exact bound)
-    (by intro p a bound; change a ≤ 8 * big; omega)
-    (by intro p a bound; change a ≤ 4 * 2 ^ 50; omega) (small_giftGain hs) (caGainS_le (g := g) (ca := ca) hs)
+    rfl (small_giftGain hs) (caGainS_le (g := g) (ca := ca) hs)
     (fun p a _ read => read) (small_paidS hs) (fun p c read _ => read) as ⟨y, rep, _⟩
   exact rep
 

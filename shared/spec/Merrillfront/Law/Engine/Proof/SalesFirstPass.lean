@@ -510,14 +510,14 @@ theorem bases_total (P : Fin x.people.length) :
 theorem treaty_stage (P : Fin x.people.length) (k : Kind) (hk : k ≠ .gains) :
     Stages.At.treaty g us ca (Stages.Views.common (paidS x)) (usGainS x g us) (caGainS x g ca) (input x).carried P k =
       (Returns.Stage.usCredit g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried P k).1 := by
-  unfold Stages.At.treaty Stages.At.canadaOn Returns.Stage.usCredit Returns.usTreatyCredit Returns.translatedTaxShare
+  unfold Stages.At.treaty Stages.At.canadaOn Returns.Stage.usCredit Returns.usTreatyCredit
   rw [bases_other P k hk .us, bases_total P]
   rfl
 
 theorem left_stage (P : Fin x.people.length) (k : Kind) (hk : k ≠ .gains) :
     Stages.At.left g us ca (Stages.Views.common (paidS x)) (usGainS x g us) (caGainS x g ca) (input x).carried P k =
       (Returns.Stage.usCredit g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried P k).2 := by
-  unfold Stages.At.left Stages.At.canadaOn Returns.Stage.usCredit Returns.usTreatyCredit Returns.translatedTaxShare
+  unfold Stages.At.left Stages.At.canadaOn Returns.Stage.usCredit Returns.usTreatyCredit
   rw [bases_other P k hk .us, bases_total P]
   rfl
 

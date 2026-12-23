@@ -512,16 +512,8 @@ theorem preparationPoolAt_common_and_paid_spec (hs : (input x).Small) (hd : (inp
   let common : AssemblyView x g ca :=
     ⟨x.paid, Stages.Views.common (paidS x), caGainS x g ca, rfl, fun _ => rfl, fun _ => rfl⟩
   have ready : AssemblyInputs common := by
-    refine ⟨rfl, ⟨fun _ _ => rfl, fun _ _ => rfl⟩, ?_, ?_, ?_, small_giftGain hs, caGainS_le hs,
-      small_paidS hs, fun _ _ _ same => same, fun _ _ same _ => same⟩
-    · intro _ _ bound
-      exact bound
-    · intro _ a bound
-      change a ≤ 8 * big
-      omega
-    · intro _ a bound
-      change a ≤ 4 * 2 ^ 50
-      omega
+    exact ⟨rfl, small_giftGain hs, caGainS_le hs, small_paidS hs, fun _ _ _ same => same,
+      fun _ _ same _ => same⟩
   have estimates := preparationPoolAt_tables_and_paid_spec hs hd common ready tables q p index member memberAt
   exact estimates
 

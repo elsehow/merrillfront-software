@@ -51,15 +51,13 @@ def atSource (p : Fin n) (k : Kind) := CanadaUS.nonCitizenTax us.rates (married 
   (((xsUS g us paid p).filter fun e => e.2.kind = k ∧ Returns.source g p (xsUS g us paid p) e.2 = .us).map fun e => (e.1.amount, e.2))
 end
 
-/-- The two payment views and their tax-credit translations. -/
+/-- The two payment views. -/
 structure Views (n : ℕ) where
   us : Fin n → List (Payment (Fin n) ℕ Item)
   canada : Fin n → List (Payment (Fin n) ℕ Item)
-  toUS : Fin n → ℕ → ℕ
-  toCA : Fin n → ℕ → ℕ
 
 abbrev Views.common {n : ℕ} (paid : Fin n → List (Payment (Fin n) ℕ Item)) : Views n :=
-  ⟨paid, paid, fun _ => id, fun _ => id⟩
+  ⟨paid, paid⟩
 
 namespace At
 
@@ -70,9 +68,9 @@ variable {n : ℕ} {year : TaxYear} (g : Given (Fin n) ℕ) (us : TaxTreatment y
 
 def caFromUS (p : Fin n) (k : Kind) := (caBaseAt g p (xsCA g ca view.canada p) (xsCA g ca view.us p) 0 .canada 0).amount k .us
 def deducted (p : Fin n) := total fromUS fun k => Canada.overFifteen k (caFromUS g ca view p k)
-  (view.toCA p (usTax g us view.us usGain carried p k))
+  (usTax g us view.us usGain carried p k)
 def creditable (p : Fin n) (k : Kind) := min (Canada.nonBusinessIncomeTax k (caFromUS g ca view p k)
-  (view.toCA p (usTax g us view.us usGain carried p k)) 0) (view.toCA p (atSource g us view.us p k))
+  (usTax g us view.us usGain carried p k) 0) (atSource g us view.us p k)
 def filed (p : Fin n) : Canada.Return :=
   { income := caIncome (xsCA g ca view.canada p) (caGain p) (deducted g us ca view usGain carried p), aged := 65 ≤ g.age p year, deathYear := !(g.facts p).member,
     carried := (carried p).minimum.left.sum, netCapitalLosses := (carried p).canadaLosses,
@@ -85,23 +83,23 @@ def before (p : Fin n) := Canada.Return.tax ca.rates { filed g us ca view usGain
 def after (p : Fin n) := Canada.Return.tax ca.rates (filed g us ca view usGain caGain carried p)
 def netGain (p : Fin n) := netCapital (filed g us ca view usGain caGain carried p)
 def gainAt (p : Fin n) := CanadaUS.source (g.abroad p) (usGain p + g.usShort year p).toNat
-  (.gains (view.toUS p (share (before g us ca view usGain caGain carried p) (netGain g us ca view usGain caGain carried p)
-    (caBaseAt g p (xsCA g ca view.canada p) (xsCA g ca view.us p) (netGain g us ca view usGain caGain carried p) .canada (deducted g us ca view usGain carried p)).total)))
+  (.gains (share (before g us ca view usGain caGain carried p) (netGain g us ca view usGain caGain carried p)
+    (caBaseAt g p (xsCA g ca view.canada p) (xsCA g ca view.us p) (netGain g us ca view usGain caGain carried p) .canada (deducted g us ca view usGain carried p)).total))
 def base (p : Fin n) := caBaseAt g p (xsCA g ca view.canada p) (xsCA g ca view.us p) (netGain g us ca view usGain caGain carried p)
   (gainAt g us ca view usGain caGain carried p)
   (deducted g us ca view usGain carried p)
-def canadaOn (p : Fin n) (k : Kind) := view.toUS p (share (before g us ca view usGain caGain carried p)
-  ((base g us ca view usGain caGain carried p).amount k .us) (base g us ca view usGain caGain carried p).total)
-def credited (p : Fin n) (k : Kind) := view.toUS p (share
+def canadaOn (p : Fin n) (k : Kind) := share (before g us ca view usGain caGain carried p)
+  ((base g us ca view usGain caGain carried p).amount k .us) (base g us ca view usGain caGain carried p).total
+def credited (p : Fin n) (k : Kind) := share
   (before g us ca view usGain caGain carried p - after g us ca view usGain caGain carried p)
-  (creditable g us ca view usGain carried p k) (total fromUS (creditable g us ca view usGain carried p)))
+  (creditable g us ca view usGain carried p k) (total fromUS (creditable g us ca view usGain carried p))
 def treaty (p : Fin n) (k : Kind) := CanadaUS.usCredit (usTax g us view.us usGain carried p k) (atSource g us view.us p k)
   (canadaOn g us ca view usGain caGain carried p k) (credited g us ca view usGain caGain carried p k)
 def left (p : Fin n) (k : Kind) := CanadaUS.leftover (usTax g us view.us usGain carried p k) (atSource g us view.us p k)
   (canadaOn g us ca view usGain caGain carried p k) (credited g us ca view usGain caGain carried p k)
 def canadaPaid (p : Fin n) (c : US.Category) (s : Source) :=
   if s = .us then total (fromUS.filter (US.category · = c)) (left g us ca view usGain caGain carried p)
-  else view.toUS p (US.taxOn (before g us ca view usGain caGain carried p) (base g us ca view usGain caGain carried p) c s)
+  else US.taxOn (before g us ca view usGain caGain carried p) (base g us ca view usGain caGain carried p) c s
 def received (p : Fin n) := usReceived g (year := year) p (xsUS g us view.us p) (usGain p)
   (gainAt g us ca view usGain caGain carried p) (carried p).investment (contributedTo g.wrapper (view.us p) .ira)
   (carried p).sponsorWages (carried p).usLosses (givenOf (view.us p) true)

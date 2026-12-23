@@ -1504,15 +1504,10 @@ theorem assemble_from_prepared_spec (hv : InputValid x) (hs : (input x).Small) (
     exact ⟨usrok, by simp only [alloc.vec.Vec.length]; omega, carok, by simp only [alloc.vec.Vec.length]; omega,
       outlen, outok, slen⟩
 
-/-- The arithmetic and aligned-payment assumptions for the native tables.
-The views' conversions leave amounts alone, and the same payment indices
-read each country's native rows. -/
+/-- The arithmetic and aligned-payment assumptions for the native tables:
+the same payment indices read each country's native rows. -/
 structure AssemblyInputs (ctx : AssemblyView x g ca) : Prop where
   sameLength : ctx.cad.length = x.paid.length
-  chosen : CreditView x ctx.views
-  smallUS : ∀ p a, a ≤ 2 ^ 75 → ctx.views.toUS p a ≤ 2 ^ 75
-  smallCA : ∀ p a, a ≤ 4 * big → ctx.views.toCA p a ≤ 8 * big
-  smallCap : ∀ p a, a ≤ 2 * 2 ^ 50 → ctx.views.toCA p a ≤ 4 * 2 ^ 50
   boundGift : ∀ p, total (ctx.views.canada p) giftGain ≤ 2 ^ 50
   boundGain : ∀ p, (ctx.caGain p).natAbs ≤ 2 ^ 50
   boundPaid : ∀ p, total (ctx.views.canada p) (·.amount) ≤ 2 ^ 50
