@@ -128,7 +128,7 @@ theorem cdec_income (I : books.postings.Lots Lots.Inheriting) :
 theorem cdec_for (I : books.postings.Lots Lots.Inheriting) :
     (cDecCase I).For I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans identical
       zeroAssess decAction := by
-  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, rfl, ?_⟩⟩
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor chainConv { mayState with shell := () } 0#usize () () ()
       person dec.taxYear zeroReadings StepExamples.plans zeroAssess dec (StepExamples.law dec.taxYear)
       (StepExamples.law dec.taxYear.before) (house 300_00 0) decAction decOut 0#u64 0#u64 0#u64 0#u64 noFacts
@@ -362,7 +362,7 @@ theorem jan_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec Unit
     fin_cases k
     · exact u
     · exact c
-  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, rfl, ?_⟩⟩
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor chainConv { s1 with shell := () } 1#usize () () ()
       person jan.taxYear zeroReadings StepExamples.plans zeroAssess jan (StepExamples.law jan.taxYear)
       (StepExamples.law jan.taxYear.before) h1 janAction janOut 0#u64 0#u64 0#u64 0#u64 noFacts
@@ -550,7 +550,7 @@ theorem cfeb_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec Uni
     fin_cases k
     · exact u
     · exact c
-  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, rfl, ?_⟩⟩
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor chainConv { s1 with shell := () } 2#usize () () ()
       person feb.taxYear zeroReadings StepExamples.plans zeroAssess feb (StepExamples.law feb.taxYear)
       (StepExamples.law feb.taxYear.before) h2 cfebAction cfebOut 0#u64 0#u64 0#u64 0#u64 noFacts

@@ -51,8 +51,10 @@ under the forecast's assumption about its law (`indexed`: `IndexedLaw.TodaysLawI
 December the year's close (`CloseIn`: the ledger closes exactly in December, and the assessor's taxes and
 the year's withholding fit the close), or, as the run's last, the close of the year so far and the ending
 (`LastIn`: the assessor's taxes and the year's withholding fit the close, the year's
-law and, in January, the year before's are today's indexed). Its life events are none, or deaths, each
-passed by the ledger in turn: of a spouse, whose share the other owner takes (`Passes`), and, in the
+law and, in January, the year before's are today's indexed). Its life events are none (the shell
+passing no death, or calling the ledger's `pass` once with none, as the simulator's shell does: that
+call changes only when the last month was closed, which nothing tied reads, `ledger_pass_spec`), or
+deaths, each passed by the ledger in turn: of a spouse, whose share the other owner takes (`Passes`), and, in the
 run's last month only, after those the last death (`PassesLast`), with which the ledger ends the run. A
 month with a life event other than a death is not yet told, so `month`, `last` and `Tied` say nothing of
 it.
@@ -729,14 +731,18 @@ def Spouses (x : Args J P Sec W Status Rates N Item Level Spending Market)
   | _, _, _, _, _ => False
 
 /-- **The month's life events, at the state `s4` the settlement leaves, and what its close is told
-after them** (`Q`): either the month has none and the shell passes no death, `Q` holding at `s4`; or the
-shell passes deaths of a spouse, one for each of the month's events in turn (`Spouses`), and `Q` holds at
-whatever state the last returns, with the shell's record of the deaths. -/
+after them** (`Q`): either the month has none, and the shell passes no death, `Q` holding at `s4`, or
+calls the ledger's `pass` once with no death, as the simulator's shell does, `Q` holding at whatever state
+it returns, with the shell's record of the call; or the shell passes deaths of a spouse, one for each of
+the month's events in turn (`Spouses`), and `Q` holds at whatever state the last returns, with the
+shell's record of the deaths. -/
 def Passes (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (x : Args J P Sec W Status Rates N Item Level Spending Market)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (Q : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S → Prop) : Prop :=
-  (x.o.events = [] ∧ C.death s4 x.m x.closing = Result.ok [] ∧ Q s4) ∨
+  (x.o.events = [] ∧ ((C.death s4 x.m x.closing = Result.ok [] ∧ Q s4) ∨
+    ∃ none : DeathArgs, C.death s4 x.m x.closing = Result.ok [none] ∧ none.death = Option.none ∧
+      ∀ s5, deathPhase Lots.inheritingBI s4 none = Result.ok s5 → Q { s5 with shell := C.afterDeath s4 })) ∨
   ∃ (da : DeathArgs) (ds : List DeathArgs), C.death s4 x.m x.closing = Result.ok (da :: ds) ∧
     Spouses Rl pool plans identical assess x h a [] s4 (da :: ds) x.o.events
       fun s5 => Q { s5 with shell := C.afterDeath s4 }
@@ -953,9 +959,21 @@ theorem passes (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
           (R.country k) x.month.taxYear) ∧
       TieBasket.Clear identical (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1.register ∧
       TieDues.Dated x.month.taxYear (Merrillfront.step plans identical assess x.month x.law x.before h a x.o).1 := by
-  rcases ps with ⟨hev, alive, q⟩ | ⟨da, ds, hd, sp⟩
+  rcases ps with ⟨hev, ⟨alive, q⟩ | ⟨na, hd, hn, q⟩⟩ | ⟨da, ds, hd, sp⟩
   · rw [Args.noEvents_eq x hev] at cA4 dc' rw' clear' dt
     exact ⟨s4, by simp [modelBook, alive], q, cA4, dc', rw', clear', dt⟩
+  · rw [Args.noEvents_eq x hev] at cA4 dc' rw' clear' dt
+    obtain ⟨s5, hs5⟩ := deathPhase_returns Lots.inheritingBI (Lots.inheritingBequest (W := W) (Z := Z) Rl pool)
+      s4 na (fun ev he => by rw [hn] at he; cases he)
+    have hp := pass_at_death_deaths I Lots.inheritingBI AI C (s' := s5) hd (List.cons_ne_nil _ _)
+      (by simp only [deathsPhase, hs5, bind_ok])
+    obtain ⟨hg, hpay, hann, hpo, how⟩ := Tie.deathPhase_keeps hs5
+    have hl := deathPhase_none_lots hn hs5
+    refine ⟨_, hp, q s5 hs5, ⟨Tie.corr_of_same cA4.1 hg hpay hann hpo how rfl (fun _ _ => rfl) rfl rfl rfl, ?_⟩,
+      dc', rw', clear', dt⟩
+    show (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).Rep s5.lots _
+    rw [hl]
+    exact cA4.2
   · obtain ⟨s5, hs5, q, cA5, clear5⟩ := spouses Rl pool person R plans identical assess x h a ow' clearR [] s4
       (da :: ds) x.o.events _ cA4 clear' sp
     have hp := pass_at_death_deaths I Lots.inheritingBI AI C hd (List.cons_ne_nil _ _) hs5

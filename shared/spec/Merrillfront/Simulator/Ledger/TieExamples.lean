@@ -941,7 +941,7 @@ theorem may_income (I : books.postings.Lots Lots.Inheriting) :
 theorem may_for (I : books.postings.Lots Lots.Inheriting) :
     (mayCase I).For I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical
       zeroAssess mayAction := by
-  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, rfl, ?_⟩⟩
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor mayConv { mayState with shell := () } 0#usize () () ()
       person may.taxYear zeroReadings StepExamples.plans zeroAssess may (StepExamples.law may.taxYear)
       (StepExamples.law may.taxYear.before) (house 300_00 0) mayAction mayOut 0#u64 0#u64 0#u64 0#u64 noFacts
@@ -1667,7 +1667,7 @@ theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
     (hj : Execute.ListedJournal I U spec) :
     (julyCase I hj).For I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical
       zeroAssess julyAction := by
-  refine ⟨⟨rfl, rfl, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, rfl, ?_⟩⟩
+  refine ⟨⟨rfl, rfl, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show TradeIn I Lots.inheritingBI zeroAssessor julyConv julyState { julyS1 I hj with shell := () } 0#usize () ()
       () person july.taxYear zeroReadings StepExamples.plans identical zeroAssess july
       (StepExamples.law july.taxYear) (StepExamples.law july.taxYear.before) (house 300_00 0) julyAction julyOut
@@ -1873,7 +1873,7 @@ theorem zero_assesses (g : Journal.Ghost Country Person ℕ Wrapper 2) (fx : U64
 theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
     (decCase I).For I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical
       zeroAssess decAction := by
-  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, rfl, ?_⟩⟩
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor decConv { mayState with shell := () } 0#usize () () ()
       person dec.taxYear zeroReadings StepExamples.plans zeroAssess dec (StepExamples.law dec.taxYear)
       (StepExamples.law dec.taxYear.before) (house 300_00 0) decAction decOut 0#u64 0#u64 0#u64 0#u64 noFacts
@@ -2126,7 +2126,7 @@ theorem feb_indexed (tax : books.ledger.Tax) (level : ℕ) (hc : IndexedLaw.Clos
 theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
     (febCase I).For I reading pool zeroAssessor febConv person zeroReadings StepExamples.plans identical
       febAssess febAction := by
-  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, rfl, ?_⟩⟩
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor febConv { febState with shell := () } 0#usize () () ()
       person feb.taxYear zeroReadings StepExamples.plans febAssess feb (StepExamples.law feb.taxYear)
       (StepExamples.law feb.taxYear.before) (house 300_00 0) febAction febOut 0#u64 0#u64 0#u64 0#u64 noFacts

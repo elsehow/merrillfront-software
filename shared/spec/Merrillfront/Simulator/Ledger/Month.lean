@@ -862,6 +862,23 @@ theorem deathPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledge
     exact finish_returns s _ _ i2 (e, b2)
       ⟨⟨k, hr⟩, withCash_eq_self _ _ (by rw [cash2]; rfl), rep2⟩
 
+/-- **A call of the death phase with no death keeps the lots**: `ledger.pass` with no death changes only
+when the last month was closed (`ledger_pass_spec`). -/
+theorem deathPhase_none_lots {BI : books.ledger.Bequest L} {s s' : MState M S} {a : DeathArgs}
+    (hn : a.death = none) (h : deathPhase BI s a = Result.ok s') : s'.lots = s.lots := by
+  unfold deathPhase at h
+  rw [hn] at h
+  obtain ⟨out, hout, hpost⟩ := spec_ok_val (ledger_pass_spec BI s.g.who s.g.tallies.gains s.lots
+    a.month a.quote)
+  rw [hout] at h
+  obtain ⟨who', gains', lots'⟩ := out
+  simp only [Prod.mk.injEq] at hpost
+  obtain ⟨-, -, hl⟩ := hpost
+  subst hl
+  simp only [bind_ok] at h
+  obtain ⟨-, _, -, -, hl, -⟩ := finish_spec h
+  exact hl
+
 /-- What the month's deaths need of their arguments: each death's, at the state the one before it
 leaves (`DeathPre`). -/
 def DeathsPre (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) : MState M S → List DeathArgs → Prop

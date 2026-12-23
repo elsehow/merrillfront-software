@@ -804,7 +804,7 @@ theorem law_paying_2026 (k : Fin 2) :
 theorem g_for (hlong : ∀ day, ∃ b, TI.long terms day = Result.ok b) :
     (gCase (gains0 := gains0) hlong).For (realLots TI terms gains0) reading pool zeroAssessor gConv person
       zeroReadings StepExamples.plans identical zeroAssess gAction := by
-  refine ⟨⟨rfl, rfl, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, rfl, ?_⟩⟩
+  refine ⟨⟨rfl, rfl, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show TradeIn (realLots TI terms gains0) Lots.inheritingBI zeroAssessor gConv gStart
       { gS1 (gains0 := gains0) hlong with shell := () } 0#usize () () () person gMonth.taxYear zeroReadings
       StepExamples.plans identical zeroAssess gMonth (StepExamples.law gMonth.taxYear)
