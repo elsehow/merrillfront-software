@@ -509,13 +509,13 @@ structure LastIn [FinEnum J] [FinEnum P] {M : Spec J P Sec W N L} (AI : books.le
     (C.closeArgs s5 m closing true).level (C.closeArgs s5 m closing true).fx
     (C.closeArgs s5 m closing true).marks = Result.ok (core.result.Result.Ok closed, g') →
     ∀ cl tax level, g'.owing.this.closed = some cl → IndexedLaw.ClosedFrom cl tax level →
-    IndexedLaw.TodaysLawIndexed R.country (assess month.taxYear law h el).tax tax level
+    IndexedLaw.TodaysLawIndexed R.country (assess month.taxYear law (h.atEnd assess month before el) el).tax tax level
   fits : ∀ k : Fin 2,
-    -2 ^ 63 ≤ (((assess month.taxYear law h el).tax (R.country k)).due : ℤ) -
-      ((assess month.taxYear law h el).tax (R.country k)).refund -
+    -2 ^ 63 ≤ (((assess month.taxYear law (h.atEnd assess month before el) el).tax (R.country k)).due : ℤ) -
+      ((assess month.taxYear law (h.atEnd assess month before el) el).tax (R.country k)).refund -
       Withheld.toward h.withheld (R.country k) month.taxYear ∧
-    (((assess month.taxYear law h el).tax (R.country k)).due : ℤ) -
-      ((assess month.taxYear law h el).tax (R.country k)).refund -
+    (((assess month.taxYear law (h.atEnd assess month before el) el).tax (R.country k)).due : ℤ) -
+      ((assess month.taxYear law (h.atEnd assess month before el) el).tax (R.country k)).refund -
       Withheld.toward h.withheld (R.country k) month.taxYear < 2 ^ 63
   fits_before : s5.g.owing.before.assessed = false → ∀ k : Fin 2,
     -2 ^ 63 ≤ (((assess month.taxYear.before before h el).tax (R.country k)).due : ℤ) -

@@ -933,7 +933,8 @@ def Household.resources (h : Household Jurisdiction Person Account Security Wrap
 
 /-- **What is left owing at the end of a horizon**: at the end everything owed
 is owed. Each year not yet assessed, the last month's and the year before it
-if that was not either, is assessed early as if it ended with the month; each
+if that was not either, is assessed early as if it ended with the month, the
+year before first; each
 country's balance for it, and for the year before if that was assessed but
 its balance has not yet fallen due (`Laws.balances`: its due day is after the
 last month), is dated the first day after; and what of those balances, net,
@@ -948,8 +949,29 @@ structure Ending (Jurisdiction Carry : Type) where
   balances : List (TaxDue Jurisdiction)
   unpaid : ℕ
 
+/-- **The household the end of a horizon assesses its last year on**: `h`, but
+while no country has assessed the year before (a run ending in January, or in
+February before that year's assessment), carrying what the year before's
+assessment, under its law `before` and the ending's `elections`, carries out of
+it: the ending settles the year before first. Until the year before is assessed,
+in February, the household's carry (`Household.carried`) is the one into the
+year before, which the last year would otherwise read stale. For instance, a
+loss of $10,000 carried into 2030 and used up by a gain of $10,000 that year
+leaves nothing to carry into 2031; with another gain of $10,000 in January 2031
+and the run ending in that month, the last year read on the stale carry would
+net the January gain against the $10,000 loss and leave it untaxed, while the
+year's tax on the gain is not nothing. -/
+def Household.atEnd (assess : Assess Jurisdiction Person Account Security Wrapper Status Item Carry Election Rates)
+    (month : Month) (before : Laws Jurisdiction Person Wrapper Status Rates month.taxYear.before)
+    (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (elections : Election) :
+    Household Jurisdiction Person Account Security Wrapper Status Item Carry :=
+  if (FinEnum.toList Jurisdiction).all fun j => (h.assessed j month.taxYear.before).isNone then
+    { h with carried := (assess _ before h elections).carried }
+  else h
+
 /-- **The end of a horizon** after `month`, the last: at `price`, the quote of the
-first day after it, with the `elections` the household would make. -/
+first day after it, with the `elections` the household would make; the last year
+assessed on the carry the year before leaves it (`Household.atEnd`). -/
 def ending (assess : Assess Jurisdiction Person Account Security Wrapper Status Item Carry Election Rates)
     (plans : Plans Jurisdiction Wrapper) (month : Month)
     (law : Laws Jurisdiction Person Wrapper Status Rates month.taxYear)
@@ -959,7 +981,8 @@ def ending (assess : Assess Jurisdiction Person Account Security Wrapper Status 
   let unassessed := fun year => (FinEnum.toList Jurisdiction).all fun j => (h.assessed j year).isNone
   let assessed :=
     (if unassessed month.taxYear.before then [(month.taxYear.before, assess _ before h elections)] else []) ++
-    (if unassessed month.taxYear then [(month.taxYear, assess _ law h elections)] else [])
+    (if unassessed month.taxYear then
+      [(month.taxYear, assess _ law (h.atEnd assess month before elections) elections)] else [])
   let balance := fun j year (a : Assessment) =>
     (⟨j, year, (month + 1).first, true, (a.due : ℤ) - a.refund -
       paidOnAccount h.demanded h.withheld j year⟩ : TaxDue Jurisdiction)

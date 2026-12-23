@@ -49,7 +49,8 @@ theorem ending_sum [FinEnum J] [FinEnum P] (assess : Assess J P (Fin N) Sec W St
       (if Unassessed h M.taxYear.before then
         ((FinEnum.toList J).map fun j => bal h j M.taxYear.before ((assess _ before h el).tax j)).sum else 0) +
       (if Unassessed h M.taxYear then
-        ((FinEnum.toList J).map fun j => bal h j M.taxYear ((assess _ law h el).tax j)).sum else 0) +
+        ((FinEnum.toList J).map fun j => bal h j M.taxYear
+          ((assess _ law (h.atEnd assess M before el) el).tax j)).sum else 0) +
       ((FinEnum.toList J).map fun j => ((h.assessed j M.taxYear.before).elim 0 fun a =>
         if (M + 1).first.days ≤ ((before j).paying.due.on M.taxYear.before).days then
           bal h j M.taxYear.before a else 0)).sum := by
@@ -107,12 +108,12 @@ theorem left_over_ending [FinEnum J] [FinEnum P] (country : Fin 2 → J) (bij : 
     (pays : ∀ k : Fin 2, TieFallDue.PaysAs (DuesFall.payingOf k.val) (before (country k)).paying)
     (cl : books.ledger.Closing) (tax : books.ledger.Tax) (level : ℕ) (hfrom : IndexedLaw.ClosedFrom cl tax level)
     (hw : ∀ k : Fin 2, (cl.withheld.val[k.val]!).val = Withheld.toward h.withheld (country k) M.taxYear)
-    (indexed : IndexedLaw.TodaysLawIndexed country (assess M.taxYear law h el).tax tax level)
+    (indexed : IndexedLaw.TodaysLawIndexed country (assess M.taxYear law (h.atEnd assess M before el) el).tax tax level)
     (fits : ∀ k : Fin 2,
-      -2 ^ 63 ≤ (((assess M.taxYear law h el).tax (country k)).due : ℤ) -
-        ((assess M.taxYear law h el).tax (country k)).refund - Withheld.toward h.withheld (country k) M.taxYear ∧
-      (((assess M.taxYear law h el).tax (country k)).due : ℤ) -
-        ((assess M.taxYear law h el).tax (country k)).refund - Withheld.toward h.withheld (country k) M.taxYear <
+      -2 ^ 63 ≤ (((assess M.taxYear law (h.atEnd assess M before el) el).tax (country k)).due : ℤ) -
+        ((assess M.taxYear law (h.atEnd assess M before el) el).tax (country k)).refund - Withheld.toward h.withheld (country k) M.taxYear ∧
+      (((assess M.taxYear law (h.atEnd assess M before el) el).tax (country k)).due : ℤ) -
+        ((assess M.taxYear law (h.atEnd assess M before el) el).tax (country k)).refund - Withheld.toward h.withheld (country k) M.taxYear <
         2 ^ 63)
     (indexed_before : ow.before.assessed = false → ∀ cl0, ow.before.closed = some cl0 →
       ∃ tax0 level0, IndexedLaw.ClosedFrom cl0 tax0 level0 ∧
@@ -145,7 +146,7 @@ theorem left_over_ending [FinEnum J] [FinEnum P] (country : Fin 2 → J) (bij : 
   simp only [↓reduceIte, TieFallDue.sum_countries country bij]
   -- This year: each country's balance of the year's close.
   have hT : ∀ k : Fin 2, termV { ow.this with closed := some cl } cl k.val =
-      bal h (country k) M.taxYear ((assess M.taxYear law h el).tax (country k)) := by
+      bal h (country k) M.taxYear ((assess M.taxYear law (h.atEnd assess M before el) el).tax (country k)) := by
     intro k
     unfold termV
     simp only [dU k, Bool.false_eq_true, ↓reduceIte]
@@ -156,8 +157,8 @@ theorem left_over_ending [FinEnum J] [FinEnum P] (country : Fin 2 → J) (bij : 
     push_cast
     ring
   have lT : leftOverV { ow.this with closed := some cl } =
-      bal h (country 0) M.taxYear ((assess M.taxYear law h el).tax (country 0)) +
-        bal h (country 1) M.taxYear ((assess M.taxYear law h el).tax (country 1)) := by
+      bal h (country 0) M.taxYear ((assess M.taxYear law (h.atEnd assess M before el) el).tax (country 0)) +
+        bal h (country 1) M.taxYear ((assess M.taxYear law (h.atEnd assess M before el) el).tax (country 1)) := by
     unfold leftOverV
     exact congrArg₂ (· + ·) (hT 0) (hT 1)
   rw [lT]
