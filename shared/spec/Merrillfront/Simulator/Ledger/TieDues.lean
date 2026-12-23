@@ -186,19 +186,21 @@ omit [DecidableEq P] [DecidableEq Sec] in
 theorem taxYear_of_toMonth {d : Date} {month : Month} (h : d.toMonth = month) : d.taxYear = month.taxYear := by
   rw [← Date.taxYear_toMonth, h]
 
-/-- **A month's records are dated in its tax year**, when its pays and payouts are: what the month
-contributes and withdraws is dated on the action's date, made only when that is in the month; what is drawn
-and given, on the action's day of the month; what is received, on its pay's or payout's day. So a household
-whose records are dated no later than the month's tax year still is after the month. -/
-theorem step_dated [FinEnum J] [FinEnum P] {Rates : J → Type} {Election : Type}
+/-- **A month adds only records dated in its tax year**, when its pays and payouts are: the payments and
+the withholding after the month are those before it and new ones, each dated in the month's tax year. What
+the month contributes and withdraws is dated on the action's date, made only when that is in the month; what
+is drawn and given, on the action's day of the month; what is received, on its pay's or payout's day. -/
+theorem step_fresh [FinEnum J] [FinEnum P] {Rates : J → Type} {Election : Type}
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec W Status Rates Item)
-    (hp : ∀ p ∈ o.pays, p.date.taxYear = month.taxYear) (hpo : ∀ x ∈ o.payouts, x.date.taxYear = month.taxYear)
-    (d : Dated month.taxYear h) :
-    Dated month.taxYear (step plans identical assess month law before h a o).1 := by
+    (hp : ∀ p ∈ o.pays, p.date.taxYear = month.taxYear) (hpo : ∀ x ∈ o.payouts, x.date.taxYear = month.taxYear) :
+    (∃ np, (step plans identical assess month law before h a o).1.paid = h.paid ++ np ∧
+      ∀ p ∈ np, p.date.taxYear = month.taxYear) ∧
+    ∃ nw, (step plans identical assess month law before h a o).1.withheld = h.withheld ++ nw ∧
+      ∀ w ∈ nw, w.date.taxYear = month.taxYear := by
   let assessed := if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none
   let known := Assessed.record month assessed h.assessed
   let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
@@ -264,31 +266,45 @@ theorem step_dated [FinEnum J] [FinEnum P] {Rates : J → Type} {Election : Type
       show (given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))).2.2.2.1 = []
       rw [e]; simp [Household.withdraw]
     rw [this] at hx; cases hx
+  refine ⟨⟨_, hpaid, fun p hm => ?_⟩, _, hwith, fun w hm => ?_⟩
+  · simp only [List.mem_append] at hm
+    rcases hm with ((((((hm | hm) | hm) | hm) | hm) | hm) | hm)
+    · exact hG p hm
+    · exact hT p hm
+    · exact rI.1 p hm
+    · rw [drawn_dated _ _ _ _ p hm]; exact hday
+    · rw [drawn_dated _ _ _ _ p hm]; exact hday
+    · rw [cashGifts_dated _ _ _ _ _ p hm]; exact hday
+    · exact rL.1 p hm
+  · simp only [List.mem_append] at hm
+    rcases hm with (hm | hm) | hm
+    · exact hTW w hm
+    · exact rI.2 w hm
+    · simp only [List.mem_flatMap, Pay.withholdings, List.mem_map] at hm
+      obtain ⟨p, hpm, _, -, rfl⟩ := hm
+      exact hpL p hpm
+
+/-- **A month's records are dated in its tax year**, when its pays and payouts are (`step_fresh`): a
+household whose records are dated no later than the month's tax year still is after the month. -/
+theorem step_dated [FinEnum J] [FinEnum P] {Rates : J → Type} {Election : Type}
+    (plans : Plans J W) (identical : J → Sec → Sec → Bool)
+    (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
+    (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
+    (o : Outside J P (Fin N) Sec W Status Rates Item)
+    (hp : ∀ p ∈ o.pays, p.date.taxYear = month.taxYear) (hpo : ∀ x ∈ o.payouts, x.date.taxYear = month.taxYear)
+    (d : Dated month.taxYear h) :
+    Dated month.taxYear (step plans identical assess month law before h a o).1 := by
+  obtain ⟨⟨np, hpaid, hnp⟩, nw, hwith, hnw⟩ := step_fresh plans identical assess month law before h a o hp hpo
   refine ⟨fun p hm => ?_, fun w hm => ?_⟩
   · rw [hpaid] at hm
     rcases List.mem_append.mp hm with hm | hm
     · exact d.1 p hm
-    · suffices e : p.date.taxYear = month.taxYear by rw [e]
-      simp only [List.mem_append] at hm
-      rcases hm with ((((((hm | hm) | hm) | hm) | hm) | hm) | hm)
-      · exact hG p hm
-      · exact hT p hm
-      · exact rI.1 p hm
-      · rw [drawn_dated _ _ _ _ p hm]; exact hday
-      · rw [drawn_dated _ _ _ _ p hm]; exact hday
-      · rw [cashGifts_dated _ _ _ _ _ p hm]; exact hday
-      · exact rL.1 p hm
+    · rw [hnp p hm]
   · rw [hwith] at hm
     rcases List.mem_append.mp hm with hm | hm
     · exact d.2 w hm
-    · suffices e : w.date.taxYear = month.taxYear by rw [e]
-      simp only [List.mem_append] at hm
-      rcases hm with (hm | hm) | hm
-      · exact hTW w hm
-      · exact rI.2 w hm
-      · simp only [List.mem_flatMap, Pay.withholdings, List.mem_map] at hm
-        obtain ⟨p, hpm, _, -, rfl⟩ := hm
-        exact hpL p hpm
+    · rw [hnw w hm]
 
 end Dating
 

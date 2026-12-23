@@ -57,6 +57,104 @@ theorem clear_liveAll [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum
   rw [(liveAll_register law quote exchange es g).2] at amem
   exact clear j l mem a amem
 
+/-- **What a register adds to each record is dated as `ok` allows**, its sales as they were. -/
+def DatedGrowth {Account : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Account] [DecidableEq Sec] [Fintype Account]
+    (ok : Date → Prop) (r r' : Books.Register J P Account Sec W) : Prop :=
+  r'.sold = r.sold ∧ ∀ j p, ∃ added, r'.realized j p = r.realized j p ++ added ∧ ∀ x ∈ added, ok x.date
+
+theorem DatedGrowth.refl {Account : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Account] [DecidableEq Sec] [Fintype Account]
+    (ok : Date → Prop) (r : Books.Register J P Account Sec W) : DatedGrowth ok r r :=
+  ⟨rfl, fun _ _ => ⟨[], by simp, by simp⟩⟩
+
+theorem DatedGrowth.trans {Account : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Account] [DecidableEq Sec] [Fintype Account]
+    {ok : Date → Prop} {r r' r'' : Books.Register J P Account Sec W}
+    (g : DatedGrowth ok r r') (g' : DatedGrowth ok r' r'') : DatedGrowth ok r r'' := by
+  refine ⟨g'.1.trans g.1, fun j p => ?_⟩
+  obtain ⟨a, ha, da⟩ := g.2 j p
+  obtain ⟨a', ha', da'⟩ := g'.2 j p
+  refine ⟨a ++ a', by rw [ha', ha, List.append_assoc], fun x hx => ?_⟩
+  rcases List.mem_append.mp hx with hx | hx
+  · exact da x hx
+  · exact da' x hx
+
+theorem DatedGrowth.mono {Account : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Account] [DecidableEq Sec] [Fintype Account]
+    {ok ok' : Date → Prop} {r r' : Books.Register J P Account Sec W} (g : DatedGrowth ok r r')
+    (h : ∀ d, ok d → ok' d) : DatedGrowth ok' r r' :=
+  ⟨g.1, fun j p => by obtain ⟨a, ha, da⟩ := g.2 j p; exact ⟨a, ha, fun x hx => h _ (da x hx)⟩⟩
+
+/-- **A register grown by records dated outside the tax year `y` holds in `y` what it held**: the year's
+record beyond its sales (`TieBasket.residual`) is as it was. -/
+theorem DatedGrowth.residual {Account : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Account] [DecidableEq Sec]
+    [Fintype Account] {y : ℕ} {r r' : Books.Register J P Account Sec W}
+    (g : DatedGrowth (fun d => d.taxYear.year ≠ y) r r') (j : J) (p : P) (account : Account) :
+    TieBasket.residual r' j p account y = TieBasket.residual r j p account y := by
+  obtain ⟨a, ha, da⟩ := g.2 j p
+  unfold TieBasket.residual
+  rw [g.1, ha, TieBasket.gainsIn_append]
+  have : TieBasket.gainsIn a account y = 0 := by
+    unfold TieBasket.gainsIn
+    rw [List.filter_eq_nil_iff.mpr fun x hx => by simpa using fun _ => da x hx]
+    rfl
+  rw [this, add_zero]
+
+/-- **A booked history's records are dated on its day** (`Books.book`), its sales as they were. -/
+theorem book_dated [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P] {Account : Type}
+    [DecidableEq Account] [Fintype Account]
+    (date : Date) :
+    ∀ (ops : List (Books.Op J P Account Sec × Account)) (b b' : Books J P Account Sec W)
+      (r r' : Books.Register J P Account Sec W), Books.book date ops b r = some (b', r') →
+      DatedGrowth (fun d => d = date) r r'
+  | [], b, b', r, r', booked => by
+    simp only [Books.book, Option.some.injEq, Prod.mk.injEq] at booked
+    obtain ⟨-, rfl⟩ := booked
+    exact DatedGrowth.refl _ r
+  | (op, account) :: rest, b, b', r, r', booked => by
+    simp only [Books.book, Option.bind_eq_some_iff, Prod.exists] at booked
+    obtain ⟨next, c, -, later⟩ := booked
+    have one : DatedGrowth (fun d => d = date) r
+        { r with realized := fun j member => r.realized j member ++ Books.gained date account c j member } :=
+      ⟨rfl, fun j p => ⟨_, rfl, fun x hx => ?_⟩⟩
+    · exact one.trans (book_dated date rest next b' _ r' later)
+    unfold Books.gained at hx
+    split at hx
+    · cases hx
+    · rw [List.mem_singleton] at hx
+      rw [hx]
+
+/-- **A death's records are dated on its day**, its sales as they were (`Household.die`). -/
+theorem die_dated [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P] {year : TaxYear}
+    (h : Household J P (Fin N) Sec W Status Item Carry) (law : Laws J P W Status Rates year) (price : Sec → ℕ)
+    (exchange : J → ℕ → ℕ) (date : Date) (dead : P)
+    {after : Household J P (Fin N) Sec W Status Item Carry} {ops : List (Books.Op J P (Fin N) Sec)}
+    (died : h.die law price exchange date dead = some (after, ops)) :
+    DatedGrowth (fun d => d = date) h.register after.register := by
+  unfold Household.die Household.dieWith at died
+  simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.exists] at died
+  obtain ⟨a, r₁, b₁, b, r₂, b₂, c, r₃, b₃, e, r₄, b₄, f, -, -, e₅⟩ := died
+  obtain ⟨rfl, -⟩ := Prod.mk.inj e₅
+  exact (((book_dated date _ _ _ _ _ b₁).trans (book_dated date _ _ _ _ _ b₂)).trans
+    (book_dated date _ _ _ _ _ b₃)).trans (book_dated date _ _ _ _ _ b₄)
+
+/-- **Life events add records dated on their days only**, and sell nothing: each record the register
+gains is dated on the day of one of the events. -/
+theorem liveAll_dated [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P] {year : TaxYear}
+    (law : Laws J P W Status Rates year) (quote : Date → Sec → ℕ) (exchange : Date → J → ℕ → ℕ) :
+    ∀ (es : List (LifeEvent P Status)) (g : Household J P (Fin N) Sec W Status Item Carry),
+      DatedGrowth (fun d => ∃ e ∈ es, d = e.date) g.register (g.liveAll law quote exchange es).1.register
+  | [], g => DatedGrowth.refl _ _
+  | e :: rest, g => by
+    have one : DatedGrowth (fun d => d = e.date) g.register (g.live law quote exchange e).1.register := by
+      unfold Household.live
+      by_cases died : e.kind = .died
+      · simp only [died, ↓reduceIte]
+        cases is : g.die law (quote e.date) (exchange e.date) e.date e.person with
+        | none => exact DatedGrowth.refl _ _
+        | some x => exact die_dated g law _ _ _ _ is
+      · simp only [died, ↓reduceIte]
+        exact DatedGrowth.refl _ _
+    exact (one.mono fun d hd => ⟨e, List.mem_cons_self .., hd⟩).trans
+      ((liveAll_dated law quote exchange rest _).mono fun d ⟨e', he', hd⟩ => ⟨e', List.mem_cons_of_mem _ he', hd⟩)
+
 /-- **The quiet part of the month changes only the household's cash**: the receipts, the tax payment, the
 spending and the receipt of the payouts. -/
 theorem quiet_cashOnly [DecidableEq J] [DecidableEq P] [DecidableEq Sec]

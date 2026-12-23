@@ -279,6 +279,26 @@ theorem yearSold_grow {Rl : Reading J P Sec N} {Y : TaxYear} {sold sold' fresh :
   rw [split, split, grew p, List.filter_append,
     (List.filter_eq_self (l := fresh p)).mpr fun y hy => by simpa using (dated p y hy).1]
 
+omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
+/-- The taxable sales of another year after a month are those before: the month's fresh parts are all in
+its own year. -/
+theorem yearSold_other {Rl : Reading J P Sec N} {Y Y' : TaxYear} {sold sold' fresh : P → List (Books.Sold J (Fin N))}
+    (grew : ∀ m, (sold' m).filter (fun y => y.account = Rl.taxable) =
+      (sold m).filter (fun y => y.account = Rl.taxable) ++ fresh m)
+    (dated : ∀ m, ∀ y ∈ fresh m, y.date.taxYear.year = Y.year ∧ y.account = Rl.taxable) (ne : Y'.year ≠ Y.year)
+    (p : P) : yearSold Rl Y' sold' p = yearSold Rl Y' sold p := by
+  have split : ∀ l : List (Books.Sold J (Fin N)), (l.filter fun y => y.account = Rl.taxable ∧
+      y.date.taxYear.year = Y'.year) = (l.filter fun y => y.account = Rl.taxable).filter
+        fun y => y.date.taxYear.year = Y'.year := fun l => by
+    rw [List.filter_filter]
+    congr 1
+    funext y
+    simp [Bool.and_comm]
+  unfold yearSold
+  rw [split, split, grew p, List.filter_append,
+    (List.filter_eq_nil_iff (l := fresh p)).mpr fun y hy => by simpa [(dated p y hy).1] using Ne.symm ne,
+    List.append_nil]
+
 end Corr
 
 /-! ## 2. The ledger's death against the specification's -/

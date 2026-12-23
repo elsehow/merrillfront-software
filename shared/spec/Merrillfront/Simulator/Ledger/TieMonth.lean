@@ -392,18 +392,20 @@ tax owing (`tallies.canada_owing`), which only the opening and the year's close 
 abbrev Carried := Array (Array U64 3#usize) 2#usize × Array U64 2#usize
 
 /-- **What the run's engine reads besides the household**, for the month tie, of the assessor's
-arguments `A` and the households `H`: how it reads the ledger's carry into a year (`carry`), the run's
-price level of each year (`level`, class (a)), what the ledger's assessor is told at an assessment
-(`told`: of its arguments, the state, the exchange rate, the year and the household, and the estimate
-the shell keeps of it, if any; class (b) for the simulator's shell, `ShellAssessor.ShellTold`), and when
-a year of a household fits the engine (`fits`, class (a)). -/
-structure Reads (A Carry H : Type) where
+arguments `A`, the persons `P` and the households `H`: how it reads the ledger's carry into a year
+(`carry`), the run's price level of each year (`level`, class (a)), what the ledger's assessor is told at
+an assessment (`told`: of its arguments, the state, the exchange rate, the year and the household, and the
+estimate the shell keeps of it, if any; class (b) for the simulator's shell, `ShellAssessor.ShellTold`),
+when a year of a household fits the engine (`fits`, class (a)), and the date it reads of a person's death
+(`died p d`: the run dates the death of `p` on `d`, class (a)). -/
+structure Reads (A Carry P H : Type) where
   carry : Carried → Carry
   level : TaxYear → ℕ
   told : A → books.ledger.State → U64 → TaxYear → H → Option (Array U64 2#usize) → Prop
   fits : TaxYear → H → Prop
+  died : P → Date → Prop
 
-instance {A Carry H : Type} : CoeFun (Reads A Carry H) (fun _ => Carried → Carry) := ⟨Reads.carry⟩
+instance {A Carry P H : Type} : CoeFun (Reads A Carry P H) (fun _ => Carried → Carry) := ⟨Reads.carry⟩
 
 /-- **What the driver's close of a month is told**, at the state `s5` the death phase leaves (the
 settlement's if no one dies), the month `m`, the level `closing` there, of the specification's month
@@ -419,7 +421,7 @@ settlement's if no one dies), the month `m`, the level `closing` there, of the s
 structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L} (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s5 : MState M S) (m : Usize) (closing : Level)
     (month : Month) (R : Readings J P (Fin N) Item) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
-    (carry : Reads A Carry (Household J P (Fin N) Sec W Status Item Carry))
+    (carry : Reads A Carry P (Household J P (Fin N) Sec W Status Item Carry))
     (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
   closes : C.closes s5 m = decide (month.index % 12 + 1 = 12)
   assesses : month.index % 12 + 1 = 12 →

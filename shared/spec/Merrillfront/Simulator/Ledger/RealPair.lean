@@ -2,6 +2,7 @@ module
 
 public import Merrillfront.Simulator.Ledger.HouseholdYear
 public import Merrillfront.Simulator.Ledger.TieAny
+public import Merrillfront.Simulator.Ledger.SaleTerms
 
 /-!
 # The real pair: the shell's assessor and the forecast's engine
@@ -15,7 +16,8 @@ returns a tax of a state that stands for a household (`Stands`), under what the 
 fitting the engine and the ledger (`YearFit`, class (a)), that tax is the engine's assessment of the
 household, indexed, and what it carries is the engine's (`real_close`); so the pair agrees, as the month
 tie takes it (`real_agrees`, `TieAny.Agrees`), read as `realReads` reads. Likewise of the open year's
-estimate (`real_estimate`).
+estimate (`real_estimate`). The engine reads a year's records only (`real_local`, `TieAny.YearLocal`): its
+year is the household's year of them (`householdYear_keeps`), each death as the run dates it.
 -/
 
 @[expose] public section
@@ -237,13 +239,15 @@ theorem real_estimate (c : Run J P Sec N Item) (L : ForecastLaw) (country : J �
 
 /-- **What the forecast's engine reads besides the household**: the ledger's carry, read
 (`HouseholdYear.carryRead`), the run's price level of each year, the shell's assessor told as `ShellTold`
-says (class (b)) at the run's exchange rate, and a year fitting as `YearFit` says and as the gain
-tallies need (`TieGains.YearFits`), class (a). -/
+says (class (b)) at the run's exchange rate, a year fitting as `YearFit` says and as the gain
+tallies need (`TieGains.YearFits`), class (a), and the run's date of each owner's death (`Run.death`): a
+death on `d` is the death the run dates on `d`, class (a). -/
 def realReads (c : Run J P Sec N Item) (L : ForecastLaw) :
-    TieMonth.Reads ShellArgs CarryN (Household J P (Fin N) Sec W Status Item CarryN) :=
+    TieMonth.Reads ShellArgs CarryN P (Household J P (Fin N) Sec W Status Item CarryN) :=
   ⟨carryRead, c.level,
     fun a st fx Y h est => ShellTold a st fx Y (bornArr c) (diedArr c h Y) (L.us Y) (c.canada Y) est ∧ fx.val = c.fx,
-    fun Y h => YearFit c L h Y ∧ TieGains.YearFits c.Rl Y h.register⟩
+    fun Y h => YearFit c L h Y ∧ TieGains.YearFits c.Rl Y h.register,
+    fun p d => ∀ i, c.person i = p → Lots.SaleTerms.Reads (c.death i) d⟩
 
 /-- **The real pair agrees** (`TieAny.Agrees`), the shell's assessor and the forecast's engine, at every
 close and on every estimate of the open year, under the forecast's law (`LawOk`, class (a)). -/
@@ -257,6 +261,53 @@ theorem real_agrees [FinEnum J] [FinEnum P] (c : Run J P Sec N Item) (L : Foreca
       tax ht law el
   · exact real_estimate c L country hc lok h Y a st fx e told.1 told.2 ⟨fig, po, rows, gains.2.2 fits.2, cc, lv⟩
       fits.1 law el pays rw
+
+omit [DecidableEq J] [DecidableEq Sec] in
+/-- Records added outside the year `Y` leave the year's figures of them. -/
+theorem dated_out {α : Type} {date : α → TaxYear} {Y : TaxYear} {new : List α} (hn : ∀ x ∈ new, date x ≠ Y)
+    (f : α → Bool) (hf : ∀ x, f x = true → date x = Y) : new.filter f = [] :=
+  List.filter_eq_nil_iff.mpr fun x hx e => hn x hx (hf x (by simpa using e))
+
+omit [DecidableEq J] in
+/-- **The household's year reads the year's records only**: of two households one of which keeps the year
+`Y` of the other (`TieAny.KeepsYear`, the run dating each death as `realReads` reads it), the year is the
+same. -/
+theorem householdYear_keeps [FinEnum J] [FinEnum P] (c : Run J P Sec N Item) (L : ForecastLaw) {Y : TaxYear}
+    {h h' : Household J P (Fin N) Sec W Status Item CarryN}
+    (k : TieAny.KeepsYear c.Rl (realReads (W := W) (Status := Status) c L) Y h h') :
+    householdYear c h' Y = householdYear c h Y := by
+  obtain ⟨np, hp, hnp⟩ := k.paid
+  obtain ⟨nw, hw, hnw⟩ := k.withheld
+  have pn : ∀ (g : Payment P (Fin N) Item → Bool) (q : P),
+      (np.filter fun x => decide (x.person = q ∧ x.date.taxYear = Y) && g x) = [] :=
+    fun g q => dated_out (date := fun x : Payment P (Fin N) Item => x.date.taxYear) hnp _ fun x e => by simp_all
+  have wn : ∀ q : P, (nw.filter fun w => decide (w.person = q ∧ w.date.taxYear = Y)) = [] :=
+    fun q => dated_out (date := fun w : Withheld J P => w.date.taxYear) hnw _ fun x e => by simp_all
+  have died : ∀ i, diedOf c h' Y i = diedOf c h Y i := by
+    intro i
+    rcases k.member (c.person i) with e | ⟨d, hd, lt⟩
+    · unfold diedOf; rw [e]
+    · have hy := (hd i rfl).1
+      unfold diedOf
+      simp only [show ¬ (c.death i).year.val ≤ Y.year by omega, and_false, ↓reduceIte]
+  have owner : ∀ i, ownerH c h' Y i = ownerH c h Y i := by
+    intro i
+    unfold ownerH salesH rowsH
+    simp only [Tie.paidFigure, Tie.receivedFigure, Tie.drawnFigure, Tie.withheldFigure, hp, hw,
+      List.filter_append, pn, wn, List.append_nil, k.sold, k.residual, k.carried, died]
+  unfold householdYear
+  rw [owner 0, owner 1]
+
+omit [DecidableEq J] in
+/-- **The forecast's engine reads the year's records only** (`TieAny.YearLocal`), the run dating each death
+as `realReads` reads it: it reads a year of the household through the household's year alone
+(`householdYear_keeps`) and the carry. -/
+theorem real_local [FinEnum J] [FinEnum P] (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2) :
+    TieAny.YearLocal (W := W) (Status := Status) (Election := Election) (Rates := Rates) c.Rl
+      (assessOf c L country) (realReads c L) := by
+  intro Y law h h' el k
+  unfold assessOf
+  rw [householdYear_keeps c L k, k.carried]
 
 end Pair
 

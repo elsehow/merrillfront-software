@@ -544,11 +544,12 @@ def zeroAssessor : books.ledger.Assessor Unit :=
   ⟨fun _ _ _ _ _ _ => Result.ok ⟨0#i64, Array.repeat 2#usize 0#i64, Array.repeat 2#usize 0#u64,
     Array.repeat 2#usize 0#u64, Array.repeat 2#usize (Array.repeat 3#usize 0#u64)⟩⟩
 
-/-- The household's carry is nothing to read, the price level `lvl` throughout, and the assessor is told
-nothing that matters but that the shell's estimate of the open year is nothing. -/
-def zeroReads (lvl : ℕ) : TieMonth.Reads Unit Unit (Household Country Person (Fin 2) ℕ Wrapper Status Item Unit) :=
+/-- The household's carry is nothing to read, the price level `lvl` throughout, the assessor is told
+nothing that matters but that the shell's estimate of the open year is nothing, and no death date
+matters. -/
+def zeroReads (lvl : ℕ) : TieMonth.Reads Unit Unit Person (Household Country Person (Fin 2) ℕ Wrapper Status Item Unit) :=
   ⟨fun _ => (), fun _ => lvl, fun _ _ _ _ _ est => ∀ e, est = some e → e = Array.repeat 2#usize 0#u64,
-    fun _ _ => True⟩
+    fun _ _ => True, fun _ _ => True⟩
 
 /-- The examples' reading, at the price level one. -/
 abbrev zeroCarry := zeroReads 1
@@ -1008,8 +1009,9 @@ theorem may_for (I : books.postings.Lots Lots.Inheriting) :
       fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide)⟩
 
-/-- **January leaves the engine's assessment of the year before as it was**, the engine assessing nothing. -/
-theorem zero_local : YearLocal StepExamples.plans identical zeroAssess := fun _ _ _ _ _ _ _ _ _ => rfl
+/-- **The engine reads the year's records only**, assessing nothing whatever it reads. -/
+theorem zero_local {r : TieMonth.Reads Unit Unit Person (Household Country Person (Fin 2) ℕ Wrapper Status Item Unit)} :
+    YearLocal reading zeroAssess r := fun _ _ _ _ _ _ => rfl
 
 theorem nominal_zero (level : ℕ) : CloseOk.Nominal level 0 := by
   simp only [CloseOk.Nominal, Closes.nominalV, Year.postBill, Year.inflate, Year.scaledI, Year.scaleU,
@@ -2042,7 +2044,7 @@ def febAssess : Assess Country Person (Fin 2) ℕ Wrapper Status Item Unit Unit 
 
 /-- What February's run reads besides the household: as the other examples, but no close of it is
 told anything, since it closes no year. -/
-def febReads : TieMonth.Reads Unit Unit (Household Country Person (Fin 2) ℕ Wrapper Status Item Unit) :=
+def febReads : TieMonth.Reads Unit Unit Person (Household Country Person (Fin 2) ℕ Wrapper Status Item Unit) :=
   { zeroCarry with told := fun _ _ _ _ _ _ => False }
 
 /-- **February's pair agrees**, at every close and on every estimate, none being told. -/
@@ -2265,7 +2267,7 @@ theorem feb_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting �
         (Merrillfront.step StepExamples.plans identical febAssess feb (StepExamples.law feb.taxYear)
           (StepExamples.law feb.taxYear.before) (house 300_00 0) febAction febOut).1 := by
   obtain ⟨sells, named, R⟩ := TieAny.month I reading pool zeroAssessor febConv person zeroReadings
-    StepExamples.plans identical febAssess febReads hj (fun _ _ _ _ _ _ _ _ _ => rfl) feb_agrees febState (house 300_00 0) febArgs feb_inv
+    StepExamples.plans identical febAssess febReads hj (fun _ _ _ _ _ _ => rfl) feb_agrees febState (house 300_00 0) febArgs feb_inv
     (febCase I)
   have none : sells = [] := named
   subst none
