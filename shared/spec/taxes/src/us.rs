@@ -1020,14 +1020,14 @@ pub fn highest_gain_rate() -> u128 {
 }
 
 /// How much of `part` of a gain the regular credit's limit counts, at the
-/// highest §1 rate `top` (`US.counted`).
+/// highest §1 rate `top` (`US.counted`). The gain's tax, in millionths, is
+/// shared as its whole millionths per cent of gain and the rest, so that no
+/// product exceeds the gain times itself.
 pub fn counted(top: u128, rates: &Schedule, below: u128, gain: u128, part: u128) -> u128 {
+    let tax = sub(owed_all(rates, below + gain), owed_all(rates, below));
+    let each = div(tax, gain);
     div(
-        share(
-            sub(owed_all(rates, below + gain), owed_all(rates, below)),
-            part,
-            gain,
-        ),
+        each * min(part, gain) + share(sub(tax, each * gain), part, gain),
         top,
     )
 }

@@ -6062,7 +6062,7 @@ def us.preferred_taxed
   min i i1
 
 /-- [taxes::us::counted]:
-    Source: 'src/us.rs', lines 1024:0-1033:1
+    Source: 'src/us.rs', lines 1026:0-1033:1
     Visibility: public -/
 def us.counted
   (top : Std.U128) (rates : schedule.Schedule) (below : Std.U128)
@@ -6072,9 +6072,15 @@ def us.counted
   let i ← below + gain
   let i1 ← schedule.owed_all rates i
   let i2 ← schedule.owed_all rates below
-  let i3 ← sub i1 i2
-  let i4 ← schedule.share i3 part gain
-  div i4 top
+  let tax ← sub i1 i2
+  let each ← div tax gain
+  let i3 ← min part gain
+  let i4 ← each * i3
+  let i5 ← each * gain
+  let i6 ← sub tax i5
+  let i7 ← schedule.share i6 part gain
+  let i8 ← i4 + i7
+  div i8 top
 
 /-- [taxes::us::regular_base]:
     Source: 'src/us.rs', lines 867:0-870:1
