@@ -276,18 +276,19 @@ theorem executePhase_made {I : books.postings.Lots L} {U : L → ℕ → ℕ} (h
     (htax : taxable.val = M.taxable.val) (ha : taxable.val < s.g.cash.accounts.val.length)
     (hlN : s.g.cash.accounts.val.length ≤ N) {ex : books.ledger.Executed} {s1 : MState M S}
     (run : executePhase I s taxable month quote o = Result.ok (core.result.Result.Ok ex, s1)) :
-    Execute.ExecuteOk U taxable s.g.cash.accounts s.lots quote o s1.g.cash.accounts s1.lots ex ∧
-      Execute.Runs M I s.g.cash.accounts s.lots quote o s1.g.cash.accounts s1.lots ex ∧
+    Execute.ExecuteOk U taxable s.g.cash.accounts (M.lend s.lots s.g.tallies) quote o s1.g.cash.accounts
+        s1.lots ex ∧
+      Execute.Runs M I s.g.cash.accounts (M.lend s.lots s.g.tallies) quote o s1.g.cash.accounts s1.lots ex ∧
       s1.g.cash = { s.g.cash with accounts := s1.g.cash.accounts } ∧ s1.g.annual = s.g.annual ∧
-      s1.g.pay = s.g.pay ∧ s1.g.tallies = s.g.tallies ∧ s1.g.owing = s.g.owing := by
+      s1.g.pay = s.g.pay ∧ s1.g.tallies = M.kept s1.lots s.g.tallies ∧ s1.g.owing = s.g.owing := by
   unfold executePhase at run
-  obtain ⟨out, hout, hpost⟩ := spec_ok_val (Execute.execute_spec hj s.g.cash s.g.who s.lots taxable month
-    quote o s.inv htax ha hlN)
+  obtain ⟨out, hout, hpost⟩ := spec_ok_val (Execute.execute_spec hj s.g.cash s.g.who (M.lend s.lots s.g.tallies)
+    taxable month quote o (M.lend_inv _ _ s.inv) htax ha hlN)
   rw [hout] at run
   obtain ⟨r, cash', who', lots'⟩ := out
   obtain ⟨-, -, hc, -, hok, hruns, -⟩ := hpost
   simp only [bind_ok] at run
-  cases hf : finish s { s.g with cash := cash', who := who' } lots' with
+  cases hf : finish s { s.g with cash := cash', who := who', tallies := M.kept lots' s.g.tallies } lots' with
   | ret s1' =>
     simp [hf] at run
     obtain ⟨rfl, rfl⟩ := run
@@ -327,17 +328,17 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
     {ow : books.ledger.Owing} (corr : CorrAll M person year R s h dues ow)
-    (exchange : Date → J → ℕ → ℕ) (date : Date) (day : date.days = M.day s.lots)
+    (exchange : Date → J → ℕ → ℕ) (date : Date) (day : date.days = M.day (M.lend s.lots s.g.tallies))
     (prices : Date → Sec → ℕ) (charges : Fin N → Sec → ℕ)
     (given : ShelterGiven M quote h prices date charges) :
     ∃ sells : List (Sell (Fin N)),
       (∀ x ∈ sells, x.account = M.taxable ∨ x.account ∈ TieOrder.shelteredIn M o) ∧
-      (∃ tx, TieOrder.TaxableSales M I h.books s.lots quote o tx ∧
+      (∃ tx, TieOrder.TaxableSales M I h.books (M.lend s.lots s.g.tallies) quote o tx ∧
         sells = TieOrder.shelterOf M h.books s.g.cash.accounts quote o ++ tx) ∧
       ∀ (law : Laws J P W Status Rates ty) (identical : J → Sec → Sec → Bool) (mo : Month)
         (policy : Permissions (Fin N) Sec) (plans : Plans J W) (a : Action J (Fin N) Sec Election),
         a.sells = sells → a.charges = charges →
-        TieExecute.OrderIn M s.lots quote o h plans policy prices exchange date mo a law
+        TieExecute.OrderIn M (M.lend s.lots s.g.tallies) quote o h plans policy prices exchange date mo a law
           (TieOrder.shelterBuys M o s.g.cash.accounts s1.g.cash.accounts) → h.isPlan plans M.taxable = false →
         TieOrder.ShelterAllowed M h policy →
         TieBasket.Clear identical h.register →
@@ -352,11 +353,13 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
           CorrAll M person year R s1 hb dues ow := by
   obtain ⟨hok, hruns, hc, han, hpay, htal, how⟩ := executePhase_made hj s taxable month quote o htax ha hlN run
   obtain ⟨⟨cc, fc, pc, oq⟩, lc⟩ := corr
-  have tie : Execute.TaxTies M h.books s.g.cash.accounts s.lots := ⟨s.inv, lc, cc.cash M.taxable⟩
+  have tie : Execute.TaxTies M h.books s.g.cash.accounts (M.lend s.lots s.g.tallies) :=
+    ⟨M.lend_inv _ _ s.inv, M.lend_rep _ _ _ lc, cc.cash M.taxable⟩
   have start : TieOrder.ShelterStart M s.g.cash.accounts quote h prices date charges :=
     ⟨fun j _ => cc.cash j, fun j ne k => (cc.units j ne k).symm, given.two, given.quoted, given.small,
       given.free, given.unpooled⟩
-  obtain ⟨sells, hsells, hnamed, rest⟩ := TieOrder.order_basket M I taxable htax s.g.cash.accounts s.lots
+  obtain ⟨sells, hsells, hnamed, rest⟩ := TieOrder.order_basket M I taxable htax s.g.cash.accounts
+    (M.lend s.lots s.g.tallies)
     quote o s1.g.cash.accounts s1.lots ex hruns hok h tie exchange date day prices charges start
   refine ⟨sells, hsells, hnamed, fun law identical mo policy plans a hs hch hin ordinary allowed clear gate => ?_⟩
   obtain ⟨hb, ops, hreb, heq, clear', ties, cashO, sharesO⟩ :=
@@ -382,7 +385,9 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
   · intro i k; rw [han, hpaid]; exact fc.leave i k
   · intro i k; rw [han, hpaid]; exact fc.benefits i k
   · intro i k; rw [han, hwh]; exact fc.withheld i k
-  · intro i k; rw [htal, hpaid]; exact pc.payouts i k
+  · intro i k
+    obtain ⟨g, r, hk⟩ := M.kept_other s1.lots s.g.tallies
+    rw [htal, hk, hpaid]; exact pc.payouts i k
 
 end Order
 
@@ -445,7 +450,7 @@ theorem trade_of_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj
     (horder : C.order s m lv target sp = some oa) (ho : oa.order = some ord)
     (htax : oa.taxable.val = M.taxable.val) (ha : oa.taxable.val < s.g.cash.accounts.val.length)
     (hlN : s.g.cash.accounts.val.length ≤ N)
-    (returns : Execute.OrderReturns I s.lots s.g.cash.accounts oa.taxable oa.quote ord)
+    (returns : Execute.OrderReturns I (M.lend s.lots s.g.tallies) s.g.cash.accounts oa.taxable oa.quote ord)
     (accepts : ∀ ex s1, executePhase I s oa.taxable oa.month oa.quote ord = Result.ok (.Ok ex, s1) →
       ∃ sh s2, C.executed s s1 ex = .Ok sh ∧
         drawAll C { s1 with shell := sh } oa.draws = Result.ok (core.result.Result.Ok (), s2) ∧
@@ -838,7 +843,7 @@ structure TradeIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : book
       planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa where
   order_in : ∀ ex s1, executePhase I s oa.taxable oa.month oa.quote ord =
       Result.ok (core.result.Result.Ok ex, s1) →
-    TieExecute.OrderIn M s.lots oa.quote ord h plans o.permissions o.quote o.counted a.date month a law
+    TieExecute.OrderIn M (M.lend s.lots s.g.tallies) oa.quote ord h plans o.permissions o.quote o.counted a.date month a law
       (TieOrder.shelterBuys M ord s.g.cash.accounts s1.g.cash.accounts)
   allowed : TieOrder.ShelterAllowed M h o.permissions
   gate : GateIn M.taxable law identical h a (o.quote a.date) o.counted a.charges
@@ -1148,10 +1153,10 @@ theorem trading_month [FinEnum J] [FinEnum P]
     (horder : C.order s m lv target sp = some oa) (ho : oa.order = some ord)
     (htax : oa.taxable.val = M.taxable.val)
     (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3))
-    (date : Date) (day : date.days = M.day s.lots) (charges : Fin N → Sec → ℕ)
+    (date : Date) (day : date.days = M.day (M.lend s.lots s.g.tallies)) (charges : Fin N → Sec → ℕ)
     (given : ShelterGiven M oa.quote h o.quote date charges) :
     ∃ sells : List (Sell (Fin N)),
-      (∃ tx, TieOrder.TaxableSales M I h.books s.lots oa.quote ord tx ∧
+      (∃ tx, TieOrder.TaxableSales M I h.books (M.lend s.lots s.g.tallies) oa.quote ord tx ∧
         sells = TieOrder.shelterOf M h.books s.g.cash.accounts oa.quote ord ++ tx) ∧
       ∀ a : Action J (Fin N) Sec Election,
       a.sells = sells → a.charges = charges → a.date = date →

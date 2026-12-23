@@ -655,7 +655,8 @@ inductive Case (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
       (s3 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
       (horder : C.order s x.m x.lv x.target x.sp = some oa) (ho : oa.order = some ord)
       (htax : oa.taxable.val = (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).taxable.val)
-      (returns : Execute.OrderReturns I s.lots s.g.cash.accounts oa.taxable oa.quote ord)
+      (returns : Execute.OrderReturns I ((Lots.inheritingSpec (W := W) (Z := Z) Rl pool).lend s.lots s.g.tallies)
+        s.g.cash.accounts oa.taxable oa.quote ord)
       (accepts : ∀ ex s1, executePhase I s oa.taxable oa.month oa.quote ord = Result.ok (.Ok ex, s1) →
         ∃ sh s2, C.executed s s1 ex = .Ok sh ∧
           drawAll C { s1 with shell := sh } oa.draws = Result.ok (core.result.Result.Ok (), s2) ∧
@@ -693,7 +694,8 @@ def Case.Sells {s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S}
   | .quiet .., sells => sells = []
   | .drawing .., sells => sells = []
   | .trading oa ord .., sells =>
-    ∃ tx, TieOrder.TaxableSales (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) I h.books s.lots oa.quote ord tx ∧
+    ∃ tx, TieOrder.TaxableSales (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) I h.books
+      ((Lots.inheritingSpec (W := W) (Z := Z) Rl pool).lend s.lots s.g.tallies) oa.quote ord tx ∧
       sells = TieOrder.shelterOf (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) h.books s.g.cash.accounts oa.quote
         ord ++ tx
 

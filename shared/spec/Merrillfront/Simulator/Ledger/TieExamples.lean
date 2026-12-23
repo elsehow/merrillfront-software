@@ -169,6 +169,8 @@ noncomputable def lotsAt (day : U64) : Inheriting where
   steps := Array.repeat 3#usize none
   fx := 1_000_000#u64
   day := day
+  gains := Array.repeat 2#usize (Array.repeat 3#usize 0#i64)
+  rows := Array.repeat 2#usize (Array.repeat 2#usize (alloc.vec.Vec.new _))
 
 theorem shell_opening (day : U64) (s : Fin 2) : ShellOpening (lotsAt day) s units :=
   ⟨⟨1#usize, 0#usize, raw, count, open_eq, by simp [lotsAt, shards]⟩⟩
@@ -1289,7 +1291,8 @@ theorem july_execute (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inherit
     ∃ s1, executePhase I julyState 0#usize 0#usize julyQuote julyOrder = Result.ok (.Ok julyEx, s1) ∧
       (s1.g.cash = ⟨julyTraded, julyState.g.cash.bill, julyState.g.cash.overdue⟩ ∧
         s1.g.who = ⟨0#usize, julyState.g.who.last_closed, julyState.g.who.cash_weights⟩) ∧
-      s1.g = { julyState.g with cash := s1.g.cash, who := s1.g.who, lots := s1.g.lots, posted := s1.g.posted } ∧
+      s1.g = { julyState.g with cash := s1.g.cash, who := s1.g.who, tallies := spec.kept s1.lots julyState.g.tallies,
+                                lots := s1.g.lots, posted := s1.g.posted } ∧
       s1.shell = julyState.shell := by
   have A : julyState.g.cash.accounts.val = [account 300_00#u64, rrspAccount 0#u64] := rfl
   exact Execute.executePhase_of_ok hj julyState 0#usize 0#usize julyQuote julyOrder rfl (by rw [A]; decide)
@@ -1297,8 +1300,8 @@ theorem july_execute (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inherit
     (fun (c : books.ledger.Cash) (w : books.ledger.Who) =>
       c = ⟨julyTraded, julyState.g.cash.bill, julyState.g.cash.overdue⟩ ∧
         w = ⟨0#usize, julyState.g.who.last_closed, julyState.g.who.cash_weights⟩)
-    (Execute.execute_sheltered_ok hj julyState.g.cash julyState.g.who julyState.lots 0#usize 0#usize julyQuote
-      julyOrder julyState.inv (by rw [A]; decide) (by rw [A]; decide) ⟨by rw [A]; rfl, fun _ => ⟨rfl, rfl⟩⟩
+    (Execute.execute_sheltered_ok hj julyState.g.cash julyState.g.who (spec.lend julyState.lots julyState.g.tallies)
+      0#usize 0#usize julyQuote julyOrder (spec.lend_inv _ _ julyState.inv) (by rw [A]; decide) (by rw [A]; decide) ⟨by rw [A]; rfl, fun _ => ⟨rfl, rfl⟩⟩
       julyTraded july_trade (fun s => by fin_cases s <;> rfl) (fun s => by fin_cases s <;> rfl) rfl)
 
 /-- The state after July's order. -/
@@ -1322,9 +1325,9 @@ def julyConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv (some j
 picks are met paying nothing, and there is no fee and nothing to buy in the taxable account. -/
 theorem july_returns (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    Execute.OrderReturns I julyState.lots julyState.g.cash.accounts 0#usize julyQuote julyOrder := by
+    Execute.OrderReturns I (spec.lend julyState.lots julyState.g.tallies) julyState.g.cash.accounts 0#usize julyQuote julyOrder := by
   have A : julyState.g.cash.accounts.val = [account 300_00#u64, rrspAccount 0#u64] := rfl
-  obtain ⟨lots1, h1, inv1⟩ := hj.listed_none julyState.lots julyState.inv books.postings.STOCK
+  obtain ⟨lots1, h1, inv1⟩ := hj.listed_none (spec.lend julyState.lots julyState.g.tallies) (spec.lend_inv _ _ julyState.inv) books.postings.STOCK
     (alloc.vec.Vec.deref julyOrder.sales.val[0]!) julyQuote.val[0]! (by simp [books.postings.STOCK]) rfl
   obtain ⟨lots2, h2, -⟩ := hj.listed_none lots1 inv1 books.postings.BOND
     (alloc.vec.Vec.deref julyOrder.sales.val[1]!) julyQuote.val[1]! (by simp [books.postings.BOND]) rfl
@@ -1374,7 +1377,7 @@ def julyArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Uni
   { m := 0#usize, lv := (), target := (), closing := (), sp := (), market := (), month := july,
     law := StepExamples.law july.taxYear, before := StepExamples.law july.taxYear.before, o := julyOut }
 
-theorem july_day : julyDate.days = spec.day julyState.lots := by
+theorem july_day : julyDate.days = spec.day (spec.lend julyState.lots julyState.g.tallies) := by
   show julyDate.days = (UScalar.ofNat julyDate.days : U64).val
   simp [UScalar.ofNat, UScalar.ofNatCore_val_eq]
 
@@ -1416,7 +1419,8 @@ theorem picked_nil {lots : Lots.Inheriting} {s : ℕ} {picks : Slice books.lots.
 
 /-- July's order sells nothing in the taxable account. -/
 theorem july_taxable (I : books.postings.Lots Lots.Inheriting) (tx : List (Sell (Fin 2)))
-    (h : TieOrder.TaxableSales spec I (house 300_00 0).books julyState.lots julyQuote julyOrder tx) : tx = [] := by
+    (h : TieOrder.TaxableSales spec I (house 300_00 0).books (spec.lend julyState.lots julyState.g.tallies) julyQuote julyOrder tx) :
+    tx = [] := by
   obtain ⟨ps0, ps1, b0, b1, k, o1, lots1, -, p0, -, -, p1, rfl⟩ := h
   have e0 := List.map_eq_nil_iff.mp (picked_nil p0 rfl)
   have e1 := List.map_eq_nil_iff.mp (picked_nil p1 rfl)
@@ -1559,7 +1563,8 @@ theorem july_s1_cash (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inherit
 theorem july_order_in (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (ex : books.ledger.Executed) (s1 : MState spec Unit)
     (h : executePhase I julyState julyOA.taxable julyOA.month julyOA.quote julyOrder = Result.ok (.Ok ex, s1)) :
-    TieExecute.OrderIn spec julyState.lots julyQuote julyOrder (house 300_00 0) StepExamples.plans julyOut.permissions
+    TieExecute.OrderIn spec (spec.lend julyState.lots julyState.g.tallies) julyQuote julyOrder (house 300_00 0) StepExamples.plans
+      julyOut.permissions
       julyOut.quote julyOut.counted julyDate july julyAction (StepExamples.law july.taxYear)
       (TieOrder.shelterBuys spec julyOrder julyState.g.cash.accounts s1.g.cash.accounts) := by
   obtain ⟨-, rfl⟩ := july_s1_cash I hj h

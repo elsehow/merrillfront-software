@@ -102,6 +102,16 @@ structure Spec (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) (L
   /-- The household bound a sleeve's passing at a death is proved for: the real lots `lots`, passing
   the sleeve `sleeve` from the decedent `died`, with a deemed sale when `deemed`, at `quote`. -/
   PassRange : L → Usize → Usize → Bool → U64 → Prop
+  /-- The lots the shell lends the year's tallies for a trade: it hands the lots its sale gains and rows
+  (`Taxable`'s borrow of `tallies.gains` and `tallies.rows`). -/
+  lend : L → books.ledger.Tallies → L
+  /-- The tallies the shell keeps of the lots after the trade: what the lots realized into them. -/
+  kept : L → books.ledger.Tallies → books.ledger.Tallies
+  /-- Lending the tallies changes nothing the specification reads of the lots. -/
+  lend_inv : ∀ lots t, LInv lots → LInv (lend lots t)
+  lend_rep : ∀ lots t b, Rep lots b → Rep (lend lots t) b
+  /-- The shell keeps only the gains and rows of the lots: the other tallies are its own. -/
+  kept_other : ∀ lots t, ∃ gains rows, kept lots t = { t with gains := gains, rows := rows }
 
 /-- The ledger's ghost state (cash, tallies, who, pay, annual, the lots book and the entries), the
 real lots `lots` the review, the payment and the death thread through, the agreements of the
@@ -281,9 +291,9 @@ structure PayCashArgs where
 noncomputable def executePhase (I : books.postings.Lots L) (s : MState M S) (taxable month : Usize)
     (quote : Array U64 2#usize) (order : books.ledger.Order) :
     Result (core.result.Result books.ledger.Executed books.postings.Fault × MState M S) := do
-  let out ← books.ledger.execute I s.g.cash s.g.who s.lots taxable month quote order
+  let out ← books.ledger.execute I s.g.cash s.g.who (M.lend s.lots s.g.tallies) taxable month quote order
   let (r, cash', who', lots') := out
-  let s' ← finish s { s.g with cash := cash', who := who' } lots'
+  let s' ← finish s { s.g with cash := cash', who := who', tallies := M.kept lots' s.g.tallies } lots'
   Result.ok (r, s')
 
 /-- One of the order's withdrawals: `ledger.withdraw`; the lots are not touched. -/

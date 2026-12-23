@@ -32,6 +32,10 @@ structure Inheriting where
   fx : U64
   /-- The month's date, as the day the lots' acquisitions are dated. -/
   day : U64
+  /-- The year's gains the shell lends the lots for a trade. -/
+  gains : Array (Array I64 3#usize) 2#usize
+  /-- The year's sale rows the shell lends the lots for a trade. -/
+  rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize
 
 /-- The sleeve's passing, as the shell calls it. -/
 def inheritingPass (lots : Inheriting) (sleeve died : Usize) (deemed : Bool) (quote : U64) :
@@ -120,6 +124,11 @@ def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq
     if i = 0 then x else (Merrillfront.Simulator.Ledger.convertV x lots.fx.val).getD 0
   PassRange lots s died _ quote := ∀ bs : Fin 2 → ℕ → RustSpecBooks 2 Z, lots.Stand bs → ∀ h : s.val < 2,
     PassFits (lots.sleeves ⟨s.val, h⟩).index (bs ⟨s.val, h⟩) died.val quote.val lots.fx.val
+  lend lots t := { lots with gains := t.gains, rows := t.rows }
+  kept lots t := { t with gains := lots.gains, rows := lots.rows }
+  lend_inv _ _ h := h
+  lend_rep _ _ _ h := h
+  kept_other lots _ := ⟨lots.gains, lots.rows, rfl⟩
 
 /-- **A passing restarts the lots' days**: each ticket after it is a ticket of the sleeve before it, its
 day restarted as its holding's step says (`restarted`). -/

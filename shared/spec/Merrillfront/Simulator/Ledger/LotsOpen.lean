@@ -517,6 +517,29 @@ theorem receiveLot_pools (lots : Inheriting) (o : OpenLot) (r : core.result.Resu
     exact (receive_frame _ _ _ _ _ _ _ _ _ _ _ _ _ hr).2
   · simp [Inheriting.withSleeve, Function.update_of_ne ht]
 
+/-- The opening lots keep the gains and rows the shell lends the lots. -/
+theorem openLots_tallies : ∀ (os : List OpenLot) (lots : Inheriting) (r : core.result.Result Unit Str)
+    (lots' : Inheriting), lots.openLots os = Result.ok (r, lots') → lots'.gains = lots.gains ∧ lots'.rows = lots.rows
+  | [], lots, r, lots', h => by
+    simp only [Inheriting.openLots, Result.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨-, rfl⟩ := h
+    exact ⟨rfl, rfl⟩
+  | o :: rest, lots, r, lots', h => by
+    unfold Inheriting.openLots at h
+    obtain ⟨⟨r1, lots1⟩, hr, h⟩ := bind_eq_ok' h
+    have one : lots1.gains = lots.gains ∧ lots1.rows = lots.rows := by
+      unfold Inheriting.receiveLot at hr
+      obtain ⟨⟨r2, index', shards'⟩, -, hr⟩ := bind_eq_ok' hr
+      obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective hr)
+      exact ⟨rfl, rfl⟩
+    cases r1 with
+    | Ok _ =>
+      obtain ⟨g, w⟩ := openLots_tallies rest lots1 r lots' h
+      exact ⟨g.trans one.1, w.trans one.2⟩
+    | Err _ =>
+      obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective h)
+      exact one
+
 section All
 
 variable {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}

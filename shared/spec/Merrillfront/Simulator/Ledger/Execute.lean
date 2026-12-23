@@ -1295,13 +1295,15 @@ theorem executePhase_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ}
       (mjournal (M := M) (S := S)).appends s s' ∧
       s'.g.cash.accounts.val.length = s.g.cash.accounts.val.length := by
   unfold executePhase
-  obtain ⟨out, hout, hpost⟩ := spec_ok_val (execute_spec hj s.g.cash s.g.who s.lots taxable month quote o
-    s.inv htax ha hlN)
+  obtain ⟨out, hout, hpost⟩ := spec_ok_val (execute_spec hj s.g.cash s.g.who (M.lend s.lots s.g.tallies) taxable
+    month quote o (M.lend_inv _ _ s.inv) htax ha hlN)
   rw [hout]
   obtain ⟨r, cash', who', lots'⟩ := out
   obtain ⟨hinv, -, -, hposts, -, -, -⟩ := hpost
-  obtain ⟨e, b', k, hrun, ⟨-, hrep, hc⟩, hlen⟩ := hposts (journal.books s.g) ⟨s.inv, s.rep, rfl⟩
-  obtain ⟨s', hs'⟩ := finish_returns s { s.g with cash := cash', who := who' } lots' hinv (e, b')
+  obtain ⟨e, b', k, hrun, ⟨-, hrep, hc⟩, hlen⟩ := hposts (journal.books s.g)
+    ⟨M.lend_inv _ _ s.inv, M.lend_rep _ _ _ s.rep, rfl⟩
+  obtain ⟨s', hs'⟩ := finish_returns s
+    { s.g with cash := cash', who := who', tallies := M.kept lots' s.g.tallies } lots' hinv (e, b')
     ⟨⟨k, hrun⟩, withCash_eq_self _ _ hc, hrep⟩
   refine ⟨r, s', ?_, finish_appends hs', ?_⟩
   · simp only [bind_ok]
@@ -1319,10 +1321,11 @@ theorem executePhase_of_ok {I : books.postings.Lots L} {U : L → ℕ → ℕ} (
     (htax : taxable.val = M.taxable.val) (ha : taxable.val < s.g.cash.accounts.val.length)
     (hlN : s.g.cash.accounts.val.length ≤ N) {ex : books.ledger.Executed}
     (Q : books.ledger.Cash → books.ledger.Who → Prop)
-    (hok : books.ledger.execute I s.g.cash s.g.who s.lots taxable month quote o ⦃ p =>
+    (hok : books.ledger.execute I s.g.cash s.g.who (M.lend s.lots s.g.tallies) taxable month quote o ⦃ p =>
       p.1 = .Ok ex ∧ Q p.2.1 p.2.2.1 ⦄) :
     ∃ s1, executePhase I s taxable month quote o = Result.ok (.Ok ex, s1) ∧ Q s1.g.cash s1.g.who ∧
-      s1.g = { s.g with cash := s1.g.cash, who := s1.g.who, lots := s1.g.lots, posted := s1.g.posted } ∧
+      s1.g = { s.g with cash := s1.g.cash, who := s1.g.who, tallies := M.kept s1.lots s.g.tallies,
+                        lots := s1.g.lots, posted := s1.g.posted } ∧
       s1.shell = s.shell := by
   obtain ⟨r, s', hrun, -, -⟩ := executePhase_returns hj s taxable month quote o htax ha hlN
   obtain ⟨out, hout, hp, hq⟩ := spec_ok_val hok
@@ -1332,12 +1335,12 @@ theorem executePhase_of_ok {I : books.postings.Lots L} {U : L → ℕ → ℕ} (
   unfold executePhase at hrun ⊢
   rw [hout] at hrun ⊢
   simp only [bind_ok] at hrun ⊢
-  cases hf : finish s { s.g with cash := cash', who := who' } lots' with
+  cases hf : finish s { s.g with cash := cash', who := who', tallies := M.kept lots' s.g.tallies } lots' with
   | ret s1' =>
-    obtain ⟨-, p, -, hg, -, hsh⟩ := finish_spec hf
+    obtain ⟨-, p, -, hg, hl, hsh⟩ := finish_spec hf
     refine ⟨s1', by simp [hf], ?_, ?_, hsh⟩
     · rw [hg]; exact hq
-    · rw [hg]
+    · rw [hg, hl]
   | vis e k => simp [hf] at hrun
   | div => simp [hf] at hrun
 
@@ -1346,10 +1349,10 @@ theorem executePhase_of_returns {I : books.postings.Lots L} {U : L → ℕ → �
     (s : MState M S) (taxable month : Usize) (quote : Array U64 2#usize) (o : books.ledger.Order)
     (htax : taxable.val = M.taxable.val) (ha : taxable.val < s.g.cash.accounts.val.length)
     (hlN : s.g.cash.accounts.val.length ≤ N)
-    (returns : OrderReturns I s.lots s.g.cash.accounts taxable quote o) :
+    (returns : OrderReturns I (M.lend s.lots s.g.tallies) s.g.cash.accounts taxable quote o) :
     ∃ ex s1, executePhase I s taxable month quote o = Result.ok (.Ok ex, s1) := by
-  obtain ⟨out, hout, ex, hex⟩ := spec_ok_val (execute_of_returns hj s.g.cash s.g.who s.lots taxable month quote o
-    s.inv htax ha hlN returns)
+  obtain ⟨out, hout, ex, hex⟩ := spec_ok_val (execute_of_returns hj s.g.cash s.g.who (M.lend s.lots s.g.tallies)
+    taxable month quote o (M.lend_inv _ _ s.inv) htax ha hlN returns)
   obtain ⟨s1, h1, -⟩ := executePhase_of_ok hj s taxable month quote o htax ha hlN (ex := ex) (fun _ _ => True)
     (by rw [hout]; exact (WP.spec_ok _).mpr ⟨hex, trivial⟩)
   exact ⟨ex, s1, h1⟩
