@@ -139,8 +139,15 @@ fn the_two_credit_limits_use_their_own_tax_and_the_same_sources() {
     // Canadian tax credits more. Without the adjustment the regular tax left
     // was the dividends' $3,000 and 1/56 of the regular tax, $3,996.50.
     assert_eq!(regular - year.us_credit, Decimal::new(98653, 2));
-    // The minimum tax credit excludes the regular treaty offset.
-    let minimum_due = tentative * Decimal::from(5) / Decimal::from(56);
-    assert_eq!(regular - year.us_credit + year.us_minimum, minimum_due);
+    // The minimum tax credit excludes the regular treaty offset, and its own
+    // limit adjusts too: the excess less the gain is within the 26% band, but
+    // the regular adjustment exception fails. Its whole counts the $30,000 at
+    // 15/28, $266,071.42; the wages' basket bears $250,000 of it and the
+    // treaty basket $2,678.57 of its $5,000, crediting $43,291 and $463.83 of
+    // the tentative tax. Counted whole, the US share was 5/56 of it.
+    assert_eq!(
+        regular - year.us_credit + year.us_minimum,
+        tentative - Decimal::new(4_375_483, 2)
+    );
     assert_eq!(year.us_niit, Decimal::from(1140));
 }

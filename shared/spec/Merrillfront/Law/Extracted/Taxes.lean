@@ -4086,7 +4086,7 @@ structure returns.GiftClaim where
   up_to : Option Std.U128
 
 /-- [taxes::us::Carried]
-    Source: 'src/us.rs', lines 1222:0-1225:1
+    Source: 'src/us.rs', lines 1356:0-1359:1
     Visibility: public -/
 structure us.Carried where
   left : alloc.vec.Vec Std.U128
@@ -5196,7 +5196,7 @@ def returns.sales.preferred_cells
     (us.PerCategory (PerSource Std.U128))) 0#usize
 
 /-- [taxes::us::Moved]
-    Source: 'src/us.rs', lines 1262:0-1267:1
+    Source: 'src/us.rs', lines 1396:0-1401:1
     Visibility: public -/
 structure us.Moved where
   unused : Std.U128
@@ -5205,7 +5205,7 @@ structure us.Moved where
   expired : Std.U128
 
 /-- [taxes::us::Owed]
-    Source: 'src/us.rs', lines 1179:0-1185:1
+    Source: 'src/us.rs', lines 1314:0-1320:1
     Visibility: public -/
 structure us.Owed where
   regular : Std.U128
@@ -7088,7 +7088,7 @@ def returns.paid_on
     i + i1
 
 /-- [taxes::us::Relief]
-    Source: 'src/us.rs', lines 1214:0-1217:1
+    Source: 'src/us.rs', lines 1348:0-1351:1
     Visibility: public -/
 @[discriminant isize]
 inductive us.Relief where
@@ -7096,7 +7096,7 @@ inductive us.Relief where
 | Deduction : us.Relief
 
 /-- [taxes::us::Year]
-    Source: 'src/us.rs', lines 1237:0-1241:1
+    Source: 'src/us.rs', lines 1371:0-1375:1
     Visibility: public -/
 structure us.Year where
   limit : Std.U128
@@ -7104,13 +7104,13 @@ structure us.Year where
   relief : us.Relief
 
 /-- [taxes::us::excess]:
-    Source: 'src/us.rs', lines 1256:0-1258:1
+    Source: 'src/us.rs', lines 1390:0-1392:1
     Visibility: public -/
 def us.excess (y : us.Year) : Result Std.U128 := do
   sub y.limit y.paid
 
 /-- [taxes::us::unused]:
-    Source: 'src/us.rs', lines 1244:0-1253:1
+    Source: 'src/us.rs', lines 1378:0-1387:1
     Visibility: public -/
 def us.unused (y : us.Year) : Result Std.U128 := do
   let b ←
@@ -7219,7 +7219,7 @@ def schedule.absorb
   schedule.absorb_loop l (alloc.vec.Vec.new Std.U128) room 0#usize
 
 /-- [taxes::us::carried_year]:
-    Source: 'src/us.rs', lines 1270:0-1285:1
+    Source: 'src/us.rs', lines 1404:0-1419:1
     Visibility: public -/
 def us.carried_year
   (c : us.Carried) (y : us.Year) : Result (us.Carried × us.Moved) := do
@@ -7332,7 +7332,7 @@ def schedule.absorb_both
   ok ((left_a, left_b), rooms1)
 
 /-- [taxes::us::couple]:
-    Source: 'src/us.rs', lines 1294:0-1333:1
+    Source: 'src/us.rs', lines 1428:0-1467:1
     Visibility: public -/
 def us.couple
   (a : us.Carried) (b : us.Carried) (ya : us.Year) (yb : us.Year)
@@ -7367,7 +7367,7 @@ def us.couple
     { unused := i5, absorbed := i17, back := i18, expired := i19 }))
 
 /-- [taxes::us::limit_shares]:
-    Source: 'src/us.rs', lines 1288:0-1291:1
+    Source: 'src/us.rs', lines 1422:0-1425:1
     Visibility: public -/
 def us.limit_shares
   (limit : Std.U128) (first : Std.U128) (second : Std.U128) :
@@ -7535,138 +7535,15 @@ def us.regular_credit
   let i ← us.credit_on regular l.whole l.income paid
   min regular i
 
-/-- [taxes::us::preferred_taxed]:
-    Source: 'src/us.rs', lines 1037:0-1039:1
+/-- [taxes::us::amt_credit]:
+    Source: 'src/us.rs', lines 1308:0-1310:1
     Visibility: public -/
-def us.preferred_taxed
-  (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
-  let i ← us.preferred t
-  let i1 ← us.taxable_income y f t
-  min i i1
-
-/-- [taxes::us::counted]:
-    Source: 'src/us.rs', lines 1026:0-1033:1
-    Visibility: public -/
-def us.counted
-  (top : Std.U128) (rates : schedule.Schedule) (below : Std.U128)
-  (gain : Std.U128) (part : Std.U128) :
+def us.amt_credit
+  (tentative : Std.U128) (l : us.Limit)
+  (paid : us.PerCategory (PerSource Std.U128)) :
   Result Std.U128
   := do
-  let i ← below + gain
-  let i1 ← schedule.owed_all rates i
-  let i2 ← schedule.owed_all rates below
-  let tax ← sub i1 i2
-  let each ← div tax gain
-  let i3 ← min part gain
-  let i4 ← each * i3
-  let i5 ← each * gain
-  let i6 ← sub tax i5
-  let i7 ← schedule.share i6 part gain
-  let i8 ← i4 + i7
-  div i8 top
-
-/-- [taxes::us::regular_base]:
-    Source: 'src/us.rs', lines 867:0-870:1
-    Visibility: public -/
-def us.regular_base
-  (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
-  let taxable ← us.taxable_income y f t
-  let i ← us.preferred t
-  let i1 ← min i taxable
-  sub taxable i1
-
-/-- [taxes::us::counted_part]:
-    Source: 'src/us.rs', lines 1080:0-1089:1
-    Visibility: public -/
-def us.counted_part
-  (y : us.Figures) (f : us.Filing) (t : us.Totals) (part : Std.U128) :
-  Result Std.U128
-  := do
-  let ordinary ← us.filed y.ordinary f
-  let s ← us.filed y.capital_gains f
-  let i ← us.regular_base y f t
-  let i1 ← us.preferred_taxed y f t
-  us.counted ordinary.top s i i1 part
-
-/-- [taxes::us::preferred_total]:
-    Source: 'src/us.rs', lines 1056:0-1058:1 -/
-def us.preferred_total (t : us.Totals) : Result Std.U128 := do
-  let i ← all_sources t.preferred.passive
-  let i1 ← all_sources t.preferred.general
-  i + i1
-
-/-- [taxes::us::gain_part]:
-    Source: 'src/us.rs', lines 1062:0-1068:1
-    Visibility: public -/
-def us.gain_part
-  (y : us.Figures) (f : us.Filing) (t : us.Totals) (c : us.Category)
-  (s : Source) :
-  Result Std.U128
-  := do
-  let i ← us.preferred_taxed y f t
-  let i1 ← us.basket t.preferred c s
-  let i2 ← us.preferred_total t
-  schedule.share i i1 i2
-
-/-- [taxes::us::less_uncounted]:
-    Source: 'src/us.rs', lines 1126:0-1136:1 -/
-def us.less_uncounted
-  (y : us.Figures) (f : us.Filing) (t : us.Totals)
-  (shares : us.PerCategory (PerSource Std.U128)) (c : us.Category) (s : Source)
-  :
-  Result Std.U128
-  := do
-  let part ← us.gain_part y f t c s
-  let i ← us.basket shares c s
-  let i1 ← us.counted_part y f t part
-  let i2 ← sub part i1
-  sub i i2
-
-/-- [taxes::us::less_uncounted_sources]:
-    Source: 'src/us.rs', lines 1138:0-1150:1 -/
-def us.less_uncounted_sources
-  (y : us.Figures) (f : us.Filing) (t : us.Totals)
-  (shares : us.PerCategory (PerSource Std.U128)) (c : us.Category) :
-  Result (PerSource Std.U128)
-  := do
-  let i ← us.less_uncounted y f t shares c Source.Us
-  let i1 ← us.less_uncounted y f t shares c Source.Canada
-  let i2 ← us.less_uncounted y f t shares c Source.Resourced
-  ok { us := i, canada := i1, resourced := i2 }
-
-/-- [taxes::us::foreign_preferred]:
-    Source: 'src/us.rs', lines 1072:0-1077:1
-    Visibility: public -/
-def us.foreign_preferred
-  (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
-  let i ← us.gain_part y f t us.Category.Passive Source.Canada
-  let i1 ← us.gain_part y f t us.Category.Passive Source.Resourced
-  let i2 ← i + i1
-  let i3 ← us.gain_part y f t us.Category.General Source.Canada
-  let i4 ← i2 + i3
-  let i5 ← us.gain_part y f t us.Category.General Source.Resourced
-  i4 + i5
-
-/-- [taxes::us::highest_gain_rate]:
-    Source: 'src/us.rs', lines 1018:0-1020:1
-    Visibility: public -/
-def us.highest_gain_rate : Result Std.U128 := do
-  ok 280000#u128
-
-/-- [taxes::us::tentative]:
-    Source: 'src/us.rs', lines 919:0-925:1
-    Visibility: public -/
-def us.tentative
-  (m : schedule.Schedule) (c : schedule.Schedule) (excess : Std.U128)
-  (gain : Std.U128) (regular_base : Std.U128) :
-  Result Std.U128
-  := do
-  let g ← min gain excess
-  let i ← schedule.owed_all m excess
-  let i1 ← sub excess g
-  let i2 ← us.stacked m c i1 g regular_base
-  let i3 ← min i i2
-  i3 / 1000000#u128
+  us.regular_credit tentative l paid
 
 /-- [taxes::us::nil_from]:
     Source: 'src/us.rs', lines 804:0-806:1
@@ -7720,17 +7597,123 @@ def us.taxable_excess
   let i ← us.allowed e y.phase_out a
   sub a i
 
-/-- [taxes::us::tentative_tax]:
-    Source: 'src/us.rs', lines 928:0-936:1
+/-- [taxes::us::amt_gain]:
+    Source: 'src/us.rs', lines 1180:0-1182:1
     Visibility: public -/
-def us.tentative_tax
+def us.amt_gain
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
+  let i ← us.preferred t
+  let i1 ← us.taxable_excess y f t
+  min i i1
+
+/-- [taxes::us::counted]:
+    Source: 'src/us.rs', lines 1026:0-1033:1
+    Visibility: public -/
+def us.counted
+  (top : Std.U128) (rates : schedule.Schedule) (below : Std.U128)
+  (gain : Std.U128) (part : Std.U128) :
+  Result Std.U128
+  := do
+  let i ← below + gain
+  let i1 ← schedule.owed_all rates i
+  let i2 ← schedule.owed_all rates below
+  let tax ← sub i1 i2
+  let each ← div tax gain
+  let i3 ← min part gain
+  let i4 ← each * i3
+  let i5 ← each * gain
+  let i6 ← sub tax i5
+  let i7 ← schedule.share i6 part gain
+  let i8 ← i4 + i7
+  div i8 top
+
+/-- [taxes::us::regular_base]:
+    Source: 'src/us.rs', lines 867:0-870:1
+    Visibility: public -/
+def us.regular_base
+  (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
+  let taxable ← us.taxable_income y f t
+  let i ← us.preferred t
+  let i1 ← min i taxable
+  sub taxable i1
+
+/-- [taxes::us::amt_counted_part]:
+    Source: 'src/us.rs', lines 1220:0-1228:1
+    Visibility: public -/
+def us.amt_counted_part
+  (y : us.Figures) (f : us.Filing) (t : us.Totals) (part : Std.U128) :
+  Result Std.U128
+  := do
   let s ← us.filed y.minimum f
   let s1 ← us.filed y.capital_gains f
-  let i ← us.taxable_excess y f t
-  let i1 ← us.preferred t
-  let i2 ← us.regular_base y f t
-  us.tentative s s1 i i1 i2
+  let i ← us.regular_base y f t
+  let i1 ← us.amt_gain y f t
+  us.counted s.top s1 i i1 part
+
+/-- [taxes::us::preferred_total]:
+    Source: 'src/us.rs', lines 1056:0-1058:1 -/
+def us.preferred_total (t : us.Totals) : Result Std.U128 := do
+  let i ← all_sources t.preferred.passive
+  let i1 ← all_sources t.preferred.general
+  i + i1
+
+/-- [taxes::us::amt_gain_part]:
+    Source: 'src/us.rs', lines 1201:0-1207:1
+    Visibility: public -/
+def us.amt_gain_part
+  (y : us.Figures) (f : us.Filing) (t : us.Totals) (c : us.Category)
+  (s : Source) :
+  Result Std.U128
+  := do
+  let i ← us.amt_gain y f t
+  let i1 ← us.basket t.preferred c s
+  let i2 ← us.preferred_total t
+  schedule.share i i1 i2
+
+/-- [taxes::us::amt_less_uncounted]:
+    Source: 'src/us.rs', lines 1255:0-1268:1 -/
+def us.amt_less_uncounted
+  (y : us.Figures) (f : us.Filing) (t : us.Totals)
+  (shares : us.PerCategory (PerSource Std.U128)) (c : us.Category) (s : Source)
+  :
+  Result Std.U128
+  := do
+  let part ← us.amt_gain_part y f t c s
+  let i ← us.basket shares c s
+  let i1 ← us.amt_counted_part y f t part
+  let i2 ← sub part i1
+  sub i i2
+
+/-- [taxes::us::amt_less_uncounted_sources]:
+    Source: 'src/us.rs', lines 1270:0-1282:1 -/
+def us.amt_less_uncounted_sources
+  (y : us.Figures) (f : us.Filing) (t : us.Totals)
+  (shares : us.PerCategory (PerSource Std.U128)) (c : us.Category) :
+  Result (PerSource Std.U128)
+  := do
+  let i ← us.amt_less_uncounted y f t shares c Source.Us
+  let i1 ← us.amt_less_uncounted y f t shares c Source.Canada
+  let i2 ← us.amt_less_uncounted y f t shares c Source.Resourced
+  ok { us := i, canada := i1, resourced := i2 }
+
+/-- [taxes::us::amt_foreign_preferred]:
+    Source: 'src/us.rs', lines 1211:0-1216:1
+    Visibility: public -/
+def us.amt_foreign_preferred
+  (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
+  let i ← us.amt_gain_part y f t us.Category.Passive Source.Canada
+  let i1 ← us.amt_gain_part y f t us.Category.Passive Source.Resourced
+  let i2 ← i + i1
+  let i3 ← us.amt_gain_part y f t us.Category.General Source.Canada
+  let i4 ← i2 + i3
+  let i5 ← us.amt_gain_part y f t us.Category.General Source.Resourced
+  i4 + i5
+
+/-- [taxes::us::highest_gain_rate]:
+    Source: 'src/us.rs', lines 1018:0-1020:1
+    Visibility: public -/
+def us.highest_gain_rate : Result Std.U128 := do
+  ok 280000#u128
 
 /-- [taxes::schedule::rate_at]:
     Source: 'src/schedule.rs', lines 36:0-47:1
@@ -7754,6 +7737,214 @@ def schedule.rate_at
       schedule.rate_at bands i2 top i3
   else ok top
 partial_fixpoint
+
+/-- [taxes::us::amt_elects_out]:
+    Source: 'src/us.rs', lines 1232:0-1248:1
+    Visibility: public -/
+def us.amt_elects_out
+  (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Bool := do
+  let ordinary ← us.filed y.ordinary f
+  let minimum ← us.filed y.minimum f
+  let i ← us.regular_base y f t
+  let i1 ← sub i 1#u128
+  let i2 ← schedule.rate_at ordinary.bands 0#usize ordinary.top i1
+  let i3 ← us.highest_gain_rate
+  if i2 <= i3
+  then
+    let i4 ← us.amt_foreign_preferred y f t
+    if i4 < 2000000#u128
+    then
+      let i5 ← us.taxable_excess y f t
+      let i6 ← us.amt_gain y f t
+      let i7 ← sub i5 i6
+      let i8 ← sub i7 1#u128
+      let i9 ← schedule.rate_at minimum.bands 0#usize minimum.top i8
+      ok (i9 <= 260000#u128)
+    else ok false
+  else ok false
+
+/-- [taxes::us::amt_differential]:
+    Source: 'src/us.rs', lines 1186:0-1198:1
+    Visibility: public -/
+def us.amt_differential
+  (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Bool := do
+  let excess ← us.taxable_excess y f t
+  let gain ← us.amt_gain y f t
+  let minimum ← us.filed y.minimum f
+  let i ← sub excess gain
+  if 0#u128 < i
+  then
+    let s ← us.filed y.capital_gains f
+    let i1 ← us.regular_base y f t
+    let i2 ← us.stacked minimum s i gain i1
+    let i3 ← schedule.owed_all minimum excess
+    ok (i2 < i3)
+  else ok false
+
+/-- [taxes::us::amt_adjusts]:
+    Source: 'src/us.rs', lines 1251:0-1253:1
+    Visibility: public -/
+def us.amt_adjusts
+  (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Bool := do
+  let b ← us.amt_differential y f t
+  if b
+  then let b1 ← us.amt_elects_out y f t
+       ok (¬ b1)
+  else ok false
+
+/-- [taxes::us::bears]:
+    Source: 'src/us.rs', lines 994:0-996:1
+    Visibility: public -/
+def us.bears
+  (f : us.Filing) (t : us.Totals) (whole : Std.U128) (c : us.Category)
+  (s : Source) :
+  Result Std.U128
+  := do
+  let i ← us.gross_in f t c s
+  let i1 ← us.gross f t
+  schedule.share whole i i1
+
+/-- [taxes::us::bears_sources]:
+    Source: 'src/us.rs', lines 998:0-1004:1 -/
+def us.bears_sources
+  (f : us.Filing) (t : us.Totals) (whole : Std.U128) (c : us.Category) :
+  Result (PerSource Std.U128)
+  := do
+  let i ← us.bears f t whole c Source.Us
+  let i1 ← us.bears f t whole c Source.Canada
+  let i2 ← us.bears f t whole c Source.Resourced
+  ok { us := i, canada := i1, resourced := i2 }
+
+/-- [taxes::us::bears_all]:
+    Source: 'src/us.rs', lines 1007:0-1012:1
+    Visibility: public -/
+def us.bears_all
+  (f : us.Filing) (t : us.Totals) (whole : Std.U128) :
+  Result (us.PerCategory (PerSource Std.U128))
+  := do
+  let ps ← us.bears_sources f t whole us.Category.Passive
+  let ps1 ← us.bears_sources f t whole us.Category.General
+  ok { passive := ps, general := ps1 }
+
+/-- [taxes::us::amt_limit]:
+    Source: 'src/us.rs', lines 1286:0-1304:1
+    Visibility: public -/
+def us.amt_limit
+  (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result us.Limit := do
+  let a ← us.amti y f t
+  let shares ← us.bears_all f t a
+  let b ← us.amt_adjusts y f t
+  if b
+  then
+    let gain ← us.amt_gain y f t
+    let i ← us.amt_counted_part y f t gain
+    let i1 ← sub gain i
+    let i2 ← sub a i1
+    let ps ← us.amt_less_uncounted_sources y f t shares us.Category.Passive
+    let ps1 ← us.amt_less_uncounted_sources y f t shares us.Category.General
+    ok { whole := i2, income := { passive := ps, general := ps1 } }
+  else ok { whole := a, income := shares }
+
+/-- [taxes::us::preferred_taxed]:
+    Source: 'src/us.rs', lines 1037:0-1039:1
+    Visibility: public -/
+def us.preferred_taxed
+  (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
+  let i ← us.preferred t
+  let i1 ← us.taxable_income y f t
+  min i i1
+
+/-- [taxes::us::counted_part]:
+    Source: 'src/us.rs', lines 1080:0-1089:1
+    Visibility: public -/
+def us.counted_part
+  (y : us.Figures) (f : us.Filing) (t : us.Totals) (part : Std.U128) :
+  Result Std.U128
+  := do
+  let ordinary ← us.filed y.ordinary f
+  let s ← us.filed y.capital_gains f
+  let i ← us.regular_base y f t
+  let i1 ← us.preferred_taxed y f t
+  us.counted ordinary.top s i i1 part
+
+/-- [taxes::us::gain_part]:
+    Source: 'src/us.rs', lines 1062:0-1068:1
+    Visibility: public -/
+def us.gain_part
+  (y : us.Figures) (f : us.Filing) (t : us.Totals) (c : us.Category)
+  (s : Source) :
+  Result Std.U128
+  := do
+  let i ← us.preferred_taxed y f t
+  let i1 ← us.basket t.preferred c s
+  let i2 ← us.preferred_total t
+  schedule.share i i1 i2
+
+/-- [taxes::us::less_uncounted]:
+    Source: 'src/us.rs', lines 1126:0-1136:1 -/
+def us.less_uncounted
+  (y : us.Figures) (f : us.Filing) (t : us.Totals)
+  (shares : us.PerCategory (PerSource Std.U128)) (c : us.Category) (s : Source)
+  :
+  Result Std.U128
+  := do
+  let part ← us.gain_part y f t c s
+  let i ← us.basket shares c s
+  let i1 ← us.counted_part y f t part
+  let i2 ← sub part i1
+  sub i i2
+
+/-- [taxes::us::less_uncounted_sources]:
+    Source: 'src/us.rs', lines 1138:0-1150:1 -/
+def us.less_uncounted_sources
+  (y : us.Figures) (f : us.Filing) (t : us.Totals)
+  (shares : us.PerCategory (PerSource Std.U128)) (c : us.Category) :
+  Result (PerSource Std.U128)
+  := do
+  let i ← us.less_uncounted y f t shares c Source.Us
+  let i1 ← us.less_uncounted y f t shares c Source.Canada
+  let i2 ← us.less_uncounted y f t shares c Source.Resourced
+  ok { us := i, canada := i1, resourced := i2 }
+
+/-- [taxes::us::foreign_preferred]:
+    Source: 'src/us.rs', lines 1072:0-1077:1
+    Visibility: public -/
+def us.foreign_preferred
+  (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
+  let i ← us.gain_part y f t us.Category.Passive Source.Canada
+  let i1 ← us.gain_part y f t us.Category.Passive Source.Resourced
+  let i2 ← i + i1
+  let i3 ← us.gain_part y f t us.Category.General Source.Canada
+  let i4 ← i2 + i3
+  let i5 ← us.gain_part y f t us.Category.General Source.Resourced
+  i4 + i5
+
+/-- [taxes::us::tentative]:
+    Source: 'src/us.rs', lines 919:0-925:1
+    Visibility: public -/
+def us.tentative
+  (m : schedule.Schedule) (c : schedule.Schedule) (excess : Std.U128)
+  (gain : Std.U128) (regular_base : Std.U128) :
+  Result Std.U128
+  := do
+  let g ← min gain excess
+  let i ← schedule.owed_all m excess
+  let i1 ← sub excess g
+  let i2 ← us.stacked m c i1 g regular_base
+  let i3 ← min i i2
+  i3 / 1000000#u128
+
+/-- [taxes::us::tentative_tax]:
+    Source: 'src/us.rs', lines 928:0-936:1
+    Visibility: public -/
+def us.tentative_tax
+  (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
+  let s ← us.filed y.minimum f
+  let s1 ← us.filed y.capital_gains f
+  let i ← us.taxable_excess y f t
+  let i1 ← us.preferred t
+  let i2 ← us.regular_base y f t
+  us.tentative s s1 i i1 i2
 
 /-- [taxes::us::elects_out]:
     Source: 'src/us.rs', lines 1093:0-1111:1
@@ -7814,40 +8005,6 @@ def us.adjusts
        ok (¬ b1)
   else ok false
 
-/-- [taxes::us::bears]:
-    Source: 'src/us.rs', lines 994:0-996:1
-    Visibility: public -/
-def us.bears
-  (f : us.Filing) (t : us.Totals) (whole : Std.U128) (c : us.Category)
-  (s : Source) :
-  Result Std.U128
-  := do
-  let i ← us.gross_in f t c s
-  let i1 ← us.gross f t
-  schedule.share whole i i1
-
-/-- [taxes::us::bears_sources]:
-    Source: 'src/us.rs', lines 998:0-1004:1 -/
-def us.bears_sources
-  (f : us.Filing) (t : us.Totals) (whole : Std.U128) (c : us.Category) :
-  Result (PerSource Std.U128)
-  := do
-  let i ← us.bears f t whole c Source.Us
-  let i1 ← us.bears f t whole c Source.Canada
-  let i2 ← us.bears f t whole c Source.Resourced
-  ok { us := i, canada := i1, resourced := i2 }
-
-/-- [taxes::us::bears_all]:
-    Source: 'src/us.rs', lines 1007:0-1012:1
-    Visibility: public -/
-def us.bears_all
-  (f : us.Filing) (t : us.Totals) (whole : Std.U128) :
-  Result (us.PerCategory (PerSource Std.U128))
-  := do
-  let ps ← us.bears_sources f t whole us.Category.Passive
-  let ps1 ← us.bears_sources f t whole us.Category.General
-  ok { passive := ps, general := ps1 }
-
 /-- [taxes::us::limit]:
     Source: 'src/us.rs', lines 1153:0-1170:1
     Visibility: public -/
@@ -7905,7 +8062,7 @@ def us.niit_on (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
   us.niit f i i5
 
 /-- [taxes::us::owed]:
-    Source: 'src/us.rs', lines 1194:0-1208:1
+    Source: 'src/us.rs', lines 1329:0-1342:1
     Visibility: public -/
 def us.owed
   (y : us.Figures) (f : us.Filing) (t : us.Totals)
@@ -7919,10 +8076,9 @@ def us.owed
   let i1 ← min treaty i
   let credit ← foreign + i1
   let tentative ← us.tentative_tax y f t
-  let a ← us.amti y f t
-  let pc ← us.bears_all f t a
-  let amt_credit ← us.credit_on tentative a pc paid
-  let i2 ← sub tentative amt_credit
+  let l1 ← us.amt_limit y f t
+  let minimum_credit ← us.amt_credit tentative l1 paid
+  let i2 ← sub tentative minimum_credit
   let i3 ← sub regular credit
   let i4 ← sub i2 i3
   let i5 ← us.niit_on f t
@@ -8399,7 +8555,7 @@ def returns.us_return
     { members := v, filing, years, owed := o, agi := i, carried, losses := v1 }
 
 /-- [taxes::us::copy_carried]:
-    Source: 'src/us.rs', lines 1228:0-1233:1
+    Source: 'src/us.rs', lines 1362:0-1367:1
     Visibility: public -/
 def us.copy_carried (c : us.Carried) : Result us.Carried := do
   let v ← copy_list c.left
@@ -9105,7 +9261,7 @@ def returns.refund (r : returns.Returns) : Result Std.U128 := do
   returns.refund_loop0 r 0#u128 0#usize
 
 /-- [taxes::us::prior_year]:
-    Source: 'src/us.rs', lines 1337:0-1344:1
+    Source: 'src/us.rs', lines 1471:0-1478:1
     Visibility: public -/
 def us.prior_year
   (tax : Std.U128) (agi : Std.U128) (separate : Bool) : Result Std.U128 := do
@@ -9118,7 +9274,7 @@ def us.prior_year
   else ok tax
 
 /-- [taxes::us::owed_total]:
-    Source: 'src/us.rs', lines 1188:0-1190:1
+    Source: 'src/us.rs', lines 1323:0-1325:1
     Visibility: public -/
 def us.owed_total (o : us.Owed) : Result Std.U128 := do
   let i ← sub o.regular o.credit

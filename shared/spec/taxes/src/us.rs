@@ -1174,6 +1174,141 @@ pub fn regular_credit(regular: u128, l: &Limit, paid: &Baskets) -> u128 {
     min(regular, credit_on(regular, l.whole, &l.income, paid))
 }
 
+// The minimum tax's credit's limit
+
+/// The adjusted net capital gain in the taxable excess (`US.amtGain`).
+pub fn amt_gain(y: &Figures, f: Filing, t: &Totals) -> u128 {
+    min(preferred(t), taxable_excess(y, f, t))
+}
+
+/// A capital gain rate differential in the minimum tax
+/// (`US.amtDifferential`).
+pub fn amt_differential(y: &Figures, f: Filing, t: &Totals) -> bool {
+    let excess = taxable_excess(y, f, t);
+    let gain = amt_gain(y, f, t);
+    let minimum = filed(&y.minimum, f);
+    0 < sub(excess, gain)
+        && stacked(
+            minimum,
+            filed(&y.capital_gains, f),
+            sub(excess, gain),
+            gain,
+            regular_base(y, f, t),
+        ) < owed_all(minimum, excess)
+}
+
+/// A basket's part of the gain in the taxable excess (`US.amtGainPart`).
+pub fn amt_gain_part(y: &Figures, f: Filing, t: &Totals, c: Category, s: Source) -> u128 {
+    share(
+        amt_gain(y, f, t),
+        basket(&t.preferred, c, s),
+        preferred_total(t),
+    )
+}
+
+/// The gain in the taxable excess from outside the US
+/// (`US.amtForeignPreferred`).
+pub fn amt_foreign_preferred(y: &Figures, f: Filing, t: &Totals) -> u128 {
+    amt_gain_part(y, f, t, Category::Passive, Source::Canada)
+        + amt_gain_part(y, f, t, Category::Passive, Source::Resourced)
+        + amt_gain_part(y, f, t, Category::General, Source::Canada)
+        + amt_gain_part(y, f, t, Category::General, Source::Resourced)
+}
+
+/// How much of `part` of the gain the minimum tax's limit counts
+/// (`US.amtCountedPart`).
+pub fn amt_counted_part(y: &Figures, f: Filing, t: &Totals, part: u128) -> u128 {
+    counted(
+        filed(&y.minimum, f).top,
+        filed(&y.capital_gains, f),
+        regular_base(y, f, t),
+        amt_gain(y, f, t),
+        part,
+    )
+}
+
+/// Eligible to make no adjustment in the minimum tax's limit, and so taken
+/// to (`US.amtElectsOut`).
+pub fn amt_elects_out(y: &Figures, f: Filing, t: &Totals) -> bool {
+    let ordinary = filed(&y.ordinary, f);
+    let minimum = filed(&y.minimum, f);
+    rate_at(
+        &ordinary.bands,
+        0,
+        ordinary.top,
+        sub(regular_base(y, f, t), 1),
+    ) <= highest_gain_rate()
+        && amt_foreign_preferred(y, f, t) < 2000000
+        && rate_at(
+            &minimum.bands,
+            0,
+            minimum.top,
+            sub(sub(taxable_excess(y, f, t), amt_gain(y, f, t)), 1),
+        ) <= 260000
+}
+
+/// The minimum tax's limit adjusts the gain (`US.amtAdjusts`).
+pub fn amt_adjusts(y: &Figures, f: Filing, t: &Totals) -> bool {
+    amt_differential(y, f, t) && !amt_elects_out(y, f, t)
+}
+
+fn amt_less_uncounted(
+    y: &Figures,
+    f: Filing,
+    t: &Totals,
+    shares: &Baskets,
+    c: Category,
+    s: Source,
+) -> u128 {
+    let part = amt_gain_part(y, f, t, c, s);
+    sub(
+        basket(shares, c, s),
+        sub(part, amt_counted_part(y, f, t, part)),
+    )
+}
+
+fn amt_less_uncounted_sources(
+    y: &Figures,
+    f: Filing,
+    t: &Totals,
+    shares: &Baskets,
+    c: Category,
+) -> PerSource<u128> {
+    PerSource {
+        us: amt_less_uncounted(y, f, t, shares, c, Source::Us),
+        canada: amt_less_uncounted(y, f, t, shares, c, Source::Canada),
+        resourced: amt_less_uncounted(y, f, t, shares, c, Source::Resourced),
+    }
+}
+
+/// The minimum tax's credit's limit (`US.amtLimitWhole`,
+/// `US.amtLimitIncome`).
+pub fn amt_limit(y: &Figures, f: Filing, t: &Totals) -> Limit {
+    let a = amti(y, f, t);
+    let shares = bears_all(f, t, a);
+    if amt_adjusts(y, f, t) {
+        let gain = amt_gain(y, f, t);
+        Limit {
+            whole: sub(a, sub(gain, amt_counted_part(y, f, t, gain))),
+            income: PerCategory {
+                passive: amt_less_uncounted_sources(y, f, t, &shares, Category::Passive),
+                general: amt_less_uncounted_sources(y, f, t, &shares, Category::General),
+            },
+        }
+    } else {
+        Limit {
+            whole: a,
+            income: shares,
+        }
+    }
+}
+
+/// The minimum tax's foreign tax credit (`US.amtCredit`): the regular
+/// credit's rule on the tentative minimum tax and its limit.
+pub fn amt_credit(tentative: u128, l: &Limit, paid: &Baskets) -> u128 {
+    regular_credit(tentative, l, paid)
+}
+
 /// A return's tax, in its parts (`US.Owed`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Owed {
@@ -1196,12 +1331,11 @@ pub fn owed(y: &Figures, f: Filing, t: &Totals, paid: &Baskets, treaty: u128) ->
     let foreign = regular_credit(regular, &limit(y, f, t), paid);
     let credit = foreign + min(treaty, sub(regular, foreign));
     let tentative = tentative_tax(y, f, t);
-    let a = amti(y, f, t);
-    let amt_credit = credit_on(tentative, a, &bears_all(f, t, a), paid);
+    let minimum_credit = amt_credit(tentative, &amt_limit(y, f, t), paid);
     Owed {
         regular,
         credit,
-        minimum: sub(sub(tentative, amt_credit), sub(regular, credit)),
+        minimum: sub(sub(tentative, minimum_credit), sub(regular, credit)),
         niit: niit_on(f, t),
         additional: additional(t),
     }
