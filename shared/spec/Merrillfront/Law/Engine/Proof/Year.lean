@@ -953,6 +953,7 @@ structure CaReturnOk (x : taxes.returns.Input) (c : taxes.returns.CanadaReturn) 
   person : c.person.val < x.people.length
   filed : ReturnSmall x.canada_rates c.filed
   parts : c.federal.val ≤ 2 ^ 92 ∧ c.provincial.val ≤ 2 ^ 92 ∧ c.recovery.val ≤ 2 ^ 92
+  contributions : c.contributions.val ≤ 3 * big
   carried : c.carried.length = 7
   gifts : c.gifts.length = 5
 
@@ -1135,8 +1136,12 @@ theorem assemble_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
         · exact ook c' m
         · simp only [List.mem_singleton] at m
           rw [m]
+          have c1 := tax_le (payroll x.canada_rates.payroll).baseCpp f'.income.employment.val
+          have c2 := tax_le (payroll x.canada_rates.payroll).enhanced f'.income.employment.val
+          have c3 := tax_le (payroll x.canada_rates.payroll).premium
+            (f'.income.employment.val - f'.income.top_up.val)
           exact ⟨plt, small, ⟨by rw [i4_eq]; exact parts.1, by rw [i5_eq]; exact parts.2.1,
-            by rw [i6_eq]; exact parts.2.2⟩, mlen, glen⟩
+            by rw [i6_eq]; exact parts.2.2⟩, by rw [i7_eq]; omega, mlen, glen⟩
     · have all : i.val = cfl.length := by scalar_tac
       have tk : cfl.val.take i.val = cfl.val := by rw [all]; simp
       simp only [WP.spec_ok]
@@ -1182,7 +1187,7 @@ theorem assemble_loop2_with_spec (hv : InputValid x) (hs : (input x).Small) (hd 
       out.length = x.people.length ∧
       (∀ q : Fin x.people.length, ∃ c, out.val[q.val]? = some c ∧
         carry c = Stages.At.carriedOutWith g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried usOutput q) ∧
-      ∀ c ∈ out.val, carryValid c ⦄ := by
+      (∀ c ∈ out.val, carryValid c) ∧ ∀ c ∈ out.val, c.canada_losses.val ≤ 2 * big ⦄ := by
   have hbig := big_eq
   have hb : (2 : ℕ) ^ 50 ≤ big := by simp [big]
   unfold taxes.returns.assemble_from_loop2
@@ -1190,8 +1195,8 @@ theorem assemble_loop2_with_spec (hv : InputValid x) (hs : (input x).Small) (hd 
     (inv := fun (out, i) => i.val ≤ x.people.length ∧ out.length = i.val ∧
       (∀ q : Fin x.people.length, q.val < i.val → ∃ c, out.val[q.val]? = some c ∧
         carry c = Stages.At.carriedOutWith g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried usOutput q) ∧
-      ∀ c ∈ out.val, carryValid c)
-  · rintro ⟨out, i⟩ ⟨le, olen, rows, ook⟩
+      (∀ c ∈ out.val, carryValid c) ∧ ∀ c ∈ out.val, c.canada_losses.val ≤ 2 * big)
+  · rintro ⟨out, i⟩ ⟨le, olen, rows, ook, olosses⟩
     simp only
     unfold taxes.returns.assemble_from_loop2.body
     dsimp only
@@ -1247,7 +1252,7 @@ theorem assemble_loop2_with_spec (hv : InputValid x) (hs : (input x).Small) (hd 
         step with copy_list_spec (x.people.val[i.val]'lt').carried.gifts as ⟨v9, v9_eq⟩
         step with alloc.vec.Vec.push_spec out _ room as ⟨out1, out1_eq⟩
         step as ⟨p1, p1_eq⟩
-        refine ⟨by omega, ?_, fun q hq => ?_, ?_, by omega⟩
+        refine ⟨by omega, ?_, fun q hq => ?_, ?_, ?_, by omega⟩
         · simp only [alloc.vec.Vec.length, out1_eq, List.length_append, List.length_singleton] at olen ⊢; omega
         · by_cases old : q.val < i.val
           · obtain ⟨c', h1, h2⟩ := rows q old
@@ -1279,6 +1284,13 @@ theorem assemble_loop2_with_spec (hv : InputValid x) (hs : (input x).Small) (hd 
               exact cv.2.1
             · simp only [alloc.vec.Vec.length, v9_eq]
               exact cv.2.2
+        · intro c' cmem
+          rw [out1_eq] at cmem
+          rcases List.mem_append.mp cmem with m | m
+          · exact olosses c' m
+          · simp only [List.mem_singleton] at m
+            rw [m]
+            exact le_trans (le_of_eq rfl) (le_trans (small_losses hs P).2.2 (by norm_num [big]))
       | some i1 =>
         simp only at mine_eq ⊢
         obtain ⟨hi, hfound⟩ := mine_eq
@@ -1314,7 +1326,7 @@ theorem assemble_loop2_with_spec (hv : InputValid x) (hs : (input x).Small) (hd 
         step with copy_list_spec cr.gifts as ⟨v9, v9_eq⟩
         step with alloc.vec.Vec.push_spec out _ room as ⟨out1, out1_eq⟩
         step as ⟨p1, p1_eq⟩
-        refine ⟨by omega, ?_, fun q hq => ?_, ?_, by omega⟩
+        refine ⟨by omega, ?_, fun q hq => ?_, ?_, ?_, by omega⟩
         · simp only [alloc.vec.Vec.length, out1_eq, List.length_append, List.length_singleton] at olen ⊢; omega
         · by_cases old : q.val < i.val
           · obtain ⟨c', h1, h2⟩ := rows q old
@@ -1350,10 +1362,23 @@ theorem assemble_loop2_with_spec (hv : InputValid x) (hs : (input x).Small) (hd 
               exact hok.carried
             · simp only [alloc.vec.Vec.length, v9_eq]
               exact hok.gifts
+        · intro c' cmem
+          rw [out1_eq] at cmem
+          rcases List.mem_append.mp cmem with m | m
+          · exact olosses c' m
+          · simp only [List.mem_singleton] at m
+            rw [m]
+            show i6.val ≤ 2 * big
+            rw [i6_eq]
+            have h1 := hok.filed.netCapitalLosses
+            have h2 := hok.filed.income.losses
+            simp only [canadaReturn, Canada.Return.lossesOut, Canada.Return.netCapitalLoss,
+              Canada.Return.lossDeduction, Canada.taxableCapitalGain, canadaIncome] at h1 h2 ⊢
+            omega
     · have all : i.val = x.people.length := by scalar_tac
       simp only [WP.spec_ok]
-      exact ⟨by rw [olen, all], fun q => rows q (by omega), ook⟩
-  · refine ⟨by simp, by simp, fun q hq => by simp at hq, by simp⟩
+      exact ⟨by rw [olen, all], fun q => rows q (by omega), ook, olosses⟩
+  · refine ⟨by simp, by simp, fun q hq => by simp at hq, by simp, by simp⟩
 
 /-! ## A year's returns -/
 
@@ -1368,6 +1393,7 @@ structure ReturnsOk (x : taxes.returns.Input) (r : taxes.returns.Returns) : Prop
   canadaLen : r.canada.length ≤ x.people.length
   carriedLen : r.carried.length = x.people.length
   carried : ∀ c ∈ r.carried.val, carryValid c
+  canadaLosses : ∀ c ∈ r.carried.val, c.canada_losses.val ≤ 2 * big
   sourcesLen : r.sources.length = x.people.length
 
 theorem filers_length {people : alloc.vec.Vec taxes.returns.Person} {views : alloc.vec.Vec taxes.Legal}
@@ -1479,7 +1505,7 @@ theorem assemble_from_prepared_spec (hv : InputValid x) (hs : (input x).Small) (
   have hcar' : car.val.filterMap (canadaReturnOf x.people.length) =
       Stages.At.caReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried := by
     rw [hcar, hcfl]; rfl
-  step with assemble_loop2_with_spec hv hs hd ht usr car usOutput husr' usrok hcar' carok as ⟨out, outlen, outrows, outok⟩
+  step with assemble_loop2_with_spec hv hs hd ht usr car usOutput husr' usrok hcar' carok as ⟨out, outlen, outrows, outok, outlosses⟩
   refine ⟨?_, ?_⟩
   · unfold preparedAnnualReturns preparedAnnualReturnsFor
     simp only [returns, Returns.mk.injEq]
@@ -1494,7 +1520,7 @@ theorem assemble_from_prepared_spec (hv : InputValid x) (hs : (input x).Small) (
     simp only [alloc.vec.Vec.length] at carlen cfll usrlen glen'
     have slen : rows.length = x.people.length := by simpa using congrArg List.length report
     exact ⟨usrok, by simp only [alloc.vec.Vec.length]; omega, carok, by simp only [alloc.vec.Vec.length]; omega,
-      outlen, outok, slen⟩
+      outlen, outok, outlosses, slen⟩
 
 /-- The arithmetic and aligned-payment assumptions for the native tables:
 the same payment indices read each country's native rows. -/

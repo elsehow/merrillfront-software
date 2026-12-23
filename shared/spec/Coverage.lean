@@ -22,6 +22,7 @@ import Merrillfront.Law.Engine.Proof.SalesAllocation
 import Merrillfront.Law.Engine.Proof.Holding
 import Merrillfront.Law.Engine.Proof.AtRate
 import Merrillfront.Law.Engine.Proof.Account
+import Merrillfront.Law.Engine.Proof.AccountAssess
 import Merrillfront.Household.BrokerWindow
 import Merrillfront.Simulator.Ledger.Amounts
 import Merrillfront.Simulator.Ledger.Year
@@ -115,6 +116,13 @@ run_cmd do
   covers ``taxes.account.input ``RustTaxes.input_spec
   covers ``taxes.returns.carry_none ``RustTaxes.carry_none_spec
   covers ``taxes.returns.assess ``RustTaxes.input_assess_spec
+  covers ``taxes.account.filing ``RustTaxes.filing_index_spec
+  covers ``taxes.account.takes ``RustTaxes.takes_spec
+  covers ``taxes.account.net_due ``RustTaxes.net_due_spec
+  covers ``taxes.account.clear_capital ``RustTaxes.clear_capital_spec
+  covers ``taxes.account.keep ``RustTaxes.keep_spec
+  covers ``taxes.account.tax ``RustTaxes.account_tax_spec
+  covers ``taxes.account.assess ``RustTaxes.account_assess_spec
 
   -- A valid common-unit year, and the reusable settlement of an assembled year.
   covers ``taxes.returns.assess ``RustTaxes.assess_spec
