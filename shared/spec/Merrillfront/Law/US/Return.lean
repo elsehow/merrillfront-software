@@ -585,10 +585,12 @@ would take the regular credit's net foreign income ("The amount on line 17 of yo
 the same as the amount on line 17 of your regular tax Form 1116") over the minimum tax's whole. It "must
 [be made] for the first tax year after 1997 for which you claim an AMTFTC. If you don't make the election
 for that year, you may not make it for a later year. Once made, the election applies to all later tax
-years and may be revoked only with IRS consent." The household is taken not to have made it: without it
-the minimum tax's limit is the regular limit's rule on the minimum tax's amounts, the same three steps at
-the minimum tax's schedule; with it the credit would mix the regular numerator with the minimum tax's
-whole, a further rule, and bind every later year. -/
+years and may be revoked only with IRS consent." Whether it was made is a fact of the household's
+returns, shown by how their Form 6251 figured the foreign tax credit; it is taken not to have been made.
+Without it the minimum tax's limit is the regular limit's rule on the minimum tax's amounts, the same
+three steps at the minimum tax's schedule; with it the credit would mix the regular numerator with the
+minimum tax's whole, a further rule, and bind every later year. The election changes one definition,
+`amtLimitIncome`, which would be `limitIncome`. -/
 
 /-- The adjusted net capital gain in the taxable excess, which §55(b)(3) taxes at §1(h)'s rates. -/
 def amtGain : ℕ := min t.preferred (taxableExcess y filing t)
@@ -638,8 +640,9 @@ def amtLimitWhole : ℕ :=
   if amtAdjusts y filing t pref then amti y filing t - (amtGain y filing t - amtCountedPart y filing t (amtGain y filing t))
   else amti y filing t
 
-/-- **A basket's income in the minimum tax's limit**: its share of alternative minimum taxable income by
-gross income, less the part of its gain the limit does not count. -/
+/-- **A basket's income in the minimum tax's limit** (AMT Form 1116, line 17): its share of alternative
+minimum taxable income by gross income, less the part of its gain the limit does not count. Under the
+simplified limitation election it would be the regular limit's, `limitIncome`. -/
 def amtLimitIncome (c : Category) (s : Source) : ℕ :=
   if amtAdjusts y filing t pref then
     bears filing t (amti y filing t) c s -
