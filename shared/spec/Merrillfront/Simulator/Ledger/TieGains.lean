@@ -343,7 +343,7 @@ theorem deathPhase_none_tallies {M : Spec J P Sec W N L} {BI : books.ledger.Bequ
 
 /-- **The ledger's death keeps the correspondence of the gain tallies with the specification's.** From
 the state `s4` the death phase is called on, its lots read by the household `g` the month gives of the
-events before it, the death told as `TieDied.DeathAt` says and the law's facts at the death: the ledger's
+events before it, the death's gain told as `TieDied.DeathGain` says and the law's facts at the death: the ledger's
 death phase and the specification's death of the same person leave tallies standing for the register
 after, the deemed gain being the same figure on the two sides (`Tie.deemed_residual`). -/
 theorem died_gains (Rl : Reading J P Sec N) (pool : Fin 2 → ℕ)
@@ -351,7 +351,7 @@ theorem died_gains (Rl : Reading J P Sec N) (pool : Fin 2 → ℕ)
     {law : Laws J P W Status Rates year} {g x' : Household J P (Fin N) Sec W Status Item Carry}
     {o : Outside J P (Fin N) Sec W Status Rates Item} {da : DeathArgs} {ev : books.ledger.Death}
     {e : LifeEvent P Status} {dead : Fin 2} {ops : List (Books.Op J P (Fin N) Sec)}
-    (din : TieDied.DeathAt Rl pool s4 law g o da ev e dead)
+    (din : TieDied.DeathGain Rl pool s4 law g o da ev e dead)
     (rep : (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).Rep s4.lots g.books)
     (nodeem : ∀ st sp, (law Rl.us).atDeath st sp ≠ .deemSale)
     (counts : ∀ holding owners surv, (law Rl.canada).counts holding owners (Rl.person dead) surv = owners)

@@ -152,30 +152,26 @@ theorem step_died (plans : Plans J W) (identical : J → Sec → Sec → Bool)
 
 /-! ## 2. The ledger's death after the settlement -/
 
-/-- **What a death at the end of a month is told on the two sides, and that they correspond**, at the
-state `s4` the death phase is called on, standing for the household `g` the month gives of the events
-before this one (none, for the month's first), of the month's law `law`. The ledger's lots are the real
-sleeves; `da` is the death's arguments the shell passes, `ev` the death in them, `e` the specification's
-life event and `dead` the ledger's owner who dies.
+/-- **What a death at the end of a month is told on the two sides for its gain**, at the state `s4` the
+death phase is called on, standing for the household `g` the month gives of the events before this one
+(none, for the month's first), of the month's law `law`. The ledger's lots are the real sleeves; `da` is the
+death's arguments the shell passes, `ev` the death in them, `e` the specification's life event and `dead` the
+ledger's owner who dies. This is what the death's Canadian gain in the tallies reads (`TieGains.died_gains`),
+and all the run's last death is told (`TieAny.PassesLast`); a death with a survivor is told the US step-up
+besides (`DeathAt`).
 * `told`, `decedent`: the death is `ev`, of the owner `dead`; `pre`: the ledger's passing is in range for
   the lots (`DeathPre`).
 * `died`, `who`: the event is the death of the person the ledger's owner `dead` stands for.
-* `common`: in a taxable account held in common, the dead owner's successors are the other owner alone.
-* `share`: on every reading of the lots, the step the ledger is told for each holding is the fraction the
-  US law counts.
 * `deemed_iff`: the ledger is told to deem the pools sold exactly when Canada's law deems the dead owner's
   share sold.
 * `price`: the specification's price of each pool on the day of the death is the ledger's quote.
-* `us_cents`, `fx_pos`, `ca_cents`: on the day of the death the US counts cents as they are and Canada at
-  the lots' rate, which is not zero.
-* `start`: a holding's step that gives the whole of a lot starts on the US inherited start of the day of
-  the death (the shell's `DeathArgs`, `realization.rs`).
+* `fx_pos`, `ca_cents`: on the day of the death Canada counts cents at the lots' rate, which is not zero.
 * `dated`: the death is dated in the tax year of the law it is told.
 * `home`: of the dead owner's blocks in the accounts Canada does not shelter, each sits in the taxable
   account and is of the security of one of the ledger's pools (the household holds no unsheltered shares
   the ledger does not hold).
 * `fits`: the dead owner's Canadian gain tally with `g0`, and with both, fits the range. -/
-structure DeathAt [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
+structure DeathGain [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (law : Laws J P W Status Rates year) (g : Household J P (Fin N) Sec W Status Item Carry)
     (o : Outside J P (Fin N) Sec W Status Rates Item)
@@ -185,22 +181,13 @@ structure DeathAt [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J 
   pre : DeathPre Lots.inheritingBI (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) s4 da
   died : e.kind = .died
   who : e.person = Rl.person dead
-  common : ∀ c, g.books.holdings.holding Rl.taxable = Holding.inCommon c →
-    (g.death (Rl.person dead)).successors.owners = [(Rl.person (1 - dead), 1)]
-  share : ∀ (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ), s4.lots.Stand bs →
-    Rl.Agree slotOf (fun k => (s4.lots.sleeves k).shards.length) bs g.books →
-    StepShares Rl slotOf s4.lots bs g law dead
   deemed_iff : ev.deemed = true ↔ ((law Rl.canada).shelters (g.books.holdings.wrapper Rl.taxable) = false ∧
     (law Rl.canada).passing (g.factsAt (Rl.person dead) (law Rl.canada).moment) (Rl.person dead)
       (g.successorsAt (g.death (Rl.person dead))) Rl.taxable = .deemSale)
   price : ∀ k p, o.quote e.date (Rl.secOf k p) = quoteAt da.quote k.val
-  us_cents : o.counted e.date Rl.us = id
   fx_pos : 0 < s4.lots.fx.val
   ca_cents : o.counted e.date Rl.canada =
     Quote.count (Currency := Unit) (c := ()) (d := ()) ⟨rate, s4.lots.fx.val, by simp [rate], fx_pos⟩
-  start : ∀ (a : Acct) (stp : books.lots.Step), Lots.stepOf s4.lots.steps a = some stp →
-    books.postings.RATE.val ≤ stp.share.val →
-    ∃ day, Law.US.inheritedHoldingStart e.date = some day ∧ stp.start_day.val = day.days
   dated : e.date.taxYear = year
   home : ∀ (acc : Fin N) (n : ℕ) (y : Block P Sec), (g.books.holdings.lots acc)[n]? = some (some y) →
     0 < y.owners.weightOf (Rl.person dead) → (law Rl.canada).shelters (g.books.holdings.wrapper acc) = false →
@@ -211,6 +198,41 @@ structure DeathAt [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J 
     Lots.inheritingBI.pass l1 1#usize ev.decedent ev.deemed q1 = Result.ok (g1, l2) →
     |Year.cell s4.g.tallies.gains dead.val 2 + g0.val| ≤ Merrillfront.Simulator.Ledger.hi ∧
       |Year.cell s4.g.tallies.gains dead.val 2 + g0.val + g1.val| ≤ Merrillfront.Simulator.Ledger.hi
+
+/-- **What a death with a survivor is told on the two sides, and that they correspond**: what its gain
+is told (`DeathGain`), and what the lots' correspondence after it reads, the passing to the survivor and the
+US step-up (`died_after`):
+* `common`: in a taxable account held in common, the dead owner's successors are the other owner alone.
+* `share`: on every reading of the lots, the step the ledger is told for each holding is the fraction the
+  US law counts.
+* `us_cents`: on the day of the death the US counts cents as they are.
+* `start`: a holding's step that gives the whole of a lot starts on the US inherited start of the day of
+  the death (the shell's `DeathArgs`, `realization.rs`).
+
+The steps are the lots' `steps`, which the Lean run takes as given: the shell writes them before each
+death's pass (`owners.rs`, `pass_at_death`: the share the US counts at the first death, the whole at the
+last), and that write is not in the model, so the run's lots carry one `steps` throughout. This is a class
+(b) shell copy, like `ShellAssessor.ShellTold`'s; the shell's death conversion giving each death's steps,
+set on the lots before `pass`, would discharge it (about 200-400 lines). Hence the run's last death is
+told only `DeathGain`: of a lot Ada and Ben hold in equal shares, the US counts half at the first death and
+the whole at the last, so no one `steps` would satisfy `share` at both; and after the last death nothing
+reads the lots' passing (the run ends, and `TieAny.passes_last` keeps nothing of the lots), so neither
+`share`, `start`, `us_cents` nor who succeeds (`common`) is asked of it. -/
+structure DeathAt [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
+    (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
+    (law : Laws J P W Status Rates year) (g : Household J P (Fin N) Sec W Status Item Carry)
+    (o : Outside J P (Fin N) Sec W Status Rates Item)
+    (da : DeathArgs) (ev : books.ledger.Death) (e : LifeEvent P Status) (dead : Fin 2) : Prop
+    extends DeathGain Rl pool s4 law g o da ev e dead where
+  common : ∀ c, g.books.holdings.holding Rl.taxable = Holding.inCommon c →
+    (g.death (Rl.person dead)).successors.owners = [(Rl.person (1 - dead), 1)]
+  share : ∀ (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ), s4.lots.Stand bs →
+    Rl.Agree slotOf (fun k => (s4.lots.sleeves k).shards.length) bs g.books →
+    StepShares Rl slotOf s4.lots bs g law dead
+  us_cents : o.counted e.date Rl.us = id
+  start : ∀ (a : Acct) (stp : books.lots.Step), Lots.stepOf s4.lots.steps a = some stp →
+    books.postings.RATE.val ≤ stp.share.val →
+    ∃ day, Law.US.inheritedHoldingStart e.date = some day ∧ stp.start_day.val = day.days
 
 /-- **A death at the end of a month, of the ledger against the specification's `step`.** From the state
 `s4` the death phase is called on, standing for the household the month gives of the events `pre` before

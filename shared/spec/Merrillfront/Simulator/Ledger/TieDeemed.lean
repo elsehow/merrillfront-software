@@ -283,7 +283,7 @@ death realizes for them in the taxable account beyond their sales, in the year o
 death realizes nothing beyond the sales for anyone else there. Pool by pool the two value the dead owner's
 shares once, at the sleeve's quote and the lots' rate, and take off the cost the pool carried (ITA
 s. 70(5)(a): each property deemed disposed of at its fair market value). From the state `s4` the death
-phase is called on, its lots read by the household `g` (`Rep`), the death told as `TieDied.DeathAt` says,
+phase is called on, its lots read by the household `g` (`Rep`), the death's gain told as `TieDied.DeathGain` says,
 and the law's facts at the death: no US deemed sale, Canada counting a block as its owners hold it, and
 no third country. -/
 theorem deemed_residual (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
@@ -291,7 +291,7 @@ theorem deemed_residual (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     {law : Laws J P W Status Rates year} {g x' : Household J P (Fin N) Sec W Status Item Carry}
     {o : Outside J P (Fin N) Sec W Status Rates Item} {da : Month.DeathArgs} {ev : books.ledger.Death}
     {e : LifeEvent P Status} {dead : Fin 2} {ops : List (Books.Op J P (Fin N) Sec)}
-    (din : TieDied.DeathAt Rl pool s4 law g o da ev e dead)
+    (din : TieDied.DeathGain Rl pool s4 law g o da ev e dead)
     (rep : (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).Rep s4.lots g.books)
     (nodeem : ∀ st sp, (law Rl.us).atDeath st sp ≠ .deemSale)
     (counts : ∀ holding owners surv, (law Rl.canada).counts holding owners (Rl.person dead) surv = owners)

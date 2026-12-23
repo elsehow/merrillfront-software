@@ -144,7 +144,7 @@ input or a reading of it, not a fact the ledger proves:
   shelter it, the step's plans pay out of it withholding nothing, and neither return reads its payout
   (`TieExamples.roth_reading`). The encoded TFSA, which the US does not shelter, is no reading of a
   ledger account. A death is told the same of the dead owner's blocks, and that each taxable one is of
-  the security of one of the ledger's pools (`TieDied.DeathAt.home`): the household holds no unsheltered
+  the security of one of the ledger's pools (`TieDied.DeathGain.home`): the household holds no unsheltered
   shares the ledger does not.
 Two more are the shell's, outside this tie, which is of the ledger's integer month: each withdrawal from a
 pretax account is withheld at its plan's highest required percent toward its plan's one country (the
@@ -1070,10 +1070,12 @@ def Passes (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
 /-- **The month's life events ending with the last death**, at the state `s4` the settlement leaves, and
 what its close is told after them (`Q`): the shell passes deaths of a spouse, one for each of the
 month's events but the last (`Spouses`), and then the last death, told with the last event as
-`TieDied.DeathAt` says of the household the month gives of the events before it, of a law that deems no US
+`TieDied.DeathGain` says of the household the month gives of the events before it, of a law that deems no US
 sale at a death and counts a block in Canada as its owners hold it, the two being the only countries, the run
 dating the death on the event's day (as for a spouse's, `Spouses`); `Q` holds at whatever state the last death returns, with the shell's record of the
-deaths. -/
+deaths. The last death is told its gain only, not the passing and step-up a spouse's death is told
+(`TieDied.DeathAt`): nothing after it reads the lots, and the lots' one `steps` is the first death's (a lot held
+in equal shares is stepped up by half at the first death and wholly at the last), nor who its heirs are. -/
 def PassesLast (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (x : Args J P Sec W Status Rates N Item Level Spending Market)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
@@ -1082,7 +1084,7 @@ def PassesLast (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     C.death s4 x.m x.closing = Result.ok (ds ++ [da]) ∧ x.o.events = es ++ [e] ∧
     Spouses Rl pool plans identical assess carry x h a [] s4 ds es fun s =>
       (∃ (ev : books.ledger.Death) (dead : Fin 2),
-        TieDied.DeathAt Rl pool s x.law
+        TieDied.DeathGain Rl pool s x.law
           (Merrillfront.step plans identical assess x.month x.law x.before h a { x.o with events := es }).1 x.o
           da ev e dead ∧
         (∀ st sp, (x.law Rl.us).atDeath st sp ≠ .deemSale) ∧
@@ -1345,7 +1347,7 @@ theorem spouses_gains (x : Args J P Sec W Status Rates N Item Level Spending Mar
     obtain ⟨⟨x', ops⟩, hd⟩ := Option.isSome_iff_exists.mp
       ((Merrillfront.step plans identical assess x.month x.law x.before h a { x.o with events := pre }).1.die_isSome
         x.law (x.o.quote e.date) (x.o.counted e.date) e.date (Rl.person dead))
-    have c1 := TieGains.died_gains Rl pool din corr.2 nodeem counts countries h1 hd c
+    have c1 := TieGains.died_gains Rl pool din.toDeathGain corr.2 nodeem counts countries h1 hd c
     obtain ⟨-, hreg, -⟩ := TieDied.step_died plans identical assess x.month x.law x.before h a x.o pre e din.died clearR
       (by rw [din.who]; exact hd)
     rw [← hreg] at c1
