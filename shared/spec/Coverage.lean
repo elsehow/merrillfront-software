@@ -23,6 +23,7 @@ import Merrillfront.Law.Engine.Proof.Holding
 import Merrillfront.Law.Engine.Proof.AtRate
 import Merrillfront.Law.Engine.Proof.Account
 import Merrillfront.Law.Engine.Proof.AccountAssess
+import Merrillfront.Simulator.Ledger.AccountReturn
 import Merrillfront.Household.BrokerWindow
 import Merrillfront.Simulator.Ledger.Amounts
 import Merrillfront.Simulator.Ledger.Year
@@ -226,6 +227,11 @@ run_cmd do
   covers ``books.ledger.record_income ``Merrillfront.Simulator.Ledger.Figures.record_income_spec
   covers ``books.ledger.record_income ``Merrillfront.Simulator.Ledger.TieIncome.record_income_adds
   covers ``books.ledger.distribute ``Merrillfront.Simulator.Ledger.Figures.distribute_spec
+  -- The ledger's year as the engine is given it, its tax back, and the open year's estimate.
+  covers ``books.ledger.account_year ``Merrillfront.Simulator.Ledger.AccountReturn.account_year_spec
+  covers ``books.ledger.account_year ``Merrillfront.Simulator.Ledger.AccountReturn.year_tax_spec
+  covers ``books.ledger.tax_of ``Merrillfront.Simulator.Ledger.AccountReturn.tax_of_spec
+  covers ``books.ledger.estimate_open ``Merrillfront.Simulator.Ledger.AccountReturn.estimate_open_spec
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_cash
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_accounts
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.IndexedLaw.close_records

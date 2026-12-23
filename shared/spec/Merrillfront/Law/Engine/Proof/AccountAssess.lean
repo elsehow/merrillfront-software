@@ -98,6 +98,14 @@ def kept {n : ℕ} (a : Assessed (Fin n)) : List (ℕ × ℕ × ℕ × ℕ) :=
   (List.range y.owners.length).map fun i =>
     if y.filesAt i && y.aliveAt i then y.keptOf a (y.rank i) else (0, 0, 0, 0)
 
+/-- **The year's assessment in five figures**, from the year assessed `a` and
+the same year without its gains `b`: each country's tax (`Assessed.netDue`),
+what the gains add to the two, and the bases of the next year's instalments;
+nothing when nobody files. -/
+def assessment {n : ℕ} (a b : Assessed (Fin n)) : ℤ × ℤ × ℤ × ℕ × ℕ :=
+  if y.filing = [] then (0, 0, 0, 0, 0)
+  else (a.netDue.1, a.netDue.2, a.netDue.1 + a.netDue.2 - b.netDue.1 - b.netDue.2, a.usBase, a.canadaBase)
+
 end AccountYear
 
 end Merrillfront.Law.Engine
@@ -1070,14 +1078,8 @@ theorem account_assess_spec (y : taxes.account.Year) (us : taxes.us.Figures) (yf
     (hs : e.Small) (hd : e.Describes g ust ca) :
     taxes.account.assess y us ⦃ o => ∃ A, o = some A ∧
       A.kept.val.map keptRead = (accountYear y).kept (e.assess g ust ca) ∧
-      if (accountYear y).filing = [] then
-        A.us.val = 0 ∧ A.canada.val = 0 ∧ A.gains.val = 0 ∧ A.us_base.val = 0 ∧ A.canada_base.val = 0
-      else
-        A.us.val = (e.assess g ust ca).netDue.1 ∧ A.canada.val = (e.assess g ust ca).netDue.2 ∧
-        A.gains.val = (e.assess g ust ca).netDue.1 + (e.assess g ust ca).netDue.2 -
-          (e.withoutCapital.assess g.withoutShort ust ca).netDue.1 -
-          (e.withoutCapital.assess g.withoutShort ust ca).netDue.2 ∧
-        A.us_base.val = (e.assess g ust ca).usBase ∧ A.canada_base.val = (e.assess g ust ca).canadaBase ⦄ := by
+      (A.us.val, A.canada.val, A.gains.val, (A.us_base.val : ℕ), (A.canada_base.val : ℕ)) =
+        (accountYear y).assessment (e.assess g ust ca) (e.withoutCapital.assess g.withoutShort ust ca) ⦄ := by
   unfold taxes.account.assess
   apply WP.spec_bind (WP.spec_and (filing_spec y) (filing_index_spec y))
   rintro f ⟨⟨below, hf, -⟩, hidx⟩
@@ -1097,7 +1099,7 @@ theorem account_assess_spec (y : taxes.account.Year) (us : taxes.us.Figures) (yf
     refine ⟨_, rfl, ?_, ?_⟩
     · rw [kept_nobody y _ h0', v_eq]
       simp [keptRead]
-    · simp [h0']
+    · simp [AccountYear.assessment, h0']
   · simp only [h0, ite_false]
     have h0' : ¬(accountYear y).filing = [] := fun h => h0 (empty.mpr h)
     step with takes_spec y f yf rf below hidx as ⟨b, b_eq⟩
@@ -1105,6 +1107,6 @@ theorem account_assess_spec (y : taxes.account.Year) (us : taxes.us.Figures) (yf
     apply WP.spec_bind (account_tax_spec y f us yf fok cok below hf hidx he hs hd)
     rintro A ⟨a1, a2, a3, a4, a5, a6⟩
     simp only [WP.spec_ok]
-    exact ⟨A, rfl, a6, by simp only [h0', ite_false]; exact ⟨a1, a2, a3, a4, a5⟩⟩
+    exact ⟨A, rfl, a6, by simp only [AccountYear.assessment, h0', ite_false, a1, a2, a3, a4, a5]⟩
 
 end Merrillfront.Law.RustTaxes
