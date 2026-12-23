@@ -1353,22 +1353,8 @@ impl Ledger {
 
     /// The year's sales as the engine's rows, in real US cents.
     fn realized_rows(&self, fx: u64) -> SaleRows {
-        let level = self.state.tallies.level;
-        self.state.tallies.rows.each_ref().map(|terms| {
-            terms
-                .iter()
-                .enumerate()
-                .flat_map(|(term, lots)| {
-                    lots.iter().map(move |&row| {
-                        let [us, ca] =
-                            year::real_row(row, level, fx).expect("a sale fits the year");
-                        let us = i128::from(us);
-                        let long = if term == 1 { us } else { 0 };
-                        tax::engine::Sale::projection(us, i128::from(ca), long)
-                    })
-                })
-                .collect()
-        })
+        year::real_sales(&self.state.tallies.rows, self.state.tallies.level, fx)
+            .expect("a sale fits the year")
     }
 
     /// Tax on the taxable account's unrealized gains if they were realized

@@ -9,6 +9,7 @@ import Merrillfront.Simulator.Run.Tickets
 import Merrillfront.Household.BrokerExecution
 import Merrillfront.Household.BrokerRounding
 import Merrillfront.Simulator.Ledger.Withholding
+import Merrillfront.Simulator.Ledger.RealSales
 import Merrillfront.Household.BrokerSaleRows
 import Merrillfront.Household.BrokerPurchases
 import Merrillfront.Household.BrokerBasketCheck
@@ -390,6 +391,7 @@ run_cmd do
   covers ``books.year.real_us ``Merrillfront.Simulator.Ledger.Year.real_us_spec
   covers ``books.year.spread_real ``Merrillfront.Simulator.Ledger.Year.spread_real_spec
   covers ``books.year.real_row ``Merrillfront.Simulator.Ledger.Year.real_row_spec
+  covers ``books.year.real_sales ``Merrillfront.Simulator.Ledger.Year.real_sales_spec
   covers ``books.year.step_up ``Merrillfront.Simulator.Ledger.Year.step_up_spec
   covers ``books.year.step_up ``Merrillfront.Simulator.Ledger.Year.step_up_whole
   covers ``books.year.step_up ``Merrillfront.Simulator.Ledger.Year.step_up_share

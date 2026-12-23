@@ -30,6 +30,7 @@
 
 use crate::postings::{convert, owe, part, worth, Fault, Got, RATE};
 use crate::rounding::{nearest, split};
+use taxes::returns::sales::Sale;
 
 /// Each owner's gains, nominal cents: US short-term, US long-term, Canadian.
 pub type Gains = [[i64; 3]; 2];
@@ -339,6 +340,37 @@ pub fn real_row(row: [i64; 2], level: u64, fx: u64) -> Result<[i64; 2], Fault> {
     let us = got!(deflate(row[0], level));
     let ca = got!(deflate_at(row[1], fx, level));
     Ok([us, ca])
+}
+
+/// Each owner's sales of the year as the tax engine's rows, in real US cents
+/// (`real_row`): the short-term sales, then the long-term, each a planning
+/// projection whose long-term part is its whole US gain when long.
+pub fn real_sales(rows: &Rows, level: u64, fx: u64) -> Result<[Vec<Sale>; 2], Fault> {
+    let mut first = Vec::new();
+    real_term(&rows[0][0], false, level, fx, &mut first)?;
+    real_term(&rows[0][1], true, level, fx, &mut first)?;
+    let mut second = Vec::new();
+    real_term(&rows[1][0], false, level, fx, &mut second)?;
+    real_term(&rows[1][1], true, level, fx, &mut second)?;
+    Ok([first, second])
+}
+
+/// One owner's sales of one term as the engine's rows, after `sales`.
+fn real_term(
+    rows: &Vec<[i64; 2]>,
+    long: bool,
+    level: u64,
+    fx: u64,
+    sales: &mut Vec<Sale>,
+) -> Result<(), Fault> {
+    let mut i = 0;
+    while i < rows.len() {
+        let [us, ca] = real_row(rows[i], level, fx)?;
+        let part = if long { us as i128 } else { 0 };
+        sales.push(Sale::projection(us as i128, ca as i128, part));
+        i += 1;
+    }
+    Ok(())
 }
 
 /// The share of a lot stepped up at a death, as a rate over `RATE`: the

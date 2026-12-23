@@ -2,7 +2,8 @@
 # Regenerate the translations the proofs are about:
 # ../Merrillfront/Core/Extracted/Books.lean from src (the books, orders, rounding, the
 # ledger's integer postings, the tax year's figures and when its tax is paid, with the
-# holding period of ../taxes/src/holding.rs that a sale's terms read), and
+# holding period of ../taxes/src/holding.rs that a sale's terms read and the engine's sale
+# of ../taxes/src/returns/sales.rs that the year's sales become), and
 # ../Merrillfront/Law/Extracted/Taxes.lean from ../taxes/src (the tax engine,
 # from its assessment entry point).
 #
@@ -55,6 +56,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::year::due --start-from books::year::post_bill \
     --start-from books::year::carry_us --start-from books::year::real_us \
     --start-from books::year::spread_real --start-from books::year::real_row \
+    --start-from books::year::real_sales \
     --start-from books::year::step_up --start-from books::year::deemed \
     --start-from books::year::deemed_gain \
     --start-from books::ledger::grow --start-from books::ledger::record_pay \
@@ -85,14 +87,16 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::lots::Effects::observe \
     --start-from '{books::lots::Terms for _}::long' \
     --include taxes::holding --include taxes::min --include taxes::Date \
+    --include taxes::returns::sales \
     --dest-file=target/books.llbc
 "$tools/aeneas" -backend lean -abort-on-error target/books.llbc -dest ../Merrillfront/Core/Extracted
 sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
-# The holding period's source is outside this crate: name it from here, not by its full path.
+# The holding period's and the sale's sources are outside this crate: name them from here, not by
+# their full paths.
 sed -i "s|'$(cd .. && pwd)/|'../|" ../Merrillfront/Core/Extracted/Books.lean
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
-  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/paying.rs src/withholding.rs ../taxes/src/lib.rs ../taxes/src/holding.rs ../Merrillfront/Core/Extracted/Books.lean; do
+  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/paying.rs src/withholding.rs ../taxes/src/lib.rs ../taxes/src/holding.rs ../taxes/src/returns/sales.rs ../Merrillfront/Core/Extracted/Books.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml

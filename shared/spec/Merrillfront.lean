@@ -152,6 +152,7 @@ public import Merrillfront.Simulator.Ledger.Execute
 public import Merrillfront.Simulator.Ledger.LotsPriced
 public import Merrillfront.Simulator.Ledger.LotsListed
 public import Merrillfront.Simulator.Ledger.SaleTerms
+public import Merrillfront.Simulator.Ledger.RealSales
 public import Merrillfront.Simulator.Ledger.LotsSales
 public import Merrillfront.Simulator.Ledger.Lots
 public import Merrillfront.Simulator.Ledger.LotsSale
