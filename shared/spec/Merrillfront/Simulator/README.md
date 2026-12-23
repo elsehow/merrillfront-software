@@ -984,7 +984,9 @@ What the ledger is:
   `rust/extract.sh`) into `Core/Extracted/Books.lean`. The ledger's month is
   tied to the specification's step (`Ledger/TieAny.lean`) in any month:
   with tax due, February's assessment of the year before, December's close,
-  the run's last month, and no life event or one death. A run of months ties
+  the run's last month, and no life event or deaths, each passed in turn;
+  the run's last month may end with the last death, its close tied in
+  everything but the lots, which pass to heirs the ledger does not name. A run of months ties
   by induction from an opening in any month (`Tied`, `opening_tied`), its
   tax owing what the proved `ledger::opening_owing` makes of the year
   before the opening states (`TieDues.OpeningIn`): the year closed, assessed
@@ -999,7 +1001,13 @@ What the ledger is:
   gain in each country and buys in the taxable account, on the real lots
   (`Ledger/TieGainJuly.lean`). A run chains December, January and
   February from the opening, each month from the state the month before
-  left (`Ledger/TieChain.lean`).
+  left (`Ledger/TieChain.lean`). A first death in March and the last in
+  August, the run ending in August, are worked on the specification's
+  household and the ledger's death formulas
+  (`Ledger/LastDeathExample.lean`): Canada deems the survivor's block sold,
+  a gain of $40,000.00 taxed on his last return, the US steps the heirs'
+  basis up to the value, and both deaths in one month give the same; no
+  ledger month with a death is yet worked through the tie.
 * Floating point remains in the market figures and their conversion, in the
   band decision of the rebalance review, in the real-dollar views a caller
   reads (`total`, `available`, `resources`, `stock_share`,
@@ -1104,7 +1112,7 @@ Two more are the shell's, not the tie's:
 Still owed:
 
 * an opening in January or February;
-* a month with a life event other than one death, or with two.
+* a month with a life event other than a death.
 
 ### The step
 

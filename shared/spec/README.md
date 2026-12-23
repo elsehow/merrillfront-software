@@ -222,8 +222,11 @@ to choose the next caller to check.
     trading account; withholding by plan kind and resources that count the
     year so far are the shell's. At
     the end the ledger's bill is what was carried and the ending's
-    balances. A month's life events are tied when they are none or one
-    death; other life events, and two in a month, remain. Floating point
+    balances. A month's life events are tied when they are none or deaths,
+    each passed in turn; a run's last month may end with the last death,
+    after which the close is tied in cash, bill, figures and tax owing but
+    not in lots, which pass to heirs the ledger does not name. Life events
+    other than deaths remain. Floating point
     remains in the market figures and their conversion, the rebalance band and
     the real-dollar views callers read.
     The ledger has fractional share units where the spec has whole shares,
