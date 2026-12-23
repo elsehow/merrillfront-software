@@ -16,7 +16,9 @@ country's tax less its refund and its base of the next year's instalments
 (`AccountYear.assessment`), indexed back by the year's price level with the
 ledger's rounding (`Closes.nominalV`). It then proves the ledger's tax of the
 year, made by `account_year`, `taxes::account::assess` and `tax_of`, indexed
-back, is that (`todays_law_indexed`).
+back, is that (`todays_law_indexed`); and that the footing `estimate_open`
+makes of the open year under that law is the household's estimate
+(`estimate_footing`).
 -/
 
 @[expose] public section
@@ -126,5 +128,61 @@ theorem todays_law_indexed (r : books.ledger.Return) (ca' : books.taxes.canada.R
   refine ⟨y, hy1, hy2, A, hA, WP.spec_mono hspec ?_⟩
   rintro res hres tax rfl k
   exact indexed_of_tax hres hb k
+
+/-! ## The open year's estimate under the forecast's law -/
+
+theorem nominal_le {real v : ℤ} {level : ℕ} (h : Closes.nominalV real level = some v) : v ≤ hi := by
+  unfold Closes.nominalV Year.postBill at h
+  cases hi' : Year.inflate real level <;> simp only [hi', Option.map_none, Option.map_some] at h
+  · cases h
+  · cases h
+    unfold clampV
+    exact max_le (by unfold lo hi; omega) (min_le_left _ _)
+
+/-- **The open year's estimate is the household's under the forecast's law.**
+When the open year's tax `tax` is today's law indexed (`TodaysLawIndexed`,
+each country's tax `assessed`), what `estimate_open` makes the footing of
+each country `k` (`estimateV`, at the year's withholding `W`) is that tax less
+what it refunds, less what was withheld toward it unless its law counts the
+withholding toward the instalments (`paying::of`'s `counts_withheld`): the
+shape of `Household.estimate`. -/
+theorem estimate_footing {J : Type} {country : Fin 2 → J} {assessed : J → Assessment}
+    {tax : books.ledger.Tax} {du dc : I64} (hd : tax.due.val = [du, dc]) {level : ℕ}
+    (hl : IndexedLaw.TodaysLawIndexed country assessed tax level)
+    {W : List (List ℕ)} {w0 w1 : ℕ} (hw : Closes.withheldV W = some (w0, w1)) {dem : ℕ × ℕ}
+    {t : ℤ} {f0 f1 : ℕ} (he : estimateV du.val dc.val W dem level = some (t, f0, f1)) :
+    f0 = (assessed (country 0)).due - (assessed (country 0)).refund -
+        (if (DuesFall.payingOf 0).counts_withheld then 0 else w0) ∧
+      f1 = (assessed (country 1)).due - (assessed (country 1)).refund -
+        (if (DuesFall.payingOf 1).counts_withheld then 0 else w1) := by
+  have h0 := hl 0
+  have h1 := hl 1
+  unfold IndexedLaw.indexedAssessment at h0 h1
+  simp only [hd, Fin.val_zero, Fin.val_one, List.getElem!_cons_zero, List.getElem!_cons_succ] at h0 h1
+  cases nu : Closes.nominalV du.val level <;> simp only [nu] at h0
+  · cases h0
+  cases nc : Closes.nominalV dc.val level <;> simp only [nc] at h1
+  · cases h1
+  rename_i u c
+  split at h0
+  · split at h1
+    · rename_i _ _ _ _ e0 _ _ _ _ _ e1 _
+      simp only [Option.some.injEq] at e0 e1
+      subst e0 e1
+      rw [← Option.some.inj h0, ← Option.some.inj h1]
+      unfold estimateV Closes.leftV at he
+      simp only [hw, nu, nc, Option.bind_some] at he
+      split at he
+      · simp only [Option.some.injEq, Prod.mk.injEq] at he
+        obtain ⟨-, rfl, rfl⟩ := he
+        have := nominal_le nc
+        simp only [DuesFall.payingOf, ↓reduceIte, one_ne_zero, Bool.false_eq_true]
+        refine ⟨by omega, ?_⟩
+        unfold Year.dueP clampV
+        unfold lo hi at *
+        omega
+      · cases he
+    · cases h1
+  · cases h0
 
 end Merrillfront.Simulator.Ledger.ForecastTax
