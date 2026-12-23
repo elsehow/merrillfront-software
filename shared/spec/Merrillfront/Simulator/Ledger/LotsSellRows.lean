@@ -339,12 +339,12 @@ def saleCells (fx term : ℕ) (ch : Fin 2 → ℕ → Change) (f : ℕ → ℕ �
   else recordCells f i term (changeRow fx ch i).1 (changeRow fx ch i).2 i j
 
 /-- No proceeds at no cost is no gain. -/
-private theorem gainOf_nothing : gainOf 0 0 = 0 := by
+theorem gainOf_nothing : gainOf 0 0 = 0 := by
   rw [gainOf, clampV, Ledger.lo, Ledger.hi]
   omega
 
 /-- Nothing converts to nothing at a rate that is not zero. -/
-private theorem convert_nothing {fx : ℕ} (ne : fx ≠ 0) : convertV 0 fx = some 0 := by
+theorem convert_nothing {fx : ℕ} (ne : fx ≠ 0) : convertV 0 fx = some 0 := by
   have whole := nearest_mul 0 fx (Nat.pos_of_ne_zero ne)
   rw [Nat.zero_mul] at whole
   rw [convertV, Nat.zero_mul, ratioV_ne ne, whole, ite_eq_left (Nat.zero_le _)]

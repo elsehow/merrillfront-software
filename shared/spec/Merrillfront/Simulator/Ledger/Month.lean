@@ -112,6 +112,14 @@ structure Spec (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) (L
   lend_rep : ∀ lots t b, Rep lots b → Rep (lend lots t) b
   /-- The shell keeps only the gains and rows of the lots: the other tallies are its own. -/
   kept_other : ∀ lots t, ∃ gains rows, kept lots t = { t with gains := gains, rows := rows }
+  /-- What each country counts a sale's cents as in the rows the lots record of it. -/
+  rowsExchange : L → J → ℕ → ℕ
+  /-- **The lots' rows grow by parts of sales**: `SoldRows lots lots' parts` says that the rows of
+  sales `lots'` hold are those `lots` held and a row for each of `parts`, each person's parts of
+  sales, in some order. -/
+  SoldRows : L → L → (P → List (Books.Sold J (Fin N))) → Prop
+  sold_refl : ∀ lots, SoldRows lots lots fun _ => []
+  sold_trans : ∀ a b c p q, SoldRows a b p → SoldRows b c q → SoldRows a c fun m => p m ++ q m
 
 /-- The ledger's ghost state (cash, tallies, who, pay, annual, the lots book and the entries), the
 real lots `lots` the review, the payment and the death thread through, the agreements of the
@@ -940,6 +948,10 @@ structure Piece where
   slot : ℕ
   shares : ℕ
   proceeds : ℕ
+
+/-- The pieces of a sale in the account `a`, as the specification's sales with their proceeds. -/
+def asSells (a : Fin N) (ps : List Piece) : List (Sell (Fin N) × ℕ) :=
+  ps.map fun p => (⟨a, p.slot, p.shares⟩, p.proceeds)
 
 /-- The entries of a sale in the account `account`: one `sell` per piece, each country counting its
 proceeds as `exchange` converts the cash. -/

@@ -350,7 +350,13 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
         ∃ hb ops, h.executeBasket law identical mo prices policy plans a exchange = some (hb, ops) ∧
           hb = { h with books := hb.books, register := hb.register } ∧
           TieBasket.Clear identical hb.register ∧
-          CorrAll M person year R s1 hb dues ow := by
+          CorrAll M person year R s1 hb dues ow ∧ s1.g.tallies = M.kept s1.lots s.g.tallies ∧
+          ((∀ p ∈ a.sells.zip (h.proceeds (prices a.date) a.charges a.sells [] a.sells), p.1.account = M.taxable →
+              ∀ j x, x ≤ p.2 → exchange a.date j x = M.rowsExchange (M.lend s.lots s.g.tallies) j x) →
+            ∃ fresh : P → List (Books.Sold J (Fin N)), M.SoldRows (M.lend s.lots s.g.tallies) s1.lots fresh ∧
+              (∀ m, ∀ x ∈ fresh m, x.date = a.date ∧ x.account = M.taxable) ∧
+              ∀ m, (hb.register.sold m).filter (fun x => x.account = M.taxable) =
+                (h.register.sold m).filter (fun x => x.account = M.taxable) ++ fresh m) := by
   obtain ⟨hok, hruns, hc, han, hpay, htal, how⟩ := executePhase_made hj s taxable month quote o htax ha hlN run
   obtain ⟨⟨cc, fc, pc, oq⟩, lc⟩ := corr
   have tie : Execute.TaxTies M h.books s.g.cash.accounts (M.lend s.lots s.g.tallies) :=
@@ -362,7 +368,7 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
     (M.lend s.lots s.g.tallies)
     quote o s1.g.cash.accounts s1.lots ex hruns hok h tie exchange date day prices charges start
   refine ⟨sells, hsells, hnamed, fun law identical mo policy plans a hs hch hin ordinary allowed clear gate => ?_⟩
-  obtain ⟨hb, ops, hreb, heq, clear', ties, cashO, sharesO⟩ :=
+  obtain ⟨hb, ops, hreb, heq, clear', ties, cashO, sharesO, rowsO⟩ :=
     rest law identical mo policy plans a hs hch hin ordinary allowed clear gate
   have hpaid : hb.paid = h.paid := by rw [heq]
   have hwh : hb.withheld = h.withheld := by rw [heq]
@@ -371,7 +377,7 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
   have hbill : s1.g.cash.bill = s.g.cash.bill := by rw [hc]
   have hover : s1.g.cash.overdue = s.g.cash.overdue := by rw [hc]
   refine ⟨hb, ops, hreb, heq, clear', ⟨⟨⟨?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_⟩,
-    by rw [how]; exact oq⟩, ties.2.1⟩⟩
+    by rw [how]; exact oq⟩, ties.2.1⟩, htal, rowsO⟩
   · rw [hlen]; exact cc.accounts
   · intro j
     by_cases hj' : j = M.taxable
@@ -1187,7 +1193,7 @@ theorem trading_month [FinEnum J] [FinEnum P]
     hx person year R h [] corr o.counted date day o.quote charges given
   refine ⟨sells, hnamed, fun a hs hch hdate hin => ?_⟩
   subst hdate
-  obtain ⟨hb, ops, hreb, heq, clearB, cA⟩ :=
+  obtain ⟨hb, ops, hreb, heq, clearB, cA, -⟩ :=
     rest law identical month o.permissions plans a hs hch (hin.order_in ex s1 hx)
       (by simpa [orderedOf_isPlan] using ((FundingOrder.mem_skip _ _ _).mp hin.income.ordered).2) hin.allowed clear
       (gate_of_checks h law identical a (o.quote a.date) o.counted a.charges M.taxable hin.gate)

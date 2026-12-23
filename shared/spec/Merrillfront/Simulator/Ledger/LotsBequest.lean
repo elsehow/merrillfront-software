@@ -66,6 +66,62 @@ def Dated {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} (R : Read
     (b.holdings.lots R.taxable)[slotOf s (t.pool.val / 8) (Acct.of t.holding) t.slot.val]? = some (some y) →
       y.acquired.days = t.metadata.day.val
 
+/-- What each country counts a sale's cents as in the lots' rows: one for one in the US, and in Canada
+converted at the lots' rate `fx`, cents too many to convert counted as the most cents
+(`books::year::gain_of` of what `convert` returned or `u64::MAX`). -/
+def rowsEx {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ} (R : Reading J P Sec N)
+    (fx : ℕ) : J → ℕ → ℕ :=
+  R.proceeds fun i : Fin 2 => fun x => if i = 0 then x else (Merrillfront.Simulator.Ledger.convertV x fx).getD
+    Merrillfront.Simulator.Ledger.top
+
+/-- **The rows of term `t`** (0 short, 1 long) **of the parts of sales `l`**, as the ledger records
+them: each part's US and Canadian gains, each held to the range, and a part with neither left out. -/
+def soldRows {J A : Type} (us ca : J) (t : ℕ) (l : List (Books.Sold J A)) : List (List ℤ) :=
+  l.filterMap fun x =>
+    if (if x.long then 1 else 0) = t ∧ ¬(Merrillfront.Simulator.Ledger.clampV (x.gain us) = 0 ∧
+        Merrillfront.Simulator.Ledger.clampV (x.gain ca) = 0) then
+      some [Merrillfront.Simulator.Ledger.clampV (x.gain us), Merrillfront.Simulator.Ledger.clampV (x.gain ca)]
+    else none
+
+theorem soldRows_append {J A : Type} (us ca : J) (t : ℕ) (l1 l2 : List (Books.Sold J A)) :
+    soldRows us ca t (l1 ++ l2) = soldRows us ca t l1 ++ soldRows us ca t l2 :=
+  List.filterMap_append
+
+theorem soldRows_length {J A : Type} (us ca : J) (t : ℕ) (l : List (Books.Sold J A)) :
+    (soldRows us ca t l).length ≤ l.length :=
+  List.length_filterMap_le _ _
+
+/-- **The rows of the real lots `lots'` are those of `lots` and the rows of `parts`**, in some order,
+owner by owner and term by term, each owner the household's person for them: at the same exchange rate,
+when it is not zero and the rows fit a vector. -/
+def RowsGrow {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} (R : Reading J P Sec N)
+    (lots lots' : Inheriting) (parts : P → List (Books.Sold J (Fin N))) : Prop :=
+  lots'.fx = lots.fx ∧ (lots.fx.val ≠ 0 →
+    (∀ k t, k < 2 → t < 2 → (Year.rowsOf lots.rows k t).length + (parts (R.who k)).length ≤ Usize.max) →
+    ∀ k t, k < 2 → t < 2 →
+      (Year.rowsOf lots'.rows k t).Perm (Year.rowsOf lots.rows k t ++ soldRows R.us R.canada t (parts (R.who k))))
+
+theorem RowsGrow.trans {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} {R : Reading J P Sec N}
+    {a b c : Inheriting} {p q : P → List (Books.Sold J (Fin N))} (h1 : RowsGrow R a b p)
+    (h2 : RowsGrow R b c q) : RowsGrow R a c fun m => p m ++ q m := by
+  refine ⟨h2.1.trans h1.1, fun fx0 fit k t hk ht => ?_⟩
+  have fit1 : ∀ k t, k < 2 → t < 2 → (Year.rowsOf a.rows k t).length + (p (R.who k)).length ≤ Usize.max :=
+    fun k t hk ht => by
+      have := fit k t hk ht
+      simp only [List.length_append] at this
+      omega
+  have pb := h1.2 fx0 fit1
+  have fit2 : ∀ k t, k < 2 → t < 2 → (Year.rowsOf b.rows k t).length + (q (R.who k)).length ≤ Usize.max :=
+    fun k t hk ht => by
+      have l := (pb k t hk ht).length_eq
+      have f := fit k t hk ht
+      have := soldRows_length R.us R.canada t (p (R.who k))
+      simp only [List.length_append] at l f
+      omega
+  have pc := h2.2 (by rw [h1.1]; exact fx0) fit2 k t hk ht
+  rw [soldRows_append, ← List.append_assoc]
+  exact pc.trans ((pb k t hk ht).append_right _)
+
 /-- The specification of the real lots at the household level. The security of sleeve `s` (what its
 purchases buy) is the security of its purchase pool `pool s`, in the household's naming. The taxable
 account's holding apportions a purchase as each sleeve's purchase holding does (`MapsParts`). A listed
@@ -129,6 +185,12 @@ def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq
   lend_inv _ _ h := h
   lend_rep _ _ _ h := h
   kept_other lots _ := ⟨lots.gains, lots.rows, rfl⟩
+  rowsExchange lots := rowsEx R lots.fx.val
+  SoldRows lots lots' parts := RowsGrow R lots lots' parts
+  sold_refl lots := ⟨rfl, fun _ _ k t _ _ => by
+    simp only [soldRows, List.filterMap_nil, List.append_nil]
+    exact List.Perm.refl _⟩
+  sold_trans _ _ _ _ _ h1 h2 := h1.trans h2
 
 /-- **A passing restarts the lots' days**: each ticket after it is a ticket of the sleeve before it, its
 day restarted as its holding's step says (`restarted`). -/

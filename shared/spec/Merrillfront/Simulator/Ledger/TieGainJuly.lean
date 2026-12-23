@@ -441,50 +441,57 @@ abbrev realLots (TI : books.lots.Terms T) (terms : U64 → T) :
     books.postings.Lots Inheriting := inheritingLots (inheritingListed TI terms)
 
 /-- The real lots keep the journal as the ledger's order reads it. -/
-theorem g_journal (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) :
+theorem g_journal (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+    (hterm : Lots.SaleLift.LongAgrees TI terms) :
     Execute.ListedJournal (realLots TI terms) inheritingUnits spec :=
-  inheritingListedJournal hlong reading pool
+  inheritingListedJournal hlong hterm reading pool
 
 /-- The gain July's order is carried out. -/
-theorem g_execute (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) :
+theorem g_execute (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+    (hterm : Lots.SaleLift.LongAgrees TI terms) :
     ∃ ex s1, executePhase (realLots TI terms) gStart 0#usize 0#usize gQuote gOrder =
       Result.ok (.Ok ex, s1) :=
-  Execute.executePhase_of_returns (g_journal hlong) gStart 0#usize 0#usize gQuote gOrder rfl
+  Execute.executePhase_of_returns (g_journal hlong hterm) gStart 0#usize 0#usize gQuote gOrder rfl
     (by rw [g_accounts]; decide) (by rw [g_accounts]; decide) (g_returns hlong)
 
 /-- The state after the gain July's order. -/
-noncomputable def gS1 (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) : MState spec Unit :=
-  (g_execute hlong).choose_spec.choose
+noncomputable def gS1 (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+    (hterm : Lots.SaleLift.LongAgrees TI terms) : MState spec Unit :=
+  (g_execute hlong hterm).choose_spec.choose
 
 /-- What the gain July's order returns. -/
-noncomputable def gEx (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) : books.ledger.Executed :=
-  (g_execute hlong).choose
+noncomputable def gEx (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+    (hterm : Lots.SaleLift.LongAgrees TI terms) : books.ledger.Executed :=
+  (g_execute hlong hterm).choose
 
 /-- The gain July's order, carried out to `gS1`. -/
-theorem g_executed (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) :
+theorem g_executed (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+    (hterm : Lots.SaleLift.LongAgrees TI terms) :
     executePhase (realLots TI terms) gStart 0#usize 0#usize gQuote gOrder =
-      Result.ok (.Ok (gEx hlong), gS1 hlong) :=
-  (g_execute hlong).choose_spec.choose_spec
+      Result.ok (.Ok (gEx hlong hterm), gS1 hlong hterm) :=
+  (g_execute hlong hterm).choose_spec.choose_spec
 
 /-- The order keeps the two accounts. -/
-theorem g_s1_len (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) :
-    (gS1 hlong).g.cash.accounts.val.length = 2 := by
-  obtain ⟨r, s', run, -, len⟩ := Execute.executePhase_returns (g_journal hlong) gStart 0#usize
+theorem g_s1_len (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+    (hterm : Lots.SaleLift.LongAgrees TI terms) :
+    (gS1 hlong hterm).g.cash.accounts.val.length = 2 := by
+  obtain ⟨r, s', run, -, len⟩ := Execute.executePhase_returns (g_journal hlong hterm) gStart 0#usize
     0#usize gQuote gOrder rfl (by rw [g_accounts]; decide) (by rw [g_accounts]; decide)
-  obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective ((g_executed hlong).symm.trans run))
+  obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective ((g_executed hlong hterm).symm.trans run))
   rw [len, g_accounts]
   rfl
 
 /-- **The shell takes the gain July's order**: it accepts what the order carried out, and the order
 withdraws nothing. -/
-theorem g_accepts (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) :
+theorem g_accepts (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+    (hterm : Lots.SaleLift.LongAgrees TI terms) :
     ∀ ex s1, executePhase (realLots TI terms) gStart gOA.taxable gOA.month gOA.quote gOrder =
       Result.ok (.Ok ex, s1) →
       ∃ sh s2, gConv.executed gStart s1 ex = .Ok sh ∧
         drawAll gConv { s1 with shell := sh } gOA.draws = Result.ok (core.result.Result.Ok (), s2) ∧
-        { gS1 hlong with shell := () } = { s2 with shell := gConv.afterOrder s2 } := by
+        { gS1 hlong hterm with shell := () } = { s2 with shell := gConv.afterOrder s2 } := by
   intro ex s1 hx
-  obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective ((g_executed hlong).symm.trans hx))
+  obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective ((g_executed hlong hterm).symm.trans hx))
   exact ⟨(), _, rfl, rfl, rfl⟩
 
 /-- The lots are dated the order's day. -/
@@ -513,10 +520,11 @@ theorem g_given : TieTradeMonth.ShelterGiven spec gQuote (houseG 300_00 0) gOut.
     cases c <;> decide
 
 /-- The gain July trades, on the ledger's side. -/
-noncomputable def gCase (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) :
+noncomputable def gCase (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+    (hterm : Lots.SaleLift.LongAgrees TI terms) :
     Case (realLots TI terms) reading pool zeroAssessor gConv gStart (houseG 300_00 0) gArgs :=
   .trading gOA gOrder (fun _ => 0) (fun _ => 0) (fun _ => .us) 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx
-    gPa { gS1 hlong with shell := () } rfl rfl rfl (g_returns hlong) (g_accepts hlong) gDate g_day
+    gPa { gS1 hlong hterm with shell := () } rfl rfl rfl (g_returns hlong) (g_accepts hlong hterm) gDate g_day
     gCharges g_given
 
 /-- A one-element list, split by a key that is 0 on its element, over `L > 0` keys, is the list. -/
@@ -733,9 +741,10 @@ theorem g_cashIn (A : List books.postings.Account) : PayCash.cashIn A gPa.order.
   simp [PayCash.cashIn, gPa, PayCash.payOrder]
 
 /-- **The pay and the payment in the gain July correspond**, after the order. -/
-theorem g_income (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) :
+theorem g_income (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+    (hterm : Lots.SaleLift.LongAgrees TI terms) :
     IncomeIn (realLots TI terms) Lots.inheritingBI zeroAssessor gConv
-      { gS1 hlong with shell := () } 0#usize () () person gMonth.taxYear zeroReadings
+      { gS1 hlong hterm with shell := () } 0#usize () () person gMonth.taxYear zeroReadings
       (orderedOf (houseG 300_00 0) (StepExamples.law gMonth.taxYear) identical gMonth StepExamples.plans gAction gOut)
       (orderedDues zeroAssess (houseG 300_00 0) gMonth (StepExamples.law gMonth.taxYear)
         (StepExamples.law gMonth.taxYear.before) identical StepExamples.plans gAction gOut)
@@ -743,7 +752,7 @@ theorem g_income (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
       ((houseG 300_00 0).plan.essentials gMonth) gAction.flexible 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx
       gPa := by
   rw [g_dues]
-  have len := g_s1_len hlong
+  have len := g_s1_len hlong hterm
   obtain ⟨b, r, e⟩ := g_ordered
   have plan := orderedOf_isPlan (houseG 300_00 0) (StepExamples.law gMonth.taxYear) identical gMonth
     StepExamples.plans gAction gOut
@@ -772,7 +781,7 @@ theorem g_income (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
       withheld := ?_
       fits := ?_
       quiet := fun _ _ => received_zero _ _ _ }
-  · show PayCash.PayCashPre spec (gS1 hlong) gPa
+  · show PayCash.PayCashPre spec (gS1 hlong hterm) gPa
     simp [PayCash.PayCashPre, len, gPa]
   · simp only [Household.funding, plan]
     decide
@@ -781,14 +790,14 @@ theorem g_income (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
     rw [rec j]
     simp [gOut, gPay, gPa]
     rfl
-  · show PayCash.cashIn (gS1 hlong).g.cash.accounts.val _ _ ≤ _
+  · show PayCash.cashIn (gS1 hlong hterm).g.cash.accounts.val _ _ ≤ _
     rw [g_cashIn]
     exact TiePayCash.cashAt_le _ _
   · intro _
     have o : (orderedOf (houseG 300_00 0) (StepExamples.law gMonth.taxYear) identical gMonth StepExamples.plans
         gAction gOut).owed = 0 := by rw [e]; rfl
     have es : (houseG 300_00 0).plan.essentials gMonth = 0 := rfl
-    have c := TiePayCash.cashAt_le (gS1 hlong).g.cash.accounts.val gPa.taxable.val
+    have c := TiePayCash.cashAt_le (gS1 hlong hterm).g.cash.accounts.val gPa.taxable.val
     dsimp only
     rw [o, es]
     have hi : (gPa.income.val : ℤ) = 400_00 := rfl
@@ -815,12 +824,13 @@ theorem law_paying_2026 (k : Fin 2) :
     exact ⟨TieFallDue.canada_pays, rfl⟩
 
 /-- **A gain July that sells part of the taxable lot is told as `Case.For` asks.** -/
-theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) :
-    (gCase hlong).For (realLots TI terms) reading pool zeroAssessor gConv person
+theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+    (hterm : Lots.SaleLift.LongAgrees TI terms) :
+    (gCase hlong hterm).For (realLots TI terms) reading pool zeroAssessor gConv person
       zeroReadings StepExamples.plans identical zeroAssess gAction := by
   refine ⟨⟨rfl, rfl, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show TradeIn (realLots TI terms) Lots.inheritingBI zeroAssessor gConv gStart
-      { gS1 hlong with shell := () } 0#usize () () () person gMonth.taxYear zeroReadings
+      { gS1 hlong hterm with shell := () } 0#usize () () () person gMonth.taxYear zeroReadings
       StepExamples.plans identical zeroAssess gMonth (StepExamples.law gMonth.taxYear)
       (StepExamples.law gMonth.taxYear.before) (houseG 300_00 0) gAction gOut gOA gOrder (fun _ => 0) (fun _ => 0)
       (fun _ => .us) 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx gPa
@@ -852,7 +862,7 @@ theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) :
         draws_in := fun d hd => by cases hd
         meets := fun d hd => by cases hd
         withdrawals := fun ws hws => by cases hws; rfl
-        income := g_income hlong
+        income := g_income hlong hterm
         growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ _ s3 _ _
         order_in := fun _ s1 _ => g_order_in s1
         allowed := g_allowed
@@ -870,27 +880,29 @@ theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) :
       fun h => absurd h (by decide)⟩
 
 /-- **The run from the gain July ties**, for any number of months. -/
-theorem g_tied (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) (n : ℕ) :
+theorem g_tied (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+    (hterm : Lots.SaleLift.LongAgrees TI terms) (n : ℕ) :
     Tied (realLots TI terms) reading pool zeroAssessor gConv person zeroReadings StepExamples.plans identical
       zeroAssess n gMonth gStart (houseG 300_00 0) :=
-  gain_tied _ (g_journal hlong) gConv 300_00#u64 0#u64 1#u64 gDay gMonth (by decide) (by decide) n
+  gain_tied _ (g_journal hlong hterm) gConv 300_00#u64 0#u64 1#u64 gDay gMonth (by decide) (by decide) n
 
 /-- **The gain July, fed to the tie from its statement alone**: `Tied` names its sales, the taxable
 sale of half the opening lot and no sheltered one, so the household's action, told as `Case.For` asks
 (`g_for`), is a month the ledger runs, to a state from which the rest of the run ties. -/
-theorem g_ran (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b) (n : ℕ) :
+theorem g_ran (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+    (hterm : Lots.SaleLift.LongAgrees TI terms) (n : ℕ) :
     ∃ s', Ran (realLots TI terms) reading pool zeroAssessor gConv gStart gArgs s' ∧
       Tied (realLots TI terms) reading pool zeroAssessor gConv person zeroReadings StepExamples.plans
         identical zeroAssess n (gMonth + 1) s'
         (Merrillfront.step StepExamples.plans identical zeroAssess gMonth (StepExamples.law gMonth.taxYear)
           (StepExamples.law gMonth.taxYear.before) (houseG 300_00 0) gAction gOut).1 := by
-  obtain ⟨-, H⟩ := g_tied hlong (n + 1)
-  obtain ⟨sells, named, R⟩ := H gArgs (gCase hlong) rfl
+  obtain ⟨-, H⟩ := g_tied hlong hterm (n + 1)
+  obtain ⟨sells, named, R⟩ := H gArgs (gCase hlong hterm) rfl
   obtain ⟨tx, htx, hs⟩ := named
   rw [g_taxable _ tx htx] at hs
   have hs' : sells = [gSell] := by rw [hs]; exact congrArg (· ++ [gSell]) (g_shelter _)
   subst hs'
-  exact R gAction rfl (g_for hlong)
+  exact R gAction rfl (g_for hlong hterm)
 
 end GainFor
 

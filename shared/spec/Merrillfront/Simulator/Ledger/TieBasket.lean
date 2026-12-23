@@ -202,6 +202,84 @@ def salesSold (date : Date) (exchange : Jurisdiction → ℕ → ℕ) :
       soldOf date p.1.account (heldLong held date) held changes m ++ salesSold date exchange rest next m
     | _, _ => fun _ => []
 
+omit [DecidableEq Account] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction] [FinEnum Jurisdiction] in
+/-- No owner's part of an amount is more than all of it. -/
+theorem partOf_le_amount (o : Ownership Person) (a : ℕ) (m : Person) : o.partOf a m ≤ a := by
+  have := Ownership.amountOf_le_sum m (o.divide a)
+  rwa [(o.divide_whole a).2.2] at this
+
+omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] in
+/-- **A sale is the same however its cents are counted beyond them**: two countings that agree on
+every part of the cash give the same sale. -/
+theorem sell_congr (b : Books Jurisdiction Person Account Security Wrapper) (account : Account)
+    (slot shares paid : ℕ) (e1 e2 : Jurisdiction → ℕ → ℕ) (h : ∀ j x, x ≤ paid → e1 j x = e2 j x) :
+    b.sell account slot shares paid e1 = b.sell account slot shares paid e2 := by
+  unfold Books.sell
+  split
+  · rfl
+  · rename_i after taken _
+    have e : ∀ j m, e1 j (taken.owners.partOf paid m) = e2 j (taken.owners.partOf paid m) :=
+      fun j m => h j _ (partOf_le_amount _ _ _)
+    simp only [e]
+
+omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] in
+/-- The parts of sales are the same however their cents are counted beyond each sale's. -/
+theorem salesSold_congr (date : Date) (e1 e2 : Jurisdiction → ℕ → ℕ) :
+    ∀ (l : List (Sell Account × ℕ)) (b : Books Jurisdiction Person Account Security Wrapper),
+      (∀ p ∈ l, ∀ j x, x ≤ p.2 → e1 j x = e2 j x) → salesSold date e1 l b = salesSold date e2 l b
+  | [], _, _ => rfl
+  | p :: rest, b, h => by
+    have hs := sell_congr b p.1.account p.1.slot p.1.shares p.2 e1 e2 (h p (by simp))
+    simp only [salesSold, hs]
+    split
+    · rename_i held next changes _ _
+      rw [salesSold_congr date e1 e2 rest next fun q hq => h q (by simp [hq])]
+    · rfl
+
+omit [FinEnum Jurisdiction] in
+/-- The parts of two runs of sales are the first's, then the second's from the books the first left. -/
+theorem salesSold_append (date : Date) (e : Jurisdiction → ℕ → ℕ) :
+    ∀ (l1 l2 : List (Sell Account × ℕ)) (b b1 : Books Jurisdiction Person Account Security Wrapper)
+      (k : Jurisdiction → Person → Change),
+      b.run (l1.map fun p => Books.Op.sell p.1.account p.1.slot p.1.shares p.2 e) = some (b1, k) →
+      salesSold date e (l1 ++ l2) b = fun m => salesSold date e l1 b m ++ salesSold date e l2 b1 m
+  | [], l2, b, b1, k, hrun => by
+    simp only [List.map_nil, Books.run, Option.some.injEq, Prod.mk.injEq] at hrun
+    obtain ⟨rfl, -⟩ := hrun
+    funext m
+    simp [salesSold]
+  | p :: l1, l2, b, b1, k, hrun => by
+    simp only [List.map_cons, Books.run, Books.step, Option.bind_eq_some_iff,
+      Option.map_eq_some_iff, Prod.exists, Prod.mk.injEq] at hrun
+    obtain ⟨c, kc, hs, b2, k2, hr, rfl, -⟩ := hrun
+    obtain ⟨held, found, -⟩ := (b.sell_isSome p.1.account p.1.slot p.1.shares p.2 e).mp (by simp [hs])
+    have ih := salesSold_append date e l1 l2 c b2 k2 hr
+    funext m
+    simp only [List.cons_append, salesSold, found, Option.join_some, hs]
+    rw [ih, List.append_assoc]
+
+omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] in
+/-- Every part of a history of sales on `date` is dated `date`, in the account of one of its sales. -/
+theorem mem_salesSold (date : Date) (e : Jurisdiction → ℕ → ℕ) :
+    ∀ (l : List (Sell Account × ℕ)) (b : Books Jurisdiction Person Account Security Wrapper) (m : Person),
+      ∀ x ∈ salesSold date e l b m, x.date = date ∧ ∃ p ∈ l, x.account = p.1.account
+  | [], _, _, x, hx => by simp [salesSold] at hx
+  | p :: rest, b, m, x, hx => by
+    rcases hh : (b.holdings.lots p.1.account)[p.1.slot]?.join with _ | held
+    · simp [salesSold, hh] at hx
+    rcases hs : b.sell p.1.account p.1.slot p.1.shares p.2 e with _ | ⟨next, changes⟩
+    · simp [salesSold, hh, hs] at hx
+    · simp only [salesSold, hh, hs] at hx
+      rcases List.mem_append.mp hx with hx | hx
+      · simp only [soldOf] at hx
+        split_ifs at hx
+        · simp only [List.mem_singleton] at hx
+          subst hx
+          exact ⟨rfl, p, by simp, rfl⟩
+        · simp at hx
+      · obtain ⟨d, q, hq, e⟩ := mem_salesSold date e rest next m x hx
+        exact ⟨d, q, by simp [hq], e⟩
+
 /-- **A history of sales is accepted when the books accept it, on a register whose losses, with those
 the sales leave, are apart from its acquisitions.** The sales leave the same losses, all dated `date`,
 and the same realized gains and parts on any register, the parts each member's of each sale in turn

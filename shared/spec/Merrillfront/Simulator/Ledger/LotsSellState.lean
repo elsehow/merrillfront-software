@@ -103,6 +103,21 @@ theorem dropTicket_middle {before after : List (books.lots.Ticket books.lots.Sch
     simp [dropTicket, List.filter_append]
   rw [split, keep before left, keep after right]
 
+/-- **A shard's lots sold, one by one**: from the books `b`, each lot of `l` in turn runs its entries
+(`Sold.ops`) to what it changed (`Sold.changes`), reaching `b'`. -/
+def Replays : RustSpecBooks 2 W → List Sold → RustSpecBooks 2 W → Prop
+  | b, [], d => d = b
+  | b, x :: l, d => ∃ c, b.run x.ops = some (c, x.changes) ∧ Replays c l d
+
+/-- One more lot sold, last. -/
+theorem Replays.snoc {x : Sold} {c d : RustSpecBooks 2 W} (ran : c.run x.ops = some (d, x.changes)) :
+    ∀ (l : List Sold) (b : RustSpecBooks 2 W), Replays b l c → Replays b (l ++ [x]) d
+  | [], b, h => by
+    simp only [Replays] at h
+    subst h
+    exact ⟨d, ran, rfl⟩
+  | y :: l, b, ⟨c', hy, h⟩ => ⟨c', hy, Replays.snoc ran l c' h⟩
+
 /-- The books while the sale runs, when the tickets `kept` are those not sold out: `bm` are the books
 the real shards `records` stand for, reached from `bs` by the scripts of the lots `sold`. -/
 structure SaleBooks (index : books.lots.Index) (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W)
@@ -135,6 +150,8 @@ structure SaleBooks (index : books.lots.Index) (shards : Slice books.Books) (bs 
   fresh : ∀ t ∈ kept, t ∉ sold.map (·.ticket) →
     ((bm (t.pool.val / 8)).holdings.lots (Acct.of t.holding))[t.slot.val]? =
       ((bs (t.pool.val / 8)).holdings.lots (Acct.of t.holding))[t.slot.val]?
+  /-- Each shard's lots sold, one by one, in the order sold. -/
+  replay : ∀ i, Replays (bs i) (sold.filter fun s => s.ticket.pool.val / 8 = i) (bm i)
 
 /-- Before any lot is sold: every ticket is kept. -/
 theorem SaleBooks.start {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
@@ -152,6 +169,7 @@ theorem SaleBooks.start {index : books.lots.Index} {shards : Slice books.Books} 
   total := by simp
   titles := fun _ => rfl
   fresh := fun _ _ _ => rfl
+  replay := fun _ => rfl
 
 /-- No ticket is in the index's list twice. -/
 theorem tickets_nodup {index : books.lots.Index} {shards : Slice books.Books}
@@ -359,11 +377,24 @@ theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {
       exact st.titles _
     · rw [Function.update_of_ne shard]
       exact st.titles j
+  have replay : ∀ j, Replays (bs j) ((sold ++ [(⟨t, shares, p, long, changes⟩ : Sold)]).filter
+      fun s => s.ticket.pool.val / 8 = j) (Function.update bm (t.pool.val / 8) closing j) := by
+    intro j
+    rw [List.filter_append]
+    by_cases same : t.pool.val / 8 = j
+    · subst same
+      rw [Function.update_self]
+      simp only [List.filter_cons, decide_true, ↓reduceIte, List.filter_nil]
+      exact Replays.snoc (by simpa [Sold.ops] using ran) _ _ (st.replay _)
+    · rw [Function.update_of_ne (Ne.symm same)]
+      simp only [List.filter_cons, same, decide_false, Bool.false_eq_true, ↓reduceIte, List.filter_nil,
+        List.append_nil]
+      exact st.replay j
   refine ⟨held, here, sec, pos, enough, fun q o ne => (entries q o).1 (by rw [sec]; exact ne),
     fun all => ?_, fun fewer => ?_⟩
   · -- sold whole: the ticket is dropped and its slot is empty
     refine ⟨walk, len, (dropTicket_sublist kept t).trans st.sub, fun u mem => ?_, fun u mem out => ?_,
-      old, slots, shrink, total, titles, fun u mem out => ?_⟩
+      old, slots, shrink, total, titles, fun u mem out => ?_, replay⟩
     · obtain ⟨mem', other⟩ := mem_dropTicket.mp mem
       rw [untouched u (st.sub.subset mem') other]
       exact st.live u mem'
@@ -377,7 +408,7 @@ theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {
   · -- sold in part: the ticket stays, its lot left with fewer shares
     obtain ⟨rest, left, same⟩ := part fewer
     refine ⟨walk, len, st.sub, fun u mem => ?_, fun u mem out => ?_, old, slots, shrink, total, titles,
-      fun u mem out => ?_⟩
+      fun u mem out => ?_, replay⟩
     · by_cases here : u = t
       · rw [here, Function.update_self, slot_after, left]
         exact ⟨rest, rfl, same.trans sec⟩

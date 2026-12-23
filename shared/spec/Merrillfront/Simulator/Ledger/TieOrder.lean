@@ -454,7 +454,13 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
           h' = { h with books := h'.books, register := h'.register } ∧
           TieBasket.Clear identical h'.register ∧ TaxTies M h'.books A' lots' ∧
           (∀ j, j ≠ M.taxable → h'.books.holdings.cash j = cashAt A'.val j.val) ∧
-          (∀ j, j ≠ M.taxable → ∀ s : Fin 2, shareOf h'.books j (M.held j s) = unitsOf A'.val j.val s.val) := by
+          (∀ j, j ≠ M.taxable → ∀ s : Fin 2, shareOf h'.books j (M.held j s) = unitsOf A'.val j.val s.val) ∧
+          ((∀ p ∈ a.sells.zip (h.proceeds (prices a.date) a.charges a.sells [] a.sells), p.1.account = M.taxable →
+              ∀ j x, x ≤ p.2 → exchange a.date j x = M.rowsExchange lots j x) →
+            ∃ fresh : P → List (Books.Sold J (Fin N)), M.SoldRows lots lots' fresh ∧
+              (∀ m, ∀ x ∈ fresh m, x.date = a.date ∧ x.account = M.taxable) ∧
+              ∀ m, (h'.register.sold m).filter (fun x => x.account = M.taxable) =
+                (h.register.sold m).filter (fun x => x.account = M.taxable) ++ fresh m) := by
   obtain ⟨A1, -, -, htrade, ⟨paid, spent, hT⟩, -, hcashA, hunitsA, -, hcosts, -⟩ := ok
   have hA1 : tradedAccounts A quote order.plan = A1 := tradedAccounts_eq htrade
   have tne : ∀ j : Fin N, j ≠ M.taxable → j.val ≠ taxable.val := fun j ne e => ne (Fin.ext (e.trans htax))
@@ -516,8 +522,8 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
       rw [hcashS, this]
       simpa using tie.2.2
   -- the taxable sales and the fee
-  obtain ⟨ps0, ps1, b1, b2, b3, k1, k2, k3, Amid, lotsMid, hr1, hr2, hr3, hT3, hbuy, hpp0, hpp1, hpk0, o1,
-      lots1, hl1, hpk1⟩ :=
+  obtain ⟨ps0, ps1, b1, b2, b3, k1, k2, k3, Amid, lotsMid, hr1, hr2, hr3, hT3, hbuy, hpp0, hpp1, hpk0,
+      ⟨o1, lots1, hl1, hpk1⟩, hrows⟩ :=
     runs bS tieS (exchange date) date day
   have K3 : Kept M.taxable bS b3 :=
     (sellOps_kept _ _ _ _ _ _ hr1).trans ((sellOps_kept _ _ _ _ _ _ hr2).trans (withdraw_kept hr3))
@@ -676,13 +682,63 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
     · obtain ⟨_, _, _, rfl, p⟩ := mem_shelterBuys m
       exact p
     · exact (taxable_buy bu m).2.2
-  obtain ⟨h', ops, hreb, heq, clear', -⟩ := rebalance_runs h law identical month prices
+  obtain ⟨h', ops, hreb, heq, clear', hsold⟩ := rebalance_runs h law identical month prices
     { policy with transfer := h.routeAllowed policy plans }
     ⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans (.only a.feeFrom), a.charges⟩ exchange
     hin.dated allowed hin.no_transfers forbidden pos clear b2 b3 b5 (kS + (k1 + k2)) k3' (kB + (k4 + k5))
     sales_ran fops (by rw [hin.fee]; exact hfee) hfee_ran no_wash purchases_ran
   have hb : h'.books = b5 := by rw [heq]
-  refine ⟨h', ops, hreb, by rw [hb]; exact heq, clear', hb ▸ hT5, fun j ne => ?_, fun j ne s => ?_⟩
+  refine ⟨h', ops, hreb, by rw [hb]; exact heq, clear', hb ▸ hT5, fun j ne => ?_, fun j ne s => ?_, fun hex => ?_⟩
+  rotate_left 2
+  · -- the parts of the taxable sales
+    have hz : a.sells.zip (h.proceeds (prices a.date) a.charges a.sells [] a.sells) = lS ++ lT := by
+      rw [hsells, hproc, List.zip_map']
+      simp
+    have hT : lT = asSells M.taxable ps0 ++ asSells M.taxable ps1 := by
+      simp [lT, asSells, toSell]
+    have ex1 : ∀ p ∈ lT, ∀ j x, x ≤ p.2 → exchange a.date j x = M.rowsExchange lots j x := by
+      intro p hp j x hx
+      refine hex p (by rw [hz]; exact List.mem_append_right _ hp) ?_ j x hx
+      obtain ⟨q, -, rfl⟩ := List.mem_map.mp hp
+      rfl
+    refine ⟨fun m => TieBasket.salesSold a.date (M.rowsExchange lots) (asSells M.taxable ps0) bS m ++
+      TieBasket.salesSold a.date (M.rowsExchange lots) (asSells M.taxable ps1) b1 m, hrows, ?_, fun m => ?_⟩
+    · intro m x hx
+      rcases List.mem_append.mp hx with hx | hx <;>
+      · obtain ⟨d, q, hq, e⟩ := TieBasket.mem_salesSold _ _ _ _ _ x hx
+        obtain ⟨p, -, rfl⟩ := List.mem_map.mp hq
+        exact ⟨d, e⟩
+    · have run1 : bS.run ((asSells M.taxable ps0).map fun p =>
+          Books.Op.sell p.1.account p.1.slot p.1.shares p.2 (exchange a.date)) = some (b1, k1) := by
+        simpa [sellOps, asSells, Function.comp_def] using hr1
+      have sT : TieBasket.salesSold a.date (exchange a.date) lT bS m =
+          TieBasket.salesSold a.date (M.rowsExchange lots) (asSells M.taxable ps0) bS m ++
+            TieBasket.salesSold a.date (M.rowsExchange lots) (asSells M.taxable ps1) b1 m := by
+        rw [TieBasket.salesSold_congr a.date (exchange a.date) (M.rowsExchange lots) lT bS ex1, hT,
+          TieBasket.salesSold_congr a.date (M.rowsExchange lots) (exchange a.date) _ bS
+            (fun p hp j x hx => (ex1 p (by rw [hT]; exact hp) j x hx).symm),
+          TieBasket.salesSold_append a.date (exchange a.date) _ _ bS b1 k1 run1,
+          TieBasket.salesSold_congr a.date (exchange a.date) (M.rowsExchange lots) (asSells M.taxable ps0) bS
+            (fun p hp => ex1 p (by rw [hT]; exact List.mem_append_left _ hp)),
+          TieBasket.salesSold_congr a.date (exchange a.date) (M.rowsExchange lots) (asSells M.taxable ps1) b1
+            (fun p hp => ex1 p (by rw [hT]; exact List.mem_append_right _ hp))]
+      have sS : (TieBasket.salesSold a.date (exchange a.date) lS h.books m).filter
+          (fun x => x.account = M.taxable) = [] := by
+        refine List.filter_eq_nil_iff.mpr fun x hx => ?_
+        obtain ⟨-, q, hq, e⟩ := TieBasket.mem_salesSold _ _ _ _ _ x hx
+        obtain ⟨g, hg, e', -⟩ := hmemS q hq
+        simpa [e, e'] using hne g hg
+      have tT : ∀ l : List (Books.Sold J (Fin N)), (∀ x ∈ l, x.account = M.taxable) →
+          l.filter (fun x => x.account = M.taxable) = l :=
+        fun l hl => List.filter_eq_self.mpr fun x hx => by simpa using hl x hx
+      have fT := tT (TieBasket.salesSold a.date (M.rowsExchange lots) (asSells M.taxable ps0) bS m ++
+          TieBasket.salesSold a.date (M.rowsExchange lots) (asSells M.taxable ps1) b1 m) fun x hx => by
+        rcases List.mem_append.mp hx with hx | hx <;>
+        · obtain ⟨-, q, hq, e⟩ := TieBasket.mem_salesSold _ _ _ _ _ x hx
+          obtain ⟨p, -, rfl⟩ := List.mem_map.mp hq
+          exact e
+      rw [hsold m, hz, TieBasket.salesSold_append a.date (exchange a.date) lS lT h.books bS kS hrS,
+        List.filter_append, List.filter_append, sS, sT, List.nil_append, fT]
   · -- the cash of another account
     rw [hb, (K5.2.2 j ne).2]
     have cB := hcashB j
