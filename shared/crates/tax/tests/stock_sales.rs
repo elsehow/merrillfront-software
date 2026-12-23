@@ -34,8 +34,8 @@ fn a_penny_of_net_gain_cannot_reclassify_an_offset_portfolio() {
     let close = |cent: i128| {
         run(
             vec![
-                Sale::projection(10_000_000 + cent, 0),
-                Sale::projection(-10_000_000, -1_000_000),
+                Sale::projection(10_000_000 + cent, 0, 10_000_000 + cent),
+                Sale::projection(-10_000_000, -1_000_000, -10_000_000),
             ],
             0,
         )
@@ -61,8 +61,8 @@ fn a_penny_of_net_gain_cannot_reclassify_an_offset_portfolio() {
 
 #[test]
 fn allocate_once_by_positive_canadian_gain_after_losses() {
-    let a = Sale::projection(1_000_000, 2_000_000);
-    let b = Sale::projection(1_000_000, 10_000);
+    let a = Sale::projection(1_000_000, 2_000_000, 1_000_000);
+    let b = Sale::projection(1_000_000, 10_000, 1_000_000);
     let (year, mixed) = run(vec![a, b], 0);
     assert_eq!(
         (mixed.canadian_gain, mixed.treaty_gain, mixed.estimated),
@@ -73,7 +73,7 @@ fn allocate_once_by_positive_canadian_gain_after_losses() {
     assert_eq!(year, reversed);
     let (_, banked) = run(vec![a, b], 20_000);
     assert_eq!(banked.treaty_gain, 2_000_000);
-    let (_, offset) = run(vec![a, b, Sale::projection(-100, -2_010_000)], 0);
+    let (_, offset) = run(vec![a, b, Sale::projection(-100, -2_010_000, -100)], 0);
     assert_eq!((offset.treaty_gain, offset.foreign_loss), (2_000_000, 100));
 }
 
@@ -121,8 +121,8 @@ fn the_two_credit_limits_use_their_own_tax_and_the_same_sources() {
     let (year, rows) = trial_with_sales(
         &t,
         &[vec![
-            Sale::projection(500_000, 1_000_000),
-            Sale::projection(500_000, 0),
+            Sale::projection(500_000, 1_000_000, 500_000),
+            Sale::projection(500_000, 0, 500_000),
         ]],
     )
     .unwrap();

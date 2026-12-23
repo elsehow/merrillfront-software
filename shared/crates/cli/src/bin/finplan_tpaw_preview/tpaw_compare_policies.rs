@@ -782,7 +782,7 @@ mod tests {
                "year_to_date": {"pay": [[0, 0], [0, 0]], "benefits": [[0, 0, 0, 0], [0, 0, 0, 0]],
                                 "leave": [[0, 0], [0, 0]], "withheld": [[0, 0], [0, 0]],
                                 "payouts": [[0, 0], [0, 0]], "gains": [[0, 0, 0], [0, 0, 0]],
-                                "rows": [[], []]}})
+                                "rows": [[[], []], [[], []]]}})
     }
     /// A lot of the fund the rule buys, at its share price of 50 or 20 dollars.
     fn lot(asset: &str, value: f64, cost: f64) -> Value {

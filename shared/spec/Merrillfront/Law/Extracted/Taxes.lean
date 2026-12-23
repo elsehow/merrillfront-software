@@ -1799,36 +1799,40 @@ def payroll.weekly_benefit
   i2 / 5200000000#u128
 
 /-- [taxes::returns::sales::LossRule]
-    Source: 'src/returns/sales.rs', lines 18:0-21:1
+    Source: 'src/returns/sales.rs', lines 21:0-24:1
     Visibility: public -/
 structure returns.sales.LossRule where
   taxable_abroad : Bool
   highest_rate_ppm : Std.U32
 
 /-- [taxes::returns::sales::Sale]
-    Source: 'src/returns/sales.rs', lines 10:0-15:1
+    Source: 'src/returns/sales.rs', lines 12:0-18:1
     Visibility: public -/
 structure returns.sales.Sale where
   us : Std.I128
   canada : Std.I128
+  long : Std.I128
   paid_us : Option Std.U128
   loss_rule : returns.sales.LossRule
 
 /-- [taxes::returns::sales::{taxes::returns::sales::Sale}::projection]:
-    Source: 'src/returns/sales.rs', lines 26:4-36:5
+    Source: 'src/returns/sales.rs', lines 29:4-40:5
     Visibility: public -/
 def returns.sales.Sale.projection
-  (us : Std.I128) (canada : Std.I128) : Result returns.sales.Sale := do
+  (us : Std.I128) (canada : Std.I128) (long : Std.I128) :
+  Result returns.sales.Sale
+  := do
   ok
     {
       us,
       canada,
+      long,
       paid_us := none,
       loss_rule := { taxable_abroad := true, highest_rate_ppm := 267500#u32 }
     }
 
 /-- [taxes::returns::sales::Sources]
-    Source: 'src/returns/sales.rs', lines 40:0-47:1
+    Source: 'src/returns/sales.rs', lines 44:0-51:1
     Visibility: public -/
 structure returns.sales.Sources where
   canadian_gain : Std.U128
@@ -1925,7 +1929,7 @@ def treaty.source
     else ok Source.Canada
 
 /-- [taxes::returns::sales::gain_source]:
-    Source: 'src/returns/sales.rs', lines 51:0-68:1
+    Source: 'src/returns/sales.rs', lines 55:0-72:1
     Visibility: public -/
 def returns.sales.gain_source
   (abroad : Bool) (gain : Std.U128) (paid : Option Std.U128) (pool : Std.U128)
@@ -1961,7 +1965,7 @@ def returns.canadian_part
   schedule.share admitted canada total
 
 /-- [taxes::returns::sales::capital_weights]:
-    Source: 'src/returns/sales.rs', lines 73:0-91:1
+    Source: 'src/returns/sales.rs', lines 77:0-95:1
     Visibility: public -/
 def returns.sales.capital_weights
   (canada : Std.U128) (treaty : Std.U128) (foreign_loss : Std.U128)
@@ -1992,7 +1996,7 @@ def returns.foreign_stock_loss
   else ok false
 
 /-- [taxes::returns::sales::classify_sale]:
-    Source: 'src/returns/sales.rs', lines 94:0-133:1 -/
+    Source: 'src/returns/sales.rs', lines 98:0-137:1 -/
 def returns.sales.classify_sale
   (sale : returns.sales.Sale) (abroad : Bool) (pool : Std.U128)
   (positive : Std.U128) (row : returns.sales.Sources)
@@ -2052,7 +2056,7 @@ def returns.sales.classify_sale
       ok ({ row1 with treaty_gain := i }, canadian_weight)
 
 /-- [taxes::returns::sales::classify]: loop body 0:
-    Source: 'src/returns/sales.rs', lines 146:4-149:5 -/
+    Source: 'src/returns/sales.rs', lines 150:4-153:5 -/
 @[rust_loop_body]
 def returns.sales.classify_loop0.body
   (sales : alloc.vec.Vec returns.sales.Sale) (positive : Std.U128)
@@ -2072,7 +2076,7 @@ def returns.sales.classify_loop0.body
   else ok (done positive)
 
 /-- [taxes::returns::sales::classify]: loop 0:
-    Source: 'src/returns/sales.rs', lines 146:4-149:5 -/
+    Source: 'src/returns/sales.rs', lines 150:4-153:5 -/
 @[rust_loop]
 def returns.sales.classify_loop0
   (sales : alloc.vec.Vec returns.sales.Sale) (positive : Std.U128)
@@ -2085,7 +2089,7 @@ def returns.sales.classify_loop0
     (positive, i)
 
 /-- [taxes::returns::sales::classify]: loop body 1:
-    Source: 'src/returns/sales.rs', lines 163:4-173:5 -/
+    Source: 'src/returns/sales.rs', lines 167:4-177:5 -/
 @[rust_loop_body]
 def returns.sales.classify_loop1.body
   (sales : alloc.vec.Vec returns.sales.Sale) (abroad : Bool) (pool : Std.U128)
@@ -2107,7 +2111,7 @@ def returns.sales.classify_loop1.body
   else ok (done (result, canadian_weight))
 
 /-- [taxes::returns::sales::classify]: loop 1:
-    Source: 'src/returns/sales.rs', lines 163:4-173:5 -/
+    Source: 'src/returns/sales.rs', lines 167:4-177:5 -/
 @[rust_loop]
 def returns.sales.classify_loop1
   (sales : alloc.vec.Vec returns.sales.Sale) (abroad : Bool) (pool : Std.U128)
@@ -2121,7 +2125,7 @@ def returns.sales.classify_loop1
     (result, canadian_weight, i)
 
 /-- [taxes::returns::sales::classify]:
-    Source: 'src/returns/sales.rs', lines 138:0-185:1 -/
+    Source: 'src/returns/sales.rs', lines 142:0-189:1 -/
 def returns.sales.classify
   (sales : alloc.vec.Vec returns.sales.Sale)
   (residual : Option returns.sales.Sale) (abroad : Bool) (pool : Std.U128) :
@@ -2153,7 +2157,7 @@ def returns.sales.classify
     ok (result1, canadian_weight1, positive1)
 
 /-- [taxes::returns::sales::reduce]:
-    Source: 'src/returns/sales.rs', lines 189:0-194:1 -/
+    Source: 'src/returns/sales.rs', lines 193:0-198:1 -/
 def returns.sales.reduce
   (cell : Std.U128) (left : Std.U128) (total : Std.U128) :
   Result (Std.U128 × Std.U128 × Std.U128)
@@ -2230,7 +2234,7 @@ def returns.contains
   returns.contains_loop v x 0#usize
 
 /-- [taxes::returns::sales::allocate]: loop body 0:
-    Source: 'src/returns/sales.rs', lines 202:4-210:5 -/
+    Source: 'src/returns/sales.rs', lines 206:4-214:5 -/
 @[rust_loop_body]
 def returns.sales.allocate_loop0.body
   (members : alloc.vec.Vec Std.Usize)
@@ -2260,7 +2264,7 @@ def returns.sales.allocate_loop0.body
   else ok (done (foreign_loss, domestic_loss, gains, domestic_gain))
 
 /-- [taxes::returns::sales::allocate]: loop 0:
-    Source: 'src/returns/sales.rs', lines 202:4-210:5 -/
+    Source: 'src/returns/sales.rs', lines 206:4-214:5 -/
 @[rust_loop]
 def returns.sales.allocate_loop0
   (members : alloc.vec.Vec Std.Usize)
@@ -2276,7 +2280,7 @@ def returns.sales.allocate_loop0
     (foreign_loss, domestic_loss, gains, domestic_gain, i)
 
 /-- [taxes::returns::sales::allocate]: loop body 1:
-    Source: 'src/returns/sales.rs', lines 223:4-232:5 -/
+    Source: 'src/returns/sales.rs', lines 227:4-236:5 -/
 @[rust_loop_body]
 def returns.sales.allocate_loop1.body
   (members : alloc.vec.Vec Std.Usize)
@@ -2322,7 +2326,7 @@ def returns.sales.allocate_loop1.body
   else ok (done (basis, canada, treaty_gain))
 
 /-- [taxes::returns::sales::allocate]: loop 1:
-    Source: 'src/returns/sales.rs', lines 223:4-232:5 -/
+    Source: 'src/returns/sales.rs', lines 227:4-236:5 -/
 @[rust_loop]
 def returns.sales.allocate_loop1
   (members : alloc.vec.Vec Std.Usize)
@@ -2339,7 +2343,7 @@ def returns.sales.allocate_loop1
     (basis, canada, treaty_gain, i)
 
 /-- [taxes::returns::sales::allocate]: loop body 2:
-    Source: 'src/returns/sales.rs', lines 241:4-257:5 -/
+    Source: 'src/returns/sales.rs', lines 245:4-261:5 -/
 @[rust_loop_body]
 def returns.sales.allocate_loop2.body
   (members : alloc.vec.Vec Std.Usize)
@@ -2395,7 +2399,7 @@ def returns.sales.allocate_loop2.body
   else ok (done basis)
 
 /-- [taxes::returns::sales::allocate]: loop 2:
-    Source: 'src/returns/sales.rs', lines 241:4-257:5 -/
+    Source: 'src/returns/sales.rs', lines 245:4-261:5 -/
 @[rust_loop]
 def returns.sales.allocate_loop2
   (members : alloc.vec.Vec Std.Usize)
@@ -2415,7 +2419,7 @@ def returns.sales.allocate_loop2
       i)
 
 /-- [taxes::returns::sales::allocate]: loop body 3:
-    Source: 'src/returns/sales.rs', lines 265:4-276:5 -/
+    Source: 'src/returns/sales.rs', lines 269:4-280:5 -/
 @[rust_loop_body]
 def returns.sales.allocate_loop3.body
   (members : alloc.vec.Vec Std.Usize)
@@ -2449,7 +2453,7 @@ def returns.sales.allocate_loop3.body
   else ok (done («local», other, domestic))
 
 /-- [taxes::returns::sales::allocate]: loop 3:
-    Source: 'src/returns/sales.rs', lines 265:4-276:5 -/
+    Source: 'src/returns/sales.rs', lines 269:4-280:5 -/
 @[rust_loop]
 def returns.sales.allocate_loop3
   (members : alloc.vec.Vec Std.Usize)
@@ -2464,7 +2468,7 @@ def returns.sales.allocate_loop3
     («local», other, domestic, p)
 
 /-- [taxes::returns::sales::allocate]: loop body 4:
-    Source: 'src/returns/sales.rs', lines 281:4-286:5 -/
+    Source: 'src/returns/sales.rs', lines 285:4-290:5 -/
 @[rust_loop_body]
 def returns.sales.allocate_loop4.body
   (members : alloc.vec.Vec Std.Usize)
@@ -2497,7 +2501,7 @@ def returns.sales.allocate_loop4.body
   else ok (done (basis, rest))
 
 /-- [taxes::returns::sales::allocate]: loop 4:
-    Source: 'src/returns/sales.rs', lines 281:4-286:5 -/
+    Source: 'src/returns/sales.rs', lines 285:4-290:5 -/
 @[rust_loop]
 def returns.sales.allocate_loop4
   (members : alloc.vec.Vec Std.Usize)
@@ -2511,7 +2515,7 @@ def returns.sales.allocate_loop4
     (basis, «local», rest, p)
 
 /-- [taxes::returns::sales::allocate]: loop body 5:
-    Source: 'src/returns/sales.rs', lines 288:4-296:5 -/
+    Source: 'src/returns/sales.rs', lines 292:4-300:5 -/
 @[rust_loop_body]
 def returns.sales.allocate_loop5.body
   (members : alloc.vec.Vec Std.Usize)
@@ -2551,7 +2555,7 @@ def returns.sales.allocate_loop5.body
   else ok (done (basis, rest))
 
 /-- [taxes::returns::sales::allocate]: loop 5:
-    Source: 'src/returns/sales.rs', lines 288:4-296:5 -/
+    Source: 'src/returns/sales.rs', lines 292:4-300:5 -/
 @[rust_loop]
 def returns.sales.allocate_loop5
   (members : alloc.vec.Vec Std.Usize)
@@ -2565,7 +2569,7 @@ def returns.sales.allocate_loop5
     (basis, other, rest, p)
 
 /-- [taxes::returns::sales::allocate]: loop body 6:
-    Source: 'src/returns/sales.rs', lines 299:4-306:5 -/
+    Source: 'src/returns/sales.rs', lines 303:4-310:5 -/
 @[rust_loop_body]
 def returns.sales.allocate_loop6.body
   (members : alloc.vec.Vec Std.Usize)
@@ -2603,7 +2607,7 @@ def returns.sales.allocate_loop6.body
   else ok (done basis)
 
 /-- [taxes::returns::sales::allocate]: loop 6:
-    Source: 'src/returns/sales.rs', lines 299:4-306:5 -/
+    Source: 'src/returns/sales.rs', lines 303:4-310:5 -/
 @[rust_loop]
 def returns.sales.allocate_loop6
   (members : alloc.vec.Vec Std.Usize)
@@ -2617,7 +2621,7 @@ def returns.sales.allocate_loop6
     (basis, domestic, left, p)
 
 /-- [taxes::returns::sales::allocate]:
-    Source: 'src/returns/sales.rs', lines 196:0-307:1 -/
+    Source: 'src/returns/sales.rs', lines 200:0-311:1 -/
 def returns.sales.allocate
   (members : alloc.vec.Vec Std.Usize) (filing : us.Filing)
   (rows : alloc.vec.Vec returns.sales.Sources)
@@ -2657,7 +2661,7 @@ def returns.sales.allocate
     returns.sales.allocate_loop6 members basis4 domestic left 0#usize
 
 /-- [taxes::returns::sales::without_aggregate]:
-    Source: 'src/returns/sales.rs', lines 309:0-324:1 -/
+    Source: 'src/returns/sales.rs', lines 313:0-328:1 -/
 def returns.sales.without_aggregate
   (passive : PerSource Std.U128) (source : Source) (gain : Std.U128) :
   Result (PerSource Std.U128)
@@ -4754,13 +4758,13 @@ def returns.items
     treaty.Item)) 0#usize
 
 /-- [taxes::returns::sales::prepare]: loop body 1:
-    Source: 'src/returns/sales.rs', lines 371:8-375:9 -/
+    Source: 'src/returns/sales.rs', lines 376:8-381:9 -/
 @[rust_loop_body]
 def returns.sales.prepare_loop0_loop0.body
   (linked : alloc.vec.Vec returns.sales.Sale) (given_us : Std.I128)
-  (given_ca : Std.I128) (i : Std.Usize) :
-  Result (ControlFlow (Std.I128 × Std.I128 × Std.Usize) (Std.I128 ×
-    Std.I128))
+  (given_ca : Std.I128) (given_long : Std.I128) (i : Std.Usize) :
+  Result (ControlFlow (Std.I128 × Std.I128 × Std.I128 × Std.Usize) (Std.I128
+    × Std.I128 × Std.I128))
   := do
   let i1 := alloc.vec.Vec.len linked
   if i < i1
@@ -4770,25 +4774,27 @@ def returns.sales.prepare_loop0_loop0.body
         returns.sales.Sale) linked i
     let given_us1 ← given_us + s.us
     let given_ca1 ← given_ca + s.canada
+    let given_long1 ← given_long + s.long
     let i2 ← i + 1#usize
-    ok (cont (given_us1, given_ca1, i2))
-  else ok (done (given_us, given_ca))
+    ok (cont (given_us1, given_ca1, given_long1, i2))
+  else ok (done (given_us, given_ca, given_long))
 
 /-- [taxes::returns::sales::prepare]: loop 1:
-    Source: 'src/returns/sales.rs', lines 371:8-375:9 -/
+    Source: 'src/returns/sales.rs', lines 376:8-381:9 -/
 @[rust_loop]
 def returns.sales.prepare_loop0_loop0
   (linked : alloc.vec.Vec returns.sales.Sale) (given_us : Std.I128)
-  (given_ca : Std.I128) (i : Std.Usize) :
-  Result (Std.I128 × Std.I128)
+  (given_ca : Std.I128) (given_long : Std.I128) (i : Std.Usize) :
+  Result (Std.I128 × Std.I128 × Std.I128)
   := do
   loop
-    (fun (given_us1, given_ca1, i1) => returns.sales.prepare_loop0_loop0.body
-      linked given_us1 given_ca1 i1)
-    (given_us, given_ca, i)
+    (fun (given_us1, given_ca1, given_long1, i1) =>
+      returns.sales.prepare_loop0_loop0.body linked given_us1 given_ca1
+      given_long1 i1)
+    (given_us, given_ca, given_long, i)
 
 /-- [taxes::returns::sales::prepare]: loop body 0:
-    Source: 'src/returns/sales.rs', lines 336:4-413:5 -/
+    Source: 'src/returns/sales.rs', lines 340:4-423:5 -/
 @[rust_loop_body]
 def returns.sales.prepare_loop0.body
   (input : returns.Input) (paid : alloc.vec.Vec Payment)
@@ -4868,8 +4874,8 @@ def returns.sales.prepare_loop0.body
     let linked ← if p < i3
                    then Slice.index_usize sales p
                    else ok empty
-    let (given_us, given_ca) ←
-      returns.sales.prepare_loop0_loop0 linked 0#i128 0#i128 0#usize
+    let (given_us, given_ca, given_long) ←
+      returns.sales.prepare_loop0_loop0 linked 0#i128 0#i128 0#i128 0#usize
     let i4 ← lift (UScalar.hcast .I128 member.us_short_gain)
     let i5 ← lift (UScalar.hcast .I128 member.us_short_loss)
     let short ← i4 - i5
@@ -4886,13 +4892,15 @@ def returns.sales.prepare_loop0.body
       if remaining_us != 0#i128
       then
         do
-        let s ← returns.sales.Sale.projection remaining_us ca
+        let i9 ← i6 - given_long
+        let s ← returns.sales.Sale.projection remaining_us ca i9
         ok (some s)
       else
         if ca != 0#i128
         then
           do
-          let s ← returns.sales.Sale.projection remaining_us ca
+          let i9 ← i6 - given_long
+          let s ← returns.sales.Sale.projection remaining_us ca i9
           ok (some s)
         else ok none
     let (row, weight, positive) ←
@@ -4975,7 +4983,7 @@ def returns.sales.prepare_loop0.body
   else ok (done (input.people, input.joint, y, basis, rows))
 
 /-- [taxes::returns::sales::prepare]: loop 0:
-    Source: 'src/returns/sales.rs', lines 336:4-413:5 -/
+    Source: 'src/returns/sales.rs', lines 340:4-423:5 -/
 @[rust_loop]
 def returns.sales.prepare_loop0
   (input : returns.Input) (paid : alloc.vec.Vec Payment)
@@ -4993,7 +5001,7 @@ def returns.sales.prepare_loop0
     (y, basis, rows, p)
 
 /-- [taxes::returns::sales::prepare]: loop body 2:
-    Source: 'src/returns/sales.rs', lines 421:4-424:5 -/
+    Source: 'src/returns/sales.rs', lines 431:4-434:5 -/
 @[rust_loop_body]
 def returns.sales.prepare_loop1.body
   (rows : alloc.vec.Vec returns.sales.Sources)
@@ -5015,7 +5023,7 @@ def returns.sales.prepare_loop1.body
   else ok (done basis)
 
 /-- [taxes::returns::sales::prepare]: loop 2:
-    Source: 'src/returns/sales.rs', lines 421:4-424:5 -/
+    Source: 'src/returns/sales.rs', lines 431:4-434:5 -/
 @[rust_loop]
 def returns.sales.prepare_loop1
   (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
@@ -5030,7 +5038,7 @@ def returns.sales.prepare_loop1
     (basis, g)
 
 /-- [taxes::returns::sales::prepare]:
-    Source: 'src/returns/sales.rs', lines 326:0-426:1 -/
+    Source: 'src/returns/sales.rs', lines 330:0-436:1 -/
 def returns.sales.prepare
   (input : returns.Input) (paid : alloc.vec.Vec Payment)
   (sales : Slice (alloc.vec.Vec returns.sales.Sale)) (y : returns.Year1) :
@@ -8648,7 +8656,7 @@ def returns.year1 (input : returns.Input) : Result returns.Year1 := do
   returns.year1_at input input.paid
 
 /-- [taxes::returns::sales::project]:
-    Source: 'src/returns/sales.rs', lines 430:0-434:1
+    Source: 'src/returns/sales.rs', lines 440:0-444:1
     Visibility: public -/
 def returns.sales.project
   (input : returns.Input) (sales : Slice (alloc.vec.Vec returns.sales.Sale)) :

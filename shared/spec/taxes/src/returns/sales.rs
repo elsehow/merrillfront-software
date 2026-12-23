@@ -5,11 +5,14 @@
 use super::*;
 
 /// A recognized portfolio stock disposition in the units of the two books.
-/// A payment is USD cents. None means forecast.
+/// `long` is the part of the US gain held long-term (§1222): all of it or
+/// none for one sale; for the aggregate of an owner's unmatched gains, their
+/// long-term part. A payment is USD cents. None means forecast.
 #[derive(Clone, Copy, Debug)]
 pub struct Sale {
     pub us: i128,
     pub canada: i128,
+    pub long: i128,
     pub paid_us: Option<u128>,
     pub loss_rule: LossRule,
 }
@@ -23,10 +26,11 @@ pub struct LossRule {
 impl Sale {
     /// Planning assumption for ordinary taxable stock in British Columbia.
     /// Half inclusion at the 53.5% top combined marginal rate.
-    pub fn projection(us: i128, canada: i128) -> Self {
+    pub fn projection(us: i128, canada: i128, long: i128) -> Self {
         Self {
             us,
             canada,
+            long,
             paid_us: None,
             loss_rule: LossRule {
                 taxable_abroad: true,
@@ -367,10 +371,12 @@ fn prepare(
         let linked = if p < sales.len() { &sales[p] } else { &empty };
         let mut given_us = 0;
         let mut given_ca = 0;
+        let mut given_long = 0;
         let mut i = 0;
         while i < linked.len() {
             given_us += linked[i].us;
             given_ca += linked[i].canada;
+            given_long += linked[i].long;
             i += 1;
         }
         let short = member.us_short_gain as i128 - member.us_short_loss as i128;
@@ -379,7 +385,11 @@ fn prepare(
         // An annual opening balance, unmatched deemed disposition or cent
         // difference is a proxy. Never attach a known tax payment to it.
         let residual = if remaining_us != 0 || ca != 0 {
-            Some(Sale::projection(remaining_us, ca))
+            Some(Sale::projection(
+                remaining_us,
+                ca,
+                y.us_gain[p] - given_long,
+            ))
         } else {
             None
         };

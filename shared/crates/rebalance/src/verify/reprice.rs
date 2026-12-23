@@ -150,9 +150,11 @@ pub(super) fn assess(
             let gain = sale
                 .ca_gain_cad
                 .ok_or("Missing verified native CAD disposition")?[index];
+            let us = signed_cents(sale.tax_gain_usd);
             sales[t.owner_index].push(Sale::projection(
-                signed_cents(sale.tax_gain_usd),
+                us,
                 signed_cents(gain * base.usd_per_cad),
+                if sale.long_term { us } else { 0 },
             ));
         }
         let mut with_trades = base.clone();

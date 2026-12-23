@@ -727,7 +727,8 @@ fn validate_sales(sales: &[Vec<Sale>], people: usize) -> Result<(), EngineError>
                     return None;
                 }
                 n.checked_add(s.us.unsigned_abs())?
-                    .checked_add(s.canada.unsigned_abs())
+                    .checked_add(s.canada.unsigned_abs())?
+                    .checked_add(s.long.unsigned_abs())
                     .filter(|v| *v <= 1 << 50)
             })
             .is_none()

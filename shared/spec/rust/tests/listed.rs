@@ -180,7 +180,7 @@ fn a_listed_sale_leaves_the_index_rebuilt_from_what_remains() {
     );
     assert_rebuilt(&s, &before);
     // The rows' US gains are the cash less the cost the lots gave up.
-    let gained: i64 = rows.iter().flatten().map(|row| row[0]).sum();
+    let gained: i64 = rows.iter().flatten().flatten().map(|row| row[0]).sum();
     let cost = cost_before - us_cost(&s, &before);
     assert_eq!(gained, paid.unwrap() as i64 - cost as i64);
 }
@@ -211,7 +211,7 @@ fn each_lot_sold_at_a_loss_names_its_pool_in_the_order_sold() {
                 &mut flags,
             )
             .unwrap();
-            let below = |c: usize| rows.iter().flatten().any(|row| row[c] < 0);
+            let below = |c: usize| rows.iter().flatten().flatten().any(|row| row[c] < 0);
             let lost = below(0) || below(1);
             assert_eq!(losses, if lost { vec![pool] } else { vec![] });
             assert_eq!(flags, [[below(0), below(1)]]);
@@ -328,7 +328,7 @@ fn an_empty_list_sells_nothing() {
     let mut rows = Rows::default();
     assert_eq!(listed(&mut s, &[], QUOTE[STOCK], &mut rows), Some(0));
     assert_eq!(s.index.lots.len(), 5);
-    assert!(rows[0].is_empty() && rows[1].is_empty());
+    assert!(rows.iter().flatten().all(Vec::is_empty));
     assert_rebuilt(&s, &before);
 }
 
@@ -656,7 +656,7 @@ fn an_empty_order_changes_only_the_month() {
     assert_eq!(who.tax_month, 8);
     assert_eq!(cash.accounts[TAXABLE].cash, 1_000);
     assert_eq!(units_held(&lots), held);
-    assert!(lots.rows[0].is_empty() && lots.rows[1].is_empty());
+    assert!(lots.rows.iter().flatten().all(Vec::is_empty));
 }
 
 #[test]

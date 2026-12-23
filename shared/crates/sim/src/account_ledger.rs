@@ -396,8 +396,8 @@ pub struct YearToDate {
     /// Each owner's realized gains: US short-term and long-term, nominal US
     /// cents, and Canadian, nominal Canadian cents.
     pub gains: Gains,
-    /// Each owner's sales, a row `[US gain, Canadian gain]` for each, in the
-    /// gains' units.
+    /// Each owner's sales of each term, short-term first, then long-term: a
+    /// row `[US gain, Canadian gain]` for each, in the gains' units.
     pub rows: Rows,
 }
 
@@ -410,7 +410,7 @@ impl YearToDate {
             && self.withheld == [[0; 2]; 2]
             && self.payouts == [[0; 2]; 2]
             && self.gains == [[0; 3]; 2]
-            && self.rows.iter().all(Vec::is_empty)
+            && self.rows.iter().flatten().all(Vec::is_empty)
     }
 
     /// The payouts in the fine units the ledger tallies them in; refused in
@@ -1052,14 +1052,14 @@ impl Ledger {
             .map(|owner| owner.map(|c| c as f64 / 100.))
     }
 
-    /// This tax year's sale rows, in nominal dollars.
+    /// This tax year's sale rows of each owner and term, in nominal dollars.
     #[cfg(test)]
-    fn rows(&self) -> [Vec<[f64; 2]>; 2] {
-        self.state
-            .tallies
-            .rows
-            .each_ref()
-            .map(|rows| rows.iter().map(|r| r.map(|c| c as f64 / 100.)).collect())
+    fn rows(&self) -> [[Vec<[f64; 2]>; 2]; 2] {
+        self.state.tallies.rows.each_ref().map(|terms| {
+            terms
+                .each_ref()
+                .map(|rows| rows.iter().map(|r| r.map(|c| c as f64 / 100.)).collect())
+        })
     }
 
     /// This tax year's taxable payouts, in real dollars.
@@ -1354,11 +1354,18 @@ impl Ledger {
     /// The year's sales as the engine's rows, in real US cents.
     fn realized_rows(&self, fx: u64) -> SaleRows {
         let level = self.state.tallies.level;
-        self.state.tallies.rows.each_ref().map(|lots| {
-            lots.iter()
-                .map(|&row| {
-                    let [us, ca] = year::real_row(row, level, fx).expect("a sale fits the year");
-                    tax::engine::Sale::projection(i128::from(us), i128::from(ca))
+        self.state.tallies.rows.each_ref().map(|terms| {
+            terms
+                .iter()
+                .enumerate()
+                .flat_map(|(term, lots)| {
+                    lots.iter().map(move |&row| {
+                        let [us, ca] =
+                            year::real_row(row, level, fx).expect("a sale fits the year");
+                        let us = i128::from(us);
+                        let long = if term == 1 { us } else { 0 };
+                        tax::engine::Sale::projection(us, i128::from(ca), long)
+                    })
                 })
                 .collect()
         })
@@ -1403,9 +1410,11 @@ impl Ledger {
                     real(us),
                     view_cents(ca / spread / self.price_level * usd_per_cad),
                 );
+                // Each mark is a long-term gain, as `marks` counts it.
                 sales[i].push(tax::engine::Sale::projection(
                     i128::from(us),
                     i128::from(ca),
+                    i128::from(us),
                 ));
             });
         }

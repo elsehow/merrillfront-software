@@ -333,7 +333,7 @@ fn a_joint_payout_and_loss_keep_their_last_cent_at_transfer() {
     facts.taxable = TaxAttribution::joint_and_several(facts.filers.into_iter().collect()).unwrap();
     let mut book = attributed(&o, &rules(), &facts).unwrap();
     assert_eq!(book.spend(0.99, 1., 0).unwrap(), 0.);
-    assert_eq!(book.rows()[0], [[-0.01, -0.01]]);
+    assert_eq!(book.rows()[0], [vec![], vec![[-0.01, -0.01]]]);
     assert_eq!(book.gains()[0][2], -0.01);
     let before = book.gains();
     // Payouts are whole cents already shared by the owners' units: a death
@@ -461,7 +461,7 @@ fn rounding_a_shared_step_up_does_not_change_which_pool_is_sold() {
     // The sale is asked for in whole cents, 201 of them, so it takes 1.998
     // units, not 2: a cent on each side of the pooled loss, and the 0.002
     // units left carry a cent of Canadian cost.
-    assert_eq!(sales[1], [[1, -198]]);
+    assert_eq!(sales[1], [vec![], vec![[1, -198]]]);
     assert_eq!(stocks.lot(0), (1., 1.01));
     assert_eq!(stocks.canadian_cost(1), 0.01);
 }

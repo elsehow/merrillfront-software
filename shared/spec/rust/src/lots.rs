@@ -704,7 +704,7 @@ pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
         fx,
         terms,
         gains: *gains,
-        rows: core::mem::replace(rows, [Vec::new(), Vec::new()]),
+        rows: core::mem::replace(rows, [[Vec::new(), Vec::new()], [Vec::new(), Vec::new()]]),
     };
     let mut kept = Vec::with_capacity(index.lots.len());
     // The units of each pool sold so far: one order a pool, valued once.

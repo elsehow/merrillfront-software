@@ -667,7 +667,7 @@ mod tests {
         h.sell_real(4.5, 1.5, 1., d, false, (&mut realized.0, &mut realized.1));
         assert_eq!(h.records[0].0.cash(0), 0);
         assert_eq!(h.records[1].0.cash(0), 3);
-        assert_eq!(realized.1[0], [[-150, -150]]);
+        assert_eq!(realized.1[0], [vec![[-150, -150]], vec![]]);
         assert_eq!(h.lot(0), (4., 4.));
         assert_eq!(h.lot(1), (1., 2.));
         check_marks(&h);
@@ -688,14 +688,14 @@ mod tests {
                 .zip(&opening.records)
                 .all(|(a, b)| Arc::ptr_eq(&a.0, &b.0))
         );
-        assert!(realized.1[0].is_empty());
+        assert!(realized.1[0].iter().all(Vec::is_empty));
 
         h.sell_real(9., 1.5, 1., d, false, (&mut realized.0, &mut realized.1));
         assert_eq!(h.index.lots.len(), 1);
         assert_eq!(h.lot(0), (2., 2.));
         // The dearer lot, in the second shard, is sold whole and the rest from
         // the first; a listed sale records them in the list's order.
-        assert_eq!(realized.1[0], [[100, 100], [-200, -200]]);
+        assert_eq!(realized.1[0], [vec![[100, 100], [-200, -200]], vec![]]);
         assert!(h.records.iter().all(|book| book.0.cash(0) == 0));
         check_marks(&h);
 

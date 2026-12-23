@@ -33,8 +33,9 @@ use crate::rounding::{nearest, split};
 
 /// Each owner's gains, nominal cents: US short-term, US long-term, Canadian.
 pub type Gains = [[i64; 3]; 2];
-/// Each owner's sales, nominal cents: the US gain and the Canadian gain of each.
-pub type Rows = [Vec<[i64; 2]>; 2];
+/// Each owner's sales of each term (0 short, 1 long), nominal cents: the US
+/// gain and the Canadian gain of each.
+pub type Rows = [[Vec<[i64; 2]>; 2]; 2];
 /// Each owner's taxable payouts, in the fine unit `FINE` a cent: dividends,
 /// interest.
 pub type Payouts = [[u64; 2]; 2];
@@ -154,14 +155,15 @@ pub fn gain_of(proceeds: u64, cost: u64) -> i64 {
 /// Record a sale: its two gains join the owner's tallies for `term` (0 short,
 /// 1 long) and Canada, and its row is kept. A sale with no gain in either
 /// country leaves no trace. A tally that would pass its range stops there.
-/// A row is kept only while the owner's rows number fewer than `usize::MAX`;
-/// no machine can hold that many, so every row is kept.
+/// The row is kept with the owner's rows of its term, only while they number
+/// fewer than `usize::MAX`; no machine can hold that many, so every row is
+/// kept.
 pub fn record(gains: &mut Gains, rows: &mut Rows, owner: usize, term: usize, us: i64, ca: i64) {
     if us != 0 || ca != 0 {
         gains[owner][term] = clamp(gains[owner][term] as i128 + us as i128);
         gains[owner][2] = clamp(gains[owner][2] as i128 + ca as i128);
-        if rows[owner].len() < usize::MAX {
-            rows[owner].push([us, ca]);
+        if rows[owner][term].len() < usize::MAX {
+            rows[owner][term].push([us, ca]);
         }
     }
 }
@@ -175,7 +177,7 @@ pub fn add_canadian(gains: &mut Gains, owner: usize, gain: i64) {
 pub fn clear(gains: &mut Gains, rows: &mut Rows) {
     gains[0] = [0; 3];
     gains[1] = [0; 3];
-    *rows = [Vec::new(), Vec::new()];
+    *rows = [[Vec::new(), Vec::new()], [Vec::new(), Vec::new()]];
 }
 
 /// `amount` shared out by `weights`, by the proved split, the part a rounding

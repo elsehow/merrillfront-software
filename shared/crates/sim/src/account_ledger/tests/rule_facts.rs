@@ -1270,10 +1270,14 @@ struct Behaviour {
 }
 
 /// The gains and losses, in real dollars, of the sale rows a step added.
-fn rows_since(l: &Ledger, before: [usize; 2]) -> (f64, f64) {
+fn rows_since(l: &Ledger, before: [[usize; 2]; 2]) -> (f64, f64) {
     let (mut gain, mut loss) = (0., 0.);
-    for (owner, rows) in l.state.tallies.rows.iter().enumerate() {
-        for row in &rows[before[owner]..] {
+    for (owner, terms) in l.state.tallies.rows.iter().enumerate() {
+        for row in terms
+            .iter()
+            .enumerate()
+            .flat_map(|(term, rows)| &rows[before[owner][term]..])
+        {
             let us = l.real(row[0]);
             if us > 0. {
                 gain += us;
@@ -1531,7 +1535,12 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
     let (mut gains, mut taxes, mut missed, mut small) = ([0.; 2], [0.; 2], 0., vec![]);
     let accounts = l.state.cash.accounts.len();
     for month in 0..months {
-        let rows_before = l.state.tallies.rows.each_ref().map(Vec::len);
+        let rows_before = l
+            .state
+            .tallies
+            .rows
+            .each_ref()
+            .map(|terms| terms.each_ref().map(Vec::len));
         let spending = [
             draws.real(3_500., 5_000.),
             draws.real(0., 1_500.),

@@ -74,8 +74,11 @@ fn a_march_opening_that_states_its_year_to_date_closes_the_year_as_a_january_one
     tallies.payouts = [[310 * 100 * year::FINE, 45 * 100 * year::FINE], [0; 2]];
     tallies.gains = [[1_700 * 100, 2_300 * 100, 3_100 * 100], [0; 3]];
     tallies.rows = [
-        vec![[1_700 * 100, 1_200 * 100], [2_300 * 100, 1_900 * 100]],
-        vec![],
+        [
+            vec![[1_700 * 100, 1_200 * 100]],
+            vec![[2_300 * 100, 1_900 * 100]],
+        ],
+        [vec![], vec![]],
     ];
     // March states the same as its year to date.
     let to_date = YearToDate {
@@ -140,7 +143,7 @@ fn the_opening_refuses_a_year_to_date_it_cannot_hold() {
     assert!(opened(1, paid.clone(), [0; 2]).is_err());
     assert!(opened(2, paid, [0; 2]).is_ok());
     let sold = YearToDate {
-        rows: [vec![[1, 0]], vec![]],
+        rows: [[vec![[1, 0]], vec![]], [vec![], vec![]]],
         ..nothing()
     };
     assert!(opened(1, sold, [0; 2]).is_err());
