@@ -108,17 +108,19 @@ between the annual totals and the linked dispositions. -/
 def projectedResidual (gains : ℤ × ℤ) : Option StockSales.Disposition :=
   if gains = (0, 0) then none else some ⟨gains.1, gains.2, none, true, 267500⟩
 
-def preparedNativeResidual (us ca : I128) : Result (Option Sale) :=
+def preparedNativeResidual (us ca annualLong linkedLong : I128) : Result (Option Sale) :=
   if us != 0#i128 then do
-    let s ← taxes.returns.sales.Sale.projection us ca
+    let long ← annualLong - linkedLong
+    let s ← taxes.returns.sales.Sale.projection us ca long
     .ok (some s)
   else if ca != 0#i128 then do
-    let s ← taxes.returns.sales.Sale.projection us ca
+    let long ← annualLong - linkedLong
+    let s ← taxes.returns.sales.Sale.projection us ca long
     .ok (some s)
   else .ok none
 
-theorem prepared_residual_read (us ca : I128) (residual : Option Sale)
-    (read : preparedNativeResidual us ca = .ok residual) :
+theorem prepared_residual_read (us ca annualLong linkedLong : I128) (residual : Option Sale)
+    (read : preparedNativeResidual us ca annualLong linkedLong = .ok residual) :
     residual.map disposition = projectedResidual (us.val, ca.val) := by
   by_cases usZero : us = 0#i128
   · by_cases caZero : ca = 0#i128
@@ -128,14 +130,16 @@ theorem prepared_residual_read (us ca : I128) (residual : Option Sale)
       rfl
     · have valueNe : ca.val ≠ 0 := fun h => caZero (IScalar.eq_of_val_eq h)
       simp [preparedNativeResidual, usZero, caZero] at read
+      obtain ⟨long, _, read⟩ := bind_success read
       obtain ⟨s, projected, finish⟩ := bind_success read
-      have hs := result_value (residual_disposition_spec 0#i128 ca) projected
+      have hs := result_value (residual_disposition_spec 0#i128 ca long) projected
       rw [← Result.ok_injective finish]
       simp [projectedResidual, hs, Prod.mk.injEq, usZero, valueNe]
   · have valueNe : us.val ≠ 0 := fun h => usZero (IScalar.eq_of_val_eq h)
     simp [preparedNativeResidual, usZero] at read
+    obtain ⟨long, _, read⟩ := bind_success read
     obtain ⟨s, projected, finish⟩ := bind_success read
-    have hs := result_value (residual_disposition_spec us ca) projected
+    have hs := result_value (residual_disposition_spec us ca long) projected
     rw [← Result.ok_injective finish]
     simp [projectedResidual, hs, Prod.mk.injEq, valueNe]
 
@@ -258,6 +262,7 @@ theorem prepare_body_appends_summary
     (shortFits : member.us_short_gain.val ≤ big ∧ member.us_short_loss.val ≤ big)
     (linkedUsFits : ((preparedLinkedAt sales empty p).val.map (·.us.val.natAbs)).sum ≤ big)
     (linkedCaFits : ((preparedLinkedAt sales empty p).val.map (·.canada.val.natAbs)).sum ≤ big)
+    (linkedLongFits : ((preparedLinkedAt sales empty p).val.map (·.long.val.natAbs)).sum ≤ big)
     (room : rows.length < Usize.max)
     (bounds : ∀ pool, preparationPoolAt input paid y p member = .ok pool →
       PreparedClassificationBounds (preparedLinkedAt sales empty p)
@@ -293,9 +298,10 @@ theorem prepare_body_appends_summary
     simp [preparationPoolAt, filedRead, gainRead, lossRead, netRead, baseRead, poolRead]
   obtain ⟨linked, selectSales, run⟩ := bind_success run
   have linkedEq := prepared_linked_read sales empty p linked selectSales
-  obtain ⟨⟨givenUS, givenCA⟩, totals, run⟩ := bind_success run
-  have ⟨totalUS, totalCA⟩ := result_value (linked_gain_totals_spec linked
-    (by simpa only [linkedEq] using linkedUsFits) (by simpa only [linkedEq] using linkedCaFits)) totals
+  obtain ⟨⟨givenUS, givenCA, givenLong⟩, totals, run⟩ := bind_success run
+  have ⟨totalUS, totalCA, _⟩ := result_value (linked_gain_totals_spec linked
+    (by simpa only [linkedEq] using linkedUsFits) (by simpa only [linkedEq] using linkedCaFits)
+    (by simpa only [linkedEq] using linkedLongFits)) totals
   obtain ⟨shortGain, castGain, run⟩ := bind_success run
   obtain ⟨shortLoss, castLoss, run⟩ := bind_success run
   have shortGainFit := shortFits.1
@@ -321,7 +327,7 @@ theorem prepare_body_appends_summary
     simp [preparedResidualGains, sale_signed_sub_of_ok remainingUsRead, sale_signed_add_of_ok usTotalRead,
       sale_signed_sub_of_ok shortRead, shortGainEq, shortLossEq, totalUS, sale_signed_sub_of_ok remainingCaRead, totalCA]
   obtain ⟨residual, residualRead, run⟩ := bind_success run
-  have residualMatches := (prepared_residual_read remainingUS remainingCA residual residualRead).trans
+  have residualMatches := (prepared_residual_read remainingUS remainingCA annualUS givenLong residual residualRead).trans
     (congrArg projectedResidual residualEq)
   obtain ⟨⟨row, weight, positive⟩, classification, run⟩ := bind_success run
   have ⟨_, classifiedAs⟩ := prepared_classification_read linked residual _ member.facts.status.resident_in_canada pool
@@ -371,6 +377,7 @@ structure SaleSummaryAtInputs (input : taxes.returns.Input) (paid : alloc.vec.Ve
   shortFits : member.us_short_gain.val ≤ big ∧ member.us_short_loss.val ≤ big
   linkedUsFits : ((preparedLinkedAt sales (alloc.vec.Vec.new _) p).val.map (·.us.val.natAbs)).sum ≤ big
   linkedCaFits : ((preparedLinkedAt sales (alloc.vec.Vec.new _) p).val.map (·.canada.val.natAbs)).sum ≤ big
+  linkedLongFits : ((preparedLinkedAt sales (alloc.vec.Vec.new _) p).val.map (·.long.val.natAbs)).sum ≤ big
   classifier : PreparedClassificationBounds (preparedLinkedAt sales (alloc.vec.Vec.new _) p)
     (projectedResidual (preparedResidualGains (preparedLinkedAt sales (alloc.vec.Vec.new _) p) member annualUS annualCA))
     pool
@@ -439,7 +446,7 @@ theorem prepare_first_pass_summaries
         input paid sales (alloc.vec.Vec.new _) t basis rows p evidence.member
         evidence.annualUS evidence.annualCA evidence.memberAt
         (by rw [same.usGain]; exact evidence.usAt) (by rw [same.caGain]; exact evidence.caAt)
-        evidence.shortFits evidence.linkedUsFits evidence.linkedCaFits room
+        evidence.shortFits evidence.linkedUsFits evidence.linkedCaFits evidence.linkedLongFits room
         (by
           intro actual actualAt
           obtain rfl := Result.ok_injective (actualAt.symm.trans pool)

@@ -101,8 +101,8 @@ def classified (row : taxes.returns.sales.Sources) (weight : U128) : StockSales.
 
 /-- A residual disposition carries no reported payment and uses the
 ordinary British Columbia projection's assumed loss rule. -/
-theorem residual_disposition_spec (us ca : I128) :
-    taxes.returns.sales.Sale.projection us ca ⦃ r =>
+theorem residual_disposition_spec (us ca long : I128) :
+    taxes.returns.sales.Sale.projection us ca long ⦃ r =>
       disposition r = ⟨us.val, ca.val, none, true, 267500⟩ ⦄ := by
   simp [taxes.returns.sales.Sale.projection, disposition]
 
@@ -238,18 +238,22 @@ private theorem signed_sum_bound (xs : List ℤ) : xs.sum.natAbs ≤ (xs.map Int
       (Nat.add_le_add_left ih x.natAbs)
 
 /-- Sum the linked dispositions in each book to determine how much of the
-annual gain still needs a residual row. Absolute amounts bound every
-prefix, including lists with large gains and losses that cancel. -/
+annual gain still needs a residual row, and how much of it is long-term.
+Absolute amounts bound every prefix, including lists with large gains and
+losses that cancel. -/
 theorem linked_gain_totals_spec (sales : alloc.vec.Vec taxes.returns.sales.Sale)
     (usFit : (sales.val.map (·.us.val.natAbs)).sum ≤ big)
-    (caFit : (sales.val.map (·.canada.val.natAbs)).sum ≤ big) :
-    taxes.returns.sales.prepare_loop0_loop0 sales 0#i128 0#i128 0#usize ⦃ r =>
-      r.1.val = (sales.val.map (·.us.val)).sum ∧ r.2.val = (sales.val.map (·.canada.val)).sum ⦄ := by
+    (caFit : (sales.val.map (·.canada.val.natAbs)).sum ≤ big)
+    (longFit : (sales.val.map (·.long.val.natAbs)).sum ≤ big) :
+    taxes.returns.sales.prepare_loop0_loop0 sales 0#i128 0#i128 0#i128 0#usize ⦃ r =>
+      r.1.val = (sales.val.map (·.us.val)).sum ∧ r.2.1.val = (sales.val.map (·.canada.val)).sum ∧
+        r.2.2.val = (sales.val.map (·.long.val)).sum ⦄ := by
   unfold taxes.returns.sales.prepare_loop0_loop0
-  apply loop.spec_decr_nat (measure := fun (_, _, i) => sales.length - i.val)
-    (inv := fun (us, ca, i) => i.val ≤ sales.length ∧
-      us.val = ((sales.val.take i.val).map (·.us.val)).sum ∧ ca.val = ((sales.val.take i.val).map (·.canada.val)).sum)
-  · rintro ⟨us, ca, i⟩ ⟨le, hu, hc⟩
+  apply loop.spec_decr_nat (measure := fun (_, _, _, i) => sales.length - i.val)
+    (inv := fun (us, ca, long, i) => i.val ≤ sales.length ∧
+      us.val = ((sales.val.take i.val).map (·.us.val)).sum ∧ ca.val = ((sales.val.take i.val).map (·.canada.val)).sum ∧
+        long.val = ((sales.val.take i.val).map (·.long.val)).sum)
+  · rintro ⟨us, ca, long, i⟩ ⟨le, hu, hc, hl⟩
     simp only
     unfold taxes.returns.sales.prepare_loop0_loop0.body
     dsimp only
@@ -262,22 +266,30 @@ theorem linked_gain_totals_spec (sales : alloc.vec.Vec taxes.returns.sales.Sale)
         simp only [hTake, List.map_append, List.sum_append, List.map_singleton, List.sum_singleton, ← hu]
       have hcNext : ((sales.val.take (i.val + 1)).map (·.canada.val)).sum = ca.val + s.canada.val := by
         simp only [hTake, List.map_append, List.sum_append, List.map_singleton, List.sum_singleton, ← hc]
+      have hlNext : ((sales.val.take (i.val + 1)).map (·.long.val)).sum = long.val + s.long.val := by
+        simp only [hTake, List.map_append, List.sum_append, List.map_singleton, List.sum_singleton, ← hl]
       have usSmall := (signed_sum_bound ((sales.val.take (i.val + 1)).map (·.us.val))).trans
         (by simpa only [List.map_map, Function.comp_def] using (sum_prefix sales.val (·.us.val.natAbs) _).trans usFit)
       have caSmall := (signed_sum_bound ((sales.val.take (i.val + 1)).map (·.canada.val))).trans
         (by simpa only [List.map_map, Function.comp_def] using (sum_prefix sales.val (·.canada.val.natAbs) _).trans caFit)
+      have longSmall := (signed_sum_bound ((sales.val.take (i.val + 1)).map (·.long.val))).trans
+        (by simpa only [List.map_map, Function.comp_def] using (sum_prefix sales.val (·.long.val.natAbs) _).trans longFit)
       rw [huNext] at usSmall
       rw [hcNext] at caSmall
+      rw [hlNext] at longSmall
       have usLower : I128.min ≤ us.val + s.us.val := by simp [big, I128.min_eq] at *; omega
       have usHigher : us.val + s.us.val ≤ I128.max := by simp [big, I128.max_eq] at *; omega
       have caLower : I128.min ≤ ca.val + s.canada.val := by simp [big, I128.min_eq] at *; omega
       have caHigher : ca.val + s.canada.val ≤ I128.max := by simp [big, I128.max_eq] at *; omega
+      have longLower : I128.min ≤ long.val + s.long.val := by simp [big, I128.min_eq] at *; omega
+      have longHigher : long.val + s.long.val ≤ I128.max := by simp [big, I128.max_eq] at *; omega
       step with I128.add_spec usLower usHigher as ⟨u, hU⟩
       step with I128.add_spec caLower caHigher as ⟨c, hC⟩
+      step with I128.add_spec longLower longHigher as ⟨l, hL⟩
       step as ⟨j, hj⟩
-      exact ⟨by omega, by rw [hj, huNext, hU], by rw [hj, hcNext, hC], by omega⟩
+      exact ⟨by omega, by rw [hj, huNext, hU], by rw [hj, hcNext, hC], by rw [hj, hlNext, hL], by omega⟩
     · have done : i.val = sales.length := by scalar_tac
-      simpa [done] using And.intro hu hc
+      simpa [done] using And.intro hu (And.intro hc hl)
   · simp
 
 private theorem positive_sales_spec (sales : alloc.vec.Vec taxes.returns.sales.Sale)

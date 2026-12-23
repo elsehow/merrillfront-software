@@ -129,10 +129,10 @@ private theorem rows_step {fx n : ℕ} {sold : books.Sale} {x : ℕ × ℕ} {q :
     rw [ite_eq_right dropped, ite_eq_right skip]
 
 /-- **The observer's loop over one receipt.** Each part of the proceeds is recorded in turn for
-its owner; the tallies are `recordParts`, and each owner's rows gain the rows of their parts that
-are not zero, in order, cut at what a vector holds. It asks for no room in the rows. -/
+its owner; the tallies are `recordParts`, and each owner's rows of the sale's `term` gain the rows of
+their parts that are not zero, in order, cut at what a vector holds. It asks for no room in the rows. -/
 theorem observe_loop_spec (fx : U64) (gains : Array (Array I64 3#usize) 2#usize)
-    (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) (sold : books.Sale)
+    (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize) (sold : books.Sale)
     (term : Usize)
     (ht : term.val < 2) (two : sold.costs.val.length = 2)
     (people : ∀ x ∈ parts sold.proceeds, x.1 < 2)
@@ -140,20 +140,20 @@ theorem observe_loop_spec (fx : U64) (gains : Array (Array I64 3#usize) 2#usize)
     books.lots.Effects.observe_loop
         fx gains rows sold term 0#usize ⦃ out =>
       (∀ i j, cell out.1 i j = recordParts fx.val term.val sold (cell gains) (parts sold.proceeds) i j) ∧
-      (∀ k, rowsOf out.2 k = (rowsOf rows k ++
+      (∀ k t, rowsOf out.2 k t = (rowsOf rows k t ++ if t = term.val then
         (((parts sold.proceeds).filter fun x => x.1 = k ∧ partRow fx.val sold x ≠ (0, 0)).map
-          fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])).take Usize.max) ⦄ := by
+          fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2]) else []).take Usize.max) ⦄ := by
   unfold books.lots.Effects.observe_loop
   apply loop.spec_decr_nat (measure := fun (_, _, k) => sold.proceeds.length - k.val)
     (inv := fun (g, r, k) => k.val ≤ sold.proceeds.length ∧
       recordParts fx.val term.val sold (cell g) ((parts sold.proceeds).drop k.val) =
         recordParts fx.val term.val sold (cell gains) (parts sold.proceeds) ∧
-      (∀ q, (rowsOf r q ++
+      (∀ q t, (rowsOf r q t ++ if t = term.val then
           ((((parts sold.proceeds).drop k.val).filter fun x => x.1 = q ∧ partRow fx.val sold x ≠ (0, 0)).map
-            fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])).take Usize.max =
-        (rowsOf rows q ++
+            fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2]) else []).take Usize.max =
+        (rowsOf rows q t ++ if t = term.val then
           (((parts sold.proceeds).filter fun x => x.1 = q ∧ partRow fx.val sold x ≠ (0, 0)).map
-            fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])).take Usize.max))
+            fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2]) else []).take Usize.max))
   · rintro ⟨g, r, k⟩ ⟨le, cells, rws⟩
     simp only
     unfold books.lots.Effects.observe_loop.body
@@ -196,23 +196,36 @@ theorem observe_loop_spec (fx : U64) (gains : Array (Array I64 3#usize) 2#usize)
       have ca_row : ca.val = (partRow fx.val sold (part p)).2 := by
         rw [ca_eq, converted_eq, cost1_eq, ← at1]
         rfl
-      step with record_spec g r p.person term us ca person (by omega) as ⟨g', r', cells', rows'⟩
+      step with record_spec g r p.person term us ca person ht as ⟨g', r', cells', rows'⟩
       rw [us_row, ca_row] at cells' rows'
       step as ⟨k1, k1_eq⟩
-      refine ⟨by omega, ?_, fun q => ?_, by omega⟩
+      refine ⟨by omega, ?_, fun q t => ?_, by omega⟩
       · rw [k1_eq, cells_step (x := part p) _ cells', ← here]
         exact cells
-      · rw [k1_eq, rows_step (x := part p) _ (rows' q), ← here]
-        exact rws q
+      · by_cases same : t = term.val
+        · subst same
+          have grown := rows' q term.val
+          simp only [true_and] at grown
+          have before := rws q term.val
+          simp only [↓reduceIte] at before ⊢
+          rw [k1_eq, rows_step (x := part p) _ grown, ← here]
+          exact before
+        · have kept : rowsOf r' q t = rowsOf r q t := by
+            rw [rows' q t, ite_eq_right fun h => same h.2.1]
+          have before := rws q t
+          simp only [same, ↓reduceIte] at before ⊢
+          rw [kept]
+          exact before
     · have stop : k.val = sold.proceeds.length := by scalar_tac
       have spent : (parts sold.proceeds).drop k.val = [] := by
         rw [stop, ← length_parts, List.drop_length]
       rw [spent] at cells rws
       rw [recordParts] at cells
       simp only [WP.spec_ok]
-      refine ⟨fun i j => congrFun (congrFun cells i) j, fun q => ?_⟩
-      have rest := rws q
-      rw [List.filter_nil, List.map_nil, List.append_nil, List.take_of_length_le (rowsOf_length r q)] at rest
+      refine ⟨fun i j => congrFun (congrFun cells i) j, fun q t => ?_⟩
+      have rest := rws q t
+      rw [List.filter_nil, List.map_nil, ite_self, List.append_nil,
+        List.take_of_length_le (rowsOf_length r q t)] at rest
       exact rest
   · exact ⟨by simp, by simp, by simp⟩
 

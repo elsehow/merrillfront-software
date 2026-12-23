@@ -22,9 +22,12 @@ open Merrillfront.Simulator.Ledger.Year
 
 variable {W : Type}
 
-/-- The rows one lot's sale gives owner `k`: one row, unless it is zero. -/
-def rowsFor (fx : ℕ) (ch : Fin 2 → ℕ → Change) (k : ℕ) : List (List ℤ) :=
-  if changeRow fx ch k = (0, 0) then [] else [[(changeRow fx ch k).1, (changeRow fx ch k).2]]
+/-- The rows of term `t` one lot's sale, recorded under `term`, gives owner `k`: one row of its term,
+unless it is zero. -/
+def rowsFor (fx term : ℕ) (ch : Fin 2 → ℕ → Change) (k t : ℕ) : List (List ℤ) :=
+  if t = term then
+    if changeRow fx ch k = (0, 0) then [] else [[(changeRow fx ch k).1, (changeRow fx ch k).2]]
+  else []
 
 /-- The observer's state while the sale runs, when the lots `sold` are sold and the books are `bm`:
 its cache reads those books, and its rows and tallies are those the caller gave with the rows of the
@@ -34,17 +37,18 @@ part's Canadian proceeds at the largest amount, which the changes of an owner th
 would not show. -/
 structure SaleEff {T : Type} (TermsInst : books.lots.Terms T) (index : books.lots.Index)
     (fx : U64) (terms : T) (gains : Array (Array I64 3#usize) 2#usize)
-    (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) (bm : ℕ → RustSpecBooks 2 W)
+    (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize) (bm : ℕ → RustSpecBooks 2 W)
     (sold : List Sold) (eff : books.lots.Effects T) : Prop where
   rate : eff.fx = fx
   test : eff.terms = terms
   pools : eff.pools.val.length = index.pools.val.length
   /-- The cached entries and totals are the books'. -/
   cache : CacheAt { index with pools := eff.pools, totals := eff.totals } (poolEntry bm)
-  /-- Each owner's rows: the caller's, then one for each lot sold whose row is not zero, cut at what a
-  vector holds. -/
+  /-- Each owner's rows of each term: the caller's, then one for each lot sold of the term whose row is
+  not zero, cut at what a vector holds. -/
   collected : fx.val ≠ 0 →
-    ∀ k, rowsOf eff.rows k = (rowsOf rows k ++ sold.flatMap fun s => rowsFor fx.val s.changes k).take Usize.max
+    ∀ k t, rowsOf eff.rows k t = (rowsOf rows k t ++
+      sold.flatMap fun s => rowsFor fx.val (if s.long then 1 else 0) s.changes k t).take Usize.max
   /-- The tallies: the caller's, with each lot sold recorded in turn. -/
   tallied : fx.val ≠ 0 → ∀ i j, cell eff.gains i j =
     sold.foldl (fun f s => saleCells fx.val (if s.long then 1 else 0) s.changes f) (cell gains) i j

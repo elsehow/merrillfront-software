@@ -78,7 +78,8 @@ theorem observe_step {T : Type} (TermsInst : books.lots.Terms T) {index : books.
       CacheAt { index with pools := eff'.pools, totals := eff'.totals } (poolEntry bm') ∧
       ∃ b, TermsInst.long eff.terms t.metadata.day = .ok b ∧
         (eff.fx.val ≠ 0 →
-          ∀ k, rowsOf eff'.rows k = (rowsOf eff.rows k ++ rowsFor eff.fx.val changes k).take Usize.max) ∧
+          ∀ k t, rowsOf eff'.rows k t =
+            (rowsOf eff.rows k t ++ rowsFor eff.fx.val (if b then 1 else 0) changes k t).take Usize.max) ∧
         (eff.fx.val ≠ 0 → ∀ i j, cell eff'.gains i j =
           saleCells eff.fx.val (if b then 1 else 0) changes (cell eff.gains) i j) ⦄ := by
   obtain ⟨b, answer⟩ := long
@@ -105,8 +106,8 @@ theorem observe_step {T : Type} (TermsInst : books.lots.Terms T) {index : books.
   step with observe_loop_spec eff.fx eff.gains eff.rows receipt (if b then 1#usize else 0#usize)
     (by rw [term_val]; split <;> omega) two people (fun c mem => samePeople c mem ▸ once)
     as ⟨gains, rows, cells, grown⟩
-  refine ⟨kept, ⟨cache'.entries, cache'.units, cache'.cost⟩, fun ne k => ?_, fun ne i j => ?_⟩
-  · rw [grown k, rows_of_changes reports once samePeople k (Or.inr ne), rowsFor]
+  refine ⟨kept, ⟨cache'.entries, cache'.units, cache'.cost⟩, fun ne k t => ?_, fun ne i j => ?_⟩
+  · rw [grown k t, term_val, rows_of_changes reports once samePeople k (Or.inr ne), rowsFor]
   · rw [cells i j, cells_of_changes reports once samePeople ne, term_val]
 
 end Merrillfront.Simulator.Ledger.Lots

@@ -452,7 +452,7 @@ of the first `next` picks, each of its pick's units. -/
 structure ListedAt {T : Type} (TermsInst : books.lots.Terms T) (index : books.lots.Index)
     (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W) (picks : Slice books.lots.Pick)
     (quote fx : U64) (terms : T) (gains : Array (Array I64 3#usize) 2#usize)
-    (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) (losses0 : alloc.vec.Vec Usize)
+    (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize) (losses0 : alloc.vec.Vec Usize)
     (flags0 : alloc.vec.Vec (Array Bool 2#usize)) (bm : ℕ → RustSpecBooks 2 W)
     (sold : List Sold) (records : Slice books.Books) (losses : alloc.vec.Vec Usize)
     (flags : alloc.vec.Vec (Array Bool 2#usize)) (effects : books.lots.Effects T)
@@ -484,7 +484,7 @@ the pass returns, and at its end the state is as `ListedAt` says with exactly th
 theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index : books.lots.Index}
     {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs)
     (picks : Slice books.lots.Pick) (quote fx : U64) (terms : T)
-    (gains : Array (Array I64 3#usize) 2#usize) (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize)
+    (gains : Array (Array I64 3#usize) 2#usize) (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize)
     (losses0 : alloc.vec.Vec Usize) (flags0 : alloc.vec.Vec (Array Bool 2#usize))
     (long : ∀ day, ∃ b, TermsInst.long terms day = .ok b)
     (records : Slice books.Books) (losses : alloc.vec.Vec Usize)
@@ -949,10 +949,10 @@ order. -/
 def ListedPost {T : Type} (TermsInst : books.lots.Terms T) (index : books.lots.Index)
     (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W) (picks : Slice books.lots.Pick)
     (quote fx : U64) (terms : T) (gains : Array (Array I64 3#usize) 2#usize)
-    (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) (losses : alloc.vec.Vec Usize)
+    (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize) (losses : alloc.vec.Vec Usize)
     (flags : alloc.vec.Vec (Array Bool 2#usize)) (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold)
     (out : Option U64 × books.lots.Index × Slice books.Books × Array (Array I64 3#usize) 2#usize ×
-      Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize × alloc.vec.Vec Usize ×
+      Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize × alloc.vec.Vec Usize ×
       alloc.vec.Vec (Array Bool 2#usize)) : Prop :=
   -- the shards stand for books reached by the scripts of the lots sold: per lot, a sale then its sweep
   Walk SoldKind out.2.2.1 bs bm (scriptOf sold) (changesOf sold) ∧
@@ -979,8 +979,9 @@ def ListedPost {T : Type} (TermsInst : books.lots.Terms T) (index : books.lots.I
   -- the year's rows and tallies are those of the lots sold, in order (at an exchange rate that is
   -- not zero)
   (fx.val ≠ 0 →
-    ∀ k, rowsOf out.2.2.2.2.1 k =
-      (rowsOf rows k ++ sold.flatMap fun s => rowsFor fx.val s.changes k).take Usize.max) ∧
+    ∀ k t, rowsOf out.2.2.2.2.1 k t =
+      (rowsOf rows k t ++ sold.flatMap fun s => rowsFor fx.val (if s.long then 1 else 0) s.changes k t).take
+        Usize.max) ∧
   (fx.val ≠ 0 → ∀ i j, cell out.2.2.2.1 i j =
     sold.foldl (fun f s => saleCells fx.val (if s.long then 1 else 0) s.changes f) (cell gains) i j) ∧
   -- the pools of the lots sold at a loss follow those the caller gave, in the order sold
@@ -1007,7 +1008,7 @@ answers no cash and keeps what it sold. -/
 theorem sell_listed_spec {T : Type} (TermsInst : books.lots.Terms T) {index : books.lots.Index}
     {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs)
     (picks : Slice books.lots.Pick) (quote fx : U64) (terms : T)
-    (gains : Array (Array I64 3#usize) 2#usize) (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize)
+    (gains : Array (Array I64 3#usize) 2#usize) (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize)
     (losses : alloc.vec.Vec Usize) (flags : alloc.vec.Vec (Array Bool 2#usize))
     (long : ∀ day, ∃ b, TermsInst.long terms day = .ok b) :
     books.lots.sell_listed saleBook poolBook TermsInst index shards picks quote fx terms gains rows losses
@@ -1021,8 +1022,8 @@ theorem sell_listed_spec {T : Type} (TermsInst : books.lots.Terms T) {index : bo
       test := rfl
       pools := rfl
       cache := cacheAt_of reads
-      collected := fun _ k => by
-        rw [List.flatMap_nil, List.append_nil, List.take_of_length_le (rowsOf_length rows k)]
+      collected := fun _ k t => by
+        rw [List.flatMap_nil, List.append_nil, List.take_of_length_le (rowsOf_length rows k t)]
       tallied := fun _ _ _ => rfl
       longs := fun _ among => absurd among List.not_mem_nil }
   have empty : (alloc.vec.Vec.with_capacity (books.lots.Ticket books.lots.Scheduling)
@@ -1148,9 +1149,9 @@ theorem scriptOf_eq (sold : List Sold) (i : ℕ) : scriptOf sold i = pairsOps (p
 
 /-! ## The model of the call -/
 
-/-- The rows the model hands the sale: both owners' empty. -/
-def emptyRows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize :=
-  Array.make 2#usize [alloc.vec.Vec.new (Array I64 2#usize), alloc.vec.Vec.new (Array I64 2#usize)]
+/-- The rows the model hands the sale: both owners' of both terms empty. -/
+def emptyRows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize :=
+  Array.repeat 2#usize (Array.repeat 2#usize (alloc.vec.Vec.new (Array I64 2#usize)))
 
 /-! ## Arithmetic of the sale's parts -/
 

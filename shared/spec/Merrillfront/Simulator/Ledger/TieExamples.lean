@@ -325,7 +325,7 @@ received, the year before closed with no tax (`zeroOwing`), at the price level `
 def ghost (cash rrsp : U64) (level : U64) : Ghost Country Person ℕ Wrapper 2 where
   cash := ⟨alloc.vec.Vec.from [account cash, rrspAccount rrsp] (by simp; scalar_tac), 0#i64, 0#u64⟩
   tallies := ⟨Array.repeat 2#usize (Array.repeat 3#usize 0#i64),
-    Array.repeat 2#usize (alloc.vec.Vec.new _), Array.repeat 2#usize (Array.repeat 2#usize 0#u64),
+    Array.repeat 2#usize (Array.repeat 2#usize (alloc.vec.Vec.new _)), Array.repeat 2#usize (Array.repeat 2#usize 0#u64),
     Array.repeat 2#usize (Array.repeat 3#usize 0#u64), Array.repeat 2#usize 0#u64, level⟩
   who := ⟨0#usize, none, Array.repeat 2#usize 1#u64⟩
   pay := ⟨Array.repeat 2#usize (Array.repeat 2#usize 0#u64)⟩

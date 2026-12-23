@@ -315,6 +315,7 @@ theorem saleSummaryAtInputs_of_pool_spec
     (shortFits : member.us_short_gain.val ≤ big ∧ member.us_short_loss.val ≤ big)
     (linkedUsFits : ((preparedLinkedAt sales (alloc.vec.Vec.new _) p).val.map (·.us.val.natAbs)).sum ≤ big)
     (linkedCaFits : ((preparedLinkedAt sales (alloc.vec.Vec.new _) p).val.map (·.canada.val.natAbs)).sum ≤ big)
+    (linkedLongFits : ((preparedLinkedAt sales (alloc.vec.Vec.new _) p).val.map (·.long.val.natAbs)).sum ≤ big)
     (poolSpec : preparationPoolAt input paid base p member ⦃ r => r.val = pool ⦄)
     (classifier : ∀ actual : U128, actual.val = pool →
       PreparedClassificationBounds (preparedLinkedAt sales (alloc.vec.Vec.new _) p)
@@ -324,7 +325,7 @@ theorem saleSummaryAtInputs_of_pool_spec
       (preparedMemberSummaryAtValue member (preparedLinkedAt sales (alloc.vec.Vec.new _) p) annualUS annualCA pool)) := by
   obtain ⟨actual, read, value⟩ := preparationPoolAt_value poolSpec
   refine ⟨⟨member, annualUS, annualCA, actual, memberAt, usAt, caAt, read, shortFits,
-    linkedUsFits, linkedCaFits, classifier actual value, ?_⟩⟩
+    linkedUsFits, linkedCaFits, linkedLongFits, classifier actual value, ?_⟩⟩
   simp [preparedMemberSummary, preparedMemberSummaryAtValue, value]
 
 private theorem computed {A : Type} {result : Result A} {P : A → Prop}

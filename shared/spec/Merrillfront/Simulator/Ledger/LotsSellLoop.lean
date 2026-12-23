@@ -184,7 +184,7 @@ owner a gain below zero in a country exactly when the lot's changes do (`partsBe
 theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lots.Index}
     {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs) {terms : T}
     (long : ∀ day, ∃ b, TermsInst.long terms day = .ok b)
-    {rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize}
+    {rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize}
     {gains : Array (Array I64 3#usize) 2#usize} {fx : U64} {records : Slice books.Books}
     {kept : List (books.lots.Ticket books.lots.Scheduling)}
     {bm : ℕ → RustSpecBooks 2 W} {sold : List Sold} {eff : books.lots.Effects T}
@@ -233,8 +233,8 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
           test := test.trans ef.test
           pools := pools.trans ef.pools
           cache := cache
-          collected := fun ne k => by
-            rw [rowsEq (by rw [ef.rate]; exact ne) k, ef.rate, ef.collected ne k, take_append_take]
+          collected := fun ne k t => by
+            rw [rowsEq (by rw [ef.rate]; exact ne) k t, ef.rate, ef.collected ne k t, take_append_take]
             simp only [List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil,
               List.append_assoc]
           tallied := fun ne i j => by

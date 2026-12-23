@@ -1096,9 +1096,9 @@ theorem divide_spec (amount : U64) (weights : Array U64 2#usize) (w0 w1 : U64)
 def cell (g : Array (Array I64 3#usize) 2#usize) (i j : ℕ) : ℤ :=
   ((g.val[i]?).bind fun a => (a.val[j]?).map (·.val)).getD 0
 
-/-- The sale rows of owner `k` as `[US, Canadian]` pairs. -/
-def rowsOf (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) (k : ℕ) : List (List ℤ) :=
-  ((rows.val[k]?).map fun v => v.val.map fun a => a.val.map (·.val)).getD []
+/-- The sale rows of owner `k` of term `t` (0 short, 1 long) as `[US, Canadian]` pairs. -/
+def rowsOf (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize) (k t : ℕ) : List (List ℤ) :=
+  ((rows.val[k]?).bind fun a => (a.val[t]?).map fun v => v.val.map fun a => a.val.map (·.val)).getD []
 
 /-- The tallies after a sale: the US tally of `term` takes `us`, then the Canadian tally takes `ca`,
 each held to the range. -/
@@ -1155,12 +1155,15 @@ theorem arr_set (a : Array I64 3#usize) (t : Usize) (y : I64) (ht : t.val < 3) (
   · simp [Array.set_val_eq, h, Ne.symm h]
 
 /-- An owner's rows are never more than a vector holds. -/
-theorem rowsOf_length (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) (k : ℕ) :
-    (rowsOf rows k).length ≤ Usize.max := by
+theorem rowsOf_length (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize) (k t : ℕ) :
+    (rowsOf rows k t).length ≤ Usize.max := by
   unfold rowsOf
   cases rows.val[k]? with
   | none => simp
-  | some v => simp
+  | some a =>
+    cases h : a.val[t]? with
+    | none => simp [h]
+    | some v => simp [h]
 
 /-- Rows cut at `n`, then more rows, cut at `n` again: the same as cutting once, after all are joined.
 This is why the cut composes: over the parts of a receipt, over the lots of a sale, and over the sales
@@ -1176,8 +1179,8 @@ theorem take_append_take {α : Type} (n : ℕ) (l m : List α) : (l.take n ++ m)
 rows while they have room. Stated as a cut: the rows with the new one, cut at what a vector holds
 (rows are never more than that, so the cut drops the new row exactly when there is no room). -/
 theorem record_core (gains : Array (Array I64 3#usize) 2#usize)
-    (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize)
-    (owner term : Usize) (us ca : I64) (ho : owner.val < 2) (ht : term.val < 3) :
+    (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize)
+    (owner term : Usize) (us ca : I64) (ho : owner.val < 2) (ht : term.val < 2) :
     (do
       let a ← Array.index_usize gains owner
       let i ← Array.index_usize a term
@@ -1196,25 +1199,27 @@ theorem record_core (gains : Array (Array I64 3#usize) 2#usize)
       let i9 ← books.year.clamp i8
       let (a4, index_mut_back1) ← Array.index_mut_usize gains1 owner
       let (_, index_mut_back2) ← Array.index_mut_usize a4 2#usize
-      let v ← Array.index_usize rows owner
+      let a5 ← Array.index_usize rows owner
+      let v ← Array.index_usize a5 term
       let i10 := alloc.vec.Vec.len v
       if i10 < core.num.Usize.MAX
       then
-        let (v1, index_mut_back3) ← Array.index_mut_usize rows owner
+        let (a6, index_mut_back3) ← Array.index_mut_usize rows owner
+        let (v1, index_mut_back4) ← Array.index_mut_usize a6 term
         let v2 ←
           alloc.vec.Vec.push v1 (Array.make 2#usize [ us, ca ] : Array I64 2#usize)
-        let a5 := index_mut_back2 i9
-        let gains2 := index_mut_back1 a5
-        let rows1 := index_mut_back3 v2
+        let a7 := index_mut_back2 i9
+        let gains2 := index_mut_back1 a7
+        let a8 := index_mut_back4 v2
+        let rows1 := index_mut_back3 a8
         Result.ok (gains2, rows1)
       else
-        let a5 := index_mut_back2 i9
-        let gains2 := index_mut_back1 a5
-        Result.ok (gains2, rows) : Result ((Array (Array I64 3#usize) 2#usize) ×
-        (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize))) ⦃ r =>
+        let a6 := index_mut_back2 i9
+        let gains2 := index_mut_back1 a6
+        Result.ok (gains2, rows) : Result ((Array (Array I64 3#usize) 2#usize) × (Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize))) ⦃ r =>
       (∀ i j, cell r.1 i j = recordCells (cell gains) owner.val term.val us.val ca.val i j) ∧
-      (∀ k, rowsOf r.2 k = if k = owner.val then (rowsOf rows k ++ [[us.val, ca.val]]).take Usize.max
-        else rowsOf rows k) ⦄ := by
+      (∀ k t, rowsOf r.2 k t = if k = owner.val ∧ t = term.val
+        then (rowsOf rows k t ++ [[us.val, ca.val]]).take Usize.max else rowsOf rows k t) ⦄ := by
   have hg : gains.val.length = 2 := by simp
   have hr : rows.val.length = 2 := by simp
   have hrow : ((gains.val)[owner.val]).val.length = 3 := by simp
@@ -1240,6 +1245,7 @@ theorem record_core (gains : Array (Array I64 3#usize) 2#usize)
   intro i9 hi9
   step as ⟨a4, back1, h4, h5⟩
   step as ⟨old, back2, h8, h9⟩
+  step as ⟨a5, ha5⟩
   step as ⟨v, hv⟩
   have cells : ∀ i j, cell (back1 (back2 i9)) i j =
       recordCells (cell gains) owner.val term.val us.val ca.val i j := by
@@ -1259,7 +1265,7 @@ theorem record_core (gains : Array (Array I64 3#usize) 2#usize)
     have cell1 : ∀ j, ((a2.val[j]?).map (·.val)).getD 0 =
         if j = term.val then i4.val else cell gains owner.val j := by
       intro j
-      rw [ha2, arr_set a1 term i4 ht j, h1, cell_eq gains owner ho j]
+      rw [ha2, arr_set a1 term i4 (by omega) j, h1, cell_eq gains owner ho j]
     have c5 : i5.val = if 2 = term.val then i4.val else cell gains owner.val 2 := by
       rw [← cell1 2, hi5, ha3']
       simp
@@ -1275,44 +1281,51 @@ theorem record_core (gains : Array (Array I64 3#usize) 2#usize)
         simp [c9, c5, c4]
       · simp [hj, c4]
     · simp [hi, recordCells]
-  have held : (rowsOf rows owner.val).length = v.val.length := by
-    subst hv
-    simp [rowsOf, List.getElem?_eq_getElem (show owner.val < rows.val.length by omega)]
-  have most := rowsOf_length rows owner.val
+  have held : (rowsOf rows owner.val term.val).length = v.val.length := by
+    subst hv ha5
+    simp [rowsOf, List.getElem?_eq_getElem (show owner.val < rows.val.length by omega),
+      List.getElem?_eq_getElem (show term.val < (rows.val[owner.val]'(by omega)).val.length by simp; omega)]
+  have most := rowsOf_length rows owner.val term.val
   split
   · rename_i room
     have room' : v.val.length < Usize.max := by scalar_tac
-    step as ⟨v1, back3, h6, h7⟩
-    step with alloc.vec.Vec.push_spec v1 (Array.make 2#usize [us, ca]) (by rw [h6, ← hv]; exact room')
+    step as ⟨a6, back3, h6, h7⟩
+    step as ⟨v1, back4, h8, h9⟩
+    step with alloc.vec.Vec.push_spec v1 (Array.make 2#usize [us, ca]) (by rw [h8, h6, ← ha5, ← hv]; exact room')
       as ⟨v2, hv2⟩
-    refine ⟨cells, fun k => ?_⟩
-    subst h7 h6
+    refine ⟨cells, fun k t => ?_⟩
+    subst h7 h9 h6 h8
     by_cases hk : k = owner.val
     · subst hk
-      rw [ite_eq_left rfl, List.take_of_length_le (by rw [List.length_append, held]; simp; omega)]
-      simp [rowsOf, Array.set_val_eq, hv2, ho, hr]
-    · simp [rowsOf, Array.set_val_eq, hk, Ne.symm hk]
+      by_cases htk : t = term.val
+      · subst htk
+        rw [ite_eq_left ⟨rfl, rfl⟩, List.take_of_length_le (by rw [List.length_append, held]; simp; omega)]
+        simp [rowsOf, Array.set_val_eq, hv2, ho, hr, ht]
+      · rw [ite_eq_right (fun h => htk h.2)]
+        simp [rowsOf, Array.set_val_eq, ho, hr, Ne.symm htk]
+    · rw [ite_eq_right (fun h => hk h.1)]
+      simp [rowsOf, Array.set_val_eq, Ne.symm hk]
   · rename_i full
-    have full' : (rowsOf rows owner.val).length = Usize.max := by
+    have full' : (rowsOf rows owner.val term.val).length = Usize.max := by
       have : ¬v.val.length < Usize.max := by scalar_tac
       omega
     simp only [WP.spec_ok]
-    refine ⟨cells, fun k => ?_⟩
-    by_cases hk : k = owner.val
-    · subst hk
-      rw [ite_eq_left rfl, List.take_left' full']
+    refine ⟨cells, fun k t => ?_⟩
+    by_cases hk : k = owner.val ∧ t = term.val
+    · obtain ⟨rfl, rfl⟩ := hk
+      rw [ite_eq_left ⟨rfl, rfl⟩, List.take_left' full']
     · rw [ite_eq_right hk]
 
 /-- `record`: a sale with a gain joins the tallies, and its row joins the owner's rows, cut at what a
 vector holds; a sale with no gain in either country changes nothing. It asks for no room. -/
 theorem record_spec (gains : Array (Array I64 3#usize) 2#usize)
-    (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize)
-    (owner term : Usize) (us ca : I64) (ho : owner.val < 2) (ht : term.val < 3) :
+    (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize)
+    (owner term : Usize) (us ca : I64) (ho : owner.val < 2) (ht : term.val < 2) :
     books.year.record gains rows owner term us ca ⦃ r =>
       (∀ i j, cell r.1 i j = if us.val = 0 ∧ ca.val = 0 then cell gains i j
         else recordCells (cell gains) owner.val term.val us.val ca.val i j) ∧
-      (∀ k, rowsOf r.2 k = if k = owner.val ∧ ¬(us.val = 0 ∧ ca.val = 0)
-        then (rowsOf rows k ++ [[us.val, ca.val]]).take Usize.max else rowsOf rows k) ⦄ := by
+      (∀ k t, rowsOf r.2 k t = if k = owner.val ∧ t = term.val ∧ ¬(us.val = 0 ∧ ca.val = 0)
+        then (rowsOf rows k t ++ [[us.val, ca.val]]).take Usize.max else rowsOf rows k t) ⦄ := by
   unfold books.year.record
   split
   · rename_i h
@@ -1320,7 +1333,7 @@ theorem record_spec (gains : Array (Array I64 3#usize) 2#usize)
     have hus : us.val ≠ 0 := fun e => h (IScalar.eq_of_val_eq (by simpa using e))
     apply WP.spec_mono (record_core gains rows owner term us ca ho ht)
     rintro r ⟨h1, h2⟩
-    refine ⟨fun i j => ?_, fun k => ?_⟩
+    refine ⟨fun i j => ?_, fun k t => ?_⟩
     · simp [h1, hus]
     · simp [h2, hus]
   · rename_i h
@@ -1332,7 +1345,7 @@ theorem record_spec (gains : Array (Array I64 3#usize) 2#usize)
       have hca : ca.val ≠ 0 := fun e => h' (IScalar.eq_of_val_eq (by simpa using e))
       apply WP.spec_mono (record_core gains rows owner term us ca ho ht)
       rintro r ⟨h1, h2⟩
-      refine ⟨fun i j => ?_, fun k => ?_⟩
+      refine ⟨fun i j => ?_, fun k t => ?_⟩
       · simp [h1, hca]
       · simp [h2, hca]
     · rename_i h'
@@ -1342,12 +1355,12 @@ theorem record_spec (gains : Array (Array I64 3#usize) 2#usize)
 
 /-- Forgetting the year's gains and rows leaves every tally zero and every row list empty. -/
 theorem clear_spec (gains : Array (Array I64 3#usize) 2#usize)
-    (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) :
-    books.year.clear gains rows ⦃ r => (∀ i j, cell r.1 i j = 0) ∧ ∀ k, rowsOf r.2 k = [] ⦄ := by
+    (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize) :
+    books.year.clear gains rows ⦃ r => (∀ i j, cell r.1 i j = 0) ∧ ∀ k t, rowsOf r.2 k t = [] ⦄ := by
   unfold books.year.clear
   step as ⟨g1, h1⟩
   step as ⟨g2, h2⟩
-  refine ⟨fun i j => ?_, fun k => ?_⟩
+  refine ⟨fun i j => ?_, fun k t => ?_⟩
   · subst h1 h2
     have hz : ∀ j : ℕ, (Option.map (fun x : I64 => x.val) ([0#i64, 0#i64, 0#i64][j]?)).getD 0 = 0 := by
       intro j
@@ -1361,7 +1374,7 @@ theorem clear_spec (gains : Array (Array I64 3#usize) 2#usize)
       · have : i ≥ 2 := by omega
         simp [h1, h0, cell, List.getElem?_eq_none (show gains.val.length ≤ i by omega)]
   · simp [rowsOf]
-    rcases k with _ | _ | k <;> simp [alloc.vec.Vec.new]
+    rcases k with _ | _ | k <;> rcases t with _ | _ | t <;> simp [alloc.vec.Vec.new]
 
 /-! ### A year's payouts, divided among the owners -/
 
