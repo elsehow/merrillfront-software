@@ -247,7 +247,7 @@ structure DeathInput (R : Reading J P Sec N) (slotOf : Fin 2 → ℕ → Acct �
   /-- The dead owner's share of the taxable account passes to the other owner alone. -/
   sole : (h.successorsAt (h.death (R.person m)) R.taxable).owners = [(R.person (1 - m), 1)]
   /-- Each sleeve is within the size its passing is proved for. -/
-  fits : ∀ s, PassFits (lots.sleeves s).index (bs s) m.val (quote s) lots.fx.val
+  fits : ∀ s, PassFits (lots.sleeves s).index (lots.sleeves s).shards.length (bs s) m.val (quote s) lots.fx.val
   /-- The ledger deems the pools sold exactly when Canada's law deems the dead owner's share of the
   taxable account sold. -/
   deemed_iff : deemed = true ↔ ((law R.canada).shelters (h.books.holdings.wrapper R.taxable) = false ∧
@@ -364,7 +364,7 @@ theorem death_lot_rec (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.len
     apply slot_eq_of
     · rw [hv, lS, rS, eS]
     · rw [hv, lB, rB]
-      have fitsW := (inp.fits s).worth i (.lot a n)
+      have fitsW := (inp.fits s).worth i hi (.lot a n)
       rw [pair_fin (fun o => sharesIn (((bs s i).records 0 o).get (.lot a n))) m] at fitsW
       have fitsW' : lotsWorth (pairS (bs s i) 0 (1 - m.val) m.val (.lot a n)) (quote s) ≤ passBound := fitsW
       have hworth : (worthV (pairS (bs s i) 0 (1 - m.val) m.val (.lot a n)) (quote s)).getD top =
@@ -836,7 +836,7 @@ def quotes (q0 q1 : U64) : Fin 2 → ℕ := fun s => if s = 0 then q0.val else q
 /-- A sleeve's passing keeps the number of its shards. -/
 theorem inheritingPass_len {lots lots' : Inheriting} {bs : Fin 2 → ℕ → RustSpecBooks 2 Z} (st : lots.Stand bs)
     {sleeve died : Usize} (hs : sleeve.val < 2) (hd : died.val < 2) {deemed : Bool} {quote : U64}
-    (fits : PassFits (lots.sleeves ⟨sleeve.val, hs⟩).index (bs ⟨sleeve.val, hs⟩) died.val quote.val lots.fx.val)
+    (fits : PassFits (lots.sleeves ⟨sleeve.val, hs⟩).index (lots.sleeves ⟨sleeve.val, hs⟩).shards.length (bs ⟨sleeve.val, hs⟩) died.val quote.val lots.fx.val)
     {gain : I64} (h : inheritingPass lots sleeve died deemed quote = Result.ok (gain, lots')) :
     (lots'.sleeves ⟨sleeve.val, hs⟩).shards.length = (lots.sleeves ⟨sleeve.val, hs⟩).shards.length := by
   obtain ⟨out, hout, bm, e, k, w, other, li, hg, hc⟩ :=
@@ -878,15 +878,15 @@ theorem death_keeps_lotsCorr (R : Reading J P Sec N) (pool : Fin 2 → ℕ) {lot
   have ne10 : (⟨(1#usize).val, o⟩ : Fin 2) ≠ ⟨(0#usize).val, z⟩ := by rw [e0, e1]; decide
   have hq0 : quotes q0 q1 ⟨(0#usize).val, z⟩ = q0.val := by rw [e0]; rfl
   have hq1 : quotes q0 q1 ⟨(1#usize).val, o⟩ = q1.val := by rw [e1]; rfl
-  have fits0 : PassFits (lots.sleeves ⟨(0#usize).val, z⟩).index (bs ⟨(0#usize).val, z⟩) died.val q0.val
-      lots.fx.val := by
+  have fits0 : PassFits (lots.sleeves ⟨(0#usize).val, z⟩).index
+      (lots.sleeves ⟨(0#usize).val, z⟩).shards.length (bs ⟨(0#usize).val, z⟩) died.val q0.val lots.fx.val := by
     have := inp.fits ⟨(0#usize).val, z⟩
     rwa [hq0] at this
   obtain ⟨bm0, ex0, b1, k0, st1, ag1, -, -, other0, -, hold0, -, passed0, -, steps0, rs0⟩ :=
     inheritingPass_reads R lots bs st slotOf h.books ag 0#usize died z hd deemed q0 fits0 g0 l1 h0
   obtain ⟨hsteps1, hfx1⟩ := inheritingPass_frame h0
   have sl1 : l1.sleeves ⟨(1#usize).val, o⟩ = lots.sleeves ⟨(1#usize).val, o⟩ := other0 _ ne10
-  have fits1 : PassFits (l1.sleeves ⟨(1#usize).val, o⟩).index
+  have fits1 : PassFits (l1.sleeves ⟨(1#usize).val, o⟩).index (l1.sleeves ⟨(1#usize).val, o⟩).shards.length
       (Function.update bs ⟨(0#usize).val, z⟩ bm0 ⟨(1#usize).val, o⟩) died.val q1.val l1.fx.val := by
     rw [sl1, Function.update_of_ne ne10, hfx1]
     have := inp.fits ⟨(1#usize).val, o⟩

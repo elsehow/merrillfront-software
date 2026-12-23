@@ -455,17 +455,20 @@ share units; the bound is 2^61, about 2.3 x 10^18.  In plain words, the proof ho
 * some shard holds four billion or more lots (`slots`; a record has no more entries than its
   shard has lots).
 No household that holds real money comes near any of these; they exist because the code adds in
-fixed width and clamps a gain, and the proof shows exactly that neither happens below the bound. -/
-structure PassFits (index : books.lots.Index) (bs : ℕ → RustSpecBooks 2 W) (died quote fx : ℕ) : Prop where
+fixed width and clamps a gain, and the proof shows exactly that neither happens below the bound.
+`usLot`, `worth` and `slots` speak only of the sleeve's `count` shards, since the lots' invariant
+(`LotsInv`) says nothing of the books past them and a bound on those could never be met. -/
+structure PassFits (index : books.lots.Index) (count : ℕ) (bs : ℕ → RustSpecBooks 2 W) (died quote fx : ℕ) :
+    Prop where
   units : (index.totals.val[0]!).1.val + (index.totals.val[1]!).1.val ≤ passBound
-  usLot : ∀ i (key : Key Acct ℕ),
+  usLot : ∀ i, i < count → ∀ (key : Key Acct ℕ),
     sharesIn (((bs i).records 0 0).get key) + sharesIn (((bs i).records 0 1).get key) ≤ passBound ∧
     basisIn (((bs i).records 0 0).get key) + basisIn (((bs i).records 0 1).get key) ≤ passBound
   deemed : (index.totals.val[0]!).2.val + (index.totals.val[1]!).2.val +
     ∑ p ∈ Finset.range index.pools.val.length, deemedAt index died quote fx p ≤ passBound
-  worth : ∀ i (key : Key Acct ℕ), lotsWorth (sharesIn (((bs i).records 0 0).get key) +
+  worth : ∀ i, i < count → ∀ (key : Key Acct ℕ), lotsWorth (sharesIn (((bs i).records 0 0).get key) +
     sharesIn (((bs i).records 0 1).get key)) quote ≤ passBound
-  slots : ∀ i, ∑ a, ((bs i).holdings.lots a).length < Usize.max
+  slots : ∀ i, i < count → ∑ a, ((bs i).holdings.lots a).length < Usize.max
 
 /-- What the pass puts as the value of pool `p`. -/
 def deemValue (index : books.lots.Index) (died quote fx : ℕ) (p : ℕ) : ℕ :=
@@ -486,7 +489,7 @@ theorem cacheC_le {index : books.lots.Index} {bs : ℕ → RustSpecBooks 2 W} (c
 
 /-- **The deemed sale loop's four hypotheses follow from `PassFits`.** -/
 theorem PassFits.deem {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
-    (inv : LotsInv index shards bs) {died quote fx : ℕ} (hd : died < 2) (fits : PassFits index bs died quote fx) :
+    (inv : LotsInv index shards bs) {died quote fx : ℕ} (hd : died < 2) (fits : PassFits index shards.length bs died quote fx) :
     (∀ p, p < index.pools.val.length → 0 < cacheQ index p died →
       Year.deemed (cacheQ index p died) quote fx = some (deemValue index died quote fx p)) ∧
     (∀ p, p < index.pools.val.length → 0 < cacheQ index p died →

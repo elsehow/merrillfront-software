@@ -271,7 +271,8 @@ def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq
   counted lots x := R.proceeds fun i : Fin 2 =>
     if i = 0 then x else (Merrillfront.Simulator.Ledger.convertV x lots.fx.val).getD 0
   PassRange lots s died _ quote := ∀ bs : Fin 2 → ℕ → RustSpecBooks 2 Z, lots.Stand bs → ∀ h : s.val < 2,
-    PassFits (lots.sleeves ⟨s.val, h⟩).index (bs ⟨s.val, h⟩) died.val quote.val lots.fx.val
+    PassFits (lots.sleeves ⟨s.val, h⟩).index (lots.sleeves ⟨s.val, h⟩).shards.length (bs ⟨s.val, h⟩) died.val
+      quote.val lots.fx.val
   lend lots t := { lots with gains := t.gains, rows := t.rows }
   kept lots t := { t with gains := lots.gains, rows := lots.rows }
   lend_inv _ _ h := h
@@ -309,7 +310,7 @@ theorem restarted_le (step : Option books.lots.Step) (day : ℕ) : restarted ste
 /-- What the sleeve's passing does. -/
 theorem inheritingPass_spec (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (st : lots.Stand bs)
     (sleeve died : Usize) (hs : sleeve.val < 2) (hd : died.val < 2) (deemed : Bool) (quote : U64)
-    (fits : PassFits (lots.sleeves ⟨sleeve.val, hs⟩).index (bs ⟨sleeve.val, hs⟩) died.val quote.val lots.fx.val) :
+    (fits : PassFits (lots.sleeves ⟨sleeve.val, hs⟩).index (lots.sleeves ⟨sleeve.val, hs⟩).shards.length (bs ⟨sleeve.val, hs⟩) died.val quote.val lots.fx.val) :
     inheritingPass lots sleeve died deemed quote ⦃ out =>
       ∃ (bm : ℕ → RustSpecBooks 2 Z) (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) (k : ℕ → Fin 2 → ℕ → Change),
         Walk Kind (out.2.sleeves ⟨sleeve.val, hs⟩).shards (bs ⟨sleeve.val, hs⟩) bm e k ∧
@@ -342,7 +343,7 @@ theorem inheritingPass_spec (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpec
 value less the cost it carried (`deemDelta`), added up; nothing otherwise. -/
 theorem inheritingPass_gain (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (st : lots.Stand bs)
     (sleeve died : Usize) (hs : sleeve.val < 2) (hd : died.val < 2) (deemed : Bool) (quote : U64)
-    (fits : PassFits (lots.sleeves ⟨sleeve.val, hs⟩).index (bs ⟨sleeve.val, hs⟩) died.val quote.val lots.fx.val)
+    (fits : PassFits (lots.sleeves ⟨sleeve.val, hs⟩).index (lots.sleeves ⟨sleeve.val, hs⟩).shards.length (bs ⟨sleeve.val, hs⟩) died.val quote.val lots.fx.val)
     {gain : I64} {lots' : Inheriting} (h : inheritingPass lots sleeve died deemed quote = Result.ok (gain, lots')) :
     gain.val = if deemed then ∑ p ∈ Finset.range (lots.sleeves ⟨sleeve.val, hs⟩).index.pools.val.length,
       deemDelta (lots.sleeves ⟨sleeve.val, hs⟩).index died.val
@@ -368,7 +369,7 @@ theorem inheritingPass_reads {J P Sec : Type} [DecidableEq J] [DecidableEq P] [D
     (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ) (b : Books J P (Fin N) Sec W)
     (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b)
     (sleeve died : Usize) (hs : sleeve.val < 2) (hd : died.val < 2) (deemed : Bool) (quote : U64)
-    (fits : PassFits (lots.sleeves ⟨sleeve.val, hs⟩).index (bs ⟨sleeve.val, hs⟩) died.val quote.val lots.fx.val)
+    (fits : PassFits (lots.sleeves ⟨sleeve.val, hs⟩).index (lots.sleeves ⟨sleeve.val, hs⟩).shards.length (bs ⟨sleeve.val, hs⟩) died.val quote.val lots.fx.val)
     (gain : I64) (lots' : Inheriting) (hpass : inheritingPass lots sleeve died deemed quote = Result.ok (gain, lots')) :
     ∃ (bm : ℕ → RustSpecBooks 2 Z) (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W)
       (k' : J → P → Change),

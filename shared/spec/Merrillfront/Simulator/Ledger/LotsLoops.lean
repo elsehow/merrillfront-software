@@ -72,7 +72,7 @@ structure TickState (index : books.lots.Index) (shards : Slice books.Books) (bs 
 /-- **One visit** moves the state from ticket `i` to ticket `i + 1`. -/
 theorem tick_step {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
-    {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val)
+    {quote fx : U64} (fits : PassFits index shards.length bs died.val quote.val fx.val)
     (steps : Array (Option books.lots.Step) 3#usize)
     (hU : ∀ n a s, D.lot n a s = lotCost (bs n) heir.val died.val quote.val a s (stepShare steps a))
     {v2 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)} {recs : Slice books.Books}
@@ -137,7 +137,7 @@ theorem TickState.mem_restarted {index : books.lots.Index} {shards : Slice books
 /-- **The first loop over the tickets** (after a deemed sale: the tickets are the index's). -/
 theorem pass_loop1_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
-    {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val)
+    {quote fx : U64} (fits : PassFits index shards.length bs died.val quote.val fx.val)
     (steps : Array (Option books.lots.Step) 3#usize)
     (hU : ∀ n a s, D.lot n a s = lotCost (bs n) heir.val died.val quote.val a s (stepShare steps a))
     {recs : Slice books.Books}
@@ -180,7 +180,7 @@ theorem pass_loop1_spec {index : books.lots.Index} {shards : Slice books.Books} 
 /-- **The ticket loop of the pass without a deemed sale**: the same walk, over the index itself. -/
 theorem pass_loop3_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
-    {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val)
+    {quote fx : U64} (fits : PassFits index shards.length bs died.val quote.val fx.val)
     (steps : Array (Option books.lots.Step) 3#usize)
     (hU : ∀ n a s, D.lot n a s = lotCost (bs n) heir.val died.val quote.val a s (stepShare steps a))
     {recs : Slice books.Books}

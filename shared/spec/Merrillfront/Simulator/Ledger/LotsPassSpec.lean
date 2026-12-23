@@ -60,7 +60,7 @@ theorem retitle_frame (b : RustSpecBooks 2 W) (h : Acct → Holding ℕ) :
 cache. -/
 theorem passTail_spec' {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
-    {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val) {D : Target} {F : ℕ → ℕ}
+    {quote fx : U64} (fits : PassFits index shards.length bs died.val quote.val fx.val) {D : Target} {F : ℕ → ℕ}
     (hF : ∑ p ∈ Finset.range index.pools.val.length, F p ≤
       ∑ p ∈ Finset.range index.pools.val.length, deemedAt index died.val quote.val fx.val p)
     (hDF : ∀ p, p < index.pools.val.length →
@@ -157,7 +157,7 @@ theorem passTail_spec' {index : books.lots.Index} {shards : Slice books.Books} {
 cache. -/
 theorem passTail_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
-    {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val) {D : Target} {F : ℕ → ℕ}
+    {quote fx : U64} (fits : PassFits index shards.length bs died.val quote.val fx.val) {D : Target} {F : ℕ → ℕ}
     (hF : ∑ p ∈ Finset.range index.pools.val.length, F p ≤
       ∑ p ∈ Finset.range index.pools.val.length, deemedAt index died.val quote.val fx.val p)
     (hDF : ∀ p, p < index.pools.val.length →
@@ -193,7 +193,7 @@ country; cash is unchanged; and the sleeve's invariant holds again. -/
 theorem pass_spec' {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) (died : Usize) (hd : died.val < 2)
     (steps : Array (Option books.lots.Step) 3#usize) (ds : Bool) (quote fx : U64)
-    (fits : PassFits index bs died.val quote.val fx.val) :
+    (fits : PassFits index shards.length bs died.val quote.val fx.val) :
     books.lots.pass inheritBook poolBook index shards died steps ds quote fx ⦃ out =>
       ∃ bm e k, Walk Kind out.2.2 bs bm e k ∧ LotsInv out.2.1 out.2.2 bm ∧
         out.1.val = ∑ i ∈ Finset.range shards.length, (k i 1 died.val).gain ∧
@@ -249,7 +249,7 @@ country; cash is unchanged; and the sleeve's invariant holds again. -/
 theorem pass_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) (died : Usize) (hd : died.val < 2)
     (steps : Array (Option books.lots.Step) 3#usize) (ds : Bool) (quote fx : U64)
-    (fits : PassFits index bs died.val quote.val fx.val) :
+    (fits : PassFits index shards.length bs died.val quote.val fx.val) :
     books.lots.pass inheritBook poolBook index shards died steps ds quote fx ⦃ out =>
       ∃ bm e k, Walk Kind out.2.2 bs bm e k ∧ LotsInv out.2.1 out.2.2 bm ∧
         out.1.val = ∑ i ∈ Finset.range shards.length, (k i 1 died.val).gain ∧

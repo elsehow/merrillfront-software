@@ -157,7 +157,8 @@ theorem death_keeps_lotsCorr_month (R : Lots.Reading J P Sec N) (pool : Fin 2 �
   obtain ⟨-, hfx1⟩ := inheritingPass_frame h0'
   have fits1 := hp1 g0 l1 h0 _ st1 o
   rw [other0 _ ne10, Function.update_of_ne ne10, hfx1] at fits1
-  have fits : ∀ k, PassFits (s.lots.sleeves k).index (bs k) ev.decedent.val (quotes q0 q1 k) s.lots.fx.val := by
+  have fits : ∀ k, PassFits (s.lots.sleeves k).index (s.lots.sleeves k).shards.length (bs k)
+      ev.decedent.val (quotes q0 q1 k) s.lots.fx.val := by
     intro k
     rcases Reading.fin2_cases k with rfl | rfl
     · rw [← e0]; exact fits0

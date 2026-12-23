@@ -327,7 +327,8 @@ theorem deemed_residual (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
   rw [e1] at gain1 fits1
   have hdv := din.decedent
   rw [hdv] at gain0 gain1 fits0 fits1
-  have fits : ∀ k, Lots.PassFits (s4.lots.sleeves k).index (bs k) dead.val (quotes q0 q1 k) s4.lots.fx.val := by
+  have fits : ∀ k, Lots.PassFits (s4.lots.sleeves k).index (s4.lots.sleeves k).shards.length (bs k)
+      dead.val (quotes q0 q1 k) s4.lots.fx.val := by
     intro k
     rcases Lots.Reading.fin2_cases k with rfl | rfl
     · exact fits0

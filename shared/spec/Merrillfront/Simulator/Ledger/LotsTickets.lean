@@ -532,7 +532,7 @@ theorem vecOk_set_set {v1 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduli
 are still the books' own, and the pooling country's pair under the pool is within the bound. -/
 theorem pass_rooms {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     {died heir quote fx : ℕ} (hd : died < 2) (hh : heir < 2) (hne : heir ≠ died)
-    (fits : PassFits index bs died quote fx)
+    (fits : PassFits index shards.length bs died quote fx)
     {T : Set (ℕ × Acct × ℕ)} {recs : Slice books.Books} {bm : ℕ → RustSpecBooks 2 W}
     {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k : ℕ → Fin 2 → ℕ → Change}
     (bi : BooksInv shards bs died heir index.pools.val.length D T recs bm e k)
@@ -547,15 +547,17 @@ theorem pass_rooms {index : books.lots.Index} {shards : Slice books.Books} {bs :
   rw [found] at hfound
   cases hfound
   have okn := bi.walk.1 n raw hraw
+  have hn : n < shards.length := by
+    rw [← bi.len]; simpa [Slice.length] using (List.getElem?_eq_some_iff.mp hraw).1
   have slots : ∑ a', ((bm n).holdings.lots a').length < Usize.max := by
-    have := fits.slots n
+    have := fits.slots n hn
     simp only [(bi.frame n).2.2.2.2] at *
     exact this
   obtain rfl | rfl : j = 0 ∨ j = 1 := by fin_cases j <;> simp
   · have key : (bm n).keyOf a s blk.security 0 = .lot a s := keyOf_lot _ _ _ _ _ (okn.lotKeyed a small)
     rw [key]
     have us := bi.us n a s hT
-    have hu := fits.usLot n (.lot a s)
+    have hu := fits.usLot n hn (.lot a s)
     refine rooms_ok okn died heir hd hh hne slots 0 _ ?_ ?_ member
     · rw [us heir, us died]
       have := pair_swap (fun m => sharesIn (((bs n).records 0 m).get (.lot a s))) heir died hd hh hne
@@ -592,7 +594,7 @@ def lotCost (b : RustSpecBooks 2 W) (heir died quote : ℕ) (a : Acct) (s : ℕ)
 /-- **A visit to a ticket**: its lot is passed, with the step-up, if its holding has one. -/
 theorem passBranch_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
-    {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val)
+    {quote fx : U64} (fits : PassFits index shards.length bs died.val quote.val fx.val)
     (steps : Array (Option books.lots.Step) 3#usize)
     {T : Set (ℕ × Acct × ℕ)} {recs : Slice books.Books} {bm : ℕ → RustSpecBooks 2 W}
     {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k : ℕ → Fin 2 → ℕ → Change}
@@ -653,8 +655,8 @@ theorem passBranch_spec {index : books.lots.Index} {shards : Slice books.Books} 
   | some step1 =>
     obtain ⟨hq1, hc1⟩ := bi1.usDone _ _ _ (Set.mem_insert _ _)
     simp only [Function.update_self, Target.setLot_self] at hq1 hc1
-    have hu := fits.usLot (t.pool.val / 8) (.lot (Acct.of t.holding) t.slot.val)
-    have hw := fits.worth (t.pool.val / 8) (.lot (Acct.of t.holding) t.slot.val)
+    have hu := fits.usLot (t.pool.val / 8) tshard (.lot (Acct.of t.holding) t.slot.val)
+    have hw := fits.worth (t.pool.val / 8) tshard (.lot (Acct.of t.holding) t.slot.val)
     have sw := pair_swap (fun m => sharesIn (((bs (t.pool.val / 8)).records 0 m).get (.lot (Acct.of t.holding) t.slot.val)))
       heir.val died.val hd hh hne
     have cw := pair_swap (fun m => basisIn (((bs (t.pool.val / 8)).records 0 m).get (.lot (Acct.of t.holding) t.slot.val)))
@@ -767,7 +769,7 @@ theorem passBranch_spec {index : books.lots.Index} {shards : Slice books.Books} 
 /-- **One visit to a ticket.** -/
 theorem tickBody_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
-    {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val)
+    {quote fx : U64} (fits : PassFits index shards.length bs died.val quote.val fx.val)
     (steps : Array (Option books.lots.Step) 3#usize)
     (hU : ∀ n a s, D.lot n a s = lotCost (bs n) heir.val died.val quote.val a s (stepShare steps a))
     {T : Set (ℕ × Acct × ℕ)} {recs : Slice books.Books} {bm : ℕ → RustSpecBooks 2 W}

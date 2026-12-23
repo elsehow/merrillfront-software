@@ -61,7 +61,7 @@ theorem pairs_fit (pc : ℕ) (N0 N1 O0 O1 NC0 NC1 OC0 OC1 D : ℕ → ℕ)
 keeps: the two owners' units in a pool as before the death, their cost as before, up to `D p`. -/
 theorem final_sums {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir quote fx : ℕ} (hd : died < 2) (hh : heir < 2) (hne : heir ≠ died)
-    (fits : PassFits index bs died quote fx) (D : ℕ → ℕ)
+    (fits : PassFits index shards.length bs died quote fx) (D : ℕ → ℕ)
     (hD : ∑ p ∈ Finset.range index.pools.val.length, D p ≤
       ∑ p ∈ Finset.range index.pools.val.length, deemedAt index died quote fx p)
     (bm : ℕ → RustSpecBooks 2 W)
@@ -139,7 +139,7 @@ theorem final_sums {index : books.lots.Index} {shards : Slice books.Books} {bs :
 cost, with what a deemed sale of the pool adds, is too. -/
 theorem pool_pair_fit {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir quote fx : ℕ} (hd : died < 2) (hh : heir < 2) (hne : heir ≠ died)
-    (fits : PassFits index bs died quote fx) :
+    (fits : PassFits index shards.length bs died quote fx) :
     ∀ p, p < index.pools.val.length → pairS (bs (p / 8)) 1 heir died (.pool p) ≤ passBound ∧
       pairC (bs (p / 8)) 1 heir died (.pool p) + deemedAt index died quote fx p ≤ passBound := by
   intro p hp
@@ -196,7 +196,7 @@ theorem deemedCost_le (index : books.lots.Index) (bs : ℕ → RustSpecBooks 2 W
 /-- **Before any lot is passed, with no deemed sale**: the books are the books before. -/
 theorem BooksInv.start_plain {index : books.lots.Index} {shards : Slice books.Books}
     {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs) {died heir quote fx : ℕ}
-    (hd : died < 2) (hh : heir < 2) (hne : heir ≠ died) (fits : PassFits index bs died quote fx)
+    (hd : died < 2) (hh : heir < 2) (hne : heir ≠ died) (fits : PassFits index shards.length bs died quote fx)
     {D : Target} (hpool : ∀ p, D.pool p = pairC (bs (p / 8)) 1 heir died (.pool p)) :
     BooksInv shards bs died heir index.pools.val.length D ∅ shards bs (fun _ => [])
       (fun _ => 0) :=
@@ -210,7 +210,7 @@ theorem BooksInv.start_plain {index : books.lots.Index} {shards : Slice books.Bo
 /-- **After the deemed sale, before any lot is passed**. -/
 theorem BooksInv.start_deemed {index : books.lots.Index} {shards : Slice books.Books}
     {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs) {died heir quote fx : ℕ}
-    (hd : died < 2) (hh : heir < 2) (hne : heir ≠ died) (fits : PassFits index bs died quote fx)
+    (hd : died < 2) (hh : heir < 2) (hne : heir ≠ died) (fits : PassFits index shards.length bs died quote fx)
     {recs : Slice books.Books} {bk : ℕ → RustSpecBooks 2 W} {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)}
     {k : ℕ → Fin 2 → ℕ → Change} (wk : Walk Kind recs bs bk e k) (hlen : recs.length = shards.length)
     (hhold : ∀ i, (bk i).holdings = (bs i).holdings ∧ (bk i).pools = (bs i).pools)
@@ -340,7 +340,7 @@ theorem walk_pairs {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
 the walk and the retitle, the refreshed cache. -/
 theorem lotsInv_final {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
-    {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val) {D : Target} {F : ℕ → ℕ}
+    {quote fx : U64} (fits : PassFits index shards.length bs died.val quote.val fx.val) {D : Target} {F : ℕ → ℕ}
     (hF : ∑ p ∈ Finset.range index.pools.val.length, F p ≤
       ∑ p ∈ Finset.range index.pools.val.length, deemedAt index died.val quote.val fx.val p)
     (hDF : ∀ p, p < index.pools.val.length →
