@@ -105,8 +105,8 @@ pub fn assess_sales(
     }
     let mut input = input(household, year)?;
     super::validate_sales(sales, input.people.len())?;
-    let (returns, _) = sales::project(&input, sales);
-    let settled = taxes::returns::settle(&input, returns);
+    input.sales = sales.to_vec();
+    let settled = taxes::returns::assess(&input);
     let returns = settled.year;
     let (us, canada) = net_due(&returns);
     let carried = returns
@@ -122,12 +122,13 @@ pub fn assess_sales(
         })
         .collect::<Result<_, EngineError>>()?;
     // Clear every filer's gains before pricing the household without sales.
+    input.sales = Vec::new();
     let mut has_capital = false;
     for person in &mut input.people {
         has_capital |= clear_capital(person);
     }
     let (base_us, base_canada) = if has_capital || sales.iter().any(|rows| !rows.is_empty()) {
-        net_due(&sales::project(&input, &[]).0)
+        net_due(&taxes::returns::assemble(&input))
     } else {
         (us, canada)
     };
@@ -248,6 +249,7 @@ fn input(household: &Household, year: &Year<'_>) -> Result<Input, EngineError> {
         us_figures,
         canada_rates,
         paid,
+        sales: Vec::new(),
     })
 }
 

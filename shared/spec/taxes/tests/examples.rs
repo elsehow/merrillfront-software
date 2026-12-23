@@ -1073,6 +1073,7 @@ fn worked_year() -> Input {
                 flow: dividend,
             },
         ],
+        sales: Vec::new(),
     }
 }
 

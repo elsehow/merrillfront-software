@@ -1,14 +1,14 @@
-//! Sale evidence for the shared annual assembler. See Law/US/StockSales.lean.
-//! This adapter supplies the passive credit weights only. The regular and
-//! minimum tax, separate limitations, carryovers and both returns continue
-//! through the original assembler.
+//! The assembler's pass over each person's dispositions. See
+//! Law/US/StockSales.lean. It sources each disposition, applies each
+//! return's losses, and gives each member's credit basis and the gross
+//! income §1(h) taxes; the returns are then filed with them.
 use super::*;
 
 /// A recognized portfolio stock disposition in the units of the two books.
 /// `long` is the part of the US gain held long-term (§1222): all of it or
 /// none for one sale; for the aggregate of an owner's unmatched gains, their
 /// long-term part. A payment is USD cents. None means forecast.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sale {
     pub us: i128,
     pub canada: i128,
@@ -17,7 +17,7 @@ pub struct Sale {
     pub loss_rule: LossRule,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LossRule {
     pub taxable_abroad: bool,
     pub highest_rate_ppm: u32,
@@ -325,24 +325,7 @@ fn allocate(members: &Vec<usize>, filing: Filing, rows: &Vec<Sources>, basis: &m
     }
 }
 
-fn without_aggregate(passive: PerSource<u128>, source: Source, gain: u128) -> PerSource<u128> {
-    match source {
-        Source::Canada => PerSource {
-            canada: passive.canada - gain,
-            ..passive
-        },
-        Source::Resourced => PerSource {
-            resourced: passive.resourced - gain,
-            ..passive
-        },
-        Source::Us => PerSource {
-            us: passive.us - gain,
-            ..passive
-        },
-    }
-}
-
-fn prepare(
+pub(super) fn prepare(
     input: &Input,
     paid: &Vec<Payment>,
     sales: &[Vec<Sale>],
@@ -422,14 +405,12 @@ fn prepare(
             passive.canada = us::tax_on(tax, &b, Category::Passive, Source::Canada);
             passive.resourced = us::tax_on(tax, &b, Category::Passive, Source::Resourced);
         }
-        if !abroad {
-            y.gain_at[p] = Source::Us;
-        }
+        // The receipt places the year's gains in the US; the sales source them.
+        y.gain_at[p] = Source::Us;
         let received = received_of(input, y, p);
         let mut amounts = us::member_totals(&input.us_figures.limits, &received).foreign;
         let old = to_nat(y.us_gain[p]) + member.us_short_gain as u128;
-        amounts.passive = without_aggregate(amounts.passive, y.gain_at[p], old);
-        amounts.passive.us += row.domestic_gain;
+        amounts.passive.us = amounts.passive.us - old + row.domestic_gain;
         amounts.passive.canada += row.canadian_gain;
         amounts.passive.resourced += row.treaty_gain;
         basis.push(amounts);
@@ -450,22 +431,10 @@ fn prepare(
     (basis, rows)
 }
 
-/// The common-unit projection. Opening aggregates with no linked trades
-/// are explicitly treated as one estimated residual per owner.
-pub fn project(input: &Input, sales: &[Vec<Sale>]) -> (Returns, Vec<Sources>) {
-    let mut y = year1(input);
-    let (basis, rows) = prepare(input, &input.paid, sales, &mut y);
-    let preferred = preferred_cells(input, &y, &rows);
-    (
-        assemble_from(input, &input.paid, &y, Some((&basis, &preferred))),
-        rows,
-    )
-}
-
 /// Each person's gross income that §1(h) taxes, by category and source:
 /// their qualified dividends, and the long-term part of the gains their
 /// sales source in each place.
-fn preferred_cells(input: &Input, y: &Year1, rows: &Vec<Sources>) -> Vec<Baskets> {
+pub(super) fn preferred_cells(input: &Input, y: &Year1, rows: &Vec<Sources>) -> Vec<Baskets> {
     let mut out = Vec::new();
     let mut p = 0;
     while p < input.people.len() {

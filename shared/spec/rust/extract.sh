@@ -3,7 +3,7 @@
 # ../Merrillfront/Core/Extracted/Books.lean from src (the books, orders, rounding, the
 # ledger's integer postings, the tax year's figures and when its tax is paid), and
 # ../Merrillfront/Law/Extracted/Taxes.lean from ../taxes/src (the tax engine,
-# from its assessment and sales projection entry points).
+# from its assessment entry point).
 #
 # Needs `charon` and `aeneas` built from the Aeneas commit pinned in
 # ../lake-manifest.json. Prebuilt bundles: https://github.com/AeneasVerif/aeneas/releases
@@ -95,7 +95,7 @@ sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
     --start-from taxes::returns::sales::gain_source --start-from taxes::returns::sales::capital_weights \
     --start-from taxes::currency --start-from taxes::canadian_claims \
     --start-from taxes::holding \
-    --start-from taxes::returns::sales::project --start-from taxes::payroll --dest-file=target/taxes.llbc)
+    --start-from taxes::payroll --dest-file=target/taxes.llbc)
 "$tools/aeneas" -backend lean ../taxes/target/taxes.llbc -dest ../Merrillfront/Law/Extracted
 tax_translation=../Merrillfront/Law/Extracted/Taxes.lean
 sed 's/[[:blank:]]*$//' "$tax_translation" > "$tax_translation.tmp"

@@ -85,6 +85,9 @@ pub struct Input {
     pub us_figures: Figures,
     pub canada_rates: canada::Rates,
     pub paid: Vec<Payment>,
+    /// Each person's dispositions in the year, by person in the units of the
+    /// two books. A person past its end has none.
+    pub sales: Vec<Vec<sales::Sale>>,
 }
 
 /// A US return (`USReturn`).
@@ -115,12 +118,13 @@ pub struct CanadaReturn {
     pub gifts_moved: Forwarded,
 }
 
-/// A year's returns (`Returns`).
+/// A year's returns (`Returns`), with what each person's dispositions came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Returns {
     pub us: Vec<UsReturn>,
     pub canada: Vec<CanadaReturn>,
     pub carried: Vec<Carry>,
+    pub sources: Vec<sales::Sources>,
 }
 
 /// Only the engine constructs a settled year (`Engine.Assessed`).
@@ -1635,7 +1639,8 @@ fn us_return(
     y: &Year1,
     members: &Vec<usize>,
     filing: Filing,
-    assigned: Option<(&Vec<Baskets>, &Vec<Baskets>)>,
+    baskets: &Vec<Baskets>,
+    preferred: &Vec<Baskets>,
 ) -> UsReturn {
     let mut years = Vec::new();
     let mut each = Vec::new();
@@ -1653,9 +1658,7 @@ fn us_return(
         years.push((m, r));
         i += 1;
     }
-    if let Some((baskets, preferred)) = assigned {
-        assign_basis(&mut each, members, baskets, preferred);
-    }
+    assign_basis(&mut each, members, baskets, preferred);
     let t = totals_of(&each, members, 0);
     let regular = us::regular_tax(&input.us_figures, filing, &t);
     let carried = carried_on(
@@ -2155,19 +2158,25 @@ pub fn gifts_out(
     }
 }
 
-/// A year's returns (`Returns.assemble`).
+/// A year's returns, each disposition sourced on its own
+/// (`Returns.assembleSales`): the treaty stage, the sales' pass, then filing.
 pub fn assemble(input: &Input) -> Returns {
-    let y = year1(input);
-    assemble_from(input, &input.paid, &y, None)
+    let mut y = year1(input);
+    let (basis, rows) = sales::prepare(input, &input.paid, &input.sales, &mut y);
+    let preferred = sales::preferred_cells(input, &y, &rows);
+    assemble_from(input, &input.paid, &y, &basis, &preferred, rows)
 }
 
-/// File the returns and carry the year out from its assessed treaty stage.
+/// File the returns and carry the year out from its assessed treaty stage,
+/// with each member's credit basis and the gross income §1(h) taxes.
 /// Canadian gifts use the Canadian payment view, and US carries use USD.
 fn assemble_from(
     input: &Input,
     canadian_payments: &Vec<Payment>,
     y: &Year1,
-    assigned: Option<(&Vec<Baskets>, &Vec<Baskets>)>,
+    baskets: &Vec<Baskets>,
+    preferred: &Vec<Baskets>,
+    sources: Vec<sales::Sources>,
 ) -> Returns {
     let us_views = views(&input.people, true);
     let ca_views = views(&input.people, false);
@@ -2179,7 +2188,14 @@ fn assemble_from(
     let mut us_returns = Vec::new();
     let mut g = 0;
     while g < groups.len() {
-        us_returns.push(us_return(input, y, &groups[g].0, groups[g].1, assigned));
+        us_returns.push(us_return(
+            input,
+            y,
+            &groups[g].0,
+            groups[g].1,
+            baskets,
+            preferred,
+        ));
         g += 1;
     }
     let ca_filers = filers(&input.people, &ca_views, &y.paid, &y.ca_gain, false);
@@ -2266,6 +2282,7 @@ fn assemble_from(
         us: us_returns,
         canada: ca_returns,
         carried,
+        sources,
     }
 }
 

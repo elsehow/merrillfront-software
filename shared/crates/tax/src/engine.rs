@@ -639,6 +639,7 @@ pub fn input(
         us_figures,
         canada_rates,
         paid,
+        sales: Vec::new(),
     })
 }
 
@@ -745,9 +746,10 @@ fn assess_sales(
     sales: &[Vec<Sale>],
 ) -> Result<(Settled, Vec<Sources>), EngineError> {
     validate_sales(sales, household.people.len())?;
-    let input = input(household, y, carried.in_us_cents(y.usd_per_cad)?)?;
-    let (year, sources) = taxes::returns::sales::project(&input, sales);
-    let assessed = taxes::returns::settle(&input, year);
+    let mut input = input(household, y, carried.in_us_cents(y.usd_per_cad)?)?;
+    input.sales = sales.to_vec();
+    let assessed = taxes::returns::assess(&input);
+    let sources = assessed.year.sources.clone();
     let carried = Carried::from_us_cents(assessed.carried.clone(), y.usd_per_cad)?;
     Ok((read_settlement(&input, assessed, carried), sources))
 }
