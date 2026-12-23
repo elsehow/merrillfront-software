@@ -1658,6 +1658,95 @@ fn a_raise_is_met_by_bonds_closest_to_cost_in_the_least_whole_shares() {
     assert_eq!(cash(&basket), (d("1600"), Decimal::ZERO));
 }
 
+/// `row`, acquired and held since `day`.
+fn since(mut row: Value, day: &str) -> Value {
+    row["acquired"] = json!(day);
+    row["holding_started"] = json!(day);
+    row
+}
+
+#[test]
+fn lots_equally_near_their_cost_go_long_term_first_then_the_oldest_then_by_reference() {
+    // Each lot is worth 250 and lies 50 from its cost, above or below, but the
+    // last, which lies closer. All are sold for the 1,250 missing, and for a
+    // dollar only the first reached is.
+    for stock in [false, true] {
+        let row = |at: usize, basis: &str, day: &str| {
+            let row = if stock {
+                lot(at, "WORLD", "5", "50", basis)
+            } else {
+                bond(at, "10", basis)
+            };
+            since(row, day)
+        };
+        let ask = |needed: &str| {
+            let mut value = steady(
+                "0",
+                needed,
+                json!([
+                    row(0, "200", "2026-01-05"),
+                    row(1, "200", "2022-03-01"),
+                    row(2, "300", "2021-03-01"),
+                    row(3, "200", "2022-03-01"),
+                    row(4, "260", "2026-01-05"),
+                ]),
+            );
+            value["review"] = json!(false);
+            let sales = sold(&run(value));
+            sales.into_iter().map(|(at, ..)| at).collect::<Vec<_>>()
+        };
+        assert_eq!(ask("2250"), [4, 2, 1, 3, 0]);
+        assert_eq!(ask("1001"), [4]);
+    }
+}
+
+#[test]
+fn a_price_and_a_quantity_with_every_decimal_are_ordered_and_sold() {
+    // Prices converted at a rate of 28 digits, and shares to the ninth decimal.
+    let fine = |at: usize, price: &str, basis: &str| {
+        let mut row = bond(at, "10.123456789", basis);
+        row["price_usd"] = json!(price);
+        row
+    };
+    let mut value = steady(
+        "0",
+        "1100",
+        json!([
+            fine(
+                0,
+                "24.690123456789012345678901234",
+                "200.1234567890123456789012345"
+            ),
+            fine(1, "24.690123456789012345678901234", "249.9"),
+        ]),
+    );
+    value["review"] = json!(false);
+    let basket = run(value);
+    assert_eq!(sold(&basket), [(1, d("5"), Reason::Cash)]);
+    assert_eq!(
+        basket.sells[0].value_usd,
+        d("5") * d("24.690123456789012345678901234")
+    );
+}
+
+#[test]
+fn a_lot_worth_nothing_or_too_much_to_order_is_refused_by_its_reference() {
+    for (field, figure) in [
+        ("quantity", "0.0000000001"),
+        ("price_usd", "1000000000000000000000000000"),
+    ] {
+        let mut wrong = bond(7, "60", "20");
+        wrong[field] = json!(figure);
+        let mut value = steady("100", "1800", json!([wrong]));
+        value["review"] = json!(false);
+        let refused = refusal(value).unwrap();
+        assert!(
+            refused.starts_with("lot 7 of BONDS is worth nothing, or"),
+            "{refused}"
+        );
+    }
+}
+
 #[test]
 fn a_raise_covers_the_fees_of_its_own_sales() {
     let mut value = steady(

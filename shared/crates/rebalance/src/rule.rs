@@ -41,6 +41,12 @@
 //! piece, its cheapest lots up to its company's excess, and only when the
 //! piece is worth an order. Shares are whole, but for a full exit.
 //!
+//! Closest to cost. A walk of the bond lots, of the stock lots or of one
+//! directly held stock's lots reaches them in one proved order
+//! (`books::choice::reached_before`): by the gain or loss at the mark, unsigned,
+//! in trillionths of the lot's worth, then long-term before short-term, then
+//! the lot acquired earlier, then the lower reference.
+//!
 //! Full exit. A sale that leaves a security only parts of a share in its
 //! lots sells each of its lots in full instead, parts of a share and lots
 //! under one share included. A walk closest to cost reaches the lots under one
@@ -145,6 +151,7 @@ use tax_optimize::composition::{MarkedHolding, ProjectionRequest, project};
 mod build;
 #[cfg(test)]
 pub(crate) mod tests;
+mod walk;
 
 pub use build::PooledHousehold;
 
@@ -521,8 +528,9 @@ pub struct Barred {
     pub buyable_on: NaiveDate,
 }
 
-struct Held {
-    lot: usize,
+struct Held<'a> {
+    /// The lot as the caller offers it.
+    offered: &'a Lot,
     symbol: Symbol,
     whole: Decimal,
     /// The part of a share beyond the whole shares.
@@ -782,8 +790,8 @@ fn shares_for(dollars: Decimal, price: Decimal, available: Decimal) -> Decimal {
 struct Run<'a> {
     request: &'a Request,
     look: &'a Look,
-    held: &'a [Held],
-    /// Positions in `held` of each direct stock's lots, closest to cost first.
+    held: &'a [Held<'a>],
+    /// Positions in `held` of each direct stock's lots, in the order of a walk.
     direct: &'a BTreeMap<Symbol, Vec<usize>>,
     /// Positions in `held` of the lots of funds (stocks that are not held
     /// directly), in ascending order, by the funds' company weights: funds
@@ -884,7 +892,7 @@ impl<'a> Run<'a> {
             }
             self.above_policy -= to_bonds;
             self.sales.push(Sale {
-                lot: held.lot,
+                lot: held.offered.lot,
                 symbol: held.symbol.as_str().into(),
                 shares,
                 value_usd: value,
@@ -1013,7 +1021,7 @@ impl<'a> Run<'a> {
 
     /// Step 1 above the band: the cheapest excess first, then any stock lot
     /// closest to its cost.
-    fn band(&mut self) {
+    fn band(&mut self) -> Result<(), String> {
         let mut walk = None;
         while self.sold < self.need {
             if let Some(candidate) = Self::cheapest(self.candidates()) {
@@ -1021,13 +1029,14 @@ impl<'a> Run<'a> {
                 self.take(candidate, cheap && self.exchange, Reason::Band);
                 continue;
             }
-            let Some(at) = self.closest(&mut walk) else {
+            let Some(at) = self.closest(&mut walk)? else {
                 self.ran_out.wanted(self.need - self.sold);
                 break;
             };
             let shares = shares_for(self.need - self.sold, self.held[at].price, self.whole(at));
             self.sell(at, shares, Reason::Band);
         }
+        Ok(())
     }
 
     /// The whole shares still unsold of the lot at `at`.
@@ -1035,49 +1044,44 @@ impl<'a> Run<'a> {
         self.left.get(&at).copied().unwrap_or_default()
     }
 
-    /// The unsold stock lot closest to its cost: of the lots with a whole
-    /// share, then of the lots under one share of a security a sale there
-    /// exits. The lots are put in that order, by cost, then position, once for
-    /// a walk. `left` only shrinks during a walk, and a security only stops
-    /// being one a sale exits, so the first one still unsold is the closest of
-    /// those left.
-    fn closest(&self, walk: &mut Option<(Vec<usize>, usize)>) -> Option<usize> {
+    /// The first lot a walk reaches that is still to sell: of the lots with a
+    /// whole share, then of the lots under one share of a security a sale there
+    /// exits. The lots are put in the walk's order once for a walk. `left` only
+    /// shrinks during a walk, and a security only stops being one a sale exits,
+    /// so the first one still unsold is the closest of those left.
+    fn closest(&self, walk: &mut Option<(Vec<usize>, usize)>) -> Result<Option<usize>, String> {
         let held = self.held;
-        let walk = walk.get_or_insert_with(|| {
-            let mut order: Vec<usize> = (0..held.len()).collect();
-            let under = |at: usize| held[at].whole == Decimal::ZERO;
-            order.sort_by(|a, b| {
-                under(*a)
-                    .cmp(&under(*b))
-                    .then(held[*a].cost.cmp(&held[*b].cost))
-                    .then(a.cmp(b))
-            });
-            (order, 0)
-        });
-        while let Some(at) = walk.0.get(walk.1).copied() {
+        if walk.is_none() {
+            let lots: Vec<&Lot> = held.iter().map(|lot| lot.offered).collect();
+            *walk = Some((walk::order(&lots, self.request.as_of)?, 0));
+        }
+        let Some((order, reached)) = walk else {
+            return Ok(None);
+        };
+        while let Some(at) = order.get(*reached).copied() {
             if self.left.contains_key(&at) || self.exits.open(held[at].symbol.as_str()) {
                 break;
             }
-            walk.1 += 1;
+            *reached += 1;
         }
-        walk.0.get(walk.1).copied()
+        Ok(order.get(*reached).copied())
     }
 
     /// Sell stock only to raise cash: the least whole shares, closest to their
     /// cost first, that cover `wanted` dollars, with the full exits they make.
     /// Returns the dollars sold.
-    fn raise(&mut self, wanted: Decimal) -> Decimal {
+    fn raise(&mut self, wanted: Decimal) -> Result<Decimal, String> {
         let (mut walk, before) = (None, self.raised);
         while self.raised - before < wanted {
             let still = wanted - (self.raised - before);
-            let Some(at) = self.closest(&mut walk) else {
+            let Some(at) = self.closest(&mut walk)? else {
                 self.ran_out.wanted(still);
                 break;
             };
             let shares = shares_for(still, self.held[at].price, self.whole(at));
             self.sell(at, shares, Reason::Cash);
         }
-        self.raised - before
+        Ok(self.raised - before)
     }
 
     /// Step 2: bring every company within the limit as the company review
@@ -2317,14 +2321,11 @@ fn choose(
 
     // Step 1 below the band: bonds closest to their cost pay for the benchmark fund.
     let mut bond_sales = vec![];
-    let mut bonds: Vec<&Lot> = request.lots.iter().filter(|lot| lot.bond).collect();
-    let unsigned = |lot: &Lot| {
-        let value = lot.quantity * lot.price_usd;
-        (value - lot.basis_usd).abs() / value
-    };
-    // The lots with a whole share come first. Each lot's key is figured once;
-    // the references are distinct, so no two keys tie.
-    bonds.sort_by_cached_key(|lot| (lot.quantity < Decimal::ONE, unsigned(lot), lot.lot));
+    let bonds: Vec<&Lot> = request.lots.iter().filter(|lot| lot.bond).collect();
+    let bonds: Vec<&Lot> = walk::order(&bonds, request.as_of)?
+        .into_iter()
+        .map(|at| bonds[at])
+        .collect();
     let mut bonds_left: Vec<Decimal> = bonds.iter().map(|lot| lot.quantity.floor()).collect();
     let mut bond_exits = Exits::new(
         bonds
@@ -2381,7 +2382,7 @@ fn choose(
                     .get(&symbol)
                     .and_then(|_| look.by_symbol[&symbol].first().map(|(at, _)| *at));
                 Held {
-                    lot: lot.lot,
+                    offered: lot,
                     whole: lot.quantity.floor(),
                     part: lot.quantity - lot.quantity.floor(),
                     price: lot.price_usd,
@@ -2406,7 +2407,9 @@ fn choose(
         }
     }
     for lots in direct.values_mut() {
-        lots.sort_by(|a, b| held[*a].cost.cmp(&held[*b].cost).then(a.cmp(b)));
+        let offered: Vec<&Lot> = lots.iter().map(|at| held[*at].offered).collect();
+        let order = walk::order(&offered, request.as_of)?;
+        *lots = order.into_iter().map(|at| lots[at]).collect();
     }
     let mut funds: BTreeMap<&Weights, Vec<usize>> = BTreeMap::new();
     for (at, lot) in held.iter().enumerate() {
@@ -2456,7 +2459,7 @@ fn choose(
         if !request.review {
             break run;
         }
-        run.band();
+        run.band()?;
         run.company_limit();
         run.excess();
         // Selling excess for the benchmark fund moves every company a little:
@@ -2583,7 +2586,7 @@ fn choose(
                     run.left = unsold(run.held, &skipped);
                     run.exits = stock_exits(run.held, kept);
                 }
-                found += run.raise(to_keep - found);
+                found += run.raise(to_keep - found)?;
             }
             if found <= Decimal::ZERO {
                 break;
