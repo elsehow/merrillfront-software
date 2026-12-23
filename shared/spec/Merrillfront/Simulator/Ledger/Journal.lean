@@ -427,13 +427,13 @@ def GrowErr (cash : books.ledger.Cash) (tallies : books.ledger.Tallies) (cash' :
 /-- The month's growth of the ledger, in the terms of the books. If it succeeds, every account
 has grown (`GrewTo` all of them), and `GrowOk`. If it is refused, it is with `Range`, some
 accounts (a prefix, none when a paying quote overflows) have grown, and `GrowErr`. In both, the
-bill, its overdue part and the tallies of gains, sale rows and carried losses are as they
-were. -/
+bill, its overdue part, the tallies of gains and sale rows, the carried losses and the Canadian tax
+owing are as they were. -/
 def GrowPost (N : ℕ) (cash : books.ledger.Cash) (tallies : books.ledger.Tallies) (taxable : Usize)
     (units quote : Array U64 2#usize) (rates : books.postings.Rates) (weights : books.year.Weights)
     (p : core.result.Result Unit books.postings.Fault × books.ledger.Cash × books.ledger.Tallies) : Prop :=
   p.2.1.overdue = cash.overdue ∧ p.2.2.gains = tallies.gains ∧ p.2.2.rows = tallies.rows ∧
-  p.2.2.banks = tallies.banks ∧
+  (p.2.2.banks, p.2.2.canada_owing) = (tallies.banks, tallies.canada_owing) ∧
   (p.1 = .Ok () → GrewTo N cash.accounts.val p.2.1.accounts.val taxable.val units rates quote
       cash.accounts.val.length ∧
     GrowOk cash tallies taxable units quote rates weights p.2.1 p.2.2) ∧

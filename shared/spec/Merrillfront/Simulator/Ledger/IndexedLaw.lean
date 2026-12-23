@@ -157,7 +157,8 @@ abbrev zeros (n m : Usize) : Array (Array U64 m) n := Array.repeat n (Array.repe
 
 /-- **What a year's close that returns records**: the year's close (`this.closed`) made from the tax
 the assessor returns at the year's price level (`ClosedFrom`), its withholding toward each country the
-year's (`Closes.withheldV`), the rest of the tax owing as it was; the cash as it was; the year's pay
+year's (`Closes.withheldV`), the rest of the tax owing as it was; the carried losses and the Canadian
+tax owing the assessor's; the cash as it was; the year's pay
 and income figures, payout tallies, gain tallies and sale rows cleared, and the next year's price level
 `level`. -/
 theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State) (a : A)
@@ -170,6 +171,7 @@ theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledg
       Closes.withheldV (Figures.rowsOf st.annual.withheld) =
         some ((cl.withheld.val[0]!).val, (cl.withheld.val[1]!).val) ∧
       st'.owing = { st.owing with this := { st.owing.this with closed := some cl } } ∧
+      (st'.tallies.banks, st'.tallies.canada_owing) = (tax.banks, tax.owing) ∧
       st'.cash = st.cash ∧ st'.tallies.level = level ∧ st'.tallies.payouts = zeros 2#usize 2#usize ∧
       st'.annual = ⟨zeros 2#usize 4#usize, zeros 2#usize 2#usize, zeros 2#usize 2#usize⟩ ∧
       st'.pay = ⟨zeros 2#usize 2#usize⟩ ∧ (∀ i j, Year.cell st'.tallies.gains i j = 0) ∧
@@ -305,7 +307,7 @@ theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledg
     simp only [Prod.mk.injEq] at e
     obtain ⟨-, rfl⟩ := e
     refine ⟨tax, _, htax, closedFrom_of hd hb hl hwv rfl gu gc g4 g5 el.1.symm el.2.symm (clip_val hi16)
-      (clip_val hi18), gw', rfl, rfl, rfl, rfl, rfl, rfl, cleared z1 hz1⟩
+      (clip_val hi18), gw', rfl, rfl, rfl, rfl, rfl, rfl, rfl, cleared z1 hz1⟩
   | some mk =>
     obtain ⟨m1, -, h⟩ := bind_returned h
     obtain ⟨m2, -, h⟩ := bind_returned h
@@ -346,6 +348,6 @@ theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledg
     simp only [Prod.mk.injEq] at e
     obtain ⟨-, rfl⟩ := e
     refine ⟨tax, _, htax, closedFrom_of hd hb hl hwv rfl gu gc g4 g5 el.1.symm el.2.symm (clip_val hi29)
-      (clip_val hi31), gw', rfl, rfl, rfl, rfl, rfl, rfl, cleared z1 hz1⟩
+      (clip_val hi31), gw', rfl, rfl, rfl, rfl, rfl, rfl, rfl, cleared z1 hz1⟩
 
 end Merrillfront.Simulator.Ledger.IndexedLaw

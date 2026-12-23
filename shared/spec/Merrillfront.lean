@@ -221,6 +221,7 @@ public import Merrillfront.Simulator.Ledger.TieDeathMonth
 public import Merrillfront.Simulator.Ledger.TieDied
 public import Merrillfront.Simulator.Ledger.TieDeemed
 public import Merrillfront.Simulator.Ledger.TieRows
+public import Merrillfront.Simulator.Ledger.TieCarry
 public import Merrillfront.Simulator.Ledger.TieGains
 public import Merrillfront.Simulator.Ledger.TieTradeMonth
 public import Merrillfront.Simulator.Ledger.TieOpen

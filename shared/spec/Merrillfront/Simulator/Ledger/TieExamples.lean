@@ -544,6 +544,9 @@ def zeroAssessor : books.ledger.Assessor Unit :=
   ⟨fun _ _ _ _ _ _ => Result.ok ⟨0#i64, Array.repeat 2#usize 0#i64, Array.repeat 2#usize 0#u64,
     Array.repeat 2#usize 0#u64, Array.repeat 2#usize (Array.repeat 3#usize 0#u64)⟩⟩
 
+/-- The ledger reads every carry as nothing carried: no loss and no Canadian tax owing. -/
+def zeroCarry : Unit → TieMonth.Carried := fun _ => (IndexedLaw.zeros 2#usize 3#usize, Array.repeat 2#usize 0#u64)
+
 /-- The exchange rate the shell passes: one, at the ledger's scale. -/
 def fx : U64 := 1_000_000_000_000#u64
 
@@ -942,7 +945,7 @@ theorem may_income (I : books.postings.Lots Lots.Inheriting) :
 /-- **A quiet May is told as `Case.For` asks.** -/
 theorem may_for (I : books.postings.Lots Lots.Inheriting) :
     (mayCase I).For I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical
-      zeroAssess mayAction := by
+      zeroAssess zeroCarry mayAction := by
   refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor mayConv { mayState with shell := () } 0#usize () () ()
       person may.taxYear zeroReadings StepExamples.plans zeroAssess may (StepExamples.law may.taxYear)
@@ -991,7 +994,7 @@ theorem may_for (I : books.postings.Lots Lots.Inheriting) :
     · simp [mayOut]
   · beta_reduce
     exact ⟨by simp only [mayConv, conv]; decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
-      fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
+      fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
 
 /-- **January leaves the engine's assessment of the year before as it was**, the engine assessing nothing. -/
 theorem zero_local : YearLocal StepExamples.plans identical zeroAssess := fun _ _ _ _ _ _ _ _ _ => rfl
@@ -1000,14 +1003,14 @@ theorem zero_local : YearLocal StepExamples.plans identical zeroAssess := fun _ 
 the ledger's state in May. -/
 theorem may_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
-    Tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess n may
+    Tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess zeroCarry n may
       mayState (house 300_00 0) :=
-  opening_tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess hj
+  opening_tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess zeroCarry hj
     mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] may (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
     zeroPos (opening_tax 300_00 0 may (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
-      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) zero_local n
+      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) zero_local n
 
 /-- **May, fed to the tie from its statement alone**: `Tied` names May's sales (none, a quiet month),
 so the household's action in May, told as `Case.For` asks (`may_for`), is a month the ledger runs, to a
@@ -1015,7 +1018,7 @@ state from which the rest of the run ties. -/
 theorem may_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
     ∃ s', Ran I reading pool zeroAssessor mayConv mayState mayArgs s' ∧
-      Tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess n
+      Tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess zeroCarry n
         (may + 1) s'
         (Merrillfront.step StepExamples.plans identical zeroAssess may (StepExamples.law may.taxYear)
           (StepExamples.law may.taxYear.before) (house 300_00 0) mayAction mayOut).1 := by
@@ -1676,7 +1679,7 @@ theorem july_income (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriti
 theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
     (julyCase I hj).For I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical
-      zeroAssess julyAction := by
+      zeroAssess zeroCarry julyAction := by
   refine ⟨⟨rfl, rfl, ?_, by decide, fun k t _ _ => ?_, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · intro p hp ht
     have h1 := (List.of_mem_zip hp).1
@@ -1731,19 +1734,19 @@ theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
       decide
   · beta_reduce
     exact ⟨by simp only [julyConv, conv]; decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
-      fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
+      fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
 
 /-- **The run from July ties**, for any number of months, from the opening in July. -/
 theorem july_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
-    Tied I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical zeroAssess n july
+    Tied I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical zeroAssess zeroCarry n july
       julyState (house 300_00 0) :=
-  opening_tied I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical zeroAssess hj
+  opening_tied I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical zeroAssess zeroCarry hj
     julyState (house 300_00 0) (lotsAt _) units [] title [rrspLot] july (opening_cash _ _ _ _ _)
     (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 july (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
-      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) zero_local n
+      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) zero_local n
 
 /-- **July, fed to the tie from its statement alone**: `Tied` names July's sales, the RRSP's sale and no
 taxable one, so the household's action in July, told as `Case.For` asks (`july_for`), is a month the
@@ -1751,7 +1754,7 @@ ledger runs, to a state from which the rest of the run ties. -/
 theorem july_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
     ∃ s', Ran I reading pool zeroAssessor julyConv julyState julyArgs s' ∧
-      Tied I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical zeroAssess n
+      Tied I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical zeroAssess zeroCarry n
         (july + 1) s'
         (Merrillfront.step StepExamples.plans identical zeroAssess july (StepExamples.law july.taxYear)
           (StepExamples.law july.taxYear.before) (house 300_00 0) julyAction julyOut).1 := by
@@ -1914,10 +1917,21 @@ theorem zero_assessed {month : Month} {h : Household Country Person (Fin 2) ℕ 
   rw [z0, zb, nominalV_zero]
   rfl
 
+/-- **What the year's assessment carries is the close's**: nothing, as the assessor's tax of nothing carries. -/
+theorem zero_carried {month : Month} {h : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit}
+    {a : Unit} {dying : Bool} {st : books.ledger.State} {gains : Array (Array I64 3#usize) 2#usize}
+    {level fx : U64} :
+    ∀ tax, zeroAssessor.assess a dying st gains level fx = Result.ok tax →
+      ∀ (law : Laws Country Person Wrapper Status Rates month.taxYear) el,
+        zeroCarry (zeroAssess month.taxYear law h el).carried = (tax.banks, tax.owing) := by
+  intro tax ht _ _
+  cases Result.ok_injective ht
+  rfl
+
 /-- **A quiet December that closes the year is told as `Case.For` asks.** -/
 theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
     (decCase I).For I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical
-      zeroAssess decAction := by
+      zeroAssess zeroCarry decAction := by
   refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor decConv { mayState with shell := () } 0#usize () () ()
       person dec.taxYear zeroReadings StepExamples.plans zeroAssess dec (StepExamples.law dec.taxYear)
@@ -1959,7 +1973,7 @@ theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
       decide
   · beta_reduce
     refine ⟨by simp only [decConv, conv]; decide, fun _ => zero_assesses _ _, fun _ k => ?_, fun _ => ?_,
-      fun _ => zero_assessed⟩
+      fun _ => zero_assessed, fun _ => zero_carried⟩
     · show Withheld.toward ([] ++ _) _ _ ≤ top
       simp [decAction, Household.withdraw, Household.receive, decArgs, decOut, decPay, Withheld.toward]
       fin_cases k <;> decide +kernel
@@ -1969,21 +1983,21 @@ theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
 /-- **The run from December ties**, for any number of months, from the opening in December. -/
 theorem dec_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
-    Tied I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical zeroAssess n dec
+    Tied I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical zeroAssess zeroCarry n dec
       mayState (house 300_00 0) :=
-  opening_tied I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical zeroAssess hj
+  opening_tied I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical zeroAssess zeroCarry hj
     mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] dec (opening_cash _ _ _ _ _)
     (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 dec (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
-      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) zero_local n
+      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) zero_local n
 
 /-- **December, fed to the tie from its statement alone**: a quiet month whose close closes the year, to a
 state from which the rest of the run, January on, ties. -/
 theorem dec_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
     ∃ s', Ran I reading pool zeroAssessor decConv mayState decArgs s' ∧
-      Tied I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical zeroAssess n
+      Tied I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical zeroAssess zeroCarry n
         (dec + 1) s'
         (Merrillfront.step StepExamples.plans identical zeroAssess dec (StepExamples.law dec.taxYear)
           (StepExamples.law dec.taxYear.before) (house 300_00 0) decAction decOut).1 := by
@@ -2119,13 +2133,13 @@ theorem feb_indexed (tax : books.ledger.Tax) (level : ℕ) (hc : IndexedLaw.Clos
 
 /-- **The built state stands for the household at the start of February** (`Inv`): the opening's cash and
 lots, the tax owing as `feb_dues` says. -/
-theorem feb_inv : Inv reading pool person zeroReadings identical febAssess feb febState (house 300_00 0) := by
+theorem feb_inv : Inv reading pool person zeroReadings identical febAssess zeroCarry feb febState (house 300_00 0) := by
   obtain ⟨⟨⟨cc, fc, pc, -⟩, lc⟩, cov⟩ := TieOpen.opening_corrAll reading pool feb.taxYear mayState (house 300_00 0)
     (lotsAt 0#u64) units [] title [rrspLot] (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
   refine ⟨⟨⟨cc, fc, pc, rfl⟩, lc⟩, feb_dues, cov.clear identical, by simp [TieDues.Dated, house],
     TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t,
     TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
-      fun k t _ _ => TieRows.rowsOf_new k t, fun _ cl hcl => ?_⟩
+      fun k t _ _ => TieRows.rowsOf_new k t, fun _ cl hcl => ?_, fun _ _ => rfl⟩
   have c2 : TieDues.calendar feb = 2 := by decide
   rw [c2] at hcl
   simp only [TieDues.turned] at hcl
@@ -2184,7 +2198,7 @@ theorem feb_income (I : books.postings.Lots Lots.Inheriting) :
 /-- **A quiet February that assesses the year before is told as `Case.For` asks.** -/
 theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
     (febCase I).For I reading pool zeroAssessor febConv person zeroReadings StepExamples.plans identical
-      febAssess febAction := by
+      febAssess zeroCarry febAction := by
   refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor febConv { febState with shell := () } 0#usize () () ()
       person feb.taxYear zeroReadings StepExamples.plans febAssess feb (StepExamples.law feb.taxYear)
@@ -2226,18 +2240,18 @@ theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
       decide
   · beta_reduce
     exact ⟨by simp only [febConv, conv]; decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
-      fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
+      fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
 
 /-- **February, from a state that stands for the household with 2028 closed**: a month the ledger runs, to
 a state that stands for the household after it, 2028 assessed. -/
 theorem feb_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
     ∃ s', Ran I reading pool zeroAssessor febConv febState febArgs s' ∧
-      Inv reading pool person zeroReadings identical febAssess (feb + 1) s'
+      Inv reading pool person zeroReadings identical febAssess zeroCarry (feb + 1) s'
         (Merrillfront.step StepExamples.plans identical febAssess feb (StepExamples.law feb.taxYear)
           (StepExamples.law feb.taxYear.before) (house 300_00 0) febAction febOut).1 := by
   obtain ⟨sells, named, R⟩ := TieAny.month I reading pool zeroAssessor febConv person zeroReadings
-    StepExamples.plans identical febAssess hj (fun _ _ _ _ _ _ _ _ _ => rfl) febState (house 300_00 0) febArgs feb_inv
+    StepExamples.plans identical febAssess zeroCarry hj (fun _ _ _ _ _ _ _ _ _ => rfl) febState (house 300_00 0) febArgs feb_inv
     (febCase I)
   have none : sells = [] := named
   subst none

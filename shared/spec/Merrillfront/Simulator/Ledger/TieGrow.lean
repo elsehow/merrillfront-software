@@ -120,7 +120,7 @@ theorem grow_slice (X : Fin N) (held : Fin N → Fin 2 → Sec) (cash : books.le
       ∀ i k : Fin 2, add i k = receivedFigure (R.payout k) year (person i) (g.receive pays payouts).2.2.1) :
     books.ledger.grow cash tallies taxable units quote rates weights ⦃ p =>
       p.2.1.overdue = cash.overdue ∧ p.2.2.gains = tallies.gains ∧ p.2.2.rows = tallies.rows ∧
-        p.2.2.banks = tallies.banks ∧ (∀ f, p.1 = .Err f → f = .Range) ∧
+        (p.2.2.banks, p.2.2.canada_owing) = (tallies.banks, tallies.canada_owing) ∧ (∀ f, p.1 = .Err f → f = .Range) ∧
         (p.1 = .Ok () →
           p.2.1.bill.val = cash.bill.val ∧
           CashCorr X held p.2.1 (afterGrowth g pays payouts) [] ∧

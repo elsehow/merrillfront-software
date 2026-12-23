@@ -10,7 +10,8 @@ The ledger writes the year's sale rows (`tallies.rows`) in two places only: the 
 each taxable sale of an order (`executePhase`, `Execute.Spec.SoldRows`), and the year's close forgets
 them (`IndexedLaw.close_records`). Every other phase of the month keeps them: the withdrawals, the
 settlement (wages, income, the payment, growth) and the deaths, which change only the gain tallies
-(`trade_rows`, `settle_rows`, `pass_at_death_rows`); the settlement keeps the gain tallies too.
+(`trade_rows`, `settle_rows`, `pass_at_death_rows`); the settlement keeps the gain tallies too. Neither
+writes the carried losses and the Canadian tax owing, which only the opening and the year's close write.
 
 On the specification's side the register's sales grow only by the basket's (`step_sold`): what the
 month settles after the basket, its life events and its matching on a clear register, sells nothing.
@@ -71,21 +72,25 @@ theorem trade_rows_none (I : books.postings.Lots L) (BI : books.ledger.Bequest L
     rw [hs3]
     exact (TieTradeMonth.drawAll_keeps C _ _ _ _ hdraws).1
 
-/-- **The month's settlement keeps the sale rows and the gain tallies**: the wages and income touch only
-their figures, the payment the cash and the tax owing, and growth the cash and the payout tallies
-(`GrowPost`). -/
+/-- What the month's settlement keeps of the tallies: the sale rows, the gain tallies, the carried
+losses and the Canadian tax owing. -/
+abbrev settleKept (t : books.ledger.Tallies) :=
+  (t.rows, t.gains, t.banks, t.canada_owing)
+
+/-- **The month's settlement keeps the sale rows, the gain tallies, the carried losses and the Canadian
+tax owing**: the wages and income touch only their figures, the payment the cash and the tax owing, and
+growth the cash and the payout tallies (`GrowPost`). -/
 theorem settle_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s3 s4 : MState M S) (m : Usize) (lv : Level)
     (sp : Spending) (mk : Market) (r : core.result.Result Receipt E)
     (hs : monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk = Result.ok (r, s4)) :
-    (s4.g.tallies.rows, s4.g.tallies.gains) = (s3.g.tallies.rows, s3.g.tallies.gains) := by
+    settleKept s4.g.tallies = settleKept s3.g.tallies := by
   have keepRows : ∀ (s s' : MState M S) (g' : Ghost J P Sec W N) (sh : S), keep s g' sh = Result.ok s' →
-      (g'.tallies.rows, g'.tallies.gains) = (s.g.tallies.rows, s.g.tallies.gains) →
-        (s'.g.tallies.rows, s'.g.tallies.gains) = (s.g.tallies.rows, s.g.tallies.gains) := by
+      settleKept g'.tallies = settleKept s.g.tallies → settleKept s'.g.tallies = settleKept s.g.tallies := by
     intro s s' g' sh hk e
     rw [(keep_spec hk).1, e]
   have wages : ∀ b b', (modelBook I BI AI C).record_wages b m lv sp = Result.ok b' →
-      (b'.g.tallies.rows, b'.g.tallies.gains) = (b.g.tallies.rows, b.g.tallies.gains) := by
+      settleKept b'.g.tallies = settleKept b.g.tallies := by
     intro b b' h
     simp only [modelBook] at h
     obtain ⟨w, -, h⟩ := bind_returned h
@@ -98,7 +103,7 @@ theorem settle_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
         exact keepRows _ _ _ _ h (by rw [ht])
       | Err f => simp at h
   have income : ∀ b b', (modelBook I BI AI C).record_income b lv sp = Result.ok b' →
-      (b'.g.tallies.rows, b'.g.tallies.gains) = (b.g.tallies.rows, b.g.tallies.gains) := by
+      settleKept b'.g.tallies = settleKept b.g.tallies := by
     intro b b' h
     simp only [modelBook] at h
     obtain ⟨w, -, h⟩ := bind_returned h
@@ -111,12 +116,12 @@ theorem settle_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
         exact keepRows _ _ _ _ h (by rw [ht])
       | Err f => simp at h
   have pay : ∀ b b' (q : core.result.Result Paid E), (modelBook I BI AI C).pay b m sp = Result.ok (q, b') →
-      (b'.g.tallies.rows, b'.g.tallies.gains) = (b.g.tallies.rows, b.g.tallies.gains) := by
+      settleKept b'.g.tallies = settleKept b.g.tallies := by
     intro b b' q h
     simp only [modelBook] at h
     obtain ⟨⟨rd, g1⟩, hd, h⟩ := bind_returned h
     obtain ⟨s1, hk, h⟩ := bind_returned h
-    have e1 : (s1.g.tallies.rows, s1.g.tallies.gains) = (b.g.tallies.rows, b.g.tallies.gains) := by
+    have e1 : settleKept s1.g.tallies = settleKept b.g.tallies := by
       refine keepRows _ _ _ _ hk ?_
       unfold Ghost.postDues at hd
       obtain ⟨out, -, hh⟩ := bind_returned hd
@@ -140,12 +145,12 @@ theorem settle_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
       cases r' with
       | Ok p =>
         rw [← (Prod.mk.inj (Result.ok_injective rest)).2]
-        exact (congrArg (fun t => (t.rows, t.gains)) e2).trans e1
+        exact (congrArg settleKept e2).trans e1
       | Err f =>
         rw [← (Prod.mk.inj (Result.ok_injective rest)).2]
-        exact (congrArg (fun t => (t.rows, t.gains)) e2).trans e1
+        exact (congrArg settleKept e2).trans e1
   have grow : ∀ b b', (modelBook I BI AI C).grow b sp mk = Result.ok b' →
-      (b'.g.tallies.rows, b'.g.tallies.gains) = (b.g.tallies.rows, b.g.tallies.gains) := by
+      settleKept b'.g.tallies = settleKept b.g.tallies := by
     intro b b' h
     simp only [modelBook] at h
     obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h
@@ -158,7 +163,10 @@ theorem settle_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
       rw [hrun] at hv
       have := Result.ok_injective hv
       subst this
-      rw [post.1.2.2.1, post.1.2.1]
+      obtain ⟨-, hg, hr, hb, -⟩ := post.1
+      obtain ⟨hb1, hb2⟩ := Prod.mk.inj hb
+      show (_, _, _, _) = _
+      rw [hr, hg, hb1, hb2]
     | Err f => simp at h
   unfold monthly.scheduled.settlement.settle at hs
   obtain ⟨b1, w1, hs⟩ := bind_returned hs
@@ -178,9 +186,13 @@ theorem settle_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (A
     rw [← (Prod.mk.inj (Result.ok_injective ended)).2]
     exact (grow _ _ w4).trans e3
 
-/-- A death changes only the gain tallies, and keeps the sale rows. -/
+/-- What a death keeps of the tallies: the sale rows, the carried losses and the Canadian tax owing. -/
+abbrev deathKept (t : books.ledger.Tallies) := (t.rows, t.banks, t.canada_owing)
+
+/-- A death changes only the gain tallies, and keeps the sale rows, the carried losses and the Canadian
+tax owing. -/
 theorem deathPhase_rows {BI : books.ledger.Bequest L} {s s' : MState M S} {a : DeathArgs}
-    (h : deathPhase BI s a = Result.ok s') : s'.g.tallies.rows = s.g.tallies.rows := by
+    (h : deathPhase BI s a = Result.ok s') : deathKept s'.g.tallies = deathKept s.g.tallies := by
   unfold deathPhase at h
   obtain ⟨out, -, hrun⟩ := bind_returned h
   obtain ⟨who', gains', lots'⟩ := out
@@ -190,17 +202,18 @@ theorem deathPhase_rows {BI : books.ledger.Bequest L} {s s' : MState M S} {a : D
 
 theorem deathsPhase_rows {BI : books.ledger.Bequest L} :
     ∀ {s s' : MState M S} {ds : List DeathArgs}, deathsPhase BI s ds = Result.ok s' →
-      s'.g.tallies.rows = s.g.tallies.rows
+      deathKept s'.g.tallies = deathKept s.g.tallies
   | s, s', [], h => by cases Result.ok_injective h; rfl
   | s, s', a :: rest, h => by
     simp only [deathsPhase] at h
     obtain ⟨s1, h1, h⟩ := bind_returned h
     exact (deathsPhase_rows h).trans (deathPhase_rows h1)
 
-/-- **The month's deaths keep the sale rows.** -/
+/-- **The month's deaths keep the sale rows, the carried losses and the Canadian tax owing.** -/
 theorem pass_at_death_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) {s s' : MState M S} {m : Usize} {lv : Level}
-    (h : (modelBook I BI AI C).pass_at_death s m lv = Result.ok s') : s'.g.tallies.rows = s.g.tallies.rows := by
+    (h : (modelBook I BI AI C).pass_at_death s m lv = Result.ok s') :
+    deathKept s'.g.tallies = deathKept s.g.tallies := by
   simp only [modelBook] at h
   obtain ⟨d, -, h⟩ := bind_returned h
   rcases d with _ | ⟨a, rest⟩

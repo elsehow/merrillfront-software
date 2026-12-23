@@ -310,7 +310,7 @@ omit [FinEnum J] [FinEnum P] in
 theorem deathPhase_none_tallies {M : Spec J P Sec W N L} {BI : books.ledger.Bequest L} {s s' : MState M S}
     {a : DeathArgs} (hn : a.death = none) (h : deathPhase BI s a = Result.ok s') :
     s'.g.tallies.gains = s.g.tallies.gains ∧ s'.g.tallies.rows = s.g.tallies.rows := by
-  refine ⟨?_, TieRows.deathPhase_rows h⟩
+  refine ⟨?_, congrArg Prod.fst (TieRows.deathPhase_rows h)⟩
   unfold deathPhase at h
   rw [hn] at h
   obtain ⟨out, hout, hpost⟩ := spec_ok_val (Closes.ledger_pass_spec BI s.g.who s.g.tallies.gains s.lots
@@ -370,7 +370,9 @@ theorem died_gains (Rl : Reading J P Sec N) (pool : Fin 2 → ℕ)
     e.date (Rl.person dead)
   rw [hd] at hd'
   obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj hd')
-  rw [TieRows.deathPhase_rows hs5]
+  have hr5 := TieRows.deathPhase_rows hs5
+  simp only [TieRows.deathKept, Prod.mk.injEq] at hr5
+  rw [hr5.1]
   exact GainsCorr.death dead g0.val g1.val c hcell (din.fits q0 q1 g0 g1 l1 l2 hq h0 h1)
     (Tie.deemed_residual Rl pool din rep nodeem counts countries hq h0 h1 hd) (Household.dieWith_sold _ _ _ _ _ _ hd)
     fun p => by obtain ⟨added, h, -⟩ := each Rl.canada p; exact ⟨added, h⟩

@@ -273,13 +273,13 @@ theorem gain_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
     (hj : Execute.ListedJournal I U spec) {Level Spending Market Paid Receipt E : Type}
     (C : Conv spec Unit Level Spending Market Paid Receipt E Unit) (cash roth level day : U64) (now : Month)
     (after : 5 ≤ TieDues.calendar now) (year : now.taxYear.year = 2027) (n : ℕ) :
-    Tied I reading pool zeroAssessor C person zeroReadings StepExamples.plans identical zeroAssess n now
+    Tied I reading pool zeroAssessor C person zeroReadings StepExamples.plans identical zeroAssess zeroCarry n now
       (stateG cash roth level day) (houseG cash.val roth.val) :=
-  opening_tied I reading pool zeroAssessor C person zeroReadings StepExamples.plans identical zeroAssess hj
+  opening_tied I reading pool zeroAssessor C person zeroReadings StepExamples.plans identical zeroAssess zeroCarry hj
     (stateG cash roth level day) (houseG cash.val roth.val) (lotsAt day) units [gainLot] title [] now
     (gain_cash _ _ _ _ _) (gain_lots _ _ _ _) zeroPos (gain_tax _ _ now after year)
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
-      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by omega)) zero_local n
+      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by omega)) (fun _ _ => rfl) zero_local n
 
 end Merrillfront.Simulator.Ledger.TieExamples
