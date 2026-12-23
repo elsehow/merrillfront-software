@@ -99,14 +99,16 @@ def preparationPoolAt (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.
 /-- The US and Canadian gain still unmatched by linked sales, in the
 respective units of the annual preparation input. -/
 def preparedResidualGains (linked : alloc.vec.Vec Sale) (member : taxes.returns.Person)
-    (annualUS annualCA : I128) : ℤ × ℤ :=
+    (annualUS annualCA : I128) : ℤ × ℤ × ℤ :=
   ((member.us_short_gain.val : ℤ) - member.us_short_loss.val + annualUS.val -
-      (linked.val.map (·.us.val)).sum, annualCA.val - (linked.val.map (·.canada.val)).sum)
+      (linked.val.map (·.us.val)).sum, annualCA.val - (linked.val.map (·.canada.val)).sum,
+    annualUS.val - (linked.val.map (·.long.val)).sum)
 
 /-- A residual has no payment evidence. Its amounts are the difference
-between the annual totals and the linked dispositions. -/
-def projectedResidual (gains : ℤ × ℤ) : Option StockSales.Disposition :=
-  if gains = (0, 0) then none else some ⟨gains.1, gains.2, none, true, 267500⟩
+between the annual totals and the linked dispositions; its long-term part
+is the annual long-term gain less the linked dispositions'. -/
+def projectedResidual (gains : ℤ × ℤ × ℤ) : Option StockSales.Disposition :=
+  if (gains.1, gains.2.1) = (0, 0) then none else some ⟨gains.1, gains.2.1, gains.2.2, none, true, 267500⟩
 
 def preparedNativeResidual (us ca annualLong linkedLong : I128) : Result (Option Sale) :=
   if us != 0#i128 then do
@@ -121,7 +123,7 @@ def preparedNativeResidual (us ca annualLong linkedLong : I128) : Result (Option
 
 theorem prepared_residual_read (us ca annualLong linkedLong : I128) (residual : Option Sale)
     (read : preparedNativeResidual us ca annualLong linkedLong = .ok residual) :
-    residual.map disposition = projectedResidual (us.val, ca.val) := by
+    residual.map disposition = projectedResidual (us.val, ca.val, annualLong.val - linkedLong.val) := by
   by_cases usZero : us = 0#i128
   · by_cases caZero : ca = 0#i128
     · subst us ca
@@ -130,18 +132,22 @@ theorem prepared_residual_read (us ca annualLong linkedLong : I128) (residual : 
       rfl
     · have valueNe : ca.val ≠ 0 := fun h => caZero (IScalar.eq_of_val_eq h)
       simp [preparedNativeResidual, usZero, caZero] at read
-      obtain ⟨long, _, read⟩ := bind_success read
+      obtain ⟨long, longRead, read⟩ := bind_success read
+      have longEq := IScalar.sub_equiv annualLong linkedLong
+      rw [longRead] at longEq
       obtain ⟨s, projected, finish⟩ := bind_success read
       have hs := result_value (residual_disposition_spec 0#i128 ca long) projected
       rw [← Result.ok_injective finish]
-      simp [projectedResidual, hs, Prod.mk.injEq, usZero, valueNe]
+      simp [projectedResidual, hs, Prod.mk.injEq, usZero, valueNe, longEq.2.1]
   · have valueNe : us.val ≠ 0 := fun h => usZero (IScalar.eq_of_val_eq h)
     simp [preparedNativeResidual, usZero] at read
-    obtain ⟨long, _, read⟩ := bind_success read
+    obtain ⟨long, longRead, read⟩ := bind_success read
+    have longEq := IScalar.sub_equiv annualLong linkedLong
+    rw [longRead] at longEq
     obtain ⟨s, projected, finish⟩ := bind_success read
     have hs := result_value (residual_disposition_spec us ca long) projected
     rw [← Result.ok_injective finish]
-    simp [projectedResidual, hs, Prod.mk.injEq, valueNe]
+    simp [projectedResidual, hs, Prod.mk.injEq, valueNe, longEq.2.1]
 
 /-- The classifier's sale list, including any synthetic residual. -/
 def preparedDispositions (linked : alloc.vec.Vec Sale) (residual : Option StockSales.Disposition) :
@@ -162,7 +168,7 @@ def preparedSummaryWithCarry (member : taxes.returns.Person) (c : StockSales.Cla
   let carry := member.carried.us_losses.short.val + member.carried.us_losses.long.val
   let abroad := member.facts.status.resident_in_canada
   ⟨c.canadianGain, c.treatyGain, c.domesticGain, c.foreignLoss + (if abroad then carry else 0),
-    c.domesticLoss + (if abroad then 0 else carry), c.estimated⟩
+    c.domesticLoss + (if abroad then 0 else carry), c.estimated, c.canadianLong, c.treatyLong, c.domesticLong⟩
 
 def preparedMemberSummary (member : taxes.returns.Person) (linked : alloc.vec.Vec Sale)
     (annualUS annualCA : I128) (pool : U128) : SaleSummary :=
@@ -299,7 +305,7 @@ theorem prepare_body_appends_summary
   obtain ⟨linked, selectSales, run⟩ := bind_success run
   have linkedEq := prepared_linked_read sales empty p linked selectSales
   obtain ⟨⟨givenUS, givenCA, givenLong⟩, totals, run⟩ := bind_success run
-  have ⟨totalUS, totalCA, _⟩ := result_value (linked_gain_totals_spec linked
+  have ⟨totalUS, totalCA, totalLong⟩ := result_value (linked_gain_totals_spec linked
     (by simpa only [linkedEq] using linkedUsFits) (by simpa only [linkedEq] using linkedCaFits)
     (by simpa only [linkedEq] using linkedLongFits)) totals
   obtain ⟨shortGain, castGain, run⟩ := bind_success run
@@ -323,9 +329,11 @@ theorem prepare_body_appends_summary
   rw [caAt, Option.some.injEq] at annualCaEq
   subst ca
   obtain ⟨remainingCA, remainingCaRead, run⟩ := bind_success run
-  have residualEq : (remainingUS.val, remainingCA.val) = preparedResidualGains linked member annualUS annualCA := by
+  have residualEq : (remainingUS.val, remainingCA.val, annualUS.val - givenLong.val) =
+      preparedResidualGains linked member annualUS annualCA := by
     simp [preparedResidualGains, sale_signed_sub_of_ok remainingUsRead, sale_signed_add_of_ok usTotalRead,
-      sale_signed_sub_of_ok shortRead, shortGainEq, shortLossEq, totalUS, sale_signed_sub_of_ok remainingCaRead, totalCA]
+      sale_signed_sub_of_ok shortRead, shortGainEq, shortLossEq, totalUS, sale_signed_sub_of_ok remainingCaRead, totalCA,
+      totalLong]
   obtain ⟨residual, residualRead, run⟩ := bind_success run
   have residualMatches := (prepared_residual_read remainingUS remainingCA annualUS givenLong residual residualRead).trans
     (congrArg projectedResidual residualEq)

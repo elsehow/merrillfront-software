@@ -54,12 +54,13 @@ theorem returns_perCategory_perSource {α β : Type} (f : α → β) (x : taxes.
   cases k <;> cases s <;> rfl
 
 /-- The limit on a category's income from a source (`Stages.usReturn`'s
-`limit`, word for word). -/
-def limitOf (regular taxable : ℕ) (f : US.Filing) (t : US.Totals) (c : US.Category) (s : Source) : ℕ :=
-  if s = .us then 0 else share regular (US.bears f t taxable c s) taxable
+`limit`, `US.basketLimit`): its share of the regular tax in the regular credit's limit, `income` of
+`whole`. -/
+def limitOf (regular whole : ℕ) (income : US.Category → Source → ℕ) (c : US.Category) (s : Source) : ℕ :=
+  if s = .us then 0 else share regular (income c s) whole
 
-theorem limitOf_le (regular taxable : ℕ) (f : US.Filing) (t : US.Totals) (c : US.Category) (s : Source) :
-    limitOf regular taxable f t c s ≤ regular := by
+theorem limitOf_le (regular whole : ℕ) (income : US.Category → Source → ℕ) (c : US.Category) (s : Source) :
+    limitOf regular whole income c s ≤ regular := by
   unfold limitOf; split
   · exact Nat.zero_le _
   · exact share_le _ _ _
@@ -81,11 +82,10 @@ theorem paidOf_le {n : ℕ} (canadaPaid : US.Category → Source → ℕ) (le : 
 
 /-- **The limit on a category's income from a source is the specification's.** -/
 @[step]
-theorem limit_on_spec (regular taxable : U128) (f : taxes.us.Filing) (t : taxes.us.Totals) (c : taxes.us.Category)
-    (s : taxes.Source) (small : usTotalsWithin big (totals t)) (hr : regular.val ≤ 16 * big)
-    (ht : taxable.val ≤ 16 * big) :
-    taxes.returns.limit_on regular taxable f t c s ⦃ r =>
-      r.val = limitOf regular.val taxable.val (filing f) (totals t) (category c) (source s) ⦄ := by
+theorem limit_on_spec (regular : U128) (lim : taxes.us.Limit) (c : taxes.us.Category) (s : taxes.Source)
+    (hr : regular.val ≤ 16 * big) (hlim : ∀ k s, baskets lim.income k s ≤ 16 * big) :
+    taxes.returns.limit_on regular lim c s ⦃ r =>
+      r.val = limitOf regular.val lim.whole.val (baskets lim.income) (category c) (source s) ⦄ := by
   unfold taxes.returns.limit_on
   step as ⟨b, b_eq⟩
   split
@@ -95,8 +95,8 @@ theorem limit_on_spec (regular taxable : U128) (f : taxes.us.Filing) (t : taxes.
   · rename_i hb
     have hs : source s ≠ .us := us_decide_false b_eq hb
     step as ⟨i, i_eq⟩
-    have : regular.val * min i.val taxable.val ≤ U128.max :=
-      us_fits (m := 16) (n := 16) hr (le_trans (Nat.min_le_right _ _) ht) (by decide)
+    have : regular.val * min i.val lim.whole.val ≤ U128.max :=
+      us_fits (m := 16) (n := 16) hr (le_trans (Nat.min_le_left _ _) (by rw [i_eq]; exact hlim _ _)) (by decide)
     step as ⟨r, r_eq⟩
     simp [limitOf, hs, r_eq, i_eq]
 
@@ -189,7 +189,7 @@ specification's**: `coupleYear` on what each carried in, the return's limit,
 their incomes and what each paid. -/
 @[step]
 theorem two_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (a b : Usize)
-    (each : alloc.vec.Vec taxes.us.Totals) (regular taxable : U128) (f : taxes.us.Filing) (t : taxes.us.Totals)
+    (each : alloc.vec.Vec taxes.us.Totals) (regular : U128) (lim : taxes.us.Limit)
     (c : taxes.us.Category) (s : taxes.Source) (jb : Bool)
     (ha : a.val < x.people.length) (hb : b.val < x.people.length) (hea : a.val < each.length)
     (heb : b.val < each.length) (hya : a.val < y.canada_paid.length) (hyb : b.val < y.canada_paid.length)
@@ -201,12 +201,12 @@ theorem two_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (a b : Usiz
     (ib : ∀ k s, baskets each.val[b.val].foreign k s ≤ 16 * big)
     (pa : ∀ k s, baskets y.canada_paid.val[a.val] k s ≤ 16 * big)
     (pb : ∀ k s, baskets y.canada_paid.val[b.val] k s ≤ 16 * big)
-    (small : usTotalsWithin big (totals t)) (hr : regular.val ≤ 16 * big) (ht : taxable.val ≤ 16 * big) :
-    taxes.returns.two x y a b each regular taxable f t c s jb ⦃ r =>
+    (hr : regular.val ≤ 16 * big) (hlim : ∀ k s, baskets lim.income k s ≤ 16 * big) :
+    taxes.returns.two x y a b each regular lim c s jb ⦃ r =>
       ((carried r.1.1, carried r.2.1), (moved r.1.2, moved r.2.2)) =
         coupleYear (perCategory (perSource carried) x.people.val[a.val].carried.foreign (category c) (source s))
           (perCategory (perSource carried) x.people.val[b.val].carried.foreign (category c) (source s))
-          (limitOf regular.val taxable.val (filing f) (totals t) (category c) (source s))
+          (limitOf regular.val lim.whole.val (baskets lim.income) (category c) (source s))
           (baskets each.val[a.val].foreign (category c) (source s))
           (baskets each.val[b.val].foreign (category c) (source s))
           (paidOf (baskets y.canada_paid.val[a.val]) (category c) (source s))
@@ -220,7 +220,7 @@ theorem two_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (a b : Usiz
   step with alloc.vec.Vec.index_usize_spec _ _ hb as ⟨q, q_eq⟩
   step as ⟨qs, qs_eq⟩
   step with returns_at_spec qs s as ⟨c2, c2_eq⟩
-  step with limit_on_spec regular taxable f t c s small hr ht as ⟨l, l_eq⟩
+  step with limit_on_spec regular lim c s hr hlim as ⟨l, l_eq⟩
   step with alloc.vec.Vec.index_usize_spec _ _ hea as ⟨ea, ea_eq⟩
   step as ⟨i1, i1_eq⟩
   step with alloc.vec.Vec.index_usize_spec _ _ heb as ⟨eb, eb_eq⟩
@@ -239,7 +239,7 @@ theorem two_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (a b : Usiz
   have tc2 : c2.left.length = 10 := by rw [c2_eq, qs_eq, q_eq]; exact tb _ _
   have sc1 : (carried c1).left.sum ≤ big := by rw [hc1]; exact sa _ _
   have sc2 : (carried c2).left.sum ≤ big := by rw [hc2]; exact sb _ _
-  have hl : l.val ≤ 16 * big := by rw [l_eq]; exact le_trans (limitOf_le _ _ _ _ _ _) hr
+  have hl : l.val ≤ 16 * big := by rw [l_eq]; exact le_trans (limitOf_le _ _ _ _ _) hr
   have hi1 : i1.val ≤ 16 * big := by rw [i1_eq, ea_eq]; exact ia _ _
   have hi2 : i2.val ≤ 16 * big := by rw [i2_eq, eb_eq]; exact ib _ _
   step with carried_two_spec c1 c2 l i1 i2 i3 i4 jb tc1 tc2 sc1 sc2 hl hi1 hi2 as ⟨r, h, h5, h6⟩
@@ -298,7 +298,7 @@ income (`income`, their totals' `foreign`) and Canada's tax on it
 each carried list is ten years long. -/
 @[step]
 theorem carried_on_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (members : alloc.vec.Vec Usize)
-    (each : alloc.vec.Vec taxes.us.Totals) (regular taxable : U128) (f : taxes.us.Filing) (t : taxes.us.Totals)
+    (each : alloc.vec.Vec taxes.us.Totals) (regular : U128) (lim : taxes.us.Limit)
     {n : ℕ} (carriedIn : Fin n → Carry ℕ) (income canadaPaid : Fin n → US.Category → Source → ℕ)
     (hn : n ≤ x.people.length) (he : n ≤ each.length) (hy : n ≤ y.canada_paid.length)
     (hm : ∀ m ∈ members.val, m.val < n)
@@ -310,11 +310,11 @@ theorem carried_on_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (mem
     (hincome : ∀ p : Fin n, baskets (each.val[p.val]'(Nat.lt_of_lt_of_le p.isLt he)).foreign = income p)
     (hpaid : ∀ p : Fin n, baskets (y.canada_paid.val[p.val]'(Nat.lt_of_lt_of_le p.isLt hy)) = canadaPaid p)
     (hsum : ∀ p k s, ((carriedIn p).foreign k s).left.sum ≤ big) (hinc : ∀ p k s, income p k s ≤ 16 * big)
-    (hcp : ∀ p k s, canadaPaid p k s ≤ 16 * big) (small : usTotalsWithin big (totals t))
-    (hr : regular.val ≤ 16 * big) (ht : taxable.val ≤ 16 * big) :
-    taxes.returns.carried_on x y members each regular taxable f t ⦃ r =>
+    (hcp : ∀ p k s, canadaPaid p k s ≤ 16 * big) (hr : regular.val ≤ 16 * big)
+    (hlim : ∀ k s, baskets lim.income k s ≤ 16 * big) :
+    taxes.returns.carried_on x y members each regular lim ⦃ r =>
       carriedList n r = Returns.carriedOn carriedIn (members.val.filterMap (person n)) x.joint_before
-        (limitOf regular.val taxable.val (filing f) (totals t)) income (fun m => paidOf (canadaPaid m)) ∧
+        (limitOf regular.val lim.whole.val (baskets lim.income)) income (fun m => paidOf (canadaPaid m)) ∧
       ∀ m ∈ r.val, m.1.val < n ∧ ∀ k s, (perSource id (perCategory id m.2 k) s).1.left.length = 10 ⦄ := by
   have := us_big_eq
   unfold taxes.returns.carried_on
@@ -344,22 +344,22 @@ theorem carried_on_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (mem
     have t4 : q.carried.foreign.general.us.left.length = 10 := tq .general .us
     have t5 : q.carried.foreign.general.canada.left.length = 10 := tq .general .canada
     have t6 : q.carried.foreign.general.resourced.left.length = 10 := tq .general .resourced
-    step with limit_on_spec regular taxable f t _ _ small hr ht as ⟨l1, l1_eq⟩
+    step with limit_on_spec regular lim _ _ hr hlim as ⟨l1, l1_eq⟩
     step with paid_on_spec z _ _ zs as ⟨m1, m1_eq⟩
     step with carried_one_spec _ _ _ t1 as ⟨p1, h1a, h1b, h1c⟩
-    step with limit_on_spec regular taxable f t _ _ small hr ht as ⟨l2, l2_eq⟩
+    step with limit_on_spec regular lim _ _ hr hlim as ⟨l2, l2_eq⟩
     step with paid_on_spec z _ _ zs as ⟨m2, m2_eq⟩
     step with carried_one_spec _ _ _ t2 as ⟨p2, h2a, h2b, h2c⟩
-    step with limit_on_spec regular taxable f t _ _ small hr ht as ⟨l3, l3_eq⟩
+    step with limit_on_spec regular lim _ _ hr hlim as ⟨l3, l3_eq⟩
     step with paid_on_spec z _ _ zs as ⟨m3, m3_eq⟩
     step with carried_one_spec _ _ _ t3 as ⟨p3, h3a, h3b, h3c⟩
-    step with limit_on_spec regular taxable f t _ _ small hr ht as ⟨l4, l4_eq⟩
+    step with limit_on_spec regular lim _ _ hr hlim as ⟨l4, l4_eq⟩
     step with paid_on_spec z _ _ zs as ⟨m4, m4_eq⟩
     step with carried_one_spec _ _ _ t4 as ⟨p4, h4a, h4b, h4c⟩
-    step with limit_on_spec regular taxable f t _ _ small hr ht as ⟨l5, l5_eq⟩
+    step with limit_on_spec regular lim _ _ hr hlim as ⟨l5, l5_eq⟩
     step with paid_on_spec z _ _ zs as ⟨m5, m5_eq⟩
     step with carried_one_spec _ _ _ t5 as ⟨p5, h5a, h5b, h5c⟩
-    step with limit_on_spec regular taxable f t _ _ small hr ht as ⟨l6, l6_eq⟩
+    step with limit_on_spec regular lim _ _ hr hlim as ⟨l6, l6_eq⟩
     step with paid_on_spec z _ _ zs as ⟨m6, m6_eq⟩
     step with carried_one_spec _ _ _ t6 as ⟨p6, h6a, h6b, h6c⟩
     step as ⟨v, v_eq⟩
@@ -425,18 +425,18 @@ theorem carried_on_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (mem
         have := hpaid ⟨a'.val, an⟩; simp only at this; rw [this]; exact hcp _
       have pb : ∀ k s, baskets y.canada_paid.val[b'.val] k s ≤ 16 * big := by
         have := hpaid ⟨b'.val, bn⟩; simp only at this; rw [this]; exact hcp _
-      step with two_spec x y a' b' each regular taxable f t _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
-        small hr ht as ⟨pua, pub, hpu, hpu1, hpu2⟩
-      step with two_spec x y a' b' each regular taxable f t _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
-        small hr ht as ⟨pca, pcb, hpc, hpc1, hpc2⟩
-      step with two_spec x y a' b' each regular taxable f t _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
-        small hr ht as ⟨pra, prb, hpr, hpr1, hpr2⟩
-      step with two_spec x y a' b' each regular taxable f t _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
-        small hr ht as ⟨gua, gub, hgu, hgu1, hgu2⟩
-      step with two_spec x y a' b' each regular taxable f t _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
-        small hr ht as ⟨gca, gcb, hgc, hgc1, hgc2⟩
-      step with two_spec x y a' b' each regular taxable f t _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
-        small hr ht as ⟨gra, grb, hgr, hgr1, hgr2⟩
+      step with two_spec x y a' b' each regular lim _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
+        hr hlim as ⟨pua, pub, hpu, hpu1, hpu2⟩
+      step with two_spec x y a' b' each regular lim _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
+        hr hlim as ⟨pca, pcb, hpc, hpc1, hpc2⟩
+      step with two_spec x y a' b' each regular lim _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
+        hr hlim as ⟨pra, prb, hpr, hpr1, hpr2⟩
+      step with two_spec x y a' b' each regular lim _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
+        hr hlim as ⟨gua, gub, hgu, hgu1, hgu2⟩
+      step with two_spec x y a' b' each regular lim _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
+        hr hlim as ⟨gca, gcb, hgc, hgc1, hgc2⟩
+      step with two_spec x y a' b' each regular lim _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
+        hr hlim as ⟨gra, grb, hgr, hgr1, hgr2⟩
       step with alloc.vec.Vec.push_spec as ⟨out, out_eq⟩
       · simp; scalar_tac
       have room : out.val.length < Usize.max := by rw [out_eq]; simp; scalar_tac

@@ -848,9 +848,7 @@ def assembleAt (us : TaxTreatment year Person Wrapper Status US.Rates) (ca : Tax
     (contributedTo g.wrapper (paid p) .ira) (carried p).sponsorWages (carried p).usLosses (givenOf (paid p) true)
   let usReturns := groups.map fun grp =>
     let t := US.totals us.rates.limits (grp.1.map received)
-    let regular := US.regularTax us.rates grp.2 t
-    let taxable := US.taxableIncome us.rates grp.2 t
-    let limit := fun c s => if s = .us then 0 else share regular (US.bears grp.2 t taxable c s) taxable
+    let limit := US.basketLimit us.rates grp.2 t
     let paidOn := fun m c s => if s = .us then 0 else canadaPaid m c s + if s = .canada then canadaPaid m c .us else 0
     let moved := carriedOn carried grp.1 (g.joint ⟨year.year - 1⟩) limit (fun m c s => ((received m).totals us.rates.limits).foreign c s)
       paidOn

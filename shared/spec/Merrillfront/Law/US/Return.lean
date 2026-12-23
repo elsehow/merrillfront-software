@@ -87,8 +87,8 @@ What is proved, for every year's amounts, filing and income:
    credit, plus the minimum tax, the NIIT and the additional tax; and **no
    credit exceeds the tax it is taken against** (`credit_le_regular`,
    `amtCredit_le_tentative`), so none makes the tax negative.
-3. **No credit reaches the NIIT, the additional tax or the regular tax on
-   US-source income** (`owed_ge`).
+3. **No credit reaches the NIIT, the additional tax or the regular tax beyond
+   the separate limitations' limits** (`owed_ge`).
 4. **More income never lowers the tax before credits** (`beforeCredits_mono`,
    `beforeCredits_more`): adding any income of any kind, wages, interest,
    dividends, gains, a distribution or benefits, to any member raises or
@@ -191,6 +191,8 @@ structure Totals where
   aged : ℕ
   /-- Gross income other than benefits, by category and source. -/
   foreign : Category → Source → ℕ
+  /-- The part of it §1(h) taxes, by category and source: qualified dividends and long-term gains. -/
+  preferredIn : Category → Source → ℕ
   /-- Cash given to charities (§170(p)). -/
   cash : ℕ
   /-- Net ordinary currency losses (§988), separate from capital losses. -/
@@ -198,13 +200,13 @@ structure Totals where
 
 namespace Totals
 
-def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, 0, 0, fun _ _ => 0, 0, 0⟩
+def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, 0, 0, fun _ _ => 0, fun _ _ => 0, 0, 0⟩
 
 def add (t u : Totals) : Totals :=
   ⟨t.wages + u.wages, t.ordinary + u.ordinary, t.qualified + u.qualified, t.capital.add u.capital,
     t.benefits + u.benefits, t.exempt + u.exempt, t.contributions + u.contributions, t.investment + u.investment,
-    t.early + u.early, t.aged + u.aged, fun c s => t.foreign c s + u.foreign c s, t.cash + u.cash,
-    t.currencyLoss + u.currencyLoss⟩
+    t.early + u.early, t.aged + u.aged, fun c s => t.foreign c s + u.foreign c s,
+    fun c s => t.preferredIn c s + u.preferredIn c s, t.cash + u.cash, t.currencyLoss + u.currencyLoss⟩
 
 /-- **Adjusted net capital gain** (§1(h)(3)): qualified dividends and net
 capital gain. -/
@@ -260,6 +262,7 @@ def totals (l : Limits) (m : Received) : Totals where
   foreign c s := foreignIn m.income c s - (if c = .general then m.excludedFrom l s else 0) +
     (sumOf m.distributions fun d => if d.category = c ∧ d.source = s then d.taxable else 0) + m.currencyIn c s +
     (if c = .passive ∧ s = m.gainAt then m.shortGain else 0)
+  preferredIn c s := if c = .passive then m.qualified s + m.income.sum (fun k s' => k == .gains && s' == s) else 0
   cash := m.cash
   currencyLoss := m.currencyLoss
 
@@ -510,7 +513,9 @@ dividends): the highest §1 rate on taxable income less the gain is at most the 
 under §1(h); the net capital gain and qualified dividends from sources outside the US are less than
 $20,000; and, if the return is subject to the minimum tax, the rate on its taxable excess less the gain
 is at most 26 percent. Subject to the minimum tax is **our reading**: the tentative minimum tax above
-the regular tax, both before their credits. -/
+the regular tax, both before their credits, as §55(a) imposes the tax only to the extent of that excess.
+§55 is not among the supplied texts; its text, or the Form 1116 instructions' reading of the condition,
+would confirm it. -/
 def electsOut : Prop :=
   rateAt (y.ordinary filing).bands (y.ordinary filing).top (regularBase y filing t - 1) ≤
       highestGainRate.millionths ∧
@@ -553,6 +558,13 @@ def regularCredit : ℕ :=
 /-- **The credit never exceeds the regular tax.** -/
 theorem regularCredit_le : regularCredit y filing t pref paid ≤ regularTax y filing t := Nat.min_le_left _ _
 
+/-- **The limit on a separate limitation** (§904(a), (b)(2), (d)): its share of the regular tax in the
+regular credit's limit, what its foreign taxes are credited up to and a carried tax is absorbed against
+(§904(c)); none on income arising in the US. -/
+def basketLimit (c : Category) (s : Source) : ℕ :=
+  if s = .us then 0 else
+    share (regularTax y filing t) (limitIncome y filing t t.preferredIn c s) (limitWhole y filing t t.preferredIn)
+
 end
 
 /-! ## The tax -/
@@ -579,7 +591,7 @@ minimum tax's own credit is not stated; here it does not. -/
 def owedOn (y : Rates) (filing : Filing) (t : Totals)
     (paid : Category → Source → ℕ) (treaty : ℕ := 0) : Owed :=
   let regular := regularTax y filing t
-  let foreign := creditOn regular (taxableIncome y filing t) (bears filing t (taxableIncome y filing t)) paid
+  let foreign := regularCredit y filing t t.preferredIn paid
   let credit := foreign + min treaty (regular - foreign)
   let amtCredit := creditOn (tentativeTax y filing t) (amti y filing t) (bears filing t (amti y filing t)) paid
   { regular, credit, minimum := (tentativeTax y filing t - amtCredit) - (regular - credit),
@@ -625,8 +637,7 @@ theorem regularCredit_of_not_adjusts (y : Rates) (filing : Filing) (t : Totals)
 theorem creditOn_le_regular (y : Rates) (filing : Filing) (t : Totals)
     (paid : Category → Source → ℕ) (treaty : ℕ) :
     (owedOn y filing t paid treaty).credit ≤ (owedOn y filing t paid treaty).regular := by
-  have := (creditOn_le (regularTax y filing t) (taxableIncome y filing t) _ paid
-    (bears_fits filing t (taxableIncome y filing t))).2
+  have := regularCredit_le y filing t t.preferredIn paid
   simp only [owedOn]
   omega
 
@@ -649,28 +660,52 @@ theorem total_eq (y : Rates) (filing : Filing) (members : List Received)
     (paid : Category → Source → ℕ) :
     (owed y filing members paid).total
       = max (regularTax y filing (totals y.limits members) -
-            creditOn (regularTax y filing (totals y.limits members)) (taxableIncome y filing (totals y.limits members))
-              (bears filing (totals y.limits members) (taxableIncome y filing (totals y.limits members))) paid)
+            regularCredit y filing (totals y.limits members) (totals y.limits members).preferredIn paid)
           (tentativeTax y filing (totals y.limits members) -
             creditOn (tentativeTax y filing (totals y.limits members)) (amti y filing (totals y.limits members))
               (bears filing (totals y.limits members) (amti y filing (totals y.limits members))) paid)
         + niitOn filing (totals y.limits members) + additional (totals y.limits members) := by
+  have := regularCredit_le y filing (totals y.limits members) (totals y.limits members).preferredIn paid
   simp only [owed, owedOn, Owed.total]
   omega
 
-/-- **No credit reaches the NIIT, the additional tax, or the regular tax on
-US-source income**: the tax is at least the share of the regular tax that the
-taxable income arising in the US bears, plus the NIIT and the additional
-tax. -/
+/-- The credit on the baskets is at most their shares of the tax. -/
+theorem creditOn_le_shares (tax whole : ℕ) (foreign paid : Category → Source → ℕ) :
+    creditOn tax whole foreign paid ≤ (baskets.map fun b => share tax (foreign b.1 b.2) whole).sum := by
+  have := Nat.min_le_right (paid .passive .canada + paid .passive .us) (share tax (foreign .passive .canada) whole)
+  have := Nat.min_le_right (paid .passive .resourced) (share tax (foreign .passive .resourced) whole)
+  have := Nat.min_le_right (paid .general .canada + paid .general .us) (share tax (foreign .general .canada) whole)
+  have := Nat.min_le_right (paid .general .resourced) (share tax (foreign .general .resourced) whole)
+  simp only [creditOn, baskets, Merrillfront.credit, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
+  simp
+  omega
+
+/-- **No credit reaches the NIIT, the additional tax, or the regular tax beyond the separate
+limitations' limits**: the tax is at least the regular tax less the four baskets' limits, plus the NIIT
+and the additional tax. With the rate differential adjustment the limits can together pass the share of
+the regular tax the foreign income bears, so that the credit reaches some of the tax on income arising
+in the US: the limit's whole counts the gain at its rate's share of the top rate, while a basket of
+ordinary income keeps its share of taxable income. -/
 theorem owed_ge (y : Rates) (filing : Filing) (members : List Received)
     (paid : Category → Source → ℕ) :
-    share (owed y filing members paid).regular (home (bears filing (totals y.limits members)
-        (taxableIncome y filing (totals y.limits members)))) (taxableIncome y filing (totals y.limits members))
+    (owed y filing members paid).regular -
+        (baskets.map fun b => basketLimit y filing (totals y.limits members) b.1 b.2).sum
       + (owed y filing members paid).niit + (owed y filing members paid).additional
       ≤ (owed y filing members paid).total := by
-  have := (creditOn_le (regularTax y filing (totals y.limits members))
-    (taxableIncome y filing (totals y.limits members)) _ paid
-    (bears_fits filing (totals y.limits members) (taxableIncome y filing (totals y.limits members)))).2
+  have := creditOn_le_shares (regularTax y filing (totals y.limits members))
+    (limitWhole y filing (totals y.limits members) (totals y.limits members).preferredIn)
+    (limitIncome y filing (totals y.limits members) (totals y.limits members).preferredIn) paid
+  have := regularCredit_le y filing (totals y.limits members) (totals y.limits members).preferredIn paid
+  have hl : (baskets.map fun b => basketLimit y filing (totals y.limits members) b.1 b.2).sum =
+      (baskets.map fun b => share (regularTax y filing (totals y.limits members))
+        (limitIncome y filing (totals y.limits members) (totals y.limits members).preferredIn b.1 b.2)
+        (limitWhole y filing (totals y.limits members) (totals y.limits members).preferredIn)).sum := by
+    simp [basketLimit, baskets]
+  have hc : regularCredit y filing (totals y.limits members) (totals y.limits members).preferredIn paid ≤
+      creditOn (regularTax y filing (totals y.limits members))
+        (limitWhole y filing (totals y.limits members) (totals y.limits members).preferredIn)
+        (limitIncome y filing (totals y.limits members) (totals y.limits members).preferredIn) paid :=
+    Nat.min_le_right _ _
   simp only [owed, owedOn, Owed.total] at *
   omega
 

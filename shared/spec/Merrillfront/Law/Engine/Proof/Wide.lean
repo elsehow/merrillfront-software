@@ -51,33 +51,62 @@ theorem creditOn_le_tax (tax whole : ℕ) (foreign paid : taxes.us.PerCategory (
 /-- **The credit on the four baskets is the specification's**, for foreign tax
 paid up to `wide` in each basket. -/
 theorem credit_on_wide_spec (tax whole : U128) (foreign paid : taxes.us.PerCategory (taxes.PerSource U128))
-    (taxSmall : tax.val ≤ 16 * big) (wholeSmall : whole.val ≤ 16 * big) (paidSmall : usBasketsWithin wide paid) :
+    (taxSmall : tax.val ≤ 16 * big) (fitsIn : ∀ c s, tax.val * min (baskets foreign c s) whole.val ≤ U128.max)
+    (paidSmall : usBasketsWithin wide paid) :
     taxes.us.credit_on tax whole foreign paid ⦃ r => r.val = US.creditOn tax.val whole.val (baskets foreign) (baskets paid) ⦄ := by
   have := us_big_eq
   have := wide_eq
   obtain ⟨⟨p1, p2, p3⟩, ⟨g1, g2, g3⟩⟩ := paidSmall
-  have fits : ∀ part : U128, tax.val * min part.val whole.val ≤ U128.max := fun part =>
-    us_fits (m := 16) (n := 16) taxSmall (le_trans (Nat.min_le_right _ _) wholeSmall) (by decide)
+  have fits : ∀ x ∈ [foreign.passive.canada, foreign.passive.resourced, foreign.general.canada,
+      foreign.general.resourced], tax.val * min x.val whole.val ≤ U128.max := by
+    intro x hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl | rfl | rfl
+    · exact fitsIn .passive .canada
+    · exact fitsIn .passive .resourced
+    · exact fitsIn .general .canada
+    · exact fitsIn .general .resourced
   unfold taxes.us.credit_on
   step as ⟨a, a_eq⟩
-  have := fits foreign.passive.canada
+  have := fits foreign.passive.canada (by simp)
   step as ⟨c1, c1_eq⟩
   have := credit_le_tax tax.val whole.val foreign.passive.canada.val a.val
-  have := fits foreign.passive.resourced
+  have := fits foreign.passive.resourced (by simp)
   step as ⟨c2, c2_eq⟩
   have := credit_le_tax tax.val whole.val foreign.passive.resourced.val paid.passive.resourced.val
   step as ⟨s1, s1_eq⟩
   step as ⟨b, b_eq⟩
-  have := fits foreign.general.canada
+  have := fits foreign.general.canada (by simp)
   step as ⟨c3, c3_eq⟩
   have := credit_le_tax tax.val whole.val foreign.general.canada.val b.val
   step as ⟨s2, s2_eq⟩
-  have := fits foreign.general.resourced
+  have := fits foreign.general.resourced (by simp)
   step as ⟨c4, c4_eq⟩
   have := credit_le_tax tax.val whole.val foreign.general.resourced.val paid.general.resourced.val
   step as ⟨r, r_eq⟩
   rw [us_creditOn_eq, ← a_eq, ← b_eq]
   omega
+
+/-- **The Rust regular credit is the specification's** (`us_regular_credit_of`), for foreign tax paid up to
+`wide` in each basket. -/
+theorem us_regular_credit_wide_of (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : US.Rates)
+    (regular : U128) (l : taxes.us.Limit) (paid : taxes.us.PerCategory (taxes.PerSource U128))
+    (regular_eq : regular.val = US.regularTax y' (filing f) (totals t))
+    (lw : l.whole.val = US.limitWhole y' (filing f) (totals t) (totals t).preferredIn)
+    (li : baskets l.income = US.limitIncome y' (filing f) (totals t) (totals t).preferredIn)
+    (small : usTotalsWithin big (totals t)) (paidSmall : usBasketsWithin wide paid) :
+    taxes.us.regular_credit regular l paid ⦃ r =>
+      r.val = US.regularCredit y' (filing f) (totals t) (totals t).preferredIn (baskets paid) ⦄ := by
+  have := us_taxableIncome_le y' (filing f) (totals t)
+  have := us_agi_le (filing f) small
+  have := us_regularTax_le y' (filing f) (totals t)
+  have fits : ∀ c s, regular.val * min (baskets l.income c s) l.whole.val ≤ U128.max := fun c s => by
+    have := us_limitIncome_le y' (filing f) (totals t) (totals t).preferredIn c s
+    exact us_fits (m := 4) (n := 4) (by omega) (le_trans (Nat.min_le_left _ _) (by rw [li]; omega)) (by decide)
+  unfold taxes.us.regular_credit
+  step with credit_on_wide_spec regular l.whole l.income paid (by omega) fits paidSmall as ⟨c, c_eq⟩
+  step as ⟨r, r_eq⟩
+  rw [r_eq, c_eq, US.regularCredit, regular_eq, lw, li]
 
 /-- **The Rust return's tax is the specification's** (`us_owed_spec`), for
 foreign tax paid up to `wide` in each basket. -/
@@ -97,19 +126,19 @@ theorem us_owed_on_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : t
   have hte := us_taxableExcess_le y' (filing f) (totals t)
   unfold taxes.us.owed
   step with regular_tax_spec y f t y' hy ok fs small as ⟨regular, regular_eq⟩
-  step with taxable_income_spec y f t y' hy fs small as ⟨taxable, taxable_eq⟩
-  step with bears_all_spec f t taxable small (by rw [taxable_eq]; omega) as ⟨pc, pc_eq⟩
-  step with credit_on_wide_spec regular taxable pc paid (by rw [regular_eq]; omega) (by rw [taxable_eq]; omega)
-    paidSmall as ⟨foreign, foreign_eq⟩
-  have := creditOn_le_tax regular.val taxable.val pc paid
+  step with limit_spec y f t y' hy ok fs small as ⟨l, lw, li⟩
+  step with us_regular_credit_wide_of f t y' regular l paid regular_eq lw li small paidSmall as ⟨foreign, foreign_eq⟩
+  have := US.regularCredit_le y' (filing f) (totals t) (totals t).preferredIn (baskets paid)
   have : regular.val ≤ 4 * big := by rw [regular_eq]; omega
   step as ⟨i, i_eq⟩
   step as ⟨i1, i1_eq⟩
-  step as ⟨credit, credit_eq⟩ by scalar_tac
+  step as ⟨credit, credit_eq⟩
   step with tentative_tax_spec y f t y' hy ok fs small as ⟨tentative, tentative_eq⟩
   step with amti_spec y f t y' hy ok fs small as ⟨a, a_eq⟩
   step with bears_all_spec f t a small (by rw [a_eq]; omega) as ⟨pc1, pc1_eq⟩
-  step with credit_on_wide_spec tentative a pc1 paid (by rw [tentative_eq]; omega) (by rw [a_eq]; omega) paidSmall
+  step with credit_on_wide_spec tentative a pc1 paid (by rw [tentative_eq]; omega)
+    (fun _ _ => us_fits (m := 16) (n := 16) (by rw [tentative_eq]; omega)
+      (le_trans (Nat.min_le_right _ _) (by rw [a_eq]; omega)) (by decide)) paidSmall
     as ⟨amt, amt_eq⟩
   step as ⟨i2, i2_eq⟩
   step as ⟨i3, i3_eq⟩
@@ -118,9 +147,8 @@ theorem us_owed_on_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : t
   step with us_additional_spec t small as ⟨i6, i6_eq⟩
   simp only [owed, US.owedOn, US.Owed.mk.injEq]
   refine ⟨regular_eq, ?_, ?_, i5_eq, i6_eq⟩
-  · rw [credit_eq, i1_eq, i_eq, foreign_eq, pc_eq, regular_eq, taxable_eq]
-  · rw [i4_eq, i2_eq, i3_eq, amt_eq, pc1_eq, tentative_eq, a_eq, credit_eq, i1_eq, i_eq, foreign_eq, pc_eq,
-      regular_eq, taxable_eq]
+  · rw [credit_eq, i1_eq, i_eq, foreign_eq, regular_eq]
+  · rw [i4_eq, i2_eq, i3_eq, amt_eq, pc1_eq, tentative_eq, a_eq, credit_eq, i1_eq, i_eq, foreign_eq, regular_eq]
 
 theorem us_owed_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals)
     (paid : taxes.us.PerCategory (taxes.PerSource U128)) (treaty : U128) (y' : US.Rates)
@@ -164,7 +192,7 @@ theorem paid_on_wide_spec (x : taxes.us.PerCategory (taxes.PerSource U128)) (c :
 /-! ## The members' carried tax -/
 
 theorem two_wide_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (a b : Usize)
-    (each : alloc.vec.Vec taxes.us.Totals) (regular taxable : U128) (f : taxes.us.Filing) (t : taxes.us.Totals)
+    (each : alloc.vec.Vec taxes.us.Totals) (regular : U128) (lim : taxes.us.Limit)
     (c : taxes.us.Category) (s : taxes.Source) (jb : Bool)
     (ha : a.val < x.people.length) (hb : b.val < x.people.length) (hea : a.val < each.length)
     (heb : b.val < each.length) (hya : a.val < y.canada_paid.length) (hyb : b.val < y.canada_paid.length)
@@ -176,12 +204,12 @@ theorem two_wide_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (a b :
     (ib : ∀ k s, baskets each.val[b.val].foreign k s ≤ 16 * big)
     (pa : ∀ k s, baskets y.canada_paid.val[a.val] k s ≤ wide)
     (pb : ∀ k s, baskets y.canada_paid.val[b.val] k s ≤ wide)
-    (small : usTotalsWithin big (totals t)) (hr : regular.val ≤ 16 * big) (ht : taxable.val ≤ 16 * big) :
-    taxes.returns.two x y a b each regular taxable f t c s jb ⦃ r =>
+    (hr : regular.val ≤ 16 * big) (hlim : ∀ k s, baskets lim.income k s ≤ 16 * big) :
+    taxes.returns.two x y a b each regular lim c s jb ⦃ r =>
       ((carried r.1.1, carried r.2.1), (moved r.1.2, moved r.2.2)) =
         coupleYear (perCategory (perSource carried) x.people.val[a.val].carried.foreign (category c) (source s))
           (perCategory (perSource carried) x.people.val[b.val].carried.foreign (category c) (source s))
-          (limitOf regular.val taxable.val (filing f) (totals t) (category c) (source s))
+          (limitOf regular.val lim.whole.val (baskets lim.income) (category c) (source s))
           (baskets each.val[a.val].foreign (category c) (source s))
           (baskets each.val[b.val].foreign (category c) (source s))
           (paidOf (baskets y.canada_paid.val[a.val]) (category c) (source s))
@@ -195,7 +223,7 @@ theorem two_wide_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (a b :
   step with alloc.vec.Vec.index_usize_spec _ _ hb as ⟨q, q_eq⟩
   step as ⟨qs, qs_eq⟩
   step with returns_at_spec qs s as ⟨c2, c2_eq⟩
-  step with limit_on_spec regular taxable f t c s small hr ht as ⟨l, l_eq⟩
+  step with limit_on_spec regular lim c s hr hlim as ⟨l, l_eq⟩
   step with alloc.vec.Vec.index_usize_spec _ _ hea as ⟨ea, ea_eq⟩
   step as ⟨i1, i1_eq⟩
   step with alloc.vec.Vec.index_usize_spec _ _ heb as ⟨eb, eb_eq⟩
@@ -214,7 +242,7 @@ theorem two_wide_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (a b :
   have tc2 : c2.left.length = 10 := by rw [c2_eq, qs_eq, q_eq]; exact tb _ _
   have sc1 : (carried c1).left.sum ≤ big := by rw [hc1]; exact sa _ _
   have sc2 : (carried c2).left.sum ≤ big := by rw [hc2]; exact sb _ _
-  have hl : l.val ≤ 16 * big := by rw [l_eq]; exact le_trans (limitOf_le _ _ _ _ _ _) hr
+  have hl : l.val ≤ 16 * big := by rw [l_eq]; exact le_trans (limitOf_le _ _ _ _ _) hr
   have hi1 : i1.val ≤ 16 * big := by rw [i1_eq, ea_eq]; exact ia _ _
   have hi2 : i2.val ≤ 16 * big := by rw [i2_eq, eb_eq]; exact ib _ _
   step with carried_two_spec c1 c2 l i1 i2 i3 i4 jb tc1 tc2 sc1 sc2 hl hi1 hi2 as ⟨r, h, h5, h6⟩
@@ -225,7 +253,7 @@ theorem two_wide_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (a b :
 specification's** (`carried_on_spec`), for Canada's tax on each member's
 basket up to `wide`. -/
 theorem carried_on_wide_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (members : alloc.vec.Vec Usize)
-    (each : alloc.vec.Vec taxes.us.Totals) (regular taxable : U128) (f : taxes.us.Filing) (t : taxes.us.Totals)
+    (each : alloc.vec.Vec taxes.us.Totals) (regular : U128) (lim : taxes.us.Limit)
     {n : ℕ} (carriedIn : Fin n → Carry ℕ) (income canadaPaid : Fin n → US.Category → Source → ℕ)
     (hn : n ≤ x.people.length) (he : n ≤ each.length) (hy : n ≤ y.canada_paid.length)
     (hm : ∀ m ∈ members.val, m.val < n)
@@ -237,11 +265,11 @@ theorem carried_on_wide_spec (x : taxes.returns.Input) (y : taxes.returns.Year1)
     (hincome : ∀ p : Fin n, baskets (each.val[p.val]'(Nat.lt_of_lt_of_le p.isLt he)).foreign = income p)
     (hpaid : ∀ p : Fin n, baskets (y.canada_paid.val[p.val]'(Nat.lt_of_lt_of_le p.isLt hy)) = canadaPaid p)
     (hsum : ∀ p k s, ((carriedIn p).foreign k s).left.sum ≤ big) (hinc : ∀ p k s, income p k s ≤ 16 * big)
-    (hcp : ∀ p k s, canadaPaid p k s ≤ wide) (small : usTotalsWithin big (totals t))
-    (hr : regular.val ≤ 16 * big) (ht : taxable.val ≤ 16 * big) :
-    taxes.returns.carried_on x y members each regular taxable f t ⦃ r =>
+    (hcp : ∀ p k s, canadaPaid p k s ≤ wide) (hr : regular.val ≤ 16 * big)
+    (hlim : ∀ k s, baskets lim.income k s ≤ 16 * big) :
+    taxes.returns.carried_on x y members each regular lim ⦃ r =>
       carriedList n r = Returns.carriedOn carriedIn (members.val.filterMap (person n)) x.joint_before
-        (limitOf regular.val taxable.val (filing f) (totals t)) income (fun m => paidOf (canadaPaid m)) ∧
+        (limitOf regular.val lim.whole.val (baskets lim.income)) income (fun m => paidOf (canadaPaid m)) ∧
       ∀ m ∈ r.val, m.1.val < n ∧ ∀ k s, (perSource id (perCategory id m.2 k) s).1.left.length = 10 ⦄ := by
   have := us_big_eq
   unfold taxes.returns.carried_on
@@ -271,22 +299,22 @@ theorem carried_on_wide_spec (x : taxes.returns.Input) (y : taxes.returns.Year1)
     have t4 : q.carried.foreign.general.us.left.length = 10 := tq .general .us
     have t5 : q.carried.foreign.general.canada.left.length = 10 := tq .general .canada
     have t6 : q.carried.foreign.general.resourced.left.length = 10 := tq .general .resourced
-    step with limit_on_spec regular taxable f t _ _ small hr ht as ⟨l1, l1_eq⟩
+    step with limit_on_spec regular lim _ _ hr hlim as ⟨l1, l1_eq⟩
     step with paid_on_wide_spec z _ _ zs as ⟨m1, m1_eq⟩
     step with carried_one_spec _ _ _ t1 as ⟨p1, h1a, h1b, h1c⟩
-    step with limit_on_spec regular taxable f t _ _ small hr ht as ⟨l2, l2_eq⟩
+    step with limit_on_spec regular lim _ _ hr hlim as ⟨l2, l2_eq⟩
     step with paid_on_wide_spec z _ _ zs as ⟨m2, m2_eq⟩
     step with carried_one_spec _ _ _ t2 as ⟨p2, h2a, h2b, h2c⟩
-    step with limit_on_spec regular taxable f t _ _ small hr ht as ⟨l3, l3_eq⟩
+    step with limit_on_spec regular lim _ _ hr hlim as ⟨l3, l3_eq⟩
     step with paid_on_wide_spec z _ _ zs as ⟨m3, m3_eq⟩
     step with carried_one_spec _ _ _ t3 as ⟨p3, h3a, h3b, h3c⟩
-    step with limit_on_spec regular taxable f t _ _ small hr ht as ⟨l4, l4_eq⟩
+    step with limit_on_spec regular lim _ _ hr hlim as ⟨l4, l4_eq⟩
     step with paid_on_wide_spec z _ _ zs as ⟨m4, m4_eq⟩
     step with carried_one_spec _ _ _ t4 as ⟨p4, h4a, h4b, h4c⟩
-    step with limit_on_spec regular taxable f t _ _ small hr ht as ⟨l5, l5_eq⟩
+    step with limit_on_spec regular lim _ _ hr hlim as ⟨l5, l5_eq⟩
     step with paid_on_wide_spec z _ _ zs as ⟨m5, m5_eq⟩
     step with carried_one_spec _ _ _ t5 as ⟨p5, h5a, h5b, h5c⟩
-    step with limit_on_spec regular taxable f t _ _ small hr ht as ⟨l6, l6_eq⟩
+    step with limit_on_spec regular lim _ _ hr hlim as ⟨l6, l6_eq⟩
     step with paid_on_wide_spec z _ _ zs as ⟨m6, m6_eq⟩
     step with carried_one_spec _ _ _ t6 as ⟨p6, h6a, h6b, h6c⟩
     step as ⟨v, v_eq⟩
@@ -352,18 +380,18 @@ theorem carried_on_wide_spec (x : taxes.returns.Input) (y : taxes.returns.Year1)
         have := hpaid ⟨a'.val, an⟩; simp only at this; rw [this]; exact hcp _
       have pb : ∀ k s, baskets y.canada_paid.val[b'.val] k s ≤ wide := by
         have := hpaid ⟨b'.val, bn⟩; simp only at this; rw [this]; exact hcp _
-      step with two_wide_spec x y a' b' each regular taxable f t _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
-        small hr ht as ⟨pua, pub, hpu, hpu1, hpu2⟩
-      step with two_wide_spec x y a' b' each regular taxable f t _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
-        small hr ht as ⟨pca, pcb, hpc, hpc1, hpc2⟩
-      step with two_wide_spec x y a' b' each regular taxable f t _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
-        small hr ht as ⟨pra, prb, hpr, hpr1, hpr2⟩
-      step with two_wide_spec x y a' b' each regular taxable f t _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
-        small hr ht as ⟨gua, gub, hgu, hgu1, hgu2⟩
-      step with two_wide_spec x y a' b' each regular taxable f t _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
-        small hr ht as ⟨gca, gcb, hgc, hgc1, hgc2⟩
-      step with two_wide_spec x y a' b' each regular taxable f t _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
-        small hr ht as ⟨gra, grb, hgr, hgr1, hgr2⟩
+      step with two_wide_spec x y a' b' each regular lim _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
+        hr hlim as ⟨pua, pub, hpu, hpu1, hpu2⟩
+      step with two_wide_spec x y a' b' each regular lim _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
+        hr hlim as ⟨pca, pcb, hpc, hpc1, hpc2⟩
+      step with two_wide_spec x y a' b' each regular lim _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
+        hr hlim as ⟨pra, prb, hpr, hpr1, hpr2⟩
+      step with two_wide_spec x y a' b' each regular lim _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
+        hr hlim as ⟨gua, gub, hgu, hgu1, hgu2⟩
+      step with two_wide_spec x y a' b' each regular lim _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
+        hr hlim as ⟨gca, gcb, hgc, hgc1, hgc2⟩
+      step with two_wide_spec x y a' b' each regular lim _ _ _ ha hb hea heb hya hyb ta tb sa sb ia ib pa pb
+        hr hlim as ⟨gra, grb, hgr, hgr1, hgr2⟩
       step with alloc.vec.Vec.push_spec as ⟨out, out_eq⟩
       · simp; scalar_tac
       have room : out.val.length < Usize.max := by rw [out_eq]; simp; scalar_tac

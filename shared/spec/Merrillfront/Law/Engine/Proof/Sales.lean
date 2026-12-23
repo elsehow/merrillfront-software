@@ -76,16 +76,28 @@ structure SaleSummary where
   foreignLoss : ℕ
   domesticLoss : ℕ
   estimated : ℕ
+  /-- The long-term part of each source's gains (§1222). -/
+  canadianLong : ℕ
+  treatyLong : ℕ
+  domesticLong : ℕ
+
+/-- The long-term part of the gains a summary sources in each place. -/
+def SaleSummary.longAt (r : SaleSummary) : Source → ℕ
+  | .us => r.domesticLong
+  | .canada => r.canadianLong
+  | .resourced => r.treatyLong
 
 /-- Read the gain and loss categories emitted by the annual preparation,
 including carried losses and the count of estimated source decisions. -/
 def saleSummary (r : taxes.returns.sales.Sources) : SaleSummary :=
   ⟨r.canadian_gain.val, r.treaty_gain.val, r.domestic_gain.val,
-    r.foreign_loss.val, r.domestic_loss.val, r.estimated.val⟩
+    r.foreign_loss.val, r.domestic_loss.val, r.estimated.val,
+    r.canadian_long.val, r.treaty_long.val, r.domestic_long.val⟩
 
 def disposition (s : taxes.returns.sales.Sale) : StockSales.Disposition where
   us := s.us.val
   canada := s.canada.val
+  long := s.long.val
   paidUS := s.paid_us.map (·.val)
   taxableAbroad := s.loss_rule.taxable_abroad
   highestRate := s.loss_rule.highest_rate_ppm.val
@@ -98,12 +110,15 @@ def classified (row : taxes.returns.sales.Sources) (weight : U128) : StockSales.
   domesticLoss := row.domestic_loss.val
   canadianWeight := weight.val
   estimated := row.estimated.val
+  canadianLong := row.canadian_long.val
+  treatyLong := row.treaty_long.val
+  domesticLong := row.domestic_long.val
 
 /-- A residual disposition carries no reported payment and uses the
 ordinary British Columbia projection's assumed loss rule. -/
 theorem residual_disposition_spec (us ca long : I128) :
     taxes.returns.sales.Sale.projection us ca long ⦃ r =>
-      disposition r = ⟨us.val, ca.val, none, true, 267500⟩ ⦄ := by
+      disposition r = ⟨us.val, ca.val, long.val, none, true, 267500⟩ ⦄ := by
   simp [taxes.returns.sales.Sale.projection, disposition]
 
 /-- Remove the original annual aggregate from the passive basket that
@@ -171,6 +186,7 @@ theorem classify_sale_spec (sale : taxes.returns.sales.Sale) (abroad : Bool)
     (pool positive : U128)
     (row : taxes.returns.sales.Sources) (weight : U128)
     (amounts : (classified row weight).usTotal + sale.us.val.natAbs ≤ U128.max)
+    (longs : (classified row weight).LongsFit)
     (estimate : row.estimated.val + (if abroad && sale.paid_us.isNone then 1 else 0) ≤ Usize.max)
     (weightFits : weight.val + sale.canada.val.toNat ≤ U128.max)
     (poolSmall : pool.val ≤ big) (positiveSmall : positive.val ≤ big)
@@ -180,6 +196,8 @@ theorem classify_sale_spec (sale : taxes.returns.sales.Sale) (abroad : Bool)
         (StockSales.classify abroad pool.val positive.val (disposition sale)) ⦄ := by
   unfold taxes.returns.sales.classify_sale
   simp only [classified, StockSales.Classification.usTotal] at amounts
+  obtain ⟨l1, l2, l3⟩ := longs
+  simp only [classified] at l1 l2 l3
   step as ⟨w, hw⟩
   split
   · have nonpos : sale.us.val ≤ 0 := by scalar_tac
@@ -202,6 +220,9 @@ theorem classify_sale_spec (sale : taxes.returns.sales.Sale) (abroad : Bool)
   · have pos : 0 < sale.us.val := by scalar_tac
     step with to_nat_spec sale.us as ⟨gain, hg⟩
     have gainAbs : gain.val = sale.us.val.natAbs := by omega
+    step with to_nat_spec sale.long as ⟨i, hi⟩
+    step as ⟨long, hlong⟩
+    have longLe : long.val ≤ gain.val := by rw [hlong]; exact Nat.min_le_left _ _
     refine WP.spec_bind (count_estimate abroad sale.paid_us row estimate) ?_
     rintro adjusted ⟨n, rfl, hn⟩
     step with allocation_source abroad gain pool w positive sale.paid_us poolSmall positiveSmall
@@ -214,17 +235,23 @@ theorem classify_sale_spec (sale : taxes.returns.sales.Sale) (abroad : Bool)
     cases src
     · have small : row.domestic_gain.val + gain.val ≤ U128.max := by omega
       step as ⟨c, hc⟩
+      have smallLong : row.domestic_long.val + long.val ≤ U128.max := by omega
+      step as ⟨d, hd⟩
       simp [classified, StockSales.Classification.add, StockSales.classify, disposition, not_le.mpr pos,
-        sourceEq, source, optionIsNone, hc, hg, hn]
+        sourceEq, source, optionIsNone, hc, hd, hlong, hi, hg, hn]
     · have small : row.canadian_gain.val + gain.val ≤ U128.max := by omega
       step as ⟨c, hc⟩
+      have smallLong : row.canadian_long.val + long.val ≤ U128.max := by omega
+      step as ⟨d, hd⟩
       step as ⟨w', hw'⟩
       simp [classified, StockSales.Classification.add, StockSales.classify, disposition, not_le.mpr pos,
-        sourceEq, source, optionIsNone, hc, hg, hw', hw, hn]
+        sourceEq, source, optionIsNone, hc, hd, hlong, hi, hg, hw', hw, hn]
     · have small : row.treaty_gain.val + gain.val ≤ U128.max := by omega
       step as ⟨c, hc⟩
+      have smallLong : row.treaty_long.val + long.val ≤ U128.max := by omega
+      step as ⟨d, hd⟩
       simp [classified, StockSales.Classification.add, StockSales.classify, disposition, not_le.mpr pos,
-        sourceEq, source, optionIsNone, hc, hg, hn]
+        sourceEq, source, optionIsNone, hc, hd, hlong, hi, hg, hn]
 
 private theorem sum_prefix {α : Type} (xs : List α) (f : α → ℕ) (i : ℕ) :
     ((xs.take i).map f).sum ≤ (xs.map f).sum := by
@@ -329,7 +356,7 @@ private theorem classify_loop_spec (sales : alloc.vec.Vec taxes.returns.sales.Sa
     (poolSmall : pool.val ≤ big) (positiveSmall : positive.val ≤ big)
     (observed : ∀ s ∈ sales.val, ∀ a ∈ s.paid_us, a.val ≤ big) :
     taxes.returns.sales.classify_loop1 sales abroad pool positive
-      ⟨0#u128, 0#u128, 0#u128, 0#u128, 0#u128, 0#usize⟩ 0#u128 0#usize ⦃ r =>
+      ⟨0#u128, 0#u128, 0#u128, 0#u128, 0#u128, 0#usize, 0#u128, 0#u128, 0#u128⟩ 0#u128 0#usize ⦃ r =>
       classified r.1 r.2 = StockSales.classifyAll abroad pool.val positive.val (sales.val.map disposition) ⦄ := by
   let classify := StockSales.classifyAll abroad pool.val positive.val
   unfold taxes.returns.sales.classify_loop1
@@ -364,7 +391,9 @@ private theorem classify_loop_spec (sales : alloc.vec.Vec taxes.returns.sales.Sa
         have size : sales.length ≤ Usize.max := by have := sales.property; scalar_tac
         change (classified row weight).estimated + _ ≤ _
         split <;> omega
-      step with classify_sale_spec s abroad pool positive row weight amounts estimateBound weightBound
+      have longs : (classified row weight).LongsFit := by
+        rw [previous]; exact StockSales.classifyAll_longsFit _ _ _ _ _ (by simp [StockSales.Classification.LongsFit])
+      step with classify_sale_spec s abroad pool positive row weight amounts longs estimateBound weightBound
         poolSmall positiveSmall known as ⟨next, w, hnext⟩
       step as ⟨j, hj⟩
       refine ⟨by omega, ?_, by omega⟩
@@ -428,7 +457,9 @@ theorem classify_sales_spec (sales : alloc.vec.Vec taxes.returns.sales.Sale)
       simp only [Option.toList_some, List.length_append, List.length_singleton] at count
       split <;> omega
     have observedExtra := observed sale (by simp)
-    step with classify_sale_spec sale abroad pool total row weight amounts estimates weightBound
+    have longs : (classified row weight).LongsFit := by
+      rw [hrow]; exact StockSales.classifyAll_longsFit _ _ _ _ _ (by simp [StockSales.Classification.LongsFit])
+    step with classify_sale_spec sale abroad pool total row weight amounts longs estimates weightBound
       poolSmall small observedExtra as ⟨r, w, hr⟩
     simp [hr, hrow, ht, hpos, StockSales.classifyAll]
 
@@ -455,7 +486,7 @@ theorem reduce_balance_spec (cell left total : U128) (part : cell.val ≤ total.
   simp [StockSales.reduceBalance, htotal, hleft, hcell, ht, ha]
 
 def saleAt (rows : alloc.vec.Vec taxes.returns.sales.Sources) (p : Usize) : taxes.returns.sales.Sources :=
-  rows.val[p.val]?.getD ⟨0#u128, 0#u128, 0#u128, 0#u128, 0#u128, 0#usize⟩
+  rows.val[p.val]?.getD ⟨0#u128, 0#u128, 0#u128, 0#u128, 0#u128, 0#usize, 0#u128, 0#u128, 0#u128⟩
 
 def salesGains (row : taxes.returns.sales.Sources) : ℕ :=
   row.canadian_gain.val + row.treaty_gain.val + row.domestic_gain.val

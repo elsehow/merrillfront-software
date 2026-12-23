@@ -305,7 +305,7 @@ theorem prepare_body_paid_step
   have selectedEq := prepared_linked_read sales (alloc.vec.Vec.new _) p linked selectSales
   subst linked
   obtain ⟨⟨givenUS, givenCA, givenLong⟩, totals, run⟩ := SalesShape.bind_success run
-  have ⟨totalUS, totalCA, _⟩ := from_success
+  have ⟨totalUS, totalCA, totalLong⟩ := from_success
     (linked_gain_totals_spec _ row.linkedUsFits row.linkedCaFits row.linkedLongFits) totals
   obtain ⟨shortGain, castGain, run⟩ := SalesShape.bind_success run
   obtain ⟨shortLoss, castLoss, run⟩ := SalesShape.bind_success run
@@ -327,10 +327,11 @@ theorem prepare_body_paid_step
   rw [same.caGain, row.caAt, Option.some.injEq] at caEq
   subst annualCA
   obtain ⟨remainingCA, remainingCaRead, run⟩ := SalesShape.bind_success run
-  have residualEq : (remainingUS.val, remainingCA.val) =
+  have residualEq : (remainingUS.val, remainingCA.val, row.annualUS.val - givenLong.val) =
       preparedResidualGains (preparedLinkedAt sales (alloc.vec.Vec.new _) p) row.member row.annualUS row.annualCA := by
     simp [preparedResidualGains, sale_signed_sub_of_ok remainingUsRead, sale_signed_add_of_ok usTotalRead,
-      sale_signed_sub_of_ok shortRead, shortGainEq, shortLossEq, totalUS, sale_signed_sub_of_ok remainingCaRead, totalCA]
+      sale_signed_sub_of_ok shortRead, shortGainEq, shortLossEq, totalUS, sale_signed_sub_of_ok remainingCaRead, totalCA,
+      totalLong]
   obtain ⟨residual, residualRead, run⟩ := SalesShape.bind_success run
   have residualMatches := (prepared_residual_read remainingUS remainingCA row.annualUS givenLong residual residualRead).trans
     (congrArg projectedResidual residualEq)

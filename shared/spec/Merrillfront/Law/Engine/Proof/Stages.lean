@@ -112,9 +112,7 @@ def usReturnPrepared (receipts : Fin n → US.Received) (memberTotals : Fin n �
     (paid : Fin n → US.Category → Source → ℕ) (credit : Fin n → Kind → ℕ)
     (grp : List (Fin n) × US.Filing) : USReturn (Fin n) :=
   let t := (grp.1.map memberTotals).foldr US.Totals.add US.Totals.zero
-  let taxable := US.taxableIncome us.rates grp.2 t
-  let limit := fun c s => if s = .us then 0 else
-    share (US.regularTax us.rates grp.2 t) (US.bears grp.2 t taxable c s) taxable
+  let limit := US.basketLimit us.rates grp.2 t
   let paidOn := fun m c s => if s = .us then 0 else paid m c s + if s = .canada then paid m c .us else 0
   let moved := carriedOn carried grp.1 (g.joint ⟨year.year - 1⟩) limit
     (fun m => (memberTotals m).foreign) paidOn
@@ -128,9 +126,7 @@ def usReturn (grp : List (Fin n) × US.Filing) : USReturn (Fin n) :=
   let received := received g us ca view usGain caGain carried
   let canadaPaid := canadaPaid g us ca view usGain caGain carried
   let t := US.totals us.rates.limits (grp.1.map received)
-  let regular := US.regularTax us.rates grp.2 t
-  let taxable := US.taxableIncome us.rates grp.2 t
-  let limit := fun c s => if s = .us then 0 else share regular (US.bears grp.2 t taxable c s) taxable
+  let limit := US.basketLimit us.rates grp.2 t
   let paidOn := fun m c s => if s = .us then 0 else canadaPaid m c s + if s = .canada then canadaPaid m c .us else 0
   let moved := carriedOn carried grp.1 (g.joint ⟨year.year - 1⟩) limit
     (fun m c s => ((received m).totals us.rates.limits).foreign c s) paidOn

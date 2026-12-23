@@ -47,13 +47,16 @@ An observed payment is in US cents. -/
 structure Disposition where
   us : ℤ
   canada : ℤ
+  /-- The part of the US gain held long-term (§1222). -/
+  long : ℤ
   paidUS : Option ℕ
   taxableAbroad : Bool
   highestRate : ℕ
 
 /-- Gains and allowable-loss candidates before annual netting, with the
-positive Canadian gain supporting the ordinary passive basket and the
-number of gains whose source uses an estimated payment. -/
+positive Canadian gain supporting the ordinary passive basket, the
+number of gains whose source uses an estimated payment, and the long-term
+part of each source's gains (§1222). -/
 structure Classification where
   canadianGain : ℕ := 0
   treatyGain : ℕ := 0
@@ -62,6 +65,9 @@ structure Classification where
   domesticLoss : ℕ := 0
   canadianWeight : ℕ := 0
   estimated : ℕ := 0
+  canadianLong : ℕ := 0
+  treatyLong : ℕ := 0
+  domesticLong : ℕ := 0
 
 def Classification.add (a b : Classification) : Classification where
   canadianGain := a.canadianGain + b.canadianGain
@@ -71,6 +77,20 @@ def Classification.add (a b : Classification) : Classification where
   domesticLoss := a.domesticLoss + b.domesticLoss
   canadianWeight := a.canadianWeight + b.canadianWeight
   estimated := a.estimated + b.estimated
+  canadianLong := a.canadianLong + b.canadianLong
+  treatyLong := a.treatyLong + b.treatyLong
+  domesticLong := a.domesticLong + b.domesticLong
+
+/-- The long-term part of each source's gains is within them. -/
+def Classification.LongsFit (c : Classification) : Prop :=
+  c.canadianLong ≤ c.canadianGain ∧ c.treatyLong ≤ c.treatyGain ∧ c.domesticLong ≤ c.domesticGain
+
+theorem Classification.LongsFit.add {a b : Classification} (ha : a.LongsFit) (hb : b.LongsFit) :
+    (a.add b).LongsFit := by
+  obtain ⟨a1, a2, a3⟩ := ha
+  obtain ⟨b1, b2, b3⟩ := hb
+  simp only [LongsFit, Classification.add]
+  omega
 
 def Classification.usTotal (a : Classification) : ℕ :=
   a.canadianGain + a.treatyGain + a.domesticGain + a.foreignLoss + a.domesticLoss
@@ -81,7 +101,8 @@ theorem Classification.usTotal_add (a b : Classification) :
   omega
 
 /-- Decide a single disposition's source. Gains in the CAD book weight the
-estimated payment, which apportions the pool. -/
+estimated payment, which apportions the pool. A gain's long-term part, at
+most the gain, goes with it. -/
 def classify (abroad : Bool) (pool positive : ℕ)
     (sale : Disposition) : Classification :=
   let weight := sale.canada.toNat
@@ -93,12 +114,20 @@ def classify (abroad : Bool) (pool positive : ℕ)
       { domesticLoss := lost, canadianWeight := weight }
   else
     let gain := sale.us.toNat
+    let long := min gain sale.long.toNat
     let paid := sale.paidUS.getD (share pool weight positive)
     let estimated := if abroad && sale.paidUS.isNone then 1 else 0
     match gainSource abroad gain paid with
-    | .canada => { canadianGain := gain, canadianWeight := weight, estimated }
-    | .resourced => { treatyGain := gain, estimated }
-    | .us => { domesticGain := gain, estimated }
+    | .canada => { canadianGain := gain, canadianWeight := weight, estimated, canadianLong := long }
+    | .resourced => { treatyGain := gain, estimated, treatyLong := long }
+    | .us => { domesticGain := gain, estimated, domesticLong := long }
+
+theorem classify_longsFit (abroad : Bool) (pool positive : ℕ) (sale : Disposition) :
+    (classify abroad pool positive sale).LongsFit := by
+  simp only [classify]
+  split
+  · split <;> simp [Classification.LongsFit]
+  · split <;> simp [Classification.LongsFit]
 
 theorem classify_bounds (abroad : Bool) (pool positive : ℕ)
     (sale : Disposition) :
@@ -114,6 +143,13 @@ theorem classify_bounds (abroad : Bool) (pool positive : ℕ)
 def classifyAll (abroad : Bool) (pool positive : ℕ)
     (sales : List Disposition) (start : Classification := {}) : Classification :=
   sales.foldl (fun c sale => c.add (classify abroad pool positive sale)) start
+
+theorem classifyAll_longsFit (abroad : Bool) (pool positive : ℕ) :
+    ∀ (sales : List Disposition) (start : Classification), start.LongsFit →
+      (classifyAll abroad pool positive sales start).LongsFit
+  | [], _, h => h
+  | sale :: sales, _, h =>
+    classifyAll_longsFit abroad pool positive sales _ (h.add (classify_longsFit abroad pool positive sale))
 
 theorem classifyAll_bounds (abroad : Bool) (pool positive : ℕ)
     (sales : List Disposition) (start : Classification) :

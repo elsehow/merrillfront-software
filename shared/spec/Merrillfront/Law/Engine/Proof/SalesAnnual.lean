@@ -45,12 +45,20 @@ def salePreparedTreaty (view : Stages.Views x.people.length) (caGain : Fin x.peo
   if (ca.view (g.facts p)).taxes then
     Stages.At.treaty g us ca view (usGainS x g us) caGain (input x).carried p k else 0
 
-/-- Annual filing with the sale-adjusted payment, treaty and source rows. -/
+/-- **Each person's gross income §1(h) taxes on the sales path**, by category and source: their
+qualified dividends, and the long-term part of the gains their sales source in each place, all
+passive (`preferred_cells`). -/
+def salesPreferred {n : ℕ} (receipt : Fin n → US.Received) (sources : Fin n → SaleSummary) (p : Fin n)
+    (c : US.Category) (s : Source) : ℕ :=
+  if c = .passive then (receipt p).qualified s + (sources p).longAt s else 0
+
+/-- Annual filing with the sale-adjusted payment, treaty and source rows, and the preferential cells. -/
 def salesAnnualReturns (view : Stages.Views x.people.length) (caGain : Fin x.people.length → ℤ)
     (f : SalesFiling x.people.length) :=
   preparedAnnualReturnsFor (g := g) (ca := ca) view caGain us
     (salePreparedReceipt (g := g) (us := us) (ca := ca) view caGain) f.paid
-    (salePreparedTreaty (g := g) (us := us) (ca := ca) view caGain) (some f.weights)
+    (salePreparedTreaty (g := g) (us := us) (ca := ca) view caGain)
+    (some (f.weights, salesPreferred (salePreparedReceipt (g := g) (us := us) (ca := ca) view caGain) f.sources))
 
 /-- Canadian payment rows supplied by the per-person pass. -/
 structure SalesFiling.MemberReady (f : SalesFiling x.people.length)
@@ -83,11 +91,12 @@ private theorem salesFiling_rows (hv : InputValid x) (hs : (input x).Small) (hd 
     (ready : f.ready (us := us) ctx r) :
     USRows x r.2 (salePreparedReceipt (g := g) (us := us) (ca := ca) ctx.views ctx.caGain) f.paid
       (salePreparedTreaty (g := g) (us := us) (ca := ca) ctx.views ctx.caGain) ∧
-      WeightsRep x.people.length (some r.1.1) (some f.weights) := by
+      ∃ len : r.1.1.length = x.people.length, ∀ p : Fin x.people.length,
+        baskets (r.1.1.val[p.val]'(by change p.val < r.1.1.length; rw [len]; exact p.isLt)) = f.weights p := by
   have gainLen : r.2.gain_at.length = x.people.length := shape.gainAtLength.trans tables.gain_at_len
   have paidLen : r.2.canada_paid.length = x.people.length := shape.canadaPaidLength.trans tables.canada_paid_len
   have treatyLen : r.2.treaty.length = x.people.length := shape.treatyLength.trans tables.treaty_len
-  refine ⟨⟨?_, paidLen, ?_, ready.paidBound, treatyLen, ?_, ready.treatyBound⟩, ⟨?_, ?_⟩⟩
+  refine ⟨⟨?_, paidLen, ?_, ready.paidBound, treatyLen, ?_, ready.treatyBound⟩, shape.basisLength, ?_⟩
   · intro p lt
     apply WP.spec_mono (received_of_with_gain_spec hv hs hd tables same p lt gainLen)
     rintro raw ⟨valid, within, small, read⟩
@@ -101,12 +110,76 @@ private theorem salesFiling_rows (hv : InputValid x) (hs : (input x).Small) (hd 
   · intro p
     have inside : p.val < r.2.treaty.length := by rw [treatyLen]; exact p.isLt
     simpa only [List.getElem?_eq_getElem inside, Option.map_some, Option.some.injEq, Prod.mk.injEq] using ready.treatyRead p
-  · refine ⟨shape.basisLength, fun p => ?_⟩
+  · intro p
     have inside : p.val < r.1.1.length := by rw [shape.basisLength]; exact p.isLt
     simpa only [List.getElem?_eq_getElem inside, Option.map_some, Option.some.injEq] using ready.weightsRead p
-  · intro w hw
-    obtain rfl := Option.some.inj hw
-    exact ready.weightsBound
+
+/-- **The preferential cells handed to filing are the specification's** (`salesPreferred`), for the
+members' receipts the year's rows read and the sale summaries the rows report. -/
+theorem preferred_cells_spec {y : taxes.returns.Year1} {receipt : Fin x.people.length → US.Received}
+    {paid : Fin x.people.length → US.Category → Source → ℕ} {treaty : Fin x.people.length → Kind → ℕ}
+    (rowsRead : USRows x y receipt paid treaty)
+    (rows : alloc.vec.Vec taxes.returns.sales.Sources) (sources : Fin x.people.length → SaleSummary)
+    (report : rows.val.map saleSummary = List.ofFn sources)
+    (bound : ∀ p c s, salesPreferred receipt sources p c s ≤ memberBound) :
+    taxes.returns.sales.preferred_cells x y rows ⦃ out => out.length = x.people.length ∧
+      ∀ p : Fin x.people.length, out.val[p.val]?.map baskets = some (salesPreferred receipt sources p) ⦄ := by
+  have rlen : rows.length = x.people.length := by
+    have := congrArg List.length report
+    simpa using this
+  have hmax : memberBound ≤ U128.max := by simp [memberBound, U128.max_eq]
+  unfold taxes.returns.sales.preferred_cells taxes.returns.sales.preferred_cells_loop
+  apply loop.spec_decr_nat (measure := fun (_, p) => x.people.length - p.val)
+    (inv := fun (out, p) => p.val ≤ x.people.length ∧ out.length = p.val ∧
+      ∀ q (hq : q < x.people.length), q < p.val →
+        out.val[q]?.map baskets = some (salesPreferred receipt sources ⟨q, hq⟩))
+  · rintro ⟨out, p⟩ ⟨le, size, read⟩
+    simp only
+    unfold taxes.returns.sales.preferred_cells_loop.body
+    dsimp only
+    split
+    · have lt : p.val < x.people.length := by scalar_tac
+      step with rowsRead.received p lt as ⟨raw, valid, w1, w2, rread⟩
+      have inRows : p.val < rows.length := by rw [rlen]; exact lt
+      step with alloc.vec.Vec.index_usize_spec rows p inRows as ⟨r1, hr1⟩
+      have summary : saleSummary r1 = sources ⟨p.val, lt⟩ := by
+        have := congrArg (fun l => l[p.val]?) report
+        simp only [List.getElem?_map, List.getElem?_ofFn, lt, List.getElem?_eq_getElem (show p.val < rows.val.length from inRows),
+          Option.map_some] at this
+        rw [hr1]; simpa using this
+      have hqual : ∀ s, (receipt ⟨p.val, lt⟩).qualified s = amounts raw.qualified s := fun s => by
+        rw [← rread, us_qualified_fun raw valid]
+      have b1 := bound ⟨p.val, lt⟩ .passive .us
+      have b2 := bound ⟨p.val, lt⟩ .passive .canada
+      have b3 := bound ⟨p.val, lt⟩ .passive .resourced
+      simp only [salesPreferred, ↓reduceIte, hqual, ← summary] at b1 b2 b3
+      simp only [amounts, perSource, SaleSummary.longAt, saleSummary] at b1 b2 b3
+      step as ⟨i1, h1⟩
+      step as ⟨i2, h2⟩
+      step as ⟨i3, h3⟩
+      step with us_nothing_spec as ⟨ps, ps1, ps2, ps3⟩
+      have room : out.length < Usize.max := by
+        have := x.people.property; scalar_tac
+      step with alloc.vec.Vec.push_spec out _ room as ⟨out1, hout1⟩
+      step as ⟨p1, hp1⟩
+      refine ⟨by omega, by simp [hout1, size, hp1], ?_, by omega⟩
+      have size' : out.val.length = p.val := size
+      intro q hq' qlt
+      by_cases same : q = p.val
+      · subst q
+        rw [hout1, List.getElem?_append_right (by simp [size']), size', Nat.sub_self]
+        simp only [List.getElem?_cons_zero, Option.map_some, Option.some.injEq]
+        funext c s
+        cases c <;> cases s <;>
+          simp [baskets, perCategory, amounts, perSource, salesPreferred, hqual, ← summary, SaleSummary.longAt,
+            saleSummary, h1, h2, h3, ps1, ps2, ps3]
+      · have : q < p.val := by omega
+        rw [hout1, List.getElem?_append_left (by simp [size']; exact this)]
+        exact read q hq' this
+    · have done : p.val = x.people.length := by scalar_tac
+      simp only [WP.spec_ok]
+      exact ⟨size.trans done, fun q => read q.val q.isLt (by omega)⟩
+  · exact ⟨by simp, by simp, fun q _ h => by simp at h⟩
 
 /-- Assemble the prepared year from its per-person rows and the bounded
 filing-group allocations. The preliminary tables and household views
@@ -184,6 +257,8 @@ structure SalesFiling.Preparation (f : SalesFiling x.people.length) (ctx : Assem
         SaleAllocationReady group.1 group.2 rows current) ∧
       allocatedGroupPrefix rows groups (basis.val.map baskets) groups.length = List.ofFn f.weights
   weightsBound : ∀ p c s, f.weights p c s ≤ memberBound
+  preferredBound : ∀ p c s,
+    salesPreferred (salePreparedReceipt (g := g) (us := us) (ca := ca) ctx.views ctx.caGain) f.sources p c s ≤ memberBound
 
 /-- The prepared member rows and the exact group-allocation plan discharge
 readiness of the extracted annual preparation. -/
@@ -275,9 +350,20 @@ theorem sales_project_prepared_spec (hv : InputValid x) (hs : (input x).Small)
   step with prepare_shape_spec allocate_preserves_length x x.paid sales base _
     (prepare_filing_tables_spec x x.paid sales base _ filingReady)
     as ⟨weights, sources, y, shape, same, ready⟩
-  obtain ⟨rows, basis⟩ := salesFiling_rows (ctx := common) hv hs hd tables f _ same shape ready
+  obtain ⟨rows, basisLen, basisRead⟩ := salesFiling_rows (ctx := common) hv hs hd tables f _ same shape ready
+  step with preferred_cells_spec rows sources f.sources ready.report (prepare base tables).preferredBound
+    as ⟨pref, prefLen, prefRead⟩
+  have rep : WeightsRep x.people.length (some (weights, pref))
+      (some (f.weights, salesPreferred (salePreparedReceipt (g := g) (us := us) (ca := ca) common.views common.caGain)
+        f.sources)) := by
+    refine ⟨⟨basisLen, prefLen, fun p => ⟨basisRead p, ?_⟩⟩, ?_⟩
+    · have inside : p.val < pref.length := by rw [prefLen]; exact p.isLt
+      simpa only [List.getElem?_eq_getElem inside, Option.map_some, Option.some.injEq] using prefRead p
+    · intro w hw
+      obtain rfl := Option.some.inj hw
+      exact fun p c s => ⟨ready.weightsBound p c s, (prepare base tables).preferredBound p c s⟩
   step with assemble_from_prepared_spec (ctx := common) hv hs hd tables (paidRep_ofTables hs tables)
-    same _ f.paid _ rows (some weights) (some f.weights) basis as ⟨returns, result, ok⟩
+    same _ f.paid _ rows (some (weights, pref)) _ rep as ⟨returns, result, ok⟩
   exact ⟨result, ok, ready.report⟩
 
 end Merrillfront.Law.RustTaxes
