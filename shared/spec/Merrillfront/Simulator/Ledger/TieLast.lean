@@ -91,6 +91,42 @@ theorem some_of_assessed {country : Fin 2 → J} {h : Household J P (Fin N) Sec 
   rw [ha] at this
   exact Option.isSome_iff_exists.mp this.symm
 
+/-- **The household the ending assesses its last year on, by the month** (`Household.atEnd`), from a tax
+owing that stands for `h`'s tax at the end of the last month `M` (`TieDues.DuesAt`): in January, the year
+before not yet assessed, `h` carrying what that year's assessment carries out of it; in any later month, the
+year before assessed, `h` itself. -/
+theorem atEnd_of_dues [FinEnum J] (country : Fin 2 → J) (bij : Function.Bijective country)
+    (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (M : Month)
+    (before : Laws J P W Status Rates M.taxYear.before) (h : Household J P (Fin N) Sec W Status Item Carry)
+    (el : Election) (ow : books.ledger.Owing) (d : TieDues.DuesAt country (TieDues.calendar M + 1) M.taxYear h ow) :
+    (TieDues.calendar M = 1 → h.atEnd assess M before el = { h with carried := (assess _ before h el).carried }) ∧
+      (TieDues.calendar M ≠ 1 → h.atEnd assess M before el = h) := by
+  have t : TieDues.turned (TieDues.calendar M + 1) ow = ow := by
+    unfold TieDues.turned
+    have : TieDues.calendar M + 1 ≠ 1 := by unfold TieDues.calendar; omega
+    simp only [this, ↓reduceIte]
+  have hc1 : 1 ≤ TieDues.calendar M := by unfold TieDues.calendar; omega
+  have dB := d.before
+  rw [t] at dB
+  refine ⟨fun c1 => ?_, fun c1 => ?_⟩
+  · have ha := d.assessable (by omega)
+    rw [t] at ha
+    have u := (unassessed_iff country bij h M.taxYear.before).mpr (none_of_assessed dB ha)
+    unfold Unassessed at u
+    unfold Household.atEnd
+    rw [u]
+    rfl
+  · have ha := d.assessed_late (by omega)
+    rw [t] at ha
+    obtain ⟨a, hk⟩ := some_of_assessed dB ha 0
+    unfold Household.atEnd
+    split
+    · next hall =>
+      simp only [List.all_eq_true, FinEnum.mem_toList, true_implies, Option.isNone_iff_eq_none] at hall
+      rw [hall (country 0)] at hk
+      cases hk
+    · rfl
+
 /-- **What the ledger leaves to fall due at the end of a run is the ending's balances.** From a tax owing
 `ow` that stands for the household `h`'s tax at the end of the last month `M` (`TieDues.DuesAt`), each
 country's paying of the year before the encoded law's (`pays`: its balance in April), and this year's close
