@@ -164,13 +164,26 @@ def Household.estimate (assess : Assess Jurisdiction Person Account Security Wra
   tax.due - tax.refund - if (law j).paying.countsWithheld then 0 else Withheld.toward h.withheld j year
 
 /-- **The household's estimates as a month begins**, of the month's year under
-its law `law` and of the year before under `before` (`Household.estimate`). -/
+its law `law` and of the year before under `before` (`Household.estimate`).
+The month's year is estimated only in a month in which one of its instalments
+falls under its law (`Paying.fallsIn`), the only month that reads the
+estimate; in any other it is nothing. Until the year before is assessed, in
+February, the household's carry (`Household.carried`) is the one into the year
+before, so an estimate of the month's year taken in January or February would
+read a stale carry. For instance, a loss of 1,000,000 carried into the year
+before and used up by a gain of 1,000,000 that year leaves nothing to carry
+into this one; with a gain of 1,000,000 in January, February's estimate of the
+year on the stale carry would be nothing, while the year's tax on the gain is
+not. No instalment toward a year falls in its January or February, so no
+figure of a month depends on this. -/
 def Household.estimates (assess : Assess Jurisdiction Person Account Security Wrapper Status Item Carry Election Rates)
     (month : Month) (law : Laws Jurisdiction Person Wrapper Status Rates month.taxYear)
     (before : Laws Jurisdiction Person Wrapper Status Rates month.taxYear.before)
     (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (elections : Election) :
     Jurisdiction → TaxYear → ℕ :=
-  fun j year => if year = month.taxYear then Household.estimate assess month.taxYear law h elections j
+  fun j year => if year = month.taxYear then
+      (if (law j).paying.fallsIn month.taxYear month then Household.estimate assess month.taxYear law h elections j
+        else 0)
     else Household.estimate assess month.taxYear.before before h elections j
 
 /-- **The step**: a month of the household, under the law of the month's tax

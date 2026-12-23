@@ -468,9 +468,11 @@ The specification's month:
   (`IndexedLaw.TodaysLawIndexed`), the year's assessment (`assess`) being the assessor's tax the ledger's
   close was made from, indexed; and each country's tax of it, less its refund and what was withheld
   toward it, fits `i64`.
-* `estimate`: the shell's estimate of each country's tax on the open year, at the state the income
-  records leave, is the household's as the month began (`Household.estimate`): the year's engine's tax on
-  the books to date, less what it refunds and, toward Canada, what was withheld.
+* `estimate`: in a month in which an instalment of the open year falls under its law (`Paying.fallsIn`),
+  the only month that reads it, the shell's estimate of each country's tax on the open year (made as the
+  month began and read at the state the income records leave) is the household's as the month began
+  (`Household.estimate`): the year's engine's tax on the books to date, less what it refunds and, toward
+  Canada, what was withheld.
 * `indexed_jan`, `fits_jan`: in January, as `indexed` in February, of the year before the ledger has
   just closed, and each country's tax of it fits, so that its close's estimate is the household's
   (`TieFallDue.estimate_before`).
@@ -531,6 +533,7 @@ structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
       Withheld.toward h.withheld (R.country k) month.taxYear.before < 2 ^ 63
   estimate : ∀ s1 s2, (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
     (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → ∀ k : Fin 2,
+      (law (R.country k)).paying.fallsIn month.taxYear month = true →
       ((C.estimate s2 m).val[k.val]!).val = Household.estimate assess month.taxYear law h a.elections (R.country k)
   indexed_jan : month.index % 12 + 1 = 1 → ∀ cl tax level, s.g.owing.this.closed = some cl →
     IndexedLaw.ClosedFrom cl tax level →

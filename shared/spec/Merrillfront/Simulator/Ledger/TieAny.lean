@@ -92,7 +92,8 @@ input or a reading of it, not a fact the ledger proves:
   before the month's spending, and the month's withholding counts toward its instalments (`step`,
   `Laws.instalments`);
 * the household's estimate of each country's tax, which caps its instalments (`Household.estimates`), is
-  the shell's: what the shell passes as the month's estimate of the open year (`Conv.estimate`) is the
+  the shell's: in a month in which an instalment of the open year falls (`Paying.fallsIn`), the only
+  month that reads it, what the shell passes as the month's estimate of the open year (`Conv.estimate`) is the
   year's engine's tax on the books as the month began, less what it refunds and, toward Canada, what was
   withheld (`TieMonth.SettleIn.estimate`); in January, the estimate of the year just closed is read off
   its close, under the same assumption about its law as February's (`indexed_jan`: the year's tax fits

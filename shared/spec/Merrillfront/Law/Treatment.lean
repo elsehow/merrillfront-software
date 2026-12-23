@@ -160,6 +160,11 @@ def Paying.owing (year : TaxYear) (base : ℕ) (cap credited : Date → ℕ) :
     (day.on year, min (before + share.of base) (cap (day.on year)) - credited (day.on year)) ::
       Paying.owing year base cap credited rest (before + share.of base)
 
+/-- **Whether an instalment toward `year` falls in `month`**: the day of one of
+the instalments, in the year or the next, is in the month. -/
+def Paying.fallsIn (p : Paying) (year : TaxYear) (month : Month) : Bool :=
+  p.instalments.any fun i => decide ((i.1.on year).toMonth = month)
+
 /-- One country's tax rules for the tax year `year`, as far as the theorems use
 them. `Person` is everyone a run can involve, `Wrapper` whatever kinds of
 account there are, `Status` whatever the law reads of a person besides their

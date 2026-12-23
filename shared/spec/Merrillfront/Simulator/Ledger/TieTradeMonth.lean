@@ -617,6 +617,7 @@ structure OrderedIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : bo
       Withheld.toward h.withheld (R.country k) month.taxYear.before < 2 ^ 63
   estimate : ∀ s1 s2, (modelBook I BI AI C).record_wages s3 m lv sp = Result.ok s1 →
     (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → ∀ k : Fin 2,
+      (law (R.country k)).paying.fallsIn month.taxYear month = true →
       ((C.estimate s2 m).val[k.val]!).val = Household.estimate assess month.taxYear law h a.elections (R.country k)
   indexed_jan : month.index % 12 + 1 = 1 → ∀ cl tax level, s3.g.owing.this.closed = some cl →
     IndexedLaw.ClosedFrom cl tax level →
