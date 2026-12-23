@@ -1210,7 +1210,7 @@ theorem returns_source_spec (abroad : Bool) (paid : alloc.vec.Vec taxes.Payment)
       source r = CanadaUS.source abroad (grossOf paid xs (treatyItem item)) (treatyItem item) ⦄ := by
   unfold taxes.returns.source
   step with gross_from_spec paid xs item ok fits 0#usize as ⟨g, g_eq⟩
-  step with treaty_source_spec abroad g item itemOk as ⟨r, r_eq⟩
+  step with treaty_source_spec abroad g item (fun t h => (itemOk t h).trans (by simp [big])) as ⟨r, r_eq⟩
   rw [r_eq, g_eq, grossOf, total_filter]
   simp
 

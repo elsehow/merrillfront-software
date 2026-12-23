@@ -16,7 +16,7 @@ import Merrillfront.Household.BrokerLossCheck
 import Merrillfront.Household.BrokerBandMeasure
 import Merrillfront.Law.Engine.Proof.Year
 import Merrillfront.Law.Engine.Proof.Sales
-import Merrillfront.Law.Engine.Proof.SalesAnnual
+import Merrillfront.Law.Engine.Proof.SalesAssembly
 import Merrillfront.Law.Engine.Proof.SalesAllocation
 import Merrillfront.Law.Engine.Proof.Holding
 import Merrillfront.Household.BrokerWindow
@@ -107,9 +107,10 @@ run_cmd do
   covers ``taxes.returns.assess ``RustTaxes.assess_spec
   covers ``taxes.returns.settle ``RustTaxes.settle_spec
 
-  -- File the adjusted return and carry using the prepared sales rows.
-  covers ``taxes.returns.sales.project ``RustTaxes.sales_project_prepared_spec
-  covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_filing_spec
+  -- The year's returns in one assembly, with each disposition sourced.
+  covers ``taxes.returns.assemble ``RustTaxes.assemble_spec
+  covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_rows_spec
+  covers ``taxes.returns.sales.preferred_cells ``RustTaxes.preferred_cells_spec
   covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_preserves_filing_tables
   covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_preserves_shape
 
@@ -119,8 +120,8 @@ run_cmd do
   covers ``taxes.returns.sales.Sale.projection ``RustTaxes.residual_disposition_spec
   covers ``taxes.returns.sales.classify_sale ``RustTaxes.classify_sale_spec
   covers ``taxes.returns.sales.classify ``RustTaxes.classify_sales_spec
-  covers ``taxes.returns.sales.without_aggregate ``RustTaxes.without_aggregate_spec
   covers ``taxes.returns.sales.prepare_loop0_loop0 ``RustTaxes.linked_gain_totals_spec
+  covers ``taxes.returns.sales.prepare_loop0 ``RustTaxes.first_pass_spec
   covers ``taxes.returns.sales.prepare_loop0 ``RustTaxes.prepare_first_pass_summaries
   covers ``taxes.returns.sales.prepare_loop0 ``RustTaxes.prepare_first_pass_credit_rows
   covers ``taxes.returns.sales.prepare_loop0 ``RustTaxes.prepare_first_pass_paid_rows

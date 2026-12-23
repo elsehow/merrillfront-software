@@ -108,16 +108,10 @@ theorem prepare_body_shape (input : taxes.returns.Input) (paid : alloc.vec.Vec t
           obtain ⟨_, _, passive⟩ := bind_success passive
         obtain rfl := Result.ok_injective passive
         exact index_mut_length read _
-    obtain ⟨gainAt, sourced, run⟩ := bind_success run
-    have gainLength : gainAt.length = y.gain_at.length := by
-      split at sourced
-      · obtain rfl := Result.ok_injective sourced
-        rfl
-      · obtain ⟨⟨_, back⟩, read, sourced⟩ := bind_success sourced
-        obtain rfl := Result.ok_injective sourced
-        exact index_mut_length read _
-    -- Read income totals, remove the annual aggregate and add the classified amounts.
-    iterate 10
+    obtain ⟨⟨_, back⟩, read, run⟩ := bind_success run
+    have gainLength : (back taxes.Source.Us).length = y.gain_at.length := index_mut_length read _
+    -- Read income totals, replace the annual gain by the classified amounts.
+    iterate 9
       obtain ⟨_, _, rest⟩ := bind_success run
       clear run
       have run := rest

@@ -117,7 +117,7 @@ facts and every payment and gain as they then stand, nothing carried in. The
 tax payment changes no record (`step_records`). -/
 def returns2026 : Returns Person Acct :=
   Returns.of ((now 3).given born fun _ => true) (law 2026 .us) (law 2026 .canada) (now 3).paid
-    ((now 3).register.realized .us) ((now 3).register.realized .canada) fun _ => .none
+    ((now 3).register.realized .us) ((now 3).register.realized .canada) (fun _ => []) fun _ => .none
 
 /-! ## What the year reported -/
 
@@ -504,7 +504,7 @@ deducts the whole $5,000 (s. 146(5)); Ben contributed nothing. -/
 example : (report 2).paid.take 1 = [⟨.ada, Date.mk 2027 1 4, .rrsp, 5_000_00, .contributed⟩] ∧
     (report 2).contributed = 5_000_00 ∧ (returns2026.carried .ada).rrspRoom = 16_200_00 ∧
     ((Returns.of ((now 3).given born fun _ => true) (law 2027 .us) (law 2027 .canada) (now 3).paid
-        ((now 3).register.realized .us) ((now 3).register.realized .canada) returns2026.carried).canada.map
+        ((now 3).register.realized .us) ((now 3).register.realized .canada) (fun _ => []) returns2026.carried).canada.map
       fun r => (r.person, r.filed.rrspDeduction)) = [(.ada, 5_000_00), (.ben, 0)] := by
   decide
 
@@ -619,7 +619,7 @@ example :
 /-- The year's returns, read from what the month reported. -/
 def savedReturns : Returns Person Saving :=
   Returns.of (saved.1.given born fun _ => true) (law 2026 .us) (law 2026 .canada) saved.1.paid
-    (saved.1.register.realized .us) (saved.1.register.realized .canada) saved.1.carried
+    (saved.1.register.realized .us) (saved.1.register.realized .canada) (fun _ => []) saved.1.carried
 
 /-- **The 2026 joint return excludes what each deferred, within the year's
 limits** (Notice 2025-67): Ben, 58, whose employer paid him $140,000 in 2025,
@@ -640,7 +640,7 @@ catch-up must be Roth (§414(v)(7)(A)), and a deferral before tax beyond the
 limit is an excess deferral. -/
 example : ((Returns.of (saved.1.given born fun _ => true) (law 2027 .us) (law 2027 .canada)
       [⟨.ben, Date.mk 2027 6 30, .checking, 160_000_00, .income (.wages true false) (some ⟨.k401, 40_000_00⟩)⟩]
-      (fun _ => []) (fun _ => []) savedReturns.carried).us.map fun r => r.years.map fun x =>
+      (fun _ => []) (fun _ => []) (fun _ => []) savedReturns.carried).us.map fun r => r.years.map fun x =>
         (x.1, x.2.excludedAt US.rates2026.limits .elective .us)) = [[(.ada, 0), (.ben, 24_500_00)]] := by
   decide
 

@@ -91,7 +91,8 @@ theorem small_person (hs : (input x).Small) (p : Fin (input x).people) :
   have := total_le_of_mem (fun p => total ((input x).usGains p) (·.gain.natAbs) +
     total ((input x).canadaGains p) (·.gain.natAbs) + Engine.Input.carrySize ((input x).carried p) +
       (input x).withheld p + (input x).usCurrencyLoss p + (input x).usCurrencyGain p +
-        (input x).usShortGain p + (input x).usShortLoss p) (List.mem_finRange p)
+        (input x).usShortGain p + (input x).usShortLoss p + total ((input x).sales p) Engine.Input.saleSize)
+      (List.mem_finRange p)
   omega
 
 theorem small_currency (hs : (input x).Small) (p : Fin x.people.length) :
@@ -867,7 +868,8 @@ theorem small_donated (hs : (input x).Small) (p : Fin x.people.length) :
   have := total_le_of_mem (l := List.finRange (input x).people) (fun p => total ((input x).usGains p) (·.gain.natAbs) +
     total ((input x).canadaGains p) (·.gain.natAbs) + Engine.Input.carrySize ((input x).carried p) +
       (input x).withheld p + (input x).usCurrencyLoss p + (input x).usCurrencyGain p +
-        (input x).usShortGain p + (input x).usShortLoss p) (List.mem_finRange p)
+        (input x).usShortGain p + (input x).usShortLoss p + total ((input x).sales p) Engine.Input.saleSize)
+      (List.mem_finRange p)
   simp only at this
   omega
 
@@ -1146,7 +1148,7 @@ def RepT (q : Fin x.people.length) (t : taxes.us.Totals) (f : taxes.returns.From
 theorem us_tax_loop0_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {cad paidCA paid xs_us xs_ca us_gain ca_gain} (h0 : Tab0At x g us ca cad paidCA paid xs_us xs_ca us_gain ca_gain) :
     taxes.returns.us_tax_loop0 x.year x.people x.wrappers x.joint x.joint_before x.us_shelters x.canada_shelters
-      x.us_figures x.canada_rates x.paid xs_us paid us_gain (alloc.vec.Vec.len x.people) (alloc.vec.Vec.new _)
+      x.us_figures x.canada_rates x.paid x.sales xs_us paid us_gain (alloc.vec.Vec.len x.people) (alloc.vec.Vec.new _)
       (alloc.vec.Vec.new _) 0#usize ⦃ r =>
       r.1 = x.us_figures ∧ r.2.1.length = x.people.length ∧ r.2.2.length = x.people.length ∧
       ∀ q : Fin x.people.length, ∃ t f, r.2.1.val[q.val]? = some t ∧ r.2.2.val[q.val]? = some f ∧
@@ -1559,7 +1561,7 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
     (tax : alloc.vec.Vec taxes.returns.FromUs)
     (htax : ∀ q : Fin x.people.length, ∃ t, tax.val[q.val]? = some t ∧ RepTax (x := x) (g := g) (us := us) q t) :
     taxes.returns.year1_at_loop1 x.year x.people x.wrappers x.joint x.joint_before x.us_shelters x.canada_shelters
-      x.us_figures x.canada_rates x.paid cad (alloc.vec.Vec.len x.people) paid xs_us xs_ca us_gain ca_gain tax
+      x.us_figures x.canada_rates x.paid x.sales cad (alloc.vec.Vec.len x.people) paid xs_us xs_ca us_gain ca_gain tax
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize ⦃ r =>
       r.1.length = x.people.length ∧ r.2.1.length = x.people.length ∧ r.2.2.1.length = x.people.length ∧
       r.2.2.2.length = x.people.length ∧
@@ -2049,7 +2051,7 @@ theorem year1_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input
     (tax : alloc.vec.Vec taxes.returns.FromUs)
     (htax : ∀ q : Fin x.people.length, ∃ t, tax.val[q.val]? = some t ∧ RepTax (x := x) (g := g) (us := us) q t) :
     taxes.returns.year1_at_loop1 x.year x.people x.wrappers x.joint x.joint_before x.us_shelters x.canada_shelters
-      x.us_figures x.canada_rates x.paid x.paid (alloc.vec.Vec.len x.people) paid xs_us xs_ca us_gain ca_gain tax
+      x.us_figures x.canada_rates x.paid x.sales x.paid (alloc.vec.Vec.len x.people) paid xs_us xs_ca us_gain ca_gain tax
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize ⦃ r =>
       r.1.length = x.people.length ∧ r.2.1.length = x.people.length ∧ r.2.2.1.length = x.people.length ∧
       r.2.2.2.length = x.people.length ∧

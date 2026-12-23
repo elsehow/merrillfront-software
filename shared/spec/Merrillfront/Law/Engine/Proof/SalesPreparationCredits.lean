@@ -14,13 +14,13 @@ open SalesShape
 
 abbrev SaleCreditRows := List taxes.Source × List taxes.returns.FromUs
 
-/-- Outside the Canadian residence rule the US receives the gain source.
+/-- The receipt places the year's gains in the US; the sales source them.
 A person outside the Canadian tax view has zero modeled treaty credit. -/
 def saleCreditStep (people : alloc.vec.Vec taxes.returns.Person) (rows : SaleCreditRows) (p : ℕ) : SaleCreditRows :=
   match people.val[p]? with
   | none => rows
   | some member =>
-    (if member.facts.status.resident_in_canada then rows.1 else rows.1.set p .Us,
+    (rows.1.set p .Us,
       if member.canada_view.taxes then rows.2 else rows.2.set p ⟨0#u128, 0#u128, 0#u128⟩)
 
 def saleCreditPrefix (input : taxes.returns.Input) (base : taxes.returns.Year1) (i : ℕ) : SaleCreditRows :=
@@ -32,7 +32,7 @@ private theorem saleCreditPrefix_lookup (input : taxes.returns.Input) (base : ta
     let m := input.people.val[p.val]'p.isLt
     let rows := saleCreditPrefix input base i
     (rows.1[p.val]?, rows.2[p.val]?) =
-      (some (if p.val < i ∧ !m.facts.status.resident_in_canada then .Us else gain),
+      (some (if p.val < i then .Us else gain),
         some (if p.val < i ∧ !m.canada_view.taxes then ⟨0#u128, 0#u128, 0#u128⟩ else treaty)) := by
   dsimp only
   induction i with
@@ -49,34 +49,32 @@ private theorem saleCreditPrefix_lookup (input : taxes.returns.Input) (base : ta
       obtain ⟨gInside, _⟩ := List.getElem?_eq_some_iff.mp priorGain
       obtain ⟨tInside, _⟩ := List.getElem?_eq_some_iff.mp priorTreaty
       rw [saleCreditStep, List.getElem?_eq_getElem p.isLt]
-      cases abroad : input.people.val[p.val].facts.status.resident_in_canada <;>
-        cases taxed : input.people.val[p.val].canada_view.taxes <;>
-        simp only [abroad, taxed, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          List.getElem?_set_self gInside, List.getElem?_set_self tInside, priorGain, priorTreaty]
+      cases taxed : input.people.val[p.val].canada_view.taxes <;>
+        simp only [taxed, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+          List.getElem?_set_self gInside, List.getElem?_set_self tInside, priorTreaty]
     · have visited : p.val < i + 1 ↔ p.val < i := by omega
       simp only [visited]
       unfold saleCreditStep
       split
       · exact ih
       · rename_i member _
-        cases member.facts.status.resident_in_canada <;> cases member.canada_view.taxes <;>
+        cases member.canada_view.taxes <;>
           simpa [List.getElem?_set_ne same] using ih
 
 /-- Every member keeps their preliminary treaty credits when subject to
-Canadian tax and receives zero otherwise. A member outside Canada sources
-their gain to the US. -/
+Canadian tax and receives zero otherwise. Every member's receipt places
+their gains in the US. -/
 theorem saleCreditRows_at (input : taxes.returns.Input) (base : taxes.returns.Year1)
     (p : Fin input.people.length) (gain : taxes.Source) (treaty : taxes.returns.FromUs)
     (hg : base.gain_at.val[p.val]? = some gain) (ht : base.treaty.val[p.val]? = some treaty) :
     let m := input.people.val[p.val]'p.isLt
     let rows := saleCreditPrefix input base input.people.length
-    rows.1[p.val]? = some (if m.facts.status.resident_in_canada then gain else .Us) ∧
+    rows.1[p.val]? = some .Us ∧
       rows.2[p.val]? = some (if m.canada_view.taxes then treaty else ⟨0#u128, 0#u128, 0#u128⟩) := by
   have read := saleCreditPrefix_lookup input base p gain treaty hg ht input.people.length
   dsimp only at ⊢
-  cases abroad : input.people.val[p.val].facts.status.resident_in_canada <;>
-    cases taxed : input.people.val[p.val].canada_view.taxes <;>
-    simpa [p.isLt, abroad, taxed] using read
+  cases taxed : input.people.val[p.val].canada_view.taxes <;>
+    simpa [p.isLt, taxed] using read
 
 private theorem index_set_of_success {α : Type} {v : alloc.vec.Vec α} {i : Usize}
     {old : α} {back : α → alloc.vec.Vec α}
@@ -139,19 +137,9 @@ theorem prepare_body_credits (input : taxes.returns.Input) (paid : alloc.vec.Vec
       have run := rest
       clear rest
     obtain ⟨_, _, run⟩ := bind_success run
-    obtain ⟨gainAt, sourced, run⟩ := bind_success run
-    have gainRead : gainAt.val = if member.facts.status.resident_in_canada then y.gain_at.val
-        else y.gain_at.val.set p.val .Us := by
-      split at sourced
-      · rename_i abroad
-        have kept := congrArg alloc.vec.Vec.val (Result.ok_injective sourced)
-        simpa only [abroad, ↓reduceIte] using kept.symm
-      · rename_i domestic
-        obtain ⟨⟨_, back⟩, readBack, closed⟩ := bind_success sourced
-        have backEq := index_set_of_success readBack
-        have changed := congrArg alloc.vec.Vec.val (Result.ok_injective closed)
-        rw [← changed]
-        simp only [backEq, alloc.vec.Vec.set_val_eq, domestic, Bool.false_eq_true, ↓reduceIte]
+    obtain ⟨⟨_, back⟩, readBack, run⟩ := bind_success run
+    have gainRead : (back taxes.Source.Us).val = y.gain_at.val.set p.val .Us := by
+      simp only [index_set_of_success readBack, alloc.vec.Vec.set_val_eq]
     repeat'
       obtain ⟨_, _, rest⟩ := bind_success run
       clear run

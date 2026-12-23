@@ -7,8 +7,9 @@ public import Merrillfront.Law.Engine.Proof.Reading
 
 `Returns.assemble` names each step of the treaty's order with a `let`; the
 Rust computes each as a table per person before the returns. Here each step
-is a definition of its own, with the same body (`Stages`), and `assemble` is
-proved to be built from them (`assemble_eq`), so the proof of the Rust can
+is a definition of its own, with the same body (`Stages`), and those the
+specification's `Returns.Stage` shares with them are proved the same
+(`before_eq` and the like), so the proof of the Rust can
 take the steps one at a time. Nothing here is new law: every definition is a
 `let` of `assemble`, word for word.
 -/
@@ -121,29 +122,6 @@ def usReturnPrepared (receipts : Fin n → US.Received) (memberTotals : Fin n �
     US.owedOn us.rates grp.2 t foreignPaid (total grp.1 fun m => total fromUS (credit m)),
     US.agi grp.2 t, moved, lossesOn grp.1 (US.lossesOut us.rates grp.2 t) fun m => (memberTotals m).capital⟩
 
-/-- One group's US return. -/
-def usReturn (grp : List (Fin n) × US.Filing) : USReturn (Fin n) :=
-  let received := received g us ca view usGain caGain carried
-  let canadaPaid := canadaPaid g us ca view usGain caGain carried
-  let t := US.totals us.rates.limits (grp.1.map received)
-  let limit := US.basketLimit us.rates grp.2 t
-  let paidOn := fun m c s => if s = .us then 0 else canadaPaid m c s + if s = .canada then canadaPaid m c .us else 0
-  let moved := carriedOn carried grp.1 (g.joint ⟨year.year - 1⟩) limit
-    (fun m c s => ((received m).totals us.rates.limits).foreign c s) paidOn
-  let foreignPaid := fun c s => total grp.1 (canadaPaid · c s) + total moved fun x => (x.2 c s).2.absorbed
-  ⟨grp.1, grp.2, grp.1.map fun m => (m, received m),
-    US.owed us.rates grp.2 (grp.1.map received) foreignPaid
-      (total grp.1 fun m => total fromUS (treaty g us ca view usGain caGain carried m)),
-    US.agi grp.2 t, moved,
-    lossesOn grp.1 (US.lossesOut us.rates grp.2 t) fun m => ((received m).totals us.rates.limits).capital⟩
-
-theorem usReturnPrepared_unassigned (grp : List (Fin n) × US.Filing) :
-    usReturnPrepared g us carried (received g us ca view usGain caGain carried)
-      (fun p => (received g us ca view usGain caGain carried p).totals us.rates.limits)
-      (canadaPaid g us ca view usGain caGain carried) (treaty g us ca view usGain caGain carried) grp =
-    usReturn g us ca view usGain caGain carried grp := by
-  simp [usReturnPrepared, usReturn, US.totals, US.owed, List.map_map, Function.comp_def]
-
 /-- One person's Canadian return. -/
 def caReturn (p : Fin n) : CanadaReturn (Fin n) :=
   let f := filed g us ca view usGain caGain carried p
@@ -154,7 +132,6 @@ def caReturn (p : Fin n) : CanadaReturn (Fin n) :=
     (carried p).minimum.year (f.carryRoom ca.rates) (f.additionalTax ca.rates),
     giftsOut g ca carried view.canada (fun c => (filed g us ca view usGain caGain carried c).totalGifts ca.rates) p⟩
 
-def usReturns := (groups g us view.us usGain).map (usReturn g us ca view usGain caGain carried)
 def caReturns := (filers g ca view.canada caGain).map (caReturn g us ca view usGain caGain carried)
 
 /-- What each person carries out of the year. -/
@@ -170,15 +147,6 @@ def carriedOutWith (usReturns : List (USReturn (Fin n))) (p : Fin n) : Carry ℕ
     ((caReturns.find? (·.person = p)).map (·.filed.lossesOut)).getD (carried p).canadaLosses,
     ((caReturns.find? (·.person = p)).map (·.gifts.1)).getD (carried p).gifts⟩
 
-def carriedOut (p : Fin n) : Carry ℕ :=
-  carriedOutWith g us ca view usGain caGain carried (usReturns g us ca view usGain caGain carried) p
-
-theorem assemble_eq :
-    assembleAt g us ca view.us view.canada usGain caGain carried view.toUS view.toCA =
-      ⟨usReturns g us ca view usGain caGain carried, caReturns g us ca view usGain caGain carried,
-        carriedOut g us ca view usGain caGain carried⟩ := by
-  rfl
-
 end At
 
 variable {n : ℕ} {year : TaxYear} (g : Given (Fin n) ℕ) (us : TaxTreatment year (Fin n) Wrapper Status US.Rates)
@@ -192,6 +160,7 @@ abbrev creditable := At.creditable g us ca (Views.common paid) usGain carried
 abbrev filed := At.filed g us ca (Views.common paid) usGain caGain carried
 abbrev before := At.before g us ca (Views.common paid) usGain caGain carried
 abbrev after := At.after g us ca (Views.common paid) usGain caGain carried
+abbrev netGain := At.netGain g us ca (Views.common paid) usGain caGain carried
 abbrev gainAt := At.gainAt g us ca (Views.common paid) usGain caGain carried
 abbrev base := At.base g us ca (Views.common paid) usGain caGain carried
 abbrev canadaOn := At.canadaOn g us ca (Views.common paid) usGain caGain carried
@@ -200,18 +169,34 @@ abbrev treaty := At.treaty g us ca (Views.common paid) usGain caGain carried
 abbrev left := At.left g us ca (Views.common paid) usGain caGain carried
 abbrev canadaPaid := At.canadaPaid g us ca (Views.common paid) usGain caGain carried
 abbrev received := At.received g us ca (Views.common paid) usGain caGain carried
-abbrev usReturn := At.usReturn g us ca (Views.common paid) usGain caGain carried
 abbrev caReturn := At.caReturn g us ca (Views.common paid) usGain caGain carried
-abbrev usReturns := At.usReturns g us ca (Views.common paid) usGain caGain carried
 abbrev caReturns := At.caReturns g us ca (Views.common paid) usGain caGain carried
-abbrev carriedOut := At.carriedOut g us ca (Views.common paid) usGain caGain carried
 
-/-- **`assemble` is built from the stages.** -/
-theorem assemble_eq :
-    assemble g us ca paid usGain caGain carried =
-      ⟨usReturns g us ca paid usGain caGain carried, caReturns g us ca paid usGain caGain carried,
-        carriedOut g us ca paid usGain caGain carried⟩ := by
-  exact At.assemble_eq g us ca (Views.common paid) usGain caGain carried
+/-! ### The specification's stages, read in the common view
+
+`Returns.assemble` is built from the stages of `Returns.Stage`; those it
+shares with the treaty's tables are the ones above, in the common view. -/
+
+theorem xsUS_eq (p : Fin n) : Returns.Stage.xsUS g us paid p = xsUS g us paid p := rfl
+theorem xsCA_eq (p : Fin n) : Returns.Stage.xsCA g ca paid p = xsCA g ca paid p := rfl
+theorem groups_eq : Returns.Stage.groups g us paid usGain = groups g us paid usGain := rfl
+theorem usTax_eq (p : Fin n) (k : Kind) :
+    Returns.Stage.usTax g us paid usGain carried p k = Stages.usTax g us paid usGain carried p k := rfl
+theorem atSource_eq (p : Fin n) (k : Kind) : Returns.Stage.atSource g us paid p k = Stages.atSource g us paid p k := rfl
+theorem deducted_eq (p : Fin n) :
+    Returns.Stage.deducted g us ca paid usGain carried p = deducted g us ca paid usGain carried p := rfl
+theorem creditable_eq (p : Fin n) (k : Kind) :
+    Returns.Stage.creditable g us ca paid usGain carried p k = creditable g us ca paid usGain carried p k := rfl
+theorem filed_eq (p : Fin n) :
+    Returns.Stage.filed g us ca paid usGain caGain carried p = filed g us ca paid usGain caGain carried p := rfl
+theorem before_eq (p : Fin n) :
+    Returns.Stage.before g us ca paid usGain caGain carried p = before g us ca paid usGain caGain carried p := rfl
+theorem after_eq (p : Fin n) :
+    Returns.Stage.after g us ca paid usGain caGain carried p = after g us ca paid usGain caGain carried p := rfl
+theorem netGain_eq (p : Fin n) :
+    Returns.Stage.netGain g us ca paid usGain caGain carried p = netGain g us ca paid usGain caGain carried p := rfl
+theorem caReturns_eq :
+    Returns.Stage.caReturns g us ca paid usGain caGain carried = caReturns g us ca paid usGain caGain carried := rfl
 
 end Stages
 

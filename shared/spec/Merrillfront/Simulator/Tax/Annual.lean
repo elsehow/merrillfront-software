@@ -151,12 +151,12 @@ theorem assessed (x : taxes.returns.Input)
         result.returns = Returns.of g us ca (e.paid ++ months.flatMap (·.paid))
           (fun p => e.usGains p ++ months.flatMap (fun m => m.realized usJ p))
           (fun p => e.canadaGains p ++ months.flatMap (fun m => m.realized caJ p))
-          e.carried ∧ result.refund = result.returns.refund ∧
+          e.sales e.carried ∧ result.refund = result.returns.refund ∧
         result.carried = Engine.carriedOut result.returns (close usJ caJ e months).withheld ⦄ := by
   apply WP.spec_mono (Engine.taxImpl.meets x _ encoded small g us ca law)
   intro out ok
   refine ⟨_, ok, ?_, rfl, rfl⟩
-  exact (Returns.returns_year g us ca _ _ _ _).symm
+  exact (Returns.returns_year g us ca _ _ _ _ _).symm
 
 end Engine
 

@@ -58,12 +58,12 @@ theorem us_may_tax_spec (gross : U128) (i : taxes.treaty.Item) :
   split <;> simp_all
 
 /-- **Whether a sale's gain arises at home is the specification's**, for a
-tax paid at most `big`. -/
+tax paid at most 2⁷⁵. -/
 @[step]
-theorem treaty_sale_at_home_spec (usPerson homeAbroad : Bool) (gain paid : U128) (fits : paid.val ≤ big) :
+theorem treaty_sale_at_home_spec (usPerson homeAbroad : Bool) (gain paid : U128) (fits : paid.val ≤ 2 ^ 75) :
     taxes.us.sale_at_home usPerson homeAbroad gain paid ⦃ r => r = US.saleAtHome usPerson homeAbroad gain.val paid.val ⦄ := by
   unfold taxes.us.sale_at_home
-  have : 10 * paid.val ≤ U128.max := by simp only [big] at fits; scalar_tac
+  have : 10 * paid.val ≤ U128.max := by scalar_tac
   cases homeAbroad <;> cases usPerson <;> simp [US.saleAtHome]
   step as ⟨i, i_eq⟩
   simp [i_eq]
@@ -72,7 +72,7 @@ theorem treaty_sale_at_home_spec (usPerson homeAbroad : Bool) (gain paid : U128)
 specification's**, for a gain on which Canada's tax is at most `big`. -/
 @[step]
 theorem at_home_spec (homeAbroad : Bool) (gross : U128) (i : taxes.treaty.Item)
-    (fits : ∀ t, treatyItem i = .gains t → t ≤ big) :
+    (fits : ∀ t, treatyItem i = .gains t → t ≤ 2 ^ 75) :
     taxes.treaty.at_home homeAbroad gross i ⦃ r => r = CanadaUS.atHome homeAbroad gross.val (treatyItem i) ⦄ := by
   cases i with
   | Gains t =>
@@ -85,7 +85,7 @@ theorem at_home_spec (homeAbroad : Bool) (gross : U128) (i : taxes.treaty.Item)
 Canada's tax is at most `big`. -/
 @[step]
 theorem treaty_source_spec (homeAbroad : Bool) (gross : U128) (i : taxes.treaty.Item)
-    (fits : ∀ t, treatyItem i = .gains t → t ≤ big) :
+    (fits : ∀ t, treatyItem i = .gains t → t ≤ 2 ^ 75) :
     taxes.treaty.source homeAbroad gross i ⦃ r => source r = CanadaUS.source homeAbroad gross.val (treatyItem i) ⦄ := by
   unfold taxes.treaty.source
   step as ⟨b, b_eq⟩
@@ -96,7 +96,7 @@ theorem treaty_source_spec (homeAbroad : Bool) (gross : U128) (i : taxes.treaty.
 
 /-! ## Source and capital limitation for portfolio stock -/
 
-theorem stock_gain_spec (abroad : Bool) (gain paid : U128) (fits : paid.val ≤ big) :
+theorem stock_gain_spec (abroad : Bool) (gain paid : U128) (fits : paid.val ≤ 2 ^ 75) :
     taxes.treaty.source abroad gain (.Gains paid)
       ⦃ r => source r = CanadaUS.source abroad gain.val (.gains paid.val) ⦄ :=
   treaty_source_spec abroad gain (.Gains paid) (by simpa [treatyItem] using fits)

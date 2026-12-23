@@ -10,14 +10,14 @@ What the small functions of `returns.rs` that the year's assembly calls
 compute, each against the specification's counterpart and read through
 `Reading.lean`: a return's limit on a category's income from a source and
 the foreign tax paid on a member's (`limit_on`, `paid_on`, as `limitOf` and
-`paidOf`, the `limit` and `paidOn` of `Stages.usReturn`); a year of one
+`paidOf`, the `limit` and `paidOn` of `Stages.At.usReturnPrepared`); a year of one
 member's and of two spouses' carried tax (`carried_one`, `carried_two`,
 `two`); each member's carried tax on a return (`carried_on`, as
 `Returns.carriedOn`, the result read with `carriedList`); the foreign tax a
-return credits (`paid_in`, `paid_sources`, `Stages.usReturn`'s
+return credits (`paid_in`, `paid_sources`, `Stages.At.usReturnPrepared`'s
 `foreignPaid`); what each person carries out of the US returns
 (`entry_of`, `foreign_out`, `carried_out_of`, `copy_foreign`, the `foreign`
-of `Stages.carriedOut`); a person's Canadian return (`canada_of`); and what
+of `Stages.At.carriedOutWith`); a person's Canadian return (`canada_of`); and what
 the returns set for the next year (`refund`, `us_base`, `canada_owing`,
 `canada_base`, as `Returns.refund`, `Engine.usBase`, `Engine.canadaOwing`
 and `Engine.canadaBase`), with the copies (`copy_members`, `copy_carry`).
@@ -53,7 +53,7 @@ theorem returns_perCategory_perSource {α β : Type} (f : α → β) (x : taxes.
     perCategory (perSource f) x k s = f (perSource id (perCategory id x k) s) := by
   cases k <;> cases s <;> rfl
 
-/-- The limit on a category's income from a source (`Stages.usReturn`'s
+/-- The limit on a category's income from a source (`Stages.At.usReturnPrepared`'s
 `limit`, `US.basketLimit`): its share of the regular tax in the regular credit's limit, `income` of
 `whole`. -/
 def limitOf (regular whole : ℕ) (income : US.Category → Source → ℕ) (c : US.Category) (s : Source) : ℕ :=
@@ -66,7 +66,7 @@ theorem limitOf_le (regular whole : ℕ) (income : US.Category → Source → �
   · exact share_le _ _ _
 
 /-- The foreign tax paid on a member's category's income from a source, US
-tax among Canada's (`Stages.usReturn`'s `paidOn`, for one member). -/
+tax among Canada's (`Stages.At.usReturnPrepared`'s `paidOn`, for one member). -/
 def paidOf (canadaPaid : US.Category → Source → ℕ) (c : US.Category) (s : Source) : ℕ :=
   if s = .us then 0 else canadaPaid c s + if s = .canada then canadaPaid c .us else 0
 
@@ -292,7 +292,7 @@ theorem returns_couple_entry (r : (taxes.us.Carried × taxes.us.Moved) × (taxes
 /-- **What the year does with each member's carried tax on a return is the
 specification's** (`Returns.carriedOn`), for the members' people among `n`:
 what each carried in (`carriedIn`, the reading of their `carried.foreign`),
-the return's limit (`limitOf`, `Stages.usReturn`'s `limit`), each member's
+the return's limit (`limitOf`, `Stages.At.usReturnPrepared`'s `limit`), each member's
 income (`income`, their totals' `foreign`) and Canada's tax on it
 (`canadaPaid`, as `paidOf` reads it). Each entry's person is among `n` and
 each carried list is ten years long. -/
@@ -794,7 +794,7 @@ theorem returns_total_absorbed {n : ℕ}
   rfl
 
 /-- **The foreign tax on a category's income from a source a return credits is
-the specification's** (`Stages.usReturn`'s `foreignPaid`): Canada's tax on
+the specification's** (`Stages.At.usReturnPrepared`'s `foreignPaid`): Canada's tax on
 each member's, and each member's carried tax absorbed, for members and
 entries among `n`, each sum at most `big`. -/
 @[step]
@@ -959,7 +959,7 @@ theorem returns_find_canada {n : ℕ} (l : List taxes.returns.CanadaReturn) (q :
 /-! ## What each person carries out -/
 
 /-- **What a person carries out of the US returns is the specification's**
-(`Stages.carriedOut`'s `foreign`): what the first entry for them among the
+(`Stages.At.carriedOutWith`'s `foreign`): what the first entry for them among the
 returns' members' carried tax says, or what they carried in (`cin`), for
 entries among `n`; each list ten years long. -/
 @[step]
@@ -1026,7 +1026,7 @@ theorem foreign_out_spec (us : alloc.vec.Vec taxes.returns.UsReturn) (p : Usize)
   · exact ⟨by simp, by simp⟩
 
 /-- **What a person carries out of the US returns' capital losses is the
-specification's** (`Stages.carriedOut`'s `usLosses`): what the first entry for
+specification's** (`Stages.At.carriedOutWith`'s `usLosses`): what the first entry for
 them among the returns' members' losses says, or what they carried in (`cin`),
 for entries among `n`. -/
 @[step]

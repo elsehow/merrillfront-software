@@ -61,7 +61,8 @@ def returns (usJ caJ : Jurisdiction) (born : Person → Date) (joint : TaxYear �
     (us : TaxTreatment year Person Wrapper Status US.Rates) (ca : TaxTreatment year Person Wrapper Status Canada.Rates)
     (h : Household Jurisdiction Person Account Security Wrapper Status Item (Person → Carry Account)) :
     Returns Person Account :=
-  Returns.of (h.given born joint claims) us ca h.paid (h.register.realized usJ) (h.register.realized caJ) h.carried
+  Returns.of (h.given born joint claims) us ca h.paid (h.register.realized usJ) (h.register.realized caJ)
+    (fun _ => []) h.carried
 
 /-- **What was withheld from each person toward Canada's tax for a year**, of
 the withholdings `withheld`. -/
@@ -144,7 +145,7 @@ theorem returns (usJ caJ : Jurisdiction) (born : Person → Date) (joint : TaxYe
           (inYear ·.date))
         (fun p => (opening.register.realized caJ p ++ (List.range t).flatMap fun i => (reported i).realized caJ p).filter
           (inYear ·.date))
-        now.carried := by
+        (fun _ => []) now.carried := by
   intro now reported inYear
   have usRecords : now.register.realized usJ = fun p => opening.register.realized usJ p ++
       (List.range t).flatMap fun i => (reported i).realized usJ p :=
@@ -153,7 +154,7 @@ theorem returns (usJ caJ : Jurisdiction) (born : Person → Date) (joint : TaxYe
       (List.range t).flatMap fun i => (reported i).realized caJ p :=
     funext fun p => recorded plans identical assess law policy start opening scenario t caJ p
   rw [Household.returns, paid plans identical assess law policy start opening scenario t, usRecords, caRecords]
-  exact Returns.returns_year (now.given born joint claims) us ca _ _ _ _
+  exact Returns.returns_year (now.given born joint claims) us ca _ _ _ _ _
 
 end Run
 

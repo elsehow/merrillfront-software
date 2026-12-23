@@ -123,6 +123,14 @@ theorem annualDispositionPool_stages {n : ℕ} {year : TaxYear} (g : Given (Fin 
     rfl
   · simp [taxable]
 
+/-- Removing the treaty relief from the dividends lowers the total. -/
+theorem dispositionBase_total_le (gross : Income) (foreign : ℕ) :
+    (dispositionBase gross foreign).total ≤ gross.total := by
+  simp only [Income.total, Income.sum, Kind.all, Source.all, dispositionBase, List.map_cons, List.map_nil,
+    List.sum_cons, List.sum_nil, ite_true]
+  simp only [reduceCtorEq, and_false, and_true, ↓reduceIte, Nat.sub_zero]
+  omega
+
 private theorem base_cell_le_big {P : Type} (g : Given P ℕ) (p : P)
     (cad usd : List (Payment P ℕ Item × CanadaUS.Item)) (net : ℕ)
     (cadFits : 2 * total cad (·.1.amount) ≤ big) (netFits : net ≤ big)
@@ -297,7 +305,7 @@ theorem preparationPoolAt_value {input paid y p member expected}
 /-- The modeled source summary at a Canadian tax pool expressed in cents. -/
 def preparedMemberSummaryAtValue (member : taxes.returns.Person)
     (linked : alloc.vec.Vec taxes.returns.sales.Sale)
-    (annualUS annualCA : I128) (pool : ℕ) : SaleSummary :=
+    (annualUS annualCA : I128) (pool : ℕ) : StockSales.Sourced :=
   let sales := preparedDispositions linked (projectedResidual (preparedResidualGains linked member annualUS annualCA))
   preparedSummaryWithCarry member
     (StockSales.classifyAll member.facts.status.resident_in_canada pool
@@ -351,8 +359,7 @@ theorem preparationPoolAt_tables_and_paid_spec (hs : (input x).Small) (hd : (inp
         (Stages.xsCA g ca ctx.views.us q) ca.rates
         (Stages.At.filed g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q)
         member.canada_view.taxes ⦄) ∧
-      (Stages.At.before g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q ≤ 16 * big →
-        ∃ evidence : SalePaidAtInputs x ctx.cad y p member,
+      (∃ evidence : SalePaidAtInputs x ctx.cad y p member,
           evidence.net.val = Stages.At.netGain g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q ∧
           evidence.estimate.map (fun (base, bill) => (income base, bill.val)) =
             annualDispositionEstimate g q (Stages.xsCA g ca ctx.views.canada q)
@@ -415,8 +422,7 @@ theorem preparationPoolAt_tables_and_paid_spec (hs : (input x).Small) (hd : (inp
       filedRead selectedRead readItems abroad cadPlaced usdPlaced cadRead usdRead second.filedSmall shareFits)
     intro r value
     simpa only [itemsCAEq, itemsUSEq, ← rates, second.filed] using value
-  · intro billSmall
-    have netSpec : filedSaleNet filed ⦃ r => r.val = Returns.netCapital (canadaReturn filed) ⦄ := by
+  · have netSpec : filedSaleNet filed ⦃ r => r.val = Returns.netCapital (canadaReturn filed) ⦄ := by
       unfold filedSaleNet
       step with canada_capital_spec filed.income as ⟨gain, gainEq⟩
       step with canada_loss_deduction_spec filed as ⟨loss, lossEq⟩
@@ -433,15 +439,43 @@ theorem preparationPoolAt_tables_and_paid_spec (hs : (input x).Small) (hd : (inp
       have := big_eq
       omega
     have estimateBillSmall (pair : taxes.Income × U128) (inEstimate : pair ∈ estimate) :
-        pair.2.val ≤ 16 * big := by
+        pair.2.val ≤ 2 ^ 75 := by
       have found : estimate = some pair := inEstimate
       have read := estimateEq
       rw [found] at read
       have bill := annualDispositionEstimate_bill read
       rw [bill, ← rates, second.filed]
-      exact billSmall
+      have before := second.before
+      unfold Stages.At.before at before
+      exact before
+    have estimateTotalSmall (pair : taxes.Income × U128) (inEstimate : pair ∈ estimate) :
+        (income pair.1).total + net.val ≤ 2 ^ 52 := by
+      have found : estimate = some pair := inEstimate
+      have read := estimateEq
+      rw [found] at read
+      unfold annualDispositionEstimate at read
+      dsimp only at read
+      split at read
+      · have baseEq := congrArg Prod.fst (Option.some.inj read)
+        dsimp only at baseEq
+        rw [baseEq]
+        have gross := caBaseAt_total_le g q (itemsAs who ctx.cad items) (itemsAs who x.paid items)
+          (Returns.netCapital (canadaReturn filed)) .canada 0
+        have lower := dispositionBase_total_le
+          (Returns.caBaseAt g q (itemsAs who ctx.cad items) (itemsAs who x.paid items)
+            (Returns.netCapital (canadaReturn filed)) .canada 0) (canadaReturn filed).foreign
+        have paidTotal : total (itemsAs who ctx.cad items) (·.1.amount) ≤ 2 ^ 50 := by
+          rw [show total (itemsAs who ctx.cad items) (·.1.amount) = total (pairsOf ctx.cad items.val) (·.1) from
+            total_itemsOf who ctx.cad items.val Prod.fst]
+          exact caFits
+        have netLe : net.val ≤ 2 ^ 50 := by
+          rw [netEq, second.filed]
+          exact netBound
+        rw [← netEq] at gross lower ⊢
+        omega
+      · cases read
     refine ⟨⟨filed, net, estimate, filedRead, netRun, estimateRun, netSmall, estimateSmall,
-      estimateBillSmall⟩, ?_, ?_⟩
+      estimateBillSmall, estimateTotalSmall⟩, ?_, ?_⟩
     · simpa only [Stages.At.netGain, second.filed] using netEq
     · simpa only [itemsCAEq, itemsUSEq, ← rates, second.filed] using estimateEq
 
@@ -471,8 +505,7 @@ theorem preparationPoolAt_common_and_paid_spec (hs : (input x).Small) (hd : (inp
     let filed := Stages.At.filed g us ca view (usGainS x g us) (caGainS x g ca) (input x).carried q
     (preparationPoolAt x x.paid y p member ⦃ r =>
       r.val = annualDispositionPool g q items items ca.rates filed member.canada_view.taxes ⦄) ∧
-      (Stages.At.before g us ca view (usGainS x g us) (caGainS x g ca) (input x).carried q ≤ 16 * big →
-        ∃ evidence : SalePaidAtInputs x x.paid y p member,
+      (∃ evidence : SalePaidAtInputs x x.paid y p member,
           evidence.net.val = Returns.netCapital filed ∧
           evidence.estimate.map (fun (base, bill) => (income base, bill.val)) =
             annualDispositionEstimate g q items items ca.rates filed member.canada_view.taxes) := by

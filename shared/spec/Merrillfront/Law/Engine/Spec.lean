@@ -21,7 +21,8 @@ its purposes); each account's wrapper, by its number; the household's election
 to file jointly for the year and the year before, and what it chooses of each
 person's gifts in Canada (`Canada.GiftClaim`); each country's figures for
 the year and the wrappers it shelters; the payments dated in the year; each
-country's record of each person's realized gains; what each person carries in
+country's record of each person's realized gains; each person's dispositions,
+their US and Canadian gains paired; what each person carries in
 (`Carry`); and what was withheld from each toward Canada in the year, which
 the next year's Canadian instalments read.
 
@@ -116,6 +117,8 @@ structure Input where
   usShortGain : Fin people → ℕ
   usShortLoss : Fin people → ℕ
   canadaGains : Fin people → List (Realized ℕ)
+  /-- Each person's dispositions in the year, in the units of the two books. -/
+  sales : Fin people → List StockSales.Disposition
   carried : Fin people → Carry ℕ
   /-- What was withheld from each person toward Canada in the year. -/
   withheld : Fin people → ℕ
@@ -156,7 +159,7 @@ def settle (rates : Canada.Rates) (r : Returns (Fin e.people) ℕ) : Assessed (F
 household and law the input describes, and what follows from them. -/
 def assess (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fin e.people) Wrapper Status US.Rates)
     (ca : TaxTreatment e.year (Fin e.people) Wrapper Status Canada.Rates) : Assessed (Fin e.people) :=
-  e.settle ca.rates (Returns.of g us ca e.paid e.usGains e.canadaGains e.carried)
+  e.settle ca.rates (Returns.of g us ca e.paid e.usGains e.canadaGains e.sales e.carried)
 
 end Input
 

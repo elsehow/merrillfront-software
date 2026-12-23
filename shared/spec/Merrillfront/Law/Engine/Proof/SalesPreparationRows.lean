@@ -159,19 +159,19 @@ on the modeled dispositions. A projected residual has no observed payment. -/
 structure PreparedClassificationBounds (linked : alloc.vec.Vec Sale)
     (residual : Option StockSales.Disposition) (pool : U128) : Prop where
   fitsUS : ((preparedDispositions linked residual).map (·.us.natAbs)).sum ≤ U128.max
-  fitsCA : ((preparedDispositions linked residual).map (·.canada.toNat)).sum ≤ big
+  fitsCA : ((preparedDispositions linked residual).map (·.canada.toNat)).sum ≤ 2 ^ 52
   count : (preparedDispositions linked residual).length ≤ Usize.max
-  poolSmall : pool.val ≤ big
+  poolSmall : pool.val ≤ 2 ^ 75
   observed : ∀ s ∈ preparedDispositions linked residual, ∀ a ∈ s.paidUS, a ≤ big
 
-def preparedSummaryWithCarry (member : taxes.returns.Person) (c : StockSales.Classification) : SaleSummary :=
+def preparedSummaryWithCarry (member : taxes.returns.Person) (c : StockSales.Classification) : StockSales.Sourced :=
   let carry := member.carried.us_losses.short.val + member.carried.us_losses.long.val
   let abroad := member.facts.status.resident_in_canada
   ⟨c.canadianGain, c.treatyGain, c.domesticGain, c.foreignLoss + (if abroad then carry else 0),
     c.domesticLoss + (if abroad then 0 else carry), c.estimated, c.canadianLong, c.treatyLong, c.domesticLong⟩
 
 def preparedMemberSummary (member : taxes.returns.Person) (linked : alloc.vec.Vec Sale)
-    (annualUS annualCA : I128) (pool : U128) : SaleSummary :=
+    (annualUS annualCA : I128) (pool : U128) : StockSales.Sourced :=
   let sales := preparedDispositions linked (projectedResidual (preparedResidualGains linked member annualUS annualCA))
   preparedSummaryWithCarry member
     (StockSales.classifyAll member.facts.status.resident_in_canada pool.val
@@ -192,7 +192,7 @@ theorem prepared_classification_read (linked : alloc.vec.Vec Sale) (residual : O
     cases residual <;> rfl
   have usBound : ((linked.val ++ residual.toList).map (·.us.val.natAbs)).sum ≤ U128.max := by
     simpa only [← same, List.map_map, Function.comp_def, disposition] using bounds.fitsUS
-  have caBound : ((linked.val ++ residual.toList).map (·.canada.val.toNat)).sum ≤ big := by
+  have caBound : ((linked.val ++ residual.toList).map (·.canada.val.toNat)).sum ≤ 2 ^ 52 := by
     simpa only [← same, List.map_map, Function.comp_def, disposition] using bounds.fitsCA
   have count : (linked.val ++ residual.toList).length ≤ Usize.max := by
     simpa only [← same, List.length_map] using bounds.count
@@ -242,14 +242,14 @@ private def carriedLosses (member : taxes.returns.Person) (row : taxes.returns.s
 private theorem carried_row_read (member : taxes.returns.Person) (row : taxes.returns.sales.Sources)
     (weight foreignLoss domesticLoss : U128)
     (read : carriedLosses member row = .ok (foreignLoss, domesticLoss)) :
-    saleSummary { row with foreign_loss := foreignLoss, domestic_loss := domesticLoss } =
+    sourced { row with foreign_loss := foreignLoss, domestic_loss := domesticLoss } =
       preparedSummaryWithCarry member (classified row weight) := by
   cases abroad : member.facts.status.resident_in_canada <;>
     simp only [carriedLosses, abroad, Bool.false_eq_true, ite_false, ite_true] at read <;>
     obtain ⟨carry, addCarry, tail⟩ := bind_success read <;>
     obtain ⟨adjusted, added, finish⟩ := bind_success tail <;>
     obtain ⟨hForeign, hDomestic⟩ := Prod.mk.inj (Result.ok_injective finish) <;>
-    simp [saleSummary, preparedSummaryWithCarry, classified, abroad, ← hForeign, ← hDomestic,
+    simp [sourced, preparedSummaryWithCarry, classified, abroad, ← hForeign, ← hDomestic,
       unsigned_add_of_ok added, unsigned_add_of_ok addCarry]
 
 /-- On a successful member iteration, the native appended row classifies
@@ -279,7 +279,7 @@ theorem prepare_body_appends_summary
     (run : taxes.returns.sales.prepare_loop0.body input paid sales empty y basis rows p =
       .ok (.cont (after, basisAfter, rowsAfter, q))) :
     ∃ pool, preparationPoolAt input paid y p member = .ok pool ∧
-      rowsAfter.val.map saleSummary = rows.val.map saleSummary ++
+      rowsAfter.val.map sourced = rows.val.map sourced ++
         [preparedMemberSummary member (preparedLinkedAt sales empty p) annualUS annualCA pool] := by
   have lt := (List.getElem?_eq_some_iff.mp memberAt).1
   have inside : p < input.people.len := by scalar_tac
@@ -373,7 +373,7 @@ classifying it against the preliminary tables. In particular, the expected
 pool is the result of the preliminary Canadian calculation. -/
 structure SaleSummaryAtInputs (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
     (sales : Slice (alloc.vec.Vec Sale))
-    (base : taxes.returns.Year1) (p : Usize) (expected : SaleSummary) where
+    (base : taxes.returns.Year1) (p : Usize) (expected : StockSales.Sourced) where
   member : taxes.returns.Person
   annualUS : I128
   annualCA : I128
@@ -396,7 +396,7 @@ structure SaleSummaryAtInputs (input : taxes.returns.Input) (paid : alloc.vec.Ve
 summary. Choose the pool for each member independently. -/
 def SaleSummariesReady (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
     (sales : Slice (alloc.vec.Vec Sale))
-    (base : taxes.returns.Year1) (expected : Fin input.people.length → SaleSummary) : Prop :=
+    (base : taxes.returns.Year1) (expected : Fin input.people.length → StockSales.Sourced) : Prop :=
   ∀ (p : Usize) (active : p.val < input.people.length),
     Nonempty (SaleSummaryAtInputs input paid sales base p (expected ⟨p.val, active⟩))
 
@@ -406,12 +406,12 @@ even though the pass updates the US-facing source rows as it goes. -/
 theorem prepare_first_pass_summaries
     (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
     (sales : Slice (alloc.vec.Vec Sale))
-    (base : taxes.returns.Year1) (expected : Fin input.people.length → SaleSummary)
+    (base : taxes.returns.Year1) (expected : Fin input.people.length → StockSales.Sourced)
     (ready : SaleSummariesReady input paid sales base expected)
     (people joint after basisAfter rowsAfter)
     (ran : taxes.returns.sales.prepare_loop0 input paid sales base (alloc.vec.Vec.new _)
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize = .ok (people, joint, after, basisAfter, rowsAfter)) :
-    rowsAfter.val.map saleSummary = List.ofFn expected := by
+    rowsAfter.val.map sourced = List.ofFn expected := by
   let summaries := List.ofFn expected
   have size : summaries.length = input.people.length := by simp [summaries]
   have maxSize : input.people.length ≤ Usize.max := by have := input.people.property; scalar_tac
@@ -419,8 +419,8 @@ theorem prepare_first_pass_summaries
   refine SalesShape.successful_loop
     (fun (t, b, r, p) => taxes.returns.sales.prepare_loop0.body input paid sales (alloc.vec.Vec.new _) t b r p)
     (fun (t, _, r, p) => FilingTablesUnchanged base t ∧ p.val ≤ input.people.length ∧
-      r.val.map saleSummary = summaries.take p.val)
-    (fun (_, _, _, _, r) => r.val.map saleSummary = summaries)
+      r.val.map sourced = summaries.take p.val)
+    (fun (_, _, _, _, r) => r.val.map sourced = summaries)
     (fun (_, _, _, p) => input.people.length - p.val) ?_ _
     (people, joint, after, basisAfter, rowsAfter) ?_ ran
   · rintro ⟨t, basis, rows, p⟩ output ⟨same, inRange, written⟩ body
@@ -438,7 +438,7 @@ theorem prepare_first_pass_summaries
         (ControlFlow.done.inj (Result.ok_injective body))
       change rows = finalRows at rowsEq
       have allWritten : summaries.length ≤ p.val := by rw [size]; exact reachedEnd
-      change finalRows.val.map saleSummary = summaries
+      change finalRows.val.map sourced = summaries
       rw [← rowsEq, written, List.take_of_length_le allWritten]
     | cont next =>
       obtain ⟨following, followingBasis, followingRows, q⟩ := next
@@ -463,7 +463,7 @@ theorem prepare_first_pass_summaries
       rw [poolEq, evidence.summary] at appended
       have index : p.val < summaries.length := by rw [size]; exact active
       have atIndex : summaries[p.val] = expected ⟨p.val, active⟩ := by simp [summaries]
-      have nextPrefix : followingRows.val.map saleSummary = summaries.take q.val := by
+      have nextPrefix : followingRows.val.map sourced = summaries.take q.val := by
         rw [appended, written, increment, List.take_succ_eq_append_getElem index, atIndex]
       refine ⟨⟨⟨unchanged.paid.trans same.paid, unchanged.xsUS.trans same.xsUS,
         unchanged.usGain.trans same.usGain, unchanged.caGain.trans same.caGain, unchanged.filed.trans same.filed⟩,
@@ -477,10 +477,10 @@ successful preparation returns the first pass's summary rows unchanged. -/
 theorem prepare_summaries
     (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
     (sales : Slice (alloc.vec.Vec Sale))
-    (base : taxes.returns.Year1) (expected : Fin input.people.length → SaleSummary)
+    (base : taxes.returns.Year1) (expected : Fin input.people.length → StockSales.Sourced)
     (ready : SaleSummariesReady input paid sales base expected)
     (out) (run : taxes.returns.sales.prepare input paid sales base = .ok out) :
-    out.1.2.val.map saleSummary = List.ofFn expected := by
+    out.1.2.val.map sourced = List.ofFn expected := by
   unfold taxes.returns.sales.prepare at run
   obtain ⟨⟨people, joint, prepared, basis, rows⟩, ran, rest⟩ := bind_success run
   have summaries := prepare_first_pass_summaries input paid sales base expected ready
@@ -496,12 +496,12 @@ ensuring the whole preparation finishes. -/
 theorem prepare_summaries_spec
     (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
     (sales : Slice (alloc.vec.Vec Sale))
-    (base : taxes.returns.Year1) (expected : Fin input.people.length → SaleSummary)
+    (base : taxes.returns.Year1) (expected : Fin input.people.length → StockSales.Sourced)
     (ready : SaleSummariesReady input paid sales base expected)
     (P : (alloc.vec.Vec Weights × alloc.vec.Vec taxes.returns.sales.Sources) × taxes.returns.Year1 → Prop)
     (finishes : taxes.returns.sales.prepare input paid sales base ⦃ r => P r ⦄) :
     taxes.returns.sales.prepare input paid sales base ⦃ r =>
-      r.1.2.val.map saleSummary = List.ofFn expected ∧ P r ⦄ := by
+      r.1.2.val.map sourced = List.ofFn expected ∧ P r ⦄ := by
   cases run : taxes.returns.sales.prepare input paid sales base with
   | ret out =>
     simp only [run, WP.spec_ok] at finishes ⊢

@@ -16,10 +16,10 @@ exactly what the specification says.
 **Small enough** (`Input.Small`): every amount the input gives, added up, is
 at most 2⁵⁰ cents (over eleven trillion dollars), each of the year's figures
 and each investment in a contract at most that, each fraction in Canada's
-figures at most 2²⁰ over 2²⁰, and the people, the payments, the year and
-every date fewer than 2³². Rust's integers are bounded and the
-specification's are not; the bound leaves every product the engine forms well
-inside 128 bits.
+figures at most 2²⁰ over 2²⁰, the people, the payments, the year and every
+date fewer than 2³², and each person's dispositions fewer than 2³¹. Rust's
+integers are bounded and the specification's are not; the bound leaves every
+product the engine forms well inside 128 bits.
 
 `f x ⦃ r => P r ⦄` reads "running `f x` finishes without panicking and returns
 an `r` for which `P r` holds".
@@ -55,14 +55,20 @@ def carrySize (c : Carry ℕ) : ℕ :=
   total US.groupings (fun b => (c.foreign b.1 b.2).left.sum + (c.foreign b.1 b.2).room) + c.minimum.left.sum +
     c.rrspRoom + c.sponsorWages + c.owing + c.usLosses.total + c.canadaLosses + c.gifts.left.sum
 
+/-- The amounts a disposition gives: its gain in each book, its long-term
+part, and any payment observed on it. -/
+def saleSize (d : StockSales.Disposition) : ℕ :=
+  d.us.natAbs + d.canada.natAbs + d.long.natAbs + d.paidUS.getD 0
+
 /-- **Every amount the input gives, added up**: payments, gains and losses
-each counted whole, what each person carries in but for their investments,
-and what was withheld. -/
+each counted whole, each disposition's amounts, what each person carries in
+but for their investments, and what was withheld. -/
 def size : ℕ :=
   total e.paid e.paymentSize +
     total (List.finRange e.people) fun p =>
       total (e.usGains p) (·.gain.natAbs) + total (e.canadaGains p) (·.gain.natAbs) + carrySize (e.carried p) +
-        e.withheld p + e.usCurrencyLoss p + e.usCurrencyGain p + e.usShortGain p + e.usShortLoss p
+        e.withheld p + e.usCurrencyLoss p + e.usCurrencyGain p + e.usShortGain p + e.usShortLoss p +
+        total (e.sales p) saleSize
 
 /-- A schedule's widths are each at most the bound. -/
 def scheduleSmall (s : Schedule) : Prop := ∀ b ∈ s.bands, b.width ≤ bound
@@ -92,7 +98,8 @@ def canadaSmall (r : Canada.Rates) : Prop :=
 
 /-- **Small enough for Rust**: every amount given, added up, at most the
 bound; each figure and each investment in a contract at most it; and the
-people, the payments, the year and every date fewer than 2³². -/
+people, the payments, the year and every date fewer than 2³², and each
+person's dispositions fewer than 2³¹. -/
 structure Small : Prop where
   size : e.size ≤ bound
   us : usSmall e.usFigures
@@ -100,6 +107,7 @@ structure Small : Prop where
   investment : ∀ p a, (e.carried p).investment a ≤ bound
   people : e.people < 2 ^ 32
   payments : e.paid.length < 2 ^ 32
+  sales : ∀ p, (e.sales p).length < 2 ^ 31
   year : e.year.year < 2 ^ 32
   born : ∀ p, (e.born p).year < 2 ^ 32
   dates : ∀ x ∈ e.paid, x.date.year < 2 ^ 32

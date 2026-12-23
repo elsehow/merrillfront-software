@@ -55,7 +55,7 @@ def candidateLosses (members : alloc.vec.Vec Usize) (rows : alloc.vec.Vec taxes.
 def totalCapital (members : alloc.vec.Vec Usize) (rows : alloc.vec.Vec taxes.returns.sales.Sources) : ℕ :=
   groupSum members rows salesGains
 
-private theorem grossCapital_le (members : alloc.vec.Vec Usize) (rows : alloc.vec.Vec taxes.returns.sales.Sources) (s : Source) :
+theorem grossCapital_le (members : alloc.vec.Vec Usize) (rows : alloc.vec.Vec taxes.returns.sales.Sources) (s : Source) :
     grossCapital members rows s ≤ totalCapital members rows := by
   unfold grossCapital totalCapital groupSum total
   induction members.val with
@@ -83,7 +83,7 @@ def capitalAfterLimit (members : alloc.vec.Vec Usize) (f : taxes.us.Filing)
     | .canada => weights.1
     | .resourced => weights.2.1), weights.2.2.1, weights.2.2.2⟩
 
-private theorem limited_gain_le (members : alloc.vec.Vec Usize) (f : taxes.us.Filing)
+theorem limited_gain_le (members : alloc.vec.Vec Usize) (f : taxes.us.Filing)
     (rows : alloc.vec.Vec taxes.returns.sales.Sources) (s : Source) :
     (capitalAfterLimit members f rows).gain s ≤ grossCapital members rows s := by
   unfold capitalAfterLimit
@@ -336,7 +336,7 @@ def stripCapitalModel (members : alloc.vec.Vec Usize) (rows : alloc.vec.Vec taxe
       old c s - ((rows.val[p.val]?.map fun row => capitalGainAt row s).getD 0)
     else old c s).getD (fun _ _ => 0)
 
-private theorem basisWithoutCapital_model (members : alloc.vec.Vec Usize) (rows : alloc.vec.Vec taxes.returns.sales.Sources)
+theorem basisWithoutCapital_model (members : alloc.vec.Vec Usize) (rows : alloc.vec.Vec taxes.returns.sales.Sources)
     (basis : alloc.vec.Vec Weights) :
     basisWithoutCapital members rows basis = stripCapitalModel members rows (basis.val.map baskets) := by
   apply List.ext_getElem

@@ -353,6 +353,24 @@ def giftClaim (n : ℕ) (c : taxes.returns.GiftClaim) : Canada.GiftClaim (Fin n)
 
 /-! ## The input -/
 
+/-- A disposition, as the specification reads it. -/
+def disposition (s : taxes.returns.sales.Sale) : StockSales.Disposition where
+  us := s.us.val
+  canada := s.canada.val
+  long := s.long.val
+  paidUS := s.paid_us.map (·.val)
+  taxableAbroad := s.loss_rule.taxable_abroad
+  highestRate := s.loss_rule.highest_rate_ppm.val
+
+/-- What a person's dispositions came to, as the specification reads it. -/
+def sourced (r : taxes.returns.sales.Sources) : StockSales.Sourced :=
+  ⟨r.canadian_gain.val, r.treaty_gain.val, r.domestic_gain.val,
+    r.foreign_loss.val, r.domestic_loss.val, r.estimated.val,
+    r.canadian_long.val, r.treaty_long.val, r.domestic_long.val⟩
+
+/-- Nothing sourced. -/
+def noneSourced : StockSales.Sourced := ⟨0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+
 /-- The Rust input, read: `n` people, the number of its list. -/
 def input (x : taxes.returns.Input) : Engine.Input where
   year := ⟨x.year.val⟩
@@ -376,6 +394,7 @@ def input (x : taxes.returns.Input) : Engine.Input where
   usCurrencyGain p := (x.people.val[p.val]'(by simp)).us_currency_gain.val
   usGains p := (x.people.val[p.val]'(by simp)).us_gains.val.map realized
   canadaGains p := (x.people.val[p.val]'(by simp)).canada_gains.val.map realized
+  sales p := ((x.sales.val[p.val]?).map fun v => v.val.map disposition).getD []
   carried p := carry (x.people.val[p.val]'(by simp)).carried
   withheld p := (x.people.val[p.val]'(by simp)).withheld.val
 
@@ -418,7 +437,8 @@ def carriedOut (n : ℕ) (cs : alloc.vec.Vec taxes.returns.Carry) (p : Fin n) : 
   (cs.val.map carry).getD p.val Carry.none
 
 def returns (n : ℕ) (r : taxes.returns.Returns) : Returns (Fin n) ℕ :=
-  ⟨r.us.val.map (usReturn n), r.canada.val.filterMap (canadaReturnOf n), carriedOut n r.carried⟩
+  ⟨r.us.val.map (usReturn n), r.canada.val.filterMap (canadaReturnOf n), carriedOut n r.carried,
+    fun p => ((r.sources.val[p.val]?).map sourced).getD noneSourced⟩
 
 def assessed (n : ℕ) (a : taxes.returns.Assessed) : Engine.Assessed (Fin n) :=
   ⟨returns n a.year, a.refund.val, a.us_base.val, a.canada_base.val, carriedOut n a.carried⟩

@@ -13,13 +13,13 @@ namespace Merrillfront.Law.RustTaxes
 
 open SalesShape
 
-/-- Replace the opening passive capital aggregate by the disposition-level
-amounts, preserving the ordinary income in each basket. -/
-def openingSaleBasis (foreign : ModelBasket) (origin : Source) (aggregate : ℕ)
-    (row : SaleSummary) : ModelBasket
+/-- Replace the opening passive capital aggregate, which the receipt places
+in the US, by the disposition-level amounts, preserving the ordinary income
+in each basket. -/
+def openingSaleBasis (foreign : ModelBasket) (aggregate : ℕ)
+    (row : StockSales.Sourced) : ModelBasket
   | .general, s => foreign .general s
-  | .passive, s => foreign .passive s - (if s = origin then aggregate else 0) +
-      (match s with | .us => row.domesticGain | .canada => row.canadianGain | .resourced => row.treatyGain)
+  | .passive, s => foreign .passive s - (if s = .us then aggregate else 0) + row.gainAt s
 
 private theorem basis_read {α : Type} {v : alloc.vec.Vec α} {i : Usize} {a : α}
     (run : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i = .ok a) : v.val[i.val]? = some a := by
@@ -40,16 +40,6 @@ private theorem sub_value {a b out : U128} (run : (a - b : Result U128) = .ok ou
   have := eq.2.1
   omega
 
-private theorem withoutAggregate_read (a out : taxes.PerSource U128) (atSource : taxes.Source) (gain : U128)
-    (run : taxes.returns.sales.without_aggregate a atSource gain = .ok out) :
-    ∀ s, amounts out s = amounts a s - (if s = source atSource then gain.val else 0) := by
-  cases atSource <;> unfold taxes.returns.sales.without_aggregate at run
-  all_goals
-    obtain ⟨remaining, sub, finish⟩ := bind_success run
-    obtain rfl := Result.ok_injective finish
-    intro s
-    cases s <;> simp [amounts, perSource, source, sub_value sub]
-
 variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
   {us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates}
   {ca : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status Canada.Rates}
@@ -57,12 +47,12 @@ variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
 /-- The opening US credit weights for one member, from their receipts
 and reported sale classification. -/
 def saleBasisAt (us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates)
-    (p : Fin x.people.length) (origin : Source) (row : SaleSummary) : ModelBasket :=
-  openingSaleBasis ((receiveWithGain (g := g) (us := us) p origin).totals us.rates.limits).foreign
-    origin ((usGainS x g us p).toNat + x.people.val[p.val].us_short_gain.val) row
+    (p : Fin x.people.length) (row : StockSales.Sourced) : ModelBasket :=
+  openingSaleBasis ((receiveWithGain (g := g) (us := us) p .us).totals us.rates.limits).foreign
+    ((usGainS x g us p).toNat + x.people.val[p.val].us_short_gain.val) row
 
 /-- The basis and summary appended for one member use the same sourced gross
-sale gains. The retained annual income is computed with the chosen gain source. -/
+sale gains. The retained annual income is computed with the gains in the US. -/
 theorem prepare_body_appends_basis (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {ctx : AssemblyView x g ca} {base y after : taxes.returns.Year1}
     (tables : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain base)
@@ -74,9 +64,8 @@ theorem prepare_body_appends_basis (hv : InputValid x) (hs : (input x).Small) (h
     (run : taxes.returns.sales.prepare_loop0.body x ctx.cad sales empty y basis rows p =
       .ok (.cont (after, basisAfter, rowsAfter, q))) :
     let P : Fin x.people.length := ⟨p.val, lt⟩
-    ∃ row ga, after.gain_at.val[p.val]? = some ga ∧
-      rowsAfter.val.map saleSummary = rows.val.map saleSummary ++ [row] ∧
-      basisAfter.val.map baskets = basis.val.map baskets ++ [saleBasisAt (g := g) us P (source ga) row] := by
+    ∃ row, rowsAfter.val.map sourced = rows.val.map sourced ++ [row] ∧
+      basisAfter.val.map baskets = basis.val.map baskets ++ [saleBasisAt (g := g) us P row] := by
   let P : Fin x.people.length := ⟨p.val, lt⟩
   have shape := (prepare_body_shape x ctx.cad sales empty y basis rows p _ run).1
   have inside : p < x.people.len := by scalar_tac
@@ -111,15 +100,13 @@ theorem prepare_body_appends_basis (hv : InputValid x) (hs : (input x).Small) (h
   obtain ⟨⟨row, _, _⟩, _, run⟩ := bind_success run
   obtain ⟨⟨foreignLoss, domesticLoss⟩, _, run⟩ := bind_success run
   obtain ⟨paymentRows, _, run⟩ := bind_success run
-  obtain ⟨sourceRows, _, run⟩ := bind_success run
+  obtain ⟨⟨_, back⟩, sourceRun, run⟩ := bind_success run
   obtain ⟨raw, receivedRun, run⟩ := bind_success run
   obtain ⟨total, totalRun, run⟩ := bind_success run
   obtain ⟨net, netRun, run⟩ := bind_success run
   obtain ⟨short, shortRun, run⟩ := bind_success run
   obtain ⟨old, oldRun, run⟩ := bind_success run
-  obtain ⟨ga, sourceRun, run⟩ := bind_success run
-  have gaRead := basis_read sourceRun
-  obtain ⟨passive, passiveRun, run⟩ := bind_success run
+  obtain ⟨remaining, removeRun, run⟩ := bind_success run
   obtain ⟨u, addUS, run⟩ := bind_success run
   obtain ⟨c, addCA, run⟩ := bind_success run
   obtain ⟨r, addTreaty, run⟩ := bind_success run
@@ -127,10 +114,18 @@ theorem prepare_body_appends_basis (hv : InputValid x) (hs : (input x).Small) (h
   obtain ⟨rs, pushRow, run⟩ := bind_success run
   obtain ⟨_, _, finish⟩ := bind_success run
   obtain ⟨rfl, rfl, rfl, rfl⟩ := ControlFlow.cont.inj (Result.ok_injective finish)
+  let sourceRows := back taxes.Source.Us
   have newLength := shape.gainAtLength.trans gainLength
-  have haveSource : p.val < sourceRows.length := by simpa only [newLength] using lt
-  have readSource := gaRead
-  rw [List.getElem?_eq_getElem haveSource, Option.some.injEq] at readSource
+  have haveSource : p.val < sourceRows.length := by
+    have : sourceRows.length = x.people.length := newLength
+    omega
+  have readSource : sourceRows.val[p.val]'haveSource = .Us := by
+    have backEq : back = y.gain_at.set p := by
+      rw [alloc.vec.Vec.index_mut_slice_index, alloc.vec.Vec.index_mut_usize] at sourceRun
+      obtain ⟨_, _, ends⟩ := bind_success sourceRun
+      exact (Prod.mk.inj (Result.ok_injective ends)).2.symm
+    simp only [sourceRows, backEq, alloc.vec.Vec.set_val_eq]
+    exact List.getElem_set_self _
   let prepared := { y with gain_at := sourceRows, treaty := treatyRows, canada_paid := paymentRows }
   have stable : FilingTablesUnchanged base prepared :=
     ⟨same.paid, same.xsUS, same.usGain, same.caGain, same.filed⟩
@@ -142,6 +137,7 @@ theorem prepare_body_appends_basis (hv : InputValid x) (hs : (input x).Small) (h
   change totals total = (receiveWithGain (g := g) (us := us) P (source (sourceRows.val[p.val]'haveSource))).totals
     us.rates.limits at totalEq
   rw [readSource] at totalEq
+  simp only [source] at totalEq
   have foreignEq := congrArg US.Totals.foreign totalEq
   have netEq := to_nat_spec usGain
   rw [netRun, WP.spec_ok] at netEq
@@ -149,7 +145,7 @@ theorem prepare_body_appends_basis (hv : InputValid x) (hs : (input x).Small) (h
   rw [shortRun, WP.spec_ok] at shortEq
   have oldEq := add_value oldRun
   rw [netEq, shortEq, ← atGain, rep.usGain, ← memberRead] at oldEq
-  have passiveEq := withoutAggregate_read _ _ _ _ passiveRun
+  have removed := sub_value removeRun
   let newBasis : Weights := { total.foreign with passive := { us := u, canada := c, resourced := r } }
   let newRow := { row with foreign_loss := foreignLoss, domestic_loss := domesticLoss }
   change basis.push newBasis = .ok basisAfter at pushBasis
@@ -158,7 +154,7 @@ theorem prepare_body_appends_basis (hv : InputValid x) (hs : (input x).Small) (h
   rw [pushBasis, WP.spec_ok] at basisPushed
   have rowsPushed := alloc.vec.Vec.push_spec rows newRow roomRows
   rw [pushRow, WP.spec_ok] at rowsPushed
-  refine ⟨saleSummary newRow, ga, gaRead, ?_, ?_⟩
+  refine ⟨sourced newRow, ?_, ?_⟩
   · simp only [rowsPushed, List.map_append, List.map_singleton]
   · rw [basisPushed, List.map_append, List.map_singleton]
     congr 2
@@ -168,36 +164,24 @@ theorem prepare_body_appends_basis (hv : InputValid x) (hs : (input x).Small) (h
     cases category with
     | general => rfl
     | passive =>
-      have select := passiveEq s
-      rw [oldEq] at select
+      rw [oldEq] at removed
       cases s <;>
-        simp only [openingSaleBasis, baskets, perCategory, amounts, perSource, saleSummary, newBasis, newRow] at select ⊢
-      · rw [add_value addUS, select]
-      · rw [add_value addCA, select]
-      · rw [add_value addTreaty, select]
+        simp only [openingSaleBasis, baskets, perCategory, amounts, perSource, sourced, newBasis, newRow,
+          StockSales.Sourced.gainAt, ↓reduceIte, reduceCtorEq, Nat.sub_zero]
+      · rw [add_value addUS, removed]
+      · rw [add_value addCA]
+      · rw [add_value addTreaty]
 
-private theorem previousGainRead (people : alloc.vec.Vec taxes.returns.Person) (credits : SaleCreditRows)
-    (i j : ℕ) (different : i ≠ j) :
-    (saleCreditStep people credits i).1[j]? = credits.1[j]? := by
-  unfold saleCreditStep
-  split
-  · rfl
-  · dsimp only
-    split
-    · rfl
-    · exact List.getElem?_set_ne different
-
-/-- Every opened basis row follows the matching gain-source selection and
-disposition summary. -/
+/-- Every opened basis row follows the matching disposition summary. -/
 def SaleBasisRows (us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates)
-    (y : taxes.returns.Year1) (basis : alloc.vec.Vec Weights)
+    (basis : alloc.vec.Vec Weights)
     (rows : alloc.vec.Vec taxes.returns.sales.Sources) (count : ℕ) : Prop :=
-  ∀ p : Fin x.people.length, p.val < count → ∃ row ga,
-    y.gain_at.val[p.val]? = some ga ∧ (rows.val.map saleSummary)[p.val]? = some row ∧
-      (basis.val.map baskets)[p.val]? = some (saleBasisAt (g := g) us p (source ga) row)
+  ∀ p : Fin x.people.length, p.val < count → ∃ row,
+    (rows.val.map sourced)[p.val]? = some row ∧
+      (basis.val.map baskets)[p.val]? = some (saleBasisAt (g := g) us p row)
 
 /-- A successful first pass opens each basis row using that member's
-receipts, chosen gain source, and matching per-disposition gross gains. -/
+receipts and matching per-disposition gross gains. -/
 theorem prepare_first_pass_basis (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {ctx : AssemblyView x g ca} {base : taxes.returns.Year1}
     (tables : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain base)
@@ -205,13 +189,13 @@ theorem prepare_first_pass_basis (hv : InputValid x) (hs : (input x).Small) (hd 
     (people joint y basis rows)
     (run : taxes.returns.sales.prepare_loop0 x ctx.cad sales base
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize = .ok (people, joint, y, basis, rows)) :
-    SaleBasisRows (g := g) us y basis rows x.people.length := by
+    SaleBasisRows (g := g) us basis rows x.people.length := by
   have maxSize : x.people.length ≤ Usize.max := by have := x.people.property; scalar_tac
   unfold taxes.returns.sales.prepare_loop0 at run
   refine successful_loop _
     (fun (t, b, r, i) => FilingTablesUnchanged base t ∧ t.gain_at.length = x.people.length ∧
-      b.length = i.val ∧ r.length = i.val ∧ SaleBasisRows (g := g) us t b r i.val)
-    (fun (_, _, t, b, r) => SaleBasisRows (g := g) us t b r x.people.length)
+      b.length = i.val ∧ r.length = i.val ∧ SaleBasisRows (g := g) us b r i.val)
+    (fun (_, _, t, b, r) => SaleBasisRows (g := g) us b r x.people.length)
     (fun (_, _, _, i) => x.people.length - i.val) ?_ _ _
     ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, tables.gain_at_len, rfl, rfl, by simp [SaleBasisRows]⟩ run
   rintro ⟨t, b, r, i⟩ out ⟨stable, glen, blen, rlen, ih⟩ body
@@ -229,26 +213,22 @@ theorem prepare_first_pass_basis (hv : InputValid x) (hs : (input x).Small) (hd 
     obtain ⟨following, followingBasis, followingRows, j⟩ := next
     obtain ⟨lengths, basisGrow, rowsGrow, raised, inside⟩ := shape
     have keep := (prepare_body_preserves x ctx.cad sales (alloc.vec.Vec.new _) t b r i _ body).1
-    obtain ⟨row, ga, gainRead, rowsAppend, basisAppend⟩ := prepare_body_appends_basis hv hs hd tables stable glen
+    obtain ⟨row, rowsAppend, basisAppend⟩ := prepare_body_appends_basis hv hs hd tables stable glen
       sales (alloc.vec.Vec.new _) b followingBasis r followingRows i j inside (by omega) (by omega) body
-    have gainStep := congrArg Prod.fst (prepare_body_credits x ctx.cad sales (alloc.vec.Vec.new _) t b r i _ body)
-    change following.gain_at.val = (saleCreditStep x.people (t.gain_at.val, t.treaty.val) i.val).1 at gainStep
     have mappedBasisLength : (b.val.map baskets).length = i.val := by simpa using blen
-    have mappedRowsLength : (r.val.map saleSummary).length = i.val := by simpa using rlen
+    have mappedRowsLength : (r.val.map sourced).length = i.val := by simpa using rlen
     refine ⟨⟨⟨keep.paid.trans stable.paid, keep.xsUS.trans stable.xsUS, keep.usGain.trans stable.usGain,
         keep.caGain.trans stable.caGain, keep.filed.trans stable.filed⟩,
       lengths.gainAtLength.trans glen, by omega, by omega, ?_⟩, ?_⟩
     · intro p previous
       by_cases thisMember : p.val = i.val
-      · refine ⟨row, ga, by simpa only [thisMember] using gainRead, ?_, ?_⟩
+      · refine ⟨row, ?_, ?_⟩
         · rw [thisMember, rowsAppend, ← mappedRowsLength, List.getElem?_concat_length]
         · have personEq : (⟨i.val, inside⟩ : Fin x.people.length) = p := Fin.ext thisMember.symm
           rw [basisAppend, personEq, thisMember, ← mappedBasisLength, List.getElem?_concat_length]
       · have earlier : p.val < i.val := by change p.val < j.val at previous; omega
-        obtain ⟨oldRow, oldSource, oldGain, oldSummary, oldBasis⟩ := ih p earlier
-        refine ⟨oldRow, oldSource, ?_, ?_, ?_⟩
-        · rw [gainStep, previousGainRead _ _ _ _ (Ne.symm thisMember)]
-          exact oldGain
+        obtain ⟨oldRow, oldSummary, oldBasis⟩ := ih p earlier
+        refine ⟨oldRow, ?_, ?_⟩
         · rw [rowsAppend, List.getElem?_append_left (by omega)]
           exact oldSummary
         · rw [basisAppend, List.getElem?_append_left (by omega)]
