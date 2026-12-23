@@ -236,5 +236,6 @@ public import Merrillfront.Simulator.Ledger.TieExamples
 public import Merrillfront.Simulator.Ledger.TieGainExamples
 public import Merrillfront.Simulator.Ledger.TieOpeningExamples
 public import Merrillfront.Simulator.Ledger.TieGainJuly
+public import Merrillfront.Simulator.Ledger.TieLastDeaths
 public import Merrillfront.Simulator.Ledger.TieChain
 public import Merrillfront.Simulator.Ledger.TieCarryChain
