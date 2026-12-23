@@ -104,6 +104,7 @@ public import Merrillfront.Household.BrokerRounding
 public import Merrillfront.Household.BrokerSaleRows
 public import Merrillfront.Household.BrokerPurchases
 public import Merrillfront.Household.BrokerBasketCheck
+public import Merrillfront.Household.OneBasket
 public import Merrillfront.Household.BrokerLossCheck
 public import Merrillfront.Household.BrokerWindow
 public import Merrillfront.Household.BrokerBandMeasure

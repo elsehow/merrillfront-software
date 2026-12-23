@@ -15,6 +15,7 @@ import Merrillfront.Simulator.Ledger.TieLastGain
 import Merrillfront.Household.BrokerSaleRows
 import Merrillfront.Household.BrokerPurchases
 import Merrillfront.Household.BrokerBasketCheck
+import Merrillfront.Household.OneBasket
 import Merrillfront.Household.BrokerLossCheck
 import Merrillfront.Household.BrokerBandMeasure
 import Merrillfront.Law.Engine.Proof.Year
@@ -373,6 +374,11 @@ run_cmd do
   covers ``books.basket.outside ``Merrillfront.BrokerCash.Native.outside_spec
   covers ``books.basket.outside ``Merrillfront.BrokerCash.Native.outside_total
   covers ``books.basket.band_shortfall ``Merrillfront.BrokerCash.Native.band_shortfall_spec
+  covers ``books.choice.reached_before ``Merrillfront.OneBasket.reached_before_spec
+  covers ``books.choice.distance ``Merrillfront.OneBasket.distance_spec
+  covers ``books.choice.rank ``Merrillfront.OneBasket.rank_spec
+  covers ``books.choice.whole_shares ``Merrillfront.OneBasket.whole_shares_spec
+  covers ``books.choice.walk ``Merrillfront.OneBasket.walk_spec
   covers ``books.lots.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
   covers ``books.lots.through ``Merrillfront.Monthly.Scheduled.through_spec
   -- A pool's lots are one order: the running totals of the units sold, and each lot's part.

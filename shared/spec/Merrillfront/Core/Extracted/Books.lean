@@ -3229,6 +3229,340 @@ def broker_cash.remaining
   | none => ok none
   | some total1 => ok (U64.checked_sub power total1)
 
+/-- [books::choice::Settings]
+    Source: 'src/choice.rs', lines 15:0-34:1
+    Visibility: public -/
+structure choice.Settings where
+  band : Array Std.U32 4#usize
+  target : Std.U32
+  invest_cash : Bool
+  keep : Std.U64
+  charges : broker_cash.Charges
+  buy_stock_order : alloc.vec.Vec Std.Usize
+  sell_stock_order : alloc.vec.Vec Std.Usize
+  cash_first : alloc.vec.Vec Std.Usize
+  cash_last : alloc.vec.Vec Std.Usize
+
+/-- [books::choice::Lot]
+    Source: 'src/choice.rs', lines 38:0-51:1
+    Visibility: public -/
+structure choice.Lot where
+  security : Std.Usize
+  bond : Bool
+  units : Std.U64
+  price : Std.U128
+  cost : Std.U128
+  short : Bool
+  acquired : Std.U64
+
+/-- [books::choice::Sheltered]
+    Source: 'src/choice.rs', lines 56:0-61:1
+    Visibility: public -/
+structure choice.Sheltered where
+  cash : Std.U64
+  stock : Std.U64
+  bond : Std.U64
+  withheld : Std.U64
+
+/-- [books::choice::Book]
+    Source: 'src/choice.rs', lines 65:0-77:1
+    Visibility: public -/
+structure choice.Book where
+  unit : Std.U64
+  household : Std.U64
+  stock : Std.U64
+  cash : Std.U64
+  review : Bool
+  lots : alloc.vec.Vec choice.Lot
+  sheltered : alloc.vec.Vec choice.Sheltered
+
+/-- [books::choice::Rank]
+    Source: 'src/choice.rs', lines 83:0-89:1
+    Visibility: public -/
+structure choice.Rank where
+  under : Bool
+  distance : Std.U128
+  short : Bool
+  acquired : Std.U64
+  reference : Std.Usize
+
+/-- [books::choice::reached_before]:
+    Source: 'src/choice.rs', lines 94:0-106:1
+    Visibility: public -/
+def choice.reached_before
+  (a : choice.Rank) (b : choice.Rank) : Result Bool := do
+  if a.under != b.under
+  then ok b.under
+  else
+    if a.distance != b.distance
+    then ok (a.distance < b.distance)
+    else
+      if a.short != b.short
+      then ok b.short
+      else
+        if a.acquired != b.acquired
+        then ok (a.acquired < b.acquired)
+        else ok (a.reference < b.reference)
+
+/-- [books::choice::distance]: loop body 0:
+    Source: 'src/choice.rs', lines 123:4-136:1
+    Visibility: public -/
+@[rust_loop_body]
+def choice.distance_loop.body
+  (worth : Std.U128) (found : Std.U128) (rest : Std.U128) (digits : Std.U32) :
+  Result (ControlFlow (Std.U128 × Std.U128 × Std.U32) (Option Std.U128))
+  := do
+  if digits < 12#u32
+  then
+    let next ← rest * 10#u128
+    let o ← lift (U128.checked_mul found 10#u128)
+    match o with
+    | none => ok (done none)
+    | some shifted =>
+      let i ← next / worth
+      let o1 ← lift (U128.checked_add shifted i)
+      match o1 with
+      | none => ok (done none)
+      | some longer =>
+        let rest1 ← next % worth
+        let digits1 ← digits + 1#u32
+        ok (cont (longer, rest1, digits1))
+  else ok (done (some found))
+
+/-- [books::choice::distance]: loop 0:
+    Source: 'src/choice.rs', lines 123:4-136:1
+    Visibility: public -/
+@[rust_loop]
+def choice.distance_loop
+  (worth : Std.U128) (found : Std.U128) (rest : Std.U128) (digits : Std.U32) :
+  Result (Option Std.U128)
+  := do
+  loop
+    (fun (found1, rest1, digits1) => choice.distance_loop.body worth found1
+      rest1 digits1)
+    (found, rest, digits)
+
+/-- [books::choice::distance]:
+    Source: 'src/choice.rs', lines 110:0-136:1
+    Visibility: public -/
+def choice.distance
+  (worth : Std.U128) (cost : Std.U128) : Result (Option Std.U128) := do
+  if worth = 0#u128
+  then ok none
+  else
+    let i ← core.num.U128.MAX / 10#u128
+    if worth > i
+    then ok none
+    else
+      let apart ← if worth > cost
+                    then worth - cost
+                    else cost - worth
+      let found ← apart / worth
+      let rest ← apart % worth
+      choice.distance_loop worth found rest 0#u32
+
+/-- [books::choice::rank]:
+    Source: 'src/choice.rs', lines 139:0-153:1
+    Visibility: public -/
+def choice.rank
+  (lot : choice.Lot) (unit : Std.U64) (reference : Std.Usize) :
+  Result (Option choice.Rank)
+  := do
+  let i ← lift (UScalar.cast .U128 lot.units)
+  let o ← lift (U128.checked_mul lot.price i)
+  match o with
+  | none => ok none
+  | some worth =>
+    let o1 ← choice.distance worth lot.cost
+    match o1 with
+    | none => ok none
+    | some distance =>
+      ok (some
+        {
+          under := (lot.units < unit),
+          distance,
+          short := lot.short,
+          acquired := lot.acquired,
+          reference
+        })
+
+/-- [books::choice::Item]
+    Source: 'src/choice.rs', lines 159:0-164:1
+    Visibility: public -/
+structure choice.Item where
+  rank : choice.Rank
+  count : Std.U64
+  each : Std.U128
+  last : Std.U128
+
+/-- [books::choice::whole_shares]:
+    Source: 'src/choice.rs', lines 168:0-184:1
+    Visibility: public -/
+def choice.whole_shares
+  (lot : choice.Lot) (unit : Std.U64) (reference : Std.Usize) :
+  Result (Option choice.Item)
+  := do
+  if unit = 0#u64
+  then ok none
+  else
+    if lot.units < unit
+    then ok none
+    else
+      let i ← lift (UScalar.cast .U128 unit)
+      let o ← lift (U128.checked_mul lot.price i)
+      match o with
+      | none => ok none
+      | some each =>
+        let o1 ← choice.rank lot unit reference
+        match o1 with
+        | none => ok none
+        | some rank =>
+          let i1 ← lot.units / unit
+          ok (some { rank, count := i1, each, last := 0#u128 })
+
+/-- [books::choice::take]:
+    Source: 'src/choice.rs', lines 188:0-217:1 -/
+def choice.take
+  (item : choice.Item) (left : Std.U128) :
+  Result (Option (Std.U64 × Std.U128))
+  := do
+  if item.count = 0#u64
+  then ok none
+  else
+    if left = 0#u128
+    then ok (some (0#u64, 0#u128))
+    else
+      let count ← lift (UScalar.cast .U128 item.count)
+      let least ←
+        if item.each = 0#u128
+        then ok count
+        else
+          do
+          let i ← left % item.each
+          if i = 0#u128
+          then left / item.each
+          else let i1 ← left / item.each
+               i1 + 1#u128
+      if least < count
+      then let i ← lift (UScalar.cast .U64 least)
+           ok (some (i, 0#u128))
+      else
+        let o ← lift (U128.checked_mul item.each count)
+        match o with
+        | none => ok none
+        | some pieces =>
+          let o1 ← lift (U128.checked_add pieces item.last)
+          match o1 with
+          | none => ok none
+          | some all =>
+            if all < left
+            then let i ← left - all
+                 ok (some (item.count, i))
+            else ok (some (item.count, 0#u128))
+
+/-- [books::choice::walk]: loop body 0:
+    Source: 'src/choice.rs', lines 229:4-232:5
+    Visibility: public -/
+@[rust_loop_body]
+def choice.walk_loop0.body
+  (items : Slice choice.Item) (taken : alloc.vec.Vec Std.U64) (k : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U64) × Std.Usize) (alloc.vec.Vec
+    Std.U64))
+  := do
+  let i := Slice.len items
+  if k < i
+  then
+    let taken1 ← alloc.vec.Vec.push taken 0#u64
+    let k1 ← k + 1#usize
+    ok (cont (taken1, k1))
+  else ok (done taken)
+
+/-- [books::choice::walk]: loop 0:
+    Source: 'src/choice.rs', lines 229:4-232:5
+    Visibility: public -/
+@[rust_loop]
+def choice.walk_loop0
+  (items : Slice choice.Item) (taken : alloc.vec.Vec Std.U64) (k : Std.Usize) :
+  Result (alloc.vec.Vec Std.U64)
+  := do
+  loop
+    (fun (taken1, k1) => choice.walk_loop0.body items taken1 k1)
+    (taken, k)
+
+/-- [books::choice::walk]: loop body 1:
+    Source: 'src/choice.rs', lines 235:4-257:1
+    Visibility: public -/
+@[rust_loop_body]
+def choice.walk_loop1.body
+  (items : Slice choice.Item) (order : Slice Std.Usize)
+  (taken : alloc.vec.Vec Std.U64) (left : Std.U128) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U64) × Std.U128 × Std.Usize)
+    (Option (alloc.vec.Vec Std.U64)))
+  := do
+  let i1 := Slice.len order
+  if i < i1
+  then
+    let «at» ← Slice.index_usize order i
+    let i2 := Slice.len items
+    if «at» >= i2
+    then ok (done none)
+    else
+      let item ← Slice.index_usize items «at»
+      let (item1, follows) ←
+        if i = 0#usize
+        then ok (item, true)
+        else
+          do
+          let i3 ← i - 1#usize
+          let i4 ← Slice.index_usize order i3
+          let i5 ← Slice.index_usize items i4
+          let follows1 ← choice.reached_before i5.rank item.rank
+          ok (item, follows1)
+      if follows
+      then
+        let o ← choice.take item1 left
+        match o with
+        | none => ok (done none)
+        | some p =>
+          let (pieces, rest) := p
+          let (_, index_mut_back) ←
+            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+              Std.U64) taken «at»
+          let i3 ← i + 1#usize
+          let taken1 := index_mut_back pieces
+          ok (cont (taken1, rest, i3))
+      else ok (done none)
+  else ok (done (some taken))
+
+/-- [books::choice::walk]: loop 1:
+    Source: 'src/choice.rs', lines 235:4-257:1
+    Visibility: public -/
+@[rust_loop]
+def choice.walk_loop1
+  (items : Slice choice.Item) (order : Slice Std.Usize)
+  (taken : alloc.vec.Vec Std.U64) (left : Std.U128) (i : Std.Usize) :
+  Result (Option (alloc.vec.Vec Std.U64))
+  := do
+  loop
+    (fun (taken1, left1, i1) => choice.walk_loop1.body items order taken1 left1
+      i1)
+    (taken, left, i)
+
+/-- [books::choice::walk]:
+    Source: 'src/choice.rs', lines 223:0-257:1
+    Visibility: public -/
+def choice.walk
+  (items : Slice choice.Item) (order : Slice Std.Usize) (need : Std.U128) :
+  Result (Option (alloc.vec.Vec Std.U64))
+  := do
+  let i := Slice.len order
+  let i1 := Slice.len items
+  if i != i1
+  then ok none
+  else
+    let taken ← choice.walk_loop0 items (alloc.vec.Vec.new Std.U64) 0#usize
+    choice.walk_loop1 items order taken need 0#usize
+
 /-- [books::postings::Account]
     Source: 'src/postings.rs', lines 52:0-55:1
     Visibility: public -/
