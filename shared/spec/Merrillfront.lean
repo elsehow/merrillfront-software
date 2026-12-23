@@ -24,6 +24,7 @@ public import Merrillfront.Law.TaxYear
 public import Merrillfront.Law.Taxed
 public import Merrillfront.Law.Currency
 public import Merrillfront.Law.Engine.Proof.Currency
+public import Merrillfront.Law.Engine.Proof.AtRate
 public import Merrillfront.Law.Facts
 public import Merrillfront.Law.Life
 public import Merrillfront.Law.Residence
@@ -63,6 +64,7 @@ public import Merrillfront.Law.Canada.Estate
 public import Merrillfront.Law.Canada.ByCountry
 public import Merrillfront.Law.Canada.SelfEmployed
 public import Merrillfront.Law.Canada.Rates
+public import Merrillfront.Law.Canada.AtRate
 public import Merrillfront.Law.Canada.Paying
 public import Merrillfront.Law.Withholding
 public import Merrillfront.Law.Canada.Departure

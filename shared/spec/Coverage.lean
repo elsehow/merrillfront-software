@@ -20,6 +20,7 @@ import Merrillfront.Law.Engine.Proof.Sales
 import Merrillfront.Law.Engine.Proof.SalesAssembly
 import Merrillfront.Law.Engine.Proof.SalesAllocation
 import Merrillfront.Law.Engine.Proof.Holding
+import Merrillfront.Law.Engine.Proof.AtRate
 import Merrillfront.Household.BrokerWindow
 import Merrillfront.Simulator.Ledger.Amounts
 import Merrillfront.Simulator.Ledger.Year
@@ -103,6 +104,10 @@ run_cmd do
   covers ``taxes.holding.holding_anniversary ``RustTaxes.holding_anniversary_spec
   covers ``taxes.holding.long_term ``RustTaxes.holding_long_term_spec
   covers ``taxes.holding.inherited_holding_start ``RustTaxes.holding_inherited_spec
+
+  -- Canada's figures at the year's rate, in whole cents.
+  covers ``taxes.currency.nearest ``RustTaxes.currency_nearest_spec
+  covers ``taxes.currency.canada_at ``RustTaxes.canada_at_spec
 
   -- A valid common-unit year, and the reusable settlement of an assembled year.
   covers ``taxes.returns.assess ``RustTaxes.assess_spec
