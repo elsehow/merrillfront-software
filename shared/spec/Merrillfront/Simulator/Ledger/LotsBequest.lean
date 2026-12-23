@@ -331,12 +331,35 @@ theorem inheritingPass_spec (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpec
   unfold inheritingPass
   simp only [hs, ↓reduceDIte]
   step with pass_spec' (st ⟨sleeve.val, hs⟩) died hd lots.steps deemed quote lots.fx fits as
-    ⟨gain, index', shards', bm, e, k, w, li, hg, hc, hlen, hp, hho, hpassed, hdays⟩
+    ⟨gain, index', shards', bm, e, k, w, li, hg, hc, hlen, hp, hho, hpassed, hdays, _⟩
   refine ⟨bm, e, k, ?_, ?_, ?_, hg, hc, ?_⟩
   · simpa using w
   · intro s hne; simp [Function.update_of_ne hne]
   · simpa using li
   · exact ⟨by simpa using hlen, by simpa using hp, by simpa using hho, hpassed, by simpa [Restarted] using hdays⟩
+
+/-- **The gain of a sleeve's passing**: at a deemed sale, each pool the decedent holds a part of at its
+value less the cost it carried (`deemDelta`), added up; nothing otherwise. -/
+theorem inheritingPass_gain (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (st : lots.Stand bs)
+    (sleeve died : Usize) (hs : sleeve.val < 2) (hd : died.val < 2) (deemed : Bool) (quote : U64)
+    (fits : PassFits (lots.sleeves ⟨sleeve.val, hs⟩).index (bs ⟨sleeve.val, hs⟩) died.val quote.val lots.fx.val)
+    {gain : I64} {lots' : Inheriting} (h : inheritingPass lots sleeve died deemed quote = Result.ok (gain, lots')) :
+    gain.val = if deemed then ∑ p ∈ Finset.range (lots.sleeves ⟨sleeve.val, hs⟩).index.pools.val.length,
+      deemDelta (lots.sleeves ⟨sleeve.val, hs⟩).index died.val
+        (deemValue (lots.sleeves ⟨sleeve.val, hs⟩).index died.val quote.val lots.fx.val) p else 0 := by
+  have spec : inheritingPass lots sleeve died deemed quote ⦃ out => out.1.val = if deemed then
+      ∑ p ∈ Finset.range (lots.sleeves ⟨sleeve.val, hs⟩).index.pools.val.length,
+        deemDelta (lots.sleeves ⟨sleeve.val, hs⟩).index died.val
+          (deemValue (lots.sleeves ⟨sleeve.val, hs⟩).index died.val quote.val lots.fx.val) p else 0 ⦄ := by
+    unfold inheritingPass
+    simp only [hs, ↓reduceDIte]
+    step with pass_spec' (st ⟨sleeve.val, hs⟩) died hd lots.steps deemed quote lots.fx fits as
+      ⟨gain, index', shards', bm, e, k, w, li, hg, hc, hlen, hp, hho, hpassed, hdays, hgain⟩
+    exact hgain
+  obtain ⟨out, hout, hpost⟩ := spec_ok_val spec
+  rw [h] at hout
+  cases Result.ok_injective hout
+  exact hpost
 
 /-- One sleeve's passing, on the books `b` that agree with the lots: the household's script, the books
 after it and the shards they read. -/

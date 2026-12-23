@@ -214,6 +214,10 @@ run_cmd do
   covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_death_spec
   covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_death_fails
   covers ``books.ledger.pass_loop ``Merrillfront.Simulator.Ledger.Closes.pass_loop_spec
+  -- A sleeve's passing at a death: the books it leaves, and the gain it returns, each pool the dead
+  -- owner holds at its value less its cost; with the other sleeve's, what the specification's death
+  -- realizes for the dead owner in Canada beyond their sales (`Tie.deemed_residual`, in `passes_gains`).
+  covers ``books.lots.pass ``Merrillfront.Simulator.Ledger.Lots.pass_spec'
   -- The year's tax: withholding toward each country, the nominal amounts, what is left to pay.
   covers ``books.ledger.withheld_toward ``Merrillfront.Simulator.Ledger.Closes.withheld_toward_spec
   covers ``books.ledger.nominal ``Merrillfront.Simulator.Ledger.Closes.nominal_spec
