@@ -1,19 +1,23 @@
 //! Tax attribution for two US-citizen spouses resident in Canada.
 
 use super::{
-    IncomeTax, Ledger, Opening, PriorIncome, Rules, SaleRows, Shares, Wages,
+    Ledger, Opening, Rules, SaleRows, Shares,
     holdings::{Holdings, share_units},
     rate_of,
 };
-use crate::{realization::Inheritance, runner::Death};
+use crate::{portfolio_state::proved::day, runner::Death};
 use books::ledger::{self, Annual, Pay};
+use books::lots::Step;
 use books::postings::RATE;
 use books::year::{Banks, Gains, Payouts, deflate_u};
 use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Deserialize;
 use tax::{
-    engine::{figures, taxes::account},
+    engine::{
+        figures,
+        taxes::{self, account, holding},
+    },
     treatment::{CANADA, Facts, Passing, US},
     us::federal::FilingStatus,
 };
@@ -90,88 +94,18 @@ impl Ledger {
     /// explicit attribution for purchases, losses and cash interest; wages
     /// taken month by month; and the year's income reconciled, with `plans`
     /// naming the filer who owns each pretax governmental plan (and no other
-    /// account). `history` is the income of the months of the opening's year
-    /// before it: `Some` takes one observation for each, `None` takes none and
-    /// leaves the opening month unchecked. A history with any income is
-    /// refused beside a stated year to date, which would count its months
-    /// twice.
+    /// account).
     pub fn open_with_owners(
         opening: &Opening,
         rules: &Rules,
         facts: &OwnerOpening,
         plans: &[Option<MemberId>],
-        history: Option<&[PriorIncome]>,
     ) -> Result<Self, String> {
-        let told = |m: &PriorIncome| {
-            m.wages != [Wages::default(); 2] || m.income != [IncomeTax::default(); 2]
-        };
-        if history.is_some_and(|months| months.iter().any(told)) && !opening.year_to_date.is_empty()
-        {
-            return Err(
-                "state the months before the opening once: a history or a year to date".into(),
-            );
-        }
         let (filers, cash_weights) = Filers::new(opening, facts)?;
         let mut book =
             Self::open_book(opening, rules, filers, cash_weights, Some(&facts.positions))?;
-        book.start_annual(plans, history)?;
+        book.own_plans(plans)?;
         Ok(book)
-    }
-
-    /// Replace the scheduled first death before the month closes. A path can
-    /// clear an inherited schedule or bind its own observed death. Cloned
-    /// ledgers retain transfers that already happened.
-    pub fn set_first_death(&mut self, death: Option<FirstDeath>) -> Result<(), String> {
-        if let Some(event) = death {
-            let filers = &self.owners;
-            if !filers.ids.contains(&event.died) {
-                return Err("first death must name a joint filer".into());
-            }
-            if filers.died.is_some()
-                || event.month < self.state.who.tax_month
-                || self
-                    .state
-                    .who
-                    .last_closed
-                    .is_some_and(|last| event.month <= last)
-            {
-                return Err("first death cannot change a period already modeled".into());
-            }
-        }
-        if let Some(last) = self.owners.last_death
-            && self.owners.died.is_none()
-            && death.is_none_or(|event| event.month > last)
-        {
-            return Err(LAST_AFTER_FIRST.into());
-        }
-        self.owners.first_death = death;
-        Ok(())
-    }
-
-    /// Replace the scheduled last death before its month is modeled. It needs
-    /// a first death in its month or before it, scheduled or already passed:
-    /// set the first death before the last, and clear the last before the
-    /// first.
-    pub fn set_last_death(&mut self, death: Option<LastDeath>) -> Result<(), String> {
-        if let Some(event) = death {
-            if event.month < self.state.who.tax_month
-                || self
-                    .state
-                    .who
-                    .last_closed
-                    .is_some_and(|last| event.month <= last)
-            {
-                return Err("last death cannot change a period already modeled".into());
-            }
-            let filers = &self.owners;
-            let first = (filers.first_death.map(|first| self.date(first.month)))
-                .or(filers.died.map(|(_, date)| date));
-            if first.is_none_or(|date| date > self.date(event.month)) {
-                return Err(LAST_AFTER_FIRST.into());
-            }
-        }
-        self.owners.last_death = death.map(|event| event.month);
-        Ok(())
     }
 
     /// The end of a run over the months before `horizon`: the month after the
@@ -196,7 +130,7 @@ impl Ledger {
         };
         // The month's deaths in turn, the first then the last; a month with
         // none still closes.
-        let mut deaths: Vec<([Option<Inheritance>; 3], Option<ledger::Death>)> = vec![];
+        let mut deaths: Vec<([Option<Step>; 3], Option<ledger::Death>)> = vec![];
         if let Some(event) = event {
             let filers = &mut self.owners;
             let decedent = filers.index(event.died);
@@ -213,7 +147,7 @@ impl Ledger {
             let steps = filers.holdings.each_ref().map(|holding| {
                 let share = US.counted_share(holding, facts.died, facts.spouse);
                 (!share.is_zero() && facts.passing(&US, holding) == Passing::StepUp)
-                    .then(|| Inheritance::new(share_rate(share), date))
+                    .then(|| step_up(share_rate(share), date))
             });
             // Both filers hold their own Canadian pool for each property. The
             // decedent's share of any holding passes entirely to their spouse.
@@ -239,8 +173,7 @@ impl Ledger {
                 successors: vec![],
             };
             let steps = filers.holdings.each_ref().map(|holding| {
-                (facts.passing(&US, holding) == Passing::StepUp)
-                    .then(|| Inheritance::new(share_rate(Decimal::ONE), date))
+                (facts.passing(&US, holding) == Passing::StepUp).then(|| step_up(RATE as u64, date))
             });
             let death = ledger::Death {
                 decedent,
@@ -276,13 +209,37 @@ impl Ledger {
 /// in each holding, and the exchange rate.
 struct Inherited<'a> {
     books: &'a mut [Holdings; 2],
-    steps: [Option<Inheritance>; 3],
+    steps: [Option<Step>; 3],
     fx: u64,
 }
 
 impl ledger::Bequest for Inherited<'_> {
     fn pass(&mut self, sleeve: usize, died: usize, deemed: bool, quote: u64) -> i64 {
         self.books[sleeve].pass(died, &self.steps, deemed, quote, self.fx)
+    }
+}
+
+/// The US step-up of `share` (over `RATE`) of a holding inherited at a death
+/// on `died`. A partial inheritance blends basis and keeps the lot's original
+/// holding period.
+pub(super) fn step_up(share: u64, died: Date) -> Step {
+    let start = holding::inherited_holding_start(&statute_date(died))
+        .expect("supported inheritance calendar");
+    Step {
+        share,
+        start_day: day(
+            Date::from_ymd(start.year as i32, start.month as u32, start.day as u32)
+                .expect("a calendar date"),
+        ),
+    }
+}
+
+/// A date as the statutes' code counts it.
+fn statute_date(d: Date) -> taxes::Date {
+    taxes::Date {
+        year: d.year().max(0) as u128,
+        month: u128::from(d.month()),
+        day: u128::from(d.day()),
     }
 }
 
@@ -400,23 +357,18 @@ impl Filers {
     /// as the ledger's tax (`books::ledger::tax_of`).
     pub(super) fn assess(&self, x: Income<'_>) -> super::TaxBill {
         let fits = "the year's amounts fit";
-        let date = |d: Date| tax::engine::taxes::Date {
-            year: d.year().max(0) as u128,
-            month: u128::from(d.month()),
-            day: u128::from(d.day()),
-        };
         let died = [0, 1].map(|i| {
             [self.died, self.last_died]
                 .into_iter()
                 .flatten()
                 .find(|(who, _)| *who == self.ids[i])
-                .map(|(_, d)| date(d))
+                .map(|(_, d)| statute_date(d))
         });
         let ledger_year = ledger::Return {
             year: x.year.max(0) as u128,
-            born: x.born.map(date),
+            born: x.born.map(statute_date),
             died,
-            terminal: x.terminal.map(date),
+            terminal: x.terminal.map(statute_date),
             gains: x.gains,
             sales: x.sales.clone(),
             payouts: x.payouts,

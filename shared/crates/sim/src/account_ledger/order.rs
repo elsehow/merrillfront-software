@@ -55,70 +55,14 @@ pub struct RuleMonth {
     pub called: bool,
     /// The rule's reason not to trade, when it had one; nothing traded.
     pub refusal: Option<String>,
-    /// Requests the rule decided, windows of lots it was asked again with
-    /// because a window did not stand, whether a request offered every lot
-    /// of a household holding more than a first window of them, and whether
-    /// a window the rule had a reason not to trade on was asked again with
-    /// every lot.
-    pub requests: u32,
-    pub widened: u32,
-    pub fallback: bool,
-    pub retried: bool,
     /// The cash to keep the rule could not raise.
     pub cash_short: u64,
     /// The fees paid: the charges the trades bore and the fee from cash.
     pub fee: u64,
-    /// Stocks whose gain lots all wait for the long-term rate.
-    pub held_back: u32,
     /// Funds a recent loss barred from purchase: the rule bought none of them.
     pub barred: u32,
     /// Spending asked this month and not paid.
     pub unpaid: u64,
-}
-
-/// The months' records added up since the opening. Cents are each month's
-/// nominal cents.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RuleTally {
-    pub months: u32,
-    pub calls: u32,
-    pub idle: u32,
-    /// Refusals by calendar month (1 to 12) and reason.
-    pub refusals: BTreeMap<(u32, String), u32>,
-    pub requests: u32,
-    pub widened: u32,
-    pub fallbacks: u32,
-    pub retries: u32,
-    pub cash_short: u64,
-    pub fees: u64,
-    pub held_back: u32,
-    pub barred: u32,
-    pub unpaid: u64,
-}
-
-impl RuleTally {
-    fn add(&mut self, calendar_month: u32, month: &RuleMonth) {
-        self.months += 1;
-        if month.called {
-            self.calls += 1;
-        } else {
-            self.idle += 1;
-        }
-        if let Some(reason) = &month.refusal {
-            *self
-                .refusals
-                .entry((calendar_month, reason.clone()))
-                .or_default() += 1;
-        }
-        self.requests += month.requests;
-        self.widened += month.widened;
-        self.fallbacks += u32::from(month.fallback);
-        self.retries += u32::from(month.retried);
-        self.cash_short = self.cash_short.saturating_add(month.cash_short);
-        self.fees = self.fees.saturating_add(month.fee);
-        self.held_back += month.held_back;
-        self.barred += month.barred;
-    }
 }
 
 fn dollars(cents: i128) -> Decimal {
@@ -214,7 +158,7 @@ impl Ledger {
             let basket = self.propose_month(month, level, raise, |facts| {
                 facts.household(section.clone(), price_level, month_target, needed, review)
             });
-            let (basket, how) = basket.map_err(|fault| {
+            let (basket, _) = basket.map_err(|fault| {
                 let date = self.date(month);
                 format!(
                     "the rebalancing rule failed in {}-{:02}: {fault}",
@@ -222,16 +166,11 @@ impl Ledger {
                     date.month()
                 )
             })?;
-            record.requests = how.calls;
-            record.widened = how.widened;
-            record.fallback = how.fallback;
-            record.retried = how.refused;
             match basket {
                 Ok(basket) => self.carry_out(month, level, &basket, &mut record)?,
                 Err(reason) => record.refusal = Some(reason.to_string()),
             }
         }
-        self.rule.add(self.calendar_month(month), &record);
         self.rule_month = record;
         Ok(())
     }
@@ -406,7 +345,6 @@ impl Ledger {
         let order = self.order_of(basket)?;
         record.cash_short = u64::try_from(whole_cents(basket.measures.cash_short_usd)?)
             .map_err(|_| "the rule's cash short is negative")?;
-        record.held_back = basket.held_back.len() as u32;
         record.barred = basket.barred.len() as u32;
         let trades = order.fee > 0
             || order.buys != [0; 2]

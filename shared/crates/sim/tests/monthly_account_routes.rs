@@ -2,8 +2,8 @@ use domain::{YearMonth, id::MemberId, tax_attribution::TaxAttribution, time::Dat
 use portfolio::units;
 use sim::{
     account_ledger::{
-        Asset, IncomeTax, Ledger, Opening, OwnerOpening, Position, PriorIncome, Rules, TaxPosition,
-        Treatment, Wages, YearToDate,
+        Asset, IncomeTax, Ledger, Opening, OwnerOpening, Position, Rules, TaxPosition, Treatment,
+        Wages, YearToDate,
     },
     runner::accounts,
 };
@@ -104,12 +104,6 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
     };
     // The household's configuration: the stock lot is the first filer's.
     let [ada, ben] = [1, 2].map(|n| MemberId::from_path_local(1, n));
-    // January and February are already observed, with no income.
-    let quiet = PriorIncome {
-        level: 1.,
-        wages: [Wages::default(); 2],
-        income: [IncomeTax::default(); 2],
-    };
     let mut ledger = Ledger::open_with_owners(
         &opening,
         &rules,
@@ -124,7 +118,6 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
             last_death: None,
         },
         &[None],
-        Some(&[quiet; 2]),
     )
     .unwrap();
     let dollars = |cents| {

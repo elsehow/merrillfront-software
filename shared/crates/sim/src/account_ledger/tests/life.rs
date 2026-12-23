@@ -22,8 +22,6 @@ struct Life {
     unpaid_months: usize,
     terminal: f64,
     estate: f64,
-    rule_calls: u32,
-    refusals: u32,
 }
 
 fn invented_life() -> Life {
@@ -112,8 +110,6 @@ fn invented_life() -> Life {
         unpaid_months,
         terminal: book.resources(),
         estate,
-        rule_calls: book.rule.calls,
-        refusals: book.rule.refusals.values().sum(),
     }
 }
 

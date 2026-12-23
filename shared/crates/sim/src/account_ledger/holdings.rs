@@ -4,11 +4,8 @@
 //! share. The cash budget lives in Ledger. Purchases enter as receipts and
 //! sale proceeds are swept out immediately.
 use super::{Date, Shares};
-use crate::{
-    portfolio_state::proved::{SHARE_UNITS, US, day, to_cents, to_units},
-    realization::Inheritance,
-};
-use books::lots::{self, Index, Inherit, Intake, Pick, PoolBook, SaleBook, SaleDay, shard};
+use crate::portfolio_state::proved::{SHARE_UNITS, US, day, to_cents, to_units};
+use books::lots::{self, Index, Inherit, Intake, Pick, PoolBook, SaleBook, SaleDay, Step, shard};
 #[cfg(test)]
 use books::lots::{Scheduling, Ticket};
 use books::postings::cost_of_a_share;
@@ -412,26 +409,23 @@ impl Holdings {
     }
 
     /// Pass the decedent's lots to the heir, stepping up the US basis of those
-    /// `inheritances` name, and, when `deemed`, sell the decedent's Canadian
+    /// `steps` name, and, when `deemed`, sell the decedent's Canadian
     /// pools to the heir at the sleeve's integer `quote`, the exchange rate
     /// `fx`. Gives the
     /// Canadian gain of the deemed sale, in nominal Canadian cents.
     pub(super) fn pass(
         &mut self,
         died: usize,
-        inheritances: &[Option<Inheritance>; 3],
+        steps: &[Option<Step>; 3],
         deemed_sale: bool,
         quote: u64,
         fx: u64,
     ) -> i64 {
-        let steps = inheritances
-            .each_ref()
-            .map(|inheritance| inheritance.as_ref().map(Inheritance::step));
         let gain = lots::pass(
             &mut self.index,
             &mut self.records,
             died,
-            steps,
+            *steps,
             deemed_sale,
             quote,
             fx,
@@ -522,6 +516,7 @@ impl Holdings {
 
 #[cfg(test)]
 mod tests {
+    use super::super::owners::step_up;
     use super::*;
     use crate::account_ledger::{DEFAULT_SHARES, RATE, quote_of, rate_of};
     use crate::portfolio_state::proved::CANADA;
@@ -583,9 +578,9 @@ mod tests {
         fork.pass(
             0,
             &[
-                Some(Inheritance::new(RATE as u64, d)),
+                Some(step_up(RATE as u64, d)),
                 None,
-                Some(Inheritance::new(RATE as u64 / 2, d)),
+                Some(step_up(RATE as u64 / 2, d)),
             ],
             true,
             quote_of(1.75),
@@ -832,7 +827,7 @@ mod tests {
                     .cost
             })
             .collect();
-        let step = [Some(Inheritance::new(RATE as u64, far)), None, None];
+        let step = [Some(step_up(RATE as u64, far)), None, None];
         h.pass(0, &step, false, quote, RATE as u64);
         for t in &h.index.lots {
             let m = t.metadata;
@@ -858,8 +853,8 @@ mod tests {
         h.receive(1, 0, d, 1_000_000, [1, 1], 30_000_000_000)
             .unwrap(); // above
         let step = [
-            Some(Inheritance::new(RATE as u64 / 2, d)),
-            Some(Inheritance::new(RATE as u64 / 4, d)),
+            Some(step_up(RATE as u64 / 2, d)),
+            Some(step_up(RATE as u64 / 4, d)),
             None,
         ];
         h.pass(0, &step, false, quote, RATE as u64);

@@ -238,21 +238,15 @@ fn the_first_death_preserves_the_survivors_us_basis_and_merges_canadian_pools() 
         lot(Asset::Stock, 100., 20., 50.),
         lot(Asset::Stock, 100., 80., 70.),
     ]);
-    let facts = owner_opening(&[Some(0), Some(1)]);
-    let mut book = configured(&o, &rules(), &facts).unwrap();
-    let death = FirstDeath {
+    let mut facts = owner_opening(&[Some(0), Some(1)]);
+    let mut independent = configured(&o, &rules(), &facts).unwrap();
+    facts.first_death = Some(FirstDeath {
         month: 5,
         died: facts.filers[0],
         elects_out_of_rollover: true,
-    };
-    book.set_first_death(Some(death)).unwrap();
-    let mut independent = book.clone();
-    independent.set_first_death(None).unwrap();
+    });
+    let mut book = configured(&o, &rules(), &facts).unwrap();
     independent.pass_at_death(5, 0.5);
-    assert!(independent.set_first_death(Some(death)).is_err());
-    independent
-        .set_first_death(Some(FirstDeath { month: 6, ..death }))
-        .unwrap();
     assert_eq!(
         (independent.books[STOCK].lot(0).1 / independent.books[STOCK].lot(0).0),
         0.2
@@ -275,8 +269,6 @@ fn the_first_death_preserves_the_survivors_us_basis_and_merges_canadian_pools() 
     assert_eq!(book.gains()[0], [0., 0., 150.]);
     assert_eq!(&book.gains()[1][..2], &[0.; 2]);
     near(book.gains()[1][2], 65.);
-    assert!(book.set_first_death(Some(death)).is_err());
-    book.set_first_death(None).unwrap();
 }
 
 #[test]
@@ -342,7 +334,7 @@ fn wages_follow_each_months_quote_and_each_branch_keeps_only_its_own_pay() {
     book.record_wages(0, 0.75, Some([first, second]));
     book.pass_at_death(0, 0.75);
     let mut branch = book.clone();
-    book.record_wages(1, 0.5, Some([off, second.earned(0.5)]));
+    book.record_wages(1, 0.5, Some([off, Wages { usd: 750., cad: 0. }]));
     book.pass_at_death(1, 0.5);
     book.record_wages(2, 0.5, Some([first, off]));
     branch.record_wages(1, 1., Some([off, off]));
@@ -428,12 +420,12 @@ mod lean_examples;
 
 #[test]
 fn rounding_a_shared_step_up_does_not_change_which_pool_is_sold() {
-    use crate::realization::Inheritance;
+    use super::super::owners::step_up;
     let mut stocks = Holdings::new(2, 0, &DEFAULT_SHARES).unwrap();
     let date = Date::from_ymd(2026, 1, 1).unwrap();
     stocks.acquire(0, 0, date, 1., [0.2, 0.]).unwrap();
     stocks.acquire(0, 1, date, 2., [1.6, 4.]).unwrap();
-    let step = [Some(Inheritance::new(RATE as u64, date)), None, None];
+    let step = [Some(step_up(RATE as u64, date)), None, None];
     stocks.pass(0, &step, false, quote_of(1.006), RATE as u64);
     // The first lot now carries $1.01, the second $2.01 for two units.
     // The identical quote leaves the second lot first in the sale order.

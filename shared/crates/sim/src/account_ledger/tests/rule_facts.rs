@@ -869,17 +869,9 @@ fn timing_of_a_life_on_a_book_of_three_thousand_lots() {
     for invest_cash in [false, true] {
         let mut l = life_book(&mut Draws(0x11FE_0003), 3_000, 270, invest_cash);
         let secs = live(&mut l, 0x11FE_5EED, months);
-        let t = &l.rule;
-        let refused: u32 = t.refusals.values().sum();
         println!(
-            "invest_cash {invest_cash}: {secs:.2} s a life; \
-             {} months, {} called, {:.2} requests a called month, {} widened, \
-             fallbacks in {:.1}% of called months, {refused} refused, {} lots at the end",
-            t.months,
-            t.calls,
-            f64::from(t.requests) / f64::from(t.calls.max(1)),
-            t.widened,
-            100. * f64::from(t.fallbacks) / f64::from(t.calls.max(1)),
+            "invest_cash {invest_cash}: {secs:.2} s a life of {months} months, \
+             {} lots at the end",
             l.lot_counts().iter().sum::<usize>(),
         );
     }
@@ -1074,9 +1066,12 @@ fn a_real_shaped_lifes_windowed_baskets_are_the_full_lists() {
     // full exits included.
     let (mut months, mut requests, mut fallbacks, mut sold) = (0, 0, 0, 0);
     let mut exits = 0;
+    // No month's basket was refused, the last month's included.
+    let traded = |l: &Ledger| assert!(l.rule_month.refusal.is_none(), "{:?}", l.rule_month);
     for all_exchange in [true, false] {
         let mut l = shaped_book(&mut Draws(0x5A9E_0001), true, all_exchange);
         live_retired(&mut l, 0x5A9E_5EED, 24, |l, month, spending, income| {
+            traded(l);
             if let Some((windowed, how, full)) = month_decision(l, month, spending, income, true) {
                 assert_eq!(full.unwrap(), windowed, "month {month}: {how:?}");
                 months += 1;
@@ -1092,7 +1087,7 @@ fn a_real_shaped_lifes_windowed_baskets_are_the_full_lists() {
                 }
             }
         });
-        assert!(l.rule.refusals.is_empty(), "{:?}", l.rule.refusals);
+        traded(&l);
     }
     let seen = format!(
         "{months} months, {requests} requests, {fallbacks} fallbacks, {sold} sales, \
@@ -1108,7 +1103,7 @@ fn a_real_shaped_lifes_windowed_baskets_are_the_full_lists() {
 #[test]
 #[ignore = "a timing, run on its own"]
 fn timing_of_a_real_shaped_life() {
-    // Ten years of each real-shaped household: the life's time, the requests and lots a called month, and where a
+    // Ten years of each real-shaped household: the life's time, the lots a called month, and where a
     // request's time goes. Spare cash is invested never, only in a review
     // (the section's `invest_cash` set in the review months alone), or on
     // every call.
@@ -1133,18 +1128,10 @@ fn timing_of_a_real_shaped_life() {
         let secs = live_retired(&mut l, 0x5A9E_5EED, months, |l, month, _, _| {
             toggle(l, month)
         });
-        let t = &l.rule;
         println!(
-            "all exchange {all_exchange}, invest {way}: {:.1} ms a life; {} called, {} idle, \
-             {:.2} requests and {:.2} widenings a called month, fallbacks in {:.1}%, \
-             {} refused, lots {:?} at the end",
+            "all exchange {all_exchange}, invest {way}: {:.1} ms a life, \
+             lots {:?} at the end",
             1e3 * secs,
-            t.calls,
-            t.idle,
-            f64::from(t.requests) / f64::from(t.calls.max(1)),
-            f64::from(t.widened) / f64::from(t.calls.max(1)),
-            100. * f64::from(t.fallbacks) / f64::from(t.calls.max(1)),
-            t.refusals.values().sum::<u32>(),
             l.lot_counts(),
         );
         // Each called month's last request again, in parts.
@@ -1526,8 +1513,8 @@ struct Lived {
     missed: f64,
     small: Vec<(f64, usize, f64)>,
     seconds: f64,
-    /// The rule's months, calls, idle months and requests.
-    calls: [u32; 4],
+    /// The months the rule was asked in.
+    called: u32,
     /// After each review's trade: the taxable cash, and whether a fund was
     /// barred.
     reviewed: Vec<(f64, bool)>,
@@ -1545,6 +1532,7 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
     let (mut years, mut cash, mut returns, mut totals) = (vec![], vec![], vec![], vec![]);
     let (mut reviewed, mut shares) = (vec![], vec![]);
     let (mut gains, mut taxes, mut missed, mut small) = ([0.; 2], [0.; 2], 0., vec![]);
+    let mut called = 0;
     let accounts = l.state.cash.accounts.len();
     for month in 0..months {
         let rows_before = l
@@ -1575,6 +1563,7 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
                 if review {
                     reviewed.push((l.row(l.taxable)[2], l.rule_month.barred > 0));
                 }
+                called += u32::from(l.rule_month.called);
                 l.pay(month, income, spending[0], spending[1], spending[2])
                     .unwrap();
                 l.rule_month.unpaid
@@ -1608,14 +1597,13 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
             small.push(small_lots(l));
         }
     }
-    let t = &l.rule;
     Lived {
         gains,
         taxes,
         missed,
         small,
         seconds: start.elapsed().as_secs_f64(),
-        calls: [t.months, t.calls, t.idle, t.requests],
+        called,
         reviewed,
         shares,
         years,
@@ -1731,15 +1719,10 @@ fn cash_drag(named: &[&str], related: bool, per_account: bool) {
             let b: Vec<f64> = l.reviewed.iter().filter(|r| r.1).map(|r| r.0).collect();
             b.iter().sum::<f64>() / b.len().max(1) as f64
         });
-        let call = |i: usize| mean(w, &|l: &Lived| f64::from(l.calls[i]));
         println!(
-            "  {:.3} s a life; {:.0} months, {:.0} called, {:.0} idle ({:.1}%), {:.2} requests a called month",
+            "  {:.3} s a life; {months} months, {:.0} called",
             mean(w, &|l: &Lived| l.seconds),
-            call(0),
-            call(1),
-            call(2),
-            100. * call(2) / call(0),
-            call(3) / call(1).max(1.),
+            mean(w, &|l: &Lived| f64::from(l.called)),
         );
         println!(
             "  mean stock share {share:.4}; {reviews:.0} reviews, {barred:.1} with a fund barred; \

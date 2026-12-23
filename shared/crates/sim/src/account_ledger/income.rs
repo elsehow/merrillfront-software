@@ -50,48 +50,12 @@ impl IncomeTax {
     }
 }
 
-/// A completed month of the opening calendar year, in chronological order.
-/// The opening balance already contains the net deposits. The historical
-/// exchange level uses the same units as a simulated monthly observation.
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PriorIncome {
-    pub level: f64,
-    pub wages: [Wages; 2],
-    pub income: [IncomeTax; 2],
-}
-
 impl Ledger {
-    /// Reconcile all income. `governmental` is the owner of every pretax
-    /// account, all of which must be fully taxable US governmental plans. The
-    /// remaining accounts have no entry. A surviving spouse takes over plan
-    /// distributions after the modeled spousal transfer. With `history`,
-    /// include gross employment, benefits and advances before a midyear
-    /// start: one observation for each elapsed month, including zeros. No
-    /// deposits, investment income or trades are inferred from the opening.
-    pub(super) fn start_annual(
-        &mut self,
-        governmental: &[Option<MemberId>],
-        history: Option<&[PriorIncome]>,
-    ) -> Result<(), String> {
-        let history = match history {
-            None => &[],
-            Some(history) if history.len() + 1 == self.start.month() as usize => history,
-            Some(_) => {
-                return Err(
-                    "supply each month from January through the month before opening".into(),
-                );
-            }
-        };
-        if history.iter().any(|m| {
-            let fx = self.usd_per_cad * m.level;
-            !fx.is_finite()
-                || fx <= 0.
-                || !m.wages.iter().all(|w| w.valid())
-                || !m.income.iter().all(IncomeTax::valid)
-        }) {
-            return Err("invalid opening income or exchange level".into());
-        }
+    /// Name the owner of every pretax account, all of which must be fully
+    /// taxable US governmental plans. The remaining accounts have no entry. A
+    /// surviving spouse takes over plan distributions after the modeled
+    /// spousal transfer.
+    pub(super) fn own_plans(&mut self, governmental: &[Option<MemberId>]) -> Result<(), String> {
         let f = &mut self.owners;
         if governmental.len() != self.treatments.len()
             || governmental.iter().zip(&self.treatments).any(|(owner, t)| {
@@ -107,11 +71,6 @@ impl Ledger {
             .iter()
             .map(|id| id.map(|id| f.index(id)))
             .collect();
-        for m in history {
-            // No simulation turns have run yet. Replay just the tax reports.
-            self.record_wages(0, m.level, Some(m.wages));
-            self.record_income(m.level, Some(m.income));
-        }
         Ok(())
     }
 

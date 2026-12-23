@@ -19,15 +19,6 @@ impl Wages {
             .iter()
             .all(|v| v.is_finite() && *v >= 0.)
     }
-
-    /// Retain the fraction of this month's pay earned after a work interruption.
-    pub fn earned(self, fraction: f64) -> Self {
-        assert!((0. ..=1.).contains(&fraction));
-        Self {
-            usd: self.usd * fraction,
-            cad: self.cad * fraction,
-        }
-    }
 }
 
 impl Ledger {

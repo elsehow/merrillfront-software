@@ -86,7 +86,7 @@
 //! a month, the first time a window needs them.
 use super::holdings::LotView;
 use super::{BOND, Date, Ledger, Opening, STOCK, Treatment};
-use crate::realization::date_of;
+use crate::portfolio_state::proved::date_of;
 use books::basket::{REPLACEMENT_DAYS, SCREENING_DAYS, near};
 use books::postings::worth;
 use chrono::NaiveDate;

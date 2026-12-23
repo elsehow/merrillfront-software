@@ -216,37 +216,42 @@ fn gross_plan_draws_are_taxable_whatever_is_withheld() {
 }
 
 #[test]
-fn benefits_follow_the_months_exchange_rate_and_survivor_in_a_fork() {
+fn benefits_follow_the_months_exchange_rate_and_survivor() {
     let o = opening(vec![held(1, Asset::Cash, 200_000.)]);
-    let mut b = book(&o, &rules(), &owner_opening(&[None]));
-    b.record_income(
-        0.5,
-        Some([
-            IncomeTax {
-                cpp_cad: 6000.,
-                withheld: Withheld {
-                    us: Wages { usd: 120., cad: 0. },
-                    canada: Wages { usd: 0., cad: 500. },
-                },
-                ..IncomeTax::default()
-            },
-            IncomeTax::default(),
-        ]),
-    );
-    let mut fork = b.clone();
-    fork.set_first_death(Some(FirstDeath {
+    let death = FirstDeath {
         month: 0,
         died: joint().filers[0],
         elects_out_of_rollover: false,
-    }))
-    .unwrap();
-    fork.pass_at_death(0, 0.5);
-    for (mut branch, who) in [(fork, 1), (b, 0)] {
+    };
+    for (first_death, who) in [(Some(death), 1), (None, 0)] {
+        let mut b = book(
+            &o,
+            &rules(),
+            &OwnerOpening {
+                first_death,
+                ..owner_opening(&[None])
+            },
+        );
+        b.record_income(
+            0.5,
+            Some([
+                IncomeTax {
+                    cpp_cad: 6000.,
+                    withheld: Withheld {
+                        us: Wages { usd: 120., cad: 0. },
+                        canada: Wages { usd: 0., cad: 500. },
+                    },
+                    ..IncomeTax::default()
+                },
+                IncomeTax::default(),
+            ]),
+        );
+        b.pass_at_death(0, 0.5);
         // The governmental plan withholds a fifth of the gross.
-        raise(&mut branch, 1, [30_000., 0., 0.], 0.);
-        branch.pay(1, 0., 30_000., 0., 0.).unwrap();
+        raise(&mut b, 1, [30_000., 0., 0.], 0.);
+        b.pay(1, 0., 30_000., 0., 0.).unwrap();
         // Each owner's benefits: CPP, OAS, social security and the plan's.
-        let y = &branch.state.annual;
+        let y = &b.state.annual;
         assert_eq!(y.benefits[0][0], 300_000);
         assert_eq!(y.benefits[who][3], 3_750_000);
         assert_eq!(y.benefits[1 - who][3], 0);
@@ -261,7 +266,7 @@ fn benefits_follow_the_months_exchange_rate_and_survivor_in_a_fork() {
 fn annual_tax_requires_an_explicit_plan_owner() {
     let facts = owner_opening(&[]);
     let (o, r) = (opening(vec![]), rules());
-    let open = |plans: &[Option<MemberId>]| open_configured(&o, &r, &facts, plans, None);
+    let open = |plans: &[Option<MemberId>]| Ledger::open_with_owners(&o, &r, &facts, plans);
     assert!(open(&[None; 3]).is_err());
     assert!(open(&[Some(facts.filers[1]), None, None]).is_err());
     assert!(open(&[None, Some(MemberId::from_path_local(9, 9)), None]).is_err());
@@ -332,75 +337,6 @@ fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
     near(b.terminal_shortfall(), gap);
     b.set_pending(800.);
     near(b.terminal_shortfall(), 0.);
-}
-
-#[test]
-fn midyear_history_changes_the_return_once_without_redepositing_cash() {
-    let mut o = opening(vec![]);
-    o.start = YearMonth::new(2030, 3).unwrap();
-    let facts = owner_opening(&[]);
-    let plans = [None, Some(facts.filers[0]), None];
-    let month = PriorIncome {
-        level: 0.5,
-        wages: [
-            Wages {
-                usd: 0.,
-                cad: 84000.,
-            },
-            Wages::default(),
-        ],
-        income: [
-            IncomeTax {
-                withheld: Withheld {
-                    canada: Wages {
-                        usd: 0.,
-                        cad: 20000.,
-                    },
-                    ..Withheld::default()
-                },
-                ..IncomeTax::default()
-            },
-            IncomeTax {
-                cpp_cad: 5000.,
-                ..IncomeTax::default()
-            },
-        ],
-    };
-    let open =
-        |history: &[PriorIncome]| open_configured(&o, &rules(), &facts, &plans, Some(history));
-    assert!(open(&[month]).is_err());
-    assert!(
-        open(&[
-            month,
-            PriorIncome {
-                level: f64::NAN,
-                ..month
-            }
-        ])
-        .is_err()
-    );
-    let mut b = open(&[month; 2]).unwrap();
-    assert_eq!(b.total(), 0.);
-    assert_eq!(b.income_withheld, 20000.);
-    let mut full = book(&opening(vec![]), &rules(), &facts);
-    for _ in 0..2 {
-        full.record_wages(0, month.level, Some(month.wages));
-        full.record_income(month.level, Some(month.income));
-    }
-    for (path, end) in [(&mut full, 11), (&mut b, 9)] {
-        path.close_tax_year(end, 1., false);
-        assert!(path.assessed_tax > 0.);
-        near(path.pending(), path.assessed_tax - 20000.);
-        let first = path.pending();
-        // A year of months that pay nothing: the first year's balance and
-        // the second's instalments fall due unpaid.
-        for month in end + 1..end + 12 {
-            path.pay(month, 0., 0., 0., 0.).unwrap();
-        }
-        path.close_tax_year(end + 12, 1., false);
-        near(path.pending(), first);
-    }
-    near(b.pending(), full.pending());
 }
 
 #[test]

@@ -207,7 +207,7 @@ US step-up (`died_after`):
   US law counts.
 * `us_cents`: on the day of the death the US counts cents as they are.
 * `start`: a holding's step that gives the whole of a lot starts on the US inherited start of the day of
-  the death (the shell's `DeathArgs`, `realization.rs`).
+  the death (the shell's `DeathArgs`, `owners.rs`).
 
 The steps are the lots' `steps`, which the shell sets for each death (`owners.rs`, `pass_at_death`: the
 share the US counts at the first death, the whole at the last): the lots here are those set for this death

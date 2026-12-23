@@ -147,7 +147,7 @@ cents as they are and Canada at the lots' rate, which is not zero (`us_cents`, `
 about the law: the US deems no sale at a death, Canada steps nothing up and counts a block as its owners hold
 it (`nodeem`, `nostep`, `counts`), and the two are the only countries (`countries`). A holding's step that
 gives the whole of a lot starts on the US inherited start of the death's date (`start`; the shell's
-`DeathArgs` building, `realization.rs`). -/
+`DeathArgs` building, `owners.rs`). -/
 theorem death_keeps_lotsCorr_month (R : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     {s s' : MState (inheritingSpec (W := W) (Z := Z) R pool) S} {a : DeathArgs} {ev : books.ledger.Death}
     (hev : a.death = some ev) (hpre : DeathPre inheritingBI (inheritingSpec (W := W) (Z := Z) R pool) s a)

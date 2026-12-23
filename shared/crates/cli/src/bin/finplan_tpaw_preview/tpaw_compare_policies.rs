@@ -132,14 +132,11 @@ enum Policy {
 struct Payment {
     paid: Paid,
     stock: f64,
-    ending: f64,
 }
 impl Outcome {
     fn record(&mut self, budget: &Month, payment: &Payment, gamma: f32) -> Result<()> {
         ensure!(
-            payment.ending.is_finite()
-                && payment.ending >= 0.
-                && (0.0..=1.).contains(&payment.stock),
+            (0.0..=1.).contains(&payment.stock),
             "invalid policy outcome"
         );
         let paid = payment.paid;
@@ -342,7 +339,6 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
             &accounts.rules,
             owners,
             &tax.governmental_owners,
-            None,
         )
         .map_err(|e| anyhow!(e))?;
         ensure!(
@@ -486,7 +482,6 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
                         let payment = Payment {
                             paid: receipt.paid,
                             stock: receipt.stock,
-                            ending: receipt.resources,
                         };
                         p.record(&budget, &payment, r.gamma)?;
                         if let Some(estate) = receipt.estate {

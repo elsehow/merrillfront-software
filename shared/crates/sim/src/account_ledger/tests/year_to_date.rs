@@ -4,7 +4,6 @@
 //! opening. Every figure is invented.
 
 use super::*;
-use domain::tax_attribution::TaxAttribution;
 
 fn near(got: f64, expected: f64) {
     assert!((got - expected).abs() < 1e-8, "{got} != {expected}");
@@ -106,6 +105,16 @@ fn a_march_opening_that_states_its_year_to_date_closes_the_year_as_a_january_one
     assert!(march.assessed_tax > empty.assessed_tax);
     near(march.assessed_tax, january.assessed_tax);
     near(march.pending(), january.pending());
+    // A year of months that pay nothing: the first year's balance and the
+    // second's instalments fall due, moving cash and what is owed alike.
+    for (path, end) in [(&mut january, 11), (&mut march, 9)] {
+        let first = path.pending() - path.total();
+        for month in end + 1..end + 12 {
+            path.pay(month, 0., 0., 0., 0.).unwrap();
+        }
+        path.close_tax_year(end + 12, 1., false);
+        near(path.pending() - path.total(), first);
+    }
 }
 
 #[test]
@@ -153,32 +162,4 @@ fn the_opening_refuses_a_year_to_date_it_cannot_hold() {
         ..nothing()
     };
     assert!(opened(5, paid_out, [0; 2]).is_err());
-    // The months before the opening are stated once.
-    let o = Opening {
-        start: YearMonth::new(2030, 2).unwrap(),
-        year_to_date: YearToDate {
-            withheld: [[1, 0], [0; 2]],
-            ..nothing()
-        },
-        ..opening(vec![])
-    };
-    let [ada, ben] = filers();
-    let facts = OwnerOpening {
-        filers: [ada, ben],
-        positions: vec![],
-        purchase_owner: TaxAttribution::SoleOwner(ada),
-        cash_interest_owner: TaxAttribution::SoleOwner(ben),
-        wages_usd: [0.; 2],
-        opening_loss_owner: ben,
-        first_death: None,
-        last_death: None,
-    };
-    let plans = pretax_plans(&o, facts.filers[0]);
-    let told = PriorIncome {
-        level: 1.,
-        wages: [Wages { usd: 100., cad: 0. }, Wages::default()],
-        income: [IncomeTax::default(); 2],
-    };
-    assert!(open_configured(&o, &rules(), &facts, &plans, Some(&[told])).is_err());
-    assert!(open_configured(&o, &rules(), &facts, &plans, Some(&quiet_months(&o))).is_ok());
 }

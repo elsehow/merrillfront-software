@@ -82,8 +82,8 @@ mod owners;
 mod rule_facts;
 mod wages;
 pub(crate) use books::postings::RATE;
-pub use income::{IncomeTax, PriorIncome, Withheld};
-pub use order::{RuleMonth, RuleTally};
+pub use income::{IncomeTax, Withheld};
+pub use order::RuleMonth;
 pub use owners::{FirstDeath, LastDeath, OwnerOpening};
 pub use rebalance::policy::RebalancingRule;
 pub use wages::Wages;
@@ -543,9 +543,8 @@ pub struct Ledger {
     /// The rule's fees, paid from the taxable account's cash as each order
     /// is carried out.
     pub trading_costs: f64,
-    /// What this month's order did, and the totals since the opening.
+    /// What this month's order did.
     pub rule_month: RuleMonth,
-    pub rule: RuleTally,
 }
 
 impl Ledger {
@@ -859,7 +858,6 @@ impl Ledger {
             pretax_withdrawal_tax: 0.,
             trading_costs: 0.,
             rule_month: RuleMonth::default(),
-            rule: RuleTally::default(),
         })
     }
 
@@ -1214,7 +1212,6 @@ impl Ledger {
         let unpaid =
             (asked[0] - paid.essential) + (asked[1] - paid.flexible) + (asked[2] - paid.extra);
         self.rule_month.unpaid = unpaid;
-        self.rule.unpaid = self.rule.unpaid.saturating_add(unpaid);
         let real = |cents: u64| self.real(cents as i64);
         // A payment made in full is reported as the amount asked, not as its
         // cents converted back, which can lie half a cent either side of it and
@@ -1306,7 +1303,8 @@ impl Ledger {
     }
 
     /// Tax on the gains realized so far this year, as if the year closed now.
-    pub fn tax_on_gains_to_date(&self, level: f64) -> f64 {
+    #[cfg(test)]
+    fn tax_on_gains_to_date(&self, level: f64) -> f64 {
         let bill = self.assess_open_year(rate_of(self.usd_per_cad * level));
         bill.gains as f64 / 100.
     }
@@ -1705,28 +1703,6 @@ mod tests {
         ]
     }
 
-    /// Open as the household does: the named owners, monthly pay, and the
-    /// year's figures with `plans` the owner of each pretax plan.
-    fn open_configured(
-        o: &Opening,
-        rules: &Rules,
-        facts: &OwnerOpening,
-        plans: &[Option<MemberId>],
-        history: Option<&[PriorIncome]>,
-    ) -> Result<Ledger, String> {
-        Ledger::open_with_owners(o, rules, facts, plans, history)
-    }
-
-    /// The months before an opening that starts after January, with no income.
-    fn quiet_months(o: &Opening) -> Vec<PriorIncome> {
-        let quiet = PriorIncome {
-            level: 1.,
-            wages: [Wages::default(); 2],
-            income: [IncomeTax::default(); 2],
-        };
-        vec![quiet; o.start.month() as usize - 1]
-    }
-
     /// The first filer owns every pretax plan.
     fn pretax_plans(o: &Opening, owner: MemberId) -> Vec<Option<MemberId>> {
         o.accounts
@@ -1738,7 +1714,7 @@ mod tests {
     /// Named owners as `facts` give them, in the household's configuration.
     fn configured(o: &Opening, rules: &Rules, facts: &OwnerOpening) -> Result<Ledger, String> {
         let plans = pretax_plans(o, facts.filers[0]);
-        open_configured(o, rules, facts, &plans, Some(&quiet_months(o)))
+        Ledger::open_with_owners(o, rules, facts, &plans)
     }
 
     /// Filer Ada owns every taxable stock and bond lot, purchases, cash
@@ -1802,7 +1778,7 @@ mod tests {
             },
         )?;
         let mut book = Ledger::open_book(o, rules, filers, cash_weights, None)?;
-        book.start_annual(&pretax_plans(o, facts.filers[0]), None)?;
+        book.own_plans(&pretax_plans(o, facts.filers[0]))?;
         Ok(book)
     }
 
@@ -1854,7 +1830,7 @@ mod tests {
         for (price, cash, fault) in [(0.0000005, 100_000., true), (150_000_000., 0.70, false)] {
             let mut l = household(&opening(vec![held(0, Asset::Cash, cash)]), &investing).unwrap();
             l.price[BOND] = price;
-            let reviewed = crate::runner::accounts::review(&mut l, 0, 1., 0.);
+            let reviewed = l.order(0, 1., 0., Decimal::ZERO, true);
             assert_eq!(reviewed.is_err(), fault, "{reviewed:?}");
             assert_eq!(l.rule_month.refusal, None);
             assert!(l.books[BOND].index.lots.is_empty());
@@ -1883,21 +1859,21 @@ mod tests {
                 Ok::<_, ()>(Allocation {
                     level: 1.,
                     target: 1.,
-                    decision: book.pending(),
+                    decision: (book.pending(), book.resources()),
                 })
             },
-            |_, _, m, &bill| {
+            |_, _, m, &before| {
                 (
                     quiet_spending(0., if m == 11 { 500_000. } else { 10. }, 0., 0.),
-                    bill,
+                    before,
                 )
             },
             |_, _| Market {
                 returns: [0., 0.],
                 closing_level: 1.,
             },
-            |rows, m, receipt, bill| {
-                rows.push((bill, receipt.estate, receipt.resources));
+            |rows, m, receipt, (bill, resources)| {
+                rows.push((bill, receipt.estate, resources));
                 Ok(if m == 15 {
                     ControlFlow::Break(())
                 } else {
@@ -1907,13 +1883,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(months, 5);
+        // The resources each month left: what the next opens with.
+        let mut left: Vec<f64> = observed[1..].iter().map(|row| row.2).collect();
+        left.push(branch.resources());
         // The sale's tax is the year so far's from the month of the sale, so
         // December's resources are already net of it; the close leaves it
         // pending until its balance falls due in April, nothing of it paid
         // before.
         let tax = branch.realized_gain_tax;
         assert_eq!((observed[0].0, observed[0].1), (0., Some(0.)));
-        assert!((observed[0].2 - (200_000. - tax)).abs() < 1e-6);
+        assert!((left[0] - (200_000. - tax)).abs() < 1e-6);
         // From March the year's instalments on account of the next fall due
         // too, each country's on its days, of the base the year's return
         // makes; but that year has no tax so far, so the household's
@@ -1927,12 +1906,12 @@ mod tests {
             assert_eq!(row.1, None);
         }
         for (k, spent) in [(1, 10.), (2, 20.), (3, 30.)] {
-            assert!((observed[k].2 - (200_000. - tax - spent)).abs() < 1e-6);
+            assert!((left[k] - (200_000. - tax - spent)).abs() < 1e-6);
         }
         let april = branch.tax_on_gains_to_date(1.);
         assert!(april > 0.);
         assert!((branch.pending() - april).abs() < 0.02);
-        assert!((observed[4].2 - (200_000. - tax - 40. - april)).abs() < 1e-6);
+        assert!((left[4] - (200_000. - tax - 40. - april)).abs() < 1e-6);
         assert_eq!(opening.total(), 700_000.);
         assert_eq!(opening.realized_gain_tax, 0.);
     }
@@ -2358,7 +2337,6 @@ mod tests {
         assert_eq!(l.balances(), before);
         trade(&mut l, 7, 0.6);
         assert!(!l.rule_month.called);
-        assert_eq!((l.rule.months, l.rule.calls, l.rule.idle), (3, 2, 1));
     }
 
     #[test]
@@ -2376,8 +2354,6 @@ mod tests {
             l.trade(month, 1., 0.6, [52., 0., 0.], 0.).unwrap();
             assert!(!l.rule_month.called && l.rule_month.refusal.is_none());
         }
-        assert_eq!((l.rule.calls, l.rule.idle), (1, 2));
-        assert!(l.rule.refusals.is_empty(), "{:?}", l.rule.refusals);
     }
 
     #[test]
@@ -2421,12 +2397,7 @@ mod tests {
         let before = l.total();
         trade(&mut l, 0, 0.6);
         let fee = l.rule_month.fee;
-        assert!(
-            fee > 0 && l.rule.fees == fee,
-            "{:?} {:?}",
-            l.rule_month,
-            l.balances()
-        );
+        assert!(fee > 0, "{:?} {:?}", l.rule_month, l.balances());
         assert!((l.trading_costs - fee as f64 / 100.).abs() < 1e-9);
         assert!((before - l.total() - l.trading_costs).abs() < 1e-9);
         assert_eq!(l.pending(), 0.);
@@ -2484,7 +2455,6 @@ mod tests {
             "{reason}"
         );
         assert_eq!(l.balances(), before);
-        assert_eq!(l.rule.refusals[&(1, reason)], 1);
     }
 
     #[test]
@@ -2496,7 +2466,7 @@ mod tests {
             "{fault}"
         );
         assert!(fault.ends_with("is outside 0 to 1"), "{fault}");
-        assert!(l.rule.refusals.is_empty());
+        assert_eq!(l.rule_month.refusal, None);
     }
 
     #[test]

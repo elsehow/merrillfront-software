@@ -32,7 +32,7 @@ fn book(first: Option<usize>, last: Option<usize>) -> Result<Ledger, String> {
 }
 
 /// What a run over `horizon` months, cut at the last death, left: each
-/// month's resources, the estate and the year's assessed tax.
+/// month's stock share, the estate and the year's assessed tax.
 fn lived(mut book: Ledger, horizon: usize) -> (Vec<f64>, f64, f64) {
     let (mut months, mut estate) = (vec![], 0.);
     let end = book.end_of_run(horizon);
@@ -53,7 +53,7 @@ fn lived(mut book: Ledger, horizon: usize) -> (Vec<f64>, f64, f64) {
             closing_level: 1.,
         },
         |_, _, receipt, _| {
-            months.push(receipt.resources);
+            months.push(receipt.stock);
             if let Some(at) = receipt.estate {
                 estate = at;
             }
@@ -90,29 +90,6 @@ fn a_last_death_needs_a_first_in_its_month_or_before_it() {
     assert!(book(None, Some(5)).is_err());
     assert!(book(Some(6), Some(5)).is_err());
     assert!(book(Some(5), Some(5)).is_ok());
-    let mut b = book(Some(3), None).unwrap();
-    assert!(b.set_last_death(Some(LastDeath { month: 2 })).is_err());
-    b.set_last_death(Some(LastDeath { month: 3 })).unwrap();
-    // The first death is not cleared or moved past the last.
-    assert!(b.set_first_death(None).is_err());
-    let [ada, _] = filers();
-    let later = FirstDeath {
-        month: 4,
-        died: ada,
-        elects_out_of_rollover: false,
-    };
-    assert!(b.set_first_death(Some(later)).is_err());
-    // The last is cleared first.
-    b.set_last_death(None).unwrap();
-    b.set_first_death(None).unwrap();
-    assert!(b.set_last_death(Some(LastDeath { month: 3 })).is_err());
-    // After the first death has passed, the last may follow it.
-    let mut b = book(Some(0), None).unwrap();
-    b.record_wages(0, 1., Some([Wages::default(); 2]));
-    b.pass_at_death(0, 1.);
-    assert!(b.set_last_death(Some(LastDeath { month: 0 })).is_err());
-    b.set_last_death(Some(LastDeath { month: 1 })).unwrap();
-    assert_eq!(b.end_of_run(24), 2);
 }
 
 #[test]

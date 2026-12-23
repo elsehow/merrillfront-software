@@ -34,13 +34,11 @@ pub struct Market {
     pub closing_level: f64,
 }
 
-/// Intermediate marks follow growth, before the next bill is assessed.
-/// At the horizon resources are net of the last bill and any newly
-/// uncovered liability is included in the reported shortfall.
+/// The stock share follows growth, before the next bill is assessed. At the
+/// horizon any newly uncovered liability is included in the shortfall.
 pub struct Receipt {
     pub paid: Paid,
     pub stock: f64,
-    pub resources: f64,
     pub estate: Option<f64>,
 }
 
@@ -52,12 +50,6 @@ pub enum RunError<E> {
     Accounting(String),
     #[error("{0}")]
     Policy(E),
-}
-
-/// Review a target without advancing time, including on an opening-only quote:
-/// the rule's order as a review, with no cash needed beyond its reserve.
-pub fn review(book: &mut Ledger, month: usize, level: f64, target: f64) -> Result<(), String> {
-    book.order(month, level, target, rust_decimal::Decimal::ZERO, true)
 }
 
 /// Run to the horizon, or stop after a complete month at the observer's request.
@@ -192,7 +184,6 @@ impl settlement::Book for &mut Ledger {
         Receipt {
             paid,
             stock: self.stock_share(),
-            resources: self.resources(),
             estate: None,
         }
     }
@@ -211,6 +202,5 @@ impl settlement::Book for &mut Ledger {
 
     fn mark_terminal(&self, receipt: &mut Receipt) {
         receipt.paid.unfunded += self.terminal_shortfall();
-        receipt.resources = self.resources();
     }
 }
