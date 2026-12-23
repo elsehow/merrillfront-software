@@ -4,7 +4,6 @@ use super::{
     CANADA_SHELTERS, EngineError, Household, Kind, US_SHELTERS, capital_loss_carry, clear_capital,
     engine_person, figures, push_income, short_term, taxes_due, wrappers,
 };
-use crate::numeraire::TableIndices;
 use figures::{cents, dollars, signed_cents, translate_cents};
 use rust_decimal::Decimal;
 use taxes::{
@@ -155,8 +154,7 @@ fn input(household: &Household, year: &Year<'_>) -> Result<Input, EngineError> {
     if fx <= Decimal::ZERO {
         return Err(EngineError::Currency);
     }
-    let (us_figures, canada_rates) =
-        figures::figures_on(year.table, year.year, TableIndices::BASE, fx)?;
+    let (us_figures, canada_rates) = figures::figures_on(year.table, year.year, fx)?;
     let end = taxes::Date {
         year: year.year.max(0) as u128,
         month: 12,
@@ -304,7 +302,6 @@ mod tests {
                     joint: year.joint,
                     joint_before: year.joint_before,
                     usd_per_cad: year.usd_per_cad,
-                    indices: TableIndices::BASE,
                 },
                 losses,
             )

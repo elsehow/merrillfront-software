@@ -1061,8 +1061,179 @@ def canadian_claims.death_loss_deductions
   let i2 ← sub final_excess i1
   ok ((preceding_used, i), (final_used, i2))
 
+/-- [taxes::currency::nearest]:
+    Source: 'src/currency.rs', lines 10:0-22:1
+    Visibility: public -/
+def currency.nearest (n : Std.U128) (d : Std.U128) : Result Std.U128 := do
+  if d = 0#u128
+  then ok 0#u128
+  else
+    let q ← n / d
+    let r ← n % d
+    let gap ← d - r
+    if r > gap
+    then q + 1#u128
+    else
+      if r = gap
+      then let i ← q % 2#u128
+           if i = 1#u128
+           then q + 1#u128
+           else ok q
+      else ok q
+
+/-- [taxes::currency::at_rate]:
+    Source: 'src/currency.rs', lines 26:0-28:1
+    Visibility: public -/
+def currency.at_rate
+  (cents : Std.U128) (num : Std.U128) (den : Std.U128) : Result Std.U128 := do
+  let i ← cents * num
+  currency.nearest i den
+
+/-- [taxes::currency::width_at]:
+    Source: 'src/currency.rs', lines 31:0-33:1 -/
+def currency.width_at
+  («from» : Std.U128) (width : Std.U128) (num : Std.U128) (den : Std.U128) :
+  Result Std.U128
+  := do
+  let i ← «from» + width
+  let i1 ← currency.at_rate i num den
+  let i2 ← currency.at_rate «from» num den
+  sub i1 i2
+
+/-- [taxes::currency::schedule_at]: loop body 0:
+    Source: 'src/currency.rs', lines 41:4-49:5 -/
+@[rust_loop_body]
+def currency.schedule_at_loop.body
+  (s : schedule.Schedule) (num : Std.U128) (den : Std.U128)
+  (bands : alloc.vec.Vec schedule.Band) («from» : Std.U128) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec schedule.Band) × Std.U128 × Std.Usize)
+    (Std.U128 × (alloc.vec.Vec schedule.Band)))
+  := do
+  let i1 := alloc.vec.Vec.len s.bands
+  if i < i1
+  then
+    let b ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice schedule.Band)
+        s.bands i
+    let i2 ← currency.width_at «from» b.width num den
+    let bands1 ← alloc.vec.Vec.push bands { b with width := i2 }
+    let from1 ← «from» + b.width
+    let i3 ← i + 1#usize
+    ok (cont (bands1, from1, i3))
+  else ok (done (s.top, bands))
+
+/-- [taxes::currency::schedule_at]: loop 0:
+    Source: 'src/currency.rs', lines 41:4-49:5 -/
+@[rust_loop]
+def currency.schedule_at_loop
+  (s : schedule.Schedule) (num : Std.U128) (den : Std.U128)
+  (bands : alloc.vec.Vec schedule.Band) («from» : Std.U128) (i : Std.Usize) :
+  Result (Std.U128 × (alloc.vec.Vec schedule.Band))
+  := do
+  loop
+    (fun (bands1, from1, i1) => currency.schedule_at_loop.body s num den bands1
+      from1 i1)
+    (bands, «from», i)
+
+/-- [taxes::currency::schedule_at]:
+    Source: 'src/currency.rs', lines 37:0-51:1 -/
+def currency.schedule_at
+  (s : schedule.Schedule) (num : Std.U128) (den : Std.U128) :
+  Result schedule.Schedule
+  := do
+  let (i, bands) ←
+    currency.schedule_at_loop s num den (alloc.vec.Vec.new schedule.Band)
+      0#u128 0#usize
+  ok { bands, top := i }
+
+/-- [taxes::currency::tapered_at]:
+    Source: 'src/currency.rs', lines 53:0-59:1 -/
+def currency.tapered_at
+  (t : canada.Tapered) (num : Std.U128) (den : Std.U128) :
+  Result canada.Tapered
+  := do
+  let i ← currency.at_rate t.amount num den
+  let i1 ← currency.at_rate t.start num den
+  ok { t with amount := i, start := i1 }
+
+/-- [taxes::currency::part_at]:
+    Source: 'src/currency.rs', lines 61:0-77:1 -/
+def currency.part_at
+  (p : canada.Part) (num : Std.U128) (den : Std.U128) :
+  Result canada.Part
+  := do
+  let s ← currency.schedule_at p.schedule num den
+  let i ← currency.at_rate p.basic num den
+  let i1 ← sub p.basic p.basic_cut
+  let i2 ← currency.width_at i1 p.basic_cut num den
+  let i3 ← currency.at_rate p.basic_from num den
+  let i4 ← currency.width_at p.basic_from p.basic_width num den
+  let t ← currency.tapered_at p.age num den
+  let i5 ← currency.at_rate p.pension num den
+  let i6 ← currency.at_rate p.employment num den
+  let t1 ← currency.tapered_at p.reduction num den
+  let i7 ← currency.at_rate p.gift_first num den
+  ok
+    {
+      p
+        with
+        schedule := s,
+        basic := i,
+        basic_cut := i2,
+        basic_from := i3,
+        basic_width := i4,
+        age := t,
+        pension := i5,
+        employment := i6,
+        reduction := t1,
+        gift_first := i7
+    }
+
+/-- [taxes::currency::payroll_at]:
+    Source: 'src/currency.rs', lines 79:0-90:1 -/
+def currency.payroll_at
+  (p : canada.Payroll) (num : Std.U128) (den : Std.U128) :
+  Result canada.Payroll
+  := do
+  let i ← currency.at_rate p.exemption num den
+  let i1 ← currency.width_at p.exemption p.contributory num den
+  let i2 ← p.exemption + p.contributory
+  let i3 ← currency.width_at i2 p.additional num den
+  let i4 ← currency.at_rate p.insurable num den
+  ok
+    {
+      p
+        with
+        exemption := i, contributory := i1, additional := i3, insurable := i4
+    }
+
+/-- [taxes::currency::canada_at]:
+    Source: 'src/currency.rs', lines 96:0-106:1
+    Visibility: public -/
+def currency.canada_at
+  (r : canada.Rates) (num : Std.U128) (den : Std.U128) :
+  Result canada.Rates
+  := do
+  let i ← currency.at_rate r.rrsp_limit num den
+  let p ← currency.part_at r.federal num den
+  let p1 ← currency.part_at r.province num den
+  let p2 ← currency.payroll_at r.payroll num den
+  let i1 ← currency.at_rate r.oas_threshold num den
+  let i2 ← currency.at_rate r.minimum_exemption num den
+  let i3 ← currency.at_rate r.instalment_threshold num den
+  ok
+    {
+      rrsp_limit := i,
+      federal := p,
+      province := p1,
+      payroll := p2,
+      oas_threshold := i1,
+      minimum_exemption := i2,
+      instalment_threshold := i3
+    }
+
 /-- [taxes::currency::convert_positive]:
-    Source: 'src/currency.rs', lines 20:0-23:1 -/
+    Source: 'src/currency.rs', lines 124:0-127:1 -/
 def currency.convert_positive
   (cents : Std.U128) (numerator : Std.U32) (denominator : Std.U32) :
   Result Std.U128
@@ -1076,7 +1247,7 @@ def currency.convert_positive
   i3 / i4
 
 /-- [taxes::currency::convert_wide]:
-    Source: 'src/currency.rs', lines 12:0-17:1
+    Source: 'src/currency.rs', lines 116:0-121:1
     Visibility: public -/
 def currency.convert_wide
   (cents : Std.U128) (numerator : Std.U32) (denominator : Std.U32) :
@@ -1092,7 +1263,7 @@ def currency.convert_wide
       ok (some i)
 
 /-- [taxes::currency::convert]:
-    Source: 'src/currency.rs', lines 6:0-8:1
+    Source: 'src/currency.rs', lines 110:0-112:1
     Visibility: public -/
 def currency.convert
   (cents : Std.U64) (numerator : Std.U32) (denominator : Std.U32) :
@@ -1102,7 +1273,7 @@ def currency.convert
   currency.convert_wide i numerator denominator
 
 /-- [taxes::currency::us_recognized]:
-    Source: 'src/currency.rs', lines 27:0-33:1
+    Source: 'src/currency.rs', lines 131:0-137:1
     Visibility: public -/
 def currency.us_recognized
   (personal : Bool) (gain : Std.I128) : Result Std.I128 := do

@@ -4,7 +4,6 @@
 use rust_decimal::Decimal;
 use std::fmt::Write;
 use tax::engine::figures;
-use tax::numeraire::TableIndices;
 use taxes::canada::{Fraction, Part, Tapered};
 use taxes::schedule::Schedule;
 use taxes::us::PerFiling;
@@ -90,7 +89,7 @@ pub fn canada(year: i32) -> String {
 
 /// 2026's block (`NAMED`), its 29% and 33% thresholds named.
 fn canada_named() -> String {
-    let (_, y) = figures::figures(NAMED, TableIndices::BASE, Decimal::ONE).unwrap();
+    let (_, y) = figures::figures(NAMED, Decimal::ONE).unwrap();
     let mut out = String::from("-- Begin figures from data/tax/{ca,bc}/brackets_2026.yaml\n");
     let from = y.federal.basic_from;
     let to = from + y.federal.basic_width;
@@ -136,7 +135,7 @@ fn canada_named() -> String {
 /// The block for another vendored year, whose figures stand alone: what its
 /// tables leave unstated is a parameter of the definitions that hold it.
 fn canada_of(year: i32) -> String {
-    let (y, unstated) = figures::canada_stated(year, TableIndices::BASE, Decimal::ONE).unwrap();
+    let (y, unstated) = figures::canada_stated(year, Decimal::ONE).unwrap();
     let mut out = format!("-- Begin figures from data/tax/{{ca,bc}}/brackets_{year}.yaml\n");
     let from = y.federal.basic_from;
     let to = from + y.federal.basic_width;
@@ -211,7 +210,7 @@ fn per_filing<T>(
 /// retirement limits a parameter of its rates.
 pub fn us(year: i32) -> String {
     let named = year == NAMED;
-    let (y, limits_unstated) = figures::us_stated(year, Decimal::ONE).unwrap();
+    let (y, limits_unstated) = figures::us_stated(year).unwrap();
     assert!(!(named && limits_unstated), "2026 states its limits");
     let mut out = format!("-- Begin figures from data/tax/us/brackets*_{year}.yaml\n");
     for (name, s) in [

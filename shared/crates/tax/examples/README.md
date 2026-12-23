@@ -4,7 +4,7 @@
 
 Edit `data/tax/ca/cpp_ei_2026.yaml` for newly verified rates and effective years.
 The base row is the 2026 table. Later rows carry each unchanged parameter
-forward. The projection applies exchange rates and table indices separately.
+forward. The projection applies exchange rates separately.
 Annual contribution limits and the standard weekly benefit use the same
 insurable earnings. Regular EI claims use the year of their monthly start.
 Within-week and daily start rules are outside this monthly model.
@@ -44,5 +44,5 @@ target/debug/examples/tax_schedules us 2027
 
 Each vendored year has its own marked blocks. Replace them and review the
 independent worked examples and Rust assessment tests against the cited
-sources. The gate checks every year's blocks against the exporter. Projected indices, exchange rates and the
+sources. The gate checks every year's blocks against the exporter. Exchange rates and the
 US senior deduction's enacted end are applied by the assessment adapter.

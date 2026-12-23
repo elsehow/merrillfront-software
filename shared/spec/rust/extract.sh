@@ -104,7 +104,7 @@ sed -i "s|'$(cd .. && pwd)/|'../|" ../Merrillfront/Core/Extracted/Books.lean
     --start-from taxes::returns::sales::gain_source --start-from taxes::returns::sales::capital_weights \
     --start-from taxes::currency --start-from taxes::canadian_claims \
     --start-from taxes::holding \
-    --start-from taxes::payroll --dest-file=target/taxes.llbc)
+    --start-from taxes::payroll --start-from taxes::currency::canada_at --dest-file=target/taxes.llbc)
 "$tools/aeneas" -backend lean ../taxes/target/taxes.llbc -dest ../Merrillfront/Law/Extracted
 tax_translation=../Merrillfront/Law/Extracted/Taxes.lean
 sed 's/[[:blank:]]*$//' "$tax_translation" > "$tax_translation.tmp"

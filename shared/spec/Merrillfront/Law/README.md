@@ -1162,7 +1162,7 @@ employee rate from 4.95% through 2026 to 4.75% from 2027. Both the assumed
 law and the projected engine figures apply the change. Schedule 2 leaves
 the additional rates alone. The projected employee EI premium outside
 Quebec uses the published 2027 rate of 1.64% and ceiling of $70,800, held
-at those values in later table years before applying the table index.
+at those values in later table years.
 
 The ledger reports Canadian maternity and parental EI separately from
 qualifying employer supplements. Both enter taxable income. Only the

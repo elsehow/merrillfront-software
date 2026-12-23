@@ -37,7 +37,6 @@ pub mod trial;
 pub use taxes;
 
 use crate::annual::{AnnualReturn, TaxLineKey};
-use crate::numeraire::TableIndices;
 use cashflow::TaxFacet;
 use domain::currency::{CAD, USD};
 use domain::id::MemberId;
@@ -495,7 +494,6 @@ pub struct Year<'a> {
     pub joint: bool,
     pub joint_before: bool,
     pub usd_per_cad: Decimal,
-    pub indices: TableIndices,
 }
 
 /// The engine's input for a year: each member's payments and gains from the
@@ -520,7 +518,7 @@ pub fn input(
     // the retirement limits are read only for contributions and deferrals,
     // which `input` never makes; the RRSP limit and instalment threshold only
     // for what a year carries out, which it does not report.
-    let stated = figures::stated(y.year, y.indices, y.usd_per_cad)?;
+    let stated = figures::stated(y.year, y.usd_per_cad)?;
     let (us_figures, canada_rates) = (stated.us, stated.canada);
     let year_end = taxes::Date {
         year: y.year.max(0) as u128,

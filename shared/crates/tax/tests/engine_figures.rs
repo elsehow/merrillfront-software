@@ -1,11 +1,10 @@
 //! The engine's figures built from production's vendored 2026 data are the
 //! specification's 2026 figures (`US.rates2026`, `Canada.rates2026`, as
 //! `spec/taxes/tests/examples.rs` transcribes them), field for field, at
-//! base indices and one US dollar to the Canadian dollar.
+//! one US dollar to the Canadian dollar.
 
 use rust_decimal::Decimal;
 use tax::engine::figures;
-use tax::numeraire::{PriceLevel, TableIndices};
 use taxes::canada::{self, Fraction, Part, Payroll, Tapered};
 use taxes::schedule::{Band, Schedule};
 use taxes::us::{Exemption, Figures, Limits, PerFiling};
@@ -216,60 +215,49 @@ fn canada2026() -> canada::Rates {
 
 #[test]
 fn us_figures_are_the_specifications() {
-    assert_eq!(figures::us_figures(2026, Decimal::ONE).unwrap(), us2026());
+    assert_eq!(figures::us_figures(2026).unwrap(), us2026());
 }
 
 #[test]
 fn canada_figures_are_the_specifications() {
-    let (_, got) = figures::figures(2026, TableIndices::BASE, Decimal::ONE).unwrap();
+    let (_, got) = figures::figures(2026, Decimal::ONE).unwrap();
     let want = canada2026();
     assert_eq!(got.federal, want.federal);
     assert_eq!(got.payroll, want.payroll);
     assert_eq!(got, want);
 }
 
-/// Converted at a rate and indexed, a schedule's thresholds move together.
+/// Converted at a rate, every amount moves with it; the rates do not.
 #[test]
-fn figures_scale_with_the_rate_and_the_index() {
-    let at = |rate: Decimal, index: Decimal| {
-        let level = PriceLevel::new(index).unwrap();
-        figures::canada_rates(
-            TableIndices {
-                us: level,
-                ca: level,
-                bc: None,
-            },
-            rate,
-        )
-        .unwrap()
-    };
-    let base = at(Decimal::ONE, Decimal::ONE);
-    let half = at(Decimal::new(5, 1), Decimal::ONE);
-    let doubled = at(Decimal::new(5, 1), Decimal::TWO);
+fn figures_scale_with_the_rate() {
+    let base = figures::canada_rates(Decimal::ONE).unwrap();
+    let half = figures::canada_rates(Decimal::new(5, 1)).unwrap();
     assert_eq!(half.federal.basic * 2, base.federal.basic);
-    assert_eq!(doubled.federal.basic, base.federal.basic);
-    assert_eq!(doubled.federal.schedule, base.federal.schedule);
-    // s. 118(3)'s $2,000 is not indexed, nor s. 118.1(3)'s $200 or
-    // s. 156.1(1)'s $3,000; each is converted.
-    assert_eq!(doubled.federal.pension, half.federal.pension);
+    assert_eq!(half.federal.pension * 2, base.federal.pension);
     assert_eq!(half.federal.gift_first * 2, base.federal.gift_first);
-    assert_eq!(doubled.province.gift_first, half.province.gift_first);
+    assert_eq!(half.province.gift_first * 2, base.province.gift_first);
     assert_eq!(half.instalment_threshold * 2, base.instalment_threshold);
-    assert_eq!(doubled.instalment_threshold, half.instalment_threshold);
-    let us = figures::us_figures(2026, Decimal::TWO).unwrap();
-    assert_eq!(us.basic_deduction.joint, 2 * 3220000);
-    assert_eq!(us.senior, 600000);
+    assert_eq!(half.payroll.exemption * 2, base.payroll.exemption);
+    assert_eq!(half.federal.schedule.top, base.federal.schedule.top);
+    for (h, b) in half
+        .federal
+        .schedule
+        .bands
+        .iter()
+        .zip(&base.federal.schedule.bands)
+    {
+        assert_eq!((h.width * 2, h.rate), (b.width, b.rate));
+    }
+    for bad in [Decimal::ZERO, Decimal::NEGATIVE_ONE] {
+        assert!(figures::canada_rates(bad).is_err());
+    }
 }
 
 /// A run opening in 2026 assesses every later year on 2026's tables, never
 /// on a later vendored year's; the deduction for seniors ends after 2028.
 #[test]
 fn senior_deduction_expires_after_2028_without_changing_other_figures() {
-    let on_2026 = |year| {
-        figures::figures_on(2026, year, TableIndices::BASE, Decimal::ONE)
-            .unwrap()
-            .0
-    };
+    let on_2026 = |year| figures::figures_on(2026, year, Decimal::ONE).unwrap().0;
     for year in [2026, 2027, 2028] {
         assert_eq!(on_2026(year), us2026());
     }
@@ -283,25 +271,25 @@ fn senior_deduction_expires_after_2028_without_changing_other_figures() {
 /// A run's tables are a vendored year's, no later than the year assessed.
 #[test]
 fn a_run_reads_only_its_opening_years_tables() {
-    let on = |table, year| figures::figures_on(table, year, TableIndices::BASE, Decimal::ONE);
+    let on = |table, year| figures::figures_on(table, year, Decimal::ONE);
     assert!(on(2027, 2026).is_err());
     assert!(on(2028, 2030).is_err());
     assert!(on(2024, 2026).is_err());
     assert_eq!(
         on(2027, 2028).unwrap().0,
-        figures::us_figures(2027, Decimal::ONE).unwrap()
+        figures::us_figures(2027).unwrap()
     );
     assert_eq!(on(2027, 2030).unwrap().0.senior, 0);
     assert_ne!(on(2026, 2027).unwrap().0, on(2027, 2027).unwrap().0);
 }
 
 /// Canada Pension Plan, Schedule 1 as amended by 2026 c. 22, ss. 42–43.
-/// At a fixed index, later projections retain the 2027 CPP and EI ceilings and rates.
+/// Later projections retain the 2027 CPP and EI ceilings and rates.
 #[test]
 fn cpp_and_ei_follow_the_enacted_year() {
     let mut expected = canada2026().payroll;
     for year in [2026, 2027, 2030] {
-        let (_, rates) = figures::figures(year, TableIndices::BASE, Decimal::ONE).unwrap();
+        let (_, rates) = figures::figures(year, Decimal::ONE).unwrap();
         if year >= 2027 {
             expected.contributory = 7_670_000 - 350_000;
             expected.additional = 8_740_000 - 7_670_000;
@@ -314,18 +302,12 @@ fn cpp_and_ei_follow_the_enacted_year() {
 }
 
 #[test]
-fn published_tables_preserve_calendar_and_index_changes() {
-    let base = figures::us_figures(2028, Decimal::ONE).unwrap();
-    let expired = figures::us_figures(2029, Decimal::ONE).unwrap();
-    let doubled = figures::us_figures(2028, Decimal::TWO).unwrap();
-    let prior = figures::us_figures(2027, Decimal::ONE).unwrap();
+fn published_tables_preserve_calendar_changes() {
+    let base = figures::us_figures(2028).unwrap();
+    let expired = figures::us_figures(2029).unwrap();
+    let prior = figures::us_figures(2027).unwrap();
     assert_eq!(base.senior, 600_000);
     assert_eq!(expired.senior, 0);
-    assert_eq!(doubled.senior, base.senior);
-    assert_eq!(
-        doubled.basic_deduction.joint,
-        2 * base.basic_deduction.joint
-    );
     assert_eq!(prior.senior, base.senior);
     assert_eq!(prior.basic_deduction.joint, base.basic_deduction.joint);
 }

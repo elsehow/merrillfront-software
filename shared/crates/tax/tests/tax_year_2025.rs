@@ -372,13 +372,12 @@ fn a_year_before_2025_has_no_tables() {
 #[test]
 fn other_uses_of_the_figures_refuse_2025() {
     use tax::engine::figures;
-    use tax::numeraire::TableIndices;
     assert!(matches!(
-        figures::figures(2025, TableIndices::BASE, Decimal::ONE),
+        figures::figures(2025, Decimal::ONE),
         Err(EngineError::Unstated(2025, _))
     ));
     assert!(matches!(
-        figures::us_figures(2025, Decimal::ONE),
+        figures::us_figures(2025),
         Err(EngineError::Unstated(2025, _))
     ));
     assert!(matches!(
@@ -389,7 +388,7 @@ fn other_uses_of_the_figures_refuse_2025() {
     assert_eq!(figures::table_year(2026).unwrap(), 2026);
     assert_eq!(figures::table_year(2027).unwrap(), 2027);
     assert_eq!(figures::table_year(2030).unwrap(), 2027);
-    let stated = figures::stated(2025, TableIndices::BASE, Decimal::ONE).unwrap();
+    let stated = figures::stated(2025, Decimal::ONE).unwrap();
     // Rev. Proc. 2024-40 § 2.01 Table 1's first band and the 2025 Form 1040
     // standard deduction; the T1's 14.5% and BC428's 5.06%.
     assert_eq!(stated.us.ordinary.joint.bands[0].width, 2_385_000);

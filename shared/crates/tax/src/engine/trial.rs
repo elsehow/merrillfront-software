@@ -11,7 +11,6 @@
 
 use super::{Carried, EngineError, Household, Sale, Sources, Year, assess_sales, facet_key};
 use crate::annual::{AnnualReturn, Jurisdiction, TaxYear};
-use crate::numeraire::TableIndices;
 use cashflow::TaxFacet;
 use domain::currency::{CAD, Currency, CurrencyTag, USD};
 use domain::id::MemberId;
@@ -206,7 +205,6 @@ fn assess_household(
             joint: t.joint,
             joint_before: t.joint,
             usd_per_cad: t.usd_per_cad,
-            indices: TableIndices::BASE,
         },
         &carried,
         sales,

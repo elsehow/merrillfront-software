@@ -7,11 +7,10 @@
 //! exchange rate: a schedule's tax is homogeneous in its thresholds and the
 //! income it taxes, so Canadian tax on US-dollar income under converted
 //! thresholds is the Canadian-dollar tax, converted, up to a cent's rounding.
-//! Indexed dollar figures are multiplied by each country's table index;
-//! figures the statute fixes in nominal dollars are not.
+//! The tables are read once into whole cents (Canada's in Canadian cents),
+//! and Canada's are converted by the proved `taxes::currency::canada_at`.
 
 use super::EngineError;
-use crate::numeraire::TableIndices;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use std::sync::OnceLock;
@@ -141,16 +140,32 @@ fn millionths(rate: Decimal) -> Result<u128, EngineError> {
     Ok(m.to_u128().unwrap_or(0))
 }
 
+/// Whole cents of a table's `dollars`; a figure below zero or not a whole
+/// number of cents is refused.
+fn whole_cents(dollars: Decimal) -> Result<u128, EngineError> {
+    let c = dollars * Decimal::ONE_HUNDRED;
+    if c.fract() != Decimal::ZERO || c < Decimal::ZERO {
+        return Err(EngineError::Data(format!(
+            "{dollars} is not a whole number of cents"
+        )));
+    }
+    c.to_u128()
+        .ok_or_else(|| EngineError::Data(format!("{dollars} is out of range")))
+}
+
 /// Production's brackets (thresholds from zero, each with its marginal rate)
-/// as the engine's schedule: each threshold scaled by `scale` and rounded to
-/// a cent, so the bands' widths add up to the scaled thresholds exactly.
-fn schedule(brackets: &[(Decimal, Decimal)], scale: Decimal) -> Result<Schedule, EngineError> {
+/// as the engine's schedule, in whole cents: the bands' widths add up to the
+/// thresholds exactly. Brackets whose first threshold is not zero are refused.
+fn schedule(brackets: &[(Decimal, Decimal)]) -> Result<Schedule, EngineError> {
+    if brackets.first().is_some_and(|(from, _)| !from.is_zero()) {
+        return Err(EngineError::Data("brackets must start from zero".into()));
+    }
     let mut bands = Vec::new();
     for pair in brackets.windows(2) {
         let (from, rate) = pair[0];
         let (to, _) = pair[1];
         bands.push(Band {
-            width: cents(to * scale) - cents(from * scale),
+            width: whole_cents(to)? - whole_cents(from)?,
             rate: millionths(rate)?,
         });
     }
@@ -161,13 +176,24 @@ fn schedule(brackets: &[(Decimal, Decimal)], scale: Decimal) -> Result<Schedule,
     Ok(Schedule { bands, top })
 }
 
-/// Scale a nominal dollar amount and round to a cent.
-fn scaled(amount: u64, scale: Decimal) -> u128 {
-    let nominal_cents = u128::from(amount) * 100;
-    if scale == Decimal::ONE {
-        return nominal_cents;
+/// Cents of whole dollars.
+fn scaled(amount: u64) -> u128 {
+    u128::from(amount) * 100
+}
+
+/// A positive quote as the fraction it is exactly: its digits over a power of
+/// ten. One whose digits exceed 64 bits is refused, so that every figure
+/// times it fits.
+fn quote(rate: Decimal) -> Result<(u128, u128), EngineError> {
+    if rate <= Decimal::ZERO {
+        return Err(EngineError::Currency);
     }
-    cents(dollars(nominal_cents) * scale)
+    let rate = rate.normalize();
+    let num = u128::try_from(rate.mantissa()).map_err(|_| EngineError::Currency)?;
+    if num >= 1 << 64 {
+        return Err(EngineError::Currency);
+    }
+    Ok((num, 10_u128.pow(rate.scale())))
 }
 
 // Keep only the published tables, never household inputs or outcomes.
@@ -192,26 +218,25 @@ pub fn senior_deduction_through() -> Result<i32, EngineError> {
         .ok_or_else(|| EngineError::Data(format!("the {YEAR} table has no senior deduction end")))
 }
 
-/// The US's figures for `year` with indexed amounts multiplied by `index`,
-/// refusing a year whose tables leave any unstated (`us_stated`).
-pub fn us_figures(year: i32, index: Decimal) -> Result<Figures, EngineError> {
-    let (figures, limits_unstated) = us_stated(year, index)?;
+/// The US's figures for `year`, refusing a year whose tables leave any
+/// unstated (`us_stated`).
+pub fn us_figures(year: i32) -> Result<Figures, EngineError> {
+    let (figures, limits_unstated) = us_stated(year)?;
     if limits_unstated {
         return Err(EngineError::Unstated(year, "the retirement limits".into()));
     }
     Ok(figures)
 }
 
-/// The US's figures for `year`, from its table (`table_year`), with indexed
-/// amounts multiplied by `index`, and whether the table leaves the retirement
-/// limits unstated (then nil). The senior deduction is a nominal amount with
-/// an enacted end.
-pub fn us_stated(year: i32, index: Decimal) -> Result<(Figures, bool), EngineError> {
-    us_stated_on(table_year(year)?, year, index)
+/// The US's figures for `year`, from its table (`table_year`), and whether
+/// the table leaves the retirement limits unstated (then nil). The senior
+/// deduction is a nominal amount with an enacted end.
+pub fn us_stated(year: i32) -> Result<(Figures, bool), EngineError> {
+    us_stated_on(table_year(year)?, year)
 }
 
 /// [`us_stated`] for `year` on `table`'s tables (`table_for`).
-fn us_stated_on(table: i32, year: i32, index: Decimal) -> Result<(Figures, bool), EngineError> {
+fn us_stated_on(table: i32, year: i32) -> Result<(Figures, bool), EngineError> {
     let table = table_for(table, year)?;
     let common = inputs::us_common(table)?;
     let amount = u128::from(common.senior_deduction.amount) * 100;
@@ -226,9 +251,6 @@ fn us_stated_on(table: i32, year: i32, index: Decimal) -> Result<(Figures, bool)
         }
     };
     let limits_unstated = common.retirement_limits.is_none();
-    if index != Decimal::ONE {
-        return Ok((indexed_us(table, index, senior, common)?, limits_unstated));
-    }
     static WITH_SENIOR: inputs::PerYear<Figures> = [const { OnceLock::new() }; YEARS.len()];
     static WITHOUT_SENIOR: inputs::PerYear<Figures> = [const { OnceLock::new() }; YEARS.len()];
     let cells = if senior == 0 {
@@ -236,18 +258,11 @@ fn us_stated_on(table: i32, year: i32, index: Decimal) -> Result<(Figures, bool)
     } else {
         &WITH_SENIOR
     };
-    let figures = published(inputs::cell(cells, table), || {
-        indexed_us(table, index, senior, common)
-    })?;
+    let figures = published(inputs::cell(cells, table), || us_of(table, senior, common))?;
     Ok((figures.clone(), limits_unstated))
 }
 
-fn indexed_us(
-    table: i32,
-    index: Decimal,
-    senior: u128,
-    common: &inputs::UsCommon,
-) -> Result<Figures, EngineError> {
+fn us_of(table: i32, senior: u128, common: &inputs::UsCommon) -> Result<Figures, EngineError> {
     use crate::us::{cap_gains, federal};
     let docs = inputs::us_documents(table);
     let supplemental = inputs::us_filing(table)?;
@@ -258,17 +273,15 @@ fn indexed_us(
             .iter()
             .map(|b| (b.threshold.amount(), b.marginal_rate.value()))
             .collect();
-        schedule(&brackets, index)
+        schedule(&brackets)
     };
     let gains = |doc| -> Result<Schedule, EngineError> {
-        schedule(&cap_gains::ltcg_brackets_from_doc(doc, table)?, index)
+        schedule(&cap_gains::ltcg_brackets_from_doc(doc, table)?)
     };
     let deduction = |doc| -> Result<u128, EngineError> {
-        Ok(cents(
-            federal::standard_deduction_from_doc(doc)?.amount() * index,
-        ))
+        Ok(cents(federal::standard_deduction_from_doc(doc)?.amount()))
     };
-    let s = |c| scaled(c, index);
+    let s = scaled;
     let exemption = |amt: &inputs::UsMinimum| Exemption {
         amount: s(amt.exemption),
         phase_out_from: s(amt.phaseout_start),
@@ -336,10 +349,10 @@ fn indexed_us(
     })
 }
 
-fn tapered(input: &inputs::TaperedAmount, scale: Decimal) -> Result<Tapered, EngineError> {
+fn tapered(input: &inputs::TaperedAmount) -> Result<Tapered, EngineError> {
     Ok(Tapered {
-        amount: scaled(input.amount, scale),
-        start: scaled(input.phaseout_start, scale),
+        amount: scaled(input.amount),
+        start: scaled(input.phaseout_start),
         rate: millionths(input.phaseout_rate)?,
     })
 }
@@ -355,41 +368,44 @@ fn fraction(input: &inputs::Ratio) -> Result<Fraction, EngineError> {
 }
 
 /// Canada's and BC's figures for the newest year, in US cents at
-/// `usd_per_cad`, the federal amounts indexed by `indices.ca` and BC's by
-/// `indices.bc_index()`. The statutes' nominal amounts are only converted.
-pub fn canada_rates(
-    indices: TableIndices,
-    usd_per_cad: Decimal,
-) -> Result<canada::Rates, EngineError> {
-    let (rates, unstated) = canada_stated(YEAR, indices, usd_per_cad)?;
+/// `usd_per_cad`.
+pub fn canada_rates(usd_per_cad: Decimal) -> Result<canada::Rates, EngineError> {
+    let (rates, unstated) = canada_stated(YEAR, usd_per_cad)?;
     if unstated != Unstated::default() {
         return Err(EngineError::Unstated(YEAR, unstated.names().join(", ")));
     }
     Ok(rates)
 }
 
-/// Canada's and BC's figures for `year`, from its tables (`table_year`), as
-/// [`canada_rates`] converts and indexes them, and what of them the tables
-/// leave unstated (then nil). Its payroll row is the year's own or the
-/// latest before it, continued.
+/// Canada's and BC's figures for `year`, from its tables (`table_year`), in
+/// US cents at `usd_per_cad`, and what of them the tables leave unstated
+/// (then nil). Its payroll row is the year's own or the latest before it,
+/// continued.
 pub fn canada_stated(
     year: i32,
-    indices: TableIndices,
     usd_per_cad: Decimal,
 ) -> Result<(canada::Rates, Unstated), EngineError> {
-    canada_stated_on(table_year(year)?, year, indices, usd_per_cad)
+    canada_stated_on(table_year(year)?, year, usd_per_cad)
 }
 
-/// [`canada_stated`] for `year` on `table`'s tables (`table_for`).
+/// [`canada_stated`] for `year` on `table`'s tables (`table_for`): the
+/// tables' figures in Canadian cents ([`canada_table`]) at the quote
+/// (`taxes::currency::canada_at`).
 fn canada_stated_on(
     table: i32,
     year: i32,
-    indices: TableIndices,
     usd_per_cad: Decimal,
 ) -> Result<(canada::Rates, Unstated), EngineError> {
+    let (num, den) = quote(usd_per_cad)?;
+    let (rates, unstated) = canada_table(table, year)?;
+    Ok((taxes::currency::canada_at(&rates, num, den), unstated))
+}
+
+/// Canada's and BC's figures for `year` on `table`'s tables (`table_for`),
+/// in Canadian cents, each a whole number of cents in the tables or refused,
+/// and what of them the tables leave unstated (then nil).
+pub fn canada_table(table: i32, year: i32) -> Result<(canada::Rates, Unstated), EngineError> {
     let table = table_for(table, year)?;
-    let fed = indices.ca.value() * usd_per_cad;
-    let prov = indices.bc_index().value() * usd_per_cad;
     static POLICY: inputs::PerYear<crate::income::CaPolicy> =
         [const { OnceLock::new() }; YEARS.len()];
     let policy = published(inputs::cell(&POLICY, table), || {
@@ -399,26 +415,26 @@ fn canada_stated_on(
     let ca_part = &ca.part;
     let bc_part = &bc.part;
     let mut unstated = Unstated::default();
-    let c = |dollars: Decimal, scale: Decimal| cents(dollars * scale);
-    // s. 118.1(3), B, and BC ITA s. 4.4(2), B: $200, not indexed.
+    let c = whole_cents;
+    // s. 118.1(3), B, and BC ITA s. 4.4(2), B: $200.
     let gift = |part: &inputs::CanadaPart| -> Result<(u128, u128), EngineError> {
         Ok((
             millionths(part.charitable_credit_mid_rate)?,
-            scaled(part.charitable_credit_first_tier_threshold, usd_per_cad),
+            scaled(part.charitable_credit_first_tier_threshold),
         ))
     };
     let (federal_gift_rate, federal_gift_first) = gift(ca_part)?;
     let (bc_gift_rate, bc_gift_first) = gift(bc_part)?;
     let federal = Part {
-        schedule: schedule(&policy.federal, fed)?,
-        basic: c(policy.bpa_max, fed),
-        basic_cut: c(policy.bpa_max, fed) - c(policy.bpa_min, fed),
-        basic_from: c(policy.bpa_start, fed),
-        basic_width: c(policy.bpa_end, fed) - c(policy.bpa_start, fed),
-        age: tapered(&ca_part.age_amount, fed)?,
-        // s. 118(3): $2,000, not indexed.
-        pension: scaled(ca_part.pension_amount, usd_per_cad),
-        employment: scaled(ca.employment_amount, fed),
+        schedule: schedule(&policy.federal)?,
+        basic: c(policy.bpa_max)?,
+        basic_cut: c(policy.bpa_max)? - c(policy.bpa_min)?,
+        basic_from: c(policy.bpa_start)?,
+        basic_width: c(policy.bpa_end)? - c(policy.bpa_start)?,
+        age: tapered(&ca_part.age_amount)?,
+        // s. 118(3): $2,000.
+        pension: scaled(ca_part.pension_amount),
+        employment: scaled(ca.employment_amount),
         reduction: Tapered {
             amount: 0,
             start: 0,
@@ -430,39 +446,37 @@ fn canada_stated_on(
         gift_first: federal_gift_first,
     };
     let province = Part {
-        schedule: schedule(&policy.bc, prov)?,
-        basic: c(policy.bc_bpa, prov),
+        schedule: schedule(&policy.bc)?,
+        basic: c(policy.bc_bpa)?,
         basic_cut: 0,
         basic_from: 0,
         basic_width: 0,
-        age: tapered(&bc_part.age_amount, prov)?,
-        pension: scaled(bc_part.pension_amount, usd_per_cad),
+        age: tapered(&bc_part.age_amount)?,
+        pension: scaled(bc_part.pension_amount),
         employment: 0,
-        reduction: tapered(&bc.tax_reduction, prov)?,
+        reduction: tapered(&bc.tax_reduction)?,
         gift_rate: bc_gift_rate,
         other_credit: fraction(&bc_part.dividend_credit_on_gross_up.non_eligible)?,
         eligible_credit: fraction(&bc_part.dividend_credit_on_gross_up.eligible)?,
         gift_first: bc_gift_first,
     };
     let p = crate::ca::payroll::in_force(year).ok_or(EngineError::NoTables(year))?;
-    // CPP s. 19. The exemption is nominal, the ceilings are indexed.
-    let exemption = c(p.exemption.into(), usd_per_cad);
-    let first_ceiling = c(p.ympe.into(), fed);
+    // CPP s. 19.
+    let exemption = c(p.exemption.into())?;
+    let first_ceiling = c(p.ympe.into())?;
     let payroll = Payroll {
         exemption,
         contributory: first_ceiling - exemption,
-        additional: c(p.yampe.into(), fed) - first_ceiling,
-        insurable: c(p.insurable.into(), fed),
+        additional: c(p.yampe.into())? - first_ceiling,
+        insurable: c(p.insurable.into())?,
         base: (p.cpp_ppm - p.first_ppm).into(),
         first: p.first_ppm.into(),
         second: p.cpp2_ppm.into(),
         ei: p.ei_ppm.into(),
     };
-    let rrsp_limit = ca.rrsp_dollar_limit.map(|limit| scaled(limit, fed));
-    // s. 156.1(1), "instalment threshold", (b): $3,000, not indexed.
-    let instalment_threshold = ca
-        .instalment_threshold
-        .map(|threshold| scaled(threshold, usd_per_cad));
+    let rrsp_limit = ca.rrsp_dollar_limit.map(scaled);
+    // s. 156.1(1), "instalment threshold", (b): $3,000.
+    let instalment_threshold = ca.instalment_threshold.map(scaled);
     unstated.rrsp_limit = rrsp_limit.is_none();
     unstated.instalment_threshold = instalment_threshold.is_none();
     let rates = canada::Rates {
@@ -470,8 +484,8 @@ fn canada_stated_on(
         federal,
         province,
         payroll,
-        oas_threshold: scaled(ca.oas_recovery_threshold, fed),
-        minimum_exemption: scaled(ca.minimum_tax_exemption, fed),
+        oas_threshold: scaled(ca.oas_recovery_threshold),
+        minimum_exemption: scaled(ca.minimum_tax_exemption),
         instalment_threshold: instalment_threshold.unwrap_or(0),
     };
     Ok((rates, unstated))
@@ -487,23 +501,14 @@ pub struct Stated {
 }
 
 /// Both countries' figures for `year` (`us_stated`, `canada_stated`).
-pub fn stated(
-    year: i32,
-    indices: TableIndices,
-    usd_per_cad: Decimal,
-) -> Result<Stated, EngineError> {
-    stated_on(table_year(year)?, year, indices, usd_per_cad)
+pub fn stated(year: i32, usd_per_cad: Decimal) -> Result<Stated, EngineError> {
+    stated_on(table_year(year)?, year, usd_per_cad)
 }
 
 /// [`stated`] for `year` on `table`'s tables (`table_for`).
-fn stated_on(
-    table: i32,
-    year: i32,
-    indices: TableIndices,
-    usd_per_cad: Decimal,
-) -> Result<Stated, EngineError> {
-    let (us, retirement_limits) = us_stated_on(table, year, indices.us.value())?;
-    let (canada, mut unstated) = canada_stated_on(table, year, indices, usd_per_cad)?;
+fn stated_on(table: i32, year: i32, usd_per_cad: Decimal) -> Result<Stated, EngineError> {
+    let (us, retirement_limits) = us_stated_on(table, year)?;
+    let (canada, mut unstated) = canada_stated_on(table, year, usd_per_cad)?;
     unstated.retirement_limits = retirement_limits;
     Ok(Stated {
         us,
@@ -512,15 +517,11 @@ fn stated_on(
     })
 }
 
-/// Both countries' figures: the US's at `indices.us`, Canada's at its
-/// indices and `usd_per_cad`. A year whose tables leave a figure unstated is
-/// refused: only its own assessment (`engine::input`) may read it.
-pub fn figures(
-    year: i32,
-    indices: TableIndices,
-    usd_per_cad: Decimal,
-) -> Result<(Figures, canada::Rates), EngineError> {
-    figures_on(table_year(year)?, year, indices, usd_per_cad)
+/// Both countries' figures: the US's, and Canada's at `usd_per_cad`. A year
+/// whose tables leave a figure unstated is refused: only its own assessment
+/// (`engine::input`) may read it.
+pub fn figures(year: i32, usd_per_cad: Decimal) -> Result<(Figures, canada::Rates), EngineError> {
+    figures_on(table_year(year)?, year, usd_per_cad)
 }
 
 /// [`figures`] for `year` on the tables of `table`, a vendored year no later
@@ -529,10 +530,9 @@ pub fn figures(
 pub fn figures_on(
     table: i32,
     year: i32,
-    indices: TableIndices,
     usd_per_cad: Decimal,
 ) -> Result<(Figures, canada::Rates), EngineError> {
-    let s = stated_on(table, year, indices, usd_per_cad)?;
+    let s = stated_on(table, year, usd_per_cad)?;
     if s.unstated != Unstated::default() {
         return Err(EngineError::Unstated(table, s.unstated.names().join(", ")));
     }
@@ -546,10 +546,10 @@ mod tests {
     #[test]
     fn published_ei_maximum_changes_at_the_turn_of_the_year() {
         for (year, premium) in [(2026, 112_307), (2027, 116_112), (2028, 116_112)] {
-            let (_, ca) = figures(year, TableIndices::BASE, Decimal::ONE).unwrap();
+            let (_, ca) = figures(year, Decimal::ONE).unwrap();
             let p = &ca.payroll;
             assert_eq!(p.insurable * p.ei / 1_000_000, premium);
-            let (_, usd) = figures(year, TableIndices::BASE, Decimal::new(75, 2)).unwrap();
+            let (_, usd) = figures(year, Decimal::new(75, 2)).unwrap();
             assert_eq!(usd.payroll.insurable, p.insurable * 3 / 4);
         }
     }
