@@ -123,7 +123,7 @@ The seven clauses, in the form each method really has:
   is a `fail` in the model and a panic in the shell (the shell expects these to fit).
 * `pay`: for arguments satisfying `PayCashPre` the payment from cash returns and appends, every
   outcome a refusal included (`payCashPhase_returns`).
-* `pass_at_death`: no death returns the state itself; a death satisfying `DeathPre` (a decedent among two owners, and the lots' passing in range) returns.
+* `pass_at_death`: no death returns the state itself; the month's deaths, each satisfying `DeathPre` (a decedent among two owners, and the lots' passing in range) on the state the one before leaves (`DeathsPre`), return.
 
 What remains assumed, and nothing else:
 * `ListedJournal I U M` and `BequestJournal BI M canada person`: what the real taxable lot code
@@ -178,10 +178,10 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
         (mjournal (M := M) (S := S)).appends s s') ∧
     -- the death
     (∀ (s : MState M S) m lv d, C.death s m lv = Result.ok d →
-      (d = none → (modelBook I BI AI C).pass_at_death s m lv = Result.ok s) ∧
-      ∀ a, d = some a → DeathPre BI M s a →
+      (d = [] → (modelBook I BI AI C).pass_at_death s m lv = Result.ok s) ∧
+      (DeathsPre BI M s d →
         ∃ s', (modelBook I BI AI C).pass_at_death s m lv = Result.ok s' ∧
-          (mjournal (M := M) (S := S)).appends s s') ∧
+          (mjournal (M := M) (S := S)).appends s s')) ∧
     -- the year's close
     (∀ (s : MState M S) m lv last receipt closed g' g'',
       s.g.close AI (C.assessor s m lv) m (C.closeArgs s m lv last).level (C.closeArgs s m lv last).fx
@@ -270,20 +270,15 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
     · rw [mjournal_appends, (keep_spec hk).1]
       exact Ghost.grow_appends s.g g' _ _ _ _ _ hr
   · intro s m lv d hd
-    refine ⟨fun hn => ?_, fun a hs hpre => ?_⟩
+    refine ⟨fun hn => ?_, fun hpre => ?_⟩
     · subst hn
       simp only [modelBook, hd, bind_ok]
-    · subst hs
-      obtain ⟨s', hs'⟩ := deathPhase_returns BI hb s a hpre
+    · rcases d with _ | ⟨a, rest⟩
+      · exact ⟨s, by simp only [modelBook, hd, bind_ok], mjournal_unchanged ⟨rfl, rfl⟩⟩
+      obtain ⟨s', hs', ap⟩ := deathsPhase_returns BI hb s (a :: rest) hpre
       refine ⟨{ s' with shell := C.afterDeath s }, ?_, ?_⟩
       · simp only [modelBook, hd, bind_ok, hs']
-      · have : mjournal.appends s s' := by
-          unfold deathPhase at hs'
-          obtain ⟨out, -, hrun⟩ := bind_returned hs'
-          obtain ⟨who', gains', lots'⟩ := out
-          change finish s _ _ = _ at hrun
-          exact finish_appends hrun
-        exact this
+      · exact mjournal.appends_trans ap (shell_appends s' _)
   · intro s m lv last receipt closed g' g'' hr hl
     obtain ⟨s', hk⟩ := keep_returns s g'' (C.afterClose s closed)
       (by rw [settleLast_lots hl]; exact close_keeps AI s.g _ m _ _ _ _ g' hr)

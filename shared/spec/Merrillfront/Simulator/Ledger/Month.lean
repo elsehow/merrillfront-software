@@ -10,7 +10,8 @@ public import Merrillfront.Simulator.Run.Scheduled
 
 The real `impl Book for Ledger` (`crates/sim/src/runner/accounts.rs`) is shell code with floats.
 Each method does conversions (floats, dates, decimals), at most one call of an integer function of
-`books::ledger`, and float reporting. The model book is the composition of the proved integer
+`books::ledger` (the death phase one `ledger::pass` for each of the month's deaths, in turn), and
+float reporting. The model book is the composition of the proved integer
 functions for ARBITRARY conversion and reporting functions (`Conv`). What is trusted is then one
 sentence per method: the shell method is the model method for the real conversions.
 
@@ -310,6 +311,13 @@ noncomputable def deathPhase (BI : books.ledger.Bequest L) (s : MState M S) (a :
   let (who', gains', lots') := out
   finish s { s.g with who := who', tallies := { s.g.tallies with gains := gains' } } lots'
 
+/-- The month's deaths in turn: `ledger.pass` for each, on the state the one before left. -/
+noncomputable def deathsPhase (BI : books.ledger.Bequest L) : MState M S → List DeathArgs → Result (MState M S)
+  | s, [] => Result.ok s
+  | s, a :: rest => do
+    let s1 ← deathPhase BI s a
+    deathsPhase BI s1 rest
+
 /-! ## 4. The conversions -/
 
 /-- The shell's conversions and reports, arbitrary: floats to the integers the core takes, the
@@ -338,7 +346,7 @@ structure Conv (M : Spec J P Sec W N L) (S : Type) (Level Spending Market Paid R
   growArgs : MState M S → Spending → Market → GrowArgs
   growShell : MState M S → Spending → Market → S
   receipt : MState M S → Paid → Receipt
-  death : MState M S → Usize → Level → Result (Option DeathArgs)
+  death : MState M S → Usize → Level → Result (List DeathArgs)
   afterDeath : MState M S → S
   closes : MState M S → Usize → Bool
   assessor : MState M S → Usize → Level → A
@@ -481,9 +489,9 @@ noncomputable def modelBook (I : books.postings.Lots L) (BI : books.ledger.Beque
   pass_at_death s m lv := do
     let d ← C.death s m lv
     match d with
-    | none => Result.ok s
-    | some a =>
-      let s' ← deathPhase BI s a
+    | [] => Result.ok s
+    | a :: rest =>
+      let s' ← deathsPhase BI s (a :: rest)
       Result.ok { s' with shell := C.afterDeath s }
   closes_tax_year s m := Result.ok (C.closes s m)
   assess s m lv last receipt := do
@@ -502,6 +510,26 @@ noncomputable def modelBook (I : books.postings.Lots L) (BI : books.ledger.Beque
 /-- A new shell leaves the journal. -/
 theorem shell_appends (s : MState M S) (sh : S) : mjournal.appends s { s with shell := sh } :=
   mjournal_unchanged ⟨rfl, rfl⟩
+
+/-- Every return of a death appends to the journal. -/
+theorem deathPhase_appends {BI : books.ledger.Bequest L} {s s' : MState M S} {a : DeathArgs}
+    (h : deathPhase BI s a = Result.ok s') : mjournal.appends s s' := by
+  unfold deathPhase at h
+  obtain ⟨out, -, hrun⟩ := bind_returned h
+  obtain ⟨who', gains', lots'⟩ := out
+  change finish s _ _ = _ at hrun
+  exact finish_appends hrun
+
+/-- Every return of the month's deaths appends to the journal. -/
+theorem deathsPhase_appends {BI : books.ledger.Bequest L} :
+    ∀ {s s' : MState M S} {ds : List DeathArgs}, deathsPhase BI s ds = Result.ok s' → mjournal.appends s s'
+  | s, s', [], h => by
+    cases Result.ok_injective h
+    exact mjournal_unchanged ⟨rfl, rfl⟩
+  | s, s', a :: rest, h => by
+    simp only [deathsPhase] at h
+    obtain ⟨s1, h1, h⟩ := bind_returned h
+    exact mjournal.appends_trans (deathPhase_appends h1) (deathsPhase_appends h)
 
 /-- Every return of the order's execution appends to the journal. -/
 theorem executePhase_appends {I : books.postings.Lots L} {s s' : MState M S} {taxable month : Usize}
@@ -683,17 +711,12 @@ theorem model_operations (I : books.postings.Lots L) (BI : books.ledger.Bequest 
   · intro b after month level h
     simp only [modelBook] at h
     obtain ⟨d, hd, h⟩ := bind_returned h
-    rcases d with _ | a
+    rcases d with _ | ⟨a, rest⟩
     · exact (Result.ok_injective h) ▸ self b
     · obtain ⟨s', hrun, h⟩ := bind_returned h
       have := Result.ok_injective h
       subst this
-      unfold deathPhase at hrun
-      obtain ⟨out, -, hrun⟩ := bind_returned hrun
-      obtain ⟨who', gains', lots'⟩ := out
-      change finish b _ _ = _ at hrun
-      have ap : mjournal.appends b s' := finish_appends hrun
-      exact ap
+      exact mjournal.appends_trans (deathsPhase_appends hrun) (shell_appends s' _)
   · intro b after month level last receipt report h
     simp only [modelBook] at h
     obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h
@@ -838,6 +861,48 @@ theorem deathPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledge
       (hp1 g0 l1 h0) g1 lots' h1 (journal.books s.g) s.rep
     exact finish_returns s _ _ i2 (e, b2)
       ⟨⟨k, hr⟩, withCash_eq_self _ _ (by rw [cash2]; rfl), rep2⟩
+
+/-- What the month's deaths need of their arguments: each death's, at the state the one before it
+leaves (`DeathPre`). -/
+def DeathsPre (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) : MState M S → List DeathArgs → Prop
+  | _, [] => True
+  | s, a :: rest => DeathPre BI M s a ∧ ∀ s1, deathPhase BI s a = Result.ok s1 → DeathsPre BI M s1 rest
+
+/-- **The month's deaths return**, each death on the state the one before it leaves, when each is in
+range, and append to the journal. -/
+theorem deathsPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledger.Bequest L)
+    (hb : BequestJournal BI M canada person) :
+    ∀ (s : MState M S) (ds : List DeathArgs), DeathsPre BI M s ds →
+      ∃ s', deathsPhase BI s ds = Result.ok s' ∧ mjournal.appends s s'
+  | s, [], _ => ⟨s, rfl, mjournal_unchanged ⟨rfl, rfl⟩⟩
+  | s, a :: rest, ⟨hpre, hrest⟩ => by
+    obtain ⟨s1, hs1⟩ := deathPhase_returns BI hb s a hpre
+    obtain ⟨s', hs', ap⟩ := deathsPhase_returns BI hb s1 rest (hrest s1 hs1)
+    exact ⟨s', by simp only [deathsPhase, hs1, bind_ok, hs'], mjournal.appends_trans (deathPhase_appends hs1) ap⟩
+
+/-- The month's deaths with one more after them. -/
+theorem deathsPhase_snoc {BI : books.ledger.Bequest L} {da : DeathArgs} {s5 : MState M S} :
+    ∀ {s s1 : MState M S} {ds : List DeathArgs}, deathsPhase BI s ds = Result.ok s1 →
+      deathPhase BI s1 da = Result.ok s5 → deathsPhase BI s (ds ++ [da]) = Result.ok s5
+  | s, s1, [], h1, h2 => by
+    cases Result.ok_injective h1
+    simp only [List.nil_append, deathsPhase, h2, bind_ok]
+  | s, s1, a :: ds, h1, h2 => by
+    simp only [deathsPhase] at h1
+    obtain ⟨t, ht, h1⟩ := bind_returned h1
+    simp only [List.cons_append, deathsPhase, ht, bind_ok]
+    exact deathsPhase_snoc h1 h2
+
+/-- **The model's death phase, with deaths**: when the shell passes some deaths and they return in
+turn, the phase returns their state with the shell's record of them. -/
+theorem pass_at_death_deaths {Level Spending Market Paid Receipt E A : Type} (I : books.postings.Lots L)
+    (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    {s s' : MState M S} {m : Usize} {lv : Level} {ds : List DeathArgs} (hd : C.death s m lv = Result.ok ds)
+    (ne : ds ≠ []) (h : deathsPhase BI s ds = Result.ok s') :
+    (modelBook I BI AI C).pass_at_death s m lv = Result.ok { s' with shell := C.afterDeath s } := by
+  rcases ds with _ | ⟨a, rest⟩
+  · exact absurd rfl ne
+  · simp only [modelBook, hd, bind_ok, h]
 
 /-! ## 9. The taxable lots at the journal level (definitions)
 

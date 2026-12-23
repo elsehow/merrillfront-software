@@ -579,7 +579,7 @@ def conv (order : Option OrderArgs) (cal : U32) (pa : PayCashArgs) (closes : Boo
   growArgs _ _ _ := growArgs
   growShell _ _ _ := ()
   receipt _ _ := ()
-  death _ _ _ := Result.ok none
+  death _ _ _ := Result.ok []
   afterDeath _ := ()
   closes _ _ := closes
   assessor _ _ _ := ()
