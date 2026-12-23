@@ -1044,11 +1044,27 @@ invented figures.
 * **Capital gains.** A US return now taxes qualified dividends and net capital
   gain at §1(h)'s rates (`US/Return.lean`). It nets short- and long-term
   results separately before offsetting opposite signs.
-  Given taxable amounts by group, `US/CreditLimit.lean` checks whether
-  §1(h) lowers tax on a return with ordinary taxable income and adjusts
-  both sides of §904(b)'s fraction using `US.counted`. The filer supplies
-  any valid election out under Treas. Reg. §1.904(b)-1(b)(3). Special
-  25% and 28% rates and the allocation of losses between groups remain open.
+  `US.regularCredit` (`US/Return.lean`) states the regular credit's limit with
+  §904(b)(2)(B)'s rate differential adjustment of gains and qualified
+  dividends (Treas. Reg. §1.904(b)-1(b), (c)(1)(i), (c)(2), (e), (f)(3),
+  (f)(4)(ii)): in a year with a differential, each basket's part of the
+  return's gain, and the whole, count at `US.counted`. Eligibility to elect
+  out ((b)(3), (e)(2)) is derived from the return: §1's top rate on taxable
+  income less the gain at most §1(h)'s highest, 28% (§1(h)(1)(F)); gains and
+  qualified dividends from outside the US under $20,000; and, if the minimum
+  tax applies, its rate on the taxable excess less the gain at most 26%. An
+  eligible household is taken to elect out, as the regulation presumes.
+  Deductions are apportioned by gross income before the adjustment (Form 1116
+  instructions, line 3d). Given taxable amounts by group, `US/CreditLimit.lean`
+  applies the same adjustment and election to classified groups. The
+  examples there check the encoding against the Form 1116 instructions'
+  adjustment exception ($197,300 and $394,600 for 2025 are where §1's rate
+  passes 28%) and work invented households both ways: Canadian tax above the
+  US rate on wages, where the adjustment lowers US tax, and a retiree's
+  year with Canada's tax mostly on a large gain, where it raises it. Special
+  25% and 28% rates remain open. **Not yet in the return's tax**: `US.owedOn`
+  still credits by gross income alone, until the engine carries each basket's
+  gain (the next step).
 * **High-taxed income** (§904(d)(2)(F), Treas. Reg. §1.904-4(c)).
   A passive group above the highest §1 rate moves with its tax into the
   general category in the two-category model. Equality leaves it passive.
@@ -2223,6 +2239,36 @@ Run the schedule check from `shared/` with
 `cargo test -p tax --test spec_tax_agreement`.
 
 ## What is left out, on purpose
+
+* **Parts of the rate differential adjustment.** Left out until one
+  assembly forms the baskets from each sale (each with the direction of its
+  effect on US tax, which depends on where unused Canadian tax sits):
+  the adjustment of foreign capital losses (Treas. Reg. §1.904(b)-1(d)),
+  whose omission counts a loss offsetting low-taxed gains whole, so it takes
+  too much from the other baskets' limits (US tax too high where those
+  baskets have Canadian tax to use); the special rule of (c)(1)(ii) for a net
+  US long-term loss beside short-term gains, whose omission takes the
+  rate differential off too much of the foreign gain (too low a limit for
+  its basket); the ordering before §904(f) ((h)), applied here after the
+  sales adapter's separate limitation loss allocation, so a foreign capital
+  loss is spread by unadjusted incomes (more of it on the gain's basket,
+  less on the others: US tax too low where the others have Canadian tax to
+  use); the minimum tax's credit, still apportioned without the adjustment
+  (the same direction as the regular credit's before it: too high a minimum
+  tax where the wages' basket has unused Canadian tax, too low where the
+  gain's basket has); and a basket taken below nothing by the adjustment and
+  its share of deductions, read as nothing where §904(f)(5) would spread the
+  loss over the other baskets (too high a limit for them: US tax too low).
+  An eligible household is taken to elect out; one whose wages carry unused
+  Canadian tax would credit more by adjusting, which is not modelled. At the
+  $20,000 threshold that is the whole US tax left on the gain: $264.64 on a
+  gain of $19,999.99 beside $60,000 of wages (`US/CreditLimit.lean`), about
+  1.3% of the gain. The line 18 instructions also leave the senior
+  deduction out of the credit's taxable income (Schedule 1-A, line 37).
+  Here it is apportioned with the other deductions, which leaves every
+  basket's fraction as it is without the adjustment; with it, the
+  adjustment's fixed reductions weigh slightly more on a smaller whole. Not
+  stated.
 
 * **The legal tests.** A person's citizenship and residence, whom they
   married (a life event), an election out of the rollover, which wrapper an account has, whether it is held jointly,

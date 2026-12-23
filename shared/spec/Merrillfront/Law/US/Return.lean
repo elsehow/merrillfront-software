@@ -450,6 +450,109 @@ def bears (whole : ℕ) (c : Category) (s : Source) : ℕ := share whole (grossI
 minimum tax, the NIIT and the additional tax. -/
 def beforeCredits : ℕ := max (regularTax y filing t) (tentativeTax y filing t) + niitOn filing t + additional t
 
+/-! ## The capital gain rate differential in the regular credit's limit
+
+IRC §904(b)(2)(B), (b)(3)(E) and Treas. Reg. §1.904(b)-1(b), (c)(1)(i), (c)(2), (e) and (f). In a year
+with a capital gain rate differential, the limit counts each basket's part of the return's capital gain
+and qualified dividends at its §1(h) rate's share of §1's highest rate (`counted`), and the whole the
+same way. A household eligible under (b)(3) is taken to elect out of it, as the regulation presumes
+("shall be presumed to have elected not to apply"), whether or not adjusting would credit more; one not
+eligible makes the adjustment.
+
+Taxable income is apportioned among the baskets by gross income before the adjustment, as Form 1116
+apportions deductions ("include those amounts without regard to any adjustments", instructions, line 3d);
+the adjustment then comes off each basket's share (line 1a) and off the whole (line 18's worksheet).
+
+Left out until one assembly forms the baskets from each sale: the adjustment of foreign capital losses
+((d)), the special rule of (c)(1)(ii) for a net US long-term loss beside short-term gains, the ordering
+before §904(f) ((h)), the minimum tax's credit, and a basket the adjustment and its share of deductions
+take below nothing, read here as nothing, which the law treats as a separate limitation loss
+(§904(f)(5)). -/
+
+/-- **The highest rate in effect under §1(h)**: 28 percent (§1(h)(1)(F)), whether or not the return has
+gain taxed at it. -/
+def highestGainRate : Rate := pct 28
+
+/-- The adjusted net capital gain §1(h) taxes on the return: its qualified dividends and net capital
+gain, up to its taxable income. -/
+def preferredTaxed : ℕ := min t.preferred (taxableIncome y filing t)
+
+/-- **A capital gain rate differential** (Treas. Reg. §1.904(b)-1(b)(2)(i); for qualified dividends
+without a net capital gain, (e)(1)): taxable income besides the gain, and §1(h) taxing the gain at a
+reduced rate, so that the stacked tax is below §1's rates on all of the taxable income. -/
+def differential : Prop :=
+  0 < regularBase y filing t ∧
+    stacked (y.ordinary filing) (y.capitalGains filing) (regularBase y filing t) (preferredTaxed y filing t)
+        (regularBase y filing t) <
+      Schedule.owed (y.ordinary filing).bands (y.ordinary filing).top (taxableIncome y filing t)
+
+instance : Decidable (differential y filing t) := by unfold differential; infer_instance
+
+variable (pref : Category → Source → ℕ)
+
+/-- **A basket's part of the return's capital gain and qualified dividends**, from `pref`, the gross
+income in each category from each source that §1(h) taxes: the return's gain, after its losses, falls
+on the baskets in proportion to it (Treas. Reg. §1.904(b)-1(a)(1)(ii)(A), "on a pro rata basis"), and
+in each among the rate groups ratably ((f)(4)(ii)), rounded down to a cent. -/
+def gainPart (c : Category) (s : Source) : ℕ :=
+  share (preferredTaxed y filing t) (pref c s) (sumOf groupings fun g => pref g.1 g.2)
+
+/-- The return's net capital gain and qualified dividends from sources outside the US. -/
+def foreignPreferred : ℕ := (baskets.map fun b => gainPart y filing t pref b.1 b.2).sum
+
+/-- How much of `part` of the gain the limit counts (`counted`, at the return's highest §1 rate,
+§904(b)(3)(E)(ii)). -/
+def countedPart (part : ℕ) : ℕ :=
+  counted (y.ordinary filing).top (y.capitalGains filing) (regularBase y filing t) (preferredTaxed y filing t) part
+
+/-- **Eligible to elect out, and so taken to** (Treas. Reg. §1.904(b)-1(b)(3), and (e)(2) for qualified
+dividends): the highest §1 rate on taxable income less the gain is at most the highest rate in effect
+under §1(h); the net capital gain and qualified dividends from sources outside the US are less than
+$20,000; and, if the return is subject to the minimum tax, the rate on its taxable excess less the gain
+is at most 26 percent. Subject to the minimum tax is **our reading**: the tentative minimum tax above
+the regular tax, both before their credits. -/
+def electsOut : Prop :=
+  rateAt (y.ordinary filing).bands (y.ordinary filing).top (regularBase y filing t - 1) ≤
+      highestGainRate.millionths ∧
+    foreignPreferred y filing t pref < 20_000_00 ∧
+    (tentativeTax y filing t ≤ regularTax y filing t ∨
+      rateAt (y.minimum filing).bands (y.minimum filing).top
+          (taxableExcess y filing t - min t.preferred (taxableExcess y filing t) - 1) ≤ (pct 26).millionths)
+
+instance : Decidable (electsOut y filing t pref) := by unfold electsOut; infer_instance
+
+/-- **The limit adjusts the gain**: a capital gain rate differential, and not eligible to elect out. -/
+def adjusts : Prop := differential y filing t ∧ ¬ electsOut y filing t pref
+
+instance : Decidable (adjusts y filing t pref) := by unfold adjusts; infer_instance
+
+/-- **The whole the regular credit's limit divides by** (§904(b)(2)(B)(ii); Treas. Reg.
+§1.904(b)-1(c)(2)): taxable income with the gain counted as `counted` counts it. -/
+def limitWhole : ℕ :=
+  if adjusts y filing t pref then regularBase y filing t + countedPart y filing t (preferredTaxed y filing t)
+  else taxableIncome y filing t
+
+/-- **A basket's taxable income in the regular credit's limit** (§904(b)(2)(B)(i); Treas. Reg.
+§1.904(b)-1(c)(1)(i)): its share of taxable income by gross income, less the part of its gain the limit
+does not count. -/
+def limitIncome (c : Category) (s : Source) : ℕ :=
+  if adjusts y filing t pref then
+    bears filing t (taxableIncome y filing t) c s -
+      (gainPart y filing t pref c s - countedPart y filing t (gainPart y filing t pref c s))
+  else bears filing t (taxableIncome y filing t) c s
+
+variable (paid : Category → Source → ℕ)
+
+/-- **The regular tax's foreign tax credit** (§901(a), §904(a), (b)(2), (d)): each basket's foreign
+taxes up to its share of the regular tax in the limit, in all no more than the regular tax, as the limit's
+proportion is at most the whole of it (§904(a)). -/
+def regularCredit : ℕ :=
+  min (regularTax y filing t)
+    (creditOn (regularTax y filing t) (limitWhole y filing t pref) (limitIncome y filing t pref) paid)
+
+/-- **The credit never exceeds the regular tax.** -/
+theorem regularCredit_le : regularCredit y filing t pref paid ≤ regularTax y filing t := Nat.min_le_left _ _
+
 end
 
 /-! ## The tax -/
@@ -503,6 +606,20 @@ theorem bears_fits (whole : ℕ) :
   omega
 
 end
+
+/-- **Without a differential, or eligible to elect out, the limit is the one before**: taxable income,
+apportioned by gross income. -/
+theorem regularCredit_of_not_adjusts (y : Rates) (filing : Filing) (t : Totals)
+    (pref paid : Category → Source → ℕ) (h : ¬ adjusts y filing t pref) :
+    regularCredit y filing t pref paid =
+      creditOn (regularTax y filing t) (taxableIncome y filing t) (bears filing t (taxableIncome y filing t)) paid := by
+  have := (creditOn_le (regularTax y filing t) (taxableIncome y filing t) _ paid
+    (bears_fits filing t (taxableIncome y filing t))).2
+  have hw : limitWhole y filing t pref = taxableIncome y filing t := by simp [limitWhole, h]
+  have hi : limitIncome y filing t pref = bears filing t (taxableIncome y filing t) := by
+    funext c s; simp [limitIncome, h]
+  simp only [regularCredit, hw, hi]
+  omega
 
 /-- **No credit exceeds the regular tax**, the treaty's with §904's. -/
 theorem creditOn_le_regular (y : Rates) (filing : Filing) (t : Totals)
