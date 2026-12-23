@@ -28,6 +28,7 @@ Canada's are in `../Law/Facts.lean`.
 | [BrokerLossCheck.lean](BrokerLossCheck.lean) | Proves that when the order review's loss check accepts, no sale at a loss stands beside a purchase of its security (or, for a Canadian loss, its pool), or beside a lot acquired within the window of today that is of its security, of a related security or (for a Canadian loss) of its pool. |
 | [BrokerBandMeasure.lean](BrokerBandMeasure.lean) | Proves the exact distance stock ends outside its band: zero exactly inside, and otherwise the least amount to add or remove to be inside. |
 | [OneBasket.lean](OneBasket.lean) | States the rows of the rule's sales, the order in which the rule reaches a sleeve's lots, and that what it sells is the start of that order; proves that a walk stopped at the first point that is enough has one answer, and that the translated Rust walk gives it. |
+| [OneBasketExample.lean](OneBasketExample.lean) | Works an invented book through the theorems of `OneBasket.lean`: it meets the hypotheses of each. |
 | [BrokerExecution.lean](BrokerExecution.lean) | Checks pool capacity and proves that a successful Rust posting loop reaches the same book as the specified calls. |
 
 `Basket.both_checks` begins with the opening books, individual rounded orders

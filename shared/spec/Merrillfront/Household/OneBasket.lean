@@ -20,7 +20,7 @@ and a lot's whole shares are an item a walk can take (`whole_shares_spec`,
 
 Not stated here: which lots may be sold, how much is needed, what a sale brings
 along when it takes a security's last whole share, and every other part of the
-rule. Nothing in production calls these functions yet.
+rule. `Household/OneBasketExample.lean` works an invented book through it all.
 -/
 
 @[expose] public section
@@ -591,21 +591,40 @@ theorem distance_spec (w c : U128) :
           exact ⟨pos, by rw [hq, hk]⟩
       · simp [hq0, hr0]
 
-/-- **A rank is the lot's place in the walk** (S7). -/
+/-- A lot whose figures the order can hold: it is worth something, and neither ten
+times its worth nor its distance from cost passes 128 bits. -/
+def Fine (lot : Lot) : Prop :=
+  0 < lot.price.val * lot.units.val ∧ 10 * (lot.price.val * lot.units.val) ≤ U128.max ∧
+    apart (lot.price.val * lot.units.val) lot.cost.val ≤ U128.max
+
+/-- **A rank is the lot's place in the walk** (S7), and every lot whose figures fit
+has one. -/
 theorem rank_spec (lot : Lot) (unit : U64) (reference : Usize) :
-    rank lot unit reference ⦃ r => ∀ k, r = some k →
-      key k = walkKey unit.val lot reference.val ∧ k.reference = reference ⦄ := by
+    rank lot unit reference ⦃ r => (∀ k, r = some k →
+      key k = walkKey unit.val lot reference.val ∧ k.reference = reference) ∧
+      (r = none → ¬ Fine lot) ⦄ := by
   unfold rank
   simp only [lift, bind_ok]
   cases h : lot.price.checked_mul (UScalar.cast .U128 lot.units) with
-  | none => simp
+  | none =>
+    have := mul128_none h
+    simp at this
+    simp only [WP.spec_ok]
+    refine ⟨by simp, fun _ fine => ?_⟩
+    have := fine.2.1
+    omega
   | some w =>
     have hw : w.val = lot.price.val * lot.units.val := by simpa using times128 h
     simp only
     apply WP.spec_bind (distance_spec w lot.cost)
-    rintro (_ | d) ⟨hd, -⟩
-    · simp
+    rintro (_ | d) ⟨hd, hn⟩
     · simp only [WP.spec_ok]
+      refine ⟨by simp, fun _ fine => ?_⟩
+      obtain ⟨f1, f2, f3⟩ := fine
+      rw [← hw] at f1 f2 f3
+      rcases hn rfl with h | h | h <;> omega
+    · simp only [WP.spec_ok]
+      refine ⟨?_, by simp⟩
       rintro k hk
       cases hk
       have := (hd d rfl).2
@@ -614,39 +633,57 @@ theorem rank_spec (lot : Lot) (unit : U64) (reference : Usize) :
       rfl
 
 /-- A lot's whole shares: as many pieces as it has, each worth a share, at the
-lot's place in the walk. -/
+lot's place in the walk. Every lot with a whole share whose figures fit has them. -/
 theorem whole_shares_spec (lot : Lot) (unit : U64) (reference : Usize) :
-    whole_shares lot unit reference ⦃ r => ∀ x, r = some x →
-      SharesOf unit.val lot reference.val x ⦄ := by
+    whole_shares lot unit reference ⦃ r =>
+      (∀ x, r = some x → SharesOf unit.val lot reference.val x) ∧
+      (r = none → ¬ (0 < unit.val ∧ unit.val ≤ lot.units.val ∧ Fine lot)) ⦄ := by
   unfold whole_shares
   split
-  · simp
+  · rename_i z
+    simp [z]
   · rename_i nz
     have pos : 0 < unit.val := by
       rcases Nat.eq_zero_or_pos unit.val with z | p
       · exact absurd (UScalar.eq_of_val_eq (by simpa using z)) nz
       · exact p
     split
-    · simp
+    · rename_i under
+      have : lot.units.val < unit.val := under
+      simp only [WP.spec_ok]
+      exact ⟨by simp, fun _ h => by omega⟩
     · rename_i has
       have le : unit.val ≤ lot.units.val := by
         have : ¬ lot.units.val < unit.val := has
         omega
       simp only [lift, bind_ok]
       cases h : lot.price.checked_mul (UScalar.cast .U128 unit) with
-      | none => simp
+      | none =>
+        have big := mul128_none h
+        simp at big
+        have := Nat.mul_le_mul_left lot.price.val le
+        simp only [WP.spec_ok]
+        refine ⟨by simp, fun _ h => ?_⟩
+        have := h.2.2.2.1
+        omega
       | some each =>
         have he : each.val = lot.price.val * unit.val := by simpa using times128 h
         simp only
         apply WP.spec_bind (rank_spec lot unit reference)
-        rintro (_ | k) hk
-        · simp
+        rintro (_ | k) ⟨hk, hn⟩
+        · simp only [WP.spec_ok]
+          exact ⟨by simp, fun _ h => hn rfl h.2.2⟩
         · obtain ⟨hk1, hk2⟩ := hk k rfl
           simp only
           step with U64.div_spec lot.units (y := unit) (by omega) as ⟨n, hn⟩
+          refine ⟨?_, by simp⟩
           rintro x hx
           cases hx
           exact ⟨hk1, by rw [hk2], by rw [hn]; exact Nat.div_pos le pos, hn, he, by simp⟩
+
+/-- An item a walk can take: it has a piece, and all of it is worth no more than
+128 bits hold. -/
+def Small (x : Item) : Prop := 0 < x.count.val ∧ pieces x x.count.val ≤ U128.max
 
 private theorem take_all (x : Item) (left c : U128) (cv : c.val = x.count.val)
     (lpos : 0 < left.val) (cpos : 0 < x.count.val)
@@ -664,15 +701,30 @@ private theorem take_all (x : Item) (left c : U128) (cv : c.val = x.count.val)
           then let i ← left - all
                ok (some (x.count, i))
           else ok (some (x.count, 0#u128)) : Result (Option (U64 × U128)))
-      ⦃ r => ∀ n rest, r = some (n, rest) → Takes x left.val n.val rest.val ⦄ := by
+      ⦃ r => (∀ n rest, r = some (n, rest) → Takes x left.val n.val rest.val) ∧
+        (r = none → ¬ Small x) ⦄ := by
   simp only [lift, bind_ok]
   cases h1 : x.each.checked_mul c with
-  | none => simp
+  | none =>
+    have big := mul128_none h1
+    rw [cv, mul_comm] at big
+    simp only [WP.spec_ok]
+    refine ⟨by simp, fun _ h => ?_⟩
+    have := h.2
+    simp only [pieces, ↓reduceIte] at this
+    omega
   | some w =>
     have v1 : w.val = x.each.val * x.count.val := by rw [times128 h1, cv]
     simp only
     cases h2 : w.checked_add x.last with
-    | none => simp
+    | none =>
+      have big := add128_none h2
+      rw [v1, mul_comm] at big
+      simp only [WP.spec_ok]
+      refine ⟨by simp, fun _ h => ?_⟩
+      have := h.2
+      simp only [pieces, ↓reduceIte] at this
+      omega
     | some all =>
       have v2 := plus128 h2
       have full : pieces x x.count.val = all.val := by
@@ -687,21 +739,25 @@ private theorem take_all (x : Item) (left c : U128) (cv : c.val = x.count.val)
       · rename_i lt
         have : all.val < left.val := lt
         step as ⟨i, hi⟩
+        refine ⟨?_, by simp⟩
         rintro n rest hn
         cases hn
         exact ⟨cpos, Or.inr ⟨lpos, cpos, le_refl _, under, Or.inr ⟨by omega, rfl, by omega⟩⟩⟩
       · rename_i ge
         have : ¬ all.val < left.val := ge
         simp only [WP.spec_ok]
+        refine ⟨?_, by simp⟩
         rintro n rest hn
         cases hn
         exact ⟨cpos, Or.inr ⟨lpos, cpos, le_refl _, under, Or.inl ⟨by simp, by omega⟩⟩⟩
 
 private theorem take_spec (x : Item) (left : U128) :
-    take x left ⦃ r => ∀ n rest, r = some (n, rest) → Takes x left.val n.val rest.val ⦄ := by
+    take x left ⦃ r => (∀ n rest, r = some (n, rest) → Takes x left.val n.val rest.val) ∧
+        (r = none → ¬ Small x) ⦄ := by
   unfold take
   split
-  · simp
+  · rename_i z
+    simp [Small, z]
   · rename_i nz
     have cpos : 0 < x.count.val := by
       rcases Nat.eq_zero_or_pos x.count.val with z | p
@@ -710,6 +766,7 @@ private theorem take_spec (x : Item) (left : U128) :
     split
     · rename_i l0
       simp only [WP.spec_ok]
+      refine ⟨?_, by simp⟩
       rintro n rest h
       cases h
       exact ⟨cpos, Or.inl ⟨by simp [l0], by simp, by simp⟩⟩
@@ -779,6 +836,7 @@ private theorem take_spec (x : Item) (left : U128) :
         have mv : (UScalar.cast .U64 m : U64).val = m.val :=
           UScalar.cast_val_mod_pow_of_inBounds_eq .U64 m (by scalar_tac)
         simp only [WP.spec_ok]
+        refine ⟨?_, by simp⟩
         rintro n rest h
         cases h
         have ne : m.val ≠ x.count.val := by omega
@@ -796,14 +854,9 @@ private theorem take_spec (x : Item) (left : U128) :
 
 private def noItem : Item := ⟨⟨false, 0#u128, false, 0#u64, 0#usize⟩, 0#u64, 0#u128, 0#u128⟩
 
-/-- The place an order names at step `m`. -/
-private def placeAt (order : List Usize) (m : ℕ) : ℕ := ((order[m]?).map (·.val)).getD 0
+private def itemAt (items : List Item) (m : ℕ) : Item := (items[m]?).getD noItem
 
-private def itemAt (items : List Item) (order : List Usize) (m : ℕ) : Item :=
-  (items[placeAt order m]?).getD noItem
-
-private def takenAt (taken : List U64) (order : List Usize) (m : ℕ) : ℕ :=
-  ((taken[placeAt order m]?).map (·.val)).getD 0
+private def takenAt (taken : List U64) (m : ℕ) : ℕ := ((taken[m]?).getD 0#u64).val
 
 private theorem Filled.congr {X : ℕ → Item} {need i left : ℕ} {T U : ℕ → ℕ}
     (h : Filled X need i T left) (e : ∀ m < i, U m = T m) : Filled X need i U left := by
@@ -819,7 +872,7 @@ private theorem Filled.congr {X : ℕ → Item} {need i left : ℕ} {T U : ℕ �
       · intro k mk hk; rw [e k hk]; exact after k mk hk
       · rw [e m hm, g m (by omega)]; exact least
 
-/-- Steps in order one after the other are in order throughout. -/
+/-- Items each before the next are in order throughout. -/
 private theorem chain {X : ℕ → Item} {i : ℕ}
     (h : ∀ m, m + 1 < i → Before (X m).rank (X (m + 1)).rank) :
     ∀ k m, m < k → k < i → Before (X m).rank (X k).rank := by
@@ -833,54 +886,22 @@ private theorem chain {X : ℕ → Item} {i : ℕ}
     · exact h m hk
 
 /-- What has been done after `i` steps of the walk. -/
-private structure Walked (items : List Item) (order : List Usize) (need i : ℕ)
-    (taken : List U64) (left : ℕ) : Prop where
+private structure Walked (items : List Item) (need i : ℕ) (taken : List U64) (left : ℕ) :
+    Prop where
   steps : i ≤ items.length
-  size : taken.length = items.length
-  named : ∀ m < i, placeAt order m < items.length
-  up : ∀ m, m + 1 < i → Before (itemAt items order m).rank (itemAt items order (m + 1)).rank
-  filled : Filled (itemAt items order) need i (takenAt taken order) left
+  size : taken.length = i
+  up : ∀ m, m + 1 < i → Before (itemAt items m).rank (itemAt items (m + 1)).rank
+  filled : Filled (itemAt items) need i (takenAt taken) left
 
-private theorem blank_spec (items : Slice Item) :
-    walk_loop0 items (alloc.vec.Vec.new U64) 0#usize ⦃ t =>
-      t.val = List.replicate items.val.length 0#u64 ⦄ := by
-  unfold walk_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (x : alloc.vec.Vec U64 × Usize) => items.val.length - x.2.val)
-    (inv := fun (x : alloc.vec.Vec U64 × Usize) => x.2.val ≤ items.val.length ∧
-      x.1.val = List.replicate x.2.val 0#u64)
-  · rintro ⟨t, k⟩ ⟨le, ht⟩
-    replace le : k.val ≤ items.val.length := le
-    replace ht : t.val = List.replicate k.val 0#u64 := ht
-    simp only [walk_loop0.body]
-    split
-    · rename_i lt
-      have hk : k.val < items.val.length := by simpa using lt
-      have most : items.val.length ≤ Usize.max := items.property
-      have room : t.val.length < Usize.max := by rw [ht, List.length_replicate]; omega
-      step with alloc.vec.Vec.push_spec _ _ room as ⟨t1, ht1⟩
-      step as ⟨k1, hk1⟩
-      refine ⟨by omega, ?_, by omega⟩
-      rw [ht1, ht, hk1, List.replicate_succ']
-    · rename_i ge
-      have : ¬ k.val < items.val.length := by simpa using ge
-      have e : k.val = items.val.length := by omega
-      simp only [WP.spec_ok]
-      rw [ht, e]
-  · simp
-
-/-- The step's question: whether `x` follows the item before it. -/
-private theorem follows_spec (items : Slice Item) (order : Slice Usize) (i : Usize) (x : Item)
-    (hi : i.val < order.val.length)
-    (named : ∀ m < i.val, placeAt order.val m < items.val.length) :
-    (if i = 0#usize then ok (x, true)
-    else do
-      let i3 ← i - 1#usize
-      let i4 ← Slice.index_usize order i3
-      let i5 ← Slice.index_usize items i4
-      let b ← reached_before i5.rank x.rank
-      ok (x, b) : Result (Item × Bool)) ⦃ p => p.1 = x ∧ (p.2 = true → 0 < i.val →
-      Before (itemAt items.val order.val (i.val - 1)).rank x.rank) ⦄ := by
+/-- The step's question: whether an item follows the one before it. -/
+private theorem follows_spec (items : Slice Item) (i : Usize) (hi : i.val < items.val.length) :
+    (if i = 0#usize then ok true
+      else do
+        let i2 ← i - 1#usize
+        let i3 ← Slice.index_usize items i2
+        let i4 ← Slice.index_usize items i
+        reached_before i3.rank i4.rank : Result Bool) ⦃ b => b = true ↔ (0 < i.val →
+          Before (itemAt items.val (i.val - 1)).rank (itemAt items.val i.val).rank) ⦄ := by
   split
   · rename_i z
     simp [z]
@@ -891,157 +912,121 @@ private theorem follows_spec (items : Slice Item) (order : Slice Usize) (i : Usi
       · exact p
     step as ⟨j, hj⟩
     have hj' : j.val = i.val - 1 := by scalar_tac
-    have hjl : j.val < order.val.length := by omega
-    step with Slice.index_usize_spec order j hjl as ⟨b, hb⟩
-    have hq : placeAt order.val (i.val - 1) = b.val := by
-      rw [← hj']; simp [placeAt, List.getElem?_eq_getElem hjl, hb]
-    have hbl : b.val < items.val.length := by
-      rw [← hq]; exact named _ (by omega)
-    step with Slice.index_usize_spec items b hbl as ⟨y, hy⟩
-    have hY : itemAt items.val order.val (i.val - 1) = y := by
-      simp [itemAt, hq, List.getElem?_eq_getElem hbl, hy]
-    rw [hY]
-    apply WP.spec_bind (reached_before_spec y.rank x.rank)
-    intro r h
-    simp only [WP.spec_ok]
-    exact ⟨trivial, fun e _ => h.mp e⟩
+    have hjl : j.val < items.val.length := by omega
+    step with Slice.index_usize_spec items j hjl as ⟨y, hy⟩
+    step with Slice.index_usize_spec items i hi as ⟨x, hx⟩
+    have hY : itemAt items.val (i.val - 1) = y := by
+      rw [← hj']; simp [itemAt, List.getElem?_eq_getElem hjl, hy]
+    have hX : itemAt items.val i.val = x := by
+      simp [itemAt, List.getElem?_eq_getElem hi, hx]
+    rw [hY, hX]
+    exact WP.spec_mono (reached_before_spec y.rank x.rank) fun r h =>
+      ⟨fun e _ => h.mp e, fun e => h.mpr (e ipos)⟩
+
+/-- Items a walk can go down: each in its place, and each one it can take. -/
+structure Walkable (items : List Item) : Prop where
+  ordered : items.Pairwise fun a b => Before a.rank b.rank
+  small : ∀ x ∈ items, Small x
 
 /-- **The walk gives the first point worth the need, and the only one.** It never
-fails; what it gives, by place, goes down the items in the order of `Before` to the
-first point worth `need`, or takes them all, and nothing else does. -/
-theorem walk_spec (items : Slice Item) (order : Slice Usize) (need : U128) :
-    walk items order need ⦃ r => ∀ t, r = some t → t.val.length = items.val.length ∧
-      let x := fun a : Fin items.val.length => items.val[a]
-      let enough := fun z => need.val ≤ worth x z
-      FirstEnough x enough (fun a => (t.val[a.val]?.getD 0#u64).val) ∧
-      ∀ s, FirstEnough x enough s → s = fun a => (t.val[a.val]?.getD 0#u64).val ⦄ := by
-  unfold walk
-  simp only
-  split
-  · simp
-  · rename_i same
-    have olen : order.val.length = items.val.length := by
-      by_contra ne
-      apply same
-      have : Slice.len order ≠ Slice.len items := fun e => ne (by
-        have := congrArg UScalar.val e
-        simpa using this)
-      simpa using this
-    apply WP.spec_bind (blank_spec items)
-    intro t0 ht0
-    unfold walk_loop1
-    apply loop.spec_decr_nat
-      (measure := fun (x : alloc.vec.Vec U64 × U128 × Usize) => items.val.length - x.2.2.val)
-      (inv := fun (x : alloc.vec.Vec U64 × U128 × Usize) =>
-        Walked items.val order.val need.val x.2.2.val x.1.val x.2.1.val)
-    · rintro ⟨t, left, i⟩ inv
-      replace inv : Walked items.val order.val need.val i.val t.val left.val := inv
-      have steps := inv.steps
-      have size := inv.size
-      simp only [walk_loop1.body]
+fails. It answers whenever the items are in order, none is empty, and the worth
+of each fits; its answer goes down the items to the first point worth `need`, or
+takes them all, and nothing else does. -/
+theorem walk_spec (items : Slice Item) (need : U128) :
+    walk items need ⦃ r => (Walkable items.val → r ≠ none) ∧
+      ∀ t, r = some t → t.val.length = items.val.length ∧
+        let x := fun a : Fin items.val.length => items.val[a]
+        let enough := fun z => need.val ≤ worth x z
+        FirstEnough x enough (fun a => (t.val[a.val]?.getD 0#u64).val) ∧
+        ∀ s, FirstEnough x enough s → s = fun a => (t.val[a.val]?.getD 0#u64).val ⦄ := by
+  unfold walk walk_loop
+  apply loop.spec_decr_nat
+    (measure := fun (x : alloc.vec.Vec U64 × U128 × Usize) => items.val.length - x.2.2.val)
+    (inv := fun (x : alloc.vec.Vec U64 × U128 × Usize) =>
+      Walked items.val need.val x.2.2.val x.1.val x.2.1.val)
+  · rintro ⟨t, left, i⟩ inv
+    replace inv : Walked items.val need.val i.val t.val left.val := inv
+    have steps := inv.steps
+    have size := inv.size
+    simp only [walk_loop.body]
+    split
+    · rename_i lt
+      have hi : i.val < items.val.length := by simpa using lt
+      have hX : itemAt items.val i.val = items.val[i.val] := by
+        simp [itemAt, List.getElem?_eq_getElem hi]
+      apply WP.spec_bind (follows_spec items i hi)
+      intro b hb
       split
-      · rename_i lt
-        have hi : i.val < order.val.length := by simpa using lt
-        apply WP.spec_bind (Slice.index_usize_spec order i hi)
-        intro a ha
-        have hp : placeAt order.val i.val = a.val := by
-          simp [placeAt, List.getElem?_eq_getElem hi, ha]
-        split
-        · simp
-        · rename_i inside
-          have hal : a.val < items.val.length := by
-            have : ¬ items.val.length ≤ a.val := by simpa using inside
-            omega
-          apply WP.spec_bind (Slice.index_usize_spec items a hal)
-          intro x hx
-          have hX : itemAt items.val order.val i.val = x := by
-            simp [itemAt, hp, List.getElem?_eq_getElem hal, hx]
-          apply WP.spec_bind (follows_spec items order i x hi inv.named)
-          rintro ⟨x1, b⟩ ⟨ex, hb⟩
-          change x1 = x at ex
-          subst ex
-          show (if b = true then _ else _) ⦃ _ ⦄
-          split
-          · rename_i yes
-            apply WP.spec_bind (take_spec x1 left)
-            rintro (_ | ⟨n, rest⟩) takes
-            · simp
-            · replace takes := takes n rest rfl
-              have hat : a.val < t.val.length := by omega
-              simp only [alloc.vec.Vec.index_mut_slice_index]
-              apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec t a hat)
-              rintro ⟨old, back⟩ ⟨-, hback⟩
-              apply WP.spec_bind (Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac))
-              intro i1 hi1
-              replace hi1 : i1.val = i.val + 1 := by simpa using hi1
-              have up : ∀ m, m + 1 < i.val + 1 → Before (itemAt items.val order.val m).rank
-                  (itemAt items.val order.val (m + 1)).rank := by
-                intro m hm
-                rcases Nat.lt_succ_iff_lt_or_eq.mp hm with lt' | e
-                · exact inv.up m lt'
-                · have := hb yes (by omega)
-                  rw [e, hX]
-                  rwa [show i.val - 1 = m by omega] at this
-              have fresh : ∀ m < i.val, placeAt order.val m ≠ a.val := by
-                intro m hm e
-                have := chain up i.val m hm (by omega)
-                rw [show itemAt items.val order.val m = itemAt items.val order.val i.val by
-                  simp only [itemAt, e, hp]] at this
-                exact lt_irrefl _ this
-              rw [WP.spec_ok]
-              show Walked items.val order.val need.val i1.val (back n).val rest.val ∧
-                items.val.length - i1.val < items.val.length - i.val
-              refine ⟨⟨by omega, by simp [hback, size], ?_, by rw [hi1]; exact up, ?_⟩, by omega⟩
-              · intro m hm
-                rcases Nat.lt_succ_iff_lt_or_eq.mp (by omega : m < i.val + 1) with lt' | rfl
-                · exact inv.named m lt'
-                · rw [hp]; exact hal
-              · rw [hi1]
-                refine (inv.filled.step (by rw [hX]; exact takes)).congr ?_
-                intro m hm
-                rcases Nat.lt_succ_iff_lt_or_eq.mp hm with lt' | rfl
-                · rw [Function.update_of_ne (by omega)]
-                  simp [takenAt, hback, (fresh m lt').symm]
-                · rw [Function.update_self]
-                  simp [takenAt, hback, hp, hat]
-          · simp
-      · rename_i ge
-        have done : i.val = items.val.length := by
-          have : ¬ i.val < order.val.length := by simpa using ge
-          omega
+      · rename_i yes
+        apply WP.spec_bind (Slice.index_usize_spec items i hi)
+        intro x hx
+        apply WP.spec_bind (take_spec x left)
+        rintro (_ | ⟨n, rest⟩) ⟨takes, none_when⟩
+        · simp only [WP.spec_ok]
+          refine ⟨fun w => ?_, by simp⟩
+          exact absurd (w.small x (by rw [hx]; exact List.getElem_mem hi)) (none_when rfl)
+        · replace takes := takes n rest rfl
+          have most : items.val.length ≤ Usize.max := items.property
+          have room : t.val.length < Usize.max := by omega
+          apply WP.spec_bind (alloc.vec.Vec.push_spec t n room)
+          intro t1 ht1
+          apply WP.spec_bind (Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac))
+          intro i1 hi1
+          replace hi1 : i1.val = i.val + 1 := by simpa using hi1
+          rw [WP.spec_ok]
+          show Walked items.val need.val i1.val t1.val rest.val ∧
+            items.val.length - i1.val < items.val.length - i.val
+          refine ⟨⟨by omega, by simp [ht1, size, hi1], ?_, ?_⟩, by omega⟩
+          · rw [hi1]
+            intro m hm
+            rcases Nat.lt_succ_iff_lt_or_eq.mp hm with lt' | e
+            · exact inv.up m lt'
+            · have := hb.mp yes (by omega)
+              rwa [← e, Nat.add_sub_cancel] at this
+          · rw [hi1]
+            refine (inv.filled.step (by rw [hX, ← hx]; exact takes)).congr ?_
+            intro m hm
+            rcases Nat.lt_succ_iff_lt_or_eq.mp hm with lt' | rfl
+            · rw [Function.update_of_ne (by omega)]
+              simp [takenAt, ht1, List.getElem?_append_left (show m < t.val.length by omega)]
+            · rw [Function.update_self]
+              simp [takenAt, ht1, ← size]
+      · rename_i no
         simp only [WP.spec_ok]
-        rintro r hr
-        cases hr
-        refine ⟨size, ?_⟩
-        set x := fun a : Fin items.val.length => items.val[a]
-        rw [done] at inv
-        let σ : Fin items.val.length → Fin items.val.length :=
-          fun m => ⟨placeAt order.val m.val, inv.named m.val m.isLt⟩
-        have hX : ∀ m : Fin items.val.length, itemAt items.val order.val m = x (σ m) := by
-          intro m
-          simp [itemAt, x, σ, List.getElem?_eq_getElem (inv.named m.val m.isLt)]
-        have up : ∀ m k : Fin items.val.length, m < k →
-            Before (x (σ m)).rank (x (σ k)).rank := by
-          intro m k lt
-          rw [← hX, ← hX]
-          exact chain inv.up k.val m.val lt k.isLt
-        have first := inv.filled.first (t := fun a => (t.val[a.val]?.getD 0#u64).val) σ hX
-          (fun m => by
-            have h := inv.named m.val m.isLt
-            simp [σ, takenAt, List.getElem?_eq_getElem (show placeAt order.val m.val < t.val.length by omega)])
-          up
-        refine ⟨first, fun s hs => first_enough_unique ?_ hs first⟩
-        have onto := (steps_onto σ up).2
-        intro a b e
-        obtain ⟨m, rfl⟩ := onto a
-        obtain ⟨k, rfl⟩ := onto b
-        rcases lt_trichotomy m k with lt | rfl | lt
-        · exact absurd e (ne_of_lt (up m k lt))
-        · rfl
-        · exact absurd e.symm (ne_of_lt (up k m lt))
-    · refine ⟨by simp, by simp [ht0], by simp, by simp, ⟨by simp, by simp, ?_⟩⟩
-      rcases Nat.eq_zero_or_pos need.val with z | p
-      · exact Or.inr ⟨z, by omega, Or.inl ⟨z, by simp⟩⟩
-      · exact Or.inl ⟨p, by simp [given], by simp⟩
+        refine ⟨fun w => absurd (hb.mpr fun ipos => ?_) no, by simp⟩
+        have hp : i.val - 1 < items.val.length := by omega
+        rw [hX, show itemAt items.val (i.val - 1) = items.val[i.val - 1] by
+          simp [itemAt, List.getElem?_eq_getElem hp]]
+        exact List.pairwise_iff_getElem.mp w.ordered _ _ hp hi (by omega)
+    · rename_i ge
+      have done : i.val = items.val.length := by
+        have : ¬ i.val < items.val.length := by simpa using ge
+        omega
+      simp only [WP.spec_ok]
+      refine ⟨by simp, ?_⟩
+      rintro r hr
+      cases hr
+      refine ⟨by omega, ?_⟩
+      set x := fun a : Fin items.val.length => items.val[a]
+      rw [done] at inv
+      have hX : ∀ m : Fin items.val.length, itemAt items.val m = x m := by
+        intro m
+        simp [itemAt, x]
+      have up : ∀ m k : Fin items.val.length, m < k → Before (x m).rank (x k).rank := by
+        intro m k lt
+        rw [← hX, ← hX]
+        exact chain inv.up k.val m.val lt k.isLt
+      have first := inv.filled.first (t := fun a => (t.val[a.val]?.getD 0#u64).val) id hX
+        (fun m => rfl) up
+      refine ⟨first, fun s hs => first_enough_unique ?_ hs first⟩
+      intro a b e
+      rcases lt_trichotomy a b with lt | rfl | lt
+      · exact absurd e (ne_of_lt (up a b lt))
+      · rfl
+      · exact absurd e.symm (ne_of_lt (up b a lt))
+  · refine ⟨by simp, by simp, by simp, ⟨by simp, by simp, ?_⟩⟩
+    rcases Nat.eq_zero_or_pos need.val with z | p
+    · exact Or.inr ⟨z, by omega, Or.inl ⟨z, by simp⟩⟩
+    · exact Or.inl ⟨p, by simp [given], by simp⟩
 
 end Merrillfront.OneBasket

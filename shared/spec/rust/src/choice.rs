@@ -216,40 +216,27 @@ fn take(item: Item, left: u128) -> Option<(u64, u128)> {
     }
 }
 
-/// Walk down `items` in `order`, their places in the order a walk reaches
-/// them, to the first point worth `need`, or to the end: how many pieces of
-/// each item it takes, by place. None when `order` is not that order, an item
-/// has no pieces, or a figure does not fit.
-pub fn walk(items: &[Item], order: &[usize], need: u128) -> Option<Vec<u64>> {
-    if order.len() != items.len() {
-        return None;
-    }
+/// Walk down `items`, which are in the order a walk reaches them, to the first
+/// point worth `need`, or to the end: how many pieces of each it takes. None
+/// when they are not in that order, one has no pieces, or the worth of one
+/// does not fit.
+pub fn walk(items: &[Item], need: u128) -> Option<Vec<u64>> {
     let mut taken: Vec<u64> = Vec::new();
-    let mut k = 0;
-    while k < items.len() {
-        taken.push(0);
-        k += 1;
-    }
     let mut left = need;
     let mut i = 0;
-    while i < order.len() {
-        let at = order[i];
-        if at >= items.len() {
-            return None;
-        }
-        let item = items[at];
+    while i < items.len() {
         let follows = if i == 0 {
             true
         } else {
-            reached_before(items[order[i - 1]].rank, item.rank)
+            reached_before(items[i - 1].rank, items[i].rank)
         };
         if !follows {
             return None;
         }
-        let Some((pieces, rest)) = take(item, left) else {
+        let Some((pieces, rest)) = take(items[i], left) else {
             return None;
         };
-        taken[at] = pieces;
+        taken.push(pieces);
         left = rest;
         i += 1;
     }

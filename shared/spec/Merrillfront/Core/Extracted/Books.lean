@@ -3461,107 +3461,63 @@ def choice.take
             else ok (some (item.count, 0#u128))
 
 /-- [books::choice::walk]: loop body 0:
-    Source: 'src/choice.rs', lines 229:4-232:5
+    Source: 'src/choice.rs', lines 227:4-244:1
     Visibility: public -/
 @[rust_loop_body]
-def choice.walk_loop0.body
-  (items : Slice choice.Item) (taken : alloc.vec.Vec Std.U64) (k : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U64) × Std.Usize) (alloc.vec.Vec
-    Std.U64))
-  := do
-  let i := Slice.len items
-  if k < i
-  then
-    let taken1 ← alloc.vec.Vec.push taken 0#u64
-    let k1 ← k + 1#usize
-    ok (cont (taken1, k1))
-  else ok (done taken)
-
-/-- [books::choice::walk]: loop 0:
-    Source: 'src/choice.rs', lines 229:4-232:5
-    Visibility: public -/
-@[rust_loop]
-def choice.walk_loop0
-  (items : Slice choice.Item) (taken : alloc.vec.Vec Std.U64) (k : Std.Usize) :
-  Result (alloc.vec.Vec Std.U64)
-  := do
-  loop
-    (fun (taken1, k1) => choice.walk_loop0.body items taken1 k1)
-    (taken, k)
-
-/-- [books::choice::walk]: loop body 1:
-    Source: 'src/choice.rs', lines 235:4-257:1
-    Visibility: public -/
-@[rust_loop_body]
-def choice.walk_loop1.body
-  (items : Slice choice.Item) (order : Slice Std.Usize)
-  (taken : alloc.vec.Vec Std.U64) (left : Std.U128) (i : Std.Usize) :
+def choice.walk_loop.body
+  (items : Slice choice.Item) (taken : alloc.vec.Vec Std.U64) (left : Std.U128)
+  (i : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec Std.U64) × Std.U128 × Std.Usize)
     (Option (alloc.vec.Vec Std.U64)))
   := do
-  let i1 := Slice.len order
+  let i1 := Slice.len items
   if i < i1
   then
-    let «at» ← Slice.index_usize order i
-    let i2 := Slice.len items
-    if «at» >= i2
-    then ok (done none)
-    else
-      let item ← Slice.index_usize items «at»
-      let (item1, follows) ←
-        if i = 0#usize
-        then ok (item, true)
-        else
-          do
-          let i3 ← i - 1#usize
-          let i4 ← Slice.index_usize order i3
-          let i5 ← Slice.index_usize items i4
-          let follows1 ← choice.reached_before i5.rank item.rank
-          ok (item, follows1)
-      if follows
-      then
-        let o ← choice.take item1 left
-        match o with
-        | none => ok (done none)
-        | some p =>
-          let (pieces, rest) := p
-          let (_, index_mut_back) ←
-            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-              Std.U64) taken «at»
-          let i3 ← i + 1#usize
-          let taken1 := index_mut_back pieces
-          ok (cont (taken1, rest, i3))
-      else ok (done none)
+    let follows ←
+      if i = 0#usize
+      then ok true
+      else
+        do
+        let i2 ← i - 1#usize
+        let i3 ← Slice.index_usize items i2
+        let i4 ← Slice.index_usize items i
+        choice.reached_before i3.rank i4.rank
+    if follows
+    then
+      let i2 ← Slice.index_usize items i
+      let o ← choice.take i2 left
+      match o with
+      | none => ok (done none)
+      | some p =>
+        let (pieces, rest) := p
+        let taken1 ← alloc.vec.Vec.push taken pieces
+        let i3 ← i + 1#usize
+        ok (cont (taken1, rest, i3))
+    else ok (done none)
   else ok (done (some taken))
 
-/-- [books::choice::walk]: loop 1:
-    Source: 'src/choice.rs', lines 235:4-257:1
+/-- [books::choice::walk]: loop 0:
+    Source: 'src/choice.rs', lines 227:4-244:1
     Visibility: public -/
 @[rust_loop]
-def choice.walk_loop1
-  (items : Slice choice.Item) (order : Slice Std.Usize)
-  (taken : alloc.vec.Vec Std.U64) (left : Std.U128) (i : Std.Usize) :
+def choice.walk_loop
+  (items : Slice choice.Item) (taken : alloc.vec.Vec Std.U64) (left : Std.U128)
+  (i : Std.Usize) :
   Result (Option (alloc.vec.Vec Std.U64))
   := do
   loop
-    (fun (taken1, left1, i1) => choice.walk_loop1.body items order taken1 left1
-      i1)
+    (fun (taken1, left1, i1) => choice.walk_loop.body items taken1 left1 i1)
     (taken, left, i)
 
 /-- [books::choice::walk]:
-    Source: 'src/choice.rs', lines 223:0-257:1
+    Source: 'src/choice.rs', lines 223:0-244:1
     Visibility: public -/
+@[reducible]
 def choice.walk
-  (items : Slice choice.Item) (order : Slice Std.Usize) (need : Std.U128) :
+  (items : Slice choice.Item) (need : Std.U128) :
   Result (Option (alloc.vec.Vec Std.U64))
   := do
-  let i := Slice.len order
-  let i1 := Slice.len items
-  if i != i1
-  then ok none
-  else
-    let taken ← choice.walk_loop0 items (alloc.vec.Vec.new Std.U64) 0#usize
-    choice.walk_loop1 items order taken need 0#usize
+  choice.walk_loop items (alloc.vec.Vec.new Std.U64) need 0#usize
 
 /-- [books::postings::Account]
     Source: 'src/postings.rs', lines 52:0-55:1

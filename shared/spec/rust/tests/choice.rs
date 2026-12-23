@@ -38,15 +38,15 @@ fn ranks() -> Vec<Rank> {
         .collect()
 }
 
-/// The whole shares of the first four lots; the fifth has none.
+/// The whole shares of the first four lots, in the order of a walk: the third,
+/// the fourth, the first and the second. The fifth has none.
 fn items() -> Vec<Item> {
     assert!(whole_shares(sleeve()[4], UNIT, 4).is_none());
-    (0..4)
+    [2, 3, 0, 1]
+        .into_iter()
         .map(|at| whole_shares(sleeve()[at], UNIT, at).unwrap())
         .collect()
 }
-
-const ORDER: [usize; 4] = [2, 3, 0, 1];
 
 #[test]
 fn a_distance_is_in_trillionths_of_the_worth_rounded_down() {
@@ -93,49 +93,46 @@ fn lots_alike_in_everything_go_by_reference() {
 fn a_walk_stops_at_the_first_share_that_is_enough() {
     let items = items();
     // Four shares are worth 2,800, one more 3,500.
-    assert_eq!(walk(&items, &ORDER, 0), Some(vec![0, 0, 0, 0]));
-    assert_eq!(walk(&items, &ORDER, 1), Some(vec![0, 0, 1, 0]));
-    assert_eq!(walk(&items, &ORDER, 2_100), Some(vec![0, 0, 3, 0]));
-    assert_eq!(walk(&items, &ORDER, 2_101), Some(vec![0, 0, 4, 0]));
-    assert_eq!(walk(&items, &ORDER, 3_501), Some(vec![1, 0, 4, 1]));
+    assert_eq!(walk(&items, 0), Some(vec![0, 0, 0, 0]));
+    assert_eq!(walk(&items, 1), Some(vec![1, 0, 0, 0]));
+    assert_eq!(walk(&items, 2_100), Some(vec![3, 0, 0, 0]));
+    assert_eq!(walk(&items, 2_101), Some(vec![4, 0, 0, 0]));
+    assert_eq!(walk(&items, 3_501), Some(vec![4, 1, 1, 0]));
     // Everything is worth 7,000.
-    assert_eq!(walk(&items, &ORDER, 7_000), Some(vec![3, 2, 4, 1]));
-    assert_eq!(walk(&items, &ORDER, 9_000), Some(vec![3, 2, 4, 1]));
+    assert_eq!(walk(&items, 7_000), Some(vec![4, 1, 3, 2]));
+    assert_eq!(walk(&items, 9_000), Some(vec![4, 1, 3, 2]));
+    assert_eq!(walk(&[], 1), Some(vec![]));
 }
 
 #[test]
 fn the_last_share_brings_its_part_along() {
     let mut items = items();
-    items[2].last = 350;
+    items[0].last = 350;
     // Four shares and the half come to 3,150, so nothing more is needed.
-    assert_eq!(walk(&items, &ORDER, 3_150), Some(vec![0, 0, 4, 0]));
-    assert_eq!(walk(&items, &ORDER, 3_151), Some(vec![0, 0, 4, 1]));
+    assert_eq!(walk(&items, 3_150), Some(vec![4, 0, 0, 0]));
+    assert_eq!(walk(&items, 3_151), Some(vec![4, 1, 0, 0]));
 }
 
 #[test]
-fn an_order_that_is_not_the_walks_gives_nothing() {
-    let items = items();
-    for order in [
-        &[2, 0, 3, 1][..],
-        &[2, 3, 0],
-        &[2, 3, 0, 0],
-        &[2, 3, 0, 4],
-        &[2, 2, 0, 1],
-    ] {
-        assert_eq!(walk(&items, order, 1), None);
+fn items_out_of_order_or_repeated_give_nothing() {
+    let [a, b, c, d] = items()[..] else {
+        panic!("four lots have a whole share")
+    };
+    for wrong in [[b, a, c, d], [a, b, d, c], [a, a, b, c]] {
+        assert_eq!(walk(&wrong, 1), None);
     }
 }
 
 #[test]
 fn a_figure_that_does_not_fit_gives_nothing() {
     let mut items = items();
-    items[2].each = u128::MAX;
-    assert_eq!(walk(&items, &ORDER, u128::MAX), Some(vec![0, 0, 1, 0]));
-    items[2].each = u128::MAX / 2;
-    assert_eq!(walk(&items, &ORDER, u128::MAX), Some(vec![0, 0, 3, 0]));
-    items[2].each = u128::MAX / 4;
-    items[2].last = u128::MAX;
-    assert_eq!(walk(&items, &ORDER, u128::MAX), None);
-    items[2].count = 0;
-    assert_eq!(walk(&items, &ORDER, 1), None);
+    items[0].each = u128::MAX;
+    assert_eq!(walk(&items, u128::MAX), Some(vec![1, 0, 0, 0]));
+    items[0].each = u128::MAX / 2;
+    assert_eq!(walk(&items, u128::MAX), Some(vec![3, 0, 0, 0]));
+    items[0].each = u128::MAX / 4;
+    items[0].last = u128::MAX;
+    assert_eq!(walk(&items, u128::MAX), None);
+    items[0].count = 0;
+    assert_eq!(walk(&items, 1), None);
 }
