@@ -145,6 +145,15 @@ def classifyAll (abroad : Bool) (pool positive : ℕ)
     (sales : List Disposition) (start : Classification := {}) : Classification :=
   sales.foldl (fun c sale => c.add (classify abroad pool positive sale)) start
 
+/-- **The order of a person's dispositions does not matter**: each is sourced on its own, and the
+classification adds them up. -/
+theorem classifyAll_perm (abroad : Bool) (pool positive : ℕ) {sales sales' : List Disposition}
+    (h : sales.Perm sales') (start : Classification) :
+    classifyAll abroad pool positive sales start = classifyAll abroad pool positive sales' start := by
+  unfold classifyAll
+  refine h.foldl_eq' (fun x _ y _ z => ?_) start
+  simp only [Classification.add, Nat.add_right_comm]
+
 theorem classifyAll_longsFit (abroad : Bool) (pool positive : ℕ) :
     ∀ (sales : List Disposition) (start : Classification), start.LongsFit →
       (classifyAll abroad pool positive sales start).LongsFit

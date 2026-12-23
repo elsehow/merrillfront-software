@@ -1329,6 +1329,58 @@ theorem investment_election (joint : TaxYear → Bool) (p : Person) :
     (distributionsOf g p (carried p).investment (items g us.shelters (paidTo year paid p))).2
   rfl
 
+/-- **The returns do not read the order of a person's dispositions**: they read them only through
+their sum (`Stage.positive`, the residual) and their classification (`Stage.classified`, each
+disposition sourced on its own, `StockSales.classifyAll_perm`). So the year's sales may be told in any
+order: the ledger's rows, in the order of its sales, and the specification's pairs of them, in the order
+of its books, give the same returns. -/
+theorem of_perm {sales' : Person → List StockSales.Disposition} (h : ∀ p, (sales p).Perm (sales' p)) :
+    of g us ca paid usGains caGains sales carried = of g us ca paid usGains caGains sales' carried := by
+  unfold of
+  generalize paidTo year paid = pd
+  generalize (fun p => us.taxed g.wrapper (usGains p)) = uG
+  generalize (fun p => ca.taxed g.wrapper (caGains p) - donated (pd p) true) = cG
+  have sums : ∀ p (f : StockSales.Disposition → ℤ), ((sales p).map f).sum = ((sales' p).map f).sum :=
+    fun p f => ((h p).map f).sum_eq
+  have hd : ∀ p, (Stage.dispositions (year := year) g uG cG sales p).Perm
+      (Stage.dispositions (year := year) g uG cG sales' p) := fun p => by
+    unfold Stage.dispositions
+    rw [sums p (·.us), sums p (·.canada), sums p (·.long)]
+    exact (h p).append_right _
+  have hpos : Stage.positive (year := year) g uG cG sales = Stage.positive (year := year) g uG cG sales' :=
+    funext fun p => ((hd p).map _).sum_eq
+  have hcls : Stage.classified g us ca pd uG cG sales carried = Stage.classified g us ca pd uG cG sales' carried :=
+    funext fun p => by
+      unfold Stage.classified
+      rw [hpos]
+      exact StockSales.classifyAll_perm _ _ _ (hd p) _
+  have hs : Stage.sourced g us ca pd uG cG sales carried = Stage.sourced g us ca pd uG cG sales' carried :=
+    funext fun p => by simp only [Stage.sourced, hcls]
+  have hb : Stage.base g us ca pd uG cG sales carried = Stage.base g us ca pd uG cG sales' carried :=
+    funext fun p => by simp only [Stage.base, hcls, hpos]
+  have hu : Stage.usCredit g us ca pd uG cG sales carried = Stage.usCredit g us ca pd uG cG sales' carried :=
+    funext fun p => funext fun k => by simp only [Stage.usCredit, hb]
+  have ht : Stage.treaty g us ca pd uG cG sales carried = Stage.treaty g us ca pd uG cG sales' carried :=
+    funext fun p => funext fun k => by simp only [Stage.treaty, hu]
+  have hc : Stage.canadaPaid g us ca pd uG cG sales carried = Stage.canadaPaid g us ca pd uG cG sales' carried :=
+    funext fun p => funext fun c => funext fun s => by simp only [Stage.canadaPaid, hu, hb]
+  have ho : Stage.opening g us ca pd uG cG sales carried = Stage.opening g us ca pd uG cG sales' carried :=
+    funext fun p => funext fun c => funext fun s => by simp only [Stage.opening, hs]
+  have hw : Stage.weights g us ca pd uG cG sales carried = Stage.weights g us ca pd uG cG sales' carried := by
+    simp only [Stage.weights, hs, ho]
+  have hp : Stage.preferred g us ca pd uG cG sales carried = Stage.preferred g us ca pd uG cG sales' carried :=
+    funext fun p => funext fun c => funext fun s => by simp only [Stage.preferred, hs]
+  have hm : Stage.memberTotals g us ca pd uG cG sales carried =
+      Stage.memberTotals g us ca pd uG cG sales' carried :=
+    funext fun p => by simp only [Stage.memberTotals, hw, hp]
+  have hur : Stage.usReturn g us ca pd uG cG sales carried = Stage.usReturn g us ca pd uG cG sales' carried :=
+    funext fun grp => by simp only [Stage.usReturn, hm, hc, ht]
+  have hr : Stage.usReturns g us ca pd uG cG sales carried = Stage.usReturns g us ca pd uG cG sales' carried := by
+    simp only [Stage.usReturns, hur]
+  have hco : Stage.carriedOut g us ca pd uG cG sales carried = Stage.carriedOut g us ca pd uG cG sales' carried :=
+    funext fun p => by simp only [Stage.carriedOut, hr]
+  simp only [assemble, hr, hco, hs]
+
 end Returns
 
 end Merrillfront.Law
