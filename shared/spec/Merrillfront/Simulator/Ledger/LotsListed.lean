@@ -1284,7 +1284,7 @@ theorem sold_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) {lots lots' 
 end Lift
 
 /-- The real taxable lots' listed sale: `lots::sell_listed` of the sleeve's index and shards at the
-month's exchange rate and the terms of the month's date (`terms`, the shell's `SaleDate`), handed the
+month's exchange rate and the terms of the month's day (`terms`, the books' `SaleDay`), handed the
 gains and rows the shell lent the lots; the lots keep the new index and shards and what the sale
 realized into the gains and rows. The loss pools and flags are the shell's fresh ones. -/
 def inheritingListed {T : Type} (TI : books.lots.Terms T) (terms : U64 → T)
@@ -1595,8 +1595,8 @@ theorem listed_priced (R : Reading J P Sec N) {pool : Fin 2 → ℕ} {lots : Inh
   · exact (regroup_sum sold (· / 8) _ _ ((st ⟨s.val, hs⟩).ticketShard z.ticket (hmem z (mem_sold z hz))).1).symm
 
 /-- **The shell's holding terms are the law's**: on a sale dated `d` of a lot acquired on `day`, the terms
-call the lot long-term exactly when the law's holding period does (`SaleDate::long`, a fact of the
-Rust's dates). -/
+call the lot long-term exactly when the law's holding period does. The books' terms `SaleDay` do
+(`SaleTerms.saleDay_longAgrees`). -/
 def LongAgrees {T : Type} (TI : books.lots.Terms T) (terms : U64 → T) : Prop :=
   ∀ (d day : U64) (date acq : Date), date.days = d.val → acq.days = day.val →
     TI.long (terms d) day = Result.ok (Law.US.classifyHoldingPeriod acq date == .longTerm)

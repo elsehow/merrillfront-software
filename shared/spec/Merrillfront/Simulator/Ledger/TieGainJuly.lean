@@ -3,6 +3,7 @@ module
 public import Merrillfront.Simulator.Ledger.TieGainExamples
 public import Merrillfront.Simulator.Run.Tickets
 public import Merrillfront.Simulator.Ledger.LotsListed
+public import Merrillfront.Simulator.Ledger.SaleTerms
 
 /-!
 # A July that sells part of the taxable lot
@@ -929,6 +930,16 @@ theorem g_ran (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
   have hs' : sells = [gSell] := by rw [hs]; exact congrArg (· ++ [gSell]) (g_shelter _)
   subst hs'
   exact R gAction rfl (g_for hlong hterm)
+
+/-- **The gain July with the books' own terms of a sale** (`Lots.SaleTerms.saleTerms`), which are the
+law's holding period: the run ties with no fact assumed of the terms. -/
+theorem g_ran_books (n : ℕ) :
+    ∃ s', Ran (realLots Lots.SaleTerms.saleTerms id) reading pool zeroAssessor gConv gStart gArgs s' ∧
+      Tied (realLots Lots.SaleTerms.saleTerms id) reading pool zeroAssessor gConv person zeroReadings
+        StepExamples.plans identical zeroAssess n (gMonth + 1) s'
+        (Merrillfront.step StepExamples.plans identical zeroAssess gMonth (StepExamples.law gMonth.taxYear)
+          (StepExamples.law gMonth.taxYear.before) (houseG 300_00 0) gAction gOut).1 :=
+  g_ran Lots.SaleTerms.saleDay_long Lots.SaleTerms.saleDay_longAgrees n
 
 end GainFor
 
