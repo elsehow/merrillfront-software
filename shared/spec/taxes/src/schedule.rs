@@ -31,6 +31,21 @@ pub fn owed(bands: &Vec<Band>, i: usize, top: u128, income: u128) -> u128 {
     }
 }
 
+/// The rate, in millionths, on the cent above `income`, by the bands from the
+/// `i`th up (`rateAt`).
+pub fn rate_at(bands: &Vec<Band>, i: usize, top: u128, income: u128) -> u128 {
+    if i < bands.len() {
+        let band = bands[i];
+        if income < band.width {
+            band.rate
+        } else {
+            rate_at(bands, i + 1, top, income - band.width)
+        }
+    } else {
+        top
+    }
+}
+
 /// Tax on `income` exactly, in millionths of a cent, by the whole schedule.
 pub fn owed_all(s: &Schedule, income: u128) -> u128 {
     owed(&s.bands, 0, s.top, income)

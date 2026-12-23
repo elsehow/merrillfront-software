@@ -1506,19 +1506,13 @@ fn received_of(input: &Input, y: &Year1, p: usize) -> Received {
     )
 }
 
-/// The limit on a category's income from a source (`limit`).
-fn limit_on(
-    regular: u128,
-    taxable: u128,
-    filing: Filing,
-    t: &Totals,
-    c: Category,
-    s: Source,
-) -> u128 {
+/// The limit on a category's income from a source (`limit`): its share of
+/// the regular tax in the regular credit's limit.
+fn limit_on(regular: u128, l: &us::Limit, c: Category, s: Source) -> u128 {
     if same_source(s, Source::Us) {
         0
     } else {
-        share(regular, us::bears(filing, t, taxable, c, s), taxable)
+        share(regular, basket(&l.income, c, s), l.whole)
     }
 }
 
@@ -1617,13 +1611,20 @@ pub fn stock_reduction(gains: u128, foreign_loss: u128, domestic_loss: u128) -> 
 
 pub mod sales;
 
-/// Only the income used by the foreign tax credit changes. The annual
-/// capital character, taxable base and investment income are unchanged.
-fn assign_basis(each: &mut Vec<Totals>, members: &Vec<usize>, baskets: &Vec<Baskets>) {
+/// Only the income used by the foreign tax credit changes: its gross income
+/// and the part of it §1(h) taxes. The annual capital character, taxable base
+/// and investment income are unchanged.
+fn assign_basis(
+    each: &mut Vec<Totals>,
+    members: &Vec<usize>,
+    baskets: &Vec<Baskets>,
+    preferred: &Vec<Baskets>,
+) {
     let mut i = 0;
     while i < members.len() {
         let p = members[i];
         each[p].foreign = baskets[p];
+        each[p].preferred = preferred[p];
         i += 1;
     }
 }
@@ -1634,7 +1635,7 @@ fn us_return(
     y: &Year1,
     members: &Vec<usize>,
     filing: Filing,
-    assigned: Option<&Vec<Baskets>>,
+    assigned: Option<(&Vec<Baskets>, &Vec<Baskets>)>,
 ) -> UsReturn {
     let mut years = Vec::new();
     let mut each = Vec::new();
@@ -1652,13 +1653,19 @@ fn us_return(
         years.push((m, r));
         i += 1;
     }
-    if let Some(baskets) = assigned {
-        assign_basis(&mut each, members, baskets);
+    if let Some((baskets, preferred)) = assigned {
+        assign_basis(&mut each, members, baskets, preferred);
     }
     let t = totals_of(&each, members, 0);
     let regular = us::regular_tax(&input.us_figures, filing, &t);
-    let taxable = us::taxable_income(&input.us_figures, filing, &t);
-    let carried = carried_on(input, y, members, &each, regular, taxable, filing, &t);
+    let carried = carried_on(
+        input,
+        y,
+        members,
+        &each,
+        regular,
+        &us::limit(&input.us_figures, filing, &t),
+    );
     let paid = PerCategory {
         passive: paid_sources(y, members, &carried, Category::Passive),
         general: paid_sources(y, members, &carried, Category::General),
@@ -1747,9 +1754,7 @@ fn carried_on(
     members: &Vec<usize>,
     each: &Vec<Totals>,
     regular: u128,
-    taxable: u128,
-    filing: Filing,
-    t: &Totals,
+    l: &us::Limit,
 ) -> Vec<(usize, PerCategory<PerSource<(Carried, Moved)>>)> {
     let mut out = Vec::new();
     if members.len() == 1 {
@@ -1762,62 +1767,34 @@ fn carried_on(
                 passive: PerSource {
                     us: carried_one(
                         &ca.passive.us,
-                        limit_on(regular, taxable, filing, t, Category::Passive, Source::Us),
+                        limit_on(regular, l, Category::Passive, Source::Us),
                         paid_on(pa, Category::Passive, Source::Us),
                     ),
                     canada: carried_one(
                         &ca.passive.canada,
-                        limit_on(
-                            regular,
-                            taxable,
-                            filing,
-                            t,
-                            Category::Passive,
-                            Source::Canada,
-                        ),
+                        limit_on(regular, l, Category::Passive, Source::Canada),
                         paid_on(pa, Category::Passive, Source::Canada),
                     ),
                     resourced: carried_one(
                         &ca.passive.resourced,
-                        limit_on(
-                            regular,
-                            taxable,
-                            filing,
-                            t,
-                            Category::Passive,
-                            Source::Resourced,
-                        ),
+                        limit_on(regular, l, Category::Passive, Source::Resourced),
                         paid_on(pa, Category::Passive, Source::Resourced),
                     ),
                 },
                 general: PerSource {
                     us: carried_one(
                         &ca.general.us,
-                        limit_on(regular, taxable, filing, t, Category::General, Source::Us),
+                        limit_on(regular, l, Category::General, Source::Us),
                         paid_on(pa, Category::General, Source::Us),
                     ),
                     canada: carried_one(
                         &ca.general.canada,
-                        limit_on(
-                            regular,
-                            taxable,
-                            filing,
-                            t,
-                            Category::General,
-                            Source::Canada,
-                        ),
+                        limit_on(regular, l, Category::General, Source::Canada),
                         paid_on(pa, Category::General, Source::Canada),
                     ),
                     resourced: carried_one(
                         &ca.general.resourced,
-                        limit_on(
-                            regular,
-                            taxable,
-                            filing,
-                            t,
-                            Category::General,
-                            Source::Resourced,
-                        ),
+                        limit_on(regular, l, Category::General, Source::Resourced),
                         paid_on(pa, Category::General, Source::Resourced),
                     ),
                 },
@@ -1834,9 +1811,7 @@ fn carried_on(
             b,
             each,
             regular,
-            taxable,
-            filing,
-            t,
+            l,
             Category::Passive,
             Source::Us,
             jb,
@@ -1848,9 +1823,7 @@ fn carried_on(
             b,
             each,
             regular,
-            taxable,
-            filing,
-            t,
+            l,
             Category::Passive,
             Source::Canada,
             jb,
@@ -1862,9 +1835,7 @@ fn carried_on(
             b,
             each,
             regular,
-            taxable,
-            filing,
-            t,
+            l,
             Category::Passive,
             Source::Resourced,
             jb,
@@ -1876,9 +1847,7 @@ fn carried_on(
             b,
             each,
             regular,
-            taxable,
-            filing,
-            t,
+            l,
             Category::General,
             Source::Us,
             jb,
@@ -1890,9 +1859,7 @@ fn carried_on(
             b,
             each,
             regular,
-            taxable,
-            filing,
-            t,
+            l,
             Category::General,
             Source::Canada,
             jb,
@@ -1904,9 +1871,7 @@ fn carried_on(
             b,
             each,
             regular,
-            taxable,
-            filing,
-            t,
+            l,
             Category::General,
             Source::Resourced,
             jb,
@@ -1953,9 +1918,7 @@ fn two(
     b: usize,
     each: &Vec<Totals>,
     regular: u128,
-    taxable: u128,
-    filing: Filing,
-    t: &Totals,
+    l: &us::Limit,
     c: Category,
     s: Source,
     joint_before: bool,
@@ -1963,7 +1926,7 @@ fn two(
     carried_two(
         at(us::in_category(&input.people[a].carried.foreign, c), s),
         at(us::in_category(&input.people[b].carried.foreign, c), s),
-        limit_on(regular, taxable, filing, t, c, s),
+        limit_on(regular, l, c, s),
         basket(&each[a].foreign, c, s),
         basket(&each[b].foreign, c, s),
         paid_on(&y.canada_paid[a], c, s),
@@ -2204,7 +2167,7 @@ fn assemble_from(
     input: &Input,
     canadian_payments: &Vec<Payment>,
     y: &Year1,
-    assigned: Option<&Vec<Baskets>>,
+    assigned: Option<(&Vec<Baskets>, &Vec<Baskets>)>,
 ) -> Returns {
     let us_views = views(&input.people, true);
     let ca_views = views(&input.people, false);

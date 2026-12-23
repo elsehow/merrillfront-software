@@ -48,6 +48,10 @@ pub struct Sources {
     pub foreign_loss: u128,
     pub domestic_loss: u128,
     pub estimated: usize,
+    /// The long-term part of each source's gains (§1222).
+    pub canadian_long: u128,
+    pub treaty_long: u128,
+    pub domestic_long: u128,
 }
 
 /// The payment test is applied to a gain before netting. An observed
@@ -123,16 +127,24 @@ fn classify_sale(
         return;
     }
     let gain = to_nat(sale.us);
+    let long = min(gain, to_nat(sale.long));
     if abroad && sale.paid_us.is_none() {
         row.estimated += 1;
     }
     match gain_source(abroad, gain, sale.paid_us, pool, weight, positive) {
         Source::Canada => {
             row.canadian_gain += gain;
+            row.canadian_long += long;
             *canadian_weight += weight;
         }
-        Source::Resourced => row.treaty_gain += gain,
-        Source::Us => row.domestic_gain += gain,
+        Source::Resourced => {
+            row.treaty_gain += gain;
+            row.treaty_long += long;
+        }
+        Source::Us => {
+            row.domestic_gain += gain;
+            row.domestic_long += long;
+        }
     }
 }
 
@@ -161,6 +173,9 @@ fn classify(
         foreign_loss: 0,
         domestic_loss: 0,
         estimated: 0,
+        canadian_long: 0,
+        treaty_long: 0,
+        domestic_long: 0,
     };
     let mut canadian_weight = 0;
     let mut i = 0;
@@ -440,5 +455,31 @@ fn prepare(
 pub fn project(input: &Input, sales: &[Vec<Sale>]) -> (Returns, Vec<Sources>) {
     let mut y = year1(input);
     let (basis, rows) = prepare(input, &input.paid, sales, &mut y);
-    (assemble_from(input, &input.paid, &y, Some(&basis)), rows)
+    let preferred = preferred_cells(input, &y, &rows);
+    (
+        assemble_from(input, &input.paid, &y, Some((&basis, &preferred))),
+        rows,
+    )
+}
+
+/// Each person's gross income that §1(h) taxes, by category and source:
+/// their qualified dividends, and the long-term part of the gains their
+/// sales source in each place.
+fn preferred_cells(input: &Input, y: &Year1, rows: &Vec<Sources>) -> Vec<Baskets> {
+    let mut out = Vec::new();
+    let mut p = 0;
+    while p < input.people.len() {
+        let q = received_of(input, y, p).qualified;
+        let r = rows[p];
+        out.push(PerCategory {
+            passive: PerSource {
+                us: q.us + r.domestic_long,
+                canada: q.canada + r.canadian_long,
+                resourced: q.resourced + r.treaty_long,
+            },
+            general: crate::nothing(),
+        });
+        p += 1;
+    }
+    out
 }

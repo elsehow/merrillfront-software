@@ -131,12 +131,14 @@ fn the_two_credit_limits_use_their_own_tax_and_the_same_sources() {
     let regular = Decimal::from(55_804);
     // 26% on ($250,000 - $90,100) plus 15% on $30,000.
     let tentative = Decimal::from(46_074);
-    let dividend_tax = Decimal::from(3_000);
     assert_eq!(year.us_regular, regular);
-    assert_eq!(
-        regular - year.us_credit,
-        dividend_tax + regular / Decimal::from(56)
-    );
+    // The return is not eligible to elect out of the rate differential
+    // adjustment: taxable income less the gain passes §1's 32% band. The
+    // limit's whole counts the $30,000 of gain and dividends at 15/37 of
+    // itself, so the wages' basket bears more of the regular tax and its
+    // Canadian tax credits more. Without the adjustment the regular tax left
+    // was the dividends' $3,000 and 1/56 of the regular tax, $3,996.50.
+    assert_eq!(regular - year.us_credit, Decimal::new(98653, 2));
     // The minimum tax credit excludes the regular treaty offset.
     let minimum_due = tentative * Decimal::from(5) / Decimal::from(56);
     assert_eq!(regular - year.us_credit + year.us_minimum, minimum_due);
