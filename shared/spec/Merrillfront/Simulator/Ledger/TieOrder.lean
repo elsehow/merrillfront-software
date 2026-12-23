@@ -459,6 +459,7 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
               ∀ j x, x ≤ p.2 → exchange a.date j x = M.rowsExchange lots j x) →
             ∃ fresh : P → List (Books.Sold J (Fin N)), M.SoldRows lots lots' fresh ∧
               (∀ m, ∀ x ∈ fresh m, x.date = a.date ∧ x.account = M.taxable) ∧
+              (∀ m, (fresh m).length ≤ a.sells.length) ∧
               ∀ m, (h'.register.sold m).filter (fun x => x.account = M.taxable) =
                 (h.register.sold m).filter (fun x => x.account = M.taxable) ++ fresh m) := by
   obtain ⟨A1, -, -, htrade, ⟨paid, spent, hT⟩, -, hcashA, hunitsA, -, hcosts, -⟩ := ok
@@ -702,12 +703,22 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
       obtain ⟨q, -, rfl⟩ := List.mem_map.mp hp
       rfl
     refine ⟨fun m => TieBasket.salesSold a.date (M.rowsExchange lots) (asSells M.taxable ps0) bS m ++
-      TieBasket.salesSold a.date (M.rowsExchange lots) (asSells M.taxable ps1) b1 m, hrows, ?_, fun m => ?_⟩
+      TieBasket.salesSold a.date (M.rowsExchange lots) (asSells M.taxable ps1) b1 m, hrows, ?_, fun m => ?_,
+      fun m => ?_⟩
     · intro m x hx
       rcases List.mem_append.mp hx with hx | hx <;>
       · obtain ⟨d, q, hq, e⟩ := TieBasket.mem_salesSold _ _ _ _ _ x hx
         obtain ⟨p, -, rfl⟩ := List.mem_map.mp hq
         exact ⟨d, e⟩
+    · have l0 := TieBasket.salesSold_length a.date (M.rowsExchange lots) (asSells M.taxable ps0) bS m
+      have l1 := TieBasket.salesSold_length a.date (M.rowsExchange lots) (asSells M.taxable ps1) b1 m
+      have lz : (lS ++ lT).length ≤ a.sells.length := by
+        rw [← hz, List.length_zip]; exact Nat.min_le_left _ _
+      have lt : lT.length = (asSells M.taxable ps0).length + (asSells M.taxable ps1).length := by
+        rw [hT, List.length_append]
+      rw [List.length_append]
+      simp only [List.length_append] at lz
+      omega
     · have run1 : bS.run ((asSells M.taxable ps0).map fun p =>
           Books.Op.sell p.1.account p.1.slot p.1.shares p.2 (exchange a.date)) = some (b1, k1) := by
         simpa [sellOps, asSells, Function.comp_def] using hr1

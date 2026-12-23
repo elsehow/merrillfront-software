@@ -259,6 +259,23 @@ theorem salesSold_append (date : Date) (e : Jurisdiction → ℕ → ℕ) :
     rw [ih, List.append_assoc]
 
 omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] in
+/-- A history of sales has at most one part of each member for each sale. -/
+theorem salesSold_length (date : Date) (e : Jurisdiction → ℕ → ℕ) :
+    ∀ (l : List (Sell Account × ℕ)) (b : Books Jurisdiction Person Account Security Wrapper) (m : Person),
+      (salesSold date e l b m).length ≤ l.length
+  | [], _, _ => by simp [salesSold]
+  | p :: rest, b, m => by
+    rcases hh : (b.holdings.lots p.1.account)[p.1.slot]?.join with _ | held
+    · simp [salesSold, hh]
+    rcases hs : b.sell p.1.account p.1.slot p.1.shares p.2 e with _ | ⟨next, changes⟩
+    · simp [salesSold, hh, hs]
+    · simp only [salesSold, hh, hs, List.length_append, List.length_cons]
+      have := salesSold_length date e rest next m
+      have : (soldOf date p.1.account (heldLong held date) held changes m).length ≤ 1 := by
+        simp only [soldOf]; split_ifs <;> simp
+      omega
+
+omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] in
 /-- Every part of a history of sales on `date` is dated `date`, in the account of one of its sales. -/
 theorem mem_salesSold (date : Date) (e : Jurisdiction → ℕ → ℕ) :
     ∀ (l : List (Sell Account × ℕ)) (b : Books Jurisdiction Person Account Security Wrapper) (m : Person),

@@ -355,6 +355,7 @@ theorem execute_corr [FinEnum J] {ty : TaxYear} {I : books.postings.Lots L} {U :
               ∀ j x, x ≤ p.2 → exchange a.date j x = M.rowsExchange (M.lend s.lots s.g.tallies) j x) →
             ∃ fresh : P → List (Books.Sold J (Fin N)), M.SoldRows (M.lend s.lots s.g.tallies) s1.lots fresh ∧
               (∀ m, ∀ x ∈ fresh m, x.date = a.date ∧ x.account = M.taxable) ∧
+              (∀ m, (fresh m).length ≤ a.sells.length) ∧
               ∀ m, (hb.register.sold m).filter (fun x => x.account = M.taxable) =
                 (h.register.sold m).filter (fun x => x.account = M.taxable) ++ fresh m) := by
   obtain ⟨hok, hruns, hc, han, hpay, htal, how⟩ := executePhase_made hj s taxable month quote o htax ha hlN run
@@ -414,6 +415,52 @@ theorem forall₂_mem_right {α β : Type} {Rel : α → β → Prop} :
     · exact ⟨_, List.mem_cons_self, r⟩
     · obtain ⟨a, am, ra⟩ := forall₂_mem_right rest b m
       exact ⟨a, List.mem_cons_of_mem _ am, ra⟩
+
+/-- A withdrawal keeps the tallies and the lots. -/
+theorem withdrawPhase_keeps {s s' : MState M S} {d : DrawArgs} {r : _}
+    (h : withdrawPhase s d = Result.ok (r, s')) : s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots := by
+  unfold withdrawPhase at h
+  obtain ⟨out, -, h⟩ := bind_returned h
+  obtain ⟨r0, cash', annual'⟩ := out
+  obtain ⟨s2, hfin, hh⟩ := bind_returned h
+  have := (Prod.mk.inj (Result.ok_injective hh)).2
+  subst this
+  obtain ⟨-, p, -, hg, hl, -⟩ := finish_spec hfin
+  exact ⟨by rw [hg], hl⟩
+
+/-- The order's withdrawals keep the tallies and the lots. -/
+theorem drawAll_keeps (C : Conv M S Level Spending Market Paid Receipt E A) :
+    ∀ (ds : List DrawArgs) (s s' : MState M S) (r : core.result.Result Unit E),
+      drawAll C s ds = Result.ok (r, s') → s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots
+  | [], s, s', r, h => by
+    simp only [drawAll] at h
+    have := (Prod.mk.inj (Result.ok_injective h)).2
+    subst this
+    exact ⟨rfl, rfl⟩
+  | d :: ds, s, s', r, h => by
+    simp only [drawAll] at h
+    obtain ⟨⟨r1, s1⟩, hw, h⟩ := bind_returned h
+    have a1 := withdrawPhase_keeps hw
+    have stop : ∀ e : E, Result.ok (core.result.Result.Err e, s1) = Result.ok (r, s') →
+        s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots := by
+      intro e h
+      have := (Prod.mk.inj (Result.ok_injective h)).2
+      subst this
+      exact a1
+    rcases r1 with (_ | x) | f
+    · exact stop _ h
+    · replace h : (match C.drawn s1 d x with
+          | core.result.Result.Err e => Result.ok (core.result.Result.Err e, s1)
+          | core.result.Result.Ok sh => drawAll C { s1 with shell := sh } ds) = Result.ok (r, s') := h
+      cases hd : C.drawn s1 d x with
+      | Err e => rw [hd] at h; exact stop _ h
+      | Ok sh =>
+        rw [hd] at h
+        obtain ⟨t, l⟩ := drawAll_keeps C ds _ _ _ h
+        exact ⟨t.trans a1.1, l.trans a1.2⟩
+    · cases f with
+      | Unfit => simp at h
+      | Refused f => exact stop _ h
 
 /-- **The book's `trade` with an order that trades, when it goes through**: the order is carried out
 (`executePhase` returns `Ok`), the withdrawals are made in turn (`drawAll`), and the shell records the
@@ -1185,15 +1232,24 @@ theorem trading_month [FinEnum J] [FinEnum P]
         (Merrillfront.step plans identical assess month law before h a o).2.fee = a.fee ∧
         paid.extra.val = 0 ∧
         TieBasket.Clear identical
-          ((h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD (h, [])).1.register := by
+          ((h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD (h, [])).1.register ∧
+        ((∀ p ∈ a.sells.zip (h.proceeds (o.quote a.date) a.charges a.sells [] a.sells), p.1.account = M.taxable →
+            ∀ j x, x ≤ p.2 → o.counted a.date j x = M.rowsExchange (M.lend s.lots s.g.tallies) j x) →
+          ∃ fresh : P → List (Books.Sold J (Fin N)), M.SoldRows (M.lend s.lots s.g.tallies) s3.lots fresh ∧
+            (∀ m, ∀ x ∈ fresh m, x.date = a.date ∧ x.account = M.taxable) ∧
+            (∀ m, (fresh m).length ≤ a.sells.length) ∧
+            ∀ m, (((h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD
+                (h, [])).1.register.sold m).filter (fun x => x.account = M.taxable) =
+              (h.register.sold m).filter (fun x => x.account = M.taxable) ++ fresh m) := by
   obtain ⟨ex, s1, sh, s2, hx, hdraws, hs3⟩ := trade_ran I BI AI C s s3 m lv target sp oa ord horder ho traded
+  have hl3 : s3.lots = s1.lots := by rw [hs3]; exact (drawAll_keeps C _ _ _ _ hdraws).2
   have hN : s.g.cash.accounts.val.length = N := corr.1.1.accounts
   have ha : oa.taxable.val < s.g.cash.accounts.val.length := by rw [hN, htax]; exact M.taxable.isLt
   obtain ⟨sells, -, hnamed, rest⟩ := execute_corr hj s s1 oa.taxable oa.month oa.quote ord htax ha (le_of_eq hN)
     hx person year R h [] corr o.counted date day o.quote charges given
   refine ⟨sells, hnamed, fun a hs hch hdate hin => ?_⟩
   subst hdate
-  obtain ⟨hb, ops, hreb, heq, clearB, cA, -⟩ :=
+  obtain ⟨hb, ops, hreb, heq, clearB, cA, -, rowsB⟩ :=
     rest law identical month o.permissions plans a hs hch (hin.order_in ex s1 hx)
       (by simpa [orderedOf_isPlan] using ((FundingOrder.mem_skip _ _ _).mp hin.income.ordered).2) hin.allowed clear
       (gate_of_checks h law identical a (o.quote a.date) o.counted a.charges M.taxable hin.gate)
@@ -1203,9 +1259,12 @@ theorem trading_month [FinEnum J] [FinEnum P]
     { s1 with shell := sh } s2 s3 m lv sp mk person year R plans identical assess month law before h a o
     oa planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa hb ops hbasket heq clearB cA dc hdraws hs3
     (hin.order_in ex s1 hx).dated hin.toOrderedIn
-  refine ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, ?_, ext, by rw [hbasket]; exact clearB⟩
-  rw [fee, hreb]
-  rfl
+  refine ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, ?_, ext, by rw [hbasket]; exact clearB,
+    fun hex => ?_⟩
+  · rw [fee, hreb]
+    rfl
+  · rw [hbasket, hl3]
+    exact rowsB hex
 
 /-- **The book's `trade` with an order that only withdraws, when it goes through**: the withdrawals are
 made in turn (`drawAll`) from the state the month starts at, and the shell records the month. -/

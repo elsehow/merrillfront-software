@@ -1002,7 +1002,8 @@ theorem may_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
       mayState (house 300_00 0) :=
   opening_tied I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical zeroAssess hj
     mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] may (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
-    zeroPos (opening_tax 300_00 0 may (by decide) (by decide)) n
+    zeroPos (opening_tax 300_00 0 may (by decide) (by decide))
+    (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t) n
 
 /-- **May, fed to the tie from its statement alone**: `Tied` names May's sales (none, a quiet month),
 so the household's action in May, told as `Case.For` asks (`may_for`), is a month the ledger runs, to a
@@ -1672,7 +1673,15 @@ theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
     (hj : Execute.ListedJournal I U spec) :
     (julyCase I hj).For I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical
       zeroAssess julyAction := by
-  refine ⟨⟨rfl, rfl, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨⟨rfl, rfl, ?_, by decide, fun k t _ _ => ?_, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  · intro p hp ht
+    have h1 := (List.of_mem_zip hp).1
+    simp only [julyAction, List.mem_singleton] at h1
+    rw [h1] at ht
+    exact absurd ht (by decide)
+  · show (Year.rowsOf (Array.repeat 2#usize (Array.repeat 2#usize (alloc.vec.Vec.new _))) k t).length + 1 ≤ _
+    rw [TieRows.rowsOf_new, List.length_nil]
+    scalar_tac
   · show TradeIn I Lots.inheritingBI zeroAssessor julyConv julyState { julyS1 I hj with shell := () } 0#usize () ()
       () person july.taxYear zeroReadings StepExamples.plans identical zeroAssess july
       (StepExamples.law july.taxYear) (StepExamples.law july.taxYear.before) (house 300_00 0) julyAction julyOut
@@ -1729,7 +1738,8 @@ theorem july_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
       julyState (house 300_00 0) :=
   opening_tied I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical zeroAssess hj
     julyState (house 300_00 0) (lotsAt _) units [] title [rrspLot] july (opening_cash _ _ _ _ _)
-    (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 july (by decide) (by decide)) n
+    (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 july (by decide) (by decide))
+    (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t) n
 
 /-- **July, fed to the tie from its statement alone**: `Tied` names July's sales, the RRSP's sale and no
 taxable one, so the household's action in July, told as `Case.For` asks (`july_for`), is a month the
@@ -1934,7 +1944,8 @@ theorem dec_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
       mayState (house 300_00 0) :=
   opening_tied I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical zeroAssess hj
     mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] dec (opening_cash _ _ _ _ _)
-    (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 dec (by decide) (by decide)) n
+    (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 dec (by decide) (by decide))
+    (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t) n
 
 /-- **December, fed to the tie from its statement alone**: a quiet month whose close closes the year, to a
 state from which the rest of the run, January on, ties. -/
@@ -2053,7 +2064,8 @@ lots, the tax owing as `feb_dues` says. -/
 theorem feb_inv : Inv reading pool person zeroReadings identical feb febState (house 300_00 0) := by
   obtain ⟨⟨⟨cc, fc, pc, -⟩, lc⟩, cov⟩ := TieOpen.opening_corrAll reading pool feb.taxYear mayState (house 300_00 0)
     (lotsAt 0#u64) units [] title [rrspLot] (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
-  exact ⟨⟨⟨cc, fc, pc, rfl⟩, lc⟩, feb_dues, cov.clear identical, by simp [TieDues.Dated, house]⟩
+  exact ⟨⟨⟨cc, fc, pc, rfl⟩, lc⟩, feb_dues, cov.clear identical, by simp [TieDues.Dated, house],
+    (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)⟩
 
 /-- Nothing falls due in February: no instalment's day is in it, and 2028's balance falls due later, in April. -/
 theorem feb_fresh : freshDues febAssess feb (StepExamples.law feb.taxYear) (StepExamples.law feb.taxYear.before)

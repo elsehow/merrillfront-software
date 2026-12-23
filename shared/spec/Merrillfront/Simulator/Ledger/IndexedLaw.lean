@@ -171,7 +171,14 @@ theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledg
       st'.owing = { st.owing with this := { st.owing.this with closed := some cl } } ∧
       st'.cash = st.cash ∧ st'.tallies.level = level ∧ st'.tallies.payouts = zeros 2#usize 2#usize ∧
       st'.annual = ⟨zeros 2#usize 4#usize, zeros 2#usize 2#usize, zeros 2#usize 2#usize⟩ ∧
-      st'.pay = ⟨zeros 2#usize 2#usize⟩ := by
+      st'.pay = ⟨zeros 2#usize 2#usize⟩ ∧ ∀ k t, Year.rowsOf st'.tallies.rows k t = [] := by
+  have cleared : ∀ z, books.year.clear st.tallies.gains st.tallies.rows = Result.ok z →
+      ∀ k t, Year.rowsOf z.2 k t = [] := by
+    intro z hz
+    obtain ⟨v, hv, p⟩ := Journal.ok_of_spec (Year.clear_spec st.tallies.gains st.tallies.rows)
+    rw [hz] at hv
+    rw [Result.ok_injective hv]
+    exact p.2
   unfold books.ledger.close at h
   obtain ⟨tax, htax, h⟩ := bind_returned h
   obtain ⟨w, hw, h⟩ := bind_returned h
@@ -286,7 +293,7 @@ theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledg
     obtain ⟨i16, hi16, h⟩ := bind_returned h
     obtain ⟨i17, hi17, h⟩ := bind_returned h
     obtain ⟨i18, hi18, h⟩ := bind_returned h
-    obtain ⟨z1, -, h⟩ := bind_returned h
+    obtain ⟨z1, hz1, h⟩ := bind_returned h
     obtain ⟨z2, -, h⟩ := bind_returned h
     rw [Closes.us_eq, Figures.ix0 _ rfl] at hi15
     rw [Closes.canada_eq, Figures.ix1 _ rfl] at hi17
@@ -296,7 +303,7 @@ theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledg
     simp only [Prod.mk.injEq] at e
     obtain ⟨-, rfl⟩ := e
     refine ⟨tax, _, htax, closedFrom_of hd hb hl hwv rfl gu gc g4 g5 el.1.symm el.2.symm (clip_val hi16)
-      (clip_val hi18), gw', rfl, rfl, rfl, rfl, rfl, rfl⟩
+      (clip_val hi18), gw', rfl, rfl, rfl, rfl, rfl, rfl, cleared z1 hz1⟩
   | some mk =>
     obtain ⟨m1, -, h⟩ := bind_returned h
     obtain ⟨m2, -, h⟩ := bind_returned h
@@ -327,7 +334,7 @@ theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledg
     obtain ⟨i29, hi29, h⟩ := bind_returned h
     obtain ⟨i30, hi30, h⟩ := bind_returned h
     obtain ⟨i31, hi31, h⟩ := bind_returned h
-    obtain ⟨z1, -, h⟩ := bind_returned h
+    obtain ⟨z1, hz1, h⟩ := bind_returned h
     obtain ⟨z2, -, h⟩ := bind_returned h
     rw [Closes.us_eq, Figures.ix0 _ rfl] at hi28
     rw [Closes.canada_eq, Figures.ix1 _ rfl] at hi30
@@ -337,6 +344,6 @@ theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledg
     simp only [Prod.mk.injEq] at e
     obtain ⟨-, rfl⟩ := e
     refine ⟨tax, _, htax, closedFrom_of hd hb hl hwv rfl gu gc g4 g5 el.1.symm el.2.symm (clip_val hi29)
-      (clip_val hi31), gw', rfl, rfl, rfl, rfl, rfl, rfl⟩
+      (clip_val hi31), gw', rfl, rfl, rfl, rfl, rfl, rfl, cleared z1 hz1⟩
 
 end Merrillfront.Simulator.Ledger.IndexedLaw

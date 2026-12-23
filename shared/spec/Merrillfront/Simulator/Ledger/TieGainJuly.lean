@@ -828,7 +828,33 @@ theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
     (hterm : Lots.SaleLift.LongAgrees TI terms) :
     (gCase hlong hterm).For (realLots TI terms) reading pool zeroAssessor gConv person
       zeroReadings StepExamples.plans identical zeroAssess gAction := by
-  refine ⟨⟨rfl, rfl, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  have hfx : gStart.lots.fx.val = 1_000_000 := by
+    obtain ⟨-, -, -, -, -, -, -, -, -, f, -⟩ := gain_receipt gDay
+    show (gainLots gDay).fx.val = _
+    rw [f]
+    rfl
+  refine ⟨⟨rfl, rfl, ?_, by rw [hfx]; decide, fun k t _ _ => ?_, ?_⟩,
+    fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  · intro p hp _ j y hy
+    have hz : (houseG 300_00 0).proceeds (gOut.quote gAction.date) gAction.charges gAction.sells []
+        gAction.sells = [49_00] := by
+      decide +kernel
+    change p ∈ gAction.sells.zip ((houseG 300_00 0).proceeds (gOut.quote gAction.date) gAction.charges
+      gAction.sells [] gAction.sells) at hp
+    rw [hz] at hp
+    simp only [gAction, List.zip_cons_cons, List.zip_nil_right, List.mem_singleton] at hp
+    subst hp
+    have conv : (convertV 49_00 1_000_000).isSome := by
+      unfold convertV ratioV rate top nearest
+      decide +kernel
+    rw [hfx]
+    refine rowsEx_of_rate reading gOut gAction.date _ (fun j hj => ?_) rfl rfl y (convert_isSome_of_le hy conv) j
+    cases j
+    · rfl
+    · exact absurd rfl hj
+  · show (Year.rowsOf (Array.repeat 2#usize (Array.repeat 2#usize (alloc.vec.Vec.new _))) k t).length + 1 ≤ _
+    rw [TieRows.rowsOf_new, List.length_nil]
+    scalar_tac
   · show TradeIn (realLots TI terms) Lots.inheritingBI zeroAssessor gConv gStart
       { gS1 hlong hterm with shell := () } 0#usize () () () person gMonth.taxYear zeroReadings
       StepExamples.plans identical zeroAssess gMonth (StepExamples.law gMonth.taxYear)

@@ -277,6 +277,7 @@ theorem gain_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
       (stateG cash roth level day) (houseG cash.val roth.val) :=
   opening_tied I reading pool zeroAssessor C person zeroReadings StepExamples.plans identical zeroAssess hj
     (stateG cash roth level day) (houseG cash.val roth.val) (lotsAt day) units [gainLot] title [] now
-    (gain_cash _ _ _ _ _) (gain_lots _ _ _ _) zeroPos (gain_tax _ _ now after year) n
+    (gain_cash _ _ _ _ _) (gain_lots _ _ _ _) zeroPos (gain_tax _ _ now after year)
+    (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t) n
 
 end Merrillfront.Simulator.Ledger.TieExamples

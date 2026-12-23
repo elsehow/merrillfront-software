@@ -28,8 +28,8 @@ accounts' opening blocks, which the household's books acquire after them (`shelt
 `TieAny.opening_tied` takes from here.
 
 Not read at the opening, as `CorrAll` does not read them: the loss carryforwards the shell writes into the
-tallies' banks, the gain tallies and sale rows (those of the months before the opening as stated), and
-the years the opening household holds as assessed.
+tallies' banks, the gain tallies and the years the opening household holds as assessed. The sale rows
+(those of the months before the opening as stated) `TieAny.opening_tied` takes as `TieRows.RowsCorr`.
 -/
 
 @[expose] public section
