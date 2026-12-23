@@ -175,6 +175,15 @@ theorem sharesUnder_passBlock (h : Holdings Person Account Security Wrapper) (ac
     by_cases is_died : member = died <;> simp_all
   omega
 
+/-- Holding a block from an earlier date leaves every member's shares under
+every key. -/
+theorem sharesUnder_holdFrom (h : Holdings Person Account Security Wrapper) (account : Account) (slot : ℕ)
+    (start : Date) (pools : Wrapper → Bool) (member : Person) (key : Key Account Security) :
+    (h.holdFrom account slot start).sharesUnder pools member key = h.sharesUnder pools member key := by
+  unfold sharesUnder
+  rw [(h.holdFrom_frame account slot start).2.1]
+  exact h.sum_holdFrom _ account slot start fun _ _ _ _ => rfl
+
 end Holdings
 
 /-- The household's holdings, and each country's record of each member,
@@ -679,6 +688,15 @@ def withRecord [DecidableEq Jurisdiction] (b : Books Jurisdiction Person Account
         · simp [at_member, b.agrees]
       · simp [at_j, b.agrees] }
 
+/-- The block in slot `slot` of `account` held from `start`, when that is
+before the date it was acquired (`Holdings.holdFrom`); nothing else
+changes. -/
+def holdFrom (b : Books Jurisdiction Person Account Security Wrapper) (account : Account) (slot : ℕ) (start : Date) :
+    Books Jurisdiction Person Account Security Wrapper :=
+  { b with
+    holdings := b.holdings.holdFrom account slot start
+    agrees := fun j member key => by rw [b.agrees, Holdings.sharesUnder_holdFrom] }
+
 /-- Each account held as `holding` says; nothing else changes. -/
 def retitle (b : Books Jurisdiction Person Account Security Wrapper) (holding : Account → Holding Person) :
     Books Jurisdiction Person Account Security Wrapper :=
@@ -751,6 +769,11 @@ inductive Op (Jurisdiction Person Account Security : Type) where
   /-- Each account comes to be held as `holding` says: at a death, its
   holding passes. Cash, blocks and records stay as they are. -/
   | retitle (holding : Account → Holding Person)
+  /-- The block in slot `slot` of `account` held from `start`, when that is
+  earlier than its acquisition: at a death that gives it its value whole,
+  the US holds it as from the death (§1223(9)). Cash, shares and records
+  stay as they are. -/
+  | hold (account : Account) (slot : ℕ) (start : Date)
 
 namespace Op
 
@@ -792,6 +815,7 @@ def step (b : Books Jurisdiction Person Account Security Wrapper) :
   | .deemSale j member key shares value => (b.rebase j member key shares value).map fun (after, cost) =>
       (after, only j member { gain := (value : ℤ) - cost })
   | .retitle holding => some (b.retitle holding, 0)
+  | .hold account slot start => some (b.holdFrom account slot start, 0)
 
 /-- Do a history of operations in order. Gives the books at the end and what
 the whole history did to each record: each operation's change, added up.
@@ -904,6 +928,10 @@ theorem wrapper_step (b after : Books Jurisdiction Person Account Security Wrapp
     simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
     obtain ⟨rfl, -⟩ := accepted
     rfl
+  | hold account slot start =>
+    simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
+    obtain ⟨rfl, -⟩ := accepted
+    exact (b.holdings.holdFrom_frame account slot start).2.1
 
 /-- Only a retitling changes how an account is held. -/
 theorem holding_step (b after : Books Jurisdiction Person Account Security Wrapper)
@@ -985,6 +1013,10 @@ theorem holding_step (b after : Books Jurisdiction Person Account Security Wrapp
       obtain ⟨rfl, -⟩ := rebased
       rfl
   | retitle holding => exact absurd rfl (other holding)
+  | hold account slot start =>
+    simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
+    obtain ⟨rfl, -⟩ := accepted
+    exact (b.holdings.holdFrom_frame account slot start).2.2
 
 /-- Nor does any history. -/
 theorem wrapper_run (b after : Books Jurisdiction Person Account Security Wrapper)
@@ -1096,6 +1128,10 @@ theorem sharesOf_step (b after : Books Jurisdiction Person Account Security Wrap
     simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
     obtain ⟨rfl, -⟩ := accepted
     exact le_refl _
+  | hold account slot start =>
+    simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
+    obtain ⟨rfl, -⟩ := accepted
+    exact le_of_eq (b.holdings.sum_holdFrom _ account slot start fun _ _ _ _ => rfl)
 
 /-- Nor does a history that acquires none of them. -/
 theorem sharesOf_run (b after : Books Jurisdiction Person Account Security Wrapper)
@@ -1337,6 +1373,10 @@ theorem step_record (b after : Books Jurisdiction Person Account Security Wrappe
     simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
     obtain ⟨rfl, rfl⟩ := accepted
     simp [retitle, Change.net]
+  | hold account slot start =>
+    simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
+    obtain ⟨rfl, rfl⟩ := accepted
+    simp [holdFrom, Change.net]
 
 /-- **Each record balances over a whole history.** -/
 theorem run_record (b after : Books Jurisdiction Person Account Security Wrapper)
@@ -1728,6 +1768,11 @@ theorem step_flows (b after : Books Jurisdiction Person Account Security Wrapper
     simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
     obtain ⟨rfl, rfl⟩ := accepted
     simp [retitle, Holdings.totalCash, Op.deposited, Op.withdrawn, Op.received]
+  | hold account slot start =>
+    simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
+    obtain ⟨rfl, rfl⟩ := accepted
+    simp [holdFrom, Holdings.totalCash, (b.holdings.holdFrom_frame account slot start).1, Op.deposited, Op.withdrawn,
+      Op.received]
 
 /-- What an operation reports a country stepped up and realized, less what it
 denied, over every member. -/

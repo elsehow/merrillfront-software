@@ -398,7 +398,8 @@ theorem death_lot_rec (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.len
         obtain ⟨o, ho, x, rfl, -⟩ := e
         exact empty x ho),
       lot_none h'.books R.us _ R.taxable _ (fun blk e => by
-        rw [db.2.2] at e
+        obtain ⟨dated, ed⟩ := db.2.2 R.taxable (slotOf s i a n)
+        rw [ed] at e
         simp only [Option.map_eq_some_iff] at e
         obtain ⟨o, ho, x, rfl, -⟩ := e
         exact blkRel_none rel empty x ho)]
@@ -490,8 +491,16 @@ theorem agree_after_death (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards
   have lenS : ∀ s i a, i < (lots.sleeves s).shards.length →
       ((bs' s i).holdings.lots a).length = ((bs s i).holdings.lots a).length :=
     fun s i a hi => length_of_getElem?_map _ ((passed s).lots i hi a)
-  have lenH : (h'.books.holdings.lots R.taxable).length = (h.books.holdings.lots R.taxable).length :=
-    length_of_getElem?_map _ (dl R.taxable)
+  have lenH : (h'.books.holdings.lots R.taxable).length = (h.books.holdings.lots R.taxable).length := by
+    have key : ∀ n, n < (h'.books.holdings.lots R.taxable).length ↔ n < (h.books.holdings.lots R.taxable).length :=
+      fun n => by
+        obtain ⟨dated, ed⟩ := dl R.taxable n
+        rw [← not_le, ← not_le, ← List.getElem?_eq_none_iff, ← List.getElem?_eq_none_iff, ed]
+        cases (h.books.holdings.lots R.taxable)[n]? <;> simp
+    by_contra ne
+    rcases Nat.lt_or_gt_of_ne ne with lt | lt
+    · exact Nat.lt_irrefl _ ((key _).mpr lt)
+    · exact Nat.lt_irrefl _ ((key _).mp lt)
   refine ⟨?_, ?_, ag2.slot_inj, ag2.shape, ag2.sec8, ag2.owned, ?_, ?_, ?_⟩
   · rw [dp, dw]
     exact ag.us_lot
@@ -503,7 +512,8 @@ theorem agree_after_death (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards
   · intro s i a n hi hn
     have hn' : n < ((bs s i).holdings.lots a).length := by rw [← lenS s i a hi]; exact hn
     have rel := ag.blocks s i a n hi hn'
-    rw [(passed s).lots i hi a n, dl]
+    obtain ⟨dated, ed⟩ := dl R.taxable (slotOf s i a n)
+    rw [(passed s).lots i hi a n, ed]
     by_cases ex : ∃ blk, ((bs s i).holdings.lots a)[n]? = some (some blk)
     · obtain ⟨blk, hx⟩ := ex
       rw [hx] at rel ⊢
@@ -514,7 +524,8 @@ theorem agree_after_death (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards
         (so' := h.successorsAt (h.death (R.person m)) R.taxable)
         (by rw [inp.sole, ← other_val m, R.who_eq (1 - m).isLt])
       rw [R.who_eq m.isLt] at pm
-      exact ⟨y.pass (R.person m) (h.successorsAt (h.death (R.person m)) R.taxable), rfl, hsec, pm⟩
+      exact ⟨{ y.pass (R.person m) (h.successorsAt (h.death (R.person m)) R.taxable) with
+        acquired := dated y.acquired }, rfl, hsec, pm⟩
     · have empty : ∀ blk, ((bs s i).holdings.lots a)[n]? ≠ some (some blk) := fun blk e => ex ⟨blk, e⟩
       refine blkRel_of_none (fun blk e => ?_) (fun y' e => ?_)
       · simp only [Option.map_eq_some_iff] at e
@@ -567,7 +578,7 @@ theorem death_holding (inp : DeathInput R slotOf lots bs h law price exchange m 
     die_runs h law price exchange date (R.person m) hdie
   have hh : h'.books.holdings.holding R.taxable =
       (h.death (R.person m)).passHolding (h.books.holdings.holding R.taxable) := by
-    rw [after]; rfl
+    rw [after.holding]
   have hs : (h.successorsAt (h.death (R.person m)) R.taxable).members = [R.person (1 - m)] := by
     simp [Ownership.members, inp.sole]
   have sub : ∀ x ∈ (h.books.holdings.holding R.taxable).ownership.members,

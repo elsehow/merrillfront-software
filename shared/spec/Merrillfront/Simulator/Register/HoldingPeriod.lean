@@ -87,7 +87,7 @@ theorem makeWithHolding_realized [DecidableEq Jurisdiction] (b after : Books Jur
   simp only [makeWithHolding, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at made
   obtain ⟨_, ran, _, attached, rfl, rfl⟩ := made
   have projected := attachHolding_realized _ _ _ _ _ attached
-  obtain ⟨changes, booked, recorded⟩ := make_recorded _ _ _ _ _ _ _ _ ran
+  obtain ⟨changes, booked, recorded, -⟩ := make_recorded _ _ _ _ _ _ _ _ ran
   obtain ⟨added, saved, total⟩ := recorded us member
   rw [saved, List.drop_left] at projected
   exact ⟨ran, changes, booked, projected.symm ▸ saved, by

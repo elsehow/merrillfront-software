@@ -216,6 +216,18 @@ def passBlock [DecidableEq Person] (h : Holdings Person Account Security Wrapper
     { h with lots := Function.update h.lots account ((h.lots account).set slot (some (held.pass died successors))) }
   | _ => h
 
+/-- The block in slot `slot` of an account held from `start`, when that is
+before the date it was acquired; nothing else about it changes. A slot that
+holds no block, or a block acquired no later, is left as it is. -/
+def holdFrom (h : Holdings Person Account Security Wrapper) (account : Account) (slot : ℕ) (start : Date) :
+    Holdings Person Account Security Wrapper :=
+  match (h.lots account)[slot]? with
+  | some (some held) =>
+    if start.days < held.acquired.days then
+      { h with lots := Function.update h.lots account ((h.lots account).set slot (some { held with acquired := start })) }
+    else h
+  | _ => h
+
 /-! ## Each operation is accepted exactly when it should be -/
 
 theorem withdraw_isSome (h : Holdings Person Account Security Wrapper) (account) (amount : ℕ) :
@@ -393,6 +405,45 @@ theorem cash_passBlock [DecidableEq Person] (h : Holdings Person Account Securit
   unfold passBlock
   split <;> rfl
 
+/-- Holding a block from an earlier date moves no cash and changes no wrapper
+or holding. -/
+theorem holdFrom_frame (h : Holdings Person Account Security Wrapper) (account) (slot : ℕ) (start : Date) :
+    (h.holdFrom account slot start).cash = h.cash ∧ (h.holdFrom account slot start).wrapper = h.wrapper ∧
+      (h.holdFrom account slot start).holding = h.holding := by
+  unfold holdFrom
+  split
+  · split <;> exact ⟨rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl⟩
+
+/-- Holding a block from an earlier date changes at most the date of the block in each slot. -/
+theorem holdFrom_lots (h : Holdings Person Account Security Wrapper) (account) (slot : ℕ) (start : Date)
+    (acc : Account) (s : ℕ) : ∃ dated : Date → Date, ((h.holdFrom account slot start).lots acc)[s]? =
+      ((h.lots acc)[s]?).map (Option.map fun blk => { blk with acquired := dated blk.acquired }) := by
+  unfold holdFrom
+  split
+  · rename_i held found
+    split
+    · rename_i lt
+      by_cases at_ : acc = account ∧ s = slot
+      · obtain ⟨rfl, rfl⟩ := at_
+        refine ⟨fun _ => start, ?_⟩
+        rw [found]
+        simp only [Function.update_self, Option.map_some, Option.map_some]
+        rw [List.getElem?_set_self (List.getElem?_eq_some_iff.mp found).1]
+      · refine ⟨id, ?_⟩
+        have same : ((Function.update h.lots account ((h.lots account).set slot
+            (some { held with acquired := start }))) acc)[s]? = (h.lots acc)[s]? := by
+          by_cases e : acc = account
+          · subst e
+            have : s ≠ slot := fun e' => at_ ⟨rfl, e'⟩
+            simp only [Function.update_self]
+            exact List.getElem?_set_ne (Ne.symm this)
+          · simp [Function.update_of_ne e]
+        simp only [same, id]
+        rcases (h.lots acc)[s]? with _ | _ | _ <;> rfl
+    · exact ⟨id, by rcases (h.lots acc)[s]? with _ | _ | _ <;> rfl⟩
+  · exact ⟨id, by rcases (h.lots acc)[s]? with _ | _ | _ <;> rfl⟩
+
 variable [Fintype Account]
 
 /-- `f account slot block` of every block the household holds, added up. -/
@@ -473,6 +524,22 @@ theorem sum_passBlock [DecidableEq Person] (h : Holdings Person Account Security
       = h.sum f + f account slot (held.pass died successors) := by
   have := h.sum_set f account slot (some held) (some (held.pass died successors)) found
   simpa [passBlock, found] using this
+
+/-- Holding a block from an earlier date changes no sum that does not read
+the date. -/
+theorem sum_holdFrom (h : Holdings Person Account Security Wrapper) (f : Account → ℕ → Block Person Security → ℕ)
+    (account : Account) (slot : ℕ) (start : Date)
+    (undated : ∀ a s (b : Block Person Security) d, f a s { b with acquired := d } = f a s b) :
+    (h.holdFrom account slot start).sum f = h.sum f := by
+  unfold holdFrom
+  split
+  · rename_i held found
+    split
+    · have := h.sum_set f account slot (some held) (some { held with acquired := start }) found
+      simp only [Option.elim_some, undated] at this
+      omega
+    · rfl
+  · rfl
 
 /-! ## Totals -/
 

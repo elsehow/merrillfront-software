@@ -54,7 +54,8 @@ def live (h : Household Jurisdiction Person Account Security Wrapper Status Item
 /-- **What a life event does, for every treatment.** At a death, every
 country applies its own rule to the shares it counts as the dead person's,
 reading the facts at its legal moment of the death (`rules`, `factsAt`), and
-the shares pass, each country steps up, and the holdings pass (`die_ops`); any other event runs
+the shares pass, each country steps up, the blocks stepped up whole are held from the inherited start,
+and the holdings pass (`die_ops`); any other event runs
 nothing on the books. The register records exactly the gains the history
 reports. Nothing else changes: the facts are as the event leaves them, and
 the heirs, every wrapper, and the losses and acquisitions to be matched are as
@@ -67,7 +68,7 @@ theorem live_spec (h : Household Jurisdiction Person Account Security Wrapper St
           (h.rules law (h.death e.person) (quote e.date) (exchange e.date) a).map (·.1)) ++
           (h.lastPasses law (h.death e.person)).map (·.1)) ++
           (h.steps law (h.death e.person) (quote e.date) (exchange e.date) c).map (·.1)) ++
-        [h.retitling (h.death e.person)]) ∧ (e.kind ≠ .died → lived.2 = []) ∧
+        (h.holds law (h.death e.person) e.date ++ [h.retitling (h.death e.person)])) ∧ (e.kind ≠ .died → lived.2 = []) ∧
       Books.Recorded h.books lived.1.books h.register lived.1.register lived.2 ∧
       lived.1.facts = e.apply h.facts ∧ lived.1.heirs = h.heirs ∧ lived.1.plan = h.plan ∧
       lived.1.books.holdings.wrapper = h.books.holdings.wrapper ∧

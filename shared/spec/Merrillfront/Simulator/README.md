@@ -28,6 +28,7 @@ summaries are outside the spec.
 | `Step/Rebalance.lean` | Sell permitted lots, move cash, pay the basket fee and buy permitted securities. A refusal discards the whole basket. |
 | `Step/Spec.lean`, `Step/Examples.lean` | The step: what comes from outside in a month, what a household chooses, what the step reports, and a month of the household, each country's tax paid by instalments and a balance on its law's days; its books balancing, month by month and over a run. |
 | `Tax/Spec.lean`, `Tax/Examples.lean` | The tax engine the step pays by, for a household the US and Canada both tax: the year's returns read from what the household keeps (`Household.assess`), and from the year's reports alone. A worked year, every figure checked by hand. |
+| `Tax/SaleExamples.lean` | Each sale paired, read from what the household keeps: a short-term gain taxed as one, and a gain and a loss on two sales each sourced on its own, against the record read alone. |
 | `Tax/Wages.lean` | Each person’s gross wages in a year from dated payments. A branch keeps earlier earnings and adds only its own subsequent pay. |
 
 ## The production monthly driver
@@ -341,8 +342,16 @@ A death is one history on the books (`Household.die`), in three parts:
    "Dispositions of identical properties do not affect the ACB"). The order is
    consistent where each block is deemed sold by every country that reaches it
    or by none (`SoleDeemer`).
-3. **The holdings pass.** Every account comes to be held as its holding
-   passes (`Books.Op.retitle`).
+3. **The blocks stepped up whole are held from the death, and the holdings
+   pass.** A block some country steps up whole (`TaxTreatment.stepsWhole`:
+   every share counted as the dead person's) is held from the inherited
+   start, the day before the death's date a year earlier, if that is before
+   its date (`Household.holds`, `Books.Op.hold`; IRC §1223(9)), so a sale of
+   it from the death on is long-term; a block stepped up in part, as the
+   joint block a spouse survives, keeps its date for all its shares, as the
+   ledger does, which `../Law/README.md` lists among what is left out. Then
+   every account comes to be held as its holding passes
+   (`Books.Op.retitle`).
 
 | Claim | Where |
 | --- | --- |
@@ -510,8 +519,12 @@ sale (IRC §1091) or a superficial loss (ITA s. 54), taxpayer by taxpayer.
 Each country's register (`Books.Register`, `../Household/Register.lean`)
 lists each taxpayer's part of every acquisition, in the order made, with how
 many of its shares have replaced a loss; each taxpayer's sale at a loss, with
-how many of its shares are matched; and each member's gains realized, where
-and when. A dated history of trades (`Books.Trade`), in date order, drives it.
+how many of its shares are matched; each member's gains realized, where
+and when; and each member's part of every sale, with the gain each country
+realized on it and whether its shares were held long-term by the US holding
+period from the block's date (`Books.Sold`, `Books.heldLong`,
+`Law.US.classifyHoldingPeriod`), from which a year's returns take the US's
+short-term net and pair each sale (`Household.returns`). A dated history of trades (`Books.Trade`), in date order, drives it.
 Before each trade every country settles on its date (`settleAll`): each loss
 is matched to what may replace it (`matchAll`, `../Law/README.md`), and each
 match runs on the books, a deferral into the acquirer's cost or a denial,
@@ -877,18 +890,19 @@ withheld from them toward Canada; a $10,000 withdrawal she orders from her
 RRSP, of which she has the issuer withhold $2,000 toward Canada, reported
 whole and deposited $8,000 in checking, which pays November's $10,000 of
 essentials; a US company's qualified dividend of $500 to her and $1,500 to
-Ben, and gains of $500 and $1,500. The joint US return's
-regular tax is $7,640.00; Canada credits $36.73 of the US tax on Ada's
+Ben, and short-term gains of $500 and $1,500, the shares bought in November.
+The joint US return's regular tax is $7,880.00, the gains taxed at ordinary
+rates; Canada credits $37.88 of the US tax on Ada's
 dividend, under the treaty's 15%, and Ben has no Canadian tax to credit; the
-US credits $7,393.45 of Ada's Canadian tax, its limits taking $6,611.53 of
-the $17,033.99 on her wages, $734.61 of the passive tax and all $47.31 on her
+US credits $7,624.23 of Ada's Canadian tax, its limits taking $6,819.23 of
+the $17,033.99 on her wages, $757.69 of the passive tax and all $47.31 on her
 re-sourced gain, and the treaty's own credit is nil, the US tax on the
-dividends being under the non-citizen tax. Ada owes Canada $24,801.40 with
-her contributions, Ben nothing, and the US $246.55, assessed on February 1,
+dividends being under the non-citizen tax. Ada owes Canada $24,800.25 with
+her contributions, Ben nothing, and the US $255.77, assessed on February 1,
 2027, after January's settling has decided every 2026 loss. Ada carries
-$10,422.46 of general and $1,215.95 of passive tax into 2027, and Ben's room
-absorbs her $10.58 over her part of the re-sourced gains' limit, leaving him
-$99.61. The 2026 tax was paid on account by the withholding and by
+$10,214.76 of general and $1,191.72 of passive tax into 2027, and Ben's room
+absorbs her $9.43 over her part of the re-sourced gains' limit, leaving him
+$104.22. The 2026 tax was paid on account by the withholding and by
 instalments, each a quarter of the base from 2025 the opening gives: the
 US's 2025 tax, $200, and Ada's net tax owing to Canada, $8,000 of its $26,000
 once what was withheld in 2025 is taken off, each no more than the
@@ -896,14 +910,14 @@ household's estimate of the year's tax so far. Three of each were paid before
 November; Canada's fourth, on December 15, is nothing, the tax on the year's
 records through November, less the $19,000 withheld in November, being under
 the $6,000 already paid; the US's, $50, on January 15. So on April 15, 2027
-the US's balance is $46.55, and on April 30 Canada refunds $198.60, its
-$24,801.40 less the $6,000 of instalments and the $19,000 withheld. The 2027
-bases are the US's 2026 tax, $246.55, and Ada's 2026 net tax owing, her
-federal and BC tax less the $19,000, $31.88: under $3,000, but her 2025
+the US's balance is $55.77, and on April 30 Canada refunds $199.75, its
+$24,800.25 less the $6,000 of instalments and the $19,000 withheld. The 2027
+bases are the US's 2026 tax, $255.77, and Ada's 2026 net tax owing, her
+federal and BC tax less the $19,000, $30.73: under $3,000, but her 2025
 net tax owing was over it, so Canada still asks for instalments. The first
-2027 instalments, a quarter of each base, $7.97 to Canada on March 15 and
-$61.63 to the US on April 15, are nothing, 2027 having no tax so far, and
-checking ends April with $69,102.05. A withdrawal of $40,000 from the RRSP, which holds $30,000, is
+2027 instalments, a quarter of each base, $7.68 to Canada on March 15 and
+$63.94 to the US on April 15, are nothing, 2027 having no tax so far, and
+checking ends April with $69,093.98. A withdrawal of $40,000 from the RRSP, which holds $30,000, is
 not made, and nothing is withheld from it. A funding order that names the
 RRSP first skips it, so checking pays November's essentials and the RRSP
 gives only the withdrawal ordered; a withdrawal from checking, not a plan,

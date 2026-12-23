@@ -15,7 +15,10 @@ replace it and for taxing what is realized:
 * every taxpayer's sale at a loss still to be matched, in the order made
   (`Loss`, `Law/WashSale.lean`); and
 * each member's gains realized, where and when (`Realized`,
-  `Law/Taxed.lean`).
+  `Law/Taxed.lean`); and
+* each member's part of every sale, with the gain each country realized on
+  it and whether it was held long-term (`Sold`), so that a year's returns
+  source each sale on its own and tax the short-term gains as such.
 
 A loss and an acquisition are each one taxpayer's. The matching rules
 (`matchAll`) read them through the account they name: for this register, a
@@ -47,18 +50,28 @@ structure Acquisition (Person Account Security : Type) where
   used : ℕ
   used_le : used ≤ shares
 
+/-- One member's part of one sale: its date and account, whether the shares
+were held long-term by the US holding period (§1222), and the gain each
+country realized on them. -/
+structure Sold (Jurisdiction Account : Type) where
+  date : Date
+  account : Account
+  long : Bool
+  gain : Jurisdiction → ℤ
+
 /-- What each country keeps beside its records: each taxpayer's acquisitions
-and losses still to be matched, each in the order made, and each member's
-gains realized. -/
+and losses still to be matched, each in the order made, each member's gains
+realized, and each member's sales in the order made. -/
 structure Register (Jurisdiction Person Account Security Wrapper : Type) where
   acquisitions : Jurisdiction → List (Acquisition Person Account Security)
   losses : Jurisdiction → List (Loss (Holder Person Account Security) Security Wrapper)
   realized : Jurisdiction → Person → List (Realized Account)
+  sold : Person → List (Sold Jurisdiction Account)
 
 /-- A register that holds nothing. -/
 def Register.empty {Jurisdiction Person Account Security Wrapper : Type} :
     Register Jurisdiction Person Account Security Wrapper :=
-  ⟨fun _ => [], fun _ => [], fun _ _ => []⟩
+  ⟨fun _ => [], fun _ => [], fun _ _ => [], fun _ => []⟩
 
 end Merrillfront.Books
 

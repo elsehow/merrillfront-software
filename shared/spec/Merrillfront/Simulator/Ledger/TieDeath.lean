@@ -68,6 +68,25 @@ theorem hshares_passBlock (h : Holdings Pn Ac Sc Wr) (account : Ac) (slot : ℕ)
         exact bshares_set sec _ slot held _ found rfl (held.shares_pass died successors)
       · rfl
 
+omit [Fintype Ac] [DecidableEq Pn] in
+theorem hshares_holdFrom (h : Holdings Pn Ac Sc Wr) (account : Ac) (slot : ℕ) (start : Date) (a : Ac) (sec : Sc) :
+    hshares (h.holdFrom account slot start) a sec = hshares h a sec := by
+  unfold Holdings.holdFrom
+  cases found : (h.lots account)[slot]? with
+  | none => rfl
+  | some x =>
+    cases x with
+    | none => rfl
+    | some held =>
+      simp only
+      split
+      · simp only [hshares, Function.update_apply]
+        split
+        · subst_vars
+          exact bshares_set sec _ slot held _ found rfl rfl
+        · rfl
+      · rfl
+
 /-- The operations of a death: costs set, shares passed, accounts retitled. -/
 def Benign : Books.Op Jc Pn Ac Sc → Prop
   | .deny .. => True
@@ -76,6 +95,7 @@ def Benign : Books.Op Jc Pn Ac Sc → Prop
   | .deemSale .. => True
   | .pass .. => True
   | .retitle .. => True
+  | .hold .. => True
   | _ => False
 
 omit [DecidableEq Jc] in
@@ -143,6 +163,10 @@ theorem step_benign (b : Books Jc Pn Ac Sc Wr) (op : Books.Op Jc Pn Ac Sc) (hop 
     simp only [Books.step, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, -⟩ := h
     exact ⟨rfl, fun _ _ => rfl⟩
+  | hold account slot start =>
+    simp only [Books.step, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, -⟩ := h
+    exact ⟨(b.holdings.holdFrom_frame account slot start).1, fun a sec => hshares_holdFrom _ _ _ _ _ _⟩
 
 /-- A history of such operations leaves every account's cash and every account's shares of every
 security as they were. -/
@@ -198,7 +222,7 @@ theorem die_keeps (h : Household Jc Pn Ac Sc Wr Status Item Carry)
       intro op mem
       rw [ops_eq] at mem
       simp only [List.mem_append, List.mem_map, List.mem_singleton] at mem
-      rcases mem with ((((⟨x, hx, rfl⟩ | ⟨x, hx, rfl⟩) | ⟨x, hx, rfl⟩) | ⟨x, hx, rfl⟩)) | rfl
+      rcases mem with ((((⟨x, hx, rfl⟩ | ⟨x, hx, rfl⟩) | ⟨x, hx, rfl⟩) | ⟨x, hx, rfl⟩)) | held | rfl
       · simp only [Household.firstPasses, Household.passesWhere, List.mem_flatMap, List.mem_map] at hx
         obtain ⟨_, -, _, -, rfl⟩ := hx
         trivial
@@ -209,6 +233,8 @@ theorem die_keeps (h : Household Jc Pn Ac Sc Wr Status Item Carry)
         trivial
       · have := h.steps_setsCost law (h.death died) price exchange c x.1 (List.mem_map_of_mem hx)
         revert this; cases x.1 <;> simp [Benign, Books.Op.SetsCost]
+      · obtain ⟨_, _, _, rfl⟩ := h.holds_hold law (h.death died) date _ held
+        trivial
       · trivial
     obtain ⟨c, s⟩ := run_benign ops each h.books hrun
     first | exact c | exact s

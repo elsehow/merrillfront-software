@@ -425,7 +425,8 @@ def Action.contributionsIn {Jurisdiction Account Security Election : Type} (a : 
 /-- What the step reports of a month, all a consumer needs without working out
 tax or cash again: for each country and member, what the month did to their
 record (the gain realized, the cost stepped up, the loss denied, and the cost
-in and out) and each gain realized, where and when; essentials and flexible
+in and out) and each gain realized, where and when; each member's part of each
+sale; essentials and flexible
 spending, each paid and left unpaid; what of the action was refused
 (`Refused`); each payment to or from each person (`Payment`): income from outside, what each
 account earned on their shares, and each withdrawal, with its date, account
@@ -458,6 +459,9 @@ structure Reported (Jurisdiction Person Account Item : Type) where
   while a country's currency is the household's. A sale's is each member's
   (`Books.translated` of the changes). -/
   translated : Jurisdiction → ℤ
+  /-- Each member's part of each of the month's sales, in the order made, with
+  the gain each country realized on it and its US term (`Books.Sold`). -/
+  sold : Person → List (Books.Sold Jurisdiction Account)
 
 namespace Reported
 

@@ -6,11 +6,12 @@ public import Merrillfront.Simulator.Ledger.TieDeathRun
 # The specification's death in closed form
 
 `Household.die` runs a history on the household's books: the blocks no country deems sold pass, each
-country's deemed sales, the other blocks pass, each country's step-ups, and the holdings pass. Here that
-history is run (`die_runs`), and what it leaves is said without it:
+country's deemed sales, the other blocks pass, each country's step-ups, the blocks stepped up whole are
+held from the death, and the holdings pass. Here that history is run (`die_runs`), and what it leaves is
+said without it:
 
 * every block is the block it was with the dead owner's shares passed to whoever takes their share of
-  its account, and no pooling and no wrapper changes (`die_blocks`);
+  its account, perhaps held from an earlier date, and no pooling and no wrapper changes (`die_blocks`);
 * the dead owner's records hold nothing (`die_gone`).
 -/
 
@@ -316,8 +317,20 @@ theorem passes_lots (h : Household Jc Pn Ac Sc Wr Status Item Carry) (d : Death 
   rw [l a s]
   simp only [mem_slotsWhere]
 
+/-- **The household's books after a death, against the books its step-ups leave** (`e`): the same
+records, pooling and wrappers, every account held as its holding passes, and each slot's block the same
+but perhaps for its date (the blocks stepped up whole are held from the death, `Household.holds`). -/
+structure DiedBooks (h : Household Jc Pn Ac Sc Wr Status Item Carry) (died : Pn) (e after : Books Jc Pn Ac Sc Wr) :
+    Prop where
+  records : after.records = e.records
+  pools : after.pools = e.pools
+  wrapper : after.holdings.wrapper = e.holdings.wrapper
+  holding : after.holdings.holding = fun account => (h.death died).passHolding (h.books.holdings.holding account)
+  lots : ∀ (acc : Ac) (s : ℕ), ∃ dated : Date → Date, (after.holdings.lots acc)[s]? =
+    ((e.holdings.lots acc)[s]?).map (Option.map fun (blk : Block Pn Sc) => { blk with acquired := dated blk.acquired })
+
 /-- **A death's history, run**: the books after each of its four parts, and the household's books after
-it, the last of them retitled. -/
+it, its blocks held from the death and retitled. -/
 theorem die_runs (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc Pn Wr Status Rates year)
     (price : Sc → ℕ) (exchange : Jc → ℕ → ℕ) (date : Date) (died : Pn)
     {h' : Household Jc Pn Ac Sc Wr Status Item Carry} {ops : List (Books.Op Jc Pn Ac Sc)}
@@ -327,7 +340,7 @@ theorem die_runs (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc
       a.run ((h.rules law (h.death died) price exchange a).map (·.1)) = some (b, ch2) ∧
       b.run ((h.lastPasses law (h.death died)).map (·.1)) = some (c, ch3) ∧
       c.run ((h.steps law (h.death died) price exchange c).map (·.1)) = some (e, ch4) ∧
-      h'.books = e.retitle fun account => (h.death died).passHolding (h.books.holdings.holding account) := by
+      DiedBooks h died e h'.books := by
   simp only [Household.die, Household.dieWith, Option.bind_eq_some_iff, Option.map_eq_some_iff,
     Prod.mk.injEq] at hd
   obtain ⟨⟨a, r₁⟩, k1, ⟨b, r₂⟩, k2, ⟨c, r₃⟩, k3, ⟨e, r₄⟩, k4, ⟨x, y⟩, k5, rfl, -⟩ := hd
@@ -336,9 +349,12 @@ theorem die_runs (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc
   obtain ⟨ch3, ran3⟩ := run_of_book date _ _ _ _ _ k3
   obtain ⟨ch4, ran4⟩ := run_of_book date _ _ _ _ _ k4
   refine ⟨a, b, c, e, ch1, ch2, ch3, ch4, ran1, ran2, ran3, ran4, ?_⟩
+  obtain ⟨f, ranH, fh, -, fw, fp, fr, fl⟩ := Household.run_holds _ (h.holds_hold law (h.death died) date) e
+  rw [Books.run_append, ranH] at k5
   simp only [Books.run, Books.step, Household.retitling, Option.bind_some, Option.map_some,
     Option.some.injEq, Prod.mk.injEq] at k5
-  exact k5.1.symm
+  rw [← k5.1]
+  exact ⟨fr, fp, fw, rfl, fl⟩
 
 omit [DecidableEq Jc] in
 /-- A country's deemed sale in a death's history: of whose shares, under which key, how many and at
@@ -413,7 +429,7 @@ theorem die_trace (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws J
       a.run ((h.rules law (h.death died) price exchange a).map (·.1)) = some (b, ch2) ∧
       b.run ((h.lastPasses law (h.death died)).map (·.1)) = some (c, ch3) ∧
       c.run ((h.steps law (h.death died) price exchange c).map (·.1)) = some (e, ch4) ∧
-      h'.books = e.retitle (fun account => (h.death died).passHolding (h.books.holdings.holding account)) ∧
+      DiedBooks h died e h'.books ∧
       (a.pools = h.books.pools ∧ a.holdings.wrapper = h.books.holdings.wrapper ∧
         a.holdings.holding = h.books.holdings.holding ∧
         ∀ (acc : Ac) (s : ℕ), (a.holdings.lots acc)[s]? =
@@ -448,22 +464,24 @@ theorem die_trace (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws J
   · simp [lt]
 
 /-- **After a death every block is the block it was, passed**: the dead owner's shares of it to whoever
-takes their share of its account. No pooling and no wrapper changes. -/
+takes their share of its account, perhaps held from an earlier date. No pooling and no wrapper
+changes. -/
 theorem die_blocks (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc Pn Wr Status Rates year)
     (price : Sc → ℕ) (exchange : Jc → ℕ → ℕ) (date : Date) (died : Pn)
     {h' : Household Jc Pn Ac Sc Wr Status Item Carry} {ops : List (Books.Op Jc Pn Ac Sc)}
     (hd : h.die law price exchange date died = some (h', ops)) :
     h'.books.pools = h.books.pools ∧ h'.books.holdings.wrapper = h.books.holdings.wrapper ∧
-      ∀ (acc : Ac) (s : ℕ), (h'.books.holdings.lots acc)[s]? = ((h.books.holdings.lots acc)[s]?).map
-        (Option.map (Block.pass · died (h.successorsAt (h.death died) acc))) := by
+      ∀ (acc : Ac) (s : ℕ), ∃ dated : Date → Date, (h'.books.holdings.lots acc)[s]? =
+        ((h.books.holdings.lots acc)[s]?).map
+          (Option.map fun (blk : Block Pn Sc) => { blk.pass died (h.successorsAt (h.death died) acc) with
+            acquired := dated blk.acquired }) := by
   obtain ⟨a, b, c, e, ch1, ch2, ch3, ch4, -, -, -, -, after, -, -, ⟨pc, wc, -, lc⟩, ⟨he, pe⟩⟩ :=
     die_trace h law price exchange date died hd
-  rw [after]
-  refine ⟨pe.trans pc, ?_, fun acc s => ?_⟩
-  · simp only [Books.retitle]
-    rw [he, wc]
-  · simp only [Books.retitle]
-    rw [he, lc acc s]
+  refine ⟨after.pools.trans (pe.trans pc), by rw [after.wrapper, he, wc], fun acc s => ?_⟩
+  obtain ⟨dated, ed⟩ := after.lots acc s
+  refine ⟨dated, ?_⟩
+  rw [ed, he, lc acc s]
+  rcases (h.books.holdings.lots acc)[s]? with _ | _ | _ <;> rfl
 
 omit [DecidableEq Jc] [FinEnum Jc] [FinEnum Pn] [FinEnum Ac] in
 /-- Whoever takes the dead owner's share of an account is someone else. -/
@@ -475,17 +493,20 @@ omit [DecidableEq Jc] [FinEnum Jc] [FinEnum Pn] [FinEnum Ac] in
 /-- The dead owner holds nothing of a household's blocks once all have passed. -/
 theorem gone_of_passed (h : Household Jc Pn Ac Sc Wr Status Item Carry) (died : Pn)
     (c : Books Jc Pn Ac Sc Wr)
-    (lc : ∀ (acc : Ac) (s : ℕ), (c.holdings.lots acc)[s]? = ((h.books.holdings.lots acc)[s]?).map
-      (Option.map (Block.pass · died (h.successorsAt (h.death died) acc)))) (j : Jc) (k : Key Ac Sc) :
+    (lc : ∀ (acc : Ac) (s : ℕ), ∃ dated : Date → Date, (c.holdings.lots acc)[s]? =
+      ((h.books.holdings.lots acc)[s]?).map
+        (Option.map fun (blk : Block Pn Sc) => { blk.pass died (h.successorsAt (h.death died) acc) with
+          acquired := dated blk.acquired })) (j : Jc) (k : Key Ac Sc) :
     (c.records j died).get k = none := by
   apply slot_none_of_shares
   by_contra hn
   obtain ⟨acc, s, blk, found, -, pos⟩ := entry_block_gen c j died k (Nat.pos_of_ne_zero hn)
-  rw [lc acc s] at found
+  obtain ⟨dated, ed⟩ := lc acc s
+  rw [ed] at found
   simp only [Option.map_eq_some_iff] at found
   obtain ⟨o1, -, held0, -, rfl⟩ := found
-  rw [weight_passed held0 died _ (died_out h died acc)] at pos
-  omega
+  have w := weight_passed held0 died _ (died_out h died acc)
+  exact Nat.pos_iff_ne_zero.mp pos w
 
 /-- **After a death the dead owner's records hold nothing**, in any country, under any key. -/
 theorem die_gone (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc Pn Wr Status Rates year)
@@ -593,7 +614,8 @@ theorem die_lot (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc 
       obtain ⟨rfl, -⟩ := keyAt _ acc s _ e
       exact sole)
   -- after the passes: the dead owner's record is empty, and so is everyone's but the survivor's
-  have gone := gone_of_passed h died c lc j k
+  have gone := gone_of_passed h died c (fun acc s => ⟨id, by
+    rw [lc acc s]; rcases (h.books.holdings.lots acc)[s]? with _ | _ | _ <;> rfl⟩) j k
   have cS : sharesIn ((c.records j heir).get k) = pairShares h.books j died heir k := by
     have : pairShares c j died heir k = pairShares h.books j died heir k := by rw [s3, sb.1, s1]
     unfold pairShares at this
@@ -701,7 +723,7 @@ theorem die_lot (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc 
     split <;> omega
   -- the step-ups
   obtain ⟨-, -, hs4, hg4⟩ := run_rebases _ c e ch4 ran4 (steps_rebase h law (h.death died) price exchange c)
-  have fin : ∀ m, h'.books.records j m = e.records j m := fun m => by rw [after]; rfl
+  have fin : ∀ m, h'.books.records j m = e.records j m := fun m => by rw [after.records]
   have all4 : ∀ op ∈ (h.steps law (h.death died) price exchange c).map (·.1), rebaseAt j heir k op = none ∨
       rebaseAt j heir k op = some ((c.records j heir).sharesAt k,
         (law j).stepCost h.books c j (h.factsAt died (law j).moment) died (h.successorsAt (h.death died)) price
@@ -916,8 +938,9 @@ theorem die_pool (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc
         simp [r, partOf_nothing])] at acqpos
       omega
     · rfl
-  have fin : ∀ m, h'.books.records j m = e.records j m := fun m => by rw [after]; rfl
-  have gone := gone_of_passed h died c lc j k
+  have fin : ∀ m, h'.books.records j m = e.records j m := fun m => by rw [after.records]
+  have gone := gone_of_passed h died c (fun acc s => ⟨id, by
+    rw [lc acc s]; rcases (h.books.holdings.lots acc)[s]? with _ | _ | _ <;> rfl⟩) j k
   have eS : sharesIn ((h'.books.records j heir).get k) = pairShares b j died heir k := by
     rw [fin, (hg4 j heir k).1 (none4 heir)]
     have := s3

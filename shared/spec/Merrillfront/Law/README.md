@@ -2240,6 +2240,23 @@ Run the schedule check from `shared/` with
 
 ## What is left out, on purpose
 
+* **The holding period of a dead spouse's share of a joint block**
+  (§1223(9)). The simulator holds a block it steps up whole from the
+  inherited start, as the ledger does, so a sale of it after the death is
+  long-term (`Household.holds`); a block a death steps up only in part, as
+  §2040(b) steps up one-half of spouses' joint block, keeps its own date for
+  all its shares. §1223(9) holds the dead spouse's share from the death, so
+  where the block is under a year old a sale of that share is short-term
+  here and long-term by the statute: the gain on it since the death is taxed
+  at ordinary rates, overstating the US tax, and a loss on it offsets
+  ordinary-rate gains first, understating it. Only a sale before the block's
+  first anniversary differs, and only by the share's change in value since
+  the death. In an invented case, a survivor paid $60,000 of wages for work
+  in Canada sells within the year a joint block whose dead spouse's half
+  gained $500 since the death: the US regular tax is $5,440.00 here and
+  $5,380.00 by the statute, $61.82 due against $58.51; beside a short-term
+  gain of $5,000 and a long-term gain of $10,000, $318.17 due against
+  $305.85, and, the half having lost $500, $307.81 against $319.81.
 * **The source and category of a stock loss abroad.** A US citizen's loss
   on a disposition is read as foreign passive income whenever a gain on it
   would have been taxable abroad at a high enough top rate

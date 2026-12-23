@@ -1537,6 +1537,7 @@ theorem Agree.step (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
   | sell _ _ _ _ _ => exact hk.elim
   | split _ _ _ => exact hk.elim
   | defer _ _ _ _ _ => exact hk.elim
+  | hold _ _ _ => exact hk.elim
   | deny _ _ _ => exact hk.elim
   | pass a slot d h v =>
     obtain ⟨heir, hd, hh, hne, rfl, rfl⟩ := hk
@@ -2220,6 +2221,7 @@ theorem saleReads : StepReads R slotOf cnt SaleKind saleCash (SaleQ R) (Z := Z) 
   | stepUp _ _ _ _ _ => exact hk.elim
   | deemSale _ _ _ _ _ => exact hk.elim
   | retitle _ => exact hk.elim
+  | hold _ _ _ => exact hk.elim
 
 theorem sumUpTo_left (k : ℕ → Fin 2 → ℕ → Change) (n : ℕ) (j : Fin 2) (d : ℕ) :
     (sumUpTo k n j d).left = ∑ i ∈ Finset.range n, (k i j d).left := by

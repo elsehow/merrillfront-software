@@ -256,7 +256,8 @@ def step (plans : Plans Jurisdiction Wrapper) (identical : Jurisdiction → Secu
           a.withdrawals.filter (!h.makes plans month a ·)⟩,
         paid, dues, given.2.2.2, taken.2.2.2.2, if traded.isSome then a.fee else 0,
         taken.2.2.2.1 ++ income.2.2.2 ++ received.2.2.2, first.2.2.1, first.2.2.2,
-        fun j => (history.map (Books.Op.received j)).sum⟩)
+        fun j => (history.map (Books.Op.received j)).sum,
+        fun member => (settled.1.register.sold member).drop (h.register.sold member).length⟩)
 
 /-! ## What the step does -/
 
@@ -491,16 +492,17 @@ theorem step_books :
         (after.2.paid.map Payment.paidIn).sum + after.2.refunded + after.2.contributed + after.2.withdrawn ∧
       (ops.map Books.Op.withdrawn).sum + (after.2.withheld.map (·.amount)).sum =
         after.2.essentials.paid + after.2.flexible.paid + after.2.fee + after.2.taxPaid + after.2.contributed + after.2.withdrawn ∧
-      ∀ j member, after.1.register.realized j member = h.register.realized j member ++ after.2.realized j member ∧
-        ((after.2.realized j member).map (·.gain)).sum = (after.2.changes j member).gain := by
-  obtain ⟨⟨⟨changes, ran, each⟩, inside, deposited, paid, -⟩, -, register, -, -, -, -, -, -, -, -, pays, refunded, taxPaid, withheld,
+      (∀ j member, after.1.register.realized j member = h.register.realized j member ++ after.2.realized j member ∧
+        ((after.2.realized j member).map (·.gain)).sum = (after.2.changes j member).gain) ∧
+      ∀ member, after.1.register.sold member = h.register.sold member ++ after.2.sold member := by
+  obtain ⟨⟨⟨changes, ran, each, sold⟩, inside, deposited, paid, -⟩, -, register, -, -, -, -, -, -, -, -, pays, refunded, taxPaid, withheld,
       essentials, fee, contributed, withdrawn, gross₁, gross, net, drawn⟩ :=
     step_taxed plans identical assess month law before h a o
   have changed : (step plans identical assess month law before h a o).2.changes = changes := by
     have : (step plans identical assess month law before h a o).2.changes = ((h.books.run _).map (·.2)).getD 0 := rfl
     rw [this, ran]
     rfl
-  refine ⟨_, by rw [changed]; exact ran, inside, fun j => rfl, ?_, ?_, fun j member => ?_⟩
+  refine ⟨_, by rw [changed]; exact ran, inside, fun j => rfl, ?_, ?_, fun j member => ?_, fun member => ?_⟩
   · rw [deposited]
     omega
   · rw [paid]
@@ -515,6 +517,15 @@ theorem step_books :
         h.register.realized j member ++ added := is
     rw [real, is', List.drop_left, changed]
     exact ⟨rfl, sum⟩
+  · obtain ⟨added, is⟩ := sold member
+    have real : (step plans identical assess month law before h a o).2.sold member =
+        ((step plans identical assess month law before h a o).1.register.sold member).drop
+          (h.register.sold member).length := by
+      rw [register]
+      rfl
+    have is' : (step plans identical assess month law before h a o).1.register.sold member =
+        h.register.sold member ++ added := is
+    rw [real, is', List.drop_left]
 
 /-- **The books balance**, month by month. Each country's cash plus every
 member's cost there moves by exactly what the step reports: what it stepped
@@ -1052,8 +1063,23 @@ theorem recorded (t : ℕ) (j : Jurisdiction) (member : Person) :
   | zero => simp [soFar]
   | succ t ih =>
     obtain ⟨state, next, report⟩ := path_step (step plans identical assess) Outside.enact law policy start opening scenario t
-    obtain ⟨_, -, -, -, -, -, each⟩ := step_books plans identical assess _ _ _ (path (step plans identical assess) Outside.enact law policy start opening scenario t).household _ _
+    obtain ⟨_, -, -, -, -, -, each, -⟩ := step_books plans identical assess _ _ _ (path (step plans identical assess) Outside.enact law policy start opening scenario t).household _ _
     rw [List.range_succ, List.flatMap_append, next, (each j member).1, ← report, state, ih]
+    simp
+
+/-- **Each member's sales are every month's reported sales.** For any policy
+and any scenario, each member's sales kept at the start of month `t` are the
+opening's, followed by each month's, as that month reported them. -/
+theorem soldSoFar (t : ℕ) (member : Person) :
+    (soFar (step plans identical assess) Outside.enact law policy start opening scenario t).household.register.sold member
+      = opening.register.sold member
+        ++ (List.range t).flatMap fun i => (path (step plans identical assess) Outside.enact law policy start opening scenario i).report.sold member := by
+  induction t with
+  | zero => simp [soFar]
+  | succ t ih =>
+    obtain ⟨state, next, report⟩ := path_step (step plans identical assess) Outside.enact law policy start opening scenario t
+    obtain ⟨_, -, -, -, -, -, -, each⟩ := step_books plans identical assess _ _ _ (path (step plans identical assess) Outside.enact law policy start opening scenario t).household _ _
+    rw [List.range_succ, List.flatMap_append, next, each member, ← report, state, ih]
     simp
 
 /-- **Every payment is every month's reported payments.** For any policy and

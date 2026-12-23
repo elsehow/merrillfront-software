@@ -140,6 +140,25 @@ theorem rebase_withCash (b : Books Jurisdiction Person Account Security Wrapper)
       cases same
       rfl
 
+omit [DecidableEq Person] [DecidableEq Security] [Fintype Account] [FinEnum Person] [FinEnum Account] in
+theorem holdFrom_cash (h : Holdings Person Account Security Wrapper) (c : Account → ℕ) (account : Account) (slot : ℕ)
+    (start : Date) :
+    ({ h with cash := c } : Holdings Person Account Security Wrapper).holdFrom account slot start =
+      { h.holdFrom account slot start with cash := c } := by
+  unfold Holdings.holdFrom
+  rcases (h.lots account)[slot]? with _ | _ | held
+  · simp
+  · simp
+  · by_cases lt : start.days < held.acquired.days <;> simp [lt]
+
+omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] in
+omit [FinEnum Person] [FinEnum Account] in
+theorem holdFrom_withCash (b : Books Jurisdiction Person Account Security Wrapper) (c : Account → ℕ) (account : Account)
+    (slot : ℕ) (start : Date) :
+    (b.withCash c).holdFrom account slot start = (b.holdFrom account slot start).withCash c := by
+  unfold Books.holdFrom withCash
+  simp only [holdFrom_cash]
+
 /-- An operation that moves no cash and reads none. -/
 def Op.cashFree : Op Jurisdiction Person Account Security → Prop
   | .deposit .. | .withdraw .. | .transfer .. | .acquire .. | .sell .. => False
@@ -168,6 +187,8 @@ theorem step_withCash (b : Books Jurisdiction Person Account Security Wrapper) (
   | deemSale j member key shares value =>
     simp only [Books.step, rebase_withCash, Option.map_map]; rfl
   | retitle holding => rfl
+  | hold account slot start =>
+    simp only [Books.step, holdFrom_withCash, Option.map_some]
 
 omit [FinEnum Jurisdiction] in
 omit [FinEnum Person] [FinEnum Account] in
@@ -340,6 +361,8 @@ theorem die_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (pr
     unfold lastPasses passesWhere deemedBlock successorsAt factsAt; rw [hb, hf]; rfl
   have hret : h'.retitling d = h.retitling d := by
     unfold retitling; rw [hb]; rfl
+  have hholds : h'.holds law d date = h.holds law d date := by
+    unfold holds factsAt successorsAt; rw [hb, hf]; rfl
   have freePass : ∀ (keep : Account → ℕ → Bool), ∀ p ∈ h.passesWhere d keep, p.1.cashFree := by
     intro keep p m
     simp only [Household.passesWhere, List.mem_flatMap, List.mem_map] at m
@@ -347,7 +370,7 @@ theorem die_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (pr
     trivial
   have freeFirst : ∀ p ∈ h.firstPasses law d, p.1.cashFree := freePass _
   have freeLast : ∀ p ∈ h.lastPasses law d, p.1.cashFree := freePass _
-  rw [hfirst, hlast, hret, hb, hr, Books.book_withCash date c _ freeFirst]
+  rw [hfirst, hlast, hret, hholds, hb, hr, Books.book_withCash date c _ freeFirst]
   cases Books.book date (h.firstPasses law d) h.books h.register with
   | none => exact Or.inl ⟨rfl, rfl⟩
   | some x =>
@@ -373,10 +396,13 @@ theorem die_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (pr
         | some w =>
           obtain ⟨e, r₄⟩ := w
           simp only [Option.map_some, Option.bind_some]
-          have free' : ∀ op ∈ [h.retitling d], op.cashFree := by
-            intro op mem; simp at mem; subst mem; trivial
+          have free' : ∀ op ∈ h.holds law d date ++ [h.retitling d], op.cashFree := by
+            intro op mem
+            rcases List.mem_append.mp mem with held | mem
+            · obtain ⟨_, _, _, rfl⟩ := h.holds_hold law d date op held; trivial
+            · simp at mem; subst mem; trivial
           rw [Books.run_withCash c _ free']
-          cases e.run [h.retitling d] with
+          cases e.run (h.holds law d date ++ [h.retitling d]) with
           | none => exact Or.inl ⟨rfl, rfl⟩
           | some y =>
             obtain ⟨after, ch⟩ := y

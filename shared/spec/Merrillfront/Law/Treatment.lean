@@ -411,6 +411,17 @@ def acquired (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Juri
     (if member = died then 0 else t.reached b j facts died successors .stepUp member key (fun _ => 1) account slot block) +
       (successors account).partOf (t.reached b j facts died successors .stepUp died key (fun _ => 1) account slot block) member
 
+/-- **Whether `t`, country `j`'s law, steps up the block in slot `slot` of `account` whole at `died`'s
+death**: it counts every share of the block as the dead owner's under its step-up (`reached`), so the
+block takes its value as its cost (`Passing.stepped_whole`). A block of which it counts only part, as
+§2040(b) counts one-half of spouses' joint interest, it steps up in part. -/
+def stepsWhole (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
+    (j : Jurisdiction) (facts : Person → Facts Person Status) (died : Person)
+    (successors : Account → Ownership Person) (account : Account) (slot : ℕ) (block : Block Person Security) : Bool :=
+  decide (0 < block.shares ∧ block.shares ≤ ((FinEnum.toList Person).map fun member =>
+    t.reached b j facts died successors .stepUp member (b.keyOf account slot block.security j) (fun _ => 1)
+      account slot block).sum)
+
 /-- **The cost `member`'s whole record under `key` has after the step-up at `died`'s death** in country `j`,
 whose law is `t`, the shares having passed (`mid` the books after they did; `b` the books before). The lot's (or
 pool's) cost after is the law's one formula on the whole of it (`Passing.stepped`): the cost of every

@@ -306,6 +306,23 @@ def retitling (h : Household Jurisdiction Person Account Security Wrapper Status
     Books.Op Jurisdiction Person Account Security :=
   .retitle fun account => d.passHolding (h.books.holdings.holding account)
 
+/-- **The blocks a death steps up whole are held from the inherited start** (IRC §1223(9): property
+whose basis is its value at the death, under §1014, is held more than a year). Each block of the
+household's books before the death `d` on `date` that some country steps up whole
+(`TaxTreatment.stepsWhole`) is held from the day before the date a year earlier
+(`Law.US.inheritedHoldingStart`), if that is before its acquisition date, so a sale of it from the
+death on is long-term (`Law.US.inheritedHoldingStart_longTerm`). A block a death steps up in part, as
+the joint block a spouse survives, keeps its own date for all its shares: §1223(9) would hold the dead
+spouse's share from the death, a difference the law's gaps record. -/
+def holds (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (date : Date) :
+    List (Books.Op Jurisdiction Person Account Security) :=
+  (Law.US.inheritedHoldingStart date).elim [] fun start =>
+    (FinEnum.toList Account).flatMap fun account =>
+      (h.books.holdings.lots account).zipIdx.filterMap fun (found, slot) => found.bind fun block =>
+        if (FinEnum.toList Jurisdiction).any fun j => (law j).stepsWhole h.books j (h.factsAt d.died (law j).moment)
+            d.died (h.successorsAt d) account slot block then some (.hold account slot start) else none
+
 /-- **Each country's deemed sales at `d`**, under its law, on the books `a` after the shares no country deems
 sold have passed, each lot of a security valued at `price` a share, counted by each country in its own
 currency (`exchange j`): what `TaxTreatment.atDeathOn` does, reading the facts at the country's legal
@@ -386,12 +403,65 @@ theorem steps_setsCost (h : Household Jurisdiction Person Account Security Wrapp
   obtain ⟨j, -, x, found, rfl⟩ := mem
   exact TaxTreatment.steppedOn_setsCost _ _ _ _ _ _ _ _ _ x found
 
+omit [DecidableEq Jurisdiction] in
+/-- The blocks a death steps up whole are only held from a date. -/
+theorem holds_hold (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (date : Date) :
+    ∀ op ∈ h.holds law d date, ∃ account slot start, op = .hold account slot start := by
+  intro op mem
+  unfold holds at mem
+  cases inherited : Law.US.inheritedHoldingStart date with
+  | none => simp [inherited] at mem
+  | some start =>
+    simp only [inherited, Option.elim_some, List.mem_flatMap, List.mem_filterMap] at mem
+    obtain ⟨account, -, ⟨found, slot⟩, -, e⟩ := mem
+    cases found with
+    | none => simp at e
+    | some block =>
+      simp only [Option.bind_some] at e
+      split at e
+      · cases e; exact ⟨_, _, _, rfl⟩
+      · cases e
+
+omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
+/-- Holding blocks from a date is never refused, reports nothing, changes no holding, cash, wrapper,
+pooling or record, and changes at most the date of the block in each slot. -/
+theorem run_holds (ops : List (Books.Op Jurisdiction Person Account Security))
+    (each : ∀ op ∈ ops, ∃ account slot start, op = .hold account slot start) :
+    ∀ b : Books Jurisdiction Person Account Security Wrapper,
+      ∃ after, b.run ops = some (after, 0) ∧ after.holdings.holding = b.holdings.holding ∧
+        after.holdings.cash = b.holdings.cash ∧ after.holdings.wrapper = b.holdings.wrapper ∧
+        after.pools = b.pools ∧ after.records = b.records ∧
+        ∀ (acc : Account) (s : ℕ), ∃ dated : Date → Date, (after.holdings.lots acc)[s]? =
+          ((b.holdings.lots acc)[s]?).map (Option.map fun (blk : Block Person Security) => { blk with acquired := dated blk.acquired }) := by
+  induction ops with
+  | nil =>
+    intro b
+    refine ⟨b, rfl, rfl, rfl, rfl, rfl, rfl, fun acc s => ⟨id, ?_⟩⟩
+    rcases (b.holdings.lots acc)[s]? with _ | _ | _ <;> rfl
+  | cons op rest ih =>
+    intro b
+    obtain ⟨account, slot, start, rfl⟩ := each _ List.mem_cons_self
+    obtain ⟨after, ran, hh, hc, hw, hp, hr, hl⟩ :=
+      ih (fun op mem => each op (List.mem_cons_of_mem _ mem)) (b.holdFrom account slot start)
+    obtain ⟨fc, fw, fh⟩ := b.holdings.holdFrom_frame account slot start
+    refine ⟨after, by simp [Books.run, Books.step, ran, Change.zero_add'], hh.trans fh, hc.trans fc,
+      hw.trans fw, hp, hr, fun acc s => ?_⟩
+    obtain ⟨d1, e1⟩ := b.holdings.holdFrom_lots account slot start acc s
+    obtain ⟨d2, e2⟩ := hl acc s
+    refine ⟨d2 ∘ d1, ?_⟩
+    rw [e2]
+    change (((b.holdings.holdFrom account slot start).lots acc)[s]?).map _ = _
+    rw [e1]
+    rcases (b.holdings.lots acc)[s]? with _ | _ | _ <;> rfl
+
 /-- **A resolved death on `date`**, under each country's law for the date's tax year, each lot of a security
 valued at `price` a share, counted by country `j` as `exchange j` counts cents. The blocks no country deems
 sold pass first, at the dead person's cost; then each country's deemed sales, on what is left of the dead
 person's records, which they now reach whole; then the blocks they deem sold, carrying the cost just set;
 then each country's step-ups, on the whole records of those who acquired the shares; each gain recorded on
-`date` in the account it is realized in (`Books.book`); then the holdings pass. -/
+`date` in the account it is realized in (`Books.book`); then the blocks stepped up whole are held from the
+inherited start (`holds`); then the holdings pass. -/
 def dieWith (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (price : Security → ℕ) (exchange : Jurisdiction → ℕ → ℕ) (date : Date) (d : Death Person) :
     Option (Household Jurisdiction Person Account Security Wrapper Status Item Carry ×
@@ -400,10 +470,11 @@ def dieWith (h : Household Jurisdiction Person Account Security Wrapper Status I
   (Books.book date (h.rules law d price exchange a) a r₁).bind fun (b, r₂) =>
   (Books.book date (h.lastPasses law d) b r₂).bind fun (c, r₃) =>
   (Books.book date (h.steps law d price exchange c) c r₃).bind fun (e, r₄) =>
-    (e.run [h.retitling d]).map fun (after, _) =>
+    (e.run (h.holds law d date ++ [h.retitling d])).map fun (after, _) =>
       ({ h with books := after, register := r₄ },
         ((((h.firstPasses law d).map (·.1) ++ (h.rules law d price exchange a).map (·.1)) ++
-          (h.lastPasses law d).map (·.1)) ++ (h.steps law d price exchange c).map (·.1)) ++ [h.retitling d])
+          (h.lastPasses law d).map (·.1)) ++ (h.steps law d price exchange c).map (·.1)) ++
+          (h.holds law d date ++ [h.retitling d]))
 
 /-- The default succession uses the spouse and heirs read from the
 household (`survivor`, `heirsOf`). -/
@@ -444,14 +515,17 @@ theorem dieWith_spec (h : Household Jurisdiction Person Account Security Wrapper
   obtain ⟨r₃, booked₃, rec₃, loss₃, acq₃⟩ := Books.book_spec date (h.lastPasses law d) b c r₂ c₂ ran₂
   obtain ⟨e, c₃, ran₃, -⟩ := Books.run_setsCost _ c (h.steps_setsCost law d price exchange c)
   obtain ⟨r₄, booked₄, rec₄, loss₄, acq₄⟩ := Books.book_spec date (h.steps law d price exchange c) c e r₃ c₃ ran₃
-  set after := e.retitle fun account => d.passHolding (h.books.holdings.holding account)
-  have ran₅ : e.run [h.retitling d] = some (after, 0 + 0) := by simp [after, retitling, Books.run, Books.step]
+  obtain ⟨e', ranH, -⟩ := run_holds (h.holds law d date) (h.holds_hold law d date) e
+  set after := e'.retitle fun account => d.passHolding (h.books.holdings.holding account)
+  have ran₅ : e.run (h.holds law d date ++ [h.retitling d]) = some (after, 0 + (0 + 0)) := by
+    rw [Books.run_append, ranH]
+    simp [after, retitling, Books.run, Books.step]
   have recorded := (((rec₁.trans rec₂).trans rec₃).trans rec₄).trans (Books.Recorded.of_run r₄ ran₅ fun _ _ => rfl)
   refine ⟨{ h with books := after, register := r₄ }, _, by simp [dieWith, booked₁, booked₂, booked₃, booked₄, ran₅], recorded, ?_,
     rfl, ?_, rfl, rfl, rfl, by rw [loss₄, loss₃, loss₂, loss₁], by rw [acq₄, acq₃, acq₂, acq₁]⟩
   · intro op mem
     simp only [List.mem_append, List.mem_map, List.mem_singleton] at mem
-    rcases mem with ((((⟨x, hx, rfl⟩ | ⟨x, hx, rfl⟩) | ⟨x, hx, rfl⟩) | ⟨x, hx, rfl⟩)) | rfl
+    rcases mem with ((((⟨x, hx, rfl⟩ | ⟨x, hx, rfl⟩) | ⟨x, hx, rfl⟩) | ⟨x, hx, rfl⟩)) | held | rfl
     · simp only [Household.firstPasses, Household.passesWhere, List.mem_flatMap, List.mem_map] at hx
       obtain ⟨_, -, _, -, rfl⟩ := hx; exact ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩
     · have := h.rules_setsCost law d price exchange a x.1 (List.mem_map_of_mem hx)
@@ -460,6 +534,8 @@ theorem dieWith_spec (h : Household Jurisdiction Person Account Security Wrapper
       obtain ⟨_, -, _, -, rfl⟩ := hx; exact ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩
     · have := h.steps_setsCost law d price exchange c x.1 (List.mem_map_of_mem hx)
       revert this; cases x.1 <;> first | exact fun _ => ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩ | exact fun t => t.elim
+    · obtain ⟨_, _, _, rfl⟩ := h.holds_hold law d date _ held
+      exact ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩
     · exact ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩
   · obtain ⟨_, ran, -⟩ := recorded
     exact Books.wrapper_run _ _ _ _ ran
@@ -478,14 +554,15 @@ theorem die_spec (h : Household Jurisdiction Person Account Security Wrapper Sta
   h.dieWith_spec law price exchange date (h.death died)
 
 /-- A death's history is the blocks no country deems sold passing, each country's deemed sales on the books
-then, the other blocks passing, each country's step-ups on the books then, and the holdings passing. -/
+then, the other blocks passing, each country's step-ups on the books then, the blocks stepped up whole held
+from the inherited start, and the holdings passing. -/
 theorem die_ops (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (price : Security → ℕ) (exchange : Jurisdiction → ℕ → ℕ) (date : Date) (died : Person)
     {after : Household Jurisdiction Person Account Security Wrapper Status Item Carry}
     {ops : List (Books.Op Jurisdiction Person Account Security)} (is : h.die law price exchange date died = some (after, ops)) :
     ∃ a c, ops = ((((h.firstPasses law (h.death died)).map (·.1) ++ (h.rules law (h.death died) price exchange a).map (·.1)) ++
           (h.lastPasses law (h.death died)).map (·.1)) ++ (h.steps law (h.death died) price exchange c).map (·.1)) ++
-        [h.retitling (h.death died)] := by
+        (h.holds law (h.death died) date ++ [h.retitling (h.death died)]) := by
   simp only [die, dieWith, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at is
   obtain ⟨⟨a, r₁⟩, -, ⟨b, r₂⟩, -, ⟨c, r₃⟩, -, ⟨e, r₄⟩, -, ⟨x, y⟩, -, -, rfl⟩ := is
   exact ⟨a, c, rfl⟩

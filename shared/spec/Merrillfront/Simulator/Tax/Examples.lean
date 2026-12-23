@@ -21,7 +21,8 @@ hand in the comments, from the year's amounts in `US.rates2026` and
   the rest into checking, and the fund, a US company's, pays a qualified
   dividend of $20.00 a share: $500 to Ada and $1,500 to Ben.
 * December: they sell 40 shares at $150.00, Ada 10 and Ben 30, for gains of
-  $500 and $1,500 in both countries; checking pays $2,000 of essentials.
+  $500 and $1,500 in both countries, short-term; checking pays $2,000 of
+  essentials.
 * Each country's 2026 tax is paid by instalments on account, a quarter of
   its base from 2025 each, as the opening gives them: the US's 2025 tax, $200,
   and Canada's net tax owing, $8,000 of its $26,000 net of what was withheld
@@ -116,8 +117,9 @@ abbrev now (t : ℕ) := (Run.soFar (step plans identical engine) Outside.enact l
 facts and every payment and gain as they then stand, nothing carried in. The
 tax payment changes no record (`step_records`). -/
 def returns2026 : Returns Person Acct :=
-  Returns.of ((now 3).given born fun _ => true) (law 2026 .us) (law 2026 .canada) (now 3).paid
-    ((now 3).register.realized .us) ((now 3).register.realized .canada) (fun _ => []) fun _ => .none
+  Returns.of ((now 3).given .us (law 2026 .us) born fun _ => true) (law 2026 .us) (law 2026 .canada) (now 3).paid
+    ((now 3).longTerm .us) ((now 3).register.realized .canada) ((now 3).paired .us .canada (law 2026 .us) (law 2026 .canada))
+    fun _ => .none
 
 /-! ## What the year reported -/
 
@@ -228,28 +230,35 @@ example :
   decide
 
 /-- December: the sale of Ada's 10 shares and Ben's 30 at $150.00, bought at
-$100.00, realizes $500 and $1,500 in both countries, on December 14. -/
+$100.00, realizes $500 and $1,500 in both countries, on December 14; each
+one's part of the sale is reported short-term, the block bought on
+November 2 (§1222(1)). -/
 example : (report 1).realized .us .ada = [⟨Date.mk 2026 12 14, .brokerage, 500_00⟩] ∧
     (report 1).realized .us .ben = [⟨Date.mk 2026 12 14, .brokerage, 1_500_00⟩] ∧
-    (report 1).realized .canada .ben = [⟨Date.mk 2026 12 14, .brokerage, 1_500_00⟩] := by
+    (report 1).realized .canada .ben = [⟨Date.mk 2026 12 14, .brokerage, 1_500_00⟩] ∧
+    ((report 1).sold .ada).map (fun s => (s.date, s.long, s.gain .us, s.gain .canada)) =
+      [(Date.mk 2026 12 14, false, 500_00, 500_00)] ∧
+    ((report 1).sold .ben).map (fun s => (s.date, s.long, s.gain .us, s.gain .canada)) =
+      [(Date.mk 2026 12 14, false, 1_500_00, 1_500_00)] := by
   decide
 
 /-! ## The US return
 
 Ada and Ben file jointly. Gross income $104,000: wages $90,000, the RRSP's
 $10,000 all included (Rev. Proc. 2014-55: no investment in the contract), the
-dividends $2,000 and the gains $2,000. Taxable income $104,000 − $32,200 =
-$71,800, of which $4,000 is qualified dividends and gain. §1 on the other
-$67,800: 10% of $24,800 and 12% of $43,000, $2,480 + $5,160 = $7,640; the
-$4,000 above it lies under $98,900, at 0%. The regular tax is $7,640.00. The
+dividends $2,000 and the gains $2,000, short-term: the shares were bought in
+November and held under a year (§1222(1)). Taxable income $104,000 − $32,200
+= $71,800, of which $2,000 is qualified dividends. §1 on the other $69,800:
+10% of $24,800 and 12% of $45,000, $2,480 + $5,400 = $7,880; the $2,000 above
+it lies under $98,900, at 0%. The regular tax is $7,880.00. The
 minimum tax's $140,200 exemption exceeds the $104,000 of alternative minimum
 taxable income, and adjusted gross income is under the NIIT's $250,000: both
 nil, and §72(t) does not reach a Canadian plan. -/
 
-/-- The joint return owes $7,640.00 less a credit of $7,393.45: $246.55. -/
+/-- The joint return owes $7,880.00 less a credit of $7,624.23: $255.77. -/
 example : returns2026.us.map (fun r => (r.members, r.filing, r.owed)) =
-      [([.ada, .ben], .joint, ⟨7_640_00, 7_393_45, 0, 0, 0⟩)] ∧
-    (returns2026.us.map USReturn.due) = [246_55] := by
+      [([.ada, .ben], .joint, ⟨7_880_00, 7_624_23, 0, 0, 0⟩)] ∧
+    (returns2026.us.map USReturn.due) = [255_77] := by
   decide
 
 /-! ## Canada's returns
@@ -265,8 +274,8 @@ $8,425.50: $16,618.72. Credits at 14% on the basic personal amount $16,452,
 the employment amount $1,501, the base CPP contribution 4.95% of $71,100,
 $3,519.45, and the EI premium 1.63% of $68,900, $1,123.07: $22,595.52, worth
 $3,163.37 (to a millionth, $3,163.3728). Tax otherwise payable $13,455.34. The
-credit for US tax: the $36.73 creditable (below), up to $13,455.34 ×
-$500 / $99,623 = $67.53: $36.73. Federal tax $13,418.61. The minimum tax's
+credit for US tax: the $37.88 creditable (below), up to $13,455.34 ×
+$500 / $99,623 = $67.53: $37.88. Federal tax $13,417.46. The minimum tax's
 adjusted taxable income, $100,436.50, is under its $181,440 exemption.
 
 BC: 5.6% of $50,363, $2,820.328, and 7.7% of the $49,260 above it,
@@ -274,14 +283,14 @@ $3,793.02: $6,613.348; credits at 5.6% on $13,216 and the same $4,642.52 of
 contributions, $1,000.07712; $5,613.27, and the federal credit left nothing of
 the US tax for BC's. BC's tax reduction is nil above $44,953 of income.
 Contributions: $3,519.45 + $1,127.00 + $1,123.07 = $5,769.52. Ada owes
-$13,418.61 + $5,613.27 + $5,769.52 = $24,801.40.
+$13,417.46 + $5,613.27 + $5,769.52 = $24,800.25.
 
 Ben: $1,500 of dividends and half his $1,500 gain, $2,250 of taxable income,
 is below every basic personal amount: nothing. -/
 
-/-- Ada owes $24,801.40 to Canada, Ben nothing. -/
+/-- Ada owes $24,800.25 to Canada, Ben nothing. -/
 example : returns2026.canada.map (fun r => (r.person, r.federal, r.provincial, r.recovery, r.contributions, r.due)) =
-    [(.ada, 13_418_61, 5_613_27, 0, 5_769_52, 24_801_40), (.ben, 0, 0, 0, 0, 0)] := by
+    [(.ada, 13_417_46, 5_613_27, 0, 5_769_52, 24_800_25), (.ben, 0, 0, 0, 0, 0)] := by
   decide
 
 /-! ## The credits, in the treaty's order
@@ -289,14 +298,14 @@ example : returns2026.canada.map (fun r => (r.person, r.federal, r.provincial, r
 **Canada's credit for US tax on income arising in the US** (XXIV(4)(a),
 (5)(b)). Each dividend arises in the US (Art. X; `CanadaUS.source`). The US
 tax it bears is its share of the joint return's regular tax by gross income:
-$7,640 × $500 / $104,000 = $36.73 of Ada's and $7,640 × $1,500 / $104,000 =
-$110.19 of Ben's. A non-citizen would owe 15% (X(2)(b)): $75 and $225. Both
+$7,880 × $500 / $104,000 = $37.88 of Ada's and $7,880 × $1,500 / $104,000 =
+$113.65 of Ben's. A non-citizen would owe 15% (X(2)(b)): $75 and $225. Both
 under 15% of the dividend, nothing is deducted under s. 20(11), and all of it
-is creditable: $36.73 and $110.19. Ada's is credited in full; Ben has no
+is creditable: $37.88 and $113.65. Ada's is credited in full; Ben has no
 Canadian tax to credit it against. -/
 example : returns2026.canada.map (fun r => (r.person, r.filed.foreign, r.filed.foreignTax)) =
-      [(.ada, 500_00, 36_73), (.ben, 1_500_00, 110_19)] ∧
-    share 764000 50000 10400000 = 36_73 ∧ share 764000 150000 10400000 = 110_19 ∧
+      [(.ada, 500_00, 37_88), (.ben, 1_500_00, 113_65)] ∧
+    share 788000 50000 10400000 = 37_88 ∧ share 788000 150000 10400000 = 113_65 ∧
     CanadaUS.nonCitizenTax US.rates2026 true [(500_00, .dividends true)] = 75_00 := by
   decide
 
@@ -304,11 +313,11 @@ example : returns2026.canada.map (fun r => (r.person, r.filed.foreign, r.filed.f
 Canada's tax on it before its credit is its share of her $19,068.61 by
 Canada's taxable income, $500 of $100,750: $94.63. The US credits the lesser
 of its own tax and Canada's, each over the larger of the non-citizen tax and
-Canada's credit: its $36.73 is under the $75, so nothing. What is left of
-Canada's tax, $94.63 − $36.73 = $57.90, is passive category tax for §904.
+Canada's credit: its $37.88 is under the $75, so nothing. What is left of
+Canada's tax, $94.63 − $37.88 = $56.75, is passive category tax for §904.
 Ben's is nil: Canada taxes him nothing. -/
-example : share 1906861 50000 10075000 = 94_63 ∧ CanadaUS.usCredit 36_73 75_00 94_63 36_73 = 0 ∧
-    CanadaUS.leftover 36_73 75_00 94_63 36_73 = 57_90 := by
+example : share 1906861 50000 10075000 = 94_63 ∧ CanadaUS.usCredit 37_88 75_00 94_63 37_88 = 0 ∧
+    CanadaUS.leftover 37_88 75_00 94_63 37_88 = 56_75 := by
   decide
 
 /-! **The US's §904 credit on Canada's tax** (XXIV(4)(b)). Ada's Canadian tax
@@ -320,33 +329,33 @@ re-sourced (§865(g)(2)), as is Ben's, which Canada does not tax.
 
 The joint return's limits: each basket's share of taxable income by gross
 income, then of the regular tax. General, arising in Canada: $71,800 × 90/104
-= $62,134.61, and $7,640 × $62,134.61 / $71,800 = $6,611.53. Passive, arising
-in Canada (the RRSP): $6,903.84, limit $734.61. Passive, re-sourced (the
-gains): $1,380.76, limit $146.92. The credit: $6,611.53 of the $17,033.99;
-$734.61 of the $1,892.66 and the $57.90 the treaty left; and all $47.31:
-$7,393.45. -/
+= $62,134.61, and $7,880 × $62,134.61 / $71,800 = $6,819.23. Passive, arising
+in Canada (the RRSP): $6,903.84, limit $757.69. Passive, re-sourced (the
+gains): $1,380.76, limit $151.53. The credit: $6,819.23 of the $17,033.99;
+$757.69 of the $1,892.66 and the $56.75 the treaty left; and all $47.31:
+$7,624.23. -/
 example : share 1906861 9000000 10075000 = 17_033_99 ∧ share 1906861 1000000 10075000 = 1_892_66 ∧
     share 1906861 25000 10075000 = 47_31 ∧ CanadaUS.source true 500_00 (.gains 47_31) = .resourced ∧
-    share 7180000 9000000 10400000 = 62_134_61 ∧ share 764000 6213461 7180000 = 6_611_53 ∧
-    share 764000 (share 7180000 1000000 10400000) 7180000 = 734_61 ∧
-    share 764000 (share 7180000 200000 10400000) 7180000 = 146_92 ∧
-    6_611_53 + 734_61 + 47_31 = 7_393_45 := by
+    share 7180000 9000000 10400000 = 62_134_61 ∧ share 788000 6213461 7180000 = 6_819_23 ∧
+    share 788000 (share 7180000 1000000 10400000) 7180000 = 757_69 ∧
+    share 788000 (share 7180000 200000 10400000) 7180000 = 151_53 ∧
+    6_819_23 + 757_69 + 47_31 = 7_624_23 := by
   decide
 
 /-! ## What each carries into 2027
 
-Ada's tax over her limits is carried (§904(c)): $17,033.99 − $6,611.53 =
-$10,422.46 of general category tax, and $1,892.66 + $57.90 − $734.61 =
-$1,215.95 of passive. On the re-sourced gains the joint limit is the spouses'
-by their gains (Treas. Reg. §1.904-3(f)(1)): Ada's $36.73 and Ben's $110.19.
-Ada's $47.31 is $10.58 over hers, which Ben's room absorbs (§1.904-3(f)(4)):
-nothing carries, and $99.61 of Ben's room is left for a carryback from 2027. -/
+Ada's tax over her limits is carried (§904(c)): $17,033.99 − $6,819.23 =
+$10,214.76 of general category tax, and $1,892.66 + $56.75 − $757.69 =
+$1,191.72 of passive. On the re-sourced gains the joint limit is the spouses'
+by their gains (Treas. Reg. §1.904-3(f)(1)): Ada's $37.88 and Ben's $113.65.
+Ada's $47.31 is $9.43 over hers, which Ben's room absorbs (§1.904-3(f)(4)):
+nothing carries, and $104.22 of Ben's room is left for a carryback from 2027. -/
 example :
     let carried := fun p c s => ((returns2026.carried p).foreign c s)
-    (carried .ada .general .canada).left.getLast? = some 10_422_46 ∧
-      (carried .ada .passive .canada).left.getLast? = some 1_215_95 ∧
-      (carried .ada .passive .resourced).left.sum = 0 ∧ (carried .ben .passive .resourced).room = 99_61 ∧
-      US.limitShares 146_92 500_00 1_500_00 = (36_73, 110_19) := by
+    (carried .ada .general .canada).left.getLast? = some 10_214_76 ∧
+      (carried .ada .passive .canada).left.getLast? = some 1_191_72 ∧
+      (carried .ada .passive .resourced).left.sum = 0 ∧ (carried .ben .passive .resourced).room = 104_22 ∧
+      US.limitShares 151_53 500_00 1_500_00 = (37_88, 113_65) := by
   decide
 
 /-! ## The tax paid -/
@@ -358,63 +367,63 @@ pays no more than its estimate, Canada's tax on the year's records through
 November less the $19,000 withheld in November, from Ada's RRSP withdrawal
 and her wages, which is under $6,000: nothing is paid. The US's, on January
 15, 2027, is a quarter more of its $200, $50: its estimate, the US's tax on
-the whole year's records, $246.55, is more than the $200.
+the whole year's records, $255.77, is more than the $200.
 On February 1, after January's settling has decided every 2026 loss, 2026 is
-assessed: $246.55 to the US and $24,801.40 to Canada, nothing refunded of
+assessed: $255.77 to the US and $24,800.25 to Canada, nothing refunded of
 2025's, as Ada's unused tax finds no room in 2025, when nothing was carried;
 nothing is paid then.
 
-The bases for 2027: the US's is its 2026 tax, $246.55, the joint return's
+The bases for 2027: the US's is its 2026 tax, $255.77, the joint return's
 $104,000 of adjusted gross income being under $150,000 (§6654(d)(1)(C)).
-Canada's is Ada's net tax owing, her federal $13,418.61 and BC $5,613.27,
-less the $19,000 withheld: $31.88; under $3,000, but her 2025 net tax owing,
+Canada's is Ada's net tax owing, her federal $13,417.46 and BC $5,613.27,
+less the $19,000 withheld: $30.73; under $3,000, but her 2025 net tax owing,
 $8,000, was over it, so instalments are still required (s. 156.1(2)(b)).
 Ben's is nothing.
 
 In March Canada's first instalment toward 2027 falls due, a quarter of
-$31.88, $7.97, and on April 15 the US's, a quarter of $246.55, $61.63; but
+$30.73, $7.68, and on April 15 the US's, a quarter of $255.77, $63.94; but
 2027 has no tax so far, its only record Ada's RRSP contribution, so each is
-nothing. On April 15 the US's balance for 2026 is $246.55 less the $200 paid
-on account, $46.55; and on April 30 Canada refunds $198.60: its $24,801.40
+nothing. On April 15 the US's balance for 2026 is $255.77 less the $200 paid
+on account, $55.77; and on April 30 Canada refunds $199.75: its $24,800.25
 less the $6,000 of instalments and the $19,000 withheld. April's tax is the
-two, net: a refund of $152.05, deposited in checking. Checking, $5,000 +
-$8,000 − $10,000 + $73,000 − $2,000 − $5,000 − $50 + $152.05, holds
-$69,102.05. The engine assessed what the returns owe, and each person
+two, net: a refund of $143.98, deposited in checking. Checking, $5,000 +
+$8,000 − $10,000 + $73,000 − $2,000 − $5,000 − $50 + $143.98, holds
+$69,093.98. The engine assessed what the returns owe, and each person
 carries what they say, Ada her net tax owing. -/
 example : (report 0).taxes = [] ∧ (report 1).taxes = [instalment .canada (Date.mk 2026 12 15) 0] ∧
     (report 2).taxes = [instalment .us (Date.mk 2027 1 15) 50_00] ∧
-    (now 4).assessed .us 2026 = some ⟨246_55, 0, 246_55⟩ ∧ (now 4).assessed .canada 2026 = some ⟨24_801_40, 0, 31_88⟩ ∧
-    returns2026.due = 246_55 + 24_801_40 ∧ returns2026.refund = 0 ∧ (report 3).taxes = [] ∧
-    ((now 4).carried .ada).owing = 31_88 ∧
+    (now 4).assessed .us 2026 = some ⟨255_77, 0, 255_77⟩ ∧ (now 4).assessed .canada 2026 = some ⟨24_800_25, 0, 30_73⟩ ∧
+    returns2026.due = 255_77 + 24_800_25 ∧ returns2026.refund = 0 ∧ (report 3).taxes = [] ∧
+    ((now 4).carried .ada).owing = 30_73 ∧
     (report 4).taxes = [⟨.canada, 2027, Date.mk 2027 3 15, false, 0⟩] ∧ (report 4).tax = ⟨0, 0⟩ ∧
-    (report 5).taxes = [⟨.us, 2027, Date.mk 2027 4 15, false, 0⟩, ⟨.us, 2026, Date.mk 2027 4 15, true, 46_55⟩,
-      ⟨.canada, 2026, Date.mk 2027 4 30, true, -198_60⟩] ∧
-    (report 5).tax = ⟨0, 0⟩ ∧ (report 5).refunded = 152_05 ∧
-    (now 6).books.holdings.cash .checking = 69_102_05 ∧
+    (report 5).taxes = [⟨.us, 2027, Date.mk 2027 4 15, false, 0⟩, ⟨.us, 2026, Date.mk 2027 4 15, true, 55_77⟩,
+      ⟨.canada, 2026, Date.mk 2027 4 30, true, -199_75⟩] ∧
+    (report 5).tax = ⟨0, 0⟩ ∧ (report 5).refunded = 143_98 ∧
+    (now 6).books.holdings.cash .checking = 69_093_98 ∧
     (((now 4).carried .ada).foreign .general .canada).left = ((returns2026.carried .ada).foreign .general .canada).left := by
   decide
 
 /-- Had Ada's 2025 net tax owing been $3,000 or less too, no Canadian
 instalment would be required for 2027 (s. 156.1(2)(b)); at $8,000 one is. -/
-example : Canada.exempt Canada.rates2026 31_88 8_000_00 = false ∧
-    Canada.exempt Canada.rates2026 31_88 3_000_00 = true := by
+example : Canada.exempt Canada.rates2026 30_73 8_000_00 = false ∧
+    Canada.exempt Canada.rates2026 30_73 3_000_00 = true := by
   decide
 
 /-- A year's withholding, instalments and balance make its tax (`step_balance`):
-the US's $200 on account and its $46.55 balance are its $246.55, and Canada's
+the US's $200 on account and its $55.77 balance are its $255.77, and Canada's
 $19,000 withheld, from the withdrawal and the wages, and $6,000 on account
-less its $198.60 refunded are its $24,801.40. -/
+less its $199.75 refunded are its $24,800.25. -/
 example : TaxDue.onAccount (now 6).demanded .us 2026 = 200_00 ∧ Withheld.toward (now 6).withheld .us 2026 = 0 ∧
     TaxDue.onAccount (now 6).demanded .canada 2026 = 6_000_00 ∧ Withheld.toward (now 6).withheld .canada 2026 = 19_000_00 ∧
-    200_00 + 46_55 = 246_55 ∧ (19_000_00 + 6_000_00 : ℤ) - 198_60 = 24_801_40 := by
+    200_00 + 55_77 = 255_77 ∧ (19_000_00 + 6_000_00 : ℤ) - 199_75 = 24_800_25 := by
   decide
 
 /-- Claiming each balance is the year's whole tax, as if nothing were paid on
 account, fails; so does claiming Canada's balance ignores what was withheld,
 or only what was withheld from the wages. -/
-example : ((report 5).taxes.map (·.amount)) ≠ [0, 246_55, 24_801_40] ∧
-    ((report 5).taxes.map (·.amount)) ≠ [0, 46_55, 18_801_40] ∧
-    ((report 5).taxes.map (·.amount)) ≠ [0, 46_55, 1_801_40] := by decide
+example : ((report 5).taxes.map (·.amount)) ≠ [0, 255_77, 24_800_25] ∧
+    ((report 5).taxes.map (·.amount)) ≠ [0, 55_77, 18_800_25] ∧
+    ((report 5).taxes.map (·.amount)) ≠ [0, 55_77, 1_800_25] := by decide
 
 /-! ## A refund and a payment in one month
 
@@ -467,30 +476,30 @@ example : (refundingApril ⟨[.checking, .brokerage], by decide⟩ 0 1_000_00).2
 /-! ## The end of the horizon
 
 A run that ends after December 2026 has not assessed 2026. Its end assesses it
-as if it ended there, under 2026's law (`ending`): the US's balance, $246.55
-less the $150 paid on account, is $96.55, and Canada's, $24,801.40 less the
-$19,000 withheld and the $6,000 on account, a refund of $198.60; the
+as if it ended there, under 2026's law (`ending`): the US's balance, $255.77
+less the $150 paid on account, is $105.77, and Canada's, $24,800.25 less the
+$19,000 withheld and the $6,000 on account, a refund of $199.75; the
 household holds $107,000 at December's quote, and none of it is carried, so
 nothing is left unpaid. -/
 example : (Run.ending plans identical engine law follow november opening outside 1).balances.map
       (fun d => (d.jurisdiction, d.year, d.date, d.balance, d.amount)) =
-      [(.us, 2026, Date.mk 2027 1 1, true, 96_55), (.canada, 2026, Date.mk 2027 1 1, true, -198_60)] ∧
+      [(.us, 2026, Date.mk 2027 1 1, true, 105_77), (.canada, 2026, Date.mk 2027 1 1, true, -199_75)] ∧
     (Run.ending plans identical engine law follow november opening outside 1).unpaid = 0 ∧
     (now 2).resources plans (fun _ => 150_00 * Share.unit) = 107_000_00 := by
   decide
 
 /-- The same household, had it paid nothing toward 2026 and had nothing withheld, and
 carried unpaid $100,000 of an earlier balance (which was reported unpaid when
-it was first left so): its balances are the whole $246.55 and $24,801.40. What
+it was first left so): its balances are the whole $255.77 and $24,800.25. What
 it holds, $107,000, pays what it carried first, and the $7,000 left meets
-the balances, so $25,047.95 less $7,000, $18,047.95, is left unpaid; the
+the balances, so $25,056.02 less $7,000, $18,056.02, is left unpaid; the
 $100,000 carried is not counted again. -/
 def owing : House :=
   { now 2 with demanded := [], withheld := [], owed := 100_000_00 }
 
 example : (ending engine plans december (law 2026) (law 2025) owing (fun _ => 150_00 * Share.unit) (fun _ => {})).balances.map
-      (fun d => d.amount) = [246_55, 24_801_40] ∧
-    (ending engine plans december (law 2026) (law 2025) owing (fun _ => 150_00 * Share.unit) (fun _ => {})).unpaid = 18_047_95 := by
+      (fun d => d.amount) = [255_77, 24_800_25] ∧
+    (ending engine plans december (law 2026) (law 2025) owing (fun _ => 150_00 * Share.unit) (fun _ => {})).unpaid = 18_056_02 := by
   decide
 
 /-! ## A contribution, read by the next year's return
@@ -503,8 +512,9 @@ of it was used. So 2027's Canadian return, read from what the run did,
 deducts the whole $5,000 (s. 146(5)); Ben contributed nothing. -/
 example : (report 2).paid.take 1 = [⟨.ada, Date.mk 2027 1 4, .rrsp, 5_000_00, .contributed⟩] ∧
     (report 2).contributed = 5_000_00 ∧ (returns2026.carried .ada).rrspRoom = 16_200_00 ∧
-    ((Returns.of ((now 3).given born fun _ => true) (law 2027 .us) (law 2027 .canada) (now 3).paid
-        ((now 3).register.realized .us) ((now 3).register.realized .canada) (fun _ => []) returns2026.carried).canada.map
+    ((Returns.of ((now 3).given .us (law 2027 .us) born fun _ => true) (law 2027 .us) (law 2027 .canada) (now 3).paid
+        ((now 3).longTerm .us) ((now 3).register.realized .canada) ((now 3).paired .us .canada (law 2027 .us) (law 2027 .canada))
+        returns2026.carried).canada.map
       fun r => (r.person, r.filed.rrspDeduction)) = [(.ada, 5_000_00), (.ben, 0)] := by
   decide
 
@@ -618,8 +628,9 @@ example :
 
 /-- The year's returns, read from what the month reported. -/
 def savedReturns : Returns Person Saving :=
-  Returns.of (saved.1.given born fun _ => true) (law 2026 .us) (law 2026 .canada) saved.1.paid
-    (saved.1.register.realized .us) (saved.1.register.realized .canada) (fun _ => []) saved.1.carried
+  Returns.of (saved.1.given .us (law 2026 .us) born fun _ => true) (law 2026 .us) (law 2026 .canada) saved.1.paid
+    (saved.1.longTerm .us) (saved.1.register.realized .canada) (saved.1.paired .us .canada (law 2026 .us) (law 2026 .canada))
+    saved.1.carried
 
 /-- **The 2026 joint return excludes what each deferred, within the year's
 limits** (Notice 2025-67): Ben, 58, whose employer paid him $140,000 in 2025,
@@ -638,7 +649,7 @@ example : savedReturns.us.map (fun r => r.years.map fun x =>
 excluded only to $24,500: his employer paid him over $150,000 in 2026, so his
 catch-up must be Roth (§414(v)(7)(A)), and a deferral before tax beyond the
 limit is an excess deferral. -/
-example : ((Returns.of (saved.1.given born fun _ => true) (law 2027 .us) (law 2027 .canada)
+example : ((Returns.of (saved.1.given .us (law 2027 .us) born fun _ => true) (law 2027 .us) (law 2027 .canada)
       [⟨.ben, Date.mk 2027 6 30, .checking, 160_000_00, .income (.wages true false) (some ⟨.k401, 40_000_00⟩)⟩]
       (fun _ => []) (fun _ => []) (fun _ => []) savedReturns.carried).us.map fun r => r.years.map fun x =>
         (x.1, x.2.excludedAt US.rates2026.limits .elective .us)) = [[(.ada, 0), (.ben, 24_500_00)]] := by
