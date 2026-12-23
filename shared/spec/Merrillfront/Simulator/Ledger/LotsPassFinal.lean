@@ -261,6 +261,17 @@ theorem BooksInv.start_deemed {index : books.lots.Index} {shards : Slice books.B
 def SameT (t u : books.lots.Ticket books.lots.Scheduling) : Prop :=
   t.holding = u.holding ∧ t.slot = u.slot ∧ t.pool = u.pool ∧ t.metadata.entered = u.metadata.entered
 
+/-- The walk's tickets, field for field: each the index's ticket of its place, as `SameT` reads them. -/
+theorem TickState.same {index : books.lots.Index} {shards : Slice books.Books}
+    {bs : ℕ → RustSpecBooks 2 W} {died heir : Usize} {steps : Array (Option books.lots.Step) 3#usize}
+    {D : Target} {v2 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)} {recs : Slice books.Books}
+    {i : ℕ} {bm : ℕ → RustSpecBooks 2 W} {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)}
+    {k k0 : ℕ → Fin 2 → ℕ → Change} (st : TickState index shards bs died heir steps D v2 recs i k0 bm e k) :
+    ∀ (j : ℕ) (u : books.lots.Ticket books.lots.Scheduling), index.lots.val[j]? = some u →
+      ∃ t', v2.val[j]? = some t' ∧ SameT t' u := fun j u hu => by
+  obtain ⟨t', h, a, b, c, d, -⟩ := st.fields j u hu
+  exact ⟨t', h, a, b, c, d⟩
+
 theorem origin_of {L v2 : List (books.lots.Ticket books.lots.Scheduling)} (len : v2.length = L.length)
     (fields : ∀ (j : ℕ) (u : books.lots.Ticket books.lots.Scheduling), L[j]? = some u →
       ∃ t', v2[j]? = some t' ∧ SameT t' u) :
@@ -336,7 +347,8 @@ theorem lotsInv_final {index : books.lots.Index} {shards : Slice books.Books} {b
       D.pool p ≤ pairC (bs (p / 8)) 1 heir.val died.val (.pool p) + F p)
     {v2 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)} {recs : Slice books.Books}
     {bm : ℕ → RustSpecBooks 2 W} {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k k0 : ℕ → Fin 2 → ℕ → Change}
-    (st : TickState index shards bs died heir D v2 recs index.lots.val.length k0 bm e k)
+    {steps : Array (Option books.lots.Step) 3#usize}
+    (st : TickState index shards bs died heir steps D v2 recs index.lots.val.length k0 bm e k)
     (bm' : ℕ → RustSpecBooks 2 W)
     (hbm' : ∀ n, (bm' n).holdings.lots = (bm n).holdings.lots ∧ (bm' n).records = (bm n).records)
     {recs' : Slice books.Books} (hrecs' : recs'.length = shards.length)
@@ -349,7 +361,7 @@ theorem lotsInv_final {index : books.lots.Index} {shards : Slice books.Books} {b
     LotsInv { index with lots := v3, pools := pools', totals := totals' } recs' bm' := by
   have hne : heir.val ≠ died.val := by omega
   have hh : heir.val < 2 := by omega
-  obtain ⟨orig, back⟩ := origin_of st.len st.fields
+  obtain ⟨orig, back⟩ := origin_of st.len st.same
   have origin3 : ∀ t ∈ v3.val, ∃ u ∈ index.lots.val, SameT t u := fun t ht => orig t (perm.subset ht)
   have back3 : ∀ u ∈ index.lots.val, ∃ t ∈ v3.val, SameT t u := fun u hu => by
     obtain ⟨t, ht, r⟩ := back u hu
@@ -380,7 +392,7 @@ theorem lotsInv_final {index : books.lots.Index} {shards : Slice books.Books} {b
     · exact Or.inr (Or.inr (Ne.symm h))
   have dist2 := pairwise_transfer (R := fun t u : books.lots.Ticket books.lots.Scheduling =>
       t.holding.val ≠ u.holding.val ∨ t.slot.val ≠ u.slot.val ∨ t.pool.val / 8 ≠ u.pool.val / 8)
-    st.len st.fields (fun t u t' u' ⟨a, b, c, _⟩ ⟨a', b', c', _⟩ h => by
+    st.len st.same (fun t u t' u' ⟨a, b, c, _⟩ ⟨a', b', c', _⟩ h => by
       rw [a, a', b, b', c, c']; exact h) inv.distinct
   refine ⟨ok', fun p hp => ?_, ?_, cacheOk_of cache', ⟨?_, ?_⟩, fun t ht => ?_, fun t ht => ?_,
     (perm.pairwise_iff symR).mpr dist2, fun i raw hraw a slot blk small hb => ?_, sorted,
@@ -414,7 +426,7 @@ theorem lotsInv_final {index : books.lots.Index} {shards : Slice books.Books} {b
     obtain ⟨u, hu, e1, e2, e3⟩ := inv.complete i _ (List.getElem?_eq_getElem hi) a slot blk0 small h0
     obtain ⟨t, ht, r⟩ := back3 u hu
     exact ⟨t, ht, by rw [r.2.2.1]; exact e1, by rw [r.1]; exact e2, by rw [r.2.1]; exact e3⟩
-  · exact ((perm.map _).nodup_iff).mpr (by rw [entered_map st.len st.fields]; exact inv.entered.1)
+  · exact ((perm.map _).nodup_iff).mpr (by rw [entered_map st.len st.same]; exact inv.entered.1)
   · obtain ⟨u, hu, r⟩ := origin3 t ht
     rw [r.2.2.2]; exact inv.entered.2 u hu
   · have hi : i < shards.length := by

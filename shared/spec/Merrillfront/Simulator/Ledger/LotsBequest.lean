@@ -52,21 +52,32 @@ variable {W Z : Type}
 def Inheriting.Stand (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) : Prop :=
   ∀ s, LotsInv (lots.sleeves s).index (lots.sleeves s).shards (bs s)
 
+/-- **Each lot is dated as the household's block it stands for**: every ticket of a sleeve carries, as its
+day, the date of the block in the household's slot that `slotOf` puts its lot in. The sale's term reads
+the ticket's day (`lots::Terms`); the specification's reads the block's date (`Books.heldLong`). At a
+death the books hold a lot from the inherited start when its ticket's holding period restarts. -/
+def Dated {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} (R : Reading J P Sec N) (lots : Inheriting)
+    (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ) (b : Books J P (Fin N) Sec W) : Prop :=
+  ∀ s, ∀ t ∈ (lots.sleeves s).index.lots.val, ∀ y : Block P Sec,
+    (b.holdings.lots R.taxable)[slotOf s (t.pool.val / 8) (Acct.of t.holding) t.slot.val]? = some (some y) →
+      y.acquired.days = t.metadata.day.val
+
 /-- The specification of the real lots at the household level. The security of sleeve `s` (what its
 purchases buy) is the security of its purchase pool `pool s`, in the household's naming. The taxable
 account's holding apportions a purchase as each sleeve's purchase holding does (`MapsParts`). A listed
 sale sells each pick's units out of the household's slot that a reading of the lots puts the pick's lot
 in (`Picked`), shard by shard; two slots alike in their security, owners and records can each be the
 one a reading names, and either is right, since nothing the law or the household's books read can tell
-them apart. -/
+them apart. Each lot is dated as the block it stands for (`Dated`). -/
 def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
     (R : Reading J P Sec N) (pool : Fin 2 → ℕ) : Spec J P Sec W N Inheriting where
   LInv lots := ∃ bs : Fin 2 → ℕ → RustSpecBooks 2 Z, lots.Stand bs ∧
     ∀ s, (lots.sleeves s).index.purchase_pool.val = pool s
   Rep lots b := ∃ (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ),
     lots.Stand bs ∧ R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b ∧
-    ∀ s, Ownership.MapsParts R.who (b.holdings.holding R.taxable).ownership
-      ((bs s (pool s / 8)).holdings.holding (Acct.of books.lots.PURCHASE_HOLDING)).ownership
+    (∀ s, Ownership.MapsParts R.who (b.holdings.holding R.taxable).ownership
+      ((bs s (pool s / 8)).holdings.holding (Acct.of books.lots.PURCHASE_HOLDING)).ownership) ∧
+    Dated R lots slotOf b
   rep_cash lots b c := by
     have h : ∀ (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z),
         R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs (withCash b c) ↔
@@ -75,12 +86,13 @@ def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq
         rfl rfl rfl rfl, fun ag => ag.congr (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)
         (fun _ _ _ => rfl) rfl rfl rfl rfl⟩
     constructor
-    · rintro ⟨bs, sl, h1, a, o⟩; exact ⟨bs, sl, h1, (h sl bs).mp a, o⟩
-    · rintro ⟨bs, sl, h1, a, o⟩; exact ⟨bs, sl, h1, (h sl bs).mpr a, o⟩
+    · rintro ⟨bs, sl, h1, a, o, d⟩; exact ⟨bs, sl, h1, (h sl bs).mp a, o, d⟩
+    · rintro ⟨bs, sl, h1, a, o, d⟩; exact ⟨bs, sl, h1, (h sl bs).mpr a, o, d⟩
   taxable := R.taxable
   rep_frame lots b b' hrep hl hh hw hp hr := by
-    obtain ⟨bs, sl, h1, a, o⟩ := hrep
-    exact ⟨bs, sl, h1, a.frame hl hw hp hr, fun s => by rw [hh]; exact o s⟩
+    obtain ⟨bs, sl, h1, a, o, d⟩ := hrep
+    exact ⟨bs, sl, h1, a.frame hl hw hp hr, fun s => by rw [hh]; exact o s,
+      fun s t mem y e => d s t mem y (by rw [← hl]; exact e)⟩
   sleeve := fun s => R.secOf s (pool s)
   held := R.held
   InSleeve s sec := ∃ p, R.secOf s p = sec
@@ -109,6 +121,28 @@ def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq
   PassRange lots s died _ quote := ∀ bs : Fin 2 → ℕ → RustSpecBooks 2 Z, lots.Stand bs → ∀ h : s.val < 2,
     PassFits (lots.sleeves ⟨s.val, h⟩).index (bs ⟨s.val, h⟩) died.val quote.val lots.fx.val
 
+/-- **A passing restarts the lots' days**: each ticket after it is a ticket of the sleeve before it, its
+day restarted as its holding's step says (`restarted`). -/
+def Restarted (steps : Array (Option books.lots.Step) 3#usize) (before after : Sleeve) : Prop :=
+  ∀ t' ∈ after.index.lots.val, ∃ t ∈ before.index.lots.val, t'.holding = t.holding ∧ t'.slot = t.slot ∧
+    t'.pool = t.pool ∧ t'.metadata.day.val = restarted (stepOf steps (Acct.of t.holding)) t.metadata.day.val
+
+/-- **The death's holdings of the lots from their restarted days**: each ticket's household block held from
+the day its holding's step restarts it at (`restarted`), sleeve 0's first. -/
+def restartOps {J P Sec : Type} {N : ℕ} (R : Reading J P Sec N) (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ)
+    (lots : Inheriting) : List (Books.Op J P (Fin N) Sec) :=
+  [(0 : Fin 2), 1].flatMap fun s => (lots.sleeves s).index.lots.val.map fun t =>
+    .hold R.taxable (slotOf s (t.pool.val / 8) (Acct.of t.holding) t.slot.val)
+      (Date.epoch.addDays (restarted (stepOf lots.steps (Acct.of t.holding)) t.metadata.day.val))
+
+theorem restarted_le (step : Option books.lots.Step) (day : ℕ) : restarted step day ≤ day := by
+  unfold restarted
+  split
+  · split_ifs with h
+    · exact h.2.le
+    · exact le_rfl
+  · exact le_rfl
+
 /-- What the sleeve's passing does. -/
 theorem inheritingPass_spec (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (st : lots.Stand bs)
     (sleeve died : Usize) (hs : sleeve.val < 2) (hd : died.val < 2) (deemed : Bool) (quote : U64)
@@ -128,16 +162,18 @@ theorem inheritingPass_spec (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpec
           (Acct.of books.lots.PURCHASE_HOLDING) = Holding.inCommon (sole (1 - died.val)) ∧
         Passed (lots.sleeves ⟨sleeve.val, hs⟩).shards.length (bs ⟨sleeve.val, hs⟩) bm died.val (1 - died.val)
           (passTarget (lots.sleeves ⟨sleeve.val, hs⟩).index (bs ⟨sleeve.val, hs⟩) lots.steps deemed died.val
-            (1 - died.val) quote.val lots.fx.val)) ⦄ := by
+            (1 - died.val) quote.val lots.fx.val) ∧
+        out.2.steps = lots.steps ∧
+        Restarted lots.steps (lots.sleeves ⟨sleeve.val, hs⟩) (out.2.sleeves ⟨sleeve.val, hs⟩)) ⦄ := by
   unfold inheritingPass
   simp only [hs, ↓reduceDIte]
   step with pass_spec' (st ⟨sleeve.val, hs⟩) died hd lots.steps deemed quote lots.fx fits as
-    ⟨gain, index', shards', bm, e, k, w, li, hg, hc, hlen, hp, hho, hpassed⟩
+    ⟨gain, index', shards', bm, e, k, w, li, hg, hc, hlen, hp, hho, hpassed, hdays⟩
   refine ⟨bm, e, k, ?_, ?_, ?_, hg, hc, ?_⟩
   · simpa using w
   · intro s hne; simp [Function.update_of_ne hne]
   · simpa using li
-  · exact ⟨by simpa using hlen, by simpa using hp, by simpa using hho, hpassed⟩
+  · exact ⟨by simpa using hlen, by simpa using hp, by simpa using hho, hpassed, by simpa [Restarted] using hdays⟩
 
 /-- One sleeve's passing, on the books `b` that agree with the lots: the household's script, the books
 after it and the shards they read. -/
@@ -160,26 +196,69 @@ theorem inheritingPass_reads {J P Sec : Type} [DecidableEq J] [DecidableEq P] [D
       (k' R.canada (R.who died.val)).gain = gain.val ∧
       Passed (lots.sleeves ⟨sleeve.val, hs⟩).shards.length (bs ⟨sleeve.val, hs⟩) bm died.val (1 - died.val)
         (passTarget (lots.sleeves ⟨sleeve.val, hs⟩).index (bs ⟨sleeve.val, hs⟩) lots.steps deemed died.val
-          (1 - died.val) quote.val lots.fx.val) := by
+          (1 - died.val) quote.val lots.fx.val) ∧
+      (∀ op ∈ e', op.KeepsDates) ∧ lots'.steps = lots.steps ∧
+      Restarted lots.steps (lots.sleeves ⟨sleeve.val, hs⟩) (lots'.sleeves ⟨sleeve.val, hs⟩) := by
   obtain ⟨out, hout, bm, e, k, w, other, li, hg, hc⟩ :=
     spec_ok_val (inheritingPass_spec lots bs st sleeve died hs hd deemed quote fits)
   obtain ⟨gain0, lots0⟩ := out
   rw [hout] at hpass
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hpass)
-  obtain ⟨e', b', k', hrun, ag', hcash, hgain⟩ := ag.compose ⟨sleeve.val, hs⟩ bm e k
+  obtain ⟨e', b', k', hrun, kd, ag', hcash, hgain⟩ := ag.compose ⟨sleeve.val, hs⟩ bm e k
     (fun i _ => w.2.1 i) w.2.2
   have hcnt : (fun s => (lots0.sleeves s).shards.length) = fun s => (lots.sleeves s).shards.length := by
     funext s'
     by_cases h : s' = ⟨sleeve.val, hs⟩
     · subst h; exact hc.2.2.1
     · rw [other s' h]
-  refine ⟨bm, e', b', k', ?_, ?_, hrun, hcash, other, hc.2.2.2.1, hc.2.2.2.2.1, ?_, hc.2.2.2.2.2⟩
+  refine ⟨bm, e', b', k', ?_, ?_, hrun, hcash, other, hc.2.2.2.1, hc.2.2.2.2.1, ?_, hc.2.2.2.2.2.1, kd,
+    hc.2.2.2.2.2.2⟩
   · intro s'
     by_cases h : s' = ⟨sleeve.val, hs⟩
     · subst h; simpa using li
     · rw [Function.update_of_ne h, other s' h]; exact st s'
   · rw [hcnt]; exact ag'
   · rw [hgain died.val hd]; exact hg.symm
+
+theorem mem_restartOps {J P Sec : Type} {N : ℕ} (R : Reading J P Sec N) (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ)
+    (lots : Inheriting) (op : Books.Op J P (Fin N) Sec) :
+    op ∈ restartOps R slotOf lots ↔ ∃ s, ∃ t ∈ (lots.sleeves s).index.lots.val,
+      op = .hold R.taxable (slotOf s (t.pool.val / 8) (Acct.of t.holding) t.slot.val)
+        (Date.epoch.addDays (restarted (stepOf lots.steps (Acct.of t.holding)) t.metadata.day.val)) := by
+  unfold restartOps
+  simp only [List.mem_flatMap, List.mem_cons, List.mem_map, List.not_mem_nil, or_false]
+  constructor
+  · rintro ⟨s, -, t, ht, rfl⟩
+    exact ⟨s, t, ht, rfl⟩
+  · rintro ⟨s, t, ht, rfl⟩
+    exact ⟨s, Reading.fin2_cases s, t, ht, rfl⟩
+
+/-- **The death holds each household slot from one day**: two tickets whose blocks are the one household
+block have one restarted day, since the slots of the shards are slots of the household and each lot is
+dated as its block (`Dated`). -/
+theorem restartOps_at {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} (R : Reading J P Sec N)
+    (lots : Inheriting) {bs : Fin 2 → ℕ → RustSpecBooks 2 Z} (st : lots.Stand bs)
+    {slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ} {b : Books J P (Fin N) Sec W}
+    (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b) (d : Dated R lots slotOf b)
+    {x : ℕ} {st1 st2 : Date} (h1 : .hold R.taxable x st1 ∈ restartOps R slotOf lots)
+    (h2 : .hold R.taxable x st2 ∈ restartOps R slotOf lots) : st1 = st2 := by
+  obtain ⟨s1, u1, m1, e1⟩ := (mem_restartOps R slotOf lots _).mp h1
+  obtain ⟨s2, u2, m2, e2⟩ := (mem_restartOps R slotOf lots _).mp h2
+  simp only [Books.Op.hold.injEq, true_and] at e1 e2
+  obtain ⟨x1, rfl⟩ := e1
+  obtain ⟨x2, rfl⟩ := e2
+  obtain ⟨blk1, f1, -, -⟩ := (st s1).live u1 m1
+  obtain ⟨blk2, f2, -, -⟩ := (st s2).live u2 m2
+  have l1 := (List.getElem?_eq_some_iff.mp f1).1
+  have l2 := (List.getElem?_eq_some_iff.mp f2).1
+  obtain ⟨rfl, -, ea, -⟩ := ag.slot_inj s1 _ _ _ s2 _ _ _ ((st s1).ticketShard u1 m1).1
+    ((st s2).ticketShard u2 m2).1 l1 l2 (x1.symm.trans x2)
+  have rel := ag.blocks s1 _ _ _ ((st s1).ticketShard u1 m1).1 l1
+  rw [f1] at rel
+  obtain ⟨y, hy, -, -⟩ := rel
+  have d1 := d s1 u1 m1 y hy
+  have d2 := d s1 u2 m2 y (by rw [← x2, x1]; exact hy)
+  rw [ea, ← d1.symm.trans d2]
 
 /-- **The bequest of the real lots meets its contract.** -/
 theorem inheritingBequest {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
@@ -198,12 +277,12 @@ theorem inheritingBequest {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Deci
     · by_cases h : s' = ⟨sleeve'.val, hs⟩
       · subst h; rw [hc.2.2.2.1]; exact hpool _
       · rw [other s' h]; exact hpool s'
-  · intro lots ⟨bs0, st0, hpool⟩ died deemed q0 q1 hd hr0 g0 l1 h0 hr1 g1 l2 h1 b ⟨bs, slotOf, st, ag, own⟩
+  · intro lots ⟨bs0, st0, hpool⟩ died deemed q0 q1 hd hr0 g0 l1 h0 hr1 g1 l2 h1 b ⟨bs, slotOf, st, ag, own, dt⟩
     have z : (0#usize).val < 2 := by simp
     have o : (1#usize).val < 2 := by simp
-    obtain ⟨bm0, e0, b1, k0, st1, ag1, run0, cash0, other0, pool0, hold0, gain0, -⟩ :=
+    obtain ⟨bm0, e0, b1, k0, st1, ag1, run0, cash0, other0, pool0, hold0, gain0, -, kd0, steps0, rs0⟩ :=
       inheritingPass_reads R lots bs st slotOf b ag 0#usize died z hd deemed q0 (hr0 bs st z) g0 l1 h0
-    obtain ⟨bm1, e1, b2, k1, st2, ag2, run1, cash1, other1, pool1, hold1, gain1, -⟩ :=
+    obtain ⟨bm1, e1, b2, k1, st2, ag2, run1, cash1, other1, pool1, hold1, gain1, -, kd1, steps1, rs1⟩ :=
       inheritingPass_reads R l1 _ st1 slotOf b1 ag1 1#usize died o hd deemed q1 (hr1 _ st1 o) g1 l2 h1
     let heir : Holding P := Holding.inCommon (Ownership.sole (R.who (1 - died.val)))
     let rt : Books.Op J P (Fin N) Sec :=
@@ -218,9 +297,57 @@ theorem inheritingBequest {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Deci
     have mapsHeir : ∀ x : Holding ℕ, x = Holding.inCommon (sole (1 - died.val)) →
         Ownership.MapsParts R.who heir.ownership x.ownership := by
       intro x hx; subst hx; exact Ownership.MapsTo.parts rfl
-    refine ⟨e0 ++ e1 ++ [rt], b3, (k0 + k1) + (0 + 0), ?_, ⟨_, slotOf, st2, ag3, ?_⟩, ?_, ?_⟩
-    · rw [Books.run_append, Books.run_append, run0]
+    have run012 : b.run (e0 ++ e1 ++ [rt]) = some (b3, (k0 + k1) + (0 + 0)) := by
+      rw [Books.run_append, Books.run_append, run0]
       simp [run1, run2]
+    have kept := Books.run_datesKept b b3 _ (fun op mem => by
+      simp only [List.mem_append, List.mem_singleton] at mem
+      rcases mem with (m | m) | rfl
+      · exact kd0 op m
+      · exact kd1 op m
+      · trivial) _ run012
+    let ho := restartOps R slotOf lots
+    obtain ⟨b4, run3, p4, r4, c4, w4, h4, l4⟩ := Books.run_holdsAt ho (fun op mem => by
+      obtain ⟨s, t, -, rfl⟩ := (mem_restartOps R slotOf lots op).mp mem
+      exact ⟨_, _, _, rfl⟩) b3
+    have onlyAt : ∀ x st1 st2, Books.Op.hold R.taxable x st1 ∈ ho → Books.Op.hold R.taxable x st2 ∈ ho →
+        st1 = st2 := fun x st1 st2 m1 m2 => restartOps_at R lots st ag dt m1 m2
+    have redate : ∀ x : ℕ, ∃ f : Date → Date, (b4.holdings.lots R.taxable)[x]? =
+        ((b3.holdings.lots R.taxable)[x]?).map
+          (Option.map fun (blk : Block P Sec) => { blk with acquired := f blk.acquired }) := by
+      intro x
+      by_cases ex : ∃ st, Books.Op.hold R.taxable x st ∈ ho
+      · obtain ⟨st0, m0⟩ := ex
+        refine ⟨fun d => if st0.days < d.days then st0 else d, ?_⟩
+        rw [l4 R.taxable x st0 (fun st m => onlyAt x st st0 m m0)]
+        rcases (b3.holdings.lots R.taxable)[x]? with _ | _ | blk
+        · rfl
+        · rfl
+        · simp only [Option.map_some, Option.some.injEq]
+          by_cases lt : st0.days < blk.acquired.days <;> simp [lt, m0]
+      · refine ⟨id, ?_⟩
+        rw [l4 R.taxable x Date.epoch (fun st m => absurd ⟨st, m⟩ ex)]
+        rcases (b3.holdings.lots R.taxable)[x]? with _ | _ | blk
+        · rfl
+        · rfl
+        · simp only [Option.map_some, Option.some.injEq]
+          split_ifs with c
+          · exact absurd ⟨_, c.1⟩ ex
+          · rfl
+    have origin : ∀ s, Restarted lots.steps (lots.sleeves s) (l2.sleeves s) := by
+      have ne10 : (⟨(1#usize).val, o⟩ : Fin 2) ≠ ⟨(0#usize).val, z⟩ := Fin.ne_of_val_ne (by simp)
+      intro s
+      rcases Reading.fin2_cases s with rfl | rfl
+      · have e : l2.sleeves 0 = l1.sleeves ⟨(0#usize).val, z⟩ := other1 _ (Ne.symm ne10)
+        rw [e]; exact rs0
+      · have e : l1.sleeves ⟨(1#usize).val, o⟩ = lots.sleeves 1 := other0 _ ne10
+        have := rs1
+        rw [steps0, e] at this
+        exact this
+    refine ⟨e0 ++ e1 ++ [rt] ++ ho, b4, (k0 + k1) + (0 + 0) + 0, ?_,
+      ⟨_, slotOf, st2, ag3.redate redate w4 p4 r4, ?_, ?_⟩, ?_, ?_⟩
+    · rw [Books.run_append, run012]
+      simp [run3]
     · have hp0 : (lots.sleeves ⟨(0#usize).val, z⟩).index.purchase_pool.val = pool ⟨(0#usize).val, z⟩ := hpool _
       have hp1 : (l1.sleeves ⟨(1#usize).val, o⟩).index.purchase_pool.val = pool ⟨(1#usize).val, o⟩ := by
         rw [other0 ⟨(1#usize).val, o⟩ (by simp)]; exact hpool _
@@ -231,13 +358,34 @@ theorem inheritingBequest {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Deci
       · have e : (Function.update (Function.update bs ⟨(0#usize).val, z⟩ bm0) ⟨(1#usize).val, o⟩ bm1) 0 = bm0 := by
           rw [Function.update_of_ne (by simp)]
           exact Function.update_self ..
-        rw [e, hh3]
+        rw [e, h4, hh3]
         exact mapsHeir _ hold0
       · have e : (Function.update (Function.update bs ⟨(0#usize).val, z⟩ bm0) ⟨(1#usize).val, o⟩ bm1) 1 = bm1 :=
           Function.update_self ..
-        rw [e, hh3]
+        rw [e, h4, hh3]
         exact mapsHeir _ hold1
-    · exact cash1.trans cash0
+    · intro s t' mem y4 hy4
+      obtain ⟨t, tmem, eh, esl, ep, eday⟩ := origin s t' mem
+      rw [eh, esl, ep] at hy4
+      rw [eday]
+      set x := slotOf s (t.pool.val / 8) (Acct.of t.holding) t.slot.val
+      set start := Date.epoch.addDays (restarted (stepOf lots.steps (Acct.of t.holding)) t.metadata.day.val)
+      have mine : Books.Op.hold R.taxable x start ∈ ho := (mem_restartOps R slotOf lots _).mpr ⟨s, t, tmem, rfl⟩
+      have hs : start.days = restarted (stepOf lots.steps (Acct.of t.holding)) t.metadata.day.val := by
+        have e0 : Date.epoch.days = 0 := rfl
+        rw [Date.days_addDays, e0, Nat.zero_add]
+      rw [l4 R.taxable x start (fun st m => onlyAt x st start m mine)] at hy4
+      simp only [Option.map_eq_some_iff] at hy4
+      obtain ⟨o3, h3, y3, rfl, rfl⟩ := hy4
+      obtain ⟨y, hy, eacq⟩ := kept R.taxable x y3 h3
+      have dy := dt s t tmem y hy
+      have le := restarted_le (stepOf lots.steps (Acct.of t.holding)) t.metadata.day.val
+      split_ifs with c
+      · exact hs
+      · rw [eacq] at dy
+        have : ¬ start.days < y3.acquired.days := fun lt => c ⟨mine, lt⟩
+        omega
+    · rw [c4]; exact cash1.trans cash0
     · have := R.who_eq hd
       rw [← this]
       have g0' := gain0

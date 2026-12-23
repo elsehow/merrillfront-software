@@ -1371,7 +1371,9 @@ def Received (index : books.lots.Index) (bs : ℕ → RustSpecBooks 2 W)
     out.1.received.val = index.received.val + 1 ∧
     (∀ o, o < 2 → (out.1.totals.val[o]!).1.val = (index.totals.val[o]!).1.val + blk.owners.weightOf o) ∧
     (∀ o, o < 2 → (out.1.totals.val[o]!).2.val = (index.totals.val[o]!).2.val +
-      if 0 < blk.owners.weightOf o then blk.owners.partOf (basis.val[1]!).val o else 0)
+      if 0 < blk.owners.weightOf o then blk.owners.partOf (basis.val[1]!).val o else 0) ∧
+    ∀ t ∈ out.1.lots.val, t ∈ index.lots.val ∨ (t.holding = holding ∧ t.pool = pool ∧
+      t.slot.val = ((bs (pool.val / 8)).holdings.lots (Acct.of holding)).length ∧ t.metadata.day.val = acquired.days)
 
 /-- The two outcomes of `receive`: a refusal that changes nothing, or one acquisition. -/
 def ReceivePost (index : books.lots.Index) (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W)
@@ -1544,7 +1546,7 @@ theorem receive_spec (inv : LotsInv index shards bs) (holding pool : Usize) (acq
           intro n m h f; subst h; rfl
         have lotsAfter := lots_after_receipt (pos := pos) acq (Acct.of holding) ((bs (pool.val / 8)).holdings.lots (Acct.of holding)).length
         refine ⟨closing, changes, (bs (pool.val / 8)).holdings.block (Acct.of holding) pool.val acquired q.val pos,
-          acq, ?_, ?_, ?_, ?_, w01, ?_, ?_, ?_, ?_⟩
+          acq, ?_, ?_, ?_, ?_, w01, ?_, ?_, ?_, ?_, ?_⟩
         · exact run_acquire acq
         · simpa using lotsAfter
         · simp [Holdings.block]
@@ -1562,6 +1564,12 @@ theorem receive_spec (inv : LotsInv index shards bs) (holding pool : Usize) (acq
         · intro o ho
           rw [cache1.cost o ho, sumFin len_eq (fun p => basisIn (poolEntry (Function.update bs (pool.val / 8) closing) p o))]
           exact (sums o ho).2
+        · intro t ht
+          change t ∈ v.val at ht
+          rw [v_eq, List.mem_insertIdx part.1, l_eq] at ht
+          rcases ht with rfl | ht
+          · exact Or.inr ⟨rfl, rfl, by simpa using slot_eq, by rw [← dayEq]⟩
+          · exact Or.inl ht
       split
       · rename_i heq
         have atEq : at'.val = index1.lots.val.length := by

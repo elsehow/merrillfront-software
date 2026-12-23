@@ -712,7 +712,7 @@ deaths before them leave, after the life events `pre`: each death `da` the shell
 month's next life event `e`, on the two sides as `TieDied.DeathAt` says of the household the month gives
 of the events before it, of a law that deems no US sale at a death, steps nothing up in Canada and counts
 a block in Canada as its owners hold it (as `TieDeathLift` takes them; `TieDeathLaw.death_law_facts`
-proves them for the 2026 treatments); `K` holds at whatever state the last of them leaves. The shell's
+proves them for the 2026 treatments), the two being the only countries; `K` holds at whatever state the last of them leaves. The shell's
 deaths and the events pair one for one. -/
 def Spouses (x : Args J P Sec W Status Rates N Item Level Spending Market)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election) :
@@ -727,6 +727,7 @@ def Spouses (x : Args J P Sec W Status Rates N Item Level Spending Market)
       (∀ st sp, (x.law Rl.us).atDeath st sp ≠ .deemSale) ∧
       (∀ st sp, (x.law Rl.canada).atDeath st sp ≠ .stepUp) ∧
       (∀ holding owners surv, (x.law Rl.canada).counts holding owners (Rl.person dead) surv = owners) ∧
+      (∀ j, j = Rl.us ∨ j = Rl.canada) ∧
       ∀ s1, deathPhase Lots.inheritingBI s da = Result.ok s1 → Spouses x h a (pre ++ [e]) s1 ds es K
   | _, _, _, _, _ => False
 
@@ -910,9 +911,9 @@ theorem spouses (x : Args J P Sec W Status Rates N Item Level Spending Market)
           (Merrillfront.step plans identical assess x.month x.law x.before h a
             { x.o with events := pre ++ es }).1.register
   | pre, s, [], [], K, corr, cl, sp => ⟨s, rfl, sp, by rw [List.append_nil]; exact corr, by rw [List.append_nil]; exact cl⟩
-  | pre, s, da :: ds, e :: es, K, corr, _, ⟨ev, dead, din, nodeem, nostep, counts, rest⟩ => by
+  | pre, s, da :: ds, e :: es, K, corr, _, ⟨ev, dead, din, nodeem, nostep, counts, countries, rest⟩ => by
     obtain ⟨s1, hs1, c1, cl1⟩ := TieDied.died_after Rl pool s person x.month.taxYear R plans identical assess
-      x.month x.law x.before h a x.o ow pre corr clearR da ev e dead din nodeem nostep counts
+      x.month x.law x.before h a x.o ow pre corr clearR da ev e dead din nodeem nostep counts countries
     obtain ⟨s', hs', k, c', cl'⟩ := spouses x h a ow clearR (pre ++ [e]) s1 ds es K c1 cl1 (rest s1 hs1)
     rw [List.append_assoc, List.singleton_append] at c' cl'
     exact ⟨s', by simp only [deathsPhase, hs1, bind_ok, hs'], k, c', cl'⟩

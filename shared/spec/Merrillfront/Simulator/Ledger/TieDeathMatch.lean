@@ -552,6 +552,231 @@ theorem agree_after_death (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards
         rw [R.country_one]
         exact death_pool_rec ag st inp hdie passed s p hi
 
+omit [DecidableEq J] [FinEnum J] [FinEnum P] in
+/-- A block of a shard is a block of the household owned by the two persons only. -/
+theorem two_owners (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs h.books) {s : Fin 2} {i : ℕ}
+    {a : Acct} {n : ℕ} (hi : i < (lots.sleeves s).shards.length) {blk : Block ℕ ℕ}
+    (hx : ((bs s i).holdings.lots a)[n]? = some (some blk)) (m : Fin 2) :
+    ∃ y : Block P Sec, (h.books.holdings.lots R.taxable)[slotOf s i a n]? = some (some y) ∧
+      y.security = R.secOf s blk.security ∧
+      ∀ x, x ≠ R.person m → x ≠ R.person (1 - m) → y.owners.weightOf x = 0 := by
+  have rel := ag.blocks s i a n hi (List.getElem?_eq_some_iff.mp hx).1
+  rw [hx] at rel
+  obtain ⟨y, hy, hsec, maps⟩ := rel
+  refine ⟨y, hy, hsec, fun x h1 h2 => ?_⟩
+  have small := ag.owned s i a n blk hi hx
+  apply Ownership.amountOf_eq_zero
+  have maps' : y.owners.owners = blk.owners.owners.map fun e => (R.who e.1, e.2) := maps
+  rw [maps']
+  intro mem
+  simp only [List.map_map, List.mem_map, Function.comp_apply] at mem
+  obtain ⟨e, he, rfl⟩ := mem
+  have lt := small e he
+  rw [R.who_eq lt] at h1 h2
+  rcases two_cases m ⟨e.1, lt⟩ with c | c
+  · exact h1 (by rw [c])
+  · exact h2 (by rw [c])
+
+theorem stepShare_eq (steps : Array (Option books.lots.Step) 3#usize) (a : Acct) :
+    stepShare steps a = (stepOf steps a).map (·.share.val) := by
+  unfold stepShare stepOf
+  rcases steps.val[a.val]? with _ | _ | _ <;> rfl
+
+omit [DecidableEq J] in
+/-- **A death holds a household block from the inherited start exactly when the ledger restarts its
+lot**: some country steps the block up whole (`Household.holds`) exactly when its holding's step gives the
+whole of it (`DeathInput.share`), the US being the one country that steps up. -/
+theorem stepsWhole_iff (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs h.books)
+    (inp : DeathInput R slotOf lots bs h law price exchange m deemed quote)
+    (countries : ∀ j, j = R.us ∨ j = R.canada) {s : Fin 2} {i : ℕ} {a : Acct} {n : ℕ}
+    (hi : i < (lots.sleeves s).shards.length) {blk : Block ℕ ℕ}
+    (hx : ((bs s i).holdings.lots a)[n]? = some (some blk)) {y : Block P Sec}
+    (hy : (h.books.holdings.lots R.taxable)[slotOf s i a n]? = some (some y)) :
+    (FinEnum.toList J).any (fun j => (law j).stepsWhole h.books j
+      (h.factsAt (h.death (R.person m)).died (law j).moment) (h.death (R.person m)).died
+      (h.successorsAt (h.death (R.person m))) R.taxable (slotOf s i a n) y) = true ↔
+    ∃ st, stepOf lots.steps a = some st ∧ books.postings.RATE.val ≤ st.share.val := by
+  have hne : R.person (1 - m) ≠ R.person m := fun e => other_ne m (R.person_inj e)
+  obtain ⟨y', hy', -, two⟩ := two_owners ag hi hx m
+  rw [hy] at hy'
+  cases hy'
+  have dd : (h.death (R.person m)).died = R.person m := rfl
+  rw [dd]
+  -- Canada steps nothing up
+  have ca : (law R.canada).stepsWhole h.books R.canada (h.factsAt (R.person m) (law R.canada).moment)
+      (R.person m) (h.successorsAt (h.death (R.person m))) R.taxable (slotOf s i a n) y = false := by
+    unfold TaxTreatment.stepsWhole
+    have z : ∀ p, (law R.canada).reached h.books R.canada (h.factsAt (R.person m) (law R.canada).moment)
+        (R.person m) (h.successorsAt (h.death (R.person m))) .stepUp p
+        (h.books.keyOf R.taxable (slotOf s i a n) y.security R.canada) (fun _ => 1) R.taxable
+        (slotOf s i a n) y = 0 := by
+      intro p
+      unfold TaxTreatment.reached
+      split_ifs with c
+      · exact absurd c.2.1 (inp.nostep _ _)
+      · rfl
+    simp only [z, List.map_const', List.sum_replicate, smul_eq_mul, mul_zero, decide_eq_false_iff_not]
+    have := y.shares_pos
+    omega
+  -- the US counts the two owners' shares it reaches
+  have keyUS : h.books.keyOf R.taxable (slotOf s i a n) y.security R.us = .lot R.taxable (slotOf s i a n) := by
+    simp [Books.keyOf, Key.of, ag.us_lot]
+  have rle : ∀ p, stepReach h law (R.person m) R.us p (.lot R.taxable (slotOf s i a n)) R.taxable
+      (slotOf s i a n) y ≤ y.owners.weightOf p := by
+    intro p
+    unfold stepReach TaxTreatment.reached
+    split
+    · simpa using Passing.counted_le _ _ _ p
+    · exact Nat.zero_le _
+  have sumUS : ((FinEnum.toList P).map fun p => (law R.us).reached h.books R.us
+      (h.factsAt (R.person m) (law R.us).moment) (R.person m) (h.successorsAt (h.death (R.person m))) .stepUp p
+      (h.books.keyOf R.taxable (slotOf s i a n) y.security R.us) (fun _ => 1) R.taxable (slotOf s i a n) y).sum =
+      stepReach h law (R.person m) R.us (R.person m) (.lot R.taxable (slotOf s i a n)) R.taxable (slotOf s i a n) y +
+      stepReach h law (R.person m) R.us (R.person (1 - m)) (.lot R.taxable (slotOf s i a n)) R.taxable
+        (slotOf s i a n) y := by
+    rw [keyUS]
+    exact list_sum_two (fun p => stepReach h law (R.person m) R.us p (.lot R.taxable (slotOf s i a n)) R.taxable
+      (slotOf s i a n) y) _ _ (Ne.symm hne) _ FinEnum.nodup_toList (FinEnum.mem_toList _) (FinEnum.mem_toList _)
+      (fun p _ h1 h2 => Nat.le_zero.mp ((two p h1 h2) ▸ rle p))
+  have us : (law R.us).stepsWhole h.books R.us (h.factsAt (R.person m) (law R.us).moment)
+      (R.person m) (h.successorsAt (h.death (R.person m))) R.taxable (slotOf s i a n) y = true ↔
+      y.shares ≤ stepReach h law (R.person m) R.us (R.person m) (.lot R.taxable (slotOf s i a n)) R.taxable
+        (slotOf s i a n) y + stepReach h law (R.person m) R.us (R.person (1 - m)) (.lot R.taxable (slotOf s i a n))
+          R.taxable (slotOf s i a n) y := by
+    unfold TaxTreatment.stepsWhole
+    rw [sumUS, decide_eq_true_iff]
+    exact ⟨fun c => c.2, fun c => ⟨y.shares_pos, c⟩⟩
+  have cross := inp.share s i a n y hi (List.getElem?_eq_some_iff.mp hx).1 hy
+  rw [stepShare_eq] at cross
+  have hrate : books.postings.RATE.val = rate := by simp [books.postings.RATE, rate]
+  have rpos : 0 < rate := by simp [rate]
+  have any_iff : (FinEnum.toList J).any (fun j => (law j).stepsWhole h.books j (h.factsAt (R.person m) (law j).moment)
+      (R.person m) (h.successorsAt (h.death (R.person m))) R.taxable (slotOf s i a n) y) = true ↔
+      (law R.us).stepsWhole h.books R.us (h.factsAt (R.person m) (law R.us).moment)
+        (R.person m) (h.successorsAt (h.death (R.person m))) R.taxable (slotOf s i a n) y = true := by
+    rw [List.any_eq_true]
+    constructor
+    · rintro ⟨j, -, hj⟩
+      rcases countries j with rfl | rfl
+      · exact hj
+      · rw [ca] at hj; cases hj
+    · exact fun hj => ⟨R.us, FinEnum.mem_toList _, hj⟩
+  rw [any_iff, us]
+  generalize stepReach h law (R.person m) R.us (R.person m) (.lot R.taxable (slotOf s i a n)) R.taxable
+    (slotOf s i a n) y + stepReach h law (R.person m) R.us (R.person (1 - m)) (.lot R.taxable (slotOf s i a n))
+      R.taxable (slotOf s i a n) y = Rs at cross ⊢
+  have ys := y.shares_pos
+  cases hst : stepOf lots.steps a with
+  | none =>
+    rw [hst] at cross
+    simp only [Option.map_none, Option.getD_none, Nat.zero_mul] at cross
+    constructor
+    · intro le
+      exfalso
+      rcases Nat.mul_eq_zero.mp cross with c | c
+      · omega
+      · omega
+    · rintro ⟨_, e, -⟩
+      cases e
+  | some st =>
+    rw [hst] at cross
+    simp only [Option.map_some, Option.getD_some] at cross
+    rw [hrate]
+    constructor
+    · intro le
+      refine ⟨st, rfl, ?_⟩
+      by_contra lt
+      have h1 : st.share.val * y.shares < rate * y.shares := Nat.mul_lt_mul_of_pos_right (by omega) ys
+      have h2 : y.shares * rate ≤ Rs * rate := Nat.mul_le_mul_right rate le
+      rw [cross, Nat.mul_comm y.shares rate] at h2
+      omega
+    · rintro ⟨st', e, le⟩
+      cases e
+      by_contra lt
+      have h1 : Rs * rate < y.shares * rate := Nat.mul_lt_mul_of_pos_right (by omega) rpos
+      have h2 : rate * y.shares ≤ st.share.val * y.shares := Nat.mul_le_mul_right _ le
+      rw [cross, Nat.mul_comm y.shares rate] at h1
+      omega
+
+/-- **After a death each lot is dated as its block**: the ledger restarts a lot's day at its step's start
+when the step gives the whole lot and the start is earlier (`restarted`); the death holds the household's
+block from the inherited start when some country steps it up whole and that is earlier
+(`Household.holds`). The two are told one start (`start`). -/
+theorem death_dated (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs h.books)
+    (st : lots.Stand bs) (inp : DeathInput R slotOf lots bs h law price exchange m deemed quote)
+    {date : Date} {ops : List (Books.Op J P (Fin N) Sec)}
+    (hdie : h.die law price exchange date (R.person m) = some (h', ops)) (dt : Dated R lots slotOf h.books)
+    (countries : ∀ j, j = R.us ∨ j = R.canada)
+    (start : ∀ (a : Acct) (stp : books.lots.Step), stepOf lots.steps a = some stp →
+      books.postings.RATE.val ≤ stp.share.val →
+      ∃ day, Law.US.inheritedHoldingStart date = some day ∧ stp.start_day.val = day.days)
+    {l2 : Inheriting} (origin : ∀ s, Restarted lots.steps (lots.sleeves s) (l2.sleeves s)) :
+    Dated R l2 slotOf h'.books := by
+  intro s t' mem y' hy'
+  obtain ⟨t, tmem, eh, esl, ep, eday⟩ := origin s t' mem
+  rw [eh, esl, ep] at hy'
+  rw [eday]
+  obtain ⟨blk, hx, -, -⟩ := (st s).live t tmem
+  have hi := ((st s).ticketShard t tmem).1
+  obtain ⟨y, hy, -, -⟩ := two_owners ag hi hx m
+  have dy := dt s t tmem y hy
+  obtain ⟨a, b, c, e, ch1, ch2, ch3, ch4, -, -, -, -, after, -, -, ⟨-, -, -, lc⟩, ⟨he, -⟩⟩ :=
+    die_trace h law price exchange date (R.person m) hdie
+  rw [after.lots, he, lc, hy] at hy'
+  simp only [Option.map_some, Option.some.injEq] at hy'
+  subst hy'
+  have whole := stepsWhole_iff ag inp countries hi hx hy
+  change (heldDate h law (R.person m) date R.taxable _ y.acquired).days = _
+  have le := restarted_le (stepOf lots.steps (Acct.of t.holding)) t.metadata.day.val
+  unfold heldDate restarted
+  cases hst : stepOf lots.steps (Acct.of t.holding) with
+  | none =>
+    have nw : ¬ (∃ st, stepOf lots.steps (Acct.of t.holding) = some st ∧
+        books.postings.RATE.val ≤ st.share.val) := by
+      rintro ⟨_, e, -⟩; rw [hst] at e; cases e
+    split
+    · split_ifs with c
+      · obtain ⟨mem', -⟩ := c
+        exfalso
+        obtain ⟨_, _, _, _, -, eq, found, w⟩ := (mem_holds h law _ date _).mp mem'
+        simp only [Books.Op.hold.injEq] at eq
+        obtain ⟨rfl, rfl, rfl⟩ := eq
+        rw [hy] at found
+        cases found
+        exact nw (whole.mp w)
+      · exact dy
+    · exact dy
+  | some stp =>
+    by_cases w : books.postings.RATE.val ≤ stp.share.val
+    · obtain ⟨day, hday, hsd⟩ := start _ stp hst w
+      rw [hday]
+      simp only
+      have mem' : Books.Op.hold R.taxable (slotOf s (t.pool.val / 8) (Acct.of t.holding) t.slot.val) day ∈
+          h.holds law (h.death (R.person m)) date :=
+        (mem_holds h law _ date _).mpr ⟨day, _, _, y, hday, rfl, hy, whole.mpr ⟨stp, hst, w⟩⟩
+      by_cases lt : day.days < y.acquired.days
+      · simp only [mem', lt, and_self, ↓reduceIte, w, show stp.start_day.val < t.metadata.day.val by omega]
+        exact hsd.symm
+      · simp only [mem', lt, and_false, ↓reduceIte, w,
+          show ¬ stp.start_day.val < t.metadata.day.val by omega]
+        exact dy
+    · simp only [w, false_and, ↓reduceIte]
+      split
+      · split_ifs with c
+        · obtain ⟨mem', -⟩ := c
+          exfalso
+          obtain ⟨_, _, _, _, -, eq, found, wh⟩ := (mem_holds h law _ date _).mp mem'
+          simp only [Books.Op.hold.injEq] at eq
+          obtain ⟨rfl, rfl, rfl⟩ := eq
+          rw [hy] at found
+          cases found
+          obtain ⟨_, e, w'⟩ := whole.mp wh
+          rw [hst] at e
+          cases e
+          exact w w'
+        · exact dy
+      · exact dy
+
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P] in
 /-- An account whose purchases apportion as a shard holding's do, with the owners named by `R.who`, is
 held by the two persons only. -/
@@ -640,7 +865,11 @@ theorem death_keeps_lotsCorr (R : Reading J P Sec N) (pool : Fin 2 → ℕ) {lot
     {g0 g1 : I64} (h0 : inheritingPass lots 0#usize died deemed q0 = Result.ok (g0, l1))
     (h1 : inheritingPass l1 1#usize died deemed q1 = Result.ok (g1, l2))
     {date : Date} {ops : List (Books.Op J P (Fin N) Sec)}
-    (hdie : h.die law price exchange date (R.person ⟨died.val, hd⟩) = some (h', ops)) :
+    (hdie : h.die law price exchange date (R.person ⟨died.val, hd⟩) = some (h', ops))
+    (dt : Dated R lots slotOf h.books) (countries : ∀ j, j = R.us ∨ j = R.canada)
+    (start : ∀ (a : Acct) (stp : books.lots.Step), stepOf lots.steps a = some stp →
+      books.postings.RATE.val ≤ stp.share.val →
+      ∃ day, Law.US.inheritedHoldingStart date = some day ∧ stp.start_day.val = day.days) :
     (inheritingSpec (W := W) (Z := Z) R pool).Rep l2 h'.books := by
   have z : (0#usize).val < 2 := by simp
   have o : (1#usize).val < 2 := by simp
@@ -653,7 +882,7 @@ theorem death_keeps_lotsCorr (R : Reading J P Sec N) (pool : Fin 2 → ℕ) {lot
       lots.fx.val := by
     have := inp.fits ⟨(0#usize).val, z⟩
     rwa [hq0] at this
-  obtain ⟨bm0, ex0, b1, k0, st1, ag1, -, -, other0, -, hold0, -, passed0⟩ :=
+  obtain ⟨bm0, ex0, b1, k0, st1, ag1, -, -, other0, -, hold0, -, passed0, -, steps0, rs0⟩ :=
     inheritingPass_reads R lots bs st slotOf h.books ag 0#usize died z hd deemed q0 fits0 g0 l1 h0
   obtain ⟨hsteps1, hfx1⟩ := inheritingPass_frame h0
   have sl1 : l1.sleeves ⟨(1#usize).val, o⟩ = lots.sleeves ⟨(1#usize).val, o⟩ := other0 _ ne10
@@ -662,7 +891,7 @@ theorem death_keeps_lotsCorr (R : Reading J P Sec N) (pool : Fin 2 → ℕ) {lot
     rw [sl1, Function.update_of_ne ne10, hfx1]
     have := inp.fits ⟨(1#usize).val, o⟩
     rwa [hq1] at this
-  obtain ⟨bm1, ex1, b2, k1, st2, ag2, -, -, other1, -, hold1, -, passed1⟩ :=
+  obtain ⟨bm1, ex1, b2, k1, st2, ag2, -, -, other1, -, hold1, -, passed1, -, -, rs1⟩ :=
     inheritingPass_reads R l1 _ st1 slotOf b1 ag1 1#usize died o hd deemed q1 fits1 g1 l2 h1
   have len0 := inheritingPass_len st z hd fits0 h0
   have len1 := inheritingPass_len st1 o hd fits1 h1
@@ -681,8 +910,15 @@ theorem death_keeps_lotsCorr (R : Reading J P Sec N) (pool : Fin 2 → ℕ) {lot
   rw [hpool] at hold0
   rw [sl1, hpool] at hold1
   have held := death_holding inp hdie (own 0)
+  have origin : ∀ s, Restarted lots.steps (lots.sleeves s) (l2.sleeves s) := by
+    intro s
+    rcases split s with rfl | rfl
+    · rw [other1 _ (Ne.symm ne10)]; exact rs0
+    · have := rs1
+      rw [steps0, sl1] at this
+      exact this
   refine ⟨Function.update (Function.update bs ⟨(0#usize).val, z⟩ bm0) ⟨(1#usize).val, o⟩ bm1, slotOf, st2,
-    ?_, fun s => ?_⟩
+    ?_, fun s => ?_, death_dated ag st inp hdie dt countries start origin⟩
   · rw [hcnt] at ag2 ⊢
     refine agree_after_death ag st inp hdie (fun s => ?_) ag2
     rcases split s with rfl | rfl

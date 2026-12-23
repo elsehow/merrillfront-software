@@ -167,7 +167,9 @@ life event and `dead` the ledger's owner who dies.
   share sold.
 * `price`: the specification's price of each pool on the day of the death is the ledger's quote.
 * `us_cents`, `fx_pos`, `ca_cents`: on the day of the death the US counts cents as they are and Canada at
-  the lots' rate, which is not zero. -/
+  the lots' rate, which is not zero.
+* `start`: a holding's step that gives the whole of a lot starts on the US inherited start of the day of
+  the death (the shell's `DeathArgs`, `realization.rs`). -/
 structure DeathAt [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (law : Laws J P W Status Rates year) (g : Household J P (Fin N) Sec W Status Item Carry)
@@ -191,13 +193,16 @@ structure DeathAt [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J 
   fx_pos : 0 < s4.lots.fx.val
   ca_cents : o.counted e.date Rl.canada =
     Quote.count (Currency := Unit) (c := ()) (d := ()) ⟨rate, s4.lots.fx.val, by simp [rate], fx_pos⟩
+  start : ∀ (a : Acct) (stp : books.lots.Step), Lots.stepOf s4.lots.steps a = some stp →
+    books.postings.RATE.val ≤ stp.share.val →
+    ∃ day, Law.US.inheritedHoldingStart e.date = some day ∧ stp.start_day.val = day.days
 
 /-- **A death at the end of a month, of the ledger against the specification's `step`.** From the state
 `s4` the death phase is called on, standing for the household the month gives of the events `pre` before
 this death, cash and taxable lots (`CorrAll`), the register the month settles clear, and the death told
 as `DeathAt` says: the ledger's death returns, and the state after stands for the household `step` gives
-of `pre` and the death, whose register is clear. Facts about the law (`nodeem`, `nostep`, `counts`), as
-`TieDeathLift` takes them. -/
+of `pre` and the death, whose register is clear. Facts about the law (`nodeem`, `nostep`, `counts`,
+`countries`), as `TieDeathLift` takes them. -/
 theorem died_after (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item) (plans : Plans J W)
@@ -214,7 +219,8 @@ theorem died_after (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
       (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1 o da ev e dead)
     (nodeem : ∀ st sp, (law Rl.us).atDeath st sp ≠ .deemSale)
     (nostep : ∀ st sp, (law Rl.canada).atDeath st sp ≠ .stepUp)
-    (counts : ∀ holding owners surv, (law Rl.canada).counts holding owners (Rl.person dead) surv = owners) :
+    (counts : ∀ holding owners surv, (law Rl.canada).counts holding owners (Rl.person dead) surv = owners)
+    (countries : ∀ j, j = Rl.us ∨ j = Rl.canada) :
     ∃ s5, deathPhase Lots.inheritingBI s4 da = Result.ok s5 ∧
       CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s5
         (Merrillfront.step plans identical assess month law before h a { o with events := pre ++ [e] }).1 [] ow ∧
@@ -228,7 +234,7 @@ theorem died_after (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
   have lots5 : LotsCorr (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) s5 x' :=
     death_keeps_lotsCorr_month Rl pool din.told din.pre (by unfold LotsCorr; exact corr.2) hs5 dead
       din.decedent hd din.common din.share din.deemed_iff din.price din.us_cents din.fx_pos din.ca_cents
-      nodeem nostep counts
+      nodeem nostep counts countries din.start
   have hd' := hd
   rw [← din.who] at hd'
   obtain ⟨sb, sr, sc⟩ := step_died plans identical assess month law before h a o pre e din.died clear hd'

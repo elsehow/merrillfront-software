@@ -391,14 +391,16 @@ theorem open_step (R : Reading J P Sec N) (lots : Inheriting) (bs : Fin 2 → �
     (base : Fin N → Holding P) (hbase : ∀ a, a ≠ R.taxable → b.holdings.holding a = base a)
     (c : Ownership P)
     (hc : Ownership.MapsTo R.who c ((bs o.sleeve (o.pool.val / 8)).holdings.holding (Acct.of o.holding)).ownership)
-    (lots' : Inheriting) (hr : lots.receiveLot o = Result.ok (core.result.Result.Ok (), lots')) :
+    (lots' : Inheriting) (hr : lots.receiveLot o = Result.ok (core.result.Result.Ok (), lots'))
+    (dt : Dated R lots slotOf b) :
     ∃ (bs' : Fin 2 → ℕ → RustSpecBooks 2 Z) (slotOf' : Fin 2 → ℕ → Acct → ℕ → ℕ)
       (b' : Books J P (Fin N) Sec W) (k : J → P → Change),
       lots'.Stand bs' ∧ R.Agree slotOf' (fun s => (lots'.sleeves s).shards.length) bs' b' ∧
       b.run (lotOps R base c o) = some (b', k) ∧ b'.holdings.cash = b.holdings.cash ∧
       (∀ a, a ≠ R.taxable → b'.holdings.holding a = base a) ∧
       (∀ s i, (bs' s i).holdings.holding = (bs s i).holdings.holding) ∧
-      ∀ t, (lots'.sleeves t).index.purchase_pool = (lots.sleeves t).index.purchase_pool := by
+      (∀ t, (lots'.sleeves t).index.purchase_pool = (lots.sleeves t).index.purchase_pool) ∧
+      Dated R lots' slotOf' b' := by
   have st0 := st o.sleeve
   obtain ⟨out, hout, post⟩ := spec_ok_val (receive_spec st0 o.holding o.pool o.acquired o.day o.q o.cost o.basis
     ok.hold ok.inside ok.dayEq)
@@ -408,7 +410,8 @@ theorem open_step (R : Reading J P Sec N) (lots : Inheriting) (bs : Fin 2 → �
   simp only [bind_ok] at hr
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hr)
   have hlen := receive_len _ _ _ _ _ _ _ _ _ _ _ _ _ hout
-  rcases post with ⟨-, why, h, -⟩ | ⟨notRef, -, closing, changes, blk, acq, -, lotAt, hsec, htot, hw01, linv, hrec, htot1, htot2⟩
+  rcases post with ⟨-, why, h, -⟩ | ⟨notRef, -, closing, changes, blk, acq, -, lotAt, hsec, htot, hw01, linv, hrec, htot1, htot2,
+      hnew⟩
   · cases h
   · have hlt := st0.routed _ ok.inside
     obtain ⟨raw, hraw⟩ : ∃ raw, (lots.sleeves o.sleeve).shards.val[o.pool.val / 8]? = some raw :=
@@ -420,7 +423,7 @@ theorem open_step (R : Reading J P Sec N) (lots : Inheriting) (bs : Fin 2 → �
     let b1 := b.retitle (Function.update b.holdings.holding R.taxable (Holding.inCommon H))
     have ag1 : R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b1 :=
       ag.congr (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) rfl rfl rfl rfl
-    obtain ⟨b', k', ⟨hstep, ag', hcc, hbc, hq⟩, hbhold, hchold⟩ := ag1.acquire (s := o.sleeve) (i := o.pool.val / 8) hlt
+    obtain ⟨b', k', ⟨hstep, ag', hcc, hbc, hq⟩, hbhold, hchold, blk', hblk', hbl'⟩ := ag1.acquire (s := o.sleeve) (i := o.pool.val / 8) hlt
       (a := Acct.of o.holding) (sec := o.pool.val) (date := o.acquired) (shares := o.q.val) (paid := 0)
       (paidH := 0) (cost := fun j => (o.basis.val[j.val]!).val) (c := closing) (ch := changes) acq rfl
       ⟨okb.lotKeyed _ small, okb.pooled _ small⟩ (okb.owned _ small)
@@ -442,7 +445,7 @@ theorem open_step (R : Reading J P Sec N) (lots : Inheriting) (bs : Fin 2 → �
     refine ⟨Function.update bs o.sleeve (Function.update (bs o.sleeve) (o.pool.val / 8) closing),
       Reading.extendSlot slotOf o.sleeve (o.pool.val / 8) (Acct.of o.holding)
         ((bs o.sleeve (o.pool.val / 8)).holdings.lots (Acct.of o.holding)).length
-        (b.holdings.lots R.taxable).length, b', 0 + (k' + 0), ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        (b.holdings.lots R.taxable).length, b', 0 + (k' + 0), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro t
       by_cases ht : t = o.sleeve
       · subst ht
@@ -484,6 +487,11 @@ theorem open_step (R : Reading J P Sec N) (lots : Inheriting) (bs : Fin 2 → �
       by_cases ht : t = o.sleeve
       · subst ht; rw [hw]; exact (receive_frame _ _ _ _ _ _ _ _ _ _ _ _ _ hout).1
       · rw [hn t ht]
+    · have dt1 : Dated R lots slotOf b1 := dt
+      have hbl1 : b'.holdings.lots R.taxable = b.holdings.lots R.taxable ++ [some blk'] := hbl'
+      exact dt1.extend ag1 st hblk' hbl1 hn fun t mem => by
+        rw [hw] at mem
+        exact (hnew t mem).imp_right fun ⟨h1, h2, h3, h4⟩ => ⟨by rw [h2], by rw [h1], h3, by rw [h4]⟩
 
 end Step
 
@@ -532,22 +540,23 @@ theorem open_all (R : Reading J P Sec N) (base : Fin N → Holding P) (title : �
         Ownership.MapsTo R.who (title a.val) ((bs s i).holdings.holding a).ownership)
       (_ : ∀ o ∈ os, o.holding.val < 3) (_ : ∀ o ∈ os, o.day.val = o.acquired.days)
       (_ : ∀ o ∈ os, o.pool.val < (lots.sleeves o.sleeve).index.pools.val.length) (lots' : Inheriting),
-      lots.openLots os = Result.ok (core.result.Result.Ok (), lots') →
+      lots.openLots os = Result.ok (core.result.Result.Ok (), lots') → Dated R lots slotOf b →
       ∃ (bs' : Fin 2 → ℕ → RustSpecBooks 2 Z) (slotOf' : Fin 2 → ℕ → Acct → ℕ → ℕ)
         (b' : Books J P (Fin N) Sec W) (k : J → P → Change),
         lots'.Stand bs' ∧ R.Agree slotOf' (fun s => (lots'.sleeves s).shards.length) bs' b' ∧
         b.run (openOps R base title os) = some (b', k) ∧ b'.holdings.cash = b.holdings.cash ∧
         (∀ a, a ≠ R.taxable → b'.holdings.holding a = base a) ∧
         (∀ s i, (bs' s i).holdings.holding = (bs s i).holdings.holding) ∧
-        ∀ t, (lots'.sleeves t).index.purchase_pool = (lots.sleeves t).index.purchase_pool := by
+        (∀ t, (lots'.sleeves t).index.purchase_pool = (lots.sleeves t).index.purchase_pool) ∧
+        Dated R lots' slotOf' b' := by
   induction os with
   | nil =>
-    intro lots bs st slotOf b ag hbase _ _ _ _ lots' h
+    intro lots bs st slotOf b ag hbase _ _ _ _ lots' h dt
     simp only [Inheriting.openLots, Result.ok.injEq, Prod.mk.injEq] at h
     obtain ⟨-, rfl⟩ := h
-    exact ⟨bs, slotOf, b, 0, st, ag, rfl, rfl, hbase, fun _ _ => rfl, fun _ => rfl⟩
+    exact ⟨bs, slotOf, b, 0, st, ag, rfl, rfl, hbase, fun _ _ => rfl, fun _ => rfl, dt⟩
   | cons o rest ih =>
-    intro lots bs st slotOf b ag hbase titled hold hday inside lots' h
+    intro lots bs st slotOf b ag hbase titled hold hday inside lots' h dt
     unfold Inheriting.openLots at h
     obtain ⟨⟨r1, lots1⟩, hr, h⟩ := bind_eq_ok' h
     cases r1 with
@@ -555,17 +564,17 @@ theorem open_all (R : Reading J P Sec N) (base : Fin N → Holding P) (title : �
     | Ok u =>
       cases u
       have ho := hold o (List.mem_cons_self ..)
-      obtain ⟨bs1, slot1, b1, k1, st1, ag1, hrun1, hc1, hb1, hh1, hp1⟩ := open_step R lots bs st slotOf b ag o
+      obtain ⟨bs1, slot1, b1, k1, st1, ag1, hrun1, hc1, hb1, hh1, hp1, dt1⟩ := open_step R lots bs st slotOf b ag o
         ⟨ho, inside o (List.mem_cons_self ..), hday o (List.mem_cons_self ..)⟩ base hbase
-        (title o.holding.val) (titled _ _ (Acct.of o.holding) (by simpa [Acct.of] using ho)) lots1 hr
-      obtain ⟨bs2, slot2, b2, k2, st2, ag2, hrun2, hc2, hb2, hh2, hp2⟩ := ih lots1 bs1 st1 slot1 b1 ag1 hb1
+        (title o.holding.val) (titled _ _ (Acct.of o.holding) (by simpa [Acct.of] using ho)) lots1 hr dt
+      obtain ⟨bs2, slot2, b2, k2, st2, ag2, hrun2, hc2, hb2, hh2, hp2, dt2⟩ := ih lots1 bs1 st1 slot1 b1 ag1 hb1
         (fun s i a ha => by rw [hh1 s i]; exact titled s i a ha)
         (fun x hx => hold x (List.mem_cons_of_mem _ hx)) (fun x hx => hday x (List.mem_cons_of_mem _ hx))
         (fun x hx => by
           rw [receiveLot_pools lots o _ lots1 hr]
-          exact inside x (List.mem_cons_of_mem _ hx)) lots' h
+          exact inside x (List.mem_cons_of_mem _ hx)) lots' h dt1
       refine ⟨bs2, slot2, b2, k1 + k2, st2, ag2, ?_, by rw [hc2, hc1], hb2,
-        fun s i => (hh2 s i).trans (hh1 s i), fun t => (hp2 t).trans (hp1 t)⟩
+        fun s i => (hh2 s i).trans (hh1 s i), fun t => (hp2 t).trans (hp1 t), dt2⟩
       have e : openOps R base title (o :: rest) = lotOps R base (title o.holding.val) o ++ openOps R base title rest := by
         simp [openOps]
       rw [e, Books.run_append, hrun1]
@@ -656,15 +665,20 @@ theorem opening_reads (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (lots0 : In
       Ownership.MapsTo R.who (title a.val) ((bsh s).holdings.holding a).ownership := fun s a ha => by
     unfold Ownership.MapsTo
     rw [titled _ ha, hown s a ha]
-  obtain ⟨bs', slotOf', b1, k, st', ag', hrun, -, -, hh, hp⟩ :=
+  have dt0 : Dated R lots0 (fun _ _ _ _ => 0) b0 := by
+    intro s t mem
+    obtain ⟨blk, f, -, -⟩ := (st s).live t mem
+    rw [hemp s] at f
+    simp at f
+  obtain ⟨bs', slotOf', b1, k, st', ag', hrun, -, -, hh, hp, dt'⟩ :=
     open_all R b0.holdings.holding title os lots0 _ st _ b0 ag (fun _ _ => rfl) (fun s _ => maps s)
-      hold hday inside lots' h
+      hold hday inside lots' h dt0
   have hpool' : ∀ s, (lots'.sleeves s).index.purchase_pool.val = pool s := fun s => by rw [hp s]; exact hpool s
   let b2 := b1.retitle (Function.update b0.holdings.holding R.taxable (Holding.inCommon (title 2)))
   have run2 : b1.run [Books.Op.retitle (Function.update b0.holdings.holding R.taxable (Holding.inCommon (title 2)))] =
       some (b2, 0 + 0) := by
     simp [Books.run, Books.step, b2, change_add_zero]
-  refine ⟨⟨bs', st', hpool'⟩, b2, k + (0 + 0), ?_, ⟨bs', slotOf', st', ?_, ?_⟩⟩
+  refine ⟨⟨bs', st', hpool'⟩, b2, k + (0 + 0), ?_, ⟨bs', slotOf', st', ?_, ?_, dt'⟩⟩
   · rw [taxableOps, Books.run_append, hrun]
     simp [run2]
   · exact ag'.congr (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) rfl rfl rfl rfl

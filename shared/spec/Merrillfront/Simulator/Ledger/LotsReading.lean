@@ -1,5 +1,6 @@
 module
 
+public import Merrillfront.Simulator.Ledger.Dates
 public import Merrillfront.Simulator.Ledger.LotsPassSpec
 public import Merrillfront.Simulator.Ledger.Month
 
@@ -1254,6 +1255,46 @@ theorem Agree.frame (ag : R.Agree slotOf cnt bs b) {b' : Books J P (Fin N) Sec W
     | lot a' n' => simp only [Reading.key, Key.lot.injEq] at e; exact e.1.symm
     | pool p => simp [Reading.key] at e
 
+omit [DecidableEq P] [DecidableEq Sec] in
+/-- A household slot whose block changes only in its date stands for the shard's slot it stood for. -/
+theorem BlkRel.redate {s : Fin 2} {x : Option (Option (Block ℕ ℕ))} {y : Option (Option (Block P Sec))}
+    (rel : R.BlkRel s x y) (f : Block P Sec → Block P Sec)
+    (hf : ∀ blk, (f blk).security = blk.security ∧ (f blk).owners = blk.owners) :
+    R.BlkRel s x (y.map (Option.map f)) := by
+  match x, rel with
+  | some (some blk), ⟨y', e, sec, maps⟩ =>
+    subst e
+    exact ⟨f y', rfl, by rw [(hf y').1, sec], by rw [(hf y').2]; exact maps⟩
+  | some none, rel =>
+    intro y' e
+    simp only [Option.map_eq_some_iff] at e
+    obtain ⟨o, ho, z, rfl, -⟩ := e
+    exact rel z ho
+  | none, rel =>
+    intro y' e
+    simp only [Option.map_eq_some_iff] at e
+    obtain ⟨o, ho, z, rfl, -⟩ := e
+    exact rel z ho
+
+/-- **The household reads the shards with its blocks redated**: a change of the taxable account's
+blocks' dates alone, the records, pooling and wrappers as they were, keeps the reading. -/
+theorem Agree.redate (ag : R.Agree slotOf cnt bs b) {b' : Books J P (Fin N) Sec W}
+    (hbl : ∀ x : ℕ, ∃ f : Date → Date, (b'.holdings.lots R.taxable)[x]? = ((b.holdings.lots R.taxable)[x]?).map
+      (Option.map fun (blk : Block P Sec) => { blk with acquired := f blk.acquired }))
+    (hbw : b'.holdings.wrapper = b.holdings.wrapper) (hbp : b'.pools = b.pools) (hbr : b'.records = b.records) :
+    R.Agree slotOf cnt bs b' := by
+  refine ⟨by rw [hbp, hbw]; exact ag.us_lot, by rw [hbp, hbw]; exact ag.ca_pool, ag.slot_inj, ag.shape, ag.sec8,
+    ag.owned, fun s i a n h1 l1 => ?_, fun s i a n h1 l1 => ?_, fun j s i m h1 k hk => ?_⟩
+  · have lt := ag.slot_lt s i a n h1 l1
+    obtain ⟨f, e⟩ := hbl (slotOf s i a n)
+    rw [List.getElem?_eq_getElem lt, Option.map_some] at e
+    exact (List.getElem?_eq_some_iff.mp e).1
+  · obtain ⟨f, e⟩ := hbl (slotOf s i a n)
+    rw [e]
+    exact (ag.blocks s i a n h1 l1).redate _ fun _ => ⟨rfl, rfl⟩
+  · rw [hbr]
+    exact ag.recs j s i m h1 k hk
+
 theorem pass_none_gen {J P A S W : Type} [DecidableEq J] [DecidableEq P] [DecidableEq A] [DecidableEq S]
     [Fintype A] (b : Books J P A S W) (a : A) (slot : ℕ) (d : P) (o : Ownership P)
     (v : J → Option Valued) (none : ∀ held, (b.holdings.lots a)[slot]? ≠ some (some held)) :
@@ -1527,7 +1568,7 @@ theorem Agree.step (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
     {op : Books.Op (Fin 2) ℕ Acct ℕ} (hk : Kind i op) {c : RustSpecBooks 2 Z} {ch : Fin 2 → ℕ → Change}
     (hst : (bs s i).step op = some (c, ch)) :
     ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
-      b.run e' = some (b', k') ∧ R.Agree slotOf cnt (setShard bs s i c) b' ∧
+      b.run e' = some (b', k') ∧ (∀ op ∈ e', op.KeepsDates) ∧ R.Agree slotOf cnt (setShard bs s i c) b' ∧
         b'.holdings.cash = b.holdings.cash ∧ ∀ d, d < 2 → (k' R.canada (R.who d)).gain = (ch 1 d).gain := by
   cases op with
   | deposit _ _ => exact hk.elim
@@ -1550,13 +1591,13 @@ theorem Agree.step (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
       refine ⟨[.pass R.taxable (slotOf s i a slot) (R.who d) (Ownership.sole (R.who heir)) (fun _ => none)],
         (b.pass R.taxable (slotOf s i a slot) (R.who d) (Ownership.sole (R.who heir)) (fun _ => none)).1,
         (b.pass R.taxable (slotOf s i a slot) (R.who d) (Ownership.sole (R.who heir)) (fun _ => none)).2,
-        ?_, by rw [hc]; exact ag', hcash, fun d' _ => ?_⟩
+        ?_, by simp [Books.Op.KeepsDates], by rw [hc]; exact ag', hcash, fun d' _ => ?_⟩
       · simp [Books.run, Books.step, change_add_zero]
       · rw [hch, Books.pass_gain_zero_gen, Books.pass_gain_zero_gen]
     · have hnone : ∀ held, ((bs s i).holdings.lots a)[slot]? ≠ some (some held) := fun held h => hex ⟨held, h⟩
       rw [pass_none_gen _ _ _ _ _ _ hnone] at hc hch
       subst hc hch
-      refine ⟨[], b, 0, rfl, ?_, rfl, fun d _ => rfl⟩
+      refine ⟨[], b, 0, rfl, by simp, ?_, rfl, fun d _ => rfl⟩
       simpa [setShard] using ag
   | deemSale j m key q v =>
     cases key with
@@ -1568,7 +1609,8 @@ theorem Agree.step (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
       subst hj
       obtain ⟨b', hb', hbh, ag'⟩ := ag.rebase hi hm (κ := .pool p) ⟨rfl, hp⟩ hr
       refine ⟨[.deemSale (R.country 1) (R.who m) (R.key slotOf s i (.pool p)) q v], b',
-        Books.only (R.country 1) (R.who m) { gain := (v : ℤ) - cost } + 0, ?_, ag', by rw [hbh], fun d hd => ?_⟩
+        Books.only (R.country 1) (R.who m) { gain := (v : ℤ) - cost } + 0, ?_, by simp [Books.Op.KeepsDates], ag',
+        by rw [hbh], fun d hd => ?_⟩
       · simp [Books.run, Books.step, hb']
       · have : R.who d = R.who m ↔ d = m := ⟨fun h => R.who_inj hd hm h, fun h => by rw [h]⟩
         rw [change_add_zero]
@@ -1586,7 +1628,8 @@ theorem Agree.step (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
       have hopen := lot_opened (bs s i) 0 m a n held hg
       obtain ⟨b', hb', hbh, ag'⟩ := ag.rebase hi hm (κ := .lot a n) ⟨rfl, hopen⟩ hr
       refine ⟨[.stepUp (R.country 0) (R.who m) (R.key slotOf s i (.lot a n)) q v], b',
-        Books.only (R.country 0) (R.who m) { stepped := (v : ℤ) - cost } + 0, ?_, ag', by rw [hbh], fun d hd => ?_⟩
+        Books.only (R.country 0) (R.who m) { stepped := (v : ℤ) - cost } + 0, ?_, by simp [Books.Op.KeepsDates], ag',
+        by rw [hbh], fun d hd => ?_⟩
       · simp [Books.run, Books.step, hb']
       · rw [change_add_zero]
         have : R.canada ≠ R.country 0 := by rw [R.country_zero]; exact Ne.symm R.us_ne_canada
@@ -1598,7 +1641,8 @@ theorem Agree.step (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
     refine ⟨[.retitle (Function.update b.holdings.holding R.taxable
       (Holding.inCommon (Ownership.sole (R.who heir))))],
       b.retitle (Function.update b.holdings.holding R.taxable
-        (Holding.inCommon (Ownership.sole (R.who heir)))), 0 + 0, ?_, ?_, rfl, fun d _ => by simp⟩
+        (Holding.inCommon (Ownership.sole (R.who heir)))), 0 + 0, ?_, by simp [Books.Op.KeepsDates], ?_, rfl,
+        fun d _ => by simp⟩
     · simp [Books.run, Books.step]
     · refine ag.congr ?_ ?_ ?_ ?_ rfl rfl rfl rfl
       · intro s' i' _; rw [setShard_apply]; split_ifs with e
@@ -1636,7 +1680,7 @@ def StepReads (R : Reading J P Sec N) [DecidableEq J] (slotOf : Fin 2 → ℕ �
     ∀ (s : Fin 2) (i : ℕ), i < cnt s → ∀ op, K i op → ∀ (c : RustSpecBooks 2 Z) (ch : Fin 2 → ℕ → Change),
       (bs s i).step op = some (c, ch) →
       ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
-        b.run e' = some (b', k') ∧ R.Agree slotOf cnt (setShard bs s i c) b' ∧
+        b.run e' = some (b', k') ∧ (∀ op ∈ e', op.KeepsDates) ∧ R.Agree slotOf cnt (setShard bs s i c) b' ∧
           b'.holdings.cash = Function.update b.holdings.cash R.taxable (b.holdings.cash R.taxable + δ op) ∧
           Q ch k'
 
@@ -1668,26 +1712,27 @@ theorem Agree.runG {K : ℕ → Books.Op (Fin 2) ℕ Acct ℕ → Prop} {δ : Bo
       (b : Books J P (Fin N) Sec W), R.Agree slotOf cnt bs b → (∀ op ∈ l, K i op) →
       ∀ (c : RustSpecBooks 2 Z) (ch : Fin 2 → ℕ → Change), (bs s i).run l = some (c, ch) →
       ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
-        b.run e' = some (b', k') ∧ R.Agree slotOf cnt (setShard bs s i c) b' ∧
+        b.run e' = some (b', k') ∧ (∀ op ∈ e', op.KeepsDates) ∧ R.Agree slotOf cnt (setShard bs s i c) b' ∧
           b'.holdings.cash = Function.update b.holdings.cash R.taxable
             (b.holdings.cash R.taxable + (l.map δ).sum) ∧ Q ch k'
   | [], bs, b, ag, _, c, ch, hrun => by
     simp only [Books.run, Option.some.injEq, Prod.mk.injEq] at hrun
     obtain ⟨rfl, rfl⟩ := hrun
-    refine ⟨[], b, 0, rfl, ?_, by simp, hQ0⟩
+    refine ⟨[], b, 0, rfl, by simp, ?_, by simp, hQ0⟩
     simpa [setShard] using ag
   | op :: rest, bs, b, ag, hk, c, ch, hrun => by
     obtain ⟨⟨c1, ch1⟩, hst, hrest⟩ := Option.bind_eq_some_iff.mp hrun
     obtain ⟨⟨c2, ch2⟩, hr2, he⟩ := Option.map_eq_some_iff.mp hrest
     simp only [Prod.mk.injEq] at he
     obtain ⟨rfl, rfl⟩ := he
-    obtain ⟨e1, b1, k1, he1, ag1, hc1, hg1⟩ := hS bs b ag s i hi op (hk op (by simp)) c1 ch1 hst
+    obtain ⟨e1, b1, k1, he1, kd1, ag1, hc1, hg1⟩ := hS bs b ag s i hi op (hk op (by simp)) c1 ch1 hst
     have hsh : (setShard bs s i c1) s i = c1 := by simp [setShard_apply]
     rw [← hsh] at hr2
-    obtain ⟨e2, b2, k2, he2, ag2, hc2, hg2⟩ :=
+    obtain ⟨e2, b2, k2, he2, kd2, ag2, hc2, hg2⟩ :=
       Agree.runG hQ0 hQ hS hi rest (setShard bs s i c1) b1 ag1 (fun o ho => hk o (by simp [ho])) c2 ch2 hr2
     rw [setShard_setShard] at ag2
-    refine ⟨e1 ++ e2, b2, k1 + k2, ?_, ag2, ?_, hQ _ _ _ _ hg1 hg2⟩
+    refine ⟨e1 ++ e2, b2, k1 + k2, ?_, fun o ho => (List.mem_append.mp ho).elim (kd1 o) (kd2 o), ag2, ?_,
+      hQ _ _ _ _ hg1 hg2⟩
     · rw [Books.run_append, he1]
       simp [he2]
     · rw [hc2, hc1]
@@ -1706,12 +1751,12 @@ theorem Agree.composeG {K : ℕ → Books.Op (Fin 2) ℕ Acct ℕ → Prop} {δ 
     (bm : ℕ → RustSpecBooks 2 Z) (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) (k : ℕ → Fin 2 → ℕ → Change)
     (hrun : ∀ i, i < cnt s → (bs s i).run (e i) = some (bm i, k i)) (hk : Kinds K e) :
     ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
-      b.run e' = some (b', k') ∧ R.Agree slotOf cnt (Function.update bs s bm) b' ∧
+      b.run e' = some (b', k') ∧ (∀ op ∈ e', op.KeepsDates) ∧ R.Agree slotOf cnt (Function.update bs s bm) b' ∧
         b'.holdings.cash = Function.update b.holdings.cash R.taxable
           (b.holdings.cash R.taxable + ∑ i ∈ Finset.range (cnt s), ((e i).map δ).sum) ∧
         Q (sumUpTo k (cnt s)) k' := by
   have key : ∀ n, n ≤ cnt s → ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W)
-      (k' : J → P → Change), b.run e' = some (b', k') ∧
+      (k' : J → P → Change), b.run e' = some (b', k') ∧ (∀ op ∈ e', op.KeepsDates) ∧
         R.Agree slotOf cnt (fun s' i' => if s' = s ∧ i' < n then bm i' else bs s' i') b' ∧
         b'.holdings.cash = Function.update b.holdings.cash R.taxable
           (b.holdings.cash R.taxable + ∑ i ∈ Finset.range n, ((e i).map δ).sum) ∧
@@ -1720,12 +1765,12 @@ theorem Agree.composeG {K : ℕ → Books.Op (Fin 2) ℕ Acct ℕ → Prop} {δ 
     induction n with
     | zero =>
       intro _
-      refine ⟨[], b, 0, rfl, ?_, by simp, hQ0⟩
+      refine ⟨[], b, 0, rfl, by simp, ?_, by simp, hQ0⟩
       simpa using ag
     | succ n ih =>
       intro hn
-      obtain ⟨e1, b1, k1, he1, ag1, hc1, hg1⟩ := ih (by omega)
-      obtain ⟨e2, b2, k2, he2, ag2, hc2, hg2⟩ := Agree.runG (R := R) hQ0 hQ hS (by omega : n < cnt s) (e n)
+      obtain ⟨e1, b1, k1, he1, kd1, ag1, hc1, hg1⟩ := ih (by omega)
+      obtain ⟨e2, b2, k2, he2, kd2, ag2, hc2, hg2⟩ := Agree.runG (R := R) hQ0 hQ hS (by omega : n < cnt s) (e n)
         (fun s' i' => if s' = s ∧ i' < n then bm i' else bs s' i') b1 ag1 (hk n) (bm n) (k n)
         (by simpa using hrun n (by omega))
       have heq : setShard (fun s' i' => if s' = s ∧ i' < n then bm i' else bs s' i') s n (bm n) =
@@ -1741,15 +1786,15 @@ theorem Agree.composeG {K : ℕ → Books.Op (Fin 2) ℕ Acct ℕ → Prop} {δ 
             · simp [h1, h3, show ¬ i' < n + 1 by omega, h2]
         · simp [h1]
       rw [heq] at ag2
-      refine ⟨e1 ++ e2, b2, k1 + k2, ?_, ag2, ?_, ?_⟩
+      refine ⟨e1 ++ e2, b2, k1 + k2, ?_, fun o ho => (List.mem_append.mp ho).elim (kd1 o) (kd2 o), ag2, ?_, ?_⟩
       · rw [Books.run_append, he1]
         simp [he2]
       · rw [hc2, hc1]
         simp only [Function.update_self]
         rw [cash_add, Finset.sum_range_succ]
       · exact hQ _ _ _ _ hg1 hg2
-  obtain ⟨e', b', k', h1, h2, h3, h4⟩ := key (cnt s) le_rfl
-  refine ⟨e', b', k', h1, h2.of_eq (fun s' i' hi' => ?_), h3, h4⟩
+  obtain ⟨e', b', k', h1, kd, h2, h3, h4⟩ := key (cnt s) le_rfl
+  refine ⟨e', b', k', h1, kd, h2.of_eq (fun s' i' hi' => ?_), h3, h4⟩
   by_cases h : s' = s
   · subst h; simp [hi']
   · simp [h]
@@ -1761,24 +1806,8 @@ def DeathQ (R : Reading J P Sec N) (ch : Fin 2 → ℕ → Change) (k : J → P 
 variable [DecidableEq J] in
 theorem deathReads : StepReads R slotOf cnt (fun i op => Kind i op) (fun _ => 0) (DeathQ R) (Z := Z) (W := W) := by
   intro bs b ag s i hi op hk c ch hst
-  obtain ⟨e', b', k', he, ag', hc, hg⟩ := ag.step hi hk hst
-  exact ⟨e', b', k', he, ag', by simp [hc], hg⟩
-
-variable [DecidableEq J] in
-/-- **A script of one shard is a script of the household.** -/
-theorem Agree.run {s : Fin 2} {i : ℕ} (hi : i < cnt s) :
-    ∀ (l : List (Books.Op (Fin 2) ℕ Acct ℕ)) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z)
-      (b : Books J P (Fin N) Sec W), R.Agree slotOf cnt bs b → (∀ op ∈ l, Kind i op) →
-      ∀ (c : RustSpecBooks 2 Z) (ch : Fin 2 → ℕ → Change), (bs s i).run l = some (c, ch) →
-      ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
-        b.run e' = some (b', k') ∧ R.Agree slotOf cnt (setShard bs s i c) b' ∧
-          b'.holdings.cash = b.holdings.cash ∧ ∀ d, d < 2 → (k' R.canada (R.who d)).gain = (ch 1 d).gain := by
-  intro l bs b ag hk c ch hrun
-  obtain ⟨e', b', k', he, ag', hc, hq⟩ :=
-    Agree.runG (R := R) (K := fun i op => Kind i op) (Q := DeathQ R)
-      (fun d _ => by simp) (fun ch k ch' k' h h' d hd => by simp [h d hd, h' d hd]) deathReads hi l bs b ag hk c ch hrun
-  refine ⟨e', b', k', he, ag', ?_, hq⟩
-  rw [hc]; simp
+  obtain ⟨e', b', k', he, kd, ag', hc, hg⟩ := ag.step hi hk hst
+  exact ⟨e', b', k', he, kd, ag', by simp [hc], hg⟩
 
 variable [DecidableEq J] in
 /-- **The scripts of the first `n` shards of a sleeve are a script of the household**, which realizes in
@@ -1787,13 +1816,13 @@ theorem Agree.compose (ag : R.Agree slotOf cnt bs b) (s : Fin 2) (bm : ℕ → R
     (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) (k : ℕ → Fin 2 → ℕ → Change)
     (hrun : ∀ i, i < cnt s → (bs s i).run (e i) = some (bm i, k i)) (hk : Kinds Kind e) :
     ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
-      b.run e' = some (b', k') ∧ R.Agree slotOf cnt (Function.update bs s bm) b' ∧
+      b.run e' = some (b', k') ∧ (∀ op ∈ e', op.KeepsDates) ∧ R.Agree slotOf cnt (Function.update bs s bm) b' ∧
         b'.holdings.cash = b.holdings.cash ∧
         ∀ d, d < 2 → (k' R.canada (R.who d)).gain = ∑ i ∈ Finset.range (cnt s), (k i 1 d).gain := by
-  obtain ⟨e', b', k', he, ag', hc, hq⟩ :=
+  obtain ⟨e', b', k', he, kd, ag', hc, hq⟩ :=
     Agree.composeG (R := R) (K := fun i op => Kind i op) (Q := DeathQ R)
       (fun d _ => by simp) (fun ch k ch' k' h h' d hd => by simp [h d hd, h' d hd]) deathReads ag s bm e k hrun hk
-  refine ⟨e', b', k', he, ag', ?_, fun d hd => ?_⟩
+  refine ⟨e', b', k', he, kd, ag', ?_, fun d hd => ?_⟩
   · rw [hc]; simp
   · rw [hq d hd, sumUpTo_gain]
 
@@ -1824,7 +1853,9 @@ theorem Agree.acquire (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi :
       c.holdings.cash = Function.update (bs s i).holdings.cash a ((bs s i).holdings.cash a - paid) ∧
       b'.holdings.cash = Function.update b.holdings.cash R.taxable (b.holdings.cash R.taxable - paidH) ∧
       ∀ (j : Fin 2) d, d < 2 → k' (R.country j) (R.who d) = ch j d) ∧
-      b'.holdings.holding = b.holdings.holding ∧ c.holdings.holding = (bs s i).holdings.holding := by
+      b'.holdings.holding = b.holdings.holding ∧ c.holdings.holding = (bs s i).holdings.holding ∧
+      ∃ blk : Block P Sec, blk.acquired = date ∧
+        b'.holdings.lots R.taxable = b.holdings.lots R.taxable ++ [some blk] := by
   have hst' : (bs s i).acquire a sec date shares paid cost = some (c, ch) := hst
   obtain ⟨pos, pf, wd, hch, hcp, hcr, hck⟩ := Books.acquire_inv hst'
   obtain ⟨-, rfl⟩ := Holdings.withdraw_accepted _ _ _ _ wd
@@ -1855,7 +1886,8 @@ theorem Agree.acquire (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi :
       ((bs s i).holdings.block a sec date shares pos).owners.partOf n m.val := fun m n => by
     have := tM.partOf hf tsmall n m.2
     rwa [R.who_eq m.2] at this
-  refine ⟨b', k', ⟨by simpa [Books.step] using hb', ?_, hcc, hbc, ?_⟩, by rw [hbh]; rfl, by rw [hch]; rfl⟩
+  refine ⟨b', k', ⟨by simpa [Books.step] using hb', ?_, hcc, hbc, ?_⟩, by rw [hbh]; rfl, by rw [hch]; rfl,
+    _, rfl, by rw [hbl, Function.update_self]⟩
   swap
   · intro j d hd
     rw [hbk, hck]
@@ -2179,49 +2211,10 @@ theorem Agree.withdraw (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} {a :
   · rw [hc]
   · rw [hc]
 
-/-- The operations of a sale's scripts on a shard: sells, and withdrawals that sweep the cash the sells
-leave in the shard. -/
-def SaleKind : ℕ → Books.Op (Fin 2) ℕ Acct ℕ → Prop
-  | _, .sell _ _ _ _ _ => True
-  | _, .withdraw _ _ => True
-  | _, _ => False
-
-/-- Cash a shard's operation brings into the household: what a sale pays. -/
-def saleCash : Books.Op (Fin 2) ℕ Acct ℕ → ℕ
-  | .sell _ _ _ paid _ => paid
-  | _ => 0
-
 /-- A sale's household script realizes what the shards' realized: for each country and each owner,
 the whole change (gain and what left their record). -/
 def SaleQ (R : Reading J P Sec N) (ch : Fin 2 → ℕ → Change) (k : J → P → Change) : Prop :=
   ∀ (j : Fin 2) d, d < 2 → k (R.country j) (R.who d) = ch j d
-
-theorem Change.fun_add_zero {α β : Type} (k : α → β → Change) : k + 0 = k := by
-  funext x y
-  ext <;> simp [Pi.add_apply]
-
-variable [DecidableEq J] in
-theorem saleReads : StepReads R slotOf cnt SaleKind saleCash (SaleQ R) (Z := Z) (W := W) := by
-  intro bs b ag s i hi op hk c ch hst
-  cases op with
-  | sell a slot shares paid pr =>
-    obtain ⟨b', k', hb', ag', -, hbc, hq, -, -⟩ := ag.sell hi hst
-    exact ⟨[.sell R.taxable (slotOf s i a slot) shares paid (R.proceeds pr)], b', k',
-      by simp [Books.run, hb', Change.fun_add_zero], ag', hbc, hq⟩
-  | withdraw a amt =>
-    obtain ⟨ag', rfl, -, -⟩ := ag.withdraw hst
-    exact ⟨[], b, 0, rfl, ag', by simp [saleCash], fun j d _ => rfl⟩
-  | deposit _ _ => exact hk.elim
-  | transfer _ _ _ => exact hk.elim
-  | acquire _ _ _ _ _ _ => exact hk.elim
-  | split _ _ _ => exact hk.elim
-  | pass _ _ _ _ _ => exact hk.elim
-  | defer _ _ _ _ _ => exact hk.elim
-  | deny _ _ _ => exact hk.elim
-  | stepUp _ _ _ _ _ => exact hk.elim
-  | deemSale _ _ _ _ _ => exact hk.elim
-  | retitle _ => exact hk.elim
-  | hold _ _ _ => exact hk.elim
 
 theorem sumUpTo_left (k : ℕ → Fin 2 → ℕ → Change) (n : ℕ) (j : Fin 2) (d : ℕ) :
     (sumUpTo k n j d).left = ∑ i ∈ Finset.range n, (k i j d).left := by
@@ -2229,30 +2222,6 @@ theorem sumUpTo_left (k : ℕ → Fin 2 → ℕ → Change) (n : ℕ) (j : Fin 2
   | zero => simp [sumUpTo]
   | succ n ih =>
     simp only [sumUpTo, Pi.add_apply, Change.left_add, Finset.sum_range_succ, ih]
-
-variable [DecidableEq J] in
-/-- **A sale's scripts on the first shards of a sleeve are a script of the household.** The household's
-script is the shards' scripts one after another (shard 0's first, each in the order it was sold),
-each sell renamed to the taxable account's slot and each sweep dropped. Each owner realizes in each
-country, in the household, the sum of what the shards realized for them there: gain and what left
-their record, both countries. The taxable account's cash rises by what the sales paid; the
-shards' cash is not read. -/
-theorem Agree.composeSale (ag : R.Agree slotOf cnt bs b) (s : Fin 2) (bm : ℕ → RustSpecBooks 2 Z)
-    (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) (k : ℕ → Fin 2 → ℕ → Change)
-    (hrun : ∀ i, i < cnt s → (bs s i).run (e i) = some (bm i, k i)) (hk : Kinds SaleKind e) :
-    ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
-      b.run e' = some (b', k') ∧ R.Agree slotOf cnt (Function.update bs s bm) b' ∧
-        b'.holdings.cash = Function.update b.holdings.cash R.taxable
-          (b.holdings.cash R.taxable + ∑ i ∈ Finset.range (cnt s), ((e i).map saleCash).sum) ∧
-        ∀ (j : Fin 2) d, d < 2 →
-          (k' (R.country j) (R.who d)).gain = ∑ i ∈ Finset.range (cnt s), (k i j d).gain ∧
-          (k' (R.country j) (R.who d)).left = ∑ i ∈ Finset.range (cnt s), (k i j d).left := by
-  obtain ⟨e', b', k', he, ag', hc, hq⟩ :=
-    Agree.composeG (R := R) (K := SaleKind) (Q := SaleQ R)
-      (fun j d _ => rfl) (fun ch k ch' k' h h' j d hd => by simp [h j d hd, h' j d hd]) saleReads ag s bm e k hrun hk
-  refine ⟨e', b', k', he, ag', hc, fun j d hd => ?_⟩
-  rw [hq j d hd, sumUpTo_gain, sumUpTo_left]
-  exact ⟨rfl, rfl⟩
 
 
 omit [DecidableEq P] [DecidableEq Sec] in

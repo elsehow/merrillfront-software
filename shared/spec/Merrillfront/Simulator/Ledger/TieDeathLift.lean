@@ -87,7 +87,9 @@ ledger is told to deem the pools sold exactly when Canada's law deems the dead o
 (`deemed_iff`); the specification's prices of the pools are the ledger's quotes (`price`); the US counts
 cents as they are and Canada at the lots' rate, which is not zero (`us_cents`, `fx_pos`, `ca_cents`). Facts
 about the law: the US deems no sale at a death, Canada steps nothing up and counts a block as its owners hold
-it (`nodeem`, `nostep`, `counts`). -/
+it (`nodeem`, `nostep`, `counts`), and the two are the only countries (`countries`). A holding's step that
+gives the whole of a lot starts on the US inherited start of the death's date (`start`; the shell's
+`DeathArgs` building, `realization.rs`). -/
 theorem death_keeps_lotsCorr_month (R : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     {s s' : MState (inheritingSpec (W := W) (Z := Z) R pool) S} {a : DeathArgs} {ev : books.ledger.Death}
     (hev : a.death = some ev) (hpre : DeathPre inheritingBI (inheritingSpec (W := W) (Z := Z) R pool) s a)
@@ -111,7 +113,11 @@ theorem death_keeps_lotsCorr_month (R : Lots.Reading J P Sec N) (pool : Fin 2 �
       Quote.count (Currency := Unit) (c := ()) (d := ()) ⟨rate, s.lots.fx.val, by simp [rate], fx_pos⟩)
     (nodeem : ∀ st sp, (law R.us).atDeath st sp ≠ .deemSale)
     (nostep : ∀ st sp, (law R.canada).atDeath st sp ≠ .stepUp)
-    (counts : ∀ holding owners surv, (law R.canada).counts holding owners (R.person m) surv = owners) :
+    (counts : ∀ holding owners surv, (law R.canada).counts holding owners (R.person m) surv = owners)
+    (countries : ∀ j, j = R.us ∨ j = R.canada)
+    (start : ∀ (a : Acct) (stp : books.lots.Step), stepOf s.lots.steps a = some stp →
+      books.postings.RATE.val ≤ stp.share.val →
+      ∃ day, Law.US.inheritedHoldingStart date = some day ∧ stp.start_day.val = day.days) :
     LotsCorr (inheritingSpec (W := W) (Z := Z) R pool) s' h' := by
   obtain ⟨hd, hrange⟩ := hpre ev hev
   have e : m = ⟨ev.decedent.val, hd⟩ := Fin.ext hm.symm
@@ -121,7 +127,7 @@ theorem death_keeps_lotsCorr_month (R : Lots.Reading J P Sec N) (pool : Fin 2 �
     rcases hv : a.quote.val with _ | ⟨q0, _ | ⟨q1, _ | ⟨x, t⟩⟩⟩ <;> simp [hv] at hlen
     exact ⟨q0, q1, rfl⟩
   obtain ⟨hp0, hp1⟩ := hrange q0 q1 hq
-  obtain ⟨bs, slotOf, st, ag, own⟩ := hc
+  obtain ⟨bs, slotOf, st, ag, own, dt⟩ := hc
   obtain ⟨-, -, hpool⟩ := s.inv
   -- the two passings, as the ledger's death runs them
   have hb := inheritingBequest (W := W) (Z := Z) R pool
@@ -172,6 +178,7 @@ theorem death_keeps_lotsCorr_month (R : Lots.Reading J P Sec N) (pool : Fin 2 �
       counts := counts }
   show (inheritingSpec (W := W) (Z := Z) R pool).Rep s'.lots h'.books
   rw [hl]
-  exact death_keeps_lotsCorr R pool st hpool ag own ev.decedent hd ev.deemed q0 q1 inp h0' h1' hdie
+  exact death_keeps_lotsCorr R pool st hpool ag own ev.decedent hd ev.deemed q0 q1 inp h0' h1' hdie dt countries
+    start
 
 end Merrillfront.Simulator.Ledger.Tie

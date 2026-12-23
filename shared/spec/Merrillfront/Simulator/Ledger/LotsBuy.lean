@@ -229,10 +229,15 @@ theorem received_outcome (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBoo
         ((lots.withSleeve ⟨s.val, hs⟩ index' shards').sleeves ⟨s.val, hs⟩).shards.length =
           (lots.sleeves ⟨s.val, hs⟩).shards.length ∧
         inheritingUnits (lots.withSleeve ⟨s.val, hs⟩ index' shards') s.val = inheritingUnits lots s.val + q.val ∧
-        ∀ t, t < 2 → t ≠ s.val → inheritingUnits (lots.withSleeve ⟨s.val, hs⟩ index' shards') t =
-          inheritingUnits lots t) := by
+        (∀ t, t < 2 → t ≠ s.val → inheritingUnits (lots.withSleeve ⟨s.val, hs⟩ index' shards') t =
+          inheritingUnits lots t) ∧
+        ∀ t ∈ ((lots.withSleeve ⟨s.val, hs⟩ index' shards').sleeves ⟨s.val, hs⟩).index.lots.val,
+          t ∈ (lots.sleeves ⟨s.val, hs⟩).index.lots.val ∨ (t.holding = books.lots.PURCHASE_HOLDING ∧
+            t.pool = (lots.sleeves ⟨s.val, hs⟩).index.purchase_pool ∧
+            t.slot.val = ((bs ⟨s.val, hs⟩ ((lots.sleeves ⟨s.val, hs⟩).index.purchase_pool.val / 8)).holdings.lots
+              (Acct.of books.lots.PURCHASE_HOLDING)).length ∧ t.metadata.day.val = acquired.days)) := by
   have st0 := st ⟨s.val, hs⟩
-  rcases post with ⟨-, why, hr, h1, h2⟩ | ⟨notRef, hr, closing, changes, blk, acq, -, lotAt, hsec, htot, hw01, linv, hrec, htot1, htot2⟩
+  rcases post with ⟨-, why, hr, h1, h2⟩ | ⟨notRef, hr, closing, changes, blk, acq, -, lotAt, hsec, htot, hw01, linv, hrec, htot1, htot2, hnew⟩
   · simp only at hr h1 h2
     subst h1 h2
     exact Or.inl ⟨Inheriting.withSleeve_self lots _, why, hr⟩
@@ -242,7 +247,7 @@ theorem received_outcome (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBoo
       simp [Inheriting.withSleeve]
     have hn : ∀ t : Fin 2, t ≠ ⟨s.val, hs⟩ → (lots.withSleeve ⟨s.val, hs⟩ index' shards').sleeves t = lots.sleeves t := by
       intro t ht; simp [Inheriting.withSleeve, Function.update_of_ne ht]
-    refine Or.inr ⟨hr, pos, closing, changes, st0.routed _ st0.purchase, ?_, ?_, hn, ?_, ?_, ?_⟩
+    refine Or.inr ⟨hr, pos, closing, changes, st0.routed _ st0.purchase, ?_, ?_, hn, ?_, ?_, ?_, ?_⟩
     · rw [purchase_eq]; exact acq
     · intro t
       by_cases ht : t = ⟨s.val, hs⟩
@@ -259,6 +264,63 @@ theorem received_outcome (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBoo
     · intro t ht hne
       simp only [inheritingUnits, ht, ↓reduceDIte]
       rw [hn ⟨t, ht⟩ (fun e => hne (by simpa using congrArg Fin.val e))]
+    · rw [hw, purchase_eq]
+      exact hnew
+
+/-- **A lot received keeps every lot dated as its block.** The lots stood for `bs`, and the household's
+books `b` read them with every lot dated as its block; the household's taxable account then took one
+block `blk`, acquired on `date`, at its end, and the lots after are as before but in sleeve `s`, whose
+lots are the old ones and lots dated on `date` in slot `n` (the number of the shard's lots of the
+account `a`, before) of the account `a` in shard `i`. Then with that slot read as the new block
+(`extendSlot`) every lot after is dated as its block. -/
+theorem Dated.extend {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
+    {R : Reading J P Sec N} {lots lots' : Inheriting} {bs : Fin 2 → ℕ → RustSpecBooks 2 Z}
+    {slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ} {b b' : Books J P (Fin N) Sec W}
+    (dt : Dated R lots slotOf b) (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b)
+    (st : lots.Stand bs) {s : Fin 2} {i : ℕ} {a : Acct} {date : Date} {blk : Block P Sec}
+    (hblk : blk.acquired = date) (hbl : b'.holdings.lots R.taxable = b.holdings.lots R.taxable ++ [some blk])
+    (hother : ∀ t : Fin 2, t ≠ s → lots'.sleeves t = lots.sleeves t)
+    (hnew : ∀ t ∈ (lots'.sleeves s).index.lots.val, t ∈ (lots.sleeves s).index.lots.val ∨
+      (t.pool.val / 8 = i ∧ Acct.of t.holding = a ∧ t.slot.val = ((bs s i).holdings.lots a).length ∧
+        t.metadata.day.val = date.days)) :
+    Dated R lots' (Reading.extendSlot slotOf s i a ((bs s i).holdings.lots a).length
+      (b.holdings.lots R.taxable).length) b' := by
+  have old : ∀ s' (t : books.lots.Ticket books.lots.Scheduling), t ∈ (lots.sleeves s').index.lots.val →
+      ∀ y : Block P Sec, (b'.holdings.lots R.taxable)[Reading.extendSlot slotOf s i a
+          ((bs s i).holdings.lots a).length (b.holdings.lots R.taxable).length s' (t.pool.val / 8)
+          (Acct.of t.holding) t.slot.val]? = some (some y) → y.acquired.days = t.metadata.day.val := by
+    intro s' t mem y hy
+    obtain ⟨blk0, f0, -, -⟩ := (st s').live t mem
+    have l0 := (List.getElem?_eq_some_iff.mp f0).1
+    have ne : Reading.extendSlot slotOf s i a ((bs s i).holdings.lots a).length (b.holdings.lots R.taxable).length
+        s' (t.pool.val / 8) (Acct.of t.holding) t.slot.val = slotOf s' (t.pool.val / 8) (Acct.of t.holding)
+          t.slot.val := by
+      unfold Reading.extendSlot
+      split_ifs with c
+      · obtain ⟨rfl, e1, e2, e3⟩ := c
+        rw [e1, e2, e3] at l0
+        exact absurd l0 (Nat.lt_irrefl _)
+      · rfl
+    rw [ne] at hy
+    have lt := ag.slot_lt s' _ _ _ ((st s').ticketShard t mem).1 l0
+    rw [hbl, List.getElem?_append_left lt] at hy
+    exact dt s' t mem y hy
+  intro s' t mem y hy
+  by_cases e : s' = s
+  · subst e
+    rcases hnew t mem with hold | ⟨h1, h2, h3, h4⟩
+    · exact old _ t hold y hy
+    · have at_ : Reading.extendSlot slotOf s' i a ((bs s' i).holdings.lots a).length
+          (b.holdings.lots R.taxable).length s' (t.pool.val / 8) (Acct.of t.holding) t.slot.val =
+          (b.holdings.lots R.taxable).length := by
+        unfold Reading.extendSlot
+        simp only [h1, h2, h3, and_self, ↓reduceIte]
+      rw [at_, hbl, List.getElem?_append_right le_rfl, Nat.sub_self] at hy
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at hy
+      subst hy
+      rw [hblk, h4]
+  · rw [hother s' e] at mem
+    exact old s' t mem y hy
 
 /-- **The household's entry for a receipt into a sleeve's purchase pool.** The real lots stood for `bs`
 and the household's books `b` read them; the sleeve's purchase pool took one acquisition of `u` units,
@@ -284,7 +346,12 @@ theorem received_entries {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Decid
       ((lots.sleeves ⟨s.val, hs⟩).index.purchase_pool.val / 8) closing)))
     (hother : ∀ t : Fin 2, t ≠ ⟨s.val, hs⟩ → lots'.sleeves t = lots.sleeves t)
     (hlen : (lots'.sleeves ⟨s.val, hs⟩).shards.length = (lots.sleeves ⟨s.val, hs⟩).shards.length)
-    (hcash : paid ≤ b.holdings.cash R.taxable) :
+    (hcash : paid ≤ b.holdings.cash R.taxable) (dt : Dated R lots slotOf b)
+    (hnew : ∀ t ∈ (lots'.sleeves ⟨s.val, hs⟩).index.lots.val,
+      t ∈ (lots.sleeves ⟨s.val, hs⟩).index.lots.val ∨ (t.holding = books.lots.PURCHASE_HOLDING ∧
+        t.pool = (lots.sleeves ⟨s.val, hs⟩).index.purchase_pool ∧
+        t.slot.val = ((bs ⟨s.val, hs⟩ ((lots.sleeves ⟨s.val, hs⟩).index.purchase_pool.val / 8)).holdings.lots
+          (Acct.of books.lots.PURCHASE_HOLDING)).length ∧ t.metadata.day.val = date.days)) :
     ∃ (b' : Books J P (Fin N) Sec W) (k : J → P → Change),
       b.run [Books.Op.acquire R.taxable ((inheritingSpec (W := W) (Z := Z) R pool).sleeve ⟨s.val, hs⟩) date
           u paid (R.proceeds cost)] = some (b', k) ∧
@@ -301,7 +368,7 @@ theorem received_entries {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Decid
   have ok := (st ⟨s.val, hs⟩).shard _ raw hraw
   have small : (Acct.of books.lots.PURCHASE_HOLDING).val < 3 := by
     rw [purchase_eq]; simp [Acct.of]
-  obtain ⟨b', k', ⟨hstep, ag', hcc, hbc, hq⟩, hbhold, hchold⟩ := ag.acquire (s := ⟨s.val, hs⟩)
+  obtain ⟨b', k', ⟨hstep, ag', hcc, hbc, hq⟩, hbhold, hchold, blk, hblk, hbl⟩ := ag.acquire (s := ⟨s.val, hs⟩)
     (i := sl.index.purchase_pool.val / 8) hlt (a := Acct.of books.lots.PURCHASE_HOLDING)
     (sec := sl.index.purchase_pool.val) (date := date) (shares := u) (paid := 0) (paidH := paid)
     (cost := cost) (c := closing) (ch := changes) acq rfl
@@ -314,7 +381,7 @@ theorem received_entries {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Decid
   refine ⟨b', k' + 0, ?_, ⟨Reading.setShard bs ⟨s.val, hs⟩ (sl.index.purchase_pool.val / 8) closing,
     Reading.extendSlot slotOf ⟨s.val, hs⟩ (sl.index.purchase_pool.val / 8) (Acct.of books.lots.PURCHASE_HOLDING)
       ((bs ⟨s.val, hs⟩ (sl.index.purchase_pool.val / 8)).holdings.lots (Acct.of books.lots.PURCHASE_HOLDING)).length
-      (b.holdings.lots R.taxable).length, st', ?_, ?_⟩, ?_, ?_⟩
+      (b.holdings.lots R.taxable).length, st', ?_, ?_, ?_⟩, ?_, ?_⟩
   · have : (inheritingSpec (W := W) (Z := Z) R pool).sleeve ⟨s.val, hs⟩ = R.secOf ⟨s.val, hs⟩ sl.index.purchase_pool.val := by
       simp only [inheritingSpec]
       rw [hpool]
@@ -331,6 +398,8 @@ theorem received_entries {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Decid
       rw [hchold, ← he]
       exact own _
     · exact own t
+  · exact dt.extend ag st hblk hbl hother fun t mem => (hnew t mem).imp_right fun ⟨h1, h2, h3, h4⟩ =>
+      ⟨by rw [h2], by rw [h1], h3, h4⟩
   · rw [hbc]; simp only [Function.update_self]; omega
   · intro a ha
     rw [hbc, Function.update_of_ne ha]

@@ -1,5 +1,6 @@
 module
 
+public import Merrillfront.Simulator.Ledger.Dates
 public import Merrillfront.Simulator.Ledger.TieDeathRun
 
 /-!
@@ -317,17 +318,59 @@ theorem passes_lots (h : Household Jc Pn Ac Sc Wr Status Item Carry) (d : Death 
   rw [l a s]
   simp only [mem_slotsWhere]
 
+omit [DecidableEq Jc] in
+/-- **Which blocks a death holds from the inherited start** (`Household.holds`): those some country steps
+up whole, each once, from the one start. -/
+theorem mem_holds (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc Pn Wr Status Rates year)
+    (d : Death Pn) (date : Date) (op : Books.Op Jc Pn Ac Sc) :
+    op ∈ h.holds law d date ↔ ∃ start acc s blk, Law.US.inheritedHoldingStart date = some start ∧
+      op = .hold acc s start ∧ (h.books.holdings.lots acc)[s]? = some (some blk) ∧
+      (FinEnum.toList Jc).any (fun j => (law j).stepsWhole h.books j (h.factsAt d.died (law j).moment) d.died
+        (h.successorsAt d) acc s blk) = true := by
+  unfold Household.holds
+  cases inherited : Law.US.inheritedHoldingStart date with
+  | none => simp
+  | some start =>
+    simp only [Option.elim_some, List.mem_flatMap, List.mem_filterMap, Option.some.injEq]
+    constructor
+    · rintro ⟨acc, -, ⟨found, s⟩, mem, e⟩
+      rw [List.mem_zipIdx_iff_getElem?] at mem
+      cases found with
+      | none => simp at e
+      | some blk =>
+        simp only [Option.bind_some] at e
+        split at e
+        · rename_i whole
+          cases e
+          exact ⟨start, acc, s, blk, rfl, rfl, mem, whole⟩
+        · cases e
+    · rintro ⟨_, acc, s, blk, rfl, rfl, found, whole⟩
+      refine ⟨acc, FinEnum.mem_toList _, (some blk, s), List.mem_zipIdx_iff_getElem?.mpr found, ?_⟩
+      simp only [Option.bind_some, whole, ↓reduceIte]
+
+open Classical in
+/-- The date the block in slot `s` of `acc`, acquired on `acquired`, has after `died`'s death on `date`:
+the inherited start if the death holds it from then (`Household.holds`) and that is earlier, its own
+date otherwise. -/
+noncomputable def heldDate (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc Pn Wr Status Rates year)
+    (died : Pn) (date : Date) (acc : Ac) (s : ℕ) (acquired : Date) : Date :=
+  match Law.US.inheritedHoldingStart date with
+  | some start =>
+    if Books.Op.hold acc s start ∈ h.holds law (h.death died) date ∧ start.days < acquired.days then start
+    else acquired
+  | none => acquired
+
 /-- **The household's books after a death, against the books its step-ups leave** (`e`): the same
 records, pooling and wrappers, every account held as its holding passes, and each slot's block the same
-but perhaps for its date (the blocks stepped up whole are held from the death, `Household.holds`). -/
-structure DiedBooks (h : Household Jc Pn Ac Sc Wr Status Item Carry) (died : Pn) (e after : Books Jc Pn Ac Sc Wr) :
-    Prop where
+but for its date: the blocks stepped up whole are held from the inherited start (`heldDate`). -/
+structure DiedBooks (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc Pn Wr Status Rates year)
+    (died : Pn) (date : Date) (e after : Books Jc Pn Ac Sc Wr) : Prop where
   records : after.records = e.records
   pools : after.pools = e.pools
   wrapper : after.holdings.wrapper = e.holdings.wrapper
   holding : after.holdings.holding = fun account => (h.death died).passHolding (h.books.holdings.holding account)
-  lots : ∀ (acc : Ac) (s : ℕ), ∃ dated : Date → Date, (after.holdings.lots acc)[s]? =
-    ((e.holdings.lots acc)[s]?).map (Option.map fun (blk : Block Pn Sc) => { blk with acquired := dated blk.acquired })
+  lots : ∀ (acc : Ac) (s : ℕ), (after.holdings.lots acc)[s]? = ((e.holdings.lots acc)[s]?).map
+    (Option.map fun (blk : Block Pn Sc) => { blk with acquired := heldDate h law died date acc s blk.acquired })
 
 /-- **A death's history, run**: the books after each of its four parts, and the household's books after
 it, its blocks held from the death and retitled. -/
@@ -340,7 +383,7 @@ theorem die_runs (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc
       a.run ((h.rules law (h.death died) price exchange a).map (·.1)) = some (b, ch2) ∧
       b.run ((h.lastPasses law (h.death died)).map (·.1)) = some (c, ch3) ∧
       c.run ((h.steps law (h.death died) price exchange c).map (·.1)) = some (e, ch4) ∧
-      DiedBooks h died e h'.books := by
+      DiedBooks h law died date e h'.books := by
   simp only [Household.die, Household.dieWith, Option.bind_eq_some_iff, Option.map_eq_some_iff,
     Prod.mk.injEq] at hd
   obtain ⟨⟨a, r₁⟩, k1, ⟨b, r₂⟩, k2, ⟨c, r₃⟩, k3, ⟨e, r₄⟩, k4, ⟨x, y⟩, k5, rfl, -⟩ := hd
@@ -349,12 +392,40 @@ theorem die_runs (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc
   obtain ⟨ch3, ran3⟩ := run_of_book date _ _ _ _ _ k3
   obtain ⟨ch4, ran4⟩ := run_of_book date _ _ _ _ _ k4
   refine ⟨a, b, c, e, ch1, ch2, ch3, ch4, ran1, ran2, ran3, ran4, ?_⟩
-  obtain ⟨f, ranH, fh, -, fw, fp, fr, fl⟩ := Household.run_holds _ (h.holds_hold law (h.death died) date) e
+  have lots : ∀ (f : Books Jc Pn Ac Sc Wr), e.run (h.holds law (h.death died) date) = some (f, 0) →
+      ∀ (acc : Ac) (s : ℕ), (f.holdings.lots acc)[s]? = ((e.holdings.lots acc)[s]?).map
+        (Option.map fun (blk : Block Pn Sc) => { blk with acquired := heldDate h law died date acc s blk.acquired }) := by
+    intro f ranF acc s
+    unfold heldDate
+    cases inherited : Law.US.inheritedHoldingStart date with
+    | none =>
+      have : h.holds law (h.death died) date = [] := by simp [Household.holds, inherited]
+      rw [this] at ranF
+      simp only [Books.run, Option.some.injEq, Prod.mk.injEq] at ranF
+      rw [← ranF.1]
+      rcases (e.holdings.lots acc)[s]? with _ | _ | _ <;> rfl
+    | some start =>
+      obtain ⟨f', ranF', -, -, -, -, -, fl⟩ := Books.run_holdsAt (h.holds law (h.death died) date)
+        (h.holds_hold law (h.death died) date) e
+      rw [ranF] at ranF'
+      cases ranF'
+      rw [fl acc s start (fun st mem => by
+        obtain ⟨start', acc', s', -, e', eq, -⟩ := (mem_holds h law _ date _).mp mem
+        rw [inherited] at e'
+        cases e'
+        cases eq
+        rfl)]
+      rcases (e.holdings.lots acc)[s]? with _ | _ | blk
+      · rfl
+      · rfl
+      · simp only [Option.map_some, Option.some.injEq]
+        split_ifs <;> rfl
+  obtain ⟨f, ranH, fh, -, fw, fp, fr, -⟩ := Household.run_holds _ (h.holds_hold law (h.death died) date) e
   rw [Books.run_append, ranH] at k5
   simp only [Books.run, Books.step, Household.retitling, Option.bind_some, Option.map_some,
     Option.some.injEq, Prod.mk.injEq] at k5
   rw [← k5.1]
-  exact ⟨fr, fp, fw, rfl, fl⟩
+  exact ⟨fr, fp, fw, rfl, lots f ranH⟩
 
 omit [DecidableEq Jc] in
 /-- A country's deemed sale in a death's history: of whose shares, under which key, how many and at
@@ -429,7 +500,7 @@ theorem die_trace (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws J
       a.run ((h.rules law (h.death died) price exchange a).map (·.1)) = some (b, ch2) ∧
       b.run ((h.lastPasses law (h.death died)).map (·.1)) = some (c, ch3) ∧
       c.run ((h.steps law (h.death died) price exchange c).map (·.1)) = some (e, ch4) ∧
-      DiedBooks h died e h'.books ∧
+      DiedBooks h law died date e h'.books ∧
       (a.pools = h.books.pools ∧ a.holdings.wrapper = h.books.holdings.wrapper ∧
         a.holdings.holding = h.books.holdings.holding ∧
         ∀ (acc : Ac) (s : ℕ), (a.holdings.lots acc)[s]? =
@@ -478,9 +549,8 @@ theorem die_blocks (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws 
   obtain ⟨a, b, c, e, ch1, ch2, ch3, ch4, -, -, -, -, after, -, -, ⟨pc, wc, -, lc⟩, ⟨he, pe⟩⟩ :=
     die_trace h law price exchange date died hd
   refine ⟨after.pools.trans (pe.trans pc), by rw [after.wrapper, he, wc], fun acc s => ?_⟩
-  obtain ⟨dated, ed⟩ := after.lots acc s
-  refine ⟨dated, ?_⟩
-  rw [ed, he, lc acc s]
+  refine ⟨heldDate h law died date acc s, ?_⟩
+  rw [after.lots acc s, he, lc acc s]
   rcases (h.books.holdings.lots acc)[s]? with _ | _ | _ <;> rfl
 
 omit [DecidableEq Jc] [FinEnum Jc] [FinEnum Pn] [FinEnum Ac] in

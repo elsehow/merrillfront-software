@@ -476,13 +476,21 @@ theorem gain_update_pass {k : ℕ → Fin 2 → ℕ → Change} (n : ℕ) (ch : 
   · subst h; simp [z]
   · simp [Function.update_of_ne h]
 
-/-- What one visit may do to the ticket vector: the ticket at `i` has its schedule rewritten, and no
-other element changes. -/
+/-- **A lot's day after a death**: a whole step-up (a share of at least `RATE`) restarts its holding
+period at the step's start day when that is earlier (IRC §1223(9)); otherwise the lot keeps its day. -/
+def restarted (step : Option books.lots.Step) (day : ℕ) : ℕ :=
+  match step with
+  | some st => if books.postings.RATE.val ≤ st.share.val ∧ st.start_day.val < day then st.start_day.val else day
+  | none => day
+
+/-- What one visit may do to the ticket vector: the ticket at `i` has its schedule rewritten, its day
+to `day`, and no other element changes. -/
 def VecOk (v1 v1' : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)) (i : ℕ)
-    (t : books.lots.Ticket books.lots.Scheduling) : Prop :=
+    (t : books.lots.Ticket books.lots.Scheduling) (day : ℕ) : Prop :=
   v1'.val.length = v1.val.length ∧ (∀ j, j ≠ i → v1'.val[j]? = v1.val[j]?) ∧
     ∃ t' : books.lots.Ticket books.lots.Scheduling, v1'.val[i]? = some t' ∧ t'.holding = t.holding ∧
-      t'.slot = t.slot ∧ t'.pool = t.pool ∧ t'.metadata.entered = t.metadata.entered
+      t'.slot = t.slot ∧ t'.pool = t.pool ∧ t'.metadata.entered = t.metadata.entered ∧
+      t'.metadata.day.val = day
 
 /-- Putting a shard that stands for new books in place of one keeps every shard standing for its books. -/
 theorem ok_set {recs : Slice books.Books} {bm : ℕ → RustSpecBooks 2 W}
@@ -503,19 +511,21 @@ theorem ok_set {recs : Slice books.Books} {bm : ℕ → RustSpecBooks 2 W}
 theorem vecOk_set {v1 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)} {i : Usize}
     {t : books.lots.Ticket books.lots.Scheduling} (hv : v1.val[i.val]? = some t)
     (t' : books.lots.Ticket books.lots.Scheduling) (h1 : t'.holding = t.holding) (h2 : t'.slot = t.slot)
-    (h3 : t'.pool = t.pool) (h4 : t'.metadata.entered = t.metadata.entered) :
-    VecOk v1 (v1.set i t') i.val t := by
+    (h3 : t'.pool = t.pool) (h4 : t'.metadata.entered = t.metadata.entered) {day : ℕ}
+    (h5 : t'.metadata.day.val = day) :
+    VecOk v1 (v1.set i t') i.val t day := by
   have lt := (List.getElem?_eq_some_iff.mp hv).1
-  refine ⟨by simp, fun j hj => ?_, t', by simp [List.getElem?_set_self lt], h1, h2, h3, h4⟩
+  refine ⟨by simp, fun j hj => ?_, t', by simp [List.getElem?_set_self lt], h1, h2, h3, h4, h5⟩
   simp [List.getElem?_set_ne (Ne.symm hj)]
 
 theorem vecOk_set_set {v1 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)} {i : Usize}
     {t : books.lots.Ticket books.lots.Scheduling} (hv : v1.val[i.val]? = some t)
     (t' t'' : books.lots.Ticket books.lots.Scheduling) (h1 : t''.holding = t.holding) (h2 : t''.slot = t.slot)
-    (h3 : t''.pool = t.pool) (h4 : t''.metadata.entered = t.metadata.entered) :
-    VecOk v1 ((v1.set i t').set i t'') i.val t := by
+    (h3 : t''.pool = t.pool) (h4 : t''.metadata.entered = t.metadata.entered) {day : ℕ}
+    (h5 : t''.metadata.day.val = day) :
+    VecOk v1 ((v1.set i t').set i t'') i.val t day := by
   have lt := (List.getElem?_eq_some_iff.mp hv).1
-  refine ⟨by simp, fun j hj => ?_, t'', by simp [List.getElem?_set_self (by simpa using lt)], h1, h2, h3, h4⟩
+  refine ⟨by simp, fun j hj => ?_, t'', by simp [List.getElem?_set_self (by simpa using lt)], h1, h2, h3, h4, h5⟩
   simp [List.getElem?_set_ne (Ne.symm hj)]
 
 /-- **The pass of a lot has room**, whichever country: the lot-keyed country's entries under the lot
@@ -566,6 +576,10 @@ theorem pass_rooms {index : books.lots.Index} {shards : Slice books.Books} {bs :
 def stepShare (steps : Array (Option books.lots.Step) 3#usize) (a : Acct) : Option ℕ :=
   (steps.val[a.val]?).bind fun step => step.map (·.share.val)
 
+/-- The step a holding's lots are given at a death, if any. -/
+def stepOf (steps : Array (Option books.lots.Step) 3#usize) (a : Acct) : Option books.lots.Step :=
+  (steps.val[a.val]?).join
+
 /-- **The US cost of the heir's lot after the death**: the two owners' cost of the lot, moved toward
 the worth of their shares at the quote by the share the holding's step gives (`Year.stepUp`), if its
 holding has a step. The worth is the largest amount when it does not fit. -/
@@ -591,7 +605,8 @@ theorem passBranch_spec {index : books.lots.Index} {shards : Slice books.Books} 
     passBranch died steps quote heir v1 recs i t step ⦃ out =>
       ∃ bm' e' k', BooksInv shards bs died.val heir.val index.pools.val.length D
           (insert (t.pool.val / 8, Acct.of t.holding, t.slot.val) T) out.2 bm' e' k' ∧
-        (∀ n, (k' n 1 died.val).gain = (k n 1 died.val).gain) ∧ VecOk v1 out.1 i.val t ⦄ := by
+        (∀ n, (k' n 1 died.val).gain = (k n 1 died.val).gain) ∧
+        VecOk v1 out.1 i.val t (restarted step t.metadata.day.val) ⦄ := by
   obtain ⟨tshard, thold⟩ := inv.ticketShard t ht
   obtain ⟨blk, hblk, hsec, hpool⟩ := inv.live t ht
   have hne : heir.val ≠ died.val := by omega
@@ -634,7 +649,7 @@ theorem passBranch_spec {index : books.lots.Index} {shards : Slice books.Books} 
         pairC (bs (t.pool.val / 8)) 0 heir.val died.val (.lot (Acct.of t.holding) t.slot.val) := hU
     rw [Target.setLot_eq D _ _ _ _ hU'] at bi1
     refine (WP.spec_ok _).mpr ⟨_, _, _, bi1, gz, ?_⟩
-    exact ⟨rfl, fun _ _ => rfl, t, hv, rfl, rfl, rfl, rfl⟩
+    exact ⟨rfl, fun _ _ => rfl, t, hv, rfl, rfl, rfl, rfl, rfl⟩
   | some step1 =>
     obtain ⟨hq1, hc1⟩ := bi1.usDone _ _ _ (Set.mem_insert _ _)
     simp only [Function.update_self, Target.setLot_self] at hq1 hc1
@@ -693,18 +708,28 @@ theorem passBranch_spec {index : books.lots.Index} {shards : Slice books.Books} 
     have hvi : i.val < v1.val.length := (List.getElem?_eq_some_iff.mp hv).1
     step with alloc.vec.Vec.index_mut_usize_spec v1 i (by simpa using hvi) as ⟨t4, back1, ht4, hback1⟩
     simp only [lift, bind_ok]
-    refine WP.spec_bind (Pₘ := fun v3 => VecOk v1 v3 i.val t) ?_ fun v3 hv3 => ?_
+    refine WP.spec_bind (Pₘ := fun v3 => VecOk v1 v3 i.val t (restarted (some step1) t.metadata.day.val))
+      ?_ fun v3 hv3 => ?_
     · have t4eq : t4 = t := by rw [ht4]; exact Option.some.inj ((List.getElem?_eq_getElem hvi).symm.trans hv)
       subst t4eq
       subst hback1
-      split_ifs
+      have share : (UScalar.cast .U128 step1.share).val = step1.share.val := by
+        rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by have := step1.share.hBounds; simp at this ⊢; omega)
+      split_ifs with whole earlier
       · step as ⟨t5, back2, ht5, hback2⟩
         subst hback2
         simp only [alloc.vec.Vec.set_val_eq, List.getElem_set_self] at ht5
         subst ht5
-        exact vecOk_set_set hv _ _ rfl rfl rfl rfl
-      · exact (WP.spec_ok _).mpr (vecOk_set hv _ rfl rfl rfl rfl)
-      · exact (WP.spec_ok _).mpr (vecOk_set hv _ rfl rfl rfl rfl)
+        refine vecOk_set_set hv _ _ ?_ ?_ ?_ ?_ ?_ <;> try rfl
+        have w : books.postings.RATE.val ≤ step1.share.val := by rw [← share]; exact whole
+        have e : step1.start_day.val < t4.metadata.day.val := earlier
+        simp [restarted, w, e]
+      · refine (WP.spec_ok _).mpr (vecOk_set hv _ ?_ ?_ ?_ ?_ ?_) <;> try rfl
+        have e : ¬ step1.start_day.val < t4.metadata.day.val := earlier
+        simp [restarted, e]
+      · refine (WP.spec_ok _).mpr (vecOk_set hv _ ?_ ?_ ?_ ?_ ?_) <;> try rfl
+        have w : ¬ books.postings.RATE.val ≤ step1.share.val := by rw [← share]; exact whole
+        simp [restarted, w]
     · step with Slice.index_mut_usize_spec (recs.set i3 t3) i3 (by rw [Slice.set_length]; omega) as ⟨t5, back2, ht5, hback2⟩
       have t5eq : t5 = t3 := by rw [ht5]; simp [Slice.set_val_eq]
       subst t5eq
@@ -754,10 +779,15 @@ theorem tickBody_spec {index : books.lots.Index} {shards : Slice books.Books} {b
     tickBody died steps quote heir v1 recs i t ⦃ out =>
       ∃ bm' e' k', BooksInv shards bs died.val heir.val index.pools.val.length D
           (insert (t.pool.val / 8, Acct.of t.holding, t.slot.val) T) out.2 bm' e' k' ∧
-        (∀ n, (k' n 1 died.val).gain = (k n 1 died.val).gain) ∧ VecOk v1 out.1 i.val t ⦄ := by
+        (∀ n, (k' n 1 died.val).gain = (k n 1 died.val).gain) ∧
+        VecOk v1 out.1 i.val t (restarted (stepOf steps (Acct.of t.holding)) t.metadata.day.val) ⦄ := by
   obtain ⟨-, thold⟩ := inv.ticketShard t ht
   unfold tickBody
   step with Array.index_usize_spec steps t.holding (by simpa using thold) as ⟨step, hstep⟩
+  have hso : stepOf steps (Acct.of t.holding) = step := by
+    have lt : t.holding.val < steps.val.length := by simpa using thold
+    simp [stepOf, Acct.of, List.getElem?_eq_getElem lt, hstep]
+  rw [hso]
   refine passBranch_spec inv hd hheir fits steps bi v1 i t hv ht hT step ?_
   rw [hU]
   have : stepShare steps (Acct.of t.holding) = step.map (·.share.val) := by

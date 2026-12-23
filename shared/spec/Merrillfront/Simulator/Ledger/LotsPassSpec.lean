@@ -67,7 +67,8 @@ theorem passTail_spec' {index : books.lots.Index} {shards : Slice books.Books} {
       D.pool p ≤ pairC (bs (p / 8)) 1 heir.val died.val (.pool p) + F p)
     {v2 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)} {recs : Slice books.Books}
     {bm : ℕ → RustSpecBooks 2 W} {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k k0 : ℕ → Fin 2 → ℕ → Change}
-    (st : TickState index shards bs died heir D v2 recs index.lots.val.length k0 bm e k) (gain : I64)
+    {steps : Array (Option books.lots.Step) 3#usize}
+    (st : TickState index shards bs died heir steps D v2 recs index.lots.val.length k0 bm e k) (gain : I64)
     (hgain : gain.val = ∑ i ∈ Finset.range shards.length, (k0 i 1 died.val).gain) :
     passTail heir v2 index.pools index.totals index.purchase_pool index.received recs gain ⦃ out =>
       ∃ bm' e' k', Walk Kind out.2.2 bs bm' e' k' ∧ LotsInv out.2.1 out.2.2 bm' ∧
@@ -76,7 +77,10 @@ theorem passTail_spec' {index : books.lots.Index} {shards : Slice books.Books} {
         out.2.1.purchase_pool = index.purchase_pool ∧
         (bm' (index.purchase_pool.val / 8)).holdings.holding (Acct.of books.lots.PURCHASE_HOLDING) =
           Holding.inCommon (sole heir.val) ∧
-        Passed shards.length bs bm' died.val heir.val D ⦄ := by
+        Passed shards.length bs bm' died.val heir.val D ∧
+        ∀ t' ∈ out.2.1.lots.val, ∃ t ∈ index.lots.val, t'.holding = t.holding ∧ t'.slot = t.slot ∧
+          t'.pool = t.pool ∧
+          t'.metadata.day.val = restarted (stepOf steps (Acct.of t.holding)) t.metadata.day.val ⦄ := by
   unfold passTail
   have hh : heir.val < 2 := by omega
   have purchase := inv.purchase
@@ -114,7 +118,7 @@ theorem passTail_spec' {index : books.lots.Index} {shards : Slice books.Books} {
     · subst hn; simp only [Function.update_self]; exact ⟨rfl, rfl⟩
     · simp [Function.update_of_ne hn]
   have nodup : (v2.val.map (·.metadata.entered.val)).Nodup := by
-    rw [entered_map st.len st.fields]; exact inv.entered.1
+    rw [entered_map st.len st.same]; exact inv.entered.1
   step with sort_lots_spec v2 nodup as ⟨v3, hperm, hsorted⟩
   have hne' : heir.val ≠ died.val := hne
   have fsums := final_sums inv hd hh hne fits F hF _ (walk_pairs st.bi hDF _ hbm')
@@ -128,7 +132,8 @@ theorem passTail_spec' {index : books.lots.Index} {shards : Slice books.Books} {
   step with refresh_all_spec { index with lots := v3 } (recs.set pi t1) _ (poolEntry bs) cache0 okfin
     (fun p hp => by rw [recsLen]; exact inv.routed p hp) fsums.1 as ⟨v4, v5, a1, i2, i3, hv4, hi2, hi3, hlen5, hcache⟩
   subst hv4 hi2 hi3
-  refine ⟨_, _, _, w, ?_, ?_, ?_, recsLen, rfl, ?_, passed_final inv hne st.bi _ hbm'⟩
+  refine ⟨_, _, _, w, ?_, ?_, ?_, recsLen, rfl, ?_, passed_final inv hne st.bi _ hbm',
+    fun t' ht' => st.mem_restarted t' (hperm.subset ht')⟩
   · exact lotsInv_final inv hd hheir fits hF hDF st _ hbm' recsLen okfin v4 hperm hsorted v5 a1 hlen5 hcache
   · have hpk : pi.val < shards.length := by rw [← st.bi.len]; exact prt
     show gain.val = ∑ i ∈ Finset.range shards.length, ((Function.update k pi.val (k pi.val + 0) i) 1 died.val).gain
@@ -158,7 +163,8 @@ theorem passTail_spec {index : books.lots.Index} {shards : Slice books.Books} {b
       D.pool p ≤ pairC (bs (p / 8)) 1 heir.val died.val (.pool p) + F p)
     {v2 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)} {recs : Slice books.Books}
     {bm : ℕ → RustSpecBooks 2 W} {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k k0 : ℕ → Fin 2 → ℕ → Change}
-    (st : TickState index shards bs died heir D v2 recs index.lots.val.length k0 bm e k) (gain : I64)
+    {steps : Array (Option books.lots.Step) 3#usize}
+    (st : TickState index shards bs died heir steps D v2 recs index.lots.val.length k0 bm e k) (gain : I64)
     (hgain : gain.val = ∑ i ∈ Finset.range shards.length, (k0 i 1 died.val).gain) :
     passTail heir v2 index.pools index.totals index.purchase_pool index.received recs gain ⦃ out =>
       ∃ bm' e' k', Walk Kind out.2.2 bs bm' e' k' ∧ LotsInv out.2.1 out.2.2 bm' ∧
@@ -195,7 +201,10 @@ theorem pass_spec' {index : books.lots.Index} {shards : Slice books.Books} {bs :
         (bm (index.purchase_pool.val / 8)).holdings.holding (Acct.of books.lots.PURCHASE_HOLDING) =
           Holding.inCommon (sole (1 - died.val)) ∧
         Passed shards.length bs bm died.val (1 - died.val)
-          (passTarget index bs steps ds died.val (1 - died.val) quote.val fx.val) ⦄ := by
+          (passTarget index bs steps ds died.val (1 - died.val) quote.val fx.val) ∧
+        ∀ t' ∈ out.2.1.lots.val, ∃ t ∈ index.lots.val, t'.holding = t.holding ∧ t'.slot = t.slot ∧
+          t'.pool = t.pool ∧
+          t'.metadata.day.val = restarted (stepOf steps (Acct.of t.holding)) t.metadata.day.val ⦄ := by
   rw [pass_eq]
   have d1 : died.val ≤ 1 := by omega
   step as ⟨heir, hheir⟩
@@ -211,8 +220,8 @@ theorem pass_spec' {index : books.lots.Index} {shards : Slice books.Books} {bs :
     subst hv1 ha hi hi1
     refine WP.spec_mono (passTail_spec' inv hd hheir' fits (F := fun _ => 0) (by simp) (fun _ _ => le_rfl)
         st 0#i64 (by simp))
-      fun out ⟨bm', e', k', w, li, hg, hc, hl, hp, hho, hpassed⟩ =>
-        ⟨bm', e', k', w, li, hg, hc, hl, hp, by rw [hho, hheir'], by rw [← hheir']; exact hpassed⟩
+      fun out ⟨bm', e', k', w, li, hg, hc, hl, hp, hho, hpassed, hdays⟩ =>
+        ⟨bm', e', k', w, li, hg, hc, hl, hp, by rw [hho, hheir'], by rw [← hheir']; exact hpassed, hdays⟩
   · simp only [↓reduceIte]
     obtain ⟨hV, hfit, hrange, hsum⟩ := PassFits.deem inv hd fits
     step with deem_loop_frame index shards bs inv died hd quote fx _ hV hfit hrange hsum as
@@ -223,8 +232,8 @@ theorem pass_spec' {index : books.lots.Index} {shards : Slice books.Books} {bs :
     step with pass_loop1_spec inv hd hheir' fits steps (fun _ _ _ => rfl) bi0 as ⟨v2, records2, bm, e, k, st⟩
     refine WP.spec_mono (passTail_spec' inv hd hheir' fits (F := deemedAt index died.val quote.val fx.val) le_rfl
         (deemedCost_le index bs died.val heir.val quote.val fx.val) st gain (hgain.trans hsumg.symm))
-      fun out ⟨bm', e', k', w, li, hg, hc, hl, hp, hho, hpassed⟩ =>
-        ⟨bm', e', k', w, li, hg, hc, hl, hp, by rw [hho, hheir'], by rw [← hheir']; exact hpassed⟩
+      fun out ⟨bm', e', k', w, li, hg, hc, hl, hp, hho, hpassed, hdays⟩ =>
+        ⟨bm', e', k', w, li, hg, hc, hl, hp, by rw [hho, hheir'], by rw [← hheir']; exact hpassed, hdays⟩
 
 /-- **The death's passing of the sleeve's lots** (`lots::pass`). Within the household bound `PassFits`
 states, the real shards afterwards stand for books reached from the books before the death by a script

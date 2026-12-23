@@ -154,7 +154,7 @@ theorem make_sell (b after : Books Jurisdiction Person Account Security Wrapper)
   obtain ⟨held, found, -⟩ := (b.sell_isSome account slot shares paid proceeds).mp some
   refine ⟨fun j => lossesOf (law j) b.holdings.wrapper date account held shares (changes j),
     fun j member => gained date account changes j member,
-    fun member => soldOf date account (heldLong held date) held shares changes member, ?_, fun r => ?_⟩
+    fun member => soldOf date account (heldLong held date) held changes member, ?_, fun r => ?_⟩
   · intro j l mem
     simp only [lossesOf, List.mem_filterMap] at mem
     obtain ⟨_, _, e⟩ := mem

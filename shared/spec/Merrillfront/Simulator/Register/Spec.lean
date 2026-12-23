@@ -195,12 +195,12 @@ by the US holding period from the block's acquisition (§1222,
 def heldLong (held : Block Person Security) (date : Date) : Bool :=
   Law.US.classifyHoldingPeriod held.acquired date == .longTerm
 
-/-- Each member's part of a sale of `shares` out of `held` on `date` in
-`account`, `long` saying whether it was held long-term: for a member who sold
-some of their shares, the gain each country realized on them (`changes`). -/
-def soldOf (date : Date) (account : Account) (long : Bool) (held : Block Person Security) (shares : ℕ)
+/-- Each member's part of a sale out of `held` on `date` in
+`account`, `long` saying whether it was held long-term: for each owner of the
+block, the gain each country realized on their part (`changes`). -/
+def soldOf (date : Date) (account : Account) (long : Bool) (held : Block Person Security)
     (changes : Jurisdiction → Person → Change) (member : Person) : List (Sold Jurisdiction Account) :=
-  if 0 < held.owners.partOf shares member then [⟨date, account, long, fun j => (changes j member).gain⟩] else []
+  if 0 < held.owners.weightOf member then [⟨date, account, long, fun j => (changes j member).gain⟩] else []
 
 /-- Make a trade on `date` under `law`, each country's law of that date's tax
 year: on the books, in every country at once. An acquisition records each
@@ -227,7 +227,7 @@ def make (b : Books Jurisdiction Person Account Security Wrapper)
             losses := fun j => r.losses j ++ lossesOf (law j) b.holdings.wrapper date account held shares (changes j)
             realized := fun j member => r.realized j member ++ gained date account changes j member
             sold := fun member => r.sold member ++
-              soldOf date account (heldLong held date) held shares changes member },
+              soldOf date account (heldLong held date) held changes member },
           [.sell account slot shares paid proceeds])
 
 /-! ## What settling does -/
