@@ -861,6 +861,14 @@ def liveAll (h : Household Jurisdiction Person Account Security Wrapper Status I
     let later := lived.1.liveAll law quote exchange rest
     (later.1, lived.2 ++ later.2)
 
+/-- **The month's life events sell nothing** (`live_sold`). -/
+theorem liveAll_sold (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ)
+    (exchange : Date → Jurisdiction → ℕ → ℕ) :
+    ∀ (es : List (LifeEvent Person Status)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
+      (h.liveAll law quote exchange es).1.register.sold = h.register.sold
+  | [], _ => rfl
+  | e :: rest, h => (liveAll_sold law quote exchange rest _).trans (h.live_sold law quote exchange e)
+
 omit [FinEnum Person] [FinEnum Account] in
 /-- Every country settles on `date` (`Books.settleAll`). Never refused. -/
 def settle (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (law : Laws Jurisdiction Person Wrapper Status Rates year)

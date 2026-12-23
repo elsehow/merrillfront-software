@@ -87,4 +87,17 @@ theorem live_spec (h : Household Jurisdiction Person Account Security Wrapper St
     rw [this]
     exact ⟨fun yes => absurd yes died, fun _ => rfl, Books.Recorded.of_run h.register rfl fun _ _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- **A life event sells nothing**: every member's sales are as they were. -/
+theorem live_sold (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ)
+    (exchange : Date → Jurisdiction → ℕ → ℕ) (e : LifeEvent Person Status) :
+    (h.live law quote exchange e).1.register.sold = h.register.sold := by
+  unfold live
+  by_cases died : e.kind = .died
+  · simp only [died, ↓reduceIte]
+    cases is : h.die law (quote e.date) (exchange e.date) e.date e.person with
+    | none => rfl
+    | some x => exact h.dieWith_sold law _ _ _ _ is
+  · simp only [died, ↓reduceIte]
+
 end Merrillfront.Household

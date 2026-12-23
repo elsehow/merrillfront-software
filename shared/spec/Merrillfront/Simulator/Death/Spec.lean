@@ -476,6 +476,21 @@ def dieWith (h : Household Jurisdiction Person Account Security Wrapper Status I
           (h.lastPasses law d).map (·.1)) ++ (h.steps law d price exchange c).map (·.1)) ++
           (h.holds law d date ++ [h.retitling d]))
 
+/-- **A death sells nothing**: it leaves every member's sales as they were; what it realizes, a
+deemed sale's gain included, goes to the record of realized gains alone (`Books.book`). -/
+theorem dieWith_sold (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (price : Security → ℕ)
+    (exchange : Jurisdiction → ℕ → ℕ) (date : Date) (d : Death Person)
+    {after : Household Jurisdiction Person Account Security Wrapper Status Item Carry}
+    {ops : List (Books.Op Jurisdiction Person Account Security)}
+    (died : h.dieWith law price exchange date d = some (after, ops)) : after.register.sold = h.register.sold := by
+  unfold dieWith at died
+  simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.exists] at died
+  obtain ⟨a, r₁, b₁, b, r₂, b₂, c, r₃, b₃, e, r₄, b₄, f, -, -, e₅⟩ := died
+  obtain ⟨rfl, -⟩ := Prod.mk.inj e₅
+  exact (Books.book_sold _ _ _ _ _ _ b₄).trans ((Books.book_sold _ _ _ _ _ _ b₃).trans
+    ((Books.book_sold _ _ _ _ _ _ b₂).trans (Books.book_sold _ _ _ _ _ _ b₁)))
+
 /-- The default succession uses the spouse and heirs read from the
 household (`survivor`, `heirsOf`). -/
 def die (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)

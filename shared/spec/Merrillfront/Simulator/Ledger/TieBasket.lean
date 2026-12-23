@@ -146,6 +146,8 @@ theorem make_sell (b after : Books Jurisdiction Person Account Security Wrapper)
     ∃ (fresh : Jurisdiction → List (Loss (Holder Person Account Security) Security Wrapper))
       (gain : Jurisdiction → Person → List (Realized Account)) (parts : Person → List (Sold Jurisdiction Account)),
       (∀ j, ∀ l ∈ fresh j, l.date = date) ∧
+      (∃ held, (b.holdings.lots account)[slot]? = some (some held) ∧
+        parts = fun member => soldOf date account (heldLong held date) held changes member) ∧
       ∀ r : Register Jurisdiction Person Account Security Wrapper,
         make b r law date (.sell account slot shares paid proceeds) =
           some (after, ⟨r.acquisitions, fun j => r.losses j ++ fresh j, fun j m => r.realized j m ++ gain j m,
@@ -154,7 +156,8 @@ theorem make_sell (b after : Books Jurisdiction Person Account Security Wrapper)
   obtain ⟨held, found, -⟩ := (b.sell_isSome account slot shares paid proceeds).mp some
   refine ⟨fun j => lossesOf (law j) b.holdings.wrapper date account held shares (changes j),
     fun j member => gained date account changes j member,
-    fun member => soldOf date account (heldLong held date) held changes member, ?_, fun r => ?_⟩
+    fun member => soldOf date account (heldLong held date) held changes member, ?_, ⟨held, found, rfl⟩,
+    fun r => ?_⟩
   · intro j l mem
     simp only [lossesOf, List.mem_filterMap] at mem
     obtain ⟨_, _, e⟩ := mem
@@ -174,22 +177,35 @@ theorem make_acquire (b after : Books Jurisdiction Person Account Security Wrapp
     ∃ r' : Register Jurisdiction Person Account Security Wrapper,
       make b r law date (.acquire account security shares paid cost) =
         some (after, r', [.acquire account security date shares paid cost]) ∧ r'.losses = r.losses ∧
-      ∃ new : List (Acquisition Person Account Security),
+      r'.sold = r.sold ∧ ∃ new : List (Acquisition Person Account Security),
         (∀ a ∈ new, a.security = security ∧ a.acquired = date) ∧
         r'.acquisitions = fun j => r.acquisitions j ++ new := by
   refine ⟨{ r with
       acquisitions := fun j => r.acquisitions j ++ arrivals account (b.holdings.lots account).length
-        security date ((b.holdings.holding account).ownership.apportion shares pos) }, ?_, rfl, _, ?_, rfl⟩
+        security date ((b.holdings.holding account).ownership.apportion shares pos) }, ?_, rfl, rfl, _, ?_, rfl⟩
   · simp [make, pos, bought]
   intro a mem
   simp only [arrivals, List.mem_map] at mem
   obtain ⟨_, _, rfl⟩ := mem
   exact ⟨rfl, rfl⟩
 
+/-- **Each member's parts of a history of sales**, on `date`, the countries counting the proceeds as
+`exchange`: for each sale in turn, out of the block it sells from in the books before it, each member's
+part (`soldOf`), held long-term as the block was (`heldLong`). -/
+def salesSold (date : Date) (exchange : Jurisdiction → ℕ → ℕ) :
+    List (Sell Account × ℕ) → Books Jurisdiction Person Account Security Wrapper → Person →
+      List (Sold Jurisdiction Account)
+  | [], _ => fun _ => []
+  | p :: rest, b =>
+    match (b.holdings.lots p.1.account)[p.1.slot]?.join, b.sell p.1.account p.1.slot p.1.shares p.2 exchange with
+    | some held, some (next, changes) => fun m =>
+      soldOf date p.1.account (heldLong held date) held changes m ++ salesSold date exchange rest next m
+    | _, _ => fun _ => []
+
 /-- **A history of sales is accepted when the books accept it, on a register whose losses, with those
 the sales leave, are apart from its acquisitions.** The sales leave the same losses, all dated `date`,
-and the same realized gains on any register, and each is made on the books exactly as the books run
-it as an operation. -/
+and the same realized gains and parts on any register, the parts each member's of each sale in turn
+(`salesSold`), and each is made on the books exactly as the books run it as an operation. -/
 theorem runTrades_sells (date : Date) (law : Laws Jurisdiction Person Wrapper Status Rates year)
     (told : Jurisdiction → Matching (Holder Person Account Security) Security)
     (exchange : Jurisdiction → ℕ → ℕ) :
@@ -199,7 +215,7 @@ theorem runTrades_sells (date : Date) (law : Laws Jurisdiction Person Wrapper St
       ∃ (fresh : Jurisdiction → List (Loss (Holder Person Account Security) Security Wrapper))
         (gain : Jurisdiction → Person → List (Realized Account)) (parts : Person → List (Sold Jurisdiction Account))
         (ops : List (Books.Op Jurisdiction Person Account Security)),
-        (∀ j, ∀ l ∈ fresh j, l.date = date) ∧
+        (∀ j, ∀ l ∈ fresh j, l.date = date) ∧ parts = salesSold date exchange ps b ∧
         ∀ r : Register Jurisdiction Person Account Security Wrapper,
           Apart (fun j => (told j).identical) (fun j => r.losses j ++ fresh j) r.acquisitions →
           Books.runTrades law told
@@ -209,21 +225,25 @@ theorem runTrades_sells (date : Date) (law : Laws Jurisdiction Person Wrapper St
   | [], b, b', k, ran => by
     simp only [List.map_nil, Books.run, Option.some.injEq, Prod.mk.injEq] at ran
     obtain ⟨rfl, -⟩ := ran
-    refine ⟨fun _ => [], fun _ _ => [], fun _ => [], [], fun _ _ mem => by simp at mem, fun r _ => ?_⟩
+    refine ⟨fun _ => [], fun _ _ => [], fun _ => [], [], fun _ _ mem => by simp at mem, rfl, fun r _ => ?_⟩
     simp only [List.append_nil]
     rfl
   | p :: rest, b, b', k, ran => by
     simp only [List.map_cons, Books.run, Option.bind_eq_some_iff, Option.map_eq_some_iff,
       Prod.exists, Prod.mk.injEq, Books.step] at ran
     obtain ⟨next, first, stepped, after, later, ran, rfl, rfl⟩ := ran
-    obtain ⟨L, G, S, dated, made⟩ := make_sell b next law date _ _ _ _ _ _ stepped
-    obtain ⟨F, G', S', ops, dated', ok⟩ := runTrades_sells date law told exchange rest next after later ran
+    obtain ⟨L, G, S, dated, hS, made⟩ := make_sell b next law date _ _ _ _ _ _ stepped
+    obtain ⟨F, G', S', ops, dated', hS', ok⟩ := runTrades_sells date law told exchange rest next after later ran
     refine ⟨fun j => L j ++ F j, fun j m => G j m ++ G' j m, fun m => S m ++ S' m,
-      [] ++ [Books.Op.sell p.1.account p.1.slot p.1.shares p.2 exchange] ++ ops, fun j l mem => ?_,
+      [] ++ [Books.Op.sell p.1.account p.1.slot p.1.shares p.2 exchange] ++ ops, fun j l mem => ?_, ?_,
       fun r apart => ?_⟩
     · rcases List.mem_append.mp mem with m | m
       · exact dated j l m
       · exact dated' j l m
+    · obtain ⟨held, found, rfl⟩ := hS
+      subst hS'
+      funext m
+      simp [salesSold, found, stepped]
     have clear : Clear (fun j => (told j).identical) r := fun j l mem a amem =>
       apart j l (List.mem_append_left _ mem) a amem
     have apart₁ : Apart (fun j => (told j).identical)
@@ -258,16 +278,17 @@ theorem runTrades_buys (date : Date) (law : Laws Jurisdiction Person Wrapper Sta
       b.run (qs.map fun q => Books.Op.acquire q.account q.security date q.shares q.paid q.cost) = some (b', k) →
       ∃ r' ops, Books.runTrades law told
           (qs.map fun q => (date, Books.Trade.acquire q.account q.security q.shares q.paid q.cost)) b r =
-            some (b', r', ops) ∧ (∀ j, r'.losses j = r.losses j) ∧ Clear (fun j => (told j).identical) r'
+            some (b', r', ops) ∧ (∀ j, r'.losses j = r.losses j) ∧ r'.sold = r.sold ∧
+          Clear (fun j => (told j).identical) r'
   | [], b, b', k, r, _, clear, _, ran => by
     simp only [List.map_nil, Books.run, Option.some.injEq, Prod.mk.injEq] at ran
     obtain ⟨rfl, -⟩ := ran
-    exact ⟨r, [], rfl, fun _ => rfl, clear⟩
+    exact ⟨r, [], rfl, fun _ => rfl, rfl, clear⟩
   | q :: rest, b, b', k, r, pos, clear, replaces, ran => by
     simp only [List.map_cons, Books.run, Option.bind_eq_some_iff, Option.map_eq_some_iff,
       Prod.exists, Prod.mk.injEq, Books.step] at ran
     obtain ⟨next, first, stepped, after, later, ran, rfl, rfl⟩ := ran
-    obtain ⟨r₁, made, losses, new, own, acquisitions⟩ :=
+    obtain ⟨r₁, made, losses, sold₁, new, own, acquisitions⟩ :=
       make_acquire b next r law date q.account q.security q.shares q.paid q.cost _
         (pos q List.mem_cons_self) stepped
     have clear' : Clear (fun j => (told j).identical) r₁ := fun j l mem a amem w => by
@@ -278,13 +299,13 @@ theorem runTrades_buys (date : Date) (law : Laws Jurisdiction Person Wrapper Sta
       · obtain ⟨sec, day⟩ := own a fresh
         rw [sec]
         exact replaces j l mem (day ▸ w) q List.mem_cons_self
-    obtain ⟨r', ops, ok, kept, clear''⟩ := runTrades_buys date law told rest next after later r₁
+    obtain ⟨r', ops, ok, kept, sold', clear''⟩ := runTrades_buys date law told rest next after later r₁
       (fun q' mem => pos q' (List.mem_cons_of_mem _ mem)) clear'
       (fun j l mem w q' qmem => by
         rw [show r₁.losses j = r.losses j from congrFun losses j] at mem
         exact replaces j l mem w q' (List.mem_cons_of_mem _ qmem)) ran
     refine ⟨r', [] ++ [Books.Op.acquire q.account q.security date q.shares q.paid q.cost] ++ ops, ?_,
-      fun j => by rw [kept j]; exact congrFun losses j, clear''⟩
+      fun j => by rw [kept j]; exact congrFun losses j, sold'.trans sold₁, clear''⟩
     simp [Books.runTrades, Books.trade, clear.settleAll, made, ok]
 
 /-! ## 3. The whole basket -/
@@ -343,8 +364,10 @@ theorem rebalance_runs
         (fun j => exchange basket.date j (Share.value bu.shares (quote basket.date bu.security) + bu.charge))) =
       some (b3, k3)) :
     ∃ h' ops, h.rebalance law identical month quote policy basket exchange = some (h', ops) ∧
-      h' = { h with books := b3, register := h'.register } ∧ Clear identical h'.register := by
-  obtain ⟨F, G, S, ops₁, -, sold_ok⟩ := runTrades_sells basket.date law (h.matching law identical)
+      h' = { h with books := b3, register := h'.register } ∧ Clear identical h'.register ∧
+      ∀ m, h'.register.sold m = h.register.sold m ++ salesSold basket.date (exchange basket.date)
+        (basket.sells.zip (h.proceeds (quote basket.date) basket.charges basket.sells [] basket.sells)) h.books m := by
+  obtain ⟨F, G, S, ops₁, -, hS, sold_ok⟩ := runTrades_sells basket.date law (h.matching law identical)
     (exchange basket.date) _ h.books b1 k1 sales_ran
   have trade_on : ∀ r : Register Jurisdiction Person Account Security Wrapper,
       Apart identical (fun j => r.losses j ++ F j) r.acquisitions →
@@ -388,7 +411,7 @@ theorem rebalance_runs
   let qs : List (Purchase Jurisdiction Account Security) := basket.buys.map fun bu =>
     ⟨bu.account, bu.security, bu.shares, Share.value bu.shares (quote basket.date bu.security) + bu.charge,
       fun j => exchange basket.date j (Share.value bu.shares (quote basket.date bu.security) + bu.charge)⟩
-  obtain ⟨r₂, ops₂, bought_ok, -, clear₂⟩ := runTrades_buys basket.date law (h.matching law identical)
+  obtain ⟨r₂, ops₂, bought_ok, -, sold₂, clear₂⟩ := runTrades_buys basket.date law (h.matching law identical)
     qs b2 b3 k3 r₁ (fun q mem => by
       obtain ⟨bu, bmem, rfl⟩ := List.mem_map.mp mem
       exact pos bu bmem)
@@ -417,6 +440,6 @@ theorem rebalance_runs
       ↓reduceIte, traded, transfers, Household.routes, List.map_nil, Books.run, bind, pure, Option.bind_some, spent]
     rw [bought]
     rfl
-  exact ⟨_, _, rebalanced, rfl, clear₂⟩
+  exact ⟨_, _, rebalanced, rfl, clear₂, fun m => by rw [sold₂, ← hS]⟩
 
 end Merrillfront.Simulator.Ledger.TieBasket

@@ -456,6 +456,22 @@ theorem book_spec (date : Date) :
           fun _ => ⟨[], by simp⟩⟩
     simpa using one.trans recorded
 
+/-- **A booked history sells nothing**: it leaves every member's sales as they were. -/
+theorem book_sold (date : Date) :
+    ∀ (ops : List (Op Jurisdiction Person Account Security × Account))
+      (b b' : Books Jurisdiction Person Account Security Wrapper)
+      (r r' : Register Jurisdiction Person Account Security Wrapper),
+      book date ops b r = some (b', r') → r'.sold = r.sold
+  | [], b, b', r, r', booked => by
+    simp only [book, Option.some.injEq, Prod.mk.injEq] at booked
+    obtain ⟨-, rfl⟩ := booked
+    rfl
+  | (op, account) :: rest, b, b', r, r', booked => by
+    simp only [book, Option.bind_eq_some_iff, Prod.exists] at booked
+    obtain ⟨next, c, -, later⟩ := booked
+    have := book_sold date rest next b' _ r' later
+    exact this
+
 /-- What running matches reports: each match's loss realized back by its
 seller, in the matches' country, and nothing elsewhere. -/
 theorem run_matchOps (b₀ : Books Jurisdiction Person Account Security Wrapper)

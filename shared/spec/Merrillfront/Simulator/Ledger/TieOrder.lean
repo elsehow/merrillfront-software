@@ -676,7 +676,7 @@ theorem order_basket [FinEnum J] {year : TaxYear} {U : L → ℕ → ℕ} (M : S
     · obtain ⟨_, _, _, rfl, p⟩ := mem_shelterBuys m
       exact p
     · exact (taxable_buy bu m).2.2
-  obtain ⟨h', ops, hreb, heq, clear'⟩ := rebalance_runs h law identical month prices
+  obtain ⟨h', ops, hreb, heq, clear', -⟩ := rebalance_runs h law identical month prices
     { policy with transfer := h.routeAllowed policy plans }
     ⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans (.only a.feeFrom), a.charges⟩ exchange
     hin.dated allowed hin.no_transfers forbidden pos clear b2 b3 b5 (kS + (k1 + k2)) k3' (kB + (k4 + k5))
