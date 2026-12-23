@@ -2,7 +2,7 @@
 //! a candidate's trades. An optimizer, a sequencer or the rebalancer that
 //! prices trades gives what each country would read of the year with them,
 //! person by person and facet by facet, and reads back the engine's tax, the
-//! same law the simulator settles by ([`super::assess`]). Nothing here
+//! same law the simulator settles by (`taxes::returns::assess`). Nothing here
 //! computes tax: the year is tallied on returns as a run tallies it, and
 //! [`super::input`] reads the tallies as it reads a run's.
 //!

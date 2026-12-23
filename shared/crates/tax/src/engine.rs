@@ -10,9 +10,7 @@
 //! per member and facet, each country's record of the member's gains, the
 //! household's facts, and what each person carries in.
 //!
-//! The compatible annual-tally input has these limits. The nominal ledger
-//! can instead use [`native`] with occurrence-dated facts and explicit
-//! tax-payment evidence.
+//! The annual-tally input has these limits.
 //!
 //! * **Dates.** The fold keeps each year's sums, not each payment's day.
 //!   Every payment and gain is dated the last day of its year. Only §72(t)'s
@@ -30,7 +28,6 @@
 //!   cents between years ([`Carried`]).
 
 pub use taxes::returns::sales::{LossRule, Sale, Sources};
-pub mod account;
 pub mod figures;
 pub mod trial;
 
@@ -45,7 +42,7 @@ use figures::{cents, dollars, signed_cents};
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 use taxes::returns::{Carry, GiftClaim, Input, Person as EnginePerson, carry_none};
-use taxes::{Facts, Flow, Gift, Item, Legal, Payment, Realized, Shelters, Status, Wrapper};
+use taxes::{Facts, Flow, Gift, Item, Legal, Payment, Realized, Status, Wrapper};
 
 /// Why the engine's input could not be built.
 #[derive(Debug, thiserror::Error)]
@@ -56,12 +53,6 @@ pub enum EngineError {
     ShortTerm,
     #[error("currency conversion needs a positive quote and a representable amount")]
     Currency,
-    #[error("account income and capital losses must be supplied for each filer")]
-    AccountFilers,
-    #[error("native tax return: {0}")]
-    Native(String),
-    #[error("native tax return requires common-unit compatibility: {0}")]
-    NativeCompatibility(String),
     #[error("a rate that is not a whole number of millionths from 0 to 100%: {0}")]
     Rate(Decimal),
     #[error("vendored tax data: {0}")]
@@ -265,48 +256,12 @@ impl Kind {
         Kind::Hsa,
     ];
 
-    fn wrapper(self) -> Wrapper {
-        match self {
-            Kind::Ordinary => Wrapper::Ordinary,
-            Kind::Rrsp => Wrapper::Rrsp,
-            Kind::Tfsa => Wrapper::Tfsa,
-            Kind::Ira => Wrapper::Ira,
-            Kind::Elective => Wrapper::Elective,
-            Kind::Governmental => Wrapper::Governmental,
-            Kind::Hsa => Wrapper::Hsa,
-        }
-    }
-
     fn account(self, person: usize) -> usize {
         person * Kind::ALL.len() + Kind::ALL.iter().position(|k| *k == self).unwrap_or(0)
     }
 }
 
-/// What the US shelters: its own plans, an RRSP under Rev. Proc. 2014-55,
-/// a 529 plan and an HSA; not a TFSA.
-pub const US_SHELTERS: Shelters = Shelters {
-    ordinary: false,
-    rrsp: true,
-    tfsa: false,
-    ira: true,
-    plan529: true,
-    hsa: true,
-    elective: true,
-    governmental: true,
-};
-
-/// What Canada shelters: its own plans, and a US plan under the treaty's
-/// Art. XVIII(7); not a 529 plan or an HSA.
-pub const CANADA_SHELTERS: Shelters = Shelters {
-    ordinary: false,
-    rrsp: true,
-    tfsa: true,
-    ira: true,
-    plan529: false,
-    hsa: false,
-    elective: true,
-    governmental: true,
-};
+pub use taxes::account::{CANADA_SHELTERS, US_SHELTERS};
 
 /// How a facet enters the engine.
 enum Reads {
@@ -645,7 +600,7 @@ fn wrappers(household: &Household) -> Vec<Wrapper> {
     household
         .people
         .iter()
-        .flat_map(|_| Kind::ALL.map(Kind::wrapper))
+        .flat_map(|_| taxes::account::WRAPPERS)
         .collect()
 }
 
@@ -701,15 +656,6 @@ pub struct Settled {
     pub carried: Carried,
     /// The engine's whole assessment, in US cents.
     pub assessed: taxes::returns::Assessed,
-}
-
-/// Assess a year: build the input, run the proved engine, read its result.
-pub fn assess(
-    household: &Household,
-    y: &Year<'_>,
-    carried: &Carried,
-) -> Result<Settled, EngineError> {
-    assess_sales(household, y, carried, &[]).map(|r| r.0)
 }
 
 fn validate_sales(sales: &[Vec<Sale>], people: usize) -> Result<(), EngineError> {
@@ -771,23 +717,6 @@ fn read_settlement(input: &Input, assessed: taxes::returns::Assessed, carried: C
     }
 }
 
-fn clear_capital(person: &mut EnginePerson) -> bool {
-    let no_us_losses = taxes::us::Losses { short: 0, long: 0 };
-    let had_capital = !person.us_gains.is_empty()
-        || !person.canada_gains.is_empty()
-        || person.us_short_gain != 0
-        || person.us_short_loss != 0
-        || person.carried.us_losses != no_us_losses
-        || person.carried.canada_losses != 0;
-    person.us_gains.clear();
-    person.canada_gains.clear();
-    person.us_short_gain = 0;
-    person.us_short_loss = 0;
-    person.carried.us_losses = no_us_losses;
-    person.carried.canada_losses = 0;
-    had_capital
-}
-
 fn taxes_due(returns: &taxes::returns::Returns) -> (u128, u128) {
     let mut us = 0u128;
     for r in &returns.us {
@@ -798,32 +727,4 @@ fn taxes_due(returns: &taxes::returns::Returns) -> (u128, u128) {
         canada += c.federal + c.provincial + c.recovery + c.contributions;
     }
     (us, canada)
-}
-
-fn capital_loss_carry() -> Carry {
-    // The ledger carries only capital losses. An empty history and a history
-    // of zeros contribute the same amount to this year's tax and refund.
-    let unused_tax = || taxes::us::Carried {
-        left: Vec::new(),
-        room: 0,
-    };
-    let per_source = || taxes::PerSource {
-        us: unused_tax(),
-        canada: unused_tax(),
-        resourced: unused_tax(),
-    };
-    Carry {
-        foreign: taxes::us::PerCategory {
-            passive: per_source(),
-            general: per_source(),
-        },
-        investment: Vec::new(),
-        minimum: Vec::new(),
-        rrsp_room: 0,
-        sponsor_wages: 0,
-        owing: 0,
-        us_losses: taxes::us::Losses { short: 0, long: 0 },
-        canada_losses: 0,
-        gifts: Vec::new(),
-    }
 }

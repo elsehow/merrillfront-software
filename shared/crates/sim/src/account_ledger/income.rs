@@ -1,13 +1,8 @@
 //! The cash calendar includes net deposits. Gross items enter the return,
 //! never the cash balance. Tax withheld is an advance against that return.
-use super::{
-    Ledger, MemberId, Treatment, Wages,
-    owners::{Filers, exact},
-    rate_of,
-};
-use books::ledger::{self, Annual, Facts};
+use super::{Ledger, MemberId, Treatment, Wages, owners::Filers, rate_of};
+use books::ledger::{self, Facts};
 use serde::Deserialize;
-use tax::engine::account::Retirement;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,17 +59,6 @@ pub struct PriorIncome {
     pub level: f64,
     pub wages: [Wages; 2],
     pub income: [IncomeTax; 2],
-}
-
-/// What a filer's benefits this tax year come to, as the tax engine reads them.
-pub(super) fn retirement(annual: &Annual, person: usize) -> Retirement {
-    let [cpp, oas, social_security, governmental] = annual.benefits[person].map(exact);
-    Retirement {
-        cpp,
-        oas,
-        social_security,
-        governmental,
-    }
 }
 
 impl Ledger {

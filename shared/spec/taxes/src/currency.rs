@@ -105,6 +105,12 @@ pub fn canada_at(r: &Rates, num: u128, den: u128) -> Rates {
     }
 }
 
+/// Cents of one currency in another at `num` over `den` of it a cent, to the
+/// nearest cent, a half up (`Currency.halfUp`).
+pub fn half_up(cents: u128, num: u128, den: u128) -> u128 {
+    (2 * cents * num + den) / (2 * den)
+}
+
 /// Convert at the selected quote, rounding ties up. With 64-bit cents and
 /// 32-bit quote terms even the doubled product plus denominator fits u128.
 pub fn convert(cents: u64, numerator: u32, denominator: u32) -> Option<u128> {

@@ -3,7 +3,6 @@
 use super::{
     IncomeTax, Ledger, Opening, PriorIncome, Rules, SaleRows, Shares, Wages,
     holdings::{Holdings, share_units},
-    income::retirement,
     rate_of,
 };
 use crate::{realization::Inheritance, runner::Death};
@@ -14,7 +13,7 @@ use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Deserialize;
 use tax::{
-    engine::{Household, account, figures::signed_cents},
+    engine::{figures, taxes::account},
     treatment::{CANADA, Facts, Passing, US},
     us::federal::FilingStatus,
 };
@@ -85,16 +84,6 @@ pub(super) struct Filers {
 }
 
 const LAST_AFTER_FIRST: &str = "the last death needs a first death in its month or before it";
-
-/// Whole cents, as the dollars the tax engine reads: exact.
-pub(super) fn exact(cents: impl Into<i128>) -> Decimal {
-    Decimal::from_i128_with_scale(cents.into(), 2)
-}
-
-/// A rate over `RATE`, as the exact decimal the tax engine reads.
-pub(super) fn rate(rate: u64) -> Decimal {
-    Decimal::from_i128_with_scale(i128::from(rate), 12)
-}
 
 impl Ledger {
     /// Open the household's ledger: named owners on each taxable lot and
@@ -406,116 +395,78 @@ impl Filers {
         usize::from(id == self.ids[1])
     }
 
+    /// The year's tax: each owner's figures as real cents, the year's
+    /// tables, and the proved assessment (`taxes::account::assess`), its
+    /// carries indexed back to nominal cents.
     pub(super) fn assess(&self, x: Income<'_>) -> super::TaxBill {
-        let people: Vec<_> = self
-            .ids
-            .into_iter()
-            .zip(x.born)
-            .filter_map(|(id, born)| {
+        let fits = "the year's amounts fit";
+        let date = |d: Date| tax::engine::taxes::Date {
+            year: d.year().max(0) as u128,
+            month: u128::from(d.month()),
+            day: u128::from(d.day()),
+        };
+        let (pay, annual) = real_income(x.pay, x.annual, x.level);
+        let real = |nominal: i64| i128::from(deflate(nominal, x.level).expect(fits));
+        let loss = |nominal: u64| u128::from(real_us(nominal, x.level).expect(fits));
+        let owners = (0..2)
+            .map(|i| {
                 let died = [self.died, self.last_died]
                     .into_iter()
                     .flatten()
-                    .find(|(who, _)| *who == id)
-                    .map(|(_, date)| date);
-                (died.is_none_or(|d| d.year() >= x.year)).then_some((id, born, died))
+                    .find(|(who, _)| *who == self.ids[i])
+                    .map(|(_, d)| date(d));
+                let [us_short, us_long, canada_gain] = x.gains[i].map(real);
+                let [short_loss, long_loss, canada_loss] = x.banks[i].map(loss);
+                let [dividends, interest] = x.payouts[i].map(|fine| {
+                    let usd = whole(deflate_u(fine, x.level).expect(fits));
+                    (u128::from(usd), u128::from(to_cad(usd, x.fx).expect(fits)))
+                });
+                let [parental_ei, top_up] = annual.leave[i].map(u128::from);
+                let [cpp, oas, social_security, governmental] = annual.benefits[i].map(u128::from);
+                account::Owner {
+                    born: date(x.born[i]),
+                    died,
+                    wages: (pay.total[i][0].into(), pay.total[i][1].into()),
+                    interest,
+                    dividends,
+                    parental_ei,
+                    top_up,
+                    social_security,
+                    cpp,
+                    oas,
+                    governmental,
+                    us_short,
+                    us_long,
+                    canada_gain,
+                    short_loss,
+                    long_loss,
+                    canada_loss,
+                    withheld: annual.withheld[i][books::paying::CANADA].into(),
+                    owing: u128::from(real_us(x.owing[i], x.level).expect(fits)),
+                    sales: x.sales[i].clone(),
+                }
             })
             .collect();
-        // No one files a year after the last death.
-        if people.is_empty() {
-            return super::TaxBill {
-                gains: 0,
-                due: [0; 2],
-                base: [0; 2],
-                owing: [0; 2],
-                banks: [[0; 3]; 2],
-            };
-        }
-        // Keep the original death dates for payroll and for prior-year exclusions.
-        // Only the estate quote marks all survivors as dying this year.
-        let mut household = Household::citizens_in_canada(&people);
-        if let Some(date) = x.terminal {
-            for person in &mut household.people {
-                person.died.get_or_insert(date);
-            }
-        }
-        let joint = people.len() == 2;
-        let fx = rate(x.fx);
-        let fits = "the year's amounts fit";
-        let real = |nominal: i64| exact(deflate(nominal, x.level).expect(fits));
-        let loss = |nominal: u64| u128::from(real_us(nominal, x.level).expect(fits));
-        let (pay, annual) = real_income(x.pay, x.annual, x.level);
-        let mut filers = [account::Filer::default(); 2];
-        for (p, &(id, _, _)) in people.iter().enumerate() {
-            let i = self.index(id);
-            let [us_short, us_long, canada_gain] = x.gains[i].map(real);
-            let [short_loss, long_loss, canada_loss] = x.banks[i].map(loss);
-            let payouts = x.payouts[i].map(|fine| {
-                let usd = whole(deflate_u(fine, x.level).expect(fits));
-                (exact(usd), exact(to_cad(usd, x.fx).expect(fits)))
-            });
-            let [parental_ei, qualifying_top_up] = annual.leave[i].map(exact);
-            filers[p] = account::Filer {
-                parental_ei,
-                qualifying_top_up,
-                retirement: retirement(&annual, i),
-                wages: (exact(pay.total[i][0]), exact(pay.total[i][1])),
-                dividends: payouts[0],
-                interest: payouts[1],
-                us_short,
-                us_long,
-                canada_gain,
-                carried: account::CapitalLosses {
-                    us_short: short_loss,
-                    us_long: long_loss,
-                    canada: canada_loss,
-                },
-                canada_withheld: exact(annual.withheld[i][books::paying::CANADA]),
-                canada_owing_before: u128::from(real_us(x.owing[i], x.level).expect(fits)),
-            };
-        }
-        // Joint filers are in household order. After the death year only
-        // the survivor's row is present in the annual input.
-        let first = self.index(people[0].0);
-        let assessed = account::assess_sales(
-            &household,
-            &account::Year {
-                year: x.year,
-                table: self.table,
-                joint,
-                joint_before: joint || self.died.is_some_and(|(_, date)| date.year() + 1 == x.year),
-                usd_per_cad: fx,
-                filers: &filers[..people.len()],
-            },
-            &x.sales[first..first + people.len()],
-        )
-        .expect("validated account return");
-        let mut banks = [[0; 3]; 2];
-        let mut owing = [0; 2];
-        for (((id, _, died), carry), canada_owing) in people
-            .into_iter()
-            .zip(assessed.carried)
-            .zip(assessed.canada_owing)
-        {
-            if died.is_none() {
-                owing[self.index(id)] =
-                    carry_us(u64::try_from(canada_owing).expect(fits), x.level).expect(fits);
-                let out = |c: u128| u64::try_from(c).expect(fits);
-                banks[self.index(id)] = [
-                    carry_us(out(carry.us_short), x.level).expect(fits),
-                    carry_us(out(carry.us_long), x.level).expect(fits),
-                    carry_us(out(carry.canada), x.level).expect(fits),
-                ];
-            }
-        }
-        let signed = |dollars: Decimal| i64::try_from(signed_cents(dollars)).expect(fits);
+        let (us, canada) = figures::tables_on(self.table, x.year).expect("the run's tables");
+        let year = account::Year {
+            year: x.year.max(0) as u128,
+            owners,
+            terminal: x.terminal.map(date),
+            fx: u128::from(x.fx),
+            per: RATE,
+            canada,
+        };
+        let assessed = account::assess(&year, us).expect("validated account return");
+        let signed = |cents: i128| i64::try_from(cents).expect(fits);
+        let carried = |real: u128| carry_us(u64::try_from(real).expect(fits), x.level).expect(fits);
+        let kept = |i: usize| assessed.kept[i];
         super::TaxBill {
-            gains: signed(assessed.incremental_tax),
-            due: assessed.due.map(signed),
-            base: assessed
-                .instalment_base
-                .map(|dollars| u64::try_from(signed_cents(dollars)).expect(fits)),
-            owing,
-            banks,
+            gains: signed(assessed.gains),
+            due: [assessed.us, assessed.canada].map(signed),
+            base: [assessed.us_base, assessed.canada_base]
+                .map(|cents| u64::try_from(cents).expect(fits)),
+            owing: [0, 1].map(|i| carried(kept(i).owing)),
+            banks: [0, 1].map(|i| [kept(i).short, kept(i).long, kept(i).canada].map(carried)),
         }
     }
 }

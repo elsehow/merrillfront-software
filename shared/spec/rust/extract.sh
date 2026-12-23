@@ -104,7 +104,7 @@ sed -i "s|'$(cd .. && pwd)/|'../|" ../Merrillfront/Core/Extracted/Books.lean
     --start-from taxes::returns::sales::gain_source --start-from taxes::returns::sales::capital_weights \
     --start-from taxes::currency --start-from taxes::canadian_claims \
     --start-from taxes::holding \
-    --start-from taxes::payroll --start-from taxes::currency::canada_at --dest-file=target/taxes.llbc)
+    --start-from taxes::payroll --start-from taxes::account::assess --dest-file=target/taxes.llbc)
 "$tools/aeneas" -backend lean ../taxes/target/taxes.llbc -dest ../Merrillfront/Law/Extracted
 tax_translation=../Merrillfront/Law/Extracted/Taxes.lean
 sed 's/[[:blank:]]*$//' "$tax_translation" > "$tax_translation.tmp"
@@ -113,7 +113,7 @@ mv "$tax_translation.tmp" "$tax_translation"
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
   for file in ../taxes/src/lib.rs ../taxes/src/schedule.rs ../taxes/src/us.rs ../taxes/src/canada.rs \
       ../taxes/src/treaty.rs ../taxes/src/returns.rs ../taxes/src/returns/sales.rs ../taxes/src/currency.rs ../taxes/src/holding.rs ../taxes/src/canadian_claims.rs \
-      ../taxes/src/payroll.rs ../Merrillfront/Law/Extracted/Taxes.lean; do
+      ../taxes/src/payroll.rs ../taxes/src/account.rs ../Merrillfront/Law/Extracted/Taxes.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Law/Extracted/Taxes.sha256.toml

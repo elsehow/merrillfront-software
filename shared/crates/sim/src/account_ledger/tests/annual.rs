@@ -1,41 +1,30 @@
 use super::*;
-use crate::account_ledger::income::retirement;
-use rust_decimal::prelude::ToPrimitive;
-use tax::engine::{
-    Household,
-    account::{self, Filer, Retirement, Year},
-};
+use tax::engine::taxes::account::Owner;
 
 fn book(o: &Opening, rules: &Rules, facts: &OwnerOpening) -> Ledger {
     configured(o, rules, facts).unwrap()
 }
 
-fn due(filers: [Filer; 2]) -> f64 {
+/// The two owners of the invented opening, with nothing in the year.
+fn owners() -> [Owner; 2] {
     let o = opening(vec![]);
-    let ids = joint().filers;
-    let household = Household::citizens_in_canada(&[
-        (ids[0], o.dates_of_birth[0], None),
-        (ids[1], o.dates_of_birth[1], None),
-    ]);
-    account::assess(
-        &household,
-        &Year {
-            year: 2030,
-            table: 2026,
-            joint: true,
-            joint_before: true,
-            usd_per_cad: Decimal::ONE,
-            filers: &filers,
-        },
-    )
-    .unwrap()
-    .total_tax
-    .to_f64()
-    .unwrap()
+    [0, 1].map(|i| nothing(o.dates_of_birth[i]))
 }
 
-fn dollars(x: i32) -> (Decimal, Decimal) {
-    (x.into(), x.into())
+/// Both countries' tax on the owners' 2030, in dollars.
+fn due(owners: [Owner; 2]) -> f64 {
+    let a = assess_owners(2030, owners.into());
+    (a.us + a.canada) as f64 / 100.
+}
+
+/// Cents of whole dollars.
+fn c(dollars: u128) -> u128 {
+    dollars * 100
+}
+
+/// The same dollars to each country.
+fn dollars(x: u128) -> (u128, u128) {
+    (c(x), c(x))
 }
 
 #[test]
@@ -53,21 +42,20 @@ fn payroll_pension_dividends_and_interest_settle_even_without_sales() {
         },
         &owner_opening(&[Some(0), Some(1)]),
     );
+    let [a, b0] = owners();
     let taxes = due([
-        Filer {
+        Owner {
             wages: dollars(94000),
             dividends: dollars(6000),
-            ..Filer::default()
+            ..a
         },
-        Filer {
+        Owner {
             interest: dollars(2000),
-            retirement: Retirement {
-                social_security: 19000.into(),
-                cpp: 8000.into(),
-                oas: 7000.into(),
-                governmental: 47000.into(),
-            },
-            ..Filer::default()
+            social_security: c(19000),
+            cpp: c(8000),
+            oas: c(7000),
+            governmental: c(47000),
+            ..b0
         },
     ]);
     assert!(taxes > 10000.);
@@ -156,18 +144,19 @@ fn a_sale_changes_the_full_return_exactly_once() {
     );
     raise(&mut b, 0, [172_000., 0., 0.], 72_000.);
     b.pay(0, 72_000., 172_000., 0., 0.).unwrap();
-    let salary = Filer {
+    let [a, other] = owners();
+    let salary = Owner {
         wages: dollars(100000),
-        ..Filer::default()
+        ..a
     };
-    let baseline = due([salary, Filer::default()]);
+    let baseline = due([salary.clone(), other.clone()]);
     let total = due([
-        Filer {
-            us_long: 60000.into(),
-            canada_gain: 60000.into(),
+        Owner {
+            us_long: 6_000_000,
+            canada_gain: 6_000_000,
             ..salary
         },
-        Filer::default(),
+        other,
     ]);
     assert!(total > baseline);
     near(b.tax_on_gains_to_date(1.), total - baseline);
@@ -181,15 +170,13 @@ fn a_sale_changes_the_full_return_exactly_once() {
 
 #[test]
 fn gross_plan_draws_are_taxable_whatever_is_withheld() {
+    let [a, other] = owners();
     let taxes = due([
-        Filer {
-            retirement: Retirement {
-                governmental: 100000.into(),
-                ..Retirement::default()
-            },
-            ..Filer::default()
+        Owner {
+            governmental: c(100000),
+            ..a
         },
-        Filer::default(),
+        other,
     ]);
     assert!(taxes > 0.);
     // Each plan withholds what the law requires from it, whatever the
@@ -258,10 +245,11 @@ fn benefits_follow_the_months_exchange_rate_and_survivor_in_a_fork() {
         // The governmental plan withholds a fifth of the gross.
         raise(&mut branch, 1, [30_000., 0., 0.], 0.);
         branch.pay(1, 0., 30_000., 0., 0.).unwrap();
+        // Each owner's benefits: CPP, OAS, social security and the plan's.
         let y = &branch.state.annual;
-        assert_eq!(retirement(y, 0).cpp, 3000.into());
-        assert_eq!(retirement(y, who).governmental, 37500.into());
-        assert_eq!(retirement(y, 1 - who).governmental, 0.into());
+        assert_eq!(y.benefits[0][0], 300_000);
+        assert_eq!(y.benefits[who][3], 3_750_000);
+        assert_eq!(y.benefits[1 - who][3], 0);
         near(
             y.withheld.iter().flatten().sum::<u64>() as f64 / 100.,
             7870.,
@@ -418,12 +406,13 @@ fn midyear_history_changes_the_return_once_without_redepositing_cash() {
 #[test]
 fn the_estate_uses_the_exemption_without_changing_the_living_bill() {
     let o = opening(vec![lot(Asset::Stock, 1_000_000., 1_000_000., 0.)]);
+    let [a, other] = owners();
     let living = due([
-        Filer {
-            canada_gain: 1_000_000.into(),
-            ..Filer::default()
+        Owner {
+            canada_gain: 100_000_000,
+            ..a
         },
-        Filer::default(),
+        other,
     ]);
     let mut ledger = book(&o, &rules(), &owner_opening(&[Some(0)]));
     let estate = ledger.close_tax_year(11, 1., true);
@@ -439,24 +428,25 @@ fn the_estate_uses_the_exemption_without_changing_the_living_bill() {
 fn leave_is_reported_by_owner_and_net_cash_is_not_deposited_twice() {
     let o = opening(vec![lot(Asset::Bond, 100_000., 100_000., 100_000.)]);
     let mut b = book(&o, &rules(), &owner_opening(&[Some(0)]));
-    let leave = Filer {
+    let [first, b0] = owners();
+    let leave = Owner {
         wages: dollars(10_000),
-        parental_ei: 30_000.into(),
-        qualifying_top_up: 10_000.into(),
-        ..Filer::default()
+        parental_ei: c(30_000),
+        top_up: c(10_000),
+        ..b0
     };
-    let annual = |f| due([Filer::default(), f]);
-    let tax = annual(leave);
+    let annual = |f| due([first.clone(), f]);
+    let tax = annual(leave.clone());
     assert!(
-        tax > annual(Filer {
-            parental_ei: Decimal::ZERO,
-            ..leave
+        tax > annual(Owner {
+            parental_ei: 0,
+            ..leave.clone()
         })
     );
     assert!(
-        tax < annual(Filer {
+        tax < annual(Owner {
             wages: dollars(20_000),
-            qualifying_top_up: Decimal::ZERO,
+            top_up: 0,
             ..leave
         })
     );

@@ -257,7 +257,7 @@ fn figures_scale_with_the_rate() {
 /// on a later vendored year's; the deduction for seniors ends after 2028.
 #[test]
 fn senior_deduction_expires_after_2028_without_changing_other_figures() {
-    let on_2026 = |year| figures::figures_on(2026, year, Decimal::ONE).unwrap().0;
+    let on_2026 = |year| figures::tables_on(2026, year).unwrap().0;
     for year in [2026, 2027, 2028] {
         assert_eq!(on_2026(year), us2026());
     }
@@ -271,7 +271,7 @@ fn senior_deduction_expires_after_2028_without_changing_other_figures() {
 /// A run's tables are a vendored year's, no later than the year assessed.
 #[test]
 fn a_run_reads_only_its_opening_years_tables() {
-    let on = |table, year| figures::figures_on(table, year, Decimal::ONE);
+    let on = |table, year| figures::tables_on(table, year);
     assert!(on(2027, 2026).is_err());
     assert!(on(2028, 2030).is_err());
     assert!(on(2024, 2026).is_err());

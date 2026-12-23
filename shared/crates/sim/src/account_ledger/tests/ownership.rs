@@ -58,10 +58,7 @@ fn the_us_counts_half_but_canada_counts_the_quarter_contributed() {
 
 #[test]
 fn the_survivor_of_a_sole_owner_is_assessed_as_one_filer_by_the_annual_engine() {
-    use tax::engine::{
-        Household,
-        account::{self, Filer, Year},
-    };
+    use tax::engine::taxes::account::Owner;
     let mut f = joint();
     f.taxable = TaxAttribution::SoleOwner(f.filers[0]);
     let o = opening(vec![lot(Asset::Stock, 1_000_000., 200_000., 400_000.)]);
@@ -76,34 +73,19 @@ fn the_survivor_of_a_sole_owner_is_assessed_as_one_filer_by_the_annual_engine() 
     book.set_pending(0.);
     book.spend(500_000., 1., 12).unwrap();
     let quote = book.tax_on_gains_to_date(1.);
-    let cents = |dollars: f64| Decimal::new((dollars * 100.).round() as i64, 2);
+    let cents = |dollars: f64| (dollars * 100.).round() as i128;
     let [short, long, canada] = book.gains()[1].map(cents);
     book.close_tax_year(23, 1., false);
     assert_eq!(quote, book.pending());
     assert!(book.pending() > 0.);
-    let [_, survivor] = f.filers;
-    let single = Household::citizens_in_canada(&[(survivor, o.dates_of_birth[1], None)]);
-    let tax = account::assess(
-        &single,
-        &Year {
-            year: 2031,
-            table: 2026,
-            joint: false,
-            joint_before: false,
-            usd_per_cad: Decimal::ONE,
-            filers: &[Filer {
-                us_short: short,
-                us_long: long,
-                canada_gain: canada,
-                ..Filer::default()
-            }],
-        },
-    )
-    .unwrap();
-    near(
-        book.pending(),
-        tax.incremental_tax.to_string().parse().unwrap(),
-    );
+    let survivor = Owner {
+        us_short: short,
+        us_long: long,
+        canada_gain: canada,
+        ..nothing(o.dates_of_birth[1])
+    };
+    let tax = assess_owners(2031, vec![survivor]);
+    near(book.pending(), tax.gains as f64 / 100.);
 }
 
 #[test]

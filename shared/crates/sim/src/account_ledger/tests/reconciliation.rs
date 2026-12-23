@@ -2,10 +2,7 @@ use super::*;
 use crate::runner::accounts;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use std::ops::ControlFlow;
-use tax::engine::{
-    Household,
-    account::{self, Assessment, CapitalLosses, Filer, Year},
-};
+use tax::engine::taxes::account::{Assessment, Kept, Owner};
 
 fn near(got: f64, expected: f64) {
     assert!((got - expected).abs() < 1e-8, "{got} != {expected}");
@@ -33,43 +30,32 @@ fn the_scheduled_settlement_carries_two_year_closes() {
     opening.start = YearMonth::from_date(december);
     let mut scheduled = household(&opening, &rules()).unwrap();
 
-    // This is the annual engine on the two years' gains, with no sale on the
-    // other months. The household's gains are all its first filer's.
-    let [ada, ben] = filers();
-    let couple = Household::citizens_in_canada(&[
-        (ada, opening.dates_of_birth[0], None),
-        (ben, opening.dates_of_birth[1], None),
-    ]);
-    let assess = |year: i32, gains: [Decimal; 3], carried: CapitalLosses| {
-        let first = Filer {
-            us_short: gains[0],
-            us_long: gains[1],
-            canada_gain: gains[2],
-            carried,
-            ..Filer::default()
+    // This is the proved assessment of the two years' gains, with no sale on
+    // the other months. The household's gains are all its first filer's.
+    let born = opening.dates_of_birth;
+    let assess = |year: i32, gains: [Decimal; 3], carried: Kept| {
+        let [us_short, us_long, canada_gain] =
+            gains.map(|d| (d * Decimal::ONE_HUNDRED).to_i128().unwrap());
+        let first = Owner {
+            us_short,
+            us_long,
+            canada_gain,
+            short_loss: carried.short,
+            long_loss: carried.long,
+            canada_loss: carried.canada,
+            ..nothing(born[0])
         };
-        account::assess(
-            &couple,
-            &Year {
-                year,
-                table: 2026,
-                joint: true,
-                joint_before: true,
-                usd_per_cad: Decimal::ONE,
-                filers: &[first, Filer::default()],
-            },
-        )
-        .unwrap()
+        assess_owners(year, vec![first, nothing(born[1])])
     };
-    let carry = assess(december.year(), year_one, CapitalLosses::default());
-    assert_eq!(carry.incremental_tax, Decimal::ZERO);
-    assert!(carry.carried[0].us_short > 0 && carry.carried[0].canada > 0);
-    let assessment = assess(january.year(), year_two, carry.carried[0]);
-    let bill = assessment.incremental_tax.to_f64().unwrap();
+    let carry = assess(december.year(), year_one, Kept::default());
+    assert_eq!(carry.gains, 0);
+    assert!(carry.kept[0].short > 0 && carry.kept[0].canada > 0);
+    let assessment = assess(january.year(), year_two, carry.kept[0]);
+    let bill = assessment.gains as f64 / 100.;
     assert!(bill > 1_000.);
     let check_carry = |l: &Ledger, expected: &Assessment| {
-        let carried = expected.carried[0];
-        let carried = [carried.us_short, carried.us_long, carried.canada];
+        let carried = expected.kept[0];
+        let carried = [carried.short, carried.long, carried.canada];
         for (got, expected) in l.banks()[0].into_iter().zip(carried) {
             near(got, expected as f64 / 100.);
         }

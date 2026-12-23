@@ -601,7 +601,7 @@ impl Ledger {
             return Err("every realized gain is taxed: `tax_realized_gains` must be true".into());
         }
         let year = opening.tax_year;
-        if let Err(e) = tax::engine::figures::figures_on(year, year, Decimal::ONE) {
+        if let Err(e) = tax::engine::figures::tables_on(year, year) {
             return Err(format!("no tax data for {year}: {e}"));
         }
         let filers = 2;
@@ -1669,6 +1669,55 @@ mod tests {
                 rows: Default::default(),
             },
         }
+    }
+
+    /// An owner with nothing in the year, born on `born`, as the proved
+    /// assessment reads them.
+    fn nothing(born: Date) -> tax::engine::taxes::account::Owner {
+        tax::engine::taxes::account::Owner {
+            born: tax::engine::taxes::Date {
+                year: born.year() as u128,
+                month: born.month().into(),
+                day: born.day().into(),
+            },
+            died: None,
+            wages: (0, 0),
+            interest: (0, 0),
+            dividends: (0, 0),
+            parental_ei: 0,
+            top_up: 0,
+            social_security: 0,
+            cpp: 0,
+            oas: 0,
+            governmental: 0,
+            us_short: 0,
+            us_long: 0,
+            canada_gain: 0,
+            short_loss: 0,
+            long_loss: 0,
+            canada_loss: 0,
+            withheld: 0,
+            owing: 0,
+            sales: vec![],
+        }
+    }
+
+    /// The proved assessment of `owners`, all living, in `year` on 2026's
+    /// tables at par.
+    fn assess_owners(
+        year: i32,
+        owners: Vec<tax::engine::taxes::account::Owner>,
+    ) -> tax::engine::taxes::account::Assessment {
+        let (us, canada) = tax::engine::figures::tables_on(2026, year).unwrap();
+        let year = tax::engine::taxes::account::Year {
+            year: year as u128,
+            owners,
+            terminal: None,
+            fx: RATE,
+            per: RATE,
+            canada,
+        };
+        tax::engine::taxes::account::assess(&year, us).unwrap()
     }
 
     /// The two filers of the invented household, Ada and Ben.

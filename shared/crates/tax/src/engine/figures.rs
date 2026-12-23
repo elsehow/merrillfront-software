@@ -521,22 +521,23 @@ fn stated_on(table: i32, year: i32, usd_per_cad: Decimal) -> Result<Stated, Engi
 /// whose tables leave a figure unstated is refused: only its own assessment
 /// (`engine::input`) may read it.
 pub fn figures(year: i32, usd_per_cad: Decimal) -> Result<(Figures, canada::Rates), EngineError> {
-    figures_on(table_year(year)?, year, usd_per_cad)
+    let (num, den) = quote(usd_per_cad)?;
+    let (us, canada) = tables_on(table_year(year)?, year)?;
+    Ok((us, taxes::currency::canada_at(&canada, num, den)))
 }
 
-/// [`figures`] for `year` on the tables of `table`, a vendored year no later
-/// than `year`: a simulated run's, the year it opens in. Tables leaving a
-/// figure unstated are refused.
-pub fn figures_on(
-    table: i32,
-    year: i32,
-    usd_per_cad: Decimal,
-) -> Result<(Figures, canada::Rates), EngineError> {
-    let s = stated_on(table, year, usd_per_cad)?;
-    if s.unstated != Unstated::default() {
-        return Err(EngineError::Unstated(table, s.unstated.names().join(", ")));
+/// Both countries' figures for `year` on the tables of `table`, a vendored
+/// year no later than `year`: a simulated run's, the year it opens in. The
+/// US's figures, and Canada's in Canadian cents ([`canada_table`]). Tables
+/// leaving a figure unstated are refused.
+pub fn tables_on(table: i32, year: i32) -> Result<(Figures, canada::Rates), EngineError> {
+    let (us, retirement_limits) = us_stated_on(table, year)?;
+    let (canada, mut unstated) = canada_table(table, year)?;
+    unstated.retirement_limits = retirement_limits;
+    if unstated != Unstated::default() {
+        return Err(EngineError::Unstated(table, unstated.names().join(", ")));
     }
-    Ok((s.us, s.canada))
+    Ok((us, canada))
 }
 
 #[cfg(test)]

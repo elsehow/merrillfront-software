@@ -46,6 +46,7 @@
     clippy::manual_checked_ops
 )]
 
+pub mod account;
 pub mod canada;
 pub mod canadian_claims;
 pub mod currency;
