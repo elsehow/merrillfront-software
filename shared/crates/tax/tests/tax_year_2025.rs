@@ -128,7 +128,6 @@ fn joint_minimum_tax_by_form_6251() {
     assert_eq!(got.us_regular, dec("433556.50"));
     assert_eq!(got.us_minimum, dec("29084"));
     assert_eq!(got.us_niit, dec("76000"));
-    assert_eq!(got.us_before_credits, dec("538640.50"));
 }
 
 /// A joint return of two people born before January 2, 1961, in 2025, the

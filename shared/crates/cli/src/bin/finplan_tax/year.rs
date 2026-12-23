@@ -64,7 +64,7 @@ mod tests {
         let got = evaluate(trial(single("100000")).unwrap()).unwrap();
         assert!(same(&got, &direct(single("100000"))));
         assert_eq!(got.canada.len(), 1);
-        assert!(got.us_before_credits > rust_decimal::Decimal::ZERO);
+        assert!(got.us_regular > rust_decimal::Decimal::ZERO);
     }
 
     #[test]
@@ -81,14 +81,14 @@ mod tests {
     fn more_ordinary_income_never_lowers_us_tax() {
         let low = evaluate(trial(single("60000")).unwrap()).unwrap();
         let high = evaluate(trial(single("120000")).unwrap()).unwrap();
-        assert!(high.us_before_credits >= low.us_before_credits);
-        assert!(high.us_before_credits > low.us_before_credits);
+        assert!(high.us_regular > low.us_regular);
     }
 
     #[test]
     fn no_income_owes_nothing() {
         let got = evaluate(trial(single("0")).unwrap()).unwrap();
-        assert_eq!(got.us_before_credits, rust_decimal::Decimal::ZERO);
+        assert_eq!(got.us_regular, rust_decimal::Decimal::ZERO);
+        assert_eq!(got.us_minimum, rust_decimal::Decimal::ZERO);
     }
 
     #[test]

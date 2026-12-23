@@ -44,7 +44,6 @@ pub struct AnnualScenario {
     pub before: TrialYear,
     pub after: TrialYear,
     pub sale_gain_cad: Decimal,
-    pub incremental_us_tax_before_credits_usd: Decimal,
     pub incremental_household_tax_usd: Decimal,
 }
 
@@ -175,8 +174,6 @@ pub(super) fn assess(
                 domestic_loss_usd: dollars(owner.domestic_loss),
                 estimated_payments: owner.estimated,
             },
-            incremental_us_tax_before_credits_usd: after.us_before_credits
-                - before.us_before_credits,
             incremental_household_tax_usd: after.tax - before.tax,
             before,
             after,

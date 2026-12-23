@@ -40,10 +40,9 @@ Request fields:
 
 Result fields:
 
-- `us_before_credits`: the US returns' tax before foreign tax credits, in US
-  dollars; `us_regular`, `us_credit`, `us_minimum` and `us_niit` are its parts
-  (tax under section 1 with 1(h), the foreign tax credit, the minimum tax and
-  the net investment income tax), added over the returns.
+- `us_regular`, `us_credit`, `us_minimum` and `us_niit`: the US returns' tax
+  under section 1 with 1(h), the foreign tax credit, the minimum tax and the
+  net investment income tax, in US dollars, added over the returns.
 - `us_losses`: the US capital losses carried out, `[short, long]`.
 - `canada`: each person's Canadian return, in the order of `people`:
   `before_credits` (federal and BC tax and the OAS recovery tax, in Canadian
@@ -66,7 +65,7 @@ Amounts are decimal strings. Example, with invented figures:
 gives
 
 ```
-{"engine":"merrillfront-tax","result":{"canada":[{"before_credits":"26924.78","losses":"4000.00"},{"before_credits":"0","losses":"0.00"}],"tax":"24071.57","us_before_credits":"6224.00","us_credit":"6019.26","us_losses":["0.00","0.00"],"us_minimum":"0.00","us_niit":"0.00","us_regular":"6224.00"},"schema_version":1,"scope":"year"}
+{"engine":"merrillfront-tax","result":{"canada":[{"before_credits":"26924.78","losses":"4000.00"},{"before_credits":"0","losses":"0.00"}],"tax":"24071.57","us_credit":"6019.26","us_losses":["0.00","0.00"],"us_minimum":"0.00","us_niit":"0.00","us_regular":"6224.00"},"schema_version":1,"scope":"year"}
 ```
 
 ### Years

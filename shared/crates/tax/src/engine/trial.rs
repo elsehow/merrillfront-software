@@ -68,8 +68,6 @@ pub struct CanadaYear {
 /// What the engine assessed of a trial.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct TrialYear {
-    /// Every US return's tax before its foreign tax credits, in US dollars.
-    pub us_before_credits: Decimal,
     /// The US returns' parts, added up: §1 with §1(h), the foreign tax
     /// credit, the minimum tax and the NIIT.
     pub us_regular: Decimal,
@@ -216,7 +214,6 @@ fn assess_household(
     let d = super::figures::dollars;
     let a = &settled.assessed;
     let mut out = TrialYear {
-        us_before_credits: settled.us_before_credits,
         us_regular: Decimal::ZERO,
         us_credit: Decimal::ZERO,
         us_minimum: Decimal::ZERO,

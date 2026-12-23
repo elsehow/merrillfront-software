@@ -690,13 +690,9 @@ fn engine_person(household: &Household, p: usize, year: i32, carried: Carry) -> 
 /// A year's tax as the engine assesses it, in US dollars.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settled {
-    /// Every US return's tax before its foreign tax credits.
-    pub us_before_credits: Decimal,
     /// Every US return's tax, less what the year refunds of the year
     /// before's (a carryback of unused foreign tax).
     pub us: Decimal,
-    /// Every Canadian return's tax before its foreign tax credit.
-    pub canada_before_credits: Decimal,
     /// Every Canadian return's federal and BC tax, OAS recovery tax and CPP,
     /// CPP2 and EI.
     pub canada: Decimal,
@@ -756,14 +752,6 @@ fn assess_sales(
 
 fn read_settlement(input: &Input, assessed: taxes::returns::Assessed, carried: Carried) -> Settled {
     let (us, canada) = taxes_due(&assessed.year);
-    let mut us_before = 0u128;
-    for r in &assessed.year.us {
-        us_before += taxes::us::owed_total(&taxes::us::Owed {
-            credit: 0,
-            ..r.owed
-        });
-    }
-    let mut canada_before = 0u128;
     let mut canada_uncredited = Vec::new();
     for c in &assessed.year.canada {
         let uncredited = taxes::canada::Return {
@@ -775,12 +763,9 @@ fn read_settlement(input: &Input, assessed: taxes::returns::Assessed, carried: C
             + taxes::canada::provincial(r, &uncredited)
             + c.recovery;
         canada_uncredited.push((c.person, before));
-        canada_before += before + c.contributions;
     }
     Settled {
-        us_before_credits: dollars(us_before),
         us: dollars(us) - dollars(assessed.refund),
-        canada_before_credits: dollars(canada_before),
         canada: dollars(canada),
         canada_uncredited,
         carried,
