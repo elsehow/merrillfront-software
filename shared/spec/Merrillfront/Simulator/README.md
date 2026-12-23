@@ -1000,7 +1000,9 @@ What the ledger is:
   the run's last month, and no life event or deaths, each passed in turn;
   the run's last month may end with the last death, its close tied in
   everything but the lots, which pass to heirs the ledger does not name. A run of months ties
-  by induction from an opening in any month (`Tied`, `opening_tied`), its
+  by induction from an opening in any month (`Tied`, `opening_tied`; for
+  the shell's assessor and the forecast's engine, with nothing of the pair
+  assumed, `Ledger/RealPair.lean`, `real_tied`), its
   tax owing what the proved `ledger::opening_owing` makes of the year
   before the opening states (`TieDues.OpeningIn`): the year closed, assessed
   from March, its balance falling in April; openings in January, February

@@ -148,7 +148,7 @@ theorem real_close (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → F
   obtain ⟨hb0, hb1, hsome, hfits⟩ := fit.2 Yh hYh
   obtain ⟨two, hyr⟩ := realYear_two hYl
   have hyr' : (⟨Yl.year⟩ : TaxYear) = Y := by
-    rw [hyr]; exact congrArg TaxYear.mk (by simpa [shellReturn] using told.year)
+    rw [hyr]; exact congrArg TaxYear.mk (shell_return told st.tallies.gains st.tallies.level).1
   have hus : a.us = L.us ⟨Yl.year⟩ := by rw [told.us, hyr']
   obtain ⟨small, yfits⟩ := hfits Yl al
   have hfig := (alike_figures L al)
@@ -310,5 +310,46 @@ theorem real_local [FinEnum J] [FinEnum P] (c : Run J P Sec N Item) (L : Forecas
   rw [householdYear_keeps c L k, k.carried]
 
 end Pair
+
+/-- **Runs of months from the opening tie, for the simulator's shell and the forecast's engine.** For the
+shell's assessor (`ShellAssessor.shellAssessor`), the forecast's engine (`assessOf`) and what it reads
+(`realReads`), from an opening as `TieAny.opening_tied` takes it, every run of months from the opening ties
+(`TieAny.Tied`), as `TieAny.tied` says, of months whose life events are none or deaths. Nothing of the pair is
+assumed: their agreement (`real_agrees`) and the engine reading a year's records only (`real_local`) are
+proved. What is taken is of class (a), the run (`Run`), the forecast's law (`LawOk`), the countries' order
+(`hc`), the opening's facts and what each month is told, and of class (b), the shell's copies into its
+assessor (`ShellAssessor.ShellTold`, told at each close, last close and falling estimate). Outside the proof
+is the estate figure reported at a horizon reached with survivors (the second return, `closed.death`, with the
+terminal marks). -/
+theorem real_tied {J P Sec W Status Item Election : Type} {Rates : J → Type} {N : ℕ}
+    {S Level Spending Market Paid Receipt E : Type}
+    [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
+    (I : books.postings.Lots Lots.Inheriting) (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2)
+    (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L) (pool : Fin 2 → ℕ)
+    (C : Month.Conv (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S Level Spending Market Paid Receipt E ShellArgs)
+    (plans : Plans J W) (identical : J → Sec → Sec → Bool)
+    {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool))
+    (s : Month.MState (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S)
+    (h : Household J P (Fin N) Sec W Status Item CarryN) (lots0 : Lots.Inheriting)
+    (units : Array (Array U64 2#usize) 3#usize) (os : List Lots.OpenLot) (title : ℕ → Ownership P)
+    (xs : List (Lots.ShelterLot J Sec N)) (now : Month)
+    (opening : TieOpen.OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) now.taxYear s h c.person c.R)
+    (lin : TieOpen.LotsOpeningIn c.Rl pool lots0 units os title xs s h) (p : books.ledger.Position)
+    (tax : TieDues.OpeningIn c.R.country now h p s.g.owing)
+    (rows : TieRows.RowsCorr c.Rl now.taxYear s.g.tallies.rows h.register.sold)
+    (gains : TieGains.GainsCorr c.Rl now.taxYear s.g.tallies.gains s.g.tallies.rows h.register)
+    (stated : TieDues.Awaiting c.R.country (assessOf (Election := Election) (Rates := Rates) c L country) now h
+      s.g.owing)
+    (carried : TieCarry.CarryCorr (realReads (W := W) (Status := Status) c L) (assessOf (Election := Election) (Rates := Rates) c L country) now h
+      s.g.tallies)
+    (level : s.g.tallies.level.val = c.level now.taxYear)
+    (withheld : ∀ k : Fin 2, Tie.withheldFigure (c.R.withheld k) now.taxYear (c.person 0) h.withheld +
+      Tie.withheldFigure (c.R.withheld k) now.taxYear (c.person 1) h.withheld =
+        Withheld.toward h.withheld (c.R.country k) now.taxYear) (n : ℕ) :
+    TieAny.Tied I c.Rl pool shellAssessor C c.person c.R plans identical
+      (assessOf (Election := Election) (Rates := Rates) c L country) (realReads c L) n now s h :=
+  TieAny.opening_tied I c.Rl pool shellAssessor C c.person c.R plans identical (assessOf c L country)
+    (realReads c L) hj s h lots0 units os title xs now opening lin p tax rows gains stated carried level withheld
+    (real_local c L country) (real_agrees c L country hc lok) n
 
 end Merrillfront.Simulator.Ledger.RealPair
