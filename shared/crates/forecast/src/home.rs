@@ -2,10 +2,10 @@
 
 use crate::input;
 use crate::life::{BILLION, CANADIAN_PRICES, Names, States, US_PRICES, each, once, place};
-use crate::stub::arrive;
+use crate::stub::{arrive, empty};
 use crate::world::{country, item};
 use chrono::Datelike;
-use household::{Arrival, Change, DOLLAR, Facts, Household, Market, Pool, SCALE, Word};
+use household::{Arrival, Change, DOLLAR, Facts, Household, Market, SCALE, Word};
 use taxes::returns::Carry;
 use taxes::us::{Carried, Losses, PerCategory};
 use taxes::{Date, PerSource, Status, Wrapper};
@@ -138,19 +138,24 @@ fn word(w: &input::Word, names: &Names) -> Result<Word, String> {
     })
 }
 
-fn market(p: &input::Past, names: &Names) -> Result<Market, String> {
+/// Whoever reads one of these prices divides by it, and stops.
+fn unpriced(names: &Names) -> Market {
+    let prices = vec![0; names.assets.len()];
+    Market {
+        buy: prices.clone(),
+        sell: prices,
+    }
+}
+
+fn market(p: &input::Past, first: u32, names: &Names) -> Result<Market, String> {
     let priceless =
         |e: &input::Event| matches!(e.what, input::Word::Had { .. } | input::Word::Other);
     let Some(prices) = &p.prices else {
-        return match p.events.iter().all(priceless) {
-            // Whoever does read one divides by it, and stops.
-            true => Ok(Market {
-                buy: vec![0; names.assets.len()],
-                sell: vec![0; names.assets.len()],
-            }),
-            false => {
-                Err("a month without prices in which more happened than `had` and `other`".into())
-            }
+        return match p.month.0 / 12 < first && p.events.iter().all(priceless) {
+            true => Ok(unpriced(names)),
+            false => Err(
+                "a month without prices, in a tax year or with more than `had` and `other`".into(),
+            ),
         };
     };
     let price = |p: &u64| u128::from(*p) * (SCALE / BILLION);
@@ -180,21 +185,8 @@ pub fn read(h: &input::Household, names: &Names) -> Result<(Facts, Household, St
         owner.push(place(&names.people, one)?);
     }
     let first = h.history.first().ok_or("a household without a history")?;
-    let mut now = Household {
-        month: first.month.0 - 1,
-        market: Market {
-            buy: vec![],
-            sell: vec![],
-        },
-        events: 0,
-        owns: vec![vec![0; names.assets.len()]; owner.len()],
-        lots: vec![],
-        owner,
-        died: vec![None; names.people.len()],
-        pools: vec![vec![Pool { shares: 0, cost: 0 }; names.assets.len()]; names.people.len()],
-        bought: vec![0; names.assets.len()],
-        years: vec![],
-    };
+    let start = first.month.0.min(12 * h.first_tax_year) - 1;
+    let mut now = empty(start, unpriced(names), owner, names.people.len());
     for past in &h.history {
         let before = now.month;
         if past.month.0 <= before {
@@ -239,7 +231,7 @@ pub fn read(h: &input::Household, names: &Names) -> Result<(Facts, Household, St
             now,
             &facts,
             Arrival {
-                market: market(past, names)?,
+                market: market(past, h.first_tax_year, names)?,
                 events,
             },
         );

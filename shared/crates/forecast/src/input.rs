@@ -338,8 +338,8 @@ pub enum Kind {
 #[serde(deny_unknown_fields)]
 pub struct Past {
     pub month: Month,
-    /// Every asset's. They may be `null` in a month of nothing but `had` and
-    /// `other`, which no one asks the price of.
+    /// Every asset's. They may be `null` before the first tax year, in a month of
+    /// nothing but `had` and `other`: nobody asks the prices then.
     #[serde(deserialize_with = "said")]
     pub prices: Option<Map<u64>>,
     pub events: Vec<Event>,

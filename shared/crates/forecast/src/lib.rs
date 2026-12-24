@@ -120,12 +120,12 @@ impl Record<'_> {
     fn act(&mut self, h: Household, d: &Decision, lines: &[usize]) -> Household {
         let (h, got) = act(h, &self.case.facts, d);
         for ((line, got), (_, money, asked)) in lines.iter().zip(got).zip(&d.spends) {
-            let [real_asked, real_got] =
-                [*asked, got].map(|n| self.today(&h, *money, n as i128) as u128);
+            let asked = *asked as i128;
+            let [real_asked, real_got] = [asked, got].map(|n| self.today(&h, *money, n) as u128);
             let line = &mut self.lines[*line];
             line.asked += real_asked;
             line.got += real_got;
-            if got < *asked {
+            if got < asked {
                 line.short.push(Month(h.month));
             }
         }

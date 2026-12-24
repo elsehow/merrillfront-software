@@ -2,8 +2,8 @@
 //! written: the pages' folds, with an invented law and an invented rule.
 
 use household::{
-    Arrival, Bill, Change, Country, DOLLAR, Decision, Facts, Household, LOONIE, Lot, SCALE, Trade,
-    Word, Year,
+    Arrival, Bill, Change, Country, DOLLAR, Decision, Facts, Household, LOONIE, Lot, Market, SCALE,
+    Trade, Word, Year,
 };
 
 pub struct Rule {
@@ -139,7 +139,7 @@ pub fn trade(h: Household, f: &Facts, t: &Trade) -> Household {
 }
 
 /// The household, and what it got of each thing it chose to spend on.
-pub fn act(mut h: Household, f: &Facts, d: &Decision) -> (Household, Vec<u128>) {
+pub fn act(mut h: Household, f: &Facts, d: &Decision) -> (Household, Vec<i128>) {
     for t in &d.trades {
         h = trade(h, f, t);
     }
@@ -150,12 +150,29 @@ pub fn act(mut h: Household, f: &Facts, d: &Decision) -> (Household, Vec<u128>) 
     for (word, asset, amount) in &d.spends {
         let paid;
         (h, paid) = pay(h, f, d.payer, *word, *asset, *amount as i128);
-        got.push(paid as u128);
+        got.push(paid);
     }
     for w in &d.notes {
         h = add(h, f, *w, &[]);
     }
     (h, got)
+}
+
+/// A household to which nothing has happened.
+pub fn empty(month: u32, market: Market, owner: Vec<usize>, people: usize) -> Household {
+    let assets = market.sell.len();
+    Household {
+        month,
+        market,
+        events: 0,
+        owns: vec![vec![0; assets]; owner.len()],
+        lots: vec![],
+        owner,
+        died: vec![None; people],
+        pools: vec![],
+        bought: vec![0; assets],
+        years: vec![],
+    }
 }
 
 pub fn arrive(mut h: Household, f: &Facts, next: Arrival) -> Household {
