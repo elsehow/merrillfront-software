@@ -40,20 +40,15 @@ pub enum EngineError {
     ShortTerm,
     #[error("currency conversion needs a positive quote and a representable amount")]
     Currency,
-    #[error("a rate that is not a whole number of millionths from 0 to 100%: {0}")]
-    Rate(Decimal),
-    #[error("vendored tax data: {0}")]
-    Data(String),
+    /// No such table, or one later than the year.
+    #[error("no vendored {0} tables to assess {1} on")]
+    NoTable(i32, i32),
     /// A year before the first vendored table (`figures::YEARS`).
     #[error("no tax tables for {0}: the earliest vendored year is 2025")]
     NoTables(i32),
-    /// A figure the year's supplied sources do not state (`figures::Unstated`).
+    /// A figure the year's supplied sources do not state (`figures::Stated`).
     #[error("{0}'s tax tables do not state {1}")]
     Unstated(i32, String),
-    #[error(transparent)]
-    Us(#[from] crate::us::federal::UsTaxError),
-    #[error(transparent)]
-    Ca(#[from] crate::ca::CaTaxError),
 }
 
 /// The account each person has of each kind, in the order of [`WRAPPERS`].
@@ -159,7 +154,7 @@ fn input(
     sales: &[Vec<Sale>],
     (num, den): (u128, u128),
 ) -> Result<Input, EngineError> {
-    // What a year's tables leave unstated (`figures::Unstated`) is held at nil:
+    // What a year's tables leave unstated (`figures::Stated`) is held at nil:
     // the retirement limits are read only for contributions and deferrals,
     // which no trial makes; the RRSP limit and instalment threshold only
     // for what a year carries out, which is not reported.

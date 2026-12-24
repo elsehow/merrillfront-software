@@ -1,24 +1,9 @@
-//! US capital gains tax: long-term/short-term classification + LTCG rate.
-//!
-//! Authority:
-//! - IRC § 1(h) — preferential rates on net capital gain (0% / 15% / 20%).
-//! - IRC § 1(j)(5)(B) — inflation-adjusted breakpoints between the rate
-//!   tiers (post-TCJA structure made permanent by OBBBA § 70101).
-//! - IRC § 1222(3) — "long-term capital gain" = gain on a capital asset
-//!   held for *more than 1 year*. Exactly one year is short-term; the
-//!   long-term character begins on the day after the one-year anniversary.
-//!
-//! The 2026 MFJ LTCG breakpoints ($98,900 / $613,700) are loaded from the
-//! vendored `data/tax/us/brackets_2026.yaml` `ltcg_brackets` section
-//! (sourced from IRS Rev. Proc. 2025-32, § 4.03) — not hardcoded here.
-//!
-//! NIIT (IRC § 1411; 3.8% on net investment income above the $250K MFJ
-//! threshold) is *not* applied here; it lives in the surtax module.
+//! US capital gains: long-term or short-term, by IRC § 1222(3): a gain on a
+//! capital asset held for *more than 1 year* is long-term. Exactly one year is
+//! short-term; the long-term character begins on the day after the one-year
+//! anniversary.
 
-use super::federal::UsTaxError;
 use chrono::{Datelike, NaiveDate};
-use domain::currency::USD;
-use rust_decimal::Decimal;
 
 /// Character of a realized capital gain, per IRC § 1222.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,17 +58,4 @@ pub fn long_term_anniversary(acquired: NaiveDate) -> NaiveDate {
     proved_date(acquired)
         .and_then(|date| native_date(&taxes::holding::holding_anniversary(&date)))
         .unwrap_or(acquired)
-}
-
-pub(crate) fn ltcg_brackets_from_doc(
-    doc: &serde_yaml::Value,
-    year: i32,
-) -> Result<Vec<(Decimal, Decimal)>, UsTaxError> {
-    let table = crate::brackets::parse_brackets_at::<USD>(doc, "ltcg_brackets", year)
-        .map_err(|e| UsTaxError::Malformed(e.0))?;
-    Ok(table
-        .brackets()
-        .iter()
-        .map(|b| (b.threshold.amount(), b.marginal_rate.value()))
-        .collect())
 }

@@ -89,7 +89,7 @@ pub fn canada(year: i32) -> String {
 
 /// 2026's block (`NAMED`), its 29% and 33% thresholds named.
 fn canada_named() -> String {
-    let (_, y) = figures::figures(NAMED, Decimal::ONE).unwrap();
+    let y = figures::stated(NAMED, Decimal::ONE).unwrap().canada;
     let mut out = String::from("-- Begin figures from data/tax/{ca,bc}/brackets_2026.yaml\n");
     let from = y.federal.basic_from;
     let to = from + y.federal.basic_width;
@@ -135,7 +135,8 @@ fn canada_named() -> String {
 /// The block for another vendored year, whose figures stand alone: what its
 /// tables leave unstated is a parameter of the definitions that hold it.
 fn canada_of(year: i32) -> String {
-    let (y, unstated) = figures::canada_stated(year, Decimal::ONE).unwrap();
+    let stated = figures::stated(year, Decimal::ONE).unwrap();
+    let (y, unstated) = (stated.canada, stated.unstated);
     let mut out = format!("-- Begin figures from data/tax/{{ca,bc}}/brackets_{year}.yaml\n");
     let from = y.federal.basic_from;
     let to = from + y.federal.basic_width;
@@ -161,17 +162,17 @@ fn canada_of(year: i32) -> String {
         &y.province.basic_width.to_string(),
     );
     let mut params = Vec::new();
-    let mut nat = |unstated: bool, name: &str, value: u128| {
-        if unstated {
+    let mut nat = |figure: &str, name: &str, value: u128| {
+        if unstated.contains(&figure) {
             params.push(name.to_string());
             name.to_string()
         } else {
             value.to_string()
         }
     };
-    let rrsp = nat(unstated.rrsp_limit, "rrspLimit", y.rrsp_limit);
+    let rrsp = nat("the RRSP dollar limit", "rrspLimit", y.rrsp_limit);
     let instalment = nat(
-        unstated.instalment_threshold,
+        "the instalment threshold",
         "instalmentThreshold",
         y.instalment_threshold,
     );
@@ -210,7 +211,9 @@ fn per_filing<T>(
 /// retirement limits a parameter of its rates.
 pub fn us(year: i32) -> String {
     let named = year == NAMED;
-    let (y, limits_unstated) = figures::us_stated(year).unwrap();
+    let stated = figures::stated(year, Decimal::ONE).unwrap();
+    let limits_unstated = stated.unstated.contains(&"the retirement limits");
+    let y = stated.us;
     assert!(!(named && limits_unstated), "2026 states its limits");
     let mut out = format!("-- Begin figures from data/tax/us/brackets*_{year}.yaml\n");
     for (name, s) in [
@@ -281,12 +284,9 @@ pub fn us(year: i32) -> String {
         .unwrap();
     }
     if named {
-        writeln!(
-            out,
-            "\ndef seniorThrough : ℕ := {}",
-            figures::senior_deduction_through().unwrap(),
-        )
-        .unwrap();
+        let senior = |year: &i32| figures::tables_on(NAMED, *year).unwrap().0.senior > 0;
+        let through = (NAMED..).take_while(senior).last().unwrap();
+        writeln!(out, "\ndef seniorThrough : ℕ := {through}").unwrap();
     }
     out.push_str("-- End US figures\n");
     out

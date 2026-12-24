@@ -1,7 +1,7 @@
 //! Cross-check the data used by the executable, the Decimal API and Lean.
 #[path = "../examples/support/payroll.rs"]
 mod payroll;
-use tax::ca::payroll::projected;
+use tax::ca::payroll::in_force;
 
 #[test]
 fn the_lean_inputs_match_the_employee_schedule() {
@@ -9,7 +9,7 @@ fn the_lean_inputs_match_the_employee_schedule() {
     let expected = payroll::lean();
     assert!(
         source.contains(&expected),
-        "Review the dated examples and regenerate the marked block with payroll_schedule --lean:\n{expected}"
+        "Review the dated examples and regenerate the marked block with payroll_schedule:\n{expected}"
     );
 }
 
@@ -19,7 +19,7 @@ fn the_2025_lean_inputs_match_that_year_s_row() {
     let expected = payroll::lean_of(2025);
     assert!(
         source.contains(&expected),
-        "Regenerate the marked block with payroll_schedule --lean 2025:\n{expected}"
+        "Regenerate the marked block with payroll_schedule 2025:\n{expected}"
     );
 }
 
@@ -27,7 +27,7 @@ fn the_2025_lean_inputs_match_that_year_s_row() {
 fn the_2027_row_gives_the_published_maxima_and_a_worked_payment() {
     // CRA T4127, 124th Edition, effective January 1, 2027: $4,209.00, $428.00 and $1,161.12.
     use taxes::payroll::{Sofar, max_cpp, max_cpp2, max_ei, pay};
-    let p = projected(2027).nominal();
+    let p = in_force(2027);
     assert_eq!(
         (max_cpp(&p), max_cpp2(&p), max_ei(&p)),
         (420_900, 42_800, 116_112)
@@ -49,10 +49,10 @@ fn employee_premiums_at_the_insurable_limit() {
     use taxes::payroll::max_ei;
     // CEIC announced non-Quebec rates. 68,900 × 1.63% and 70,800 × 1.64%.
     for (year, cents) in [(2026, 112_307), (2027, 116_112)] {
-        assert_eq!(max_ei(&projected(year).nominal()), cents);
+        assert_eq!(max_ei(&in_force(year)), cents);
     }
     // Projections explicitly continue the last row.
-    assert_eq!(projected(2030).year, 2027);
+    assert_eq!(in_force(2030), in_force(2027));
 }
 
 #[test]
@@ -60,7 +60,7 @@ fn employee_cpp_at_both_2027_ceilings() {
     // CRA 2027 YMPE and YAMPE. ($76,700 - $3,500) × 5.75% = $4,209.
     // The next $10,700 × 4% adds $428.
     use taxes::payroll::{max_cpp, max_cpp2};
-    let p = projected(2027).nominal();
+    let p = in_force(2027);
     assert_eq!((max_cpp(&p), max_cpp2(&p)), (420_900, 42_800));
     assert_eq!(max_cpp(&p) + max_cpp2(&p), 463_700);
 }

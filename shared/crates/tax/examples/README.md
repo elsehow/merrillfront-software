@@ -6,21 +6,19 @@ Edit `data/tax/ca/cpp_ei_2026.yaml` for newly verified rates and effective years
 The base row is the 2026 table. Later rows carry each unchanged parameter
 forward. The projection applies exchange rates separately.
 
-From the shared workspace, generate the employee schedule and the marked
-input block in `spec/Merrillfront/Law/Canada/Payroll.lean` with these commands.
+From the shared workspace, print the marked input block of
+`spec/Merrillfront/Law/Canada/Payroll.lean`.
 
 ```sh
 cargo build --locked --workspace --example payroll_schedule
 target/debug/examples/payroll_schedule
-target/debug/examples/payroll_schedule --lean
 ```
 
-Amounts in JSON are whole Canadian dollars and rates are parts per million.
-The Lean block uses cents. Check the worked cases independently, including
-the years on each side of the change, at and above the ceiling, with the
-published rates. The gate compares
-the marked block with the Rust export. It also checks independent payroll,
-annual settlement and broker examples. Keep earlier years reproducible.
+Amounts are cents and rates are parts per million. Check the worked cases
+independently, including the years on each side of the change, at and above
+the ceiling, with the published rates. The gate compares the marked block with
+the Rust export. It also checks independent payroll, annual settlement and
+broker examples. Keep earlier years reproducible.
 
 ## Canadian and US income tax schedules
 

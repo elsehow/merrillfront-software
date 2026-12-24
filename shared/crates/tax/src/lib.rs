@@ -1,11 +1,6 @@
-//! Dual-jurisdiction tax engine (US federal + CA federal + BC provincial +
-//! US-CA Treaty): the annual return of each country, reconciled through the
-//! foreign tax credit and the treaty articles.
+//! The tax engine of both countries (US federal, Canada federal and BC):
+//! the proved `taxes` crate, given the vendored tables and a year's facts.
 
-pub mod brackets;
-pub mod income;
-
-pub use brackets::{Bracket, BracketTable};
 pub mod ca;
 pub mod engine;
 pub mod us;

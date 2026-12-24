@@ -1,36 +1,51 @@
 //! Only the dated inputs are generated. The definitions and the statutory
 //! examples in the surrounding Lean source remain independent.
 use std::fmt::Write;
-use tax::ca::payroll::{Schedule, rows_by_year, schedule};
+use tax::ca::payroll::ROWS;
+use taxes::canada::Payroll;
 
-/// A row's fields (the base being the rest of the CPP rate after the first
-/// additional).
-fn stated(p: Schedule) -> [(&'static str, String); 8] {
-    let rate = |n: u32| format!("⟨{n}, by decide⟩");
+/// The table `lean` exports; an earlier year's row stands alone.
+const TABLE: i32 = 2026;
+
+/// A row's fields.
+fn stated(p: Payroll) -> [(&'static str, String); 8] {
+    let rate = |n: u128| format!("⟨{n}, by decide⟩");
+    let ympe = p.exemption + p.contributory;
     [
-        ("exemption", format!("{}00", p.exemption)),
-        ("contributory", format!("{}00 - {}00", p.ympe, p.exemption)),
-        ("additional", format!("{}00 - {}00", p.yampe, p.ympe)),
-        ("insurable", format!("{}00", p.insurable)),
-        ("base", rate(p.cpp_ppm - p.first_ppm)),
-        ("first", rate(p.first_ppm)),
-        ("second", rate(p.cpp2_ppm)),
-        ("ei", rate(p.ei_ppm)),
+        ("exemption", p.exemption.to_string()),
+        ("contributory", format!("{ympe} - {}", p.exemption)),
+        ("additional", format!("{} - {ympe}", ympe + p.additional)),
+        ("insurable", p.insurable.to_string()),
+        ("base", rate(p.base)),
+        ("first", rate(p.first)),
+        ("second", rate(p.second)),
+        ("ei", rate(p.ei)),
     ]
 }
 
-pub fn lean() -> String {
-    let rows = schedule();
-    let mut out = String::from("-- Begin payroll figures from data/tax/ca/cpp_ei_2026.yaml\n");
-    writeln!(out, "def payroll{} : Payroll where", rows[0].year).unwrap();
-    for (name, value) in stated(rows[0]) {
+/// The block of the row `year` has of its own.
+fn row(year: i32) -> String {
+    let (_, row) = ROWS
+        .iter()
+        .find(|(of, _)| *of == year)
+        .expect("a row of its own");
+    let mut out = format!(
+        "-- Begin payroll figures from data/tax/ca/cpp_ei_{year}.yaml\ndef payroll{year} : Payroll where\n"
+    );
+    for (name, value) in stated(*row) {
         writeln!(out, "  {name} := {value}").unwrap();
     }
+    out
+}
+
+/// The block for the table's row and what each later year changes of it.
+pub fn lean() -> String {
+    let mut out = row(TABLE);
     out.push_str("\ndef Payroll.inForce (year : ℕ) (p : Payroll) : Payroll :=\n");
-    for pair in rows.windows(2) {
-        let changes: Vec<_> = stated(pair[1])
+    for pair in ROWS.windows(2).filter(|pair| pair[0].0 >= TABLE) {
+        let changes: Vec<_> = stated(pair[1].1)
             .into_iter()
-            .zip(stated(pair[0]))
+            .zip(stated(pair[0].1))
             .filter(|(new, old)| new != old)
             .map(|((name, value), _)| format!("{name} := {value}"))
             .collect();
@@ -38,7 +53,7 @@ pub fn lean() -> String {
             writeln!(
                 out,
                 "  let p := if {} ≤ year then\n    {{ p with {} }}\n  else p",
-                pair[1].year,
+                pair[1].0,
                 changes.join(", ")
             )
             .unwrap();
@@ -50,16 +65,6 @@ pub fn lean() -> String {
 
 /// The block for an earlier year's own row, before the table `lean` exports.
 pub fn lean_of(year: i32) -> String {
-    assert!(year < schedule()[0].year, "the table's years are `lean`'s");
-    let row = *rows_by_year()
-        .iter()
-        .find(|row| row.year == year)
-        .expect("a row of its own");
-    let mut out = format!("-- Begin payroll figures from data/tax/ca/cpp_ei_{year}.yaml\n");
-    writeln!(out, "def payroll{year} : Payroll where").unwrap();
-    for (name, value) in stated(row) {
-        writeln!(out, "  {name} := {value}").unwrap();
-    }
-    out.push_str("-- End payroll figures\n");
-    out
+    assert!(year < TABLE, "the table's years are `lean`'s");
+    row(year) + "-- End payroll figures\n"
 }

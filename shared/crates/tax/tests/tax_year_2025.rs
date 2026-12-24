@@ -367,62 +367,35 @@ fn a_year_before_2025_has_no_tables() {
 }
 
 /// Only a year's own assessment may read what its tables leave unstated:
-/// every other use of the figures (the simulator's) refuses 2025, and 2025
-/// never borrows another year's table.
+/// a simulated run is refused 2025.
 #[test]
-fn other_uses_of_the_figures_refuse_2025() {
-    use tax::engine::figures;
+fn a_run_cannot_open_in_2025() {
+    use tax::engine::figures::{stated, tables_on};
     assert!(matches!(
-        figures::figures(2025, Decimal::ONE),
+        tables_on(2025, 2025),
         Err(EngineError::Unstated(2025, _))
     ));
-    assert!(matches!(
-        figures::us_figures(2025),
-        Err(EngineError::Unstated(2025, _))
-    ));
-    assert!(matches!(
-        figures::table_year(2024),
-        Err(EngineError::NoTables(2024))
-    ));
-    assert_eq!(figures::table_year(2025).unwrap(), 2025);
-    assert_eq!(figures::table_year(2026).unwrap(), 2026);
-    assert_eq!(figures::table_year(2027).unwrap(), 2027);
-    assert_eq!(figures::table_year(2030).unwrap(), 2027);
-    let stated = figures::stated(2025, Decimal::ONE).unwrap();
-    // Rev. Proc. 2024-40 § 2.01 Table 1's first band and the 2025 Form 1040
-    // standard deduction; the T1's 14.5% and BC428's 5.06%.
-    assert_eq!(stated.us.ordinary.joint.bands[0].width, 2_385_000);
-    assert_eq!(stated.us.basic_deduction.joint, 3_150_000);
-    assert_eq!(stated.canada.federal.schedule.bands[0].rate, 145_000);
-    assert_eq!(stated.canada.province.schedule.bands[0].rate, 50_600);
     assert_eq!(
-        stated.unstated,
-        figures::Unstated {
-            retirement_limits: true,
-            rrsp_limit: true,
-            instalment_threshold: true,
-        }
+        stated(2025, Decimal::ONE).unwrap().unstated,
+        [
+            "the retirement limits",
+            "the RRSP dollar limit",
+            "the instalment threshold"
+        ]
     );
 }
 
-/// The 2025 payroll row is the CRA's 2025 row, and no year before it has
-/// one.
+/// The 2025 payroll row is the CRA's 2025 row: the exemption of $3,500, the
+/// ceilings of $71,300 and $81,200 (Schedule 8, Part 2, line D), and of the
+/// 5.95%, the first additional 1% (line 12); CPP2's 4% (line 22); EI's 1.64%
+/// up to $65,700.
 #[test]
 fn the_2025_payroll_row_is_its_own() {
-    use tax::ca::payroll::in_force;
-    assert!(in_force(2024).is_none());
-    let row = in_force(2025).unwrap();
-    assert_eq!(row.year, 2025);
+    let row = tax::ca::payroll::in_force(2025);
     assert_eq!(
-        (row.exemption, row.ympe, row.insurable),
-        (3_500, 71_300, 65_700)
+        (row.exemption, row.contributory, row.additional),
+        (350_000, 7_130_000 - 350_000, 8_120_000 - 7_130_000)
     );
-    assert_eq!((row.cpp_ppm, row.ei_ppm), (59_500, 16_400));
-    // Schedule 8: the first additional 1% (line 12), CPP2's 4% (line 22) and
-    // its $81,200 ceiling (Part 2, line D); the base is the rest, 4.95%.
-    assert_eq!(
-        (row.first_ppm, row.cpp2_ppm, row.yampe),
-        (10_000, 40_000, 81_200)
-    );
-    assert_eq!(in_force(2026).unwrap().year, 2026);
+    assert_eq!((row.base, row.first, row.second), (49_500, 10_000, 40_000));
+    assert_eq!((row.insurable, row.ei), (6_570_000, 16_400));
 }
