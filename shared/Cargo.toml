@@ -4,7 +4,7 @@ members = ["crates/*"]
 # The books and the tax engine proved against the Lean specification. They
 # stay outside the workspace so Charon and Aeneas can translate them on their
 # own; production crates depend on them by path.
-exclude = ["spec/rust", "spec/taxes"]
+exclude = ["spec/rust", "spec/taxes", "spec/household"]
 
 [workspace.package]
 version = "0.0.0-dev"

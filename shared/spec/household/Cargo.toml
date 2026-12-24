@@ -1,0 +1,12 @@
+[package]
+name = "household"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+taxes = { path = "../taxes" }
+
+# Stands alone: `shared/Cargo.toml` excludes this crate from its workspace.
