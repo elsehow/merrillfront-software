@@ -1603,6 +1603,7 @@ pub fn stock_reduction(gains: u128, foreign_loss: u128, domestic_loss: u128) -> 
     min(sub(gains, foreign_loss), domestic_loss)
 }
 
+pub mod member_sales;
 pub mod sales;
 
 /// Only the income used by the foreign tax credit changes: its gross income,
