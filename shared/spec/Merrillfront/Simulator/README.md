@@ -1004,9 +1004,11 @@ What the ledger is:
   the shell's assessor and the forecast's engine, `Ledger/RealPair.lean`,
   `real_tied`, their agreement proved, and that the assessor's taxes fit a
   close proved from bounds on the year and its tax,
-  `Ledger/RealClose.lean`, `real_assesses`; the bound on the tax is worked
-  for one couple's year, `Ledger/RealCloseExample.lean`, and no run is yet
-  worked with this pair), its
+  `Ledger/RealClose.lean`, `real_assesses`; everything this takes of a
+  year, the bound on the tax among it, is met by one invented household's
+  year, filed through the real tax calculation from a ledger state,
+  `Ledger/RealYearExample.lean`, and no run is yet worked with this pair),
+  its
   tax owing what the proved `ledger::opening_owing` makes of the year
   before the opening states (`TieDues.OpeningIn`): the year closed, assessed
   from March, its balance falling in April; openings in January, February

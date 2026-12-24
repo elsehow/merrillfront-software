@@ -9,17 +9,17 @@ public import Merrillfront.Law.Canada
 
 `RealClose.real_assesses` takes that the engine's tax of the household's year, and of an estate's if the
 close is given marks, is within 2^50 cents (`RealClose.Within`). Here it is worked, on invented figures and
-the published law of 2026, for the year of a couple in British Columbia at 0.73 US dollars a Canadian
-dollar: Ada's wages of $60,000 Canadian with $9,000 US withheld, her long-term gain of $30,000 US and a
-short-term loss of $2,000 US she carried in; Ben has nothing.
+the published law of 2026 continued unchanged, for the 2028 of a couple in British Columbia at 0.73 US
+dollars a Canadian dollar: Ada's wages of $60,000 Canadian with $9,000 US withheld, a sale of hers at a
+long-term gain of $30,000 US, and a short-term loss of $2,000 US she carried in; Ben has nothing.
 
 * The forecast's law of 2026, continued unchanged, is a law as the real pair takes it (`law_ok`).
 * The couple's tax and carries are within the bound (`couple_within`), and so are those of an estate's
   quote of the same year, Ada's Canadian gain larger by a mark of $40,000 Canadian (`estate_within`).
 
-The figures are the specification's, computed by the kernel. The years are written out, not read from a
-household's records or a ledger's state: that such a state stands for a household whose year is this one is
-not worked here.
+The figures are the specification's, computed by the kernel. The years are written out here; that the
+couple's is the year a ledger's state deflates to, and that of a household it stands for, is
+`Ledger/RealYearExample.lean`. The estate's is not joined to a state.
 -/
 
 @[expose] public section
@@ -112,10 +112,14 @@ theorem law_ok {J P Sec Item : Type} {N : ℕ} (c : Run J P Sec N Item) (hfx : c
 
 /-! ## The couple's year -/
 
-/-- Ada's year: $60,000.00 Canadian of wages, $9,000.00 US withheld toward Canada, a long-term gain of
-$30,000.00 US ($41,095.89 Canadian), a short-term loss of $2,000.00 US carried in. -/
-def ada : AccountOwner where
-  born := ⟨1980, 3, 2, by decide, by decide⟩
+/-- Ada's date of birth: March 2, 1980, or, if `newYear`, January 1 of that year. -/
+def adaBorn (newYear : Bool) : Date :=
+  if newYear then ⟨1980, 1, 1, by decide, by decide⟩ else ⟨1980, 3, 2, by decide, by decide⟩
+
+/-- Ada's year: $60,000.00 Canadian of wages, $9,000.00 US withheld toward Canada, a sale at a
+long-term gain of $30,000.00 US ($41,095.89 Canadian), a short-term loss of $2,000.00 US carried in. -/
+def ada (newYear : Bool) : AccountOwner where
+  born := adaBorn newYear
   died := none
   wages := (43_800_00, 60_000_00)
   interest := (0, 0)
@@ -134,26 +138,29 @@ def ada : AccountOwner where
   canadaLoss := 0
   withheld := 9_000_00
   owing := 0
-  sales := []
+  sales := [⟨30_000_00, 30_000_00, 30_000_00, none, true, 267_500⟩]
 
 /-- Ben's year: nothing. -/
 def ben : AccountOwner :=
-  { ada with
+  { ada false with
     born := ⟨1981, 7, 9, by decide, by decide⟩, wages := (0, 0), usLong := 0, canadaGain := 0, shortLoss := 0,
-    withheld := 0 }
+    withheld := 0, sales := [] }
 
-/-- The couple's 2026. -/
-def couple : AccountYear := ⟨2026, [ada, ben], none, fx, books.postings.RATE.val, canadaRates (Bridge.rates ca2026)⟩
+/-- The couple's 2028. -/
+def couple (newYear : Bool) : AccountYear :=
+  ⟨2028, [ada newYear, ben], none, fx, books.postings.RATE.val, canadaRates (Bridge.rates ca2026)⟩
 
-/-- An estate's quote of the couple's 2026, on its last day, Ada's Canadian gain larger by $40,000.00. -/
+/-- An estate's quote of the couple's 2028, on its last day, Ada's Canadian gain larger by $40,000.00. -/
 def estate : AccountYear :=
-  { couple with
-    owners := [{ ada with canadaGain := 81_095_89 }, ben]
-    terminal := some ⟨2026, 12, 31, by decide, by decide⟩ }
+  { couple false with
+    owners := [{ ada false with canadaGain := 81_095_89 }, ben]
+    terminal := some ⟨2028, 12, 31, by decide, by decide⟩ }
 
 set_option maxRecDepth 100000 in
 /-- **The couple's tax of the year, and what they carry out, are within the bound.** -/
-theorem couple_within : Within (figuresOf law couple) (keptBy law couple) := by decide +kernel
+theorem couple_within (newYear : Bool) :
+    Within (figuresOf law (couple newYear)) (keptBy law (couple newYear)) := by
+  cases newYear <;> decide +kernel
 
 set_option maxRecDepth 100000 in
 /-- **So are the estate's.** -/
@@ -164,7 +171,8 @@ set_option maxRecDepth 100000 in
 Canada, contributions included, $4,230.00 of the two for the gain; no base of the next year's instalments
 in either country; and Ada's net tax owing to Canada, $1,001.14, the one figure carried out, her loss
 used. -/
-theorem couple_figures : figuresOf law couple = (0, 13_169_15, 4_230_00, 0, 0) ∧
-    keptBy law couple = [(1_001_14, 0, 0, 0), (0, 0, 0, 0)] := by decide +kernel
+theorem couple_figures (newYear : Bool) : figuresOf law (couple newYear) = (0, 13_169_15, 4_230_00, 0, 0) ∧
+    keptBy law (couple newYear) = [(1_001_14, 0, 0, 0), (0, 0, 0, 0)] := by
+  cases newYear <;> decide +kernel
 
 end Merrillfront.Simulator.Ledger.RealCloseExample

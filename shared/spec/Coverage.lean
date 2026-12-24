@@ -48,6 +48,7 @@ import Merrillfront.Simulator.Ledger.LotsListed
 import Merrillfront.Simulator.Ledger.TieAny
 import Merrillfront.Simulator.Ledger.RealPair
 import Merrillfront.Simulator.Ledger.RealClose
+import Merrillfront.Simulator.Ledger.RealYearExample
 import Merrillfront.Simulator.Ledger.DuesFall
 import Merrillfront.Simulator.Ledger.SettleUp
 import Merrillfront.Simulator.Ledger.TieFallDue
@@ -87,6 +88,7 @@ private def covers (operation proof : Name) : CommandElabM Unit := do
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieAny.opening_tied
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealPair.real_tied
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealClose.real_assesses
+run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealYearExample.filed
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieExamples.last_ran
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieExamples.ld_ran
 

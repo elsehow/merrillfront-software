@@ -159,6 +159,7 @@ public import Merrillfront.Simulator.Ledger.HouseholdYear
 public import Merrillfront.Simulator.Ledger.RealPair
 public import Merrillfront.Simulator.Ledger.RealClose
 public import Merrillfront.Simulator.Ledger.RealCloseExample
+public import Merrillfront.Simulator.Ledger.RealYearExample
 public import Merrillfront.Simulator.Ledger.SettleUp
 public import Merrillfront.Simulator.Ledger.Month
 public import Merrillfront.Simulator.Ledger.Posts

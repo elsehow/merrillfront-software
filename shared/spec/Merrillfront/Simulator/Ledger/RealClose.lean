@@ -16,7 +16,8 @@ shell's assessor (`ShellAssessor.shellAssessor`) from bounds (`real_assesses`):
 * the year's price level is at most 2048 times today's.
 
 The bound on the tax is taken: that the engine's tax of a year within the engine's bounds is so small is
-not proved. `Ledger/RealCloseExample.lean` works it for one ordinary year.
+not proved. `Ledger/RealYearExample.lean` works it, and all the rest but an estate's marks, for one
+ordinary household's year.
 -/
 
 @[expose] public section
