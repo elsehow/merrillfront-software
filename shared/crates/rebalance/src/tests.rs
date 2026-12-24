@@ -293,6 +293,16 @@ fn a_stock_waits_for_the_long_term_rate_and_a_fund_does_not() {
 }
 
 #[test]
+fn a_sale_on_the_anniversary_is_short_term_in_the_receipt() {
+    for (started, long_term) in [("2025-06-30", false), ("2025-06-29", true)] {
+        let value = above(&[lot("EAST", "50", "100", "5000")]);
+        let reply = run(&with(value, &[("/lots/0/holding_started", json!(started))]));
+        let sales = rows(&reply, "/receipt/sells", &["long_term"]);
+        assert_eq!(sales, json!([[long_term]]), "{started}");
+    }
+}
+
+#[test]
 fn figures_are_read_to_the_cent_and_the_cash_to_keep_up_to_it() {
     // 100.004 is booked as 100.00, which a reserve of 100 asks for.
     let world = [lot("WORLD", "160", "50", "6000")];

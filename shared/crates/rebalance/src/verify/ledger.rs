@@ -2,7 +2,7 @@ use super::cash::{self, Refusal};
 use super::{BTreeMap, Basket, Datelike, Decimal, Request, Rows, Serialize, cash_to_keep};
 use books::{Books, Key, Part};
 use portfolio::units::{cents, from_cents};
-use tax::us::cap_gains::{GainCharacter, classify_holding_period};
+use tax::us::cap_gains::long_term_anniversary;
 
 #[derive(Serialize)]
 pub struct SoldLot {
@@ -222,8 +222,7 @@ pub(super) fn execute(r: &Request, basket: &Basket, rows: &Rows) -> Result<Execu
             released_basis_usd: released,
             remaining_basis_usd: from_cents(basis),
             tax_gain_usd: net - released,
-            long_term: classify_holding_period(lot.holding_started, r.as_of)
-                == GainCharacter::LongTerm,
+            long_term: r.as_of > long_term_anniversary(lot.holding_started),
             owner_index: legal_owner,
             ca_gain_cad,
             released_basis_cad,
