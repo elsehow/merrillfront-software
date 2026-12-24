@@ -247,14 +247,23 @@ fn a_listed_sale_at_a_loss_in_either_country_dates_its_pool() {
     let picks: Vec<Pick> = (0..3)
         .map(|place| Pick {
             place,
-            units: l.books.pair[STOCK].lot_views().nth(place).unwrap().units[0] / 2,
+            units: l.ledger.held.pair[STOCK]
+                .lot_views()
+                .nth(place)
+                .unwrap()
+                .units[0]
+                / 2,
             charge: 0,
             order: 0,
         })
         .collect();
     let date = l.date(3);
-    let (gains, rows) = (&mut l.state.tallies.gains, &mut l.state.tallies.rows);
-    let paid = l.books.pair[STOCK].sell_listed(&picks, quote, rate_of(1.), date, (gains, rows));
+    let (gains, rows) = (
+        &mut l.ledger.state.tallies.gains,
+        &mut l.ledger.state.tallies.rows,
+    );
+    let paid =
+        l.ledger.held.pair[STOCK].sell_listed(&picks, quote, rate_of(1.), date, (gains, rows));
     assert_eq!(paid, Some(3 * worth(50 * 100_000_000, quote).unwrap()));
     let facts = facts_of(&l, 3, &stated(&l), Offer::ALL);
     assert_eq!(
@@ -272,8 +281,11 @@ fn a_listed_sale_at_a_loss_in_either_country_dates_its_pool() {
         order: 0,
     }];
     let date = l.date(5);
-    let (gains, rows) = (&mut l.state.tallies.gains, &mut l.state.tallies.rows);
-    l.books.pair[STOCK]
+    let (gains, rows) = (
+        &mut l.ledger.state.tallies.gains,
+        &mut l.ledger.state.tallies.rows,
+    );
+    l.ledger.held.pair[STOCK]
         .sell_listed(&pick, quote, rate_of(1.), date, (gains, rows))
         .unwrap();
     // The loss of 1 April is 61 days old by 1 June: it refuses no purchase,
@@ -423,7 +435,7 @@ fn every_lot_is_an_exact_share_count_whatever_its_units_and_share_price() {
         let mut found: BTreeMap<String, Vec<Decimal>> = BTreeMap::new();
         for lot in &facts.lots {
             let (sleeve, place) = place_of(lot.lot);
-            let view = l.books.pair[sleeve].lot_views().nth(place).unwrap();
+            let view = l.ledger.held.pair[sleeve].lot_views().nth(place).unwrap();
             let units = view.units[0] + view.units[1];
             // The value at the stated price is the units' exact worth.
             assert_eq!(
@@ -504,7 +516,7 @@ fn a_windowed_basket_is_the_full_lists_basket() {
             let pool = ["STOCKS2", "STOCKS"][draws.pick(2) as usize];
             let quote = l.quotes()[STOCK];
             let date = l.date(2);
-            let loss = l.books.pair[STOCK]
+            let loss = l.ledger.held.pair[STOCK]
                 .lot_views()
                 .find(|v| {
                     l.pool_names[v.pool] == pool && worth(v.units[0], quote).unwrap() < v.basis[0]
@@ -516,8 +528,11 @@ fn a_windowed_basket_is_the_full_lists_basket() {
                     order: 0,
                 });
             if let Some(pick) = loss {
-                let (gains, rows) = (&mut l.state.tallies.gains, &mut l.state.tallies.rows);
-                l.books.pair[STOCK]
+                let (gains, rows) = (
+                    &mut l.ledger.state.tallies.gains,
+                    &mut l.ledger.state.tallies.rows,
+                );
+                l.ledger.held.pair[STOCK]
                     .sell_listed(&[pick], quote, rate_of(1.), date, (gains, rows))
                     .unwrap();
             }
@@ -639,7 +654,7 @@ fn the_ledger_carries_out_every_order_the_rule_gives_to_the_cent() {
 fn parts(l: &Ledger) -> u64 {
     [STOCK, BOND]
         .into_iter()
-        .flat_map(|k| l.books.pair[k].lot_views())
+        .flat_map(|k| l.ledger.held.pair[k].lot_views())
         .map(|v| (v.units[0] + v.units[1]) % (l.share_ticks[v.pool] * super::UNITS_PER_TICK))
         .sum()
 }
@@ -745,7 +760,8 @@ fn check_month(l: &Ledger, month: usize, spending: [f64; 3], income: f64, checke
     let review = l.reviews(month);
     let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
     let section = l.rules.rebalancing_rule.clone();
-    let cash = Decimal::from_i128_with_scale(i128::from(l.state.cash.accounts[l.taxable].cash), 2);
+    let cash =
+        Decimal::from_i128_with_scale(i128::from(l.ledger.state.cash.accounts[l.taxable].cash), 2);
     let at_level = section.clone().at_price_level(price_level).unwrap();
     if rule::idle(&at_level, cash, needed, l.sheltered_cash(), review) {
         return;
@@ -1005,7 +1021,8 @@ fn month_decision(
     let review = l.reviews(month);
     let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
     let section = l.rules.rebalancing_rule.clone();
-    let cash = Decimal::from_i128_with_scale(i128::from(l.state.cash.accounts[l.taxable].cash), 2);
+    let cash =
+        Decimal::from_i128_with_scale(i128::from(l.ledger.state.cash.accounts[l.taxable].cash), 2);
     let at_level = section.clone().at_price_level(price_level).unwrap();
     if rule::idle(&at_level, cash, needed, l.sheltered_cash(), review) {
         return None;
@@ -1142,8 +1159,10 @@ fn timing_of_a_real_shaped_life() {
             let review = l.reviews(month);
             let section = l.rules.rebalancing_rule.clone();
             let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
-            let cash =
-                Decimal::from_i128_with_scale(i128::from(l.state.cash.accounts[l.taxable].cash), 2);
+            let cash = Decimal::from_i128_with_scale(
+                i128::from(l.ledger.state.cash.accounts[l.taxable].cash),
+                2,
+            );
             let at_level = section.clone().at_price_level(price_level).unwrap();
             if rule::idle(&at_level, cash, needed, l.sheltered_cash(), review) {
                 return;
@@ -1269,7 +1288,7 @@ struct Behaviour {
 /// The gains and losses, in real dollars, of the sale rows a step added.
 fn rows_since(l: &Ledger, before: [[usize; 2]; 2]) -> (f64, f64) {
     let (mut gain, mut loss) = (0., 0.);
-    for (owner, terms) in l.state.tallies.rows.iter().enumerate() {
+    for (owner, terms) in l.ledger.state.tallies.rows.iter().enumerate() {
         for row in terms
             .iter()
             .enumerate()
@@ -1304,7 +1323,15 @@ fn behave(l: &mut Ledger, seed: u64, months: usize) -> Behaviour {
         } else {
             draws.real(1_500., 3_500.)
         };
-        let short = |l: &Ledger| l.state.tallies.gains.iter().map(|g| g[0]).sum::<i64>();
+        let short = |l: &Ledger| {
+            l.ledger
+                .state
+                .tallies
+                .gains
+                .iter()
+                .map(|g| g[0])
+                .sum::<i64>()
+        };
         let short_before = short(l);
         let review = l.reviews(month);
         {
@@ -1483,7 +1510,7 @@ fn small_lots(l: &Ledger) -> (f64, usize, f64) {
     let quotes = l.quotes();
     let (mut value, mut count, mut fractions) = (0., 0, 0.);
     for k in [STOCK, BOND] {
-        for v in l.books.pair[k].lot_views() {
+        for v in l.ledger.held.pair[k].lot_views() {
             let units = v.units[0] + v.units[1];
             let share = l.share_ticks[v.pool] * super::UNITS_PER_TICK;
             let part = units % share;
@@ -1529,9 +1556,10 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
     let (mut reviewed, mut shares) = (vec![], vec![]);
     let (mut gains, mut taxes, mut missed, mut small) = ([0.; 2], [0.; 2], 0., vec![]);
     let mut called = 0;
-    let accounts = l.state.cash.accounts.len();
+    let accounts = l.ledger.state.cash.accounts.len();
     for month in 0..months {
         let rows_before = l
+            .ledger
             .state
             .tallies
             .rows
@@ -1821,7 +1849,7 @@ fn a_review_leaves_no_cash_in_a_sheltered_account_no_order_names() {
 /// these shares of each, all of one pool, are sold as one order: whether each
 /// is at a loss for an owner in US and in Canadian dollars. The places rise.
 fn recorded(l: &Ledger, sold: &[(usize, Decimal)]) -> Vec<[bool; 2]> {
-    let pool = l.books.pair[STOCK].index.lots[sold[0].0].pool;
+    let pool = l.ledger.held.pair[STOCK].index.lots[sold[0].0].pool;
     let share = Decimal::from(l.share_ticks[pool] * UNITS_PER_TICK);
     let units = |shares: Decimal| u64::try_from(shares * share).unwrap();
     let all: Decimal = sold.iter().map(|(_, shares)| shares).sum();
@@ -1835,7 +1863,7 @@ fn recorded(l: &Ledger, sold: &[(usize, Decimal)]) -> Vec<[bool; 2]> {
         })
         .collect();
     let fx = rate_of(l.usd_per_cad);
-    let book = &l.books.pair[STOCK];
+    let book = &l.ledger.held.pair[STOCK];
     book.losses(&picks, l.quotes()[STOCK], fx, l.date(2))
         .unwrap()
 }
@@ -1865,7 +1893,7 @@ fn could_lose(l: &Ledger, fees: [&str; 3], all: Decimal) -> Vec<[bool; 2]> {
         let pieces = u64::try_from(all).unwrap();
         choice::could_lose(one, Some(pieces), &charges, needs(STOCK, &lot).into()).into()
     };
-    l.books.pair[STOCK].lot_views().map(asked).collect()
+    l.ledger.held.pair[STOCK].lot_views().map(asked).collect()
 }
 
 /// A policy whose broker charges a commission of `each` a share and at least
@@ -1981,7 +2009,7 @@ fn the_books_record_no_loss_on_lots_none_of_which_could_lose() {
             }
         }
         .unwrap();
-        let views: Vec<_> = l.books.pair[STOCK].lot_views().collect();
+        let views: Vec<_> = l.ledger.held.pair[STOCK].lot_views().collect();
         let share = l.share_ticks[views[0].pool] * UNITS_PER_TICK;
         for country in [0, 1] {
             // The lots that could not lose in this country, and any at all.

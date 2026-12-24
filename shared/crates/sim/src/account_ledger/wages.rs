@@ -28,7 +28,10 @@ impl Ledger {
         assert!(fx.is_finite() && fx > 0.);
         let fx = rate_of(fx);
         assert!(fx > 0);
-        assert_eq!(month, self.state.who.last_closed.map_or(0, |last| last + 1));
+        assert_eq!(
+            month,
+            self.ledger.state.who.last_closed.map_or(0, |last| last + 1)
+        );
         assert!(
             (self.owners.last_death).is_none_or(|last| month <= last),
             "a month after the last death"
@@ -37,11 +40,11 @@ impl Ledger {
         for (i, wage) in pay.into_iter().enumerate() {
             assert!(wage.valid(), "invalid monthly gross pay");
             assert!(
-                self.state.who.died[i].is_none() || wage == Wages::default(),
+                self.ledger.state.who.died[i].is_none() || wage == Wages::default(),
                 "wages after death"
             );
             cents[i] = [wage.usd, wage.cad].map(|real| self.nominal(real).max(0) as u64);
         }
-        ledger::record_pay(&mut self.state.pay, cents, fx).expect("the year's pay fits");
+        ledger::record_pay(&mut self.ledger.state.pay, cents, fx).expect("the year's pay fits");
     }
 }

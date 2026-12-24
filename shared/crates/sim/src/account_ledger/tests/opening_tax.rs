@@ -36,7 +36,7 @@ fn quiet_month(l: &mut Ledger, month: usize) {
 }
 
 fn cash(l: &Ledger) -> i64 {
-    l.state.cash.accounts[0].cash as i64
+    l.ledger.state.cash.accounts[0].cash as i64
 }
 
 #[test]
@@ -52,19 +52,19 @@ fn an_april_opening_pays_one_countrys_balance_and_receives_the_others_refund() {
         ..nothing()
     };
     let mut l = opened(4, position).unwrap();
-    let before = l.state.owing.before;
+    let before = l.ledger.state.owing.before;
     assert!(before.assessed && before.settled == [false; 2]);
-    assert_eq!(l.state.owing.this.base, [1_900 * 100, 800 * 100]);
+    assert_eq!(l.ledger.state.owing.this.base, [1_900 * 100, 800 * 100]);
     // The balances are pending from the opening.
     assert!((l.pending() - 1_100.).abs() < 1e-9);
     let opening_cash = cash(&l);
     quiet_month(&mut l, 0);
     assert_eq!(cash(&l), opening_cash - 1_100 * 100);
-    assert_eq!(l.state.owing.before.settled, [true; 2]);
+    assert_eq!(l.ledger.state.owing.before.settled, [true; 2]);
     assert!(l.pending().abs() < 1e-9);
     // The year's base asks an instalment of the US in April, but the year has
     // no tax so far, so the household's estimate holds it to nothing.
-    assert_eq!(l.state.owing.this.demanded, [0, 0]);
+    assert_eq!(l.ledger.state.owing.this.demanded, [0, 0]);
 }
 
 #[test]
@@ -75,18 +75,18 @@ fn a_february_opening_assesses_the_year_before_and_pays_its_balance_in_april() {
         ..nothing()
     };
     let mut l = opened(2, position).unwrap();
-    assert!(!l.state.owing.before.assessed);
-    assert_eq!(l.state.owing.this.base, [0, 0]);
+    assert!(!l.ledger.state.owing.before.assessed);
+    assert_eq!(l.ledger.state.owing.this.base, [0, 0]);
     let opening_cash = cash(&l);
     quiet_month(&mut l, 0);
     // February assesses it: its base becomes this year's.
-    assert!(l.state.owing.before.assessed);
-    assert_eq!(l.state.owing.this.base, [0, 300 * 100]);
+    assert!(l.ledger.state.owing.before.assessed);
+    assert_eq!(l.ledger.state.owing.this.base, [0, 300 * 100]);
     quiet_month(&mut l, 1);
     assert_eq!(cash(&l), opening_cash);
     quiet_month(&mut l, 2);
     assert_eq!(cash(&l), opening_cash - 300 * 100);
-    assert_eq!(l.state.owing.before.settled, [true; 2]);
+    assert_eq!(l.ledger.state.owing.before.settled, [true; 2]);
 }
 
 #[test]
@@ -105,12 +105,12 @@ fn a_january_opening_pays_the_last_us_instalment_toward_the_year_before() {
     let opening_cash = cash(&l);
     quiet_month(&mut l, 0);
     assert_eq!(cash(&l), opening_cash - 100 * 100);
-    assert_eq!(l.state.owing.before.demanded, [400 * 100, 0]);
+    assert_eq!(l.ledger.state.owing.before.demanded, [400 * 100, 0]);
     for month in 1..4 {
         quiet_month(&mut l, month);
     }
     assert_eq!(cash(&l), opening_cash - 100 * 100);
-    assert_eq!(l.state.owing.before.settled, [true; 2]);
+    assert_eq!(l.ledger.state.owing.before.settled, [true; 2]);
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn after_april_the_year_befores_balance_is_settled_before_the_opening() {
         ..nothing()
     };
     let mut l = opened(5, position).unwrap();
-    assert_eq!(l.state.owing.before.settled, [true; 2]);
+    assert_eq!(l.ledger.state.owing.before.settled, [true; 2]);
     assert!(l.pending().abs() < 1e-9);
     let opening_cash = cash(&l);
     quiet_month(&mut l, 0);
@@ -135,8 +135,8 @@ fn what_was_paid_toward_the_opening_year_counts_toward_its_instalments() {
         ..nothing()
     };
     let l = opened(7, position).unwrap();
-    assert_eq!(l.state.owing.this.demanded, [100 * 100, 200 * 100]);
-    assert_eq!(l.state.tallies.canada_owing, [5 * 100, 0]);
+    assert_eq!(l.ledger.state.owing.this.demanded, [100 * 100, 200 * 100]);
+    assert_eq!(l.ledger.state.tallies.canada_owing, [5 * 100, 0]);
 }
 
 #[test]

@@ -46,13 +46,16 @@ fn the_us_counts_half_but_canada_counts_the_quarter_contributed() {
         let mut book = attributed(&o, &rules(), &f).unwrap();
         book.pass_at_death(4, 0.5);
         assert_eq!(
-            (book.books.pair[0].lot(0).1 / book.books.pair[0].lot(0).0),
+            (book.ledger.held.pair[0].lot(0).1 / book.ledger.held.pair[0].lot(0).0),
             0.2
         );
         book.pass_at_death(5, 0.5);
-        assert!(((book.books.pair[0].lot(0).1 / book.books.pair[0].lot(0).0) - 0.6).abs() < 1e-10);
+        assert!(
+            ((book.ledger.held.pair[0].lot(0).1 / book.ledger.held.pair[0].lot(0).0) - 0.6).abs()
+                < 1e-10
+        );
         let deemed = if elects_out { 400_000. } else { 0. };
-        assert_eq!(book.books.pair[0].canadian_cost(1), 400_000. + deemed);
+        assert_eq!(book.ledger.held.pair[0].canadian_cost(1), 400_000. + deemed);
         assert_eq!(book.total(), 1_000_000.);
         book.close_tax_year(11, 0.5, false);
         assert_eq!(book.pending() > 0., elects_out);
@@ -163,8 +166,8 @@ fn lots_closest_to_their_cost_sell_first_and_canadian_cost_pools_by_filer() {
     near(book.gains()[0][2], 35.);
     near(book.gains()[1][1], 20.);
     near(book.gains()[1][2], -100.);
-    near(book.books.pair[STOCK].canadian_cost(0), 45.);
-    near(book.books.pair[STOCK].canadian_cost(1), 0.);
+    near(book.ledger.held.pair[STOCK].canadian_cost(0), 45.);
+    near(book.ledger.held.pair[STOCK].canadian_cost(1), 0.);
     let quote = book.tax_on_gains_to_date(1.);
     book.close_tax_year(11, 1., false);
     assert_eq!(book.pending(), quote);
@@ -202,10 +205,16 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
     book.order(1, 1., target, rust_decimal::Decimal::ZERO, true)
         .unwrap();
     assert_eq!(book.balances()[0][CASH], 0.);
-    near(book.books.pair[BOND].owned_units(0), 200. + cash * 0.25);
-    near(book.books.pair[BOND].owned_units(1), cash * 0.75);
-    near(book.books.pair[BOND].canadian_cost(0), 100. + cash * 0.25);
-    near(book.books.pair[BOND].canadian_cost(1), cash * 0.75);
+    near(
+        book.ledger.held.pair[BOND].owned_units(0),
+        200. + cash * 0.25,
+    );
+    near(book.ledger.held.pair[BOND].owned_units(1), cash * 0.75);
+    near(
+        book.ledger.held.pair[BOND].canadian_cost(0),
+        100. + cash * 0.25,
+    );
+    near(book.ledger.held.pair[BOND].canadian_cost(1), cash * 0.75);
     assert_eq!(book.spend(200., 1., 1).unwrap(), 0.);
     // The bonds bought this month are at their cost, so a sale of them could be
     // a loss beside their own purchase, and the first owner's older lot is sold
@@ -213,7 +222,7 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
     // fraction of a cent stays with the pool.
     near(book.gains()[0][2], 39.67);
     near(
-        book.books.pair[BOND].canadian_cost(0),
+        book.ledger.held.pair[BOND].canadian_cost(0),
         100. + cash * 0.25 - 160.33,
     );
     near(book.gains()[1][2], 0.);
@@ -260,20 +269,21 @@ fn the_first_death_preserves_the_survivors_us_basis_and_merges_canadian_pools() 
     let mut book = configured(&o, &rules(), &facts).unwrap();
     independent.pass_at_death(5, 0.5);
     assert_eq!(
-        (independent.books.pair[STOCK].lot(0).1 / independent.books.pair[STOCK].lot(0).0),
+        (independent.ledger.held.pair[STOCK].lot(0).1
+            / independent.ledger.held.pair[STOCK].lot(0).0),
         0.2
     );
     book.pass_at_death(5, 0.5);
     assert_eq!(
-        (book.books.pair[STOCK].lot(0).1 / book.books.pair[STOCK].lot(0).0),
+        (book.ledger.held.pair[STOCK].lot(0).1 / book.ledger.held.pair[STOCK].lot(0).0),
         0.8
     );
     assert_eq!(
-        (book.books.pair[STOCK].lot(1).1 / book.books.pair[STOCK].lot(1).0),
+        (book.ledger.held.pair[STOCK].lot(1).1 / book.ledger.held.pair[STOCK].lot(1).0),
         1.
     );
-    assert_eq!(book.books.pair[STOCK].canadian_cost(0), 0.);
-    assert_eq!(book.books.pair[STOCK].canadian_cost(1), 270.);
+    assert_eq!(book.ledger.held.pair[STOCK].canadian_cost(0), 0.);
+    assert_eq!(book.ledger.held.pair[STOCK].canadian_cost(1), 270.);
     assert_eq!(book.gains(), [[0., 0., 150.], [0.; 3]]);
     assert_eq!(book.spend(100., 0.5, 6).unwrap(), 0.);
     // The inherited lot now sells first by US basis. Canada uses the
@@ -301,9 +311,9 @@ fn a_joint_payout_and_loss_keep_their_last_cent_at_transfer() {
     let before = book.gains();
     // Payouts are whole cents already shared by the owners' units: a death
     // leaves them as they are.
-    book.state.tallies.payouts = [[1, 0], [2, 0]];
+    book.ledger.state.tallies.payouts = [[1, 0], [2, 0]];
     book.pass_at_death(5, 1.);
-    assert_eq!(book.state.tallies.payouts, [[1, 0], [2, 0]]);
+    assert_eq!(book.ledger.state.tallies.payouts, [[1, 0], [2, 0]]);
     assert_eq!(book.gains(), before);
 }
 
@@ -328,7 +338,7 @@ fn wages_follow_each_months_quote_and_each_branch_keeps_only_its_own_pay() {
     book.record_wages(2, 0.5, Some([first, off]));
     branch.record_wages(1, 1., Some([off, off]));
     let totals = |b: &Ledger| {
-        b.state.pay.total.map(|[usd, cad]| Wages {
+        b.ledger.state.pay.total.map(|[usd, cad]| Wages {
             usd: usd as f64 / 100.,
             cad: cad as f64 / 100.,
         })
@@ -371,7 +381,7 @@ fn monthly_wages_are_what_the_return_reads_and_reset_at_the_year_boundary() {
         cad: 0.,
     };
     let off = Wages::default();
-    book.state.tallies.gains[0] = [8_000_000, 0, 0];
+    book.ledger.state.tallies.gains[0] = [8_000_000, 0, 0];
     let without = book.tax_on_gains_to_date(1.);
     for month in 0..12 {
         let pay = if month % 2 == 0 { wages } else { off };
@@ -380,7 +390,7 @@ fn monthly_wages_are_what_the_return_reads_and_reset_at_the_year_boundary() {
     }
     assert_ne!(book.tax_on_gains_to_date(1.), without);
     book.close_tax_year(11, 1., false);
-    assert_eq!(book.state.pay.total, [[0; 2]; 2]);
+    assert_eq!(book.ledger.state.pay.total, [[0; 2]; 2]);
 }
 
 #[test]
@@ -398,7 +408,7 @@ fn a_wage_paid_in_the_death_month_is_what_the_return_reads() {
         book.pass_at_death(month, 1.);
     }
     // The return reads the month's pay as it was recorded.
-    assert_eq!(book.state.pay.total[0], [800_000, 800_000]);
+    assert_eq!(book.ledger.state.pay.total[0], [800_000, 800_000]);
 }
 
 #[path = "annual.rs"]

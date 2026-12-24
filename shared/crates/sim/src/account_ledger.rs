@@ -52,7 +52,7 @@
 //! explicit input; nothing here describes a particular household.
 
 use books::ledger::{self, Annual, Calendar, Pay, State, Tallies, Tax as TaxBill};
-use books::lots::{self, Held};
+use books::lots;
 use books::postings::{Account, Fault, Rates};
 use books::year::{self, Banks, Gains, Payouts, Rows, Weights};
 use domain::{YearMonth, id::MemberId, time::Date};
@@ -479,18 +479,16 @@ pub struct Ledger {
     /// toward its plan's country (`books::withholding::withheld_toward`);
     /// nothing, toward the US, for an account that is not a plan.
     withheld: Vec<(u64, usize)>,
-    /// The integer state: each account's cash in nominal cents and, if
-    /// sheltered, its stock and bond share units (the taxable account's stocks
-    /// and bonds are `books`); the bill and the part of it already reported;
-    /// this tax year's realized gains and sales in nominal cents, taxable
-    /// payouts in real cents, and the carried losses; and the month of the
-    /// open tax balances.
-    state: State,
-    /// The taxable lots, the days the rule's wash-sale screen reads, and the
-    /// exchange rate, over `RATE`, the year so far is assessed at
+    /// The proved ledger. Its integer `state`: each account's cash in nominal
+    /// cents and, if sheltered, its stock and bond share units; the bill and
+    /// the part of it already reported; this tax year's realized gains and
+    /// sales in nominal cents, taxable payouts in real cents, and the carried
+    /// losses; and the month of the open tax balances. What it holds beside
+    /// (`held`): the taxable lots, the days the rule's wash-sale screen reads,
+    /// and the exchange rate, over `RATE`, the year so far is assessed at
     /// ([`Self::pending`]): the opening's, then that of the end of the last
     /// month closed, the rate a close in that month assesses the year at.
-    books: Held<Shard>,
+    ledger: ledger::Ledger<Shard>,
     /// The name of each Canadian pool, by the index the books give it.
     pool_names: Vec<String>,
     /// The opening price of a share of each pool, in ticks, by the same
@@ -521,6 +519,7 @@ impl Ledger {
         opening: &Opening,
         rules: &Rules,
         owners: owners::Filers,
+        titles: [ledger::Title; 3],
         cash_weights: [u64; 2],
     ) -> Result<Self, String> {
         let n = opening.accounts.len();
@@ -613,7 +612,7 @@ impl Ledger {
                 })
             })
             .collect::<Result<_, String>>()?;
-        let (state, books) = ledger::open(ledger::Opening {
+        let ledger = ledger::open(ledger::Opening {
             month: opening.start.month(),
             accounts: (opening.balances.iter())
                 .map(|&Balance { cash, units }| Account { cash, units })
@@ -644,7 +643,7 @@ impl Ledger {
                 })
                 .collect(),
             purchase: [pool(&section.stock_fund)?, pool(&section.bond_fund)?],
-            titles: owners.titles,
+            titles,
             lots,
             fx: rate_of(opening.usd_per_cad),
         })
@@ -686,8 +685,7 @@ impl Ledger {
                 .iter()
                 .map(|plan| plan.map_or((0, books::paying::US), Plan::withheld))
                 .collect(),
-            state,
-            books,
+            ledger,
             pool_names: opening.pools.keys().cloned().collect(),
             share_ticks: opening.pools.values().map(|pool| pool.ticks).collect(),
             owners,
@@ -726,9 +724,9 @@ impl Ledger {
     /// What divides the taxable account's payouts among the owners.
     fn weights(&self) -> Weights {
         Weights {
-            stock: lots::owned(&self.books.pair[STOCK].index),
-            bond: lots::owned(&self.books.pair[BOND].index),
-            cash: self.state.who.cash_weights,
+            stock: lots::owned(&self.ledger.held.pair[STOCK].index),
+            bond: lots::owned(&self.ledger.held.pair[BOND].index),
+            cash: self.ledger.state.who.cash_weights,
         }
     }
 
@@ -739,7 +737,7 @@ impl Ledger {
 
     /// The share units the taxable lots hold in each sleeve.
     fn lots(&self) -> [u64; 2] {
-        self.books.pair.each_ref().map(Reads::total_units)
+        self.ledger.held.pair.each_ref().map(Reads::total_units)
     }
 
     /// Real dollars as nominal cents, to the nearest cent.
@@ -754,10 +752,10 @@ impl Ledger {
 
     /// An account's real dollars of stocks, bonds and cash.
     fn row(&self, a: usize) -> [f64; 3] {
-        let account = &self.state.cash.accounts[a];
+        let account = &self.ledger.state.cash.accounts[a];
         let sleeve = |k: usize| {
             let units = if a == self.taxable {
-                self.books.pair[k].total_units()
+                self.ledger.held.pair[k].total_units()
             } else {
                 account.units[k]
             };
@@ -793,8 +791,8 @@ impl Ledger {
     /// The bill and the closed years' balances not yet demanded, nominal
     /// cents, a refund negative.
     fn closed_pending(&self) -> i64 {
-        let left = ledger::outstanding(&self.state.owing).expect("the tax owing fits");
-        self.state.cash.bill.saturating_add(left)
+        let left = ledger::outstanding(&self.ledger.state.owing).expect("the tax owing fits");
+        self.ledger.state.cash.bill.saturating_add(left)
     }
 
     /// The year so far, nominal cents, a refund negative: for each country,
@@ -807,8 +805,8 @@ impl Ledger {
     /// makes `Closing.left`; less what this year's instalments demanded
     /// toward it while the year is open (not yet closed in `owing.this`).
     fn year_so_far(&self) -> i64 {
-        let tax = self.assess_open_year(self.books.fx);
-        ledger::estimate_open(&tax, &self.state)
+        let tax = self.assess_open_year(self.ledger.held.fx);
+        ledger::estimate_open(&tax, &self.ledger.state)
             .expect("the year's tax fits")
             .0
     }
@@ -816,14 +814,20 @@ impl Ledger {
     /// **The start of a month**, before anything of it (`ledger::begin_month`).
     pub(crate) fn begin_month(&mut self, month: usize) {
         let table = self.owners.tables.of(self.year_of(month));
-        ledger::begin_month(&mut self.state, table, &self.calendar, month, self.books.fx)
-            .expect("the year's tax fits");
+        ledger::begin_month(
+            &mut self.ledger.state,
+            table,
+            &self.calendar,
+            month,
+            self.ledger.held.fx,
+        )
+        .expect("the year's tax fits");
     }
 
     /// Real dollars of stocks, bonds and cash in each account.
     #[cfg(test)]
     fn balances(&self) -> Vec<[f64; 3]> {
-        (0..self.state.cash.accounts.len())
+        (0..self.ledger.state.cash.accounts.len())
             .map(|a| self.row(a))
             .collect()
     }
@@ -831,24 +835,25 @@ impl Ledger {
     /// Owe `real` dollars, at today's price level, instead of the bill.
     #[cfg(test)]
     fn set_pending(&mut self, real: f64) {
-        self.state.cash.bill = self.nominal(real);
+        self.ledger.state.cash.bill = self.nominal(real);
     }
 
     /// The overdue part of the bill, in nominal dollars.
     #[cfg(test)]
     fn overdue(&self) -> f64 {
-        self.state.cash.overdue as f64 / 100.
+        self.ledger.state.cash.overdue as f64 / 100.
     }
 
     #[cfg(test)]
     fn set_overdue(&mut self, nominal: f64) {
-        self.state.cash.overdue = (nominal * 100.).round_ties_even() as u64;
+        self.ledger.state.cash.overdue = (nominal * 100.).round_ties_even() as u64;
     }
 
     /// This tax year's gains, in nominal dollars.
     #[cfg(test)]
     fn gains(&self) -> [[f64; 3]; 2] {
-        self.state
+        self.ledger
+            .state
             .tallies
             .gains
             .map(|owner| owner.map(|c| c as f64 / 100.))
@@ -857,7 +862,7 @@ impl Ledger {
     /// This tax year's sale rows of each owner and term, in nominal dollars.
     #[cfg(test)]
     fn rows(&self) -> [[Vec<[f64; 2]>; 2]; 2] {
-        self.state.tallies.rows.each_ref().map(|terms| {
+        self.ledger.state.tallies.rows.each_ref().map(|terms| {
             terms
                 .each_ref()
                 .map(|rows| rows.iter().map(|r| r.map(|c| c as f64 / 100.)).collect())
@@ -867,7 +872,8 @@ impl Ledger {
     /// This tax year's taxable payouts, in real dollars.
     #[cfg(test)]
     fn payouts(&self) -> [[f64; 2]; 2] {
-        self.state
+        self.ledger
+            .state
             .tallies
             .payouts
             .map(|owner| owner.map(|fine| fine as f64 / 100. / year::FINE as f64))
@@ -876,7 +882,8 @@ impl Ledger {
     /// The carried losses, in nominal dollars.
     #[cfg(test)]
     fn banks(&self) -> [[f64; 3]; 2] {
-        self.state
+        self.ledger
+            .state
             .tallies
             .banks
             .map(|owner| owner.map(|c| c as f64 / 100.))
@@ -885,12 +892,12 @@ impl Ledger {
     /// Set an owner's payouts so far this year, in nominal dollars.
     #[cfg(test)]
     fn set_payouts(&mut self, owner: usize, dollars: [f64; 2]) {
-        self.state.tallies.payouts[owner] = dollars.map(|d| to_cents(d) * year::FINE);
+        self.ledger.state.tallies.payouts[owner] = dollars.map(|d| to_cents(d) * year::FINE);
     }
 
     /// Every account at face value.
     pub fn total(&self) -> f64 {
-        (0..self.state.cash.accounts.len())
+        (0..self.ledger.state.cash.accounts.len())
             .flat_map(|a| self.row(a))
             .sum()
     }
@@ -898,7 +905,7 @@ impl Ledger {
     /// Every account at face value, but each pretax balance less the planning
     /// estimate of its tax (`Rules::pretax_withdrawal_tax_rate`).
     pub fn available(&self) -> f64 {
-        (0..self.state.cash.accounts.len())
+        (0..self.ledger.state.cash.accounts.len())
             .map(|a| {
                 self.row(a).iter().sum::<f64>()
                     * if self.pretax[a] {
@@ -916,16 +923,16 @@ impl Ledger {
     /// pays into cash. At the end of the horizon every balance is demanded,
     /// so the bill holds everything owed or due, signed.
     pub fn resources(&self) -> f64 {
-        let left = ledger::outstanding(&self.state.owing).expect("the tax owing fits");
+        let left = ledger::outstanding(&self.ledger.state.owing).expect("the tax owing fits");
         let undemanded = left.saturating_add(self.year_so_far()).max(0);
-        let owed = self.state.cash.bill.saturating_add(undemanded);
+        let owed = self.ledger.state.cash.bill.saturating_add(undemanded);
         (self.available() - self.real(owed)).max(0.)
     }
 
     /// Debt that remains at the horizon, excluding missed bills already
     /// reported in earlier months. Cash pays those older debts first.
     pub fn terminal_shortfall(&self) -> f64 {
-        let older = self.real(self.state.cash.overdue as i64);
+        let older = self.real(self.ledger.state.cash.overdue as i64);
         (self.pending() - self.available().max(older)).max(0.)
     }
 
@@ -933,6 +940,7 @@ impl Ledger {
     pub fn stock_share(&self) -> f64 {
         let total = self.total();
         let empty = self
+            .ledger
             .state
             .cash
             .accounts
@@ -942,29 +950,11 @@ impl Ledger {
         if empty || total.is_nan() || total <= 0. {
             0.
         } else {
-            (0..self.state.cash.accounts.len())
+            (0..self.ledger.state.cash.accounts.len())
                 .map(|a| self.row(a)[STOCK])
                 .sum::<f64>()
                 / total
         }
-    }
-
-    /// The person each account's pretax withdrawals are the income of: the
-    /// account's owner, or the survivor once the owner has died; none for an
-    /// account no plan covers.
-    fn withdrawal_people(&self) -> Vec<Option<usize>> {
-        let died = &self.state.who.died;
-        (self.owners.plans.iter())
-            .map(|plan| {
-                plan.map(|owner| {
-                    if died[owner].is_some() {
-                        1 - owner
-                    } else {
-                        owner
-                    }
-                })
-            })
-            .collect()
     }
 
     /// What a failed payment is: a refusal the caller reports, or a failure
@@ -989,7 +979,7 @@ impl Ledger {
         if let Some(reason) = self.rule_month.refusal.clone() {
             return Err(reason);
         }
-        let cash = &mut self.state.cash.accounts[self.taxable].cash;
+        let cash = &mut self.ledger.state.cash.accounts[self.taxable].cash;
         let taken = (*cash).min(cents as u64);
         *cash -= taken;
         Ok(self.real(cents - taken as i64))
@@ -1011,16 +1001,16 @@ impl Ledger {
         let asked = [cents(essential), cents(flexible), cents(extra)];
         let income_cents = self.nominal(income);
         ledger::post_dues(
-            &mut self.state.cash,
-            &mut self.state.owing,
-            &self.state.annual,
+            &mut self.ledger.state.cash,
+            &mut self.ledger.state.owing,
+            &self.ledger.state.annual,
             ledger::month_of(&self.calendar, month),
-            self.state.estimate,
+            self.ledger.state.estimate,
         )
         .map_err(refused)?;
         let paid = ledger::pay_cash(
-            &mut self.state.cash,
-            &mut self.state.who,
+            &mut self.ledger.state.cash,
+            &mut self.ledger.state.who,
             self.taxable,
             month,
             income_cents,
@@ -1064,7 +1054,7 @@ impl Ledger {
         }
         self.price_level *= inflation;
         let weights = self.weights();
-        let State { cash, tallies, .. } = &mut self.state;
+        let State { cash, tallies, .. } = &mut self.ledger.state;
         ledger::grow(cash, tallies, self.taxable, lots, quote, &rates, &weights)
             .expect("a month's growth fits");
     }
@@ -1091,7 +1081,7 @@ impl Ledger {
     /// The open tax year's return as a close now would assess it, at the
     /// exchange rate `fx`: its figures as they stand, at its price level.
     fn assess_open_year(&self, fx: u64) -> TaxBill {
-        let (st, month) = (&self.state, self.state.who.tax_month);
+        let (st, month) = (&self.ledger.state, self.ledger.state.who.tax_month);
         ledger::assess_year(
             self.owners.tables.of(self.year_of(month)),
             &self.calendar,
@@ -1135,13 +1125,13 @@ impl Ledger {
         let mut marks = [[0.; 3]; 2];
         let mut sales: SaleRows = std::array::from_fn(|i| {
             Vec::with_capacity(
-                (self.books.pair.iter())
+                (self.ledger.held.pair.iter())
                     .filter(|book| lots::owned(&book.index)[i] > 0)
                     .map(|book| book.index.lots.len())
                     .sum(),
             )
         });
-        for (book, price) in self.books.pair.iter().zip(self.price) {
+        for (book, price) in self.ledger.held.pair.iter().zip(self.price) {
             book.mark(price, usd_per_cad, &mut marks, |i, us, ca| {
                 let (us, ca) = (
                     real(us),
@@ -1156,15 +1146,16 @@ impl Ledger {
             });
         }
         let gains = marks.map(|gains| gains.map(real));
-        let banks = self.state.tallies.banks.map(|losses| {
+        let banks = self.ledger.state.tallies.banks.map(|losses| {
             losses.map(|c| year::spread_real(c, years as u64, self.level()).expect("a loss fits"))
         });
         // The year's figures so far, at its price level, as the real cents of
         // the view.
-        let level = self.state.tallies.level;
+        let level = self.ledger.state.tallies.level;
         let (Pay { total: pay }, annual) =
-            owners::real_income(&self.state.pay, &self.state.annual, level);
+            owners::real_income(&self.ledger.state.pay, &self.ledger.state.annual, level);
         let owing = self
+            .ledger
             .state
             .tallies
             .canada_owing
@@ -1175,7 +1166,7 @@ impl Ledger {
             &ledger::Return {
                 year,
                 born: self.calendar.born,
-                died: ledger::deaths(&self.calendar, &self.state.who),
+                died: ledger::deaths(&self.calendar, &self.ledger.state.who),
                 terminal: None,
                 gains,
                 sales,
@@ -1209,10 +1200,10 @@ impl Ledger {
     /// Otherwise a second return quotes every survivor dying in the month.
     pub(crate) fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
         let fx = rate_of(self.usd_per_cad * level);
-        let died = self.state.who.died.iter().all(Option::is_some);
+        let died = self.ledger.state.who.died.iter().all(Option::is_some);
         let marks = if last && !died {
             Some(
-                ledger::unrealized(&self.books.pair, self.quotes(), fx)
+                ledger::unrealized(&self.ledger.held.pair, self.quotes(), fx)
                     .expect("the lots' worth fits"),
             )
         } else {
@@ -1226,7 +1217,7 @@ impl Ledger {
         let next_level = self.level();
         let table = self.owners.tables.of(self.year_of(month));
         let closed = ledger::close(
-            &mut self.state,
+            &mut self.ledger.state,
             table,
             &self.calendar,
             month,
@@ -1236,7 +1227,8 @@ impl Ledger {
         )
         .expect("the bill fits");
         if last {
-            ledger::settle_up(&mut self.state.cash, &mut self.state.owing).expect("the bill fits");
+            ledger::settle_up(&mut self.ledger.state.cash, &mut self.ledger.state.owing)
+                .expect("the bill fits");
         }
         self.assessed_tax += self.real(closed.liability);
         self.tax_settlements += self.real(closed.due);
@@ -1566,7 +1558,7 @@ mod tests {
     /// configured like the household's: monthly pay and the year's income,
     /// with the first filer the owner of every pretax plan.
     fn attributed(o: &Opening, rules: &Rules, facts: &Ownership) -> Result<Ledger, String> {
-        let (mut filers, cash_weights) = owners::Filers::new(
+        let (filers, titles, cash_weights) = owners::Filers::new(
             o,
             &OwnerOpening {
                 filers: facts.filers,
@@ -1576,8 +1568,8 @@ mod tests {
                 last_death: None,
             },
         )?;
-        filers.titles = [filers.titles[lots::PURCHASE_HOLDING]; 3];
-        let mut book = Ledger::open_book(o, rules, filers, cash_weights)?;
+        let titles = [titles[lots::PURCHASE_HOLDING]; 3];
+        let mut book = Ledger::open_book(o, rules, filers, titles, cash_weights)?;
         book.own_plans(&pretax_plans(o, facts.filers[0]))?;
         book.state_deaths(facts.first_death, None)?;
         Ok(book)
@@ -1634,7 +1626,7 @@ mod tests {
             let reviewed = l.order(0, 1., 0., Decimal::ZERO, true);
             assert_eq!(reviewed.is_err(), fault, "{reviewed:?}");
             assert_eq!(l.rule_month.refusal, None);
-            assert!(l.books.pair[BOND].index.lots.is_empty());
+            assert!(l.ledger.held.pair[BOND].index.lots.is_empty());
         }
     }
 
@@ -1697,8 +1689,17 @@ mod tests {
         // estimate holds each to nothing and nothing is demanded on account
         // of it. The resources change only by the spending, until April's
         // balance is paid and the sale that raised it has its tax, pending.
-        assert!(branch.state.owing.this.base.iter().all(|&base| base > 0));
-        assert_eq!(branch.state.owing.this.demanded, [0, 0]);
+        assert!(
+            branch
+                .ledger
+                .state
+                .owing
+                .this
+                .base
+                .iter()
+                .all(|&base| base > 0)
+        );
+        assert_eq!(branch.ledger.state.owing.this.demanded, [0, 0]);
         for (k, row) in observed.iter().enumerate().skip(1) {
             assert!((row.0 - tax).abs() < 1e-6, "month {}", 11 + k);
             assert_eq!(row.1, None);
@@ -1807,12 +1808,12 @@ mod tests {
             assert_eq!((paid.essential, paid.unfunded), (10., 0.));
             // An instalment toward the next year, which has no tax so far,
             // is a prepayment of it.
-            let instalments = l.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
+            let instalments = l.ledger.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
             if month < 15 {
                 assert!((l.pending() - (bill - instalments)).abs() < 1e-6);
             }
         }
-        let instalments = l.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
+        let instalments = l.ledger.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
         assert!((before - l.total() - bill - instalments - 40.).abs() < 1e-6);
         // What is pending is the next year so far: the tax on April's sale,
         // which raised the balance from the lots, less the instalments. With
@@ -1830,17 +1831,17 @@ mod tests {
         let mut o = opening(vec![lot(Asset::Stock, 700_000., 0., 0.)]);
         o.start = YearMonth::new(2030, 1).unwrap();
         let mut l = household(&o, &inflating).unwrap();
-        assert_eq!(l.state.tallies.level, l.level());
+        assert_eq!(l.ledger.state.tallies.level, l.level());
         for month in 0..12 {
             l.pay(month, 0., 0., 0., 0.).unwrap();
             l.grow([0.; 2]);
         }
-        let first = l.state.tallies.level;
+        let first = l.ledger.state.tallies.level;
         assert_eq!(first, rate_of(1.));
         l.close_tax_year(11, 1., false);
         // The next year opens at the level after December's inflation.
-        assert_eq!(l.state.tallies.level, l.level());
-        assert!(l.state.tallies.level > first);
+        assert_eq!(l.ledger.state.tallies.level, l.level());
+        assert!(l.ledger.state.tallies.level > first);
     }
 
     #[test]
@@ -2335,8 +2336,11 @@ mod tests {
         let l = household(&o, &rules()).unwrap();
         let id = l.pool_names.iter().position(|n| n == "OTHER").unwrap();
         assert_eq!(l.share_ticks[id], 40_004);
-        assert_eq!(l.books.pair[STOCK].total_units(), 55_000 * 40_004);
-        assert_eq!(l.books.pair[STOCK].lot_views().next().unwrap().pool, id);
+        assert_eq!(l.ledger.held.pair[STOCK].total_units(), 55_000 * 40_004);
+        assert_eq!(
+            l.ledger.held.pair[STOCK].lot_views().next().unwrap().pool,
+            id
+        );
     }
 
     #[test]
@@ -2443,7 +2447,7 @@ mod tests {
                 let mut by_country = [0.; 2];
                 by_country[toward] = withheld;
                 assert_eq!(
-                    l.state.annual.withheld[0].map(|cents| cents as f64 / 100.),
+                    l.ledger.state.annual.withheld[0].map(|cents| cents as f64 / 100.),
                     by_country,
                     "{plan:?}"
                 );

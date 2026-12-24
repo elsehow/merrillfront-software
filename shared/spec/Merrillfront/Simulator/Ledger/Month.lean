@@ -264,7 +264,8 @@ structure DrawArgs where
   gross : U64
   pretax : alloc.vec.Vec Bool
   withhold : U64
-  people : alloc.vec.Vec (Option Usize)
+  /-- The owner of the plan that covers each account, if one does. -/
+  plans : alloc.vec.Vec (Option Usize)
   /-- The country the withholding is toward: 0 the US, 1 Canada. -/
   toward : Usize
 
@@ -333,7 +334,7 @@ noncomputable def executePhase (I : books.postings.Lots L) (s : MState M S) (tax
 noncomputable def withdrawPhase (s : MState M S) (a : DrawArgs) :
     Result (core.result.Result (Option U64) books.ledger.Failure × MState M S) := do
   let out ← books.ledger.withdraw s.g.cash s.g.annual a.taxable a.plan a.gross a.pretax a.withhold
-    a.people a.toward
+    a.plans s.g.who.died a.toward
   let (r, cash', annual') := out
   let s' ← finish s { s.g with cash := cash', annual := annual' } s.lots
   Result.ok (r, s')

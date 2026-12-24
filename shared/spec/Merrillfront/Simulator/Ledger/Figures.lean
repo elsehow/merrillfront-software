@@ -528,21 +528,48 @@ def distRun (q : Option Usize) (toward : Usize) (gross withheld : ℕ) (ben w : 
       | none => (false, ben', w)
       | some w' => (true, ben', w')
 
-theorem distribute_spec (annual : books.ledger.Annual) (people : alloc.vec.Vec (Option Usize))
-    (a : Usize) (gross withheld : U64) (toward : Usize)
-    (ha : a.val < people.val.length)
-    (hq : ∀ q, people.val[a.val]! = some q → q.val < 2) :
-    books.ledger.distribute annual people a gross withheld toward ⦃ p =>
-      let run := distRun (people.val[a.val]!) toward gross.val withheld.val (rowsOf annual.benefits)
-        (rowsOf annual.withheld)
+/-- The person a withdrawal from the account `plan` is the income of: the owner of the plan that covers it, or
+the survivor once that owner has `died`; none for an account no plan covers. -/
+def payeeOf (plans : alloc.vec.Vec (Option Usize)) (died : Array (Option Usize) 2#usize) (plan : ℕ) :
+    Option Usize :=
+  plans.val[plan]!.map fun owner =>
+    if (died.val[owner.val]!).isSome then (if owner.val = 0 then 1#usize else 0#usize) else owner
+
+theorem payeeOf_two {plans : alloc.vec.Vec (Option Usize)} {died : Array (Option Usize) 2#usize} {plan : ℕ}
+    (hq : ∀ q, plans.val[plan]! = some q → q.val < 2) : ∀ q, payeeOf plans died plan = some q → q.val < 2 := by
+  intro q h
+  obtain ⟨o, ho, rfl⟩ := Option.map_eq_some_iff.mp h
+  have := hq o ho
+  split_ifs <;> simp_all
+
+theorem payee_spec (plans : alloc.vec.Vec (Option Usize)) (died : Array (Option Usize) 2#usize) (plan : Usize)
+    (ha : plan.val < plans.val.length) (hq : ∀ q, plans.val[plan.val]! = some q → q.val < 2) :
+    books.ledger.payee plans died plan ⦃ r => r = payeeOf plans died plan.val ⦄ := by
+  unfold books.ledger.payee payeeOf
+  step as ⟨o, ho⟩
+  have e : plans.val[plan.val]! = o := by rw [ho, getElem!_pos plans.val plan.val ha]
+  rw [e] at hq ⊢
+  cases o with
+  | none => simp
+  | some owner =>
+    have two := hq owner rfl
+    step as ⟨d, hd⟩
+    have ed : died.val[owner.val]! = d := by rw [hd, getElem!_pos died.val owner.val (by simpa using two)]
+    simp only [Option.map_some, ed]
+    cases d
+    · simp
+    · simp only [Option.isSome_some, ↓reduceIte]
+      step as ⟨r, hr⟩
+      split_ifs <;> exact congrArg some (UScalar.eq_of_val_eq (by scalar_tac))
+
+theorem distribute_spec (annual : books.ledger.Annual) (payee : Option Usize)
+    (gross withheld : U64) (toward : Usize) (hq : ∀ q, payee = some q → q.val < 2) :
+    books.ledger.distribute annual payee gross withheld toward ⦃ p =>
+      let run := distRun payee toward gross.val withheld.val (rowsOf annual.benefits) (rowsOf annual.withheld)
       (if run.1 then p.1 = .Ok () else p.1 = .Err .Unfit) ∧
         rowsOf p.2.benefits = run.2.1 ∧ rowsOf p.2.withheld = run.2.2 ∧
         rowsOf p.2.leave = rowsOf annual.leave ⦄ := by
   unfold books.ledger.distribute
-  have hpa : people.val[a.val]! = people.val[a.val]'ha := by
-    simp [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem ha]
-  have hq' := hq
-  simp only [hpa] at hq' ⊢
   simp only [show books.paying.CANADA = 1#usize by unfold books.paying.CANADA; rfl]
   step*
   all_goals subst_vars

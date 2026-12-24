@@ -229,8 +229,8 @@ theorem end_month_spec (st : books.ledger.State) (held : Inheriting) (cal : book
       .ok (.Ok steps)) {who gains} {lots : Inheriting}
     (passed : books.ledger.pass inheritingBI st.who st.tallies.gains { held with fx := fx, steps := steps } month
       (some ⟨dead, (st.who.died.val[1 - dead.val]!).isSome || elects⟩) quote = .ok (who, gains, lots)) :
-    books.ledger.end_month inheritBook poolBook st held cal month (some (dead, elects)) quote fx ⦃ out =>
-      out = (.Ok (), { st with who := who, tallies := { st.tallies with gains := gains } }, lots) ⦄ := by
+    books.ledger.end_month inheritBook poolBook ⟨st, held⟩ cal month (some (dead, elects)) quote fx ⦃ out =>
+      out = (.Ok (), ⟨{ st with who := who, tallies := { st.tallies with gains := gains } }, lots⟩) ⦄ := by
   unfold books.ledger.end_month
   simp only
   step as ⟨i, hi⟩
@@ -249,10 +249,10 @@ theorem end_month_spec (st : books.ledger.State) (held : Inheriting) (cal : book
 /-- A month with no death passes no lot, and leaves the lots at the month's rate. -/
 theorem end_month_none (st : books.ledger.State) (held : Inheriting) (cal : books.ledger.Calendar) (month : Usize)
     (quote : Array U64 2#usize) (fx : U64) :
-    books.ledger.end_month inheritBook poolBook st held cal month none quote fx = (do
+    books.ledger.end_month inheritBook poolBook ⟨st, held⟩ cal month none quote fx = (do
       let (who, gains, held') ← books.ledger.pass inheritingBI st.who st.tallies.gains { held with fx := fx } month
         none quote
-      .ok (.Ok (), { st with who := who, tallies := { st.tallies with gains := gains } }, held')) := rfl
+      .ok (.Ok (), ⟨{ st with who := who, tallies := { st.tallies with gains := gains } }, held'⟩)) := rfl
 
 /-! ## 4. The order -/
 
@@ -367,11 +367,11 @@ theorem carry_out_spec (st : books.ledger.State) (held : Inheriting) (cal : book
       books.ledger.execute inheritingLots st.cash st.who
         { held with fx := fx, day := day, gains := st.tallies.gains, rows := st.tallies.rows }
         taxable month quote order = .ok (r, cash, who, lots)) :
-    books.ledger.carry_out saleBook poolBook intake st held cal taxable month quote fx order ⦃ out =>
+    books.ledger.carry_out saleBook poolBook intake ⟨st, held⟩ cal taxable month quote fx order ⦃ out =>
       out.1 = r ∧
-      out.2.1 = { st with cash := cash, who := who,
-                          tallies := { st.tallies with gains := lots.gains, rows := lots.rows } } ∧
-      ∃ bought rows, out.2.2 = { lots with bought := bought, rows := rows } ∧
+      out.2.state = { st with cash := cash, who := who,
+                              tallies := { st.tallies with gains := lots.gains, rows := lots.rows } } ∧
+      ∃ bought rows, out.2.held = { lots with bought := bought, rows := rows } ∧
         Bought st.cash.accounts.val cash.accounts.val lots.bought.val bought.val lots.day ⦄ := by
   unfold books.ledger.carry_out
   step with day_of_spec as ⟨day, reads⟩
@@ -386,7 +386,7 @@ theorem carry_out_spec (st : books.ledger.State) (held : Inheriting) (cal : book
   step with note_bought_spec _ units _ hu as ⟨bought, hb⟩
   exact ⟨_, _, rfl, hb⟩
 
-/-! ## 4. What an estate would gain -/
+/-! ## 5. What an estate would gain -/
 
 /-- An owner's Canadian gain were their holding of a sleeve sold at `quote`: its worth in Canadian cents at the
 rate `fx`, as a death's deemed sale values it (`Year.deemed`), less its Canadian cost, by the index's totals;

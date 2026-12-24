@@ -179,6 +179,14 @@ pub struct State {
     pub estimate: [u64; 2],
 }
 
+/// The ledger of a run: its integer state, and the taxable lots with what an
+/// order and a death read beside them.
+#[derive(Clone, Debug)]
+pub struct Ledger<S> {
+    pub state: State,
+    pub held: Held<S>,
+}
+
 /// A tax year's tax once the year is closed, nominal US cents: each country's
 /// tax less what it refunds and what was withheld toward it, what was
 /// withheld toward each, and each country's base of the next year's
@@ -431,9 +439,7 @@ fn receive_lots<S: PoolBook + Intake>(
 /// [`opening_owing`] makes it of the household's position, no one dead, and
 /// each lot received into its pool's sleeve. Refused if a figure does not fit,
 /// a lot is refused or a purchase pool is not of its sleeve.
-pub fn open<S: From<Books> + PoolBook + Intake>(
-    opening: Opening,
-) -> Result<(State, Held<S>), Fault> {
+pub fn open<S: From<Books> + PoolBook + Intake>(opening: Opening) -> Result<Ledger<S>, Fault> {
     let owing = opening_owing(opening.month, &opening.position)?;
     let titles = opening.titles;
     let units = [titles[0].units, titles[1].units, titles[2].units];
@@ -482,7 +488,7 @@ pub fn open<S: From<Books> + PoolBook + Intake>(
         owing,
         estimate: [0; 2],
     };
-    Ok((state, held))
+    Ok(Ledger { state, held })
 }
 
 /// No purchase yet, for each of `accounts` accounts.
@@ -756,8 +762,7 @@ fn no_rows() -> Rows {
 /// day, their gains and sales realized into the year's tallies, each pool sold
 /// at a loss and each sheltered sleeve bought dated that day.
 pub fn carry_out<S: SaleBook<Receipt = crate::Sale> + PoolBook + Intake>(
-    st: &mut State,
-    held: &mut Held<S>,
+    run: &mut Ledger<S>,
     calendar: &Calendar,
     taxable: usize,
     month: usize,
@@ -765,6 +770,7 @@ pub fn carry_out<S: SaleBook<Receipt = crate::Sale> + PoolBook + Intake>(
     fx: u64,
     order: &Order,
 ) -> Result<Executed, Fault> {
+    let (st, held) = (&mut run.state, &mut run.held);
     let day = day_of(calendar, month);
     held.day = first_of(day.year, day.month)?;
     held.fx = fx;
@@ -797,13 +803,28 @@ pub enum Failure {
     Unfit,
 }
 
+/// The person a withdrawal from the account `plan` is the income of: the owner
+/// of the plan that covers it, or the survivor once that owner has died; none
+/// for an account no plan covers.
+fn payee(plans: &Vec<Option<usize>>, died: &[Option<usize>; 2], plan: usize) -> Option<usize> {
+    match plans[plan] {
+        Some(owner) => {
+            if died[owner].is_some() {
+                Some(1 - owner)
+            } else {
+                Some(owner)
+            }
+        }
+        None => None,
+    }
+}
+
 /// One pretax withdrawal into the year's income figures, in nominal cents:
-/// the gross into the person's governmental benefits, the withholding into
-/// the person's toward the country `toward`.
+/// the gross into the `payee`'s governmental benefits, the withholding into
+/// theirs toward the country `toward`.
 fn distribute(
     annual: &mut Annual,
-    people: &Vec<Option<usize>>,
-    a: usize,
+    payee: Option<usize>,
     gross: u64,
     withheld: u64,
     toward: usize,
@@ -811,7 +832,7 @@ fn distribute(
     if toward > CANADA {
         return Err(Failure::Unfit);
     }
-    let person = match people[a] {
+    let person = match payee {
         Some(person) => person,
         None => return Err(Failure::Unfit),
     };
@@ -833,8 +854,8 @@ fn distribute(
 /// more than the gross; the gross taken from the account's cash; the rest, the
 /// net, added to the taxable account's cash; and, from a pretax account only,
 /// the withdrawal into the year's income figures, as a payment's withdrawals
-/// are, under the person `people` names for the plan, withheld toward the
-/// country `toward`.
+/// are, under the owner `plans` names for the account or the survivor of the
+/// `died` ([`payee`]), withheld toward the country `toward`.
 /// From any other account it is a plain move of cash. Gives what was withheld,
 /// or nothing if the withdrawal was skipped. An earlier step's changes stay
 /// when a later one gives out.
@@ -846,7 +867,8 @@ pub fn withdraw(
     gross: u64,
     pretax: &Vec<bool>,
     withhold: u64,
-    people: &Vec<Option<usize>>,
+    plans: &Vec<Option<usize>>,
+    died: &[Option<usize>; 2],
     toward: usize,
 ) -> Result<Option<u64>, Failure> {
     if cash.accounts[plan].cash < gross {
@@ -868,7 +890,7 @@ pub fn withdraw(
     if let Err(fault) = move_cash(cash, taxable, plan, gross, gross - withheld) {
         return Err(Failure::Refused(fault));
     }
-    distribute(annual, people, plan, gross, withheld, toward)?;
+    distribute(annual, payee(plans, died, plan), gross, withheld, toward)?;
     Ok(Some(withheld))
 }
 
@@ -1116,14 +1138,14 @@ pub fn steps_at(
 /// ([`steps_at`]), and Canada deems their lots sold if the other owner is dead
 /// or on the election (ITA 70(5), 70(6), 70(6.2)).
 pub fn end_month<S: Inherit + PoolBook>(
-    st: &mut State,
-    held: &mut Held<S>,
+    run: &mut Ledger<S>,
     calendar: &Calendar,
     month: usize,
     died: Option<(usize, bool)>,
     quote: [u64; 2],
     fx: u64,
 ) -> Result<(), Fault> {
+    let (st, held) = (&mut run.state, &mut run.held);
     held.fx = fx;
     let death = match died {
         Some((decedent, elects_out)) => {

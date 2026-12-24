@@ -79,7 +79,9 @@ impl Ledger {
         let payments = payments.expect("missing monthly income facts");
         let mut facts = [Facts::default(); 2];
         for (i, p) in payments.into_iter().enumerate() {
-            assert!(p.valid() && (self.state.who.died[i].is_none() || p == IncomeTax::default()));
+            assert!(
+                p.valid() && (self.ledger.state.who.died[i].is_none() || p == IncomeTax::default())
+            );
             let nominal = |real: f64| self.nominal(real).max(0) as u64;
             let both = |w: Wages| [w.usd, w.cad].map(nominal);
             facts[i] = Facts {
@@ -92,7 +94,7 @@ impl Ledger {
                 governmental_usd: nominal(p.governmental_usd),
             };
         }
-        let credits = ledger::record_income(&mut self.state.annual, facts, fx)
+        let credits = ledger::record_income(&mut self.ledger.state.annual, facts, fx)
             .expect("the year's amounts fit");
         for credit in credits {
             self.income_withheld += self.real(credit as i64);

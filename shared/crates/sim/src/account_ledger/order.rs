@@ -101,15 +101,15 @@ impl Ledger {
             .iter()
             .map(|&real| i128::from(self.nominal(real).max(0)))
             .sum();
-        let mut owing = self.state.owing;
+        let mut owing = self.ledger.state.owing;
         let falling = ledger::fall_due(
             &mut owing,
-            &self.state.annual,
+            &self.ledger.state.annual,
             ledger::month_of(&self.calendar, month),
-            self.state.estimate,
+            self.ledger.state.estimate,
         )
         .expect("the tax falling due fits");
-        let need = i128::from(self.state.cash.bill) + i128::from(falling) + asked
+        let need = i128::from(self.ledger.state.cash.bill) + i128::from(falling) + asked
             - i128::from(self.nominal(expected_income));
         dollars(need.max(0))
     }
@@ -145,7 +145,9 @@ impl Ledger {
         let mut record = RuleMonth::default();
         let price_level = Decimal::from_i128_with_scale(i128::from(self.level()), 12);
         let section = self.rules.rebalancing_rule.clone();
-        let cash = dollars(i128::from(self.state.cash.accounts[self.taxable].cash));
+        let cash = dollars(i128::from(
+            self.ledger.state.cash.accounts[self.taxable].cash,
+        ));
         let at_level = section.clone().at_price_level(price_level)?;
         if !self.holds_nothing()
             && !rule::idle(&at_level, cash, needed, self.sheltered_cash(), review)
@@ -186,14 +188,14 @@ impl Ledger {
                 .all(|k| worth(units[k], quotes[k]) == Some(0))
         };
         worthless(self.lots())
-            && (self.state.cash.accounts.iter().enumerate()).all(|(a, account)| {
+            && (self.ledger.state.cash.accounts.iter().enumerate()).all(|(a, account)| {
                 account.cash == 0 && (a == self.taxable || worthless(account.units))
             })
     }
 
     /// The cash of the sheltered accounts, in all.
     pub(crate) fn sheltered_cash(&self) -> Decimal {
-        (self.state.cash.accounts.iter().enumerate())
+        (self.ledger.state.cash.accounts.iter().enumerate())
             .filter(|(a, _)| *a != self.taxable)
             .map(|(_, account)| dollars(i128::from(account.cash)))
             .sum()
@@ -234,13 +236,13 @@ impl Ledger {
             .map(|sale| (sale.lot, sale.shares))
             .collect();
         let charge = self.charge()?;
-        let sales = picks_of(&self.books.pair, &self.share_ticks, &sold, &charge)?;
+        let sales = picks_of(&self.ledger.held.pair, &self.share_ticks, &sold, &charge)?;
         let quotes = self.quotes();
         let mut borne = 0u64;
         for (sleeve, picks) in sales.iter().enumerate() {
             let mut orders = BTreeMap::new();
             for pick in picks {
-                let pool = self.books.pair[sleeve].index.lots[pick.place].pool;
+                let pool = self.ledger.held.pair[sleeve].index.lots[pick.place].pool;
                 orders.insert(pool, (pick.charge, pick.order));
             }
             for (charge, order) in orders.into_values() {
@@ -262,7 +264,7 @@ impl Ledger {
                     purchase.symbol
                 ));
             };
-            let pool = self.books.pair[sleeve].purchase_pool();
+            let pool = self.ledger.held.pair[sleeve].purchase_pool();
             buys[sleeve] = buys[sleeve]
                 .checked_add(units(purchase.shares, pool)?)
                 .ok_or("the rule's purchases are out of range")?;
@@ -273,7 +275,7 @@ impl Ledger {
             charges[sleeve] += charged;
             borne += charged;
         }
-        let mut plan = vec![[0i64; 2]; self.state.cash.accounts.len()];
+        let mut plan = vec![[0i64; 2]; self.ledger.state.cash.accounts.len()];
         for exchange in &basket.exchanges {
             let row = plan
                 .get_mut(exchange.account)
@@ -310,7 +312,7 @@ impl Ledger {
     ) -> Result<(), String> {
         let (quotes, fx) = (self.quotes(), rate_of(self.usd_per_cad * level));
         for (k, picks) in sales.iter().enumerate().filter(|(_, p)| !p.is_empty()) {
-            let book = &self.books.pair[k];
+            let book = &self.ledger.held.pair[k];
             let recorded = book
                 .losses(picks, quotes[k], fx, self.date(month))
                 .filter(|recorded| recorded.len() == picks.len())
@@ -350,11 +352,17 @@ impl Ledger {
             || order.sales.iter().any(|picks| !picks.is_empty())
             || order.plan.iter().any(|row| *row != [0; 2]);
         if trades {
-            let cash_before: Vec<u64> = self.state.cash.accounts.iter().map(|a| a.cash).collect();
+            let cash_before: Vec<u64> = self
+                .ledger
+                .state
+                .cash
+                .accounts
+                .iter()
+                .map(|a| a.cash)
+                .collect();
             let quote = self.quotes();
             let executed = ledger::carry_out(
-                &mut self.state,
-                &mut self.books,
+                &mut self.ledger,
                 &self.calendar,
                 self.taxable,
                 month,
@@ -425,7 +433,7 @@ impl Ledger {
         }
         for exchange in &basket.exchanges {
             let a = exchange.account;
-            let change = self.state.cash.accounts[a].cash as i64 - cash_before[a] as i64;
+            let change = self.ledger.state.cash.accounts[a].cash as i64 - cash_before[a] as i64;
             if change != whole_cents(exchange.cash_usd)? {
                 return Err(format!(
                     "account {a}'s cash changed by {change} cents, the rule's by {}",
@@ -441,17 +449,17 @@ impl Ledger {
     fn withdraw(&mut self, row: &Withdrawal) -> Result<(), String> {
         let gross = u64::try_from(whole_cents(row.gross_usd)?)
             .map_err(|_| "the rule's withdrawal is negative")?;
-        let people = self.withdrawal_people();
         let (rate, toward) = self.withheld[row.account];
         let withheld = ledger::withdraw(
-            &mut self.state.cash,
-            &mut self.state.annual,
+            &mut self.ledger.state.cash,
+            &mut self.ledger.state.annual,
             self.taxable,
             row.account,
             gross,
             &self.pretax,
             rate,
-            &people,
+            &self.owners.plans,
+            &self.ledger.state.who.died,
             toward,
         )
         .map_err(Self::failed)?

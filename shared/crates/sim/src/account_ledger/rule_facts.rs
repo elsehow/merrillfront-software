@@ -414,7 +414,7 @@ impl Ledger {
     /// Each sleeve's number of lots of at least a whole share.
     pub(crate) fn sellable(&self) -> [usize; 2] {
         [STOCK, BOND].map(|k| {
-            self.books.pair[k]
+            self.ledger.held.pair[k]
                 .lot_views()
                 .filter(|v| v.units[0] + v.units[1] >= self.share_ticks[v.pool] * UNITS_PER_TICK)
                 .count()
@@ -450,7 +450,7 @@ impl Ledger {
         let price = quote as f64 / 1e16;
         let mut pools: BTreeMap<usize, (usize, Vec<LotView>)> = BTreeMap::new();
         let mut lots = vec![];
-        for view in self.books.pair[k].lot_views() {
+        for view in self.ledger.held.pair[k].lot_views() {
             let units = view.units[0] + view.units[1];
             let share = self.share_ticks[view.pool] * UNITS_PER_TICK;
             let pool = pools.entry(view.pool).or_default();
@@ -489,7 +489,7 @@ impl Ledger {
     /// needs (the proved `choice::needs`), as the books divide a sale.
     pub(super) fn needs(&self, level: f64) -> impl Fn(usize, &LotView) -> [u64; 2] + '_ {
         let fx = rate_of(self.usd_per_cad * level);
-        let lots_of = self.books.pair.each_ref().map(|book| {
+        let lots_of = self.ledger.held.pair.each_ref().map(|book| {
             let mut lots = vec![0u64; book.index.pools.len()];
             for ticket in &book.index.lots {
                 lots[ticket.pool] += 1;
@@ -503,7 +503,7 @@ impl Ledger {
             let pieces = [first as u64, piece - first as u64];
             let mut most = [0; 2];
             for owner in (0..2).filter(|owner| lot.units[*owner] > 0) {
-                let (pooled, cost) = self.books.pair[k].index.pools[lot.pool][owner];
+                let (pooled, cost) = self.ledger.held.pair[k].index.pools[lot.pool][owner];
                 let own = Holding {
                     units: lot.units[owner],
                     cost: lot.basis[owner],
@@ -529,7 +529,7 @@ impl Ledger {
     /// Each sleeve's number of taxable lots.
     #[cfg(test)]
     pub(crate) fn lot_counts(&self) -> [usize; 2] {
-        self.books.pair.each_ref().map(|h| h.index.lots.len())
+        self.ledger.held.pair.each_ref().map(|h| h.index.lots.len())
     }
 
     /// The facts of `month`'s request from the book as it stands, with `level`
@@ -561,7 +561,7 @@ impl Ledger {
             offered: BTreeMap::new(),
         };
         for k in [STOCK, BOND] {
-            let book = &self.books.pair[k];
+            let book = &self.ledger.held.pair[k];
             taxable_usd[k] = dollars(worth_of(book.total_units(), k)?);
             // The sleeve's price, in cents per share unit.
             let price = quotes[k] as f64 / 1e16;
@@ -667,7 +667,7 @@ impl Ledger {
         }
 
         let mut recent_losses: BTreeMap<String, Vec<NaiveDate>> = BTreeMap::new();
-        for book in &self.books.pair {
+        for book in &self.ledger.held.pair {
             for (pool, day) in book.last_losses() {
                 if today.saturating_sub(day) <= REPLACEMENT_DAYS {
                     recent_losses.insert(name(pool), vec![naive(date_of(day))]);
@@ -676,14 +676,14 @@ impl Ledger {
         }
 
         let mut sheltered = vec![];
-        for (a, account) in self.state.cash.accounts.iter().enumerate() {
+        for (a, account) in self.ledger.state.cash.accounts.iter().enumerate() {
             if a == self.taxable {
                 continue;
             }
             let [stock, bond] = stated.funds[a]
                 .clone()
                 .expect("a sheltered account's funds are named");
-            let bought = |k: usize| self.books.bought[a][k].map(|day| naive(date_of(day)));
+            let bought = |k: usize| self.ledger.held.bought[a][k].map(|day| naive(date_of(day)));
             sheltered.push(ShelteredAccount {
                 account: a,
                 name: stated.names[a].clone(),
@@ -709,8 +709,8 @@ impl Ledger {
         }
 
         let quote = |k: usize| Quote {
-            mark: self.pool_price(quotes[k], self.books.pair[k].purchase_pool()),
-            pool: Some(name(self.books.pair[k].purchase_pool())),
+            mark: self.pool_price(quotes[k], self.ledger.held.pair[k].purchase_pool()),
+            pool: Some(name(self.ledger.held.pair[k].purchase_pool())),
         };
         Ok(Facts {
             as_of,
@@ -721,7 +721,7 @@ impl Ledger {
             sheltered,
             stock_buy: quote(STOCK),
             bond_buy: quote(BOND),
-            cash_usd: dollars(self.state.cash.accounts[self.taxable].cash),
+            cash_usd: dollars(self.ledger.state.cash.accounts[self.taxable].cash),
             window,
         })
     }

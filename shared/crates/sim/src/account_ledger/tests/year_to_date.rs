@@ -69,7 +69,7 @@ fn a_march_opening_that_states_its_year_to_date_closes_the_year_as_a_january_one
         january.record_wages(0, 1., Some(wages));
         january.record_income(1., Some(income));
     }
-    let tallies = &mut january.state.tallies;
+    let tallies = &mut january.ledger.state.tallies;
     tallies.payouts = [[310 * 100 * year::FINE, 45 * 100 * year::FINE], [0; 2]];
     tallies.gains = [[1_700 * 100, 2_300 * 100, 3_100 * 100], [0; 3]];
     tallies.rows = [
@@ -81,21 +81,33 @@ fn a_march_opening_that_states_its_year_to_date_closes_the_year_as_a_january_one
     ];
     // March states the same as its year to date.
     let to_date = YearToDate {
-        pay: january.state.pay.total,
-        benefits: january.state.annual.benefits,
-        leave: january.state.annual.leave,
-        withheld: january.state.annual.withheld,
+        pay: january.ledger.state.pay.total,
+        benefits: january.ledger.state.annual.benefits,
+        leave: january.ledger.state.annual.leave,
+        withheld: january.ledger.state.annual.withheld,
         payouts: [[310 * 100, 45 * 100], [0; 2]],
-        gains: january.state.tallies.gains,
-        rows: january.state.tallies.rows.clone(),
+        gains: january.ledger.state.tallies.gains,
+        rows: january.ledger.state.tallies.rows.clone(),
     };
     assert_ne!(to_date.pay, [[0; 2]; 2]);
     let mut march = opened(3, to_date, [0; 2]).unwrap();
-    assert_eq!(march.state.pay.total, january.state.pay.total);
-    assert_eq!(march.state.annual.withheld, january.state.annual.withheld);
-    assert_eq!(march.state.annual.benefits, january.state.annual.benefits);
-    assert_eq!(march.state.tallies.payouts, january.state.tallies.payouts);
-    assert_eq!(march.state.tallies.rows, january.state.tallies.rows);
+    assert_eq!(march.ledger.state.pay.total, january.ledger.state.pay.total);
+    assert_eq!(
+        march.ledger.state.annual.withheld,
+        january.ledger.state.annual.withheld
+    );
+    assert_eq!(
+        march.ledger.state.annual.benefits,
+        january.ledger.state.annual.benefits
+    );
+    assert_eq!(
+        march.ledger.state.tallies.payouts,
+        january.ledger.state.tallies.payouts
+    );
+    assert_eq!(
+        march.ledger.state.tallies.rows,
+        january.ledger.state.tallies.rows
+    );
     near(march.pending(), january.pending());
     near(march.income_withheld, january.income_withheld);
     let mut empty = opened(3, nothing(), [0; 2]).unwrap();
@@ -130,11 +142,11 @@ fn the_us_instalments_count_what_was_withheld_before_the_opening() {
         for month in 0..3 {
             l.begin_month(month);
             // No estimate holds the instalments back here.
-            l.state.estimate = [u64::MAX / 4; 2];
+            l.ledger.state.estimate = [u64::MAX / 4; 2];
             l.pay(month, 0., 0., 0., 0.).unwrap();
             l.grow([0.; 2]);
         }
-        l.state.owing.this.demanded[books::paying::US]
+        l.ledger.state.owing.this.demanded[books::paying::US]
     };
     assert_eq!(september(0), 3_075 * 100);
     assert_eq!(september(1_000 * 100), 2_075 * 100);

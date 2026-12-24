@@ -205,7 +205,7 @@ state holds what the opening states, nothing billed or overdue, owing what `ledg
 and the lots are two sleeves opened by `lots::open`, buying the pools stated, after the receipt of the
 lots `ys`, those the opening states dated by their dates. -/
 theorem open_returns {o : books.ledger.Opening} {st : books.ledger.State} {held : Inheriting}
-    (h : books.ledger.open ofBooks poolBook intake o = .ok (.Ok (st, held))) {os : List OpenLot}
+    (h : books.ledger.open ofBooks poolBook intake o = .ok (.Ok ⟨st, held⟩)) {os : List OpenLot}
     (rd : List.Forall₂ (StatedLot o.pools.val) o.lots.val os) :
     st.cash = ⟨o.accounts, 0#i64, 0#u64⟩ ∧ st.pay = o.pay ∧ st.annual = o.annual ∧ st.tallies = o.tallies ∧
     books.ledger.opening_owing o.month o.position = .ok (.Ok st.owing) ∧
@@ -251,7 +251,7 @@ theorem open_returns {o : books.ledger.Opening} {st : books.ledger.State} {held 
   cases u
   obtain ⟨c, hc, h⟩ := bind_eq_ok' h
   obtain rfl := Result.ok_injective hc
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (core.result.Result.Ok.inj (Result.ok_injective h))
+  obtain ⟨rfl, rfl⟩ := books.ledger.Ledger.mk.inj (core.result.Result.Ok.inj (Result.ok_injective h))
   unfold books.ledger.receive_lots at hl
   obtain ⟨⟨held2, fault⟩, hloop, hl⟩ := bind_eq_ok' hl
   cases fault with

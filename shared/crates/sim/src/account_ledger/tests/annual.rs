@@ -206,9 +206,9 @@ fn gross_plan_draws_are_taxable_whatever_is_withheld() {
         let balance = taxes - 100_000. * rate;
         for month in 12..16 {
             b.pay(month, 0., 0., 0., 0.).unwrap();
-            let left = ledger::outstanding(&b.state.owing).unwrap() as f64 / 100.;
+            let left = ledger::outstanding(&b.ledger.state.owing).unwrap() as f64 / 100.;
             near(left, if month < 15 { balance } else { 0. });
-            let instalments = b.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
+            let instalments = b.ledger.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
             assert_eq!(b.year_so_far() as f64 / 100., -instalments);
             near(b.pending() - b.total(), balance);
         }
@@ -251,7 +251,7 @@ fn benefits_follow_the_months_exchange_rate_and_survivor() {
         raise(&mut b, 1, [30_000., 0., 0.], 0.);
         b.pay(1, 0., 30_000., 0., 0.).unwrap();
         // Each owner's benefits: CPP, OAS, social security and the plan's.
-        let y = &b.state.annual;
+        let y = &b.ledger.state.annual;
         assert_eq!(y.benefits[0][0], 300_000);
         assert_eq!(y.benefits[who][3], 3_750_000);
         assert_eq!(y.benefits[1 - who][3], 0);

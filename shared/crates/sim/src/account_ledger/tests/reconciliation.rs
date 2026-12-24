@@ -93,10 +93,10 @@ fn the_scheduled_settlement_carries_two_year_closes() {
                 // is a prepayment of it.
                 14 | 15 => near(book.pending(), bill),
                 16 => {
-                    let canada = book.state.owing.this.demanded[books::paying::CANADA];
+                    let canada = book.ledger.state.owing.this.demanded[books::paying::CANADA];
                     near(book.pending(), bill - canada as f64 / 100.);
-                    let cash = book.state.cash.accounts[book.taxable].cash as f64 / 100.;
-                    *april = (book.books.pair[STOCK].units(), cash, book.gains());
+                    let cash = book.ledger.state.cash.accounts[book.taxable].cash as f64 / 100.;
+                    *april = (book.ledger.held.pair[STOCK].units(), cash, book.gains());
                 }
                 _ => {}
             }
@@ -136,7 +136,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
     // makes: Canada's in March and the US's in April. What is pending is the
     // third year so far: the tax on April's sale, none at this income, less
     // those instalments.
-    let instalments = scheduled.state.owing.this.demanded;
+    let instalments = scheduled.ledger.state.owing.this.demanded;
     let [us, canada] = instalments.map(|cents| cents as f64 / 100.);
     assert_eq!(scheduled.tax_on_gains_to_date(1.), 0.);
     near(scheduled.pending(), -us - canada);
@@ -147,7 +147,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
     // Ten percent of the proceeds is basis. A partial sale removes only whole
     // cents of that cost, carrying the fraction with the remaining lot.
     let (units, cash, gains) = april;
-    let sold = units - scheduled.books.pair[STOCK].units();
+    let sold = units - scheduled.ledger.held.pair[STOCK].units();
     assert_eq!(sold.fract(), 0.);
     let proceeds = 2. * sold;
     let needed = bill + us + 100. - cash;

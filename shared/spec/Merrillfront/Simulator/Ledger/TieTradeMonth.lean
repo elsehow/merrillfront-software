@@ -615,7 +615,7 @@ structure OrderedIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : bo
   payouts_late : ∀ p ∈ o.payouts, (a.day month).days < p.date.days
   draws_pre : ∀ d ∈ oa.draws, Withdraw.DrawPre N d
   draws_in : ∀ d ∈ oa.draws,
-    TieDrawMonth.DrawIn M person year R plans h d (planOf d) (ownerOf d) (countryOf d) a.date
+    TieDrawMonth.DrawIn M person year R plans h s3.g.who.died d (planOf d) (ownerOf d) (countryOf d) a.date
   meets : ∀ d ∈ oa.draws, ∀ x (le : x ≤ d.gross.val),
     Withdraw.heldV d.pretax.val[d.plan.val]! d.gross.val d.withhold.val = some x →
     (TieDrawMonth.drawOf M d (planOf d) (countryOf d) x le).meets
@@ -1000,7 +1000,10 @@ theorem ordered_month [FinEnum J] [FinEnum P]
   obtain ⟨ws, f2, c2⟩ := TieDrawMonth.draw_month C person year R plans [] ow a.date (o.quote a.date)
     planOf ownerOf countryOf oa.draws hb sB s2 cA
     (fun d mem => by rw [hN1]; exact hin.draws_pre d mem)
-    (fun d mem => (hin.draws_in d mem).same hwrap hhold) hdraws
+    (fun d mem => by
+      have k : sB.g.who.died = s3.g.who.died := by rw [hs3]; exact congrArg (·.died) (drawAll_keeps C _ _ _ _ hdraws).2.2.1.symm
+      rw [k]
+      exact (hin.draws_in d mem).same hwrap hhold) hdraws
   have hws := hin.withdrawals ws f2
   have hfilter : a.withdrawals.filter (h.makes plans month a) = ws := by
     rw [hws]

@@ -58,12 +58,12 @@ fn the_same_gross_leaves_the_same_resources_whatever_its_plan_withholds() {
     // next year (Canada's in March, the US's in April), but that year has no
     // tax so far, so the household's estimate asks none of them.
     let tax = lives[0].0.assessed_tax;
-    let base = |l: &Ledger| l.state.owing.this.base;
+    let base = |l: &Ledger| l.ledger.state.owing.this.base;
     for (l, _) in &lives {
         assert_eq!(l.assessed_tax, tax);
         assert!(tax - l.pretax_withdrawal_tax > 0.);
         assert!(base(l)[books::paying::US] > 0);
-        assert_eq!(l.state.owing.this.demanded, [0, 0]);
+        assert_eq!(l.ledger.state.owing.this.demanded, [0, 0]);
     }
     // Right after the withdrawal, through the December close, February's
     // assessment and March's instalment, the three households count the same
@@ -125,13 +125,13 @@ fn a_sale_counts_its_tax_in_its_month_and_the_close_leaves_the_resources() {
     // year's return makes, is held to nothing by the household's estimate:
     // the next year has no tax so far. The cash and what is pending stay.
     quiet_month(&mut l, 14);
-    assert!(l.state.owing.this.base[books::paying::CANADA] > 0);
-    assert_eq!(l.state.owing.this.demanded, [0, 0]);
+    assert!(l.ledger.state.owing.this.base[books::paying::CANADA] > 0);
+    assert_eq!(l.ledger.state.owing.this.demanded, [0, 0]);
     assert_eq!(l.resources(), after);
     assert_eq!(l.pending(), pending[0]);
     // April pays the balance; the US's instalment is nothing too.
     quiet_month(&mut l, 15);
-    assert_eq!(l.state.owing.this.demanded, [0, 0]);
+    assert_eq!(l.ledger.state.owing.this.demanded, [0, 0]);
     assert!((l.resources() - after).abs() < 1e-6);
     assert_eq!(l.resources(), l.available());
 }
@@ -154,6 +154,6 @@ fn an_over_withheld_years_refund_is_counted_when_its_cash_arrives() {
         let expected = if month == 15 { before + refund } else { before };
         assert!((resources - expected).abs() < 1e-6, "{month}: {resources}");
     }
-    assert!(l.state.owing.this.demanded == [0; 2]);
+    assert!(l.ledger.state.owing.this.demanded == [0; 2]);
     assert!((l.total() - (500_000. - withheld + refund)).abs() < 1e-6);
 }

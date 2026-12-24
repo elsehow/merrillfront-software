@@ -56,8 +56,6 @@ pub struct LastDeath {
 #[derive(Debug, Clone)]
 pub(super) struct Filers {
     pub(super) ids: [MemberId; 2],
-    /// Filer one alone, filer two alone, and purchases.
-    pub(super) titles: [Title; 3],
     /// The filer who owns each pretax governmental plan, by account.
     pub(super) plans: Vec<Option<usize>>,
     first_death: Option<FirstDeath>,
@@ -78,8 +76,8 @@ impl Ledger {
         facts: &OwnerOpening,
         plans: &[Option<MemberId>],
     ) -> Result<Self, String> {
-        let (filers, cash_weights) = Filers::new(opening, facts)?;
-        let mut book = Self::open_book(opening, rules, filers, cash_weights)?;
+        let (filers, titles, cash_weights) = Filers::new(opening, facts)?;
+        let mut book = Self::open_book(opening, rules, filers, titles, cash_weights)?;
         book.own_plans(plans)?;
         book.state_deaths(facts.first_death, facts.last_death)?;
         Ok(book)
@@ -94,7 +92,7 @@ impl Ledger {
         first: Option<FirstDeath>,
         last: Option<LastDeath>,
     ) -> Result<(), String> {
-        let who = &self.state.who;
+        let who = &self.ledger.state.who;
         let next = who
             .last_closed
             .map_or(0, |month| month + 1)
@@ -148,7 +146,7 @@ impl Ledger {
             self.end_month(month, level, first);
         }
         if last {
-            let living = self.state.who.died.iter().position(Option::is_none);
+            let living = self.ledger.state.who.died.iter().position(Option::is_none);
             let decedent = living.expect("the last death follows the first only");
             self.end_month(month, level, Some((decedent, false)));
         }
@@ -158,8 +156,7 @@ impl Ledger {
     /// did, and whether their representative elects out of the rollover.
     fn end_month(&mut self, month: usize, level: f64, died: Option<(usize, bool)>) {
         let (quote, fx) = (self.quotes(), rate_of(self.usd_per_cad * level));
-        let (state, books) = (&mut self.state, &mut self.books);
-        ledger::end_month(state, books, &self.calendar, month, died, quote, fx)
+        ledger::end_month(&mut self.ledger, &self.calendar, month, died, quote, fx)
             .expect("supported inheritance calendar");
     }
 }
@@ -195,7 +192,12 @@ pub(super) fn real_income(pay: &Pay, annual: &Annual, level: u64) -> (Pay, Annua
 }
 
 impl Filers {
-    pub(super) fn new(opening: &Opening, facts: &OwnerOpening) -> Result<(Self, [u64; 2]), String> {
+    /// The filers; who owns the lots of filer one alone, of filer two alone and
+    /// of purchases; and each filer's part of the cash interest.
+    pub(super) fn new(
+        opening: &Opening,
+        facts: &OwnerOpening,
+    ) -> Result<(Self, [Title; 3], [u64; 2]), String> {
         let ids = facts.filers;
         if opening.us_filing_status != FilingStatus::MarriedJoint || ids[0] == ids[1] {
             return Err("ownership needs two distinct married joint filers".into());
@@ -217,19 +219,19 @@ impl Filers {
             })
         };
         let cash_weights = title(&facts.cash_interest_owner)?.units;
+        let titles = [
+            title(&TaxAttribution::SoleOwner(ids[0]))?,
+            title(&TaxAttribution::SoleOwner(ids[1]))?,
+            title(&facts.purchase_owner)?,
+        ];
         let filers = Self {
             ids,
-            titles: [
-                title(&TaxAttribution::SoleOwner(ids[0]))?,
-                title(&TaxAttribution::SoleOwner(ids[1]))?,
-                title(&facts.purchase_owner)?,
-            ],
             plans: Vec::new(),
             first_death: None,
             last_death: None,
             tables: Arc::new(Tables::from(opening.tax_year)),
         };
-        Ok((filers, cash_weights))
+        Ok((filers, titles, cash_weights))
     }
 
     pub fn index(&self, id: MemberId) -> usize {

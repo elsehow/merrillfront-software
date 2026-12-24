@@ -251,6 +251,7 @@ run_cmd do
   covers ``books.ledger.record_facts ``Merrillfront.Simulator.Ledger.Figures.record_facts_ok
   covers ``books.ledger.record_income ``Merrillfront.Simulator.Ledger.Figures.record_income_spec
   covers ``books.ledger.record_income ``Merrillfront.Simulator.Ledger.TieIncome.record_income_adds
+  covers ``books.ledger.payee ``Merrillfront.Simulator.Ledger.Figures.payee_spec
   covers ``books.ledger.distribute ``Merrillfront.Simulator.Ledger.Figures.distribute_spec
   -- The ledger's year as the engine is given it, its tax back, and the open year's estimate.
   covers ``books.ledger.account_year ``Merrillfront.Simulator.Ledger.AccountReturn.account_year_spec

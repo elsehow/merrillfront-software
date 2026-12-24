@@ -468,9 +468,9 @@ state it is given is the month's, and every fact asked of the order holds. -/
 theorem g_carried (st : books.ledger.State) (cash : st.cash = gStart.g.cash) (who : st.who = gStart.g.who)
     (tallies : st.tallies = gStart.g.tallies) :
     ∃ (ex : _) (who' : _) (cash' : _) (lots' : Lots.Inheriting),
-      books.ledger.carry_out saleBook poolBook intake st gStart.lots gCalendar 0#usize 0#usize gQuote
-          gStart.lots.fx gOrder ⦃ out => out.1 = .Ok ex ∧ out.2.1.cash = cash' ∧ out.2.1.who = who' ∧
-        ∃ bought rows, out.2.2 = { lots' with bought := bought, rows := rows } ∧
+      books.ledger.carry_out saleBook poolBook intake ⟨st, gStart.lots⟩ gCalendar 0#usize 0#usize gQuote
+          gStart.lots.fx gOrder ⦃ out => out.1 = .Ok ex ∧ out.2.state.cash = cash' ∧ out.2.state.who = who' ∧
+        ∃ bought rows, out.2.held = { lots' with bought := bought, rows := rows } ∧
           Lots.Held.Bought st.cash.accounts.val cash'.accounts.val lots'.bought.val bought.val lots'.day ⦄ := by
   obtain ⟨⟨r, cash', who', lots'⟩, run, h⟩ := bind_returned g_executed
   obtain ⟨_, -, h⟩ := bind_returned h

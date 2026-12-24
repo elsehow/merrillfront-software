@@ -390,10 +390,10 @@ theorem empty_open (day : U64) (k : Fin 2) : EmptySleeve ((lotsAt day).sleeves k
 /-- **The ledger ends May 2028 with Ben's death** (`Lots.Held.end_month_spec`), from any state, on the
 opening's lots: every fact asked of the death holds, and Ben is written dead in the month. -/
 theorem ben_ends (st : books.ledger.State) : ∃ who gains lots, who.died = st.who.died.set 1#usize (some 0#usize) ∧
-    books.ledger.end_month inheritBook poolBook st (lotsAt 0#u64)
+    books.ledger.end_month inheritBook poolBook ⟨st, lotsAt 0#u64⟩
       ⟨24340#u64, Array.repeat 2#usize ⟨1980#u128, 3#u128, 2#u128⟩⟩ 0#usize (some (1#usize, false)) deathQuote
-      1_000_000#u64 ⦃ out => out = (.Ok (), { st with who := who, tallies := { st.tallies with gains := gains } },
-        lots) ⦄ := by
+      1_000_000#u64 ⦃ out => out = (.Ok (), ⟨{ st with who := who, tallies := { st.tallies with gains := gains } },
+        lots⟩) ⦄ := by
   obtain ⟨day, hday, reads⟩ := spec_ok_val (RealEngine.day_of_spec
     ⟨24340#u64, Array.repeat 2#usize ⟨1980#u128, 3#u128, 2#u128⟩⟩ 0#usize)
   obtain ⟨_, stepped, steps, -, rfl, -⟩ := spec_ok_val (Lots.Held.steps_at_spec (lotsAt 0#u64).titles 1#usize

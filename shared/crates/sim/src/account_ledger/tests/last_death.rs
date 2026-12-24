@@ -140,15 +140,15 @@ fn a_path_states_its_own_deaths_on_a_copy_of_the_book() {
     // Once the first has passed, a copy states another last death or none,
     // and the transfer stays.
     live(&mut b, 3, 5);
-    assert_eq!(b.state.who.died, [Some(3), None]);
+    assert_eq!(b.ledger.state.who.died, [Some(3), None]);
     assert!(b.state_deaths(death(6), None).is_err());
     assert!(b.state_deaths(None, last(4)).is_err());
     let mut survived = b.clone();
     survived.state_deaths(None, None).unwrap();
     assert_eq!(survived.end_of_run(24), 24);
-    assert_eq!(survived.state.who.died, [Some(3), None]);
+    assert_eq!(survived.ledger.state.who.died, [Some(3), None]);
     b.state_deaths(None, last(5)).unwrap();
     live(&mut b, 5, 6);
-    assert_eq!(b.state.who.died, [Some(3), Some(5)]);
+    assert_eq!(b.ledger.state.who.died, [Some(3), Some(5)]);
     assert!(b.state_deaths(None, None).is_err());
 }
