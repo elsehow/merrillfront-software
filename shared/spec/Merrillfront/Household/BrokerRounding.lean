@@ -180,7 +180,7 @@ theorem split_spec (amount : U64) (weights : Slice U128) :
       simp only [distributed, Shares.sum_divide, Nat.zero_add, Nat.mul_zero, Nat.zero_div,
         Nat.sub_zero, Nat.mul_div_cancel _ pos, and_self]
 
-private theorem power10_spec (exponent : U32) :
+theorem power10_spec (exponent : U32) :
     books.rounding.power10 exponent ⦃ r => ∀ p, r = some p → p.val = 10 ^ exponent.val ⦄ := by
   unfold books.rounding.power10 books.rounding.power10_loop
   apply loop.spec_decr_nat (measure := fun (_, i) => exponent.val - i.val)

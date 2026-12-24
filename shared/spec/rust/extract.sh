@@ -42,7 +42,9 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::choice::walk --start-from books::choice::units_sold \
     --start-from books::choice::sell_down --start-from books::choice::shift \
     --start-from books::choice::asked --start-from books::choice::split_spare \
-    --start-from books::choice::purchases \
+    --start-from books::choice::purchases --start-from books::choice::order \
+    --start-from books::choice::book --start-from books::choice::set_aside \
+    --start-from books::choice::turns \
     --start-from books::basket::REPLACEMENT_DAYS --start-from books::basket::SCREENING_DAYS \
     --start-from books::postings::sells_before --start-from books::postings::cost_of_a_share \
     --start-from books::postings::worth --start-from books::postings::units_to_raise \

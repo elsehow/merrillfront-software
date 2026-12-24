@@ -329,7 +329,7 @@ pub struct Bought {
     pub spread: u64,
 }
 
-fn narrow(x: u128) -> Option<u64> {
+pub(crate) fn narrow(x: u128) -> Option<u64> {
     if x > 18_446_744_073_709_551_615u128 {
         None
     } else {

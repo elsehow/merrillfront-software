@@ -62,7 +62,7 @@ private theorem minus64 {x y z : U64} (h : x.checked_sub y = some z) :
 /-- The cent figure a conversion reports. -/
 abbrev Cents (x scale out : ℕ) : Prop := Rounding.Scaled x scale 2 false out
 
-private theorem narrow_spec (x : U128) :
+theorem narrow_spec (x : U128) :
     narrow x ⦃ r => ∀ v, r = some v → v.val = x.val ⦄ := by
   unfold narrow
   split

@@ -32,6 +32,8 @@ Canada's are in `../Law/Facts.lean`.
 | [OneBasketBandExample.lean](OneBasketBandExample.lean) | Works an invented household outside its band through the theorems of `OneBasketBand.lean`: it meets the hypotheses of each. |
 | [OneBasketBuys.lean](OneBasketBuys.lean) | States how spare cash is split between the two funds, and what a run then buys: bonds first, each fund the most whole shares its budget covers at the mark and the buying power with every charge; proves that each has one answer, and that the translated Rust functions give it. |
 | [OneBasketBuysExample.lean](OneBasketBuysExample.lean) | Works an invented household's purchases through the theorems of `OneBasketBuys.lean`: its budget settles one and its buying power the other. |
+| [OneBasketCash.lean](OneBasketCash.lean) | States what an order brings and costs in whole cents, and what a review's orders set aside for the purchase of stock; proves that each has one answer, and that the translated Rust functions give it. |
+| [OneBasketCashExample.lean](OneBasketCashExample.lean) | Works an invented order through the theorems of `OneBasketCash.lean`. |
 | [OneBasketExample.lean](OneBasketExample.lean) | Works an invented book through the theorems of `OneBasket.lean`: it meets the hypotheses of each. |
 | [BrokerExecution.lean](BrokerExecution.lean) | Checks pool capacity and proves that a successful Rust posting loop reaches the same book as the specified calls. |
 

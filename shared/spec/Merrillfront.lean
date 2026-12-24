@@ -109,6 +109,8 @@ public import Merrillfront.Household.OneBasketBand
 public import Merrillfront.Household.OneBasketBandExample
 public import Merrillfront.Household.OneBasketBuys
 public import Merrillfront.Household.OneBasketBuysExample
+public import Merrillfront.Household.OneBasketCash
+public import Merrillfront.Household.OneBasketCashExample
 public import Merrillfront.Household.OneBasketExample
 public import Merrillfront.Household.BrokerLossCheck
 public import Merrillfront.Household.BrokerWindow
@@ -122,6 +124,8 @@ public import Merrillfront.Simulator.Funding.Spec
 public import Merrillfront.Simulator.Funding.Sales
 public import Merrillfront.Simulator.Funding.Proportional
 public import Merrillfront.Simulator.Funding.Examples
+public import Merrillfront.Simulator.Funding.CashOrder
+public import Merrillfront.Simulator.Funding.CashOrderExample
 public import Merrillfront.Simulator.Register.Spec
 public import Merrillfront.Simulator.Register.Examples
 public import Merrillfront.Simulator.Death.Spec

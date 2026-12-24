@@ -4,8 +4,9 @@
 
 use books::broker_cash::{Bought, Charges, Quote};
 use books::choice::{
-    asked, distance, purchases, rank, reached_before, sell_down, shift, split_spare, units_sold,
-    walk, whole_shares, Item, Lot, Offer, Rank, Spend, CENT,
+    asked, distance, order, purchases, rank, reached_before, sell_down, set_aside, shift,
+    split_spare, turns, units_sold, walk, whole_shares, Item, Lot, Offer, Rank, Sheltered, Sold,
+    Spend, CENT,
 };
 
 const UNIT: u64 = 10;
@@ -342,4 +343,97 @@ fn bonds_are_bought_first_and_what_a_whole_share_leaves_buys_stock() {
         ..spend
     };
     assert!(purchases(vast, bonds, stock, &charges).is_none());
+}
+
+/// Orders cost a dollar at least and a cent a share, and a thousandth of their
+/// worth.
+fn per_share() -> Charges {
+    Charges {
+        minimum: 100,
+        per_share: 1,
+        fee_scale: 2,
+        spread: 1,
+        spread_scale: 3,
+        unit: UNIT,
+    }
+}
+
+#[test]
+fn an_order_is_booked_in_whole_cents_once() {
+    let booked = |units, worth| order(Sold { units, worth }, &per_share());
+    assert_eq!(booked(10, 5_000 * CENT), Some((5_000, 100, 5)));
+    assert_eq!(booked(2_000, 5_000 * CENT), Some((5_000, 200, 5)));
+    // Half a cent goes to the even one.
+    assert_eq!(booked(10, 4_500 * CENT), Some((4_500, 100, 4)));
+    assert_eq!(booked(10, 5_500 * CENT), Some((5_500, 100, 6)));
+    assert_eq!(booked(10, 2 * CENT + CENT / 2), Some((2, 100, 0)));
+    // An order of nothing costs nothing.
+    assert_eq!(booked(0, 0), Some((0, 0, 0)));
+    // A figure that does not fit gives nothing.
+    let dear = Charges {
+        spread: 10,
+        ..per_share()
+    };
+    let vast = Sold {
+        units: 10,
+        worth: u128::MAX,
+    };
+    assert_eq!(order(vast, &dear), None);
+}
+
+#[test]
+fn what_the_review_brings_beyond_the_bonds_is_set_aside_for_stock() {
+    let sold = |cents: u128| Sold {
+        units: 10,
+        worth: cents * CENT,
+    };
+    let orders = [sold(5_000), sold(2_000)];
+    assert_eq!(set_aside(&orders, 0, &per_share()), Some(6_793));
+    assert_eq!(set_aside(&orders, 1_200 * CENT, &per_share()), Some(5_593));
+    assert_eq!(set_aside(&orders, 6_900 * CENT, &per_share()), Some(0));
+    assert_eq!(set_aside(&[], 0, &per_share()), Some(0));
+}
+
+#[test]
+fn the_sheltered_accounts_give_in_order_the_least_that_nets_what_is_missing() {
+    let first = Sheltered {
+        cash: 100,
+        bond: 100,
+        stock: 0,
+        withheld: 0,
+    };
+    let second = Sheltered {
+        cash: 50,
+        bond: 400,
+        stock: 500,
+        withheld: 250_000_000_000,
+    };
+    let gives = |accounts: &[Sheltered], need| {
+        let (given, short) = turns(accounts, need).unwrap();
+        let given: Vec<_> = given
+            .iter()
+            .map(|turn| (turn.cash, turn.bond, turn.stock, turn.net))
+            .collect();
+        (given, short)
+    };
+    let both = [first, second];
+    assert_eq!(
+        gives(&both, 500),
+        (vec![(100, 100, 0, 200), (50, 350, 0, 300)], 0)
+    );
+    assert_eq!(
+        gives(&both, 150),
+        (vec![(100, 50, 0, 150), (0, 0, 0, 0)], 0)
+    );
+    // All 950 of the second net 712: a withheld half cent goes to the even one.
+    assert_eq!(
+        gives(&both, 2_000),
+        (vec![(100, 100, 0, 200), (50, 400, 500, 712)], 1_088)
+    );
+    // Nothing arrives from an account withheld whole.
+    let whole = Sheltered {
+        withheld: 1_000_000_000_000,
+        ..second
+    };
+    assert!(turns(&[whole], 1).is_none());
 }

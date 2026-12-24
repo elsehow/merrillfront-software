@@ -130,7 +130,9 @@
 //! JSON would state, decided by the same `propose`. `idle` says, from the
 //! section, the cash, the cash needed and `review` alone, when such a run can
 //! trade nothing, so the caller can leave the request unbuilt.
-use crate::cash_rows::{self, Opening, Schedule, Sold, dollars, limit_cents, money, sale_rows};
+use crate::cash_rows::{
+    self, Opening, Schedule, Securities, Sold, dollars, limit_cents, money, sale_rows,
+};
 use crate::gate::{self, Index, Losses, Purchases};
 use crate::policy::{PAR, RebalancingRule, TAXABLE};
 use books::basket::{Bought, HeldLot, MILLION, outside};
@@ -1581,24 +1583,6 @@ fn after_exchange(request: &Request, plan: &ShelteredPlan, at: usize) -> Result<
     Ok(held)
 }
 
-/// What a gross withdrawal withheld at `rate` leaves: the most cents whose
-/// smallest gross, by the proved `postings::gross_for`, is no more than it.
-/// The net of a gross is at most the gross, and grows by at most a cent with
-/// each cent of gross, so it is that most and `gross_for` of it is the gross
-/// when the gross is a `gross_for`.
-fn net_of(gross: u64, rate: u64) -> u64 {
-    let (mut low, mut high) = (0, gross);
-    while low < high {
-        let middle = low + (high - low).div_ceil(2);
-        if postings::gross_for(middle, rate).is_some_and(|least| least <= gross) {
-            low = middle;
-        } else {
-            high = middle - 1;
-        }
-    }
-    low
-}
-
 /// A sheltered account's turn in the cash order, in cents: its place in
 /// `request.sheltered`; what it gives from its cash, from selling its bond
 /// fund and from selling its stock fund; and the gross withdrawal and its net.
@@ -1610,44 +1594,35 @@ struct Turn {
 }
 
 /// The turns of the sheltered accounts at `places`, in order, on what the
-/// sheltered step left in each. Each withdraws the smallest gross whose net
-/// covers what is `still` needed, or all it holds when that is less: first its
-/// cash, then its bond fund sold, then its stock fund sold, in cents as the
-/// sheltered step trades. `still` is left at what they could not give.
+/// sheltered step left in each: the proved `choice::turns`, but for the turns
+/// that give nothing. `still` is left at what they could not give.
 fn turns(
     request: &Request,
     plan: &ShelteredPlan,
     places: &[usize],
     still: &mut u64,
 ) -> Result<Vec<Turn>, String> {
-    let mut found = vec![];
-    for at in places {
-        if *still == 0 {
-            break;
-        }
-        let held = after_exchange(request, plan, *at)?;
-        let rate = withholding(&request.sheltered[*at])?;
-        let wanted = postings::gross_for(*still, rate).ok_or(RANGE)?;
-        let all = held
-            .iter()
-            .try_fold(0u64, |sum, part| sum.checked_add(*part))
-            .ok_or(RANGE)?;
-        let gross = wanted.min(all);
-        if gross == 0 {
-            continue;
-        }
-        let cash = held[0].min(gross);
-        let bond = held[1].min(gross - cash);
-        let net = net_of(gross, rate);
-        *still = still.saturating_sub(net);
-        found.push(Turn {
-            at: *at,
-            from: [cash, bond, gross - cash - bond],
-            gross,
-            net,
-        });
-    }
-    Ok(found)
+    let account = |at: &usize| -> Result<choice::Sheltered, String> {
+        let [cash, bond, stock] = after_exchange(request, plan, *at)?;
+        let withheld = withholding(&request.sheltered[*at])?;
+        Ok(choice::Sheltered {
+            cash,
+            stock,
+            bond,
+            withheld,
+        })
+    };
+    let accounts: Vec<_> = places.iter().map(account).collect::<Result<_, _>>()?;
+    let (gives, short) = choice::turns(&accounts, *still).ok_or(RANGE)?;
+    *still = short;
+    let turn = |(at, turn): (&usize, choice::Turn)| Turn {
+        at: *at,
+        from: [turn.cash, turn.bond, turn.stock],
+        gross: turn.cash + turn.bond + turn.stock,
+        net: turn.net,
+    };
+    let found = places.iter().zip(gives).map(turn);
+    Ok(found.filter(|turn| turn.gross > 0).collect())
 }
 
 /// The cash to keep: the section's reserve and what the household needs on
@@ -2498,6 +2473,11 @@ fn choose(
     // they run out the purchase of stock gives way, and stock lots closest to
     // their cost are sold only for the cash to keep itself. A symbol left out
     // as an excess sale below the minimum is offered again.
+    let mut securities = Securities::new();
+    for lot in &request.lots {
+        let next = securities.len();
+        securities.entry(lot.symbol.as_str()).or_insert(next);
+    }
     let reviewed = run.sales.len();
     let mut cash_bond_sales = vec![];
     let mut for_stock = 0;
@@ -2507,21 +2487,12 @@ fn choose(
                 run.sleeve.offer(at, true);
             }
         }
-        let set_aside = if !buy_stock_fund {
-            0
-        } else {
-            let (_, book) = booked(bond_sales.iter().chain(&run.sales).cloned().collect())?;
-            let (mut gross, mut out) = (
-                0u128,
-                u128::from(cents(book.spread)?) + u128::from(cents(stock_sold.min(need))?),
-            );
-            for row in &book.rows {
-                gross += u128::from(row.gross);
-                out += u128::from(row.commission);
-            }
-            gross.saturating_sub(out)
-        };
-        for_stock = u64::try_from(set_aside).map_err(|_| RANGE)?;
+        if buy_stock_fund {
+            let orders = cash_rows::orders(bond_sales.iter().chain(&run.sales), &securities)?;
+            let for_bonds = money(stock_sold.min(need))?;
+            for_stock = choice::set_aside(&orders, for_bonds, &charges).ok_or(RANGE)?;
+        }
+        let set_aside = u128::from(for_stock);
         loop {
             let (review_sales, cash_sales) = run.sales.split_at(reviewed);
             let (_, book) = booked(

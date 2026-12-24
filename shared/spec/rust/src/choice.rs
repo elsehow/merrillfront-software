@@ -8,8 +8,9 @@
 //! meets a figure too large, or an order that is not the walk's, gives nothing.
 
 use crate::basket::{outside, MILLION};
-use crate::broker_cash::{cost, size, Bought, Charges, Quote};
-use crate::rounding::units;
+use crate::broker_cash::{cost, narrow, size, Bought, Charges, Quote};
+use crate::postings::{gross_for, net_of};
+use crate::rounding::{nearest, power10, units};
 
 /// What the household has set, for a household whose stock is one pooled
 /// sleeve: the settings of the company steps are not here.
@@ -630,4 +631,193 @@ pub fn purchases(
         return None;
     };
     Some(Bills { bonds, stock, left })
+}
+
+/// What an order sells of one security: the share units, and their worth.
+#[derive(Clone, Copy)]
+pub struct Sold {
+    pub units: u64,
+    pub worth: u128,
+}
+
+/// What an order brings, the commission on it and its spread allowance, each to
+/// the nearest cent once, ties to even. An order of no units is charged nothing.
+pub fn order(sold: Sold, charges: &Charges) -> Option<(u64, u64, u64)> {
+    let Some(gross) = nearest(sold.worth, CENT) else {
+        return None;
+    };
+    let Some(gross) = narrow(gross) else {
+        return None;
+    };
+    if sold.units == 0 {
+        return Some((gross, 0, 0));
+    }
+    let Some(least) = charges.minimum.checked_mul(charges.unit as u128) else {
+        return None;
+    };
+    let Some(each) = charges.per_share.checked_mul(sold.units as u128) else {
+        return None;
+    };
+    let fee = if each > least { each } else { least };
+    let Some(fee) = fee.checked_mul(100) else {
+        return None;
+    };
+    let Some(commission) = over(fee, charges.fee_scale, charges.unit as u128) else {
+        return None;
+    };
+    let Some(weighted) = charges.spread.checked_mul(sold.worth) else {
+        return None;
+    };
+    let Some(spread) = over(weighted, charges.spread_scale, CENT) else {
+        return None;
+    };
+    Some((gross, commission, spread))
+}
+
+/// `figure` over `per` and ten to the `scale`, to the nearest.
+fn over(figure: u128, scale: u32, per: u128) -> Option<u64> {
+    let Some(power) = power10(scale) else {
+        return None;
+    };
+    let Some(whole) = power.checked_mul(per) else {
+        return None;
+    };
+    let Some(found) = nearest(figure, whole) else {
+        return None;
+    };
+    narrow(found)
+}
+
+/// The order of `security` when `sold` units of each of `offers` join `before`.
+fn joined(offers: &[Offer], sold: &[u64], security: usize, before: Sold) -> Option<Sold> {
+    let mut all = before;
+    let mut j = 0;
+    while j < offers.len() {
+        if offers[j].security == security {
+            let Some(units) = all.units.checked_add(sold[j]) else {
+                return None;
+            };
+            let Some(more) = offers[j].price.checked_mul(sold[j] as u128) else {
+                return None;
+            };
+            let Some(worth) = all.worth.checked_add(more) else {
+                return None;
+            };
+            all = Sold { units, worth };
+        }
+        j += 1;
+    }
+    Some(all)
+}
+
+/// What the orders of a run bring in cents, and what they cost, when `sold`
+/// units of each of `offers` join the orders in `before`, one a security.
+pub fn book(
+    offers: &[Offer],
+    sold: &[u64],
+    before: &[Sold],
+    charges: &Charges,
+) -> Option<(u64, u64)> {
+    let mut brought = 0u64;
+    let mut charged = 0u64;
+    let mut security = 0;
+    while security < before.len() {
+        let Some(all) = joined(offers, sold, security, before[security]) else {
+            return None;
+        };
+        let Some((gross, commission, spread)) = order(all, charges) else {
+            return None;
+        };
+        let Some(sum) = brought.checked_add(gross) else {
+            return None;
+        };
+        brought = sum;
+        let Some(charge) = commission.checked_add(spread) else {
+            return None;
+        };
+        let Some(sum) = charged.checked_add(charge) else {
+            return None;
+        };
+        charged = sum;
+        security += 1;
+    }
+    Some((brought, charged))
+}
+
+/// What the orders of a review leave, in cents, for the purchase of stock: what
+/// they bring after their charges, less the worth of the stock sold for bonds.
+pub fn set_aside(orders: &[Sold], for_bonds: u128, charges: &Charges) -> Option<u64> {
+    let Some((brought, charged)) = book(&[], &[], orders, charges) else {
+        return None;
+    };
+    let Some(moved) = nearest(for_bonds, CENT) else {
+        return None;
+    };
+    let Some(moved) = narrow(moved) else {
+        return None;
+    };
+    Some(brought.saturating_sub(charged).saturating_sub(moved))
+}
+
+/// A sheltered account's turn in the cash order, in cents: what it gives of its
+/// cash, of its bond fund and of its stock fund, and what arrives of it.
+#[derive(Clone, Copy)]
+pub struct Turn {
+    pub cash: u64,
+    pub bond: u64,
+    pub stock: u64,
+    pub net: u64,
+}
+
+/// The turn of `account` when `still` cents are missing: the smallest gross
+/// whose net covers them, or all it holds when that is less; its cash first,
+/// then its bond fund, then its stock fund.
+fn turn(account: Sheltered, still: u64) -> Option<Turn> {
+    let Some(some) = account.cash.checked_add(account.bond) else {
+        return None;
+    };
+    let Some(all) = some.checked_add(account.stock) else {
+        return None;
+    };
+    let Some(wanted) = gross_for(still, account.withheld) else {
+        return None;
+    };
+    let gross = if wanted < all { wanted } else { all };
+    let Some(net) = net_of(gross, account.withheld) else {
+        return None;
+    };
+    let cash = if account.cash < gross {
+        account.cash
+    } else {
+        gross
+    };
+    let rest = gross - cash;
+    let bond = if account.bond < rest {
+        account.bond
+    } else {
+        rest
+    };
+    Some(Turn {
+        cash,
+        bond,
+        stock: rest - bond,
+        net,
+    })
+}
+
+/// The turns of `accounts`, in the cash order, when `need` cents are missing,
+/// and what is still missing after them.
+pub fn turns(accounts: &[Sheltered], need: u64) -> Option<(Vec<Turn>, u64)> {
+    let mut taken: Vec<Turn> = Vec::new();
+    let mut still = need;
+    let mut i = 0;
+    while i < accounts.len() {
+        let Some(gives) = turn(accounts[i], still) else {
+            return None;
+        };
+        taken.push(gives);
+        still = still.saturating_sub(gives.net);
+        i += 1;
+    }
+    Some((taken, still))
 }

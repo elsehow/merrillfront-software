@@ -14,6 +14,7 @@ summaries are outside the spec.
 | `Life/Spec.lean` | A life event on the household: a death on the books, then everyone's facts as the event leaves them. |
 | `Funding/Spec.lean`, `Funding/Examples.lean` | Paying a need out of a list of accounts, in order, on the books. |
 | `Funding/Proportional.lean` | Paying a need in proportion to the listed cash balances, with exact residual cents and a proved withdrawal history. |
+| `Funding/CashOrder.lean`, `Funding/CashOrderExample.lean` | What the household's rule takes from the sheltered accounts toward the cash to keep: in order, the smallest gross whose net covers what is missing, from cash, then bonds, then stock; the translated Rust gives it. |
 | `Funding/Sales.lean` | Selling priced lots from eligible accounts until their cash can pay the need, booking the dated realizations and funding from the resulting cash. |
 | `Run/Spec.lean`, `Run/Examples.lean` | A run: a policy choosing each month's actions from what is known, and the step under the law of the month's tax year; paired runs of several policies. |
 | `Run/Monthly.lean`, `Run/MonthlyProof.lean` | The translated production monthly driver and scheduled callbacks, with the shared proof of phase order, state threading, refusal and early stopping. |

@@ -82,7 +82,7 @@ fn allocate(amount: u64, weights: &[u128], total: u128) -> Option<Vec<u64>> {
     Some(parts)
 }
 
-fn power10(exponent: u32) -> Option<u128> {
+pub(crate) fn power10(exponent: u32) -> Option<u128> {
     let mut power = 1u128;
     let mut i = 0;
     while i < exponent {

@@ -185,7 +185,7 @@ pub fn convert(cents: u64, rate: u64) -> Option<u64> {
 }
 
 /// What a gross withdrawal leaves after the withholding at `rate`.
-fn net_of(gross: u64, rate: u64) -> Option<u64> {
+pub(crate) fn net_of(gross: u64, rate: u64) -> Option<u64> {
     match part(gross, rate) {
         Some(withheld) => gross.checked_sub(withheld),
         None => None,

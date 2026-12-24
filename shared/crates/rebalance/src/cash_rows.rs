@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use books::broker_cash as cash;
-use portfolio::units::{cents, common_weights, from_cents, round_cents, shares, to_cents};
+use books::choice;
+use portfolio::units::{cents, common_weights, from_cents, shares, to_cents};
 use rust_decimal::Decimal;
 
 /// Book share units in one share: source brokers report nine decimal places.
@@ -18,34 +19,42 @@ pub(crate) struct Schedule {
     pub spread_rate: Decimal,
 }
 
+/// The most decimals the proved arithmetic reads of a fee, of the spread rate
+/// and of a price. A figure stated more finely, as one divided by a price level
+/// or converted at an exchange rate is, is rounded to the nearest of them.
+const FEE_DIGITS: u32 = 18;
+const RATE_DIGITS: u32 = 10;
+pub(crate) const PRICE_DIGITS: u32 = 14;
+
 fn magnitude(v: Decimal) -> Result<(u128, u32), &'static str> {
     let units = u128::try_from(v.mantissa()).map_err(|_| "A price, fee or rate is negative")?;
     Ok((units, v.scale()))
 }
 
+/// `v` in the nearest units of ten to minus `places`, ties to even.
+fn units(v: Decimal, places: u32) -> Result<u128, &'static str> {
+    let (units, scale) = magnitude(v)?;
+    books::rounding::units(units, scale, places, false).ok_or("An amount exceeds the book")
+}
+
 /// `v` dollars in the unit of money of the proved rule, `books::choice::MONEY`
 /// decimals of a dollar, to the nearest.
 pub(crate) fn money(v: Decimal) -> Result<u128, &'static str> {
-    let (units, scale) = magnitude(v)?;
-    books::rounding::units(units, scale, books::choice::MONEY, false)
-        .ok_or("An amount exceeds the book")
+    units(v, choice::MONEY)
 }
 
 impl Schedule {
     /// The charges for the proved purchase arithmetic: both fees at one scale.
     pub(crate) fn charges(&self) -> Result<cash::Charges, &'static str> {
-        let (minimum, min_scale) = magnitude(self.min_commission)?;
-        let (per_share, share_scale) = magnitude(self.commission_per_share)?;
-        let (spread, spread_scale) = magnitude(self.spread_rate)?;
-        let fee_scale = min_scale.max(share_scale);
-        let widen = |units, scale| {
-            books::rounding::units(units, scale, fee_scale, true).ok_or("A fee exceeds the book")
-        };
+        let fee_scale = self.min_commission.scale();
+        let fee_scale = fee_scale.max(self.commission_per_share.scale());
+        let fee_scale = fee_scale.min(FEE_DIGITS);
+        let spread_scale = self.spread_rate.scale().min(RATE_DIGITS);
         Ok(cash::Charges {
-            minimum: widen(minimum, min_scale)?,
-            per_share: widen(per_share, share_scale)?,
+            minimum: units(self.min_commission, fee_scale)?,
+            per_share: units(self.commission_per_share, fee_scale)?,
             fee_scale,
-            spread,
+            spread: units(self.spread_rate, spread_scale)?,
             spread_scale,
             unit: SHARE_UNIT,
         })
@@ -99,6 +108,41 @@ pub(crate) struct SaleBook {
     pub cost: Decimal,
 }
 
+/// What `quantity` shares are worth at `price`, in the unit of money of the
+/// proved rule.
+fn worth(quantity: Decimal, price: Decimal) -> Result<u128, &'static str> {
+    units(price, PRICE_DIGITS)?
+        .checked_mul(shares(quantity)?.into())
+        .ok_or("USD/CAD value exceeds the cent book")
+}
+
+/// `order` with `quantity` shares more, worth `worth`.
+fn join(order: choice::Sold, quantity: Decimal, worth: u128) -> Result<choice::Sold, &'static str> {
+    Ok(choice::Sold {
+        units: order.units.checked_add(shares(quantity)?).ok_or(ORDER)?,
+        worth: order.worth.checked_add(worth).ok_or(ORDER)?,
+    })
+}
+
+/// The number of each symbol for the proved rule.
+pub(crate) type Securities<'a> = BTreeMap<&'a str, usize>;
+
+/// What `sales` sell of each of `securities`, by its number: the share units
+/// and their worth.
+pub(crate) fn orders<'s>(
+    sales: impl Iterator<Item = &'s crate::rule::Sale>,
+    securities: &Securities,
+) -> Result<Vec<choice::Sold>, &'static str> {
+    let mut orders = vec![choice::Sold { units: 0, worth: 0 }; securities.len()];
+    for sale in sales {
+        let order = &mut orders[securities[sale.symbol.as_str()]];
+        *order = join(*order, sale.shares, money(sale.value_usd)?)?;
+    }
+    Ok(orders)
+}
+
+const ORDER: &str = "An order exceeds the book";
+
 /// Each lot's gross: a symbol's lots are one order, valued once. In the
 /// order of their slots, each lot is paid what the order's shares through it
 /// are worth at their marks, rounded to the nearest cent, less what those
@@ -113,22 +157,10 @@ fn grosses(sold: &[Sold]) -> Result<Vec<u64>, &'static str> {
     let mut gross = vec![0; sold.len()];
     for mut indices in groups.into_values() {
         indices.sort_by_key(|&i| sold[i].slot);
-        // Each lot's worth as a numerator over 10^(scale + 7) cents: its book
-        // share units (over 10^9) times its mark (dollars at `scale`).
-        let scale = indices.iter().map(|&i| sold[i].price.scale()).max();
-        let scale = scale.unwrap_or(0);
-        let den = 10u128
-            .checked_pow(scale + 7)
-            .ok_or("A price is finer than the cent book")?;
         let mut before = 0u128;
         for i in indices {
-            let (mantissa, at) = magnitude(sold[i].price)?;
-            let mark = books::rounding::units(mantissa, at, scale, true)
-                .ok_or("A price exceeds the cent book")?;
-            let take = u128::from(shares(sold[i].quantity)?)
-                .checked_mul(mark)
-                .ok_or("USD/CAD value exceeds the cent book")?;
-            let cents = books::rounding::part_cents(before, take, den)
+            let take = worth(sold[i].quantity, sold[i].price)?;
+            let cents = books::rounding::part_cents(before, take, choice::CENT)
                 .and_then(|c| u64::try_from(c).ok())
                 .ok_or("USD/CAD value exceeds the cent book")?;
             gross[i] = cents;
@@ -145,6 +177,7 @@ fn grosses(sold: &[Sold]) -> Result<Vec<u64>, &'static str> {
 /// running total of their gross, rounded down once.
 pub(crate) fn sale_rows(sold: &[Sold], fees: &Schedule) -> Result<SaleBook, &'static str> {
     let gross = grosses(sold)?;
+    let charges = fees.charges()?;
     let mut groups = BTreeMap::<&str, Vec<usize>>::new();
     let mut by_position = Vec::with_capacity(sold.len());
     let mut marks = Vec::with_capacity(sold.len());
@@ -169,9 +202,17 @@ pub(crate) fn sale_rows(sold: &[Sold], fees: &Schedule) -> Result<SaleBook, &'st
         let quantity: Decimal = indices.iter().map(|&i| sold[i].quantity).sum();
         let commission =
             crate::costs::commission(fees.min_commission, fees.commission_per_share, quantity);
-        let spread = crate::costs::spread(fees.spread_rate, marked.iter().sum());
-        spread_allowance += round_cents(spread);
-        cost += commission + spread;
+        cost += commission + crate::costs::spread(fees.spread_rate, marked.iter().sum());
+        let mut order = choice::Sold { units: 0, worth: 0 };
+        for &i in indices.iter() {
+            order = join(
+                order,
+                sold[i].quantity,
+                worth(sold[i].quantity, sold[i].price)?,
+            )?;
+        }
+        let (_, commission, spread) = choice::order(order, &charges).ok_or(ORDER)?;
+        spread_allowance += from_cents(spread);
         let offers: Vec<_> = indices.iter().map(|&i| by_position[i].0).collect();
         // The commission is spread by the running total of what the lots are
         // paid, rounded down once, as the ledger spreads an order's charge
@@ -182,7 +223,7 @@ pub(crate) fn sale_rows(sold: &[Sold], fees: &Schedule) -> Result<SaleBook, &'st
         } else {
             common_weights(&marked).ok_or("Sale weights exceed the book's capacity")?
         };
-        let rows = cash::price_group(&offers, &weights, cents(commission)?)
+        let rows = cash::price_group(&offers, &weights, commission)
             .ok_or("Sale fee cannot be attributed to source lots")?;
         for (&idx, row) in indices.iter().zip(rows) {
             by_position[idx].1 = Some(row);
@@ -197,20 +238,20 @@ pub(crate) fn sale_rows(sold: &[Sold], fees: &Schedule) -> Result<SaleBook, &'st
     })
 }
 
-/// The charge in cents on one order selling `shares` shares worth `value`
+/// The charge in cents on one order selling `quantity` shares worth `value`
 /// at the marks: the broker's commission and the spread allowance, each to
-/// the cent as `sale_rows` counts them.
+/// the cent as `sale_rows` counts them (`choice::order`).
 pub(crate) fn order_charge(
     fees: &Schedule,
-    shares: Decimal,
+    quantity: Decimal,
     value: Decimal,
 ) -> Result<u64, &'static str> {
-    let commission =
-        crate::costs::commission(fees.min_commission, fees.commission_per_share, shares);
-    let spread = crate::costs::spread(fees.spread_rate, value);
-    cents(commission)?
-        .checked_add(cents(spread)?)
-        .ok_or("USD/CAD value exceeds the cent book")
+    let order = choice::Sold {
+        units: shares(quantity)?,
+        worth: money(value)?,
+    };
+    let (_, commission, spread) = choice::order(order, &fees.charges()?).ok_or(ORDER)?;
+    commission.checked_add(spread).ok_or(ORDER)
 }
 
 /// The opening cash in whole cents and the two thresholds, each rounded up

@@ -3890,52 +3890,7 @@ fn the_cash_order_and_the_withholding_rates_are_stated_and_checked() {
 }
 
 #[test]
-fn the_net_of_a_gross_is_what_the_proved_withdrawal_leaves_and_gross_for_meets_it() {
-    use books::ledger::{Annual, Cash, withdraw};
-    let mut rng = Rng(83);
-    for case in 0..20_000 {
-        let gross = rng.between(0, 5_000_000);
-        let rate = match case % 4 {
-            0 => 0,
-            1 => rng.between(0, MOST_WITHHELD),
-            2 => rng.between(1, 999) * 1_000_000_000,
-            _ => MOST_WITHHELD,
-        };
-        let mut books = Cash {
-            accounts: vec![
-                postings::Account {
-                    cash: 0,
-                    units: [0, 0],
-                },
-                postings::Account {
-                    cash: gross,
-                    units: [0, 0],
-                },
-            ],
-            bill: 0,
-            overdue: 0,
-        };
-        let withheld = withdraw(
-            &mut books,
-            &mut Annual::default(),
-            0,
-            1,
-            gross,
-            &vec![false, true],
-            rate,
-            &vec![None, Some(0)],
-            books::paying::US,
-        )
-        .unwrap()
-        .unwrap();
-        let net = net_of(gross, rate);
-        assert_eq!(net + withheld, gross, "case {case}: {gross} {rate}");
-        assert_eq!(books.accounts[0].cash, net, "case {case}");
-        // The smallest gross whose net covers a need nets the need itself.
-        let need = rng.between(0, 3_000_000);
-        let least = postings::gross_for(need, rate).unwrap();
-        assert_eq!(net_of(least, rate), need, "case {case}: {need} {rate}");
-    }
+fn a_withholding_rate_is_read_in_the_proved_postings_unit() {
     assert_eq!(10u128.pow(RATE_PLACES), postings::RATE);
 }
 
