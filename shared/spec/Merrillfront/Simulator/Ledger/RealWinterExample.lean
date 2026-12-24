@@ -447,9 +447,20 @@ def wGhost : Journal.Ghost Country Person ℕ Wrapper 2 :=
 noncomputable def wStart : MState spec Unit :=
   { TieExamples.state 1_000_00#u64 0#u64 1_000_000_000_000#u64 0#u64 with g := wGhost }
 
+/-- **The request of the opening** in October: the examples' accounts, with the figures of the year so far
+and the tax position of 2027. -/
+def wRequest : books.ledger.Opening :=
+  { TieExamples.openingOf 1_000_00#u64 0#u64 1_000_000_000_000#u64 10#u32 with
+    tallies := wGhost.tallies, pay := wGhost.pay, annual := wGhost.annual, position := wPos }
+
+/-- **The ledger opens the request** to that state. -/
+theorem w_opened : TieOpen.Opened wRequest wStart :=
+  TieExamples.figures_open _ _ (alloc.vec.Vec.new _) 10#u32 _ _ _ wPos wOwing w_opens _
+    (TieExamples.none_received 0#u64 _)
+
 /-- **The opening of the tax** in October. -/
-theorem w_tax : TieDues.OpeningIn readings.country (mo 0) (H 0) wPos wOwing where
-  built := ⟨10#u32, by decide, w_opens⟩
+theorem w_tax : TieDues.OpeningIn readings.country (mo 0) (H 0) 10#u32 wPos where
+  month := by decide
   assessed_before k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
   base_before k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
   this_unassessed k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
@@ -482,16 +493,12 @@ theorem books_eq : (H 0).books = (TieExamples.house (1_000_00#u64 : U64).val (0#
   rw [show cash 0 = (1_000_00#u64 : U64).val by decide +kernel]
   rfl
 
-theorem opening_lots : TieOpen.LotsOpeningIn TieExamples.reading TieExamples.pool (TieExamples.lotsAt 0#u64)
-    TieExamples.units [] TieExamples.title [TieExamples.rrspLot] wStart (H 0) := by
-  have l := TieExamples.opening_lots 1_000_00#u64 0#u64 1_000_000_000_000#u64 0#u64
+theorem opening_lots : TieOpen.LotsOpeningIn TieExamples.reading TieExamples.pool wRequest [] TieExamples.title
+    [TieExamples.rrspLot] (H 0) := by
+  have l := TieExamples.opening_lots 1_000_00#u64 0#u64 1_000_000_000_000#u64 10#u32
   constructor
-  · exact l.shell
+  · exact l.stated
   · exact l.purchase
-  · exact l.holdings
-  · exact l.pools
-  · exact l.days
-  · exact l.received
   · exact l.titled
   · rw [books_eq]; exact l.opened
   · rw [books_eq]; exact l.us_lot
@@ -507,14 +514,13 @@ theorem opening_ties {U : Lots.Inheriting → ℕ → ℕ} (I : books.postings.L
       (fun m => assessOf (Election := Unit) (Rates := Rates) (win.at (fun _ => fx) m) (law.at (win.at (fun _ => fx) m)) country)
       (fun m => realReads (win.at (fun _ => fx) m) (law.at (win.at (fun _ => fx) m))) n (mo 0) wStart (H 0) := by
   refine real_tied I win law country (by decide) (law_ok _ (fun _ => rfl) fun _ => rfl) (fun _ => fx)
-    TieExamples.pool conv rfl StepExamples.plans identical hj wStart (H 0) (TieExamples.lotsAt 0#u64)
-    TieExamples.units [] TieExamples.title [TieExamples.rrspLot] (mo 0) ?_
-    opening_lots wPos w_tax ?_ ?_ (fun h => absurd h (by decide)) ?_ rfl (by decide +kernel) ?_ n
-  · have c := TieExamples.opening_cash 1_000_00#u64 0#u64 1_000_000_000_000#u64 0#u64 (mo 0).taxYear
+    TieExamples.pool conv rfl StepExamples.plans identical hj wStart (H 0) wRequest [] TieExamples.title
+    [TieExamples.rrspLot] (mo 0) w_opened ?_ opening_lots w_tax ?_ ?_ (fun h => absurd h (by decide)) ?_ rfl (by decide +kernel) ?_ n
+  · have c := TieExamples.opening_cash 1_000_00#u64 0#u64 1_000_000_000_000#u64 10#u32 (mo 0).taxYear
       (person := TieExamples.person) (R := readings)
-    exact ⟨rfl, rfl, ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩, ⟨by decide +kernel⟩,
-      c.accounts, fun a => by rw [books_eq]; exact c.cash a, fun a ne k => (c.units a ne k).trans
-        (by unfold blockShares; rw [books_eq]; rfl), rfl, fun _ => rfl, fun _ => rfl⟩
+    exact ⟨by rw [books_eq]; exact c.cash, fun a ne k => (c.units a ne k).trans
+        (by unfold blockShares; rw [books_eq]; rfl), ⟨by decide +kernel, by decide +kernel, by decide +kernel,
+      by decide +kernel⟩, ⟨by decide +kernel⟩, rfl, fun _ => rfl, fun _ => rfl⟩
   · refine ⟨by decide +kernel, fun k t hk ht => ?_⟩
     obtain rfl | rfl : k = 0 ∨ k = 1 := by omega
     all_goals obtain rfl | rfl : t = 0 ∨ t = 1 := by omega

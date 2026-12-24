@@ -13,7 +13,7 @@ quoted at a tenth of a cent a unit, so the lot is worth $100, and a cent of the 
 a cent of either country's currency. On May 20 Ben dies and then Ada, their children the heirs.
 
 At Ben's death the US steps up his half (the lots' step for the purchase holding is half the rate, as the
-shell writes it before the pass: the opening's lots carry it, `lotsB`) and Canada rolls it over to Ada; at
+ledger writes it before the pass, as `gainLotsB` carries it) and Canada rolls it over to Ada; at
 Ada's, Canada deems the whole lot sold. Both deaths are told on the real lots, the passings computed on
 every set of books the sleeves stand for (`records_congr`, `fits_congr`): Ben's passing realizes nothing
 and leaves Ada the lot at $90 in the US and $80 in Canada (`ben_pass`), Ada's realizes $20.00 in Canada
@@ -186,28 +186,8 @@ def adaSteps : Array (Option books.lots.Step) 3#usize :=
 /-- The lots' rate: one, at the ledger's scale. -/
 def parity : U64 := 1_000_000_000_000#u64
 
-/-- The real lots at the opening, with Ben's step and the rate at one. -/
-noncomputable def lotsB (day : U64) : Inheriting := { lotsAt day with steps := benSteps, fx := parity }
-
 /-- The real lots after the opening lot is received, with Ben's step and the rate at one. -/
 noncomputable def gainLotsB (day : U64) : Inheriting := { gainLots day with steps := benSteps, fx := parity }
-
-theorem gainB_eq (day : U64) : (lotsB day).openLots [gainLot] = Result.ok (core.result.Result.Ok (), gainLotsB day) := by
-  have h := gainLots_eq day
-  unfold Inheriting.openLots Inheriting.receiveLot at h ⊢
-  have e : (lotsB day).sleeves = (lotsAt day).sleeves := rfl
-  rw [e]
-  obtain ⟨⟨r, L1⟩, h1, h⟩ := bind_returned h
-  obtain ⟨⟨r', i, sh⟩, hr, h1⟩ := bind_returned h1
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective h1)
-  rw [hr]
-  simp only [bind_ok] at h ⊢
-  cases r' with
-  | Ok u =>
-    have h' := (Prod.mk.inj (Result.ok_injective h)).2
-    rw [gainLotsB, ← h']
-    simp [Inheriting.openLots, Inheriting.withSleeve, lotsB]
-  | Err w => simp at h
 
 theorem gainB_reads (cash roth : ℕ) (day : U64) :
     spec.LInv (gainLotsB day) ∧ spec.Rep (gainLotsB day) (gainBooks cash roth) :=
@@ -226,64 +206,10 @@ noncomputable def stateB (cash roth level day : U64) : MState spec Unit where
   rep := (spec.rep_cash _ _ _).mpr (gainB_reads cash.val roth.val day).2
   shell := ()
 
-theorem cashB (cash roth level day : U64) (year : TaxYear) {person : Fin 2 → Person}
-    {R : Readings Country Person (Fin 2) Item} :
-    TieOpen.OpeningIn spec year (stateB cash roth level day) (houseD cash.val roth.val) person R where
-  no_bill := rfl
-  no_overdue := rfl
-  figures := (TieOpen.nothing_to_date year (stateB cash roth level day).g.pay (stateB cash roth level day).g.annual
-    (stateB cash roth level day).g.tallies _ person R rfl rfl rfl rfl rfl (by simp [houseD, house])
-    (by simp [houseD, house])).1
-  payouts := (TieOpen.nothing_to_date year (stateB cash roth level day).g.pay (stateB cash roth level day).g.annual
-    (stateB cash roth level day).g.tallies _ person R rfl rfl rfl rfl rfl (by simp [houseD, house])
-    (by simp [houseD, house])).2
-  accounts := by simp [stateB, ghostG]
-  cash a := by
-    show (gainBooks cash.val roth.val).holdings.cash a = _
-    rw [(gain_fields _ _).2.2.1]
-    fin_cases a <;> simp [stateB, ghostG, cashOfs, cashOf, account]
-  units a ne k := by
-    have a1 : a = 1 := by fin_cases a; exact absurd rfl ne; rfl
-    subst a1
-    show _ = (((((gainBooks cash.val roth.val).holdings.lots 1).filterMap id).filter
-      (·.security = spec.held 1 k)).map (·.shares)).sum
-    rw [(gain_fields _ _).2.2.2.2.1]
-    fin_cases k <;> simp [stateB, ghostG, ledgerUnits, account, Array.repeat]
-  nothing_owed := rfl
-  no_acquisitions _ := rfl
-  no_losses _ := rfl
-
-theorem lotsB_open (cash roth level day : U64) :
-    TieOpen.LotsOpeningIn reading pool (lotsB day) units [gainLot] title [] (stateB cash roth level day)
-      (houseD cash.val roth.val) where
-  shell s := ⟨(shell_opening day s).opened⟩
-  purchase := purchase_pool day
-  holdings := by simp [gainLot]
-  pools := by intro o ho; simp at ho; subst ho; show 0 < ((lotsAt day).sleeves 0).index.pools.val.length; simp [pools_one, -lotsAt_sleeves]
-  days := by simp [gainLot, gainDate]
-  received := gainB_eq day
-  titled := titled
-  opened := by
-    show ∃ k, (Books.opening (gainBooks _ _).holdings.wrapper (gainBooks _ _).holdings.holding
-      (gainBooks _ _).holdings.cash (gainBooks _ _).pools).run _ = _
-    obtain ⟨hw, hh, hc, hp, -⟩ := gain_fields cash.val roth.val
-    rw [hw, hh, hc, hp]
-    exact gain_run cash.val roth.val
-  us_lot := by
-    show (gainBooks _ _).pools _ ((gainBooks _ _).holdings.wrapper _) = false
-    rw [(gain_fields _ _).2.2.2.1, (gain_fields _ _).1]
-    decide
-  ca_pool := by
-    show (gainBooks _ _).pools _ ((gainBooks _ _).holdings.wrapper _) = true
-    rw [(gain_fields _ _).2.2.2.1, (gain_fields _ _).1]
-    decide
-  sheltered := by simp
-  unpooled := by simp
-
 theorem taxB (cash roth : ℕ) (now : Month) (after : 5 ≤ TieDues.calendar now)
-    (year : now.taxYear.year = 2028) :
-    TieDues.OpeningIn zeroReadings.country now (houseD cash roth) zeroPos zeroOwing where
-  built := zero_opens _ after (by unfold TieDues.calendar; omega)
+    (year : now.taxYear.year = 2028) {month : U32} (at_month : month.val = TieDues.calendar now) :
+    TieDues.OpeningIn zeroReadings.country now (houseD cash roth) month zeroPos where
+  month := at_month
   assessed_before k := by
     simp only [show 3 ≤ TieDues.calendar now by omega, ↓reduceIte]
     rcases TieDues.fin2 k with rfl | rfl <;> simp [houseD, house, zeroPos, TaxYear.before, year]
@@ -470,14 +396,14 @@ theorem books_ca (m : Fin 2) : ((gainBooks 300_00 0).records (reading.country 1)
 
 /-- **The stock sleeve at the opening**, on books it stands for: the joint lot's one block in slot 0 of
 the purchase holding of the first shard, each owner holding half its units at half its cost in each
-country; one pool; the bond sleeve holding nothing. -/
+country; two pools; the bond sleeve holding nothing. -/
 theorem open_sleeve (day : U64) : ∃ (bs : ℕ → RustSpecBooks 2 Acct) (blk : Block ℕ ℕ),
     LotsInv ((gainLotsB day).sleeves 0).index ((gainLotsB day).sleeves 0).shards bs ∧ blk.security = 0 ∧
     (∀ a, (bs 0).holdings.lots a = if a = Acct.of 2#usize then [some blk] else []) ∧
     (∀ i, i ≠ 0 → i < ((gainLotsB day).sleeves 0).shards.length → ∀ a, (bs i).holdings.lots a = []) ∧
     (∀ m, m < 2 → ((bs 0).records 0 m).get (.lot (Acct.of 2#usize) 0) = some ⟨50_000, 40_00, by decide⟩ ∧
        ((bs 0).records 1 m).get (.pool 0) = some ⟨50_000, 40_00, by decide⟩) ∧
-    ((gainLotsB day).sleeves 0).index.pools.val.length = 1 ∧ EmptySleeve ((gainLotsB day).sleeves 1) := by
+    ((gainLotsB day).sleeves 0).index.pools.val.length = 2 ∧ EmptySleeve ((gainLotsB day).sleeves 1) := by
   obtain ⟨bs, blk, inv, hz, h0, sec, -, plen, s1, -, -⟩ := gain_receipt day
   obtain ⟨bsR, slotOf, st, ag, -, -⟩ := (gainB_reads 300_00 0 day).2
   have r0 : 0 < ((gainLotsB day).sleeves 0).shards.length := inv.routed 0 (by rw [plen]; decide)
@@ -1094,8 +1020,9 @@ theorem ld_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting �
     Tied I reading pool zeroEngine gConvL person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) 0
       may gStartL (houseD 300_00 0) :=
   opening_tied I reading pool zeroEngine gConvL person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
-    (fun _ => zeroCarry) hj gStartL (houseD 300_00 0) (lotsB 0#u64) units [gainLot] title [] may (cashB _ _ _ _ _)
-    (lotsB_open _ _ _ _) zeroPos (taxB 300_00 0 may (by decide) (by decide))
+    (fun _ => zeroCarry) hj gStartL (houseD 300_00 0) (gainOf 300_00#u64 0#u64 twice 5#u32) [gainLot] title [] may
+    (gain_opens _ _ _ _ (by decide) (by decide)) (gain_cash _ _ _ _ _ rfl rfl rfl rfl rfl) (gain_lots _ _ _ _ rfl)
+    (taxB 300_00 0 may (by decide) (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
       fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl

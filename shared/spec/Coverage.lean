@@ -48,6 +48,7 @@ import Merrillfront.Simulator.Ledger.PayCash
 import Merrillfront.Simulator.Ledger.TiePayCash
 import Merrillfront.Simulator.Ledger.LotsSale
 import Merrillfront.Simulator.Ledger.LotsOpen
+import Merrillfront.Simulator.Ledger.LedgerOpen
 import Merrillfront.Simulator.Ledger.Execute
 import Merrillfront.Simulator.Ledger.LotsListed
 import Merrillfront.Simulator.Ledger.TieAny
@@ -421,6 +422,8 @@ run_cmd do
   covers ``books.lots.Order.Insts.BooksLotsProceeds.cents ``Merrillfront.Simulator.Ledger.Lots.order_cents_spec
   covers ``books.lots.title ``Merrillfront.Simulator.Ledger.Lots.title_spec
   covers ``books.lots.pooled ``Merrillfront.Simulator.Ledger.Lots.pooled_spec
+  covers ``books.lots.blank ``Merrillfront.Simulator.Ledger.Lots.blank_spec
+  covers ``books.lots.blanks ``Merrillfront.Simulator.Ledger.Lots.blanks_some
   covers ``books.lots.open ``Merrillfront.Simulator.Ledger.Lots.open_spec
   covers ``books.lots.shard ``Merrillfront.Monthly.Scheduled.shard_spec
   covers ``books.lots.refresh_entry ``Merrillfront.Monthly.Scheduled.refresh_entry_spec
@@ -439,6 +442,9 @@ run_cmd do
   covers ``books.ledger.end_month ``Merrillfront.Simulator.Ledger.Lots.Held.end_month_spec
   covers ``books.ledger.note_bought ``Merrillfront.Simulator.Ledger.Lots.Held.note_bought_spec
   covers ``books.ledger.carry_out ``Merrillfront.Simulator.Ledger.Lots.Held.carry_out_spec
+  covers ``books.ledger.receive_lot ``Merrillfront.Simulator.Ledger.Lots.receive_lot_reads
+  covers ``books.ledger.receive_lots_loop ``Merrillfront.Simulator.Ledger.Lots.receive_loop_reads
+  covers ``books.ledger.open ``Merrillfront.Simulator.Ledger.Lots.open_returns
   -- The year's tax arithmetic in whole cents: what each function computes, and when it gives no value.
   covers ``books.year.to_u64 ``Merrillfront.Simulator.Ledger.Year.to_u64_spec
   covers ``books.year.scale_u ``Merrillfront.Simulator.Ledger.Year.scale_u_spec

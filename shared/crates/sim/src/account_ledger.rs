@@ -51,24 +51,24 @@
 //! Every rate, yield and ordering is an
 //! explicit input; nothing here describes a particular household.
 
-use books::ledger::{
-    self, Annual, Calendar, Cash, Owing, Pay, State, Tallies, Tax as TaxBill, Who,
-};
-use books::lots::{self, Held, PURCHASE_HOLDING};
+use books::ledger::{self, Annual, Calendar, Pay, State, Tallies, Tax as TaxBill};
+use books::lots::{self, Held};
 use books::postings::{Account, Fault, Rates};
-use books::year::{self, Gains, Payouts, Rows, Weights};
+use books::year::{self, Banks, Gains, Payouts, Rows, Weights};
 use domain::{YearMonth, id::MemberId, time::Date};
 #[cfg(test)]
 use holdings::{Holdings, Trades};
 use holdings::{Reads, Shard};
 use owners::{native_date, statute_date};
-use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive;
+#[cfg(test)]
+use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use tax::us::federal::FilingStatus;
 
-use crate::portfolio_state::proved::{to_cents, to_units};
+use crate::portfolio_state::proved::to_cents;
+#[cfg(test)]
+use crate::portfolio_state::proved::to_units;
 
 /// The year's sale rows as the tax engine reads them, in real US cents.
 type SaleRows = [Vec<tax::engine::Sale>; 2];
@@ -116,8 +116,9 @@ use books::postings::{BOND, CASH, STOCK};
 const SHARE_UNITS: f64 = ledger::WHOLE as f64;
 /// The most decimal places a taxable lot's share count may have.
 pub const SHARE_PLACES: u32 = 4;
-/// A pool's opening price is a whole number of ticks, hundredths of a cent.
-const TICKS_PER_DOLLAR: f64 = 1e4;
+/// The most ticks, hundredths of a cent, a pool's share opens at: a million
+/// dollars.
+const MOST_TICKS: u64 = 10_000_000_000;
 /// A share of a pool priced at one tick at the opening holds this many sleeve
 /// units: a sleeve unit is worth a hundred-millionth of a dollar at the
 /// opening, so a share of a pool priced at `t` ticks holds `t` times this,
@@ -207,41 +208,54 @@ impl Plan {
     }
 }
 
+/// The sleeve a Canadian pool's security is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Asset {
     Stock,
     Bond,
-    Cash,
 }
 
-/// One opening lot or balance, in real opening US dollars.
+/// What an account opens with.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Balance {
+    /// Whole US cents.
+    pub cash: u64,
+    /// A sheltered account's stock and bond units, each worth a
+    /// hundred-millionth of a dollar at the opening; none for the taxable
+    /// account, whose stocks and bonds are the opening's `lots`.
+    #[serde(default)]
+    pub units: [u64; 2],
+}
+
+/// A Canadian identical-property pool: one security, of one sleeve.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pool {
+    pub asset: Asset,
+    /// The price of a share on the first month, in ticks, hundredths of a US
+    /// cent. It then moves with its sleeve's returns.
+    pub ticks: u64,
+}
+
+/// One opening lot of the taxable account, worth its shares at its pool's
+/// price.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Position {
-    /// Index into [`Opening::accounts`].
-    pub account: usize,
-    pub asset: Asset,
-    pub value: f64,
-    /// Canadian identical-property pool of a taxable stock or bond lot: one
-    /// security, of one sleeve.
-    #[serde(default)]
-    pub pool: Option<String>,
-    /// The shares a taxable stock or bond lot holds, exact, in at most
-    /// [`SHARE_PLACES`] decimal places. Every lot of a pool implies a
-    /// price, `value` over `shares`, within a cent of the pool's; the lot
-    /// opens worth its shares at the pool's price.
-    #[serde(default)]
-    pub shares: Option<Decimal>,
-    /// Total US cost of a taxable lot, in US dollars.
-    #[serde(default)]
-    pub us_cost: f64,
-    /// Total Canadian cost of a taxable lot, in Canadian dollars.
-    #[serde(default)]
-    pub ca_cost: f64,
-    /// Start of the US holding period of a taxable lot.
-    #[serde(default)]
-    pub acquired: Option<Date>,
+pub struct Lot {
+    /// The name of its pool.
+    pub pool: String,
+    /// The filer who owns it.
+    pub owner: MemberId,
+    /// The ten-thousandths of a share it holds.
+    pub share_parts: u64,
+    /// Its whole US cost, in US cents.
+    pub us_cost: u64,
+    /// Its whole Canadian cost, in Canadian cents.
+    pub ca_cost: u64,
+    /// Start of its US holding period.
+    pub acquired: Date,
 }
 
 /// The household's accounts on the first modeled month and the facts its two
@@ -263,34 +277,25 @@ pub struct Opening {
     /// withdrawal from it is withheld at the most the law requires withheld
     /// from a withdrawal from its plan.
     pub account_plans: Vec<Option<Plan>>,
-    /// The price of one share of the stock fund and of the bond fund the
-    /// rule buys on the first month, in US dollars to the hundredth of a
-    /// cent: their pools' prices. Every other pool's price is its lots' total
-    /// value over their total shares, to the nearest hundredth of a cent.
-    /// Each pool's price then moves with its sleeve's returns.
-    pub share_price_usd: [f64; 2],
-    pub positions: Vec<Position>,
-    /// Nominal US dollars.
-    pub us_short_term_loss_carryforward: f64,
-    pub us_long_term_loss_carryforward: f64,
-    /// Nominal Canadian dollars, at the inclusion rate.
-    pub canadian_net_capital_loss: f64,
+    /// What each account opens with.
+    pub balances: Vec<Balance>,
+    /// The Canadian pools by name: every lot's, and those of the stock fund
+    /// and the bond fund the rule buys.
+    pub pools: BTreeMap<String, Pool>,
+    /// The taxable lots, in the order a sale breaks its last tie by: the
+    /// later listed is sold first.
+    pub lots: Vec<Lot>,
+    /// Each filer's carried losses: US short-term and long-term, nominal US
+    /// cents, and Canadian at the inclusion rate, nominal Canadian cents.
+    pub carried_losses: Banks,
     /// US dollars per Canadian dollar on the first month.
     pub usd_per_cad: f64,
     /// Year of the tax schedules, held constant in real terms.
     pub tax_year: i32,
     pub us_filing_status: FilingStatus,
     /// The two filers' dates of birth, in filer order. The tax engine reads
-    /// their ages at the end of each calendar year, so the ledger opens
-    /// without them refused.
-    #[serde(default)]
-    pub dates_of_birth: Vec<Date>,
-    /// Carried by requests and checked for nonnegative finiteness. The ledger
-    /// takes wages month by month and does not
-    /// compute from these three.
-    pub wage_usd: f64,
-    pub wage_cad: f64,
-    pub working_months: usize,
+    /// their ages at the end of each calendar year.
+    pub dates_of_birth: [Date; 2],
     /// The household's tax position as the run opens: the year before's
     /// tax and what was paid toward it and toward the opening year.
     pub tax_position: TaxPosition,
@@ -332,22 +337,15 @@ pub struct TaxPosition {
 }
 
 impl TaxPosition {
-    /// The tax owing as the run opens in `month` of the calendar, by the
-    /// proved rule (`ledger::opening_owing`).
-    fn owing(&self, month: u32) -> Result<Owing, String> {
-        let position = ledger::Position {
+    fn proved(&self) -> ledger::Position {
+        ledger::Position {
             tax: self.tax,
             withheld: self.withheld,
             paid: self.paid,
             next: self.next,
             base: self.base,
             paid_this_year: self.paid_this_year,
-        };
-        ledger::opening_owing(month, &position).map_err(|_| {
-            "the opening's tax position does not fit the ledger, or a January \
-             opening has something paid toward its year"
-                .to_string()
-        })
+        }
     }
 }
 
@@ -524,7 +522,6 @@ impl Ledger {
         rules: &Rules,
         owners: owners::Filers,
         cash_weights: [u64; 2],
-        position_owners: Option<&[Option<MemberId>]>,
     ) -> Result<Self, String> {
         let n = opening.accounts.len();
         let taxable: Vec<usize> = (0..n)
@@ -534,17 +531,6 @@ impl Ledger {
             return Err("declare exactly one taxable account".into());
         }
         let taxable = taxable[0];
-        if let Some(position_owners) = position_owners {
-            if position_owners.len() != opening.positions.len() {
-                return Err("give an ownership entry for every opening position".into());
-            }
-            for (position, owner) in opening.positions.iter().zip(position_owners) {
-                if (position.account == taxable && position.asset != Asset::Cash) != owner.is_some()
-                {
-                    return Err("only taxable stock and bond positions need a named owner".into());
-                }
-            }
-        }
         let rate = |x: f64| x.is_finite() && (0.0..1.).contains(&x);
         if !(rate(rules.pretax_withdrawal_tax_rate)
             && rate(rules.stock_payout_yield)
@@ -574,173 +560,31 @@ impl Ledger {
         if let Err(e) = tax::engine::figures::tables_on(year, year) {
             return Err(format!("no tax data for {year}: {e}"));
         }
-        let filers = 2;
-        if opening.dates_of_birth.len() != filers {
-            return Err(format!(
-                "give `dates_of_birth` for each of the {filers} filer(s) of a {:?} return \
-                 (the holder's first): the tax engine reads their ages; {} given",
-                opening.us_filing_status,
-                opening.dates_of_birth.len()
-            ));
-        }
         let mut review = [false; 12];
         for &month in &section.review_months {
             review[month as usize - 1] = true;
         }
-        let money = |x: f64| x.is_finite() && x >= 0.;
-        if !(opening.usd_per_cad.is_finite()
-            && opening.usd_per_cad > 0.
-            && money(opening.wage_usd)
-            && money(opening.wage_cad)
-            && money(opening.us_short_term_loss_carryforward)
-            && money(opening.us_long_term_loss_carryforward)
-            && money(opening.canadian_net_capital_loss))
+        if !(opening.usd_per_cad.is_finite() && opening.usd_per_cad > 0.) {
+            return Err("invalid exchange rate".into());
+        }
+        if opening.balances.len() != n || opening.balances[taxable].units != [0; 2] {
+            return Err(
+                "give `balances` for every account, the taxable account's stocks and \
+                        bonds as `lots`"
+                    .into(),
+            );
+        }
+        if let Some((name, _)) =
+            (opening.pools.iter()).find(|(_, pool)| !(1..=MOST_TICKS).contains(&pool.ticks))
         {
-            return Err("invalid exchange rate, wage or carried loss".into());
+            return Err(format!(
+                "pool {name:?} must be priced from a hundredth of a cent to a million dollars a share"
+            ));
         }
-        // Pools are indexed by name, so sums over them do not depend on the
-        // order in which positions are listed.
-        let names: BTreeSet<&String> = opening
-            .positions
-            .iter()
-            .filter_map(|p| p.pool.as_ref())
-            .chain([&section.stock_fund, &section.bond_fund])
-            .collect();
-        let pools: BTreeMap<&String, usize> = names.into_iter().zip(0..).collect();
-        // The section refuses one fund for both, so the purchase pools differ.
-        let mut pool_sleeves = vec![None; pools.len()];
-        pool_sleeves[pools[&section.stock_fund]] = Some(STOCK);
-        pool_sleeves[pools[&section.bond_fund]] = Some(BOND);
-        let book = |purchase: &String| {
-            holdings::open(pools.len(), pools[purchase], &owners.titles)
-                .ok_or("the owners' shares of the taxable holdings are not weights")
+        let pool = |name: &String| {
+            (opening.pools.keys().position(|key| key == name))
+                .ok_or_else(|| format!("no opening pool is named {name:?}"))
         };
-        // A price in ticks, from a tick to a million dollars.
-        let ticks = |usd: f64| {
-            let t = (usd * TICKS_PER_DOLLAR).round();
-            (usd.is_finite() && (1. ..=1e6 * TICKS_PER_DOLLAR).contains(&t)).then_some(t)
-        };
-        // The purchase funds' prices are whole ticks; every other pool's is
-        // its lots' value over their shares.
-        let purchase = opening.share_price_usd.map(|usd| {
-            ticks(usd)
-                .filter(|t| (usd * TICKS_PER_DOLLAR - t).abs() < 1e-6)
-                .map(|t| t as u64)
-                .ok_or(
-                    "the two funds' share prices are whole hundredths of a cent from a hundredth \
-                     of a cent to a million dollars",
-                )
-        });
-        let purchase = [purchase[0]?, purchase[1]?];
-        let mut totals = vec![[0f64; 2]; pools.len()];
-        for p in &opening.positions {
-            if p.account == taxable && p.asset != Asset::Cash && p.value > 0. {
-                let (Some(pool), Some(shares)) = (&p.pool, p.shares) else {
-                    continue;
-                };
-                let held = &mut totals[pools[pool]];
-                held[0] += p.value;
-                held[1] += shares.to_f64().unwrap_or(f64::NAN);
-            }
-        }
-        let mut share_ticks: Vec<u64> = totals
-            .iter()
-            .map(|[value, shares]| ticks(value / shares).map_or(0, |t| t as u64))
-            .collect();
-        share_ticks[pools[&section.stock_fund]] = purchase[STOCK];
-        share_ticks[pools[&section.bond_fund]] = purchase[BOND];
-        let mut pair = [book(&section.stock_fund)?, book(&section.bond_fund)?];
-        let mut balances = vec![[0.; 3]; n];
-        for (i, p) in opening.positions.iter().enumerate() {
-            if p.account >= n || !p.value.is_finite() {
-                return Err("a position names an unknown account or has no value".into());
-            }
-            let k = match p.asset {
-                Asset::Stock => STOCK,
-                Asset::Bond => BOND,
-                Asset::Cash => CASH,
-            };
-            balances[p.account][k] += p.value;
-            if p.account != taxable || k == CASH {
-                continue;
-            }
-            if p.value < 0. {
-                return Err("a taxable lot cannot have a negative value".into());
-            }
-            if p.value == 0. {
-                continue;
-            }
-            let (Some(pool), Some(acquired)) = (&p.pool, p.acquired) else {
-                return Err("a taxable lot needs its Canadian pool and acquisition date".into());
-            };
-            if !(money(p.us_cost) && money(p.ca_cost)) {
-                return Err("a taxable lot needs nonnegative US and Canadian costs".into());
-            }
-            let book = &mut pair[k];
-            let id = pools[pool];
-            if *pool_sleeves[id].get_or_insert(k) != k {
-                return Err(format!(
-                    "Canadian pool {pool:?} spans the stock and bond sleeves"
-                ));
-            }
-            // The lot's shares in ten-thousandths, and its pool's price.
-            let parts = p
-                .shares
-                .map(|shares| shares.normalize())
-                .filter(|shares| *shares > Decimal::ZERO && shares.scale() <= SHARE_PLACES)
-                .and_then(|shares| u64::try_from(shares * Decimal::from(UNITS_PER_TICK)).ok())
-                .ok_or_else(|| {
-                    format!(
-                        "a taxable lot of Canadian pool {pool:?} needs its shares, more than \
-                         none, in at most {SHARE_PLACES} decimal places"
-                    )
-                })?;
-            let price = share_ticks[id];
-            if price == 0 {
-                return Err(format!(
-                    "the lots of Canadian pool {pool:?} imply no price from a hundredth of a \
-                     cent to a million dollars a share"
-                ));
-            }
-            let implied = p.value / (parts as f64 / UNITS_PER_TICK as f64);
-            let usd = price as f64 / TICKS_PER_DOLLAR;
-            if (implied - usd).abs() > 0.01 + 1e-9 {
-                return Err(format!(
-                    "a lot of Canadian pool {pool:?} implies {implied} dollars a share, more \
-                     than a cent from the pool's price of {usd}"
-                ));
-            }
-            let units = parts
-                .checked_mul(price)
-                .ok_or("a taxable lot holds more units than the books count")?;
-            let holding = position_owners
-                .and_then(|positions| positions[i])
-                .map_or(PURCHASE_HOLDING, |id| owners.index(id));
-            holdings::receive(book, holding, id, acquired, units, [p.us_cost, p.ca_cost])?;
-        }
-        if balances.iter().flatten().any(|&x| x < 0.) {
-            return Err("an account sleeve opens below zero".into());
-        }
-        // A sheltered sleeve opens as its dollars in units, a unit a
-        // hundred-millionth of a dollar, and its cash in cents.
-        let accounts: Vec<Account> = balances
-            .iter()
-            .enumerate()
-            .map(|(a, row)| Account {
-                cash: to_cents(row[CASH]),
-                units: if a == taxable {
-                    [0; 2]
-                } else {
-                    [to_units(row[STOCK]), to_units(row[BOND])]
-                },
-            })
-            .collect();
-        let mut banks = [[0; 3]; 2];
-        banks[owners.opening_loss_owner] = [
-            to_cents(opening.us_short_term_loss_carryforward),
-            to_cents(opening.us_long_term_loss_carryforward),
-            to_cents(opening.canadian_net_capital_loss),
-        ];
         let monthly_inflation = (1. + rules.inflation).powf(1. / 12.);
         let stated = rule_facts::Stated::new(
             &opening.accounts,
@@ -748,9 +592,63 @@ impl Ledger {
             opening.account_names.clone(),
             opening.account_funds.clone(),
         )?;
-        let owing = opening.tax_position.owing(opening.start.month())?;
         let to_date = &opening.year_to_date;
         let payouts = to_date.payouts(opening.start.month())?;
+        let lots = (opening.lots.iter())
+            .map(|lot| {
+                if lot.share_parts == 0 {
+                    return Err(format!(
+                        "a lot of pool {:?} acquired in {} has no shares: leave it out",
+                        lot.pool,
+                        lot.acquired.year()
+                    ));
+                }
+                Ok(ledger::Lot {
+                    pool: pool(&lot.pool)?,
+                    holding: (owners.ids.iter().position(|id| *id == lot.owner))
+                        .ok_or("a lot's owner must be a joint filer")?,
+                    acquired: statute_date(lot.acquired),
+                    parts: lot.share_parts,
+                    basis: [lot.us_cost, lot.ca_cost],
+                })
+            })
+            .collect::<Result<_, String>>()?;
+        let (state, books) = ledger::open(ledger::Opening {
+            month: opening.start.month(),
+            accounts: (opening.balances.iter())
+                .map(|&Balance { cash, units }| Account { cash, units })
+                .collect(),
+            tallies: Tallies {
+                gains: to_date.gains,
+                rows: to_date.rows.clone(),
+                payouts,
+                banks: opening.carried_losses,
+                canada_owing: opening.tax_position.canada_owing,
+                level: rate_of(1.),
+            },
+            pay: Pay { total: to_date.pay },
+            annual: Annual {
+                benefits: to_date.benefits,
+                leave: to_date.leave,
+                withheld: to_date.withheld,
+            },
+            cash_weights,
+            position: opening.tax_position.proved(),
+            pools: (opening.pools.values())
+                .map(|pool| ledger::Pool {
+                    sleeve: match pool.asset {
+                        Asset::Stock => STOCK,
+                        Asset::Bond => BOND,
+                    },
+                    ticks: pool.ticks,
+                })
+                .collect(),
+            purchase: [pool(&section.stock_fund)?, pool(&section.bond_fund)?],
+            titles: owners.titles,
+            lots,
+            fx: rate_of(opening.usd_per_cad),
+        })
+        .map_err(refused)?;
         // What was withheld before the opening is reported as withheld, as a
         // month's withholding is.
         let withheld_to_date = (to_date.withheld.iter().flatten())
@@ -759,7 +657,7 @@ impl Ledger {
         Ok(Self {
             calendar: Calendar {
                 start: opening.start.year() as u64 * 12 + u64::from(opening.start.month()) - 1,
-                born: [0, 1].map(|i| statute_date(opening.dates_of_birth[i])),
+                born: opening.dates_of_birth.map(statute_date),
             },
             treatments: opening.accounts.clone(),
             taxable,
@@ -788,47 +686,10 @@ impl Ledger {
                 .iter()
                 .map(|plan| plan.map_or((0, books::paying::US), Plan::withheld))
                 .collect(),
-            state: State {
-                cash: Cash {
-                    accounts,
-                    bill: 0,
-                    overdue: 0,
-                },
-                tallies: Tallies {
-                    gains: to_date.gains,
-                    rows: to_date.rows.clone(),
-                    payouts,
-                    banks,
-                    canada_owing: opening.tax_position.canada_owing,
-                    level: rate_of(1.),
-                },
-                who: Who {
-                    tax_month: 0,
-                    last_closed: None,
-                    cash_weights,
-                    died: [None; 2],
-                },
-                pay: Pay { total: to_date.pay },
-                annual: Annual {
-                    benefits: to_date.benefits,
-                    leave: to_date.leave,
-                    withheld: to_date.withheld,
-                },
-                owing,
-                estimate: [0; 2],
-            },
-            books: Held {
-                pair,
-                bought: vec![[None; 2]; n],
-                titles: owners.titles,
-                steps: [None; 3],
-                fx: rate_of(opening.usd_per_cad),
-                day: 0,
-                gains: Default::default(),
-                rows: Default::default(),
-            },
-            pool_names: pools.keys().map(|name| name.to_string()).collect(),
-            share_ticks,
+            state,
+            books,
+            pool_names: opening.pools.keys().cloned().collect(),
+            share_ticks: opening.pools.values().map(|pool| pool.ticks).collect(),
             owners,
             price: [1.; 2],
             price_level: 1.,
@@ -1443,11 +1304,31 @@ mod tests {
         }
     }
 
+    /// What an opening position is of.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Asset {
+        Stock,
+        Bond,
+        Cash,
+    }
+
+    /// One opening lot or balance, in dollars, as these tests state one.
+    #[derive(Debug, Clone)]
+    struct Position {
+        account: usize,
+        asset: Asset,
+        value: f64,
+        /// A taxable lot's pool, owner (by filer), shares, costs and date.
+        pool: Option<String>,
+        owner: usize,
+        shares: Option<Decimal>,
+        us_cost: f64,
+        ca_cost: f64,
+        acquired: Option<Date>,
+    }
+
     fn lot(asset: Asset, value: f64, us_cost: f64, ca_cost: f64) -> Position {
         Position {
-            account: 0,
-            asset,
-            value,
             pool: Some(
                 if asset == Asset::Stock {
                     "STOCKS"
@@ -1461,6 +1342,15 @@ mod tests {
             us_cost,
             ca_cost,
             acquired: Some(Date::from_ymd(2020, 1, 1).unwrap()),
+            ..held(0, asset, value)
+        }
+    }
+
+    /// The second filer's.
+    fn bens(position: Position) -> Position {
+        Position {
+            owner: 1,
+            ..position
         }
     }
 
@@ -1477,6 +1367,7 @@ mod tests {
             asset,
             value,
             pool: None,
+            owner: 0,
             shares: None,
             us_cost: 0.,
             ca_cost: 0.,
@@ -1485,6 +1376,53 @@ mod tests {
     }
 
     fn opening(positions: Vec<Position>) -> Opening {
+        opening_at([1.; 2], positions)
+    }
+
+    /// An opening of `positions`, the stock fund and the bond fund the rule
+    /// buys at `prices` dollars a share, every other pool at its lots' value
+    /// over their shares.
+    fn opening_at(prices: [f64; 2], positions: Vec<Position>) -> Opening {
+        let ticks = |usd: f64| (usd * 1e4).round() as u64;
+        let accounts = positions.iter().map(|p| p.account + 1).max();
+        let mut dollars = vec![[0.; 3]; accounts.unwrap_or(0).max(3)];
+        let mut totals = BTreeMap::new();
+        let mut lots = vec![];
+        for p in &positions {
+            let Some(pool) = &p.pool else {
+                dollars[p.account][p.asset as usize] += p.value;
+                continue;
+            };
+            let shares = p.shares.unwrap();
+            let asset = match p.asset {
+                Asset::Stock => super::Asset::Stock,
+                _ => super::Asset::Bond,
+            };
+            let total = totals.entry(pool.clone()).or_insert((asset, 0., 0.));
+            total.1 += p.value;
+            total.2 += shares.to_f64().unwrap();
+            lots.push(Lot {
+                pool: pool.clone(),
+                owner: filers()[p.owner],
+                share_parts: (shares * Decimal::from(10_000)).to_u64().unwrap(),
+                us_cost: to_cents(p.us_cost),
+                ca_cost: to_cents(p.ca_cost),
+                acquired: p.acquired.unwrap(),
+            });
+        }
+        let mut pools: BTreeMap<_, _> = (totals.into_iter())
+            .map(|(name, (asset, value, shares))| {
+                let ticks = ticks(value / shares);
+                (name, Pool { asset, ticks })
+            })
+            .collect();
+        for (name, asset, usd) in [
+            ("STOCKS", super::Asset::Stock, prices[STOCK]),
+            ("BONDS", super::Asset::Bond, prices[BOND]),
+        ] {
+            let ticks = ticks(usd);
+            pools.insert(name.into(), Pool { asset, ticks });
+        }
         Opening {
             start: YearMonth::new(2030, 1).unwrap(),
             accounts: vec![Treatment::Taxable, Treatment::Pretax, Treatment::Roth],
@@ -1495,22 +1433,20 @@ mod tests {
                 Some(["ROTH-STOCK".into(), "ROTH-BOND".into()]),
             ],
             account_plans: vec![None, Some(Plan::Governmental), None],
-            share_price_usd: [1., 1.],
-            positions,
-            us_short_term_loss_carryforward: 0.,
-            us_long_term_loss_carryforward: 0.,
-            canadian_net_capital_loss: 0.,
+            balances: (dollars.iter())
+                .map(|row| Balance {
+                    cash: to_cents(row[CASH]),
+                    units: [row[STOCK], row[BOND]].map(to_units),
+                })
+                .collect(),
+            pools,
+            lots,
+            carried_losses: [[0; 3]; 2],
             usd_per_cad: 1.,
             tax_year: 2026,
             us_filing_status: FilingStatus::MarriedJoint,
             // 60 and 58 when the ledger opens in 2030.
-            dates_of_birth: vec![
-                Date::from_ymd(1970, 3, 1).unwrap(),
-                Date::from_ymd(1972, 3, 1).unwrap(),
-            ],
-            wage_usd: 0.,
-            wage_cad: 0.,
-            working_months: 0,
+            dates_of_birth: [1970, 1972].map(|year| Date::from_ymd(year, 3, 1).unwrap()),
             // A year before with no tax, nothing paid toward either year.
             tax_position: TaxPosition {
                 tax: [0; 2],
@@ -1605,40 +1541,26 @@ mod tests {
     }
 
     /// Filer Ada owns every taxable stock and bond lot, purchases, cash
-    /// interest and the opening losses, in the household's configuration.
+    /// interest, in the household's configuration.
     fn household(o: &Opening, rules: &Rules) -> Result<Ledger, String> {
         let [ada, _] = filers();
-        let taxable = |p: &Position| {
-            o.accounts.get(p.account) == Some(&Treatment::Taxable) && p.asset != Asset::Cash
-        };
         let facts = OwnerOpening {
             filers: filers(),
-            positions: o
-                .positions
-                .iter()
-                .map(|p| taxable(p).then_some(ada))
-                .collect(),
             purchase_owner: TaxAttribution::SoleOwner(ada),
             cash_interest_owner: TaxAttribution::SoleOwner(ada),
-            wages_usd: [o.wage_usd, 0.],
-            opening_loss_owner: ada,
             first_death: None,
             last_death: None,
         };
         configured(o, rules, &facts)
     }
 
-    /// One explicit tax attribution across the taxable account and a single
-    /// wage earner. It exists to open lots held jointly, which the
+    /// One explicit tax attribution across the taxable account. It exists to open lots held jointly, which the
     /// specification's worked examples need and `open_with_owners` cannot.
     #[derive(Debug, Clone)]
     struct Ownership {
         /// Same order as the dates of birth. Both spouses file jointly in the US.
         filers: [MemberId; 2],
         taxable: TaxAttribution,
-        wage_earner: MemberId,
-        /// The opening losses all belong to one person.
-        opening_loss_owner: MemberId,
         first_death: Option<FirstDeath>,
     }
 
@@ -1646,25 +1568,18 @@ mod tests {
     /// configured like the household's: monthly pay and the year's income,
     /// with the first filer the owner of every pretax plan.
     fn attributed(o: &Opening, rules: &Rules, facts: &Ownership) -> Result<Ledger, String> {
-        if !facts.filers.contains(&facts.wage_earner) {
-            return Err("the wage earner must be a joint filer".into());
-        }
-        let mut wages = [0.; 2];
-        wages[usize::from(facts.wage_earner == facts.filers[1])] = o.wage_usd;
-        let (filers, cash_weights) = owners::Filers::new(
+        let (mut filers, cash_weights) = owners::Filers::new(
             o,
             &OwnerOpening {
                 filers: facts.filers,
-                positions: vec![],
                 purchase_owner: facts.taxable.clone(),
                 cash_interest_owner: facts.taxable.clone(),
-                wages_usd: wages,
-                opening_loss_owner: facts.opening_loss_owner,
                 first_death: None,
                 last_death: None,
             },
         )?;
-        let mut book = Ledger::open_book(o, rules, filers, cash_weights, None)?;
+        filers.titles = [filers.titles[lots::PURCHASE_HOLDING]; 3];
+        let mut book = Ledger::open_book(o, rules, filers, cash_weights)?;
         book.own_plans(&pretax_plans(o, facts.filers[0]))?;
         book.state_deaths(facts.first_death, None)?;
         Ok(book)
@@ -1851,23 +1766,17 @@ mod tests {
     }
 
     #[test]
-    fn a_canadian_pool_has_one_sleeve_price() {
-        let mut stock = lot(Asset::Stock, 100., 100., 100.);
-        let mut bond = lot(Asset::Bond, 100., 100., 100.);
-        stock.pool = Some("SHARED".into());
-        bond.pool = stock.pool.clone();
-        let mut o = opening(vec![stock, bond]);
-        assert!(household(&o, &rules()).unwrap_err().contains("SHARED"));
-
-        // The section's bond fund is the pool taxable bond purchases join.
-        o.positions.pop();
-        let mut shared = rules();
-        shared.rebalancing_rule.bond_fund = "SHARED".into();
-        assert!(household(&o, &shared).unwrap_err().contains("SHARED"));
-
-        o.positions.clear();
-        shared.rebalancing_rule.stock_fund = "SHARED".into();
-        assert!(household(&o, &shared).is_err());
+    fn a_fund_the_rule_buys_is_a_pool_of_its_sleeve() {
+        let o = opening(vec![lot(Asset::Stock, 100., 100., 100.)]);
+        for fund in ["STOCKS", "UNKNOWN"] {
+            let mut rules = rules();
+            rules.rebalancing_rule.bond_fund = fund.into();
+            assert!(household(&o, &rules).is_err());
+        }
+        let mut swapped = o.clone();
+        swapped.pools.get_mut("BONDS").unwrap().asset = super::Asset::Stock;
+        let why = household(&swapped, &rules()).unwrap_err();
+        assert!(why.contains("other sleeve"), "{why}");
     }
 
     #[test]
@@ -2109,8 +2018,8 @@ mod tests {
         let gain = || vec![lot(Asset::Stock, 400_000., 0., 0.)];
         let bill = |us: f64, ca: f64| {
             let mut o = opening(gain());
-            o.us_long_term_loss_carryforward = us;
-            o.canadian_net_capital_loss = ca;
+            o.carried_losses[0][1] = to_cents(us);
+            o.carried_losses[0][2] = to_cents(ca);
             let mut l = household(&o, &rules()).unwrap();
             l.spend(400_000., 1., 0).unwrap();
             l.close_tax_year(11, 1., false);
@@ -2385,12 +2294,12 @@ mod tests {
         );
         // Carried losses in both countries shelter the gain once, not once a year.
         let mut o = opening(vec![lot(Asset::Stock, 1_000_000., 100_000., 100_000.)]);
-        o.us_long_term_loss_carryforward = 900_000.;
-        o.canadian_net_capital_loss = 450_000.;
+        o.carried_losses[0][1] = 90_000_000;
+        o.carried_losses[0][2] = 45_000_000;
         let sheltered = household(&o, &rules()).unwrap();
         assert!(sheltered.deferred_gain_tax(0, 1., 10) < 1e-6);
-        o.us_long_term_loss_carryforward = 450_000.;
-        o.canadian_net_capital_loss = 225_000.;
+        o.carried_losses[0][1] = 45_000_000;
+        o.carried_losses[0][2] = 22_500_000;
         let half = household(&o, &rules())
             .unwrap()
             .deferred_gain_tax(0, 1., 10);
@@ -2414,53 +2323,19 @@ mod tests {
     }
 
     #[test]
-    fn a_taxable_lot_states_its_exact_shares_at_its_pools_one_price() {
-        // A pool OTHER of two lots, of 3 and 2.5 shares, implying 4.004 and
-        // 3.996 dollars: the pool is priced at its value over its shares.
-        let other = |shares: &str, value: f64| Position {
-            pool: Some("OTHER".into()),
-            shares: Some(shares.parse().unwrap()),
-            value,
-            ..lot(Asset::Stock, 0., value, value)
+    fn a_taxable_lot_opens_worth_its_shares_at_its_pools_price() {
+        let mut o = opening(vec![lot(Asset::Stock, 5.5, 5., 5.)]);
+        let other = Pool {
+            asset: super::Asset::Stock,
+            ticks: 40_004,
         };
-        let open = |positions: Vec<Position>, prices: [f64; 2]| {
-            household(
-                &Opening {
-                    share_price_usd: prices,
-                    ..opening(positions)
-                },
-                &rules(),
-            )
-        };
-        let l = open(vec![other("3", 12.012), other("2.5", 9.99)], [1., 1.]).unwrap();
+        o.pools.insert("OTHER".into(), other);
+        o.lots[0].pool = "OTHER".into();
+        let l = household(&o, &rules()).unwrap();
         let id = l.pool_names.iter().position(|n| n == "OTHER").unwrap();
-        // 22.002 over 5.5 shares is 4.0004 dollars, 40,004 ticks.
         assert_eq!(l.share_ticks[id], 40_004);
         assert_eq!(l.books.pair[STOCK].total_units(), 55_000 * 40_004);
-        // A lot more than a cent a share from its pool's price, a share count
-        // of five places, none or no shares, or a lot of a fund the rule buys
-        // beside the fund's share price, is refused, by its pool's name.
-        for refused in [
-            open(vec![other("3", 12.012), other("2.5", 9.95)], [1., 1.]),
-            open(vec![other("3.00001", 12.)], [1., 1.]),
-            open(vec![other("0", 12.)], [1., 1.]),
-            open(
-                vec![Position {
-                    shares: None,
-                    ..other("3", 12.)
-                }],
-                [1., 1.],
-            ),
-            open(vec![lot(Asset::Stock, 10., 10., 10.)], [1.02, 1.]),
-        ] {
-            let why = refused.unwrap_err();
-            assert!(why.contains("OTHER") || why.contains("STOCKS"), "{why}");
-        }
-        // The funds' prices are whole hundredths of a cent, and a lot of a
-        // fund within a cent a share of its price opens at it.
-        assert!(open(vec![lot(Asset::Stock, 10., 10., 10.)], [1.00005, 1.]).is_err());
-        let l = open(vec![lot(Asset::Stock, 10., 10., 10.)], [1.0099, 1.]).unwrap();
-        assert_eq!(l.books.pair[STOCK].total_units(), 100_000 * 10_099);
+        assert_eq!(l.books.pair[STOCK].lot_views().next().unwrap().pool, id);
     }
 
     #[test]
@@ -2478,29 +2353,22 @@ mod tests {
         assert!(bad(|o| o.account_funds[0] = Some(["A".into(), "B".into()])));
         assert!(bad(|o| o.account_funds[1] = Some(["A".into(), "A".into()])));
         assert!(bad(|o| o.account_funds[2] = None));
-        assert!(bad(|o| o.share_price_usd = [0., 1.]));
-        assert!(bad(|o| o.share_price_usd = [1., f64::NAN]));
-        assert!(bad(|o| o.share_price_usd = [2e6, 1.]));
-        assert!(bad(|o| o.positions[0].account = 9));
-        assert!(bad(|o| o.positions[0].pool = None));
-        assert!(bad(|o| o.positions[0].us_cost = -1.));
-        assert!(bad(|o| o.positions[0].value = -1.));
+        for ticks in [0, MOST_TICKS + 1] {
+            let mut o = opening(vec![]);
+            o.pools.get_mut("BONDS").unwrap().ticks = ticks;
+            assert!(household(&o, &rules()).is_err());
+        }
+        assert!(bad(|o| {
+            o.balances.pop();
+        }));
+        assert!(bad(|o| o.balances[0].units = [1, 0]));
+        assert!(bad(|o| o.lots[0].pool = "NOWHERE".into()));
+        assert!(bad(|o| o.lots[0].owner = MemberId::from_path_local(1, 3)));
+        assert!(bad(|o| o.lots[0].share_parts = 0));
+        assert!(bad(|o| o.lots[0].share_parts = u64::MAX));
+        assert!(bad(|o| o.lots[0].us_cost = u64::MAX));
         assert!(bad(|o| o.usd_per_cad = 0.));
-        assert!(bad(|o| o.positions.push(held(1, Asset::Bond, -5.))));
-        // The engine reads both filers' ages: a joint return needs two dates
-        // of birth, a single one one.
-        assert!(bad(|o| o.dates_of_birth.clear()));
-        assert!(bad(|o| o.dates_of_birth.truncate(1)));
         assert!(bad(|o| o.us_filing_status = FilingStatus::Single));
-        let missing = household(
-            &Opening {
-                dates_of_birth: vec![],
-                ..opening(vec![held(0, Asset::Cash, 1.)])
-            },
-            &rules(),
-        )
-        .unwrap_err();
-        assert!(missing.contains("dates_of_birth"), "{missing}");
         let mut wide = rules();
         wide.rebalancing_rule.band.lower_destination = rust_decimal::Decimal::new(5, 1);
         assert!(household(&opening(vec![]), &wide).is_err());

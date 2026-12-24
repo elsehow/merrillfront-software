@@ -22,8 +22,6 @@ fn joint_with(share: Decimal) -> Ownership {
     Ownership {
         filers: [a, b],
         taxable: TaxAttribution::joint(shares).unwrap(),
-        wage_earner: a,
-        opening_loss_owner: a,
         first_death: Some(FirstDeath {
             month: 5,
             died: a,
@@ -130,15 +128,12 @@ fn a_share_finer_than_the_books_hold_is_refused() {
     assert!(finer.unwrap_err().contains("at most eight decimals"));
 }
 
-fn owner_opening(positions: &[Option<usize>]) -> OwnerOpening {
+fn owner_opening() -> OwnerOpening {
     let [a, b] = joint().filers;
     OwnerOpening {
         filers: [a, b],
-        positions: positions.iter().map(|p| p.map(|i| [a, b][i])).collect(),
         purchase_owner: TaxAttribution::SoleOwner(a),
         cash_interest_owner: TaxAttribution::SoleOwner(b),
-        wages_usd: [0.; 2],
-        opening_loss_owner: b,
         first_death: None,
         last_death: None,
     }
@@ -159,9 +154,9 @@ fn lots_closest_to_their_cost_sell_first_and_canadian_cost_pools_by_filer() {
     let o = opening(vec![
         lot(Asset::Stock, 100., 20., 10.),
         lot(Asset::Stock, 100., 40., 50.),
-        third,
+        bens(third),
     ]);
-    let facts = owner_opening(&[Some(0), Some(0), Some(1)]);
+    let facts = owner_opening();
     let mut book = configured(&o, &rules(), &facts).unwrap();
     assert_eq!(book.spend(150., 1., 0).unwrap(), 0.);
     near(book.gains()[0][1], 30.);
@@ -181,12 +176,12 @@ fn lots_closest_to_their_cost_sell_first_and_canadian_cost_pools_by_filer() {
 fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares() {
     let o = opening(vec![
         lot(Asset::Stock, 100., 100., 100.),
-        lot(Asset::Stock, 300., 300., 300.),
+        bens(lot(Asset::Stock, 300., 300., 300.)),
         lot(Asset::Bond, 200., 100., 100.),
         held(0, Asset::Cash, 1200.),
         held(2, Asset::Stock, 300.),
     ]);
-    let mut facts = owner_opening(&[Some(0), Some(1), Some(0), None, None]);
+    let mut facts = owner_opening();
     facts.purchase_owner = joint().taxable;
     let mut paying = rules();
     paying.stock_payout_yield = 0.12;
@@ -224,11 +219,10 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
 
 #[test]
 fn wages_and_opening_losses_affect_the_assessment_of_the_named_filer() {
-    let mut o = opening(vec![lot(Asset::Stock, 300_000., 0., 0.)]);
-    o.canadian_net_capital_loss = 40_000.;
-    let quote = |wages: [f64; 2], loss_owner| {
-        let mut facts = owner_opening(&[Some(0)]);
-        facts.opening_loss_owner = facts.filers[loss_owner];
+    let quote = |wages: [f64; 2], loss_owner: usize| {
+        let mut o = opening(vec![lot(Asset::Stock, 300_000., 0., 0.)]);
+        o.carried_losses[loss_owner][2] = 4_000_000;
+        let facts = owner_opening();
         let mut book = configured(&o, &rules(), &facts).unwrap();
         let pay = wages.map(|w| Wages { usd: w, cad: w });
         book.record_wages(0, 1., Some(pay));
@@ -252,9 +246,9 @@ fn wages_and_opening_losses_affect_the_assessment_of_the_named_filer() {
 fn the_first_death_preserves_the_survivors_us_basis_and_merges_canadian_pools() {
     let o = opening(vec![
         lot(Asset::Stock, 100., 20., 50.),
-        lot(Asset::Stock, 100., 80., 70.),
+        bens(lot(Asset::Stock, 100., 80., 70.)),
     ]);
-    let mut facts = owner_opening(&[Some(0), Some(1)]);
+    let mut facts = owner_opening();
     let mut independent = configured(&o, &rules(), &facts).unwrap();
     facts.first_death = Some(FirstDeath {
         month: 5,
@@ -288,28 +282,6 @@ fn the_first_death_preserves_the_survivors_us_basis_and_merges_canadian_pools() 
 }
 
 #[test]
-fn explicit_opening_rejects_missing_ownership_and_inconsistent_wages() {
-    let o = opening(vec![
-        lot(Asset::Stock, 100., 100., 100.),
-        held(0, Asset::Cash, 20.),
-    ]);
-    let r = rules();
-    let mut facts = owner_opening(&[Some(0)]);
-    assert!(configured(&o, &r, &facts).is_err());
-    facts.positions.push(Some(facts.filers[0]));
-    assert!(configured(&o, &r, &facts).is_err());
-    facts.positions = vec![None, None];
-    assert!(configured(&o, &r, &facts).is_err());
-    facts.positions[0] = Some(MemberId::from_path_local(1, 3));
-    assert!(configured(&o, &r, &facts).is_err());
-    facts.positions[0] = Some(facts.filers[0]);
-    facts.wages_usd[0] = 100.;
-    assert!(configured(&o, &r, &facts).is_err());
-    facts.wages_usd = [-100., 100.];
-    assert!(configured(&o, &r, &facts).is_err());
-}
-
-#[test]
 fn a_joint_payout_and_loss_keep_their_last_cent_at_transfer() {
     // At 50/50 the first owner receives 49 cents, the other 50.
     // Both give up 50 cents of basis. Dividing the combined loss again
@@ -317,8 +289,7 @@ fn a_joint_payout_and_loss_keep_their_last_cent_at_transfer() {
     // of a cent, all of them sold.
     let mut cents = lot(Asset::Stock, 0.99, 1., 1.);
     cents.shares = Some(rust_decimal::Decimal::from(99));
-    let mut o = opening(vec![cents]);
-    o.share_price_usd = [0.01, 1.];
+    let o = opening_at([0.01, 1.], vec![cents]);
     let mut facts = joint();
     facts.taxable = TaxAttribution::joint_and_several(facts.filers.into_iter().collect()).unwrap();
     let mut book = attributed(&o, &rules(), &facts).unwrap();
@@ -337,7 +308,7 @@ fn a_joint_payout_and_loss_keep_their_last_cent_at_transfer() {
 #[test]
 fn wages_follow_each_months_quote_and_each_branch_keeps_only_its_own_pay() {
     let o = opening(vec![]);
-    let mut book = configured(&o, &rules(), &owner_opening(&[])).unwrap();
+    let mut book = configured(&o, &rules(), &owner_opening()).unwrap();
     let first = Wages {
         usd: 0.,
         cad: 4000.,
@@ -392,7 +363,7 @@ fn wages_follow_each_months_quote_and_each_branch_keeps_only_its_own_pay() {
 #[test]
 fn monthly_wages_are_what_the_return_reads_and_reset_at_the_year_boundary() {
     let o = opening(vec![]);
-    let mut book = configured(&o, &rules(), &owner_opening(&[])).unwrap();
+    let mut book = configured(&o, &rules(), &owner_opening()).unwrap();
     let wages = Wages {
         usd: 20_000.,
         cad: 0.,
@@ -413,7 +384,7 @@ fn monthly_wages_are_what_the_return_reads_and_reset_at_the_year_boundary() {
 #[test]
 fn a_wage_paid_in_the_death_month_is_what_the_return_reads() {
     let o = opening(vec![]);
-    let mut facts = owner_opening(&[]);
+    let mut facts = owner_opening();
     facts.first_death = joint().first_death;
     let mut book = configured(&o, &rules(), &facts).unwrap();
     for month in 0..6 {

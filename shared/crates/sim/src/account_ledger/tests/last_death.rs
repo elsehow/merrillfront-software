@@ -12,11 +12,8 @@ fn facts(first: Option<usize>, last: Option<usize>) -> OwnerOpening {
     let [ada, ben] = filers();
     OwnerOpening {
         filers: [ada, ben],
-        positions: vec![Some(ada)],
         purchase_owner: TaxAttribution::SoleOwner(ada),
         cash_interest_owner: TaxAttribution::SoleOwner(ada),
-        wages_usd: [0.; 2],
-        opening_loss_owner: ada,
         first_death: first.map(|month| FirstDeath {
             month,
             died: ada,

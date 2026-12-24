@@ -31,7 +31,7 @@ fn dollars(x: u128) -> (u128, u128) {
 fn payroll_pension_dividends_and_interest_settle_even_without_sales() {
     let o = opening(vec![
         lot(Asset::Stock, 1_200_000., 1_200_000., 1_200_000.),
-        lot(Asset::Bond, 600_000., 600_000., 600_000.),
+        bens(lot(Asset::Bond, 600_000., 600_000., 600_000.)),
     ]);
     let mut b = book(
         &o,
@@ -40,7 +40,7 @@ fn payroll_pension_dividends_and_interest_settle_even_without_sales() {
             bond_payout_yield: 0.04,
             ..rules()
         },
-        &owner_opening(&[Some(0), Some(1)]),
+        &owner_opening(),
     );
     let [a, b0] = owners();
     let taxes = due([
@@ -114,7 +114,7 @@ fn payroll_pension_dividends_and_interest_settle_even_without_sales() {
 #[test]
 fn a_sale_changes_the_full_return_exactly_once() {
     let o = opening(vec![lot(Asset::Stock, 200_000., 80_000., 80_000.)]);
-    let mut b = book(&o, &rules(), &owner_opening(&[Some(0)]));
+    let mut b = book(&o, &rules(), &owner_opening());
     b.record_wages(
         0,
         1.,
@@ -190,7 +190,7 @@ fn gross_plan_draws_are_taxable_whatever_is_withheld() {
             account_plans: vec![None, Some(plan), None],
             ..opening(vec![held(1, Asset::Cash, 100_000.)])
         };
-        let mut b = book(&o, &rules(), &owner_opening(&[None]));
+        let mut b = book(&o, &rules(), &owner_opening());
         let take = 100_000. * (1. - rate);
         raise(&mut b, 0, [take, 0., 0.], 0.);
         near(b.pay(0, 0., take, 0., 0.).unwrap().essential, take);
@@ -229,7 +229,7 @@ fn benefits_follow_the_months_exchange_rate_and_survivor() {
             &rules(),
             &OwnerOpening {
                 first_death,
-                ..owner_opening(&[None])
+                ..owner_opening()
             },
         );
         b.record_income(
@@ -264,7 +264,7 @@ fn benefits_follow_the_months_exchange_rate_and_survivor() {
 
 #[test]
 fn annual_tax_requires_an_explicit_plan_owner() {
-    let facts = owner_opening(&[]);
+    let facts = owner_opening();
     let (o, r) = (opening(vec![]), rules());
     let open = |plans: &[Option<MemberId>]| Ledger::open_with_owners(&o, &r, &facts, plans);
     assert!(open(&[None; 3]).is_err());
@@ -277,7 +277,7 @@ fn annual_tax_requires_an_explicit_plan_owner() {
 fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
     use crate::runner::accounts::{Allocation, Market, Spending, run};
     use std::ops::ControlFlow;
-    let facts = owner_opening(&[None]);
+    let facts = owner_opening();
     let o = opening(vec![held(1, Asset::Cash, 100_000.)]);
     let mut b = configured(
         &o,
@@ -350,7 +350,7 @@ fn the_estate_uses_the_exemption_without_changing_the_living_bill() {
         },
         other,
     ]);
-    let mut ledger = book(&o, &rules(), &owner_opening(&[Some(0)]));
+    let mut ledger = book(&o, &rules(), &owner_opening());
     let estate = ledger.close_tax_year(11, 1., true);
     let final_tax = 1_000_000. - estate;
     assert!(
@@ -363,7 +363,7 @@ fn the_estate_uses_the_exemption_without_changing_the_living_bill() {
 #[test]
 fn leave_is_reported_by_owner_and_net_cash_is_not_deposited_twice() {
     let o = opening(vec![lot(Asset::Bond, 100_000., 100_000., 100_000.)]);
-    let mut b = book(&o, &rules(), &owner_opening(&[Some(0)]));
+    let mut b = book(&o, &rules(), &owner_opening());
     let [first, b0] = owners();
     let leave = Owner {
         wages: dollars(10_000),

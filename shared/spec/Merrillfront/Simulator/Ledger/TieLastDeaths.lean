@@ -379,16 +379,11 @@ theorem last_in (I : books.postings.Lots Lots.Inheriting) :
 
 /-- The opened lots hold nothing. -/
 theorem empty_open (day : U64) (k : Fin 2) : EmptySleeve ((lotsAt day).sleeves k) := by
-  obtain ⟨o, ho, post⟩ := Journal.ok_of_spec (open_spec 1#usize 0#usize units)
-  rw [open_eq] at ho
-  obtain rfl := Result.ok_injective ho
-  obtain ⟨b, ok, none, -⟩ := post raw count index rfl
+  obtain ⟨b, ok, none, -⟩ := fresh k
   rw [lotsAt_sleeves]
   intro bs inv i hi a
-  have hraw : shards.val[i]? = some raw := by
-    have hi' : i < (List.replicate count.val raw).length := by simpa [lotsAt, shards] using hi
-    simp [shards, show i < count.val by simpa using hi']
-  have l := rep_len (inv.shard i raw hraw).represents ok.represents a
+  have hraw := List.getElem?_eq_getElem hi
+  have l := rep_len (inv.shard i _ hraw).represents (ok.shard i _ hraw).represents a
   rw [none a, List.length_nil] at l
   exact List.eq_nil_of_length_eq_zero l
 
@@ -639,8 +634,9 @@ theorem last_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
     Tied I reading pool zeroEngine lastConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) 0
       may mayState (house 300_00 0) :=
   opening_tied I reading pool zeroEngine lastConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
-    (fun _ => zeroCarry) hj mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] may (opening_cash _ _ _ _ _)
-    (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 may (by decide) (by decide))
+    (fun _ => zeroCarry) hj mayState (house 300_00 0) (openingOf 300_00#u64 0#u64 twice 5#u32) [] title [rrspLot] may
+    (opening_opened _ _ _ _ _ (by decide) (by decide)) (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
+    (opening_tax 300_00 0 may (by decide) (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
       fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl

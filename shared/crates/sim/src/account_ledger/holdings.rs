@@ -6,9 +6,13 @@
 //! can be much smaller than a cent, so a trade's total proceeds are rounded,
 //! never its price per synthetic share.
 use super::Date;
-use crate::portfolio_state::proved::{SHARE_UNITS, US, day, to_cents};
+#[cfg(test)]
+use crate::portfolio_state::proved::to_cents;
+use crate::portfolio_state::proved::{SHARE_UNITS, US, day};
+#[cfg(test)]
 use books::ledger::Title;
 use books::lots::{self, Inherit, Intake, Pick, PoolBook, SaleBook, SaleDay, Sleeve, shard};
+#[cfg(test)]
 use books::postings::cost_of_a_share;
 use books::year::{Gains, Rows};
 use books::{Books, Key};
@@ -21,6 +25,12 @@ pub(super) type Marks = [[f64; 3]; 2];
 /// the shell can implement the lot index's traits for it.
 #[derive(Clone, Debug)]
 pub(super) struct Shard(Arc<Books>);
+
+impl From<Books> for Shard {
+    fn from(books: Books) -> Self {
+        Self(Arc::new(books))
+    }
+}
 
 impl SaleBook for Shard {
     type Receipt = books::Sale;
@@ -93,38 +103,6 @@ fn units(q: u64) -> f64 {
 
 fn dollars(cents: u64) -> f64 {
     cents as f64 / 100.
-}
-
-/// A sleeve with no lot, its three holdings owned as `titles` say. `None` if
-/// the purchase pool is not one of the pools or a holding has no owner.
-pub(super) fn open(pools: usize, purchase_pool: usize, titles: &[Title; 3]) -> Option<Holdings> {
-    let (shard, shards, index) = lots::open(pools, purchase_pool, titles.map(|t| t.units))?;
-    Some(Sleeve {
-        index,
-        shards: vec![Shard(Arc::new(shard)); shards],
-        losses: vec![None; pools],
-    })
-}
-
-/// Receive a lot of `q` share units, at the costs given in dollars.
-pub(super) fn receive(
-    sleeve: &mut Holdings,
-    holding: usize,
-    pool: usize,
-    date: Date,
-    q: u64,
-    costs: [f64; 2],
-) -> Result<(), &'static str> {
-    if q == 0 || q == u64::MAX {
-        return Err("unrepresentable scheduled lot quantity");
-    }
-    if costs.iter().any(|c| !c.is_finite() || *c < 0.) {
-        return Err("unrepresentable scheduled lot cost");
-    }
-    let basis = costs.map(to_cents);
-    let cost = cost_of_a_share(basis[US], q).ok_or("unrepresentable scheduled lot cost")?;
-    let (index, shards) = (&mut sleeve.index, &mut sleeve.shards);
-    lots::receive(index, shards, holding, pool, day(date), q, basis, cost)
 }
 
 /// What the rule and the planning marks read of a sleeve.
@@ -275,7 +253,7 @@ pub(super) trait Trades: Sized {
 #[cfg(test)]
 impl Trades for Holdings {
     fn new(pools: usize, purchase_pool: usize, titles: &[Title; 3]) -> Option<Self> {
-        open(pools, purchase_pool, titles)
+        lots::open(pools, purchase_pool, &titles.map(|t| t.units))
     }
 
     fn acquire(
@@ -287,7 +265,13 @@ impl Trades for Holdings {
         costs: [f64; 2],
     ) -> Result<(), &'static str> {
         let q = crate::portfolio_state::proved::to_units(quantity);
-        receive(self, holding, pool, date, q, costs)
+        if q == 0 || costs.iter().any(|c| !c.is_finite() || *c < 0.) {
+            return Err("unrepresentable scheduled lot");
+        }
+        let basis = costs.map(to_cents);
+        let cost = cost_of_a_share(basis[US], q).ok_or("unrepresentable scheduled lot cost")?;
+        let (index, shards) = (&mut self.index, &mut self.shards);
+        lots::receive(index, shards, holding, pool, day(date), q, basis, cost)
     }
 
     fn buy_real(

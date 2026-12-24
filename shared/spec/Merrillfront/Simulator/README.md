@@ -1002,7 +1002,9 @@ What the ledger is:
   the run's last month, and no life event or deaths, each passed in turn;
   the run's last month may end with the last death, its close tied in
   everything but the lots, which pass to heirs the ledger does not name. A run of months ties
-  by induction from an opening in any month (`Tied`, `opening_tied`; for
+  by induction from the state the proved `ledger::open` returns for a request
+  that states the household in cents, units and ticks, in any month
+  (`Ledger/LedgerOpen.lean`, `open_returns`; `Tied`, `opening_tied`; for
   the simulator's tax engine and the forecast's, `Ledger/RealPair.lean`,
   `real_tied`, their agreement proved, and that the ledger's taxes fit a
   close proved from bounds on the year and its tax,

@@ -32,10 +32,11 @@ struct Sleeve {
 /// A sleeve of ten pools in two shards holding these lots: holding, pool,
 /// share units, US cents, and the cost that orders the sale.
 fn sleeve(held: &[(usize, usize, u64, u64, u64)]) -> Sleeve {
-    let (book, shards, index) = lots::open(POOLS, PURCHASE_POOL, [[1, 0], [0, 1], [3, 1]]).unwrap();
+    let opened: lots::Sleeve<Books> =
+        lots::open(POOLS, PURCHASE_POOL, &[[1, 0], [0, 1], [3, 1]]).unwrap();
     let mut s = Sleeve {
-        index,
-        records: vec![book; shards],
+        index: opened.index,
+        records: opened.shards,
     };
     for &(holding, pool, units, cents, cost) in held {
         let basis = [cents, cents + 7];

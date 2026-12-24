@@ -32,16 +32,6 @@ open Merrillfront Merrillfront.Law Merrillfront.Cast Merrillfront.Monthly Merril
   Merrillfront.Simulator.Ledger.Lots Merrillfront.HouseholdExamples Merrillfront.RustBooks Merrillfront.Monthly.Scheduled
   Merrillfront.Simulator.Ledger.Lots.SaleLift
 
-/-- The opened sleeve, with the books it stands for: no block anywhere, no ticket, one pool. -/
-theorem fresh_books : ∃ b : RustSpecBooks 2 Acct, LotsInv index shards (fun _ => b) ∧
-    (∀ a, b.holdings.lots a = []) ∧ index.pools.val.length = 1 ∧ index.lots.val = [] ∧
-    index.received.val = 0 ∧ ∀ o, o < 2 → (index.totals.val[o]!).1.val = 0 ∧ (index.totals.val[o]!).2.val = 0 := by
-  obtain ⟨o, ho, post⟩ := Journal.ok_of_spec (open_spec 1#usize 0#usize units)
-  rw [open_eq] at ho
-  obtain rfl := Result.ok_injective ho
-  obtain ⟨b, -, empty, -, -, len, -, lots, rec, -, tot, -, -, linv⟩ := post raw count index rfl
-  exact ⟨b, linv shards (by simp [shards]), empty, by simpa using len, lots, rec, tot⟩
-
 /-- **What the receipt of the opening lot leaves in the stock sleeve**: books that stand for its
 shards, with the one block, of the lot's 100,000 units of pool 0, in the purchase holding of the first
 shard and no other block; the bond sleeve, the rate and the day as opened. -/
@@ -50,17 +40,17 @@ theorem gain_receipt (day : U64) : ∃ (bs : ℕ → RustSpecBooks 2 Acct) (blk 
     (∀ i, i ≠ 0 → ∀ a, (bs i).holdings.lots a = []) ∧
     (∀ a, (bs 0).holdings.lots a = if a = Acct.of 2#usize then [some blk] else []) ∧
     blk.security = 0 ∧ blk.shares = 100_000 ∧
-    ((gainLots day).sleeves 0).index.pools.val.length = 1 ∧
+    ((gainLots day).sleeves 0).index.pools.val.length = 2 ∧
     (gainLots day).sleeves 1 = (lotsAt day).sleeves 1 ∧ (gainLots day).fx = (lotsAt day).fx ∧
     (gainLots day).day = day := by
-  obtain ⟨b, inv, empty, len, -, rec, tot⟩ := fresh_books
+  obtain ⟨b, inv, empty, len, -, rec, tot⟩ := fresh 0
   have inv' : LotsInv ((lotsAt day).sleeves 0).index ((lotsAt day).sleeves 0).shards (fun _ => b) := inv
   obtain ⟨out, hout, post⟩ := spec_ok_val (receive_spec inv' gainLot.holding gainLot.pool gainLot.acquired gainLot.day
     gainLot.q gainLot.cost gainLot.basis (by decide) (by rw [lotsAt_sleeves]; simp [gainLot, len]) (by simp [gainLot, gainDate]))
   rcases post with ⟨r, -⟩ | ⟨-, ok, rcv⟩
   · exfalso
     have t0 := tot 0 (by decide); have t1 := tot 1 (by decide)
-    change Refuses index gainLot.q gainLot.basis at r
+    change Refuses (sleeve 0).index gainLot.q gainLot.basis at r
     have m : Usize.max ≥ 2 ^ 32 - 1 := by rcases Usize.bounds_eq with h | h <;> rw [h] <;> simp [U32.max, U64.max, U32.numBits, U64.numBits]
     simp only [Refuses, gainLot, gainUnits, gainBasis, rec, t0.1, t0.2, t1.1, t1.2] at r
     simp [U64.max, U64.numBits, Array.make] at r
@@ -69,8 +59,11 @@ theorem gain_receipt (day : U64) : ∃ (bs : ℕ → RustSpecBooks 2 Acct) (blk 
   simp only at ok rcv
   subst ok
   have e : gainLots day = (lotsAt day).withSleeve 0 i' s' := by
-    have h2 := gain_received hout
-    exact (Prod.mk.inj (Result.ok_injective ((gainLots_eq day).symm.trans h2))).2
+    have h2 := hout.symm
+    rw [lotsAt_sleeves] at h2
+    obtain ⟨-, h3⟩ := Prod.mk.inj (Result.ok_injective (h2.trans gain_accepted.choose_spec.choose_spec))
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj h3
+    rfl
   obtain ⟨closing, changes, blk, acq, -, at0, sec, total, -, linv, -⟩ := rcv
   obtain ⟨pos, paidFor, drawn, hh, -, -⟩ := TieShelter.acquire_facts acq
   obtain ⟨-, hpf⟩ := Holdings.withdraw_accepted _ _ _ _ drawn
@@ -275,9 +268,9 @@ theorem g_buy1 (day : U64) : RealBuy (gainLots day) 1 20_000#u64 1_000_000_000_0
     exact g_convert
   · rw [s1]
     intro r
-    obtain ⟨-, -, -, -, -, rec, tot⟩ := fresh_books
+    obtain ⟨-, -, -, -, -, rec, tot⟩ := fresh 1
     have t0 := tot 0 (by decide); have t1 := tot 1 (by decide)
-    change Refuses index 20_000#u64 (Std.Array.make 2#usize [22_00#u64, 2_200_000_000#u64]) at r
+    change Refuses (sleeve 1).index 20_000#u64 (Std.Array.make 2#usize [22_00#u64, 2_200_000_000#u64]) at r
     have m : Usize.max ≥ 2 ^ 32 - 1 := by
       rcases Usize.bounds_eq with h | h <;> rw [h] <;> simp [U32.max, U64.max, U32.numBits, U64.numBits]
     simp only [Refuses, rec, t0.1, t0.2, t1.1, t1.2] at r
@@ -403,7 +396,7 @@ def gOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
 def gSell : Sell (Fin 2) := ⟨0, 0, 50_000⟩
 
 /-- The taxable purchase: 20,000 units of the bond sleeve's security, bearing two dollars. -/
-def gBuy : Buy (Fin 2) ℕ := ⟨0, 1, 20_000, 2_00⟩
+def gBuy : Buy (Fin 2) ℕ := ⟨0, 3, 20_000, 2_00⟩
 
 /-- **What the household does in the gain July**: on the order's day it sells half of the opening lot
 and buys the bond sleeve's security in the taxable account, paying a fee of three dollars from it, and
@@ -563,7 +556,7 @@ theorem g_taxable (I : books.postings.Lots Inheriting) (tx : List (Sell (Fin 2))
   obtain ⟨blk', here, -, -⟩ := inv.live y1 (by rw [show ((gStart.lots.sleeves 0).index.lots.val) = [y1] from one]; simp)
   have r0 : 0 / 8 < (gStart.lots.sleeves 0).shards.length := inv.routed 0 (by
     obtain ⟨-, -, -, -, -, -, -, plen, -⟩ := gain_receipt gDay
-    rw [show (gStart.lots.sleeves 0).index.pools.val.length = 1 from plen]; decide)
+    rw [show (gStart.lots.sleeves 0).index.pools.val.length = 2 from plen]; decide)
   have tp8 : y1.pool.val / 8 = 0 := by rw [tp]
   have r0' : 0 < (gStart.lots.sleeves ⟨0, hs⟩).shards.length := r0
   rw [flat_one (y1, 50_000) (fun x => x.1.pool.val / 8) tp8 _ r0'] at hsl
@@ -644,7 +637,7 @@ theorem g_gate : GateIn spec.taxable (StepExamples.law gMonth.taxYear) identical
     rw [(gain_fields 300_00 0).1]
     cases j <;> simp only [StepExamples.law, show gMonth.taxYear ≠ 2026 by decide, ↓reduceDIte] <;> decide
   checked := by
-    refine ⟨⟨noSales, noLots, oneBuy, noRelated, noLosses, oneBought, noBarred, 0#u64, 31#u64, 30#u64⟩, id,
+    refine ⟨⟨noSales, noLots, oneBuy, noRelated, noLosses, oneBought, noBarred, 0#u64, 31#u64, 30#u64⟩, Equiv.swap 1 3,
       0#usize, 0#usize, by simp [oneBought, oneBuy], fun j => ?_, july_losses_checked, july_buys_checked,
       fun sold ops ok => ?_⟩
     · cases j <;> simp only [StepExamples.law, show gMonth.taxYear ≠ 2026 by decide, ↓reduceDIte] <;> decide
@@ -912,7 +905,7 @@ theorem g_for :
 theorem g_tied (n : ℕ) :
     Tied realLots reading pool zeroEngine gConv person zeroReadings StepExamples.plans identical
       (fun _ => zeroAssess) (fun _ => zeroCarry) n gMonth gStart (houseG 300_00 0) :=
-  gain_tied _ g_journal gConv 300_00#u64 0#u64 twice gDay gMonth (by decide) (by decide) n
+  gain_tied _ g_journal gConv 300_00#u64 0#u64 twice gDay gMonth (by decide) (by decide) 7#u32 (by decide) n
 
 /-- **The gain July, fed to the tie from its statement alone**: `Tied` names its sales, the taxable
 sale of half the opening lot and no sheltered one, so the household's action, told as `Case.For` asks

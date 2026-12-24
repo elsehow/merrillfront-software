@@ -7,6 +7,7 @@
 use super::*;
 use proptest::prelude::*;
 use rust_decimal::Decimal;
+use std::collections::BTreeSet;
 
 fn ada_ben() -> [MemberId; 2] {
     joint().filers
@@ -19,8 +20,6 @@ fn owned_by(holding: TaxAttribution) -> Ownership {
     Ownership {
         filers: [a, b],
         taxable: holding,
-        wage_earner: a,
-        opening_loss_owner: a,
         first_death: None,
     }
 }
@@ -134,9 +133,9 @@ fn a_spousal_death_steps_up_the_us_basis_and_carries_the_canadian_cost_over() {
     let o = opening(vec![
         lot(Asset::Stock, 900., 600., 600.),
         lot(Asset::Stock, 1_800., 2_400., 2_400.),
-        lot(Asset::Stock, 1_000., 800., 800.),
+        bens(lot(Asset::Stock, 1_000., 800., 800.)),
     ]);
-    let mut facts = owner_opening(&[Some(0), Some(0), Some(1)]);
+    let mut facts = owner_opening();
     facts.first_death = ada_dies_in_month_five(false);
     let mut book = configured(&o, &rules(), &facts).unwrap();
     assert_eq!(book.books.pair[STOCK].canadian_cost(0), 3_000.);
@@ -282,7 +281,7 @@ fn opening_cash_beside_a_lot_stays_cash_with_its_amount_as_basis() {
 fn bought_in_january(k: f64) -> Ledger {
     let mut o = opening(vec![lot(Asset::Stock, 1_400. * k, 1_000. * k, 1_000. * k)]);
     o.start = YearMonth::new(2026, 1).unwrap();
-    o.positions[0].acquired = Some(Date::from_ymd(2026, 1, 5).unwrap());
+    o.lots[0].acquired = Date::from_ymd(2026, 1, 5).unwrap();
     household(&o, &rules()).unwrap()
 }
 
@@ -403,6 +402,7 @@ fn cash_household(held_cash: &[f64], order: &[usize]) -> Ledger {
         .map(|i| (i > 0).then(|| [format!("STOCK {i}"), format!("BOND {i}")]))
         .collect();
     o.accounts = treatments;
+    o.balances.truncate(held_cash.len());
     o.account_plans = vec![None; held_cash.len()];
     let mut rules = rules();
     rules.rebalancing_rule.cash_order = order.iter().map(|&a| o.account_names[a].clone()).collect();

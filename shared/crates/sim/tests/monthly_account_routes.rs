@@ -2,8 +2,8 @@ use domain::{YearMonth, id::MemberId, tax_attribution::TaxAttribution, time::Dat
 use portfolio::units;
 use sim::{
     account_ledger::{
-        Asset, IncomeTax, Ledger, Opening, OwnerOpening, Position, Rules, TaxPosition, Treatment,
-        Wages, YearToDate,
+        Asset, Balance, IncomeTax, Ledger, Lot, Opening, OwnerOpening, Pool, Rules, TaxPosition,
+        Treatment, Wages, YearToDate,
     },
     runner::accounts,
 };
@@ -16,48 +16,37 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
     let months = [start, date(4, 1)];
     let essential = [4_000, 2_400];
     let flexible = [1_000, 1_200];
+    // The stock lot is the first filer's.
+    let [ada, ben] = [1, 2].map(|n| MemberId::from_path_local(1, n));
     let opening = Opening {
         start: YearMonth::from_date(start),
         accounts: vec![Treatment::Taxable],
         account_names: vec!["taxable".into()],
         account_funds: vec![None],
         account_plans: vec![None],
-        share_price_usd: [1., 1.],
-        positions: vec![
-            Position {
-                account: 0,
-                asset: Asset::Stock,
-                value: 80.,
-                pool: Some("INDEX".into()),
-                shares: Some(80.into()),
-                us_cost: 80.,
-                ca_cost: 80.,
-                acquired: Some(start),
-            },
-            Position {
-                account: 0,
-                asset: Asset::Cash,
-                value: 20.,
-                pool: None,
-                shares: None,
-                us_cost: 0.,
-                ca_cost: 0.,
-                acquired: None,
-            },
-        ],
-        us_short_term_loss_carryforward: 0.,
-        us_long_term_loss_carryforward: 0.,
-        canadian_net_capital_loss: 0.,
+        balances: vec![Balance {
+            cash: 2_000,
+            units: [0; 2],
+        }],
+        pools: [("INDEX", Asset::Stock), ("BONDS", Asset::Bond)]
+            .map(|(name, asset)| {
+                let ticks = 10_000;
+                (name.into(), Pool { asset, ticks })
+            })
+            .into(),
+        lots: vec![Lot {
+            pool: "INDEX".into(),
+            owner: ada,
+            share_parts: 800_000,
+            us_cost: 8_000,
+            ca_cost: 8_000,
+            acquired: start,
+        }],
+        carried_losses: [[0; 3]; 2],
         usd_per_cad: 1.,
         tax_year: tax::engine::figures::YEAR,
         us_filing_status: tax::us::federal::FilingStatus::MarriedJoint,
-        dates_of_birth: vec![
-            Date::from_ymd(1970, 3, 1).unwrap(),
-            Date::from_ymd(1972, 3, 1).unwrap(),
-        ],
-        wage_usd: 0.,
-        wage_cad: 0.,
-        working_months: 0,
+        dates_of_birth: [1970, 1972].map(|year| Date::from_ymd(year, 3, 1).unwrap()),
         // A year before with no tax, nothing paid toward either year.
         tax_position: TaxPosition {
             tax: [0; 2],
@@ -102,18 +91,13 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
         }))
         .unwrap(),
     };
-    // The household's configuration: the stock lot is the first filer's.
-    let [ada, ben] = [1, 2].map(|n| MemberId::from_path_local(1, n));
     let mut ledger = Ledger::open_with_owners(
         &opening,
         &rules,
         &OwnerOpening {
             filers: [ada, ben],
-            positions: vec![Some(ada), None],
             purchase_owner: TaxAttribution::SoleOwner(ada),
             cash_interest_owner: TaxAttribution::SoleOwner(ada),
-            wages_usd: [0.; 2],
-            opening_loss_owner: ada,
             first_death: None,
             last_death: None,
         },

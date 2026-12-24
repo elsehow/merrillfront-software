@@ -35,7 +35,7 @@ fn invented_life() -> Life {
             Some(["RRSP-STOCK".into(), "RRSP-BOND".into()]),
         ],
         account_plans: vec![None, Some(Plan::Ira), Some(Plan::RrspOtherProvince)],
-        positions: vec![
+        ..opening(vec![
             held(0, Asset::Cash, 20_000.),
             lot(Asset::Stock, 600_000., 250_000., 230_000.),
             lot(Asset::Stock, 200_000., 180_000., 170_000.),
@@ -44,8 +44,7 @@ fn invented_life() -> Life {
             held(1, Asset::Bond, 200_000.),
             held(2, Asset::Stock, 150_000.),
             held(2, Asset::Bond, 250_000.),
-        ],
-        ..opening(vec![])
+        ])
     };
     let mut section = section();
     section.sheltered.buy_stock_order = vec!["plan".into(), "rrsp".into()];

@@ -396,20 +396,10 @@ fn pooled() -> Vec<bool> {
     flags
 }
 
-/// A sleeve's opening state, for `pools` pools of which purchases go to
-/// `purchase_pool`, its three holdings held in `units`: the books every shard
-/// starts as (no cash, no lot, no record; distinct titles for each sole owner
-/// and the purchase instruction), the number of shards (one per `GROUP` pools)
-/// and the index (no lot, nothing cached). `None` if the purchase pool is not
-/// one of the pools or a holding's units are not weights.
-pub fn open(
-    pools: usize,
-    purchase_pool: usize,
-    units: [[u64; 2]; 3],
-) -> Option<(Books, usize, Index)> {
-    if purchase_pool >= pools {
-        return None;
-    }
+/// The books every shard of a sleeve opens as, its three holdings held in
+/// `units`: no cash, no lot, no record; distinct titles for each sole owner
+/// and the purchase instruction. `None` if a holding's units are not weights.
+fn blank(units: &[[u64; 2]; 3]) -> Option<Books> {
     let Some(first) = title(units[0]) else {
         return None;
     };
@@ -423,21 +413,60 @@ pub fn open(
     shard.open_account(pooled(), first);
     shard.open_account(pooled(), second);
     shard.open_account(pooled(), purchase);
+    Some(shard)
+}
+
+/// `shards` and `more` further [`blank`] ones.
+fn blanks<S: From<Books>>(
+    units: &[[u64; 2]; 3],
+    more: usize,
+    mut shards: Vec<S>,
+) -> Option<Vec<S>> {
+    if more == 0 {
+        return Some(shards);
+    }
+    let Some(shard) = blank(units) else {
+        return None;
+    };
+    shards.push(S::from(shard));
+    blanks(units, more - 1, shards)
+}
+
+/// A sleeve with no lot, of `pools` pools of which purchases go to
+/// `purchase_pool`, its three holdings held in `units`: one shard for each
+/// `GROUP` pools, nothing cached and no loss. `None` if the purchase pool is
+/// not one of the pools or a holding's units are not weights.
+pub fn open<S: From<Books>>(
+    pools: usize,
+    purchase_pool: usize,
+    units: &[[u64; 2]; 3],
+) -> Option<Sleeve<S>> {
+    if purchase_pool >= pools {
+        return None;
+    }
     let mut cache = Vec::with_capacity(pools);
+    let mut losses = Vec::with_capacity(pools);
     let mut pool: usize = 0;
     while pool < pools {
         cache.push([(0, 0); 2]);
+        losses.push(None);
         pool += 1;
     }
     let partial: usize = if pools % GROUP == 0 { 0 } else { 1 };
-    let index = Index {
-        lots: Vec::new(),
-        pools: cache,
-        totals: [(0, 0); 2],
-        purchase_pool,
-        received: 0,
+    let Some(shards) = blanks(units, pools / GROUP + partial, Vec::new()) else {
+        return None;
     };
-    Some((shard, pools / GROUP + partial, index))
+    Some(Sleeve {
+        index: Index {
+            lots: Vec::new(),
+            pools: cache,
+            totals: [(0, 0); 2],
+            purchase_pool,
+            received: 0,
+        },
+        shards,
+        losses,
+    })
 }
 
 /// Where a lot of this `key` enters the list. The list is ascending in the

@@ -10,16 +10,17 @@
 //! iterator adapters; a fault leaves a function by `?`, never from a loop.
 #![allow(clippy::too_many_arguments)]
 
-use crate::lots::{Held, Inherit, Intake, Pick, PoolBook, SaleBook, Step};
+use crate::lots::{self, Held, Inherit, Intake, Pick, PoolBook, SaleBook, Step};
 use crate::paying::{self, share_of, Paying, ASSESSED_IN, CANADA, US};
 use crate::postings::{
-    carry, grow as pay_out, owe, part, payments, trade, worth, Account, Fault, Lots, Rates, BOND,
-    RATE, STOCK,
+    carry, cost_of_a_share, grow as pay_out, owe, part, payments, trade, worth, Account, Fault,
+    Lots, Rates, BOND, RATE, STOCK,
 };
 use crate::year::{
     self, accrue, add_canadian, add_pay, clamp, clear, credit, due, post_bill, tally_payouts,
     to_usd, Banks, Gains, Payouts, Rows, Weights,
 };
+use crate::Books;
 use taxes::returns::sales::Sale;
 
 /// The ledger's money: each account's cash and sheltered units, and the tax
@@ -326,6 +327,173 @@ pub fn opening_owing(month: u32, position: &Position) -> Result<Owing, Fault> {
         });
     }
     Ok(Owing { before, this })
+}
+
+/// One Canadian identical-property pool as the opening states it: the sleeve
+/// its security is of, stock (0) or bond (1), and the price of a share in
+/// ticks, hundredths of a cent.
+#[derive(Clone, Copy, Debug)]
+pub struct Pool {
+    pub sleeve: usize,
+    pub ticks: u64,
+}
+
+/// One taxable lot as the opening states it: its pool, the one of a sleeve's
+/// holdings its owner's lots are in, the day its US holding period starts, its
+/// ten-thousandths of a share, and its whole cost in US and in Canadian cents.
+#[derive(Clone, Copy, Debug)]
+pub struct Lot {
+    pub pool: usize,
+    pub holding: usize,
+    pub acquired: taxes::Date,
+    pub parts: u64,
+    pub basis: [u64; 2],
+}
+
+/// The household as a run opens, in `month` of the calendar: its accounts, the
+/// year's figures before the opening, its tax position, and its taxable lots
+/// with the pools they are of, the pool each sleeve's purchases join, who owns
+/// each of a sleeve's holdings and the exchange rate over `RATE`.
+#[derive(Clone, Debug)]
+pub struct Opening {
+    pub month: u32,
+    pub accounts: Vec<Account>,
+    pub tallies: Tallies,
+    pub pay: Pay,
+    pub annual: Annual,
+    pub cash_weights: [u64; 2],
+    pub position: Position,
+    pub pools: Vec<Pool>,
+    pub purchase: [usize; 2],
+    pub titles: [Title; 3],
+    pub lots: Vec<Lot>,
+    pub fx: u64,
+}
+
+/// Receive one opening lot: a sleeve unit is worth a hundred-millionth of a
+/// dollar at the opening, so a ten-thousandth of a share holds as many units
+/// as its pool's price has ticks.
+fn receive_lot<S: PoolBook + Intake>(
+    held: &mut Held<S>,
+    pools: &Vec<Pool>,
+    lot: &Lot,
+) -> Result<(), Fault> {
+    if lot.pool >= pools.len() || lot.holding > lots::PURCHASE_HOLDING {
+        return Err(Fault::Lots("a lot names no pool or no owner"));
+    }
+    let pool = pools[lot.pool];
+    let Some(units) = lot.parts.checked_mul(pool.ticks) else {
+        return Err(Fault::Quantity);
+    };
+    let Some(cost) = cost_of_a_share(lot.basis[0], units) else {
+        return Err(Fault::Quantity);
+    };
+    let day = first_of(lot.acquired.year, lot.acquired.month)? + (lot.acquired.day as u64 - 1);
+    let sleeve = &mut held.pair[pool.sleeve];
+    let (index, shards) = (&mut sleeve.index, &mut sleeve.shards);
+    match lots::receive(
+        index,
+        shards,
+        lot.holding,
+        lot.pool,
+        day,
+        units,
+        lot.basis,
+        cost,
+    ) {
+        Ok(()) => Ok(()),
+        Err(why) => Err(Fault::Lots(why)),
+    }
+}
+
+/// Receive the opening's lots in turn, up to the first refused.
+fn receive_lots<S: PoolBook + Intake>(
+    held: &mut Held<S>,
+    pools: &Vec<Pool>,
+    stated: &Vec<Lot>,
+) -> Result<(), Fault> {
+    let mut fault: Option<Fault> = None;
+    let mut i = 0;
+    while i < stated.len() {
+        if let Err(f) = receive_lot(held, pools, &stated[i]) {
+            fault = Some(f);
+            break;
+        }
+        i += 1;
+    }
+    if let Some(f) = fault {
+        return Err(f);
+    }
+    Ok(())
+}
+
+/// **The ledger as a run opens**: nothing billed or overdue, the tax owing as
+/// [`opening_owing`] makes it of the household's position, no one dead, and
+/// each lot received into its pool's sleeve. Refused if a figure does not fit,
+/// a lot is refused or a purchase pool is not of its sleeve.
+pub fn open<S: From<Books> + PoolBook + Intake>(
+    opening: Opening,
+) -> Result<(State, Held<S>), Fault> {
+    let owing = opening_owing(opening.month, &opening.position)?;
+    let titles = opening.titles;
+    let units = [titles[0].units, titles[1].units, titles[2].units];
+    let n = opening.pools.len();
+    let Some(stock) = lots::open(n, opening.purchase[STOCK], &units) else {
+        return Err(Fault::Lots(
+            "the holdings have no owner or purchases no pool",
+        ));
+    };
+    let Some(bond) = lots::open(n, opening.purchase[BOND], &units) else {
+        return Err(Fault::Lots(
+            "the holdings have no owner or purchases no pool",
+        ));
+    };
+    if opening.pools[opening.purchase[STOCK]].sleeve != STOCK
+        || opening.pools[opening.purchase[BOND]].sleeve != BOND
+    {
+        return Err(Fault::Lots("a purchase pool is of the other sleeve"));
+    }
+    let mut held = Held {
+        pair: [stock, bond],
+        bought: no_days(opening.accounts.len()),
+        titles,
+        steps: [None, None, None],
+        fx: opening.fx,
+        day: 0,
+        gains: [[0; 3]; 2],
+        rows: no_rows(),
+    };
+    receive_lots(&mut held, &opening.pools, &opening.lots)?;
+    let state = State {
+        cash: Cash {
+            accounts: opening.accounts,
+            bill: 0,
+            overdue: 0,
+        },
+        tallies: opening.tallies,
+        who: Who {
+            tax_month: 0,
+            last_closed: None,
+            cash_weights: opening.cash_weights,
+            died: [None, None],
+        },
+        pay: opening.pay,
+        annual: opening.annual,
+        owing,
+        estimate: [0; 2],
+    };
+    Ok((state, held))
+}
+
+/// No purchase yet, for each of `accounts` accounts.
+fn no_days(accounts: usize) -> Vec<[Option<u64>; 2]> {
+    let mut days = Vec::with_capacity(accounts);
+    let mut a = 0;
+    while a < accounts {
+        days.push([None, None]);
+        a += 1;
+    }
+    days
 }
 
 /// One month's growth: interest and payouts into the accounts, and the

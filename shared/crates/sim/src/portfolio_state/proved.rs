@@ -10,6 +10,7 @@ pub(crate) const SHARE_UNITS: f64 = 1e8;
 pub(crate) const US: usize = 0;
 
 /// Whole hundred-millionths of a share, rounded to the nearest.
+#[cfg(test)]
 pub(crate) fn to_units(quantity: f64) -> u64 {
     if quantity.is_finite() && quantity > 0. {
         (quantity * SHARE_UNITS).round() as u64

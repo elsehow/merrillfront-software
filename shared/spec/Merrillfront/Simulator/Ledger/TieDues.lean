@@ -653,10 +653,9 @@ theorem nominalV_rate (v : ℤ) (lo : -2 ^ 63 < v) (hi : v ≤ 2 ^ 63 - 1) : Clo
   unfold clampV Merrillfront.Simulator.Ledger.hi Merrillfront.Simulator.Ledger.lo
   omega
 
-/-- **The scope of the opening, for its tax**, at the opening month `now`, the ledger's owing `o` being
-what the opening's tax position `p` makes:
-* `built`: the shell opens the owing by the proved rule (`ledger::opening_owing`), in the opening's
-  month of the calendar;
+/-- **The scope of the opening, for its tax**, at the opening month `now`: the request opens in the month `m`
+of the calendar and states the household's tax position `p` for the year before.
+* `month`: `m` is the opening's month;
 * `assessed_before`: from March the household's year before is assessed at the stated tax less its refund
   and base; before March it is not yet assessed;
 * `base_before`: the year before's own base is the one the year before it made;
@@ -668,8 +667,8 @@ what the opening's tax position `p` makes:
 * `nothing_later`: no later year is assessed or was demanded anything on account;
 * `dated`: the household's records are dated no later than the opening year. -/
 structure OpeningIn (country : Fin 2 → J) (now : Month) (h : Household J P (Fin N) Sec W Status Item Carry)
-    (p : books.ledger.Position) (o : books.ledger.Owing) : Prop where
-  built : ∃ m : U32, m.val = calendar now ∧ books.ledger.opening_owing m p = Result.ok (core.result.Result.Ok o)
+    (m : U32) (p : books.ledger.Position) : Prop where
+  month : m.val = calendar now
   assessed_before : ∀ k : Fin 2, h.assessed (country k) now.taxYear.before =
     if 3 ≤ calendar now then
       some ⟨(p.tax.val[k.val]!).val.toNat, (-(p.tax.val[k.val]!).val).toNat, (p.next.val[k.val]!).val⟩
@@ -690,9 +689,9 @@ structure OpeningIn (country : Fin 2 → J) (now : Month) (h : Household J P (Fi
 opening's tax position makes (`ledger::opening_owing`), and the household opens as `OpeningIn` says. A
 close the opening states is made from its own tax at the unit level (`closed_from`). -/
 theorem opening (country : Fin 2 → J) {now : Month} {h : Household J P (Fin N) Sec W Status Item Carry}
-    {p : books.ledger.Position} {o : books.ledger.Owing} (oin : OpeningIn country now h p o) :
-    DuesCorr country now h o := by
-  obtain ⟨m, hm, hb⟩ := oin.built
+    {m : U32} {p : books.ledger.Position} {o : books.ledger.Owing} (oin : OpeningIn country now h m p)
+    (hb : books.ledger.opening_owing m p = Result.ok (core.result.Result.Ok o)) : DuesCorr country now h o := by
+  have hm := oin.month
   have spec := opening_owing_spec m p
   rw [hb, WP.spec_ok] at spec
   obtain ⟨-, -, jan, cl, hw, hn, hl, ht⟩ := spec o rfl

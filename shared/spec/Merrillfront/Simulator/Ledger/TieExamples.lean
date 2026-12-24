@@ -111,11 +111,13 @@ theorem units_ix (i : Usize) (hi : i.val < 3) : units.index_usize i = Result.ok 
   have : i.val = 0 ∨ i.val = 1 ∨ i.val = 2 := by omega
   rcases this with h | h | h <;> simp [Array.index_usize, units, h]
 
-/-- **`lots::open` opens a sleeve of one pool, its purchase pool the first, for the units.** -/
-theorem open_units : books.lots.open 1#usize 0#usize units ⦃ out => out.isSome ⦄ := by
-  unfold books.lots.open
-  split
-  · rename_i above; exact absurd above (by decide)
+/-- **`blank` makes the books of the units.** -/
+theorem blank_units : ∃ raw, books.lots.blank units = Result.ok (some raw) := by
+  suffices h : books.lots.blank units ⦃ out => out.isSome ⦄ by
+    obtain ⟨o, ho, isSome⟩ := Journal.ok_of_spec h
+    obtain ⟨raw, rfl⟩ := Option.isSome_iff_exists.mp isSome
+    exact ⟨raw, ho⟩
+  unfold books.lots.blank
   rw [units_ix 0#usize (by decide)]
   step with title_ones as ⟨o0, first, e0, g0, _⟩
   subst e0
@@ -138,37 +140,56 @@ theorem open_units : books.lots.open 1#usize 0#usize units ⦃ out => out.isSome
   step with open_next' st0 flags hflags first g0 (by omega) as ⟨_, shard1, b1, st1⟩
   step with open_next' st1 flags hflags second g1 (by omega) as ⟨_, shard2, b2, st2⟩
   step with open_next' st2 flags hflags purchase g2 (by omega) as ⟨_, shard3, b3, st3⟩
-  step with open_cache 1#usize as ⟨cache, hcache⟩
+  simp
+
+/-- The pool each sleeve buys: the first for stock, the second for bonds. -/
+def purchase : Array Usize 2#usize := Array.make 2#usize [0#usize, 1#usize]
+
+/-- **`lots::open` opens each sleeve of two pools for the units**, with the pool it buys. -/
+theorem opened (s : Fin 2) : ∃ sl, books.lots.open ofBooks 2#usize (purchase.val[s.val]'(by simp; omega)) units =
+    Result.ok (some sl) := by
+  suffices h : books.lots.open ofBooks 2#usize (purchase.val[s.val]'(by simp; omega)) units ⦃ out => out.isSome ⦄ by
+    obtain ⟨o, ho, isSome⟩ := Journal.ok_of_spec h
+    obtain ⟨sl, rfl⟩ := Option.isSome_iff_exists.mp isSome
+    exact ⟨sl, ho⟩
+  have inside : ¬ purchase.val[s.val]'(by simp; omega) ≥ 2#usize := by fin_cases s <;> decide
+  unfold books.lots.open
+  simp only [inside, ↓reduceIte]
+  step with open_cache 2#usize as ⟨cache, losses, hcache⟩
   unfold books.lots.GROUP
   step as ⟨rest, hrest⟩
   have ne : rest ≠ 0#usize := fun e => by rw [e] at hrest; simp at hrest
   simp only [ne, ↓reduceIte, bind_ok]
   step as ⟨whole, hwhole⟩
   step as ⟨count, hcount⟩
+  obtain ⟨raw, made⟩ := blank_units
+  obtain ⟨v, hv, -⟩ := blanks_some made count.val count (alloc.vec.Vec.new _) rfl (by simp; scalar_tac)
+  rw [hv]
   simp
 
-theorem opened : ∃ raw k index, books.lots.open 1#usize 0#usize units = Result.ok (some (raw, k, index)) := by
-  obtain ⟨o, ho, isSome⟩ := Journal.ok_of_spec open_units
-  obtain ⟨⟨raw, k, index⟩, rfl⟩ := Option.isSome_iff_exists.mp isSome
-  exact ⟨raw, k, index, ho⟩
+/-- The sleeve `lots::open` opens. -/
+noncomputable def sleeve (s : Fin 2) : books.lots.Sleeve books.Books := (opened s).choose
 
-/-- The shard `lots::open` returns. -/
-noncomputable def raw : books.Books := opened.choose
-/-- How many shards it asks for. -/
-noncomputable def count : Usize := opened.choose_spec.choose
-/-- The index it returns. -/
-noncomputable def index : books.lots.Index := opened.choose_spec.choose_spec.choose
+theorem open_eq (s : Fin 2) :
+    books.lots.open ofBooks 2#usize (purchase.val[s.val]'(by simp; omega)) units = Result.ok (some (sleeve s)) :=
+  (opened s).choose_spec
 
-theorem open_eq : books.lots.open 1#usize 0#usize units = Result.ok (some (raw, count, index)) :=
-  opened.choose_spec.choose_spec.choose_spec
-
-/-- The sleeve's shards: the shard copied as many times as `lots::open` asks. -/
-noncomputable def shards : Slice books.Books :=
-  Slice.from (List.replicate count.val raw) (by simp; scalar_tac)
+/-- **What an opened sleeve is**: it stands for books with no block and no record, has two pools and buys
+its own, and has received nothing and totals nothing. -/
+theorem fresh (s : Fin 2) : ∃ b : RustSpecBooks 2 Acct,
+    LotsInv (sleeve s).index (sleeve s).shards.slice (fun _ => b) ∧ (∀ a, b.holdings.lots a = []) ∧
+      (sleeve s).index.pools.val.length = 2 ∧ (sleeve s).index.purchase_pool = purchase.val[s.val]'(by simp; omega) ∧
+      (sleeve s).index.received.val = 0 ∧
+      ∀ o, o < 2 → ((sleeve s).index.totals.val[o]!).1.val = 0 ∧ ((sleeve s).index.totals.val[o]!).2.val = 0 := by
+  obtain ⟨o, ho, post⟩ := Journal.ok_of_spec (open_spec 2#usize (purchase.val[s.val]'(by simp; omega)) units)
+  rw [open_eq] at ho
+  obtain rfl := Result.ok_injective ho
+  obtain ⟨b, inv, empty, -, -, len, buys, rec, tot⟩ := post _ rfl
+  exact ⟨b, inv, empty, by simpa using len, buys, rec, tot⟩
 
 /-- **The real lots at the opening**, each sleeve opened by `lots::open`, the month's date `day`. -/
 noncomputable def lotsAt (day : U64) : Inheriting where
-  pair := Array.repeat 2#usize ⟨index, ⟨shards⟩, alloc.vec.Vec.new _⟩
+  pair := Array.make 2#usize [sleeve 0, sleeve 1]
   bought := alloc.vec.Vec.new _
   titles := Array.repeat 3#usize ⟨units.val[0]!, false⟩
   steps := Array.repeat 3#usize none
@@ -177,18 +198,17 @@ noncomputable def lotsAt (day : U64) : Inheriting where
   gains := Array.repeat 2#usize (Array.repeat 3#usize 0#i64)
   rows := Array.repeat 2#usize (Array.repeat 2#usize (alloc.vec.Vec.new _))
 
-@[simp] theorem lotsAt_sleeves (day : U64) (s : Fin 2) : (lotsAt day).sleeves s = ⟨index, shards⟩ := by
+@[simp] theorem lotsAt_sleeves (day : U64) (s : Fin 2) :
+    (lotsAt day).sleeves s = ⟨(sleeve s).index, (sleeve s).shards.slice⟩ := by
   fin_cases s <;> rfl
 
 theorem shell_opening (day : U64) (s : Fin 2) : ShellOpening (lotsAt day) s units :=
-  ⟨⟨1#usize, 0#usize, raw, count, by rw [lotsAt_sleeves]; exact open_eq, by simp [shards]⟩⟩
+  ⟨⟨2#usize, _, sleeve s, open_eq s, lotsAt_sleeves day s⟩⟩
 
-theorem purchase_pool (day : U64) (s : Fin 2) : ((lotsAt day).sleeves s).index.purchase_pool.val = 0 := by
-  obtain ⟨o, ho, post⟩ := Journal.ok_of_spec (open_spec 1#usize 0#usize units)
-  rw [open_eq] at ho
-  obtain rfl := Result.ok_injective ho
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, e, -⟩ := post raw count index rfl
-  simp [e]
+theorem purchase_pool (day : U64) (s : Fin 2) : ((lotsAt day).sleeves s).index.purchase_pool.val = s.val := by
+  obtain ⟨-, -, -, -, buys, -⟩ := fresh s
+  rw [lotsAt_sleeves, buys]
+  fin_cases s <;> rfl
 
 end Open
 
@@ -217,8 +237,8 @@ def reading : Lots.Reading Country Person ℕ 2 where
     · ext; omega
     · omega
 
-/-- Each sleeve buys its first pool. -/
-def pool : Fin 2 → ℕ := fun _ => 0
+/-- The stock sleeve buys the first pool, the bond sleeve the second (`purchase`). -/
+def pool : Fin 2 → ℕ := fun k => k.val
 
 /-- The household's owners of each of the three holdings of a sleeve. -/
 def title (_ : ℕ) : Ownership Person := joint
@@ -454,22 +474,142 @@ noncomputable def state (cash rrsp level day : U64) : MState spec Unit where
   rep := (spec.rep_cash _ _ _).mpr (opening_reads cash.val rrsp.val day).2
   shell := ()
 
-/-- **The opening, cash and figures** (`TieOpen.OpeningIn`), in any tax year, nothing of it before the
-opening (`TieOpen.nothing_to_date`), whoever the owners are and however the readings read the records. -/
-theorem opening_cash (cash rrsp level day : U64) (year : TaxYear) {person : Fin 2 → Person}
+/-- **The request of an opening** in the month `month` of the calendar, with the accounts `accounts` and the
+taxable lots `lots`, at the price level `level`: the two pools, of stock at a dollar a share and of bonds at
+ten cents, the three holdings of each sleeve Ada's and Ben's in equal shares, and no tax the year before. -/
+def request (accounts : alloc.vec.Vec books.postings.Account) (level : U64) (lots : alloc.vec.Vec books.ledger.Lot)
+    (month : U32) : books.ledger.Opening where
+  month := month
+  accounts := accounts
+  tallies := (ghost 0#u64 0#u64 level).tallies
+  pay := (ghost 0#u64 0#u64 level).pay
+  annual := (ghost 0#u64 0#u64 level).annual
+  cash_weights := Array.repeat 2#usize 1#u64
+  position := zeroPos
+  pools := alloc.vec.Vec.from [⟨0#usize, 10_000#u64⟩, ⟨1#usize, 1_000#u64⟩] (by simp; scalar_tac)
+  purchase := purchase
+  titles := Array.make 3#usize [⟨ones, false⟩, ⟨ones, false⟩, ⟨ones, false⟩]
+  lots := lots
+  fx := 1_000_000#u64
+
+theorem no_days_ok (n : Usize) : ∃ v, books.ledger.no_days n = Result.ok v := by
+  suffices h : books.ledger.no_days n ⦃ _ => True ⦄ by
+    obtain ⟨v, e, -⟩ := Journal.ok_of_spec h
+    exact ⟨v, e⟩
+  unfold books.ledger.no_days books.ledger.no_days_loop
+  apply loop.spec_decr_nat (measure := fun (x : alloc.vec.Vec (Array (Option U64) 2#usize) × Usize) => n.val - x.2.val)
+    (inv := fun (x : alloc.vec.Vec (Array (Option U64) 2#usize) × Usize) => x.2.val ≤ n.val ∧ x.1.val.length = x.2.val)
+  · rintro ⟨days, a⟩ ⟨le, len⟩
+    simp only at le len ⊢
+    unfold books.ledger.no_days_loop.body
+    split
+    · step with alloc.vec.Vec.push_spec days _ (by rw [len]; scalar_tac) as ⟨days1, h1⟩
+      step as ⟨a1, h2⟩
+      exact ⟨by scalar_tac, by rw [h1]; simp [len, h2], by scalar_tac⟩
+    · simp
+  · exact ⟨by scalar_tac, rfl⟩
+
+/-- **The ledger opens the request** with any figures of the year and any tax position, to those figures and
+the owing the position makes, when its lots are received into the opened sleeves (`received`). -/
+theorem figures_open (accounts : alloc.vec.Vec books.postings.Account) (level : U64)
+    (lots : alloc.vec.Vec books.ledger.Lot) (month : U32) (tallies : books.ledger.Tallies) (pay : books.ledger.Pay)
+    (annual : books.ledger.Annual) (position : books.ledger.Position) (owes : books.ledger.Owing)
+    (owing : books.ledger.opening_owing month position = Result.ok (.Ok owes)) (sleeves : Fin 2 → Lots.Sleeve)
+    (received : ∀ held : Lots.Inheriting, held.pair = (lotsAt 0#u64).pair → ∃ held' : Lots.Inheriting,
+      books.ledger.receive_lots Scheduled.poolBook Lots.intake held (request accounts level lots month).pools lots =
+        Result.ok (.Ok (), held') ∧ held'.sleeves = sleeves) :
+    ∃ held : Lots.Inheriting, books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake
+      { request accounts level lots month with tallies, pay, annual, position } =
+        Result.ok (.Ok (⟨⟨accounts, 0#i64, 0#u64⟩, tallies, (ghost 0#u64 0#u64 level).who, pay, annual, owes,
+          (ghost 0#u64 0#u64 level).estimate⟩, held)) ∧
+      sleeves = held.sleeves := by
+  obtain ⟨days, hdays⟩ := no_days_ok (alloc.vec.Vec.len accounts)
+  have stock := open_eq 0
+  have bond := open_eq 1
+  unfold books.ledger.open
+  simp only [request, owing, core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
+    Lots.index_ok _ 0#usize (show (0#usize).val < (3#usize).val by decide),
+    Lots.index_ok _ 1#usize (show (1#usize).val < (3#usize).val by decide),
+    Lots.index_ok _ 2#usize (show (2#usize).val < (3#usize).val by decide), books.postings.STOCK, books.postings.BOND,
+    Lots.index_ok purchase 0#usize (by decide), Lots.index_ok purchase 1#usize (by decide),
+    alloc.vec.Vec.index_slice_index]
+  erw [stock]
+  simp only [bind_ok]
+  erw [bond]
+  simp only [bind_ok]
+  obtain ⟨held, ran, same⟩ := received
+    { lotsAt 0#u64 with
+      bought := days
+      titles := Array.make 3#usize [⟨ones, false⟩, ⟨ones, false⟩, ⟨ones, false⟩]
+      steps := Array.make 3#usize [none, none, none] } rfl
+  refine ⟨held, ?_, same.symm⟩
+  have first : alloc.vec.Vec.index_usize (request accounts level lots month).pools 0#usize = Result.ok ⟨0#usize, 10_000#u64⟩ := rfl
+  have second : alloc.vec.Vec.index_usize (request accounts level lots month).pools 1#usize = Result.ok ⟨1#usize, 1_000#u64⟩ := rfl
+  erw [first]
+  simp only [bind_ok, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+  erw [second]
+  simp only [bind_ok, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hdays, books.ledger.no_rows]
+  erw [ran]
+  simp only [bind_ok]
+  show Std.bind (Result.ok (core.ops.control_flow.ControlFlow.Continue ())) _ = _
+  rw [bind_ok]
+  rfl
+
+/-- **The ledger opens the request** after April to the examples' figures and lots (`figures_open`). -/
+theorem request_opens (accounts : alloc.vec.Vec books.postings.Account) (level : U64)
+    (lots : alloc.vec.Vec books.ledger.Lot) (month : U32) (after : 5 ≤ month.val) (le : month.val ≤ 12)
+    (sleeves : Fin 2 → Lots.Sleeve)
+    (received : ∀ held : Lots.Inheriting, held.pair = (lotsAt 0#u64).pair → ∃ held' : Lots.Inheriting,
+      books.ledger.receive_lots Scheduled.poolBook Lots.intake held (request accounts level lots month).pools lots =
+        Result.ok (.Ok (), held') ∧ held'.sleeves = sleeves) :
+    ∃ held : Lots.Inheriting, books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake
+      (request accounts level lots month) = Result.ok (.Ok (⟨⟨accounts, 0#i64, 0#u64⟩,
+        (ghost 0#u64 0#u64 level).tallies, (ghost 0#u64 0#u64 level).who, (ghost 0#u64 0#u64 level).pay,
+        (ghost 0#u64 0#u64 level).annual, zeroOwing, (ghost 0#u64 0#u64 level).estimate⟩, held)) ∧
+      sleeves = held.sleeves := by
+  obtain ⟨m, hm, owing⟩ := zero_opens month.val after le
+  obtain rfl : m = month := UScalar.eq_of_val_eq hm
+  exact figures_open accounts level lots m _ _ _ zeroPos zeroOwing owing sleeves received
+
+/-- A request of no lot receives none, and the opened sleeves stay. -/
+theorem none_received (day : U64) (pools : alloc.vec.Vec books.ledger.Pool) (held : Lots.Inheriting)
+    (pair : held.pair = (lotsAt 0#u64).pair) : ∃ held' : Lots.Inheriting,
+      books.ledger.receive_lots Scheduled.poolBook Lots.intake held pools (alloc.vec.Vec.new _) =
+        Result.ok (.Ok (), held') ∧ held'.sleeves = (lotsAt day).sleeves := by
+  refine ⟨held, ?_, ?_⟩
+  · unfold books.ledger.receive_lots books.ledger.receive_lots_loop
+    rw [loop]
+    simp [books.ledger.receive_lots_loop.body]
+  · funext s
+    simp only [Lots.Inheriting.sleeves, pair]
+    rfl
+
+/-- **The request of the opening** with `cash` in the taxable account and `rrsp` in the RRSP, no taxable
+lot. -/
+def openingOf (cash rrsp level : U64) (month : U32) : books.ledger.Opening :=
+  request (alloc.vec.Vec.from [account cash, rrspAccount rrsp] (by simp; scalar_tac)) level (alloc.vec.Vec.new _) month
+
+/-- **The state is the one the ledger opens** for that request. -/
+theorem opening_opened (cash rrsp level day : U64) (month : U32) (after : 5 ≤ month.val) (le : month.val ≤ 12) :
+    TieOpen.Opened (openingOf cash rrsp level month) (state cash rrsp level day) :=
+  request_opens _ level (alloc.vec.Vec.new _) month after le (lotsAt day).sleeves (none_received day _)
+
+/-- **The request states the household's cash and figures** (`TieOpen.OpeningIn`), in any tax year, nothing
+of it before the opening (`TieOpen.nothing_to_date`), whoever the owners are and however the readings read
+the records. -/
+theorem opening_cash (cash rrsp level : U64) (month : U32) (year : TaxYear) {person : Fin 2 → Person}
     {R : Readings Country Person (Fin 2) Item} :
-    TieOpen.OpeningIn spec year (state cash rrsp level day) (house cash.val rrsp.val) person R where
-  no_bill := rfl
-  no_overdue := rfl
-  figures := (TieOpen.nothing_to_date year (state cash rrsp level day).g.pay (state cash rrsp level day).g.annual (state cash rrsp level day).g.tallies _ person R rfl rfl rfl
+    TieOpen.OpeningIn spec year (openingOf cash rrsp level month) (house cash.val rrsp.val) person R where
+  figures := (TieOpen.nothing_to_date year (openingOf cash rrsp level month).pay (openingOf cash rrsp level month).annual
+    (openingOf cash rrsp level month).tallies _ person R rfl rfl rfl
     rfl rfl (by simp [house]) (by simp [house])).1
-  payouts := (TieOpen.nothing_to_date year (state cash rrsp level day).g.pay (state cash rrsp level day).g.annual (state cash rrsp level day).g.tallies _ person R rfl rfl rfl
+  payouts := (TieOpen.nothing_to_date year (openingOf cash rrsp level month).pay (openingOf cash rrsp level month).annual
+    (openingOf cash rrsp level month).tallies _ person R rfl rfl rfl
     rfl rfl (by simp [house]) (by simp [house])).2
-  accounts := by simp [state, ghost]
-  cash a := by
-    show (openBooks cash.val rrsp.val).holdings.cash a = _
+  cash := by
+    show _ = List.ofFn (openBooks cash.val rrsp.val).holdings.cash
     rw [(open_fields _ _).2.2.1]
-    fin_cases a <;> simp [state, ghost, cashOfs, cashOf, account, rrspAccount]
+    simp [openingOf, request, cashOfs, account, rrspAccount]
   units a ne k := by
     obtain ⟨-, -, -, -, -, blk, hl, hs, hn⟩ := open_fields cash.val rrsp.val
     have a1 : a = 1 := by fin_cases a; exact absurd rfl ne; rfl
@@ -477,21 +617,17 @@ theorem opening_cash (cash rrsp level day : U64) (year : TaxYear) {person : Fin 
     show _ = (((((openBooks cash.val rrsp.val).holdings.lots 1).filterMap id).filter (·.security = k.val)).map
       (·.shares)).sum
     rw [hl]
-    fin_cases k <;> simp [state, ghost, ledgerUnits, rrspAccount, hs, hn, rrspUnits]
+    fin_cases k <;> simp [openingOf, request, ledgerUnits, rrspAccount, hs, hn, rrspUnits]
   nothing_owed := rfl
   no_acquisitions _ := rfl
   no_losses _ := rfl
 
-/-- **The opening of the lots** (`TieOpen.LotsOpeningIn`): no taxable lot, and the RRSP's block. -/
-theorem opening_lots (cash rrsp level day : U64) :
-    TieOpen.LotsOpeningIn reading pool (lotsAt day) units [] title [rrspLot] (state cash rrsp level day)
-      (house cash.val rrsp.val) where
-  shell := shell_opening day
-  purchase := purchase_pool day
-  holdings := by simp
-  pools := by simp
-  days := by simp
-  received := rfl
+/-- **The request states the household's lots** (`TieOpen.LotsOpeningIn`): no taxable lot, and the RRSP's
+block. -/
+theorem opening_lots (cash rrsp level : U64) (month : U32) :
+    TieOpen.LotsOpeningIn reading pool (openingOf cash rrsp level month) [] title [rrspLot] (house cash.val rrsp.val) where
+  stated := .nil
+  purchase k := by fin_cases k <;> rfl
   titled := titled
   opened := opening_run cash.val rrsp.val
   us_lot := by
@@ -526,9 +662,9 @@ def zeroReadings : Readings Country Person (Fin 2) Item where
 /-- **The opening of the tax** (`TieDues.OpeningIn`), in a month of 2028 after April: the year before
 with no tax (`zeroPos`). -/
 theorem opening_tax (cash rrsp : ℕ) (now : Month) (after : 5 ≤ TieDues.calendar now)
-    (year : now.taxYear.year = 2028) :
-    TieDues.OpeningIn zeroReadings.country now (house cash rrsp) zeroPos zeroOwing where
-  built := zero_opens _ after (by unfold TieDues.calendar; omega)
+    (year : now.taxYear.year = 2028) {month : U32} (at_month : month.val = TieDues.calendar now) :
+    TieDues.OpeningIn zeroReadings.country now (house cash rrsp) month zeroPos where
+  month := at_month
   assessed_before k := by
     simp only [show 3 ≤ TieDues.calendar now by omega, ↓reduceIte]
     rcases TieDues.fin2 k with rfl | rfl <;> simp [house, zeroPos, TaxYear.before, year]
@@ -1262,8 +1398,9 @@ theorem may_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
     Tied I reading pool zeroEngine mayConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) n may
       mayState (house 300_00 0) :=
   opening_tied I reading pool zeroEngine mayConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) hj
-    mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] may (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
-    zeroPos (opening_tax 300_00 0 may (by decide) (by decide))
+    mayState (house 300_00 0) (openingOf 300_00#u64 0#u64 twice 5#u32) [] title [rrspLot] may
+    (opening_opened _ _ _ _ _ (by decide) (by decide)) (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
+    (opening_tax 300_00 0 may (by decide) (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
       fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) zero_alive (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) n
@@ -1997,8 +2134,9 @@ theorem july_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
     Tied I reading pool zeroEngine julyConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) n july
       julyState (house 300_00 0) :=
   opening_tied I reading pool zeroEngine julyConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) hj
-    julyState (house 300_00 0) (lotsAt _) units [] title [rrspLot] july (opening_cash _ _ _ _ _)
-    (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 july (by decide) (by decide))
+    julyState (house 300_00 0) (openingOf 300_00#u64 0#u64 twice 7#u32) [] title [rrspLot] july
+    (opening_opened _ _ _ _ _ (by decide) (by decide)) (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
+    (opening_tax 300_00 0 july (by decide) (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
       fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) zero_alive (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) n
@@ -2225,8 +2363,9 @@ theorem dec_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
     Tied I reading pool zeroEngine decConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) n dec
       mayState (house 300_00 0) :=
   opening_tied I reading pool zeroEngine decConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) hj
-    mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] dec (opening_cash _ _ _ _ _)
-    (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 dec (by decide) (by decide))
+    mayState (house 300_00 0) (openingOf 300_00#u64 0#u64 twice 12#u32) [] title [rrspLot] dec
+    (opening_opened _ _ _ _ _ (by decide) (by decide)) (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
+    (opening_tax 300_00 0 dec (by decide) (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
       fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) zero_alive (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) n
@@ -2382,8 +2521,9 @@ theorem feb_indexed (tax : books.ledger.Tax) (level : ℕ) (hc : IndexedLaw.Clos
 /-- **The built state stands for the household at the start of February** (`Inv`): the opening's cash and
 lots, the tax owing as `feb_dues` says. -/
 theorem feb_inv : Inv reading pool person zeroReadings identical febAssess febReads feb febState (house 300_00 0) := by
-  obtain ⟨⟨⟨cc, fc, pc, -⟩, lc⟩, cov⟩ := TieOpen.opening_corrAll reading pool feb.taxYear mayState (house 300_00 0)
-    (lotsAt 0#u64) units [] title [rrspLot] (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
+  obtain ⟨⟨⟨cc, fc, pc, -⟩, lc⟩, cov⟩ := (TieOpen.opening_corrAll reading pool feb.taxYear mayState (house 300_00 0)
+    (openingOf 300_00#u64 0#u64 twice 5#u32) [] title [rrspLot] (opening_opened _ _ _ _ _ (by decide) (by decide))
+    (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)).1
   refine ⟨⟨⟨cc, fc, pc, rfl⟩, lc⟩, feb_dues, cov.clear identical, by simp [TieDues.Dated, house],
     TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t,
     TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)

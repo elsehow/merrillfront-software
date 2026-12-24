@@ -735,8 +735,32 @@ mod tests {
                    "cash_order": [], "replacements": {}}})
     }
     /// The accounts of the kinds `accounts`, each named by its kind, the sheltered ones each
-    /// holding its own two funds; `order` is the cash order and every exchange order.
+    /// holding its own two funds; `order` is the cash order and every exchange order. Each
+    /// position is a [`lot`] of the taxable account, or what an account holds of its stock (0),
+    /// bonds (1) or cash (2) in whole dollars.
     fn household(accounts: Value, order: Value, positions: Value) -> Value {
+        let mut balances =
+            vec![json!({"cash": 0, "units": [0, 0]}); accounts.as_array().unwrap().len()];
+        let mut lots = vec![];
+        for p in positions.as_array().unwrap() {
+            let Some((account, asset, dollars)) = p["account"].as_u64().map(|account| {
+                (
+                    account as usize,
+                    p["asset"].as_str().unwrap(),
+                    p["value"].as_f64().unwrap(),
+                )
+            }) else {
+                lots.push(p.clone());
+                continue;
+            };
+            match asset {
+                "cash" => balances[account]["cash"] = json!((dollars * 100.) as u64),
+                _ => {
+                    balances[account]["units"][usize::from(asset == "bond")] =
+                        json!((dollars * 1e8) as u64)
+                }
+            }
+        }
         let kinds = accounts.as_array().unwrap();
         let funds: Vec<Value> = kinds
             .iter()
@@ -762,13 +786,13 @@ mod tests {
             })
             .collect();
         json!({"start": "2030-01", "accounts": accounts, "account_names": accounts,
-               "account_funds": funds, "account_plans": plans, "share_price_usd": [50., 20.],
-               "positions": positions,
+               "account_funds": funds, "account_plans": plans, "balances": balances,
+               "pools": {"STOCKS": {"asset": "stock", "ticks": 500_000},
+                         "BONDS": {"asset": "bond", "ticks": 200_000}},
+               "lots": lots, "carried_losses": [[0, 0, 0], [0, 0, 0]],
                "order": order,
-               "us_short_term_loss_carryforward": 0., "us_long_term_loss_carryforward": 0.,
-               "canadian_net_capital_loss": 0., "usd_per_cad": 1., "tax_year": 2026,
+               "usd_per_cad": 1., "tax_year": 2026,
                "us_filing_status": "MarriedJoint", "dates_of_birth": ["1970-03-01", "1972-03-01"],
-               "wage_usd": 0., "wage_cad": 0., "working_months": 0,
                // A year before with no tax, nothing paid toward either year.
                "tax_position": {"tax": [0, 0], "withheld": [0, 0], "paid": [0, 0],
                                 "next": [0, 0], "base": [0, 0], "paid_this_year": [0, 0],
@@ -779,12 +803,14 @@ mod tests {
                                 "payouts": [[0, 0], [0, 0]], "gains": [[0, 0, 0], [0, 0, 0]],
                                 "rows": [[[], []], [[], []]]}})
     }
-    /// A lot of the fund the rule buys, at its share price of 50 or 20 dollars.
+    const ADA: &str = "00000000-0000-0000-0000-000000000001";
+    /// Ada's lot of the fund the rule buys, at its share price of 50 or 20 dollars.
     fn lot(asset: &str, value: f64, cost: f64) -> Value {
         let price = if asset == "stock" { 50. } else { 20. };
-        json!({"account": 0, "asset": asset, "value": value, "us_cost": cost, "ca_cost": cost,
-               "pool": if asset == "stock" { "STOCKS" } else { "BONDS" },
-               "shares": (value / price).to_string(), "acquired": "2015-06-01"})
+        let cents = (cost * 100.) as u64;
+        json!({"pool": if asset == "stock" { "STOCKS" } else { "BONDS" }, "owner": ADA,
+               "share_parts": (value / price * 1e4) as u64, "us_cost": cents, "ca_cost": cents,
+               "acquired": "2015-06-01"})
     }
     /// The accounts as the household's request writes them: the first filer owns every
     /// taxable stock and bond lot and every pretax plan, and `months` months of pay and
@@ -811,19 +837,6 @@ mod tests {
         let ada = "00000000-0000-0000-0000-000000000001";
         let ben = "00000000-0000-0000-0000-000000000002";
         let kinds = opening["accounts"].as_array().unwrap().clone();
-        let positions: Vec<Value> = opening["positions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|p| {
-                let taxable = kinds[p["account"].as_u64().unwrap() as usize] == "taxable";
-                if taxable && p["asset"] != "cash" {
-                    json!(ada)
-                } else {
-                    Value::Null
-                }
-            })
-            .collect();
         let plans: Vec<Value> = kinds
             .iter()
             .map(|k| {
@@ -841,9 +854,8 @@ mod tests {
             "opening": opening,
             "rules": rules,
             "owner_opening": {
-                "filers": [ada, ben], "positions": positions,
-                "purchase_owner": {"SoleOwner": ada}, "cash_interest_owner": {"SoleOwner": ada},
-                "wages_usd": [0., 0.], "opening_loss_owner": ada
+                "filers": [ada, ben],
+                "purchase_owner": {"SoleOwner": ada}, "cash_interest_owner": {"SoleOwner": ada}
             },
             "wages": vec![json!([pay, pay]); months],
             "annual_tax": {"governmental_owners": plans, "months": vec![json!([none, none]); months]},
@@ -909,9 +921,8 @@ mod tests {
             let a = "00000000-0000-0000-0000-000000000001";
             let b = "00000000-0000-0000-0000-000000000002";
             r.accounts.owner_opening = serde_json::from_value(json!({
-                "filers": [a, b], "positions": [a, a], "purchase_owner": {"SoleOwner": a},
-                "cash_interest_owner": {"SoleOwner": a}, "wages_usd": [0., 0.],
-                "opening_loss_owner": a,
+                "filers": [a, b], "purchase_owner": {"SoleOwner": a},
+                "cash_interest_owner": {"SoleOwner": a},
                 "first_death": {"month": month, "died": a, "elects_out_of_rollover": true}
             }))
             .unwrap();
@@ -942,9 +953,8 @@ mod tests {
             r.accounts.wages.truncate(months);
             r.accounts.annual_tax.months.truncate(months);
             r.accounts.owner_opening = serde_json::from_value(json!({
-                "filers": [a, b], "positions": [a, a], "purchase_owner": {"SoleOwner": a},
-                "cash_interest_owner": {"SoleOwner": a}, "wages_usd": [0., 0.],
-                "opening_loss_owner": a,
+                "filers": [a, b], "purchase_owner": {"SoleOwner": a},
+                "cash_interest_owner": {"SoleOwner": a},
                 "first_death": first.map(|month| json!({
                     "month": month, "died": a, "elects_out_of_rollover": false
                 })),
@@ -996,10 +1006,10 @@ mod tests {
             let a = "00000000-0000-0000-0000-000000000001";
             let b = "00000000-0000-0000-0000-000000000002";
             let accounts = &mut r.accounts;
+            accounts.opening.lots[1].owner = serde_json::from_value(json!(b)).unwrap();
             accounts.owner_opening = serde_json::from_value(json!({
-                "filers": [a,b], "positions": [a,b], "purchase_owner":{"SoleOwner":a},
-                "cash_interest_owner":{"SoleOwner":a}, "wages_usd":[0.,0.],
-                "opening_loss_owner":a
+                "filers": [a,b], "purchase_owner":{"SoleOwner":a},
+                "cash_interest_owner":{"SoleOwner":a}
             }))
             .unwrap();
             let monthly = IncomeTax {
@@ -1040,13 +1050,11 @@ mod tests {
             let a = "00000000-0000-0000-0000-000000000001";
             let b = "00000000-0000-0000-0000-000000000002";
             let accounts = &mut r.accounts;
+            accounts.opening.lots[1].owner = serde_json::from_value(json!(b)).unwrap();
             accounts.owner_opening = serde_json::from_value(json!({
                 "filers": [a, b],
-                "positions": [a, b],
                 "purchase_owner": {"SoleOwner": a},
                 "cash_interest_owner": {"SoleOwner": a},
-                "wages_usd": [0., 0.],
-                "opening_loss_owner": a,
                 "first_death": first_death.map(|month| json!({
                     "month": month, "died": a, "elects_out_of_rollover": false
                 }))

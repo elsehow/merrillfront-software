@@ -506,12 +506,11 @@ theorem real_tied {J P Sec W Status Item Election : Type} {Rates : J → Type} {
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool))
     (s : Month.MState (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S)
-    (h : Household J P (Fin N) Sec W Status Item CarryN) (lots0 : Lots.Inheriting)
-    (units : Array (Array U64 2#usize) 3#usize) (os : List Lots.OpenLot) (title : ℕ → Ownership P)
-    (xs : List (Lots.ShelterLot J Sec N)) (now : Month)
-    (opening : TieOpen.OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) now.taxYear s h c.person c.R)
-    (lin : TieOpen.LotsOpeningIn c.Rl pool lots0 units os title xs s h) (p : books.ledger.Position)
-    (tax : TieDues.OpeningIn c.R.country now h p s.g.owing)
+    (h : Household J P (Fin N) Sec W Status Item CarryN) (o : books.ledger.Opening) (os : List Lots.OpenLot)
+    (title : ℕ → Ownership P) (xs : List (Lots.ShelterLot J Sec N)) (now : Month) (opened : TieOpen.Opened o s)
+    (opening : TieOpen.OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) now.taxYear o h c.person c.R)
+    (lin : TieOpen.LotsOpeningIn c.Rl pool o os title xs h)
+    (tax : TieDues.OpeningIn c.R.country now h o.month o.position)
     (rows : TieRows.RowsCorr c.Rl now.taxYear s.g.tallies.rows h.register.sold)
     (gains : TieGains.GainsCorr c.Rl now.taxYear s.g.tallies.gains s.g.tallies.rows h.register)
     (stated : TieDues.Awaiting c.R.country (assessOf (Election := Election) (Rates := Rates) (c.at rate now)
@@ -531,7 +530,7 @@ theorem real_tied {J P Sec W Status Item Election : Type} {Rates : J → Type} {
       (fun m => realReads (c.at rate m) (L.at (c.at rate m))) n now s h :=
   TieAny.opening_tied I c.Rl pool engine C c.person c.R plans identical
     (fun m => assessOf (c.at rate m) (L.at (c.at rate m)) country)
-    (fun m => realReads (c.at rate m) (L.at (c.at rate m))) hj s h lots0 units os title xs now opening lin p tax rows gains stated carried level withheld died
+    (fun m => realReads (c.at rate m) (L.at (c.at rate m))) hj s h o os title xs now opened opening lin tax rows gains stated carried level withheld died
     (fun m => real_local (c.at rate m) _ country)
     (fun m => dates ▸ real_agrees (c.at rate m) _ country hc (lok.at rate m)) (real_follows c L country rate) n
 

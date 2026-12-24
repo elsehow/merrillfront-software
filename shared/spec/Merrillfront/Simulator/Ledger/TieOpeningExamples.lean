@@ -80,8 +80,8 @@ theorem apr_opens : books.ledger.opening_owing 4#u32 aprPos = Result.ok (core.re
   rfl
 
 /-- **The April opening** (`TieDues.OpeningIn`). -/
-theorem aprIn : TieDues.OpeningIn zeroReadings.country april houseApr aprPos aprOwing where
-  built := ⟨4#u32, by decide, apr_opens⟩
+theorem aprIn : TieDues.OpeningIn zeroReadings.country april houseApr 4#u32 aprPos where
+  month := by decide
   assessed_before k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
   base_before k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
   this_unassessed k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
@@ -98,7 +98,7 @@ theorem aprIn : TieDues.OpeningIn zeroReadings.country april houseApr aprPos apr
 
 /-- **At the April opening the tax owing stands for the household's tax.** -/
 theorem apr_dues : TieDues.DuesCorr zeroReadings.country april houseApr aprOwing :=
-  TieDues.opening zeroReadings.country aprIn
+  TieDues.opening zeroReadings.country aprIn apr_opens
 
 /-! ## February: a year closed, not yet assessed -/
 
@@ -129,8 +129,8 @@ theorem feb_opens : books.ledger.opening_owing 2#u32 febPos = Result.ok (core.re
   rfl
 
 /-- **The February opening** (`TieDues.OpeningIn`). -/
-theorem febIn : TieDues.OpeningIn zeroReadings.country february houseFeb febPos febOwing where
-  built := ⟨2#u32, by decide, feb_opens⟩
+theorem febIn : TieDues.OpeningIn zeroReadings.country february houseFeb 2#u32 febPos where
+  month := by decide
   assessed_before k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
   base_before k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
   this_unassessed k := by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
@@ -145,7 +145,7 @@ theorem febIn : TieDues.OpeningIn zeroReadings.country february houseFeb febPos 
 
 /-- **At the February opening the tax owing stands for the household's tax.** -/
 theorem feb_opening_dues : TieDues.DuesCorr zeroReadings.country february houseFeb febOwing :=
-  TieDues.opening zeroReadings.country febIn
+  TieDues.opening zeroReadings.country febIn feb_opens
 
 /-! ## January: the last US instalment of the year before still to demand -/
 
@@ -174,9 +174,9 @@ theorem jan_opening_dues : ∃ o, books.ledger.opening_owing 1#u32 janPos = Resu
     refine ⟨by decide, by decide, fun _ k => ?_, fun k => ?_⟩ <;>
       rcases TieDues.fin2 k with rfl | rfl <;> simp [janPos, TieDues.LeftFits]
   obtain ⟨o, -, hb, -⟩ := TieDues.opening_owing_opens _ janPos fits
-  refine ⟨o, hb, TieDues.opening zeroReadings.country (p := janPos) ?_⟩
+  refine ⟨o, hb, TieDues.opening zeroReadings.country (p := janPos) ?_ hb⟩
   exact {
-    built := ⟨1#u32, by decide, hb⟩
+    month := by decide
     assessed_before := fun k => by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
     base_before := fun k => by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel
     this_unassessed := fun k => by rcases TieDues.fin2 k with rfl | rfl <;> decide +kernel

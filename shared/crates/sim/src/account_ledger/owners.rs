@@ -19,22 +19,14 @@ use tax::{
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OwnerOpening {
-    /// Filers in the same order as the dates of birth and wages.
+    /// Filers in the same order as the dates of birth.
     pub filers: [MemberId; 2],
-    /// One entry per opening position. Taxable stock and bond lots each need
-    /// a sole owner. Cash and sheltered positions use `None`.
-    pub positions: Vec<Option<MemberId>>,
     /// Tax attribution of all later taxable purchases in both sleeves. A
     /// partial US step-up of a mixed-ownership purchase uses a blended basis
     /// and retains the original holding period for the entire lot.
     pub purchase_owner: TaxAttribution,
     /// Tax attribution of taxable cash interest, including on later cash balances.
     pub cash_interest_owner: TaxAttribution,
-    /// Annual US-dollar wages in filer order, totaling `Opening::wage_usd`.
-    /// Used only when monthly pay is absent. In that case the opening
-    /// convention prorates wages through the month of first death.
-    pub wages_usd: [f64; 2],
-    pub opening_loss_owner: MemberId,
     pub first_death: Option<FirstDeath>,
     /// The death of the one who survives the first death, which ends the run:
     /// none if both are alive at the horizon.
@@ -64,9 +56,8 @@ pub struct LastDeath {
 #[derive(Debug, Clone)]
 pub(super) struct Filers {
     pub(super) ids: [MemberId; 2],
-    /// Filer one alone, filer two alone, and purchases (also legacy opening lots).
+    /// Filer one alone, filer two alone, and purchases.
     pub(super) titles: [Title; 3],
-    pub opening_loss_owner: usize,
     /// The filer who owns each pretax governmental plan, by account.
     pub(super) plans: Vec<Option<usize>>,
     first_death: Option<FirstDeath>,
@@ -76,8 +67,8 @@ pub(super) struct Filers {
 }
 
 impl Ledger {
-    /// Open the household's ledger: named owners on each taxable lot and
-    /// explicit attribution for purchases, losses and cash interest; wages
+    /// Open the household's ledger: explicit
+    /// attribution for purchases and cash interest; wages
     /// taken month by month; and the year's income reconciled, with `plans`
     /// naming the filer who owns each pretax governmental plan (and no other
     /// account).
@@ -88,8 +79,7 @@ impl Ledger {
         plans: &[Option<MemberId>],
     ) -> Result<Self, String> {
         let (filers, cash_weights) = Filers::new(opening, facts)?;
-        let mut book =
-            Self::open_book(opening, rules, filers, cash_weights, Some(&facts.positions))?;
+        let mut book = Self::open_book(opening, rules, filers, cash_weights)?;
         book.own_plans(plans)?;
         book.state_deaths(facts.first_death, facts.last_death)?;
         Ok(book)
@@ -226,22 +216,6 @@ impl Filers {
                 joint: holding.is_joint(),
             })
         };
-        if !ids.contains(&facts.opening_loss_owner)
-            || facts.positions.iter().flatten().any(|id| !ids.contains(id))
-        {
-            return Err("position owners and losses must name the joint filers".into());
-        }
-        let total: f64 = facts.wages_usd.iter().sum();
-        if facts
-            .wages_usd
-            .iter()
-            .any(|wage| !wage.is_finite() || *wage < 0.)
-            || !total.is_finite()
-            || !opening.wage_usd.is_finite()
-            || (total - opening.wage_usd).abs() > 4. * f64::EPSILON * total.max(1.)
-        {
-            return Err("nonnegative wages by filer must total the opening USD wage".into());
-        }
         let cash_weights = title(&facts.cash_interest_owner)?.units;
         let filers = Self {
             ids,
@@ -250,7 +224,6 @@ impl Filers {
                 title(&TaxAttribution::SoleOwner(ids[1]))?,
                 title(&facts.purchase_owner)?,
             ],
-            opening_loss_owner: usize::from(facts.opening_loss_owner == ids[1]),
             plans: Vec::new(),
             first_death: None,
             last_death: None,

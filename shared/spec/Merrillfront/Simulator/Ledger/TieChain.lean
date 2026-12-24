@@ -476,8 +476,9 @@ theorem chain_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
       Tied I reading pool zeroEngine chainConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) n
         (feb + 1) s3 h3 := by
   have inv0 := (opening_tied I reading pool zeroEngine chainConv person zeroReadings StepExamples.plans identical
-    (fun _ => zeroAssess) (fun _ => zeroCarry) hj mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] dec (opening_cash _ _ _ _ _)
-    (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 dec (by decide) (by decide))
+    (fun _ => zeroAssess) (fun _ => zeroCarry) hj mayState (house 300_00 0) (openingOf 300_00#u64 0#u64 twice 12#u32) [] title [rrspLot] dec
+    (opening_opened _ _ _ _ _ (by decide) (by decide)) (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
+    (opening_tax 300_00 0 dec (by decide) (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
       fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) zero_alive (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) 0).1

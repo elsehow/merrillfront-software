@@ -2216,9 +2216,9 @@ theorem tied
 
 end Month
 
-/-- **Runs of months from the opening tie.** From the opening, cash (`OpeningIn`), taxable lots
-(`LotsOpeningIn`), tax (`TieDues.OpeningIn`, at the opening month `now`, from the opening's tax position
-`p` for the year before) and sale rows (`TieRows.RowsCorr`: those the opening writes of the year's months
+/-- **Runs of months from the opening tie.** From the state the ledger opens (`TieOpen.Opened`) for a request
+`o` that states the household, cash (`OpeningIn`), taxable lots (`LotsOpeningIn`) and tax
+(`TieDues.OpeningIn`, at the opening month `now`), and sale rows (`TieRows.RowsCorr`: those the opening writes of the year's months
 before it stand for the opening household's taxable sales of the year) and gain tallies
 (`TieGains.GainsCorr`: those it writes stand for those rows' gains and the opening household's records
 beyond its sales), and, in an opening in January or February, the year before's close the opening states
@@ -2241,13 +2241,11 @@ theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum 
     (reads : Month → TieMonth.Reads A Carry P (Household J P (Fin N) Sec W Status Item Carry))
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool))
     (s : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S)
-    (h : Household J P (Fin N) Sec W Status Item Carry) (lots0 : Lots.Inheriting)
-    (units : Array (Array U64 2#usize) 3#usize) (os : List Lots.OpenLot) (title : ℕ → Ownership P)
-    (xs : List (Lots.ShelterLot J Sec N))
-    (now : Month)
-    (opening : TieOpen.OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) now.taxYear s h person R)
-    (lin : TieOpen.LotsOpeningIn Rl pool lots0 units os title xs s h) (p : books.ledger.Position)
-    (tax : TieDues.OpeningIn R.country now h p s.g.owing)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (o : books.ledger.Opening) (os : List Lots.OpenLot)
+    (title : ℕ → Ownership P) (xs : List (Lots.ShelterLot J Sec N)) (now : Month) (opened : TieOpen.Opened o s)
+    (opening : TieOpen.OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) now.taxYear o h person R)
+    (lin : TieOpen.LotsOpeningIn Rl pool o os title xs h)
+    (tax : TieDues.OpeningIn R.country now h o.month o.position)
     (rows : TieRows.RowsCorr Rl now.taxYear s.g.tallies.rows h.register.sold)
     (gains : TieGains.GainsCorr Rl now.taxYear s.g.tallies.gains s.g.tallies.rows h.register)
     (stated : TieDues.Awaiting R.country (engine now) now h s.g.owing)
@@ -2259,8 +2257,8 @@ theorem opening_tied [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum 
     (loc : ∀ m, YearLocal Rl (engine m) (reads m)) (ag : ∀ m, Agrees Rl AI person R (engine m) (reads m) C.dates)
     (fol : ∀ m, Follows m (engine m) (engine (m + 1)) (reads m) (reads (m + 1))) (n : ℕ) :
     Tied I Rl pool AI C person R plans identical engine reads n now s h := by
-  obtain ⟨corr, cov⟩ := TieOpen.opening_corrAll Rl pool now.taxYear s h lots0 units os title xs opening lin
-  have dc := TieDues.opening R.country tax
+  obtain ⟨⟨corr, cov⟩, owing⟩ := TieOpen.opening_corrAll Rl pool now.taxYear s h o os title xs opened opening lin
+  have dc := TieDues.opening R.country tax owing
   exact tied I Rl pool AI C person R plans identical hj engine reads loc ag fol n now s h
     ⟨corr, dc, cov.clear identical, tax.dated, rows, gains, stated, carried, level, withheld, died⟩
 

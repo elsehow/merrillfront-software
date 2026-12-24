@@ -376,8 +376,7 @@ fn many_lots(draws: &mut Draws, lots: usize, rules: &Rules) -> Ledger {
         let canadian = cost * draws.real(0.85, 1.15);
         positions.push(lot_of(pool, shares, price, cost, canadian, acquired));
     }
-    let mut o = opening(positions);
-    o.share_price_usd = [20., 8.];
+    let o = opening_at([20., 8.], positions);
     let mut l = household(&o, rules).unwrap();
     l.price = [draws.real(0.6, 1.9), draws.real(0.8, 1.2)];
     l
@@ -414,8 +413,7 @@ fn every_lot_is_an_exact_share_count_whatever_its_units_and_share_price() {
             positions.push(lot_of(pool, shares, prices[at], cost, cost, acquired));
             given.entry(pool.into()).or_default().push(shares);
         }
-        let mut o = opening(positions);
-        o.share_price_usd = [prices[0], prices[1]];
+        let o = opening_at([prices[0], prices[1]], positions);
         let mut l = household(&o, &rules_with(section("0", false))).unwrap();
         l.price = [draws.real(0.5, 2.), draws.real(0.5, 2.)];
         let facts = facts_of(&l, 2, &stated(&l), Offer::ALL);
@@ -706,8 +704,7 @@ fn priced_life_book(
             acquired,
         ));
     }
-    let mut o = opening(positions);
-    o.share_price_usd = share_price_usd;
+    let mut o = opening_at(share_price_usd, positions);
     o.accounts = vec![
         Treatment::Taxable,
         Treatment::Pretax,
@@ -725,7 +722,7 @@ fn priced_life_book(
         None,
         None,
     ];
-    o.dates_of_birth = vec![
+    o.dates_of_birth = [
         Date::from_ymd(1995, 3, 1).unwrap(),
         Date::from_ymd(1996, 3, 1).unwrap(),
     ];
@@ -953,8 +950,7 @@ fn shaped_book(draws: &mut Draws, invest_cash: bool, all_exchange: bool) -> Ledg
         let canadian = cost * draws.real(0.85, 1.15);
         positions.push(lot_of(&pool, shares, price, cost, canadian, acquired));
     }
-    let mut o = opening(positions);
-    o.share_price_usd = share_price_usd;
+    let mut o = opening_at(share_price_usd, positions);
     o.accounts = vec![
         Treatment::Taxable,
         Treatment::Pretax,
@@ -972,7 +968,7 @@ fn shaped_book(draws: &mut Draws, invest_cash: bool, all_exchange: bool) -> Ledg
         None,
         None,
     ];
-    o.dates_of_birth = vec![
+    o.dates_of_birth = [
         Date::from_ymd(1960, 3, 1).unwrap(),
         Date::from_ymd(1961, 3, 1).unwrap(),
     ];
