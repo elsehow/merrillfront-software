@@ -103,7 +103,6 @@ fn the_scheduled_settlement_carries_two_year_closes() {
             }
             Ok::<_, ()>(accounts::Allocation {
                 target: 1.,
-                level: 1.,
                 decision: (),
             })
         },

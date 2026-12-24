@@ -84,7 +84,7 @@ mod tests {
                 "crates/sim/src/account_ledger.rs",
                 "crates/sim/src/account_ledger/holdings.rs",
                 "crates/sim/src/account_ledger/month.rs",
-                "crates/sim/src/account_ledger/order.rs",
+                "crates/sim/src/account_ledger/rule_settings.rs",
                 "spec/Merrillfront/Simulator/Run/Monthly.lean",
             ],
         );

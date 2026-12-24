@@ -11,24 +11,24 @@ namespace Merrillfront.Monthly.Scheduled
 
 open Aeneas.Std monthly.scheduled
 
-variable {B P Level Choice Spending Market Receipt Record E J Person Account Security Wrapper BE : Type}
+variable {B P Target Choice Spending Market Receipt Record E J Person Account Security Wrapper BE : Type}
   [DecidableEq J] [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account]
 
 variable (journal : BookJournal B J Person Account Security Wrapper)
-variable (book : Book B Level Spending Market Receipt BE)
+variable (book : Book B Target Spending Market Receipt BE)
 
 /-- The book's month accounts for the postings it applied, including any
 prefix applied before its own refusal. -/
 def BookOperations : Prop :=
-  ∀ b level target spending market, Preserves journal.appends b (book.run_month b level target spending market)
+  ∀ b target spending market, Preserves journal.appends b (book.run_month b target spending market)
 
-variable (policy : Policy P B Level Spending Market Receipt BE Choice Record E)
+variable (policy : Policy P B Target Spending Market Receipt BE Choice Record E)
 
 /-- Allocation and budget both read the opening book, before any of the month's
 trades, and market sampling follows budget. The book then runs its month on the
 allocation, the budget's spending and the market, and the observer sees the
 receipt and the closed book. -/
-def phases : monthly.Turn (AccountTurn B P) (Allocation Choice Level)
+def phases : monthly.Turn (AccountTurn B P) (Allocation Choice Target)
     (Spending × Record × Market) (Receipt × Record) E where
   decide := fun state => do
     let (choice, p') ← policy.decide state.policy state.book state.month
@@ -38,7 +38,7 @@ def phases : monthly.Turn (AccountTurn B P) (Allocation Choice Level)
     let (market, sampled) ← policy.market budgeted state.month
     .ok (.Ok (spending, record, market), {state with policy := sampled})
   settle := fun state allocation (spending, record, market) => do
-    let (run, b') ← book.run_month state.book allocation.level allocation.target spending market
+    let (run, b') ← book.run_month state.book allocation.target spending market
     match run with
     | .Ok receipt => .ok (.Ok (receipt, record), {state with book := b'})
     | .Err reason =>
@@ -77,7 +77,7 @@ theorem bookPhases (contracts : BookOperations journal book) :
     exact ⟨rfl, rfl⟩
   · intro state allocation ⟨spending, _, market⟩ _ closing returned
     obtain ⟨⟨response, b'⟩, ran, rest⟩ := bind_returned returned
-    have appended := contracts _ _ _ _ _ response b' ran
+    have appended := contracts _ _ _ _ response b' ran
     cases response with
     | Ok receipt =>
       rw [← (Prod.mk.inj (Result.ok_injective rest)).2]

@@ -1,14 +1,26 @@
 //! A month's phases one at a time, for tests that look between them: each
 //! states its part as `run_month` does and calls the proved function
 //! `ledger::finish_month` calls for it.
+use super::month::millionths;
 use super::*;
 use books::ledger::{Facts, Told};
+use books::month::{self, Stopped};
 
 impl Ledger {
     /// The ledger at `month`, the months before it closed.
     pub(super) fn at(&mut self, month: usize) -> &mut Self {
         self.ledger.state.who.last_closed = month.checked_sub(1);
         self
+    }
+
+    /// The start of a month: the cents of cash its order is asked for.
+    pub(super) fn begin_month(
+        &mut self,
+        asked: [u64; 3],
+        expected_income: f64,
+    ) -> Result<u64, String> {
+        let (tables, expected) = (&*self.owners.tables, self.nominal(expected_income));
+        ledger::begin_month(&mut self.ledger, &self.terms, tables, asked, expected).map_err(refused)
     }
 
     /// The month's order for the real dollars `spending` (essential, flexible,
@@ -26,21 +38,6 @@ impl Ledger {
         self.order(month, level, target, needed, self.reviews(month))
     }
 
-    /// The dollars of cash the month's order is asked for, on a copy.
-    pub(super) fn cash_needed(
-        &self,
-        month: usize,
-        spending: [f64; 3],
-        expected_income: f64,
-    ) -> Decimal {
-        let mut copy = self.clone();
-        let asked = spending.map(|real| self.cents(real));
-        let needed = (copy.at(month))
-            .begin_month(asked, expected_income)
-            .unwrap();
-        Decimal::new(needed as i64, 2)
-    }
-
     /// The month's order for `needed` cents of cash, a review when `review`.
     pub(crate) fn order(
         &mut self,
@@ -50,23 +47,32 @@ impl Ledger {
         needed: u64,
         review: bool,
     ) -> Result<(), String> {
-        let Some(chosen) = self.choose(month, level, target, needed, review)? else {
-            return Ok(());
-        };
-        let (before, quote) = (self.cash(), self.quotes());
-        let fx = rate_of(self.usd_per_cad * level);
+        self.at(month);
+        let (quote, fx) = (self.quotes(), rate_of(self.usd_per_cad * level));
+        (self.ledger.quote, self.ledger.level, self.ledger.held.fx) = (quote, self.level(), fx);
+        let mut rule = self.rule.clone();
+        rule.review = [review; 12];
         let (run, terms) = (&mut self.ledger, &self.terms);
-        let executed = (chosen.order.as_ref())
-            .map(|order| {
-                ledger::carry_out(run, &terms.calendar, terms.taxable, month, quote, fx, order)
-            })
-            .transpose()
-            .map_err(refused)?;
-        let after = self.cash();
-        let state = &mut self.ledger.state;
-        let withheld =
-            ledger::withdraw_each(state, &self.terms, &chosen.withdrawals).map_err(Self::failed)?;
-        self.carried_out(&chosen, executed.as_ref(), [&before, &after], &withheld)
+        let asked = month::ask(run, terms, &rule, millionths(target), needed)
+            .map_err(|why| self.stopped(month, why))?;
+        self.rule_month = RuleMonth {
+            refused: asked.order.is_none(),
+            cash_short: asked.short,
+            fee: asked.fees,
+            unpaid: 0,
+        };
+        let run = &mut self.ledger;
+        if let Some(order) = &asked.order {
+            ledger::carry_out(run, &terms.calendar, terms.taxable, month, quote, fx, order)
+                .map_err(refused)?;
+        }
+        let withheld = ledger::withdraw_each(&mut run.state, terms, &asked.withdrawals)
+            .map_err(|why| self.stopped(month, Stopped::Failed(why)))?;
+        self.trading_costs += self.real(asked.fees as i64);
+        for cents in withheld {
+            self.pretax_withdrawal_tax += self.real(cents as i64);
+        }
+        Ok(())
     }
 
     /// Spend `net_need` real dollars as a month outside a review does: the
@@ -76,8 +82,8 @@ impl Ledger {
     pub(super) fn spend(&mut self, net_need: f64, level: f64, month: usize) -> Result<f64, String> {
         let needed = self.cents(net_need);
         self.order(month, level, self.stock_share(), needed, false)?;
-        if let Some(reason) = self.rule_month.refusal.clone() {
-            return Err(reason);
+        if self.rule_month.refused {
+            return Err("the rule traded nothing".into());
         }
         let cash = &mut self.ledger.state.cash.accounts[self.terms.taxable].cash;
         let taken = (*cash).min(needed);

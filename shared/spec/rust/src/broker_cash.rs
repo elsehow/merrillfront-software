@@ -309,7 +309,7 @@ pub struct Quote {
 /// The broker's charges. `minimum` and `per_share` are dollars in units of
 /// 10^-fee_scale; `spread` is a rate in units of 10^-spread_scale; `unit` is
 /// the number of book share units in one share.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Charges {
     pub minimum: u128,
     pub per_share: u128,

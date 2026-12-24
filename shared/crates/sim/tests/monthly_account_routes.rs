@@ -72,7 +72,7 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
         },
     };
     let rules = Rules {
-        pretax_withdrawal_tax_rate: 0.,
+        assumed_pretax_tax_rate: 0.,
         tax_realized_gains: true,
         stock_payout_yield: 0.,
         bond_payout_yield: 0.,
@@ -124,7 +124,6 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
                 close_to(book.resources(), [100., 60.][month]);
                 Ok::<_, ()>(accounts::Allocation {
                     target: 1.,
-                    level: 1.,
                     decision: (),
                 })
             },

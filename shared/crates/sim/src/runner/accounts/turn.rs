@@ -5,7 +5,7 @@ use std::ops::{ControlFlow, Range};
 
 /// The ledger a run moves month by month.
 pub(crate) trait Book {
-    type Level;
+    type Target;
     type Spending;
     type Market;
     type Receipt;
@@ -15,22 +15,19 @@ pub(crate) trait Book {
     /// payment, its growth and what closes it.
     fn run_month(
         &mut self,
-        level: &Self::Level,
-        target: &Self::Level,
+        target: &Self::Target,
         spending: &Self::Spending,
         market: &Self::Market,
     ) -> Result<Self::Receipt, Self::Error>;
 }
 
 /// An opening target and the policy's own record of its decision.
-pub struct Allocation<D, L = f64> {
-    pub target: L,
-    /// Real value of local currency relative to the start of the path.
-    pub level: L,
+pub struct Allocation<D, T = f64> {
+    pub target: T,
     pub decision: D,
 }
 
-pub(crate) trait Policy<B, L, Sp, M, Rc, Ac> {
+pub(crate) trait Policy<B, T, Sp, M, Rc, Ac> {
     type Choice;
     type Record;
     type Error;
@@ -40,7 +37,7 @@ pub(crate) trait Policy<B, L, Sp, M, Rc, Ac> {
         &mut self,
         book: &B,
         month: usize,
-    ) -> Result<Allocation<Self::Choice, L>, Self::Error>;
+    ) -> Result<Allocation<Self::Choice, T>, Self::Error>;
     fn budget(&mut self, book: &B, month: usize, choice: &Self::Choice) -> (Sp, Self::Record);
     fn market(&mut self, month: usize) -> M;
     fn observe(
@@ -52,7 +49,10 @@ pub(crate) trait Policy<B, L, Sp, M, Rc, Ac> {
     ) -> Result<ControlFlow<()>, Self::Error>;
 }
 
-pub(crate) fn run<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Receipt, B::Error>>(
+pub(crate) fn run<
+    B: Book,
+    P: Policy<B, B::Target, B::Spending, B::Market, B::Receipt, B::Error>,
+>(
     book: B,
     policy: P,
     months: Range<usize>,
@@ -71,7 +71,7 @@ struct AccountTurn<B, P> {
     policy: P,
 }
 
-impl<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Receipt, B::Error>>
+impl<B: Book, P: Policy<B, B::Target, B::Spending, B::Market, B::Receipt, B::Error>>
     MonthStep<P::Error> for AccountTurn<B, P>
 {
     fn step(&mut self, month: usize) -> Result<ControlFlow<()>, P::Error> {
@@ -80,10 +80,10 @@ impl<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Receipt, B::Erro
     }
 }
 
-impl<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Receipt, B::Error>> Turn
+impl<B: Book, P: Policy<B, B::Target, B::Spending, B::Market, B::Receipt, B::Error>> Turn
     for AccountTurn<B, P>
 {
-    type Decision = Allocation<P::Choice, B::Level>;
+    type Decision = Allocation<P::Choice, B::Target>;
     type Draw = (B::Spending, P::Record, B::Market);
     type Settlement = (B::Receipt, P::Record);
     type Error = P::Error;
@@ -104,7 +104,7 @@ impl<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Receipt, B::Erro
         draw: Self::Draw,
     ) -> Result<Self::Settlement, Self::Error> {
         let (spending, record, market) = draw;
-        let run = self.book.run_month(&d.level, &d.target, &spending, &market);
+        let run = self.book.run_month(&d.target, &spending, &market);
         match run {
             Ok(receipt) => Ok((receipt, record)),
             Err(reason) => Err(P::accounting(reason)),

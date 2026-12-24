@@ -46,6 +46,8 @@ fn the_proof_is_about_these_books() {
             "src/lots.rs",
             "src/paying.rs",
             "src/withholding.rs",
+            "src/request.rs",
+            "src/month.rs",
             "../taxes/src/lib.rs",
             "../taxes/src/holding.rs",
             "../taxes/src/returns/sales.rs",
@@ -86,6 +88,8 @@ fn public_book_operations_have_proof_links() {
                 && !row.starts_with("lots.")
                 && !row.starts_with("withholding.")
                 && !row.starts_with("paying.")
+                && !row.starts_with("request.")
+                && !row.starts_with("month.")
         })
         .map(|row| {
             row.split_whitespace()
@@ -132,11 +136,13 @@ fn public_order_and_rounding_operations_have_proof_links() {
             include_str!("../../../spec/rust/src/withholding.rs"),
         ),
         ("paying", include_str!("../../../spec/rust/src/paying.rs")),
+        ("request", include_str!("../../../spec/rust/src/request.rs")),
+        ("month", include_str!("../../../spec/rust/src/month.rs")),
     ] {
         for name in source
             .lines()
             .filter_map(|line| line.trim_start().strip_prefix("pub fn "))
-            .map(|name| name.split_once('(').unwrap().0)
+            .map(|name| name.split(['(', '<']).next().unwrap())
         {
             assert!(
                 index.contains(&format!("covers ``books.{module}.{name} ")),

@@ -147,12 +147,6 @@
 //! `invest_cash` would spend) has no purchase for the gate to protect: no fund
 //! refuses it, and a loss lot is held back only for an acquisition already
 //! made near the order.
-//!
-//! A Rust caller whose household holds its stock as one pooled sleeve builds
-//! its request with `Request::single_company` from typed facts: the request the
-//! JSON would state, decided by the same `propose`. `idle` says, from the
-//! section, the cash, the cash needed and `review` alone, when such a run can
-//! trade nothing, so the caller can leave the request unbuilt.
 use crate::cash_rows::{
     self, Opening, SHARE_UNIT, Schedule, Securities, Sold, dollars, limit_cents, money, sale_rows,
 };
@@ -176,12 +170,9 @@ use tax::us::cap_gains::long_term_anniversary;
 use tax_optimize::asset_location::AllocationWeight;
 use tax_optimize::composition::{MarkedHolding, ProjectionRequest, project};
 
-mod build;
 #[cfg(test)]
 pub(crate) mod tests;
 mod walk;
-
-pub use build::PooledHousehold;
 
 pub(crate) const RANGE: &str = "a purchase exceeds the cent book";
 const MILLIONTHS: &str = "a band bound is not a whole number of millionths";
@@ -470,16 +461,6 @@ pub struct Basket {
     /// their end while it still looked for a lot to sell, in this basket or
     /// in the first choice the gate refused before it.
     pub exhausted: Exhausted,
-    /// The securities sold of which the proved answer says that a sale could
-    /// be at a loss, in US dollars and in Canadian: no other sale is booked at
-    /// one.
-    #[serde(skip)]
-    pub could_lose: BTreeMap<String, [bool; 2]>,
-    /// The lots chosen before others were: those an order of which was left out
-    /// for being small, and those the first choice sold or left out, when the
-    /// gate refused it and this is the second.
-    #[serde(skip)]
-    pub first_choice: Vec<usize>,
 }
 
 /// For each sleeve, whether a walk over its offered lots, closest to their
@@ -490,19 +471,10 @@ pub struct Basket {
 /// security that is not exited when the walk reaches it, a lot held back by
 /// the gate and one waiting for the long-term rate are passed over, not an
 /// end. A walk that stops because it has what it wants has not run out.
-///
-/// With each, the most dollars of sales a walk over that sleeve still wanted
-/// when it ran out, none when none ran out. The amounts tell a caller that
-/// offered only some lots how many more would do; they are not part of the
-/// basket's statement.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Exhausted {
     pub stock: bool,
     pub bonds: bool,
-    #[serde(skip)]
-    pub stock_usd: Decimal,
-    #[serde(skip)]
-    pub bonds_usd: Decimal,
 }
 
 impl Exhausted {
@@ -511,21 +483,6 @@ impl Exhausted {
         Exhausted {
             stock: self.stock || other.stock,
             bonds: self.bonds || other.bonds,
-            stock_usd: self.stock_usd.max(other.stock_usd),
-            bonds_usd: self.bonds_usd.max(other.bonds_usd),
-        }
-    }
-}
-
-impl Exhausted {
-    /// The most dollars of sales a walk of each sleeve still wanted when its
-    /// lots ran out, if one did.
-    fn of(stock_usd: Decimal, bonds_usd: Decimal) -> Self {
-        Exhausted {
-            stock: !stock_usd.is_zero(),
-            bonds: !bonds_usd.is_zero(),
-            stock_usd,
-            bonds_usd,
         }
     }
 }
@@ -1224,22 +1181,6 @@ fn can_buy(
             && cash_to_keep(section, cash_needed_usd).is_ok_and(|keep| cash_usd > keep))
 }
 
-/// The charge in cents on one order that sells `shares` shares of one fund
-/// worth `value_usd` at the mark, under `section` at the run's price level:
-/// the broker's commission, which the rule's sale rows for that order bear
-/// together, and its spread allowance.
-pub fn sale_charge(
-    section: &RebalancingRule,
-    shares: Decimal,
-    value_usd: Decimal,
-) -> Result<u64, String> {
-    Ok(cash_rows::order_charge(
-        &schedule(section),
-        shares,
-        value_usd,
-    )?)
-}
-
 /// The broker's charges the section states.
 pub(crate) fn schedule(section: &RebalancingRule) -> Schedule {
     Schedule {
@@ -1247,31 +1188,6 @@ pub(crate) fn schedule(section: &RebalancingRule) -> Schedule {
         commission_per_share: section.fees.commission_per_share,
         spread_rate: section.fees.spread_rate,
     }
-}
-
-/// Whether a run on these facts can trade nothing, checked without the lots or
-/// the look-through: it has nothing to pay and no cash to invest. It is not a
-/// review, its cash is at least the cash to keep, and under `invest_cash` it
-/// has no cash beyond it and no sheltered account holds cash
-/// (`sheltered_cash_usd` is theirs in all). Then `propose` on a request with
-/// the same section, cash, cash needed, sheltered cash and `review` sells
-/// nothing, buys nothing and exchanges nothing: a run that is not a review
-/// runs no exchange and no band, company limit or excess step, sells only when
-/// its cash is below the cash to keep, and buys only with cash `invest_cash`
-/// spends.
-///
-/// It does not check the request: one `propose` refuses is not made valid by
-/// being idle. False is not a promise of a trade.
-pub fn idle(
-    section: &RebalancingRule,
-    cash_usd: Decimal,
-    cash_needed_usd: Decimal,
-    sheltered_cash_usd: Decimal,
-    review: bool,
-) -> bool {
-    !can_buy(section, cash_usd, cash_needed_usd, review)
-        && (!section.invest_cash || sheltered_cash_usd <= Decimal::ZERO)
-        && cash_to_keep(section, cash_needed_usd).is_ok_and(|keep| cash_usd >= keep)
 }
 
 /// A purchase the gate protects: what the checks read, the fund, and the
@@ -1540,15 +1456,6 @@ pub(crate) fn screened(request: Request) -> Result<(Basket, Screen), String> {
     Ok((basket, gated.1))
 }
 
-/// The lots of a request, by the caller's reference, that `answer` would hold
-/// back if it had to ask a second time: every lot a barred loss could keep.
-pub fn lots_held_back(request: &Request) -> Result<BTreeSet<usize>, String> {
-    Ok(match gated(request)? {
-        Ok((_, screen, _)) => screen.held_back(request, request.lots.iter(), true)?,
-        Err(_) => BTreeSet::new(),
-    })
-}
-
 /// The rule's answer: `propose`'s basket, or the reason it trades nothing. An
 /// error is a fault, never a month without a trade.
 pub fn answer(request: Request) -> Result<Answer, String> {
@@ -1740,29 +1647,6 @@ fn choose(
         );
     }
     let small: BTreeSet<&String> = left_out.iter().map(|lot| &lot.symbol).collect();
-    let mut first_choice: Vec<usize> = left_out.iter().map(|lot| lot.lot).collect();
-    if let Some(refused) = &refused {
-        let cash = &refused.decision.cash;
-        for (lots, sold) in [(&bonds, &cash.sold_bonds), (&stocks, &cash.sold_stocks)] {
-            let sold = lots.iter().zip(sold).filter(|(_, units)| **units > 0);
-            first_choice.extend(sold.map(|(lot, _)| lot.lot));
-        }
-    }
-    let mut could_lose: BTreeMap<String, [bool; 2]> = BTreeMap::new();
-    for (lots, sold, lost) in [
-        (&bonds, &chosen.decision.cash.sold_bonds, &chosen.bonds),
-        (&stocks, &chosen.decision.cash.sold_stocks, &chosen.stocks),
-    ] {
-        for ((lot, _), lost) in lots
-            .iter()
-            .zip(sold)
-            .zip(lost)
-            .filter(|((_, u), _)| **u > 0)
-        {
-            let seen = could_lose.entry(lot.symbol.clone()).or_default();
-            *seen = [seen[0] || lost.0, seen[1] || lost.1];
-        }
-    }
     let Decision {
         shelter,
         opening,
@@ -1945,7 +1829,6 @@ fn choose(
     let basket = Basket {
         schema_version: 1,
         rebalancing_rule_sha256: request.rebalancing_rule.sha256(),
-        first_choice,
         below_minimum: small.into_iter().cloned().collect(),
         outside_company_limit: (beyond.filter(|(_, beyond)| **beyond))
             .map(|(name, _)| name.clone())
@@ -1958,7 +1841,6 @@ fn choose(
         measures,
         held_back,
         barred: barred.to_vec(),
-        could_lose,
     };
     Ok(Answer::Basket(Box::new(basket)))
 }
@@ -1967,8 +1849,7 @@ fn choose(
 fn exhausted(decision: &Decision, bonds: &[Offer], stocks: &[Offer]) -> Result<Exhausted, String> {
     let (review, cash) = (&decision.review, &decision.cash);
     let missing = |offers, sold, wanted, raised: &Raised| {
-        let missing = walk::missing(offers, sold, wanted)?;
-        Ok::<_, String>(missing.max(from_cents(raised.short)))
+        Ok::<_, String>(walk::missing(offers, sold, wanted)? || raised.short > 0)
     };
     // What the band sells of the securities that stay, before of another.
     let trimmed = &review.stocks;
@@ -1979,8 +1860,8 @@ fn exhausted(decision: &Decision, bonds: &[Offer], stocks: &[Offer]) -> Result<E
     let of_basket: Vec<u64> = (stocks.iter().zip(&trimmed.enough))
         .map(|(offer, units)| units * u64::from(stay.contains(&offer.security)))
         .collect();
-    Ok(Exhausted::of(
-        missing(stocks, &of_basket, review.asked.stock, &cash.stocks)?,
-        missing(bonds, &review.bonds, review.asked.bonds, &cash.bonds)?,
-    ))
+    Ok(Exhausted {
+        stock: missing(stocks, &of_basket, review.asked.stock, &cash.stocks)?,
+        bonds: missing(bonds, &review.bonds, review.asked.bonds, &cash.bonds)?,
+    })
 }

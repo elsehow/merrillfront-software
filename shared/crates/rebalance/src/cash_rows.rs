@@ -224,22 +224,6 @@ pub(crate) fn sale_rows(sold: &[Sold], fees: &Schedule) -> Result<SaleBook, &'st
     })
 }
 
-/// The charge in cents on one order selling `quantity` shares worth `value`
-/// at the marks: the broker's commission and the spread allowance, each to
-/// the cent as `sale_rows` counts them (`choice::order`).
-pub(crate) fn order_charge(
-    fees: &Schedule,
-    quantity: Decimal,
-    value: Decimal,
-) -> Result<u64, &'static str> {
-    let order = choice::Sold {
-        units: shares(quantity)?,
-        worth: money(value)?,
-    };
-    let (_, commission, spread) = choice::order(order, &fees.charges()?).ok_or(ORDER)?;
-    commission.checked_add(spread).ok_or(ORDER)
-}
-
 /// The smallest sale of a lot of `quantity` shares: one share, or all of it when
 /// it holds less.
 pub(crate) fn smallest(quantity: Decimal) -> Decimal {

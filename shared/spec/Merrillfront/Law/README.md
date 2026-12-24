@@ -2357,9 +2357,9 @@ Run the schedule check from `shared/` with
   accounts. Recipient and spouse rollover treatment remain open (roadmap
   item 6).
 * **A plan at the last death, and the estate.** The simulator's estate, at a
-  stated last death or at the horizon's end, counts each pretax plan at the
-  stated planning rate (`Rules::pretax_withdrawal_tax_rate`), which no law
-  states, and the heirs receive it on the date of the death, with no
+  stated last death or at the horizon's end, counts each pretax plan less
+  one flat rate, a planning assumption (`Rules::assumed_pretax_tax_rate`) which
+  no law states, and the heirs receive it on the date of the death, with no
   administration period. Not encoded: a RRIF at its annuitant's death
   (s. 146.3(6)); what Canada taxes of a US plan (an IRA, a 401(k), a
   governmental §457(b) plan) held by a resident at death; income in respect

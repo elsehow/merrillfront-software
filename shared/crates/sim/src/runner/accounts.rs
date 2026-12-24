@@ -132,7 +132,7 @@ where
 }
 
 impl Book for &mut Ledger {
-    type Level = f64;
+    type Target = f64;
     type Spending = Spending;
     type Market = Market;
     type Receipt = Receipt;
@@ -140,11 +140,10 @@ impl Book for &mut Ledger {
 
     fn run_month(
         &mut self,
-        level: &f64,
         target: &f64,
         spending: &Spending,
         market: &Market,
     ) -> Result<Receipt, String> {
-        Ledger::run_month(self, *level, *target, spending, market)
+        Ledger::run_month(self, *target, spending, market)
     }
 }

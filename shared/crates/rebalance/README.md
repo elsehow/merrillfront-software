@@ -87,56 +87,12 @@ The request's `review` says whether the run reviews the mix. Both are required.
 
 The review below holds the basket to the same cash to keep.
 
-## Library entry
-
-A Rust caller whose household holds its stock as one pooled sleeve, such as
-the lifetime simulator, states typed facts instead of JSON.
-`rule::Request::single_company` takes a `rule::PooledHousehold`: the policy's
-section as stated, the month's price level and target, the taxable account's
-stock and bonds at the marks and the lots it offers (`rule::Lot`), its other
-acquisitions and recent losses, the sheltered accounts, the two funds' marks,
-the cash, the cash needed and `review`. It builds the request the JSON would
-state, and `rule::propose` decides on it as on any other.
-
-Such a household sells each sleeve's lots closest to their cost first. The
-basket says, for stock and for bonds, whether a walk over the offered lots
+The basket says, for stock and for bonds, whether a walk over the offered lots
 reached their end while it still looked for a lot to sell (`exhausted`); a lot
 under one share of a security the walk does not exit there, or a lot held back
 by the gate, is passed over. A walk also runs out when the securities that stay
 once small orders are left out do not reach the band, even if one more security
-then does. A caller that offers only the lots nearest their
-cost learns from that and the sales when lots it did not offer could have been
-sold. With each sleeve, `exhausted` carries the most dollars of
-sales a walk over it still wanted when it ran out (`stock_usd`, `bonds_usd`), so
-such a caller can offer enough more at once; the basket's JSON does not state
-them.
-
-- The section's settings in dollars (`min_cash_reserve`, `min_order_usd`,
-  `fees.min_commission` and `fees.commission_per_share`) are multiplied by the
-  price level, 1 being the section's own dollars, by
-  `RebalancingRule::at_price_level`; shares and rates are as stated. A level
-  that is not positive is refused.
-- The section's band is moved to the month's target with `Band::around`, and
-  that target becomes the section's. At the policy's target and a level of 1
-  the section is unchanged, so the basket's digest is the policy file's. With
-  `invest_cash` the month's target must be a whole number of millionths, as
-  for any section. A target of 0 (all bonds) or 1 (all stock) is answered like
-  any other.
-- Every stock symbol is a fund holding one synthetic company, so nothing is
-  excess, and there is no company limit.
-- The projection's holdings are the taxable account's stock and bonds, as
-  holdings of the section's two funds, and its cash, then each sheltered
-  account's funds and cash: with one company only the totals matter. No
-  symbol is stated non-tradable.
-
-`rule::idle(section, cash_usd, cash_needed_usd, sheltered_cash_usd, review)` is
-true only when such a run has nothing to pay and no cash to invest: it is not a
-review, its cash is at least the cash to keep, and under `invest_cash` its cash
-is no more than that and no sheltered account holds cash (`sheltered_cash_usd`
-is theirs in all).
-`propose` on the same facts then sells, buys and exchanges nothing, so a caller
-can skip the call. It reads no lot and runs no look-through. It does not check
-the request: `propose` still refuses a malformed one.
+then does.
 
 Sheltered accounts. The request's `sheltered` lists every sheltered account of
 the household as `{account, name, stock: {symbol, value_usd}, bond: {symbol,

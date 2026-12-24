@@ -39,7 +39,6 @@ fn lived(mut book: Ledger, horizon: usize) -> (Vec<f64>, f64, f64) {
         0..end,
         |_, _, _| {
             Ok::<_, ()>(Allocation {
-                level: 1.,
                 target: 0.6,
                 decision: (),
             })
@@ -99,7 +98,7 @@ fn no_one_is_paid_after_their_death_and_no_month_follows_the_last() {
         closing_level: 1.,
     };
     paid.wages.as_mut().unwrap()[0].usd = 1.;
-    let refused = |b: &Ledger, spending| b.clone().run_month(1., 0.6, spending, &market).err();
+    let refused = |b: &Ledger, spending| b.clone().run_month(0.6, spending, &market).err();
     let why = refused(&b, &paid).unwrap();
     assert!(why.contains("pay or benefits after a death"), "{why}");
     let quiet = quiet_spending(0., 0., 0., 0.);

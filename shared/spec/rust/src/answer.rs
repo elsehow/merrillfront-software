@@ -70,7 +70,7 @@ enum Asking {
 
 /// What this run buys, or may buy: the sheltered accounts' purchases, and each
 /// fund of the taxable account that is `bought`.
-fn buys(gate: &Gate, stock: bool, bonds: bool) -> Vec<Bought> {
+pub(crate) fn buys(gate: &Gate, stock: bool, bonds: bool) -> Vec<Bought> {
     let mut all: Vec<Bought> = Vec::new();
     let mut i = 0;
     while i < gate.sheltered.len() {
@@ -247,7 +247,10 @@ fn refused(gate: &Gate, buys: &[Bought], watched: &[Watched], lost: &[(bool, boo
 }
 
 /// Whether a fund that has a quote is bought.
-fn buys_some(quote: Option<broker_cash::Quote>, bought: Option<broker_cash::Bought>) -> bool {
+pub(crate) fn buys_some(
+    quote: Option<broker_cash::Quote>,
+    bought: Option<broker_cash::Bought>,
+) -> bool {
     match bought {
         Some(bought) => quote.is_some() && bought.shares > 0,
         None => false,

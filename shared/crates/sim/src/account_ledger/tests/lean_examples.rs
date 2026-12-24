@@ -342,7 +342,7 @@ fn fractional_shares_allocate_the_december_sale_in_quarters() {
     let mut book = attributed(&o, &rules, &facts).unwrap();
     let review = |book: &mut Ledger, month: usize, target: f64| {
         book.order(month, 1., target, 0, true).unwrap();
-        assert!(book.rule_month.refusal.is_none(), "{:?}", book.rule_month);
+        assert!(!book.rule_month.refused, "{:?}", book.rule_month);
     };
     // The review buys all stocks in November.
     review(&mut book, 0, 1.);
@@ -355,7 +355,7 @@ fn fractional_shares_allocate_the_december_sale_in_quarters() {
     book.grow([-0.2, 0.]);
     book.grow([0., 0.]);
     book.order(2, 1., 0.5, 80_000, false).unwrap();
-    assert!(book.rule_month.refusal.is_none(), "{:?}", book.rule_month);
+    assert!(!book.rule_month.refused, "{:?}", book.rule_month);
     for (person, shares, cost) in [(0, 2.5, 250.), (1, 7.5, 750.)] {
         near(
             book.ledger.held.pair[STOCK].owned_units(person) / 100.,
@@ -409,7 +409,7 @@ fn cash_household(held_cash: &[f64], order: &[usize]) -> Ledger {
     rules.rebalancing_rule.cash_order = order.iter().map(|&a| o.account_names[a].clone()).collect();
     rules.rebalancing_rule.sheltered.buy_stock_order.clear();
     rules.rebalancing_rule.sheltered.sell_stock_order.clear();
-    rules.pretax_withdrawal_tax_rate = 0.;
+    rules.assumed_pretax_tax_rate = 0.;
     household(&o, &rules).unwrap()
 }
 

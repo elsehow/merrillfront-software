@@ -1005,8 +1005,13 @@ What the ledger is:
   modules of the proved crate `books` (`shared/spec/rust`), and every public
   function in them is translated in the build (Charon and Aeneas, by
   `rust/extract.sh`) into `Core/Extracted/Books.lean`. The simulator's month
-  is two of its functions, `begin_month` and `finish_month`, with the rule
-  asked between them (`Ledger/FinishMonth.lean`). The ledger's month is
+  is one of its functions, [`month`](../../rust/src/month.rs): `begin_month`,
+  the household's rule asked the household's own request (`Ledger/Request.lean`),
+  and `finish_month` told the rule's one right basket as an order and
+  withdrawals (`Ledger/RuledMonth.lean`, `month_ruled`). A month whose books
+  recorded a loss the wash-sale rules bar is refused. What a lot's smallest
+  sale needs not to be at a loss, which decides the lots held back, is not
+  specified. The ledger's month is
   tied to the specification's step (`Ledger/TieAny.lean`) in any month:
   with tax due, February's assessment of the year before, December's close,
   the run's last month, and no life event or deaths, each passed in turn;
@@ -1076,8 +1081,9 @@ those tests or in the ledger's own comment:
   bill, what the heirs receive on that date. No month after it is modeled or
   measured. Without one, a second return quotes the estate at the horizon's
   end as if every survivor died then. The
-  estate counts each pretax account at the stated planning rate
-  (`Rules::pretax_withdrawal_tax_rate`); the law of a plan at the last death
+  estate counts each pretax account less one flat rate, a stated planning
+  assumption for what the heirs keep (`Rules::assumed_pretax_tax_rate`), not
+  the withholding of a withdrawal; the law of a plan at the last death
   is not encoded (`Law/README.md`, "What is left out, on purpose").
 * No account can be reserved from spending.
 * There are no wash sales or superficial losses.

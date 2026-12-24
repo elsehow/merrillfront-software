@@ -215,7 +215,7 @@ private theorem bought_bars_spec (buys : Slice Bought) (security pool : Usize) (
   · simp
 
 /-- Some listed pair relates `security` to `other`. -/
-private theorem is_related_spec (related : Slice Related) (security other : Usize) :
+theorem is_related_spec (related : Slice Related) (security other : Usize) :
     is_related related security other ⦃ r => (r = true ↔ ∃ p ∈ related.val,
       p.a.val = security.val ∧ p.b.val = other.val) ⦄ := by
   unfold is_related is_related_loop

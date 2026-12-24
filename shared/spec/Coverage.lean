@@ -45,6 +45,8 @@ import Merrillfront.Simulator.Ledger.Flows
 import Merrillfront.Simulator.Ledger.Journal
 import Merrillfront.Simulator.Ledger.Sleeves
 import Merrillfront.Simulator.Ledger.LotsHeld
+import Merrillfront.Simulator.Ledger.Request
+import Merrillfront.Simulator.Ledger.RuledMonth
 import Merrillfront.Simulator.Ledger.Figures
 import Merrillfront.Simulator.Ledger.Trade
 import Merrillfront.Simulator.Ledger.Closes
@@ -110,6 +112,7 @@ run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.FinishExamples.winter
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.FinishExamples.g_called
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.FinishExamples.last_called
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieExamples.last_ran
+run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.Request.request_fit
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieExamples.ld_ran
 
 run_cmd do
@@ -372,6 +375,52 @@ run_cmd do
   covers ``books.ledger.events_of ``Merrillfront.Simulator.Ledger.FinishMonth.months_called
   covers ``books.ledger.paid_living ``Merrillfront.Simulator.Ledger.FinishMonth.receives
   covers ``books.ledger.open ``Merrillfront.Simulator.Ledger.FinishMonth.months_called
+
+  -- What a month asks of the household's rule: the household's own request.
+  covers ``books.request.moved ``Merrillfront.Simulator.Ledger.Request.moved_spec
+  covers ``books.request.settings ``Merrillfront.Simulator.Ledger.Request.settings_spec
+  covers ``books.request.offer ``Merrillfront.Simulator.Ledger.Request.offer_spec
+  covers ``books.request.holds ``Merrillfront.Simulator.Ledger.Request.holds_spec
+  covers ``books.request.offers ``Merrillfront.Simulator.Ledger.Request.offers_spec
+  covers ``books.request.first ``Merrillfront.Simulator.Ledger.Request.first_spec
+  covers ``books.request.merged ``Merrillfront.Simulator.Ledger.Request.merged_spec
+  covers ``books.request.sorted ``Merrillfront.Simulator.Ledger.Request.sorted_spec
+  covers ``books.request.account ``Merrillfront.Simulator.Ledger.Request.account_spec
+  covers ``books.request.accounts ``Merrillfront.Simulator.Ledger.Request.accounts_spec
+  covers ``books.request.totals ``Merrillfront.Simulator.Ledger.Request.totals_spec
+  covers ``books.request.fund ``Merrillfront.Simulator.Ledger.Request.fund_spec
+  covers ``books.request.whole ``Merrillfront.Simulator.Ledger.Request.whole_spec
+  covers ``books.request.alike ``Merrillfront.Simulator.Ledger.Request.alike_spec
+  covers ``books.request.one_company ``Merrillfront.Simulator.Ledger.Request.one_company_spec
+  covers ``books.request.lost ``Merrillfront.Simulator.Ledger.Request.lost_spec
+  covers ``books.request.open ``Merrillfront.Simulator.Ledger.Request.open_spec
+  covers ``books.request.offered ``Merrillfront.Simulator.Ledger.Request.offered_spec
+  covers ``books.request.bought ``Merrillfront.Simulator.Ledger.Request.bought_spec
+  covers ``books.request.turns ``Merrillfront.Simulator.Ledger.Request.turns_spec
+  covers ``books.request.today ``Merrillfront.Simulator.Ledger.Request.today_spec
+  covers ``books.request.request ``Merrillfront.Simulator.Ledger.Request.request_own
+  -- The household's month: what the rule is told, its answer as the ledger is told it, and the whole.
+  covers ``books.month.near_lots ``Merrillfront.Simulator.Ledger.RuledMonth.near_lots_val
+  covers ``books.month.near_fund ``Merrillfront.Simulator.Ledger.RuledMonth.near_fund_val
+  covers ``books.month.near_funds ``Merrillfront.Simulator.Ledger.RuledMonth.near_funds_val
+  covers ``books.month.more_of ``Merrillfront.Simulator.Ledger.RuledMonth.more_of_val
+  covers ``books.month.sheltered ``Merrillfront.Simulator.Ledger.RuledMonth.sheltered_val
+  covers ``books.month.watch ``Merrillfront.Simulator.Ledger.RuledMonth.watch_places
+  covers ``books.month.gate ``Merrillfront.Simulator.Ledger.RuledMonth.gate_reads
+  covers ``books.month.units_of ``Merrillfront.Simulator.Ledger.RuledMonth.units_of_val
+  covers ``books.month.placed ``Merrillfront.Simulator.Ledger.RuledMonth.placed_val
+  covers ``books.month.charge ``Merrillfront.Simulator.Ledger.RuledMonth.charge_val
+  covers ``books.month.charged ``Merrillfront.Simulator.Ledger.RuledMonth.charged_val
+  covers ``books.month.picks ``Merrillfront.Simulator.Ledger.RuledMonth.picks_val
+  covers ``books.month.sales ``Merrillfront.Simulator.Ledger.RuledMonth.sales_told
+  covers ``books.month.purchase ``Merrillfront.Simulator.Ledger.RuledMonth.purchase_val
+  covers ``books.month.moves ``Merrillfront.Simulator.Ledger.RuledMonth.moves_val
+  covers ``books.month.trades ``Merrillfront.Simulator.Ledger.RuledMonth.trades_val
+  covers ``books.month.give ``Merrillfront.Simulator.Ledger.RuledMonth.give_val
+  covers ``books.month.order_of ``Merrillfront.Simulator.Ledger.RuledMonth.order_told
+  covers ``books.month.check ``Merrillfront.Simulator.Ledger.RuledMonth.check_val
+  covers ``books.month.ask ``Merrillfront.Simulator.Ledger.RuledMonth.asked_heard
+  covers ``books.month.month ``Merrillfront.Simulator.Ledger.RuledMonth.month_ruled
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec

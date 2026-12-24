@@ -306,7 +306,7 @@ theorem loses_total (c : Charges) (price : U128) (left : U64) (needs : U64 × U6
 /-- The purchases can be listed: there is room for the two funds beside the sheltered ones. -/
 abbrev Room (g : Gate) : Prop := g.sheltered.val.length + 2 ≤ Usize.max
 
-private theorem buys_spec' (g : Gate) (room : Room g) (stock bonds : Bool) :
+theorem buys_spec' (g : Gate) (room : Room g) (stock bonds : Bool) :
     buys g stock bonds ⦃ x => x.val = buying g (stock = true) (bonds = true) ⦄ := by
   unfold buys buys_loop
   apply WP.spec_bind (Pₘ := fun x => x = (g.stock_fund, g.bond_fund, x.2.2) ∧
@@ -681,7 +681,7 @@ private theorem units_in {r : Request} {b : Bond r → ℕ} {t : Stock r → ℕ
   · rw [List.getElem?_eq_none (by omega)]
     rfl
 
-private theorem buys_some_spec (quote : Option Quote) (b : Option books.broker_cash.Bought) :
+theorem buys_some_spec (quote : Option Quote) (b : Option books.broker_cash.Bought) :
     buys_some quote b ⦃ x => x = true ↔ quote.isSome = true ∧ 0 < sharesOf b ⦄ := by
   unfold buys_some
   cases b with

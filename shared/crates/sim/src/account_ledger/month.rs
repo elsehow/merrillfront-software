@@ -1,55 +1,61 @@
-//! A month of the ledger: the shell states it in whole numbers, asks the rule
-//! for its order, and the proved ledger runs it (`ledger::begin_month`,
-//! `ledger::finish_month`).
-use super::{Ledger, Paid, rate_of, refused};
+//! A month of the ledger: the shell states it in whole numbers, the proved
+//! ledger asks the household's rule and runs it (`books::month::month`), and the
+//! shell reports it in real dollars.
+use super::{Ledger, Paid, UNITS_PER_TICK, rate_of, refused};
 use crate::runner::accounts::{Market, Receipt, Spending};
-use books::ledger::{self, Closed, Done, Rest, Spent, Told};
+use books::ledger::{self, Closed, Done, Failure, Rest, Spent, Told};
+use books::month::{self, Stopped};
+use books::postings::worth;
+
+/// What one month's order did. Cents are the month's nominal cents.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RuleMonth {
+    /// Whether the rule traded nothing because its charges come to more than
+    /// there is beyond the cash to keep.
+    pub refused: bool,
+    /// The cash to keep the rule could not raise.
+    pub cash_short: u64,
+    /// The fees paid: the charges the trades bore and the fee from cash.
+    pub fee: u64,
+    /// Spending asked this month and not paid.
+    pub unpaid: u64,
+}
 
 impl Ledger {
-    /// Run the next month. `level` is the Canadian dollar's real value against
-    /// the opening rate, `target` the month's stock share.
+    /// Run the next month, `target` its stock share.
     pub(crate) fn run_month(
         &mut self,
-        level: f64,
         target: f64,
         spending: &Spending,
         market: &Market,
     ) -> Result<Receipt, String> {
         let month = self.month();
         let last = ledger::events_of(&self.ledger.schedule, month).last;
-        let mut told = self.told(spending, market);
-        let needed = self.begin_month(told.asked, spending.expected_income)?;
-        let chosen = self.choose(month, level, target, needed, self.reviews(month))?;
-        let cash_before = self.cash();
-        if let Some(chosen) = &chosen {
-            told.order = chosen.order.clone();
-            told.withdrawals = chosen.withdrawals.clone();
+        let told = self.told(spending, market);
+        let (asked, target) = (told.asked, millionths(target));
+        let expected = self.nominal(spending.expected_income);
+        let (terms, rule, tables) = (&self.terms, &self.rule, &*self.owners.tables);
+        let ran = month::month(
+            &mut self.ledger,
+            terms,
+            rule,
+            tables,
+            told,
+            target,
+            expected,
+        )
+        .map_err(|why| self.stopped(month, why))?;
+        self.rule_month = RuleMonth {
+            refused: ran.refused,
+            cash_short: ran.short,
+            fee: ran.fees,
+            unpaid: 0,
+        };
+        self.trading_costs += self.real(ran.fees);
+        for withheld in &ran.done.withheld {
+            self.pretax_withdrawal_tax += self.real(*withheld);
         }
-        let tables = &*self.owners.tables;
-        let done = ledger::finish_month(&mut self.ledger, &self.terms, tables, &told)
-            .map_err(Self::failed)?;
-        if let Some(chosen) = &chosen {
-            self.carried_out(
-                chosen,
-                done.executed.as_ref(),
-                [&cash_before, &done.cash],
-                &done.withheld,
-            )?;
-        }
-        Ok(self.report(&done, told.asked, spending, market, last))
-    }
-
-    /// The start of a month: the open year's estimate, and the cents of cash
-    /// the month needs for the cents `asked` (essential, flexible, extra) less
-    /// the real dollars of income expected (`ledger::begin_month`).
-    pub(super) fn begin_month(
-        &mut self,
-        asked: [u64; 3],
-        expected_income: f64,
-    ) -> Result<u64, String> {
-        let expected = self.nominal(expected_income);
-        let tables = &*self.owners.tables;
-        ledger::begin_month(&mut self.ledger, &self.terms, tables, asked, expected).map_err(refused)
+        Ok(self.report(&ran.done, asked, spending, market, last))
     }
 
     /// What the proved ledger is told of a month, but its order.
@@ -86,15 +92,39 @@ impl Ledger {
         (price, self.price_level * inflation)
     }
 
-    /// What a month that failed reports, or a failure that is not recovered.
-    pub(super) fn failed(failure: ledger::Failure) -> String {
-        match failure {
-            ledger::Failure::Refused(fault) => refused(fault),
-            ledger::Failure::Short(account) => {
+    /// What a month that gave out reports, or a failure that is not recovered.
+    pub(super) fn stopped(&self, month: usize, why: Stopped) -> String {
+        let date = self.date(month);
+        let why = match why {
+            Stopped::Failed(Failure::Refused(fault)) => refused(fault),
+            Stopped::Failed(Failure::Short(account)) => {
                 format!("account {account} holds less than the rule withdrew")
             }
-            ledger::Failure::Unfit => panic!("a pretax withdrawal fits the year's figures"),
-        }
+            Stopped::Failed(Failure::Unfit) => {
+                panic!("a pretax withdrawal fits the year's figures")
+            }
+            Stopped::Unfit => "the rebalancing rule refuses its settings".into(),
+            Stopped::Loss {
+                sleeve,
+                place,
+                pool,
+                units,
+            } => {
+                let (name, ticks) = &self.pools[pool];
+                let cents = worth(units, self.quotes()[sleeve]).unwrap_or(u64::MAX);
+                format!(
+                    "the books recorded a loss that the wash-sale rules bar on the sale of \
+                     {} shares of {name}, worth {} dollars, from lot {place}",
+                    units as f64 / (ticks * UNITS_PER_TICK) as f64,
+                    cents as f64 / 100.,
+                )
+            }
+        };
+        format!(
+            "the month {}-{:02} failed: {why}",
+            date.year(),
+            date.month()
+        )
     }
 
     /// The month in real dollars: its payment at the price level it was paid
@@ -184,4 +214,9 @@ impl Ledger {
             0.
         }
     }
+}
+
+/// A share in whole millionths.
+pub(super) fn millionths(share: f64) -> u32 {
+    (share * 1e6).round() as u32
 }

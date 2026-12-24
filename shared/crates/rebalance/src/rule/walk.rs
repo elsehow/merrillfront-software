@@ -11,7 +11,7 @@
 //! exchange rate of 28 digits; the basket's rows keep the figures as stated.
 //! A sum to raise that a rounded worth covers to the unit can so take a share
 //! more or less than the stated price would. Prices of at most fourteen
-//! decimals, as the simulator's are, are exact.
+//! decimals are exact.
 //!
 //! A lot that is then worth nothing ([`worthless`]) is not offered for sale. A
 //! lot is refused, by its reference, only when ten times its worth, or its
@@ -124,15 +124,11 @@ pub(super) fn offers<'l>(
     Ok(found.into_iter().unzip())
 }
 
-/// The dollars by which `sold` units of each of `offers` fall short of `wanted`
-/// cents.
-pub(super) fn missing(offers: &[Offer], sold: &[u64], wanted: u64) -> Result<Decimal, String> {
-    let need = u128::from(wanted).checked_mul(choice::CENT);
-    let mut need = need.ok_or(TOO_LARGE)?;
+/// Whether `sold` units of each of `offers` are worth less than `wanted` cents.
+pub(super) fn missing(offers: &[Offer], sold: &[u64], wanted: u64) -> Result<bool, String> {
+    let mut need = (u128::from(wanted).checked_mul(choice::CENT)).ok_or(TOO_LARGE)?;
     for (offer, units) in offers.iter().zip(sold) {
         need = need.saturating_sub(offer.price * u128::from(*units));
     }
-    // To the next hundred-millionth of a dollar, for a decimal to hold it.
-    let short = i128::try_from(need.div_ceil(choice::CENT / 1_000_000)).map_err(|_| TOO_LARGE)?;
-    Ok(Decimal::from_i128_with_scale(short, 8).normalize())
+    Ok(need > 0)
 }

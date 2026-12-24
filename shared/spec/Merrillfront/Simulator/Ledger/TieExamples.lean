@@ -524,7 +524,8 @@ theorem figures_open (accounts : alloc.vec.Vec books.postings.Account) (level : 
     ∃ (held : Lots.Inheriting) (bought : _), books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake
       { request accounts level lots month with tallies, pay, annual, position, fx := rate } =
         Result.ok (.Ok ⟨⟨⟨accounts, 0#i64, 0#u64⟩, tallies, (ghost 0#u64 0#u64 level).who, pay, annual, owes,
-          (ghost 0#u64 0#u64 level).estimate⟩, held, bought, Lots.Held.par, ⟨none, none, none⟩⟩) ∧
+          (ghost 0#u64 0#u64 level).estimate⟩, held, bought, Lots.Held.par,
+        Lots.Held.opens, ⟨none, none, none⟩⟩) ∧
       Lots.Same held { lotsAt day with pair := pair, fx := rate } := by
   obtain ⟨days, hdays⟩ := no_days_ok (alloc.vec.Vec.len accounts)
   have stock := open_eq 0
@@ -555,7 +556,7 @@ theorem figures_open (accounts : alloc.vec.Vec books.postings.Account) (level : 
   erw [ran]
   simp only [bind_ok]
   show Std.bind (Result.ok (core.ops.control_flow.ControlFlow.Continue ())) _ = _
-  rw [bind_ok]
+  simp only [bind_ok, lift]
   rfl
 
 /-- **The ledger opens the request** after April to the examples' figures and lots (`figures_open`). -/
@@ -568,7 +569,8 @@ theorem request_opens (accounts : alloc.vec.Vec books.postings.Account) (level :
     ∃ (held : Lots.Inheriting) (bought : _), books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake
       (request accounts level lots month) = Result.ok (.Ok ⟨⟨⟨accounts, 0#i64, 0#u64⟩,
         (ghost 0#u64 0#u64 level).tallies, (ghost 0#u64 0#u64 level).who, (ghost 0#u64 0#u64 level).pay,
-        (ghost 0#u64 0#u64 level).annual, zeroOwing, (ghost 0#u64 0#u64 level).estimate⟩, held, bought, Lots.Held.par, ⟨none, none, none⟩⟩) ∧
+        (ghost 0#u64 0#u64 level).annual, zeroOwing, (ghost 0#u64 0#u64 level).estimate⟩, held, bought, Lots.Held.par,
+        Lots.Held.opens, ⟨none, none, none⟩⟩) ∧
       Lots.Same held { lotsAt day with pair := pair } := by
   obtain ⟨m, hm, owing⟩ := zero_opens month.val after le
   obtain rfl : m = month := UScalar.eq_of_val_eq hm

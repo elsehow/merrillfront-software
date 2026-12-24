@@ -4,7 +4,6 @@ use std::ops::ControlFlow;
 
 fn choose(target: f64) -> Result<Allocation<()>, &'static str> {
     Ok(Allocation {
-        level: 1.,
         target,
         decision: (),
     })
@@ -110,6 +109,7 @@ fn a_scheduled_fault_of_the_rule_ends_the_path_before_the_month_is_paid() {
     )
     .unwrap();
     b.price[BOND] = 0.0000005;
+    b.ledger.quote = b.quotes();
     // The budget and the market are drawn before the month's trades, once.
     let mut drawn = Vec::new();
     let months = run(
@@ -139,12 +139,9 @@ fn a_scheduled_fault_of_the_rule_ends_the_path_before_the_month_is_paid() {
     let Err(RunError::Accounting(fault)) = months else {
         panic!("{months:?}")
     };
-    assert!(
-        fault.starts_with("the rebalancing rule failed in "),
-        "{fault}"
-    );
+    assert!(fault.starts_with("the month "), "{fault}");
     assert_eq!(drawn, [("budget", 0), ("market", 0)]);
-    assert_eq!(b.rule_month.refusal, None);
+    assert!(!b.rule_month.refused);
     assert_eq!(b.ledger.held.pair[STOCK].index.lots.len(), 1);
     assert!(b.ledger.held.pair[BOND].index.lots.is_empty());
     assert_eq!(b.gains()[0], [0.; 3]);

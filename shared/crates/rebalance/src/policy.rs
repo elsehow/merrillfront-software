@@ -5,7 +5,7 @@
 //! program that records the digest can show another ran the same section.
 use books::choice;
 use portfolio::units::exact_units;
-use rust_decimal::{Decimal, RoundingStrategy};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -55,33 +55,6 @@ impl Band {
             household_cents,
             stock_cents,
         ))
-    }
-
-    /// The band for a month whose target is not the policy's: every bound
-    /// keeps its distance from the target, and is held within 0 to 1.
-    ///
-    /// A recentred bound is a whole number of millionths: the two lower bounds
-    /// are rounded down and the two upper ones up, so the band is never
-    /// narrower than the policy's, and `trade` answers for it whenever it
-    /// answers for the policy's band.
-    pub fn around(&self, policy_target: Decimal, month_target: Decimal) -> Band {
-        let moved = |bound: Decimal, toward: RoundingStrategy| {
-            bound
-                .saturating_sub(policy_target)
-                .saturating_add(month_target)
-                .round_dp_with_strategy(6, toward)
-                .clamp(Decimal::ZERO, Decimal::ONE)
-        };
-        let (down, up) = (
-            RoundingStrategy::ToNegativeInfinity,
-            RoundingStrategy::ToPositiveInfinity,
-        );
-        Band {
-            lower_trigger: moved(self.lower_trigger, down),
-            lower_destination: moved(self.lower_destination, down),
-            upper_destination: moved(self.upper_destination, up),
-            upper_trigger: moved(self.upper_trigger, up),
-        }
     }
 }
 
@@ -244,33 +217,6 @@ impl RebalancingRule {
         )
     }
 
-    /// The section in the dollars of a price level, where 1 is the dollars it
-    /// states: each setting stated in dollars (the reserve, the least excess
-    /// order, the least commission and the commission per share) multiplied
-    /// by `level` and written without trailing zeros, and every other setting,
-    /// the shares and rates among them, as stated. At level 1 the section is
-    /// returned as it is. Refused when the level is not positive or a product
-    /// is beyond the decimal range.
-    pub fn at_price_level(mut self, level: Decimal) -> Result<Self, String> {
-        if level <= Decimal::ZERO {
-            return Err(format!("the price level {level} is not positive"));
-        }
-        if level != Decimal::ONE {
-            for dollars in [
-                &mut self.min_cash_reserve,
-                &mut self.min_order_usd,
-                &mut self.fees.min_commission,
-                &mut self.fees.commission_per_share,
-            ] {
-                *dollars = dollars
-                    .checked_mul(level)
-                    .ok_or("a dollar setting at the price level is beyond the decimal range")?
-                    .normalize();
-            }
-        }
-        Ok(self)
-    }
-
     /// The SHA-256 of the section's canonical form, in lowercase hex: its
     /// fields in declaration order, every number without trailing zeros.
     pub fn sha256(&self) -> String {
@@ -383,50 +329,6 @@ mod tests {
     }
 
     #[test]
-    fn a_price_level_multiplies_the_dollar_settings_and_nothing_else() {
-        let rule: RebalancingRule = serde_json::from_value(serde_json::json!({
-            "schema_version": 1, "target": "0.55",
-            "band": {"lower_trigger": "0.47", "lower_destination": "0.5",
-                     "upper_destination": "0.6", "upper_trigger": "0.63"},
-            "review_months": [5, 11], "min_cash_reserve": "640.5",
-            "stock_fund": "GLOBE", "bond_fund": "NOTES",
-            "fees": {"commission_per_share": "0.0035", "min_commission": "0.85",
-                     "spread_rate": "0.0004", "limit_buffer": "0.006"},
-            "max_gain_per_excess": "0.35", "min_excess_share": "0.2",
-            "trading_cost": "0.0025", "min_order_usd": "120",
-            "invest_cash": true,
-            "sheltered": {"buy_stock_order": ["TFSA"], "sell_stock_order": []},
-            "cash_order": ["taxable"],
-            "replacements": {"GLOBE": ["NOTES"]}
-        }))
-        .unwrap();
-        let stated = serde_json::to_value(&rule).unwrap();
-        // At a level of one the section is as stated, however one is written.
-        for one in ["1", "1.000"] {
-            let same = rule.clone().at_price_level(d(one)).unwrap();
-            assert_eq!(serde_json::to_value(&same).unwrap(), stated);
-        }
-        let scaled = serde_json::to_value(rule.clone().at_price_level(d("1.2")).unwrap()).unwrap();
-        let mut expected = stated.clone();
-        expected["min_cash_reserve"] = serde_json::json!("768.6");
-        expected["min_order_usd"] = serde_json::json!("144");
-        expected["fees"]["min_commission"] = serde_json::json!("1.02");
-        expected["fees"]["commission_per_share"] = serde_json::json!("0.0042");
-        assert_eq!(scaled, expected);
-        for level in ["0", "-0.5"] {
-            assert_eq!(
-                rule.clone().at_price_level(d(level)).unwrap_err(),
-                format!("the price level {level} is not positive")
-            );
-        }
-        let huge = rule.at_price_level(Decimal::MAX);
-        assert_eq!(
-            huge.unwrap_err(),
-            "a dollar setting at the price level is beyond the decimal range"
-        );
-    }
-
-    #[test]
     fn the_band_trades_past_a_trigger_and_to_the_destination_to_the_cent() {
         let band = band(["0.78", "0.79", "0.81", "0.82"]);
         // A household of 10,000.00: the triggers are 7,800.00 and 8,200.00, the
@@ -492,90 +394,5 @@ mod tests {
     fn a_bound_that_is_not_a_whole_number_of_millionths_has_no_trade() {
         let band = band(["0.7800001", "0.79", "0.81", "0.82"]);
         assert_eq!(band.trade(1_000_000, 900_000), None);
-    }
-
-    #[test]
-    fn a_band_around_another_target_keeps_its_distances_within_zero_to_one() {
-        let band = band(["0.78", "0.79", "0.81", "0.82"]);
-        let policy = d("0.8");
-        assert_eq!(bounds(&band.around(policy, policy)), bounds(&band));
-        let lower = band.around(policy, d("0.6"));
-        assert_eq!(bounds(&lower), [d("0.58"), d("0.59"), d("0.61"), d("0.62")]);
-        // The moved band is tested like any other: 6,200.01 of 10,000.00 is a
-        // cent above its upper trigger, 100.01 above its upper destination.
-        assert_eq!(lower.trade(1_000_000, 620_000), Some((0, 0)));
-        assert_eq!(lower.trade(1_000_000, 620_001), Some((10_001, 0)));
-        // A bound that would pass one or zero stops there, so a household that
-        // is all stock, or holds none, is inside.
-        let high = band.around(policy, d("0.995"));
-        assert_eq!(
-            bounds(&high),
-            [d("0.975"), d("0.985"), Decimal::ONE, Decimal::ONE]
-        );
-        assert_eq!(high.trade(1_000_000, 1_000_000), Some((0, 0)));
-        let low = band.around(policy, d("0.015"));
-        assert_eq!(
-            bounds(&low),
-            [Decimal::ZERO, d("0.005"), d("0.025"), d("0.035")]
-        );
-        assert_eq!(low.trade(1_000_000, 0), Some((0, 0)));
-    }
-
-    #[test]
-    fn a_band_around_any_target_is_in_whole_millionths_and_no_narrower() {
-        let band = band(["0.78", "0.79", "0.81", "0.82"]);
-        let policy = d("0.8");
-        // A fraction of a millionth moves the lower bounds down to the
-        // millionth and the upper bounds up to it.
-        let odd = band.around(policy, d("0.6000001"));
-        assert_eq!(
-            bounds(&odd),
-            [d("0.58"), d("0.59"), d("0.610001"), d("0.620001")]
-        );
-        assert_eq!(odd.trade(1_000_000, 620_001), Some((0, 0)));
-        assert_eq!(odd.trade(1_000_000, 620_002), Some((10_001, 0)));
-        // Whatever the two targets, the band can be tested, is in order and is
-        // at least as wide as the recentred policy band held within 0 to 1.
-        let targets = [
-            "0",
-            "1",
-            "0.5",
-            "0.3333333333",
-            "0.6666666666667",
-            "0.0000004",
-            "0.9999996",
-            "-0.25",
-            "1.75",
-            "0.8",
-            "0.123456789",
-        ];
-        for policy in targets {
-            for month in targets {
-                let (policy, month) = (d(policy), d(month));
-                let moved = band.around(policy, month);
-                assert!(
-                    moved.trade(1_000_000, 500_000).is_some(),
-                    "{policy} {month}"
-                );
-                let [low_trigger, low, high, high_trigger] = bounds(&moved);
-                assert!(
-                    Decimal::ZERO <= low_trigger
-                        && low_trigger <= low
-                        && low <= high
-                        && high <= high_trigger
-                        && high_trigger <= Decimal::ONE,
-                    "{policy} {month}"
-                );
-                let exact =
-                    |bound: Decimal| (bound - policy + month).clamp(Decimal::ZERO, Decimal::ONE);
-                assert!(
-                    low_trigger <= exact(band.lower_trigger)
-                        && low <= exact(band.lower_destination)
-                        && exact(band.upper_destination) <= high
-                        && exact(band.upper_trigger) <= high_trigger,
-                    "{policy} {month}"
-                );
-            }
-        }
     }
 }

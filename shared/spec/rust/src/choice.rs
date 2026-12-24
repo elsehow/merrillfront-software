@@ -14,7 +14,7 @@ use crate::rounding::{nearest, power10, units};
 
 /// What the household has set, for a household whose stock is one pooled
 /// sleeve: the settings of the company steps are not here.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Settings {
     /// The band in millionths of the household: the lower trigger, the lower
     /// destination, the upper destination and the upper trigger.

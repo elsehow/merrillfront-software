@@ -101,7 +101,7 @@ pub fn closes_year(calendar: &Calendar, month: usize) -> bool {
 
 /// The day count of the first of `month` (1 to 12) of `year`, from 1 January
 /// of year 0 (`Date.days`), refused past the largest `u64`.
-fn first_of(year: u128, month: u128) -> Result<u64, Fault> {
+pub(crate) fn first_of(year: u128, month: u128) -> Result<u64, Fault> {
     if year > u32::MAX as u128 {
         return Err(Fault::Range);
     }
@@ -208,15 +208,16 @@ pub struct Events {
 
 /// The ledger of a run: its integer state, the taxable lots with what an order
 /// and a death read beside them, by account the last day an order raised its
-/// stock and bond units, the price of a share of each sleeve at the last close,
-/// and what is fixed of the months to come. The exchange rate of the last close
-/// is `held.fx`.
+/// stock and bond units, the price of a share of each sleeve and the price level,
+/// over `RATE`, at the last close, and what is fixed of the months to come. The
+/// exchange rate of the last close is `held.fx`.
 #[derive(Clone, Debug)]
 pub struct Ledger<S> {
     pub state: State,
     pub held: Held<S>,
     pub bought: Vec<[Option<u64>; 2]>,
     pub quote: [u64; 2],
+    pub level: u64,
     pub schedule: Schedule,
 }
 
@@ -602,6 +603,7 @@ pub fn open<S: From<Books> + PoolBook + Intake>(opening: Opening) -> Result<Ledg
         held,
         bought,
         quote: [PAR; 2],
+        level: RATE as u64,
         schedule: Schedule {
             first: None,
             last: None,
@@ -2072,6 +2074,7 @@ fn close_month<S: Inherit + PoolBook, E: Engine>(
     let pending = run.state.cash.bill as i128 + left;
     let closed = close_year(run, terms, engine, month, events.last, told)?;
     run.quote = quote;
+    run.level = told.level;
     Ok(Rest {
         credits,
         spent,
@@ -2265,7 +2268,7 @@ pub fn account_year(r: &Return) -> Result<taxes::account::Year, Fault> {
 }
 
 /// A signed engine figure as the ledger's cents.
-fn signed(cents: i128) -> Result<i64, Fault> {
+pub(crate) fn signed(cents: i128) -> Result<i64, Fault> {
     if cents < i64::MIN as i128 || cents > i64::MAX as i128 {
         Err(Fault::Range)
     } else {

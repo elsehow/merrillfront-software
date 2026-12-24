@@ -186,7 +186,7 @@ fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
     let mut b = configured(
         &o,
         &Rules {
-            pretax_withdrawal_tax_rate: 0.2,
+            assumed_pretax_tax_rate: 0.2,
             ..rules()
         },
         &facts,
@@ -199,7 +199,6 @@ fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
         0..1,
         |_, _, _| {
             Ok::<_, ()>(Allocation {
-                level: 1.,
                 target: 0.,
                 decision: (),
             })

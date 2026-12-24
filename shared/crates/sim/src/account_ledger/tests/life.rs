@@ -51,7 +51,7 @@ fn invented_life() -> Life {
     section.sheltered.sell_stock_order = vec!["rrsp".into(), "plan".into()];
     section.cash_order = vec!["taxable".into(), "plan".into(), "rrsp".into()];
     let rules = Rules {
-        pretax_withdrawal_tax_rate: 0.3,
+        assumed_pretax_tax_rate: 0.3,
         tax_realized_gains: true,
         stock_payout_yield: 0.02,
         bond_payout_yield: 0.03,
@@ -67,9 +67,8 @@ fn invented_life() -> Life {
         &mut book,
         &mut (),
         0..months,
-        |_, _, m| {
+        |_, _, _| {
             Ok::<_, ()>(Allocation {
-                level: level(m),
                 target: 0.6,
                 decision: (),
             })

@@ -115,7 +115,7 @@ pub struct Bought {
 
 /// A loss on security `a` is barred by a recent acquisition or a purchase of
 /// security `b`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Related {
     pub a: usize,
     pub b: usize,
@@ -175,7 +175,7 @@ fn bought_bars(buys: &[Bought], security: usize, pool: usize, ca: bool) -> bool 
 }
 
 /// Whether `security` is related to `other`.
-fn is_related(related: &[Related], security: usize, other: usize) -> bool {
+pub(crate) fn is_related(related: &[Related], security: usize, other: usize) -> bool {
     let mut found = false;
     let mut j = 0;
     while j < related.len() {

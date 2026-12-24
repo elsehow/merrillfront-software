@@ -456,7 +456,6 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
                         };
                         Ok(Allocation {
                             target,
-                            level,
                             decision: (budget, withdrawals),
                         })
                     },

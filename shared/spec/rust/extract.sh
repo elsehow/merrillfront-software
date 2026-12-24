@@ -83,7 +83,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::ledger::fall_due --start-from books::ledger::post_dues \
     --start-from books::ledger::outstanding --start-from books::ledger::settle_up \
     --start-from books::ledger::open --start-from books::ledger::unrealized --start-from books::ledger::opening_owing --start-from books::ledger::estimate_open \
-    --start-from books::ledger::state_deaths --start-from books::ledger::begin_month --start-from books::ledger::finish_month --start-from books::ledger::closes_year \
+    --start-from books::ledger::state_deaths --start-from books::ledger::begin_month --start-from books::ledger::finish_month --start-from books::month::month --start-from books::ledger::closes_year \
     --start-from books::paying::us --start-from books::paying::canada \
     --start-from books::paying::of --start-from books::paying::share_of \
     --start-from books::paying::US --start-from books::paying::CANADA \
@@ -116,7 +116,7 @@ sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
 sed -i "s|'$(cd .. && pwd)/|'../|" ../Merrillfront/Core/Extracted/Books.lean
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
-  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/choice.rs src/companies.rs src/decide.rs src/answer.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/paying.rs src/withholding.rs ../taxes/src/lib.rs ../taxes/src/holding.rs ../taxes/src/returns/sales.rs ../taxes/src/account.rs ../Merrillfront/Core/Extracted/Books.lean; do
+  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/choice.rs src/companies.rs src/decide.rs src/answer.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/paying.rs src/withholding.rs src/request.rs src/month.rs ../taxes/src/lib.rs ../taxes/src/holding.rs ../taxes/src/returns/sales.rs ../taxes/src/account.rs ../Merrillfront/Core/Extracted/Books.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml

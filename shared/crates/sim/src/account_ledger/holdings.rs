@@ -1,22 +1,23 @@
 //! The taxable lots as the simulator holds them: the proved sleeves
 //! (`books::lots::Held`) over books that forks share copy-on-write, and what
-//! the rule and the planning marks read of them.
+//! the planning marks read of them.
 //!
 //! Each sleeve has one synthetic share per real opening dollar. Market quotes
 //! can be much smaller than a cent, so a trade's total proceeds are rounded,
 //! never its price per synthetic share.
-use super::Date;
-#[cfg(test)]
-use crate::portfolio_state::proved::to_cents;
-use crate::portfolio_state::proved::{SHARE_UNITS, US, day};
-#[cfg(test)]
-use books::ledger::Title;
-use books::lots::{self, Inherit, Intake, Pick, PoolBook, SaleBook, SaleDay, Sleeve, shard};
-#[cfg(test)]
-use books::postings::cost_of_a_share;
-use books::year::{Gains, Rows};
+use crate::portfolio_state::proved::{SHARE_UNITS, US};
+use books::lots::{self, Inherit, Intake, PoolBook, SaleBook, Sleeve, shard};
 use books::{Books, Key};
 use std::sync::Arc;
+#[cfg(test)]
+use {
+    super::Date,
+    crate::portfolio_state::proved::{day, to_cents},
+    books::ledger::Title,
+    books::lots::{Pick, SaleDay},
+    books::postings::cost_of_a_share,
+    books::year::{Gains, Rows},
+};
 
 /// A view of gains in dollars: a planning mark, never a posting.
 pub(super) type Marks = [[f64; 3]; 2];
@@ -82,18 +83,6 @@ impl Inherit for Shard {
     }
 }
 
-/// One lot of a sleeve as it stands: its place in the sale order, its
-/// Canadian pool, the day it was acquired as `day` counts it (the date a
-/// step-up may move), and each owner's share units and US cost in cents.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct LotView {
-    pub(super) place: usize,
-    pub(super) pool: usize,
-    pub(super) day: u64,
-    pub(super) units: [u64; 2],
-    pub(super) basis: [u64; 2],
-}
-
 /// One sleeve of the simulator's taxable lots.
 pub(super) type Holdings = Sleeve<Shard>;
 
@@ -105,71 +94,18 @@ fn dollars(cents: u64) -> f64 {
     cents as f64 / 100.
 }
 
-/// What the rule and the planning marks read of a sleeve.
+/// What the planning marks read of a sleeve.
 pub(super) trait Reads {
-    /// Each lot in the sale order, as it stands.
-    fn lot_views(&self) -> impl Iterator<Item = LotView> + '_;
     /// Whole share units held by both owners.
     fn total_units(&self) -> u64;
-    /// The pool later purchases join.
-    fn purchase_pool(&self) -> usize;
-    /// Each pool a listed sale has realized a loss on, with the last day it did.
-    fn last_losses(&self) -> impl Iterator<Item = (usize, u64)> + '_;
-    /// What a sale of the listed lots would record, on a copy of the books,
-    /// which share each property until a sale changes it: for each lot sold,
-    /// in the order sold, whether some owner's gain is below zero in US
-    /// dollars and whether in Canadian dollars (`lots::losses_of`). `None` if
-    /// the list would not be met.
-    fn losses(&self, picks: &[Pick], quote: u64, fx: u64, date: Date) -> Option<Vec<[bool; 2]>>;
     /// A mark for planning, with each owner's pooled cost spread over
     /// that owner's shares. This quote neither sells nor changes a lot.
     fn mark(&self, price: f64, fx: f64, gains: &mut Marks, sale: impl FnMut(usize, f64, f64));
 }
 
 impl Reads for Holdings {
-    fn lot_views(&self) -> impl Iterator<Item = LotView> + '_ {
-        self.index.lots.iter().enumerate().map(|(place, t)| {
-            let records = &self.shards[shard(t.pool)].0;
-            let entry = |owner: usize| records.entry(US, owner, Key::Lot(t.holding, t.slot));
-            let (first, second) = (entry(0), entry(1));
-            LotView {
-                place,
-                pool: t.pool,
-                day: t.metadata.day,
-                units: [first.0, second.0],
-                basis: [first.1, second.1],
-            }
-        })
-    }
-
     fn total_units(&self) -> u64 {
         lots::total_units(&self.index)
-    }
-
-    fn purchase_pool(&self) -> usize {
-        self.index.purchase_pool
-    }
-
-    fn last_losses(&self) -> impl Iterator<Item = (usize, u64)> + '_ {
-        (self.losses.iter().enumerate()).filter_map(|(pool, day)| day.map(|day| (pool, day)))
-    }
-
-    fn losses(&self, picks: &[Pick], quote: u64, fx: u64, date: Date) -> Option<Vec<[bool; 2]>> {
-        let (mut index, mut shards) = (self.index.clone(), self.shards.clone());
-        let (mut gains, mut rows, mut flags) = (Gains::default(), Rows::default(), vec![]);
-        lots::sell_listed(
-            &mut index,
-            &mut shards,
-            picks,
-            quote,
-            fx,
-            SaleDay(day(date)),
-            &mut gains,
-            &mut rows,
-            &mut vec![],
-            &mut flags,
-        )?;
-        Some(flags)
     }
 
     fn mark(&self, price: f64, fx: f64, gains: &mut Marks, mut sale: impl FnMut(usize, f64, f64)) {
@@ -366,11 +302,10 @@ impl Trades for Holdings {
     }
 
     fn lot(&self, i: usize) -> (f64, f64) {
-        let v = self.lot_views().nth(i).expect("a lot");
-        (
-            units(v.units[0] + v.units[1]),
-            dollars(v.basis[0] + v.basis[1]),
-        )
+        let t = &self.index.lots[i];
+        let [a, b] =
+            [0, 1].map(|owner| self.shards[shard(t.pool)].lot_entry(owner, t.holding, t.slot));
+        (units(a.0 + b.0), dollars(a.1 + b.1))
     }
 }
 

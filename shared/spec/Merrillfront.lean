@@ -184,6 +184,8 @@ public import Merrillfront.Simulator.Ledger.RealMonth
 public import Merrillfront.Simulator.Ledger.RealWinter
 public import Merrillfront.Simulator.Ledger.RealWinterExample
 public import Merrillfront.Simulator.Ledger.FinishMonth
+public import Merrillfront.Simulator.Ledger.Request
+public import Merrillfront.Simulator.Ledger.RuledMonth
 public import Merrillfront.Simulator.Ledger.FinishExamples
 public import Merrillfront.Simulator.Ledger.SettleUp
 public import Merrillfront.Simulator.Ledger.Month
