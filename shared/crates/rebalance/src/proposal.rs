@@ -178,10 +178,9 @@ fn canadian_needs(request: &Request, pools: &BTreeMap<&str, Pool>, at: usize) ->
 pub fn propose(request: Request) -> Result<Proposed, String> {
     let (basket, rows) = rule::propose(&request)?;
     let receipt = verify::finalize(&request, &basket, &rows)?;
-    let results = || basket.sells.iter().map(|sale| sale.gain_usd);
     let realized = Realized {
-        gains_usd: results().map(|gain| gain.max(Decimal::ZERO)).sum(),
-        losses_usd: results().map(|gain| (-gain).max(Decimal::ZERO)).sum(),
+        gains_usd: basket.measures.gains_usd,
+        losses_usd: Decimal::ZERO - basket.measures.losses_usd,
     };
     Ok(Proposed {
         basket,
