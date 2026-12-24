@@ -6502,6 +6502,1346 @@ def companies.trim
                 let (sold, beyond) := p
                 ok (some { band, chosen, excess, enough, sold, beyond })
 
+/-- [books::decide::Request]
+    Source: 'src/decide.rs', lines 25:0-48:1
+    Visibility: public -/
+structure decide.Request where
+  unit : Std.U64
+  settings : choice.Settings
+  household : Std.U64
+  stock : Std.U64
+  cash : Std.U64
+  review : Bool
+  accounts : alloc.vec.Vec choice.Sheltered
+  account_funds : alloc.vec.Vec (alloc.vec.Vec Std.U64)
+  bonds : alloc.vec.Vec choice.Offer
+  stocks : alloc.vec.Vec choice.Offer
+  terms : companies.Terms
+  companies : companies.Companies
+  stock_fund : Option broker_cash.Quote
+  bond_fund : Option broker_cash.Quote
+
+/-- [books::decide::Shelter]
+    Source: 'src/decide.rs', lines 51:0-64:1
+    Visibility: public -/
+structure decide.Shelter where
+  bought : alloc.vec.Vec (Std.U64 × Std.U64)
+  stock : Std.U64
+  sell : Std.U64
+  buy : Std.U64
+  exchanged : alloc.vec.Vec Std.U64
+  left : Std.U64
+  after : alloc.vec.Vec choice.Sheltered
+
+/-- [books::decide::Opening]
+    Source: 'src/decide.rs', lines 68:0-72:1
+    Visibility: public -/
+structure decide.Opening where
+  first : alloc.vec.Vec choice.Turn
+  keep : Std.U64
+  spare : Std.U64
+
+/-- [books::decide::Review]
+    Source: 'src/decide.rs', lines 75:0-79:1
+    Visibility: public -/
+structure decide.Review where
+  asked : choice.Asked
+  bonds : alloc.vec.Vec Std.U64
+  stocks : companies.Trimmed
+
+/-- [books::decide::Cash]
+    Source: 'src/decide.rs', lines 83:0-91:1
+    Visibility: public -/
+structure decide.Cash where
+  aside : Std.U64
+  bonds : choice.Raised
+  stocks : choice.Raised
+  sold_bonds : alloc.vec.Vec Std.U64
+  sold_stocks : alloc.vec.Vec Std.U64
+
+/-- [books::decide::Purchases]
+    Source: 'src/decide.rs', lines 94:0-102:1
+    Visibility: public -/
+structure decide.Purchases where
+  spend : choice.Spend
+  bills : choice.Bills
+  closing : Std.U64
+  last : alloc.vec.Vec choice.Turn
+  short : Std.U64
+
+/-- [books::decide::Decision]
+    Source: 'src/decide.rs', lines 105:0-111:1
+    Visibility: public -/
+structure decide.Decision where
+  shelter : decide.Shelter
+  opening : decide.Opening
+  review : decide.Review
+  cash : decide.Cash
+  purchases : decide.Purchases
+
+/-- [books::decide::Answer]
+    Source: 'src/decide.rs', lines 117:0-122:1
+    Visibility: public -/
+@[discriminant isize]
+inductive decide.Answer where
+| Basket : decide.Decision → decide.Answer
+| Unfit : decide.Answer
+| Charges : decide.Answer
+| TooLarge : decide.Answer
+
+/-- [books::decide::in_order]: loop body 0:
+    Source: 'src/decide.rs', lines 128:4-131:5 -/
+@[rust_loop_body]
+def decide.in_order_loop.body
+  (offers : Slice choice.Offer) (fine : Bool) (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  let i1 := Slice.len offers
+  if i < i1
+  then
+    let fine1 ←
+      if fine
+      then
+        do
+        let i2 ← i - 1#usize
+        let o ← Slice.index_usize offers i2
+        let o1 ← Slice.index_usize offers i
+        choice.reached_before o.rank o1.rank
+      else ok false
+    let i2 ← i + 1#usize
+    ok (cont (fine1, i2))
+  else ok (done fine)
+
+/-- [books::decide::in_order]: loop 0:
+    Source: 'src/decide.rs', lines 128:4-131:5 -/
+@[rust_loop]
+def decide.in_order_loop
+  (offers : Slice choice.Offer) (fine : Bool) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (fine1, i1) => decide.in_order_loop.body offers fine1 i1)
+    (fine, i)
+
+/-- [books::decide::in_order]:
+    Source: 'src/decide.rs', lines 125:0-133:1 -/
+@[reducible]
+def decide.in_order (offers : Slice choice.Offer) : Result Bool := do
+  decide.in_order_loop offers true 1#usize
+
+/-- [books::decide::fit]:
+    Source: 'src/decide.rs', lines 136:0-147:1 -/
+def decide.fit (r : decide.Request) : Result Bool := do
+  if r.unit > 0#u64
+  then
+    let i ← Array.index_usize r.settings.band 0#usize
+    let i1 ← Array.index_usize r.settings.band 1#usize
+    if i <= i1
+    then
+      let i2 ← Array.index_usize r.settings.band 2#usize
+      if i1 <= i2
+      then
+        let i3 ← Array.index_usize r.settings.band 3#usize
+        if i2 <= i3
+        then
+          if i3 <= 1000000#u32
+          then
+            if r.settings.target <= 1000000#u32
+            then
+              let b := core.option.Option.is_some r.stock_fund
+              if r.terms.buys = b
+              then
+                let s := alloc.vec.Vec.deref r.bonds
+                let b1 ← decide.in_order s
+                if b1
+                then let s1 := alloc.vec.Vec.deref r.stocks
+                     decide.in_order s1
+                else ok false
+              else ok false
+            else ok false
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [books::decide::idle]: loop body 0:
+    Source: 'src/decide.rs', lines 153:4-156:5 -/
+@[rust_loop_body]
+def decide.idle_loop.body
+  (accounts : Slice choice.Sheltered)
+  (none1 : alloc.vec.Vec (Std.U64 × Std.U64)) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.U64 × Std.U64)) × Std.Usize)
+    (alloc.vec.Vec (Std.U64 × Std.U64)))
+  := do
+  let i1 := Slice.len accounts
+  if i < i1
+  then
+    let none2 ← alloc.vec.Vec.push none1 (0#u64, 0#u64)
+    let i2 ← i + 1#usize
+    ok (cont (none2, i2))
+  else ok (done none1)
+
+/-- [books::decide::idle]: loop 0:
+    Source: 'src/decide.rs', lines 153:4-156:5 -/
+@[rust_loop]
+def decide.idle_loop
+  (accounts : Slice choice.Sheltered)
+  (none1 : alloc.vec.Vec (Std.U64 × Std.U64)) (i : Std.Usize) :
+  Result (alloc.vec.Vec (Std.U64 × Std.U64))
+  := do
+  loop
+    (fun (none2, i1) => decide.idle_loop.body accounts none2 i1)
+    (none1, i)
+
+/-- [books::decide::idle]:
+    Source: 'src/decide.rs', lines 150:0-158:1 -/
+@[reducible]
+def decide.idle
+  (accounts : Slice choice.Sheltered) :
+  Result (alloc.vec.Vec (Std.U64 × Std.U64))
+  := do
+  decide.idle_loop accounts (alloc.vec.Vec.new (Std.U64 × Std.U64)) 0#usize
+
+/-- [books::decide::given_by]: loop body 0:
+    Source: 'src/decide.rs', lines 165:4-175:1 -/
+@[rust_loop_body]
+def decide.given_by_loop.body
+  (places : Slice Std.Usize) (cents : Slice Std.U64) (account : Std.Usize)
+  (sum : Std.U64) (i : Std.Usize) :
+  Result (ControlFlow (Std.U64 × Std.Usize) (Option Std.U64))
+  := do
+  let i1 := Slice.len places
+  if i < i1
+  then
+    let i2 := Slice.len cents
+    if i < i2
+    then
+      let i3 ← Slice.index_usize places i
+      if i3 = account
+      then
+        let i4 ← Slice.index_usize cents i
+        let o ← lift (U64.checked_add sum i4)
+        match o with
+        | none => ok (done none)
+        | some more => let i5 ← i + 1#usize
+                       ok (cont (more, i5))
+      else let i4 ← i + 1#usize
+           ok (cont (sum, i4))
+    else ok (done (some sum))
+  else ok (done (some sum))
+
+/-- [books::decide::given_by]: loop 0:
+    Source: 'src/decide.rs', lines 165:4-175:1 -/
+@[rust_loop]
+def decide.given_by_loop
+  (places : Slice Std.Usize) (cents : Slice Std.U64) (account : Std.Usize)
+  (sum : Std.U64) (i : Std.Usize) :
+  Result (Option Std.U64)
+  := do
+  loop
+    (fun (sum1, i1) => decide.given_by_loop.body places cents account sum1 i1)
+    (sum, i)
+
+/-- [books::decide::given_by]:
+    Source: 'src/decide.rs', lines 162:0-175:1 -/
+@[reducible]
+def decide.given_by
+  (places : Slice Std.Usize) (cents : Slice Std.U64) (account : Std.Usize) :
+  Result (Option Std.U64)
+  := do
+  decide.given_by_loop places cents account 0#u64 0#usize
+
+/-- [books::decide::trades]:
+    Source: 'src/decide.rs', lines 179:0-208:1 -/
+def decide.trades
+  (a : choice.Sheltered) (bought : (Std.U64 × Std.U64)) (sells : Bool)
+  (moved : Std.U64) :
+  Result (Option choice.Sheltered)
+  := do
+  let (i, i1) := bought
+  let o ← lift (U64.checked_sub a.cash i)
+  match o with
+  | none => ok none
+  | some cash =>
+    let o1 ← lift (U64.checked_sub cash i1)
+    match o1 with
+    | none => ok none
+    | some cash1 =>
+      let o2 ← lift (U64.checked_add a.stock i)
+      match o2 with
+      | none => ok none
+      | some stock =>
+        let o3 ← lift (U64.checked_add a.bond i1)
+        match o3 with
+        | none => ok none
+        | some bond =>
+          let («from», «to») ←
+            if sells
+            then ok (stock, bond)
+            else ok (bond, stock)
+          let o4 ← lift (U64.checked_sub «from» moved)
+          match o4 with
+          | none => ok none
+          | some from1 =>
+            let o5 ← lift (U64.checked_add «to» moved)
+            match o5 with
+            | none => ok none
+            | some to1 =>
+              if sells
+              then
+                ok (some { a with cash := cash1, stock := from1, bond := to1 })
+              else
+                ok (some { a with cash := cash1, stock := to1, bond := from1 })
+
+/-- [books::decide::traded]: loop body 0:
+    Source: 'src/decide.rs', lines 223:4-234:1 -/
+@[rust_loop_body]
+def decide.traded_loop.body
+  (accounts : Slice choice.Sheltered) (bought : Slice (Std.U64 × Std.U64))
+  (sells : Bool) (order : Slice Std.Usize) (exchanged : Slice Std.U64)
+  (after : alloc.vec.Vec choice.Sheltered) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec choice.Sheltered) × Std.Usize) (Option
+    (alloc.vec.Vec choice.Sheltered)))
+  := do
+  let i1 := Slice.len accounts
+  if i < i1
+  then
+    let o ← decide.given_by order exchanged i
+    match o with
+    | none => ok (done none)
+    | some moved =>
+      let s ← Slice.index_usize accounts i
+      let p ← Slice.index_usize bought i
+      let o1 ← decide.trades s p sells moved
+      match o1 with
+      | none => ok (done none)
+      | some account =>
+        let after1 ← alloc.vec.Vec.push after account
+        let i2 ← i + 1#usize
+        ok (cont (after1, i2))
+  else ok (done (some after))
+
+/-- [books::decide::traded]: loop 0:
+    Source: 'src/decide.rs', lines 223:4-234:1 -/
+@[rust_loop]
+def decide.traded_loop
+  (accounts : Slice choice.Sheltered) (bought : Slice (Std.U64 × Std.U64))
+  (sells : Bool) (order : Slice Std.Usize) (exchanged : Slice Std.U64)
+  (after : alloc.vec.Vec choice.Sheltered) (i : Std.Usize) :
+  Result (Option (alloc.vec.Vec choice.Sheltered))
+  := do
+  loop
+    (fun (after1, i1) => decide.traded_loop.body accounts bought sells order
+      exchanged after1 i1)
+    (after, i)
+
+/-- [books::decide::traded]:
+    Source: 'src/decide.rs', lines 211:0-234:1 -/
+def decide.traded
+  (accounts : Slice choice.Sheltered) (bought : Slice (Std.U64 × Std.U64))
+  (sells : Bool) (order : Slice Std.Usize) (exchanged : Slice Std.U64) :
+  Result (Option (alloc.vec.Vec choice.Sheltered))
+  := do
+  let i := Slice.len bought
+  let i1 := Slice.len accounts
+  if i != i1
+  then ok none
+  else
+    decide.traded_loop accounts bought sells order exchanged (alloc.vec.Vec.new
+      choice.Sheltered) 0#usize
+
+/-- [books::decide::moves]:
+    Source: 'src/decide.rs', lines 238:0-252:1 -/
+def decide.moves
+  (accounts : Slice choice.Sheltered) (bought : Slice (Std.U64 × Std.U64))
+  (order : Slice Std.Usize) (sells : Bool) (whole : Std.U64) :
+  Result (Option ((alloc.vec.Vec Std.U64) × Std.U64 × (alloc.vec.Vec
+    choice.Sheltered)))
+  := do
+  let o ← choice.exchange accounts bought order sells whole
+  match o with
+  | none => ok none
+  | some p =>
+    let (exchanged, left) := p
+    let s := alloc.vec.Vec.deref exchanged
+    let o1 ← decide.traded accounts bought sells order s
+    match o1 with
+    | none => ok none
+    | some after => ok (some (exchanged, left, after))
+
+/-- [books::decide::invested]:
+    Source: 'src/decide.rs', lines 256:0-268:1 -/
+def decide.invested
+  (settings : choice.Settings) (accounts : Slice choice.Sheltered)
+  (household : Std.U64) (stock : Std.U64) (spent : Bool) :
+  Result (Option ((alloc.vec.Vec (Std.U64 × Std.U64)) × Std.U64))
+  := do
+  if spent
+  then choice.invest accounts household stock settings.target
+  else let v ← decide.idle accounts
+       ok (some (v, stock))
+
+/-- [books::decide::exchanges]:
+    Source: 'src/decide.rs', lines 271:0-283:1 -/
+def decide.exchanges
+  (settings : choice.Settings) (accounts : Slice choice.Sheltered)
+  (bought : Slice (Std.U64 × Std.U64)) (sell : Std.U64) (buy : Std.U64) :
+  Result (Option ((alloc.vec.Vec Std.U64) × Std.U64 × (alloc.vec.Vec
+    choice.Sheltered)))
+  := do
+  if sell > 0#u64
+  then
+    let s := alloc.vec.Vec.deref settings.sell_stock_order
+    decide.moves accounts bought s true sell
+  else
+    let s := alloc.vec.Vec.deref settings.buy_stock_order
+    decide.moves accounts bought s false buy
+
+/-- [books::decide::shifts]:
+    Source: 'src/decide.rs', lines 286:0-292:1 -/
+def decide.shifts
+  (settings : choice.Settings) (household : Std.U64) (stock : Std.U64)
+  (review : Bool) :
+  Result (Std.U64 × Std.U64)
+  := do
+  if review
+  then choice.shift settings.band household stock
+  else ok (0#u64, 0#u64)
+
+/-- [books::decide::shelter]:
+    Source: 'src/decide.rs', lines 297:0-322:1
+    Visibility: public -/
+def decide.shelter
+  (settings : choice.Settings) (accounts : Slice choice.Sheltered)
+  (household : Std.U64) (before : Std.U64) (review : Bool) :
+  Result (Option decide.Shelter)
+  := do
+  let (settings1, spent) ←
+    if review
+    then ok (settings, true)
+    else ok (settings, settings.invest_cash)
+  let o ← decide.invested settings1 accounts household before spent
+  match o with
+  | none => ok none
+  | some p =>
+    let (bought, stock) := p
+    let (sell, buy) ← decide.shifts settings1 household stock review
+    let s := alloc.vec.Vec.deref bought
+    let moved ← decide.exchanges settings1 accounts s sell buy
+    match moved with
+    | none => ok none
+    | some t =>
+      let (exchanged, left, after) := t
+      ok (some { bought, stock, sell, buy, exchanged, left, after })
+
+/-- [books::decide::named]: loop body 0:
+    Source: 'src/decide.rs', lines 328:4-336:1 -/
+@[rust_loop_body]
+def decide.named_loop.body
+  (accounts : Slice choice.Sheltered) (places : Slice Std.Usize)
+  (found : alloc.vec.Vec choice.Sheltered) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec choice.Sheltered) × Std.Usize) (Option
+    (alloc.vec.Vec choice.Sheltered)))
+  := do
+  let i1 := Slice.len places
+  if i < i1
+  then
+    let i2 ← Slice.index_usize places i
+    let i3 := Slice.len accounts
+    if i2 >= i3
+    then ok (done none)
+    else
+      let s ← Slice.index_usize accounts i2
+      let found1 ← alloc.vec.Vec.push found s
+      let i4 ← i + 1#usize
+      ok (cont (found1, i4))
+  else ok (done (some found))
+
+/-- [books::decide::named]: loop 0:
+    Source: 'src/decide.rs', lines 328:4-336:1 -/
+@[rust_loop]
+def decide.named_loop
+  (accounts : Slice choice.Sheltered) (places : Slice Std.Usize)
+  (found : alloc.vec.Vec choice.Sheltered) (i : Std.Usize) :
+  Result (Option (alloc.vec.Vec choice.Sheltered))
+  := do
+  loop
+    (fun (found1, i1) => decide.named_loop.body accounts places found1 i1)
+    (found, i)
+
+/-- [books::decide::named]:
+    Source: 'src/decide.rs', lines 325:0-336:1 -/
+@[reducible]
+def decide.named
+  (accounts : Slice choice.Sheltered) (places : Slice Std.Usize) :
+  Result (Option (alloc.vec.Vec choice.Sheltered))
+  := do
+  decide.named_loop accounts places (alloc.vec.Vec.new choice.Sheltered)
+    0#usize
+
+/-- [books::decide::net]: loop body 0:
+    Source: 'src/decide.rs', lines 342:4-350:1 -/
+@[rust_loop_body]
+def decide.net_loop.body
+  (turns : Slice choice.Turn) (sum : Std.U64) (i : Std.Usize) :
+  Result (ControlFlow (Std.U64 × Std.Usize) (Option Std.U64))
+  := do
+  let i1 := Slice.len turns
+  if i < i1
+  then
+    let t ← Slice.index_usize turns i
+    let o ← lift (U64.checked_add sum t.net)
+    match o with
+    | none => ok (done none)
+    | some more => let i2 ← i + 1#usize
+                   ok (cont (more, i2))
+  else ok (done (some sum))
+
+/-- [books::decide::net]: loop 0:
+    Source: 'src/decide.rs', lines 342:4-350:1 -/
+@[rust_loop]
+def decide.net_loop
+  (turns : Slice choice.Turn) (sum : Std.U64) (i : Std.Usize) :
+  Result (Option Std.U64)
+  := do
+  loop
+    (fun (sum1, i1) => decide.net_loop.body turns sum1 i1)
+    (sum, i)
+
+/-- [books::decide::net]:
+    Source: 'src/decide.rs', lines 339:0-350:1 -/
+@[reducible]
+def decide.net (turns : Slice choice.Turn) : Result (Option Std.U64) := do
+  decide.net_loop turns 0#u64 0#usize
+
+/-- [books::decide::give]:
+    Source: 'src/decide.rs', lines 353:0-358:1 -/
+def decide.give
+  (after : Slice choice.Sheltered) (places : Slice Std.Usize) (need : Std.U64)
+  :
+  Result (Option ((alloc.vec.Vec choice.Turn) × Std.U64))
+  := do
+  let o ← decide.named after places
+  match o with
+  | none => ok none
+  | some accounts => let s := alloc.vec.Vec.deref accounts
+                     choice.turns s need
+
+/-- [books::decide::opens]:
+    Source: 'src/decide.rs', lines 361:0-376:1 -/
+def decide.opens
+  (settings : choice.Settings) (after : Slice choice.Sheltered)
+  (cash : Std.U64) :
+  Result (Option decide.Opening)
+  := do
+  let need ← lift (core.num.U64.saturating_sub settings.keep cash)
+  let s := alloc.vec.Vec.deref settings.cash_first
+  let o ← decide.give after s need
+  match o with
+  | none => ok none
+  | some p =>
+    let (first, _) := p
+    let s1 := alloc.vec.Vec.deref first
+    let o1 ← decide.net s1
+    match o1 with
+    | none => ok none
+    | some arrives =>
+      let keep ← lift (core.num.U64.saturating_sub settings.keep arrives)
+      if settings.invest_cash
+      then
+        let spare ← lift (core.num.U64.saturating_sub cash keep)
+        ok (some { first, keep, spare })
+      else ok (some { first, keep, spare := 0#u64 })
+
+/-- [books::decide::stock_given]: loop body 0:
+    Source: 'src/decide.rs', lines 382:4-385:5 -/
+@[rust_loop_body]
+def decide.stock_given_loop.body
+  (turns : Slice choice.Turn) (all : alloc.vec.Vec Std.U64) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U64) × Std.Usize) (alloc.vec.Vec
+    Std.U64))
+  := do
+  let i1 := Slice.len turns
+  if i < i1
+  then
+    let t ← Slice.index_usize turns i
+    let all1 ← alloc.vec.Vec.push all t.stock
+    let i2 ← i + 1#usize
+    ok (cont (all1, i2))
+  else ok (done all)
+
+/-- [books::decide::stock_given]: loop 0:
+    Source: 'src/decide.rs', lines 382:4-385:5 -/
+@[rust_loop]
+def decide.stock_given_loop
+  (turns : Slice choice.Turn) (all : alloc.vec.Vec Std.U64) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U64)
+  := do
+  loop
+    (fun (all1, i1) => decide.stock_given_loop.body turns all1 i1)
+    (all, i)
+
+/-- [books::decide::stock_given]:
+    Source: 'src/decide.rs', lines 379:0-387:1 -/
+@[reducible]
+def decide.stock_given
+  (turns : Slice choice.Turn) : Result (alloc.vec.Vec Std.U64) := do
+  decide.stock_given_loop turns (alloc.vec.Vec.new Std.U64) 0#usize
+
+/-- [books::decide::part]:
+    Source: 'src/decide.rs', lines 391:0-402:1 -/
+def decide.part
+  (parts : Slice Std.U64) (k : Option Std.Usize) :
+  Result (Option Std.U64)
+  := do
+  match k with
+  | none => ok (some 1#u64)
+  | some k1 =>
+    let i := Slice.len parts
+    if k1 < i
+    then let i1 ← Slice.index_usize parts k1
+         ok (some i1)
+    else ok none
+
+/-- [books::decide::stands_with]:
+    Source: 'src/decide.rs', lines 407:0-434:1 -/
+def decide.stands_with
+  (r : decide.Request) (after : Slice choice.Sheltered) (gave : Slice Std.U64)
+  (k : Option Std.Usize) (i : Std.Usize) (sums : (Std.U128 × Std.U128)) :
+  Result (Option (Std.U128 × Std.U128))
+  := do
+  let i1 := Slice.len after
+  if i >= i1
+  then ok none
+  else
+    let i2 := alloc.vec.Vec.len r.accounts
+    if i >= i2
+    then ok none
+    else
+      let i3 := alloc.vec.Vec.len r.account_funds
+      if i >= i3
+      then ok none
+      else
+        let v ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            (alloc.vec.Vec Std.U64)) r.account_funds i
+        let s := alloc.vec.Vec.deref v
+        let o ← decide.part s k
+        match o with
+        | none => ok none
+        | some weight =>
+          let s1 := alloc.vec.Vec.deref r.settings.cash_first
+          let o1 ← decide.given_by s1 gave i
+          match o1 with
+          | none => ok none
+          | some gives =>
+            let (i4, i5) := sums
+            let s2 ← Slice.index_usize after i
+            let o2 ← companies.add_part i4 s2.stock weight
+            match o2 with
+            | none => ok none
+            | some has =>
+              let s3 ←
+                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                  choice.Sheltered) r.accounts i
+              let o3 ← companies.add_part i5 s3.stock weight
+              match o3 with
+              | none => ok none
+              | some had =>
+                let o4 ← companies.add_part had gives weight
+                match o4 with
+                | none => ok none
+                | some had1 => ok (some (has, had1))
+
+/-- [books::decide::moved_stock]: loop body 0:
+    Source: 'src/decide.rs', lines 447:4-455:1 -/
+@[rust_loop_body]
+def decide.moved_stock_loop.body
+  (r : decide.Request) (after : Slice choice.Sheltered) (gave : Slice Std.U64)
+  (k : Option Std.Usize) (sums : (Std.U128 × Std.U128)) (i : Std.Usize) :
+  Result (ControlFlow ((Std.U128 × Std.U128) × Std.Usize) (Option Std.U128))
+  := do
+  let i1 := alloc.vec.Vec.len r.accounts
+  if i < i1
+  then
+    let o ← decide.stands_with r after gave k i sums
+    match o with
+    | none => ok (done none)
+    | some more => let i2 ← i + 1#usize
+                   ok (cont (more, i2))
+  else
+    let (i2, i3) := sums
+    let i4 ← lift (core.num.U128.saturating_sub i2 i3)
+    ok (done (some i4))
+
+/-- [books::decide::moved_stock]: loop 0:
+    Source: 'src/decide.rs', lines 447:4-455:1 -/
+@[rust_loop]
+def decide.moved_stock_loop
+  (r : decide.Request) (after : Slice choice.Sheltered) (gave : Slice Std.U64)
+  (k : Option Std.Usize) (sums : (Std.U128 × Std.U128)) (i : Std.Usize) :
+  Result (Option Std.U128)
+  := do
+  loop
+    (fun (sums1, i1) => decide.moved_stock_loop.body r after gave k sums1 i1)
+    (sums, i)
+
+/-- [books::decide::moved_stock]:
+    Source: 'src/decide.rs', lines 438:0-455:1 -/
+@[reducible]
+def decide.moved_stock
+  (r : decide.Request) (after : Slice choice.Sheltered) (gave : Slice Std.U64)
+  (k : Option Std.Usize) (start : Std.U128) :
+  Result (Option Std.U128)
+  := do
+  decide.moved_stock_loop r after gave k (start, 0#u128) 0#usize
+
+/-- [books::decide::stands]:
+    Source: 'src/decide.rs', lines 461:0-476:1 -/
+def decide.stands
+  (r : decide.Request) (after : Slice choice.Sheltered) (gave : Slice Std.U64)
+  (bought : Std.U64) (before : Std.U128) (k : Option Std.Usize) :
+  Result (Option Std.U128)
+  := do
+  let s := alloc.vec.Vec.deref r.companies.benchmark
+  let o ← decide.part s k
+  match o with
+  | none => ok none
+  | some weight =>
+    let o1 ← companies.add_part before bought weight
+    match o1 with
+    | none => ok none
+    | some start => decide.moved_stock r after gave k start
+
+/-- [books::decide::each_stands]: loop body 0:
+    Source: 'src/decide.rs', lines 482:4-490:1 -/
+@[rust_loop_body]
+def decide.each_stands_loop.body
+  (r : decide.Request) (after : Slice choice.Sheltered) (gave : Slice Std.U64)
+  (bought : Std.U64) (all : alloc.vec.Vec Std.U128) (k : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U128) × Std.Usize) (Option
+    (alloc.vec.Vec Std.U128)))
+  := do
+  let i := alloc.vec.Vec.len r.companies.has
+  if k < i
+  then
+    let i1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128)
+        r.companies.has k
+    let o ← decide.stands r after gave bought i1 (some k)
+    match o with
+    | none => ok (done none)
+    | some has =>
+      let all1 ← alloc.vec.Vec.push all has
+      let k1 ← k + 1#usize
+      ok (cont (all1, k1))
+  else ok (done (some all))
+
+/-- [books::decide::each_stands]: loop 0:
+    Source: 'src/decide.rs', lines 482:4-490:1 -/
+@[rust_loop]
+def decide.each_stands_loop
+  (r : decide.Request) (after : Slice choice.Sheltered) (gave : Slice Std.U64)
+  (bought : Std.U64) (all : alloc.vec.Vec Std.U128) (k : Std.Usize) :
+  Result (Option (alloc.vec.Vec Std.U128))
+  := do
+  loop
+    (fun (all1, k1) => decide.each_stands_loop.body r after gave bought all1
+      k1)
+    (all, k)
+
+/-- [books::decide::each_stands]:
+    Source: 'src/decide.rs', lines 479:0-490:1 -/
+@[reducible]
+def decide.each_stands
+  (r : decide.Request) (after : Slice choice.Sheltered) (gave : Slice Std.U64)
+  (bought : Std.U64) :
+  Result (Option (alloc.vec.Vec Std.U128))
+  := do
+  decide.each_stands_loop r after gave bought (alloc.vec.Vec.new Std.U128)
+    0#usize
+
+/-- [books::decide::nothing]:
+    Source: 'src/decide.rs', lines 493:0-498:1 -/
+def decide.nothing (offers : Slice choice.Offer) : Result choice.Raised := do
+  let i := Slice.len offers
+  let v ← alloc.vec.from_elem_global core.clone.CloneU64 0#u64 i
+  ok { sold := v, short := 0#u64 }
+
+/-- [books::decide::moved]:
+    Source: 'src/decide.rs', lines 501:0-507:1 -/
+def decide.moved (shelter : decide.Shelter) : Result (Option Std.U64) := do
+  if shelter.sell > 0#u64
+  then ok (U64.checked_sub shelter.sell shelter.left)
+  else ok (U64.checked_sub shelter.buy shelter.left)
+
+/-- [books::decide::asks]:
+    Source: 'src/decide.rs', lines 510:0-515:1 -/
+def decide.asks
+  (shelter : decide.Shelter) (spare : Std.U64) (buys : Bool) :
+  Result (Option choice.Asked)
+  := do
+  let o ← decide.moved shelter
+  match o with
+  | none => ok none
+  | some moved => choice.asked (shelter.sell, shelter.buy) moved spare buys
+
+/-- [books::decide::band_bonds]:
+    Source: 'src/decide.rs', lines 518:0-523:1 -/
+def decide.band_bonds
+  (r : decide.Request) (cents : Std.U64) :
+  Result (Option (alloc.vec.Vec Std.U64))
+  := do
+  let i ← lift (UScalar.cast .U128 cents)
+  let o ← lift (U128.checked_mul i choice.CENT)
+  match o with
+  | none => ok none
+  | some need =>
+    let s := alloc.vec.Vec.deref r.bonds
+    choice.sell_down s r.unit need
+
+/-- [books::decide::into_stock]:
+    Source: 'src/decide.rs', lines 526:0-534:1 -/
+def decide.into_stock
+  (r : decide.Request) (cash : Std.U64) (bonds : Slice Std.U64) :
+  Result (Option Std.U64)
+  := do
+  let s := alloc.vec.Vec.deref r.bonds
+  let o ← companies.worth_all s bonds
+  match o with
+  | none => ok none
+  | some worth =>
+    let i ← worth / choice.CENT
+    let o1 ← broker_cash.narrow i
+    match o1 with
+    | none => ok none
+    | some cents => ok (U64.checked_add cash cents)
+
+/-- [books::decide::stock_stands]:
+    Source: 'src/decide.rs', lines 537:0-543:1 -/
+def decide.stock_stands
+  (r : decide.Request) (after : Slice choice.Sheltered) (gave : Slice Std.U64)
+  (bought : Std.U64) :
+  Result (Option Std.U64)
+  := do
+  let before ← lift (UScalar.cast .U128 r.companies.stock)
+  let o ← decide.stands r after gave bought before none
+  match o with
+  | none => ok none
+  | some stock => broker_cash.narrow stock
+
+/-- [books::decide::reads]:
+    Source: 'src/decide.rs', lines 546:0-558:1 -/
+def decide.reads
+  (request : decide.Request) (after : Slice choice.Sheltered)
+  (first : Slice choice.Turn) (bought : Std.U64) :
+  Result (Option decide.Request)
+  := do
+  let gave ← decide.stock_given first
+  let s := alloc.vec.Vec.deref gave
+  let o ← decide.each_stands request after s bought
+  match o with
+  | none => ok none
+  | some has =>
+    let s1 := alloc.vec.Vec.deref gave
+    let o1 ← decide.stock_stands request after s1 bought
+    match o1 with
+    | none => ok none
+    | some stock =>
+      ok (some
+        { request with companies := { request.companies with has, stock } })
+
+/-- [books::decide::trims]:
+    Source: 'src/decide.rs', lines 562:0-575:1 -/
+def decide.trims
+  (r : decide.Request) (need : Std.U64) :
+  Result (Option companies.Trimmed)
+  := do
+  if r.review
+  then
+    let s := alloc.vec.Vec.deref r.stocks
+    companies.trim r.companies r.terms s r.unit need
+  else
+    let s := alloc.vec.Vec.deref r.stocks
+    let r1 ← decide.nothing s
+    let s1 := alloc.vec.Vec.deref r.stocks
+    let r2 ← decide.nothing s1
+    let s2 := alloc.vec.Vec.deref r.stocks
+    let r3 ← decide.nothing s2
+    let s3 := alloc.vec.Vec.deref r.stocks
+    let r4 ← decide.nothing s3
+    let s4 := alloc.vec.Vec.deref r.stocks
+    let r5 ← decide.nothing s4
+    ok (some
+      {
+        band := r1.sold,
+        chosen := r2.sold,
+        excess := r3.sold,
+        enough := r4.sold,
+        sold := r5.sold,
+        beyond := (alloc.vec.Vec.new Bool)
+      })
+
+/-- [books::decide::reviews]:
+    Source: 'src/decide.rs', lines 579:0-601:1 -/
+def decide.reviews
+  (request : decide.Request) (shelter : decide.Shelter)
+  (opening : decide.Opening) :
+  Result (Option (decide.Request × decide.Review))
+  := do
+  let b := core.option.Option.is_some request.stock_fund
+  let o ← decide.asks shelter opening.spare b
+  match o with
+  | none => ok none
+  | some asked =>
+    let o1 ← decide.band_bonds request asked.bonds
+    match o1 with
+    | none => ok none
+    | some bonds =>
+      let s := alloc.vec.Vec.deref bonds
+      let o2 ← decide.into_stock request asked.cash s
+      match o2 with
+      | none => ok none
+      | some bought =>
+        let s1 := alloc.vec.Vec.deref shelter.after
+        let s2 := alloc.vec.Vec.deref opening.first
+        let o3 ← decide.reads request s1 s2 bought
+        match o3 with
+        | none => ok none
+        | some r =>
+          let o4 ← decide.trims r asked.stock
+          match o4 with
+          | none => ok none
+          | some stocks => ok (some (r, { asked, bonds, stocks }))
+
+/-- [books::decide::orders]: loop body 0:
+    Source: 'src/decide.rs', lines 610:4-622:1 -/
+@[rust_loop_body]
+def decide.orders_loop.body
+  (v : alloc.vec.Vec choice.Offer) (v1 : alloc.vec.Vec choice.Offer)
+  (c : companies.Companies) (bonds : Slice Std.U64) (stocks : Slice Std.U64)
+  (all : alloc.vec.Vec choice.Sold) (s : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec choice.Sold) × Std.Usize) (Option
+    (alloc.vec.Vec choice.Sold)))
+  := do
+  let i := alloc.vec.Vec.len c.of
+  if s < i
+  then
+    let s1 := alloc.vec.Vec.deref v
+    let o ← choice.joined s1 bonds s { units := 0#u64, worth := 0#u128 }
+    match o with
+    | none => ok (done none)
+    | some some1 =>
+      let s2 := alloc.vec.Vec.deref v1
+      let o1 ← choice.joined s2 stocks s some1
+      match o1 with
+      | none => ok (done none)
+      | some order =>
+        let all1 ← alloc.vec.Vec.push all order
+        let s3 ← s + 1#usize
+        ok (cont (all1, s3))
+  else ok (done (some all))
+
+/-- [books::decide::orders]: loop 0:
+    Source: 'src/decide.rs', lines 610:4-622:1 -/
+@[rust_loop]
+def decide.orders_loop
+  (v : alloc.vec.Vec choice.Offer) (v1 : alloc.vec.Vec choice.Offer)
+  (c : companies.Companies) (bonds : Slice Std.U64) (stocks : Slice Std.U64)
+  (all : alloc.vec.Vec choice.Sold) (s : Std.Usize) :
+  Result (Option (alloc.vec.Vec choice.Sold))
+  := do
+  loop
+    (fun (all1, s1) => decide.orders_loop.body v v1 c bonds stocks all1 s1)
+    (all, s)
+
+/-- [books::decide::orders]:
+    Source: 'src/decide.rs', lines 604:0-622:1 -/
+def decide.orders
+  (r : decide.Request) (bonds : Slice Std.U64) (stocks : Slice Std.U64) :
+  Result (Option (alloc.vec.Vec choice.Sold))
+  := do
+  let i := Slice.len bonds
+  let i1 := alloc.vec.Vec.len r.bonds
+  if i != i1
+  then ok none
+  else
+    let i2 := Slice.len stocks
+    let i3 := alloc.vec.Vec.len r.stocks
+    if i2 != i3
+    then ok none
+    else
+      decide.orders_loop r.bonds r.stocks r.companies bonds stocks
+        (alloc.vec.Vec.new choice.Sold) 0#usize
+
+/-- [books::decide::raises]:
+    Source: 'src/decide.rs', lines 626:0-641:1 -/
+def decide.raises
+  (r : decide.Request) (offers : Slice choice.Offer) (sold : Slice Std.U64)
+  (orders : Slice choice.Sold) (keep : Std.U64) (wanted : Bool) :
+  Result (Option choice.Raised)
+  := do
+  if wanted
+  then
+    let o ← companies.remaining offers sold
+    match o with
+    | none => ok none
+    | some left =>
+      let s := alloc.vec.Vec.deref left
+      choice.raise s r.unit orders r.cash keep r.settings.charges
+  else let r1 ← decide.nothing offers
+       ok (some r1)
+
+/-- [books::decide::for_bonds]:
+    Source: 'src/decide.rs', lines 644:0-652:1 -/
+def decide.for_bonds
+  (r : decide.Request) (review : decide.Review) :
+  Result (Option (Std.U128 × Std.U128))
+  := do
+  let s := alloc.vec.Vec.deref r.stocks
+  let s1 := alloc.vec.Vec.deref review.stocks.sold
+  let o ← companies.worth_all s s1
+  match o with
+  | none => ok none
+  | some sold =>
+    let i ← lift (UScalar.cast .U128 review.asked.stock)
+    let o1 ← lift (U128.checked_mul i choice.CENT)
+    match o1 with
+    | none => ok none
+    | some need =>
+      if sold < need
+      then ok (some (sold, sold))
+      else ok (some (sold, need))
+
+/-- [books::decide::asides]:
+    Source: 'src/decide.rs', lines 655:0-663:1 -/
+def decide.asides
+  (r : decide.Request) (review : decide.Review) (orders : Slice choice.Sold)
+  (wanted : Bool) :
+  Result (Option Std.U64)
+  := do
+  if wanted
+  then
+    let o ← decide.for_bonds r review
+    match o with
+    | none => ok none
+    | some p =>
+      let (_, bonds) := p
+      choice.set_aside orders bonds r.settings.charges
+  else ok (some 0#u64)
+
+/-- [books::decide::cash_bonds]:
+    Source: 'src/decide.rs', lines 666:0-682:1 -/
+def decide.cash_bonds
+  (r : decide.Request) (keep : Std.U64) (review : decide.Review) :
+  Result (Option (Std.U64 × choice.Raised))
+  := do
+  let s := alloc.vec.Vec.deref review.bonds
+  let s1 := alloc.vec.Vec.deref review.stocks.sold
+  let o ← decide.orders r s s1
+  match o with
+  | none => ok none
+  | some orders =>
+    let wanted ←
+      if r.cash < keep
+      then ok (core.option.Option.is_some r.stock_fund)
+      else ok false
+    let s2 := alloc.vec.Vec.deref orders
+    let o1 ← decide.asides r review s2 wanted
+    match o1 with
+    | none => ok none
+    | some aside =>
+      let o2 ← lift (U64.checked_add keep aside)
+      match o2 with
+      | none => ok none
+      | some goal =>
+        let s3 := alloc.vec.Vec.deref r.bonds
+        let s4 := alloc.vec.Vec.deref review.bonds
+        let s5 := alloc.vec.Vec.deref orders
+        let o3 ← decide.raises r s3 s4 s5 goal (r.cash < keep)
+        match o3 with
+        | none => ok none
+        | some raised => ok (some (aside, raised))
+
+/-- [books::decide::booked]:
+    Source: 'src/decide.rs', lines 685:0-693:1 -/
+def decide.booked
+  (r : decide.Request) (orders : Slice choice.Sold) :
+  Result (Option (Std.U64 × Std.U64))
+  := do
+  let s ← lift (Array.to_slice (Std.Array.empty choice.Offer))
+  let s1 ← lift (Array.to_slice (Std.Array.empty Std.U64))
+  let o ← choice.book s s1 orders r.settings.charges
+  match o with
+  | none => ok none
+  | some p =>
+    let (brought, charged) := p
+    let o1 ← lift (U64.checked_add r.cash brought)
+    match o1 with
+    | none => ok none
+    | some «have» => ok (some («have», charged))
+
+/-- [books::decide::cash_stocks]:
+    Source: 'src/decide.rs', lines 696:0-708:1 -/
+def decide.cash_stocks
+  (r : decide.Request) (keep : Std.U64) (bonds : Slice Std.U64)
+  (sold : Slice Std.U64) :
+  Result (Option choice.Raised)
+  := do
+  let o ← decide.orders r bonds sold
+  match o with
+  | none => ok none
+  | some orders =>
+    let s := alloc.vec.Vec.deref orders
+    let o1 ← decide.booked r s
+    match o1 with
+    | none => ok none
+    | some p =>
+      let («have», charged) := p
+      let o2 ← lift (U64.checked_add keep charged)
+      match o2 with
+      | none => ok none
+      | some want =>
+        let wanted ← if r.cash < keep
+                       then ok («have» < want)
+                       else ok false
+        let s1 := alloc.vec.Vec.deref r.stocks
+        let s2 := alloc.vec.Vec.deref orders
+        decide.raises r s1 sold s2 keep wanted
+
+/-- [books::decide::keeps]:
+    Source: 'src/decide.rs', lines 713:0-733:1 -/
+def decide.keeps
+  (r : decide.Request) (keep : Std.U64) (review : decide.Review) :
+  Result (Option decide.Cash)
+  := do
+  let o ← decide.cash_bonds r keep review
+  match o with
+  | none => ok none
+  | some p =>
+    let (aside, bonds) := p
+    let s := alloc.vec.Vec.deref review.bonds
+    let s1 := alloc.vec.Vec.deref bonds.sold
+    let o1 ← companies.with s s1
+    match o1 with
+    | none => ok none
+    | some sold_bonds =>
+      let s2 := alloc.vec.Vec.deref sold_bonds
+      let s3 := alloc.vec.Vec.deref review.stocks.sold
+      let o2 ← decide.cash_stocks r keep s2 s3
+      match o2 with
+      | none => ok none
+      | some stocks =>
+        let s4 := alloc.vec.Vec.deref review.stocks.sold
+        let s5 := alloc.vec.Vec.deref stocks.sold
+        let o3 ← companies.with s4 s5
+        match o3 with
+        | none => ok none
+        | some sold_stocks =>
+          ok (some { aside, bonds, stocks, sold_bonds, sold_stocks })
+
+/-- [books::decide::Paid]
+    Source: 'src/decide.rs', lines 737:0-741:1 -/
+@[discriminant isize]
+inductive decide.Paid where
+| After : Std.U64 → decide.Paid
+| Charges : decide.Paid
+| TooLarge : decide.Paid
+
+/-- [books::decide::pays]:
+    Source: 'src/decide.rs', lines 743:0-756:1 -/
+def decide.pays
+  (r : decide.Request) (keep : Std.U64) (cash : decide.Cash) :
+  Result decide.Paid
+  := do
+  let s := alloc.vec.Vec.deref cash.sold_bonds
+  let s1 := alloc.vec.Vec.deref cash.sold_stocks
+  let o ← decide.orders r s s1
+  match o with
+  | none => ok decide.Paid.TooLarge
+  | some orders =>
+    let s2 := alloc.vec.Vec.deref orders
+    let o1 ← decide.booked r s2
+    match o1 with
+    | none => ok decide.Paid.TooLarge
+    | some p =>
+      let («have», charged) := p
+      let least ← if r.cash < keep
+                    then ok r.cash
+                    else ok keep
+      if «have» < charged
+      then ok decide.Paid.Charges
+      else
+        let i ← «have» - charged
+        if i < least
+        then ok decide.Paid.Charges
+        else ok (decide.Paid.After i)
+
+/-- [books::decide::stock_now]:
+    Source: 'src/decide.rs', lines 759:0-781:1 -/
+def decide.stock_now
+  (shelter : decide.Shelter) (cash : Std.U64) (bonds : Std.U128) :
+  Result (Option Std.U64)
+  := do
+  let o ← decide.moved shelter
+  match o with
+  | none => ok none
+  | some moved =>
+    let stock ←
+      if shelter.sell > 0#u64
+      then ok (U64.checked_sub shelter.stock moved)
+      else ok (U64.checked_add shelter.stock moved)
+    match stock with
+    | none => ok none
+    | some stock1 =>
+      let o1 ← lift (U64.checked_add stock1 cash)
+      match o1 with
+      | none => ok none
+      | some stock2 =>
+        let o2 ← rounding.nearest bonds choice.CENT
+        match o2 with
+        | none => ok none
+        | some bonds1 =>
+          let o3 ← broker_cash.narrow bonds1
+          match o3 with
+          | none => ok none
+          | some bonds2 =>
+            let i ← lift (core.num.U64.saturating_sub stock2 bonds2)
+            ok (some i)
+
+/-- [books::decide::spares]:
+    Source: 'src/decide.rs', lines 784:0-806:1 -/
+def decide.spares
+  (r : decide.Request) (shelter : decide.Shelter) (spare : Std.U64)
+  (review : decide.Review) (bonds : Std.U128) :
+  Result (Option (Std.U64 × Std.U64))
+  := do
+  if spare <= review.asked.cash
+  then ok (some (0#u64, 0#u64))
+  else
+    let o ← decide.stock_now shelter review.asked.cash bonds
+    match o with
+    | none => ok none
+    | some stock =>
+      let i ← spare - review.asked.cash
+      let b := core.option.Option.is_some r.stock_fund
+      let b1 := core.option.Option.is_some r.bond_fund
+      let p ← choice.split_spare r.household stock r.settings.target i b b1
+      ok (some p)
+
+/-- [books::decide::buys]:
+    Source: 'src/decide.rs', lines 810:0-854:1 -/
+def decide.buys
+  (r : decide.Request) (shelter : decide.Shelter) (opening : decide.Opening)
+  (review : decide.Review) (aside : Std.U64) (after : Std.U64) :
+  Result (Option decide.Purchases)
+  := do
+  let o ← decide.for_bonds r review
+  match o with
+  | none => ok none
+  | some p =>
+    let (stock_sold, bonds) := p
+    let s := alloc.vec.Vec.deref r.bonds
+    let s1 := alloc.vec.Vec.deref review.bonds
+    let o1 ← companies.worth_all s s1
+    match o1 with
+    | none => ok none
+    | some bonds_sold =>
+      let o2 ← decide.spares r shelter opening.spare review bonds
+      match o2 with
+      | none => ok none
+      | some p1 =>
+        let (to_stock, to_bonds) := p1
+        let o3 ← lift (U64.checked_add review.asked.cash to_stock)
+        match o3 with
+        | none => ok none
+        | some cash_to_stock =>
+          let i ← lift (core.num.U64.saturating_sub after opening.keep)
+          let o4 ←
+            choice.purchases
+              {
+                stock_sold,
+                bonds_sold,
+                for_bonds := review.asked.stock,
+                cash_to_stock,
+                cash_to_bonds := to_bonds,
+                power := i,
+                set_aside := aside
+              } r.bond_fund r.stock_fund r.settings.charges
+          match o4 with
+          | none => ok none
+          | some bills =>
+            let i1 ← lift (core.num.U64.saturating_sub i bills.left)
+            let closing ← lift (core.num.U64.saturating_sub after i1)
+            let need ←
+              lift (core.num.U64.saturating_sub opening.keep closing)
+            let s2 := alloc.vec.Vec.deref shelter.after
+            let s3 := alloc.vec.Vec.deref r.settings.cash_last
+            let o5 ← decide.give s2 s3 need
+            match o5 with
+            | none => ok none
+            | some p2 =>
+              let (last, short) := p2
+              ok (some
+                {
+                  spend :=
+                    {
+                      stock_sold,
+                      bonds_sold,
+                      for_bonds := review.asked.stock,
+                      cash_to_stock,
+                      cash_to_bonds := to_bonds,
+                      power := i,
+                      set_aside := aside
+                    },
+                  bills,
+                  closing,
+                  last,
+                  short
+                })
+
+/-- [books::decide::decide]:
+    Source: 'src/decide.rs', lines 857:0-894:1
+    Visibility: public -/
+def decide.decide (request : decide.Request) : Result decide.Answer := do
+  let b ← decide.fit request
+  if b
+  then
+    let s := alloc.vec.Vec.deref request.accounts
+    let sheltered ←
+      decide.shelter request.settings s request.household request.stock
+        request.review
+    match sheltered with
+    | none => ok decide.Answer.TooLarge
+    | some shelter =>
+      let s1 := alloc.vec.Vec.deref shelter.after
+      let o ← decide.opens request.settings s1 request.cash
+      match o with
+      | none => ok decide.Answer.TooLarge
+      | some opening =>
+        let o1 ← decide.reviews request shelter opening
+        match o1 with
+        | none => ok decide.Answer.TooLarge
+        | some p =>
+          let (r, review) := p
+          let o2 ← decide.keeps r opening.keep review
+          match o2 with
+          | none => ok decide.Answer.TooLarge
+          | some cash =>
+            let p1 ← decide.pays r opening.keep cash
+            match p1 with
+            | decide.Paid.After after =>
+              let o3 ← decide.buys r shelter opening review cash.aside after
+              match o3 with
+              | none => ok decide.Answer.TooLarge
+              | some purchases =>
+                ok (decide.Answer.Basket
+                  { shelter, opening, review, cash, purchases })
+            | decide.Paid.Charges => ok decide.Answer.Charges
+            | decide.Paid.TooLarge => ok decide.Answer.TooLarge
+  else ok decide.Answer.Unfit
+
 /-- [books::postings::Account]
     Source: 'src/postings.rs', lines 52:0-55:1
     Visibility: public -/

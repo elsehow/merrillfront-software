@@ -756,6 +756,7 @@ pub mod basket;
 pub mod broker_cash;
 pub mod choice;
 pub mod companies;
+pub mod decide;
 pub mod ledger;
 pub mod lots;
 pub mod paying;

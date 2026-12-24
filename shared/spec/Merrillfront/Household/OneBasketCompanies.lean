@@ -441,7 +441,7 @@ end Steps
 /-! ## The translated rule -/
 
 /-- A loop that goes down `n` things, one a step. -/
-private theorem down {β ρ : Type} {n : ℕ} (I : ℕ → β → Prop) (Q : ρ → Prop)
+theorem down {β ρ : Type} {n : ℕ} (I : ℕ → β → Prop) (Q : ρ → Prop)
     (body : β × Usize → Result (ControlFlow (β × Usize) ρ)) (b0 : β) (start : I 0 b0)
     (each : ∀ (b : β) (i : Usize), i.val ≤ n → I i.val b → body (b, i) ⦃ r => match r with
       | .cont x => i.val < n ∧ x.2.val = i.val + 1 ∧ I (i.val + 1) x.1
@@ -472,7 +472,7 @@ private theorem pushed_at {α : Type} {l : List α} {i j : ℕ} {x y : α} (size
     exact Or.inr ⟨by omega, by simpa using h⟩
 
 /-- A loop that notes one figure for each of `n` things. -/
-private theorem listed {α : Type} {n : ℕ} (P : ℕ → α → Prop)
+theorem listed {α : Type} {n : ℕ} (P : ℕ → α → Prop)
     (body : alloc.vec.Vec α × Usize →
       Result (ControlFlow (alloc.vec.Vec α × Usize) (Option (alloc.vec.Vec α))))
     (each : ∀ (v : alloc.vec.Vec α) (i : Usize), i.val ≤ n → v.val.length = i.val →
@@ -501,7 +501,7 @@ private theorem listed {α : Type} {n : ℕ} (P : ℕ → α → Prop)
     obtain ⟨ge, rfl⟩ := h
     exact ⟨by omega, so_far⟩
 
-private theorem push_ {α : Type} {n : ℕ} {v : alloc.vec.Vec α} {i : Usize}
+theorem push_ {α : Type} {n : ℕ} {v : alloc.vec.Vec α} {i : Usize}
     (size : v.val.length = i.val) (lt : i.val < n) (most : n ≤ Usize.max) (y : α) :
     v.push y ⦃ v' => v'.val = v.val ++ [y] ⦄ :=
   alloc.vec.Vec.push_spec v y (by omega)
@@ -510,22 +510,22 @@ private theorem push_ {α : Type} {n : ℕ} {v : alloc.vec.Vec α} {i : Usize}
 def Reads {n : ℕ} (offers : Slice Offer) (o : Fin n → Offer) : Prop :=
   ∃ h : offers.val.length = n, ∀ a : Fin n, offers.val[a.val]'(h ▸ a.isLt) = o a
 
-private theorem reads_eq {offers : Slice Offer} {o : Fin offers.val.length → Offer}
+theorem reads_eq {offers : Slice Offer} {o : Fin offers.val.length → Offer}
     (h : Reads offers o) : o = lotsOf offers := funext fun a => (h.2 a).symm
 
-private theorem checked_sub_ {x y : U64} {z : U64} (h : x.checked_sub y = some z) :
+theorem checked_sub_ {x y : U64} {z : U64} (h : x.checked_sub y = some z) :
     y.val ≤ x.val ∧ z.val = x.val - y.val := by
   have spec := U64.checked_sub_bv_spec x y
   rw [h] at spec
   exact ⟨spec.1, spec.2.1⟩
 
-private theorem checked_add_ {x y : U64} {z : U64} (h : x.checked_add y = some z) :
+theorem checked_add_ {x y : U64} {z : U64} (h : x.checked_add y = some z) :
     z.val = x.val + y.val := by
   have spec := U64.checked_add_bv_spec x y
   rw [h] at spec
   exact spec.2.1
 
-private theorem remaining_spec (offers : Slice Offer) (sold : Slice U64) :
+theorem remaining_spec (offers : Slice Offer) (sold : Slice U64) :
     remaining offers sold ⦃ r => ∀ l, r = some l → sold.val.length = offers.val.length ∧
       Reads (alloc.vec.Vec.deref l) (leftOf (lotsOf offers) (takenOf sold.val)) ⦄ := by
   unfold remaining remaining_loop
@@ -571,7 +571,7 @@ private theorem remaining_spec (offers : Slice Offer) (sold : Slice U64) :
     have := all a.val l.val[a.val] (List.getElem?_eq_getElem ha) a.isLt
     simpa [deref_val] using this
 
-private theorem with_spec (sold more : Slice U64) :
+theorem with_spec (sold more : Slice U64) :
     books.companies.with sold more ⦃ r => ∀ l : alloc.vec.Vec U64, r = some l →
       sold.val.length = more.val.length ∧ l.val.length = sold.val.length ∧
       ∀ j : ℕ, (l.val[j]?.getD 0#u64).val =
@@ -637,7 +637,7 @@ private theorem worth_of_spec (offers : Slice Offer) (sold : Slice U64) (s : Usi
   cases e
   simpa using (h all rfl).2
 
-private theorem worth_all_spec (offers : Slice Offer) (sold : Slice U64) :
+theorem worth_all_spec (offers : Slice Offer) (sold : Slice U64) :
     worth_all offers sold ⦃ r => ∀ w, r = some w →
       w.val = dollars (lotsOf offers) (takenOf sold.val) ⦄ := by
   let g : Fin offers.val.length → ℕ := fun a =>
@@ -682,7 +682,7 @@ private theorem worth_all_spec (offers : Slice Offer) (sold : Slice U64) :
     rw [so_far, first_all _ (by simpa using ge)]
     rfl
 
-private theorem cent_val : CENT.val = cent := by simp [CENT, cent]
+theorem cent_val : CENT.val = cent := by simp [CENT, cent]
 
 private theorem cents_sold_spec (offers : Slice Offer) (sold : Slice U64) (m : Usize) :
     cents_sold offers sold m ⦃ r => ∀ v t, r = some (v, t) → v.val.length = m.val ∧
@@ -763,7 +763,7 @@ private theorem weight_of_spec (c : Companies) (s k : Usize) :
   subst hv
   simp [holding, List.getElem?_eq_getElem hs, List.getElem?_eq_getElem hk, hw]
 
-private theorem clipped128 (x y : U128) :
+theorem clipped128 (x y : U128) :
     (core.num.U128.saturating_sub x y).val = x.val - y.val := by
   unfold core.num.U128.saturating_sub UScalar.saturating_sub
   simp only [UScalar.val]
@@ -797,7 +797,7 @@ private theorem narrow_spec_iff (x : U128) :
     simp at small ⊢
     scalar_tac
 
-private theorem add_part_spec (sum : U128) (cents weight : U64) :
+theorem add_part_spec (sum : U128) (cents weight : U64) :
     add_part sum cents weight ⦃ r => ∀ v, r = some v →
       v.val = sum.val + cents.val * weight.val ⦄ := by
   unfold add_part
@@ -1292,7 +1292,7 @@ private theorem cheapest_spec {offers : Slice Offer} (ho : Reads offers o)
       obtain ⟨h, -, cj, hx, hy, before, least⟩ := so_far
       exact ⟨h, ⟨cj, before, fun b cb => least b (by have := b.isLt; omega) cb⟩, hx, hy⟩
 
-private theorem zeros (n : ℕ) :
+theorem zeros (n : ℕ) :
     (takenOf (List.replicate n 0#u64) : Fin n → ℕ) = fun _ => 0 := by
   funext a
   simp [takenOf]

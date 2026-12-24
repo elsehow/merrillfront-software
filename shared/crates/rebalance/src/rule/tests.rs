@@ -90,17 +90,21 @@ fn a_household_on_target_inside_the_band_trades_nothing() {
 
 #[test]
 fn with_nothing_to_sell_a_fraction_of_a_cent_of_cash_is_no_shortfall() {
-    // 100.004 is booked as 100.00 and protected as 100.01: no trade, no refusal.
-    // The reserve is the cash itself: a lower cash is raised to the reserve.
+    // 100.004 is booked as 100.00, which the reserve of 100 asks for: no trade,
+    // no refusal.
     let mut value = request(
         holdings(&[("WORLD", "Equity", "8000"), ("BONDS", "Bond", "2000")]),
         json!([lot(0, "WORLD", "160", "50", "6000")]),
     );
     value["cash_usd"] = json!("100.004");
-    value["rebalancing_rule"]["min_cash_reserve"] = json!("100.004");
-    let basket = run(value);
+    value["rebalancing_rule"]["min_cash_reserve"] = json!("100");
+    let basket = run(value.clone());
     assert!(basket.sells.is_empty() && basket.buys.is_empty());
     assert_eq!(basket.measures.estimated_fees_usd, Decimal::ZERO);
+    // The rule reads both in whole cents, the reserve rounded up: of 100.004 it
+    // asks for 100.01, and a share raises the cent.
+    value["rebalancing_rule"]["min_cash_reserve"] = json!("100.004");
+    assert_eq!(sold(&run(value)), [(0, d("1"), Reason::Cash)]);
 }
 
 #[test]
@@ -819,7 +823,8 @@ fn the_purchases_keep_the_reserve_in_both_cash_views() {
             Opening::new(request.cash_usd, request.rebalancing_rule.min_cash_reserve).unwrap();
         let plan = cash::plan(0, 1, 1, &book.rows, &buys, spread).unwrap();
         let in_cash = opening.opening + plan.gross;
-        let out = plan.commissions + spread + opening.protected();
+        let protected = opening.cash_ceiling.min(opening.reserve_ceiling);
+        let out = plan.commissions + spread + protected;
         assert!(plan.limits + out <= in_cash, "case {case}: limits {value}");
         assert!(plan.marked + out <= in_cash, "case {case}: marks {value}");
     }
@@ -3062,6 +3067,25 @@ fn sheltered_book(rng: &mut Rng) -> Value {
     value
 }
 
+/// The row of each account a plan changes: its place, its trades in cents of its
+/// stock and bond funds, and the cash it invests.
+fn rows_of(plan: &ShelteredPlan) -> Vec<(usize, [i64; 2], u64)> {
+    let trades = plan.trades().unwrap().into_iter().enumerate();
+    trades
+        .map(|(at, [stock, bonds, cash])| (at, [stock, bonds], u64::try_from(-cash).unwrap()))
+        .filter(|(_, row, _)| *row != [0, 0])
+        .collect()
+}
+
+/// The cents of stock the accounts' cash bought, and what they then exchanged.
+fn invested_in_stock(plan: &ShelteredPlan) -> u64 {
+    plan.shelter.stock - plan.stock
+}
+
+fn exchanged_by(plan: &ShelteredPlan) -> u64 {
+    plan.shelter.exchanged.iter().sum()
+}
+
 #[test]
 fn the_sheltered_plan_invests_the_cash_and_fills_the_band_shift_down_its_order() {
     use portfolio::units::cents;
@@ -3124,7 +3148,7 @@ fn the_sheltered_plan_invests_the_cash_and_fills_the_band_shift_down_its_order()
                     || order.sell_stock_order.contains(&account.name),
             );
         }
-        assert_eq!(whole_plan.stock_bought, stock_bought, "case {case}");
+        assert_eq!(invested_in_stock(&whole_plan), stock_bought, "case {case}");
         // Then the exchangeable accounts, as those purchases left them, give
         // what the band asks down the order.
         let accounts: Vec<[u64; 2]> = exchangeable
@@ -3189,10 +3213,10 @@ fn the_sheltered_plan_invests_the_cash_and_fills_the_band_shift_down_its_order()
             })
             .filter(|(_, row, _)| *row != [0, 0])
             .collect();
-        assert_eq!(whole_plan.rows, expected, "case {case}: {value}");
+        assert_eq!(rows_of(&whole_plan), expected, "case {case}: {value}");
         if !request.review || exchangeable.is_empty() {
             assert!(
-                exchanges.is_empty() && whole_plan.exchanged == 0,
+                exchanges.is_empty() && exchanged_by(&whole_plan) == 0,
                 "case {case}"
             );
             continue;
@@ -3228,7 +3252,11 @@ fn the_sheltered_plan_invests_the_cash_and_fills_the_band_shift_down_its_order()
             }
         }
         let rest = shift - total;
-        assert_eq!(whole_plan.exchanged, total.unsigned_abs(), "case {case}");
+        assert_eq!(
+            exchanged_by(&whole_plan),
+            total.unsigned_abs(),
+            "case {case}"
+        );
         assert!(
             rest == 0 || (rest > 0) == (shift > 0),
             "case {case}: {value}"
@@ -3248,7 +3276,11 @@ fn the_sheltered_plan_invests_the_cash_and_fills_the_band_shift_down_its_order()
         if let Ok(basket) = propose(serde_json::from_value(value.clone()).unwrap()) {
             let (gated_plan, _, _) = gated(&request).unwrap().unwrap();
             let plan = if basket.barred.is_empty() {
-                assert_eq!(gated_plan.rows, whole_plan.rows, "case {case}: {value}");
+                assert_eq!(
+                    rows_of(&gated_plan),
+                    rows_of(&whole_plan),
+                    "case {case}: {value}"
+                );
                 whole_plan
             } else {
                 barred_plans += 1;
@@ -3269,9 +3301,9 @@ fn the_sheltered_plan_invests_the_cash_and_fills_the_band_shift_down_its_order()
                 }
                 gated_plan
             };
-            let total = plan.moved().unwrap();
-            let reported: Vec<(usize, Decimal, Decimal, Decimal)> = plan
-                .rows
+            let rows = rows_of(&plan);
+            let total: i64 = rows.iter().map(|(_, row, _)| row[0]).sum();
+            let reported: Vec<(usize, Decimal, Decimal, Decimal)> = rows
                 .iter()
                 .map(|(at, row, cash)| {
                     (
@@ -3293,7 +3325,7 @@ fn the_sheltered_plan_invests_the_cash_and_fills_the_band_shift_down_its_order()
             let (sell, buy) = request
                 .rebalancing_rule
                 .band
-                .trade(household, stock + plan.stock_bought)
+                .trade(household, stock + invested_in_stock(&plan))
                 .unwrap();
             assert_eq!(
                 basket.measures.band_usd,
@@ -3479,7 +3511,9 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks_with_its_sheltered_pur
                 .held_back(&request, true)
                 .unwrap()
                 .len();
-            let without = screen_of(&request, &ShelteredPlan::default())
+            let mut none = sheltered_plan(&request).unwrap();
+            none.shelter.after = none.accounts.clone();
+            let without = screen_of(&request, &none)
                 .held_back(&request, true)
                 .unwrap()
                 .len();
@@ -4086,4 +4120,29 @@ fn an_order_of_stock_is_small_only_for_the_cap_for_cash_or_as_the_bands_last() {
         orders > 100 && band > 100,
         "{orders} orders, {band} sales for the band"
     );
+}
+
+#[test]
+fn no_invented_household_is_too_large_or_out_of_order_for_the_proved_rule() {
+    // The specification proves what `books::decide` answers, but only reports
+    // that a figure was too large: here none is.
+    let mut rng = Rng(2_309);
+    let mut baskets = 0;
+    for case in 0..3_000 {
+        let value = match case % 50 {
+            0 => many_stocks(&mut rng, case / 50),
+            n if n % 3 == 0 => screened(&mut rng),
+            n if n % 3 == 1 => cash_book(&mut rng),
+            _ => sheltered_book(&mut rng),
+        };
+        match answer(serde_json::from_value(value.clone()).unwrap()) {
+            Ok(Answer::Basket(..)) => baskets += 1,
+            Ok(Answer::NoTrade(_)) => {}
+            Err(error) => assert!(
+                !error.contains(RANGE) && !error.contains("out of order"),
+                "case {case}: {error}: {value}"
+            ),
+        }
+    }
+    assert!(baskets > 2_000, "{baskets} baskets");
 }

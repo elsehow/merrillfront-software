@@ -23,6 +23,7 @@ import Merrillfront.Household.OneBasketCompanies
 import Merrillfront.Household.OneBasketHoldBack
 import Merrillfront.Household.OneBasketSheltered
 import Merrillfront.Simulator.Funding.CashOrder
+import Merrillfront.Simulator.Funding.HouseholdRuleDecides
 import Merrillfront.Household.BrokerLossCheck
 import Merrillfront.Household.BrokerBandMeasure
 import Merrillfront.Law.Engine.Proof.Year
@@ -417,6 +418,9 @@ run_cmd do
   covers ``books.choice.turns ``Merrillfront.OneBasket.turns_spec
   covers ``books.choice.raise ``Merrillfront.OneBasket.raise_spec
   covers ``books.companies.trim ``Merrillfront.OneBasket.trim_spec
+  -- The whole rule: when it gives a basket, that is right and nothing else is.
+  covers ``books.decide.shelter ``Merrillfront.OneBasket.shelter_spec
+  covers ``books.decide.decide ``Merrillfront.OneBasket.one_basket
   covers ``books.lots.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
   covers ``books.lots.through ``Merrillfront.Monthly.Scheduled.through_spec
   -- A pool's lots are one order: the running totals of the units sold, and each lot's part.

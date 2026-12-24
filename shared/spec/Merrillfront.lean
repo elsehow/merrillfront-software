@@ -132,6 +132,10 @@ public import Merrillfront.Simulator.Funding.Proportional
 public import Merrillfront.Simulator.Funding.Examples
 public import Merrillfront.Simulator.Funding.CashOrder
 public import Merrillfront.Simulator.Funding.CashOrderExample
+public import Merrillfront.Simulator.Funding.HouseholdRule
+public import Merrillfront.Simulator.Funding.HouseholdRuleProof
+public import Merrillfront.Simulator.Funding.HouseholdRuleDecides
+public import Merrillfront.Simulator.Funding.HouseholdRuleExample
 public import Merrillfront.Simulator.Register.Spec
 public import Merrillfront.Simulator.Register.Examples
 public import Merrillfront.Simulator.Death.Spec

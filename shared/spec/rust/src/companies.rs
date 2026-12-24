@@ -70,7 +70,7 @@ pub struct Trimmed {
 }
 
 /// `offers` once `sold` units of each are gone.
-fn remaining(offers: &[Offer], sold: &[u64]) -> Option<Vec<Offer>> {
+pub(crate) fn remaining(offers: &[Offer], sold: &[u64]) -> Option<Vec<Offer>> {
     if sold.len() != offers.len() {
         return None;
     }
@@ -94,7 +94,7 @@ fn remaining(offers: &[Offer], sold: &[u64]) -> Option<Vec<Offer>> {
 }
 
 /// `sold` and `more`, lot by lot.
-fn with(sold: &[u64], more: &[u64]) -> Option<Vec<u64>> {
+pub(crate) fn with(sold: &[u64], more: &[u64]) -> Option<Vec<u64>> {
     if sold.len() != more.len() {
         return None;
     }
@@ -158,7 +158,7 @@ fn weight_of(c: &Companies, security: usize, company: usize) -> Option<u64> {
 }
 
 /// `sum` and `cents` times `weight`.
-fn add_part(sum: u128, cents: u64, weight: u64) -> Option<u128> {
+pub(crate) fn add_part(sum: u128, cents: u64, weight: u64) -> Option<u128> {
     sum.checked_add(cents as u128 * weight as u128)
 }
 
@@ -405,7 +405,7 @@ fn within(cost: u64, moved: u64, price: Option<u64>) -> bool {
 }
 
 /// The worth of `sold` units of every lot.
-fn worth_all(offers: &[Offer], sold: &[u64]) -> Option<u128> {
+pub(crate) fn worth_all(offers: &[Offer], sold: &[u64]) -> Option<u128> {
     if sold.len() != offers.len() {
         return None;
     }

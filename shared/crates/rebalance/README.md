@@ -288,6 +288,16 @@ check accepts, no purchase is of a barred symbol, of a symbol with a loss in
 the window, or of a symbol already bought. A loss counts on its own symbol and
 on every symbol `replacements` lists under it, one way only.
 
+What is sold, bought, exchanged and withdrawn is decided by one proved function,
+`books::decide::decide`
+([the rule](../../spec/Merrillfront/Simulator/Funding/HouseholdRule.lean) in
+words and as conditions): a request has one right basket, and the function gives
+it. The code here turns the request into cents, share units and offered lots,
+asks, and turns the answer back. Outside that proof are this conversion with the
+fund look-through, the order in which the lots are listed (the function refuses
+a list out of order), which lots and funds are offered, and the choice between
+the first and the second asking.
+
 The loss check is a proved function too
 ([loss check proof](../../spec/Merrillfront/Household/BrokerLossCheck.lean)).
 After booking, the review gives it each booked sale in cents (gross proceeds,

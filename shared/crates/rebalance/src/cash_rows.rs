@@ -127,20 +127,6 @@ fn join(order: choice::Sold, quantity: Decimal, worth: u128) -> Result<choice::S
 /// The number of each symbol for the proved rule.
 pub(crate) type Securities<'a> = BTreeMap<&'a str, usize>;
 
-/// What `sales` sell of each of `securities`, by its number: the share units
-/// and their worth.
-pub(crate) fn orders<'s>(
-    sales: impl Iterator<Item = &'s crate::rule::Sale>,
-    securities: &Securities,
-) -> Result<Vec<choice::Sold>, &'static str> {
-    let mut orders = vec![choice::Sold { units: 0, worth: 0 }; securities.len()];
-    for sale in sales {
-        let order = &mut orders[securities[sale.symbol.as_str()]];
-        *order = join(*order, sale.shares, money(sale.value_usd)?)?;
-    }
-    Ok(orders)
-}
-
 const ORDER: &str = "An order exceeds the book";
 
 /// Each lot's gross: a symbol's lots are one order, valued once. In the
@@ -320,12 +306,6 @@ impl Opening {
             cash_ceiling: ceiling(cash)?,
             reserve_ceiling: ceiling(reserve)?,
         })
-    }
-
-    /// The cash that must remain: the verifier accepts a closing balance at
-    /// either threshold, so the lower one is enough.
-    pub(crate) fn protected(&self) -> u64 {
-        self.cash_ceiling.min(self.reserve_ceiling)
     }
 }
 
