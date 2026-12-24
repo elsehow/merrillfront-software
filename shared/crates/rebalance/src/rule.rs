@@ -54,10 +54,11 @@
 //! share last, after every lot with a whole share and in the same order among
 //! themselves, and a security held only in such lots is exited whole when the
 //! walk reaches it. A security with a lot the rule may not sell, one not
-//! offered (among the other acquisitions), one the wash-sale gate holds back
-//! or one that waits for the long-term rate, is never exited: its parts of a
-//! share are not sold. What a walk sells to its first point that is enough,
-//! exits included, is the proved `books::choice::sell_down`.
+//! offered (among the other acquisitions), one worth nothing, which is never
+//! sold, one the wash-sale gate holds back or one that waits for the long-term
+//! rate, is never exited: its parts of a share are not sold. What a walk sells
+//! to its first point that is enough, exits included, is the proved
+//! `books::choice::sell_down`.
 //!
 //! A directly held stock waits for the long-term rate: a gain lot that is not
 //! yet long-term is not sold, and no gain lot is sold while the stock's last
@@ -1211,7 +1212,7 @@ fn validate(request: &Request) -> Result<(), String> {
         require(
             !lot.symbol.is_empty()
                 && lot.quantity > Decimal::ZERO
-                && lot.price_usd > Decimal::ZERO
+                && lot.price_usd >= Decimal::ZERO
                 && lot.basis_usd >= Decimal::ZERO
                 && (1..=9999).contains(&lot.holding_started.year())
                 && seen.insert(lot.lot),
@@ -2056,14 +2057,19 @@ pub fn answer(mut request: Request) -> Result<Answer, String> {
         Ok(gated) => gated,
         Err(reason) => return Ok(Answer::NoTrade(reason)),
     };
+    let mut ran_out = [Short::default(); 2];
+    // A security with a lot that is not offered, that is worth nothing or that
+    // the gate holds back is never exited. The gate has read the lots worth
+    // nothing: they are acquisitions too.
+    let mut kept = unoffered(&request);
+    let worthless = (request.lots.iter().filter(|lot| walk::worthless(lot)))
+        .map(|lot| lot.lot)
+        .collect();
+    hold_back(&mut request.lots, &worthless, &mut kept);
     let mut held = HeldByGate {
         at_marks: screen.held_back(&request)?,
         ..HeldByGate::default()
     };
-    let mut ran_out = [Short::default(); 2];
-    // A security with a lot that is not offered, or that the gate holds back,
-    // is never exited.
-    let mut kept = unoffered(&request);
     hold_back(&mut request.lots, &held.at_marks, &mut kept);
     // A lot whose sale in the finished basket the loss check refuses is held
     // back too, and the basket is chosen again without it. Each round holds

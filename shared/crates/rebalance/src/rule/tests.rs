@@ -1787,21 +1787,43 @@ fn a_price_and_a_quantity_with_every_decimal_are_ordered_and_sold() {
 }
 
 #[test]
-fn a_lot_worth_nothing_or_too_much_to_order_is_refused_by_its_reference() {
+fn a_lot_worth_nothing_is_never_offered_and_does_not_stop_the_rule() {
+    // A delisted share, a price that rounds to nothing, and less than a share
+    // unit. Everything else is sold but a part of a share beside such a lot.
     for (field, figure) in [
+        ("price_usd", "0"),
+        ("price_usd", "0.000000000000001"),
         ("quantity", "0.0000000001"),
-        ("price_usd", "1000000000000000000000000000"),
     ] {
-        let mut wrong = bond(7, "60", "20");
-        wrong[field] = json!(figure);
-        let mut value = steady("100", "1800", json!([wrong]));
-        value["review"] = json!(false);
-        let refused = refusal(value).unwrap();
-        assert!(
-            refused.starts_with("lot 7 of BONDS is worth nothing, or"),
-            "{refused}"
+        let mut worthless = bond(7, "60", "20");
+        worthless[field] = json!(figure);
+        let mut value = steady(
+            "0",
+            "5000",
+            json!([worthless, bond(0, "3", "60"), bond(1, "2.5", "60")]),
         );
+        value["review"] = json!(false);
+        let basket = run(value);
+        assert_eq!(
+            sold(&basket),
+            [(1, d("2"), Reason::Cash), (0, d("3"), Reason::Cash)],
+            "{field} {figure}"
+        );
+        assert!(basket.exhausted.bonds);
     }
+}
+
+#[test]
+fn a_lot_worth_too_much_to_order_is_refused_by_its_reference() {
+    let mut wrong = bond(7, "60", "20");
+    wrong["price_usd"] = json!("1000000000000000000000000000");
+    let mut value = steady("100", "1800", json!([wrong]));
+    value["review"] = json!(false);
+    let refused = refusal(value).unwrap();
+    assert!(
+        refused.starts_with("the worth or the cost of lot 7 of BONDS is too large"),
+        "{refused}"
+    );
 }
 
 #[test]

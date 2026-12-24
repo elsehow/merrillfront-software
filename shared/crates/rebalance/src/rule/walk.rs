@@ -11,9 +11,10 @@
 //! more or less than the stated price would. Prices of at most fourteen
 //! decimals, as the simulator's are, are exact.
 //!
-//! A lot is refused, by its reference, only when it is then worth nothing, or
-//! when ten times its worth, or its cost, passes 128 bits: with fourteen
-//! decimals, about a hundred trillion dollars.
+//! A lot that is then worth nothing ([`worthless`]) is not offered for sale. A
+//! lot is refused, by its reference, only when ten times its worth, or its
+//! cost, passes 128 bits: with fourteen decimals, about a hundred trillion
+//! dollars.
 use super::Lot;
 use crate::cash_rows::SHARE_UNIT;
 use crate::gate::{Index, day};
@@ -46,6 +47,13 @@ fn units_up(v: Decimal, places: u32) -> Option<u128> {
     magnitude
         .div_ceil(10u128.checked_pow(finer)?)
         .checked_mul(10u128.checked_pow(digits)?)
+}
+
+/// Whether the walk reads `lot` as worth nothing: at a price of nothing, or
+/// holding less than a share unit.
+pub(super) fn worthless(lot: &Lot) -> bool {
+    lot.quantity.trunc_with_scale(UNIT_DIGITS).is_zero()
+        || units(lot.price_usd, PRICE_DIGITS) == Some(0)
 }
 
 /// `lot` in integers, its price with `digits` decimals.
@@ -84,8 +92,8 @@ pub(super) struct Sleeve {
 }
 
 impl Sleeve {
-    /// The sleeve of `offered`, none of it sold. A lot of a security in `kept`
-    /// may not be sold to its last part of a share.
+    /// The sleeve of `offered`, none of it sold and none of it worthless. A lot
+    /// of a security in `kept` may not be sold to its last part of a share.
     pub(super) fn new<'l>(
         offered: impl Iterator<Item = &'l Lot> + Clone,
         kept: &BTreeSet<String>,
@@ -118,7 +126,7 @@ impl Sleeve {
             });
             let Some(offer) = offer else {
                 return Err(format!(
-                    "lot {} of {} is worth nothing, or its worth or cost is too large to order",
+                    "the worth or the cost of lot {} of {} is too large to order",
                     lot.lot, lot.symbol
                 ));
             };
