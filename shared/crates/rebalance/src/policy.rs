@@ -3,7 +3,7 @@
 //!
 //! One parser (`validated`) and one digest (`sha256`) serve every caller, so a
 //! program that records the digest can show another ran the same section.
-use books::basket::{MILLION, outside};
+use books::choice;
 use portfolio::units::exact_units;
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
@@ -46,7 +46,8 @@ impl Band {
 
     /// The cents of stock the band asks to sell and to buy, in that order, for
     /// a household and its stock in whole cents; none when a bound is not a
-    /// whole number of millionths. This is the only band test.
+    /// whole number of millionths. This is the only band test, the proved
+    /// `choice::shift`.
     ///
     /// Stock above the upper trigger sells the least whole cents that bring it
     /// to the upper destination or below; stock below the lower trigger buys
@@ -54,23 +55,11 @@ impl Band {
     /// trigger trades nothing. For bounds in order at most one of the two is
     /// positive, and the shift into stock is `buy - sell`.
     pub fn trade(&self, household_cents: u64, stock_cents: u64) -> Option<(u64, u64)> {
-        let [
-            lower_trigger,
-            lower_destination,
-            upper_destination,
-            upper_trigger,
-        ] = self.millionths()?;
-        let sell = if outside(household_cents, stock_cents, 0, upper_trigger) > 0 {
-            outside(household_cents, stock_cents, 0, upper_destination)
-        } else {
-            0
-        };
-        let buy = if outside(household_cents, stock_cents, lower_trigger, MILLION) > 0 {
-            outside(household_cents, stock_cents, lower_destination, MILLION)
-        } else {
-            0
-        };
-        Some((sell, buy))
+        Some(choice::shift(
+            self.millionths()?,
+            household_cents,
+            stock_cents,
+        ))
     }
 
     /// The band for a month whose target is not the policy's: every bound

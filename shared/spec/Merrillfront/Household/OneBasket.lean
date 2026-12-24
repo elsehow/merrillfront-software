@@ -212,8 +212,8 @@ private theorem pieces_mono {x : Item} {v w : ℕ} (h : v ≤ w) (hw : w ≤ x.c
 
 /-- What one step of the walk takes of an item when `left` is still needed. -/
 private def Takes (x : Item) (left n rest : ℕ) : Prop :=
-  0 < x.count.val ∧ ((left = 0 ∧ n = 0 ∧ rest = 0) ∨
-    (0 < left ∧ 0 < n ∧ n ≤ x.count.val ∧ (∀ v < n, pieces x v < left) ∧
+  (x.count.val = 0 → x.last.val = 0) ∧ ((left = 0 ∧ n = 0 ∧ rest = 0) ∨
+    (0 < left ∧ (0 < n ∨ x.count.val = 0) ∧ n ≤ x.count.val ∧ (∀ v < n, pieces x v < left) ∧
       ((rest = 0 ∧ left ≤ pieces x n) ∨
         (0 < rest ∧ n = x.count.val ∧ left = pieces x n + rest))))
 
@@ -222,7 +222,7 @@ private def given (X : ℕ → Item) (T : ℕ → ℕ) (i : ℕ) : ℕ :=
   ∑ m ∈ Finset.range i, pieces (X m) (T m)
 
 private structure Filled (X : ℕ → Item) (need i : ℕ) (T : ℕ → ℕ) (left : ℕ) : Prop where
-  some_each : ∀ m < i, 0 < (X m).count.val
+  bare : ∀ m < i, (X m).count.val = 0 → (X m).last.val = 0
   within : ∀ m < i, T m ≤ (X m).count.val
   far : (0 < left ∧ need = given X T i + left ∧ ∀ m < i, T m = (X m).count.val) ∨
     (left = 0 ∧ need ≤ given X T i ∧ ((need = 0 ∧ ∀ m < i, T m = 0) ∨
@@ -249,7 +249,7 @@ private theorem Filled.step {X : ℕ → Item} {need i left n rest : ℕ} {T : �
   refine ⟨?_, ?_, ?_⟩
   · intro m hm
     rcases Nat.lt_succ_iff_lt_or_eq.mp hm with lt | rfl
-    · exact h.some_each m lt
+    · exact h.bare m lt
     · exact pos
   · intro m hm
     rcases Nat.lt_succ_iff_lt_or_eq.mp hm with lt | rfl
@@ -281,6 +281,13 @@ private theorem Filled.step {X : ℕ → Item} {need i left n rest : ℕ} {T : �
     · omega
     rcases e with ⟨r0, enough⟩ | ⟨rpos, full, eq⟩
     · right
+      have n0 : 0 < n := by
+        rcases n0 with p | none_
+        · exact p
+        · have := pos none_
+          simp only [pieces, show n = 0 by omega, none_, this] at enough
+          simp at enough
+          omega
       refine ⟨r0, by omega, Or.inr ⟨i, by omega, by rw [new]; exact n0, ?_, ?_, ?_⟩⟩
       · intro k hk; rw [old k hk]; exact all k hk
       · intro k ik hk; omega
@@ -397,9 +404,9 @@ private theorem Filled.first {n need left : ℕ} {x : Fin n → Item} {t : Fin n
         have := le (σ ⟨m, hm⟩)
         rw [hT, a0] at this
         have z0 : Z m = 0 := by rw [hZ ⟨m, hm⟩]; omega
-        have := h.some_each m hm
+        have := h.bare m hm
         simp only [pieces, z0, zero_mul, zero_add, ite_eq_right_iff]
-        omega
+        exact fun e => this e.symm
       have cut : given X Z n = given X Z (j + 1) :=
         (Finset.sum_subset (Finset.range_mono (by omega)) zero).symm
       have front : given X Z j ≤ given X T j := by
@@ -418,23 +425,23 @@ private theorem Filled.first {n need left : ℕ} {x : Fin n → Item} {t : Fin n
 
 /-! ## The translated functions -/
 
-private theorem plus128 {a b c : U128} (h : a.checked_add b = some c) : c.val = a.val + b.val := by
+theorem plus128 {a b c : U128} (h : a.checked_add b = some c) : c.val = a.val + b.val := by
   have spec := U128.checked_add_bv_spec a b
   rw [h] at spec
   exact spec.2.1
 
-private theorem add128_none {a b : U128} (h : a.checked_add b = none) :
+theorem add128_none {a b : U128} (h : a.checked_add b = none) :
     U128.max < a.val + b.val := by
   have spec := U128.checked_add_bv_spec a b
   rw [h] at spec
   scalar_tac
 
-private theorem times128 {a b c : U128} (h : a.checked_mul b = some c) : c.val = a.val * b.val := by
+theorem times128 {a b c : U128} (h : a.checked_mul b = some c) : c.val = a.val * b.val := by
   have spec := U128.checked_mul_bv_spec a b
   rw [h] at spec
   exact spec.2.1
 
-private theorem mul128_none {a b : U128} (h : a.checked_mul b = none) :
+theorem mul128_none {a b : U128} (h : a.checked_mul b = none) :
     U128.max < a.val * b.val := by
   have spec := U128.checked_mul_bv_spec a b
   rw [h] at spec
@@ -681,9 +688,10 @@ theorem whole_shares_spec (lot : Lot) (unit : U64) (reference : Usize) :
           cases hx
           exact ⟨hk1, by rw [hk2], by rw [hn]; exact Nat.div_pos le pos, hn, he, by simp⟩
 
-/-- An item a walk can take: it has a piece, and all of it is worth no more than
-128 bits hold. -/
-def Small (x : Item) : Prop := 0 < x.count.val ∧ pieces x x.count.val ≤ U128.max
+/-- An item a walk can take: with no piece it brings nothing, and all of it is worth
+no more than 128 bits hold. -/
+def Small (x : Item) : Prop :=
+  (x.count.val = 0 → x.last.val = 0) ∧ pieces x x.count.val ≤ U128.max
 
 private theorem take_all (x : Item) (left c : U128) (cv : c.val = x.count.val)
     (lpos : 0 < left.val) (cpos : 0 < x.count.val)
@@ -742,14 +750,15 @@ private theorem take_all (x : Item) (left c : U128) (cv : c.val = x.count.val)
         refine ⟨?_, by simp⟩
         rintro n rest hn
         cases hn
-        exact ⟨cpos, Or.inr ⟨lpos, cpos, le_refl _, under, Or.inr ⟨by omega, rfl, by omega⟩⟩⟩
+        exact ⟨by omega, Or.inr ⟨lpos, Or.inl cpos, le_refl _, under,
+          Or.inr ⟨by omega, rfl, by omega⟩⟩⟩
       · rename_i ge
         have : ¬ all.val < left.val := ge
         simp only [WP.spec_ok]
         refine ⟨?_, by simp⟩
         rintro n rest hn
         cases hn
-        exact ⟨cpos, Or.inr ⟨lpos, cpos, le_refl _, under, Or.inl ⟨by simp, by omega⟩⟩⟩
+        exact ⟨by omega, Or.inr ⟨lpos, Or.inl cpos, le_refl _, under, Or.inl ⟨by simp, by omega⟩⟩⟩
 
 private theorem take_spec (x : Item) (left : U128) :
     take x left ⦃ r => (∀ n rest, r = some (n, rest) → Takes x left.val n.val rest.val) ∧
@@ -757,7 +766,23 @@ private theorem take_spec (x : Item) (left : U128) :
   unfold take
   split
   · rename_i z
-    simp [Small, z]
+    have c0 : x.count.val = 0 := by simp [z]
+    split
+    · rename_i l0
+      have last0 : x.last.val = 0 := by simp [l0]
+      simp only [WP.spec_ok]
+      refine ⟨?_, by simp⟩
+      rintro n rest h
+      cases h
+      refine ⟨fun _ => last0, ?_⟩
+      rcases Nat.eq_zero_or_pos left.val with e | p
+      · exact Or.inl ⟨e, by simp, e⟩
+      · exact Or.inr ⟨p, Or.inr c0, by simp, by simp,
+          Or.inr ⟨p, by simp [c0], by simp [pieces, last0]⟩⟩
+    · rename_i l0
+      simp only [WP.spec_ok]
+      refine ⟨by simp, fun _ h => l0 (UScalar.eq_of_val_eq ?_)⟩
+      simpa using h.1 c0
   · rename_i nz
     have cpos : 0 < x.count.val := by
       rcases Nat.eq_zero_or_pos x.count.val with z | p
@@ -769,7 +794,7 @@ private theorem take_spec (x : Item) (left : U128) :
       refine ⟨?_, by simp⟩
       rintro n rest h
       cases h
-      exact ⟨cpos, Or.inl ⟨by simp [l0], by simp, by simp⟩⟩
+      exact ⟨by omega, Or.inl ⟨by simp [l0], by simp, by simp⟩⟩
     · rename_i l0
       have lpos : 0 < left.val := by
         rcases Nat.eq_zero_or_pos left.val with z | p
@@ -840,7 +865,8 @@ private theorem take_spec (x : Item) (left : U128) :
         rintro n rest h
         cases h
         have ne : m.val ≠ x.count.val := by omega
-        refine ⟨cpos, Or.inr ⟨lpos, by omega, by omega, fun v hv => ?_, Or.inl ⟨by simp, ?_⟩⟩⟩
+        refine ⟨by omega, Or.inr ⟨lpos, Or.inl (by omega), by omega, fun v hv => ?_,
+          Or.inl ⟨by simp, ?_⟩⟩⟩
         · have nv : v ≠ x.count.val := by omega
           simpa [pieces, nv] using less v (by omega)
         · rw [mv]; simpa [pieces, ne] using enough mlt
@@ -861,7 +887,7 @@ private def takenAt (taken : List U64) (m : ℕ) : ℕ := ((taken[m]?).getD 0#u6
 private theorem Filled.congr {X : ℕ → Item} {need i left : ℕ} {T U : ℕ → ℕ}
     (h : Filled X need i T left) (e : ∀ m < i, U m = T m) : Filled X need i U left := by
   have g : ∀ j ≤ i, given X U j = given X T j := fun j hj => given_congr fun m hm => e m (by omega)
-  refine ⟨h.some_each, fun m hm => by rw [e m hm]; exact h.within m hm, ?_⟩
+  refine ⟨h.bare, fun m hm => by rw [e m hm]; exact h.within m hm, ?_⟩
   rcases h.far with ⟨p, eq, all⟩ | ⟨z, enough, stop⟩
   · exact Or.inl ⟨p, by rw [g i le_rfl]; exact eq, fun m hm => by rw [e m hm]; exact all m hm⟩
   · refine Or.inr ⟨z, by rw [g i le_rfl]; exact enough, ?_⟩
@@ -929,12 +955,14 @@ structure Walkable (items : List Item) : Prop where
   small : ∀ x ∈ items, Small x
 
 /-- **The walk gives the first point worth the need, and the only one.** It never
-fails. It answers whenever the items are in order, none is empty, and the worth
-of each fits; its answer goes down the items to the first point worth `need`, or
-takes them all, and nothing else does. -/
+fails. It answers whenever the items are in order, none with no piece brings
+anything, and the worth of each fits, and only when they are in order. Its answer
+goes down the items to the first point worth `need`, or takes them all, and nothing
+else does. -/
 theorem walk_spec (items : Slice Item) (need : U128) :
     walk items need ⦃ r => (Walkable items.val → r ≠ none) ∧
-      ∀ t, r = some t → t.val.length = items.val.length ∧
+      ∀ t, r = some t → items.val.Pairwise (fun a b => Before a.rank b.rank) ∧
+        t.val.length = items.val.length ∧
         let x := fun a : Fin items.val.length => items.val[a]
         let enough := fun z => need.val ≤ worth x z
         FirstEnough x enough (fun a => (t.val[a.val]?.getD 0#u64).val) ∧
@@ -1006,7 +1034,6 @@ theorem walk_spec (items : Slice Item) (need : U128) :
       refine ⟨by simp, ?_⟩
       rintro r hr
       cases hr
-      refine ⟨by omega, ?_⟩
       set x := fun a : Fin items.val.length => items.val[a]
       rw [done] at inv
       have hX : ∀ m : Fin items.val.length, itemAt items.val m = x m := by
@@ -1018,7 +1045,8 @@ theorem walk_spec (items : Slice Item) (need : U128) :
         exact chain inv.up k.val m.val lt k.isLt
       have first := inv.filled.first (t := fun a => (t.val[a.val]?.getD 0#u64).val) id hX
         (fun m => rfl) up
-      refine ⟨first, fun s hs => first_enough_unique ?_ hs first⟩
+      refine ⟨List.pairwise_iff_getElem.mpr fun m k hm hk lt => up ⟨m, hm⟩ ⟨k, hk⟩ lt,
+        by omega, first, fun s hs => first_enough_unique ?_ hs first⟩
       intro a b e
       rcases lt_trichotomy a b with lt | rfl | lt
       · exact absurd e (ne_of_lt (up a b lt))

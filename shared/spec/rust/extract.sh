@@ -39,7 +39,9 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::choice::Settings --start-from books::choice::Book \
     --start-from books::choice::reached_before --start-from books::choice::distance \
     --start-from books::choice::rank --start-from books::choice::whole_shares \
-    --start-from books::choice::walk \
+    --start-from books::choice::walk --start-from books::choice::units_sold \
+    --start-from books::choice::sell_down --start-from books::choice::shift \
+    --start-from books::choice::asked \
     --start-from books::basket::REPLACEMENT_DAYS --start-from books::basket::SCREENING_DAYS \
     --start-from books::postings::sells_before --start-from books::postings::cost_of_a_share \
     --start-from books::postings::worth --start-from books::postings::units_to_raise \

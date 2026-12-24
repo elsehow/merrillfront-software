@@ -7,6 +7,7 @@
 //! No function here can panic or overflow, whatever it is given: one that
 //! meets a figure too large, or an order that is not the walk's, gives nothing.
 
+use crate::basket::{outside, MILLION};
 use crate::broker_cash::Charges;
 
 /// What the household has set, for a household whose stock is one pooled
@@ -187,7 +188,11 @@ pub fn whole_shares(lot: Lot, unit: u64, reference: usize) -> Option<Item> {
 /// after them.
 fn take(item: Item, left: u128) -> Option<(u64, u128)> {
     if item.count == 0 {
-        return None;
+        return if item.last == 0 {
+            Some((0, left))
+        } else {
+            None
+        };
     }
     if left == 0 {
         return Some((0, 0));
@@ -218,8 +223,8 @@ fn take(item: Item, left: u128) -> Option<(u64, u128)> {
 
 /// Walk down `items`, which are in the order a walk reaches them, to the first
 /// point worth `need`, or to the end: how many pieces of each it takes. None
-/// when they are not in that order, one has no pieces, or the worth of one
-/// does not fit.
+/// when they are not in that order, one with no pieces brings something along,
+/// or the worth of one does not fit.
 pub fn walk(items: &[Item], need: u128) -> Option<Vec<u64>> {
     let mut taken: Vec<u64> = Vec::new();
     let mut left = need;
@@ -241,4 +246,223 @@ pub fn walk(items: &[Item], need: u128) -> Option<Vec<u64>> {
         i += 1;
     }
     Some(taken)
+}
+
+/// A lot as a walk down its sleeve finds it: its place in the order, what is
+/// not yet sold of it, the worth of one share unit, and whether the rule may
+/// sell it to the last part of a share.
+#[derive(Clone, Copy)]
+pub struct Offer {
+    pub rank: Rank,
+    pub security: usize,
+    pub price: u128,
+    pub left: u64,
+    pub entire: bool,
+}
+
+/// Of two lots of a security, whether its parts of a share go with the one at
+/// `j` rather than the one at `i`, each with a whole share or without: with one
+/// that has a whole share, the later of two that have, the earlier of two that
+/// have none.
+fn goes_with(i: usize, whole: bool, j: usize, other: bool) -> bool {
+    if other != whole {
+        other
+    } else if whole {
+        i < j
+    } else {
+        j < i
+    }
+}
+
+/// Whether the parts of a share that the security of `offers[at]` holds go
+/// with that lot, and what they are worth. They go with the last of the
+/// security's lots that has a whole share, in the order given; with its first
+/// lot when none has one; and with none when a lot of it may not go entire.
+fn parts(offers: &[Offer], unit: u64, at: usize) -> Option<(bool, u128)> {
+    let lot = offers[at];
+    let whole = lot.left >= unit;
+    let mut here = true;
+    let mut worth = 0u128;
+    let mut j = 0;
+    while j < offers.len() {
+        let other = offers[j];
+        if other.security == lot.security {
+            if goes_with(at, whole, j, other.left >= unit) || !other.entire {
+                here = false;
+            }
+            let part = other.left % unit;
+            let Some(more) = other.price.checked_mul(part as u128) else {
+                return None;
+            };
+            let Some(sum) = worth.checked_add(more) else {
+                return None;
+            };
+            worth = sum;
+        }
+        j += 1;
+    }
+    Some((here, worth))
+}
+
+/// What a walk takes of `offers[at]`: its whole shares, the last bringing the
+/// security's parts of a share along when they go with this lot; those parts
+/// as one piece when the security has no whole share; else nothing.
+fn piece(offers: &[Offer], unit: u64, at: usize) -> Option<Item> {
+    let lot = offers[at];
+    let count = lot.left / unit;
+    let Some((here, parts)) = (if lot.entire {
+        parts(offers, unit, at)
+    } else {
+        Some((false, 0))
+    }) else {
+        return None;
+    };
+    let along = if here { parts } else { 0 };
+    if count > 0 {
+        let Some(each) = lot.price.checked_mul(unit as u128) else {
+            return None;
+        };
+        Some(Item {
+            rank: lot.rank,
+            count,
+            each,
+            last: along,
+        })
+    } else {
+        Some(Item {
+            rank: lot.rank,
+            count: if along > 0 { 1 } else { 0 },
+            each: along,
+            last: 0,
+        })
+    }
+}
+
+/// Whether selling `taken` pieces of each lot leaves the security of
+/// `offers[at]` no whole share, when all its lots may go entire: then they do.
+fn leaves(offers: &[Offer], unit: u64, taken: &[u64], at: usize) -> bool {
+    let security = offers[at].security;
+    let mut all = true;
+    let mut some = false;
+    let mut j = 0;
+    while j < offers.len() {
+        let other = offers[j];
+        if other.security == security {
+            if !other.entire || taken[j] < other.left / unit {
+                all = false;
+            }
+            if taken[j] > 0 {
+                some = true;
+            }
+        }
+        j += 1;
+    }
+    all && some
+}
+
+/// The share units sold of each lot when `taken` pieces of each are: whole
+/// shares, and everything left of a security that then has no whole share.
+/// None when the lists differ in length, a share is no units, or a figure does
+/// not fit.
+pub fn units_sold(offers: &[Offer], unit: u64, taken: &[u64]) -> Option<Vec<u64>> {
+    if unit == 0 || taken.len() != offers.len() {
+        return None;
+    }
+    let mut sold: Vec<u64> = Vec::new();
+    let mut i = 0;
+    while i < offers.len() {
+        let all = if offers[i].entire {
+            leaves(offers, unit, taken, i)
+        } else {
+            false
+        };
+        if all {
+            sold.push(offers[i].left);
+        } else {
+            let Some(units) = taken[i].checked_mul(unit) else {
+                return None;
+            };
+            sold.push(units);
+        }
+        i += 1;
+    }
+    Some(sold)
+}
+
+/// Sell down a sleeve to the first point of its walk worth `need`, or all of
+/// it: the share units sold of each of `offers`, which are in the order of the
+/// walk. None when they are not, a share is no units, or a worth does not fit.
+pub fn sell_down(offers: &[Offer], unit: u64, need: u128) -> Option<Vec<u64>> {
+    if unit == 0 {
+        return None;
+    }
+    let mut items: Vec<Item> = Vec::new();
+    let mut i = 0;
+    while i < offers.len() {
+        let Some(item) = piece(offers, unit, i) else {
+            return None;
+        };
+        items.push(item);
+        i += 1;
+    }
+    let Some(taken) = walk(&items, need) else {
+        return None;
+    };
+    units_sold(offers, unit, &taken)
+}
+
+/// The cents of stock a review sells, and buys, to come back inside `band`
+/// (the bounds of [`Settings::band`]): nothing while stock is at or between
+/// the triggers, and past one the least that reaches the nearer destination.
+pub fn shift(band: [u32; 4], household: u64, stock: u64) -> (u64, u64) {
+    if outside(household, stock, 0, band[3]) > 0 {
+        (outside(household, stock, 0, band[2]), 0)
+    } else if outside(household, stock, band[0], MILLION) > 0 {
+        (0, outside(household, stock, band[1], MILLION))
+    } else {
+        (0, 0)
+    }
+}
+
+/// What the band asks of the taxable account, in cents: stock to sell; or
+/// spare cash to spend on stock, and bonds to sell for more of it.
+#[derive(Clone, Copy)]
+pub struct Asked {
+    pub stock: u64,
+    pub cash: u64,
+    pub bonds: u64,
+}
+
+/// What a shift, `(sell, buy)`, asks of the taxable account once the sheltered
+/// accounts' exchanges have moved `moved` cents of it: below the band, spare
+/// cash first, and nothing when the stock fund cannot be bought. None when they
+/// moved more than the shift.
+pub fn asked(shift: (u64, u64), moved: u64, spare: u64, buys_stock: bool) -> Option<Asked> {
+    let (sell, buy) = shift;
+    if sell > 0 {
+        let Some(stock) = sell.checked_sub(moved) else {
+            return None;
+        };
+        return Some(Asked {
+            stock,
+            cash: 0,
+            bonds: 0,
+        });
+    }
+    let Some(rest) = buy.checked_sub(moved) else {
+        return None;
+    };
+    if !buys_stock {
+        return Some(Asked {
+            stock: 0,
+            cash: 0,
+            bonds: 0,
+        });
+    }
+    let cash = if spare < rest { spare } else { rest };
+    Some(Asked {
+        stock: 0,
+        cash,
+        bonds: rest - cash,
+    })
 }

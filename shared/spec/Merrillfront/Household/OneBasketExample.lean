@@ -110,7 +110,7 @@ theorem walk_answers (s : Slice Item) (h : s.val = items) :
   obtain ⟨r, run, answers, right⟩ := ok_of_spec (walk_spec s 2900#u128)
   obtain _ | t := r
   · exact absurd rfl (answers (h ▸ walkable))
-  obtain ⟨len, -, sole⟩ := right t rfl
+  obtain ⟨-, len, -, sole⟩ := right t rfl
   have is_first : ∀ l : List Item, l = items →
       FirstEnough (fun a : Fin l.length => l[a])
         (fun z => 2900 ≤ worth (fun a : Fin l.length => l[a]) z) (fun a => taken a.val) := by

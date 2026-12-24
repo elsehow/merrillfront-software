@@ -2,7 +2,10 @@
 //! itself in `books::choice`. One share is 10 units here, and money is in
 //! cents.
 
-use books::choice::{distance, rank, reached_before, walk, whole_shares, Item, Lot, Rank};
+use books::choice::{
+    asked, distance, rank, reached_before, sell_down, shift, units_sold, walk, whole_shares, Item,
+    Lot, Offer, Rank,
+};
 
 const UNIT: u64 = 10;
 
@@ -133,6 +136,121 @@ fn a_figure_that_does_not_fit_gives_nothing() {
     items[0].each = u128::MAX / 4;
     items[0].last = u128::MAX;
     assert_eq!(walk(&items, u128::MAX), None);
+    // An item with no piece is passed by, unless it would bring something.
     items[0].count = 0;
     assert_eq!(walk(&items, 1), None);
+    items[0].last = 0;
+    assert_eq!(walk(&items, 1), Some(vec![0, 1, 0, 0]));
+}
+
+/// An invented sleeve in the order of its walk, one share worth 100: two
+/// shares and a half of a security, three shares of another, a share and four
+/// tenths of the first, and half a share of a third.
+fn offers() -> Vec<Offer> {
+    let offer = |at: usize, security, left| Offer {
+        rank: Rank {
+            under: left < UNIT,
+            distance: 0,
+            short: false,
+            acquired: 0,
+            reference: at,
+        },
+        security,
+        price: 10,
+        left,
+        entire: true,
+    };
+    vec![
+        offer(0, 0, 25),
+        offer(1, 1, 30),
+        offer(2, 0, 14),
+        offer(3, 2, 5),
+    ]
+}
+
+#[test]
+fn the_last_whole_share_of_a_security_brings_all_its_parts() {
+    let offers = offers();
+    let sold = |need| sell_down(&offers, UNIT, need).unwrap();
+    assert_eq!(sold(0), [0, 0, 0, 0]);
+    assert_eq!(sold(101), [20, 0, 0, 0]);
+    assert_eq!(sold(500), [20, 30, 0, 0]);
+    // The share of the third lot brings its four tenths and the first's half.
+    assert_eq!(sold(501), [25, 30, 14, 0]);
+    assert_eq!(sold(690), [25, 30, 14, 0]);
+    // A security with no whole share goes as one piece, after all the others.
+    assert_eq!(sold(691), [25, 30, 14, 5]);
+    assert_eq!(sold(10_000), [25, 30, 14, 5]);
+}
+
+#[test]
+fn a_security_with_a_lot_that_may_not_go_entire_keeps_its_parts() {
+    let mut offers = offers();
+    offers[0].entire = false;
+    offers[3].entire = false;
+    assert_eq!(sell_down(&offers, UNIT, 10_000), Some(vec![20, 30, 10, 0]));
+    assert_eq!(
+        units_sold(&offers, UNIT, &[2, 0, 1, 0]),
+        Some(vec![20, 0, 10, 0])
+    );
+}
+
+#[test]
+fn a_sale_of_the_last_whole_share_alone_brings_the_parts_too() {
+    let mut offers = offers();
+    offers[0].left = 5;
+    assert_eq!(
+        units_sold(&offers, UNIT, &[0, 0, 1, 0]),
+        Some(vec![5, 0, 14, 0])
+    );
+    assert_eq!(
+        units_sold(&offers, UNIT, &[0, 1, 0, 0]),
+        Some(vec![0, 10, 0, 0])
+    );
+    assert_eq!(
+        units_sold(&offers, UNIT, &[0, 0, 0, 0]),
+        Some(vec![0, 0, 0, 0])
+    );
+    assert_eq!(units_sold(&offers, 0, &[0, 0, 0, 0]), None);
+    assert_eq!(units_sold(&offers, UNIT, &[0]), None);
+    assert_eq!(units_sold(&offers, UNIT, &[u64::MAX, 0, 0, 0]), None);
+}
+
+#[test]
+fn a_sleeve_out_of_order_or_too_dear_is_not_sold() {
+    let mut wrong = offers();
+    wrong.swap(0, 1);
+    assert_eq!(sell_down(&wrong, UNIT, 1), None);
+    let mut dear = offers();
+    dear[0].price = u128::MAX / 5;
+    assert_eq!(sell_down(&dear, UNIT, 1), None);
+    assert_eq!(sell_down(&offers(), 0, 1), None);
+    assert_eq!(sell_down(&[], UNIT, 1), Some(vec![]));
+}
+
+#[test]
+fn a_review_moves_stock_only_past_a_trigger_and_to_the_nearer_destination() {
+    let band = [500_000, 550_000, 650_000, 700_000];
+    let shift = |stock| shift(band, 10_000, stock);
+    assert_eq!(shift(7_000), (0, 0));
+    assert_eq!(shift(7_001), (501, 0));
+    assert_eq!(shift(7_100), (600, 0));
+    assert_eq!(shift(5_000), (0, 0));
+    assert_eq!(shift(4_999), (0, 501));
+    assert_eq!(shift(4_900), (0, 600));
+}
+
+#[test]
+fn the_taxable_account_does_what_the_exchanges_left_with_cash_before_bonds() {
+    let what = |shift, moved, spare, buys| {
+        asked(shift, moved, spare, buys).map(|a| (a.stock, a.cash, a.bonds))
+    };
+    assert_eq!(what((600, 0), 50, 200, true), Some((550, 0, 0)));
+    assert_eq!(what((600, 0), 50, 200, false), Some((550, 0, 0)));
+    assert_eq!(what((0, 600), 100, 200, true), Some((0, 200, 300)));
+    assert_eq!(what((0, 600), 100, 900, true), Some((0, 500, 0)));
+    assert_eq!(what((0, 600), 100, 200, false), Some((0, 0, 0)));
+    assert_eq!(what((0, 0), 0, 200, true), Some((0, 0, 0)));
+    assert_eq!(what((600, 0), 601, 0, true), None);
+    assert_eq!(what((0, 600), 601, 0, true), None);
 }
