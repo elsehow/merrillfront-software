@@ -209,15 +209,11 @@ US step-up (`died_after`):
 * `start`: a holding's step that gives the whole of a lot starts on the US inherited start of the day of
   the death (the shell's `DeathArgs`, `realization.rs`).
 
-The steps are the lots' `steps`, which the Lean run takes as given: the shell writes them before each
-death's pass (`owners.rs`, `pass_at_death`: the share the US counts at the first death, the whole at the
-last), and that write is not in the model, so the run's lots carry one `steps` throughout. This is a class
-(b) shell copy, like `ShellAssessor.ShellTold`'s; the shell's death conversion giving each death's steps,
-set on the lots before `pass`, would discharge it (about 200-400 lines). Hence the run's last death is
-told only `DeathGain`: of a lot Ada and Ben hold in equal shares, the US counts half at the first death and
-the whole at the last, so no one `steps` would satisfy `share` at both; and after the last death nothing
-reads the lots' passing (the run ends, and `TieAny.passes_last` keeps nothing of the lots), so neither
-`share`, `start`, `us_cents` nor who succeeds (`common`) is asked of it. -/
+The steps are the lots' `steps`, which the shell sets for each death (`owners.rs`, `pass_at_death`: the
+share the US counts at the first death, the whole at the last): the lots here are those set for this death
+(`Month.MState.stepped`), so each death of a run has its own. The run's last death is told only `DeathGain`:
+after it nothing reads the lots' passing (the run ends, and `TieAny.passes_last` keeps nothing of the lots),
+so neither `share`, `start`, `us_cents` nor who succeeds (`common`) is asked of it. -/
 structure DeathAt [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
     (law : Laws J P W Status Rates year) (g : Household J P (Fin N) Sec W Status Item Carry)

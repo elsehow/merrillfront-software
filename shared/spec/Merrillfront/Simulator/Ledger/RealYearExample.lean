@@ -82,7 +82,7 @@ def run (newYear : Bool) : Run Country Person ℕ 2 Item where
   born := ![bornOf newYear, ⟨1981#u128, 7#u128, 9#u128⟩]
   death _ := ⟨2070#u128, 6#u128, 1#u128⟩
   level Y := rate * (100 + 2 * (Y.year - 2028)) / 100
-  fx := fx
+  fx _ := fx
   canada _ := ca2026
 
 /-- Ada's sale of October 12, 2028. -/
@@ -352,7 +352,7 @@ theorem fit (newYear : Bool) : YearFit (run newYear) law filer year := by
 
 /-- **The shell's assessor's taxes fit the year's close.** -/
 theorem filed_fits (newYear : Bool) : CloseOk.Assesses shellAssessor ghost (args newYear) rateU none :=
-  real_assesses (run newYear) law (law_ok _ rfl fun _ => rfl) filer year (args newYear) ghost rateU none
+  real_assesses (run newYear) law (law_ok _ (fun _ => rfl) fun _ => rfl) filer year (args newYear) ghost rateU none
     (told newYear) rfl (stands newYear) (fit newYear) ⟨_, year_eq newYear, couple_within newYear⟩
     (by cases newYear <;> decide +kernel) (fun _ e => nomatch e)
 
@@ -365,7 +365,7 @@ theorem filed (newYear : Bool) : ∃ tax,
   obtain ⟨tax, ht, -⟩ := Journal.ok_of_spec (filed_fits newYear).1
   refine ⟨tax, ht, ?_⟩
   have h := (real_close (W := Wrapper) (Status := Status) (Rates := Rates) (Election := Unit) (run newYear) law
-    (fun | .us => 0 | .canada => 1) (by cases newYear <;> decide +kernel) (law_ok _ rfl fun _ => rfl) filer year (args newYear) state
+    (fun | .us => 0 | .canada => 1) (by cases newYear <;> decide +kernel) (law_ok _ (fun _ => rfl) fun _ => rfl) filer year (args newYear) state
     rateU (told newYear) rfl (stands newYear) (fit newYear) tax ht
     (fun j => (StepExamples.law year j)) ()).1
   have e0 := h 0

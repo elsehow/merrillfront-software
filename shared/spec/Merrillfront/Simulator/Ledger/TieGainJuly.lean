@@ -422,7 +422,7 @@ def gArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :
     law := StepExamples.law gMonth.taxYear, before := StepExamples.law gMonth.taxYear.before, o := gOut }
 
 /-- The arguments of the gain July's order: the taxable account, the order at the quote, no withdrawal. -/
-def gOA : OrderArgs := ⟨0#usize, 0#usize, gQuote, some gOrder, []⟩
+noncomputable def gOA : OrderArgs := ⟨0#usize, 0#usize, gQuote, some gOrder, [], gStart.lots.fx, gStart.lots.day⟩
 
 /-- The payment's arguments in the gain July: the pay's $400, the $400 of flexible spending asked, the
 taxable account. -/
@@ -431,7 +431,7 @@ def gPa : PayCashArgs :=
     alloc.vec.Vec.from [0#usize] (by simp; scalar_tac), alloc.vec.Vec.from [false] (by simp; scalar_tac)⟩
 
 /-- The shell in the gain July. -/
-def gConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv (some gOA) 7#u32 gPa false 1#u64
+noncomputable def gConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv (some gOA) 7#u32 gPa false 1#u64
 
 section Real
 
@@ -828,8 +828,8 @@ theorem law_paying_2026 (k : Fin 2) :
 theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
     (hterm : Lots.SaleLift.LongAgrees TI terms) :
     (gCase hlong hterm).For (realLots TI terms) reading pool zeroAssessor gConv person
-      zeroReadings StepExamples.plans identical zeroAssess zeroCarry gAction := by
-  have hfx : gStart.lots.fx.val = 1_000_000 := by
+      zeroReadings StepExamples.plans identical zeroAssess zeroCarry zeroAssess zeroCarry gAction := by
+  have hfx : gOA.fx.val = 1_000_000 := by
     obtain ⟨-, -, -, -, -, -, -, -, -, f, -⟩ := gain_receipt gDay
     show (gainLots gDay).fx.val = _
     rw [f]
@@ -907,7 +907,7 @@ theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
 theorem g_tied (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
     (hterm : Lots.SaleLift.LongAgrees TI terms) (n : ℕ) :
     Tied (realLots TI terms) reading pool zeroAssessor gConv person zeroReadings StepExamples.plans identical
-      zeroAssess zeroCarry n gMonth gStart (houseG 300_00 0) :=
+      (fun _ => zeroAssess) (fun _ => zeroCarry) n gMonth gStart (houseG 300_00 0) :=
   gain_tied _ (g_journal hlong hterm) gConv 300_00#u64 0#u64 1#u64 gDay gMonth (by decide) (by decide) n
 
 /-- **The gain July, fed to the tie from its statement alone**: `Tied` names its sales, the taxable
@@ -917,7 +917,7 @@ theorem g_ran (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
     (hterm : Lots.SaleLift.LongAgrees TI terms) (n : ℕ) :
     ∃ s', Ran (realLots TI terms) reading pool zeroAssessor gConv gStart gArgs s' ∧
       Tied (realLots TI terms) reading pool zeroAssessor gConv person zeroReadings StepExamples.plans
-        identical zeroAssess zeroCarry n (gMonth + 1) s'
+        identical (fun _ => zeroAssess) (fun _ => zeroCarry) n (gMonth + 1) s'
         (Merrillfront.step StepExamples.plans identical zeroAssess gMonth (StepExamples.law gMonth.taxYear)
           (StepExamples.law gMonth.taxYear.before) (houseG 300_00 0) gAction gOut).1 := by
   obtain ⟨-, H⟩ := g_tied hlong hterm (n + 1)
@@ -933,7 +933,7 @@ law's holding period: the run ties with no fact assumed of the terms. -/
 theorem g_ran_books (n : ℕ) :
     ∃ s', Ran (realLots Lots.SaleTerms.saleTerms id) reading pool zeroAssessor gConv gStart gArgs s' ∧
       Tied (realLots Lots.SaleTerms.saleTerms id) reading pool zeroAssessor gConv person zeroReadings
-        StepExamples.plans identical zeroAssess zeroCarry n (gMonth + 1) s'
+        StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) n (gMonth + 1) s'
         (Merrillfront.step StepExamples.plans identical zeroAssess gMonth (StepExamples.law gMonth.taxYear)
           (StepExamples.law gMonth.taxYear.before) (houseG 300_00 0) gAction gOut).1 :=
   g_ran Lots.SaleTerms.saleDay_long Lots.SaleTerms.saleDay_longAgrees n

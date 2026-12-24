@@ -55,6 +55,7 @@ theorem trade_kept (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI
     subst this
     obtain ⟨-, p, -, hg, hl, -⟩ := finish_spec hfin
     rw [hg, hl]
+    rfl
   rw [hs3]
   exact t2.trans (by rw [k1]; exact congrArg (M.kept · s.g.tallies) l2.symm)
 
@@ -209,7 +210,7 @@ theorem deathsPhase_rows {BI : books.ledger.Bequest L} :
   | s, s', a :: rest, h => by
     simp only [deathsPhase] at h
     obtain ⟨s1, h1, h⟩ := bind_returned h
-    exact (deathsPhase_rows h).trans (deathPhase_rows h1)
+    exact (deathsPhase_rows h).trans (deathPhase_rows (s := s.stepped a) h1)
 
 /-- **The month's deaths keep the sale rows, the carried losses and the Canadian tax owing.** -/
 theorem pass_at_death_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)

@@ -100,7 +100,7 @@ def law : ForecastLaw where
 
 /-- **The law is one the real pair takes** (`RealPair.LawOk`), of any run at the rate with Canada's table of
 2026 in every year. -/
-theorem law_ok {J P Sec Item : Type} {N : ℕ} (c : Run J P Sec N Item) (hfx : c.fx = fx)
+theorem law_ok {J P Sec Item : Type} {N : ℕ} (c : Run J P Sec N Item) (hfx : ∀ yr, c.fx yr = fx)
     (hca : ∀ yr, c.canada yr = ca2026) : LawOk c law where
   us_ok _ := us2026_ok
   us _ _ := us2026_read

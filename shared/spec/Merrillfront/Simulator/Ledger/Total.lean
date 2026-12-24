@@ -197,7 +197,7 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
       refine ⟨core.result.Result.Ok (), { s with shell := C.afterOrder s }, ?_, mjournal_unchanged ⟨rfl, rfl⟩⟩
       simp only [modelBook, ho]
     · rw [ho] at hpre
-      rcases orderPhase_returns hj C s a hpre with ⟨r, s1, h1, ap⟩ | ⟨hf, rest⟩
+      rcases orderPhase_returns hj C (s.dated a) a hpre with ⟨r, s1, h1, ap⟩ | ⟨hf, rest⟩
       · left
         cases r with
         | Ok u =>

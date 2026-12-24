@@ -179,6 +179,10 @@ def benStep : books.lots.Step := ⟨500_000_000_000#u64, UScalar.ofNat (Date.mk 
 /-- The steps of the three holdings: only the purchase holding's. -/
 def benSteps : Array (Option books.lots.Step) 3#usize := Array.make 3#usize [none, none, some benStep]
 
+/-- The steps the shell writes for Ada's death, the last: the whole of the lots of the purchase holding. -/
+def adaSteps : Array (Option books.lots.Step) 3#usize :=
+  Array.make 3#usize [none, none, some { benStep with share := 1_000_000_000_000#u64 }]
+
 /-- The lots' rate: one, at the ledger's scale. -/
 def parity : U64 := 1_000_000_000_000#u64
 
@@ -310,10 +314,10 @@ def gOutL : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
 def gDeathQuote : Array U64 2#usize := Array.make 2#usize [gQ, gQ]
 
 /-- Ben's death as the shell passes it: the ledger's second owner, Ada surviving him, no deemed sale. -/
-def benDeathG : DeathArgs := ⟨0#usize, some ⟨1#usize, false⟩, gDeathQuote⟩
+def benDeathG : DeathArgs := ⟨0#usize, some ⟨1#usize, false⟩, gDeathQuote, parity, benSteps⟩
 
 /-- Ada's death as the shell passes it: the ledger's first owner, no spouse surviving her, a deemed sale. -/
-def adaDeathG : DeathArgs := ⟨0#usize, some ⟨0#usize, true⟩, gDeathQuote⟩
+def adaDeathG : DeathArgs := ⟨0#usize, some ⟨0#usize, true⟩, gDeathQuote, parity, adaSteps⟩
 
 /-- The shell in the last month: May's, passing the two deaths. -/
 def gConvL : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit :=
@@ -1053,34 +1057,37 @@ asks**: May's settlement, no estimate, Ben's death as a spouse's (`ben_atG`), Ad
 (`ada_atG`), and the close (`ld_close`). -/
 theorem ld_for (I : books.postings.Lots Lots.Inheriting) :
     (gCaseL I).ForLastDied I reading pool zeroAssessor gConvL person zeroReadings StepExamples.plans identical
-      zeroAssess zeroCarry (fun _ => 0) () mayAction := by
+      zeroAssess zeroCarry zeroAssess zeroCarry (fun _ => 0) () mayAction := by
   have laws := Tie.death_law_facts (StepExamples.law may.taxYear) Country.us Country.canada rfl rfl rfl
   have countries : ∀ j : Country, j = reading.us ∨ j = reading.canada := fun j => by cases j <;> simp [reading]
   refine ⟨ld_in I, fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩,
     fun s3 r s4 ht hs => ?_⟩
   obtain ⟨l4, g4⟩ := ld_settled I ht hs
   refine ⟨[benDeathG], adaDeathG, [benDies], adaDies, rfl, rfl, ?_⟩
-  refine ⟨⟨1#usize, false⟩, 1, ben_atG s4 l4 g4, laws.1, laws.2.1, fun h o sv => laws.2.2 h o _ sv, countries,
+  have l4' : (s4.stepped benDeathG).lots = gainLotsB 0#u64 := by
+    show ({ s4.lots with fx := benDeathG.fx, steps := benDeathG.steps } : Inheriting) = _
+    rw [l4]; rfl
+  refine ⟨⟨1#usize, false⟩, 1, ben_atG (s4.stepped benDeathG) l4' g4, laws.1, laws.2.1, fun h o sv => laws.2.2 h o _ sv, countries,
     trivial, fun s1 h1 => ?_⟩
-  obtain ⟨g0, l1, h0, hs0, E, fx1, hc⟩ := ben_death s4 s1 l4 h1
+  obtain ⟨g0, l1, h0, hs0, E, -, hc⟩ := ben_death (s4.stepped benDeathG) s1 l4' h1
   have c1 : Year.cell s1.g.tallies.gains 0 2 = 0 := by
-    rw [hc 0 2 (by decide), g4]; rfl
-  exact ⟨⟨⟨0#usize, true⟩, 0, ada_atG s1 h0 hs0 E fx1 c1, laws.1, fun h o sv => laws.2.2 h o _ sv,
+    rw [hc 0 2 (by decide), show (s4.stepped benDeathG).g.tallies.gains = gStartL.g.tallies.gains from g4]; rfl
+  exact ⟨⟨⟨0#usize, true⟩, 0, ada_atG (s1.stepped adaDeathG) h0 hs0 E rfl c1, laws.1, fun h o sv => laws.2.2 h o _ sv,
     countries, trivial⟩, fun s5 _ => ld_close _⟩
 
 /-- **The run of the one month ties**, from the opening with the joint lot in May 2028, for the shell
 that passes the two deaths. -/
 theorem ld_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    Tied I reading pool zeroAssessor gConvL person zeroReadings StepExamples.plans identical zeroAssess zeroCarry 0
+    Tied I reading pool zeroAssessor gConvL person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) 0
       may gStartL (houseD 300_00 0) :=
-  opening_tied I reading pool zeroAssessor gConvL person zeroReadings StepExamples.plans identical zeroAssess
-    zeroCarry hj gStartL (houseD 300_00 0) (lotsB 0#u64) units [gainLot] title [] may (cashB _ _ _ _ _)
+  opening_tied I reading pool zeroAssessor gConvL person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
+    (fun _ => zeroCarry) hj gStartL (houseD 300_00 0) (lotsB 0#u64) units [gainLot] title [] may (cashB _ _ _ _ _)
     (lotsB_open _ _ _ _) zeroPos (taxB 300_00 0 may (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
       fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl
-    (house_withheld 300_00 0 _) zero_local zero_agrees 0
+    (house_withheld 300_00 0 _) (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) 0
 
 /-- **Both owners die in the run's last month holding a joint lot with a gain, and the ledger's ending
 is the specification's**: from the opening alone (`ld_tied`), the household's month, Ben dying and then

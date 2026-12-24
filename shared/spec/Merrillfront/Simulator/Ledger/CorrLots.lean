@@ -39,4 +39,20 @@ def CorrAll (M : Spec J P Sec W N L) (person : Fin 2 → P) (year : TaxYear)
     (ow : books.ledger.Owing) : Prop :=
   Corr M person year R s h dues ow ∧ LotsCorr M s h
 
+omit [DecidableEq J] in
+/-- Setting the lots for an order (`MState.dated`) keeps the correspondence. -/
+theorem CorrAll.dated {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : TaxYear}
+    {R : Readings J P (Fin N) Item} {s : MState M S} {h : Household J P (Fin N) Sec W Status Item Carry}
+    {dues : List (TaxDue J)} {ow : books.ledger.Owing} (corr : CorrAll M person year R s h dues ow)
+    (a : OrderArgs) : CorrAll M person year R (s.dated a) h dues ow :=
+  ⟨corr.1, M.dated_rep _ _ _ _ corr.2⟩
+
+omit [DecidableEq J] in
+/-- Setting the lots for a death (`MState.stepped`) keeps the correspondence. -/
+theorem CorrAll.stepped {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : TaxYear}
+    {R : Readings J P (Fin N) Item} {s : MState M S} {h : Household J P (Fin N) Sec W Status Item Carry}
+    {dues : List (TaxDue J)} {ow : books.ledger.Owing} (corr : CorrAll M person year R s h dues ow)
+    (a : DeathArgs) : CorrAll M person year R (s.stepped a) h dues ow :=
+  ⟨corr.1, M.stepped_rep _ _ _ _ corr.2⟩
+
 end Merrillfront.Simulator.Ledger.Tie

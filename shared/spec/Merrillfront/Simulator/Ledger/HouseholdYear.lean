@@ -459,7 +459,7 @@ def owingOf (c : CarryN) (i : Fin 2) : ℕ := if i.val = 0 then c.2.1 else c.2.2
 /-- **What the run gives the forecast's law besides the household** (class (a)): the ledger's two
 owners as the household's persons, for the figures (`person`) and for the lots (`Rl`), the readings of
 the records, each owner's birth date and the date of their death, if they die, each year's price level,
-the rate, and Canada's table of each year. -/
+the exchange rate each year is read at, and Canada's table of each year. -/
 structure Run (J P Sec : Type) (N : ℕ) (Item : Type) where
   person : Fin 2 → P
   R : Tie.Readings J P (Fin N) Item
@@ -467,7 +467,7 @@ structure Run (J P Sec : Type) (N : ℕ) (Item : Type) where
   born : Fin 2 → books.taxes.Date
   death : Fin 2 → books.taxes.Date
   level : TaxYear → ℕ
-  fx : ℕ
+  fx : TaxYear → ℕ
   canada : TaxYear → books.taxes.canada.Rates
 
 section Household
@@ -497,14 +497,14 @@ abbrev rowsH (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status It
 year, short-term then long-term, each at its real gains. -/
 def salesH (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear) (i : ℕ) :
     Option (List StockSales.Disposition) :=
-  (Year.realTerm false (c.level Y) c.fx (rowsH c h Y 0 i)).bind fun a =>
-    (Year.realTerm true (c.level Y) c.fx (rowsH c h Y 1 i)).map fun b => (a ++ b).map dispOf
+  (Year.realTerm false (c.level Y) (c.fx Y) (rowsH c h Y 0 i)).bind fun a =>
+    (Year.realTerm true (c.level Y) (c.fx Y) (rowsH c h Y 1 i)).map fun b => (a ++ b).map dispOf
 
 /-- **Owner `i`'s year, as the forecast's law reads the household's records of the year `Y`.** -/
 def ownerH (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear) (i : Fin 2) :
     Option AccountOwner :=
   (salesH c h Y i.val).bind fun s =>
-    ownerN (c.level Y) c.fx (c.born i) (diedOf c h Y i)
+    ownerN (c.level Y) (c.fx Y) (c.born i) (diedOf c h Y i)
       (Tie.paidFigure (c.R.pay 0) Y (c.person i) h.paid) (Tie.paidFigure (c.R.pay 1) Y (c.person i) h.paid)
       (Tie.receivedFigure (c.R.payout 0) Y (c.person i) h.paid)
       (Tie.receivedFigure (c.R.payout 1) Y (c.person i) h.paid)
@@ -520,13 +520,13 @@ def ownerH (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item
       (Tie.withheldFigure (c.R.withheld 1) Y (c.person i) h.withheld) (owingOf h.carried i) s
 
 /-- **The household's year `Y`, as the forecast's law reads it**: both owners' years, no estate, the
-run's rate over the ledger's `RATE`, and Canada's table of the year. None if an amount does not deflate
+run's rate of the year over the ledger's `RATE`, and Canada's table of the year. None if an amount does not deflate
 within the ledger's cents or a sale's gains do not fit. -/
 def householdYear (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear) :
     Option AccountYear := do
   let o0 ← ownerH c h Y 0
   let o1 ← ownerH c h Y 1
-  some ⟨Y.year, [o0, o1], none, c.fx, books.postings.RATE.val, canadaRates (Bridge.rates (c.canada Y))⟩
+  some ⟨Y.year, [o0, o1], none, c.fx Y, books.postings.RATE.val, canadaRates (Bridge.rates (c.canada Y))⟩
 
 /-! ## 3. The shell's year is the household's -/
 
@@ -583,7 +583,7 @@ engine's rows of the year's sale rows (`Year.realSalesV`) are each owner's, and 
 sales of the year at their real gains are them, in another order. -/
 theorem sales_alike (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear)
     (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize) (hr : TieRows.RowsCorr c.Rl Y rows h.register.sold)
-    {S : List (List (ℤ × ℤ × ℤ × Option ℕ × Bool × ℕ))} (hS : Year.realSalesV rows (c.level Y) c.fx = some S) (k : Fin 2) :
+    {S : List (List (ℤ × ℤ × ℤ × Option ℕ × Bool × ℕ))} (hS : Year.realSalesV rows (c.level Y) (c.fx Y) = some S) (k : Fin 2) :
     ∃ s, salesH c h Y k.val = some s ∧ ((S[k.val]!).map dispOf).Perm s := by
   unfold Year.realSalesV at hS
   split at hS
@@ -592,8 +592,8 @@ theorem sales_alike (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W St
     have pk : ∀ t, t < 2 → (Year.rowsOf rows k.val t).Perm (rowsH c h Y t k.val) := fun t ht =>
       hr.2 k.val t k.isLt ht
     have key : ∀ (x y : List (ℤ × ℤ × ℤ × Option ℕ × Bool × ℕ)),
-        Year.realTerm false (c.level Y) c.fx (Year.rowsOf rows k.val 0) = some x →
-        Year.realTerm true (c.level Y) c.fx (Year.rowsOf rows k.val 1) = some y →
+        Year.realTerm false (c.level Y) (c.fx Y) (Year.rowsOf rows k.val 0) = some x →
+        Year.realTerm true (c.level Y) (c.fx Y) (Year.rowsOf rows k.val 1) = some y →
         ∃ s, salesH c h Y k.val = some s ∧ ((x ++ y).map dispOf).Perm s := by
       intro x y hx hy
       obtain ⟨x', hx', px⟩ := realTerm_perm false _ _ (pk 0 (by decide)) hx
@@ -623,7 +623,7 @@ theorem shell_year (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Sta
     (a : ShellArgs) (st : books.ledger.State) (level fx : U64) {us : taxes.us.Figures}
     {canada : books.taxes.canada.Rates} {est : Option (Array U64 2#usize)}
     (told : ShellTold a st fx Y (bornArr c) (diedArr c h Y) us canada est) (hca : canada = c.canada Y)
-    (hfx : fx.val = c.fx) (hl : st.tallies.level = level) (hlv : level.val = c.level Y)
+    (hfx : fx.val = c.fx Y) (hl : st.tallies.level = level) (hlv : level.val = c.level Y)
     (fig : Tie.FigureCorr c.person Y c.R st.pay st.annual h) (po : Tie.PayoutCorr c.person Y c.R st.tallies h)
     (hr : TieRows.RowsCorr c.Rl Y st.tallies.rows h.register.sold)
     (tal : TieGains.Tallied c.Rl Y st.tallies.gains st.tallies.rows h.register)
@@ -689,7 +689,7 @@ theorem shell_year (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Sta
       cases hY
       obtain ⟨o0', e0, s0, p0⟩ := owner 0 o0 h0
       obtain ⟨o1', e1, s1, p1⟩ := owner 1 o1 h1
-      refine ⟨⟨Y.year, [o0', o1'], none, c.fx, books.postings.RATE.val, canadaRates (Bridge.rates (c.canada Y))⟩,
+      refine ⟨⟨Y.year, [o0', o1'], none, c.fx Y, books.postings.RATE.val, canadaRates (Bridge.rates (c.canada Y))⟩,
         ?_, ?_⟩
       · unfold householdYear
         rw [e0, e1]

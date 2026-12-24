@@ -150,14 +150,14 @@ forecast's law with the shell's tables the run's. -/
 theorem shell_fits (c : Run J P Sec N Item) (L : ForecastLaw) (lok : LawOk c L) (a : ShellArgs) (estate : Bool)
     (st : books.ledger.State) (gains : Array (Array I64 3#usize) 2#usize) (level fx : U64) {Y : AccountYear}
     (hY : realYear (shellReturn a estate st gains level fx) a.canada = some Y)
-    (hus : a.us = L.us ⟨a.year.val⟩) (hca : a.canada = c.canada ⟨a.year.val⟩) (hfx : fx.val = c.fx)
+    (hus : a.us = L.us ⟨a.year.val⟩) (hca : a.canada = c.canada ⟨a.year.val⟩) (hfx : fx.val = c.fx ⟨a.year.val⟩)
     (fit : EngineFits L (shellReturn a estate st gains level fx) a.canada Y) (w : Within (figuresOf L Y) (keptBy L Y)) (hl : level.val ≤ 2048 * rate) :
     shellAssessor.assess a estate st gains level fx ⦃ t => CloseOk.Fits t level.val ⦄ := by
   obtain ⟨two, hyr⟩ := realYear_two hY
   have hyr' : Y.year = a.year.val := hyr
   have hus' : a.us = L.us ⟨Y.year⟩ := by rw [hus, hyr']
   have hcan : Y.canada.at Y.fx Y.per =
-      (canadaRates (Bridge.rates (c.canada ⟨Y.year⟩))).at c.fx books.postings.RATE.val := by
+      (canadaRates (Bridge.rates (c.canada ⟨Y.year⟩))).at (c.fx ⟨Y.year⟩) books.postings.RATE.val := by
     have e := hY
     rw [hyr', ← hca, ← hfx]
     simp only [realYear] at e
@@ -209,7 +209,7 @@ state that stands for the household (`RealPair.Stands`). -/
 theorem year_deflates (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear)
     (a : ShellArgs) (st : books.ledger.State) (fx : U64) {us : taxes.us.Figures}
     {canada : books.taxes.canada.Rates} {est : Option (Array U64 2#usize)}
-    (told : ShellTold a st fx Y (bornArr c) (diedArr c h Y) us canada est) (hfx : fx.val = c.fx)
+    (told : ShellTold a st fx Y (bornArr c) (diedArr c h Y) us canada est) (hfx : fx.val = c.fx Y)
     (sd : Stands c h Y st) {Yh : AccountYear} (hY : householdYear c h Y = some Yh) :
     ∃ Yl, realYear (shellReturn a false st st.tallies.gains st.tallies.level fx) a.canada = some Yl := by
   have owner : ∀ k : Fin 2, (ownerH c h Y k).isSome →
@@ -279,7 +279,7 @@ theorem real_assesses (c : Run J P Sec N Item) (L : ForecastLaw) (lok : LawOk c 
     (g : Journal.Ghost J P Sec W N) (fx : U64) (marks : Option (Array I64 2#usize))
     {est : Option (Array U64 2#usize)}
     (told : ShellTold a (CloseOk.stateOf g) fx Y (bornArr c) (diedArr c h Y) (L.us Y) (c.canada Y) est)
-    (hfx : fx.val = c.fx) (sd : Stands c h Y (CloseOk.stateOf g)) (fit : YearFit c L h Y)
+    (hfx : fx.val = c.fx Y) (sd : Stands c h Y (CloseOk.stateOf g)) (fit : YearFit c L h Y)
     (within : ∃ Yh, householdYear c h Y = some Yh ∧ Within (figuresOf L Yh) (keptBy L Yh))
     (level : c.level Y ≤ 2048 * rate)
     (estate : ∀ mk, marks = some mk → EstateFits L a (CloseOk.stateOf g) fx mk) :
@@ -302,12 +302,12 @@ theorem real_assesses (c : Run J P Sec N Item) (L : ForecastLaw) (lok : LawOk c 
       rw [show Yl.year = a.year.val from (realYear_two hYl).2]; exact hyr
     have ef := (fit.2 Yh hYh).2.2.2 Yl al
     have figs := alike_figures L al
-    exact shell_fits c L lok a false _ _ _ fx hYl hus hca hfx ⟨by rw [hyl]; exact ef.1, fun y hy =>
+    exact shell_fits c L lok a false _ _ _ fx hYl hus hca (by rw [hyr]; exact hfx) ⟨by rw [hyl]; exact ef.1, fun y hy =>
         ef.2 _ y told.born told.died (by rw [← told.canada]; exact hy) (year_reads hYl hy)⟩
       (by rw [← figs.1, ← figs.2]; exact w) hl
   · intro mk hmk gains dg
     obtain ⟨Ye, hYe, ef, we⟩ := estate mk hmk gains dg
-    exact WP.spec_mono (shell_fits c L lok a true _ gains _ fx hYe hus hca hfx ef we hl) fun _ f => f.1
+    exact WP.spec_mono (shell_fits c L lok a true _ gains _ fx hYe hus hca (by rw [hyr]; exact hfx) ef we hl) fun _ f => f.1
 
 end Close
 

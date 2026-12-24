@@ -232,10 +232,10 @@ def lastOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
 def deathQuote : Array U64 2#usize := Array.make 2#usize [0#u64, 0#u64]
 
 /-- Ben's death as the shell passes it: the ledger's second owner, Ada surviving him, no deemed sale. -/
-def benDeath : DeathArgs := ⟨0#usize, some ⟨1#usize, false⟩, deathQuote⟩
+def benDeath : DeathArgs := ⟨0#usize, some ⟨1#usize, false⟩, deathQuote, 1_000_000#u64, Array.repeat 3#usize none⟩
 
 /-- Ada's death as the shell passes it: the ledger's first owner, no spouse surviving her, a deemed sale. -/
-def adaDeath : DeathArgs := ⟨0#usize, some ⟨0#usize, true⟩, deathQuote⟩
+def adaDeath : DeathArgs := ⟨0#usize, some ⟨0#usize, true⟩, deathQuote, 1_000_000#u64, Array.repeat 3#usize none⟩
 
 /-- The shell in the last month: May's, passing the two deaths. -/
 def lastConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit :=
@@ -570,35 +570,39 @@ settlement, no estimate, Ben's death as a spouse's (`ben_at`), Ada's as the last
 (`last_close`). -/
 theorem last_for (I : books.postings.Lots Lots.Inheriting) :
     (lastCase I).ForLastDied I reading pool zeroAssessor lastConv person zeroReadings StepExamples.plans identical
-      zeroAssess zeroCarry (fun _ => 0) () mayAction := by
+      zeroAssess zeroCarry zeroAssess zeroCarry (fun _ => 0) () mayAction := by
   have laws := Tie.death_law_facts (StepExamples.law may.taxYear) Country.us Country.canada rfl rfl rfl
   have countries : ∀ j : Country, j = reading.us ∨ j = reading.canada := fun j => by cases j <;> simp [reading]
   refine ⟨last_in I, fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩,
     fun s3 r s4 ht hs => ?_⟩
   obtain ⟨l4, g4⟩ := last_settled I ht hs
   have E4 : ∀ k, EmptySleeve (s4.lots.sleeves k) := by rw [l4]; exact empty_open 0#u64
+  have l4' : (s4.stepped benDeath).lots = lotsAt 0#u64 := by
+    show ({ s4.lots with fx := benDeath.fx, steps := benDeath.steps } : Lots.Inheriting) = _
+    rw [l4]; rfl
   refine ⟨[benDeath], adaDeath, [benDies], adaDies, rfl, rfl, ?_⟩
-  refine ⟨⟨1#usize, false⟩, 1, ben_at s4 l4 g4, laws.1, laws.2.1, fun h o sv => laws.2.2 h o _ sv, countries,
+  refine ⟨⟨1#usize, false⟩, 1, ben_at (s4.stepped benDeath) l4' g4, laws.1, laws.2.1, fun h o sv => laws.2.2 h o _ sv, countries,
     trivial, fun s1 h1 => ?_⟩
-  obtain ⟨E1, fx1, -, c1⟩ := death_empty s4 s1 E4 benDeath _ rfl (by decide) (q0 := 0#u64) (q1 := 0#u64) rfl h1
-  refine ⟨⟨⟨0#usize, true⟩, 0, ada_at s1 E1 (by rw [fx1, l4]) ?_, laws.1, fun h o sv => laws.2.2 h o _ sv,
+  obtain ⟨E1, -, -, c1⟩ := death_empty (s4.stepped benDeath) s1 E4 benDeath _ rfl (by decide) (q0 := 0#u64) (q1 := 0#u64) rfl h1
+  refine ⟨⟨⟨0#usize, true⟩, 0, ada_at (s1.stepped adaDeath) E1 rfl ?_, laws.1, fun h o sv => laws.2.2 h o _ sv,
     countries, trivial⟩, fun s5 _ => last_close _⟩
-  rw [c1 0 2, g4]
+  show Year.cell s1.g.tallies.gains 0 2 = 0
+  rw [c1 0 2, show (s4.stepped benDeath).g.tallies.gains = mayState.g.tallies.gains from g4]
   exact cells_zero 0
 
 /-- **The run of the one month ties**, from the opening of `TieExamples` in May 2028, for the shell that
 passes the two deaths. -/
 theorem last_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    Tied I reading pool zeroAssessor lastConv person zeroReadings StepExamples.plans identical zeroAssess zeroCarry 0
+    Tied I reading pool zeroAssessor lastConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) 0
       may mayState (house 300_00 0) :=
-  opening_tied I reading pool zeroAssessor lastConv person zeroReadings StepExamples.plans identical zeroAssess
-    zeroCarry hj mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] may (opening_cash _ _ _ _ _)
+  opening_tied I reading pool zeroAssessor lastConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
+    (fun _ => zeroCarry) hj mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] may (opening_cash _ _ _ _ _)
     (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 may (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
       fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl
-    (house_withheld _ _ _) zero_local zero_agrees 0
+    (house_withheld _ _ _) (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) 0
 
 /-- **Both owners die in the run's last month, and the ledger's ending is the specification's**: from
 the opening alone (`last_tied`), the household's month, Ben dying and then Ada, told as `Case.ForLastDied`

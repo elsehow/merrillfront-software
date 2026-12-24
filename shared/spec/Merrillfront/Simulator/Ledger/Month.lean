@@ -120,6 +120,17 @@ structure Spec (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) (L
   SoldRows : L → L → (P → List (Books.Sold J (Fin N))) → Prop
   sold_refl : ∀ lots, SoldRows lots lots fun _ => []
   sold_trans : ∀ a b c p q, SoldRows a b p → SoldRows b c q → SoldRows a c fun m => p m ++ q m
+  /-- The lots the shell hands the ledger for a trade: at the exchange rate and on the day it is told
+  (the `fx` and `date` of its `Taxable`). -/
+  dated : L → U64 → U64 → L
+  /-- The lots the shell hands the ledger for a death: at the exchange rate and with the US step-up of
+  each holding it is told (the `fx` and `steps` of its `Inherited`). -/
+  stepped : L → U64 → Array (Option books.lots.Step) 3#usize → L
+  /-- Neither changes what the invariant or the books read of the lots. -/
+  dated_inv : ∀ lots fx day, LInv lots → LInv (dated lots fx day)
+  dated_rep : ∀ lots fx day b, Rep lots b → Rep (dated lots fx day) b
+  stepped_inv : ∀ lots fx steps, LInv lots → LInv (stepped lots fx steps)
+  stepped_rep : ∀ lots fx steps b, Rep lots b → Rep (stepped lots fx steps) b
 
 /-- The ledger's ghost state (cash, tallies, who, pay, annual, the lots book and the entries), the
 real lots `lots` the review, the payment and the death thread through, the agreements of the
@@ -266,10 +277,14 @@ structure GrowArgs where
   rates : books.postings.Rates
   weights : books.year.Weights
 
+/-- A death's arguments, with what the shell sets on the lots for it: the exchange rate of the month
+and, for each holding, what the US steps up at this death. -/
 structure DeathArgs where
   month : Usize
   death : Option books.ledger.Death
   quote : Array U64 2#usize
+  fx : U64
+  steps : Array (Option books.lots.Step) 3#usize
 
 structure CloseArgs where
   level : U64
@@ -277,14 +292,26 @@ structure CloseArgs where
   marks : Option (Array I64 2#usize)
 
 /-- The month's order as the ledger carries it out: the taxable account, the month and the quote it
-is executed at, the order itself, `none` when it trades nothing (then it is not executed), and the
-rule's withdrawals, made after it in turn. -/
+is executed at, the order itself, `none` when it trades nothing (then it is not executed), the
+rule's withdrawals, made after it in turn, and what the shell sets on the lots for it: the month's
+exchange rate and day. -/
 structure OrderArgs where
   taxable : Usize
   month : Usize
   quote : Array U64 2#usize
   order : Option books.ledger.Order
   draws : List DrawArgs
+  fx : U64
+  day : U64
+
+/-- The state an order is carried out from: the lots at the order's rate, on its day. -/
+def MState.dated (s : MState M S) (a : OrderArgs) : MState M S :=
+  { s with lots := M.dated s.lots a.fx a.day, inv := M.dated_inv _ _ _ s.inv, rep := M.dated_rep _ _ _ _ s.rep }
+
+/-- The state a death passes from: the lots at the death's rate, with its steps. -/
+def MState.stepped (s : MState M S) (a : DeathArgs) : MState M S :=
+  { s with lots := M.stepped s.lots a.fx a.steps, inv := M.stepped_inv _ _ _ s.inv
+           rep := M.stepped_rep _ _ _ _ s.rep }
 
 /-- The arguments of the payment from cash. -/
 structure PayCashArgs where
@@ -329,11 +356,12 @@ noncomputable def deathPhase (BI : books.ledger.Bequest L) (s : MState M S) (a :
   let (who', gains', lots') := out
   finish s { s.g with who := who', tallies := { s.g.tallies with gains := gains' } } lots'
 
-/-- The month's deaths in turn: `ledger.pass` for each, on the state the one before left. -/
+/-- The month's deaths in turn: `ledger.pass` for each, on the state the one before left, the lots set
+to its rate and steps (`MState.stepped`). -/
 noncomputable def deathsPhase (BI : books.ledger.Bequest L) : MState M S → List DeathArgs → Result (MState M S)
   | s, [] => Result.ok s
   | s, a :: rest => do
-    let s1 ← deathPhase BI s a
+    let s1 ← deathPhase BI (s.stepped a) a
     deathsPhase BI s1 rest
 
 /-! ## 4. The conversions -/
@@ -464,7 +492,7 @@ noncomputable def modelBook (I : books.postings.Lots L) (BI : books.ledger.Beque
     match C.order s m lv tg sp with
     | none => Result.ok (core.result.Result.Ok (), { s with shell := C.afterOrder s })
     | some a => do
-      let out ← orderPhase I C s a
+      let out ← orderPhase I C (s.dated a) a
       match out.1 with
       | core.result.Result.Ok () => Result.ok (core.result.Result.Ok (), { out.2 with shell := C.afterOrder out.2 })
       | core.result.Result.Err e => Result.ok (core.result.Result.Err e, out.2)
@@ -547,7 +575,7 @@ theorem deathsPhase_appends {BI : books.ledger.Bequest L} :
   | s, s', a :: rest, h => by
     simp only [deathsPhase] at h
     obtain ⟨s1, h1, h⟩ := bind_returned h
-    exact mjournal.appends_trans (deathPhase_appends h1) (deathsPhase_appends h)
+    exact mjournal.appends_trans (deathPhase_appends (s := s.stepped a) h1) (deathsPhase_appends h)
 
 /-- Every return of the order's execution appends to the journal. -/
 theorem executePhase_appends {I : books.postings.Lots L} {s s' : MState M S} {taxable month : Usize}
@@ -666,7 +694,7 @@ theorem model_operations (I : books.postings.Lots L) (BI : books.ledger.Bequest 
       exact shell_appends b _
     · rw [ho] at h
       obtain ⟨⟨r, s'⟩, hrun, rest⟩ := bind_returned h
-      have ap := orderPhase_appends I C hrun
+      have ap := orderPhase_appends I C (s := b.dated a) hrun
       cases r with
       | Ok u =>
         have := (Prod.mk.inj (Result.ok_injective rest)).2
@@ -898,10 +926,11 @@ theorem deathPhase_none_lots {BI : books.ledger.Bequest L} {s s' : MState M S} {
   exact hl
 
 /-- What the month's deaths need of their arguments: each death's, at the state the one before it
-leaves (`DeathPre`). -/
+leaves, its lots set for it (`DeathPre`). -/
 def DeathsPre (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) : MState M S → List DeathArgs → Prop
   | _, [] => True
-  | s, a :: rest => DeathPre BI M s a ∧ ∀ s1, deathPhase BI s a = Result.ok s1 → DeathsPre BI M s1 rest
+  | s, a :: rest => DeathPre BI M (s.stepped a) a ∧
+      ∀ s1, deathPhase BI (s.stepped a) a = Result.ok s1 → DeathsPre BI M s1 rest
 
 /-- **The month's deaths return**, each death on the state the one before it leaves, when each is in
 range, and append to the journal. -/
@@ -911,14 +940,15 @@ theorem deathsPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledg
       ∃ s', deathsPhase BI s ds = Result.ok s' ∧ mjournal.appends s s'
   | s, [], _ => ⟨s, rfl, mjournal_unchanged ⟨rfl, rfl⟩⟩
   | s, a :: rest, ⟨hpre, hrest⟩ => by
-    obtain ⟨s1, hs1⟩ := deathPhase_returns BI hb s a hpre
+    obtain ⟨s1, hs1⟩ := deathPhase_returns BI hb (s.stepped a) a hpre
     obtain ⟨s', hs', ap⟩ := deathsPhase_returns BI hb s1 rest (hrest s1 hs1)
-    exact ⟨s', by simp only [deathsPhase, hs1, bind_ok, hs'], mjournal.appends_trans (deathPhase_appends hs1) ap⟩
+    exact ⟨s', by simp only [deathsPhase, hs1, bind_ok, hs'], mjournal.appends_trans
+      (deathPhase_appends (s := s.stepped a) hs1) ap⟩
 
 /-- The month's deaths with one more after them. -/
 theorem deathsPhase_snoc {BI : books.ledger.Bequest L} {da : DeathArgs} {s5 : MState M S} :
     ∀ {s s1 : MState M S} {ds : List DeathArgs}, deathsPhase BI s ds = Result.ok s1 →
-      deathPhase BI s1 da = Result.ok s5 → deathsPhase BI s (ds ++ [da]) = Result.ok s5
+      deathPhase BI (s1.stepped da) da = Result.ok s5 → deathsPhase BI s (ds ++ [da]) = Result.ok s5
   | s, s1, [], h1, h2 => by
     cases Result.ok_injective h1
     simp only [List.nil_append, deathsPhase, h2, bind_ok]

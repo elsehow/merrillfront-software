@@ -280,6 +280,12 @@ def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq
   kept_other lots _ := ⟨lots.gains, lots.rows, rfl⟩
   rowsExchange lots := rowsEx R lots.fx.val
   SoldRows lots lots' parts := SalesGrow R lots lots' parts
+  dated lots fx day := { lots with fx := fx, day := day }
+  stepped lots fx steps := { lots with fx := fx, steps := steps }
+  dated_inv _ _ _ h := h
+  dated_rep _ _ _ _ h := h
+  stepped_inv _ _ _ h := h
+  stepped_rep _ _ _ _ h := h
   sold_refl lots := ⟨⟨rfl, fun _ _ k t _ _ => by
     simp only [soldRows, List.filterMap_nil, List.append_nil]
     exact List.Perm.refl _⟩, fun _ => CellsGrow.refl R lots.gains⟩
