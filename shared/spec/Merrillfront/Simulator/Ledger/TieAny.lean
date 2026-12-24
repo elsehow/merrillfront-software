@@ -127,8 +127,8 @@ input or a reading of it, not a fact the ledger proves:
   account here (`IncomeIn.refund_into`);
 * the basket's fee is paid from the account the action names (`Action.feeFrom`), the taxable account
   here (`TieExecute.OrderIn.fee_from`), refused when its cash does not cover it, as the ledger refuses;
-* every account other than the taxable one is sheltered by every country's law
-  (`TieTradeMonth.GateIn.sheltered`, which a trading month takes): a household with an account that only
+* every account other than the taxable one is sheltered by every country's law (a trading month takes that its
+  basket leaves nothing to match, in any account: `TieTradeMonth.Unmatched`): a household with an account that only
   one country shelters is not reached, and the simulator cannot be told one. The ledger's accounts are of
   three treatments only (taxable, a pretax plan, and an account every country shelters), it keeps no
   basis outside the taxable account, and so it records neither gains nor losses there; an account one
@@ -160,10 +160,10 @@ For the real lots each of these is a fit of the order's own amounts (`Lots.SaleL
 the picks rise through the sleeve's tickets, each selling some units and no more than its lot holds
 (`Lots.ListedPlan`), what they are paid fits, and each purchase's cost converts and its index refuses it
 not (`Lots.SaleLift.RealBuy`). Besides that, the order's withdrawals
-go through (`Case.trading`). Of the basket's gate it takes what the rule's proved loss and
-purchase checks (`basket::check_losses`, `basket::check_buys`) accepted, and what they were told of the
-basket and the register (`TieTradeMonth.GateIn`, `GateTold`); that the basket leaves nothing to match is
-proved from them (`TieTradeMonth.gate_of_checks`).
+go through (`Case.trading`). It takes too that the basket leaves nothing to match
+(`TieTradeMonth.Unmatched`). `RuledMonth.month_ruled` proves that the simulator's month records no loss that is
+barred beside what it bought or had acquired nearby; that the ledger's lots and loss days are the register's is
+assumed, and the step from the one to the other is not proved.
 
 **What is still owed.**
 * a month with a life event other than a death.

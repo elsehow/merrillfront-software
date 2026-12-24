@@ -1150,12 +1150,15 @@ Two more are the simulator's, not the tie's:
   they are resident in Canada (the ledger has no contributions), and every
   payout from it is a qualified distribution (§408A(d)(2)). The tax and
   additional tax on an early distribution of earnings, and the ordering of
-  contributions before earnings, are not modelled. A trading month's gate, that its basket leaves nothing
-  to match, is proved from what the rule's proved loss and purchase checks
-  accepted and were told (`TieTradeMonth.gate_of_checks`). The rule no longer
-  runs that loss check. `one_answer` proves that no sale of its basket could be
-  at a barred loss, but the two are not joined: until the month checks what the
-  books recorded, that the loss check accepts is an assumption here.
+  contributions before earnings, are not modelled.
+
+* **The wash-sale register is matched by assumption.** That a trading month's
+  basket leaves nothing to match in the specification's register is assumed
+  (`TieTradeMonth.Unmatched`). The simulator's month is proved to record no
+  loss that is barred beside what it bought or had acquired nearby
+  (`RuledMonth.month_ruled`), read from the ledger's own lots and loss days.
+  That those are the register's acquisitions and losses is assumed, and the
+  step from the one to the other is not proved.
 
 Still owed:
 

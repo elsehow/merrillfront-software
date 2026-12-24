@@ -17,7 +17,7 @@ The household: Ada and Ben (`Core/Cast.lean`), US citizens resident in Canada, w
 ordinary taxable account they hold in common in equal shares, kept by the US by lot and by Canada by
 pool under the encoded law (`StepExamples.law`), and Ada's RRSP, which opens with one block of the stock
 sleeve's security (`rrspLot`), sheltered by both countries and pooled by neither, as the tie takes
-every account but the taxable one to be (`TieTradeMonth.GateIn.sheltered`); no month here draws from
+every account but the taxable one to be (`RuledGate.unmatched`); no month here draws from
 it. The ledger's side is the real lots, each sleeve opened by `lots::open` (section 1), and months
 whose terms and orders are constants (section 3).
 
@@ -32,8 +32,7 @@ whose terms and orders are constants (section 3).
   and spending as in May; the run from it ties (`july_tied`), and July is fed to that tie from its
   statement alone, its sales named there as the RRSP's one sale (`july_shelter`) and no taxable one
   (`july_taxable`) (`july_ran`). Its basket leaves nothing to match: the RRSP, which both countries
-  shelter, leaves no loss, and the rule's two proved checks accept its one purchase (`july_gate`, as
-  `TieTradeMonth.GateIn` asks).
+  shelter, leaves no loss (`july_gate`).
 * Section 6: **a December that closes the year** (`dec_for`), the opening month, quiet as May but for its
   close (`TieMonth.CloseIn`: the ledger closes in December and the ledger's taxes fit the close,
   `zero_assesses`); the run from it, January on, ties (`dec_tied`), and December is fed to that tie from
@@ -263,7 +262,7 @@ def rothAccount : Wrapper := .rothIra true false true
 /-- **The reading exists, and both laws shelter it under its facts**: the step's plans do not count a
 `rothAccount` a plan, pay out of it withholding nothing toward either country, and neither return reads
 its payout (`Law.Wrapper.pension`); every year's US and Canadian law shelters it, as a trading month
-takes of every account but the taxable one (`TieTradeMonth.GateIn.sheltered`). -/
+takes of every account but the taxable one (`RuledGate.unmatched`). -/
 theorem roth_reading : StepExamples.plans.plan rothAccount = false ∧ StepExamples.plans.payout rothAccount = true ∧
     (∀ amount j, StepExamples.plans.minimum rothAccount amount j = 0) ∧ rothAccount.pension = none ∧
     ∀ y j, (StepExamples.law y j).shelters rothAccount = true := by
@@ -1846,81 +1845,27 @@ theorem july_dues : orderedDues zeroAssess (house 300_00 0) july (StepExamples.l
   rw [← july_fresh]
   simp only [orderedDues, e, freshDues]
 
-/-- The gate's inputs of July: no sale, no lot, the RRSP's purchase of the bond sleeve's security
-(security 1, pool 0), no pair, no recent loss, nothing barred. -/
-def noSales : Slice books.basket.Sale := Slice.from [] (by simp)
-/-- No lot is near July's order. -/
-def noLots : Slice books.basket.HeldLot := Slice.from [] (by simp)
-/-- July's one purchase, as the loss check reads it. -/
-def oneBuy : Slice books.basket.Bought := Slice.from [⟨1#usize, 0#usize⟩] (by simp; scalar_tac)
-/-- No security is related to another. -/
-def noRelated : Slice books.basket.Related := Slice.from [] (by simp)
-/-- No loss is recent. -/
-def noLosses : Slice books.basket.Loss := Slice.from [] (by simp)
-/-- July's one purchase, as the purchase check reads it. -/
-def oneBought : Slice Usize := Slice.from [1#usize] (by simp; scalar_tac)
-/-- Nothing is barred. -/
-def noBarred : Slice Usize := Slice.from [] (by simp)
+/-- A basket whose sales leave no loss, of a household with no loss waiting, leaves nothing to match. -/
+theorem unmatched_of_none {Rates : Country → Type} {year : TaxYear}
+    {law : Laws Country Person Wrapper Status Rates year}
+    {h : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit} {a : Action Country (Fin 2) ℕ Unit}
+    {price : ℕ → ℕ} {exchange : Date → Country → ℕ → ℕ} {charge : Fin 2 → ℕ → ℕ}
+    (losses : h.register.losses = fun _ => [])
+    (none : (({ h with register := Books.Register.empty } : Household Country Person (Fin 2) ℕ Wrapper Status Item
+      Unit).trade law identical a.date price exchange a.sells charge []).map
+      (fun x => ((x.1.register.losses .us).length, (x.1.register.losses .canada).length)) = some (0, 0)) :
+    TieTradeMonth.Unmatched law identical h a price exchange charge := by
+  intro sold ops ok
+  rw [ok] at none
+  simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, List.length_eq_zero_iff] at none
+  have none : ∀ j, sold.register.losses j = [] := fun j => by cases j <;> simp [none]
+  exact ⟨fun j l mem => by simp [none] at mem, fun j l mem => by simp [none, losses] at mem⟩
 
-/-- A security occurs nowhere before the start. -/
-theorem occurs_start (xs : Slice Usize) (x : Usize) : books.basket.occurs xs x 0#usize = .ok false := by
-  unfold books.basket.occurs books.basket.occurs_loop
-  rw [loop]
-  simp [books.basket.occurs_loop.body]
-
-/-- With no recent loss, none is within the window. -/
-theorem lost_none (x : Usize) (t w : U64) : books.basket.lost_within noLosses x t w = .ok false := by
-  unfold books.basket.lost_within books.basket.lost_within_loop
-  rw [loop]
-  simp [books.basket.lost_within_loop.body, noLosses]
-
-/-- July's loss check accepts: there is no sale. -/
-theorem july_losses_checked :
-    books.basket.check_losses noSales noLots oneBuy noRelated 0#u64 31#u64 = .ok (0#u8, 0#usize) := by
-  unfold books.basket.check_losses books.basket.check_losses_loop
-  rw [loop]
-  simp [books.basket.check_losses_loop.body, noSales]
-
-/-- July's purchase check accepts its one purchase. -/
-theorem july_buys_checked :
-    books.basket.check_buys oneBought noBarred noLosses 0#u64 30#u64 = .ok (0#u8, 0#usize) := by
-  have hb : noBarred.len = 0#usize := by simp [noBarred]; rfl
-  unfold books.basket.check_buys books.basket.check_buys_loop
-  rw [loop]
-  simp [books.basket.check_buys_loop.body, oneBought, Slice.index_usize, hb, occurs_start, lost_none]
-  obtain ⟨z, hz, hv⟩ := spec_ok_val (Usize.add_spec (x := 0#usize) (y := 1#usize) (by scalar_tac))
-  rw [hz, bind_ok, loop]
-  simp [hv]
-
-/-- **July's gate, from the two checks**: the RRSP is sheltered by both countries' laws, and the rule's
-loss and purchase checks accept July's inputs, which state its one purchase; the RRSP's sale leaves no
-loss, as both countries shelter it, and the household waits on nothing. -/
-theorem july_gate : GateIn spec.taxable (StepExamples.law july.taxYear) identical (house 300_00 0) julyAction
-    (julyOut.quote julyAction.date) julyOut.counted julyAction.charges where
-  sheltered j acc h := by
-    have e : acc = 1 := by revert acc; decide
-    subst e
-    show (StepExamples.law july.taxYear j).shelters ((openBooks 300_00 0).holdings.wrapper 1) = true
-    rw [(open_fields 300_00 0).1]
-    cases j <;> simp only [StepExamples.law, show july.taxYear ≠ 2026 by decide, ↓reduceDIte] <;> decide
-  checked := by
-    refine ⟨⟨noSales, noLots, oneBuy, noRelated, noLosses, oneBought, noBarred, 0#u64, 31#u64, 30#u64⟩, id,
-      0#usize, 0#usize, by simp [oneBought, oneBuy], fun j => ?_, july_losses_checked, july_buys_checked,
-      fun sold ops ok => ?_⟩
-    · cases j <;> simp only [StepExamples.law, show july.taxYear ≠ 2026 by decide, ↓reduceDIte] <;> decide
-    obtain ⟨-, loss⟩ := trade_sells_losses _ _ _ _ _ _ _ _ _ _ ok
-    refine ⟨fun j l mem tx => ?_, fun j x hx => ?_, fun bu hbu => ?_, fun j l hl => ?_, fun j x y hid => ?_⟩
-    · obtain ⟨⟨x, hx, hxa, -⟩, -⟩ := loss j l mem
-      simp only [julyAction, List.mem_singleton] at hx
-      subst hx
-      rw [tx] at hxa
-      exact absurd hxa (by decide)
-    · simp [house, Books.Register.empty] at hx
-    · simp only [julyAction, List.mem_singleton] at hbu
-      subst hbu
-      exact ⟨⟨1#usize, 0#usize⟩, by simp [oneBuy], rfl⟩
-    · simp [house, Books.Register.empty] at hl
-    · cases hid
+/-- **July's basket leaves nothing to match**: the RRSP's sale leaves no loss, as both countries shelter it, and the
+household waits on nothing. -/
+theorem july_gate : TieTradeMonth.Unmatched (StepExamples.law july.taxYear) identical (house 300_00 0) julyAction
+    (julyOut.quote julyAction.date) julyOut.counted julyAction.charges :=
+  unmatched_of_none rfl (by decide +kernel)
 
 theorem july_allowed : TieOrder.ShelterAllowed spec (house 300_00 0) julyOut.permissions where
   sellable _ _ _ := rfl

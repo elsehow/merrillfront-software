@@ -577,44 +577,12 @@ theorem g_dues : orderedDues zeroAssess (houseG 300_00 0) gMonth (StepExamples.l
   rw [← g_fresh]
   simp only [orderedDues, e, freshDues]
 
-/-- **The sale leaves no loss**: half the opening lot, bought for $80 in each country, fetches $49
-after its charge, a gain in the US, and in Canada, which counts the proceeds at the lots' rate, a
-larger one. -/
-theorem g_no_losses : (({ houseG 300_00 0 with register := Books.Register.empty } :
-    Household Country Person (Fin 2) ℕ Wrapper Status Item Unit).trade (StepExamples.law gMonth.taxYear)
-      identical gAction.date (gOut.quote gAction.date) gOut.counted gAction.sells gAction.charges []).map
-      (fun x => ((x.1.register.losses .us).length, (x.1.register.losses .canada).length)) = some (0, 0) := by
-  decide +kernel
-
-/-- **The gain July's gate, from the two checks**: the Roth IRA is sheltered by both countries' laws;
-the rule's loss and purchase checks accept the gain July's inputs, which state its one purchase and no
-sale, as the taxable sale leaves no loss, and the household waits on nothing. -/
-theorem g_gate : GateIn spec.taxable (StepExamples.law gMonth.taxYear) identical (houseG 300_00 0) gAction
-    (gOut.quote gAction.date) gOut.counted gAction.charges where
-  sheltered j acc h := by
-    have e : acc = 1 := by revert acc; decide
-    subst e
-    show (StepExamples.law gMonth.taxYear j).shelters ((gainBooks 300_00 0).holdings.wrapper 1) = true
-    rw [(gain_fields 300_00 0).1]
-    cases j <;> simp only [StepExamples.law, show gMonth.taxYear ≠ 2026 by decide, ↓reduceDIte] <;> decide
-  checked := by
-    refine ⟨⟨noSales, noLots, oneBuy, noRelated, noLosses, oneBought, noBarred, 0#u64, 31#u64, 30#u64⟩, Equiv.swap 1 3,
-      0#usize, 0#usize, by simp [oneBought, oneBuy], fun j => ?_, july_losses_checked, july_buys_checked,
-      fun sold ops ok => ?_⟩
-    · cases j <;> simp only [StepExamples.law, show gMonth.taxYear ≠ 2026 by decide, ↓reduceDIte] <;> decide
-    have n := g_no_losses
-    rw [ok] at n
-    simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, List.length_eq_zero_iff] at n
-    refine ⟨fun j l mem _ => ?_, fun j x hx => ?_, fun bu hbu => ?_, fun j l hl => ?_, fun j x y hid => ?_⟩
-    · cases j
-      · rw [n.1] at mem; cases mem
-      · rw [n.2] at mem; cases mem
-    · simp [houseG, house, Books.Register.empty] at hx
-    · simp only [gAction, List.mem_singleton] at hbu
-      subst hbu
-      exact ⟨⟨1#usize, 0#usize⟩, by simp [oneBuy], rfl⟩
-    · simp [houseG, house, Books.Register.empty] at hl
-    · cases hid
+/-- **The gain July's basket leaves nothing to match**: half the opening lot, bought for $80 in each country, fetches
+$49 after its charge, a gain in the US, and in Canada, which counts the proceeds at the lots' rate, a larger one; and
+the household waits on nothing. -/
+theorem g_gate : TieTradeMonth.Unmatched (StepExamples.law gMonth.taxYear) identical (houseG 300_00 0) gAction
+    (gOut.quote gAction.date) gOut.counted gAction.charges :=
+  unmatched_of_none rfl (by decide +kernel)
 
 /-- The policy allows every trade. -/
 theorem g_allowed : TieOrder.ShelterAllowed spec (houseG 300_00 0) gOut.permissions where
