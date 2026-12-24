@@ -1,0 +1,182 @@
+module
+
+public import Merrillfront.Law.Engine.Proof.Reading
+
+/-!
+# Whatever the Rust returns
+
+The lemmas here read a run backwards: from `f x = .ok y`, what each step of
+`f` gave. A step's result is a Rust integer, so it already fits its type, and
+no lemma needs a bound: `x + y = .ok z` says no more and no less than
+`z = x + y`. A run that panics or overflows returns nothing, and nothing is
+claimed of it.
+
+`runs f d₁, d₂, …` proves `f x = .ok y → read y = g (read x)` for a function
+without a loop: it unfolds `f`, rewrites the run with these lemmas (`back`),
+and closes with the law's definitions `dᵢ` and the lemmas already proved of
+the functions `f` calls (each marked `grind →`). `fold_loop` is the one lemma
+about loops; `sum_loop` and `push_loop` are its two common cases.
+-/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std
+
+namespace Merrillfront.Law.RustTaxes.Returned
+
+/-! ## Steps -/
+
+section Steps
+
+variable {α β : Type} {ty : UScalarTy} {it : IScalarTy}
+
+theorem bind_inv {m : Result α} {f : α → Result β} {y : β} :
+    Std.bind m f = .ok y ↔ ∃ a, m = .ok a ∧ f a = .ok y := by
+  cases m <;> simp
+
+theorem ite_inv {c : Prop} [Decidable c] {m n : Result α} {y : α} :
+    (if c then m else n) = .ok y ↔ c ∧ m = .ok y ∨ ¬c ∧ n = .ok y := by
+  split <;> simp_all
+
+/-- A call that must give `n` returns just that. -/
+theorem ok_unique {m : Result (UScalar ty)} {n : ℕ} (s : m ⦃ r => r.val = n ⦄) {z : UScalar ty} :
+    m = .ok z ↔ z.val = n := by
+  cases m <;> simp at s
+  rw [Result.ok.injEq]; exact ⟨fun h => h ▸ s, fun h => UScalar.eq_of_val_eq (s.trans h.symm)⟩
+
+theorem le_max (z : UScalar ty) : z.val ≤ UScalar.max ty := by
+  have := z.hmax; simp only [UScalar.max]; omega
+
+theorem add_inv {x y z : UScalar ty} : (x + y : Result _) = .ok z ↔ z.val = x.val + y.val := by
+  refine ⟨fun h => ?_, fun h => (ok_unique (UScalar.add_spec (h ▸ le_max z))).2 h⟩
+  have := UScalar.add_equiv x y; rw [h] at this; exact this.2.1
+
+theorem mul_inv {x y z : UScalar ty} : (x * y : Result _) = .ok z ↔ z.val = x.val * y.val := by
+  refine ⟨fun h => ?_, fun h => (ok_unique (UScalar.mul_spec (h ▸ le_max z))).2 h⟩
+  have := UScalar.mul_equiv x y; rw [show UScalar.mul x y = _ from h] at this; exact this.2.1
+
+theorem take_inv {x y z : UScalar ty} : (x - y : Result _) = .ok z ↔ x.val = z.val + y.val := by
+  have := UScalar.sub_equiv x y
+  constructor
+  · intro h; rw [h] at this; have := this.2.1; omega
+  · intro h; split at this <;> simp_all [UScalar.eq_equiv]
+
+theorem div_inv {x y z : U128} : (x / y : Result _) = .ok z ↔ y.val ≠ 0 ∧ z.val = x.val / y.val := by
+  by_cases h : y.val = 0
+  · have : (x / y : Result _) = .fail .divisionByZero := by
+      show UScalar.div x y = _
+      simp [UScalar.div, UScalar.eq_of_val_eq (h.trans (by rfl : 0 = (0#u128).val))]
+    simp [this, h]
+  · rw [ok_unique (U128.div_spec x h)]; simp [h]
+
+theorem iadd_inv {x y z : IScalar it} : (x + y : Result _) = .ok z ↔ z.val = x.val + y.val := by
+  have := IScalar.add_equiv x y; have := z.hBounds
+  constructor <;> intro h <;> split at * <;> simp_all [IScalar.inBounds, IScalar.eq_equiv]
+
+theorem isub_inv {x y z : IScalar it} : (x - y : Result _) = .ok z ↔ z.val = x.val - y.val := by
+  have := IScalar.sub_equiv x y; have := z.hBounds
+  constructor <;> intro h <;> split at * <;> simp_all [IScalar.inBounds, IScalar.eq_equiv]
+
+theorem index_inv {v : alloc.vec.Vec α} {i : Usize} {a : α} :
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i = .ok a ↔ v.val[i.val]? = some a := by
+  rw [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize]
+  show (match v.val[i.val]? with | none => _ | some x => _) = _ ↔ _
+  split <;> simp_all
+
+theorem push_inv {v w : alloc.vec.Vec α} {a : α} : alloc.vec.Vec.push v a = .ok w ↔ w.val = v.val ++ [a] := by
+  have fits := w.property
+  unfold alloc.vec.Vec.push; dsimp only; split
+  · rw [Result.ok.injEq]; exact ⟨fun h => by simp [← h], fun h => alloc.vec.Vec.ext _ _ (by simp [h])⟩
+  · refine ⟨fun h => by simp at h, fun h => absurd ?_ ‹_›⟩
+    rw [h] at fits; simp at fits; simp; omega
+
+theorem zero_iff {y : U128} : y = 0#u128 ↔ y.val = 0 := UScalar.eq_equiv _ _
+
+theorem sub_inv {x y z : U128} : taxes.sub x y = .ok z ↔ z.val = x.val - y.val := by
+  simp only [taxes.sub, ite_inv, take_inv, Result.ok.injEq, UScalar.eq_equiv, UScalar.lt_equiv, UScalar.ofNatCore_val_eq]
+  omega
+
+theorem min_inv {x y z : U128} : taxes.min x y = .ok z ↔ z.val = min x.val y.val := by
+  simp only [taxes.min, ite_inv, Result.ok.injEq, UScalar.eq_equiv, UScalar.le_equiv]; omega
+
+theorem max_inv {x y z : U128} : taxes.max x y = .ok z ↔ z.val = max x.val y.val := by
+  simp only [taxes.max, ite_inv, Result.ok.injEq, UScalar.eq_equiv, UScalar.le_equiv]; omega
+
+theorem over_inv {x y z : U128} : taxes.div x y = .ok z ↔ z.val = x.val / y.val := by
+  simp only [taxes.div, ite_inv, div_inv, Result.ok.injEq, UScalar.eq_equiv, UScalar.ofNatCore_val_eq]
+  by_cases h : y.val = 0 <;> simp only [h, Nat.div_zero, true_and, false_and, not_true, not_false_eq_true,
+    ne_eq, or_false, false_or, eq_comm]
+
+theorem nat_inv {g : I128} {y : U128} : taxes.to_nat g = .ok y ↔ y.val = g.val.toNat := ok_unique (to_nat_spec g)
+
+end Steps
+
+/-- What each step of a run gave, from what the run returned. -/
+macro "back" : tactic => `(tactic| try simp only [bind_inv, ite_inv, add_inv, mul_inv, take_inv, div_inv,
+  iadd_inv, isub_inv, sub_inv, nat_inv, min_inv, max_inv, over_inv, index_inv, push_inv, zero_iff, UScalar.lt_equiv,
+  UScalar.le_equiv, UScalar.ofNatCore_val_eq, Usize.ofNatCore_val_eq,
+  IScalar.eq_equiv, IScalar.lt_equiv, IScalar.le_equiv, IScalar.ofInt_val_eq,
+  alloc.vec.Vec.len, Prod.exists, Prod.mk.injEq, uncurry_apply_pair, Result.ok.injEq, ControlFlow.cont.injEq,
+  ControlFlow.done.injEq, taxes.canada.FIFTEEN, taxes.canada.MINIMUM_RATE])
+
+/-- `f` returned `y`: read the run backwards, then close with the definitions given. -/
+macro "runs" f:ident ds:ident,* : tactic => `(tactic| (unfold $f:ident; back; grind [$[$ds:ident],*]))
+
+/-! ## Loops -/
+
+theorem drop_cons {α : Type} {l rest : List α} {a : α} {i : ℕ} (h : l.drop i = a :: rest) :
+    l[i]? = some a ∧ l.drop (i + 1) = rest :=
+  ⟨by rw [← List.head?_drop, h]; rfl, by rw [← List.tail_drop, h]; rfl⟩
+
+section Loops
+
+variable {σ β ε τ : Type} {body : σ → Result (ControlFlow σ β)} {s : σ} {y : β}
+
+/-- **A loop that reads a list in order folds it**: what it returns is `f`
+folded over what it had still to read. `at_` is its place in the list, and
+`read` and `out` what its state and its result mean. -/
+theorem fold_loop (xs : List ε) (at_ : σ → ℕ) (read : σ → τ) (out : β → τ) (f : τ → ε → τ)
+    (step : ∀ s o, body s = .ok o → match o with
+      | .done y => xs[at_ s]? = none ∧ out y = read s
+      | .cont s' => ∃ e, xs[at_ s]? = some e ∧ at_ s' = at_ s + 1 ∧ read s' = f (read s) e)
+    (run : loop body s = .ok y) : out y = (xs.drop (at_ s)).foldl f (read s) := by
+  generalize h : xs.drop (at_ s) = l
+  induction l generalizing s with
+  | nil =>
+    rw [loop, bind_inv] at run; obtain ⟨o, ho, run⟩ := run
+    have := step s o ho
+    cases o <;> simp_all
+  | cons e rest ih =>
+    rw [loop, bind_inv] at run; obtain ⟨o, ho, run⟩ := run
+    obtain ⟨hd, tl⟩ := drop_cons h
+    have := step s o ho
+    cases o with
+    | done => simp_all
+    | cont s' =>
+      obtain ⟨e', he, hi, hr⟩ := this
+      obtain rfl : e' = e := by simp_all
+      simpa [hr] using ih run (hi ▸ tl)
+
+/-- A loop that adds one amount for each item. -/
+theorem sum_loop [AddMonoid τ] (xs : List ε) (at_ : σ → ℕ) (read : σ → τ) (out : β → τ) (g : ε → τ)
+    (step : ∀ s o, body s = .ok o → match o with
+      | .done y => xs[at_ s]? = none ∧ out y = read s
+      | .cont s' => ∃ e, xs[at_ s]? = some e ∧ at_ s' = at_ s + 1 ∧ read s' = read s + g e)
+    (run : loop body s = .ok y) : out y = read s + ((xs.drop (at_ s)).map g).sum := by
+  rw [fold_loop xs at_ read out (fun t e => t + g e) step run]
+  generalize xs.drop (at_ s) = l; generalize read s = t
+  induction l generalizing t <;> simp_all [add_assoc]
+
+/-- A loop that pushes one value for each item. -/
+theorem push_loop (xs : List ε) (at_ : σ → ℕ) (read : σ → List τ) (out : β → List τ) (g : ε → τ)
+    (step : ∀ s o, body s = .ok o → match o with
+      | .done y => xs[at_ s]? = none ∧ out y = read s
+      | .cont s' => ∃ e, xs[at_ s]? = some e ∧ at_ s' = at_ s + 1 ∧ read s' = read s ++ [g e])
+    (run : loop body s = .ok y) : out y = read s ++ (xs.drop (at_ s)).map g := by
+  rw [fold_loop xs at_ read out (fun t e => t ++ [g e]) step run]
+  generalize xs.drop (at_ s) = l; generalize read s = t
+  induction l generalizing t <;> simp_all
+
+end Loops
+
+end Merrillfront.Law.RustTaxes.Returned
