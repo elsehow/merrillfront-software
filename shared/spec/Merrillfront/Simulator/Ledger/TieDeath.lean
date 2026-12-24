@@ -309,8 +309,8 @@ in a pool, one amount (`pool_deemed_agrees`, in `TieDeathStepUp.lean`). -/
 /-- **The specification's step is the ledger's `Year.stepUp`** when the counted fraction is the step's share
 over the rate: `Passing.stepped basis value share rate` is `Year.stepUp basis value share`. The shell computes
 `share` as the holding's counted fraction (`TaxTreatment::counted_share`, exact) times `RATE`, rounded to
-the nearest integer (`share_rate`), where the specification's fraction is the block's counted shares over
-its shares (whole units of 10^-8): the two fractions agree when the counted fraction times `RATE` is a whole
+the nearest integer (`share_rate`), where the specification's fraction is the law's own, the dead owner's
+weight in the count over all its weights (`Passing.sum_countedParts`): the two fractions agree when the counted fraction times `RATE` is a whole
 number (none, half, a quarter, all), and otherwise differ by at most one part in 10^12, which can flip a
 cent only for a step of more than about 10^6 cents. That is a scope condition on the shell's input, not
 provable from constants. -/

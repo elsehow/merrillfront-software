@@ -76,6 +76,22 @@ def counts {Person : Type} [DecidableEq Person] (holding : Holding Person) (shar
   then .alike shares.members shares.once shares.members_ne_nil
   else shares
 
+/-- **One-half of spouses' joint interest** (§2040(b)(1), (2)): of a joint holding of the decedent and a
+surviving spouse who is a US citizen, the count gives the decedent one weight in two of a block both are
+listed owners of, whatever each furnished and however many shares it has. -/
+theorem counts_half {Person : Type} [DecidableEq Person] (holding : Holding Person) (shares : Ownership Person)
+    (died spouse : Person) (facts : Status) (citizen : facts.usCitizen = true)
+    (joint : qualifiedJointInterest holding died spouse = true)
+    (listed : shares.members = [died, spouse] ∨ shares.members = [spouse, died]) (ne : died ≠ spouse) :
+    2 * (counts holding shares died (some (spouse, facts))).weightOf died =
+      (counts holding shares died (some (spouse, facts))).total := by
+  have e : counts holding shares died (some (spouse, facts)) =
+      .alike shares.members shares.once shares.members_ne_nil := by
+    simp [counts, joint, citizen]
+  rw [e]
+  rcases listed with l | l <;>
+    simp [Ownership.alike, Ownership.weightOf, Ownership.total, l, Ownership.amountOf, Ne.symm ne]
+
 /-- **What a death does to that part, from IRC §1014(a).** Its basis is its
 value, whoever died and whoever survives. Nothing is realized: §1014 sets the
 basis of what is acquired, and no provision supplied treats a death as a sale.

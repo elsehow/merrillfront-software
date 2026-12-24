@@ -149,6 +149,14 @@ records; their own shares beyond the count pass at their cost. So the
 survivor of a qualified joint interest ends with one-half of the cost plus
 one-half of the value, whoever furnished it, as Pub. 559's Gilberts do.
 
+A step-up takes the law's fraction itself, not a number of whole shares:
+§2040(b)(1) counts one-half of the interest, so a lot of an odd number of
+units moves half-way to its value like any other. The fraction is carried in
+parts of a share fine enough that nothing is rounded before the one rounding
+to the cent (`Passing.countedParts`, `Passing.sum_countedParts`,
+`TaxTreatment.parts`). A deemed sale still counts whole shares: Canada, the
+one country that deems one, counts each owner's own.
+
 A loss a sale realized, matched to a replacement, goes into the acquirer's
 cost unless the country shelters the replacement's account; then it is
 denied outright. That is the treatment's shelter again, not a rule of its own.

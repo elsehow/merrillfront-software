@@ -602,12 +602,27 @@ theorem die_gone (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc
     (h'.books.records j died).get k = none :=
   gone_of_passed h died h'.books (die_blocks h law price exchange date died hd).2.2 j k
 
-/-- `member`'s shares of a block that country `j` counts as the dead owner's and steps up, if the block
-falls under `key` (`TaxTreatment.reached`). -/
+/-- The parts of a share country `j` counts blocks in at `died`'s death (`TaxTreatment.parts`). -/
+def stepParts (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc Pn Wr Status Rates year)
+    (died : Pn) (j : Jc) : ℕ :=
+  (law j).parts h.books (h.factsAt died (law j).moment) died
+
+/-- `member`'s part of a block that country `j` counts as the dead owner's and steps up, in parts of a share
+(`stepParts`), if the block falls under `key` (`TaxTreatment.steppedParts`). -/
 def stepReach (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc Pn Wr Status Rates year)
     (died : Pn) (j : Jc) (member : Pn) (key : Key Ac Sc) (acc : Ac) (s : ℕ) (blk : Block Pn Sc) : ℕ :=
-  (law j).reached h.books j (h.factsAt died (law j).moment) died (h.successorsAt (h.death died)) .stepUp
-    member key (fun _ => 1) acc s blk
+  (law j).steppedParts h.books j (h.factsAt died (law j).moment) died (h.successorsAt (h.death died))
+    member key acc s blk
+
+omit [DecidableEq Jc] [FinEnum Jc] [FinEnum Pn] in
+/-- **A member with no shares of a block is counted no part of it.** -/
+theorem stepReach_none (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc Pn Wr Status Rates year)
+    (died : Pn) (j : Jc) (member : Pn) (key : Key Ac Sc) (acc : Ac) (s : ℕ) (blk : Block Pn Sc)
+    (none : blk.owners.weightOf member = 0) : stepReach h law died j member key acc s blk = 0 := by
+  unfold stepReach TaxTreatment.steppedParts
+  split
+  · exact Passing.countedParts_none _ _ _ _ _ none
+  · rfl
 
 omit [DecidableEq Jc] in
 /-- A member who acquires counted shares under a key they hold shares under, some block falling under
@@ -657,7 +672,7 @@ theorem die_lot (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc 
         Passing.stepped (pairBasis h.books j died heir (.lot t n))
           (exchange j (Share.cents (y.shares * price y.security)))
           (stepReach h law died j died (.lot t n) t n y + stepReach h law died j heir (.lot t n) t n y)
-          y.shares := by
+          (y.shares * stepParts h law died j) := by
   obtain ⟨a, b, c, e, ch1, ch2, ch3, ch4, ran1, ran2, ran3, ran4, after, ⟨pa, wa, -, -⟩, ⟨hb, pb⟩,
     ⟨pc, wc, -, lc⟩, -⟩ := die_trace h law price exchange date died hd
   have dd : (h.death died).died = died := rfl
@@ -728,19 +743,14 @@ theorem die_lot (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc 
   have rz : ∀ p acc s blk, (h.books.holdings.lots acc)[s]? = some (some blk) → ¬(acc = t ∧ s = n) →
       stepReach h law died j p k acc s blk = 0 := by
     intro p acc s blk _ far
-    unfold stepReach TaxTreatment.reached
+    unfold stepReach TaxTreatment.steppedParts
     split
     · rename_i cond
       exact absurd (keyAt _ acc s _ cond.2.2) far
     · rfl
-  have rle : ∀ p, stepReach h law died j p k t n y ≤ y.owners.weightOf p := by
-    intro p
-    unfold stepReach TaxTreatment.reached
-    split
-    · simpa using Passing.counted_le _ _ died p
-    · exact Nat.zero_le _
   have rother : ∀ p, p ≠ died → p ≠ heir → stepReach h law died j p k t n y = 0 := fun p h1 h2 =>
-    Nat.le_zero.mp ((two p h1 h2) ▸ rle p)
+    stepReach_none h law died j p k t n y (two p h1 h2)
+  have wholePos : 0 < y.shares * stepParts h law died j := Nat.mul_pos y.shares_pos (TaxTreatment.parts_pos _ _ _ _)
   have acq : ∀ p, (law j).acquired h.books j (h.factsAt died (law j).moment) died
       (h.successorsAt (h.death died)) k p =
       if p = heir then stepReach h law died j died k t n y + stepReach h law died j heir k t n y else 0 := by
@@ -766,13 +776,14 @@ theorem die_lot (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc 
       (law j).stepCost h.books c j (h.factsAt died (law j).moment) died (h.successorsAt (h.death died)) price
         (exchange j) heir k =
       Passing.stepped (pairBasis h.books j died heir k) (exchange j (Share.cents (y.shares * price y.security)))
-        (stepReach h law died j died k t n y + stepReach h law died j heir k t n y) y.shares := by
+        (stepReach h law died j died k t n y + stepReach h law died j heir k t n y)
+        (y.shares * stepParts h law died j) := by
     intro pos
-    have each : ∀ p, h.books.holdings.sum ((law j).reached h.books j (h.factsAt died (law j).moment) died
-        (h.successorsAt (h.death died)) .stepUp p k fun _ => 1) = stepReach h law died j p k t n y := fun p =>
+    have each : ∀ p, h.books.holdings.sum ((law j).steppedParts h.books j (h.factsAt died (law j).moment) died
+        (h.successorsAt (h.death died)) p k) = stepReach h law died j p k t n y := fun p =>
       sum_single _ _ t n y found (fun acc s blk fnd far => rz p acc s blk fnd far)
-    have hcount : ((FinEnum.toList Pn).map fun p => h.books.holdings.sum ((law j).reached h.books j
-        (h.factsAt died (law j).moment) died (h.successorsAt (h.death died)) .stepUp p k fun _ => 1)).sum =
+    have hcount : ((FinEnum.toList Pn).map fun p => h.books.holdings.sum ((law j).steppedParts h.books j
+        (h.factsAt died (law j).moment) died (h.successorsAt (h.death died)) p k)).sum =
         stepReach h law died j died k t n y + stepReach h law died j heir k t n y := by
       simp only [each]
       exact list_sum_two _ died heir (Ne.symm hne) _ FinEnum.nodup_toList (FinEnum.mem_toList _)
@@ -806,6 +817,7 @@ theorem die_lot (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc 
     have hc' : ((c.records j heir).get k).elim 0 (·.basis) = pairBasis h.books j died heir k := cB
     unfold TaxTreatment.stepCost
     simp only [hcount, hwhole, hvalue, hbefore, hpart, hc']
+    show _ = Passing.stepped _ _ _ (y.shares * (law j).parts h.books (h.factsAt died (law j).moment) died)
     split <;> omega
   -- the step-ups
   obtain ⟨-, -, hs4, hg4⟩ := run_rebases _ c e ch4 ran4 (steps_rebase h law (h.death died) price exchange c)
@@ -851,8 +863,8 @@ theorem die_lot (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc 
         have b1 := h.books.block_le t n y found j died
         have b2 := h.books.block_le t n y found j heir
         rw [keyT] at b1 b2
-        have r1 := rle died
-        have r2 := rle heir
+        have r1 := stepReach_none h law died j died k t n y
+        have r2 := stepReach_none h law died j heir k t n y
         have held : 0 < (c.records j heir).sharesAt k := by
           show 0 < sharesIn ((c.records j heir).get k)
           rw [cS]
@@ -871,7 +883,7 @@ theorem die_lot (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc 
         exact ⟨_, steps_mem (d := h.death died) j heir k (by rw [dd, acq]; simpa using pos) held t some,
           by simp [rebaseAt]⟩
       rw [zero]
-      exact (Passing.stepped_none _ _ _ y.shares_pos).symm
+      exact (Passing.stepped_none _ _ _ wholePos).symm
 
 omit [DecidableEq Jc] in
 /-- A member whose shares under a key they hold a country deems sold, some account holding some of them,
@@ -1153,10 +1165,10 @@ theorem die_pool (h : Household Jc Pn Ac Sc Wr Status Item Carry) (law : Laws Jc
       exfalso
       simp only [dd] at acqpos
       rw [TaxTreatment.acquired, sum_zero_held _ _ (fun acc s blk _ => by
-        have r : ∀ p, (law j').reached h.books j' (h.factsAt died (law j').moment) died
-            (h.successorsAt (h.death died)) .stepUp p key (fun _ => 1) acc s blk = 0 := by
+        have r : ∀ p, (law j').steppedParts h.books j' (h.factsAt died (law j').moment) died
+            (h.successorsAt (h.death died)) p key acc s blk = 0 := by
           intro p
-          unfold TaxTreatment.reached
+          unfold TaxTreatment.steppedParts
           split
           · rename_i cond
             exact absurd cond.2.1 (nostep _ _)

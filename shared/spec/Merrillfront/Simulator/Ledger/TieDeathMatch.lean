@@ -243,7 +243,8 @@ structure DeathInput (R : Reading J P Sec N) (slotOf : Fin 2 → ℕ → Acct �
     (stepReach h law (R.person m) R.us (R.person m) (.lot R.taxable (slotOf s i a n)) R.taxable
         (slotOf s i a n) y +
       stepReach h law (R.person m) R.us (R.person (1 - m)) (.lot R.taxable (slotOf s i a n)) R.taxable
-        (slotOf s i a n) y) * rate = (stepShare lots.steps a).getD 0 * y.shares
+        (slotOf s i a n) y) * rate =
+      (stepShare lots.steps a).getD 0 * (y.shares * stepParts h law (R.person m) R.us)
   /-- The dead owner's share of the taxable account passes to the other owner alone. -/
   sole : (h.successorsAt (h.death (R.person m)) R.taxable).owners = [(R.person (1 - m), 1)]
   /-- Each sleeve is within the size its passing is proved for. -/
@@ -372,6 +373,8 @@ theorem death_lot_rec (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.len
         rw [inp.us_cents, hsec, inp.price, ← whole, ← eS, worth_of_fits fitsW']
         rfl
       have cross := inp.share s i a n y hi hn hy
+      have wholePos : 0 < y.shares * stepParts h law (R.person m) R.us :=
+        Nat.mul_pos y.shares_pos (TaxTreatment.parts_pos _ _ _ _)
       show lotCost (bs s i) (1 - m.val) m.val (quote s) a n (stepShare lots.steps a) = _
       cases hsh : stepShare lots.steps a with
       | none =>
@@ -385,12 +388,12 @@ theorem death_lot_rec (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.len
           · exact c
           · simp [rate] at c
         simp only [lotCost]
-        rw [z, Passing.stepped_none _ _ _ y.shares_pos, eC]
+        rw [z, Passing.stepped_none _ _ _ wholePos, eC]
       | some sh =>
         rw [hsh] at cross
         simp only [Option.getD_some] at cross
         simp only [lotCost]
-        rw [stepped_eq_stepUp_of_fraction _ _ _ _ sh y.shares_pos cross, eC, hworth]
+        rw [stepped_eq_stepUp_of_fraction _ _ _ _ sh wholePos cross, eC, hworth]
   · have empty : ∀ blk, ((bs s i).holdings.lots a)[n]? ≠ some (some blk) := fun blk e => ex ⟨blk, e⟩
     rw [lot_none (bs' s i) 0 _ a n (fun blk e => by
         rw [(passed s).lots i hi a n] at e
@@ -606,41 +609,35 @@ theorem stepsWhole_iff (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.le
   have ca : (law R.canada).stepsWhole h.books R.canada (h.factsAt (R.person m) (law R.canada).moment)
       (R.person m) (h.successorsAt (h.death (R.person m))) R.taxable (slotOf s i a n) y = false := by
     unfold TaxTreatment.stepsWhole
-    have z : ∀ p, (law R.canada).reached h.books R.canada (h.factsAt (R.person m) (law R.canada).moment)
-        (R.person m) (h.successorsAt (h.death (R.person m))) .stepUp p
-        (h.books.keyOf R.taxable (slotOf s i a n) y.security R.canada) (fun _ => 1) R.taxable
+    have z : ∀ p, (law R.canada).steppedParts h.books R.canada (h.factsAt (R.person m) (law R.canada).moment)
+        (R.person m) (h.successorsAt (h.death (R.person m))) p
+        (h.books.keyOf R.taxable (slotOf s i a n) y.security R.canada) R.taxable
         (slotOf s i a n) y = 0 := by
       intro p
-      unfold TaxTreatment.reached
+      unfold TaxTreatment.steppedParts
       split_ifs with c
       · exact absurd c.2.1 (inp.nostep _ _)
       · rfl
     simp only [z, List.map_const', List.sum_replicate, smul_eq_mul, mul_zero, decide_eq_false_iff_not]
-    have := y.shares_pos
+    have := Nat.mul_pos y.shares_pos ((law R.canada).parts_pos h.books
+      (h.factsAt (R.person m) (law R.canada).moment) (R.person m))
     omega
   -- the US counts the two owners' shares it reaches
   have keyUS : h.books.keyOf R.taxable (slotOf s i a n) y.security R.us = .lot R.taxable (slotOf s i a n) := by
     simp [Books.keyOf, Key.of, ag.us_lot]
-  have rle : ∀ p, stepReach h law (R.person m) R.us p (.lot R.taxable (slotOf s i a n)) R.taxable
-      (slotOf s i a n) y ≤ y.owners.weightOf p := by
-    intro p
-    unfold stepReach TaxTreatment.reached
-    split
-    · simpa using Passing.counted_le _ _ _ p
-    · exact Nat.zero_le _
-  have sumUS : ((FinEnum.toList P).map fun p => (law R.us).reached h.books R.us
-      (h.factsAt (R.person m) (law R.us).moment) (R.person m) (h.successorsAt (h.death (R.person m))) .stepUp p
-      (h.books.keyOf R.taxable (slotOf s i a n) y.security R.us) (fun _ => 1) R.taxable (slotOf s i a n) y).sum =
+  have sumUS : ((FinEnum.toList P).map fun p => (law R.us).steppedParts h.books R.us
+      (h.factsAt (R.person m) (law R.us).moment) (R.person m) (h.successorsAt (h.death (R.person m))) p
+      (h.books.keyOf R.taxable (slotOf s i a n) y.security R.us) R.taxable (slotOf s i a n) y).sum =
       stepReach h law (R.person m) R.us (R.person m) (.lot R.taxable (slotOf s i a n)) R.taxable (slotOf s i a n) y +
       stepReach h law (R.person m) R.us (R.person (1 - m)) (.lot R.taxable (slotOf s i a n)) R.taxable
         (slotOf s i a n) y := by
     rw [keyUS]
     exact list_sum_two (fun p => stepReach h law (R.person m) R.us p (.lot R.taxable (slotOf s i a n)) R.taxable
       (slotOf s i a n) y) _ _ (Ne.symm hne) _ FinEnum.nodup_toList (FinEnum.mem_toList _) (FinEnum.mem_toList _)
-      (fun p _ h1 h2 => Nat.le_zero.mp ((two p h1 h2) ▸ rle p))
+      (fun p _ h1 h2 => stepReach_none h law _ _ p _ _ _ y (two p h1 h2))
   have us : (law R.us).stepsWhole h.books R.us (h.factsAt (R.person m) (law R.us).moment)
       (R.person m) (h.successorsAt (h.death (R.person m))) R.taxable (slotOf s i a n) y = true ↔
-      y.shares ≤ stepReach h law (R.person m) R.us (R.person m) (.lot R.taxable (slotOf s i a n)) R.taxable
+      y.shares * stepParts h law (R.person m) R.us ≤ stepReach h law (R.person m) R.us (R.person m) (.lot R.taxable (slotOf s i a n)) R.taxable
         (slotOf s i a n) y + stepReach h law (R.person m) R.us (R.person (1 - m)) (.lot R.taxable (slotOf s i a n))
           R.taxable (slotOf s i a n) y := by
     unfold TaxTreatment.stepsWhole
@@ -665,7 +662,8 @@ theorem stepsWhole_iff (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.le
   generalize stepReach h law (R.person m) R.us (R.person m) (.lot R.taxable (slotOf s i a n)) R.taxable
     (slotOf s i a n) y + stepReach h law (R.person m) R.us (R.person (1 - m)) (.lot R.taxable (slotOf s i a n))
       R.taxable (slotOf s i a n) y = Rs at cross ⊢
-  have ys := y.shares_pos
+  have ys : 0 < y.shares * stepParts h law (R.person m) R.us := Nat.mul_pos y.shares_pos (TaxTreatment.parts_pos _ _ _ _)
+  generalize y.shares * stepParts h law (R.person m) R.us = W at cross ys ⊢
   cases hst : stepOf lots.steps a with
   | none =>
     rw [hst] at cross
@@ -686,16 +684,16 @@ theorem stepsWhole_iff (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.le
     · intro le
       refine ⟨st, rfl, ?_⟩
       by_contra lt
-      have h1 : st.share.val * y.shares < rate * y.shares := Nat.mul_lt_mul_of_pos_right (by omega) ys
-      have h2 : y.shares * rate ≤ Rs * rate := Nat.mul_le_mul_right rate le
-      rw [cross, Nat.mul_comm y.shares rate] at h2
+      have h1 : st.share.val * W < rate * W := Nat.mul_lt_mul_of_pos_right (by omega) ys
+      have h2 : W * rate ≤ Rs * rate := Nat.mul_le_mul_right rate le
+      rw [cross, Nat.mul_comm W rate] at h2
       omega
     · rintro ⟨st', e, le⟩
       cases e
       by_contra lt
-      have h1 : Rs * rate < y.shares * rate := Nat.mul_lt_mul_of_pos_right (by omega) rpos
-      have h2 : rate * y.shares ≤ st.share.val * y.shares := Nat.mul_le_mul_right _ le
-      rw [cross, Nat.mul_comm y.shares rate] at h1
+      have h1 : Rs * rate < W * rate := Nat.mul_lt_mul_of_pos_right (by omega) rpos
+      have h2 : rate * W ≤ st.share.val * W := Nat.mul_le_mul_right _ le
+      rw [cross, Nat.mul_comm W rate] at h1
       omega
 
 /-- **After a death each lot is dated as its block**: the ledger restarts a lot's day at its step's start

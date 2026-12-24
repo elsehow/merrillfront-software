@@ -829,14 +829,16 @@ theorem ben_reach : ((gBefore []).books.holdings.lots reading.taxable)[0]?.join.
         (.lot reading.taxable 0) reading.taxable 0 y +
       stepReach (gBefore []) (StepExamples.law may.taxYear) (reading.person 1) reading.us (reading.person (1 - 1))
         (.lot reading.taxable 0) reading.taxable 0 y) * rate) =
-    ((gBefore []).books.holdings.lots reading.taxable)[0]?.join.map (fun y => 500_000_000_000 * y.shares) := by
+    ((gBefore []).books.holdings.lots reading.taxable)[0]?.join.map (fun y =>
+      500_000_000_000 * (y.shares * stepParts (gBefore []) (StepExamples.law may.taxYear) (reading.person 1) reading.us)) := by
   decide +kernel
 
 theorem ben_reach_at (y : Block Person ℕ) (hy : ((gBefore []).books.holdings.lots reading.taxable)[0]? = some (some y)) :
     (stepReach (gBefore []) (StepExamples.law may.taxYear) (reading.person 1) reading.us (reading.person 1)
         (.lot reading.taxable 0) reading.taxable 0 y +
       stepReach (gBefore []) (StepExamples.law may.taxYear) (reading.person 1) reading.us (reading.person (1 - 1))
-        (.lot reading.taxable 0) reading.taxable 0 y) * rate = 500_000_000_000 * y.shares := by
+        (.lot reading.taxable 0) reading.taxable 0 y) * rate =
+      500_000_000_000 * (y.shares * stepParts (gBefore []) (StepExamples.law may.taxYear) (reading.person 1) reading.us) := by
   have r := ben_reach
   rw [hy, Option.join_some, Option.map_some, Option.map_some] at r
   exact Option.some.inj r

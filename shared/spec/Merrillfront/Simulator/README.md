@@ -317,7 +317,8 @@ A death is one history on the books (`Household.die`), in three parts:
    a trade's proceeds are: `Outside.counted`), by a step-up or a deemed sale,
    each amount worked out once for the key and set on whole records (a deemed
    sale's value on the dead person's record under the key; a step-up's by the
-   law's one formula on the whole lot, `Passing.stepped`, divided among the
+   law's one formula on the whole lot, `Passing.stepped`, by the fraction of it
+   the law counts and not a number of whole shares (`Passing.sum_countedParts`), divided among the
    members whose shares are counted), unless its rule carries the share over (`TaxTreatment.atDeath`). The rule
    is told the status of the person who died and of their spouse for its
    purposes, if that spouse survives them and the share passes to them alone
@@ -343,7 +344,7 @@ A death is one history on the books (`Household.die`), in three parts:
    or by none (`SoleDeemer`).
 3. **The blocks stepped up whole are held from the death, and the holdings
    pass.** A block some country steps up whole (`TaxTreatment.stepsWhole`:
-   every share counted as the dead person's) is held from the inherited
+   all of it counted as the dead person's) is held from the inherited
    start, the day before the death's date a year earlier, if that is before
    its date (`Household.holds`, `Books.Op.hold`; IRC §1223(9)), so a sale of
    it from the death on is long-term; a block stepped up in part, as the

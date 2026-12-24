@@ -39,7 +39,65 @@ def StepShares (R : Lots.Reading J P Sec N) (slotOf : Fin 2 → ℕ → Acct →
     (stepReach h law (R.person m) R.us (R.person m) (.lot R.taxable (slotOf s i a n)) R.taxable
         (slotOf s i a n) y +
       stepReach h law (R.person m) R.us (R.person (1 - m)) (.lot R.taxable (slotOf s i a n)) R.taxable
-        (slotOf s i a n) y) * rate = (stepShare lots.steps a).getD 0 * y.shares
+        (slotOf s i a n) y) * rate =
+      (stepShare lots.steps a).getD 0 * (y.shares * stepParts h law (R.person m) R.us)
+
+/-- An amount that is `w` parts in `T` of `V` is `sh` parts in the rate of it, where the two fractions are one. -/
+theorem share_of_total {S r w T V sh : ℕ} (pos : 0 < T) (whole : S * T = w * V) (frac : w * r = sh * T) :
+    S * r = sh * V := by
+  refine Nat.eq_of_mul_eq_mul_right pos ?_
+  calc S * r * T = S * T * r := by ring
+    _ = w * r * V := by rw [whole]; ring
+    _ = sh * V * T := by rw [frac]; ring
+
+omit [DecidableEq J] [FinEnum J] in
+/-- **The step's share is the law's fraction, whatever the lots' sizes.** Where the US steps the taxable
+account up at the death (`steps`), and counts the dead owner `m` a weight of each block that is, over all
+the count's weights, the holding's step's share over the rate (`fraction`), the shares are as `StepShares`
+asks. Nothing is asked of how many units a lot has: the specification steps up the law's fraction of its
+value, not a number of whole units. For the joint account of spouses, the survivor a US citizen, the
+fraction is a half for every lot (`Law.US.counts_half`). -/
+theorem stepShares_of_fraction {Z : Type} (R : Lots.Reading J P Sec N) (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ)
+    (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (h : Household J P (Fin N) Sec W Status Item Carry)
+    (law : Laws J P W Status Rates year) (m : Fin 2)
+    (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs h.books)
+    (steps : (law R.us).shelters (h.books.holdings.wrapper R.taxable) = false ∧
+      (law R.us).passing (h.factsAt (R.person m) (law R.us).moment) (R.person m)
+        (h.successorsAt (h.death (R.person m))) R.taxable = .stepUp)
+    (fraction : ∀ (s : Fin 2) (i : ℕ) (a : Acct) (n : ℕ) (y : Block P Sec), i < (lots.sleeves s).shards.length →
+      n < ((bs s i).holdings.lots a).length →
+      (h.books.holdings.lots R.taxable)[slotOf s i a n]? = some (some y) →
+      let count := (law R.us).counting h.books (h.factsAt (R.person m) (law R.us).moment) (R.person m) R.taxable
+        y.owners
+      count.weightOf (R.person m) * rate = (stepShare lots.steps a).getD 0 * count.total) :
+    StepShares R slotOf lots bs h law m := by
+  intro s i a n y hi hn hy
+  have hne : R.person (1 - m) ≠ R.person m := fun e => other_ne m (R.person_inj e)
+  obtain ⟨blk, hx⟩ : ∃ blk, ((bs s i).holdings.lots a)[n]? = some (some blk) := by
+    by_contra no
+    exact blkRel_none (ag.blocks s i a n hi hn) (fun blk e => no ⟨blk, e⟩) y hy
+  obtain ⟨y', hy', -, two⟩ := two_owners ag hi hx m
+  rw [hy] at hy'
+  cases hy'
+  have key : h.books.keyOf R.taxable (slotOf s i a n) y.security R.us = .lot R.taxable (slotOf s i a n) := by
+    simp [Books.keyOf, Key.of, ag.us_lot]
+  have frac := fraction s i a n y hi hn hy
+  simp only at frac
+  have reach : ∀ p, stepReach h law (R.person m) R.us p (.lot R.taxable (slotOf s i a n)) R.taxable
+      (slotOf s i a n) y = Passing.countedParts y.owners
+        ((law R.us).counting h.books (h.factsAt (R.person m) (law R.us).moment) (R.person m) R.taxable y.owners)
+        (stepParts h law (R.person m) R.us) (R.person m) p := by
+    intro p
+    unfold stepReach TaxTreatment.steppedParts
+    exact ite_eq_left ⟨steps.1, steps.2, key⟩
+  have whole := Passing.sum_countedParts y.owners
+    ((law R.us).counting h.books (h.factsAt (R.person m) (law R.us).moment) (R.person m) R.taxable y.owners)
+    (R.person m) (TaxTreatment.total_dvd_parts (law R.us) h.books (h.factsAt (R.person m) (law R.us).moment)
+      (R.person m) hy)
+  rw [Finset.sum_eq_add (R.person m) (R.person (1 - m)) (Ne.symm hne)
+    (fun p _ hp => Passing.countedParts_none _ _ _ _ _ (two p hp.1 hp.2)) (by simp) (by simp)] at whole
+  rw [reach, reach]
+  exact share_of_total (Ownership.someWeight _) whole frac
 
 omit [DecidableEq J] [FinEnum J] [FinEnum P] in
 /-- **Who takes the dead owner's share of the taxable account: the other owner alone.** The account's

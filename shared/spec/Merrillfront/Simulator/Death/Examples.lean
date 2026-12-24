@@ -336,6 +336,15 @@ example : after (stocked house) .ada .us .ben (.lot .brokerage 0) = some (some �
 example : after (stocked house) .ada .us .ben (.lot .brokerage 0) ≠ some (some ⟨10 * Share.unit, 900_00, by decide⟩) := by
   decide
 
+/-- **A lot of an odd number of units.** The brokerage holds 3 of the smallest units of the index fund, bought
+for $1.00 and worth $9.00 at Ada's death. The US counts one-half of the interest (§2040(b)(1)), a unit and a
+half, so Ben holds the lot at half its cost plus half its value, $5.00. Counting one unit of the three, or
+two, would give $3.67 or $6.33. -/
+example : ((house.books.run [.acquire .brokerage .index (Date.mk 2020 1 2) 3 0 (cost 1_00 1_00)]).bind fun (b, _) =>
+      (({ house with books := b } : House).die law2026 (fun _ => 3_00 * Share.unit * Share.unit) (fun _ c => c)
+        (Date.mk 2026 3 1) .ada).map fun (h', _) => (h'.books.records .us .ben).get (.lot .brokerage 0))
+    = some (some ⟨3, 50 + 4_50, by decide⟩) := by decide
+
 /-- The RRSP is Ada's alone, and both countries shelter it. It passes to Ben,
 and keeps its basis in the US. Under a treatment like the US's that shelters
 nothing, its 5 shares would be stepped up too, by $200.00. -/
