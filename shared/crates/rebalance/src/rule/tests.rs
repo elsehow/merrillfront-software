@@ -1701,6 +1701,28 @@ fn lots_equally_near_their_cost_go_long_term_first_then_the_oldest_then_by_refer
 }
 
 #[test]
+fn a_walk_answers_for_dollars_finer_than_its_own_prices() {
+    // The bonds' price has fourteen decimals and the stock's none, so what four
+    // bond shares leave of the 1,000 missing is finer than any worth of stock:
+    // a trace under 900, which eighteen shares cover, or a trace over, which
+    // takes one more.
+    for (price, stock) in [("25.00000000000001", "18"), ("24.99999999999999", "19")] {
+        let mut fine = bond(0, "4", "100");
+        fine["price_usd"] = json!(price);
+        let mut value = steady(
+            "0",
+            "2000",
+            json!([fine, lot(1, "WORLD", "160", "50", "8000")]),
+        );
+        value["review"] = json!(false);
+        assert_eq!(
+            sold(&run(value)),
+            [(0, d("4"), Reason::Cash), (1, d(stock), Reason::Cash)]
+        );
+    }
+}
+
+#[test]
 fn a_price_and_a_quantity_with_every_decimal_are_ordered_and_sold() {
     // Prices converted at a rate of 28 digits, and shares to the ninth decimal.
     let fine = |at: usize, price: &str, basis: &str| {

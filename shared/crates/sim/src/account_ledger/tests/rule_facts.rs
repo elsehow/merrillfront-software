@@ -1083,6 +1083,7 @@ fn a_real_shaped_lifes_windowed_baskets_are_the_full_lists() {
                 }
             }
         });
+        assert!(l.rule.refusals.is_empty(), "{:?}", l.rule.refusals);
     }
     let seen = format!(
         "{months} months, {requests} requests, {fallbacks} fallbacks, {sold} sales, \
