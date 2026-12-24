@@ -1072,9 +1072,29 @@ invented figures.
   passes 28%) and work invented households both ways: Canadian tax above the
   US rate on wages, where the adjustment lowers US tax, and a retiree's
   year with Canada's tax mostly on a large gain, where it raises it. Special
-  25% and 28% rates remain open. **Not yet in the return's tax**: `US.owedOn`
-  still credits by gross income alone, until the engine carries each basket's
-  gain (the next step).
+  25% and 28% rates remain open.
+* **A foreign capital loss in the adjusted limits** (`US.withLoss`; Treas.
+  Reg. §1.904(b)-1(d), (h)). In a year with a differential and a net capital
+  gain ((b)(1), (2); (f)(2)), the foreign loss comes down by the same rate
+  differential as the gains, on as much of it as offsets long-term gain
+  (`US.lossOffset`; (d)(1), (2)), and only what passive income arising in
+  Canada then does not absorb is spread over the other baskets, by their
+  adjusted incomes ((h)(1)(i); §904(f)(5)(B)). Taking each basket's part of
+  the gain before the loss gives (c)(1)(ii)'s rule for a net US long-term
+  loss too. The minimum tax's limit does the same at its own amounts. A
+  return without a foreign loss, or without a net capital gain, is as before.
+  Regulation examples (g) 4 and (h)(2) 1 and 5, and two invented households,
+  are in `US/CreditLimit.lean`. **Simplified:** the loss counts at the
+  return's average rate on gains, where (d)(2)(iii)(B) and (f)(4)(iii) match
+  it to the highest-taxed gain first (the same when one rate applies; across
+  two the limit is too high: US tax too low); on a joint return with US and
+  foreign losses the long-term gain offset goes to the foreign loss first
+  (US tax too low when the US loss was the long-term one); and when the
+  unadjusted loss had already taken all other foreign income, the other
+  baskets stay at nothing (US tax too high). The uncounted part of the gain
+  is in whole cents, so a net gain of a few dollars beside a large loss
+  rounds the loss's part coarsely (up to $247 of a basket's income in 116,000
+  invented returns, at a net gain of $1.70), either way.
 * **High-taxed income** (§904(d)(2)(F), Treas. Reg. §1.904-4(c)).
   A passive group above the highest §1 rate moves with its tax into the
   general category in the two-category model. Equality leaves it passive.
@@ -1654,8 +1674,7 @@ deferred at 61, of which $35,750 is excluded.
 * **What the return is told.** The foreign taxes it credits, after the treaty,
   with the carried tax a year absorbs; the treaty's own credit
   (`CanadaUS.usCredit`), credited after §904's against the regular tax it
-  leaves (`owed`'s `treaty`); not yet §904(b)'s rate differential
-  (`US.counted`).
+  leaves (`owed`'s `treaty`).
 
 **A year's US returns** are assembled from what was reported ("A year's
 returns", below), deferrals before tax into a 401(k), 403(b) or governmental
@@ -1795,8 +1814,12 @@ with every figure checked by hand.
   residence as a proxy for the foreign tax home.
 * Treas. Reg. §1.865-2(a)(3)(i) instead asks whether a hypothetical gain
   would be taxable abroad and the highest marginal rate on it at least 10%.
-  Paragraph (a)(5) controls the category. The projection assumes ordinary
-  taxable BC stock, a 26.75% top effective rate and ordinary passive losses.
+  Paragraph (a)(5) gives the loss the category the gain would have had. A gain
+  so taxed is foreign under the Code itself, and Treas. Reg.
+  §1.904-4(k)(1)(i)-(ii) keeps a separate category for income that is foreign
+  only by treaty, so the loss is ordinary passive and nets against no
+  re-sourced gain. The projection assumes ordinary taxable BC stock and a
+  26.75% top effective rate.
   Foreign offices, affiliates, special property and paragraph (b) exceptions
   need separate facts. The model also assumes past loss balances have the
   same source as ordinary stock losses for the current residence.
@@ -1816,9 +1839,9 @@ with every figure checked by hand.
   other income in its category, then positive foreign categories ratably
   under §904(f)(5), then domestic income. Regular and minimum tax each use
   these weights with their respective taxable bases. The model omits future
-  recapture accounts, high-tax reclassification and preferential rate
-  adjustments to these weights. The separate `US.counted` rule is not
-  applied by the annual assembler.
+  recapture accounts and high-tax reclassification. These weights are before
+  the rate differential adjustment, which each limit then applies to the
+  gains and to the foreign loss (`US.limitIncome`, `US.amtLimitIncome`).
 * The translated Rust proofs in [Treaty](Engine/Proof/Treaty.lean) cover
   both source tests, the domestic-loss reduction and the proportional share.
   [Sales](Engine/Proof/Sales.lean) connects the reported and estimated
@@ -2267,41 +2290,20 @@ Run the schedule check from `shared/` with
   $5,380.00 by the statute, $61.82 due against $58.51; beside a short-term
   gain of $5,000 and a long-term gain of $10,000, $318.17 due against
   $305.85, and, the half having lost $500, $307.81 against $319.81.
-* **The source and category of a stock loss abroad.** A US citizen's loss
-  on a disposition is read as foreign passive income whenever a gain on it
-  would have been taxable abroad at a high enough top rate
-  (`StockSales.foreignLoss`), and outside the category of income the treaty
-  re-sources, so it does not net against a re-sourced gain. Treas. Reg.
-  §1.865-2(a)(3)(i)'s rule for a US citizen with a foreign tax home would
-  settle it: whether the test is a hypothetical rate or a payment, which
-  category the loss falls in, and whether it reaches re-sourced income. The
-  gain-and-loss example of `Household/SaleExamples.lean` rests on this reading.
 * **The measure of Canada's tax paid on one gain.** §865(g)(2) asks for the
   tax "actually paid ... with respect to that gain". The forecast's estimate
   is Canada's tax on the net inclusion, shared among the gains by their
   positive Canadian gain; a marginal measure, the tax with and without the
   gain, can pass the test where the shared one fails. A regulation or ruling
   under §865(g)(2) on how to measure the tax on one gain beside the year's
-  other sales would settle it. The same example rests on this reading.
-* **Parts of the rate differential adjustment.** Left out until one
-  assembly forms the baskets from each sale (each with the direction of its
-  effect on US tax, which depends on where unused Canadian tax sits):
-  the adjustment of foreign capital losses (Treas. Reg. §1.904(b)-1(d)),
-  whose omission counts a loss offsetting low-taxed gains whole, so it takes
-  too much from the other baskets' limits (US tax too high where those
-  baskets have Canadian tax to use); the special rule of (c)(1)(ii) for a net
-  US long-term loss beside short-term gains, whose omission takes the
-  rate differential off too much of the foreign gain (too low a limit for
-  its basket); the ordering before §904(f) ((h)), applied here after the
-  sales adapter's separate limitation loss allocation, so a foreign capital
-  loss is spread by unadjusted incomes (more of it on the gain's basket,
-  less on the others: US tax too low where the others have Canadian tax to
-  use); the minimum tax's credit, still apportioned without the adjustment
-  (the same direction as the regular credit's before it: too high a minimum
-  tax where the wages' basket has unused Canadian tax, too low where the
-  gain's basket has); and a basket taken below nothing by the adjustment and
-  its share of deductions, read as nothing where §904(f)(5) would spread the
-  loss over the other baskets (too high a limit for them: US tax too low).
+  other sales would settle it. The gain-and-loss
+  example of `Household/SaleExamples.lean` rests on this reading.
+* **Parts of the rate differential adjustment.** Left out: a basket taken
+  below nothing by the adjustment of its own gains and its share of
+  deductions, read as nothing where §904(f)(5) would spread the loss over the
+  other baskets (too high a limit for them: US tax too low); and the excess
+  of foreign income over the whole return's, §904(f)(5)(D) as Treas. Reg.
+  §1.904(b)-1(h)(1)(iii) measures it.
   An eligible household is taken to elect out; one whose wages carry unused
   Canadian tax would credit more by adjusting, which is not modelled. At the
   $20,000 threshold that is the whole US tax left on the gain: $264.64 on a

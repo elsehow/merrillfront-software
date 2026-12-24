@@ -18,7 +18,8 @@ its tax. The source stays the same. The adjustment then reduces both
 the numerator and denominator of the regular credit limit. The calculation
 covers the usual 0%, 15% and 20% capital gain rates. Special rate groups,
 formation of groups and carryovers are separate issues; the minimum tax's
-limit is `US.amtCredit`, with examples at the end.
+limit is `US.amtCredit`, and a foreign capital loss's part in both is
+`US.withLoss`, with examples of each at the end.
 Whether the household is eligible to elect out of the adjustment, and so
 taken to, is derived from the return (`US.electsOut`).
 -/
@@ -276,5 +277,87 @@ example :
       (bears .other t (amti rates2026 .other t)) paid = 62_574_00 ∧
     amtCredit rates2026 .other t t.preferredIn paid = 57_664_09 ∧ (owedOn rates2026 .other t paid).minimum = 0 := by
   decide
+
+/-! ### A foreign capital loss
+
+Treas. Reg. §1.904(b)-1(d) and (h). First the regulation's own examples, in dollars and cents, with its 35
+percent top rate and 15 percent on the gain, so that 20/35 of a gain is not counted. The category with
+the loss is read here as passive income arising in Canada, the only one the household's losses fall in. -/
+
+/-- **(g), Example 4** (DD), its general category read as Canada's and its passive one as the re-sourced one:
+short-term gains of $500 and $100, a long-term gain of $300 in the second, a long-term loss of $100 in the
+first and of $80 in the US, $500 of US ordinary income. Before any rate adjustment (a)(1) leaves $360 in
+each. The first's loss is adjusted to $100 (15%/35%), so that it has $417.14; the second's gain is adjusted
+on $220 of it, (c)(1)(ii)'s amount, so that it has $234.29. -/
+example :
+    let at_ (us ca re : ℕ) : Category → Source → ℕ := fun c s =>
+      if c = .passive then (match s with | .us => us | .canada => ca | .resourced => re) else 0
+    let t := { Totals.zero with
+      ordinary := 500_00, capital := ⟨300_00, 600_00, 0, 180_00⟩, foreign := at_ 500_00 360_00 360_00
+      preferredIn := at_ 0 0 300_00, foreignLoss := 100_00, ownGain := 500_00 }
+    lossOffset t t.preferredIn = 100_00 ∧
+    withLoss .other t t.preferredIn 1_220_00 120_00 68_57 .passive .canada = 417_14 ∧
+    withLoss .other t t.preferredIn 1_220_00 120_00 68_57 .passive .resourced = 234_29 := by decide
+
+/-- **(h)(2), Example 5** (O): $1,000 of ordinary income and a $500 loss in the first category, $500 of
+ordinary income in the second, a $1,100 gain and a $1,000 ordinary loss in the US. The loss counts
+$214.29, which leaves the first category $785.71 (a cent less here, rounded down) and the second its $500. -/
+example :
+    let at_ (us ca re : ℕ) : Category → Source → ℕ := fun c s =>
+      if c = .passive then (match s with | .us => us | .canada => ca | .resourced => re) else 0
+    let t := { Totals.zero with
+      ordinary := 500_00, capital := ⟨1_100_00, 0, 0, 500_00⟩, foreign := at_ 100_00 500_00 500_00
+      preferredIn := at_ 1_100_00 0 0, foreignLoss := 500_00, ownIncome := 1_000_00 }
+    withLoss .other t t.preferredIn 1_100_00 600_00 342_85 .passive .canada = 785_70 ∧
+    withLoss .other t t.preferredIn 1_100_00 600_00 342_85 .passive .resourced = 500_00 := by decide
+
+/-- **(h)(2), Example 1** (W): a $400 loss alone in the first category, $100 of ordinary income and a $100
+gain in the second, $900 of ordinary income and a $500 gain in the US. The adjusted loss of $171.43 is more
+than the second category's adjusted $142.86, and leaves it nothing. -/
+example :
+    let at_ (us ca re : ℕ) : Category → Source → ℕ := fun c s =>
+      if c = .passive then (match s with | .us => us | .canada => ca | .resourced => re) else 0
+    let t := { Totals.zero with
+      ordinary := 1_000_00, capital := ⟨600_00, 0, 0, 400_00⟩, foreign := at_ 1_200_00 0 0
+      preferredIn := at_ 500_00 0 100_00, foreignLoss := 400_00 }
+    withLoss .other t t.preferredIn 1_200_00 200_00 114_28 .passive .canada = 0 ∧
+    withLoss .other t t.preferredIn 1_200_00 200_00 114_28 .passive .resourced = 0 := by decide
+
+/-- **An invented household, the regular tax.** A single filer in Canada with $60,000 of wages, a long-term
+gain of $60,000 the treaty re-sources and a $20,000 loss on another sale, Canada's tax $9,708.54 on the wages
+and $2,427.13 on the gains. The $20,000 loss, spread over the two baskets, leaves $50,000 in each. Counted
+whole, it took as much limit from the wages as from the gain, and the credit was $9,812.53 of $10,187.50,
+leaving $374.97. Every dollar of it offset gain taxed at 15 percent, so it counts at 15/37, and the credit
+leaves a cent. -/
+example :
+    let basket (gen res : ℕ) : Category → Source → ℕ := fun c s =>
+      if c = .general ∧ s = .canada then gen else if c = .passive ∧ s = .resourced then res else 0
+    let t := { Totals.zero with
+      wages := 60_000_00, capital := ⟨60_000_00, 0, 0, 20_000_00⟩, foreign := basket 50_000_00 50_000_00
+      preferredIn := basket 0 60_000_00, foreignLoss := 20_000_00 }
+    let paid := basket 9_708_54 2_427_13
+    lossOffset t t.preferredIn = 20_000_00 ∧ regularTax rates2026 .other t = 10_187_50 ∧
+    regularCredit rates2026 .other { t with foreignLoss := 0 } t.preferredIn paid = 9_812_53 ∧
+    regularCredit rates2026 .other t t.preferredIn paid = 10_187_49 ∧
+    (owedOn rates2026 .other t paid).minimum = 0 := by decide
+
+/-- **An invented household, the minimum tax.** Wages $300,000, a gain of $400,000 and a loss of $42,000,
+Canada's tax $120,000 on the wages and $56,000 on the gains. The regular credit is all but a cent of
+$126,654.25 either way. The minimum tax's limit counts the loss at 15/28 or 20/28, the mix of the gain it
+offset, and its credit rises from $130,528.88 to $131,642.21 of $134,522: the minimum tax falls from
+$3,993.11 to $2,879.78. -/
+example :
+    let basket (gen res : ℕ) : Category → Source → ℕ := fun c s =>
+      if c = .general ∧ s = .canada then gen else if c = .passive ∧ s = .resourced then res else 0
+    let t := { Totals.zero with
+      wages := 300_000_00, capital := ⟨400_000_00, 0, 0, 42_000_00⟩, foreign := basket 282_000_00 376_000_00
+      preferredIn := basket 0 400_000_00, foreignLoss := 42_000_00 }
+    let paid := basket 120_000_00 56_000_00
+    regularTax rates2026 .other t = 126_654_25 ∧ (owedOn rates2026 .other t paid).credit = 126_654_24 ∧
+    tentativeTax rates2026 .other t = 134_522_00 ∧
+    amtCredit rates2026 .other { t with foreignLoss := 0 } t.preferredIn paid = 130_528_88 ∧
+    amtCredit rates2026 .other t t.preferredIn paid = 131_642_21 ∧
+    (owedOn rates2026 .other { t with foreignLoss := 0 } paid).minimum = 3_993_11 ∧
+    (owedOn rates2026 .other t paid).minimum = 2_879_78 := by decide
 
 end Merrillfront.Law.US

@@ -928,12 +928,15 @@ def preferred (p : Person) (c : US.Category) (s : Source) :=
   if c = .passive then (received g us paid usGain carried p).qualified s +
     (sourced g us ca paid usGain caGain sales carried p).longAt s else 0
 
-/-- What a return reads of a member: their year, with their credit basis and
-the gross income §1(h) taxes. -/
+/-- What a return reads of a member: their year, with their credit basis,
+the gross income §1(h) taxes, and their sales' foreign capital losses and
+gains sourced in Canada. -/
 def memberTotals (p : Person) : US.Totals :=
   { (received g us paid usGain carried p).totals us.rates.limits with
     foreign := weights g us ca paid usGain caGain sales carried p,
-    preferredIn := preferred g us ca paid usGain caGain sales carried p }
+    preferredIn := preferred g us ca paid usGain caGain sales carried p,
+    foreignLoss := (sourced g us ca paid usGain caGain sales carried p).foreignLoss,
+    ownGain := (sourced g us ca paid usGain caGain sales carried p).canadianGain }
 
 /-- **One US return**, with §904's credit on Canada's tax and what each
 member carries in, and the treaty's credit. -/
@@ -1131,28 +1134,36 @@ theorem lossesOn_total (members : List Person) (out : US.Losses) (capital : Pers
     omega
 
 omit [DecidableEq Person] [DecidableEq Account] [FinEnum Person] in
-/-- A return's totals with each member's credit basis and preferred income
-replaced are the members' totals with those replaced by their sums. -/
+/-- A return's totals with each member's credit basis, preferred income and
+sales' foreign losses and gains replaced are the members' totals with those
+replaced by their sums. -/
 theorem totals_with (l : US.Limits) (members : List Person) (r : Person → US.Received)
-    (w q : Person → US.Category → Source → ℕ) :
-    (members.map fun m => { (r m).totals l with foreign := w m, preferredIn := q m }).foldr US.Totals.add US.Totals.zero =
+    (w q : Person → US.Category → Source → ℕ) (f h : Person → ℕ) :
+    (members.map fun m =>
+      { (r m).totals l with foreign := w m, preferredIn := q m, foreignLoss := f m, ownGain := h m }).foldr
+        US.Totals.add US.Totals.zero =
       let t := US.totals l (members.map r)
       { t with foreign := fun c s => (members.map fun m => w m c s).sum
-               preferredIn := fun c s => (members.map fun m => q m c s).sum } := by
+               preferredIn := fun c s => (members.map fun m => q m c s).sum
+               foreignLoss := (members.map f).sum
+               ownGain := (members.map h).sum } := by
   induction members with
   | nil => rfl
   | cons m rest ih =>
     simp only [List.map_cons, List.foldr_cons, ih, US.totals, US.Totals.add, List.sum_cons]
 
-/-- A US return's totals are its members' years', with their credit bases and
-the gross income §1(h) taxes replaced. -/
+/-- A US return's totals are its members' years', with their credit bases, the
+gross income §1(h) taxes and their sales' foreign losses and gains replaced. -/
 theorem Stage.usTotals (members : List Person) (paid : Person → List (Payment Person Account Item))
     (usGain caGain : Person → ℤ) (sales : Person → List StockSales.Disposition) (carried : Person → Carry Account) :
     (members.map (Stage.memberTotals g us ca paid usGain caGain sales carried)).foldr US.Totals.add US.Totals.zero =
       let t := US.totals us.rates.limits (members.map (Stage.received g us paid usGain carried))
+      let rows := Stage.sourced g us ca paid usGain caGain sales carried
       { t with foreign := fun c s => (members.map fun m => Stage.weights g us ca paid usGain caGain sales carried m c s).sum
-               preferredIn := fun c s => (members.map fun m => Stage.preferred g us ca paid usGain caGain sales carried m c s).sum } :=
-  totals_with _ _ _ _ _
+               preferredIn := fun c s => (members.map fun m => Stage.preferred g us ca paid usGain caGain sales carried m c s).sum
+               foreignLoss := (members.map fun m => (rows m).foreignLoss).sum
+               ownGain := (members.map fun m => (rows m).canadianGain).sum } :=
+  totals_with _ _ _ _ _ _ _
 
 /-- **A carried capital loss is never used twice, and the year's deduction
 never exceeds its limit.** For each US return, what its members carry in and
@@ -1372,7 +1383,7 @@ theorem of_perm {sales' : Person → List StockSales.Disposition} (h : ∀ p, (s
     funext fun p => funext fun c => funext fun s => by simp only [Stage.preferred, hs]
   have hm : Stage.memberTotals g us ca pd uG cG sales carried =
       Stage.memberTotals g us ca pd uG cG sales' carried :=
-    funext fun p => by simp only [Stage.memberTotals, hw, hp]
+    funext fun p => by simp only [Stage.memberTotals, hw, hp, hs]
   have hur : Stage.usReturn g us ca pd uG cG sales carried = Stage.usReturn g us ca pd uG cG sales' carried :=
     funext fun grp => by simp only [Stage.usReturn, hm, hc, ht]
   have hr : Stage.usReturns g us ca pd uG cG sales carried = Stage.usReturns g us ca pd uG cG sales' carried := by

@@ -166,7 +166,7 @@ def receivedValid (m : taxes.us.Received) : Prop :=
 def totals (t : taxes.us.Totals) : US.Totals :=
   ⟨t.wages.val, t.ordinary.val, t.qualified.val, capital t.capital, t.benefits.val, t.exempt.val,
     t.contributions.val, t.investment.val, t.early.val, t.aged.val, baskets t.foreign, baskets t.preferred, t.cash.val,
-    t.currency_loss.val⟩
+    t.currency_loss.val, t.foreign_loss.val, t.own_income.val, t.own_gain.val⟩
 
 def owed (o : taxes.us.Owed) : US.Owed :=
   ⟨o.regular.val, o.credit.val, o.minimum.val, o.niit.val, o.additional.val⟩

@@ -2441,12 +2441,12 @@ def totalsAt (each : alloc.vec.Vec taxes.us.Totals) (l : List Usize) : List US.T
 
 theorem usTotalsWithin_of_add {n : ℕ} {t u : US.Totals} (h : usTotalsWithin n (t.add u)) :
     usTotalsWithin n t ∧ usTotalsWithin n u := by
-  obtain ⟨a, b, c, d, e, f, g, i, j, k, l, m, o, fx, pr⟩ := h
-  simp only [US.Totals.add, US.Capital.add, US.Capital.gains] at a b c d e f g i j k l m o fx pr
+  obtain ⟨a, b, c, d, e, f, g, i, j, k, l, m, o, fx, pr, fl, oi, og⟩ := h
+  simp only [US.Totals.add, US.Capital.add, US.Capital.gains] at a b c d e f g i j k l m o fx pr fl oi og
   exact ⟨⟨by omega, by omega, by unfold US.Capital.gains; omega, by omega, by omega, by omega, by omega, by omega, by omega,
-      fun c s => by have := k c s; omega, by omega, by omega, by omega, by omega, fun c s => by have := pr c s; omega⟩,
+      fun c s => by have := k c s; omega, by omega, by omega, by omega, by omega, fun c s => by have := pr c s; omega, by omega, by omega, by omega⟩,
     ⟨by omega, by omega, by unfold US.Capital.gains; omega, by omega, by omega, by omega, by omega, by omega, by omega,
-      fun c s => by have := k c s; omega, by omega, by omega, by omega, by omega, fun c s => by have := pr c s; omega⟩⟩
+      fun c s => by have := k c s; omega, by omega, by omega, by omega, by omega, fun c s => by have := pr c s; omega, by omega, by omega, by omega⟩⟩
 
 theorem foldr_add_append (l m : List US.Totals) :
     (l ++ m).foldr US.Totals.add US.Totals.zero = (l.foldr US.Totals.add US.Totals.zero).add (m.foldr US.Totals.add US.Totals.zero) := by

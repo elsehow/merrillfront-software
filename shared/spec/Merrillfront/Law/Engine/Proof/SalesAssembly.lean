@@ -262,15 +262,16 @@ theorem prepared_spec_eq :
       (Returns.Stage.canadaPaid g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried)
       (Returns.Stage.treaty g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried)
       (Returns.Stage.weights g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried,
-        Returns.Stage.preferred g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried)
-      (Returns.Stage.sourced g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried) =
+        Returns.Stage.preferred g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried,
+        Returns.Stage.sourced g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried) =
     Returns.of g us ca (input x).paid (input x).usGains (input x).canadaGains (input x).sales (input x).carried := by
   have usEq : (Stages.groups g us (paidS x) (usGainS x g us)).map
       (Stages.At.usReturnPrepared g us (input x).carried
         (Returns.Stage.received g us (paidS x) (usGainS x g us) (input x).carried)
         (memberTotalsWith (Returns.Stage.received g us (paidS x) (usGainS x g us) (input x).carried) us.rates.limits
           (Returns.Stage.weights g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried,
-            Returns.Stage.preferred g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried))
+            Returns.Stage.preferred g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried,
+            Returns.Stage.sourced g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried))
         (Returns.Stage.canadaPaid g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried)
         (Returns.Stage.treaty g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried)) =
       Returns.Stage.usReturns g us ca (paidS x) (usGainS x g us) (caGainS x g ca) (input x).sales (input x).carried := by
@@ -382,11 +383,14 @@ theorem assemble_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x)
   step with preferred_cells_spec usRows rows (sourcedS g us ca) first.sourced (preferred_le usRows hs hd)
     as ⟨pref, prefLen, prefRead⟩
   have weightsRead := weights_read hd first groups hGroups inRange after
-  have rep : WeightsRep x.people.length (allocated, pref) (weightsStage g us ca, preferredStage g us ca) := by
+  have rep : WeightsRep x.people.length (allocated, pref, rows)
+      (weightsStage g us ca, preferredStage g us ca, sourcedS g us ca) := by
     have allocLen : allocated.length = x.people.length := by
       have := congrArg List.length weightsRead
       simpa using this
-    refine ⟨allocLen, prefLen, fun P => ⟨?_, ?_⟩, fun P c s => ⟨weights_le hv hs hd tables first P c s, ?_⟩⟩
+    have rowsLen : rows.length = x.people.length := by simpa using congrArg List.length first.sourced
+    refine ⟨allocLen, prefLen, rowsLen, fun P => ⟨?_, ?_⟩, fun P => ?_,
+      fun P c s => ⟨weights_le hv hs hd tables first P c s, ?_⟩, fun P => ?_⟩
     · have inside : P.val < allocated.val.length := by change P.val < allocated.length; rw [allocLen]; exact P.isLt
       have := congrArg (·[P.val]?) weightsRead
       simpa [List.getElem?_eq_getElem inside, List.getElem?_ofFn, P.isLt] using this
@@ -395,10 +399,17 @@ theorem assemble_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x)
       rw [List.getElem?_eq_getElem inside, Option.map_some, Option.some.injEq] at this
       rw [this]
       rfl
+    · have inside : P.val < rows.val.length := by change P.val < rows.length; rw [rowsLen]; exact P.isLt
+      have := congrArg (·[P.val]?) first.sourced
+      simpa [List.getElem?_eq_getElem inside, List.getElem?_ofFn, P.isLt] using this
     · have := preferred_le usRows hs hd P c s
       exact this
+    · obtain ⟨gains, losses, -⟩ := sourced_small hs hd P
+      simp only [StockSales.Sourced.gains] at gains
+      unfold memberBound
+      constructor <;> simp only [sourcedS] <;> omega
   step with assemble_from_prepared_spec (ctx := commonView x g ca) hv hs hd tables (paidRep_ofTables hs tables)
-    first.same _ _ _ usRows _ _ rep rows (sourcedS g us ca) first.sourced as ⟨returns, result, ok⟩
+    first.same _ _ _ usRows _ _ rep as ⟨returns, result, ok⟩
   exact ⟨result.trans prepared_spec_eq, ok⟩
 
 /-- **The Rust's year, assessed, is the specification's**

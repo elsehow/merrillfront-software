@@ -1605,20 +1605,28 @@ pub fn stock_reduction(gains: u128, foreign_loss: u128, domestic_loss: u128) -> 
 
 pub mod sales;
 
-/// Only the income used by the foreign tax credit changes: its gross income
-/// and the part of it §1(h) taxes. The annual capital character, taxable base
+/// Only the income used by the foreign tax credit changes: its gross income,
+/// the part of it §1(h) taxes, and the sales' foreign losses and Canadian
+/// gains. The annual capital character, taxable base
 /// and investment income are unchanged.
 fn assign_basis(
     each: &mut Vec<Totals>,
     members: &Vec<usize>,
     baskets: &Vec<Baskets>,
     preferred: &Vec<Baskets>,
+    rows: &Vec<sales::Sources>,
 ) {
     let mut i = 0;
     while i < members.len() {
         let p = members[i];
-        each[p].foreign = baskets[p];
-        each[p].preferred = preferred[p];
+        let t = each[p];
+        each[p] = Totals {
+            foreign: baskets[p],
+            preferred: preferred[p],
+            foreign_loss: rows[p].foreign_loss,
+            own_gain: rows[p].canadian_gain,
+            ..t
+        };
         i += 1;
     }
 }
@@ -1631,6 +1639,7 @@ fn us_return(
     filing: Filing,
     baskets: &Vec<Baskets>,
     preferred: &Vec<Baskets>,
+    rows: &Vec<sales::Sources>,
 ) -> UsReturn {
     let mut years = Vec::new();
     let mut each = Vec::new();
@@ -1648,7 +1657,7 @@ fn us_return(
         years.push((m, r));
         i += 1;
     }
-    assign_basis(&mut each, members, baskets, preferred);
+    assign_basis(&mut each, members, baskets, preferred, rows);
     let t = totals_of(&each, members, 0);
     let regular = us::regular_tax(&input.us_figures, filing, &t);
     let carried = carried_on(
@@ -2185,6 +2194,7 @@ fn assemble_from(
             groups[g].1,
             baskets,
             preferred,
+            &sources,
         ));
         g += 1;
     }

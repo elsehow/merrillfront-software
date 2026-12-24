@@ -121,27 +121,24 @@ def withLoss : Returns Person Acct :=
 
 /-- **Each sale sourced before netting.** The $30,000 gain is tested alone,
 and fails on Canada's tax shared to it, so the treaty re-sources it whole; the
-$8,000 loss is a foreign loss, which nets against no re-sourced gain, and
-§904(f)(5) spreads it over the other baskets. The US regular tax is
+$8,000 loss is a foreign loss, which nets against no re-sourced gain. It
+offsets gain taxed at 15 percent, so the credit's limit counts it at 15/37
+(Treas. Reg. §1.904(b)-1(d)), and §904(f)(5) spreads that over the other
+baskets. The US regular tax is
 $7,487.50, the credit leaves two cents of it, and Canada's tax is $7,593.29
 federal and $3,414.39 in British Columbia.
 
-The figure rests on two readings the supplied texts leave open:
+The loss is foreign because a gain on the sale would have been taxable in
+Canada at a top rate of at least 10 percent (Treas. Reg. §1.865-2(a)(3)(i);
+`StockSales.foreignLoss`), and ordinary passive ((a)(5)).
 
-* **The loss's source and category.** Read here as foreign passive income
-  whenever a gain on the sale would have been taxable abroad at a top rate
-  high enough (`StockSales.foreignLoss`), and outside the re-sourced
-  category. The rule of Treas. Reg. §1.865-2(a)(3)(i) for a US citizen with a
-  foreign tax home would settle it: whether the test is that hypothetical
-  rate or a payment, and which category the loss falls in, with whether it
-  can reach income re-sourced by the treaty.
-* **The measure of Canada's tax paid on one gain.** §865(g)(2) asks for the
-  tax "actually paid ... with respect to that gain"; read here as Canada's
-  tax on the net inclusion, shared among the gains by their positive Canadian
-  gain, which fails the test. A marginal measure, the tax with and without
-  the gain, would pass it. A regulation or ruling under §865(g)(2) saying how
-  to measure the tax on one gain beside the year's other sales would settle
-  it. -/
+The figure rests on one reading the supplied texts leave open, **the measure
+of Canada's tax paid on one gain**. §865(g)(2) asks for the tax "actually paid
+... with respect to that gain"; read here as Canada's tax on the net
+inclusion, shared among the gains by their positive Canadian gain, which fails
+the test. A marginal measure, the tax with and without the gain, would pass
+it. A regulation or ruling under §865(g)(2) saying how to measure the tax on
+one gain beside the year's other sales would settle it. -/
 example : sourcedOf withLoss .ada = (0, 30_000_00, 0, 8_000_00, 0) ∧
     usFigures withLoss = [([.ada], 7_487_50, 7_487_48, 2)] ∧
     canadaFigures withLoss = [(.ada, 7_593_29, 3_414_39)] := by

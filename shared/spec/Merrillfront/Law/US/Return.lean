@@ -111,8 +111,7 @@ What is proved, for every year's amounts, filing and income:
 **Not stated, and open** (the Law README): itemized deductions (§63(d), (e)),
 and with them the deduction of foreign income taxes (`Relief.deduction`);
 §§911, 931 and 933's exclusions, which §151(d)(5)(C)(iii)(II) adds back to
-adjusted gross income; a head of household; and
-§904(b)'s rate differential on gains in the limit (`counted`). The treaty's
+adjusted gross income; and a head of household. The treaty's
 additional credit on US-source income (`CanadaUS.usCredit`) is `owed`'s
 `treaty`, and the carried tax a year absorbs (`Carryover.lean`) is in its
 `paid` (`Returns.lean`).
@@ -197,16 +196,25 @@ structure Totals where
   cash : ℕ
   /-- Net ordinary currency losses (§988), separate from capital losses. -/
   currencyLoss : ℕ := 0
+  /-- The capital losses from sources outside the US, those carried in among them (Treas. Reg.
+  §1.865-2(a)(3)): all in passive income arising in Canada ((a)(5); `StockSales.foreignLoss`). -/
+  foreignLoss : ℕ := 0
+  /-- Passive income arising in Canada besides the gains of sales, before any loss: with `ownGain`, what
+  a foreign loss reduces first (Treas. Reg. §1.904(b)-1(a)(3)). -/
+  ownIncome : ℕ := 0
+  /-- The gains of sales sourced in Canada, before any loss. -/
+  ownGain : ℕ := 0
 
 namespace Totals
 
-def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, 0, 0, fun _ _ => 0, fun _ _ => 0, 0, 0⟩
+def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, 0, 0, fun _ _ => 0, fun _ _ => 0, 0, 0, 0, 0, 0⟩
 
 def add (t u : Totals) : Totals :=
   ⟨t.wages + u.wages, t.ordinary + u.ordinary, t.qualified + u.qualified, t.capital.add u.capital,
     t.benefits + u.benefits, t.exempt + u.exempt, t.contributions + u.contributions, t.investment + u.investment,
     t.early + u.early, t.aged + u.aged, fun c s => t.foreign c s + u.foreign c s,
-    fun c s => t.preferredIn c s + u.preferredIn c s, t.cash + u.cash, t.currencyLoss + u.currencyLoss⟩
+    fun c s => t.preferredIn c s + u.preferredIn c s, t.cash + u.cash, t.currencyLoss + u.currencyLoss,
+    t.foreignLoss + u.foreignLoss, t.ownIncome + u.ownIncome, t.ownGain + u.ownGain⟩
 
 /-- **Adjusted net capital gain** (§1(h)(3)): qualified dividends and net
 capital gain. -/
@@ -265,6 +273,15 @@ def totals (l : Limits) (m : Received) : Totals where
   preferredIn c s := if c = .passive then m.qualified s + m.income.sum (fun k s' => k == .gains && s' == s) else 0
   cash := m.cash
   currencyLoss := m.currencyLoss
+  ownIncome := foreignIn m.income .passive .canada +
+    (sumOf m.distributions fun d => if d.category = .passive ∧ d.source = .canada then d.taxable else 0) +
+    m.currencyIn .passive .canada + (if m.gainAt = .canada then m.shortGain else 0)
+
+/-- What a foreign loss reduces first, besides the gains of sales, is the return's passive income arising in
+Canada (`Totals.foreign`), before any loss. -/
+theorem totals_ownIncome (l : Limits) (m : Received) :
+    (m.totals l).ownIncome = (m.totals l).foreign .passive .canada := by
+  simp [totals, eq_comm]
 
 /-- **No deferral is excluded past the year's limit for its kind of plan**, at
 the member's age and wages the year before, nor past what was deferred
@@ -466,11 +483,9 @@ Taxable income is apportioned among the baskets by gross income before the adjus
 apportions deductions ("include those amounts without regard to any adjustments", instructions, line 3d);
 the adjustment then comes off each basket's share (line 1a) and off the whole (line 18's worksheet).
 
-Left out until one assembly forms the baskets from each sale: the adjustment of foreign capital losses
-((d)), the special rule of (c)(1)(ii) for a net US long-term loss beside short-term gains, the ordering
-before §904(f) ((h)), and a basket the adjustment and its share of deductions
-take below nothing, read here as nothing, which the law treats as a separate limitation loss
-(§904(f)(5)). -/
+A foreign capital loss is adjusted too, before §904(f)(5) spreads what is left of it (`withLoss`; (d),
+(h)). A basket the adjustment of its gains and its share of deductions alone take below nothing is read
+as nothing, where the law treats it as a separate limitation loss (§904(f)(5)). -/
 
 /-- **The highest rate in effect under §1(h)**: 28 percent (§1(h)(1)(F)), whether or not the return has
 gain taxed at it. -/
@@ -537,11 +552,79 @@ def limitWhole : ℕ :=
   if adjusts y filing t pref then regularBase y filing t + countedPart y filing t (preferredTaxed y filing t)
   else taxableIncome y filing t
 
+/-! ### A foreign capital loss
+
+Treas. Reg. §1.904(b)-1(d) and (h). A net capital loss in a separate category is reduced by the rate
+differential portion of the long-term gains it offsets, and nothing for the short-term gains it offsets;
+only then is what the category cannot absorb of it a separate limitation loss, which §904(f)(5)(B)
+spreads over the other categories by their adjusted incomes ((h)(1)(i)). The household's foreign losses
+are all in passive income arising in Canada (`Totals.foreignLoss`), and `StockSales.allocate` has spread
+the unadjusted loss over the baskets of `Totals.foreign`; `withLoss` puts the adjusted one in its place.
+
+(d) reaches only a year with a net capital gain ((b)(1), (2); (f)(2)). Its gains then absorb every loss,
+so §1211(b)'s limit suspends none. **Simplified:** the loss counts at the mix of rates of the return's
+gain, as (f)(4)(ii) has every gain do, where (f)(4)(iii) and (d)(2)(iii) set it against the gain taxed
+highest first. The two agree when §1(h) taxes the gain at one rate; across two bands the loss counts for
+too little here, so the limit is too high and the tax too low. -/
+
+/-- **Whether a foreign capital loss is adjusted** (Treas. Reg. §1.904(b)-1(b)(1), (2), (d)(1)): there is
+one, and a net capital gain. -/
+def lossApplies : Prop := 0 < t.foreignLoss ∧ 0 < t.capital.netGain
+
+instance : Decidable (lossApplies t) := by unfold lossApplies; infer_instance
+
+/-- **The long-term gain the foreign losses offset** (Treas. Reg. §1.904(b)-1(d)(2)): of the long-term
+gains, what the return's losses absorb, short-term losses only after the short-term gains (§1222), up to
+the foreign losses. `pref` is the qualified dividends and long-term gains before any loss. A return with
+losses of both sources gives this to the foreign ones first, as (d)(2)(iii) disregards net US losses. -/
+def lossOffset : ℕ := min t.foreignLoss ((sumOf groupings fun g => pref g.1 g.2) - t.preferred)
+
+/-- The uncounted part of a basket's gain, from the return's gain `gain`, of which the limit does not count
+`uncounted`: the basket's share of the gain before the foreign losses' offset (Treas. Reg.
+§1.904(b)-1(c)(1)(i), (d)(2)(v)). -/
+def basketUncounted (gain uncounted : ℕ) (c : Category) (s : Source) : ℕ :=
+  share (share (gain + lossOffset t pref) (pref c s) (sumOf groupings fun g => pref g.1 g.2)) uncounted gain
+
+/-- The part of the foreign losses, unadjusted, that passive income arising in Canada did not absorb and
+§904(f)(5) spread over the other baskets, in the measure in which they bear `whole`. -/
+def lossSpread (whole : ℕ) : ℕ := share (t.foreignLoss - (t.ownIncome + t.ownGain)) whole (gross filing t)
+
+/-- Another basket's adjusted income before the spread. -/
+def beforeSpread (whole gain uncounted : ℕ) (c : Category) (s : Source) : ℕ :=
+  bears filing t whole c s +
+      share (lossSpread filing t whole) (bears filing t whole c s)
+        (bears filing t whole .passive .resourced + bears filing t whole .general .canada +
+          bears filing t whole .general .resourced) -
+    basketUncounted t pref gain uncounted c s
+
+/-- **What the adjusted loss leaves to spread** (Treas. Reg. §1.904(b)-1(h)(1)(i)): the loss that passive
+income arising in Canada does not absorb, once the loss and that income's gains are adjusted. -/
+def adjustedSpread (whole gain uncounted : ℕ) : ℕ :=
+  min (lossSpread filing t whole)
+    (lossSpread filing t whole + basketUncounted t pref gain uncounted .passive .canada -
+      (bears filing t whole .passive .canada + share (lossOffset t pref) uncounted gain))
+
+/-- **A basket's income in a limit when a foreign capital loss is adjusted** (Treas. Reg. §1.904(b)-1(c)(1),
+(d), (h); §904(f)(5)(B)), of a return's income `whole`, whose gain `gain` counts all but `uncounted`.
+No limit reads income arising in the US. -/
+def withLoss (whole gain uncounted : ℕ) : Category → Source → ℕ
+  | c, .us => bears filing t whole c .us
+  | .passive, .canada =>
+    bears filing t whole .passive .canada + share (lossOffset t pref) uncounted gain -
+      (lossSpread filing t whole + basketUncounted t pref gain uncounted .passive .canada)
+  | c, s =>
+    let before := beforeSpread filing t pref whole gain uncounted
+    before c s - share (adjustedSpread filing t pref whole gain uncounted) (before c s)
+      (before .passive .resourced + before .general .canada + before .general .resourced)
+
 /-- **A basket's taxable income in the regular credit's limit** (§904(b)(2)(B)(i); Treas. Reg.
-§1.904(b)-1(c)(1)(i)): its share of taxable income by gross income, less the part of its gain the limit
-does not count. -/
+§1.904(b)-1(c)(1)(i), (d)): its share of taxable income by gross income, less the part of its gain the
+limit does not count, with a foreign capital loss adjusted the same way (`withLoss`). -/
 def limitIncome (c : Category) (s : Source) : ℕ :=
-  if adjusts y filing t pref then
+  if adjusts y filing t pref ∧ lossApplies t then
+    withLoss filing t pref (taxableIncome y filing t) (preferredTaxed y filing t)
+      (preferredTaxed y filing t - countedPart y filing t (preferredTaxed y filing t)) c s
+  else if adjusts y filing t pref then
     bears filing t (taxableIncome y filing t) c s -
       (gainPart y filing t pref c s - countedPart y filing t (gainPart y filing t pref c s))
   else bears filing t (taxableIncome y filing t) c s
@@ -641,10 +724,14 @@ def amtLimitWhole : ℕ :=
   else amti y filing t
 
 /-- **A basket's income in the minimum tax's limit** (AMT Form 1116, line 17): its share of alternative
-minimum taxable income by gross income, less the part of its gain the limit does not count. Under the
-simplified limitation election it would be the regular limit's, `limitIncome`. -/
+minimum taxable income by gross income, less the part of its gain the limit does not count, with a
+foreign capital loss adjusted at the minimum tax's own amounts (`withLoss`). Under the simplified
+limitation election it would be the regular limit's, `limitIncome`. -/
 def amtLimitIncome (c : Category) (s : Source) : ℕ :=
-  if amtAdjusts y filing t pref then
+  if amtAdjusts y filing t pref ∧ lossApplies t then
+    withLoss filing t pref (amti y filing t) (amtGain y filing t)
+      (amtGain y filing t - amtCountedPart y filing t (amtGain y filing t)) c s
+  else if amtAdjusts y filing t pref then
     bears filing t (amti y filing t) c s -
       (amtGainPart y filing t pref c s - amtCountedPart y filing t (amtGainPart y filing t pref c s))
   else bears filing t (amti y filing t) c s

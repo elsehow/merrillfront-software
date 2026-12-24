@@ -340,7 +340,7 @@ theorem received_within {P : Type} {year : TaxYear} (g : Given P ℕ) (pp : P) (
     exact le_trans (amount_le_total xs _) hxs
 
 theorem usTotalsWithin_zero : usTotalsWithin 0 US.Totals.zero := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;>
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;>
     simp [US.Totals.zero, US.Capital.gains]
 
 /-- Totals each at most `T`, added up. -/

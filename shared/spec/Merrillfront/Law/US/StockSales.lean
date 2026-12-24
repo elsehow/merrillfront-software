@@ -9,8 +9,10 @@ public import Merrillfront.Law.US.CapitalLoss
 Source is decided for **each disposition before netting**. IRC §865(g)(2)
 asks what was actually paid on the gain. Treas. Reg. §1.865-2(a)(3)(i)
 asks whether the hypothetical gain was taxable at a sufficiently high top
-rate. We assume a foreign loss belongs in ordinary passive income under
-(a)(5). Special stock, offices and paragraph (b) exceptions are outside
+rate. (a)(5) puts the loss in the category the gain would have had: a gain
+so taxed is foreign under the Code itself, and Treas. Reg.
+§1.904-4(k)(1)(i)-(ii) keeps a separate category for income foreign only by
+treaty, so a foreign loss is ordinary passive. Special stock, offices and paragraph (b) exceptions are outside
 this model. Amounts are cents, rates are millionths.
 
 The forecast allocates estimated Canadian tax on the net inclusion by

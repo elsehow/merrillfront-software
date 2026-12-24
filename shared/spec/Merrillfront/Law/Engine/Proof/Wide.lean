@@ -102,7 +102,8 @@ theorem us_regular_credit_wide_of (f : taxes.us.Filing) (t : taxes.us.Totals) (y
   have := us_regularTax_le y' (filing f) (totals t)
   have fits : ∀ c s, regular.val * min (baskets l.income c s) l.whole.val ≤ U128.max := fun c s => by
     have := us_limitIncome_le y' (filing f) (totals t) (totals t).preferredIn c s
-    exact us_fits (m := 4) (n := 4) (by omega) (le_trans (Nat.min_le_left _ _) (by rw [li]; omega)) (by decide)
+    have := small.foreignLoss
+    exact us_fits (m := 4) (n := 5) (by omega) (le_trans (Nat.min_le_left _ _) (by rw [li]; omega)) (by decide)
   unfold taxes.us.regular_credit
   step with credit_on_wide_spec regular l.whole l.income paid (by omega) fits paidSmall as ⟨c, c_eq⟩
   step as ⟨r, r_eq⟩
@@ -125,7 +126,8 @@ theorem us_amt_credit_wide_of (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : 
   have := us_taxableExcess_le y' (filing f) (totals t)
   have fits : ∀ c s, tentative.val * min (baskets l.income c s) l.whole.val ≤ U128.max := fun c s => by
     have := us_amtLimitIncome_le y' (filing f) (totals t) (totals t).preferredIn c s
-    exact us_fits (m := 8) (n := 8) (by omega) (le_trans (Nat.min_le_left _ _) (by rw [li]; omega)) (by decide)
+    have := small.foreignLoss
+    exact us_fits (m := 8) (n := 9) (by omega) (le_trans (Nat.min_le_left _ _) (by rw [li]; omega)) (by decide)
   unfold taxes.us.amt_credit taxes.us.regular_credit
   step with credit_on_wide_spec tentative l.whole l.income paid (by omega) fits paidSmall as ⟨c, c_eq⟩
   step as ⟨r, r_eq⟩

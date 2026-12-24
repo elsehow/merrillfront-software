@@ -467,6 +467,12 @@ pub struct Totals {
     pub preferred: Baskets,
     pub cash: u128,
     pub currency_loss: u128,
+    /// Capital losses from outside the US (`Totals.foreignLoss`).
+    pub foreign_loss: u128,
+    /// Passive income arising in Canada before any loss, besides the gains
+    /// of sales (`Totals.ownIncome`), and those gains (`Totals.ownGain`).
+    pub own_income: u128,
+    pub own_gain: u128,
 }
 
 pub fn zero() -> Totals {
@@ -496,6 +502,9 @@ pub fn zero() -> Totals {
         },
         cash: 0,
         currency_loss: 0,
+        foreign_loss: 0,
+        own_income: 0,
+        own_gain: 0,
     }
 }
 
@@ -535,6 +544,9 @@ pub fn add(t: &Totals, u: &Totals) -> Totals {
         },
         cash: t.cash + u.cash,
         currency_loss: t.currency_loss + u.currency_loss,
+        foreign_loss: t.foreign_loss + u.foreign_loss,
+        own_income: t.own_income + u.own_income,
+        own_gain: t.own_gain + u.own_gain,
     }
 }
 
@@ -656,6 +668,7 @@ pub fn member_totals(l: &Limits, m: &Received) -> Totals {
     let i = &m.income;
     let qualified = all_sources(&m.qualified);
     let currency = m.currency_gain as u128;
+    let foreign = foreign_sources(l, m, Category::Passive);
     Totals {
         wages: sub(
             all_sources(&i.wages),
@@ -688,7 +701,7 @@ pub fn member_totals(l: &Limits, m: &Received) -> Totals {
         early: early_from(&m.distributions, 0),
         aged: if 65 <= m.age { 1 } else { 0 },
         foreign: PerCategory {
-            passive: foreign_sources(l, m, Category::Passive),
+            passive: foreign,
             general: foreign_sources(l, m, Category::General),
         },
         preferred: PerCategory {
@@ -697,6 +710,9 @@ pub fn member_totals(l: &Limits, m: &Received) -> Totals {
         },
         cash: m.cash,
         currency_loss: m.currency_loss as u128,
+        foreign_loss: 0,
+        own_income: foreign.canada,
+        own_gain: 0,
     }
 }
 
@@ -1149,16 +1165,85 @@ fn less_uncounted_sources(
     }
 }
 
+/// Whether a foreign capital loss is adjusted (`US.lossApplies`).
+pub fn loss_applies(t: &Totals) -> bool {
+    0 < t.foreign_loss && 0 < long_taxable(&t.capital)
+}
+
+/// The long-term gain the foreign losses offset (`US.lossOffset`).
+pub fn loss_offset(t: &Totals) -> u128 {
+    min(t.foreign_loss, sub(preferred_total(t), preferred(t)))
+}
+
+/// The uncounted part of a basket's gain (`US.basketUncounted`).
+fn basket_uncounted(t: &Totals, gain: u128, uncounted: u128, cell: u128) -> u128 {
+    let part = share(gain + loss_offset(t), cell, preferred_total(t));
+    share(part, uncounted, gain)
+}
+
+/// Each basket's income in a limit when a foreign capital loss is adjusted
+/// (`US.withLoss`): `shares` is what each bears of the return's income, and
+/// `spread` what of the unadjusted loss was spread over the others.
+fn with_loss(t: &Totals, shares: &Baskets, spread: u128, gain: u128, uncounted: u128) -> Baskets {
+    let p = &t.preferred;
+    let (held, more) = (&shares.passive, &shares.general);
+    let have = held.canada + share(loss_offset(t), uncounted, gain);
+    let need = spread + basket_uncounted(t, gain, uncounted, p.passive.canada);
+    let left = min(spread, sub(need, have));
+    let others = held.resourced + more.canada + more.resourced;
+    let a = sub(
+        held.resourced + share(spread, held.resourced, others),
+        basket_uncounted(t, gain, uncounted, p.passive.resourced),
+    );
+    let b = sub(
+        more.canada + share(spread, more.canada, others),
+        basket_uncounted(t, gain, uncounted, p.general.canada),
+    );
+    let c = sub(
+        more.resourced + share(spread, more.resourced, others),
+        basket_uncounted(t, gain, uncounted, p.general.resourced),
+    );
+    let total = a + b + c;
+    PerCategory {
+        passive: PerSource {
+            us: held.us,
+            canada: sub(have, need),
+            resourced: sub(a, share(left, a, total)),
+        },
+        general: PerSource {
+            us: more.us,
+            canada: sub(b, share(left, b, total)),
+            resourced: sub(c, share(left, c, total)),
+        },
+    }
+}
+
+/// The unadjusted loss spread over the other baskets (`US.lossSpread`).
+fn loss_spread(f: Filing, t: &Totals, whole: u128) -> u128 {
+    share(
+        sub(t.foreign_loss, t.own_income + t.own_gain),
+        whole,
+        gross(f, t),
+    )
+}
+
 /// The regular credit's limit (`US.limitWhole`, `US.limitIncome`).
 pub fn limit(y: &Figures, f: Filing, t: &Totals) -> Limit {
     let taxable = taxable_income(y, f, t);
     let shares = bears_all(f, t, taxable);
     if adjusts(y, f, t) {
+        let gain = preferred_taxed(y, f, t);
+        let count = counted_part(y, f, t, gain);
         Limit {
-            whole: regular_base(y, f, t) + counted_part(y, f, t, preferred_taxed(y, f, t)),
-            income: PerCategory {
-                passive: less_uncounted_sources(y, f, t, &shares, Category::Passive),
-                general: less_uncounted_sources(y, f, t, &shares, Category::General),
+            whole: regular_base(y, f, t) + count,
+            income: if loss_applies(t) {
+                let spread = loss_spread(f, t, taxable);
+                with_loss(t, &shares, spread, gain, sub(gain, count))
+            } else {
+                PerCategory {
+                    passive: less_uncounted_sources(y, f, t, &shares, Category::Passive),
+                    general: less_uncounted_sources(y, f, t, &shares, Category::General),
+                }
             },
         }
     } else {
@@ -1288,11 +1373,16 @@ pub fn amt_limit(y: &Figures, f: Filing, t: &Totals) -> Limit {
     let shares = bears_all(f, t, a);
     if amt_adjusts(y, f, t) {
         let gain = amt_gain(y, f, t);
+        let uncounted = sub(gain, amt_counted_part(y, f, t, gain));
         Limit {
-            whole: sub(a, sub(gain, amt_counted_part(y, f, t, gain))),
-            income: PerCategory {
-                passive: amt_less_uncounted_sources(y, f, t, &shares, Category::Passive),
-                general: amt_less_uncounted_sources(y, f, t, &shares, Category::General),
+            whole: sub(a, uncounted),
+            income: if loss_applies(t) {
+                with_loss(t, &shares, loss_spread(f, t, a), gain, uncounted)
+            } else {
+                PerCategory {
+                    passive: amt_less_uncounted_sources(y, f, t, &shares, Category::Passive),
+                    general: amt_less_uncounted_sources(y, f, t, &shares, Category::General),
+                }
             },
         }
     } else {
