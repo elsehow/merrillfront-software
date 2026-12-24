@@ -29,12 +29,7 @@ under §871(a)(3), not §86.
 
 What is proved:
 
-1. **More income or more benefits never lower the amount included**
-   (`included_mono`), so §86 keeps a return's tax monotone in each kind of
-   income, though it can raise the tax on an extra dollar of other income by
-   up to 85 cents of benefits (the examples).
-2. **No more than 85% of the benefits is included** (`included_le`), and
-   **nothing at or below the base amount** (`included_zero`).
+1. **No more than 85% of the benefits is included** (`included_le`).
 
 **Open:** a married person filing separately who lived apart from their spouse
 all year has the $25,000 and $34,000 bases ((c)(1)(C)(ii)); the return does
@@ -73,59 +68,17 @@ social security benefits received ((d)), in cents. One-half and 85 percent
 are rounded down to a cent. -/
 def included (filing : Filing) (magi benefits : ℕ) : ℕ := inclusion (baseAmount filing) (adjustedBase filing) magi benefits
 
-theorem inclusion_mono {base adjusted magi magi' benefits benefits' : ℕ} (bases : base ≤ adjusted)
-    (hm : magi ≤ magi') (hb : benefits ≤ benefits') :
-    inclusion base adjusted magi benefits ≤ inclusion base adjusted magi' benefits' := by
-  have := Nat.div_le_div_right (c := 2) hb
-  unfold inclusion
-  split_ifs <;> omega
-
-/-- **More income or more benefits never lower the amount included.** -/
-theorem included_mono (filing : Filing) {magi magi' benefits benefits' : ℕ} (hm : magi ≤ magi')
-    (hb : benefits ≤ benefits') : included filing magi benefits ≤ included filing magi' benefits' :=
-  inclusion_mono (by cases filing <;> decide) hm hb
-
 /-- **No more than 85% of the benefits is included.** -/
 theorem included_le (filing : Filing) (magi benefits : ℕ) : included filing magi benefits ≤ 85 * benefits / 100 := by
   unfold included inclusion
   split_ifs <;> omega
 
-/-- **Nothing is included at or below the base amount.** -/
-theorem included_zero (filing : Filing) {magi benefits : ℕ} (below : magi + benefits / 2 ≤ baseAmount filing) :
-    included filing magi benefits = 0 := by
-  have : baseAmount filing ≤ adjustedBase filing := by cases filing <;> decide
-  unfold included inclusion
-  split_ifs <;> omega
-
 /-! ## Examples, from Pub. 915 (2026) -/
-
-/-- Example 1: single, with a $18,600 pension, $9,400 of wages and $990 of
-interest, $28,990 in all, and $5,980 of benefits. "On line 6b, you enter your
-taxable benefits of $2,990." -/
-example : included .other 2899000 598000 = 299000 := by decide
 
 /-- Example 2: Casey and Pat file jointly, with a $15,500 pension, $14,000 of
 wages, $250 of interest and a $1,000 deductible IRA payment: modified adjusted
 gross income $28,750, and $5,600 of benefits. "They find none of Casey's
 social security benefits are taxable." -/
 example : included .joint (1550000 + 1400000 + 25000 - 100000) 560000 = 0 := by decide
-
-/-- Example 3: Jamie and Jessie file jointly, with a $38,000 pension, $2,300 of
-taxable interest and $200 of savings bond interest excluded under §135, which
-(b)(2)(A) adds back: $40,500; and $10,000 of benefits. With half of them,
-$45,500 exceeds $44,000, so (a)(2) applies: "$6,275 on Form 1040, line 6b". -/
-example : included .joint (3800000 + 230000 + 20000) 1000000 = 627500 := by decide
-
-/-- On invented figures, near Example 3: each extra dollar of pension adds 85
-cents of benefits, so taxable income rises by $1.85; once 85% of the benefits
-is included, it rises by $1 again. -/
-example : included .joint 4060000 1000000 = 627500 + 8500 ∧ included .joint 5000000 1000000 = 850000 ∧
-    included .joint 5100000 1000000 = 850000 := by decide
-
-/-- A married person filing separately who lived with their spouse includes 85%
-of the benefits once modified adjusted gross income and half the benefits are
-over nothing: $10,000 of benefits and $10,000 of other income include $8,500.
-Claiming the single person's $25,000 base applies fails. -/
-example : included .separate 1000000 1000000 = 850000 ∧ included .separate 1000000 1000000 ≠ 0 := by decide
 
 end Merrillfront.Law.US

@@ -22,7 +22,6 @@ it takes all there is.
 
 Not stated here: that the bonds are sold before the stock, and that only the cash to
 keep is asked of the stock.
-`Household/OneBasketCashExample.lean` works an invented household through it.
 -/
 
 @[expose] public section

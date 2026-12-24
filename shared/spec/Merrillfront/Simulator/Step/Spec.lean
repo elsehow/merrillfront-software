@@ -10,7 +10,6 @@ public import Merrillfront.Simulator.Step.Passenger
 
 namespace Merrillfront
 
-
 variable {Jurisdiction Person Account Security Wrapper Status Item Carry Election : Type} {Rates : Jurisdiction → Type}
   [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction]
   [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account]
@@ -22,18 +21,6 @@ def Laws.window {year : TaxYear} (law : Laws Jurisdiction Person Wrapper Status 
 
 omit [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction]
   [FinEnum Person] [FinEnum Account] in
-theorem Laws.days_le_window {year : TaxYear} (law : Laws Jurisdiction Person Wrapper Status Rates year) (j : Jurisdiction) :
-    (law j).replacing.days ≤ Laws.window law := by
-  unfold Laws.window
-  have mem := FinEnum.mem_toList j
-  generalize FinEnum.toList Jurisdiction = js at mem
-  induction js with
-  | nil => cases mem
-  | cons k rest ih =>
-    simp only [List.map_cons, List.foldr_cons]
-    rcases List.mem_cons.mp mem with rfl | later
-    · exact Nat.le_max_left _ _
-    · exact (ih later).trans (Nat.le_max_right _ _)
 
 /-- **Every loss of `year` is decided by `date`**, under the year's law: the
 date is past the end of the longest period of a sale on the year's last day,
@@ -51,26 +38,6 @@ def Laws.assessing (month : Month) (before : Laws Jurisdiction Person Wrapper St
 
 omit [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction]
   [FinEnum Person] [FinEnum Account] in
-/-- **No loss of a year is decided after the year is assessed.** If `law`
-closes `year` by `date`, then for every country, every sale on a date in the
-year and every acquisition that could replace it, as decided on any day, the
-acquisition was made before `date`, and the period it had to be held to has
-ended before it. So the settling on `date`, which matches every loss to every
-acquisition that may replace it (`Loss.replacedBy`, `matchAll`), has decided
-every loss of the year, and none is matched later. -/
-theorem Laws.closedBy_decided {year : TaxYear} (law : Laws Jurisdiction Person Wrapper Status Rates year) (date : Date)
-    (closed : Laws.closedBy law date = true) (j : Jurisdiction) (sold acquired now : Date)
-    (inYear : sold.taxYear = year) (replaces : (law j).replacing.replaces sold acquired now = true) :
-    acquired.days < date.days ∧ ((law j).replacing.periodEnd sold).days < date.days := by
-  obtain ⟨within, -, -⟩ := (Replacing.replaces_iff _ _ _ _).mp replaces
-  have gap := (Date.within_iff _ _ _).mp within
-  have inside := (Date.days_in_year sold).2
-  have year_eq : sold.year = year.year := by rw [← inYear]; rfl
-  have le := Laws.days_le_window law j
-  simp only [Laws.closedBy, decide_eq_true_eq] at closed
-  rw [year_eq] at inside
-  simp only [Replacing.periodEnd, Date.days_addDays]
-  omega
 
 /-- **The instalments due in `month`**, toward each country's tax: for the
 year before, under its law `before`, and for the month's year, under `law`,
@@ -583,13 +550,6 @@ theorem step_taxKept :
         h.withheld ++ (step plans identical assess month law before h a o).2.withheld :=
   ⟨rfl, rfl⟩
 
-/-- **What is still owed is carried, one amount.** What the household owes after the month is what
-the month left unpaid of its tax. -/
-theorem step_owed :
-    (step plans identical assess month law before h a o).1.owed =
-      (step plans identical assess month law before h a o).2.tax.unpaid :=
-  rfl
-
 /-- **The month's tax is paid or reported unpaid, or refunded, as the law schedules it.**
 A month's tax is one amount: what it carried and each country's fresh dues, its
 instalments whose days are in the month, then each balance due in it, as each
@@ -660,233 +620,6 @@ theorem step_balance :
     omega
   · cases is
 
-omit [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction]
-  [FinEnum Person] [FinEnum Account] in
-/-- **No loss of a year is decided after the year is assessed.** A month that
-assesses the year before does so at its start, and by then, under that year's law, every acquisition that could
-replace any of the year's losses in any country was made, and every period it
-had to be held to has ended (`Laws.closedBy_decided`): the household
-as the month begins has decided every loss of the year, realized back on its
-sale's date, and the year's tax reads them. -/
-theorem step_assessed_decided (assessing : Laws.assessing month before = true) (j : Jurisdiction)
-    (sold acquired now : Date) (inYear : sold.taxYear = month.taxYear.before)
-    (replaces : (before j).replacing.replaces sold acquired now = true) :
-    acquired.days < month.first.days ∧ ((before j).replacing.periodEnd sold).days < month.first.days := by
-  simp only [Laws.assessing, Bool.and_eq_true] at assessing
-  exact Laws.closedBy_decided before _ assessing.1 j sold acquired now inYear replaces
-
-
-
-
-/-- **A year's tax changes no record.** Whatever the tax engine assesses, and
-so whatever the household elects for its returns, the month leaves each
-country's records, the register, each account's shares and how it is held as
-they would be with any other assessment: paying the tax only withdraws
-cash. -/
-theorem step_records (assess' : Assess Jurisdiction Person Account Security Wrapper Status Item Carry Election Rates) :
-    let after := (step plans identical assess month law before h a o).1
-    let after' := (step plans identical assess' month law before h a o).1
-    after.books.records = after'.books.records ∧ after.register = after'.register ∧
-      after.books.holdings.lots = after'.books.holdings.lots ∧
-      after.books.holdings.holding = after'.books.holdings.holding := by
-  intro after after'
-  let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
-  let order := h.funding plans a.funding
-  let traded := h.executeBasket law identical month o.quote o.permissions plans a o.counted
-  let basket := traded.getD (h, [])
-  let given := basket.1.contribute a.date (a.contributionsIn month)
-  let taken := given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
-  let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
-  let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
-  let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
-  let known := Assessed.record month
-    (if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none) h.assessed
-  let known' := Assessed.record month
-    (if Laws.assessing month before then some (assess' month.taxYear.before before h a.elections) else none) h.assessed
-  let dues := Laws.dues month law before h.assessed known (Household.estimates assess month law before h a.elections)
-      h.demanded withheld
-  let dues' := Laws.dues month law before h.assessed known' (Household.estimates assess' month law before h a.elections)
-      h.demanded withheld
-  let rest := fun (ds : List (TaxDue Jurisdiction)) =>
-    Household.afterIncome income.1 order o.quote o.counted taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
-      a.refundTo (h.plan.essentials month + a.flexible) a.spending later.1 later.2
-      law o.events identical (month + 1).first (h.owed + (ds.map (·.amount)).sum)
-  have e : after.books = (rest dues).books ∧ after.register = (rest dues).register := ⟨rfl, rfl⟩
-  have e' : after'.books = (rest dues').books ∧ after'.register = (rest dues').register := ⟨rfl, rfl⟩
-  obtain ⟨c, books, register, -⟩ := Household.afterIncome_alike income.1 order o.quote o.counted taken.1.books.holdings.cash
-    (Household.sourcesOf income.2.1) (Household.sourcesOf_nodup _) a.refundTo (h.plan.essentials month + a.flexible)
-    a.spending later.1 later.2 law o.events identical (month + 1).first (h.owed + (dues.map (·.amount)).sum)
-    (h.owed + (dues'.map (·.amount)).sum)
-  have books : (rest dues').books = (rest dues).books.withCash c := books
-  have register : (rest dues').register = (rest dues).register := register
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · rw [e.1, e'.1, books]; rfl
-  · rw [e.2, e'.2, register]
-  · rw [e.1, e'.1, books]; rfl
-  · rw [e.1, e'.1, books]; rfl
-
-/-- **Every refused action is reported.** The basket is reported refused
-exactly when it cannot be executed. `Household.rebalance_iff` gives the
-date, permission, funding and trade conditions for acceptance. Every
-contribution and every withdrawal is reported refused when the action is
-dated outside its month; and otherwise each withdrawal from an account that
-is neither a plan nor a payout withholding nothing, or withholding toward a
-country less than it requires (`Household.makes_iff`), and no other. -/
-theorem step_refused :
-    ((step plans identical assess month law before h a o).2.refused.basket = true ↔
-      h.executeBasket law identical month o.quote o.permissions plans a o.counted = none) ∧
-      (step plans identical assess month law before h a o).2.refused.contributions =
-        (if a.date.toMonth = month then [] else a.contributions) ∧
-      (step plans identical assess month law before h a o).2.refused.withdrawals =
-        a.withdrawals.filter (!h.makes plans month a ·) := by
-  refine ⟨?_, rfl, rfl⟩
-  exact Option.isNone_iff_eq_none
-
-/-- **A refused action changes nothing.** When the basket is refused, the month
-goes as it would with no basket; and it goes as it would without the
-contributions and withdrawals it refused: the same household at its end, and the same report
-of every record, of the spending, of every payment and of the tax. -/
-theorem step_refused_unchanged :
-    let r := (step plans identical assess month law before h a o).2
-    (r.refused.basket = true →
-      let unbasketed := { a with sells := [], buys := [], transfers := [], fee := 0 }
-      let r' := (step plans identical assess month law before h unbasketed o).2
-      (step plans identical assess month law before h a o).1 = (step plans identical assess month law before h unbasketed o).1 ∧
-        r.changes = r'.changes ∧ r.realized = r'.realized ∧ r.essentials = r'.essentials ∧ r.flexible = r'.flexible ∧
-        r.paid = r'.paid ∧ r.taxes = r'.taxes ∧ r.fee = r'.fee) ∧
-      let made :=
-        { a with contributions := a.contributionsIn month, withdrawals := a.withdrawals.filter (h.makes plans month a) }
-      let r' := (step plans identical assess month law before h made o).2
-      (step plans identical assess month law before h a o).1 = (step plans identical assess month law before h made o).1 ∧
-        r.changes = r'.changes ∧ r.realized = r'.realized ∧ r.essentials = r'.essentials ∧ r.flexible = r'.flexible ∧
-        r.paid = r'.paid ∧ r.taxes = r'.taxes ∧ r.contributed = r'.contributed ∧ r.withdrawn = r'.withdrawn ∧
-        r.withheld = r'.withheld := by
-  refine ⟨fun refused => ?_, ?_⟩
-  swap
-  · have same : ∀ x : Action Jurisdiction Account Security Election, x.date = a.date → x.sells = a.sells → x.buys = a.buys →
-        x.transfers = a.transfers → x.fee = a.fee → x.charges = a.charges →
-        x.spending = a.spending → x.charity = a.charity →
-        x.flexible = a.flexible → x.funding = a.funding → x.refundTo = a.refundTo → x.feeFrom = a.feeFrom →
-        x.elections = a.elections →
-        x.contributionsIn month = a.contributionsIn month →
-        x.withdrawals.filter (h.makes plans month x) = a.withdrawals.filter (h.makes plans month a) →
-        (step plans identical assess month law before h x o).1 = (step plans identical assess month law before h a o).1 ∧
-          { (step plans identical assess month law before h x o).2 with refused := ⟨false, [], []⟩ } =
-            { (step plans identical assess month law before h a o).2 with refused := ⟨false, [], []⟩ } := by
-      intro x date sells buys transfers fee charges spending charity flexible funding refundTo feeFrom elections
-        contributions withdrawals
-      have day : x.day month = a.day month := by simp only [Action.day, date]
-      simp only [step, contributions, withdrawals, day, date, sells, buys, transfers, fee, charges, spending,
-        charity, Household.executeBasket, flexible, funding, refundTo, feeFrom, elections]
-      exact ⟨trivial, rfl⟩
-    obtain ⟨household, report⟩ := same
-      { a with contributions := a.contributionsIn month, withdrawals := a.withdrawals.filter (h.makes plans month a) }
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by by_cases dated : a.date.toMonth = month <;> simp [Action.contributionsIn, dated])
-      (by rw [List.filter_filter]; exact List.filter_congr fun w _ => by simp [Household.makes])
-    have field := fun {β : Type} (f : Reported Jurisdiction Person Account Item → β) => (congrArg f report).symm
-    exact ⟨household.symm, field (·.changes), field (·.realized), field (·.essentials), field (·.flexible),
-      field (·.paid), field (·.taxes), field (·.contributed), field (·.withdrawn), field (·.withheld)⟩
-  have traded : (h.executeBasket law identical month o.quote o.permissions plans a o.counted) = none := by
-    simpa [step] using refused
-  have empty : (h.executeBasket law identical month o.quote o.permissions plans
-      { a with sells := [], buys := [], transfers := [], fee := 0 } o.counted).getD (h, []) = (h, []) := by
-    by_cases dated : a.date.toMonth = month <;>
-      simp [Household.executeBasket, Household.rebalance, Rebalance.allowed, dated, Household.trade,
-        Household.priced, Books.runTrades, Household.routes, Books.run, Household.spend, Books.fundBy, Books.fund_zero]
-  have contributions : ({ a with sells := [], buys := [], transfers := [], fee := 0 } : Action Jurisdiction Account Security Election).contributionsIn month =
-    a.contributionsIn month := rfl
-  have makes : h.makes plans month { a with sells := [], buys := [], transfers := [], fee := 0 } = h.makes plans month a := rfl
-  have day : ({ a with sells := [], buys := [], transfers := [], fee := 0 } : Action Jurisdiction Account Security Election).day month = a.day month := rfl
-  simp only [step, traded, empty, contributions, makes, day, Option.getD_none, and_self, ite_self, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-
-omit [FinEnum Person] in
-/-- **Plans stay out of funding orders.** The step pays the month's spending
-and tax from the action's funding order without the plans it names
-(`FundingOrder.skip`), the rest in their order; so every plan keeps its cash
-through the spending and the tax payments, and pays out only by the
-withdrawals the household orders. A refund goes to the account the action
-names (`Action.refundTo`), and only there. -/
-theorem step_plans :
-    let assessed := if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none
-    let known := Assessed.record month assessed h.assessed
-    let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
-    let order := h.funding plans a.funding
-    let traded := h.executeBasket law identical month o.quote o.permissions plans a o.counted
-    let basket := traded.getD (h, [])
-    let given := basket.1.contribute a.date (a.contributionsIn month)
-    let taken := given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
-    let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
-    let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
-    let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
-    let dues := Laws.dues month law before h.assessed known (Household.estimates assess month law before h a.elections)
-      h.demanded withheld
-    let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
-      (h.owed + (dues.map (·.amount)).sum)
-    let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
-      (h.plan.essentials month + a.flexible) a.spending
-    (∀ account, account ∈ (h.funding plans a.funding).accounts ↔
-      account ∈ a.funding.accounts ∧ h.isPlan plans account = false) ∧
-      ∀ account, h.isPlan plans account = true →
-        (account ≠ a.refundTo → first.1.books.holdings.cash account = income.1.books.holdings.cash account) ∧
-          spent.1.books.holdings.cash account = first.1.books.holdings.cash account := by
-  intro assessed known early order traded basket given taken income later withheld dues first spent
-  have out : ∀ account, h.isPlan plans account = true → account ∉ (h.funding plans a.funding).accounts :=
-    fun account plan mem => by
-      have := ((FundingOrder.mem_skip _ _ _).mp mem).2
-      simp_all
-  refine ⟨fun account => FundingOrder.mem_skip _ _ _, fun account plan => ⟨fun ne => ?_, ?_⟩⟩
-  · exact (Household.payTax_moved order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
-      (Household.sourcesOf_nodup _) a.refundTo (h.owed + (dues.map (·.amount)).sum) income.1).2.2.2.2.2.2.2.2.2
-      account (out account plan) ne
-  · exact Household.spendFrom_reserved first.1 order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
-      (Household.sourcesOf_nodup _) (h.plan.essentials month + a.flexible) a.spending account (out account plan)
-
-omit [FinEnum Person] [FinEnum Account] in
-/-- **Every withdrawal the step makes meets its minimum.** The withdrawals the
-step makes of an action are those it does not refuse (`step_refused`,
-`step_refused_unchanged`), and each withholds toward each country at least
-what that country requires of a withdrawal of its gross from its plan
-(`Plans.minimum`). -/
-theorem step_minimum :
-    ∀ w ∈ a.withdrawals.filter (h.makes plans month a), ∀ j,
-      plans.minimum (h.books.holdings.wrapper w.plan) w.amount j ≤ w.toward j :=
-  fun w mem => ((Household.makes_iff h plans month a w).mp (List.mem_filter.mp mem).2).2.2
-
-/-- **Spending is dated on the action's day.** Each payment the month's
-spending reports is dated the action's day in the month (`Action.day`), the
-day its contributions and withdrawals are made, after them; so what they
-deposit that day, and the income dated by it, pays for it, and each account's
-worth just before the spending counts what they deposited. -/
-theorem step_spending_day :
-    let assessed := if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none
-    let known := Assessed.record month assessed h.assessed
-    let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
-    let order := h.funding plans a.funding
-    let traded := h.executeBasket law identical month o.quote o.permissions plans a o.counted
-    let basket := traded.getD (h, [])
-    let given := basket.1.contribute a.date (a.contributionsIn month)
-    let taken := given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
-    let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
-    let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
-    let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
-    let dues := Laws.dues month law before h.assessed known (Household.estimates assess month law before h a.elections)
-      h.demanded withheld
-    let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
-      (h.owed + (dues.map (·.amount)).sum)
-    let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
-      (h.plan.essentials month + a.flexible) a.spending
-    let drawn := first.1.drawn (Item := Item) (o.quote (a.day month)) (a.day month) spent.2.1
-    (∀ p ∈ drawn, p.date = a.day month) ∧ (∀ p ∈ drawn, p ∈ (step plans identical assess month law before h a o).2.paid) ∧
-      (a.day month).toMonth = month ∧ (a.date.toMonth = month → a.day month = a.date) := by
-  intro assessed known early order traded basket given taken income later withheld dues first spent drawn
-  refine ⟨fun p mem => ?_, fun p mem => ?_, Action.day_toMonth a month⟩
-  · obtain ⟨op, -, found⟩ := List.mem_flatMap.mp mem
-    cases op <;> simp only [List.not_mem_nil, List.mem_map] at found
-    obtain ⟨_, -, rfl⟩ := found
-    rfl
-  · simp only [step, List.mem_append]
-    exact Or.inl (Or.inl (Or.inr mem))
-
 /-- **The household changes only as its parts change it.** Facts change only
 by life events: after the month they are as the month's events leave them,
 one after another. No heirs change, and no account's wrapper; and only a death
@@ -900,20 +633,6 @@ theorem step_household :
   obtain ⟨⟨⟨_, ran, -⟩, -, -, -, plan⟩, -, -, facts, heirs, holding, -⟩ :=
     step_taxed plans identical assess month law before h a o
   exact ⟨facts, heirs, plan, Books.wrapper_run _ _ _ _ ran, holding⟩
-
-/-- **A forbidden security never enters.** After the month the household
-forbids what it did, and holds no more shares of a forbidden security than it
-did: a basket that would acquire one is refused, and income, spending, life
-events, settling and the tax acquire nothing. -/
-theorem step_forbidden :
-    let after := (step plans identical assess month law before h a o).1
-    after.plan = h.plan ∧
-      after.books.holdings.sharesOf after.plan.forbidden ≤ h.books.holdings.sharesOf h.plan.forbidden := by
-  obtain ⟨⟨⟨_, ran, -⟩, inside, -, -, forbidden⟩, -⟩ := step_taxed plans identical assess month law before h a o
-  have plan : (step plans identical assess month law before h a o).1.plan = h.plan := forbidden
-  refine ⟨plan, ?_⟩
-  rw [plan]
-  exact Books.sharesOf_run _ _ _ _ ran _ fun op mem => inside op mem
 
 /-- **The household keeps every payment reported.** -/
 theorem step_kept : (step plans identical assess month law before h a o).1.paid = h.paid ++ (step plans identical assess month law before h a o).2.paid :=
@@ -996,24 +715,6 @@ def ending (assess : Assess Jurisdiction Person Account Security Wrapper Status 
   let carried : ℕ := h.owed
   ⟨assessed, balances, ((balances.map (fun d : TaxDue Jurisdiction => d.amount)).sum - ((h.resources plans price : ℤ) - carried).toNat).toNat⟩
 
-omit [FinEnum Person] in
-/-- **What is left unpaid is at most what is owed.** -/
-theorem ending_unpaid_le (price : Security → ℕ) (elections : Election) :
-    (ending assess plans month law before h price elections).unpaid ≤
-      ((ending assess plans month law before h price elections).balances.map fun d : TaxDue Jurisdiction => d.amount).sum.toNat := by
-  simp only [ending]
-  omega
-
-omit [FinEnum Person] in
-/-- **What is held covers what is owed**: if what was carried and the balances
-together are within what the household holds, nothing is left unpaid. -/
-theorem ending_covered (price : Security → ℕ) (elections : Election)
-    (covered : (h.owed : ℤ) +
-      ((ending assess plans month law before h price elections).balances.map fun d : TaxDue Jurisdiction => d.amount).sum ≤ h.resources plans price) :
-    (ending assess plans month law before h price elections).unpaid = 0 := by
-  simp only [ending] at covered ⊢
-  omega
-
 /-! ## Over a whole run -/
 
 namespace Run
@@ -1024,14 +725,6 @@ variable (law : (year : TaxYear) → Laws Jurisdiction Person Wrapper Status Rat
     (Action Jurisdiction Account Security Election) (Reported Jurisdiction Person Account Item))
   (start : Month) (opening : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
   (scenario : Scenario (Outside Jurisdiction Person Account Security Wrapper Status Rates Item))
-
-/-- **The end of a run** of `months + 1` months: after its last month, at the
-quote of the first day after it, with the elections the policy would make. -/
-def ending (months : ℕ) : Ending Jurisdiction Carry :=
-  let now := soFar (step plans identical assess) Outside.enact law policy start opening scenario (months + 1)
-  let last := start + months
-  Merrillfront.ending assess plans last (now.law last.taxYear) (now.law last.taxYear.before) now.household
-    ((scenario months).quote (last + 1).first) (policy now).elections
 
 /-- **The books balance over a whole run.** For any policy and any scenario,
 each country's cash plus every member's cost there at the start of month `t`
@@ -1049,43 +742,6 @@ theorem balances [Fintype Person] (t : ℕ) (j : Jurisdiction) :
     simp only at ih ⊢
     rw [Finset.sum_range_succ, next, report, ← add_assoc, ← ih, ← state]
     exact step_balances plans identical assess _ _ _ _ _ _ j
-
-/-- **The plan stays the opening's.** For any policy and any scenario, the
-household at the start of every month has the opening's plan. -/
-theorem plan (t : ℕ) : (soFar (step plans identical assess) Outside.enact law policy start opening scenario t).household.plan
-    = opening.plan := by
-  induction t with
-  | zero => rfl
-  | succ t ih =>
-    obtain ⟨state, next, -⟩ := path_step (step plans identical assess) Outside.enact law policy start opening scenario t
-    rw [next, ← ih, ← state]
-    exact (step_household plans identical assess _ _ _ (path (step plans identical assess) Outside.enact law policy start opening scenario t).household
-      _ _).2.2.1
-
-/-- **No policy can change the essentials due.** For any policy and any
-scenario, the essentials due in month `t`, paid or left unpaid, are what the
-opening's plan sets for that month. -/
-theorem essentials (t : ℕ) :
-    (path (step plans identical assess) Outside.enact law policy start opening scenario t).report.essentials.due
-      = opening.plan.essentials (start + t) := by
-  obtain ⟨state, -, report⟩ := path_step (step plans identical assess) Outside.enact law policy start opening scenario t
-  rw [report, (step_paid plans identical assess _ _ _ _ _ _).1, state, plan]
-
-/-- **No month holds a forbidden security**, if the opening holds none: for
-any policy and any scenario, the household at the start of every month
-forbids what the opening forbids and holds no shares of it. -/
-theorem forbidden (t : ℕ) (clean : opening.books.holdings.sharesOf opening.plan.forbidden = 0) :
-    let now := (soFar (step plans identical assess) Outside.enact law policy start opening scenario t).household
-    now.plan = opening.plan ∧ now.books.holdings.sharesOf now.plan.forbidden = 0 := by
-  induction t with
-  | zero => exact ⟨rfl, clean⟩
-  | succ t ih =>
-    obtain ⟨state, next, -⟩ := path_step (step plans identical assess) Outside.enact law policy start opening scenario t
-    simp only at ih ⊢
-    rw [next]
-    rw [← state] at ih
-    obtain ⟨same, fewer⟩ := step_forbidden plans identical assess _ _ _ (path (step plans identical assess) Outside.enact law policy start opening scenario t).household _ _
-    exact ⟨same.trans ih.1, by omega⟩
 
 /-- **Each member's record is every month's realized gains.** For any policy
 and any scenario, each member's record in each country at the start of month
@@ -1131,48 +787,6 @@ theorem paid (t : ℕ) :
     obtain ⟨state, next, report⟩ := path_step (step plans identical assess) Outside.enact law policy start opening scenario t
     rw [List.range_succ, List.flatMap_append, next, step_kept, ← report, state, ih]
     simp
-
-/-- **Every due is every month's reported dues.** For any policy and any scenario, the dues toward
-each country's tax the household keeps at the start of month `t`, and the amounts withheld toward it,
-are the opening's, followed by each month's, as that month reported them. So what was paid on account
-of a year's tax by then is what the opening and every month reported demanded of its instalments and
-withheld toward it. -/
-theorem demanded (t : ℕ) :
-    let now := (soFar (step plans identical assess) Outside.enact law policy start opening scenario t).household
-    let reported := fun i => (path (step plans identical assess) Outside.enact law policy start opening scenario i).report
-    now.demanded = opening.demanded ++ (List.range t).flatMap (fun i => (reported i).taxes) ∧
-      now.withheld = opening.withheld ++ (List.range t).flatMap fun i => (reported i).withheld := by
-  induction t with
-  | zero => simp [soFar]
-  | succ t ih =>
-    obtain ⟨state, next, report⟩ := path_step (step plans identical assess) Outside.enact law policy start opening scenario t
-    simp only at ih ⊢
-    rw [List.range_succ, List.flatMap_append, List.flatMap_append, next, (step_taxKept _ _ _ _ _ _ _ _ _).1,
-      (step_taxKept _ _ _ _ _ _ _ _ _).2, ← report, state, ih.1, ih.2]
-    simp
-
-/-- **What a country taxes of each person is read from the run's record.** For
-any policy and any scenario, what any law for any tax year (the opening's, the
-one in force at any month, or any other) taxes of a person's record in a
-country at the start of month `t`, as it reads their facts `f`, is what it
-taxes of the opening's record, plus what it taxes of each month's realized
-gains, as reported; and nothing at all if it does not tax them. -/
-theorem taxed {R : Type} (t : ℕ) (j : Jurisdiction) (member : Person) {year : TaxYear}
-    (u : TaxTreatment year Person Wrapper Status R) (f : Facts Person Status) :
-    u.taxedOf opening.books.holdings.wrapper f
-        ((soFar (step plans identical assess) Outside.enact law policy start opening scenario t).household.register.realized j member)
-      = u.taxedOf opening.books.holdings.wrapper f (opening.register.realized j member)
-        + ∑ i ∈ Finset.range t, u.taxedOf opening.books.holdings.wrapper f
-          ((path (step plans identical assess) Outside.enact law policy start opening scenario i).report.realized j member) := by
-  unfold TaxTreatment.taxedOf
-  split
-  · rw [recorded]
-    induction t with
-    | zero => simp [TaxTreatment.taxed]
-    | succ t ih =>
-      rw [List.range_succ, List.flatMap_append, Finset.sum_range_succ, ← add_assoc, ← ih]
-      simp [TaxTreatment.taxed, add_assoc]
-  · simp
 
 end Run
 

@@ -15,7 +15,6 @@ answer, and the translated Rust gives it (`invest_spec`, `exchange_spec`).
 
 Not stated here: that a fund is barred when the proved purchase check refuses it alone
 (`BrokerBasketCheck.lean`), which the caller asks of each fund.
-`Household/OneBasketShelteredExample.lean` works three invented accounts through it.
 -/
 
 @[expose] public section

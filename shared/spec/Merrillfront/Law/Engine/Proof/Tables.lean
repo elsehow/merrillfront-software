@@ -54,8 +54,6 @@ section Small
 
 variable {x : taxes.returns.Input}
 
-theorem input_people (x : taxes.returns.Input) : (input x).people = x.people.length := rfl
-
 theorem bound_eq : Engine.Input.bound = 2 ^ 50 := rfl
 
 /-- Every payment, read among the people. -/
@@ -176,13 +174,6 @@ theorem small_losses (hs : (input x).Small) (p : Fin x.people.length) :
   simp only [Engine.Input.carrySize, US.Losses.total] at this
   show ((input x).carried p).usLosses.short ≤ _ ∧ ((input x).carried p).usLosses.long ≤ _ ∧
     ((input x).carried p).canadaLosses ≤ _
-  omega
-
-theorem small_sponsorWages (hs : (input x).Small) (p : Fin x.people.length) :
-    (x.people.val[p.val]'(by simp)).carried.sponsor_wages.val ≤ 2 ^ 50 := by
-  have := small_carry hs p
-  simp only [Engine.Input.carrySize] at this
-  show ((input x).carried p).sponsorWages ≤ _
   omega
 
 /-- Each investment a person carries in. -/
@@ -804,8 +795,6 @@ structure Rep0At (cad : alloc.vec.Vec taxes.Payment)
   usGain : ug.val = usGainS x g us p
   caGain : cg.val = ca.taxed g.wrapper ((input x).canadaGains p) - Returns.donated (paidCA p) true
 
-abbrev Rep0 := Rep0At x g us ca x.paid (paidS x)
-
 /-- The first loop's tables, every person's. -/
 def Tab0At (cad : alloc.vec.Vec taxes.Payment) (paidCA : Fin x.people.length → List (Payment (Fin x.people.length) ℕ Item))
     (paid : alloc.vec.Vec (alloc.vec.Vec Usize)) (xs_us xs_ca : alloc.vec.Vec (alloc.vec.Vec (Usize × taxes.treaty.Item)))
@@ -815,8 +804,6 @@ def Tab0At (cad : alloc.vec.Vec taxes.Payment) (paidCA : Fin x.people.length →
     ∀ q : Fin x.people.length, ∃ a u c ug cg, paid.val[q.val]? = some a ∧ xs_us.val[q.val]? = some u ∧
       xs_ca.val[q.val]? = some c ∧ us_gain.val[q.val]? = some ug ∧ ca_gain.val[q.val]? = some cg ∧
       Rep0At x g us ca cad paidCA q a u c ug cg
-
-abbrev Tab0 := Tab0At x g us ca x.paid (paidS x)
 
 variable {x g us ca}
 
@@ -848,9 +835,6 @@ theorem small_giftGain (hs : (input x).Small) (p : Fin x.people.length) : total 
   have := small_donated hs p
   omega
 
-theorem Rep0.caGain_common {p : Fin x.people.length} {a u c ug cg} (h : Rep0 x g us ca p a u c ug cg) :
-    cg.val = caGainS x g ca p := h.caGain
-
 theorem Rep0.paidTotal {cad paidCA} {p : Fin x.people.length} {a u c ug cg} (h : Rep0At x g us ca cad paidCA p a u c ug cg)
     (hs : (input x).Small) : total (placesAs (personOr x.people.length p) x.paid a) (·.amount) ≤ 2 ^ 50 := by
   rw [h.paid]; exact small_paidS hs p
@@ -866,10 +850,6 @@ theorem pairs_le_items {P : Type} (who : Usize → P) (paid : alloc.vec.Vec taxe
 theorem Rep0.usFits {cad paidCA} {p : Fin x.people.length} {a u c ug cg} (h : Rep0At x g us ca cad paidCA p a u c ug cg)
     (hs : (input x).Small) : total (pairsOf x.paid u.val) (·.1) ≤ 2 ^ 50 :=
   le_trans (pairs_le_items _ _ _ _ _ _ h.xsUS) (small_paidS hs p)
-
-theorem Rep0.caFits {p : Fin x.people.length} {a u c ug cg} (h : Rep0 x g us ca p a u c ug cg)
-    (hs : (input x).Small) : total (pairsOf x.paid c.val) (·.1) ≤ 2 ^ 50 :=
-  le_trans (pairs_le_items _ _ _ _ _ _ h.xsCA) (small_paidS hs p)
 
 theorem usGainS_le (hs : (input x).Small) (p : Fin x.people.length) : (usGainS x g us p).natAbs ≤ 2 ^ 50 := by
   have := taxed_natAbs_le us g.wrapper ((input x).usGains p)
@@ -994,13 +974,6 @@ theorem year1_loop0_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
   · refine ⟨by simp, by simp, by simp, by simp, by simp, by simp, fun q hq => by simp at hq⟩
 
 end Setting
-
-theorem year1_loop0_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca) :
-    taxes.returns.year1_at_loop0 x.year x.people x.wrappers x.us_shelters x.canada_shelters x.paid x.paid
-      (alloc.vec.Vec.len x.people) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _)
-      (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize ⦃ r =>
-      Tab0 x g us ca r.1 r.2.1 r.2.2.1 r.2.2.2.1 r.2.2.2.2 ⦄ := by
-  exact year1_loop0_at_spec hv hs hd x.paid (paidS x) rfl (fun _ _ _ reading => reading) (small_giftGain hs)
 
 /-! ## The US tax on each person's income arising in the US -/
 
@@ -1336,10 +1309,6 @@ end Setting
 theorem overFifteen_le (k : Kind) (income paid : ℕ) : Canada.overFifteen k income paid ≤ paid := by
   unfold Canada.overFifteen; split <;> omega
 
-theorem nonBusinessIncomeTax_le (k : Kind) (income paid claim : ℕ) :
-    Canada.nonBusinessIncomeTax k income paid claim ≤ paid := by
-  unfold Canada.nonBusinessIncomeTax; omega
-
 theorem caBaseAt_amount_le {P : Type} (g : Given P ℕ) (p : P) (xs inUSD : List (Payment P ℕ Item × CanadaUS.Item)) (gain : ℕ)
     (gainAt : Source) (deducted : ℕ) (k : Kind) (s : Source) :
     (Returns.caBaseAt g p xs inUSD gain gainAt deducted).amount k s ≤
@@ -1349,11 +1318,6 @@ theorem caBaseAt_amount_le {P : Type} (g : Given P ℕ) (p : P) (xs inUSD : List
   split
   · split <;> omega
   · omega
-
-theorem caBase_amount_le {P : Type} (g : Given P ℕ) (p : P) (xs : List (Payment P ℕ Item × CanadaUS.Item)) (gain : ℕ)
-    (gainAt : Source) (deducted : ℕ) (k : Kind) (s : Source) :
-    (Returns.caBase g p xs gain gainAt deducted).amount k s ≤
-      2 * total xs (·.1.amount) + gain := caBaseAt_amount_le g p xs xs gain gainAt deducted k s
 
 theorem usIncomeWithin_of (i : taxes.Income) {m : ℕ} (h : ∀ k s, (income i).amount k s ≤ m) : usIncomeWithin m i :=
   ⟨⟨h .wages .us, h .wages .canada, h .wages .resourced⟩, ⟨h .interest .us, h .interest .canada, h .interest .resourced⟩,
@@ -1474,14 +1438,11 @@ structure Rep1At (view : Stages.Views x.people.length) (caGain : Fin x.people.le
   canadaPaid : baskets cp = Stages.At.canadaPaid g us ca view (usGainS x g us) caGain (input x).carried q
   canadaPaidLe : ∀ c s, baskets cp c s ≤ 2 ^ 76
 
-abbrev Rep1 := Rep1At x g us ca (Stages.Views.common (paidS x)) (caGainS x g ca)
-
 variable {x g us ca}
 
 theorem fromUS_filter_le (L : Kind → ℕ) (B : ℕ) (c : US.Category) (h1 : L .wages ≤ B) (h2 : L .dividends ≤ B)
     (h3 : L .pensions ≤ B) : total (Returns.fromUS.filter (US.category · = c)) L ≤ 2 * B := by
   cases c <;> simp [total, Returns.fromUS, US.category] <;> omega
-
 
 end Setting
 
@@ -1495,13 +1456,6 @@ variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
 
 theorem giftsSmall_of (hv : InputValid x) (hs : (input x).Small) : GiftsSmall x := fun q =>
   ⟨(hv.carried _ (List.getElem_mem _)).2.2, (small_gifts hv hs q).1⟩
-
-theorem paidRep_of (hs : (input x).Small) {paid xs_us xs_ca us_gain ca_gain}
-    (h0 : Tab0 x g us ca paid xs_us xs_ca us_gain ca_gain) : PaidRep x paid := by
-  intro q
-  obtain ⟨-, -, -, -, -, rows⟩ := h0
-  obtain ⟨a, u, c, ug, cg, ha, -, -, -, -, rep⟩ := rows q
-  exact ⟨a, ha, rep.range, rep.paid, small_paidS hs q⟩
 
 set_option maxHeartbeats 4000000 in
 theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
@@ -1943,25 +1897,6 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       simp only [WP.spec_ok]
       exact ⟨by omega, by omega, by omega, fun q => facts q (by omega)⟩
   · refine ⟨by simp, by simp, by simp, by simp, fun q hq => by simp at hq⟩
-set_option maxHeartbeats 4000000 in
-theorem year1_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
-    {paid xs_us xs_ca us_gain ca_gain} (h0 : Tab0 x g us ca paid xs_us xs_ca us_gain ca_gain)
-    (tax : alloc.vec.Vec taxes.returns.FromUs)
-    (htax : ∀ q : Fin x.people.length, ∃ t, tax.val[q.val]? = some t ∧ RepTax (x := x) (g := g) (us := us) q t) :
-    taxes.returns.year1_at_loop1 x.year x.people x.wrappers x.joint x.joint_before x.us_shelters x.canada_shelters
-      x.us_figures x.canada_rates x.paid x.sales x.paid (alloc.vec.Vec.len x.people) paid xs_us xs_ca ca_gain tax
-      (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize ⦃ r =>
-      r.1.length = x.people.length ∧ r.2.1.length = x.people.length ∧ r.2.2.length = x.people.length ∧
-      ∀ q : Fin x.people.length, ∃ f t cp, r.1.val[q.val]? = some f ∧
-        r.2.1.val[q.val]? = some t ∧ r.2.2.val[q.val]? = some cp ∧ Rep1 x g us ca q f t cp ⦄ := by
-  apply year1_loop1_at_spec hv hs hd x.paid (Stages.Views.common (paidS x)) rfl (caGainS x g ca)
-    (by intro; rfl) rfl (small_giftGain hs) (caGainS_le (g := g) (ca := ca) hs) h0 (paidRep_of hs h0) _ tax htax
-  intro p c hc
-  obtain ⟨-, -, -, -, -, rows⟩ := h0
-  obtain ⟨a, u, c', ug, cg, -, -, hc', -, -, rep⟩ := rows p
-  have same := Option.some.inj (hc.symm.trans hc')
-  subst c'
-  exact rep.xsCA
 
 end Setting
 
@@ -1975,8 +1910,8 @@ variable (x : taxes.returns.Input) (g : Given (Fin x.people.length) ℕ)
 
 /-- **What the Rust's tables of a year mean**: every table has a row for each
 of the `n` people, and the row of person `p` is the specification's stages
-of `p` (`Rep0`: their payments, what each country reads of them and each
-country's gain, Canada's reading being one the Rust does not keep; `Rep1`: Canada's return as filed, where their gain arises,
+of `p` (their payments, what each country reads of them and each
+country's gain, Canada's reading being one the Rust does not keep; Canada's return as filed, where their gain arises,
 the treaty's credits and Canada's tax on each category's income from each
 source), with the bounds the returns' lemmas need. -/
 structure TablesRepAt (cad : alloc.vec.Vec taxes.Payment) (view : Stages.Views x.people.length)

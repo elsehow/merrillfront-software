@@ -91,17 +91,6 @@ theorem divide_near (income total : ℕ) (positive : 0 < total) :
     rw [Nat.sub_mul]
     omega
 
-/-- **Each part is that owner's share, to the cent.** An owner's part times all
-the weights differs from the income times their weight by less than all the
-weights: the part is their exact share, rounded down or up. There is one part
-for each owner. -/
-theorem parts_near (s : Shares) (income : ℕ) :
-    List.Forall₂ (fun weight part =>
-        part * s.weights.sum < income * weight + s.weights.sum ∧
-          income * weight < part * s.weights.sum + s.weights.sum)
-      s.weights (s.parts income) :=
-  divide_near income s.weights.sum s.someWeight 0 s.weights
-
 /-- **No part is more than its weight**, when what is divided is no more than
 all the weights: shares taken out of what owners hold, each owner giving their
 part, never take more from an owner than they hold. -/

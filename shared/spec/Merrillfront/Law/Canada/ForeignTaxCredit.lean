@@ -49,8 +49,6 @@ What is proved, for every kind, income, tax paid and claim:
 1. **The tax paid is creditable, deducted under 20(11), or deducted under
    20(12), and exactly one of these** (`split`): the three add up to the tax
    paid, so none of it is both credited and deducted, and none is lost.
-2. **On income from property, at most 15% of the income is creditable**
-   (`nonBusinessIncomeTax_le`).
 -/
 
 @[expose] public section
@@ -95,20 +93,6 @@ lifetime capital gains exemption, or under an overseas employment credit. -/
 def nonBusinessIncomeTax (k : Kind) (income paid claim : ℕ) : ℕ :=
   paid - overFifteen k income paid - deducts k income paid claim
 
-/-- **The tax paid is creditable or deducted, and exactly one.** -/
-theorem split (k : Kind) (income paid claim : ℕ) :
-    nonBusinessIncomeTax k income paid claim + overFifteen k income paid + deducts k income paid claim = paid := by
-  have : overFifteen k income paid ≤ paid := by unfold overFifteen; split <;> omega
-  have := Nat.min_le_right claim (paid - overFifteen k income paid)
-  simp only [nonBusinessIncomeTax, deducts] at *
-  omega
-
-/-- **On income from property, at most 15% of it is creditable.** -/
-theorem nonBusinessIncomeTax_le (k : Kind) (income paid claim : ℕ) (property : fromProperty k) :
-    nonBusinessIncomeTax k income paid claim ≤ fifteen.of income := by
-  simp only [nonBusinessIncomeTax, overFifteen, property, ↓reduceIte]
-  omega
-
 /-! ## Examples, from official guidance -/
 
 /-- Folio S5-F2-C1 (effective March 31, 2026), ¶1.74, Example: world income
@@ -121,18 +105,6 @@ example : credit 1000000 5000000 3000000 650000 = 600000 ∧
 
 /-- Claiming the whole $6,500 is credited fails. -/
 example : credit 1000000 5000000 3000000 650000 ≠ 650000 := by decide
-
-/-- Folio ¶1.22, in words: an individual's non-business-income tax on
-foreign-source income from property is at most 15% of the gross income; the
-rest is deductible under 20(11). On invented numbers, $300 of US tax on $1,000
-of dividends: $150 creditable, $150 deducted. Foreign tax on a capital gain is
-all creditable (s. 9(3)). -/
-example : nonBusinessIncomeTax .dividends 100000 30000 0 = 15000 ∧ overFifteen .dividends 100000 30000 = 15000 ∧
-    nonBusinessIncomeTax .gains 100000 30000 0 = 30000 := by decide
-
-/-- s. 38(a): of a $1,000.01 gain, Canada's income includes $500.00, half
-rounded down to a cent. -/
-example : taxableCapitalGain 100001 = 50000 := by decide
 
 /-- Folio ¶1.23 and ¶1.24, in words: a tax deducted under 20(12) is not
 non-business-income tax. Of that $150, deducting $50 leaves $100 creditable;

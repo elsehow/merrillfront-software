@@ -11,7 +11,7 @@ before it in the cash order give first, and those named after it give what is th
 missing (S4 and S21 of the household's rule). Each withdraws the smallest gross whose
 net covers what is missing, or all it holds, from its cash, then its bond fund, then its
 stock fund (`TakesTurn`, `Gives`). There is one such list, and the translated Rust gives
-it (`turns_spec`). `CashOrderExample.lean` works an invented household through it.
+it (`turns_spec`).
 -/
 
 @[expose] public section

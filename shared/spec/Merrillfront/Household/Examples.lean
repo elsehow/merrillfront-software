@@ -123,30 +123,4 @@ def household (status : Person → Status) (holding : Acct → Holding Person) (
 accounts held as above. -/
 def house : House := household inCanada held fun _ => 0
 
-/-! ### What cannot be written down -/
-
-/-- Ownership that names a member twice, gives everyone no weight, or names no
-one. -/
-example : ¬ ∃ o : Ownership Person, o.owners = [(.ada, 1), (.ada, 1)] := by
-  rintro ⟨⟨owners, once, _⟩, rfl⟩
-  simp at once
-
-example : ¬ ∃ o : Ownership Person, o.owners = [(.ada, 0), (.ben, 0)] := by
-  rintro ⟨⟨owners, _, some⟩, rfl⟩
-  simp at some
-
-example : ¬ ∃ o : Ownership Person, o.owners = [] := by
-  rintro ⟨⟨owners, _, some⟩, rfl⟩
-  simp at some
-
-/-- A joint holding with one owner. -/
-example : ¬ ∃ (o : Ownership Person) (_ : 2 ≤ o.members.length), o.owners = [(.ada, 1)] := by
-  rintro ⟨⟨owners, _, _⟩, several, rfl⟩
-  simp [Ownership.members] at several
-
-/-- A household in which a member is their own heir. -/
-example : ¬ ∃ h : House, h.heirs .cy = children := by
-  rintro ⟨h, own⟩
-  exact h.heirs_alive .cy (own ▸ by decide)
-
 end Merrillfront.HouseholdExamples

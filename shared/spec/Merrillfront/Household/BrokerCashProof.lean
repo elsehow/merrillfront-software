@@ -386,20 +386,6 @@ theorem history_of_success (r closing : books.Books) (b : RustSpecBooks J W) (ca
         RustBooks.Represents J closing next := by simpa [ran, Agrees] using agrees
     exact ⟨next, changes, rfl, rep, accounts⟩
 
-/-- Within the bounds, a refused native call prevents acceptance of the
-whole modeled history. -/
-theorem history_of_refusal (r : books.Books) (b : RustSpecBooks J W) (calls : List (BookCall J))
-    (represented : RustBooks.Represents J r b) (bounded : PrefixBounds r.accounts.length b calls)
-    (refused : executeAll r calls = .ok none) :
-    b.run (calls.map (Posting.operation ∘ posting)) = none := by
-  have agrees := executeAll_spec r b calls represented bounded
-  rw [refused, WP.spec_ok] at agrees
-  cases ran : b.run (calls.map (Posting.operation ∘ posting)) with
-  | none => rfl
-  | some result =>
-    obtain ⟨next, changes⟩ := result
-    simp [ran, Agrees] at agrees
-
 end BookCall
 
 /-- The rounded cash totals sent to the same verifier check at marks and

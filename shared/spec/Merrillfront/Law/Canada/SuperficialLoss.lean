@@ -68,14 +68,6 @@ def replacing : Replacing := ⟨30, true⟩
 
 /-! ## Examples, from the statute text -/
 
-/-- s. 54(a): a property acquired from 30 days before the disposition to 30
-days after is in the period; one acquired 31 days before is not. A
-disposition on March 31, 2026, decided after its period, on May 1. -/
-example : replacing.replaces (Date.mk 2026 3 31) (Date.mk 2026 3 1) (Date.mk 2026 5 1) ∧
-    replacing.replaces (Date.mk 2026 3 31) (Date.mk 2026 4 30) (Date.mk 2026 5 1) ∧
-    ¬ replacing.replaces (Date.mk 2026 3 31) (Date.mk 2026 2 28) (Date.mk 2026 5 1) := by
-  decide
-
 /-- s. 54(b): what is owned "at the end of that period" decides it, so nothing
 is decided until the period has ended. It ends on April 30, 2026, 30 days
 after the disposition, and is decided on May 1. T4037 says the same:

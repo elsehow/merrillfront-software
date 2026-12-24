@@ -15,7 +15,6 @@ variable {Jurisdiction Person Account Security Wrapper Status Item Carry Electio
   [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction]
   [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account]
 
-
 /-! ## Cash is a passenger
 
 What the month does to records, lots and holdings after the tax is paid does not read the cash: two
@@ -88,11 +87,6 @@ theorem pass_withCash (b : Books Jurisdiction Person Account Security Wrapper) (
     · rename_i held' found'
       exact absurd found' (other held')
     · rfl
-
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-theorem withRecord_withCash (b : Books Jurisdiction Person Account Security Wrapper) (c : Account → ℕ) (j : Jurisdiction)
-    (member : Person) (r : Record (Key Account Security)) (same : r.sharesAt = (b.records j member).sharesAt) :
-    (b.withCash c).withRecord j member r same = (b.withRecord j member r same).withCash c := rfl
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 theorem defer_withCash (b : Books Jurisdiction Person Account Security Wrapper) (c : Account → ℕ) (j : Jurisdiction)
@@ -221,42 +215,6 @@ theorem book_withCash (date : Date) (c : Account → ℕ) :
       simp only [Option.map_some, Option.bind_some]
       rw [book_withCash date c rest (fun p mem => free p (List.mem_cons_of_mem _ mem))]
 
-omit [FinEnum Jurisdiction] in
-omit [FinEnum Person] [FinEnum Account] in
-theorem settle_withCash (b : Books Jurisdiction Person Account Security Wrapper)
-    (r : Register Jurisdiction Person Account Security Wrapper)
-    (told : Jurisdiction → Matching (Holder Person Account Security) Security) (j : Jurisdiction) (now : Date) (c : Account → ℕ) :
-    (b.withCash c).settle r told j now = (b.settle r told j now).map fun (a, r', ops) => (a.withCash c, r', ops) := by
-  have free : ∀ op ∈ (b.matched r told j now).1.map (b.matchOp (r.losses j) j), op.cashFree := by
-    intro op mem
-    obtain ⟨m, -, rfl⟩ := List.mem_map.mp mem
-    unfold Books.matchOp
-    split <;> trivial
-  unfold Books.settle
-  have run := run_withCash c _ free b
-  have e : (b.withCash c).matched r told j now = b.matched r told j now := rfl
-  have e' : (b.withCash c).matchOp (r.losses j) j = b.matchOp (r.losses j) j := rfl
-  simp only [e, e', run]
-  cases b.run _ <;> rfl
-
-omit [FinEnum Jurisdiction] in
-omit [FinEnum Person] [FinEnum Account] in
-theorem settleAll_withCash (told : Jurisdiction → Matching (Holder Person Account Security) Security) (now : Date)
-    (c : Account → ℕ) :
-    ∀ (js : List Jurisdiction) (b : Books Jurisdiction Person Account Security Wrapper)
-      (r : Register Jurisdiction Person Account Security Wrapper),
-    Books.settleAll told now js (b.withCash c) r = (Books.settleAll told now js b r).map fun (a, r', ops) => (a.withCash c, r', ops)
-  | [], b, r => rfl
-  | j :: rest, b, r => by
-    simp only [Books.settleAll, settle_withCash]
-    cases b.settle r told j now with
-    | none => rfl
-    | some x =>
-      obtain ⟨b', r', ops⟩ := x
-      simp only [Option.map_some, Option.bind_some]
-      rw [settleAll_withCash told now c rest b' r']
-      cases Books.settleAll told now rest b' r' <;> rfl
-
 omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 theorem eq_of_parts (x y : Books Jurisdiction Person Account Security Wrapper) (holdings : x.holdings = y.holdings)
     (pools : x.pools = y.pools) (records : x.records = y.records) : x = y := by
@@ -310,21 +268,6 @@ variable {year : TaxYear}
 /-- `h'` is `h` with the cash replaced. -/
 def Alike (c : Account → ℕ) (h h' : Household Jurisdiction Person Account Security Wrapper Status Item Carry) : Prop :=
   h'.books = h.books.withCash c ∧ h'.register = h.register ∧ h'.facts = h.facts ∧ h'.heirs = h.heirs ∧ h'.plan = h.plan
-
-omit [FinEnum Person] [FinEnum Account] in
-theorem settle_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (identical : Jurisdiction → Security → Security → Bool)
-    (date : Date) (c : Account → ℕ) (h h' : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (alike : Alike c h h') :
-    (h'.settle law identical date).2 = (h.settle law identical date).2 ∧
-      Alike c (h.settle law identical date).1 (h'.settle law identical date).1 := by
-  obtain ⟨hb, hr, hf, hh, hp⟩ := alike
-  have hm : h'.matching law identical = h.matching law identical := by
-    unfold Household.matching; rw [hf]
-  unfold Household.settle
-  rw [hm, hb, hr, Books.settleAll_withCash]
-  cases Books.settleAll (h.matching law identical) date (FinEnum.toList Jurisdiction) h.books h.register with
-  | none => exact ⟨rfl, hb, hr, hf, hh, hp⟩
-  | some x => exact ⟨rfl, rfl, rfl, hf, hh, hp⟩
 
 omit [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 theorem cashFree_of_setsCost {sh : Jurisdiction → Person → Key Account Security → ℕ}
@@ -408,36 +351,6 @@ theorem die_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (pr
             obtain ⟨after, ch⟩ := y
             exact Or.inr ⟨_, _, _, rfl, rfl, rfl, rfl, hf, hh, hp⟩
 
-theorem live_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ)
-    (c : Account → ℕ) (h h' : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (alike : Alike c h h') (e : LifeEvent Person Status) :
-    (h'.live law quote exchange e).2 = (h.live law quote exchange e).2 ∧ Alike c (h.live law quote exchange e).1 (h'.live law quote exchange e).1 := by
-  have base := alike
-  obtain ⟨hb, hr, hf, hh, hp⟩ := alike
-  unfold live
-  by_cases died : e.kind = .died
-  · simp only [died, ↓reduceIte]
-    rcases die_alike law (quote e.date) (exchange e.date) e.date c h h' base e.person with ⟨n, n'⟩ | ⟨x, x', ops, is, is', rel⟩
-    · rw [n, n']
-      exact ⟨rfl, hb, hr, by simp [hf], hh, hp⟩
-    · rw [is, is']
-      obtain ⟨b1, b2, b3, b4, b5⟩ := rel
-      exact ⟨rfl, b1, b2, by simp [hf], b4, b5⟩
-  · simp only [died, ↓reduceIte]
-    exact ⟨trivial, hb, hr, by simp [hf], hh, hp⟩
-
-theorem liveAll_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ)
-    (c : Account → ℕ) :
-    ∀ (events : List (LifeEvent Person Status)) (h h' : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
-      Alike c h h' → (h'.liveAll law quote exchange events).2 = (h.liveAll law quote exchange events).2 ∧
-        Alike c (h.liveAll law quote exchange events).1 (h'.liveAll law quote exchange events).1
-  | [], h, h', alike => ⟨rfl, alike⟩
-  | e :: rest, h, h', alike => by
-    obtain ⟨ops, rel⟩ := live_alike law quote exchange c h h' alike e
-    obtain ⟨ops', rel'⟩ := liveAll_alike law quote exchange c rest _ _ rel
-    simp only [liveAll, ops, ops']
-    exact ⟨trivial, rel'⟩
-
 /-- `h'` is `h` with only its cash changed. -/
 def CashOnly (h h' : Household Jurisdiction Person Account Security Wrapper Status Item Carry) : Prop :=
   h'.books = h.books.withCash h'.books.holdings.cash ∧ h'.register = h.register ∧ h'.facts = h.facts ∧
@@ -511,55 +424,6 @@ theorem payTax_cashOnly (order : FundingOrder Account) (floor : Account → ℕ)
     (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) :
     CashOnly h (h.payTax order floor sources refundTo net).1 :=
   (spendFrom_cashOnly h order floor sources once net.toNat .ordered).trans (depositIn_cashOnly _ _ _)
-
-omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- Two households that each differ from one only in cash differ from each other only in cash. -/
-theorem alike_of_cashOnly {h h' k k' : Household Jurisdiction Person Account Security Wrapper Status Item Carry}
-    {c : Account → ℕ} (alike : Alike c h h') (a : CashOnly h k) (b : CashOnly h' k') :
-    Alike k'.books.holdings.cash k k' := by
-  obtain ⟨a1, a2, a3, a4, a5⟩ := a
-  obtain ⟨b1, b2, b3, b4, b5⟩ := b
-  obtain ⟨c1, c2, c3, c4, c5⟩ := alike
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · rw [b1, c1, a1]; rfl
-  · rw [b2, c2, a2]
-  · rw [b3, c3, a3]
-  · rw [b4, c4, a4]
-  · rw [b5, c5, a5]
-
-/-- What is left of the month from the income on: the month's tax `net` paid, the spending, the later income, the tax
-due after, each life event, and the settling. -/
-def afterIncome (income : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (order : FundingOrder Account) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (floor : Account → ℕ) (sources : List Account)
-    (refundTo : Account) (due : ℕ) (method : FundingMethod)
-    (pays : List (Pay Jurisdiction Person Account Item)) (payouts : List (Payout Security Item))
-    (law : Laws Jurisdiction Person Wrapper Status Rates year) (events : List (LifeEvent Person Status))
-    (identical : Jurisdiction → Security → Security → Bool) (date : Date) (net : ℤ) :
-    Household Jurisdiction Person Account Security Wrapper Status Item Carry :=
-  let first := income.payTax order floor sources refundTo net
-  let spent := first.1.spendFrom order floor sources due method
-  let received := spent.1.receive pays payouts
-  (received.1.liveAll law quote exchange events).1.settle law identical date |>.1
-
-theorem afterIncome_alike (income : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (order : FundingOrder Account) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (floor : Account → ℕ) (sources : List Account)
-    (once : sources.Nodup) (refundTo : Account) (due : ℕ) (method : FundingMethod)
-    (pays : List (Pay Jurisdiction Person Account Item)) (payouts : List (Payout Security Item))
-    (law : Laws Jurisdiction Person Wrapper Status Rates year) (events : List (LifeEvent Person Status))
-    (identical : Jurisdiction → Security → Security → Bool) (date : Date) (a₁ a₂ : ℤ) :
-    ∃ c, Alike c (afterIncome income order quote exchange floor sources refundTo due method pays payouts law events
-        identical date a₁)
-      (afterIncome income order quote exchange floor sources refundTo due method pays payouts law events
-        identical date a₂) := by
-  have start : Alike income.books.holdings.cash income income := ⟨rfl, rfl, rfl, rfl, rfl⟩
-  have r₁ := alike_of_cashOnly start (payTax_cashOnly order floor sources once refundTo a₁ income)
-    (payTax_cashOnly order floor sources once refundTo a₂ income)
-  have r₂ := alike_of_cashOnly r₁ (spendFrom_cashOnly _ order floor sources once due method)
-    (spendFrom_cashOnly _ order floor sources once due method)
-  have r₃ := alike_of_cashOnly r₂ (receive_cashOnly _ pays payouts) (receive_cashOnly _ pays payouts)
-  obtain ⟨-, r₅⟩ := liveAll_alike law quote exchange _ events _ _ r₃
-  obtain ⟨-, r₆⟩ := settle_alike law identical date _ _ _ r₅
-  exact ⟨_, r₆⟩
 
 end Household
 

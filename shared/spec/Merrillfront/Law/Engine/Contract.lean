@@ -4,14 +4,7 @@ public import Merrillfront.Law.Engine.Spec
 public import Aeneas
 
 /-!
-# What it means to implement the tax engine
-
-`TaxImpl` is the request we make of whoever writes the tax engine
-(`Spec.lean`) in Rust, as `BooksImpl` is for the books: they choose how Rust
-holds the year's inputs and its result, say what each means here, field for
-field (`input`, `output`), and prove that, for inputs a caller can check are
-small enough, the Rust finishes without panicking and its result means
-exactly what the specification says.
+# What a year given to the Rust tax engine must fit in
 
 **Small enough** (`Input.Small`): every amount the input gives, added up, is
 at most 2⁵⁰ cents (over eleven trillion dollars), each of the year's figures
@@ -20,9 +13,6 @@ figures at most 2²⁰ over 2²⁰, the people, the payments, the year and every
 date fewer than 2³², and each person's dispositions fewer than 2³¹. Rust's
 integers are bounded and the specification's are not; the bound leaves every
 product the engine forms well inside 128 bits.
-
-`f x ⦃ r => P r ⦄` reads "running `f x` finishes without panicking and returns
-an `r` for which `P r` holds".
 -/
 
 @[expose] public section
@@ -113,22 +103,5 @@ structure Small : Prop where
   dates : ∀ x ∈ e.paid, x.date.year < 2 ^ 32
 
 end Input
-
-/-! ## The contract -/
-
-/-- **An implementation of the tax engine.** `run` is the Rust. `input` says
-what a Rust input means, and is `none` for one that means nothing, such as a
-date that is no day or a rate over 100%; `output` says what a Rust result
-means, and is `none` for one the specification cannot write down. For an input
-that means something small enough, and every household and law of the year it
-describes, the Rust finishes without panicking, and its result means exactly
-the year the specification assesses. Both are read field for field, so the
-Rust's own fields are the specification's numbers. -/
-structure TaxImpl (RustInput RustOutput : Type) where
-  run : RustInput → Result RustOutput
-  input : RustInput → Option Input
-  output : (e : Input) → RustOutput → Option (Assessed (Fin e.people))
-  meets : ∀ x e, input x = some e → e.Small →
-    ∀ g us ca, e.Describes g us ca → run x ⦃ out => output e out = some (e.assess g us ca) ⦄
 
 end Merrillfront.Law.Engine

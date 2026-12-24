@@ -30,8 +30,7 @@ the treaty's ordering of the two in `Treaty/CanadaUS.lean`.
 
 Amounts are whole cents, `ℕ`, so no income and no tax is negative; a share
 is rounded down to a cent, so a limit is never more than the exact proportion.
-A return has no deductions here: its income is its taxable income (the Law
-README, "A whole return is more than a schedule").
+A return has no deductions here: its income is its taxable income.
 
 What is proved, for every tax and every income:
 
@@ -40,13 +39,6 @@ What is proved, for every tax and every income:
    `sum_share_le`).
 2. **A credit never exceeds the foreign tax paid, nor the share of the tax
    its income bears, nor the tax** (`credit_le`).
-3. **Credits on separate parts of the income never make the tax negative, and
-   leave the tax that the rest of the income bears** (`sum_credit_le`): the
-   tax less every credit is at least the share of it borne by the income no
-   credit is for, such as a country's own-source income.
-4. **Splitting a basket never raises its credit** (`credit_split_le`): two
-   parts each credited up to their own limit get no more than the two
-   together, up to one.
 -/
 
 @[expose] public section
@@ -166,38 +158,5 @@ theorem credit_le (tax whole part paid : ℕ) :
     credit tax whole part paid ≤ paid ∧ credit tax whole part paid ≤ share tax part whole ∧
       credit tax whole part paid ≤ tax :=
   ⟨Nat.min_le_left _ _, Nat.min_le_right _ _, Nat.le_trans (Nat.min_le_right _ _) (share_le _ _ _)⟩
-
-theorem sum_credit_le_share {ι : Type} (tax whole : ℕ) (part paid : ι → ℕ) :
-    ∀ parts : List ι, (parts.map fun b => credit tax whole (part b) (paid b)).sum
-      ≤ (parts.map fun b => share tax (part b) whole).sum
-  | [] => by simp
-  | b :: rest => by
-    have := sum_credit_le_share tax whole part paid rest
-    have := (credit_le tax whole (part b) (paid b)).2.1
-    simp only [List.map_cons, List.sum_cons]
-    omega
-
-/-- **Credits on separate parts never make the tax negative, and leave the tax
-the rest bears.** For parts of the income that, with the rest (`home`), make
-up no more than all of it, the credits on the parts, with the share of the tax
-that the rest bears, add up to no more than the tax. -/
-theorem sum_credit_le {ι : Type} (tax whole home : ℕ) (part paid : ι → ℕ) (parts : List ι)
-    (fits : home + (parts.map part).sum ≤ whole) :
-    (parts.map fun b => credit tax whole (part b) (paid b)).sum + share tax home whole ≤ tax := by
-  have := sum_credit_le_share tax whole part paid parts
-  have := sum_share_le tax whole part parts (by omega)
-  have := share_add_le (amount := tax) fits
-  have := share_le tax (home + (parts.map part).sum) whole
-  omega
-
-/-- **Splitting a basket never raises its credit.** The credits on two parts of
-the income, each up to its own limit, add up to no more than the credit on the
-two together, up to one limit: a separate limitation (§904(d)) can only keep
-the tax on one part from being credited against the room left by the other. -/
-theorem credit_split_le {tax whole p q paidP paidQ : ℕ} (fits : p + q ≤ whole) :
-    credit tax whole p paidP + credit tax whole q paidQ ≤ credit tax whole (p + q) (paidP + paidQ) := by
-  have := share_add_le (amount := tax) fits
-  unfold credit
-  omega
 
 end Merrillfront

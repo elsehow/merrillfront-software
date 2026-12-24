@@ -451,34 +451,6 @@ theorem claimed_gifts_at_spec (payments : alloc.vec.Vec taxes.Payment)
     rw [← mayS]
     exact ⟨r_eq, by rw [r_eq]; have := Nat.min_le_right u.val may.val; scalar_tac⟩
 
-theorem gifts_of_spec (hgs : GiftsSmall x) {paid : alloc.vec.Vec (alloc.vec.Vec Usize)} (hp : PaidRep x paid)
-    (q : Fin x.people.length) (qu : Usize) (hq : qu.val = q.val) :
-    taxes.returns.gifts_of x.people x.paid paid qu ⦃ r =>
-      GiftsRep r (Returns.giftsOf (input x).carried (Returns.paidTo (input x).year (input x).paid) q) ⦄ := by
-  exact gifts_of_at_spec x.paid (Returns.paidTo (input x).year (input x).paid) hgs hp q qu hq
-
-theorem own_gifts_spec (hv : InputValid x) (hd : (input x).Describes g us ca) (hgs : GiftsSmall x)
-    {paid : alloc.vec.Vec (alloc.vec.Vec Usize)} (hp : PaidRep x paid) (c : Fin x.people.length) (cu : Usize)
-    (hc : cu.val = c.val) :
-    taxes.returns.own_gifts x.people x.paid paid cu ⦃ r =>
-      GiftsRep r (Returns.ownGifts g ca (input x).carried (Returns.paidTo (input x).year (input x).paid) c) ⦄ := by
-  exact own_gifts_at_spec x.paid (Returns.paidTo (input x).year (input x).paid) hv hd hgs hp c cu hc
-
-theorem partner_gifts_spec (hv : InputValid x) (hd : (input x).Describes g us ca) (hgs : GiftsSmall x)
-    {paid : alloc.vec.Vec (alloc.vec.Vec Usize)} (hp : PaidRep x paid) (c : Fin x.people.length) (cu : Usize)
-    (hc : cu.val = c.val) :
-    taxes.returns.partner_gifts x.people x.paid paid cu ⦃ r =>
-      GiftsRep r (Returns.partnerGifts g ca (input x).carried (Returns.paidTo (input x).year (input x).paid) c) ⦄ := by
-  exact partner_gifts_at_spec x.paid (Returns.paidTo (input x).year (input x).paid) hv hd hgs hp c cu hc
-
-theorem claimed_gifts_spec (hv : InputValid x) (hd : (input x).Describes g us ca) (hgs : GiftsSmall x)
-    {paid : alloc.vec.Vec (alloc.vec.Vec Usize)} (hp : PaidRep x paid) (c : Fin x.people.length) (cu : Usize)
-    (hc : cu.val = c.val) :
-    taxes.returns.claimed_gifts x.people x.paid paid cu ⦃ r =>
-      r.val = Returns.claimedGifts g ca (input x).carried (Returns.paidTo (input x).year (input x).paid) c ∧
-        r.val ≤ 2 ^ 53 ⦄ := by
-  exact claimed_gifts_at_spec x.paid (Returns.paidTo (input x).year (input x).paid) hv hd hgs hp c cu hc
-
 end Setting
 
 end Merrillfront.Law.RustTaxes

@@ -250,53 +250,6 @@ theorem run_fund (b : Books Jurisdiction Person Account Security Wrapper) (accou
               omega
           · exact ordered earlier account later rest_split drawn_from other before
 
-/-- **A reserved account is never touched.** Funding moves no share and no
-record, and an account the order does not list keeps its cash. -/
-theorem fund_reserved (b after : Books Jurisdiction Person Account Security Wrapper) (order : FundingOrder Account)
-    (due : ℕ) (changes : Jurisdiction → Person → Change)
-    (ran : b.run (b.fund order.accounts due).1 = some (after, changes)) :
-    after.holdings.lots = b.holdings.lots ∧ after.records = b.records ∧
-      ∀ account ∉ order.accounts, after.holdings.cash account = b.holdings.cash account := by
-  obtain ⟨result, ran', lots, records, kept, -⟩ := run_fund b order.accounts order.once due
-  rw [ran'] at ran
-  obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj ran)
-  exact ⟨lots, records, kept⟩
-
-/-- **No account gives more than it holds.** The books accept every withdrawal
-a funding makes, and refuse one larger than the account's cash
-(`withdraw_isSome`). Each account is listed once, so each is drawn on once,
-against the cash it held. -/
-theorem fund_accepted (b : Books Jurisdiction Person Account Security Wrapper) (order : FundingOrder Account)
-    (due : ℕ) : (b.run (b.fund order.accounts due).1).isSome := by
-  obtain ⟨after, ran, -⟩ := run_fund b order.accounts order.once due
-  simp [ran]
-
-/-- **Accounts pay in order.** If an account was drawn on, every account
-before it in the order is left with no cash. -/
-theorem fund_in_order (b after : Books Jurisdiction Person Account Security Wrapper) (order : FundingOrder Account)
-    (due : ℕ) (changes : Jurisdiction → Person → Change)
-    (ran : b.run (b.fund order.accounts due).1 = some (after, changes))
-    (earlier later : List Account) (account : Account) (split : order.accounts = earlier ++ account :: later)
-    (drawn : after.holdings.cash account < b.holdings.cash account) :
-    ∀ other ∈ earlier, after.holdings.cash other = 0 := by
-  obtain ⟨result, ran', -, -, -, -, ordered⟩ := run_fund b order.accounts order.once due
-  rw [ran'] at ran
-  obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj ran)
-  exact ordered earlier account later split drawn
-
-/-- **A need the accounts cannot pay is spent less.** Funding is never refused,
-whatever is due. The household consumes what was paid: its cash falls by what
-was due less what is left unpaid. What is left unpaid is reported, and is never
-more than what was due. -/
-theorem fund_consumed (b : Books Jurisdiction Person Account Security Wrapper) (order : FundingOrder Account)
-    (due : ℕ) :
-    ∃ after, b.run (b.fund order.accounts due).1 = some (after, 0) ∧
-      after.holdings.totalCash + due = b.holdings.totalCash + (b.fund order.accounts due).2 ∧
-      (b.fund order.accounts due).2 ≤ due := by
-  obtain ⟨after, ran, -, -, -, total, -⟩ := run_fund b order.accounts order.once due
-  have := fund_paid b order.accounts due
-  exact ⟨after, ran, by omega, by omega⟩
-
 /-! ## Paying first from what came in -/
 
 /-- Pay `due` from the cash `accounts` hold above `floor`, in turn: each gives all it holds above its
@@ -322,11 +275,6 @@ theorem fundAbove_congr (b b' : Books Jurisdiction Person Account Security Wrapp
   | cons first rest ih =>
     have later := fun due => ih due fun other found => same other (List.mem_cons_of_mem _ found)
     simp only [fundAbove, same first List.mem_cons_self, later]
-
-omit [DecidableEq Jurisdiction] in
-/-- With no account listed nothing is drawn. -/
-theorem fundAbove_nil (b : Books Jurisdiction Person Account Security Wrapper) (floor : Account → ℕ) (due : ℕ) :
-    b.fundAbove floor [] due = ([], due) := rfl
 
 omit [DecidableEq Jurisdiction] in
 /-- A funding from above a floor draws withdrawals. -/

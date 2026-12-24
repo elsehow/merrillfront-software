@@ -17,7 +17,6 @@ what a sleeve's sales are.
 
 Not stated here: which lots may be sold, the dollars a cent of need stands for,
 and what the company steps sell before the walk begins.
-`Household/OneBasketBandExample.lean` works an invented household through it all.
 -/
 
 @[expose] public section

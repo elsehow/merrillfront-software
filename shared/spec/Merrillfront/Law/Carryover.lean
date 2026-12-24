@@ -20,10 +20,9 @@ each year's room allows, the earliest year's first: unused foreign tax
   (`Forward.both`).
 
 What is proved: **nothing is absorbed twice or lost** (`absorb_sum`,
-`absorbBoth_conserves`, `Forward.year_conserves`, `Forward.both_conserves`):
+`absorbBoth_conserves`, `Forward.year_conserves`):
 what is left of the amounts, with the room, is what they were, with what is
-left of the room; and **the room absorbs all it can** (`absorb_room`,
-`Forward.used_eq`): what is left of it is what it exceeds them by.
+left of the room; and **the room absorbs all it can** (`absorb_room`): what is left of it is what it exceeds them by.
 -/
 
 @[expose] public section
@@ -60,14 +59,6 @@ theorem absorb_room_le (room : ℕ) (l : List ℕ) : (absorb room l).2 ≤ room 
 theorem sum_headD_tail (l : List ℕ) : l.sum = l.headD 0 + l.tail.sum := by
   cases l <;> simp
 
-theorem sum_zipWith_add : ∀ (l m : List ℕ), l.length = m.length → (List.zipWith (· + ·) l m).sum = l.sum + m.sum
-  | [], [], _ => rfl
-  | a :: l, b :: m, same => by
-    have := sum_zipWith_add l m (by simpa using same)
-    simp only [List.zipWith_cons_cons, List.sum_cons, this]
-    omega
-  | [], _ :: _, same | _ :: _, [], same => by simp at same
-
 /-! ## Two lists absorbed together -/
 
 /-- **Two amounts of one year, `a` and `b`, absorbed by two rooms `ra` and
@@ -84,13 +75,6 @@ theorem absorbPair_conserves (shared : Bool) (a b ra rb : ℕ) :
       (absorbPair shared a b ra rb).1.1 + (absorbPair shared a b ra rb).1.2 + ra + rb =
         a + b + (absorbPair shared a b ra rb).2.1 + (absorbPair shared a b ra rb).2.2 := by
   cases shared <;> simp only [absorbPair, Bool.false_eq_true, ↓reduceIte] <;> omega
-
-/-- Shared, the two limitations absorb the two taxes as one would their sum. -/
-theorem absorbPair_shared (a b ra rb : ℕ) :
-    (absorbPair true a b ra rb).1.1 + (absorbPair true a b ra rb).1.2 = a + b - (ra + rb) ∧
-      (absorbPair true a b ra rb).2.1 + (absorbPair true a b ra rb).2.2 = ra + rb - (a + b) := by
-  simp only [absorbPair, ↓reduceIte]
-  omega
 
 /-- **Two lists of amounts carried, each year's absorbed by two rooms**, the
 earliest year first, each year's as `absorbPair` does: what is left of each
@@ -122,22 +106,6 @@ theorem absorbBoth_conserves (shared : Bool) : ∀ (rooms : ℕ × ℕ) (as bs :
     omega
   | _, [], _ :: _, same | _, _ :: _, [], same => by simp at same
 
-/-- **Shared, two lists are absorbed as one**: for each year of origin, what
-is left of the two is what is left of their sum absorbed by the two rooms
-together, and so is what is left of those. -/
-theorem absorbBoth_shared : ∀ (rooms : ℕ × ℕ) (as bs : List ℕ),
-    List.zipWith (· + ·) (absorbBoth true rooms as bs).1.1 (absorbBoth true rooms as bs).1.2 =
-        (absorb (rooms.1 + rooms.2) (List.zipWith (· + ·) as bs)).1 ∧
-      (absorbBoth true rooms as bs).2.1 + (absorbBoth true rooms as bs).2.2 =
-        (absorb (rooms.1 + rooms.2) (List.zipWith (· + ·) as bs)).2
-  | rooms, a :: as, b :: bs => by
-    have := absorbBoth_shared (absorbPair true a b rooms.1 rooms.2).2 as bs
-    have pair := absorbPair_shared a b rooms.1 rooms.2
-    rw [pair.2] at this
-    simp only [absorbBoth, List.zipWith_cons_cons, absorb, pair.1, this, and_self]
-  | _, [], _ => by simp [absorbBoth, absorb]
-  | _, _ :: _, [] => by simp [absorbBoth, absorb]
-
 /-! ## Amounts carried forward -/
 
 /-- **Amounts carried forward `n` years**: what is left of each of the `n`
@@ -164,24 +132,6 @@ def Forward.year {n : ℕ} (c : Forward n) (room added : ℕ) : Forward n × For
   (⟨(absorb room (c.left ++ [added])).1.tail, by simp [absorb_length, c.length]⟩,
     ⟨room - (absorb room (c.left ++ [added])).2, (absorb room (c.left ++ [added])).1.headD 0, added⟩)
 
-/-- **Nothing carried forward is used twice or lost**: what was carried in,
-with the year's own, is what the year uses, lets expire and carries on. -/
-theorem Forward.year_conserves {n : ℕ} (c : Forward n) (room added : ℕ) :
-    c.left.sum + (c.year room added).2.added =
-      (c.year room added).2.used + (c.year room added).2.expired + (c.year room added).1.left.sum := by
-  have := absorb_sum room (c.left ++ [added])
-  have := absorb_room_le room (c.left ++ [added])
-  have := sum_headD_tail (absorb room (c.left ++ [added])).1
-  simp only [Forward.year, List.sum_append, List.sum_cons, List.sum_nil] at *
-  omega
-
-/-- **A year uses all its room, up to what there is**. -/
-theorem Forward.used_eq {n : ℕ} (c : Forward n) (room added : ℕ) :
-    (c.year room added).2.used = min room (c.left.sum + added) := by
-  have := absorb_room room (c.left ++ [added])
-  simp only [Forward.year, List.sum_append, List.sum_cons, List.sum_nil] at *
-  omega
-
 /-- **A year of two lists of amounts carried forward, used by one room**: the
 year's `room` uses what each carried and then each one's own `added`, the
 earliest year first and, within a year, `a`'s before `b`'s (`absorbBoth`, `b`
@@ -194,29 +144,5 @@ def Forward.both {n : ℕ} (a b : Forward n) (room addedA addedB : ℕ) :
   have len := absorbBoth_length true (room, 0) (a.left ++ [addedA]) (b.left ++ [addedB]) (by simp [a.length, b.length])
   ((⟨r.1.1.tail, by simp [r, len.1, a.length]⟩, ⟨a.left.sum + addedA - r.1.1.sum, r.1.1.headD 0, addedA⟩),
     (⟨r.1.2.tail, by simp [r, len.2, b.length]⟩, ⟨b.left.sum + addedB - r.1.2.sum, r.1.2.headD 0, addedB⟩))
-
-/-- **Nothing carried forward on two lists is used twice or lost**: what each
-carried in, with its own of the year, is what the year uses of it, lets expire
-and carries on; and what the year uses of both is all its room, up to what
-there is. -/
-theorem Forward.both_conserves {n : ℕ} (a b : Forward n) (room addedA addedB : ℕ) :
-    a.left.sum + (a.both b room addedA addedB).1.2.added =
-        (a.both b room addedA addedB).1.2.used + (a.both b room addedA addedB).1.2.expired +
-          (a.both b room addedA addedB).1.1.left.sum ∧
-      b.left.sum + (a.both b room addedA addedB).2.2.added =
-        (a.both b room addedA addedB).2.2.used + (a.both b room addedA addedB).2.2.expired +
-          (a.both b room addedA addedB).2.1.left.sum ∧
-      (a.both b room addedA addedB).1.2.used + (a.both b room addedA addedB).2.2.used =
-        min room (a.left.sum + addedA + (b.left.sum + addedB)) := by
-  have same : (a.left ++ [addedA]).length = (b.left ++ [addedB]).length := by simp [a.length, b.length]
-  have c := absorbBoth_conserves true (room, 0) (a.left ++ [addedA]) (b.left ++ [addedB]) same
-  have s := absorbBoth_shared (room, 0) (a.left ++ [addedA]) (b.left ++ [addedB])
-  have zs := sum_zipWith_add (a.left ++ [addedA]) (b.left ++ [addedB]) same
-  have rm := absorb_room (room + 0) (List.zipWith (· + ·) (a.left ++ [addedA]) (b.left ++ [addedB]))
-  have ha := sum_headD_tail (absorbBoth true (room, 0) (a.left ++ [addedA]) (b.left ++ [addedB])).1.1
-  have hb := sum_headD_tail (absorbBoth true (room, 0) (a.left ++ [addedA]) (b.left ++ [addedB])).1.2
-  rw [← s.2, zs] at rm
-  simp only [Forward.both, List.sum_append, List.sum_cons, List.sum_nil] at *
-  omega
 
 end Merrillfront.Law

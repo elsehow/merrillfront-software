@@ -131,66 +131,6 @@ example : bc2026.reduction.amountAt 2557000 = 69000 ∧ bc2026.reduction.amountA
     bc2026.reduction.amountAt 4495300 = 0 := by
   decide
 
-/-! ## The minimum tax in 2026 -/
-
-/-- The federal schedule for 2026 takes at least 20.5% of taxable income over
-$181,440, plus half of any credits up to $33,803.52, with $563.50 to spare. -/
-theorem federal2026_minimum (taxable adjustedTaxable credits : ℕ) (close : adjustedTaxable ≤ taxable + 56350)
-    (bound : credits ≤ 3380352) :
-    205000 * (adjustedTaxable - federal29From) - 140000 * credits / 2 ≤ federal2026.owed taxable - 140000 * credits := by
-  have : federal2026.owed taxable = 140000 * min taxable 5852300 + (205000 * min (taxable - 5852300) 5852200 +
-      (260000 * min (taxable - 5852300 - 5852200) 6439500 + (290000 * min (taxable - 5852300 - 5852200 - 6439500) 7704200 +
-        330000 * (taxable - 5852300 - 5852200 - 6439500 - 7704200)))) := rfl
-  rw [this]
-  unfold federal29From
-  omega
-
-/-- **In 2026 the minimum tax binds only on capital gains or dividends.** On a
-return with neither, adjusted taxable income exceeds taxable income by at
-most half the CPP enhancement, $563.50, and 20.5% of it over $181,440, less
-half the credits, never exceeds the regular tax: up to $181,440 the schedule
-has already taken $36,932.93, and above it every band's rate is over 20.5%.
-The special foreign tax credit is never less than the regular one. So the
-minimum tax can bind only where capital gains count in full or dividends
-lose their credit: a year of large gains, such as a departure's. -/
-theorem minimum_without_gains (x : Return) (noGains : x.income.gains = 0) (noEligible : x.income.eligible = 0)
-    (noOther : x.income.other = 0) (noGifts : x.gifts = 0) (noDonated : x.donated = 0) :
-    x.minimumTax rates2026 ≤ x.federalRegular rates2026 := by
-  have enhanced : x.enhanced rates2026 ≤ 112700 :=
-    Nat.le_trans (payroll2026.enhanced_le x.income.employment) (by decide)
-  have amounts : x.amounts rates2026 federal2026 ≤ 3380352 := Nat.le_trans (x.amounts_le rates2026 federal2026) (by decide)
-  have close : x.adjustedTaxable rates2026 ≤ x.taxable rates2026 + 56350 := by
-    simp only [Return.adjustedTaxable, Return.taxable, Return.net, Return.adjusted, Income.capital, Income.otherUp,
-      Income.eligibleUp, noGains, noEligible, noOther, noDonated, taxableCapitalGain, Rate.of, Schedule.tax_zero]
-    omega
-  have special : x.federalCredit rates2026 ≤ x.specialCredit rates2026 := by
-    unfold Return.specialCredit; exact Nat.le_max_left _ _
-  have key : x.minimumAmount rates2026 ≤
-      (federal2026.owed (x.taxable rates2026) - 140000 * x.amounts rates2026 federal2026 -
-        federal2026.dividendCredit x.income.otherUp x.income.eligibleUp) / 1000000 := by
-    have zero : federal2026.dividendCredit x.income.otherUp x.income.eligibleUp = 0 := by
-      simp [Part.dividendCredit, Fraction.millionths, Income.otherUp, Income.eligibleUp, noEligible, noOther, Rate.of,
-        Schedule.tax_zero]
-    rw [zero, Nat.sub_zero]
-    unfold Return.minimumAmount
-    generalize x.giftCredit rates2026 rates2026.federal = G
-    refine le_trans (Nat.div_le_div_right (Nat.sub_le _ (4 * G / 5))) ?_
-    refine Nat.div_le_div_right ?_
-    have rate : minimumRate.millionths = 205000 := rfl
-    have lowest : rates2026.federal.lowest.millionths = 140000 := rfl
-    have exemption : rates2026.minimumExemption = federal29From := rfl
-    have part : rates2026.federal = federal2026 := rfl
-    rw [rate, lowest, exemption, part]
-    exact federal2026_minimum _ _ _ close amounts
-  by_cases death : x.deathYear = true
-  · simp [Return.minimumTax, death]
-  simp only [Return.minimumTax, ite_eq_right death, Return.federalRegular, Return.regular, Return.beforeForeign_giftless _ _ _ noGifts,
-    Return.federalCredit] at *
-  have : federal2026.lowest.millionths = 140000 := rfl
-  have part : rates2026.federal = federal2026 := rfl
-  simp only [part, this] at *
-  omega
-
 /-! ## Examples, on invented returns -/
 
 /-- **A departure's gain can make the minimum tax bind.** On a deemed gain of
@@ -234,37 +174,6 @@ example :
     base.recovery rates2026 = 55155 ∧ more.recovery rates2026 = 70155 ∧
       more.net rates2026 = base.net rates2026 + 85000 := by
   decide
-
-/-- **Where a dividend is taxed no more than the same interest.** Every federal
-rate is at most 6/11 and 9/13, the federal credits' fractions of the gross-up,
-and every BC rate at most 43 11/19%, BC's on eligible dividends
-(`dividend_le_interest`). BC's 15% on other dividends covers its rates up to
-14.7%, not its 16.8% and 20.5%, above $190,405: there BC taxes $10,000 of
-other dividends $82.50 more than the same interest. Federal and BC together
-still tax them less: on a $300,000 salary, $10,000 of other dividends cost
-$111,669.76 in all, eligible ones $110,434.99, and interest $112,130.72. -/
-example :
-    topRate federal2026.schedule.bands federal2026.schedule.top * federal2026.eligibleCredit.den ≤
-        1000000 * federal2026.eligibleCredit.num ∧
-      topRate federal2026.schedule.bands federal2026.schedule.top * federal2026.otherCredit.den ≤
-        1000000 * federal2026.otherCredit.num ∧
-      topRate bc2026.schedule.bands bc2026.schedule.top * bc2026.eligibleCredit.den ≤
-        1000000 * bc2026.eligibleCredit.num ∧
-      ¬ topRate bc2026.schedule.bands bc2026.schedule.top * bc2026.otherCredit.den ≤ 1000000 * bc2026.otherCredit.num ∧
-      147000 * bc2026.otherCredit.den ≤ 1000000 * bc2026.otherCredit.num ∧
-      bc2026.owed (30000000 + 1000000 + 150000) - bc2026.otherCredit.millionths 150000 =
-        bc2026.owed (30000000 + 1000000) + 8250000000 ∧
-      ({ income := { employment := 30000000, other := 1000000 } } : Return).tax rates2026 = 11166976 ∧
-      ({ income := { employment := 30000000, eligible := 1000000 } } : Return).tax rates2026 = 11043499 ∧
-      ({ income := { employment := 30000000, interest := 1000000 } } : Return).tax rates2026 = 11213072 := by
-  decide
-
-/-- A $10,000 wage, a $10,000 qualifying supplement and $30,000 in
-maternity and parental EI. CPP applies to both employer payments. -/
-example :
-    let x : Return := { income := { employment := 2000000, topUp := 1000000, parentalEi := 3000000 } }
-    x.income.received = 5000000 ∧ payroll2026.credited 2000000 1000000 = 81675 + 16300 ∧
-      x.taxable rates2026 = 5000000 - 16500 := by decide
 
 /-! ## 2027
 

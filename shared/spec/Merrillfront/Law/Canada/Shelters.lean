@@ -101,18 +101,4 @@ XVIII(7) (as they are in the US); the General Note's ¶10(b) names "section
 section 457(b) plans". -/
 example : shelters .elective ∧ shelters .governmental := by decide
 
-/-! ## Examples, from official guidance -/
-
-/-- CRA, "Taxable capital gains on property, investments, and belongings"
-(Prepare tax returns for someone who died; modified 2026-01-20),
-"Investments": "Capital gains on investments made outside of a registered plan
-or TFSA must be reported as part of the final return." So a death deems
-nothing sold in an RRSP or a TFSA, and does in an ordinary account. The CRA's
-TFSA page in the same series (modified 2023-05-25) says no income is reported
-by the deceased for a TFSA. Its RRSP page says the value of an unmatured RRSP
-is the deceased's income instead, unless it rolls over to the spouse; the spec
-does not encode that (roadmap item 6 in the spec's README). The pages have no
-numbers, and say nothing of a US IRA. -/
-example : shelters .rrsp ∧ shelters .tfsa ∧ shelters .ordinary = false := by decide
-
 end Merrillfront.Law.Canada

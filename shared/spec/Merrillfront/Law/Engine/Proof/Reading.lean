@@ -12,8 +12,7 @@ numbers. Where the specification's type carries a proof (a rate at most 100%,
 a fraction over more than nothing, a valid date, a carryover ten or seven
 years long, qualified dividends among the dividends), the reading clamps the
 Rust value into it; `Valid` says when it need not, and on valid values the
-reading loses nothing. The contract's `input` is the reading of a valid input
-and `output` the reading of a valid result (`Proof.lean`).
+reading loses nothing.
 -/
 
 @[expose] public section

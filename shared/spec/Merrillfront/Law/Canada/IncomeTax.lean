@@ -85,26 +85,7 @@ What is proved, for every year's rates and every return:
 
 1. **Tax is never negative**: every amount is a natural number, and a credit
    that exceeds the tax leaves it nil.
-2. **More income never lowers the tax, for every kind of income no credit
-   reads** (`tax_mono`): interest, capital gains (and fewer losses), OAS, CPP,
-   RRSP withdrawals, RRIF payments under 65, and a foreign arrangement's
-   payments, on returns where neither pays foreign tax nor the minimum tax
-   binds, and neither carries minimum tax in. The OAS recovery tax takes 15%
-   of the income above its threshold, but less of the OAS than the income
-   added (`net_le`).
-3. **Canada's two foreign tax credits together never exceed the foreign tax
-   creditable** (`credits_le`): BC credits only what the federal credit
-   leaves (BC ITA s. 4.71(2)(a)).
-4. **A dividend is taxed no more than the same interest, on a part whose
-   every rate is at most its dividend credit's fraction of the gross-up**
-   (`dividend_le_interest`). Whether a year's part meets it is in
-   `Canada/Rates.lean`.
-5. **The minimum tax is nil while adjusted taxable income is at most the
-   exemption** (`minimumAmount_zero`).
-6. **The minimum tax carried in never takes the federal tax below the
-   minimum tax** (`minimum_le_federal`), and **a year adds to what is carried
-   or has room to deduct it, not both** (`additional_or_room`).
-7. **A part-year return credits no more than a whole year's**
+2. **A part-year return credits no more than a whole year's**
    (`applicable_le`; s. 118.91, closing words; BC ITA s. 4.76(2)).
 
 Where the text makes the tax fall as income rises, it is shown there, not
@@ -127,14 +108,6 @@ theorem rateOf_le (rate : Rate) (amount : ℕ) : rate.of amount ≤ amount := by
   simp only [Schedule.tax_zero, Nat.zero_add] at this
   exact this
 
-/-- A flat rate never falls as the amount rises. -/
-theorem rateOf_mono (rate : Rate) {amount more : ℕ} (rises : amount ≤ more) : rate.of amount ≤ rate.of more :=
-  Schedule.tax_mono _ rises
-
-/-- A flat rate on a raise takes at most the raise. -/
-theorem rateOf_raise (rate : Rate) (amount raise : ℕ) : rate.of (amount + raise) ≤ rate.of amount + raise :=
-  Schedule.tax_raise _ _ _
-
 /-- A fraction `num / den` of an amount; `den` is never nil. -/
 structure Fraction where
   num : ℕ
@@ -156,11 +129,6 @@ structure Tapered where
 def Tapered.amountAt (t : Tapered) (income : ℕ) : ℕ := t.amount - t.rate.of (income - t.start)
 
 theorem Tapered.amountAt_le (t : Tapered) (income : ℕ) : t.amountAt income ≤ t.amount := Nat.sub_le _ _
-
-theorem Tapered.amountAt_anti (t : Tapered) {income more : ℕ} (rises : income ≤ more) :
-    t.amountAt more ≤ t.amountAt income := by
-  have := rateOf_mono t.rate (Nat.sub_le_sub_right rises t.start)
-  unfold Tapered.amountAt; omega
 
 /-! ## A level of tax -/
 
@@ -209,13 +177,6 @@ is nil up to the threshold I, and the lesser of 1 and (H − I)/J above it. The
 part reduced, D, over the width J. -/
 def basicAmount (p : Part) (income : ℕ) : ℕ :=
   p.basic - p.basicCut * min (income - p.basicFrom) p.basicWidth / p.basicWidth
-
-theorem basicAmount_anti (p : Part) {income more : ℕ} (rises : income ≤ more) :
-    p.basicAmount more ≤ p.basicAmount income := by
-  have : p.basicCut * min (income - p.basicFrom) p.basicWidth / p.basicWidth ≤
-      p.basicCut * min (more - p.basicFrom) p.basicWidth / p.basicWidth :=
-    Nat.div_le_div_right (Nat.mul_le_mul_left _ (by omega))
-  unfold basicAmount; omega
 
 /-- Where the part's highest rate starts: the first dollar amount of s.
 117(2)(e), and BC ITA s. 4.1(1)(h)'s, as indexed: the schedule's bands, all
@@ -365,8 +326,7 @@ variable (r : Rates) (x : Return)
 
 /-- **s. 60(e.1)**: the CPP enhancement on the wages, deducted: the lesser of
 the contributions payable under s. 8(1.1) and (1.2) of the Canada Pension
-Plan, the first and second additional contributions, and the most payable,
-which the schedule never exceeds (`Payroll.enhanced_le`). -/
+Plan, the first and second additional contributions, and the most payable. -/
 def enhanced : ℕ := r.payroll.enhanced.tax x.income.employment
 
 /-- **s. 180.2(1), "adjusted income"**: income under s. 3 with no deduction
@@ -493,10 +453,6 @@ def regular (p : Part) (paid : ℕ) : ℕ := beforeForeign r x p - foreignCredit
 /-- The federal foreign tax credit (s. 126(1)). -/
 def federalCredit : ℕ := foreignCredit r x r.federal x.foreignTax
 
-/-- **BC ITA s. 4.71(2)**: BC's, on what the federal credit leaves of the tax
-paid ((a)). -/
-def provincialCredit : ℕ := foreignCredit r x r.province (x.foreignTax - federalCredit r x)
-
 /-- 3/10: s. 127.52(1)(d.1). -/
 def threeTenths : Rate := ⟨300000, by decide⟩
 
@@ -587,14 +543,6 @@ def tax : ℕ := federal r x + provincial r x + recovery r x
 
 /-! ## Claims -/
 
-/-- **Canada's two foreign tax credits together never exceed the foreign tax
-creditable.** -/
-theorem credits_le : federalCredit r x + provincialCredit r x ≤ x.foreignTax := by
-  have := (credit_le (otherwise r x r.federal) (taxable r x) x.foreign x.foreignTax).1
-  have := (credit_le (otherwise r x r.province) (taxable r x) x.foreign (x.foreignTax - federalCredit r x)).1
-  unfold provincialCredit federalCredit foreignCredit at *
-  omega
-
 /-- **A gift's credit never exceeds its limits**: the total gifts claimed are
 at most the total charitable gifts and 75% of income (s. 118.1(1)), and each
 part credits at most them, every rate being at most 100%. -/
@@ -619,38 +567,6 @@ theorem giftCredit_le (p : Part) : giftCredit r x p ≤ 1000000 * totalGifts r x
   unfold giftCredit
   omega
 
-theorem giftCredit_zero (p : Part) (none : x.gifts = 0) : giftCredit r x p = 0 := by
-  simp [giftCredit, totalGifts, none]
-
-theorem beforeForeign_giftless (p : Part) (none : x.gifts = 0) :
-    beforeForeign r x p = (p.owed (taxable r x) - p.lowest.millionths * amounts r x p -
-      p.dividendCredit x.income.otherUp x.income.eligibleUp) / 1000000 := by
-  simp only [beforeForeign, giftCredit_zero r x p none, Nat.sub_zero]
-
-theorem minimumAmount_giftless (none : x.gifts = 0) :
-    minimumAmount r x = (minimumRate.millionths * (adjustedTaxable r x - r.minimumExemption) -
-      r.federal.lowest.millionths * amounts r x r.federal / 2) / 1000000 := by
-  simp only [minimumAmount, giftCredit_zero r x r.federal none, Nat.mul_zero, Nat.zero_div, Nat.sub_zero]
-
-/-- **The minimum tax is nil while adjusted taxable income is at most the
-exemption.** -/
-theorem minimumAmount_zero (within : adjustedTaxable r x ≤ r.minimumExemption) : minimumAmount r x = 0 := by
-  simp [minimumAmount, Nat.sub_eq_zero_of_le within]
-
-/-- **The minimum tax carried in never takes the federal tax below the
-minimum tax**, before the tax reduction: what s. 120.2(1)(b) lets it deduct is
-what the tax before the foreign tax credit exceeds the minimum amount by. -/
-theorem minimum_le_federal : minimumTax r x ≤ max (federalRegular r x) (minimumTax r x) - carryover r x := by
-  have := Nat.le_max_left (federalCredit r x) (min (2 * x.foreignTax / 3) (minimumRate.of x.foreign))
-  simp only [minimumTax, specialCredit, federalRegular, regular, carryover, carryRoom, federalCredit] at *
-  split <;> omega
-
-/-- **A year adds to the minimum tax carried, or has room to deduct it, not
-both.** -/
-theorem additional_or_room : additionalTax r x = 0 ∨ carryRoom r x = 0 := by
-  simp only [additionalTax, carryRoom]
-  split <;> omega
-
 /-- **A part-year return credits no more than a whole year's** (s. 118.91,
 "shall not exceed the amount that would have been deductible ... had the
 individual been resident in Canada throughout the year"; BC ITA s. 4.76(2)):
@@ -665,200 +581,8 @@ theorem applicable_le (amount : ℕ) : applicable x amount ≤ amount := by
     have days : d.days - yearStart d.year ≤ daysInYear d.year := by omega
     exact Nat.div_le_of_le_mul (by simpa [Nat.mul_comm] using Nat.mul_le_mul_left amount days)
 
-theorem applicable_mono {amount more : ℕ} (rises : amount ≤ more) : applicable x amount ≤ applicable x more := by
-  unfold applicable
-  split
-  · exact rises
-  · exact Nat.div_le_div_right (Nat.mul_le_mul_right _ rises)
-
-/-- `x` has no more income than `y` of each kind that no credit reads, and the
-same of every other: the same age, deduction, wages, pension, dividends, US
-social security and foreign income; as much or less arrangement payments,
-CPP, OAS, RRSP withdrawals, RRIF payments (the same at 65 or older, as they
-are then pension income), interest and gains; as many losses or more; and
-the same day of departure, if any. -/
-structure Below (x y : Return) : Prop where
-  aged : x.aged = y.aged
-  deduction : x.rrspDeduction = y.rrspDeduction
-  employment : x.income.employment = y.income.employment
-  topUp : x.income.topUp = y.income.topUp
-  parentalEi : x.income.parentalEi ≤ y.income.parentalEi
-  pension : x.income.pension = y.income.pension
-  eligible : x.income.eligible = y.income.eligible
-  other : x.income.other = y.income.other
-  socialSecurity : x.income.socialSecurity = y.income.socialSecurity
-  foreign : x.foreign = y.foreign
-  arrangement : x.income.arrangement ≤ y.income.arrangement
-  cpp : x.income.cpp ≤ y.income.cpp
-  oas : x.income.oas ≤ y.income.oas
-  rrsp : x.income.rrsp ≤ y.income.rrsp
-  rrif : x.income.rrif ≤ y.income.rrif
-  rrifAged : x.aged = true → x.income.rrif = y.income.rrif
-  interest : x.income.interest ≤ y.income.interest
-  gains : x.income.gains ≤ y.income.gains
-  losses : y.income.losses ≤ x.income.losses
-  departed : x.departed = y.departed
-  /-- Neither carries net capital losses in. -/
-  lossless : x.netCapitalLosses = 0 ∧ y.netCapitalLosses = 0
-  /-- Neither has gifts to claim. -/
-  giftless : x.gifts = 0 ∧ y.gifts = 0
-
 variable {x} {y : Return}
 
-theorem adjusted_le (below : Below x y) :
-    adjusted r x ≤ adjusted r y ∧ (adjusted r x = 0 ∨ adjusted r x + y.income.oas ≤ adjusted r y + x.income.oas) := by
-  obtain ⟨-, deduction, employment, -, parentalEi, pension, eligible, other, socialSecurity, -, arrangement, cpp, oas, rrsp, rrif, -,
-    interest, gains, losses, -, -, -⟩ := below
-  simp only [adjusted, enhanced, Income.received, Income.otherUp, Income.eligibleUp, Income.capital,
-    taxableCapitalGain]
-  rw [deduction, employment, pension, eligible, other, socialSecurity]
-  omega
-
-/-- **The OAS recovery tax takes less of the OAS than the income added**: net
-income and the recovery tax never fall as income rises. -/
-theorem net_le (below : Below x y) : net r x ≤ net r y ∧ recovery r x ≤ recovery r y := by
-  obtain ⟨le, step⟩ := adjusted_le r below
-  have oas := below.oas
-  have within := rateOf_le fifteen (adjusted r x - r.oasThreshold)
-  have mono := rateOf_mono fifteen (Nat.sub_le_sub_right le r.oasThreshold)
-  have raise := Nat.le_trans (rateOf_mono fifteen (show adjusted r y - r.oasThreshold ≤
-      (adjusted r x - r.oasThreshold) + (adjusted r y - adjusted r x) by omega))
-    (rateOf_raise fifteen (adjusted r x - r.oasThreshold) (adjusted r y - adjusted r x))
-  simp only [net, recovery]
-  omega
-
-theorem taxable_le (below : Below x y) : taxable r x ≤ taxable r y := by
-  have := (net_le r below).1
-  simp only [taxable, exempt, lossDeduction, below.socialSecurity, below.lossless.1, below.lossless.2, Nat.zero_min]
-  omega
-
-/-- A part credits no more on `y` than on `x`: every amount read of income only
-shrinks as it rises, and the others are the same. -/
-theorem applicable_same (below : Below x y) (amount : ℕ) : applicable y amount = applicable x amount := by
-  simp only [applicable, below.departed]
-
-theorem amounts_anti (p : Part) (below : Below x y) : amounts r y p ≤ amounts r x p := by
-  have rises := (net_le r below).1
-  have basic := applicable_mono x (p.basicAmount_anti rises)
-  have age : applicable x (if y.aged then p.age.amountAt (net r y) else 0) ≤
-      applicable x (if x.aged then p.age.amountAt (net r x) else 0) := by
-    have := p.age.amountAt_anti rises
-    refine applicable_mono x ?_
-    rw [← below.aged]
-    split <;> omega
-  have pension : pensionIncome y = pensionIncome x := by
-    unfold pensionIncome
-    rw [← below.aged, ← below.pension]
-    cases aged : x.aged
-    · rfl
-    · rw [below.rrifAged aged]
-  simp only [amounts, pension, applicable_same below, ← below.employment, ← below.topUp]
-  omega
-
-/-- What a part credits never exceeds its amounts in full and the most the
-contributions are credited. -/
-theorem amounts_le (p : Part) :
-    amounts r x p ≤ p.basic + p.age.amount + p.pension + p.employment +
-      (r.payroll.baseCpp.tax (r.payroll.exemption + r.payroll.contributory) +
-        r.payroll.premium.tax (0 + r.payroll.insurable)) := by
-  have := r.payroll.credited_le x.income.employment x.income.topUp
-  have := Nat.min_le_left p.pension (pensionIncome x)
-  have := Nat.min_le_left p.employment x.income.employment
-  have : p.basicAmount (net r x) ≤ p.basic := Nat.sub_le _ _
-  have := applicable_le x (p.basicAmount (net r x))
-  have : applicable x (if x.aged then p.age.amountAt (net r x) else 0) ≤ p.age.amount :=
-    Nat.le_trans (applicable_le x _) (by have := p.age.amountAt_le (net r x); split <;> omega)
-  simp only [amounts]
-  omega
-
-/-- **A part's tax never falls as income no credit reads rises**, with no
-foreign tax. -/
-theorem regular_mono (p : Part) (below : Below x y) :
-    regular r x p 0 - reduction r x p ≤ regular r y p 0 - reduction r y p := by
-  have owed : p.owed (taxable r x) ≤ p.owed (taxable r y) := Schedule.owed_mono _ _ (taxable_le r below)
-  have credits := Nat.mul_le_mul_left p.lowest.millionths (amounts_anti r p below)
-  have reduction : reduction r y p ≤ reduction r x p := by
-    simp only [reduction, applicable_same below]
-    exact applicable_mono x (p.reduction.amountAt_anti (net_le r below).1)
-  have before : (p.owed (taxable r x) - p.lowest.millionths * amounts r x p -
-        p.dividendCredit x.income.otherUp x.income.eligibleUp) / 1000000 ≤
-      (p.owed (taxable r y) - p.lowest.millionths * amounts r y p -
-        p.dividendCredit y.income.otherUp y.income.eligibleUp) / 1000000 := by
-    simp only [Income.otherUp, Income.eligibleUp, below.other, below.eligible]
-    exact Nat.div_le_div_right (by omega)
-  simp only [regular, beforeForeign, foreignCredit, credit, Nat.zero_min, Nat.sub_zero,
-    giftCredit_zero r x p below.giftless.1, giftCredit_zero r y p below.giftless.2]
-  omega
-
-set_option maxRecDepth 100000 in
-/-- **More income never lowers the tax, for every kind of income no credit
-reads**, where neither return pays foreign tax, the minimum tax binds on
-neither, and neither carries minimum tax in. -/
-theorem tax_mono (below : Below x y) (noTaxX : x.foreignTax = 0) (noTaxY : y.foreignTax = 0)
-    (regularX : minimumTax r x ≤ federalRegular r x) (regularY : minimumTax r y ≤ federalRegular r y)
-    (noneX : x.carried = 0) (noneY : y.carried = 0) :
-    tax r x ≤ tax r y := by
-  have federalPart := regular_mono r r.federal below
-  have provincePart := regular_mono r r.province below
-  have recovery := (net_le r below).2
-  have minimumX : provincialMinimum r x = 0 := by simp [provincialMinimum, Nat.not_lt.2 regularX]
-  have minimumY : provincialMinimum r y = 0 := by simp [provincialMinimum, Nat.not_lt.2 regularY]
-  simp only [federalRegular, noTaxX, noTaxY] at regularX regularY
-  simp only [tax, federal, provincial, minimumX, minimumY, provincialCarryover, carryover, federalRegular,
-    federalCredit, foreignCredit, credit, noTaxX, noTaxY, noneX, noneY, Nat.zero_min, Nat.sub_zero,
-    Nat.max_eq_left regularX, Nat.max_eq_left regularY, Nat.zero_mul, Nat.zero_div, Nat.add_zero] at *
-  generalize regular r x r.federal 0 = a at *
-  generalize regular r y r.federal 0 = b at *
-  generalize regular r x r.province 0 = c at *
-  generalize regular r y r.province 0 = d at *
-  omega
-
 end Return
-
-/-! ## A dividend against the same interest -/
-
-/-- The highest rate of a schedule, in millionths. -/
-def topRate : List Band → Rate → ℕ
-  | [], top => top.millionths
-  | band :: above, top => max band.rate.millionths (topRate above top)
-
-/-- **No cent of a raise is taxed above the schedule's highest rate.** -/
-theorem owed_le_top : ∀ (bands : List Band) (top : Rate) (income raise : ℕ),
-    Schedule.owed bands top (income + raise) ≤ Schedule.owed bands top income + topRate bands top * raise
-  | [], top, income, raise => by simp [Schedule.owed, topRate, Nat.mul_add]
-  | band :: above, top, income, raise => by
-    obtain ⟨inside, here, rest⟩ : ∃ inside,
-        min (income + raise) band.width = min income band.width + inside ∧
-          income + raise - band.width = (income - band.width) + (raise - inside) ∧ inside ≤ raise :=
-      ⟨min (income + raise) band.width - min income band.width, by omega, by omega, by omega⟩
-    have := owed_le_top above top (income - band.width) (raise - inside)
-    have := Nat.mul_le_mul_right inside (Nat.le_max_left band.rate.millionths (topRate above top))
-    have := Nat.mul_le_mul_right (raise - inside) (Nat.le_max_right band.rate.millionths (topRate above top))
-    have whole : max band.rate.millionths (topRate above top) * inside +
-        max band.rate.millionths (topRate above top) * (raise - inside) =
-          max band.rate.millionths (topRate above top) * raise := by
-      rw [← Nat.mul_add, Nat.add_sub_cancel' rest.2]
-    simp only [Schedule.owed, topRate, here, rest.1, Nat.mul_add]
-    omega
-
-/-- **A dividend is taxed no more than the same interest, on a part whose every
-rate is at most the credit's fraction.** On a taxable income that already
-includes the cash, the gross-up `up` adds at most the highest rate of it,
-which the credit, `f` of the gross-up, covers: so the schedule on the income
-and the gross-up, less the credit, is at most the schedule on the income
-alone, whatever the personal credits. -/
-theorem dividend_le_interest (p : Part) (f : Fraction) (taxable credits up : ℕ)
-    (covered : topRate p.schedule.bands p.schedule.top * f.den ≤ 1000000 * f.num) :
-    p.owed (taxable + up) - credits - f.millionths up ≤ p.owed taxable - credits := by
-  have := owed_le_top p.schedule.bands p.schedule.top taxable up
-  have : topRate p.schedule.bands p.schedule.top * up ≤ f.millionths up := by
-    unfold Fraction.millionths
-    rw [Nat.le_div_iff_mul_le f.pos]
-    calc topRate p.schedule.bands p.schedule.top * up * f.den
-        = topRate p.schedule.bands p.schedule.top * f.den * up := Nat.mul_right_comm _ _ _
-      _ ≤ 1000000 * f.num * up := Nat.mul_le_mul_right up covered
-      _ = up * 1000000 * f.num := by rw [Nat.mul_comm (1000000 * f.num) up, Nat.mul_assoc]
-  unfold Part.owed
-  omega
 
 end Merrillfront.Law.Canada

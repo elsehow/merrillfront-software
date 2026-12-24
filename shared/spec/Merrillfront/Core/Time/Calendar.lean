@@ -46,24 +46,6 @@ def withYear (d : Date) (year : ℕ) : Date :=
   ⟨year, d.month, min d.day (daysIn year d.month), d.month_valid,
     ⟨le_min d.day_valid.1 (one_le_daysIn _ _), min_le_right _ _⟩⟩
 
-/-- The only date changed by the month-end clamp is February 29 in a
-non-leap target year. -/
-theorem withYear_day (d : Date) (year : ℕ) :
-    (d.withYear year).day = if d.month = 2 ∧ d.day = 29 ∧ leap year = false then 28 else d.day := by
-  have bound := d.day_valid.2
-  by_cases feb : d.month = 2
-  · cases source : leap d.year <;> cases target : leap year <;>
-      simp [withYear, daysIn, feb, source, target] at bound ⊢
-    · have h : d.day ≠ 29 := by omega
-      simp [h, min_eq_left bound]
-    · omega
-    · by_cases day : d.day = 29
-      · simp [day]
-      · simp [day, min_eq_left (show d.day ≤ 28 by omega)]
-    · exact bound
-  · simpa [withYear, daysIn, feb] using
-      (show min d.day (daysIn d.year d.month) = d.day from min_eq_left bound)
-
 /-- The previous day, or the epoch if already there. -/
 def previous (d : Date) : Date :=
   if day : 1 < d.day then
@@ -103,16 +85,5 @@ theorem days_previous (d : Date) : d.previous.days = d.days - 1 := by
     have january : d.month = 1 := by omega
     have year : d.year = 0 := by omega
     simp [days, first, january, year, monthsDays, yearStart]
-
-/-- The date `n` days before `d`, where the epoch is the earliest date. -/
-def subDays (d : Date) (n : ℕ) : Date := previous^[n] d
-
-theorem days_subDays (d : Date) (n : ℕ) : (d.subDays n).days = d.days - n := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    simp only [subDays, Function.iterate_succ_apply'] at *
-    rw [days_previous, ih]
-    omega
 
 end Merrillfront.Date

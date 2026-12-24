@@ -25,8 +25,7 @@ What is proved, for every event, every treatment and every household
    (`TaxTreatment.atDeathOn`), and then on the dead person's as each block
    passes at their cost. Then the holdings pass. Every country does, whether or not it taxes the person:
    whoever acquires the shares takes the cost the rule gives, and a country
-   taxes nothing of the record of someone it does not tax
-   (`TaxTreatment.taxedOf`).
+   taxes nothing of the record of someone it does not tax.
 2. **Only a death changes the books**: any other event runs nothing.
 3. **Nothing else changes.** The facts are as the event leaves them; the
    heirs, the plan, every wrapper, and the losses and

@@ -472,40 +472,4 @@ theorem prepare_first_pass_summaries
       omega
   · exact ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, by scalar_tac, rfl⟩
 
-/-- Filing-group allocation rewrites the basis vector. The complete
-successful preparation returns the first pass's summary rows unchanged. -/
-theorem prepare_summaries
-    (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (sales : Slice (alloc.vec.Vec Sale))
-    (base : taxes.returns.Year1) (expected : Fin input.people.length → StockSales.Sourced)
-    (ready : SaleSummariesReady input paid sales base expected)
-    (out) (run : taxes.returns.sales.prepare input paid sales base = .ok out) :
-    out.1.2.val.map sourced = List.ofFn expected := by
-  unfold taxes.returns.sales.prepare at run
-  obtain ⟨⟨people, joint, prepared, basis, rows⟩, ran, rest⟩ := bind_success run
-  have summaries := prepare_first_pass_summaries input paid sales base expected ready
-    people joint prepared basis rows ran
-  iterate 4
-    obtain ⟨_, _, rest⟩ := bind_success rest
-  obtain rfl := Result.ok_injective rest
-  exact summaries
-
-/-- Attach the proved summary to any successful preparation contract.
-This keeps the classifier requirements separate from the conditions
-ensuring the whole preparation finishes. -/
-theorem prepare_summaries_spec
-    (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (sales : Slice (alloc.vec.Vec Sale))
-    (base : taxes.returns.Year1) (expected : Fin input.people.length → StockSales.Sourced)
-    (ready : SaleSummariesReady input paid sales base expected)
-    (P : (alloc.vec.Vec Weights × alloc.vec.Vec taxes.returns.sales.Sources) × taxes.returns.Year1 → Prop)
-    (finishes : taxes.returns.sales.prepare input paid sales base ⦃ r => P r ⦄) :
-    taxes.returns.sales.prepare input paid sales base ⦃ r =>
-      r.1.2.val.map sourced = List.ofFn expected ∧ P r ⦄ := by
-  cases run : taxes.returns.sales.prepare input paid sales base with
-  | ret out =>
-    simp only [run, WP.spec_ok] at finishes ⊢
-    exact ⟨prepare_summaries input paid sales base expected ready out run, finishes⟩
-  | vis _ _ | div => simp [run] at finishes
-
 end Merrillfront.Law.RustTaxes

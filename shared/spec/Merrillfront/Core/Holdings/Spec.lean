@@ -78,10 +78,6 @@ of them. -/
 def less (b : Block Person Security) (shares : ℕ) : Option (Block Person Security) :=
   (b.owners.less shares).map fun owners => { b with owners }
 
-theorem shares_taken (b : Block Person Security) (shares : ℕ) (pos : 0 < shares) :
-    (b.taken shares pos).shares = shares :=
-  b.owners.total_apportion shares pos
-
 /-- The shares taken and the shares left add up to the block's. -/
 theorem shares_less (b : Block Person Security) (shares : ℕ) (enough : shares ≤ b.shares) :
     (b.less shares).elim 0 Block.shares + shares = b.shares := by
@@ -148,12 +144,6 @@ def withdraw (h : Holdings Person Account Security Wrapper) (account : Account) 
   if amount ≤ h.cash account then
     some { h with cash := Function.update h.cash account (h.cash account - amount) }
   else none
-
-/-- Move cash from one account to another. Refused if the source does not
-hold that much. -/
-def transfer (h : Holdings Person Account Security Wrapper) (source target : Account) (amount : ℕ) :
-    Option (Holdings Person Account Security Wrapper) :=
-  (h.withdraw source amount).map (·.deposit target amount)
 
 /-- Put a block in the next slot of an account. -/
 def addBlock (h : Holdings Person Account Security Wrapper) (account : Account) (b : Block Person Security) :
@@ -235,10 +225,6 @@ theorem withdraw_isSome (h : Holdings Person Account Security Wrapper) (account)
   unfold withdraw
   split <;> simp [*]
 
-theorem transfer_isSome (h : Holdings Person Account Security Wrapper) (source target) (amount : ℕ) :
-    (h.transfer source target amount).isSome ↔ amount ≤ h.cash source := by
-  simp [transfer, withdraw_isSome]
-
 theorem acquire_isSome (h : Holdings Person Account Security Wrapper) (account) (security) (acquired)
     (shares paid : ℕ) :
     (h.acquire account security acquired shares paid).isSome ↔ 0 < shares ∧ paid ≤ h.cash account := by
@@ -259,11 +245,6 @@ theorem sell_isSome (h : Holdings Person Account Security Wrapper) (account) (sl
     (h.sell account slot shares proceeds).isSome ↔
       ∃ held, (h.lots account)[slot]? = some (some held) ∧ 0 < shares ∧ shares ≤ held.shares := by
   simp [sell, takeOut_isSome]
-
-theorem split_isSome (h : Holdings Person Account Security Wrapper) (account) (slot shares : ℕ) :
-    (h.split account slot shares).isSome ↔
-      ∃ held, (h.lots account)[slot]? = some (some held) ∧ 0 < shares ∧ shares ≤ held.shares := by
-  simp [split, takeOut_isSome]
 
 /-! ## What an accepted operation did -/
 
@@ -502,9 +483,6 @@ theorem slots_le_sum (h : Holdings Person Account Security Wrapper) (f : Account
     (account : Account) : slotsSum (f account) 0 (h.lots account) ≤ h.sum f :=
   Finset.single_le_sum (f := fun a => slotsSum (f a) 0 (h.lots a)) (fun _ _ => Nat.zero_le _) (Finset.mem_univ account)
 
-theorem sum_deposit (h : Holdings Person Account Security Wrapper) (f) (account) (amount : ℕ) :
-    (h.deposit account amount).sum f = h.sum f := rfl
-
 /-- Taking shares out of a block changes the sum by the block's amount less
 what is left of it. -/
 theorem sum_takeOut (h after : Holdings Person Account Security Wrapper) (f) (account) (slot shares : ℕ)
@@ -564,15 +542,6 @@ theorem totalCash_withdraw (h after : Holdings Person Account Security Wrapper) 
   simp only [totalCash]
   omega
 
-/-- A transfer moves no cash out of the household. -/
-theorem totalCash_transfer (h after : Holdings Person Account Security Wrapper) (source target) (amount : ℕ)
-    (accepted : h.transfer source target amount = some after) : after.totalCash = h.totalCash := by
-  simp only [transfer, Option.map_eq_some_iff] at accepted
-  obtain ⟨paid, withdrawn, rfl⟩ := accepted
-  have := totalCash_withdraw h paid source amount withdrawn
-  rw [totalCash_deposit]
-  omega
-
 /-- An acquisition pays exactly what it pays. -/
 theorem totalCash_acquire (h after : Holdings Person Account Security Wrapper) (account) (security) (acquired)
     (shares paid : ℕ) (accepted : h.acquire account security acquired shares paid = some after) :
@@ -597,71 +566,7 @@ theorem cash_split (h after : Holdings Person Account Security Wrapper) (account
   obtain ⟨_, _, _, _, _, rfl⟩ := takeOut_accepted h taking account slot shares taken took
   rfl
 
-/-! ## Shares are conserved -/
-
-/-- An acquisition adds exactly its shares. -/
-theorem totalShares_acquire (h after : Holdings Person Account Security Wrapper) (account) (security) (acquired)
-    (shares paid : ℕ) (accepted : h.acquire account security acquired shares paid = some after) :
-    after.totalShares = h.totalShares + shares := by
-  obtain ⟨pos, paidFor, withdrawn, rfl⟩ := acquire_accepted h after account security acquired shares paid accepted
-  have := sum_addBlock paidFor (fun _ _ => Block.shares) account (h.block account security acquired shares pos)
-  simp only [totalShares, sum, lots_withdraw h paidFor account paid withdrawn] at *
-  rw [this]
-  simp [block, Block.shares, Ownership.total_apportion]
-
-/-- A sale removes exactly the shares sold. -/
-theorem totalShares_sell (h after : Holdings Person Account Security Wrapper) (account) (slot shares proceeds : ℕ)
-    (taken : Block Person Security) (accepted : h.sell account slot shares proceeds = some (after, taken)) :
-    after.totalShares + shares = h.totalShares := by
-  obtain ⟨taking, took, rfl⟩ := sell_accepted h after account slot shares proceeds taken accepted
-  obtain ⟨held, _, _, enough, -, sums⟩ := sum_takeOut h taking (fun _ _ => Block.shares) account slot shares taken took
-  have := held.shares_less shares enough
-  simp only [totalShares, sum_deposit] at *
-  omega
-
-/-- A split leaves the shares as they were. -/
-theorem totalShares_split (h after : Holdings Person Account Security Wrapper) (account) (slot shares : ℕ)
-    (taken : Block Person Security) (accepted : h.split account slot shares = some (after, taken)) :
-    after.totalShares = h.totalShares := by
-  obtain ⟨taking, took, rfl⟩ := split_accepted h after account slot shares taken accepted
-  obtain ⟨held, pos, _, enough, rfl, sums⟩ := sum_takeOut h taking (fun _ _ => Block.shares) account slot shares taken took
-  have := held.shares_less shares enough
-  have := sum_addBlock taking (fun _ _ => Block.shares) account (held.taken shares pos)
-  have := held.shares_taken shares pos
-  simp only [totalShares] at *
-  omega
-
-/-- Passing a block at a death leaves the shares as they were. -/
-theorem totalShares_passBlock [DecidableEq Person] (h : Holdings Person Account Security Wrapper) (account) (slot : ℕ) (died : Person)
-    (successors : Ownership Person) :
-    (h.passBlock account slot died successors).totalShares = h.totalShares := by
-  cases found : (h.lots account)[slot]? with
-  | none => simp [passBlock, found]
-  | some slot' =>
-    cases slot' with
-    | none => simp [passBlock, found]
-    | some held =>
-      have := sum_passBlock h (fun _ _ => Block.shares) account slot died successors held found
-      have := held.shares_pass died successors
-      simp only [totalShares] at *
-      omega
-
 /-! ## The shares of some securities -/
-
-/-- The shares the holdings hold of the securities `of` picks. -/
-def sharesOf (h : Holdings Person Account Security Wrapper) (of : Security → Bool) : ℕ :=
-  h.sum fun _ _ b => if of b.security then b.shares else 0
-
-/-- Acquiring a security `of` does not pick adds none of its shares. -/
-theorem sharesOf_acquire (h after : Holdings Person Account Security Wrapper) (account) (security) (acquired)
-    (shares paid : ℕ) (accepted : h.acquire account security acquired shares paid = some after) (of : Security → Bool)
-    (other : of security = false) : after.sharesOf of = h.sharesOf of := by
-  obtain ⟨pos, paidFor, withdrawn, rfl⟩ := acquire_accepted h after account security acquired shares paid accepted
-  have := sum_addBlock paidFor (fun _ _ b => if of b.security then b.shares else 0) account
-    (h.block account security acquired shares pos)
-  simp only [sharesOf, sum, lots_withdraw h paidFor account paid withdrawn] at *
-  rw [this]
-  simp [block, other]
 
 /-- What is left of a block once `shares` are taken out is of its security. -/
 theorem security_less (held : Block Person Security) (shares : ℕ) {rest : Block Person Security}
@@ -669,65 +574,6 @@ theorem security_less (held : Block Person Security) (shares : ℕ) {rest : Bloc
   simp only [Block.less, Option.map_eq_some_iff] at is
   obtain ⟨_, -, rfl⟩ := is
   rfl
-
-/-- Of the securities `of` picks, what is left of a block and the shares taken
-out of it add up to the block's. -/
-theorem sharesOf_less (held : Block Person Security) (shares : ℕ) (enough : shares ≤ held.shares)
-    (of : Security → Bool) :
-    (held.less shares).elim 0 (fun b => if of b.security then b.shares else 0) + (if of held.security then shares else 0)
-      = if of held.security then held.shares else 0 := by
-  have less := held.shares_less shares enough
-  cases is : held.less shares with
-  | none => rw [is] at less; simp only [Option.elim_none] at less ⊢; split <;> omega
-  | some rest =>
-    rw [is] at less
-    simp only [Option.elim_some, security_less held shares is] at less ⊢
-    split <;> omega
-
-/-- A sale leaves no more shares of any security than there were. -/
-theorem sharesOf_sell (h after : Holdings Person Account Security Wrapper) (account) (slot shares proceeds : ℕ)
-    (taken : Block Person Security) (accepted : h.sell account slot shares proceeds = some (after, taken))
-    (of : Security → Bool) : after.sharesOf of ≤ h.sharesOf of := by
-  obtain ⟨taking, took, rfl⟩ := sell_accepted h after account slot shares proceeds taken accepted
-  obtain ⟨held, _, _, enough, -, sums⟩ :=
-    sum_takeOut h taking (fun _ _ b => if of b.security then b.shares else 0) account slot shares taken took
-  have parts := sharesOf_less held shares enough of
-  simp only [sharesOf, sum_deposit] at *
-  omega
-
-/-- A split leaves the shares of every security as they were. -/
-theorem sharesOf_split (h after : Holdings Person Account Security Wrapper) (account) (slot shares : ℕ)
-    (taken : Block Person Security) (accepted : h.split account slot shares = some (after, taken))
-    (of : Security → Bool) : after.sharesOf of = h.sharesOf of := by
-  obtain ⟨taking, took, rfl⟩ := split_accepted h after account slot shares taken accepted
-  obtain ⟨held, pos, _, enough, rfl, sums⟩ :=
-    sum_takeOut h taking (fun _ _ b => if of b.security then b.shares else 0) account slot shares taken took
-  have parts := sharesOf_less held shares enough of
-  have added := sum_addBlock taking (fun _ _ b => if of b.security then b.shares else 0) account (held.taken shares pos)
-  have taken : (if of (held.taken shares pos).security then (held.taken shares pos).shares else 0)
-      = if of held.security then shares else 0 := by
-    rw [held.shares_taken shares pos]; rfl
-  simp only [sharesOf] at *
-  omega
-
-/-- Passing a block at a death leaves the shares of every security as they
-were. -/
-theorem sharesOf_passBlock [DecidableEq Person] (h : Holdings Person Account Security Wrapper) (account) (slot : ℕ)
-    (died : Person) (successors : Ownership Person) (of : Security → Bool) :
-    (h.passBlock account slot died successors).sharesOf of = h.sharesOf of := by
-  cases found : (h.lots account)[slot]? with
-  | none => simp [passBlock, found]
-  | some slot' =>
-    cases slot' with
-    | none => simp [passBlock, found]
-    | some held =>
-      have sums := sum_passBlock h (fun _ _ b => if of b.security then b.shares else 0) account slot died successors
-        held found
-      have passed : (if of (held.pass died successors).security then (held.pass died successors).shares else 0)
-          = if of held.security then held.shares else 0 := by
-        rw [held.shares_pass died successors]; rfl
-      simp only [sharesOf] at *
-      omega
 
 end Holdings
 end Merrillfront

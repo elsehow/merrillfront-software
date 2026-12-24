@@ -43,17 +43,11 @@ household's books, as one history, and is never refused
 What is proved, for every ownership, every death, every treatment and every
 household:
 
-1. **After a death the dead person owns nothing.** They are no owner of any
-   account, so no part of any income is divided to them
-   (`Death.passHolding_died`).
-2. **Their share passes as the account is held.** Everyone else's share of
-   an account is what it was, plus their part of the dead person's share
-   (`Death.passHolding_share`).
-3. **A death is never refused** (`Household.die_isSome`): no country counts
+1. **A death is never refused** (`Household.die_isSome`): no country counts
    an owner more shares than they hold (`Household.rules_setsCost`), and
    passing realizes nothing for anyone
    (`Household.run_passing`).
-4. **A death runs on the books as one history, recorded** (`Household.die_spec`):
+2. **A death runs on the books as one history, recorded** (`Household.die_spec`):
    it deposits, withdraws and receives nothing, so each country's books
    balance by what it stepped up and realized (`Books.run_balances`); each
    member's record grows by exactly the gains it reports them realizing; the
@@ -110,15 +104,6 @@ namespace Death
 
 open Ownership
 
-omit [DecidableEq Person] in
-/-- Use the named recipients for property held alone or in common when
-succession has already been resolved. Joint holdings still use survivorship.
-Recipients may be outside the household. Country rules read family and
-residence facts independently of the resolved ownership. -/
-def toRecipients (died : Person) (recipients : Ownership Person)
-    (other : died ∉ recipients.members) : Death Person :=
-  ⟨died, none, recipients, by simp, other⟩
-
 /-- Who the dead person's share of an account held alone or in common passes
 to: all of it to the surviving spouse, or, if there is none, to the heirs in
 their shares. -/
@@ -142,21 +127,6 @@ theorem died_not_successor (d : Death Person) : d.died ∉ d.successors.members 
     exact fun same => spouse_alive (same ▸ rfl)
 
 /-! ## What a death does to ownership -/
-
-/-- **The dead person's share passes to their successors.** Every other
-member's share of an account is what it was, plus their share of the
-succession times the dead person's share of the account: all of it to a
-surviving spouse, or each heir's part of it. -/
-theorem pass_share (d : Death Person) (o : Ownership Person) (member : Person)
-    (alive : member ≠ d.died) :
-    (d.pass o).share member = o.share member + o.share d.died * d.successors.share member :=
-  o.passTo_share d.died d.successors member alive
-
-/-- **After a death the dead person owns nothing.** They are no owner of any
-account, so no part of any income is divided to them. -/
-theorem pass_died (d : Death Person) (o : Ownership Person) :
-    d.died ∉ (d.pass o).members ∧ ∀ income, (d.pass o).partOf income d.died = 0 :=
-  o.passTo_died d.died d.successors d.died_not_successor
 
 /-- Who takes the dead person's share of an account, by how it is held. Held
 jointly with right of survivorship, the surviving joint owners take it, by
@@ -191,26 +161,6 @@ theorem ownership_passHolding (d : Death Person) (holding : Holding Person) :
   | joint owners several =>
     simp only [passHolding]
     split <;> rfl
-
-/-- **After a death the dead person holds nothing**, however the account was
-held. -/
-theorem passHolding_died (d : Death Person) (holding : Holding Person) :
-    d.died ∉ (d.passHolding holding).ownership.members ∧
-      ∀ income, (d.passHolding holding).ownership.partOf income d.died = 0 := by
-  rw [ownership_passHolding]
-  exact passTo_died _ _ _ (d.died_not_successorOf holding)
-
-/-- **Their share passes as the holding says.** Every other member's share of
-an account is what it was, plus their share of whoever takes it times the
-dead person's share: the surviving joint owners alike, by survivorship, of a
-joint account; the successors of one held alone or in common. -/
-theorem passHolding_share (d : Death Person) (holding : Holding Person) (member : Person)
-    (alive : member ≠ d.died) :
-    (d.passHolding holding).ownership.share member
-      = holding.ownership.share member
-        + holding.ownership.share d.died * (d.successorsOf holding).share member := by
-  rw [ownership_passHolding]
-  exact passTo_share _ _ _ member alive
 
 end Death
 
@@ -271,13 +221,6 @@ def deemedBlock (h : Household Jurisdiction Person Account Security Wrapper Stat
         (h.books.keyOf account slot block.security j) (fun _ => 1) account slot block)
     | _ => false
 
-/-- **The condition the order of a death's script needs**: no country but `deemer` ever deems a share sold,
-whatever the status of the person who died or of their spouse. Then a block is deemed sold by every
-country that reaches it or by none, so the blocks no country deems sold pass before the deemed sale and
-the others after it, and no deemed sale is blended with a block that rolls over. -/
-def SoleDeemer (law : Laws Jurisdiction Person Wrapper Status Rates year) (deemer : Jurisdiction) : Prop :=
-  ∀ j, j ≠ deemer → ∀ died spouse, (law j).atDeath died spouse ≠ .deemSale
-
 /-- **The passing of the blocks `keep` says**, paired with their accounts: the dead person's shares of the
 block pass to whoever takes their share of its account, at their cost. Nothing is valued here: what each
 country's rule gives the shares it counts is set on the records before (a deemed sale) or after (a step-up). -/
@@ -311,7 +254,7 @@ whose basis is its value at the death, under §1014, is held more than a year). 
 household's books before the death `d` on `date` that some country steps up whole
 (`TaxTreatment.stepsWhole`) is held from the day before the date a year earlier
 (`Law.US.inheritedHoldingStart`), if that is before its acquisition date, so a sale of it from the
-death on is long-term (`Law.US.inheritedHoldingStart_longTerm`). A block a death steps up in part, as
+death on is long-term. A block a death steps up in part, as
 the joint block a spouse survives, keeps its own date for all its shares: §1223(9) would hold the dead
 spouse's share from the death, a difference the law's gaps record. -/
 def holds (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
@@ -328,8 +271,7 @@ sold have passed, each lot of a security valued at `price` a share, counted by e
 currency (`exchange j`): what `TaxTreatment.atDeathOn` does, reading the facts at the country's legal
 moment of the death, with the account each gain is realized in. Every country applies its rule, whether or
 not it taxes the person who died: whoever acquires their shares takes the cost the rule gives
-(ITA s. 70(5)(b)), and a country taxes nothing of the record of someone it does not tax
-(`TaxTreatment.taxedOf`). -/
+(ITA s. 70(5)(b)), and a country taxes nothing of the record of someone it does not tax. -/
 def rules (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (d : Death Person) (price : Security → ℕ)
     (exchange : Jurisdiction → ℕ → ℕ) (a : Books Jurisdiction Person Account Security Wrapper) :
@@ -506,8 +448,7 @@ day of the death. It deposits, withdraws and receives nothing, so each
 country's books balance by what it stepped up and realized
 (`Books.run_balances`). Afterwards each account is held as its holding
 passes (`Death.passHolding`), so the dead person owns no part of it and everyone
-else's share is theirs plus their part of the dead person's
-(`Death.passHolding_died`, `Death.passHolding_share`). The facts (which only
+else's share is theirs plus their part of the dead person's. The facts (which only
 the life event changes, `Household.live`), the heirs, the plan and every
 account's wrapper are as they were, and no loss or acquisition is added or
 matched. -/

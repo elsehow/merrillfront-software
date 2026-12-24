@@ -14,7 +14,6 @@ charge. Each has one answer, and the translated Rust gives it
 (`split_spare_spec`, `purchases_spec`).
 
 Not stated here: which funds may be bought, and what the buying power is.
-`Household/OneBasketBuysExample.lean` works an invented household through it.
 -/
 
 @[expose] public section

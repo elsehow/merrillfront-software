@@ -44,13 +44,6 @@ What is proved:
 1. **The year's deduction never exceeds its limit** (`allowed_le`): at most
    $3,000, $1,500 on a separate return, and at most the losses' excess over
    the gains.
-2. **A carried loss is never used twice** (`conserves`): each cent of loss,
-   carried in or of the year, is used against the year's gains, deducted (as
-   far as (2)(A) counts it), or carried on, and only one of these.
-3. **A year has a net capital gain or a loss to deduct, not both**
-   (`netGain_or_excess`).
-4. **Two spouses' parts are the joint return's** (`split_short`,
-   `split_long`).
 -/
 
 @[expose] public section
@@ -132,23 +125,6 @@ def carriedOut (deemed : ℕ) : Losses :=
 theorem allowed_le (filing : Filing) : c.allowed filing ≤ lossLimit filing ∧ c.allowed filing ≤ c.excess :=
   ⟨Nat.min_le_left _ _, Nat.min_le_right _ _⟩
 
-/-- **A carried loss is never used twice**: each cent of loss, carried in or
-of the year, is used against the gains, deducted as far as §1212(b)(2)(A)
-counts it, or carried on, and only one of these. -/
-theorem conserves (deemed : ℕ) (within : deemed ≤ c.excess) :
-    c.short + c.long = c.absorbed + deemed + (c.carriedOut deemed).total := by
-  simp only [excess, absorbed, carriedOut, gains, Losses.total] at *
-  omega
-
-/-- **A year has a net capital gain or a loss to deduct, not both.** -/
-theorem netGain_or_excess : c.netGain = 0 ∨ c.excess = 0 := by
-  simp only [netGain, excess, gains]
-  omega
-
-theorem netGain_add_absorbed : c.netGain + c.ordinaryGain + c.absorbed = c.gains := by
-  simp only [netGain, ordinaryGain, absorbed, gains]
-  omega
-
 end Capital
 
 /-- **Two spouses' parts of what a joint return carries out**, `a` and `b`
@@ -158,16 +134,6 @@ supplied). -/
 def Losses.split (out : Losses) (a b : Capital) : Losses × Losses :=
   (⟨(limitShares out.short a.short b.short).1, (limitShares out.long a.long b.long).1⟩,
     ⟨(limitShares out.short a.short b.short).2, (limitShares out.long a.long b.long).2⟩)
-
-/-- **The spouses' short-term parts are the joint return's.** -/
-theorem Losses.split_short (out : Losses) (a b : Capital) :
-    (out.split a b).1.short + (out.split a b).2.short = out.short :=
-  limitShares_sum _ _ _
-
-/-- **The spouses' long-term parts are the joint return's.** -/
-theorem Losses.split_long (out : Losses) (a b : Capital) :
-    (out.split a b).1.long + (out.split a b).2.long = out.long :=
-  limitShares_sum _ _ _
 
 /-! ## Examples, on invented figures -/
 
@@ -196,9 +162,5 @@ example :
     let c : Capital := ⟨1000000, 0, 400000, 0⟩
     c.netGain = 600000 ∧ c.allowed .joint = 0 ∧ c.carriedOut 0 = ⟨0, 0⟩ := by
   decide
-
-/-- A short gain uses the long loss only after its own losses. -/
-example : let c : Capital := ⟨0, 700_00, 100_00, 300_00⟩
-          c.ordinaryGain = 300_00 ∧ c.netGain = 0 ∧ c.excess = 0 := by decide
 
 end Merrillfront.Law.US

@@ -40,11 +40,10 @@ losses at most `big` in absolute value in all; dates valid and the worth
 before a withdrawal at most `big` where distributions read them
 (`paymentOk`); investments, gains and contributions at most `big`. The
 bounds callers need are proved of the specification (`amount_le_total`,
-`usIncome_le`, `canadaAmount_le`, `caBase_total_le`, `grossOf_le`,
+`usIncome_le`, `canadaAmount_le`,
 `total_items_le`, `taxed_natAbs_le`), and the results say what is small:
 each distribution (`usDistributionSmall`) and a member's whole year
 (`receivedValid`, `usReceivedWithin`).
-
 -/
 
 @[expose] public section
@@ -127,12 +126,6 @@ theorem itemsOf_append (l m : List (Usize × taxes.treaty.Item)) :
     itemsOf who paid (l ++ m) = itemsOf who paid l ++ itemsOf who paid m := by
   simp [itemsOf]
 
-theorem itemsOf_drop {l : List (Usize × taxes.treaty.Item)} {i : ℕ} (lt : i < l.length)
-    (h : l[i].1.val < paid.length) :
-    itemsOf who paid (l.drop i) =
-      (paymentAs who (paid.val[l[i].1.val]'(by simpa using h)), treatyItem l[i].2) :: itemsOf who paid (l.drop (i + 1)) := by
-  rw [List.drop_eq_getElem_cons lt, itemsOf_cons _ _ _ h]
-
 theorem placesOf_drop {l : List Usize} {i : ℕ} (lt : i < l.length) (h : l[i].val < paid.length) :
     placesOf who paid (l.drop i) =
       paymentAs who (paid.val[l[i].val]'(by simpa using h)) :: placesOf who paid (l.drop (i + 1)) := by
@@ -152,12 +145,6 @@ theorem item_treaty_spec (i : taxes.Item) :
 theorem pension_spec (w : taxes.Wrapper) : taxes.returns.pension w ⦃ r => r = (wrapper w).pension ⦄ := by
   unfold taxes.returns.pension
   cases w <;> simp [wrapper, Wrapper.pension]
-
-@[step]
-theorem returns_plan_spec (w : taxes.Wrapper) (worth amount : U128) :
-    taxes.returns.plan w worth amount ⦃ r => plan r = (wrapper w).plan worth.val amount.val ⦄ := by
-  unfold taxes.returns.plan
-  cases w <;> (try step as ⟨d, d_eq⟩) <;> simp_all [plan, recovery, wrapper, Wrapper.plan]
 
 @[step]
 theorem returns_deferring_spec (w : taxes.Wrapper) :
@@ -214,9 +201,6 @@ theorem item?_paymentAs {P : Type} (who : Usize → P) (x : taxes.Payment) :
 
 theorem deferred_paymentAs {P : Type} (who : Usize → P) (wr : ℕ → Wrapper) (x : taxes.Payment) :
     (paymentAs who x).deferred wr = (paymentAs anyone x).deferred wr := rfl
-
-theorem amount_paymentAs {P : Type} (who : Usize → P) (x : taxes.Payment) :
-    (paymentAs who x).amount = x.amount.val := rfl
 
 @[step]
 theorem item_of_spec (x : taxes.Payment) :
@@ -308,7 +292,6 @@ theorem investment_in_spec (inv : alloc.vec.Vec U128) (a : Usize) :
   · have : inv.length ≤ a.val := by scalar_tac
     simp only [WP.spec_ok]
     simp [nums, List.getD_eq_getElem?_getD, List.getElem?_eq_none (show inv.val.length ≤ a.val by simpa using this)]
-
 
 /-! ## Kinds and sources by name -/
 
@@ -1080,7 +1063,6 @@ theorem filers_spec (people : alloc.vec.Vec taxes.returns.Person) (views : alloc
       rw [out_eq, all]
   · simp
 
-
 /-! ## Where an item of a person's arises -/
 
 /-- Every place of `xs` is in `paid`, and Canada's tax on any gain among its
@@ -1133,11 +1115,6 @@ theorem pairsOf_cons {e : Usize × taxes.treaty.Item} (l : List (Usize × taxes.
 theorem pairsOf_total_drop (l : List (Usize × taxes.treaty.Item)) (i : ℕ) (f : ℕ × CanadaUS.Item → ℕ) :
     total (pairsOf paid (l.drop i)) f ≤ total (pairsOf paid l) f := by
   conv => rhs; rw [← List.take_append_drop i l, pairsOf_append]
-  simp [total]
-
-theorem itemsOf_total_drop (l : List (Usize × taxes.treaty.Item)) (i : ℕ) (f : Payment P ℕ Item × CanadaUS.Item → ℕ) :
-    total (itemsOf who paid (l.drop i)) f ≤ total (itemsOf who paid l) f := by
-  conv => rhs; rw [← List.take_append_drop i l, itemsOf_append]
   simp [total]
 
 /-- **What the items from the `i`th on pay of items like `item`.** -/
@@ -1297,7 +1274,6 @@ theorem us_income_from_spec (g : Given P ℕ) (p : P) (abroad : Bool) (hab : g.a
       rwa [i1_eq] at this
 
 end Sums
-
 
 /-! ## The US's reading of a person, item by item -/
 
@@ -1497,7 +1473,6 @@ theorem deferred_into_from_spec (g : Given P ℕ) (p : P) (abroad : Bool) (hab :
       rwa [i1_eq] at this
 
 end Sums
-
 
 /-! ## Canada's reading of a person, item by item -/
 
@@ -1740,7 +1715,6 @@ theorem ca_amount_from_spec (inUSD : alloc.vec.Vec taxes.Payment) (g : Given P �
 
 end Sums
 
-
 /-! ## By source -/
 
 @[step]
@@ -1795,8 +1769,7 @@ theorem deferred_sources_spec (g : Given P ℕ) (p : P) (abroad : Bool) (hab : g
   · simp only [amounts, perSource, b_eq, ← gw]; rfl
   · simp only [amounts, perSource, c_eq, ← gw]; rfl
 
-/-- **Canada's taxable income of kind `k` from each source**
-(`Returns.caBase`), for a kind other than gains. -/
+/-- **Canada's taxable income of kind `k` from each source**, for a kind other than gains. -/
 @[step]
 theorem ca_base_sources_spec (inUSD : alloc.vec.Vec taxes.Payment) (g : Given P ℕ) (p : P) (abroad : Bool) (hab : g.abroad p = abroad)
     (xs : alloc.vec.Vec (Usize × taxes.treaty.Item)) (k : taxes.Kind) (deducted : U128) (ok : placed paid xs)
@@ -1834,12 +1807,7 @@ theorem caBaseAt_cell_le (g : Given P ℕ) (p : P) (xs inUSD : List (Payment P �
   rw [← total_two]
   exact total_le _ _ _ fun e _ => by split <;> simp [canadaAmount_le]
 
-theorem caBase_cell_le (g : Given P ℕ) (p : P) (xs : List (Payment P ℕ Item × CanadaUS.Item)) (k : Kind) (s : Source) :
-    total xs (fun e => if e.2.kind = k ∧ Returns.source g p xs e.2 = s then Returns.canadaAmount e else 0) ≤
-      2 * total xs (·.1.amount) := caBaseAt_cell_le g p xs xs k s
-
-/-- **A person's taxable income in Canada by kind and by where it arises**
-(`Returns.caBase`), the gross-ups summing to at most `big`. -/
+/-- **A person's taxable income in Canada by kind and by where it arises**, the gross-ups summing to at most `big`. -/
 @[step]
 theorem ca_base_at_spec (inUSD : alloc.vec.Vec taxes.Payment) (g : Given P ℕ) (p : P) (abroad : Bool) (hab : g.abroad p = abroad)
     (xs : alloc.vec.Vec (Usize × taxes.treaty.Item)) (gain : U128) (gainAt : taxes.Source) (deducted : U128)
@@ -1945,7 +1913,6 @@ theorem sponsored_wages_spec (g : Given P ℕ) (w : alloc.vec.Vec taxes.Wrapper)
       rwa [i1_eq] at this
 
 end Sources
-
 
 /-! ## The US's returns -/
 
@@ -2178,7 +2145,6 @@ theorem us_groups_spec {n : ℕ} {year : TaxYear} {A : Type} (g : Given (Fin n) 
       simp only [WP.spec_ok]
       rw [out_eq, all, List.take_of_length_le (by simp)]
   · simp
-
 
 /-! ## A person's retirement distributions -/
 
@@ -2432,7 +2398,6 @@ theorem distributions_spec {P : Type} (who : Usize → P) (paid : alloc.vec.Vec 
       rw [inv1_eq]
     · simp [US.sumOf]
 
-
 /-! ## What a US return adds up -/
 
 /-- The totals at a list of places in `each`. -/
@@ -2525,7 +2490,6 @@ theorem us_from_us_spec (m : taxes.us.Received) (ds : usDistributionsWithin big 
     rw [readers_big] at this pensions; scalar_tac
   step as ⟨p, p_eq⟩
   simp [Returns.usFromUS, received, income, amounts, perSource, p_eq, d_eq, sumOf_partUS]
-
 
 /-! ## A person's year as a US return reads it -/
 
@@ -2646,7 +2610,6 @@ theorem us_received_spec {P : Type} (who : Usize → P) (g : Given P ℕ) (pp : 
     · exact sg.symm
     · exact sl.symm
 
-
 /-! ## The specification's forms, and the bounds callers need -/
 
 /-- **What a country taxes of a record of gains** is `TaxTreatment.taxed`'s,
@@ -2765,21 +2728,11 @@ theorem caBaseAt_total_le {P : Type} (g : Given P ℕ) (p : P) (xs inUSD : List 
         have := total_le xs _ _ fun e _ => each e
         omega
 
-theorem caBase_total_le {P : Type} (g : Given P ℕ) (p : P) (xs : List (Payment P ℕ Item × CanadaUS.Item)) (gain : ℕ)
-    (gainAt : Source) (deducted : ℕ) :
-    (Returns.caBase g p xs gain gainAt deducted).total ≤ 2 * total xs (·.1.amount) + gain := caBaseAt_total_le g p xs xs gain gainAt deducted
-
 /-- What a country reads of a person's items of a kind and source is at most
 what they pay. -/
 theorem usIncome_le {P : Type} (g : Given P ℕ) (p : P) (xs : List (Payment P ℕ Item × CanadaUS.Item)) (k : Kind)
     (s : Source) : Returns.usIncome g p xs k s ≤ total xs (·.1.amount) :=
   amount_le_total _ _
-
-theorem grossOf_le (paid : alloc.vec.Vec taxes.Payment) (xs : alloc.vec.Vec (Usize × taxes.treaty.Item))
-    (item : CanadaUS.Item) : grossOf paid xs item ≤ total (pairsOf paid xs.val) (·.1) := by
-  unfold grossOf
-  rw [total_filter]
-  exact total_le _ _ _ fun e _ => ite_le_self _ _
 
 /-- What `items` reads is at most the payments it reads. -/
 theorem total_items_le {P : Type} (g : Given P ℕ) (sh : Wrapper → Bool) (xs : List (Payment P ℕ Item)) :

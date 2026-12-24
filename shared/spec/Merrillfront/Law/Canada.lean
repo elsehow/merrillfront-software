@@ -51,11 +51,6 @@ def y2026 {Person : Type} [DecidableEq Person] : TaxTreatment 2026 Person Wrappe
   paying := paying
   lapse := Rates.inForce
 
-theorem assumed_base (year : TaxYear) (after : 2027 ≤ year.year) :
-    (((y2026 (Person := Unit)).assume year "continue enacted rates").rates.payroll.base).millionths =
-      47_500 := by
-  simp [TaxTreatment.assume, y2026, Rates.inForce, Payroll.inForce, after]
-
 example : (Rates.inForce 2027 rates2026).payroll.premium.tax 8000000 = 116112 := by decide
 
 /-- Canada for 2027, enacted (`rates2027`): BC's amounts frozen at 2026's

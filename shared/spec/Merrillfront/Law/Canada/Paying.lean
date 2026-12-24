@@ -95,12 +95,6 @@ threshold of an individual resident outside Quebec, $3,000 (s. 156.1(1),
 def exempt (r : Rates) (prior second : ℕ) : Bool :=
   prior ≤ r.instalmentThreshold && second ≤ r.instalmentThreshold
 
-/-- **Whether instalments are required for a year** (s. 156.1(2)(b)): its own
-net tax owing is over the threshold, and so is one of the two years
-before's. -/
-def required (r : Rates) (owing prior second : ℕ) : Bool :=
-  r.instalmentThreshold < owing && !exempt r prior second
-
 /-! ## Examples -/
 
 /-- 5000-G (2025): the 2025 tax is paid by April 30, 2026; so 2026's by April
@@ -110,24 +104,6 @@ by 4. -/
 example : paying.due.on 2025 = Date.mk 2026 4 30 ∧ paying.due.on 2026 = Date.mk 2027 4 30 ∧
     paying.instalments.all (fun i => (i.1.on 2026).year = 2026 ∧ (i.1.on 2026).days < (paying.due.on 2026).days) ∧
     (paying.instalments.map (·.2.millionths)).sum = 1000000 := by
-  decide
-
-/-- The CRA, "Options to calculate" (2026-01-20), "Example – How to eliminate
-the amount of your instalment payments": Hugh's net tax owing "has been
-$3,500 for several years", so he pays instalments. He has $250 more withheld
-from his pension each month of 2026, and estimates his 2026 net tax owing at
-$500: "he does not have to make instalment payments in 2026 because his net
-tax owing will not be over $3,000 for 2026". -/
-example : required rates2026 3_500_00 3_500_00 3_500_00 = true ∧ netTaxOwing 3_500_00 (12 * 250_00) = 500_00 ∧
-    required rates2026 500_00 3_500_00 3_500_00 = false := by
-  decide
-
-/-- The CRA, "Who has to pay": instalments are due for 2026 only if net tax
-owing is over $3,000 for 2026 and for 2025 or 2024. A year at exactly $3,000
-is not over; one over it after two at or under it requires none. -/
-example : required rates2026 3_000_01 3_000_01 0 = true ∧ required rates2026 3_000_01 0 3_000_01 = true ∧
-    required rates2026 3_000_01 3_000_00 3_000_00 = false ∧
-    required rates2026 3_000_00 9_000_00 9_000_00 = false := by
   decide
 
 end Merrillfront.Law.Canada

@@ -123,8 +123,4 @@ def usCitizenInCanada : Status := { usCitizen := true, residentInCanada := true,
 /-- A US citizen resident in the US. -/
 def usCitizenInUS : Status := { usCitizen := true, residentInCanada := false, electsOutOfRollover := false }
 
-/-- A Canadian resident who is not a US citizen. -/
-def nonCitizenInCanada : Status :=
-  { usCitizen := false, residentInCanada := true, electsOutOfRollover := false }
-
 end Merrillfront.Law

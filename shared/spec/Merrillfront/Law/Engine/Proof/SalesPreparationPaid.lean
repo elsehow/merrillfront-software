@@ -510,23 +510,4 @@ theorem prepare_first_pass_paid_rows
     have first : ¬ j.val < (0#usize : Usize).val := by scalar_tac
     exact (ite_eq_right first).symm
 
-/-- Group allocation preserves the Canada-paid rows derived by the
-member pass, so a successful preparation supplies each row's model. -/
-theorem prepare_paid_rows
-    (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (base : taxes.returns.Year1)
-    (summaries : Fin input.people.length → StockSales.Sourced)
-    (expected : Fin input.people.length → US.Category → Source → ℕ)
-    (ready : SalePaidPassInputs input paid sales base summaries expected)
-    (out) (run : taxes.returns.sales.prepare input paid sales base = .ok out) :
-    ∀ j : Fin input.people.length, out.2.canada_paid.val[j.val]?.map baskets = some (expected j) := by
-  unfold taxes.returns.sales.prepare at run
-  obtain ⟨⟨people, joint, prepared, basis, rows⟩, ran, rest⟩ := SalesShape.bind_success run
-  have rowsRead := prepare_first_pass_paid_rows input paid sales base summaries expected ready
-    people joint prepared basis rows ran
-  iterate 4
-    obtain ⟨_, _, rest⟩ := SalesShape.bind_success rest
-  obtain rfl := Result.ok_injective rest
-  exact rowsRead
-
 end Merrillfront.Law.RustTaxes

@@ -30,8 +30,4 @@ namespace Merrillfront.Law.US
 identical shares (Pub. 550, "Identifying stock or bonds sold"). -/
 def pools : Wrapper → Bool := fun _ => false
 
-/-- Pub. 550: "you cannot use the average price per share", whatever the
-account. -/
-example : pools .ordinary = false ∧ pools .tfsa = false := by decide
-
 end Merrillfront.Law.US

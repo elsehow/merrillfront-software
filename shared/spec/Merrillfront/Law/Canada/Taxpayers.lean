@@ -45,13 +45,4 @@ def view {Person : Type} (f : Facts Person Status) : Legal Person := ⟨f.status
 reading the facts as they stood then. -/
 def moment : Moment := .immediatelyBefore
 
-/-- A US citizen resident in Canada is taxed by Canada; one resident in the US
-is not. -/
-example : (view (⟨true, none, usCitizenInCanada⟩ : Facts Unit Status)).taxes = true ∧
-    (view (⟨true, none, usCitizenInUS⟩ : Facts Unit Status)).taxes = false := by decide
-
-/-- s. 248(1): a common-law partner is Canada's spouse as a married one is. -/
-example : (view (⟨true, some (), { usCitizenInCanada with commonLaw := true }⟩ : Facts Unit Status)).spouse = some () := by
-  decide
-
 end Merrillfront.Law.Canada

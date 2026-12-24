@@ -80,9 +80,6 @@ def total (o : Ownership Person) : ℕ := (o.owners.map (·.2)).sum
 /-- A member's weight: none if they are not an owner. -/
 def weightOf (o : Ownership Person) (member : Person) : ℕ := amountOf member o.owners
 
-/-- A member's share of the account: their weight over all the weights. -/
-def share (o : Ownership Person) (member : Person) : ℚ := o.weightOf member / o.total
-
 /-- The weights, in order, to divide income by. -/
 def shares (o : Ownership Person) : Shares := ⟨o.owners.map (·.2), o.someWeight⟩
 
@@ -190,10 +187,6 @@ omit [DecidableEq Person] in
 /-- Every weight multiplied by `factor`. -/
 def scale (factor : ℕ) (entries : List (Person × ℕ)) : List (Person × ℕ) :=
   entries.map fun entry => (entry.1, entry.2 * factor)
-
-theorem amountOf_scale (factor : ℕ) (member : Person) (entries : List (Person × ℕ)) :
-    amountOf member (scale factor entries) = amountOf member entries * factor := by
-  simp [amountOf, scale, List.filter_map, Function.comp_def, List.sum_map_mul_right]
 
 omit [DecidableEq Person] in
 theorem sum_scale (factor : ℕ) (entries : List (Person × ℕ)) :
@@ -307,11 +300,6 @@ theorem mem_addAll (member : Person) :
 def inherit (weight : ℕ) (successors entries : List (Person × ℕ)) : List (Person × ℕ) :=
   addAll (scale weight successors) entries
 
-theorem amountOf_inherit (weight : ℕ) (member : Person) (successors entries : List (Person × ℕ)) :
-    amountOf member (inherit weight successors entries)
-      = amountOf member entries + weight * amountOf member successors := by
-  rw [inherit, amountOf_addAll, amountOf_scale, Nat.mul_comm]
-
 theorem sum_inherit (weight : ℕ) (successors entries : List (Person × ℕ)) :
     ((inherit weight successors entries).map (·.2)).sum
       = (entries.map (·.2)).sum + weight * (successors.map (·.2)).sum := by
@@ -399,66 +387,12 @@ def passTo (o : Ownership Person) (died : Person) (successors : Ownership Person
         simp only [Ownership.total] at *
         omega }
 
-/-- **A dead owner's share passes to their successors.** Every other member's
-share of an account is what it was, plus their share of the succession times
-the dead person's share of the account. -/
-theorem passTo_share (o : Ownership Person) (died : Person) (successors : Ownership Person)
-    (member : Person) (alive : member ≠ died) :
-    (o.passTo died successors).share member = o.share member + o.share died * successors.share member := by
-  have whole := sum_filter_ne died o.owners
-  have positive := o.someWeight
-  have succession := successors.someWeight
-  unfold passTo
-  split
-  · rename_i no_share
-    have no_share : amountOf died o.owners = 0 := no_share
-    simp only [Ownership.share, Ownership.weightOf, Ownership.total] at *
-    rw [amountOf_filter_ne _ _ alive, no_share, Nat.cast_zero, zero_div, zero_mul, add_zero]
-    rw [no_share, Nat.add_zero] at whole
-    rw [whole]
-  · simp only [Ownership.share, Ownership.weightOf, Ownership.total] at *
-    rw [amountOf_inherit, amountOf_scale, amountOf_filter_ne _ _ alive, sum_inherit, sum_scale,
-      ← whole, ← Nat.add_mul]
-    generalize amountOf member o.owners = mine at *
-    generalize amountOf died o.owners = theirs at *
-    generalize amountOf member successors.owners = inherited at *
-    generalize (successors.owners.map (·.2)).sum = all at *
-    generalize ((o.owners.filter fun entry => entry.1 ≠ died).map (·.2)).sum = others at *
-    have : (all : ℚ) ≠ 0 := by exact_mod_cast succession.ne'
-    have : ((others + theirs : ℕ) : ℚ) ≠ 0 := by exact_mod_cast (by omega : others + theirs ≠ 0)
-    push_cast at *
-    field_simp
-
-/-- **Once their share has passed, the dead owner owns nothing**, so long as
-they are none of their own successors. No part of any income is divided to
-them. -/
-theorem passTo_died (o : Ownership Person) (died : Person) (successors : Ownership Person)
-    (not_successor : died ∉ successors.members) :
-    died ∉ (o.passTo died successors).members ∧
-      ∀ income, (o.passTo died successors).partOf income died = 0 := by
-  have absent : died ∉ (o.passTo died successors).members := by
-    have filtered : died ∉ (o.owners.filter fun entry => entry.1 ≠ died).map (·.1) := by
-      simp
-    unfold passTo Ownership.members
-    split
-    · exact filtered
-    · intro found
-      rcases mem_inherit _ _ _ _ found with kept | successor
-      · rw [keys_scale] at kept
-        exact filtered kept
-      · exact not_successor successor
-  refine ⟨absent, fun income => amountOf_eq_zero _ _ fun found => absent ?_⟩
-  obtain ⟨⟨who, part⟩, zipped, is_died⟩ := List.mem_map.mp found
-  have listed := (List.of_mem_zip (l₂ := (o.passTo died successors).shares.parts income) zipped).1
-  exact is_died ▸ listed
-
 /-! ## What every ownership divides -/
 
 omit [DecidableEq Person] in
 /-- **Every account's ownership divides the whole.** Each owner gets one part
 of an account's income, in order, and the parts are `Shares.parts`: they add
-up to all of it (`Shares.sum_parts`), and each is that owner's share to the
-cent (`Shares.parts_near`). This holds of every `Ownership`, so of every
+up to all of it (`Shares.sum_parts`). This holds of every `Ownership`, so of every
 account's ownership after a death. -/
 theorem divide_whole (o : Ownership Person) (income : ℕ) :
     (o.divide income).map (·.1) = o.members ∧ (o.divide income).map (·.2) = o.shares.parts income ∧

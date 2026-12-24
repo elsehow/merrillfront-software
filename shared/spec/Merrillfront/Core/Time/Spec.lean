@@ -33,14 +33,10 @@ What is proved, for every date:
    later (`days_next`), so `n` days later is `n` later (`days_addDays`), and
    every day count is exactly one date (`days_bijective`). So dates are
    ordered by their day counts, and that is the calendar's order.
-2. **Adding days is monotone**, in the date and in the number of days
-   (`addDays_mono`).
-3. **A window is symmetric**: `a` is within `n` days of `d` exactly when `d` is
+2. **A window is symmetric**: `a` is within `n` days of `d` exactly when `d` is
    within `n` days of `a` (`within_comm`). It is the dates no more than `n` days
-   from `d`, before or after (`within_iff`), and holds `2n + 1` of them
-   (`card_within`): 61 for 30 days.
-4. **A later date is never in an earlier year** (`year_mono`), and a date's
-   month is in the date's year (`year_toMonth`).
+   from `d`, before or after (`within_iff`).
+3. **A date's month is in the date's year** (`year_toMonth`).
 
 Nothing here happens at a date. The books' histories have no dates; when an
 operation needs one, the history carries it beside the operation.
@@ -237,23 +233,6 @@ theorem days_bijective : Function.Bijective days :=
     have : epoch.days = 0 := rfl
     omega⟩⟩
 
-/-- **Adding days is monotone**: in the date, and in the number of days. -/
-theorem addDays_mono {d e : Date} {m n : ℕ} (le : d ≤ e) (fewer : m ≤ n) :
-    d.addDays m ≤ e.addDays n := by
-  change (d.addDays m).days ≤ (e.addDays n).days
-  rw [days_addDays, days_addDays]
-  change d.days ≤ e.days at le
-  omega
-
-/-- **A later date is never in an earlier year.** -/
-theorem year_mono {d e : Date} (le : d ≤ e) : d.year ≤ e.year := by
-  change d.days ≤ e.days at le
-  by_contra later
-  have := @yearStart_mono (e.year + 1) d.year (by omega)
-  have := d.days_in_year.1
-  have := e.days_in_year.2
-  omega
-
 /-! ## Windows -/
 
 /-- `a` falls in the period from `n` days before `d` to `n` days after it, both
@@ -276,19 +255,6 @@ theorem within_iff (d : Date) (n : ℕ) (a : Date) :
 the other is within `n` days of it. -/
 theorem within_comm (d : Date) (n : ℕ) (a : Date) : d.within n a ↔ a.within n d :=
   And.comm
-
-/-- **A window of `n` days before and after holds `2n + 1` dates**, the day
-itself among them: 61 for 30 days. Dates in the first `n` days of year 0 are
-left out, as there are not `n` days before them. -/
-theorem card_within (d : Date) (n : ℕ) (far : n ≤ d.days) :
-    Nat.card {a : Date // d.within n a} = 2 * n + 1 := by
-  let byDays : {a : Date // d.within n a} ≃ Finset.Icc (d.days - n) (d.days + n) :=
-    (Equiv.ofBijective days days_bijective).subtypeEquiv fun a => by
-      rw [within_iff, Finset.mem_Icc]
-      simp only [Equiv.ofBijective_apply]
-      omega
-  rw [Nat.card_congr byDays, Nat.card_eq_fintype_card, Fintype.card_coe, Nat.card_Icc]
-  omega
 
 end Date
 

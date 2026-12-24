@@ -451,17 +451,6 @@ theorem ordinary_capacities_eq (members : alloc.vec.Vec Usize) (basis : alloc.ve
   simp [initialCapacities, selectedCapacity, ordinaryColumns, capacity, total, localBalances,
     localBalance, Function.comp_def, baskets, perCategory, amounts, perSource]
 
-/-- The outstanding ordinary foreign loss is the excess over the group's
-original ordinary passive balance. -/
-theorem reduce_local_excess_spec (members : alloc.vec.Vec Usize) (basis : alloc.vec.Vec Weights)
-    (total rest : U128) (summed : total.val = (localBalances members basis).sum) (bounded : total.val ≤ big) :
-    taxes.returns.sales.allocate_loop4 members basis total rest 0#usize ⦃ r =>
-      r.1.length = basis.length ∧ r.2.val = rest.val - total.val ⦄ := by
-  rw [← ordinary_capacities_eq] at summed
-  apply WP.spec_mono (reduce_ordinary_spec members basis total rest summed bounded)
-  rintro r ⟨len, excess, _⟩
-  exact ⟨len, excess⟩
-
 private theorem reduceRow_untouched (columns : List Cell) (seen : Cell) (apart : seen ∉ columns)
     (row : ModelBasket) (left cap : ℕ) : (reduceRow columns row left cap).1 seen.1 seen.2 = row seen.1 seen.2 := by
   induction columns generalizing row left cap with

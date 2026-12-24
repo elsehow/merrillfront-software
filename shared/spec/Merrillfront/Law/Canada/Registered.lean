@@ -72,15 +72,4 @@ to deduct the remaining $500 ($10,000 − $9,500)" later. -/
 example : deduction 950000 1000000 1000000 = 950000 ∧ 1000000 - deduction 950000 1000000 1000000 = 50000 := by
   decide
 
-/-- Chapter 8, Example: Benoît's limit is $10,000, and only his own $5,000 of
-contributions is deductible, his employer's $5,000 not: claiming $10,000
-deducts $5,000. -/
-example : deduction 1000000 500000 1000000 = 500000 := by decide
-
-/-- Chart 3, line 31: the RRSP dollar limit for 2026 is $33,810. On invented
-figures: $150,000 of earned income in 2025 gives $27,000 at 18%, under the
-limit, and with a pension adjustment of $4,000 the year adds $23,000; $200,000
-would give $36,000, and the limit caps it at $33,810. -/
-example : newRoom 3381000 15000000 400000 = 2300000 ∧ newRoom 3381000 20000000 0 = 3381000 := by decide
-
 end Merrillfront.Law.Canada

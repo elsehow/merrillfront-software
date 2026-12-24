@@ -41,8 +41,8 @@ was paid on account by then (`Paying.owing`).
 What a country does at a death, on the books, is to give the shares it
 counts as the dead owner's (`Passing.counted`), in the accounts it does not
 shelter, their value, as a step-up or a deemed sale, or nothing for a
-carryover. The dead owner's own are given it as each block passes
-(`valued`), so whoever acquires them takes those the rule reaches at their
+carryover. The dead owner's own are given it as each block passes,
+so whoever acquires them takes those the rule reaches at their
 value and the others at their cost, and a survivor's counted shares, which
 stay, key by key before (`atDeathOn`). A step-up takes the fraction of a
 lot's value the law counts, one-half of spouses' joint interest, not a
@@ -94,7 +94,7 @@ deriving DecidableEq, Repr
 (`TaxTreatment.view`). -/
 structure Legal (Person : Type) where
   /-- Whether the country taxes the person. It taxes nothing of the record of
-  someone it does not (`TaxTreatment.taxedOf`). -/
+  someone it does not. -/
   taxes : Bool
   /-- The person's spouse for the country's purposes: who survives them at
   their death, and whose acquisitions count against their loss. -/
@@ -226,20 +226,6 @@ one, so its results show which years' law they assume. -/
 def assume (t : TaxTreatment year Person Wrapper Status Rates) (later : TaxYear) (assumption : String) :
     TaxTreatment later Person Wrapper Status Rates :=
   { t with standing := .assumed assumption, rates := t.lapse later t.rates }
-
-/-- An assumed treatment is marked as assumed, with its assumption, keeps
-every rule of the treatment it assumes, and has the rates the later year
-keeps of its rates. -/
-theorem assume_rules (t : TaxTreatment year Person Wrapper Status Rates) (later : TaxYear) (assumption : String) :
-    (t.assume later assumption).standing = .assumed assumption ∧
-      (t.assume later assumption).shelters = t.shelters ∧
-      (t.assume later assumption).pools = t.pools ∧
-      (t.assume later assumption).atDeath = t.atDeath ∧
-      (t.assume later assumption).replacing = t.replacing ∧
-      (t.assume later assumption).rates = t.lapse later t.rates ∧
-      (t.assume later assumption).view = t.view ∧ (t.assume later assumption).moment = t.moment ∧
-      (t.assume later assumption).paying = t.paying ∧ (t.assume later assumption).lapse = t.lapse :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end TaxTreatment
 
@@ -374,10 +360,6 @@ def stepped (basis value counted whole : ℕ) : ℕ :=
   else if basis ≤ value then basis + nearest ((value - basis) * counted) whole
   else basis - nearest ((basis - value) * counted) whole
 
-/-- **A lot counted whole is stepped to its value.** -/
-theorem stepped_whole (basis value whole : ℕ) : stepped basis value whole whole = value := by
-  simp [stepped]
-
 /-- **A lot of which none is counted keeps its cost.** -/
 theorem stepped_none (basis value whole : ℕ) (pos : 0 < whole) : stepped basis value 0 whole = basis := by
   have : nearest 0 whole = 0 := by simp [nearest]
@@ -423,17 +405,6 @@ def op (passing : Passing) (j : Jurisdiction) (member : Person) (key : Key Accou
   | .stepUp => some (.stepUp j member key shares value)
   | .deemSale => some (.deemSale j member key shares value)
   | .carryOver => none
-
-/-- What this rule gives `shares` of the dead owner's shares of a block, worth
-`value`, as they pass (`Books.pass`): their value, stepped up or realized. A
-carryover gives none, nor does a rule that reaches no shares. -/
-def valued (passing : Passing) (shares value : ℕ) : Option Valued :=
-  if some : 0 < shares then
-    match passing with
-    | .stepUp => Option.some ⟨shares, value, false, some⟩
-    | .deemSale => Option.some ⟨shares, value, true, some⟩
-    | .carryOver => none
-  else none
 
 end Passing
 
@@ -541,7 +512,7 @@ def acquired (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Juri
 
 /-- **Whether `t`, country `j`'s law, steps up the block in slot `slot` of `account` whole at `died`'s
 death**: it counts every part of the block as the dead owner's under its step-up (`steppedParts`), so the
-block takes its value as its cost (`Passing.stepped_whole`). A block of which it counts only part, as
+block takes its value as its cost. A block of which it counts only part, as
 §2040(b) counts one-half of spouses' joint interest, it steps up in part. -/
 def stepsWhole (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
     (j : Jurisdiction) (facts : Person → Facts Person Status) (died : Person)

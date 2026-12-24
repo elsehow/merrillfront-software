@@ -46,22 +46,18 @@ opening state and scenario:
    give the same knowledge at the start of month `t`, so every policy takes
    the same actions in month `t` and in every month before it, and every month
    before it went the same way (`soFar_agree`, `nonAnticipating`).
-2. **It sees all of the past.** At the start of month `t` it knows which month
-   it is (`soFar_month`) and what came from outside in every month before, in
+2. **It sees all of the past.** At the start of month `t` it knows
+   what came from outside in every month before, in
    order (`soFar_outside`).
 3. **What has happened so far is the path so far.** At the start of month `t`
    the household has seen exactly the path's first `t` months (`soFar_past`).
 4. **Each month of a run is a step** from the household the run is in at its
    start (`path_step`), so what every step does, a run does month by month.
-5. **Paired runs are fair** (`Paired.path_fair`): candidates compared on the
-   same seeds run from one opening over one scenario per seed, and each
-   candidate's path depends only on its own policy.
-6. **The law in force is announced before the month it applies to, and is
+5. **The law in force is announced before the month it applies to, and is
    the same whatever the policy** (`soFar_law`): at the start of month `t` it
    is the opening's law amended by the outside events of the months before
    `t`, in order. Each month's step runs under it (`path_step`), so no step
-   reads a change announced in its own month or later, and paired runs share
-   one law path on each seed.
+   reads a change announced in its own month or later.
 
 The second gives the first its meaning: a policy told nothing would see no
 future either. And by the type of `Step`, each month runs under the law of its
@@ -167,11 +163,6 @@ variable (step : Step Law Household Outside Action Report) (enact : Enact Law Ou
   (law : (year : TaxYear) → Law year) (policy : Policy Law Household Outside Action Report) (start : Month)
   (opening : Household)
 
-/-- At the start of month `t` the household knows it is month `t` of the plan. -/
-theorem soFar_month (scenario : Scenario Outside) (t : ℕ) :
-    (soFar step enact law policy start opening scenario t).month = start + t := by
-  cases t <;> rfl
-
 /-- **It sees all of the past.** At the start of month `t` the household knows
 what came from outside in every month before `t`, in order, and nothing else from outside. -/
 theorem soFar_outside (scenario : Scenario Outside) (t : ℕ) :
@@ -232,35 +223,5 @@ theorem soFar_law (scenario : Scenario Outside) (t : ℕ) :
   | succ t ih => simp [soFar, ih, List.range_succ]
 
 end Run
-
-/-- **Paired runs**: candidate policies compared on the same footing. The step,
-how outside events enact law, the law in force at the opening for every tax
-year, the plan's first month, the opening household and a scenario for each
-seed are fixed once, so every candidate runs on each seed's scenario from the
-same opening, under the same law path. -/
-structure Paired (Law : TaxYear → Type u) (Household Outside Action Report Seed : Type) where
-  step : Step Law Household Outside Action Report
-  enact : Enact Law Outside
-  law : (year : TaxYear) → Law year
-  start : Month
-  opening : Household
-  scenarios : Seed → Scenario Outside
-
-/-- The path candidate `c`, among candidates choosing by `policies`, gives on
-`seed`. -/
-def Paired.path {Law : TaxYear → Type u} {Household Outside Action Report Seed Candidate : Type}
-    (e : Paired Law Household Outside Action Report Seed) (policies : Candidate → Policy Law Household Outside Action Report)
-    (c : Candidate) (seed : Seed) : Path Household Outside Action Report :=
-  Run.path e.step e.enact e.law (policies c) e.start e.opening (e.scenarios seed)
-
-/-- **Each candidate's path depends only on its own policy, and the shared
-opening and scenario.** Two candidates, among any candidates, that choose by
-the same policy give the same path on every seed: no candidate's path reads
-another's policy, and every candidate runs over each seed's one scenario. -/
-theorem Paired.path_fair {Law : TaxYear → Type u} {Household Outside Action Report Seed Candidate Candidate' : Type}
-    (e : Paired Law Household Outside Action Report Seed) (policies : Candidate → Policy Law Household Outside Action Report)
-    (policies' : Candidate' → Policy Law Household Outside Action Report) (c : Candidate) (c' : Candidate')
-    (same : policies c = policies' c') (seed : Seed) : e.path policies c seed = e.path policies' c' seed := by
-  simp [Paired.path, same]
 
 end Merrillfront

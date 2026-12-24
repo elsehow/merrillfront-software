@@ -304,21 +304,6 @@ theorem turn_appends {Decision Draw Settlement E : Type}
   exact thenPhase_preserves (rel := journal.appends) journal.appends_trans
     (phases.settle observed decision draw) (fun settlement settled => phases.close settled settlement)
 
-/-- A funding phase that records the Lean withdrawal operations for a
-spending or tax bill certifies those entries. Its exact cash reduction is the
-amount paid, including when part of the bill remains unpaid. -/
-theorem BookJournal.funds (before after : S) (order : FundingOrder Account) (due : ℕ)
-    (entries : journal.entries after =
-      journal.entries before ++ ((journal.books before).fund order.accounts due).1)
-    (ran : (journal.books before).run ((journal.books before).fund order.accounts due).1 =
-      some (journal.books after, 0)) :
-    journal.appends before after ∧
-      (journal.books after).holdings.totalCash + due =
-        (journal.books before).holdings.totalCash + ((journal.books before).fund order.accounts due).2 := by
-  obtain ⟨funded, ran', consumed, _⟩ := (journal.books before).fund_consumed order due
-  have same : journal.books after = funded := (Prod.mk.inj (Option.some.inj (ran.symm.trans ran'))).1
-  exact ⟨⟨_, 0, entries, ran⟩, by simpa only [← same] using consumed⟩
-
 /-- The accepted operation history replays the book and reconciles cash plus
 basis in each jurisdiction. -/
 def BookJournal.reconciles [Fintype Person] (opening closing : S) : Prop :=

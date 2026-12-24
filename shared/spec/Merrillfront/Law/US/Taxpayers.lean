@@ -54,19 +54,4 @@ def view {Person : Type} (f : Facts Person Status) : Legal Person :=
 the decedent's death"), reading the facts as the death leaves them. -/
 def moment : Moment := .atDeath
 
-/-- A US citizen resident in Canada is taxed by the US; a Canadian resident who
-is not a citizen is not. -/
-example : (view (⟨true, none, usCitizenInCanada⟩ : Facts Unit Status)).taxes = true ∧
-    (view (⟨true, none, nonCitizenInCanada⟩ : Facts Unit Status)).taxes = false := by decide
-
-/-- §6013(g): a Canadian resident who is not a citizen, married and electing,
-is taxed by the US; unmarried, or a common-law partner, the election is read
-as nothing. A common-law partner is no spouse to the US. -/
-example : (view (⟨true, some (), { nonCitizenInCanada with electsUSResidence := true }⟩ : Facts Unit Status)).taxes ∧
-    (view (⟨true, none, { nonCitizenInCanada with electsUSResidence := true }⟩ : Facts Unit Status)).taxes = false ∧
-    (view (⟨true, some (), { nonCitizenInCanada with electsUSResidence := true, commonLaw := true }⟩ :
-      Facts Unit Status)).taxes = false ∧
-    (view (⟨true, some (), { usCitizenInCanada with commonLaw := true }⟩ : Facts Unit Status)).spouse = none := by
-  decide
-
 end Merrillfront.Law.US

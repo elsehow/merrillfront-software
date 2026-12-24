@@ -15,8 +15,7 @@ reads as `AccountYear.toInput` of the ledger's year read
 assessment of it is the specification's (`input_assess_spec`).
 
 What each person carries is padded with zeros (`returns::carry_none`), which
-`InputValid` asks of it; read, a list of zeros of any length is the empty list
-(`carry_zeros`).
+`InputValid` asks of it; read, a list of zeros of any length is the empty list.
 -/
 
 @[expose] public section
@@ -123,50 +122,10 @@ theorem input_ext {e e' : Engine.Input} (h : e.people = e'.people) (year : e.yea
 
 /-! ## Zeros carried are nothing carried -/
 
-/-- A list of zeros of any length reads as nothing over `n` years. -/
-theorem years_zeros (n k : ℕ) : years n (List.replicate k 0) = years n [] := by
-  simp only [years, List.replicate_append_replicate, List.nil_append, List.take_replicate]
-  congr 1
-  omega
-
-theorem years_of_zeros {n : ℕ} {l : List ℕ} (h : ∀ a ∈ l, a = 0) : years n l = years n [] := by
-  rw [List.eq_replicate_iff.mpr ⟨rfl, h⟩, years_zeros]
-
 /-- Every list a Rust carry holds is of zeros. -/
 def zerosOnly (c : taxes.returns.Carry) : Prop :=
   (∀ k s, ∀ a ∈ nums (perSource id (perCategory id c.foreign k) s).left, a = 0) ∧
     (∀ a ∈ nums c.investment, a = 0) ∧ (∀ a ∈ nums c.minimum, a = 0) ∧ (∀ a ∈ nums c.gifts, a = 0)
-
-/-- **Lists of zeros carry what empty lists do**: two Rust carries that say the
-same but for their lists, which hold only zeros, whatever their lengths, read
-the same. -/
-theorem carry_zeros {c c' : taxes.returns.Carry} (hc : zerosOnly c) (hc' : zerosOnly c')
-    (rooms : ∀ k s, (perSource id (perCategory id c.foreign k) s).room =
-      (perSource id (perCategory id c'.foreign k) s).room)
-    (rrsp : c.rrsp_room = c'.rrsp_room) (sponsor : c.sponsor_wages = c'.sponsor_wages)
-    (owing : c.owing = c'.owing) (losses : c.us_losses = c'.us_losses)
-    (canada : c.canada_losses = c'.canada_losses) : carry c = carry c' := by
-  obtain ⟨f, i, m, g⟩ := hc
-  obtain ⟨f', i', m', g'⟩ := hc'
-  have zero_at : ∀ {l : List ℕ}, (∀ a ∈ l, a = 0) → ∀ a, l.getD a 0 = 0 := by
-    intro l h a
-    rw [List.getD_eq_getElem?_getD]
-    cases e : l[a]? with
-    | none => rfl
-    | some v => exact h v (List.mem_of_getElem? e)
-  simp only [carry, Carry.mk.injEq, rrsp, sponsor, owing, losses, canada]
-  refine ⟨?_, funext fun a => by rw [zero_at i a, zero_at i' a], ?_, trivial, trivial, trivial, trivial, trivial, ?_⟩
-  · funext k s
-    have hk := rooms k s
-    have l1 := years_of_zeros (n := 10) (f k s)
-    have l2 := years_of_zeros (n := 10) (f' k s)
-    cases k <;> cases s <;>
-      simp only [perCategory, perSource, id, carried, US.Carried.mk.injEq] at hk l1 l2 ⊢ <;>
-      exact ⟨l1.trans l2.symm, by rw [hk]⟩
-  · simp only [forward, Forward.mk.injEq]
-    exact (years_of_zeros m).trans (years_of_zeros m').symm
-  · simp only [forward, Forward.mk.injEq]
-    exact (years_of_zeros g).trans (years_of_zeros g').symm
 
 /-! ## The pieces -/
 
@@ -995,14 +954,6 @@ theorem input_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (us : taxe
     rw [hs, List.getElem?_eq_getElem hp]; rfl
   · intro p; exact (M p.val p.isLt).carried
   · intro p; exact (M p.val p.isLt).withheld
-
-/-- **The filers' input** of the ledger's year: `filing` then `input`. -/
-theorem filing_input_spec (y : taxes.account.Year) (us : taxes.us.Figures) (yf : YearFits ct y) (fok : figuresOk us)
-    (cok : canadaRatesOk ct) :
-    (do let f ← taxes.account.filing y; taxes.account.input y f us ct) ⦃ x =>
-      InputValid x ∧ input x = (accountYear ct y).toInput (figures us) ⦄ := by
-  step with filing_spec (ct := ct) y as ⟨f, below, hf, _⟩
-  exact input_spec y f us yf fok cok below hf
 
 /-- **The ledger's year, assessed, is the specification's**: what the engine
 assesses of the input of the year is `Engine.Input.assess` of

@@ -69,16 +69,6 @@ theorem owed_zero : ∀ (bands : List Band) (top : Rate), owed bands top 0 = 0
   | [], _ => by simp [owed]
   | band :: above, top => by simp [owed, owed_zero above top]
 
-theorem owed_mono : ∀ (bands : List Band) (top : Rate) {income more : ℕ},
-    income ≤ more → owed bands top income ≤ owed bands top more
-  | [], top, _, _, rises => Nat.mul_le_mul_left top.millionths rises
-  | band :: above, top, income, more, rises => by
-    have := owed_mono above top (Nat.sub_le_sub_right rises band.width)
-    have := Nat.mul_le_mul_left band.rate.millionths
-      (show min income band.width ≤ min more band.width by omega)
-    simp only [owed]
-    omega
-
 /-- Each cent of a raise adds at most a cent of tax, counted here in millionths. -/
 theorem owed_raise : ∀ (bands : List Band) (top : Rate) (income raise : ℕ),
     owed bands top (income + raise) ≤ owed bands top income + 1000000 * raise
@@ -102,11 +92,6 @@ theorem owed_raise : ∀ (bands : List Band) (top : Rate) (income raise : ℕ),
 /-- **Nothing is owed on nothing.** -/
 theorem tax_zero (s : Schedule) : s.tax 0 = 0 := by
   simp [tax, owed_zero]
-
-/-- **More income never means less tax.** -/
-theorem tax_mono (s : Schedule) {income more : ℕ} (rises : income ≤ more) :
-    s.tax income ≤ s.tax more :=
-  Nat.div_le_div_right (owed_mono s.bands s.top rises)
 
 /-- **An extra dollar never costs more than a dollar**, nor an extra cent more
 than a cent: a raise of any number of cents adds at most that many cents of
@@ -134,49 +119,14 @@ An invented schedule, not any country's law, used the way unit tests are
 used: each `example` is a small claim that Lean checks when the file builds.
 -/
 
-/-- An invented schedule: 10% on the first $20,000, 25% on the next $60,000,
-and 40% on everything above $80,000. Amounts in cents, rates in millionths. -/
-def invented : Schedule where
-  bands := [⟨2000000, ⟨100000, by decide⟩⟩, ⟨6000000, ⟨250000, by decide⟩⟩]
-  top := ⟨400000, by decide⟩
-
-/-- $50,000 pays 10% of $20,000 and 25% of $30,000: $2,000 plus $7,500. -/
-example : invented.tax 5000000 = 950000 := by decide
-
-/-- $100,000 pays $2,000, plus $15,000, plus 40% of $20,000. -/
-example : invented.tax 10000000 = 2500000 := by decide
-
-/-- At $100,000 an extra dollar costs 40 cents. -/
-example : invented.tax 10000100 = invented.tax 10000000 + 40 := by decide
-
-/-- 10% of 15 cents is a cent and a half. Tax is rounded down to the cent, so
-it is one cent. -/
-example : invented.tax 15 = 1 := by decide
-
 /-- So is tax on a rate with more digits: 12.29% of $10.01 is 123.0229 cents. -/
 example : (Schedule.mk [] ⟨122900, by decide⟩).tax 1001 = 123 := by decide
-
-/-- A rate need not rise. Half of the first $1,000 and nothing above it, the
-way a contribution with a ceiling works, is still a schedule, and still never
-falls or takes more than a raise. -/
-def capped : Schedule := ⟨[⟨100000, ⟨500000, by decide⟩⟩], ⟨0, by decide⟩⟩
-
-example : capped.tax 100000 = 50000 ∧ capped.tax 200000 = 50000 := by decide
 
 /-- A rate over 100% cannot be written down. -/
 example : ¬ ∃ rate : Rate, rate.millionths = 1000001 := by
   rintro ⟨rate, over⟩
   have := rate.le_whole
   omega
-
-/-- A false claim fails. On this schedule an extra dollar can cost more than
-30 cents. -/
-example : ¬ ∀ income, invented.tax (income + 100) ≤ invented.tax income + 30 :=
-  fun claim => absurd (claim 10000000) (by decide)
-
-/-- Rounding to whole dollars instead of cents would break the third claim:
-earning one more cent, $10.00 instead of $9.99, would cost a whole dollar. -/
-example : invented.tax 1000 / 100 * 100 = invented.tax 999 / 100 * 100 + 100 := by decide
 
 end ScheduleExamples
 

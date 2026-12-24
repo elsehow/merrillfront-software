@@ -26,9 +26,6 @@ theorem represents_records {r : books.Books} {b b' : RustSpecBooks J W} (rep : R
   have := rep.2.1 a acc found
   exact account_same this pools (by rw [holdings]) (by rw [holdings]) (by rw [holdings]) (by rw [holdings])
 
-theorem withRecord_records (b : RustSpecBooks J W) (j : Fin J) (m : ℕ) (r : Record (Key Acct ℕ)) (same) :
-    (b.withRecord j m r same).records = Function.update b.records j (Function.update (b.records j) m r) := rfl
-
 theorem rebase_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J r b) (j : Fin J)
     (c member : Usize) (at_j : c.val = j.val) (k : books.Key) (shares value : U64)
     (fits : basisIn ((b.records j member.val).get (key k)) + value.val ≤ U64.max) :

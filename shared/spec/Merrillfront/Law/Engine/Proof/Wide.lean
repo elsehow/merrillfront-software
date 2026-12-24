@@ -14,7 +14,7 @@ return's tax can be far over `big`; and the year's sums run over all the
 people. Here the lemmas that only add, compare or take a smaller part of
 such amounts are restated for amounts up to 2¹²⁶ (sums) or 2¹²⁰ (a tax
 multiplied by 110), with the same proofs: the credit on the four baskets and
-a return's tax (`credit_on_wide_spec`, `us_owed_wide_spec`), the foreign tax
+a return's tax (`credit_on_wide_spec`), the foreign tax
 paid on a member's basket (`paid_on_wide_spec`), the year of the members'
 carried tax (`two_wide_spec`, `carried_on_wide_spec`), the foreign tax a
 return credits (`paid_in_wide_spec`, `paid_sources_wide_spec`), and what the
@@ -38,15 +38,6 @@ theorem wide_eq : wide = 85070591730234615865843651857942052864 := rfl
 
 theorem credit_le_tax (tax whole part paid : ℕ) : credit tax whole part paid ≤ tax :=
   le_trans (Nat.min_le_right _ _) (share_le _ _ _)
-
-theorem creditOn_le_tax (tax whole : ℕ) (foreign paid : taxes.us.PerCategory (taxes.PerSource U128)) :
-    US.creditOn tax whole (baskets foreign) (baskets paid) ≤ 4 * tax := by
-  rw [us_creditOn_eq]
-  have := credit_le_tax tax whole foreign.passive.canada.val (paid.passive.canada.val + paid.passive.us.val)
-  have := credit_le_tax tax whole foreign.passive.resourced.val paid.passive.resourced.val
-  have := credit_le_tax tax whole foreign.general.canada.val (paid.general.canada.val + paid.general.us.val)
-  have := credit_le_tax tax whole foreign.general.resourced.val paid.general.resourced.val
-  omega
 
 /-- **The credit on the four baskets is the specification's**, for foreign tax
 paid up to `wide` in each basket. -/
@@ -87,7 +78,7 @@ theorem credit_on_wide_spec (tax whole : U128) (foreign paid : taxes.us.PerCateg
   rw [us_creditOn_eq, ← a_eq, ← b_eq]
   omega
 
-/-- **The Rust regular credit is the specification's** (`us_regular_credit_of`), for foreign tax paid up to
+/-- **The Rust regular credit is the specification's**, for foreign tax paid up to
 `wide` in each basket. -/
 theorem us_regular_credit_wide_of (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : US.Rates)
     (regular : U128) (l : taxes.us.Limit) (paid : taxes.us.PerCategory (taxes.PerSource U128))
@@ -109,7 +100,7 @@ theorem us_regular_credit_wide_of (f : taxes.us.Filing) (t : taxes.us.Totals) (y
   step as ⟨r, r_eq⟩
   rw [r_eq, c_eq, US.regularCredit, regular_eq, lw, li]
 
-/-- **The Rust minimum tax's credit is the specification's** (`us_amt_credit_of`), for foreign tax paid
+/-- **The Rust minimum tax's credit is the specification's**, for foreign tax paid
 up to `wide` in each basket. -/
 theorem us_amt_credit_wide_of (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : US.Rates)
     (tentative : U128) (l : taxes.us.Limit) (paid : taxes.us.PerCategory (taxes.PerSource U128))
@@ -133,7 +124,7 @@ theorem us_amt_credit_wide_of (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : 
   step as ⟨r, r_eq⟩
   rw [r_eq, c_eq, US.amtCredit, tentative_eq, lw, li]
 
-/-- **The Rust return's tax is the specification's** (`us_owed_spec`), for
+/-- **The Rust return's tax is the specification's**, for
 foreign tax paid up to `wide` in each basket. -/
 theorem us_owed_on_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals)
     (paid : taxes.us.PerCategory (taxes.PerSource U128)) (treaty : U128) (y' : US.Rates)
@@ -171,15 +162,6 @@ theorem us_owed_on_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : t
   refine ⟨regular_eq, ?_, ?_, i5_eq, i6_eq⟩
   · rw [credit_eq, i1_eq, i_eq, foreign_eq, regular_eq]
   · rw [i4_eq, i2_eq, i3_eq, amt_eq, tentative_eq, credit_eq, i1_eq, i_eq, foreign_eq, regular_eq]
-
-theorem us_owed_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals)
-    (paid : taxes.us.PerCategory (taxes.PerSource U128)) (treaty : U128) (y' : US.Rates)
-    (hy : y'.toFigures = figures y) (members : List US.Received) (hm : US.totals (figures y).limits members = totals t)
-    (ok : figuresOk y) (fs : usFiguresSmall y) (small : usTotalsWithin big (totals t))
-    (paidSmall : usBasketsWithin wide paid) :
-    taxes.us.owed y f t paid treaty ⦃ r => owed r = US.owed y' (filing f) members (baskets paid) treaty.val ⦄ := by
-  have hm' : US.totals y'.limits members = totals t := by rw [hy]; exact hm
-  simpa only [US.owed, hm'] using us_owed_on_wide_spec y f t paid treaty y' hy ok fs small paidSmall
 
 /-! ## The foreign tax paid on a member's basket -/
 
@@ -272,7 +254,7 @@ theorem two_wide_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (a b :
   rw [h, hc1, hc2, l_eq, i1_eq, i2_eq, i3_eq, i4_eq, ea_eq, eb_eq, za_eq, zb_eq]
 
 /-- **What the year does with each member's carried tax on a return is the
-specification's** (`carried_on_spec`), for Canada's tax on each member's
+specification's**, for Canada's tax on each member's
 basket up to `wide`. -/
 theorem carried_on_wide_spec (x : taxes.returns.Input) (y : taxes.returns.Year1) (members : alloc.vec.Vec Usize)
     (each : alloc.vec.Vec taxes.us.Totals) (regular : U128) (lim : taxes.us.Limit)
@@ -649,7 +631,7 @@ theorem refund_rust_wide_spec (r : taxes.returns.Returns)
   · simp
 
 /-- **What the year refunds of the year before's US tax is the
-specification's** (`refund_spec`), for a refund up to `wide`. -/
+specification's**, for a refund up to `wide`. -/
 theorem refund_wide_spec (r : taxes.returns.Returns) {n : ℕ} (hc : ∀ u ∈ r.us.val, ∀ m ∈ u.carried.val, m.1.val < n)
     (fits : (r.us.val.map fun u => (u.carried.val.map backsOf).sum).sum ≤ wide) :
     taxes.returns.refund r ⦃ v => v.val = (returns n r).refund ⦄ := by
@@ -669,8 +651,7 @@ theorem prior_year_wide_spec (tax agi : U128) (separate : Bool) (fits : tax.val 
        simp_all [US.priorYear, US.priorThreshold])
     | (simp only [WP.spec_ok]; simp_all [US.priorYear, US.priorThreshold])
 
-/-- **The base of the next year's US instalments is the specification's**
-(`us_base_spec`), for each part of each return's tax at most sixteen times
+/-- **The base of the next year's US instalments is the specification's**, for each part of each return's tax at most sixteen times
 `big` and the base up to `wide`. -/
 theorem us_base_wide_spec (r : taxes.returns.Returns) (n : ℕ)
     (hown : ∀ u ∈ r.us.val, u.owed.regular.val ≤ 16 * big ∧ u.owed.minimum.val ≤ 16 * big ∧
@@ -711,8 +692,7 @@ theorem us_base_wide_spec (r : taxes.returns.Returns) (n : ℕ)
       simp
   · simp
 
-/-- **What a person owes Canada for the year is the specification's**
-(`canada_owing_spec`), each part of the return's tax up to 2¹²⁰. -/
+/-- **What a person owes Canada for the year is the specification's**, each part of the return's tax up to 2¹²⁰. -/
 theorem canada_owing_wide_spec (x : taxes.returns.Input) (c : taxes.returns.CanadaReturn)
     (hp : c.person.val < x.people.length) (hf : c.federal.val ≤ 2 ^ 120) (hpr : c.provincial.val ≤ 2 ^ 120)
     (hre : c.recovery.val ≤ 2 ^ 120) :
@@ -733,7 +713,7 @@ theorem canada_owing_wide_spec (x : taxes.returns.Input) (c : taxes.returns.Cana
   rfl
 
 /-- **The base of the next year's Canadian instalments is the
-specification's** (`canada_base_spec`), each part of each return's tax up to
+specification's**, each part of each return's tax up to
 2¹²⁰ and the base up to `wide`. -/
 theorem canada_base_wide_spec (x : taxes.returns.Input) (r : taxes.returns.Returns)
     (hp : ∀ c ∈ r.canada.val, c.person.val < x.people.length)

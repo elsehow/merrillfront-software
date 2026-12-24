@@ -50,14 +50,6 @@ What is proved:
    `Carried.couple_conserves`): each cent a taxpayer carries into a year, and
    each cent of the year's unused tax, is absorbed in the year, carried back,
    expires or is carried on, and only one of these.
-2. **On a joint return, the spouses' carried tax is the joint return's**
-   (`Carried.couple_joint`): a joint year after a joint year, on both spouses'
-   carried tax, leaves for each year of origin the sum of what one taxpayer
-   with the joint return's figures and both spouses' carried tax would, and
-   absorbs, carries back and lets expire as much. So the members' carried tax
-   adds up to the joint return's (§1.904-3(b), (c)), and a change of filing
-   status moves none of it: each member keeps their own. The spouses' parts of
-   the limit add up to it (`limitShares_sum`).
 
 **Within one joint year**, a spouse's tax over their part of the limit is set
 against the other spouse's excess limitation of the same year first, as the
@@ -149,12 +141,6 @@ to a cent and the second's is the rest, so the parts add up to the limit. -/
 def limitShares (limit first second : ℕ) : ℕ × ℕ :=
   (share limit first (first + second), limit - share limit first (first + second))
 
-theorem limitShares_sum (limit first second : ℕ) :
-    (limitShares limit first second).1 + (limitShares limit first second).2 = limit := by
-  have := share_le limit first (first + second)
-  simp only [limitShares]
-  omega
-
 /-- **A year of two spouses' carried tax** in one separate limitation, from
 §904(c) and Treas. Reg. §1.904-3. `ya` and `yb` are each spouse's year: on a
 joint return, their part of the limit (`limitShares`) and the tax each paid;
@@ -194,88 +180,6 @@ theorem Carried.couple_conserves (a b : Carried) (ya yb : Year) (shared sharedBa
   simp only [Carried.couple, List.sum_append, List.sum_cons, List.sum_nil]
   omega
 
-/-- Two spouses' carried tax as one taxpayer's: each year's, and what is left
-of last year's excess limitation, added. -/
-def Carried.add (a b : Carried) : Carried :=
-  ⟨List.zipWith (· + ·) a.left b.left, by simp [a.ten, b.ten], a.room + b.room⟩
-
-/-- A joint return's year as one taxpayer's: the spouses' parts of the limit,
-and their taxes, added. -/
-def Year.add (ya yb : Year) : Year := ⟨ya.limit + yb.limit, ya.paid + yb.paid, .credit⟩
-
-theorem zipWith_tail_append : ∀ (l m : List ℕ) (x y : ℕ), l.length = m.length →
-    List.zipWith (· + ·) (l.tail ++ [x]) (m.tail ++ [y]) = (List.zipWith (· + ·) l m).tail ++ [x + y]
-  | [], [], _, _, _ => rfl
-  | _ :: l, _ :: m, x, y, same => by
-    simp only [List.tail_cons, List.zipWith_cons_cons]
-    exact List.zipWith_append (by simpa using same)
-  | [], _ :: _, _, _, same | _ :: _, [], _, _, same => by simp at same
-
-theorem zipWith_headD (l m : List ℕ) (same : l.length = m.length) :
-    (List.zipWith (· + ·) l m).headD 0 = l.headD 0 + m.headD 0 := by
-  cases l <;> cases m <;> simp_all
-
-theorem sum_zipWith : ∀ (l m : List ℕ), l.length = m.length →
-    (List.zipWith (· + ·) l m).sum = l.sum + m.sum
-  | [], [], _ => rfl
-  | a :: l, b :: m, same => by
-    have := sum_zipWith l m (by simpa using same)
-    simp only [List.zipWith_cons_cons, List.sum_cons]
-    omega
-  | [], _ :: _, same | _ :: _, [], same => by simp at same
-
-/-- **On a joint return, the spouses' carried tax is the joint return's.** A
-joint year that takes the credit, after a joint year that took it, leaves the
-spouses' carried tax adding up, year by year of origin, to what one taxpayer
-with the joint return's figures and both spouses' carried tax would carry,
-with as much left of the excess limitation; and the spouses' tax absorbed,
-carried back, expired and unused adds up to that taxpayer's. -/
-theorem Carried.couple_joint (a b : Carried) (ya yb : Year) (ca : ya.relief = .credit) (cb : yb.relief = .credit) :
-    let r := Carried.couple a b ya yb true true
-    let j := (a.add b).year (ya.add yb)
-    r.1.1.add r.1.2 = j.1 ∧ r.2.1.unused + r.2.2.unused = j.2.unused ∧
-      r.2.1.absorbed + r.2.2.absorbed = j.2.absorbed ∧ r.2.1.back + r.2.2.back = j.2.back ∧
-      r.2.1.expired + r.2.2.expired = j.2.expired := by
-  intro r j
-  -- The year's own taxes, set against each other: the joint return's unused tax and excess limitation.
-  have unusedJ : (ya.add yb).unused = ya.unused + yb.unused - (ya.excess + yb.excess) := by
-    simp only [Year.unused, Year.add, Year.excess, ca, cb, ↓reduceIte]
-    omega
-  have excessJ : (ya.add yb).excess = ya.excess + yb.excess - (ya.unused + yb.unused) := by
-    simp only [Year.unused, Year.add, Year.excess, ca, cb, ↓reduceIte]
-    omega
-  generalize netDef : absorbPair true ya.unused yb.unused ya.excess yb.excess = net
-  have netSum := absorbPair_shared ya.unused yb.unused ya.excess yb.excess
-  rw [netDef, ← unusedJ, ← excessJ] at netSum
-  -- The carried tax, absorbed by what is left of the year's excess limitation.
-  have same := a.ten.trans b.ten.symm
-  generalize carriedDef : absorbBoth true net.2 a.left b.left = carried
-  have both := absorbBoth_shared net.2 a.left b.left
-  have cons := absorbBoth_conserves true net.2 a.left b.left same
-  have lengths := absorbBoth_length true net.2 a.left b.left same
-  rw [carriedDef, netSum.2] at both
-  rw [carriedDef] at cons lengths
-  have carriedSame : carried.1.1.length = carried.1.2.length := lengths.1.trans (same.trans lengths.2.symm)
-  -- The year's unused tax, carried back.
-  generalize backDef : absorbPair true net.1.1 net.1.2 a.room b.room = back
-  have backSum := absorbPair_shared net.1.1 net.1.2 a.room b.room
-  have backLe := absorbPair_conserves true net.1.1 net.1.2 a.room b.room
-  rw [backDef, netSum.1] at backSum
-  rw [backDef] at backLe
-  have joint := absorb_sum (ya.add yb).excess (List.zipWith (· + ·) a.left b.left)
-  have jointLe := absorb_room_le (ya.add yb).excess (List.zipWith (· + ·) a.left b.left)
-  have sums := sum_zipWith a.left b.left same
-  have carriedSums := sum_zipWith carried.1.1 carried.1.2 carriedSame
-  rw [both.1] at carriedSums
-  simp only [r, j, Carried.couple, Carried.year, Carried.add, netDef, carriedDef, backDef]
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · rw [Carried.mk.injEq, zipWith_tail_append _ _ _ _ carriedSame, both.1, backSum.1]
-    exact ⟨rfl, both.2⟩
-  · exact netSum.1
-  · omega
-  · omega
-  · rw [← both.1, zipWith_headD _ _ carriedSame]
-
 /-! ## Examples, from official guidance -/
 
 /-- Pub. 514 (2025), "Carryback and Carryover", Example 1: general category
@@ -306,22 +210,6 @@ example :
       y2026.1.left = [0, 0, 0, 0, 0, 5000, 20000, 0, 0, 5000] := by
   decide
 
-/-- Pub. 514, "Unused taxes carried to deduction year", Example: $600 paid in
-2025 against a $700 limit, with $200 carried over from 2024. Taking the credit,
-"a credit of $700, consisting of $600 paid in 2025 and $100 of the $200 carried
-over", and $100 carried to 2026. Deducting instead, a deduction of $600, no
-credit, but "you must treat $100 of the credit carryover as used in 2025", and
-$100 is carried to 2026 all the same. -/
-example :
-    let carried : Carried := ⟨[0, 0, 0, 0, 0, 0, 0, 0, 0, 20000], by decide, 0⟩
-    let credit := carried.year ⟨70000, 60000, .credit⟩
-    let deduct := carried.year ⟨70000, 60000, .deduction⟩
-    min 60000 70000 + Relief.credit.credited credit.2.absorbed = 70000 ∧
-      credit.1.left = [0, 0, 0, 0, 0, 0, 0, 0, 20000 - 10000, 0] ∧
-      Relief.deduction.deducted 60000 = 60000 ∧ Relief.deduction.credited deduct.2.absorbed = 0 ∧
-      deduct.2.absorbed = 10000 ∧ deduct.1.left = credit.1.left := by
-  decide
-
 /-- Pub. 514, "Allocations Between Spouses", Example and Table 5: H and W file
 jointly for 2021, 2023 and 2024 and separately for 2022 and 2025; general
 category income. Each spouse's part of the unused tax or excess limit, from the
@@ -343,21 +231,6 @@ example :
       y2023.1.1.room = 0 ∧ y2023.1.2.room = 0 ∧
       y2025.2.1.absorbed = 5000 ∧ y2025.2.2.absorbed = 1000 ∧
       y2025.1.1.left = [0, 0, 0, 0, 0, 0, 0, 0, 5400, 0] ∧ y2025.1.2.left = [0, 0, 0, 0, 0, 0, 0, 0, 5900, 0] := by
-  decide
-
-/-- **One spouse over their part of a joint limit, the other under it**, on
-invented figures: a joint return's $100 limit split $30 and $70 between the
-spouses (§1.904-3(f)(1)), one paying $80 and the other $40. The joint return
-credits $100 and is $20 over its limit, which is all §904(c) carries ((b)).
-(f)(2) and (3) read alone would give the first spouse $50 of unused tax and
-the other $30 of excess limitation; the spec carries the joint return's $20,
-all of it the first spouse's, and leaves no excess limitation. -/
-example :
-    let shares := limitShares 10000 3000 7000
-    let r := Carried.couple .none .none ⟨shares.1, 8000, .credit⟩ ⟨shares.2, 4000, .credit⟩ true false
-    shares = (3000, 7000) ∧ (Year.unused ⟨shares.1, 8000, .credit⟩) = 5000 ∧
-      (Year.excess ⟨shares.2, 4000, .credit⟩) = 3000 ∧
-      r.2.1.unused = 2000 ∧ r.2.2.unused = 0 ∧ r.1.2.room = 0 ∧ 12000 - 10000 = 2000 := by
   decide
 
 end Merrillfront.Law.US

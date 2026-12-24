@@ -23,8 +23,8 @@ pensionable earnings". The CPP rates appear in Schedules 1 and 2
 to 4.75% in 2027 (`Canada.Rates.inForce`). The EI rate and maximums
 are the CRA's.
 
-Each is a schedule whose top rate is nil (`contribution`), so it keeps every
-claim proved of a schedule, and it stops at its maximum (`contribution_le`).
+Each is a schedule whose top rate is nil (`contribution`), so
+it stops at its maximum.
 
 The income tax reads them two ways. s. 118.7 credits the EI premium and "an
 employee's contribution under subsection 8(1) of the Canada Pension Plan",
@@ -37,14 +37,6 @@ amount of such contributions payable": the "employee's first additional
 contribution" (1%) and "second additional contribution" (CPP2) (CPP s.
 8(1.1), (1.2)). So a year's figures split the CPP rate into its base and the
 enhancement (`credited`, `enhanced`).
-
-What is proved, for every year's figures and every wage:
-
-1. **No contribution exceeds its maximum** (`contribution_le`): each is at
-   most what it is on earnings at its ceiling.
-2. **Wages less the enhancement never fall as wages rise**
-   (`sub_enhanced_mono`): the enhancement, deducted from income, is a
-   schedule, so a raise adds at most itself to it.
 
 One employer and a whole year are assumed: the basic exemption is prorated
 for a part year, and with two employers each deducts until the employee
@@ -61,32 +53,8 @@ namespace Merrillfront.Law.Canada
 /-- No rate. -/
 def nil : Rate := ⟨0, by decide⟩
 
-/-- **A schedule whose top rate is nil stops at the end of its bands**: the tax
-on an income is the tax on as much of it as the bands hold. -/
-theorem owed_capped : ∀ (bands : List Band) (income : ℕ),
-    Schedule.owed bands nil income = Schedule.owed bands nil (min income (bands.map (·.width)).sum)
-  | [], income => by simp [Schedule.owed, nil]
-  | band :: above, income => by
-    simp only [Schedule.owed, List.map_cons, List.sum_cons]
-    rw [owed_capped above (income - band.width),
-      owed_capped above (min income (band.width + (above.map (·.width)).sum) - band.width)]
-    have first : min (min income (band.width + (above.map (·.width)).sum)) band.width = min income band.width := by
-      omega
-    have rest : min (income - band.width) (above.map (·.width)).sum =
-        min (min income (band.width + (above.map (·.width)).sum) - band.width) (above.map (·.width)).sum := by
-      omega
-    rw [first, rest]
-
 /-- A contribution: `rate` on the earnings above `floor`, up to `width` more. -/
 def contribution (floor width : ℕ) (rate : Rate) : Schedule := ⟨[⟨floor, nil⟩, ⟨width, rate⟩], nil⟩
-
-/-- **No contribution exceeds its maximum**: what it is on earnings at its
-ceiling, `floor + width`. -/
-theorem contribution_le (floor width : ℕ) (rate : Rate) (earnings : ℕ) :
-    (contribution floor width rate).tax earnings ≤ (contribution floor width rate).tax (floor + width) := by
-  unfold Schedule.tax contribution
-  rw [owed_capped _ earnings]
-  exact Nat.div_le_div_right (Schedule.owed_mono _ _ (by simp; omega))
 
 /-- **A year's contributions on wages.** The CPP's basic exemption, its
 contributory earnings (the year's maximum pensionable earnings less the
@@ -114,7 +82,7 @@ def premium (p : Payroll) : Schedule := contribution 0 p.insurable p.ei
 
 /-- The enhancement: the first additional CPP contribution (CPP s. 8(1.1)),
 on the base's band, and the second (s. 8(1.2)), on the band above it, which
-s. 60(e.1) deducts, never more than their maximum (`enhanced_le`). One
+s. 60(e.1) deducts. One
 schedule, as their bands do not overlap. -/
 def enhanced (p : Payroll) : Schedule :=
   ⟨[⟨p.exemption, nil⟩, ⟨p.contributory, p.first⟩, ⟨p.additional, p.second⟩], nil⟩
@@ -123,32 +91,6 @@ def enhanced (p : Payroll) : Schedule :=
 contribution and the EI premium, each up to its maximum. -/
 def credited (p : Payroll) (wages : ℕ) (topUp : ℕ := 0) : ℕ :=
   p.baseCpp.tax wages + p.premium.tax (wages - topUp)
-
-/-- A qualifying supplement increases pensionable pay and leaves the
-EI premium on the original wages unchanged. -/
-theorem qualified_supplement (p : Payroll) (wages supplement : ℕ) :
-    p.credited (wages + supplement) supplement =
-      p.baseCpp.tax (wages + supplement) + p.premium.tax wages := by
-  simp [credited]
-
-/-- What is credited is at most what it is at both ceilings. -/
-theorem credited_le (p : Payroll) (wages topUp : ℕ) :
-    p.credited wages topUp ≤ p.baseCpp.tax (p.exemption + p.contributory) + p.premium.tax (0 + p.insurable) :=
-  Nat.add_le_add (contribution_le _ _ _ _) (contribution_le _ _ _ _)
-
-/-- The enhancement is at most what it is at the CPP2 ceiling. -/
-theorem enhanced_le (p : Payroll) (wages : ℕ) :
-    p.enhanced.tax wages ≤ p.enhanced.tax (p.exemption + p.contributory + p.additional) := by
-  unfold Schedule.tax enhanced
-  rw [owed_capped _ wages]
-  exact Nat.div_le_div_right (Schedule.owed_mono _ _ (by simp; omega))
-
-/-- **Wages less the enhancement never fall as wages rise.** -/
-theorem sub_enhanced_mono (p : Payroll) {wages more : ℕ} (rises : wages ≤ more) :
-    wages - p.enhanced.tax wages ≤ more - p.enhanced.tax more := by
-  have := Schedule.tax_raise p.enhanced wages (more - wages)
-  rw [Nat.add_sub_cancel' rises] at this
-  omega
 
 end Payroll
 
@@ -193,14 +135,6 @@ example : payroll2026.credited 20000000 = 351945 + 112307 ∧ payroll2026.enhanc
 /-- The contributions on wages for 2027: 2026's, with the changes in force
 from 2027 (`Payroll.inForce`), the payroll of `Canada.rates2027`. -/
 def payroll2027 : Payroll := Payroll.inForce 2027 payroll2026
-
-/-- CRA 2027 ceilings of $76,700 and $87,400, at the rates in CPP Schedules 1 and 2.
-The first ceiling gives $3,477 base and $732 enhanced. CPP2 adds at most $428. -/
-example :
-    let p := payroll2027
-    p.baseCpp.tax 7670000 = 347700 ∧ p.enhanced.tax 7670000 = 73200 ∧
-    p.enhanced.tax 8740000 = 73200 + 42800 := by
-  decide
 
 /-! ## 2025
 

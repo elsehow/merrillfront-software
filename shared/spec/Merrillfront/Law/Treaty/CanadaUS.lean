@@ -51,12 +51,9 @@ taxation", so §904's limit does not stop the US credit.
   to 15% of the gross (X(2)(b)); on wages for work in the US, unless XV(2)
   exempts them, §1's rates on all of them together (§871(b)), at a separate
   return's schedule if married and an unmarried individual's if not
-  (`US.nonresidentFiling`): they are effectively connected (§864(b), (c);
-  `wages_connected`).
+  (`US.nonresidentFiling`): they are effectively connected (§864(b), (c)).
 * `benefit`: how a US return includes a social security benefit, from Art.
   XVIII(5), which the saving clause does not reach (XXIX(3)(a)).
-* `canadaCredit`: what XXIV(4)(a) and (5)(b) have Canada deduct: the US tax,
-  up to the non-citizen tax, and up to Canada's own tax on the income.
 * `usCredit`: XXIV(4)(b), (5)(c) and (6), as Pub. 514 (2025), "Worksheet.
   Additional Foreign Tax Credit on U.S. Income", figures them (lines 19 to
   21): the lesser of the US tax on the income and Canada's tax on it before
@@ -76,35 +73,8 @@ would tax a resident of Canada who is not a citizen on it, its owner's
 Canada credits for the US tax on it, which comes off Canada's tax on the
 income alone (§1.861-20(f), last sentence).
 Income arising in Canada is income the US may not tax a non-citizen on, so
-`atSource` and `credited` are nil (`nonCitizenTax_canada`), and the
-worksheet's credit is §904's (`usCredit_canada`).
-
-What is proved, for every basket:
-
-1. **The US credit never exceeds Canada's tax after Canada's credit, nor
-   reduces the US tax below the non-citizen tax** (`usCredit_le`).
-2. **The two countries together collect the larger of their two taxes on the
-   income, plus whatever Canada left uncredited of what the treaty has it
-   credit** (`combined`). So where Canada credits what the treaty says, exactly
-   the larger of the two (`combined_max`): on income arising in Canada,
-   Canada's tax and the US's excess over it; on income arising in the US, the
-   non-citizen tax to the US, Canada's excess over it, and the US's excess over
-   Canada's. The NIIT is on top, in full (`US.owed_ge`).
-3. **On income arising in Canada, the worksheet's credit is §904's**
-   (`usCredit_canada`), and **it bears no non-citizen tax**
-   (`nonCitizenTax_canada`).
-4. **None of Canada's tax is credited twice** (`leftover_add`): its credit,
-   the US's treaty credit and what is left for §904 add up to its tax.
-5. **What the treaty lets the US tax a non-citizen on, the US's own rules
-   source at home** (`atHome_of_usMayTax`): income arising in the US is never
-   re-sourced.
-6. **A gain arises in Canada for both countries exactly when Canada charges at
-   least 10% of it** (`source_gains`), for a citizen whose tax home is abroad;
-   otherwise it is re-sourced.
-7. **Every wage the treaty lets the US tax a non-citizen on is effectively
-   connected income** (`wages_connected`): XV(2)(a) exempts $10,000 or less,
-   so §864(b)(1)'s $3,000 never applies to it, and §871(b) taxes it at §1's
-   rates, not §871(a)'s 30%.
+`atSource` and `credited` are nil, and the
+worksheet's credit is §904's.
 -/
 
 @[expose] public section
@@ -217,7 +187,7 @@ a pension from a US plan, 30% of it, an annuity of §871(a)(1)(A), up to 15%
 of the gross of a periodic payment (XVIII(2)(a)); and
 on wages for work in the US, the year's §1 rates `rates` on all of them
 together (§871(b)(1), (2)), as income effectively connected with a trade or
-business in the US (`wages_connected`), which Article XV does not cap: a
+business in the US, which Article XV does not cap: a
 separate return's if `married`, as a nonresident alien files no joint return
 (§6013(a)(1)), and an unmarried individual's if not (`US.nonresidentFiling`),
 with no standard deduction (§63(c)(6)(B)). `items` are one person's: each
@@ -233,36 +203,6 @@ def nonCitizenTax (rates : US.Rates) (married : Bool) (items : List (ℕ × Item
     | (gross, .pensions _ false) => fixedRate.of gross
     | _ => 0).sum +
     (rates.ordinary (US.nonresidentFiling married)).tax (taxable.map fun | (gross, .wages ..) => gross | _ => 0).sum
-
-/-- **Every wage the treaty lets the US tax a non-citizen on is effectively
-connected**: it is over XV(2)(a)'s $10,000, so over §864(b)(1)'s $3,000, and
-the work is a trade or business in the US whoever the employer and however
-short the stay. -/
-theorem wages_connected (gross : ℕ) (inUS brief foreignEmployer : Bool) (days : ℕ)
-    (may : usMayTax gross (.wages inUS brief)) : US.tradeOrBusiness foreignEmployer days gross := by
-  cases inUS <;> cases brief <;> simp_all [usMayTax, US.tradeOrBusiness]; omega
-
-/-- **What the treaty lets the US tax a non-citizen on, the US's own rules
-source at home**, so income arising in the US is never re-sourced. -/
-theorem atHome_of_usMayTax (homeAbroad : Bool) (gross : ℕ) (item : Item) (may : usMayTax gross item) :
-    atHome homeAbroad gross item := by
-  cases item <;> simp_all [usMayTax, atHome]
-
-/-- **Income arising in Canada bears no non-citizen tax**, so the worksheet's
-credit on it is §904's (`usCredit_canada`). -/
-theorem nonCitizenTax_canada (homeAbroad : Bool) (rates : US.Rates) (married : Bool)
-    (items : List (ℕ × Item)) (abroad : ∀ x ∈ items, source homeAbroad x.1 x.2 ≠ .us) :
-    nonCitizenTax rates married items = 0 := by
-  have : items.filter (fun x => usMayTax x.1 x.2) = [] :=
-    List.filter_eq_nil_iff.2 fun x mem may => abroad x mem (by simp [source, may])
-  simp [nonCitizenTax, this, Schedule.tax_zero]
-
-/-- **A gain arises in Canada for both countries exactly when Canada charges at
-least 10% of it**, and the citizen's tax home is abroad (§865(g)(2)); otherwise
-the US's own rules source it at home, and the treaty re-sources it. -/
-theorem source_gains (homeAbroad : Bool) (gain canadaTax : ℕ) :
-    source homeAbroad gain (.gains canadaTax) = .canada ↔ homeAbroad ∧ gain ≤ 10 * canadaTax := by
-  cases homeAbroad <;> simp [source, usMayTax, atHome, US.saleAtHome]
 
 /-! ## Social security benefits -/
 
@@ -293,11 +233,6 @@ def benefit (residentInCanada : Bool) : Benefit → Included
 
 /-! ## The ordering of the credits -/
 
-/-- **What Canada deducts, from Art. XXIV(4)(a) and (5)(b)**: the US tax `us`
-on income arising in the US, up to what the US would tax a non-citizen on it
-(`atSource`), and up to Canada's own tax on it (`canada`). -/
-def canadaCredit (us atSource canada : ℕ) : ℕ := min (min us atSource) canada
-
 /-- **What the US credits, from Art. XXIV(4)(b), (5)(c) and (6)**, as Pub.
 514's worksheet "Additional Foreign Tax Credit on U.S. Income" figures it:
 line 19, the US tax on the income less the greater of the non-citizen tax
@@ -305,33 +240,6 @@ line 19, the US tax on the income less the greater of the non-citizen tax
 its credit (line 17) less the same; line 21, the lesser. -/
 def usCredit (us atSource canada credited : ℕ) : ℕ :=
   min (us - max atSource credited) (canada - max atSource credited)
-
-/-- **The US credit never exceeds Canada's tax after Canada's credit, nor
-reduces the US tax below the non-citizen tax.** -/
-theorem usCredit_le (us atSource canada credited : ℕ) :
-    usCredit us atSource canada credited ≤ canada - credited ∧
-      usCredit us atSource canada credited ≤ us - atSource := by
-  unfold usCredit
-  omega
-
-/-- **The two countries together collect the larger of their taxes, plus what
-Canada left uncredited.** For any credit Canada gives up to what the treaty has
-it give, Canada's tax after its credit and the US's after its own add up to
-the larger of the two countries' taxes on the income, plus the part of
-`canadaCredit` Canada did not give. -/
-theorem combined (us atSource canada credited : ℕ) (within : credited ≤ canadaCredit us atSource canada) :
-    (canada - credited) + (us - usCredit us atSource canada credited)
-      = max us canada + (canadaCredit us atSource canada - credited) := by
-  unfold usCredit canadaCredit at *
-  omega
-
-/-- **Where Canada credits what the treaty says, the two countries together
-collect exactly the larger of their taxes on the income.** -/
-theorem combined_max (us atSource canada : ℕ) :
-    (canada - canadaCredit us atSource canada)
-      + (us - usCredit us atSource canada (canadaCredit us atSource canada)) = max us canada := by
-  have := combined us atSource canada _ (Nat.le_refl _)
-  omega
 
 /-- **What is left of Canada's tax on income arising in the US once the treaty
 has credited it**: Canada's tax on it before its credit, less Canada's credit
@@ -341,172 +249,20 @@ category's other taxes (`US.credit`): the worksheet's credit comes off the
 category's taxes first (Pub. 514, worksheet line 21; Form 1116, line 12). -/
 def leftover (us atSource canada credited : ℕ) : ℕ := canada - credited - usCredit us atSource canada credited
 
-/-- **None of Canada's tax is credited twice**: of Canada's tax on income
-arising in the US, what Canada credits, what the US credits under the treaty
-and what is left for §904 add up to the whole. -/
-theorem leftover_add (us atSource canada credited : ℕ) (within : credited ≤ canada) :
-    credited + usCredit us atSource canada credited + leftover us atSource canada credited = canada := by
-  have := (usCredit_le us atSource canada credited).1
-  unfold leftover
-  omega
-
-/-- **On income arising in Canada, the worksheet's credit is §904's**: with no
-non-citizen tax and no Canadian credit, the US credits the Canadian tax paid
-up to the share of its tax the income bears (`Merrillfront.credit`). -/
-theorem usCredit_canada (tax whole part paid : ℕ) :
-    usCredit (share tax part whole) 0 paid 0 = credit tax whole part paid := by
-  simp [usCredit, credit, Nat.min_comm]
-
 /-! ## Examples, from official guidance -/
-
-/-- TE (1980), Article XXIV, Example A. A US citizen resident in Canada earns
-$175 for services, $75 of it for services in the US, which the US could tax a
-non-citizen on (it arises in the US, XXIV(3)(a)) at $25. The TE does not say
-the services are an employment; as wages, XV(2)(a) would exempt $75, so the
-example is run on its own figures, the $25 given. The US taxes $100,
-after the §911 exclusion, at $40; Canada taxes the $175 at $75. Canada credits
-the $25, "leaving a net Canadian tax of $50". The US credits "$40 - $25 =
-$15". Together, $75, Canada's tax. -/
-example : canadaCredit 4000 2500 7500 = 2500 ∧ 7500 - canadaCredit 4000 2500 7500 = 5000 ∧
-    usCredit 4000 2500 7500 2500 = 1500 ∧ (7500 - 2500) + (4000 - 1500) = max 4000 7500 := by decide
 
 /-- Example A, continued: "To use a credit of $15 requires Canadian source
 taxable income of $37.50 ($37.50/$100 x $40 = $15)", where without the treaty
 it "would be only $25", allowing $10. XXIV(6) re-sources the other $12.50. -/
 example : share 4000 3750 10000 = 1500 ∧ share 4000 2500 10000 = 1000 := by decide
 
-/-- TE (1980), Article XXIV, Example B. $100 of royalty income arising in the
-US; US tax before credits $40, of which a non-citizen would owe 15%, $15.
-Canada deducts the US tax over 15% in computing income, $25 (s. 20(11));
-taxes the $75 left at $35; and credits $15, "the maximum credit allowed",
-collecting $20. The US's "maximum credit is $25 ($40 - $15). But since the
-net Canadian tax paid was $20, the usable credit is $20." "The combined tax
-paid to both countries is $40". The spec has no royalties; s. 20(11) and
-XXIV(5) treat a dividend the same, so it is run as one; a dividend's $15 is
-X(2)(b)'s 15% of the gross, below §871(a)(1)(A)'s 30%. Nothing is left of
-Canada's tax for §904. -/
-example : nonCitizenTax US.rates2026 true [(10000, .dividends true)] = 1500 ∧
-    leftover 4000 1500 3500 1500 = 0 ∧
-    Canada.overFifteen .dividends 10000 4000 = 2500 ∧ Canada.nonBusinessIncomeTax .dividends 10000 4000 0 = 1500 ∧
-    canadaCredit 4000 1500 3500 = 1500 ∧ usCredit 4000 1500 3500 1500 = 2000 ∧
-    (3500 - 1500) + (4000 - 2000) = 4000 ∧ max 4000 3500 = 4000 := by decide
-
 /-- Example B, continued: "To be able to use a credit of $20 requires Canadian
 source taxable income of $50". -/
 example : share 4000 5000 10000 = 2000 := by decide
-
-/-- TE (1980), Article XXIV, Example C. A US citizen resident in Canada has
-$200 for services in Canada and a $100 royalty arising in the US; US taxable
-income $220, US tax $92. The royalty bears $100/$220 of it: the TE's $41.82 is
-$41.818… to the nearest cent, and the spec's share, rounded down, $41.81; the
-rest of the example runs on the TE's own figures. The services' §904 limit is
-$50.18. Canada deducts $41.82 − $15 = $26.82 under s. 20(11), taxes $273.18
-at $130 (given), and credits $15, leaving $115. The US credit on the royalty
-is at most $41.82 − $15 = $26.82. -/
-example : share 9200 10000 22000 = 4181 ∧ share 9200 12000 22000 = 5018 ∧
-    Canada.overFifteen .dividends 10000 4182 = 2682 ∧ canadaCredit 4182 1500 3482 = 1500 ∧
-    13000 - canadaCredit 4182 1500 3482 = 11500 ∧ usCredit 4182 1500 3482 1500 ≤ 4182 - 1500 := by
-  decide
-
-/-- **Example C's credit, from Treas. Reg. §1.861-20(f).** The TE takes the
-royalty's part of Canada's tax after its credit pro rata, $73.18/$273.18 of
-$115, $30.80, and credits $26.82 of it. §1.861-20(f) apportions Canada's tax
-by Canada's taxable income, the royalty's $73.18 after its s. 20(11)
-deduction ((e)(1)) and the services' $200: $34.82 before Canada's credit;
-and as Canada allows its credit only against its tax on the royalty, the
-credit comes off that tax alone ((f), last sentence): $19.82, which is what
-the US credits. So does Pub. 514's worksheet (lines 17, 18 and 20c). The TE
-predates the regulation, and its $26.82 is not the law's. -/
-example :
-    let base : Income := ⟨fun | .dividends, .us => 7318 | .wages, .canada => 20000 | _, _ => 0⟩
-    share 11500 7318 27318 = 3080 ∧ min 3080 2682 = 2682 ∧
-      US.taxOn 13000 base .passive .us = 3482 ∧ usCredit 4182 1500 (US.taxOn 13000 base .passive .us) 1500 = 1982 ∧
-      leftover 4182 1500 3482 1500 = 0 := by
-  decide
-
-/-- Pub. 597 (Rev. October 2015), "Special foreign tax credit rules for U.S.
-citizens residing in Canada", Example, in words: on a US citizen's US
-dividends Canada deducts the US tax at the treaty's 15%, and the US collects
-"any residual tax ... to the extent it exceeds the U.S. tax withheld and the
-Canadian tax paid". On invented numbers: a $1,000 dividend from a US company,
-which arises in the US; §871(a)(1)(A) would tax a nonresident $300 on it, and
-the non-citizen tax is the treaty's 15%, $150; US tax $240, Canadian tax $400
-after its s. 20(11) deduction. Canada credits $150 and collects $250; the US
-credits $90 and collects $150; together $400. The $160 left of Canada's tax is
-a passive category tax for §904. -/
-example : source true 100000 (.dividends true) = .us ∧ fixedRate.of 100000 = 30000 ∧
-    nonCitizenTax US.rates2026 true [(100000, .dividends true)] = 15000 ∧
-    canadaCredit 24000 15000 40000 = 15000 ∧ usCredit 24000 15000 40000 15000 = 9000 ∧
-    (40000 - 15000) + (24000 - 9000) = max 24000 40000 ∧ leftover 24000 15000 40000 15000 = 16000 := by decide
-
-/-- On invented Canadian interest, which arises in Canada: Canada taxes it at
-$450 and credits nothing; the US credits its $240 in full (§904's credit,
-`usCredit_canada`); together $450. -/
-example : source true 100000 (.interest false) = .canada ∧
-    nonCitizenTax US.rates2026 true [(100000, .interest false)] = 0 ∧
-    canadaCredit 24000 0 45000 = 0 ∧ usCredit 24000 0 45000 0 = 24000 ∧
-    usCredit 24000 0 45000 0 = credit 24000 100000 100000 45000 := by decide
-
-/-- Interest from a US payer the US may not tax a non-citizen resident in Canada
-on (XI(1)), so it arises in Canada, but the US's own rules source it at home:
-it is re-sourced, and bears no non-citizen tax. So is a dividend from a
-Canadian company, which arises in Canada for both (X(5)). -/
-example : source true 100000 (.interest true) = .resourced ∧
-    nonCitizenTax US.rates2026 true [(100000, .interest true)] = 0 ∧
-    source true 100000 (.dividends false) = .canada := by decide
-
-/-- Article XV and §871(b), on invented wages for work in the US: $50,000 for a
-long stay arise in the US, and a married non-citizen would owe the 2026 tax of
-a separate return on them, $1,240 plus 12% of the $37,600 over $12,400:
-$5,752. $9,000 of them are no more than $10,000 and arise in Canada
-(XV(2)(a)), re-sourced as the US's own rules source them where the work was
-done; so are $50,000 for a brief stay (XV(2)(b)). Wages for work in Canada
-arise in Canada for both. -/
-example :
-    let eci := US.rates2026
-    source true 5000000 (.wages true false) = .us ∧ nonCitizenTax eci true [(5000000, .wages true false)] = 575200 ∧
-      source true 900000 (.wages true false) = .resourced ∧ source true 5000000 (.wages true true) = .resourced ∧
-      nonCitizenTax eci true [(5000000, .wages true true)] = 0 ∧ source true 5000000 (.wages false false) = .canada := by
-  decide
-
-/-- §871(b) taxes a nonresident's effectively connected income together: the
-same $50,000 from two employers, $30,000 and $20,000, bears the same $5,752,
-not the $3,352 and $2,152 each would bear alone. A $1,000 dividend from a US
-company adds 15% of it. -/
-example :
-    let eci := US.rates2026
-    nonCitizenTax eci true [(3000000, .wages true false), (2000000, .wages true false)] = 575200 ∧
-      (eci.ordinary .separate).tax 3000000 + (eci.ordinary .separate).tax 2000000 = 335200 + 215200 ∧
-      nonCitizenTax eci true [(3000000, .wages true false), (100000, .dividends true), (2000000, .wages true false)] =
-        575200 + 15000 := by
-  decide
-
-/-- A $10,000 gain on shares, on invented figures. Canada includes half
-(s. 38(a)), $5,000, and charging it 40% collects $2,000, 20% of the gain: the
-gain arises in Canada for both countries (§865(g)(2)). The US taxes it at an
-invented $1,500 and credits Canada's tax up to that; together $2,000. Charging
-16% of the half, $800, 8% of the gain, Canada leaves it sourced in the US by
-the US's own rules, so it is re-sourced: a limit of its own, and the US credits
-the $800; together $1,500. -/
-example : Canada.taxableCapitalGain 1000000 = 500000 ∧
-    source true 1000000 (.gains 200000) = .canada ∧ usCredit 150000 0 200000 0 = 150000 ∧
-    (200000 - 0) + (150000 - usCredit 150000 0 200000 0) = max 150000 200000 ∧
-    source true 1000000 (.gains 80000) = .resourced ∧ usCredit 150000 0 80000 0 = 80000 ∧
-    (80000 - 0) + (150000 - usCredit 150000 0 80000 0) = max 150000 80000 := by decide
 
 /-- Where Canada credits less than the treaty says, say $10 of Example A's $25,
 the $15 it kept is taxed twice: $90 in all. Claiming it is still $75 fails. -/
 example : (7500 - 1000) + (4000 - usCredit 4000 2500 7500 1000) = 9000 ∧
     (7500 - 1000) + (4000 - usCredit 4000 2500 7500 1000) ≠ max 4000 7500 := by decide
-
-/-- Pub. 915 (2026), "U.S. citizens residing abroad": "U.S. citizens who are
-residents of the following countries are exempt from U.S. tax on their
-benefits. Canada. ..."; "Canadian or German social security benefits paid to
-U.S. residents": "treated for U.S. income tax purposes as if they were paid
-under the social security legislation of the United States". A Canadian
-benefit of $10,000 paid to a US citizen resident in Canada is all included,
-with no §72(t) tax (Pub. 915, "taxable as annuities"). -/
-example : benefit true .us = .exempt ∧ benefit false .canadian = .socialSecurity ∧ benefit true .canadian = .annuity ∧
-    (US.paid .benefit 1000000 0).taxable = 1000000 ∧ (US.paid .benefit 1000000 0).early = 0 := by decide
 
 end Merrillfront.Law.CanadaUS

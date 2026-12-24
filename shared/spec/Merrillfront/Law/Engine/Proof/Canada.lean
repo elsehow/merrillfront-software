@@ -473,11 +473,6 @@ theorem provincialMinimum_le :
   · exact le_trans (Nat.div_le_self _ _) (Nat.mul_le_mul_left _ (provincialShare_le R))
   · exact Nat.zero_le _
 
-theorem provincialCarryover_le : Canada.Return.provincialCarryover R X ≤ X.carried * 2001000000 := by
-  simp only [Canada.Return.provincialCarryover]
-  exact le_trans (Nat.div_le_self _ _)
-    (Nat.mul_le_mul (Nat.min_le_left _ _) (provincialShare_le R))
-
 end Bounds
 
 section Small

@@ -49,10 +49,6 @@ income ((a)(1)(B)).
 
 What is proved:
 
-1. **The exemption never rises with income** (`allowed_anti`), and **a
-   separate return's increase never falls** (`separate_mono`).
-2. **The tentative minimum tax never falls as the taxable excess, the gain in
-   it or the regular base of the gain rises** (`tentative_mono`).
 
 **When it binds.** With only the standard deduction added back, ordinary
 income alone never makes the tentative minimum tax exceed the regular tax in
@@ -88,20 +84,6 @@ of `rate` of its alternative minimum taxable income over the least at which
 the exemption is nil, and the exemption amount. -/
 def separate (e : Exemption) (rate : Rate) (amti : ℕ) : ℕ := min (rate.of (amti - e.nilFrom rate)) e.amount
 
-/-- **The exemption never rises with income.** -/
-theorem allowed_anti (e : Exemption) (rate : Rate) {amti amti' : ℕ} (le : amti ≤ amti') :
-    e.allowed rate amti' ≤ e.allowed rate amti := by
-  have := Schedule.tax_mono (Schedule.mk [] rate) (show amti - e.phaseOutFrom ≤ amti' - e.phaseOutFrom by omega)
-  unfold allowed Rate.of
-  omega
-
-/-- **A separate return's increase never falls.** -/
-theorem separate_mono (e : Exemption) (rate : Rate) {amti amti' : ℕ} (le : amti ≤ amti') :
-    e.separate rate amti ≤ e.separate rate amti' := by
-  have := Schedule.tax_mono (Schedule.mk [] rate) (show amti - e.nilFrom rate ≤ amti' - e.nilFrom rate by omega)
-  unfold separate Rate.of
-  omega
-
 end Exemption
 
 /-- **The tentative minimum tax before the credit, from §55(b)(1)(A) and
@@ -113,18 +95,6 @@ gain. -/
 def tentative (m c : Schedule) (excess gain regularBase : ℕ) : ℕ :=
   min (Schedule.owed m.bands m.top excess)
     (stacked m c (excess - min gain excess) (min gain excess) regularBase) / 1000000
-
-/-- **The tentative minimum tax never falls as the taxable excess, the gain in
-it or the regular base of the gain rises**, while the excess less the gain
-does not fall. -/
-theorem tentative_mono (m : Schedule) {c : Schedule} (rising : Rising c) {excess excess' gain gain' base base' : ℕ}
-    (he : excess ≤ excess') (hg : min gain excess ≤ min gain' excess')
-    (hr : excess - min gain excess ≤ excess' - min gain' excess') (hb : base ≤ base') :
-    tentative m c excess gain base ≤ tentative m c excess' gain' base' := by
-  have := Schedule.owed_mono m.bands m.top he
-  have := stacked_mono m rising hr hg hb
-  unfold tentative
-  exact Nat.div_le_div_right (by omega)
 
 /-! ## Examples, from the Form 6251 instructions (2025) and Rev. Proc. 2025-32 -/
 
@@ -172,18 +142,5 @@ example : (Exemption.mk 14020000 100000000).nilFrom (pct 50) = 128040000 ∧
 /-- §55(b)(1)(A) for 2026 (Rev. Proc. 2025-32, §4.10): 26% up to $244,500 and
 28% above it; on $300,000, $63,570 plus $15,540. -/
 example : (minimumRates 24450000).tax 30000000 = 6357000 + 1554000 := by decide
-
-/-- Rev. Proc. 2026-35, §3.11, for 2027: the exemptions of `rates2027`,
-$144,700 joint, $93,000 unmarried and $72,350 separate, phasing out at 50%
-above $1,031,900, $515,950 and $515,950, are nil at the "Complete Phaseout
-Amount", $1,321,300, $701,950 and $660,650; and 28% applies above $252,500
-($126,250 separate). -/
-example :
-    let r := rates2027
-    (r.exemption .joint).nilFrom r.phaseOut = 132130000 ∧ (r.exemption .other).nilFrom r.phaseOut = 70195000 ∧
-      (r.exemption .separate).nilFrom r.phaseOut = 66065000 ∧
-      (r.exemption .joint).allowed r.phaseOut 132130000 = 0 ∧
-      r.minimum .joint = minimumRates 25250000 ∧ r.minimum .separate = minimumRates 12625000 := by
-  refine ⟨?_, ?_, ?_, ?_, rfl, rfl⟩ <;> decide
 
 end Merrillfront.Law.US

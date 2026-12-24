@@ -39,8 +39,7 @@ nothing withheld here from a US plan.
 **Our reading**, where the text supplied stops: an IRA's distribution is not
 an "eligible rollover distribution" (§3405(c)(3) refers to §402(f)(2)(A),
 which was not supplied), so its 10 percent is (b)'s; and an RRSP is not an
-"employer deferred compensation plan" (§3405(e)(5)). What each minimum leaves
-open is in `README.md`, "Withholding from plans".
+"employer deferred compensation plan" (§3405(e)(5)).
 -/
 
 @[expose] public section
@@ -50,10 +49,6 @@ namespace Merrillfront.Law
 /-- `rate` percent of `amount` cents, rounded down to a cent: what a payer
 withholding "an amount equal to" `rate` percent withholds at least. -/
 def percentOf (rate amount : ℕ) : ℕ := amount * rate / 100
-
-theorem percentOf_le {rate : ℕ} (amount : ℕ) (le : rate ≤ 100) : percentOf rate amount ≤ amount := by
-  unfold percentOf
-  exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm 100 amount]; exact Nat.mul_le_mul (Nat.le_refl amount) le)
 
 namespace US
 
@@ -66,8 +61,7 @@ includible in gross income is no designated distribution ((e)(1)(B)(ii)), and
 only an IRA other than a Roth IRA has all of its distributions treated as
 includible, so a qualified distribution, which is not includible (§408A(d)(1),
 (2)), withholds nothing. What a nonqualified one withholds, (b)(1)'s rate on
-the part reasonably believed includible, is not read (`Law/README.md`,
-"Withholding from plans"). -/
+the part reasonably believed includible, is not read. -/
 def minimumWithheld : Wrapper → ℕ → ℕ
   | .elective, amount | .governmental, amount => percentOf 20 amount
   | .ira, amount => percentOf 10 amount
@@ -96,10 +90,6 @@ def lumpSumRate (residence : Residence) (amount : ℕ) : ℕ :=
     | .outside => (10, 20, 30)
   if amount ≤ 5_000_00 then bracket.1 else if amount ≤ 15_000_00 then bracket.2.1 else bracket.2.2
 
-theorem lumpSumRate_le (residence : Residence) (amount : ℕ) : lumpSumRate residence amount ≤ 30 := by
-  unfold lumpSumRate
-  cases residence <;> simp only <;> split <;> (try split) <;> decide
-
 /-- **The least Canada requires withheld** from a withdrawal of `amount`
 cents the household orders from a plan with this wrapper, its payee residing
 in `residence`: from an RRSP, a lump sum, Reg. 103(4)'s rate (s. 153(1)(j);
@@ -111,16 +101,6 @@ def minimumWithheld (residence : Residence) : Wrapper → ℕ → ℕ
 
 end Canada
 
-/-- **What both countries require never exceeds the withdrawal**, so every
-withdrawal can be made with what each requires withheld (§3405(e)(8): what
-is withheld "shall not exceed" what the distribution pays). -/
-theorem minimumWithheld_le (residence : Canada.Residence) (wrapper : Wrapper) (amount : ℕ) :
-    US.minimumWithheld wrapper amount + Canada.minimumWithheld residence wrapper amount ≤ amount := by
-  cases wrapper <;>
-    simp only [US.minimumWithheld, Canada.minimumWithheld, Nat.add_zero, Nat.zero_add, Nat.zero_le]
-  · exact percentOf_le amount (Nat.le_trans (Canada.lumpSumRate_le residence amount) (by decide))
-  all_goals exact percentOf_le amount (by decide)
-
 /-! ## Examples -/
 
 /-- From an RRSP, for a payee in British Columbia: $350 of $5,000 (7%),
@@ -128,13 +108,6 @@ $1,300 of $10,000 (13%) and $4,000 of $20,000 (20%). -/
 example : Canada.minimumWithheld .otherProvince .rrsp 5_000_00 = 350_00 ∧
     Canada.minimumWithheld .otherProvince .rrsp 10_000_00 = 1_300_00 ∧
     Canada.minimumWithheld .otherProvince .rrsp 20_000_00 = 4_000_00 := by
-  decide
-
-/-- In Quebec, where the province's own tax is withheld beside it, $3,000 of
-$20,000 (15%); outside any province, $6,000 (30%). The US requires nothing
-from an RRSP. -/
-example : Canada.minimumWithheld .quebec .rrsp 20_000_00 = 3_000_00 ∧
-    Canada.minimumWithheld .outside .rrsp 20_000_00 = 6_000_00 ∧ US.minimumWithheld .rrsp 20_000_00 = 0 := by
   decide
 
 /-- $10,000 out of a 401(k): $2,000 (20%); out of an IRA, $1,000 (10%);

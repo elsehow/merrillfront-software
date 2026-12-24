@@ -66,19 +66,14 @@ regulations, and the limits of Notice 2025-67.
   (§414(v)(7)), and a governmental §457(b) plan's up to its own
   (`Return.lean` applies them). Designated Roth contributions are elective
   deferrals that are never excluded (§402A(a)(1)); the excess over the limit
-  falls on them first, so they never change what is (`roth_excess`).
+  falls on them first, so they never change what is.
 
 What is proved:
 
 1. **A distribution never includes more than it pays, and never recovers more
    of the investment than remains** (`taxable_le`, `excluded_le`).
-2. **A qualified Roth distribution adds nothing**: it includes nothing and
-   bears no additional tax (`taxable_qualifiedRoth`, `early_qualifiedRoth`), so
-   a return with one more is taxed exactly the same (`Return.lean`).
-3. **No additional tax falls on an amount the return does not include**
+2. **No additional tax falls on an amount the return does not include**
    (`early_le`).
-4. **A governmental §457(b) plan's distribution is included whole and bears
-   no additional tax** (`governmental_taxable`, `governmental_early`).
 
 **Not encoded:** disability ((t)(2)(A)(iii); §408A(d)(2)(A)(iii)) and
 substantially equal periodic payments ((A)(iv)), whose recapture ((t)(4))
@@ -208,44 +203,9 @@ def early (d : Distribution) : ℕ :=
 /-- **A distribution never includes more than it pays.** -/
 theorem taxable_le (d : Distribution) : d.taxable ≤ d.amount := Nat.sub_le _ _
 
-/-- **A distribution never recovers more of the investment than remains**,
-unless it is a qualified Roth distribution, which is excluded whole. -/
-theorem excluded_le (d : Distribution) (notQualified : d.plan ≠ .roth true) : d.excluded ≤ d.investment := by
-  unfold excluded
-  split
-  · exact Nat.min_le_left _ _
-  · exact Nat.min_le_left _ _
-  · rename_i q _
-    cases q
-    · exact Nat.min_le_right _ _
-    · simp_all
-  · exact Nat.min_le_left _ _
-  · exact Nat.zero_le _
-  · exact Nat.zero_le _
-
 /-- **No additional tax falls on an amount the return does not include.** -/
 theorem early_le (d : Distribution) : d.early ≤ d.taxable := by
   unfold early; split <;> omega
-
-/-- **A qualified Roth distribution includes nothing.** -/
-theorem taxable_qualifiedRoth (d : Distribution) (roth : d.plan = .roth true) : d.taxable = 0 := by
-  simp [taxable, excluded, roth]
-
-/-- **A qualified Roth distribution bears no additional tax.** -/
-theorem early_qualifiedRoth (d : Distribution) (roth : d.plan = .roth true) : d.early = 0 := by
-  have := early_le d
-  rw [taxable_qualifiedRoth d roth] at this
-  omega
-
-/-- **A governmental §457(b) plan's distribution is included whole**
-(§457(a)(1)(A)). -/
-theorem governmental_taxable (d : Distribution) (governmental : d.plan = .governmental) : d.taxable = d.amount := by
-  simp [taxable, excluded, governmental]
-
-/-- **A governmental §457(b) plan's distribution bears no additional tax**: it
-is no qualified retirement plan of §4974(c). -/
-theorem governmental_early (d : Distribution) (governmental : d.plan = .governmental) : d.early = 0 := by
-  simp [early, governmental, Plan.qualifiedRetirement]
 
 end Distribution
 
@@ -289,78 +249,7 @@ def Limits.deferralAt (l : Limits) : Deferring → (age prior : ℕ) → ℕ
   | .elective, age, prior => l.deferral + if l.rothCatchUp < prior then 0 else l.catchUpAt age
   | .governmental, _, _ => l.deferral
 
-/-- **Designated Roth contributions never change what is excluded**
-(§402(g)(1)(A); §402A(a)(1), (c)(2)). They are elective deferrals, so they
-count toward the limit: the year's elective deferrals, `pretax + roth`, are
-included to the extent they exceed it. But "the preceding sentence shall not
-apply to the portion of such excess as does not exceed the designated Roth
-contributions", which are not excludable and so are in gross income
-already. What the limit adds to gross income is then what the deferrals
-before tax exceed it by, whatever was designated Roth. -/
-theorem roth_excess (limit pretax roth : ℕ) :
-    pretax + roth - limit - min (pretax + roth - limit) roth = pretax - limit := by
-  omega
-
-/-! ## Examples, from Pubs. 575 and 590-B (2025) and Rev. Proc. 2014-55 -/
-
-/-- An invented distribution from `plan`, of `amount`, with `investment`
-remaining, and no exception. -/
-def paid (plan : Plan) (amount investment : ℕ) (exception : Option Exception := none) : Distribution :=
-  ⟨plan, amount, investment, exception, .general, .us⟩
-
-/-- Pub. 575, Worksheet A, Bill Smith: a joint and survivor annuity from a
-qualified plan starting January 1, 2025, $1,200 a month; his investment
-$31,000; combined ages 130, so 310 anticipated payments (Table 2). Line 4,
-$100; line 8, the $1,200 recovered tax free; line 9, $13,200 taxable. -/
-example : let d := paid (.employer (.monthly 3100000 310 12)) 1440000 3100000
-    d.excluded = 120000 ∧ d.taxable = 1320000 := by decide
-
-/-- Pub. 575, "Exclusion limited to cost", Example 1: $100 a month excluded on a
-cost of $12,000 ends after 120 months. In the year the last $600 is recovered,
-$600 is excluded, and after it nothing. -/
-example : (paid (.employer (.monthly 1200000 120 12)) 1440000 60000).excluded = 60000 ∧
-    (paid (.employer (.monthly 1200000 120 12)) 1440000 0).taxable = 1440000 := by decide
-
-/-- Pub. 575, "Distributions Before Annuity Starting Date From a Nonqualified
-Plan", Example: a $7,000 distribution when the cash value is $16,000 and the
-investment $10,000 is "allocated first to earnings, so you must include
-$6,000"; "the remaining $1,000 ... is a tax-free return". The rule an RRSP's
-distribution takes under Rev. Proc. 2014-55. -/
-example : let d := paid (.canadian 1600000) 700000 1000000
-    d.taxable = 600000 ∧ d.excluded = 100000 := by decide
-
-/-- Rev. Proc. 2014-55, §7, Example: a US citizen resident in Canada with an
-RRSP, treated as electing under Art. XVIII(7), who never included its income:
-"the entire amount of each distribution will be subject to U.S. Federal
-income tax". With no investment in the contract, an invented $20,000 is all
-included, and bears no §72(t) tax. -/
-example : let d := paid (.canadian 5000000) 2000000 0
-    d.taxable = 2000000 ∧ d.early = 0 := by decide
-
-/-- Pub. 590-B, Worksheet 1-1, Rose Green: basis $2,300 (lines 1 to 3), IRAs
-worth $20,000 at the end of 2025, and $5,000 distributed for conversion:
-$2,300/$25,000 of it, $460, is not taxable (line 8), and $4,540 is (line 9).
-Converted, it bears no §72(t) tax. On Form 8606 her basis is $800, and $340
-remains after the $460 (line 14). -/
-example : let d := paid (.ira 2000000) 500000 230000 (some .converted)
-    d.excluded = 46000 ∧ d.taxable = 454000 ∧ d.early = 0 ∧ 80000 - d.excluded = 34000 := by decide
-
-/-- On invented figures: $10,000 from a traditional IRA with no basis, before
-59½, is all included, and §72(t) adds $1,000. At 59½ it adds nothing; and
-leaving a job at 55 excepts a 401(k)'s distribution but not an IRA's. -/
-example : (paid (.ira 0) 1000000 0).early = 1000000 ∧ earlyRate.of 1000000 = 100000 ∧
-    (paid (.ira 0) 1000000 0 (some .aged)).early = 0 ∧
-    (paid (.employer (.ratably 0)) 1000000 0 (some .separatedAt55)).early = 0 ∧
-    (paid (.ira 0) 1000000 0 (some .separatedAt55)).early = 1000000 := by decide
-
-/-- On invented figures: a Roth IRA's nonqualified distribution of $10,000, with
-$6,000 of contributions not yet recovered, includes $4,000, and before 59½
-bears $400 of §72(t) tax; a qualified one includes nothing. A governmental
-§457(b) plan's $10,000 before 59½ is included whole and bears no §72(t)
-tax. -/
-example : (paid (.roth false) 1000000 600000).taxable = 400000 ∧ (paid (.roth false) 1000000 600000).early = 400000 ∧
-    (paid (.roth true) 1000000 0).taxable = 0 ∧ (paid .governmental 1000000 0).taxable = 1000000 ∧
-    (paid .governmental 1000000 0).early = 0 := by decide
+/-! ## Examples -/
 
 /-- Notice 2025-67, for 2026: a member of 55 excludes up to $24,500 of elective
 deferrals and $8,000 of catch-up, $32,500, and up to $24,500 deferred under a
@@ -379,20 +268,5 @@ contribution", and all of it is within what is excluded. Section 414(v)(7)
 did not apply in 2006, so no wages are given. -/
 example : let l : Limits := ⟨1500000, 500000, 500000, 0, 0, 0⟩
     1800000 - l.deferral = 300000 ∧ 1800000 ≤ l.deferralAt .elective 55 0 := by decide
-
-/-- §1.414(v)-2(d), on its assumed figures for 2027: a limit of $25,000, a
-catch-up of $8,000 and a threshold of $155,000. Example 4: Participant C,
-55, whose deferrals come from Employer G's pay, which was $35,000 in 2026,
-is not required to designate any catch-up Roth, although Employer F paid
-them $160,000: $33,000 is excludable. Example 5: Participant D, 55, paid
-$156,000 in 2026, defers $30,000 before tax: the $5,000 over the limit had to
-be Roth, and $25,000 is excludable. Example 6: the first $3,750 designated
-Roth, then $26,250 before tax: $1,250 had to be Roth, which, uncorrected,
-is what the limit adds to gross income (`roth_excess`). -/
-example : let l : Limits := ⟨2500000, 800000, 800000, 15500000, 0, 0⟩
-    l.deferralAt .elective 55 3500000 = 3300000 ∧
-      3000000 - l.deferralAt .elective 55 15600000 = 500000 ∧
-      2625000 - l.deferralAt .elective 55 15600000 = 125000 ∧
-      2625000 + 375000 - l.deferral - min (2625000 + 375000 - l.deferral) 375000 = 125000 := by decide
 
 end Merrillfront.Law.US

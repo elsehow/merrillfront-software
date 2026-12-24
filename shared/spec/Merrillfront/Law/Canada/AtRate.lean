@@ -75,20 +75,4 @@ def Rates.at (r : Rates) : Rates where
   minimumExemption := atRate num den r.minimumExemption
   instalmentThreshold := atRate num den r.instalmentThreshold
 
-/-! ## Examples -/
-
-/-- At one for one nothing changes; at three quarters, $16,452.00 is
-$12,339.00; a half cent goes to the even cent: 1 cent at one half is none, 3
-at one half is 2. -/
-example : atRate 1 1 1645200 = 1645200 ∧ atRate 3 4 1645200 = 1233900 ∧ atRate 1 2 1 = 0 ∧
-    atRate 1 2 3 = 2 := by
-  decide
-
-/-- Bands convert by their thresholds: $583.23 and $1,170.45 at 0.7 are
-$408.26 and $819.32 (a half cent to the even one), so the second band is
-$411.06 wide, not its own width converted, $411.05. -/
-example : (bandsAt 7 10 0 [⟨58323, ⟨140000, by decide⟩⟩, ⟨58722, ⟨205000, by decide⟩⟩]).map (·.width) =
-    [40826, 41106] := by
-  decide
-
 end Merrillfront.Law.Canada

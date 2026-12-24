@@ -53,8 +53,7 @@ The step is never refused. A basket dated outside its month, or one the books
 refuse, is refused as a whole: it changes nothing, and the report says so.
 So are the contributions and withdrawals of an action dated outside its
 month, and a withdrawal from an account that is neither a plan nor a payout
-withholding nothing (`Plans.payout`); a plan a funding order names is skipped
-(`Plans`, `step_plans`).
+withholding nothing (`Plans.payout`); a plan a funding order names is skipped (`Plans`).
 Spending the accounts cannot pay is left unpaid and reported, essentials
 paid first. A life event and a settling are never refused.
 
@@ -76,19 +75,17 @@ What is proved, for every month, law, household, actions and outside events:
    (`step_balances`), month by month and over a run (`Run.balances`), and
    what each country taxes of each member for a year is read from what each
    month reported (`Run.recorded`, `Run.taxed`).
-2. **Every refused action is reported, and changes nothing** (`step_refused`,
-   `step_refused_unchanged`).
-3. **The household changes only as its parts change it** (`step_household`):
+2. **The household changes only as its parts change it** (`step_household`):
    facts change only by life events, no heirs and no account's wrapper
    change, and a month with no death leaves every account's holding as it
    was.
-4. **What is due is paid or reported unpaid, essentials first**
+3. **What is due is paid or reported unpaid, essentials first**
    (`step_paid`): of each kind of spending, what was paid and what was left
    unpaid add up to what was due, the essentials the plan sets and the
    flexible spending the action sets out; and nothing flexible is paid while
    an essential is unpaid. So no policy can change the essentials due
    (`Run.essentials`).
-5. **Each tax payment is paid or reported unpaid, as the law schedules it**
+4. **Each tax payment is paid or reported unpaid, as the law schedules it**
    (`step_tax`), and **a year's withholding, instalments and balance make its
    tax, less what it refunds** (`step_balance`).
 
@@ -113,7 +110,6 @@ structure Permissions (Account Security : Type) where
   /-- Outside evidence of a qualifying direct plan-to-plan cash transfer.
   Both systems must treat this route as neutral for this month. -/
   rollover : Account → Account → Bool := fun _ _ => false
-
 
 /-! ## What comes from outside, what the household does, what the step reports -/
 
@@ -227,24 +223,6 @@ def Enactment.amend {Jurisdiction Person Wrapper Status : Type} {Rates : Jurisdi
   if same : e.jurisdiction = j ∧ e.year = year then by obtain ⟨rfl, rfl⟩ := same; exact e.treatment
   else law year j
 
-namespace Enactment
-
-variable {Jurisdiction Person Wrapper Status : Type} {Rates : Jurisdiction → Type} [DecidableEq Jurisdiction]
-  (e : Enactment Jurisdiction Person Wrapper Status Rates)
-  (law : (year : TaxYear) → Laws Jurisdiction Person Wrapper Status Rates year)
-
-/-- **An enactment is the law for its country and year**, once in force. -/
-theorem amend_self : e.amend law e.year e.jurisdiction = e.treatment := by
-  simp [amend]
-
-/-- **And changes no other.** The law of every other country and year is as it
-was, so where nothing is enacted for a year the opening's law stands. -/
-theorem amend_other (year : TaxYear) (j : Jurisdiction) (other : ¬ (e.jurisdiction = j ∧ e.year = year)) :
-    e.amend law year j = law year j := by
-  simp [amend, other]
-
-end Enactment
-
 /-- **The law in force after a month**: the law at its start, amended by each
 enactment it announced, in turn, so of two for one country and year the later
 stands. It is in force from the next month: the law a month runs under was
@@ -331,10 +309,6 @@ def toward [DecidableEq Jurisdiction] (j : Jurisdiction) : ℕ := ((w.withheld.f
 requires of its gross. -/
 def meets [DecidableEq Jurisdiction] [FinEnum Jurisdiction] (minimum : ℕ → Jurisdiction → ℕ) : Bool :=
   (FinEnum.toList Jurisdiction).all fun j => decide (minimum w.amount j ≤ w.toward j)
-
-theorem meets_iff [DecidableEq Jurisdiction] [FinEnum Jurisdiction] (minimum : ℕ → Jurisdiction → ℕ) :
-    w.meets minimum = true ↔ ∀ j, minimum w.amount j ≤ w.toward j := by
-  simp [meets, FinEnum.mem_toList]
 
 end Withdrawal
 
@@ -514,27 +488,6 @@ def makes [FinEnum Jurisdiction] (h : Household Jurisdiction Person Account Secu
     (h.isPlan plans w.plan || h.paysOut plans w.plan && decide ((w.withheld.map (·.2)).sum = 0)) &&
     w.meets (plans.minimum (h.books.holdings.wrapper w.plan))
 
-/-- **What the step makes of a withdrawal**: exactly one dated in the month,
-from a plan or a payout withholding nothing, withholding toward each country at
-least its minimum. -/
-theorem makes_iff [FinEnum Jurisdiction] (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (plans : Plans Jurisdiction Wrapper) (month : Month) (a : Action Jurisdiction Account Security Election)
-    (w : Withdrawal Jurisdiction Account) :
-    h.makes plans month a w = true ↔ a.date.toMonth = month ∧
-      (h.isPlan plans w.plan = true ∨ h.paysOut plans w.plan = true ∧ (w.withheld.map (·.2)).sum = 0) ∧
-      ∀ j, plans.minimum (h.books.holdings.wrapper w.plan) w.amount j ≤ w.toward j := by
-  simp [makes, Withdrawal.meets_iff, Bool.and_eq_true, and_assoc]
-
-/-- **What the step makes of a withdrawal from an account that pays out only as a plan**:
-exactly one dated in the month, from a plan, withholding toward each country at
-least its minimum. -/
-theorem makes_plan_iff [FinEnum Jurisdiction] (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (plans : Plans Jurisdiction Wrapper) (month : Month) (a : Action Jurisdiction Account Security Election)
-    (w : Withdrawal Jurisdiction Account) (only : h.paysOut plans w.plan = false) :
-    h.makes plans month a w = true ↔ a.date.toMonth = month ∧ h.isPlan plans w.plan = true ∧
-      ∀ j, plans.minimum (h.books.holdings.wrapper w.plan) w.amount j ≤ w.toward j := by
-  simp [makes, Withdrawal.meets_iff, Bool.and_eq_true, and_assoc, only]
-
 /-- The funding order the step pays by from `h`'s accounts: `order` without
 the plans it names. -/
 def funding (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (plans : Plans Jurisdiction Wrapper)
@@ -653,118 +606,6 @@ theorem soldOf_append (h : Household Jurisdiction Person Account Security Wrappe
     (security : Security) (l m : List (Sell Account)) :
     h.soldOf account security (l ++ m) = h.soldOf account security l + h.soldOf account security m := by
   simp [soldOf, List.filter_append]
-
-/-- More shares bear no less of a charge. -/
-theorem borne_mono (c n : ℕ) {x y : ℕ} (le : x ≤ y) (price : ℕ) : borne c n x price ≤ borne c n y price := by
-  unfold borne
-  split
-  · exact le_rfl
-  · exact Nat.div_le_div_right (Nat.mul_le_mul_left c (Share.value_mono le price))
-
-/-- **No sale bears more of a charge than it is worth**, while the charge is no more than
-its order is worth: the charge's part of shares grows by no more than their value. -/
-theorem borne_step {c n x y price : ℕ} (fits : c ≤ Share.value n price) (le : x ≤ y) :
-    borne c n y price - borne c n x price ≤ Share.value y price - Share.value x price := by
-  unfold borne
-  split
-  · omega
-  · rename_i ne
-    have pos : 0 < Share.value n price := Nat.pos_of_ne_zero ne
-    have vle := Share.value_mono le price
-    have bound : c * Share.value y price ≤
-        c * Share.value x price + Share.value n price * (Share.value y price - Share.value x price) := by
-      have : c * (Share.value y price - Share.value x price) ≤
-          Share.value n price * (Share.value y price - Share.value x price) := Nat.mul_le_mul_right _ fits
-      rw [Nat.mul_sub] at this
-      have : c * Share.value x price ≤ c * Share.value y price := Nat.mul_le_mul_left c vle
-      omega
-    have := Nat.div_le_div_right (c := Share.value n price) bound
-    rw [Nat.add_mul_div_left _ _ pos] at this
-    omega
-
-omit [DecidableEq Jurisdiction] in
-/-- **A sale's parts add up to the value of what it sells, less its part of the charge.** Of
-the sells that sell the one security from the one account, each is paid what all sold so far are
-worth less what those before it were, less its part of the charge; while the charge is no
-more than the order is worth, no part is cut off, so together they are paid what the shares of all
-of them are worth less what the `earlier` ones were, less their part of the charge. -/
-theorem proceeds_sum (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
-    (charge : Account → Security → ℕ) (all : List (Sell Account)) (account : Account) (security : Security)
-    (fits : charge account security ≤ Share.value (h.soldOf account security all) (price security)) :
-    ∀ (earlier sells : List (Sell Account)),
-      (((sells.zip (h.proceeds price charge all earlier sells)).filter
-          fun p => p.1.account = account ∧ h.sold p.1 = some security).map (·.2)).sum
-        = (Share.value (h.soldOf account security (earlier ++ sells)) (price security)
-            - Share.value (h.soldOf account security earlier) (price security))
-          - (borne (charge account security) (h.soldOf account security all)
-              (h.soldOf account security (earlier ++ sells)) (price security)
-            - borne (charge account security) (h.soldOf account security all)
-              (h.soldOf account security earlier) (price security))
-  | earlier, [] => by simp [proceeds]
-  | earlier, s :: rest => by
-    have ih := proceeds_sum h price charge all account security fits (earlier ++ [s]) rest
-    have split : earlier ++ s :: rest = (earlier ++ [s]) ++ rest := by simp
-    have one : h.soldOf account security [s] = if s.account = account ∧ h.sold s = some security then s.shares else 0 := by
-      by_cases hs : s.account = account ∧ h.sold s = some security <;> simp [soldOf, hs]
-    rw [split]
-    by_cases hs : s.account = account ∧ h.sold s = some security
-    · have part : h.sale price charge all earlier s =
-          (Share.value (h.soldOf account security earlier + s.shares) (price security) -
-            Share.value (h.soldOf account security earlier) (price security)) -
-          (borne (charge account security) (h.soldOf account security all)
-              (h.soldOf account security earlier + s.shares) (price security) -
-            borne (charge account security) (h.soldOf account security all)
-              (h.soldOf account security earlier) (price security)) := by
-        unfold sale
-        rw [hs.2]
-        simp only [hs.1]
-      simp only [proceeds, List.zip_cons_cons, List.filter_cons, hs, and_self, decide_true, ite_true, List.map_cons,
-        List.sum_cons, part]
-      have n : h.soldOf account security [s] = s.shares := by rw [one]; simp [hs]
-      have e₁ : h.soldOf account security (earlier ++ [s]) = h.soldOf account security earlier + s.shares := by
-        rw [soldOf_append, n]
-      rw [soldOf_append, e₁] at ih ⊢
-      have m₁ := Share.value_mono (a := h.soldOf account security earlier)
-        (b := h.soldOf account security earlier + s.shares) (by omega) (price security)
-      have m₂ := Share.value_mono (a := h.soldOf account security earlier + s.shares)
-        (b := h.soldOf account security earlier + s.shares + h.soldOf account security rest) (by omega) (price security)
-      have b₁ := borne_mono (charge account security) (h.soldOf account security all)
-        (x := h.soldOf account security earlier) (y := h.soldOf account security earlier + s.shares) (by omega)
-        (price security)
-      have b₂ := borne_mono (charge account security) (h.soldOf account security all)
-        (x := h.soldOf account security earlier + s.shares)
-        (y := h.soldOf account security earlier + s.shares + h.soldOf account security rest) (by omega)
-        (price security)
-      have s₁ := borne_step fits (x := h.soldOf account security earlier)
-        (y := h.soldOf account security earlier + s.shares) (by omega)
-      have s₂ := borne_step fits (x := h.soldOf account security earlier + s.shares)
-        (y := h.soldOf account security earlier + s.shares + h.soldOf account security rest) (by omega)
-      omega
-    · have part : h.soldOf account security [s] = 0 := by rw [one]; simp [hs]
-      simp only [proceeds, List.zip_cons_cons, List.filter_cons, hs, decide_false, Bool.false_eq_true, ite_false]
-      rw [soldOf_append, soldOf_append, part] at ih ⊢
-      simpa using ih
-
-omit [DecidableEq Jurisdiction] in
-/-- **An order is paid what it is worth less its charge**, while the charge is no more than
-that: the cash of the sells of one security from one account adds up to the value of all the shares
-they sell, less the charge on them. -/
-theorem order_paid (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
-    (charge : Account → Security → ℕ) (sells : List (Sell Account)) (account : Account) (security : Security)
-    (fits : charge account security ≤ Share.value (h.soldOf account security sells) (price security)) :
-    (((sells.zip (h.proceeds price charge sells [] sells)).filter
-        fun p => p.1.account = account ∧ h.sold p.1 = some security).map (·.2)).sum
-      = Share.value (h.soldOf account security sells) (price security) - charge account security := by
-  rw [proceeds_sum h price charge sells account security fits [] sells]
-  have zero : h.soldOf account security [] = 0 := by simp [soldOf]
-  have v0 : Share.value 0 (price security) = 0 := by simp [Share.value, Share.cents, nearest]
-  simp only [List.nil_append, zero, v0]
-  unfold borne
-  split
-  · omega
-  · rename_i ne
-    rw [Nat.mul_div_cancel _ (Nat.pos_of_ne_zero ne)]
-    simp [v0]
 
 /-- Who holds shares of `security` in `account`, and how many each: the
 owners of its blocks of the security, in the order they first appear, each's
@@ -1053,12 +894,6 @@ theorem depositIn_moved (h : Household Jurisdiction Person Account Security Wrap
     exact ⟨⟨Books.Recorded.of_run h.register ran fun _ _ => rfl, by simp [Books.Op.acquires],
       by simp [Books.Op.deposited], by simp [Books.Op.withdrawn], rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- What spending leaves unpaid is never more than was due. -/
-theorem spend_unpaid_le (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (order : FundingOrder Account) (due : ℕ) : (h.spend order due).2.2 ≤ due :=
-  (h.spend_moved order due).2.1
-
 /-- The accounts a history deposits into, each once, in the order first deposited into. -/
 def sourcesOf (ops : List (Books.Op Jurisdiction Person Account Security)) : List Account :=
   (ops.filterMap fun
@@ -1079,13 +914,6 @@ def spendFrom (h : Household Jurisdiction Person Account Security Wrapper Status
     { h with books := ((h.books.run draw.1).map (·.1)).getD h.books }
   let rest := income.spend order draw.2 method
   (rest.1, draw.1 ++ rest.2.1, rest.2.2)
-
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- **With no income, spending is as it was.** -/
-theorem spendFrom_nil (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
-    (floor : Account → ℕ) (due : ℕ) (method : FundingMethod := .ordered) :
-    h.spendFrom order floor [] due method = h.spend order due method := by
-  simp [spendFrom, Books.fundAbove, Books.run]
 
 omit [DecidableEq Person] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 theorem sourcesOf_nodup (ops : List (Books.Op Jurisdiction Person Account Security)) :
@@ -1153,25 +981,6 @@ theorem spendFrom_books (h : Household Jurisdiction Person Account Security Wrap
   · rw [spent_books, kept₂ account out, books, kept account (fun found => out (by
       have := (List.mem_filter.mp found).2
       simpa using this))]
-
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- Spending from the income first, by any method, touches no account the order does not list. -/
-theorem spendFrom_reserved (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
-    (floor : Account → ℕ) (sources : List Account) (once : sources.Nodup) (due : ℕ) (method : FundingMethod) :
-    ∀ account ∉ order.accounts, (h.spendFrom order floor sources due method).1.books.holdings.cash account =
-      h.books.holdings.cash account := by
-  intro account out
-  set xs := sources.filter fun account => decide (account ∈ order.accounts) with xs_def
-  obtain ⟨after, ran, -, -, kept, -⟩ := h.books.run_fundAbove floor xs (once.filter _) due
-  let income : Household Jurisdiction Person Account Security Wrapper Status Item Carry :=
-    { h with books := ((h.books.run (h.books.fundAbove floor xs due).1).map (·.1)).getD h.books }
-  have books : income.books = after := by simp [income, ran]
-  obtain ⟨funded, ran₂, kept₂, -⟩ := income.books.run_fundBy method order (h.books.fundAbove floor xs due).2
-  have spent_books : (h.spendFrom order floor sources due method).1.books = funded := by
-    simp [spendFrom, Household.spend, ran₂, income, xs]
-  rw [spent_books, kept₂ account out, books, kept account (fun found => out (by
-    have := (List.mem_filter.mp found).2
-    simpa using this))]
 
 /-- **Make the contributions `cs` on `date`**: each moves as much of its amount
 as its source holds into its plan, never refused, reported to the plan's

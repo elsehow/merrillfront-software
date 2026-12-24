@@ -332,18 +332,4 @@ theorem copy_carried_spec (c : taxes.us.Carried) :
   step as ⟨v, v_eq⟩
   simp [carried, nums, v_eq]
 
-/-- **The year before's part of the required annual payment is the
-specification's**, for a tax at most `big`. -/
-@[step]
-theorem prior_year_spec (tax agi : U128) (separate : Bool) (fits : tax.val ≤ big) :
-    taxes.us.prior_year tax agi separate ⦃ r => r.val = US.priorYear tax.val agi.val separate ⦄ := by
-  unfold taxes.us.prior_year
-  have : tax.val * 110 ≤ U128.max := by simp only [big] at fits; scalar_tac
-  cases separate <;> simp only [bind_ok, Bool.false_eq_true, ↓reduceIte] <;> split
-  all_goals first
-    | (step as ⟨m, m_eq⟩
-       step as ⟨r, r_eq⟩
-       simp_all [US.priorYear, US.priorThreshold])
-    | (simp only [WP.spec_ok]; simp_all [US.priorYear, US.priorThreshold])
-
 end Merrillfront.Law.RustTaxes

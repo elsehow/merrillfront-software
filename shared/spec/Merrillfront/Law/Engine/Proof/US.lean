@@ -17,22 +17,18 @@ Covered: what a member defers and may deduct (`catch_up_at`, `ira_at`,
 parts (`us_excluded_spec`, `us_taxable_spec`, `us_early_spec`) and their sums
 over a member's distributions from the `i`th on (`taxable_from`,
 `canadian_from`, `early_from`, `taxable_in_from`, `taxable_us_from`, each over
-`List.drop i` of the read list, with `us_sumOf_drop_succ` to step it); what a
+`List.drop i` of the read list); what a
 member's year adds to a return (`member_totals_spec`, for a member whose
 qualified dividends are among the dividends and whose deferrals are among the
 wages, `receivedValid`), and totals added (`us_add_spec`, `us_zero_spec`);
 adjusted gross income, the standard and senior deductions, taxable income,
 the regular tax, the minimum tax's base and tentative tax, the NIIT and the
 additional tax; gross income by category and source, the part of a whole
-each bears, the credit on the four baskets, a foreign tax's part on a basket
-(`tax_on_spec`); and a return's tax in its parts (`us_owed_spec`) and its total.
+each bears, the credit on the four baskets, a foreign tax's part on a basket; and a return's tax in its parts and its total.
 
 The specification's functions take the year's `US.Rates`, which add to the
 figures only that §1(h)'s rates rise; the lemmas hold for any rates whose
 figures are the Rust figures' reading (`y'.toFigures = figures y`).
-`us_owed_spec` holds for any members whose years add up to the totals the
-Rust is given.
-
 **Overflow.** Each lemma assumes bounds on what it is given, in the reading's
 terms: every amount at most `big` (2⁵⁶ cents), every rate at most 100%
 (`figuresOk`); a member's distributions each at most `big` and their amounts
@@ -43,7 +39,7 @@ that chain, the bounds on the specification's results are exposed:
 `us_agi_le` (four times the totals' bound), `us_taxableIncome_le`,
 `us_regularTax_le`, `us_amti_le`, `us_amti_le_big` (five times `big`),
 `us_taxableExcess_le`, `us_tentativeTax_le`, `us_benefitsIncluded_le`,
-`us_grossIn_le`, `us_bears_le`, `us_owed_within` (each part of the tax), and
+`us_grossIn_le` and
 `us_received_totals_within`: a member's year whose amounts are at most `n`
 adds at most `16 * n + 1` to each total, so two members with inputs under
 2⁵⁰ stay within `big` (`usTotalsWithin.add`).
@@ -180,18 +176,6 @@ theorem deferral_at_spec (l : taxes.us.Limits) (k : taxes.us.Deferring) (age pri
       rw [r_eq, c_eq]; simp [limits]
   · simp [deferring, US.Limits.deferralAt, limits]
 
-@[step]
-theorem sale_at_home_spec (usPerson homeAbroad : Bool) (gain paid : U128) (small : paid.val ≤ big) :
-    taxes.us.sale_at_home usPerson homeAbroad gain paid ⦃ r => r = US.saleAtHome usPerson homeAbroad gain.val paid.val ⦄ := by
-  have := us_big_eq
-  unfold taxes.us.sale_at_home
-  cases homeAbroad <;> cases usPerson <;> simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
-  · simp [US.saleAtHome]
-  · simp [US.saleAtHome]
-  · simp [US.saleAtHome]
-  · step as ⟨p, p_eq⟩
-    simp [US.saleAtHome, p_eq]
-
 /-! ## Distributions -/
 
 @[step]
@@ -280,9 +264,6 @@ theorem us_taxable_spec (d : taxes.us.Distribution) (small : usDistributionSmall
   step as ⟨x, x_eq⟩
   step as ⟨r, r_eq⟩
   rw [r_eq, x_eq]; rfl
-
-theorem us_taxable_le (d : taxes.us.Distribution) : (distribution d).taxable ≤ d.amount.val :=
-  US.Distribution.taxable_le _
 
 @[step]
 theorem us_early_spec (d : taxes.us.Distribution) (small : usDistributionSmall d) :
@@ -405,19 +386,6 @@ theorem us_income_total_spec (i : taxes.Income) (small : usIncomeWithin big i) :
   simp only [us_sumOf_sources, us_amounts_us, us_amounts_canada, us_amounts_resourced]
   omega
 
-@[step]
-theorem tax_on_spec (tax : U128) (base : taxes.Income) (c : taxes.us.Category) (s : taxes.Source)
-    (small : usIncomeWithin big base) (taxSmall : tax.val ≤ 16 * big) :
-    taxes.us.tax_on tax base c s ⦃ r => r.val = US.taxOn tax.val (income base) (category c) (source s) ⦄ := by
-  unfold taxes.us.tax_on
-  step as ⟨x, x_eq⟩
-  step as ⟨w, w_eq⟩
-  have := us_foreignIn_le base small (category c) (source s)
-  have : tax.val * min x.val w.val ≤ U128.max :=
-    us_fits (m := 16) (n := 5) taxSmall (le_trans (Nat.min_le_left _ _) (by omega)) (by decide)
-  step as ⟨r, r_eq⟩
-  rw [r_eq, x_eq, w_eq]; rfl
-
 /-! ## The credit -/
 
 /-- Each amount per category and source at most `n`. -/
@@ -430,8 +398,6 @@ theorem us_baskets_le {n : ℕ} {x : taxes.us.PerCategory (taxes.PerSource U128)
   · exact us_amounts_le h.1 s
   · exact us_amounts_le h.2 s
 
-theorem us_credit_le (tax whole part paid : ℕ) : credit tax whole part paid ≤ paid := Nat.min_le_left _ _
-
 theorem us_creditOn_eq (tax whole : ℕ) (foreign paid : taxes.us.PerCategory (taxes.PerSource U128)) :
     US.creditOn tax whole (baskets foreign) (baskets paid) =
       credit tax whole foreign.passive.canada.val (paid.passive.canada.val + paid.passive.us.val) +
@@ -439,50 +405,6 @@ theorem us_creditOn_eq (tax whole : ℕ) (foreign paid : taxes.us.PerCategory (t
         credit tax whole foreign.general.canada.val (paid.general.canada.val + paid.general.us.val) +
         credit tax whole foreign.general.resourced.val paid.general.resourced.val := by
   simp [US.creditOn, US.baskets, baskets, perCategory, Nat.add_assoc]
-
-/-- The Rust credit on the baskets is the specification's, for products of the tax and each basket's part
-that fit. -/
-theorem credit_on_fits_spec (tax whole : U128) (foreign paid : taxes.us.PerCategory (taxes.PerSource U128))
-    (fitsIn : ∀ c s, tax.val * min (baskets foreign c s) whole.val ≤ U128.max) (paidSmall : usBasketsWithin big paid) :
-    taxes.us.credit_on tax whole foreign paid ⦃ r => r.val = US.creditOn tax.val whole.val (baskets foreign) (baskets paid) ⦄ := by
-  have := us_big_eq
-  obtain ⟨⟨p1, p2, p3⟩, ⟨g1, g2, g3⟩⟩ := paidSmall
-  have fits : ∀ x ∈ [foreign.passive.canada, foreign.passive.resourced, foreign.general.canada,
-      foreign.general.resourced], tax.val * min x.val whole.val ≤ U128.max := by
-    intro x hx
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl | rfl
-    · exact fitsIn .passive .canada
-    · exact fitsIn .passive .resourced
-    · exact fitsIn .general .canada
-    · exact fitsIn .general .resourced
-  unfold taxes.us.credit_on
-  step as ⟨a, a_eq⟩
-  have := fits foreign.passive.canada (by simp)
-  step as ⟨c1, c1_eq⟩
-  have := us_credit_le tax.val whole.val foreign.passive.canada.val a.val
-  have := fits foreign.passive.resourced (by simp)
-  step as ⟨c2, c2_eq⟩
-  have := us_credit_le tax.val whole.val foreign.passive.resourced.val paid.passive.resourced.val
-  step as ⟨s1, s1_eq⟩
-  step as ⟨b, b_eq⟩
-  have := fits foreign.general.canada (by simp)
-  step as ⟨c3, c3_eq⟩
-  have := us_credit_le tax.val whole.val foreign.general.canada.val b.val
-  step as ⟨s2, s2_eq⟩
-  have := fits foreign.general.resourced (by simp)
-  step as ⟨c4, c4_eq⟩
-  have := us_credit_le tax.val whole.val foreign.general.resourced.val paid.general.resourced.val
-  step as ⟨r, r_eq⟩
-  rw [us_creditOn_eq, ← a_eq, ← b_eq]
-  omega
-
-@[step]
-theorem credit_on_spec (tax whole : U128) (foreign paid : taxes.us.PerCategory (taxes.PerSource U128))
-    (taxSmall : tax.val ≤ 16 * big) (wholeSmall : whole.val ≤ 16 * big) (paidSmall : usBasketsWithin big paid) :
-    taxes.us.credit_on tax whole foreign paid ⦃ r => r.val = US.creditOn tax.val whole.val (baskets foreign) (baskets paid) ⦄ :=
-  credit_on_fits_spec tax whole foreign paid
-    (fun _ _ => us_fits (m := 16) (n := 16) taxSmall (le_trans (Nat.min_le_right _ _) wholeSmall) (by decide)) paidSmall
 
 /-! ## Totals -/
 
@@ -874,12 +796,6 @@ theorem us_agi_spec (f : taxes.us.Filing) (t : taxes.us.Totals) (small : usTotal
 theorem gift_cap_spec (f : taxes.us.Filing) : taxes.us.gift_cap f ⦃ r => r.val = US.giftCap (filing f) ⦄ := by
   cases f <;> simp [taxes.us.gift_cap, filing, US.giftCap]
 
-theorem us_charitable_le_agi (f : US.Filing) (t : US.Totals) : US.charitable f t ≤ US.agi f t := by
-  have := (US.charitable_le f t).2.2
-  rw [Rate.of_eq] at this
-  simp only [US.pct] at this
-  omega
-
 @[step]
 theorem charitable_spec (f : taxes.us.Filing) (t : taxes.us.Totals) (small : usTotalsWithin big (totals t)) :
     taxes.us.charitable f t ⦃ r => r.val = US.charitable (filing f) (totals t) ⦄ := by
@@ -1118,12 +1034,6 @@ theorem stacked_spec (s c : taxes.schedule.Schedule) (base gain gainBase : U128)
   have : o1.val + d.val ≤ U128.max := by rw [o1_eq, d_eq, o2_eq, x_eq]; omega
   step as ⟨r, r_eq⟩
   rw [r_eq, d_eq, o1_eq, o2_eq, o3_eq, x_eq]; rfl
-
-theorem us_stacked_le (s c : Schedule) (base gain gainBase : ℕ) :
-    US.stacked s c base gain gainBase ≤ 1000000 * base + 1000000 * (gainBase + gain) := by
-  have := owed_le s.bands s.top base
-  have := owed_le c.bands c.top (gainBase + gain)
-  unfold US.stacked; omega
 
 @[step]
 theorem gains_tax_spec (s c : taxes.schedule.Schedule) (taxable gain : U128) (sok : scheduleOk s) (cok : scheduleOk c)
@@ -1423,9 +1333,6 @@ theorem bears_spec (f : taxes.us.Filing) (t : taxes.us.Totals) (whole : U128) (c
     us_fits (m := 16) (n := 2) wholeSmall (le_trans (Nat.min_le_left _ _) (by rw [g_eq]; omega)) (by decide)
   step as ⟨r, r_eq⟩
   rw [r_eq, g_eq, w_eq]; rfl
-
-theorem us_bears_le (f : US.Filing) (t : US.Totals) (whole : ℕ) (c : US.Category) (s : Source) :
-    US.bears f t whole c s ≤ whole := share_le _ _ _
 
 @[step]
 theorem bears_sources_spec (f : taxes.us.Filing) (t : taxes.us.Totals) (whole : U128) (c : taxes.us.Category)
@@ -1729,28 +1636,6 @@ theorem taxable_us_from_spec (ds : alloc.vec.Vec taxes.us.Distribution) (small :
     step as ⟨r, r_eq⟩
     rw [r_eq, this.2]
 
-/-- The parts included of the distributions arising in the US: those
-distributions' taxable parts, added up. -/
-theorem us_sumOf_partUS (l : List US.Distribution) :
-    US.sumOf l usPartUS = US.sumOf (l.filter fun d => d.source = .us) US.Distribution.taxable := by
-  induction l with
-  | nil => rfl
-  | cons d rest ih =>
-    by_cases h : d.source = .us
-    · simp [us_sumOf_cons, usPartUS, h, ih]
-    · simp [us_sumOf_cons, usPartUS, h, ih]
-
-/-- The sum over the distributions from the `i`th on, one at a time. -/
-theorem us_sumOf_drop_succ (ds : alloc.vec.Vec taxes.us.Distribution) (f : US.Distribution → ℕ) (i : ℕ)
-    (lt : i < ds.length) :
-    US.sumOf ((ds.val.map distribution).drop i) f =
-      f (distribution ds.val[i]) + US.sumOf ((ds.val.map distribution).drop (i + 1)) f := by
-  rw [us_drop_cons ds i lt, us_sumOf_cons]
-
-theorem us_sumOf_drop_length (ds : alloc.vec.Vec taxes.us.Distribution) (f : US.Distribution → ℕ) :
-    US.sumOf ((ds.val.map distribution).drop ds.length) f = 0 := by
-  simp [US.sumOf]
-
 /-! ## A member's year -/
 
 /-- What a member deferred into a kind of plan, by source. -/
@@ -1986,10 +1871,6 @@ theorem us_income_gains_at (i : taxes.Income) (s : Source) :
 theorem us_qualifiedTotal (m : taxes.us.Received) (valid : receivedValid m) :
     (received m).qualifiedTotal = m.qualified.us.val + m.qualified.canada.val + m.qualified.resourced.val := by
   rw [US.Received.qualifiedTotal, us_qualified_fun m valid, us_sumOf_sources]; rfl
-
-theorem us_canadianPart_eq :
-    (fun d : US.Distribution => match d.plan with | .canadian _ => d.taxable | _ => 0) = usCanadianPart := by
-  funext d; rfl
 
 set_option maxHeartbeats 450000 in
 /-- **One member's year, added up as a return reads it.** -/
@@ -2849,35 +2730,6 @@ theorem limit_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.To
       simp only [US.limitIncome, hadj, false_and, ↓reduceIte]
       rw [sh_eq, i_eq]
 
-@[step]
-theorem regular_credit_spec (regular : U128) (l : taxes.us.Limit) (paid : taxes.us.PerCategory (taxes.PerSource U128))
-    (fits : ∀ c s, regular.val * min (baskets l.income c s) l.whole.val ≤ U128.max) (paidSmall : usBasketsWithin big paid) :
-    taxes.us.regular_credit regular l paid ⦃ r =>
-      r.val = min regular.val (US.creditOn regular.val l.whole.val (baskets l.income) (baskets paid)) ⦄ := by
-  unfold taxes.us.regular_credit
-  step with credit_on_fits_spec regular l.whole l.income paid fits paidSmall as ⟨c, c_eq⟩
-  step as ⟨r, r_eq⟩
-  rw [r_eq, c_eq]
-
-/-- **The Rust regular credit is the specification's**, on the Rust limit. -/
-theorem us_regular_credit_of (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : US.Rates)
-    (regular : U128) (l : taxes.us.Limit) (paid : taxes.us.PerCategory (taxes.PerSource U128))
-    (regular_eq : regular.val = US.regularTax y' (filing f) (totals t))
-    (lw : l.whole.val = US.limitWhole y' (filing f) (totals t) (totals t).preferredIn)
-    (li : baskets l.income = US.limitIncome y' (filing f) (totals t) (totals t).preferredIn)
-    (small : usTotalsWithin big (totals t)) (paidSmall : usBasketsWithin big paid) :
-    taxes.us.regular_credit regular l paid ⦃ r =>
-      r.val = US.regularCredit y' (filing f) (totals t) (totals t).preferredIn (baskets paid) ⦄ := by
-  have := us_taxableIncome_le y' (filing f) (totals t)
-  have := us_agi_le (filing f) small
-  have := us_regularTax_le y' (filing f) (totals t)
-  have fits : ∀ c s, regular.val * min (baskets l.income c s) l.whole.val ≤ U128.max := fun c s => by
-    have := us_limitIncome_le y' (filing f) (totals t) (totals t).preferredIn c s
-    have := small.foreignLoss
-    exact us_fits (m := 4) (n := 5) (by omega) (le_trans (Nat.min_le_left _ _) (by rw [li]; omega)) (by decide)
-  step with regular_credit_spec regular l paid fits paidSmall as ⟨r, r_eq⟩
-  rw [r_eq, US.regularCredit, regular_eq, lw, li]
-
 /-! ## The minimum tax's credit's limit -/
 
 theorem us_amtGain_le (y : US.Rates) (f : US.Filing) (t : US.Totals) :
@@ -3166,77 +3018,7 @@ theorem amt_limit_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.u
       simp only [US.amtLimitIncome, hadj, false_and, ↓reduceIte]
       rw [sh_eq, a_eq]
 
-/-- **The Rust minimum tax's credit is the specification's**, on the Rust limit. -/
-theorem us_amt_credit_of (f : taxes.us.Filing) (t : taxes.us.Totals) (y' : US.Rates)
-    (tentative : U128) (l : taxes.us.Limit) (paid : taxes.us.PerCategory (taxes.PerSource U128))
-    (tentative_eq : tentative.val = US.tentativeTax y' (filing f) (totals t))
-    (lw : l.whole.val = US.amtLimitWhole y' (filing f) (totals t) (totals t).preferredIn)
-    (li : baskets l.income = US.amtLimitIncome y' (filing f) (totals t) (totals t).preferredIn)
-    (amount : (y'.exemption (filing f)).amount ≤ big)
-    (small : usTotalsWithin big (totals t)) (paidSmall : usBasketsWithin big paid) :
-    taxes.us.amt_credit tentative l paid ⦃ r =>
-      r.val = US.amtCredit y' (filing f) (totals t) (totals t).preferredIn (baskets paid) ⦄ := by
-  have := us_amti_le_big y' (filing f) (totals t) small amount
-  have := us_tentativeTax_le y' (filing f) (totals t)
-  have := us_taxableExcess_le y' (filing f) (totals t)
-  have fits : ∀ c s, tentative.val * min (baskets l.income c s) l.whole.val ≤ U128.max := fun c s => by
-    have := us_amtLimitIncome_le y' (filing f) (totals t) (totals t).preferredIn c s
-    have := small.foreignLoss
-    exact us_fits (m := 8) (n := 9) (by omega) (le_trans (Nat.min_le_left _ _) (by rw [li]; omega)) (by decide)
-  unfold taxes.us.amt_credit
-  step with regular_credit_spec tentative l paid fits paidSmall as ⟨r, r_eq⟩
-  rw [r_eq, US.amtCredit, tentative_eq, lw, li]
-
 /-! ## The tax -/
-
-theorem us_creditOn_le_paid (tax whole : ℕ) (foreign paid : taxes.us.PerCategory (taxes.PerSource U128))
-    (paidSmall : usBasketsWithin big paid) : US.creditOn tax whole (baskets foreign) (baskets paid) ≤ 6 * big := by
-  obtain ⟨⟨p1, p2, p3⟩, ⟨g1, g2, g3⟩⟩ := paidSmall
-  rw [us_creditOn_eq]
-  have := us_credit_le tax whole foreign.passive.canada.val (paid.passive.canada.val + paid.passive.us.val)
-  have := us_credit_le tax whole foreign.passive.resourced.val paid.passive.resourced.val
-  have := us_credit_le tax whole foreign.general.canada.val (paid.general.canada.val + paid.general.us.val)
-  have := us_credit_le tax whole foreign.general.resourced.val paid.general.resourced.val
-  omega
-
-/-- **The Rust return's tax is the specification's**, for any members whose
-years add up to the totals it is given. -/
-@[step]
-theorem us_owed_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals)
-    (paid : taxes.us.PerCategory (taxes.PerSource U128)) (treaty : U128) (y' : US.Rates)
-    (hy : y'.toFigures = figures y) (members : List US.Received) (hm : US.totals (figures y).limits members = totals t)
-    (ok : figuresOk y) (fs : usFiguresSmall y) (small : usTotalsWithin big (totals t))
-    (paidSmall : usBasketsWithin big paid) :
-    taxes.us.owed y f t paid treaty ⦃ r => owed r = US.owed y' (filing f) members (baskets paid) treaty.val ⦄ := by
-  have hbig := us_big_eq
-  have hm' : US.totals y'.limits members = totals t := by rw [hy]; exact hm
-  have hamount : (y'.exemption (filing f)).amount ≤ big := by rw [hy, us_figures_exemption]; exact fs.amount _
-  have ha := us_amti_le_big y' (filing f) (totals t) small hamount
-  have hti := us_taxableIncome_le y' (filing f) (totals t)
-  have hagi := us_agi_le (filing f) small
-  have hrt := us_regularTax_le y' (filing f) (totals t)
-  have htt := us_tentativeTax_le y' (filing f) (totals t)
-  have hte := us_taxableExcess_le y' (filing f) (totals t)
-  unfold taxes.us.owed
-  step with regular_tax_spec y f t y' hy ok fs small as ⟨regular, regular_eq⟩
-  step with limit_spec y f t y' hy ok fs small as ⟨l, lw, li⟩
-  step with us_regular_credit_of f t y' regular l paid regular_eq lw li small paidSmall as ⟨foreign, foreign_eq⟩
-  have := US.regularCredit_le y' (filing f) (totals t) (totals t).preferredIn (baskets paid)
-  step as ⟨i, i_eq⟩
-  step as ⟨i1, i1_eq⟩
-  step as ⟨credit, credit_eq⟩
-  step with tentative_tax_spec y f t y' hy ok fs small as ⟨tentative, tentative_eq⟩
-  step with amt_limit_spec y f t y' hy ok fs small as ⟨al, alw, ali⟩
-  step with us_amt_credit_of f t y' tentative al paid tentative_eq alw ali hamount small paidSmall as ⟨amt, amt_eq⟩
-  step as ⟨i2, i2_eq⟩
-  step as ⟨i3, i3_eq⟩
-  step as ⟨i4, i4_eq⟩
-  step with niit_on_spec f t small as ⟨i5, i5_eq⟩
-  step with us_additional_spec t small as ⟨i6, i6_eq⟩
-  simp only [owed, US.owed, US.owedOn, hm', US.Owed.mk.injEq]
-  refine ⟨regular_eq, ?_, ?_, i5_eq, i6_eq⟩
-  · rw [credit_eq, i1_eq, i_eq, foreign_eq, regular_eq]
-  · rw [i4_eq, i2_eq, i3_eq, amt_eq, tentative_eq, credit_eq, i1_eq, i_eq, foreign_eq, regular_eq]
 
 /-- **Each part of a return's tax is at most a few times `big`**, when what
 its members' years add up to is at most `big`. -/
@@ -3262,13 +3044,6 @@ theorem us_owed_on_within (y : US.Rates) (f : US.Filing) (t : US.Totals) (paid :
     omega
   · simp only [US.additional, Rate.of_eq, US.earlyRate, US.pct]
     omega
-
-theorem us_owed_within (y : US.Rates) (f : US.Filing) (members : List US.Received) (paid : US.Category → Source → ℕ)
-    (treaty : ℕ) (small : usTotalsWithin big (US.totals y.limits members)) (amount : (y.exemption f).amount ≤ big) :
-    (US.owed y f members paid treaty).regular ≤ 4 * big ∧ (US.owed y f members paid treaty).credit ≤ 4 * big ∧
-      (US.owed y f members paid treaty).minimum ≤ 5 * big ∧ (US.owed y f members paid treaty).niit ≤ big ∧
-      (US.owed y f members paid treaty).additional ≤ big :=
-  us_owed_on_within y f (US.totals y.limits members) paid treaty small amount
 
 @[step]
 theorem owed_total_spec (o : taxes.us.Owed) (regular : o.regular.val ≤ 16 * big) (minimum : o.minimum.val ≤ 16 * big)

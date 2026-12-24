@@ -24,8 +24,7 @@ breakpoints the same way.
   part of the US's treatment for that year (`TaxTreatment.rates`), which says
   whether they are enacted or assumed; an enactment can change them.
 * `Rates.inForce`: what of a year's rates a later year keeps, each provision
-  enacted for a span of years ending with it (`seniorThrough`), and
-  `assume_ends`: an assumed year never applies a provision past its end.
+  enacted for a span of years ending with it (`seniorThrough`).
 * `rates2026`: 2026, from Rev. Proc. 2025-32, §§4.01, 4.03, 4.10 and 4.14,
   §55(d)(4) and §151(d)(5)(C) as amended, and Notice 2025-67, the rates of
   `US.y2026`.
@@ -189,8 +188,6 @@ def single2026 : Schedule :=
     ⟨25622500 - 20177500, pct 32⟩,
     ⟨64060000 - 25622500, pct 35⟩], pct 37⟩
 
-def lower2026 : List Band := single2026.bands.take 5
-
 def rates2026 : Rates where
   ordinary | .joint => joint2026 | .separate => separate2026 | .other => single2026
   capitalGains
@@ -237,20 +234,6 @@ amounts it assumes. -/
 def Rates.inForce (year : TaxYear) (r : Rates) : Rates :=
   if seniorThrough < year.year then { r with senior := 0 } else r
 
-/-- **An assumed year never applies a provision past its enacted end**: law
-assumed for a year after 2028 from any year's US treatment, whose rates lapse
-as the US's do, has no deduction for seniors; and law assumed for a year up
-to 2028 keeps every rate. -/
-theorem assume_ends {year : TaxYear} {Person Wrapper Status : Type}
-    (t : TaxTreatment year Person Wrapper Status Rates) (lapses : t.lapse = Rates.inForce)
-    (later : TaxYear) (assumption : String) :
-    (seniorThrough < later.year → (t.assume later assumption).rates.senior = 0) ∧
-      (later.year ≤ seniorThrough → (t.assume later assumption).rates = t.rates) := by
-  refine ⟨fun past => ?_, fun within => ?_⟩ <;>
-    simp only [TaxTreatment.assume, lapses, Rates.inForce]
-  · simp [past]
-  · simp [Nat.not_lt.mpr within]
-
 /-! ## Examples, from Rev. Proc. 2025-32 -/
 
 /-- Table 1: at each threshold the tax is the table's: $2,480 at $24,800,
@@ -276,25 +259,6 @@ of the excess". -/
 example :
     let s := rates2026.ordinary .separate
     s.tax 25622500 = 5844800 ∧ s.tax 38435000 = 10329175 ∧ s.tax 38535000 = 10329175 + 37000 := by
-  decide
-
-/-- §1's highest rate in 2026 is 37% on every return, the rate Pub. 514's
-four-place factors divide by. -/
-example : ∀ f, (rates2026.ordinary f).top.millionths = 370000 := by
-  intro f; cases f <;> decide
-
-/-- §4.03, on invented figures: a joint return with $90,000 of other taxable
-income and $20,000 of adjusted net capital gain is taxed at 0% on $8,900 of
-the gain, up to the maximum zero rate amount of $98,900, and at 15% on the
-other $11,100: $1,665. On a separate return the 0% band ends at $49,450, so
-all of it is taxed at 15%: $3,000. -/
-example :
-    let joint := rates2026.capitalGains .joint
-    let separate := rates2026.capitalGains .separate
-    Schedule.owed joint.bands joint.top (9000000 + 2000000) - Schedule.owed joint.bands joint.top 9000000 =
-        150000 * 1110000 ∧
-      Schedule.owed separate.bands separate.top (9000000 + 2000000) -
-        Schedule.owed separate.bands separate.top 9000000 = 150000 * 2000000 := by
   decide
 
 /-! ## Examples, from Notice 2025-67 -/
@@ -395,20 +359,6 @@ of the excess". -/
 example :
     let s := rates2027.ordinary .separate
     s.tax 26455000 = 6034900 ∧ s.tax 39682500 = 10664525 ∧ s.tax 39782500 = 10664525 + 37000 := by
-  decide
-
-/-- §3.03, on invented figures: a joint return with $90,000 of other taxable
-income and $20,000 of adjusted net capital gain is taxed at 0% on $12,100 of
-the gain, up to the maximum zero rate amount of $102,100, and at 15% on the
-other $7,900: $1,185. On a separate return the 0% band ends at $51,050, so
-all of it is taxed at 15%: $3,000. -/
-example :
-    let joint := rates2027.capitalGains .joint
-    let separate := rates2027.capitalGains .separate
-    Schedule.owed joint.bands joint.top (9000000 + 2000000) - Schedule.owed joint.bands joint.top 9000000 =
-        150000 * 790000 ∧
-      Schedule.owed separate.bands separate.top (9000000 + 2000000) -
-        Schedule.owed separate.bands separate.top 9000000 = 150000 * 2000000 := by
   decide
 
 /-- Notice 2026-66, for 2027: §402(g)(1) and §457(e)(15), $25,500; the

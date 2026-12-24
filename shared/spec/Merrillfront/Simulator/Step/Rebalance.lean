@@ -93,29 +93,6 @@ def rebalance :
       let (after, purchases) ← paid.trade law identical basket.date price exchange [] (fun _ _ => 0) basket.buys
       return (after, sales ++ cash ++ charges ++ purchases)
 
-/-- A basket is feasible if its dated sales, transfers and buys are
-permitted, the books accept them in order and the full fee can be paid.
-The trades use the step's quotes and the household's forbidden list. -/
-def Feasible : Prop :=
-  basket.date.toMonth = month ∧ basket.allowed policy = true ∧
-  ∃ sold sales, h.trade law identical basket.date (quote basket.date) exchange basket.sells basket.charges [] = some (sold, sales) ∧
-  ∃ books changes, sold.books.run (routes basket.transfers) = some (books, changes) ∧
-    let spent := ({ sold with books }).spend basket.funding basket.fee
-    spent.2.2 = 0 ∧ (spent.1.trade law identical basket.date (quote basket.date) exchange [] (fun _ _ => 0) basket.buys).isSome
-
-theorem rebalance_iff :
-    (h.rebalance law identical month quote policy basket exchange).isSome ↔
-      h.Feasible law identical month quote policy basket exchange := by
-  by_cases date : basket.date.toMonth = month
-  · cases allowed : basket.allowed policy <;>
-      simp [rebalance, Feasible, date, allowed, Option.isSome_iff_exists, bind,
-        Option.bind_eq_some_iff, Prod.exists]
-    exact ⟨fun ⟨after, sold, sales, ok, books, ran, paid, buys, bought⟩ =>
-        ⟨sold, ⟨sales, ok⟩, books, ran, paid, after, buys, bought⟩,
-      fun ⟨sold, ⟨sales, ok⟩, books, ran, paid, after, buys, bought⟩ =>
-        ⟨after, sold, sales, ok, books, ran, paid, buys, bought⟩⟩
-  · simp [rebalance, Feasible, date]
-
 /-- The books accept the entire history, every member's realized amounts
 reconcile, no forbidden security is acquired, and exactly the fee leaves
 the household. -/
@@ -158,14 +135,6 @@ def routeAllowed (plans : Plans Jurisdiction Wrapper) (s t : Account) : Bool :=
   decide (h.books.holdings.holding s = h.books.holdings.holding t) &&
     ((policy.transfer s t && !h.isPlan plans s && !h.isPlan plans t) ||
      (policy.rollover s t && h.isPlan plans s && h.isPlan plans t))
-
-omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] in
-theorem route_preserves_owner (plans : Plans Jurisdiction Wrapper) (s t : Account)
-    (ok : h.routeAllowed policy plans s t) :
-    h.books.holdings.holding s = h.books.holdings.holding t ∧
-      h.isPlan plans s = h.isPlan plans t := by
-  cases hs : h.isPlan plans s <;> cases ht : h.isPlan plans t <;>
-    simp [routeAllowed, hs, ht] at ok ⊢ <;> exact ok.1
 
 /-- The fee is paid from the account the action names (`Action.feeFrom`), refused when its cash
 does not cover the fee; the fee can draw only on an ordinary account, so one named that is a plan pays

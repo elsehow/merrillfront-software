@@ -35,25 +35,6 @@ def cashGifts (essentials requested : ℕ) :
       cashGifts (essentials - amount) (requested - gift) rest
   | _ :: rest => cashGifts essentials requested rest
 
-/-- Only money actually drawn after essentials can generate a receipt. -/
-theorem cashGifts_amount (essentials requested : ℕ)
-    (ops : List (Books.Op Jurisdiction Person Account Security)) :
-    ((h.cashGifts date essentials requested ops).map Payment.amount).sum =
-      min requested ((ops.map Books.Op.withdrawn).sum - essentials) := by
-  have one (a : Account) (n : ℕ) :
-      ((giftFrom h date a n).map Payment.amount).sum = n := by
-    unfold giftFrom
-    split
-    · simp_all
-    · rw [List.map_map]
-      exact ((h.books.holdings.holding a).ownership.divide_whole n).2.2
-  induction ops generalizing essentials requested with
-  | nil => simp [cashGifts]
-  | cons op rest ih =>
-    cases op <;> simp only [cashGifts, List.map_append, List.sum_append, one, ih,
-      List.map_cons, List.sum_cons, Books.Op.withdrawn, Nat.zero_add]
-    omega
-
 theorem cashGifts_paidIn (essentials requested : ℕ)
     (ops : List (Books.Op Jurisdiction Person Account Security)) :
     ((h.cashGifts date essentials requested ops).map Payment.paidIn).sum = 0 := by

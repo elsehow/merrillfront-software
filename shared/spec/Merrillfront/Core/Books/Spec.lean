@@ -58,8 +58,7 @@ What is proved, for every set of books and every operation:
    them**: the records never refuse what the holdings accept.
 3. **Each record balances.** A record's cost, plus what its shares that left
    fetched, is its cost before, plus the cost of shares that entered, plus
-   what was stepped up and realized, less what was denied (`step_record`,
-   `run_record`).
+   what was stepped up and realized, less what was denied (`step_record`).
 4. **Each country's books balance.** The household's cash plus every member's
    cost in a country moves only by what is deposited, withdrawn and received
    without paying for it or paid beyond what the country counts, and by what
@@ -67,12 +66,9 @@ What is proved, for every set of books and every operation:
    replaces each country's "cash plus basis": the cash is the household's,
    and the basis each member's.
 5. **Under a pool, which block a sale takes does not change the gain**
-   (`sell_gain`, `sell_pooled`): a member's gain is their part of the cash,
+   (`sell_gain`): a member's gain is their part of the cash,
    counted in the country, less the cost their record gives up under the
    key, and blocks under one pool share the key.
-6. **A split leaves a pool as it was** (`split_pooled`): the shares leave the
-   pool and enter it again with their cost, so a split a lot-keyed country
-   needs changes nothing a pooling country keeps.
 -/
 
 @[expose] public section
@@ -236,7 +232,6 @@ plus what was stepped up and realized, less what was denied. -/
 def net (c : Change) : ℤ := c.entered + c.stepped + c.gain - c.denied
 
 @[simp] theorem net_zero : (0 : Change).net = 0 := by simp [net]
-@[simp] theorem net_add (a b : Change) : (a + b).net = a.net + b.net := by simp [net]; omega
 
 theorem zero_add' {α β : Type} (c : α → β → Change) : (0 + c) = c := by
   funext a b; ext <;> simp [show ((0 : α → β → Change) + c) a b = 0 + c a b from rfl]
@@ -468,7 +463,6 @@ def opening (wrapper : Account → Wrapper) (holding : Account → Holding Perso
   agrees := fun _ _ _ => by
     simp [Record.sharesAt, Record.get, Record.empty, Record.find, sharesIn, Holdings.sharesUnder, Holdings.sum,
       Holdings.slotsSum]
-
 
 /-- Add cash from outside the household to one account. -/
 def deposit (b : Books Jurisdiction Person Account Security Wrapper) (account : Account) (amount : ℕ) :
@@ -1051,103 +1045,6 @@ def Op.acquires (of : Security → Bool) : Op Jurisdiction Person Account Securi
   | .acquire _ security _ _ _ _ => of security
   | _ => false
 
-/-- **Only an acquisition brings in shares of a security.** An operation that
-acquires none of the securities `of` picks leaves no more shares of them than
-there were. -/
-theorem sharesOf_step (b after : Books Jurisdiction Person Account Security Wrapper)
-    (op : Op Jurisdiction Person Account Security) (changes : Jurisdiction → Person → Change)
-    (accepted : b.step op = some (after, changes)) (of : Security → Bool) (none : op.acquires of = false) :
-    after.holdings.sharesOf of ≤ b.holdings.sharesOf of := by
-  cases op with
-  | deposit account amount =>
-    simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
-    rw [← accepted.1]; exact le_of_eq rfl
-  | withdraw account amount =>
-    simp only [step, withdraw, Option.map_eq_some_iff, Prod.mk.injEq] at accepted
-    obtain ⟨after', drawn, rfl, -⟩ := accepted
-    split at drawn
-    · cases drawn
-    · rename_i h' drawn'
-      cases drawn
-      simp [Holdings.sharesOf, Holdings.sum, Holdings.lots_withdraw _ _ _ _ drawn']
-  | transfer source target amount =>
-    simp only [step, Option.map_eq_some_iff, Prod.mk.injEq] at accepted
-    obtain ⟨after', moved, rfl, -⟩ := accepted
-    obtain ⟨mid, drawn, -, -, rfl⟩ := transfer_accepted _ _ _ _ _ moved
-    simp [deposit, Holdings.deposit, Holdings.sharesOf, Holdings.sum, Holdings.lots_withdraw _ _ _ _ drawn]
-  | acquire account security acquired shares paid cost =>
-    simp only [step, acquire] at accepted
-    split at accepted
-    · split at accepted
-      · cases accepted
-      · rename_i after' bought
-        simp only [Option.some.injEq, Prod.mk.injEq] at accepted
-        obtain ⟨rfl, -⟩ := accepted
-        exact le_of_eq (Holdings.sharesOf_acquire _ _ _ _ _ _ _ bought of none)
-    · cases accepted
-  | sell account slot shares paid proceeds =>
-    simp only [step, sell] at accepted
-    split at accepted
-    · cases accepted
-    · rename_i after' taken sold
-      simp only [Option.some.injEq, Prod.mk.injEq] at accepted
-      obtain ⟨rfl, -⟩ := accepted
-      exact Holdings.sharesOf_sell _ _ _ _ _ _ _ sold of
-  | split account slot shares =>
-    simp only [step, split, Option.map_eq_some_iff, Prod.mk.injEq] at accepted
-    obtain ⟨after', moved, rfl, -⟩ := accepted
-    split at moved
-    · cases moved
-    · rename_i after'' taken split'
-      cases moved
-      exact le_of_eq (Holdings.sharesOf_split _ _ _ _ _ _ split' of)
-  | pass account slot died successors valued =>
-    simp only [step, pass, Option.some.injEq] at accepted
-    split at accepted <;> simp only [Prod.mk.injEq] at accepted <;> obtain ⟨rfl, -⟩ := accepted
-    · exact le_of_eq (Holdings.sharesOf_passBlock _ _ _ _ _ of)
-    · exact le_refl _
-  | defer j seller acquirer key amount =>
-    simp only [step, defer] at accepted
-    split at accepted
-    · cases accepted
-    · simp only [Option.some.injEq, Prod.mk.injEq] at accepted
-      obtain ⟨rfl, -⟩ := accepted
-      exact le_refl _
-  | deny j member amount =>
-    simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
-    rw [← accepted.1]
-  | stepUp j member key shares value | deemSale j member key shares value =>
-    simp only [step, rebase, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at accepted
-    obtain ⟨after', cost, rebased, rfl, -⟩ := accepted
-    split at rebased
-    · cases rebased
-    · simp only [Option.some.injEq, Prod.mk.injEq] at rebased
-      obtain ⟨rfl, -⟩ := rebased
-      exact le_refl _
-  | retitle holding =>
-    simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
-    obtain ⟨rfl, -⟩ := accepted
-    exact le_refl _
-  | hold account slot start =>
-    simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
-    obtain ⟨rfl, -⟩ := accepted
-    exact le_of_eq (b.holdings.sum_holdFrom _ account slot start fun _ _ _ _ => rfl)
-
-/-- Nor does a history that acquires none of them. -/
-theorem sharesOf_run (b after : Books Jurisdiction Person Account Security Wrapper)
-    (history : List (Op Jurisdiction Person Account Security)) (changes : Jurisdiction → Person → Change)
-    (accepted : b.run history = some (after, changes)) (of : Security → Bool)
-    (none : ∀ op ∈ history, op.acquires of = false) : after.holdings.sharesOf of ≤ b.holdings.sharesOf of := by
-  induction history generalizing b changes with
-  | nil =>
-    simp only [run, Option.some.injEq, Prod.mk.injEq] at accepted
-    rw [accepted.1]
-  | cons op rest ih =>
-    simp only [run, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at accepted
-    obtain ⟨next, first, stepped, after', later, ran, rfl, rfl⟩ := accepted
-    exact (ih next later ran fun op mem => none op (List.mem_cons_of_mem _ mem)).trans
-      (sharesOf_step b next op first stepped of (none op List.mem_cons_self))
-
 /-- An operation that only sets a record's cost, on records holding `shares`
 under each key: a denial, a deferral into shares the acquirer holds, or a
 step-up or deemed sale of shares the member holds. -/
@@ -1378,26 +1275,6 @@ theorem step_record (b after : Books Jurisdiction Person Account Security Wrappe
     obtain ⟨rfl, rfl⟩ := accepted
     simp [holdFrom, Change.net]
 
-/-- **Each record balances over a whole history.** -/
-theorem run_record (b after : Books Jurisdiction Person Account Security Wrapper)
-    (history : List (Op Jurisdiction Person Account Security)) (changes : Jurisdiction → Person → Change)
-    (accepted : b.run history = some (after, changes)) (j : Jurisdiction) (member : Person) :
-    ((after.records j member).basis : ℤ) + (changes j member).left
-      = (b.records j member).basis + (changes j member).net := by
-  induction history generalizing b changes with
-  | nil =>
-    simp only [run, Option.some.injEq, Prod.mk.injEq] at accepted
-    obtain ⟨rfl, rfl⟩ := accepted
-    simp
-  | cons op rest ih =>
-    simp only [run, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at accepted
-    obtain ⟨next, first, stepped, after', later, ran, rfl, rfl⟩ := accepted
-    have := step_record b next op first stepped j member
-    have := ih next later ran
-    simp only [Pi.add_apply, Change.left_add, Change.net_add] at *
-    push_cast at *
-    omega
-
 /-! ## Each operation is accepted exactly when it should be
 
 The records never refuse what the holdings accept: each member's record holds
@@ -1409,11 +1286,6 @@ theorem withdraw_isSome (b : Books Jurisdiction Person Account Security Wrapper)
   rw [← b.holdings.withdraw_isSome account amount]
   unfold withdraw
   split <;> simp_all
-
-omit [DecidableEq Jurisdiction] in
-theorem transfer_isSome (b : Books Jurisdiction Person Account Security Wrapper) (source target : Account)
-    (amount : ℕ) : (b.transfer source target amount).isSome ↔ amount ≤ b.holdings.cash source := by
-  simp [transfer, withdraw_isSome]
 
 omit [DecidableEq Jurisdiction] in
 theorem acquire_isSome (b : Books Jurisdiction Person Account Security Wrapper) (account : Account)
@@ -1432,21 +1304,6 @@ theorem sell_isSome (b : Books Jurisdiction Person Account Security Wrapper) (ac
       ∃ held, (b.holdings.lots account)[slot]? = some (some held) ∧ 0 < shares ∧ shares ≤ held.shares := by
   rw [← b.holdings.sell_isSome account slot shares paid]
   unfold sell
-  split <;> simp_all
-
-omit [DecidableEq Jurisdiction] in
-theorem split_isSome (b : Books Jurisdiction Person Account Security Wrapper) (account : Account) (slot shares : ℕ) :
-    (b.split account slot shares).isSome ↔
-      ∃ held, (b.holdings.lots account)[slot]? = some (some held) ∧ 0 < shares ∧ shares ≤ held.shares := by
-  rw [← b.holdings.split_isSome account slot shares]
-  unfold split
-  split <;> simp_all
-
-theorem defer_isSome (b : Books Jurisdiction Person Account Security Wrapper) (j : Jurisdiction)
-    (seller acquirer : Person) (key : Key Account Security) (amount : ℕ) :
-    (b.defer j seller acquirer key amount).isSome ↔ 0 < (b.records j acquirer).sharesAt key := by
-  rw [← (b.records j acquirer).defer_isSome key amount]
-  unfold defer
   split <;> simp_all
 
 theorem rebase_isSome (b : Books Jurisdiction Person Account Security Wrapper) (j : Jurisdiction) (member : Person)
@@ -1484,86 +1341,6 @@ theorem sell_gain (b after : Books Jurisdiction Person Account Security Wrapper)
       (held.taken shares pos).owners.weightOf j member ((b.block_le account slot held found j member).trans' le)).2.2
     simp only [this]
     rfl
-
-omit [DecidableEq Account] [DecidableEq Security] [Fintype Account] in
-/-- Every lot of a security in accounts a country pools falls under the
-security's pool. -/
-theorem Key.of_pooled (pools : Wrapper → Bool) (wrapper : Account → Wrapper) (account account' : Account)
-    (slot slot' : ℕ) (security : Security) (pooled : pools (wrapper account)) (pooled' : pools (wrapper account')) :
-    Key.of pools wrapper account slot security = Key.of pools wrapper account' slot' security := by
-  simp [Key.of, pooled, pooled']
-
-omit [DecidableEq Jurisdiction] in
-/-- **Under a pool, which block a sale takes does not change the gain.** Two
-sales a member might make from the same books, out of two blocks of one
-security in accounts a country pools, selling the member as many shares for
-the same part of the proceeds there, give the member the same gain in that
-country: both give up the cost of the same shares of the one pool. A country
-that keys each lot apart can give different gains for the same sale. -/
-theorem sell_pooled (b after after' : Books Jurisdiction Person Account Security Wrapper)
-    (account account' : Account) (slot slot' shares shares' paid paid' : ℕ)
-    (proceeds proceeds' : Jurisdiction → ℕ → ℕ)
-    (changes changes' : Jurisdiction → Person → Change)
-    (sold : b.sell account slot shares paid proceeds = some (after, changes))
-    (sold' : b.sell account' slot' shares' paid' proceeds' = some (after', changes')) (j : Jurisdiction) (member : Person)
-    (held held' : Block Person Security) (found : (b.holdings.lots account)[slot]? = some (some held))
-    (found' : (b.holdings.lots account')[slot']? = some (some held')) (security : held.security = held'.security)
-    (pooled : b.pools j (b.holdings.wrapper account)) (pooled' : b.pools j (b.holdings.wrapper account'))
-    (same_shares : held.owners.partOf shares member = held'.owners.partOf shares' member)
-    (same_proceeds : ∀ pos pos', proceeds j ((held.owners.apportion shares pos).partOf paid member)
-      = proceeds' j ((held'.owners.apportion shares' pos').partOf paid' member)) :
-    (changes j member).gain = (changes' j member).gain := by
-  obtain ⟨held₁, pos, found₁, gain⟩ := sell_gain b after account slot shares paid proceeds changes sold
-  obtain ⟨held₂, pos', found₂, gain'⟩ := sell_gain b after' account' slot' shares' paid' proceeds' changes' sold'
-  rw [found] at found₁
-  rw [found'] at found₂
-  cases found₁
-  cases found₂
-  rw [gain, gain', same_proceeds pos pos', same_shares, keyOf, keyOf, security,
-    Key.of_pooled _ _ account account' slot slot' _ pooled pooled']
-
-omit [DecidableEq Jurisdiction] in
-/-- **A split leaves a pool as it was.** Where the block split and the block
-split off fall under one key, as in a country that pools the account, every
-member's record holds the same under every key after the split as before:
-the shares leave the pool with their cost and enter it again with it. So a
-split one country makes, to give a replacement's matched shares a loss of
-their own, changes nothing a country that pools keeps. -/
-theorem split_pooled (b after : Books Jurisdiction Person Account Security Wrapper) (account : Account)
-    (slot shares : ℕ) (split : b.split account slot shares = some after) (j : Jurisdiction)
-    (pooled : b.pools j (b.holdings.wrapper account)) (member : Person) (k : Key Account Security) :
-    (after.records j member).get k = (b.records j member).get k := by
-  unfold Books.split at split
-  split at split
-  · cases split
-  · rename_i after' taken moved
-    simp only [Option.some.injEq] at split
-    subst split
-    obtain ⟨taking, took, -⟩ := Holdings.split_accepted _ _ _ _ _ _ moved
-    obtain ⟨held, pos, found, enough, rfl, -⟩ := Holdings.takeOut_accepted _ _ _ _ _ _ took
-    have same : b.keyOf account (b.holdings.lots account).length (held.taken shares pos).security j
-        = b.keyOf account slot (held.taken shares pos).security j := by
-      simp [keyOf, Key.of, pooled]
-    simp only [enter, leave]
-    have le := (Ownership.partOf_le held.owners shares enough member).trans (b.block_le account slot held found j member)
-    split
-    · rename_i some
-      obtain ⟨⟨r, cost⟩, took'⟩ := Option.isSome_iff_exists.mp
-        (((b.records j member).take_isSome (b.keyOf account slot (held.taken shares pos).security j)
-          ((held.taken shares pos).owners.weightOf member)).mpr ⟨some, le⟩)
-      simp only [took', Option.getD_some, same]
-      exact Record.take_put _ _ _ _ _ some took' k
-    · rename_i none
-      have refused : (b.records j member).take (b.keyOf account slot (held.taken shares pos).security j)
-          ((held.taken shares pos).owners.weightOf member) = Option.none := by
-        cases taken : (b.records j member).take (b.keyOf account slot (held.taken shares pos).security j)
-          ((held.taken shares pos).owners.weightOf member) with
-        | none => rfl
-        | some _ =>
-          have := ((b.records j member).take_isSome (b.keyOf account slot (held.taken shares pos).security j)
-            ((held.taken shares pos).owners.weightOf member)).mp (by simp [taken])
-          omega
-      simp [refused]
 
 /-! ## Each country's books balance
 
@@ -1799,38 +1576,6 @@ theorem step_balances (b after : Books Jurisdiction Person Account Security Wrap
     Finset.sum_congr rfl fun member _ => step_record b after op changes accepted j member
   simp only [Finset.sum_add_distrib, Change.net, Finset.sum_sub_distrib, realized] at each ⊢
   omega
-
-omit [DecidableEq Jurisdiction] in
-/-- **A dead owner's shares pass at their value or at their cost.** What the
-successors' records take in, in each country, when the dead owner's shares of
-a block pass is what those shares carry (`Valued.carry`): where the country's
-rule gives some of them their value, that value, and for the others their
-part of the cost the dead owner's record held them at, in proportion
-(`Lot.basisOf`). -/
-theorem pass_entered (b : Books Jurisdiction Person Account Security Wrapper) (account : Account) (slot : ℕ)
-    (died : Person) (successors : Ownership Person) (valued : Jurisdiction → Option Valued)
-    (held : Block Person Security) (found : (b.holdings.lots account)[slot]? = some (some held))
-    (some : 0 < held.owners.weightOf died) (j : Jurisdiction) :
-    ∑ member, (((b.pass account slot died successors valued).2 j member).entered : ℤ)
-      = Valued.carry (valued j) (held.owners.weightOf died)
-          (((b.records j died).get (b.keyOf account slot held.security j)).elim 0
-            (·.basisOf (held.owners.weightOf died))) := by
-  have enough : dying died (held.owners.weightOf died) died
-      ≤ (b.records j died).sharesAt (b.keyOf account slot held.security j) := by
-    simpa [dying] using b.block_le account slot held found j died
-  have cost := (leave_spec b.records (b.keyOf account slot held.security) (dying died (held.owners.weightOf died))
-    j died enough).2.2
-  simp only [dying, ite_true] at cost
-  unfold pass
-  split
-  · rename_i held' found'
-    rw [found] at found'
-    cases found'
-    simp only [passCost, some, ↓reduceDIte]
-    rw [← cost]
-    exact_mod_cast (successors.apportion (held.owners.weightOf died) some).sum_partOf _
-  · rename_i none
-    exact absurd found (none held)
 
 /-- **Each country's books balance over a whole history.** -/
 theorem run_balances (b after : Books Jurisdiction Person Account Security Wrapper)

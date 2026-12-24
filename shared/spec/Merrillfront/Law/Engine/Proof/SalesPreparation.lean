@@ -112,16 +112,4 @@ theorem prepare_preserves_filing_tables (input : taxes.returns.Input) (paid : al
   obtain rfl := Result.ok_injective rest
   exact same
 
-theorem prepare_filing_tables_spec (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (y : taxes.returns.Year1)
-    (P : (alloc.vec.Vec Weights × alloc.vec.Vec taxes.returns.sales.Sources) × taxes.returns.Year1 → Prop)
-    (ready : taxes.returns.sales.prepare input paid sales y ⦃ r => P r ⦄) :
-    taxes.returns.sales.prepare input paid sales y ⦃ r => FilingTablesUnchanged y r.2 ∧ P r ⦄ := by
-  cases ok : taxes.returns.sales.prepare input paid sales y with
-  | ret r =>
-    simp only [ok, WP.spec_ok] at ready ⊢
-    exact ⟨prepare_preserves_filing_tables input paid sales y r ok, ready⟩
-  | vis e k => simp [ok] at ready
-  | div => simp [ok] at ready
-
 end Merrillfront.Law.RustTaxes

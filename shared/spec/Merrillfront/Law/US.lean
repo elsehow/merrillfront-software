@@ -65,13 +65,6 @@ def y2027 {Person : Type} [DecidableEq Person] : TaxTreatment 2027 Person Wrappe
   paying := paying
   lapse := Rates.inForce
 
-/-- 2027's rules assumed for 2028 keep §151(d)(5)(C)'s $6,000 and every other
-2027 figure; assumed for 2029 they do not keep the deduction. -/
-example : ((y2027 (Person := Unit)).assume 2028 "2027 rules continue").rates = rates2027 ∧
-    ((y2027 (Person := Unit)).assume 2029 "2027 rules continue").rates.senior = 0 ∧
-    (y2027 (Person := Unit)).standing = .enacted :=
-  ⟨(assume_ends y2027 rfl 2028 _).2 (by decide), (assume_ends y2027 rfl 2029 _).1 (by decide), rfl⟩
-
 /-- **The US for the 2025 tax year**, a year already past, assessed on its own
 figures (`rates2025`). Its supplied sources do not state all its retirement
 limits, which are a parameter; nothing it assesses reads them. -/

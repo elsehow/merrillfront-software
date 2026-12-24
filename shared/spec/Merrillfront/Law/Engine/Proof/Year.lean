@@ -257,18 +257,6 @@ theorem received_of_unchanged_spec (hv : InputValid x) (hs : (input x).Small) (h
   · rw [r_eq, rep.xsUS, rep.usGain, contributed_eq', cash_eq']
     rfl
 
-theorem received_of_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
-    {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) (p : Usize) (lt : p.val < x.people.length) :
-    taxes.returns.received_of x y p ⦃ r =>
-      receivedValid r ∧ usReceivedWithin big r ∧ usReceivedWithin (2 ^ 50) r ∧
-      received r = Stages.At.received g us ctx.views (usGainS x g us) (input x).carried
-        ⟨p.val, lt⟩ ⦄ := by
-  apply WP.spec_mono (received_of_unchanged_spec hv hs hd ht ⟨rfl, rfl, rfl, rfl, rfl⟩ p lt)
-  rintro r ⟨valid, within, small, eq⟩
-  refine ⟨valid, within, small, ?_⟩
-  rw [eq]
-  simp only [receiveInUS, Stages.At.received, ctx.usd]
-
 /-! ## One group's US return -/
 
 theorem us_return_loop0_spec (n : Usize) :
@@ -453,21 +441,6 @@ theorem us_return_loop2_with_spec {y : taxes.returns.Year1}
       rw [acc_eq, all]
       simp
   · simp
-
-theorem us_return_loop2_spec {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) (members : alloc.vec.Vec Usize)
-    (hm : ∀ m ∈ members.val, m.val < x.people.length) (hlen : members.length ≤ 2) :
-    taxes.returns.us_return_loop2 y members 0#u128 0#usize ⦃ credit =>
-      credit.val = total (members.val.filterMap (person x.people.length))
-        (fun m => total Returns.fromUS (Stages.At.treaty g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried m)) ⦄ := by
-  refine us_return_loop2_with_spec _ ht.treaty_len (fun p => ?_) (fun p => ?_) members hm hlen
-  · have row := ht.second p
-    exact ⟨row.wages, row.dividends, row.pensions⟩
-  · have row := ht.second p
-    obtain ⟨w, d, p'⟩ := row.treatyLe
-    rw [row.wages] at w
-    rw [row.dividends] at d
-    rw [row.pensions] at p'
-    exact ⟨w, d, p'⟩
 
 theorem totalsAt_members {n : ℕ} (each : alloc.vec.Vec taxes.us.Totals) (F : Fin n → US.Totals) :
     ∀ l : List Usize, (hl : ∀ m ∈ l, m.val < n) →

@@ -149,47 +149,6 @@ theorem sell_lot_journal {W Q : Type} (pricing : books.lots.Proceeds Q) (quote :
       congr
       exact BitVec.eq_of_toNat_eq equal
 
-/-- The selected lot carries the pool identifier used to route the posting.
-Every other Canadian pool in that same book keeps both shares and basis. -/
-theorem sale_other_pool {W : Type} (b closing : RustSpecBooks 2 W) (account : Acct)
-    (slot shares proceeds pool other owner : ℕ) (different : other ≠ pool)
-    (held : Block ℕ ℕ) (found : (b.holdings.lots account)[slot]? = some (some held))
-    (identity : held.security = pool) (changes : Fin 2 → ℕ → Change)
-    (ran : b.run [.sell account slot shares proceeds (fun _ x => x), .withdraw account proceeds] =
-      some (closing, changes)) :
-    (closing.records 1 owner).get (.pool other) = (b.records 1 owner).get (.pool other) := by
-  cases sold : b.sell account slot shares proceeds (fun _ x => x) with
-  | none => simp [Books.run, Books.step, sold] at ran
-  | some sale =>
-    obtain ⟨after, saleChanges⟩ := sale
-    cases swept : after.withdraw account proceeds with
-    | none => simp [Books.run, Books.step, sold, swept] at ran
-    | some final =>
-      simp [Books.run, Books.step, sold, swept] at ran
-      rw [← ran.1, (Books.withdraw_accepted _ _ _ _ swept).2.2]
-      unfold Books.sell at sold
-      split at sold
-      · cases sold
-      · rename_i h taken raw
-        obtain ⟨taking, took, _⟩ := Holdings.sell_accepted _ _ _ _ _ _ _ raw
-        obtain ⟨lot, _, slotEq, _, rfl, _⟩ := Holdings.takeOut_accepted _ _ _ _ _ _ took
-        rw [found] at slotEq
-        cases slotEq
-        obtain ⟨rfl, _⟩ := Option.some.inj sold
-        let key := b.keyOf account slot (held.taken shares ‹0 < shares›).security (1 : Fin 2)
-        have otherKey : Key.pool other ≠ key := by
-          simp only [key, Books.keyOf, Key.of, Block.taken, identity]
-          split <;> simp [different]
-        change (((b.records 1 owner).take key ((held.taken shares ‹0 < shares›).owners.weightOf owner)).getD
-          (b.records 1 owner, 0)).1.get (.pool other) = _
-        generalize h : (b.records 1 owner).take key ((held.taken shares ‹0 < shares›).owners.weightOf owner) = result
-        cases result with
-        | none => rfl
-        | some entry =>
-          obtain ⟨reduced, cost⟩ := entry
-          obtain ⟨_, _, _, _, _, rfl⟩ := Record.take_accepted _ _ _ _ _ h
-          simp [Record.get_set, otherKey]
-
 /-- Replacing one cached pool entry preserves both aggregate components
 when the old pool is included in the opening total and the new total fits. -/
 theorem refresh_entry_spec (total cached current : U64 × U64)

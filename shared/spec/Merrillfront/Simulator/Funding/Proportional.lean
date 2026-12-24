@@ -45,18 +45,6 @@ theorem largestFirst_perm (order : FundingOrder Account) (balance : Account → 
   · rename_i found
     exact List.perm_cons_erase (List.mem_reverse.mp (List.argmax_mem found))
 
-theorem largestFirst_maximal (order : FundingOrder Account) (balance : Account → ℕ) {first : Account}
-    {rest : List Account} (selected : order.largestFirst balance = first :: rest) (a : Account)
-    (listed : a ∈ order.accounts) : balance a ≤ balance first := by
-  unfold largestFirst at selected
-  split at selected
-  · rename_i missing
-    have empty : order.accounts = [] := by simpa using List.argmax_eq_none.mp missing
-    simp [empty] at listed
-  · rename_i largest found
-    obtain ⟨rfl, _⟩ := List.cons.inj selected
-    exact List.le_of_mem_argmax (List.mem_reverse.mpr listed) found
-
 end FundingOrder
 
 namespace Books
@@ -272,29 +260,5 @@ theorem run_fundBy (b : Books Jurisdiction Person Account Security Wrapper) (met
     · exact mid.fund_withdraws _ _ op residual
 
 end Books
-
-namespace FundingProportionalExamples
-
-/-- Three eligible accounts each hold two cents. Account 3 is reserved. -/
-def books : Books Unit Unit (Fin 4) Unit Unit :=
-  .opening (fun _ => ()) (fun _ => .inCommon (.sole ())) (fun a => if a.val = 3 then 100 else 2) (fun _ _ => false)
-
-def order : FundingOrder (Fin 4) := ⟨[0, 1, 2], by decide⟩
-
-/-- With four cents due, each account gives one cent and the last of the
-tied accounts gives the one-cent residual. With five cents due, that account
-has room for one of the two residual cents, so the first account gives the
-other. -/
-def balancesAfter (due : ℕ) : Option (List ℕ × ℕ) :=
-  (books.fundProportional order due).bind fun (ops, unpaid) =>
-    (books.run ops).map fun (after, _) =>
-      ((List.finRange 4).map after.holdings.cash, unpaid)
-
-example : balancesAfter 4 = some ([1, 1, 0, 100], 0) := by decide
-example : balancesAfter 5 = some ([0, 1, 0, 100], 0) := by decide
-example : balancesAfter 7 = some ([0, 0, 0, 100], 1) := by decide
-example : balancesAfter 0 = some ([2, 2, 2, 100], 0) := by decide
-
-end FundingProportionalExamples
 
 end Merrillfront

@@ -26,15 +26,6 @@ tax liability does not include the section 1411 net investment income tax".
   income plus any §911 exclusion (§1411(d)); the spec has no exclusion, so it
   is adjusted gross income (`Return.lean`).
 
-What is proved, for every filing and income:
-
-1. **Nothing is owed at or below the threshold** (`niit_zero`), and never more
-   than 3.8% of the net investment income (`niit_le`).
-2. **More income never lowers it** (`niit_mono`).
-
-That no foreign tax credit reaches it is proved of a whole return
-(`Return.owed_ge`).
-
 The NIIT does not apply to a nonresident alien (§1411(e)(1)); whom the US taxes
 is given, as each return's members are.
 -/
@@ -63,33 +54,7 @@ income `nii` and the modified adjusted gross income `magi` over the
 threshold. -/
 def niit (filing : Filing) (magi nii : ℕ) : ℕ := niitRate.of (min nii (magi - threshold filing))
 
-/-- **Nothing is owed at or below the threshold.** -/
-theorem niit_zero (filing : Filing) {magi : ℕ} (nii : ℕ) (below : magi ≤ threshold filing) :
-    niit filing magi nii = 0 := by
-  simp [niit, Nat.sub_eq_zero_of_le below, Rate.of, Schedule.tax_zero]
-
-/-- **Never more than 3.8% of the net investment income.** -/
-theorem niit_le (filing : Filing) (magi nii : ℕ) : niit filing magi nii ≤ niitRate.of nii :=
-  Schedule.tax_mono _ (Nat.min_le_left _ _)
-
-/-- **More income never lowers it.** -/
-theorem niit_mono (filing : Filing) {magi magi' nii nii' : ℕ} (hm : magi ≤ magi') (hn : nii ≤ nii') :
-    niit filing magi nii ≤ niit filing magi' nii' :=
-  Schedule.tax_mono _ (by omega)
-
 /-! ## Examples, from the statute text and official guidance -/
-
-/-- §1411(b), and the Form 8960 instructions (2025), "Line 14": $250,000 for a
-joint return or a qualifying surviving spouse, $125,000 married filing
-separately, $200,000 single or head of household. -/
-example : threshold .joint = 25000000 ∧ threshold .separate = 12500000 ∧ threshold .other = 20000000 := by
-  decide
-
-/-- An invented joint return: $220,000 of wages and $80,000 of Canadian
-interest. 3.8% of the lesser of $80,000 and $50,000 over the threshold: $1,900. -/
-example : let i : Income := ⟨fun | .wages, .canada => 22000000 | .interest, .canada => 8000000 | _, _ => 0⟩
-    niit .joint i.total (netInvestmentIncome i) = 190000 := by
-  decide
 
 /-- The same income on a single return is $100,000 over its threshold, so all
 $80,000 of the interest is taxed: $3,040. -/

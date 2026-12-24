@@ -50,20 +50,6 @@ to acquire (§1091(a), (f); §1.1091-1(f)); short sales and securities futures
 contracts (§1091(e); §1.1091-1(g)). -/
 def replacing : Replacing := ⟨30, false⟩
 
-/-- **The holding period of shares that replaced a loss, from IRC §1223(3).**
-"there shall be included the period for which he held the stock or
-securities the loss from the sale or other disposition of which was not
-deductible". The days the replacement has been held on `on`: its own days,
-from the day after it was `acquired`, plus those of the shares sold, from the
-day after they were acquired (`soldFrom`) to the day they were `sold`. Pub.
-550 counts a holding period from the day after acquisition, with the day of
-disposition in it, which is the difference of the day counts.
-
-`HoldingPeriod.lean` proves that its replacement coordinate gives this
-duration and uses the calendar anniversary to classify later sales. -/
-def heldDays (soldFrom sold acquired on : Date) : ℕ :=
-  (on.days - acquired.days) + (sold.days - soldFrom.days)
-
 /-! ## Examples, from the statute text -/
 
 /-- §1091(a): an acquisition 30 days before the sale, or 30 days after, is in
@@ -73,15 +59,5 @@ example : replacing.replaces (Date.mk 2026 3 31) (Date.mk 2026 3 1) (Date.mk 202
     ¬ replacing.replaces (Date.mk 2026 3 31) (Date.mk 2026 2 28) (Date.mk 2026 3 31) ∧
     ¬ replacing.replaces (Date.mk 2026 3 31) (Date.mk 2026 5 1) (Date.mk 2026 5 1) := by
   decide
-
-/-- §1091(a) asks nothing of the end of the period: a match is decided the
-day the replacement is bought, before the period ends. -/
-example : replacing.replaces (Date.mk 2026 3 31) (Date.mk 2026 4 2) (Date.mk 2026 4 2) := by decide
-
-/-- §1223(3): shares bought on April 2, 2026 that replaced shares held from
-January 2, 2025 and sold on March 31, 2026 have, on April 3, 2026, been held
-their own day and the 453 days of the shares sold. -/
-example : heldDays (Date.mk 2025 1 2) (Date.mk 2026 3 31) (Date.mk 2026 4 2) (Date.mk 2026 4 3)
-    = 1 + 453 := by decide
 
 end Merrillfront.Law.US

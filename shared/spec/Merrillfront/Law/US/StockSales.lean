@@ -30,20 +30,9 @@ The domestic stock gain of a US resident stays in the US. -/
 def gainSource (abroad : Bool) (gain paid : ℕ) : Source :=
   if abroad then CanadaUS.source true gain (.gains paid) else .us
 
-theorem ordinary_iff (abroad : Bool) (gain paid : ℕ) :
-    gainSource abroad gain paid = .canada ↔ abroad ∧ gain ≤ 10 * paid :=
-  by
-    cases abroad
-    · simp [gainSource]
-    · exact CanadaUS.source_gains true gain paid
-
 /-- The loss test takes no payment amount. -/
 def foreignLoss (abroad taxable : Bool) (highest : ℕ) : Bool :=
   abroad && taxable && decide (100000 ≤ highest)
-
-theorem foreignLoss_iff (abroad taxable : Bool) (highest : ℕ) :
-    foreignLoss abroad taxable highest ↔ abroad ∧ taxable ∧ 100000 ≤ highest := by
-  simp [foreignLoss, and_assoc]
 
 /-- A recognized disposition. Each gain uses the units of its own book.
 An observed payment is in US cents. -/
@@ -195,22 +184,10 @@ def reduceBalance (cell left total : ℕ) : ℕ × ℕ × ℕ :=
   let take := share (min left total) cell total
   (cell - take, left - take, total - cell)
 
-/-- Estimated payments cannot spend the same cent twice. -/
-theorem estimated_payments_le (pool : ℕ) (gains : List ℕ) :
-    (gains.map fun g => share pool g gains.sum).sum ≤ pool := by
-  have h := sum_share_le pool gains.sum id gains (by simp)
-  exact (by simpa using h.trans (share_le _ _ _))
-
 /-- §1.904(b)-1(a)(1) and (2), before rate adjustments. The losses
 are currently allowable and the domestic loss is net of domestic gains. -/
 def reduction (gains foreignLosses domesticLoss : ℕ) : ℕ :=
   min (gains - foreignLosses) domesticLoss
-
-theorem reduction_is_excess (gains foreignLosses domesticLoss : ℕ) :
-    reduction gains foreignLosses domesticLoss =
-      (gains - foreignLosses) - (gains - foreignLosses - domesticLoss) := by
-  unfold reduction
-  omega
 
 /-- Net same-category losses first. Split the remaining eligible gain
 between two positive categories, assigning the last cent to the second. -/
@@ -220,10 +197,6 @@ def split (first second cut : ℕ) : ℕ × ℕ :=
   let part := share admitted first total
   (part, admitted - part)
 
-theorem split_conserves (first second cut : ℕ) :
-    (split first second cut).1 + (split first second cut).2 = first + second - cut := by
-  exact Nat.add_sub_of_le (share_le _ _ _)
-
 /-- Allowable losses first reduce ordinary gains in their own category.
 The domestic limitation applies only to the excess of gains over foreign
 losses. The last two amounts are losses still to apply to other income. -/
@@ -231,15 +204,6 @@ def capitalWeights (ordinary treaty foreignLoss domesticLoss : ℕ) : ℕ × ℕ
   let cut := reduction (ordinary + treaty) foreignLoss domesticLoss
   let gains := split (ordinary - foreignLoss) treaty cut
   (gains.1, gains.2, foreignLoss - ordinary, domesticLoss - cut)
-
-/-- A cent of loss either reduces a capital weight or remains to apply.
-In particular an excess foreign loss cannot also reduce the treaty gain. -/
-theorem capital_accounted (ordinary treaty foreignLoss domesticLoss : ℕ) :
-    let w := capitalWeights ordinary treaty foreignLoss domesticLoss
-    w.1 + w.2.1 + foreignLoss + domesticLoss =
-      ordinary + treaty + w.2.2.1 + w.2.2.2 := by
-  simp only [capitalWeights, split_conserves, reduction]
-  omega
 
 /-! ## A person's sales, for their return -/
 

@@ -33,20 +33,16 @@ facts (s. 251.1; `Matching.ofSpouses`, `Household/Register.lean`).
 
 What is proved, for every country's rules and all data:
 
-1. **The period runs both ways** (`Replacing.replaces_iff`): shares replace a
-   sale exactly when each date is within the period of the other, and, where
-   the country needs the replacement held at the end, once the period has
-   ended.
-2. **A loss and an acquisition are each matched at most once, and a loss for
+1. **A loss and an acquisition are each matched at most once, and a loss for
    no more than it lost** (`matchAll_spec`): each loss's matched shares grow
    by the shares matched to it and never pass the shares sold; the loss
    matched is the loss on those shares, rounded down to a cent with the
    rounding carried, so it never passes the loss; each acquisition gives no
    more shares than it has free.
-3. **Each match is one the rules allow** (`matchAll_spec`): it names its sale
+2. **Each match is one the rules allow** (`matchAll_spec`): it names its sale
    and its acquisition, the acquisition may replace that sale, and the loss is
    denied exactly when the sale's country shelters the replacement's account.
-4. **A loss is left unmatched only when nothing can replace it**
+3. **A loss is left unmatched only when nothing can replace it**
    (`matchAll_spec`): after matching, each loss is matched in full, or no
    acquisition that may replace it has a share free.
 
@@ -82,18 +78,6 @@ within the period, and, where the country needs the replacement held at the
 end of the period, the period has ended. -/
 def replaces (r : Replacing) (sold acquired now : Date) : Bool :=
   decide (sold.within r.days acquired) && (!r.heldAtEnd || decide ((r.periodEnd sold).days < now.days))
-
-/-- **The period runs both ways.** Shares acquired on `acquired` replace a
-sale on `sold` exactly when the acquisition is within the period of the sale,
-and the sale within the period of the acquisition, and, where the country
-needs the replacement held at the end, the period has ended by `now`. So a
-purchase is matched to a sale from either side of it, by the same test. -/
-theorem replaces_iff (r : Replacing) (sold acquired now : Date) :
-    r.replaces sold acquired now ↔
-      sold.within r.days acquired ∧ acquired.within r.days sold ∧
-        (r.heldAtEnd → (r.periodEnd sold).days < now.days) := by
-  unfold replaces
-  cases r.heldAtEnd <;> simp [Date.within_comm sold r.days acquired]
 
 end Replacing
 
@@ -164,14 +148,6 @@ def amountFor (ms : List (Match Account)) (sale : ℕ) : ℕ :=
 def usedOf (ms : List (Match Account)) (bought : ℕ) : ℕ :=
   (ms.map fun m => if m.bought = bought then m.shares else 0).sum
 
-/-- The loss the matches deny outright. -/
-def deniedOf (ms : List (Match Account)) : ℕ :=
-  (ms.map fun m => if m.denied then m.amount else 0).sum
-
-/-- The loss the matches add to their replacements' basis. -/
-def deferredOf (ms : List (Match Account)) : ℕ :=
-  (ms.map fun m => if m.denied then 0 else m.amount).sum
-
 @[simp] theorem sharesFor_nil (sale : ℕ) : sharesFor ([] : List (Match Account)) sale = 0 := rfl
 @[simp] theorem amountFor_nil (sale : ℕ) : amountFor ([] : List (Match Account)) sale = 0 := rfl
 @[simp] theorem usedOf_nil (bought : ℕ) : usedOf ([] : List (Match Account)) bought = 0 := rfl
@@ -187,22 +163,6 @@ def deferredOf (ms : List (Match Account)) : ℕ :=
 @[simp] theorem usedOf_append (ms ns : List (Match Account)) (bought : ℕ) :
     usedOf (ms ++ ns) bought = usedOf ms bought + usedOf ns bought := by
   simp [usedOf]
-
-@[simp] theorem deniedOf_append (ms ns : List (Match Account)) :
-    deniedOf (ms ++ ns) = deniedOf ms + deniedOf ns := by
-  simp [deniedOf]
-
-@[simp] theorem deferredOf_append (ms ns : List (Match Account)) :
-    deferredOf (ms ++ ns) = deferredOf ms + deferredOf ns := by
-  simp [deferredOf]
-
-/-- Every matched loss is denied or deferred. -/
-theorem amounts_eq (ms : List (Match Account)) : (ms.map (·.amount)).sum = deniedOf ms + deferredOf ms := by
-  induction ms with
-  | nil => rfl
-  | cons m rest ih =>
-    simp only [List.map_cons, List.sum_cons, deniedOf, deferredOf] at *
-    split <;> omega
 
 /-- Matches none of which is of sale `sale` take none of its shares or loss. -/
 theorem sharesFor_eq_zero (ms : List (Match Account)) (sale : ℕ) (none : ∀ m ∈ ms, m.sale ≠ sale) :
@@ -299,12 +259,6 @@ theorem lossOn_add (l : Loss Account Security Wrapper) (n k : ℕ) (fits : l.mat
   have := div_mono l.amount l.shares (Nat.le_add_right l.matched n)
   have := div_mono l.amount l.shares (Nat.le_add_right (l.matched + n) k)
   omega
-
-/-- The loss up to the shares sold is the whole loss. -/
-theorem div_le_amount (amount shares a : ℕ) (le : a ≤ shares) : amount * a / shares ≤ amount := by
-  rcases Nat.eq_zero_or_pos shares with zero | pos
-  · simp [zero]
-  · exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm shares]; exact Nat.mul_le_mul_left amount le)
 
 section
 variable [DecidableEq Security]

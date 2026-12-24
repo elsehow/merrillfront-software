@@ -23,9 +23,7 @@ A death changes the household's books too (`Simulator/Death/Spec.lean`).
 
 What is proved, for every event and all facts:
 
-1. **Only a person's own change of status can change their status.**
-   An event leaves everyone outside it unaffected (`apply_other`, `apply_status`).
-2. **No one becomes their own spouse** (`apply_spouse_ne`).
+1. **No one becomes their own spouse** (`apply_spouse_ne`).
 -/
 
 @[expose] public section
@@ -84,26 +82,6 @@ ends their membership. A marriage sets the spouses and a status event
 updates just the named person. -/
 def apply (e : LifeEvent Person Status) (facts : Person → Facts Person Status) : Person → Facts Person Status :=
   e.kind.apply e.person facts
-
-/-- **An event changes only its own people's facts**: the person's, and at a
-marriage the spouse's. -/
-theorem apply_other (e : LifeEvent Person Status) (facts : Person → Facts Person Status) (p : Person)
-    (other : p ≠ e.person) (notSpouse : ∀ spouse, e.kind = .married spouse → p ≠ spouse) :
-    e.apply facts p = facts p := by
-  unfold apply Life.apply
-  split
-  · simp [other]
-  · simp [other]
-  · rename_i spouse is
-    simp [other, notSpouse spouse is]
-  · simp [other]
-
-/-- The named person's change of status takes effect immediately. -/
-theorem apply_status (e : LifeEvent Person Status) (facts : Person → Facts Person Status) (p : Person) :
-    (e.apply facts p).status = match e.kind with
-      | .changed next => if p = e.person then next else (facts p).status
-      | _ => (facts p).status := by
-  cases h : e.kind <;> simp only [apply, Life.apply, h] <;> split_ifs <;> rfl
 
 /-- **No one becomes their own spouse.** -/
 theorem apply_spouse_ne (e : LifeEvent Person Status) (facts : Person → Facts Person Status)

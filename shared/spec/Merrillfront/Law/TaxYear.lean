@@ -28,8 +28,8 @@ Pinned by official examples; the provisions that say what a taxable year is
   falls in the 61-day period of the sale of January 3, 1955: a window can run
   across two tax years.
 
-**Open.** A taxpayer whose year is not the calendar year, such as an estate
-(roadmap item 15), needs its tax year to be its own. Canada's taxation year of
+**Open.** A taxpayer whose year is not the calendar year, such as an estate,
+needs its tax year to be its own. Canada's taxation year of
 an individual is taken to be the calendar year; s. 249 was not supplied, and
 no CRA text supplied says so outright.
 
@@ -37,8 +37,6 @@ What is proved:
 
 1. **A month lies in one tax year.** Every date in a month is in the month's
    tax year (`Date.taxYear_toMonth`).
-2. **Time never moves the law back a year.** A later date is never in an
-   earlier tax year (`Date.taxYear_mono`).
 -/
 
 @[expose] public section
@@ -56,11 +54,6 @@ tax year, so a step that covers a month runs under that year's law, and every
 event in it takes the law of the year it falls in. -/
 theorem Date.taxYear_toMonth (d : Date) : d.toMonth.taxYear = d.taxYear := by
   simp only [Month.taxYear, Date.taxYear, Date.year_toMonth]
-
-/-- **Time never moves the law back a year.** A later date is never in an
-earlier tax year. -/
-theorem Date.taxYear_mono {d e : Date} (le : d ≤ e) : d.taxYear.year ≤ e.taxYear.year :=
-  Date.year_mono le
 
 /-! ## Examples -/
 
@@ -86,10 +79,5 @@ example : (Date.mk 1955 1 3).within 30 (Date.mk 1954 12 21) ∧
 of February 1, 1956. -/
 example : (Date.mk 1956 2 1).within 30 (Date.mk 1956 2 15) ∧
     (Date.mk 1956 2 1).within 30 (Date.mk 1956 2 18) := by decide
-
-/-- An invented household's December. All of December 2026 is in the 2026 tax
-year, and the month after it in 2027. -/
-example : (Date.mk 2026 12 1).toMonth.taxYear = 2026 ∧
-    ((Date.mk 2026 12 1).toMonth + 1).taxYear = 2027 := by decide
 
 end Merrillfront

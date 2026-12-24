@@ -75,7 +75,7 @@ fn canadian_part(out: &mut String, name: &str, p: &Part, basic_from: &str, basic
 }
 
 /// The year whose blocks name figures the specification's proofs read:
-/// `federal29From`, `federal33From`, `lower2026` and `seniorThrough`.
+/// `federal29From`, `federal33From` and `seniorThrough`.
 const NAMED: i32 = 2026;
 
 /// The marked Canadian block for a vendored year.
@@ -205,8 +205,8 @@ fn per_filing<T>(
     }
 }
 
-/// The marked US block for a vendored year: 2026's (`NAMED`) with its lower
-/// bands and the senior deduction's last year named; another's unstated
+/// The marked US block for a vendored year: 2026's (`NAMED`) with
+/// the senior deduction's last year named; another's unstated
 /// retirement limits a parameter of its rates.
 pub fn us(year: i32) -> String {
     let named = year == NAMED;
@@ -221,13 +221,6 @@ pub fn us(year: i32) -> String {
         writeln!(out, "def {name}{year} : Schedule :=").unwrap();
         out.push_str(&schedule(s, 10_000, |n| n.to_string()));
         out.push('\n');
-    }
-    if named {
-        writeln!(
-            out,
-            "def lower{year} : List Band := single{year}.bands.take 5\n"
-        )
-        .unwrap();
     }
     if limits_unstated {
         writeln!(out, "def rates{year} (limits : Limits) : Rates where").unwrap();

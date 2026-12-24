@@ -205,16 +205,4 @@ theorem prepare_preserves_shape (allocation : SaleAllocationPreservesLength)
   have afterLength := prepare_loop1_preserves_length allocation basis rows groups 0#usize after allocated
   exact ⟨tables, afterLength.trans basisLength, rowsLength⟩
 
-theorem prepare_shape_spec (allocation : SaleAllocationPreservesLength)
-    (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (y : taxes.returns.Year1)
-    (P : (alloc.vec.Vec Weights × alloc.vec.Vec taxes.returns.sales.Sources) × taxes.returns.Year1 → Prop)
-    (ready : taxes.returns.sales.prepare input paid sales y ⦃ r => P r ⦄) :
-    taxes.returns.sales.prepare input paid sales y ⦃ r => SalePreparationShape input y r ∧ P r ⦄ := by
-  cases ok : taxes.returns.sales.prepare input paid sales y with
-  | ret r =>
-    simp only [ok, WP.spec_ok] at ready ⊢
-    exact ⟨prepare_preserves_shape allocation input paid sales y r ok, ready⟩
-  | vis _ _ | div => simp [ok] at ready
-
 end Merrillfront.Law.RustTaxes

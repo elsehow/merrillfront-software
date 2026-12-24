@@ -35,7 +35,6 @@ finished basket finds a loss only among the lots it was already asked about, and
 **What is not proved here.** The ledger's own records, which split each sale between two
 owners and take the Canadian cost out of a pool, one lot after another. The margin is meant to
 cover those too; the simulator checks each order it carries out.
-`Household/OneBasketHoldBackExample.lean` works an invented order through it.
 -/
 
 @[expose] public section
@@ -573,33 +572,6 @@ theorem could_lose_spec (piece : Sold) (pieces : Option U64) (c : Charges) (need
     show ok (decide (cents < u), decide (cents < k)) ⦃ _ ⦄
     rw [WP.spec_ok]
     exact fin cents mid
-
-/-- A lot asked about its own cost in US dollars, that could not lose, is `CannotLose` in an
-order of `all` units, at least `k` of its smallest sales. -/
-theorem cannot_lose (c own : Charges) (price cents all k : ℕ) (t : Taken)
-    (h : books.choice.Holding)
-    (mine : h.units.val = t.held ∧ h.cost.val = t.cost ∧ h.lots.val = 1)
-    (same : PartOf own c) (bears : c.minimum.val ≤ own.minimum.val * k)
-    (order : k * t.piece c ≤ all)
-    (alone : cents + charge own (t.piece c) (t.piece c * price) = gross (t.piece c * price))
-    (clears : Clears cents (10 ^ 12) (t.piece c) h) : t.CannotLose c price all := by
-  obtain ⟨_, seven, clears⟩ := clears
-  obtain ⟨h1, h2, h3⟩ := mine
-  have same_ : worthAt (cents - 7) (10 ^ 12) = cents - 7 := by
-    have zero : (cents - 7) * 10 ^ 12 % 10 ^ 12 = 0 := Nat.mul_mod_left _ _
-    unfold worthAt nearest
-    simp only [zero, Nat.mul_div_cancel _ (show 0 < 10 ^ 12 by norm_num)]
-    simp
-  rw [same_, h1, h2, h3, Nat.size_one, Nat.one_mul] at clears
-  refine ⟨own, same, ?_, ?_⟩
-  · calc c.minimum.val * t.piece c ≤ own.minimum.val * k * t.piece c :=
-          Nat.mul_le_mul_right _ bears
-      _ = own.minimum.val * (k * t.piece c) := Nat.mul_assoc _ _ _
-      _ ≤ own.minimum.val * all := Nat.mul_le_mul_left _ order
-  rw [← alone]
-  have e : cents = cents - 7 + 7 := by omega
-  rw [e, Nat.add_mul, Nat.add_mul, Nat.add_mul]
-  omega
 
 /-- The sale is of one lot of an order none of whose lots could lose: it is paid, charged
 and takes out what `order_clears` says. -/

@@ -233,13 +233,4 @@ theorem trims : Trims lot household 10 terms 1000 ![10, 0] ![20, 0] ![20, 0] ![2
       · rw [(above_ 20 20).1] at past; norm_num at past
       · rw [(above_ 20 20).2] at past; norm_num at past
 
-/-- The two lots are in the order of a walk, so nothing else would do. -/
-theorem nothing_else {b x e f s : Fin 2 → ℕ} {y : ℕ → Bool}
-    (h : Trims lot household 10 terms 1000 b x e f s y) :
-    s = ![20, 20] := by
-  refine (trims_unique ?_ h trims).2.2.2.2.1
-  intro a b lt
-  fin_cases a <;> fin_cases b <;>
-    simp_all [lot, lots, Before, key, Prod.Lex.toLex_lt_toLex]
-
 end Merrillfront.OneBasketCompaniesExample

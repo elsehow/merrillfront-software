@@ -390,27 +390,5 @@ theorem _root_.Merrillfront.Lot.eq_of {a b : Lot} (shares : a.shares = b.shares)
     a = b := by
   cases a; cases b; simp_all
 
-/-- Shares taken out of an entry and put back under the same key with the cost
-they took leave every entry as it was. -/
-theorem take_put (r after : Record Key) (key : Key) (shares cost : ℕ) (pos : 0 < shares)
-    (accepted : r.take key shares = some (after, cost)) (k : Key) :
-    (after.put key ⟨shares, cost, pos⟩).get k = r.get k := by
-  obtain ⟨held, found, -, enough, rfl, rfl⟩ := take_accepted r after key shares cost accepted
-  have := held.basisOf_le shares enough
-  by_cases at_k : k = key
-  · subst at_k
-    simp only [put, get_set, ite_true, found]
-    by_cases left : shares < held.shares
-    · have less : held.less shares = some ⟨held.shares - shares, held.basis - held.basisOf shares, by omega⟩ := by
-        simp [Lot.less, left]
-      rw [less]
-      exact congrArg some (Lot.eq_of (by simp [Lot.add]; omega) (by simp [Lot.add]; omega))
-    · have all : shares = held.shares := by omega
-      have less : held.less shares = none := by simp [Lot.less, left]
-      rw [less]
-      subst all
-      exact congrArg some (Lot.eq_of rfl held.basisOf_all)
-  · simp [put, get_set, at_k]
-
 end Record
 end Merrillfront

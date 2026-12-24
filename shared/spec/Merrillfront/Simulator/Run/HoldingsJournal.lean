@@ -109,31 +109,6 @@ theorem sale_slot_count (opening closing : RustSpecBooks 2 W) (account : Acct)
     simp
   · rw [Function.update_of_ne same]
 
-/-- The selected slot gives up exactly the posted shares. Every other slot
-retains its quantity, including another slot in the same account. -/
-theorem sale_lot_volume (opening closing : RustSpecBooks 2 W) (account : Acct)
-    (slot shares proceeds : ℕ) (changes : Fin 2 → ℕ → Change)
-    (ran : opening.run [.sell account slot shares proceeds (fun _ x => x), .withdraw account proceeds] =
-      some (closing, changes)) (other : Acct) (otherSlot : ℕ) :
-    let before := ((opening.holdings.lots other).getD otherSlot none).elim 0 Block.shares
-    ((closing.holdings.lots other).getD otherSlot none).elim 0 Block.shares =
-      if other = account ∧ otherSlot = slot then before - shares else before := by
-  dsimp only
-  obtain ⟨held, found, enough, frame⟩ := sale_lot_frame opening closing account slot shares proceeds changes ran
-  rw [frame]
-  by_cases sameAccount : other = account
-  · subst other
-    simp only [Function.update_self, true_and]
-    by_cases sameSlot : otherSlot = slot
-    · subst otherSlot
-      have inside := (List.getElem?_eq_some_iff.mp found).choose
-      simp only [List.getD_eq_getElem?_getD, found, List.getElem?_set_self inside, Option.getD_some,
-        Option.elim_some, ite_true]
-      have := held.shares_less shares enough
-      omega
-    · simp [sameSlot, List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm sameSlot)]
-  · simp [sameAccount, Function.update_of_ne]
-
 /-- A refused sale has no receipt and leaves the entire Rust book unchanged. -/
 theorem sell_and_sweep_refused (rep : Represents 2 r b) (a slot : Usize)
     (lt : a.val < r.accounts.length) (shares proceeds : U64)

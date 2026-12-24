@@ -63,17 +63,6 @@ private theorem annualDispositionPool_from_estimate {P : Type} (g : Given P ℕ)
   cases taxesInCanada <;> by_cases zero : Returns.netCapital filed = 0 <;>
     simp [annualDispositionPool, annualDispositionEstimate, zero, share]
 
-/-- Apportionment cannot assign more tax to the inclusion than the entire
-Canadian bill before credits. -/
-theorem annualDispositionPool_le {P : Type} (g : Given P ℕ) (p : P)
-    (cad usd : List (Payment P ℕ Item × CanadaUS.Item)) (r : Canada.Rates)
-    (filed : Canada.Return) (taxesInCanada : Bool) :
-    annualDispositionPool g p cad usd r filed taxesInCanada ≤ Canada.Return.tax r { filed with foreignTax := 0 } := by
-  unfold annualDispositionPool
-  split
-  · exact share_le _ _ _
-  · exact Nat.zero_le _
-
 private theorem dispositionBase_after_deduction {P : Type} (g : Given P ℕ) (p : P)
     (cad usd : List (Payment P ℕ Item × CanadaUS.Item)) (net deduction : ℕ) :
     let gross := Returns.caBaseAt g p cad usd net .canada 0
@@ -273,25 +262,6 @@ theorem preparationPoolAt_spec {P : Type} (who : Usize → P) (g : Given P ℕ) 
     step with share_spec bill net whole fits as ⟨pool, poolEq⟩
     simp [poolEq, wholeEq, netValue]
 
-/-- If Canada does not tax the member or the capital inclusion is fully
-offset, preparation returns zero without reading the payment rows. -/
-theorem preparationPoolAt_zero (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (y : taxes.returns.Year1) (p : Usize) (member : taxes.returns.Person)
-    (filed : taxes.canada.Return) (filedAt : y.filed.val[p.val]? = some filed)
-    (skip : member.canada_view.taxes = false ∨ Returns.netCapital (canadaReturn filed) = 0) :
-    preparationPoolAt input paid y p member ⦃ r => r = 0#u128 ⦄ := by
-  unfold preparationPoolAt
-  step with read_index_spec y.filed p filed filedAt as ⟨entry, readEntry⟩
-  subst entry
-  step with canada_capital_spec filed.income as ⟨gain, gainEq⟩
-  step with canada_loss_deduction_spec filed as ⟨loss, lossEq⟩
-  step with sub_spec gain loss as ⟨net, netEq⟩
-  rcases skip with taxesFalse | noGain
-  · by_cases zero : net = 0#u128 <;> simp [preparationPoolBase, preparationPoolValue, taxesFalse, zero]
-  · have zero : net = 0#u128 := UScalar.eq_of_val_eq
-      (by rw [netEq, gainEq, lossEq]; exact noGain)
-    simp [preparationPoolBase, preparationPoolValue, zero]
-
 /-- Read the computed pool back as a successful Rust result. -/
 theorem preparationPoolAt_value {input paid y p member expected}
     (ready : preparationPoolAt input paid y p member ⦃ r => r.val = expected ⦄) :
@@ -310,31 +280,6 @@ def preparedMemberSummaryAtValue (member : taxes.returns.Person)
   preparedSummaryWithCarry member
     (StockSales.classifyAll member.facts.status.resident_in_canada pool
       (sales.map (·.canada.toNat)).sum sales)
-
-/-- Build the summary's checked inputs from the annual pool theorem and the
-classifier's sale and arithmetic bounds at the modeled amount. -/
-theorem saleSummaryAtInputs_of_pool_spec
-    {input : taxes.returns.Input} {paid : alloc.vec.Vec taxes.Payment}
-    {sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)}
-    {base : taxes.returns.Year1} {p : Usize} {member : taxes.returns.Person}
-    {annualUS annualCA : I128} {pool : ℕ}
-    (memberAt : input.people.val[p.val]? = some member)
-    (usAt : base.us_gain.val[p.val]? = some annualUS) (caAt : base.ca_gain.val[p.val]? = some annualCA)
-    (shortFits : member.us_short_gain.val ≤ big ∧ member.us_short_loss.val ≤ big)
-    (linkedUsFits : ((preparedLinkedAt sales (alloc.vec.Vec.new _) p).val.map (·.us.val.natAbs)).sum ≤ big)
-    (linkedCaFits : ((preparedLinkedAt sales (alloc.vec.Vec.new _) p).val.map (·.canada.val.natAbs)).sum ≤ big)
-    (linkedLongFits : ((preparedLinkedAt sales (alloc.vec.Vec.new _) p).val.map (·.long.val.natAbs)).sum ≤ big)
-    (poolSpec : preparationPoolAt input paid base p member ⦃ r => r.val = pool ⦄)
-    (classifier : ∀ actual : U128, actual.val = pool →
-      PreparedClassificationBounds (preparedLinkedAt sales (alloc.vec.Vec.new _) p)
-        (projectedResidual (preparedResidualGains (preparedLinkedAt sales (alloc.vec.Vec.new _) p) member annualUS annualCA))
-        actual) :
-    Nonempty (SaleSummaryAtInputs input paid sales base p
-      (preparedMemberSummaryAtValue member (preparedLinkedAt sales (alloc.vec.Vec.new _) p) annualUS annualCA pool)) := by
-  obtain ⟨actual, read, value⟩ := preparationPoolAt_value poolSpec
-  refine ⟨⟨member, annualUS, annualCA, actual, memberAt, usAt, caAt, read, shortFits,
-    linkedUsFits, linkedCaFits, linkedLongFits, classifier actual value, ?_⟩⟩
-  simp [preparedMemberSummary, preparedMemberSummaryAtValue, value]
 
 private theorem computed {A : Type} {result : Result A} {P : A → Prop}
     (ready : WP.spec result P) : ∃ value, result = .ok value ∧ P value := by
@@ -479,21 +424,6 @@ theorem preparationPoolAt_tables_and_paid_spec (hs : (input x).Small) (hd : (inp
     · simpa only [Stages.At.netGain, second.filed] using netEq
     · simpa only [itemsCAEq, itemsUSEq, ← rates, second.filed] using estimateEq
 
-/-- Read the estimated disposition pool from the annual filing stage and
-the aligned native payment tables. -/
-theorem preparationPoolAt_tables_spec (hs : (input x).Small) (hd : (input x).Describes g us ca)
-    (ctx : AssemblyView x g ca)
-    (assembly : AssemblyInputs ctx) {y : taxes.returns.Year1}
-    (tables : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y)
-    (q : Fin x.people.length) (p : Usize) (index : p.val = q.val)
-    (member : taxes.returns.Person) (memberAt : x.people.val[p.val]? = some member) :
-    preparationPoolAt x ctx.cad y p member ⦃ r =>
-      r.val = annualDispositionPool g q (Stages.xsCA g ca ctx.views.canada q)
-        (Stages.xsCA g ca ctx.views.us q) ca.rates
-        (Stages.At.filed g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q)
-        member.canada_view.taxes ⦄ :=
-  (preparationPoolAt_tables_and_paid_spec hs hd ctx assembly tables q p index member memberAt).1
-
 /-- The common-unit entry reads the same payment rows in both views and
 uses the native amounts directly for the paid credits. -/
 theorem preparationPoolAt_common_and_paid_spec (hs : (input x).Small) (hd : (input x).Describes g us ca)
@@ -516,17 +446,6 @@ theorem preparationPoolAt_common_and_paid_spec (hs : (input x).Small) (hd : (inp
       fun _ _ same _ => same⟩
   have estimates := preparationPoolAt_tables_and_paid_spec hs hd common ready tables q p index member memberAt
   exact estimates
-
-theorem preparationPoolAt_common_spec (hs : (input x).Small) (hd : (input x).Describes g us ca)
-    {y : taxes.returns.Year1} (tables : TablesRep x g us ca y)
-    (q : Fin x.people.length) (p : Usize) (index : p.val = q.val)
-    (member : taxes.returns.Person) (memberAt : x.people.val[p.val]? = some member) :
-    preparationPoolAt x x.paid y p member ⦃ r =>
-      let items := Stages.xsCA g ca (paidS x) q
-      r.val = annualDispositionPool g q items items ca.rates
-        (Stages.At.filed g us ca (Stages.Views.common (paidS x)) (usGainS x g us) (caGainS x g ca)
-          (input x).carried q) member.canada_view.taxes ⦄ :=
-  (preparationPoolAt_common_and_paid_spec hs hd tables q p index member memberAt).1
 
 end Tables
 

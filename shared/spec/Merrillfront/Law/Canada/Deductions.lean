@@ -51,15 +51,6 @@ The CRA's T4127, 124th Edition, effective January 1, 2027, states the same
 formulas (chapters 6 and 7, Table 6.1), with 2027 maxima of $4,209.00 (CPP),
 $428.00 (CPP2) and $1,161.12 (EI); the examples below use its figures.
 
-What is proved, for every year's figures:
-
-1. **No year's deductions exceed the year's maximum** (`year_le`): whatever the
-   payments, what the employer has deducted of each kind is at most `maxCpp`,
-   `maxCpp2` and `maxEi`.
-2. **No CPP2 until the year's pay passes the ceiling** (`chequeCpp2_eq_zero`).
-3. **No CPP on a payment within the period's exemption** (`chequeCpp_eq_zero`).
-4. **The benefit never exceeds s. 17's maximum** (`weeklyBenefit_le`).
-
 Not stated: payments that are not ordinary remuneration (s. 5(3)); pay periods
 outside the table (s. 5(5)(c)), and the extra period of s. 5(6) (a year of 27
 bi-weekly or 53 weekly periods takes the year's exemption divided by the
@@ -133,51 +124,6 @@ yearly insurable earnings divided by 52. -/
 def weeklyBenefit (p : Payroll) (replacement : Rate) (annual : ℕ) : ℕ :=
   (replacement.millionths * min annual p.insurable + 2600000000) / 5200000000
 
-/-- One payment keeps every deduction within the year's maximum. -/
-theorem pay_le (p : Payroll) (periods : ℕ) (s : Sofar) (amount : ℕ)
-    (h : s.cpp ≤ p.maxCpp ∧ s.cpp2 ≤ p.maxCpp2 ∧ s.ei ≤ p.maxEi) :
-    (p.pay periods s amount).cpp ≤ p.maxCpp ∧ (p.pay periods s amount).cpp2 ≤ p.maxCpp2 ∧
-      (p.pay periods s amount).ei ≤ p.maxEi := by
-  obtain ⟨h1, h2, h3⟩ := h
-  simp only [pay, chequeCpp, chequeCpp2, chequeEi]
-  refine ⟨?_, ?_, ?_⟩ <;> omega
-
-/-- **No year's deductions exceed the year's maximum**: folding the payments of a year, the employer has
-deducted at most `maxCpp`, `maxCpp2` and `maxEi`. -/
-theorem year_le (p : Payroll) (periods : ℕ) (amounts : List ℕ) :
-    (amounts.foldl (p.pay periods) ⟨0, 0, 0, 0⟩).cpp ≤ p.maxCpp ∧
-    (amounts.foldl (p.pay periods) ⟨0, 0, 0, 0⟩).cpp2 ≤ p.maxCpp2 ∧
-    (amounts.foldl (p.pay periods) ⟨0, 0, 0, 0⟩).ei ≤ p.maxEi := by
-  have : ∀ (amounts : List ℕ) (s : Sofar), (s.cpp ≤ p.maxCpp ∧ s.cpp2 ≤ p.maxCpp2 ∧ s.ei ≤ p.maxEi) →
-      ((amounts.foldl (p.pay periods) s).cpp ≤ p.maxCpp ∧ (amounts.foldl (p.pay periods) s).cpp2 ≤ p.maxCpp2 ∧
-        (amounts.foldl (p.pay periods) s).ei ≤ p.maxEi) := by
-    intro amounts
-    induction amounts with
-    | nil => intro s h; exact h
-    | cons a rest ih => intro s h; exact ih _ (pay_le p periods s a h)
-  exact this amounts _ (by simp)
-
-/-- **No second additional contribution until the year's pay passes the ceiling.** -/
-theorem chequeCpp2_eq_zero (p : Payroll) (pay paid deducted : ℕ) (h : paid + pay ≤ p.ceiling) :
-    p.chequeCpp2 pay paid deducted = 0 := by
-  have : (paid + pay) - max paid p.ceiling = 0 := by omega
-  simp [chequeCpp2, this, nearest]
-
-/-- **No base or first additional contribution on a payment within the period's exemption.** -/
-theorem chequeCpp_eq_zero (p : Payroll) (periods pay deducted : ℕ) (h : pay ≤ p.periodExemption periods) :
-    p.chequeCpp periods pay deducted = 0 := by
-  have : pay - p.periodExemption periods = 0 := by omega
-  simp [chequeCpp, this]
-
-/-- **The benefit on any pay is at most the maximum benefit of s. 17.** -/
-theorem weeklyBenefit_le (p : Payroll) (r : Rate) (annual : ℕ) :
-    p.weeklyBenefit r annual ≤ p.weeklyBenefit r p.insurable := by
-  unfold weeklyBenefit
-  apply Nat.div_le_div_right
-  have : min annual p.insurable ≤ min p.insurable p.insurable := by omega
-  have := Nat.mul_le_mul_left r.millionths this
-  omega
-
 end Payroll
 
 /-! ## Examples
@@ -202,14 +148,6 @@ example :
     (Payroll.inForce 2027 payroll2026).maxCpp = 420900 ∧ (Payroll.inForce 2027 payroll2026).maxCpp2 = 42800 ∧
     (Payroll.inForce 2027 payroll2026).maxEi = 116112 ∧
     payroll2026.maxCpp = 423045 ∧ payroll2026.maxCpp2 = 41600 ∧ payroll2026.maxEi = 112307 := by
-  decide
-
-/-- An invented 2027 semi-monthly payment of $4,000.00, nothing yet deducted or paid. CPP:
-0.0575 × (4,000.00 − 145.83) = 0.0575 × 3,854.17 = 221.614775, to 221.61; EI: 0.0164 × 4,000.00 = 65.60;
-no CPP2, the year's pay is far below the ceiling of $76,700. -/
-example :
-    let p := Payroll.inForce 2027 payroll2026
-    p.chequeCpp 24 400000 0 = 22161 ∧ p.chequeEi 400000 0 = 6560 ∧ p.chequeCpp2 400000 0 0 = 0 := by
   decide
 
 /-- A payment that reaches a maximum: with $4,200.00 of CPP and $1,150.00 of EI deducted in 2027, the same

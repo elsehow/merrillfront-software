@@ -26,11 +26,6 @@ open Aeneas Aeneas.Std books.broker_cash
 
 namespace Merrillfront.BrokerCash.Native
 
-private theorem plus128 {x y z : U128} (h : x.checked_add y = some z) : z.val = x.val + y.val := by
-  have spec := U128.checked_add_bv_spec x y
-  rw [h] at spec
-  exact spec.2.1
-
 private theorem times128 {x y z : U128} (h : x.checked_mul y = some z) : z.val = x.val * y.val := by
   have spec := U128.checked_mul_bv_spec x y
   rw [h] at spec
@@ -50,14 +45,6 @@ private theorem plus32 {x y z : U32} (h : x.checked_add y = some z) : z.val = x.
   have spec := U32.checked_add_bv_spec x y
   rw [h] at spec
   exact spec.2.1
-
-private theorem minus64 {x y z : U64} (h : x.checked_sub y = some z) :
-    z.val + y.val = x.val ∧ y.val ≤ x.val := by
-  have spec := U64.checked_sub_bv_spec x y
-  rw [h] at spec
-  have := spec.2.1
-  have := spec.1
-  omega
 
 /-- The cent figure a conversion reports. -/
 abbrev Cents (x scale out : ℕ) : Prop := Rounding.Scaled x scale 2 false out
@@ -227,11 +214,6 @@ private theorem sub64_some (x y : U64) (h : y.val ≤ x.val) :
   cases eq : x.checked_sub y with
   | none => rw [eq] at spec; simp only at spec; omega
   | some z => rw [eq] at spec; exact ⟨z, rfl, spec.2.1⟩
-
-private theorem sub64_none {x y : U64} (h : x.checked_sub y = none) : x.val < y.val := by
-  have spec := U64.checked_sub_bv_spec x y
-  rw [h] at spec
-  exact spec
 
 /-- What a purchase takes from either cash view: the larger of its marked and
 limit amounts, its commission and its spread. -/

@@ -65,7 +65,6 @@ variable {n : ℕ} {year : TaxYear} (g : Given (Fin n) ℕ) (us : TaxTreatment y
   (ca : TaxTreatment year (Fin n) Wrapper Status Canada.Rates) (view : Views n)
   (usGain caGain : Fin n → ℤ) (carried : Fin n → Carry ℕ)
 
-
 def caFromUS (p : Fin n) (k : Kind) := (caBaseAt g p (xsCA g ca view.canada p) (xsCA g ca view.us p) 0 .canada 0).amount k .us
 def deducted (p : Fin n) := total fromUS fun k => Canada.overFifteen k (caFromUS g ca view p k)
   (usTax g us view.us usGain carried p k)
@@ -96,9 +95,6 @@ def left (p : Fin n) (k : Kind) := CanadaUS.leftover (usTax g us view.us usGain 
 def canadaPaid (p : Fin n) (c : US.Category) (s : Source) :=
   if s = .us then total (fromUS.filter (US.category · = c)) (left g us ca view usGain caGain carried p)
   else US.taxOn (before g us ca view usGain caGain carried p) (base g us ca view usGain caGain carried p) c s
-def received (p : Fin n) := usReceived g (year := year) p (xsUS g us view.us p) (usGain p)
-  .us (carried p).investment (contributedTo g.wrapper (view.us p) .ira)
-  (carried p).sponsorWages (carried p).usLosses (givenOf (view.us p) true)
 
 /-- A group's return given the member rows and the baskets supplied to the
 credit calculations. The regular and minimum calculations share the same
@@ -147,49 +143,25 @@ variable {n : ℕ} {year : TaxYear} (g : Given (Fin n) ℕ) (us : TaxTreatment y
   (ca : TaxTreatment year (Fin n) Wrapper Status Canada.Rates) (paid : Fin n → List (Payment (Fin n) ℕ Item))
   (usGain caGain : Fin n → ℤ) (carried : Fin n → Carry ℕ)
 
-
-abbrev caFromUS := At.caFromUS g ca (Views.common paid)
 abbrev deducted := At.deducted g us ca (Views.common paid) usGain carried
-abbrev creditable := At.creditable g us ca (Views.common paid) usGain carried
-abbrev filed := At.filed g us ca (Views.common paid) usGain caGain carried
 abbrev before := At.before g us ca (Views.common paid) usGain caGain carried
 abbrev after := At.after g us ca (Views.common paid) usGain caGain carried
 abbrev netGain := At.netGain g us ca (Views.common paid) usGain caGain carried
-abbrev base := At.base g us ca (Views.common paid) usGain caGain carried
-abbrev canadaOn := At.canadaOn g us ca (Views.common paid) usGain caGain carried
-abbrev credited := At.credited g us ca (Views.common paid) usGain caGain carried
-abbrev treaty := At.treaty g us ca (Views.common paid) usGain caGain carried
-abbrev left := At.left g us ca (Views.common paid) usGain caGain carried
-abbrev canadaPaid := At.canadaPaid g us ca (Views.common paid) usGain caGain carried
-abbrev received := At.received g us (Views.common paid) usGain carried
-abbrev caReturn := At.caReturn g us ca (Views.common paid) usGain caGain carried
-abbrev caReturns := At.caReturns g us ca (Views.common paid) usGain caGain carried
 
 /-! ### The specification's stages, read in the common view
 
 `Returns.assemble` is built from the stages of `Returns.Stage`; those it
 shares with the treaty's tables are the ones above, in the common view. -/
 
-theorem xsUS_eq (p : Fin n) : Returns.Stage.xsUS g us paid p = xsUS g us paid p := rfl
-theorem xsCA_eq (p : Fin n) : Returns.Stage.xsCA g ca paid p = xsCA g ca paid p := rfl
-theorem groups_eq : Returns.Stage.groups g us paid usGain = groups g us paid usGain := rfl
-theorem usTax_eq (p : Fin n) (k : Kind) :
-    Returns.Stage.usTax g us paid usGain carried p k = Stages.usTax g us paid usGain carried p k := rfl
 theorem atSource_eq (p : Fin n) (k : Kind) : Returns.Stage.atSource g us paid p k = Stages.atSource g us paid p k := rfl
 theorem deducted_eq (p : Fin n) :
     Returns.Stage.deducted g us ca paid usGain carried p = deducted g us ca paid usGain carried p := rfl
-theorem creditable_eq (p : Fin n) (k : Kind) :
-    Returns.Stage.creditable g us ca paid usGain carried p k = creditable g us ca paid usGain carried p k := rfl
-theorem filed_eq (p : Fin n) :
-    Returns.Stage.filed g us ca paid usGain caGain carried p = filed g us ca paid usGain caGain carried p := rfl
 theorem before_eq (p : Fin n) :
     Returns.Stage.before g us ca paid usGain caGain carried p = before g us ca paid usGain caGain carried p := rfl
 theorem after_eq (p : Fin n) :
     Returns.Stage.after g us ca paid usGain caGain carried p = after g us ca paid usGain caGain carried p := rfl
 theorem netGain_eq (p : Fin n) :
     Returns.Stage.netGain g us ca paid usGain caGain carried p = netGain g us ca paid usGain caGain carried p := rfl
-theorem caReturns_eq :
-    Returns.Stage.caReturns g us ca paid usGain caGain carried = caReturns g us ca paid usGain caGain carried := rfl
 
 end Stages
 

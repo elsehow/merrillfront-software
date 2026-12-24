@@ -158,15 +158,6 @@ theorem same_wrapper_spec (a b : taxes.Wrapper) :
     taxes.same_wrapper a b ⦃ r => r = decide (wrapper a = wrapper b) ⦄ := by
   cases a <;> cases b <;> simp [taxes.same_wrapper, taxes.wrapper_index, wrapper]
 
-theorem kind_injective {a b : taxes.Kind} (same : kind a = kind b) : a = b := by
-  cases a <;> cases b <;> simp_all [kind]
-
-theorem source_injective {a b : taxes.Source} (same : source a = source b) : a = b := by
-  cases a <;> cases b <;> simp_all [source]
-
-theorem wrapper_injective {a b : taxes.Wrapper} (same : wrapper a = wrapper b) : a = b := by
-  cases a <;> cases b <;> simp_all [wrapper]
-
 /-! ## Schedules -/
 
 /-- A flat rate, in millionths. -/
@@ -188,8 +179,6 @@ theorem owed_le (bands : List Band) (top : Rate) (income : ℕ) :
   have := Schedule.owed_raise bands top 0 income
   rw [Schedule.owed_zero, Nat.zero_add] at this
   simpa using this
-
-theorem band_rate_le (b : taxes.schedule.Band) : (band b).rate.millionths ≤ 1000000 := (band b).rate.le_whole
 
 theorem owed_cons (b : Band) (rest : List Band) (top : Rate) (income : ℕ) :
     Schedule.owed (b :: rest) top income = b.rate.millionths * min income b.width + Schedule.owed rest top (income - b.width) :=
