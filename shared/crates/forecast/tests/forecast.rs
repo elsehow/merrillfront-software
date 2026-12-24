@@ -1,0 +1,500 @@
+//! The forecast program on invented households.
+
+use forecast::{centred, input::Request, reads, run, throw};
+use serde_json::{Value, json};
+
+fn example() -> Value {
+    serde_json::from_str(include_str!("example.json")).unwrap()
+}
+
+fn answer(request: &Value) -> Value {
+    serde_json::to_value(run(request.to_string().as_bytes(), 8).unwrap()).unwrap()
+}
+
+fn refusal(request: &Value) -> String {
+    run(request.to_string().as_bytes(), 1)
+        .err()
+        .expect("a refusal")
+}
+
+/// The example with some places replaced, as its only case.
+fn with(changes: &[(&str, Value)]) -> Value {
+    let mut request = example();
+    request["cases"] = json!({ "only": {} });
+    for (at, value) in changes {
+        *request.pointer_mut(at).expect(at) = value.clone();
+    }
+    request
+}
+
+/// The first life of the only case.
+fn only(request: &Value) -> Value {
+    answer(request)["cases"]["only"]["lives"][0].clone()
+}
+
+/// So many of `of` with a chance of `p` each, within five standard deviations.
+fn about(so_many: usize, of: f64, p: f64) -> bool {
+    (so_many as f64 - of * p).abs() < 5. * (of * p * (1. - p)).sqrt()
+}
+
+// The statements of `Program/Forecast.lean`, on the program's own throws.
+
+#[test]
+fn every_month_of_history_comes_equally_often_at_every_point_in_a_life() {
+    let (months, block, of) = (84, 60, 42_000);
+    for month in [24_324, 24_340, 24_383, 24_384, 25_115] {
+        let mut seen = vec![0; months];
+        (0..of).for_each(|life| seen[reads(life, months, block, month)] += 1);
+        assert!(
+            seen.iter()
+                .all(|n| about(*n, of as f64, 1. / months as f64)),
+            "{month}: {seen:?}"
+        );
+    }
+}
+
+#[test]
+fn a_block_is_history_in_its_order_and_the_next_block_starts_anew() {
+    let (months, block) = (84, 60);
+    let follows = |life, month| {
+        reads(life, months, block, month) == (reads(life, months, block, month - 1) + 1) % months
+    };
+    assert!((0..100).all(|life| (24_301..24_360).all(|m| follows(life, m))));
+    let joined = (0..8_400).filter(|life| follows(*life, 24_360)).count();
+    assert!(about(joined, 8_400., 1. / 84.), "{joined}");
+}
+
+#[test]
+fn the_average_that_goes_in_comes_out() {
+    let history = [31_000_000, -42_000_000, 18_000_001, 9_000_000, -73_000_000];
+    let column = centred(&history, 6_500_000);
+    // Rounded down in `SCALE`ths, by less than one each.
+    assert!((0..5).contains(&(5 * 6_500_000_000 - column.iter().sum::<i128>())));
+    let moved: Vec<_> = column
+        .iter()
+        .zip(&history)
+        .map(|(c, h)| c - i128::from(*h) * 1000)
+        .collect();
+    assert!(moved.iter().all(|m| (m - moved[0]).abs() <= 1));
+}
+
+#[test]
+fn a_chance_comes_true_as_often_as_it_says() {
+    let below =
+        (0..100_000).filter(|life| throw(*life, "ann false", 24_325, 1_000_000_000) < 3_000_000);
+    assert!(about(below.count(), 100_000., 0.003));
+    let request = with(&[
+        ("/lives/count", json!(20_000)),
+        ("/months", json!(1)),
+        ("/wealth_at", json!([])),
+        (
+            "/world/switches/3/on/from",
+            json!({ "2027-01": 250_000_000 }),
+        ),
+    ]);
+    let answer = answer(&request);
+    let disabled = |l: &&Value| l["switched"].to_string().contains("disabled");
+    assert!(about(
+        answer["cases"]["only"]["lives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(disabled)
+            .count(),
+        20_000.,
+        0.25
+    ));
+}
+
+#[test]
+fn a_life_has_the_same_luck_whatever_the_policy_and_whoever_asks() {
+    let request = example();
+    let all = answer(&request);
+    let deaths = |case: &str| -> Vec<Vec<Value>> {
+        let dead = |l: &Value| {
+            let all = l["switched"].as_array().unwrap().iter();
+            all.filter(|s| ["ann", "bob"].contains(&s[1].as_str().unwrap()))
+                .cloned()
+                .collect()
+        };
+        all["cases"][case]["lives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(dead)
+            .collect()
+    };
+    assert_ne!(
+        all["cases"]["as believed"]["lives"],
+        all["cases"]["works until $2.5M"]["lives"]
+    );
+    assert_eq!(deaths("as believed"), deaths("works until $2.5M"));
+    // A life is the same life in another range, and on another number of threads.
+    let some = answer(&{
+        let mut r = request.clone();
+        r["lives"] = json!({ "first": 9, "count": 5 });
+        r
+    });
+    let case = "ten-year blocks";
+    assert_eq!(
+        some["cases"][case]["lives"],
+        json!(all["cases"][case]["lives"].as_array().unwrap()[9..14])
+    );
+    let one = serde_json::to_value(run(request.to_string().as_bytes(), 1).unwrap()).unwrap();
+    assert_eq!(one, all);
+}
+
+// What the answer says, where nothing is left to luck.
+
+/// Nobody dies, no price moves, nothing comes in, and all there is is
+/// `dollars` in the bank. Everything costs a cent, and trading nothing.
+fn still(dollars: u64) -> Value {
+    let mut request = with(&[
+        ("/lives/count", json!(1)),
+        ("/months", json!(24)),
+        ("/world/switches", json!([])),
+        ("/world/money", json!([])),
+        ("/policy/spending", json!([])),
+        ("/policy/decides", json!([])),
+        ("/wealth_at", json!(["2027-01", "2027-07", "2029-01"])),
+        (
+            "/household/history/0/events",
+            json!([{ "what": "other", "changes": [["bank", "usd", dollars * 100]] }]),
+        ),
+    ]);
+    for column in request["world"]["history"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        *column = json!([0]);
+    }
+    for expected in request["world"]["expected"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        *expected = json!(0);
+    }
+    for asset in request["world"]["assets"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        asset["pays"] = Value::Null;
+        asset["spread"] = json!(0);
+    }
+    for price in request["household"]["history"][1]["prices"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        *price = json!(1_000_000_000);
+    }
+    request
+}
+
+fn line(what: &str, dollars: u64, when: Value) -> Value {
+    let amount = json!({ "money": "usd", "real": false, "monthly": { "from": { "2027-01": dollars * 100 } } });
+    json!({ "what": what, "charity": false, "amount": amount, "when": when })
+}
+
+fn switch(state: &str, to: bool, which: &str, dollars: u64) -> Value {
+    let level = json!({ "money": "usd", "real": false, "monthly": { "from": { "2027-01": dollars * 100 } } });
+    json!({ "state": state, "to": to, "when": {}, "on": { which: level } })
+}
+
+#[test]
+fn the_first_line_is_paid_first_and_the_months_short_are_named() {
+    let mut request = still(10_000);
+    request["policy"]["spending"] = json!([
+        line("living", 3_000, json!({})),
+        line("travel", 1_000, json!({}))
+    ]);
+    request["months"] = json!(4);
+    request["wealth_at"] = json!(["2027-01", "2027-03", "2027-05"]);
+    let life = only(&request);
+    let line = |asked: u64, got: u64, short: &[&str]| json!({ "asked": asked, "got": got, "short": short });
+    assert_eq!(
+        life["spending"]["living"],
+        line(1_200_000, 800_000, &["2027-03", "2027-04"])
+    );
+    assert_eq!(
+        life["spending"]["travel"],
+        line(400_000, 200_000, &["2027-03", "2027-04"])
+    );
+    assert_eq!(life["wealth"], json!([1_000_000, 200_000, 0]));
+    assert_eq!(
+        (&life["end"], &life["switched"]),
+        (&Value::Null, &json!([]))
+    );
+}
+
+#[test]
+fn a_household_changes_course_by_its_own_wealth_that_very_month() {
+    let mut request = still(10_000);
+    request["policy"]["spending"] = json!([line("living", 1_000, json!({ "tight": false }))]);
+    request["policy"]["decides"] = json!([switch("tight", true, "below", 7_000)]);
+    let life = only(&request);
+    assert_eq!(life["switched"], json!([["2027-05", "tight", true]]));
+    assert_eq!(life["wealth"], json!([1_000_000, 600_000, 600_000]));
+}
+
+#[test]
+fn a_schedule_can_count_from_a_change() {
+    let mut request = still(10_000);
+    // Something begins in June. It costs $500 for two months, and then $100.
+    request["world"]["switches"] = json!([{
+        "state": "giving", "to": true, "when": {}, "on": { "from": { "2027-01": 0, "2027-06": 1_000_000_000 } }
+    }]);
+    let mut gift = line("gift", 0, json!({ "giving": true }));
+    gift["amount"]["monthly"] = json!({ "since": ["giving", { "0": 50_000, "2": 10_000 }] });
+    request["policy"]["spending"] = json!([gift]);
+    let life = only(&request);
+    // Two months at $500, and August 2027 to December 2028 at $100.
+    assert_eq!(
+        life["spending"]["gift"]["got"],
+        json!(2 * 50_000 + 17 * 10_000)
+    );
+    assert_eq!(life["switched"], json!([["2027-06", "giving", true]]));
+}
+
+#[test]
+fn a_pension_grows_with_the_months_worked() {
+    let mut request = still(10_000);
+    request["world"]["money"] = json!([{
+        "what": { "received": ["cpp", "ann"] }, "account": "bank", "per_month_of": "ann works",
+        "amount": { "money": "usd", "real": false, "monthly": { "from": { "2027-01": 0, "2027-06": 700 } } },
+        "when": { "ann": true }
+    }]);
+    // The world ends the work in April, after February and March.
+    request["world"]["switches"] = json!([{
+        "state": "ann works", "to": false, "when": {}, "on": { "from": { "2027-01": 0, "2027-04": 1_000_000_000 } }
+    }]);
+    // June and July, for two months of work.
+    let life = only(&request);
+    assert_eq!(life["wealth"][1], json!(1_000_000 + 2 * 2 * 700));
+}
+
+#[test]
+fn at_the_last_death_all_is_sold_and_paid_out() {
+    let mut request = still(10_000);
+    let certain = |who: &str, from: &str| json!({ "state": who, "to": false, "when": {}, "on": { "from": { "2027-01": 0, from: 1_000_000_000 } } });
+    request["world"]["switches"] = json!([certain("ann", "2027-04"), certain("bob", "2027-09")]);
+    let life = only(&request);
+    assert_eq!(
+        life["switched"],
+        json!([["2027-04", "ann", false], ["2027-09", "bob", false]])
+    );
+    let end = json!({ "month": "2027-09", "accounts": { "bank": 1_000_000, "ira": 0 }, "after_tax": 1_000_000 });
+    assert_eq!(life["end"], end);
+    assert_eq!(life["wealth"], json!([1_000_000, 1_000_000, null]));
+    assert_eq!(life["taxes"], json!([0, 0]));
+}
+
+#[test]
+fn prices_move_by_history_and_everything_is_told_in_todays_money() {
+    let mut request = still(1_000);
+    let bought = |what: &str| json!({ "what": { "had": { "us": 1, "canada": 1 } }, "changes": [["ira", what, 100_000_000]] });
+    let events = request["household"]["history"][0]["events"]
+        .as_array_mut()
+        .unwrap();
+    events.extend([bought("stock fund"), bought("bond fund")]);
+    // Months are all alike. The bond fund is in Canadian dollars.
+    let expected = json!({
+        "stocks": 10_000_000, "bonds": 20_000_000, "cad": -30_000_000, "us_prices": 5_000_000, "canadian_prices": 0
+    });
+    request["world"]["expected"] = expected;
+    request["world"]["assets"]["bond fund"]["money"] = json!("cad");
+    request["world"]["assets"]["stock fund"]["pays"] =
+        json!({ "item": { "interest": { "us_payer": true } }, "monthly": 4_000_000 });
+    let mut living = line("living", 1_000, json!({}));
+    living["amount"]["real"] = json!(true);
+    request["policy"]["spending"] = json!([living]);
+    request["policy"]["rule"]["drift"] = json!(1_000_000_000);
+    request["months"] = json!(1);
+    request["wealth_at"] = json!(["2027-01", "2027-02"]);
+    let life = only(&request);
+    let next = (100e6 * 1.01 + 100e6 * 1.02 * 0.97) / 1.005;
+    assert_eq!(life["wealth"][0], json!(200_100_000));
+    assert!(
+        (life["wealth"][1].as_f64().unwrap() - next).abs() < 2.,
+        "{next} {life}"
+    );
+    assert_eq!(life["spending"]["living"]["got"], json!(100_000));
+}
+
+// What it refuses.
+
+/// Every record's fields. The keys of the others are the caller's names.
+fn fields(v: &Value, at: String, all: &mut Vec<String>) {
+    const NAMED: [&str; 11] = [
+        "history", "expected", "assets", "from", "when", "people", "accounts", "states", "prices",
+        "cases", "since/1",
+    ];
+    match v {
+        Value::Object(map) => {
+            let named = NAMED.iter().any(|n| at.ends_with(&format!("/{n}")));
+            for (key, inner) in map {
+                let here = format!("{at}/{key}");
+                if !named {
+                    all.push(here.clone());
+                }
+                fields(inner, here, all);
+            }
+        }
+        Value::Array(list) => {
+            (list.iter().enumerate())
+                .for_each(|(i, inner)| fields(inner, format!("{at}/{i}"), all));
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn every_field_is_asked_for_and_no_other_is_taken() {
+    let request = with(&[("/cases", json!({}))]);
+    let mut all = Vec::new();
+    fields(&request, String::new(), &mut all);
+    assert!(all.len() > 200, "{}", all.len());
+    for at in all {
+        let (record, field) = at.rsplit_once('/').unwrap();
+        let without = |other: Option<&str>| {
+            let mut request = request.clone();
+            let record = request
+                .pointer_mut(record)
+                .unwrap()
+                .as_object_mut()
+                .unwrap();
+            let value = record.remove(field).unwrap();
+            if let Some(other) = other {
+                record.insert(field.into(), value.clone());
+                record.insert(other.into(), value);
+            }
+            serde_json::from_value::<Request>(request).is_err()
+        };
+        assert!(without(None), "{at} may be missing");
+        assert!(without(Some("whatever")), "{at} may have company");
+    }
+}
+
+#[test]
+fn what_makes_no_sense_is_refused() {
+    let refused = |at: &str, value: Value, why: &str| {
+        let reason = refusal(&with(&[(at, value)]));
+        assert!(reason.contains(why), "{at}: {reason}");
+    };
+    refused(
+        "/policy/fitted_on",
+        json!([{ "first": 15, "count": 1 }]),
+        "fitted to",
+    );
+    refused(
+        "/policy/fitted_on",
+        json!([{ "first": 9, "count": u64::MAX }]),
+        "fitted to",
+    );
+    refused("/lives/count", json!(0), "no lives");
+    refused("/wealth_at", json!(["2093-02"]), "not lived");
+    refused(
+        "/world/expected",
+        json!({ "stocks": 0 }),
+        "no expected average of \"bonds\"",
+    );
+    refused("/world/history/bonds", json!([0]), "months");
+    refused(
+        "/world/expected/stocks",
+        json!(-990_000_000),
+        "loses everything",
+    );
+    refused(
+        "/world/leave_out",
+        json!([["1969-01", "1970-02"]]),
+        "leave out",
+    );
+    refused("/world/block_months", json!(0), "blocks");
+    let pays = json!({ "item": "cpp", "monthly": 1 });
+    refused("/world/assets/us_prices/pays", pays, "more than it can");
+    refused(
+        "/world/assets/usd/pays/monthly",
+        json!(1_000_000_000),
+        "more than it can",
+    );
+    refused("/world/assets/usd/follows", json!("cad"), "a dollar");
+    refused(
+        "/world/assets/stock fund/follows",
+        json!("stock"),
+        "nothing here is called \"stock\"",
+    );
+    refused(
+        "/world/switches/0/on/from",
+        json!({ "2027-02": 1 }),
+        "first month",
+    );
+    refused(
+        "/world/switches/0/on/from",
+        json!({ "2027-01": 1_000_000_001 }),
+        "chance",
+    );
+    refused(
+        "/world/switches/0/on/from",
+        json!({ "2027-1": 1 }),
+        "not a month",
+    );
+    refused(
+        "/world/money/0/when",
+        json!({ "ann works": true }),
+        "\"ann\" is true",
+    );
+    refused("/policy/decides/0/state", json!("bob"), "who lives");
+    refused("/policy/rule/accounts", json!(["bank"]), "every account");
+    refused("/policy/rule/target", json!(800_000_001), "millionths");
+    refused(
+        "/household/accounts/bank/owners",
+        json!(["ann", "bob"]),
+        "not supported",
+    );
+    refused(
+        "/household/states",
+        json!({ "ann": true }),
+        "a person's name",
+    );
+    refused("/household/people/ann/spouse", Value::Null, "not married");
+    refused("/household/history/1/prices", Value::Null, "today");
+    refused(
+        "/household/history/0/events/0/what",
+        json!("buy"),
+        "without prices",
+    );
+    refused(
+        "/household/history/0/events/1/what",
+        json!("other"),
+        "bought 0",
+    );
+}
+
+#[test]
+fn a_case_changes_what_is_there_in_the_world_or_the_policy() {
+    let refused = |at: &str, value: Value, why: &str| {
+        let mut request = example();
+        request["cases"] = json!({ "only": { at: value } });
+        let reason = refusal(&request);
+        assert!(reason.contains(why), "{at}: {reason}");
+    };
+    refused(
+        "/household/joint_return",
+        json!(false),
+        "not in the world or the policy",
+    );
+    refused("/lives/count", json!(1), "not in the world or the policy");
+    refused("/world/blocks", json!(1), "nothing is at");
+    refused("/world/block_months", json!("long"), "invalid type");
+    refused(
+        "/policy/fitted_on",
+        json!([{ "first": 0, "count": 1 }]),
+        "fitted to",
+    );
+    let mut request = example();
+    request["cases"] = json!({});
+    assert!(refusal(&request).contains("no case"));
+}

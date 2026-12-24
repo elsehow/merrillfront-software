@@ -15,9 +15,36 @@ list and never the ones below.
 |---|---|---|
 | `finplan-tax` | Tax questions about a household's facts. | `canadian_pools`, `canadian_opening_basis`, `year` (see `shared/docs/tax-program.md`) |
 | `finplan-rebalance` | Which trades the rebalancing rule makes on a set of holdings, with the review of that basket; what income a year projects to; and which asset class a security is. | `propose`, `rebalancing_rule`, `review` with `kind: "income"`, `classify_securities` (`{"symbols": [...]}`) |
+| `finplan-forecast` | How each of many numbered lives goes, given a world, a policy and a household: what each line of spending asked and got, the months it was short, wealth, taxes, what changed and when, and what is left after the last death. | None: the request is the question. |
 
-The forecaster is the third program and has no interface yet. Its month and its
-policies are the `sim` and `strategy` crates.
+`finplan-forecast` still answers with an invented law and an invented rule
+(`shared/crates/forecast/src/stub.rs`), so nothing it says is a forecast yet. Until
+it is, the month and the policies in use are the `sim` and `strategy` crates.
+
+### `finplan-forecast`
+
+`shared/crates/forecast/src/input.rs` states the request field by field, and
+`shared/crates/forecast/tests/example.json` is a whole one, invented. Every field
+is required, `null` says nothing, and anything else is refused.
+
+- **Lives** are numbered. A life's luck follows from its number, the month and what
+  the throw is for, so there is no seed. Studies are fresh to each other if their
+  lives do not overlap.
+- **The world** is a history, the average expected of each of its columns, how long
+  its blocks are, what follows which column, and what else may happen. What living
+  costs in each country is an asset nobody owns, and inflation is its column.
+- **States** are what is true of the household: each person lives, or something the
+  caller names. The world changes them by chance and the policy by the household's
+  wealth. Money comes, goes and is spent while its states hold.
+- **The policy** is told of the household and of nothing the world will bring. In a
+  month it first decides what changes, and then spends and trades.
+- **Cases** are the same household and lives in another world or under another
+  policy: each names places in the request and what stands there instead.
+- **Fitting** is the caller's: run some lives with the numbers to choose from as
+  cases, and say in `fitted_on` which lives those were. They are then refused.
+- **An account with two owners** is refused: owners' shares are not supported. Nothing
+  is held back from a withdrawal.
+- **The answer** is in today's money. The caller summarizes it.
 
 The settings a request carries are the caller's. The repository holds invented
 examples only, in tests.

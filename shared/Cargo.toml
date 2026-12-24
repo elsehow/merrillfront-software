@@ -43,3 +43,9 @@ overflow-checks = true
 
 [profile.release.package.taxes]
 overflow-checks = true
+
+[profile.release.package.household]
+overflow-checks = true
+
+[profile.release.package.forecast]
+overflow-checks = true

@@ -12,7 +12,7 @@ Use the versions in `rust-toolchain.toml` and `Cargo.lock`.
 
 ```sh
 CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 \
-  cargo build --locked -p cli -p rebalance --bin finplan-tax --bin finplan-rebalance
+  cargo build --locked -p cli -p rebalance -p forecast
 ```
 
 From the repository root, run the development checks: formatting, clippy, the Rust

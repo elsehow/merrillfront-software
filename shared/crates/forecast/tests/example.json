@@ -1,0 +1,94 @@
+{
+  "lives": { "first": 0, "count": 16 },
+  "months": 792,
+  "wealth_at": ["2047-01", "2077-01"],
+
+  "world": {
+    "from": "1970-01",
+    "history": {
+      "stocks":          [31000000, -42000000, 18000000, 9000000, -73000000, 52000000, 27000000, 4000000, -11000000, 36000000, 15000000, -6000000],
+      "bonds":           [3000000, 1000000, -2000000, 6000000, 9000000, -4000000, 2000000, 1000000, 5000000, 0, 3000000, 4000000],
+      "cad":             [-4000000, 9000000, 0, 6000000, -21000000, 13000000, 2000000, -3000000, 5000000, 1000000, -7000000, 2000000],
+      "us_prices":       [2000000, 3000000, 1000000, 2000000, 0, 4000000, 3000000, 1000000, 2000000, 2000000, 5000000, 1000000],
+      "canadian_prices": [1000000, 4000000, 1000000, 3000000, 0, 2000000, 3000000, 2000000, 1000000, 3000000, 4000000, 0]
+    },
+    "leave_out": [],
+    "expected": { "stocks": 6500000, "bonds": 3500000, "cad": 0, "us_prices": 1900000, "canadian_prices": 1700000 },
+    "block_months": 60,
+    "assets": {
+      "usd":             { "follows": null, "money": "usd", "spread": 0, "pays": { "item": { "interest": { "us_payer": true } }, "monthly": 2000000 } },
+      "cad":             { "follows": "cad", "money": "cad", "spread": 100000, "pays": null },
+      "us_prices":       { "follows": "us_prices", "money": "usd", "spread": 0, "pays": null },
+      "canadian_prices": { "follows": "canadian_prices", "money": "cad", "spread": 0, "pays": null },
+      "stock fund":      { "follows": "stocks", "money": "usd", "spread": 200000, "pays": { "item": { "dividends": { "us_payer": true, "eligible": false, "qualified": true } }, "monthly": 1300000 } },
+      "bond fund":       { "follows": "bonds", "money": "usd", "spread": 200000, "pays": { "item": { "dividends": { "us_payer": true, "eligible": false, "qualified": false } }, "monthly": 3000000 } }
+    },
+    "switches": [
+      { "state": "ann", "to": false, "when": { "ann disabled": false }, "on": { "from": { "2027-01": 60000, "2057-01": 900000, "2077-01": 9000000 } } },
+      { "state": "ann", "to": false, "when": { "ann disabled": true }, "on": { "from": { "2027-01": 600000, "2057-01": 2000000, "2077-01": 12000000 } } },
+      { "state": "bob", "to": false, "when": {}, "on": { "from": { "2027-01": 90000, "2057-01": 1300000, "2077-01": 12000000 } } },
+      { "state": "ann disabled", "to": true, "when": { "ann": true }, "on": { "from": { "2027-01": 300000, "2050-04": 0 } } },
+      { "state": "ann disabled", "to": false, "when": {}, "on": { "since": ["ann disabled", { "0": 80000000, "24": 4000000 }] } }
+    ],
+    "money": [
+      { "what": { "received": [{ "wages": { "in_us": false, "brief": false } }, "ann"] }, "account": "bank",
+        "amount": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 900000, "2035-01": 1000000 } } },
+        "when": { "ann": true, "ann works": true, "ann disabled": false }, "per_month_of": null },
+      { "what": { "withheld": ["canada", "ann"] }, "account": "bank",
+        "amount": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 250000 } } },
+        "when": { "ann": true, "ann works": true, "ann disabled": false }, "per_month_of": null },
+      { "what": { "premiums": "ann" }, "account": "bank",
+        "amount": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 45000 } } },
+        "when": { "ann": true, "ann works": true, "ann disabled": false }, "per_month_of": null },
+      { "what": { "received": ["cpp", "ann"] }, "account": "bank",
+        "amount": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 0, "2050-04": 300 } } },
+        "when": { "ann": true }, "per_month_of": "ann works" }
+    ]
+  },
+
+  "policy": {
+    "fitted_on": [],
+    "rule": {
+      "stock": "stock fund", "bond": "bond fund", "stocks": ["stock fund"], "target": 800000000, "drift": 50000000,
+      "bank": "bank", "accounts": ["ira", "bank"], "givers": ["bank", "ira"]
+    },
+    "spending": [
+      { "what": "living", "charity": false, "amount": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 600000 } } }, "when": {} },
+      { "what": "travel", "charity": false, "amount": { "money": "usd", "real": true, "monthly": { "from": { "2027-01": 100000 } } }, "when": { "tight": false } },
+      { "what": "gift", "charity": false, "amount": { "money": "usd", "real": true, "monthly": { "since": ["giving", { "0": 500000, "60": 0 }] } }, "when": { "giving": true } }
+    ],
+    "decides": [
+      { "state": "ann works", "to": false, "when": {}, "on": { "at_least": { "money": "usd", "real": true, "monthly": { "from": { "2027-01": 200000000, "2042-01": 150000000 } } } } },
+      { "state": "giving", "to": true, "when": { "ann works": false }, "on": { "at_least": { "money": "usd", "real": true, "monthly": { "from": { "2027-01": 250000000 } } } } },
+      { "state": "tight", "to": true, "when": { "ann works": false }, "on": { "below": { "money": "usd", "real": true, "monthly": { "from": { "2027-01": 100000000 } } } } },
+      { "state": "tight", "to": false, "when": {}, "on": { "at_least": { "money": "usd", "real": true, "monthly": { "from": { "2027-01": 120000000 } } } } }
+    ]
+  },
+
+  "household": {
+    "people": {
+      "ann": { "born": "1985-03-14", "spouse": "bob", "us_citizen": true, "resident_in_canada": true, "elects_out_of_rollover": false, "elects_us_residence": false, "common_law": false, "carried_in": null },
+      "bob": { "born": "1984-10-02", "spouse": "ann", "us_citizen": true, "resident_in_canada": true, "elects_out_of_rollover": false, "elects_us_residence": false, "common_law": false, "carried_in": null }
+    },
+    "joint_return": true,
+    "accounts": { "bank": { "owners": ["ann"], "kind": "ordinary" }, "ira": { "owners": ["bob"], "kind": "ira" } },
+    "states": { "ann works": true, "ann disabled": false, "giving": false, "tight": false },
+    "first_tax_year": 2027,
+    "instalments_on": { "us": 0, "canada": 0 },
+    "history": [
+      { "month": "2020-06", "prices": null, "events": [
+        { "what": { "had": { "us": 40000000, "canada": 55000000 } }, "changes": [["bank", "stock fund", 5000000]] },
+        { "what": { "had": { "us": 20000000, "canada": 27000000 } }, "changes": [["ira", "bond fund", 4000000]] },
+        { "what": "other", "changes": [["bank", "usd", 3000000], ["bank", "cad", 1000000]] }
+      ] },
+      { "month": "2027-01", "prices": { "usd": 1000000000, "cad": 730000000, "us_prices": 1000000000, "canadian_prices": 730000000, "stock fund": 12050000000, "bond fund": 5000000000 }, "events": [] }
+    ]
+  },
+
+  "cases": {
+    "as believed": {},
+    "ten-year blocks": { "/world/block_months": 120 },
+    "half a year left out": { "/world/leave_out": [["1970-03", "1970-08"]] },
+    "works until $2.5M": { "/policy/decides/0/on/at_least/monthly/from/2042-01": 250000000 }
+  }
+}
