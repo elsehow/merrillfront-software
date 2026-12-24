@@ -41,7 +41,6 @@ fn shared_workspace_clients_of_the_translated_crates() {
             ("books", "portfolio", "normal"), // represented holdings
             ("books", "rebalance", "normal"), // verification of proposed trades
             ("books", "sim", "normal"), // scheduled and event-driven holdings
-            ("books", "tax-optimize", "dev"), // independent lot comparison
             ("taxes", "tax", "normal"), // annual engine
         ],
         "Review the new client and its proof boundary in shared/spec/README.md"
