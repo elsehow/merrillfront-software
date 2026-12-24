@@ -30,10 +30,9 @@ def facts : Facts where
   loonie
   first := 2026
   before _ := .none
-  figures year := {
+  figures year _ := {
     us := if year ≤ 2026 then Merrillfront.Law.US.rates2026 else Merrillfront.Law.US.rates2027
-    canada := (if year ≤ 2026 then Merrillfront.Law.Canada.rates2026 else Merrillfront.Law.Canada.rates2027).at 3 4
-    dollar := 3/4 }
+    canada := (if year ≤ 2026 then Merrillfront.Law.Canada.rates2026 else Merrillfront.Law.Canada.rates2027).at 3 4 }
 
 /-- What a Canadian dollar is worth. A share is $80. -/
 def market (canadian : ℚ) : Market :=

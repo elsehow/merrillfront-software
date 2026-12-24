@@ -42,11 +42,10 @@ inductive Word
 
 /-! ## What the law is told besides the history -/
 
-/-- A year's rates in each country, and what a Canadian dollar is worth: the statutes count in US cents. -/
+/-- A year's rates in each country. The statutes count in US cents. -/
 structure Figures where
   us : Merrillfront.Law.US.Rates
   canada : Merrillfront.Law.Canada.Rates
-  dollar : ℚ
 
 structure Facts where
   people : List Person
@@ -62,7 +61,8 @@ structure Facts where
   /-- The first tax year of the history, and what each person carries into it. -/
   first : ℕ
   before : Person → Carry Account
-  figures : ℕ → Figures
+  /-- Each year's, given what a Canadian dollar is worth in it. -/
+  figures : ℕ → ℚ → Figures
 
 /-! ## Reading the history -/
 
@@ -157,11 +157,15 @@ def sale (h : Household) (place : ℕ) (e : Event) : Option Sale := do
 
 /-! ## A year -/
 
-def usLaw {P : Type} [DecidableEq P] (year : ℕ) : TaxTreatment ⟨year⟩ P Wrapper Status Merrillfront.Law.US.Rates :=
-  { Merrillfront.Law.US.y2026.assume ⟨year⟩ "" with rates := (f.figures year).us }
+/-- What a Canadian dollar is worth in a year: what it fetched when something last happened in it. -/
+def dollar (h : Household) (year : ℕ) : ℚ :=
+  ((h.history.filter (·.month / 12 = year)).getLast?.elim h.market (·.market)).sell f.loonie
 
-def canadaLaw {P : Type} [DecidableEq P] (year : ℕ) : TaxTreatment ⟨year⟩ P Wrapper Status Merrillfront.Law.Canada.Rates :=
-  { Merrillfront.Law.Canada.y2026.assume ⟨year⟩ "" with rates := (f.figures year).canada }
+def usLaw {P : Type} [DecidableEq P] (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ P Wrapper Status Merrillfront.Law.US.Rates :=
+  { Merrillfront.Law.US.y2026.assume ⟨year⟩ "" with rates := (f.figures year (f.dollar h year)).us }
+
+def canadaLaw {P : Type} [DecidableEq P] (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ P Wrapper Status Merrillfront.Law.Canada.Rates :=
+  { Merrillfront.Law.Canada.y2026.assume ⟨year⟩ "" with rates := (f.figures year (f.dollar h year)).canada }
 
 /-- One of the household. The statutes want a list of everyone they may read of. -/
 abbrev Member := { who : Person // who ∈ f.people }
@@ -170,14 +174,14 @@ def member? (who : Person) : Option f.Member := if m : who ∈ f.people then som
 
 /-- **The year's returns**, from what each person carries into the year. -/
 def returns (h : Household) (year : ℕ) (carried : f.Member → Carry Account) : Returns f.Member Account :=
-  let us : TaxTreatment ⟨year⟩ f.Member _ _ _ := f.usLaw year
-  let canada : TaxTreatment ⟨year⟩ f.Member _ _ _ := f.canadaLaw year
+  let us : TaxTreatment ⟨year⟩ f.Member _ _ _ := f.usLaw h year
+  let canada : TaxTreatment ⟨year⟩ f.Member _ _ _ := f.canadaLaw h year
   let within := fun (e : Event) => e.month / 12 = year
   let died := fun (who : Person) => h.history.any fun e => e.word = .died who ∧ e.month / 12 < year
   let sales := (h.history.zipIdx.filter (within ·.1)).filterMap fun (e, i) => f.sale h i e
   let paid := (h.history.zipIdx.filter (within ·.1)).filterMap fun (e, i) =>
     (f.payment (h.history.take i) e).bind fun x => (f.member? x.person).map ({ x with person := · })
-  let gain := fun (s : Sale) => ((f.figures year).dollar * s.canada).floor
+  let gain := fun (s : Sale) => (f.dollar h year * s.canada).floor
   let realized := fun (amount : Sale → ℤ) (long : Sale → Bool) (who : f.Member) =>
     (sales.filter fun s => s.who = who.1 ∧ long s).map fun s => (⟨day s.month, s.account, amount s⟩ : Realized Account)
   Returns.of
@@ -214,7 +218,7 @@ def ofYear (h : Household) (year : ℕ) : Country → ℤ
 /-- What a country's instalments for a year are figured on: the year before's returns. -/
 def base (h : Household) (year : ℕ) : Country → ℕ
   | .us => Merrillfront.Law.Engine.usBase (f.returnsOf h (year - 1))
-  | .canada => Merrillfront.Law.Engine.canadaBase (f.figures (year - 1)).canada (f.returnsOf h (year - 1))
+  | .canada => Merrillfront.Law.Engine.canadaBase (f.figures (year - 1) (f.dollar h (year - 1))).canada (f.returnsOf h (year - 1))
       (held h .canada (year - 1) ·) (f.carried h (year - 1))
 
 def paying : Country → Merrillfront.Paying
@@ -228,7 +232,7 @@ and may be below nothing. On an instalment's day it is the instalments so far: t
 less. The US counts what is held back toward them. On any other day nothing more is due. -/
 def due (h : Household) (country : Country) (year : ℕ) : Bill Word :=
   let unit := if country = .us then Asset.dollar else f.loonie
-  let worth := if country = .us then 1 else (f.figures year).dollar
+  let worth := if country = .us then 1 else f.dollar h year
   let held : ℤ := (f.people.map fun p => (held h country year p : ℤ)).sum
   let whole := f.ofYear h year country - held
   let days := (paying country).instalments.map fun (d, r) => (index (d.on ⟨year⟩), r.of (f.base h year country))
