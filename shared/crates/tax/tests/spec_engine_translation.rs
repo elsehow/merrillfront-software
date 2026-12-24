@@ -1,18 +1,19 @@
-//! The proved tax engine's translation is of its current source.
+//! The translations of the proved tax engine and of the proved household are
+//! of their current sources.
 
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-/// The proof is about `Merrillfront/Law/Extracted/Taxes.lean`, which Charon
-/// and Aeneas translate from `shared/spec/taxes/src`. `extract.sh` records the
-/// SHA-256 of each source file and of the translation beside it. If any has
-/// changed since, the proof may be about other code than the engine's.
-#[test]
-fn the_proof_is_about_this_tax_engine() {
-    let rust = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/rust");
+/// A proof is about the Lean that Charon and Aeneas translate from a crate in
+/// `shared/spec`. The crate's `extract.sh` records the SHA-256 of each source
+/// file and of the translation beside it. If any has changed since, the proof
+/// may be about other code than the crate's.
+fn is_of(krate: &str, record: &str, files: &[&str]) {
+    let rust = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../spec")
+        .join(krate);
     let recorded =
-        std::fs::read_to_string(rust.join("../Merrillfront/Law/Extracted/Taxes.sha256.toml"))
-            .expect("extract.sh records what it translated");
+        std::fs::read_to_string(rust.join(record)).expect("extract.sh records what it translated");
     let mut checked = Vec::new();
     for line in recorded.lines().filter(|line| !line.starts_with('#')) {
         let (path, hash) = line
@@ -23,14 +24,20 @@ fn the_proof_is_about_this_tax_engine() {
         assert_eq!(
             format!("{:x}", Sha256::digest(&bytes)),
             hash,
-            "{path} has changed since it was translated: run `sh shared/spec/rust/extract.sh`, \
+            "{path} has changed since it was translated: run `sh shared/spec/{krate}/extract.sh`, \
              then `lake build` in `shared/spec`"
         );
         checked.push(path);
     }
-    assert_eq!(
-        checked,
-        [
+    assert_eq!(checked, files);
+}
+
+#[test]
+fn the_proof_is_about_this_tax_engine() {
+    is_of(
+        "rust",
+        "../Merrillfront/Law/Extracted/Taxes.sha256.toml",
+        &[
             "../taxes/src/lib.rs",
             "../taxes/src/schedule.rs",
             "../taxes/src/us.rs",
@@ -45,7 +52,21 @@ fn the_proof_is_about_this_tax_engine() {
             "../taxes/src/canadian_claims.rs",
             "../taxes/src/payroll.rs",
             "../taxes/src/account.rs",
-            "../Merrillfront/Law/Extracted/Taxes.lean"
-        ]
+            "../Merrillfront/Law/Extracted/Taxes.lean",
+        ],
+    );
+}
+
+#[test]
+fn the_proof_is_about_this_household() {
+    is_of(
+        "household",
+        "../Merrillfront/Program/Extracted/Household.sha256.toml",
+        &[
+            "src/lib.rs",
+            "src/act.rs",
+            "src/law.rs",
+            "../Merrillfront/Program/Extracted/Household.lean",
+        ],
     );
 }

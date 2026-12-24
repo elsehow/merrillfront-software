@@ -1,0 +1,721 @@
+//! A month of the household (`Domain.lean`), and what the law reads of each
+//! event as it happens (`Tax.lean`).
+use crate::*;
+use std::mem::replace;
+use taxes::returns::{deferring, pension};
+use taxes::{loss, to_nat, Deferral, Flow, Gift};
+
+/// `x / y`, rounded up; nothing of nothing.
+fn part(x: u128, y: u128) -> u128 {
+    if y == 0 {
+        0
+    } else {
+        (x + (y - 1)) / y
+    }
+}
+
+fn signed(x: u128) -> i128 {
+    assert!(x <= i128::MAX as u128);
+    x as i128
+}
+
+fn plus(x: u128, n: i128) -> u128 {
+    x + to_nat(n) - loss(n)
+}
+
+/// `came`: the first change that brings something in.
+fn came(changes: &Vec<Change>) -> Option<Change> {
+    let mut found = None;
+    let mut i = 0;
+    while i < changes.len() {
+        let c = changes[i];
+        if found.is_none() && 0 < c.amount {
+            found = Some(c);
+        }
+        i += 1;
+    }
+    found
+}
+
+/// `went`: the first that takes something out.
+fn went(changes: &Vec<Change>) -> Option<Change> {
+    let mut found = None;
+    let mut i = 0;
+    while i < changes.len() {
+        let c = changes[i];
+        if found.is_none() && c.amount < 0 {
+            found = Some(c);
+        }
+        i += 1;
+    }
+    found
+}
+
+/// What a change is worth now, in whole US cents.
+fn cents(m: &Market, c: Option<Change>) -> u128 {
+    match c {
+        Some(c) => (to_nat(c.amount) + loss(c.amount)) * m.sell[c.asset] / SCALE,
+        None => 0,
+    }
+}
+
+/// US cents in whole Canadian ones.
+fn canadian(m: &Market, n: u128) -> u128 {
+    n * SCALE / m.sell[LOONIE]
+}
+
+/// What a purchase cost, in each country's cents.
+fn cost(m: &Market, word: Word, gone: Option<Change>) -> Option<(u128, u128)> {
+    match word {
+        Word::Buy => {
+            let us = cents(m, gone);
+            Some((us, canadian(m, us)))
+        }
+        Word::Had(us, canada) => Some((us, canada)),
+        _ => None,
+    }
+}
+
+/// What an account is worth, in whole US cents.
+fn worth(m: &Market, owns: &Vec<u128>) -> u128 {
+    let mut n = 0;
+    let mut x = 0;
+    while x < owns.len() {
+        n += owns[x] * m.sell[x];
+        x += 1;
+    }
+    n / SCALE
+}
+
+/// What came in altogether, in whole US cents each.
+fn pay_in(m: &Market, changes: &Vec<Change>) -> u128 {
+    let mut n = 0;
+    let mut i = 0;
+    while i < changes.len() {
+        if 0 < changes[i].amount {
+            n += cents(m, Some(changes[i]));
+        }
+        i += 1;
+    }
+    n
+}
+
+/// The first of it that went straight into an employer's plan.
+fn deferred(f: &Facts, changes: &Vec<Change>) -> Option<Change> {
+    let mut found = None;
+    let mut i = 0;
+    while i < changes.len() {
+        let c = changes[i];
+        if found.is_none() && 0 < c.amount && deferring(f.wrapper[c.account]).is_some() {
+            found = Some(c);
+        }
+        i += 1;
+    }
+    found
+}
+
+/// The payment that pay, or any income, is.
+fn income(h: &Household, f: &Facts, item: Item, changes: &Vec<Change>) -> Flow {
+    match item {
+        Item::Interest(_) => Flow::Earned(item),
+        Item::Dividends(_, _, _) => Flow::Earned(item),
+        _ => match deferred(f, changes) {
+            Some(c) => {
+                let amount = cents(&h.market, Some(c));
+                let plan = c.account;
+                Flow::Income(item, Some(Deferral { plan, amount }))
+            }
+            None => Flow::Income(item, None),
+        },
+    }
+}
+
+fn ordinary(w: Wrapper) -> bool {
+    match w {
+        Wrapper::Ordinary => true,
+        _ => false,
+    }
+}
+
+/// The place of this year among the years.
+fn this_year(h: &Household, f: &Facts) -> usize {
+    (h.month / 12 - f.first) as usize
+}
+
+/// A payment is made today.
+fn paid(
+    mut h: Household,
+    f: &Facts,
+    person: Person,
+    account: Account,
+    amount: u128,
+    flow: Flow,
+) -> Household {
+    let date = Date {
+        year: (h.month / 12) as u128,
+        month: (h.month % 12 + 1) as u128,
+        day: 1,
+    };
+    let y = this_year(&h, f);
+    h.years[y].payments.push(Payment {
+        person,
+        date,
+        account,
+        amount,
+        flow,
+    });
+    h
+}
+
+/// Money leaves a plan, or joins one.
+fn moved(h: Household, f: &Facts, p: Change, c: Change) -> Household {
+    assert!(p.asset <= LOONIE && c.asset <= LOONIE);
+    let n = cents(&h.market, Some(p));
+    if pension(f.wrapper[p.account]).is_some() {
+        let (who, all) = (h.owner[p.account], worth(&h.market, &h.owns[p.account]));
+        paid(h, f, who, p.account, n, Flow::Withdrawn(all))
+    } else if ordinary(f.wrapper[c.account]) {
+        h
+    } else {
+        let who = h.owner[c.account];
+        paid(h, f, who, c.account, n, Flow::Contributed)
+    }
+}
+
+/// Losses taken on something bought within a month do not count.
+fn void(mut sales: Vec<Sale>, x: Asset, month: Month) -> Vec<Sale> {
+    let mut i = 0;
+    while i < sales.len() {
+        let s = sales[i];
+        if s.asset == x && month <= s.month + 1 {
+            sales[i] = counted(s);
+        }
+        i += 1;
+    }
+    sales
+}
+
+/// A sale without its loss.
+fn counted(s: Sale) -> Sale {
+    Sale {
+        us: signed(to_nat(s.us)),
+        canada: signed(to_nat(s.canada)),
+        ..s
+    }
+}
+
+/// Something is bought.
+fn buy(mut h: Household, f: &Facts, c: Change, cost: u128) -> Household {
+    let bought = to_nat(c.amount);
+    h.lots.push(Lot {
+        purchase: h.events,
+        account: c.account,
+        asset: c.asset,
+        bought,
+        left: bought,
+        cost,
+        month: h.month,
+        inherited: false,
+    });
+    h.bought[c.asset] = h.month;
+    if f.first <= h.month / 12 {
+        let y = this_year(&h, f);
+        let sales = replace(&mut h.years[y].sales, Vec::new());
+        h.years[y].sales = void(sales, c.asset, h.month);
+        if 0 < y {
+            let sales = replace(&mut h.years[y - 1].sales, Vec::new());
+            h.years[y - 1].sales = void(sales, c.asset, h.month);
+        }
+    }
+    h
+}
+
+/// The place of a purchase among the lots, if it is there.
+fn find(lots: &Vec<Lot>, purchase: usize) -> usize {
+    let mut i = 0;
+    while i < lots.len() && lots[i].purchase != purchase {
+        i += 1;
+    }
+    i
+}
+
+/// Whether the US calls a gain long-term: held for more than a year, or
+/// inherited.
+fn long(lot: &Lot, month: Month) -> bool {
+    if lot.inherited {
+        true
+    } else {
+        lot.month + 12 < month
+    }
+}
+
+fn sale(h: &Household, lot: Lot, gone: Change, got: Option<Change>) -> Sale {
+    let who = h.owner[gone.account];
+    let pool = h.pools[who][gone.asset];
+    let n = loss(gone.amount);
+    let fetched = cents(&h.market, got);
+    let s = Sale {
+        who,
+        month: h.month,
+        asset: gone.asset,
+        account: gone.account,
+        long: long(&lot, h.month),
+        us: signed(fetched) - signed(part(lot.cost * n, lot.bought)),
+        canada: signed(canadian(&h.market, fetched)) - signed(part(pool.cost * n, pool.shares)),
+    };
+    if h.month - 2 < h.bought[gone.asset] {
+        counted(s)
+    } else {
+        s
+    }
+}
+
+/// The lots without the one at `i`, the rest in their order.
+fn without(mut lots: Vec<Lot>, mut i: usize) -> Vec<Lot> {
+    let last = lots.len() - 1;
+    while i < last {
+        lots[i] = lots[i + 1];
+        i += 1;
+    }
+    let end = lots[last];
+    lots.resize(last, end);
+    lots
+}
+
+/// Part of a lot is sold, and the rest is kept.
+fn sell(
+    mut h: Household,
+    f: &Facts,
+    purchase: usize,
+    gone: Change,
+    got: Option<Change>,
+) -> Household {
+    let i = find(&h.lots, purchase);
+    let lot = h.lots[i];
+    assert!(lot.purchase == purchase && LOONIE < gone.asset);
+    let s = sale(&h, lot, gone, got);
+    let y = this_year(&h, f);
+    h.years[y].sales.push(s);
+    let left = lot.left - loss(gone.amount);
+    if left == 0 {
+        h.lots = without(h.lots, i);
+    } else {
+        h.lots[i].left = left;
+    }
+    h
+}
+
+fn country(c: Country) -> usize {
+    match c {
+        Country::Us => 0,
+        Country::Canada => 1,
+    }
+}
+
+/// What a country's tax is paid in.
+fn unit(c: Country) -> Asset {
+    match c {
+        Country::Us => DOLLAR,
+        Country::Canada => LOONIE,
+    }
+}
+
+fn total(changes: &Vec<Change>, x: Asset) -> i128 {
+    let mut n = 0;
+    let mut i = 0;
+    while i < changes.len() {
+        if changes[i].asset == x {
+            n += changes[i].amount;
+        }
+        i += 1;
+    }
+    n
+}
+
+/// What the law reads of an event, by its word.
+fn note(
+    mut h: Household,
+    f: &Facts,
+    word: Word,
+    changes: &Vec<Change>,
+    cost: Option<(u128, u128)>,
+) -> Household {
+    let gone = went(changes);
+    let got = came(changes);
+    match word {
+        Word::Received(item, who) => match got {
+            Some(c) => {
+                let (n, flow) = (pay_in(&h.market, changes), income(&h, f, item, changes));
+                paid(h, f, who, c.account, n, flow)
+            }
+            None => h,
+        },
+        Word::Withheld(c, year, who) => {
+            assert!(year == h.month / 12);
+            let n = cents(&h.market, gone);
+            let y = this_year(&h, f);
+            h.years[y].held[country(c)][who] += n;
+            h
+        }
+        Word::Premiums(year, who) => {
+            assert!(year == h.month / 12);
+            let n = cents(&h.market, gone);
+            let y = this_year(&h, f);
+            h.years[y].premiums[who] += n;
+            h
+        }
+        Word::Tax(c, year) => {
+            let y = (year - f.first) as usize;
+            h.years[y].paid[country(c)] -= total(changes, unit(c));
+            h
+        }
+        Word::Buy | Word::Had(_, _) => match (got, cost) {
+            (Some(c), Some((us, _))) => buy(h, f, c, us),
+            _ => h,
+        },
+        Word::Sell(purchase) => match gone {
+            Some(c) => sell(h, f, purchase, c, got),
+            None => h,
+        },
+        Word::Move => match (gone, got) {
+            (Some(p), Some(c)) => {
+                assert!(changes.len() == 2);
+                moved(h, f, p, c)
+            }
+            _ => h,
+        },
+        Word::Gave => match gone {
+            Some(p) => {
+                let (who, n) = (h.owner[p.account], cents(&h.market, gone));
+                paid(h, f, who, p.account, n, Flow::Given(Gift::Cash))
+            }
+            None => h,
+        },
+        Word::Died(_) | Word::Other(_) => h,
+    }
+}
+
+/// The lots of someone who died, each at its worth today.
+fn stepped(mut lots: Vec<Lot>, m: &Market, owner: &Vec<Person>, who: Person) -> Vec<Lot> {
+    let mut i = 0;
+    while i < lots.len() {
+        let lot = lots[i];
+        if owner[lot.account] == who {
+            let cost = lot.bought * m.sell[lot.asset] / SCALE;
+            lots[i] = Lot {
+                cost,
+                inherited: true,
+                ..lot
+            };
+        }
+        i += 1;
+    }
+    lots
+}
+
+fn inherit(mut owner: Vec<Person>, who: Person, heir: Person) -> Vec<Person> {
+    let mut a = 0;
+    while a < owner.len() {
+        if owner[a] == who {
+            owner[a] = heir;
+        }
+        a += 1;
+    }
+    owner
+}
+
+/// The pools `to`, joined by the pools `from`.
+fn join(mut to: Vec<Pool>, from: &Vec<Pool>) -> Vec<Pool> {
+    let mut x = 0;
+    while x < to.len() {
+        let (p, q) = (to[x], from[x]);
+        to[x] = Pool {
+            shares: p.shares + q.shares,
+            cost: p.cost + q.cost,
+        };
+        x += 1;
+    }
+    to
+}
+
+/// A living spouse inherits.
+fn heir(h: &Household, f: &Facts, who: Person) -> Person {
+    match f.spouse[who] {
+        Some(spouse) => {
+            if h.died[spouse].is_none() {
+                spouse
+            } else {
+                who
+            }
+        }
+        None => who,
+    }
+}
+
+/// Someone dies: their lots are worth what they are worth today, and the heir
+/// gets the accounts and the pools.
+fn die(mut h: Household, f: &Facts, who: Person) -> Household {
+    assert!(h.died[who].is_none());
+    let heir = heir(&h, f, who);
+    h.died[who] = Some(h.month);
+    h.lots = stepped(h.lots, &h.market, &h.owner, who);
+    if heir != who {
+        h.owner = inherit(h.owner, who, heir);
+        let gone = replace(&mut h.pools[who], Vec::new());
+        let to = replace(&mut h.pools[heir], Vec::new());
+        h.pools[heir] = join(to, &gone);
+    }
+    h
+}
+
+/// Whether Canada pools what an account holds: it does not shelter it.
+fn pooled(w: Wrapper) -> bool {
+    match w {
+        Wrapper::Ordinary | Wrapper::Plan529 | Wrapper::Hsa => true,
+        _ => false,
+    }
+}
+
+/// Each change joins its owner's pool, or leaves it at the average cost.
+fn pool(
+    mut pools: Vec<Vec<Pool>>,
+    owner: &Vec<Person>,
+    f: &Facts,
+    changes: &Vec<Change>,
+    cost: u128,
+) -> Vec<Vec<Pool>> {
+    let mut i = 0;
+    while i < changes.len() {
+        let c = changes[i];
+        if LOONIE < c.asset && pooled(f.wrapper[c.account]) {
+            let who = owner[c.account];
+            pools[who][c.asset] = joined(pools[who][c.asset], c.amount, cost);
+        }
+        i += 1;
+    }
+    pools
+}
+
+fn joined(p: Pool, n: i128, cost: u128) -> Pool {
+    if 0 < n {
+        Pool {
+            shares: p.shares + to_nat(n),
+            cost: p.cost + cost,
+        }
+    } else {
+        Pool {
+            shares: p.shares - loss(n),
+            cost: p.cost - part(p.cost * loss(n), p.shares),
+        }
+    }
+}
+
+/// The pools after an event, and whose everything is.
+fn own(mut h: Household, f: &Facts, word: Word, changes: &Vec<Change>, cost: u128) -> Household {
+    match word {
+        Word::Died(who) => die(h, f, who),
+        _ => {
+            h.pools = pool(h.pools, &h.owner, f, changes, cost);
+            h
+        }
+    }
+}
+
+/// What is owned after some changes.
+fn hold(mut owns: Vec<Vec<u128>>, changes: &Vec<Change>) -> Vec<Vec<u128>> {
+    let mut i = 0;
+    while i < changes.len() {
+        let c = changes[i];
+        owns[c.account][c.asset] = plus(owns[c.account][c.asset], c.amount);
+        i += 1;
+    }
+    owns
+}
+
+/// Something happens now.
+pub fn add(h: Household, f: &Facts, word: Word, changes: &Vec<Change>) -> Household {
+    let cost = cost(&h.market, word, went(changes));
+    let h = note(h, f, word, changes, cost);
+    let mut h = own(h, f, word, changes, cost.unwrap_or((0, 0)).1);
+    h.owns = hold(h.owns, changes);
+    h.events += 1;
+    if f.first <= h.month / 12 {
+        let y = this_year(&h, f);
+        h.years[y].prices = Some(h.market.sell.clone());
+    }
+    h
+}
+
+/// A trade happens if the household has what it gives, and takes no more than
+/// that is worth.
+pub fn trade(h: Household, f: &Facts, t: &Trade) -> Household {
+    if h.owns[t.payer][t.give] < t.given
+        || t.given * h.market.sell[t.give] < t.taken * h.market.buy[t.take]
+    {
+        return h;
+    }
+    let mut changes = Vec::with_capacity(2);
+    changes.push(Change {
+        account: t.payer,
+        asset: t.give,
+        amount: 0 - signed(t.given),
+    });
+    changes.push(Change {
+        account: t.into,
+        asset: t.take,
+        amount: signed(t.taken),
+    });
+    add(h, f, t.word, &changes)
+}
+
+/// A bill is paid as far as the money goes; and how much of it was.
+pub fn pay(h: Household, f: &Facts, payer: Account, b: Bill) -> (Household, i128) {
+    let has = signed(h.owns[payer][b.asset]);
+    let n = if b.amount <= has { b.amount } else { has };
+    let mut changes = Vec::with_capacity(1);
+    changes.push(Change {
+        account: payer,
+        asset: b.asset,
+        amount: 0 - n,
+    });
+    (add(h, f, b.word, &changes), n)
+}
+
+/// What is still owed of a tax: what is due, less what has been paid.
+pub fn owed(h: &Household, f: &Facts, due: Bill) -> Bill {
+    match due.word {
+        Word::Tax(c, year) => {
+            assert!(due.asset == unit(c));
+            let y = (year - f.first) as usize;
+            Bill {
+                amount: due.amount - h.years[y].paid[country(c)],
+                ..due
+            }
+        }
+        _ => panic!(),
+    }
+}
+
+/// It trades. Then it pays what it owes.
+fn settle(mut h: Household, f: &Facts, d: &Decision) -> Household {
+    let mut i = 0;
+    while i < d.trades.len() {
+        h = trade(h, f, &d.trades[i]);
+        i += 1;
+    }
+    let due = law::bills(&h, f);
+    let mut i = 0;
+    while i < due.len() {
+        let b = owed(&h, f, due[i]);
+        h = pay(h, f, d.payer, b).0;
+        i += 1;
+    }
+    h
+}
+
+/// **The household acts.** It settles, and then pays what it chose to spend,
+/// in its order. Beside the household, what was paid of each.
+pub fn act(h: Household, f: &Facts, d: &Decision) -> (Household, Vec<i128>) {
+    let mut h = settle(h, f, d);
+    let mut spent = Vec::with_capacity(d.spends.len());
+    let mut i = 0;
+    while i < d.spends.len() {
+        let (word, asset, n) = d.spends[i];
+        let amount = signed(n);
+        let b = Bill {
+            word,
+            asset,
+            amount,
+        };
+        let (next, n) = pay(h, f, d.payer, b);
+        h = next;
+        spent.push(n);
+        i += 1;
+    }
+    let mut i = 0;
+    while i < d.notes.len() {
+        h = add(h, f, d.notes[i], &Vec::new());
+        i += 1;
+    }
+    (h, spent)
+}
+
+/// A year in which nothing has happened.
+fn blank(people: usize) -> Year {
+    Year {
+        payments: Vec::new(),
+        sales: Vec::new(),
+        held: [vec![0; people], vec![0; people]],
+        premiums: vec![0; people],
+        paid: [0, 0],
+        prices: None,
+        closed: None,
+    }
+}
+
+/// **A household to which nothing has happened**, in a month before
+/// `Facts::first`. `owner` is who opened each account.
+pub fn empty(month: Month, market: Market, owner: Vec<Person>, people: usize) -> Household {
+    let assets = market.sell.len();
+    let mut died = Vec::with_capacity(people);
+    while died.len() < people {
+        died.push(None);
+    }
+    Household {
+        month,
+        events: 0,
+        owns: vec![vec![0; assets]; owner.len()],
+        lots: Vec::new(),
+        died,
+        pools: vec![vec![Pool { shares: 0, cost: 0 }; assets]; people],
+        bought: vec![0; assets],
+        years: Vec::new(),
+        owner,
+        market,
+    }
+}
+
+/// **The next month arrives.** A year begins in January. In February nothing
+/// can change the year before it any more.
+pub fn arrive(mut h: Household, f: &Facts, next: Arrival) -> Household {
+    let month = h.month + 1;
+    if month % 12 == 0 && f.first <= month / 12 {
+        h.years.push(blank(f.spouse.len()));
+    }
+    h.month = month;
+    h.market = next.market;
+    if month % 12 == 1 && f.first < month / 12 {
+        let closed = law::close(&h, f);
+        let y = this_year(&h, f) - 1;
+        h.years[y].closed = Some(closed);
+    }
+    let mut i = 0;
+    while i < next.events.len() {
+        h = add(h, f, next.events[i].0, &next.events[i].1);
+        i += 1;
+    }
+    h
+}
+
+/// What happens to a household next, and what it does: each sees the
+/// household, and nothing else.
+pub trait World {
+    fn next(&self, h: &Household) -> Arrival;
+}
+pub trait Policy {
+    fn decide(&self, h: &Household) -> Decision;
+}
+
+/// **To live a month**: the household acts, and the next month arrives. Beside
+/// it, what was paid of each thing it chose to spend.
+pub fn live<W: World, P: Policy>(
+    world: &W,
+    f: &Facts,
+    policy: &P,
+    h: Household,
+) -> (Household, Vec<i128>) {
+    let d = policy.decide(&h);
+    let (acted, spent) = act(h, f, &d);
+    let next = world.next(&acted);
+    (arrive(acted, f, next), spent)
+}

@@ -9,7 +9,21 @@
 //! People, accounts and assets are places in lists. Money is cents. A price is
 //! `SCALE`ths of a US cent for one of an asset.
 
+// Written for Charon and Aeneas to translate: plain `match`es and `while` loops.
+#![allow(
+    clippy::ptr_arg,
+    clippy::manual_div_ceil,
+    clippy::manual_checked_ops,
+    clippy::match_like_matches_macro,
+    clippy::mem_replace_with_default,
+    clippy::vec_init_then_push,
+    clippy::manual_is_multiple_of
+)]
+
+mod act;
 pub mod law;
+
+pub use act::*;
 
 use taxes::returns::Carry;
 use taxes::{Date, Item, Payment, Status, Wrapper};

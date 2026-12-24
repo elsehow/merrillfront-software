@@ -132,7 +132,8 @@ def cost (e : Event) : Option (ℤ × ℤ) := match e.word with
   | _ => none
 
 /-- Canada knows no lots: all of a person's shares of a security in accounts Canada taxes have one cost, in Canadian dollars, and each
-share costs the average (s. 47(1)). These are everyone's shares and their cost after some events. A spouse inherits both (s. 70(6)). -/
+share costs the average (s. 47(1)). These are everyone's shares and their cost after some events. A spouse who lives in Canada
+inherits both (s. 70(6)); we assume they do. -/
 def pools (x : Asset) (events : List Event) : Person → ℤ × ℤ :=
   (events.foldl (fun ((before, pool) : List Event × (Person → ℤ × ℤ)) e =>
     let pool : Person → ℤ × ℤ := match e.word with
@@ -161,7 +162,9 @@ structure Sale where
 /-- What a purchase cost, for the US: what it was worth when its owner last died, if one has (§ 1014), and then it has been held long
 enough (§ 1223(9)). -/
 def basis (before : List Event) (purchase : ℕ) (bought : Event) (lot : Change) : ℤ × Bool :=
-  let deaths := before.zipIdx.filter fun (e, i) => purchase < i ∧ e.word = .died (f.owner (before.take i) lot.account)
+  let deaths := before.zipIdx.filter fun (e, i) =>
+    let who := f.owner (before.take i) lot.account
+    purchase < i ∧ e.word = .died who ∧ Merrillfront.Law.US.atDeath (f.status who) ((f.spouse who).map f.status) = .stepUp
   match deaths.getLast? with
   | some (e, _) => (cents e (some lot), true)
   | none => (((f.cost bought).getD 0).1, false)
