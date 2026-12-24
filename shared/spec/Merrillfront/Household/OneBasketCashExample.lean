@@ -45,7 +45,7 @@ abbrev item (a : Fin 2) : Item := pieces_[a]
 theorem are_pieces : ∀ a, IsPiece lot 10 a (item a) := by
   intro a
   constructor <;> fin_cases a <;>
-    simp [item, pieces_, lot, lots, Closes, late, along, part, Same, Fin.forall_fin_succ,
+    simp [item, pieces_, lot, lots, Closes, late, OneBasket.along, part, Same, Fin.forall_fin_succ,
       Fin.sum_univ_succ]
 
 /-- What the books show once `sold` units are sold: what comes in, less the charges. -/

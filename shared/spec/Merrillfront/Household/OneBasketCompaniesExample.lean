@@ -51,8 +51,8 @@ def lots : List Offer :=
 
 abbrev lot (a : Fin 2) : Offer := lots[a]
 
-private theorem gone_ (x y : ℕ) : gone lot ![x, y] 0 = 100 * (x + y) := by
-  simp only [gone, ofSecurity, Fin.sum_univ_two, lot, lots]
+private theorem gone_ (x y : ℕ) : OneBasket.gone lot ![x, y] 0 = 100 * (x + y) := by
+  simp only [OneBasket.gone, ofSecurity, Fin.sum_univ_two, lot, lots]
   norm_num [cent]
   omega
 

@@ -605,20 +605,11 @@ fn orders(r: &Request, bonds: &[u64], stocks: &[u64]) -> Option<Vec<Sold>> {
     if bonds.len() != r.bonds.len() || stocks.len() != r.stocks.len() {
         return None;
     }
-    let mut all: Vec<Sold> = Vec::new();
-    let mut s = 0;
-    while s < r.companies.of.len() {
-        let none = Sold { units: 0, worth: 0 };
-        let Some(some) = joined(&r.bonds, bonds, s, none) else {
-            return None;
-        };
-        let Some(order) = joined(&r.stocks, stocks, s, some) else {
-            return None;
-        };
-        all.push(order);
-        s += 1;
-    }
-    Some(all)
+    let none = vec![Sold { units: 0, worth: 0 }; r.companies.of.len()];
+    let Some(some) = joined(&r.bonds, bonds, &none) else {
+        return None;
+    };
+    joined(&r.stocks, stocks, &some)
 }
 
 /// What is sold of what is left of `offers` for `cash` to reach `keep`, beside

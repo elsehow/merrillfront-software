@@ -110,29 +110,26 @@ pub(crate) fn with(sold: &[u64], more: &[u64]) -> Option<Vec<u64>> {
     Some(all)
 }
 
-/// The worth of `sold` units of the lots of `security`.
-fn worth_of(offers: &[Offer], sold: &[u64], security: usize) -> Option<u128> {
+/// What `sold` units of the lots of each of the first `securities` are, in one
+/// order a security.
+fn by_security(offers: &[Offer], sold: &[u64], securities: usize) -> Option<Vec<Sold>> {
     if sold.len() != offers.len() {
         return None;
     }
-    let none = Sold { units: 0, worth: 0 };
-    match joined(offers, sold, security, none) {
-        Some(all) => Some(all.worth),
-        None => None,
-    }
+    joined(offers, sold, &vec![Sold { units: 0, worth: 0 }; securities])
 }
 
 /// What is sold of each of the first `securities`, in cents rounded down, and
 /// of all of them.
 fn cents_sold(offers: &[Offer], sold: &[u64], securities: usize) -> Option<(Vec<u64>, u64)> {
+    let Some(orders) = by_security(offers, sold, securities) else {
+        return None;
+    };
     let mut found: Vec<u64> = Vec::new();
     let mut total = 0u64;
     let mut s = 0;
-    while s < securities {
-        let Some(worth) = worth_of(offers, sold, s) else {
-            return None;
-        };
-        let Some(cents) = narrow(worth / CENT) else {
+    while s < orders.len() {
+        let Some(cents) = narrow(orders[s].worth / CENT) else {
             return None;
         };
         let Some(sum) = total.checked_add(cents) else {
@@ -531,28 +528,38 @@ fn sell_band(
     with(&sold, &more)
 }
 
-/// What stays sold of the lot at `at`: nothing when what is sold of its security
-/// is worth less than `order`.
-fn kept(offers: &[Offer], sold: &[u64], order: u128, at: usize) -> Option<u64> {
+/// What stays sold of the lot at `at`: nothing when what is sold of its
+/// security, its worth in `worths`, is less than `order`.
+fn kept(offers: &[Offer], sold: &[u64], worths: &[u128], order: u128, at: usize) -> Option<u64> {
     if at >= offers.len() || at >= sold.len() {
         return None;
     }
-    let units = sold[at];
-    if units == 0 {
-        return Some(0);
-    }
-    let Some(worth) = worth_of(offers, sold, offers[at].security) else {
+    let security = offers[at].security;
+    if security >= worths.len() {
         return None;
-    };
-    Some(if worth < order { 0 } else { units })
+    }
+    Some(if worths[security] < order {
+        0
+    } else {
+        sold[at]
+    })
 }
 
-/// `sold` without the securities of which it is worth less than `order`.
-fn without_small(offers: &[Offer], sold: &[u64], order: u128) -> Option<Vec<u64>> {
+/// `sold` without the securities, of the first `securities`, of which it is
+/// worth less than `order`.
+fn without_small(
+    offers: &[Offer],
+    sold: &[u64],
+    order: u128,
+    securities: usize,
+) -> Option<Vec<u64>> {
+    let Some(worths) = worths(offers, sold, securities) else {
+        return None;
+    };
     let mut all: Vec<u64> = Vec::new();
     let mut i = 0;
     while i < offers.len() {
-        let Some(units) = kept(offers, sold, order, i) else {
+        let Some(units) = kept(offers, sold, &worths, order, i) else {
             return None;
         };
         all.push(units);
@@ -563,13 +570,13 @@ fn without_small(offers: &[Offer], sold: &[u64], order: u128) -> Option<Vec<u64>
 
 /// The worth of `sold` units of the lots of each of the first `securities`.
 fn worths(offers: &[Offer], sold: &[u64], securities: usize) -> Option<Vec<u128>> {
+    let Some(orders) = by_security(offers, sold, securities) else {
+        return None;
+    };
     let mut all: Vec<u128> = Vec::new();
     let mut s = 0;
-    while s < securities {
-        let Some(worth) = worth_of(offers, sold, s) else {
-            return None;
-        };
-        all.push(worth);
+    while s < orders.len() {
+        all.push(orders[s].worth);
         s += 1;
     }
     Some(all)
@@ -893,7 +900,7 @@ pub fn trim(c: &Companies, t: &Terms, offers: &[Offer], unit: u64, need: u64) ->
     let Some(chosen) = sell_over(c, t, offers, unit, &band) else {
         return None;
     };
-    let Some(excess) = without_small(offers, &chosen, t.order) else {
+    let Some(excess) = without_small(offers, &chosen, t.order, c.of.len()) else {
         return None;
     };
     let Some(enough) = sell_enough(c, t, offers, unit, wanted, &excess) else {

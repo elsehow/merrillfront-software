@@ -278,127 +278,118 @@ end Orders
 
 /-! ## The translated functions -/
 
-/-- What `g` adds up to over the first `j`. -/
-def first {n : ℕ} (g : Fin n → ℕ) (j : ℕ) : ℕ := ∑ a, if a.val < j then g a else 0
+private theorem copied_spec (orders : Slice Sold) :
+    copied orders ⦃ r => r.val = orders.val ⦄ := by
+  unfold copied copied_loop
+  apply down (n := orders.val.length)
+    (fun i (v : alloc.vec.Vec Sold) => v.val = orders.val.take i)
+  · simp
+  rintro v s le so_far
+  simp only [copied_loop.body]
+  split
+  · rename_i lt
+    have hs : s.val < orders.val.length := by simpa using lt
+    apply WP.spec_bind (Slice.index_usize_spec orders s hs)
+    intro x hx
+    apply WP.spec_bind (push_ (by simp [so_far, le]) hs orders.property x)
+    intro v' hv
+    apply WP.spec_bind (next_ hs orders.property)
+    intro s' hs'
+    simp only [WP.spec_ok]
+    exact ⟨hs, hs', by rw [hv, so_far, hx, List.take_succ_eq_append_getElem hs]⟩
+  · rename_i ge
+    simp only [WP.spec_ok]
+    rw [so_far, List.take_of_length_le (by simpa using ge)]
 
-theorem first_succ {n : ℕ} (g : Fin n → ℕ) {j : ℕ} (h : j < n) :
-    first g (j + 1) = first g j + g ⟨j, h⟩ := by
-  have each : ∀ a : Fin n, (if a.val < j + 1 then g a else 0) =
-      (if a.val < j then g a else 0) + if a = ⟨j, h⟩ then g a else 0 := by
-    intro a
-    rcases lt_trichotomy a.val j with lt | e | gt
-    · have : a ≠ ⟨j, h⟩ := fun e => by simp [e] at lt
-      simp [lt, this, show a.val < j + 1 by omega]
-    · have : a = ⟨j, h⟩ := Fin.ext e
-      simp [this]
-    · have : a ≠ ⟨j, h⟩ := fun e => by simp [e] at gt
-      simp [this, show ¬ a.val < j + 1 by omega, show ¬ a.val < j by omega]
-  unfold first
-  rw [Finset.sum_congr rfl fun a _ => each a, Finset.sum_add_distrib]
-  simp
-
-theorem first_all {n : ℕ} (g : Fin n → ℕ) {j : ℕ} (h : n ≤ j) : first g j = ∑ a, g a :=
-  Finset.sum_congr rfl fun a _ => ite_eq_left (lt_of_lt_of_le a.isLt h)
-
-theorem taken_at {n : ℕ} {sold : Slice U64} {j : Usize} (hj : j.val < n)
-    (len : sold.val.length = n) :
-    Slice.index_usize sold j ⦃ x => x.val = takenOf sold.val (⟨j.val, hj⟩ : Fin n) ⦄ := by
-  have h : j.val < sold.val.length := by omega
-  refine WP.spec_mono (Slice.index_usize_spec sold j h) fun x hx => ?_
-  rw [hx]
-  simp [takenOf, List.getElem?_eq_getElem h]
-
-theorem lot_at {offers : Slice Offer} {j : Usize} (h : j.val < offers.val.length) :
-    Slice.index_usize offers j ⦃ x => x = lotsOf offers ⟨j.val, h⟩ ⦄ :=
-  WP.spec_mono (Slice.index_usize_spec offers j h) fun _ e => e
-
-theorem next_ {j : Usize} {n : ℕ} (h : j.val < n) (most : n ≤ Usize.max) :
-    (j + 1#usize : Result Usize) ⦃ j1 => j1.val = j.val + 1 ⦄ :=
-  WP.spec_mono (Usize.add_spec (x := j) (y := 1#usize) (by scalar_tac)) fun _ e => by simpa using e
-
-theorem joined_spec (offers : Slice Offer) (sold : Slice U64) (s : Usize) (b : Sold)
+/-- **What each security's order becomes** once `sold` units of each lot join what it held
+`before`. -/
+theorem joined_spec (offers : Slice Offer) (sold : Slice U64) (before : Slice Sold)
     (len : sold.val.length = offers.val.length) :
-    joined offers sold s b ⦃ r => ∀ v, r = some v →
-      v.units.val = b.units.val + ofSecurity (lotsOf offers) s.val (fun _ => 1) (takenOf sold.val) ∧
-      v.worth.val = b.worth.val + ofSecurity (lotsOf offers) s.val
-        (fun a => (lotsOf offers a).price.val) (takenOf sold.val) ⦄ := by
+    joined offers sold before ⦃ r => ∀ v, r = some v → v.val.length = before.val.length ∧
+      ∀ (s : ℕ) y, v.val[s]? = some y → ∃ b, before.val[s]? = some b ∧
+        y.units.val = b.units.val +
+          ofSecurity (lotsOf offers) s (fun _ => 1) (takenOf sold.val) ∧
+        y.worth.val = b.worth.val + ofSecurity (lotsOf offers) s
+          (fun a => (lotsOf offers a).price.val) (takenOf sold.val) ⦄ := by
   let o := lotsOf offers
   let t : Fin offers.val.length → ℕ := takenOf sold.val
-  let g (v : Fin offers.val.length → ℕ) : Fin offers.val.length → ℕ :=
-    fun a => if (o a).security.val = s.val then v a * t a else 0
-  unfold joined joined_loop
-  apply loop.spec_decr_nat (measure := fun (x : Sold × Usize) => offers.val.length - x.2.val)
-    (inv := fun (x : Sold × Usize) =>
-      x.1.units.val = b.units.val + first (g fun _ => 1) x.2.val ∧
-      x.1.worth.val = b.worth.val + first (g fun a => (o a).price.val) x.2.val)
-  · rintro ⟨all, j⟩ ⟨hu, hw⟩
-    replace hu : all.units.val = b.units.val + first (g fun _ => 1) j.val := hu
-    replace hw : all.worth.val = b.worth.val + first (g fun a => (o a).price.val) j.val := hw
-    simp only [joined_loop.body]
+  let g (v : Fin offers.val.length → ℕ) (s : ℕ) : Fin offers.val.length → ℕ :=
+    fun a => if (o a).security.val = s then v a * t a else 0
+  let P (j s : ℕ) (y : Sold) : Prop := ∃ b, before.val[s]? = some b ∧
+    y.units.val = b.units.val + first (g (fun _ => 1) s) j ∧
+    y.worth.val = b.worth.val + first (g (fun a => (o a).price.val) s) j
+  unfold joined
+  apply WP.spec_bind (copied_spec before)
+  intro start hs
+  unfold joined_loop
+  apply down (n := offers.val.length) (fun j (v : alloc.vec.Vec Sold) =>
+    v.val.length = before.val.length ∧ ∀ (s : ℕ) y, v.val[s]? = some y → P j s y)
+  · exact ⟨by rw [hs], fun s y h => ⟨y, hs ▸ h, by simp [first], by simp [first]⟩⟩
+  rintro v j le ⟨size, so_far⟩
+  simp only [joined_loop.body]
+  split
+  · rename_i lt
+    have hj : j.val < offers.val.length := by simpa using lt
+    have others : ∀ s y, s ≠ (o ⟨j.val, hj⟩).security.val → P j.val s y → P (j.val + 1) s y := by
+      rintro s y ne ⟨b, hb, u, w⟩
+      refine ⟨b, hb, u.trans ?_, w.trans ?_⟩ <;> rw [first_succ _ hj] <;>
+        exact congrArg _ (Nat.add_eq_left.mpr (ite_eq_right fun e => ne e.symm)).symm
+    apply WP.spec_bind (lot_at hj)
+    rintro lot rfl
     split
-    · rename_i lt
-      have hj : j.val < offers.val.length := by simpa using lt
-      have s1 := first_succ (g fun _ => 1) hj
-      have s2 := first_succ (g fun a => (o a).price.val) hj
-      apply WP.spec_bind (lot_at hj)
-      rintro lot rfl
-      split
-      · rename_i same
-        have same : (o ⟨j.val, hj⟩).security.val = s.val := congrArg UScalar.val same
-        apply WP.spec_bind (taken_at hj len)
-        intro x hx
-        rw [show g (fun _ => 1) ⟨j.val, hj⟩ = x.val by simp [g, same, hx, t]] at s1
-        rw [show g (fun a => (o a).price.val) ⟨j.val, hj⟩ =
-          (o ⟨j.val, hj⟩).price.val * x.val by simp only [g, same, ite_true, hx, t]] at s2
-        simp only [lift, bind_ok]
-        have a1 := U64.checked_add_bv_spec all.units x
-        cases e1 : all.units.checked_add x with
-        | none => simp
-        | some units =>
-        rw [e1] at a1
-        simp only
-        cases e2 : (lotsOf offers ⟨j.val, hj⟩).price.checked_mul (UScalar.cast .U128 x) with
-        | none => simp
-        | some more =>
-        have a2 := times128 e2
-        simp only [U64.cast_U128_val_eq] at a2
-        simp only
-        cases e3 : all.worth.checked_add more with
-        | none => simp
-        | some worth =>
-        have a3 := plus128 e3
-        simp only
-        apply WP.spec_bind (next_ hj offers.property)
-        intro j1 hj1
-        simp only [WP.spec_ok]
-        refine ⟨⟨?_, ?_⟩, by omega⟩
-        · show units.val = _
-          rw [hj1, a1.2.1, hu]
-          exact (Nat.add_assoc _ _ _).trans (congrArg _ s1.symm)
-        · show worth.val = _
-          rw [hj1, a3, a2, hw]
-          exact (Nat.add_assoc _ _ _).trans (congrArg _ s2.symm)
-      · rename_i other
-        have other : ¬ (o ⟨j.val, hj⟩).security.val = s.val :=
-          fun e => other (UScalar.eq_of_val_eq e)
-        rw [show g (fun _ => 1) ⟨j.val, hj⟩ = 0 from ite_eq_right other, Nat.add_zero] at s1
-        rw [show g (fun a => (o a).price.val) ⟨j.val, hj⟩ = 0 from ite_eq_right other,
-          Nat.add_zero] at s2
-        apply WP.spec_bind (next_ hj offers.property)
-        intro j1 hj1
-        simp only [WP.spec_ok]
-        exact ⟨⟨hu.trans (by rw [hj1]; exact congrArg _ s1.symm),
-          hw.trans (by rw [hj1]; exact congrArg _ s2.symm)⟩, by omega⟩
-    · rename_i ge
-      have ge : offers.val.length ≤ j.val := by
-        have : ¬ j.val < offers.val.length := by simpa using ge
-        omega
+    · rename_i known
+      have hi : (o ⟨j.val, hj⟩).security.val < v.val.length := by simpa [o] using known
+      rw [alloc.vec.Vec.index_slice_index]
+      apply WP.spec_bind (alloc.vec.Vec.index_usize_spec v _ hi)
+      intro all hall
+      obtain ⟨b, hb, hu, hw⟩ := so_far _ all (by rw [List.getElem?_eq_getElem hi, hall])
+      apply WP.spec_bind (taken_at hj len)
+      intro x hx
+      simp only [lift, bind_ok]
+      have a1 := U64.checked_add_bv_spec all.units x
+      cases e1 : all.units.checked_add x with
+      | none => simp
+      | some units =>
+      rw [e1] at a1
+      simp only
+      cases e2 : (lotsOf offers ⟨j.val, hj⟩).price.checked_mul (UScalar.cast .U128 x) with
+      | none => simp
+      | some more =>
+      have a2 := times128 e2
+      simp only [U64.cast_U128_val_eq] at a2
+      simp only
+      cases e3 : all.worth.checked_add more with
+      | none => simp
+      | some worth =>
+      have a3 := plus128 e3
+      simp only
+      rw [alloc.vec.Vec.index_mut_slice_index]
+      apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec v _ hi)
+      rintro ⟨was, back⟩ ⟨-, rfl⟩
+      apply WP.spec_bind (next_ hj offers.property)
+      intro j' hj'
       simp only [WP.spec_ok]
-      rintro v e
-      cases e
-      rw [first_all _ ge] at hu hw
-      exact ⟨hu, hw⟩
-  · simp [first]
+      refine ⟨hj, hj', by simp [size], noted so_far ⟨b, hb, ?_, ?_⟩ others⟩
+      · rw [first_succ _ hj, a1.2.1, hu, Nat.add_assoc]
+        simp [g, hx, t]
+      · rw [first_succ _ hj, a3, a2, hw, Nat.add_assoc]
+        simp [g, hx, t, o]
+    · rename_i unknown
+      have unknown : v.val.length ≤ (o ⟨j.val, hj⟩).security.val := by simpa [o] using unknown
+      apply WP.spec_bind (next_ hj offers.property)
+      intro j' hj'
+      simp only [WP.spec_ok]
+      refine ⟨hj, hj', size, fun s y h => others s y ?_ (so_far s y h)⟩
+      have := (List.getElem?_eq_some_iff.mp h).1
+      omega
+  · rename_i ge
+    simp only [WP.spec_ok]
+    rintro w e
+    cases e
+    refine ⟨size, fun s y h => ?_⟩
+    obtain ⟨b, hb, u, w⟩ := so_far s y h
+    rw [first_all _ (by simpa using ge)] at u w
+    exact ⟨b, hb, u, w⟩
 
 /-- The orders of a slice, by security. -/
 abbrev ordersOf (before : Slice Sold) (s : Fin before.val.length) : Sold := before.val[s]
@@ -414,7 +405,13 @@ theorem book_spec (offers : Slice Offer) (sold : Slice U64) (before : Slice Sold
   let t : Fin offers.val.length → ℕ := takenOf sold.val
   let G : Fin before.val.length → ℕ := fun s => gross (orderWorth o b t s)
   let M : Fin before.val.length → ℕ := fun s => charge c (orderUnits o b t s) (orderWorth o b t s)
-  unfold book book_loop
+  unfold book
+  apply WP.spec_bind (joined_spec offers sold before len)
+  rintro (_ | orders) hall
+  · simp
+  obtain ⟨size, each⟩ := hall orders rfl
+  simp only
+  unfold book_loop
   apply loop.spec_decr_nat
     (measure := fun (x : U64 × U64 × Usize) => before.val.length - x.2.2.val)
     (inv := fun (x : U64 × U64 × Usize) => x.1.val = first G x.2.2.val ∧
@@ -425,16 +422,16 @@ theorem book_spec (offers : Slice Offer) (sold : Slice U64) (before : Slice Sold
     simp only [book_loop.body]
     split
     · rename_i lt
-      have hs : s.val < before.val.length := by simpa using lt
-      apply WP.spec_bind (Slice.index_usize_spec before s hs)
-      intro prior hp
-      apply WP.spec_bind (joined_spec offers sold s prior len)
-      rintro (_ | all) ha
-      · simp
-      obtain ⟨hu, hw⟩ := ha all rfl
-      replace hu : all.units.val = orderUnits o b t ⟨s.val, hs⟩ := by rw [hu, hp]; rfl
-      replace hw : all.worth.val = orderWorth o b t ⟨s.val, hs⟩ := by rw [hw, hp]; rfl
-      simp only
+      have hs : s.val < before.val.length := by rw [← size]; simpa using lt
+      have hs' : s.val < orders.val.length := by rw [size]; exact hs
+      rw [alloc.vec.Vec.index_slice_index]
+      apply WP.spec_bind (alloc.vec.Vec.index_usize_spec orders s hs')
+      intro all ha
+      obtain ⟨prior, hp, hu, hw⟩ := each s.val all (by rw [List.getElem?_eq_getElem hs', ha])
+      rw [List.getElem?_eq_getElem hs] at hp
+      cases hp
+      replace hu : all.units.val = orderUnits o b t ⟨s.val, hs⟩ := hu
+      replace hw : all.worth.val = orderWorth o b t ⟨s.val, hs⟩ := hw
       apply WP.spec_bind (order_spec all c)
       rintro (_ | ⟨og, oc, os⟩) ho
       · simp
@@ -479,7 +476,7 @@ theorem book_spec (offers : Slice Offer) (sold : Slice U64) (before : Slice Sold
         rw [hs1, first_succ M hs, a3.2.1, a2.2.1, hm, h2]
     · rename_i ge
       have ge : before.val.length ≤ s.val := by
-        have : ¬ s.val < before.val.length := by simpa using ge
+        have : ¬ s.val < orders.val.length := by simpa using ge
         omega
       simp only [WP.spec_ok]
       rintro g' m' e

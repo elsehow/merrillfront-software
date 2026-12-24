@@ -419,34 +419,118 @@ end Sleeve
 
 /-! ## The translated functions -/
 
-/-- What `g` adds up to over the lots from the `j`-th on. -/
-private def from_ {n : ℕ} (g : Fin n → ℕ) (j : ℕ) : ℕ := ∑ a, if j ≤ a.val then g a else 0
-
-private theorem from_succ {n : ℕ} (g : Fin n → ℕ) {j : ℕ} (h : j < n) :
-    from_ g j = from_ g (j + 1) + g ⟨j, h⟩ := by
-  have each : ∀ a : Fin n, (if j ≤ a.val then g a else 0) =
-      (if j + 1 ≤ a.val then g a else 0) + if a = ⟨j, h⟩ then g a else 0 := by
-    intro a
-    rcases lt_trichotomy a.val j with lt | e | gt
-    · have : a ≠ ⟨j, h⟩ := fun e => by simp [e] at lt
-      simp [this, show ¬ j ≤ a.val by omega, show ¬ j + 1 ≤ a.val by omega]
-    · have : a = ⟨j, h⟩ := Fin.ext e
-      simp [this]
-    · have : a ≠ ⟨j, h⟩ := fun e => by simp [e] at gt
-      simp [this, show j ≤ a.val by omega, show j + 1 ≤ a.val by omega]
-  unfold from_
-  rw [Finset.sum_congr rfl fun a _ => each a, Finset.sum_add_distrib]
-  simp
-
-private theorem from_le {n : ℕ} (g : Fin n → ℕ) (j : ℕ) : from_ g j ≤ ∑ a, g a :=
-  Finset.sum_le_sum fun a _ => by split <;> omega
-
 /-- The lots of a slice, by place. -/
 abbrev lotsOf (offers : Slice Offer) (a : Fin offers.val.length) : Offer := offers.val[a]
 
-private theorem at_ {offers : Slice Offer} {j : Usize} (h : j.val < offers.val.length) :
+/-- The pieces a list takes of each lot. -/
+abbrev takenOf {n : ℕ} (l : List U64) (a : Fin n) : ℕ := (l[a.val]?.getD 0#u64).val
+
+/-- What `g` adds up to over the first `j`. -/
+def first {n : ℕ} (g : Fin n → ℕ) (j : ℕ) : ℕ := ∑ a, if a.val < j then g a else 0
+
+theorem first_succ {n : ℕ} (g : Fin n → ℕ) {j : ℕ} (h : j < n) :
+    first g (j + 1) = first g j + g ⟨j, h⟩ := by
+  have each : ∀ a : Fin n, (if a.val < j + 1 then g a else 0) =
+      (if a.val < j then g a else 0) + if a = ⟨j, h⟩ then g a else 0 := by
+    intro a
+    rcases lt_trichotomy a.val j with lt | e | gt
+    · have : a ≠ ⟨j, h⟩ := fun e => by simp [e] at lt
+      simp [lt, this, show a.val < j + 1 by omega]
+    · have : a = ⟨j, h⟩ := Fin.ext e
+      simp [this]
+    · have : a ≠ ⟨j, h⟩ := fun e => by simp [e] at gt
+      simp [this, show ¬ a.val < j + 1 by omega, show ¬ a.val < j by omega]
+  unfold first
+  rw [Finset.sum_congr rfl fun a _ => each a, Finset.sum_add_distrib]
+  simp
+
+theorem first_all {n : ℕ} (g : Fin n → ℕ) {j : ℕ} (h : n ≤ j) : first g j = ∑ a, g a :=
+  Finset.sum_congr rfl fun a _ => ite_eq_left (lt_of_lt_of_le a.isLt h)
+
+theorem taken_at {n : ℕ} {sold : Slice U64} {j : Usize} (hj : j.val < n)
+    (len : sold.val.length = n) :
+    Slice.index_usize sold j ⦃ x => x.val = takenOf sold.val (⟨j.val, hj⟩ : Fin n) ⦄ := by
+  have h : j.val < sold.val.length := by omega
+  refine WP.spec_mono (Slice.index_usize_spec sold j h) fun x hx => ?_
+  rw [hx]
+  simp [takenOf, List.getElem?_eq_getElem h]
+
+theorem lot_at {offers : Slice Offer} {j : Usize} (h : j.val < offers.val.length) :
     Slice.index_usize offers j ⦃ x => x = lotsOf offers ⟨j.val, h⟩ ⦄ :=
   WP.spec_mono (Slice.index_usize_spec offers j h) fun _ e => e
+
+theorem next_ {j : Usize} {n : ℕ} (h : j.val < n) (most : n ≤ Usize.max) :
+    (j + 1#usize : Result Usize) ⦃ j1 => j1.val = j.val + 1 ⦄ :=
+  WP.spec_mono (Usize.add_spec (x := j) (y := 1#usize) (by scalar_tac)) fun _ e => by simpa using e
+
+/-- A loop that goes down `n` things, one a step. -/
+theorem down {β ρ : Type} {n : ℕ} (I : ℕ → β → Prop) (Q : ρ → Prop)
+    (body : β × Usize → Result (ControlFlow (β × Usize) ρ)) (b0 : β) (start : I 0 b0)
+    (each : ∀ (b : β) (i : Usize), i.val ≤ n → I i.val b → body (b, i) ⦃ r => match r with
+      | .cont x => i.val < n ∧ x.2.val = i.val + 1 ∧ I (i.val + 1) x.1
+      | .done r => Q r ⦄) :
+    loop body (b0, 0#usize) ⦃ Q ⦄ := by
+  apply loop.spec_decr_nat (measure := fun (x : β × Usize) => n - x.2.val)
+    (inv := fun (x : β × Usize) => x.2.val ≤ n ∧ I x.2.val x.1)
+  · rintro ⟨b, i⟩ ⟨le, so_far⟩
+    refine WP.spec_mono (each b i le so_far) ?_
+    rintro (⟨b', i'⟩ | r) h
+    · obtain ⟨lt, hi, h⟩ := h
+      simp only at lt hi h ⊢
+      exact ⟨⟨by omega, hi ▸ h⟩, by omega⟩
+    · exact h
+  · exact ⟨by simp, start⟩
+
+theorem pushed_at {α : Type} {l : List α} {i j : ℕ} {x y : α} (size : l.length = i)
+    (h : (l ++ [y])[j]? = some x) : l[j]? = some x ∨ (j = i ∧ y = x) := by
+  rw [List.getElem?_append] at h
+  split at h
+  · exact Or.inl h
+  · rename_i ge
+    have : j - l.length = 0 := by
+      by_contra ne
+      rw [List.getElem?_eq_none (by simp; omega)] at h
+      simp at h
+    rw [this] at h
+    exact Or.inr ⟨by omega, by simpa using h⟩
+
+/-- A loop that notes one figure for each of `n` things. -/
+theorem listed {α : Type} {n : ℕ} (P : ℕ → α → Prop)
+    (body : alloc.vec.Vec α × Usize →
+      Result (ControlFlow (alloc.vec.Vec α × Usize) (Option (alloc.vec.Vec α))))
+    (each : ∀ (v : alloc.vec.Vec α) (i : Usize), i.val ≤ n → v.val.length = i.val →
+      body (v, i) ⦃ r => match r with
+        | .cont x => i.val < n ∧ x.2.val = i.val + 1 ∧
+            ∃ y, x.1.val = v.val ++ [y] ∧ P i.val y
+        | .done none => True
+        | .done (some w) => n ≤ i.val ∧ w = v ⦄) :
+    loop body (alloc.vec.Vec.new α, 0#usize) ⦃ r => ∀ w, r = some w →
+      w.val.length = n ∧ ∀ j x, w.val[j]? = some x → P j x ⦄ := by
+  apply down (n := n) (fun i v => v.val.length = i ∧ ∀ j x, v.val[j]? = some x → P j x)
+  · simp
+  rintro v i le ⟨size, so_far⟩
+  refine WP.spec_mono (each v i le size) ?_
+  rintro (⟨v', i'⟩ | (_ | w)) h
+  · obtain ⟨lt, hi, y, hy, py⟩ := h
+    simp only at lt hi hy ⊢
+    refine ⟨lt, hi, by simp [hy, size], fun j x hj => ?_⟩
+    rw [hy] at hj
+    rcases pushed_at size hj with h | ⟨rfl, rfl⟩
+    · exact so_far j x h
+    · exact py
+  · simp
+  · rintro w' e
+    cases e
+    obtain ⟨ge, rfl⟩ := h
+    exact ⟨by omega, so_far⟩
+
+theorem push_ {α : Type} {n : ℕ} {v : alloc.vec.Vec α} {i : Usize}
+    (size : v.val.length = i.val) (lt : i.val < n) (most : n ≤ Usize.max) (y : α) :
+    v.push y ⦃ v' => v'.val = v.val ++ [y] ⦄ :=
+  alloc.vec.Vec.push_spec v y (by omega)
+
+theorem deref_val {α : Type} (v : alloc.vec.Vec α) :
+    (alloc.vec.Vec.deref v).val = v.val := by simp [alloc.vec.Vec.deref]
 
 /-- Whether a security's parts of a share go with another lot instead. -/
 private theorem goes_with_spec {offers : Slice Offer} {unit : U64} {i j : Usize}
@@ -462,166 +546,326 @@ private theorem goes_with_spec {offers : Slice Offer} {unit : U64} {i j : Usize}
   generalize (lotsOf offers ⟨j.val, hj⟩).left = y
   by_cases a : unit.val ≤ x.val <;> by_cases b : unit.val ≤ y.val <;> simp [a, b] <;> omega
 
-open Classical in
-/-- The scan of a lot's security, from its end: what its parts of a share are worth
-when they go with the lot. It fails only when that does not fit. -/
-private theorem parts_spec (offers : Slice Offer) (unit : U64) (i : Usize) (pos : 0 < unit.val)
-    (hi : i.val < offers.val.length) :
-    parts offers unit i ⦃ r =>
-      (∀ w, r = some w → w.val = if Closes (lotsOf offers) unit.val ⟨i.val, hi⟩ then
-        along (lotsOf offers) unit.val ⟨i.val, hi⟩ else 0) ∧
-      (r = none → U128.max < along (lotsOf offers) unit.val ⟨i.val, hi⟩) ⦄ := by
-  let o := lotsOf offers
-  let me : Fin offers.val.length := ⟨i.val, hi⟩
-  let g : Fin offers.val.length → ℕ := fun b => if Same o b me then part o unit.val b else 0
-  have whole_ : along o unit.val me = ∑ b, g b := rfl
-  unfold parts
-  apply WP.spec_bind (at_ hi)
-  rintro lot rfl
-  unfold parts_loop
-  apply loop.spec_decr_nat (measure := fun (x : U128 × Usize) => x.2.val)
-    (inv := fun (x : U128 × Usize) => x.2.val ≤ offers.val.length ∧
-      (∀ b : Fin offers.val.length, x.2.val ≤ b.val → Same o b me →
-        (o b).entire = true ∧ late o unit.val b ≤ late o unit.val me) ∧
-      x.1.val = from_ g x.2.val)
-  · rintro ⟨w, j⟩ ⟨le, hh, hw⟩
-    replace le : j.val ≤ offers.val.length := le
-    replace hh : ∀ b : Fin offers.val.length, j.val ≤ b.val → Same o b me →
-        (o b).entire = true ∧ late o unit.val b ≤ late o unit.val me := hh
-    replace hw : w.val = from_ g j.val := hw
-    simp only [parts_loop.body]
-    split
-    · rename_i lt
-      have lt : 0 < j.val := by simpa using lt
-      apply WP.spec_bind (Usize.sub_spec (x := j) (y := 1#usize) (by scalar_tac))
-      rintro j1 ⟨hj1, -⟩
-      replace hj1 : j.val = j1.val + 1 := by scalar_tac
-      have hj : j1.val < offers.val.length := by omega
-      let c : Fin offers.val.length := ⟨j1.val, hj⟩
-      have next : from_ g j1.val = from_ g (j1.val + 1) + g c := from_succ g hj
-      -- One more lot: what holds of all from it on is what holds past it and of it.
-      have grow : ∀ P : Fin offers.val.length → Prop, P c →
-          (∀ b : Fin offers.val.length, j.val ≤ b.val → P b) →
-          ∀ b : Fin offers.val.length, j1.val ≤ b.val → P b := by
-        intro P pc h b lb
-        rcases Nat.eq_or_lt_of_le lb with e | l
-        · rwa [show b = c from Fin.ext e.symm]
-        · exact h b (by omega)
-      apply WP.spec_bind (at_ hj)
-      rintro other rfl
-      split
-      · rename_i same
-        have sm : Same o c me := same
-        have gj : g c = part o unit.val c := ite_eq_left sm
-        -- The parts go with another lot, or with none.
-        have elsewhere : ∀ no : ¬ Closes o unit.val me,
-            (ok (ControlFlow.done (some 0#u128)) :
-              Result (ControlFlow (U128 × Usize) (Option U128))) ⦃ r => match r with
-              | ControlFlow.done y => (∀ w, y = some w → w.val =
-                  if Closes o unit.val me then along o unit.val me else 0) ∧
-                  (y = none → U128.max < along o unit.val me)
-              | ControlFlow.cont _ => False ⦄ := by
-          intro no
-          simp only [WP.spec_ok]
-          refine ⟨?_, by simp⟩
-          rintro w h
-          cases h
-          rw [ite_eq_right no]
-          rfl
-        apply WP.spec_bind (goes_with_spec hi hj)
-        intro r hr
-        split
-        · rename_i y
-          refine WP.spec_mono (elsewhere fun cl => ?_) ?_
-          · exact absurd (cl c sm).2 (not_le.mpr (hr.mp y))
-          · rintro (_ | _) h
-            · exact h.elim
-            · exact h
-        rename_i y
-        have low : late o unit.val c ≤ late o unit.val me := not_lt.mp fun h => y (hr.mpr h)
-        split
-        swap
-        · rename_i e
-          refine WP.spec_mono (elsewhere fun cl => ?_) ?_
-          · exact absurd (cl c sm).1 e
-          · rintro (_ | _) h
-            · exact h.elim
-            · exact h
-        rename_i e
-        apply WP.spec_bind (U64.rem_spec (lotsOf offers ⟨j1.val, hj⟩).left (y := unit) (by omega))
-        intro p hp
-        simp only [lift, bind_ok]
-        have fit := (from_le g j1.val).trans_eq whole_.symm
-        cases e1 : (lotsOf offers ⟨j1.val, hj⟩).price.checked_mul (UScalar.cast .U128 p) with
-        | none =>
-          have big := mul128_none e1
-          simp only [WP.spec_ok]
-          refine ⟨by simp, fun _ => lt_of_lt_of_le big (le_trans ?_ fit)⟩
-          rw [next, gj, part, ← hp]
-          simp [o, c]
-        | some more =>
-          have hm : more.val = part o unit.val c := by
-            rw [times128 e1, part, ← hp]; simp [o, c]
-          simp only
-          cases e2 : w.checked_add more with
-          | none =>
-            have big := add128_none e2
-            simp only [WP.spec_ok]
-            refine ⟨by simp, fun _ => lt_of_lt_of_le big (le_trans ?_ fit)⟩
-            rw [next, gj, hw, hm, hj1]
-          | some sum =>
-            have hs := plus128 e2
-            simp only [WP.spec_ok]
-            refine ⟨⟨by omega, grow _ (fun _ => ⟨e, low⟩) hh, ?_⟩, by omega⟩
-            rw [next, gj, hs, hw, hm, hj1]
-      · rename_i other_
-        have gj : g c = 0 := ite_eq_right other_
-        simp only [WP.spec_ok]
-        refine ⟨⟨by omega, grow _ (fun s => absurd s other_) hh, ?_⟩, by omega⟩
-        rw [next, gj, hw, Nat.add_zero, hj1]
-    · rename_i ge
-      have done_ : j.val = 0 := by
-        have : ¬ 0 < j.val := by simpa using ge
-        omega
-      simp only [WP.spec_ok]
-      refine ⟨?_, by simp⟩
-      rintro v e
-      cases e
-      have cl : Closes o unit.val me := fun b sb => hh b (by omega) sb
-      rw [ite_eq_left cl, hw, done_, whole_]
-      simp [from_]
-  · exact ⟨le_rfl, fun b h => absurd b.isLt (not_lt.mpr h), by
-      have : ∀ a : Fin offers.val.length, ¬ offers.val.length ≤ a.val := fun a => by omega
-      simp [from_, this]⟩
+/-- The security of the `j`-th lot, by number. -/
+abbrev numberOf (offers : Slice Offer) (a : Fin offers.val.length) : ℕ :=
+  (lotsOf offers a).security.val
 
-/-- **A piece is what a walk takes of the lot.** It is found whenever what the lot
-and its security's parts are worth fits. -/
-private theorem piece_spec (offers : Slice Offer) (unit : U64) (i : Usize) (pos : 0 < unit.val)
-    (hi : i.val < offers.val.length) :
-    piece offers unit i ⦃ r =>
+/-- How many securities there are to note: a number past every lot's. -/
+theorem securities_spec (offers : Slice Offer) :
+    securities offers ⦃ r => (∀ m, r = some m → ∀ a, numberOf offers a < m.val) ∧
+      (r = none → ∃ a, Usize.max ≤ numberOf offers a) ⦄ := by
+  unfold securities securities_loop
+  refine WP.spec_mono (down (n := offers.val.length)
+    (fun j (m : Usize) => ∀ a, a.val < j → numberOf offers a < m.val)
+    (fun r => (∀ m, r = some m → ∀ a, numberOf offers a < m.val) ∧
+      (r = none → ∃ a, Usize.max ≤ numberOf offers a)) _ _ (by simp) ?_) fun _ h => h
+  intro m j le so_far
+  simp only [securities_loop.body]
+  split
+  · rename_i lt
+    have hj : j.val < offers.val.length := by simpa using lt
+    have grow : ∀ m' : Usize, m.val ≤ m'.val → numberOf offers ⟨j.val, hj⟩ < m'.val →
+        ∀ a, a.val < j.val + 1 → numberOf offers a < m'.val := fun m' ge new a la => by
+      rcases Nat.lt_succ_iff_lt_or_eq.mp la with l | e
+      · exact (so_far a l).trans_le ge
+      · rwa [show a = ⟨j.val, hj⟩ from Fin.ext e]
+    apply WP.spec_bind (lot_at hj)
+    rintro lot rfl
+    split
+    · rename_i past
+      have past : m.val ≤ numberOf offers ⟨j.val, hj⟩ := past
+      simp only [lift, bind_ok]
+      have spec := Usize.checked_add_bv_spec (lotsOf offers ⟨j.val, hj⟩).security 1#usize
+      cases e : (lotsOf offers ⟨j.val, hj⟩).security.checked_add 1#usize with
+      | none =>
+        rw [e] at spec
+        simp only [WP.spec_ok]
+        exact ⟨by simp, fun _ => ⟨⟨j.val, hj⟩, by simp [numberOf] at spec ⊢; scalar_tac⟩⟩
+      | some more =>
+        rw [e] at spec
+        have new : more.val = numberOf offers ⟨j.val, hj⟩ + 1 := by simpa [numberOf] using spec.2.1
+        simp only
+        apply WP.spec_bind (next_ hj offers.property)
+        intro j' hj'
+        simp only [WP.spec_ok]
+        exact ⟨hj, hj', grow more (by omega) (by omega)⟩
+    · rename_i known
+      have known : numberOf offers ⟨j.val, hj⟩ < m.val := not_le.mp known
+      apply WP.spec_bind (next_ hj offers.property)
+      intro j' hj'
+      simp only [WP.spec_ok]
+      exact ⟨hj, hj', grow m le_rfl known⟩
+  · rename_i ge
+    have ge : offers.val.length ≤ j.val := by simpa using ge
+    simp only [WP.spec_ok]
+    refine ⟨?_, by simp⟩
+    rintro m' e
+    cases e
+    exact fun a => so_far a (by omega)
+
+/-- One more lot is noted with its security, and the notes of the others stand. -/
+theorem noted {α : Type} {v : alloc.vec.Vec α} {i : Usize} {y : α} {P Q : ℕ → α → Prop}
+    (so_far : ∀ (s : ℕ) x, v.val[s]? = some x → P s x) (here : Q i.val y)
+    (others : ∀ s x, s ≠ i.val → P s x → Q s x) :
+    ∀ (s : ℕ) x, (v.set i y).val[s]? = some x → Q s x := by
+  intro s x h
+  rw [alloc.vec.Vec.set_val_eq, List.getElem?_set] at h
+  split at h
+  · rename_i e
+    split at h
+    · cases h; rwa [← e]
+    · simp at h
+  · rename_i ne
+    exact others s x (fun e => ne e.symm) (so_far s x h)
+
+/-- The worth of a lot's part of a share, when it is of security `s`. -/
+private def partOf {n : ℕ} (o : Fin n → Offer) (unit s : ℕ) (b : Fin n) : ℕ :=
+  if (o b).security.val = s then part o unit b else 0
+
+private theorem along_eq {n : ℕ} {o : Fin n → Offer} {unit : ℕ} (a : Fin n) :
+    along o unit a = ∑ b, partOf o unit (o a).security.val b :=
+  Finset.sum_congr rfl fun _ _ => if_congr (UScalar.eq_equiv _ _) rfl rfl
+
+/-- What is noted of security `s` after the first `j` lots: what its parts of a share are
+worth so far, whether each of its lots may go entire, and where they go. -/
+private def Noted {n : ℕ} (o : Fin n → Offer) (unit j s : ℕ) (p : Parts) : Prop :=
+  p.worth.val = first (partOf o unit s) j ∧
+    (p.entire = true ↔ ∀ b, b.val < j → (o b).security.val = s → (o b).entire = true) ∧
+    ((n ≤ p.lot.val ∧ ∀ b, b.val < j → (o b).security.val ≠ s) ∨
+      ∃ l : Fin n, p.lot.val = l.val ∧ (o l).security.val = s ∧
+        ∀ b, b.val < j → (o b).security.val = s → late o unit b ≤ late o unit l)
+
+private theorem upto {n j : ℕ} (hj : j < n) (b : Fin n) :
+    b.val < j + 1 ↔ b.val < j ∨ b = ⟨j, hj⟩ :=
+  Nat.lt_succ_iff_lt_or_eq.trans (or_congr Iff.rfl ⟨fun e => Fin.ext e, fun e => by rw [e]⟩)
+
+private theorem Noted.other {n : ℕ} {o : Fin n → Offer} {unit j s : ℕ} {p : Parts}
+    (hj : j < n) (ne : (o ⟨j, hj⟩).security.val ≠ s) (h : Noted o unit j s p) :
+    Noted o unit (j + 1) s p := by
+  have before : ∀ b : Fin n, b.val < j + 1 → (o b).security.val = s → b.val < j := by
+    rintro b lb e
+    rcases (upto hj b).mp lb with l | rfl
+    · exact l
+    · exact absurd e ne
+  obtain ⟨w, ent, place⟩ := h
+  refine ⟨?_, ent.trans ⟨fun h b lb e => h b (before b lb e) e, fun h b lb => h b (by omega)⟩,
+    place.imp (fun h => ⟨h.1, fun b lb e => h.2 b (before b lb e) e⟩)
+      fun ⟨l, hl, own, most⟩ => ⟨l, hl, own, fun b lb e => most b (before b lb e) e⟩⟩
+  rw [first_succ _ hj, partOf, ite_eq_right ne, w, Nat.add_zero]
+
+private theorem with_part_spec (offers : Slice Offer) (unit : U64) (q : Parts) (j : Usize)
+    (pos : 0 < unit.val) (hj : j.val < offers.val.length)
+    (h : Noted (lotsOf offers) unit.val j.val (numberOf offers ⟨j.val, hj⟩) q) :
+    with_part offers unit q j ⦃ r =>
+      (∀ p, r = some p →
+        Noted (lotsOf offers) unit.val (j.val + 1) (numberOf offers ⟨j.val, hj⟩) p) ∧
+      (r = none → U128.max < along (lotsOf offers) unit.val ⟨j.val, hj⟩) ⦄ := by
+  let o := lotsOf offers
+  let me : Fin offers.val.length := ⟨j.val, hj⟩
+  let g := partOf o unit.val (o me).security.val
+  obtain ⟨w, ent, place⟩ := h
+  replace w : q.worth.val = first g j.val := w
+  have next : first g (j.val + 1) = first g j.val + part o unit.val me := by
+    rw [first_succ g hj]; exact congrArg _ (ite_eq_left rfl)
+  have fit : first g (j.val + 1) ≤ along o unit.val me := by
+    rw [along_eq]
+    refine Finset.sum_le_sum fun b _ => ?_
+    split
+    · exact le_rfl
+    · exact Nat.zero_le _
+  unfold with_part
+  apply WP.spec_bind (lot_at hj)
+  rintro lot rfl
+  apply WP.spec_bind (U64.rem_spec (lotsOf offers ⟨j.val, hj⟩).left (y := unit) (by omega))
+  intro p hp
+  simp only [lift, bind_ok]
+  cases e1 : (lotsOf offers ⟨j.val, hj⟩).price.checked_mul (UScalar.cast .U128 p) with
+  | none =>
+    have big := mul128_none e1
+    simp only [WP.spec_ok]
+    refine ⟨by simp, fun _ => lt_of_lt_of_le big (le_trans ?_ fit)⟩
+    rw [next, part, ← hp]
+    simp [o, me]
+  | some more =>
+  have hm : more.val = part o unit.val me := by
+    rw [times128 e1, part, ← hp]; simp [o, me]
+  simp only
+  cases e2 : q.worth.checked_add more with
+  | none =>
+    have big := add128_none e2
+    simp only [WP.spec_ok]
+    exact ⟨by simp, fun _ => lt_of_lt_of_le big (le_trans (by rw [next, w, hm]) fit)⟩
+  | some sum =>
+  have worth_ : sum.val = first g (j.val + 1) := by rw [next, plus128 e2, w, hm]
+  simp only
+  apply WP.spec_bind (Pₘ := fun later : Bool =>
+    if later = true then ∀ b : Fin offers.val.length, b.val < j.val →
+        (o b).security.val = (o me).security.val → late o unit.val b ≤ late o unit.val me
+      else ∃ l : Fin offers.val.length, q.lot.val = l.val ∧
+        (o l).security.val = (o me).security.val ∧ late o unit.val me ≤ late o unit.val l ∧
+        ∀ b : Fin offers.val.length, b.val < j.val →
+          (o b).security.val = (o me).security.val → late o unit.val b ≤ late o unit.val l)
+  · split
+    · rename_i lt
+      have hq : q.lot.val < offers.val.length := by simpa using lt
+      obtain ⟨ge, -⟩ | ⟨l, hl, own, most⟩ := place
+      · exact absurd hq (not_lt.mpr ge)
+      have lq : (⟨q.lot.val, hq⟩ : Fin offers.val.length) = l := Fin.ext hl
+      apply WP.spec_bind (lot_at hq)
+      rintro other rfl
+      refine WP.spec_mono (goes_with_spec hq hj) fun later hlater => ?_
+      rw [lq] at hlater
+      split <;> rename_i y
+      · exact fun b lb s => (most b lb s).trans (hlater.mp y).le
+      · exact ⟨l, hl, own, not_lt.mp fun h => y (hlater.mpr h), most⟩
+    · rename_i ge
+      have ge : ¬ q.lot.val < offers.val.length := by simpa using ge
+      obtain ⟨-, no⟩ | ⟨l, hl, -⟩ := place
+      · rw [WP.spec_ok, ite_eq_left rfl]
+        exact fun b lb s => absurd s (no b lb)
+      · exact absurd (hl ▸ l.isLt) ge
+  intro later hlater
+  apply WP.spec_bind (Pₘ := fun at_ : Usize => ∃ l : Fin offers.val.length, at_.val = l.val ∧
+    (o l).security.val = (o me).security.val ∧ ∀ b : Fin offers.val.length, b.val < j.val + 1 →
+      (o b).security.val = (o me).security.val → late o unit.val b ≤ late o unit.val l)
+  · split at hlater <;> rename_i y <;> simp only [y, WP.spec_ok, ite_true, Bool.false_eq_true, ite_false]
+    · refine ⟨me, rfl, rfl, fun b lb s => ?_⟩
+      rcases (upto hj b).mp lb with l | rfl
+      · exact hlater b l s
+      · exact le_rfl
+    · obtain ⟨l, hl, own, here, most⟩ := hlater
+      refine ⟨l, hl, own, fun b lb s => ?_⟩
+      rcases (upto hj b).mp lb with l | rfl
+      · exact most b l s
+      · exact here
+  intro at_ holds
+  split <;> rename_i mine <;> simp only [WP.spec_ok] <;> refine ⟨?_, by simp⟩ <;> rintro q' e <;>
+    cases e <;> refine ⟨worth_, ?_, Or.inr holds⟩
+  · refine ent.trans ⟨fun h b lb s => ?_, fun h b lb => h b (by omega)⟩
+    rcases (upto hj b).mp lb with l | rfl
+    · exact h b l s
+    · exact mine
+  · exact ⟨by simp, fun h => absurd (h me (by simp [me]) rfl) mine⟩
+
+/-- **The parts of a share, by security**: after the last lot, `Noted` says all of them. It
+fails only when a security's do not fit, or its number. -/
+private theorem parts_spec (offers : Slice Offer) (unit : U64) (pos : 0 < unit.val) :
+    parts offers unit ⦃ r =>
+      (∀ v, r = some v → (∀ a, numberOf offers a < v.val.length) ∧ ∀ (s : ℕ) x,
+        v.val[s]? = some x → Noted (lotsOf offers) unit.val offers.val.length s x) ∧
+      (r = none → ∃ a, U128.max < along (lotsOf offers) unit.val a ∨
+        Usize.max ≤ numberOf offers a) ⦄ := by
+  unfold parts
+  apply WP.spec_bind (securities_spec offers)
+  rintro (_ | m) ⟨known, over⟩
+  · simp only [WP.spec_ok]
+    exact ⟨by simp, fun _ => (over rfl).imp fun _ => Or.inr⟩
+  have known := known m rfl
+  simp only
+  apply WP.spec_bind (alloc.vec.from_elem_global_spec _ _ m rfl)
+  rintro start ⟨hs, -⟩
+  unfold parts_loop
+  apply down (n := offers.val.length) (fun j (v : alloc.vec.Vec Parts) =>
+    v.val.length = m.val ∧ ∀ (s : ℕ) x, v.val[s]? = some x → Noted (lotsOf offers) unit.val j s x)
+  · refine ⟨by simp [hs], fun s x h => ?_⟩
+    rw [hs, List.getElem?_replicate] at h
+    split at h
+    · cases h; exact ⟨by simp [first], by simp, Or.inl ⟨by simp, by simp⟩⟩
+    · simp at h
+  rintro v j le ⟨size, so_far⟩
+  simp only [parts_loop.body]
+  split
+  · rename_i lt
+    have hj : j.val < offers.val.length := by simpa using lt
+    have hi : (lotsOf offers ⟨j.val, hj⟩).security.val < v.val.length := by
+      rw [size]; exact known _
+    apply WP.spec_bind (lot_at hj)
+    rintro lot rfl
+    rw [alloc.vec.Vec.index_slice_index]
+    apply WP.spec_bind (alloc.vec.Vec.index_usize_spec v _ hi)
+    intro x hx
+    apply WP.spec_bind (with_part_spec offers unit x j pos hj
+      (so_far _ x (by rw [List.getElem?_eq_getElem hi, hx])))
+    rintro (_ | p) ⟨good, bad⟩
+    · simp only [WP.spec_ok]
+      exact ⟨by simp, fun _ => ⟨_, Or.inl (bad rfl)⟩⟩
+    simp only
+    rw [alloc.vec.Vec.index_mut_slice_index]
+    apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec v _ hi)
+    rintro ⟨was, back⟩ ⟨-, rfl⟩
+    apply WP.spec_bind (next_ hj offers.property)
+    intro j' hj'
+    simp only [WP.spec_ok]
+    exact ⟨hj, hj', by simp [size], noted so_far (good p rfl) fun s x ne h =>
+      h.other hj ne.symm⟩
+  · rename_i ge
+    have ge : offers.val.length ≤ j.val := by simpa using ge
+    have e : j.val = offers.val.length := le_antisymm le ge
+    simp only [WP.spec_ok]
+    refine ⟨?_, by simp⟩
+    rintro w h
+    cases h
+    rw [e] at so_far
+    exact ⟨fun a => by rw [size]; exact known a, so_far⟩
+
+open Classical in
+/-- A lot is given its security's parts when they go with it. -/
+private theorem along_spec {offers : Slice Offer} {unit : U64} {p : Parts} {i : Usize}
+    (hi : i.val < offers.val.length) (h : Noted (lotsOf offers) unit.val offers.val.length
+      (numberOf offers ⟨i.val, hi⟩) p) :
+    books.choice.along p i ⦃ w => w.val = if Closes (lotsOf offers) unit.val ⟨i.val, hi⟩ then
+      Merrillfront.OneBasket.along (lotsOf offers) unit.val ⟨i.val, hi⟩ else 0 ⦄ := by
+  let me : Fin offers.val.length := ⟨i.val, hi⟩
+  obtain ⟨w, ent, ⟨-, no⟩ | ⟨l, hl, own, most⟩⟩ := h
+  · exact absurd rfl (no me hi)
+  have closes : Closes (lotsOf offers) unit.val me ↔ p.entire = true ∧ p.lot = i := by
+    constructor
+    · intro c
+      refine ⟨ent.mpr fun b _ s => (c b (UScalar.eq_of_val_eq s)).1, UScalar.eq_of_val_eq ?_⟩
+      have : l = me := late_inj (le_antisymm (c l (UScalar.eq_of_val_eq own)).2 (most me hi rfl))
+      rw [hl, this]
+    · rintro ⟨e, rfl⟩ b s
+      have : l = me := Fin.ext hl.symm
+      exact ⟨ent.mp e b b.isLt (congrArg UScalar.val s), this ▸ most b b.isLt (congrArg _ s)⟩
+  unfold books.choice.along
+  split
+  · rename_i e
+    split <;> rename_i at_ <;> simp only [WP.spec_ok]
+    · rw [ite_eq_left (closes.mpr ⟨e, at_⟩), w, first_all _ le_rfl, along_eq]
+    · rw [ite_eq_right fun c => at_ (closes.mp c).2]; rfl
+  · rename_i e
+    simp only [WP.spec_ok]
+    rw [ite_eq_right fun c => e (closes.mp c).1]; rfl
+
+/-- **A piece is what a walk takes of the lot**, given the `parts` of each security. It is
+found whenever what the lot is worth fits. -/
+private theorem piece_spec (offers : Slice Offer) (unit : U64) (parts : Slice Parts)
+    (i : Usize) (pos : 0 < unit.val) (hi : i.val < offers.val.length)
+    (known : numberOf offers ⟨i.val, hi⟩ < parts.val.length)
+    (all : ∀ (s : ℕ) x, parts.val[s]? = some x →
+      Noted (lotsOf offers) unit.val offers.val.length s x) :
+    piece offers unit parts i ⦃ r =>
       (∀ x, r = some x → IsPiece (lotsOf offers) unit.val ⟨i.val, hi⟩ x) ∧
-      (r = none → U128.max < along (lotsOf offers) unit.val ⟨i.val, hi⟩ ∨
-        (unit.val ≤ (lotsOf offers ⟨i.val, hi⟩).left.val ∧
-          U128.max < (lotsOf offers ⟨i.val, hi⟩).price.val * unit.val)) ⦄ := by
+      (r = none → unit.val ≤ (lotsOf offers ⟨i.val, hi⟩).left.val ∧
+          U128.max < (lotsOf offers ⟨i.val, hi⟩).price.val * unit.val) ⦄ := by
   classical
   let o := lotsOf offers
   let me : Fin offers.val.length := ⟨i.val, hi⟩
   unfold piece
-  apply WP.spec_bind (at_ hi)
+  apply WP.spec_bind (lot_at hi)
   rintro lot rfl
   apply WP.spec_bind (U64.div_spec (lotsOf offers ⟨i.val, hi⟩).left (y := unit) (by omega))
   intro count hc
-  apply WP.spec_bind (parts_spec offers unit i pos hi)
-  rintro (_ | v) ⟨some_, none_⟩
-  · simp only [WP.spec_ok]
-    exact ⟨by simp, fun _ => Or.inl (none_ rfl)⟩
-  have e0 : v.val = if Closes o unit.val me then along o unit.val me else 0 := some_ v rfl
+  apply WP.spec_bind (Slice.index_usize_spec parts _ known)
+  intro x hx
+  apply WP.spec_bind (along_spec hi (all _ x (by rw [List.getElem?_eq_getElem known, hx])))
+  intro v e0
+  replace e0 : v.val = if Closes o unit.val me then along o unit.val me else 0 := e0
   have yes : Closes o unit.val me → v.val = along o unit.val me := fun c => by
     rw [e0, ite_eq_left c]
   have no : ¬ Closes o unit.val me → v.val = 0 := fun c => by rw [e0, ite_eq_right c]
   have whole : 0 < count.val ↔ unit.val ≤ (o me).left.val := by
     rw [hc]; exact Nat.div_pos_iff.trans ⟨fun h => h.2, fun h => ⟨pos, h⟩⟩
-  simp only
   split
   · rename_i some1
     have w1 : unit.val ≤ (o me).left.val := whole.mp (by simpa using some1)
@@ -630,7 +874,7 @@ private theorem piece_spec (offers : Slice Offer) (unit : U64) (i : Usize) (pos 
     | none =>
       have big := mul128_none e1
       simp only [WP.spec_ok]
-      exact ⟨by simp, fun _ => Or.inr ⟨w1, by simpa using big⟩⟩
+      exact ⟨by simp, fun _ => ⟨w1, by simpa using big⟩⟩
     | some each =>
       have he := times128 e1
       simp only [WP.spec_ok]
@@ -671,173 +915,144 @@ private theorem piece_spec (offers : Slice Offer) (unit : U64) (i : Usize) (pos 
       · rw [ite_eq_right w0]; exact e0
       · rw [ite_eq_right fun h => w0 h.1]; rfl
 
-/-- The pieces a list takes of each lot. -/
-abbrev takenOf {n : ℕ} (l : List U64) (a : Fin n) : ℕ := (l[a.val]?.getD 0#u64).val
+/-- What `gone` notes of security `s` after the first `j` lots: whether each of its lots may go
+entire and is left no whole share, and whether any of it is sold. -/
+private def Emptied {n : ℕ} (o : Fin n → Offer) (unit : ℕ) (t : Fin n → ℕ) (j s : ℕ)
+    (x : Bool × Bool) : Prop :=
+  (x.1 = true ↔ ∀ b, b.val < j → (o b).security.val = s →
+    (o b).entire = true ∧ (o b).left.val / unit ≤ t b) ∧
+  (x.2 = true ↔ ∃ b, b.val < j ∧ (o b).security.val = s ∧ 0 < t b)
 
-private theorem leaves_spec (offers : Slice Offer) (unit : U64) (taken : Slice U64) (i : Usize)
-    (pos : 0 < unit.val) (hi : i.val < offers.val.length)
-    (len : taken.val.length = offers.val.length) :
-    leaves offers unit taken i ⦃ r =>
-      (r = true ↔ Gone (lotsOf offers) unit.val (takenOf taken.val) ⟨i.val, hi⟩) ⦄ := by
+private theorem emptied_succ {n : ℕ} {o : Fin n → Offer} {unit : ℕ} {t : Fin n → ℕ} {j s : ℕ}
+    {x y : Bool × Bool} (hj : j < n) (h : Emptied o unit t j s x)
+    (h1 : y.1 = true ↔ x.1 = true ∧ ((o ⟨j, hj⟩).security.val = s →
+      (o ⟨j, hj⟩).entire = true ∧ (o ⟨j, hj⟩).left.val / unit ≤ t ⟨j, hj⟩))
+    (h2 : y.2 = true ↔ x.2 = true ∨ ((o ⟨j, hj⟩).security.val = s ∧ 0 < t ⟨j, hj⟩)) :
+    Emptied o unit t (j + 1) s y := by
+  refine ⟨h1.trans ?_, h2.trans ?_⟩
+  · rw [h.1]
+    simp only [upto hj]
+    exact ⟨fun ⟨a, c⟩ b lb => lb.elim (a b) (by rintro rfl; exact c),
+      fun a => ⟨fun b lb => a b (Or.inl lb), a _ (Or.inr rfl)⟩⟩
+  · rw [h.2]
+    simp only [upto hj]
+    constructor
+    · rintro (⟨b, lb, e⟩ | e)
+      · exact ⟨b, Or.inl lb, e⟩
+      · exact ⟨_, Or.inr rfl, e⟩
+    · rintro ⟨b, lb | rfl, e⟩
+      · exact Or.inl ⟨b, lb, e⟩
+      · exact Or.inr e
+
+private theorem gone_spec (offers : Slice Offer) (unit : U64) (taken : Slice U64)
+    (pos : 0 < unit.val) (len : taken.val.length = offers.val.length) :
+    gone offers unit taken ⦃ r =>
+      (∀ v, r = some v → (∀ a, numberOf offers a < v.val.length) ∧ ∀ (s : ℕ) x,
+        v.val[s]? = some x →
+          Emptied (lotsOf offers) unit.val (takenOf taken.val) offers.val.length s x) ∧
+      (r = none → ∃ a, Usize.max ≤ numberOf offers a) ⦄ := by
   let o := lotsOf offers
   let t : Fin offers.val.length → ℕ := takenOf taken.val
-  let me : Fin offers.val.length := ⟨i.val, hi⟩
-  -- The pieces taken of a lot, and the whole shares it holds.
-  have pieces_ : ∀ (j : Usize) (hj : j.val < offers.val.length),
-      Slice.index_usize taken j ⦃ k => k.val = t ⟨j.val, hj⟩ ⦄ := by
-    intro j hj
-    have ht : j.val < taken.val.length := by omega
-    refine WP.spec_mono (Slice.index_usize_spec taken j ht) fun k hk => ?_
-    rw [hk]
-    simp [t, takenOf, List.getElem?_eq_getElem ht]
-  have shares_ : ∀ (j : Usize) (hj : j.val < offers.val.length),
-      ((lotsOf offers ⟨j.val, hj⟩).left / unit : Result U64) ⦃ w =>
-        w.val = (o ⟨j.val, hj⟩).left.val / unit.val ⦄ := fun j hj =>
-    WP.spec_mono (U64.div_spec (lotsOf offers ⟨j.val, hj⟩).left (y := unit) (by omega))
-      fun _ h => h
-  unfold leaves
-  apply WP.spec_bind (pieces_ i hi)
-  intro k hk
-  apply WP.spec_bind (at_ hi)
-  rintro lot rfl
-  apply WP.spec_bind (shares_ i hi)
-  intro w hw
-  split
-  · rename_i l
-    have l : k.val < w.val := l
-    simp only [WP.spec_ok]
-    exact ⟨by simp, fun g => absurd (hw ▸ hk ▸ (g.1 me rfl).2) (not_le.mpr l)⟩
-  unfold leaves_loop
-  apply loop.spec_decr_nat (measure := fun (x : Bool × Usize) => offers.val.length - x.2.val)
-    (inv := fun (x : Bool × Usize) => x.2.val ≤ offers.val.length ∧
-      (∀ b : Fin offers.val.length, b.val < x.2.val → Same o b me →
-        (o b).entire = true ∧ (o b).left.val / unit.val ≤ t b) ∧
-      (x.1 = true ↔ ∃ b : Fin offers.val.length, b.val < x.2.val ∧ Same o b me ∧ 0 < t b))
-  · rintro ⟨some_, j⟩ ⟨le, ha, hs⟩
-    replace le : j.val ≤ offers.val.length := le
-    replace ha : ∀ b : Fin offers.val.length, b.val < j.val → Same o b me →
-        (o b).entire = true ∧ (o b).left.val / unit.val ≤ t b := ha
-    replace hs : some_ = true ↔
-        ∃ b : Fin offers.val.length, b.val < j.val ∧ Same o b me ∧ 0 < t b := hs
-    simp only [leaves_loop.body]
+  unfold gone
+  apply WP.spec_bind (securities_spec offers)
+  rintro (_ | m) ⟨known, over⟩
+  · simp only [WP.spec_ok]
+    exact ⟨by simp, fun _ => over rfl⟩
+  have known := known m rfl
+  simp only
+  apply WP.spec_bind (alloc.vec.from_elem_global_spec _ (true, false) m
+    (by simp [core.clone.CloneTuple2.clone]))
+  rintro start ⟨hs, -⟩
+  apply WP.spec_bind (Pₘ := fun v : alloc.vec.Vec (Bool × Bool) => v.val.length = m.val ∧
+    ∀ (s : ℕ) x, v.val[s]? = some x → Emptied o unit.val t offers.val.length s x)
+  · unfold gone_loop
+    apply down (n := offers.val.length) (fun j (v : alloc.vec.Vec (Bool × Bool)) =>
+      v.val.length = m.val ∧ ∀ (s : ℕ) x, v.val[s]? = some x → Emptied o unit.val t j s x)
+    · refine ⟨by simp [hs], fun s x h => ?_⟩
+      rw [hs, List.getElem?_replicate] at h
+      split at h
+      · cases h; simp [Emptied]
+      · simp at h
+    rintro v j le ⟨size, so_far⟩
+    simp only [gone_loop.body]
     split
     · rename_i lt
       have hj : j.val < offers.val.length := by simpa using lt
-      let c : Fin offers.val.length := ⟨j.val, hj⟩
-      have below : ∀ b : Fin offers.val.length, b.val < j.val + 1 ↔ b.val < j.val ∨ b = c := by
-        intro b
-        rw [Nat.lt_succ_iff_lt_or_eq]
-        exact or_congr Iff.rfl ⟨fun e => Fin.ext e, fun e => by rw [e]⟩
-      -- One more lot, of which some is taken or not.
-      have more : ∀ (some1 : Bool), (Same o c me →
-            (o c).entire = true ∧ (o c).left.val / unit.val ≤ t c) →
-          (some1 = true ↔ some_ = true ∨ (Same o c me ∧ 0 < t c)) → ∀ j1 : Usize,
-          j1.val = j.val + 1 → j1.val ≤ offers.val.length ∧
-          (∀ b : Fin offers.val.length, b.val < j1.val → Same o b me →
-            (o b).entire = true ∧ (o b).left.val / unit.val ≤ t b) ∧
-          (some1 = true ↔
-            ∃ b : Fin offers.val.length, b.val < j1.val ∧ Same o b me ∧ 0 < t b) := by
-        intro some1 hc h1 j1 hj1
-        refine ⟨by omega, fun b lb => ?_, ?_⟩
-        · rcases (below b).mp (hj1 ▸ lb) with l | rfl
-          · exact ha b l
-          · exact hc
-        · rw [h1, hs, hj1]
-          constructor
-          · rintro (⟨b, lb, h⟩ | h)
-            · exact ⟨b, by omega, h⟩
-            · exact ⟨c, by simp [c], h⟩
-          · rintro ⟨b, lb, h⟩
-            rcases (below b).mp lb with l | rfl
-            · exact Or.inl ⟨b, l, h⟩
-            · exact Or.inr h
-      apply WP.spec_bind (at_ hj)
-      rintro other rfl
-      split
-      · rename_i sm
-        replace sm : Same o c me := sm
-        split
+      have hi : (o ⟨j.val, hj⟩).security.val < v.val.length := by rw [size]; exact known _
+      apply WP.spec_bind (lot_at hj)
+      rintro lot rfl
+      rw [alloc.vec.Vec.index_slice_index]
+      apply WP.spec_bind (alloc.vec.Vec.index_usize_spec v _ hi)
+      rintro ⟨x1, x2⟩ hx
+      have prior := so_far _ (x1, x2) (by rw [List.getElem?_eq_getElem hi, hx])
+      apply WP.spec_bind (Pₘ := fun b : Bool => b = true ↔ (o ⟨j.val, hj⟩).entire = true ∧
+        (o ⟨j.val, hj⟩).left.val / unit.val ≤ t ⟨j.val, hj⟩)
+      · split
         · rename_i e
-          replace e : (o c).entire = true := e
-          apply WP.spec_bind (pieces_ j hj)
-          intro k hk
-          replace hk : k.val = t c := hk
-          apply WP.spec_bind (shares_ j hj)
+          apply WP.spec_bind (U64.div_spec (o ⟨j.val, hj⟩).left (y := unit) (by omega))
           intro w hw
-          replace hw : w.val = (o c).left.val / unit.val := hw
-          split
-          · rename_i l
-            have : k.val < w.val := l
-            simp only [WP.spec_ok]
-            exact ⟨by simp, fun g => absurd (hw ▸ hk ▸ (g.1 c sm).2) (not_le.mpr this)⟩
-          · rename_i l
-            have l : ¬ k.val < w.val := l
-            have any : (if k > 0#u64 then ok true else ok some_ : Result Bool) ⦃ r =>
-                (r = true ↔ some_ = true ∨ (Same o c me ∧ 0 < t c)) ⦄ := by
-              split
-              · rename_i l
-                have : 0 < k.val := by simpa using l
-                simp only [WP.spec_ok]
-                exact ⟨fun _ => Or.inr ⟨sm, by omega⟩, fun _ => trivial⟩
-              · rename_i l
-                have : ¬ 0 < k.val := by simpa using l
-                simp only [WP.spec_ok]
-                exact ⟨Or.inl, fun h => h.elim id fun p => by omega⟩
-            apply WP.spec_bind any
-            intro some1 h1
-            apply WP.spec_bind (Usize.add_spec (x := j) (y := 1#usize) (by scalar_tac))
-            intro j1 hj1
-            replace hj1 : j1.val = j.val + 1 := by simpa using hj1
-            simp only [WP.spec_ok]
-            exact ⟨more some1 (fun _ => ⟨e, by omega⟩) h1 j1 hj1, by omega⟩
+          apply WP.spec_bind (taken_at hj len)
+          intro k hk
+          replace hk : k.val = t ⟨j.val, hj⟩ := hk
+          rw [WP.spec_ok, ← hw, decide_eq_true_iff]
+          exact ⟨fun h => ⟨e, by rw [← hk]; exact h⟩, fun h => show w.val ≤ k.val by rw [hk]; exact h.2⟩
         · rename_i e
-          simp only [WP.spec_ok]
-          exact ⟨by simp, fun g => absurd (g.1 c sm).1 e⟩
-      · rename_i sm
-        apply WP.spec_bind (Usize.add_spec (x := j) (y := 1#usize) (by scalar_tac))
-        intro j1 hj1
-        replace hj1 : j1.val = j.val + 1 := by simpa using hj1
-        simp only [WP.spec_ok]
-        exact ⟨more some_ (fun s => absurd s sm)
-          ⟨Or.inl, fun h => h.elim id fun p => absurd p.1 sm⟩ j1 hj1, by omega⟩
-    · rename_i ge
-      have done_ : j.val = offers.val.length := by
-        have : ¬ j.val < offers.val.length := by simpa using ge
-        omega
+          rw [WP.spec_ok]
+          exact ⟨by simp, fun h => absurd h.1 e⟩
+      intro b0 h0
+      apply WP.spec_bind (taken_at hj len)
+      intro k hk
+      replace hk : k.val = t ⟨j.val, hj⟩ := hk
+      apply WP.spec_bind (Pₘ := fun b : Bool => b = true ↔ x2 = true ∨ 0 < t ⟨j.val, hj⟩)
+      · rw [← hk]
+        split <;> rename_i y <;> rw [WP.spec_ok]
+        · exact ⟨fun _ => Or.inr (by simpa using y), fun _ => rfl⟩
+        · exact ⟨Or.inl, fun h => h.elim id fun z => absurd (by simpa using z) y⟩
+      intro b2 h2
+      apply WP.spec_bind (Pₘ := fun b : Bool => b = true ↔ x1 = true ∧ b0 = true)
+      · split <;> simp_all
+      intro b1 h1
+      rw [alloc.vec.Vec.index_mut_slice_index]
+      apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec v _ hi)
+      rintro ⟨was, back⟩ ⟨-, rfl⟩
+      apply WP.spec_bind (next_ hj offers.property)
+      intro j' hj'
       simp only [WP.spec_ok]
-      exact hs.trans ⟨fun ⟨b, _, h⟩ => ⟨fun b => ha b (by omega), b, h⟩,
-        fun ⟨_, b, h⟩ => ⟨b, by omega, h⟩⟩
-  · exact ⟨by simp, by simp, by simp⟩
+      refine ⟨hj, hj', by simp [size], noted so_far (emptied_succ hj prior ?_ ?_)
+        fun s x ne h => emptied_succ hj h ?_ ?_⟩
+      · simp only [h1, h0]; exact and_congr Iff.rfl ⟨fun h _ => h, fun h => h trivial⟩
+      · simp only [h2]; exact or_congr Iff.rfl ⟨fun h => ⟨trivial, h⟩, fun h => h.2⟩
+      · exact ⟨fun h => ⟨h, fun e => absurd e.symm ne⟩, fun h => h.1⟩
+      · exact ⟨Or.inl, fun h => h.elim id fun e => absurd e.1.symm ne⟩
+    · rename_i ge
+      have ge : offers.val.length ≤ j.val := by simpa using ge
+      have e : j.val = offers.val.length := le_antisymm le ge
+      simp only [WP.spec_ok]
+      rw [e] at so_far
+      exact ⟨size, so_far⟩
+  rintro v ⟨size, all⟩
+  simp only [WP.spec_ok]
+  refine ⟨?_, by simp⟩
+  rintro w e
+  cases e
+  exact ⟨fun a => by rw [size]; exact known a, all⟩
 
-/-- No second look at a lot of a security known to go entire. -/
-private theorem goes_spec (offers : Slice Offer) (unit : U64) (taken : Slice U64) (i : Usize)
-    (gone : Option Usize) (pos : 0 < unit.val) (hi : i.val < offers.val.length)
-    (len : taken.val.length = offers.val.length)
-    (known : ∀ a, gone = some (lotsOf offers a).security →
-      Gone (lotsOf offers) unit.val (takenOf taken.val) a) :
-    goes offers unit taken i gone ⦃ r =>
-      (r = true ↔ Gone (lotsOf offers) unit.val (takenOf taken.val) ⟨i.val, hi⟩) ⦄ := by
-  unfold goes
-  cases gone with
-  | none => exact leaves_spec offers unit taken i pos hi len
-  | some security =>
-    simp only
-    apply WP.spec_bind (at_ hi)
-    rintro lot rfl
-    split
-    · rename_i same
-      simp only [WP.spec_ok, true_iff]
-      exact known _ (congrArg some same)
-    · exact leaves_spec offers unit taken i pos hi len
+private theorem emptied_all {n : ℕ} {o : Fin n → Offer} {unit : ℕ} {t : Fin n → ℕ} {a : Fin n}
+    {x : Bool × Bool} (h : Emptied o unit t n (o a).security.val x) :
+    (x.1 = true ∧ x.2 = true) ↔ Gone o unit t a := by
+  rw [h.1, h.2]
+  exact ⟨fun ⟨p, b, _, s, q⟩ => ⟨fun b s => p b b.isLt (congrArg _ s), b, UScalar.eq_of_val_eq s, q⟩,
+    fun ⟨p, b, s, q⟩ => ⟨fun b _ s => p b (UScalar.eq_of_val_eq s), b, b.isLt, congrArg _ s, q⟩⟩
 
 /-- **The units sold are the pieces taken, and what they bring along.** They are
-found whenever a share has units, every lot has its pieces, and the units fit. -/
+found whenever a share has units, every lot has its pieces, and the figures fit. -/
 theorem units_sold_spec (offers : Slice Offer) (unit : U64) (taken : Slice U64) :
     units_sold offers unit taken ⦃ r =>
       (∀ s, r = some s → 0 < unit.val ∧ s.val.length = offers.val.length ∧
         ∀ a, takenOf s.val a = unitsOf (lotsOf offers) unit.val (takenOf taken.val) a) ∧
       (r = none → unit.val = 0 ∨ taken.val.length ≠ offers.val.length ∨
-        ∃ a, U64.max < unitsOf (lotsOf offers) unit.val (takenOf taken.val) a) ⦄ := by
+        ∃ a, U64.max < unitsOf (lotsOf offers) unit.val (takenOf taken.val) a ∨
+          Usize.max ≤ numberOf offers a) ⦄ := by
   unfold units_sold
   split
   · rename_i z
@@ -859,97 +1074,111 @@ theorem units_sold_spec (offers : Slice Offer) (unit : U64) (taken : Slice U64) 
     apply eq
     simp [ne]
   let u := unitsOf (lotsOf offers) unit.val (takenOf taken.val)
+  apply WP.spec_bind (gone_spec offers unit taken pos len)
+  rintro (_ | gone_) ⟨good, bad⟩
+  · simp only [WP.spec_ok]
+    exact ⟨by simp, fun _ => Or.inr (Or.inr ((bad rfl).imp fun _ => Or.inr))⟩
+  obtain ⟨known, all⟩ := good gone_ rfl
+  simp only
   unfold units_sold_loop
-  apply loop.spec_decr_nat
-    (measure := fun (x : alloc.vec.Vec U64 × Option Usize × Usize) =>
-      offers.val.length - x.2.2.val)
-    (inv := fun (x : alloc.vec.Vec U64 × Option Usize × Usize) =>
-      (x.2.2.val ≤ offers.val.length ∧ x.1.val.length = x.2.2.val ∧
-      ∀ a : Fin offers.val.length, a.val < x.2.2.val → takenOf x.1.val a = u a) ∧
-      ∀ a, x.2.1 = some (lotsOf offers a).security →
-        Gone (lotsOf offers) unit.val (takenOf taken.val) a)
-  · rintro ⟨s, gone, i⟩ ⟨⟨le, size, so_far⟩, known⟩
-    replace le : i.val ≤ offers.val.length := le
-    replace size : s.val.length = i.val := size
-    replace so_far : ∀ a : Fin offers.val.length, a.val < i.val → takenOf s.val a = u a := so_far
-    simp only [units_sold_loop.body]
-    split
-    · rename_i lt
-      have hi : i.val < offers.val.length := by simpa using lt
-      have most : offers.val.length ≤ Usize.max := offers.property
-      have room : s.val.length < Usize.max := by omega
-      -- One more lot's units, pushed.
-      have pushed : ∀ (v : U64) (s1 : alloc.vec.Vec U64) (i1 : Usize), v.val = u ⟨i.val, hi⟩ →
-          s1.val = s.val ++ [v] → i1.val = i.val + 1 → i1.val ≤ offers.val.length ∧
-          s1.val.length = i1.val ∧
-          ∀ a : Fin offers.val.length, a.val < i1.val → takenOf s1.val a = u a := by
-        intro v s1 i1 hv hs hi1
-        refine ⟨by omega, by simp [hs, size, hi1], fun a la => ?_⟩
-        rcases Nat.lt_succ_iff_lt_or_eq.mp (hi1 ▸ la) with l | e
-        · rw [← so_far a l]
-          simp [takenOf, hs, List.getElem?_append_left (show a.val < s.val.length by omega)]
-        · have : a = ⟨i.val, hi⟩ := Fin.ext e
-          subst this
-          simp [takenOf, hs, ← size, hv]
-      apply WP.spec_bind (goes_spec offers unit taken i gone pos hi len known)
-      intro all ha
-      split
-      · rename_i y
-        apply WP.spec_bind (at_ hi)
-        rintro lot rfl
-        apply WP.spec_bind (alloc.vec.Vec.push_spec s _ room)
-        intro s1 hs1
-        apply WP.spec_bind (Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac))
-        intro i1 hi1
-        replace hi1 : i1.val = i.val + 1 := by simpa using hi1
+  apply down (n := offers.val.length) (fun i (s : alloc.vec.Vec U64) => s.val.length = i ∧
+    ∀ (j : ℕ) (x : U64), s.val[j]? = some x → ∀ h : j < offers.val.length, x.val = u ⟨j, h⟩)
+  · simp
+  rintro s i le ⟨size, so_far⟩
+  simp only [units_sold_loop.body]
+  split
+  · rename_i lt
+    have hi : i.val < offers.val.length := by simpa using lt
+    have pushed : ∀ (v : U64) (s1 : alloc.vec.Vec U64), v.val = u ⟨i.val, hi⟩ →
+        s1.val = s.val ++ [v] → s1.val.length = i.val + 1 ∧ ∀ (j : ℕ) (x : U64),
+          s1.val[j]? = some x → ∀ h : j < offers.val.length, x.val = u ⟨j, h⟩ := by
+      intro v s1 hv hs
+      refine ⟨by simp [hs, size], fun j x hx h => ?_⟩
+      rw [hs] at hx
+      rcases pushed_at size hx with hx | ⟨rfl, rfl⟩
+      · exact so_far j x hx h
+      · exact hv
+    apply WP.spec_bind (lot_at hi)
+    rintro lot rfl
+    rw [alloc.vec.Vec.index_slice_index]
+    apply WP.spec_bind (alloc.vec.Vec.index_usize_spec gone_ _ (known ⟨i.val, hi⟩))
+    rintro ⟨x1, x2⟩ hx
+    have mine := emptied_all (all _ (x1, x2) (by
+      rw [List.getElem?_eq_getElem (known ⟨i.val, hi⟩), hx]))
+    simp only at mine ⊢
+    -- Its pieces, when its security does not go entire.
+    have pieces_ : ¬ Gone (lotsOf offers) unit.val (takenOf taken.val) ⟨i.val, hi⟩ →
+        (do
+          let i2 ← Slice.index_usize taken i
+          let o1 ← lift (U64.checked_mul i2 unit)
+          match o1 with
+          | none => ok (ControlFlow.done none)
+          | some units => do
+            let sold1 ← alloc.vec.Vec.push s units
+            let i3 ← i + 1#usize
+            ok (ControlFlow.cont (sold1, i3)) :
+          Result (ControlFlow (alloc.vec.Vec U64 × Usize) (Option (alloc.vec.Vec U64)))) ⦃ r =>
+        match r with
+        | .cont x => i.val < offers.val.length ∧ x.2.val = i.val + 1 ∧
+            x.1.val.length = i.val + 1 ∧ ∀ (j : ℕ) (y : U64), x.1.val[j]? = some y →
+              ∀ h : j < offers.val.length, y.val = u ⟨j, h⟩
+        | .done r => (∀ s, r = some s → 0 < unit.val ∧ s.val.length = offers.val.length ∧
+              ∀ a, takenOf s.val a = u a) ∧
+            (r = none → unit.val = 0 ∨ taken.val.length ≠ offers.val.length ∨
+              ∃ a, U64.max < u a ∨ Usize.max ≤ numberOf offers a) ⦄ := by
+      intro stays
+      have ut : u ⟨i.val, hi⟩ = takenOf taken.val ⟨i.val, hi⟩ * unit.val := ite_eq_right stays
+      apply WP.spec_bind (taken_at hi len)
+      intro k kt
+      simp only [lift, bind_ok]
+      have spec := U64.checked_mul_bv_spec k unit
+      cases e1 : k.checked_mul unit with
+      | none =>
+        rw [e1] at spec
         simp only [WP.spec_ok]
-        exact ⟨⟨pushed _ s1 i1 (ite_eq_left (ha.mp y)).symm hs1 hi1,
-          fun a e => gone_same (Option.some.inj e).symm (ha.mp y)⟩, by omega⟩
-      · rename_i y
-        have ut : u ⟨i.val, hi⟩ = takenOf taken.val ⟨i.val, hi⟩ * unit.val :=
-          ite_eq_right fun g => y (ha.mpr g)
-        have ht : i.val < taken.val.length := by omega
-        apply WP.spec_bind (Slice.index_usize_spec taken i ht)
-        intro k hk
-        have kt : k.val = takenOf taken.val (⟨i.val, hi⟩ : Fin offers.val.length) := by
-          rw [hk]; simp [takenOf, List.getElem?_eq_getElem ht]
-        simp only [lift, bind_ok]
-        cases e1 : k.checked_mul unit with
-        | none =>
-          simp only [WP.spec_ok]
-          refine ⟨by simp, fun _ => Or.inr (Or.inr ⟨⟨i.val, hi⟩, ?_⟩)⟩
-          have spec := U64.checked_mul_bv_spec k unit
-          rw [e1] at spec
-          show U64.max < u ⟨i.val, hi⟩
-          rw [ut, ← kt]
-          scalar_tac
-        | some v =>
-          have spec := U64.checked_mul_bv_spec k unit
-          rw [e1] at spec
-          have hv : v.val = u ⟨i.val, hi⟩ := by rw [ut, ← kt]; exact spec.2.1
-          simp only
-          apply WP.spec_bind (alloc.vec.Vec.push_spec s _ room)
-          intro s1 hs1
-          apply WP.spec_bind (Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac))
-          intro i1 hi1
-          replace hi1 : i1.val = i.val + 1 := by simpa using hi1
-          simp only [WP.spec_ok]
-          exact ⟨⟨pushed v s1 i1 hv hs1 hi1, known⟩, by omega⟩
-    · rename_i ge
-      have done_ : i.val = offers.val.length := by
-        have : ¬ i.val < offers.val.length := by simpa using ge
-        omega
-      simp only [WP.spec_ok]
-      refine ⟨?_, by simp⟩
-      rintro v hv
-      cases hv
-      exact ⟨pos, by omega, fun a => so_far a (by omega)⟩
-  · exact ⟨⟨by simp, by simp, by simp⟩, by simp⟩
+        refine ⟨by simp, fun _ => Or.inr (Or.inr ⟨⟨i.val, hi⟩, Or.inl ?_⟩)⟩
+        rw [ut, ← kt]
+        scalar_tac
+      | some v =>
+        rw [e1] at spec
+        simp only
+        apply WP.spec_bind (push_ size hi offers.property _)
+        intro s1 hs1
+        apply WP.spec_bind (next_ hi offers.property)
+        intro i1 hi1
+        simp only [WP.spec_ok]
+        exact ⟨hi, hi1, pushed v s1 (by rw [ut, ← kt]; exact spec.2.1) hs1⟩
+    change WP.spec (if x1 = true then (if x2 = true then _ else _) else _) _
+    split
+    · split
+      · rename_i y1 y2
+        apply WP.spec_bind (push_ size hi offers.property _)
+        intro s1 hs1
+        apply WP.spec_bind (next_ hi offers.property)
+        intro i1 hi1
+        simp only [WP.spec_ok]
+        exact ⟨hi, hi1, pushed _ s1 (ite_eq_left (mine.mp ⟨y1, y2⟩)).symm hs1⟩
+      · rename_i y1 y2
+        exact WP.spec_mono (pieces_ fun g => y2 (mine.mpr g).2) fun r h => by cases r <;> exact h
+    · rename_i y1
+      exact WP.spec_mono (pieces_ fun g => y1 (mine.mpr g).1) fun r h => by cases r <;> exact h
+  · rename_i ge
+    have ge : offers.val.length ≤ i.val := by simpa using ge
+    simp only [WP.spec_ok]
+    refine ⟨?_, by simp⟩
+    rintro v hv
+    cases hv
+    refine ⟨pos, by omega, fun a => ?_⟩
+    have ha : a.val < s.val.length := by omega
+    refine Eq.trans ?_ (so_far a.val _ (List.getElem?_eq_getElem ha) a.isLt)
+    simp [takenOf, List.getElem?_eq_getElem ha]
 
-/-- Lots a sleeve can be sold down through: each before the next in the walk, and all
-that is left of them worth no more than 128 bits hold. -/
+/-- Lots a sleeve can be sold down through: each before the next in the walk, each of a security
+whose number is not the last there is, and all that is left of them worth no more than 128 bits
+hold. -/
 structure Ready (offers : List Offer) : Prop where
   ordered : offers.Pairwise fun a b => Before a.rank b.rank
+  numbered : ∀ a : Fin offers.length, offers[a].security.val < Usize.max
   fits : ∑ a : Fin offers.length, offers[a].price.val * offers[a].left.val ≤ U128.max
 
 theorem FirstEnough.congr {n : ℕ} {x : Fin n → Item} {E F : (Fin n → ℕ) → Prop}
@@ -985,9 +1214,6 @@ private theorem carried_le {n : ℕ} {o : Fin n → Offer} {unit : ℕ} (a : Fin
       (fun _ _ => Nat.zero_le _) (Finset.mem_univ a))
     (Finset.sum_le_sum fun b _ => by split <;> omega)
 
-theorem deref_val {α : Type} (v : alloc.vec.Vec α) :
-    (alloc.vec.Vec.deref v).val = v.val := by simp [alloc.vec.Vec.deref]
-
 /-- What a walk takes of each lot of a sleeve, as a list. -/
 abbrev Pieces (offers : Slice Offer) (unit : ℕ) (items : List Item) : Prop :=
   ∃ size : items.length = offers.val.length, ∀ a : Fin offers.val.length,
@@ -998,65 +1224,61 @@ theorem sleeve_spec (offers : Slice Offer) (unit : U64) (pos : 0 < unit.val) :
     sleeve offers unit ⦃ r => (Ready offers.val → r ≠ none) ∧
       ∀ items, r = some items → Pieces offers unit.val items.val ⦄ := by
   let o := lotsOf offers
-  unfold sleeve sleeve_loop
-  apply loop.spec_decr_nat
-    (measure := fun (x : alloc.vec.Vec Item × Usize) => offers.val.length - x.2.val)
-    (inv := fun (x : alloc.vec.Vec Item × Usize) => x.2.val ≤ offers.val.length ∧
-      ∃ size : x.1.val.length = x.2.val, ∀ (a : Fin offers.val.length) (h : a.val < x.2.val),
-        IsPiece o unit.val a (x.1.val[a.val]'(size ▸ h)))
-  · rintro ⟨items, i⟩ ⟨le, size, so_far⟩
-    replace le : i.val ≤ offers.val.length := le
-    replace size : items.val.length = i.val := size
-    replace so_far : ∀ (a : Fin offers.val.length) (h : a.val < i.val),
-      IsPiece o unit.val a (items.val[a.val]'(size ▸ h)) := so_far
-    simp only [sleeve_loop.body]
-    split
-    · rename_i lt
-      have hi : i.val < offers.val.length := by simpa using lt
-      have most : offers.val.length ≤ Usize.max := offers.property
-      have room : items.val.length < Usize.max := by omega
-      apply WP.spec_bind (piece_spec offers unit i pos hi)
-      rintro (_ | x) ⟨found, none_⟩
-      · simp only [WP.spec_ok]
-        refine ⟨fun ready => ?_, by simp⟩
-        exfalso
-        have all : ∑ b, (o b).price.val * (o b).left.val ≤ U128.max := ready.fits
-        have carried := carried_le (o := o) (unit := unit.val) ⟨i.val, hi⟩
-        rcases none_ rfl with big | ⟨has, big⟩
-        · have : along o unit.val ⟨i.val, hi⟩ ≤ U128.max := by omega
-          exact absurd big (not_lt.mpr this)
-        · have one : unit.val ≤ (o ⟨i.val, hi⟩).left.val / unit.val * unit.val :=
-            Nat.le_mul_of_pos_left _ (Nat.div_pos has pos)
-          have := Nat.mul_le_mul_left (o ⟨i.val, hi⟩).price.val one
-          have : (o ⟨i.val, hi⟩).price.val * unit.val ≤ U128.max := by omega
-          exact absurd big (not_lt.mpr this)
-      · simp only
-        apply WP.spec_bind (alloc.vec.Vec.push_spec items x room)
-        intro items1 h1
-        apply WP.spec_bind (Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac))
-        intro i1 hi1
-        replace hi1 : i1.val = i.val + 1 := by simpa using hi1
-        simp only [WP.spec_ok]
-        refine ⟨⟨by omega, by simp [h1, size, hi1], fun a ha => ?_⟩, by omega⟩
-        simp only [h1]
-        rcases Nat.lt_succ_iff_lt_or_eq.mp (hi1 ▸ ha) with l | e
-        · rw [List.getElem_append_left (by omega)]
-          exact so_far a l
-        · have : a = ⟨i.val, hi⟩ := Fin.ext e
-          subst this
-          rw [List.getElem_append_right (by omega)]
-          simp only [size, Nat.sub_self, List.getElem_cons_zero]
-          exact found x rfl
-    · rename_i ge
-      have done_ : i.val = offers.val.length := by
-        have : ¬ i.val < offers.val.length := by simpa using ge
-        omega
+  unfold sleeve
+  apply WP.spec_bind (parts_spec offers unit pos)
+  rintro (_ | parts_) ⟨good, bad⟩
+  · simp only [WP.spec_ok]
+    refine ⟨fun ready => ?_, by simp⟩
+    exfalso
+    obtain ⟨a, big | big⟩ := bad rfl
+    · have all : ∑ b, (o b).price.val * (o b).left.val ≤ U128.max := ready.fits
+      have carried := carried_le (o := o) (unit := unit.val) a
+      exact absurd big (not_lt.mpr ((Nat.le_add_left _ _).trans (carried.trans all)))
+    · exact absurd big (not_le.mpr (ready.numbered a))
+  obtain ⟨known, noted_⟩ := good parts_ rfl
+  simp only
+  unfold sleeve_loop
+  apply down (n := offers.val.length) (fun i (items : alloc.vec.Vec Item) =>
+    items.val.length = i ∧ ∀ (j : ℕ) x, items.val[j]? = some x →
+      ∀ h : j < offers.val.length, IsPiece o unit.val ⟨j, h⟩ x)
+  · simp
+  rintro items i le ⟨size, so_far⟩
+  simp only [sleeve_loop.body]
+  split
+  · rename_i lt
+    have hi : i.val < offers.val.length := by simpa using lt
+    apply WP.spec_bind (piece_spec offers unit _ i pos hi (by rw [deref_val]; exact known _)
+      (by rw [deref_val]; exact noted_))
+    rintro (_ | x) ⟨found, none_⟩
+    · simp only [WP.spec_ok]
+      refine ⟨fun ready => ?_, by simp⟩
+      exfalso
+      obtain ⟨has, big⟩ := none_ rfl
+      have all : ∑ b, (o b).price.val * (o b).left.val ≤ U128.max := ready.fits
+      have carried := carried_le (o := o) (unit := unit.val) ⟨i.val, hi⟩
+      have one : unit.val ≤ (o ⟨i.val, hi⟩).left.val / unit.val * unit.val :=
+        Nat.le_mul_of_pos_left _ (Nat.div_pos has pos)
+      have := Nat.mul_le_mul_left (o ⟨i.val, hi⟩).price.val one
+      have : (o ⟨i.val, hi⟩).price.val * unit.val ≤ U128.max := by omega
+      exact absurd big (not_lt.mpr this)
+    · simp only
+      apply WP.spec_bind (push_ size hi offers.property _)
+      intro items1 h1
+      apply WP.spec_bind (next_ hi offers.property)
+      intro i1 hi1
       simp only [WP.spec_ok]
-      refine ⟨by simp, ?_⟩
-      rintro v e
-      cases e
-      exact ⟨size.trans done_, fun a => so_far a (by rw [done_]; exact a.isLt)⟩
-  · exact ⟨by simp, by simp, by simp⟩
+      refine ⟨hi, hi1, by simp [h1, size], fun j y hy h => ?_⟩
+      rw [h1] at hy
+      rcases pushed_at size hy with hy | ⟨rfl, rfl⟩
+      · exact so_far j y hy h
+      · exact found _ rfl
+  · rename_i ge
+    have ge : offers.val.length ≤ i.val := by simpa using ge
+    simp only [WP.spec_ok]
+    refine ⟨by simp, ?_⟩
+    rintro v e
+    cases e
+    exact ⟨by omega, fun a => so_far a.val _ (List.getElem?_eq_getElem (by omega)) a.isLt⟩
 
 /-- **Selling down through the pieces of a sleeve** goes to the first point worth
 `need`: `t` are the pieces taken. It answers whenever the lots are in the order of the
@@ -1137,13 +1359,14 @@ theorem sell_spec (offers : Slice Offer) (unit : U64) (items : Slice Item) (need
     rw [deref_val] at some_ none_
     constructor
     · rintro ready rfl
-      rcases none_ rfl with z | ne | ⟨a, big⟩
+      rcases none_ rfl with z | ne | ⟨a, big | big⟩
       · omega
       · exact ne (len.trans full)
       · have := (sells_means pos up (enough := fun s => need.val ≤ dollars o s)
           ⟨x, t, hx, first_, rfl⟩).1 a
         have : unitsOf o unit.val t a ≤ U64.max := this.trans (by scalar_tac)
         exact absurd big (not_lt.mpr this)
+      · exact absurd big (not_le.mpr (ready.numbered a))
     · rintro s hs
       obtain ⟨-, size', units⟩ := some_ s hs
       exact ⟨size', up, t, first_, funext units⟩

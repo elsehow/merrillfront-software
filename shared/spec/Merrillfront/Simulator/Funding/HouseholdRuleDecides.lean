@@ -37,8 +37,8 @@ private theorem lists_eq {l : Slice Sold} {all : Fin l.val.length → Sold} (h :
 private theorem orders_spec (r : Request) (bonds stocks : Slice U64) :
     books.decide.orders r bonds stocks ⦃ x => ∀ l, x = some l →
       ∃ all, Lists l.val all ∧ Orders r (takenOf bonds.val) (takenOf stocks.val) all ⦄ := by
-  unfold books.decide.orders books.decide.orders_loop
-  extract_lets i1 i2 i3 i4
+  unfold books.decide.orders
+  extract_lets i1 i2 i3 i4 k lots1 lots2
   split
   · simp
   rename_i h1
@@ -53,43 +53,31 @@ private theorem orders_spec (r : Request) (bonds stocks : Slice U64) :
     simp only [i3, i4, bne_iff_ne, ne_eq, not_not] at h2
     rw [deref_val r.stocks]
     simpa using congrArg UScalar.val h2
-  refine WP.spec_mono (listed (n := r.companies.of.val.length) (fun s (x : Sold) =>
-    x.units.val = ofSecurity (bond r) s (fun _ => 1) (takenOf bonds.val) +
-      ofSecurity (stock r) s (fun _ => 1) (takenOf stocks.val) ∧
-    x.worth.val = ofSecurity (bond r) s (fun a => (bond r a).price.val) (takenOf bonds.val) +
-      ofSecurity (stock r) s (fun a => (stock r a).price.val) (takenOf stocks.val)) _ ?_) ?_
-  · intro v s le size
-    simp only [books.decide.orders_loop.body]
-    split
-    · rename_i lt
-      have hs : s.val < r.companies.of.val.length := by simpa using lt
-      apply WP.spec_bind (joined_spec _ bonds s _ h1)
-      rintro (_ | x) hx
-      · simp
-      obtain ⟨u, w⟩ := hx x rfl
-      simp only
-      apply WP.spec_bind (joined_spec _ stocks s x h2)
-      rintro (_ | y) hy
-      · simp
-      obtain ⟨u', w'⟩ := hy y rfl
-      simp only
-      apply WP.spec_bind (push_ size hs r.companies.of.property _)
-      intro v' hv
-      apply WP.spec_bind (next_ hs r.companies.of.property)
-      intro s' hs'
-      simp only [WP.spec_ok]
-      refine ⟨hs, hs', y, hv, ?_, ?_⟩
-      · rw [u', u]; simp
-      · rw [w', w]; simp
-    · rename_i ge
-      simp only [WP.spec_ok]
-      exact ⟨by simpa using ge, by trivial⟩
-  · intro x h l e
-    obtain ⟨size, each⟩ := h l e
-    have lt : ∀ s : Fin r.companies.of.val.length, s.val < l.val.length := fun s => by
-      rw [size]; exact s.isLt
-    exact ⟨fun s => l.val[s.val]'(lt s), ⟨size, fun _ => rfl⟩,
-      fun s => each s.val _ (List.getElem?_eq_getElem (lt s))⟩
+  apply WP.spec_bind (alloc.vec.from_elem_global_spec _ _ _ rfl)
+  rintro start ⟨hs, -⟩
+  rw [show k.val = r.companies.of.val.length by simp [k]] at hs
+  apply WP.spec_bind (joined_spec _ bonds _ h1)
+  rintro (_ | some_) hx
+  · simp
+  obtain ⟨size, first_⟩ := hx some_ rfl
+  simp only
+  refine WP.spec_mono (joined_spec _ stocks _ h2) ?_
+  intro x h l e
+  obtain ⟨size', second⟩ := h l e
+  rw [deref_val] at size' second
+  rw [deref_val, hs] at size first_
+  have size : l.val.length = r.companies.of.val.length := by simpa using size'.trans size
+  have lt : ∀ s : Fin r.companies.of.val.length, s.val < l.val.length := fun s => by
+    rw [size]; exact s.isLt
+  refine ⟨fun s => l.val[s.val]'(lt s), ⟨size, fun _ => rfl⟩, fun s => ?_⟩
+  obtain ⟨b, hb, u, w⟩ := second s.val _ (List.getElem?_eq_getElem (lt s))
+  obtain ⟨z, hz, u', w'⟩ := first_ s.val b hb
+  rw [List.getElem?_replicate] at hz
+  split at hz
+  · cases hz
+    exact ⟨by rw [u, u']; exact congrArg (· + _) (Nat.zero_add _),
+      by rw [w, w']; exact congrArg (· + _) (Nat.zero_add _)⟩
+  · simp at hz
 
 private theorem raise_left {n k : ℕ} {left : Slice Offer} {L : Fin n → Offer} {orders : Slice Sold}
     {all : Fin k → Sold} (hl : Reads left L) (ho : Lists orders.val all) (unit cash keep : U64)

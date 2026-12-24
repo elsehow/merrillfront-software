@@ -279,45 +279,98 @@ fn goes_with(i: usize, whole: bool, j: usize, other: bool) -> bool {
     }
 }
 
-/// What the parts of a share that the security of `offers[at]` holds are worth,
-/// when they go with that lot; else nothing. They go with the last of the
-/// security's lots that has a whole share, in the order given; with its first
-/// lot when none has one; and with none when a lot of it may not go entire.
-/// The scan starts at the end, where the lot they go with is.
-fn parts(offers: &[Offer], unit: u64, at: usize) -> Option<u128> {
-    let lot = offers[at];
-    let whole = lot.left >= unit;
-    let mut worth = 0u128;
-    let mut j = offers.len();
-    while j > 0 {
-        j -= 1;
-        let other = offers[j];
-        if other.security == lot.security {
-            if goes_with(at, whole, j, other.left >= unit) || !other.entire {
-                return Some(0);
-            }
-            let part = other.left % unit;
-            let Some(more) = other.price.checked_mul(part as u128) else {
+/// How many securities `offers` are of: one more than the highest number. None
+/// when that does not fit.
+fn securities(offers: &[Offer]) -> Option<usize> {
+    let mut count = 0usize;
+    let mut j = 0;
+    while j < offers.len() {
+        let security = offers[j].security;
+        if security >= count {
+            let Some(more) = security.checked_add(1) else {
                 return None;
             };
-            let Some(sum) = worth.checked_add(more) else {
-                return None;
-            };
-            worth = sum;
+            count = more;
         }
+        j += 1;
     }
-    Some(worth)
+    Some(count)
+}
+
+/// The parts of a share that a security's lots hold: the lot they go with, what
+/// they are worth, and whether every lot may go entire, for else none is sold.
+/// They go with the last of its lots that has a whole share, in the order given,
+/// and with its first lot when none has one. Before any lot, `lot` is past them
+/// all.
+#[derive(Clone, Copy)]
+struct Parts {
+    lot: usize,
+    worth: u128,
+    entire: bool,
+}
+
+/// `parts`, with those of `offers[at]`, a later lot of the security.
+fn with_part(offers: &[Offer], unit: u64, parts: Parts, at: usize) -> Option<Parts> {
+    let lot = offers[at];
+    let Some(more) = lot.price.checked_mul((lot.left % unit) as u128) else {
+        return None;
+    };
+    let Some(worth) = parts.worth.checked_add(more) else {
+        return None;
+    };
+    let later = if parts.lot < offers.len() {
+        let whole = offers[parts.lot].left >= unit;
+        goes_with(parts.lot, whole, at, lot.left >= unit)
+    } else {
+        true
+    };
+    Some(Parts {
+        lot: if later { at } else { parts.lot },
+        worth,
+        entire: if lot.entire { parts.entire } else { false },
+    })
+}
+
+/// The parts of a share of each security, in one pass over its lots.
+fn parts(offers: &[Offer], unit: u64) -> Option<Vec<Parts>> {
+    let Some(count) = securities(offers) else {
+        return None;
+    };
+    let none = Parts {
+        lot: offers.len(),
+        worth: 0,
+        entire: true,
+    };
+    let mut all: Vec<Parts> = vec![none; count];
+    let mut j = 0;
+    while j < offers.len() {
+        let security = offers[j].security;
+        let Some(more) = with_part(offers, unit, all[security], j) else {
+            return None;
+        };
+        all[security] = more;
+        j += 1;
+    }
+    Some(all)
+}
+
+/// What the parts of a share of the security of the lot at `at` are worth, when
+/// they go with that lot; else nothing.
+fn along(parts: Parts, at: usize) -> u128 {
+    if parts.entire && parts.lot == at {
+        parts.worth
+    } else {
+        0
+    }
 }
 
 /// What a walk takes of `offers[at]`: its whole shares, the last bringing the
 /// security's parts of a share along when they go with this lot; those parts
 /// as one piece when the security has no whole share; else nothing.
-fn piece(offers: &[Offer], unit: u64, at: usize) -> Option<Item> {
+fn piece(offers: &[Offer], unit: u64, parts: &[Parts], at: usize) -> Option<Item> {
     let lot = offers[at];
     let count = lot.left / unit;
-    let Some(along) = parts(offers, unit, at) else {
-        return None;
-    };
+    let along = along(parts[lot.security], at);
     if count > 0 {
         let Some(each) = lot.price.checked_mul(unit as u128) else {
             return None;
@@ -338,39 +391,24 @@ fn piece(offers: &[Offer], unit: u64, at: usize) -> Option<Item> {
     }
 }
 
-/// Whether selling `taken` pieces of each lot leaves the security of
-/// `offers[at]` no whole share, when all its lots may go entire: then they do.
-fn leaves(offers: &[Offer], unit: u64, taken: &[u64], at: usize) -> bool {
-    if taken[at] < offers[at].left / unit {
-        return false;
-    }
-    let security = offers[at].security;
-    let mut some = false;
+/// Of each security, whether selling `taken` pieces of each lot leaves it no
+/// whole share when all its lots may go entire, and whether it sells any: when
+/// both, they do.
+fn gone(offers: &[Offer], unit: u64, taken: &[u64]) -> Option<Vec<(bool, bool)>> {
+    let Some(count) = securities(offers) else {
+        return None;
+    };
+    let mut all: Vec<(bool, bool)> = vec![(true, false); count];
     let mut j = 0;
     while j < offers.len() {
-        let other = offers[j];
-        if other.security == security {
-            if !other.entire || taken[j] < other.left / unit {
-                return false;
-            }
-            if taken[j] > 0 {
-                some = true;
-            }
-        }
+        let lot = offers[j];
+        let (none_left, some) = all[lot.security];
+        let sold = lot.entire && lot.left / unit <= taken[j];
+        let any = if taken[j] > 0 { true } else { some };
+        all[lot.security] = (none_left && sold, any);
         j += 1;
     }
-    some
-}
-
-/// [`leaves`], without a second look at a lot of `gone`, a security known to be
-/// left no whole share.
-fn goes(offers: &[Offer], unit: u64, taken: &[u64], at: usize, gone: Option<usize>) -> bool {
-    if let Some(security) = gone {
-        if security == offers[at].security {
-            return true;
-        }
-    }
-    leaves(offers, unit, taken, at)
+    Some(all)
 }
 
 /// The share units sold of each lot when `taken` pieces of each are: whole
@@ -381,12 +419,14 @@ pub fn units_sold(offers: &[Offer], unit: u64, taken: &[u64]) -> Option<Vec<u64>
     if unit == 0 || taken.len() != offers.len() {
         return None;
     }
+    let Some(gone) = gone(offers, unit, taken) else {
+        return None;
+    };
     let mut sold: Vec<u64> = Vec::new();
-    let mut gone = None;
     let mut i = 0;
     while i < offers.len() {
-        if goes(offers, unit, taken, i, gone) {
-            gone = Some(offers[i].security);
+        let (none_left, some) = gone[offers[i].security];
+        if none_left && some {
             sold.push(offers[i].left);
         } else {
             let Some(units) = taken[i].checked_mul(unit) else {
@@ -401,10 +441,13 @@ pub fn units_sold(offers: &[Offer], unit: u64, taken: &[u64]) -> Option<Vec<u64>
 
 /// What a walk takes of each lot of a sleeve.
 fn sleeve(offers: &[Offer], unit: u64) -> Option<Vec<Item>> {
+    let Some(parts) = parts(offers, unit) else {
+        return None;
+    };
     let mut items: Vec<Item> = Vec::new();
     let mut i = 0;
     while i < offers.len() {
-        let Some(item) = piece(offers, unit, i) else {
+        let Some(item) = piece(offers, unit, &parts, i) else {
             return None;
         };
         items.push(item);
@@ -883,27 +926,36 @@ fn over(figure: u128, scale: u32, per: u128) -> Option<u64> {
     narrow(found)
 }
 
-/// The order of `security` when `sold` units of each of `offers` join `before`.
-pub(crate) fn joined(
-    offers: &[Offer],
-    sold: &[u64],
-    security: usize,
-    before: Sold,
-) -> Option<Sold> {
-    let mut all = before;
+/// A copy of `orders`.
+fn copied(orders: &[Sold]) -> Vec<Sold> {
+    let mut all: Vec<Sold> = Vec::new();
+    let mut s = 0;
+    while s < orders.len() {
+        all.push(orders[s]);
+        s += 1;
+    }
+    all
+}
+
+/// The orders in `before`, one a security, once `sold` units of each of `offers`
+/// join them, in one pass; a lot of no security there joins none.
+pub(crate) fn joined(offers: &[Offer], sold: &[u64], before: &[Sold]) -> Option<Vec<Sold>> {
+    let mut all = copied(before);
     let mut j = 0;
     while j < offers.len() {
-        if offers[j].security == security {
-            let Some(units) = all.units.checked_add(sold[j]) else {
+        let security = offers[j].security;
+        if security < all.len() {
+            let order = all[security];
+            let Some(units) = order.units.checked_add(sold[j]) else {
                 return None;
             };
             let Some(more) = offers[j].price.checked_mul(sold[j] as u128) else {
                 return None;
             };
-            let Some(worth) = all.worth.checked_add(more) else {
+            let Some(worth) = order.worth.checked_add(more) else {
                 return None;
             };
-            all = Sold { units, worth };
+            all[security] = Sold { units, worth };
         }
         j += 1;
     }
@@ -918,14 +970,14 @@ pub fn book(
     before: &[Sold],
     charges: &Charges,
 ) -> Option<(u64, u64)> {
+    let Some(orders) = joined(offers, sold, before) else {
+        return None;
+    };
     let mut brought = 0u64;
     let mut charged = 0u64;
     let mut security = 0;
-    while security < before.len() {
-        let Some(all) = joined(offers, sold, security, before[security]) else {
-            return None;
-        };
-        let Some((gross, commission, spread)) = order(all, charges) else {
+    while security < orders.len() {
+        let Some((gross, commission, spread)) = order(orders[security], charges) else {
             return None;
         };
         let Some(sum) = brought.checked_add(gross) else {

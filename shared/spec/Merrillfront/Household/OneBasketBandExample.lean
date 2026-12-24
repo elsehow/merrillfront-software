@@ -91,6 +91,9 @@ abbrev lot (a : Fin 4) : Offer := lots[a]
 theorem ready : Ready lots := by
   constructor
   · simp [lots, place, Before, key, Prod.Lex.toLex_lt_toLex]
+  · intro a
+    show (lot a).security.val < Usize.max
+    fin_cases a <;> simp [lot, lots] <;> scalar_tac
   · show ∑ a : Fin 4, (lot a).price.val * (lot a).left.val ≤ U128.max
     simp [lot, lots, Fin.sum_univ_succ, U128.max, U128.numBits]
 
@@ -110,7 +113,7 @@ abbrev item (a : Fin 4) : Item := pieces_[a]
 theorem are_pieces : ∀ a, IsPiece lot 10 a (item a) := by
   intro a
   constructor <;> fin_cases a <;>
-    simp [item, pieces_, lot, lots, Closes, late, along, part, Same, Fin.forall_fin_succ,
+    simp [item, pieces_, lot, lots, Closes, late, OneBasket.along, part, Same, Fin.forall_fin_succ,
       Fin.sum_univ_succ]
 
 def taken : Fin 4 → ℕ := ![2, 3, 1, 0]
