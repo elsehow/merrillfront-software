@@ -222,19 +222,19 @@ impl Losses {
     }
 
     /// Whether the loss check refuses a sale of a lot alone beside the
-    /// purchases `buys`: for each lot, at a loss in US dollars or not and in
-    /// Canadian dollars or not, `refused` of that one sale. The near
+    /// purchases `buys`: for each lot, at a loss in US dollars and in Canadian
+    /// dollars or not, `refused` of that one sale. The near
     /// acquisitions are copied once for all the lots asked about.
     pub(crate) fn holds_back<'s>(
         &'s self,
         buys: &'s [Bought],
-    ) -> impl FnMut(HeldLot, bool, bool) -> bool + 's {
+    ) -> impl FnMut(HeldLot, [bool; 2]) -> bool + 's {
         let mut lots = self.near.clone();
-        move |lot, us_loss, canadian_loss| {
+        move |lot, [us_loss, canadian_loss]| {
             lots.push(lot);
             let sale = Sale {
                 lot: lots.len() - 1,
-                ..sale(0, 0, u64::from(us_loss), canadian_loss)
+                ..lost([us_loss, canadian_loss])
             };
             let refused = check_losses(
                 &[sale],
@@ -251,16 +251,15 @@ impl Losses {
     }
 }
 
-/// A sale in the rule's cents: the gross at the mark, the commission and the
-/// cost released. Its Canadian result is only whether it is a loss.
-pub(crate) fn sale(gross: u64, commission: u64, cost: u64, canadian_loss: bool) -> Sale {
+/// A sale at a loss, or not, in US dollars and in Canadian.
+pub(crate) fn lost([us, canadian]: [bool; 2]) -> Sale {
     Sale {
         lot: 0,
-        gross,
-        commission,
-        cost,
-        canadian: canadian_loss,
-        ca_negative: canadian_loss,
+        gross: 0,
+        commission: 0,
+        cost: u64::from(us),
+        canadian,
+        ca_negative: canadian,
         ca_proceeds: 0,
         ca_cost0: 0,
         ca_cost1: 0,

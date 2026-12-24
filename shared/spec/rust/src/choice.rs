@@ -9,7 +9,7 @@
 
 use crate::basket::{outside, MILLION};
 use crate::broker_cash::{cost, narrow, size, Bought, Charges, Quote};
-use crate::postings::{convert, gross_for, net_of};
+use crate::postings::{gross_for, net_of, RATE};
 use crate::rounding::{nearest, power10, units};
 
 /// What the household has set, for a household whose stock is one pooled
@@ -787,31 +787,80 @@ pub struct Holding {
     pub lots: u64,
 }
 
-/// Whether a sale out of a lot could be booked at a loss, read off the
-/// smallest one: `piece` units of `held`, which alone bring `cents` after
-/// their charges, or their worth at the exchange rate `rate` (`postings::RATE`
-/// when the cost is in the same money). It could unless they bring their cost,
-/// [`ROUNDING`] cents, and one cent for each doubling of the lots that share
-/// the cost: selling one lot takes its cost out rounded down, so what is left
-/// costs the next one a little more.
-pub fn could_lose(cents: u64, rate: u64, piece: u64, held: Holding) -> bool {
-    let Some(sure) = cents.checked_sub(ROUNDING) else {
-        return true;
-    };
-    let Some(sure) = convert(sure, rate) else {
-        return true;
-    };
-    if held.units == 0 {
-        return true;
+/// `figure` over `per`, rounded up.
+fn up(figure: u128, per: u128) -> u128 {
+    let whole = figure / per;
+    if figure % per == 0 {
+        whole
+    } else {
+        whole + 1
     }
-    let part = held.cost as u128 * piece as u128;
-    let all = held.units as u128;
-    let whole = part / all;
-    let cost = if part % all == 0 { whole } else { whole + 1 };
-    match sure.checked_sub(doublings(held.lots)) {
-        Some(rest) => (rest as u128) < cost,
-        None => true,
+}
+
+/// The least cents that `piece` units of `held`, its smallest sale, must bring
+/// after their charges for no sale of it to be booked at a loss: their part of
+/// the cost at the exchange rate `rate` (`postings::RATE` when the cost is in
+/// the same money), [`ROUNDING`] cents, and one cent for each doubling of the
+/// lots that share the cost: selling one lot takes its cost out rounded down,
+/// so what is left costs the next one a little more. None when no cents are
+/// enough, or a figure does not fit.
+pub fn needs(rate: u64, piece: u64, held: Holding) -> Option<u64> {
+    if rate == 0 || held.units == 0 {
+        return None;
     }
+    let Some(cost) = narrow(up(held.cost as u128 * piece as u128, held.units as u128)) else {
+        return None;
+    };
+    let all = cost as u128 + doublings(held.lots) as u128;
+    let Some(converted) = all.checked_mul(rate as u128) else {
+        return None;
+    };
+    let Some(cents) = narrow(up(converted, RATE)) else {
+        return None;
+    };
+    cents.checked_add(ROUNDING)
+}
+
+/// `charges` as one of `pieces` equal parts of an order bears them: its part of
+/// the minimum commission, rounded up, or none of it when `pieces` is none.
+fn borne(charges: &Charges, pieces: Option<u64>) -> Option<Charges> {
+    let minimum = match pieces {
+        None => 0,
+        Some(pieces) => {
+            if pieces == 0 {
+                return None;
+            }
+            up(charges.minimum, pieces as u128)
+        }
+    };
+    Some(Charges {
+        minimum,
+        per_share: charges.per_share,
+        fee_scale: charges.fee_scale,
+        spread: charges.spread,
+        spread_scale: charges.spread_scale,
+        unit: charges.unit,
+    })
+}
+
+/// Whether a sale out of a lot could be booked at a loss, in US dollars and in
+/// Canadian: `piece`, its smallest sale, in an order of `pieces` such, brings
+/// less than each [`needs`]. With `pieces` one it bears the whole minimum
+/// commission, as when it is sold alone; with none, no part of it.
+pub fn could_lose(
+    piece: Sold,
+    pieces: Option<u64>,
+    charges: &Charges,
+    needs: (u64, u64),
+) -> (bool, bool) {
+    let cents = match borne(charges, pieces) {
+        Some(own) => match brings(piece, &own) {
+            Some(cents) => cents,
+            None => 0,
+        },
+        None => 0,
+    };
+    (cents < needs.0, cents < needs.1)
 }
 
 /// `figure` over `per` and ten to the `scale`, to the nearest.

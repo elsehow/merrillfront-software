@@ -42,6 +42,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::choice::walk --start-from books::choice::units_sold \
     --start-from books::choice::sell_down --start-from books::choice::shift \
     --start-from books::choice::asked --start-from books::choice::brings \
+    --start-from books::choice::needs \
     --start-from books::choice::could_lose --start-from books::choice::invest \
     --start-from books::choice::exchange --start-from books::choice::split_spare \
     --start-from books::choice::purchases --start-from books::choice::order \

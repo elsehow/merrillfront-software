@@ -11,10 +11,9 @@
 //!   pool's opening price carried by its sleeve's returns. Its basis is its
 //!   US cost in cents; it was acquired, and its holding period starts, on the
 //!   day its ticket carries (the day a whole step-up restarts it at).
-//! - Of each lot it states whether some sale could be recorded at a loss for
-//!   one of its owners, in US dollars and in Canadian dollars, at the month's
-//!   quotes, charges and exchange rate (`Ledger::could_lose`): the rule's gate
-//!   reads that before anything is chosen.
+//! - Of each lot it states what its smallest sale must bring for no sale of it
+//!   to be recorded at a loss for one of its owners, in US dollars and in
+//!   Canadian dollars (`Ledger::needs`): the rule's gate reads that.
 //! - The taxable stock and bonds are each sleeve's share units at the quote,
 //!   rounded once, offered or not. The lots not offered that were acquired
 //!   within the order review's screening days are stated as other
@@ -57,7 +56,8 @@
 //! are the same in both requests: the lots outside the window that the gate
 //! could count are among the other acquisitions. The rule says whether a walk
 //! ran out. So a windowed basket is the one the full list gives when, in each
-//! sleeve not offered whole, no walk ran out and every lot sold is nearer than
+//! sleeve not offered whole, no walk ran out and every lot sold, by the basket
+//! or by a first choice the gate refused, is nearer than
 //! the window's edge by a margin far above the rounding of either side's
 //! arithmetic: every walk stopped where it would have stopped over every lot,
 //! before any lot outside the window. A walk over a
@@ -82,7 +82,7 @@ use super::holdings::{LotView, Reads};
 use super::{BOND, Date, Ledger, Opening, STOCK, Treatment, UNITS_PER_TICK, rate_of};
 use crate::portfolio_state::proved::date_of;
 use books::basket::{REPLACEMENT_DAYS, SCREENING_DAYS, near};
-use books::choice::{Holding, could_lose};
+use books::choice::{self, Holding};
 use books::postings::{RATE, worth};
 use chrono::NaiveDate;
 use rebalance::policy::{RebalancingRule, TAXABLE};
@@ -241,10 +241,8 @@ impl Window {
                 return true;
             };
             !ran_out[sleeve]
-                && basket
-                    .sells
-                    .iter()
-                    .map(|sale| sale.lot)
+                && (basket.sells.iter().map(|sale| sale.lot))
+                    .chain(basket.first_choice.iter().copied())
                     .filter(|lot| place_of(*lot).0 == sleeve)
                     .all(|lot| self.offered.get(&lot).is_some_and(|d| *d < edge))
         })
@@ -476,22 +474,18 @@ impl Ledger {
     }
 
     /// The price of a share of `pool` at its sleeve's `quote`, exact.
-    fn pool_price(&self, quote: u64, pool: usize) -> Decimal {
+    pub(super) fn pool_price(&self, quote: u64, pool: usize) -> Decimal {
         pool_price(&self.share_ticks, quote, pool)
     }
 
-    /// Whether some sale of a sleeve's lot could be recorded at a loss for one
-    /// of its owners, in US dollars against their cost of the lot and in
-    /// Canadian dollars against their cost of its pool, at the exchange level
-    /// `level` (the proved `choice::could_lose` of the smallest sale: one
-    /// share, or the whole lot when it holds less).
-    #[allow(clippy::type_complexity)]
-    pub(super) fn could_lose(
-        &self,
-        level: f64,
-    ) -> Result<impl FnMut(usize, &LotView) -> Result<[bool; 2], String> + '_, String> {
-        let charge = self.charge()?;
-        let (quotes, fx) = (self.quotes(), rate_of(self.usd_per_cad * level));
+    /// The US cents the smallest sale of a sleeve's lot, one share or the whole
+    /// lot when it holds less, must bring after its charges for no sale of it to
+    /// be recorded at a loss for one of its owners, in US dollars against their
+    /// cost of the lot and in Canadian dollars against their cost of its pool, at
+    /// the exchange level `level`: what brings each owner the cents their part
+    /// needs (the proved `choice::needs`), as the books divide a sale.
+    pub(super) fn needs(&self, level: f64) -> impl Fn(usize, &LotView) -> [u64; 2] + '_ {
+        let fx = rate_of(self.usd_per_cad * level);
         let lots_of = self.books.pair.each_ref().map(|book| {
             let mut lots = vec![0u64; book.index.pools.len()];
             for ticket in &book.index.lots {
@@ -499,47 +493,34 @@ impl Ledger {
             }
             lots
         });
-        // What the last piece asked about brings: a pool's lots share it.
-        let mut last = None;
-        Ok(move |k: usize, lot: &LotView| {
-            let ticks = self.share_ticks[lot.pool];
+        move |k: usize, lot: &LotView| {
             let units = lot.units[0] + lot.units[1];
-            let piece = units.min(ticks * UNITS_PER_TICK);
-            let asked = (k, lot.pool, piece);
-            let brings = match last {
-                Some((before, cents)) if before == asked => cents,
-                _ => {
-                    let shares =
-                        Decimal::from_i128_with_scale(i128::from(piece / ticks), SHARE_DIGITS);
-                    let worth = worth(piece, quotes[k]).ok_or("a share's worth is out of range")?;
-                    worth.saturating_sub(charge(k, lot.pool, shares)?)
-                }
-            };
-            last = Some((asked, brings));
-            // Each owner's part, as the books divide a sale.
-            let divided = |whole: u64| {
-                let first = u128::from(whole) * u128::from(lot.units[0]) / u128::from(units);
-                [first as u64, whole - first as u64]
-            };
-            let (pieces, cents) = (divided(piece), divided(brings));
-            let mut lost = [false; 2];
+            let piece = units.min(self.share_ticks[lot.pool] * UNITS_PER_TICK);
+            let first = u128::from(piece) * u128::from(lot.units[0]) / u128::from(units);
+            let pieces = [first as u64, piece - first as u64];
+            let mut most = [0; 2];
             for owner in (0..2).filter(|owner| lot.units[*owner] > 0) {
+                let (pooled, cost) = self.books.pair[k].index.pools[lot.pool][owner];
                 let own = Holding {
                     units: lot.units[owner],
                     cost: lot.basis[owner],
                     lots: 1,
                 };
-                let (units, cost) = self.books.pair[k].index.pools[lot.pool][owner];
                 let pool = Holding {
-                    units,
+                    units: pooled,
                     cost,
                     lots: lots_of[k][lot.pool],
                 };
-                lost[0] |= could_lose(cents[owner], RATE as u64, pieces[owner], own);
-                lost[1] |= could_lose(cents[owner], fx, pieces[owner], pool);
+                for (most, (rate, held)) in most.iter_mut().zip([(RATE as u64, own), (fx, pool)]) {
+                    let whole = choice::needs(rate, pieces[owner], held).and_then(|cents| {
+                        let whole = u128::from(cents) * u128::from(units);
+                        u64::try_from(whole.div_ceil(lot.units[owner].into())).ok()
+                    });
+                    *most = whole.unwrap_or(u64::MAX).max(*most);
+                }
             }
-            Ok(lost)
-        })
+            most
+        }
     }
 
     /// Each sleeve's number of taxable lots.
@@ -568,7 +549,7 @@ impl Ledger {
             worth(units, quotes[k]).ok_or_else(|| "a holding's worth is out of range".to_string())
         };
         let name = |pool: usize| self.pool_names[pool].clone();
-        let mut could_lose = self.could_lose(level)?;
+        let needs = self.needs(level);
 
         let mut taxable_usd = [Decimal::ZERO; 2];
         let (mut lots, mut other_acquisitions) = (vec![], vec![]);
@@ -662,7 +643,7 @@ impl Ledger {
                 }
                 // Inherited: dated at the death (26 U.S.C. 1014); 1091(a) counts only purchases.
                 let acquired = naive(date_of(v.day));
-                let [us_loss, canadian_loss] = could_lose(k, v)?;
+                let [us_needs, canadian_needs] = needs(k, v);
                 lots.push(Lot {
                     lot: reference(k, v.place),
                     symbol: name(v.pool),
@@ -675,8 +656,8 @@ impl Ledger {
                     holding_started: acquired,
                     acquired,
                     pool: Some(name(v.pool)),
-                    canadian_loss,
-                    us_loss,
+                    canadian_needs,
+                    us_needs,
                     bond: k == BOND,
                 });
             }

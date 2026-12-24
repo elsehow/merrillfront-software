@@ -254,33 +254,49 @@ pub(crate) fn order_charge(
     commission.checked_add(spread).ok_or(ORDER)
 }
 
+/// The smallest sale of a lot of `quantity` shares: one share, or all of it when
+/// it holds less.
+pub(crate) fn smallest(quantity: Decimal) -> Decimal {
+    quantity.min(Decimal::ONE)
+}
+
+/// The cents the smallest sale of a lot of `quantity` shares must bring after
+/// its charges for no sale of it to be booked at a loss against `cost`, the
+/// cost of the whole lot in money of which `rate` (in `books::postings::RATE`)
+/// US dollars buy one, averaged over `lots` lots: the proved `choice::needs`,
+/// and more than any sale brings when no cents are enough or a figure does not
+/// fit the cent book.
+pub(crate) fn needs([quantity, cost]: [Decimal; 2], rate: u64, lots: u64) -> u64 {
+    let up = rust_decimal::RoundingStrategy::ToPositiveInfinity;
+    let cost = to_cents(cost.round_dp_with_strategy(2, up));
+    let (Ok(piece), Ok(units), Some(cost)) = (shares(smallest(quantity)), shares(quantity), cost)
+    else {
+        return u64::MAX;
+    };
+    let held = choice::Holding { units, cost, lots };
+    choice::needs(rate, piece, held).unwrap_or(u64::MAX)
+}
+
 /// Whether a sale out of a lot of `quantity` shares at `price` could be booked
-/// at a loss against `cost`, the cost of the whole lot in money of which
-/// `rate` (in `books::postings::RATE`) US dollars buy one, averaged over
-/// `lots` lots: the proved `choice::could_lose` of its smallest sale, one
-/// share, or all of it when it holds less. One whose figures the cent book
-/// does not hold could.
+/// at a loss, in US dollars and in Canadian: the proved `choice::could_lose` of
+/// its smallest sale, in an order of `pieces` such, against what the lot
+/// `needs` in each. One whose figures the cent book does not hold could.
 pub(crate) fn could_lose(
     charges: &cash::Charges,
-    [quantity, price, cost]: [Decimal; 3],
-    rate: u64,
-    lots: u64,
-) -> bool {
-    let least = quantity.min(Decimal::ONE);
+    [quantity, price]: [Decimal; 2],
+    pieces: Option<u64>,
+    needs: [u64; 2],
+) -> [bool; 2] {
+    let least = smallest(quantity);
     let sale = join(
         choice::Sold { units: 0, worth: 0 },
         least,
         worth(least, price).unwrap_or(0),
     );
-    let up = rust_decimal::RoundingStrategy::ToPositiveInfinity;
-    let cost = to_cents(cost.round_dp_with_strategy(2, up));
-    let (Ok(sale), Ok(units), Some(cost)) = (sale, shares(quantity), cost) else {
-        return true;
+    let Ok(sale) = sale else {
+        return [true; 2];
     };
-    // A sale that brings less than its charges brings nothing.
-    let brings = choice::brings(sale, charges).unwrap_or(0);
-    let held = choice::Holding { units, cost, lots };
-    choice::could_lose(brings, rate, sale.units, held)
+    choice::could_lose(sale, pieces, charges, needs.into()).into()
 }
 
 /// The opening cash in whole cents and the two thresholds, each rounded up

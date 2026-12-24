@@ -163,7 +163,7 @@ fn rule_lots(value: Value) -> Vec<usize> {
     let request = rule_request(&request).unwrap();
     let plan = rule::sheltered_plan(&request).unwrap();
     let held = rule::screen_of(&request, &plan)
-        .held_back(&request)
+        .held_back(&request, true)
         .unwrap();
     request
         .lots
@@ -252,11 +252,11 @@ fn a_loss_at_the_low_canadian_estimate_alone_holds_a_lot_back() {
     let mut value = replacement_request("2026-11-10");
     value["lots"][0]["basis_usd"] = json!("3000");
     // A share of lot 0 brings 9,997 US cents after its charges. Without the
-    // margin of 7 that is 12,488 Canadian, less one for each doubling of its
-    // pool's two lots: 12,486, and 5,618.70 dollars for the 45 shares.
-    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "5618.71", "1"], json!({}));
+    // margin of 7 that covers 12,487 Canadian, less one for each doubling of its
+    // pool's two lots: 12,485, and 5,618.25 dollars for the 45 shares.
+    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "5618.26", "1"], json!({}));
     assert_eq!(rule_lots(value.clone()), vec![1]);
-    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "5618.70", "1"], json!({}));
+    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "5618.25", "1"], json!({}));
     assert_eq!(rule_lots(value), vec![0, 1]);
 }
 
@@ -422,7 +422,9 @@ fn every_lot_held_back_before_is_held_back_by_the_gate() {
         let request: Request = serde_json::from_value(value.clone()).unwrap();
         let facts = rule_request(&request).unwrap();
         let plan = rule::sheltered_plan(&facts).unwrap();
-        let held = rule::screen_of(&facts, &plan).held_back(&facts).unwrap();
+        let held = rule::screen_of(&facts, &plan)
+            .held_back(&facts, true)
+            .unwrap();
         for (at, _) in offered(&request) {
             let (was, is) = (held_before(&request, at), held.contains(&at));
             assert!(

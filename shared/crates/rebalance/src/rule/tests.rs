@@ -67,7 +67,7 @@ fn holdings(rows: &[(&str, &str, &str)]) -> Value {
 
 fn lot(lot: usize, symbol: &str, quantity: &str, price: &str, basis: &str) -> Value {
     json!({"lot": lot, "symbol": symbol, "quantity": quantity, "price_usd": price, "basis_usd": basis,
-           "holding_started": "2020-01-02", "acquired": "2020-01-02", "canadian_loss": false})
+           "holding_started": "2020-01-02", "acquired": "2020-01-02", "canadian_needs": 0})
 }
 
 fn sold(basket: &Basket) -> Vec<(usize, Decimal, Reason)> {
@@ -1130,7 +1130,7 @@ fn a_canadian_loss_is_held_back_beside_its_pool_and_a_us_loss_alone_is_not() {
     let pooled = |us_basis: &str, canadian_loss: bool| {
         let mut value = east(us_basis);
         value["lots"][0]["pool"] = json!("P");
-        value["lots"][0]["canadian_loss"] = json!(canadian_loss);
+        value["lots"][0]["canadian_needs"] = json!(if canadian_loss { u64::MAX } else { 0 });
         value["other_acquisitions"] =
             json!([{"symbol": "OTHER", "pool": "P", "acquired": "2026-06-20"}]);
         sells(value)
@@ -1142,7 +1142,7 @@ fn a_canadian_loss_is_held_back_beside_its_pool_and_a_us_loss_alone_is_not() {
     // The pool the bond fund joins.
     let mut value = east("4000");
     value["lots"][0]["pool"] = json!("P");
-    value["lots"][0]["canadian_loss"] = json!(true);
+    value["lots"][0]["canadian_needs"] = json!(u64::MAX);
     assert!(sells(value.clone()));
     value["bond_buy"]["pool"] = json!("P");
     assert!(!sells(value));
@@ -1283,7 +1283,7 @@ fn screened(rng: &mut Rng) -> Value {
         row["bond"] = json!(symbol == "BONDS");
         row["acquired"] = json!(date(rng));
         row["pool"] = pool(rng);
-        row["canadian_loss"] = json!(rng.between(0, 3) == 0);
+        row["canadian_needs"] = json!(if rng.between(0, 3) == 0 { u64::MAX } else { 0 });
         lots.push(row);
     }
     let mut value = request(held, json!(lots));
@@ -1425,8 +1425,8 @@ fn proved_checks(request: &Request, basket: &Basket) -> ((u8, usize), (u8, usize
                 gross: row.gross,
                 commission: row.commission,
                 cost: cents(lot.basis_usd * sale.shares / lot.quantity).unwrap(),
-                canadian: lot.canadian_loss,
-                ca_negative: lot.canadian_loss,
+                canadian: lot.canadian_needs > 0,
+                ca_negative: lot.canadian_needs > 0,
                 ca_proceeds: 0,
                 ca_cost0: 0,
                 ca_cost1: 0,
@@ -1515,7 +1515,7 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
         let plan = sheltered_plan(&request).unwrap();
         held += usize::from(
             !screen_of(&request, &plan)
-                .held_back(&request)
+                .held_back(&request, true)
                 .unwrap()
                 .is_empty(),
         );
@@ -3468,11 +3468,11 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks_with_its_sheltered_pur
         if validate(&request).is_ok() {
             let plan = sheltered_plan(&request).unwrap();
             let with = screen_of(&request, &plan)
-                .held_back(&request)
+                .held_back(&request, true)
                 .unwrap()
                 .len();
             let without = screen_of(&request, &ShelteredPlan::default())
-                .held_back(&request)
+                .held_back(&request, true)
                 .unwrap()
                 .len();
             held += usize::from(with > without);

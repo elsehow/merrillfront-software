@@ -326,26 +326,32 @@ replaces.
    purchases the run can make, both funds and the sheltered purchases less any
    that are barred (beside the sheltered purchases alone, in a run that can buy
    nothing). One could unless the smallest sale, one share (or the whole lot
-   when it holds less), sold alone, brings its cost, its commission and spread,
+   when it holds less), brings what the lot needs after its charges: its cost,
    seven cents, and a cent for each binary digit of the number of lots that
-   share the cost (one more for each doubling): one lot for a US cost, the
-   pool's lots for a Canadian one (the proved
-   `books::choice::could_lose`). The rule asks this of the lot's US cost; the
-   caller states it for the Canadian cost (`canadian_loss`; `propose` asks it
-   of each of the three) and, when two people own the lot, for each one's US
-   cost (`us_loss`). The loss check refuses the loss when the lot's symbol, a
-   symbol `replacements` lists under it or (for a Canadian loss) its Canadian
-   pool is a fund the run can buy or was acquired by any lot of the account, or
-   last bought by a sheltered account, within the 31-day screening window of
-   the order (tested by the proved `near`).
-3. The loss check then accepts the finished basket, however the cents of an
-   order fall among its lots (proved, `never_refused` in the specification's
-   `OneBasketHoldBack.lean`). A request that gives the lots of one security two
-   prices is refused. It is asked all the same on the rule's own cents
-   (each sale's gross and commission as the books post them and its share of the
-   lot's cost); a refusal is a fault that names the lot and the reason: `no
-   basket: the loss check refuses the sale of lot <lot> of <symbol> at a loss
-   beside <what replaces it>`. A basket whose purchases the purchase check
+   share the cost (one more for each doubling), one lot for a US cost, the
+   pool's lots for a Canadian one (the proved `books::choice::needs` and
+   `could_lose`). The rule works out what the lot needs for its US cost; the
+   caller states it for the Canadian cost (`canadian_needs`, in US cents;
+   `propose` takes the most of the three) and, when two people own the lot, for
+   each one's US cost (`us_needs`). The loss check refuses the loss when the
+   lot's symbol, a symbol `replacements` lists under it or (for a Canadian loss)
+   its Canadian pool is a fund the run can buy or was acquired by any lot of the
+   account, or last bought by a sheltered account, within the 31-day screening
+   window of the order (tested by the proved `near`).
+3. The rule chooses first with no part of an order's minimum commission in those
+   charges, since many shares share it. Then the loss check is asked of the
+   finished basket, each lot's share bearing its part of the minimum of the
+   order it is in. If it accepts, that is the basket. If not, the rule chooses
+   once more with the whole minimum on each lot's one share, and the check
+   accepts that basket, however the cents of an order fall among its lots
+   (proved, `never_refused` in the specification's `OneBasketHoldBack.lean`).
+   There is no third choice. A request that gives the lots of one security two
+   prices is refused. A sale that is a loss on the rule's own cents (its gross
+   and commission as the books post them and its share of the lot's cost) is
+   told to the check as one whatever was foreseen; a refusal of the second
+   choice is a fault that names the lot and the reason: `no basket: the loss
+   check refuses the sale of lot <lot> of <symbol> at a loss beside <what
+   replaces it>`. A basket whose purchases the purchase check
    refuses is not returned: `no basket: the purchase check refuses <symbol>`.
 
 The review is given the same sheltered facts: `propose` passes each exchange as

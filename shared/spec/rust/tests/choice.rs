@@ -4,7 +4,7 @@
 
 use books::broker_cash::{Bought, Charges, Quote};
 use books::choice::{
-    asked, brings, could_lose, distance, exchange, invest, order, purchases, raise, rank,
+    asked, brings, could_lose, distance, exchange, invest, needs, order, purchases, raise, rank,
     reached_before, sell_down, set_aside, shift, split_spare, turns, units_sold, walk,
     whole_shares, Holding, Item, Lot, Offer, Rank, Sheltered, Sold, Spend, CENT,
 };
@@ -560,25 +560,29 @@ fn a_lot_could_lose_unless_a_share_brings_its_cost_and_the_margin() {
         lots,
     };
     // Seven cents, and one more for the lot's own cost.
-    assert!(!could_lose(9_960, RATE, 10, held(3 * 9_952, 1)));
-    assert!(could_lose(9_960, RATE, 10, held(3 * 9_952 + 1, 1)));
+    assert_eq!(needs(RATE, 10, held(3 * 9_952, 1)), Some(9_960));
+    assert_eq!(needs(RATE, 10, held(3 * 9_952 + 1, 1)), Some(9_961));
     // A cent for each doubling of the lots that share the cost.
-    assert!(!could_lose(9_960, RATE, 10, held(3 * 9_949, 15)));
-    assert!(could_lose(9_960, RATE, 10, held(3 * 9_949, 16)));
+    assert_eq!(needs(RATE, 10, held(3 * 9_949, 15)), Some(9_960));
+    assert_eq!(needs(RATE, 10, held(3 * 9_949, 16)), Some(9_961));
     // Half as many of the other country's cents.
-    assert!(!could_lose(9_960, 2 * RATE, 10, held(3 * 4_975, 1)));
-    assert!(could_lose(9_960, 2 * RATE, 10, held(3 * 4_976, 1)));
-    // What cannot be told could lose.
-    assert!(could_lose(6, RATE, 10, held(0, 1)));
-    assert!(could_lose(9_960, 0, 10, held(0, 1)));
-    assert!(could_lose(
-        9_960,
-        RATE,
-        0,
-        Holding {
-            units: 0,
-            cost: 0,
-            lots: 1
-        }
-    ));
+    assert_eq!(needs(2 * RATE, 10, held(3 * 4_975, 1)), Some(9_959));
+    assert_eq!(needs(2 * RATE, 10, held(3 * 4_976, 1)), Some(9_961));
+    // No cents are enough at no rate, or of a lot of nothing.
+    assert_eq!(needs(0, 10, held(0, 1)), None);
+    let nothing = Holding {
+        units: 0,
+        cost: 0,
+        lots: 1,
+    };
+    assert_eq!(needs(RATE, 0, nothing), None);
+    // Alone the share bears the 40 cents, as one of four 10, and else none.
+    let could = |pieces, us, canadian| could_lose(share, pieces, &charges, (us, canadian));
+    assert_eq!(could(Some(1), 9_960, 9_961), (false, true));
+    assert_eq!(could(Some(4), 9_991, 9_990), (true, false));
+    assert_eq!(could(Some(3), 9_986, 9_987), (false, true));
+    assert_eq!(could(None, 10_000, 10_001), (false, true));
+    // What cannot be told could lose, unless it needs nothing.
+    assert_eq!(could(Some(0), 1, 0), (true, false));
+    assert_eq!(could_lose(small, Some(1), &charges, (1, 0)), (true, false));
 }

@@ -15,11 +15,13 @@ import Mathlib.Data.Nat.Cast.Order.Field
 /-!
 # One basket: the lots held back because a sale could be a loss
 
-The translated Rust is `could_lose` of `shared/spec/rust/src/choice.rs`. It is asked of each
-lot before anything is chosen, and reads only the smallest sale of the lot: one share, or
-the whole lot when it holds less. The lot could lose unless that sale, alone, brings
-(`brings`) its cost, seven cents, and a cent for each doubling of the lots that share the
-cost (`Clears`).
+The translated Rust is `needs` and `could_lose` of `shared/spec/rust/src/choice.rs`. They read
+only the smallest sale of a lot: one share, or the whole lot when it holds less. The lot could
+lose unless that sale brings (`brings`) its cost, seven cents, and a cent for each doubling of
+the lots that share the cost (`Clears`), after its part of the order's minimum commission. The
+rule asks three times: before its first choice with no part of the minimum; of that finished
+basket with the part the order leaves each such sale; and, only when the loss check then refuses
+it, before a second choice with the whole minimum.
 
 **What this proves.** The lots a basket sells of one security are one order, valued once and
 charged once, and rounding can move a cent from one lot to another. `order_clears`: when no
@@ -84,110 +86,133 @@ private theorem doublings_spec (n : U64) : doublings n ⦃ r => r.val = n.val.si
       simpa using inv
   · simp
 
-private theorem convert_spec (cents rate : U64) :
-    books.postings.convert cents rate ⦃ r => ∀ w, r = some w →
-      0 < rate.val ∧ w.val = worthAt cents.val rate.val ⦄ := by
-  unfold books.postings.convert books.postings.ratio
-  have big : books.postings.RATE.val = 10 ^ 12 := by simp [books.postings.RATE]
-  simp only [lift, bind_ok]
-  step as ⟨p, hp⟩
-  have hp : p.val = cents.val * 10 ^ 12 := by simp [hp, big]
-  rcases Nat.eq_zero_or_pos rate.val with z | pos
-  · have : UScalar.cast .U128 rate = 0#u128 := UScalar.eq_of_val_eq (by simp [z])
-    simp [books.rounding.nearest, this]
-  have same : (UScalar.cast .U128 rate).val = rate.val := by simp
-  apply WP.spec_bind (Rounding.nearest_spec p _ (by rw [same]; exact pos))
-  rintro _ ⟨v, rfl, hv⟩
-  simp only
-  unfold books.postings.to_u64
-  simp only [lift, bind_ok]
+private theorem up_spec (figure per : U128) (pos : 0 < per.val) :
+    up figure per ⦃ r => figure.val ≤ r.val * per.val ⦄ := by
+  unfold up
+  have split_ := Nat.div_add_mod figure.val per.val
+  have rest_ := Nat.mod_lt figure.val pos
+  step as ⟨whole, hw⟩
+  step as ⟨left, hl⟩
   split
-  · rename_i fits
-    rw [WP.spec_ok]
-    intro w e
-    cases e
-    refine ⟨pos, ?_⟩
-    rw [worthAt, ← hp, ← same, ← hv, UScalar.cast_val_eq]
-    have most : (UScalar.cast .U128 core.num.U64.MAX).val = 2 ^ 64 - 1 := by
-      simp [core.num.U64.MAX, UScalar.cast_val_eq, U64.rMax]
-    have fits : v.val ≤ 2 ^ 64 - 1 := by rw [← most]; scalar_tac
-    exact Nat.mod_eq_of_lt (by simp only [UScalarTy.numBits]; omega)
-  · simp
-
-/-- **A lot that could not lose clears its cost.** `could_lose` answers yes also when a
-figure does not fit. -/
-theorem could_lose_spec (cents rate piece : U64) (h : books.choice.Holding) :
-    could_lose cents rate piece h ⦃ r => r = false →
-      0 < rate.val ∧ Clears cents.val rate.val piece.val h ⦄ := by
-  have seven : ROUNDING.val = 7 := by simp [ROUNDING]
-  unfold could_lose
-  simp only [lift, bind_ok]
-  have s1 := U64.checked_sub_bv_spec cents ROUNDING
-  cases e1 : cents.checked_sub ROUNDING with
-  | none => simp
-  | some sure =>
-  rw [e1] at s1
-  simp only
-  apply WP.spec_bind (convert_spec sure rate)
-  rintro (_ | worth) hw
-  · simp
-  obtain ⟨pos, hw⟩ := hw worth rfl
-  simp only
-  split
-  · simp
-  rename_i some_
-  have some_ : 0 < h.units.val := by
-    have : h.units.val ≠ 0 := fun z => some_ (UScalar.eq_of_val_eq (by simpa using z))
+  · rename_i z
+    have z : left.val = 0 := by simp [z]
+    simp only [WP.spec_ok]
+    rw [hw, Nat.mul_comm]
     omega
+  · rename_i z
+    have z : left.val ≠ 0 := fun h => z (UScalar.eq_of_val_eq (by simpa using h))
+    have two : 2 ≤ per.val := by omega
+    have half : whole.val * 2 ≤ figure.val := by
+      rw [hw]
+      exact (Nat.mul_le_mul_left _ two).trans (Nat.div_mul_le_self _ _)
+    step as ⟨k, hk⟩
+    rw [hk, hw, Nat.add_mul, Nat.one_mul, Nat.mul_comm _ per.val]
+    omega
+
+/-- **A smallest sale that brings what the lot needs clears its cost.** -/
+theorem needs_spec (rate piece : U64) (h : books.choice.Holding) :
+    needs rate piece h ⦃ r => ∀ n, r = some n → 0 < rate.val ∧ 0 < n.val ∧
+      ∀ cents, n.val ≤ cents → Clears cents rate.val piece.val h ⦄ := by
+  have seven : ROUNDING.val = 7 := by simp [ROUNDING]
+  have big : books.postings.RATE.val = 10 ^ 12 := by simp [books.postings.RATE]
+  unfold needs
+  split
+  · simp
+  rename_i r0
+  split
+  · simp
+  rename_i u0
+  have r0 : 0 < rate.val := by
+    have : rate.val ≠ 0 := fun z => r0 (UScalar.eq_of_val_eq (by simpa using z))
+    omega
+  have u0 : 0 < h.units.val := by
+    have : h.units.val ≠ 0 := fun z => u0 (UScalar.eq_of_val_eq (by simpa using z))
+    omega
+  simp only [lift, bind_ok]
+  have c1 : (UScalar.cast .U128 h.cost).val = h.cost.val := by simp
+  have c2 : (UScalar.cast .U128 piece).val = piece.val := by simp
+  have c3 : (UScalar.cast .U128 h.units).val = h.units.val := by simp
   have fits : (UScalar.cast .U128 h.cost).val * (UScalar.cast .U128 piece).val ≤ U128.max := by
     have := Nat.mul_le_mul (show h.cost.val ≤ 2 ^ 64 - 1 by scalar_tac)
       (show piece.val ≤ 2 ^ 64 - 1 by scalar_tac)
-    have c1 : (UScalar.cast .U128 h.cost).val = h.cost.val := by simp
-    have c2 : (UScalar.cast .U128 piece).val = piece.val := by simp
     rw [c1, c2]
     scalar_tac
   step as ⟨part, hpart⟩
-  have units : (UScalar.cast .U128 h.units).val = h.units.val := by simp
-  have hpart : part.val = h.cost.val * piece.val := by simp [hpart]
-  step as ⟨whole, hwhole⟩
-  step as ⟨left, hleft⟩
-  rw [units, hpart] at hwhole hleft
-  have split_ := Nat.div_add_mod (h.cost.val * piece.val) h.units.val
-  have rest_ := Nat.mod_lt (h.cost.val * piece.val) some_
-  apply WP.spec_bind (Pₘ := fun k : U128 => h.cost.val * piece.val ≤ k.val * h.units.val)
-  · split
-    · rename_i z
-      have z : left.val = 0 := by simp [z]
-      simp only [WP.spec_ok]
-      rw [hwhole, Nat.mul_comm _ h.units.val]
-      omega
-    · have : h.cost.val * piece.val / h.units.val ≤ h.cost.val * piece.val := Nat.div_le_self _ _
-      have most : h.cost.val * piece.val ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1) :=
-        Nat.mul_le_mul (by scalar_tac) (by scalar_tac)
-      step as ⟨k, hk⟩
-      have one : k.val = h.cost.val * piece.val / h.units.val + 1 := by rw [hk, hwhole]
-      rw [one, Nat.add_mul, Nat.one_mul, Nat.mul_comm _ h.units.val]
-      omega
-  intro cost hcost
+  rw [c1, c2] at hpart
+  apply WP.spec_bind (up_spec part _ (by rw [c3]; exact u0))
+  intro whole hwhole
+  rw [c3, hpart] at hwhole
+  apply WP.spec_bind (Merrillfront.BrokerCash.Native.narrow_spec whole)
+  rintro (_ | cost) hcost
+  · simp
+  have hcost : cost.val = whole.val := by simpa using hcost
   apply WP.spec_bind (doublings_spec h.lots)
   intro d hd
-  have s2 := U64.checked_sub_bv_spec worth d
-  cases e2 : worth.checked_sub d with
+  have c4 : (UScalar.cast .U128 cost).val = cost.val := by simp
+  have c5 : (UScalar.cast .U128 d).val = d.val := by simp
+  step as ⟨all, hall⟩
+  rw [c4, c5] at hall
+  have s1 := U128.checked_mul_bv_spec all (UScalar.cast .U128 rate)
+  cases e1 : U128.checked_mul all (UScalar.cast .U128 rate) with
   | none => simp
-  | some rest =>
+  | some converted =>
+  rw [e1] at s1
+  have c6 : (UScalar.cast .U128 rate).val = rate.val := by simp
+  simp only
+  apply WP.spec_bind (up_spec converted _ (by rw [big]; norm_num))
+  intro us hus
+  rw [big] at hus
+  apply WP.spec_bind (Merrillfront.BrokerCash.Native.narrow_spec us)
+  rintro (_ | cents) hcents
+  · simp
+  have hcents : cents.val = us.val := by simpa using hcents
+  simp only [WP.spec_ok]
+  have s2 := U64.checked_add_bv_spec cents ROUNDING
+  intro n e2
   rw [e2] at s2
-  simp only [WP.spec_ok, decide_eq_false_iff_not]
-  intro no
-  have no : cost.val ≤ rest.val := by
-    have : (UScalar.cast .U128 rest).val = rest.val := by simp
-    scalar_tac
-  refine ⟨pos, some_, by rw [← seven]; exact s1.1, ?_⟩
-  have e : cents.val - 7 = sure.val := by rw [← seven]; omega
-  rw [e, ← hw, ← hd]
-  have : cost.val + d.val ≤ worth.val := by omega
-  have := Nat.mul_le_mul_right h.units.val this
-  rw [Nat.add_mul] at this
+  have total : n.val = us.val + 7 := by have := s2.2.1; omega
+  refine ⟨r0, by omega, fun c le => ⟨u0, by omega, ?_⟩⟩
+  have value : converted.val = all.val * rate.val := by rw [← c6]; exact s1.2.1
+  have enough : all.val * rate.val ≤ (c - 7) * 10 ^ 12 := by
+    rw [← value]
+    exact hus.trans (Nat.mul_le_mul_right _ (by omega))
+  have exact_ : nearest (all.val * rate.val) rate.val = all.val := by
+    simp [nearest, Nat.mul_div_cancel _ r0, r0.ne']
+  have worth : all.val ≤ worthAt (c - 7) rate.val := by
+    rw [← exact_]; exact nearest_mono r0 enough
+  have := Nat.mul_le_mul_right h.units.val worth
+  rw [hall, hcost, hd, Nat.add_mul] at this
   omega
+
+/-- The charges of a part of an order: `c`, but for the minimum commission. -/
+def PartOf (own c : Charges) : Prop :=
+  own.per_share = c.per_share ∧ own.fee_scale = c.fee_scale ∧ own.spread = c.spread ∧
+    own.spread_scale = c.spread_scale ∧ own.unit = c.unit
+
+private theorem borne_spec (c : Charges) (pieces : Option U64) :
+    borne c pieces ⦃ r => ∀ own, r = some own → PartOf own c ∧
+      ∀ k, pieces = some k → 0 < k.val ∧ c.minimum.val ≤ own.minimum.val * k.val ⦄ := by
+  unfold borne
+  rcases pieces with _ | k
+  · simp [PartOf]
+  simp only
+  split
+  · simp
+  rename_i k0
+  have k0 : 0 < k.val := by
+    have : k.val ≠ 0 := fun z => k0 (UScalar.eq_of_val_eq (by simpa using z))
+    omega
+  have c1 : (UScalar.cast .U128 k).val = k.val := by simp
+  simp only [lift, bind_ok]
+  apply WP.spec_bind (up_spec c.minimum _ (by rw [c1]; exact k0))
+  intro m hm
+  rw [c1] at hm
+  rw [WP.spec_ok]
+  rintro own e
+  cases e
+  refine ⟨by simp [PartOf], ?_⟩
+  rintro _ ⟨⟩
+  exact ⟨k0, hm⟩
 
 /-! ## The lots of one order -/
 
@@ -207,10 +232,12 @@ to the cent. -/
 def Taken.Sound (c : Charges) (t : Taken) : Prop :=
   0 < t.held ∧ t.piece c ≤ t.units ∧ t.released * t.held ≤ t.cost * t.units + t.held
 
-/-- The smallest sale brings its charges, the margin and its part of the cost. -/
-def Taken.CannotLose (c : Charges) (price : ℕ) (t : Taken) : Prop :=
-  (charge c (t.piece c) (t.piece c * price) + 8) * t.held + t.cost * t.piece c ≤
-    gross (t.piece c * price) * t.held
+/-- In an order of `all` units the smallest sale brings its charges, the margin and its part of
+the cost, bearing at least the minimum commission's part by units. -/
+def Taken.CannotLose (c : Charges) (price all : ℕ) (t : Taken) : Prop :=
+  ∃ own : Charges, PartOf own c ∧ c.minimum.val * t.piece c ≤ own.minimum.val * all ∧
+    (charge own (t.piece c) (t.piece c * price) + 8) * t.held + t.cost * t.piece c ≤
+      gross (t.piece c * price) * t.held
 
 /-- What each part of an order is paid: the worth through it to the nearest cent, less the
 worth before it to the nearest cent (`books::rounding::part_cents`). -/
@@ -310,54 +337,54 @@ private theorem charge_near (c : Charges) (unit : 0 < c.unit.val) (u w : ℕ) (p
   push_cast
   constructor <;> linarith [a.1, a.2, b.1, b.2]
 
-private theorem fee_part (c : Charges) {u U : ℕ} (pos : 0 < U) (le : u ≤ U) :
-    fee c U * (u / U) ≤ fee c u := by
-  have Up : (0 : ℚ) < U := by exact_mod_cast pos
-  have q0 : (0 : ℚ) ≤ u / U := by positivity
-  have q1 : (u : ℚ) / U ≤ 1 := by rw [div_le_one Up]; exact_mod_cast le
+/-- A lot's part by units of the order's fee, against what its smallest sale bears. -/
+private theorem fee_part {c own : Charges} (same : PartOf own c) {s u U : ℕ} (s0 : 0 < s)
+    (U0 : 0 < U) (le : c.minimum.val * s ≤ own.minimum.val * U) :
+    fee c U * (u / U) ≤ fee own s * (u / s) := by
+  obtain ⟨h1, h2, -, -, h3⟩ := same
+  have sp : (0 : ℚ) < s := by exact_mod_cast s0
+  have Up : (0 : ℚ) < U := by exact_mod_cast U0
+  have le : (c.minimum.val : ℚ) * s ≤ own.minimum.val * U := by exact_mod_cast le
   unfold fee
-  rw [mul_right_comm]
+  rw [h1, h2, h3, mul_right_comm, mul_right_comm _ _ ((u : ℚ) / s)]
   apply mul_le_mul_of_nonneg_right _ (by positivity)
-  rw [max_mul_of_nonneg _ _ q0]
+  rw [max_mul_of_nonneg _ _ (by positivity), max_mul_of_nonneg _ _ (by positivity)]
   apply max_le_max
-  · exact mul_le_of_le_one_right (by positivity) q1
-  · rw [mul_assoc, mul_div_cancel₀ _ Up.ne']
-
-private theorem fee_grows (c : Charges) {s u : ℕ} (pos : 0 < s) (le : s ≤ u) :
-    fee c u ≤ fee c s * (u / s) := by
-  have sp : (0 : ℚ) < s := by exact_mod_cast pos
-  have q1 : 1 ≤ (u : ℚ) / s := by rw [one_le_div sp]; exact_mod_cast le
-  unfold fee
-  rw [mul_right_comm]
-  apply mul_le_mul_of_nonneg_right _ (by positivity)
-  rw [max_mul_of_nonneg _ _ (by positivity)]
-  apply max_le_max
-  · exact le_mul_of_one_le_right (by positivity) q1
-  · rw [mul_assoc, mul_div_cancel₀ _ sp.ne']
+  · have key : (c.minimum.val : ℚ) / U ≤ own.minimum.val / s := by
+      rw [div_le_div_iff₀ Up sp]; exact le
+    have := mul_le_mul_of_nonneg_right key
+      (show (0 : ℚ) ≤ c.unit.val * u by positivity)
+    calc (c.minimum.val : ℚ) * c.unit.val * (u / U) = c.minimum.val / U * (c.unit.val * u) := by ring
+      _ ≤ own.minimum.val / s * (c.unit.val * u) := this
+      _ = own.minimum.val * c.unit.val * (u / s) := by ring
+  · rw [mul_assoc, mul_div_cancel₀ _ Up.ne', mul_assoc, mul_div_cancel₀ _ sp.ne']
 
 /-- What a lot's sale is worth, against its part of the charge and its cost. -/
 private theorem lot_clears (c : Charges) (unit : 0 < c.unit.val) (price U : ℕ) (t : Taken)
-    (sound : t.Sound c) (safe : t.CannotLose c price) (le : t.units ≤ U) :
+    (sound : t.Sound c) (safe : t.CannotLose c price U) (le : t.units ≤ U) :
     fee c U * (t.units / U) + rate c * ((t.units * price : ℕ) / cent) + 11 / 2 + t.released ≤
       ((t.units * price : ℕ) : ℚ) / cent := by
   obtain ⟨held, least, out⟩ := sound
   have sp : 0 < t.piece c := by unfold Taken.piece; omega
-  unfold Taken.CannotLose at safe
+  obtain ⟨own, same, bears, safe⟩ := safe
+  have rates : rate own = rate c := by simp [rate, same.2.2.1, same.2.2.2.1]
+  have unit : 0 < own.unit.val := by rw [same.2.2.2.2]; exact unit
   generalize t.piece c = s at *
   have hp : (0 : ℚ) < t.held := by exact_mod_cast held
   have sq : (0 : ℚ) < s := by exact_mod_cast sp
   have q1 : 1 ≤ (t.units : ℚ) / s := by rw [one_le_div sq]; exact_mod_cast least
-  have safe : ((charge c s (s * price) : ℚ) + 8) * t.held + t.cost * s ≤
+  have safe : ((charge own s (s * price) : ℚ) + 8) * t.held + t.cost * s ≤
       gross (s * price) * t.held := by exact_mod_cast safe
-  have safe : (charge c s (s * price) : ℚ) + 8 + t.cost * s / t.held ≤ gross (s * price) := by
+  have safe : (charge own s (s * price) : ℚ) + 8 + t.cost * s / t.held ≤ gross (s * price) := by
     rw [← mul_le_mul_iff_left₀ hp, add_mul, div_mul_cancel₀ _ hp.ne']; exact safe
   have g := (near (s * price) cent cent_pos).1
-  have k := (charge_near c unit s (s * price) sp).2
+  have k := (charge_near own unit s (s * price) sp).2
   have out : (t.released : ℚ) * t.held ≤ t.cost * t.units + t.held := by exact_mod_cast out
   have out : (t.released : ℚ) ≤ t.cost * t.units / t.held + 1 := by
     rw [← sub_le_iff_le_add, le_div_iff₀ hp]; linarith
-  have f := (fee_part c (by omega) le).trans (fee_grows c sp least)
-  have one : fee c s + rate c * ((s * price : ℕ) / cent) + 13 / 2 + t.cost * s / t.held ≤
+  rw [rates] at k
+  have f := fee_part (u := t.units) same sp (by omega) bears
+  have one : fee own s + rate c * ((s * price : ℕ) / cent) + 13 / 2 + t.cost * s / t.held ≤
       ((s * price : ℕ) : ℚ) / cent := by
     simp only [gross] at safe; linarith
   have all := mul_le_mul_of_nonneg_right one (show (0 : ℚ) ≤ t.units / s by positivity)
@@ -371,7 +398,8 @@ private theorem lot_clears (c : Charges) (unit : 0 < c.unit.val) (price U : ℕ)
 its part of the charge and the cost its sale takes out. The charge `m` is the order's
 (`charge`) or less, as when the spread is not counted, split by what the lots are paid. -/
 theorem order_clears (c : Charges) (unit : 0 < c.unit.val) (price : ℕ) (lots : List Taken)
-    (sound : ∀ t ∈ lots, t.Sound c) (safe : ∀ t ∈ lots, t.CannotLose c price) (m : ℕ)
+    (sound : ∀ t ∈ lots, t.Sound c)
+    (safe : ∀ t ∈ lots, t.CannotLose c price (lots.map (·.units)).sum) (m : ℕ)
     (most : m ≤ charge c (lots.map (·.units)).sum (lots.map fun t => t.units * price).sum)
     {i : ℕ} {t : Taken} (ht : lots[i]? = some t) {g part : ℕ} :
     let grosses := paid 0 (lots.map fun t => t.units * price)
@@ -488,20 +516,71 @@ theorem brings_spec (sold : Sold) (c : Charges) :
   have b := s2.2.1
   omega
 
-/-- A lot asked about its own cost in US dollars, that could not lose, is `CannotLose`. -/
-theorem cannot_lose (c : Charges) (price cents : ℕ) (t : Taken) (h : books.choice.Holding)
-    (own : h.units.val = t.held ∧ h.cost.val = t.cost ∧ h.lots.val = 1)
-    (alone : cents + charge c (t.piece c) (t.piece c * price) = gross (t.piece c * price))
-    (clears : Clears cents (10 ^ 12) (t.piece c) h) : t.CannotLose c price := by
+/-- **What a lot that could not lose brings**: its smallest sale, bearing its part of the
+minimum, brings what the lot needs in each country. -/
+theorem could_lose_spec (piece : Sold) (pieces : Option U64) (c : Charges) (need : U64 × U64) :
+    could_lose piece pieces c need ⦃ r =>
+      ∀ n, 0 < n.val → (r.1 = false ∧ n = need.1 ∨ r.2 = false ∧ n = need.2) →
+        ∃ (own : Charges) (cents : ℕ), PartOf own c ∧
+          (∀ k, pieces = some k → 0 < k.val ∧ c.minimum.val ≤ own.minimum.val * k.val) ∧
+          n.val ≤ cents ∧ cents + charge own piece.units.val piece.worth.val = gross piece.worth.val ⦄ := by
+  have fin : ∀ cents : U64, (0 < cents.val → ∃ own : Charges, PartOf own c ∧
+      (∀ k, pieces = some k → 0 < k.val ∧ c.minimum.val ≤ own.minimum.val * k.val) ∧
+      cents.val + charge own piece.units.val piece.worth.val = gross piece.worth.val) →
+      ∀ n : U64, 0 < n.val → (decide (cents < need.1) = false ∧ n = need.1 ∨
+        decide (cents < need.2) = false ∧ n = need.2) →
+        ∃ (own : Charges) (cents : ℕ), PartOf own c ∧
+          (∀ k, pieces = some k → 0 < k.val ∧ c.minimum.val ≤ own.minimum.val * k.val) ∧
+          n.val ≤ cents ∧
+          cents + charge own piece.units.val piece.worth.val = gross piece.worth.val := by
+    intro cents h n pos which
+    simp only [decide_eq_false_iff_not] at which
+    have le : n.val ≤ cents.val := by
+      rcases which with ⟨no, rfl⟩ | ⟨no, rfl⟩ <;> scalar_tac
+    obtain ⟨own, a, b, d⟩ := h (by omega)
+    exact ⟨own, cents.val, a, b, le, d⟩
+  obtain ⟨u, k⟩ := need
+  unfold could_lose
+  apply WP.spec_bind (borne_spec c pieces)
+  intro o h
+  apply WP.spec_bind (Pₘ := fun cents : U64 => 0 < cents.val → ∃ own : Charges, PartOf own c ∧
+      (∀ k, pieces = some k → 0 < k.val ∧ c.minimum.val ≤ own.minimum.val * k.val) ∧
+      cents.val + charge own piece.units.val piece.worth.val = gross piece.worth.val)
+  · rcases o with _ | own
+    · simp
+    simp only
+    apply WP.spec_bind (brings_spec piece own)
+    rintro (_ | v) hv
+    · simp
+    simp only [WP.spec_ok]
+    exact fun _ => ⟨own, (h own rfl).1, (h own rfl).2, hv v rfl⟩
+  · intro cents mid
+    show ok (decide (cents < u), decide (cents < k)) ⦃ _ ⦄
+    rw [WP.spec_ok]
+    exact fin cents mid
+
+/-- A lot asked about its own cost in US dollars, that could not lose, is `CannotLose` in an
+order of `all` units, at least `k` of its smallest sales. -/
+theorem cannot_lose (c own : Charges) (price cents all k : ℕ) (t : Taken)
+    (h : books.choice.Holding)
+    (mine : h.units.val = t.held ∧ h.cost.val = t.cost ∧ h.lots.val = 1)
+    (same : PartOf own c) (bears : c.minimum.val ≤ own.minimum.val * k)
+    (order : k * t.piece c ≤ all)
+    (alone : cents + charge own (t.piece c) (t.piece c * price) = gross (t.piece c * price))
+    (clears : Clears cents (10 ^ 12) (t.piece c) h) : t.CannotLose c price all := by
   obtain ⟨_, seven, clears⟩ := clears
-  obtain ⟨h1, h2, h3⟩ := own
-  have same : worthAt (cents - 7) (10 ^ 12) = cents - 7 := by
+  obtain ⟨h1, h2, h3⟩ := mine
+  have same_ : worthAt (cents - 7) (10 ^ 12) = cents - 7 := by
     have zero : (cents - 7) * 10 ^ 12 % 10 ^ 12 = 0 := Nat.mul_mod_left _ _
     unfold worthAt nearest
     simp only [zero, Nat.mul_div_cancel _ (show 0 < 10 ^ 12 by norm_num)]
     simp
-  rw [same, h1, h2, h3, Nat.size_one, Nat.one_mul] at clears
-  unfold Taken.CannotLose
+  rw [same_, h1, h2, h3, Nat.size_one, Nat.one_mul] at clears
+  refine ⟨own, same, ?_, ?_⟩
+  · calc c.minimum.val * t.piece c ≤ own.minimum.val * k * t.piece c :=
+          Nat.mul_le_mul_right _ bears
+      _ = own.minimum.val * (k * t.piece c) := Nat.mul_assoc _ _ _
+      _ ≤ own.minimum.val * all := Nat.mul_le_mul_left _ order
   rw [← alone]
   have e : cents = cents - 7 + 7 := by omega
   rw [e, Nat.add_mul, Nat.add_mul, Nat.add_mul]
@@ -511,7 +590,7 @@ theorem cannot_lose (c : Charges) (price cents : ℕ) (t : Taken) (h : books.cho
 and takes out what `order_clears` says. -/
 def OfSafeOrder (c : Charges) (s : Sale) : Prop :=
   ∃ (price : ℕ) (lots : List Taken) (m i : ℕ) (t : Taken),
-    (∀ t ∈ lots, t.Sound c ∧ t.CannotLose c price) ∧
+    (∀ t ∈ lots, t.Sound c ∧ t.CannotLose c price (lots.map (·.units)).sum) ∧
     m ≤ charge c (lots.map (·.units)).sum (lots.map fun t => t.units * price).sum ∧
     lots[i]? = some t ∧
     (paid 0 (lots.map fun t => t.units * price))[i]? = some s.gross.val ∧
@@ -527,8 +606,8 @@ theorem OfSafeOrder.no_loss {c : Charges} (unit : 0 < c.unit.val) {s : Sale}
   unfold UsLoss
   omega
 
-/-- **The loss check never refuses the finished basket** (S18). Before anything is chosen
-the check is asked of each lot that could lose, beside `buyable`, all the run can buy, and
+/-- **The loss check never refuses the basket of a second choice** (S18), nor one of a first
+choice that it accepts by what could lose. Before anything is chosen the check is asked of each lot that could lose, beside `buyable`, all the run can buy, and
 `near`, every lot acquired near the day; the lots it refuses are not sold. Then, whatever is
 sold of the others and whichever of those funds are bought, it accepts: a sale is of an order
 no lot of which could lose, or its security was asked about and let through; and a loss in

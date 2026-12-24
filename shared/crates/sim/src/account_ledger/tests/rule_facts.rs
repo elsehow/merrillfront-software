@@ -3,6 +3,8 @@ use super::*;
 use crate::account_ledger::rule_facts::{
     FIRST_WINDOW, Facts, Offer, Sorted, Stated, Windowing, place_of, propose_windowed, reference,
 };
+use books::broker_cash::Charges;
+use books::choice::{self, Sold};
 use books::lots::Pick;
 use books::postings::worth;
 use chrono::NaiveDate;
@@ -98,12 +100,12 @@ fn each_lot_is_stated_in_shares_at_its_exact_price() {
     let bond = &facts.lots[2];
     assert_eq!((bond.quantity, bond.price_usd), (d("250"), d("0.9")));
     assert!(bond.bond);
-    // Whether some sale could lose: in neither country, in Canada only, and
-    // in both.
-    let lose = |lot: &rule::Lot| [lot.us_loss, lot.canadian_loss];
+    // What a share must bring in cents: its cost, seven cents, and a cent for
+    // each doubling of the lots of the lot or of its pool.
+    let needs = |lot: &rule::Lot| [lot.us_needs, lot.canadian_needs];
     assert_eq!(
-        facts.lots.iter().map(lose).collect::<Vec<_>>(),
-        [[false, false], [false, true], [true, true]]
+        facts.lots.iter().map(needs).collect::<Vec<_>>(),
+        [[83, 138], [1508, 3508], [112, 108]]
     );
     for lot in &facts.lots {
         let (sleeve, place) = place_of(lot.lot);
@@ -1828,16 +1830,37 @@ fn recorded(l: &Ledger, sold: &[(usize, Decimal)]) -> Vec<[bool; 2]> {
         .unwrap()
 }
 
-/// Whether some sale of each lot of the stock sleeve could lose, by place.
-fn could_lose(l: &Ledger) -> Vec<[bool; 2]> {
-    let mut asked = l.could_lose(1.).unwrap();
-    let views = l.books.pair[STOCK].lot_views();
-    views.map(|lot| asked(STOCK, &lot).unwrap()).collect()
+/// Whether some sale of each lot of the stock sleeve could lose, by place, in
+/// an order of `all` shares under `fees` (`charging`).
+fn could_lose(l: &Ledger, fees: [&str; 3], all: Decimal) -> Vec<[bool; 2]> {
+    let [minimum, per_share, spread] =
+        fees.map(|fee| u128::try_from((d(fee) * d("100000")).normalize().mantissa()).unwrap());
+    let charges = Charges {
+        minimum,
+        per_share,
+        fee_scale: 5,
+        spread,
+        spread_scale: 5,
+        unit: 1_000_000_000,
+    };
+    let (needs, price) = (l.needs(1.), |pool| l.pool_price(l.quotes()[STOCK], pool));
+    let asked = |lot: crate::account_ledger::holdings::LotView| {
+        let price = (price(lot.pool) * d("100000000000000")).normalize();
+        let share = l.share_ticks[lot.pool] * UNITS_PER_TICK;
+        assert!(lot.units[0] + lot.units[1] >= share && price.scale() == 0);
+        let one = Sold {
+            units: charges.unit,
+            worth: u128::try_from(price.mantissa()).unwrap() * u128::from(charges.unit),
+        };
+        let pieces = u64::try_from(all).unwrap();
+        choice::could_lose(one, Some(pieces), &charges, needs(STOCK, &lot).into()).into()
+    };
+    l.books.pair[STOCK].lot_views().map(asked).collect()
 }
 
 /// A policy whose broker charges a commission of `each` a share and at least
 /// `least` an order, and a spread of `spread` of an order's worth.
-fn charging(least: &str, each: &str, spread: &str) -> Rules {
+fn charging([least, each, spread]: [&str; 3]) -> Rules {
     let mut section = section("0", false);
     section.fees = serde_json::from_value(serde_json::json!({
         "min_commission": least, "commission_per_share": each,
@@ -1849,14 +1872,15 @@ fn charging(least: &str, each: &str, spread: &str) -> Rules {
 #[test]
 fn two_lots_sold_together_can_lose_a_cent_that_neither_loses_alone() {
     let old = Date::from_ymd(2020, 1, 1).unwrap();
-    let pair = |us: [f64; 2], ca: [f64; 2], rules: Rules| {
+    let pair = |us: [f64; 2], ca: [f64; 2], fees: [&str; 3]| {
         let lot = |k: usize| lot_of("STOCKS2", d("1"), 10., us[k], ca[k], old);
-        household(&opening(vec![lot(0), lot(1)]), &rules).unwrap()
+        household(&opening(vec![lot(0), lot(1)]), &charging(fees)).unwrap()
     };
     let one = d("1");
     // A pool of two shares that cost 20.01 Canadian dollars, worth 10.00 each:
     // the first takes out 10.00 of the cost and leaves 10.01 to the second.
-    let l = pair([5., 5.], [10., 10.01], charging("0", "0", "0"));
+    let free = ["0", "0", "0"];
+    let l = pair([5., 5.], [10., 10.01], free);
     for place in [0, 1] {
         assert_eq!(recorded(&l, &[(place, one)]), [[false; 2]]);
     }
@@ -1864,16 +1888,32 @@ fn two_lots_sold_together_can_lose_a_cent_that_neither_loses_alone() {
         recorded(&l, &[(0, one), (1, one)]),
         [[false, false], [false, true]]
     );
-    assert_eq!(could_lose(&l), [[false, true]; 2]);
+    assert_eq!(could_lose(&l, free, d("2")), [[false, true]; 2]);
     // Two shares at their cost, charged four tenths of a cent each: nothing
     // when sold alone, a cent together, which one of them bears.
-    let l = pair([10., 10.], [5., 5.], charging("0", "0.004", "0"));
+    let fees = ["0", "0.004", "0"];
+    let l = pair([10., 10.], [5., 5.], fees);
     for place in [0, 1] {
         assert_eq!(recorded(&l, &[(place, one)]), [[false; 2]]);
     }
     let both = recorded(&l, &[(0, one), (1, one)]);
     assert_eq!(both.iter().filter(|lost| lost[0]).count(), 1);
-    assert_eq!(could_lose(&l), [[true, false]; 2]);
+    assert_eq!(could_lose(&l, fees, d("2")), [[true, false]; 2]);
+}
+
+#[test]
+fn a_share_bears_its_part_of_the_minimum_commission_of_its_order() {
+    // Two shares worth 10.00 that cost 9.40, and a commission of 1.00 an order:
+    // alone a share loses 40 cents, together each gains 10.
+    let old = Date::from_ymd(2020, 1, 1).unwrap();
+    let lot = || lot_of("STOCKS2", d("1"), 10., 9.4, 5., old);
+    let fees = ["1", "0", "0"];
+    let l = household(&opening(vec![lot(), lot()]), &charging(fees)).unwrap();
+    let one = d("1");
+    assert_eq!(recorded(&l, &[(0, one)]), [[true, false]]);
+    assert_eq!(recorded(&l, &[(0, one), (1, one)]), [[false; 2]; 2]);
+    assert_eq!(could_lose(&l, fees, one), [[true, false]; 2]);
+    assert_eq!(could_lose(&l, fees, d("2")), [[false; 2]; 2]);
 }
 
 #[test]
@@ -1906,10 +1946,11 @@ fn the_books_record_no_loss_on_lots_none_of_which_could_lose() {
             .collect();
         let mut o = opening(positions);
         o.usd_per_cad = fx;
-        let least = ["0", "0", "0.03"][draws.pick(3) as usize];
+        let least = ["0", "0.03", "1.25"][draws.pick(3) as usize];
         let each = ["0", "0.004", "0.007"][draws.pick(3) as usize];
         let spread = ["0", "0.00002"][draws.pick(2) as usize];
-        let rules = charging(least, each, spread);
+        let fees = [least, each, spread];
+        let rules = charging(fees);
         let l = match [0., 0.5, 0.3, 0.137][draws.pick(4) as usize] {
             0. => household(&o, &rules),
             part => {
@@ -1932,17 +1973,25 @@ fn the_books_record_no_loss_on_lots_none_of_which_could_lose() {
         .unwrap();
         let views: Vec<_> = l.books.pair[STOCK].lot_views().collect();
         let share = l.share_ticks[views[0].pool] * UNITS_PER_TICK;
-        let could = could_lose(&l);
         for country in [0, 1] {
             // The lots that could not lose in this country, and any at all.
             for safe in [true, false] {
                 let mut sold = vec![];
                 for (place, lot) in views.iter().enumerate() {
                     let held = (lot.units[0] + lot.units[1]) / share;
-                    if draws.pick(4) > 0 && !(safe && could[place][country]) {
+                    if draws.pick(4) > 0 {
                         let some = 1 + draws.pick(held);
                         let all = draws.pick(3) == 0;
                         sold.push((place, Decimal::from(if all { held } else { some })));
+                    }
+                }
+                // Without what could lose the order is smaller, and more could.
+                while safe && !sold.is_empty() {
+                    let could = could_lose(&l, fees, sold.iter().map(|sale| sale.1).sum());
+                    let before = sold.len();
+                    sold.retain(|(place, _)| !could[*place][country]);
+                    if sold.len() == before {
+                        break;
                     }
                 }
                 if sold.is_empty() {

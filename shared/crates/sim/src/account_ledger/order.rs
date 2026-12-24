@@ -298,14 +298,15 @@ impl Ledger {
     }
 
     /// Refused when the books would record a loss, for an owner in either
-    /// country, on a lot of `sales` that could not lose (`could_lose`), unless
-    /// one of its pool that could is sold too: the rule's gate was asked about
-    /// that pool. Each sleeve's sales are carried out on a copy of its books.
+    /// country, on one of `sales` of a security the rule's loss check was not
+    /// told could lose (`Basket::could_lose`). Each sleeve's sales are carried
+    /// out on a copy of its books.
     fn losses_foreseen(
         &self,
         month: usize,
         level: f64,
         sales: &[Vec<Pick>; 2],
+        basket: &Basket,
     ) -> Result<(), String> {
         let (quotes, fx) = (self.quotes(), rate_of(self.usd_per_cad * level));
         for (k, picks) in sales.iter().enumerate().filter(|(_, p)| !p.is_empty()) {
@@ -314,27 +315,15 @@ impl Ledger {
                 .losses(picks, quotes[k], fx, self.date(month))
                 .filter(|recorded| recorded.len() == picks.len())
                 .ok_or("the books would not carry out the rule's sales")?;
-            if recorded.iter().all(|lost| *lost == [false; 2]) {
-                continue;
-            }
-            let views: Vec<_> = book.lot_views().collect();
-            let mut could_lose = self.could_lose(level)?;
-            let mut foreseen: BTreeMap<usize, [bool; 2]> = BTreeMap::new();
-            for pick in picks {
-                let lot = &views[pick.place];
-                let could = could_lose(k, lot)?;
-                let pool = foreseen.entry(lot.pool).or_default();
-                *pool = [pool[0] || could[0], pool[1] || could[1]];
-            }
             for (pick, lost) in picks.iter().zip(recorded) {
-                let pool = views[pick.place].pool;
+                let name = &self.pool_names[book.index.lots[pick.place].pool];
+                let could = basket.could_lose.get(name).copied().unwrap_or_default();
                 for (country, money) in ["US", "Canadian"].into_iter().enumerate() {
-                    if lost[country] && !foreseen[&pool][country] {
+                    if lost[country] && !could[country] {
                         return Err(format!(
-                            "the books would record a loss in {money} dollars on lot {} of {}, \
+                            "the books would record a loss in {money} dollars on lot {} of {name}, \
                              which could not lose",
                             reference(k, pick.place),
-                            self.pool_names[pool]
                         ));
                     }
                 }
@@ -352,7 +341,7 @@ impl Ledger {
         record: &mut RuleMonth,
     ) -> Result<(), String> {
         let order = self.order_of(basket)?;
-        self.losses_foreseen(month, level, &order.sales)?;
+        self.losses_foreseen(month, level, &order.sales, basket)?;
         record.cash_short = u64::try_from(whole_cents(basket.measures.cash_short_usd)?)
             .map_err(|_| "the rule's cash short is negative")?;
         record.barred = basket.barred.len() as u32;

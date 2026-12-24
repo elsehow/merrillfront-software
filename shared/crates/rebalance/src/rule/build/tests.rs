@@ -43,8 +43,8 @@ fn lot(reference: usize, symbol: &str, quantity: &str, price: &str, basis: &str)
         holding_started: day("2019-03-04"),
         acquired: day("2019-03-04"),
         pool: Some(symbol.into()),
-        canadian_loss: false,
-        us_loss: false,
+        canadian_needs: 0,
+        us_needs: 0,
         bond: symbol == "SAFE",
     }
 }
@@ -110,7 +110,7 @@ fn household_json(band: [&str; 4], target: &str, review: bool) -> Value {
     let lot = |reference: usize, symbol: &str, quantity: &str, price: &str, basis: &str| {
         json!({"lot": reference, "symbol": symbol, "quantity": quantity, "price_usd": price,
                "basis_usd": basis, "holding_started": "2019-03-04", "acquired": "2019-03-04",
-               "pool": symbol, "canadian_loss": false, "bond": symbol == "SAFE"})
+               "pool": symbol, "canadian_needs": 0, "bond": symbol == "SAFE"})
     };
     let mut section = serde_json::to_value(section("1250", false, &["RRSP"])).unwrap();
     section["target"] = json!(target);
@@ -239,8 +239,8 @@ fn facts(rng: &mut Rng, most: u64) -> PooledHousehold {
             holding_started: acquired,
             acquired,
             pool: (rng.between(0, 3) > 0).then(|| symbol.to_string()),
-            canadian_loss: rng.between(0, 3) == 0,
-            us_loss: false,
+            canadian_needs: if rng.between(0, 3) == 0 { u64::MAX } else { 0 },
+            us_needs: 0,
             bond,
         });
     }
@@ -423,8 +423,8 @@ fn timing_book(
             holding_started: day("2017-05-02"),
             acquired: day("2017-05-02"),
             pool: None,
-            canadian_loss: false,
-            us_loss: false,
+            canadian_needs: 0,
+            us_needs: 0,
             bond,
         });
     }
@@ -530,7 +530,7 @@ fn timing() {
         let plan_us = per_call((0..n).collect(), |_| sheltered_plan(&request));
         let plan = sheltered_plan(&request).unwrap();
         let screen_us = per_call((0..n).collect(), |_| {
-            screen_of(&request, &plan).held_back(&request)
+            screen_of(&request, &plan).held_back(&request, true)
         });
         let (_, _, stock_held) = totals(&request.projection);
         let mut symbols: BTreeSet<Symbol> = stock_held.keys().cloned().collect();

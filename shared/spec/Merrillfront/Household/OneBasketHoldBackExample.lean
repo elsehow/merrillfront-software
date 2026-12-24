@@ -5,10 +5,10 @@ public import Merrillfront.Household.OneBasketHoldBack
 /-!
 # An invented basket the loss check cannot refuse
 
-An order costs 40 cents at least, ten units to a share. The household holds two lots of one
-security, a share each worth 10,000 cents that cost 9,900. A share sold alone brings 9,960,
-and 9,953 is more than the cost and a cent: neither could lose. Sold together they share the
-one charge. It holds a third lot, of another security and at a loss in both countries, which
+An order costs 80 cents at least, ten units to a share. The household holds two lots of one
+security, a share each worth 10,000 cents that cost 9,930. A share sold alone brings 9,920, a
+loss: a second choice would hold both back. In an order of the two each bears 40 cents and
+brings 9,960, and 9,953 is more than the cost and a cent: neither could lose. It holds a third lot, of another security and at a loss in both countries, which
 the check was asked about: the run buys neither that security nor its pool, so it may be sold.
 The run buys a third security, and the check accepts the three sales.
 -/
@@ -24,14 +24,17 @@ namespace Merrillfront.OneBasketHoldBackExample
 
 open Merrillfront.OneBasket
 
-/-- Forty cents an order at least, ten units to a share. -/
-def charges : Charges := ⟨40#u128, 0#u128, 2#u32, 0#u128, 0#u32, 10#u64⟩
+/-- Eighty cents an order at least, ten units to a share. -/
+def charges : Charges := ⟨80#u128, 0#u128, 2#u32, 0#u128, 0#u32, 10#u64⟩
+
+/-- What one of two equal parts of an order bears. -/
+def own : Charges := ⟨40#u128, 0#u128, 2#u32, 0#u128, 0#u32, 10#u64⟩
 
 /-- The worth of a unit: 1,000 cents. -/
 def price : ℕ := 1000 * cent
 
 /-- A lot of one share, sold whole. -/
-def lot : Taken := ⟨10, 10, 9900, 9900⟩
+def lot : Taken := ⟨10, 10, 9930, 9930⟩
 
 private theorem worth_gross (m : ℕ) : gross (m * cent) = m := by
   have pos : 0 < cent := by simp [cent]
@@ -40,22 +43,29 @@ private theorem worth_gross (m : ℕ) : gross (m * cent) = m := by
   simp [nearest, Nat.mul_div_cancel _ pos]
   omega
 
-private theorem forty (units worth : ℕ) (h : 0 < units) : charge charges units worth = 40 := by
+private theorem forty (units worth : ℕ) (h : 0 < units) : charge own units worth = 40 := by
   have free : ∀ d, nearest 0 d = 0 := fun d => by simp [nearest]
   have least : nearest 40000 1000 = 40 := by decide
+  simp [charge, own, show units ≠ 0 by omega, free, least]
+
+private theorem eighty (units worth : ℕ) (h : 0 < units) : charge charges units worth = 80 := by
+  have free : ∀ d, nearest 0 d = 0 := fun d => by simp [nearest]
+  have least : nearest 80000 1000 = 80 := by decide
   simp [charge, charges, show units ≠ 0 by omega, free, least]
 
 theorem sound : lot.Sound charges := by simp [Taken.Sound, Taken.piece, lot, charges]
 
 /-- What the rule is told of the lot, and that it clears. -/
-theorem clears : Clears 9960 (10 ^ 12) (lot.piece charges) ⟨10#u64, 9900#u64, 1#u64⟩ := by
+theorem clears : Clears 9960 (10 ^ 12) (lot.piece charges) ⟨10#u64, 9930#u64, 1#u64⟩ := by
   have same : worthAt 9953 (10 ^ 12) = 9953 := by norm_num [worthAt, nearest]
   refine ⟨by simp, by omega, ?_⟩
   rw [show 9960 - 7 = 9953 from rfl, same]
   simp [lot, Taken.piece, charges]
 
-theorem safe : lot.CannotLose charges price := by
-  refine cannot_lose charges price 9960 lot ⟨10#u64, 9900#u64, 1#u64⟩ (by simp [lot]) ?_ clears
+theorem safe : lot.CannotLose charges price 20 := by
+  refine cannot_lose charges own price 9960 20 2 lot ⟨10#u64, 9930#u64, 1#u64⟩ (by simp [lot])
+    (by simp [PartOf, own, charges]) (by simp [own, charges])
+    (by simp [Taken.piece, lot, charges]) ?_ clears
   have w : lot.piece charges * price = 10000 * cent := by
     simp only [Taken.piece, lot, charges, price]
     generalize cent = C
@@ -63,12 +73,12 @@ theorem safe : lot.CannotLose charges price := by
     ring
   rw [w, worth_gross, forty _ _ (by simp [Taken.piece, lot, charges])]
 
-/-- One of the pair in the finished basket: paid 10,000 cents, charged 20. -/
+/-- One of the pair in the finished basket: paid 10,000 cents, charged 40. -/
 def half (k : Usize) : Sale :=
-  ⟨k, 10000#u64, 20#u64, 9900#u64, false, false, 0#u64, 0#u64, 0#u64, 0#u64⟩
+  ⟨k, 10000#u64, 40#u64, 9930#u64, false, false, 0#u64, 0#u64, 0#u64, 0#u64⟩
 
 /-- The lot at a loss in both countries. -/
-def lost : Sale := ⟨2#usize, 500#u64, 40#u64, 900#u64, true, true, 0#u64, 0#u64, 0#u64, 0#u64⟩
+def lost : Sale := ⟨2#usize, 500#u64, 80#u64, 900#u64, true, true, 0#u64, 0#u64, 0#u64, 0#u64⟩
 
 theorem of_order (k : Usize) (i : ℕ) (h : i < 2) : OfSafeOrder charges (half k) := by
   have w : 10 * price = 10000 * cent := by unfold price; generalize cent = C; ring
@@ -77,12 +87,12 @@ theorem of_order (k : Usize) (i : ℕ) (h : i < 2) : OfSafeOrder charges (half k
   have none_ : gross 0 = 0 := by simpa using worth_gross 0
   have pays : paid 0 ([lot, lot].map fun t => t.units * price) = [10000, 10000] := by
     simp [paid, lot, w, both, worth_gross, none_]
-  refine ⟨price, [lot, lot], 40, i, lot, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨price, [lot, lot], 80, i, lot, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro t ht
     simp only [List.mem_cons, List.not_mem_nil, or_false, or_self] at ht
     subst ht
-    exact ⟨sound, safe⟩
-  · rw [forty _ _ (by simp [lot])]
+    exact ⟨sound, by simpa [lot] using safe⟩
+  · rw [eighty _ _ (by simp [lot])]
   · rcases i with _ | _ | i
     · rfl
     · rfl

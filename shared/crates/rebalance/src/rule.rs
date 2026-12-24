@@ -75,12 +75,15 @@
 //!   for it stays cash, and an account whose exchange would buy it is passed
 //!   over. A fund that is not tradable at all stops the rule.
 //! - An offered lot some sale of which could be at a loss is held back before
-//!   any step when the loss check refuses that loss. One could unless a single
-//!   share, sold alone, brings its cost, its charges and a margin of a few
-//!   cents for rounding (the proved `books::choice::could_lose`).
-//! - So the loss check accepts the finished basket, whatever it sells of the
-//!   others (proved); it is asked all the same, on the rule's own cents. A
-//!   basket either check refuses is not returned.
+//!   any step when the loss check refuses that loss. One could unless its
+//!   smallest sale, one share, brings its cost, its charges and a margin of a
+//!   few cents for rounding (the proved `books::choice::could_lose`). The rule
+//!   chooses first with an order's minimum commission left out of those
+//!   charges, then asks the loss check of the finished basket, each lot's
+//!   share bearing its part of its own order's minimum. If the check refuses,
+//!   the rule chooses once more, with the whole minimum on each lot's one
+//!   share, and that basket the check accepts (proved). There is no third choice.
+//! - A basket either check refuses is not returned.
 //!
 //! The rule knows no more about tax than that and the long-term wait. The
 //! `proposal` module books the basket and prices it with the tax engine.
@@ -141,7 +144,7 @@ use chrono::{Datelike, Days, NaiveDate};
 use domain::AssetClass;
 use domain::currency::Currency;
 use domain::symbol::Symbol;
-use portfolio::units::{cents, exact_units, from_cents};
+use portfolio::units::{cents, exact_units, from_cents, shares};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
@@ -197,14 +200,16 @@ pub struct Lot {
     pub acquired: NaiveDate,
     /// The lot's Canadian pool, when it has one.
     pub pool: Option<String>,
-    /// Whether some sale of it could be recorded at a loss in Canadian
-    /// dollars, as the caller's books count them (`choice::could_lose`).
-    pub canadian_loss: bool,
-    /// Whether one could in US dollars for one of its owners, when the
-    /// caller's books split it between two. The rule itself asks whether one
-    /// could for the lot as a whole.
+    /// The US cents its smallest sale, one share or all it holds when that is
+    /// less, must bring after its charges for the caller's books to record no
+    /// loss in Canadian dollars, whatever is sold of it (`choice::needs`): 0
+    /// when it has no Canadian result, `u64::MAX` when no cents are enough.
+    pub canadian_needs: u64,
+    /// The same for a loss in US dollars of one of its owners, when the
+    /// caller's books split it between two. The rule itself asks what the lot
+    /// needs as a whole.
     #[serde(default)]
-    pub us_loss: bool,
+    pub us_needs: u64,
     /// Whether the lot is of a bond fund rather than of stock.
     #[serde(default)]
     pub bond: bool,
@@ -440,8 +445,17 @@ pub struct Basket {
     pub barred: Vec<Barred>,
     /// Whether a walk over the offered lots of stock, and of bonds, reached
     /// their end while it still looked for a lot to sell, in this basket or
-    /// in a basket the gate refused before it.
+    /// in the first choice the gate refused before it.
     pub exhausted: Exhausted,
+    /// The securities sold of which the loss check was told that a sale could
+    /// be at a loss, in US dollars and in Canadian: no other sale is booked at
+    /// one.
+    #[serde(skip)]
+    pub could_lose: BTreeMap<String, [bool; 2]>,
+    /// The lots the first choice sold, when the gate refused it and this is the
+    /// second.
+    #[serde(skip)]
+    pub first_choice: Vec<usize>,
 }
 
 /// For each sleeve, whether a walk over its offered lots, closest to their
@@ -464,6 +478,18 @@ pub struct Exhausted {
     pub stock_usd: Decimal,
     #[serde(skip)]
     pub bonds_usd: Decimal,
+}
+
+impl Exhausted {
+    /// What ran out in either choice.
+    fn or(self, other: Self) -> Self {
+        Exhausted {
+            stock: self.stock || other.stock,
+            bonds: self.bonds || other.bonds,
+            stock_usd: self.stock_usd.max(other.stock_usd),
+            bonds_usd: self.bonds_usd.max(other.bonds_usd),
+        }
+    }
 }
 
 /// Whether a walk over a sleeve's offered lots ran out, and the most dollars
@@ -1821,21 +1847,24 @@ impl Screen {
     }
 
     /// The offered lots, by the caller's reference, the gate holds back: those
-    /// some sale of which could be at a loss, in US dollars (the proved
-    /// `choice::could_lose` of the lot's own cost, or as the request states) or
-    /// in Canadian dollars (as it states), and whose sale at that loss the loss
-    /// check refuses beside either fund this run can buy, a fund the sheltered
-    /// step buys, or an acquisition near the order. It reads the book, the day
-    /// and the settings, never a basket.
-    pub(crate) fn held_back(&self, request: &Request) -> Result<BTreeSet<usize>, String> {
+    /// some sale of which could be at a loss, in US dollars or in Canadian
+    /// (`could_lose`), and whose sale at that loss the loss check refuses beside
+    /// either fund this run can buy, a fund the sheltered step buys, or an
+    /// acquisition near the order. The smallest sale of each bears the whole
+    /// minimum commission of its order when sold `alone`, else none of it. It
+    /// reads the book, the day and the settings, never a basket.
+    pub(crate) fn held_back(
+        &self,
+        request: &Request,
+        alone: bool,
+    ) -> Result<BTreeSet<usize>, String> {
         let charges = schedule(&request.rebalancing_rule).charges()?;
         let buys: Vec<Bought> = self.buyable.iter().map(|b| b.bought).collect();
         let mut holds_back = self.losses.holds_back(&buys);
         let mut held = BTreeSet::new();
         for lot in &request.lots {
-            let figures = [lot.quantity, lot.price_usd, lot.basis_usd];
-            let us_loss = lot.us_loss || cash_rows::could_lose(&charges, figures, US_RATE, 1);
-            if holds_back(self.lots[&lot.lot], us_loss, lot.canadian_loss) {
+            let lost = could_lose(lot, &charges, alone.then_some(1));
+            if holds_back(self.lots[&lot.lot], lost) {
                 held.insert(lot.lot);
             }
         }
@@ -1864,51 +1893,64 @@ impl Screen {
         (bought, names)
     }
 
-    /// The finished basket passes the loss check on the rule's own cents (each
-    /// sale's gross and commission as the books post them, and its share of the
-    /// lot's cost) beside what the basket and the sheltered step buy; else
-    /// which lot does not, and why. It always passes: what could lose was held
-    /// back (`never_refused` in `OneBasketHoldBack.lean`). This checks the
-    /// decimals around the proved integers.
-    fn losses_pass(
+    /// Why the loss check refuses the finished basket beside what it and the
+    /// sheltered step buy, if it does. A sale is told to it as a loss when it
+    /// could be one (`could_lose`), its lot's smallest sale bearing its part of
+    /// the order's minimum commission, or all of it when the basket was chosen
+    /// so (`alone`): the check then never refuses it (`never_refused` in
+    /// `OneBasketHoldBack.lean`). A sale that is a loss on the rule's own cents
+    /// (its gross and commission as the books post them, and its share of the
+    /// lot's cost) is told as one too: that guards the decimals around the
+    /// proved integers. Notes in the basket which securities could lose.
+    fn refuses(
         &self,
         request: &Request,
-        sells: &[Sale],
+        basket: &mut Basket,
         rows: &[cash::SaleRow],
-        buys: &[Purchase],
-    ) -> Result<(), String> {
+        alone: bool,
+    ) -> Result<Option<String>, String> {
+        let charges = schedule(&request.rebalancing_rule).charges()?;
         let offered: BTreeMap<usize, &Lot> =
             request.lots.iter().map(|lot| (lot.lot, lot)).collect();
-        let sales = sells
-            .iter()
-            .zip(rows)
-            .map(|(sale, row)| {
-                let lot = offered[&sale.lot];
-                let cost = cents(lot.basis_usd * sale.shares / lot.quantity)?;
-                Ok((
-                    self.lots[&sale.lot],
-                    gate::sale(row.gross, row.commission, cost, lot.canadian_loss),
-                ))
-            })
-            .collect::<Result<Vec<_>, &str>>()?;
-        let (bought, _) = self.bought(request, buys);
-        let (reason, at) = self.losses.refused(&sales, &bought);
-        if reason != 0 {
-            let sale = sells
-                .get(at)
-                .ok_or("the loss check refused a sale that does not exist")?;
-            return Err(format!(
-                "no basket: the loss check refuses the sale of lot {} of {} at a loss beside {}",
-                sale.lot,
-                sale.symbol,
-                if reason == 2 {
-                    "a purchase that replaces it"
-                } else {
-                    "a lot acquired near the order"
-                }
-            ));
+        let mut orders: BTreeMap<&str, u64> = BTreeMap::new();
+        for sale in &basket.sells {
+            *orders.entry(&sale.symbol).or_default() += shares(sale.shares)?;
         }
-        Ok(())
+        let mut sales = Vec::with_capacity(rows.len());
+        for (sale, row) in basket.sells.iter().zip(rows) {
+            let lot = offered[&sale.lot];
+            let pieces = if alone {
+                1
+            } else {
+                let smallest = shares(cash_rows::smallest(lot.quantity)).unwrap_or(0);
+                orders[sale.symbol.as_str()]
+                    .checked_div(smallest)
+                    .unwrap_or(0)
+            };
+            let [us, canadian] = could_lose(lot, &charges, Some(pieces));
+            let cost = cents(lot.basis_usd * sale.shares / lot.quantity)?;
+            let lost = [us || row.gross < row.commission + cost, canadian];
+            let seen = basket.could_lose.entry(sale.symbol.clone()).or_default();
+            *seen = [seen[0] || lost[0], seen[1] || lost[1]];
+            sales.push((self.lots[&sale.lot], gate::lost(lost)));
+        }
+        let (bought, _) = self.bought(request, &basket.buys);
+        let (reason, at) = self.losses.refused(&sales, &bought);
+        if reason == 0 {
+            return Ok(None);
+        }
+        let sale =
+            (basket.sells.get(at)).ok_or("the loss check refused a sale that does not exist")?;
+        Ok(Some(format!(
+            "no basket: the loss check refuses the sale of lot {} of {} at a loss beside {}",
+            sale.lot,
+            sale.symbol,
+            if reason == 2 {
+                "a purchase that replaces it"
+            } else {
+                "a lot acquired near the order"
+            }
+        )))
     }
 
     /// The finished basket passes the purchase check of what it buys, with the
@@ -1925,6 +1967,15 @@ impl Screen {
         }
         Ok(())
     }
+}
+
+/// Whether some sale of `lot` could be at a loss, in US dollars and in Canadian,
+/// its smallest one of `pieces` such in its order (`cash_rows::could_lose`):
+/// against its own cost, and against what the request states it needs.
+fn could_lose(lot: &Lot, charges: &cash::Charges, pieces: Option<u64>) -> [bool; 2] {
+    let own = cash_rows::needs([lot.quantity, lot.basis_usd], US_RATE, 1);
+    let needs = [own.max(lot.us_needs), lot.canadian_needs];
+    cash_rows::could_lose(charges, [lot.quantity, lot.price_usd], pieces, needs)
 }
 
 /// The basket of a caller to whom a reason not to trade is an error too: the
@@ -1956,12 +2007,45 @@ pub fn answer(mut request: Request) -> Result<Answer, String> {
         .map(|lot| lot.lot)
         .collect();
     hold_back(&mut request.lots, &worthless, &mut kept);
-    let held = screen.held_back(&request)?;
-    hold_back(&mut request.lots, &held, &mut kept);
-    Ok(match choose(&request, &plan, &screen, &barred, &kept)? {
-        Ok(basket) => Answer::Basket(basket, held),
-        Err(reason) => Answer::NoTrade(reason),
-    })
+    let mut chosen = |alone| attempt(&mut request, &plan, &screen, &barred, &kept, alone);
+    let first = match chosen(false)? {
+        Ok(answer) => return Ok(answer),
+        Err((refused, _)) => refused,
+    };
+    let mut answer = chosen(true)?.map_err(|(_, why)| why)?;
+    if let Answer::Basket(basket, _) = &mut answer {
+        basket.exhausted = basket.exhausted.or(first.exhausted);
+        basket.first_choice = first.sells.iter().map(|sale| sale.lot).collect();
+    }
+    Ok(answer)
+}
+
+/// The answer with the lots the gate holds back, each asked about `alone` or
+/// not (`Screen::held_back`), or the basket the loss check refuses and why. A
+/// refused choice leaves the request as it was.
+#[allow(clippy::type_complexity)]
+fn attempt(
+    request: &mut Request,
+    plan: &ShelteredPlan,
+    screen: &Screen,
+    barred: &[Barred],
+    kept: &BTreeSet<String>,
+    alone: bool,
+) -> Result<Result<Answer, (Box<Basket>, String)>, String> {
+    let held = screen.held_back(request, alone)?;
+    let mut kept = kept.clone();
+    let back = hold_back(&mut request.lots, &held, &mut kept);
+    let (mut basket, rows) = match choose(request, plan, screen, barred, &kept)? {
+        Ok(chosen) => chosen,
+        Err(reason) => return Ok(Ok(Answer::NoTrade(reason))),
+    };
+    let Some(why) = screen.refuses(request, &mut basket, &rows, alone)? else {
+        return Ok(Ok(Answer::Basket(basket, held)));
+    };
+    for (at, lot) in back {
+        request.lots.insert(at, lot);
+    }
+    Ok(Err((basket, why)))
 }
 
 /// The securities of the account's lots that are not offered: those of its
@@ -1973,14 +2057,22 @@ fn unoffered(request: &Request) -> BTreeSet<String> {
 }
 
 /// Leave out of `lots` those in `back`, and note their securities in `kept`.
-fn hold_back(lots: &mut Vec<Lot>, back: &BTreeSet<usize>, kept: &mut BTreeSet<String>) {
-    lots.retain(|lot| {
-        let held = back.contains(&lot.lot);
-        if held {
+/// Returns them, each with its place.
+fn hold_back(
+    lots: &mut Vec<Lot>,
+    back: &BTreeSet<usize>,
+    kept: &mut BTreeSet<String>,
+) -> Vec<(usize, Lot)> {
+    let mut out = vec![];
+    for (at, lot) in std::mem::take(lots).into_iter().enumerate() {
+        if back.contains(&lot.lot) {
             kept.insert(lot.symbol.clone());
+            out.push((at, lot));
+        } else {
+            lots.push(lot);
         }
-        !held
-    });
+    }
+    out
 }
 
 /// The sheltered accounts' plan, the loss check's screen and the funds it bars.
@@ -1995,16 +2087,17 @@ pub(crate) fn gated(request: &Request) -> Result<Result<Gated, NoTrade>, String>
     Ok((screen.buys(request, &plan)?).map(|barred| (plan, screen, barred)))
 }
 
-/// The basket of the lots `request` offers, all of them past the gate's hold
-/// at the marks, with the `barred` funds left unbought and the securities in
-/// `kept` never exited; or why nothing is traded.
+/// The basket of the lots `request` offers, with the `barred` funds left
+/// unbought and the securities in `kept` never exited, and its sale rows; or why
+/// nothing is traded.
+#[allow(clippy::type_complexity)]
 fn choose(
     request: &Request,
     plan: &ShelteredPlan,
     screen: &Screen,
     barred: &[Barred],
     kept: &BTreeSet<String>,
-) -> Result<Result<Box<Basket>, NoTrade>, String> {
+) -> Result<Result<(Box<Basket>, Vec<cash::SaleRow>), NoTrade>, String> {
     let (household, stock, stock_held) = totals(&request.projection);
     if household <= Decimal::ZERO {
         return Ok(Err(NoTrade::HoldsNothing));
@@ -2456,7 +2549,6 @@ fn choose(
         });
     }
     let stock_shares = Decimal::from(bills.stock.map_or(0, |bought| bought.shares));
-    screen.losses_pass(request, &sells, &sale_book.rows, &buys)?;
     screen.purchases_pass(request, &buys)?;
     // The cash at the close, at the limit prices: the cash after the sales
     // and their fees, less what the purchases took of the buying power.
@@ -2572,7 +2664,7 @@ fn choose(
         gains_usd: gains(true),
         losses_usd: gains(false),
     };
-    Ok(Ok(Box::new(Basket {
+    let basket = Basket {
         schema_version: 1,
         rebalancing_rule_sha256: request.rebalancing_rule.sha256(),
         sells,
@@ -2585,5 +2677,8 @@ fn choose(
         held_back,
         barred: barred.to_vec(),
         exhausted: Exhausted::of(run.ran_out, bonds.ran_out),
-    })))
+        could_lose: BTreeMap::new(),
+        first_choice: vec![],
+    };
+    Ok(Ok((Box::new(basket), sale_book.rows)))
 }

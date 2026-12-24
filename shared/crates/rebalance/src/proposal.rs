@@ -14,8 +14,6 @@ use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use tax_optimize::composition_optimizer::OptimizerRequest;
 
-use books::broker_cash::Charges;
-
 use crate::cash_rows;
 use crate::policy::RebalancingRule;
 use crate::rule::{self, Basket};
@@ -115,27 +113,27 @@ fn recent_losses(request: &Request) -> BTreeMap<String, Vec<NaiveDate>> {
     losses
 }
 
-/// Whether some sale of lot `at` could be booked at a loss in Canadian dollars
-/// against one of the three estimates of its Canadian cost, averaged over its
-/// pool's lots (`cash_rows::could_lose`). A lot with no stated Canadian cost
-/// has no Canadian result.
-fn canadian_loss(request: &Request, charges: &Charges, at: usize) -> bool {
+/// The US cents the smallest sale of lot `at` must bring for no sale of it to be
+/// booked at a loss in Canadian dollars against any of the three estimates of its
+/// Canadian cost, averaged over its pool's lots (`cash_rows::needs`). A lot
+/// with no stated Canadian cost has no Canadian result.
+fn canadian_needs(request: &Request, at: usize) -> u64 {
     let Some(tax) = &request.tax else {
-        return false;
+        return 0;
     };
     let Some(basis) = tax.native_basis.get(&at) else {
-        return false;
+        return 0;
     };
-    let lot = &request.lots[at];
-    // The rate to the nearest unit; beside one that does not fit any could.
+    let quantity = request.lots[at].quantity;
+    // The rate to the nearest unit; at one that does not fit no cents are enough.
     let rate = (tax.reference.usd_per_cad.checked_mul(rule::US_RATE.into()))
         .and_then(|rate| rate.round().to_u64())
         .unwrap_or(0);
     let pool = tax.native_basis.values().filter(|b| b.pool == basis.pool);
     let lots = pool.count() as u64;
-    (basis.costs_cad.iter()).any(|&cost| {
-        cash_rows::could_lose(charges, [lot.quantity, lot.price_usd, cost], rate, lots)
-    })
+    let needs =
+        (basis.costs_cad.iter()).map(|&cost| cash_rows::needs([quantity, cost], rate, lots));
+    needs.max().unwrap_or(0)
 }
 
 /// The Canadian pool of lot `at`, when the request states one.
@@ -182,12 +180,11 @@ pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
 /// The rule's view of the request with `offered` the lots it may sell, each a
 /// lot's index and whether it is a bond.
 fn offering(request: &Request, offered: &[(usize, bool)]) -> Result<rule::Request, String> {
-    let charges = rule::schedule(&request.rebalancing_rule).charges()?;
     let seen: BTreeSet<usize> = offered.iter().map(|(at, _)| *at).collect();
     let lots = (offered.iter())
         .map(|&(at, bond)| {
             let lot = &request.lots[at];
-            Ok(rule::Lot {
+            rule::Lot {
                 lot: at,
                 symbol: lot.symbol.clone(),
                 quantity: lot.quantity,
@@ -196,12 +193,12 @@ fn offering(request: &Request, offered: &[(usize, bool)]) -> Result<rule::Reques
                 holding_started: lot.holding_started,
                 acquired: lot.acquired,
                 pool: pool(request, at),
-                canadian_loss: canadian_loss(request, &charges, at),
-                us_loss: false,
+                canadian_needs: canadian_needs(request, at),
+                us_needs: 0,
                 bond,
-            })
+            }
         })
-        .collect::<Result<_, String>>()?;
+        .collect();
     let other_acquisitions = request
         .lots
         .iter()
