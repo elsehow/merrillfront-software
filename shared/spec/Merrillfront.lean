@@ -62,11 +62,6 @@ public import Merrillfront.Law.Canada.Payroll
 public import Merrillfront.Law.Canada.Deductions
 public import Merrillfront.Law.Canada.Registered
 public import Merrillfront.Law.Canada.IncomeTax
-public import Merrillfront.Law.Canada.RRSPDeath
-public import Merrillfront.Law.Canada.TerminalLoss
-public import Merrillfront.Law.Canada.Estate
-public import Merrillfront.Law.Canada.ByCountry
-public import Merrillfront.Law.Canada.SelfEmployed
 public import Merrillfront.Law.Canada.Rates
 public import Merrillfront.Law.Canada.AtRate
 public import Merrillfront.Law.Canada.Paying

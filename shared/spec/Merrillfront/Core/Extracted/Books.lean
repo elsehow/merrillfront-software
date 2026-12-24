@@ -42,7 +42,7 @@ structure taxes.returns.sales.Sale where
   loss_rule : taxes.returns.sales.LossRule
 
 /-- [taxes::Date]
-    Source: '../taxes/src/lib.rs', lines 218:0-218:15
+    Source: '../taxes/src/lib.rs', lines 217:0-217:15
     Name pattern: [taxes::Date]
     Visibility: public -/
 @[rust_type "taxes::Date"]
@@ -175,7 +175,7 @@ def taxes.holding.before (a : taxes.Date) (b : taxes.Date) : Result Bool := do
     else ok false
 
 /-- [taxes::min]:
-    Source: '../taxes/src/lib.rs', lines 79:0-79:36
+    Source: '../taxes/src/lib.rs', lines 78:0-78:36
     Name pattern: [taxes::min]
     Visibility: public -/
 @[rust_fun "taxes::min"]

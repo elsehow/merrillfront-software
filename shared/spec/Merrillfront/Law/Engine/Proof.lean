@@ -1,7 +1,6 @@
 module
 
 public import Merrillfront.Law.Engine.Contract
-public import Merrillfront.Law.Engine.Proof.CanadaClaims
 public import Merrillfront.Law.Engine.Proof.Year
 public import Merrillfront.Law.Engine.Proof.Basis
 public import Merrillfront.Law.Engine.Proof.Sales
