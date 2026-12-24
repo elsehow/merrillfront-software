@@ -13,10 +13,11 @@ use books::year::deflate_u;
 use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Deserialize;
+use std::sync::{Arc, OnceLock};
 use tax::{
     engine::{
         figures,
-        taxes::{self, account, holding},
+        taxes::{self, account, canada::Rates, holding, us::Figures},
     },
     treatment::{CANADA, Facts, Passing, US},
     us::federal::FilingStatus,
@@ -80,8 +81,7 @@ pub(super) struct Filers {
     first_death: Option<FirstDeath>,
     /// The month of the last death, the run's last month.
     pub(super) last_death: Option<usize>,
-    /// The opening's `tax_year`, whose law every year is assessed on.
-    pub(super) table: i32,
+    pub(super) tables: Arc<Tables>,
 }
 
 impl Ledger {
@@ -346,7 +346,7 @@ impl Filers {
             plans: Vec::new(),
             first_death: None,
             last_death: None,
-            table: opening.tax_year,
+            tables: Arc::new(Tables::from(opening.tax_year)),
         };
         Ok((filers, cash_weights))
     }
@@ -356,13 +356,44 @@ impl Filers {
     }
 }
 
-/// The year's tax: the ledger's `year` (`books::ledger::account_year`) at the
-/// tables of `table`, assessed by the proved engine
-/// (`taxes::account::assess`), as the ledger's tax (`books::ledger::tax_of`).
-pub(super) fn assess(table: i32, year: &ledger::Return) -> ledger::Tax {
-    let fits = "the year's amounts fit";
-    let (us, canada) = figures::tables_on(table, year.year as i32).expect("the run's tables");
-    let given = ledger::account_year(year, canada).expect(fits);
-    let assessed = account::assess(&given, us).expect("validated account return");
-    ledger::tax_of(&assessed, year.level).expect(fits)
+/// The most tax years a run reaches.
+const YEARS: usize = 150;
+
+/// The run's tax tables: every year assessed on those of the opening's
+/// `tax_year`, `table`. Each year's are read once, when first assessed.
+#[derive(Debug)]
+pub(super) struct Tables {
+    table: i32,
+    years: [OnceLock<Table>; YEARS],
+}
+
+/// A year's figures for both countries, the proved engine's
+/// (`taxes::account::assess`).
+#[derive(Debug)]
+pub(super) struct Table {
+    us: Figures,
+    canada: Rates,
+}
+
+impl Tables {
+    fn from(table: i32) -> Self {
+        Self {
+            table,
+            years: [const { OnceLock::new() }; YEARS],
+        }
+    }
+
+    pub(super) fn of(&self, year: u128) -> &Table {
+        let year = year as i32;
+        self.years[(year - self.table) as usize].get_or_init(|| {
+            let (us, canada) = figures::tables_on(self.table, year).expect("the run's tables");
+            Table { us, canada }
+        })
+    }
+}
+
+impl ledger::Engine for Table {
+    fn assess(&self, year: &account::Year) -> Option<account::Assessment> {
+        account::assess(year, self.us.clone(), &self.canada)
+    }
 }

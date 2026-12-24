@@ -70,80 +70,8 @@ structure account.Owner where
   owing : Std.U128
   sales : alloc.vec.Vec returns.sales.Sale
 
-/-- [taxes::canada::Payroll]
-    Source: 'src/canada.rs', lines 92:0-101:1
-    Visibility: public -/
-structure canada.Payroll where
-  exemption : Std.U128
-  contributory : Std.U128
-  additional : Std.U128
-  insurable : Std.U128
-  base : Std.U128
-  first : Std.U128
-  second : Std.U128
-  ei : Std.U128
-
-/-- [taxes::schedule::Band]
-    Source: 'src/schedule.rs', lines 10:0-13:1
-    Visibility: public -/
-structure schedule.Band where
-  width : Std.U128
-  rate : Std.U128
-
-/-- [taxes::schedule::Schedule]
-    Source: 'src/schedule.rs', lines 18:0-21:1
-    Visibility: public -/
-structure schedule.Schedule where
-  bands : alloc.vec.Vec schedule.Band
-  top : Std.U128
-
-/-- [taxes::canada::Tapered]
-    Source: 'src/canada.rs', lines 25:0-29:1
-    Visibility: public -/
-structure canada.Tapered where
-  amount : Std.U128
-  start : Std.U128
-  rate : Std.U128
-
-/-- [taxes::canada::Fraction]
-    Source: 'src/canada.rs', lines 12:0-15:1
-    Visibility: public -/
-structure canada.Fraction where
-  num : Std.U128
-  den : Std.U128
-
-/-- [taxes::canada::Part]
-    Source: 'src/canada.rs', lines 38:0-52:1
-    Visibility: public -/
-structure canada.Part where
-  schedule : schedule.Schedule
-  basic : Std.U128
-  basic_cut : Std.U128
-  basic_from : Std.U128
-  basic_width : Std.U128
-  age : canada.Tapered
-  pension : Std.U128
-  employment : Std.U128
-  reduction : canada.Tapered
-  other_credit : canada.Fraction
-  eligible_credit : canada.Fraction
-  gift_rate : Std.U128
-  gift_first : Std.U128
-
-/-- [taxes::canada::Rates]
-    Source: 'src/canada.rs', lines 164:0-172:1
-    Visibility: public -/
-structure canada.Rates where
-  rrsp_limit : Std.U128
-  federal : canada.Part
-  province : canada.Part
-  payroll : canada.Payroll
-  oas_threshold : Std.U128
-  minimum_exemption : Std.U128
-  instalment_threshold : Std.U128
-
 /-- [taxes::account::Year]
-    Source: 'src/account.rs', lines 69:0-76:1
+    Source: 'src/account.rs', lines 69:0-75:1
     Visibility: public -/
 structure account.Year where
   year : Std.U128
@@ -151,10 +79,9 @@ structure account.Year where
   terminal : Option Date
   fx : Std.U128
   per : Std.U128
-  canada : canada.Rates
 
 /-- [taxes::account::Kept]
-    Source: 'src/account.rs', lines 83:0-88:1
+    Source: 'src/account.rs', lines 82:0-87:1
     Visibility: public -/
 structure account.Kept where
   owing : Std.U128
@@ -163,7 +90,7 @@ structure account.Kept where
   canada : Std.U128
 
 /-- [taxes::account::Assessment]
-    Source: 'src/account.rs', lines 95:0-102:1
+    Source: 'src/account.rs', lines 94:0-101:1
     Visibility: public -/
 structure account.Assessment where
   us : Std.I128
@@ -188,7 +115,7 @@ inductive Wrapper where
 | Governmental : Wrapper
 
 /-- [taxes::account::WRAPPERS]
-    Source: 'src/account.rs', lines 105:0-113:2
+    Source: 'src/account.rs', lines 104:0-112:2
     Visibility: public -/
 @[global_simps, irreducible]
 def account.WRAPPERS : Array Wrapper 7#usize :=
@@ -198,19 +125,19 @@ def account.WRAPPERS : Array Wrapper 7#usize :=
     ]
 
 /-- [taxes::account::ORDINARY]
-    Source: 'src/account.rs', lines 116:0-116:26 -/
+    Source: 'src/account.rs', lines 115:0-115:26 -/
 @[global_simps, irreducible] def account.ORDINARY : Std.Usize := 0#usize
 
 /-- [taxes::account::TFSA]
-    Source: 'src/account.rs', lines 117:0-117:22 -/
+    Source: 'src/account.rs', lines 116:0-116:22 -/
 @[global_simps, irreducible] def account.TFSA : Std.Usize := 2#usize
 
 /-- [taxes::account::GOVERNMENTAL]
-    Source: 'src/account.rs', lines 118:0-118:30 -/
+    Source: 'src/account.rs', lines 117:0-117:30 -/
 @[global_simps, irreducible] def account.GOVERNMENTAL : Std.Usize := 5#usize
 
 /-- [taxes::account::HSA]
-    Source: 'src/account.rs', lines 119:0-119:21 -/
+    Source: 'src/account.rs', lines 118:0-118:21 -/
 @[global_simps, irreducible] def account.HSA : Std.Usize := 6#usize
 
 /-- [taxes::Shelters]
@@ -227,7 +154,7 @@ structure Shelters where
   governmental : Bool
 
 /-- [taxes::account::US_SHELTERS]
-    Source: 'src/account.rs', lines 123:0-132:2
+    Source: 'src/account.rs', lines 122:0-131:2
     Visibility: public -/
 @[global_simps, irreducible]
 def account.US_SHELTERS : Shelters :=
@@ -243,7 +170,7 @@ def account.US_SHELTERS : Shelters :=
   }
 
 /-- [taxes::account::CANADA_SHELTERS]
-    Source: 'src/account.rs', lines 136:0-145:2
+    Source: 'src/account.rs', lines 135:0-144:2
     Visibility: public -/
 @[global_simps, irreducible]
 def account.CANADA_SHELTERS : Shelters :=
@@ -259,19 +186,19 @@ def account.CANADA_SHELTERS : Shelters :=
   }
 
 /-- [taxes::account::SHORT_BOUND]
-    Source: 'src/account.rs', lines 148:0-148:54
+    Source: 'src/account.rs', lines 147:0-147:54
     Visibility: public -/
 @[global_simps, irreducible]
 def account.SHORT_BOUND : Std.U128 := 112589990684262400#u128
 
 /-- [taxes::account::SALES_BOUND]
-    Source: 'src/account.rs', lines 152:0-152:52
+    Source: 'src/account.rs', lines 151:0-151:52
     Visibility: public -/
 @[global_simps, irreducible]
 def account.SALES_BOUND : Std.U128 := 1125899906842624#u128
 
 /-- [taxes::account::files]:
-    Source: 'src/account.rs', lines 155:0-160:1
+    Source: 'src/account.rs', lines 154:0-159:1
     Visibility: public -/
 def account.files (died : Option Date) (year : Std.U128) : Result Bool := do
   match died with
@@ -279,7 +206,7 @@ def account.files (died : Option Date) (year : Std.U128) : Result Bool := do
   | some d => ok (d.year >= year)
 
 /-- [taxes::account::died_on]:
-    Source: 'src/account.rs', lines 164:0-169:1 -/
+    Source: 'src/account.rs', lines 163:0-168:1 -/
 def account.died_on
   (o : account.Owner) (terminal : Option Date) : Result (Option Date) := do
   match o.died with
@@ -287,14 +214,14 @@ def account.died_on
   | some _ => ok o.died
 
 /-- [taxes::account::before]:
-    Source: 'src/account.rs', lines 172:0-177:1 -/
+    Source: 'src/account.rs', lines 171:0-176:1 -/
 def account.before (died : Option Date) (year : Std.U128) : Result Bool := do
   match died with
   | none => ok false
   | some d => ok (d.year < year)
 
 /-- [taxes::account::died_last_year]: loop body 0:
-    Source: 'src/account.rs', lines 182:4-194:1 -/
+    Source: 'src/account.rs', lines 181:4-193:1 -/
 @[rust_loop_body]
 def account.died_last_year_loop.body
   (owners : alloc.vec.Vec account.Owner) (year : Std.U128) (k : Std.Usize) :
@@ -318,7 +245,7 @@ def account.died_last_year_loop.body
   else ok (done false)
 
 /-- [taxes::account::died_last_year]: loop 0:
-    Source: 'src/account.rs', lines 182:4-194:1 -/
+    Source: 'src/account.rs', lines 181:4-193:1 -/
 @[rust_loop]
 def account.died_last_year_loop
   (owners : alloc.vec.Vec account.Owner) (year : Std.U128) (k : Std.Usize) :
@@ -329,7 +256,7 @@ def account.died_last_year_loop
     k
 
 /-- [taxes::account::died_last_year]:
-    Source: 'src/account.rs', lines 180:0-194:1 -/
+    Source: 'src/account.rs', lines 179:0-193:1 -/
 @[reducible]
 def account.died_last_year
   (owners : alloc.vec.Vec account.Owner) (year : Std.U128) : Result Bool := do
@@ -381,7 +308,7 @@ def currency.at_rate
   currency.nearest i den
 
 /-- [taxes::account::gain_at]:
-    Source: 'src/account.rs', lines 198:0-204:1
+    Source: 'src/account.rs', lines 197:0-203:1
     Visibility: public -/
 def account.gain_at
   (gain : Std.I128) (num : Std.U128) (den : Std.U128) : Result Std.I128 := do
@@ -397,7 +324,7 @@ def account.gain_at
     ok (UScalar.hcast .I128 i1)
 
 /-- [taxes::account::size]:
-    Source: 'src/account.rs', lines 207:0-209:1 -/
+    Source: 'src/account.rs', lines 206:0-208:1 -/
 def account.size (gain : Std.I128) : Result Std.U128 := do
   let i ← to_nat gain
   let i1 ← loss gain
@@ -461,7 +388,7 @@ structure Payment where
   flow : Flow
 
 /-- [taxes::account::push_payment]:
-    Source: 'src/account.rs', lines 211:0-228:1 -/
+    Source: 'src/account.rs', lines 210:0-227:1 -/
 def account.push_payment
   (paid : alloc.vec.Vec Payment) (p : Std.Usize) (date : Date)
   (at1 : Std.Usize) (amount : Std.U128) (flow : Flow) :
@@ -492,7 +419,7 @@ def sub (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   else a - b
 
 /-- [taxes::account::push_income]:
-    Source: 'src/account.rs', lines 232:0-237:1 -/
+    Source: 'src/account.rs', lines 231:0-236:1 -/
 def account.push_income
   (paid : alloc.vec.Vec Payment) (p : Std.Usize) (date : Date) (item : Item)
   (us : Std.U128) (ca : Std.U128) :
@@ -517,7 +444,7 @@ structure Realized where
   gain : Std.I128
 
 /-- [taxes::account::record]:
-    Source: 'src/account.rs', lines 240:0-250:1 -/
+    Source: 'src/account.rs', lines 239:0-249:1 -/
 def account.record
   (gain : Std.I128) (p : Std.Usize) (date : Date) :
   Result (alloc.vec.Vec Realized)
@@ -531,7 +458,7 @@ def account.record
   else ok (alloc.vec.Vec.new Realized)
 
 /-- [taxes::account::copy_sales]: loop body 0:
-    Source: 'src/account.rs', lines 256:4-259:5 -/
+    Source: 'src/account.rs', lines 255:4-258:5 -/
 @[rust_loop_body]
 def account.copy_sales_loop.body
   (v : alloc.vec.Vec returns.sales.Sale)
@@ -551,7 +478,7 @@ def account.copy_sales_loop.body
   else ok (done out)
 
 /-- [taxes::account::copy_sales]: loop 0:
-    Source: 'src/account.rs', lines 256:4-259:5 -/
+    Source: 'src/account.rs', lines 255:4-258:5 -/
 @[rust_loop]
 def account.copy_sales_loop
   (v : alloc.vec.Vec returns.sales.Sale)
@@ -563,7 +490,7 @@ def account.copy_sales_loop
     (out, i)
 
 /-- [taxes::account::copy_sales]:
-    Source: 'src/account.rs', lines 253:0-261:1 -/
+    Source: 'src/account.rs', lines 252:0-260:1 -/
 @[reducible]
 def account.copy_sales
   (v : alloc.vec.Vec returns.sales.Sale) :
@@ -815,7 +742,7 @@ def currency.half_up
   i2 / i3
 
 /-- [taxes::account::person]:
-    Source: 'src/account.rs', lines 265:0-315:1 -/
+    Source: 'src/account.rs', lines 264:0-314:1 -/
 def account.person
   (y : account.Year) (o : account.Owner) (other : account.Owner)
   (p : Std.Usize) (n : Std.Usize) (date : Date) :
@@ -888,7 +815,7 @@ def account.person
     }
 
 /-- [taxes::account::pay]:
-    Source: 'src/account.rs', lines 318:0-338:1 -/
+    Source: 'src/account.rs', lines 317:0-337:1 -/
 def account.pay
   (paid : alloc.vec.Vec Payment) (y : account.Year) (o : account.Owner)
   (p : Std.Usize) (date : Date) :
@@ -926,14 +853,14 @@ def account.pay
     (Flow.Withdrawn o.governmental)
 
 /-- [taxes::account::projection]:
-    Source: 'src/account.rs', lines 342:0-347:1 -/
+    Source: 'src/account.rs', lines 341:0-346:1 -/
 def account.projection (s : returns.sales.Sale) : Result Bool := do
   match s.paid_us with
   | none => ok (s.loss_rule.highest_rate_ppm <= 1000000#u32)
   | some _ => ok false
 
 /-- [taxes::account::rows_total]: loop body 0:
-    Source: 'src/account.rs', lines 354:4-374:1 -/
+    Source: 'src/account.rs', lines 353:4-373:1 -/
 @[rust_loop_body]
 def account.rows_total_loop.body
   (rows : alloc.vec.Vec returns.sales.Sale) (total : Std.U128) (j : Std.Usize)
@@ -969,7 +896,7 @@ def account.rows_total_loop.body
   else ok (done (some total))
 
 /-- [taxes::account::rows_total]: loop 0:
-    Source: 'src/account.rs', lines 354:4-374:1 -/
+    Source: 'src/account.rs', lines 353:4-373:1 -/
 @[rust_loop]
 def account.rows_total_loop
   (rows : alloc.vec.Vec returns.sales.Sale) (total : Std.U128) (j : Std.Usize)
@@ -981,7 +908,7 @@ def account.rows_total_loop
     (total, j)
 
 /-- [taxes::account::rows_total]:
-    Source: 'src/account.rs', lines 351:0-374:1 -/
+    Source: 'src/account.rs', lines 350:0-373:1 -/
 @[reducible]
 def account.rows_total
   (rows : alloc.vec.Vec returns.sales.Sale) (total : Std.U128) :
@@ -990,7 +917,7 @@ def account.rows_total
   account.rows_total_loop rows total 0#usize
 
 /-- [taxes::account::takes]: loop body 0:
-    Source: 'src/account.rs', lines 385:4-397:1
+    Source: 'src/account.rs', lines 384:4-396:1
     Visibility: public -/
 @[rust_loop_body]
 def account.takes_loop.body
@@ -1019,7 +946,7 @@ def account.takes_loop.body
   else ok (done true)
 
 /-- [taxes::account::takes]: loop 0:
-    Source: 'src/account.rs', lines 385:4-397:1
+    Source: 'src/account.rs', lines 384:4-396:1
     Visibility: public -/
 @[rust_loop]
 def account.takes_loop
@@ -1032,7 +959,7 @@ def account.takes_loop
     (total, i)
 
 /-- [taxes::account::takes]:
-    Source: 'src/account.rs', lines 379:0-397:1
+    Source: 'src/account.rs', lines 378:0-396:1
     Visibility: public -/
 def account.takes
   (y : account.Year) (filing : alloc.vec.Vec Std.Usize) : Result Bool := do
@@ -1044,7 +971,7 @@ def account.takes
     else account.takes_loop y.owners filing 0#u128 0#usize
 
 /-- [taxes::account::filing]: loop body 0:
-    Source: 'src/account.rs', lines 403:4-408:5
+    Source: 'src/account.rs', lines 402:4-407:5
     Visibility: public -/
 @[rust_loop_body]
 def account.filing_loop.body
@@ -1067,7 +994,7 @@ def account.filing_loop.body
   else ok (done out)
 
 /-- [taxes::account::filing]: loop 0:
-    Source: 'src/account.rs', lines 403:4-408:5
+    Source: 'src/account.rs', lines 402:4-407:5
     Visibility: public -/
 @[rust_loop]
 def account.filing_loop
@@ -1079,7 +1006,7 @@ def account.filing_loop
     (out, k)
 
 /-- [taxes::account::filing]:
-    Source: 'src/account.rs', lines 400:0-410:1
+    Source: 'src/account.rs', lines 399:0-409:1
     Visibility: public -/
 @[reducible]
 def account.filing (y : account.Year) : Result (alloc.vec.Vec Std.Usize) := do
@@ -1111,6 +1038,20 @@ structure us.PerFiling (T : Type _) where
   separate : T
   other : T
 
+/-- [taxes::schedule::Band]
+    Source: 'src/schedule.rs', lines 10:0-13:1
+    Visibility: public -/
+structure schedule.Band where
+  width : Std.U128
+  rate : Std.U128
+
+/-- [taxes::schedule::Schedule]
+    Source: 'src/schedule.rs', lines 18:0-21:1
+    Visibility: public -/
+structure schedule.Schedule where
+  bands : alloc.vec.Vec schedule.Band
+  top : Std.U128
+
 /-- [taxes::us::Figures]
     Source: 'src/us.rs', lines 55:0-65:1
     Visibility: public -/
@@ -1124,6 +1065,64 @@ structure us.Figures where
   phase_out : Std.U128
   minimum : us.PerFiling schedule.Schedule
   limits : us.Limits
+
+/-- [taxes::canada::Payroll]
+    Source: 'src/canada.rs', lines 92:0-101:1
+    Visibility: public -/
+structure canada.Payroll where
+  exemption : Std.U128
+  contributory : Std.U128
+  additional : Std.U128
+  insurable : Std.U128
+  base : Std.U128
+  first : Std.U128
+  second : Std.U128
+  ei : Std.U128
+
+/-- [taxes::canada::Tapered]
+    Source: 'src/canada.rs', lines 25:0-29:1
+    Visibility: public -/
+structure canada.Tapered where
+  amount : Std.U128
+  start : Std.U128
+  rate : Std.U128
+
+/-- [taxes::canada::Fraction]
+    Source: 'src/canada.rs', lines 12:0-15:1
+    Visibility: public -/
+structure canada.Fraction where
+  num : Std.U128
+  den : Std.U128
+
+/-- [taxes::canada::Part]
+    Source: 'src/canada.rs', lines 38:0-52:1
+    Visibility: public -/
+structure canada.Part where
+  schedule : schedule.Schedule
+  basic : Std.U128
+  basic_cut : Std.U128
+  basic_from : Std.U128
+  basic_width : Std.U128
+  age : canada.Tapered
+  pension : Std.U128
+  employment : Std.U128
+  reduction : canada.Tapered
+  other_credit : canada.Fraction
+  eligible_credit : canada.Fraction
+  gift_rate : Std.U128
+  gift_first : Std.U128
+
+/-- [taxes::canada::Rates]
+    Source: 'src/canada.rs', lines 164:0-172:1
+    Visibility: public -/
+structure canada.Rates where
+  rrsp_limit : Std.U128
+  federal : canada.Part
+  province : canada.Part
+  payroll : canada.Payroll
+  oas_threshold : Std.U128
+  minimum_exemption : Std.U128
+  instalment_threshold : Std.U128
 
 /-- [taxes::returns::Input]
     Source: 'src/returns.rs', lines 77:0-91:1
@@ -1285,7 +1284,7 @@ def currency.canada_at
     }
 
 /-- [taxes::account::input]: loop body 1:
-    Source: 'src/account.rs', lines 431:8-434:9
+    Source: 'src/account.rs', lines 430:8-433:9
     Visibility: public -/
 @[rust_loop_body]
 def account.input_loop0_loop0.body
@@ -1302,7 +1301,7 @@ def account.input_loop0_loop0.body
   else ok (done wrappers)
 
 /-- [taxes::account::input]: loop 1:
-    Source: 'src/account.rs', lines 431:8-434:9
+    Source: 'src/account.rs', lines 430:8-433:9
     Visibility: public -/
 @[rust_loop]
 def account.input_loop0_loop0
@@ -1314,15 +1313,14 @@ def account.input_loop0_loop0
     (wrappers, w)
 
 /-- [taxes::account::input]: loop body 0:
-    Source: 'src/account.rs', lines 426:4-438:5
+    Source: 'src/account.rs', lines 425:4-437:5
     Visibility: public -/
 @[rust_loop_body]
 def account.input_loop0.body
   (i : Std.U128) (v : alloc.vec.Vec account.Owner) (o : Option Date)
-  (i1 : Std.U128) (i2 : Std.U128) (r : canada.Rates)
-  (filing : alloc.vec.Vec Std.Usize) (i3 : Std.U128) (n : Std.Usize)
-  (people : alloc.vec.Vec returns.Person) (wrappers : alloc.vec.Vec Wrapper)
-  (paid : alloc.vec.Vec Payment)
+  (i1 : Std.U128) (i2 : Std.U128) (filing : alloc.vec.Vec Std.Usize)
+  (i3 : Std.U128) (n : Std.Usize) (people : alloc.vec.Vec returns.Person)
+  (wrappers : alloc.vec.Vec Wrapper) (paid : alloc.vec.Vec Payment)
   (sales : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale)) (p : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec returns.Person) × (alloc.vec.Vec
     Wrapper) × (alloc.vec.Vec Payment) × (alloc.vec.Vec (alloc.vec.Vec
@@ -1348,26 +1346,14 @@ def account.input_loop0.body
         v i7
     let p1 ←
       account.person
-        {
-          year := i,
-          owners := v,
-          terminal := o,
-          fx := i1,
-          per := i2,
-          canada := r
-        } o1 other p n { year := i3, month := 12#u128, day := 31#u128 }
+        { year := i, owners := v, terminal := o, fx := i1, per := i2 } o1 other
+        p n { year := i3, month := 12#u128, day := 31#u128 }
     let people1 ← alloc.vec.Vec.push people p1
     let wrappers1 ← account.input_loop0_loop0 wrappers 0#usize
     let paid1 ←
       account.pay paid
-        {
-          year := i,
-          owners := v,
-          terminal := o,
-          fx := i1,
-          per := i2,
-          canada := r
-        } o1 p { year := i3, month := 12#u128, day := 31#u128 }
+        { year := i, owners := v, terminal := o, fx := i1, per := i2 } o1 p
+        { year := i3, month := 12#u128, day := 31#u128 }
     let v1 ← account.copy_sales o1.sales
     let sales1 ← alloc.vec.Vec.push sales v1
     let p2 ← p + 1#usize
@@ -1375,15 +1361,14 @@ def account.input_loop0.body
   else ok (done (people, wrappers, paid, sales))
 
 /-- [taxes::account::input]: loop 0:
-    Source: 'src/account.rs', lines 426:4-438:5
+    Source: 'src/account.rs', lines 425:4-437:5
     Visibility: public -/
 @[rust_loop]
 def account.input_loop0
   (i : Std.U128) (v : alloc.vec.Vec account.Owner) (o : Option Date)
-  (i1 : Std.U128) (i2 : Std.U128) (r : canada.Rates)
-  (filing : alloc.vec.Vec Std.Usize) (i3 : Std.U128) (n : Std.Usize)
-  (people : alloc.vec.Vec returns.Person) (wrappers : alloc.vec.Vec Wrapper)
-  (paid : alloc.vec.Vec Payment)
+  (i1 : Std.U128) (i2 : Std.U128) (filing : alloc.vec.Vec Std.Usize)
+  (i3 : Std.U128) (n : Std.Usize) (people : alloc.vec.Vec returns.Person)
+  (wrappers : alloc.vec.Vec Wrapper) (paid : alloc.vec.Vec Payment)
   (sales : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale)) (p : Std.Usize) :
   Result ((alloc.vec.Vec returns.Person) × (alloc.vec.Vec Wrapper) ×
     (alloc.vec.Vec Payment) × (alloc.vec.Vec (alloc.vec.Vec
@@ -1391,20 +1376,20 @@ def account.input_loop0
   := do
   loop
     (fun (people1, wrappers1, paid1, sales1, p1) => account.input_loop0.body i
-      v o i1 i2 r filing i3 n people1 wrappers1 paid1 sales1 p1)
+      v o i1 i2 filing i3 n people1 wrappers1 paid1 sales1 p1)
     (people, wrappers, paid, sales, p)
 
 /-- [taxes::account::input]:
-    Source: 'src/account.rs', lines 414:0-452:1
+    Source: 'src/account.rs', lines 413:0-451:1
     Visibility: public -/
 def account.input
   (y : account.Year) (filing : alloc.vec.Vec Std.Usize)
-  (us_figures : us.Figures) :
+  (us_figures : us.Figures) (canada : canada.Rates) :
   Result returns.Input
   := do
   let n := alloc.vec.Vec.len filing
   let (people, wrappers, paid, sales) ←
-    account.input_loop0 y.year y.owners y.terminal y.fx y.per y.canada filing
+    account.input_loop0 y.year y.owners y.terminal y.fx y.per filing
       y.year n (alloc.vec.Vec.new returns.Person) (alloc.vec.Vec.new Wrapper)
       (alloc.vec.Vec.new Payment) (alloc.vec.Vec.new (alloc.vec.Vec
       returns.sales.Sale)) 0#usize
@@ -1412,7 +1397,7 @@ def account.input
     if n = 2#usize
     then ok true
     else account.died_last_year y.owners y.year
-  let r ← currency.canada_at y.canada y.fx y.per
+  let r ← currency.canada_at canada y.fx y.per
   ok
     {
       year := y.year,
@@ -1733,7 +1718,7 @@ def returns.refund (r : returns.Returns) : Result Std.U128 := do
   returns.refund_loop0 r 0#u128 0#usize
 
 /-- [taxes::account::net_due]: loop body 0:
-    Source: 'src/account.rs', lines 459:4-462:5 -/
+    Source: 'src/account.rs', lines 458:4-461:5 -/
 @[rust_loop_body]
 def account.net_due_loop0.body
   (r : returns.Returns) (owed : Std.U128) (i : Std.Usize) :
@@ -1754,7 +1739,7 @@ def account.net_due_loop0.body
   else ok (done (r.us, r.canada, r.carried, r.sources, owed))
 
 /-- [taxes::account::net_due]: loop 0:
-    Source: 'src/account.rs', lines 459:4-462:5 -/
+    Source: 'src/account.rs', lines 458:4-461:5 -/
 @[rust_loop]
 def account.net_due_loop0
   (r : returns.Returns) (owed : Std.U128) (i : Std.Usize) :
@@ -1767,7 +1752,7 @@ def account.net_due_loop0
     (owed, i)
 
 /-- [taxes::account::net_due]: loop body 1:
-    Source: 'src/account.rs', lines 465:4-469:5 -/
+    Source: 'src/account.rs', lines 464:4-468:5 -/
 @[rust_loop_body]
 def account.net_due_loop1.body
   (v : alloc.vec.Vec returns.CanadaReturn) (canadian : Std.U128)
@@ -1789,7 +1774,7 @@ def account.net_due_loop1.body
   else ok (done canadian)
 
 /-- [taxes::account::net_due]: loop 1:
-    Source: 'src/account.rs', lines 465:4-469:5 -/
+    Source: 'src/account.rs', lines 464:4-468:5 -/
 @[rust_loop]
 def account.net_due_loop1
   (v : alloc.vec.Vec returns.CanadaReturn) (canadian : Std.U128)
@@ -1801,7 +1786,7 @@ def account.net_due_loop1
     (canadian, j)
 
 /-- [taxes::account::net_due]:
-    Source: 'src/account.rs', lines 456:0-471:1 -/
+    Source: 'src/account.rs', lines 455:0-470:1 -/
 def account.net_due (r : returns.Returns) : Result (Std.I128 × Std.I128) := do
   let (v, v1, v2, v3, owed) ← account.net_due_loop0 r 0#u128 0#usize
   let canadian ← account.net_due_loop1 v1 0#u128 0#usize
@@ -1814,7 +1799,7 @@ def account.net_due (r : returns.Returns) : Result (Std.I128 × Std.I128) := do
   ok (i3, i4)
 
 /-- [taxes::account::clear_capital]: loop body 0:
-    Source: 'src/account.rs', lines 478:4-498:5 -/
+    Source: 'src/account.rs', lines 477:4-497:5 -/
 @[rust_loop_body]
 def account.clear_capital_loop0.body
   (x : returns.Input) (had : Bool) (p : Std.Usize) :
@@ -1881,7 +1866,7 @@ def account.clear_capital_loop0.body
       x.paid, x.sales, had))
 
 /-- [taxes::account::clear_capital]: loop 0:
-    Source: 'src/account.rs', lines 478:4-498:5 -/
+    Source: 'src/account.rs', lines 477:4-497:5 -/
 @[rust_loop]
 def account.clear_capital_loop0
   (x : returns.Input) (had : Bool) (p : Std.Usize) :
@@ -1895,7 +1880,7 @@ def account.clear_capital_loop0
     (x, had, p)
 
 /-- [taxes::account::clear_capital]: loop body 1:
-    Source: 'src/account.rs', lines 500:4-505:5 -/
+    Source: 'src/account.rs', lines 499:4-504:5 -/
 @[rust_loop_body]
 def account.clear_capital_loop1.body
   (v : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale)) (had : Bool)
@@ -1917,7 +1902,7 @@ def account.clear_capital_loop1.body
   else ok (done had)
 
 /-- [taxes::account::clear_capital]: loop 1:
-    Source: 'src/account.rs', lines 500:4-505:5 -/
+    Source: 'src/account.rs', lines 499:4-504:5 -/
 @[rust_loop]
 def account.clear_capital_loop1
   (v : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale)) (had : Bool)
@@ -1929,7 +1914,7 @@ def account.clear_capital_loop1
     (had, s)
 
 /-- [taxes::account::clear_capital]:
-    Source: 'src/account.rs', lines 475:0-508:1 -/
+    Source: 'src/account.rs', lines 474:0-507:1 -/
 def account.clear_capital
   (x : returns.Input) : Result (Bool × returns.Input) := do
   let (i, v, v1, b, b1, s, s1, f, r, v2, v3, had) ←
@@ -1951,7 +1936,7 @@ def account.clear_capital
     })
 
 /-- [taxes::account::none_kept]: loop body 0:
-    Source: 'src/account.rs', lines 514:4-522:5 -/
+    Source: 'src/account.rs', lines 513:4-521:5 -/
 @[rust_loop_body]
 def account.none_kept_loop.body
   (n : Std.Usize) (kept : alloc.vec.Vec account.Kept) (k : Std.Usize) :
@@ -1969,7 +1954,7 @@ def account.none_kept_loop.body
   else ok (done kept)
 
 /-- [taxes::account::none_kept]: loop 0:
-    Source: 'src/account.rs', lines 514:4-522:5 -/
+    Source: 'src/account.rs', lines 513:4-521:5 -/
 @[rust_loop]
 def account.none_kept_loop
   (n : Std.Usize) (kept : alloc.vec.Vec account.Kept) (k : Std.Usize) :
@@ -1980,14 +1965,14 @@ def account.none_kept_loop
     (kept, k)
 
 /-- [taxes::account::none_kept]:
-    Source: 'src/account.rs', lines 511:0-524:1 -/
+    Source: 'src/account.rs', lines 510:0-523:1 -/
 @[reducible]
 def account.none_kept
   (n : Std.Usize) : Result (alloc.vec.Vec account.Kept) := do
   account.none_kept_loop n (alloc.vec.Vec.new account.Kept) 0#usize
 
 /-- [taxes::account::alive]:
-    Source: 'src/account.rs', lines 527:0-532:1 -/
+    Source: 'src/account.rs', lines 526:0-531:1 -/
 def account.alive (o : account.Owner) : Result Bool := do
   match o.died with
   | none => ok true
@@ -2004,7 +1989,7 @@ structure returns.Assessed where
   carried : alloc.vec.Vec returns.Carry
 
 /-- [taxes::account::kept_of]:
-    Source: 'src/account.rs', lines 536:0-544:1 -/
+    Source: 'src/account.rs', lines 535:0-543:1 -/
 def account.kept_of
   (y : account.Year) (settled : returns.Assessed) (p : Std.Usize) :
   Result account.Kept
@@ -2025,13 +2010,13 @@ def account.kept_of
     }
 
 /-- [taxes::account::keep]: loop body 0:
-    Source: 'src/account.rs', lines 551:4-556:5 -/
+    Source: 'src/account.rs', lines 550:4-555:5 -/
 @[rust_loop_body]
 def account.keep_loop.body
   (i : Std.U128) (v : alloc.vec.Vec account.Owner) (o : Option Date)
-  (i1 : Std.U128) (i2 : Std.U128) (r : canada.Rates)
-  (filing : alloc.vec.Vec Std.Usize) (settled : returns.Assessed)
-  (kept : alloc.vec.Vec account.Kept) (p : Std.Usize) :
+  (i1 : Std.U128) (i2 : Std.U128) (filing : alloc.vec.Vec Std.Usize)
+  (settled : returns.Assessed) (kept : alloc.vec.Vec account.Kept)
+  (p : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec account.Kept) × Std.Usize)
     (alloc.vec.Vec account.Kept))
   := do
@@ -2057,14 +2042,8 @@ def account.keep_loop.body
             do
             let k ←
               account.kept_of
-                {
-                  year := i,
-                  owners := v,
-                  terminal := o,
-                  fx := i1,
-                  per := i2,
-                  canada := r
-                } settled p
+                { year := i, owners := v, terminal := o, fx := i1, per := i2 }
+                settled p
             let (_, index_mut_back) ←
               alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
                 account.Kept) kept i6
@@ -2077,22 +2056,22 @@ def account.keep_loop.body
   else ok (done kept)
 
 /-- [taxes::account::keep]: loop 0:
-    Source: 'src/account.rs', lines 551:4-556:5 -/
+    Source: 'src/account.rs', lines 550:4-555:5 -/
 @[rust_loop]
 def account.keep_loop
   (i : Std.U128) (v : alloc.vec.Vec account.Owner) (o : Option Date)
-  (i1 : Std.U128) (i2 : Std.U128) (r : canada.Rates)
-  (filing : alloc.vec.Vec Std.Usize) (settled : returns.Assessed)
-  (kept : alloc.vec.Vec account.Kept) (p : Std.Usize) :
+  (i1 : Std.U128) (i2 : Std.U128) (filing : alloc.vec.Vec Std.Usize)
+  (settled : returns.Assessed) (kept : alloc.vec.Vec account.Kept)
+  (p : Std.Usize) :
   Result (alloc.vec.Vec account.Kept)
   := do
   loop
-    (fun (kept1, p1) => account.keep_loop.body i v o i1 i2 r filing settled
-      kept1 p1)
+    (fun (kept1, p1) => account.keep_loop.body i v o i1 i2 filing settled kept1
+      p1)
     (kept, p)
 
 /-- [taxes::account::keep]:
-    Source: 'src/account.rs', lines 548:0-558:1 -/
+    Source: 'src/account.rs', lines 547:0-557:1 -/
 def account.keep
   (y : account.Year) (filing : alloc.vec.Vec Std.Usize)
   (settled : returns.Assessed) :
@@ -2100,8 +2079,8 @@ def account.keep
   := do
   let i := alloc.vec.Vec.len y.owners
   let kept ← account.none_kept i
-  account.keep_loop y.year y.owners y.terminal y.fx y.per y.canada filing
-    settled kept 0#usize
+  account.keep_loop y.year y.owners y.terminal y.fx y.per filing settled kept
+    0#usize
 
 /-- [taxes::treaty::Benefit]
     Source: 'src/treaty.rs', lines 11:0-14:1
@@ -10171,7 +10150,7 @@ def returns.assemble (input : returns.Input) : Result returns.Returns := do
   returns.assemble_from input input.paid y1 basis preferred rows
 
 /-- [taxes::account::without_capital]:
-    Source: 'src/account.rs', lines 562:0-568:1 -/
+    Source: 'src/account.rs', lines 561:0-567:1 -/
 def account.without_capital
   (x : returns.Input) (due : (Std.I128 × Std.I128)) :
   Result ((Std.I128 × Std.I128) × returns.Input)
@@ -10396,13 +10375,13 @@ def returns.assess (input : returns.Input) : Result returns.Assessed := do
   returns.settle input r
 
 /-- [taxes::account::tax]:
-    Source: 'src/account.rs', lines 571:0-585:1 -/
+    Source: 'src/account.rs', lines 570:0-584:1 -/
 def account.tax
   (y : account.Year) (filing : alloc.vec.Vec Std.Usize)
-  (us_figures : us.Figures) :
+  (us_figures : us.Figures) (canada : canada.Rates) :
   Result account.Assessment
   := do
-  let x ← account.input y filing us_figures
+  let x ← account.input y filing us_figures canada
   let settled ← returns.assess x
   let due ← account.net_due settled.year
   let kept ← account.keep y filing settled
@@ -10426,7 +10405,7 @@ def account.tax
     Source: 'src/account.rs', lines 592:0-608:1
     Visibility: public -/
 def account.assess
-  (y : account.Year) (us_figures : us.Figures) :
+  (y : account.Year) (us_figures : us.Figures) (canada : canada.Rates) :
   Result (Option account.Assessment)
   := do
   let filing ← account.filing y
@@ -10447,7 +10426,7 @@ def account.assess
   else
     let b ← account.takes y filing
     if b
-    then let a ← account.tax y filing us_figures
+    then let a ← account.tax y filing us_figures canada
          ok (some a)
     else ok none
 

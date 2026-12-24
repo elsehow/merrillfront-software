@@ -130,7 +130,7 @@ theorem atEnd_of_dues [FinEnum J] (country : Fin 2 → J) (bij : Function.Biject
 /-- **What the ledger leaves to fall due at the end of a run is the ending's balances.** From a tax owing
 `ow` that stands for the household `h`'s tax at the end of the last month `M` (`TieDues.DuesAt`), each
 country's paying of the year before the encoded law's (`pays`: its balance in April), and this year's close
-`cl` made from the assessor's tax `tax` at the year's level (`hfrom`), withholding toward each country what
+`cl` made from the ledger's tax `tax` at the year's level (`hfrom`), withholding toward each country what
 the household withheld toward it (`hw`): what of the year before and of this year has not fallen due,
 `ow` with the close recorded (`SettleUp.leftOverV`), is what the ending's balances add up to. Taken: the
 year's law is today's indexed (`indexed`), and so, if it is not yet assessed, the year before's

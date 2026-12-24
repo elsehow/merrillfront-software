@@ -7,7 +7,7 @@ public import Merrillfront.Simulator.Ledger.TieRows
 
 What each owner carries into a year, the carried losses and the Canadian tax owing, the ledger keeps in
 its tallies (`tallies.banks`, `tallies.canada_owing`; `TieMonth.Carried`): the opening writes them and
-the year's close does, from the assessor's tax (`IndexedLaw.close_records`), and no other phase of the
+the year's close does, from the ledger's tax (`IndexedLaw.close_records`), and no other phase of the
 month does (`trade_carried`, `TieRows.settle_rows`, `TieRows.pass_at_death_rows`).
 
 The specification's household carries `Household.carried`, which only February's assessment of the year
@@ -86,7 +86,7 @@ def CarryCorr (carry : Carried → Carry) (assess : Assess J P (Fin N) Sec W Sta
     carryInto assess now law h el = carry (carriedOf t)
 
 omit [DecidableEq J] [FinEnum J] [FinEnum P] in
-/-- **December's close makes the carry into the next year**: the assessor's tax the close is made from
+/-- **December's close makes the carry into the next year**: the ledger's tax the close is made from
 carries what the year's assessment of `h` carries out of it, under any law and elections, and the close
 leaves that in the tallies `t`. In January the carry into the open year is that. -/
 theorem CarryCorr.close (carry : Carried → Carry) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)

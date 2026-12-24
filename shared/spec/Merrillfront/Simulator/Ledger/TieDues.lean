@@ -350,7 +350,7 @@ before the year's close; its dues read as `fall_due` reads them in the month (`t
 * `closed_withheld`, `closed_left`: once the year before is closed, its close's withholding toward each
   country is the household's withholding toward the year, and its tax left, for a year the household has
   assessed, is the assessment's tax less its refund and that withholding;
-* `closed_from`: the year before's close is made from an assessor's tax at a price level
+* `closed_from`: the year before's close is made from a tax assessed at a price level
   (`IndexedLaw.ClosedFrom`), as `ledger.close` makes it;
 * `this_open`: this year is not assessed;
 * `later`: no later year is assessed or was demanded anything on account. -/
@@ -784,7 +784,7 @@ theorem DuesAt.records {country : Fin 2 → J} {c : ℕ} {Y : TaxYear} {h h' : H
 
 /-- **The year's close turns the correspondence at the end of the year into the next year's January's**:
 from the end of the tax year `Y` (after December's dues), the close (`cl`, recorded as this year's, made from
-the assessor's tax at a price level, its withholding toward each country the household's toward `Y`)
+the ledger's tax at a price level, its withholding toward each country the household's toward `Y`)
 leaves a tax owing that stands for the same household at the start of the next year, where `fall_due`
 turns the year. -/
 theorem DuesAt.close {country : Fin 2 → J} {Y : TaxYear} {h : Household J P (Fin N) Sec W Status Item Carry}
@@ -844,7 +844,7 @@ theorem DuesAt.close {country : Fin 2 → J} {Y : TaxYear} {h : Household J P (F
 /-! ### The year before awaiting its assessment -/
 
 /-- **The year before, closed and not yet assessed, is the law's**: in January and February (`calendar`
-at most 2), the year before's close as the month reads it (`turned`) is made from an assessor's tax at a
+at most 2), the year before's close as the month reads it (`turned`) is made from a tax assessed at a
 price level (`IndexedLaw.ClosedFrom`) which, indexed, is the year's assessment (`assess`) of the household
 `h` under any law of the year and any elections (`IndexedLaw.TodaysLawIndexed`), `country k` being the
 ledger's country `k`. December's close makes it, January keeps it and February's assessment reads it. -/

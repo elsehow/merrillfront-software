@@ -10,8 +10,8 @@ month's tax year and assesses each year under that year's law (`Laws`, `Assess`)
 it does not say what the law of a later year will be. A forecast must, and the simulator assumes one
 thing: **the law of tax year `y` is today's law indexed by `L_y`**, the price level of the year's first
 month. The year's amounts are deflated by `L_y`, assessed under today's law, and the assessment is
-indexed back by `L_y` with the ledger's rounding: the ledger's assessor gives the year's tax in real
-cents (`ledger::Assessor`), and `ledger.close` takes it as nominal cents (`Closes.nominalV`).
+indexed back by `L_y` with the ledger's rounding: the ledger's tax engine gives the year's tax in real
+cents (`ledger::assess_year`), and `ledger.close` takes it as nominal cents (`Closes.nominalV`).
 
 It is exact by construction: the simulator's assessment of a later year is this computation, so the
 statement defines the law the forecast runs under rather than estimating the law that will be enacted.
@@ -27,7 +27,7 @@ namespace Merrillfront.Simulator.Ledger.IndexedLaw
 
 open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger
 
-/-- **A country's assessment of a year, indexed back from real cents**: of what the ledger's assessor
+/-- **A country's assessment of a year, indexed back from real cents**: of what the ledger's tax engine
 gives for the year (`tax`, in real cents), the ledger's country `k`'s tax less what it refunds and the
 base of the next year's instalments, each taken as nominal cents at the year's price level `level` as
 `ledger.close` takes them (`Closes.nominalV`; the base no less than nothing, as the close keeps it). The
@@ -43,7 +43,7 @@ def indexedAssessment (tax : books.ledger.Tax) (level : ℕ) (k : Fin 2) : Optio
 law indexed by the year's price level `level`** (`L_y`). Each country's assessment of the year under the
 law of the year, as the specification's engine gives it (`assessed`, the `tax` of
 `assess y law h elections`), is what today's law assesses on the year's amounts deflated by `level`, as
-the ledger's assessor gives it in real cents on the state that stands for the household (`tax`), indexed
+the ledger's tax engine gives it in real cents on the state that stands for the household (`tax`), indexed
 back by `level` with the ledger's rounding (`indexedAssessment`). `country k` is the ledger's country
 `k`: the US, then Canada.
 
@@ -53,7 +53,7 @@ def TodaysLawIndexed {J : Type} (country : Fin 2 → J) (assessed : J → Assess
     (tax : books.ledger.Tax) (level : ℕ) : Prop :=
   ∀ k : Fin 2, indexedAssessment tax level k = some (assessed (country k))
 
-/-- Under the assumption, each country's tax less what it refunds is the assessor's, indexed back. -/
+/-- Under the assumption, each country's tax less what it refunds is the ledger's, indexed back. -/
 theorem TodaysLawIndexed.net {J : Type} {country : Fin 2 → J} {assessed : J → Assessment}
     {tax : books.ledger.Tax} {level : ℕ} (h : TodaysLawIndexed country assessed tax level) (k : Fin 2) :
     ∃ due, Closes.nominalV (tax.due.val[k.val]!).val level = some due ∧
@@ -68,7 +68,7 @@ theorem TodaysLawIndexed.net {J : Type} {country : Fin 2 → J} {assessed : J �
     omega
   · cases hk
 
-/-- **What a year's close recorded of the assessor's tax** `tax`, at the year's price level `level`, as
+/-- **What a year's close recorded of the ledger's tax** `tax`, at the year's price level `level`, as
 `ledger.close` records it: each country's tax, nominal (`Closes.nominalV`), less what was withheld toward
 it (`left`, held to `i64` as `Year.dueP` holds it), and the base of the next year's instalments, nominal,
 no less than nothing (`next`). -/
@@ -78,7 +78,7 @@ def ClosedFrom (cl : books.ledger.Closing) (tax : books.ledger.Tax) (level : ℕ
     (cl.left.val[k.val]!).val = Year.dueP due (cl.withheld.val[k.val]!).val ∧
     (cl.next.val[k.val]!).val = base.toNat
 
-/-- **Under the assumption, a close records the year's assessment**: of a close made from the assessor's
+/-- **Under the assumption, a close records the year's assessment**: of a close made from the ledger's
 tax (`ClosedFrom`), each country's base of the next year's instalments is the assessment's base, and,
 when it fits `i64`, its tax left is the assessment's tax less its refund and what the close records
 withheld. -/
@@ -156,17 +156,17 @@ theorem clip_val {x : I64} {n : U64}
 abbrev zeros (n m : Usize) : Array (Array U64 m) n := Array.repeat n (Array.repeat m 0#u64)
 
 /-- **What a year's close that returns records**: the year's close (`this.closed`) made from the tax
-the assessor returns at the year's price level (`ClosedFrom`), its withholding toward each country the
+the ledger's engine returns at the year's price level (`ClosedFrom`), its withholding toward each country the
 year's (`Closes.withheldV`), the rest of the tax owing as it was; the carried losses and the Canadian
-tax owing the assessor's; the cash as it was; the year's pay
+tax owing the engine's; the cash as it was; the year's pay
 and income figures, payout tallies, gain tallies and sale rows cleared, and the next year's price level
 `level`. -/
-theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State) (a : A)
-    (month : Usize) (level fx : U64) (marks : Option (Array I64 2#usize)) (closed : books.ledger.Closed)
+theorem close_records {A : Type} (AI : books.ledger.Engine A) (st : books.ledger.State) (a : A)
+    (c : books.ledger.Calendar) (month : Usize) (level fx : U64) (marks : Option (Array I64 2#usize)) (closed : books.ledger.Closed)
     (st' : books.ledger.State)
-    (h : books.ledger.close AI st a month level fx marks = Result.ok (core.result.Result.Ok closed, st')) :
+    (h : books.ledger.close AI st a c month level fx marks = Result.ok (core.result.Result.Ok closed, st')) :
     ∃ (tax : books.ledger.Tax) (cl : books.ledger.Closing),
-      AI.assess a false st st.tallies.gains st.tallies.level fx = Result.ok tax ∧
+      books.ledger.assess_year AI a c st month false st.tallies.gains fx = Result.ok (.Ok tax) ∧
       ClosedFrom cl tax st.tallies.level.val ∧
       Closes.withheldV (Figures.rowsOf st.annual.withheld) =
         some ((cl.withheld.val[0]!).val, (cl.withheld.val[1]!).val) ∧
@@ -184,7 +184,15 @@ theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledg
     rw [Result.ok_injective hv]
     exact p
   unfold books.ledger.close at h
-  obtain ⟨tax, htax, h⟩ := bind_returned h
+  obtain ⟨rt, hrt, h⟩ := bind_returned h
+  obtain ⟨cf0, hcf0, h⟩ := bind_returned h
+  cases cf0 with
+  | Break res =>
+    obtain ⟨r1, hr1, h⟩ := bind_returned h
+    obtain ⟨e, rfl⟩ := residual_err hr1
+    simp at h
+  | Continue tax =>
+  have htax := branch_ok hcf0 ▸ hrt
   obtain ⟨w, hw, h⟩ := bind_returned h
   obtain ⟨cf, hcf, h⟩ := bind_returned h
   cases cf with
@@ -314,6 +322,13 @@ theorem close_records {A : Type} (AI : books.ledger.Assessor A) (st : books.ledg
     obtain ⟨m3, -, h⟩ := bind_returned h
     obtain ⟨m4, -, h⟩ := bind_returned h
     obtain ⟨m5, -, h⟩ := bind_returned h
+    obtain ⟨cfd, -, h⟩ := bind_returned h
+    cases cfd with
+    | Break res =>
+      obtain ⟨r1, hr1, h⟩ := bind_returned h
+      obtain ⟨e, rfl⟩ := residual_err hr1
+      simp at h
+    | Continue dying =>
     obtain ⟨m6, -, h⟩ := bind_returned h
     obtain ⟨cf6, -, h⟩ := bind_returned h
     cases cf6 with

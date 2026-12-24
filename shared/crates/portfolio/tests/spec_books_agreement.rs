@@ -47,8 +47,6 @@ fn the_proof_is_about_these_books() {
             "../taxes/src/holding.rs",
             "../taxes/src/returns/sales.rs",
             "../taxes/src/account.rs",
-            "../taxes/src/canada.rs",
-            "../taxes/src/schedule.rs",
             "../Merrillfront/Core/Extracted/Books.lean"
         ]
     );

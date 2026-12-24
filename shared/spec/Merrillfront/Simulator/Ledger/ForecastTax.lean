@@ -16,7 +16,7 @@ country's tax less its refund and its base of the next year's instalments
 (`AccountYear.assessment`), indexed back by the year's price level with the
 ledger's rounding (`Closes.nominalV`). It then proves the ledger's tax of the
 year, made by `account_year`, `taxes::account::assess` and `tax_of`, indexed
-back, is that (`todays_law_indexed`); and that the footing `estimate_open`
+back, is that (`indexed_of_tax`, `RealEngine.year_tax`); and that the footing `estimate_open`
 makes of the open year under that law is the household's estimate
 (`estimate_footing`).
 -/
@@ -94,40 +94,6 @@ theorem indexed_of_tax {F : ℤ × ℤ × ℤ × ℕ × ℕ} {K : List (ℕ × �
     rfl
   · rw [e, hd.2, i64_of_u64 _ (by rw [hbase.2]; exact hb.2), hbase.2]
     rfl
-
-/-- **The ledger's tax is today's law indexed, the forecast's.** For a ledger
-year whose amounts deflate to the engine's year `Y` (`realYear`), within the
-engine's bounds (`fits`, class (a)), of two owners, for the household's
-election to file jointly in the years before which neither died
-(`JointWhileBoth`, class (a)), a US and Canadian law of the year with today's
-figures and shelters reading each filer as the input does (class (a), the
-forecast's law by definition), the input small (class (a)) and each base
-fitting `i64`: `account_year` gives the engine `Y`, `taxes::account::assess`
-assesses it, and every tax `tax_of` makes of that is, indexed back, the
-forecast's tax of `Y` (`forecastTax` of `assessed`). -/
-theorem todays_law_indexed (r : books.ledger.Return) (ca' : books.taxes.canada.Rates) (us : taxes.us.Figures)
-    (fok : figuresOk us) {Y : AccountYear} (hY : realYear r ca' = some Y)
-    (fits : ∀ y, books.ledger.account_year r ca' = .ok (.Ok y) → YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧
-      canadaRatesOk (Bridge.year y).canada)
-    (two : Y.owners.length = 2) {joint : TaxYear → Bool} (hj : Y.JointWhileBoth joint)
-    {ust : TaxTreatment (Y.toInput (figures us)).year (Fin (Y.toInput (figures us)).people) Wrapper Status US.Rates}
-    {ca : TaxTreatment (Y.toInput (figures us)).year (Fin (Y.toInput (figures us)).people) Wrapper Status Canada.Rates}
-    (hus : ust.rates.toFigures = figures us) (hca : ca.rates = Y.canada.at Y.fx Y.per)
-    (hush : ust.shelters = usShelters) (hcash : ca.shelters = canadaShelters)
-    (husv : ∀ p, ust.view ((Y.toInput (figures us)).facts p) = (Y.toInput (figures us)).usView p)
-    (hcav : ∀ p, ca.view ((Y.toInput (figures us)).facts p) = (Y.toInput (figures us)).canadaView p)
-    (hs : (Y.toInput (figures us)).Small)
-    (hb : (assessed Y us joint ust ca).2.2.2.1 < 2 ^ 63 ∧ (assessed Y us joint ust ca).2.2.2.2 < 2 ^ 63) :
-    ∃ y, books.ledger.account_year r ca' = .ok (.Ok y) ∧ yearRead y = Y ∧
-    ∃ A, taxes.account.assess (Bridge.year y) us = .ok (some A) ∧
-      books.ledger.tax_of (Bridge.assessment A) r.level ⦃ res => ∀ tax, res = .Ok tax → ∀ k : Fin 2,
-        IndexedLaw.indexedAssessment tax r.level.val k = forecastTax (assessed Y us joint ust ca) r.level.val k ⦄ := by
-  have hd : Y.filing ≠ [] → (Y.toInput (figures us)).Describes (Y.given (figures us) joint) ust ca := fun hf =>
-    Y.describes (figures us) two (fun h => hf ((Y.filing_nil two).mpr h)) hj hus hca hush hcash husv hcav
-  obtain ⟨y, hy1, hy2, A, hA, hspec⟩ := year_tax_spec r ca' us fok hY fits rfl hs hd
-  refine ⟨y, hy1, hy2, A, hA, WP.spec_mono hspec ?_⟩
-  rintro res hres tax rfl k
-  exact indexed_of_tax hres hb k
 
 /-! ## The open year's estimate under the forecast's law -/
 

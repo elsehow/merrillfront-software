@@ -273,9 +273,9 @@ theorem gain_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
     (hj : Execute.ListedJournal I U spec) {Level Spending Market Paid Receipt E : Type}
     (C : Conv spec Unit Level Spending Market Paid Receipt E Unit) (cash roth level day : U64) (now : Month)
     (after : 5 ≤ TieDues.calendar now) (year : now.taxYear.year = 2027) (n : ℕ) :
-    Tied I reading pool zeroAssessor C person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
+    Tied I reading pool zeroEngine C person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
       (fun _ => zeroReads level.val) n now (stateG cash roth level day) (houseG cash.val roth.val) :=
-  opening_tied I reading pool zeroAssessor C person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
+  opening_tied I reading pool zeroEngine C person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
     (fun _ => zeroReads level.val) hj
     (stateG cash roth level day) (houseG cash.val roth.val) (lotsAt day) units [gainLot] title [] now
     (gain_cash _ _ _ _ _) (gain_lots _ _ _ _) zeroPos (gain_tax _ _ now after year)

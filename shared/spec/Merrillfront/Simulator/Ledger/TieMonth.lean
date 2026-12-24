@@ -374,7 +374,7 @@ theorem trade_skipped [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spe
 /-- The driver's settlement is the pay record, the income record, the payment, the growth and the
 receipt, in that order. -/
 theorem settle_runs [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s s1 s2 s3 s4 : MState M S) (m : Usize)
     (lv : Level) (sp : Spending) (mk : Market) (report : Paid)
     (h1 : (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1)
@@ -391,11 +391,11 @@ theorem settle_runs [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec 
 tax owing (`tallies.canada_owing`), which only the opening and the year's close write. -/
 abbrev Carried := Array (Array U64 3#usize) 2#usize × Array U64 2#usize
 
-/-- **What the run's engine reads besides the household**, for the month tie, of the assessor's
-arguments `A`, the persons `P` and the households `H`: how it reads the ledger's carry into a year
-(`carry`), the run's price level of each year (`level`, class (a)), what the ledger's assessor is told at
+/-- **What the run's engine reads besides the household**, for the month tie, of the year's
+tables `A`, the persons `P` and the households `H`: how it reads the ledger's carry into a year
+(`carry`), the run's price level of each year (`level`, class (a)), what the ledger's engine is handed at
 an assessment (`told`: of its arguments, the exchange rate and the year; class (b) for the simulator's
-shell, `ShellAssessor.ShellTold`),
+simulator, `RealPair.realReads`),
 when a year of a household fits the engine (`fits`, class (a)), the date it reads of a person's death
 (`died p d`: the run dates the death of `p` on `d`, class (a)), and the day the ledger's month `m` dates a
 death in it (`day m`). -/
@@ -412,28 +412,28 @@ instance {A Carry P H : Type} : CoeFun (Reads A Carry P H) (fun _ => Carried →
 /-- **What the driver's close of a month is told**, at the state `s5` the death phase leaves (the
 settlement's if no one dies), the month `m`, the level `closing` there, of the specification's month
 `month`, the readings `R` and the household `h` at the month's end:
-* `assesses`, `withheld_fits`, `month_fits`: in December the assessor's taxes fit the close, an
-  estate's only if the close is given its marks (`CloseOk.Assesses`; of the shell's assessor, from bounds,
+* `assesses`, `withheld_fits`, `month_fits`: in December the ledger's taxes fit the close, an
+  estate's only if the close is given its marks (`CloseOk.Assesses`; of the simulator's engine, from bounds,
   `RealClose.real_assesses`), what the household withheld toward each country in the year fits `u64`, and the
   month is not the ledger's last, so that the year's close returns (`CloseOk.ghost_close_ok`);
 * `level`: in December the level the close sets is the run's of the next year (class (a));
-* `told`, `fits`: in December what the assessor is told of the year, and the
-  year of `h` fitting the engine (`Reads`), so that the year's assessment of `h` is the assessor's tax,
+* `told`, `fits`: in December what the engine is handed of the year, and the
+  year of `h` fitting the engine (`Reads`), so that the year's assessment of `h` is the ledger's tax,
   indexed, and carries what it carries (`TieAny.Agrees`). -/
-structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L} (AI : books.ledger.Assessor A)
+structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L} (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s5 : MState M S) (m : Usize) (closing : Level)
     (month : Month) (R : Readings J P (Fin N) Item) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
     (carry : Reads A Carry P (Household J P (Fin N) Sec W Status Item Carry))
     (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
   assesses : month.index % 12 + 1 = 12 →
-    CloseOk.Assesses AI s5.g (C.assessor s5 m closing) (C.closeArgs s5 m closing false).fx
+    CloseOk.Assesses AI s5.g (C.tables m) C.dates m (C.closeArgs s5 m closing false).fx
       (C.closeArgs s5 m closing false).marks
   withheld_fits : month.index % 12 + 1 = 12 → ∀ k : Fin 2,
     Withheld.toward h.withheld (R.country k) month.taxYear ≤ top
   month_fits : month.index % 12 + 1 = 12 → m.val < Usize.max
   level : month.index % 12 + 1 = 12 → (C.closeArgs s5 m closing false).level.val = carry.level (month + 1).taxYear
   told : month.index % 12 + 1 = 12 →
-    carry.told (C.assessor s5 m closing) (C.closeArgs s5 m closing false).fx month.taxYear
+    carry.told (C.tables m) (C.closeArgs s5 m closing false).fx month.taxYear
   fits : month.index % 12 + 1 = 12 → carry.fits month.taxYear h
 
 /-! ## 4. The month -/
@@ -487,7 +487,7 @@ what it refunds and, toward Canada, what was withheld. `TieAny.settles` proves i
 agreeing (`TieAny.Agrees`). -/
 def Estimated [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
     (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s : MState M S) (m : Usize) (lv : Level) (sp : Spending) (R : Readings J P (Fin N) Item)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
     (month : Month) (law : Laws J P W Status Rates month.taxYear)
@@ -535,7 +535,7 @@ The month's parts correspond:
   side being the month's payouts. -/
 structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
     {M : Spec J P Sec W N L} (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s : MState M S) (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (plans : Plans J W) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
@@ -604,7 +604,7 @@ structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
 * `no_events`: no life event comes from outside. -/
 structure MonthIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
     {M : Spec J P Sec W N L} (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s : MState M S) (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (plans : Plans J W) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
@@ -644,7 +644,7 @@ each, `step` charges no fee and nothing extra is paid; and the year before's clo
 dues read (`DuesFall.prepared`). Whether or not the month's income covers the payment, on any accounts. -/
 theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
     {M : Spec J P Sec W N L} (I : books.postings.Lots L)
-    (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (m : Usize)
     (lv target : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)

@@ -143,11 +143,11 @@ Sheltered accounts' units are ledger state outside the books, governed by `trade
 `withdraw_laws`, not by the journal: the journal's books hold the taxable lots and every account's
 cash. -/
 theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spec J P Sec W N L}
-    {BI : books.ledger.Bequest L} {AI : books.ledger.Assessor A} {canada : J} {person : Fin 2 → P}
+    {BI : books.ledger.Bequest L} {AI : books.ledger.Engine A} {canada : J} {person : Fin 2 → P}
     (hj : ListedJournal I U M) (hb : BequestJournal BI M canada person)
     (C : Conv M S Level Spending Market Paid Receipt E A) :
     -- the month's order
-    (∀ (s s0 : MState M S) m lv tg sp, beginPhase AI C s m lv = Result.ok s0 → TradePre M s0 (C.order s0 m lv tg sp) →
+    (∀ (s s0 : MState M S) m lv tg sp, beginPhase AI C s m = Result.ok s0 → TradePre M s0 (C.order s0 m lv tg sp) →
       (∃ r s', (modelBook I BI AI C).trade s m lv tg sp = Result.ok (r, s') ∧
           (mjournal (M := M) (S := S)).appends s s') ∨
       ((modelBook I BI AI C).trade s m lv tg sp = Result.fail Error.panic ∧
@@ -185,7 +185,7 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
           (mjournal (M := M) (S := S)).appends s s')) ∧
     -- the year's close
     (∀ (s : MState M S) m lv last receipt closed g' g'',
-      s.g.close AI (C.assessor s m lv) m (C.closeArgs s m lv last).level (C.closeArgs s m lv last).fx
+      s.g.close AI (C.tables m) C.dates m (C.closeArgs s m lv last).level (C.closeArgs s m lv last).fx
         (C.closeArgs s m lv last).marks =
           Result.ok (core.result.Result.Ok closed, g') →
       settleLast g' last = Result.ok g'' →
@@ -287,10 +287,10 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
       · exact mjournal.appends_trans ap (shell_appends s' _)
   · intro s m lv last receipt closed g' g'' hr hl
     obtain ⟨s', hk⟩ := keep_returns s g'' (C.afterClose s closed)
-      (by rw [settleLast_lots hl]; exact close_keeps AI s.g _ m _ _ _ _ g' hr)
+      (by rw [settleLast_lots hl]; exact close_keeps AI s.g _ _ m _ _ _ _ g' hr)
     refine ⟨s', ?_, ?_⟩
     · simp [modelBook, hr, hl, hk]
     · rw [mjournal_appends, (keep_spec hk).1]
-      exact journal.appends_trans (Ghost.close_preserves AI s.g _ _ _ _ _ _ _ hr) (settleLast_appends hl)
+      exact journal.appends_trans (Ghost.close_preserves AI s.g _ _ _ _ _ _ _ _ hr) (settleLast_appends hl)
 
 end Merrillfront.Simulator.Ledger.Total

@@ -152,7 +152,7 @@ theorem empty_pass {lots lots' : Inheriting} {bs : Fin 2 → ℕ → RustSpecBoo
 /-- A settlement leaves the real lots, whatever it returns. -/
 theorem settle_keeps_lots {J P Sec W : Type} {N : ℕ} {L S Level Spending Market Paid Receipt E A : Type}
     [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) {s s' : MState M S} {m : Usize} {lv : Level}
     {sp : Spending} {mk : Market} {r : core.result.Result Receipt E}
     (hs : monthly.scheduled.settlement.settle (modelBook I BI AI C) s m lv sp mk = Result.ok (r, s')) :
@@ -257,7 +257,7 @@ theorem last_dues : freshDues zeroAssess may (StepExamples.law may.taxYear) (Ste
 
 /-- **The pay and the payment in the last month correspond**, as in May. -/
 theorem last_income (I : books.postings.Lots Lots.Inheriting) :
-    IncomeIn I Lots.inheritingBI zeroAssessor lastConv { mayState with shell := () } 0#usize () () person
+    IncomeIn I Lots.inheritingBI zeroEngine lastConv { mayState with shell := () } 0#usize () () person
       may.taxYear zeroReadings (house 300_00 0)
       (freshDues zeroAssess may (StepExamples.law may.taxYear) (StepExamples.law may.taxYear.before)
         (house 300_00 0) mayAction lastArgs.noEvents)
@@ -328,9 +328,9 @@ theorem last_grows (s : MState spec Unit) (Y : TaxYear) (g : Household Country P
 
 /-- **The last month's settlement is told as May's**: its inputs (`MonthIn`), without its life events. -/
 theorem last_in (I : books.postings.Lots Lots.Inheriting) :
-    (lastCase I).In I reading pool zeroAssessor lastConv person zeroReadings StepExamples.plans identical
+    (lastCase I).In I reading pool zeroEngine lastConv person zeroReadings StepExamples.plans identical
       zeroAssess mayAction := by
-  show MonthIn I Lots.inheritingBI zeroAssessor lastConv { mayState with shell := () } 0#usize () () ()
+  show MonthIn I Lots.inheritingBI zeroEngine lastConv { mayState with shell := () } 0#usize () () ()
     person may.taxYear zeroReadings StepExamples.plans zeroAssess may (StepExamples.law may.taxYear)
     (StepExamples.law may.taxYear.before) (house 300_00 0) mayAction lastArgs.noEvents 0#u64 0#u64 0#u64 0#u64
     noFacts noFacts fx mayPa
@@ -421,12 +421,12 @@ theorem last_settled (I : books.postings.Lots Lots.Inheriting) {s3 s4 : MState s
     {r : core.result.Result Unit Unit}
     (ht : tradePhase I lastConv mayState 0#usize () () () =
       Result.ok (core.result.Result.Ok (), s3))
-    (hs : monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI zeroAssessor lastConv) s3 0#usize
+    (hs : monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI zeroEngine lastConv) s3 0#usize
       () () () = Result.ok (r, s4)) :
     s4.lots = lotsAt 0#u64 ∧ s4.g.tallies.gains = mayState.g.tallies.gains := by
   obtain rfl : s3 = { mayState with shell := () } := ((Prod.mk.inj (Result.ok_injective ht)).2).symm
-  exact ⟨settle_keeps_lots I Lots.inheritingBI zeroAssessor lastConv hs,
-    congrArg (·.2.1) (TieRows.settle_rows I Lots.inheritingBI zeroAssessor lastConv _ s4 0#usize () () () r hs)⟩
+  exact ⟨settle_keeps_lots I Lots.inheritingBI zeroEngine lastConv hs,
+    congrArg (·.2.1) (TieRows.settle_rows I Lots.inheritingBI zeroEngine lastConv _ s4 0#usize () () () r hs)⟩
 
 /-- The household the month gives of the life events `es` before a death. -/
 abbrev lastBefore (es : List (LifeEvent Person Status)) : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit :=
@@ -550,12 +550,13 @@ theorem ada_at (s1 : MState spec Unit) (E : ∀ k, EmptySleeve (s1.lots.sleeves 
 
 /-! ## 5. The run's end -/
 
-/-- **The last close is told as `LastIn` asks**, at any state the deaths leave: the assessor and the
+/-- **The last close is told as `LastIn` asks**, at any state the deaths leave: the ledger's engine and the
 engine find no tax, nothing was withheld, and the ending's balances are nothing. -/
-theorem last_close (s5 : MState spec Unit) :
-    LastIn zeroAssessor lastConv s5 0#usize () zeroReadings StepExamples.plans zeroAssess zeroCarry may
+theorem last_close {s5 : MState spec Unit}
+    (kr : s5.g.tallies.rows = mayState.g.tallies.rows) (kl : s5.g.tallies.level = twice) :
+    LastIn zeroEngine lastConv s5 0#usize () zeroReadings StepExamples.plans zeroAssess zeroCarry may
       (StepExamples.law may.taxYear) (StepExamples.law may.taxYear.before) lastEnded (fun _ => 0) () where
-  assesses := zero_assesses _ _ _
+  assesses := zero_assesses kr kl
   withheld_fits := by decide +kernel
   month_fits := by scalar_tac
   told := trivial
@@ -569,13 +570,22 @@ theorem last_close (s5 : MState spec Unit) :
 settlement, no estimate, Ben's death as a spouse's (`ben_at`), Ada's as the last (`ada_at`), and the close
 (`last_close`). -/
 theorem last_for (I : books.postings.Lots Lots.Inheriting) :
-    (lastCase I).ForLastDied I reading pool zeroAssessor lastConv person zeroReadings StepExamples.plans identical
+    (lastCase I).ForLastDied I reading pool zeroEngine lastConv person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry (fun _ => 0) () mayAction := by
   have laws := Tie.death_law_facts (StepExamples.law may.taxYear) Country.us Country.canada rfl rfl rfl
   have countries : ∀ j : Country, j = reading.us ∨ j = reading.canada := fun j => by cases j <;> simp [reading]
   refine ⟨last_in I,
     fun s3 r s4 ht hs => ?_⟩
   obtain ⟨l4, g4⟩ := last_settled I ht hs
+  obtain ⟨kr, kl⟩ := quiet_kept I (s := mayState) rfl ht hs
+  have k5 : ∀ {s1 : MState spec Unit}, deathPhase Lots.inheritingBI (s4.stepped benDeath) benDeath = Result.ok s1 → ∀ s5,
+      deathPhase Lots.inheritingBI (s1.stepped adaDeath) adaDeath = Result.ok s5 →
+      s5.g.tallies.rows = mayState.g.tallies.rows ∧ s5.g.tallies.level = twice := by
+    intro s1 h1 s5 h5
+    have a := TieRows.deathPhase_rows h1
+    have b := TieRows.deathPhase_rows h5
+    exact ⟨((congrArg (·.1) b).trans (congrArg (·.1) a)).trans kr,
+      ((congrArg (·.2.2) b).trans (congrArg (·.2.2) a)).trans kl⟩
   have E4 : ∀ k, EmptySleeve (s4.lots.sleeves k) := by rw [l4]; exact empty_open 0#u64
   have l4' : (s4.stepped benDeath).lots = lotsAt 0#u64 := by
     show ({ s4.lots with fx := benDeath.fx, steps := benDeath.steps } : Lots.Inheriting) = _
@@ -585,7 +595,7 @@ theorem last_for (I : books.postings.Lots Lots.Inheriting) :
     ⟨trivial, rfl⟩, fun s1 h1 => ?_⟩
   obtain ⟨E1, -, -, c1⟩ := death_empty (s4.stepped benDeath) s1 E4 benDeath _ rfl (by decide) (q0 := 0#u64) (q1 := 0#u64) rfl h1
   refine ⟨⟨⟨0#usize, true⟩, 0, ada_at (s1.stepped adaDeath) E1 rfl ?_, laws.1, fun h o sv => laws.2.2 h o _ sv,
-    countries, trivial, rfl⟩, fun s5 _ => last_close _⟩
+    countries, trivial, rfl⟩, fun s5 h5 => last_close (k5 h1 s5 h5).1 (k5 h1 s5 h5).2⟩
   show Year.cell s1.g.tallies.gains 0 2 = 0
   rw [c1 0 2, show (s4.stepped benDeath).g.tallies.gains = mayState.g.tallies.gains from g4]
   exact cells_zero 0
@@ -594,9 +604,9 @@ theorem last_for (I : books.postings.Lots Lots.Inheriting) :
 passes the two deaths. -/
 theorem last_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    Tied I reading pool zeroAssessor lastConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) 0
+    Tied I reading pool zeroEngine lastConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) 0
       may mayState (house 300_00 0) :=
-  opening_tied I reading pool zeroAssessor lastConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
+  opening_tied I reading pool zeroEngine lastConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
     (fun _ => zeroCarry) hj mayState (house 300_00 0) (lotsAt 0#u64) units [] title [rrspLot] may (opening_cash _ _ _ _ _)
     (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 may (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
@@ -611,7 +621,7 @@ the household `step` gives, with the ending's balances as its dues. Neither deat
 told on the two sides, with the children the heirs `house` names. -/
 theorem last_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    ∃ s', RanLast I reading pool zeroAssessor lastConv mayState lastArgs s' ∧
+    ∃ s', RanLast I reading pool zeroEngine lastConv mayState lastArgs s' ∧
       CashCorr spec.taxable spec.held s'.g.cash lastEnded
         (ending zeroAssess StepExamples.plans may (StepExamples.law may.taxYear)
           (StepExamples.law may.taxYear.before) lastEnded (fun _ => 0) ()).balances := by

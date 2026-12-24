@@ -52,7 +52,7 @@
 //! explicit input; nothing here describes a particular household.
 
 use books::ledger::{
-    self, Annual, Assessor, Calendar, Cash, Owing, Pay, State, Tallies, Tax as TaxBill, Who,
+    self, Annual, Calendar, Cash, Owing, Pay, State, Tallies, Tax as TaxBill, Who,
 };
 use books::lots::{PURCHASE_HOLDING, Pick};
 use books::postings::{Account, Fault, Lots, Rates};
@@ -957,19 +957,15 @@ impl Ledger {
     /// toward it while the year is open (not yet closed in `owing.this`).
     fn year_so_far(&self) -> i64 {
         let tax = self.assess_open_year(self.fx);
-        ledger::estimate_open(&tax, &self.state, self.state.tallies.level)
+        ledger::estimate_open(&tax, &self.state)
             .expect("the year's tax fits")
             .0
     }
 
     /// **The start of a month**, before anything of it (`ledger::begin_month`).
     pub(crate) fn begin_month(&mut self, month: usize) {
-        let engine = Engine {
-            calendar: &self.calendar,
-            table: self.owners.table,
-            month,
-        };
-        ledger::begin_month(&mut self.state, &engine, &self.calendar, month, self.fx)
+        let table = self.owners.tables.of(self.year_of(month));
+        ledger::begin_month(&mut self.state, table, &self.calendar, month, self.fx)
             .expect("the year's tax fits");
     }
 
@@ -1263,18 +1259,22 @@ impl Ledger {
     /// The open tax year's return as a close now would assess it, at the
     /// exchange rate `fx`: its figures as they stand, at its price level.
     fn assess_open_year(&self, fx: u64) -> TaxBill {
-        let Tallies { gains, level, .. } = &self.state.tallies;
-        self.engine(self.state.who.tax_month)
-            .assess(false, &self.state, gains, *level, fx)
+        let (st, month) = (&self.state, self.state.who.tax_month);
+        ledger::assess_year(
+            self.owners.tables.of(self.year_of(month)),
+            &self.calendar,
+            st,
+            month,
+            false,
+            &st.tallies.gains,
+            fx,
+        )
+        .expect("the year's tax fits")
     }
 
-    /// The tax engine for the tax year of a modeled month.
-    fn engine(&self, month: usize) -> Engine<'_> {
-        Engine {
-            calendar: &self.calendar,
-            table: self.owners.table,
-            month,
-        }
+    /// The tax year of the run's month `month`.
+    fn year_of(&self, month: usize) -> u128 {
+        ledger::day_of(&self.calendar, month).year
     }
 
     /// Tax on the taxable account's unrealized gains if they were realized
@@ -1338,10 +1338,11 @@ impl Ledger {
             .tallies
             .canada_owing
             .map(|c| year::real_us(c, level).expect("the year's amounts fit"));
-        let bill = owners::assess(
-            self.owners.table,
+        let year = self.year_of(month);
+        let bill = ledger::assess(
+            self.owners.tables.of(year),
             &ledger::Return {
-                year: ledger::day_of(&self.calendar, month).year,
+                year,
                 born: self.calendar.born,
                 died: ledger::deaths(&self.calendar, &self.state.who),
                 terminal: None,
@@ -1356,6 +1357,7 @@ impl Ledger {
                 fx,
             },
         )
+        .expect("the year's tax fits")
         .gains;
         (bill as f64 * spread / 100.).max(0.)
     }
@@ -1393,11 +1395,11 @@ impl Ledger {
         // The close follows the month's growth, so today's level is the next
         // tax year's, at its first month.
         let next_level = self.level();
-        // The engine reads the state it is given, not the ledger's.
-        let mut state = std::mem::take(&mut self.state);
+        let table = self.owners.tables.of(self.year_of(month));
         let closed = ledger::close(
-            &mut state,
-            &self.engine(month),
+            &mut self.state,
+            table,
+            &self.calendar,
             month,
             next_level,
             fx,
@@ -1405,9 +1407,8 @@ impl Ledger {
         )
         .expect("the bill fits");
         if last {
-            ledger::settle_up(&mut state.cash, &mut state.owing).expect("the bill fits");
+            ledger::settle_up(&mut self.state.cash, &mut self.state.owing).expect("the bill fits");
         }
-        self.state = state;
         self.assessed_tax += self.real(closed.liability);
         self.tax_settlements += self.real(closed.due);
         self.realized_gain_tax += self.real(closed.gains);
@@ -1419,21 +1420,6 @@ impl Ledger {
             estate = (available - self.real(self.closed_pending())).max(0.);
         }
         estate
-    }
-}
-
-/// The tax engine for the tax year of `month`, behind the ledger's seam.
-struct Engine<'a> {
-    calendar: &'a Calendar,
-    table: i32,
-    month: usize,
-}
-
-impl Assessor for Engine<'_> {
-    fn assess(&self, estate: bool, state: &State, gains: &Gains, level: u64, fx: u64) -> TaxBill {
-        let year = ledger::year_return(self.calendar, state, self.month, estate, gains, level, fx)
-            .expect("the year's sales fit");
-        owners::assess(self.table, &year)
     }
 }
 
@@ -1622,9 +1608,8 @@ mod tests {
             terminal: None,
             fx: RATE,
             per: RATE,
-            canada,
         };
-        tax::engine::taxes::account::assess(&year, us).unwrap()
+        tax::engine::taxes::account::assess(&year, us, &canada).unwrap()
     }
 
     /// The two filers of the invented household, Ada and Ben.

@@ -249,7 +249,8 @@ run_cmd do
   covers ``books.ledger.account_year ``Merrillfront.Simulator.Ledger.AccountReturn.account_year_spec
   covers ``books.ledger.account_year ``Merrillfront.Simulator.Ledger.AccountReturn.year_tax_spec
   covers ``books.ledger.tax_of ``Merrillfront.Simulator.Ledger.AccountReturn.tax_of_spec
-  covers ``books.ledger.tax_of ``Merrillfront.Simulator.Ledger.ForecastTax.todays_law_indexed
+  covers ``books.ledger.assess ``Merrillfront.Simulator.Ledger.RealEngine.year_tax
+  covers ``books.ledger.assess_year ``Merrillfront.Simulator.Ledger.RealPair.real_close
   covers ``books.ledger.estimate_open ``Merrillfront.Simulator.Ledger.AccountReturn.estimate_open_spec
   covers ``books.ledger.month_of ``Merrillfront.Simulator.Ledger.BeginMonth.month_of_eq
   covers ``books.ledger.closes_year ``Merrillfront.Simulator.Ledger.BeginMonth.closes_year_eq
@@ -267,9 +268,9 @@ run_cmd do
   covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.Closes.ledger_pay_cash_died
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_died
   -- The year's figures of a state: the day of the assessment, the days of the deaths, the state's tables.
-  covers ``books.ledger.day_of ``Merrillfront.Simulator.Ledger.ShellAssessor.day_of_spec
-  covers ``books.ledger.year_return ``Merrillfront.Simulator.Ledger.ShellAssessor.year_return_read
-  covers ``books.ledger.year_return ``Merrillfront.Simulator.Ledger.ShellAssessor.year_return_returns
+  covers ``books.ledger.day_of ``Merrillfront.Simulator.Ledger.RealEngine.day_of_spec
+  covers ``books.ledger.year_return ``Merrillfront.Simulator.Ledger.RealEngine.year_return_read
+  covers ``books.ledger.year_return ``Merrillfront.Simulator.Ledger.RealEngine.year_return_returns
   -- A sleeve's passing at a death: the books it leaves, and the gain it returns, each pool the dead
   -- owner holds at its value less its cost; with the other sleeve's, what the specification's death
   -- realizes for the dead owner in Canada beyond their sales (`Tie.deemed_residual`, in `passes_gains`).

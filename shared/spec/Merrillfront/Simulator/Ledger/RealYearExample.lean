@@ -13,11 +13,11 @@ $2,000.00 US. The ledger's state holds the year's figures (`state`), the househo
 
 Everything the real pair takes of a year is met by this one household together:
 
-* the forecast's law (`RealCloseExample.law_ok`), the state standing for the household (`stands`), the
-  shell's assessor told of the year (`told`), the year fitting
+* the forecast's law (`RealCloseExample.law_ok`), the state standing for the household (`stands`), December
+  being of the year (`dated`), the year fitting
   (`fit`), the household's year deflating to `RealCloseExample.couple` (`year_eq`), and its tax within
   the bound;
-* so the shell's assessor returns a tax that fits the close (`filed_fits`, by `RealClose.real_assesses`),
+* so the ledger assesses a tax that fits the close (`filed_fits`, by `RealClose.real_assesses`),
   through `ledger::account_year`, `taxes::account::assess` and `ledger::tax_of`, and that tax is the
   forecast's, indexed: nothing due to the US and $13,169.15 US to Canada (`filed`).
 
@@ -35,7 +35,7 @@ namespace Merrillfront.Simulator.Ledger.RealYearExample
 
 open Merrillfront Merrillfront.Law Merrillfront.Law.Engine Merrillfront.Law.RustTaxes Merrillfront.Cast
 open Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.AccountReturn
-  Merrillfront.Simulator.Ledger.HouseholdYear Merrillfront.Simulator.Ledger.ShellAssessor
+  Merrillfront.Simulator.Ledger.HouseholdYear Merrillfront.Simulator.Ledger.RealEngine
   Merrillfront.Simulator.Ledger.ForecastTax Merrillfront.Simulator.Ledger.RealPair
   Merrillfront.Simulator.Ledger.RealClose Merrillfront.Simulator.Ledger.RealCloseExample
   Merrillfront.HouseholdExamples
@@ -164,7 +164,7 @@ theorem stands (newYear : Bool) : Stands (run newYear) filer year state where
       have all : ∀ k, diedOf (run newYear) filer year k = none := by cases newYear <;> decide +kernel
       rw [all k]; fin_cases k <;> rfl⟩
 
-/-! ## What the shell's assessor is told -/
+/-! ## What the close passes -/
 
 /-- The exchange rate the close passes. -/
 def rateU : U64 := 730_000_000_000#u64
@@ -173,12 +173,9 @@ theorem few (k : ℕ) (hk : k < 2) : (Year.rowsOf rows k 0).length + (Year.rowsO
   obtain rfl | rfl : k = 0 ∨ k = 1 := by omega
   all_goals decide +kernel
 
-/-- **What the shell's assessor holds at the close**: the run's calendar, December, and the year's tables. -/
-def args (newYear : Bool) : ShellArgs := ⟨(run newYear).calendar, 11#usize, us2026, ca2026⟩
-
-theorem told (newYear : Bool) :
-    ShellTold (args newYear) (run newYear).calendar year (law.us year) ((run newYear).canada year) :=
-  ⟨rfl, by cases newYear <;> rfl, rfl, rfl⟩
+/-- The run's month 11 is December of the year filed. -/
+theorem dated (newYear : Bool) : (dayOf (run newYear).calendar 11#usize).taxYear = year := by
+  cases newYear <;> rfl
 
 /-! ## The year fits -/
 
@@ -233,16 +230,15 @@ theorem owner_fits {o : books.taxes.account.Owner} {w : AccountOwner} (h : owner
   refine ⟨a, b, c, d, e, f, g, hb, ?_⟩
   simp [Bridge.owner, hd]
 
-/-- **The couple's Rust year is within the engine's bounds**, of any return with the run's dates and
-table. -/
+/-- **The couple's Rust year is within the engine's bounds**, of any return with the run's dates. -/
 theorem bounds (newYear : Bool) (r : books.ledger.Return) (y : books.taxes.account.Year)
     (hb : r.born = (run newYear).calendar.born)
     (hd : ∀ k : Fin 2, r.died.val[k.val]'(by simpa using k.isLt) = diedOf (run newYear) filer year k)
-    (hy : books.ledger.account_year r ca2026 = .ok (.Ok y)) (hr : yearRead y = couple newYear) :
-    YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧ canadaRatesOk (Bridge.year y).canada := by
-  have k := account_year_keeps r ca2026
+    (hy : books.ledger.account_year r = .ok (.Ok y)) (hr : yearRead ca2026 y = couple newYear) :
+    YearFits ca2026 (Bridge.year y) ∧ RowsFit (Bridge.year y) := by
+  have k := account_year_keeps r
   rw [hy, WP.spec_ok] at k
-  obtain ⟨hca, dates⟩ := k y rfl
+  have dates := k y rfl
   have own := congrArg AccountYear.owners hr
   obtain ⟨o0, o1, ho⟩ : ∃ o0 o1, y.owners.val = [o0, o1] := by
     refine List.length_eq_two.mp ?_
@@ -289,7 +285,7 @@ theorem bounds (newYear : Bool) (r : books.ledger.Return) (y : books.taxes.accou
   have s1 := sales o1 m1 _ own'.2 (.inl rfl)
   have os : (Bridge.year y).owners.val = [Bridge.owner o0, Bridge.owner o1] := by
     simp [Bridge.year, Bridge.vmap_val, ho]
-  refine ⟨⟨by simp [alloc.vec.Vec.length, os], ?_, ?_, ?_, ?_⟩, ⟨?_, ?_⟩, ?_⟩
+  refine ⟨⟨by simp [alloc.vec.Vec.length, os], ?_, ?_, ?_, ?_⟩, ⟨?_, ?_⟩⟩
   · rw [os]
     intro o m
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
@@ -300,8 +296,8 @@ theorem bounds (newYear : Bool) (r : books.ledger.Return) (y : books.taxes.accou
     rw [hfx]; decide
   · show 0 < y.per.val ∧ y.per.val ≤ 2 ^ 64
     rw [hper, rate_eq]; decide
-  · show AtFits y.fx.val (Bridge.rates y.canada)
-    rw [hfx, hca]
+  · show AtFits y.fx.val ca2026
+    rw [hfx]
     unfold AtFits PartFits fitsAt
     rw [show U128.max = 2 ^ 128 - 1 by scalar_tac]
     decide +kernel
@@ -316,10 +312,6 @@ theorem bounds (newYear : Bool) (r : books.ledger.Return) (y : books.taxes.accou
     have := s0.2
     have := s1.2
     omega
-  · show canadaRatesOk (Bridge.rates y.canada)
-    rw [hca]
-    unfold canadaRatesOk partOk scheduleOk
-    decide +kernel
 
 /-- **The household's year fits** (`RealPair.YearFit`), Ada born on March 2 or on January 1. -/
 theorem fit (newYear : Bool) : YearFit (run newYear) law filer year := by
@@ -338,23 +330,25 @@ theorem fit (newYear : Bool) : YearFit (run newYear) law filer year := by
 
 /-! ## The year, filed -/
 
-/-- **The shell's assessor's taxes fit the year's close.** -/
-theorem filed_fits (newYear : Bool) : CloseOk.Assesses shellAssessor ghost (args newYear) rateU none :=
-  real_assesses (run newYear) law (law_ok _ (fun _ => rfl) fun _ => rfl) filer year (args newYear) ghost rateU none
-    (told newYear) rfl (stands newYear) (fit newYear) ⟨_, year_eq newYear, couple_within newYear⟩
+/-- **The taxes assessed fit the year's close.** -/
+theorem filed_fits (newYear : Bool) :
+    CloseOk.Assesses engine ghost ⟨us2026, ca2026⟩ (run newYear).calendar 11#usize rateU none :=
+  real_assesses (run newYear) law (law_ok _ (fun _ => rfl) fun _ => rfl) filer year 11#usize ghost rateU none
+    (dated newYear) rfl (stands newYear) (fit newYear) ⟨_, year_eq newYear, couple_within newYear⟩
     (by cases newYear <;> decide +kernel) (fun _ e => nomatch e)
 
-/-- **The year, filed**: the shell's assessor returns a tax, and each country's, indexed, is the forecast's:
+/-- **The year, filed**: the ledger assesses a tax, and each country's, indexed, is the forecast's:
 nothing due to the US and $13,169.15 US to Canada, neither with a base of the next year's instalments. -/
 theorem filed (newYear : Bool) : ∃ tax,
-    shellAssessor.assess (args newYear) false state state.tallies.gains state.tallies.level rateU = .ok tax ∧
+    books.ledger.assess_year engine ⟨us2026, ca2026⟩ (run newYear).calendar state 11#usize false state.tallies.gains
+        rateU = .ok (.Ok tax) ∧
       IndexedLaw.indexedAssessment tax state.tallies.level.val 0 = some ⟨0, 0, 0⟩ ∧
       IndexedLaw.indexedAssessment tax state.tallies.level.val 1 = some ⟨13_169_15, 0, 0⟩ := by
-  obtain ⟨tax, ht, -⟩ := Journal.ok_of_spec (filed_fits newYear).1
+  obtain ⟨_, ht, tax, rfl, -⟩ := Journal.ok_of_spec (filed_fits newYear).1
   refine ⟨tax, ht, ?_⟩
   have h := (real_close (W := Wrapper) (Status := Status) (Rates := Rates) (Election := Unit) (run newYear) law
-    (fun | .us => 0 | .canada => 1) (by cases newYear <;> decide +kernel) (law_ok _ (fun _ => rfl) fun _ => rfl) filer year (args newYear) state
-    rateU (told newYear) rfl (stands newYear) (fit newYear) tax ht
+    (fun | .us => 0 | .canada => 1) (by cases newYear <;> decide +kernel) (law_ok _ (fun _ => rfl) fun _ => rfl) filer year 11#usize state
+    rateU (dated newYear) rfl (stands newYear) (fit newYear) tax ht
     (fun j => (StepExamples.law year j)) ()).1
   have e0 := h 0
   have e1 := h 1

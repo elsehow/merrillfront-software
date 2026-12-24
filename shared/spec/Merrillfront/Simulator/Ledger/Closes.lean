@@ -7,7 +7,7 @@ public import Merrillfront.Simulator.Ledger.Figures
 /-!
 # The year close and the death
 
-What `ledger.close` computes for any assessor, and what `ledger.pass` computes for any bequest.
+What `ledger.close` computes for any tax engine, and what `ledger.pass` computes for any bequest.
 -/
 
 @[expose] public section
@@ -232,13 +232,13 @@ theorem ledger_pass_death_fails {B : Type} (BI : books.ledger.Bequest B) (who : 
     omega
   exact ⟨Error.arrayOutOfBounds, by simp [Array.update, hn]⟩
 
-/-- Whatever the assessor answers, a close that returns leaves the cash as it was: every account
+/-- Whatever the engine answers, a close that returns leaves the cash as it was: every account
 (cash and units) and the bill. Only the tallies, the month, the figures and the tax owing move. -/
-theorem ledger_close_cash {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State)
-    (a : A) (month : Usize) (level fx : U64)
+theorem ledger_close_cash {A : Type} (AI : books.ledger.Engine A) (st : books.ledger.State)
+    (a : A) (c : books.ledger.Calendar) (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize)) (r : core.result.Result books.ledger.Closed books.postings.Fault)
     (st' : books.ledger.State)
-    (h : books.ledger.close AI st a month level fx estate_marks = Result.ok (r, st')) :
+    (h : books.ledger.close AI st a c month level fx estate_marks = Result.ok (r, st')) :
     st'.cash = st.cash := by
   unfold books.ledger.close at h
   repeat' (first
@@ -247,11 +247,11 @@ theorem ledger_close_cash {A : Type} (AI : books.ledger.Assessor A) (st : books.
     | (have e := Result.ok_injective h; simp only [Prod.mk.injEq] at e; rw [← e.2]))
 
 /-- A close keeps the month each owner died. -/
-theorem ledger_close_died {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State)
-    (a : A) (month : Usize) (level fx : U64)
+theorem ledger_close_died {A : Type} (AI : books.ledger.Engine A) (st : books.ledger.State)
+    (a : A) (c : books.ledger.Calendar) (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize)) (r : core.result.Result books.ledger.Closed books.postings.Fault)
     (st' : books.ledger.State)
-    (h : books.ledger.close AI st a month level fx estate_marks = Result.ok (r, st')) :
+    (h : books.ledger.close AI st a c month level fx estate_marks = Result.ok (r, st')) :
     st'.who.died = st.who.died := by
   unfold books.ledger.close at h
   repeat' (first
@@ -307,41 +307,41 @@ theorem ledger_pass_died {B : Type} (BI : books.ledger.Bequest B) (who who' : bo
     | none => simp [hx] at hd
     | some _ => simp only [hx, Result.ok.injEq] at hd; exact hd.symm
 
-theorem ledger_close_accounts {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State)
-    (a : A) (month : Usize) (level fx : U64)
+theorem ledger_close_accounts {A : Type} (AI : books.ledger.Engine A) (st : books.ledger.State)
+    (a : A) (c : books.ledger.Calendar) (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize)) (r : core.result.Result books.ledger.Closed books.postings.Fault)
     (st' : books.ledger.State)
-    (h : books.ledger.close AI st a month level fx estate_marks = Result.ok (r, st')) :
+    (h : books.ledger.close AI st a c month level fx estate_marks = Result.ok (r, st')) :
     st'.cash.accounts = st.cash.accounts := by
-  rw [ledger_close_cash AI st a month level fx estate_marks r st' h]
+  rw [ledger_close_cash AI st a c month level fx estate_marks r st' h]
 
 /-- A year's assessment on the state the journal reads: `ledger.close` on the whole ledger state
 (cash, tallies, who, pay, annual, the tax owing). It posts nothing: no cash and no lot moves, the bill (outside
 the books) and the figures change. -/
-def _root_.Merrillfront.Simulator.Ledger.Journal.Ghost.close {A : Type} (AI : books.ledger.Assessor A) (s : Ghost J P Sec W N) (a : A)
-    (month : Usize) (level fx : U64)
+def _root_.Merrillfront.Simulator.Ledger.Journal.Ghost.close {A : Type} (AI : books.ledger.Engine A) (s : Ghost J P Sec W N) (a : A)
+    (c : books.ledger.Calendar) (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize)) :
     Result (core.result.Result books.ledger.Closed books.postings.Fault × Ghost J P Sec W N) := do
-  let (r, st') ← books.ledger.close AI ⟨s.cash, s.tallies, s.who, s.pay, s.annual, s.owing, s.estimate⟩ a month
+  let (r, st') ← books.ledger.close AI ⟨s.cash, s.tallies, s.who, s.pay, s.annual, s.owing, s.estimate⟩ a c month
     level fx estate_marks
   let s' : Ghost J P Sec W N :=
     { s with cash := st'.cash, tallies := st'.tallies, who := st'.who, pay := st'.pay,
              annual := st'.annual, owing := st'.owing, estimate := st'.estimate }
   Result.ok (r, s')
 
-/-- A year's assessment appends nothing, whatever the assessor answers and whether the bill was
+/-- A year's assessment appends nothing, whatever the engine answers and whether the bill was
 posted or refused: the accounts, the lots and the entries are as they were, so the denoted books
 are unchanged. -/
-theorem _root_.Merrillfront.Simulator.Ledger.Journal.Ghost.close_preserves [DecidableEq J] {A : Type} (AI : books.ledger.Assessor A)
-    (s : Ghost J P Sec W N) (a : A) (month : Usize) (level fx : U64)
+theorem _root_.Merrillfront.Simulator.Ledger.Journal.Ghost.close_preserves [DecidableEq J] {A : Type} (AI : books.ledger.Engine A)
+    (s : Ghost J P Sec W N) (a : A) (c : books.ledger.Calendar) (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize)) :
-    Preserves journal.appends s (s.close AI a month level fx estate_marks) := by
+    Preserves journal.appends s (s.close AI a c month level fx estate_marks) := by
   intro value closing h
   unfold Journal.Ghost.close at h
   obtain ⟨⟨r, st'⟩, hc, hh⟩ := bind_returned h
   have hcl := (Prod.mk.inj (Result.ok_injective hh)).2
   subst hcl
-  have hacc := ledger_close_accounts AI _ a month level fx estate_marks r st' hc
+  have hacc := ledger_close_accounts AI _ a c month level fx estate_marks r st' hc
   apply journal.appends_of_unchanged
   exact ⟨by simp [journal, hacc], by simp [journal]⟩
 

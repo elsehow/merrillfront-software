@@ -56,7 +56,7 @@ def us2026 : taxes.us.Figures :=
     ⟨u r.limits.deferral, u r.limits.catchUp, u r.limits.catchUpAt60, u r.limits.rothCatchUp, u r.limits.ira,
       u r.limits.iraCatchUp⟩⟩
 
-def caPart (p : Canada.Part) : books.taxes.canada.Part :=
+def caPart (p : Canada.Part) : taxes.canada.Part :=
   ⟨⟨vec (p.schedule.bands.map fun b => ⟨u b.width, u b.rate.millionths⟩), u p.schedule.top.millionths⟩, u p.basic,
     u p.basicCut, u p.basicFrom, u p.basicWidth, ⟨u p.age.amount, u p.age.start, u p.age.rate.millionths⟩,
     u p.pension, u p.employment, ⟨u p.reduction.amount, u p.reduction.start, u p.reduction.rate.millionths⟩,
@@ -64,7 +64,7 @@ def caPart (p : Canada.Part) : books.taxes.canada.Part :=
     u p.giftRate.millionths, u p.giftFirst⟩
 
 /-- Canada's figures of 2026 (`Canada.rates2026`), in Rust. -/
-def ca2026 : books.taxes.canada.Rates :=
+def ca2026 : taxes.canada.Rates :=
   let r := Canada.rates2026
   ⟨u r.rrspLimit, caPart r.federal, caPart r.province,
     ⟨u r.payroll.exemption, u r.payroll.contributory, u r.payroll.additional, u r.payroll.insurable,
@@ -81,7 +81,11 @@ theorem us2026_ok : figuresOk us2026 := by
   unfold scheduleOk
   cases f <;> decide +kernel
 
-theorem ca2026_read : canadaRates (Bridge.rates ca2026) = Canada.rates2026 := by rfl
+theorem ca2026_read : canadaRates ca2026 = Canada.rates2026 := by rfl
+
+theorem ca2026_ok : canadaRatesOk ca2026 := by
+  unfold canadaRatesOk partOk scheduleOk
+  decide +kernel
 
 /-! ## The forecast's law -/
 
@@ -103,6 +107,7 @@ def law : ForecastLaw where
 theorem law_ok {J P Sec Item : Type} {N : ℕ} (c : Run J P Sec N Item) (hfx : ∀ yr, c.fx yr = fx)
     (hca : ∀ yr, c.canada yr = ca2026) : LawOk c law where
   us_ok _ := us2026_ok
+  ca_ok yr := hca yr ▸ ca2026_ok
   us _ _ := us2026_read
   ca yr n := by rw [hca, ca2026_read, hfx]; rfl
   us_shelters _ _ := rfl
@@ -148,7 +153,7 @@ def ben : AccountOwner :=
 
 /-- The couple's 2028. -/
 def couple (newYear : Bool) : AccountYear :=
-  ⟨2028, [ada newYear, ben], none, fx, books.postings.RATE.val, canadaRates (Bridge.rates ca2026)⟩
+  ⟨2028, [ada newYear, ben], none, fx, books.postings.RATE.val, canadaRates ca2026⟩
 
 /-- An estate's quote of the couple's 2028, on its last day, Ada's Canadian gain larger by $40,000.00. -/
 def estate : AccountYear :=

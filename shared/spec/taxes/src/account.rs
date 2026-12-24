@@ -64,7 +64,7 @@ pub struct Owner {
 
 /// A year of the ledger: its owners in household order, two spouses; the
 /// day every owner who files is taken to die on, if the year is an estate's
-/// quote; the rate; and Canada's table in Canadian cents.
+/// quote; and the rate.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Year {
     pub year: u128,
@@ -72,7 +72,6 @@ pub struct Year {
     pub terminal: Option<Date>,
     pub fx: u128,
     pub per: u128,
-    pub canada: Rates,
 }
 
 /// What an owner carries out of the year: the Canadian net tax owing, US
@@ -411,7 +410,7 @@ pub fn filing(y: &Year) -> Vec<usize> {
 
 /// **The engine's input for the year** (`AccountYear.input`), for the
 /// owners in `filing`, one or two, with the US's figures.
-pub fn input(y: &Year, filing: &Vec<usize>, us_figures: Figures) -> Input {
+pub fn input(y: &Year, filing: &Vec<usize>, us_figures: Figures, canada: &Rates) -> Input {
     let date = Date {
         year: y.year,
         month: 12,
@@ -445,7 +444,7 @@ pub fn input(y: &Year, filing: &Vec<usize>, us_figures: Figures) -> Input {
         us_shelters: US_SHELTERS,
         canada_shelters: CANADA_SHELTERS,
         us_figures,
-        canada_rates: canada_at(&y.canada, y.fx, y.per),
+        canada_rates: canada_at(canada, y.fx, y.per),
         paid,
         sales,
     }
@@ -568,8 +567,8 @@ fn without_capital(x: &mut Input, due: (i128, i128)) -> (i128, i128) {
 }
 
 /// The year's tax for the owners in `filing`, which the engine takes.
-fn tax(y: &Year, filing: &Vec<usize>, us_figures: Figures) -> Assessment {
-    let mut x = input(y, filing, us_figures);
+fn tax(y: &Year, filing: &Vec<usize>, us_figures: Figures, canada: &Rates) -> Assessment {
+    let mut x = input(y, filing, us_figures, canada);
     let settled = returns::assess(&x);
     let due = net_due(&settled.year);
     let kept = keep(y, filing, &settled);
@@ -584,12 +583,13 @@ fn tax(y: &Year, filing: &Vec<usize>, us_figures: Figures) -> Assessment {
     }
 }
 
-/// **The year's tax** (`AccountYear.assess`), with the US's figures:
+/// **The year's tax** (`AccountYear.assess`), with the US's figures and
+/// Canada's table in Canadian cents:
 /// nothing if no owner files; else the engine's assessment, and the same
 /// without gains, sales or carried losses, whose difference is what they
 /// add; and what each owner who files and has not died keeps. None if the
 /// engine does not take the owners' figures.
-pub fn assess(y: &Year, us_figures: Figures) -> Option<Assessment> {
+pub fn assess(y: &Year, us_figures: Figures, canada: &Rates) -> Option<Assessment> {
     let filing = filing(y);
     if filing.len() == 0 {
         Some(Assessment {
@@ -601,7 +601,7 @@ pub fn assess(y: &Year, us_figures: Figures) -> Option<Assessment> {
             kept: none_kept(y.owners.len()),
         })
     } else if takes(y, &filing) {
-        Some(tax(y, &filing, us_figures))
+        Some(tax(y, &filing, us_figures, canada))
     } else {
         None
     }

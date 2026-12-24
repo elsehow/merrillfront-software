@@ -193,7 +193,7 @@ theorem keep_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J 
 
 /-- The pay record leaves the lots, the cash and the owners. -/
 theorem record_wages_keeps [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s s1 : MState M S) (m : Usize) (lv : Level)
     (sp : Spending) (h : (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1) :
     s1.lots = s.lots ∧ s1.g.cash = s.g.cash ∧ s1.g.who = s.g.who := by
@@ -214,7 +214,7 @@ theorem record_wages_keeps [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M 
 
 /-- The income record leaves the lots, the cash and the owners. -/
 theorem record_income_keeps [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s s1 : MState M S) (lv : Level)
     (sp : Spending) (h : (modelBook I BI AI C).record_income s lv sp = Result.ok s1) :
     s1.lots = s.lots ∧ s1.g.cash = s.g.cash ∧ s1.g.who = s.g.who := by
@@ -235,7 +235,7 @@ theorem record_income_keeps [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M
 
 /-- The growth leaves the lots. -/
 theorem grow_keeps_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s s' : MState M S) (sp : Spending) (mk : Market)
     (h : (modelBook I BI AI C).grow s sp mk = Result.ok s') : s'.lots = s.lots := by
   simp only [modelBook] at h
@@ -248,7 +248,7 @@ theorem grow_keeps_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : S
 them. -/
 theorem pay_keeps_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
     (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s2 s3 : MState M S) (m : Usize) (sp : Spending) (r : core.result.Result Paid E)
     (h : (modelBook I BI AI C).pay s2 m sp = Result.ok (r, s3)) : s3.lots = s2.lots := by
   simp only [modelBook] at h
@@ -279,7 +279,7 @@ theorem pay_keeps_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Sp
 /-- **A settlement leaves the real lots.** -/
 theorem settle_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
     (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S)
     (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
     (s1 s2 s3 s4 : MState M S) (r : core.result.Result Paid E)
     (h1 : (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1)
@@ -299,7 +299,7 @@ settlement returns (which the close after it leaves, by `quiet_month`) has lots 
 the household `step` gives. -/
 theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
     {M : Spec J P Sec W N L} (I : books.postings.Lots L)
-    (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (m : Usize)
     (lv : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)

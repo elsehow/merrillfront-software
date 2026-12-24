@@ -7,7 +7,7 @@ public import Merrillfront.Law.Engine.Proof.AccountAssess
 /-!
 # The ledger's year, as the engine is given it and as its tax comes back
 
-The shell assesses a year in three calls: `books::ledger::account_year` gives
+`books::ledger::assess` assesses a year in three steps: `books::ledger::account_year` gives
 the engine the ledger's year, every amount deflated once by the year's price
 level (`account_year_spec`: the year read is `realYear`); `taxes::account::assess`
 assesses it (`RustTaxes.account_assess_spec`); `books::ledger::tax_of` gives
@@ -48,23 +48,8 @@ def owner (o : books.taxes.account.Owner) : taxes.account.Owner :=
     o.cpp, o.oas, o.governmental, o.us_short, o.us_long, o.canada_gain, o.short_loss, o.long_loss,
     o.canada_loss, o.withheld, o.owing, vmap sale o.sales⟩
 
-def tapered (t : books.taxes.canada.Tapered) : taxes.canada.Tapered := ⟨t.amount, t.start, t.rate⟩
-
-def fraction (f : books.taxes.canada.Fraction) : taxes.canada.Fraction := ⟨f.num, f.den⟩
-
-def part (p : books.taxes.canada.Part) : taxes.canada.Part :=
-  ⟨⟨vmap (fun b => ⟨b.width, b.rate⟩) p.schedule.bands, p.schedule.top⟩, p.basic, p.basic_cut, p.basic_from,
-    p.basic_width, tapered p.age, p.pension, p.employment, tapered p.reduction, fraction p.other_credit,
-    fraction p.eligible_credit, p.gift_rate, p.gift_first⟩
-
-def rates (r : books.taxes.canada.Rates) : taxes.canada.Rates :=
-  ⟨r.rrsp_limit, part r.federal, part r.province,
-    ⟨r.payroll.exemption, r.payroll.contributory, r.payroll.additional, r.payroll.insurable, r.payroll.base,
-      r.payroll.first, r.payroll.second, r.payroll.ei⟩,
-    r.oas_threshold, r.minimum_exemption, r.instalment_threshold⟩
-
 def year (y : books.taxes.account.Year) : taxes.account.Year :=
-  ⟨y.year, vmap owner y.owners, y.terminal.map date, y.fx, y.per, rates y.canada⟩
+  ⟨y.year, vmap owner y.owners, y.terminal.map date, y.fx, y.per⟩
 
 def kept (k : taxes.account.Kept) : books.taxes.account.Kept := ⟨k.owing, k.short, k.long, k.canada⟩
 
@@ -144,11 +129,11 @@ theorem realOwner_at (r : books.ledger.Return) (k : ℕ) (hk : k < 2) :
 
 /-- **The ledger's year in real cents**, both owners, at the year's rate over
 `RATE`, with Canada's table `canada`. -/
-def realYear (r : books.ledger.Return) (canada : books.taxes.canada.Rates) : Option AccountYear := do
+def realYear (r : books.ledger.Return) (canada : taxes.canada.Rates) : Option AccountYear := do
   let o0 ← realOwner r 0
   let o1 ← realOwner r 1
   some ⟨r.year.val, [o0, o1], (r.terminal.map Bridge.date).map RustTaxes.date, r.fx.val, books.postings.RATE.val,
-    canadaRates (Bridge.rates canada)⟩
+    canadaRates canada⟩
 
 /-! ## In Rust -/
 
@@ -358,14 +343,15 @@ theorem account_owner_spec (r : books.ledger.Return) (i : Usize) (hi : i.val < 2
     rw [Option.map_eq_none_iff.mp hn]
     trivial
 
-/-- What a year of Books' copy reads as. -/
-def yearRead (y : books.taxes.account.Year) : AccountYear := accountYear (Bridge.year y)
+/-- What a year of Books' copy reads as, with Canada's table `ca`. -/
+def yearRead (ca : taxes.canada.Rates) (y : books.taxes.account.Year) : AccountYear :=
+  accountYear ca (Bridge.year y)
 
 /-- **The ledger's year as the engine is given it**, in Rust: both owners'
 figures deflated once by the year's level, the payouts in both currencies;
 refused exactly when an amount does not fit. -/
-theorem account_year_spec (r : books.ledger.Return) (ca : books.taxes.canada.Rates) :
-    books.ledger.account_year r ca ⦃ res => Year.Got yearRead res (realYear r ca) ⦄ := by
+theorem account_year_spec (r : books.ledger.Return) (ca : taxes.canada.Rates) :
+    books.ledger.account_year r ⦃ res => Year.Got (yearRead ca) res (realYear r ca) ⦄ := by
   unfold books.ledger.account_year books.ledger.account_year_loop
   apply loop.spec_decr_nat (measure := fun (_, i) => 2 - i.val)
     (inv := fun (owners, i) => i.val ≤ 2 ∧ owners.val.length = i.val ∧
@@ -412,11 +398,11 @@ theorem account_year_spec (r : books.ledger.Return) (ca : books.taxes.canada.Rat
       simp [yearRead, accountYear, Bridge.year, Bridge.vmap_val, ho, ownerRead, Option.map_map]
   · simp
 
-/-- **What `account_year` keeps as it is**: a year it returns has Canada's table as given, and its owners the
+/-- **What `account_year` keeps as it is**: the owners of a year it returns have the
 return's dates of birth and death. (What a date that is no day reads as is lost to `yearRead`; it is not to
 this.) -/
-theorem account_year_keeps (r : books.ledger.Return) (ca : books.taxes.canada.Rates) :
-    books.ledger.account_year r ca ⦃ res => ∀ y, res = .Ok y → y.canada = ca ∧ ∀ o ∈ y.owners.val,
+theorem account_year_keeps (r : books.ledger.Return) :
+    books.ledger.account_year r ⦃ res => ∀ y, res = .Ok y → ∀ o ∈ y.owners.val,
       o.born ∈ r.born.val ∧ o.died ∈ r.died.val ⦄ := by
   unfold books.ledger.account_year books.ledger.account_year_loop
   apply loop.spec_decr_nat (measure := fun (_, i) => 2 - i.val)
@@ -447,7 +433,7 @@ theorem account_year_keeps (r : books.ledger.Return) (ca : books.taxes.canada.Ra
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
     · simp only [lift, bind_ok, WP.spec_ok]
       rintro y ⟨⟩
-      exact ⟨rfl, prev⟩
+      exact prev
   · simp
 
 /-! ## The assessment back as the ledger's tax -/
@@ -609,17 +595,17 @@ theorem footing_val (law : books.paying.Paying) (owed left : I64) :
 
 /-- **The household's estimate of the open year**, in Rust: refused exactly
 when a figure leaves the ledger's cents. -/
-theorem estimate_open_spec (tax : books.ledger.Tax) (st : books.ledger.State) (level : U64) (du dc : I64)
+theorem estimate_open_spec (tax : books.ledger.Tax) (st : books.ledger.State) (du dc : I64)
     (hd : tax.due.val = [du, dc]) :
-    books.ledger.estimate_open tax st level ⦃ res =>
+    books.ledger.estimate_open tax st ⦃ res =>
       Year.Got (fun e : I64 × Array U64 2#usize => (e.1.val, e.2.val[0]!.val, e.2.val[1]!.val)) res
-        (estimateV du.val dc.val (Figures.rowsOf st.annual.withheld) (demandedOf st) level.val) ⦄ := by
+        (estimateV du.val dc.val (Figures.rowsOf st.annual.withheld) (demandedOf st) st.tallies.level.val) ⦄ := by
   unfold books.ledger.estimate_open estimateV
   figure Closes.withheld_toward_spec _
   rename_i w _
   obtain ⟨wu, wc, hw⟩ := Figures.arr2v w
   simp only [hw, List.getElem!_cons_zero, List.getElem!_cons_succ, Option.bind_some]
-  figure Closes.left_of_spec tax w level du dc hd wu wc hw
+  figure Closes.left_of_spec tax w st.tallies.level du dc hd wu wc hw
   rename_i l _
   obtain ⟨lu, lc, hl⟩ := Figures.arr2v l
   simp only [hl, List.getElem!_cons_zero, List.getElem!_cons_succ, Closes.us_eq, Closes.canada_eq,
@@ -696,25 +682,25 @@ the year `Y`, `taxes::account::assess` assesses it as the specification
 (`AccountYear.assessment`, `AccountYear.kept`), and `tax_of` gives that back
 as the ledger's tax (`taxOf`), refused exactly when a figure leaves the
 ledger's cents. -/
-theorem year_tax_spec (r : books.ledger.Return) (ca : books.taxes.canada.Rates) (us : taxes.us.Figures)
+theorem year_tax_spec (r : books.ledger.Return) (ca : taxes.canada.Rates) (us : taxes.us.Figures)
     (fok : figuresOk us) {Y : AccountYear} (hY : realYear r ca = some Y)
-    (fits : ∀ y, books.ledger.account_year r ca = .ok (.Ok y) → YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧
-      canadaRatesOk (Bridge.year y).canada)
+    (cok : canadaRatesOk ca)
+    (fits : ∀ y, books.ledger.account_year r = .ok (.Ok y) → YearFits ca (Bridge.year y) ∧ RowsFit (Bridge.year y))
     {e : Input} (he : Y.toInput (figures us) = e) {g : Given (Fin e.people) ℕ}
     {ust : TaxTreatment e.year (Fin e.people) Wrapper Status US.Rates}
     {c : TaxTreatment e.year (Fin e.people) Wrapper Status Canada.Rates}
     (hs : e.Small) (hd : Y.filing ≠ [] → e.Describes g ust c) :
-    ∃ y, books.ledger.account_year r ca = .ok (.Ok y) ∧ yearRead y = Y ∧
-    ∃ A, taxes.account.assess (Bridge.year y) us = .ok (some A) ∧
+    ∃ y, books.ledger.account_year r = .ok (.Ok y) ∧ yearRead ca y = Y ∧
+    ∃ A, taxes.account.assess (Bridge.year y) us ca = .ok (some A) ∧
       books.ledger.tax_of (Bridge.assessment A) r.level ⦃ res => Year.Got taxRead res
         (taxOf (Y.assessment (e.assess g ust c) (e.withoutCapital.assess g.withoutShort ust c))
           (Y.kept (e.assess g ust c)) r.level.val) ⦄ := by
   obtain ⟨res, hres, hgot⟩ := ok_of_spec (account_year_spec r ca)
   rw [hY] at hgot
   obtain ⟨y, rfl, hy⟩ := got_some_ok hgot
-  obtain ⟨yf, rf, cok⟩ := fits y hres
-  have he' : (accountYear (Bridge.year y)).toInput (figures us) = e := by rw [← he, ← hy]; rfl
-  obtain ⟨o, ho, A, rfl, hk, hf⟩ := ok_of_spec (account_assess_spec (Bridge.year y) us yf rf fok cok he' hs (by rw [show accountYear (Bridge.year y) = Y from hy]; exact hd))
+  obtain ⟨yf, rf⟩ := fits y hres
+  have he' : (accountYear ca (Bridge.year y)).toInput (figures us) = e := by rw [← he, ← hy]; rfl
+  obtain ⟨o, ho, A, rfl, hk, hf⟩ := ok_of_spec (account_assess_spec (Bridge.year y) us yf rf fok cok he' hs (by rw [show accountYear ca (Bridge.year y) = Y from hy]; exact hd))
   refine ⟨y, hres, hy, A, ho, ?_⟩
   have two : Y.owners.length = 2 := by
     simp only [realYear] at hY

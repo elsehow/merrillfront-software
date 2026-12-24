@@ -75,17 +75,20 @@ theorem instalment_in_eq (k : ℕ) (m : U32) :
   split <;> simp [Array.index_usize, Array.make, e] <;> split_ifs <;> simp_all
 
 /-- **Beginning a month touches the household's estimate alone**, and that only when an instalment of the
-open year falls in it: then the estimate is what `estimate_open` makes of the assessor's tax of the state as
-it stands. -/
-theorem begin_month_estimate {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State) (a : A)
+open year falls in it: then the estimate is what `estimate_open` makes of the tax
+assessed of the state as it stands. -/
+theorem begin_month_estimate {A : Type} (AI : books.ledger.Engine A) (st : books.ledger.State) (a : A)
     (c : books.ledger.Calendar) (m : Usize) (fx : U64) :
     books.ledger.begin_month AI st a c m fx =
       if falling (monthOf c m).val then do
-        let tax ← AI.assess a false st st.tallies.gains st.tallies.level fx
-        let r ← books.ledger.estimate_open tax st st.tallies.level
-        match r with
-        | .Ok (_, e) => .ok (.Ok (), { st with estimate := e })
+        let rt ← books.ledger.assess_year AI a c st m false st.tallies.gains fx
+        match rt with
         | .Err f => .ok (.Err f, st)
+        | .Ok tax => do
+          let r ← books.ledger.estimate_open tax st
+          match r with
+          | .Ok (_, e) => .ok (.Ok (), { st with estimate := e })
+          | .Err f => .ok (.Err f, st)
       else .ok (.Ok (), st) := by
   have us : (books.paying.US).val = 0 := by simp only [books.paying.US]; rfl
   have ca : (books.paying.CANADA).val = 1 := by simp only [books.paying.CANADA]; rfl
@@ -94,13 +97,19 @@ theorem begin_month_estimate {A : Type} (AI : books.ledger.Assessor A) (st : boo
   simp only [bind_ok, DuesFall.of_eq, us, ca, instalment_in_eq]
   cases fallsFor 0 (monthOf c m).val <;> cases fallsFor 1 (monthOf c m).val <;>
     simp only [Bool.or_false, Bool.or_true, Bool.false_eq_true, ↓reduceIte] <;>
-    (refine congrArg _ (funext fun tax => congrArg _ (funext fun r => ?_))
-     rcases r with ⟨t, e⟩ | f <;> simp [core.result.Result.Insts.CoreOpsTry.branch,
-       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from])
+    (refine congrArg _ (funext fun rt => ?_)
+     rcases rt with tax | f
+     swap
+     · simp [core.result.Result.Insts.CoreOpsTry.branch,
+         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
+     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+     refine congrArg _ (funext fun r => ?_)
+     rcases r with ⟨t, e⟩ | f <;> simp [core.convert.FromSame.from,
+       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual])
 
 /-- The start of a month on the state the journal reads: `ledger.begin_month` on the whole ledger state. It
 posts nothing. -/
-def _root_.Merrillfront.Simulator.Ledger.Journal.Ghost.begin {A : Type} (AI : books.ledger.Assessor A)
+def _root_.Merrillfront.Simulator.Ledger.Journal.Ghost.begin {A : Type} (AI : books.ledger.Engine A)
     (s : Ghost J P Sec W N) (a : A) (c : books.ledger.Calendar) (month : Usize) (fx : U64) :
     Result (core.result.Result Unit books.postings.Fault × Ghost J P Sec W N) := do
   let (r, st') ← books.ledger.begin_month AI ⟨s.cash, s.tallies, s.who, s.pay, s.annual, s.owing, s.estimate⟩ a c
@@ -111,7 +120,7 @@ def _root_.Merrillfront.Simulator.Ledger.Journal.Ghost.begin {A : Type} (AI : bo
   Result.ok (r, s')
 
 /-- Beginning a month leaves all but the estimate. -/
-theorem begin_only {A : Type} {AI : books.ledger.Assessor A} {s : Ghost J P Sec W N} {a : A}
+theorem begin_only {A : Type} {AI : books.ledger.Engine A} {s : Ghost J P Sec W N} {a : A}
     {c : books.ledger.Calendar} {m : Usize} {fx : U64} {r : _} {g' : Ghost J P Sec W N}
     (h : s.begin AI a c m fx = .ok (r, g')) : g' = { s with estimate := g'.estimate } := by
   unfold Journal.Ghost.begin at h
@@ -119,9 +128,11 @@ theorem begin_only {A : Type} {AI : books.ledger.Assessor A} {s : Ghost J P Sec 
   obtain ⟨⟨r', st'⟩, hb, h⟩ := bind_returned h
   have hg := (Prod.mk.inj (Result.ok_injective h)).2
   split at hb
-  · obtain ⟨tax, -, hb⟩ := bind_returned hb
-    obtain ⟨e, -, hb⟩ := bind_returned hb
-    cases e <;> (have e := (Prod.mk.inj (Result.ok_injective hb)).2; rw [← hg, ← e])
+  · obtain ⟨rt, -, hb⟩ := bind_returned hb
+    rcases rt with tax | f
+    · obtain ⟨e, -, hb⟩ := bind_returned hb
+      cases e <;> (have e := (Prod.mk.inj (Result.ok_injective hb)).2; rw [← hg, ← e])
+    · have e := (Prod.mk.inj (Result.ok_injective hb)).2; rw [← hg, ← e]
   · have e := (Prod.mk.inj (Result.ok_injective hb)).2
     rw [← hg, ← e]
 

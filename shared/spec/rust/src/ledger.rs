@@ -812,16 +812,36 @@ pub struct Tax {
     pub banks: Banks,
 }
 
-/// The tax engine, behind the ledger's seam.
-pub trait Assessor {
-    /// Assess the year from the ledger's `state` and the `gains` to count
-    /// (the state's, or the state's with a deemed disposition added), every
-    /// nominal amount of the return deflated once by the year's price
-    /// `level`, at the exchange rate `fx`; `estate` asks for the return of a
-    /// death in the year instead of the living return. Gives the assessment
-    /// in real cents, but `owing` and `banks` in nominal cents, indexed by
-    /// `level`.
-    fn assess(&self, estate: bool, state: &State, gains: &Gains, level: u64, fx: u64) -> Tax;
+/// The tax engine at a year's tables (`taxes::account::assess`): none if it
+/// does not take the owners' figures. The one thing the ledger is given.
+pub trait Engine {
+    fn assess(&self, year: &taxes::account::Year) -> Option<taxes::account::Assessment>;
+}
+
+/// **The tax `engine` assesses on a year of the ledger**, refused if the
+/// engine does not take its figures.
+pub fn assess<E: Engine>(engine: &E, r: &Return) -> Result<Tax, Fault> {
+    let year = account_year(r)?;
+    match engine.assess(&year) {
+        Some(assessed) => tax_of(&assessed, r.level),
+        None => Err(Fault::Range),
+    }
+}
+
+/// **The tax of the tax year of the run's month `month` as the state holds
+/// it** ([`year_return`]): the state's figures, with the `gains` to count, at
+/// the exchange rate `fx`; for an `estate`, the return of a death.
+pub fn assess_year<E: Engine>(
+    engine: &E,
+    calendar: &Calendar,
+    st: &State,
+    month: usize,
+    estate: bool,
+    gains: &Gains,
+    fx: u64,
+) -> Result<Tax, Fault> {
+    let r = year_return(calendar, st, month, estate, gains, fx)?;
+    assess(engine, &r)
 }
 
 /// What a year's close came to, in nominal cents.
@@ -875,9 +895,10 @@ fn left_of(tax: &Tax, withheld: [u64; 2], level: u64) -> Result<[i64; 2], Fault>
 /// gains, sales, payouts and pay cleared; the next tax year's price level
 /// `level`, the level at its first month; and the next month the open tax
 /// balances.
-pub fn close<A: Assessor>(
+pub fn close<E: Engine>(
     st: &mut State,
-    a: &A,
+    engine: &E,
+    calendar: &Calendar,
     month: usize,
     level: u64,
     fx: u64,
@@ -885,7 +906,7 @@ pub fn close<A: Assessor>(
 ) -> Result<Closed, Fault> {
     let next_level = level;
     let level = st.tallies.level;
-    let assessed = a.assess(false, &*st, &st.tallies.gains, level, fx);
+    let assessed = assess_year(engine, calendar, st, month, false, &st.tallies.gains, fx)?;
     let withheld = withheld_toward(&st.annual)?;
     let owed = nominal(
         clamp(assessed.due[US] as i128 + assessed.due[CANADA] as i128),
@@ -903,7 +924,7 @@ pub fn close<A: Assessor>(
         let mut deemed = st.tallies.gains;
         add_canadian(&mut deemed, 0, marks[0]);
         add_canadian(&mut deemed, 1, marks[1]);
-        let dying = a.assess(true, &*st, &deemed, level, fx);
+        let dying = assess_year(engine, calendar, st, month, true, &deemed, fx)?;
         let dead = left_of(&dying, withheld, level)?;
         let paid = st.owing.this.demanded[US] as i128 + st.owing.this.demanded[CANADA] as i128;
         death = Some(clamp(dead[US] as i128 + dead[CANADA] as i128 - paid));
@@ -1153,11 +1174,12 @@ fn footing(law: &Paying, owed: i64, left: i64) -> u64 {
 }
 
 /// **The household's estimate of the open year's tax**, from `tax`, the open
-/// year's assessment at its price `level`: the year so far, what both
+/// year's assessment, at the year's price level: the year so far, what both
 /// countries' returns leave after the year's withholding less what their
 /// instalments demanded toward the year unless it is closed; and each
 /// country's footing of the estimate.
-pub fn estimate_open(tax: &Tax, state: &State, level: u64) -> Result<(i64, [u64; 2]), Fault> {
+pub fn estimate_open(tax: &Tax, state: &State) -> Result<(i64, [u64; 2]), Fault> {
+    let level = state.tallies.level;
     let withheld = withheld_toward(&state.annual)?;
     let left = left_of(tax, withheld, level)?;
     let owed = [
@@ -1199,18 +1221,17 @@ fn instalment_in(law: &Paying, month: u32) -> bool {
 /// the open year falls in it, in either country, the household's estimate of
 /// the year's tax is made from the year's figures as they stand, as a close
 /// now would assess them with no unrealized gain, at the exchange rate `fx`.
-pub fn begin_month<A: Assessor>(
+pub fn begin_month<E: Engine>(
     st: &mut State,
-    a: &A,
+    engine: &E,
     calendar: &Calendar,
     month: usize,
     fx: u64,
 ) -> Result<(), Fault> {
     let now = month_of(calendar, month);
     if instalment_in(&paying::of(US), now) || instalment_in(&paying::of(CANADA), now) {
-        let level = st.tallies.level;
-        let tax = a.assess(false, st, &st.tallies.gains, level, fx);
-        let (_, estimate) = estimate_open(&tax, st, level)?;
+        let tax = assess_year(engine, calendar, st, month, false, &st.tallies.gains, fx)?;
+        let (_, estimate) = estimate_open(&tax, st)?;
         st.estimate = estimate;
     }
     Ok(())
@@ -1240,7 +1261,7 @@ pub struct Return {
 
 /// **The tax year of the run's month `month` as the ledger's state holds
 /// it**: its figures and its sales, the `gains` to count, each owner's birth
-/// and death, the year's price `level` and the exchange rate `fx`; for an
+/// and death, the year's price level and the exchange rate `fx`; for an
 /// `estate`, the return of a death on the month's first day.
 pub fn year_return(
     calendar: &Calendar,
@@ -1248,9 +1269,9 @@ pub fn year_return(
     month: usize,
     estate: bool,
     gains: &Gains,
-    level: u64,
     fx: u64,
 ) -> Result<Return, Fault> {
+    let level = st.tallies.level;
     let sales = year::real_sales(&st.tallies.rows, level, fx)?;
     let day = day_of(calendar, month);
     Ok(Return {
@@ -1344,11 +1365,8 @@ fn account_owner(r: &Return, i: usize) -> Result<taxes::account::Owner, Fault> {
 }
 
 /// **The ledger's year as the tax engine is given it**: both owners' figures
-/// as real cents, with Canada's table `canada` at the year's rate.
-pub fn account_year(
-    r: &Return,
-    canada: taxes::canada::Rates,
-) -> Result<taxes::account::Year, Fault> {
+/// as real cents.
+pub fn account_year(r: &Return) -> Result<taxes::account::Year, Fault> {
     let mut owners = Vec::new();
     let mut i = 0;
     while i < 2 {
@@ -1362,7 +1380,6 @@ pub fn account_year(
         terminal: r.terminal,
         fx: r.fx as u128,
         per: crate::postings::RATE,
-        canada,
     })
 }
 

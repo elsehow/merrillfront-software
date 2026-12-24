@@ -54,7 +54,7 @@ theorem keep_state (s : MState M S) (g' : Ghost J P Sec W N) (sh : S) (h1 : g'.l
 /-- The model book's `record_wages`, when the shell gives pay and the integer record goes through:
 only the pay totals change. -/
 theorem record_wages_state (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s : MState M S) (m : Usize) (lv : Level) (sp : Spending)
     (cents : Array (Array U64 2#usize) 2#usize) (fx : U64) (pay' : books.ledger.Pay)
     (hw : C.wages s m lv sp = Result.ok (some (cents, fx)))
@@ -68,7 +68,7 @@ theorem record_wages_state (I : books.postings.Lots L) (BI : books.ledger.Beques
 /-- The model book's `record_income`, when the shell gives facts and the integer record goes through:
 only the year's income figures change, and the shell takes the credits. -/
 theorem record_income_state (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s : MState M S) (lv : Level) (sp : Spending)
     (facts : Array books.ledger.Facts 2#usize) (fx : U64) (credits : Array U64 2#usize)
     (annual' : books.ledger.Annual)
@@ -85,7 +85,7 @@ theorem record_income_state (I : books.postings.Lots L) (BI : books.ledger.Beque
 `bill` and the tax owing `o'`) and the payment from cash then returned what was spent: the report of it,
 and the shell takes it. The payment is made from the state the dues leave. -/
 theorem pay_state (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s : MState M S) (m : Usize) (sp : Spending) (v bill : I64) (o' : books.ledger.Owing)
     (hd : Ghost.postDues s.g (BeginMonth.monthOf C.dates m) (s.g.estimate) =
       Result.ok (.Ok v, { s.g with cash := { s.g.cash with bill := bill }, owing := o' })) :
@@ -113,7 +113,7 @@ theorem withheldV_eq (w : Array (Array U64 2#usize) 2#usize)
 /-- The model book's `grow`, when the integer growth goes through: the cash and the tallies are the
 growth's, the pay and income figures and the real lots are as they were. -/
 theorem grow_state (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s : MState M S) (sp : Spending) (mk : Market) (cash' : books.ledger.Cash)
     (tallies' : books.ledger.Tallies)
     (hg : books.ledger.grow s.g.cash s.g.tallies (C.growArgs s sp mk).taxable (C.growArgs s sp mk).units
@@ -241,7 +241,7 @@ flexible spending `F`.
 * `fits`: the year's figures with the month's fit 64 bits.
 * `quiet`: the receipts before the spending read nothing in the payout tallies. -/
 structure IncomeIn (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s : MState M S) (m : Usize) (lv : Level) (sp : Spending)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
@@ -333,7 +333,7 @@ holds the tax owing it leaves; their total with what was carried fits `i64` (`bi
 and of the flexible spending is what the specification's `step` reports of each; nothing extra is paid.
 This holds whether or not the income covers the payment, on any accounts: the payment from cash touches
 neither the lots nor the sheltered units, nor the pretax accounts. -/
-theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (m : Usize) (lv : Level)
     (sp : Spending) (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
@@ -518,7 +518,7 @@ state that stands for a household `g` owing exactly its dues (the state a paymen
 that correspond (`GrowIn`), `grow` returns, and the state after stands for the household after
 (`afterGrowth`), still owing its dues; the real lots are as they were. -/
 theorem grow_phase (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s : MState M S) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (g : Household J P (Fin N) Sec W Status Item Carry)
     {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s g [] ow)

@@ -251,13 +251,13 @@ theorem sum_take_le {α : Type} (l : List α) (f : α → ℕ) (i : ℕ) : ((l.t
   simp only [List.map_append, List.sum_append]; omega
 
 theorem owner_place {y : taxes.account.Year} {f : alloc.vec.Vec Usize}
-    (hidx : f.val.map (·.val) = (accountYear y).filing) (q : ℕ) (hq : q < f.val.length) :
-    f.val[q].val ∈ (accountYear y).filing ∧ (accountYear y).filing[q]? = some f.val[q].val := by
+    (hidx : f.val.map (·.val) = (accountYear ct y).filing) (q : ℕ) (hq : q < f.val.length) :
+    f.val[q].val ∈ (accountYear ct y).filing ∧ (accountYear ct y).filing[q]? = some f.val[q].val := by
   have h := congrArg (·[q]?) hidx
   simp only [List.getElem?_map, List.getElem?_eq_getElem hq, Option.map_some] at h
   exact ⟨List.mem_of_getElem? h.symm, h.symm⟩
 
-theorem filing_lt {y : taxes.account.Year} {j : ℕ} (h : j ∈ (accountYear y).filing) : j < y.owners.val.length := by
+theorem filing_lt {y : taxes.account.Year} {j : ℕ} (h : j ∈ (accountYear ct y).filing) : j < y.owners.val.length := by
   simp only [AccountYear.filing, List.mem_filter, List.mem_range] at h
   simpa [accountYear] using h.1
 
@@ -265,26 +265,26 @@ theorem filing_lt {y : taxes.account.Year} {j : ℕ} (h : j ∈ (accountYear y).
 something, each filer's short-term net within its bound, and sale rows it
 takes within theirs. -/
 @[step]
-theorem takes_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (yf : YearFits y) (rf : RowsFit y)
-    (below : ∀ i ∈ f.val, i.val < y.owners.length) (hidx : f.val.map (·.val) = (accountYear y).filing) :
+theorem takes_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (yf : YearFits ct y) (rf : RowsFit y)
+    (below : ∀ i ∈ f.val, i.val < y.owners.length) (hidx : f.val.map (·.val) = (accountYear ct y).filing) :
     taxes.account.takes y f ⦃ b => b = true ⦄ := by
   unfold taxes.account.takes
   rw [ite_eq_right_iff.mpr (by intro h; exfalso; have := yf.fx.1; scalar_tac),
     ite_eq_right_iff.mpr (by intro h; exfalso; have := yf.per.1; scalar_tac)]
   unfold taxes.account.takes_loop
   have hb := sales_bound_val
-  have flen : f.val.length = (accountYear y).filing.length := by simpa using congrArg List.length hidx
-  have all : ((accountYear y).filing.map (rowsAt y)).sum ≤ taxes.account.SALES_BOUND.val := by
-    have h1 := sum_filter_le (List.range (accountYear y).owners.length) (accountYear y).filesAt (rowsAt y)
+  have flen : f.val.length = (accountYear ct y).filing.length := by simpa using congrArg List.length hidx
+  have all : ((accountYear ct y).filing.map (rowsAt y)).sum ≤ taxes.account.SALES_BOUND.val := by
+    have h1 := sum_filter_le (List.range (accountYear ct y).owners.length) (accountYear ct y).filesAt (rowsAt y)
     have h2 : ((List.range y.owners.val.length).map (rowsAt y)).sum = (y.owners.val.map rowsSize).sum :=
       sum_range_getD y.owners.val rowsSize
-    have e : (accountYear y).owners.length = y.owners.val.length := by simp [accountYear]
+    have e : (accountYear ct y).owners.length = y.owners.val.length := by simp [accountYear]
     unfold AccountYear.filing
     rw [e] at h1 ⊢
     have := rf.2
     omega
   apply loop.spec_decr_nat (measure := fun (_, i) => f.length - i.val)
-    (inv := fun (t, i) => i.val ≤ f.length ∧ t.val = (((accountYear y).filing.take i.val).map (rowsAt y)).sum)
+    (inv := fun (t, i) => i.val ≤ f.length ∧ t.val = (((accountYear ct y).filing.take i.val).map (rowsAt y)).sum)
   · rintro ⟨t, i⟩ ⟨le, t_eq⟩
     simp only
     unfold taxes.account.takes_loop.body
@@ -302,10 +302,10 @@ theorem takes_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (yf : Year
       rw [ite_eq_right_iff.mpr (by intro h; exfalso; have := short_bound_val; simp only [big] at us; scalar_tac)]
       obtain ⟨-, place⟩ := owner_place hidx i.val lt
       rw [← j_eq] at place
-      have take_succ : (accountYear y).filing.take (i.val + 1) = (accountYear y).filing.take i.val ++ [j.val] := by
+      have take_succ : (accountYear ct y).filing.take (i.val + 1) = (accountYear ct y).filing.take i.val ++ [j.val] := by
         rw [List.take_add_one, place]; rfl
       have row : rowsAt y j.val = rowsSize o := by simp [rowsAt, List.getElem?_eq_getElem jlt, o_eq]
-      have up := sum_take_le (accountYear y).filing (rowsAt y) (i.val + 1)
+      have up := sum_take_le (accountYear ct y).filing (rowsAt y) (i.val + 1)
       rw [take_succ] at up
       simp only [List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
         row] at up
@@ -729,11 +729,11 @@ theorem net_due_run {x : taxes.returns.Input} {E : Input} (hE : input x = E) (hv
 
 /-- The places of the owners who file, in Rust. -/
 theorem filing_index_spec (y : taxes.account.Year) :
-    taxes.account.filing y ⦃ f => f.val.map (·.val) = (accountYear y).filing ⦄ := by
+    taxes.account.filing y ⦃ f => f.val.map (·.val) = (accountYear ct y).filing ⦄ := by
   unfold taxes.account.filing taxes.account.filing_loop
   apply loop.spec_decr_nat (measure := fun (_, k) => y.owners.length - k.val)
     (inv := fun (out, k) => k.val ≤ y.owners.length ∧
-      out.val.map (·.val) = (List.range k.val).filter (accountYear y).filesAt)
+      out.val.map (·.val) = (List.range k.val).filter (accountYear ct y).filesAt)
   · rintro ⟨out, k⟩ ⟨le, out_eq⟩
     simp only
     unfold taxes.account.filing_loop.body
@@ -743,8 +743,8 @@ theorem filing_index_spec (y : taxes.account.Year) :
       have lt' : k.val < y.owners.val.length := by simpa [alloc.vec.Vec.length] using lt
       step with alloc.vec.Vec.index_usize_spec _ _ lt as ⟨o, o_eq⟩
       step as ⟨b, b_eq⟩
-      have hf : (accountYear y).filesAt k.val = b := by
-        rw [b_eq, AccountYear.filesAt, show (accountYear y).owners = y.owners.val.map owner from rfl,
+      have hf : (accountYear ct y).filesAt k.val = b := by
+        rw [b_eq, AccountYear.filesAt, show (accountYear ct y).owners = y.owners.val.map owner from rfl,
           List.getElem?_map, List.getElem?_eq_getElem lt', ← o_eq, Option.map_some, Option.any_some]
         exact files_read y o
       split
@@ -752,24 +752,24 @@ theorem filing_index_spec (y : taxes.account.Year) :
         have room : out.val.length < Usize.max := by
           have := congrArg List.length out_eq
           simp only [List.length_map] at this
-          have := List.length_filter_le (accountYear y).filesAt (List.range k.val)
+          have := List.length_filter_le (accountYear ct y).filesAt (List.range k.val)
           simp only [List.length_range] at this
           have := y.owners.property; simp only [alloc.vec.Vec.length] at lt; omega
         step with alloc.vec.Vec.push_spec _ _ room as ⟨out1, out1_eq⟩
         step as ⟨k1, k1_eq⟩
         refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-        have hf' : (accountYear y).filesAt k.val = true := by rw [hf]; exact hb
+        have hf' : (accountYear ct y).filesAt k.val = true := by rw [hf]; exact hb
         rw [out1_eq, k1_eq, List.range_succ, List.filter_append, List.map_append, out_eq]
         simp [hf']
       · rename_i hb
-        have hf' : (accountYear y).filesAt k.val = false := by rw [hf]; simpa using hb
+        have hf' : (accountYear ct y).filesAt k.val = false := by rw [hf]; simpa using hb
         step as ⟨k1, k1_eq⟩
         refine ⟨by scalar_tac, ?_, by scalar_tac⟩
         rw [k1_eq, List.range_succ, List.filter_append, out_eq]
         simp [hf']
     · have all : y.owners.length ≤ k.val := by scalar_tac
       simp only [WP.spec_ok]
-      have e : k.val = (accountYear y).owners.length := by
+      have e : k.val = (accountYear ct y).owners.length := by
         simp [accountYear, alloc.vec.Vec.length] at all le ⊢; omega
       rw [out_eq, e]
       rfl
@@ -798,10 +798,10 @@ theorem rank_of_getElem (P : ℕ → Bool) (len p j : ℕ) (h : ((List.range len
 def keptRead (k : taxes.account.Kept) : ℕ × ℕ × ℕ × ℕ := (k.owing.val, k.short.val, k.long.val, k.canada.val)
 
 /-- What each owner keeps after the first `p` filers. -/
-def keptUpTo (y : taxes.account.Year) {n : ℕ} (a : Assessed (Fin n)) (p : ℕ) : List (ℕ × ℕ × ℕ × ℕ) :=
+def keptUpTo (ct : taxes.canada.Rates) (y : taxes.account.Year) {n : ℕ} (a : Assessed (Fin n)) (p : ℕ) : List (ℕ × ℕ × ℕ × ℕ) :=
   (List.range y.owners.length).map fun i =>
-    if (accountYear y).filesAt i && (accountYear y).aliveAt i && decide ((accountYear y).rank i < p) then
-      (accountYear y).keptOf a ((accountYear y).rank i) else (0, 0, 0, 0)
+    if (accountYear ct y).filesAt i && (accountYear ct y).aliveAt i && decide ((accountYear ct y).rank i < p) then
+      (accountYear ct y).keptOf a ((accountYear ct y).rank i) else (0, 0, 0, 0)
 
 theorem carriedOut_at {n : ℕ} (cs : alloc.vec.Vec taxes.returns.Carry) (p : ℕ) (h : p < n) (hc : p < cs.val.length) :
     carriedOut n cs ⟨p, h⟩ = carry cs.val[p] := by
@@ -811,19 +811,19 @@ theorem carriedOut_at {n : ℕ} (cs : alloc.vec.Vec taxes.returns.Carry) (p : �
 filers who have not died carry out, the Canadian loss back a half up, and
 nothing for the rest. -/
 theorem keep_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (settled : taxes.returns.Assessed) {n : ℕ}
-    (hidx : f.val.map (·.val) = (accountYear y).filing) (hn : f.val.length = n)
+    (hidx : f.val.map (·.val) = (accountYear ct y).filing) (hn : f.val.length = n)
     (yc : settled.year.carried.length = n) (sc : settled.carried.length = n)
     (bound : ∀ c ∈ settled.year.carried.val, c.canada_losses.val ≤ 2 * big)
     (fx : 0 < y.fx.val ∧ y.fx.val ≤ 2 ^ 64) (per : 0 < y.per.val ∧ y.per.val ≤ 2 ^ 64) :
-    taxes.account.keep y f settled ⦃ k => k.val.map keptRead = (accountYear y).kept (assessed n settled) ⦄ := by
-  have flen : f.val.length = (accountYear y).filing.length := by simpa using congrArg List.length hidx
-  have olen : (accountYear y).owners.length = y.owners.val.length := by simp [accountYear]
+    taxes.account.keep y f settled ⦃ k => k.val.map keptRead = (accountYear ct y).kept (assessed n settled) ⦄ := by
+  have flen : f.val.length = (accountYear ct y).filing.length := by simpa using congrArg List.length hidx
+  have olen : (accountYear ct y).owners.length = y.owners.val.length := by simp [accountYear]
   unfold taxes.account.keep
   step as ⟨k0, k0_eq⟩
   unfold taxes.account.keep_loop
   apply loop.spec_decr_nat (measure := fun (_, p) => f.length - p.val)
     (inv := fun (kept, p) => p.val ≤ n ∧ kept.val.length = y.owners.val.length ∧
-      kept.val.map keptRead = keptUpTo y (assessed n settled) p.val)
+      kept.val.map keptRead = keptUpTo ct y (assessed n settled) p.val)
   · rintro ⟨kept, p⟩ ⟨le, klen, k_eq⟩
     simp only
     unfold taxes.account.keep_loop.body
@@ -836,42 +836,42 @@ theorem keep_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (settled : 
           obtain ⟨imem, place⟩ := owner_place hidx p.val lt
           rw [← i6_eq] at imem place
           have ilt : i6.val < y.owners.val.length := filing_lt imem
-          obtain ⟨rank_eq, files_eq, -⟩ := rank_of_getElem (accountYear y).filesAt _ _ _ place
+          obtain ⟨rank_eq, files_eq, -⟩ := rank_of_getElem (accountYear ct y).filesAt _ _ _ place
           step with alloc.vec.Vec.index_usize_spec _ _ ilt as ⟨o1, o1_eq⟩
           step as ⟨b, b_eq⟩
-          have alive_eq : (accountYear y).aliveAt i6.val = b := by
-            rw [b_eq, AccountYear.aliveAt, show (accountYear y).owners = y.owners.val.map owner from rfl,
+          have alive_eq : (accountYear ct y).aliveAt i6.val = b := by
+            rw [b_eq, AccountYear.aliveAt, show (accountYear ct y).owners = y.owners.val.map owner from rfl,
               List.getElem?_map, List.getElem?_eq_getElem ilt, ← o1_eq]
             simp [owner]
-          have rank_eq' : (accountYear y).rank i6.val = p.val := rank_eq
+          have rank_eq' : (accountYear ct y).rank i6.val = p.val := rank_eq
           have pn : p.val < n := by omega
           have pyc : p.val < settled.year.carried.val.length := by simp only [alloc.vec.Vec.length] at yc; omega
           have psc : p.val < settled.carried.val.length := by simp only [alloc.vec.Vec.length] at sc; omega
           -- The rows other than the filer's are as they were.
           have others : ∀ i < y.owners.val.length, i ≠ i6.val →
-              (keptUpTo y (assessed n settled) (p.val + 1))[i]? = (keptUpTo y (assessed n settled) p.val)[i]? := by
+              (keptUpTo ct y (assessed n settled) (p.val + 1))[i]? = (keptUpTo ct y (assessed n settled) p.val)[i]? := by
             intro i hi ne
             simp only [keptUpTo, List.getElem?_map, List.getElem?_range hi, Option.map_some]
-            have same : ((accountYear y).filesAt i && (accountYear y).aliveAt i &&
-                decide ((accountYear y).rank i < p.val + 1)) =
-                ((accountYear y).filesAt i && (accountYear y).aliveAt i && decide ((accountYear y).rank i < p.val)) := by
-              by_cases hf : (accountYear y).filesAt i = true
-              · have hr : (accountYear y).rank i ≠ p.val := by
+            have same : ((accountYear ct y).filesAt i && (accountYear ct y).aliveAt i &&
+                decide ((accountYear ct y).rank i < p.val + 1)) =
+                ((accountYear ct y).filesAt i && (accountYear ct y).aliveAt i && decide ((accountYear ct y).rank i < p.val)) := by
+              by_cases hf : (accountYear ct y).filesAt i = true
+              · have hr : (accountYear ct y).rank i ≠ p.val := by
                   intro hr
-                  have := filter_range_rank (accountYear y).filesAt (accountYear y).owners.length i
+                  have := filter_range_rank (accountYear ct y).filesAt (accountYear ct y).owners.length i
                     (by rw [olen]; exact hi) hf
                   unfold AccountYear.rank at hr
                   rw [hr] at this
                   unfold AccountYear.filing at place
                   rw [this] at place
                   exact ne (Option.some.inj place)
-                have : decide ((accountYear y).rank i < p.val + 1) = decide ((accountYear y).rank i < p.val) := by
+                have : decide ((accountYear ct y).rank i < p.val + 1) = decide ((accountYear ct y).rank i < p.val) := by
                   simp only [decide_eq_decide]; omega
                 rw [this]
               · simp [hf]
             rw [same]
-          have mine : (keptUpTo y (assessed n settled) (p.val + 1))[i6.val]? =
-              some (if b then (accountYear y).keptOf (assessed n settled) p.val else (0, 0, 0, 0)) := by
+          have mine : (keptUpTo ct y (assessed n settled) (p.val + 1))[i6.val]? =
+              some (if b then (accountYear ct y).keptOf (assessed n settled) p.val else (0, 0, 0, 0)) := by
             simp only [keptUpTo, List.getElem?_map, List.getElem?_range ilt, Option.map_some, files_eq, alive_eq,
               rank_eq']
             cases b <;> simp
@@ -911,7 +911,7 @@ theorem keep_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (settled : 
                     ← c_eq, ← c1_eq, h_eq, accountYear]
                 · rw [others i hi e, ← k_eq]
                   simp [alloc.vec.Vec.set_val_eq, List.getElem?_set_ne (Ne.symm e)]
-              · have h1 : (keptUpTo y (assessed n settled) (p.val + 1)).length = y.owners.val.length := by
+              · have h1 : (keptUpTo ct y (assessed n settled) (p.val + 1)).length = y.owners.val.length := by
                   simp [keptUpTo]
                 rw [List.getElem?_eq_none (by simp [alloc.vec.Vec.set_val_eq, klen]; omega),
                   List.getElem?_eq_none (by omega)]
@@ -930,7 +930,7 @@ theorem keep_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (settled : 
                   show b = false by simpa using hb, Bool.and_false, Bool.false_and]
                 simp
               · rw [others i hi e, ← k_eq]
-            · have h1 : (keptUpTo y (assessed n settled) (p.val + 1)).length = y.owners.val.length := by
+            · have h1 : (keptUpTo ct y (assessed n settled) (p.val + 1)).length = y.owners.val.length := by
                 simp [keptUpTo]
               rw [List.getElem?_eq_none (by simp [klen]; omega), List.getElem?_eq_none (by omega)]
         · exfalso; simp only [alloc.vec.Vec.length] at sc; scalar_tac
@@ -942,12 +942,12 @@ theorem keep_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (settled : 
       rw [olen]
       apply List.map_congr_left
       intro i hi
-      by_cases hf : (accountYear y).filesAt i = true
-      · have := filter_range_rank (accountYear y).filesAt (accountYear y).owners.length i
+      by_cases hf : (accountYear ct y).filesAt i = true
+      · have := filter_range_rank (accountYear ct y).filesAt (accountYear ct y).owners.length i
           (by rw [olen]; simpa [alloc.vec.Vec.length] using hi) hf
         have lt := (List.getElem?_eq_some_iff.mp this).1
         unfold AccountYear.filing at flen
-        have : (accountYear y).rank i < n := by unfold AccountYear.rank; omega
+        have : (accountYear ct y).rank i < n := by unfold AccountYear.rank; omega
         simp [this]
       · simp [hf]
   · dsimp only
@@ -963,22 +963,22 @@ theorem input_without_none {x : taxes.returns.Input} (hp : ∀ q ∈ x.people.va
 
 /-- **The year's tax for the owners who file**, in Rust, once the input is
 the specification's. -/
-theorem account_tax_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (us : taxes.us.Figures) (yf : YearFits y)
-    (fok : figuresOk us) (cok : canadaRatesOk y.canada) (below : ∀ i ∈ f.val, i.val < y.owners.length)
-    (hf : f.val.map (fun i => (y.owners.val.map owner)[i.val]?) = (accountYear y).filers.map some)
-    (hidx : f.val.map (·.val) = (accountYear y).filing)
-    {e : Input} (he : (accountYear y).toInput (figures us) = e) {g : Given (Fin e.people) ℕ}
+theorem account_tax_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (us : taxes.us.Figures) (yf : YearFits ct y)
+    (fok : figuresOk us) (cok : canadaRatesOk ct) (below : ∀ i ∈ f.val, i.val < y.owners.length)
+    (hf : f.val.map (fun i => (y.owners.val.map owner)[i.val]?) = (accountYear ct y).filers.map some)
+    (hidx : f.val.map (·.val) = (accountYear ct y).filing)
+    {e : Input} (he : (accountYear ct y).toInput (figures us) = e) {g : Given (Fin e.people) ℕ}
     {ust : TaxTreatment e.year (Fin e.people) Wrapper Status US.Rates}
     {ca : TaxTreatment e.year (Fin e.people) Wrapper Status Canada.Rates}
     (hs : e.Small) (hd : e.Describes g ust ca) :
-    taxes.account.tax y f us ⦃ A =>
+    taxes.account.tax y f us ct ⦃ A =>
       A.us.val = (e.assess g ust ca).netDue.1 ∧ A.canada.val = (e.assess g ust ca).netDue.2 ∧
       A.gains.val = (e.assess g ust ca).netDue.1 + (e.assess g ust ca).netDue.2 -
         (e.withoutCapital.assess g.withoutShort ust ca).netDue.1 -
         (e.withoutCapital.assess g.withoutShort ust ca).netDue.2 ∧
       A.us_base.val = (e.assess g ust ca).usBase ∧ A.canada_base.val = (e.assess g ust ca).canadaBase ∧
-      A.kept.val.map keptRead = (accountYear y).kept (e.assess g ust ca) ⦄ := by
-  have flen : f.val.length = (accountYear y).filers.length := by simpa using congrArg List.length hf
+      A.kept.val.map keptRead = (accountYear ct y).kept (e.assess g ust ca) ⦄ := by
+  have flen : f.val.length = (accountYear ct y).filers.length := by simpa using congrArg List.length hf
   unfold taxes.account.tax
   apply WP.spec_bind (input_spec y f us yf fok cok below hf)
   rintro x ⟨hv, hx⟩
@@ -1049,15 +1049,15 @@ theorem account_tax_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (us 
     rfl
 
 /-- What nobody's year keeps: nothing for each owner. -/
-theorem kept_nobody (y : taxes.account.Year) {n : ℕ} (a : Assessed (Fin n)) (h : (accountYear y).filing = []) :
-    (accountYear y).kept a = List.replicate y.owners.val.length (0, 0, 0, 0) := by
+theorem kept_nobody (y : taxes.account.Year) {n : ℕ} (a : Assessed (Fin n)) (h : (accountYear ct y).filing = []) :
+    (accountYear ct y).kept a = List.replicate y.owners.val.length (0, 0, 0, 0) := by
   unfold AccountYear.kept
-  have olen : (accountYear y).owners.length = y.owners.val.length := by simp [accountYear]
+  have olen : (accountYear ct y).owners.length = y.owners.val.length := by simp [accountYear]
   rw [olen, List.map_congr_left (g := fun _ => (0, 0, 0, 0)), List.map_const', List.length_range]
   intro i hi
-  have : (accountYear y).filesAt i = false := by
+  have : (accountYear ct y).filesAt i = false := by
     by_contra c
-    have m : i ∈ (accountYear y).filing := by
+    have m : i ∈ (accountYear ct y).filing := by
       simp only [AccountYear.filing, List.mem_filter, List.mem_range, olen]
       exact ⟨by simpa using hi, by simpa using c⟩
     rw [h] at m; simp at m
@@ -1071,20 +1071,20 @@ country's tax on the specification's returns (the US's less what it refunds of
 the year before), what the gains, sales and carried capital losses add to the
 two against the same year without them, the bases of the next year's
 instalments; and in both cases what each owner keeps. -/
-theorem account_assess_spec (y : taxes.account.Year) (us : taxes.us.Figures) (yf : YearFits y) (rf : RowsFit y)
-    (fok : figuresOk us) (cok : canadaRatesOk y.canada)
-    {e : Input} (he : (accountYear y).toInput (figures us) = e) {g : Given (Fin e.people) ℕ}
+theorem account_assess_spec (y : taxes.account.Year) (us : taxes.us.Figures) (yf : YearFits ct y) (rf : RowsFit y)
+    (fok : figuresOk us) (cok : canadaRatesOk ct)
+    {e : Input} (he : (accountYear ct y).toInput (figures us) = e) {g : Given (Fin e.people) ℕ}
     {ust : TaxTreatment e.year (Fin e.people) Wrapper Status US.Rates}
     {ca : TaxTreatment e.year (Fin e.people) Wrapper Status Canada.Rates}
-    (hs : e.Small) (hd : (accountYear y).filing ≠ [] → e.Describes g ust ca) :
-    taxes.account.assess y us ⦃ o => ∃ A, o = some A ∧
-      A.kept.val.map keptRead = (accountYear y).kept (e.assess g ust ca) ∧
+    (hs : e.Small) (hd : (accountYear ct y).filing ≠ [] → e.Describes g ust ca) :
+    taxes.account.assess y us ct ⦃ o => ∃ A, o = some A ∧
+      A.kept.val.map keptRead = (accountYear ct y).kept (e.assess g ust ca) ∧
       (A.us.val, A.canada.val, A.gains.val, (A.us_base.val : ℕ), (A.canada_base.val : ℕ)) =
-        (accountYear y).assessment (e.assess g ust ca) (e.withoutCapital.assess g.withoutShort ust ca) ⦄ := by
+        (accountYear ct y).assessment (e.assess g ust ca) (e.withoutCapital.assess g.withoutShort ust ca) ⦄ := by
   unfold taxes.account.assess
   apply WP.spec_bind (WP.spec_and (filing_spec y) (filing_index_spec y))
   rintro f ⟨⟨below, hf, -⟩, hidx⟩
-  have empty : (f.len = 0#usize) ↔ (accountYear y).filing = [] := by
+  have empty : (f.len = 0#usize) ↔ (accountYear ct y).filing = [] := by
     rw [← hidx]
     constructor <;> intro h
     · have := congrArg UScalar.val h
@@ -1102,7 +1102,7 @@ theorem account_assess_spec (y : taxes.account.Year) (us : taxes.us.Figures) (yf
       simp [keptRead]
     · simp [AccountYear.assessment, h0']
   · simp only [h0, ite_false]
-    have h0' : ¬(accountYear y).filing = [] := fun h => h0 (empty.mpr h)
+    have h0' : ¬(accountYear ct y).filing = [] := fun h => h0 (empty.mpr h)
     step with takes_spec y f yf rf below hidx as ⟨b, b_eq⟩
     simp only [b_eq, ↓reduceIte]
     apply WP.spec_bind (account_tax_spec y f us yf fok cok below hf hidx he hs (hd h0'))

@@ -393,7 +393,8 @@ structure Conv (M : Spec J P Sec W N L) (S : Type) (Level Spending Market Paid R
   receipt : MState M S → Paid → Receipt
   death : MState M S → Usize → Level → Result (List DeathArgs)
   afterDeath : MState M S → S
-  assessor : MState M S → Usize → Level → A
+  /-- The tax engine the ledger is handed in a month of the run: the tables of its tax year. -/
+  tables : Usize → A
   closeArgs : MState M S → Usize → Level → Bool → CloseArgs
   afterClose : MState M S → books.ledger.Closed → S
   estate : MState M S → books.ledger.Closed → Receipt → Receipt
@@ -483,9 +484,9 @@ theorem settleLast_lots {g g' : Ghost J P Sec W N} {last : Bool}
 
 /-- The start of a month, before anything of it: the ledger's (`ledger::begin_month`), a refusal a panic, as
 in the shell. -/
-noncomputable def beginPhase (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s : MState M S) (m : Usize) (lv : Level) : Result (MState M S) := do
-  let (r, g') ← Ghost.begin AI s.g (C.assessor s m lv) C.dates m (C.rate s)
+noncomputable def beginPhase (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (s : MState M S) (m : Usize) : Result (MState M S) := do
+  let (r, g') ← Ghost.begin AI s.g (C.tables m) C.dates m (C.rate s)
   match r with
   | core.result.Result.Ok _ => keep s g' s.shell
   | core.result.Result.Err _ => Result.fail Error.panic
@@ -505,10 +506,10 @@ noncomputable def tradePhase (I : books.postings.Lots L) (C : Conv M S Level Spe
 /-- The model book: each method is its conversions, the integer function, the ghost update that
 posts the phase's entries, and the report. -/
 noncomputable def modelBook (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A) :
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A) :
     settlement.Book (MState M S) Level Spending Market Paid Receipt E where
   trade s m lv tg sp := do
-    let s0 ← beginPhase AI C s m lv
+    let s0 ← beginPhase AI C s m
     tradePhase I C s0 m lv tg sp
   record_wages s m lv sp := do
     let w ← C.wages s m lv sp
@@ -557,7 +558,7 @@ noncomputable def modelBook (I : books.postings.Lots L) (BI : books.ledger.Beque
   closes_tax_year _ m := books.ledger.closes_year C.dates m
   assess s m lv last receipt := do
     let a := C.closeArgs s m lv last
-    let (r, g') ← Ghost.close AI s.g (C.assessor s m lv) m a.level a.fx a.marks
+    let (r, g') ← Ghost.close AI s.g (C.tables m) C.dates m a.level a.fx a.marks
     match r with
     | core.result.Result.Ok closed =>
       let g'' ← settleLast g' last
@@ -700,8 +701,8 @@ theorem Begun.unchanged [DecidableEq J] {s s0 : MState M S} (b : Begun s s0) : j
   exact ⟨rfl, rfl⟩
 
 omit [DecidableEq J] in
-theorem beginPhase_keeps {AI : books.ledger.Assessor A} {C : Conv M S Level Spending Market Paid Receipt E A}
-    {s s0 : MState M S} {m : Usize} {lv : Level} (h : beginPhase AI C s m lv = Result.ok s0) : Begun s s0 := by
+theorem beginPhase_keeps {AI : books.ledger.Engine A} {C : Conv M S Level Spending Market Paid Receipt E A}
+    {s s0 : MState M S} {m : Usize} (h : beginPhase AI C s m = Result.ok s0) : Begun s s0 := by
   unfold beginPhase at h
   obtain ⟨⟨r, g'⟩, hb, h⟩ := bind_returned h
   cases r with
@@ -717,21 +718,27 @@ theorem beginPhase_keeps {AI : books.ledger.Assessor A} {C : Conv M S Level Spen
 
 omit [DecidableEq J] in
 /-- In a month in which an instalment of the open year falls, the month begins with the estimate
-`estimate_open` makes of the assessor's tax of the state as it stands. -/
-theorem beginPhase_falling {AI : books.ledger.Assessor A} {C : Conv M S Level Spending Market Paid Receipt E A}
-    {s s0 : MState M S} {m : Usize} {lv : Level} (h : beginPhase AI C s m lv = Result.ok s0)
+`estimate_open` makes of the tax assessed of the state as it stands. -/
+theorem beginPhase_falling {AI : books.ledger.Engine A} {C : Conv M S Level Spending Market Paid Receipt E A}
+    {s s0 : MState M S} {m : Usize} (h : beginPhase AI C s m = Result.ok s0)
     (hf : BeginMonth.falling (BeginMonth.monthOf C.dates m).val = true) :
-    ∃ tax t, AI.assess (C.assessor s m lv) false
-        ⟨s.g.cash, s.g.tallies, s.g.who, s.g.pay, s.g.annual, s.g.owing, s.g.estimate⟩ s.g.tallies.gains
-        s.g.tallies.level (C.rate s) = Result.ok tax ∧
-      books.ledger.estimate_open tax ⟨s.g.cash, s.g.tallies, s.g.who, s.g.pay, s.g.annual, s.g.owing, s.g.estimate⟩
-        s.g.tallies.level = Result.ok (.Ok (t, s0.g.estimate)) := by
+    ∃ tax t, books.ledger.assess_year AI (C.tables m) C.dates
+        ⟨s.g.cash, s.g.tallies, s.g.who, s.g.pay, s.g.annual, s.g.owing, s.g.estimate⟩ m false s.g.tallies.gains
+        (C.rate s) = Result.ok (.Ok tax) ∧
+      books.ledger.estimate_open tax ⟨s.g.cash, s.g.tallies, s.g.who, s.g.pay, s.g.annual, s.g.owing, s.g.estimate⟩ =
+        Result.ok (.Ok (t, s0.g.estimate)) := by
   unfold beginPhase Ghost.begin at h
   rw [BeginMonth.begin_month_estimate, hf] at h
   simp only [↓reduceIte] at h
   obtain ⟨⟨r, g'⟩, hb, h⟩ := bind_returned h
   obtain ⟨⟨r', st'⟩, hc, hg⟩ := bind_returned hb
-  obtain ⟨tax, hAI, hc⟩ := bind_returned hc
+  obtain ⟨rt, hAI, hc⟩ := bind_returned hc
+  rcases rt with tax | f
+  swap
+  · have := (Prod.mk.inj (Result.ok_injective hc)).1
+    have er := (Prod.mk.inj (Result.ok_injective hg)).1
+    subst er; subst this
+    simp at h
   obtain ⟨e, he, hc⟩ := bind_returned hc
   obtain ⟨er, eg⟩ := Prod.mk.inj (Result.ok_injective hg)
   refine ⟨tax, ?_⟩
@@ -748,18 +755,18 @@ theorem beginPhase_falling {AI : books.ledger.Assessor A} {C : Conv M S Level Sp
     exact he
 
 /-- The book's `trade` is the month's order from the state the month begins with. -/
-theorem trade_begun {I : books.postings.Lots L} {BI : books.ledger.Bequest L} {AI : books.ledger.Assessor A}
+theorem trade_begun {I : books.postings.Lots L} {BI : books.ledger.Bequest L} {AI : books.ledger.Engine A}
     {C : Conv M S Level Spending Market Paid Receipt E A} {s s0 s3 : MState M S} {m : Usize} {lv tg : Level}
-    {sp : Spending} {r : core.result.Result Unit E} (hb : beginPhase AI C s m lv = Result.ok s0)
+    {sp : Spending} {r : core.result.Result Unit E} (hb : beginPhase AI C s m = Result.ok s0)
     (ht : tradePhase I C s0 m lv tg sp = Result.ok (r, s3)) :
     (modelBook I BI AI C).trade s m lv tg sp = Result.ok (r, s3) := by
   simp [modelBook, hb, ht]
 
 omit [DecidableEq J] in
 /-- In any other month the state is as it was. -/
-theorem beginPhase_idle {AI : books.ledger.Assessor A} {C : Conv M S Level Spending Market Paid Receipt E A}
-    (s : MState M S) {m : Usize} (lv : Level) (hf : BeginMonth.falling (BeginMonth.monthOf C.dates m).val = false) :
-    beginPhase AI C s m lv = Result.ok s := by
+theorem beginPhase_idle {AI : books.ledger.Engine A} {C : Conv M S Level Spending Market Paid Receipt E A}
+    (s : MState M S) {m : Usize} (hf : BeginMonth.falling (BeginMonth.monthOf C.dates m).val = false) :
+    beginPhase AI C s m = Result.ok s := by
   unfold beginPhase Ghost.begin
   rw [BeginMonth.begin_month_estimate, hf]
   simp [keep]
@@ -769,7 +776,7 @@ Every returned state appends: the phases that move the real lots return only sta
 land (`finish`), and the others post nothing. The content is that the model does not fail where
 the shell would not: `deathPhase_returns` (and, next, the review's and the payment's). -/
 theorem model_operations (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A) :
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A) :
     BookOperations (mjournal (J := J) (P := P) (Sec := Sec) (W := W) (N := N) (L := L) (S := S)
       (M := M)) (modelBook I BI AI C) := by
   have self : ∀ b : MState M S, mjournal.appends b b := fun b =>
@@ -868,7 +875,7 @@ theorem model_operations (I : books.postings.Lots L) (BI : books.ledger.Bequest 
       have hg := (keep_spec hk).1
       exact mjournal_appends.mpr (by
         rw [hg]
-        exact journal.appends_trans (Ghost.close_preserves AI b.g _ _ _ _ _ _ _ hrun)
+        exact journal.appends_trans (Ghost.close_preserves AI b.g _ _ _ _ _ _ _ _ hrun)
           (settleLast_appends hl))
     | Err f => simp at h
 
@@ -893,11 +900,11 @@ theorem recordIncome_keeps (s : Ghost J P Sec W N) (facts : Array books.ledger.F
   exact hl
 
 omit [DecidableEq J] in
-theorem close_keeps {A : Type} (AI : books.ledger.Assessor A) (s : Ghost J P Sec W N) (a : A)
-    (month : Usize) (level fx : U64)
+theorem close_keeps {A : Type} (AI : books.ledger.Engine A) (s : Ghost J P Sec W N) (a : A)
+    (c : books.ledger.Calendar) (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize))
     (r : core.result.Result books.ledger.Closed books.postings.Fault) (g' : Ghost J P Sec W N)
-    (h : s.close AI a month level fx estate_marks = Result.ok (r, g')) :
+    (h : s.close AI a c month level fx estate_marks = Result.ok (r, g')) :
     g'.lots = s.lots := by
   unfold Journal.Ghost.close at h
   obtain ⟨⟨r', st'⟩, hc, hh⟩ := bind_returned h
@@ -1054,7 +1061,7 @@ theorem deathsPhase_snoc {BI : books.ledger.Bequest L} {da : DeathArgs} {s5 : MS
 /-- **The model's death phase, with deaths**: when the shell passes some deaths and they return in
 turn, the phase returns their state with the shell's record of them. -/
 theorem pass_at_death_deaths {Level Spending Market Paid Receipt E A : Type} (I : books.postings.Lots L)
-    (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     {s s' : MState M S} {m : Usize} {lv : Level} {ds : List DeathArgs} (hd : C.death s m lv = Result.ok ds)
     (ne : ds ≠ []) (h : deathsPhase BI s ds = Result.ok s') :
     (modelBook I BI AI C).pass_at_death s m lv = Result.ok { s' with shell := C.afterDeath s } := by

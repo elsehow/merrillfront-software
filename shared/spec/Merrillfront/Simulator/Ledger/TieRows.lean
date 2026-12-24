@@ -108,7 +108,7 @@ theorem trade_keeps (I : books.postings.Lots L)
       exact Closes.ledger_execute_died _ _ _ _ _ _ _ _ _ _ _ _ hex
 
 /-- **The wages and the income keep the household's estimate.** -/
-theorem records_estimate (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+theorem records_estimate (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) {s s1 s2 : MState M S} {m : Usize} {lv : Level}
     {sp : Spending} (h1 : (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1)
     (h2 : (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2) : s2.g.estimate = s.g.estimate := by
@@ -137,7 +137,7 @@ abbrev settleKept (g : Ghost J P Sec W N) :=
 /-- **The month's settlement keeps the sale rows, the gain tallies, the carried losses, the Canadian tax
 owing and the month each owner died** (`settleKept`): the wages and income touch only their figures, the
 payment the cash and the tax owing, and growth the cash and the payout tallies (`GrowPost`). -/
-theorem settle_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+theorem settle_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s3 s4 : MState M S) (m : Usize) (lv : Level)
     (sp : Spending) (mk : Market) (r : core.result.Result Receipt E)
     (hs : monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk = Result.ok (r, s4)) :
@@ -285,7 +285,7 @@ theorem deathsPhase_rows {BI : books.ledger.Bequest L} :
     exact (deathsPhase_rows h).trans (deathPhase_rows (s := s.stepped a) h1)
 
 /-- **The month's deaths keep the sale rows, the carried losses and the Canadian tax owing.** -/
-theorem pass_at_death_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+theorem pass_at_death_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) {s s' : MState M S} {m : Usize} {lv : Level}
     (h : (modelBook I BI AI C).pass_at_death s m lv = Result.ok s') :
     deathKept s'.g.tallies = deathKept s.g.tallies := by

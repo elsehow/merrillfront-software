@@ -328,7 +328,7 @@ def gArgsL : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit 
   { mayArgs with o := gOutL }
 
 /-- The ledger's opening state in May 2028. -/
-noncomputable abbrev gStartL : MState spec Unit := stateB 300_00#u64 0#u64 1#u64 0#u64
+noncomputable abbrev gStartL : MState spec Unit := stateB 300_00#u64 0#u64 twice 0#u64
 
 /-- The last month is quiet on the ledger's side until the deaths. -/
 def gCaseL (I : books.postings.Lots Lots.Inheriting) :
@@ -340,7 +340,7 @@ theorem ld_dues : freshDues zeroAssess may (StepExamples.law may.taxYear) (StepE
   decide +kernel
 
 theorem ld_income (I : books.postings.Lots Lots.Inheriting) :
-    IncomeIn I Lots.inheritingBI zeroAssessor gConvL { gStartL with shell := () } 0#usize () () person
+    IncomeIn I Lots.inheritingBI zeroEngine gConvL { gStartL with shell := () } 0#usize () () person
       may.taxYear zeroReadings (houseD 300_00 0)
       (freshDues zeroAssess may (StepExamples.law may.taxYear) (StepExamples.law may.taxYear.before)
         (houseD 300_00 0) mayAction gArgsL.noEvents)
@@ -410,9 +410,9 @@ theorem ld_grows (s : MState spec Unit) (Y : TaxYear) (g : Household Country Per
   no_withheld _ _ := withheld_zero _ _ _ _
 
 theorem ld_in (I : books.postings.Lots Lots.Inheriting) :
-    (gCaseL I).In I reading pool zeroAssessor gConvL person zeroReadings StepExamples.plans identical
+    (gCaseL I).In I reading pool zeroEngine gConvL person zeroReadings StepExamples.plans identical
       zeroAssess mayAction := by
-  show MonthIn I Lots.inheritingBI zeroAssessor gConvL { gStartL with shell := () } 0#usize () () ()
+  show MonthIn I Lots.inheritingBI zeroEngine gConvL { gStartL with shell := () } 0#usize () () ()
     person may.taxYear zeroReadings StepExamples.plans zeroAssess may (StepExamples.law may.taxYear)
     (StepExamples.law may.taxYear.before) (houseD 300_00 0) mayAction gArgsL.noEvents 0#u64 0#u64 0#u64 0#u64
     noFacts noFacts fx mayPa
@@ -1032,19 +1032,20 @@ theorem ld_settled (I : books.postings.Lots Lots.Inheriting) {s3 s4 : MState spe
     {r : core.result.Result Unit Unit}
     (ht : tradePhase I gConvL gStartL 0#usize () () () =
       Result.ok (core.result.Result.Ok (), s3))
-    (hs : monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI zeroAssessor gConvL) s3 0#usize
+    (hs : monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI zeroEngine gConvL) s3 0#usize
       () () () = Result.ok (r, s4)) :
     s4.lots = gainLotsB 0#u64 ∧ s4.g.tallies.gains = gStartL.g.tallies.gains := by
   obtain rfl : s3 = { gStartL with shell := () } := ((Prod.mk.inj (Result.ok_injective ht)).2).symm
-  exact ⟨settle_keeps_lots I Lots.inheritingBI zeroAssessor gConvL hs,
-    congrArg (·.2.1) (TieRows.settle_rows I Lots.inheritingBI zeroAssessor gConvL _ s4 0#usize () () () r hs)⟩
+  exact ⟨settle_keeps_lots I Lots.inheritingBI zeroEngine gConvL hs,
+    congrArg (·.2.1) (TieRows.settle_rows I Lots.inheritingBI zeroEngine gConvL _ s4 0#usize () () () r hs)⟩
 
-/-- **The last close is told as `LastIn` asks**, at any state the deaths leave: the assessor and the
+/-- **The last close is told as `LastIn` asks**, at any state the deaths leave: the ledger's engine and the
 engine find no tax, nothing was withheld, and the ending's balances are nothing. -/
-theorem ld_close (s5 : MState spec Unit) :
-    LastIn zeroAssessor gConvL s5 0#usize () zeroReadings StepExamples.plans zeroAssess zeroCarry may
+theorem ld_close {s5 : MState spec Unit}
+    (kr : s5.g.tallies.rows = gStartL.g.tallies.rows) (kl : s5.g.tallies.level = twice) :
+    LastIn zeroEngine gConvL s5 0#usize () zeroReadings StepExamples.plans zeroAssess zeroCarry may
       (StepExamples.law may.taxYear) (StepExamples.law may.taxYear.before) gEnded (fun _ => 0) () where
-  assesses := zero_assesses _ _ _
+  assesses := zero_assesses kr kl
   withheld_fits := by decide +kernel
   month_fits := by scalar_tac
   told := trivial
@@ -1058,13 +1059,22 @@ theorem ld_close (s5 : MState spec Unit) :
 asks**: May's settlement, no estimate, Ben's death as a spouse's (`ben_atG`), Ada's as the last
 (`ada_atG`), and the close (`ld_close`). -/
 theorem ld_for (I : books.postings.Lots Lots.Inheriting) :
-    (gCaseL I).ForLastDied I reading pool zeroAssessor gConvL person zeroReadings StepExamples.plans identical
+    (gCaseL I).ForLastDied I reading pool zeroEngine gConvL person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry (fun _ => 0) () mayAction := by
   have laws := Tie.death_law_facts (StepExamples.law may.taxYear) Country.us Country.canada rfl rfl rfl
   have countries : ∀ j : Country, j = reading.us ∨ j = reading.canada := fun j => by cases j <;> simp [reading]
   refine ⟨ld_in I,
     fun s3 r s4 ht hs => ?_⟩
   obtain ⟨l4, g4⟩ := ld_settled I ht hs
+  obtain ⟨kr, kl⟩ := quiet_kept I (s := gStartL) rfl ht hs
+  have k5 : ∀ {s1 : MState spec Unit}, deathPhase Lots.inheritingBI (s4.stepped benDeathG) benDeathG = Result.ok s1 → ∀ s5,
+      deathPhase Lots.inheritingBI (s1.stepped adaDeathG) adaDeathG = Result.ok s5 →
+      s5.g.tallies.rows = gStartL.g.tallies.rows ∧ s5.g.tallies.level = twice := by
+    intro s1 h1 s5 h5
+    have a := TieRows.deathPhase_rows h1
+    have b := TieRows.deathPhase_rows h5
+    exact ⟨((congrArg (·.1) b).trans (congrArg (·.1) a)).trans kr,
+      ((congrArg (·.2.2) b).trans (congrArg (·.2.2) a)).trans kl⟩
   refine ⟨[benDeathG], adaDeathG, [benDies], adaDies, rfl, rfl, ?_⟩
   have l4' : (s4.stepped benDeathG).lots = gainLotsB 0#u64 := by
     show ({ s4.lots with fx := benDeathG.fx, steps := benDeathG.steps } : Inheriting) = _
@@ -1075,15 +1085,15 @@ theorem ld_for (I : books.postings.Lots Lots.Inheriting) :
   have c1 : Year.cell s1.g.tallies.gains 0 2 = 0 := by
     rw [hc 0 2 (by decide), show (s4.stepped benDeathG).g.tallies.gains = gStartL.g.tallies.gains from g4]; rfl
   exact ⟨⟨⟨0#usize, true⟩, 0, ada_atG (s1.stepped adaDeathG) h0 hs0 E rfl c1, laws.1, fun h o sv => laws.2.2 h o _ sv,
-    countries, trivial, rfl⟩, fun s5 _ => ld_close _⟩
+    countries, trivial, rfl⟩, fun s5 h5 => ld_close (k5 h1 s5 h5).1 (k5 h1 s5 h5).2⟩
 
 /-- **The run of the one month ties**, from the opening with the joint lot in May 2028, for the shell
 that passes the two deaths. -/
 theorem ld_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    Tied I reading pool zeroAssessor gConvL person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) 0
+    Tied I reading pool zeroEngine gConvL person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) 0
       may gStartL (houseD 300_00 0) :=
-  opening_tied I reading pool zeroAssessor gConvL person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
+  opening_tied I reading pool zeroEngine gConvL person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
     (fun _ => zeroCarry) hj gStartL (houseD 300_00 0) (lotsB 0#u64) units [gainLot] title [] may (cashB _ _ _ _ _)
     (lotsB_open _ _ _ _) zeroPos (taxB 300_00 0 may (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
@@ -1099,7 +1109,7 @@ death is told on the two sides on the real lots: Ben's half stepped up in the US
 Canada, Ada's whole lot deemed sold in Canada (`ld_deemed`). -/
 theorem ld_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    ∃ s', RanLast I reading pool zeroAssessor gConvL gStartL gArgsL s' ∧
+    ∃ s', RanLast I reading pool zeroEngine gConvL gStartL gArgsL s' ∧
       CashCorr spec.taxable spec.held s'.g.cash gEnded
         (ending zeroAssess StepExamples.plans may (StepExamples.law may.taxYear)
           (StepExamples.law may.taxYear.before) gEnded (fun _ => 0) ()).balances := by

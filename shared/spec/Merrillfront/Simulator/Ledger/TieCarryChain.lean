@@ -8,7 +8,7 @@ public import Merrillfront.Simulator.Ledger.HouseholdYear
 
 Invented figures. An engine (`lossAssess`) assesses no tax. Of 2028 it carries out Ada's US short-term
 loss of $2,345.67, which nothing in the year uses; of any later year it carries out what was carried in. The
-ledger's assessor's December tax (`lossTax`) carries that loss in its `banks`. December's close writes them
+ledger's December tax (`lossTax`) carries that loss in its `banks`. December's close writes them
 into the tallies (`lossTallies`). The tallies are read the way the forecast's engine reads the ledger's
 carry (`HouseholdYear.carryRead`, `RealPair.realReads`), so they read as the engine's carry (`loss_read`).
 
@@ -41,11 +41,11 @@ def lossBanks : Array (Array U64 3#usize) 2#usize :=
 /-- The same carry, as the forecast's engine holds it. -/
 def lossCarry : CarryN := (((2345_67, 0, 0), (0, 0, 0)), (0, 0))
 
-/-- **The ledger's assessor's December tax**: no tax, carrying the loss. -/
+/-- **The ledger's December tax**: no tax, carrying the loss. -/
 def lossTax : books.ledger.Tax := { zeroTax with banks := lossBanks }
 
 /-- **The tallies December's close leaves**: the opening's, the loss carried. -/
-def lossTallies : books.ledger.Tallies := { (ghost 300_00#u64 0#u64 1#u64).tallies with banks := lossBanks }
+def lossTallies : books.ledger.Tallies := { (ghost 300_00#u64 0#u64 twice).tallies with banks := lossBanks }
 
 /-- **The engine**: no tax; of 2028 it carries out the loss, of any other year what was carried in. -/
 def lossAssess : Assess Country Person (Fin 2) ℕ Wrapper Status Item CarryN Unit Rates :=
@@ -54,7 +54,7 @@ def lossAssess : Assess Country Person (Fin 2) ℕ Wrapper Status Item CarryN Un
 /-- **The ledger's carry reads as the loss**, the way the forecast's engine reads it. -/
 theorem loss_read : carryRead (carriedOf lossTallies) = lossCarry := by decide
 
-/-- The assessor's tax carries what the close writes into the tallies. -/
+/-- The ledger's tax carries what the close writes into the tallies. -/
 theorem loss_written : carriedOf lossTallies = (lossTax.banks, lossTax.owing) := rfl
 
 /-- **The engine reads a year's records only**: of 2028 nothing of the household, of any other year its
@@ -71,7 +71,7 @@ theorem loss_2028 {Y : TaxYear} (hY : Y.year = 2028) (law : Laws Country Person 
   simp [lossAssess, hY]
 
 /-- **December 2028's close makes the ledger's carry the carry into 2029**: the year's assessment carries
-out the loss, which the assessor's tax carries, read. -/
+out the loss, which the ledger's tax carries, read. -/
 theorem dec_close (h : Household Country Person (Fin 2) ℕ Wrapper Status Item CarryN) :
     CarryCorr carryRead lossAssess (dec + 1) h lossTallies :=
   CarryCorr.close carryRead lossAssess dec h lossTallies (by decide) lossTax

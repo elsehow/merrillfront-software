@@ -1117,7 +1117,7 @@ theorem CountryStep.february_keeps {e w : Array U64 2#usize} {c : ℕ} {P Q : bo
 closed year before and leave one that stands for a household `h'` whose assessments are `h`'s with the
 year before's, `r`, recorded, that was demanded on account of each year what `h` was and withheld
 toward the year before what `h` had (`kept`). Taken: the year is after the first two; the law of the
-year before is today's law indexed (`IndexedLaw.TodaysLawIndexed`), the assessor's tax the close was made
+year before is today's law indexed (`IndexedLaw.TodaysLawIndexed`), the ledger's tax the close was made
 from giving `r`; and each country's tax left of `r` fits `i64`. -/
 theorem DuesCorr.assessing [FinEnum J] (country : Fin 2 → J) (M : Month)
     (h h' : Household J P (Fin N) Sec W Status Item Carry) (r : J → Assessment)
@@ -1230,7 +1230,7 @@ theorem DuesCorr.assessing [FinEnum J] (country : Fin 2 → J) (M : Month)
 
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 /-- **A closed year's estimate is the household's**, under the forecast's assumption about its law: of a
-close made from the assessor's tax (`ClosedFrom`), what `closedCap` reads of country `k` is the
+close made from the ledger's tax (`ClosedFrom`), what `closedCap` reads of country `k` is the
 assessment's tax less its refund and, unless the law counts withholding toward the instalments, less
 what was withheld toward it (`Household.estimate`'s reading), the tax left fitting `i64` and the tax
 `u64`. -/

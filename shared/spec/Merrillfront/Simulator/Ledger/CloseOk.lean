@@ -5,12 +5,12 @@ public import Merrillfront.Simulator.Ledger.IndexedLaw
 /-!
 # The year's close returns
 
-`ledger::close` assesses the year (the assessor's `assess`, the household's return, and of an estate
+`ledger::close` assesses the year (`ledger::assess_year`, the household's return, and of an estate
 the estate's) and records the close. It returns a close, not a refusal, when the year's withholding
 toward each country fits `u64` (`Closes.withheldV`) and each amount it makes nominal at the year's price
 level fits `i64`: the tax due of each country and both together, the gains and each country's base of
 the next year's instalments, and of an estate the estate's tax due of each country (`close_ok`). It
-reads nothing else of the assessor's tax. It asks an estate's tax only when it is given the estate's
+reads nothing else of the ledger's tax. It asks an estate's tax only when it is given the estate's
 marks, and only of the gains it then passes, the year's with the marks added (`Deemed`).
 -/
 
@@ -75,21 +75,23 @@ def Deemed (gains : Array (Array I64 3#usize) 2#usize) (marks : Array I64 2#usiz
   ∀ i j, Year.cell deemed i j =
     if i < 2 ∧ j = 2 then clampV (Year.cell gains i 2 + (marks.val[i]!).val) else Year.cell gains i j
 
-/-- **The year's close returns a close.** With the assessor's tax of the household fitting as `Fits`
+/-- **The year's close returns a close.** With the ledger's tax of the household fitting as `Fits`
 says and, if the close is given an estate's marks, of the estate on the gains they make (`Deemed`) as
 `DueFits` says, at the year's price level, the year's withholding toward each
 country fitting `u64` and the month before the last: `ledger::close` returns a close. -/
-theorem close_ok {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State) (a : A)
-    (month : Usize) (level fx : U64) (marks : Option (Array I64 2#usize))
-    (live : AI.assess a false st st.tallies.gains st.tallies.level fx ⦃ t => Fits t st.tallies.level.val ⦄)
+theorem close_ok {A : Type} (AI : books.ledger.Engine A) (st : books.ledger.State) (a : A)
+    (c : books.ledger.Calendar) (month : Usize) (level fx : U64) (marks : Option (Array I64 2#usize))
+    (live : books.ledger.assess_year AI a c st month false st.tallies.gains fx
+      ⦃ r => ∃ t, r = .Ok t ∧ Fits t st.tallies.level.val ⦄)
     (dying : ∀ mk, marks = some mk → ∀ g, Deemed st.tallies.gains mk g →
-      AI.assess a true st g st.tallies.level fx ⦃ t => DueFits t st.tallies.level.val ⦄)
+      books.ledger.assess_year AI a c st month true g fx ⦃ r => ∃ t, r = .Ok t ∧ DueFits t st.tallies.level.val ⦄)
     (hw : (withheldV (Figures.rowsOf st.annual.withheld)).isSome)
     (hm : month.val < Usize.max) :
-    books.ledger.close AI st a month level fx marks ⦃ r => ∃ c, r.1 = .Ok c ⦄ := by
+    books.ledger.close AI st a c month level fx marks ⦃ r => ∃ c, r.1 = .Ok c ⦄ := by
   unfold books.ledger.close
   apply WP.spec_bind live
-  intro t ft
+  rintro _ ⟨t, rfl, ft⟩
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   obtain ⟨du, dc, hd⟩ := Figures.arr2v t.due
   obtain ⟨bu, bc, hb⟩ := Figures.arr2v t.base
   obtain ⟨⟨w0, w1⟩, hwv⟩ := Option.isSome_iff_exists.mp hw
@@ -101,7 +103,7 @@ theorem close_ok {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.St
   · cases e <;> simp [Year.Got] at hr
   have b0 := du.hBounds
   have b1 := dc.hBounds
-  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, us_eq, canada_eq, Figures.ix0 _ hd,
+  simp only [bind_ok, us_eq, canada_eq, Figures.ix0 _ hd,
     Figures.ix1 _ hd, Figures.ix0 _ hb, Figures.ix1 _ hb, lift]
   have c0 := Year.i128_of_i64 du
   have c1 := Year.i128_of_i64 dc
@@ -147,7 +149,7 @@ theorem close_ok {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.St
         rcases i with _ | _ | i <;> simp
       · simp [hj]
     apply WP.spec_bind (dying mk rfl g2 deemed)
-    intro td fd
+    rintro _ ⟨td, rfl, fd⟩
     obtain ⟨v6, hv6⟩ := left_ok (withheld := wv) fd
     simp only [hv6, bind_ok]
     obtain ⟨p0, p1, hp⟩ := Figures.arr2v st.owing.this.demanded
@@ -176,27 +178,29 @@ variable {J P Sec W : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ}
 def stateOf (g : Journal.Ghost J P Sec W N) : books.ledger.State :=
   ⟨g.cash, g.tallies, g.who, g.pay, g.annual, g.owing, g.estimate⟩
 
-/-- **The assessor's taxes fit the close**, at the ghost `g`, the exchange rate `fx` and the estate's
-marks the close is given, if any: its tax of the household returns and fits as `Fits` says, and, if there
-are marks, its tax of the estate on the gains they make of the year's (`Deemed`) returns and fits as
+/-- **The taxes the ledger assesses fit the close**, at the ghost `g`, in the month `m` of the calendar `c`, the exchange rate `fx` and the estate's
+marks the close is given, if any: the tax of the household returns and fits as `Fits` says, and, if there
+are marks, that of the estate on the gains they make of the year's (`Deemed`) returns and fits as
 `DueFits` says, at the year's price level. A close given no marks asks nothing of an estate. -/
-def Assesses {A : Type} (AI : books.ledger.Assessor A) (g : Journal.Ghost J P Sec W N) (a : A) (fx : U64)
+def Assesses {A : Type} (AI : books.ledger.Engine A) (g : Journal.Ghost J P Sec W N) (a : A)
+    (c : books.ledger.Calendar) (m : Usize) (fx : U64)
     (marks : Option (Array I64 2#usize)) : Prop :=
-  AI.assess a false (stateOf g) g.tallies.gains g.tallies.level fx ⦃ t => Fits t g.tallies.level.val ⦄ ∧
+  books.ledger.assess_year AI a c (stateOf g) m false g.tallies.gains fx
+      ⦃ r => ∃ t, r = .Ok t ∧ Fits t g.tallies.level.val ⦄ ∧
     ∀ mk, marks = some mk → ∀ gains, Deemed g.tallies.gains mk gains →
-      AI.assess a true (stateOf g) gains g.tallies.level fx ⦃ t => DueFits t g.tallies.level.val ⦄
+      books.ledger.assess_year AI a c (stateOf g) m true gains fx ⦃ r => ∃ t, r = .Ok t ∧ DueFits t g.tallies.level.val ⦄
 
-/-- **The year's close on the ghost returns a close** when the assessor's taxes fit it (`Assesses`),
+/-- **The year's close on the ghost returns a close** when the ledger's taxes fit it (`Assesses`),
 the year's withholding toward each country fits `u64` and the month is before the last. -/
-theorem ghost_close_ok {A : Type} (AI : books.ledger.Assessor A) (g : Journal.Ghost J P Sec W N) (a : A)
-    (month : Usize) (level fx : U64) (marks : Option (Array I64 2#usize)) (hA : Assesses AI g a fx marks)
+theorem ghost_close_ok {A : Type} (AI : books.ledger.Engine A) (g : Journal.Ghost J P Sec W N) (a : A)
+    (c : books.ledger.Calendar) (month : Usize) (level fx : U64) (marks : Option (Array I64 2#usize)) (hA : Assesses AI g a c month fx marks)
     (hw : (withheldV (Figures.rowsOf g.annual.withheld)).isSome) (hm : month.val < Usize.max) :
-    ∃ closed g', Journal.Ghost.close AI g a month level fx marks =
+    ∃ closed g', Journal.Ghost.close AI g a c month level fx marks =
       Result.ok (core.result.Result.Ok closed, g') := by
-  obtain ⟨⟨r, st'⟩, hc, c, hr⟩ := Journal.ok_of_spec (close_ok AI (stateOf g) a month level fx marks hA.1 hA.2 hw hm)
+  obtain ⟨⟨r, st'⟩, hc, cl, hr⟩ := Journal.ok_of_spec (close_ok AI (stateOf g) a c month level fx marks hA.1 hA.2 hw hm)
   simp only at hr
   subst hr
-  refine ⟨c, ?_⟩
+  refine ⟨cl, ?_⟩
   unfold Journal.Ghost.close
   rw [show (⟨g.cash, g.tallies, g.who, g.pay, g.annual, g.owing, g.estimate⟩ : books.ledger.State) = stateOf g from rfl, hc]
   simp only [bind_ok]

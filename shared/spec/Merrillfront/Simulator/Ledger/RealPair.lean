@@ -5,16 +5,16 @@ public import Merrillfront.Simulator.Ledger.TieAny
 public import Merrillfront.Simulator.Ledger.SaleTerms
 
 /-!
-# The real pair: the shell's assessor and the forecast's engine
+# The real pair: the ledger's assessment and the forecast's engine
 
 The specification's engine of the forecast (`assessOf`) assesses a year of the household as the
 forecast's law assesses the household's year (`HouseholdYear.householdYear`): each country's tax
 today's law indexed (`ForecastTax.forecastTax` of `HouseholdYear.figuresOf`), what it carries out the
-engine's carries as the ledger's tax holds them (`AccountReturn.taxOf`). Whenever the shell's assessor
-returns a tax of a state that stands for a household (`Stands`), under what the shell copies into it
-(`ShellAssessor.ShellTold`, class (b)), the forecast's law (`LawOk`, class (a)) and the year's figures
-fitting the engine and the ledger (`YearFit`, class (a)), that tax is the engine's assessment of the
-household, indexed, and what it carries is the engine's (`real_close`); so the pair agrees, as the month
+engine's carries as the ledger's tax holds them (`AccountReturn.taxOf`). Whenever the ledger assesses a
+tax on a state that stands for a household (`Stands`) with the engine the simulator hands it
+(`RealEngine.engine`) at the year's tables (`tablesOf`), under the forecast's law (`LawOk`, class (a)) and the
+year's figures fitting the engine and the ledger (`YearFit`, class (a)), that tax is the engine's assessment
+of the household, indexed, and what it carries is the engine's (`real_close`); so the pair agrees, as the month
 tie takes it (`real_agrees`, `TieAny.Agrees`), read as `realReads` reads, at a year's close and at the open
 year's estimate alike. The engine reads a year's records only (`real_local`, `TieAny.YearLocal`): its
 year is the household's year of them (`householdYear_keeps`), each death as the run dates it.
@@ -28,17 +28,18 @@ namespace Merrillfront.Simulator.Ledger.RealPair
 
 open Merrillfront Merrillfront.Law Merrillfront.Law.Engine Merrillfront.Law.RustTaxes
 open Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.AccountReturn
-  Merrillfront.Simulator.Ledger.ForecastTax Merrillfront.Simulator.Ledger.ShellAssessor
+  Merrillfront.Simulator.Ledger.ForecastTax Merrillfront.Simulator.Ledger.RealEngine
   Merrillfront.Simulator.Ledger.HouseholdYear
 
-/-- **The forecast's law of each year is the one the shell's assessor runs** (class (a)): today's US
-figures within the engine's, each country's treatment of the year with those figures, Canada's table of
+/-- **The forecast's law of each year is the one the ledger's engine runs** (class (a)): the tables' US
+figures and Canada's table within the engine's, each country's treatment of the year with those figures, Canada's table of
 the year at the run's rate, each country's shelters, and each filer read as the engine's input reads
 them, whatever the number of filers. -/
 structure LawOk {J P Sec : Type} {N : ℕ} {Item : Type} (c : Run J P Sec N Item) (L : ForecastLaw) : Prop where
   us_ok : ∀ yr, figuresOk (L.us yr)
+  ca_ok : ∀ yr, canadaRatesOk (c.canada yr)
   us : ∀ yr n, (L.ust yr n).rates.toFigures = figures (L.us yr)
-  ca : ∀ yr n, (L.ca yr n).rates = (canadaRates (Bridge.rates (c.canada yr))).at (c.fx yr) books.postings.RATE.val
+  ca : ∀ yr n, (L.ca yr n).rates = (canadaRates (c.canada yr)).at (c.fx yr) books.postings.RATE.val
   us_shelters : ∀ yr n, (L.ust yr n).shelters = usShelters
   ca_shelters : ∀ yr n, (L.ca yr n).shelters = canadaShelters
   us_view : ∀ yr n f, (L.ust yr n).view f = ⟨true, f.spouse⟩
@@ -46,7 +47,7 @@ structure LawOk {J P Sec : Type} {N : ℕ} {Item : Type} (c : Run J P Sec N Item
 
 /-- **The run as the month `m` reads it, the exchange rate moving from month to month**: `rate m` is the
 rate the month `m` begins at, the rate of the shell's last close (`owners.rs`, `pass_at_death`). The open year
-is read at the month's rate, which the shell's estimate is made at (`begin_month`), and a year before it at the
+is read at the month's rate, which the estimate is made at (`begin_month`), and a year before it at the
 rate the next January begins at, December's close's. -/
 def _root_.Merrillfront.Simulator.Ledger.HouseholdYear.Run.at {J P Sec Item : Type} {N : ℕ}
     (c : Run J P Sec N Item) (rate : Month → ℕ) (m : Month) : Run J P Sec N Item :=
@@ -56,11 +57,11 @@ def _root_.Merrillfront.Simulator.Ledger.HouseholdYear.Run.at {J P Sec Item : Ty
 def _root_.Merrillfront.Simulator.Ledger.HouseholdYear.ForecastLaw.at {J P Sec Item : Type} {N : ℕ}
     (L : ForecastLaw) (c : Run J P Sec N Item) : ForecastLaw :=
   { L with ca := fun yr n => { L.ca yr n with
-      rates := (canadaRates (Bridge.rates (c.canada yr))).at (c.fx yr) books.postings.RATE.val } }
+      rates := (canadaRates (c.canada yr)).at (c.fx yr) books.postings.RATE.val } }
 
 theorem LawOk.at {J P Sec Item : Type} {N : ℕ} {c : Run J P Sec N Item} {L : ForecastLaw} (lok : LawOk c L)
     (rate : Month → ℕ) (m : Month) : LawOk (c.at rate m) (L.at (c.at rate m)) :=
-  ⟨lok.us_ok, lok.us, fun _ _ => rfl, lok.us_shelters, lok.ca_shelters, lok.us_view, lok.ca_view⟩
+  ⟨lok.us_ok, lok.ca_ok, lok.us, fun _ _ => rfl, lok.us_shelters, lok.ca_shelters, lok.us_view, lok.ca_view⟩
 
 /-- **The close of a month is at the rate the next month begins at**: the next month reads the month's tax
 year at that rate, in December too, when the year is the one closed. -/
@@ -106,8 +107,7 @@ def assessOf (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2) 
 /-- **The household's year `Y` fits the engine and the ledger** (class (a)): each owner's sales of the
 year number no more than `usize` holds; and of its year, alike but for the order of the sales, the
 input small, each base fitting `i64`, each country's tax indexed back within the ledger's cents, and the
-engine's bounds of the Rust year `account_year` returns for it, from a return with the run's dates and
-Canada's table. The bounds are asked of no other Rust year: one with a date that is no day reads as a year
+engine's bounds of the Rust year `account_year` returns for it, from a return with the run's dates. The bounds are asked of no other Rust year: one with a date that is no day reads as a year
 with that date the first of its year (`RustTaxes.date`), so asking them of every year that reads alike
 would exclude an owner born on January 1. -/
 def YearFit (c : Run J P Sec N Item) (L : ForecastLaw) (h : Household J P (Fin N) Sec W Status Item CarryN)
@@ -118,7 +118,8 @@ def YearFit (c : Run J P Sec N Item) (L : ForecastLaw) (h : Household J P (Fin N
     (∀ k, (forecastTax (figuresOf L Yh) (c.level Y) k).isSome) ∧
     ∀ Y', Alike Y' Yh → (Y'.toInput (figures (L.us Y))).Small ∧
       ∀ r y, r.born = c.calendar.born → (∀ k : Fin 2, r.died.val[k.val]'(by simpa using k.isLt) = diedOf c h Y k) →
-        books.ledger.account_year r (c.canada Y) = .ok (.Ok y) → yearRead y = Y' → YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧ canadaRatesOk (Bridge.year y).canada
+        books.ledger.account_year r = .ok (.Ok y) → yearRead (c.canada Y) y = Y' →
+          YearFits (c.canada Y) (Bridge.year y) ∧ RowsFit (Bridge.year y)
 
 /-- **The ledger's state stands for the household in the year `Y`, for the forecast's engine**: its
 pay and income figures and payout tallies for the household's records of the year, its sale rows for
@@ -136,17 +137,16 @@ structure Stands (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Statu
   died : DeathsRead c h Y st.who
 
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
-/-- A tax the shell's assessor returns is of a year whose figures deflate. -/
-theorem realYear_of_ok {a : ShellArgs} {estate : Bool} {st : books.ledger.State}
-    {gains : Array (Array I64 3#usize) 2#usize} {level fx : U64} {tax : books.ledger.Tax} {r : books.ledger.Return}
-    (hr : books.ledger.year_return a.calendar st a.month estate gains level fx = .ok (.Ok r))
-    (ht : shellAssessor.assess a estate st gains level fx = .ok tax) : ∃ Y, realYear r a.canada = some Y := by
-  obtain ⟨res, hres, hgot⟩ := Journal.ok_of_spec (account_year_spec r a.canada)
+/-- A tax of a year of the ledger is of one whose figures deflate. -/
+theorem realYear_of_ok {t : Tables} {r : books.ledger.Return} {tax : books.ledger.Tax}
+    (ht : books.ledger.assess engine t r = .ok (.Ok tax)) : ∃ Y, realYear r t.canada = some Y := by
+  obtain ⟨res, hres, hgot⟩ := Journal.ok_of_spec (account_year_spec r t.canada)
   cases res with
-  | Err e => simp [shellAssessor, shellAssess, hr, hres] at ht
+  | Err e => simp [books.ledger.assess, hres, core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from] at ht
   | Ok y =>
     revert hgot
-    cases realYear r a.canada with
+    cases realYear r t.canada with
     | none => intro hgot; cases hgot
     | some Y => intro _; exact ⟨Y, rfl⟩
 
@@ -163,15 +163,15 @@ theorem reads_unique {r r' : books.taxes.Date} {d : Date} (h : Lots.SaleTerms.Re
 
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 /-- The Rust year `account_year` returns reads as the year the return deflates to. -/
-theorem year_reads {r : books.ledger.Return} {ca : books.taxes.canada.Rates} {Y : AccountYear}
-    (hY : realYear r ca = some Y) {y : books.taxes.account.Year} (hy : books.ledger.account_year r ca = .ok (.Ok y)) :
-    yearRead y = Y := by
+theorem year_reads {r : books.ledger.Return} {ca : taxes.canada.Rates} {Y : AccountYear}
+    (hY : realYear r ca = some Y) {y : books.taxes.account.Year} (hy : books.ledger.account_year r = .ok (.Ok y)) :
+    yearRead ca y = Y := by
   have h := account_year_spec r ca
   rw [hy, WP.spec_ok, hY] at h
   exact h
 
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
-theorem realYear_two {r : books.ledger.Return} {ca : books.taxes.canada.Rates} {Y : AccountYear}
+theorem realYear_two {r : books.ledger.Return} {ca : taxes.canada.Rates} {Y : AccountYear}
     (hY : realYear r ca = some Y) : Y.owners.length = 2 ∧ Y.year = r.year.val := by
   simp only [realYear] at hY
   revert hY
@@ -179,62 +179,88 @@ theorem realYear_two {r : books.ledger.Return} {ca : books.taxes.canada.Rates} {
   intro h; rw [← h]; exact ⟨rfl, rfl⟩
 
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
+/-- The figures of a month of the year `Y` are of `Y`. -/
+theorem return_year {c : books.ledger.Calendar} {m : Usize} {Y : TaxYear} (dated : (dayOf c m).taxYear = Y)
+    {st : books.ledger.State} {estate : Bool} {gains : Array (Array I64 3#usize) 2#usize} {fx : U64}
+    {r : books.ledger.Return} (hr : books.ledger.year_return c st m estate gains fx = .ok (.Ok r)) :
+    r.year.val = Y.year := by
+  obtain ⟨day, _, _, hday, -, -, rfl⟩ := year_return_read hr
+  exact hday.1.trans (congrArg TaxYear.year dated)
+
+omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
+/-- The year deflates with Canada's table at the run's rate. -/
+theorem tables_at {fxOf : ℕ} {ca : taxes.canada.Rates} {r : books.ledger.Return} {Y : AccountYear}
+    (hY : realYear r ca = some Y) {c : books.ledger.Calendar} {st : books.ledger.State} {m : Usize} {estate : Bool}
+    {gains : Array (Array I64 3#usize) 2#usize} {fx : U64}
+    (hr : books.ledger.year_return c st m estate gains fx = .ok (.Ok r)) (hfx : fx.val = fxOf) :
+    Y.canada.at Y.fx Y.per = (canadaRates ca).at fxOf books.postings.RATE.val := by
+  simp only [realYear] at hY
+  revert hY
+  cases realOwner r 0 <;> cases realOwner r 1 <;> simp
+  intro e
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := year_return_read hr
+  rw [← e, ← hfx]
+  rfl
+
+omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 theorem carryRead_taxRead (t : books.ledger.Tax) :
     carryRead (t.banks, t.owing) = ((taxRead t).banks, (taxRead t).owing) := by
   simp only [carryRead, taxRead]
   simp (disch := simp) only [figureAt_at, getElem!_pos]
 
+/-- **The year's tables are the law's** (class (a), a claim about data): the US figures the forecast's law
+gives the year, and the run's Canadian table of it. -/
+def tablesOf (c : Run J P Sec N Item) (L : ForecastLaw) (Y : TaxYear) : Tables := ⟨L.us Y, c.canada Y⟩
+
 omit [DecidableEq J] in
-/-- **The real pair agrees at a close.** When the shell's assessor returns a tax `tax` of a state `st`
-that stands for the household `h` in the year `Y` (`Stands`), under what the shell tells it
-(`ShellTold`, class (b)), the forecast's law (`LawOk`) and the year fitting (`YearFit`, class (a)): under
-any law and elections, the year's tax is today's law indexed, the forecast's engine's assessment of the
-year being `tax` indexed back, and what that assessment carries out is what `tax` carries, read. -/
+/-- **The real pair agrees at an assessment.** When the ledger assesses `tax` on a state `st` that stands for
+the household `h` in the year `Y` (`Stands`), in a month of the year on the run's calendar, at the year's
+tables (`tablesOf`) and the run's rate, under the forecast's law (`LawOk`) and the year fitting (`YearFit`,
+class (a)): under any law and elections, the year's tax is today's law indexed, the forecast's engine's
+assessment of the year being `tax` indexed back, and what that assessment carries out is what `tax` carries,
+read. -/
 theorem real_close (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2)
     (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L)
-    (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear) (a : ShellArgs) (st : books.ledger.State)
-    (fx : U64) (told : ShellTold a c.calendar Y (L.us Y) (c.canada Y))
+    (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear) (m : Usize) (st : books.ledger.State)
+    (fx : U64) (dated : (dayOf c.calendar m).taxYear = Y)
     (hfx : fx.val = c.fx Y) (sd : Stands c h Y st) (fit : YearFit c L h Y) (tax : books.ledger.Tax)
-    (ht : shellAssessor.assess a false st st.tallies.gains st.tallies.level fx = .ok tax) :
+    (ht : books.ledger.assess_year engine (tablesOf c L Y) c.calendar st m false st.tallies.gains fx =
+      .ok (.Ok tax)) :
     ∀ (law : Laws J P W Status Rates Y) (el : Election),
       IndexedLaw.TodaysLawIndexed c.R.country (assessOf c L country Y law h el).tax tax st.tallies.level.val ∧
         (assessOf c L country Y law h el).carried = carryRead (tax.banks, tax.owing) := by
   intro law el
-  obtain ⟨r, hr⟩ := return_of_ok ht
-  obtain ⟨Yl, hYl⟩ := realYear_of_ok hr ht
-  obtain ⟨Yh, hYh, al⟩ := shell_year c h Y a st st.tallies.level fx told sd.died hr rfl hfx sd.level sd.figures sd.payouts
+  obtain ⟨r, hr, hta⟩ := return_of_ok ht
+  obtain ⟨Yl, hYl⟩ := realYear_of_ok hta
+  obtain ⟨Yh, hYh, al⟩ := ledger_year c h Y m st fx dated sd.died hr hfx sd.level sd.figures sd.payouts
     sd.rows sd.gains sd.carry (fun k hk => by
       rw [(sd.rows.2 k 0 hk (by decide)).length_eq, (sd.rows.2 k 1 hk (by decide)).length_eq]
       exact fit.1 k hk) hYl
   obtain ⟨hb0, hb1, hsome, hfits⟩ := fit.2 Yh hYh
   obtain ⟨two, hyr⟩ := realYear_two hYl
   have hyr' : (⟨Yl.year⟩ : TaxYear) = Y := by
-    rw [hyr]; exact congrArg TaxYear.mk (told.return_year hr)
-  have hus : a.us = L.us ⟨Yl.year⟩ := by rw [told.us, hyr']
+    rw [hyr]; exact congrArg TaxYear.mk (return_year dated hr)
   obtain ⟨small, yfits⟩ := hfits Yl al
   have hfig := (alike_figures L al)
-  have hY' := hYl
   have hy3 : ∀ us, (Yl.toInput us).year = Y := fun _ => hyr'
-  have hca : Yl.canada.at Yl.fx Yl.per = (canadaRates (Bridge.rates (c.canada Y))).at (c.fx Y) books.postings.RATE.val := by
-    have e := hYl
-    simp only [realYear] at e
-    revert e
-    cases realOwner r 0 <;> cases realOwner r 1 <;> simp
-    intro e
-    obtain ⟨_, _, _, _, _, _, rfl⟩ := year_return_read hr
-    rw [← e]
-    simp only [returnOf, told.canada, hfx]
-  have T := shell_tax a false st st.tallies.gains st.tallies.level fx (by rw [hus]; exact lok.us_ok _) hr hYl
-    (fun y hy => yfits _ y (told.return_dates sd.died hr).1 (told.return_dates sd.died hr).2
-      (by rw [← told.canada]; exact hy) (year_reads hYl hy))
+  obtain ⟨_, _, _, -, -, -, hreq⟩ := year_return_read hr
+  have hlv : r.level = st.tallies.level := by rw [hreq]; rfl
+  have T := year_tax (tablesOf c L Y) (lok.us_ok _) (lok.ca_ok _) hYl
+    (fun y hy => yfits _ y (return_dates sd.died hr).1 (return_dates sd.died hr).2 hy (year_reads hYl hy))
     two (joint := jointOf Yl) (fun _ => rfl)
-    (ust := L.ust (Yl.toInput (figures a.us)).year (Yl.toInput (figures a.us)).people)
-    (ca := L.ca (Yl.toInput (figures a.us)).year (Yl.toInput (figures a.us)).people)
-    (by rw [lok.us, hus]; rfl) (by rw [lok.ca, hca, hy3]) (lok.us_shelters _ _) (lok.ca_shelters _ _)
-    (fun p => by rw [lok.us_view]; rfl) (fun p => by rw [lok.ca_view]; rfl) (by rw [hus, hyr']; exact small)
-    (by rw [hus, ← figuresOf_eq, ← hfig.1]; exact ⟨hb0, hb1⟩) tax ht
-  rw [hus, ← figuresOf_eq, ← keptBy_eq, ← hfig.1, ← hfig.2, sd.level] at T
-  obtain ⟨hidx, htax⟩ := T
+    (ust := L.ust (Yl.toInput (figures (L.us Y))).year (Yl.toInput (figures (L.us Y))).people)
+    (ca := L.ca (Yl.toInput (figures (L.us Y))).year (Yl.toInput (figures (L.us Y))).people)
+    (by rw [lok.us, hy3]; rfl) (by rw [lok.ca, hy3, tables_at hYl hr hfx]; rfl) (lok.us_shelters _ _) (lok.ca_shelters _ _)
+    (fun p => lok.us_view _ _ _) (fun p => lok.ca_view _ _ _) small
+    (by
+      have b : (figuresOf L Yl).2.2.2.1 < 2 ^ 63 ∧ (figuresOf L Yl).2.2.2.2 < 2 ^ 63 := by
+        rw [← hfig.1]; exact ⟨hb0, hb1⟩
+      rw [figuresOf_eq, hyr'] at b; exact b) tax hta
+  have T' : (∀ k : Fin 2, IndexedLaw.indexedAssessment tax r.level.val k = forecastTax (figuresOf L Yl) r.level.val k) ∧
+      taxOf (figuresOf L Yl) (keptBy L Yl) r.level.val = some (taxRead tax) := by
+    rw [figuresOf_eq, keptBy_eq, hyr']; exact T
+  rw [hlv, ← hfig.1, ← hfig.2, sd.level] at T'
+  obtain ⟨hidx, htax⟩ := T'
   unfold assessOf
   rw [hYh]
   simp only
@@ -248,15 +274,15 @@ theorem real_close (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → F
     exact (carryRead_taxRead tax).symm
 
 /-- **What the forecast's engine reads besides the household**: the ledger's carry, read
-(`HouseholdYear.carryRead`), the run's price level of each year, the shell's assessor told as `ShellTold`
-says (class (b)) at the run's exchange rate, a year fitting as `YearFit` says and as the gain
+(`HouseholdYear.carryRead`), the run's price level of each year, the ledger's engine at the year's tables
+(`tablesOf`) and the run's exchange rate, a year fitting as `YearFit` says and as the gain
 tallies need (`TieGains.YearFits`), class (a), and the run's date of each owner's death (`Run.death`): a
 death on `d` is the death the run dates on `d`, class (a), the ledger dating a death on the first day of its
-month (`ShellAssessor.dayOf`). -/
+month (`RealEngine.dayOf`). -/
 def realReads (c : Run J P Sec N Item) (L : ForecastLaw) :
-    TieMonth.Reads ShellArgs CarryN P (Household J P (Fin N) Sec W Status Item CarryN) :=
+    TieMonth.Reads Tables CarryN P (Household J P (Fin N) Sec W Status Item CarryN) :=
   ⟨carryRead, c.level,
-    fun a fx Y => ShellTold a c.calendar Y (L.us Y) (c.canada Y) ∧ fx.val = c.fx Y,
+    fun t fx Y => t = tablesOf c L Y ∧ fx.val = c.fx Y,
     fun Y h => YearFit c L h Y ∧ TieGains.YearFits c.Rl Y h.register,
     fun p d => ∀ i, c.Rl.person i = p → Lots.SaleTerms.Reads (c.death i) d, dayOf c.calendar⟩
 
@@ -298,15 +324,19 @@ theorem deaths_read (c : Run J P Sec N Item) (L : ForecastLaw) {Y : TaxYear}
   simp only [bind_ok]
 
 omit [DecidableEq J] in
-/-- **The real pair agrees** (`TieAny.Agrees`), the shell's assessor and the forecast's engine, at every
-assessment, under the forecast's law (`LawOk`, class (a)). -/
+/-- **The real pair agrees** (`TieAny.Agrees`), the ledger's assessment by the real engine and the forecast's
+engine, in every month, under the forecast's law (`LawOk`, class (a)). -/
 theorem real_agrees [FinEnum J] [FinEnum P] (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2)
     (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L) :
-    TieAny.Agrees (W := W) (Status := Status) (Election := Election) (Rates := Rates) c.Rl shellAssessor c.person c.R
-      (assessOf c L country) (realReads c L) := by
-  exact ⟨fun a st fx Y h tax fig po rows gains cc lv dd told fits ht law el =>
-    real_close c L country hc lok h Y a st fx told.1 told.2
-      ⟨fig, po, rows, gains.2.2 fits.2, cc, lv, deaths_read c L dd⟩ fits.1 tax ht law el⟩
+    TieAny.Agrees (W := W) (Status := Status) (Election := Election) (Rates := Rates) c.Rl engine c.person c.R
+      (assessOf c L country) (realReads c L) c.calendar := by
+  refine ⟨fun t m month st fx h tax hm fig po rows gains cc lv dd told fits ht law el => ?_⟩
+  obtain ⟨rfl, hfx⟩ := told
+  have dated : (dayOf c.calendar m).taxYear = month.taxYear := by
+    show (⟨(c.calendar.start.val + m.val) / 12⟩ : TaxYear) = ⟨month.index / 12⟩
+    rw [hm]
+  exact real_close c L country hc lok h _ m st fx dated hfx
+    ⟨fig, po, rows, gains.2.2 fits.2, cc, lv, deaths_read c L dd⟩ fits.1 tax ht law el
 
 omit [DecidableEq J] [DecidableEq Sec] in
 /-- Records added outside the year `Y` leave the year's figures of them. -/
@@ -404,12 +434,12 @@ theorem real_follows (c : Run J P Sec N Item) (L : ForecastLaw) (country : J →
 /-- **The simulator's run whose deaths are stated anew ties on from where it stands** (`Ledger::state_deaths`).
 From the invariant of the run `c` at the start of the month `now`, a run alike but for the owners' dates of
 death `death`, which keeps the date of each death that has passed, the exchange rate moving as before, ties over any months from `now`
-(`TieAny.tied`), whatever the shell's conversions `C` of those months. -/
+(`TieAny.tied`), whatever the shell's conversions `C` of those months, on the run's calendar (`dates`). -/
 theorem real_restated [FinEnum J] [FinEnum P] {S Level Spending Market Paid Receipt E : Type}
     (I : books.postings.Lots Lots.Inheriting) (c : Run J P Sec N Item) (death : Fin 2 → books.taxes.Date)
     (L : ForecastLaw) (country : J → Fin 2) (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L)
     (rate : Month → ℕ) (pool : Fin 2 → ℕ)
-    (C : Month.Conv (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S Level Spending Market Paid Receipt E ShellArgs)
+    (C : Month.Conv (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S Level Spending Market Paid Receipt E Tables) (dates : C.dates = c.calendar)
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool))
     (s : Month.MState (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S)
@@ -419,11 +449,11 @@ theorem real_restated [FinEnum J] [FinEnum P] {S Level Spending Market Paid Rece
       (realReads (c.at rate now) (L.at (c.at rate now))) now s h)
     (passed : ∀ i, (h.facts (c.Rl.person i)).member = false → death i = c.death i) (n : ℕ) :
     let c' : Run J P Sec N Item := { c with death := death }
-    TieAny.Tied I c.Rl pool shellAssessor C c.person c.R plans identical
+    TieAny.Tied I c.Rl pool engine C c.person c.R plans identical
       (fun m => assessOf (Election := Election) (Rates := Rates) (c'.at rate m) (L.at (c'.at rate m)) country)
       (fun m => realReads (c'.at rate m) (L.at (c'.at rate m))) n now s h := by
   intro c'
-  have lok' : LawOk c' L := ⟨lok.us_ok, lok.us, lok.ca, lok.us_shelters, lok.ca_shelters, lok.us_view, lok.ca_view⟩
+  have lok' : LawOk c' L := ⟨lok.us_ok, lok.ca_ok, lok.us, lok.ca, lok.us_shelters, lok.ca_shelters, lok.us_view, lok.ca_view⟩
   have year : ∀ Y, householdYear (c'.at rate now) h Y = householdYear (c.at rate now) h Y := by
     intro Y
     have died : ∀ i, diedOf (c'.at rate now) h Y i = diedOf (c.at rate now) h Y i := by
@@ -441,9 +471,9 @@ theorem real_restated [FinEnum J] [FinEnum P] {S Level Spending Market Paid Rece
     unfold householdYear
     rw [owner 0, owner 1]
     rfl
-  refine TieAny.tied I c.Rl pool shellAssessor C c.person c.R plans identical hj _ _
+  refine TieAny.tied I c.Rl pool engine C c.person c.R plans identical hj _ _
     (fun m => real_local (c'.at rate m) _ country)
-    (fun m => real_agrees (c'.at rate m) _ country hc (lok'.at rate m)) (real_follows c' L country rate) n now s h
+    (fun m => dates ▸ real_agrees (c'.at rate m) _ country hc (lok'.at rate m)) (real_follows c' L country rate) n now s h
     (inv.restated c.Rl pool c.person c.R identical _ _ rfl rfl rfl (fun Y law el => ?_) fun p d gone on i hi => ?_)
   · unfold assessOf
     rw [year Y]
@@ -455,16 +485,16 @@ theorem real_restated [FinEnum J] [FinEnum P] {S Level Spending Market Paid Rece
 end Pair
 
 /-- **Runs of months from the opening tie, for the simulator's shell and the forecast's engine.** For the
-shell's assessor (`ShellAssessor.shellAssessor`), the forecast's engine (`assessOf`) and what it reads
+engine the simulator hands the ledger (`RealEngine.engine`), the forecast's engine (`assessOf`) and what it reads
 (`realReads`), the exchange rate moving from month to month (`rate`, the rate each month begins at, `Run.at`;
 class (a)), from an opening as `TieAny.opening_tied` takes it, every run of months from the opening ties
 (`TieAny.Tied`), as `TieAny.tied` says, of months whose life events are none or deaths. The pair's agreement
 (`real_agrees`) and the engine reading a year's records only (`real_local`) are proved, not taken. That the
-assessor returns, and its taxes fit, at each close is taken by the month (`TieMonth.CloseIn.assesses`,
-`TieAny.LastIn.assesses`), and of this assessor follows from bounds on the year and its tax
+engine returns, and its taxes fit, at each close is taken by the month (`TieMonth.CloseIn.assesses`,
+`TieAny.LastIn.assesses`), and of this engine follows from bounds on the year and its tax
 (`RealClose.real_assesses`). What is taken besides is of class (a), the run (`Run`), the forecast's law
-(`LawOk`), the countries' order (`hc`), the opening's facts and what each month is told, and of class (b), what the shell tells its
-assessor (`ShellAssessor.ShellTold`, at each close, last close and falling estimate). Outside the proof
+(`LawOk`), the shell's months counted on the run's calendar (`dates`), the countries' order (`hc`), the
+opening's facts and what each month is told, the tables handed over being the year's among it (`tablesOf`). Outside the proof
 is the estate figure reported at a horizon reached with survivors (the second return, `closed.death`, with the
 terminal marks). -/
 theorem real_tied {J P Sec W Status Item Election : Type} {Rates : J → Type} {N : ℕ}
@@ -472,7 +502,7 @@ theorem real_tied {J P Sec W Status Item Election : Type} {Rates : J → Type} {
     [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
     (I : books.postings.Lots Lots.Inheriting) (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2)
     (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L) (rate : Month → ℕ) (pool : Fin 2 → ℕ)
-    (C : Month.Conv (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S Level Spending Market Paid Receipt E ShellArgs)
+    (C : Month.Conv (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S Level Spending Market Paid Receipt E Tables) (dates : C.dates = c.calendar)
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool))
     (s : Month.MState (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S)
@@ -496,13 +526,13 @@ theorem real_tied {J P Sec W Status Item Election : Type} {Rates : J → Type} {
       Tie.withheldFigure (c.R.withheld k) now.taxYear (c.person 1) h.withheld =
         Withheld.toward h.withheld (c.R.country k) now.taxYear)
     (died : TieAny.DiedCorr c.Rl (realReads (W := W) (Status := Status) (c.at rate now) (L.at (c.at rate now))) now.taxYear s.g.who.died h.facts) (n : ℕ) :
-    TieAny.Tied I c.Rl pool shellAssessor C c.person c.R plans identical
+    TieAny.Tied I c.Rl pool engine C c.person c.R plans identical
       (fun m => assessOf (Election := Election) (Rates := Rates) (c.at rate m) (L.at (c.at rate m)) country)
       (fun m => realReads (c.at rate m) (L.at (c.at rate m))) n now s h :=
-  TieAny.opening_tied I c.Rl pool shellAssessor C c.person c.R plans identical
+  TieAny.opening_tied I c.Rl pool engine C c.person c.R plans identical
     (fun m => assessOf (c.at rate m) (L.at (c.at rate m)) country)
     (fun m => realReads (c.at rate m) (L.at (c.at rate m))) hj s h lots0 units os title xs now opening lin p tax rows gains stated carried level withheld died
     (fun m => real_local (c.at rate m) _ country)
-    (fun m => real_agrees (c.at rate m) _ country hc (lok.at rate m)) (real_follows c L country rate) n
+    (fun m => dates ▸ real_agrees (c.at rate m) _ country hc (lok.at rate m)) (real_follows c L country rate) n
 
 end Merrillfront.Simulator.Ledger.RealPair

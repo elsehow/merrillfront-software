@@ -558,7 +558,7 @@ The withdrawals:
 The rest of the month, at the state `s3`, from the household the order leaves (`orderedOf`):
 * `income`, `growth`: as for a quiet month. -/
 structure OrderedIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s3 : MState M S) (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
@@ -861,7 +861,7 @@ order is carried out is told after the basket (`OrderedIn`), of the ledger's ord
   sheltered by every country's law, and the rule's proved loss and purchase checks accepted the basket,
   told of it as `GateTold` says; so its sales and purchases leave nothing to match (`gate_of_checks`). -/
 structure TradeIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s s3 : MState M S) (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
@@ -945,7 +945,7 @@ month's fresh dues are paid with what was carried; the state after stands for th
 (`CorrAll`), and its tax owing for that household's tax at the month's end; its register is clear; the payment's essentials and flexible spending are what `step` reports, `step`
 charges the action's fee if the basket is accepted and nothing if not, and nothing extra is paid. -/
 theorem ordered_month [FinEnum J] [FinEnum P]
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (sB s2 s3 : MState M S) (m : Usize)
     (lv : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)
@@ -1178,7 +1178,7 @@ and its tax owing for that household's tax in the next month; its register is st
 charges the order's fee and nothing extra is paid; and the basket leaves the register clear. -/
 theorem trading_month [FinEnum J] [FinEnum P]
     {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : Execute.ListedJournal I U M)
-    (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize)
     (lv target : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)
@@ -1285,7 +1285,7 @@ a month whose order is carried out is told after the basket (`OrderedIn`), and t
 * `dated`: its day is in the month.
 * `no_sells`, `no_buys`, `no_transfers`, `no_fee`: its basket is empty. -/
 structure DrawingIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s3 : MState M S) (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
@@ -1313,7 +1313,7 @@ the next month; its register is clear; the payment's
 essentials and flexible spending are what `step` reports, `step` charges no fee and nothing extra is
 paid. -/
 theorem drawing_month [FinEnum J] [FinEnum P]
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize)
     (lv target : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)

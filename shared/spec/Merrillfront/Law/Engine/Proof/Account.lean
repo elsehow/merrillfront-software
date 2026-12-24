@@ -51,9 +51,11 @@ def owner (o : taxes.account.Owner) : AccountOwner where
   owing := o.owing.val
   sales := o.sales.val.map disposition
 
-/-- A Rust year of the ledger, read. -/
-def accountYear (y : taxes.account.Year) : AccountYear :=
-  ⟨y.year.val, y.owners.val.map owner, y.terminal.map date, y.fx.val, y.per.val, canadaRates y.canada⟩
+/-- A Rust year of the ledger with Canada's table `ct`, read. -/
+def accountYear (ct : taxes.canada.Rates) (y : taxes.account.Year) : AccountYear :=
+  ⟨y.year.val, y.owners.val.map owner, y.terminal.map date, y.fx.val, y.per.val, canadaRates ct⟩
+
+variable {ct : taxes.canada.Rates}
 
 /-! ## Two inputs with as many people -/
 
@@ -308,12 +310,12 @@ def ownerFits (o : taxes.account.Owner) : Prop :=
 /-- **The ledger's year is within the bounds of its arithmetic** (class (a)):
 two owners at most, each within `big`; a rate of something over something,
 each term at most 2⁶⁴; and Canada's table within the conversion's bound. -/
-structure YearFits (y : taxes.account.Year) : Prop where
+structure YearFits (ct : taxes.canada.Rates) (y : taxes.account.Year) : Prop where
   two : y.owners.length ≤ 2
   owners : ∀ o ∈ y.owners.val, ownerFits o
   fx : 0 < y.fx.val ∧ y.fx.val ≤ 2 ^ 64
   per : 0 < y.per.val ∧ y.per.val ≤ 2 ^ 64
-  canada : AtFits y.fx.val y.canada
+  canada : AtFits y.fx.val ct
 
 theorem fitsAt_big {fx c : ℕ} (hfx : fx ≤ 2 ^ 64) (hc : c ≤ big) : fitsAt fx c := by
   unfold fitsAt
@@ -339,7 +341,7 @@ def yearEndOf (y : taxes.account.Year) : taxes.Date := ⟨y.year, 12#u128, 31#u1
 theorem yearEnd_valid (y : taxes.account.Year) : dateValid (yearEndOf y) := by
   simp [dateValid, yearEndOf, daysIn_dec]
 
-theorem yearEnd_read (y : taxes.account.Year) : date (yearEndOf y) = (accountYear y).yearEnd := by
+theorem yearEnd_read (y : taxes.account.Year) : date (yearEndOf y) = (accountYear ct y).yearEnd := by
   have v := yearEnd_valid y
   unfold date
   rw [dite_eq_left_of_eq_true (eq_true v)]
@@ -348,18 +350,18 @@ theorem yearEnd_read (y : taxes.account.Year) : date (yearEndOf y) = (accountYea
 /-! ## Who files -/
 
 theorem files_read (y : taxes.account.Year) (o : taxes.account.Owner) :
-    (accountYear y).files (owner o) = (o.died.map date).all (y.year.val ≤ ·.year) := rfl
+    (accountYear ct y).files (owner o) = (o.died.map date).all (y.year.val ≤ ·.year) := rfl
 
 @[step]
 theorem filing_spec (y : taxes.account.Year) :
     taxes.account.filing y ⦃ f => (∀ i ∈ f.val, i.val < y.owners.length) ∧
-      f.val.map (fun i => (y.owners.val.map owner)[i.val]?) = (accountYear y).filers.map some ∧
+      f.val.map (fun i => (y.owners.val.map owner)[i.val]?) = (accountYear ct y).filers.map some ∧
       f.length ≤ y.owners.length ⦄ := by
   unfold taxes.account.filing taxes.account.filing_loop
   apply loop.spec_decr_nat (measure := fun (_, k) => y.owners.length - k.val)
     (inv := fun (out, k) => k.val ≤ y.owners.length ∧ (∀ i ∈ out.val, i.val < k.val) ∧
       out.val.map (fun i => (y.owners.val.map owner)[i.val]?) =
-        (((y.owners.val.map owner).take k.val).filter (accountYear y).files).map some ∧
+        (((y.owners.val.map owner).take k.val).filter (accountYear ct y).files).map some ∧
       out.length ≤ k.val)
   · rintro ⟨out, k⟩ ⟨le, below, out_eq, len⟩
     simp only
@@ -379,7 +381,7 @@ theorem filing_spec (y : taxes.account.Year) :
           have := y.owners.property; simp only [alloc.vec.Vec.length] at len lt; omega
         step with alloc.vec.Vec.push_spec _ _ room as ⟨out1, out1_eq⟩
         step as ⟨k1, k1_eq⟩
-        have hf : (accountYear y).files (owner o) = true := by rw [files_read, ← b_eq]; assumption
+        have hf : (accountYear ct y).files (owner o) = true := by rw [files_read, ← b_eq]; assumption
         refine ⟨by omega, ?_, ?_, ?_, by omega⟩
         · intro i hi
           rw [out1_eq] at hi
@@ -391,7 +393,7 @@ theorem filing_spec (y : taxes.account.Year) :
           simp [hf]
         · simp only [alloc.vec.Vec.length, out1_eq, List.length_append, List.length_singleton] at len ⊢; omega
       · step as ⟨k1, k1_eq⟩
-        have hf : (accountYear y).files (owner o) = false := by
+        have hf : (accountYear ct y).files (owner o) = false := by
           rw [files_read, ← b_eq]; simpa using (by assumption : ¬b = true)
         refine ⟨by omega, fun i hi => by have := below i hi; omega, ?_, by omega, by omega⟩
         rw [k1_eq, take_succ, List.filter_append, List.map_append, out_eq]
@@ -531,7 +533,7 @@ theorem push_payment_spec {n : ℕ} (P : Fin n) (y : taxes.account.Year) (paid :
     (room : paid.length < Usize.max) :
     taxes.account.push_payment paid p (yearEndOf y) place amount f ⦃ paid1 =>
       paid1.val.filterMap (payment n) = paid.val.filterMap (payment n) ++
-        (accountYear y).pay P amount.val place.val (flow f) ∧ (PaidOk n paid → PaidOk n paid1) ∧
+        (accountYear ct y).pay P amount.val place.val (flow f) ∧ (PaidOk n paid → PaidOk n paid1) ∧
       paid1.length ≤ paid.length + 1 ⦄ := by
   unfold taxes.account.push_payment
   split
@@ -542,7 +544,7 @@ theorem push_payment_spec {n : ℕ} (P : Fin n) (y : taxes.account.Year) (paid :
     refine ⟨?_, ?_, by simp only [alloc.vec.Vec.length, paid1_eq, List.length_append]; simp⟩
     · rw [paid1_eq, List.filterMap_append]
       simp only [AccountYear.pay, ite_eq_right nz, List.filterMap_cons, List.filterMap_nil, payment,
-        person_some P p hP, Option.map_some, yearEnd_read, hi1, hi, hP]
+        person_some P p hP, Option.map_some, yearEnd_read (ct := ct), hi1, hi, hP]
     · intro ok q hq
       rw [paid1_eq] at hq
       rcases List.mem_append.mp hq with h | h
@@ -560,7 +562,7 @@ theorem push_income_spec {n : ℕ} (P : Fin n) (y : taxes.account.Year) (paid : 
     (room : paid.length + 3 < Usize.max) :
     taxes.account.push_income paid p (yearEndOf y) i us ca ⦃ paid1 =>
       paid1.val.filterMap (payment n) = paid.val.filterMap (payment n) ++
-        (accountYear y).income P (item i) us.val ca.val ∧ (PaidOk n paid → PaidOk n paid1) ∧
+        (accountYear ct y).income P (item i) us.val ca.val ∧ (PaidOk n paid → PaidOk n paid1) ∧
       paid1.length ≤ paid.length + 3 ⦄ := by
   unfold taxes.account.push_income
   step as ⟨both, hb⟩
@@ -582,7 +584,7 @@ theorem pay_spec {n : ℕ} (P : Fin n) (y : taxes.account.Year) (paid : alloc.ve
     (o : taxes.account.Owner) (p : Usize) (hP : P.val = p.val) (hn : n ≤ 3) (per : 0 < y.per.val)
     (fx : y.fx.val ≤ 2 ^ 64) (fits : ownerFits o) (room : paid.length + 15 < Usize.max) :
     taxes.account.pay paid y o p (yearEndOf y) ⦃ paid1 =>
-      paid1.val.filterMap (payment n) = paid.val.filterMap (payment n) ++ (accountYear y).payments P (owner o) ∧
+      paid1.val.filterMap (payment n) = paid.val.filterMap (payment n) ++ (accountYear ct y).payments P (owner o) ∧
       (PaidOk n paid → PaidOk n paid1) ∧ paid1.length ≤ paid.length + 15 ⦄ := by
   obtain ⟨w, i, d, -⟩ := fits
   unfold taxes.account.pay
@@ -615,21 +617,21 @@ theorem pay_spec {n : ℕ} (P : Fin n) (y : taxes.account.Year) (paid : alloc.ve
 
 /-- What the `p`th filer of `n`, owner `o`, whose spouse would be owner `other`,
 is to the engine in Rust, read, and what it needs. -/
-structure Means (y : taxes.account.Year) {n : ℕ} (P : Fin n) (o other : AccountOwner)
+structure Means (ct : taxes.canada.Rates) (y : taxes.account.Year) {n : ℕ} (P : Fin n) (o other : AccountOwner)
     (r : taxes.returns.Person) : Prop where
-  facts : facts n r.facts = ⟨((accountYear y).diedOn o).all (y.year.val < ·.year),
-    (accountYear y).spouse P o other, { usCitizen := true, residentInCanada := true, electsOutOfRollover := false }⟩
-  usView : legal n r.us_view = ⟨true, (accountYear y).spouse P o other⟩
-  canadaView : legal n r.canada_view = ⟨true, (accountYear y).spouse P o other⟩
+  facts : facts n r.facts = ⟨((accountYear ct y).diedOn o).all (y.year.val < ·.year),
+    (accountYear ct y).spouse P o other, { usCitizen := true, residentInCanada := true, electsOutOfRollover := false }⟩
+  usView : legal n r.us_view = ⟨true, (accountYear ct y).spouse P o other⟩
+  canadaView : legal n r.canada_view = ⟨true, (accountYear ct y).spouse P o other⟩
   claim : r.claim = ⟨none, none⟩
   born : date r.born = o.born
-  usGains : r.us_gains.val.map realized = (accountYear y).record o.usLong P
-  canadaGains : r.canada_gains.val.map realized = (accountYear y).record ((accountYear y).gainAt o.canadaGain) P
+  usGains : r.us_gains.val.map realized = (accountYear ct y).record o.usLong P
+  canadaGains : r.canada_gains.val.map realized = (accountYear ct y).record ((accountYear ct y).gainAt o.canadaGain) P
   shortGain : r.us_short_gain.val = o.usShort.toNat
   shortLoss : r.us_short_loss.val = (-o.usShort).toNat
   currencyGain : r.us_currency_gain.val = 0
   currencyLoss : r.us_currency_loss.val = 0
-  carried : carry r.carried = (accountYear y).carried o
+  carried : carry r.carried = (accountYear ct y).carried o
   withheld : r.withheld.val = o.withheld
   bornValid : dateValid r.born
   spouses : (∀ q, r.facts.spouse = some q → q.val < n) ∧ r.us_view.spouse = r.facts.spouse ∧
@@ -638,7 +640,7 @@ structure Means (y : taxes.account.Year) {n : ℕ} (P : Fin n) (o other : Accoun
   carryValid : carryValid r.carried
 
 theorem diedOn_read (y : taxes.account.Year) (o : taxes.account.Owner) :
-    (accountYear y).diedOn (owner o) = (o.died.or y.terminal).map date := by
+    (accountYear ct y).diedOn (owner o) = (o.died.or y.terminal).map date := by
   simp only [AccountYear.diedOn, owner, accountYear]
   cases o.died <;> rfl
 
@@ -646,12 +648,12 @@ theorem diedOn_read (y : taxes.account.Year) (o : taxes.account.Owner) :
 theorem person_spec (y : taxes.account.Year) (o other : taxes.account.Owner) (p n : Usize) {N : ℕ} (P : Fin N)
     (hP : P.val = p.val) (hN : N = n.val) (hn : n.val ≤ 2) (fits : ownerFits o) (fx : 0 < y.fx.val ∧ y.fx.val ≤ 2 ^ 64)
     (per : 0 < y.per.val ∧ y.per.val ≤ 2 ^ 64) :
-    taxes.account.person y o other p n (yearEndOf y) ⦃ r => Means y P (owner o) (owner other) r ⦄ := by
+    taxes.account.person y o other p n (yearEndOf y) ⦃ r => Means ct y P (owner o) (owner other) r ⦄ := by
   obtain ⟨-, -, -, cl, us, ul, cg, bv, -⟩ := fits
   have lt : p.val < n.val := by omega
   unfold taxes.account.person
   step as ⟨died, died_eq⟩
-  let Y := accountYear y
+  let Y := accountYear ct y
   apply WP.spec_bind (Pₘ := fun s => s.bind (person N) = Y.spouse P (owner o) (owner other) ∧
     ∀ q, s = some q → q.val < N)
   · have read : ∀ d : Option taxes.Date, (d.map date).any (·.year < y.year.val) = Y.before (d.map date) :=
@@ -723,7 +725,7 @@ theorem person_spec (y : taxes.account.Year) (o other : taxes.account.Owner) (p 
       w.val.map realized = (if gv.val = 0 then [] else [⟨date (yearEndOf y), p.val * 7, gv.val⟩]) →
       w.val.map realized = Y.record g P := by
     intro g gv w e hw
-    rw [hw, e, yearEnd_read, hP]
+    rw [hw, e, yearEnd_read (ct := ct), hP]
     rfl
   refine ⟨?_, ?_, ?_, rfl, rfl, rd _ _ _ rfl v_eq, rd _ _ _ ?_ v1_eq, i3_eq.trans i2_eq, i5_eq.trans i4_eq,
     rfl, rfl, ?_, rfl, bv, ⟨s_lt, rfl, rfl⟩, ?_, c_valid⟩
@@ -772,60 +774,60 @@ theorem wrappers_loop_spec (w : alloc.vec.Vec taxes.Wrapper) (room : w.length + 
   · simp
 
 theorem year_eta (y : taxes.account.Year) :
-    taxes.account.Year.mk y.year y.owners y.terminal y.fx y.per y.canada = y := rfl
+    taxes.account.Year.mk y.year y.owners y.terminal y.fx y.per = y := rfl
 
 theorem yearEnd_eta (y : taxes.account.Year) : taxes.Date.mk y.year 12#u128 31#u128 = yearEndOf y := rfl
 
 theorem owner_at {y : taxes.account.Year} {f : alloc.vec.Vec Usize}
-    (hf : f.val.map (fun i => (y.owners.val.map owner)[i.val]?) = (accountYear y).filers.map some)
+    (hf : f.val.map (fun i => (y.owners.val.map owner)[i.val]?) = (accountYear ct y).filers.map some)
     (j : ℕ) (hj : j < f.val.length) (i : Usize) (i_eq : i = f.val[j]) (hi : i.val < y.owners.val.length)
-    (hj' : j < (accountYear y).filers.length) :
-    owner y.owners.val[i.val] = (accountYear y).filers[j] := by
+    (hj' : j < (accountYear ct y).filers.length) :
+    owner y.owners.val[i.val] = (accountYear ct y).filers[j] := by
   subst i_eq
   have := congrArg (·[j]?) hf
   simpa [List.getElem?_map, hj, hi, hj'] using this
 
 /-- The `j`th filer, and the one who would be their spouse. -/
-abbrev filer (y : taxes.account.Year) (j : ℕ) (hj : j < (accountYear y).filers.length) : AccountOwner :=
-  (accountYear y).filers[j]
+abbrev filer (ct : taxes.canada.Rates) (y : taxes.account.Year) (j : ℕ) (hj : j < (accountYear ct y).filers.length) : AccountOwner :=
+  (accountYear ct y).filers[j]
 
-abbrev partner (y : taxes.account.Year) (j : ℕ) (hj : j < (accountYear y).filers.length) : AccountOwner :=
-  (accountYear y).filers[(accountYear y).filers.length - 1 - j]'(by omega)
+abbrev partner (ct : taxes.canada.Rates) (y : taxes.account.Year) (j : ℕ) (hj : j < (accountYear ct y).filers.length) : AccountOwner :=
+  (accountYear ct y).filers[(accountYear ct y).filers.length - 1 - j]'(by omega)
 
 /-- The people the loop has made, read. -/
-def Made (y : taxes.account.Year) (k : ℕ) (people : alloc.vec.Vec taxes.returns.Person)
+def Made (ct : taxes.canada.Rates) (y : taxes.account.Year) (k : ℕ) (people : alloc.vec.Vec taxes.returns.Person)
     (wrappers : alloc.vec.Vec taxes.Wrapper) (paid : alloc.vec.Vec taxes.Payment)
     (sales : alloc.vec.Vec (alloc.vec.Vec taxes.returns.sales.Sale)) : Prop :=
-  k ≤ (accountYear y).filers.length ∧ people.val.length = k ∧
-    (∀ j (hj : j < (accountYear y).filers.length) (hp : j < people.val.length),
-      Means y (⟨j, hj⟩ : Fin (accountYear y).filers.length) (filer y j hj) (partner y j hj) people.val[j]) ∧
+  k ≤ (accountYear ct y).filers.length ∧ people.val.length = k ∧
+    (∀ j (hj : j < (accountYear ct y).filers.length) (hp : j < people.val.length),
+      Means ct y (⟨j, hj⟩ : Fin (accountYear ct y).filers.length) (filer ct y j hj) (partner ct y j hj) people.val[j]) ∧
     wrappers.val.map wrapper = (List.replicate k accounts).flatten ∧
-    paid.val.filterMap (payment (accountYear y).filers.length) =
-      ((List.finRange (accountYear y).filers.length).take k).flatMap (fun P => (accountYear y).payments P (accountYear y).filers[P]) ∧
-    PaidOk (accountYear y).filers.length paid ∧ paid.length ≤ 15 * k ∧
-    sales.val.map (fun v => v.val.map disposition) = ((accountYear y).filers.take k).map (·.sales)
+    paid.val.filterMap (payment (accountYear ct y).filers.length) =
+      ((List.finRange (accountYear ct y).filers.length).take k).flatMap (fun P => (accountYear ct y).payments P (accountYear ct y).filers[P]) ∧
+    PaidOk (accountYear ct y).filers.length paid ∧ paid.length ≤ 15 * k ∧
+    sales.val.map (fun v => v.val.map disposition) = ((accountYear ct y).filers.take k).map (·.sales)
 
-theorem input_loop_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (yf : YearFits y)
+theorem input_loop_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (yf : YearFits ct y)
     (below : ∀ i ∈ f.val, i.val < y.owners.length)
-    (hf : f.val.map (fun i => (y.owners.val.map owner)[i.val]?) = (accountYear y).filers.map some) :
-    taxes.account.input_loop0 y.year y.owners y.terminal y.fx y.per y.canada f y.year (alloc.vec.Vec.len f)
+    (hf : f.val.map (fun i => (y.owners.val.map owner)[i.val]?) = (accountYear ct y).filers.map some) :
+    taxes.account.input_loop0 y.year y.owners y.terminal y.fx y.per f y.year (alloc.vec.Vec.len f)
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize
-      ⦃ r => Made y (accountYear y).filers.length r.1 r.2.1 r.2.2.1 r.2.2.2 ⦄ := by
-  have flen : f.val.length = (accountYear y).filers.length := by simpa using congrArg List.length hf
-  have two : (accountYear y).filers.length ≤ 2 := by
-    have := List.length_filter_le (accountYear y).files (accountYear y).owners
+      ⦃ r => Made ct y (accountYear ct y).filers.length r.1 r.2.1 r.2.2.1 r.2.2.2 ⦄ := by
+  have flen : f.val.length = (accountYear ct y).filers.length := by simpa using congrArg List.length hf
+  have two : (accountYear ct y).filers.length ≤ 2 := by
+    have := List.length_filter_le (accountYear ct y).files (accountYear ct y).owners
     simp only [AccountYear.filers] at this ⊢
     have := yf.two; simp only [accountYear, List.length_map, alloc.vec.Vec.length] at *; omega
   unfold taxes.account.input_loop0
   apply loop.spec_decr_nat (measure := fun (_, _, _, _, p) => f.length - p.val)
-    (inv := fun (people, wrappers, paid, sales, p) => Made y p.val people wrappers paid sales)
+    (inv := fun (people, wrappers, paid, sales, p) => Made ct y p.val people wrappers paid sales)
   · rintro ⟨people, wrappers, paid, sales, p⟩ ⟨le, plen, means, wr, pd, pok, plen', sl⟩
     simp only
     unfold taxes.account.input_loop0.body
     split
     · rename_i lt
       have lt' : p.val < f.val.length := by scalar_tac
-      have ltN : p.val < (accountYear y).filers.length := by omega
+      have ltN : p.val < (accountYear ct y).filers.length := by omega
       step with alloc.vec.Vec.index_usize_spec _ _ lt' as ⟨i4, i4_eq⟩
       have i4_lt : i4.val < y.owners.val.length := by
         have := below i4 (by rw [i4_eq]; exact List.getElem_mem _); simpa [alloc.vec.Vec.length] using this
@@ -837,20 +839,20 @@ theorem input_loop_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (yf :
       have i7_lt : i7.val < y.owners.val.length := by
         have := below i7 (by rw [i7_eq]; exact List.getElem_mem _); simpa [alloc.vec.Vec.length] using this
       step with alloc.vec.Vec.index_usize_spec _ _ i7_lt as ⟨other, other_eq⟩
-      have o1_read : owner o1 = filer y p.val ltN := by
+      have o1_read : owner o1 = filer ct y p.val ltN := by
         rw [o1_eq]; exact owner_at hf _ lt' i4 i4_eq i4_lt ltN
-      have other_read : owner other = partner y p.val ltN := by
+      have other_read : owner other = partner ct y p.val ltN := by
         rw [other_eq]
-        have e : i6.val = (accountYear y).filers.length - 1 - p.val := by scalar_tac
+        have e : i6.val = (accountYear ct y).filers.length - 1 - p.val := by scalar_tac
         simp only [partner]
         rw [owner_at hf _ i6_lt i7 i7_eq i7_lt (by omega)]
         simp only [e]
       have o1_mem : o1 ∈ y.owners.val := by rw [o1_eq]; exact List.getElem_mem _
       have fits := yf.owners o1 o1_mem
-      have nlen : (alloc.vec.Vec.len f).val = (accountYear y).filers.length := by
+      have nlen : (alloc.vec.Vec.len f).val = (accountYear ct y).filers.length := by
         simp only [alloc.vec.Vec.len_val]; exact flen
       simp only [year_eta, yearEnd_eta]
-      step with person_spec y o1 other p (alloc.vec.Vec.len f) (⟨p.val, ltN⟩ : Fin (accountYear y).filers.length)
+      step with person_spec y o1 other p (alloc.vec.Vec.len f) (⟨p.val, ltN⟩ : Fin (accountYear ct y).filers.length)
         rfl nlen.symm (by omega) fits yf.fx yf.per as ⟨p1, p1_means⟩
       have room : people.val.length < Usize.max := by scalar_tac
       step with alloc.vec.Vec.push_spec _ _ room as ⟨people1, people1_eq⟩
@@ -859,7 +861,7 @@ theorem input_loop_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (yf :
         simp only [List.length_map, List.length_flatten, List.map_replicate, List.sum_replicate] at this
         simp only [alloc.vec.Vec.length, this, accounts]; simp; ring
       step with wrappers_loop_spec wrappers (by scalar_tac) as ⟨wrappers1, w1_eq⟩
-      step with pay_spec (⟨p.val, ltN⟩ : Fin (accountYear y).filers.length) y paid o1 p rfl (by omega) yf.per.1
+      step with pay_spec (ct := ct) (⟨p.val, ltN⟩ : Fin (accountYear ct y).filers.length) y paid o1 p rfl (by omega) yf.per.1
         yf.fx.2 fits (by scalar_tac) as ⟨paid1, e1, ok1, l1⟩
       step as ⟨v1, v1_eq⟩
       have room' : sales.val.length < Usize.max := by
@@ -888,9 +890,9 @@ theorem input_loop_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (yf :
         rw [show o1.sales.val.map disposition = (owner o1).sales from rfl, o1_read]
       · have : f.length = f.val.length := rfl
         rw [this, p2_eq]; omega
-    · have all : p.val = (accountYear y).filers.length := by scalar_tac
+    · have all : p.val = (accountYear ct y).filers.length := by scalar_tac
       simp only [WP.spec_ok]
-      show Made y _ people wrappers paid sales
+      show Made ct y _ people wrappers paid sales
       rw [← all]
       exact ⟨le, plen, means, wr, pd, pok, plen', sl⟩
   · dsimp only
@@ -921,32 +923,32 @@ theorem canada_shelters_read : shelters taxes.account.CANADA_SHELTERS = canadaSh
 `taxes::account::input` builds for the owners who file means something, and
 reads as `AccountYear.toInput`. -/
 @[step]
-theorem input_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (us : taxes.us.Figures) (yf : YearFits y)
-    (fok : figuresOk us) (cok : canadaRatesOk y.canada) (below : ∀ i ∈ f.val, i.val < y.owners.length)
-    (hf : f.val.map (fun i => (y.owners.val.map owner)[i.val]?) = (accountYear y).filers.map some) :
-    taxes.account.input y f us ⦃ x => InputValid x ∧ input x = (accountYear y).toInput (figures us) ⦄ := by
-  have flen : f.val.length = (accountYear y).filers.length := by simpa using congrArg List.length hf
+theorem input_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (us : taxes.us.Figures) (yf : YearFits ct y)
+    (fok : figuresOk us) (cok : canadaRatesOk ct) (below : ∀ i ∈ f.val, i.val < y.owners.length)
+    (hf : f.val.map (fun i => (y.owners.val.map owner)[i.val]?) = (accountYear ct y).filers.map some) :
+    taxes.account.input y f us ct ⦃ x => InputValid x ∧ input x = (accountYear ct y).toInput (figures us) ⦄ := by
+  have flen : f.val.length = (accountYear ct y).filers.length := by simpa using congrArg List.length hf
   unfold taxes.account.input
   apply WP.spec_bind (input_loop_spec y f yf below hf)
   rintro ⟨people, ws, paid, sales⟩ ⟨-, plen, means, wr, pd, pok, -, sl⟩
   dsimp only at plen means wr pd pok sl
   simp only [List.take_length] at sl
-  have two : (f.len = 2#usize) ↔ (accountYear y).filers.length = 2 := by
+  have two : (f.len = 2#usize) ↔ (accountYear ct y).filers.length = 2 := by
     constructor <;> intro h
     · have := congrArg UScalar.val h; simp only [alloc.vec.Vec.len_val] at this; scalar_tac
     · apply UScalar.eq_of_val_eq; simp only [alloc.vec.Vec.len_val]; scalar_tac
-  apply WP.spec_bind (Pₘ := fun b => b = (decide ((accountYear y).filers.length = 2) || (accountYear y).owners.any (·.died.any (·.year + 1 = y.year.val))))
+  apply WP.spec_bind (Pₘ := fun b => b = (decide ((accountYear ct y).filers.length = 2) || (accountYear ct y).owners.any (·.died.any (·.year + 1 = y.year.val))))
   · split
     · rename_i h; simp only [WP.spec_ok]; simp [two.mp h]
     · rename_i h
       step with died_last_year_spec y.owners y.year (fun o m => (yf.owners o m).2.2.2.2.2.2.2.2) as ⟨b, b_eq⟩
-      rw [b_eq, show decide ((accountYear y).filers.length = 2) = false from decide_eq_false (fun e => h (two.mpr e)),
+      rw [b_eq, show decide ((accountYear ct y).filers.length = 2) = false from decide_eq_false (fun e => h (two.mpr e)),
         Bool.false_or]
       rfl
   rintro b b_eq
-  step with canada_at_spec y.canada y.fx y.per yf.fx.1 yf.per.1 yf.canada as ⟨r, r_eq, r_ok⟩
-  have M : ∀ j (hj : j < people.val.length), Means y (⟨j, by omega⟩ : Fin (accountYear y).filers.length) (filer y j (by omega))
-      (partner y j (by omega)) people.val[j] := fun j hj => means j (by omega) hj
+  step with canada_at_spec ct y.fx y.per yf.fx.1 yf.per.1 yf.canada as ⟨r, r_eq, r_ok⟩
+  have M : ∀ j (hj : j < people.val.length), Means ct y (⟨j, by omega⟩ : Fin (accountYear ct y).filers.length) (filer ct y j (by omega))
+      (partner ct y j (by omega)) people.val[j] := fun j hj => means j (by omega) hj
   have mem : ∀ q ∈ people.val, ∃ j, ∃ hj : j < people.val.length, people.val[j] = q :=
     fun q hq => List.mem_iff_getElem.mp hq
   refine ⟨⟨fok, r_ok cok, trivial, ?_, fun q hq => (pok q hq).1, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
@@ -961,8 +963,8 @@ theorem input_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (us : taxe
   · intro q hq; obtain ⟨j, hj, rfl⟩ := mem q hq; exact (M j hj).gains
   · intro q hq; obtain ⟨j, hj, rfl⟩ := mem q hq; exact (M j hj).carryValid
   · intro q hq; obtain ⟨j, hj, rfl⟩ := mem q hq; intro c hc; rw [(M j hj).claim] at hc; cases hc
-  have h : people.length = (accountYear y).filers.length := plen
-  apply input_ext (e' := (accountYear y).toInput (figures us)) h
+  have h : people.length = (accountYear ct y).filers.length := plen
+  apply input_ext (e' := (accountYear ct y).toInput (figures us)) h
   · rfl
   · intro p; exact (facts_cast h _).trans (M p.val p.isLt).facts
   · intro p; exact (M p.val p.isLt).born
@@ -971,7 +973,7 @@ theorem input_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (us : taxe
   · simp only [input, AccountYear.toInput, b_eq]; rfl
   · intro p
     have cl := (M p.val p.isLt).claim
-    exact (claim_cast h _).trans (congrArg (giftClaim (accountYear y).filers.length) cl)
+    exact (claim_cast h _).trans (congrArg (giftClaim (accountYear ct y).filers.length) cl)
   · intro p; exact (legal_cast h _).trans (M p.val p.isLt).usView
   · intro p; exact (legal_cast h _).trans (M p.val p.isLt).canadaView
   · exact us_shelters_read
@@ -989,31 +991,31 @@ theorem input_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (us : taxe
     simp only [input, AccountYear.toInput]
     have hs := congrArg (·[p.val]?) sl
     simp only [List.getElem?_map] at hs
-    have hp : p.val < (accountYear y).filers.length := (Fin.cast h p).isLt
+    have hp : p.val < (accountYear ct y).filers.length := (Fin.cast h p).isLt
     rw [hs, List.getElem?_eq_getElem hp]; rfl
   · intro p; exact (M p.val p.isLt).carried
   · intro p; exact (M p.val p.isLt).withheld
 
 /-- **The filers' input** of the ledger's year: `filing` then `input`. -/
-theorem filing_input_spec (y : taxes.account.Year) (us : taxes.us.Figures) (yf : YearFits y) (fok : figuresOk us)
-    (cok : canadaRatesOk y.canada) :
-    (do let f ← taxes.account.filing y; taxes.account.input y f us) ⦃ x =>
-      InputValid x ∧ input x = (accountYear y).toInput (figures us) ⦄ := by
-  step as ⟨f, below, hf, _⟩
+theorem filing_input_spec (y : taxes.account.Year) (us : taxes.us.Figures) (yf : YearFits ct y) (fok : figuresOk us)
+    (cok : canadaRatesOk ct) :
+    (do let f ← taxes.account.filing y; taxes.account.input y f us ct) ⦃ x =>
+      InputValid x ∧ input x = (accountYear ct y).toInput (figures us) ⦄ := by
+  step with filing_spec (ct := ct) y as ⟨f, below, hf, _⟩
   exact input_spec y f us yf fok cok below hf
 
 /-- **The ledger's year, assessed, is the specification's**: what the engine
 assesses of the input of the year is `Engine.Input.assess` of
 `AccountYear.toInput`, for any reading of it the household's law describes. -/
 theorem input_assess_spec (y : taxes.account.Year) (f : alloc.vec.Vec Usize) (us : taxes.us.Figures)
-    (yf : YearFits y) (fok : figuresOk us) (cok : canadaRatesOk y.canada)
+    (yf : YearFits ct y) (fok : figuresOk us) (cok : canadaRatesOk ct)
     (below : ∀ i ∈ f.val, i.val < y.owners.length)
-    (hf : f.val.map (fun i => (y.owners.val.map owner)[i.val]?) = (accountYear y).filers.map some)
-    {e : Engine.Input} (he : (accountYear y).toInput (figures us) = e) {g : Given (Fin e.people) ℕ}
+    (hf : f.val.map (fun i => (y.owners.val.map owner)[i.val]?) = (accountYear ct y).filers.map some)
+    {e : Engine.Input} (he : (accountYear ct y).toInput (figures us) = e) {g : Given (Fin e.people) ℕ}
     {ust : TaxTreatment e.year (Fin e.people) Wrapper Status US.Rates}
     {ca : TaxTreatment e.year (Fin e.people) Wrapper Status Canada.Rates}
     (hs : e.Small) (hd : e.Describes g ust ca) :
-    (do let x ← taxes.account.input y f us; taxes.returns.assess x) ⦃ a =>
+    (do let x ← taxes.account.input y f us ct; taxes.returns.assess x) ⦃ a =>
       assessed e.people a = e.assess g ust ca ∧ OutputValid e.people a ⦄ := by
   apply WP.spec_bind (input_spec y f us yf fok cok below hf)
   rintro x ⟨hv, hx⟩
