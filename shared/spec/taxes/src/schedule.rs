@@ -20,6 +20,16 @@ pub struct Schedule {
     pub top: u128,
 }
 
+/// Refuses a schedule with a rate over 100%.
+pub fn check(s: &Schedule) {
+    let mut i = 0;
+    while i < s.bands.len() {
+        assert!(s.bands[i].rate <= 1000000);
+        i += 1;
+    }
+    assert!(s.top <= 1000000);
+}
+
 /// Tax on `income` cents, exactly, in millionths of a cent, by the bands from
 /// the `i`th up (`Schedule.owed`).
 pub fn owed(bands: &Vec<Band>, i: usize, top: u128, income: u128) -> u128 {

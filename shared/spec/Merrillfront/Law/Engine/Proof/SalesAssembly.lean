@@ -369,6 +369,33 @@ theorem preferred_le (rowsRead : USRows x y (receiptStage g us) (paidStage g us 
     omega
   · exact Nat.zero_le _
 
+theorem check_spec {s : taxes.schedule.Schedule} (ok : scheduleOk s) : taxes.schedule.check s = .ok () := by
+  suffices h : taxes.schedule.check_loop s 0#usize ⦃ t => t = s.top ⦄ by
+    unfold taxes.schedule.check
+    revert h; cases taxes.schedule.check_loop s 0#usize <;> simp [massert]
+    rintro rfl; simpa using ok.2
+  unfold taxes.schedule.check_loop
+  apply loop.spec_decr_nat (measure := fun i : Usize => s.bands.length - i.val) (inv := fun _ => True)
+  · intro i _
+    unfold taxes.schedule.check_loop.body
+    dsimp only
+    split
+    · step as ⟨b, hb⟩
+      have := ok.1 b (by rw [hb]; exact List.getElem_mem _)
+      simp only [massert, show b.rate ≤ 1000000#u128 by scalar_tac, ite_true, bind_ok]
+      step; scalar_tac
+    · simp
+  · trivial
+
+theorem check_figures_spec {y : taxes.us.Figures} (ok : figuresOk y) : taxes.us.check_figures y = .ok () := by
+  have a := ok.1 .joint; have b := ok.1 .separate; have c := ok.1 .other
+  simp only [perFiling, id] at a b c
+  simp [taxes.us.check_figures, taxes.us.check_filings, check_spec, a, b, c, massert]; exact ok.2
+
+theorem check_rates_spec {r : taxes.canada.Rates} (ok : canadaRatesOk r) : taxes.canada.check_rates r = .ok () := by
+  obtain ⟨a, b, c⟩ := ok
+  unfold partOk at a b
+  simp [taxes.canada.check_rates, taxes.canada.check_part, check_spec, a, b, c, massert]
 /-- **The Rust's returns, assembled, are the specification's** (`Returns.of`):
 each disposition is sourced, each filing group's baskets allocated in turn,
 and the returns filed from them. -/
@@ -377,6 +404,7 @@ theorem assemble_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x)
       Returns.of g us ca (input x).paid (input x).usGains (input x).canadaGains (input x).sales (input x).carried ∧
       ReturnsOk x r ⦄ := by
   unfold taxes.returns.assemble
+  simp only [check_figures_spec hv.figures, check_rates_spec hv.canada, bind_ok]
   step with year1_spec hv hs hd as ⟨base, tables⟩
   step with prepare_rows_spec hv hs hd tables as ⟨allocated, rows, y, basis, groups, first, hGroups, inRange, after⟩
   have usRows := us_rows hv hs hd tables first

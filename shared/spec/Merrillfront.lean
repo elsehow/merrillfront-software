@@ -90,6 +90,7 @@ public import Merrillfront.Law.Engine.Proof.Pieces
 public import Merrillfront.Law.Engine.Proof.Tables
 public import Merrillfront.Law.Engine.Proof.Wide
 public import Merrillfront.Law.Engine.Proof.Year
+public import Merrillfront.Law.Engine.Returned.Checks
 public import Merrillfront.Law.Engine.Returned.Sales
 -- The household: its facts, heirs, books and what each country keeps beside them, and an invented one.
 public import Merrillfront.Household.Register

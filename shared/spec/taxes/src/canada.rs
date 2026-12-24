@@ -4,7 +4,7 @@
 //! CPP, CPP2 and EI on wages, the RRSP deduction, and the foreign tax credit's
 //! pieces.
 
-use crate::schedule::{credit, owed_all, rate_of, tax, Band, Schedule};
+use crate::schedule::{check, credit, owed_all, rate_of, tax, Band, Schedule};
 use crate::{div, max, min, sub, Kind};
 
 /// A fraction (`Canada.Fraction`): `num` over `den`, more than none.
@@ -169,6 +169,25 @@ pub struct Rates {
     pub oas_threshold: u128,
     pub minimum_exemption: u128,
     pub instalment_threshold: u128,
+}
+
+fn check_part(p: &Part) {
+    check(&p.schedule);
+    assert!(p.age.rate <= 1000000);
+    assert!(p.reduction.rate <= 1000000);
+    assert!(0 < p.other_credit.den);
+    assert!(0 < p.eligible_credit.den);
+    assert!(p.gift_rate <= 1000000);
+}
+
+/// Refuses figures with a rate over 100% or a fraction over nothing.
+pub fn check_rates(r: &Rates) {
+    check_part(&r.federal);
+    check_part(&r.province);
+    assert!(r.payroll.base <= 1000000);
+    assert!(r.payroll.first <= 1000000);
+    assert!(r.payroll.second <= 1000000);
+    assert!(r.payroll.ei <= 1000000);
 }
 
 /// A person's income as Canada reads it (`Canada.Income`).

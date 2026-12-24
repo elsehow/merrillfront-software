@@ -2,8 +2,8 @@
 //! tax in its parts, and unused foreign tax carried per member.
 
 use crate::schedule::{
-    absorb, absorb_both, absorb_pair, credit, head, owed_all, rate_at, rate_of, share, shift,
-    Schedule,
+    absorb, absorb_both, absorb_pair, check, credit, head, owed_all, rate_at, rate_of, share,
+    shift, Schedule,
 };
 use crate::{all_sources, at, div, min, sub, Income, PerSource, Source};
 
@@ -62,6 +62,20 @@ pub struct Figures {
     pub phase_out: u128,
     pub minimum: PerFiling<Schedule>,
     pub limits: Limits,
+}
+
+fn check_filings(x: &PerFiling<Schedule>) {
+    check(&x.joint);
+    check(&x.separate);
+    check(&x.other);
+}
+
+/// Refuses figures with a rate over 100%.
+pub fn check_figures(y: &Figures) {
+    check_filings(&y.ordinary);
+    check_filings(&y.capital_gains);
+    check_filings(&y.minimum);
+    assert!(y.phase_out <= 1000000);
 }
 
 /// The catch-up of a member of `age` (`Limits.catchUpAt`).

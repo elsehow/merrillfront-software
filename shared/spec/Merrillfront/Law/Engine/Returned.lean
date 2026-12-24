@@ -107,13 +107,16 @@ theorem over_inv {x y z : U128} : taxes.div x y = .ok z ↔ z.val = x.val / y.va
   by_cases h : y.val = 0 <;> simp only [h, Nat.div_zero, true_and, false_and, not_true, not_false_eq_true,
     ne_eq, or_false, false_or, eq_comm]
 
+theorem assert_inv {p : Prop} [Decidable p] {u : Unit} : massert p = .ok u ↔ p := by
+  unfold massert; split <;> simp_all
+
 theorem nat_inv {g : I128} {y : U128} : taxes.to_nat g = .ok y ↔ y.val = g.val.toNat := ok_unique (to_nat_spec g)
 
 end Steps
 
 /-- What each step of a run gave, from what the run returned. -/
 macro "back" : tactic => `(tactic| try simp only [bind_inv, ite_inv, add_inv, mul_inv, take_inv, div_inv,
-  iadd_inv, isub_inv, sub_inv, nat_inv, min_inv, max_inv, over_inv, index_inv, push_inv, zero_iff, UScalar.lt_equiv,
+  iadd_inv, isub_inv, assert_inv, sub_inv, nat_inv, min_inv, max_inv, over_inv, index_inv, push_inv, zero_iff, UScalar.lt_equiv,
   UScalar.le_equiv, UScalar.ofNatCore_val_eq, Usize.ofNatCore_val_eq,
   IScalar.eq_equiv, IScalar.lt_equiv, IScalar.le_equiv, IScalar.ofInt_val_eq,
   alloc.vec.Vec.len, Prod.exists, Prod.mk.injEq, uncurry_apply_pair, Result.ok.injEq, ControlFlow.cont.injEq,
@@ -132,14 +135,14 @@ section Loops
 
 variable {σ β ε τ : Type} {body : σ → Result (ControlFlow σ β)} {s : σ} {y : β}
 
-/-- **A loop that reads a list in order folds it**: what it returns is `f`
-folded over what it had still to read. `at_` is its place in the list, and
-`read` and `out` what its state and its result mean. -/
-theorem fold_loop (xs : List ε) (at_ : σ → ℕ) (read : σ → τ) (out : β → τ) (f : τ → ε → τ)
+/-- **A loop that reads a list in order**: `P s l y` says what it returns, `y`,
+from the state `s` with the items `l` still to read, and `at_` is its place in
+the list. -/
+theorem list_loop (xs : List ε) (at_ : σ → ℕ) (P : σ → List ε → β → Prop)
     (step : ∀ s o, body s = .ok o → match o with
-      | .done y => xs[at_ s]? = none ∧ out y = read s
-      | .cont s' => ∃ e, xs[at_ s]? = some e ∧ at_ s' = at_ s + 1 ∧ read s' = f (read s) e)
-    (run : loop body s = .ok y) : out y = (xs.drop (at_ s)).foldl f (read s) := by
+      | .done y => xs[at_ s]? = none ∧ P s [] y
+      | .cont s' => ∃ e, xs[at_ s]? = some e ∧ at_ s' = at_ s + 1 ∧ ∀ l y, P s' l y → P s (e :: l) y)
+    (run : loop body s = .ok y) : P s (xs.drop (at_ s)) y := by
   generalize h : xs.drop (at_ s) = l
   induction l generalizing s with
   | nil =>
@@ -155,7 +158,17 @@ theorem fold_loop (xs : List ε) (at_ : σ → ℕ) (read : σ → τ) (out : β
     | cont s' =>
       obtain ⟨e', he, hi, hr⟩ := this
       obtain rfl : e' = e := by simp_all
-      simpa [hr] using ih run (hi ▸ tl)
+      exact hr _ _ (ih run (hi ▸ tl))
+
+/-- **A loop that folds the list it reads**: `read` and `out` are what its
+state and its result mean. -/
+theorem fold_loop (xs : List ε) (at_ : σ → ℕ) (read : σ → τ) (out : β → τ) (f : τ → ε → τ)
+    (step : ∀ s o, body s = .ok o → match o with
+      | .done y => xs[at_ s]? = none ∧ out y = read s
+      | .cont s' => ∃ e, xs[at_ s]? = some e ∧ at_ s' = at_ s + 1 ∧ read s' = f (read s) e)
+    (run : loop body s = .ok y) : out y = (xs.drop (at_ s)).foldl f (read s) := by
+  refine list_loop xs at_ (fun s l y => out y = l.foldl f (read s)) (fun s o h => ?_) run
+  have := step s o h; cases o <;> grind
 
 /-- A loop that adds one amount for each item. -/
 theorem sum_loop [AddMonoid τ] (xs : List ε) (at_ : σ → ℕ) (read : σ → τ) (out : β → τ) (g : ε → τ)

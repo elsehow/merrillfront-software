@@ -2160,7 +2160,10 @@ pub fn gifts_out(
 
 /// A year's returns, each disposition sourced on its own
 /// (`Returns.assembleSales`): the treaty stage, the sales' pass, then filing.
+/// Figures with a rate over 100% are refused.
 pub fn assemble(input: &Input) -> Returns {
+    us::check_figures(&input.us_figures);
+    canada::check_rates(&input.canada_rates);
     let mut y = year1(input);
     let (basis, rows) = sales::prepare(input, &input.paid, &input.sales, &mut y);
     let preferred = sales::preferred_cells(input, &y, &rows);
