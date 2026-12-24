@@ -221,10 +221,10 @@ impl Losses {
         )
     }
 
-    /// Whether the loss check refuses a sale of a lot alone at the marks,
-    /// beside the purchases `buys`: for each lot, at a loss in US dollars or
-    /// not and in Canadian dollars or not, `refused` of that one sale. The
-    /// near acquisitions are copied once for all the lots asked about.
+    /// Whether the loss check refuses a sale of a lot alone beside the
+    /// purchases `buys`: for each lot, at a loss in US dollars or not and in
+    /// Canadian dollars or not, `refused` of that one sale. The near
+    /// acquisitions are copied once for all the lots asked about.
     pub(crate) fn holds_back<'s>(
         &'s self,
         buys: &'s [Bought],
@@ -234,7 +234,7 @@ impl Losses {
             lots.push(lot);
             let sale = Sale {
                 lot: lots.len() - 1,
-                ..marked(us_loss, canadian_loss)
+                ..sale(0, 0, u64::from(us_loss), canadian_loss)
             };
             let refused = check_losses(
                 &[sale],
@@ -251,15 +251,8 @@ impl Losses {
     }
 }
 
-/// A sale at the marks, of which the request states only whether it is at a
-/// loss in US dollars and whether it is at one in Canadian dollars. The loss
-/// check reads nothing else of a sale.
-pub(crate) fn marked(us_loss: bool, canadian_loss: bool) -> Sale {
-    sale(0, 0, u64::from(us_loss), canadian_loss)
-}
-
 /// A sale in the rule's cents: the gross at the mark, the commission and the
-/// cost released. Its Canadian result is the stated fact, at the marks.
+/// cost released. Its Canadian result is only whether it is a loss.
 pub(crate) fn sale(gross: u64, commission: u64, cost: u64, canadian_loss: bool) -> Sale {
     Sale {
         lot: 0,

@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use tax_optimize::asset_location::AllocationWeight;
 use tax_optimize::composition::{MarkedHolding, ProjectionRequest};
 
-use super::{Acquisition, Booked, Lot, Quote, Request, ShelteredAccount};
+use super::{Acquisition, Lot, Quote, Request, ShelteredAccount};
 use crate::policy::RebalancingRule;
 
 /// The one company every stock symbol holds.
@@ -80,10 +80,6 @@ pub struct PooledHousehold {
     pub cash_usd: Decimal,
     pub cash_needed_usd: Decimal,
     pub review: bool,
-    /// What the household's books would record of the rule's sales, when the
-    /// caller keeps them: the loss check reads it in place of the lots' costs
-    /// and Canadian flags.
-    pub booked: Option<Booked>,
 }
 
 impl Request {
@@ -120,7 +116,6 @@ impl Request {
             cash_usd,
             cash_needed_usd,
             review,
-            booked,
         } = household;
         let weight = |share: Decimal| {
             AllocationWeight::new(share)
@@ -200,7 +195,6 @@ impl Request {
             cash_usd,
             cash_needed_usd,
             review,
-            booked,
         })
     }
 }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::rule::tests::Rng;
+use crate::rule::tests::{Rng, d};
 use serde_json::{Value, json};
 
 /// The request for an invented household of one directly held stock sold down
@@ -160,7 +160,7 @@ fn a_loss_on_a_security_that_lists_a_purchase_fund_bars_it_one_way_only() {
 /// The lots the rule's gate leaves on offer for a request.
 fn rule_lots(value: Value) -> Vec<usize> {
     let request: Request = serde_json::from_value(value).unwrap();
-    let request = rule_request(&request);
+    let request = rule_request(&request).unwrap();
     let plan = rule::sheltered_plan(&request).unwrap();
     let held = rule::screen_of(&request, &plan)
         .held_back(&request)
@@ -251,10 +251,12 @@ fn tax(pools: [&str; 3], costs: [&str; 3], buy_pools: Value) -> Value {
 fn a_loss_at_the_low_canadian_estimate_alone_holds_a_lot_back() {
     let mut value = replacement_request("2026-11-10");
     value["lots"][0]["basis_usd"] = json!("3000");
-    // Lot 0 is worth 4,500.2205 USD, 5,625.275625 CAD.
-    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "5625.28", "1"], json!({}));
+    // A share of lot 0 brings 9,997 US cents after its charges. Without the
+    // margin of 7 that is 12,488 Canadian, less one for each doubling of its
+    // pool's two lots: 12,486, and 5,618.70 dollars for the 45 shares.
+    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "5618.71", "1"], json!({}));
     assert_eq!(rule_lots(value.clone()), vec![1]);
-    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "5625.27", "1"], json!({}));
+    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "5618.70", "1"], json!({}));
     assert_eq!(rule_lots(value), vec![0, 1]);
 }
 
@@ -411,11 +413,12 @@ fn invented_book(rng: &mut Rng) -> Value {
 fn every_lot_held_back_before_is_held_back_by_the_gate() {
     use books::basket::{SCREENING_DAYS, near};
     let mut rng = Rng(41);
-    let (mut before, mut now, mut another_cost, mut its_pool) = (0, 0, 0, 0);
+    let (mut before, mut now, mut near_cost) = (0, 0, 0);
+    let (mut another_cost, mut its_pool) = (0, 0);
     for case in 0..6_000 {
         let value = invented_book(&mut rng);
         let request: Request = serde_json::from_value(value.clone()).unwrap();
-        let facts = rule_request(&request);
+        let facts = rule_request(&request).unwrap();
         let plan = rule::sheltered_plan(&facts).unwrap();
         let held = rule::screen_of(&facts, &plan).held_back(&facts).unwrap();
         for (at, _) in offered(&request) {
@@ -429,11 +432,25 @@ fn every_lot_held_back_before_is_held_back_by_the_gate() {
             if was == is {
                 continue;
             }
-            // The gate is stricter only for a lot with a Canadian result.
+            // The gate counts a gain that one share's charges and the margin,
+            // under 25 US cents here, would take; and else is stricter only
+            // for a lot with a Canadian result.
             let lot = &request.lots[at];
-            let tax = request.tax.as_ref().expect("a tax context");
-            let basis = tax.native_basis.get(&at).expect("a Canadian cost");
             let market = lot.quantity * lot.price_usd;
+            let least = market - d("0.25") * lot.quantity.max(Decimal::ONE);
+            let tax = request.tax.as_ref();
+            let basis = tax.and_then(|tax| tax.native_basis.get(&at));
+            let near_canadian = tax.zip(basis).is_some_and(|(tax, basis)| {
+                let rate = tax.reference.usd_per_cad;
+                let near = |cost| (least / rate..=market / rate).contains(cost);
+                basis.costs_cad.iter().any(near)
+            });
+            if (least..=market).contains(&lot.basis_usd) || near_canadian {
+                near_cost += 1;
+                continue;
+            }
+            let tax = tax.expect("a tax context");
+            let basis = basis.expect("a Canadian cost");
             let canadian = market / tax.reference.usd_per_cad;
             if !(market < lot.basis_usd || canadian < basis.costs_cad[1]) {
                 // No loss before: a loss at the reference or the high-gain cost.
@@ -463,8 +480,9 @@ fn every_lot_held_back_before_is_held_back_by_the_gate() {
         }
     }
     assert!(
-        before > 1_000 && another_cost > 100 && its_pool > 100,
-        "held before {before}, now {now}: {another_cost} another cost, {its_pool} its pool"
+        before > 1_000 && near_cost > 100 && another_cost > 100 && its_pool > 100,
+        "held before {before}, now {now}: {near_cost} near a cost, {another_cost} another cost, \
+         {its_pool} its pool"
     );
 }
 
@@ -792,7 +810,7 @@ fn the_rule_offers_every_lot_it_may_sell_and_names_the_others() {
     assert_eq!(before, [(0, false), (1, false), (10, true), (11, false)]);
     // Every lot not offered is another acquisition, so its security is not
     // exited.
-    let facts = rule_request(&request);
+    let facts = rule_request(&request).unwrap();
     let others: Vec<_> = (facts.other_acquisitions.iter())
         .map(|a| a.symbol.as_str())
         .collect();
@@ -865,7 +883,7 @@ fn losses_by_the_courier(value: &Value) -> BTreeMap<String, Vec<NaiveDate>> {
 /// books; and the totals the courier summed from the basket's sales.
 fn proposed_as_before(value: &Value) -> Result<(Value, [Decimal; 2]), String> {
     let request: Request = serde_json::from_value(value.clone()).unwrap();
-    let mut facts = offering(&request, &offered_by_the_courier(&request));
+    let mut facts = offering(&request, &offered_by_the_courier(&request)).unwrap();
     facts.recent_losses = losses_by_the_courier(value);
     let basket = rule::propose(facts)?;
     let mut books = verifier_request(request, &basket)?;

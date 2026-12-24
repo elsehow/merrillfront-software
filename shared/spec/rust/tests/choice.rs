@@ -4,9 +4,9 @@
 
 use books::broker_cash::{Bought, Charges, Quote};
 use books::choice::{
-    asked, distance, exchange, invest, order, purchases, raise, rank, reached_before, sell_down,
-    set_aside, shift, split_spare, turns, units_sold, walk, whole_shares, Item, Lot, Offer, Rank,
-    Sheltered, Sold, Spend, CENT,
+    asked, brings, could_lose, distance, exchange, invest, order, purchases, raise, rank,
+    reached_before, sell_down, set_aside, shift, split_spare, turns, units_sold, walk,
+    whole_shares, Holding, Item, Lot, Offer, Rank, Sheltered, Sold, Spend, CENT,
 };
 
 const UNIT: u64 = 10;
@@ -530,4 +530,55 @@ fn sheltered_accounts_invest_and_exchange_but_buy_no_barred_fund() {
     assert!(exchange(&accounts, &bought, &[3], true, 1).is_none());
     assert!(exchange(&accounts, &bought[..1], &[1], true, 1).is_none());
     assert!(invest(&[open], u64::MAX, u64::MAX, 1_000_000).unwrap().0 == [(0, 700)]);
+}
+
+#[test]
+fn a_lot_could_lose_unless_a_share_brings_its_cost_and_the_margin() {
+    const RATE: u64 = 1_000_000_000_000;
+    let charges = Charges {
+        minimum: 40,
+        per_share: 0,
+        fee_scale: 2,
+        spread: 0,
+        spread_scale: 0,
+        unit: 10,
+    };
+    // A share worth 10,000 cents brings 9,960 after 40 of charges.
+    let share = Sold {
+        units: 10,
+        worth: 10_000 * CENT,
+    };
+    assert_eq!(brings(share, &charges), Some(9_960));
+    let small = Sold {
+        units: 10,
+        worth: 39 * CENT,
+    };
+    assert_eq!(brings(small, &charges), None);
+    let held = |cost, lots| Holding {
+        units: 30,
+        cost,
+        lots,
+    };
+    // Seven cents, and one more for the lot's own cost.
+    assert!(!could_lose(9_960, RATE, 10, held(3 * 9_952, 1)));
+    assert!(could_lose(9_960, RATE, 10, held(3 * 9_952 + 1, 1)));
+    // A cent for each doubling of the lots that share the cost.
+    assert!(!could_lose(9_960, RATE, 10, held(3 * 9_949, 15)));
+    assert!(could_lose(9_960, RATE, 10, held(3 * 9_949, 16)));
+    // Half as many of the other country's cents.
+    assert!(!could_lose(9_960, 2 * RATE, 10, held(3 * 4_975, 1)));
+    assert!(could_lose(9_960, 2 * RATE, 10, held(3 * 4_976, 1)));
+    // What cannot be told could lose.
+    assert!(could_lose(6, RATE, 10, held(0, 1)));
+    assert!(could_lose(9_960, 0, 10, held(0, 1)));
+    assert!(could_lose(
+        9_960,
+        RATE,
+        0,
+        Holding {
+            units: 0,
+            cost: 0,
+            lots: 1
+        }
+    ));
 }

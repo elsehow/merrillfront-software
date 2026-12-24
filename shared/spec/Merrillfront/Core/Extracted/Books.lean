@@ -4101,7 +4101,7 @@ structure choice.Sold where
   worth : Std.U128
 
 /-- [books::choice::over]:
-    Source: 'src/choice.rs', lines 752:0-763:1 -/
+    Source: 'src/choice.rs', lines 818:0-829:1 -/
 def choice.over
   (figure : Std.U128) (scale : Std.U32) (per : Std.U128) :
   Result (Option Std.U64)
@@ -4169,8 +4169,138 @@ def choice.order
                   | none => ok none
                   | some spread => ok (some (gross1, commission, spread))
 
+/-- [books::choice::brings]:
+    Source: 'src/choice.rs', lines 753:0-761:1
+    Visibility: public -/
+def choice.brings
+  (sold : choice.Sold) (charges : broker_cash.Charges) :
+  Result (Option Std.U64)
+  := do
+  let o ← choice.order sold charges
+  match o with
+  | none => ok none
+  | some t =>
+    let (gross, commission, spread) := t
+    let o1 ← lift (U64.checked_sub gross commission)
+    match o1 with
+    | none => ok none
+    | some rest => ok (U64.checked_sub rest spread)
+
+/-- [books::choice::ROUNDING]
+    Source: 'src/choice.rs', lines 766:0-766:28
+    Visibility: public -/
+@[global_simps, irreducible] def choice.ROUNDING : Std.U64 := 7#u64
+
+/-- [books::choice::doublings]: loop body 0:
+    Source: 'src/choice.rs', lines 772:4-775:5 -/
+@[rust_loop_body]
+def choice.doublings_loop.body
+  (left : Std.U64) (digits : Std.U64) :
+  Result (ControlFlow (Std.U64 × Std.U64) Std.U64)
+  := do
+  if left > 0#u64
+  then
+    if digits < 64#u64
+    then
+      let left1 ← left / 2#u64
+      let digits1 ← digits + 1#u64
+      ok (cont (left1, digits1))
+    else ok (done digits)
+  else ok (done digits)
+
+/-- [books::choice::doublings]: loop 0:
+    Source: 'src/choice.rs', lines 772:4-775:5 -/
+@[rust_loop]
+def choice.doublings_loop
+  (left : Std.U64) (digits : Std.U64) : Result Std.U64 := do
+  loop
+    (fun (left1, digits1) => choice.doublings_loop.body left1 digits1)
+    (left, digits)
+
+/-- [books::choice::doublings]:
+    Source: 'src/choice.rs', lines 769:0-777:1 -/
+@[reducible]
+def choice.doublings (n : Std.U64) : Result Std.U64 := do
+  choice.doublings_loop n 0#u64
+
+/-- [books::choice::Holding]
+    Source: 'src/choice.rs', lines 781:0-788:1
+    Visibility: public -/
+structure choice.Holding where
+  units : Std.U64
+  cost : Std.U64
+  lots : Std.U64
+
+/-- [books::postings::to_u64]:
+    Source: 'src/postings.rs', lines 93:0-99:1 -/
+def postings.to_u64 (n : Std.U128) : Result (Option Std.U64) := do
+  let i ← lift (UScalar.cast .U128 core.num.U64.MAX)
+  if n <= i
+  then let i1 ← lift (UScalar.cast .U64 n)
+       ok (some i1)
+  else ok none
+
+/-- [books::postings::ratio]:
+    Source: 'src/postings.rs', lines 101:0-106:1 -/
+def postings.ratio
+  (n : Std.U128) (d : Std.U128) : Result (Option Std.U64) := do
+  let o ← rounding.nearest n d
+  match o with
+  | none => ok none
+  | some q => postings.to_u64 q
+
+/-- [books::postings::RATE]
+    Source: 'src/postings.rs', lines 34:0-34:41
+    Visibility: public -/
+@[global_simps, irreducible] def postings.RATE : Std.U128 := 1000000000000#u128
+
+/-- [books::postings::convert]:
+    Source: 'src/postings.rs', lines 183:0-185:1
+    Visibility: public -/
+def postings.convert
+  (cents : Std.U64) (rate : Std.U64) : Result (Option Std.U64) := do
+  let i ← lift (UScalar.cast .U128 cents)
+  let i1 ← i * postings.RATE
+  let i2 ← lift (UScalar.cast .U128 rate)
+  postings.ratio i1 i2
+
+/-- [books::choice::could_lose]:
+    Source: 'src/choice.rs', lines 797:0-815:1
+    Visibility: public -/
+def choice.could_lose
+  (cents : Std.U64) (rate : Std.U64) (piece : Std.U64) (held : choice.Holding)
+  :
+  Result Bool
+  := do
+  let o ← lift (U64.checked_sub cents choice.ROUNDING)
+  match o with
+  | none => ok true
+  | some sure =>
+    let o1 ← postings.convert sure rate
+    match o1 with
+    | none => ok true
+    | some sure1 =>
+      if held.units = 0#u64
+      then ok true
+      else
+        let i ← lift (UScalar.cast .U128 held.cost)
+        let i1 ← lift (UScalar.cast .U128 piece)
+        let part ← i * i1
+        let all ← lift (UScalar.cast .U128 held.units)
+        let whole ← part / all
+        let i2 ← part % all
+        let cost ← if i2 = 0#u128
+                     then ok whole
+                     else whole + 1#u128
+        let i3 ← choice.doublings held.lots
+        let o2 ← lift (U64.checked_sub sure1 i3)
+        match o2 with
+        | none => ok true
+        | some rest => let i4 ← lift (UScalar.cast .U128 rest)
+                       ok (i4 < cost)
+
 /-- [books::choice::joined]: loop body 0:
-    Source: 'src/choice.rs', lines 769:4-785:1 -/
+    Source: 'src/choice.rs', lines 835:4-851:1 -/
 @[rust_loop_body]
 def choice.joined_loop.body
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (security : Std.Usize)
@@ -4204,7 +4334,7 @@ def choice.joined_loop.body
   else ok (done (some all))
 
 /-- [books::choice::joined]: loop 0:
-    Source: 'src/choice.rs', lines 769:4-785:1 -/
+    Source: 'src/choice.rs', lines 835:4-851:1 -/
 @[rust_loop]
 def choice.joined_loop
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (security : Std.Usize)
@@ -4216,7 +4346,7 @@ def choice.joined_loop
     (all, j)
 
 /-- [books::choice::joined]:
-    Source: 'src/choice.rs', lines 766:0-785:1 -/
+    Source: 'src/choice.rs', lines 832:0-851:1 -/
 @[reducible]
 def choice.joined
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (security : Std.Usize)
@@ -4226,7 +4356,7 @@ def choice.joined
   choice.joined_loop offers sold security before 0#usize
 
 /-- [books::choice::book]: loop body 0:
-    Source: 'src/choice.rs', lines 798:4-819:1
+    Source: 'src/choice.rs', lines 864:4-885:1
     Visibility: public -/
 @[rust_loop_body]
 def choice.book_loop.body
@@ -4266,7 +4396,7 @@ def choice.book_loop.body
   else ok (done (some (brought, charged)))
 
 /-- [books::choice::book]: loop 0:
-    Source: 'src/choice.rs', lines 798:4-819:1
+    Source: 'src/choice.rs', lines 864:4-885:1
     Visibility: public -/
 @[rust_loop]
 def choice.book_loop
@@ -4281,7 +4411,7 @@ def choice.book_loop
     (brought, charged, security)
 
 /-- [books::choice::book]:
-    Source: 'src/choice.rs', lines 789:0-819:1
+    Source: 'src/choice.rs', lines 855:0-885:1
     Visibility: public -/
 @[reducible]
 def choice.book
@@ -4292,7 +4422,7 @@ def choice.book
   choice.book_loop offers sold before charges 0#u64 0#u64 0#usize
 
 /-- [books::choice::value]: loop body 0:
-    Source: 'src/choice.rs', lines 826:4-840:1 -/
+    Source: 'src/choice.rs', lines 892:4-906:1 -/
 @[rust_loop_body]
 def choice.value_loop.body
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
@@ -4323,7 +4453,7 @@ def choice.value_loop.body
   else ok (done (some sum))
 
 /-- [books::choice::value]: loop 0:
-    Source: 'src/choice.rs', lines 826:4-840:1 -/
+    Source: 'src/choice.rs', lines 892:4-906:1 -/
 @[rust_loop]
 def choice.value_loop
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
@@ -4335,7 +4465,7 @@ def choice.value_loop
     (sum, j)
 
 /-- [books::choice::value]:
-    Source: 'src/choice.rs', lines 823:0-840:1 -/
+    Source: 'src/choice.rs', lines 889:0-906:1 -/
 @[reducible]
 def choice.value
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
@@ -4345,14 +4475,14 @@ def choice.value
   choice.value_loop offers sold securities 0#u128 0#usize
 
 /-- [books::choice::Raised]
-    Source: 'src/choice.rs', lines 844:0-847:1
+    Source: 'src/choice.rs', lines 910:0-913:1
     Visibility: public -/
 structure choice.Raised where
   sold : alloc.vec.Vec Std.U64
   short : Std.U64
 
 /-- [books::choice::raise]: loop body 0:
-    Source: 'src/choice.rs', lines 873:4-901:5
+    Source: 'src/choice.rs', lines 939:4-967:5
     Visibility: public -/
 @[rust_loop_body]
 def choice.raise_loop.body
@@ -4410,7 +4540,7 @@ def choice.raise_loop.body
                   | some next => ok (cont next)
 
 /-- [books::choice::raise]: loop 0:
-    Source: 'src/choice.rs', lines 873:4-901:5
+    Source: 'src/choice.rs', lines 939:4-967:5
     Visibility: public -/
 @[rust_loop]
 def choice.raise_loop
@@ -4425,7 +4555,7 @@ def choice.raise_loop
     need
 
 /-- [books::choice::raise]:
-    Source: 'src/choice.rs', lines 858:0-902:1
+    Source: 'src/choice.rs', lines 924:0-968:1
     Visibility: public -/
 def choice.raise
   (offers : Slice choice.Offer) (unit : Std.U64) (before : Slice choice.Sold)
@@ -4442,7 +4572,7 @@ def choice.raise
       choice.raise_loop offers unit before cash keep charges items 0#u128
 
 /-- [books::choice::set_aside]:
-    Source: 'src/choice.rs', lines 906:0-917:1
+    Source: 'src/choice.rs', lines 972:0-983:1
     Visibility: public -/
 def choice.set_aside
   (orders : Slice choice.Sold) (for_bonds : Std.U128)
@@ -4469,36 +4599,13 @@ def choice.set_aside
         ok (some i1)
 
 /-- [books::choice::Turn]
-    Source: 'src/choice.rs', lines 922:0-927:1
+    Source: 'src/choice.rs', lines 988:0-993:1
     Visibility: public -/
 structure choice.Turn where
   cash : Std.U64
   bond : Std.U64
   stock : Std.U64
   net : Std.U64
-
-/-- [books::postings::to_u64]:
-    Source: 'src/postings.rs', lines 93:0-99:1 -/
-def postings.to_u64 (n : Std.U128) : Result (Option Std.U64) := do
-  let i ← lift (UScalar.cast .U128 core.num.U64.MAX)
-  if n <= i
-  then let i1 ← lift (UScalar.cast .U64 n)
-       ok (some i1)
-  else ok none
-
-/-- [books::postings::ratio]:
-    Source: 'src/postings.rs', lines 101:0-106:1 -/
-def postings.ratio
-  (n : Std.U128) (d : Std.U128) : Result (Option Std.U64) := do
-  let o ← rounding.nearest n d
-  match o with
-  | none => ok none
-  | some q => postings.to_u64 q
-
-/-- [books::postings::RATE]
-    Source: 'src/postings.rs', lines 34:0-34:41
-    Visibility: public -/
-@[global_simps, irreducible] def postings.RATE : Std.U128 := 1000000000000#u128
 
 /-- [books::postings::part]:
     Source: 'src/postings.rs', lines 178:0-180:1 -/
@@ -4637,7 +4744,7 @@ def postings.gross_for
         else ok (some gross1)
 
 /-- [books::choice::turn]:
-    Source: 'src/choice.rs', lines 932:0-963:1 -/
+    Source: 'src/choice.rs', lines 998:0-1029:1 -/
 def choice.turn
   (account : choice.Sheltered) (still : Std.U64) :
   Result (Option choice.Turn)
@@ -4673,7 +4780,7 @@ def choice.turn
           ok (some { cash, bond, stock := i, net })
 
 /-- [books::choice::turns]: loop body 0:
-    Source: 'src/choice.rs', lines 971:4-980:1
+    Source: 'src/choice.rs', lines 1037:4-1046:1
     Visibility: public -/
 @[rust_loop_body]
 def choice.turns_loop.body
@@ -4697,7 +4804,7 @@ def choice.turns_loop.body
   else ok (done (some (taken, still)))
 
 /-- [books::choice::turns]: loop 0:
-    Source: 'src/choice.rs', lines 971:4-980:1
+    Source: 'src/choice.rs', lines 1037:4-1046:1
     Visibility: public -/
 @[rust_loop]
 def choice.turns_loop
@@ -4711,7 +4818,7 @@ def choice.turns_loop
     (taken, still, i)
 
 /-- [books::choice::turns]:
-    Source: 'src/choice.rs', lines 967:0-980:1
+    Source: 'src/choice.rs', lines 1033:0-1046:1
     Visibility: public -/
 @[reducible]
 def choice.turns
@@ -6508,16 +6615,6 @@ def ledger.grow
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         Unit (core.convert.FromSame postings.Fault) residual
     ok (r1, { cash with accounts := v }, tallies)
-
-/-- [books::postings::convert]:
-    Source: 'src/postings.rs', lines 183:0-185:1
-    Visibility: public -/
-def postings.convert
-  (cents : Std.U64) (rate : Std.U64) : Result (Option Std.U64) := do
-  let i ← lift (UScalar.cast .U128 cents)
-  let i1 ← i * postings.RATE
-  let i2 ← lift (UScalar.cast .U128 rate)
-  postings.ratio i1 i2
 
 /-- [books::year::add_pay]:
     Source: 'src/year.rs', lines 273:0-281:1

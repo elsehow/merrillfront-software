@@ -2179,7 +2179,7 @@ mod tests {
     fn the_fee_is_paid_from_cash_when_the_order_is_carried_out() {
         let mut costly = rules();
         costly.rebalancing_rule.fees.spread_rate = rust_decimal::Decimal::new(3, 3);
-        costly.rebalancing_rule.fees.min_commission = rust_decimal::Decimal::new(17, 1);
+        costly.rebalancing_rule.fees.min_commission = rust_decimal::Decimal::new(17, 2);
         let mut l = household(
             &opening(vec![
                 lot(Asset::Stock, 1_000., 500., 500.),
@@ -2236,11 +2236,14 @@ mod tests {
     #[test]
     fn a_reason_not_to_trade_is_a_month_without_trade_recorded_with_its_reason() {
         // The 50 dollars of spending call for sales, whose commission is more
-        // than all the stock would bring; held at no cost, it is no loss.
+        // than all the stock would bring: a loss, which nothing near bars.
         let mut dear = rules();
         dear.rebalancing_rule.fees.min_commission = Decimal::from(500);
-        let stock = vec![lot(Asset::Stock, 100., 0., 0.)];
-        let mut l = household(&opening(stock), &dear).unwrap();
+        let stock = Position {
+            pool: Some("STOCKS2".into()),
+            ..lot(Asset::Stock, 100., 0., 0.)
+        };
+        let mut l = household(&opening(vec![stock]), &dear).unwrap();
         let before = l.balances().clone();
         l.trade(0, 1., 0.6, [50., 0., 0.], 0.).unwrap();
         let reason = l.rule_month.refusal.clone().unwrap();

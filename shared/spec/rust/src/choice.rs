@@ -9,7 +9,7 @@
 
 use crate::basket::{outside, MILLION};
 use crate::broker_cash::{cost, narrow, size, Bought, Charges, Quote};
-use crate::postings::{gross_for, net_of};
+use crate::postings::{convert, gross_for, net_of};
 use crate::rounding::{nearest, power10, units};
 
 /// What the household has set, for a household whose stock is one pooled
@@ -746,6 +746,72 @@ pub fn order(sold: Sold, charges: &Charges) -> Option<(u64, u64, u64)> {
         return None;
     };
     Some((gross, commission, spread))
+}
+
+/// What a sale alone brings after its commission and spread, in cents; nothing
+/// when that is less than nothing.
+pub fn brings(sold: Sold, charges: &Charges) -> Option<u64> {
+    let Some((gross, commission, spread)) = order(sold, charges) else {
+        return None;
+    };
+    match gross.checked_sub(commission) {
+        Some(rest) => rest.checked_sub(spread),
+        None => None,
+    }
+}
+
+/// The cents a sale must bring beyond its cost for the cents that valuing and
+/// charging the lots of an order together can move from one lot, or one owner,
+/// to another.
+pub const ROUNDING: u64 = 7;
+
+/// The binary digits of `n`: none for 0, and one more for each doubling.
+fn doublings(n: u64) -> u64 {
+    let mut left = n;
+    let mut digits = 0u64;
+    while left > 0 && digits < 64 {
+        left /= 2;
+        digits += 1;
+    }
+    digits
+}
+
+/// What an owner holds that a sale takes from, and what it cost.
+#[derive(Clone, Copy)]
+pub struct Holding {
+    /// The share units, and their cost in cents of the country's money.
+    pub units: u64,
+    pub cost: u64,
+    /// How many lots share that cost, averaged over their units: one when it is
+    /// the lot's own.
+    pub lots: u64,
+}
+
+/// Whether a sale out of a lot could be booked at a loss, read off the
+/// smallest one: `piece` units of `held`, which alone bring `cents` after
+/// their charges, or their worth at the exchange rate `rate` (`postings::RATE`
+/// when the cost is in the same money). It could unless they bring their cost,
+/// [`ROUNDING`] cents, and one cent for each doubling of the lots that share
+/// the cost: selling one lot takes its cost out rounded down, so what is left
+/// costs the next one a little more.
+pub fn could_lose(cents: u64, rate: u64, piece: u64, held: Holding) -> bool {
+    let Some(sure) = cents.checked_sub(ROUNDING) else {
+        return true;
+    };
+    let Some(sure) = convert(sure, rate) else {
+        return true;
+    };
+    if held.units == 0 {
+        return true;
+    }
+    let part = held.cost as u128 * piece as u128;
+    let all = held.units as u128;
+    let whole = part / all;
+    let cost = if part % all == 0 { whole } else { whole + 1 };
+    match sure.checked_sub(doublings(held.lots)) {
+        Some(rest) => (rest as u128) < cost,
+        None => true,
+    }
 }
 
 /// `figure` over `per` and ten to the `scale`, to the nearest.

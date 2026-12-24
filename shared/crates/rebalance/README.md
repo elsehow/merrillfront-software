@@ -100,13 +100,11 @@ state, and `rule::propose` decides on it as on any other.
 
 Such a household sells each sleeve's lots closest to their cost first. The
 basket says, for stock and for bonds, whether a walk over the offered lots
-reached their end while it still looked for a lot to sell (`exhausted`), in the
-basket or in a basket the gate refused before it; a lot under one share of a
-security the walk does not exit there, or a lot held back by the gate, is
-passed over. `rule::propose_held` also names every
-lot a refused basket sold (`HeldByGate::sold_in_rounds`). A caller that offers
-only the lots nearest their cost learns from the two when lots it did not offer
-could have been sold. With each sleeve, `exhausted` carries the most dollars of
+reached their end while it still looked for a lot to sell (`exhausted`); a lot
+under one share of a security the walk does not exit there, or a lot held back
+by the gate, is passed over. A caller that offers only the lots nearest their
+cost learns from that and the sales when lots it did not offer could have been
+sold. With each sleeve, `exhausted` carries the most dollars of
 sales a walk over it still wanted when it ran out (`stock_usd`, `bonds_usd`), so
 such a caller can offer enough more at once; the basket's JSON does not state
 them.
@@ -321,27 +319,34 @@ replaces.
    the band sells above it only what it needs, the company limit and the excess
    sell nothing, and spare cash meant for a barred fund stays cash, as does a
    sheltered account's cash meant for it. A sheltered account whose exchange
-   would buy it takes no part in the exchanges, which are planned again
-   without it, so the next account in the order takes the shift.
-2. An offered lot is held back when the loss check refuses a sale of it alone at
-   the marks beside the purchases the run can make, both funds and the
-   sheltered purchases less any that are barred (beside the sheltered
-   purchases alone, in a run that can buy nothing):
-   it is at a loss in US dollars at the marks, or
-   in Canadian dollars at the marks against any of its three Canadian costs, and
-   its symbol, a symbol `replacements` lists under it or (for a Canadian loss)
-   its Canadian pool is a fund the run can buy or was acquired by any lot of the
-   account, or last bought by a sheltered account, within the 31-day screening
-   window of the order (tested by the proved `near`).
-3. The finished basket is checked on the rule's own cents (each sale's gross
-   and commission as the books post them and its share of the lot's cost)
-   beside what it buys and what the sheltered step buys. A lot whose sale
-   there the loss check refuses (at a gain at the marks, but at a loss after
-   its commission) is held back too, and the basket is chosen again as if the
-   lot were not offered; it still counts as an acquisition. So the loss check
-   never refuses the basket returned: at the latest, a basket that sells
-   nothing passes it. A basket whose purchases the purchase check refuses is
-   not returned: `no basket: the purchase check refuses <symbol>`.
+   would buy it takes no part in the exchanges, so the next account in the
+   order takes the shift.
+2. An offered lot is held back, before anything is chosen, when some sale of it
+   could be booked at a loss and the loss check refuses that loss beside the
+   purchases the run can make, both funds and the sheltered purchases less any
+   that are barred (beside the sheltered purchases alone, in a run that can buy
+   nothing). One could unless the smallest sale, one share (or the whole lot
+   when it holds less), sold alone, brings its cost, its commission and spread,
+   seven cents, and a cent for each binary digit of the number of lots that
+   share the cost (one more for each doubling): one lot for a US cost, the
+   pool's lots for a Canadian one (the proved
+   `books::choice::could_lose`). The rule asks this of the lot's US cost; the
+   caller states it for the Canadian cost (`canadian_loss`; `propose` asks it
+   of each of the three) and, when two people own the lot, for each one's US
+   cost (`us_loss`). The loss check refuses the loss when the lot's symbol, a
+   symbol `replacements` lists under it or (for a Canadian loss) its Canadian
+   pool is a fund the run can buy or was acquired by any lot of the account, or
+   last bought by a sheltered account, within the 31-day screening window of
+   the order (tested by the proved `near`).
+3. The loss check then accepts the finished basket, however the cents of an
+   order fall among its lots, as long as a request states one price for all the
+   lots of a security (proved, `never_refused` in the specification's
+   `OneBasketHoldBack.lean`). It is asked all the same on the rule's own cents
+   (each sale's gross and commission as the books post them and its share of the
+   lot's cost); a refusal is a fault that names the lot and the reason: `no
+   basket: the loss check refuses the sale of lot <lot> of <symbol> at a loss
+   beside <what replaces it>`. A basket whose purchases the purchase check
+   refuses is not returned: `no basket: the purchase check refuses <symbol>`.
 
 The review is given the same sheltered facts: `propose` passes each exchange as
 signed dollars of each fund, and each sheltered account's last purchases, so its

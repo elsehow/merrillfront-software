@@ -6,6 +6,7 @@ use crate::account_ledger::rule_facts::{
 use books::lots::Pick;
 use books::postings::worth;
 use chrono::NaiveDate;
+use domain::contribution_share::{ContributionShare, ContributionShares};
 use rebalance::policy::RebalancingRule;
 use rebalance::rule::{self, Answer, Basket, NoTrade};
 use rust_decimal::Decimal;
@@ -97,14 +98,13 @@ fn each_lot_is_stated_in_shares_at_its_exact_price() {
     let bond = &facts.lots[2];
     assert_eq!((bond.quantity, bond.price_usd), (d("250"), d("0.9")));
     assert!(bond.bond);
-    // The loss check reads the books: a gain in both, a Canadian loss only,
-    // and a loss in both, as the books would record the sales.
-    let whole: Vec<(usize, Decimal)> = facts.lots.iter().map(|l| (l.lot, l.quantity)).collect();
+    // Whether some sale could lose: in neither country, in Canada only, and
+    // in both.
+    let lose = |lot: &rule::Lot| [lot.us_loss, lot.canadian_loss];
     assert_eq!(
-        (facts.booked)(&whole),
-        Ok(vec![[false, false], [false, true], [true, true]])
+        facts.lots.iter().map(lose).collect::<Vec<_>>(),
+        [[false, false], [false, true], [true, true]]
     );
-    assert!(facts.lots.iter().all(|lot| !lot.canadian_loss));
     for lot in &facts.lots {
         let (sleeve, place) = place_of(lot.lot);
         assert_eq!(reference(sleeve, place), lot.lot);
@@ -757,20 +757,13 @@ fn check_month(l: &Ledger, month: usize, spending: [f64; 3], income: f64, checke
         .and_then(|(h, _)| rule::answer(rule::Request::single_company(h)?)?.basket());
     let raise = f64::try_from(needed + at_level.min_cash_reserve - cash).unwrap();
     let (windowed, how) = decided(l.propose_month(month, 1., raise, household));
-    let rounds = full
-        .as_ref()
-        .is_ok_and(|(_, held)| !held.in_rounds.is_empty());
-    let held = full
-        .as_ref()
-        .is_ok_and(|(_, held)| !held.at_marks.is_empty());
+    let held = full.as_ref().is_ok_and(|(_, held)| !held.is_empty());
     assert_eq!(
         full.map(|(basket, _)| basket),
         windowed,
         "month {month}: {how:?}"
     );
     checked.months += 1;
-    checked.rounds += usize::from(rounds);
-    checked.rounds_windowed += usize::from(rounds && !how.fallback);
     checked.held_windowed += usize::from(held && !how.fallback);
 }
 
@@ -824,8 +817,6 @@ fn live(l: &mut Ledger, seed: u64, months: usize) -> f64 {
 #[derive(Debug, Default)]
 struct Checked {
     months: usize,
-    rounds: usize,
-    rounds_windowed: usize,
     held_windowed: usize,
 }
 
@@ -1383,10 +1374,7 @@ fn behave(l: &mut Ledger, seed: u64, months: usize) -> Behaviour {
                             rule::answer(rule::Request::single_company(household).unwrap())
                                 .and_then(Answer::basket)
                                 .unwrap();
-                        let held_bonds = bonds
-                            .iter()
-                            .filter(|lot| held.at_marks.contains(lot))
-                            .count();
+                        let held_bonds = bonds.iter().filter(|lot| held.contains(lot)).count();
                         println!(
                             "month {month} review {review}: stock sold for cash {cash_stock:.0}, bonds sold {cash_bonds:.0}, \
                              {} bond lots ({losses} at a loss, {held_bonds} held back), taxable bonds {taxable_bonds}, \
@@ -1815,4 +1803,164 @@ fn a_review_leaves_no_cash_in_a_sheltered_account_no_order_names() {
         reviews > 35 && collected > 10_000.,
         "{reviews} reviews, {collected}"
     );
+}
+
+/// What the books would record of the stock sleeve's lots at these places when
+/// these shares of each, all of one pool, are sold as one order: whether each
+/// is at a loss for an owner in US and in Canadian dollars. The places rise.
+fn recorded(l: &Ledger, sold: &[(usize, Decimal)]) -> Vec<[bool; 2]> {
+    let pool = l.books.pair[STOCK].index.lots[sold[0].0].pool;
+    let share = Decimal::from(l.share_ticks[pool] * UNITS_PER_TICK);
+    let units = |shares: Decimal| u64::try_from(shares * share).unwrap();
+    let all: Decimal = sold.iter().map(|(_, shares)| shares).sum();
+    let charge = l.charge().unwrap()(STOCK, pool, all).unwrap();
+    let picks: Vec<Pick> = (sold.iter())
+        .map(|&(place, shares)| Pick {
+            place,
+            units: units(shares),
+            charge,
+            order: units(all),
+        })
+        .collect();
+    let fx = rate_of(l.usd_per_cad);
+    let book = &l.books.pair[STOCK];
+    book.losses(&picks, l.quotes()[STOCK], fx, l.date(2))
+        .unwrap()
+}
+
+/// Whether some sale of each lot of the stock sleeve could lose, by place.
+fn could_lose(l: &Ledger) -> Vec<[bool; 2]> {
+    let mut asked = l.could_lose(1.).unwrap();
+    let views = l.books.pair[STOCK].lot_views();
+    views.map(|lot| asked(STOCK, &lot).unwrap()).collect()
+}
+
+/// A policy whose broker charges a commission of `each` a share and at least
+/// `least` an order, and a spread of `spread` of an order's worth.
+fn charging(least: &str, each: &str, spread: &str) -> Rules {
+    let mut section = section("0", false);
+    section.fees = serde_json::from_value(serde_json::json!({
+        "min_commission": least, "commission_per_share": each,
+        "spread_rate": spread, "limit_buffer": "0.004"}))
+    .unwrap();
+    rules_with(section)
+}
+
+#[test]
+fn two_lots_sold_together_can_lose_a_cent_that_neither_loses_alone() {
+    let old = Date::from_ymd(2020, 1, 1).unwrap();
+    let pair = |us: [f64; 2], ca: [f64; 2], rules: Rules| {
+        let lot = |k: usize| lot_of("STOCKS2", d("1"), 10., us[k], ca[k], old);
+        household(&opening(vec![lot(0), lot(1)]), &rules).unwrap()
+    };
+    let one = d("1");
+    // A pool of two shares that cost 20.01 Canadian dollars, worth 10.00 each:
+    // the first takes out 10.00 of the cost and leaves 10.01 to the second.
+    let l = pair([5., 5.], [10., 10.01], charging("0", "0", "0"));
+    for place in [0, 1] {
+        assert_eq!(recorded(&l, &[(place, one)]), [[false; 2]]);
+    }
+    assert_eq!(
+        recorded(&l, &[(0, one), (1, one)]),
+        [[false, false], [false, true]]
+    );
+    assert_eq!(could_lose(&l), [[false, true]; 2]);
+    // Two shares at their cost, charged four tenths of a cent each: nothing
+    // when sold alone, a cent together, which one of them bears.
+    let l = pair([10., 10.], [5., 5.], charging("0", "0.004", "0"));
+    for place in [0, 1] {
+        assert_eq!(recorded(&l, &[(place, one)]), [[false; 2]]);
+    }
+    let both = recorded(&l, &[(0, one), (1, one)]);
+    assert_eq!(both.iter().filter(|lost| lost[0]).count(), 1);
+    assert_eq!(could_lose(&l), [[true, false]; 2]);
+}
+
+#[test]
+fn the_books_record_no_loss_on_lots_none_of_which_could_lose() {
+    // Invented pools worth about their cost, of one owner or of two with
+    // uneven parts, sold a few lots and a few shares at a time as one order.
+    let old = Date::from_ymd(2020, 1, 1).unwrap();
+    let mut draws = Draws(0x0B00_CE27);
+    let (mut clear, mut moved, mut sales) = ([0; 2], [0; 2], 0);
+    for case in 0..2_500 {
+        let price = draws.real(5., 300.).round() + draws.pick(100) as f64 / 100.;
+        let fx = draws.real(0.6, 1.05);
+        // Gains a share, in US cents, about what a sale's rounding can move.
+        let most = [3., 12., 60.][draws.pick(3) as usize];
+        let ones = draws.pick(2) == 0;
+        let positions: Vec<Position> = (0..2 + draws.pick(39))
+            .map(|_| {
+                let shares = if ones || draws.pick(3) == 0 {
+                    1
+                } else {
+                    1 + draws.pick(200)
+                };
+                let cost = |gain: f64, rate: f64| {
+                    ((price - gain / 100.) * shares as f64 / rate * 100.).round() / 100.
+                };
+                let (us, ca) = (draws.real(-1., most), draws.real(-1., most));
+                let shares_ = Decimal::from(shares);
+                lot_of("STOCKS2", shares_, price, cost(us, 1.), cost(ca, fx), old)
+            })
+            .collect();
+        let mut o = opening(positions);
+        o.usd_per_cad = fx;
+        let least = ["0", "0", "0.03"][draws.pick(3) as usize];
+        let each = ["0", "0.004", "0.007"][draws.pick(3) as usize];
+        let spread = ["0", "0.00002"][draws.pick(2) as usize];
+        let rules = charging(least, each, spread);
+        let l = match [0., 0.5, 0.3, 0.137][draws.pick(4) as usize] {
+            0. => household(&o, &rules),
+            part => {
+                let [ada, ben] = filers();
+                let part = Decimal::from_f64_retain(part).unwrap().round_dp(3);
+                let furnished = |part| ContributionShare::new(part).unwrap();
+                let shares = ContributionShares::new(BTreeMap::from([
+                    (ada, furnished(part)),
+                    (ben, furnished(Decimal::ONE - part)),
+                ]))
+                .unwrap();
+                let facts = Ownership {
+                    filers: filers(),
+                    taxable: TaxAttribution::joint(shares).unwrap(),
+                    first_death: None,
+                };
+                attributed(&o, &rules, &facts)
+            }
+        }
+        .unwrap();
+        let views: Vec<_> = l.books.pair[STOCK].lot_views().collect();
+        let share = l.share_ticks[views[0].pool] * UNITS_PER_TICK;
+        let could = could_lose(&l);
+        for country in [0, 1] {
+            // The lots that could not lose in this country, and any at all.
+            for safe in [true, false] {
+                let mut sold = vec![];
+                for (place, lot) in views.iter().enumerate() {
+                    let held = (lot.units[0] + lot.units[1]) / share;
+                    if draws.pick(4) > 0 && !(safe && could[place][country]) {
+                        let some = 1 + draws.pick(held);
+                        let all = draws.pick(3) == 0;
+                        sold.push((place, Decimal::from(if all { held } else { some })));
+                    }
+                }
+                if sold.is_empty() {
+                    continue;
+                }
+                let lost = recorded(&l, &sold);
+                let any = lost.iter().any(|lost| lost[country]);
+                if safe {
+                    assert!(!any, "case {case}: {country} {sold:?} {lost:?}");
+                    clear[country] += 1;
+                    sales += sold.len();
+                } else if any {
+                    let alone = |sale| !recorded(&l, &[sale])[0][country];
+                    moved[country] += usize::from(sold.iter().copied().all(alone));
+                }
+            }
+        }
+    }
+    println!("{clear:?} orders of {sales} lots clear, {moved:?} that lose only together");
+    assert!(clear.iter().all(|n| *n > 300) && moved.iter().all(|n| *n > 5));
 }

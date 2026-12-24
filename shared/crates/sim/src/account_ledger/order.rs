@@ -36,7 +36,7 @@
 //!   and net. A difference is an error
 //!   that ends the path, not a month without trade.
 use super::holdings::{Holdings, Reads};
-use super::rule_facts::place_of;
+use super::rule_facts::{place_of, reference};
 use super::{BOND, Ledger, STOCK, UNITS_PER_TICK, rate_of, refused};
 use books::ledger::{self, Executed, Order};
 use books::lots::Pick;
@@ -45,7 +45,6 @@ use rebalance::policy::RebalancingRule;
 use rebalance::rule::{self, Basket, Withdrawal};
 use rust_decimal::{Decimal, RoundingStrategy};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 /// What one month's order did. Cents are the month's nominal cents.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -204,7 +203,7 @@ impl Ledger {
     /// month's quotes (the broker's commission and the spread), under the
     /// section at the month's price level, as the rule charges it
     /// (`rule::sale_charge`).
-    fn charge(
+    pub(super) fn charge(
         &self,
     ) -> Result<impl Fn(usize, usize, Decimal) -> Result<u64, String> + use<>, String> {
         let section = self.section_at_level()?;
@@ -235,12 +234,7 @@ impl Ledger {
             .map(|sale| (sale.lot, sale.shares))
             .collect();
         let charge = self.charge()?;
-        let sales = picks_of(&self.books.pair, &self.share_ticks, &sold, &charge)?.map(|picks| {
-            picks
-                .into_iter()
-                .map(|(_, pick)| pick)
-                .collect::<Vec<Pick>>()
-        });
+        let sales = picks_of(&self.books.pair, &self.share_ticks, &sold, &charge)?;
         let quotes = self.quotes();
         let mut borne = 0u64;
         for (sleeve, picks) in sales.iter().enumerate() {
@@ -303,35 +297,50 @@ impl Ledger {
         })
     }
 
-    /// What the books would record of the rule's sales at `month`'s quotes and
-    /// the exchange level `level`, for the rule's loss check: the sales the
-    /// ledger would carry out for them ([`picks_of`]), each sleeve's on a copy
-    /// of its books (`Reads::losses`).
-    pub(crate) fn booked(&self, month: usize, level: f64) -> rule::Booked {
-        let books = self.books.pair.clone();
-        let share_ticks = self.share_ticks.clone();
-        let quotes = self.quotes();
-        let fx = rate_of(self.usd_per_cad * level);
-        let date = self.date(month);
-        let charge = self.charge();
-        Arc::new(move |sold: &[(usize, Decimal)]| {
-            let charge = charge.as_ref().map_err(Clone::clone)?;
-            let mut recorded = vec![[false; 2]; sold.len()];
-            for (sleeve, picks) in picks_of(&books, &share_ticks, sold, charge)?
-                .into_iter()
-                .enumerate()
-            {
-                let only: Vec<Pick> = picks.iter().map(|(_, pick)| *pick).collect();
-                let flags = books[sleeve]
-                    .losses(&only, quotes[sleeve], fx, date)
-                    .filter(|flags| flags.len() == picks.len())
-                    .ok_or("the books would not carry out the rule's sales")?;
-                for ((at, _), lost) in picks.iter().zip(flags) {
-                    recorded[*at] = lost;
+    /// Refused when the books would record a loss, for an owner in either
+    /// country, on a lot of `sales` that could not lose (`could_lose`), unless
+    /// one of its pool that could is sold too: the rule's gate was asked about
+    /// that pool. Each sleeve's sales are carried out on a copy of its books.
+    fn losses_foreseen(
+        &self,
+        month: usize,
+        level: f64,
+        sales: &[Vec<Pick>; 2],
+    ) -> Result<(), String> {
+        let (quotes, fx) = (self.quotes(), rate_of(self.usd_per_cad * level));
+        for (k, picks) in sales.iter().enumerate().filter(|(_, p)| !p.is_empty()) {
+            let book = &self.books.pair[k];
+            let recorded = book
+                .losses(picks, quotes[k], fx, self.date(month))
+                .filter(|recorded| recorded.len() == picks.len())
+                .ok_or("the books would not carry out the rule's sales")?;
+            if recorded.iter().all(|lost| *lost == [false; 2]) {
+                continue;
+            }
+            let views: Vec<_> = book.lot_views().collect();
+            let mut could_lose = self.could_lose(level)?;
+            let mut foreseen: BTreeMap<usize, [bool; 2]> = BTreeMap::new();
+            for pick in picks {
+                let lot = &views[pick.place];
+                let could = could_lose(k, lot)?;
+                let pool = foreseen.entry(lot.pool).or_default();
+                *pool = [pool[0] || could[0], pool[1] || could[1]];
+            }
+            for (pick, lost) in picks.iter().zip(recorded) {
+                let pool = views[pick.place].pool;
+                for (country, money) in ["US", "Canadian"].into_iter().enumerate() {
+                    if lost[country] && !foreseen[&pool][country] {
+                        return Err(format!(
+                            "the books would record a loss in {money} dollars on lot {} of {}, \
+                             which could not lose",
+                            reference(k, pick.place),
+                            self.pool_names[pool]
+                        ));
+                    }
                 }
             }
-            Ok(recorded)
-        })
+        }
+        Ok(())
     }
 
     /// Carry out the rule's basket: its order, then its withdrawals.
@@ -343,6 +352,7 @@ impl Ledger {
         record: &mut RuleMonth,
     ) -> Result<(), String> {
         let order = self.order_of(basket)?;
+        self.losses_foreseen(month, level, &order.sales)?;
         record.cash_short = u64::try_from(whole_cents(basket.measures.cash_short_usd)?)
             .map_err(|_| "the rule's cash short is negative")?;
         record.barred = basket.barred.len() as u32;
@@ -483,20 +493,19 @@ fn units_of(share_ticks: &[u64], shares: Decimal, pool: usize) -> Result<u64, St
 }
 
 /// The ledger's listed sales for the rule's sales `sold`, each (lot, shares):
-/// for each sleeve, the picks in the order of their lots' places, each with
-/// the index in `sold` it is for. Each pool's sales are one order: each of
-/// its picks carries the order's units and the charge on it, `charge` of the
-/// sleeve, the pool and the order's shares.
+/// for each sleeve, the picks in the order of their lots' places. Each pool's
+/// sales are one order: each of its picks carries the order's units and the
+/// charge on it, `charge` of the sleeve, the pool and the order's shares.
 fn picks_of(
     books: &[Holdings; 2],
     share_ticks: &[u64],
     sold: &[(usize, Decimal)],
     charge: &dyn Fn(usize, usize, Decimal) -> Result<u64, String>,
-) -> Result<[Vec<(usize, Pick)>; 2], String> {
-    let mut sales: [Vec<(usize, Pick)>; 2] = [vec![], vec![]];
+) -> Result<[Vec<Pick>; 2], String> {
+    let mut sales: [Vec<Pick>; 2] = [vec![], vec![]];
     let mut orders: BTreeMap<(usize, usize), (Decimal, u64)> = BTreeMap::new();
     let mut pools: [Vec<usize>; 2] = [vec![], vec![]];
-    for (at, &(lot, shares)) in sold.iter().enumerate() {
+    for &(lot, shares) in sold {
         let (sleeve, place) = place_of(lot);
         let pool = books[sleeve]
             .index
@@ -512,23 +521,20 @@ fn picks_of(
             .checked_add(units)
             .ok_or("the rule's sales are out of range")?;
         pools[sleeve].push(pool);
-        sales[sleeve].push((
-            at,
-            Pick {
-                place,
-                units,
-                charge: 0,
-                order: 0,
-            },
-        ));
+        sales[sleeve].push(Pick {
+            place,
+            units,
+            charge: 0,
+            order: 0,
+        });
     }
     for (sleeve, picks) in sales.iter_mut().enumerate() {
-        for ((_, pick), pool) in picks.iter_mut().zip(&pools[sleeve]) {
+        for (pick, pool) in picks.iter_mut().zip(&pools[sleeve]) {
             let (shares, units) = orders[&(sleeve, *pool)];
             pick.charge = charge(sleeve, *pool, shares)?;
             pick.order = units;
         }
-        picks.sort_by_key(|(_, pick)| pick.place);
+        picks.sort_by_key(|pick| pick.place);
     }
     Ok(sales)
 }

@@ -19,6 +19,7 @@ import Merrillfront.Household.OneBasket
 import Merrillfront.Household.OneBasketBand
 import Merrillfront.Household.OneBasketBuys
 import Merrillfront.Household.OneBasketCash
+import Merrillfront.Household.OneBasketHoldBack
 import Merrillfront.Household.OneBasketSheltered
 import Merrillfront.Simulator.Funding.CashOrder
 import Merrillfront.Household.BrokerLossCheck
@@ -403,6 +404,8 @@ run_cmd do
   covers ``books.choice.shift ``Merrillfront.OneBasket.shift_spec
   covers ``books.choice.asked ``Merrillfront.OneBasket.asked_spec
   covers ``books.choice.split_spare ``Merrillfront.OneBasket.split_spare_spec
+  covers ``books.choice.brings ``Merrillfront.OneBasket.brings_spec
+  covers ``books.choice.could_lose ``Merrillfront.OneBasket.could_lose_spec
   covers ``books.choice.invest ``Merrillfront.OneBasket.invest_spec
   covers ``books.choice.exchange ``Merrillfront.OneBasket.exchange_spec
   covers ``books.choice.purchases ``Merrillfront.OneBasket.purchases_spec

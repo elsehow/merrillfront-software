@@ -112,6 +112,8 @@ public import Merrillfront.Household.OneBasketBuysExample
 public import Merrillfront.Household.OneBasketCash
 public import Merrillfront.Household.OneBasketCashExample
 public import Merrillfront.Household.OneBasketExample
+public import Merrillfront.Household.OneBasketHoldBack
+public import Merrillfront.Household.OneBasketHoldBackExample
 public import Merrillfront.Household.OneBasketSheltered
 public import Merrillfront.Household.OneBasketShelteredExample
 public import Merrillfront.Household.BrokerLossCheck

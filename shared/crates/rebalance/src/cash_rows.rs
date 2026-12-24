@@ -254,6 +254,35 @@ pub(crate) fn order_charge(
     commission.checked_add(spread).ok_or(ORDER)
 }
 
+/// Whether a sale out of a lot of `quantity` shares at `price` could be booked
+/// at a loss against `cost`, the cost of the whole lot in money of which
+/// `rate` (in `books::postings::RATE`) US dollars buy one, averaged over
+/// `lots` lots: the proved `choice::could_lose` of its smallest sale, one
+/// share, or all of it when it holds less. One whose figures the cent book
+/// does not hold could.
+pub(crate) fn could_lose(
+    charges: &cash::Charges,
+    [quantity, price, cost]: [Decimal; 3],
+    rate: u64,
+    lots: u64,
+) -> bool {
+    let least = quantity.min(Decimal::ONE);
+    let sale = join(
+        choice::Sold { units: 0, worth: 0 },
+        least,
+        worth(least, price).unwrap_or(0),
+    );
+    let up = rust_decimal::RoundingStrategy::ToPositiveInfinity;
+    let cost = to_cents(cost.round_dp_with_strategy(2, up));
+    let (Ok(sale), Ok(units), Some(cost)) = (sale, shares(quantity), cost) else {
+        return true;
+    };
+    // A sale that brings less than its charges brings nothing.
+    let brings = choice::brings(sale, charges).unwrap_or(0);
+    let held = choice::Holding { units, cost, lots };
+    choice::could_lose(brings, rate, sale.units, held)
+}
+
 /// The opening cash in whole cents and the two thresholds, each rounded up
 /// because the closing balance is in whole cents.
 pub(crate) struct Opening {

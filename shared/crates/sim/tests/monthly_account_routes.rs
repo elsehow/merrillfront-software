@@ -28,19 +28,23 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
             cash: 2_000,
             units: [0; 2],
         }],
-        pools: [("INDEX", Asset::Stock), ("BONDS", Asset::Bond)]
-            .map(|(name, asset)| {
-                let ticks = 10_000;
-                (name.into(), Pool { asset, ticks })
-            })
-            .into(),
+        pools: [
+            ("INDEX", Asset::Stock),
+            ("WORLD", Asset::Stock),
+            ("BONDS", Asset::Bond),
+        ]
+        .map(|(name, asset)| {
+            let ticks = 10_000;
+            (name.into(), Pool { asset, ticks })
+        })
+        .into(),
         lots: vec![Lot {
             pool: "INDEX".into(),
             owner: ada,
             share_parts: 800_000,
             us_cost: 8_000,
             ca_cost: 8_000,
-            acquired: start,
+            acquired: Date::from_ymd(2029, 1, 1).unwrap(),
         }],
         carried_losses: [[0; 3]; 2],
         usd_per_cad: 1.,
@@ -75,13 +79,14 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
         cash_interest: 0.,
         inflation: 0.,
         // An invented section with no fees and no reserve, reviewed in
-        // September only, after the two months run.
+        // September only, after the two months run. The lot, at its cost, is
+        // of neither fund it buys, so a loss on it would not be barred.
         rebalancing_rule: serde_json::from_value(serde_json::json!({
             "schema_version": 1, "target": "0.7",
             "band": {"lower_trigger": "0.6", "lower_destination": "0.65",
                      "upper_destination": "0.75", "upper_trigger": "0.85"},
             "review_months": [9], "min_cash_reserve": "0",
-            "stock_fund": "INDEX", "bond_fund": "BONDS",
+            "stock_fund": "WORLD", "bond_fund": "BONDS",
             "fees": {"commission_per_share": "0", "min_commission": "0",
                      "spread_rate": "0", "limit_buffer": "0"},
             "max_gain_per_excess": "0.3", "min_excess_share": "0.2",

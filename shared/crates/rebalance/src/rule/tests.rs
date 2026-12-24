@@ -3,7 +3,7 @@ use books::broker_cash as cash;
 use rust_decimal::prelude::ToPrimitive;
 use serde_json::{Value, json};
 
-fn d(text: &str) -> Decimal {
+pub(crate) fn d(text: &str) -> Decimal {
     text.parse().unwrap()
 }
 
@@ -362,7 +362,7 @@ fn below_the_band_bonds_closest_to_cost_buy_the_benchmark_fund() {
     };
     let basket = run(request(
         holdings(&[("WORLD", "Equity", "7000"), ("BONDS", "Bond", "3000")]),
-        json!([bond(0, "1400"), bond(1, "1500")]),
+        json!([bond(0, "1400"), bond(1, "1425")]),
     ));
     // Stock is 70%; the destination is 7,900, so 900 of bonds are sold.
     assert_eq!(sold(&basket), [(1, d("36"), Reason::Band)]);
@@ -591,7 +591,7 @@ fn whole_shares_that_leave_stock_short_of_the_destination_are_measured_exactly()
     // before.
     let mut value = request(
         holdings(&[("WORLD", "Equity", "7000"), ("BONDS", "Bond", "3000")]),
-        json!([lot(0, "BONDS", "75", "40", "3000")]),
+        json!([lot(0, "BONDS", "75", "40", "2925")]),
     );
     value["lots"][0]["bond"] = json!(true);
     value["stock_buy"]["mark"] = json!("400");
@@ -1017,7 +1017,7 @@ fn a_barred_benchmark_fund_is_not_bought_and_no_stock_or_bond_is_sold_for_it() {
     // says to invest stays cash.
     let mut below = request(
         holdings(&[("WORLD", "Equity", "7000"), ("BONDS", "Bond", "3000")]),
-        json!([bond(0, "60", "1400"), bond(1, "60", "1500")]),
+        json!([bond(0, "60", "1400"), bond(1, "60", "1425")]),
     );
     below["recent_losses"] = json!({"WORLD": ["2026-06-20"]});
     let basket = run(below.clone());
@@ -1195,10 +1195,9 @@ fn not_offered(value: &Value, moved: &[usize]) -> Value {
 }
 
 #[test]
-fn a_lot_whose_booked_sale_is_a_barred_loss_is_held_back_and_the_basket_goes_on_without_it() {
-    // Lot 0 is at its cost at the marks, so the gate does not hold it back
-    // there, and as the lot closest to its cost it is sold first. The
-    // commission of 1 makes its sale a loss of a dollar.
+fn a_lot_some_sale_of_which_is_a_barred_loss_is_held_back_and_the_basket_goes_on_without_it() {
+    // Lot 0 is at its cost, and as the lot closest to it is sold first. The
+    // commission of 1 makes a sale of it a loss.
     let first = |basket: &Basket| basket.sells.first().map(|sale| sale.lot);
     assert_eq!(first(&run(seventy("1"))), Some(0));
     // A purchase of EAST ten days before the order bars that loss, and a
@@ -1218,8 +1217,12 @@ fn a_lot_whose_booked_sale_is_a_barred_loss_is_held_back_and_the_basket_goes_on_
         let request: Request = serde_json::from_value(value).unwrap();
         assert_eq!(proved_checks(&request, &basket), ((0, 0), (0, 0)));
     }
-    // With no commission the sale of lot 0 is at its cost, and it is sold.
+    // With no commission it is held back still at a gain of seven cents a
+    // share, which rounding could take, and sold at a gain of eight.
     near["rebalancing_rule"]["fees"]["min_commission"] = json!("0");
+    near["lots"][0]["basis_usd"] = json!("4996.5");
+    assert_eq!(first(&run(near.clone())), Some(1));
+    near["lots"][0]["basis_usd"] = json!("4996");
     assert_eq!(first(&run(near)), Some(0));
 }
 
@@ -1545,54 +1548,29 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
 }
 
 #[test]
-fn a_lot_the_finished_basket_check_refuses_is_held_back_as_if_it_were_not_offered() {
+fn the_loss_check_never_refuses_a_finished_basket() {
+    // Raises from lots about their cost, where a commission makes a loss of a
+    // small gain: what could lose is held back, so no basket is refused.
     let mut rng = Rng(67);
-    let (mut rounds, mut baskets) = (0, 0);
+    let (mut held, mut baskets) = (0, 0);
     for case in 0..3_000 {
         let value = cash_book(&mut rng);
-        let mut request: Request = serde_json::from_value(value.clone()).unwrap();
-        if validate(&request).is_err() {
-            continue;
-        }
-        let Ok(Ok((plan, screen, barred))) = gated(&request) else {
-            continue;
-        };
-        let held = screen.held_back(&request).unwrap();
-        let mut kept = unoffered(&request);
-        hold_back(&mut request.lots, &held, &mut kept);
-        // The first basket the rule chooses, when the loss check refuses it.
-        let Ok(Chosen::Refused(refused)) = choose(&request, &plan, &screen, &barred, &kept) else {
-            continue;
-        };
-        let refused = refused.lots;
-        rounds += 1;
-        // The same basket, but for what the refused round's walks still
-        // wanted, which the caller's sizing hints count and the basket does
-        // not state.
-        let stated = |basket: Result<Basket, String>| {
-            basket.map(|mut basket| {
-                basket.exhausted.stock_usd = Decimal::ZERO;
-                basket.exhausted.bonds_usd = Decimal::ZERO;
-                basket
-            })
-        };
-        let whole = stated(propose(serde_json::from_value(value.clone()).unwrap()));
-        let without = stated(propose(
-            serde_json::from_value(not_offered(&value, &refused)).unwrap(),
-        ));
-        assert_eq!(whole, without, "case {case}: {value}");
-        if let Ok(basket) = whole {
-            baskets += 1;
-            assert!(
-                basket.sells.iter().all(|sale| !refused.contains(&sale.lot)),
-                "case {case}: {value}"
-            );
+        match answer(serde_json::from_value(value.clone()).unwrap()) {
+            Ok(Answer::Basket(basket, back)) => {
+                baskets += usize::from(!basket.sells.is_empty());
+                held += usize::from(!back.is_empty());
+            }
+            Ok(Answer::NoTrade(_)) => {}
+            Err(error) => assert!(
+                !error.contains("the loss check refuses"),
+                "case {case}: {error}: {value}"
+            ),
         }
     }
-    println!("{rounds} first baskets refused, {baskets} baskets without their lots");
+    println!("{baskets} baskets that sell, {held} with a lot held back");
     assert!(
-        rounds > 300 && baskets > 300,
-        "{rounds} rounds, {baskets} baskets"
+        held > 300 && baskets > 300,
+        "{held} held, {baskets} baskets"
     );
 }
 
@@ -1633,7 +1611,7 @@ fn bought(basket: &Basket) -> Vec<(&str, Decimal)> {
 
 #[test]
 fn cash_at_the_cash_to_keep_trades_nothing_and_a_cent_short_sells_one_share() {
-    let lots = || json!([bond(0, "60", "1500"), lot(1, "WORLD", "160", "50", "8000")]);
+    let lots = || json!([bond(0, "60", "1425"), lot(1, "WORLD", "160", "50", "7840")]);
     for review in [true, false] {
         // The reserve of 400 and the 600 needed are the 1,000 on hand.
         let mut exact = steady("400", "600", lots());
@@ -1657,7 +1635,7 @@ fn cash_below_the_reserve_alone_is_raised_to_it() {
     let basket = run(steady(
         "1400",
         "0",
-        json!([lot(0, "WORLD", "160", "50", "8000")]),
+        json!([lot(0, "WORLD", "160", "50", "7840")]),
     ));
     assert_eq!(sold(&basket), [(0, d("8"), Reason::Cash)]);
     assert!(basket.buys.is_empty());
@@ -1669,11 +1647,11 @@ fn a_raise_is_met_by_bonds_closest_to_cost_in_the_least_whole_shares() {
     let lots = || {
         json!([
             bond(0, "60", "1400"),
-            bond(1, "60", "1500"),
-            lot(2, "WORLD", "160", "50", "8000")
+            bond(1, "60", "1425"),
+            lot(2, "WORLD", "160", "50", "7840")
         ])
     };
-    // 900 short of 1,900. The bond lot at cost goes before the one with a gain,
+    // 900 short of 1,900. The bond lot nearer its cost goes before the other,
     // and before any stock.
     let basket = run(steady("100", "1800", lots()));
     assert_eq!(sold(&basket), [(1, d("36"), Reason::Cash)]);
@@ -1751,7 +1729,7 @@ fn a_trace_under_a_cent_asks_for_no_share_more() {
         let mut value = steady(
             "0",
             "2000",
-            json!([fine, lot(1, "WORLD", "160", "50", "8000")]),
+            json!([fine, lot(1, "WORLD", "160", "50", "7840")]),
         );
         value["review"] = json!(false);
         assert_eq!(
@@ -1835,7 +1813,7 @@ fn a_raise_covers_the_fees_of_its_own_sales() {
     let mut value = steady(
         "100",
         "1800",
-        json!([bond(0, "60", "1400"), bond(1, "60", "1500")]),
+        json!([bond(0, "60", "1400"), bond(1, "60", "1425")]),
     );
     value["rebalancing_rule"]["fees"] = json!({"commission_per_share": "0.01", "min_commission": "1", "spread_rate": "0.001", "limit_buffer": "0.02"});
     // 36 shares bring 900.00 and cost 1.00 and 0.90, so one more is sold: 925.00
@@ -1852,7 +1830,7 @@ fn a_raise_bonds_cannot_meet_takes_stock_closest_to_cost() {
         "100",
         "1800",
         json!([
-            bond(0, "20", "500"),
+            bond(0, "20", "475"),
             lot(1, "WORLD", "80", "50", "2000"),
             lot(2, "WORLD", "80", "50", "3900")
         ]),
@@ -1939,7 +1917,7 @@ fn a_security_held_only_under_one_share_is_exited_when_a_walk_reaches_it() {
 #[test]
 fn what_the_offered_lots_cannot_raise_is_reported_and_not_refused() {
     // The bond fund's only lot goes in full, its part of a share included.
-    let basket = run(steady("100", "1800", json!([bond(0, "20.5", "512.5")])));
+    let basket = run(steady("100", "1800", json!([bond(0, "20.5", "500")])));
     assert_eq!(sold(&basket), [(0, d("20.5"), Reason::Cash)]);
     assert_eq!(cash(&basket), (d("512.5"), d("387.5")));
     // With nothing on offer nothing is raised.
@@ -2007,7 +1985,7 @@ fn above_the_band_the_stock_sold_counts_toward_the_raise_and_the_bond_purchase_s
     assert_eq!(basket.measures.band_shortfall_usd, d("400"));
     // With a bond lot on offer the rest comes from bonds, and stock stays at
     // its destination.
-    value["lots"] = json!([lot(0, "EAST", "50", "100", "2500"), bond(1, "40", "1000")]);
+    value["lots"] = json!([lot(0, "EAST", "50", "100", "2500"), bond(1, "40", "950")]);
     let basket = run(value);
     assert_eq!(
         sold(&basket),
@@ -2031,7 +2009,7 @@ fn below_the_band_the_raise_is_added_to_the_bond_sale_and_the_stock_purchase_is_
         value["cash_needed_usd"] = json!(needed);
         run(value)
     };
-    let two = || json!([bond(0, "60", "1400"), bond(1, "60", "1500")]);
+    let two = || json!([bond(0, "60", "1400"), bond(1, "60", "1425")]);
     // With the 1,300 to keep on hand, 900 buys 17 shares at their limit of 51.
     let at_keep = below("1300", "1300", two());
     assert_eq!(sold(&at_keep), [(1, d("36"), Reason::Band)]);
@@ -2084,7 +2062,7 @@ fn below_the_band_when_the_bonds_run_out_the_cash_comes_before_the_stock_purchas
     let below = |needed: &str| {
         let mut value = request(
             holdings(&[("WORLD", "Equity", "7000"), ("BONDS", "Bond", "3000")]),
-            json!([bond(0, "40", "1000"), lot(1, "EAST", "30", "100", "3000")]),
+            json!([bond(0, "40", "950"), lot(1, "EAST", "30", "100", "3000")]),
         );
         value["cash_needed_usd"] = json!(needed);
         run(value)
@@ -2126,7 +2104,7 @@ fn an_excess_sale_still_buys_the_benchmark_fund_and_bonds_cover_the_raise() {
             ]),
             json!([lot(0, "EAST", "20", "100", "2000"), bond(1, bonds, "1500")]),
         );
-        value["lots"][1]["basis_usd"] = json!((d(bonds) * d("25")).to_string());
+        value["lots"][1]["basis_usd"] = json!((d(bonds) * d("24")).to_string());
         value["cash_usd"] = json!(cash);
         value["cash_needed_usd"] = json!("1300");
         run(value)
@@ -2308,7 +2286,7 @@ fn below_the_band_spare_cash_buys_stock_before_any_bond_lot_is_sold() {
     let below = |cash: &str| {
         let mut value = request(
             holdings(&[("WORLD", "Equity", "7000"), ("BONDS", "Bond", "3000")]),
-            json!([bond(0, "60", "1400"), bond(1, "60", "1500")]),
+            json!([bond(0, "60", "1400"), bond(1, "60", "1425")]),
         );
         value["cash_usd"] = json!(cash);
         value
@@ -2890,7 +2868,7 @@ fn a_purchase_with_the_cash_of_an_account_no_order_names_holds_back_a_related_lo
 fn below(buy: &[&str]) -> Value {
     sheltered(
         &[("WORLD", "Equity", "3000"), ("BONDS", "Bond", "3000")],
-        json!([bond(0, "120", "3000")]),
+        json!([bond(0, "120", "2850")]),
         json!([
             account(3, "RRSP", ("EAST", "1000"), ("NOTES", "1500"), "500"),
             account(8, "TFSA", ("WORLD", "1000"), ("NOTES", "1000"), "0")
@@ -2927,7 +2905,7 @@ fn below_the_band_the_sheltered_accounts_buy_stock_with_cash_and_bonds_in_their_
     // for 371 and the TFSA gives 300.
     let basket = run(sheltered(
         &[("WORLD", "Equity", "3000"), ("BONDS", "Bond", "3000")],
-        json!([bond(0, "120", "3000")]),
+        json!([bond(0, "120", "2850")]),
         json!([
             account(3, "RRSP", ("EAST", "1000"), ("NOTES", "1500"), "500"),
             account(8, "TFSA", ("WORLD", "1000"), ("NOTES", "300"), "0")

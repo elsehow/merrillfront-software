@@ -14,6 +14,9 @@ use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use tax_optimize::composition_optimizer::OptimizerRequest;
 
+use books::broker_cash::Charges;
+
+use crate::cash_rows;
 use crate::policy::RebalancingRule;
 use crate::rule::{self, Basket};
 use crate::verify::{self, Receipt, TaxContext, Weights};
@@ -112,20 +115,26 @@ fn recent_losses(request: &Request) -> BTreeMap<String, Vec<NaiveDate>> {
     losses
 }
 
-/// Whether a sale of lot `at` at its mark is a loss in Canadian dollars
-/// against one of the three estimates of its Canadian cost. A lot with no
-/// stated Canadian cost has no Canadian result.
-fn canadian_loss(request: &Request, at: usize) -> bool {
+/// Whether some sale of lot `at` could be booked at a loss in Canadian dollars
+/// against one of the three estimates of its Canadian cost, averaged over its
+/// pool's lots (`cash_rows::could_lose`). A lot with no stated Canadian cost
+/// has no Canadian result.
+fn canadian_loss(request: &Request, charges: &Charges, at: usize) -> bool {
+    let Some(tax) = &request.tax else {
+        return false;
+    };
+    let Some(basis) = tax.native_basis.get(&at) else {
+        return false;
+    };
     let lot = &request.lots[at];
-    let market = lot.quantity * lot.price_usd;
-    request.tax.as_ref().is_some_and(|tax| {
-        tax.native_basis.get(&at).is_some_and(|basis| {
-            let proceeds = market.checked_div(tax.reference.usd_per_cad);
-            basis
-                .costs_cad
-                .iter()
-                .any(|cost| proceeds.is_none_or(|proceeds| proceeds < *cost))
-        })
+    // The rate to the nearest unit; beside one that does not fit any could.
+    let rate = (tax.reference.usd_per_cad.checked_mul(rule::US_RATE.into()))
+        .and_then(|rate| rate.round().to_u64())
+        .unwrap_or(0);
+    let pool = tax.native_basis.values().filter(|b| b.pool == basis.pool);
+    let lots = pool.count() as u64;
+    (basis.costs_cad.iter()).any(|&cost| {
+        cash_rows::could_lose(charges, [lot.quantity, lot.price_usd, cost], rate, lots)
     })
 }
 
@@ -166,18 +175,19 @@ fn offered(request: &Request) -> Vec<(usize, bool)> {
 /// The rule's view of the request: the lots it may sell and the quotes, and
 /// the facts its wash-sale gate reads (every lot's symbol, Canadian pool and
 /// day of acquisition, the recent losses and what may not be bought).
-pub(crate) fn rule_request(request: &Request) -> rule::Request {
+pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
     offering(request, &offered(request))
 }
 
 /// The rule's view of the request with `offered` the lots it may sell, each a
 /// lot's index and whether it is a bond.
-fn offering(request: &Request, offered: &[(usize, bool)]) -> rule::Request {
+fn offering(request: &Request, offered: &[(usize, bool)]) -> Result<rule::Request, String> {
+    let charges = rule::schedule(&request.rebalancing_rule).charges()?;
     let seen: BTreeSet<usize> = offered.iter().map(|(at, _)| *at).collect();
     let lots = (offered.iter())
         .map(|&(at, bond)| {
             let lot = &request.lots[at];
-            rule::Lot {
+            Ok(rule::Lot {
                 lot: at,
                 symbol: lot.symbol.clone(),
                 quantity: lot.quantity,
@@ -186,11 +196,12 @@ fn offering(request: &Request, offered: &[(usize, bool)]) -> rule::Request {
                 holding_started: lot.holding_started,
                 acquired: lot.acquired,
                 pool: pool(request, at),
-                canadian_loss: canadian_loss(request, at),
+                canadian_loss: canadian_loss(request, &charges, at),
+                us_loss: false,
                 bond,
-            }
+            })
         })
-        .collect();
+        .collect::<Result<_, String>>()?;
     let other_acquisitions = request
         .lots
         .iter()
@@ -209,7 +220,7 @@ fn offering(request: &Request, offered: &[(usize, bool)]) -> rule::Request {
             .as_ref()
             .map(|tax| tax.buy_pool(symbol).to_string()),
     };
-    rule::Request {
+    Ok(rule::Request {
         schema_version: request.schema_version,
         as_of: request.as_of,
         projection: request.composition.projection.clone(),
@@ -225,8 +236,7 @@ fn offering(request: &Request, offered: &[(usize, bool)]) -> rule::Request {
         cash_usd: request.cash_usd,
         cash_needed_usd: request.cash_needed_usd,
         review: request.review,
-        booked: None,
-    }
+    })
 }
 
 /// The rule's two funds by symbol, with their marks and classes.
@@ -381,7 +391,7 @@ pub(crate) fn verifier_request(
 /// Choose the basket by rule, then book it and check it. A basket the books
 /// reject is still returned, with the receipt that names why.
 pub fn propose(request: Request) -> Result<Proposed, String> {
-    let basket = rule::propose(rule_request(&request))?;
+    let basket = rule::propose(rule_request(&request)?)?;
     let receipt = verify::finalize(verifier_request(request, &basket)?)?;
     let realized = Realized::of(&basket);
     Ok(Proposed {

@@ -25,8 +25,9 @@ related to it (the pair is not listed); and, when the loss is a Canadian one,
 no purchase and no recent lot is of the Canadian pool of `k`. A loss that is
 only a US loss ignores the pool. The check does not fail, whatever it is given.
 The caller supplies the lots' securities and pools, the related pairs and the
-window. The simulator marks a sale at a loss in a country when its own books would record a gain
-below zero there for one of the sale's owners (`lots::losses_of`, `losses_of_spec`).
+window. The rule offers a lot whose loss
+would be barred only when no sale of it could be at one, and `OneBasketHoldBack.lean` proves that the
+check then never refuses the rule's basket.
 -/
 
 @[expose] public section
@@ -419,11 +420,32 @@ private theorem cleared_of {lots : List HeldLot} {buys : List Bought} {related :
     · intro h e
       exact n2 ⟨l, hl, near, Or.inr (Or.inr ⟨hc.mpr h, e⟩)⟩
 
+private theorem not_barred {lots : List HeldLot} {buys : List Bought} {related : List Related}
+    {today window : ℕ} {lot : HeldLot} {ca : Bool} {c : Prop} (hc : ca = true ↔ c)
+    (ok : Cleared lots buys related today window lot c) :
+    (¬ ∃ b ∈ buys, b.security.val = lot.security.val ∨
+      (ca = true ∧ b.pool.val = lot.pool.val)) ∧
+    (¬ ∃ b ∈ buys, ∃ p ∈ related, p.a.val = lot.security.val ∧ p.b.val = b.security.val) ∧
+    ¬ ∃ l ∈ lots, Near l.day.val today window ∧ (l.security.val = lot.security.val ∨
+      (∃ p ∈ related, p.a.val = lot.security.val ∧ p.b.val = l.security.val) ∨
+      (ca = true ∧ l.pool.val = lot.pool.val)) := by
+  obtain ⟨o1, o2, o3, o4⟩ := ok
+  refine ⟨?_, ?_, ?_⟩
+  · rintro ⟨b, hb, e | ⟨h, e⟩⟩
+    · exact o1 b hb e
+    · exact o3 (hc.mp h) b hb e
+  · rintro ⟨b, hb, p, hp, e⟩
+    exact o2 b hb p hp e
+  · rintro ⟨l, hl, near, e | ⟨p, hp, e⟩ | ⟨h, e⟩⟩
+    · exact (o4 l hl near).1 e
+    · exact (o4 l hl near).2.1 p hp e
+    · exact (o4 l hl near).2.2 (hc.mp h) e
+
 /-- The sales, one at a time. -/
 private theorem losses_loop_spec (sales : Slice Sale) (lots : Slice HeldLot)
     (buys : Slice Bought) (related : Slice Related) (today window : U64) :
     check_losses_loop sales lots buys related today window 0#usize ⦃ r =>
-      r.1.val = 0 → ∀ s ∈ sales.val, ∃ lot, lots.val[s.lot.val]? = some lot ∧
+      r.1.val = 0 ↔ ∀ s ∈ sales.val, ∃ lot, lots.val[s.lot.val]? = some lot ∧
         (UsLoss s ∨ CaLoss s →
           Cleared lots.val buys.val related.val today.val window.val lot (CaLoss s)) ⦄ := by
   unfold check_losses_loop
@@ -439,7 +461,12 @@ private theorem losses_loop_spec (sales : Slice Sale) (lots : Slice HeldLot)
       step with Slice.index_usize_spec sales i lt as ⟨s, hs⟩
       have hs' : sales.val[i.val]? = some s := by simp [hs]
       split
-      · simp
+      · rename_i outside
+        simp only [WP.spec_ok]
+        refine ⟨by simp, fun h => ?_⟩
+        obtain ⟨_, e, _⟩ := h s (List.mem_of_getElem? hs')
+        have := (List.getElem?_eq_some_iff.mp e).1
+        scalar_tac
       · rename_i inside
         have inside' : s.lot.val < lots.val.length := by scalar_tac
         have hlot0 : ∃ lot, lots.val[s.lot.val]? = some lot :=
@@ -455,17 +482,35 @@ private theorem losses_loop_spec (sales : Slice Sale) (lots : Slice HeldLot)
           apply WP.spec_bind (bought_bars_spec buys lot.security lot.pool ca)
           intro b1 hb1
           split
-          · simp
+          · rename_i y
+            simp only [WP.spec_ok]
+            refine ⟨by simp, fun h => ?_⟩
+            obtain ⟨l, e, clear⟩ := h s (List.mem_of_getElem? hs')
+            rw [hlot'] at e
+            cases e
+            exact absurd (hb1.mp y) (not_barred hca (clear (Or.inl (hus.mp eus)))).1
           · rename_i n1
             apply WP.spec_bind (bought_related_spec buys related lot.security)
             intro b4 hb4
             split
-            · simp
+            · rename_i y
+              simp only [WP.spec_ok]
+              refine ⟨by simp, fun h => ?_⟩
+              obtain ⟨l, e, clear⟩ := h s (List.mem_of_getElem? hs')
+              rw [hlot'] at e
+              cases e
+              exact absurd (hb4.mp y) (not_barred hca (clear (Or.inl (hus.mp eus)))).2.1
             rename_i n4
             apply WP.spec_bind (held_bars_spec lots related lot.security lot.pool ca today window)
             intro b2 hb2
             split
-            · simp
+            · rename_i y
+              simp only [WP.spec_ok]
+              refine ⟨by simp, fun h => ?_⟩
+              obtain ⟨l, e, clear⟩ := h s (List.mem_of_getElem? hs')
+              rw [hlot'] at e
+              cases e
+              exact absurd (hb2.mp y) (not_barred hca (clear (Or.inl (hus.mp eus)))).2.2
             · rename_i n2
               step as ⟨k, hk⟩
               refine ⟨by scalar_tac, ?_, by scalar_tac⟩
@@ -485,18 +530,36 @@ private theorem losses_loop_spec (sales : Slice Sale) (lots : Slice HeldLot)
             apply WP.spec_bind (bought_bars_spec buys lot.security lot.pool ca)
             intro b1 hb1
             split
-            · simp
+            · rename_i y
+              simp only [WP.spec_ok]
+              refine ⟨by simp, fun h => ?_⟩
+              obtain ⟨l, e, clear⟩ := h s (List.mem_of_getElem? hs')
+              rw [hlot'] at e
+              cases e
+              exact absurd (hb1.mp y) (not_barred hca (clear (Or.inr (hca.mp eca)))).1
             · rename_i n1
               apply WP.spec_bind (bought_related_spec buys related lot.security)
               intro b4 hb4
               split
-              · simp
+              · rename_i y
+                simp only [WP.spec_ok]
+                refine ⟨by simp, fun h => ?_⟩
+                obtain ⟨l, e, clear⟩ := h s (List.mem_of_getElem? hs')
+                rw [hlot'] at e
+                cases e
+                exact absurd (hb4.mp y) (not_barred hca (clear (Or.inr (hca.mp eca)))).2.1
               rename_i n4
               apply WP.spec_bind
                 (held_bars_spec lots related lot.security lot.pool ca today window)
               intro b2 hb2
               split
-              · simp
+              · rename_i y
+                simp only [WP.spec_ok]
+                refine ⟨by simp, fun h => ?_⟩
+                obtain ⟨l, e, clear⟩ := h s (List.mem_of_getElem? hs')
+                rw [hlot'] at e
+                cases e
+                exact absurd (hb2.mp y) (not_barred hca (clear (Or.inr (hca.mp eca)))).2.2
               · rename_i n2
                 step as ⟨k, hk⟩
                 refine ⟨by scalar_tac, ?_, by scalar_tac⟩
@@ -524,10 +587,21 @@ private theorem losses_loop_spec (sales : Slice Sale) (lots : Slice HeldLot)
               · exact eca (hca.mpr h)
     · have : i.val = sales.val.length := by scalar_tac
       simp only [WP.spec_ok]
-      intro _ s hs
+      refine ⟨fun _ s hs => ?_, fun _ => by simp⟩
       obtain ⟨m, hm⟩ := List.mem_iff_getElem?.mp hs
       exact ok m (by have := (List.getElem?_eq_some_iff.mp hm).1; omega) s hm
   · exact ⟨by scalar_tac, fun m hm => by simp at hm⟩
+
+/-- **When the loss check accepts**: exactly when every sale names a lot and every loss
+among them is `Cleared`. -/
+theorem check_losses_iff (sales : Slice Sale) (lots : Slice HeldLot)
+    (buys : Slice Bought) (related : Slice Related) (today window : U64) :
+    check_losses sales lots buys related today window ⦃ r => r.1.val = 0 ↔
+      ∀ s ∈ sales.val, ∃ lot, lots.val[s.lot.val]? = some lot ∧
+        (UsLoss s ∨ CaLoss s →
+          Cleared lots.val buys.val related.val today.val window.val lot (CaLoss s)) ⦄ := by
+  unfold check_losses
+  exact losses_loop_spec sales lots buys related today window
 
 /-- The loss check never fails. When it accepts (reason 0), for every sale `s`
 that is at a loss (`UsLoss s ∨ CaLoss s`, the integer comparisons above), whose
@@ -548,7 +622,6 @@ theorem check_losses_spec (sales : Slice Sale) (lots : Slice HeldLot)
             l.security.val ≠ lot.security.val ∧
             (∀ p ∈ related.val, ¬ (p.a.val = lot.security.val ∧ p.b.val = l.security.val)) ∧
             (CaLoss s → l.pool.val ≠ lot.pool.val)) ⦄ := by
-  unfold check_losses
-  exact losses_loop_spec sales lots buys related today window
+  exact WP.spec_mono (check_losses_iff sales lots buys related today window) fun _ h => h.mp
 
 end Merrillfront.BrokerCash.Native

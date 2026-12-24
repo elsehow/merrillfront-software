@@ -44,6 +44,7 @@ fn lot(reference: usize, symbol: &str, quantity: &str, price: &str, basis: &str)
         acquired: day("2019-03-04"),
         pool: Some(symbol.into()),
         canadian_loss: false,
+        us_loss: false,
         bond: symbol == "SAFE",
     }
 }
@@ -101,7 +102,6 @@ fn household(month_target: &str, review: bool) -> PooledHousehold {
         cash_usd: d("400"),
         cash_needed_usd: d("2700"),
         review,
-        booked: None,
     }
 }
 
@@ -240,6 +240,7 @@ fn facts(rng: &mut Rng, most: u64) -> PooledHousehold {
             acquired,
             pool: (rng.between(0, 3) > 0).then(|| symbol.to_string()),
             canadian_loss: rng.between(0, 3) == 0,
+            us_loss: false,
             bond,
         });
     }
@@ -318,7 +319,6 @@ fn facts(rng: &mut Rng, most: u64) -> PooledHousehold {
         cash_usd: cash,
         cash_needed_usd: needed,
         review: rng.between(0, 2) == 0,
-        booked: None,
     }
 }
 
@@ -424,6 +424,7 @@ fn timing_book(
             acquired: day("2017-05-02"),
             pool: None,
             canadian_loss: false,
+            us_loss: false,
             bond,
         });
     }
@@ -463,7 +464,6 @@ fn timing_book(
         cash_usd: cash,
         cash_needed_usd: needed,
         review,
-        booked: None,
     }
 }
 
@@ -858,12 +858,11 @@ fn walk_key(lot: &Lot) -> Decimal {
 #[test]
 fn a_window_whose_walks_did_not_run_out_answers_as_every_lot_would() {
     // Offer only the lots of one sleeve closest to their cost, stating the
-    // others as acquisitions. When no walk over that sleeve ran out, in the
-    // basket or a basket the gate refused before it, and every lot sold, by
-    // either, is closer to its cost than any lot not offered, the basket is
+    // others as acquisitions. When no walk over that sleeve ran out and every
+    // lot sold is closer to its cost than any lot not offered, the basket is
     // the one every lot gives.
     let mut rng = Rng(151);
-    let (mut stood, mut ran_out, mut sold_inside, mut in_rounds) = (0, 0, 0, 0);
+    let (mut stood, mut ran_out, mut sold_inside) = (0, 0, 0);
     for case in 0..1_500 {
         let seed = rng.0;
         let full =
@@ -909,7 +908,7 @@ fn a_window_whose_walks_did_not_run_out_answers_as_every_lot_would() {
                     .filter(|lot| lot.bond)
                     .map(|lot| lot.lot)
                     .collect();
-                let Ok((basket, held)) =
+                let Ok((basket, _)) =
                     answer(Request::single_company(facts).unwrap()).and_then(Answer::basket)
                 else {
                     continue;
@@ -923,14 +922,12 @@ fn a_window_whose_walks_did_not_run_out_answers_as_every_lot_would() {
                     .sells
                     .iter()
                     .map(|sale| sale.lot)
-                    .chain(held.sold_in_rounds.iter().copied())
                     .filter(|lot| bonds.contains(lot) == bond)
                     .all(|lot| keyed[&lot] < edge);
                 if exhausted {
                     ran_out += 1;
                 } else if inside {
                     stood += 1;
-                    in_rounds += usize::from(!held.in_rounds.is_empty());
                     sold_inside += usize::from(
                         basket
                             .sells
@@ -942,13 +939,10 @@ fn a_window_whose_walks_did_not_run_out_answers_as_every_lot_would() {
             }
         }
     }
-    let said = format!(
-        "{stood} windows stood, {sold_inside} of them selling, {in_rounds} after rounds, \
-         {ran_out} ran out"
-    );
+    let said = format!("{stood} windows stood, {sold_inside} of them selling, {ran_out} ran out");
     println!("{said}");
     assert!(
-        stood > 1_000 && sold_inside > 100 && in_rounds > 10 && ran_out > 300,
+        stood > 1_000 && sold_inside > 100 && ran_out > 300,
         "{said}"
     );
 }

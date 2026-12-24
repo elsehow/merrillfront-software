@@ -207,12 +207,14 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
     near(book.books.pair[BOND].canadian_cost(0), 100. + cash * 0.25);
     near(book.books.pair[BOND].canadian_cost(1), cash * 0.75);
     assert_eq!(book.spend(200., 1., 1).unwrap(), 0.);
-    // The first owner takes $50 of proceeds and $40.08 of pooled
-    // basis. The remaining fraction of a cent stays with the pool.
-    near(book.gains()[0][2], 9.92);
+    // The bonds bought this month are at their cost, so a sale of them could be
+    // a loss beside their own purchase, and the first owner's older lot is sold
+    // instead: $200 of proceeds and $160.33 of pooled basis. The remaining
+    // fraction of a cent stays with the pool.
+    near(book.gains()[0][2], 39.67);
     near(
         book.books.pair[BOND].canadian_cost(0),
-        100. + cash * 0.25 - 40.08,
+        100. + cash * 0.25 - 160.33,
     );
     near(book.gains()[1][2], 0.);
 }
