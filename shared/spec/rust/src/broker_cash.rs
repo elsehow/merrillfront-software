@@ -502,12 +502,3 @@ pub fn size(power: u64, quote: &Quote, charges: &Charges) -> Option<Bought> {
         spread: 0,
     })
 }
-
-/// What a sized purchase leaves of the power for the next fund. A zero
-/// purchase costs nothing.
-pub fn remaining(power: u64, bought: &Bought) -> Option<u64> {
-    let Some(total) = cost(&bought.row, bought.spread) else {
-        return None;
-    };
-    power.checked_sub(total)
-}

@@ -130,7 +130,7 @@
 //! JSON would state, decided by the same `propose`. `idle` says, from the
 //! section, the cash, the cash needed and `review` alone, when such a run can
 //! trade nothing, so the caller can leave the request unbuilt.
-use crate::cash_rows::{self, Opening, Schedule, Sold, dollars, limit_cents, sale_rows};
+use crate::cash_rows::{self, Opening, Schedule, Sold, dollars, limit_cents, money, sale_rows};
 use crate::gate::{self, Index, Losses, Purchases};
 use crate::policy::{PAR, RebalancingRule, TAXABLE};
 use books::basket::{Bought, HeldLot, MILLION, outside};
@@ -143,7 +143,6 @@ use domain::currency::Currency;
 use domain::symbol::Symbol;
 use portfolio::units::{cents, exact_units, from_cents};
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -2571,8 +2570,8 @@ fn choose(
             .collect(),
     )?;
     let sale_spread = cents(sale_book.spread)?;
-    // Purchases at their limit prices, with every order's fees, are sized by
-    // the proved cent arithmetic on the rows the verifier will book, so that
+    // Purchases at their limit prices, with every order's fees, are sized on
+    // the rows the verifier will book, so that
     // after every sale and purchase the closing cash stays at or above the
     // cash to keep, or above the opening cash when that is lower. Bonds come
     // first, up to the band's need. With nothing sold and no spare cash to
@@ -2600,92 +2599,74 @@ fn choose(
     } else {
         least
     };
-    // Spare cash not spent below the band buys the benchmark fund while stock,
-    // at the marks after the steps above, is under the policy's target; the
-    // rest buys the bond fund.
-    // Either part stays cash when its fund is barred.
+    // Spare cash not spent below the band is split between the funds by the
+    // stock at the marks after the steps above.
     let (stock_cash, bond_cash) = if spare > from_cash {
         let target = exact_units(section.target, 6)
             .and_then(|units| u32::try_from(units).ok())
             .ok_or(MILLIONTHS)?;
         let stock_now = cents(stock + sheltered + into_stock - stock_sold.min(need))?;
-        let under = outside(household_cents, stock_now, target, MILLION);
-        let stock_cash = (spare - from_cash).min(under);
-        (
-            if buy_stock_fund { stock_cash } else { 0 },
-            if buy_bond_fund {
-                spare - from_cash - stock_cash
-            } else {
-                0
-            },
+        choice::split_spare(
+            household_cents,
+            stock_now,
+            target,
+            spare - from_cash,
+            buy_stock_fund,
+            buy_bond_fund,
         )
     } else {
         (0, 0)
     };
     let cash_to_stock = from_cents(from_cash + stock_cash);
     let cash_to_bond = from_cents(bond_cash);
+    // The purchases, by the proved `choice::purchases`. A fund the gate bars
+    // has no quote.
+    let quoted = |fund: &Quote, buys: bool| -> Result<Option<cash::Quote>, &str> {
+        let limit = |fund: &Quote| limit_cents(fund.mark, section.fees.limit_buffer);
+        buys.then(|| cash_rows::quote(0, fund.mark, limit(fund)?, 0))
+            .transpose()
+    };
+    let spend = choice::Spend {
+        stock_sold: money(stock_sold)?,
+        bonds_sold: money(bonds_sold)?,
+        for_bonds: asked.stock,
+        cash_to_stock: from_cash + stock_cash,
+        cash_to_bonds: bond_cash,
+        power: funded,
+        set_aside: for_stock,
+    };
+    let bills = choice::purchases(
+        spend,
+        quoted(&request.bond_buy, buy_bond_fund)?,
+        quoted(&request.stock_buy, buy_stock_fund)?,
+        &charges,
+    )
+    .ok_or(RANGE)?;
     let mut fees_cents = sale_spread;
     for row in &sale_book.rows {
         fees_cents += row.commission;
     }
-    let mut power = funded;
-    let mut unspent = stock_sold + bonds_sold + cash_to_stock + cash_to_bond;
     let mut buys = vec![];
-    let mut stock_shares = Decimal::ZERO;
-    for (quote, symbol, is_stock) in [
-        (&request.bond_buy, &section.bond_fund, false),
-        (&request.stock_buy, &section.stock_fund, true),
+    for (bought, quote, symbol) in [
+        (bills.bonds, &request.bond_buy, &section.bond_fund),
+        (bills.stock, &request.stock_buy, &section.stock_fund),
     ] {
-        // The bond fund takes the band's need and its part of the spare cash;
-        // the stock fund what the steps' sales raised at the marks and the
-        // spare cash, less the bond purchase. A barred fund's part stays cash.
-        let wanted = if is_stock {
-            unspent
-        } else {
-            stock_sold.min(need) + cash_to_bond
-        };
-        if !can(symbol) {
-            if !is_stock {
-                unspent -= wanted;
-            }
+        let Some(bought) = bought.filter(|bought| bought.shares > 0) else {
             continue;
-        }
-        let most = (wanted / quote.mark)
-            .floor()
-            .max(Decimal::ZERO)
-            .to_u64()
-            .ok_or("a purchase exceeds the share book")?;
-        let limit = limit_cents(quote.mark, section.fees.limit_buffer)?;
-        let priced = cash_rows::quote(0, quote.mark, limit, most)?;
-        // In an account that opens short the bond fund leaves what is set
-        // aside for the purchase of stock.
-        let within = if is_stock {
-            power
-        } else {
-            power.saturating_sub(for_stock)
         };
-        let bought = cash::size(within, &priced, &charges).ok_or(RANGE)?;
-        power = cash::remaining(power, &bought).ok_or(RANGE)?;
-        if bought.shares == 0 {
-            continue;
-        }
-        let shares = Decimal::from(bought.shares);
         fees_cents += bought.row.commission + bought.spread;
-        unspent -= shares * quote.mark;
-        if is_stock {
-            stock_shares = shares;
-        }
         buys.push(Purchase {
             symbol: symbol.clone(),
-            shares,
+            shares: bought.shares.into(),
             mark: quote.mark,
-            limit: dollars(limit),
+            limit: dollars(bought.row.limit / bought.shares),
             mark_value_usd: dollars(bought.row.marked),
             limit_value_usd: dollars(bought.row.limit),
             commission_usd: dollars(bought.row.commission),
             spread_usd: dollars(bought.spread),
         });
     }
+    let stock_shares = Decimal::from(bills.stock.map_or(0, |bought| bought.shares));
     let refused = screen.refused_sales(request, &sells, &sale_book.rows, &buys)?;
     if !refused.is_empty() {
         return Ok(Chosen::Refused(Refused {
@@ -2703,7 +2684,7 @@ fn choose(
         } else {
             thresholds.protected() + least
         };
-        let closing = after_sales - (funded - power);
+        let closing = after_sales - (funded - bills.left);
         (
             closing.saturating_sub(thresholds.opening),
             thresholds.reserve_ceiling.saturating_sub(closing),

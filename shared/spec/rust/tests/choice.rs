@@ -2,9 +2,10 @@
 //! itself in `books::choice`. One share is 10 units here, and money is in
 //! cents.
 
+use books::broker_cash::{Bought, Charges, Quote};
 use books::choice::{
-    asked, distance, rank, reached_before, sell_down, shift, units_sold, walk, whole_shares, Item,
-    Lot, Offer, Rank,
+    asked, distance, purchases, rank, reached_before, sell_down, shift, split_spare, units_sold,
+    walk, whole_shares, Item, Lot, Offer, Rank, Spend, CENT,
 };
 
 const UNIT: u64 = 10;
@@ -253,4 +254,92 @@ fn the_taxable_account_does_what_the_exchanges_left_with_cash_before_bonds() {
     assert_eq!(what((0, 0), 0, 200, true), Some((0, 0, 0)));
     assert_eq!(what((600, 0), 601, 0, true), None);
     assert_eq!(what((0, 600), 601, 0, true), None);
+}
+
+#[test]
+fn spare_cash_brings_stock_to_its_target_and_the_rest_goes_to_bonds() {
+    let split = |stock, spare, buys_stock, buys_bonds| {
+        split_spare(1_000_000, stock, 600_000, spare, buys_stock, buys_bonds)
+    };
+    assert_eq!(split(540_000, 90_000, true, true), (60_000, 30_000));
+    assert_eq!(split(540_000, 50_000, true, true), (50_000, 0));
+    assert_eq!(split(600_000, 90_000, true, true), (0, 90_000));
+    assert_eq!(split(1_000_001, 90_000, true, true), (0, 90_000));
+    // The part of a fund that cannot be bought stays cash.
+    assert_eq!(split(540_000, 90_000, false, true), (0, 30_000));
+    assert_eq!(split(540_000, 90_000, true, false), (60_000, 0));
+}
+
+/// A fund at `mark` cents a share, its limit ten cents higher.
+fn fund(mark: u64) -> Option<Quote> {
+    Some(Quote {
+        security: 0,
+        mark: mark.into(),
+        mark_scale: 2,
+        limit: mark + 10,
+        most: 0,
+    })
+}
+
+#[test]
+fn bonds_are_bought_first_and_what_a_whole_share_leaves_buys_stock() {
+    let charges = Charges {
+        minimum: 100,
+        per_share: 1,
+        fee_scale: 2,
+        spread: 1,
+        spread_scale: 3,
+        unit: 1_000_000_000,
+    };
+    let spend = Spend {
+        stock_sold: 45_000 * CENT,
+        bonds_sold: 0,
+        for_bonds: 20_000,
+        cash_to_stock: 60_000,
+        cash_to_bonds: 30_000,
+        power: 120_000,
+        set_aside: 25_000,
+    };
+    let bought = |spend, bonds, stock| {
+        let bills = purchases(spend, bonds, stock, &charges).unwrap();
+        let shares = |fund: Option<Bought>| fund.map(|bought| bought.shares);
+        (shares(bills.bonds), shares(bills.stock), bills.left)
+    };
+    let (bonds, stock) = (fund(3_000), fund(4_000));
+    // The buying power settles the purchase of stock: `OneBasketBuysExample.lean`.
+    assert_eq!(bought(spend, bonds, stock), (Some(16), Some(17), 3_354));
+    // With more of it the budgets do: 87,000 cents buy 21 shares.
+    let rich = Spend {
+        power: 500_000,
+        ..spend
+    };
+    assert_eq!(bought(rich, bonds, stock).1, Some(21));
+    // With 2,000 cents less the rest of the bonds' budget would not reach it.
+    let less = Spend {
+        cash_to_stock: 58_999,
+        cash_to_bonds: 28_000,
+        ..rich
+    };
+    assert_eq!(bought(less, bonds, stock).1, Some(20));
+    // What is set aside for stock bonds may not spend.
+    let aside = Spend {
+        set_aside: 100_000,
+        ..spend
+    };
+    assert_eq!(bought(aside, bonds, stock).0, Some(6));
+    // The budget of a fund that cannot be bought stays cash.
+    assert_eq!(
+        bought(rich, None, stock),
+        (None, Some(21), 500_000 - 84_394)
+    );
+    assert_eq!(
+        bought(rich, bonds, None),
+        (Some(16), None, 500_000 - 48_308)
+    );
+    // A worth that does not fit gives nothing.
+    let vast = Spend {
+        cash_to_bonds: u64::MAX,
+        ..spend
+    };
+    assert!(purchases(vast, bonds, stock, &charges).is_none());
 }

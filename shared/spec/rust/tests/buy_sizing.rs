@@ -1,9 +1,7 @@
 //! Worked cases with invented numbers for the whole-cent sizing of purchases
 //! in `books::broker_cash`. Amounts are in cents unless a name says otherwise.
 
-use books::broker_cash::{
-    buying_power, cost, limit_price, price, remaining, size, Charges, Quote, SaleRow,
-};
+use books::broker_cash::{buying_power, cost, limit_price, price, size, Charges, Quote, SaleRow};
 
 const UNIT: u64 = 1_000_000_000;
 
@@ -40,7 +38,6 @@ fn a_fit_to_the_cent_takes_every_wanted_share() {
     assert_eq!(bought.row.limit, 101_000);
     assert_eq!(bought.row.commission, 100);
     assert_eq!(cost(&bought.row, bought.spread), Some(101_100));
-    assert_eq!(remaining(101_100, &bought), Some(0));
 }
 
 #[test]
@@ -48,7 +45,6 @@ fn one_cent_short_steps_down_one_share() {
     let bought = size(101_099, &fund(100), &per_share_cent()).unwrap();
     assert_eq!(bought.shares, 99);
     assert_eq!(cost(&bought.row, bought.spread), Some(99 * 1010 + 99));
-    assert_eq!(remaining(101_099, &bought), Some(101_099 - 100_089));
 }
 
 #[test]
@@ -78,7 +74,6 @@ fn a_minimum_that_exceeds_the_power_buys_nothing() {
     };
     let bought = size(10_000, &fund(9), &charges).unwrap();
     assert_eq!((bought.shares, bought.row.shares, bought.spread), (0, 0, 0));
-    assert_eq!(remaining(10_000, &bought), Some(10_000));
 }
 
 #[test]

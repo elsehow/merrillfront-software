@@ -8,7 +8,8 @@
 //! meets a figure too large, or an order that is not the walk's, gives nothing.
 
 use crate::basket::{outside, MILLION};
-use crate::broker_cash::Charges;
+use crate::broker_cash::{cost, size, Bought, Charges, Quote};
+use crate::rounding::units;
 
 /// What the household has set, for a household whose stock is one pooled
 /// sleeve: the settings of the company steps are not here.
@@ -484,4 +485,149 @@ pub fn asked(shift: (u64, u64), moved: u64, spare: u64, buys_stock: bool) -> Opt
         cash,
         bonds: rest - cash,
     })
+}
+
+/// How spare cash that the band leaves, in cents, is split between the stock
+/// fund and the bond fund, given the household's stock after what the review
+/// trades: to stock what `target` millionths of the household still lack, the
+/// rest to bonds. A fund that cannot be bought leaves its part in cash.
+pub fn split_spare(
+    household: u64,
+    stock: u64,
+    target: u32,
+    spare: u64,
+    buys_stock: bool,
+    buys_bonds: bool,
+) -> (u64, u64) {
+    let under = if stock < household {
+        outside(household, stock, target, MILLION)
+    } else {
+        0
+    };
+    let to_stock = if spare < under { spare } else { under };
+    let to_bonds = spare - to_stock;
+    (
+        if buys_stock { to_stock } else { 0 },
+        if buys_bonds { to_bonds } else { 0 },
+    )
+}
+
+/// The decimals of a dollar in the unit of money of a worth: fourteen of a
+/// price, and nine of a share.
+pub const MONEY: u32 = 23;
+
+/// The worth of a cent, in units of ten to minus [`MONEY`] dollars.
+pub const CENT: u128 = 1_000_000_000_000_000_000_000;
+
+/// What the two funds are bought with.
+#[derive(Clone, Copy)]
+pub struct Spend {
+    /// The worth of the stock the review sold, and of the bonds the band sold.
+    pub stock_sold: u128,
+    pub bonds_sold: u128,
+    /// In cents: the most of the stock sold that is for bonds, and the spare
+    /// cash for stock and for bonds.
+    pub for_bonds: u64,
+    pub cash_to_stock: u64,
+    pub cash_to_bonds: u64,
+    /// The buying power in cents, and what of it bonds must leave for stock.
+    pub power: u64,
+    pub set_aside: u64,
+}
+
+/// The two purchases, none of a fund that cannot be bought, and what they leave
+/// of the buying power.
+#[derive(Clone, Copy)]
+pub struct Bills {
+    pub bonds: Option<Bought>,
+    pub stock: Option<Bought>,
+    pub left: u64,
+}
+
+/// A purchase of the most whole shares of `fund` that `budget` covers at the
+/// mark and `power` with every charge, what it leaves of the budget, and what
+/// it costs. A fund that cannot be bought has no quote: nothing is bought, and
+/// its budget stays cash.
+fn buy(
+    fund: Option<Quote>,
+    budget: u128,
+    power: u64,
+    charges: &Charges,
+) -> Option<(Option<Bought>, u128, u64)> {
+    let Some(fund) = fund else {
+        return Some((None, 0, 0));
+    };
+    let Some(each) = units(fund.mark, fund.mark_scale, MONEY, false) else {
+        return None;
+    };
+    if each == 0 || budget / each > u64::MAX as u128 {
+        return None;
+    }
+    let wanted = Quote {
+        security: fund.security,
+        mark: fund.mark,
+        mark_scale: fund.mark_scale,
+        limit: fund.limit,
+        most: (budget / each) as u64,
+    };
+    let Some(bought) = size(power, &wanted, charges) else {
+        return None;
+    };
+    let Some(paid) = cost(&bought.row, bought.spread) else {
+        return None;
+    };
+    Some((Some(bought), budget - bought.shares as u128 * each, paid))
+}
+
+/// `worth` and what `cents` are worth.
+fn with_cents(worth: u128, cents: u64) -> Option<u128> {
+    let Some(more) = (cents as u128).checked_mul(CENT) else {
+        return None;
+    };
+    worth.checked_add(more)
+}
+
+/// The purchases of a run, bonds first: bonds with the stock sold for them and
+/// their part of the spare cash; stock with everything else and what a whole
+/// share of bonds leaves.
+pub fn purchases(
+    spend: Spend,
+    bonds: Option<Quote>,
+    stock: Option<Quote>,
+    charges: &Charges,
+) -> Option<Bills> {
+    let Some(need) = with_cents(0, spend.for_bonds) else {
+        return None;
+    };
+    let moved = if spend.stock_sold < need {
+        spend.stock_sold
+    } else {
+        need
+    };
+    let Some(for_bonds) = with_cents(moved, spend.cash_to_bonds) else {
+        return None;
+    };
+    let within = spend.power.saturating_sub(spend.set_aside);
+    let Some((bonds, over, paid)) = buy(bonds, for_bonds, within, charges) else {
+        return None;
+    };
+    let Some(sold) = (spend.stock_sold - moved).checked_add(spend.bonds_sold) else {
+        return None;
+    };
+    let Some(sold) = sold.checked_add(over) else {
+        return None;
+    };
+    let Some(for_stock) = with_cents(sold, spend.cash_to_stock) else {
+        return None;
+    };
+    let Some(left) = spend.power.checked_sub(paid) else {
+        return None;
+    };
+    let Some((stock, _, paid)) = buy(stock, for_stock, left, charges) else {
+        return None;
+    };
+    let Some(left) = left.checked_sub(paid) else {
+        return None;
+    };
+    Some(Bills { bonds, stock, left })
 }

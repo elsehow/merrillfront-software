@@ -30,6 +30,8 @@ Canada's are in `../Law/Facts.lean`.
 | [OneBasket.lean](OneBasket.lean) | States the rows of the rule's sales, the order in which the rule reaches a sleeve's lots, and that what it sells is the start of that order; proves that a walk stopped at the first point that is enough has one answer, and that the translated Rust walk gives it. |
 | [OneBasketBand.lean](OneBasketBand.lean) | States when a review trades and how far, what is then asked of the taxable account, and what a sleeve sold down to the first point that is enough sells, with the parts of a share a full exit brings along; proves that each has one answer, and that the translated Rust functions give it. |
 | [OneBasketBandExample.lean](OneBasketBandExample.lean) | Works an invented household outside its band through the theorems of `OneBasketBand.lean`: it meets the hypotheses of each. |
+| [OneBasketBuys.lean](OneBasketBuys.lean) | States how spare cash is split between the two funds, and what a run then buys: bonds first, each fund the most whole shares its budget covers at the mark and the buying power with every charge; proves that each has one answer, and that the translated Rust functions give it. |
+| [OneBasketBuysExample.lean](OneBasketBuysExample.lean) | Works an invented household's purchases through the theorems of `OneBasketBuys.lean`: its budget settles one and its buying power the other. |
 | [OneBasketExample.lean](OneBasketExample.lean) | Works an invented book through the theorems of `OneBasket.lean`: it meets the hypotheses of each. |
 | [BrokerExecution.lean](BrokerExecution.lean) | Checks pool capacity and proves that a successful Rust posting loop reaches the same book as the specified calls. |
 
@@ -72,7 +74,7 @@ groups by source symbol. Evidence, settlement and the other portfolio
 constraints still have separate checks.
 
 `Native.purchases_funded` takes the funds sized in a chain, each on the
-power the earlier ones left (`Native.size_spec`, `Native.remaining_spec`),
+power the earlier ones left (`Native.size_spec`),
 from the buying power after the sales and the protected cash
 (`Native.buying_power_spec`). It shows that the limit amounts, the marked
 amounts, all commissions, all spreads and the protected cash come to no more

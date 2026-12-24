@@ -107,6 +107,8 @@ public import Merrillfront.Household.BrokerBasketCheck
 public import Merrillfront.Household.OneBasket
 public import Merrillfront.Household.OneBasketBand
 public import Merrillfront.Household.OneBasketBandExample
+public import Merrillfront.Household.OneBasketBuys
+public import Merrillfront.Household.OneBasketBuysExample
 public import Merrillfront.Household.OneBasketExample
 public import Merrillfront.Household.BrokerLossCheck
 public import Merrillfront.Household.BrokerWindow

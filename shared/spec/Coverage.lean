@@ -17,6 +17,7 @@ import Merrillfront.Household.BrokerPurchases
 import Merrillfront.Household.BrokerBasketCheck
 import Merrillfront.Household.OneBasket
 import Merrillfront.Household.OneBasketBand
+import Merrillfront.Household.OneBasketBuys
 import Merrillfront.Household.BrokerLossCheck
 import Merrillfront.Household.BrokerBandMeasure
 import Merrillfront.Law.Engine.Proof.Year
@@ -371,7 +372,6 @@ run_cmd do
   covers ``books.broker_cash.cost ``Merrillfront.BrokerCash.Native.cost_spec
   covers ``books.broker_cash.buying_power ``Merrillfront.BrokerCash.Native.buying_power_spec
   covers ``books.broker_cash.size ``Merrillfront.BrokerCash.Native.size_spec
-  covers ``books.broker_cash.remaining ``Merrillfront.BrokerCash.Native.remaining_spec
   covers ``books.broker_cash.buying_power ``Merrillfront.BrokerCash.Native.purchases_funded
   covers ``books.broker_cash.plan ``Merrillfront.BrokerCash.Native.purchases_funded
   covers ``books.broker_cash.keeps_reserve ``Merrillfront.BrokerCash.Native.reserve_kept
@@ -398,6 +398,8 @@ run_cmd do
   covers ``books.choice.sell_down ``Merrillfront.OneBasket.sell_down_spec
   covers ``books.choice.shift ``Merrillfront.OneBasket.shift_spec
   covers ``books.choice.asked ``Merrillfront.OneBasket.asked_spec
+  covers ``books.choice.split_spare ``Merrillfront.OneBasket.split_spare_spec
+  covers ``books.choice.purchases ``Merrillfront.OneBasket.purchases_spec
   covers ``books.lots.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
   covers ``books.lots.through ``Merrillfront.Monthly.Scheduled.through_spec
   -- A pool's lots are one order: the running totals of the units sold, and each lot's part.

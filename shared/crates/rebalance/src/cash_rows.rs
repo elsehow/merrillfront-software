@@ -23,6 +23,14 @@ fn magnitude(v: Decimal) -> Result<(u128, u32), &'static str> {
     Ok((units, v.scale()))
 }
 
+/// `v` dollars in the unit of money of the proved rule, `books::choice::MONEY`
+/// decimals of a dollar, to the nearest.
+pub(crate) fn money(v: Decimal) -> Result<u128, &'static str> {
+    let (units, scale) = magnitude(v)?;
+    books::rounding::units(units, scale, books::choice::MONEY, false)
+        .ok_or("An amount exceeds the book")
+}
+
 impl Schedule {
     /// The charges for the proved purchase arithmetic: both fees at one scale.
     pub(crate) fn charges(&self) -> Result<cash::Charges, &'static str> {

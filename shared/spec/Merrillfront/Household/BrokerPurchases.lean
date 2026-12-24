@@ -407,45 +407,6 @@ private theorem ok_of_spec {α : Type} {m : Result α} {p : α → Prop} (h : m 
   | vis e k => exact ((WP.spec_vis e k).mp h).elim
   | div => simp at h
 
-/-- What a sized purchase leaves of the power: exactly the power minus the
-purchase amount, and only when the amount is within the power. -/
-theorem remaining_spec (power : U64) (b : Bought) :
-    remaining power b ⦃ r =>
-      (∀ p, r = some p ↔ amount b.row b.spread ≤ power.val ∧
-        p.val + amount b.row b.spread = power.val) ∧
-      (amount b.row b.spread ≤ power.val → ∃ p, r = some p) ⦄ := by
-  unfold remaining
-  apply WP.spec_bind (cost_spec b.row b.spread)
-  rintro (_|t) ⟨ht, hfit⟩
-  · simp only [WP.spec_ok]
-    have := power.hSize
-    have : ¬ amount b.row b.spread ≤ power.val := fun h => by
-      obtain ⟨t, ht⟩ := hfit (by scalar_tac)
-      cases ht
-    refine ⟨fun p => ?_, fun h => absurd h this⟩
-    simp [this]
-  · have hv := ht t rfl
-    simp only
-    by_cases h : t.val ≤ power.val
-    · obtain ⟨d, hd, vd⟩ := sub64_some power t h
-      simp only [hd, WP.spec_ok]
-      refine ⟨fun p => ?_, fun _ => ⟨d, rfl⟩⟩
-      constructor
-      · intro hp
-        cases hp
-        omega
-      · rintro ⟨_, e⟩
-        have : p.val = d.val := by omega
-        rw [UScalar.eq_of_val_eq this]
-    · have : power.checked_sub t = none := by
-        cases hq : power.checked_sub t with
-        | none => rfl
-        | some z => have := (U64.checked_sub_bv_spec power t); rw [hq] at this; omega
-      simp only [this, WP.spec_ok]
-      refine ⟨fun p => ?_, fun h' => absurd (by omega) h⟩
-      simp only [reduceCtorEq, false_iff, not_and]
-      intro; omega
-
 private theorem size_loop_spec (power : U64) (i : Usize) (i1 : U128) (i2 : U32) (i3 : U64)
     (n : U64) (c : Charges) (n1 : U64) (le : n1.val ≤ n.val) :
     size_loop power i i1 i2 i3 n c n1 ⦃ r => ∀ b, r = some b →
@@ -524,11 +485,11 @@ theorem size_spec (power : U64) (q : Quote) (c : Charges) :
     exact size_loop_spec power q.security q.mark q.mark_scale q.limit q.most c n1 v1
 
 /-- Funds sized one after another: each is sized on the power the earlier
-ones left, and the power that is left is what `remaining` returns. -/
+ones left. -/
 inductive Chain (c : Charges) : U64 → List Bought → Prop where
   | nil (power : U64) : Chain c power []
   | cons (power : U64) (q : Quote) (b : Bought) (next : U64) (rest : List Bought) :
-      size power q c = .ok (some b) → remaining power b = .ok (some next) →
+      size power q c = .ok (some b) → next.val + amount b.row b.spread = power.val →
       Chain c next rest → Chain c power (b :: rest)
 
 /-- The purchase row agrees with a sized purchase in the figures the cash
@@ -547,9 +508,6 @@ private theorem chain_le {c : Charges} {power : U64} {bs : List Bought} (h : Cha
   induction h with
   | nil power => simp
   | cons power q b next rest _ hr _ ih =>
-    have spec := remaining_spec power b
-    rw [hr, WP.spec_ok] at spec
-    have := (spec.1 next).mp rfl
     simp only [List.map_cons, List.sum_cons, cost_of]
     omega
 
@@ -649,7 +607,7 @@ theorem reserve_kept (opening prot : U64) (sales : Slice SaleRow) (s₁ power : 
   have : v = true := iff.mpr (by omega)
   rw [this]
 
-private theorem clipped (x y : U64) :
+theorem clipped (x y : U64) :
     (core.num.U64.saturating_sub x y).val = x.val - y.val := by
   unfold core.num.U64.saturating_sub UScalar.saturating_sub
   simp only [UScalar.val]

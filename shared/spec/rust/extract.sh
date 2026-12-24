@@ -28,7 +28,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::broker_cash::assemble_sales \
     --start-from books::broker_cash::limit_price --start-from books::broker_cash::price \
     --start-from books::broker_cash::cost --start-from books::broker_cash::buying_power \
-    --start-from books::broker_cash::size --start-from books::broker_cash::remaining \
+    --start-from books::broker_cash::size \
     --start-from books::rounding::units --start-from books::broker_cash::price_group \
     --start-from books::rounding::nearest --start-from books::rounding::split \
     --start-from books::rounding::part_cents \
@@ -41,7 +41,8 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::choice::rank --start-from books::choice::whole_shares \
     --start-from books::choice::walk --start-from books::choice::units_sold \
     --start-from books::choice::sell_down --start-from books::choice::shift \
-    --start-from books::choice::asked \
+    --start-from books::choice::asked --start-from books::choice::split_spare \
+    --start-from books::choice::purchases \
     --start-from books::basket::REPLACEMENT_DAYS --start-from books::basket::SCREENING_DAYS \
     --start-from books::postings::sells_before --start-from books::postings::cost_of_a_share \
     --start-from books::postings::worth --start-from books::postings::units_to_raise \

@@ -1,9 +1,9 @@
 # SHA-256 of the proved Rust and of its translation, written by rust/extract.sh.
 "src/lib.rs" = "76db6c464a880741f486f7cdc979d9d1d2f3bb92dda756f406a28d7a6481e72a"
-"src/broker_cash.rs" = "777e8a79d86105b237bf05baefadcb114087dd5600ccc1936ee039bafa10a482"
+"src/broker_cash.rs" = "2d0ae0e70ea6d8fff80d8b6f69ac7d08166424faf1675727be87a0e90841ba0e"
 "src/rounding.rs" = "99b5596dec52d8adb56ef26c30e86eea5a37ac6fd4b8a32229df6f1cbecdda93"
 "src/basket.rs" = "bca94f39c5484d60d2dcd3af796552d6758d9735d6deaa34d050e3f4fb81fa48"
-"src/choice.rs" = "f445161da839d99940d9f6a3168cf3cbeda534a13762f8af9c50dc1c54bf3b55"
+"src/choice.rs" = "7c8a6aa6486459e87ef0cc0a98fe59631084bf5fd390f03552f626f0dc49f55f"
 "src/postings.rs" = "92bbf2d93db48ddf218165df8f5da9fdf1fe4eb73c9876a35dad0236928e19a9"
 "src/year.rs" = "5cd54632d19aaec3afc6440b89dcda9081b47cebcdfe5dbbde9f9c98f8778262"
 "src/ledger.rs" = "6e59a66e7d23f274966ae08951d02cd737380b7f78980cc11a6ed4f22d6e09c0"
@@ -16,4 +16,4 @@
 "../taxes/src/account.rs" = "79a568be11289a063c77c60151e5b3769f8469aa63300408a3ff65386a906b23"
 "../taxes/src/canada.rs" = "643557fcb3c74d8b972471e2b9e10d4fa892f78c65fe8f8d4c43702cc21180ae"
 "../taxes/src/schedule.rs" = "dc021233b929bd9c12db0223502fd9ef510732859edc026d498690b238e13906"
-"../Merrillfront/Core/Extracted/Books.lean" = "45f4c13baf7803f1bcd80060c201e345c54ff1695bdfca8aa1433e8dbcd8a0e9"
+"../Merrillfront/Core/Extracted/Books.lean" = "4bc34e119de580f9feb2d18754e0e68487ef5f3bee9a5277969a2e0841d15268"

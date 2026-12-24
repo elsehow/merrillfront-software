@@ -1,5 +1,6 @@
 use super::*;
 use books::broker_cash as cash;
+use rust_decimal::prelude::ToPrimitive;
 use serde_json::{Value, json};
 
 fn d(text: &str) -> Decimal {
