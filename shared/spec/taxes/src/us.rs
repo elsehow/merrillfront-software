@@ -1175,6 +1175,21 @@ pub fn loss_offset(t: &Totals) -> u128 {
     min(t.foreign_loss, sub(preferred_total(t), preferred(t)))
 }
 
+/// How much of the offset loss the limit does not count
+/// (`US.lossUncounted`): it counts at the average rate of the top slice of
+/// the gain, the part the loss offsets of the gains before it.
+fn loss_uncounted(t: &Totals, top: u128, rates: &Schedule, below: u128, gain: u128) -> u128 {
+    let offset = loss_offset(t);
+    let slice = share(gain, offset, long_taxable(&t.capital) + offset);
+    let tax = sub(
+        owed_all(rates, below + gain),
+        owed_all(rates, below + sub(gain, slice)),
+    );
+    let each = div(tax, slice);
+    let rest = share(offset, sub(tax, each * slice), slice);
+    sub(offset, div(each * offset + rest, top))
+}
+
 /// The uncounted part of a basket's gain (`US.basketUncounted`).
 fn basket_uncounted(t: &Totals, gain: u128, uncounted: u128, cell: u128) -> u128 {
     let part = share(gain + loss_offset(t), cell, preferred_total(t));
@@ -1183,11 +1198,19 @@ fn basket_uncounted(t: &Totals, gain: u128, uncounted: u128, cell: u128) -> u128
 
 /// Each basket's income in a limit when a foreign capital loss is adjusted
 /// (`US.withLoss`): `shares` is what each bears of the return's income, and
-/// `spread` what of the unadjusted loss was spread over the others.
-fn with_loss(t: &Totals, shares: &Baskets, spread: u128, gain: u128, uncounted: u128) -> Baskets {
+/// `spread` what of the unadjusted loss was spread over the others, and
+/// `back` what of the offset loss is not counted.
+fn with_loss(
+    t: &Totals,
+    shares: &Baskets,
+    spread: u128,
+    gain: u128,
+    uncounted: u128,
+    back: u128,
+) -> Baskets {
     let p = &t.preferred;
     let (held, more) = (&shares.passive, &shares.general);
-    let have = held.canada + share(loss_offset(t), uncounted, gain);
+    let have = held.canada + back;
     let need = spread + basket_uncounted(t, gain, uncounted, p.passive.canada);
     let left = min(spread, sub(need, have));
     let others = held.resourced + more.canada + more.resourced;
@@ -1238,7 +1261,14 @@ pub fn limit(y: &Figures, f: Filing, t: &Totals) -> Limit {
             whole: regular_base(y, f, t) + count,
             income: if loss_applies(t) {
                 let spread = loss_spread(f, t, taxable);
-                with_loss(t, &shares, spread, gain, sub(gain, count))
+                let back = loss_uncounted(
+                    t,
+                    filed(&y.ordinary, f).top,
+                    filed(&y.capital_gains, f),
+                    regular_base(y, f, t),
+                    gain,
+                );
+                with_loss(t, &shares, spread, gain, sub(gain, count), back)
             } else {
                 PerCategory {
                     passive: less_uncounted_sources(y, f, t, &shares, Category::Passive),
@@ -1377,7 +1407,15 @@ pub fn amt_limit(y: &Figures, f: Filing, t: &Totals) -> Limit {
         Limit {
             whole: sub(a, uncounted),
             income: if loss_applies(t) {
-                with_loss(t, &shares, loss_spread(f, t, a), gain, uncounted)
+                let spread = loss_spread(f, t, a);
+                let back = loss_uncounted(
+                    t,
+                    filed(&y.minimum, f).top,
+                    filed(&y.capital_gains, f),
+                    regular_base(y, f, t),
+                    gain,
+                );
+                with_loss(t, &shares, spread, gain, uncounted, back)
             } else {
                 PerCategory {
                     passive: amt_less_uncounted_sources(y, f, t, &shares, Category::Passive),

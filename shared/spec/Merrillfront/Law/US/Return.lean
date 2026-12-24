@@ -562,10 +562,13 @@ are all in passive income arising in Canada (`Totals.foreignLoss`), and `StockSa
 the unadjusted loss over the baskets of `Totals.foreign`; `withLoss` puts the adjusted one in its place.
 
 (d) reaches only a year with a net capital gain ((b)(1), (2); (f)(2)). Its gains then absorb every loss,
-so §1211(b)'s limit suspends none. **Simplified:** the loss counts at the mix of rates of the return's
-gain, as (f)(4)(ii) has every gain do, where (f)(4)(iii) and (d)(2)(iii) set it against the gain taxed
-highest first. The two agree when §1(h) taxes the gain at one rate; across two bands the loss counts for
-too little here, so the limit is too high and the tax too low. -/
+so §1211(b)'s limit suspends none.
+
+The gains a loss offsets fall in rate groups in the proportions in which §1(h) taxes the return's net
+capital gain and qualified dividends, all in one group if it taxes those at one rate ((f)(4)(ii)); the loss
+uses the groups up highest rate first ((d)(2)(i), (iii); (f)(4)(iii)). **Our reading:** the paragraphs name
+the rates of 2004, before the 20 percent rate, and (d)(2)(vi) carries their "principles" to any other: we
+take the order as 20, then 15, then 0 percent. -/
 
 /-- **Whether a foreign capital loss is adjusted** (Treas. Reg. §1.904(b)-1(b)(1), (2), (d)(1)): there is
 one, and a net capital gain. -/
@@ -578,6 +581,19 @@ gains, what the return's losses absorb, short-term losses only after the short-t
 the foreign losses. `pref` is the qualified dividends and long-term gains before any loss. A return with
 losses of both sources gives this to the foreign ones first, as (d)(2)(iii) disregards net US losses. -/
 def lossOffset : ℕ := min t.foreignLoss ((sumOf groupings fun g => pref g.1 g.2) - t.preferred)
+
+/-- **How much of the offset loss the limit does not count** (Treas. Reg. §1.904(b)-1(d)(1), (2)), for a
+return whose gain `gain` lies on `below` in the schedule `rates`, at a highest rate `top`. The long-term
+gains before the loss, `netGain` and the offset, are in the rate groups in the proportions of `gain`
+((f)(4)(ii)), so the groups the loss uses, highest first, are the same share of them as the top `slice` is of
+`gain`; the loss counts at that slice's average rate over `top`. Dividends are not among those gains: a
+capital loss offsets none. -/
+def lossUncounted (top : Rate) (rates : Schedule) (below gain : ℕ) : ℕ :=
+  let offset := lossOffset t pref
+  let slice := share gain offset (t.capital.netGain + offset)
+  let tax := Schedule.owed rates.bands rates.top (below + gain) -
+    Schedule.owed rates.bands rates.top (below + (gain - slice))
+  offset - offset * tax / slice / top.millionths
 
 /-- The uncounted part of a basket's gain, from the return's gain `gain`, of which the limit does not count
 `uncounted`: the basket's share of the gain before the foreign losses' offset (Treas. Reg.
@@ -599,22 +615,23 @@ def beforeSpread (whole gain uncounted : ℕ) (c : Category) (s : Source) : ℕ 
 
 /-- **What the adjusted loss leaves to spread** (Treas. Reg. §1.904(b)-1(h)(1)(i)): the loss that passive
 income arising in Canada does not absorb, once the loss and that income's gains are adjusted. -/
-def adjustedSpread (whole gain uncounted : ℕ) : ℕ :=
+def adjustedSpread (whole gain uncounted back : ℕ) : ℕ :=
   min (lossSpread filing t whole)
     (lossSpread filing t whole + basketUncounted t pref gain uncounted .passive .canada -
-      (bears filing t whole .passive .canada + share (lossOffset t pref) uncounted gain))
+      (bears filing t whole .passive .canada + back))
 
 /-- **A basket's income in a limit when a foreign capital loss is adjusted** (Treas. Reg. §1.904(b)-1(c)(1),
-(d), (h); §904(f)(5)(B)), of a return's income `whole`, whose gain `gain` counts all but `uncounted`.
+(d), (h); §904(f)(5)(B)), of a return's income `whole`, whose gain `gain` counts all but `uncounted` and
+whose offset loss counts all but `back`.
 No limit reads income arising in the US. -/
-def withLoss (whole gain uncounted : ℕ) : Category → Source → ℕ
+def withLoss (whole gain uncounted back : ℕ) : Category → Source → ℕ
   | c, .us => bears filing t whole c .us
   | .passive, .canada =>
-    bears filing t whole .passive .canada + share (lossOffset t pref) uncounted gain -
+    bears filing t whole .passive .canada + back -
       (lossSpread filing t whole + basketUncounted t pref gain uncounted .passive .canada)
   | c, s =>
     let before := beforeSpread filing t pref whole gain uncounted
-    before c s - share (adjustedSpread filing t pref whole gain uncounted) (before c s)
+    before c s - share (adjustedSpread filing t pref whole gain uncounted back) (before c s)
       (before .passive .resourced + before .general .canada + before .general .resourced)
 
 /-- **A basket's taxable income in the regular credit's limit** (§904(b)(2)(B)(i); Treas. Reg.
@@ -623,7 +640,9 @@ limit does not count, with a foreign capital loss adjusted the same way (`withLo
 def limitIncome (c : Category) (s : Source) : ℕ :=
   if adjusts y filing t pref ∧ lossApplies t then
     withLoss filing t pref (taxableIncome y filing t) (preferredTaxed y filing t)
-      (preferredTaxed y filing t - countedPart y filing t (preferredTaxed y filing t)) c s
+      (preferredTaxed y filing t - countedPart y filing t (preferredTaxed y filing t))
+      (lossUncounted t pref (y.ordinary filing).top (y.capitalGains filing) (regularBase y filing t)
+        (preferredTaxed y filing t)) c s
   else if adjusts y filing t pref then
     bears filing t (taxableIncome y filing t) c s -
       (gainPart y filing t pref c s - countedPart y filing t (gainPart y filing t pref c s))
@@ -730,7 +749,9 @@ limitation election it would be the regular limit's, `limitIncome`. -/
 def amtLimitIncome (c : Category) (s : Source) : ℕ :=
   if amtAdjusts y filing t pref ∧ lossApplies t then
     withLoss filing t pref (amti y filing t) (amtGain y filing t)
-      (amtGain y filing t - amtCountedPart y filing t (amtGain y filing t)) c s
+      (amtGain y filing t - amtCountedPart y filing t (amtGain y filing t))
+      (lossUncounted t pref (y.minimum filing).top (y.capitalGains filing) (regularBase y filing t)
+        (amtGain y filing t)) c s
   else if amtAdjusts y filing t pref then
     bears filing t (amti y filing t) c s -
       (amtGainPart y filing t pref c s - amtCountedPart y filing t (amtGainPart y filing t pref c s))

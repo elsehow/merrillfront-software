@@ -23,7 +23,7 @@ is one disposition, sourced on its own.
 * **Each sale sourced on its own** (`gainAndLoss`). A $30,000 long-term gain
   and an $8,000 long-term loss on another sale: the gain fails §865(g)(2)'s
   test and is re-sourced whole, and the loss is a foreign loss, so the US
-  return owes $0.02. Read as one net gain of $22,000, the residual of a record
+  return owes $121.15. Read as one net gain of $22,000, the residual of a record
   with no sales paired, the treaty would re-source $22,000 and no loss would
   be foreign: $0.01.
 
@@ -75,11 +75,11 @@ def gainAndLoss : Returns Person Acct := returnsOf [part 30_000_00 true, part (-
 
 /-- **Why each sale is paired.** Each sale sourced on its own: the $30,000
 gain re-sourced by the treaty and the $8,000 loss foreign, as
-`SaleExamples.withLoss` has it; the US return owes $0.02. Read as one net gain
+`SaleExamples.withLoss` has it; the US return owes $121.15. Read as one net gain
 of $22,000, as a record with no sales paired is, the treaty re-sources the
 net gain and the return owes $0.01. -/
 example : sourcedOf gainAndLoss .ada = (0, 30_000_00, 0, 8_000_00, 0) ∧
-    usFigures gainAndLoss = [([.ada], 7_487_50, 7_487_48, 2)] ∧
+    usFigures gainAndLoss = [([.ada], 7_487_50, 7_366_35, 121_15)] ∧
     canadaFigures gainAndLoss = [(.ada, 7_593_29, 3_414_39)] ∧
     sourcedOf (year (given unmarried false) (ada [30_000_00, -8_000_00]) (ada [30_000_00, -8_000_00]) fun _ => []) .ada =
       (0, 22_000_00, 0, 0, 0) ∧

@@ -2527,14 +2527,17 @@ theorem us_lossSpread_le (f : US.Filing) (t : US.Totals) (whole : ℕ) : US.loss
 theorem us_lossOffset_le (t : US.Totals) (pref : US.Category → Source → ℕ) : US.lossOffset t pref ≤ t.foreignLoss :=
   Nat.min_le_left _ _
 
+theorem us_lossUncounted_le (t : US.Totals) (pref : US.Category → Source → ℕ) (top : Rate) (rates : Schedule)
+    (below gain : ℕ) : US.lossUncounted t pref top rates below gain ≤ t.foreignLoss :=
+  (Nat.sub_le _ _).trans (us_lossOffset_le t pref)
+
 /-- **An adjusted loss leaves each basket at most what it bears and the loss.** -/
-theorem us_withLoss_le (f : US.Filing) (t : US.Totals) (pref : US.Category → Source → ℕ) (whole gain uncounted : ℕ)
-    (c : US.Category) (s : Source) : US.withLoss f t pref whole gain uncounted c s ≤ whole + t.foreignLoss := by
+theorem us_withLoss_le (f : US.Filing) (t : US.Totals) (pref : US.Category → Source → ℕ) (whole gain uncounted back : ℕ)
+    (hb : back ≤ t.foreignLoss) (c : US.Category) (s : Source) :
+    US.withLoss f t pref whole gain uncounted back c s ≤ whole + t.foreignLoss := by
   have bear : ∀ c s, US.bears f t whole c s ≤ whole := fun _ _ => share_le _ _ _
   have := bear c s
   have := us_lossSpread_le f t whole
-  have := us_lossOffset_le t pref
-  have := share_le (US.lossOffset t pref) uncounted gain
   have before : ∀ c s, US.beforeSpread f t pref whole gain uncounted c s ≤ whole + t.foreignLoss := fun c s => by
     have := bear c s
     have := share_le (US.lossSpread f t whole) (US.bears f t whole c s)
@@ -2593,6 +2596,73 @@ theorem basket_uncounted_spec (t : taxes.us.Totals) (gain uncounted cell : U128)
   rename_i c s h
   rw [r_eq, part_eq, g_eq, o_eq, w_eq, h]; rfl
 
+/-- An amount at the average of a tax on `slice`, by its whole amounts per unit and the rest. -/
+theorem us_average_split (offset tax slice : ℕ) :
+    tax / slice * offset + share offset (tax - tax / slice * slice) slice = offset * tax / slice := by
+  unfold share
+  rcases Nat.eq_zero_or_pos slice with h | h
+  · subst h; simp
+  · have e : tax - tax / slice * slice = tax % slice := by
+      have := Nat.div_add_mod tax slice; rw [Nat.mul_comm] at this; omega
+    rw [e, Nat.min_eq_left (Nat.mod_lt _ h).le]
+    conv_rhs => rw [← Nat.div_add_mod tax slice]
+    rw [Nat.mul_add, ← Nat.mul_assoc, Nat.mul_comm offset slice, Nat.mul_assoc, Nat.mul_add_div h, Nat.mul_comm offset (tax % slice),
+      Nat.mul_comm offset (tax / slice)]
+
+@[step]
+theorem loss_uncounted_spec (t : taxes.us.Totals) (top : U128) (rates : taxes.schedule.Schedule) (below gain : U128)
+    (small : usTotalsWithin big (totals t)) (ok : scheduleOk rates) (top_ok : top.val ≤ 1000000)
+    (hb : below.val ≤ 4 * big) (hg : gain.val ≤ big) :
+    taxes.us.loss_uncounted t top rates below gain ⦃ r =>
+      r.val = US.lossUncounted (totals t) (totals t).preferredIn (rate top) (schedule rates) below.val gain.val ∧
+        r.val ≤ big ⦄ := by
+  have := us_big_eq
+  have := U128.max_eq
+  have ho := (us_lossOffset_le (totals t) (totals t).preferredIn).trans small.foreignLoss
+  have hn : (capital t.capital).netGain ≤ big :=
+    (Nat.sub_le _ _).trans ((Nat.sub_le _ _).trans ((Nat.le_add_right _ _).trans small.gains))
+  unfold taxes.us.loss_uncounted
+  step with loss_offset_spec t small as ⟨o, o_eq⟩
+  step as ⟨n, n_eq⟩
+  step as ⟨h, h_eq⟩
+  have : gain.val * min o.val h.val ≤ U128.max :=
+    us_fits (m := 1) (n := 1) (by omega) (le_trans (Nat.min_le_left _ _) (by omega)) (by decide)
+  step with share_spec gain o h this as ⟨slice, slice_eq⟩
+  have hs : slice.val ≤ gain.val := by rw [slice_eq]; exact share_le _ _ _
+  step as ⟨x, x_eq⟩
+  have : 1000000 * x.val ≤ U128.max := by omega
+  step with owed_all_spec rates x ok this as ⟨o1, o1_eq⟩
+  step as ⟨d, d_eq⟩
+  step as ⟨z, z_eq⟩
+  have : 1000000 * z.val ≤ U128.max := by omega
+  step with owed_all_spec rates z ok this as ⟨o2, o2_eq⟩
+  step as ⟨tax, tax_eq⟩
+  have raise := US.owed_raise_le (schedule rates).bands (schedule rates).top (fun b _ => b.rate.le_whole)
+    (schedule rates).top.le_whole z.val slice.val
+  have top_eq : z.val + slice.val = x.val := by omega
+  rw [top_eq] at raise
+  have htax : tax.val ≤ slice.val * 1000000 := by rw [tax_eq, o1_eq, o2_eq]; omega
+  step as ⟨each, each_eq⟩
+  have he : each.val ≤ 1000000 := by rw [each_eq]; exact Nat.div_le_of_le_mul (by omega)
+  have hp : each.val * slice.val ≤ tax.val := by rw [each_eq]; exact Nat.div_mul_le_self _ _
+  step as ⟨p, p_eq⟩
+  step as ⟨rem, rem_eq⟩
+  have : o.val * min rem.val slice.val ≤ U128.max :=
+    us_fits (m := 1) (n := 1) (by omega) (le_trans (Nat.min_le_right _ _) (by omega)) (by decide)
+  step with share_spec o rem slice this as ⟨rest, rest_eq⟩
+  have := share_le o.val rem.val slice.val
+  have hq : each.val * o.val ≤ 1000000 * big := Nat.mul_le_mul he (by omega)
+  step as ⟨q, q_eq⟩
+  step as ⟨sum, sum_eq⟩
+  step as ⟨k, k_eq⟩
+  step as ⟨r, r_eq⟩
+  refine ⟨?_, by omega⟩
+  have split := us_average_split o.val tax.val slice.val
+  rw [r_eq, k_eq, sum_eq, q_eq, rest_eq, rem_eq, p_eq, each_eq, split, tax_eq, o1_eq, o2_eq, z_eq, d_eq, x_eq,
+    slice_eq, h_eq, n_eq, o_eq]
+  simp only [US.lossUncounted, rate_millionths top_ok]
+  rfl
+
 @[step]
 theorem loss_spread_spec (f : taxes.us.Filing) (t : taxes.us.Totals) (whole : U128)
     (small : usTotalsWithin big (totals t)) (hw : whole.val ≤ 8 * big) :
@@ -2614,11 +2684,11 @@ theorem loss_spread_spec (f : taxes.us.Filing) (t : taxes.us.Totals) (whole : U1
 /-- **The Rust limits' incomes with a foreign capital loss are the specification's** (`US.withLoss`). -/
 @[step]
 theorem with_loss_spec (f : US.Filing) (t : taxes.us.Totals) (shares : taxes.us.PerCategory (taxes.PerSource U128))
-    (spread gain uncounted : U128) (whole : ℕ) (small : usTotalsWithin big (totals t))
+    (spread gain uncounted back : U128) (whole : ℕ) (small : usTotalsWithin big (totals t))
     (sh : baskets shares = US.bears f (totals t) whole) (sp : spread.val = US.lossSpread f (totals t) whole)
-    (hw : whole ≤ 8 * big) (hg : gain.val ≤ big) :
-    taxes.us.with_loss t shares spread gain uncounted ⦃ r =>
-      baskets r = US.withLoss f (totals t) (totals t).preferredIn whole gain.val uncounted.val ⦄ := by
+    (hw : whole ≤ 8 * big) (hg : gain.val ≤ big) (hb : back.val ≤ big) :
+    taxes.us.with_loss t shares spread gain uncounted back ⦃ r =>
+      baskets r = US.withLoss f (totals t) (totals t).preferredIn whole gain.val uncounted.val back.val ⦄ := by
   have := us_big_eq
   have := U128.max_eq
   have bear : ∀ c s, US.bears f (totals t) whole c s ≤ whole := fun _ _ => share_le _ _ _
@@ -2635,11 +2705,6 @@ theorem with_loss_spec (f : US.Filing) (t : taxes.us.Totals) (shares : taxes.us.
       shares.general.resourced.val) ≤ U128.max := fun a =>
     us_fits (m := 1) (n := 24) (by omega) (le_trans (Nat.min_le_right _ _) (by omega)) (by decide)
   unfold taxes.us.with_loss
-  step with loss_offset_spec t small as ⟨o, o_eq⟩
-  have : o.val * min uncounted.val gain.val ≤ U128.max :=
-    us_fits (m := 1) (n := 1) (by omega) (le_trans (Nat.min_le_right _ _) (by omega)) (by decide)
-  step with share_spec o uncounted gain this as ⟨back, back_eq⟩
-  have := share_le o.val uncounted.val gain.val
   step as ⟨have1, have1_eq⟩
   step with basket_uncounted_spec t gain uncounted _ small hg p2 as ⟨u1, u1_eq⟩
   have u1_eq := u1_eq .passive .canada rfl
@@ -2692,13 +2757,13 @@ theorem with_loss_spec (f : US.Filing) (t : taxes.us.Totals) (shares : taxes.us.
     rw [b_eq, y2_eq, s2_eq, v2_eq, others_eq, x1_eq, e2, e3, e4, sp]; rfl
   have hc : c.val = US.beforeSpread f (totals t) (totals t).preferredIn whole gain.val uncounted.val .general .resourced := by
     rw [c_eq, y3_eq, s3_eq, v3_eq, others_eq, x1_eq, e2, e3, e4, sp]; rfl
-  have hl : left.val = US.adjustedSpread f (totals t) (totals t).preferredIn whole gain.val uncounted.val := by
-    rw [left_eq, d_eq, need_eq, have1_eq, back_eq, u1_eq, o_eq, e1, sp]; rfl
+  have hl : left.val = US.adjustedSpread f (totals t) (totals t).preferredIn whole gain.val uncounted.val back.val := by
+    rw [left_eq, d_eq, need_eq, have1_eq, u1_eq, e1, sp]; rfl
   funext k s
   cases k <;> cases s
   · exact congrFun (congrFun sh .passive) .us
   · show r1.val = _
-    rw [r1_eq, need_eq, have1_eq, back_eq, u1_eq, o_eq, e1, sp]; rfl
+    rw [r1_eq, need_eq, have1_eq, u1_eq, e1, sp]; rfl
   · show r2.val = _
     rw [r2_eq, l1_eq, total_eq, ab_eq, hl, ha, hb, hc]; rfl
   · exact congrFun (congrFun sh .general) .us
@@ -2711,7 +2776,9 @@ theorem us_limitIncome_le (y : US.Rates) (f : US.Filing) (t : US.Totals) (pref :
     (c : US.Category) (s : Source) : US.limitIncome y f t pref c s ≤ US.taxableIncome y f t + t.foreignLoss := by
   have : US.bears f t (US.taxableIncome y f t) c s ≤ US.taxableIncome y f t := share_le _ _ _
   have := us_withLoss_le f t pref (US.taxableIncome y f t) (US.preferredTaxed y f t)
-    (US.preferredTaxed y f t - US.countedPart y f t (US.preferredTaxed y f t)) c s
+    (US.preferredTaxed y f t - US.countedPart y f t (US.preferredTaxed y f t)) _
+    (us_lossUncounted_le t pref (y.ordinary f).top (y.capitalGains f) (US.regularBase y f t)
+      (US.preferredTaxed y f t)) c s
   unfold US.limitIncome; split_ifs <;> omega
 
 /-- **The Rust limit is the specification's**: its whole and each basket's income. -/
@@ -2750,12 +2817,19 @@ theorem limit_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.To
       have gainSmall : p.val ≤ big := by
         rw [p_eq]; exact (Nat.min_le_left _ _).trans ((us_preferred_le _).trans small.preferred)
       step with loss_spread_spec f t i small (by omega) as ⟨sp, sp_eq⟩
+      step as ⟨o, o_eq⟩
+      step as ⟨cg, cg_eq⟩
+      step with regular_base_spec y f t y' hy fs small as ⟨b', b'_eq⟩
+      subst o_eq cg_eq
+      step with loss_uncounted_spec t _ _ b' p small (ok.1 (filing f)).2.1 (ok.1 (filing f)).1.2 (by omega) gainSmall
+        as ⟨bk, bk_eq, bk_le⟩
       step as ⟨u, u_eq⟩
-      step with with_loss_spec (filing f) t sh sp p u i.val small sh_eq sp_eq (by omega) gainSmall as ⟨r, r_eq⟩
+      step with with_loss_spec (filing f) t sh sp p u bk i.val small sh_eq sp_eq (by omega) gainSmall bk_le as ⟨r, r_eq⟩
       refine ⟨hwhole, ?_⟩
       funext c s
       simp only [US.limitIncome, hadj, hloss, and_self, ↓reduceIte]
-      rw [r_eq, u_eq, k_eq, p_eq, i_eq]
+      rw [r_eq, bk_eq, u_eq, k_eq, b'_eq, p_eq, i_eq]
+      simp only [hy, us_figures_ordinary, us_figures_capitalGains, schedule]
     · rename_i hl
       have hloss : ¬ US.lossApplies (totals t) := by simpa [hl] using la_eq.symm
       step with less_uncounted_sources_spec y f t sh .Passive y' hy ok fs small as ⟨ps, ps_eq⟩
@@ -3025,7 +3099,9 @@ theorem us_amtLimitIncome_le (y : US.Rates) (f : US.Filing) (t : US.Totals) (pre
     (c : US.Category) (s : Source) : US.amtLimitIncome y f t pref c s ≤ US.amti y f t + t.foreignLoss := by
   have : US.bears f t (US.amti y f t) c s ≤ US.amti y f t := share_le _ _ _
   have := us_withLoss_le f t pref (US.amti y f t) (US.amtGain y f t)
-    (US.amtGain y f t - US.amtCountedPart y f t (US.amtGain y f t)) c s
+    (US.amtGain y f t - US.amtCountedPart y f t (US.amtGain y f t)) _
+    (us_lossUncounted_le t pref (y.minimum f).top (y.capitalGains f) (US.regularBase y f t)
+      (US.amtGain y f t)) c s
   unfold US.amtLimitIncome; split_ifs <;> omega
 
 /-- **The Rust limit of the minimum tax's credit is the specification's**. -/
@@ -3056,11 +3132,21 @@ theorem amt_limit_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.u
       have hloss : US.lossApplies (totals t) := by simpa [hl] using la_eq.symm
       have gainSmall : g.val ≤ big := by rw [g_eq]; exact us_amtGain_le_big y' (filing f) (totals t) small
       step with loss_spread_spec f t a small (by omega) as ⟨sp, sp_eq⟩
-      step with with_loss_spec (filing f) t sh sp g d a.val small sh_eq sp_eq (by omega) gainSmall as ⟨r, r_eq⟩
+      step as ⟨o, o_eq⟩
+      step as ⟨cg, cg_eq⟩
+      step with regular_base_spec y f t y' hy fs small as ⟨b', b'_eq⟩
+      subst o_eq cg_eq
+      have := us_taxableIncome_le y' (filing f) (totals t)
+      have := us_agi_le (filing f) small
+      have := us_regularBase_le y' (filing f) (totals t)
+      step with loss_uncounted_spec t _ _ b' g small (ok.1 (filing f)).2.1 (ok.1 (filing f)).2.2.2 (by omega) gainSmall
+        as ⟨bk, bk_eq, bk_le⟩
+      step with with_loss_spec (filing f) t sh sp g d bk a.val small sh_eq sp_eq (by omega) gainSmall bk_le as ⟨r, r_eq⟩
       refine ⟨hwhole, ?_⟩
       funext c s
       simp only [US.amtLimitIncome, hadj, hloss, and_self, ↓reduceIte]
-      rw [r_eq, d_eq, k_eq, g_eq, a_eq]
+      rw [r_eq, bk_eq, d_eq, k_eq, b'_eq, g_eq, a_eq]
+      simp only [hy, us_figures_minimum, us_figures_capitalGains, schedule]
     · rename_i hl
       have hloss : ¬ US.lossApplies (totals t) := by simpa [hl] using la_eq.symm
       step with amt_less_uncounted_sources_spec y f t sh .Passive y' hy ok fs small as ⟨ps, ps_eq⟩

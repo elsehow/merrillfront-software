@@ -122,11 +122,15 @@ def withLoss : Returns Person Acct :=
 /-- **Each sale sourced before netting.** The $30,000 gain is tested alone,
 and fails on Canada's tax shared to it, so the treaty re-sources it whole; the
 $8,000 loss is a foreign loss, which nets against no re-sourced gain. It
-offsets gain taxed at 15 percent, so the credit's limit counts it at 15/37
-(Treas. Reg. §1.904(b)-1(d)), and §904(f)(5) spreads that over the other
-baskets. The US regular tax is
-$7,487.50, the credit leaves two cents of it, and Canada's tax is $7,593.29
+offsets only gain of the 15 percent group, so the credit's limit counts it at
+15/37 (Treas. Reg. §1.904(b)-1(d)), and §904(f)(5) spreads that over the other
+baskets. The US regular tax is $7,487.50, and Canada's tax is $7,593.29
 federal and $3,414.39 in British Columbia.
+
+The credit leaves $121.15. Of the $22,000 of net gain $5,550 is taxed at
+nothing, so the same part of the $30,000 counts for nothing in the limit,
+while the loss counts at 15/37 throughout ((d)(2), (f)(4)(ii)): the baskets
+add up to less than the whole though all the income is foreign.
 
 The loss is foreign because a gain on the sale would have been taxable in
 Canada at a top rate of at least 10 percent (Treas. Reg. §1.865-2(a)(3)(i);
@@ -140,7 +144,7 @@ the test. A marginal measure, the tax with and without the gain, would pass
 it. A regulation or ruling under §865(g)(2) saying how to measure the tax on
 one gain beside the year's other sales would settle it. -/
 example : sourcedOf withLoss .ada = (0, 30_000_00, 0, 8_000_00, 0) ∧
-    usFigures withLoss = [([.ada], 7_487_50, 7_487_48, 2)] ∧
+    usFigures withLoss = [([.ada], 7_487_50, 7_366_35, 121_15)] ∧
     canadaFigures withLoss = [(.ada, 7_593_29, 3_414_39)] := by
   decide
 

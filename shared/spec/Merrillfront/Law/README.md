@@ -1084,16 +1084,20 @@ invented figures.
   loss too. The minimum tax's limit does the same at its own amounts. A
   return without a foreign loss, or without a net capital gain, is as before.
   Regulation examples (g) 4 and (h)(2) 1 and 5, and two invented households,
-  are in `US/CreditLimit.lean`. **Simplified:** the loss counts at the
-  return's average rate on gains, where (d)(2)(iii)(B) and (f)(4)(iii) match
-  it to the highest-taxed gain first (the same when one rate applies; across
-  two the limit is too high: US tax too low); on a joint return with US and
+  are in `US/CreditLimit.lean`. The loss counts at the rates of the gains it
+  offsets, highest first (`US.lossUncounted`): those gains are in rate groups
+  in the proportions in which the net capital gain and qualified dividends
+  are taxed ((f)(4)(ii)), so $60,000 of loss beside $335,000 of net gain, of
+  which $30,000 is taxed at 20%, uses up a 20% group of $35,373 and then the
+  15% one. **Our reading:** (d)(2)(iii)(B) and (f)(4)(iii) name the rates of
+  2004; under (d)(2)(vi)'s "principles" we take the order as 20%, 15%, 0%.
+  **Simplified:** on a joint return with US and
   foreign losses the long-term gain offset goes to the foreign loss first
   (US tax too low when the US loss was the long-term one); and when the
   unadjusted loss had already taken all other foreign income, the other
   baskets stay at nothing (US tax too high). The uncounted part of the gain
   is in whole cents, so a net gain of a few dollars beside a large loss
-  rounds the loss's part coarsely (up to $247 of a basket's income in 116,000
+  rounds the loss's part coarsely (up to $267 of a basket's income in 114,800
   invented returns, at a net gain of $1.70), either way.
 * **High-taxed income** (§904(d)(2)(F), Treas. Reg. §1.904-4(c)).
   A passive group above the highest §1 rate moves with its tax into the
