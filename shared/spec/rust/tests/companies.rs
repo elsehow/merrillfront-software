@@ -138,6 +138,19 @@ fn when_every_order_is_small_the_band_sells_the_security_that_brings_the_most() 
     // Of two that bring enough, the one nearest its cost.
     let sold = trim(&household(), &terms, &offers, UNIT, 2_000).unwrap();
     assert_eq!(sold.sold, [20, 0]);
+    // A lot held back has nothing left: nearer its cost than any other, it does
+    // not make the fund the nearest.
+    let held = Offer {
+        left: 0,
+        entire: false,
+        ..offer(0, 1, 20, 0)
+    };
+    let [stock, fund] = [
+        offer(1, 0, 20, 50_000_000_000),
+        offer(2, 1, 30, 100_000_000_000),
+    ];
+    let sold = trim(&household(), &terms, &[held, stock, fund], UNIT, 2_000).unwrap();
+    assert_eq!(sold.sold, [0, 20, 0]);
     // When it is not enough the band stays short.
     let sold = trim(&household(), &terms, &offers, UNIT, 4_000).unwrap();
     assert_eq!(sold.band, [20, 20]);

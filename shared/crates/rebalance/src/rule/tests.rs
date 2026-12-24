@@ -1565,7 +1565,8 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
 #[test]
 fn the_loss_check_never_refuses_a_finished_basket() {
     // Raises from lots about their cost, where a commission makes a loss of a
-    // small gain: what could lose is held back, so no basket is refused.
+    // small gain: what could lose is held back, so both checks, run on the
+    // finished basket here, accept it.
     let mut rng = Rng(67);
     let (mut held, mut baskets) = (0, 0);
     for case in 0..3_000 {
@@ -1573,16 +1574,15 @@ fn the_loss_check_never_refuses_a_finished_basket() {
         let request: Request = serde_json::from_value(value.clone()).unwrap();
         let screen = screen_of(&request, &sheltered_plan(&request).unwrap());
         let back = screen.held_back(&request, request.lots.iter(), false);
-        match answer(request) {
-            Ok(Answer::Basket(basket)) => {
-                baskets += usize::from(!basket.sells.is_empty());
-                held += usize::from(!back.unwrap().is_empty());
-            }
-            Ok(Answer::NoTrade(_)) => {}
-            Err(error) => assert!(
-                !error.contains("the loss check refuses"),
-                "case {case}: {error}: {value}"
-            ),
+        if let Ok(Answer::Basket(basket)) = answer(request) {
+            baskets += usize::from(!basket.sells.is_empty());
+            held += usize::from(!back.unwrap().is_empty());
+            let request: Request = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(
+                proved_checks(&request, &basket),
+                ((0, 0), (0, 0)),
+                "case {case}: {value}"
+            );
         }
     }
     println!("{baskets} baskets that sell, {held} with a lot held back");

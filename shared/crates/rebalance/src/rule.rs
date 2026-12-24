@@ -45,7 +45,8 @@
 //!    order is worth is left out, once. When the band is then short, it sells
 //!    more of the securities still in the basket, chosen as in step 1; only
 //!    when those run out does it sell of one other, the one that brings the
-//!    most of what is missing. That order can be a small one; and when it is
+//!    most of what is missing; of those that bring as much, the one with the
+//!    offered lot nearest its cost. That order can be a small one; and when it is
 //!    not enough the band stays short.
 //! 4. Company limit. A company still further from its policy target than the
 //!    limit, above or below, is brought back to the limit whatever the gain,

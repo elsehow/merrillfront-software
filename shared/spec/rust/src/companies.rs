@@ -647,13 +647,14 @@ fn brings(all: u128, gone: u128, need: u128) -> u128 {
 
 /// The security of `offers` that brings the most of `need`, of those of which
 /// nothing is `gone`, given what each has in `all`; of those that bring as
-/// much, the one with the lot nearest its cost.
+/// much, the one with the lot nearest its cost that has something left.
 fn brings_most(offers: &[Offer], all: &[u128], gone: &[u128], need: u128) -> Option<(usize, u128)> {
     let mut best = None;
     let mut i = 0;
     while i < offers.len() {
-        let security = offers[i].security;
-        if security < all.len() && security < gone.len() {
+        let lot = offers[i];
+        let security = lot.security;
+        if lot.left > 0 && security < all.len() && security < gone.len() {
             best = more_of(best, security, brings(all[security], gone[security], need));
         }
         i += 1;

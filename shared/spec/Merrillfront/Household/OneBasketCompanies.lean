@@ -191,19 +191,23 @@ def onlyOf (meant : ℕ → Prop) [DecidablePred meant] (a : Fin n) : Offer :=
 def brings (basket : Fin n → ℕ) (need s : ℕ) : ℕ :=
   if 0 < worthOf o basket s then 0 else min (worthOf o (fun a => (o a).left.val) s) need
 
-/-- **The security that brings the most**, by its lot nearest its cost: the first lot of
-those whose securities bring as much. -/
+/-- **The security that brings the most**, by its lot nearest its cost: the first lot with
+something left of those whose securities bring as much. A lot held back has nothing left, and so
+does not speak for its security. -/
 structure BringsMost (basket : Fin n → ℕ) (need : ℕ) (a : Fin n) : Prop where
+  has : 0 < (o a).left.val
   some_ : 0 < brings o basket need (o a).security.val
-  before : ∀ b < a, brings o basket need (o b).security.val <
+  before : ∀ b < a, 0 < (o b).left.val → brings o basket need (o b).security.val <
     brings o basket need (o a).security.val
-  most : ∀ b, brings o basket need (o b).security.val ≤ brings o basket need (o a).security.val
+  most : ∀ b, 0 < (o b).left.val →
+    brings o basket need (o b).security.val ≤ brings o basket need (o a).security.val
 
 /-- **What the band sells once the small orders are out of the `basket`**: more of the
 securities in it; and when that comes to less than `need`, of one other. -/
 def SellsEnough (t : Terms) (need : ℕ) (basket sold : Fin n → ℕ) : Prop :=
   ∃ more, BandSells (onlyOf o fun s => 0 < worthOf o basket s) c unit t need basket more ∧
-    (((∀ a, brings o basket (need - dollars o more) (o a).security.val = 0) ∧ sold = more) ∨
+    (((∀ a, 0 < (o a).left.val → brings o basket (need - dollars o more) (o a).security.val = 0) ∧
+        sold = more) ∨
       ∃ a x, BringsMost o basket (need - dollars o more) a ∧
         SellsDown (onlyOf o (· = (o a).security.val)) unit (need - dollars o more) x ∧
         sold = fun b => more b + x b)
@@ -300,13 +304,13 @@ theorem enough_unique {t : Terms} {need : ℕ} {s b b' : Fin n → ℕ}
   rcases hb with ⟨none_, rfl⟩ | ⟨a, x, ha, hx, rfl⟩ <;>
     rcases hb' with ⟨none', rfl⟩ | ⟨a', x', ha', hx', rfl⟩
   · rfl
-  · exact absurd (none_ a') ha'.some_.ne'
-  · exact absurd (none' a) ha.some_.ne'
+  · exact absurd (none_ a' ha'.has) ha'.some_.ne'
+  · exact absurd (none' a ha.has) ha.some_.ne'
   · have e : a = a' := by
       rcases lt_trichotomy a a' with lt | e | lt
-      · exact absurd (ha'.before a lt) (not_lt.mpr (ha.most a'))
+      · exact absurd (ha'.before a lt ha.has) (not_lt.mpr (ha.most a' ha'.has))
       · exact e
-      · exact absurd (ha.before a' lt) (not_lt.mpr (ha'.most a))
+      · exact absurd (ha.before a' lt ha'.has) (not_lt.mpr (ha'.most a ha.has))
     subst e
     rw [sells_unique (o := onlyOf o _) up hx hx']
 
@@ -1849,10 +1853,10 @@ private theorem lefts_spec (offers : Slice Offer) :
 /-- What the scan for the security that brings the most has found of the first `i` lots. -/
 private def Foremost {n : ℕ} (o : Fin n → Offer) (g : ℕ → ℕ) (i : ℕ) :
     Option (Usize × U128) → Prop
-  | none => ∀ a, a.val < i → g (o a).security.val = 0
-  | some (s, m) => 0 < m.val ∧ ∃ a, a.val < i ∧ s = (o a).security ∧ m.val = g s.val ∧
-      (∀ b < a, g (o b).security.val < m.val) ∧
-      ∀ b, b.val < i → g (o b).security.val ≤ m.val
+  | none => ∀ a, a.val < i → 0 < (o a).left.val → g (o a).security.val = 0
+  | some (s, m) => 0 < m.val ∧ ∃ a, a.val < i ∧ 0 < (o a).left.val ∧ s = (o a).security ∧
+      m.val = g s.val ∧ (∀ b < a, 0 < (o b).left.val → g (o b).security.val < m.val) ∧
+      ∀ b, b.val < i → 0 < (o b).left.val → g (o b).security.val ≤ m.val
 
 private theorem more_spec (best : Option (Usize × U128)) (s : Usize) (x : U128) :
     more_of best s x ⦃ r => r =
@@ -1891,10 +1895,27 @@ private theorem brings_most_spec (offers : Slice Offer) (all gone_ : Slice U128)
   rintro lot rfl
   have k := known A
   have k' : (lotsOf offers A).security.val < all.val.length := size ▸ k
-  rw [ite_eq_left (show (lotsOf offers A).security < Slice.len all from k'),
-    ite_eq_left (show (lotsOf offers A).security < Slice.len gone_ from k)]
+  have upto : ∀ {b : Fin offers.val.length}, b.val < i.val + 1 → b.val < i.val ∨ b = A :=
+    fun h => (Nat.lt_succ_iff_lt_or_eq.mp h).imp_right fun e => Fin.ext e
   apply WP.spec_bind (Pₘ := Foremost (lotsOf offers) g (i.val + 1))
-  · apply WP.spec_bind (Slice.index_usize_spec all _ k')
+  · by_cases has : 0 < (lotsOf offers A).left.val
+    swap
+    · rw [ite_eq_right (show ¬ (lotsOf offers A).left > 0#u64 from has)]
+      simp only [WP.spec_ok]
+      rcases best with _ | ⟨s, m⟩
+      · intro b lt left
+        rcases upto lt with l | rfl
+        · exact so_far b l left
+        · exact absurd left has
+      · obtain ⟨pos, a, la, ha, e, hm, before, most⟩ := so_far
+        refine ⟨pos, a, la.trans (Nat.lt_succ_self _), ha, e, hm, before, fun b lt left => ?_⟩
+        rcases upto lt with l | rfl
+        · exact most b l left
+        · exact absurd left has
+    rw [ite_eq_left (show (lotsOf offers A).left > 0#u64 from has),
+      ite_eq_left (show (lotsOf offers A).security < Slice.len all from k'),
+      ite_eq_left (show (lotsOf offers A).security < Slice.len gone_ from k)]
+    apply WP.spec_bind (Slice.index_usize_spec all _ k')
     intro w hw
     have hw := hall _ w (by rw [List.getElem?_eq_getElem k', hw])
     apply WP.spec_bind (Slice.index_usize_spec gone_ _ k)
@@ -1915,34 +1936,33 @@ private theorem brings_most_spec (offers : Slice Offer) (all gone_ : Slice U128)
     intro x hx
     refine WP.spec_mono (more_spec best _ x) ?_
     rintro _ rfl
-    have upto : ∀ {b : Fin offers.val.length}, b.val < i.val + 1 → b.val < i.val ∨ b = A :=
-      fun h => (Nat.lt_succ_iff_lt_or_eq.mp h).imp_right fun e => Fin.ext e
     rcases best with _ | ⟨s, m⟩
     · split <;> rename_i h
       · have h : 0 < x.val := h
-        refine ⟨h, A, Nat.lt_succ_self _, rfl, hx, fun b lt => ?_, fun b lt => ?_⟩
-        · rw [so_far b lt]; exact h
+        refine ⟨h, A, Nat.lt_succ_self _, has, rfl, hx, fun b lt left => ?_, fun b lt left => ?_⟩
+        · rw [so_far b lt left]; exact h
         · rcases upto lt with l | rfl
-          · rw [so_far b l]; exact h.le
+          · rw [so_far b l left]; exact h.le
           · exact hx.ge
       · have h : ¬ 0 < x.val := h
-        intro b lt
+        intro b lt left
         rcases upto lt with l | rfl
-        · exact so_far b l
+        · exact so_far b l left
         · show g _ = 0
           omega
-    · obtain ⟨pos, a, la, rfl, hm, before, most⟩ := so_far
+    · obtain ⟨pos, a, la, ha, rfl, hm, before, most⟩ := so_far
       split <;> rename_i h
       · have h : m.val < x.val := h
-        refine ⟨pos.trans h, A, Nat.lt_succ_self _, rfl, hx, fun b lt => ?_, fun b lt => ?_⟩
-        · exact (most b lt).trans_lt h
+        refine ⟨pos.trans h, A, Nat.lt_succ_self _, has, rfl, hx, fun b lt left => ?_,
+          fun b lt left => ?_⟩
+        · exact (most b lt left).trans_lt h
         · rcases upto lt with l | rfl
-          · exact ((most b l).trans_lt h).le
+          · exact ((most b l left).trans_lt h).le
           · exact hx.ge
       · have h : ¬ m.val < x.val := h
-        refine ⟨pos, a, la.trans (Nat.lt_succ_self _), rfl, hm, before, fun b lt => ?_⟩
+        refine ⟨pos, a, la.trans (Nat.lt_succ_self _), ha, rfl, hm, before, fun b lt left => ?_⟩
         rcases upto lt with l | rfl
-        · exact most b l
+        · exact most b l left
         · show g _ ≤ _
           omega
   · intro best' h
@@ -1960,7 +1980,8 @@ private theorem sell_other_spec (offers : Slice Offer) (unit : U64) (need : U128
     let o := lotsOf offers
     sell_other offers unit need gone_ more ⦃ r => ∀ s, r = some s →
       s.val.length = offers.val.length ∧
-      (((∀ a, brings o basket (need.val - dollars o (takenOf more.val)) (o a).security.val = 0) ∧
+      (((∀ a, 0 < (o a).left.val →
+            brings o basket (need.val - dollars o (takenOf more.val)) (o a).security.val = 0) ∧
           (takenOf s.val : Fin offers.val.length → ℕ) = takenOf more.val) ∨
         ∃ a x, BringsMost o basket (need.val - dollars o (takenOf more.val)) a ∧
           SellsDown (onlyOf o (· = (o a).security.val)) unit.val
@@ -1981,7 +2002,7 @@ private theorem sell_other_spec (offers : Slice Offer) (unit : U64) (need : U128
     simp only [WP.spec_ok]
     rintro s e
     cases e
-    refine ⟨size, Or.inl ⟨fun a => ?_, rfl⟩⟩
+    refine ⟨size, Or.inl ⟨fun a _ => ?_, rfl⟩⟩
     rw [Nat.sub_eq_zero_of_le enough, OneBasket.brings]
     simp
   rename_i short
@@ -2004,7 +2025,7 @@ private theorem sell_other_spec (offers : Slice Offer) (unit : U64) (need : U128
     rintro s e
     cases e
     exact ⟨size, Or.inl ⟨fun a => hbest a a.isLt, rfl⟩⟩
-  obtain ⟨pos, a, -, rfl, hm, before, most⟩ := hbest
+  obtain ⟨pos, a, -, has, rfl, hm, before, most⟩ := hbest
   show (if (lotsOf offers a).security ≥ Slice.len gone_ then _ else _) ⦃ _ ⦄
   rw [ite_eq_right (show ¬ (lotsOf offers a).security ≥ Slice.len gone_ from
     not_le.mpr (known a))]
@@ -2031,8 +2052,8 @@ private theorem sell_other_spec (offers : Slice Offer) (unit : U64) (need : U128
     rw [deref_val] at l2 each
     rw [deref_val] at each
     rw [hwant] at sells
-    exact ⟨by omega, Or.inr ⟨a, _, ⟨hm ▸ pos, fun b lt => hm ▸ before b lt,
-      fun b => hm ▸ most b b.isLt⟩, sells, funext fun b => each b.val⟩⟩
+    exact ⟨by omega, Or.inr ⟨a, _, ⟨has, hm ▸ pos,
+      fun b lt left => hm ▸ before b lt left, fun b left => hm ▸ most b b.isLt left⟩, sells, funext fun b => each b.val⟩⟩
   · intro s x hx
     rw [deref_val, alloc.vec.Vec.set_val_eq, h0, List.getElem?_set] at hx
     split at hx <;> rename_i e
