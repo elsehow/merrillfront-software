@@ -1744,13 +1744,6 @@ theorem us_income_sources_spec (g : Given P ℕ) (p : P) (abroad : Bool) (hab : 
   · simp only [amounts, perSource, b_eq]; rfl
   · simp only [amounts, perSource, c_eq]; rfl
 
-/-- **Of a person's dividends from each source, the qualified ones**
-(`Returns.usQualified`). -/
-theorem us_qualified_eq (g : Given P ℕ) (p : P) (xs : alloc.vec.Vec (Usize × taxes.treaty.Item)) (s : taxes.Source) :
-    Returns.amount (itemsOf who paid (xs.val.drop (0#usize).val)) (fun e => (e.1.item?.any qualifiedOf) ∧
-        e.2.kind = .dividends ∧ Returns.source g p (itemsAs who paid xs) e.2 = source s) =
-      Returns.usQualified g p (itemsAs who paid xs) (source s) := rfl
-
 /-- **What a person deferred into plans of kind `k` out of wages from each
 source** (`Returns.deferredInto`). -/
 @[step]
