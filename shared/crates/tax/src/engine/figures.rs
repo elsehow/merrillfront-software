@@ -181,14 +181,14 @@ fn scaled(amount: u64) -> u128 {
     u128::from(amount) * 100
 }
 
-/// A positive quote as the fraction it is exactly: its digits over a power of
-/// ten. One whose digits exceed 64 bits is refused, so that every figure
-/// times it fits.
+/// A positive quote as a fraction: its digits over a power of ten, held to 18
+/// significant digits (the reciprocal of a published rate has 28), so that
+/// every figure times it fits.
 fn quote(rate: Decimal) -> Result<(u128, u128), EngineError> {
     if rate <= Decimal::ZERO {
         return Err(EngineError::Currency);
     }
-    let rate = rate.normalize();
+    let rate = rate.round_sf(18).ok_or(EngineError::Currency)?.normalize();
     let num = u128::try_from(rate.mantissa()).map_err(|_| EngineError::Currency)?;
     if num >= 1 << 64 {
         return Err(EngineError::Currency);
@@ -543,6 +543,26 @@ pub fn tables_on(table: i32, year: i32) -> Result<(Figures, canada::Rates), Engi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reciprocal_quote_is_held_to_18_digits() {
+        let rate = Decimal::ONE / Decimal::new(137, 2);
+        assert!(rate.mantissa() >= 1 << 64);
+        assert_eq!(
+            quote(rate).unwrap(),
+            (729_927_007_299_270_073, 10_u128.pow(18))
+        );
+        assert_eq!(quote(Decimal::new(80, 2)).unwrap(), (8, 10));
+        let (_, usd) = figures(2026, rate).unwrap();
+        let (_, cad) = figures(2026, Decimal::ONE).unwrap();
+        assert_eq!(
+            usd.payroll.insurable,
+            (cad.payroll.insurable * 100 + 68) / 137
+        );
+        for refused in [Decimal::ZERO, Decimal::NEGATIVE_ONE] {
+            assert!(matches!(quote(refused), Err(EngineError::Currency)));
+        }
+    }
 
     #[test]
     fn published_ei_maximum_changes_at_the_turn_of_the_year() {
