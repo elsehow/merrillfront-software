@@ -245,6 +245,24 @@ fn the_settings_reach_the_company_steps_and_what_they_leave_is_named() {
     assert_eq!(reply["receipt"]["violations"], json!([]));
 }
 
+/// Each security is looked through by itself, beside the benchmark, in a book that names them all.
+#[test]
+fn an_estimated_identity_of_another_security_does_not_stop_the_rule() {
+    let asked = |estimated: Value| {
+        let mut request = above(&[lot("EAST", "50", "100", "4000")]);
+        request["composition"]["projection"]["book"]["estimated_identity_symbols"] = estimated;
+        wire("propose", &request)
+    };
+    let plain = asked(json!([])).unwrap();
+    assert_eq!(sold(&plain), json!([[0, "9", "band"]]));
+    // AAA is in the book and nowhere else in the request.
+    for estimated in [json!(["AAA"]), json!(["AAA", "EAST", "WORLD"])] {
+        assert_eq!(asked(estimated).unwrap()["basket"], plain["basket"]);
+    }
+    let absent = asked(json!(["ELSEWHERE"])).unwrap_err();
+    assert!(absent.contains("estimate for absent security"), "{absent}");
+}
+
 #[test]
 fn a_stock_waits_for_the_long_term_rate_and_a_fund_does_not() {
     // One holding of 1,000 beside 7,000 of the benchmark, in two lots.
