@@ -1058,7 +1058,15 @@ fn a_real_shaped_lifes_windowed_baskets_are_the_full_lists() {
     let mut exits = 0;
     // No month's basket was refused, the last month's included.
     let traded = |l: &Ledger| assert!(l.rule_month.refusal.is_none(), "{:?}", l.rule_month);
-    for (all_exchange, least) in [(true, "350"), (false, "350"), (true, "0"), (false, "0")] {
+    let lives = [
+        (true, "350"),
+        (false, "350"),
+        (true, "0"),
+        (false, "0"),
+        // The band often needs less than an order: it sells of one other pool.
+        (false, "5000"),
+    ];
+    for (all_exchange, least) in lives {
         let mut l = shaped_book(&mut Draws(0x5A9E_0001), true, all_exchange);
         l.rules.rebalancing_rule.min_order_usd = d(least);
         live_retired(&mut l, 0x5A9E_5EED, 24, |l, month, spending, income| {

@@ -105,7 +105,8 @@ pub(super) struct Trim {
     pub small: Vec<usize>,
     /// The companies no sale brings back to the limit.
     pub beyond: Vec<usize>,
-    /// The dollars the band wanted beyond all the lots.
+    /// The dollars the band wanted beyond all the lots of the securities that
+    /// stay in the basket, before it sells of another.
     pub short: Decimal,
 }
 
@@ -179,7 +180,14 @@ impl Sleeve {
     ) -> Result<Trim, String> {
         let found = companies::trim(companies, terms, &self.offers, SHARE_UNIT, wanted);
         let found = found.ok_or(TOO_LARGE)?;
-        let short = self.missing(wanted, &found.enough)?;
+        let offers = || self.offers.iter().zip(&found.excess);
+        let stay: BTreeSet<usize> = (offers().filter(|(_, units)| **units > 0))
+            .map(|(offer, _)| offer.security)
+            .collect();
+        let of_basket: Vec<u64> = (self.offers.iter().zip(&found.enough))
+            .map(|(offer, units)| units * u64::from(stay.contains(&offer.security)))
+            .collect();
+        let short = self.missing(wanted, &of_basket)?;
         let (mut reasons, mut small) = (BTreeMap::new(), vec![]);
         for (offer, place) in self.places.iter().enumerate() {
             let reason = if found.excess[offer] > 0 && found.band[offer] == 0 {

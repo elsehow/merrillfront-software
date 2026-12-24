@@ -465,15 +465,17 @@ pub struct Basket {
     /// one.
     #[serde(skip)]
     pub could_lose: BTreeMap<String, [bool; 2]>,
-    /// The lots the first choice sold, when the gate refused it and this is the
-    /// second.
+    /// The lots chosen before others were: those an order of which was left out
+    /// for being small, and those the first choice sold or left out, when the
+    /// gate refused it and this is the second.
     #[serde(skip)]
     pub first_choice: Vec<usize>,
 }
 
 /// For each sleeve, whether a walk over its offered lots, closest to their
 /// cost first, reached the end of them while it still wanted to sell: the
-/// band's or the cash step's walk over the stock lots, or a walk over the bond
+/// band's or the cash step's walk over the stock lots, the band's over those of
+/// the securities that stay when small orders are left out, or a walk over the bond
 /// lots below the band or in the cash step. A lot under one share of a
 /// security that is not exited when the walk reaches it, a lot held back by
 /// the gate and one waiting for the long-term rate are passed over, not an
@@ -861,6 +863,8 @@ struct Reviewed {
     sales: Vec<Sale>,
     /// The securities left out, in whole or in part, for too small an order.
     small: Vec<String>,
+    /// The lots of them that were chosen.
+    left_out: Vec<usize>,
     /// The companies that stay outside the limit, by index.
     beyond: Vec<usize>,
 }
@@ -909,6 +913,7 @@ impl<'a> Lots<'a> {
             .collect();
         Ok(Reviewed {
             small: small.into_iter().cloned().collect(),
+            left_out: trimmed.small.iter().map(|at| self.lots[*at].lot).collect(),
             beyond: trimmed.beyond,
             sales: self.sales(trimmed.sold, |at| trimmed.reasons[&at]),
         })
@@ -1780,7 +1785,8 @@ pub fn answer(mut request: Request) -> Result<Answer, String> {
             .chain(first.below_minimum)
             .collect();
         basket.below_minimum = small.into_iter().collect();
-        basket.first_choice = first.sells.iter().map(|sale| sale.lot).collect();
+        let sold = first.sells.iter().map(|sale| sale.lot);
+        basket.first_choice.extend(sold.chain(first.first_choice));
     }
     Ok(answer)
 }
@@ -2022,6 +2028,7 @@ fn choose(
         Reviewed {
             sales: vec![],
             small: vec![],
+            left_out: vec![],
             beyond: vec![],
         }
     };
@@ -2323,7 +2330,7 @@ fn choose(
         barred: barred.to_vec(),
         exhausted: Exhausted::of(stocks.ran_out, bonds.ran_out),
         could_lose: BTreeMap::new(),
-        first_choice: vec![],
+        first_choice: reviewed.left_out,
     };
     Ok(Ok((Box::new(basket), sale_book.rows)))
 }

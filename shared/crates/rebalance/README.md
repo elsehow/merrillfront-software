@@ -102,7 +102,9 @@ Such a household sells each sleeve's lots closest to their cost first. The
 basket says, for stock and for bonds, whether a walk over the offered lots
 reached their end while it still looked for a lot to sell (`exhausted`); a lot
 under one share of a security the walk does not exit there, or a lot held back
-by the gate, is passed over. A caller that offers only the lots nearest their
+by the gate, is passed over. A walk also runs out when the securities that stay
+once small orders are left out do not reach the band, even if one more security
+then does. A caller that offers only the lots nearest their
 cost learns from that and the sales when lots it did not offer could have been
 sold. With each sleeve, `exhausted` carries the most dollars of
 sales a walk over it still wanted when it ran out (`stock_usd`, `bonds_usd`), so
