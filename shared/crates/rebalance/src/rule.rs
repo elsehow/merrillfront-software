@@ -105,7 +105,6 @@
 //!   barred loss, the rule chooses once more, with the whole minimum on each
 //!   lot's one share, and no sale of that basket could be (proved). There is no
 //!   third choice.
-//! - A basket the purchase check refuses is not returned.
 //!
 //! The rule knows no more about tax than that and the long-term wait. The
 //! `proposal` module books the basket and prices it with the tax engine.
@@ -1510,43 +1509,6 @@ impl Screen {
         };
         Ok(offered.filter(held).map(|lot| lot.lot).collect())
     }
-
-    /// What the finished basket buys, with the sheltered step's purchases
-    /// beside its own: as the checks read each, and its symbol.
-    fn bought<'s>(
-        &'s self,
-        request: &Request,
-        buys: &'s [Purchase],
-    ) -> (Vec<Bought>, Vec<&'s str>) {
-        let stock_fund = &request.rebalancing_rule.stock_fund;
-        let mut bought: Vec<Bought> = buys
-            .iter()
-            .map(|buy| self.funds[usize::from(buy.symbol != *stock_fund)])
-            .collect();
-        let mut names: Vec<&str> = buys.iter().map(|buy| buy.symbol.as_str()).collect();
-        for buying in &self.sheltered {
-            if bought.iter().all(|b| b.security != buying.bought.security) {
-                bought.push(buying.bought);
-                names.push(&buying.symbol);
-            }
-        }
-        (bought, names)
-    }
-
-    /// The finished basket passes the purchase check of what it buys, with the
-    /// sheltered step's purchases beside its own; else why not.
-    fn purchases_pass(&self, request: &Request, buys: &[Purchase]) -> Result<(), String> {
-        let (bought, names) = self.bought(request, buys);
-        let securities: Vec<usize> = bought.iter().map(|fund| fund.security).collect();
-        let (reason, at) = self.purchases.refused(&securities);
-        if reason != 0 {
-            let symbol = names
-                .get(at)
-                .ok_or("the purchase check refused a purchase that does not exist")?;
-            return Err(format!("no basket: the purchase check refuses {symbol}"));
-        }
-        Ok(())
-    }
 }
 
 /// The basket of a caller to whom a reason not to trade is an error too: the
@@ -1845,7 +1807,6 @@ fn choose(
         });
     }
     let stock_shares = Decimal::from(bills.stock.map_or(0, |bought| bought.shares));
-    screen.purchases_pass(request, &buys)?;
 
     // The sheltered accounts' trades, then what each gives in the cash order:
     // the bonds and stock it sells for that are cash until they leave it.

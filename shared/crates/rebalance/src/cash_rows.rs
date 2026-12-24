@@ -79,7 +79,7 @@ pub(crate) fn quote(
 }
 
 /// A purchase's limit price in cents: its mark with the buffer, to the
-/// nearest cent. The same figure as `order_terms::order_limit`.
+/// nearest cent.
 pub(crate) fn limit_cents(mark: Decimal, buffer: Decimal) -> Result<u64, &'static str> {
     let (mark, mark_scale) = magnitude(mark)?;
     let (factor, factor_scale) = magnitude(Decimal::ONE + buffer)?;

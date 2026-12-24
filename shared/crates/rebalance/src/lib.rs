@@ -2,7 +2,6 @@ mod cash_rows;
 mod composition_ops;
 mod costs;
 mod gate;
-mod order_terms;
 pub mod policy;
 pub mod proposal;
 mod review;

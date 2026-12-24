@@ -37,7 +37,9 @@ pub struct RealizedTrade {
 #[serde(deny_unknown_fields)]
 pub struct Fund {
     mark: Decimal,
-    asset_class: String,
+    /// Stated, and not read.
+    #[serde(rename = "asset_class")]
+    _asset_class: String,
     exposure: Weights,
 }
 
@@ -146,9 +148,8 @@ fn pool(request: &Request, at: usize) -> Option<String> {
 /// in the request's order. Left out, and so other acquisitions: a lot of a
 /// symbol that is not tradable, a lot whose price is
 /// not above zero, a lot whose symbol the composition does not class as stock,
-/// REIT or bond, and a lot the books cannot tell from another (no broker lot
-/// reference, or a reference it shares with the lots split from one order,
-/// and an identical twin). A lot of less than one share is offered: the rule
+/// REIT or bond, and a lot with an identical twin (`verify::identity`), which the
+/// books cannot tell from it. A lot of less than one share is offered: the rule
 /// sells it only when it exits the security.
 fn offered(request: &Request) -> Vec<(usize, bool)> {
     let mut twins = BTreeMap::<_, usize>::new();
@@ -163,8 +164,7 @@ fn offered(request: &Request) -> Vec<(usize, bool)> {
                 class,
                 AssetClass::Equity | AssetClass::Reit | AssetClass::Bond
             );
-        let referenced = lot.lot_id.is_some() && !lot.originating_reference;
-        let told_apart = referenced || twins[&verify::identity(lot)] == 1;
+        let told_apart = twins[&verify::identity(lot)] == 1;
         (sellable && told_apart).then_some((at, class == AssetClass::Bond))
     });
     offered.collect()
@@ -236,74 +236,33 @@ fn offering(request: &Request, offered: &[(usize, bool)]) -> Result<rule::Reques
     })
 }
 
-/// The rule's two funds by symbol, with their marks and classes.
-fn funds(request: &Request) -> [(&String, &Fund); 2] {
-    [
-        (&request.rebalancing_rule.stock_fund, &request.stock_buy),
-        (&request.rebalancing_rule.bond_fund, &request.bond_buy),
-    ]
-}
-
 /// The verifier's view of the request and a basket: every sale and purchase
-/// as the basket states it, at the marks the rule used, with the sheltered
+/// as the basket states it, with the sheltered
 /// exchanges as signed dollars of each fund and each sheltered account's last
 /// purchases.
 pub(crate) fn verifier_request(
     request: Request,
     basket: &Basket,
 ) -> Result<verify::Request, String> {
-    let mut sells = Vec::with_capacity(basket.sells.len());
-    for sale in &basket.sells {
-        let lot = request
-            .lots
-            .get(sale.lot)
-            .ok_or_else(|| format!("the basket sells lot {}, which is not a lot", sale.lot))?;
-        sells.push(verify::Sell {
-            lot: sale.lot,
-            lot_id: lot.lot_id.clone(),
-            symbol: sale.symbol.clone(),
-            quantity: sale.shares,
-            value: sale.value_usd,
-            pnl: sale.gain_usd,
-            exposure: lot.exposure.clone(),
-        });
-    }
-    let mut buys = Vec::with_capacity(basket.buys.len());
+    let sells = basket.sells.iter().map(|sale| verify::Sell {
+        lot: sale.lot,
+        quantity: sale.shares,
+    });
     let mut orders = Vec::with_capacity(basket.buys.len());
-    let mut marks = BTreeMap::new();
     for purchase in &basket.buys {
-        let fund = funds(&request)
-            .into_iter()
-            .find(|(symbol, _)| **symbol == purchase.symbol)
-            .map(|(_, fund)| fund)
-            .ok_or_else(|| format!("the basket buys {}, which is not a fund", purchase.symbol))?;
-        let shares = purchase
-            .shares
-            .to_u64()
-            .filter(|n| Decimal::from(*n) == purchase.shares)
-            .ok_or("a purchase is not a whole number of shares")?;
-        buys.push(verify::Buy {
-            symbol: purchase.symbol.clone(),
-            asset_class: fund.asset_class.clone(),
-            quantity: shares,
-            value: purchase
-                .mark
-                .checked_mul(purchase.shares)
-                .ok_or(rule::RANGE)?,
-            exposure: fund.exposure.clone(),
-        });
+        let fund = if purchase.symbol == request.rebalancing_rule.stock_fund {
+            &request.stock_buy
+        } else {
+            &request.bond_buy
+        };
         orders.push(verify::Order {
             symbol: purchase.symbol.clone(),
-            asset_class: fund.asset_class.clone(),
-            shares,
+            shares: purchase.shares.to_u64().ok_or(rule::RANGE)?,
             mark: purchase.mark,
             limit: purchase.limit,
             limit_value: purchase.limit_value_usd,
             exposure: fund.exposure.clone(),
         });
-    }
-    for (symbol, fund) in funds(&request) {
-        marks.insert(symbol.clone(), fund.mark);
     }
     let mut sheltered_trades = vec![];
     for exchange in &basket.exchanges {
@@ -329,8 +288,6 @@ pub(crate) fn verifier_request(
             }
         }
     }
-    let realized = Realized::of(basket);
-    let recent_losses = recent_losses(&request);
     let mut sheltered_acquisitions = vec![];
     for account in &request.sheltered {
         let last = &account.last_bought;
@@ -344,7 +301,6 @@ pub(crate) fn verifier_request(
         }
     }
     Ok(verify::Request {
-        schema_version: request.schema_version,
         as_of: request.as_of,
         cash_usd: request.cash_usd,
         valued_cash_usd: request.valued_cash_usd,
@@ -355,17 +311,10 @@ pub(crate) fn verifier_request(
             .min_cash_reserve
             .checked_add(request.cash_needed_usd)
             .ok_or(rule::RANGE)?,
+        sells: sells.collect(),
         lots: request.lots,
-        sells,
-        buys,
         orders,
-        frozen_marks: Some(marks),
         fees: request.rebalancing_rule.fees.clone(),
-        reported: verify::Reported {
-            gross_gains: realized.gains_usd,
-            gross_losses: realized.losses_usd,
-        },
-        recent_losses,
         sheltered_trades,
         sheltered_acquisitions,
         withdrawals: basket
@@ -379,7 +328,6 @@ pub(crate) fn verifier_request(
             })
             .collect(),
         replacement_groups: request.rebalancing_rule.replacements,
-        non_tradable: request.non_tradable,
         composition: Some(request.composition),
         outside_company_limit: basket.outside_company_limit.iter().cloned().collect(),
         tax: request.tax,

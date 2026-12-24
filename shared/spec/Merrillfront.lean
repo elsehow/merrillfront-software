@@ -137,6 +137,7 @@ public import Merrillfront.Simulator.Funding.HouseholdRuleProof
 public import Merrillfront.Simulator.Funding.HouseholdRuleDecides
 public import Merrillfront.Simulator.Funding.HouseholdRuleExample
 public import Merrillfront.Simulator.Funding.HouseholdAnswer
+public import Merrillfront.Simulator.Funding.HouseholdExits
 public import Merrillfront.Simulator.Register.Spec
 public import Merrillfront.Simulator.Register.Examples
 public import Merrillfront.Simulator.Death.Spec

@@ -687,7 +687,6 @@ impl Rng {
 fn the_integer_prices_equal_the_decimal_formulas() {
     use crate::cash_rows::{Schedule, limit_cents, quote};
     use crate::costs::{commission, spread};
-    use crate::order_terms::order_limit;
     use portfolio::units::cents;
     use portfolio::units::{round_cents, to_cents};
 
@@ -704,7 +703,7 @@ fn the_integer_prices_equal_the_decimal_formulas() {
         let quantity = Decimal::from(shares);
 
         let limit = limit_cents(mark, buffer);
-        let wanted = to_cents(order_limit(mark, buffer)).unwrap();
+        let wanted = to_cents(round_cents(mark * (Decimal::ONE + buffer))).unwrap();
         if wanted == 0 {
             assert!(limit.is_err(), "case {case}: {mark} {buffer}");
             continue;

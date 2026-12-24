@@ -761,14 +761,6 @@ fn a_withdrawal_reaches_the_reply_and_the_receipt_lists_it() {
     let mut listed = wanted.clone();
     listed[0].as_object_mut().unwrap().remove("account");
     assert_eq!(receipt["withdrawals"], listed);
-    // A withdrawal whose parts do not add up is refused by the books.
-    let basket = proposed(value.clone()).unwrap().basket;
-    let mut books = verifier_request(serde_json::from_value(value).unwrap(), &basket).unwrap();
-    books.withdrawals[0].withheld_usd += Decimal::new(1, 2);
-    assert_eq!(
-        crate::verify::finalize(books).err().as_deref(),
-        Some("invalid amount, share count or exposure in the emitted basket")
-    );
 }
 
 #[test]
@@ -890,9 +882,7 @@ fn proposed_as_before(value: &Value) -> Result<(Value, [Decimal; 2]), String> {
     let mut facts = offering(&request, &offered_by_the_courier(&request)).unwrap();
     facts.recent_losses = losses_by_the_courier(value);
     let basket = rule::propose(facts)?;
-    let mut books = verifier_request(request, &basket)?;
-    books.recent_losses = losses_by_the_courier(value);
-    let receipt = verify::finalize(books)?;
+    let receipt = verify::finalize(verifier_request(request, &basket)?)?;
     let gain = |sale: &rule::Sale| sale.gain_usd;
     let totals = [
         basket
@@ -1109,4 +1099,70 @@ fn a_company_no_lot_can_move_is_a_note_and_the_basket_stands() {
     let receipt = verify::finalize(verifier_request(request, &basket).unwrap()).unwrap();
     assert_eq!(receipt.violations[0].kind, "company_band");
     assert!(receipt.notes.is_empty());
+}
+
+#[test]
+fn a_lot_with_an_identical_twin_is_not_offered_whatever_reference_they_share() {
+    let of = |twin: Value| {
+        let mut value = request("100.45", "100", "41.1237", "31.5695");
+        let mut other = value["lots"][0].clone();
+        for (key, stated) in twin.as_object().unwrap() {
+            other[key] = stated.clone();
+        }
+        value["lots"].as_array_mut().unwrap().push(other);
+        let request: Request = serde_json::from_value(value).unwrap();
+        offered(&request)
+            .iter()
+            .map(|(at, _)| *at)
+            .collect::<Vec<_>>()
+    };
+    // One of an order split in two, that carries the reference of the first lot.
+    assert_eq!(of(json!({"originating_reference": true})), [1]);
+    // At another cost, or with a reference of its own, it is told apart.
+    assert_eq!(
+        of(json!({"originating_reference": true, "basis_usd": "2999"})),
+        [0, 1, 2]
+    );
+    assert_eq!(of(json!({"lot_id": "invented-2"})), [0, 1, 2]);
+}
+
+#[test]
+fn part_of_a_share_is_sold_only_when_every_lot_of_the_symbol_is_sold() {
+    let mut rng = Rng(67);
+    let (mut exits, mut whole_beside_a_part) = (0, 0);
+    for case in 0..3_000 {
+        let mut value = with_lots_left_out(&mut rng);
+        for lot in value["lots"].as_array_mut().unwrap() {
+            if rng.between(0, 1) == 0 {
+                let held: Decimal = lot["quantity"].as_str().unwrap().parse().unwrap();
+                lot["quantity"] = json!((held * Decimal::new(637, 3)).to_string());
+            }
+        }
+        let request: Request = serde_json::from_value(value.clone()).unwrap();
+        let Ok(proposal) = proposed(value.clone()) else {
+            continue;
+        };
+        let mut sold = BTreeMap::new();
+        for sale in &proposal.basket.sells {
+            assert_eq!(sale.symbol, request.lots[sale.lot].symbol, "case {case}");
+            assert!(sale.shares > Decimal::ZERO && sale.shares <= request.lots[sale.lot].quantity);
+            assert!(sold.insert(sale.lot, sale.shares).is_none(), "case {case}");
+        }
+        for sale in &proposal.basket.sells {
+            let mut position =
+                (request.lots.iter().enumerate()).filter(|(_, lot)| lot.symbol == sale.symbol);
+            let exit = position.all(|(at, lot)| sold.get(&at) == Some(&lot.quantity));
+            assert!(
+                sale.shares.fract().is_zero() || exit,
+                "case {case}: {value}"
+            );
+            exits += usize::from(!sale.shares.fract().is_zero());
+            whole_beside_a_part +=
+                usize::from(!exit && !request.lots[sale.lot].quantity.fract().is_zero());
+        }
+    }
+    assert!(
+        exits > 50 && whole_beside_a_part > 50,
+        "{exits} {whole_beside_a_part}"
+    );
 }

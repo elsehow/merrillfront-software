@@ -24,7 +24,7 @@ Canada's are in `../Law/Facts.lean`.
 | [BrokerSaleRows.lean](BrokerSaleRows.lean) | Checks a symbol order's lot indices, quantities, rounded proceeds and allocated commissions. |
 | [BrokerRounding.lean](BrokerRounding.lean) | Proves nearest rounding with even ties and the cumulative division of a symbol commission. |
 | [BrokerPurchases.lean](BrokerPurchases.lean) | Proves that the rule's purchases, sized in whole shares and cents, leave the protected cash. |
-| [BrokerBasketCheck.lean](BrokerBasketCheck.lean) | Proves that when the order review's sale check or purchase check accepts, the property holds: each sale names a lot once and sells no more than it holds, part of a share is sold only from a position sold in every lot, and no purchase is barred, follows a recent loss, or repeats a security. |
+| [BrokerBasketCheck.lean](BrokerBasketCheck.lean) | Proves that when the purchase check accepts, no purchase is barred, follows a recent loss, or repeats a security. |
 | [BrokerLossCheck.lean](BrokerLossCheck.lean) | Proves that when the order review's loss check accepts, no sale at a loss stands beside a purchase of its security (or, for a Canadian loss, its pool), or beside a lot acquired within the window of today that is of its security, of a related security or (for a Canadian loss) of its pool. |
 | [BrokerBandMeasure.lean](BrokerBandMeasure.lean) | Proves the exact distance stock ends outside its band: zero exactly inside, and otherwise the least amount to add or remove to be inside. |
 | [OneBasket.lean](OneBasket.lean) | States the rows of the rule's sales, the order in which the rule reaches a sleeve's lots, and that what it sells is the start of that order; proves that a walk stopped at the first point that is enough has one answer, and that the translated Rust walk gives it. |
@@ -96,16 +96,10 @@ sizing of the funds in a chain as the theorem supposes. It must post the rows
 that sizing returned, which the theorem takes as given, and a plan's
 slice lengths must leave room for its calls.
 
-`Native.check_sales_spec` and `Native.sold_le_held` are about the order review's
-sale check. The check never fails. When it accepts, every sale names a lot and
-sells more than nothing and no more than the lot holds, no two sales name the
-same lot, so the units sold from each lot add up to no more than it holds, and a
-sale of part of a share is of a security all of whose lots are sold in full.
-`Native.check_buys_spec` is about the purchase check, which also never fails.
+`Native.check_buys_spec` is about the purchase check, which never fails.
 When it accepts, no security bought is barred, no loss on a security bought was
 realized on a day no later than today and no more than the window before it, and
-no security is bought twice. The caller supplies the conversion of shares to
-units, which securities are barred, the loss days (as day numbers), and the
+no security is bought twice. The caller supplies which securities are barred, the loss days (as day numbers), and the
 window.
 
 `Native.replacement_days_spec` and `Native.screening_days_spec` say the review's window is the 30 days

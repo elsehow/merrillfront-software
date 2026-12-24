@@ -260,7 +260,7 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
         sells.push(SoldLot {
             source_index: s.lot,
             source_lot_id: lot.lot_id.clone(),
-            symbol: s.symbol.clone(),
+            symbol: lot.symbol.clone(),
             quantity: s.quantity,
             remaining_quantity: from_share_units(remaining),
             gross_proceeds_usd: gross,

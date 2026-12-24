@@ -235,8 +235,7 @@ rule's household, whose instruments class every symbol and whose limit is the
 rule's company limit); and the tax context or null. The rule may sell every lot
 but one of a non-tradable symbol, one whose price is not above
 zero, one whose symbol the instruments do not class as stock, REIT or bond, and
-one with no broker lot reference, or a reference shared by the lots split from
-one order, that has an identical twin (same symbol, reference, dates, quantity
+one that has an identical twin (same symbol, reference, dates, quantity
 and cost). A bond lot is one classed as a bond. The lots it may not sell are
 other acquisitions, so their securities are never exited. The basket lists sales with their reason, purchases, stocks
 held back for the long-term rate, companies still outside the limit and symbols
@@ -258,9 +257,11 @@ must equal the section's `target` and `stock_fund`.
 
 `propose` ends with the review of the rule's basket, which gives the marked
 allocation and transaction cost of the rounded plan. The request carries no
-reported cost or allocation. The review checks quantities, available cash, fees, order limits, replacement-window
-screens, blocked and non-tradable symbols, issuer limits and tax evidence from
-the original book and final orders.
+reported cost or allocation. The review books
+the basket on the source lots and checks what the rule cannot know or does not
+prove: the available cash with the fees, the replacement-window screen on the
+cents the books record, the issuer limits, the tax evidence, and that no two
+lots carry one broker reference. It does not compare the basket with itself.
 
 The marked allocation includes the value of all currencies. Only the USD
 account can fund purchases. At the order limits it must retain at least
@@ -280,16 +281,16 @@ covers scaled magnitudes and proportional division of commissions.
 Grouping lots, scaling decimal inputs and reading the sale reports still
 require separate checks.
 
-The review's sale check and purchase check are proved functions
-([basket check proof](../../spec/Merrillfront/Household/BrokerBasketCheck.lean)).
-The review gives them the lots and sales in share units, a number for each
-symbol, the barred symbols, the days of recent losses and the statutory window,
-and reports their first refusal. When the sale check accepts, every sale names
-a lot once, sells more than nothing and no more than the lot holds, and a sale
-of part of a share is of a position whose lots are all sold. When the purchase
-check accepts, no purchase is of a barred symbol, of a symbol with a loss in
-the window, or of a symbol already bought. A loss counts on its own symbol and
-on every symbol `replacements` lists under it, one way only.
+The rule asks the proved purchase check
+([basket check proof](../../spec/Merrillfront/Household/BrokerBasketCheck.lean))
+of each fund before it chooses, so it buys no barred symbol and none with a loss
+in the statutory window. A loss counts on its own symbol and on every symbol
+`replacements` lists under it, one way only. That no more is sold of a lot than
+it holds, and part of a share only when every lot of its position is offered and
+sold in full, is proved of every right basket
+([exits](../../spec/Merrillfront/Simulator/Funding/HouseholdExits.lean)). The
+proof takes every offered lot to have a price above zero; the rule offers no
+other.
 
 What is sold, bought, exchanged and withdrawn is decided by one proved function,
 `books::answer::answer`. A request has one right basket
@@ -303,7 +304,7 @@ fund look-through, the order in which the lots are listed (the function refuses
 a list out of order), which lots wait for the long-term rate, which funds are
 barred, and what each lot's cost asks of its smallest sale.
 
-The loss check is a proved function too
+The loss check is a proved function
 ([loss check proof](../../spec/Merrillfront/Household/BrokerLossCheck.lean)).
 After booking, the review gives it each booked sale in cents (gross proceeds,
 commission, released cost, and the Canadian proceeds and three Canadian costs),
@@ -364,13 +365,11 @@ replaces.
    share, and no sale of that basket could be, however the cents of an order fall
    among its lots (proved, `one_answer` and `order_clears` in the
    specification). There is no third choice. A request that gives the lots of
-   one security two prices is refused. A basket whose purchases the purchase
-   check refuses is not returned: `no basket: the purchase check refuses
-   <symbol>`.
+   one security two prices is refused.
 
 The review is given the same sheltered facts: `propose` passes each exchange as
 signed dollars of each fund, and each sheltered account's last purchases, so its
-purchase and loss checks count them as the rule did, and its company review
+loss check counts them as the rule did, and its company review
 takes the exchanges in as trades.
 
 Both windows come from
@@ -401,10 +400,10 @@ inputs require fresh preparation.
 
 The shared integral books use cents and, for this isolated
 broker ledger, billionths of a share. A broker order or transaction
-can originate several adjusted lots. A partial sale of a position needs each
-lot it sells told apart: by a broker lot reference no other lot of the symbol
-carries, or else by its dates, quantity and cost; and it sells no part of a
-share. The receipt refuses any other. An annual assessment uses the shared Rust tax engine on
+can originate several adjusted lots. The rule sells only a lot told
+apart by its reference, dates, quantity and cost, and part of a share only when
+it exits the position. The receipt refuses a reference that two lots carry which
+were not split from one order. An annual assessment uses the shared Rust tax engine on
 the opening and closing facts, including released basis and fees.
 
 `rejected` identifies violations. `limited` means the modeled checks

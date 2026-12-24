@@ -1,4 +1,5 @@
-//! Reconcile the broker's rounded orders with the independent source lot book.
+//! Book the rule's basket on the source lots, and check of it what the rule cannot
+//! know: that no loss the books record is barred, and the companies at the booked cost.
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::policy::Fees;
@@ -8,22 +9,19 @@ use serde::{Deserialize, Serialize};
 use tax_optimize::composition_optimizer as composition;
 
 use books::broker_cash as cash;
-mod basket;
 mod ledger;
+mod losses;
 mod reprice;
 pub(crate) use reprice::TaxContext;
 #[cfg(test)]
 mod tests;
 
 pub(crate) type Weights = BTreeMap<String, Decimal>;
-const CENT: Decimal = Decimal::from_parts(1, 0, 0, false, 2);
 pub(crate) const AMOUNT_LIMIT: Decimal = Decimal::from_parts(0, 0x100, 0, false, 0);
 pub(crate) const SHARE_LIMIT: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(Deserialize), serde(deny_unknown_fields))]
 pub struct Request {
-    pub schema_version: u32,
     pub(crate) as_of: NaiveDate,
     pub(crate) cash_usd: Decimal,
     pub(crate) valued_cash_usd: Decimal,
@@ -31,12 +29,8 @@ pub struct Request {
     pub(crate) min_cash_reserve: Decimal,
     pub(crate) lots: Vec<Lot>,
     pub(crate) sells: Vec<Sell>,
-    pub(crate) buys: Vec<Buy>,
     pub(crate) orders: Vec<Order>,
-    pub(crate) frozen_marks: Option<Weights>,
     pub(crate) fees: Fees,
-    pub(crate) reported: Reported,
-    pub(crate) recent_losses: BTreeMap<String, Vec<NaiveDate>>,
     /// The rule's sheltered exchanges, as signed dollars of each fund. A
     /// positive one is a purchase the wash-sale checks count; all of them join
     /// the company review.
@@ -49,7 +43,6 @@ pub struct Request {
     /// own cash, sales and purchases.
     pub(crate) withdrawals: Vec<Withdrawn>,
     pub(crate) replacement_groups: BTreeMap<String, BTreeSet<String>>,
-    pub(crate) non_tradable: BTreeSet<String>,
     pub(crate) composition: Option<composition::OptimizerRequest>,
     /// The companies the rule names outside the limit: no lot it may sell brings
     /// one back.
@@ -72,33 +65,17 @@ pub(crate) struct Lot {
     pub(crate) exposure: Weights,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+/// A sale of `quantity` shares of the lot at `lot`.
+#[cfg_attr(test, derive(Deserialize), serde(deny_unknown_fields))]
 pub(crate) struct Sell {
     pub(crate) lot: usize,
-    pub(crate) lot_id: Option<String>,
-    pub(crate) symbol: String,
     pub(crate) quantity: Decimal,
-    pub(crate) value: Decimal,
-    pub(crate) pnl: Decimal,
-    pub(crate) exposure: Weights,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Buy {
-    pub(crate) symbol: String,
-    pub(crate) asset_class: String,
-    pub(crate) quantity: u64,
-    pub(crate) value: Decimal,
-    pub(crate) exposure: Weights,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+/// A purchase, at its mark and its limit.
+#[cfg_attr(test, derive(Deserialize), serde(deny_unknown_fields))]
 pub(crate) struct Order {
     pub(crate) symbol: String,
-    pub(crate) asset_class: String,
     pub(crate) shares: u64,
     pub(crate) mark: Decimal,
     pub(crate) limit: Decimal,
@@ -106,8 +83,7 @@ pub(crate) struct Order {
     pub(crate) exposure: Weights,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(Deserialize), serde(deny_unknown_fields))]
 pub(crate) struct ShelteredTrade {
     pub(crate) symbol: String,
     pub(crate) delta_usd: Decimal,
@@ -115,8 +91,8 @@ pub(crate) struct ShelteredTrade {
 
 /// A withdrawal to the taxable account: the account's name, the gross taken
 /// from its cash, what is withheld and the net received.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(Deserialize), serde(deny_unknown_fields))]
 pub struct Withdrawn {
     pub name: String,
     pub gross_usd: Decimal,
@@ -124,18 +100,10 @@ pub struct Withdrawn {
     pub net_usd: Decimal,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(Deserialize), serde(deny_unknown_fields))]
 pub(crate) struct Acquired {
     pub(crate) symbol: String,
     pub(crate) acquired: NaiveDate,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Reported {
-    pub(crate) gross_gains: Decimal,
-    pub(crate) gross_losses: Decimal,
 }
 
 #[derive(Debug, Serialize)]
@@ -183,8 +151,7 @@ impl Receipt {
     }
 }
 
-/// What tells a lot from another without its broker lot reference: its
-/// symbol, reference, dates, quantity and cost.
+/// What tells a lot from another: its symbol, reference, dates, quantity and cost.
 pub(crate) type Identity<'a> = (
     &'a str,
     Option<&'a str>,
@@ -205,34 +172,6 @@ pub(crate) fn identity(lot: &Lot) -> Identity<'_> {
     )
 }
 
-fn close(a: Decimal, b: Decimal) -> bool {
-    a.checked_sub(b).is_some_and(|delta| delta.abs() <= CENT)
-}
-
-#[derive(Default)]
-struct GrossRealized {
-    gains: Decimal,
-    losses: Decimal,
-}
-
-impl GrossRealized {
-    fn record(&mut self, pnl: Decimal) {
-        self.gains += pnl.max(Decimal::ZERO);
-        self.losses += (-pnl).max(Decimal::ZERO);
-    }
-}
-
-fn marked_sale(
-    shares: Decimal,
-    held: Decimal,
-    price: Decimal,
-    basis: Decimal,
-) -> Option<(Decimal, Decimal)> {
-    let value = shares.checked_mul(price)?;
-    let released = basis.checked_mul(shares.checked_div(held)?)?;
-    Some((value, value.checked_sub(released)?))
-}
-
 fn valid_weights(w: &Weights) -> bool {
     !w.is_empty()
         && w.len() <= 100
@@ -247,76 +186,40 @@ fn add_exposure(total: &mut Weights, delta: Decimal, exposure: &Weights) {
     }
 }
 
+/// What the rule does not check of the request: the amounts within range, every day
+/// known by the order's, the exposures.
 fn check_domain(r: &Request) -> Result<(), String> {
     let money = |v: Decimal| v.abs() <= AMOUNT_LIMIT;
-    let nonnegative = |v: Decimal| v >= Decimal::ZERO && money(v);
-    let rate = |v: Decimal| v >= Decimal::ZERO && v <= Decimal::ONE;
-    let shares = |v: Decimal| v > Decimal::ZERO && v <= SHARE_LIMIT && ledger::shares(v).is_ok();
-    let valid_date = |v: NaiveDate| (1..=9999).contains(&v.year());
-    if r.schema_version != 1
-        || !valid_date(r.as_of)
-        || r.lots.len() > 10_000
-        || r.sells.len() > 10_000
-        || r.orders.len() > 10_000
-        || r.buys.len() > 10_000
+    let shares = |v: Decimal| v <= SHARE_LIMIT && ledger::shares(v).is_ok();
+    let known = |v: NaiveDate| v.year() >= 1 && v <= r.as_of;
+    if r.lots.len() > 10_000
         || !money(r.cash_usd)
         || !money(r.valued_cash_usd)
         || r.settled_cash_usd.is_some_and(|v| !money(v))
-        || !nonnegative(r.min_cash_reserve)
-        || !nonnegative(r.fees.commission_per_share)
-        || !nonnegative(r.fees.min_commission)
-        || !rate(r.fees.spread_rate)
-        || !rate(r.fees.limit_buffer)
+        || !money(r.min_cash_reserve)
+        || !money(r.fees.commission_per_share)
+        || !money(r.fees.min_commission)
     {
-        return Err("unsupported rounded basket schema, scale or cash/fee input".into());
+        return Err("unsupported rounded basket scale or cash/fee input".into());
     }
     for (i, lot) in r.lots.iter().enumerate() {
         if lot.symbol.is_empty()
+            || lot.quantity <= Decimal::ZERO
             || !shares(lot.quantity)
-            || !nonnegative(lot.basis_usd)
-            || !nonnegative(lot.price_usd)
+            || !(Decimal::ZERO..=AMOUNT_LIMIT).contains(&lot.basis_usd)
+            || !(Decimal::ZERO..=AMOUNT_LIMIT).contains(&lot.price_usd)
             || !money(lot.quantity * lot.price_usd)
-            || !valid_date(lot.holding_started)
-            || !valid_date(lot.acquired)
-            || lot.acquired > r.as_of
-            || lot.holding_started > r.as_of
+            || !known(lot.holding_started)
+            || !known(lot.acquired)
             || !valid_weights(&lot.exposure)
         {
             return Err(format!("invalid source lot {i}"));
         }
     }
-    if r.sells.iter().any(|s| {
-        !shares(s.quantity) || !money(s.value) || !money(s.pnl) || !valid_weights(&s.exposure)
-    }) || r.buys.iter().any(|b| {
-        !shares(Decimal::from(b.quantity)) || !money(b.value) || !valid_weights(&b.exposure)
-    }) || r.orders.iter().any(|o| {
-        !shares(Decimal::from(o.shares))
-            || !nonnegative(o.mark)
-            || !nonnegative(o.limit)
-            || !nonnegative(o.limit_value)
-            || !money(o.mark * Decimal::from(o.shares))
-            || !valid_weights(&o.exposure)
-    }) || [r.reported.gross_gains, r.reported.gross_losses]
-        .iter()
-        .any(|v| !nonnegative(*v))
-        || r.sheltered_trades.len() > 10_000
-        || r.sheltered_acquisitions.len() > 10_000
-        || r.sheltered_trades
-            .iter()
-            .any(|t| t.symbol.is_empty() || !money(t.delta_usd))
-        || r.sheltered_acquisitions
-            .iter()
-            .any(|a| a.symbol.is_empty() || !valid_date(a.acquired) || a.acquired > r.as_of)
-        || r.withdrawals.len() > 10_000
-        || r.withdrawals.iter().any(|w| {
-            w.name.is_empty()
-                || ![w.gross_usd, w.withheld_usd, w.net_usd]
-                    .iter()
-                    .all(|v| nonnegative(*v) && money(*v))
-                || w.withheld_usd.checked_add(w.net_usd) != Some(w.gross_usd)
-        })
+    if r.orders.iter().any(|o| !valid_weights(&o.exposure))
+        || (r.sheltered_acquisitions.iter()).any(|a| !known(a.acquired))
     {
-        return Err("invalid amount, share count or exposure in the emitted basket".into());
+        return Err("invalid fund exposure or sheltered purchase date".into());
     }
     Ok(())
 }
@@ -347,13 +250,10 @@ pub(crate) fn finalize(r: Request) -> Result<Receipt, String> {
     }) {
         out.unsupported("Persistent broker lot IDs are unavailable for some sold lots.");
     }
-    if !r.orders.is_empty() && r.frozen_marks.is_none() {
-        out.unsupported("No independent frozen purchase marks were supplied.");
-    }
     if r.tax.as_ref().is_none_or(|t| !t.owner_evidenced) {
         out.unsupported("Broker data lacks independent evidence of beneficial ownership and legal tax attribution.");
     }
-    if !r.sells.is_empty() || !r.buys.is_empty() {
+    if !r.sells.is_empty() || !r.orders.is_empty() {
         out.unsupported("Replacement screening covers supplied broker history and modeled related securities. Complete affiliated-account history and future acquisitions are unavailable.");
         out.unsupported("Funding assumes sale proceeds at snapshot marks are available to the purchases. Fill prices, settlement timing and broker buying power are unverified.");
     }
@@ -364,7 +264,7 @@ pub(crate) fn finalize(r: Request) -> Result<Receipt, String> {
             "Annual tax, native CAD basis and loss carry changes require a declared tax context.",
         );
     }
-    check_orders(&r, &mut out)?;
+    check_lots(&r, &mut out);
     if let Some(tax) = &r.tax {
         tax.validate(r.as_of.year())?;
     }
@@ -374,7 +274,7 @@ pub(crate) fn finalize(r: Request) -> Result<Receipt, String> {
                 if !book.keeps_reserve {
                     out.reject("budget", "Rounded buy limits and estimated costs breach available USD cash or reserve");
                 }
-                basket::losses(&r, &book.sells, &mut out)?;
+                losses::check(&r, &book.sells, &mut out)?;
                 check_allocation(&r, &book.booking, &mut out);
                 check_composition(&r, book.booking.transaction_cost, &mut out);
                 if out.violations.is_empty() {
@@ -397,13 +297,12 @@ pub(crate) fn finalize(r: Request) -> Result<Receipt, String> {
     Ok(out)
 }
 
-fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
-    let mut sold = vec![Decimal::ZERO; r.lots.len()];
-    let mut source_ids = BTreeSet::new();
-    let mut realized = GrossRealized::default();
+/// No two lots of a symbol carry one broker reference, but those split from one order.
+fn check_lots(r: &Request, out: &mut Receipt) {
+    let mut seen = BTreeSet::new();
     for lot in &r.lots {
         if lot.lot_id.as_ref().is_some_and(|id| {
-            id.is_empty() || (!lot.originating_reference && !source_ids.insert((&lot.symbol, id)))
+            id.is_empty() || (!lot.originating_reference && !seen.insert((&lot.symbol, id)))
         }) {
             out.reject(
                 "lot_identity",
@@ -411,147 +310,6 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
             );
         }
     }
-    for s in &r.sells {
-        // The proved sale check below refuses a sale of a lot that does not exist.
-        let Some(lot) = r.lots.get(s.lot) else {
-            continue;
-        };
-        if s.symbol != lot.symbol || s.lot_id != lot.lot_id || s.exposure != lot.exposure {
-            out.reject(
-                "lot_identity",
-                format!(
-                    "Sale identity or exposure differs from source lot {}",
-                    s.lot
-                ),
-            );
-        }
-        if r.non_tradable.contains(&s.symbol) || lot.price_usd <= Decimal::ZERO {
-            out.reject(
-                "sale_eligibility",
-                format!("Sale of {} source lot {} is ineligible", s.symbol, s.lot),
-            );
-        }
-        let (value, pnl) = marked_sale(s.quantity, lot.quantity, lot.price_usd, lot.basis_usd)
-            .ok_or_else(|| {
-                format!(
-                    "Sale mark or source basis exceeds the supported range for lot {}",
-                    s.lot
-                )
-            })?;
-        if !close(s.value, value) || !close(s.pnl, pnl) {
-            out.reject(
-                "lot_basis",
-                format!("Stated mark or gain differs from source lot {}", s.lot),
-            );
-        }
-        realized.record(pnl);
-        sold[s.lot] += s.quantity;
-    }
-    basket::sales(r, out)?;
-    let mut symbol_orders = BTreeMap::<_, (Decimal, Decimal)>::new();
-    let mut references = BTreeMap::<_, usize>::new();
-    let mut identities = BTreeMap::<_, usize>::new();
-    for (i, lot) in r.lots.iter().enumerate() {
-        let position = symbol_orders.entry(lot.symbol.as_str()).or_default();
-        position.0 += sold[i];
-        position.1 += lot.quantity;
-        *references.entry((&lot.symbol, &lot.lot_id)).or_default() += 1;
-        *identities.entry(identity(lot)).or_default() += 1;
-    }
-    // A lot is told apart by a broker lot reference no other lot of its symbol
-    // carries, or else by its dates, quantity and cost.
-    let ambiguous = |lot: &Lot| {
-        let referenced = lot.lot_id.is_some()
-            && !lot.originating_reference
-            && references[&(&lot.symbol, &lot.lot_id)] == 1;
-        !referenced && identities[&identity(lot)] > 1
-    };
-    for (symbol, (quantity, held)) in symbol_orders {
-        if quantity > Decimal::ZERO
-            && quantity < held
-            && (r.sells.iter())
-                .filter(|s| s.symbol == symbol)
-                .any(|s| r.lots.get(s.lot).is_some_and(ambiguous))
-        {
-            out.reject(
-                "lot_identity",
-                format!(
-                    "{symbol} has an ambiguous lot reference in a partial position sale: a lot \
-                     sold has no broker lot reference of its own and a twin with the same \
-                     dates, quantity and cost"
-                ),
-            );
-        }
-    }
-    if !close(realized.gains, r.reported.gross_gains)
-        || !close(realized.losses, r.reported.gross_losses)
-    {
-        out.reject(
-            "gain_accounting",
-            "Reported gross gains or losses differ from lot marks and released source basis",
-        );
-    }
-
-    let mut orders = BTreeMap::new();
-    for o in &r.orders {
-        if orders.insert(&o.symbol, o).is_some() {
-            out.reject(
-                "order_match",
-                format!("Multiple buy orders for {}", o.symbol),
-            );
-        }
-    }
-    let mut buys = BTreeSet::new();
-    for b in &r.buys {
-        buys.insert(&b.symbol);
-        let Some(o) = orders.get(&b.symbol) else {
-            out.reject(
-                "order_match",
-                format!("No rounded buy order for {}", b.symbol),
-            );
-            continue;
-        };
-        if b.quantity != o.shares
-            || b.asset_class != o.asset_class
-            || b.exposure != o.exposure
-            || b.value <= Decimal::ZERO
-            || (b.value - o.mark * Decimal::from(o.shares)).abs() > CENT
-        {
-            out.reject(
-                "order_match",
-                format!("{} plan buy differs from rounded order", b.symbol),
-            );
-        }
-        if r.frozen_marks
-            .as_ref()
-            .is_some_and(|marks| marks.get(&o.symbol) != Some(&o.mark))
-        {
-            out.reject(
-                "order_price",
-                format!("{} differs from the frozen quote", o.symbol),
-            );
-        }
-        if o.mark <= Decimal::ZERO
-            || o.limit <= Decimal::ZERO
-            || o.limit != crate::order_terms::order_limit(o.mark, r.fees.limit_buffer)
-            || o.limit_value != o.limit * Decimal::from(o.shares)
-        {
-            out.reject(
-                "order_price",
-                format!(
-                    "{} limit or reserved notional is inconsistent with its frozen mark",
-                    b.symbol
-                ),
-            );
-        }
-    }
-    if orders.keys().any(|s| !buys.contains(s)) {
-        out.reject(
-            "order_match",
-            "Rounded orders contain a buy missing from the plan",
-        );
-    }
-    basket::buys(r, out)
 }
 
 fn check_allocation(r: &Request, book: &ledger::Booking, out: &mut Receipt) {
@@ -596,7 +354,8 @@ fn check_composition(r: &Request, cost: Decimal, out: &mut Receipt) {
     let trades = r
         .sells
         .iter()
-        .map(|s| (&s.symbol, -s.quantity * r.lots[s.lot].price_usd))
+        .map(|s| (&r.lots[s.lot], s.quantity))
+        .map(|(lot, quantity)| (&lot.symbol, -quantity * lot.price_usd))
         .chain(
             r.orders
                 .iter()

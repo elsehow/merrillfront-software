@@ -120,7 +120,7 @@ pub(super) fn assess(
         out.unsupported("Native CAD basis coverage is incomplete. An annual assessment with these sales was skipped.");
         return Ok(None);
     }
-    if !sells.is_empty() || !r.buys.is_empty() {
+    if !sells.is_empty() || !r.orders.is_empty() {
         out.unsupported("Annual pricing excludes CAD tax on disposition of pre-existing USD cash without its native cash basis.");
     }
     let mut st = Decimal::ZERO;

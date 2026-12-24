@@ -25,6 +25,7 @@ import Merrillfront.Household.OneBasketSheltered
 import Merrillfront.Simulator.Funding.CashOrder
 import Merrillfront.Simulator.Funding.HouseholdRuleDecides
 import Merrillfront.Simulator.Funding.HouseholdAnswer
+import Merrillfront.Simulator.Funding.HouseholdExits
 import Merrillfront.Household.BrokerLossCheck
 import Merrillfront.Household.BrokerBandMeasure
 import Merrillfront.Law.Engine.Proof.Year
@@ -97,6 +98,7 @@ private def covers (operation proof : Name) : CommandElabM Unit := do
     throwError "{proof} does not state a result about {operation}"
   standardAxiomsOnly proof
 
+run_cmd standardAxiomsOnly ``Merrillfront.OneBasket.sold_whole
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieAny.opening_tied
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealPair.real_tied
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealPair.real_restated
@@ -394,8 +396,6 @@ run_cmd do
   covers ``books.broker_cash.keeps_reserve ``Merrillfront.BrokerCash.Native.reserve_kept
   covers ``books.broker_cash.plan ``Merrillfront.BrokerCash.Native.plan_returns
   -- The sale and purchase checks of an order review: when each accepts, the property holds.
-  covers ``books.basket.check_sales ``Merrillfront.BrokerCash.Native.check_sales_spec
-  covers ``books.basket.check_sales ``Merrillfront.BrokerCash.Native.sold_le_held
   covers ``books.basket.check_buys ``Merrillfront.BrokerCash.Native.check_buys_spec
   -- The loss check: when it accepts, no sale at a loss stands beside a purchase or a recent
   -- acquisition that bars it. And the distance stock ends outside its band.
