@@ -1110,13 +1110,34 @@ fn a_company_no_lot_can_move_is_a_note_and_the_basket_stands() {
     for company in &review.violations {
         assert!(receipt.notes[0].contains(company), "{:?}", receipt.notes);
     }
-    // One the rule does not name still refuses the basket.
+    // Of those the rule does not name, one held too much of still refuses the
+    // basket, and one held too little of is a note.
     let request: Request = serde_json::from_value(value).unwrap();
     let mut basket = result.basket;
     basket.outside_company_limit.clear();
     let receipt = verify::finalize(verifier_request(request, &basket).unwrap()).unwrap();
+    let review = receipt.composition.as_ref().unwrap();
+    let of = |much: bool| {
+        let names = review.violations.iter();
+        let names =
+            names.filter(|name| (review.fixed_target_drift_usd[*name] > Decimal::ZERO) == much);
+        names.cloned().collect::<Vec<_>>().join(", ")
+    };
+    assert!(!of(true).is_empty() && !of(false).is_empty());
+    assert_eq!(receipt.violations.len(), 1);
     assert_eq!(receipt.violations[0].kind, "company_band");
-    assert!(receipt.notes.is_empty());
+    assert!(
+        receipt.violations[0]
+            .message
+            .ends_with(&format!(": {}", of(true)))
+    );
+    assert_eq!(
+        receipt.notes,
+        [format!(
+            "Held less of than the company limit allows: {}",
+            of(false)
+        )]
+    );
 }
 
 #[test]

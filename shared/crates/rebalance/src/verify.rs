@@ -375,30 +375,41 @@ fn check_composition(r: &Request, cost: Decimal, out: &mut Receipt) {
         transaction_cost_usd: cost,
     }) {
         Ok(result) => {
-            // A company no lot can move, or one the run did not look at, is no fault of
-            // the basket.
-            let (stuck, breached): (Vec<&String>, _) = (result.violations.iter())
-                .partition(|name| !r.review || r.outside_company_limit.contains(*name));
-            let list = |names: Vec<&String>| {
-                let names: Vec<&str> = names.into_iter().map(String::as_str).collect();
-                names.join(", ")
-            };
+            // What no sale brings back is no fault of the basket, nor is a company the
+            // run did not look at.
+            let mut breached: Vec<&str> = vec![];
+            let mut stuck: Vec<&str> = vec![];
+            let mut little: Vec<&str> = vec![];
+            for name in &result.violations {
+                if !r.review || r.outside_company_limit.contains(name) {
+                    stuck.push(name);
+                } else if result.too_little(name) {
+                    little.push(name);
+                } else {
+                    breached.push(name);
+                }
+            }
             if !breached.is_empty() {
                 out.reject(
                     "company_band",
                     format!(
                         "The trades breach the company drift band: {}",
-                        list(breached)
+                        breached.join(", ")
                     ),
                 );
             }
-            if !stuck.is_empty() {
-                let why = if r.review {
-                    "Outside the company limit, with no lot that may be sold to bring them back"
-                } else {
-                    "Companies were not reviewed in this run. Outside the company limit"
-                };
-                out.notes.push(format!("{why}: {}", list(stuck)));
+            let why = if r.review {
+                "Outside the company limit, with no lot that may be sold to bring them back"
+            } else {
+                "Companies were not reviewed in this run. Outside the company limit"
+            };
+            for (why, names) in [
+                (why, stuck),
+                ("Held less of than the company limit allows", little),
+            ] {
+                if !names.is_empty() {
+                    out.notes.push(format!("{why}: {}", names.join(", ")));
+                }
             }
             out.composition = Some(result);
         }

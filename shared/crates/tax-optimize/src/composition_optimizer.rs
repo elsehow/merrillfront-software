@@ -224,6 +224,18 @@ pub struct CompanyReview {
     pub uncertainty: Option<UncertaintyReview>,
 }
 
+impl CompanyReview {
+    /// Whether `name`, one of the violations, is a company held too little of, and
+    /// not one that what is unidentified could put above the limit.
+    pub fn too_little(&self, name: &str) -> bool {
+        let unknown = (self.uncertainty.as_ref()).map_or(Decimal::ZERO, |u| u.actual_after_usd);
+        self.fixed_target_drift_usd.get(name).is_some_and(|drift| {
+            *drift < Decimal::ZERO
+                && *drift + unknown <= self.band_usd + self.numerical_tolerance_usd
+        })
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct UncertaintyReview {
     pub(crate) maximum_usd: Decimal,
