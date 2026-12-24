@@ -54,7 +54,7 @@ variable (r : Plan) (h : Household)
 /-! ## What it looks at -/
 
 def lots : List Lot := h.history.zipIdx.filterMap fun (e, i) => do
-  let .buy := e.word | none
+  let _ ← r.facts.cost e
   let c ← came e
   let gone := ((h.history.filter (·.word = .sell i)).map fun s => ((went s).map (·.amount)).getD 0).sum
   if 0 < c.amount + gone then some ⟨i, c.account, c.asset, (c.amount + gone).toNat, (r.facts.basis h.history i e c).1 / c.amount⟩ else none
@@ -64,9 +64,11 @@ def cash (a : Account) : ℚ := h.owns a .dollar + h.owns a r.facts.loonie * h.m
 
 def worth (which : Asset → Bool) : ℚ := (((r.lots h).filter (which ·.asset)).map fun l => l.shares * h.market.sell l.asset).sum
 
+/-- What an account must keep of a country's money: only the bank keeps any. -/
+def keeps (a : Account) (x : Asset) : ℚ := if a = r.bank then r.needs x else 0
+
 /-- Cash an account need not keep. -/
-def spare (a : Account) : ℚ :=
-  r.cash h a - if a = r.bank then r.needs .dollar + r.needs r.facts.loonie * h.market.buy r.facts.loonie else 0
+def spare (a : Account) : ℚ := r.cash h a - r.keeps a .dollar - r.keeps a r.facts.loonie * h.market.buy r.facts.loonie
 
 /-- What it has, besides the cash it needs. -/
 def wealth : ℚ := r.worth h (fun _ => true) + (r.accounts.map (r.spare h)).sum
@@ -80,22 +82,23 @@ def far (l : Lot) : ℤ :=
 
 /-- A loss does not count if the same thing was bought within the month (IRC § 1091; ITA s. 54), -/
 def wasted (l : Lot) : Bool :=
-  h.market.sell l.asset < l.each ∧ Facts.barred h h.month l.asset
+  r.facts.wrapper l.account = .ordinary ∧ h.market.sell l.asset < l.each ∧ r.facts.barred h h.month l.asset
 
 /-- or is bought within the month after. -/
-def wastes (x : Asset) : Bool := (r.facts.sales h).any fun s => s.asset = x ∧ h.month ≤ s.month + 1 ∧ s.us < 0
+def wastes (x : Asset) : Bool :=
+  (r.facts.sales h).any fun s => r.facts.wrapper s.account = .ordinary ∧ s.asset = x ∧ h.month ≤ s.month + 1 ∧ s.us < 0
 
 /-- **Sell what changes least for tax**, until it fetches enough: the nearest its cost first, and a loss that would be wasted last. -/
 def sell (enough : ℚ) (which : Lot → Bool) : List Trade :=
-  go enough (((r.lots h).filter which).mergeSort fun a b => if wasted h a = wasted h b then r.far h a ≤ r.far h b else wasted h b)
-where go (enough : ℚ) : List Lot → List Trade
+  go enough.ceil (((r.lots h).filter which).mergeSort fun a b => if r.wasted h a = r.wasted h b then r.far h a ≤ r.far h b else r.wasted h b)
+where go (enough : ℤ) : List Lot → List Trade
   | [] => []
   | l :: rest =>
     if enough ≤ 0 then []
     else
       let shares := min l.shares (enough / h.market.sell l.asset).ceil.toNat
-      ⟨.sell l.purchase, l.account, l.asset, shares, l.account, .dollar, (shares * h.market.sell l.asset).floor.toNat⟩ ::
-        go (enough - shares * h.market.sell l.asset) rest
+      let fetched := (shares * h.market.sell l.asset).floor.toNat
+      ⟨.sell l.purchase, l.account, l.asset, shares, l.account, .dollar, fetched⟩ :: go (enough - fetched) rest
 
 /-! ## What it does -/
 
@@ -114,12 +117,13 @@ def hand (a : Account) : List Trade :=
   let n := min (-r.spare h r.bank).ceil.toNat (h.owns a .dollar).toNat
   if a = r.bank then [] else [⟨.move, a, .dollar, n, r.bank, .dollar, n⟩]
 
-/-- Hold the Canadian dollars that Canadian bills need, and no more. -/
-def exchange : List Trade :=
-  let short := r.needs r.facts.loonie - h.owns r.bank r.facts.loonie
-  let n := |short|.ceil.toNat
-  if 0 < short then [⟨.other 0, r.bank, .dollar, (n * h.market.buy r.facts.loonie).ceil.toNat, r.bank, r.facts.loonie, n⟩]
-  else [⟨.other 0, r.bank, r.facts.loonie, n, r.bank, .dollar, (n * h.market.sell r.facts.loonie).floor.toNat⟩]
+/-- Hold the Canadian dollars that Canadian bills need, or as many as there are dollars for, and no more. -/
+def exchange (a : Account) : List Trade :=
+  let short := r.keeps a r.facts.loonie - h.owns a r.facts.loonie
+  let few := min short.ceil.toNat (h.owns a .dollar / h.market.buy r.facts.loonie).floor.toNat
+  let many := (-short).floor.toNat
+  if 0 < short then [⟨.other 0, a, .dollar, (few * h.market.buy r.facts.loonie).ceil.toNat, a, r.facts.loonie, few⟩]
+  else [⟨.other 0, a, r.facts.loonie, many, a, .dollar, (many * h.market.sell r.facts.loonie).floor.toNat⟩]
 
 /-- Invest an account's spare cash: in stocks as far as they are lacking, and the rest in bonds. -/
 def invest (a : Account) : List Trade :=
@@ -140,7 +144,7 @@ end Plan
 def Rule.trades (r : Rule) (h : Household) : List Trade :=
   let p : Plan := ⟨r, r.needs h⟩
   (Plan.inTurn h ([p.restore] ++ r.givers.flatMap (fun a => [(p.raise · a false), (p.raise · a true), (p.hand · a)]) ++
-    [p.exchange] ++ r.accounts.map (fun a => (p.invest · a)))).filter (0 < ·.given)
+    r.accounts.map (fun a => (p.exchange · a)) ++ r.accounts.map (fun a => (p.invest · a)))).filter (0 < ·.given)
 
 /-- **The policy**: the rule for what it owns, and what it spends. -/
 def Rule.policy (r : Rule) : Policy Word := fun h => ⟨r.trades h, r.bank, r.spends h, []⟩
