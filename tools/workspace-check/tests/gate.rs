@@ -3,8 +3,9 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const CARGO: &str = r#"#!/bin/sh
@@ -14,6 +15,17 @@ else
     printf '%s|%s\n' "$PWD" "$*" >> "$HOME/cargo.log"
 fi
 "#;
+
+/// Held while a file is written and while a process starts: a child started in
+/// another test's thread would inherit the open file until it runs its own
+/// program, and running the file in that time fails with "Text file busy".
+static WRITE_OR_START: Mutex<()> = Mutex::new(());
+
+fn write_or_start() -> MutexGuard<'static, ()> {
+    WRITE_OR_START
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
 
 struct Checkout {
     home: PathBuf,
@@ -50,6 +62,7 @@ impl Checkout {
     fn write(&self, relative: &str, contents: &str) -> PathBuf {
         let path = self.root.join(relative);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let _held = write_or_start();
         fs::write(&path, contents).unwrap();
         path
     }
@@ -88,7 +101,14 @@ fn lines(bytes: &[u8]) -> impl Iterator<Item = &str> {
 }
 
 fn run(command: &mut Command, expected: i32) -> Output {
-    let output = command.output().unwrap();
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let held = write_or_start();
+    let child = command.spawn().unwrap();
+    drop(held);
+    let output = child.wait_with_output().unwrap();
     assert_eq!(
         output.status.code(),
         Some(expected),
@@ -254,9 +274,8 @@ fn missing_prerequisites_are_reported_before_running_any_check() {
     let output = run(&mut checkout.command(), 2);
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8(output.stderr).unwrap();
-    for fix in ["rustup toolchain install 1.95 --component rustfmt,clippy"] {
-        assert!(stderr.contains(&format!("fix: {fix}")), "{stderr}");
-    }
+    let fix = "fix: rustup toolchain install 1.95 --component rustfmt,clippy";
+    assert!(stderr.contains(fix), "{stderr}");
     assert!(!checkout.home.join("cargo.log").exists());
 }
 
