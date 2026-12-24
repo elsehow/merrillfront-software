@@ -19,6 +19,7 @@ of a main result.
 | --- | --- |
 | [Core](Merrillfront/Core/README.md) | Cash, shares and cost, in each country's records |
 | [Law](Merrillfront/Law/README.md) | What the US and Canada tax, and when it is paid |
+| [Program](Merrillfront/Program/Domain.lean) | The pages the rest is being rebuilt to: [a household and its month](Merrillfront/Program/Domain.lean), [the forecast](Merrillfront/Program/Forecast.lean), [the law plugged in](Merrillfront/Program/Tax.lean) and [the rebalancing rule](Merrillfront/Program/Rule.lean) |
 | [Household](Merrillfront/Household/README.md) | What a household is, and the parts of its rebalancing rule |
 | [Simulator](Merrillfront/Simulator/README.md) | The month, the run, the whole rule, and their ties to the Rust |
 

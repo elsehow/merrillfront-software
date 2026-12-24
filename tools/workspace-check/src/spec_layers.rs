@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::GateResult;
 
-const LAYERS: &[&str] = &["Core", "Law", "Household", "Simulator"];
+const LAYERS: &[&str] = &["Core", "Law", "Program", "Household", "Simulator"];
 
 fn lean_modules(directory: &Path, modules: &mut Vec<PathBuf>) -> GateResult<()> {
     for entry in fs::read_dir(directory)
@@ -184,7 +184,7 @@ mod tests {
                 "Core/Time.lean: Core imports Merrillfront.Simulator.Death.Spec, from Simulator, a higher layer",
                 "Core/Time.lean: imports Merrillfront.Tax.Spec, which is in no layer",
                 "Law/Return.lean: Law imports Merrillfront.Household.Spec, from Household, a higher layer",
-                "Ledger/Spec.lean: in no layer; move it under one of Core, Law, Household, Simulator",
+                "Ledger/Spec.lean: in no layer; move it under one of Core, Law, Program, Household, Simulator",
                 "Merrillfront.Law.Example: not reached by the default Lean build",
                 "Merrillfront.Ledger.Spec: not reached by the default Lean build",
             ]

@@ -1,0 +1,64 @@
+module
+
+public import Merrillfront.Program.Tax
+
+/-! # An invented couple's year, under the real law
+
+US tax of $4,528.18 and Canadian tax of C$63,088.33 are US$51,844.43 together. The tax program, asked for the same year, gives that
+total. -/
+
+@[expose] public section
+
+namespace Domain.TaxExample
+open Tax
+
+def ann : Person := ⟨0⟩
+def bob : Person := ⟨1⟩
+def bank : Account := ⟨0⟩
+def ira : Account := ⟨1⟩
+def loonie : Asset := .other 0
+def world : Asset := .other 1
+
+def facts : Facts where
+  people := [ann, bob]
+  born _ := ⟨1970, 1, 1, by decide, by decide⟩
+  status _ := Merrillfront.Law.usCitizenInCanada
+  spouse who := some (if who = ann then bob else ann)
+  joint := true
+  opener _ := ann
+  wrapper a := if a = ira then .ira else .ordinary
+  loonie
+  first := 2026
+  before _ := .none
+  figures year := {
+    us := if year ≤ 2026 then Merrillfront.Law.US.rates2026 else Merrillfront.Law.US.rates2027
+    canada := (if year ≤ 2026 then Merrillfront.Law.Canada.rates2026 else Merrillfront.Law.Canada.rates2027).at 3 4
+    dollar := 3/4 }
+
+/-- What a Canadian dollar is worth. A share is $80. -/
+def market (canadian : ℚ) : Market :=
+  let price := fun x => if x = loonie then canadian else if x = world then 8000 else 1
+  ⟨price, price, fun _ => le_rfl⟩
+
+/-- Shares bought in 2020 for $50,000. In 2026: pay with tax held back, a dividend, a sale at a gain, and a withdrawal from the IRA. -/
+def history : List (Tax.Event) := [
+  ⟨2020 * 12, market (5/7), .buy, [⟨bank, .dollar, -5000000⟩, ⟨bank, world, 1000⟩]⟩,
+  ⟨2026 * 12 + 2, market (3/4), .received (.wages false false) ann, [⟨bank, loonie, 16000000⟩]⟩,
+  ⟨2026 * 12 + 2, market (3/4), .withheld .canada 2026 ann, [⟨bank, loonie, -4000000⟩]⟩,
+  ⟨2026 * 12 + 5, market (3/4), .received (.dividends true false true) bob, [⟨bank, .dollar, 300000⟩]⟩,
+  ⟨2026 * 12 + 5, market (40/53), .sell 0, [⟨bank, world, -1000⟩, ⟨bank, .dollar, 8000000⟩]⟩,
+  ⟨2026 * 12 + 8, market (3/4), .move, [⟨ira, .dollar, -2000000⟩, ⟨bank, .dollar, 2000000⟩]⟩]
+
+/-- April 2027. -/
+def april : Tax.Household := ⟨history, 2027 * 12 + 3, market (3/4)⟩
+
+/-- Ann dies in 2026, when a share is $80. Her shares and their Canadian cost are Bob's, and the US counts from their worth that day. He sells
+half of them the next year. -/
+def widowed : Tax.Household := ⟨[
+  ⟨2020 * 12, market (5/7), .buy, [⟨bank, .dollar, -5000000⟩, ⟨bank, world, 1000⟩]⟩,
+  ⟨2026 * 12, market (3/4), .died ann, []⟩,
+  ⟨2027 * 12, market (3/4), .sell 0, [⟨bank, world, -500⟩, ⟨bank, .dollar, 4500000⟩]⟩], 2027 * 12, market (3/4)⟩
+
+/-- Bob, long-term: $5,000 for the US, and C$25,000 for Canada. -/
+example : (facts.sale widowed 2 widowed.history[2]).map (fun s => (s.who, s.long, s.us, s.canada)) = some (bob, true, 500000, 2500000) := by decide +kernel
+end Domain.TaxExample

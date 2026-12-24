@@ -1,5 +1,12 @@
 module
 
+-- The program: the pages everything else answers to.
+public import Merrillfront.Program.Domain
+public import Merrillfront.Program.Forecast
+public import Merrillfront.Program.Tax
+public import Merrillfront.Program.TaxExample
+public import Merrillfront.Program.Rule
+public import Merrillfront.Program.RuleExample
 -- Core accounting: the holdings and each country's records (the books), the ledger and its proved Rust,
 -- money in currencies and cash per currency, shares, ownership, and dates; and the invented cast every example uses.
 public import Merrillfront.Core.Cast
