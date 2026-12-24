@@ -828,6 +828,33 @@ def YearLocal : Prop :=
   ∀ (Y : TaxYear) (law : Laws J P W Status Rates Y) (h h' : Household J P (Fin N) Sec W Status Item Carry)
     (el : Election), KeepsYear Rl carry Y h h' → assess Y law h' el = assess Y law h el
 
+omit [FinEnum J] [FinEnum P] in
+/-- **A run whose deaths are stated anew ties on from where it stands.** The invariant at the start of a month
+is that of a run read otherwise (`carry'`, `assess'`) when the two read the ledger's carry, the price levels
+and the days of its months alike, assess the household so far alike, and date alike the deaths that have
+passed: so `tied` holds from there of the months to come, whoever is stated to die in them. -/
+theorem Inv.restated {now : Month} {s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S}
+    {h : Household J P (Fin N) Sec W Status Item Carry}
+    (inv : Inv Rl pool person R identical assess carry now s h)
+    {assess' : Assess J P (Fin N) Sec W Status Item Carry Election Rates}
+    {carry' : TieMonth.Reads A Carry P (Household J P (Fin N) Sec W Status Item Carry)}
+    (reads : carry'.carry = carry.carry) (level : carry'.level = carry.level) (day : carry'.day = carry.day)
+    (same : ∀ (Y : TaxYear) (law : Laws J P W Status Rates Y) (el : Election), assess' Y law h el = assess Y law h el)
+    (passed : ∀ p d, (h.facts p).member = false → carry.died p d → carry'.died p d) :
+    Inv Rl pool person R identical assess' carry' now s h := by
+  obtain ⟨corr, dc, clear, dated, rows, gains, aw, cc, lv, rw', dd⟩ := inv
+  refine ⟨corr, dc, clear, dated, rows, gains, fun c2 cl hcl => ?_, fun law el => ?_, by rw [level]; exact lv, rw',
+    fun i => ⟨(dd i).1, fun m hm => ?_⟩⟩
+  · obtain ⟨tax, lvl, hf, hi⟩ := aw c2 cl hcl
+    exact ⟨tax, lvl, hf, fun law el k => by rw [same]; exact hi law el k⟩
+  · have e := cc law el
+    unfold TieCarry.carryInto at e ⊢
+    rw [reads, same]
+    exact e
+  · obtain ⟨gone, on, le⟩ := (dd i).2 m hm
+    rw [day]
+    exact ⟨gone, passed _ _ gone on, le⟩
+
 omit [DecidableEq J] [DecidableEq Sec] [FinEnum J] [FinEnum P] in
 /-- **Life events change only their own people's membership.** -/
 theorem member_events (p : P) :

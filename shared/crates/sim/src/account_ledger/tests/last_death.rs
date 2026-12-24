@@ -100,3 +100,58 @@ fn no_month_after_the_last_death_is_modeled() {
     b.pass_at_death(0, 1.);
     b.record_wages(1, 1., Some([Wages::default(); 2]));
 }
+
+/// Months `from..to` of a quiet life.
+fn live(b: &mut Ledger, from: usize, to: usize) {
+    for month in from..to {
+        b.record_wages(month, 1., Some([Wages::default(); 2]));
+        b.pay(month, 0., 0., 0., 0.).unwrap();
+        b.pass_at_death(month, 1.);
+    }
+}
+
+#[test]
+fn a_path_states_its_own_deaths_on_a_copy_of_the_book() {
+    let death = |month| facts(Some(month), None).first_death;
+    let last = |month| Some(LastDeath { month });
+    // Stated after the opening, the deaths are those of a book opened with
+    // them, and clearing them gives the book opened with none.
+    let mut stated = book(None, None).unwrap();
+    stated.state_deaths(death(4), last(11)).unwrap();
+    let mut cleared = stated.clone();
+    cleared.state_deaths(None, None).unwrap();
+    assert_eq!(
+        lived(stated, 24),
+        lived(book(Some(4), Some(11)).unwrap(), 24)
+    );
+    assert_eq!(lived(cleared, 24), lived(book(None, None).unwrap(), 24));
+
+    // Mid-life, only months not yet modeled can change.
+    let mut b = book(Some(9), Some(10)).unwrap();
+    live(&mut b, 0, 3);
+    assert!(b.state_deaths(death(2), None).is_err());
+    assert!(b.state_deaths(death(6), last(5)).is_err());
+    assert!(b.state_deaths(None, last(5)).is_err());
+    let mut stranger = death(5).unwrap();
+    stranger.died = MemberId::from_path_local(9, 9);
+    assert!(b.state_deaths(Some(stranger), None).is_err());
+    // A refusal leaves what was stated.
+    assert_eq!(b.end_of_run(24), 11);
+    b.state_deaths(death(3), last(8)).unwrap();
+    assert_eq!(b.end_of_run(24), 9);
+
+    // Once the first has passed, a copy states another last death or none,
+    // and the transfer stays.
+    live(&mut b, 3, 5);
+    assert_eq!(b.state.who.died, [Some(3), None]);
+    assert!(b.state_deaths(death(6), None).is_err());
+    assert!(b.state_deaths(None, last(4)).is_err());
+    let mut survived = b.clone();
+    survived.state_deaths(None, None).unwrap();
+    assert_eq!(survived.end_of_run(24), 24);
+    assert_eq!(survived.state.who.died, [Some(3), None]);
+    b.state_deaths(None, last(5)).unwrap();
+    live(&mut b, 5, 6);
+    assert_eq!(b.state.who.died, [Some(3), Some(5)]);
+    assert!(b.state_deaths(None, None).is_err());
+}

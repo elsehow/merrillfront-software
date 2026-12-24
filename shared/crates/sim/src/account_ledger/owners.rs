@@ -84,8 +84,6 @@ pub(super) struct Filers {
     pub(super) table: i32,
 }
 
-const LAST_AFTER_FIRST: &str = "the last death needs a first death in its month or before it";
-
 impl Ledger {
     /// Open the household's ledger: named owners on each taxable lot and
     /// explicit attribution for purchases, losses and cash interest; wages
@@ -102,7 +100,47 @@ impl Ledger {
         let mut book =
             Self::open_book(opening, rules, filers, cash_weights, Some(&facts.positions))?;
         book.own_plans(plans)?;
+        book.state_deaths(facts.first_death, facts.last_death)?;
         Ok(book)
+    }
+
+    /// State the deaths of the months not yet modeled, instead of those
+    /// stated before: the `first`, unless one has passed, and the `last`,
+    /// none if someone is alive at the horizon. What a death that has passed
+    /// transferred stays. A path may state its own on a copy of the ledger.
+    pub fn state_deaths(
+        &mut self,
+        first: Option<FirstDeath>,
+        last: Option<LastDeath>,
+    ) -> Result<(), String> {
+        let who = &self.state.who;
+        let next = who
+            .last_closed
+            .map_or(0, |month| month + 1)
+            .max(who.tax_month);
+        let passed = who.died.iter().flatten().count();
+        if passed == 2 {
+            return Err("no death follows the last".into());
+        }
+        if first.is_some_and(|event| !self.owners.ids.contains(&event.died)) {
+            return Err("the first death must name a joint filer".into());
+        }
+        if first.is_some() && passed == 1 {
+            return Err("the first death has passed".into());
+        }
+        let months = [
+            first.map(|event| event.month),
+            last.map(|event| event.month),
+        ];
+        if months.iter().flatten().any(|&month| month < next) {
+            return Err("a death cannot change a month already modeled".into());
+        }
+        if passed == 0 && months[1].is_some_and(|last| months[0].is_none_or(|first| first > last)) {
+            return Err("the last death needs a first death in its month or before it".into());
+        }
+        self.owners.first_death = first;
+        self.owners.last_death = months[1];
+        Ok(())
     }
 
     /// The end of a run over the months before `horizon`: the month after the
@@ -281,17 +319,8 @@ impl Filers {
         };
         if !ids.contains(&facts.opening_loss_owner)
             || facts.positions.iter().flatten().any(|id| !ids.contains(id))
-            || facts
-                .first_death
-                .is_some_and(|event| !ids.contains(&event.died))
         {
-            return Err("position owners, losses and death must name the joint filers".into());
-        }
-        if facts
-            .last_death
-            .is_some_and(|last| (facts.first_death).is_none_or(|first| first.month > last.month))
-        {
-            return Err(LAST_AFTER_FIRST.into());
+            return Err("position owners and losses must name the joint filers".into());
         }
         let total: f64 = facts.wages_usd.iter().sum();
         if facts
@@ -315,8 +344,8 @@ impl Filers {
             shares: [[1., 0.], [0., 1.], shares(&facts.purchase_owner)?],
             opening_loss_owner: usize::from(facts.opening_loss_owner == ids[1]),
             plans: Vec::new(),
-            first_death: facts.first_death,
-            last_death: facts.last_death.map(|event| event.month),
+            first_death: None,
+            last_death: None,
             table: opening.tax_year,
         };
         Ok((filers, cash_weights))

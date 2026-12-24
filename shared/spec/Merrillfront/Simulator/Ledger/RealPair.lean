@@ -456,6 +456,57 @@ theorem real_follows (c : Run J P Sec N Item) (L : ForecastLaw) (country : J →
       (realReads (c.at rate m) (L.at (c.at rate m))) (realReads (c.at rate (m + 1)) (L.at (c.at rate (m + 1)))) :=
   ⟨fun hY law h el => assess_rate c _ _ L country _ (at_before c rate m hY) law h el, rfl, rfl, rfl, rfl⟩
 
+/-- **The simulator's run whose deaths are stated anew ties on from where it stands** (`Ledger::state_deaths`).
+From the invariant of the run `c` at the start of the month `now`, a run alike but for the owners' dates of
+death `death`, which keeps the date of each death that has passed, the exchange rate moving as before, ties over any months from `now`
+(`TieAny.tied`), whatever the shell's conversions `C` of those months. -/
+theorem real_restated [FinEnum J] [FinEnum P] {S Level Spending Market Paid Receipt E : Type}
+    (I : books.postings.Lots Lots.Inheriting) (c : Run J P Sec N Item) (death : Fin 2 → books.taxes.Date)
+    (L : ForecastLaw) (country : J → Fin 2) (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L)
+    (rate : Month → ℕ) (pool : Fin 2 → ℕ)
+    (C : Month.Conv (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S Level Spending Market Paid Receipt E ShellArgs)
+    (plans : Plans J W) (identical : J → Sec → Sec → Bool)
+    {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool))
+    (s : Month.MState (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S)
+    (h : Household J P (Fin N) Sec W Status Item CarryN) (now : Month)
+    (inv : TieAny.Inv c.Rl pool c.person c.R identical
+      (assessOf (Election := Election) (Rates := Rates) (c.at rate now) (L.at (c.at rate now)) country)
+      (realReads (c.at rate now) (L.at (c.at rate now))) now s h)
+    (passed : ∀ i, (h.facts (c.Rl.person i)).member = false → death i = c.death i) (n : ℕ) :
+    let c' : Run J P Sec N Item := { c with death := death }
+    TieAny.Tied I c.Rl pool shellAssessor C c.person c.R plans identical
+      (fun m => assessOf (Election := Election) (Rates := Rates) (c'.at rate m) (L.at (c'.at rate m)) country)
+      (fun m => realReads (c'.at rate m) (L.at (c'.at rate m))) n now s h := by
+  intro c'
+  have lok' : LawOk c' L := ⟨lok.us_ok, lok.us, lok.ca, lok.us_shelters, lok.ca_shelters, lok.us_view, lok.ca_view⟩
+  have year : ∀ Y, householdYear (c'.at rate now) h Y = householdYear (c.at rate now) h Y := by
+    intro Y
+    have died : ∀ i, diedOf (c'.at rate now) h Y i = diedOf (c.at rate now) h Y i := by
+      intro i
+      show (if (h.facts (c.Rl.person i)).member = false ∧ (death i).year.val ≤ Y.year then some (death i) else none) =
+        if (h.facts (c.Rl.person i)).member = false ∧ (c.death i).year.val ≤ Y.year then some (c.death i) else none
+      by_cases gone : (h.facts (c.Rl.person i)).member = false
+      · simp only [passed i gone]
+      · rw [ite_eq_right fun e => gone e.1, ite_eq_right fun e => gone e.1]
+    have owner : ∀ i, ownerH (c'.at rate now) h Y i = ownerH (c.at rate now) h Y i := by
+      intro i
+      unfold ownerH
+      rw [died i]
+      rfl
+    unfold householdYear
+    rw [owner 0, owner 1]
+    rfl
+  refine TieAny.tied I c.Rl pool shellAssessor C c.person c.R plans identical hj _ _
+    (fun m => real_local (c'.at rate m) _ country)
+    (fun m => real_agrees (c'.at rate m) _ country hc (lok'.at rate m)) (real_follows c' L country rate) n now s h
+    (inv.restated c.Rl pool c.person c.R identical _ _ rfl rfl rfl (fun Y law el => ?_) fun p d gone on i hi => ?_)
+  · unfold assessOf
+    rw [year Y]
+    rfl
+  · subst hi
+    rw [show (c'.at rate now).death i = death i from rfl, passed i gone]
+    exact on i rfl
+
 end Pair
 
 /-- **Runs of months from the opening tie, for the simulator's shell and the forecast's engine.** For the

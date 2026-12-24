@@ -1719,12 +1719,13 @@ mod tests {
                 cash_interest_owner: facts.taxable.clone(),
                 wages_usd: wages,
                 opening_loss_owner: facts.opening_loss_owner,
-                first_death: facts.first_death,
+                first_death: None,
                 last_death: None,
             },
         )?;
         let mut book = Ledger::open_book(o, rules, filers, cash_weights, None)?;
         book.own_plans(&pretax_plans(o, facts.filers[0]))?;
+        book.state_deaths(facts.first_death, None)?;
         Ok(book)
     }
 
