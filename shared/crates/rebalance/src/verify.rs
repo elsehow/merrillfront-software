@@ -51,6 +51,9 @@ pub struct Request {
     pub(crate) replacement_groups: BTreeMap<String, BTreeSet<String>>,
     pub(crate) non_tradable: BTreeSet<String>,
     pub(crate) composition: Option<composition::OptimizerRequest>,
+    /// The companies the rule names outside the limit: no lot it may sell brings
+    /// one back.
+    pub(crate) outside_company_limit: BTreeSet<String>,
     pub(crate) tax: Option<TaxContext>,
 }
 
@@ -156,6 +159,8 @@ pub struct Receipt {
     pub as_of: NaiveDate,
     pub status: &'static str,
     pub violations: Vec<Violation>,
+    /// What the caller should know of a basket that stands.
+    pub notes: Vec<String>,
     pub unsupported: Vec<String>,
     pub booking: Option<ledger::Booking>,
     pub sells: Vec<ledger::SoldLot>,
@@ -324,6 +329,7 @@ pub(crate) fn finalize(r: Request) -> Result<Receipt, String> {
         as_of: r.as_of,
         status: "verified",
         violations: Vec::new(),
+        notes: Vec::new(),
         unsupported: Vec::new(),
         booking: None,
         sells: Vec::new(),
@@ -608,14 +614,27 @@ fn check_composition(r: &Request, cost: Decimal, out: &mut Receipt) {
         transaction_cost_usd: cost,
     }) {
         Ok(result) => {
-            if !result.within_band {
+            // A company no lot can move is no fault of the basket.
+            let (stuck, breached): (Vec<&String>, _) = (result.violations.iter())
+                .partition(|name| r.outside_company_limit.contains(*name));
+            let list = |names: Vec<&String>| {
+                let names: Vec<&str> = names.into_iter().map(String::as_str).collect();
+                names.join(", ")
+            };
+            if !breached.is_empty() {
                 out.reject(
                     "company_band",
                     format!(
                         "The trades breach the company drift band: {}",
-                        result.violations.join(", ")
+                        list(breached)
                     ),
                 );
+            }
+            if !stuck.is_empty() {
+                out.notes.push(format!(
+                    "Outside the company limit, with no lot that may be sold to bring them back: {}",
+                    list(stuck)
+                ));
             }
             out.composition = Some(result);
         }

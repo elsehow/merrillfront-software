@@ -44,7 +44,9 @@ whole-share relaxation. The optimization constraints use the exact authored band
 The rule fits whole-share purchases itself. The same native call then books the
 basket and checks the native company constraints alongside allocation,
 limit-price funding, commission and bond-floor checks. The receipt rejects a
-basket that leaves a company outside the band instead of silently widening it.
+basket that leaves a company outside the band instead of silently widening it,
+except one the rule names as having no lot to bring it back: the receipt's
+`notes` name that one and the basket stands.
 A caller that retains a proposal should bind to it the policy, frozen facts,
 source portfolio, trades, evaluation date and executable identity; the result
 carries every row and its evidence.

@@ -1082,3 +1082,31 @@ fn the_reply_totals_the_gains_and_the_losses_of_the_sales() {
         }
     );
 }
+
+#[test]
+fn a_company_no_lot_can_move_is_a_note_and_the_basket_stands() {
+    // The stock's lots may not be sold, so its company stays far above the limit.
+    let mut value = request("20000", "100", "41.1237", "31.5695");
+    value["composition"]["max_company_drift_weight"] = json!("0.01");
+    value["rebalancing_rule"]["invest_cash"] = json!(true);
+    value["non_tradable"] = json!(["AAA"]);
+    let result = proposed(value.clone()).unwrap();
+    assert!(!result.basket.buys.is_empty());
+    assert!(!result.basket.outside_company_limit.is_empty());
+    let receipt = &result.receipt;
+    assert!(receipt.violations.is_empty(), "{:?}", receipt.violations);
+    assert_ne!(receipt.status, "rejected");
+    let review = receipt.composition.as_ref().unwrap();
+    assert!(!review.within_band);
+    assert_eq!(receipt.notes.len(), 1);
+    for company in &review.violations {
+        assert!(receipt.notes[0].contains(company), "{:?}", receipt.notes);
+    }
+    // One the rule does not name still refuses the basket.
+    let request: Request = serde_json::from_value(value).unwrap();
+    let mut basket = result.basket;
+    basket.outside_company_limit.clear();
+    let receipt = verify::finalize(verifier_request(request, &basket).unwrap()).unwrap();
+    assert_eq!(receipt.violations[0].kind, "company_band");
+    assert!(receipt.notes.is_empty());
+}
