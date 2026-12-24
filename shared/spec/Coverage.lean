@@ -450,6 +450,8 @@ run_cmd do
   covers ``books.ledger.carry_out ``Merrillfront.Simulator.Ledger.Lots.Held.carry_out_spec
   covers ``books.ledger.receive_lot ``Merrillfront.Simulator.Ledger.Lots.receive_lot_reads
   covers ``books.ledger.receive_lots_loop ``Merrillfront.Simulator.Ledger.Lots.receive_loop_reads
+  covers ``books.ledger.unrealized_in ``Merrillfront.Simulator.Ledger.Lots.Held.unrealized_in_spec
+  covers ``books.ledger.unrealized ``Merrillfront.Simulator.Ledger.Lots.Held.unrealized_spec
   covers ``books.ledger.open ``Merrillfront.Simulator.Ledger.Lots.open_returns
   -- The year's tax arithmetic in whole cents: what each function computes, and when it gives no value.
   covers ``books.year.to_u64 ``Merrillfront.Simulator.Ledger.Year.to_u64_spec

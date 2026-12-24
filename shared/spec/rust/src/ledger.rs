@@ -10,15 +10,15 @@
 //! iterator adapters; a fault leaves a function by `?`, never from a loop.
 #![allow(clippy::too_many_arguments)]
 
-use crate::lots::{self, Held, Inherit, Intake, Pick, PoolBook, SaleBook, Step};
+use crate::lots::{self, Held, Index, Inherit, Intake, Pick, PoolBook, SaleBook, Sleeve, Step};
 use crate::paying::{self, share_of, Paying, ASSESSED_IN, CANADA, US};
 use crate::postings::{
     carry, cost_of_a_share, grow as pay_out, owe, part, payments, trade, worth, Account, Fault,
     Lots, Rates, BOND, RATE, STOCK,
 };
 use crate::year::{
-    self, accrue, add_canadian, add_pay, clamp, clear, credit, due, post_bill, tally_payouts,
-    to_usd, Banks, Gains, Payouts, Rows, Weights,
+    self, accrue, add_canadian, add_pay, clamp, clear, credit, deemed, deemed_gain, due, post_bill,
+    tally_payouts, to_usd, Banks, Gains, Payouts, Rows, Weights,
 };
 use crate::Books;
 use taxes::returns::sales::Sale;
@@ -1146,6 +1146,28 @@ pub fn end_month<S: Inherit + PoolBook>(
         quote,
     );
     Ok(())
+}
+
+/// An owner's Canadian gain, in Canadian cents, were their holding of a
+/// sleeve sold at `quote` and the exchange rate `fx` (see [`deemed`]).
+fn unrealized_in(index: &Index, owner: usize, quote: u64, fx: u64) -> Result<i64, Fault> {
+    let (units, cost) = index.totals[owner];
+    match deemed(units, quote, fx) {
+        Some(value) => Ok(deemed_gain(value, cost)),
+        None => Err(Fault::Range),
+    }
+}
+
+/// **Each owner's unrealized Canadian gain** on the taxable lots, both
+/// sleeves', in nominal Canadian cents: what the return of a death now adds
+/// ([`close`]).
+pub fn unrealized<S>(pair: &[Sleeve<S>; 2], quote: [u64; 2], fx: u64) -> Result<[i64; 2], Fault> {
+    let (stock, bond) = (&pair[STOCK].index, &pair[BOND].index);
+    let first = unrealized_in(stock, 0, quote[STOCK], fx)? as i128
+        + unrealized_in(bond, 0, quote[BOND], fx)? as i128;
+    let second = unrealized_in(stock, 1, quote[STOCK], fx)? as i128
+        + unrealized_in(bond, 1, quote[BOND], fx)? as i128;
+    Ok([clamp(first), clamp(second)])
 }
 
 /// What a year's return assessed, in real cents, and the losses it carries

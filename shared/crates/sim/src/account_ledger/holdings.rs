@@ -124,8 +124,6 @@ pub(super) trait Reads {
     /// A mark for planning, with each owner's pooled cost spread over
     /// that owner's shares. This quote neither sells nor changes a lot.
     fn mark(&self, price: f64, fx: f64, gains: &mut Marks, sale: impl FnMut(usize, f64, f64));
-    /// The Canadian part of the mark alone.
-    fn mark_canada(&self, price: f64, fx: f64, gains: &mut Marks);
 }
 
 impl Reads for Holdings {
@@ -176,6 +174,8 @@ impl Reads for Holdings {
 
     fn mark(&self, price: f64, fx: f64, gains: &mut Marks, mut sale: impl FnMut(usize, f64, f64)) {
         for (i, owner) in gains.iter_mut().enumerate() {
+            let (held, cost) = self.index.totals[i];
+            owner[2] += units(held) * price / fx - dollars(cost);
             for t in &self.index.lots {
                 let (held, cost) = self.index.pools[t.pool][i];
                 if held == 0 {
@@ -191,14 +191,6 @@ impl Reads for Holdings {
                     sale(i, us, value / fx - ca);
                 }
             }
-        }
-        self.mark_canada(price, fx, gains);
-    }
-
-    fn mark_canada(&self, price: f64, fx: f64, gains: &mut Marks) {
-        for (i, owner) in gains.iter_mut().enumerate() {
-            let (held, cost) = self.index.totals[i];
-            owner[2] += units(held) * price / fx - dollars(cost);
         }
     }
 }

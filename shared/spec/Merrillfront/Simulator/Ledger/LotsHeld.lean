@@ -18,6 +18,8 @@ month's model makes (`Month.executePhase`, `Month.deathPhase`) on the lots as th
 * `steps_at_spec`: what the US steps up: the whole when no other owner lives, half of the spouses' joint
   holding, otherwise the dead owner's own share, held from the law's inherited start
   (`Law.US.inheritedHoldingStart`).
+* `unrealized_spec`: what an estate would gain in Canada on the lots, `ledger::unrealized`, which the close
+  of a horizon reached alive adds to the year.
 -/
 
 @[expose] public section
@@ -383,5 +385,95 @@ theorem carry_out_spec (st : books.ledger.State) (held : Inheriting) (cal : book
   simp only [bind_ok]
   step with note_bought_spec _ units _ hu as ⟨bought, hb⟩
   exact ⟨_, _, rfl, hb⟩
+
+/-! ## 4. What an estate would gain -/
+
+/-- An owner's Canadian gain were their holding of a sleeve sold at `quote`: its worth in Canadian cents at the
+rate `fx`, as a death's deemed sale values it (`Year.deemed`), less its Canadian cost, by the index's totals;
+none if the worth does not fit. -/
+def unrealizedIn (index : books.lots.Index) (owner quote fx : ℕ) : Option ℤ :=
+  (Year.deemed index.totals.val[owner]!.1.val quote fx).map (Year.gainOf · index.totals.val[owner]!.2.val)
+
+theorem unrealized_in_spec (index : books.lots.Index) (owner : Usize) (quote fx : U64) (two : owner.val < 2) :
+    books.ledger.unrealized_in index owner quote fx ⦃ r =>
+      (∀ g, r = .Ok g → unrealizedIn index owner.val quote.val fx.val = some g.val) ∧
+        ((unrealizedIn index owner.val quote.val fx.val).isSome → ∃ g, r = .Ok g) ⦄ := by
+  unfold books.ledger.unrealized_in
+  step with Array.index_usize_spec index.totals owner (by simpa using two) as ⟨e, he⟩
+  obtain ⟨q, c⟩ := e
+  have at_owner : index.totals.val[owner.val]! = (q, c) := by rw [Lots.get2 _ _ two]; exact he.symm
+  step with Year.deemed_spec q quote fx as ⟨o, ho⟩
+  unfold Year.Same at ho
+  simp only [unrealizedIn, at_owner, ← ho]
+  cases o with
+  | none => simp
+  | some v =>
+    step with Year.deemed_gain_spec v c as ⟨g, hg⟩
+    simp [hg]
+
+/-- **What an estate would gain in Canada**: `ledger::unrealized` gives each owner's gain on the two sleeves,
+held to `i64`, and refuses only a holding whose worth does not fit. -/
+theorem unrealized_spec {S : Type} (pair : Array (books.lots.Sleeve S) 2#usize) (quote : Array U64 2#usize) (fx : U64) :
+    books.ledger.unrealized pair quote fx ⦃ r =>
+      (∀ g, r = .Ok g → ∀ i, i < 2 → ∃ s b,
+        unrealizedIn (pair.val[0]'(by simp)).index i (quote.val[0]'(by simp)).val fx.val = some s ∧
+        unrealizedIn (pair.val[1]'(by simp)).index i (quote.val[1]'(by simp)).val fx.val = some b ∧
+        g.val[i]!.val = clampV (s + b)) ∧
+      ((∀ i, i < 2 → (unrealizedIn (pair.val[0]'(by simp)).index i (quote.val[0]'(by simp)).val fx.val).isSome ∧
+        (unrealizedIn (pair.val[1]'(by simp)).index i (quote.val[1]'(by simp)).val fx.val).isSome) →
+        ∃ g, r = .Ok g) ⦄ := by
+  unfold books.ledger.unrealized books.postings.STOCK books.postings.BOND
+  step with Array.index_usize_spec pair 0#usize (by simp) as ⟨s, hs⟩
+  step with Array.index_usize_spec pair 1#usize (by simp) as ⟨b, hb⟩
+  step with Array.index_usize_spec quote 0#usize (by simp) as ⟨p, hp⟩
+  change s = pair.val[0]'(by simp) at hs
+  change b = pair.val[1]'(by simp) at hb
+  change p = quote.val[0]'(by simp) at hp
+  rw [← hs, ← hb, ← hp]
+  step with unrealized_in_spec s.index 0#usize p fx (by decide) as ⟨r0, a0, v0⟩
+  cases r0 with
+  | Err f =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
+    rw [bind_tc_ok, WP.spec_ok]
+    exact ⟨fun g e => (nomatch e), fun all => (nomatch v0 (all 0 (by decide)).1)⟩
+  | Ok g0 =>
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, lift]
+  step with Array.index_usize_spec quote 1#usize (by simp) as ⟨q, hq⟩
+  change q = quote.val[1]'(by simp) at hq
+  rw [← hq]
+  step with unrealized_in_spec b.index 0#usize q fx (by decide) as ⟨r1, a1, v1⟩
+  cases r1 with
+  | Err f =>
+    simp only [bind_ok, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
+    rw [bind_tc_ok, WP.spec_ok]
+    exact ⟨fun g e => (nomatch e), fun all => (nomatch v1 (all 0 (by decide)).2)⟩
+  | Ok g1 =>
+  simp only [bind_ok]
+  step as ⟨x, hx⟩
+  step with unrealized_in_spec s.index 1#usize p fx (by decide) as ⟨r2, a2, v2⟩
+  cases r2 with
+  | Err f =>
+    simp only [bind_ok, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
+    rw [bind_tc_ok, WP.spec_ok]
+    exact ⟨fun g e => (nomatch e), fun all => (nomatch v2 (all 1 (by decide)).1)⟩
+  | Ok g2 =>
+  simp only [bind_ok]
+  step with unrealized_in_spec b.index 1#usize q fx (by decide) as ⟨r3, a3, v3⟩
+  cases r3 with
+  | Err f =>
+    simp only [bind_ok, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
+    rw [bind_tc_ok, WP.spec_ok]
+    exact ⟨fun g e => (nomatch e), fun all => (nomatch v3 (all 1 (by decide)).2)⟩
+  | Ok g3 =>
+  simp only [bind_ok]
+  step as ⟨y, hy⟩
+  step with Year.clamp_spec x as ⟨m, hm⟩
+  step with Year.clamp_spec y as ⟨n, hn⟩
+  refine ⟨fun g e i lt => ?_, fun _ => ⟨_, rfl⟩⟩
+  obtain rfl := core.result.Result.Ok.inj e
+  obtain rfl | rfl : i = 0 ∨ i = 1 := by omega
+  · exact ⟨_, _, a0 _ rfl, a1 _ rfl, by simp [Array.make, hm, hx]⟩
+  · exact ⟨_, _, a2 _ rfl, a3 _ rfl, by simp [Array.make, hn, hy]⟩
 
 end Merrillfront.Simulator.Ledger.Lots.Held

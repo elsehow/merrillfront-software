@@ -1208,15 +1208,13 @@ impl Ledger {
     /// survivor's last: the estate is what is available less the bill.
     /// Otherwise a second return quotes every survivor dying in the month.
     pub(crate) fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
-        let usd_per_cad = self.usd_per_cad * level;
-        let fx = rate_of(usd_per_cad);
+        let fx = rate_of(self.usd_per_cad * level);
         let died = self.state.who.died.iter().all(Option::is_some);
         let marks = if last && !died {
-            let mut remaining = [[0.; 3]; 2];
-            for (book, price) in self.books.pair.iter().zip(self.price) {
-                book.mark_canada(price, usd_per_cad, &mut remaining);
-            }
-            Some([view_cents(remaining[0][2]), view_cents(remaining[1][2])])
+            Some(
+                ledger::unrealized(&self.books.pair, self.quotes(), fx)
+                    .expect("the lots' worth fits"),
+            )
         } else {
             None
         };
