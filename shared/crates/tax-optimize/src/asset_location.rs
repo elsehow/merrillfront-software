@@ -2,26 +2,20 @@
 //! composition search reads them.
 
 use rust_decimal::Decimal;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 /// A portfolio allocation weight in [0, 1]. Validated at construction.
 /// A boundary newtype in the spirit of `TaxLineKey` (ADR 0065) — asset
 /// allocation weights are a real, validated concept, so they get a home
 /// rather than a naked `Decimal`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "Decimal", into = "Decimal")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(try_from = "Decimal")]
 pub struct AllocationWeight(Decimal);
 
 impl TryFrom<Decimal> for AllocationWeight {
     type Error = AssetLocationError;
     fn try_from(value: Decimal) -> Result<Self, Self::Error> {
         Self::new(value)
-    }
-}
-
-impl From<AllocationWeight> for Decimal {
-    fn from(value: AllocationWeight) -> Self {
-        value.value()
     }
 }
 
@@ -42,7 +36,7 @@ impl AllocationWeight {
 
 /// Target allocation across asset classes, as fractions summing to 1.0
 /// within ADR 0006 epsilon (1e-6).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "TargetAllocationWire")]
 pub struct TargetAllocation {
     pub equity: AllocationWeight,

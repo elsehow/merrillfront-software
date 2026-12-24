@@ -14,7 +14,7 @@ list and never the ones below.
 | Program | What it answers | Operations |
 |---|---|---|
 | `finplan-tax` | Tax questions about a household's facts. | `canadian_pools`, `canadian_opening_basis`, `year` (see `shared/docs/tax-program.md`) |
-| `finplan-rebalance` | Which trades the rebalancing rule makes on a set of holdings, the review of a basket, and the company-drift views that feed its company limit. | `propose`, `rebalancing_rule`, `review` with `kind: "income"`, `composition_project`, `composition_optimizer`, `composition_review`, `rebalance_warnings`, `classify_securities` (`{"symbols": [...]}`) |
+| `finplan-rebalance` | Which trades the rebalancing rule makes on a set of holdings, with the review of that basket; what income a year projects to; and which asset class a security is. | `propose`, `rebalancing_rule`, `review` with `kind: "income"`, `classify_securities` (`{"symbols": [...]}`) |
 
 The forecaster is the third program and has no interface yet. Its month and its
 policies are the `sim` and `strategy` crates.

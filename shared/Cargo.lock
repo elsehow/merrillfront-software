@@ -1040,9 +1040,7 @@ dependencies = [
 name = "tax-optimize"
 version = "0.0.0-dev"
 dependencies = [
- "books",
  "domain",
- "proptest",
  "rust_decimal",
  "serde",
  "serde_json",

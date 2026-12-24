@@ -1,6 +1,6 @@
 # Company weights in the rebalancing rule
 
-For the benchmark input, deployment selection, warnings and the abstract API, see
+For the benchmark input, deployment selection and the abstract API, see
 [rebalance-api-and-warnings.md](rebalance-api-and-warnings.md).
 
 The rebalancing rule (`finplan-rebalance`, operation `propose`) takes a
@@ -26,15 +26,15 @@ a recommended tolerance.
 
 ## Native company arithmetic
 
-`tax_optimize::composition_optimizer` calls the existing Rust projection to
-compile per-symbol company exposures and frozen pre-trade target dollars.
-Rust applies the issuer constraints to every basket. See the
-[rebalancing rule](../crates/rebalance/README.md) for how it picks sales and purchases.
+`tax_optimize::composition::project` reads what a set of holdings has of each
+company and what the target asks. The
+[rebalancing rule](../crates/rebalance/README.md) picks its sales and purchases by it.
 
-The same native module applies emitted marked-dollar trades, subtracts fees,
-reprojects the result, and checks every company against the frozen target. It
-rejects oversales, unknown instruments and negative cash. The verifier
-checks source lots, quantities, gains and account funding. Explicit other-account
+`tax_optimize::composition_optimizer::review` then applies the basket's
+marked-dollar trades, subtracts fees, projects the result, and checks every company
+against the target frozen before the trades. It rejects oversales, unknown
+instruments and negative cash. The books check source lots, quantities, gains and
+account funding. Explicit other-account
 holdings affect the household target but supply no tradable lots or broker cash.
 The after projection also reports targets at the reduced post-fee value; the
 separate `fixed_target_drift_usd` is the constraint check and displayed comparison.
@@ -80,10 +80,8 @@ remain blockers. No unknown weight is normalized away.
 
 For known company drift `d`, actual unknown dollars `A`, and target unknown dollars
 `T`, the true drift is bounded by `[d - T, d + A]`. Both bounds must fit the company
-band. A company absent from all identified rows is checked too. The same native
-coefficients constrain the existing dollar optimizer and whole-share fitter.
-Native emitted-trade review reports these intervals and before/after bounds on
-maximum absolute company drift. It certifies strict improvement only when the
+band. A company absent from all identified rows is checked too. The review reports
+these intervals and before/after bounds on maximum absolute company drift. It certifies strict improvement only when the
 post-trade worst-case bound is below the pre-trade best-case bound. Unknown actual
 and target exposures never cancel by assumption. The result retains every
 interval.
@@ -102,9 +100,9 @@ projected on its stocks normalized to 100%, and its weightless stock rows (and
 those of a stock-only target) are tolerated, since their combined weight cannot
 exceed that share. A fund above the limit, or reporting a negative category
 weight (financing), is never normalized. Each normalization is listed in
-`Coverage.normalized_funds` with the share and dollars ignored and raises a
-`fund_normalized` warning. The ignored rows are assumed to follow the fund's
-stocks; that is an approximation, not derivative accounting.
+`Coverage.normalized_funds` with the share and dollars ignored. The ignored rows are
+assumed to follow the fund's stocks; that is an approximation, not derivative
+accounting.
 
 A provider's `Cash`, `Money Market` and `Cash Collateral and Margins` rows are
 read as one net category. They carry no company exposure whatever their sign,
@@ -118,6 +116,6 @@ category counts in full, so offsetting exposures cannot hide.
 usable source. Their whole value is added to unidentified stock, so they are
 admitted only under `max_unidentified_weight` and widen every drift interval.
 Any other unsourced holding remains a missing source. Listed in
-`Coverage.unsourced_symbols`; warning `unsourced_accepted`.
+`Coverage.unsourced_symbols`.
 
 A caller records both in the mandate it sends.

@@ -1,4 +1,4 @@
-# Rebalancer contract, deployment data and warnings
+# Rebalancer contract and deployment data
 
 `finplan-rebalance` applies the rebalancing rule to the request it is given.
 
@@ -51,10 +51,7 @@ struct RebalanceProposal {
     before_after: ExposureReview,
     tax_effects: TaxAssessment,
     estimated_costs: Money,
-    solver_status: SolverStatus,
-    warnings: Vec<Warning>,
 }
-
 ```
 
 These are explanatory types. The literal interface is one `finplan-rebalance`
@@ -104,72 +101,6 @@ receipt lists the withdrawals as stated.
 Tax context is richer than a jurisdiction enum. The joint US/Canadian adapter
 reports country effects before credits and retains assumptions; it is not a
 complete household tax validation.
-
-## Unified warning schema
-
-The shared Rust type is `tax_optimize::rebalance_warnings::Warning`:
-
-```rust
-struct Warning {
-    code: WarningCode,              // stable snake_case JSON enum
-    severity: Severity,             // information | caution | blocker
-    scope: String,                  // fund:VT, actual, target, proposal, etc.
-    message: String,
-    next_action: String,
-    evidence: BTreeMap<String, String>, // named dates, exact decimals, IDs, limits
-}
-struct WarningReport {
-    schema_version: u32,
-    warnings: Vec<Warning>,
-    unassessed_domains: Vec<String>,
-    execution_authority: bool,      // always false for this assessor
-}
-```
-
-A blocker describes an existing unmet requirement in its scope. This report does
-not create permissions, relax constraints, or replace admission/export gates.
-An amount such as `amount_usd` is affected exposure, not necessarily loss, error,
-or a probability. Intervals explicitly identify their subject and endpoints;
-conditional bounds are not statistical confidence intervals. Missing quantities
-remain absent/unassessed, never silently zero. Different scopes/evidence survive
-deduplication; output ordering is stable.
-
-`finplan-rebalance` operation `rebalance_warnings` accepts an evaluation date, optional
-native projection or review, source facts, identity basis, analysis assumptions
-and external typed findings. Rust owns freshness comparisons and quantitative
-warning generation, reusing native accounting results. A caller transports
-source metadata and wraps findings from its own gates. Consumers should use the
-structured vector and keep respecting export gates.
-
-## User-relevant warning inventory
-
-The `WarningCode` enum enumerates the supported codes, messages and actions. The
-following categories describe what consumers can surface:
-
-| Category | User-relevant issues |
-|---|---|
-| Data selection/provenance | No selected data; missing or invalid source/receipt; material source changes awaiting review |
-| Freshness | Holdings date and age even when acceptable; separate refresh age; missing/future dates; stale holdings/checks; mixed fund dates; failed refresh; unchanged publication |
-| Identity | Unresolved matches and affected dollars; conflicting identifiers; share-class/ADR/corporate-action issues; expired evidence; cross-date assumptions |
-| Coverage/economics | Missing stock weights; rounded zero weights; non-stock rows including zero-weight derivatives; outside-stock residuals; legacy coverage; stock-only normalization; unsupported exposure/leverage; arithmetic residue |
-| Accuracy/mandate | Explicit unknown-stock budget and dollar bounds; improvement not certified; incomplete overall error bound; assumed stress vs measured evidence; missing policy; infeasible mandate; residual drift and band breaches |
-| Account/tax assumptions | Incomplete household/sleeve scope; stale balances/quotes; provisional tax basis; omitted taxes; unverified household wash/superficial-loss and tax-credit scope |
-| Trading/execution | Omitted costs; solver disagreement; fractional/specific-lot support; ambiguous lot matching; settled cash/FX uncertainty; stale retained review; unverified recommendation; existing export blockers |
-| Assessment coverage | Domains the warning assessor did not assess; absence of a warning is not a passed check |
-
-Automatic composition generation currently covers native coverage flags/dollars,
-source dates and thresholds, identifier identity basis, stock-only target,
-selected objective/zero-cost settings, native residual/band
-results and uncertainty bounds. Readiness blockers and existing plan/export
-findings are carried through with their original details.
-
-Other codes are an explicit typed extension contract for the upstream checker that
-actually knows the facts (for example corporate actions, settlement, provisional
-basis or solver disagreements). They are not claims that every such detector has
-been implemented. Legacy planner strings are retained under an external-finding
-code rather than guessed from message text. The assessor explicitly leaves
-household scope, full tax completeness, execution/settlement and total error bounds
-unassessed; missing composition inputs add further unassessed domains.
 
 ## What the caller supplies
 

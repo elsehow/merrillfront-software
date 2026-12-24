@@ -1221,3 +1221,13 @@ fn what_is_not_in_order_is_refused_with_its_reason() {
     let dear = with(dear, &[(&format!("{FEES}/min_commission"), json!("6000"))]);
     assert!(refused(dear).starts_with("the sales' fees and the cash to keep exceed"));
 }
+
+#[test]
+fn securities_are_classed_by_their_symbols() {
+    let classify = |request| wire("classify_securities", &request);
+    let classes = json!({"SHY": "Bond", "VT": "Equity", "GLD": "Equity"});
+    let named = json!({"symbols": ["VT", "SHY", "GLD"]});
+    assert_eq!(classify(named), Ok(classes));
+    assert!(classify(json!({"symbols": []})).is_err());
+    assert!(classify(json!({"symbols": ["VT"], "x": 1})).is_err());
+}

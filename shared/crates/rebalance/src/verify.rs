@@ -275,18 +275,11 @@ fn check_composition(r: &Request, basket: &Basket, cost: Decimal, out: &mut Rece
             ]
         })
     });
-    let trades = (sold.chain(bought))
+    let trades: Vec<_> = (sold.chain(bought))
         .chain(exchanged.filter(|(_, delta)| !delta.is_zero()))
-        .map(|(symbol, delta_usd)| composition::Trade {
-            symbol: domain::symbol::Symbol::new(symbol.as_str()),
-            delta_usd,
-        })
+        .map(|(symbol, delta)| (domain::symbol::Symbol::new(symbol.as_str()), delta))
         .collect();
-    match composition::review(&composition::ReviewRequest {
-        model: r.composition.clone(),
-        trades,
-        transaction_cost_usd: cost,
-    }) {
+    match composition::review(&r.composition, &trades, cost) {
         Ok(result) => {
             // The rule has taken its company step: what is still outside is named.
             let (budget, outside): (Vec<&String>, _) = (result.violations.iter())

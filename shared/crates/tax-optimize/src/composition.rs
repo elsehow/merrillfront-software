@@ -28,7 +28,7 @@ pub enum TargetBasis {
     PublishedStockOnlyV1,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReportedCategory {
     pub reported_weight: Decimal,
@@ -36,17 +36,19 @@ pub struct ReportedCategory {
     pub(crate) unweighted_rows: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FundCoverage {
     /// Includes published stocks with unknown company identity.
     pub published_equity_weight: AllocationWeight,
     pub unweighted_equity_rows: u64,
-    pub(crate) zero_weight_equity_rows: u64,
+    /// The caller states it, and nothing here reads it.
+    #[serde(rename = "zero_weight_equity_rows")]
+    _zero_weight_equity_rows: u64,
     pub reported_categories: BTreeMap<String, ReportedCategory>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CompositionBook {
     pub funds: BTreeMap<Symbol, BTreeMap<String, AllocationWeight>>,
@@ -60,7 +62,7 @@ pub struct CompositionBook {
 
 /// Already-marked USD balances, not another lot ledger. Asset classes describe
 /// the caller's instrument sleeves, not a look-through cash/derivative ledger.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkedHolding {
     pub symbol: Symbol,
@@ -68,7 +70,7 @@ pub struct MarkedHolding {
     pub value_usd: Currency<USD>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectionRequest {
     pub schema_version: u32,
@@ -84,20 +86,20 @@ pub struct ProjectionRequest {
     /// may be ignored. Within it a HELD fund is normalized to 100% stocks and
     /// weightless stock rows in a held fund or stock-only target are tolerated.
     /// None (the default) keeps actual weights unscaled and every gap flagged.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub max_ignored_fund_weight: Option<Decimal>,
     /// Held equity instruments the owner explicitly accepts as having no usable
     /// source. Their whole marked value counts as unidentified stock, so it is
     /// admitted only under an explicit unidentified-stock budget. Any other
     /// unsourced holding remains a missing source.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[serde(default)]
     pub(crate) unsourced_as_unidentified: BTreeSet<Symbol>,
 }
 
 /// One fund compared on its published, weighted stocks alone under the
 /// request's explicit limit. A disclosed approximation, not company coverage
 /// of the ignored rows: their exposure is assumed to follow the fund's stocks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NormalizedFund {
     pub published_stock_weight: Decimal,
     /// The larger of the complement of the published stock weight and the
@@ -113,7 +115,7 @@ pub struct NormalizedFund {
     pub unweighted_stock_rows: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct DriftRow {
     pub actual_usd: Currency<USD>,
     pub target_usd: Currency<USD>,
@@ -122,13 +124,11 @@ pub struct DriftRow {
     pub drift_weight: Option<Decimal>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Coverage {
     /// Known signed cash/financing/derivative fair value; not an unresolved gap.
-    #[serde(default = "Currency::zero")]
     pub reviewed_noncompany_nav_usd: Currency<USD>,
     /// Company sensitivity beyond physical stock NAV, distinct from fair value.
-    #[serde(default = "Currency::zero")]
     pub derivative_company_exposure_usd: Currency<USD>,
     pub mapped_company_usd: Currency<USD>,
     pub unidentified_published_stock_usd: Currency<USD>,
@@ -148,11 +148,11 @@ pub struct Coverage {
     /// percentage (offsetting reserves/derivatives are not company coverage).
     pub reported_nonstock_symbols: BTreeSet<Symbol>,
     /// Funds compared on their published, weighted stocks under an explicit limit.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub normalized_funds: BTreeMap<Symbol, NormalizedFund>,
     /// Holdings explicitly accepted without a source; their dollars are part of
     /// `unidentified_published_stock_usd`, not a missing source.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub unsourced_symbols: BTreeSet<Symbol>,
 }
 
@@ -195,7 +195,7 @@ impl Coverage {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Projection {
     pub(crate) schema_version: u32,
     pub(crate) composition_id: String,

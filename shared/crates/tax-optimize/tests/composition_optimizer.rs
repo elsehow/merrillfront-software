@@ -1,6 +1,8 @@
-//! Invented integration policy, not investment validation.
+//! The company review on an invented mandate, not investment validation.
+use domain::symbol::Symbol;
+use rust_decimal::Decimal;
 use serde_json::{Value, json};
-use tax_optimize::composition_optimizer::{OptimizerRequest, ReviewRequest, prepare, review};
+use tax_optimize::composition_optimizer::{CompanyReview, review};
 
 fn fixture() -> Value {
     json!({"projection": {
@@ -17,27 +19,30 @@ fn fixture() -> Value {
         "max_company_drift_weight":"0.05"})
 }
 
-fn emitted(model: Value, trades: Value, fees: &str) -> ReviewRequest {
-    serde_json::from_value(json!({"model":model,"trades":trades,"transaction_cost_usd":fees}))
-        .unwrap()
+/// `mandate` with the value at each path, from the projection's book on, replaced.
+fn with(mut mandate: Value, facts: &[(&str, Value)]) -> Value {
+    for (path, value) in facts {
+        let (parent, key) = path.rsplit_once('/').unwrap();
+        mandate.pointer_mut(parent).unwrap()[key] = value.clone();
+    }
+    mandate
+}
+
+fn reviewed(mandate: &Value, trades: &[(&str, i64)], cost: &str) -> Result<CompanyReview, String> {
+    let mandate = serde_json::from_value(mandate.clone()).unwrap();
+    let trade = |(symbol, delta): &(&str, i64)| (Symbol::new(*symbol), Decimal::from(*delta));
+    let trades: Vec<_> = trades.iter().map(trade).collect();
+    review(&mandate, &trades, cost.parse().unwrap()).map_err(|e| e.to_string())
+}
+
+/// Whether `mandate` is refused before any trade for what is not known of a company.
+fn uncovered(mandate: &Value) -> bool {
+    reviewed(mandate, &[], "0").is_err_and(|e| e.contains("incomplete company coverage"))
 }
 
 #[test]
-fn native_constraints_and_review_conserve_cash_and_freeze_target() {
-    let request: OptimizerRequest = serde_json::from_value(fixture()).unwrap();
-    let model = prepare(&request).unwrap();
-    assert_eq!(model.band_usd.to_string(), "55.00");
-    assert_eq!(
-        model.exposures[&domain::symbol::Symbol::new("VT")]["A"].to_string(),
-        "0.5"
-    );
-    let result = review(&emitted(
-        fixture(),
-        json!([
-        {"symbol":"A","delta_usd":"-250"},{"symbol":"B","delta_usd":"240"}]),
-        "0.70",
-    ))
-    .unwrap();
+fn the_review_conserves_cash_and_freezes_the_target() {
+    let result = reviewed(&fixture(), &[("A", -250), ("B", 240)], "0.70").unwrap();
     assert!(result.within_band);
     assert!(!result.recommendation_eligible);
     assert_eq!(result.after.portfolio_usd.amount().to_string(), "1099.30");
@@ -48,146 +53,102 @@ fn native_constraints_and_review_conserve_cash_and_freeze_target() {
 
 #[test]
 fn rounding_out_of_band_is_detected() {
-    let result = review(&emitted(
-        fixture(),
-        json!([
-        {"symbol":"A","delta_usd":"-250"},{"symbol":"B","delta_usd":"230"}]),
-        "1",
-    ))
-    .unwrap();
+    let result = reviewed(&fixture(), &[("A", -250), ("B", 230)], "1").unwrap();
     assert!(!result.within_band);
     assert_eq!(result.violations, vec!["B"]);
 }
 
+const FUNDS: &str = "/projection/book/funds";
+const FACTS: &str = "/projection/book/fund_coverage";
+const ESTIMATED: &str = "/projection/book/estimated_identity_symbols";
+const UNKNOWN: &str = "/instruments/UNKNOWN";
+const BUDGET: &str = "/max_unidentified_weight";
+
 #[test]
 fn missing_candidate_estimated_identity_and_source_gaps_block() {
-    for kind in [
-        "candidate",
-        "estimated",
-        "unweighted",
-        "unmapped",
-        "misclassified",
+    for (path, value) in [
+        (UNKNOWN, json!("Equity")),
+        (ESTIMATED, json!(["A"])),
+        (&format!("{FACTS}/VT/unweighted_equity_rows"), json!(1)),
+        (&format!("{FUNDS}/VT/B"), json!("0.4")),
     ] {
-        let mut value = fixture();
-        match kind {
-            "candidate" => value["instruments"]["UNKNOWN"] = json!("Equity"),
-            "estimated" => value["projection"]["book"]["estimated_identity_symbols"] = json!(["A"]),
-            "unweighted" => {
-                value["projection"]["book"]["fund_coverage"]["VT"]["unweighted_equity_rows"] =
-                    json!(1)
-            }
-            "unmapped" => value["projection"]["book"]["funds"]["VT"]["B"] = json!("0.4"),
-            "misclassified" => value["instruments"]["A"] = json!("Bond"),
-            _ => unreachable!(),
-        }
-        assert!(
-            prepare(&serde_json::from_value(value).unwrap()).is_err(),
-            "{kind}"
-        );
+        assert!(uncovered(&with(fixture(), &[(path, value)])), "{path}");
     }
+    let mislabelled = with(fixture(), &[("/instruments/A", json!("Bond"))]);
+    assert!(reviewed(&mislabelled, &[], "0").is_err());
 }
 
 #[test]
 fn oversale_repurchase_unknown_trade_and_negative_cash_are_rejected() {
-    for trades in [
-        json!([{"symbol":"A","delta_usd":"-801"},{"symbol":"A","delta_usd":"801"}]),
-        json!([{"symbol":"B","delta_usd":"101"}]),
-        json!([{"symbol":"UNKNOWN","delta_usd":"1"}]),
+    for (trades, why) in [
+        (vec![("A", -801), ("A", 801)], "exceed marked holdings"),
+        (vec![("B", 101)], "exhaust cash"),
+        (vec![("UNKNOWN", 1)], "unknown buy instrument"),
+        (vec![("UNKNOWN", -1)], "unknown sale instrument"),
     ] {
-        assert!(review(&emitted(fixture(), trades, "0")).is_err());
+        let error = reviewed(&fixture(), &trades, "0").err().unwrap();
+        assert!(error.contains(why), "{error}");
     }
 }
 
-fn uncertain_fixture() -> Value {
-    let mut value = fixture();
-    value["projection"]["book"]["direct"]
-        .as_object_mut()
-        .unwrap()
-        .remove("A");
-    value["projection"]["book"]["funds"]["A"] = json!({"A":"0.95"});
-    value["projection"]["book"]["fund_coverage"]["A"] = json!({"published_equity_weight":"1",
-        "unweighted_equity_rows":0,"zero_weight_equity_rows":0,"reported_categories":{}});
-    value["max_unidentified_weight"] = json!("0.04");
-    value
+/// The household holds a fund, A, of which a twentieth is unidentified stock.
+fn uncertain() -> Value {
+    let known = json!({"published_equity_weight":"1", "unweighted_equity_rows":0,
+        "zero_weight_equity_rows":0, "reported_categories":{}});
+    with(
+        fixture(),
+        &[
+            ("/projection/book/direct", json!({"B":"B"})),
+            (&format!("{FUNDS}/A"), json!({"A":"0.95"})),
+            (&format!("{FACTS}/A"), known),
+            (BUDGET, json!("0.04")),
+        ],
+    )
 }
 
 #[test]
 fn quantified_unknown_stock_is_bounded_without_normalizing_it_away() {
-    let value = uncertain_fixture();
-    let model = prepare(&serde_json::from_value(value.clone()).unwrap()).unwrap();
-    assert_eq!(
-        model.uncertainty.as_ref().unwrap().actual_usd,
-        rust_decimal::Decimal::from(40)
-    );
     // Same trades as the strict case: A known 522.5 + unknown 27.5 <= 550.
-    let result = review(&emitted(
-        value,
-        json!([
-        {"symbol":"A","delta_usd":"-250"},{"symbol":"B","delta_usd":"240"}]),
-        "0.70",
-    ))
-    .unwrap();
+    let result = reviewed(&uncertain(), &[("A", -250), ("B", 240)], "0.70").unwrap();
     assert!(result.within_band);
     assert!(!result.after.complete_coverage);
     let bounds = result.uncertainty.unwrap();
+    assert_eq!(bounds.actual_before_usd, Decimal::from(40));
     assert_eq!(bounds.actual_after_usd.to_string(), "27.50");
     assert!(bounds.strict_improvement_certified);
-    assert_eq!(
-        bounds.after_max_drift_bounds_usd[1],
-        rust_decimal::Decimal::from(55)
-    );
+    assert_eq!(bounds.after_max_drift_bounds_usd[1], Decimal::from(55));
 }
 
 #[test]
 fn known_drift_inside_band_can_still_fail_worst_case_and_budget() {
-    let value = uncertain_fixture();
     // Known A = 532, inside 495 +/- 55; unknown A = 28 can put it at 560.
-    let result = review(&emitted(
-        value.clone(),
-        json!([
-        {"symbol":"A","delta_usd":"-240"},{"symbol":"B","delta_usd":"240"}]),
-        "0.70",
-    ))
-    .unwrap();
+    let result = reviewed(&uncertain(), &[("A", -240), ("B", 240)], "0.70").unwrap();
     assert!(!result.within_band);
     assert!(result.violations.contains(&"A".into()));
-    let mut too_small = value;
-    too_small["max_unidentified_weight"] = json!("0.01");
-    assert!(prepare(&serde_json::from_value(too_small).unwrap()).is_err());
+    let too_small = with(uncertain(), &[(BUDGET, json!("0.01"))]);
+    let error = reviewed(&too_small, &[], "0").err().unwrap();
+    assert!(error.contains("exceeds explicit budget"), "{error}");
 }
 
 #[test]
 fn uncertainty_policy_cannot_hide_unweighted_derivatives_estimates_or_missing_sources() {
-    for kind in ["unweighted", "derivatives", "estimated", "missing"] {
-        let mut value = uncertain_fixture();
-        match kind {
-            "unweighted" => {
-                value["projection"]["book"]["fund_coverage"]["A"]["unweighted_equity_rows"] =
-                    json!(1)
-            }
-            "derivatives" => {
-                value["projection"]["book"]["fund_coverage"]["A"]["reported_categories"]["future"] =
-                    json!({"reported_weight":"0", "rows":1, "unweighted_rows":0})
-            }
-            "estimated" => value["projection"]["book"]["estimated_identity_symbols"] = json!(["A"]),
-            "missing" => value["instruments"]["UNKNOWN"] = json!("Equity"),
-            _ => unreachable!(),
-        }
-        assert!(
-            prepare(&serde_json::from_value(value).unwrap()).is_err(),
-            "{kind}"
-        );
+    let future = json!({"reported_weight":"0", "rows":1, "unweighted_rows":0});
+    for (path, value) in [
+        (UNKNOWN, json!("Equity")),
+        (ESTIMATED, json!(["A"])),
+        (&format!("{FACTS}/A/unweighted_equity_rows"), json!(1)),
+        (&format!("{FACTS}/A/reported_categories/future"), future),
+    ] {
+        assert!(uncovered(&with(uncertain(), &[(path, value)])), "{path}");
     }
 }
 
 #[test]
 fn unknown_target_does_not_cancel_unknown_actual_or_certify_false_improvement() {
-    let mut value = uncertain_fixture();
-    value["projection"]["book"]["funds"]["VT"]["A"] = json!("0.46");
-    let result = review(&emitted(value, json!([]), "0")).unwrap();
-    let bounds = result.uncertainty.unwrap();
-    assert_eq!(bounds.target_usd, rust_decimal::Decimal::new(396, 1));
-    assert_eq!(bounds.actual_before_usd, rust_decimal::Decimal::from(40));
+    let value = with(uncertain(), &[(&format!("{FUNDS}/VT/A"), json!("0.46"))]);
+    let bounds = reviewed(&value, &[], "0").unwrap().uncertainty.unwrap();
+    assert_eq!(bounds.target_usd, Decimal::new(396, 1));
+    assert_eq!(bounds.actual_before_usd, Decimal::from(40));
     assert!(!bounds.strict_improvement_certified);
     assert_eq!(
         bounds.before_max_drift_bounds_usd,
@@ -196,101 +157,78 @@ fn unknown_target_does_not_cancel_unknown_actual_or_certify_false_improvement() 
 }
 
 #[test]
-fn explicit_nonstock_limit_admits_a_held_fund_and_normalizes_every_unit_exposure() {
+fn explicit_nonstock_limit_admits_a_held_fund_and_normalizes_it() {
     // The benchmark and a held fund both report 2% outside their stocks.
-    let mut value = fixture();
     let coverage = json!({"published_equity_weight":"0.98", "unweighted_equity_rows":0,
         "zero_weight_equity_rows":0, "reported_categories":{
             "short_term_reserves":{"reported_weight":"0.02","rows":1,"unweighted_rows":0}}});
-    value["projection"]["book"]["funds"] =
-        json!({"VT":{"A":"0.49","B":"0.49"}, "HELD":{"B":"0.98"}});
-    value["projection"]["book"]["fund_coverage"] = json!({"VT":coverage, "HELD":coverage});
-    value["projection"]["holdings"] = json!([
-        {"symbol":"A","asset_class":"Equity","value_usd":"500"},
-        {"symbol":"HELD","asset_class":"Equity","value_usd":"400"},
-        {"symbol":"USD","asset_class":"Cash","value_usd":"100"}]);
-    value["instruments"] = json!({"A":"Equity","B":"Equity","VT":"Equity","HELD":"Equity"});
-    let strict: OptimizerRequest = serde_json::from_value(value.clone()).unwrap();
-    let refused = prepare(&strict).unwrap_err().to_string();
-    assert!(refused.contains("incomplete company coverage"), "{refused}");
-    value["projection"]["max_ignored_fund_weight"] = json!("0.03");
-    let request: OptimizerRequest = serde_json::from_value(value.clone()).unwrap();
-    let model = prepare(&request).unwrap();
-    let symbol = domain::symbol::Symbol::new;
-    assert_eq!(
-        model.exposures[&symbol("HELD")]["B"],
-        rust_decimal::Decimal::ONE
+    let strict = with(
+        fixture(),
+        &[
+            (
+                FUNDS,
+                json!({"VT":{"A":"0.49","B":"0.49"}, "HELD":{"B":"0.98"}}),
+            ),
+            (FACTS, json!({"VT":coverage, "HELD":coverage})),
+            (
+                "/projection/holdings",
+                json!([
+                {"symbol":"A","asset_class":"Equity","value_usd":"500"},
+                {"symbol":"HELD","asset_class":"Equity","value_usd":"400"},
+                {"symbol":"USD","asset_class":"Cash","value_usd":"100"}]),
+            ),
+            ("/instruments/HELD", json!("Equity")),
+        ],
     );
-    assert_eq!(model.exposures[&symbol("VT")]["A"], "0.5".parse().unwrap());
-    assert_eq!(
-        model.before.companies["B"].actual_usd.amount(),
-        rust_decimal::Decimal::from(400)
-    );
-    let logged = &model.before.actual_coverage.normalized_funds[&symbol("HELD")];
-    assert_eq!(logged.ignored_usd.amount(), rust_decimal::Decimal::from(8));
-    // The emitted-trade review carries the same rescale before and after.
-    let result = review(&emitted(
-        value,
-        json!([
-        {"symbol":"A","delta_usd":"-50"},{"symbol":"HELD","delta_usd":"50"}]),
-        "0",
-    ))
-    .unwrap();
+    assert!(uncovered(&strict));
+    let limit = [("/projection/max_ignored_fund_weight", json!("0.03"))];
+    let limited = with(strict, &limit);
+    // The review carries the same rescale before the trades and after them.
+    let result = reviewed(&limited, &[("A", -50), ("HELD", 50)], "0").unwrap();
     assert!(result.within_band);
-    assert_eq!(
-        result.after.actual_coverage.normalized_funds[&symbol("HELD")]
+    let ignored = |of: &tax_optimize::composition::Projection| {
+        of.actual_coverage.normalized_funds[&Symbol::new("HELD")]
             .ignored_usd
-            .amount(),
-        rust_decimal::Decimal::from(9)
-    );
+            .amount()
+    };
+    assert_eq!(ignored(&result.after), Decimal::from(9));
+    let still = reviewed(&limited, &[], "0").unwrap().after;
+    assert_eq!(ignored(&still), Decimal::from(8));
+    assert_eq!(still.companies["B"].actual_usd.amount(), Decimal::from(400));
 }
 
 #[test]
 fn an_accepted_unsourced_holding_is_unknown_stock_and_needs_the_explicit_budget() {
-    let mut value = fixture();
-    value["projection"]["holdings"] = json!([
-        {"symbol":"A","asset_class":"Equity","value_usd":"450"},
-        {"symbol":"B","asset_class":"Equity","value_usd":"400"},
-        {"symbol":"NOSRC","asset_class":"Equity","value_usd":"50"},
-        {"symbol":"USD","asset_class":"Cash","value_usd":"100"}]);
-    value["instruments"] = json!({"A":"Equity","B":"Equity","VT":"Equity","NOSRC":"Equity"});
+    const ACCEPTED: &str = "/projection/unsourced_as_unidentified";
+    let missing = with(
+        fixture(),
+        &[
+            (
+                "/projection/holdings",
+                json!([
+                {"symbol":"A","asset_class":"Equity","value_usd":"450"},
+                {"symbol":"B","asset_class":"Equity","value_usd":"400"},
+                {"symbol":"NOSRC","asset_class":"Equity","value_usd":"50"},
+                {"symbol":"USD","asset_class":"Cash","value_usd":"100"}]),
+            ),
+            ("/instruments/NOSRC", json!("Equity")),
+            (BUDGET, json!("0.1")),
+        ],
+    );
     // Unaccepted, it is a missing source and nothing can bound it.
-    value["max_unidentified_weight"] = json!("0.1");
-    let missing: OptimizerRequest = serde_json::from_value(value.clone()).unwrap();
-    assert!(prepare(&missing).is_err());
-    value["projection"]["unsourced_as_unidentified"] = json!(["NOSRC"]);
-    let request: OptimizerRequest = serde_json::from_value(value.clone()).unwrap();
-    let model = prepare(&request).unwrap();
-    let coverage = &model.before.actual_coverage;
-    assert_eq!(
-        coverage.unidentified_published_stock_usd.amount(),
-        rust_decimal::Decimal::from(50)
-    );
-    assert_eq!(
-        coverage.missing_source_usd.amount(),
-        rust_decimal::Decimal::ZERO
-    );
-    assert!(
-        coverage
-            .unsourced_symbols
-            .contains(&domain::symbol::Symbol::new("NOSRC"))
-    );
-    let bounds = model.uncertainty.unwrap();
-    assert_eq!(bounds.actual_usd, rust_decimal::Decimal::from(50));
-    assert_eq!(
-        bounds.instrument_weights[&domain::symbol::Symbol::new("NOSRC")],
-        rust_decimal::Decimal::ONE
-    );
+    assert!(uncovered(&missing));
+    let accepted = with(missing, &[(ACCEPTED, json!(["NOSRC"]))]);
+    let result = reviewed(&accepted, &[], "0").unwrap();
+    let coverage = &result.after.actual_coverage;
+    assert_eq!(coverage.missing_source_usd.amount(), Decimal::ZERO);
+    assert!(coverage.unsourced_symbols.contains(&Symbol::new("NOSRC")));
+    let bounds = result.uncertainty.unwrap();
+    assert_eq!(bounds.actual_before_usd, Decimal::from(50));
     // Acceptance alone is not coverage: without a budget, or above it, it is refused.
-    let mut strict = value.clone();
-    strict
-        .as_object_mut()
-        .unwrap()
-        .remove("max_unidentified_weight");
-    assert!(prepare(&serde_json::from_value(strict).unwrap()).is_err());
-    value["max_unidentified_weight"] = json!("0.04");
-    assert!(prepare(&serde_json::from_value(value.clone()).unwrap()).is_err());
+    assert!(uncovered(&with(accepted.clone(), &[(BUDGET, json!(null))])));
+    let above = with(accepted.clone(), &[(BUDGET, json!("0.04"))]);
+    assert!(reviewed(&above, &[], "0").is_err());
     // A symbol that does have a source cannot be waved through this way.
-    value["projection"]["unsourced_as_unidentified"] = json!(["A"]);
-    assert!(prepare(&serde_json::from_value(value).unwrap()).is_err());
+    let sourced = with(accepted, &[(ACCEPTED, json!(["A"]))]);
+    assert!(reviewed(&sourced, &[], "0").is_err());
 }

@@ -258,11 +258,6 @@ fn held_fund_is_unscaled_without_an_explicit_limit_and_differs_from_its_own_targ
     // The new field is absent from serialized output unless a rescale happened.
     let text = serde_json::to_string(&p).unwrap();
     assert!(!text.contains("normalized_funds"));
-    assert!(
-        !serde_json::to_string(&held_with_limit(None))
-            .unwrap()
-            .contains("max_ignored_fund")
-    );
     conserved(&p);
 }
 

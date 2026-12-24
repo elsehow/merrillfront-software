@@ -1,6 +1,5 @@
-//! Company constraints and emitted-trade review for the existing lot optimizer.
-//! No competing solver or tax objective. Targets and band dollars are frozen at
-//! the pre-trade household value; fees reduce cash, never the target mandate.
+//! The company review of a basket the rule chose. Targets and band dollars are
+//! frozen at the pre-trade household value; fees reduce cash, never the target.
 use crate::composition::{
     CompositionError, Coverage, MarkedHolding, Projection, ProjectionRequest, project,
 };
@@ -11,7 +10,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OptimizerRequest {
     pub projection: ProjectionRequest,
@@ -40,23 +39,6 @@ impl OptimizerRequest {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct CompanyModel {
-    pub before: Projection,
-    pub band_usd: Decimal,
-    pub(crate) numerical_tolerance_usd: Decimal,
-    pub exposures: BTreeMap<Symbol, BTreeMap<String, Decimal>>,
-    pub uncertainty: Option<UncertaintyModel>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UncertaintyModel {
-    pub(crate) maximum_usd: Decimal,
-    pub actual_usd: Decimal,
-    pub target_usd: Decimal,
-    pub instrument_weights: BTreeMap<Symbol, Decimal>,
-}
-
 fn quantified_stocks(coverage: &Coverage) -> bool {
     coverage.noncompany_usd() == coverage.unidentified_published_stock_usd
         && coverage.legacy_unverified_symbols.is_empty()
@@ -74,73 +56,48 @@ fn acceptable(projection: &Projection, bounded: bool) -> bool {
     }
 }
 
-fn require(ok: bool, message: &str) -> Result<(), CompositionError> {
-    if ok {
-        Ok(())
-    } else {
-        Err(CompositionError(message.into()))
-    }
+fn unidentified(coverage: &Coverage) -> Decimal {
+    coverage.unidentified_published_stock_usd.amount()
 }
 
-pub fn prepare(request: &OptimizerRequest) -> Result<CompanyModel, CompositionError> {
+/// The household before the trades, once its holdings and every security it may
+/// trade have the company coverage the request asks for.
+fn covered(request: &OptimizerRequest) -> Result<Projection, CompositionError> {
     require(
         request.projection.schema_version == 2,
         "optimizer requires schema 2",
-    )?;
-    require(
-        request.max_company_drift_weight >= Decimal::ZERO
-            && request.max_company_drift_weight <= Decimal::ONE,
-        "invalid company drift band",
     )?;
     require(
         request.instruments.len() <= 10_000,
         "too many optimizer instruments",
     )?;
     let before = project(&request.projection)?;
+    let bounded = request.max_unidentified_weight.is_some();
     if let Some(weight) = request.max_unidentified_weight {
         require(
             weight >= Decimal::ZERO && weight <= Decimal::ONE,
             "invalid unidentified exposure budget",
         )?;
     }
-    let bounded = request.max_unidentified_weight.is_some();
-    require(
-        before.portfolio_usd > Currency::zero(),
-        "empty optimizer portfolio",
-    )?;
     require(
         acceptable(&before, bounded),
         "incomplete company coverage in portfolio or target",
     )?;
-    let mut uncertainty = request
-        .max_unidentified_weight
-        .map(|weight| UncertaintyModel {
-            maximum_usd: before.portfolio_usd.amount() * weight,
-            actual_usd: before
-                .actual_coverage
-                .unidentified_published_stock_usd
-                .amount(),
-            target_usd: before
-                .target_coverage
-                .unidentified_published_stock_usd
-                .amount(),
-            instrument_weights: BTreeMap::new(),
-        });
-    if let Some(bounds) = &uncertainty {
+    if let Some(weight) = request.max_unidentified_weight {
+        let maximum = before.portfolio_usd.amount() * weight;
         require(
-            bounds.actual_usd <= bounds.maximum_usd && bounds.target_usd <= bounds.maximum_usd,
+            unidentified(&before.actual_coverage) <= maximum
+                && unidentified(&before.target_coverage) <= maximum,
             "initial unidentified exposure exceeds explicit budget",
         )?;
     }
     for holding in &request.projection.holdings {
-        if holding.asset_class != AssetClass::Cash {
-            require(
-                request.instruments.get(&holding.symbol) == Some(&holding.asset_class),
-                "holding classification differs from optimizer instrument",
-            )?;
-        }
+        require(
+            holding.asset_class == AssetClass::Cash
+                || request.instruments.get(&holding.symbol) == Some(&holding.asset_class),
+            "holding classification differs from optimizer instrument",
+        )?;
     }
-    let mut exposures = BTreeMap::new();
     for (symbol, asset_class) in &request.instruments {
         require(
             *asset_class != AssetClass::Cash,
@@ -159,59 +116,26 @@ pub fn prepare(request: &OptimizerRequest) -> Result<CompanyModel, CompositionEr
             asset_class: *asset_class,
             value_usd: Currency::new(Decimal::ONE),
         }];
-        let projected = project(&unit)?;
         require(
-            acceptable(&projected, bounded),
+            acceptable(&project(&unit)?, bounded),
             &format!(
                 "incomplete company coverage for candidate {}",
                 symbol.as_str()
             ),
         )?;
-        if let Some(bounds) = &mut uncertainty {
-            bounds.instrument_weights.insert(
-                symbol.clone(),
-                projected
-                    .actual_coverage
-                    .unidentified_published_stock_usd
-                    .amount(),
-            );
-        }
-        exposures.insert(
-            symbol.clone(),
-            projected
-                .companies
-                .into_iter()
-                .filter(|(_, row)| row.actual_usd != Currency::zero())
-                .map(|(company, row)| (company, row.actual_usd.amount()))
-                .collect(),
-        );
     }
-    Ok(CompanyModel {
-        band_usd: before.portfolio_usd.amount() * request.max_company_drift_weight,
-        numerical_tolerance_usd: Decimal::new(2, 2),
-        before,
-        exposures,
-        uncertainty,
-    })
+    Ok(before)
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Trade {
-    pub symbol: Symbol,
-    /// Positive buy, negative sale. Lot/quantity checks remain in the lot engine.
-    pub delta_usd: Decimal,
+fn require(ok: bool, message: &str) -> Result<(), CompositionError> {
+    if ok {
+        Ok(())
+    } else {
+        Err(CompositionError(message.into()))
+    }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReviewRequest {
-    pub model: OptimizerRequest,
-    pub trades: Vec<Trade>,
-    pub transaction_cost_usd: Decimal,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 pub struct CompanyReview {
     pub(crate) before: Projection,
     pub after: Projection,
@@ -224,7 +148,7 @@ pub struct CompanyReview {
     pub uncertainty: Option<UncertaintyReview>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 pub struct UncertaintyReview {
     pub(crate) maximum_usd: Decimal,
     pub actual_before_usd: Decimal,
@@ -254,21 +178,18 @@ fn max_drift_bounds(
     [lower, upper]
 }
 
-pub fn review(request: &ReviewRequest) -> Result<CompanyReview, CompositionError> {
-    let model = prepare(&request.model)?;
-    let maximum = Decimal::from(1_000_000_000_000_000_i64);
-    require(
-        request.transaction_cost_usd >= Decimal::ZERO && request.transaction_cost_usd <= maximum,
-        "negative or out-of-range transaction cost",
-    )?;
-    require(request.trades.len() <= 100_000, "too many emitted trades")?;
-    require(
-        request.trades.iter().all(|t| t.delta_usd.abs() <= maximum),
-        "out-of-range emitted trade",
-    )?;
+/// Review `trades`, each a security and its signed dollars, with their `cost`.
+pub fn review(
+    request: &OptimizerRequest,
+    trades: &[(Symbol, Decimal)],
+    cost: Decimal,
+) -> Result<CompanyReview, CompositionError> {
+    let before = covered(request)?;
+    let band = before.portfolio_usd.amount() * request.max_company_drift_weight;
+    let tolerance = Decimal::new(2, 2);
     let mut values: BTreeMap<Symbol, Decimal> = BTreeMap::new();
     let mut cash = Decimal::ZERO;
-    for holding in &request.model.projection.holdings {
+    for holding in &request.projection.holdings {
         if holding.asset_class == AssetClass::Cash {
             cash += holding.value_usd.amount();
         } else {
@@ -276,42 +197,34 @@ pub fn review(request: &ReviewRequest) -> Result<CompanyReview, CompositionError
         }
     }
     // Apply gross sales first: a same-symbol buy cannot conceal an oversale.
-    for trade in request
-        .trades
-        .iter()
-        .filter(|t| t.delta_usd < Decimal::ZERO)
-    {
+    for (symbol, delta) in trades.iter().filter(|(_, delta)| *delta < Decimal::ZERO) {
         require(
-            request.model.instruments.contains_key(&trade.symbol),
+            request.instruments.contains_key(symbol),
             "unknown sale instrument",
         )?;
-        let value = values.entry(trade.symbol.clone()).or_default();
-        *value += trade.delta_usd;
+        let value = values.entry(symbol.clone()).or_default();
+        *value += delta;
         require(
             *value >= Decimal::ZERO,
             "emitted sales exceed marked holdings",
         )?;
-        cash -= trade.delta_usd;
+        cash -= delta;
     }
-    for trade in request
-        .trades
-        .iter()
-        .filter(|t| t.delta_usd >= Decimal::ZERO)
-    {
+    for (symbol, delta) in trades.iter().filter(|(_, delta)| *delta >= Decimal::ZERO) {
         require(
-            request.model.instruments.contains_key(&trade.symbol),
+            request.instruments.contains_key(symbol),
             "unknown buy instrument",
         )?;
-        *values.entry(trade.symbol.clone()).or_default() += trade.delta_usd;
-        cash -= trade.delta_usd;
+        *values.entry(symbol.clone()).or_default() += delta;
+        cash -= delta;
     }
-    cash -= request.transaction_cost_usd;
+    cash -= cost;
     require(cash >= Decimal::ZERO, "emitted trades exhaust cash")?;
-    let mut after_request = request.model.projection.clone();
+    let mut after_request = request.projection.clone();
     after_request.holdings = values
         .into_iter()
         .map(|(symbol, value)| MarkedHolding {
-            asset_class: request.model.instruments[&symbol],
+            asset_class: request.instruments[&symbol],
             symbol,
             value_usd: Currency::new(value),
         })
@@ -323,64 +236,54 @@ pub fn review(request: &ReviewRequest) -> Result<CompanyReview, CompositionError
     });
     let after = project(&after_request)?;
     let mut drifts = BTreeMap::new();
-    for company in model.before.companies.keys().chain(after.companies.keys()) {
+    for company in before.companies.keys().chain(after.companies.keys()) {
         let actual = after
             .companies
             .get(company)
             .map_or(Decimal::ZERO, |r| r.actual_usd.amount());
-        let target = model
-            .before
+        let target = before
             .companies
             .get(company)
             .map_or(Decimal::ZERO, |r| r.target_usd.amount());
         drifts.insert(company.clone(), actual - target);
     }
-    let actual_unknown = model.uncertainty.as_ref().map_or(Decimal::ZERO, |_| {
-        after
-            .actual_coverage
-            .unidentified_published_stock_usd
-            .amount()
-    });
-    let target_unknown = model
-        .uncertainty
-        .as_ref()
-        .map_or(Decimal::ZERO, |u| u.target_usd);
+    let actual_unknown = unidentified(&after.actual_coverage);
+    let target_unknown = unidentified(&before.target_coverage);
     let mut violations: Vec<_> = drifts
         .iter()
         .filter(|(_, drift)| {
-            **drift - target_unknown < -model.band_usd - model.numerical_tolerance_usd
-                || **drift + actual_unknown > model.band_usd + model.numerical_tolerance_usd
+            **drift - target_unknown < -band - tolerance
+                || **drift + actual_unknown > band + tolerance
         })
         .map(|(company, _)| company.clone())
         .collect();
-    let uncertainty = model.uncertainty.map(|u| {
-        if actual_unknown > u.maximum_usd + model.numerical_tolerance_usd {
+    let uncertainty = request.max_unidentified_weight.map(|weight| {
+        let maximum = before.portfolio_usd.amount() * weight;
+        let actual_before = unidentified(&before.actual_coverage);
+        if actual_unknown > maximum + tolerance {
             violations.push("unidentified_exposure_budget".into());
         }
-        if actual_unknown.max(target_unknown) > model.band_usd + model.numerical_tolerance_usd {
+        if actual_unknown.max(target_unknown) > band + tolerance {
             violations.push("unidentified_company".into());
         }
         let before_bounds = max_drift_bounds(
-            model
-                .before
-                .companies
-                .values()
-                .map(|r| r.drift_usd.amount()),
-            u.actual_usd,
-            u.target_usd,
+            before.companies.values().map(|r| r.drift_usd.amount()),
+            actual_before,
+            target_unknown,
         );
-        let after_bounds = max_drift_bounds(drifts.values().copied(), actual_unknown, u.target_usd);
+        let after_bounds =
+            max_drift_bounds(drifts.values().copied(), actual_unknown, target_unknown);
         UncertaintyReview {
-            maximum_usd: u.maximum_usd,
-            actual_before_usd: u.actual_usd,
+            maximum_usd: maximum,
+            actual_before_usd: actual_before,
             actual_after_usd: actual_unknown,
-            target_usd: u.target_usd,
+            target_usd: target_unknown,
             company_drift_intervals_usd: drifts
                 .iter()
                 .map(|(company, drift)| {
                     (
                         company.clone(),
-                        [*drift - u.target_usd, *drift + actual_unknown],
+                        [*drift - target_unknown, *drift + actual_unknown],
                     )
                 })
                 .collect(),
@@ -390,10 +293,10 @@ pub fn review(request: &ReviewRequest) -> Result<CompanyReview, CompositionError
         }
     });
     Ok(CompanyReview {
-        before: model.before,
+        before,
         after,
-        band_usd: model.band_usd,
-        numerical_tolerance_usd: model.numerical_tolerance_usd,
+        band_usd: band,
+        numerical_tolerance_usd: tolerance,
         fixed_target_drift_usd: drifts,
         within_band: violations.is_empty(),
         violations,

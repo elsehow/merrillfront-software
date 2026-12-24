@@ -1,11 +1,11 @@
 //! Invented holdings, no market data or forecasts.
 use domain::currency::{Currency, USD};
 use rust_decimal::Decimal;
-use serde_json::json;
+use serde_json::{Value, json};
 use tax_optimize::composition::{ProjectionRequest, project};
 
-fn request() -> ProjectionRequest {
-    serde_json::from_value(json!({
+fn wire() -> Value {
+    json!({
         "schema_version":2, "composition_id":"a".repeat(64), "target_fund":"VT",
         "book":{"funds":{"VT":{"A":"0.6","B":"0.4"},"OTHER":{"A":"0.2","B":"0.8"}},
                 "direct":{"A":"A","A.B":"A"},
@@ -21,8 +21,11 @@ fn request() -> ProjectionRequest {
             {"symbol":"BOND","asset_class":"Bond","value_usd":"200"},
             {"symbol":"USD","asset_class":"Cash","value_usd":"100"}
         ]
-    }))
-    .unwrap()
+    })
+}
+
+fn request() -> ProjectionRequest {
+    serde_json::from_value(wire()).unwrap()
 }
 
 fn usd(n: i64) -> Currency<USD> {
@@ -84,11 +87,11 @@ fn missing_actual_and_target_never_cancel_into_complete_coverage() {
 #[test]
 fn malformed_allocations_and_weights_are_rejected_at_deserialization() {
     for weight in ["-0.1", "1.1", "NaN"] {
-        let mut v = serde_json::to_value(request()).unwrap();
+        let mut v = wire();
         v["book"]["funds"]["VT"]["A"] = json!(weight);
         assert!(serde_json::from_value::<ProjectionRequest>(v).is_err());
     }
-    let mut v = serde_json::to_value(request()).unwrap();
+    let mut v = wire();
     v["allocation"]["equity"] = json!("0.8");
     assert!(serde_json::from_value::<ProjectionRequest>(v).is_err());
 }
