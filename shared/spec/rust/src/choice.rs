@@ -274,21 +274,22 @@ fn goes_with(i: usize, whole: bool, j: usize, other: bool) -> bool {
     }
 }
 
-/// Whether the parts of a share that the security of `offers[at]` holds go
-/// with that lot, and what they are worth. They go with the last of the
+/// What the parts of a share that the security of `offers[at]` holds are worth,
+/// when they go with that lot; else nothing. They go with the last of the
 /// security's lots that has a whole share, in the order given; with its first
 /// lot when none has one; and with none when a lot of it may not go entire.
-fn parts(offers: &[Offer], unit: u64, at: usize) -> Option<(bool, u128)> {
+/// The scan starts at the end, where the lot they go with is.
+fn parts(offers: &[Offer], unit: u64, at: usize) -> Option<u128> {
     let lot = offers[at];
     let whole = lot.left >= unit;
-    let mut here = true;
     let mut worth = 0u128;
-    let mut j = 0;
-    while j < offers.len() {
+    let mut j = offers.len();
+    while j > 0 {
+        j -= 1;
         let other = offers[j];
         if other.security == lot.security {
             if goes_with(at, whole, j, other.left >= unit) || !other.entire {
-                here = false;
+                return Some(0);
             }
             let part = other.left % unit;
             let Some(more) = other.price.checked_mul(part as u128) else {
@@ -299,9 +300,8 @@ fn parts(offers: &[Offer], unit: u64, at: usize) -> Option<(bool, u128)> {
             };
             worth = sum;
         }
-        j += 1;
     }
-    Some((here, worth))
+    Some(worth)
 }
 
 /// What a walk takes of `offers[at]`: its whole shares, the last bringing the
@@ -310,14 +310,9 @@ fn parts(offers: &[Offer], unit: u64, at: usize) -> Option<(bool, u128)> {
 fn piece(offers: &[Offer], unit: u64, at: usize) -> Option<Item> {
     let lot = offers[at];
     let count = lot.left / unit;
-    let Some((here, parts)) = (if lot.entire {
-        parts(offers, unit, at)
-    } else {
-        Some((false, 0))
-    }) else {
+    let Some(along) = parts(offers, unit, at) else {
         return None;
     };
-    let along = if here { parts } else { 0 };
     if count > 0 {
         let Some(each) = lot.price.checked_mul(unit as u128) else {
             return None;
@@ -341,15 +336,17 @@ fn piece(offers: &[Offer], unit: u64, at: usize) -> Option<Item> {
 /// Whether selling `taken` pieces of each lot leaves the security of
 /// `offers[at]` no whole share, when all its lots may go entire: then they do.
 fn leaves(offers: &[Offer], unit: u64, taken: &[u64], at: usize) -> bool {
+    if taken[at] < offers[at].left / unit {
+        return false;
+    }
     let security = offers[at].security;
-    let mut all = true;
     let mut some = false;
     let mut j = 0;
     while j < offers.len() {
         let other = offers[j];
         if other.security == security {
             if !other.entire || taken[j] < other.left / unit {
-                all = false;
+                return false;
             }
             if taken[j] > 0 {
                 some = true;
@@ -357,7 +354,18 @@ fn leaves(offers: &[Offer], unit: u64, taken: &[u64], at: usize) -> bool {
         }
         j += 1;
     }
-    all && some
+    some
+}
+
+/// [`leaves`], without a second look at a lot of `gone`, a security known to be
+/// left no whole share.
+fn goes(offers: &[Offer], unit: u64, taken: &[u64], at: usize, gone: Option<usize>) -> bool {
+    if let Some(security) = gone {
+        if security == offers[at].security {
+            return true;
+        }
+    }
+    leaves(offers, unit, taken, at)
 }
 
 /// The share units sold of each lot when `taken` pieces of each are: whole
@@ -369,14 +377,11 @@ pub fn units_sold(offers: &[Offer], unit: u64, taken: &[u64]) -> Option<Vec<u64>
         return None;
     }
     let mut sold: Vec<u64> = Vec::new();
+    let mut gone = None;
     let mut i = 0;
     while i < offers.len() {
-        let all = if offers[i].entire {
-            leaves(offers, unit, taken, i)
-        } else {
-            false
-        };
-        if all {
+        if goes(offers, unit, taken, i, gone) {
+            gone = Some(offers[i].security);
             sold.push(offers[i].left);
         } else {
             let Some(units) = taken[i].checked_mul(unit) else {
@@ -389,13 +394,8 @@ pub fn units_sold(offers: &[Offer], unit: u64, taken: &[u64]) -> Option<Vec<u64>
     Some(sold)
 }
 
-/// Sell down a sleeve to the first point of its walk worth `need`, or all of
-/// it: the share units sold of each of `offers`, which are in the order of the
-/// walk. None when they are not, a share is no units, or a worth does not fit.
-pub fn sell_down(offers: &[Offer], unit: u64, need: u128) -> Option<Vec<u64>> {
-    if unit == 0 {
-        return None;
-    }
+/// What a walk takes of each lot of a sleeve.
+fn sleeve(offers: &[Offer], unit: u64) -> Option<Vec<Item>> {
     let mut items: Vec<Item> = Vec::new();
     let mut i = 0;
     while i < offers.len() {
@@ -405,10 +405,29 @@ pub fn sell_down(offers: &[Offer], unit: u64, need: u128) -> Option<Vec<u64>> {
         items.push(item);
         i += 1;
     }
-    let Some(taken) = walk(&items, need) else {
+    Some(items)
+}
+
+/// The share units of each of `offers` that a walk over `items`, what it takes
+/// of each, sells down to its first point worth `need`.
+fn sell(offers: &[Offer], unit: u64, items: &[Item], need: u128) -> Option<Vec<u64>> {
+    let Some(taken) = walk(items, need) else {
         return None;
     };
     units_sold(offers, unit, &taken)
+}
+
+/// Sell down a sleeve to the first point of its walk worth `need`, or all of
+/// it: the share units sold of each of `offers`, which are in the order of the
+/// walk. None when they are not, a share is no units, or a worth does not fit.
+pub fn sell_down(offers: &[Offer], unit: u64, need: u128) -> Option<Vec<u64>> {
+    if unit == 0 {
+        return None;
+    }
+    let Some(items) = sleeve(offers, unit) else {
+        return None;
+    };
+    sell(offers, unit, &items, need)
 }
 
 /// The cents of stock a review sells, and buys, to come back inside `band`

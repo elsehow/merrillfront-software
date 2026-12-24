@@ -161,7 +161,7 @@ theorem sells : SellsDown lot 10 550 sold := by
     · exact all.2.2.2
 
 /-- No more than is left, in the order of the walk, and the first security goes entire. -/
-example : ∀ a, sold a ≤ (lot a).left.val := (sells_down_means (by omega) in_walk sells).1
+example : ∀ a, sold a ≤ (lot a).left.val := (sells_means (by omega) in_walk sells).1
 
 /-- The translated function sells those units. -/
 theorem sell_down_answers (s : Slice Offer) (h : s.val = lots) :

@@ -3548,82 +3548,70 @@ def choice.goes_with
 @[rust_loop_body]
 def choice.parts_loop.body
   (offers : Slice choice.Offer) (unit : Std.U64) («at» : Std.Usize)
-  (i : Std.Usize) (whole : Bool) (here : Bool) (worth : Std.U128)
-  (j : Std.Usize) :
-  Result (ControlFlow (Bool × Std.U128 × Std.Usize) (Option (Bool ×
-    Std.U128)))
+  (i : Std.Usize) (whole : Bool) (worth : Std.U128) (j : Std.Usize) :
+  Result (ControlFlow (Std.U128 × Std.Usize) (Option Std.U128))
   := do
-  let i1 := Slice.len offers
-  if j < i1
+  if j > 0#usize
   then
-    let other ← Slice.index_usize offers j
+    let j1 ← j - 1#usize
+    let other ← Slice.index_usize offers j1
     if other.security = i
     then
-      let b ← choice.goes_with «at» whole j (other.left >= unit)
-      let here1 ←
-        if b
-        then ok false
-        else if other.entire
-             then ok here
-             else ok false
-      let part ← other.left % unit
-      let i2 ← lift (UScalar.cast .U128 part)
-      let o ← lift (U128.checked_mul other.price i2)
-      match o with
-      | none => ok (done none)
-      | some more =>
-        let o1 ← lift (U128.checked_add worth more)
-        match o1 with
-        | none => ok (done none)
-        | some sum => let j1 ← j + 1#usize
-                      ok (cont (here1, sum, j1))
-    else let j1 ← j + 1#usize
-         ok (cont (here, worth, j1))
-  else ok (done (some (here, worth)))
+      let b ← choice.goes_with «at» whole j1 (other.left >= unit)
+      if b
+      then ok (done (some 0#u128))
+      else
+        if other.entire
+        then
+          let part ← other.left % unit
+          let i1 ← lift (UScalar.cast .U128 part)
+          let o ← lift (U128.checked_mul other.price i1)
+          match o with
+          | none => ok (done none)
+          | some more =>
+            let o1 ← lift (U128.checked_add worth more)
+            match o1 with
+            | none => ok (done none)
+            | some sum => ok (cont (sum, j1))
+        else ok (done (some 0#u128))
+    else ok (cont (worth, j1))
+  else ok (done (some worth))
 
 /-- [books::choice::parts]: loop 0:
     Source: 'src/choice.rs', lines 287:4-305:1 -/
 @[rust_loop]
 def choice.parts_loop
   (offers : Slice choice.Offer) (unit : Std.U64) («at» : Std.Usize)
-  (i : Std.Usize) (whole : Bool) (here : Bool) (worth : Std.U128)
-  (j : Std.Usize) :
-  Result (Option (Bool × Std.U128))
+  (i : Std.Usize) (whole : Bool) (worth : Std.U128) (j : Std.Usize) :
+  Result (Option Std.U128)
   := do
   loop
-    (fun (here1, worth1, j1) => choice.parts_loop.body offers unit «at» i
-      whole here1 worth1 j1)
-    (here, worth, j)
+    (fun (worth1, j1) => choice.parts_loop.body offers unit «at» i whole
+      worth1 j1)
+    (worth, j)
 
 /-- [books::choice::parts]:
-    Source: 'src/choice.rs', lines 281:0-305:1 -/
+    Source: 'src/choice.rs', lines 282:0-305:1 -/
 def choice.parts
   (offers : Slice choice.Offer) (unit : Std.U64) («at» : Std.Usize) :
-  Result (Option (Bool × Std.U128))
+  Result (Option Std.U128)
   := do
   let lot ← Slice.index_usize offers «at»
-  choice.parts_loop offers unit «at» lot.security (lot.left >= unit) true
-    0#u128 0#usize
+  let j := Slice.len offers
+  choice.parts_loop offers unit «at» lot.security (lot.left >= unit) 0#u128 j
 
 /-- [books::choice::piece]:
-    Source: 'src/choice.rs', lines 310:0-339:1 -/
+    Source: 'src/choice.rs', lines 310:0-334:1 -/
 def choice.piece
   (offers : Slice choice.Offer) (unit : Std.U64) («at» : Std.Usize) :
   Result (Option choice.Item)
   := do
   let lot ← Slice.index_usize offers «at»
   let count ← lot.left / unit
-  let o ←
-    if lot.entire
-    then choice.parts offers unit «at»
-    else ok (some (false, 0#u128))
+  let o ← choice.parts offers unit «at»
   match o with
   | none => ok none
-  | some p =>
-    let (here, parts) := p
-    let along ← if here
-                  then ok parts
-                  else ok 0#u128
+  | some along =>
     if count > 0#u64
     then
       let i ← lift (UScalar.cast .U128 unit)
@@ -3641,117 +3629,125 @@ def choice.piece
           { rank := lot.rank, count := 0#u64, each := along, last := 0#u128 })
 
 /-- [books::choice::leaves]: loop body 0:
-    Source: 'src/choice.rs', lines 348:4-359:5 -/
+    Source: 'src/choice.rs', lines 345:4-358:1 -/
 @[rust_loop_body]
 def choice.leaves_loop.body
   (offers : Slice choice.Offer) (unit : Std.U64) (taken : Slice Std.U64)
-  (security : Std.Usize) (all : Bool) (some1 : Bool) (j : Std.Usize) :
-  Result (ControlFlow (Bool × Bool × Std.Usize) (Bool × Bool))
+  (security : Std.Usize) (some1 : Bool) (j : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
   := do
   let i := Slice.len offers
   if j < i
   then
     let other ← Slice.index_usize offers j
-    let (all1, some2) ←
-      if other.security = security
+    if other.security = security
+    then
+      if other.entire
       then
-        do
-        let all2 ←
-          if other.entire
-          then
-            do
-            let i1 ← Slice.index_usize taken j
-            let i2 ← other.left / unit
-            if i1 < i2
-            then ok false
-            else ok all
-          else ok false
         let i1 ← Slice.index_usize taken j
-        let b ← if i1 > 0#u64
-                  then ok true
-                  else ok some1
-        ok (all2, b)
-      else ok (all, some1)
-    let j1 ← j + 1#usize
-    ok (cont (all1, some2, j1))
-  else ok (done (all, some1))
+        let i2 ← other.left / unit
+        if i1 < i2
+        then ok (done false)
+        else
+          let some2 ← if i1 > 0#u64
+                        then ok true
+                        else ok some1
+          let j1 ← j + 1#usize
+          ok (cont (some2, j1))
+      else ok (done false)
+    else let j1 ← j + 1#usize
+         ok (cont (some1, j1))
+  else ok (done some1)
 
 /-- [books::choice::leaves]: loop 0:
-    Source: 'src/choice.rs', lines 348:4-359:5 -/
+    Source: 'src/choice.rs', lines 345:4-358:1 -/
 @[rust_loop]
 def choice.leaves_loop
   (offers : Slice choice.Offer) (unit : Std.U64) (taken : Slice Std.U64)
-  (security : Std.Usize) (all : Bool) (some1 : Bool) (j : Std.Usize) :
-  Result (Bool × Bool)
+  (security : Std.Usize) (some1 : Bool) (j : Std.Usize) :
+  Result Bool
   := do
   loop
-    (fun (all1, some2, j1) => choice.leaves_loop.body offers unit taken
-      security all1 some2 j1)
-    (all, some1, j)
+    (fun (some2, j1) => choice.leaves_loop.body offers unit taken security
+      some2 j1)
+    (some1, j)
 
 /-- [books::choice::leaves]:
-    Source: 'src/choice.rs', lines 343:0-361:1 -/
+    Source: 'src/choice.rs', lines 338:0-358:1 -/
 def choice.leaves
   (offers : Slice choice.Offer) (unit : Std.U64) (taken : Slice Std.U64)
   («at» : Std.Usize) :
   Result Bool
   := do
+  let i ← Slice.index_usize taken «at»
   let o ← Slice.index_usize offers «at»
-  let (all, some1) ←
-    choice.leaves_loop offers unit taken o.security true false 0#usize
-  if all
-  then ok some1
-  else ok false
+  let i1 ← o.left / unit
+  if i < i1
+  then ok false
+  else choice.leaves_loop offers unit taken o.security false 0#usize
+
+/-- [books::choice::goes]:
+    Source: 'src/choice.rs', lines 362:0-369:1 -/
+def choice.goes
+  (offers : Slice choice.Offer) (unit : Std.U64) (taken : Slice Std.U64)
+  («at» : Std.Usize) (gone : Option Std.Usize) :
+  Result Bool
+  := do
+  match gone with
+  | none => choice.leaves offers unit taken «at»
+  | some security =>
+    let o ← Slice.index_usize offers «at»
+    if security = o.security
+    then ok true
+    else choice.leaves offers unit taken «at»
 
 /-- [books::choice::units_sold]: loop body 0:
-    Source: 'src/choice.rs', lines 373:4-390:1
+    Source: 'src/choice.rs', lines 382:4-395:1
     Visibility: public -/
 @[rust_loop_body]
 def choice.units_sold_loop.body
   (offers : Slice choice.Offer) (unit : Std.U64) (taken : Slice Std.U64)
-  (sold : alloc.vec.Vec Std.U64) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U64) × Std.Usize) (Option
-    (alloc.vec.Vec Std.U64)))
+  (sold : alloc.vec.Vec Std.U64) (gone : Option Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U64) × (Option Std.Usize) ×
+    Std.Usize) (Option (alloc.vec.Vec Std.U64)))
   := do
   let i1 := Slice.len offers
   if i < i1
   then
-    let o ← Slice.index_usize offers i
-    let all ←
-      if o.entire
-      then choice.leaves offers unit taken i
-      else ok false
-    if all
+    let b ← choice.goes offers unit taken i gone
+    if b
     then
+      let o ← Slice.index_usize offers i
       let sold1 ← alloc.vec.Vec.push sold o.left
       let i2 ← i + 1#usize
-      ok (cont (sold1, i2))
+      ok (cont (sold1, some o.security, i2))
     else
       let i2 ← Slice.index_usize taken i
-      let o1 ← lift (U64.checked_mul i2 unit)
-      match o1 with
+      let o ← lift (U64.checked_mul i2 unit)
+      match o with
       | none => ok (done none)
       | some units =>
         let sold1 ← alloc.vec.Vec.push sold units
         let i3 ← i + 1#usize
-        ok (cont (sold1, i3))
+        ok (cont (sold1, gone, i3))
   else ok (done (some sold))
 
 /-- [books::choice::units_sold]: loop 0:
-    Source: 'src/choice.rs', lines 373:4-390:1
+    Source: 'src/choice.rs', lines 382:4-395:1
     Visibility: public -/
 @[rust_loop]
 def choice.units_sold_loop
   (offers : Slice choice.Offer) (unit : Std.U64) (taken : Slice Std.U64)
-  (sold : alloc.vec.Vec Std.U64) (i : Std.Usize) :
+  (sold : alloc.vec.Vec Std.U64) (gone : Option Std.Usize) (i : Std.Usize) :
   Result (Option (alloc.vec.Vec Std.U64))
   := do
   loop
-    (fun (sold1, i1) => choice.units_sold_loop.body offers unit taken sold1 i1)
-    (sold, i)
+    (fun (sold1, gone1, i1) => choice.units_sold_loop.body offers unit taken
+      sold1 gone1 i1)
+    (sold, gone, i)
 
 /-- [books::choice::units_sold]:
-    Source: 'src/choice.rs', lines 367:0-390:1
+    Source: 'src/choice.rs', lines 375:0-395:1
     Visibility: public -/
 def choice.units_sold
   (offers : Slice choice.Offer) (unit : Std.U64) (taken : Slice Std.U64) :
@@ -3765,18 +3761,17 @@ def choice.units_sold
     if i != i1
     then ok none
     else
-      choice.units_sold_loop offers unit taken (alloc.vec.Vec.new Std.U64)
+      choice.units_sold_loop offers unit taken (alloc.vec.Vec.new Std.U64) none
         0#usize
 
-/-- [books::choice::sell_down]: loop body 0:
-    Source: 'src/choice.rs', lines 401:4-412:1
-    Visibility: public -/
+/-- [books::choice::sleeve]: loop body 0:
+    Source: 'src/choice.rs', lines 401:4-409:1 -/
 @[rust_loop_body]
-def choice.sell_down_loop.body
-  (offers : Slice choice.Offer) (unit : Std.U64) (need : Std.U128)
+def choice.sleeve_loop.body
+  (offers : Slice choice.Offer) (unit : Std.U64)
   (items : alloc.vec.Vec choice.Item) (i : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec choice.Item) × Std.Usize) (Option
-    (alloc.vec.Vec Std.U64)))
+    (alloc.vec.Vec choice.Item)))
   := do
   let i1 := Slice.len offers
   if i < i1
@@ -3788,31 +3783,45 @@ def choice.sell_down_loop.body
       let items1 ← alloc.vec.Vec.push items item
       let i2 ← i + 1#usize
       ok (cont (items1, i2))
-  else
-    let s := alloc.vec.Vec.deref items
-    let o ← choice.walk s need
-    match o with
-    | none => ok (done none)
-    | some taken =>
-      let s1 := alloc.vec.Vec.deref taken
-      let o1 ← choice.units_sold offers unit s1
-      ok (done o1)
+  else ok (done (some items))
 
-/-- [books::choice::sell_down]: loop 0:
-    Source: 'src/choice.rs', lines 401:4-412:1
-    Visibility: public -/
+/-- [books::choice::sleeve]: loop 0:
+    Source: 'src/choice.rs', lines 401:4-409:1 -/
 @[rust_loop]
-def choice.sell_down_loop
-  (offers : Slice choice.Offer) (unit : Std.U64) (need : Std.U128)
+def choice.sleeve_loop
+  (offers : Slice choice.Offer) (unit : Std.U64)
   (items : alloc.vec.Vec choice.Item) (i : Std.Usize) :
-  Result (Option (alloc.vec.Vec Std.U64))
+  Result (Option (alloc.vec.Vec choice.Item))
   := do
   loop
-    (fun (items1, i1) => choice.sell_down_loop.body offers unit need items1 i1)
+    (fun (items1, i1) => choice.sleeve_loop.body offers unit items1 i1)
     (items, i)
 
+/-- [books::choice::sleeve]:
+    Source: 'src/choice.rs', lines 398:0-409:1 -/
+@[reducible]
+def choice.sleeve
+  (offers : Slice choice.Offer) (unit : Std.U64) :
+  Result (Option (alloc.vec.Vec choice.Item))
+  := do
+  choice.sleeve_loop offers unit (alloc.vec.Vec.new choice.Item) 0#usize
+
+/-- [books::choice::sell]:
+    Source: 'src/choice.rs', lines 413:0-418:1 -/
+def choice.sell
+  (offers : Slice choice.Offer) (unit : Std.U64) (items : Slice choice.Item)
+  (need : Std.U128) :
+  Result (Option (alloc.vec.Vec Std.U64))
+  := do
+  let o ← choice.walk items need
+  match o with
+  | none => ok none
+  | some taken =>
+    let s := alloc.vec.Vec.deref taken
+    choice.units_sold offers unit s
+
 /-- [books::choice::sell_down]:
-    Source: 'src/choice.rs', lines 395:0-412:1
+    Source: 'src/choice.rs', lines 423:0-431:1
     Visibility: public -/
 def choice.sell_down
   (offers : Slice choice.Offer) (unit : Std.U64) (need : Std.U128) :
@@ -3821,11 +3830,15 @@ def choice.sell_down
   if unit = 0#u64
   then ok none
   else
-    choice.sell_down_loop offers unit need (alloc.vec.Vec.new choice.Item)
-      0#usize
+    let o ← choice.sleeve offers unit
+    match o with
+    | none => ok none
+    | some items =>
+      let s := alloc.vec.Vec.deref items
+      choice.sell offers unit s need
 
 /-- [books::choice::shift]:
-    Source: 'src/choice.rs', lines 417:0-425:1
+    Source: 'src/choice.rs', lines 436:0-444:1
     Visibility: public -/
 def choice.shift
   (band : Array Std.U32 4#usize) (household : Std.U64) (stock : Std.U64) :
@@ -3849,7 +3862,7 @@ def choice.shift
     else ok (0#u64, 0#u64)
 
 /-- [books::choice::Asked]
-    Source: 'src/choice.rs', lines 430:0-434:1
+    Source: 'src/choice.rs', lines 449:0-453:1
     Visibility: public -/
 structure choice.Asked where
   stock : Std.U64
@@ -3857,7 +3870,7 @@ structure choice.Asked where
   bonds : Std.U64
 
 /-- [books::choice::asked]:
-    Source: 'src/choice.rs', lines 440:0-468:1
+    Source: 'src/choice.rs', lines 459:0-487:1
     Visibility: public -/
 def choice.asked
   (shift : (Std.U64 × Std.U64)) (moved : Std.U64) (spare : Std.U64)
