@@ -148,13 +148,14 @@ variable {J P Sec Item : Type} {N : ℕ}
 year's return deflates (`realYear`) to a year that fits the engine, its tax within the bound, under the
 forecast's law with the shell's tables the run's. -/
 theorem shell_fits (c : Run J P Sec N Item) (L : ForecastLaw) (lok : LawOk c L) (a : ShellArgs) (estate : Bool)
-    (st : books.ledger.State) (gains : Array (Array I64 3#usize) 2#usize) (level fx : U64) {Y : AccountYear}
-    (hY : realYear (shellReturn a estate st gains level fx) a.canada = some Y)
-    (hus : a.us = L.us ⟨a.year.val⟩) (hca : a.canada = c.canada ⟨a.year.val⟩) (hfx : fx.val = c.fx ⟨a.year.val⟩)
-    (fit : EngineFits L (shellReturn a estate st gains level fx) a.canada Y) (w : Within (figuresOf L Y) (keptBy L Y)) (hl : level.val ≤ 2048 * rate) :
+    (st : books.ledger.State) (gains : Array (Array I64 3#usize) 2#usize) (level fx : U64) {r : books.ledger.Return}
+    (hr : books.ledger.year_return a.calendar st a.month estate gains level fx = .ok (.Ok r)) {Y : AccountYear}
+    (hY : realYear r a.canada = some Y)
+    (hus : a.us = L.us ⟨r.year.val⟩) (hca : a.canada = c.canada ⟨r.year.val⟩) (hfx : fx.val = c.fx ⟨r.year.val⟩)
+    (fit : EngineFits L r a.canada Y) (w : Within (figuresOf L Y) (keptBy L Y)) (hl : level.val ≤ 2048 * rate) :
     shellAssessor.assess a estate st gains level fx ⦃ t => CloseOk.Fits t level.val ⦄ := by
   obtain ⟨two, hyr⟩ := realYear_two hY
-  have hyr' : Y.year = a.year.val := hyr
+  have hyr' : Y.year = r.year.val := hyr
   have hus' : a.us = L.us ⟨Y.year⟩ := by rw [hus, hyr']
   have hcan : Y.canada.at Y.fx Y.per =
       (canadaRates (Bridge.rates (c.canada ⟨Y.year⟩))).at (c.fx ⟨Y.year⟩) books.postings.RATE.val := by
@@ -162,9 +163,9 @@ theorem shell_fits (c : Run J P Sec N Item) (L : ForecastLaw) (lok : LawOk c L) 
     rw [hyr', ← hca, ← hfx]
     simp only [realYear] at e
     revert e
-    cases realOwner (shellReturn a estate st gains level fx) 0 <;>
-      cases realOwner (shellReturn a estate st gains level fx) 1 <;> simp
+    cases realOwner r 0 <;> cases realOwner r 1 <;> simp
     intro e
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := year_return_read hr
     rw [← e]
     rfl
   have hd : Y.filing ≠ [] → (Y.toInput (figures a.us)).Describes (Y.given (figures a.us) (jointOf Y))
@@ -175,6 +176,7 @@ theorem shell_fits (c : Run J P Sec N Item) (L : ForecastLaw) (lok : LawOk c L) 
       (fun p => by rw [lok.us_view]; rfl) (fun p => by rw [lok.ca_view]; rfl)
   obtain ⟨y, hy1, -, A, hA, hspec⟩ := year_tax_spec _ a.canada a.us (by rw [hus]; exact lok.us_ok _) hY fit.2 rfl
     (by rw [hus']; exact fit.1) hd
+  rw [return_level hr] at hspec
   obtain ⟨res, hres, hgot⟩ := Journal.ok_of_spec hspec
   have hT : Year.Got taxRead res (taxOf (figuresOf L Y) (keptBy L Y) level.val) := by
     rw [figuresOf_eq, keptBy_eq, ← hus']
@@ -184,14 +186,7 @@ theorem shell_fits (c : Run J P Sec N Item) (L : ForecastLaw) (lok : LawOk c L) 
   obtain ⟨tax, rfl, hread⟩ := got_some_ok hT
   have hres' : books.ledger.tax_of (Bridge.assessment A) level = .ok (.Ok tax) := hres
   have run : shellAssessor.assess a estate st gains level fx = .ok tax := by
-    show shellAssess a estate st gains level fx = .ok tax
-    unfold shellAssess
-    rw [hy1]
-    simp only [bind_ok]
-    rw [hA]
-    simp only [bind_ok]
-    rw [hres']
-    simp only [bind_ok]
+    simp only [shellAssessor, shellAssess, hr, hy1, hA, hres', bind_ok]
   rw [run, WP.spec_ok]
   exact fits_within w hl (by rw [hT1, hread])
 
@@ -205,23 +200,67 @@ variable {J P Sec W Status Item : Type} {N : ℕ} [DecidableEq J] [DecidableEq P
 
 omit [DecidableEq J] in
 /-- **The ledger's year deflates when the household's does**: `HouseholdYear.shell_year`'s converse, of a
-state that stands for the household (`RealPair.Stands`). -/
+state that stands for the household (`RealPair.Stands`): its sales are real when the household's are, so
+`year_return` gives its figures, and they deflate. -/
 theorem year_deflates (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear)
     (a : ShellArgs) (st : books.ledger.State) (fx : U64) {us : taxes.us.Figures}
-    {canada : books.taxes.canada.Rates} {est : Option (Array U64 2#usize)}
-    (told : ShellTold a st fx Y (bornArr c) (diedArr c h Y) us canada est) (hfx : fx.val = c.fx Y)
-    (sd : Stands c h Y st) {Yh : AccountYear} (hY : householdYear c h Y = some Yh) :
-    ∃ Yl, realYear (shellReturn a false st st.tallies.gains st.tallies.level fx) a.canada = some Yl := by
+    {canada : books.taxes.canada.Rates} (told : ShellTold a c.calendar Y us canada) (hfx : fx.val = c.fx Y)
+    (sd : Stands c h Y st)
+    (room : ∀ k, k < 2 → (Year.rowsOf st.tallies.rows k 0).length + (Year.rowsOf st.tallies.rows k 1).length ≤
+      Usize.max) {Yh : AccountYear} (hY : householdYear c h Y = some Yh) :
+    ∃ r Yl, books.ledger.year_return a.calendar st a.month false st.tallies.gains st.tallies.level fx = .ok (.Ok r) ∧
+      realYear r a.canada = some Yl := by
+  obtain ⟨died', hdied', dates⟩ := sd.died
+  have sold : ∀ k : Fin 2, (ownerH c h Y k).isSome → ∀ t, t < 2 →
+      (Year.realTerm (t = 1) (c.level Y) (c.fx Y) (Year.rowsOf st.tallies.rows k.val t)).isSome := by
+    intro k ho t ht
+    obtain ⟨o, ho⟩ := Option.isSome_iff_exists.mp ho
+    unfold ownerH at ho
+    obtain ⟨s, hs, -⟩ := Option.bind_eq_some_iff.mp ho
+    unfold salesH at hs
+    obtain ⟨x, hx, hs⟩ := Option.bind_eq_some_iff.mp hs
+    obtain ⟨y, hy, -⟩ := Option.map_eq_some_iff.mp hs
+    have p := (sd.rows.2 k.val t k.isLt ht).symm
+    rcases (by omega : t = 0 ∨ t = 1) with rfl | rfl
+    · obtain ⟨x', hx', -⟩ := realTerm_perm false _ _ p hx
+      simpa using Option.isSome_iff_exists.mpr ⟨x', hx'⟩
+    · obtain ⟨y', hy', -⟩ := realTerm_perm true _ _ p hy
+      simpa using Option.isSome_iff_exists.mpr ⟨y', hy'⟩
+  have some_k : ∀ k : Fin 2, (ownerH c h Y k).isSome := by
+    have e := hY
+    unfold householdYear at e
+    obtain ⟨o0, h0, e⟩ := Option.bind_eq_some_iff.mp e
+    obtain ⟨o1, h1, -⟩ := Option.bind_eq_some_iff.mp e
+    intro k
+    fin_cases k
+    · exact Option.isSome_iff_exists.mpr ⟨o0, h0⟩
+    · exact Option.isSome_iff_exists.mpr ⟨o1, h1⟩
+  obtain ⟨sales, hsales⟩ : ∃ sales, books.year.real_sales st.tallies.rows st.tallies.level fx = .ok (.Ok sales) := by
+    obtain ⟨a0, e0⟩ := Option.isSome_iff_exists.mp (sold 0 (some_k 0) 0 (by decide))
+    obtain ⟨a1, e1⟩ := Option.isSome_iff_exists.mp (sold 0 (some_k 0) 1 (by decide))
+    obtain ⟨b0, f0⟩ := Option.isSome_iff_exists.mp (sold 1 (some_k 1) 0 (by decide))
+    obtain ⟨b1, f1⟩ := Option.isSome_iff_exists.mp (sold 1 (some_k 1) 1 (by decide))
+    simp at e0 e1 f0 f1
+    obtain ⟨res, hres, hgot⟩ := Journal.ok_of_spec (Year.real_sales_spec st.tallies.rows st.tallies.level fx room)
+    unfold Year.realSalesV at hgot
+    rw [sd.level, hfx, e0, e1, f0, f1] at hgot
+    obtain ⟨v, rfl, -⟩ := got_some_ok hgot
+    exact ⟨v, hres⟩
+  obtain ⟨r, hr⟩ := year_return_returns a.month false st.tallies.gains (hd := told.run ▸ hdied') hsales
+  refine ⟨r, ?_⟩
+  simp only [hr, true_and]
+  obtain ⟨day, died, sales', -, hdied, -, rfl⟩ := year_return_read hr
+  rw [told.run, hdied'] at hdied
+  cases Result.ok_injective hdied
   have owner : ∀ k : Fin 2, (ownerH c h Y k).isSome →
-      ∃ o, realOwner (shellReturn a false st st.tallies.gains st.tallies.level fx) k.val = some o := by
+      ∃ o, realOwner (returnOf day a.calendar.born died' sales' false st st.tallies.gains st.tallies.level fx) k.val =
+        some o := by
     intro k ho
     obtain ⟨o, ho⟩ := Option.isSome_iff_exists.mp ho
     unfold ownerH at ho
     obtain ⟨s, hs, ho⟩ := Option.bind_eq_some_iff.mp ho
-    have born : a.born.val[k.val]'(by simpa using k.isLt) = c.born k := by
-      rw [told.born]; fin_cases k <;> rfl
-    have died : a.died.val[k.val]'(by simpa using k.isLt) = diedOf c h Y k := by
-      rw [told.died]; fin_cases k <;> rfl
+    have born : a.calendar.born.val[k.val]'(by simpa using k.isLt) = c.born k := by
+      simp only [told.run]; rfl
     have hb : banksOf h.carried k = (Tie.figureAt st.tallies.banks k 0, Tie.figureAt st.tallies.banks k 1,
         Tie.figureAt st.tallies.banks k 2) := by
       rw [← sd.carry]; fin_cases k <;> rfl
@@ -237,7 +276,7 @@ theorem year_deflates (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W 
     have g2 : Lots.colSum 1 (rowsH c h Y 0 k) + Lots.colSum 1 (rowsH c h Y 1 k) +
         TieBasket.residual h.register c.Rl.canada (c.Rl.who k) c.Rl.taxable Y.year = Year.cell st.tallies.gains k 2 := by
       rw [tc, colSum_perm 1 (pk 0 (by decide)), colSum_perm 1 (pk 1 (by decide))]
-    rw [realOwner_shell, born, died]
+    rw [realOwner_shell, born, dates k]
     rw [← sd.figures.pay k 0, ← sd.figures.pay k 1, ← sd.payouts.payouts k 0, ← sd.payouts.payouts k 1,
       ← sd.figures.leave k 0, ← sd.figures.leave k 1, ← sd.figures.benefits k 0, ← sd.figures.benefits k 1,
       ← sd.figures.benefits k 2, ← sd.figures.benefits k 3, g0, g1, g2, hb, hw, ← sd.figures.withheld k 1,
@@ -252,7 +291,7 @@ theorem year_deflates (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W 
     | some o1 =>
       obtain ⟨p0, h0⟩ := owner 0 (by rw [e0]; rfl)
       obtain ⟨p1, h1⟩ := owner 1 (by rw [e1]; rfl)
-      refine ⟨⟨a.year.val, [p0, p1], none, fx.val, books.postings.RATE.val, canadaRates (Bridge.rates a.canada)⟩, ?_⟩
+      refine ⟨⟨day.year.val, [p0, p1], none, fx.val, books.postings.RATE.val, canadaRates (Bridge.rates a.canada)⟩, ?_⟩
       unfold realYear
       rw [show realOwner _ 0 = _ from h0, show realOwner _ 1 = _ from h1]
       rfl
@@ -263,51 +302,55 @@ bound. -/
 def EstateFits (L : ForecastLaw) (a : ShellArgs) (st : books.ledger.State) (fx : U64)
     (mk : Array I64 2#usize) : Prop :=
   ∀ gains, CloseOk.Deemed st.tallies.gains mk gains →
-    ∃ Y, realYear (shellReturn a true st gains st.tallies.level fx) a.canada = some Y ∧
-      EngineFits L (shellReturn a true st gains st.tallies.level fx) a.canada Y ∧
-      Within (figuresOf L Y) (keptBy L Y)
+    ∃ r Y, books.ledger.year_return a.calendar st a.month true gains st.tallies.level fx = .ok (.Ok r) ∧
+      realYear r a.canada = some Y ∧ EngineFits L r a.canada Y ∧ Within (figuresOf L Y) (keptBy L Y)
 
 omit [DecidableEq J] in
 /-- **The real assessor's taxes fit the close** (`CloseOk.Assesses`): at a ghost whose state stands for the
-household `h` in the year `Y` (`RealPair.Stands`), under what the shell copies into its assessor
-(`ShellTold`, class (b)), the forecast's law (`RealPair.LawOk`) and the year fitting the engine
+household `h` in the year `Y` (`RealPair.Stands`), under what the shell tells its assessor
+(`ShellTold`, class (b): the run's calendar, a month of the year and the year's tables), the forecast's law (`RealPair.LawOk`) and the year fitting the engine
 (`RealPair.YearFit`); of class (a) besides, the household's year deflates and its tax is within 2^50 cents
 (`Within`), the price level is at most 2048 times today's, and, only of a close given an estate's marks,
 the estate's year fits likewise (`EstateFits`). -/
 theorem real_assesses (c : Run J P Sec N Item) (L : ForecastLaw) (lok : LawOk c L)
     (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear) (a : ShellArgs)
     (g : Journal.Ghost J P Sec W N) (fx : U64) (marks : Option (Array I64 2#usize))
-    {est : Option (Array U64 2#usize)}
-    (told : ShellTold a (CloseOk.stateOf g) fx Y (bornArr c) (diedArr c h Y) (L.us Y) (c.canada Y) est)
+    (told : ShellTold a c.calendar Y (L.us Y) (c.canada Y))
     (hfx : fx.val = c.fx Y) (sd : Stands c h Y (CloseOk.stateOf g)) (fit : YearFit c L h Y)
     (within : ∃ Yh, householdYear c h Y = some Yh ∧ Within (figuresOf L Yh) (keptBy L Yh))
     (level : c.level Y ≤ 2048 * rate)
     (estate : ∀ mk, marks = some mk → EstateFits L a (CloseOk.stateOf g) fx mk) :
     CloseOk.Assesses shellAssessor g a fx marks := by
   obtain ⟨Yh, hYh, w⟩ := within
-  have hyr : (⟨a.year.val⟩ : TaxYear) = Y := congrArg TaxYear.mk told.year
-  have hus : a.us = L.us ⟨a.year.val⟩ := by rw [told.us, hyr]
-  have hca : a.canada = c.canada ⟨a.year.val⟩ := by rw [told.canada, hyr]
+  have tables : ∀ {r : books.ledger.Return}, r.year.val = Y.year →
+      a.us = L.us ⟨r.year.val⟩ ∧ a.canada = c.canada ⟨r.year.val⟩ := fun e => by
+    rw [e]; exact ⟨told.us, told.canada⟩
+  have room : ∀ k, k < 2 → (Year.rowsOf g.tallies.rows k 0).length + (Year.rowsOf g.tallies.rows k 1).length ≤
+      Usize.max := fun k hk => by
+    show (Year.rowsOf (CloseOk.stateOf g).tallies.rows k 0).length +
+      (Year.rowsOf (CloseOk.stateOf g).tallies.rows k 1).length ≤ _
+    rw [(sd.rows.2 k 0 hk (by decide)).length_eq, (sd.rows.2 k 1 hk (by decide)).length_eq]
+    exact fit.1 k hk
   have hl : g.tallies.level.val ≤ 2048 * rate := by
     rw [show g.tallies.level.val = c.level Y from sd.level]; exact level
   constructor
-  · obtain ⟨Yl, hYl⟩ := year_deflates c h Y a _ fx told hfx sd hYh
-    obtain ⟨Yh', hYh', al⟩ := shell_year c h Y a _ _ fx told rfl hfx rfl sd.level sd.figures sd.payouts
-      sd.rows sd.gains sd.carry (fun k hk => by
-        rw [(sd.rows.2 k 0 hk (by decide)).length_eq, (sd.rows.2 k 1 hk (by decide)).length_eq]
-        exact fit.1 k hk) hYl
+  · obtain ⟨r, Yl, hr, hYl⟩ := year_deflates c h Y a _ fx told hfx sd room hYh
+    obtain ⟨Yh', hYh', al⟩ := shell_year c h Y a _ _ fx told sd.died hr rfl hfx sd.level sd.figures sd.payouts
+      sd.rows sd.gains sd.carry room hYl
+    obtain ⟨hus, hca⟩ := tables (told.return_year hr)
     rw [hYh] at hYh'
     cases Option.some.inj hYh'
     have hyl : (⟨Yl.year⟩ : TaxYear) = Y := by
-      rw [show Yl.year = a.year.val from (realYear_two hYl).2]; exact hyr
+      rw [(realYear_two hYl).2]; exact congrArg TaxYear.mk (told.return_year hr)
     have ef := (fit.2 Yh hYh).2.2.2 Yl al
     have figs := alike_figures L al
-    exact shell_fits c L lok a false _ _ _ fx hYl hus hca (by rw [hyr]; exact hfx) ⟨by rw [hyl]; exact ef.1, fun y hy =>
-        ef.2 _ y told.born told.died (by rw [← told.canada]; exact hy) (year_reads hYl hy)⟩
+    exact shell_fits c L lok a false _ _ _ fx hr hYl hus hca (by rw [told.return_year hr]; exact hfx) ⟨by rw [hyl]; exact ef.1, fun y hy =>
+        ef.2 _ y (told.return_dates sd.died hr).1 (told.return_dates sd.died hr).2 (by rw [← told.canada]; exact hy) (year_reads hYl hy)⟩
       (by rw [← figs.1, ← figs.2]; exact w) hl
   · intro mk hmk gains dg
-    obtain ⟨Ye, hYe, ef, we⟩ := estate mk hmk gains dg
-    exact WP.spec_mono (shell_fits c L lok a true _ gains _ fx hYe hus hca (by rw [hyr]; exact hfx) ef we hl) fun _ f => f.1
+    obtain ⟨r, Ye, hr, hYe, ef, we⟩ := estate mk hmk gains dg
+    obtain ⟨hus, hca⟩ := tables (told.return_year hr)
+    exact WP.spec_mono (shell_fits c L lok a true _ gains _ fx hr hYe hus hca (by rw [told.return_year hr]; exact hfx) ef we hl) fun _ f => f.1
 
 end Close
 

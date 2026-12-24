@@ -23,7 +23,6 @@ impl Wages {
 
 impl Ledger {
     pub(crate) fn record_wages(&mut self, month: usize, level: f64, pay: Option<[Wages; 2]>) {
-        let f = &self.owners;
         let pay = pay.expect("missing wages for this month");
         let fx = self.usd_per_cad * level;
         assert!(fx.is_finite() && fx > 0.);
@@ -31,14 +30,14 @@ impl Ledger {
         assert!(fx > 0);
         assert_eq!(month, self.state.who.last_closed.map_or(0, |last| last + 1));
         assert!(
-            f.last_death.is_none_or(|last| month <= last),
+            (self.owners.last_death).is_none_or(|last| month <= last),
             "a month after the last death"
         );
         let mut cents = [[0; 2]; 2];
         for (i, wage) in pay.into_iter().enumerate() {
             assert!(wage.valid(), "invalid monthly gross pay");
             assert!(
-                f.died.is_none_or(|(id, _)| id != f.ids[i]) || wage == Wages::default(),
+                self.state.who.died[i].is_none() || wage == Wages::default(),
                 "wages after death"
             );
             cents[i] = [wage.usd, wage.cad].map(|real| self.nominal(real).max(0) as u64);

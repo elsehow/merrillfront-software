@@ -1,7 +1,7 @@
 //! Tax attribution for two US-citizen spouses resident in Canada.
 
 use super::{
-    Ledger, Opening, Rules, SaleRows, Shares,
+    Ledger, Opening, Rules, Shares,
     holdings::{Holdings, share_units},
     rate_of,
 };
@@ -9,7 +9,7 @@ use crate::{portfolio_state::proved::day, runner::Death};
 use books::ledger::{self, Annual, Pay};
 use books::lots::Step;
 use books::postings::RATE;
-use books::year::{Banks, Gains, Payouts, deflate_u};
+use books::year::deflate_u;
 use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Deserialize;
@@ -80,11 +80,8 @@ pub(super) struct Filers {
     first_death: Option<FirstDeath>,
     /// The month of the last death, the run's last month.
     pub(super) last_death: Option<usize>,
-    pub(super) died: Option<(MemberId, Date)>,
-    /// The survivor and the date of their death, once it has passed.
-    pub(super) last_died: Option<(MemberId, Date)>,
     /// The opening's `tax_year`, whose law every year is assessed on.
-    table: i32,
+    pub(super) table: i32,
 }
 
 const LAST_AFTER_FIRST: &str = "the last death needs a first death in its month or before it";
@@ -128,11 +125,11 @@ impl Ledger {
             resident_in_canada: true,
             elects_out_of_rollover: false,
         };
+        self.fx = rate_of(self.usd_per_cad * level);
         // The month's deaths in turn, the first then the last; a month with
         // none still closes.
-        let mut deaths: Vec<([Option<Step>; 3], Option<ledger::Death>)> = vec![];
         if let Some(event) = event {
-            let filers = &mut self.owners;
+            let filers = &self.owners;
             let decedent = filers.index(event.died);
             let survivor = 1 - decedent;
             let facts = Death {
@@ -155,13 +152,12 @@ impl Ledger {
                 decedent,
                 deemed: facts.passing(&CANADA, &filers.holdings[decedent]) == Passing::DeemSale,
             };
-            deaths.push((steps, Some(death)));
-            filers.died = Some((event.died, date));
+            self.pass(month, steps, Some(death));
         }
         if self.owners.last_death == Some(month) {
-            let filers = &mut self.owners;
-            let (first, _) = filers.died.expect("the last death follows the first");
-            let decedent = 1 - filers.index(first);
+            let filers = &self.owners;
+            let living = self.state.who.died.iter().position(Option::is_none);
+            let decedent = living.expect("the last death follows the first only");
             // No spouse survives: each country's rule for a death with none.
             // The survivor holds every lot since the first death, so the US
             // counts the whole of each holding. The other owner's place takes
@@ -179,29 +175,28 @@ impl Ledger {
                 decedent,
                 deemed: facts.passing(&CANADA, &filers.holdings[decedent]) == Passing::DeemSale,
             };
-            deaths.push((steps, Some(death)));
-            filers.last_died = Some((facts.died, date));
+            self.pass(month, steps, Some(death));
+        } else if event.is_none() {
+            self.pass(month, [None; 3], None);
         }
+    }
+
+    /// Close the owners' ledger of `month`, passing the lots at a `death`.
+    fn pass(&mut self, month: usize, steps: [Option<Step>; 3], death: Option<ledger::Death>) {
         let quote = self.quotes();
-        self.fx = rate_of(self.usd_per_cad * level);
-        if deaths.is_empty() {
-            deaths.push((Default::default(), None));
-        }
-        for (steps, death) in deaths {
-            let mut lots = Inherited {
-                fx: self.fx,
-                books: &mut self.books,
-                steps,
-            };
-            ledger::pass(
-                &mut self.state.who,
-                &mut self.state.tallies.gains,
-                &mut lots,
-                month,
-                death,
-                quote,
-            );
-        }
+        let mut lots = Inherited {
+            fx: self.fx,
+            books: &mut self.books,
+            steps,
+        };
+        ledger::pass(
+            &mut self.state.who,
+            &mut self.state.tallies.gains,
+            &mut lots,
+            month,
+            death,
+            quote,
+        );
     }
 }
 
@@ -227,15 +222,17 @@ pub(super) fn step_up(share: u64, died: Date) -> Step {
         .expect("supported inheritance calendar");
     Step {
         share,
-        start_day: day(
-            Date::from_ymd(start.year as i32, start.month as u32, start.day as u32)
-                .expect("a calendar date"),
-        ),
+        start_day: day(native_date(&start)),
     }
 }
 
+/// A date of the statutes' code.
+pub(super) fn native_date(d: &taxes::Date) -> Date {
+    Date::from_ymd(d.year as i32, d.month as u32, d.day as u32).expect("a calendar date")
+}
+
 /// A date as the statutes' code counts it.
-fn statute_date(d: Date) -> taxes::Date {
+pub(super) fn statute_date(d: Date) -> taxes::Date {
     taxes::Date {
         year: d.year().max(0) as u128,
         month: u128::from(d.month()),
@@ -249,27 +246,6 @@ fn share_rate(share: Decimal) -> u64 {
         .round()
         .to_u64()
         .expect("a share between none and all")
-}
-
-/// What a year's return reads, in whole cents: the gains and the carried
-/// losses nominal, the payouts real, the price level and the exchange rate
-/// integers over `RATE`.
-pub(super) struct Income<'a> {
-    pub terminal: Option<Date>,
-    pub sales: &'a SaleRows,
-    pub year: i32,
-    pub born: [Date; 2],
-    pub gains: Gains,
-    pub payouts: Payouts,
-    pub banks: Banks,
-    /// Each owner's Canadian net tax owing for the year before, nominal
-    /// cents.
-    pub owing: [u64; 2],
-    /// The year's price level, which deflates every nominal amount, once.
-    pub level: u64,
-    pub fx: u64,
-    pub pay: &'a Pay,
-    pub annual: &'a Annual,
 }
 
 /// The year's pay and income figures, nominal cents, as real cents at the
@@ -341,8 +317,6 @@ impl Filers {
             plans: Vec::new(),
             first_death: facts.first_death,
             last_death: facts.last_death.map(|event| event.month),
-            died: None,
-            last_died: None,
             table: opening.tax_year,
         };
         Ok((filers, cash_weights))
@@ -351,37 +325,15 @@ impl Filers {
     pub fn index(&self, id: MemberId) -> usize {
         usize::from(id == self.ids[1])
     }
+}
 
-    /// The year's tax: the ledger's year (`books::ledger::account_year`) at the
-    /// year's tables, assessed by the proved engine (`taxes::account::assess`),
-    /// as the ledger's tax (`books::ledger::tax_of`).
-    pub(super) fn assess(&self, x: Income<'_>) -> super::TaxBill {
-        let fits = "the year's amounts fit";
-        let died = [0, 1].map(|i| {
-            [self.died, self.last_died]
-                .into_iter()
-                .flatten()
-                .find(|(who, _)| *who == self.ids[i])
-                .map(|(_, d)| statute_date(d))
-        });
-        let ledger_year = ledger::Return {
-            year: x.year.max(0) as u128,
-            born: x.born.map(statute_date),
-            died,
-            terminal: x.terminal.map(statute_date),
-            gains: x.gains,
-            sales: x.sales.clone(),
-            payouts: x.payouts,
-            banks: x.banks,
-            owing: x.owing,
-            pay: x.pay.total,
-            annual: x.annual.clone(),
-            level: x.level,
-            fx: x.fx,
-        };
-        let (us, canada) = figures::tables_on(self.table, x.year).expect("the run's tables");
-        let given = ledger::account_year(&ledger_year, canada).expect(fits);
-        let assessed = account::assess(&given, us).expect("validated account return");
-        ledger::tax_of(&assessed, x.level).expect(fits)
-    }
+/// The year's tax: the ledger's `year` (`books::ledger::account_year`) at the
+/// tables of `table`, assessed by the proved engine
+/// (`taxes::account::assess`), as the ledger's tax (`books::ledger::tax_of`).
+pub(super) fn assess(table: i32, year: &ledger::Return) -> ledger::Tax {
+    let fits = "the year's amounts fit";
+    let (us, canada) = figures::tables_on(table, year.year as i32).expect("the run's tables");
+    let given = ledger::account_year(year, canada).expect(fits);
+    let assessed = account::assess(&given, us).expect("validated account return");
+    ledger::tax_of(&assessed, year.level).expect(fits)
 }

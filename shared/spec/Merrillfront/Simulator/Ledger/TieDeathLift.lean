@@ -200,7 +200,7 @@ theorem death_keeps_lotsCorr_month (R : Lots.Reading J P Sec N) (pool : Fin 2 �
     obtain ⟨out, hout, hpost⟩ := spec_ok_val (Closes.ledger_pass_death_spec inheritingBI s.g.who s.g.tallies.gains
       s.lots a.month ev a.quote hd q0 q1 hq g0 g1 l1 l2 h0 h1)
     rw [hev, hout] at hpass
-    obtain ⟨-, -, -, hl2, -⟩ := hpost
+    obtain ⟨-, -, -, -, hl2, -⟩ := hpost
     obtain ⟨-, -, -, -, hs'l, -⟩ := finish_spec h2
     rw [hs'l, ← hl2, Result.ok_injective hpass]
   -- the size each sleeve's passing is proved for, from `DeathPre`

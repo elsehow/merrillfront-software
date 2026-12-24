@@ -396,14 +396,16 @@ arguments `A`, the persons `P` and the households `H`: how it reads the ledger's
 (`carry`), the run's price level of each year (`level`, class (a)), what the ledger's assessor is told at
 an assessment (`told`: of its arguments, the state, the exchange rate, the year and the household, and the
 estimate the shell keeps of it, if any; class (b) for the simulator's shell, `ShellAssessor.ShellTold`),
-when a year of a household fits the engine (`fits`, class (a)), and the date it reads of a person's death
-(`died p d`: the run dates the death of `p` on `d`, class (a)). -/
+when a year of a household fits the engine (`fits`, class (a)), the date it reads of a person's death
+(`died p d`: the run dates the death of `p` on `d`, class (a)), and the day the ledger's month `m` dates a
+death in it (`day m`). -/
 structure Reads (A Carry P H : Type) where
   carry : Carried → Carry
   level : TaxYear → ℕ
   told : A → books.ledger.State → U64 → TaxYear → H → Option (Array U64 2#usize) → Prop
   fits : TaxYear → H → Prop
   died : P → Date → Prop
+  day : Usize → Date
 
 instance {A Carry P H : Type} : CoeFun (Reads A Carry P H) (fun _ => Carried → Carry) := ⟨Reads.carry⟩
 

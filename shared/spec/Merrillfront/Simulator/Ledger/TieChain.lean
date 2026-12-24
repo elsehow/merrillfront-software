@@ -481,7 +481,7 @@ theorem chain_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
     (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 dec (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
-      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) 0).1
+      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) zero_alive (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) 0).1
   obtain ⟨sells, hS, H⟩ := month I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans
     identical zeroAssess zeroCarry hj zero_local zero_agrees zero_agrees mayState (house 300_00 0) cDecArgs (Follows.refl _ _ _) inv0 (cDecCase I)
   have e : sells = [] := hS

@@ -405,9 +405,10 @@ section Month
 
 variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
 
-/-- A withdrawal keeps the tallies and the lots. -/
+/-- A withdrawal keeps the tallies, the lots and who has died. -/
 theorem withdrawPhase_keeps {s s' : MState M S} {d : DrawArgs} {r : _}
-    (h : withdrawPhase s d = Result.ok (r, s')) : s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots := by
+    (h : withdrawPhase s d = Result.ok (r, s')) : s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots ∧
+      s'.g.who = s.g.who := by
   unfold withdrawPhase at h
   obtain ⟨out, -, h⟩ := bind_returned h
   obtain ⟨r0, cash', annual'⟩ := out
@@ -415,23 +416,23 @@ theorem withdrawPhase_keeps {s s' : MState M S} {d : DrawArgs} {r : _}
   have := (Prod.mk.inj (Result.ok_injective hh)).2
   subst this
   obtain ⟨-, p, -, hg, hl, -⟩ := finish_spec hfin
-  exact ⟨by rw [hg], hl⟩
+  exact ⟨by rw [hg], hl, by rw [hg]⟩
 
-/-- The order's withdrawals keep the tallies and the lots. -/
+/-- The order's withdrawals keep the tallies, the lots and who has died. -/
 theorem drawAll_keeps (C : Conv M S Level Spending Market Paid Receipt E A) :
     ∀ (ds : List DrawArgs) (s s' : MState M S) (r : core.result.Result Unit E),
-      drawAll C s ds = Result.ok (r, s') → s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots
+      drawAll C s ds = Result.ok (r, s') → s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots ∧ s'.g.who = s.g.who
   | [], s, s', r, h => by
     simp only [drawAll] at h
     have := (Prod.mk.inj (Result.ok_injective h)).2
     subst this
-    exact ⟨rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl⟩
   | d :: ds, s, s', r, h => by
     simp only [drawAll] at h
     obtain ⟨⟨r1, s1⟩, hw, h⟩ := bind_returned h
     have a1 := withdrawPhase_keeps hw
     have stop : ∀ e : E, Result.ok (core.result.Result.Err e, s1) = Result.ok (r, s') →
-        s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots := by
+        s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots ∧ s'.g.who = s.g.who := by
       intro e h
       have := (Prod.mk.inj (Result.ok_injective h)).2
       subst this
@@ -445,8 +446,8 @@ theorem drawAll_keeps (C : Conv M S Level Spending Market Paid Receipt E A) :
       | Err e => rw [hd] at h; exact stop _ h
       | Ok sh =>
         rw [hd] at h
-        obtain ⟨t, l⟩ := drawAll_keeps C ds _ _ _ h
-        exact ⟨t.trans a1.1, l.trans a1.2⟩
+        obtain ⟨t, l, w⟩ := drawAll_keeps C ds _ _ _ h
+        exact ⟨t.trans a1.1, l.trans a1.2.1, w.trans a1.2.2⟩
     · cases f with
       | Unfit => simp at h
       | Refused f => exact stop _ h
@@ -1234,7 +1235,7 @@ theorem trading_month [FinEnum J] [FinEnum P]
         TieBasket.GrewBySales h.register
           ((h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD (h, [])).1.register := by
   obtain ⟨ex, s1, sh, s2, hx, hdraws, hs3⟩ := trade_ran I BI AI C s s3 m lv target sp oa ord horder ho traded
-  have hl3 : s3.lots = s1.lots := by rw [hs3]; exact (drawAll_keeps C _ _ _ _ hdraws).2
+  have hl3 : s3.lots = s1.lots := by rw [hs3]; exact (drawAll_keeps C _ _ _ _ hdraws).2.1
   have hN : s.g.cash.accounts.val.length = N := corr.1.1.accounts
   have ha : oa.taxable.val < s.g.cash.accounts.val.length := by rw [hN, htax]; exact M.taxable.isLt
   obtain ⟨sells, -, hnamed, rest⟩ := execute_corr hj (s.dated oa) s1 oa.taxable oa.month oa.quote ord htax ha (le_of_eq hN)

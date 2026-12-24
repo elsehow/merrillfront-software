@@ -111,8 +111,8 @@ theorem pass_loop_spec {B : Type} (BI : books.ledger.Bequest B)
     (hq : quote.val = [q0, q1]) (g0 g1 : I64) (l1 l2 : B)
     (h0 : BI.pass lots 0#usize event.decedent event.deemed q0 = Result.ok (g0, l1))
     (h1 : BI.pass l1 1#usize event.decedent event.deemed q1 = Result.ok (g1, l2)) :
-    books.ledger.pass_loop BI gains lots quote event 0#usize ⦃ r =>
-      r.2.1 = l2 ∧ r.2.2 = event ∧ ∀ i j, Year.cell r.1 i j =
+    books.ledger.pass_loop BI gains lots quote event.decedent event.deemed 0#usize ⦃ r =>
+      r.2 = l2 ∧ ∀ i j, Year.cell r.1 i j =
         if i = event.decedent.val ∧ j = 2 then
           clampV (clampV (Year.cell gains event.decedent.val 2 + g0.val) + g1.val)
         else Year.cell gains i j ⦄ := by
@@ -170,7 +170,7 @@ theorem pass_loop_spec {B : Type} (BI : books.ledger.Bequest B)
       rcases h with ⟨h, -⟩ | ⟨h, -⟩ | ⟨-, rfl, hg⟩
       · omega
       · omega
-      · exact ⟨rfl, trivial, hg⟩
+      · exact ⟨rfl, hg⟩
   · left; exact ⟨rfl, rfl, rfl⟩
 
 /-- Without a death a close of the books only records the month: nothing else changes. -/
@@ -185,8 +185,8 @@ theorem ledger_pass_spec {B : Type} (BI : books.ledger.Bequest B) (who : books.l
 /-- With a death (`decedent < 2`; each sleeve's `pass` returns, stock at index 0 then bond at 1,
 each at its quote): the lots are the second `pass`'s, the decedent's Canadian gain takes the two
 gains in that order (each sum held to the I64 range), every other gain cell is unchanged, the survivor
-holds the whole of the cash and the decedent none, `last_closed` is the month and `tax_month` is
-unchanged. Without `decedent < 2` the function fails (`add_canadian` indexes out of bounds, and
+holds the whole of the cash and the decedent none, the decedent died in the month, `last_closed` is the
+month and `tax_month` is unchanged. Without `decedent < 2` the function fails (`add_canadian` indexes out of bounds, and
 `1 - decedent` underflows). -/
 theorem ledger_pass_death_spec {B : Type} (BI : books.ledger.Bequest B) (who : books.ledger.Who)
     (gains : Array (Array I64 3#usize) 2#usize) (lots : B) (month : Usize)
@@ -196,6 +196,7 @@ theorem ledger_pass_death_spec {B : Type} (BI : books.ledger.Bequest B) (who : b
     (h1 : BI.pass l1 1#usize event.decedent event.deemed q1 = Result.ok (g1, l2)) :
     books.ledger.pass BI who gains lots month (some event) quote ⦃ r =>
       r.1.last_closed = some month ∧ r.1.tax_month = who.tax_month ∧
+      r.1.died = who.died.set event.decedent (some month) ∧
       r.1.cash_weights.val = (if event.decedent.val = 0 then [0#u64, books.ledger.WHOLE]
         else [books.ledger.WHOLE, 0#u64]) ∧
       r.2.2 = l2 ∧ ∀ i j, Year.cell r.2.1 i j =
@@ -204,44 +205,32 @@ theorem ledger_pass_death_spec {B : Type} (BI : books.ledger.Bequest B) (who : b
         else Year.cell gains i j ⦄ := by
   unfold books.ledger.pass
   simp only
+  step as ⟨d, hdied⟩
   apply WP.spec_bind (pass_loop_spec BI gains lots quote event hd q0 q1 hq g0 g1 l1 l2 h0 h1)
-  rintro ⟨g, l, ev⟩ ⟨hl, hev, hg⟩
-  simp only at hl hev hg
-  subst hl hev
+  rintro ⟨g, l⟩ ⟨hl, hg⟩
+  simp only at hl hg
+  subst hl
   step as ⟨i, hi⟩
   step as ⟨w, hw⟩
-  refine ⟨?_, hg⟩
-  rcases (by omega : ev.decedent.val = 0 ∨ ev.decedent.val = 1) with e | e
+  refine ⟨hdied, ?_, hg⟩
+  rcases (by omega : event.decedent.val = 0 ∨ event.decedent.val = 1) with e | e
   · have : i.val = 1 := by omega
     simp [hw, e, Array.repeat, this]
   · have : i.val = 0 := by omega
     simp [hw, e, Array.repeat, this]
 
-/-- Without `decedent < 2` the first sleeve's gain cannot be booked: the function fails. -/
+/-- Without `decedent < 2` the decedent has no place for the month of the death: the function fails. -/
 theorem ledger_pass_death_fails {B : Type} (BI : books.ledger.Bequest B) (who : books.ledger.Who)
     (gains : Array (Array I64 3#usize) 2#usize) (lots : B) (month : Usize)
-    (event : books.ledger.Death) (quote : Array U64 2#usize) (hd : ¬ event.decedent.val < 2)
-    (q0 q1 : U64) (hq : quote.val = [q0, q1]) (g0 : I64) (l1 : B)
-    (h0 : BI.pass lots 0#usize event.decedent event.deemed q0 = Result.ok (g0, l1)) :
+    (event : books.ledger.Death) (quote : Array U64 2#usize) (hd : ¬ event.decedent.val < 2) :
     ∃ e, books.ledger.pass BI who gains lots month (some event) quote = Result.fail e := by
-  unfold books.ledger.pass books.ledger.pass_loop
-  unfold loop
-  simp only [books.ledger.pass_loop.body]
-  have h2 : (0#usize < 2#usize) = True := by simp
-  simp only [h2, ↓reduceIte]
-  have hq0 : Array.index_usize quote 0#usize = Result.ok q0 := by
-    simp [Array.index_usize, hq]
-  simp only [hq0, h0, bind_ok]
-  have hb : Array.index_usize gains event.decedent = Result.fail Error.arrayOutOfBounds := by
-    have h2' : 2 ≤ event.decedent.val := by omega
-    have hn : gains[event.decedent]? = none := by
-      rw [Array.getElem?_Usize_eq, List.getElem?_eq_none]
-      have := gains.property
-      simp at this ⊢
-      omega
-    simp [Array.index_usize, hn]
-  simp only [books.year.add_canadian, hb, bind_fail]
-  exact ⟨Error.arrayOutOfBounds, by simp⟩
+  unfold books.ledger.pass
+  have hn : who.died[event.decedent]? = none := by
+    rw [Array.getElem?_Usize_eq, List.getElem?_eq_none]
+    have := who.died.property
+    simp at this ⊢
+    omega
+  exact ⟨Error.arrayOutOfBounds, by simp [Array.update, hn]⟩
 
 /-- Whatever the assessor answers, a close that returns leaves the cash as it was: every account
 (cash and units) and the bill. Only the tallies, the month, the figures and the tax owing move. -/
@@ -256,6 +245,67 @@ theorem ledger_close_cash {A : Type} (AI : books.ledger.Assessor A) (st : books.
     | (obtain ⟨_, _, h⟩ := bind_returned h)
     | (split at h)
     | (have e := Result.ok_injective h; simp only [Prod.mk.injEq] at e; rw [← e.2]))
+
+/-- A close keeps the month each owner died. -/
+theorem ledger_close_died {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State)
+    (a : A) (month : Usize) (level fx : U64)
+    (estate_marks : Option (Array I64 2#usize)) (r : core.result.Result books.ledger.Closed books.postings.Fault)
+    (st' : books.ledger.State)
+    (h : books.ledger.close AI st a month level fx estate_marks = Result.ok (r, st')) :
+    st'.who.died = st.who.died := by
+  unfold books.ledger.close at h
+  repeat' (first
+    | (obtain ⟨_, _, h⟩ := bind_returned h)
+    | (split at h)
+    | (have e := Result.ok_injective h; simp only [Prod.mk.injEq] at e; rw [← e.2]))
+
+/-- Whether an order is carried out or refused, the month each owner died is kept. -/
+theorem ledger_execute_died {L : Type} (I : books.postings.Lots L) (cash : books.ledger.Cash)
+    (who who' : books.ledger.Who) (lots lots' : L) (taxable month : Usize) (quote : Array U64 2#usize)
+    (order : books.ledger.Order) (r : core.result.Result books.ledger.Executed books.postings.Fault)
+    (cash' : books.ledger.Cash)
+    (h : books.ledger.execute I cash who lots taxable month quote order = Result.ok (r, cash', who', lots')) :
+    who'.died = who.died := by
+  unfold books.ledger.execute at h
+  repeat' (first
+    | (obtain ⟨_, _, h⟩ := bind_returned h)
+    | (split at h)
+    | (dsimp only at h)
+    | (have e := Result.ok_injective h; simp only [Prod.mk.injEq] at e; rw [← e.2.2.1]))
+
+/-- Whether the month's payment goes through or not, the month each owner died is kept. -/
+theorem ledger_pay_cash_died (cash cash' : books.ledger.Cash) (who who' : books.ledger.Who) (taxable month : Usize)
+    (income : I64) (asked : Array U64 3#usize) (order : alloc.vec.Vec Usize) (pretax : alloc.vec.Vec Bool)
+    (r : core.result.Result books.ledger.Spent books.postings.Fault)
+    (h : books.ledger.pay_cash cash who taxable month income asked order pretax = Result.ok (r, cash', who')) :
+    who'.died = who.died := by
+  unfold books.ledger.pay_cash at h
+  repeat' (first
+    | (obtain ⟨_, _, h⟩ := bind_returned h)
+    | (split at h)
+    | (have e := Result.ok_injective h; simp only [Prod.mk.injEq] at e; rw [← e.2.2]))
+
+/-- A call of `pass` writes the month of its death, if it has one, and no other. -/
+theorem ledger_pass_died {B : Type} (BI : books.ledger.Bequest B) (who who' : books.ledger.Who)
+    (gains gains' : Array (Array I64 3#usize) 2#usize) (lots lots' : B) (month : Usize)
+    (death : Option books.ledger.Death) (quote : Array U64 2#usize)
+    (h : books.ledger.pass BI who gains lots month death quote = Result.ok (who', gains', lots')) :
+    who'.died = death.elim who.died fun event => who.died.set event.decedent (some month) := by
+  unfold books.ledger.pass at h
+  cases death with
+  | none => simp only [Result.ok.injEq, Prod.mk.injEq] at h; rw [← h.1]; rfl
+  | some event =>
+    simp only [Option.elim_some] at h ⊢
+    obtain ⟨d, hd, h⟩ := bind_returned h
+    obtain ⟨_, _, h⟩ := bind_returned h
+    obtain ⟨_, _, h⟩ := bind_returned h
+    obtain ⟨_, _, h⟩ := bind_returned h
+    simp only [Result.ok.injEq, Prod.mk.injEq] at h
+    rw [← h.1]
+    unfold Array.update at hd
+    cases hx : who.died[event.decedent]? with
+    | none => simp [hx] at hd
+    | some _ => simp only [hx, Result.ok.injEq] at hd; exact hd.symm
 
 theorem ledger_close_accounts {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State)
     (a : A) (month : Usize) (level fx : U64)

@@ -65,6 +65,43 @@ pub struct Who {
     pub last_closed: Option<usize>,
     /// The share units of each owner that divide the cash interest.
     pub cash_weights: [u64; 2],
+    /// The month each owner died in, if they did.
+    pub died: [Option<usize>; 2],
+}
+
+/// The dates a run is fixed by.
+#[derive(Clone, Copy, Debug)]
+pub struct Calendar {
+    /// The run's first month, in months from January of year 0.
+    pub start: u64,
+    /// Each owner's date of birth.
+    pub born: [taxes::Date; 2],
+}
+
+/// The first day of the run's month `month`.
+pub fn day_of(calendar: &Calendar, month: usize) -> taxes::Date {
+    let months = calendar.start as u128 + month as u128;
+    taxes::Date {
+        year: months / 12,
+        month: months % 12 + 1,
+        day: 1,
+    }
+}
+
+/// The day a death in the month `died` is dated, if there was one.
+fn death_day(calendar: &Calendar, died: Option<usize>) -> Option<taxes::Date> {
+    match died {
+        Some(month) => Some(day_of(calendar, month)),
+        None => None,
+    }
+}
+
+/// The day each owner died, if they did.
+pub fn deaths(calendar: &Calendar, who: &Who) -> [Option<taxes::Date>; 2] {
+    [
+        death_day(calendar, who.died[0]),
+        death_day(calendar, who.died[1]),
+    ]
 }
 
 /// The owners' gross pay this tax year, recorded month by month.
@@ -713,7 +750,8 @@ pub trait Bequest {
 }
 
 /// A month's close of the owners' ledger, in this order: the month is the
-/// last closed; then, if `death` is given, each sleeve's lots passed at its
+/// last closed; then, if `death` is given, the decedent dead in the month;
+/// each sleeve's lots passed at its
 /// `quote` from the decedent to the survivor (the lots decide what the US
 /// steps up and what Canada deems sold) with the deemed gain added to the
 /// decedent's Canadian gain, the stock's before the bond's; and all the cash
@@ -731,6 +769,7 @@ pub fn pass<B: Bequest>(
         Some(event) => event,
         None => return,
     };
+    who.died[event.decedent] = Some(month);
     let mut sleeve = 0;
     while sleeve < 2 {
         let gain = lots.pass(sleeve, event.decedent, event.deemed, quote[sleeve]);
@@ -1149,6 +1188,42 @@ pub struct Return {
     pub annual: Annual,
     pub level: u64,
     pub fx: u64,
+}
+
+/// **The tax year of the run's month `month` as the ledger's state holds
+/// it**: its figures and its sales, the `gains` to count, each owner's birth
+/// and death, the year's price `level` and the exchange rate `fx`; for an
+/// `estate`, the return of a death on the month's first day.
+pub fn year_return(
+    calendar: &Calendar,
+    st: &State,
+    month: usize,
+    estate: bool,
+    gains: &Gains,
+    level: u64,
+    fx: u64,
+) -> Result<Return, Fault> {
+    let sales = year::real_sales(&st.tallies.rows, level, fx)?;
+    let day = day_of(calendar, month);
+    Ok(Return {
+        year: day.year,
+        born: calendar.born,
+        died: deaths(calendar, &st.who),
+        terminal: if estate { Some(day) } else { None },
+        gains: *gains,
+        sales,
+        payouts: st.tallies.payouts,
+        banks: st.tallies.banks,
+        owing: st.tallies.canada_owing,
+        pay: st.pay.total,
+        annual: Annual {
+            benefits: st.annual.benefits,
+            leave: st.annual.leave,
+            withheld: st.annual.withheld,
+        },
+        level,
+        fx,
+    })
 }
 
 /// Real unsigned cents of the year: deflated once by its level.

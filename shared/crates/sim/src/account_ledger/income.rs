@@ -1,6 +1,6 @@
 //! The cash calendar includes net deposits. Gross items enter the return,
 //! never the cash balance. Tax withheld is an advance against that return.
-use super::{Ledger, MemberId, Treatment, Wages, owners::Filers, rate_of};
+use super::{Ledger, MemberId, Treatment, Wages, rate_of};
 use books::ledger::{self, Facts};
 use serde::Deserialize;
 
@@ -75,15 +75,11 @@ impl Ledger {
     }
 
     pub(crate) fn record_income(&mut self, level: f64, payments: Option<[IncomeTax; 2]>) {
-        let f = &self.owners;
         let fx = rate_of(self.usd_per_cad * level);
         let payments = payments.expect("missing monthly income facts");
         let mut facts = [Facts::default(); 2];
         for (i, p) in payments.into_iter().enumerate() {
-            assert!(
-                p.valid()
-                    && (f.died.is_none_or(|(id, _)| id != f.ids[i]) || p == IncomeTax::default())
-            );
+            assert!(p.valid() && (self.state.who.died[i].is_none() || p == IncomeTax::default()));
             let nominal = |real: f64| self.nominal(real).max(0) as u64;
             let both = |w: Wages| [w.usd, w.cad].map(nominal);
             facts[i] = Facts {
@@ -101,25 +97,5 @@ impl Ledger {
         for credit in credits {
             self.income_withheld += self.real(credit as i64);
         }
-    }
-}
-
-impl Filers {
-    /// The person each account's pretax withdrawals are the income of, by
-    /// account: the account's owner, or the survivor once the owner has died;
-    /// none for an account no plan covers.
-    pub(super) fn people(&self) -> Vec<Option<usize>> {
-        self.plans
-            .iter()
-            .map(|plan| {
-                plan.map(|owner| {
-                    if self.died.is_some_and(|(id, _)| id == self.ids[owner]) {
-                        1 - owner
-                    } else {
-                        owner
-                    }
-                })
-            })
-            .collect()
     }
 }

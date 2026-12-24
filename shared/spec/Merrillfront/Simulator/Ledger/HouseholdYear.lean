@@ -458,17 +458,22 @@ def owingOf (c : CarryN) (i : Fin 2) : ℕ := if i.val = 0 then c.2.1 else c.2.2
 
 /-- **What the run gives the forecast's law besides the household** (class (a)): the ledger's two
 owners as the household's persons, for the figures (`person`) and for the lots (`Rl`), the readings of
-the records, each owner's birth date and the date of their death, if they die, each year's price level,
-the exchange rate each year is read at, and Canada's table of each year. -/
+the records, the run's calendar (its start and each owner's birth date), the date of each owner's death, if
+they die, each year's price level, the exchange rate each year is
+read at, and Canada's table of each year. -/
 structure Run (J P Sec : Type) (N : ℕ) (Item : Type) where
   person : Fin 2 → P
   R : Tie.Readings J P (Fin N) Item
   Rl : Lots.Reading J P Sec N
-  born : Fin 2 → books.taxes.Date
+  calendar : books.ledger.Calendar
   death : Fin 2 → books.taxes.Date
   level : TaxYear → ℕ
   fx : TaxYear → ℕ
   canada : TaxYear → books.taxes.canada.Rates
+
+/-- Owner `i`'s birth date. -/
+def Run.born {J P Sec : Type} {N : ℕ} {Item : Type} (c : Run J P Sec N Item) (i : Fin 2) : books.taxes.Date :=
+  c.calendar.born.val[i.val]'(by simpa using i.isLt)
 
 section Household
 
@@ -479,14 +484,14 @@ no longer counts them a member and the death is in `Y` or before; none otherwise
 the deaths before it, and a year none after it. -/
 def diedOf (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear) (i : Fin 2) :
     Option books.taxes.Date :=
-  if (h.facts (c.person i)).member = false ∧ (c.death i).year.val ≤ Y.year then some (c.death i) else none
+  if (h.facts (c.Rl.person i)).member = false ∧ (c.death i).year.val ≤ Y.year then some (c.death i) else none
 
-/-- The owners' birth dates, as the shell holds them. -/
-def bornArr (c : Run J P Sec N Item) : Array books.taxes.Date 2#usize := Array.make 2#usize [c.born 0, c.born 1]
-
-/-- The owners' death dates, as the year reads them, as the shell holds them. -/
-def diedArr (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear) :
-    Array (Option books.taxes.Date) 2#usize := Array.make 2#usize [diedOf c h Y 0, diedOf c h Y 1]
+/-- **The ledger dates each owner's death as the year reads it**: the days of the months it keeps
+(`ledger::deaths`) are the run's dates (`diedOf`). -/
+def DeathsRead (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear)
+    (who : books.ledger.Who) : Prop :=
+  ∃ died, books.ledger.deaths c.calendar who = .ok died ∧
+    ∀ k : Fin 2, died.val[k.val]'(by simpa using k.isLt) = diedOf c h Y k
 
 /-- The household's taxable sales of person `p` in the year `Y`, of term `t`, as rows. -/
 abbrev rowsH (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear)
@@ -558,12 +563,14 @@ theorem colSum_perm (col : ℕ) {l l' : List (List ℤ)} (p : l.Perm l') : Lots.
   exact (p.map _).sum_eq
 
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
-/-- **Owner `k`'s year in the shell's figures**: `realOwner` of the year's ledger figures the shell
-builds, read off the state's tables. -/
-theorem realOwner_shell (a : ShellArgs) (st : books.ledger.State) (g : Array (Array I64 3#usize) 2#usize)
+/-- **Owner `k`'s year in the ledger's figures**: `realOwner` of the year's ledger figures of a state
+(`returnOf`), read off its tables. -/
+theorem realOwner_shell (day : books.taxes.Date) (born : Array books.taxes.Date 2#usize)
+    (died : Array (Option books.taxes.Date) 2#usize)
+    (sales : Array (alloc.vec.Vec books.taxes.returns.sales.Sale) 2#usize) (st : books.ledger.State) (g : Array (Array I64 3#usize) 2#usize)
     (level fx : U64) (k : Fin 2) :
-    realOwner (shellReturn a false st g level fx) k.val =
-      ownerN level.val fx.val (a.born.val[k.val]'(by simpa using k.isLt)) (a.died.val[k.val]'(by simpa using k.isLt))
+    realOwner (returnOf day born died sales false st g level fx) k.val =
+      ownerN level.val fx.val (born.val[k.val]'(by simpa using k.isLt)) (died.val[k.val]'(by simpa using k.isLt))
         (Tie.figureAt st.pay.total k 0) (Tie.figureAt st.pay.total k 1)
         (Tie.figureAt st.tallies.payouts k 0) (Tie.figureAt st.tallies.payouts k 1)
         (Tie.figureAt st.annual.leave k 0) (Tie.figureAt st.annual.leave k 1)
@@ -572,7 +579,7 @@ theorem realOwner_shell (a : ShellArgs) (st : books.ledger.State) (g : Array (Ar
         (Year.cell g k 0) (Year.cell g k 1) (Year.cell g k 2)
         (Tie.figureAt st.tallies.banks k 0) (Tie.figureAt st.tallies.banks k 1) (Tie.figureAt st.tallies.banks k 2)
         (Tie.figureAt st.annual.withheld k 1) (st.tallies.canada_owing.val[k.val]'(by simpa using k.isLt)).val
-        (((a.sales.val[k.val]'(by simpa using k.isLt)).val.map Year.engineRow).map dispOf) := by
+        (((sales.val[k.val]'(by simpa using k.isLt)).val.map Year.engineRow).map dispOf) := by
   rw [realOwner_at _ _ k.isLt, ownerOf_eq]
   simp (disch := simpa using k.isLt) only [figureAt_at, cell_at]
   rfl
@@ -609,10 +616,26 @@ theorem sales_alike (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W St
   · cases hS
 
 omit [DecidableEq J] in
-/-- **The year the shell's assessor reads is the household's, but for the order of the sales.** At a
-current close of the tax year `Y`, with what the shell copies into its assessor (`ShellTold`, class
-(b)), its tables Canada's of the run, its rate the run's, and the state's price level the run's of the
-year (class (a)); the state's pay and income figures and payout tallies standing for the household's
+/-- The dates of the figures the shell assesses are the run's. -/
+theorem _root_.Merrillfront.Simulator.Ledger.ShellAssessor.ShellTold.return_dates {c : Run J P Sec N Item}
+    {h : Household J P (Fin N) Sec W Status Item CarryN} {Y : TaxYear} {a : ShellArgs} {us : taxes.us.Figures}
+    {canada : books.taxes.canada.Rates} (told : ShellTold a c.calendar Y us canada) {st : books.ledger.State}
+    (dead : DeathsRead c h Y st.who) {estate : Bool} {gains : Array (Array I64 3#usize) 2#usize} {level fx : U64}
+    {r : books.ledger.Return}
+    (hr : books.ledger.year_return a.calendar st a.month estate gains level fx = .ok (.Ok r)) :
+    r.born = c.calendar.born ∧ ∀ k : Fin 2, r.died.val[k.val]'(by simpa using k.isLt) = diedOf c h Y k := by
+  obtain ⟨_, died, _, -, hdied, -, rfl⟩ := year_return_read hr
+  obtain ⟨died', hdied', dates⟩ := dead
+  rw [told.run, hdied'] at hdied
+  cases Result.ok_injective hdied
+  exact ⟨by rw [told.run]; rfl, dates⟩
+
+omit [DecidableEq J] in
+/-- **The year the shell's assessor reads is the household's, but for the order of the sales.** Of the
+year's figures `r` of a current close of the tax year `Y` (`ledger::year_return`), with what the shell tells
+its assessor (`ShellTold`, class (b)), its tables Canada's of the run, its rate the run's, and the state's
+price level the run's of the year (class (a)); the state's deaths dated as the year reads them
+(`DeathsRead`), its pay and income figures and payout tallies standing for the household's
 records of the year (`Tie.FigureCorr`, `Tie.PayoutCorr`), its sale rows for the household's taxable
 sales of the year (`TieRows.RowsCorr`), its gain tallies for those rows' gains and what the household's
 Canadian record realized beyond them (`TieGains.Tallied`), and its carried losses and Canadian tax owing,
@@ -621,34 +644,39 @@ deflate (`realYear`), the household's year does too (`householdYear`), alike but
 sales. -/
 theorem shell_year (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear)
     (a : ShellArgs) (st : books.ledger.State) (level fx : U64) {us : taxes.us.Figures}
-    {canada : books.taxes.canada.Rates} {est : Option (Array U64 2#usize)}
-    (told : ShellTold a st fx Y (bornArr c) (diedArr c h Y) us canada est) (hca : canada = c.canada Y)
-    (hfx : fx.val = c.fx Y) (hl : st.tallies.level = level) (hlv : level.val = c.level Y)
+    {canada : books.taxes.canada.Rates} (told : ShellTold a c.calendar Y us canada) (dead : DeathsRead c h Y st.who)
+    {r : books.ledger.Return}
+    (hr' : books.ledger.year_return a.calendar st a.month false st.tallies.gains level fx = .ok (.Ok r)) (hca : canada = c.canada Y)
+    (hfx : fx.val = c.fx Y) (hlv : level.val = c.level Y)
     (fig : Tie.FigureCorr c.person Y c.R st.pay st.annual h) (po : Tie.PayoutCorr c.person Y c.R st.tallies h)
     (hr : TieRows.RowsCorr c.Rl Y st.tallies.rows h.register.sold)
     (tal : TieGains.Tallied c.Rl Y st.tallies.gains st.tallies.rows h.register)
     (cc : carryRead (st.tallies.banks, st.tallies.canada_owing) = h.carried)
     (room : ∀ k, k < 2 → (Year.rowsOf st.tallies.rows k 0).length + (Year.rowsOf st.tallies.rows k 1).length ≤
       Usize.max)
-    {Yl : AccountYear} (hY : realYear (shellReturn a false st st.tallies.gains level fx) a.canada = some Yl) :
+    {Yl : AccountYear} (hY : realYear r a.canada = some Yl) :
     ∃ Yh, householdYear c h Y = some Yh ∧ Alike Yl Yh := by
-  have hs := Year.real_sales_spec st.tallies.rows st.tallies.level fx room
-  rw [told.sales, WP.spec_ok] at hs
+  obtain ⟨day, died, sales, hday, hdied, hsales, rfl⟩ := year_return_read hr'
+  obtain ⟨died', hdied', dates⟩ := dead
+  rw [told.run, hdied'] at hdied
+  cases Result.ok_injective hdied
+  have hyear : day.year.val = Y.year := by
+    rw [hday.1, told.run]; exact congrArg TaxYear.year told.dated
+  have hs := Year.real_sales_spec st.tallies.rows level fx room
+  rw [hsales, WP.spec_ok] at hs
   have hS := Year.got_ok hs
-  rw [hl, hlv, hfx] at hS
-  have owner : ∀ k : Fin 2, ∀ o, realOwner (shellReturn a false st st.tallies.gains level fx) k.val = some o →
+  rw [hlv, hfx] at hS
+  have owner : ∀ k : Fin 2, ∀ o, realOwner (returnOf day a.calendar.born died sales false st st.tallies.gains level fx) k.val = some o →
       ∃ o', ownerH c h Y k = some o' ∧ strip o' = strip o ∧ o.sales.Perm o'.sales := by
     intro k o ho
     obtain ⟨s, hs', ps⟩ := sales_alike c h Y st.tallies.rows hr hS k
     rw [realOwner_shell] at ho
-    have e1 : ((a.sales.val.map fun v => v.val.map Year.engineRow)[k.val]!) =
-        (a.sales.val[k.val]'(by simpa using k.isLt)).val.map Year.engineRow := by
+    have e1 : ((sales.val.map fun v => v.val.map Year.engineRow)[k.val]!) =
+        (sales.val[k.val]'(by simpa using k.isLt)).val.map Year.engineRow := by
       rw [getElem!_pos _ k.val (by simpa using k.isLt), List.getElem_map]
     rw [e1] at ps
-    have born : a.born.val[k.val]'(by simpa using k.isLt) = c.born k := by
-      rw [told.born]; fin_cases k <;> rfl
-    have died : a.died.val[k.val]'(by simpa using k.isLt) = diedOf c h Y k := by
-      rw [told.died]; fin_cases k <;> rfl
+    have born : a.calendar.born.val[k.val]'(by simpa using k.isLt) = c.born k := by
+      simp only [told.run]; rfl
     have hb : banksOf h.carried k = (Tie.figureAt st.tallies.banks k 0, Tie.figureAt st.tallies.banks k 1,
         Tie.figureAt st.tallies.banks k 2) := by
       rw [← cc]; fin_cases k <;> rfl
@@ -664,7 +692,7 @@ theorem shell_year (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Sta
     have g2 : Lots.colSum 1 (rowsH c h Y 0 k) + Lots.colSum 1 (rowsH c h Y 1 k) +
         TieBasket.residual h.register c.Rl.canada (c.Rl.who k) c.Rl.taxable Y.year = Year.cell st.tallies.gains k 2 := by
       rw [tc, colSum_perm 1 (pk 0 (by decide)), colSum_perm 1 (pk 1 (by decide))]
-    rw [born, died] at ho
+    rw [born, dates k] at ho
     refine ⟨{ o with sales := s }, ?_, rfl, ?_⟩
     · unfold ownerH
       rw [hs']
@@ -673,16 +701,16 @@ theorem shell_year (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Sta
         ← fig.benefits k 0, ← fig.benefits k 1, ← fig.benefits k 2, ← fig.benefits k 3, g0, g1, g2, hb, ho',
         ← fig.withheld k 1, ← hlv, ← hfx]
       exact ownerN_sales ho s
-    · have e := ownerN_sales ho (((a.sales.val[k.val]'(by simpa using k.isLt)).val.map Year.engineRow).map dispOf)
+    · have e := ownerN_sales ho (((sales.val[k.val]'(by simpa using k.isLt)).val.map Year.engineRow).map dispOf)
       rw [ho] at e
       have e' := congrArg AccountOwner.sales (Option.some.inj e)
       rw [e']
       exact ps
   unfold realYear at hY
-  cases h0 : realOwner (shellReturn a false st st.tallies.gains level fx) 0 with
+  cases h0 : realOwner (returnOf day a.calendar.born died sales false st st.tallies.gains level fx) 0 with
   | none => rw [h0] at hY; cases hY
   | some o0 =>
-    cases h1 : realOwner (shellReturn a false st st.tallies.gains level fx) 1 with
+    cases h1 : realOwner (returnOf day a.calendar.born died sales false st st.tallies.gains level fx) 1 with
     | none => rw [h0, h1] at hY; cases hY
     | some o1 =>
       rw [h0, h1] at hY
@@ -696,7 +724,7 @@ theorem shell_year (c : Run J P Sec N Item) (h : Household J P (Fin N) Sec W Sta
         rfl
       · refine ⟨?_, .cons ⟨s0, p0⟩ (.cons ⟨s1, p1⟩ .nil)⟩
         unfold withOwners
-        simp only [shellReturn, told.year, told.canada, hca, hfx]
+        simp only [returnOf, hyear, told.canada, hca, hfx]
         rfl
 
 end Household

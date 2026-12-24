@@ -52,13 +52,14 @@
 //! explicit input; nothing here describes a particular household.
 
 use books::ledger::{
-    self, Annual, Assessor, Cash, Owing, Pay, State, Tallies, Tax as TaxBill, Who,
+    self, Annual, Assessor, Calendar, Cash, Owing, Pay, State, Tallies, Tax as TaxBill, Who,
 };
 use books::lots::{PURCHASE_HOLDING, Pick};
 use books::postings::{Account, Fault, Lots, Rates};
-use books::year::{self, Banks, Gains, Payouts, Rows, Weights};
+use books::year::{self, Gains, Payouts, Rows, Weights};
 use domain::{YearMonth, id::MemberId, time::Date};
 use holdings::Holdings;
+use owners::{native_date, statute_date};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::Deserialize;
@@ -66,11 +67,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use tax::us::federal::FilingStatus;
 
 use crate::portfolio_state::proved::{day, to_cents, to_units};
-
-enum Assessment {
-    Current(usize),
-    Estate(usize),
-}
 
 /// The year's sale rows as the tax engine reads them, in real US cents.
 type SaleRows = [Vec<tax::engine::Sale>; 2];
@@ -473,7 +469,8 @@ pub struct Paid {
 
 #[derive(Debug, Clone)]
 pub struct Ledger {
-    start: YearMonth,
+    /// The opening month and the owners' dates of birth.
+    calendar: Calendar,
     treatments: Vec<Treatment>,
     taxable: usize,
     /// The accounts the month's payment takes cash from, first to last: the
@@ -487,8 +484,6 @@ pub struct Ledger {
     /// opening: a month's inflation, cash interest and payouts.
     month_rates: Rates,
     review: [bool; 12],
-    /// Each filer's date of birth, in filer order.
-    born: [Date; 2],
     usd_per_cad: f64,
     /// The exchange rate, over `RATE`, the year so far is assessed at
     /// ([`Self::pending`]): the opening's, then that of the end of the last
@@ -786,7 +781,10 @@ impl Ledger {
             .try_fold(0u64, |sum, cents| sum.checked_add(*cents))
             .ok_or("the opening's withholding to date does not fit")?;
         Ok(Self {
-            start: opening.start,
+            calendar: Calendar {
+                start: opening.start.year() as u64 * 12 + u64::from(opening.start.month()) - 1,
+                born: [0, 1].map(|i| statute_date(opening.dates_of_birth[i])),
+            },
             treatments: opening.accounts.clone(),
             taxable,
             cash_order,
@@ -803,7 +801,6 @@ impl Ledger {
                     .map(|y| rate_of(y / 12.)),
             },
             review,
-            born: [opening.dates_of_birth[0], opening.dates_of_birth[1]],
             usd_per_cad: opening.usd_per_cad,
             fx: rate_of(opening.usd_per_cad),
             estimate: [0; 2],
@@ -835,6 +832,7 @@ impl Ledger {
                     tax_month: 0,
                     last_closed: None,
                     cash_weights,
+                    died: [None; 2],
                 },
                 pay: Pay { total: to_date.pay },
                 annual: Annual {
@@ -862,17 +860,12 @@ impl Ledger {
     }
 
     fn calendar_month(&self, month: usize) -> u32 {
-        ((self.start.month() as usize - 1 + month) % 12) as u32 + 1
+        ledger::day_of(&self.calendar, month).month as u32
     }
 
+    /// The first day of a modeled month.
     fn date(&self, month: usize) -> Date {
-        let months = self.start.month() as usize - 1 + month;
-        Date::from_ymd(
-            self.start.year() + (months / 12) as i32,
-            (months % 12) as u32 + 1,
-            1,
-        )
-        .expect("a first of the month is a valid date")
+        native_date(&ledger::day_of(&self.calendar, month))
     }
 
     /// Whether the allocation is reviewed in this modeled month.
@@ -1141,9 +1134,22 @@ impl Ledger {
         }
     }
 
-    /// The person each account's pretax withdrawals are the income of.
+    /// The person each account's pretax withdrawals are the income of: the
+    /// account's owner, or the survivor once the owner has died; none for an
+    /// account no plan covers.
     fn withdrawal_people(&self) -> Vec<Option<usize>> {
-        self.owners.people()
+        let died = &self.state.who.died;
+        (self.owners.plans.iter())
+            .map(|plan| {
+                plan.map(|owner| {
+                    if died[owner].is_some() {
+                        1 - owner
+                    } else {
+                        owner
+                    }
+                })
+            })
+            .collect()
     }
 
     /// What a failed payment is: a refusal the caller reports, or a failure
@@ -1261,47 +1267,6 @@ impl Ledger {
         .expect("a year's payouts fit")
     }
 
-    /// The tax on `gains` above the year's payouts and wage, both countries'
-    /// returns assessed by the proved engine with
-    /// the credits between them, and the losses carried forward. The gains,
-    /// the losses, the payouts (fine units), the pay, the income figures and
-    /// the Canadian net tax owing are cents of the price `level` (over
-    /// `RATE`; real cents at `RATE`), each deflated by it once, and `fx` is
-    /// the exchange rate over `RATE`.
-    #[allow(clippy::too_many_arguments)]
-    fn assess(
-        &self,
-        assessment: Assessment,
-        gains: &Gains,
-        sales: &SaleRows,
-        payouts: &Payouts,
-        banks: &Banks,
-        owing: [u64; 2],
-        pay: &Pay,
-        annual: &Annual,
-        level: u64,
-        fx: u64,
-    ) -> TaxBill {
-        let (month, terminal) = match assessment {
-            Assessment::Current(t) => (t, None),
-            Assessment::Estate(t) => (t, Some(self.date(t))),
-        };
-        self.owners.assess(owners::Income {
-            terminal,
-            year: self.date(month).year(),
-            born: self.born,
-            gains: *gains,
-            sales,
-            payouts: *payouts,
-            banks: *banks,
-            owing,
-            level,
-            fx,
-            pay,
-            annual,
-        })
-    }
-
     /// Tax on the gains realized so far this year, as if the year closed now.
     #[cfg(test)]
     fn tax_on_gains_to_date(&self, level: f64) -> f64 {
@@ -1312,24 +1277,18 @@ impl Ledger {
     /// The open tax year's return as a close now would assess it, at the
     /// exchange rate `fx`: its figures as they stand, at its price level.
     fn assess_open_year(&self, fx: u64) -> TaxBill {
-        self.assess(
-            Assessment::Current(self.state.who.tax_month),
-            &self.state.tallies.gains,
-            &self.realized_rows(fx),
-            &self.state.tallies.payouts,
-            &self.state.tallies.banks,
-            self.state.tallies.canada_owing,
-            &self.state.pay,
-            &self.state.annual,
-            self.state.tallies.level,
-            fx,
-        )
+        let Tallies { gains, level, .. } = &self.state.tallies;
+        self.engine(self.state.who.tax_month)
+            .assess(false, &self.state, gains, *level, fx)
     }
 
-    /// The year's sales as the engine's rows, in real US cents.
-    fn realized_rows(&self, fx: u64) -> SaleRows {
-        year::real_sales(&self.state.tallies.rows, self.state.tallies.level, fx)
-            .expect("a sale fits the year")
+    /// The tax engine for the tax year of a modeled month.
+    fn engine(&self, month: usize) -> Engine<'_> {
+        Engine {
+            calendar: &self.calendar,
+            table: self.owners.table,
+            month,
+        }
     }
 
     /// Tax on the taxable account's unrealized gains if they were realized
@@ -1386,26 +1345,32 @@ impl Ledger {
         // The year's figures so far, at its price level, as the real cents of
         // the view.
         let level = self.state.tallies.level;
-        let (pay, annual) = owners::real_income(&self.state.pay, &self.state.annual, level);
+        let (Pay { total: pay }, annual) =
+            owners::real_income(&self.state.pay, &self.state.annual, level);
         let owing = self
             .state
             .tallies
             .canada_owing
             .map(|c| year::real_us(c, level).expect("the year's amounts fit"));
-        let bill = self
-            .assess(
-                Assessment::Current(month),
-                &gains,
-                &sales,
-                &payouts,
-                &banks,
+        let bill = owners::assess(
+            self.owners.table,
+            &ledger::Return {
+                year: ledger::day_of(&self.calendar, month).year,
+                born: self.calendar.born,
+                died: ledger::deaths(&self.calendar, &self.state.who),
+                terminal: None,
+                gains,
+                sales,
+                payouts,
+                banks,
                 owing,
-                &pay,
-                &annual,
-                RATE as u64,
+                pay,
+                annual,
+                level: RATE as u64,
                 fx,
-            )
-            .gains;
+            },
+        )
+        .gains;
         (bill as f64 * spread / 100.).max(0.)
     }
 
@@ -1426,8 +1391,7 @@ impl Ledger {
     pub(crate) fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
         let usd_per_cad = self.usd_per_cad * level;
         let fx = rate_of(usd_per_cad);
-        let rows = self.realized_rows(fx);
-        let died = self.owners.last_died.is_some();
+        let died = self.state.who.died.iter().all(Option::is_some);
         let marks = if last && !died {
             let mut remaining = [[0.; 3]; 2];
             for (book, price) in self.books.iter().zip(self.price) {
@@ -1447,11 +1411,7 @@ impl Ledger {
         let mut state = std::mem::take(&mut self.state);
         let closed = ledger::close(
             &mut state,
-            &Engine {
-                ledger: self,
-                month,
-                rows: &rows,
-            },
+            &self.engine(month),
             month,
             next_level,
             fx,
@@ -1476,32 +1436,18 @@ impl Ledger {
     }
 }
 
-/// The tax engine for one year's close, behind the ledger's seam: the
-/// ledger's setting, the year's sale rows, and whatever state it is given.
+/// The tax engine for the tax year of `month`, behind the ledger's seam.
 struct Engine<'a> {
-    ledger: &'a Ledger,
+    calendar: &'a Calendar,
+    table: i32,
     month: usize,
-    rows: &'a SaleRows,
 }
 
 impl Assessor for Engine<'_> {
     fn assess(&self, estate: bool, state: &State, gains: &Gains, level: u64, fx: u64) -> TaxBill {
-        self.ledger.assess(
-            if estate {
-                Assessment::Estate(self.month)
-            } else {
-                Assessment::Current(self.month)
-            },
-            gains,
-            self.rows,
-            &state.tallies.payouts,
-            &state.tallies.banks,
-            state.tallies.canada_owing,
-            &state.pay,
-            &state.annual,
-            level,
-            fx,
-        )
+        let year = ledger::year_return(self.calendar, state, self.month, estate, gains, level, fx)
+            .expect("the year's sales fit");
+        owners::assess(self.table, &year)
     }
 }
 

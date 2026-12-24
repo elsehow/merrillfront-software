@@ -899,7 +899,7 @@ theorem deathPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledge
       s.lots a.month ev a.quote hdl q0 q1 hq g0 g1 l1 l2 h0 h1)
     rw [hout]
     obtain ⟨who', gains', lots'⟩ := out
-    obtain ⟨-, -, -, hl, -⟩ := hpost
+    obtain ⟨-, -, -, -, hl, -⟩ := hpost
     simp only at hl
     subst hl
     simp only [bind_ok]

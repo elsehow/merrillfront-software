@@ -199,7 +199,7 @@ theorem death_empty (s s1 : MState spec Unit) (E : ∀ k, EmptySleeve (s.lots.sl
     s.g.tallies.gains s.lots da.month ev da.quote hd q0 q1 hq g0 g1 l1 l2 h0 h1)
   rw [hp] at hp'
   cases Result.ok_injective hp'
-  obtain ⟨-, -, -, hl, hc⟩ := post
+  obtain ⟨-, -, -, -, hl, hc⟩ := post
   obtain ⟨-, p, -, hg, hls, -⟩ := finish_spec hf
   refine ⟨by rw [hls, hl]; exact E2, by rw [hls, hl, fx2, fx1], by rw [hls, hl, st2, st1], fun i j => ?_⟩
   rw [hg]
@@ -582,10 +582,10 @@ theorem last_for (I : books.postings.Lots Lots.Inheriting) :
     rw [l4]; rfl
   refine ⟨[benDeath], adaDeath, [benDies], adaDies, rfl, rfl, ?_⟩
   refine ⟨⟨1#usize, false⟩, 1, ben_at (s4.stepped benDeath) l4' g4, laws.1, laws.2.1, fun h o sv => laws.2.2 h o _ sv, countries,
-    trivial, fun s1 h1 => ?_⟩
+    ⟨trivial, rfl⟩, fun s1 h1 => ?_⟩
   obtain ⟨E1, -, -, c1⟩ := death_empty (s4.stepped benDeath) s1 E4 benDeath _ rfl (by decide) (q0 := 0#u64) (q1 := 0#u64) rfl h1
   refine ⟨⟨⟨0#usize, true⟩, 0, ada_at (s1.stepped adaDeath) E1 rfl ?_, laws.1, fun h o sv => laws.2.2 h o _ sv,
-    countries, trivial⟩, fun s5 _ => last_close _⟩
+    countries, trivial, rfl⟩, fun s5 _ => last_close _⟩
   show Year.cell s1.g.tallies.gains 0 2 = 0
   rw [c1 0 2, show (s4.stepped benDeath).g.tallies.gains = mayState.g.tallies.gains from g4]
   exact cells_zero 0
@@ -602,7 +602,7 @@ theorem last_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
       fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl
-    (house_withheld _ _ _) (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) 0
+    (house_withheld _ _ _) zero_alive (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) 0
 
 /-- **Both owners die in the run's last month, and the ledger's ending is the specification's**: from
 the opening alone (`last_tied`), the household's month, Ben dying and then Ada, told as `Case.ForLastDied`

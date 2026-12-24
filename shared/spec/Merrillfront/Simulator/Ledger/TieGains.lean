@@ -379,7 +379,7 @@ theorem died_gains (Rl : Reading J P Sec N) (pool : Fin 2 → ℕ)
     rw [din.told, hout] at hpass
     have := Result.ok_injective hpass
     subst this
-    obtain ⟨-, -, -, -, hc⟩ := hpost
+    obtain ⟨-, -, -, -, -, hc⟩ := hpost
     obtain ⟨-, p, -, hg, -, -⟩ := finish_spec h2
     intro i j
     rw [hg]

@@ -65,7 +65,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::year::real_sales \
     --start-from books::year::step_up --start-from books::year::deemed \
     --start-from books::year::deemed_gain \
-    --start-from books::ledger::account_year --start-from books::ledger::tax_of \
+    --start-from books::ledger::year_return --start-from books::ledger::account_year --start-from books::ledger::tax_of \
     --start-from books::ledger::grow --start-from books::ledger::record_pay \
     --start-from books::ledger::record_income --start-from books::ledger::execute \
     --start-from books::ledger::withdraw --start-from books::ledger::pay_cash \

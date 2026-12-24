@@ -329,7 +329,7 @@ def ghost (cash rrsp : U64) (level : U64) : Ghost Country Person ℕ Wrapper 2 w
   tallies := ⟨Array.repeat 2#usize (Array.repeat 3#usize 0#i64),
     Array.repeat 2#usize (Array.repeat 2#usize (alloc.vec.Vec.new _)), Array.repeat 2#usize (Array.repeat 2#usize 0#u64),
     Array.repeat 2#usize (Array.repeat 3#usize 0#u64), Array.repeat 2#usize 0#u64, level⟩
-  who := ⟨0#usize, none, Array.repeat 2#usize 1#u64⟩
+  who := ⟨0#usize, none, Array.repeat 2#usize 1#u64, Array.repeat 2#usize none⟩
   pay := ⟨Array.repeat 2#usize (Array.repeat 2#usize 0#u64)⟩
   annual := ⟨Array.repeat 2#usize (Array.repeat 4#usize 0#u64), Array.repeat 2#usize (Array.repeat 2#usize 0#u64),
     Array.repeat 2#usize (Array.repeat 2#usize 0#u64)⟩
@@ -545,11 +545,11 @@ def zeroAssessor : books.ledger.Assessor Unit :=
     Array.repeat 2#usize 0#u64, Array.repeat 2#usize (Array.repeat 3#usize 0#u64)⟩⟩
 
 /-- The household's carry is nothing to read, the price level `lvl` throughout, the assessor is told
-nothing that matters but that the shell's estimate of the open year is nothing, and no death date
-matters. -/
+nothing that matters but that the shell's estimate of the open year is nothing, no death date matters,
+and a death is dated on May 20, 2028, the day the examples' deaths are. -/
 def zeroReads (lvl : ℕ) : TieMonth.Reads Unit Unit Person (Household Country Person (Fin 2) ℕ Wrapper Status Item Unit) :=
   ⟨fun _ => (), fun _ => lvl, fun _ _ _ _ _ est => ∀ e, est = some e → e = Array.repeat 2#usize 0#u64,
-    fun _ _ => True, fun _ _ => True⟩
+    fun _ _ => True, fun _ _ => True, fun _ => Date.mk 2028 5 20⟩
 
 /-- The examples' reading, at the price level one. -/
 abbrev zeroCarry := zeroReads 1
@@ -1076,9 +1076,14 @@ theorem zero_assessed {Y : TaxYear} {h : Household Country Person (Fin 2) ℕ Wr
 /-- **The examples' pair agrees**: the assessor finds no tax, the shell estimates nothing, and the engine
 assesses nothing and carries nothing. -/
 theorem zero_agrees {lvl : ℕ} : Agrees reading zeroAssessor person zeroReadings zeroAssess (zeroReads lvl) :=
-  ⟨fun _ _ _ _ _ tax _ _ _ _ _ _ _ _ ht _ _ => ⟨zero_assessed tax ht _ _, rfl⟩,
-    fun _ _ _ _ _ e _ _ _ _ _ _ t _ _ _ _ _ k => by
+  ⟨fun _ _ _ _ _ tax _ _ _ _ _ _ _ _ _ ht _ _ => ⟨zero_assessed tax ht _ _, rfl⟩,
+    fun _ _ _ _ _ e _ _ _ _ _ _ _ t _ _ _ _ _ k => by
       rw [t e rfl]; fin_cases k <;> simp [Household.estimate, zeroAssess, Array.repeat]⟩
+
+/-- Nobody has died, and both owners are members. -/
+theorem zero_alive {lvl : ℕ} {Y : TaxYear} :
+    DiedCorr reading (zeroReads lvl) Y (Array.repeat 2#usize none) (house 300_00 0).facts :=
+  fun i => ⟨fun _ => by fin_cases i <;> rfl, fun m hm => by fin_cases i <;> cases hm⟩
 
 /-- **The run from May ties**, for any number of months: the three openings hold of the household and
 the ledger's state in May. -/
@@ -1091,7 +1096,7 @@ theorem may_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
     zeroPos (opening_tax 300_00 0 may (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
-      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) n
+      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) zero_alive (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) n
 
 /-- **May, fed to the tie from its statement alone**: `Tied` names May's sales (none, a quiet month),
 so the household's action in May, told as `Case.For` asks (`may_for`), is a month the ledger runs, to a
@@ -1379,7 +1384,7 @@ theorem july_execute (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inherit
     (hj : Execute.ListedJournal I U spec) :
     ∃ s1, executePhase I julyState 0#usize 0#usize julyQuote julyOrder = Result.ok (.Ok julyEx, s1) ∧
       (s1.g.cash = ⟨julyTraded, julyState.g.cash.bill, julyState.g.cash.overdue⟩ ∧
-        s1.g.who = ⟨0#usize, julyState.g.who.last_closed, julyState.g.who.cash_weights⟩) ∧
+        s1.g.who = ⟨0#usize, julyState.g.who.last_closed, julyState.g.who.cash_weights, julyState.g.who.died⟩) ∧
       s1.g = { julyState.g with cash := s1.g.cash, who := s1.g.who, tallies := spec.kept s1.lots julyState.g.tallies,
                                 lots := s1.g.lots, posted := s1.g.posted } ∧
       s1.shell = julyState.shell := by
@@ -1388,7 +1393,7 @@ theorem july_execute (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inherit
     (by rw [A]; decide) (ex := julyEx)
     (fun (c : books.ledger.Cash) (w : books.ledger.Who) =>
       c = ⟨julyTraded, julyState.g.cash.bill, julyState.g.cash.overdue⟩ ∧
-        w = ⟨0#usize, julyState.g.who.last_closed, julyState.g.who.cash_weights⟩)
+        w = ⟨0#usize, julyState.g.who.last_closed, julyState.g.who.cash_weights, julyState.g.who.died⟩)
     (Execute.execute_sheltered_ok hj julyState.g.cash julyState.g.who (spec.lend julyState.lots julyState.g.tallies)
       0#usize 0#usize julyQuote julyOrder (spec.lend_inv _ _ julyState.inv) (by rw [A]; decide) (by rw [A]; decide) ⟨by rw [A]; rfl, fun _ => ⟨rfl, rfl⟩⟩
       julyTraded july_trade (fun s => by fin_cases s <;> rfl) (fun s => by fin_cases s <;> rfl) rfl)
@@ -1826,7 +1831,7 @@ theorem july_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
     (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 july (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
-      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) n
+      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) zero_alive (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) n
 
 /-- **July, fed to the tie from its statement alone**: `Tied` names July's sales, the RRSP's sale and no
 taxable one, so the household's action in July, told as `Case.For` asks (`july_for`), is a month the
@@ -1997,7 +2002,7 @@ theorem dec_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
     (opening_lots _ _ _ _) zeroPos (opening_tax 300_00 0 dec (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
-      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) n
+      fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) zero_alive (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) n
 
 /-- **December, fed to the tie from its statement alone**: a quiet month whose close closes the year, to a
 state from which the rest of the run, January on, ties. -/
@@ -2049,7 +2054,7 @@ def febReads : TieMonth.Reads Unit Unit Person (Household Country Person (Fin 2)
 
 /-- **February's pair agrees**, at every close and on every estimate, none being told. -/
 theorem feb_agrees : Agrees reading zeroAssessor person zeroReadings febAssess febReads :=
-  ⟨fun _ _ _ _ _ _ _ _ _ _ _ _ t _ _ _ _ => t.elim, fun _ _ _ _ _ _ _ _ _ _ _ _ t _ _ _ _ _ _ => t.elim⟩
+  ⟨fun _ _ _ _ _ _ _ _ _ _ _ _ _ t _ _ _ _ => t.elim, fun _ _ _ _ _ _ _ _ _ _ _ _ _ t _ _ _ _ _ _ => t.elim⟩
 
 /-- The close of 2028 the ledger carries into February 2029: Canada's tax left to pay, 300 dollars, nothing
 withheld, nothing to base the next year's instalments on. -/
@@ -2155,7 +2160,7 @@ theorem feb_inv : Inv reading pool person zeroReadings identical febAssess febRe
   refine ⟨⟨⟨cc, fc, pc, rfl⟩, lc⟩, feb_dues, cov.clear identical, by simp [TieDues.Dated, house],
     TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t,
     TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
-      fun k t _ _ => TieRows.rowsOf_new k t, fun _ cl hcl => ?_, fun _ _ => rfl, rfl, house_withheld _ _ _⟩
+      fun k t _ _ => TieRows.rowsOf_new k t, fun _ cl hcl => ?_, fun _ _ => rfl, rfl, house_withheld _ _ _, zero_alive (lvl := 1)⟩
   have c2 : TieDues.calendar feb = 2 := by decide
   rw [c2] at hcl
   simp only [TieDues.turned] at hcl

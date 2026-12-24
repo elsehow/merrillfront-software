@@ -582,7 +582,7 @@ def Ghost.recordIncome (s : Ghost J P Sec W N) (facts : Array books.ledger.Facts
 
 /-- A phase that changed only the pay and income figures. -/
 def OnlyFigures (s s' : Ghost J P Sec W N) : Prop :=
-  s'.cash = s.cash ∧ s'.tallies = s.tallies ∧ s'.lots = s.lots ∧ s'.posted = s.posted
+  s'.cash = s.cash ∧ s'.tallies = s.tallies ∧ s'.lots = s.lots ∧ s'.posted = s.posted ∧ s'.who = s.who
 
 theorem Ghost.recordPay_figures (s : Ghost J P Sec W N) (cents : Array (Array U64 2#usize) 2#usize)
     (fx : U64) : Preserves (fun a b => OnlyFigures a b ∧ b.annual = a.annual) s (s.recordPay cents fx) := by
@@ -591,7 +591,7 @@ theorem Ghost.recordPay_figures (s : Ghost J P Sec W N) (cents : Array (Array U6
   obtain ⟨⟨r, pay'⟩, -, hh⟩ := bind_returned h
   have hcl := (Prod.mk.inj (Result.ok_injective hh)).2
   subst hcl
-  exact ⟨⟨rfl, rfl, rfl, rfl⟩, rfl⟩
+  exact ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, rfl⟩
 
 theorem Ghost.recordIncome_figures (s : Ghost J P Sec W N) (facts : Array books.ledger.Facts 2#usize)
     (fx : U64) : Preserves (fun a b => OnlyFigures a b ∧ b.pay = a.pay) s (s.recordIncome facts fx) := by
@@ -600,12 +600,12 @@ theorem Ghost.recordIncome_figures (s : Ghost J P Sec W N) (facts : Array books.
   obtain ⟨⟨r, annual'⟩, -, hh⟩ := bind_returned h
   have hcl := (Prod.mk.inj (Result.ok_injective hh)).2
   subst hcl
-  exact ⟨⟨rfl, rfl, rfl, rfl⟩, rfl⟩
+  exact ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, rfl⟩
 
 /-- A phase that changed only the figures leaves the denoted books and the entries as they were. -/
 theorem OnlyFigures.unchanged [DecidableEq J] {s s' : Ghost J P Sec W N} (h : OnlyFigures s s') :
     journal.unchanged s s' := by
-  obtain ⟨hc, -, hl, hp⟩ := h
+  obtain ⟨hc, -, hl, hp, -⟩ := h
   exact ⟨by simp [journal, hc, hl], by simp [journal, hp]⟩
 
 /-- Wages append nothing, whatever the phase returns, a refusal included: the books and the

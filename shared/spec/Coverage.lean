@@ -255,6 +255,14 @@ run_cmd do
   covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_death_spec
   covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_death_fails
   covers ``books.ledger.pass_loop ``Merrillfront.Simulator.Ledger.Closes.pass_loop_spec
+  covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_died
+  covers ``books.ledger.execute ``Merrillfront.Simulator.Ledger.Closes.ledger_execute_died
+  covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.Closes.ledger_pay_cash_died
+  covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_died
+  -- The year's figures of a state: the day of the assessment, the days of the deaths, the state's tables.
+  covers ``books.ledger.day_of ``Merrillfront.Simulator.Ledger.ShellAssessor.day_of_spec
+  covers ``books.ledger.year_return ``Merrillfront.Simulator.Ledger.ShellAssessor.year_return_read
+  covers ``books.ledger.year_return ``Merrillfront.Simulator.Ledger.ShellAssessor.year_return_returns
   -- A sleeve's passing at a death: the books it leaves, and the gain it returns, each pool the dead
   -- owner holds at its value less its cost; with the other sleeve's, what the specification's death
   -- realizes for the dead owner in Canada beyond their sales (`Tie.deemed_residual`, in `passes_gains`).

@@ -14,7 +14,7 @@ $2,000.00 US. The ledger's state holds the year's figures (`state`), the househo
 Everything the real pair takes of a year is met by this one household together:
 
 * the forecast's law (`RealCloseExample.law_ok`), the state standing for the household (`stands`), the
-  shell's assessor told of the state (`told`, its sales what `year::real_sales` returns), the year fitting
+  shell's assessor told of the year (`told`), the year fitting
   (`fit`), the household's year deflating to `RealCloseExample.couple` (`year_eq`), and its tax within
   the bound;
 * so the shell's assessor returns a tax that fits the close (`filed_fits`, by `RealClose.real_assesses`),
@@ -73,13 +73,13 @@ def readings : Tie.Readings Country Person (Fin 2) Item where
 def bornOf (newYear : Bool) : books.taxes.Date :=
   if newYear then ⟨1980#u128, 1#u128, 1#u128⟩ else ⟨1980#u128, 3#u128, 2#u128⟩
 
-/-- **The run**: Ada and Ben, neither dying before 2070, prices as they are today in 2028 and two points
+/-- **The run**: from January 2028, Ada and Ben, neither dying before 2070, prices as they are today in 2028 and two points
 higher each year after, the rate 0.73, and Canada's table of 2026. -/
 def run (newYear : Bool) : Run Country Person ℕ 2 Item where
   person := TieExamples.person
   R := readings
   Rl := TieExamples.reading
-  born := ![bornOf newYear, ⟨1981#u128, 7#u128, 9#u128⟩]
+  calendar := ⟨24336#u64, Array.make 2#usize [bornOf newYear, ⟨1981#u128, 7#u128, 9#u128⟩]⟩
   death _ := ⟨2070#u128, 6#u128, 1#u128⟩
   level Y := rate * (100 + 2 * (Y.year - 2028)) / 100
   fx _ := fx
@@ -154,6 +154,15 @@ theorem stands (newYear : Bool) : Stands (run newYear) filer year state where
     all_goals cases newYear <;> exact ⟨by decide +kernel, by decide +kernel⟩
   carry := by decide +kernel
   level := by cases newYear <;> decide +kernel
+  died := ⟨Array.repeat 2#usize none,
+    by
+      have who : state.who.died = Array.repeat 2#usize none := rfl
+      unfold books.ledger.deaths books.ledger.death_day
+      rw [who]
+      simp [Array.index_usize, Array.repeat, Array.make],
+    fun k => by
+      have all : ∀ k, diedOf (run newYear) filer year k = none := by cases newYear <;> decide +kernel
+      rw [all k]; fin_cases k <;> rfl⟩
 
 /-! ## What the shell's assessor is told -/
 
@@ -164,35 +173,12 @@ theorem few (k : ℕ) (hk : k < 2) : (Year.rowsOf rows k 0).length + (Year.rowsO
   obtain rfl | rfl : k = 0 ∨ k = 1 := by omega
   all_goals decide +kernel
 
-theorem sales_returned : ∃ v, books.year.real_sales rows 1_000_000_000_000#u64 rateU = .ok (.Ok v) := by
-  obtain ⟨r, hr, g⟩ := Journal.ok_of_spec (Year.real_sales_spec rows 1_000_000_000_000#u64 rateU
-    (fun k hk => le_trans (few k hk) (by scalar_tac)))
-  have some : (Year.realSalesV rows (1_000_000_000_000#u64 : U64).val rateU.val).isSome := by decide +kernel
-  obtain ⟨_, some⟩ := Option.isSome_iff_exists.mp some
-  rw [some] at g
-  obtain ⟨v, rfl, -⟩ := got_some_ok g
-  exact ⟨v, hr⟩
-
-/-- **What the shell's assessor holds at the close**, its sales what `year::real_sales` returns. -/
-noncomputable def args (newYear : Bool) : ShellArgs where
-  year := 2028#u128
-  born := bornArr (run newYear)
-  died := diedArr (run newYear) filer year
-  terminal := ⟨2028#u128, 12#u128, 31#u128⟩
-  sales := sales_returned.choose
-  us := us2026
-  canada := ca2026
+/-- **What the shell's assessor holds at the close**: the run's calendar, December, and the year's tables. -/
+def args (newYear : Bool) : ShellArgs := ⟨(run newYear).calendar, 11#usize, us2026, ca2026⟩
 
 theorem told (newYear : Bool) :
-    ShellTold (args newYear) state rateU year (bornArr (run newYear)) (diedArr (run newYear) filer year)
-      (law.us year) ((run newYear).canada year) none where
-  year := by rfl
-  born := rfl
-  died := rfl
-  sales := sales_returned.choose_spec
-  us := rfl
-  canada := rfl
-  estimate _ e := nomatch e
+    ShellTold (args newYear) (run newYear).calendar year (law.us year) ((run newYear).canada year) :=
+  ⟨rfl, by cases newYear <;> rfl, rfl, rfl⟩
 
 /-! ## The year fits -/
 
@@ -250,7 +236,8 @@ theorem owner_fits {o : books.taxes.account.Owner} {w : AccountOwner} (h : owner
 /-- **The couple's Rust year is within the engine's bounds**, of any return with the run's dates and
 table. -/
 theorem bounds (newYear : Bool) (r : books.ledger.Return) (y : books.taxes.account.Year)
-    (hb : r.born = bornArr (run newYear)) (hd : r.died = diedArr (run newYear) filer year)
+    (hb : r.born = (run newYear).calendar.born)
+    (hd : ∀ k : Fin 2, r.died.val[k.val]'(by simpa using k.isLt) = diedOf (run newYear) filer year k)
     (hy : books.ledger.account_year r ca2026 = .ok (.Ok y)) (hr : yearRead y = couple newYear) :
     YearFits (Bridge.year y) ∧ RowsFit (Bridge.year y) ∧ canadaRatesOk (Bridge.year y).canada := by
   have k := account_year_keeps r ca2026
@@ -267,14 +254,15 @@ theorem bounds (newYear : Bool) (r : books.ledger.Return) (y : books.taxes.accou
     intro o m
     obtain ⟨b, d⟩ := dates o m
     rw [hb] at b
-    rw [hd] at d
     constructor
-    · have all : ∀ x ∈ (bornArr (run newYear)).val, dateValid (Bridge.date x) := by
+    · have all : ∀ x ∈ (run newYear).calendar.born.val, dateValid (Bridge.date x) := by
         cases newYear <;> decide +kernel
       exact all _ b
-    · have all : ∀ x ∈ (diedArr (run newYear) filer year).val, x.isNone := by
-        cases newYear <;> decide +kernel
-      exact Option.isNone_iff_eq_none.mp (all _ d)
+    · obtain ⟨k, hk, e⟩ := List.mem_iff_getElem.mp d
+      rw [← e]
+      refine (hd ⟨k, by simpa using hk⟩).trans ?_
+      have all : ∀ k, diedOf (run newYear) filer year k = none := by cases newYear <;> decide +kernel
+      exact all _
   have sales : ∀ o ∈ y.owners.val, ∀ w, ownerRead o = w → w.sales = [] ∨ w.sales = (ada false).sales →
       (∀ s ∈ (Bridge.owner o).sales.val, RowOk s) ∧ rowsSize (Bridge.owner o) ≤ 9_000_000 := by
     intro o _ w e hs
