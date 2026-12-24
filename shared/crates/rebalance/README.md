@@ -57,12 +57,12 @@ The request's `review` says whether the run reviews the mix. Both are required.
   and stock that the company limit or the excess sells is still exchanged for
   the benchmark fund: what those sales bring after the steps' own fees stays for
   the purchase of stock, which is not made smaller, so the mix is left where
-  the band put it. While the cash after the sales' own
-  commissions and spread is still short, the rule sells bond lots, closest to
-  their cost first, in the least whole shares that cover what is missing. When
-  the bond lots run out the cash comes before the purchase of stock, and
-  stock lots, closest to their cost first, are sold only for the cash to keep
-  itself; `measures.band_shortfall_usd` says how far stock ends from its
+  the band put it. While the cash is still short, the rule sells bond lots,
+  closest to their cost first, a share at a time, and stops at the first share
+  after which the cash, in the whole cents the books post, covers it with every
+  commission and spread. When the bond lots run out the cash comes before the
+  purchase of stock, and stock lots, closest to their cost first, are sold only
+  for the cash to keep itself; `measures.band_shortfall_usd` says how far stock ends from its
   destination. Sales made only for cash have the reason `cash`; a lot also sold
   by a step keeps that step's reason. A lot the wash-sale gate holds back, or
   that waits for the long-term rate, is not sold. If the offered lots cannot

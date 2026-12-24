@@ -4240,8 +4240,158 @@ def choice.book
   := do
   choice.book_loop offers sold before charges 0#u64 0#u64 0#usize
 
+/-- [books::choice::value]: loop body 0:
+    Source: 'src/choice.rs', lines 752:4-766:1 -/
+@[rust_loop_body]
+def choice.value_loop.body
+  (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
+  (sum : Std.U128) (j : Std.Usize) :
+  Result (ControlFlow (Std.U128 × Std.Usize) (Option Std.U128))
+  := do
+  let i := Slice.len offers
+  if j < i
+  then
+    let o ← Slice.index_usize offers j
+    if o.price = 0#u128
+    then ok (done none)
+    else
+      if o.security >= securities
+      then ok (done none)
+      else
+        let i1 ← Slice.index_usize sold j
+        let i2 ← lift (UScalar.cast .U128 i1)
+        let o1 ← lift (U128.checked_mul o.price i2)
+        match o1 with
+        | none => ok (done none)
+        | some more =>
+          let o2 ← lift (U128.checked_add sum more)
+          match o2 with
+          | none => ok (done none)
+          | some next => let j1 ← j + 1#usize
+                         ok (cont (next, j1))
+  else ok (done (some sum))
+
+/-- [books::choice::value]: loop 0:
+    Source: 'src/choice.rs', lines 752:4-766:1 -/
+@[rust_loop]
+def choice.value_loop
+  (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
+  (sum : Std.U128) (j : Std.Usize) :
+  Result (Option Std.U128)
+  := do
+  loop
+    (fun (sum1, j1) => choice.value_loop.body offers sold securities sum1 j1)
+    (sum, j)
+
+/-- [books::choice::value]:
+    Source: 'src/choice.rs', lines 749:0-766:1 -/
+@[reducible]
+def choice.value
+  (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
+  :
+  Result (Option Std.U128)
+  := do
+  choice.value_loop offers sold securities 0#u128 0#usize
+
+/-- [books::choice::Raised]
+    Source: 'src/choice.rs', lines 770:0-773:1
+    Visibility: public -/
+structure choice.Raised where
+  sold : alloc.vec.Vec Std.U64
+  short : Std.U64
+
+/-- [books::choice::raise]: loop body 0:
+    Source: 'src/choice.rs', lines 799:4-827:5
+    Visibility: public -/
+@[rust_loop_body]
+def choice.raise_loop.body
+  (offers : Slice choice.Offer) (unit : Std.U64) (before : Slice choice.Sold)
+  (cash : Std.U64) (keep : Std.U64) (charges : broker_cash.Charges)
+  (items : alloc.vec.Vec choice.Item) (need : Std.U128) :
+  Result (ControlFlow Std.U128 (Option choice.Raised))
+  := do
+  let s := alloc.vec.Vec.deref items
+  let o ← choice.sell offers unit s need
+  match o with
+  | none => ok (done none)
+  | some sold =>
+    let s1 := alloc.vec.Vec.deref sold
+    let i := Slice.len before
+    let o1 ← choice.value offers s1 i
+    match o1 with
+    | none => ok (done none)
+    | some worth =>
+      let s2 := alloc.vec.Vec.deref sold
+      let o2 ← choice.book offers s2 before charges
+      match o2 with
+      | none => ok (done none)
+      | some p =>
+        let (brought, charged) := p
+        let o3 ← lift (U64.checked_add cash brought)
+        match o3 with
+        | none => ok (done none)
+        | some «have» =>
+          let o4 ← lift (U64.checked_add keep charged)
+          match o4 with
+          | none => ok (done none)
+          | some out =>
+            let short ← lift (core.num.U64.saturating_sub out «have»)
+            if short = 0#u64
+            then ok (done (some { sold, short }))
+            else
+              if worth < need
+              then ok (done (some { sold, short }))
+              else
+                let i1 := Slice.len before
+                let i2 ← lift (UScalar.cast .U64 i1)
+                let missing ← lift (core.num.U64.saturating_sub short i2)
+                let i3 ← lift (UScalar.cast .U128 missing)
+                let o5 ← lift (U128.checked_mul i3 choice.CENT)
+                match o5 with
+                | none => ok (done none)
+                | some more =>
+                  let more1 ← if more = 0#u128
+                                then ok 1#u128
+                                else ok more
+                  let o6 ← lift (U128.checked_add worth more1)
+                  match o6 with
+                  | none => ok (done none)
+                  | some next => ok (cont next)
+
+/-- [books::choice::raise]: loop 0:
+    Source: 'src/choice.rs', lines 799:4-827:5
+    Visibility: public -/
+@[rust_loop]
+def choice.raise_loop
+  (offers : Slice choice.Offer) (unit : Std.U64) (before : Slice choice.Sold)
+  (cash : Std.U64) (keep : Std.U64) (charges : broker_cash.Charges)
+  (items : alloc.vec.Vec choice.Item) (need : Std.U128) :
+  Result (Option choice.Raised)
+  := do
+  loop
+    (fun need1 => choice.raise_loop.body offers unit before cash keep charges
+      items need1)
+    need
+
+/-- [books::choice::raise]:
+    Source: 'src/choice.rs', lines 784:0-828:1
+    Visibility: public -/
+def choice.raise
+  (offers : Slice choice.Offer) (unit : Std.U64) (before : Slice choice.Sold)
+  (cash : Std.U64) (keep : Std.U64) (charges : broker_cash.Charges) :
+  Result (Option choice.Raised)
+  := do
+  if unit = 0#u64
+  then ok none
+  else
+    let o ← choice.sleeve offers unit
+    match o with
+    | none => ok none
+    | some items =>
+      choice.raise_loop offers unit before cash keep charges items 0#u128
+
 /-- [books::choice::set_aside]:
-    Source: 'src/choice.rs', lines 749:0-760:1
+    Source: 'src/choice.rs', lines 832:0-843:1
     Visibility: public -/
 def choice.set_aside
   (orders : Slice choice.Sold) (for_bonds : Std.U128)
@@ -4268,7 +4418,7 @@ def choice.set_aside
         ok (some i1)
 
 /-- [books::choice::Turn]
-    Source: 'src/choice.rs', lines 765:0-770:1
+    Source: 'src/choice.rs', lines 848:0-853:1
     Visibility: public -/
 structure choice.Turn where
   cash : Std.U64
@@ -4436,7 +4586,7 @@ def postings.gross_for
         else ok (some gross1)
 
 /-- [books::choice::turn]:
-    Source: 'src/choice.rs', lines 775:0-806:1 -/
+    Source: 'src/choice.rs', lines 858:0-889:1 -/
 def choice.turn
   (account : choice.Sheltered) (still : Std.U64) :
   Result (Option choice.Turn)
@@ -4472,7 +4622,7 @@ def choice.turn
           ok (some { cash, bond, stock := i, net })
 
 /-- [books::choice::turns]: loop body 0:
-    Source: 'src/choice.rs', lines 814:4-823:1
+    Source: 'src/choice.rs', lines 897:4-906:1
     Visibility: public -/
 @[rust_loop_body]
 def choice.turns_loop.body
@@ -4496,7 +4646,7 @@ def choice.turns_loop.body
   else ok (done (some (taken, still)))
 
 /-- [books::choice::turns]: loop 0:
-    Source: 'src/choice.rs', lines 814:4-823:1
+    Source: 'src/choice.rs', lines 897:4-906:1
     Visibility: public -/
 @[rust_loop]
 def choice.turns_loop
@@ -4510,7 +4660,7 @@ def choice.turns_loop
     (taken, still, i)
 
 /-- [books::choice::turns]:
-    Source: 'src/choice.rs', lines 810:0-823:1
+    Source: 'src/choice.rs', lines 893:0-906:1
     Visibility: public -/
 @[reducible]
 def choice.turns

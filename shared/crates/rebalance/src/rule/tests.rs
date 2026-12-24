@@ -1737,12 +1737,15 @@ fn lots_equally_near_their_cost_go_long_term_first_then_the_oldest_then_by_refer
 }
 
 #[test]
-fn a_walk_answers_for_dollars_finer_than_its_own_prices() {
-    // The bonds' price has fourteen decimals and the stock's none, so what four
-    // bond shares leave of the 1,000 missing is finer than any worth of stock:
-    // a trace under 900, which eighteen shares cover, or a trace over, which
-    // takes one more.
-    for (price, stock) in [("25.00000000000001", "18"), ("24.99999999999999", "19")] {
+fn a_trace_under_a_cent_asks_for_no_share_more() {
+    // Four bond shares leave a trace under or over 900 of the 1,000 missing.
+    // The books post both as 100.00, so eighteen shares of stock cover the rest;
+    // a cent less a share leaves four cents, which take one more.
+    for (price, stock) in [
+        ("25.00000000000001", "18"),
+        ("24.99999999999999", "18"),
+        ("24.99", "19"),
+    ] {
         let mut fine = bond(0, "4", "100");
         fine["price_usd"] = json!(price);
         let mut value = steady(

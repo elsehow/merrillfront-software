@@ -806,9 +806,9 @@ fn a_walk_says_when_it_ran_out_of_the_offered_lots() {
     let basket = propose(Request::single_company(household("0.65", false)).unwrap()).unwrap();
     assert!(basket.sells.iter().all(|sale| sale.lot == 7));
     assert_eq!(basket.exhausted, Exhausted::default());
-    // With only 40 bond shares (2,000) the bonds run out 1,550 short and
-    // stock is sold for the rest; with no stock lot offered either, both run
-    // out, the second time with the bond sale's commission still to raise.
+    // With only 40 bond shares (2,000) the bonds run out 1,550 short, and the
+    // sale's commission and spread, and stock is sold for the rest; with no
+    // stock lot offered either, both run out.
     let mut facts = household("0.65", false);
     facts.lots[1].quantity = d("40");
     let basket = propose(Request::single_company(facts).unwrap()).unwrap();
@@ -819,7 +819,7 @@ fn a_walk_says_when_it_ran_out_of_the_offered_lots() {
             stock: false,
             bonds: true,
             stock_usd: d("0"),
-            bonds_usd: d("1550")
+            bonds_usd: d("1551.9")
         }
     );
     let mut facts = household("0.65", false);

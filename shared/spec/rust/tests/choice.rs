@@ -4,7 +4,7 @@
 
 use books::broker_cash::{Bought, Charges, Quote};
 use books::choice::{
-    asked, distance, order, purchases, rank, reached_before, sell_down, set_aside, shift,
+    asked, distance, order, purchases, raise, rank, reached_before, sell_down, set_aside, shift,
     split_spare, turns, units_sold, walk, whole_shares, Item, Lot, Offer, Rank, Sheltered, Sold,
     Spend, CENT,
 };
@@ -436,4 +436,54 @@ fn the_sheltered_accounts_give_in_order_the_least_that_nets_what_is_missing() {
         ..second
     };
     assert!(turns(&[whole], 1).is_none());
+}
+
+#[test]
+fn the_cash_to_keep_is_raised_at_the_first_share_whose_booked_cents_cover_it() {
+    // One share at 5,000 cents, then five of another security at 60, and a
+    // dollar an order: `OneBasketCashExample.lean`.
+    let place = |reference| Rank {
+        under: false,
+        distance: 0,
+        short: false,
+        acquired: 0,
+        reference,
+    };
+    let offer = |reference, cents: u128, left| Offer {
+        rank: place(reference),
+        security: reference,
+        price: cents * CENT / UNIT as u128,
+        left,
+        entire: true,
+    };
+    let offers = [offer(0, 5_000, 10), offer(1, 60, 50)];
+    let charges = Charges {
+        per_share: 0,
+        spread: 0,
+        ..per_share()
+    };
+    let nothing = Sold { units: 0, worth: 0 };
+    let sold = |before: &[Sold], cash, keep| {
+        let raised = raise(&offers, UNIT, before, cash, keep, &charges);
+        raised.map(|raised| (raised.sold, raised.short))
+    };
+    let new = [nothing; 2];
+    assert_eq!(sold(&new, 0, 0), Some((vec![0, 0], 0)));
+    assert_eq!(sold(&new, 0, 4_900), Some((vec![10, 0], 0)));
+    // One share more leaves less, 4,860 cents, and two more leave 4,920.
+    assert_eq!(sold(&new, 0, 4_870), Some((vec![10, 0], 0)));
+    assert_eq!(sold(&new, 0, 4_901), Some((vec![10, 20], 0)));
+    assert_eq!(sold(&new, 80, 4_981), Some((vec![10, 20], 0)));
+    // All there is leaves 5,100.
+    assert_eq!(sold(&new, 0, 5_100), Some((vec![10, 50], 0)));
+    assert_eq!(sold(&new, 0, 6_000), Some((vec![10, 50], 900)));
+    // An order the review already placed pays its charge once.
+    let placed = Sold {
+        units: 10,
+        worth: 60 * CENT,
+    };
+    assert_eq!(sold(&[nothing, placed], 0, 4_920), Some((vec![10, 10], 0)));
+    // A security with no order row, or a share of no units, gives nothing.
+    assert_eq!(sold(&[nothing], 0, 1), None);
+    assert!(raise(&offers, 0, &new, 0, 1, &charges).is_none());
 }

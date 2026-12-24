@@ -406,6 +406,7 @@ run_cmd do
   covers ``books.choice.book ``Merrillfront.OneBasket.book_spec
   covers ``books.choice.set_aside ``Merrillfront.OneBasket.set_aside_spec
   covers ``books.choice.turns ``Merrillfront.OneBasket.turns_spec
+  covers ``books.choice.raise ``Merrillfront.OneBasket.raise_spec
   covers ``books.lots.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
   covers ``books.lots.through ``Merrillfront.Monthly.Scheduled.through_spec
   -- A pool's lots are one order: the running totals of the units sold, and each lot's part.

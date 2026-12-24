@@ -985,7 +985,7 @@ private theorem carried_le {n : ℕ} {o : Fin n → Offer} {unit : ℕ} (a : Fin
       (fun _ _ => Nat.zero_le _) (Finset.mem_univ a))
     (Finset.sum_le_sum fun b _ => by split <;> omega)
 
-private theorem deref_val {α : Type} (v : alloc.vec.Vec α) :
+theorem deref_val {α : Type} (v : alloc.vec.Vec α) :
     (alloc.vec.Vec.deref v).val = v.val := by simp [alloc.vec.Vec.deref]
 
 /-- What a walk takes of each lot of a sleeve, as a list. -/

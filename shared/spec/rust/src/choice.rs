@@ -744,6 +744,89 @@ pub fn book(
     Some((brought, charged))
 }
 
+/// The worth of `sold` units of each of `offers`; none when a lot is worth
+/// nothing or its security is none of the first `securities`.
+fn value(offers: &[Offer], sold: &[u64], securities: usize) -> Option<u128> {
+    let mut sum = 0u128;
+    let mut j = 0;
+    while j < offers.len() {
+        if offers[j].price == 0 || offers[j].security >= securities {
+            return None;
+        }
+        let Some(more) = offers[j].price.checked_mul(sold[j] as u128) else {
+            return None;
+        };
+        let Some(next) = sum.checked_add(more) else {
+            return None;
+        };
+        sum = next;
+        j += 1;
+    }
+    Some(sum)
+}
+
+/// What is sold of a sleeve to raise cash: the share units of each lot, and the
+/// cents still missing when that is all of it.
+pub struct Raised {
+    pub sold: Vec<u64>,
+    pub short: u64,
+}
+
+/// Sell down a sleeve, share by share in the order of its walk, to the first
+/// point whose booked cents, with `cash` and what the orders `before` bring,
+/// cover `keep` and every order's charges; or all of it. A share more can leave
+/// less cash, when it brings a new commission: the first point is meant, and no
+/// shorter one is enough.
+///
+/// Each round goes to the first point worth `need`. Short there, the next goes
+/// on by what is still missing: a point that is enough must bring that much
+/// more, but for a cent of rounding an order, for the charges only grow.
+pub fn raise(
+    offers: &[Offer],
+    unit: u64,
+    before: &[Sold],
+    cash: u64,
+    keep: u64,
+    charges: &Charges,
+) -> Option<Raised> {
+    if unit == 0 {
+        return None;
+    }
+    let Some(items) = sleeve(offers, unit) else {
+        return None;
+    };
+    let mut need = 0u128;
+    loop {
+        let Some(sold) = sell(offers, unit, &items, need) else {
+            return None;
+        };
+        let Some(worth) = value(offers, &sold, before.len()) else {
+            return None;
+        };
+        let Some((brought, charged)) = book(offers, &sold, before, charges) else {
+            return None;
+        };
+        let Some(have) = cash.checked_add(brought) else {
+            return None;
+        };
+        let Some(out) = keep.checked_add(charged) else {
+            return None;
+        };
+        let short = out.saturating_sub(have);
+        if short == 0 || worth < need {
+            return Some(Raised { sold, short });
+        }
+        let missing = short.saturating_sub(before.len() as u64);
+        let Some(more) = (missing as u128).checked_mul(CENT) else {
+            return None;
+        };
+        let Some(next) = worth.checked_add(if more == 0 { 1 } else { more }) else {
+            return None;
+        };
+        need = next;
+    }
+}
+
 /// What the orders of a review leave, in cents, for the purchase of stock: what
 /// they bring after their charges, less the worth of the stock sold for bonds.
 pub fn set_aside(orders: &[Sold], for_bonds: u128, charges: &Charges) -> Option<u64> {

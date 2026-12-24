@@ -1,5 +1,6 @@
 //! A sleeve's lots as the proved rule reads them (`books::choice`, proved in
-//! `shared/spec/Merrillfront/Household/OneBasket.lean` and `OneBasketBand.lean`).
+//! `OneBasket.lean`, `OneBasketBand.lean` and `OneBasketCash.lean` of
+//! `shared/spec/Merrillfront/Household`).
 //! This file only turns decimals and dates into its integers and its units back
 //! into shares; the order and what is sold are the proved functions'.
 //!
@@ -16,8 +17,9 @@
 //! cost, passes 128 bits: with fourteen decimals, about a hundred trillion
 //! dollars.
 use super::Lot;
-use crate::cash_rows::SHARE_UNIT;
-use crate::gate::{Index, day};
+use crate::cash_rows::{PRICE_DIGITS, SHARE_UNIT, Securities};
+use crate::gate::day;
+use books::broker_cash::Charges;
 use books::choice::{self, Offer, reached_before};
 use chrono::NaiveDate;
 use portfolio::units::shares;
@@ -29,9 +31,6 @@ use tax::us::cap_gains::long_term_anniversary;
 
 /// The decimal places of a share unit.
 const UNIT_DIGITS: u32 = SHARE_UNIT.ilog10();
-
-/// The most decimals of a price the walk reads.
-const PRICE_DIGITS: u32 = 14;
 
 /// `v` in the nearest units of ten to minus `places`.
 fn units(v: Decimal, places: u32) -> Option<u128> {
@@ -56,17 +55,27 @@ pub(super) fn worthless(lot: &Lot) -> bool {
         || units(lot.price_usd, PRICE_DIGITS) == Some(0)
 }
 
-/// `lot` in integers, its price with `digits` decimals.
-fn read(lot: &Lot, security: usize, digits: u32, as_of: NaiveDate) -> Option<choice::Lot> {
+/// `lot` in integers.
+fn read(lot: &Lot, security: usize, as_of: NaiveDate) -> Option<choice::Lot> {
     Some(choice::Lot {
         security,
         bond: lot.bond,
         units: shares(lot.quantity.trunc_with_scale(UNIT_DIGITS)).ok()?,
-        price: units(lot.price_usd, digits)?,
-        cost: units(lot.basis_usd, digits + UNIT_DIGITS)?,
+        price: units(lot.price_usd, PRICE_DIGITS)?,
+        cost: units(lot.basis_usd, choice::MONEY)?,
         short: as_of <= long_term_anniversary(lot.holding_started),
         acquired: day(lot.acquired),
     })
+}
+
+/// The cash a sleeve is sold for: what the run's orders sell of each security
+/// so far, by its number, the cash the account opens with and the cash to keep,
+/// in cents, and the broker's charges.
+pub(super) struct CashNeed {
+    pub orders: Vec<choice::Sold>,
+    pub cash: u64,
+    pub keep: u64,
+    pub charges: Charges,
 }
 
 /// What a caller sells of some lots: the place of each among the lots offered,
@@ -87,34 +96,20 @@ pub(super) struct Sleeve {
     at: Vec<usize>,
     /// By place: the lot's share units.
     whole: Vec<u64>,
-    /// The decimals of a price in `offers`.
-    digits: u32,
 }
 
 impl Sleeve {
     /// The sleeve of `offered`, none of it sold and none of it worthless. A lot
     /// of a security in `kept` may not be sold to its last part of a share.
     pub(super) fn new<'l>(
-        offered: impl Iterator<Item = &'l Lot> + Clone,
+        offered: impl Iterator<Item = &'l Lot>,
+        securities: &Securities,
         kept: &BTreeSet<String>,
         as_of: NaiveDate,
     ) -> Result<Self, String> {
-        // The digits of a price that state every price, and every cost at nine
-        // more.
-        let digits = |lot: &Lot| {
-            let cost = lot.basis_usd.scale().saturating_sub(UNIT_DIGITS);
-            lot.price_usd.scale().max(cost)
-        };
-        let digits = offered
-            .clone()
-            .map(digits)
-            .max()
-            .unwrap_or(0)
-            .min(PRICE_DIGITS);
-        let mut names = Index::default();
         let (mut found, mut whole) = (vec![], vec![]);
         for lot in offered {
-            let read = read(lot, names.security(&lot.symbol), digits, as_of);
+            let read = read(lot, securities[lot.symbol.as_str()], as_of);
             let offer = read.and_then(|read| {
                 Some(Offer {
                     rank: choice::rank(read, SHARE_UNIT, lot.lot)?,
@@ -150,7 +145,6 @@ impl Sleeve {
             places,
             at,
             whole,
-            digits,
         })
     }
 
@@ -196,7 +190,7 @@ impl Sleeve {
         // Every worth is a whole number of units, so it covers `wanted` when it
         // covers the next whole number of them. `wanted` can be finer than a
         // unit: it can be what sales of the other sleeve left.
-        let mut need = units_up(wanted, self.digits + UNIT_DIGITS).ok_or(TOO_LARGE)?;
+        let mut need = units_up(wanted, choice::MONEY).ok_or(TOO_LARGE)?;
         let nearest = self.offers.iter().find(|offer| offer.left >= SHARE_UNIT);
         if let Some(nearest) = nearest.filter(|_| one_lot) {
             let shares = nearest.left - nearest.left % SHARE_UNIT;
@@ -204,6 +198,24 @@ impl Sleeve {
         }
         let sold = choice::sell_down(&self.offers, SHARE_UNIT, need);
         self.note(sold.ok_or(TOO_LARGE)?)
+    }
+
+    /// Sell down the walk, share by share, to its first point whose booked
+    /// cents, after the charges of every order, cover the cash to keep, or all
+    /// of it (`choice::raise`). Returns the sales in the walk's order, and the
+    /// cents still missing when that is all.
+    pub(super) fn raise(&mut self, need: &CashNeed) -> Result<(Sales, u64), String> {
+        let (orders, charges) = (&need.orders, &need.charges);
+        let found = choice::raise(
+            &self.offers,
+            SHARE_UNIT,
+            orders,
+            need.cash,
+            need.keep,
+            charges,
+        );
+        let raised = found.ok_or(TOO_LARGE)?;
+        Ok((self.note(raised.sold)?, raised.short))
     }
 
     /// Take `sold` units off each offer, and name them by place in shares.
