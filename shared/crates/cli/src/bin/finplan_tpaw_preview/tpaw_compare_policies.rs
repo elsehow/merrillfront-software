@@ -478,7 +478,7 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
                         returns: tape[indices[m] as usize],
                         closing_level: level(m + 1),
                     },
-                    |p, _, receipt: Receipt, budget| -> Result<_> {
+                    |p, _, _, receipt: Receipt, budget| -> Result<_> {
                         let payment = Payment {
                             paid: receipt.paid,
                             stock: receipt.stock,

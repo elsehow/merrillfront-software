@@ -318,7 +318,7 @@ fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
             returns: [0., 0.],
             closing_level: 1.,
         },
-        |obs, _, r, _| {
+        |obs, _, _, r, _| {
             obs.push(r.paid.unfunded);
             Ok(ControlFlow::Continue(()))
         },

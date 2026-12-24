@@ -102,7 +102,7 @@ structure scheduled.Allocation (D : Type _) (L : Type _) where
   decision : D
 
 /-- Trait declaration: [monthly::scheduled::Policy]
-    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 18:0-38:1 -/
+    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 18:0-39:1 -/
 structure scheduled.Policy (Self : Type _) (B : Type _) (L : Type _) (Sp :
   Type _) (M : Type _) (Rc : Type _) (Ac : Type _) (Self_Choice : Type _)
   (Self_Record : Type _) (Self_Error : Type _) where
@@ -113,7 +113,7 @@ structure scheduled.Policy (Self : Type _) (B : Type _) (L : Type _) (Sp :
   budget : Self → B → Std.Usize → Self_Choice → Result ((Sp ×
     Self_Record) × Self)
   market : Self → Std.Usize → Result (M × Self)
-  observe : Self → Std.Usize → Rc → Self_Record → Result
+  observe : Self → B → Std.Usize → Rc → Self_Record → Result
     ((core.result.Result (core.ops.control_flow.ControlFlow Unit Unit)
     Self_Error) × Self)
 
@@ -244,7 +244,7 @@ def step_turn_in_place
     ok (r1, turn1)
 
 /-- [monthly::scheduled::AccountTurn]
-    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 55:0-61:1 -/
+    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 56:0-62:1 -/
 structure scheduled.AccountTurn (B : Type _) (P : Type _) where
   month : Std.Usize
   «end» : Std.Usize
@@ -253,7 +253,7 @@ structure scheduled.AccountTurn (B : Type _) (P : Type _) where
   policy : P
 
 /-- [monthly::scheduled::{impl monthly::Turn<monthly::scheduled::Allocation<Clause1_Choice, Clause0_Level>, (Clause0_Spending, Clause1_Record, Clause0_Market), (Clause0_Receipt, Clause1_Record, Clause0_Level), Clause1_Error> for monthly::scheduled::AccountTurn<B, P>}::close]:
-    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 110:4-114:5
+    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 111:4-115:5
     Visibility: public -/
 def
   scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error.close
@@ -274,11 +274,11 @@ def
   let (receipt1, t) ←
     scheduled.settlement.close settlementBookInst self.book self.month level
       self.last receipt
-  let (r, t1) ← PolicyInst.observe self.policy self.month receipt1 record
+  let (r, t1) ← PolicyInst.observe self.policy t self.month receipt1 record
   ok (r, { self with book := t, policy := t1 })
 
 /-- [monthly::scheduled::{impl monthly::Turn<monthly::scheduled::Allocation<Clause1_Choice, Clause0_Level>, (Clause0_Spending, Clause1_Record, Clause0_Market), (Clause0_Receipt, Clause1_Record, Clause0_Level), Clause1_Error> for monthly::scheduled::AccountTurn<B, P>}::settle]:
-    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 98:4-108:5
+    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 99:4-109:5
     Visibility: public -/
 def
   scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error.settle
@@ -309,7 +309,7 @@ def
     ok (core.result.Result.Err t1, { self with book := t })
 
 /-- [monthly::scheduled::{impl monthly::Turn<monthly::scheduled::Allocation<Clause1_Choice, Clause0_Level>, (Clause0_Spending, Clause1_Record, Clause0_Market), (Clause0_Receipt, Clause1_Record, Clause0_Level), Clause1_Error> for monthly::scheduled::AccountTurn<B, P>}::trade]:
-    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 91:4-96:5
+    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 92:4-97:5
     Visibility: public -/
 def
   scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error.trade
@@ -338,7 +338,7 @@ def
     ok (core.result.Result.Err t2, { self with book := t1 })
 
 /-- [monthly::scheduled::{impl monthly::Turn<monthly::scheduled::Allocation<Clause1_Choice, Clause0_Level>, (Clause0_Spending, Clause1_Record, Clause0_Market), (Clause0_Receipt, Clause1_Record, Clause0_Level), Clause1_Error> for monthly::scheduled::AccountTurn<B, P>}::draw]:
-    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 85:4-89:5
+    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 86:4-90:5
     Visibility: public -/
 def
   scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error.draw
@@ -362,7 +362,7 @@ def
     { self with policy := t1 })
 
 /-- [monthly::scheduled::{impl monthly::Turn<monthly::scheduled::Allocation<Clause1_Choice, Clause0_Level>, (Clause0_Spending, Clause1_Record, Clause0_Market), (Clause0_Receipt, Clause1_Record, Clause0_Level), Clause1_Error> for monthly::scheduled::AccountTurn<B, P>}::decide]:
-    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 81:4-83:5
+    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 82:4-84:5
     Visibility: public -/
 def
   scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error.decide
@@ -382,7 +382,7 @@ def
   ok (r, { self with policy := t })
 
 /-- Trait implementation: [monthly::scheduled::{impl monthly::Turn<monthly::scheduled::Allocation<Clause1_Choice, Clause0_Level>, (Clause0_Spending, Clause1_Record, Clause0_Market), (Clause0_Receipt, Clause1_Record, Clause0_Level), Clause1_Error> for monthly::scheduled::AccountTurn<B, P>}]
-    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 73:0-115:1 -/
+    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 74:0-116:1 -/
 @[reducible]
 def
   scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error
@@ -415,7 +415,7 @@ def
 }
 
 /-- [monthly::scheduled::{impl monthly::MonthStep<Clause1_Error> for monthly::scheduled::AccountTurn<B, P>}::step]:
-    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 66:4-70:5 -/
+    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 67:4-71:5 -/
 def scheduled.AccountTurn.Insts.MonthlyMonthStep.step
   {B : Type _} {P : Type _} {Clause0_Level : Type _} {Clause0_Spending :
   Type _} {Clause0_Market : Type _} {Clause0_Paid : Type _} {Clause0_Receipt :
@@ -435,7 +435,7 @@ def scheduled.AccountTurn.Insts.MonthlyMonthStep.step
     settlementBookInst PolicyInst) { self with month, last := (i = self.end) }
 
 /-- Trait implementation: [monthly::scheduled::{impl monthly::MonthStep<Clause1_Error> for monthly::scheduled::AccountTurn<B, P>}]
-    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 63:0-71:1 -/
+    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 64:0-72:1 -/
 @[reducible]
 def scheduled.AccountTurn.Insts.MonthlyMonthStep {B : Type _} {P : Type _}
   {Clause0_Level : Type _} {Clause0_Spending : Type _} {Clause0_Market :
@@ -451,7 +451,7 @@ def scheduled.AccountTurn.Insts.MonthlyMonthStep {B : Type _} {P : Type _}
 }
 
 /-- [monthly::scheduled::run]:
-    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 40:0-53:1 -/
+    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 41:0-54:1 -/
 def scheduled.run
   {B : Type _} {P : Type _} {Clause0_Level : Type _} {Clause0_Spending :
   Type _} {Clause0_Market : Type _} {Clause0_Paid : Type _} {Clause0_Receipt :

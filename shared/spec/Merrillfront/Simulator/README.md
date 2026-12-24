@@ -49,7 +49,7 @@ Aeneas translates the [scheduled callback and its phases](../../../crates/sim/sr
 along with the shared driver. [`Scheduled.lean`](Run/Scheduled.lean) proves
 that the callback passes the opening book to allocation and budget, samples
 the market after budget, gives the review the budget's spending and nothing
-else of the draw, and observes the closed receipt. Settlement records wages and income before payment and grows the
+else of the draw, and observes the closed receipt and the closed book. Settlement records wages and income before payment and grows the
 book after successful payment. Close applies death postings before assessment
 and updates the terminal mark after assessment.
 

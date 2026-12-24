@@ -31,6 +31,7 @@ pub(crate) trait Policy<B, L, Sp, M, Rc, Ac> {
     fn market(&mut self, month: usize) -> M;
     fn observe(
         &mut self,
+        book: &B,
         month: usize,
         receipt: Rc,
         record: Self::Record,
@@ -110,6 +111,6 @@ impl<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Receipt, B::Erro
     fn close(&mut self, settlement: Self::Settlement) -> Result<ControlFlow<()>, Self::Error> {
         let (receipt, record, level) = settlement;
         let receipt = settlement::close(&mut self.book, self.month, &level, self.last, receipt);
-        self.policy.observe(self.month, receipt, record)
+        self.policy.observe(&self.book, self.month, receipt, record)
     }
 }

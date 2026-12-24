@@ -119,7 +119,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
             returns: [if month == 0 { 1. } else { 0. }, 0.],
             closing_level: 1.,
         },
-        |_, month, receipt, essential| {
+        |_, _, month, receipt, essential| {
             near(receipt.paid.essential, essential);
             assert_eq!(receipt.paid.unfunded, 0.);
             Ok(if month == 16 {

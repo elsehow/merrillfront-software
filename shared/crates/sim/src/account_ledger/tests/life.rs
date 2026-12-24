@@ -91,7 +91,7 @@ fn invented_life() -> Life {
             ],
             closing_level: level(m + 1),
         },
-        |_, _, receipt, asked| {
+        |_, _, _, receipt, asked| {
             let paid = receipt.paid.essential + receipt.paid.flexible + receipt.paid.extra;
             if receipt.paid.unfunded > 0. || paid < asked - 0.005 {
                 unpaid_months += 1;

@@ -1792,21 +1792,21 @@ mod tests {
                 Ok::<_, ()>(Allocation {
                     level: 1.,
                     target: 1.,
-                    decision: (book.pending(), book.resources()),
+                    decision: book.pending(),
                 })
             },
-            |_, _, m, &before| {
+            |_, _, m, &bill| {
                 (
                     quiet_spending(0., if m == 11 { 500_000. } else { 10. }, 0., 0.),
-                    before,
+                    bill,
                 )
             },
             |_, _| Market {
                 returns: [0., 0.],
                 closing_level: 1.,
             },
-            |rows, m, receipt, (bill, resources)| {
-                rows.push((bill, receipt.estate, resources));
+            |rows, book, m, receipt, bill| {
+                rows.push((bill, receipt.estate, book.resources()));
                 Ok(if m == 15 {
                     ControlFlow::Break(())
                 } else {
@@ -1816,16 +1816,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(months, 5);
-        // The resources each month left: what the next opens with.
-        let mut left: Vec<f64> = observed[1..].iter().map(|row| row.2).collect();
-        left.push(branch.resources());
         // The sale's tax is the year so far's from the month of the sale, so
         // December's resources are already net of it; the close leaves it
         // pending until its balance falls due in April, nothing of it paid
         // before.
         let tax = branch.realized_gain_tax;
         assert_eq!((observed[0].0, observed[0].1), (0., Some(0.)));
-        assert!((left[0] - (200_000. - tax)).abs() < 1e-6);
+        assert!((observed[0].2 - (200_000. - tax)).abs() < 1e-6);
         // From March the year's instalments on account of the next fall due
         // too, each country's on its days, of the base the year's return
         // makes; but that year has no tax so far, so the household's
@@ -1839,12 +1836,12 @@ mod tests {
             assert_eq!(row.1, None);
         }
         for (k, spent) in [(1, 10.), (2, 20.), (3, 30.)] {
-            assert!((left[k] - (200_000. - tax - spent)).abs() < 1e-6);
+            assert!((observed[k].2 - (200_000. - tax - spent)).abs() < 1e-6);
         }
         let april = branch.tax_on_gains_to_date(1.);
         assert!(april > 0.);
         assert!((branch.pending() - april).abs() < 0.02);
-        assert!((left[4] - (200_000. - tax - 40. - april)).abs() < 1e-6);
+        assert!((observed[4].2 - (200_000. - tax - 40. - april)).abs() < 1e-6);
         assert_eq!(opening.total(), 700_000.);
         assert_eq!(opening.realized_gain_tax, 0.);
     }

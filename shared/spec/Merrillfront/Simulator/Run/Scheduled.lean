@@ -97,7 +97,7 @@ variable (policy : Policy P B Level Spending Market Receipt BE Choice Record E)
 /-- Allocation and budget both read the opening book, before any of the month's
 trades, and market sampling follows budget. The month's order is given the
 budget's spending and nothing else of the draw. Settlement uses the opening level. The
-close uses the market's closing level before the observer sees the receipt. -/
+close uses the market's closing level before the observer sees the receipt and the closed book. -/
 def phases : monthly.Turn (AccountTurn B P) (Allocation Choice Level)
     (Spending × Record × Market) (Receipt × Record × Level) E where
   decide := fun state => do
@@ -125,7 +125,7 @@ def phases : monthly.Turn (AccountTurn B P) (Allocation Choice Level)
       .ok (.Err error, {state with book := b'})
   close := fun state (receipt, record, level) => do
     let (receipt', b') ← settlement.close book state.book state.month level state.last receipt
-    let (result, p') ← policy.observe state.policy state.month receipt' record
+    let (result, p') ← policy.observe state.policy b' state.month receipt' record
     .ok (result, {state with book := b', policy := p'})
 
 /-- The production Turn implementation invokes the specified phases. -/

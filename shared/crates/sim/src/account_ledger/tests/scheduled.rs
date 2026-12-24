@@ -64,7 +64,7 @@ fn scheduled_next_month_opens_from_the_spent_and_marked_lots() {
             (spending, month)
         },
         |_, month| market(if month == 0 { 0.25 } else { -0.5 }),
-        |rows, month, receipt, record| {
+        |rows, _, month, receipt, record| {
             assert_eq!(record, month);
             assert_eq!(receipt.estate, None);
             rows.push(receipt.paid);
@@ -117,7 +117,7 @@ fn scheduled_unpaid_assessment_carries_forward_and_is_reported_once() {
             },
             |_, _, month, _| (spend([0., 7., 11.][month - 1], 4., 0., 0.), ()),
             |_, _| market(0.),
-            |rows, _, receipt, _| {
+            |rows, _, _, receipt, _| {
                 rows.push((
                     receipt.paid.essential,
                     receipt.paid.unfunded,
@@ -167,7 +167,7 @@ fn a_scheduled_fault_of_the_rule_ends_the_path_before_the_month_is_paid() {
             drawn.push(("market", month));
             market(0.)
         },
-        |drawn, month, _, _| {
+        |drawn, _, month, _, _| {
             drawn.push(("observer", month));
             Ok(ControlFlow::Continue(()))
         },
@@ -202,7 +202,7 @@ fn scheduled_observer_refusal_keeps_the_closed_year_without_starting_january() {
         },
         |_, _, _, _| (spend(0., 4., 0., 0.), ()),
         |_, _| market(0.),
-        |_, _, receipt, _| {
+        |_, _, _, receipt, _| {
             assert_eq!(receipt.paid.essential, 4.);
             assert_eq!(receipt.estate, Some(0.));
             Err("observer refusal")
@@ -245,7 +245,7 @@ fn scheduled_budget_updates_the_state_before_market_sampling() {
                 calls.push("market");
                 market(0.)
             },
-            |calls, month, receipt, record| {
+            |calls, _, month, receipt, record| {
                 assert_eq!(month, 3);
                 assert_eq!(record, "essential");
                 assert_eq!(receipt.paid.essential, 4.);

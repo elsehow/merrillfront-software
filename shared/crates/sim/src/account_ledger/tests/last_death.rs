@@ -52,7 +52,7 @@ fn lived(mut book: Ledger, horizon: usize) -> (Vec<f64>, f64, f64) {
             returns: [0.004 + 0.003 * (m as f64).sin(), 0.002],
             closing_level: 1.,
         },
-        |_, _, receipt, _| {
+        |_, _, _, receipt, _| {
             months.push(receipt.stock);
             if let Some(at) = receipt.estate {
                 estate = at;

@@ -59,6 +59,8 @@ pub enum RunError<E> {
 ///
 /// The policy can carry a decision from allocation to budgeting and a record
 /// from budgeting to reporting. Neither needs mutable access to the ledger.
+/// The observer reads the ledger as the month leaves it, any death passed and
+/// any year closed.
 pub fn run<S, D, R, E>(
     book: &mut Ledger,
     state: &mut S,
@@ -66,7 +68,7 @@ pub fn run<S, D, R, E>(
     decide: impl FnMut(&mut S, &Ledger, usize) -> Result<Allocation<D>, E>,
     budget: impl FnMut(&mut S, &Ledger, usize, &D) -> (Spending, R),
     market: impl FnMut(&mut S, usize) -> Market,
-    observe: impl FnMut(&mut S, usize, Receipt, R) -> Result<ControlFlow<()>, E>,
+    observe: impl FnMut(&mut S, &Ledger, usize, Receipt, R) -> Result<ControlFlow<()>, E>,
 ) -> Result<usize, RunError<E>> {
     scheduled::run(
         book,
@@ -95,7 +97,7 @@ where
     A: FnMut(&mut S, &Ledger, usize) -> Result<Allocation<D>, E>,
     B: FnMut(&mut S, &Ledger, usize, &D) -> (Spending, R),
     M: FnMut(&mut S, usize) -> Market,
-    O: FnMut(&mut S, usize, Receipt, R) -> Result<ControlFlow<()>, E>,
+    O: FnMut(&mut S, &Ledger, usize, Receipt, R) -> Result<ControlFlow<()>, E>,
 {
     type Choice = D;
     type Record = R;
@@ -123,11 +125,12 @@ where
 
     fn observe(
         &mut self,
+        book: &&mut Ledger,
         month: usize,
         receipt: Receipt,
         record: R,
     ) -> Result<ControlFlow<()>, Self::Error> {
-        (self.observe)(self.state, month, receipt, record).map_err(RunError::Policy)
+        (self.observe)(self.state, book, month, receipt, record).map_err(RunError::Policy)
     }
 }
 

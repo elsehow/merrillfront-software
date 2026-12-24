@@ -155,7 +155,7 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
                 returns: [[0.2, 0.], [-0.25, 0.]][month],
                 closing_level: 1.
             },
-            |_, _, _, _| { Ok(ControlFlow::Continue(())) },
+            |_, _, _, _, _| { Ok(ControlFlow::Continue(())) },
         ),
         Ok(2),
     );
