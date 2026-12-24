@@ -1,6 +1,6 @@
 //! Record gross pay separately from spendable income. Each currency is
 //! translated at the start of the month when the person earns it.
-use super::{Ledger, rate_of};
+use super::Ledger;
 use serde::Deserialize;
 
 /// Monthly real gross wages. The two fields are separate payments, not
@@ -21,29 +21,11 @@ impl Wages {
 }
 
 impl Ledger {
-    /// The owners' gross pay of `month` in nominal cents of each currency.
-    pub(super) fn wages(&self, month: usize, level: f64, pay: Option<[Wages; 2]>) -> [[u64; 2]; 2] {
-        let pay = pay.expect("missing wages for this month");
-        let fx = self.usd_per_cad * level;
-        assert!(fx.is_finite() && fx > 0.);
-        assert!(rate_of(fx) > 0);
-        assert_eq!(
-            month,
-            self.ledger.state.who.last_closed.map_or(0, |last| last + 1)
-        );
-        assert!(
-            (self.owners.last_death).is_none_or(|last| month <= last),
-            "a month after the last death"
-        );
-        let mut cents = [[0; 2]; 2];
-        for (i, wage) in pay.into_iter().enumerate() {
+    /// The owners' gross pay of the month in nominal cents of each currency.
+    pub(super) fn wages(&self, pay: Option<[Wages; 2]>) -> [[u64; 2]; 2] {
+        pay.expect("missing wages for this month").map(|wage| {
             assert!(wage.valid(), "invalid monthly gross pay");
-            assert!(
-                self.ledger.state.who.died[i].is_none() || wage == Wages::default(),
-                "wages after death"
-            );
-            cents[i] = [wage.usd, wage.cad].map(|real| self.cents(real));
-        }
-        cents
+            [wage.usd, wage.cad].map(|real| self.cents(real))
+        })
     }
 }

@@ -9,7 +9,7 @@ use super::*;
 
 /// A month with nothing spent, earned or grown, the year closed in December.
 fn quiet_month(l: &mut Ledger, month: usize) {
-    l.begin_month(month, [0; 3], 0.).unwrap();
+    l.at(month).begin_month([0; 3], 0.).unwrap();
     l.pay(month, 0., 0., 0., 0.).unwrap();
     l.grow([0.; 2]);
     if l.closes_tax_year(month) {

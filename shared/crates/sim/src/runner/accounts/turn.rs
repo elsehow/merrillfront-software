@@ -12,15 +12,13 @@ pub(crate) trait Book {
     type Error;
 
     /// The whole of a month, once its spending is chosen: its trades, its
-    /// payment, its growth and what closes it, the run's `last` or not.
+    /// payment, its growth and what closes it.
     fn run_month(
         &mut self,
-        month: usize,
         level: &Self::Level,
         target: &Self::Level,
         spending: &Self::Spending,
         market: &Self::Market,
-        last: bool,
     ) -> Result<Self::Receipt, Self::Error>;
 }
 
@@ -61,8 +59,6 @@ pub(crate) fn run<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Rec
 ) -> Result<usize, P::Error> {
     let mut turn = AccountTurn {
         month: months.start,
-        end: months.end,
-        last: false,
         book,
         policy,
     };
@@ -71,8 +67,6 @@ pub(crate) fn run<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Rec
 
 struct AccountTurn<B, P> {
     month: usize,
-    end: usize,
-    last: bool,
     book: B,
     policy: P,
 }
@@ -82,7 +76,6 @@ impl<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Receipt, B::Erro
 {
     fn step(&mut self, month: usize) -> Result<ControlFlow<()>, P::Error> {
         self.month = month;
-        self.last = month + 1 == self.end;
         step_turn_in_place(self)
     }
 }
@@ -111,9 +104,7 @@ impl<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Receipt, B::Erro
         draw: Self::Draw,
     ) -> Result<Self::Settlement, Self::Error> {
         let (spending, record, market) = draw;
-        let run = self.book.run_month(
-            self.month, &d.level, &d.target, &spending, &market, self.last,
-        );
+        let run = self.book.run_month(&d.level, &d.target, &spending, &market);
         match run {
             Ok(receipt) => Ok((receipt, record)),
             Err(reason) => Err(P::accounting(reason)),

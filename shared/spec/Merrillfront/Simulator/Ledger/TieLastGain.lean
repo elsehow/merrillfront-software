@@ -183,8 +183,7 @@ def gDeathQuote : Array U64 2#usize := Array.make 2#usize [gQ, gQ]
 /-- **The last month on the ledger's side**: May's, Ben dying and then Ada, the run ending. -/
 abbrev gRunL : Run Unit :=
   { mayRun with
-    told := { mayRun.told with
-      closing_quote := gDeathQuote, first_death := some (1#usize, false), last_death := true, last := true } }
+    events := ⟨some (1#usize, false), true, true⟩, told := { mayRun.told with closing_quote := gDeathQuote } }
 
 /-- Ben's death as the ledger passes it: Ada surviving him, no deemed sale. -/
 noncomputable def benDeathG : DeathArgs := gRunL.death (gainLots 0#u64).titles 1#usize false false

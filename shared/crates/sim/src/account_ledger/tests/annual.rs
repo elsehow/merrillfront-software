@@ -61,7 +61,6 @@ fn payroll_pension_dividends_and_interest_settle_even_without_sales() {
     assert!(taxes > 10000.);
     let gross = 94000. + 19000. + 8000. + 7000. + 47000.;
     b.record_wages(
-        0,
         1.,
         Some([
             Wages {
@@ -116,7 +115,6 @@ fn a_sale_changes_the_full_return_exactly_once() {
     let o = opening(vec![lot(Asset::Stock, 200_000., 80_000., 80_000.)]);
     let mut b = book(&o, &rules(), &owner_opening());
     b.record_wages(
-        0,
         1.,
         Some([
             Wages {
@@ -293,7 +291,6 @@ fn leave_is_reported_by_owner_and_net_cash_is_not_deposited_twice() {
         })
     );
     b.record_wages(
-        0,
         1.,
         Some([
             Wages::default(),

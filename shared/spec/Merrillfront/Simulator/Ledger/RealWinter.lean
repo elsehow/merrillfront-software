@@ -43,8 +43,9 @@ open Merrillfront.Simulator.Ledger.TieExamples (spec identical)
 
 /-! ## 1. The household, month by month -/
 
-/-- The run of `RealYearExample`, Ada born on March 2: its month 9 is October 2028. -/
-abbrev win : Run Country Person ℕ 2 Item := RealYearExample.run false
+/-- The run of `RealYearExample`, Ada born on March 2: opened in October 2028. -/
+abbrev win : Run Country Person ℕ 2 Item :=
+  { RealYearExample.run false with calendar := { (RealYearExample.run false).calendar with start := 24345#u64 } }
 
 /-- The 15th of the run's month `n`. -/
 def day (n : ℕ) : Date :=

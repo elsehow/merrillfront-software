@@ -172,7 +172,7 @@ theorem close_records {A : Type} (AI : books.ledger.Engine A) (st : books.ledger
         some ((cl.withheld.val[0]!).val, (cl.withheld.val[1]!).val) ∧
       st'.owing = { st.owing with this := { st.owing.this with closed := some cl } } ∧
       (st'.tallies.banks, st'.tallies.canada_owing) = (tax.banks, tax.owing) ∧
-      st'.cash = st.cash ∧ st'.tallies.level = level ∧ st'.tallies.payouts = zeros 2#usize 2#usize ∧
+      st'.cash = st.cash ∧ st'.who.last_closed = st.who.last_closed ∧ st'.tallies.level = level ∧ st'.tallies.payouts = zeros 2#usize 2#usize ∧
       st'.annual = ⟨zeros 2#usize 4#usize, zeros 2#usize 2#usize, zeros 2#usize 2#usize⟩ ∧
       st'.pay = ⟨zeros 2#usize 2#usize⟩ ∧ (∀ i j, Year.cell st'.tallies.gains i j = 0) ∧
       ∀ k t, Year.rowsOf st'.tallies.rows k t = [] := by
@@ -315,7 +315,7 @@ theorem close_records {A : Type} (AI : books.ledger.Engine A) (st : books.ledger
     simp only [Prod.mk.injEq] at e
     obtain ⟨-, rfl⟩ := e
     refine ⟨tax, _, htax, closedFrom_of hd hb hl hwv rfl gu gc g4 g5 el.1.symm el.2.symm (clip_val hi16)
-      (clip_val hi18), gw', rfl, rfl, rfl, rfl, rfl, rfl, rfl, cleared z1 hz1⟩
+      (clip_val hi18), gw', rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, cleared z1 hz1⟩
   | some mk =>
     obtain ⟨m1, -, h⟩ := bind_returned h
     obtain ⟨m2, -, h⟩ := bind_returned h
@@ -363,6 +363,6 @@ theorem close_records {A : Type} (AI : books.ledger.Engine A) (st : books.ledger
     simp only [Prod.mk.injEq] at e
     obtain ⟨-, rfl⟩ := e
     refine ⟨tax, _, htax, closedFrom_of hd hb hl hwv rfl gu gc g4 g5 el.1.symm el.2.symm (clip_val hi29)
-      (clip_val hi31), gw', rfl, rfl, rfl, rfl, rfl, rfl, rfl, cleared z1 hz1⟩
+      (clip_val hi31), gw', rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, cleared z1 hz1⟩
 
 end Merrillfront.Simulator.Ledger.IndexedLaw

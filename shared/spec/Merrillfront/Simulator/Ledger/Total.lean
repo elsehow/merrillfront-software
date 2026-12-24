@@ -70,11 +70,11 @@ theorem phases_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Sp
     {BI : books.ledger.Bequest L} {AI : books.ledger.Engine A} {canada : J} {person : Fin 2 → P}
     (hj : ListedJournal I U M) (hb : BequestJournal BI M canada person) (C : Run A) (s : MState M) :
     (TradePre M s C.order → (∃ s', tradePhase I C s = Result.ok s') ∨
-      (∃ o f s', C.told.order = some o ∧ executePhase I (s.dated C.order) C.terms.taxable C.month C.told.quote o =
+      (∃ o f s', C.told.order = some o ∧ executePhase I (s.dated C.order) C.terms.taxable C.month C.quote o =
         Result.ok (core.result.Result.Err f, s')) ∨ ∃ d ∈ C.order.draws, Undrawn M d) ∧
-    (∀ u g', s.g.recordPay C.told.wages C.told.fx = Result.ok (core.result.Result.Ok u, g') →
+    (∀ u g', s.g.recordPay C.told.wages C.fx = Result.ok (core.result.Result.Ok u, g') →
       ∃ s', wagesPhase C s = Result.ok s') ∧
-    (∀ credits g', s.g.recordIncome C.told.facts C.told.fx = Result.ok (core.result.Result.Ok credits, g') →
+    (∀ credits g', s.g.recordIncome C.told.facts C.fx = Result.ok (core.result.Result.Ok credits, g') →
       ∃ s', incomePhase C s = Result.ok s') ∧
     (PayCashPre M s C.payArgs →
       ∀ v g', s.g.postDues (BeginMonth.monthOf C.terms.calendar C.month) s.g.estimate =
@@ -85,14 +85,14 @@ theorem phases_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Sp
         (C.growArgs s).weights = Result.ok (core.result.Result.Ok u, g') → ∃ s', growPhase C s = Result.ok s') ∧
     (DeathsPre BI M s (C.deaths s) → ∃ s', deathsPhase BI s (C.deaths s) = Result.ok s') ∧
     (∀ closed g' g'', s.g.close AI C.engine C.terms.calendar C.month C.told.level C.told.closing_fx (C.marks s) =
-        Result.ok (core.result.Result.Ok closed, g') → settleLast g' C.told.last = Result.ok g'' →
+        Result.ok (core.result.Result.Ok closed, g') → settleLast g' C.events.last = Result.ok g'' →
       ∃ s', yearPhase AI C s = Result.ok s') := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rintro ⟨htax, ha, hlN, hdraws⟩
     unfold tradePhase
     rcases ho : C.told.order with _ | o
     · exact (drawAll_returns _ s hdraws hlN).imp_right Or.inr
-    · obtain ⟨r, s1, hx, -, hlen⟩ := executePhase_returns hj (s.dated C.order) C.terms.taxable C.month C.told.quote o
+    · obtain ⟨r, s1, hx, -, hlen⟩ := executePhase_returns hj (s.dated C.order) C.terms.taxable C.month C.quote o
         htax ha hlN
       cases r with
       | Err f => exact Or.inr (Or.inl ⟨o, f, s1, rfl, hx⟩)

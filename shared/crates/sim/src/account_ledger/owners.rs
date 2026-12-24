@@ -1,12 +1,15 @@
 //! Tax attribution for two US-citizen spouses resident in Canada.
 
-use super::{Ledger, Opening, Rules};
+use super::{Ledger, Opening, Rules, refused};
 use books::ledger::{self, Annual, Pay, Title, WHOLE};
 use books::year::deflate_u;
 use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Deserialize;
-use std::sync::{Arc, OnceLock};
+use std::{
+    ops::Range,
+    sync::{Arc, OnceLock},
+};
 use tax::{
     engine::{
         figures,
@@ -56,9 +59,6 @@ pub struct LastDeath {
 #[derive(Debug, Clone)]
 pub(super) struct Filers {
     pub(super) ids: [MemberId; 2],
-    first_death: Option<FirstDeath>,
-    /// The month of the last death, the run's last month.
-    pub(super) last_death: Option<usize>,
     pub(super) tables: Arc<Tables>,
 }
 
@@ -81,43 +81,22 @@ impl Ledger {
         Ok(book)
     }
 
-    /// State the deaths of the months not yet modeled, instead of those
-    /// stated before: the `first`, unless one has passed, and the `last`,
-    /// none if someone is alive at the horizon. What a death that has passed
-    /// transferred stays. A path may state its own on a copy of the ledger.
+    /// State the deaths of the months not yet modeled, instead of those stated
+    /// before (`ledger::state_deaths`). What a death that has passed transferred
+    /// stays. A path may state its own on a copy of the ledger.
     pub fn state_deaths(
         &mut self,
         first: Option<FirstDeath>,
         last: Option<LastDeath>,
     ) -> Result<(), String> {
-        let who = &self.ledger.state.who;
-        let next = who
-            .last_closed
-            .map_or(0, |month| month + 1)
-            .max(who.tax_month);
-        let passed = who.died.iter().flatten().count();
-        if passed == 2 {
-            return Err("no death follows the last".into());
-        }
-        if first.is_some_and(|event| !self.owners.ids.contains(&event.died)) {
-            return Err("the first death must name a joint filer".into());
-        }
-        if first.is_some() && passed == 1 {
-            return Err("the first death has passed".into());
-        }
-        let months = [
-            first.map(|event| event.month),
-            last.map(|event| event.month),
-        ];
-        if months.iter().flatten().any(|&month| month < next) {
-            return Err("a death cannot change a month already modeled".into());
-        }
-        if passed == 0 && months[1].is_some_and(|last| months[0].is_none_or(|first| first > last)) {
-            return Err("the last death needs a first death in its month or before it".into());
-        }
-        self.owners.first_death = first;
-        self.owners.last_death = months[1];
-        Ok(())
+        let ids = self.owners.ids;
+        let first = first.map(|event| ledger::FirstDeath {
+            month: event.month,
+            dead: (ids.iter().position(|id| *id == event.died)).unwrap_or(ids.len()),
+            elects_out: event.elects_out_of_rollover,
+        });
+        let (who, schedule) = (&self.ledger.state.who, &mut self.ledger.schedule);
+        ledger::state_deaths(who, schedule, first, last.map(|event| event.month)).map_err(refused)
     }
 
     /// The end of a run over the months before `horizon`: the month after the
@@ -125,15 +104,18 @@ impl Ledger {
     /// so that the month of the last death is its last and its close the end
     /// of the horizon; nothing after it is modeled.
     pub fn end_of_run(&self, horizon: usize) -> usize {
-        (self.owners.last_death).map_or(horizon, |month| horizon.min(month + 1))
+        (self.ledger.schedule.last).map_or(horizon, |month| horizon.min(month + 1))
     }
 
-    /// The first death, if it falls in `month`, by the filer's index, with
-    /// whether the representative elects out of the rollover. It is stated no
-    /// longer.
-    pub(super) fn first_death_in(&mut self, month: usize) -> Option<(usize, bool)> {
-        let event = (self.owners.first_death).take_if(|event| event.month == month)?;
-        Some((self.owners.index(event.died), event.elects_out_of_rollover))
+    /// The months of a run, which start at the ledger's and end the run.
+    pub(crate) fn run_over(&mut self, months: &Range<usize>) {
+        assert_eq!(months.start, self.month());
+        self.ledger.schedule.end = months.end.checked_sub(1);
+    }
+
+    /// The month the run is at.
+    pub(super) fn month(&self) -> usize {
+        ledger::month_at(&self.ledger.state.who)
     }
 }
 
@@ -202,8 +184,6 @@ impl Filers {
         ];
         let filers = Self {
             ids,
-            first_death: None,
-            last_death: None,
             tables: Arc::new(Tables::from(opening.tax_year)),
         };
         Ok((filers, titles, cash_weights))
@@ -228,7 +208,7 @@ pub(super) struct Tables {
 /// A year's figures for both countries, the proved engine's
 /// (`taxes::account::assess`).
 #[derive(Debug)]
-pub(super) struct Table {
+struct Table {
     us: Figures,
     canada: Rates,
 }
@@ -241,7 +221,7 @@ impl Tables {
         }
     }
 
-    pub(super) fn of(&self, year: u128) -> &Table {
+    fn of(&self, year: u128) -> &Table {
         let year = year as i32;
         self.years[(year - self.table) as usize].get_or_init(|| {
             let (us, canada) = figures::tables_on(self.table, year).expect("the run's tables");
@@ -250,8 +230,9 @@ impl Tables {
     }
 }
 
-impl ledger::Engine for Table {
+impl ledger::Engine for Tables {
     fn assess(&self, year: &account::Year) -> Option<account::Assessment> {
-        account::assess(year, self.us.clone(), &self.canada)
+        let table = self.of(year.year);
+        account::assess(year, table.us.clone(), &table.canada)
     }
 }

@@ -217,7 +217,7 @@ and its lots (`Lots.Same`). -/
 def Opened [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {Rl : Lots.Reading J P Sec N} {pool : Fin 2 → ℕ}
     (o : books.ledger.Opening) (s : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool)) : Prop :=
   ∃ held bought, books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake o =
-    Result.ok (core.result.Result.Ok ⟨CloseOk.stateOf s.g, held, bought⟩) ∧ Lots.Same held s.lots
+    Result.ok (core.result.Result.Ok ⟨CloseOk.stateOf s.g, held, bought, Lots.Held.par, ⟨none, none, none⟩⟩) ∧ Lots.Same held s.lots
 
 /-- **The request `o` states the household's lots**: the opening lots `os` of its taxable account, `title i`
 the household's owners of a sleeve's `i`th holding, and the sheltered accounts' opening blocks `xs`, which

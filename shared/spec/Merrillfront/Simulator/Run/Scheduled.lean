@@ -20,8 +20,7 @@ variable (book : Book B Level Spending Market Receipt BE)
 /-- The book's month accounts for the postings it applied, including any
 prefix applied before its own refusal. -/
 def BookOperations : Prop :=
-  ∀ b month level target spending market last,
-    Preserves journal.appends b (book.run_month b month level target spending market last)
+  ∀ b level target spending market, Preserves journal.appends b (book.run_month b level target spending market)
 
 variable (policy : Policy P B Level Spending Market Receipt BE Choice Record E)
 
@@ -39,8 +38,7 @@ def phases : monthly.Turn (AccountTurn B P) (Allocation Choice Level)
     let (market, sampled) ← policy.market budgeted state.month
     .ok (.Ok (spending, record, market), {state with policy := sampled})
   settle := fun state allocation (spending, record, market) => do
-    let (run, b') ← book.run_month state.book state.month allocation.level allocation.target spending market
-      state.last
+    let (run, b') ← book.run_month state.book allocation.level allocation.target spending market
     match run with
     | .Ok receipt => .ok (.Ok (receipt, record), {state with book := b'})
     | .Err reason =>
@@ -79,7 +77,7 @@ theorem bookPhases (contracts : BookOperations journal book) :
     exact ⟨rfl, rfl⟩
   · intro state allocation ⟨spending, _, market⟩ _ closing returned
     obtain ⟨⟨response, b'⟩, ran, rest⟩ := bind_returned returned
-    have appended := contracts _ _ _ _ _ _ _ response b' ran
+    have appended := contracts _ _ _ _ _ response b' ran
     cases response with
     | Ok receipt =>
       rw [← (Prod.mk.inj (Result.ok_injective rest)).2]
@@ -93,12 +91,10 @@ theorem bookPhases (contracts : BookOperations journal book) :
     rw [← (Prod.mk.inj (Result.ok_injective ended)).2]
     exact journal.appends_of_unchanged ⟨rfl, rfl⟩
 
-/-- The range end determines the terminal month. The observer may stop the
-run earlier, and each callback still receives its absolute month index. -/
+/-- The observer may stop the run before the end of its range, and each callback
+receives its absolute month index. -/
 def callback : AccountTurn B P → Usize → Result (TurnResult E × AccountTurn B P) :=
-  fun state month => do
-    let next ← month + 1#usize
-    turn (phases book policy) {state with month, last := decide (next = state.end)}
+  fun state month => turn (phases book policy) {state with month}
 
 /-- The extracted callback agrees on order, index, stop and refusal. -/
 theorem callback_agrees :
@@ -112,7 +108,7 @@ range, returning its completion count or the first refusal. -/
 theorem run_agrees (range : core.ops.range.Range Usize) (b : B) (p : P) :
     monthly.scheduled.run book policy b p range = (do
       let (result, _) ← months (callback book policy) (range.end.val - range.start.val)
-        range.start 0#usize ⟨range.start, range.end, false, b, p⟩
+        range.start 0#usize ⟨range.start, b, p⟩
       .ok result) := by
   rw [monthly.scheduled.run, advance_in_place, callback_agrees]
 
@@ -126,8 +122,7 @@ theorem advance_books_balance [Fintype Person] (contracts : BookOperations journ
   apply advance_journal_balance (stateJournal journal) _ _ range opening closing result returned
   intro state month status after stepped
   rw [callback_agrees] at stepped
-  obtain ⟨next, _, ran⟩ := bind_returned stepped
   exact turn_appends (stateJournal journal) (bookPhases journal book policy contracts)
-    {state with month, last := decide (next = state.end)} status after ran
+    {state with month} status after stepped
 
 end Merrillfront.Monthly.Scheduled

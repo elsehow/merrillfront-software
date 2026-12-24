@@ -364,6 +364,10 @@ run_cmd do
   covers ``books.ledger.close_year ``Merrillfront.Simulator.Ledger.FinishMonth.closes
   covers ``books.ledger.close_month ``Merrillfront.Simulator.Ledger.FinishMonth.closes_month
   covers ``books.ledger.finish_month ``Merrillfront.Simulator.Ledger.FinishMonth.finishes
+  covers ``books.ledger.month_at ``Merrillfront.Simulator.Ledger.FinishMonth.state_deaths_spec
+  covers ``books.ledger.state_deaths ``Merrillfront.Simulator.Ledger.FinishMonth.state_deaths_spec
+  covers ``books.ledger.events_of ``Merrillfront.Simulator.Ledger.FinishMonth.months_called
+  covers ``books.ledger.paid_living ``Merrillfront.Simulator.Ledger.FinishMonth.receives
   covers ``books.ledger.open ``Merrillfront.Simulator.Ledger.FinishMonth.months_called
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec

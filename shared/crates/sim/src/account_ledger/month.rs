@@ -6,28 +6,27 @@ use crate::runner::accounts::{Market, Receipt, Spending};
 use books::ledger::{self, Closed, Done, Rest, Spent, Told};
 
 impl Ledger {
-    /// Run `month`, the run's `last` or not. `level` is the Canadian dollar's
-    /// real value against the opening rate, `target` the month's stock share.
+    /// Run the next month. `level` is the Canadian dollar's real value against
+    /// the opening rate, `target` the month's stock share.
     pub(crate) fn run_month(
         &mut self,
-        month: usize,
         level: f64,
         target: f64,
         spending: &Spending,
         market: &Market,
-        last: bool,
     ) -> Result<Receipt, String> {
-        let mut told = self.told(month, level, spending, market, last);
-        let needed = self.begin_month(month, told.asked, spending.expected_income)?;
+        let month = self.month();
+        let last = ledger::events_of(&self.ledger.schedule, month).last;
+        let mut told = self.told(spending, market);
+        let needed = self.begin_month(told.asked, spending.expected_income)?;
         let chosen = self.choose(month, level, target, needed, self.reviews(month))?;
         let cash_before = self.cash();
         if let Some(chosen) = &chosen {
             told.order = chosen.order.clone();
             told.withdrawals = chosen.withdrawals.clone();
         }
-        let tables = self.owners.tables.clone();
-        let table = tables.of(self.year_of(month));
-        let done = ledger::finish_month(&mut self.ledger, &self.terms, table, month, &told)
+        let tables = &*self.owners.tables;
+        let done = ledger::finish_month(&mut self.ledger, &self.terms, tables, &told)
             .map_err(Self::failed)?;
         if let Some(chosen) = &chosen {
             self.carried_out(
@@ -37,7 +36,7 @@ impl Ledger {
                 &done.withheld,
             )?;
         }
-        Ok(self.report(&done, &told, spending, market))
+        Ok(self.report(&done, told.asked, spending, market, last))
     }
 
     /// The start of a month: the open year's estimate, and the cents of cash
@@ -45,43 +44,30 @@ impl Ledger {
     /// the real dollars of income expected (`ledger::begin_month`).
     pub(super) fn begin_month(
         &mut self,
-        month: usize,
         asked: [u64; 3],
         expected_income: f64,
     ) -> Result<u64, String> {
         let expected = self.nominal(expected_income);
-        let tables = self.owners.tables.clone();
-        let table = tables.of(self.year_of(month));
-        ledger::begin_month(&mut self.ledger, &self.terms, table, month, asked, expected)
-            .map_err(refused)
+        let tables = &*self.owners.tables;
+        ledger::begin_month(&mut self.ledger, &self.terms, tables, asked, expected).map_err(refused)
     }
 
     /// What the proved ledger is told of a month, but its order.
-    pub(super) fn told(
-        &mut self,
-        month: usize,
-        level: f64,
-        spending: &Spending,
-        market: &Market,
-        last: bool,
-    ) -> Told {
+    pub(super) fn told(&self, spending: &Spending, market: &Market) -> Told {
+        let closing_fx = self.usd_per_cad * market.closing_level;
+        assert!(closing_fx.is_finite() && rate_of(closing_fx) > 0);
         let (price, price_level) = self.grown(market.returns);
         Told {
             order: None,
             withdrawals: vec![],
-            quote: self.quotes(),
-            fx: rate_of(self.usd_per_cad * level),
             closing_quote: price.map(super::quote_of),
-            closing_fx: rate_of(self.usd_per_cad * market.closing_level),
+            closing_fx: rate_of(closing_fx),
             level: rate_of(price_level),
-            wages: self.wages(month, level, spending.wages),
+            wages: self.wages(spending.wages),
             facts: self.facts(spending.income_tax),
             income: self.nominal(spending.income),
             asked: [spending.essential, spending.flexible, spending.extra]
                 .map(|real| self.cents(real)),
-            first_death: self.first_death_in(month),
-            last_death: self.owners.last_death == Some(month),
-            last,
         }
     }
 
@@ -117,9 +103,10 @@ impl Ledger {
     fn report(
         &mut self,
         done: &Done,
-        told: &Told,
+        asked: [u64; 3],
         spending: &Spending,
         market: &Market,
+        last: bool,
     ) -> Receipt {
         let Rest {
             credits,
@@ -128,7 +115,7 @@ impl Ledger {
             closed,
         } = &done.rest;
         self.report_credits(*credits);
-        let paid = self.report_paid(spent, told.asked, spending);
+        let paid = self.report_paid(spent, asked, spending);
         (self.price, self.price_level) = self.grown(market.returns);
         let mut receipt = Receipt {
             paid,
@@ -136,9 +123,9 @@ impl Ledger {
             estate: None,
         };
         if let Some(closed) = closed {
-            receipt.estate = Some(self.report_close(closed, *pending, told.last));
+            receipt.estate = Some(self.report_close(closed, *pending, last));
         }
-        if told.last {
+        if last {
             receipt.paid.unfunded += self.terminal_shortfall();
         }
         receipt

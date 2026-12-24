@@ -456,7 +456,7 @@ theorem trade_of_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj
   obtain ⟨ex, s1, hx⟩ := Execute.executePhase_of_returns hj (s.dated C.order) C.order.taxable C.order.month
     C.order.quote ord htax ha hlN returns
   have h := accept_ok.mpr hx
-  change accept (executePhase I (s.dated C.order) C.terms.taxable C.month C.told.quote ord) = _ at h
+  change accept (executePhase I (s.dated C.order) C.terms.taxable C.month C.quote ord) = _ at h
   simp only [tradePhase, ho, h, bind_ok]
   exact draws ex s1 hx
 

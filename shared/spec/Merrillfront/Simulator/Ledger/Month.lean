@@ -352,11 +352,15 @@ noncomputable def deathsPhase (BI : books.ledger.Bequest L) : MState M → List 
 /-! ## 4. What a month is told -/
 
 /-- One month of a run: the ledger's terms, the tax engine it is handed (the tables of the month's tax
-year), the month, and what it is told of it. -/
+year), the month, the quotes and the exchange rate the last month closed at, the deaths that fall in it and
+whether the run ends with it, and what it is told. -/
 structure Run (A : Type) where
   terms : books.ledger.Terms
   engine : A
   month : Usize
+  quote : Array U64 2#usize
+  fx : U64
+  events : books.ledger.Events
   told : books.ledger.Told
 
 variable {A : Type}
@@ -409,10 +413,10 @@ def draw (C : Run A) (w : Usize × U64) : DrawArgs where
 def order (C : Run A) : OrderArgs where
   taxable := C.terms.taxable
   month := C.month
-  quote := C.told.quote
+  quote := C.quote
   order := C.told.order
   draws := C.told.withdrawals.val.map C.draw
-  fx := C.told.fx
+  fx := C.fx
   day := C.day
 
 /-- What the owner `i` is paid in US and in Canadian cents, and the facts of their income. -/
@@ -433,7 +437,7 @@ def payArgs (C : Run A) : PayCashArgs where
 def growArgs (C : Run A) (s : MState M) : GrowArgs where
   taxable := C.terms.taxable
   units := Array.make 2#usize [total (M.owned s.lots 0), total (M.owned s.lots 1)]
-  quote := C.told.quote
+  quote := C.quote
   rates := C.terms.rates
   weights := ⟨M.owned s.lots 0, M.owned s.lots 1, s.g.who.cash_weights⟩
 where
@@ -460,19 +464,19 @@ def living (died : Array (Option Usize) 2#usize) : Usize := if died.val[0]!.isNo
 ends. After a first death in the month the last is the other owner's. -/
 def deaths (C : Run A) (s : MState M) : List DeathArgs :=
   let died := s.g.who.died
-  let last (dead : Usize) (alone : Bool) := if C.told.last_death then [C.death (M.titles s.lots) dead alone false] else []
-  match C.told.first_death with
+  let last (dead : Usize) (alone : Bool) := if C.events.last_death then [C.death (M.titles s.lots) dead alone false] else []
+  match C.events.first_death with
   | some (dead, elects) =>
     C.death (M.titles s.lots) dead died.val[1 - dead.val]!.isSome elects ::
       last (if dead.val = 0 then 1#usize else 0#usize) true
   | none =>
-    if C.told.last_death then last (living died) died.val[1 - (living died).val]!.isSome
+    if C.events.last_death then last (living died) died.val[1 - (living died).val]!.isSome
     else [C.quiet (M.steps s.lots)]
 
 /-- What the year's close is given of an estate: the lots' unrealized gains when the run ends with an owner
 living, when their deaths are quoted. -/
 def marks (C : Run A) (s : MState M) : Option (Array I64 2#usize) :=
-  if C.told.last && (s.g.who.died.val[0]!.isNone || s.g.who.died.val[1]!.isNone) then
+  if C.events.last && (s.g.who.died.val[0]!.isNone || s.g.who.died.val[1]!.isNone) then
     M.marks s.lots C.told.closing_quote C.told.closing_fx
   else none
 
@@ -522,17 +526,17 @@ noncomputable def tradePhase (I : books.postings.Lots L) (C : Run A) (s : MState
   match C.told.order with
   | none => drawAll s C.order.draws
   | some o => do
-    let (_, s') ← accept (executePhase I (s.dated C.order) C.terms.taxable C.month C.told.quote o)
+    let (_, s') ← accept (executePhase I (s.dated C.order) C.terms.taxable C.month C.quote o)
     drawAll s' C.order.draws
 
 /-- The month's pay into the year's figures. -/
 noncomputable def wagesPhase (C : Run A) (s : MState M) : Result (MState M) := do
-  let (_, g') ← accept (Ghost.recordPay s.g C.told.wages C.told.fx)
+  let (_, g') ← accept (Ghost.recordPay s.g C.told.wages C.fx)
   keep s g'
 
 /-- The month's income facts into the year's figures. -/
 noncomputable def incomePhase (C : Run A) (s : MState M) : Result (MState M) := do
-  let (_, g') ← accept (Ghost.recordIncome s.g C.told.facts C.told.fx)
+  let (_, g') ← accept (Ghost.recordIncome s.g C.told.facts C.fx)
   keep s g'
 
 /-- The tax that falls due into the bill, then the bill and the spending from cash. -/
@@ -567,10 +571,10 @@ noncomputable def settleLast (g : Ghost J P Sec W N) (last : Bool) : Result (Gho
 /-- The year's close, if the month closes one or is the run's last. -/
 noncomputable def yearPhase (AI : books.ledger.Engine A) (C : Run A) (s : MState M) : Result (MState M) := do
   let closes ← books.ledger.closes_year C.terms.calendar C.month
-  if C.told.last || closes then do
+  if C.events.last || closes then do
     let (_, g') ← accept (Ghost.close AI s.g C.engine C.terms.calendar C.month C.told.level C.told.closing_fx
       (C.marks s))
-    let g'' ← settleLast g' C.told.last
+    let g'' ← settleLast g' C.events.last
     keep s g''
   else Result.ok s
 

@@ -250,7 +250,7 @@ def gainOf (cash roth level : U64) (month : U32) : books.ledger.Opening :=
 /-- **The ledger opens that request to the examples' figures and the lots after the lot's receipt.** -/
 theorem gain_opens (cash roth level day : U64) (month : U32) (after : 5 ≤ month.val) (le : month.val ≤ 12) :
     ∃ (held : Lots.Inheriting) (bought : _), books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake (gainOf cash roth level month) =
-      Result.ok (.Ok ⟨CloseOk.stateOf (ghostG cash roth level), held, bought⟩) ∧ Lots.Same held (gainLots day) := by
+      Result.ok (.Ok ⟨CloseOk.stateOf (ghostG cash roth level), held, bought, Lots.Held.par, ⟨none, none, none⟩⟩) ∧ Lots.Same held (gainLots day) := by
   refine request_opens _ level _ month after le day (gainLots 0#u64).pair fun held pair =>
     ⟨held.withSleeve 0 gain_accepted.choose gain_accepted.choose_spec.choose, ?_, ?_⟩
   · have got := gain_received (alloc.vec.Vec.from [account cash, account roth] (by simp; scalar_tac)) level

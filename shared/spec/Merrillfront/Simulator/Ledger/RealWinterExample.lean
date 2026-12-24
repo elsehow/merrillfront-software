@@ -54,7 +54,7 @@ def wFacts : books.ledger.Facts :=
 
 /-- The run's month of `mo i`. -/
 def mU : ℕ → Usize
-  | 0 => 9#usize | 1 => 10#usize | 2 => 11#usize | 3 => 12#usize | 4 => 13#usize | _ => 14#usize
+  | 0 => 0#usize | 1 => 1#usize | 2 => 2#usize | 3 => 3#usize | 4 => 4#usize | _ => 5#usize
 
 /-- **The run's terms**: the examples', on the run's calendar. -/
 def wTerms : books.ledger.Terms := { TieExamples.terms 0#u64 with calendar := win.calendar }
@@ -66,8 +66,11 @@ def winter (i : ℕ) : Month.Run Tables where
   terms := wTerms
   engine := ⟨us2026, ca2026⟩
   month := mU i
-  told := { (TieExamples.monthOf 0#u64 0#usize TieExamples.noQuote none 3_500_00#i64).told with
-    fx := wFx, closing_fx := wFx, level := 1_020_000_000_000#u64
+  quote := Lots.Held.par
+  fx := wFx
+  events := ⟨none, false, false⟩
+  told := { (TieExamples.monthOf 0#u64 0#usize Lots.Held.par none 3_500_00#i64).told with
+    closing_fx := wFx, level := 1_020_000_000_000#u64
     wages := Array.make 2#usize [Array.make 2#usize [3_650_00#u64, 0#u64], Array.make 2#usize [0#u64, 0#u64]]
     facts := Array.make 2#usize [wFacts, TieExamples.noFacts]
     asked := Array.make 3#usize [0#u64, 2_000_00#u64, 0#u64] }
@@ -347,14 +350,14 @@ theorem begins (i : Fin 6) (s : MState spec) (inv : InvAt i s) (rate : s.lots.fx
 theorem december_closes (s4 : MState spec) (sd : Stands win (H 3) ⟨2028⟩ (CloseOk.stateOf s4.g)) :
     CloseIn engine (winter 2) s4 (mo 2) readings eng reads (H 3) := by
   obtain ⟨fit, within, gfit⟩ : Fitted 3 ⟨2028⟩ := fitted (.inr (.inl rfl))
-  have dated : (dayOf win.calendar 11#usize).taxYear = ⟨2028⟩ := by decide +kernel
-  have ran := real_assesses win law (law_ok _ (fun _ => rfl) fun _ => rfl) (H 3) ⟨2028⟩ 11#usize s4.g wFx none dated
+  have dated : (dayOf win.calendar 2#usize).taxYear = ⟨2028⟩ := by decide +kernel
+  have ran := real_assesses win law (law_ok _ (fun _ => rfl) fun _ => rfl) (H 3) ⟨2028⟩ 2#usize s4.g wFx none dated
     rfl sd fit within (by decide +kernel) (fun _ e => nomatch e)
   constructor
   · rfl
   · exact fun _ => ran
   · intro _; decide +kernel
-  · intro _; show (11#usize).val < Usize.max; scalar_tac
+  · intro _; show (2#usize).val < Usize.max; scalar_tac
   · intro _
     rw [show (winter 2).told.level = 1_020_000_000_000#u64 from rfl, show reads.level = win.level from rfl]
     decide +kernel
@@ -552,22 +555,28 @@ theorem winter_ran {U : Lots.Inheriting → ℕ → ℕ} (I : books.postings.Lot
     (hj : Execute.ListedJournal I U spec) :
     ∃ S : ℕ → MState spec, S 0 = wStart ∧
       (∀ i, i < 6 → Ran I TieExamples.reading TieExamples.pool engine (winter i) (S i) (S (i + 1))) ∧
-      InvAt 6 (S 6) := by
+      ∀ i ≤ 6, InvAt i (S i) := by
   have start : InvAt 0 wStart := by
     have h := (opening_ties I hj 0).1
     simp only [rate_at] at h
     exact h
   have all : ∀ n, n ≤ 6 → ∃ S : ℕ → MState spec, S 0 = wStart ∧
-      (∀ i, i < n → Ran I TieExamples.reading TieExamples.pool engine (winter i) (S i) (S (i + 1))) ∧ InvAt n (S n) ∧
+      (∀ i, i < n → Ran I TieExamples.reading TieExamples.pool engine (winter i) (S i) (S (i + 1))) ∧ (∀ i ≤ n, InvAt i (S i)) ∧
       (S n).lots.fx = wFx := by
     intro n
     induction n with
-    | zero => exact fun _ => ⟨fun _ => wStart, rfl, fun _ h => absurd h (Nat.not_lt_zero _), start, rfl⟩
+    | zero => exact fun _ => ⟨fun _ => wStart, rfl, fun _ h => absurd h (Nat.not_lt_zero _),
+      fun i h => by obtain rfl := Nat.le_zero.mp h; exact start, rfl⟩
     | succ n ih =>
       intro hn
       obtain ⟨S, h0, ran, inv, rate⟩ := ih (by omega)
-      obtain ⟨s', r', inv', rate'⟩ := month_runs I hj ⟨n, by omega⟩ (S n) inv rate
-      refine ⟨fun m => if m ≤ n then S m else s', by simpa using h0, fun i hi => ?_, by simpa using inv', by simpa using rate'⟩
+      obtain ⟨s', r', inv', rate'⟩ := month_runs I hj ⟨n, by omega⟩ (S n) (inv n le_rfl) rate
+      refine ⟨fun m => if m ≤ n then S m else s', by simpa using h0, fun i hi => ?_, fun i hi => ?_,
+        by simpa using rate'⟩
+      rotate_left
+      · rcases Nat.le_succ_iff.mp hi with h | rfl
+        · simpa only [h, ↓reduceIte] using inv i h
+        · simpa using inv'
       rcases Nat.lt_succ_iff_lt_or_eq.mp hi with h | rfl
       · simpa only [show i ≤ n by omega, show i + 1 ≤ n by omega, ↓reduceIte] using ran i h
       · simpa using r'

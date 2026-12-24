@@ -205,7 +205,7 @@ def lastOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
 
 /-- **The last month on the ledger's side**: May's, Ben dying and then Ada, the run ending. -/
 abbrev lastRun : Run Unit :=
-  { mayRun with told := { mayRun.told with first_death := some (1#usize, false), last_death := true, last := true } }
+  { mayRun with events := ⟨some (1#usize, false), true, true⟩ }
 
 /-- Ben's death as the ledger passes it: Ada surviving him, no deemed sale. -/
 noncomputable def benDeath : DeathArgs := lastRun.death (lotsAt 0#u64).titles 1#usize false false

@@ -70,6 +70,7 @@ pub fn run<S, D, R, E>(
     market: impl FnMut(&mut S, usize) -> Market,
     observe: impl FnMut(&mut S, &Ledger, usize, Receipt, R) -> Result<ControlFlow<()>, E>,
 ) -> Result<usize, RunError<E>> {
+    book.run_over(&months);
     scheduled::run(
         book,
         Callbacks {
@@ -139,13 +140,11 @@ impl Book for &mut Ledger {
 
     fn run_month(
         &mut self,
-        month: usize,
         level: &f64,
         target: &f64,
         spending: &Spending,
         market: &Market,
-        last: bool,
     ) -> Result<Receipt, String> {
-        Ledger::run_month(self, month, *level, *target, spending, market, last)
+        Ledger::run_month(self, *level, *target, spending, market)
     }
 }

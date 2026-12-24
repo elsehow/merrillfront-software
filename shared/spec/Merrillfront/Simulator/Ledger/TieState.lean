@@ -52,7 +52,7 @@ theorem keep_state (s : MState M) (g' : Ghost J P Sec W N) (h1 : g'.lots = s.g.l
 omit [DecidableEq J] in
 /-- The pay record changes only the pay totals. -/
 theorem wages_state (C : Run A) (s : MState M) (pay' : books.ledger.Pay)
-    (hr : books.ledger.record_pay s.g.pay C.told.wages C.told.fx = Result.ok (core.result.Result.Ok (), pay')) :
+    (hr : books.ledger.record_pay s.g.pay C.told.wages C.fx = Result.ok (core.result.Result.Ok (), pay')) :
     ∃ s1, wagesPhase C s = Result.ok s1 ∧ s1.g = { s.g with pay := pay' } ∧ s1.lots = s.lots := by
   obtain ⟨s1, hk, h⟩ := keep_state s { s.g with pay := pay' } rfl
   exact ⟨s1, by simp [wagesPhase, accept, Ghost.recordPay, hr, hk], h⟩
@@ -60,7 +60,7 @@ theorem wages_state (C : Run A) (s : MState M) (pay' : books.ledger.Pay)
 omit [DecidableEq J] in
 /-- The income record changes only the year's income figures. -/
 theorem income_state (C : Run A) (s : MState M) (credits : Array U64 2#usize) (annual' : books.ledger.Annual)
-    (hr : books.ledger.record_income s.g.annual C.told.facts C.told.fx =
+    (hr : books.ledger.record_income s.g.annual C.told.facts C.fx =
       Result.ok (core.result.Result.Ok credits, annual')) :
     ∃ s1, incomePhase C s = Result.ok s1 ∧ s1.g = { s.g with annual := annual' } ∧ s1.lots = s.lots := by
   obtain ⟨s1, hk, h⟩ := keep_state s { s.g with annual := annual' } rfl
@@ -246,12 +246,12 @@ structure IncomeIn (C : Run A) (s : MState M) (person : Fin 2 → P) (year : Tax
   plans_pretax : ∀ j ∈ funding.accounts, h.isPlan plans j = C.terms.pretax.val[j.val]!
   no_drawn : ∀ (x : Payment P (Fin N) Item) (k : Fin 4), C.terms.pretax.val[x.account.val]! = false →
     isDrawn x = true → R.drawn k x = 0
-  owner0 : OwnerIn R year (person 0) (C.pay 0 0) (C.pay 0 1) (C.facts 0) C.told.fx (pays.map Pay.payment)
-  owner1 : OwnerIn R year (person 1) (C.pay 1 0) (C.pay 1 1) (C.facts 1) C.told.fx (pays.map Pay.payment)
+  owner0 : OwnerIn R year (person 0) (C.pay 0 0) (C.pay 0 1) (C.facts 0) C.fx (pays.map Pay.payment)
+  owner1 : OwnerIn R year (person 1) (C.pay 1 0) (C.pay 1 1) (C.facts 1) C.fx (pays.map Pay.payment)
   withheld : ∀ k : Fin 2,
-    Year.credit (wv (C.facts 0) k.val 0) (wv (C.facts 0) k.val 1) C.told.fx.val =
+    Year.credit (wv (C.facts 0) k.val 0) (wv (C.facts 0) k.val 1) C.fx.val =
       some (withheldFigure (R.withheld k) year (person 0) (pays.flatMap Pay.withholdings)) ∧
-    Year.credit (wv (C.facts 1) k.val 0) (wv (C.facts 1) k.val 1) C.told.fx.val =
+    Year.credit (wv (C.facts 1) k.val 0) (wv (C.facts 1) k.val 1) C.fx.val =
       some (withheldFigure (R.withheld k) year (person 1) (pays.flatMap Pay.withholdings))
   fits : FiguresFit person year R (h.paid ++ pays.map Pay.payment)
     (h.withheld ++ pays.flatMap Pay.withholdings)
@@ -388,7 +388,7 @@ theorem income_phases (C : Run A) (s : MState M) (person : Fin 2 → P) (year : 
     rw [e 0, e 1]
     exact made2 _
   have hf : Array.make 2#usize [C.facts 0, C.facts 1] = C.told.facts := made2 _
-  obtain ⟨⟨r1, pay'⟩, hrp, hr1, hpay⟩ := ok_of_spec (record_pay_adds s.g.pay (C.pay 0 0) (C.pay 0 1) (C.pay 1 0) (C.pay 1 1) C.told.fx
+  obtain ⟨⟨r1, pay'⟩, hrp, hr1, hpay⟩ := ok_of_spec (record_pay_adds s.g.pay (C.pay 0 0) (C.pay 0 1) (C.pay 1 0) (C.pay 1 1) C.fx
     (fun i k => paidFigure (R.pay k) year (person i) (pays.map Pay.payment))
     hin.owner0.us hin.owner0.canadian hin.owner1.us hin.owner1.canadian fitPay)
   simp only at hr1 hpay
@@ -398,7 +398,7 @@ theorem income_phases (C : Run A) (s : MState M) (person : Fin 2 → P) (year : 
   -- the income record
   have ha1 : s1.g.annual = s.g.annual := by rw [hg1]
   obtain ⟨⟨r2, annual'⟩, hri, ⟨credits, hc2, -⟩, hwa, hla, hba⟩ := ok_of_spec (record_income_adds
-    s.g.annual (C.facts 0) (C.facts 1) C.told.fx
+    s.g.annual (C.facts 0) (C.facts 1) C.fx
     wt (fun i k => paidFigure (R.leave k) year (person i) (pays.map Pay.payment))
     (fun i k => paidFigure (R.benefit k) year (person i) (pays.map Pay.payment))
     (hin.withheld 0).1 (hin.withheld 1).1 (hin.withheld 0).2 (hin.withheld 1).2

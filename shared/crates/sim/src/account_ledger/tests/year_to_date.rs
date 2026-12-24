@@ -66,7 +66,7 @@ fn a_march_opening_that_states_its_year_to_date_closes_the_year_as_a_january_one
         },
     ];
     for _ in 0..2 {
-        january.record_wages(0, 1., Some(wages));
+        january.record_wages(1., Some(wages));
         january.record_income(1., Some(income));
     }
     let tallies = &mut january.ledger.state.tallies;

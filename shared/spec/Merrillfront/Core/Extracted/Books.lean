@@ -8194,7 +8194,7 @@ structure ledger.Facts where
   governmental_usd : Std.U64
 
 /-- [books::ledger::Closing]
-    Source: 'src/ledger.rs', lines 197:0-201:1
+    Source: 'src/ledger.rs', lines 301:0-305:1
     Visibility: public -/
 structure ledger.Closing where
   left : Array Std.I64 2#usize
@@ -8202,7 +8202,7 @@ structure ledger.Closing where
   next : Array Std.U64 2#usize
 
 /-- [books::ledger::Dues]
-    Source: 'src/ledger.rs', lines 206:0-218:1
+    Source: 'src/ledger.rs', lines 310:0-322:1
     Visibility: public -/
 structure ledger.Dues where
   base : Array Std.U64 2#usize
@@ -8212,7 +8212,7 @@ structure ledger.Dues where
   settled : Array Bool 2#usize
 
 /-- [books::ledger::Owing]
-    Source: 'src/ledger.rs', lines 234:0-237:1
+    Source: 'src/ledger.rs', lines 338:0-341:1
     Visibility: public -/
 structure ledger.Owing where
   before : ledger.Dues
@@ -8229,6 +8229,30 @@ structure ledger.State where
   annual : ledger.Annual
   owing : ledger.Owing
   estimate : Array Std.U64 2#usize
+
+/-- [books::ledger::FirstDeath]
+    Source: 'src/ledger.rs', lines 185:0-189:1
+    Visibility: public -/
+structure ledger.FirstDeath where
+  month : Std.Usize
+  dead : Std.Usize
+  elects_out : Bool
+
+/-- [books::ledger::Schedule]
+    Source: 'src/ledger.rs', lines 194:0-198:1
+    Visibility: public -/
+structure ledger.Schedule where
+  first : Option ledger.FirstDeath
+  last : Option Std.Usize
+  «end» : Option Std.Usize
+
+/-- [books::ledger::Events]
+    Source: 'src/ledger.rs', lines 203:0-207:1
+    Visibility: public -/
+structure ledger.Events where
+  first_death : Option (Std.Usize × Bool)
+  last_death : Bool
+  last : Bool
 
 /-- [books::lots::Scheduling]
     Source: 'src/lots.rs', lines 308:0-325:1
@@ -8273,7 +8297,7 @@ structure lots.Step where
   start_day : Std.U64
 
 /-- [books::ledger::Title]
-    Source: 'src/ledger.rs', lines 1094:0-1097:1
+    Source: 'src/ledger.rs', lines 1207:0-1210:1
     Visibility: public -/
 structure ledger.Title where
   units : Array Std.U64 2#usize
@@ -8292,15 +8316,229 @@ structure lots.Held (S : Type _) where
   rows : Array (Array (alloc.vec.Vec (Array Std.I64 2#usize)) 2#usize) 2#usize
 
 /-- [books::ledger::Ledger]
-    Source: 'src/ledger.rs', lines 186:0-190:1
+    Source: 'src/ledger.rs', lines 215:0-221:1
     Visibility: public -/
 structure ledger.Ledger (S : Type _) where
   state : ledger.State
   held : lots.Held S
   bought : alloc.vec.Vec (Array (Option Std.U64) 2#usize)
+  quote : Array Std.U64 2#usize
+  schedule : ledger.Schedule
+
+/-- [books::ledger::month_at]:
+    Source: 'src/ledger.rs', lines 224:0-229:1
+    Visibility: public -/
+def ledger.month_at (who : ledger.Who) : Result Std.Usize := do
+  match who.last_closed with
+  | none => ok 0#usize
+  | some month => month + 1#usize
+
+/-- [books::ledger::state_deaths]:
+    Source: 'src/ledger.rs', lines 234:0-266:1
+    Visibility: public -/
+def ledger.state_deaths
+  (who : ledger.Who) (schedule : ledger.Schedule)
+  (first : Option ledger.FirstDeath) (last : Option Std.Usize) :
+  Result ((core.result.Result Unit postings.Fault) × ledger.Schedule)
+  := do
+  let next ← ledger.month_at who
+  let o ← Array.index_usize who.died 0#usize
+  let b := core.option.Option.is_some o
+  let passed ←
+    if b
+    then ok true
+    else
+      do
+      let o1 ← Array.index_usize who.died 1#usize
+      ok (core.option.Option.is_some o1)
+  let (begun, owner) ←
+    match first with
+    | none => ok (next, 0#usize)
+    | some event => ok (event.month, event.dead)
+  if owner > 1#usize
+  then
+    ok (core.result.Result.Err (postings.Fault.Lots (toStr
+      "the first death is an owner\'s, in a month to come, and stated once")),
+      schedule)
+  else
+    if begun < next
+    then
+      ok (core.result.Result.Err (postings.Fault.Lots (toStr
+        "the first death is an owner\'s, in a month to come, and stated once")),
+        schedule)
+    else
+      if passed
+      then
+        let b1 := core.option.Option.is_some first
+        if b1
+        then
+          ok (core.result.Result.Err (postings.Fault.Lots (toStr
+            "the first death is an owner\'s, in a month to come, and stated once")),
+            schedule)
+        else
+          let «end» ←
+            match last with
+            | none => ok begun
+            | some month => ok month
+          if «end» < begun
+          then
+            ok (core.result.Result.Err (postings.Fault.Lots (toStr
+              "the last death is in the first\'s month or after it, and stated before it passes")),
+              schedule)
+          else
+            let b2 := core.option.Option.is_some last
+            if b2
+            then
+              if passed
+              then
+                let b3 := core.option.Option.is_some o
+                if b3
+                then
+                  let o1 ← Array.index_usize who.died 1#usize
+                  let b4 := core.option.Option.is_some o1
+                  if b4
+                  then
+                    ok (core.result.Result.Err (postings.Fault.Lots (toStr
+                      "the last death is in the first\'s month or after it, and stated before it passes")),
+                      schedule)
+                  else
+                    ok (core.result.Result.Ok (),
+                      { schedule with first, last })
+                else
+                  ok (core.result.Result.Ok (), { schedule with first, last })
+              else
+                let b3 := core.option.Option.is_none first
+                if b3
+                then
+                  ok (core.result.Result.Err (postings.Fault.Lots (toStr
+                    "the last death is in the first\'s month or after it, and stated before it passes")),
+                    schedule)
+                else
+                  let b4 := core.option.Option.is_some o
+                  if b4
+                  then
+                    let o1 ← Array.index_usize who.died 1#usize
+                    let b5 := core.option.Option.is_some o1
+                    if b5
+                    then
+                      ok (core.result.Result.Err (postings.Fault.Lots (toStr
+                        "the last death is in the first\'s month or after it, and stated before it passes")),
+                        schedule)
+                    else
+                      ok (core.result.Result.Ok (),
+                        { schedule with first, last })
+                  else
+                    ok (core.result.Result.Ok (),
+                      { schedule with first, last })
+            else
+              let b3 := core.option.Option.is_some o
+              if b3
+              then
+                let o1 ← Array.index_usize who.died 1#usize
+                let b4 := core.option.Option.is_some o1
+                if b4
+                then
+                  ok (core.result.Result.Err (postings.Fault.Lots (toStr
+                    "the last death is in the first\'s month or after it, and stated before it passes")),
+                    schedule)
+                else
+                  ok (core.result.Result.Ok (), { schedule with first, last })
+              else ok (core.result.Result.Ok (), { schedule with first, last })
+      else
+        let «end» ←
+          match last with
+          | none => ok begun
+          | some month => ok month
+        if «end» < begun
+        then
+          ok (core.result.Result.Err (postings.Fault.Lots (toStr
+            "the last death is in the first\'s month or after it, and stated before it passes")),
+            schedule)
+        else
+          let b1 := core.option.Option.is_some last
+          if b1
+          then
+            if passed
+            then
+              let b2 := core.option.Option.is_some o
+              if b2
+              then
+                let o1 ← Array.index_usize who.died 1#usize
+                let b3 := core.option.Option.is_some o1
+                if b3
+                then
+                  ok (core.result.Result.Err (postings.Fault.Lots (toStr
+                    "the last death is in the first\'s month or after it, and stated before it passes")),
+                    schedule)
+                else
+                  ok (core.result.Result.Ok (), { schedule with first, last })
+              else ok (core.result.Result.Ok (), { schedule with first, last })
+            else
+              let b2 := core.option.Option.is_none first
+              if b2
+              then
+                ok (core.result.Result.Err (postings.Fault.Lots (toStr
+                  "the last death is in the first\'s month or after it, and stated before it passes")),
+                  schedule)
+              else
+                let b3 := core.option.Option.is_some o
+                if b3
+                then
+                  let o1 ← Array.index_usize who.died 1#usize
+                  let b4 := core.option.Option.is_some o1
+                  if b4
+                  then
+                    ok (core.result.Result.Err (postings.Fault.Lots (toStr
+                      "the last death is in the first\'s month or after it, and stated before it passes")),
+                      schedule)
+                  else
+                    ok (core.result.Result.Ok (),
+                      { schedule with first, last })
+                else
+                  ok (core.result.Result.Ok (), { schedule with first, last })
+          else
+            let b2 := core.option.Option.is_some o
+            if b2
+            then
+              let o1 ← Array.index_usize who.died 1#usize
+              let b3 := core.option.Option.is_some o1
+              if b3
+              then
+                ok (core.result.Result.Err (postings.Fault.Lots (toStr
+                  "the last death is in the first\'s month or after it, and stated before it passes")),
+                  schedule)
+              else ok (core.result.Result.Ok (), { schedule with first, last })
+            else ok (core.result.Result.Ok (), { schedule with first, last })
+
+/-- [books::ledger::is_at]:
+    Source: 'src/ledger.rs', lines 269:0-274:1 -/
+def ledger.is_at
+  (stated : Option Std.Usize) (month : Std.Usize) : Result Bool := do
+  match stated with
+  | none => ok false
+  | some «at» => ok («at» = month)
+
+/-- [books::ledger::events_of]:
+    Source: 'src/ledger.rs', lines 277:0-294:1
+    Visibility: public -/
+def ledger.events_of
+  (schedule : ledger.Schedule) (month : Std.Usize) : Result ledger.Events := do
+  let first_death ←
+    match schedule.first with
+    | none => ok none
+    | some event =>
+      if event.month = month
+      then ok (some (event.dead, event.elects_out))
+      else ok none
+  let last_death ← ledger.is_at schedule.last month
+  if last_death
+  then ok { first_death, last_death, last := true }
+  else
+    let b ← ledger.is_at schedule.end month
+    ok { first_death, last_death, last := b }
 
 /-- [books::ledger::EMPTY_DUES]
-    Source: 'src/ledger.rs', lines 223:0-229:2 -/
+    Source: 'src/ledger.rs', lines 327:0-333:2 -/
 @[global_simps, irreducible]
 def ledger.EMPTY_DUES : ledger.Dues :=
   let a := Array.repeat 2#usize 0#u64
@@ -8310,7 +8548,7 @@ def ledger.EMPTY_DUES : ledger.Dues :=
   }
 
 /-- [books::ledger::Position]
-    Source: 'src/ledger.rs', lines 243:0-262:1
+    Source: 'src/ledger.rs', lines 347:0-366:1
     Visibility: public -/
 structure ledger.Position where
   tax : Array Std.I64 2#usize
@@ -8321,7 +8559,7 @@ structure ledger.Position where
   paid_this_year : Array Std.U64 2#usize
 
 /-- [books::ledger::opening_left]:
-    Source: 'src/ledger.rs', lines 268:0-281:1 -/
+    Source: 'src/ledger.rs', lines 372:0-385:1 -/
 def ledger.opening_left
   (tax : Std.I64) (withheld : Std.U64) (paid : Std.U64) (next : Std.U64) :
   Result (core.result.Result Std.I64 postings.Fault)
@@ -8442,7 +8680,7 @@ def paying.of (country : Std.Usize) : Result paying.Paying := do
 @[global_simps, irreducible] def paying.CANADA : Std.Usize := 1#usize
 
 /-- [books::ledger::opening_owing]:
-    Source: 'src/ledger.rs', lines 292:0-340:1
+    Source: 'src/ledger.rs', lines 396:0-444:1
     Visibility: public -/
 def ledger.opening_owing
   (month : Std.U32) (position : ledger.Position) :
@@ -8550,14 +8788,14 @@ def ledger.opening_owing
           ledger.Owing (core.convert.FromSame postings.Fault) residual
 
 /-- [books::ledger::Pool]
-    Source: 'src/ledger.rs', lines 346:0-349:1
+    Source: 'src/ledger.rs', lines 450:0-453:1
     Visibility: public -/
 structure ledger.Pool where
   sleeve : Std.Usize
   ticks : Std.U64
 
 /-- [books::ledger::Lot]
-    Source: 'src/ledger.rs', lines 355:0-361:1
+    Source: 'src/ledger.rs', lines 459:0-465:1
     Visibility: public -/
 structure ledger.Lot where
   pool : Std.Usize
@@ -8567,7 +8805,7 @@ structure ledger.Lot where
   basis : Array Std.U64 2#usize
 
 /-- [books::ledger::Opening]
-    Source: 'src/ledger.rs', lines 368:0-381:1
+    Source: 'src/ledger.rs', lines 472:0-485:1
     Visibility: public -/
 structure ledger.Opening where
   month : Std.U32
@@ -8875,7 +9113,7 @@ def lots.receive
 @[global_simps, irreducible] def lots.PURCHASE_HOLDING : Std.Usize := 2#usize
 
 /-- [books::ledger::receive_lot]:
-    Source: 'src/ledger.rs', lines 386:0-417:1 -/
+    Source: 'src/ledger.rs', lines 490:0-521:1 -/
 def ledger.receive_lot
   {S : Type _} (lotsPoolBookInst : lots.PoolBook S) (lotsIntakeInst :
   lots.Intake S) (held : lots.Held S) (pools : alloc.vec.Vec ledger.Pool)
@@ -8936,7 +9174,7 @@ def ledger.receive_lot
             ok (r1, held)
 
 /-- [books::ledger::receive_lots]: loop body 0:
-    Source: 'src/ledger.rs', lines 427:4-433:5 -/
+    Source: 'src/ledger.rs', lines 531:4-537:5 -/
 @[rust_loop_body]
 def ledger.receive_lots_loop.body
   {S : Type _} (lotsPoolBookInst : lots.PoolBook S) (lotsIntakeInst :
@@ -8960,7 +9198,7 @@ def ledger.receive_lots_loop.body
   else ok (done (held, none))
 
 /-- [books::ledger::receive_lots]: loop 0:
-    Source: 'src/ledger.rs', lines 427:4-433:5 -/
+    Source: 'src/ledger.rs', lines 531:4-537:5 -/
 @[rust_loop]
 def ledger.receive_lots_loop
   {S : Type _} (lotsPoolBookInst : lots.PoolBook S) (lotsIntakeInst :
@@ -8974,7 +9212,7 @@ def ledger.receive_lots_loop
     (held, i)
 
 /-- [books::ledger::receive_lots]:
-    Source: 'src/ledger.rs', lines 420:0-438:1 -/
+    Source: 'src/ledger.rs', lines 524:0-542:1 -/
 def ledger.receive_lots
   {S : Type _} (lotsPoolBookInst : lots.PoolBook S) (lotsIntakeInst :
   lots.Intake S) (held : lots.Held S) (pools : alloc.vec.Vec ledger.Pool)
@@ -8987,6 +9225,11 @@ def ledger.receive_lots
   match fault with
   | none => ok (core.result.Result.Ok (), held1)
   | some f => ok (core.result.Result.Err f, held1)
+
+/-- [books::ledger::PAR]
+    Source: 'src/ledger.rs', lines 545:0-545:36
+    Visibility: public -/
+@[global_simps, irreducible] def ledger.PAR : Std.U64 := 10000000000#u64
 
 /-- [books::postings::BOND]
     Source: 'src/postings.rs', lines 30:0-30:26
@@ -9215,7 +9458,7 @@ def lots.open
         })
 
 /-- [books::ledger::no_rows]:
-    Source: 'src/ledger.rs', lines 762:0-764:1 -/
+    Source: 'src/ledger.rs', lines 875:0-877:1 -/
 def ledger.no_rows
   :
   Result (Array (Array (alloc.vec.Vec (Array Std.I64 2#usize)) 2#usize)
@@ -9234,7 +9477,7 @@ def ledger.no_rows
       ])
 
 /-- [books::ledger::no_days]: loop body 0:
-    Source: 'src/ledger.rs', lines 504:4-507:5 -/
+    Source: 'src/ledger.rs', lines 617:4-620:5 -/
 @[rust_loop_body]
 def ledger.no_days_loop.body
   (accounts : Std.Usize)
@@ -9252,7 +9495,7 @@ def ledger.no_days_loop.body
   else ok (done days)
 
 /-- [books::ledger::no_days]: loop 0:
-    Source: 'src/ledger.rs', lines 504:4-507:5 -/
+    Source: 'src/ledger.rs', lines 617:4-620:5 -/
 @[rust_loop]
 def ledger.no_days_loop
   (accounts : Std.Usize)
@@ -9264,7 +9507,7 @@ def ledger.no_days_loop
     (days, a)
 
 /-- [books::ledger::no_days]:
-    Source: 'src/ledger.rs', lines 501:0-509:1 -/
+    Source: 'src/ledger.rs', lines 614:0-622:1 -/
 def ledger.no_days
   (accounts : Std.Usize) :
   Result (alloc.vec.Vec (Array (Option Std.U64) 2#usize))
@@ -9274,7 +9517,7 @@ def ledger.no_days
   ledger.no_days_loop accounts days 0#usize
 
 /-- [books::ledger::open]:
-    Source: 'src/ledger.rs', lines 444:0-498:1
+    Source: 'src/ledger.rs', lines 551:0-611:1
     Visibility: public -/
 def ledger.open
   {S : Type _} (coreconvertFromSBooksInst : core.convert.From S Books)
@@ -9344,6 +9587,7 @@ def ledger.open
             match cf1 with
             | core.ops.control_flow.ControlFlow.Continue _ =>
               let a3 := Array.repeat 2#usize 0#u64
+              let a4 := Array.repeat 2#usize ledger.PAR
               ok (core.result.Result.Ok
                 {
                   state :=
@@ -9368,7 +9612,9 @@ def ledger.open
                       estimate := a3
                     },
                   held,
-                  bought
+                  bought,
+                  quote := a4,
+                  schedule := { first := none, last := none, «end» := none }
                 })
             | core.ops.control_flow.ControlFlow.Break residual =>
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -9791,7 +10037,7 @@ def postings.grow
   | some f => ok (core.result.Result.Err f, accounts)
 
 /-- [books::ledger::grow]:
-    Source: 'src/ledger.rs', lines 517:0-528:1
+    Source: 'src/ledger.rs', lines 630:0-641:1
     Visibility: public -/
 def ledger.grow
   (cash : ledger.Cash) (tallies : ledger.Tallies) (taxable : Std.Usize)
@@ -9881,7 +10127,7 @@ def year.add_pay
         ok (r1, total1)
 
 /-- [books::ledger::record_pay]:
-    Source: 'src/ledger.rs', lines 533:0-536:1
+    Source: 'src/ledger.rs', lines 646:0-649:1
     Visibility: public -/
 def ledger.record_pay
   (pay : ledger.Pay) (cents : Array (Array Std.U64 2#usize) 2#usize)
@@ -9954,7 +10200,7 @@ def year.credit
   | some v => year.add usd v
 
 /-- [books::ledger::record_facts]:
-    Source: 'src/ledger.rs', lines 542:0-560:1 -/
+    Source: 'src/ledger.rs', lines 655:0-673:1 -/
 def ledger.record_facts
   (annual : ledger.Annual) (who : Std.Usize) (facts : ledger.Facts)
   (fx : Std.U64) :
@@ -10231,7 +10477,7 @@ def ledger.record_facts
     ok (r1, annual)
 
 /-- [books::ledger::record_income]:
-    Source: 'src/ledger.rs', lines 565:0-569:1
+    Source: 'src/ledger.rs', lines 678:0-682:1
     Visibility: public -/
 def ledger.record_income
   (annual : ledger.Annual) (facts : Array ledger.Facts 2#usize) (fx : Std.U64)
@@ -10272,7 +10518,7 @@ structure lots.Pick where
   order : Std.U64
 
 /-- [books::ledger::Order]
-    Source: 'src/ledger.rs', lines 573:0-586:1
+    Source: 'src/ledger.rs', lines 686:0-699:1
     Visibility: public -/
 structure ledger.Order where
   plan : alloc.vec.Vec (Array Std.I64 2#usize)
@@ -10282,7 +10528,7 @@ structure ledger.Order where
   charges : Array Std.U64 2#usize
 
 /-- [books::ledger::Executed]
-    Source: 'src/ledger.rs', lines 590:0-593:1
+    Source: 'src/ledger.rs', lines 703:0-706:1
     Visibility: public -/
 structure ledger.Executed where
   sold : Array Std.U64 2#usize
@@ -10298,7 +10544,7 @@ structure postings.Lots (Self : Type _) where
     ((core.result.Result Unit Str) × Self)
 
 /-- [books::ledger::sell_picks]:
-    Source: 'src/ledger.rs', lines 598:0-615:1 -/
+    Source: 'src/ledger.rs', lines 711:0-728:1 -/
 def ledger.sell_picks
   {L : Type _} (postingsLotsInst : postings.Lots L)
   (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize)
@@ -10327,7 +10573,7 @@ def ledger.sell_picks
       ok (core.result.Result.Ok paid, accounts1, sleeves1)
 
 /-- [books::ledger::buy_whole]:
-    Source: 'src/ledger.rs', lines 619:0-647:1 -/
+    Source: 'src/ledger.rs', lines 732:0-760:1 -/
 def ledger.buy_whole
   {L : Type _} (postingsLotsInst : postings.Lots L)
   (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
@@ -10659,7 +10905,7 @@ def postings.trade
   | some f => ok (core.result.Result.Err f, accounts1)
 
 /-- [books::ledger::execute]:
-    Source: 'src/ledger.rs', lines 659:0-720:1
+    Source: 'src/ledger.rs', lines 772:0-833:1
     Visibility: public -/
 def ledger.execute
   {L : Type _} (postingsLotsInst : postings.Lots L) (cash : ledger.Cash)
@@ -10878,7 +11124,7 @@ def ledger.execute
           lots)
 
 /-- [books::ledger::units_held]: loop body 0:
-    Source: 'src/ledger.rs', lines 726:4-729:5 -/
+    Source: 'src/ledger.rs', lines 839:4-842:5 -/
 @[rust_loop_body]
 def ledger.units_held_loop.body
   (accounts : alloc.vec.Vec postings.Account)
@@ -10898,7 +11144,7 @@ def ledger.units_held_loop.body
   else ok (done units)
 
 /-- [books::ledger::units_held]: loop 0:
-    Source: 'src/ledger.rs', lines 726:4-729:5 -/
+    Source: 'src/ledger.rs', lines 839:4-842:5 -/
 @[rust_loop]
 def ledger.units_held_loop
   (accounts : alloc.vec.Vec postings.Account)
@@ -10910,7 +11156,7 @@ def ledger.units_held_loop
     (units, a)
 
 /-- [books::ledger::units_held]:
-    Source: 'src/ledger.rs', lines 723:0-731:1 -/
+    Source: 'src/ledger.rs', lines 836:0-844:1 -/
 @[reducible]
 def ledger.units_held
   (accounts : alloc.vec.Vec postings.Account) :
@@ -10920,7 +11166,7 @@ def ledger.units_held
     0#usize
 
 /-- [books::ledger::rose]:
-    Source: 'src/ledger.rs', lines 734:0-740:1 -/
+    Source: 'src/ledger.rs', lines 847:0-853:1 -/
 def ledger.rose
   (before : Std.U64) (after : Std.U64) (last : Option Std.U64)
   (today : Std.U64) :
@@ -10931,7 +11177,7 @@ def ledger.rose
   else ok last
 
 /-- [books::ledger::note_bought]: loop body 0:
-    Source: 'src/ledger.rs', lines 751:4-758:5 -/
+    Source: 'src/ledger.rs', lines 864:4-871:5 -/
 @[rust_loop_body]
 def ledger.note_bought_loop.body
   (before : alloc.vec.Vec (Array Std.U64 2#usize))
@@ -10977,7 +11223,7 @@ def ledger.note_bought_loop.body
   else ok (done bought)
 
 /-- [books::ledger::note_bought]: loop 0:
-    Source: 'src/ledger.rs', lines 751:4-758:5 -/
+    Source: 'src/ledger.rs', lines 864:4-871:5 -/
 @[rust_loop]
 def ledger.note_bought_loop
   (bought : alloc.vec.Vec (Array (Option Std.U64) 2#usize))
@@ -10992,7 +11238,7 @@ def ledger.note_bought_loop
     (bought, a)
 
 /-- [books::ledger::note_bought]:
-    Source: 'src/ledger.rs', lines 744:0-759:1 -/
+    Source: 'src/ledger.rs', lines 857:0-872:1 -/
 @[reducible]
 def ledger.note_bought
   (bought : alloc.vec.Vec (Array (Option Std.U64) 2#usize))
@@ -11898,7 +12144,7 @@ def lots.Held.Insts.BooksPostingsLots {S : Type _} (SaleBookSSaleInst :
 }
 
 /-- [books::ledger::carry_out]:
-    Source: 'src/ledger.rs', lines 770:0-799:1
+    Source: 'src/ledger.rs', lines 883:0-912:1
     Visibility: public -/
 def ledger.carry_out
   {S : Type _} (lotsSaleBookSSaleInst : lots.SaleBook S Sale) (lotsPoolBookInst
@@ -11928,17 +12174,19 @@ def ledger.carry_out
     let v ← ledger.note_bought run.bought before c.accounts held.day
     ok (done1,
       {
-        state :=
-          {
-            run.state
-              with
-              cash := c,
-              tallies :=
-                { run.state.tallies with gains := held.gains, rows := a2 },
-              who := w
-          },
-        held := { held with rows := a3 },
-        bought := v
+        run
+          with
+          state :=
+            {
+              run.state
+                with
+                cash := c,
+                tallies :=
+                  { run.state.tallies with gains := held.gains, rows := a2 },
+                who := w
+            },
+          held := { held with rows := a3 },
+          bought := v
       })
   | core.ops.control_flow.ControlFlow.Break residual =>
     let done1 ←
@@ -11947,7 +12195,7 @@ def ledger.carry_out
     ok (done1, run)
 
 /-- [books::ledger::Failure]
-    Source: 'src/ledger.rs', lines 803:0-812:1
+    Source: 'src/ledger.rs', lines 916:0-925:1
     Visibility: public -/
 @[discriminant isize]
 inductive ledger.Failure where
@@ -11956,7 +12204,7 @@ inductive ledger.Failure where
 | Short : Std.Usize → ledger.Failure
 
 /-- [books::ledger::payee]:
-    Source: 'src/ledger.rs', lines 817:0-828:1 -/
+    Source: 'src/ledger.rs', lines 930:0-941:1 -/
 def ledger.payee
   (plans : alloc.vec.Vec (Option Std.Usize))
   (died : Array (Option Std.Usize) 2#usize) (plan : Std.Usize) :
@@ -11976,7 +12224,7 @@ def ledger.payee
     else ok o
 
 /-- [books::ledger::distribute]:
-    Source: 'src/ledger.rs', lines 833:0-855:1 -/
+    Source: 'src/ledger.rs', lines 946:0-968:1 -/
 def ledger.distribute
   (annual : ledger.Annual) (payee : Option Std.Usize) (gross : Std.U64)
   (withheld : Std.U64) (toward : Std.Usize) :
@@ -12019,7 +12267,7 @@ def ledger.distribute
           { annual with benefits := a2 })
 
 /-- [books::ledger::move_cash]:
-    Source: 'src/ledger.rs', lines 908:0-917:1 -/
+    Source: 'src/ledger.rs', lines 1021:0-1030:1 -/
 def ledger.move_cash
   (cash : ledger.Cash) («to» : Std.Usize) («from» : Std.Usize)
   (gross : Std.U64) (net : Std.U64) :
@@ -12046,7 +12294,7 @@ def ledger.move_cash
     ok (core.result.Result.Ok (), { cash with accounts := v2 })
 
 /-- [books::ledger::withdraw]:
-    Source: 'src/ledger.rs', lines 870:0-903:1
+    Source: 'src/ledger.rs', lines 983:0-1016:1
     Visibility: public -/
 def ledger.withdraw
   (cash : ledger.Cash) (annual : ledger.Annual) (taxable : Std.Usize)
@@ -12108,7 +12356,7 @@ def ledger.withdraw
           annual)
 
 /-- [books::ledger::Spent]
-    Source: 'src/ledger.rs', lines 921:0-927:1
+    Source: 'src/ledger.rs', lines 1034:0-1040:1
     Visibility: public -/
 structure ledger.Spent where
   essential : Std.U64
@@ -12117,7 +12365,7 @@ structure ledger.Spent where
   unfunded : Std.U64
 
 /-- [books::ledger::cash_in]: loop body 0:
-    Source: 'src/ledger.rs', lines 934:4-946:5 -/
+    Source: 'src/ledger.rs', lines 1047:4-1059:5 -/
 @[rust_loop_body]
 def ledger.cash_in_loop.body
   (accounts : alloc.vec.Vec postings.Account) (order : alloc.vec.Vec Std.Usize)
@@ -12148,7 +12396,7 @@ def ledger.cash_in_loop.body
   else ok (done (total1, none))
 
 /-- [books::ledger::cash_in]: loop 0:
-    Source: 'src/ledger.rs', lines 934:4-946:5 -/
+    Source: 'src/ledger.rs', lines 1047:4-1059:5 -/
 @[rust_loop]
 def ledger.cash_in_loop
   (accounts : alloc.vec.Vec postings.Account) (order : alloc.vec.Vec Std.Usize)
@@ -12161,7 +12409,7 @@ def ledger.cash_in_loop
     (total1, i)
 
 /-- [books::ledger::cash_in]:
-    Source: 'src/ledger.rs', lines 930:0-951:1 -/
+    Source: 'src/ledger.rs', lines 1043:0-1064:1 -/
 def ledger.cash_in
   (accounts : alloc.vec.Vec postings.Account) (order : alloc.vec.Vec Std.Usize)
   (pretax : alloc.vec.Vec Bool) :
@@ -12174,7 +12422,7 @@ def ledger.cash_in
   | some f => ok (core.result.Result.Err f)
 
 /-- [books::ledger::take_cash]: loop body 0:
-    Source: 'src/ledger.rs', lines 964:4-973:5 -/
+    Source: 'src/ledger.rs', lines 1077:4-1086:5 -/
 @[rust_loop_body]
 def ledger.take_cash_loop.body
   (order : alloc.vec.Vec Std.Usize) (pretax : alloc.vec.Vec Bool)
@@ -12214,7 +12462,7 @@ def ledger.take_cash_loop.body
   else ok (done (need, accounts))
 
 /-- [books::ledger::take_cash]: loop 0:
-    Source: 'src/ledger.rs', lines 964:4-973:5 -/
+    Source: 'src/ledger.rs', lines 1077:4-1086:5 -/
 @[rust_loop]
 def ledger.take_cash_loop
   (accounts : alloc.vec.Vec postings.Account) (order : alloc.vec.Vec Std.Usize)
@@ -12227,7 +12475,7 @@ def ledger.take_cash_loop
     (accounts, need, i)
 
 /-- [books::ledger::take_cash]:
-    Source: 'src/ledger.rs', lines 956:0-975:1 -/
+    Source: 'src/ledger.rs', lines 1069:0-1088:1 -/
 @[reducible]
 def ledger.take_cash
   (accounts : alloc.vec.Vec postings.Account) (order : alloc.vec.Vec Std.Usize)
@@ -12237,7 +12485,7 @@ def ledger.take_cash
   ledger.take_cash_loop accounts order pretax need 0#usize
 
 /-- [books::ledger::bank_or_take]:
-    Source: 'src/ledger.rs', lines 980:0-1002:1 -/
+    Source: 'src/ledger.rs', lines 1093:0-1115:1 -/
 def ledger.bank_or_take
   (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize)
   (need : Std.I128) (order : alloc.vec.Vec Std.Usize)
@@ -12387,7 +12635,7 @@ def postings.payments
   ok { essential := paid, flexible := flex, extra := more, need := i17 }
 
 /-- [books::ledger::pay_cash]:
-    Source: 'src/ledger.rs', lines 1013:0-1036:1
+    Source: 'src/ledger.rs', lines 1126:0-1149:1
     Visibility: public -/
 def ledger.pay_cash
   (cash : ledger.Cash) (who : ledger.Who) (taxable : Std.Usize)
@@ -12440,19 +12688,19 @@ def ledger.pay_cash
     ok (r1, { cash with bill := 0#i64 }, who)
 
 /-- [books::ledger::WHOLE]
-    Source: 'src/ledger.rs', lines 1039:0-1039:35
+    Source: 'src/ledger.rs', lines 1152:0-1152:35
     Visibility: public -/
 @[global_simps, irreducible] def ledger.WHOLE : Std.U64 := 100000000#u64
 
 /-- [books::ledger::Death]
-    Source: 'src/ledger.rs', lines 1043:0-1048:1
+    Source: 'src/ledger.rs', lines 1156:0-1161:1
     Visibility: public -/
 structure ledger.Death where
   decedent : Std.Usize
   deemed : Bool
 
 /-- Trait declaration: [books::ledger::Bequest]
-    Source: 'src/ledger.rs', lines 1051:0-1056:1
+    Source: 'src/ledger.rs', lines 1164:0-1169:1
     Visibility: public -/
 structure ledger.Bequest (Self : Type _) where
   pass : Self → Std.Usize → Std.Usize → Bool → Std.U64 → Result
@@ -12477,7 +12725,7 @@ def year.add_canadian
   ok (index_mut_back a2)
 
 /-- [books::ledger::pass]: loop body 0:
-    Source: 'src/ledger.rs', lines 1080:4-1084:5
+    Source: 'src/ledger.rs', lines 1193:4-1197:5
     Visibility: public -/
 @[rust_loop_body]
 def ledger.pass_loop.body
@@ -12497,7 +12745,7 @@ def ledger.pass_loop.body
   else ok (done (gains, lots))
 
 /-- [books::ledger::pass]: loop 0:
-    Source: 'src/ledger.rs', lines 1080:4-1084:5
+    Source: 'src/ledger.rs', lines 1193:4-1197:5
     Visibility: public -/
 @[rust_loop]
 def ledger.pass_loop
@@ -12513,7 +12761,7 @@ def ledger.pass_loop
     (gains, lots, sleeve)
 
 /-- [books::ledger::pass]:
-    Source: 'src/ledger.rs', lines 1065:0-1088:1
+    Source: 'src/ledger.rs', lines 1178:0-1201:1
     Visibility: public -/
 def ledger.pass
   {B : Type _} (BequestInst : ledger.Bequest B) (who : ledger.Who)
@@ -12540,7 +12788,7 @@ def ledger.pass
        }, gains1, lots1)
 
 /-- [books::ledger::counted]:
-    Source: 'src/ledger.rs', lines 1103:0-1111:1 -/
+    Source: 'src/ledger.rs', lines 1216:0-1224:1 -/
 def ledger.counted
   (title : ledger.Title) (decedent : Std.Usize) (alone : Bool) :
   Result Std.U64
@@ -12558,7 +12806,7 @@ def ledger.counted
       i * i2
 
 /-- [books::ledger::step_of]:
-    Source: 'src/ledger.rs', lines 1114:0-1120:1 -/
+    Source: 'src/ledger.rs', lines 1227:0-1233:1 -/
 def ledger.step_of
   (share : Std.U64) (start_day : Std.U64) : Result (Option lots.Step) := do
   if share = 0#u64
@@ -12566,7 +12814,7 @@ def ledger.step_of
   else ok (some { share, start_day })
 
 /-- [books::ledger::steps_at]:
-    Source: 'src/ledger.rs', lines 1125:0-1141:1
+    Source: 'src/ledger.rs', lines 1238:0-1254:1
     Visibility: public -/
 def ledger.steps_at
   (titles : Array ledger.Title 3#usize) (decedent : Std.Usize) (alone : Bool)
@@ -13162,7 +13410,7 @@ def lots.Held.Insts.BooksLedgerBequest {S : Type _} (InheritInst : lots.Inherit
 }
 
 /-- [books::ledger::end_month]:
-    Source: 'src/ledger.rs', lines 1148:0-1179:1
+    Source: 'src/ledger.rs', lines 1261:0-1292:1
     Visibility: public -/
 def ledger.end_month
   {S : Type _} (lotsInheritInst : lots.Inherit S) (lotsPoolBookInst :
@@ -13226,7 +13474,7 @@ def ledger.end_month
       ok (r1, { run with held := { run.held with fx } })
 
 /-- [books::ledger::unrealized_in]:
-    Source: 'src/ledger.rs', lines 1183:0-1189:1 -/
+    Source: 'src/ledger.rs', lines 1296:0-1302:1 -/
 def ledger.unrealized_in
   (index : lots.Index) (owner : Std.Usize) (quote : Std.U64) (fx : Std.U64) :
   Result (core.result.Result Std.I64 postings.Fault)
@@ -13242,7 +13490,7 @@ def ledger.unrealized_in
     ok (core.result.Result.Ok i)
 
 /-- [books::ledger::unrealized]:
-    Source: 'src/ledger.rs', lines 1194:0-1201:1
+    Source: 'src/ledger.rs', lines 1307:0-1314:1
     Visibility: public -/
 def ledger.unrealized
   {S : Type _} (pair : Array (lots.Sleeve S) 2#usize)
@@ -13294,7 +13542,7 @@ def ledger.unrealized
       (Array Std.I64 2#usize) (core.convert.FromSame postings.Fault) residual
 
 /-- [books::ledger::Tax]
-    Source: 'src/ledger.rs', lines 1206:0-1218:1
+    Source: 'src/ledger.rs', lines 1319:0-1331:1
     Visibility: public -/
 structure ledger.Tax where
   gains : Std.I64
@@ -13304,7 +13552,7 @@ structure ledger.Tax where
   banks : Array (Array Std.U64 3#usize) 2#usize
 
 /-- Trait declaration: [books::ledger::Engine]
-    Source: 'src/ledger.rs', lines 1222:0-1224:1
+    Source: 'src/ledger.rs', lines 1335:0-1337:1
     Visibility: public -/
 structure ledger.Engine (Self : Type _) where
   assess : Self → taxes.account.Year → Result (Option
@@ -13358,7 +13606,7 @@ def year.carry_us
   | some v => ok (core.result.Result.Ok v)
 
 /-- [books::ledger::unsigned]:
-    Source: 'src/ledger.rs', lines 2130:0-2136:1 -/
+    Source: 'src/ledger.rs', lines 2277:0-2283:1 -/
 def ledger.unsigned
   (cents : Std.U128) : Result (core.result.Result Std.U64 postings.Fault) := do
   let i ← lift (UScalar.cast .U128 core.num.U64.MAX)
@@ -13368,7 +13616,7 @@ def ledger.unsigned
        ok (core.result.Result.Ok i1)
 
 /-- [books::ledger::carried]:
-    Source: 'src/ledger.rs', lines 2139:0-2141:1 -/
+    Source: 'src/ledger.rs', lines 2286:0-2288:1 -/
 def ledger.carried
   (real : Std.U128) (level : Std.U64) :
   Result (core.result.Result Std.U64 postings.Fault)
@@ -13382,7 +13630,7 @@ def ledger.carried
       Std.U64 (core.convert.FromSame postings.Fault) residual
 
 /-- [books::ledger::signed]:
-    Source: 'src/ledger.rs', lines 2121:0-2127:1 -/
+    Source: 'src/ledger.rs', lines 2268:0-2274:1 -/
 def ledger.signed
   (cents : Std.I128) : Result (core.result.Result Std.I64 postings.Fault) := do
   let i ← lift (IScalar.cast .I128 core.num.I64.MIN)
@@ -13397,7 +13645,7 @@ def ledger.signed
       ok (core.result.Result.Ok i2)
 
 /-- [books::ledger::tax_of]:
-    Source: 'src/ledger.rs', lines 2145:0-2166:1
+    Source: 'src/ledger.rs', lines 2292:0-2313:1
     Visibility: public -/
 def ledger.tax_of
   (a : taxes.account.Assessment) (level : Std.U64) :
@@ -13522,7 +13770,7 @@ def ledger.tax_of
       ledger.Tax (core.convert.FromSame postings.Fault) residual
 
 /-- [books::ledger::copy_sales]: loop body 0:
-    Source: 'src/ledger.rs', lines 2062:4-2065:5 -/
+    Source: 'src/ledger.rs', lines 2209:4-2212:5 -/
 @[rust_loop_body]
 def ledger.copy_sales_loop.body
   (v : alloc.vec.Vec taxes.returns.sales.Sale)
@@ -13542,7 +13790,7 @@ def ledger.copy_sales_loop.body
   else ok (done out)
 
 /-- [books::ledger::copy_sales]: loop 0:
-    Source: 'src/ledger.rs', lines 2062:4-2065:5 -/
+    Source: 'src/ledger.rs', lines 2209:4-2212:5 -/
 @[rust_loop]
 def ledger.copy_sales_loop
   (v : alloc.vec.Vec taxes.returns.sales.Sale)
@@ -13554,7 +13802,7 @@ def ledger.copy_sales_loop
     (out, i)
 
 /-- [books::ledger::copy_sales]:
-    Source: 'src/ledger.rs', lines 2059:0-2067:1 -/
+    Source: 'src/ledger.rs', lines 2206:0-2214:1 -/
 @[reducible]
 def ledger.copy_sales
   (v : alloc.vec.Vec taxes.returns.sales.Sale) :
@@ -13594,7 +13842,7 @@ def year.deflate_u
   year.scale_u cents i level
 
 /-- [books::ledger::payout_of]:
-    Source: 'src/ledger.rs', lines 2049:0-2056:1 -/
+    Source: 'src/ledger.rs', lines 2196:0-2203:1 -/
 def ledger.payout_of
   (fine : Std.U64) (level : Std.U64) (fx : Std.U64) :
   Result (core.result.Result (Std.U128 × Std.U128) postings.Fault)
@@ -13652,7 +13900,7 @@ def year.deflate
   year.scaled cents i level
 
 /-- [books::ledger::real_gain]:
-    Source: 'src/ledger.rs', lines 2041:0-2046:1 -/
+    Source: 'src/ledger.rs', lines 2188:0-2193:1 -/
 def ledger.real_gain
   (cents : Std.I64) (level : Std.U64) :
   Result (core.result.Result Std.I128 postings.Fault)
@@ -13665,7 +13913,7 @@ def ledger.real_gain
     ok (core.result.Result.Ok i)
 
 /-- [books::ledger::real_of]:
-    Source: 'src/ledger.rs', lines 2033:0-2038:1 -/
+    Source: 'src/ledger.rs', lines 2180:0-2185:1 -/
 def ledger.real_of
   (cents : Std.U64) (level : Std.U64) :
   Result (core.result.Result Std.U128 postings.Fault)
@@ -13678,7 +13926,7 @@ def ledger.real_of
     ok (core.result.Result.Ok i)
 
 /-- [books::ledger::Return]
-    Source: 'src/ledger.rs', lines 1980:0-1994:1
+    Source: 'src/ledger.rs', lines 2127:0-2141:1
     Visibility: public -/
 structure ledger.Return where
   year : Std.U128
@@ -13696,7 +13944,7 @@ structure ledger.Return where
   fx : Std.U64
 
 /-- [books::ledger::account_owner]:
-    Source: 'src/ledger.rs', lines 2071:0-2099:1 -/
+    Source: 'src/ledger.rs', lines 2218:0-2246:1 -/
 def ledger.account_owner
   (r : ledger.Return) (i : Std.Usize) :
   Result (core.result.Result taxes.account.Owner postings.Fault)
@@ -13921,7 +14169,7 @@ def ledger.account_owner
       taxes.account.Owner (core.convert.FromSame postings.Fault) residual
 
 /-- [books::ledger::account_year]: loop body 0:
-    Source: 'src/ledger.rs', lines 2106:4-2118:1
+    Source: 'src/ledger.rs', lines 2253:4-2265:1
     Visibility: public -/
 @[rust_loop_body]
 def ledger.account_year_loop.body
@@ -13956,7 +14204,7 @@ def ledger.account_year_loop.body
       }))
 
 /-- [books::ledger::account_year]: loop 0:
-    Source: 'src/ledger.rs', lines 2106:4-2118:1
+    Source: 'src/ledger.rs', lines 2253:4-2265:1
     Visibility: public -/
 @[rust_loop]
 def ledger.account_year_loop
@@ -13969,7 +14217,7 @@ def ledger.account_year_loop
     (owners, i)
 
 /-- [books::ledger::account_year]:
-    Source: 'src/ledger.rs', lines 2103:0-2118:1
+    Source: 'src/ledger.rs', lines 2250:0-2265:1
     Visibility: public -/
 @[reducible]
 def ledger.account_year
@@ -13979,7 +14227,7 @@ def ledger.account_year
   ledger.account_year_loop r (alloc.vec.Vec.new taxes.account.Owner) 0#usize
 
 /-- [books::ledger::assess]:
-    Source: 'src/ledger.rs', lines 1228:0-1234:1
+    Source: 'src/ledger.rs', lines 1341:0-1347:1
     Visibility: public -/
 def ledger.assess
   {E : Type _} (EngineInst : ledger.Engine E) (engine : E) (r : ledger.Return)
@@ -14144,7 +14392,7 @@ def year.real_sales
       (core.convert.FromSame postings.Fault) residual
 
 /-- [books::ledger::year_return]:
-    Source: 'src/ledger.rs', lines 2000:0-2030:1
+    Source: 'src/ledger.rs', lines 2147:0-2177:1
     Visibility: public -/
 def ledger.year_return
   (calendar : ledger.Calendar) (st : ledger.State) (month : Std.Usize)
@@ -14198,7 +14446,7 @@ def ledger.year_return
       ledger.Return (core.convert.FromSame postings.Fault) residual
 
 /-- [books::ledger::assess_year]:
-    Source: 'src/ledger.rs', lines 1239:0-1250:1
+    Source: 'src/ledger.rs', lines 1352:0-1363:1
     Visibility: public -/
 def ledger.assess_year
   {E : Type _} (EngineInst : ledger.Engine E) (engine : E)
@@ -14217,7 +14465,7 @@ def ledger.assess_year
       ledger.Tax (core.convert.FromSame postings.Fault) residual
 
 /-- [books::ledger::Closed]
-    Source: 'src/ledger.rs', lines 1254:0-1264:1
+    Source: 'src/ledger.rs', lines 1367:0-1377:1
     Visibility: public -/
 structure ledger.Closed where
   liability : Std.I64
@@ -14226,7 +14474,7 @@ structure ledger.Closed where
   death : Option Std.I64
 
 /-- [books::ledger::withheld_toward]:
-    Source: 'src/ledger.rs', lines 1267:0-1274:1 -/
+    Source: 'src/ledger.rs', lines 1380:0-1387:1 -/
 def ledger.withheld_toward
   (annual : ledger.Annual) :
   Result (core.result.Result (Array Std.U64 2#usize) postings.Fault)
@@ -14293,7 +14541,7 @@ def year.post_bill
     ok (core.result.Result.Ok i1)
 
 /-- [books::ledger::nominal]:
-    Source: 'src/ledger.rs', lines 1277:0-1279:1 -/
+    Source: 'src/ledger.rs', lines 1390:0-1392:1 -/
 def ledger.nominal
   (real : Std.I64) (level : Std.U64) :
   Result (core.result.Result Std.I64 postings.Fault)
@@ -14310,7 +14558,7 @@ def year.due (liability : Std.I64) (prepaid : Std.U64) : Result Std.I64 := do
   year.clamp i2
 
 /-- [books::ledger::left_of]:
-    Source: 'src/ledger.rs', lines 1283:0-1288:1 -/
+    Source: 'src/ledger.rs', lines 1396:0-1401:1 -/
 def ledger.left_of
   (tax : ledger.Tax) (withheld : Array Std.U64 2#usize) (level : Std.U64) :
   Result (core.result.Result (Array Std.I64 2#usize) postings.Fault)
@@ -14364,7 +14612,7 @@ def year.clear
       ])
 
 /-- [books::ledger::close]:
-    Source: 'src/ledger.rs', lines 1303:0-1367:1
+    Source: 'src/ledger.rs', lines 1416:0-1480:1
     Visibility: public -/
 def ledger.close
   {E : Type _} (EngineInst : ledger.Engine E) (st : ledger.State) (engine : E)
@@ -14639,7 +14887,7 @@ def ledger.close
     ok (r1, st)
 
 /-- [books::ledger::fits]:
-    Source: 'src/ledger.rs', lines 1370:0-1375:1 -/
+    Source: 'src/ledger.rs', lines 1483:0-1488:1 -/
 def ledger.fits
   (total1 : Std.I128) :
   Result (core.result.Result Std.I64 postings.Fault)
@@ -14666,7 +14914,7 @@ def paying.share_of (share : Std.U64) (base : Std.U64) : Result Std.U64 := do
   ok (UScalar.cast .U64 i3)
 
 /-- [books::ledger::instalments]: loop body 0:
-    Source: 'src/ledger.rs', lines 1403:4-1415:5 -/
+    Source: 'src/ledger.rs', lines 1516:4-1528:5 -/
 @[rust_loop_body]
 def ledger.instalments_loop.body
   (a : Array Std.U64 2#usize) (a1 : Array paying.Instalment 4#usize)
@@ -14704,7 +14952,7 @@ def ledger.instalments_loop.body
   else ok (done total1)
 
 /-- [books::ledger::instalments]: loop 0:
-    Source: 'src/ledger.rs', lines 1403:4-1415:5 -/
+    Source: 'src/ledger.rs', lines 1516:4-1528:5 -/
 @[rust_loop]
 def ledger.instalments_loop
   (a : Array Std.U64 2#usize) (a1 : Array paying.Instalment 4#usize)
@@ -14719,7 +14967,7 @@ def ledger.instalments_loop
     (shares, total1, i)
 
 /-- [books::ledger::instalments]:
-    Source: 'src/ledger.rs', lines 1385:0-1423:1 -/
+    Source: 'src/ledger.rs', lines 1498:0-1536:1 -/
 def ledger.instalments
   (dues : ledger.Dues) (law : paying.Paying) (country : Std.Usize)
   (next : Bool) (month : Std.U32) (withheld : Std.U64) (cap : Std.U64) :
@@ -14747,7 +14995,7 @@ def ledger.instalments
   ok (total1, { dues with demanded := a })
 
 /-- [books::ledger::estimate_of]:
-    Source: 'src/ledger.rs', lines 1503:0-1517:1 -/
+    Source: 'src/ledger.rs', lines 1616:0-1630:1 -/
 def ledger.estimate_of
   (law : paying.Paying) (left : Std.I64) (withheld : Std.U64) :
   Result Std.U64
@@ -14767,7 +15015,7 @@ def ledger.estimate_of
     else ok (IScalar.hcast .U64 tax)
 
 /-- [books::ledger::fall_due]: loop body 0:
-    Source: 'src/ledger.rs', lines 1462:4-1496:5
+    Source: 'src/ledger.rs', lines 1575:4-1609:5
     Visibility: public -/
 @[rust_loop_body]
 def ledger.fall_due_loop.body
@@ -14832,7 +15080,7 @@ def ledger.fall_due_loop.body
   else ok (done (owing, total1))
 
 /-- [books::ledger::fall_due]: loop 0:
-    Source: 'src/ledger.rs', lines 1462:4-1496:5
+    Source: 'src/ledger.rs', lines 1575:4-1609:5
     Visibility: public -/
 @[rust_loop]
 def ledger.fall_due_loop
@@ -14847,7 +15095,7 @@ def ledger.fall_due_loop
     (owing, total1, country)
 
 /-- [books::ledger::fall_due]:
-    Source: 'src/ledger.rs', lines 1443:0-1498:1
+    Source: 'src/ledger.rs', lines 1556:0-1611:1
     Visibility: public -/
 def ledger.fall_due
   (owing : ledger.Owing) (annual : ledger.Annual) (month : Std.U32)
@@ -14893,7 +15141,7 @@ def ledger.fall_due
     ok (r1, owing2)
 
 /-- [books::ledger::post_dues]:
-    Source: 'src/ledger.rs', lines 1520:0-1530:1
+    Source: 'src/ledger.rs', lines 1633:0-1643:1
     Visibility: public -/
 def ledger.post_dues
   (cash : ledger.Cash) (owing : ledger.Owing) (annual : ledger.Annual)
@@ -14915,7 +15163,7 @@ def ledger.post_dues
     ok (r1, cash, owing1)
 
 /-- [books::ledger::left_over]: loop body 0:
-    Source: 'src/ledger.rs', lines 1538:8-1543:9 -/
+    Source: 'src/ledger.rs', lines 1651:8-1656:9 -/
 @[rust_loop_body]
 def ledger.left_over_loop.body
   (a : Array Std.U64 2#usize) (a1 : Array Bool 2#usize) (total1 : Std.I128)
@@ -14942,7 +15190,7 @@ def ledger.left_over_loop.body
   else ok (done total1)
 
 /-- [books::ledger::left_over]: loop 0:
-    Source: 'src/ledger.rs', lines 1538:8-1543:9 -/
+    Source: 'src/ledger.rs', lines 1651:8-1656:9 -/
 @[rust_loop]
 def ledger.left_over_loop
   (a : Array Std.U64 2#usize) (a1 : Array Bool 2#usize) (total1 : Std.I128)
@@ -14955,7 +15203,7 @@ def ledger.left_over_loop
     (total1, closing, country)
 
 /-- [books::ledger::left_over]:
-    Source: 'src/ledger.rs', lines 1534:0-1546:1 -/
+    Source: 'src/ledger.rs', lines 1647:0-1659:1 -/
 def ledger.left_over (dues : ledger.Dues) : Result Std.I128 := do
   match dues.closed with
   | none => ok 0#i128
@@ -14963,7 +15211,7 @@ def ledger.left_over (dues : ledger.Dues) : Result Std.I128 := do
     ledger.left_over_loop dues.demanded dues.settled 0#i128 closing 0#usize
 
 /-- [books::ledger::outstanding]:
-    Source: 'src/ledger.rs', lines 1551:0-1553:1
+    Source: 'src/ledger.rs', lines 1664:0-1666:1
     Visibility: public -/
 def ledger.outstanding
   (owing : ledger.Owing) :
@@ -14975,7 +15223,7 @@ def ledger.outstanding
   ledger.fits i2
 
 /-- [books::ledger::settle_up]:
-    Source: 'src/ledger.rs', lines 1557:0-1567:1
+    Source: 'src/ledger.rs', lines 1670:0-1680:1
     Visibility: public -/
 def ledger.settle_up
   (cash : ledger.Cash) (owing : ledger.Owing) :
@@ -15010,7 +15258,7 @@ def ledger.settle_up
     ok (r1, cash, owing)
 
 /-- [books::ledger::footing]:
-    Source: 'src/ledger.rs', lines 1572:0-1579:1 -/
+    Source: 'src/ledger.rs', lines 1685:0-1692:1 -/
 def ledger.footing
   (law : paying.Paying) (owed : Std.I64) (left : Std.I64) :
   Result Std.U64
@@ -15023,7 +15271,7 @@ def ledger.footing
   else ok 0#u64
 
 /-- [books::ledger::estimate_open]:
-    Source: 'src/ledger.rs', lines 1586:0-1606:1
+    Source: 'src/ledger.rs', lines 1699:0-1719:1
     Visibility: public -/
 def ledger.estimate_open
   (tax : ledger.Tax) (state : ledger.State) :
@@ -15099,7 +15347,7 @@ def ledger.estimate_open
       postings.Fault) residual
 
 /-- [books::ledger::falls]:
-    Source: 'src/ledger.rs', lines 1610:0-1613:1 -/
+    Source: 'src/ledger.rs', lines 1723:0-1726:1 -/
 def ledger.falls
   (law : paying.Paying) (i : Std.Usize) (month : Std.U32) : Result Bool := do
   let i1 ← Array.index_usize law.instalments i
@@ -15108,7 +15356,7 @@ def ledger.falls
   else ok (i1.day.month = month)
 
 /-- [books::ledger::instalment_in]:
-    Source: 'src/ledger.rs', lines 1617:0-1619:1 -/
+    Source: 'src/ledger.rs', lines 1730:0-1732:1 -/
 def ledger.instalment_in
   (law : paying.Paying) (month : Std.U32) : Result Bool := do
   let b ← ledger.falls law 0#usize month
@@ -15125,7 +15373,7 @@ def ledger.instalment_in
       else ledger.falls law 3#usize month
 
 /-- [books::ledger::estimate_ahead]:
-    Source: 'src/ledger.rs', lines 1625:0-1639:1
+    Source: 'src/ledger.rs', lines 1738:0-1752:1
     Visibility: public -/
 def ledger.estimate_ahead
   {E : Type _} (EngineInst : ledger.Engine E) (st : ledger.State) (engine : E)
@@ -15189,7 +15437,7 @@ def ledger.estimate_ahead
     else ok (core.result.Result.Ok (), st)
 
 /-- [books::ledger::Terms]
-    Source: 'src/ledger.rs', lines 1646:0-1654:1
+    Source: 'src/ledger.rs', lines 1759:0-1767:1
     Visibility: public -/
 structure ledger.Terms where
   calendar : ledger.Calendar
@@ -15201,13 +15449,11 @@ structure ledger.Terms where
   rates : postings.Rates
 
 /-- [books::ledger::Told]
-    Source: 'src/ledger.rs', lines 1658:0-1681:1
+    Source: 'src/ledger.rs', lines 1771:0-1787:1
     Visibility: public -/
 structure ledger.Told where
   order : Option ledger.Order
   withdrawals : alloc.vec.Vec (Std.Usize × Std.U64)
-  quote : Array Std.U64 2#usize
-  fx : Std.U64
   closing_quote : Array Std.U64 2#usize
   closing_fx : Std.U64
   level : Std.U64
@@ -15215,12 +15461,9 @@ structure ledger.Told where
   facts : Array ledger.Facts 2#usize
   income : Std.I64
   asked : Array Std.U64 3#usize
-  first_death : Option (Std.Usize × Bool)
-  last_death : Bool
-  last : Bool
 
 /-- [books::ledger::Rest]
-    Source: 'src/ledger.rs', lines 1696:0-1705:1
+    Source: 'src/ledger.rs', lines 1802:0-1811:1
     Visibility: public -/
 structure ledger.Rest where
   credits : Array Std.U64 2#usize
@@ -15229,7 +15472,7 @@ structure ledger.Rest where
   closed : Option ledger.Closed
 
 /-- [books::ledger::Done]
-    Source: 'src/ledger.rs', lines 1685:0-1692:1
+    Source: 'src/ledger.rs', lines 1791:0-1798:1
     Visibility: public -/
 structure ledger.Done where
   executed : Option ledger.Executed
@@ -15238,7 +15481,7 @@ structure ledger.Done where
   rest : ledger.Rest
 
 /-- [books::ledger::cash_needed]:
-    Source: 'src/ledger.rs', lines 1710:0-1726:1 -/
+    Source: 'src/ledger.rs', lines 1816:0-1832:1 -/
 def ledger.cash_needed
   (st : ledger.State) (now : Std.U32) (asked : Array Std.U64 3#usize)
   (expected : Std.I64) :
@@ -15276,7 +15519,7 @@ def ledger.cash_needed
       Std.U64 (core.convert.FromSame postings.Fault) residual
 
 /-- [books::ledger::withdraw_each]: loop body 0:
-    Source: 'src/ledger.rs', lines 1738:4-1764:5
+    Source: 'src/ledger.rs', lines 1844:4-1870:5
     Visibility: public -/
 @[rust_loop_body]
 def ledger.withdraw_each_loop.body
@@ -15312,7 +15555,7 @@ def ledger.withdraw_each_loop.body
   else ok (done (st, held, none))
 
 /-- [books::ledger::withdraw_each]: loop 0:
-    Source: 'src/ledger.rs', lines 1738:4-1764:5
+    Source: 'src/ledger.rs', lines 1844:4-1870:5
     Visibility: public -/
 @[rust_loop]
 def ledger.withdraw_each_loop
@@ -15327,7 +15570,7 @@ def ledger.withdraw_each_loop
     (st, held, i)
 
 /-- [books::ledger::withdraw_each]:
-    Source: 'src/ledger.rs', lines 1730:0-1769:1
+    Source: 'src/ledger.rs', lines 1836:0-1875:1
     Visibility: public -/
 def ledger.withdraw_each
   (st : ledger.State) (terms : ledger.Terms)
@@ -15344,24 +15587,25 @@ def ledger.withdraw_each
   | some why => ok (core.result.Result.Err why, st1)
 
 /-- [books::ledger::pass_deaths]:
-    Source: 'src/ledger.rs', lines 1774:0-1793:1
+    Source: 'src/ledger.rs', lines 1880:0-1900:1
     Visibility: public -/
 def ledger.pass_deaths
   {S : Type _} (lotsInheritInst : lots.Inherit S) (lotsPoolBookInst :
   lots.PoolBook S) (run : ledger.Ledger S) (calendar : ledger.Calendar)
-  (month : Std.Usize) (told : ledger.Told) :
+  (month : Std.Usize) (events : ledger.Events) (quote : Array Std.U64 2#usize)
+  (fx : Std.U64) :
   Result ((core.result.Result Unit postings.Fault) × (ledger.Ledger S))
   := do
-  let b := core.option.Option.is_some told.first_death
+  let b := core.option.Option.is_some events.first_death
   if b
   then
     let (r, run1) ←
       ledger.end_month lotsInheritInst lotsPoolBookInst run calendar month
-        told.first_death told.closing_quote told.closing_fx
+        events.first_death quote fx
     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
     match cf with
     | core.ops.control_flow.ControlFlow.Continue _ =>
-      if told.last_death
+      if events.last_death
       then
         let o ← Array.index_usize run1.state.who.died 0#usize
         let b1 := core.option.Option.is_none o
@@ -15370,7 +15614,7 @@ def ledger.pass_deaths
                        else ok 1#usize
         let (r1, run2) ←
           ledger.end_month lotsInheritInst lotsPoolBookInst run1 calendar month
-            (some (living, false)) told.closing_quote told.closing_fx
+            (some (living, false)) quote fx
         let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
         match cf1 with
         | core.ops.control_flow.ControlFlow.Continue _ =>
@@ -15387,9 +15631,9 @@ def ledger.pass_deaths
           Unit (core.convert.FromSame postings.Fault) residual
       ok (r1, run1)
   else
-    if told.last_death
+    if events.last_death
     then
-      if told.last_death
+      if events.last_death
       then
         let o ← Array.index_usize run.state.who.died 0#usize
         let b1 := core.option.Option.is_none o
@@ -15398,7 +15642,7 @@ def ledger.pass_deaths
                        else ok 1#usize
         let (r, run1) ←
           ledger.end_month lotsInheritInst lotsPoolBookInst run calendar month
-            (some (living, false)) told.closing_quote told.closing_fx
+            (some (living, false)) quote fx
         let cf ← core.result.Result.Insts.CoreOpsTry.branch r
         match cf with
         | core.ops.control_flow.ControlFlow.Continue _ =>
@@ -15412,11 +15656,11 @@ def ledger.pass_deaths
     else
       let (r, run1) ←
         ledger.end_month lotsInheritInst lotsPoolBookInst run calendar month
-          told.first_death told.closing_quote told.closing_fx
+          events.first_death quote fx
       let cf ← core.result.Result.Insts.CoreOpsTry.branch r
       match cf with
       | core.ops.control_flow.ControlFlow.Continue _ =>
-        if told.last_death
+        if events.last_death
         then
           let o ← Array.index_usize run1.state.who.died 0#usize
           let b1 := core.option.Option.is_none o
@@ -15425,7 +15669,7 @@ def ledger.pass_deaths
                          else ok 1#usize
           let (r1, run2) ←
             ledger.end_month lotsInheritInst lotsPoolBookInst run1 calendar
-              month (some (living, false)) told.closing_quote told.closing_fx
+              month (some (living, false)) quote fx
           let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
           match cf1 with
           | core.ops.control_flow.ControlFlow.Continue _ =>
@@ -15442,61 +15686,212 @@ def ledger.pass_deaths
             Unit (core.convert.FromSame postings.Fault) residual
         ok (r1, run1)
 
+/-- [books::ledger::unpaid]:
+    Source: 'src/ledger.rs', lines 1903:0-1917:1 -/
+def ledger.unpaid
+  (wages : Array Std.U64 2#usize) (facts : ledger.Facts) : Result Bool := do
+  let i ← Array.index_usize wages 0#usize
+  if i = 0#u64
+  then
+    let i1 ← Array.index_usize wages 1#usize
+    if i1 = 0#u64
+    then
+      let a ← Array.index_usize facts.withheld 0#usize
+      let i2 ← Array.index_usize a 0#usize
+      if i2 = 0#u64
+      then
+        let i3 ← Array.index_usize a 1#usize
+        if i3 = 0#u64
+        then
+          let a1 ← Array.index_usize facts.withheld 1#usize
+          let i4 ← Array.index_usize a1 0#usize
+          if i4 = 0#u64
+          then
+            let i5 ← Array.index_usize a1 1#usize
+            if i5 = 0#u64
+            then
+              if facts.parental_ei_cad = 0#u64
+              then
+                if facts.top_up_cad = 0#u64
+                then
+                  if facts.cpp_cad = 0#u64
+                  then
+                    if facts.oas_cad = 0#u64
+                    then
+                      if facts.social_security_usd = 0#u64
+                      then ok (facts.governmental_usd = 0#u64)
+                      else ok false
+                    else ok false
+                  else ok false
+                else ok false
+              else ok false
+            else ok false
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [books::ledger::paid_living]:
+    Source: 'src/ledger.rs', lines 1920:0-1930:1 -/
+def ledger.paid_living
+  (died : Array (Option Std.Usize) 2#usize) (told : ledger.Told) :
+  Result (core.result.Result Unit postings.Fault)
+  := do
+  let o ← Array.index_usize died 0#usize
+  let b := core.option.Option.is_some o
+  if b
+  then
+    let o1 ← Array.index_usize died 1#usize
+    let b1 := core.option.Option.is_some o1
+    if b1
+    then
+      ok (core.result.Result.Err (postings.Fault.Lots (toStr
+        "a month after the last death")))
+    else
+      let b2 := core.option.Option.is_some o
+      if b2
+      then
+        let a ← Array.index_usize told.wages 0#usize
+        let f ← Array.index_usize told.facts 0#usize
+        let b3 ← ledger.unpaid a f
+        if b3
+        then
+          let b4 := core.option.Option.is_some o1
+          if b4
+          then
+            let a1 ← Array.index_usize told.wages 1#usize
+            let f1 ← Array.index_usize told.facts 1#usize
+            let b5 ← ledger.unpaid a1 f1
+            if b5
+            then ok (core.result.Result.Ok ())
+            else
+              ok (core.result.Result.Err (postings.Fault.Lots (toStr
+                "pay or benefits after a death")))
+          else ok (core.result.Result.Ok ())
+        else
+          ok (core.result.Result.Err (postings.Fault.Lots (toStr
+            "pay or benefits after a death")))
+      else
+        let b3 := core.option.Option.is_some o1
+        if b3
+        then
+          let a ← Array.index_usize told.wages 1#usize
+          let f ← Array.index_usize told.facts 1#usize
+          let b4 ← ledger.unpaid a f
+          if b4
+          then ok (core.result.Result.Ok ())
+          else
+            ok (core.result.Result.Err (postings.Fault.Lots (toStr
+              "pay or benefits after a death")))
+        else ok (core.result.Result.Ok ())
+  else
+    let b1 := core.option.Option.is_some o
+    if b1
+    then
+      let a ← Array.index_usize told.wages 0#usize
+      let f ← Array.index_usize told.facts 0#usize
+      let b2 ← ledger.unpaid a f
+      if b2
+      then
+        let o1 ← Array.index_usize died 1#usize
+        let b3 := core.option.Option.is_some o1
+        if b3
+        then
+          let a1 ← Array.index_usize told.wages 1#usize
+          let f1 ← Array.index_usize told.facts 1#usize
+          let b4 ← ledger.unpaid a1 f1
+          if b4
+          then ok (core.result.Result.Ok ())
+          else
+            ok (core.result.Result.Err (postings.Fault.Lots (toStr
+              "pay or benefits after a death")))
+        else ok (core.result.Result.Ok ())
+      else
+        ok (core.result.Result.Err (postings.Fault.Lots (toStr
+          "pay or benefits after a death")))
+    else
+      let o1 ← Array.index_usize died 1#usize
+      let b2 := core.option.Option.is_some o1
+      if b2
+      then
+        let a ← Array.index_usize told.wages 1#usize
+        let f ← Array.index_usize told.facts 1#usize
+        let b3 ← ledger.unpaid a f
+        if b3
+        then ok (core.result.Result.Ok ())
+        else
+          ok (core.result.Result.Err (postings.Fault.Lots (toStr
+            "pay or benefits after a death")))
+      else ok (core.result.Result.Ok ())
+
 /-- [books::ledger::receive_and_pay]:
-    Source: 'src/ledger.rs', lines 1798:0-1819:1
+    Source: 'src/ledger.rs', lines 1935:0-1958:1
     Visibility: public -/
 def ledger.receive_and_pay
-  (st : ledger.State) (terms : ledger.Terms) (month : Std.Usize)
+  (st : ledger.State) (terms : ledger.Terms) (month : Std.Usize) (fx : Std.U64)
   (told : ledger.Told) :
   Result ((core.result.Result ((Array Std.U64 2#usize) × ledger.Spent)
     postings.Fault) × ledger.State)
   := do
-  let (r, p) ← ledger.record_pay st.pay told.wages told.fx
+  let r ← ledger.paid_living st.who.died told
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue _ =>
-    let (r1, a) ← ledger.record_income st.annual told.facts told.fx
+    let (r1, p) ← ledger.record_pay st.pay told.wages fx
     let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
     match cf1 with
-    | core.ops.control_flow.ControlFlow.Continue val =>
-      let now ← ledger.month_of terms.calendar month
-      let (r2, c, o) ← ledger.post_dues st.cash st.owing a now st.estimate
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let (r2, a) ← ledger.record_income st.annual told.facts fx
       let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
       match cf2 with
-      | core.ops.control_flow.ControlFlow.Continue _ =>
-        let (r3, c1, w) ←
-          ledger.pay_cash c st.who terms.taxable month told.income told.asked
-            terms.cash_order terms.pretax
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let now ← ledger.month_of terms.calendar month
+        let (r3, c, o) ← ledger.post_dues st.cash st.owing a now st.estimate
         let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
         match cf3 with
-        | core.ops.control_flow.ControlFlow.Continue val1 =>
-          ok (core.result.Result.Ok (val, val1),
-            { st with cash := c1, who := w, pay := p, annual := a, owing := o })
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let (r4, c1, w) ←
+            ledger.pay_cash c st.who terms.taxable month told.income
+              told.asked terms.cash_order terms.pretax
+          let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+          match cf4 with
+          | core.ops.control_flow.ControlFlow.Continue val1 =>
+            ok (core.result.Result.Ok (val, val1),
+              { st with cash := c1, who := w, pay := p, annual := a, owing := o
+              })
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r5 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                ((Array Std.U64 2#usize) × ledger.Spent)
+                (core.convert.FromSame postings.Fault) residual
+            ok (r5,
+              { st with cash := c1, who := w, pay := p, annual := a, owing := o
+              })
         | core.ops.control_flow.ControlFlow.Break residual =>
           let r4 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
               ((Array Std.U64 2#usize) × ledger.Spent) (core.convert.FromSame
               postings.Fault) residual
-          ok (r4,
-            { st with cash := c1, who := w, pay := p, annual := a, owing := o })
+          ok (r4, { st with cash := c, pay := p, annual := a, owing := o })
       | core.ops.control_flow.ControlFlow.Break residual =>
         let r3 ←
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             ((Array Std.U64 2#usize) × ledger.Spent) (core.convert.FromSame
             postings.Fault) residual
-        ok (r3, { st with cash := c, pay := p, annual := a, owing := o })
+        ok (r3, { st with pay := p, annual := a })
     | core.ops.control_flow.ControlFlow.Break residual =>
       let r2 ←
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
           ((Array Std.U64 2#usize) × ledger.Spent) (core.convert.FromSame
           postings.Fault) residual
-      ok (r2, { st with pay := p, annual := a })
+      ok (r2, { st with pay := p })
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r1 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         ((Array Std.U64 2#usize) × ledger.Spent) (core.convert.FromSame
         postings.Fault) residual
-    ok (r1, { st with pay := p })
+    ok (r1, st)
 
 /-- [books::lots::owned]:
     Source: 'src/lots.rs', lines 604:0-606:1
@@ -15507,7 +15902,7 @@ def lots.owned (index : lots.Index) : Result (Array Std.U64 2#usize) := do
   ok (Array.make 2#usize [ i, i1 ])
 
 /-- [books::ledger::grow_held]:
-    Source: 'src/ledger.rs', lines 1822:0-1841:1
+    Source: 'src/ledger.rs', lines 1961:0-1980:1
     Visibility: public -/
 def ledger.grow_held
   {S : Type _} (run : ledger.Ledger S) (terms : ledger.Terms)
@@ -15531,18 +15926,18 @@ def ledger.grow_held
   ok (r, { run with state := { run.state with cash, tallies } })
 
 /-- [books::ledger::close_year]:
-    Source: 'src/ledger.rs', lines 1845:0-1878:1
+    Source: 'src/ledger.rs', lines 1984:0-2018:1
     Visibility: public -/
 def ledger.close_year
   {S : Type _} {E : Type _} (EngineInst : ledger.Engine E)
   (run : ledger.Ledger S) (terms : ledger.Terms) (engine : E)
-  (month : Std.Usize) (told : ledger.Told) :
+  (month : Std.Usize) (last : Bool) (told : ledger.Told) :
   Result ((core.result.Result (Option ledger.Closed) postings.Fault) ×
     (ledger.Ledger S))
   := do
-  if told.last
+  if last
   then
-    if told.last
+    if last
     then
       let o ← Array.index_usize run.state.who.died 0#usize
       let b := core.option.Option.is_none o
@@ -15559,7 +15954,7 @@ def ledger.close_year
           let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
           match cf1 with
           | core.ops.control_flow.ControlFlow.Continue val1 =>
-            if told.last
+            if last
             then
               let (r2, c, o1) ← ledger.settle_up s.cash s.owing
               let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
@@ -15604,7 +15999,7 @@ def ledger.close_year
             let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
             match cf1 with
             | core.ops.control_flow.ControlFlow.Continue val1 =>
-              if told.last
+              if last
               then
                 let (r2, c, o2) ← ledger.settle_up s.cash s.owing
                 let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
@@ -15640,7 +16035,7 @@ def ledger.close_year
           let cf ← core.result.Result.Insts.CoreOpsTry.branch r
           match cf with
           | core.ops.control_flow.ControlFlow.Continue val =>
-            if told.last
+            if last
             then
               let (r1, c, o2) ← ledger.settle_up s.cash s.owing
               let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
@@ -15669,7 +16064,7 @@ def ledger.close_year
       let cf ← core.result.Result.Insts.CoreOpsTry.branch r
       match cf with
       | core.ops.control_flow.ControlFlow.Continue val =>
-        if told.last
+        if last
         then
           let (r1, c, o) ← ledger.settle_up s.cash s.owing
           let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
@@ -15694,7 +16089,7 @@ def ledger.close_year
     let b ← ledger.closes_year terms.calendar month
     if b
     then
-      if told.last
+      if last
       then
         let o ← Array.index_usize run.state.who.died 0#usize
         let b1 := core.option.Option.is_none o
@@ -15711,7 +16106,7 @@ def ledger.close_year
             let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
             match cf1 with
             | core.ops.control_flow.ControlFlow.Continue val1 =>
-              if told.last
+              if last
               then
                 let (r2, c, o1) ← ledger.settle_up s.cash s.owing
                 let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
@@ -15757,7 +16152,7 @@ def ledger.close_year
               let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
               match cf1 with
               | core.ops.control_flow.ControlFlow.Continue val1 =>
-                if told.last
+                if last
                 then
                   let (r2, c, o2) ← ledger.settle_up s.cash s.owing
                   let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
@@ -15794,7 +16189,7 @@ def ledger.close_year
             let cf ← core.result.Result.Insts.CoreOpsTry.branch r
             match cf with
             | core.ops.control_flow.ControlFlow.Continue val =>
-              if told.last
+              if last
               then
                 let (r1, c, o2) ← ledger.settle_up s.cash s.owing
                 let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
@@ -15824,7 +16219,7 @@ def ledger.close_year
         let cf ← core.result.Result.Insts.CoreOpsTry.branch r
         match cf with
         | core.ops.control_flow.ControlFlow.Continue val =>
-          if told.last
+          if last
           then
             let (r1, c, o) ← ledger.settle_up s.cash s.owing
             let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
@@ -15848,14 +16243,15 @@ def ledger.close_year
     else ok (core.result.Result.Ok none, run)
 
 /-- [books::ledger::begin_month]:
-    Source: 'src/ledger.rs', lines 1884:0-1900:1
+    Source: 'src/ledger.rs', lines 2024:0-2040:1
     Visibility: public -/
 def ledger.begin_month
   {S : Type _} {E : Type _} (EngineInst : ledger.Engine E)
   (run : ledger.Ledger S) (terms : ledger.Terms) (engine : E)
-  (month : Std.Usize) (asked : Array Std.U64 3#usize) (expected : Std.I64) :
+  (asked : Array Std.U64 3#usize) (expected : Std.I64) :
   Result ((core.result.Result Std.U64 postings.Fault) × (ledger.Ledger S))
   := do
+  let month ← ledger.month_at run.state.who
   let (r, s) ←
     ledger.estimate_ahead EngineInst run.state engine terms.calendar month
       run.held.fx
@@ -15872,7 +16268,7 @@ def ledger.begin_month
     ok (r1, { run with state := s })
 
 /-- [books::ledger::cash_of]: loop body 0:
-    Source: 'src/ledger.rs', lines 1906:4-1909:5 -/
+    Source: 'src/ledger.rs', lines 2046:4-2049:5 -/
 @[rust_loop_body]
 def ledger.cash_of_loop.body
   (accounts : alloc.vec.Vec postings.Account) (cash : alloc.vec.Vec Std.U64)
@@ -15892,7 +16288,7 @@ def ledger.cash_of_loop.body
   else ok (done cash)
 
 /-- [books::ledger::cash_of]: loop 0:
-    Source: 'src/ledger.rs', lines 1906:4-1909:5 -/
+    Source: 'src/ledger.rs', lines 2046:4-2049:5 -/
 @[rust_loop]
 def ledger.cash_of_loop
   (accounts : alloc.vec.Vec postings.Account) (cash : alloc.vec.Vec Std.U64)
@@ -15904,7 +16300,7 @@ def ledger.cash_of_loop
     (cash, a)
 
 /-- [books::ledger::cash_of]:
-    Source: 'src/ledger.rs', lines 1903:0-1911:1 -/
+    Source: 'src/ledger.rs', lines 2043:0-2051:1 -/
 def ledger.cash_of
   (accounts : alloc.vec.Vec postings.Account) :
   Result (alloc.vec.Vec Std.U64)
@@ -15914,27 +16310,27 @@ def ledger.cash_of
   ledger.cash_of_loop accounts cash 0#usize
 
 /-- [books::ledger::close_month]:
-    Source: 'src/ledger.rs', lines 1915:0-1935:1 -/
+    Source: 'src/ledger.rs', lines 2056:0-2081:1 -/
 def ledger.close_month
   {S : Type _} {E : Type _} (lotsInheritInst : lots.Inherit S)
   (lotsPoolBookInst : lots.PoolBook S) (EngineInst : ledger.Engine E)
   (run : ledger.Ledger S) (terms : ledger.Terms) (engine : E)
-  (month : Std.Usize) (told : ledger.Told) :
+  (month : Std.Usize) (fx : Std.U64) (told : ledger.Told) :
   Result ((core.result.Result ledger.Rest postings.Fault) × (ledger.Ledger S))
   := do
-  let (r, s) ← ledger.receive_and_pay run.state terms month told
+  let events ← ledger.events_of run.schedule month
+  let (r, s) ← ledger.receive_and_pay run.state terms month fx told
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
     let (credits, spent) := val
-    let (r1, run1) ←
-      ledger.grow_held { run with state := s } terms told.quote
+    let (r1, run1) ← ledger.grow_held { run with state := s } terms run.quote
     let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
     match cf1 with
     | core.ops.control_flow.ControlFlow.Continue _ =>
       let (r2, run2) ←
         ledger.pass_deaths lotsInheritInst lotsPoolBookInst run1 terms.calendar
-          month told
+          month events told.closing_quote told.closing_fx
       let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
       match cf2 with
       | core.ops.control_flow.ControlFlow.Continue _ =>
@@ -15944,12 +16340,13 @@ def ledger.close_month
         let i2 ← lift (IScalar.cast .I128 run2.state.cash.bill)
         let pending ← i2 + left
         let (r3, run3) ←
-          ledger.close_year EngineInst run2 terms engine month told
+          ledger.close_year EngineInst run2 terms engine month events.last told
         let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
         match cf3 with
         | core.ops.control_flow.ControlFlow.Continue val1 =>
           ok (core.result.Result.Ok
-            { credits, spent, pending, closed := val1 }, run3)
+            { credits, spent, pending, closed := val1 },
+            { run3 with quote := told.closing_quote })
         | core.ops.control_flow.ControlFlow.Break residual =>
           let r4 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -15972,16 +16369,17 @@ def ledger.close_month
     ok (r1, { run with state := s })
 
 /-- [books::ledger::finish_month]:
-    Source: 'src/ledger.rs', lines 1944:0-1972:1
+    Source: 'src/ledger.rs', lines 2091:0-2119:1
     Visibility: public -/
 def ledger.finish_month
   {S : Type _} {E : Type _} (lotsSaleBookSSaleInst : lots.SaleBook S Sale)
   (lotsPoolBookInst : lots.PoolBook S) (lotsIntakeInst : lots.Intake S)
   (lotsInheritInst : lots.Inherit S) (EngineInst : ledger.Engine E)
   (run : ledger.Ledger S) (terms : ledger.Terms) (engine : E)
-  (month : Std.Usize) (told : ledger.Told) :
+  (told : ledger.Told) :
   Result ((core.result.Result ledger.Done ledger.Failure) × (ledger.Ledger S))
   := do
+  let month ← ledger.month_at run.state.who
   match told.order with
   | none =>
     let cash ← ledger.cash_of run.state.cash.accounts
@@ -15991,7 +16389,7 @@ def ledger.finish_month
     | core.ops.control_flow.ControlFlow.Continue val =>
       let (r1, run1) ←
         ledger.close_month lotsInheritInst lotsPoolBookInst EngineInst
-          { run with state := s } terms engine month told
+          { run with state := s } terms engine month run.held.fx told
       match r1 with
       | core.result.Result.Ok rest =>
         ok (core.result.Result.Ok
@@ -16006,7 +16404,7 @@ def ledger.finish_month
   | some order =>
     let (r, run1) ←
       ledger.carry_out lotsSaleBookSSaleInst lotsPoolBookInst lotsIntakeInst
-        run terms.calendar terms.taxable month told.quote told.fx order
+        run terms.calendar terms.taxable month run.quote run.held.fx order
     match r with
     | core.result.Result.Ok executed =>
       let cash ← ledger.cash_of run1.state.cash.accounts
@@ -16016,7 +16414,7 @@ def ledger.finish_month
       | core.ops.control_flow.ControlFlow.Continue val =>
         let (r2, run2) ←
           ledger.close_month lotsInheritInst lotsPoolBookInst EngineInst
-            { run1 with state := s } terms engine month told
+            { run1 with state := s } terms engine month run.held.fx told
         match r2 with
         | core.result.Result.Ok rest =>
           ok (core.result.Result.Ok

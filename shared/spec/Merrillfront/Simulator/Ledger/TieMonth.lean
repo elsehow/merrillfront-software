@@ -414,7 +414,7 @@ structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J 
     (month : Month) (R : Readings J P (Fin N) Item) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
     (carry : Reads A Carry P (Household J P (Fin N) Sec W Status Item Carry))
     (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
-  goes_on : C.told.last = false
+  goes_on : C.events.last = false
   assesses : month.index % 12 + 1 = 12 →
     CloseOk.Assesses AI s5.g C.engine C.terms.calendar C.month C.told.closing_fx
       (C.marks s5)

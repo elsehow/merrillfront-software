@@ -179,14 +179,118 @@ pub struct State {
     pub estimate: [u64; 2],
 }
 
+/// The first death: its month, who dies, and whether the representative elects
+/// out of the spouse's rollover.
+#[derive(Clone, Copy, Debug)]
+pub struct FirstDeath {
+    pub month: usize,
+    pub dead: usize,
+    pub elects_out: bool,
+}
+
+/// What is fixed of the months to come: the first death; the month of the
+/// last, which ends the run; and the run's last month otherwise.
+#[derive(Clone, Copy, Debug)]
+pub struct Schedule {
+    pub first: Option<FirstDeath>,
+    pub last: Option<usize>,
+    pub end: Option<usize>,
+}
+
+/// What of the [`Schedule`] falls in a month: the first death, who dies and
+/// whether their representative elects out; the last death; the run's end.
+#[derive(Clone, Copy, Debug)]
+pub struct Events {
+    pub first_death: Option<(usize, bool)>,
+    pub last_death: bool,
+    pub last: bool,
+}
+
 /// The ledger of a run: its integer state, the taxable lots with what an order
-/// and a death read beside them, and by account the last day an order raised
-/// its stock and bond units.
+/// and a death read beside them, by account the last day an order raised its
+/// stock and bond units, the price of a share of each sleeve at the last close,
+/// and what is fixed of the months to come. The exchange rate of the last close
+/// is `held.fx`.
 #[derive(Clone, Debug)]
 pub struct Ledger<S> {
     pub state: State,
     pub held: Held<S>,
     pub bought: Vec<[Option<u64>; 2]>,
+    pub quote: [u64; 2],
+    pub schedule: Schedule,
+}
+
+/// The month the run is at: the one after the last it closed.
+pub fn month_at(who: &Who) -> usize {
+    match who.last_closed {
+        Some(month) => month + 1,
+        None => 0,
+    }
+}
+
+/// State the deaths of the months not yet run, instead of those stated before:
+/// the `first`, unless one has passed, and the month of the `last`, none if an
+/// owner is alive when the run ends.
+pub fn state_deaths(
+    who: &Who,
+    schedule: &mut Schedule,
+    first: Option<FirstDeath>,
+    last: Option<usize>,
+) -> Result<(), Fault> {
+    let next = month_at(who);
+    let passed = who.died[0].is_some() || who.died[1].is_some();
+    let (begun, owner) = match first {
+        Some(event) => (event.month, event.dead),
+        None => (next, 0),
+    };
+    if owner > 1 || begun < next || passed && first.is_some() {
+        return Err(Fault::Lots(
+            "the first death is an owner's, in a month to come, and stated once",
+        ));
+    }
+    let end = match last {
+        Some(month) => month,
+        None => begun,
+    };
+    if end < begun
+        || last.is_some() && !passed && first.is_none()
+        || who.died[0].is_some() && who.died[1].is_some()
+    {
+        return Err(Fault::Lots(
+            "the last death is in the first's month or after it, and stated before it passes",
+        ));
+    }
+    schedule.first = first;
+    schedule.last = last;
+    Ok(())
+}
+
+/// Whether `stated` is `month`.
+fn is_at(stated: Option<usize>, month: usize) -> bool {
+    match stated {
+        Some(at) => at == month,
+        None => false,
+    }
+}
+
+/// What of the `schedule` falls in `month`.
+pub fn events_of(schedule: &Schedule, month: usize) -> Events {
+    let first_death = match schedule.first {
+        Some(event) => {
+            if event.month == month {
+                Some((event.dead, event.elects_out))
+            } else {
+                None
+            }
+        }
+        None => None,
+    };
+    let last_death = is_at(schedule.last, month);
+    Events {
+        first_death,
+        last_death,
+        last: last_death || is_at(schedule.end, month),
+    }
 }
 
 /// A tax year's tax once the year is closed, nominal US cents: each country's
@@ -437,6 +541,9 @@ fn receive_lots<S: PoolBook + Intake>(
     Ok(())
 }
 
+/// The price of a share of a sleeve at the opening: a dollar.
+pub const PAR: u64 = 10_000_000_000;
+
 /// **The ledger as a run opens**: nothing billed or overdue, the tax owing as
 /// [`opening_owing`] makes it of the household's position, no one dead, and
 /// each lot received into its pool's sleeve. Refused if a figure does not fit,
@@ -494,6 +601,12 @@ pub fn open<S: From<Books> + PoolBook + Intake>(opening: Opening) -> Result<Ledg
         state,
         held,
         bought,
+        quote: [PAR; 2],
+        schedule: Schedule {
+            first: None,
+            last: None,
+            end: None,
+        },
     })
 }
 
@@ -1661,9 +1774,8 @@ pub struct Told {
     pub order: Option<Order>,
     pub withdrawals: Vec<(usize, u64)>,
     /// The price of a share of each sleeve and the exchange rate, over
-    /// `RATE`: the month's, and those at its close.
-    pub quote: [u64; 2],
-    pub fx: u64,
+    /// `RATE`, at the month's close. Those of the month are the last close's,
+    /// which the ledger holds.
     pub closing_quote: [u64; 2],
     pub closing_fx: u64,
     /// The price level the month closes at.
@@ -1672,12 +1784,6 @@ pub struct Told {
     pub facts: [Facts; 2],
     pub income: i64,
     pub asked: [u64; 3],
-    /// The first death, if it falls in the month, and whether the
-    /// representative elects out of the rollover; whether the last one does.
-    pub first_death: Option<(usize, bool)>,
-    pub last_death: bool,
-    /// Whether the run ends with the month.
-    pub last: bool,
 }
 
 /// What a month did.
@@ -1775,19 +1881,50 @@ pub fn pass_deaths<S: Inherit + PoolBook>(
     run: &mut Ledger<S>,
     calendar: &Calendar,
     month: usize,
-    told: &Told,
+    events: Events,
+    quote: [u64; 2],
+    fx: u64,
 ) -> Result<(), Fault> {
-    let (quote, fx) = (told.closing_quote, told.closing_fx);
-    if told.first_death.is_some() || !told.last_death {
-        end_month(run, calendar, month, told.first_death, quote, fx)?;
+    if events.first_death.is_some() || !events.last_death {
+        end_month(run, calendar, month, events.first_death, quote, fx)?;
     }
-    if told.last_death {
+    if events.last_death {
         let living = if run.state.who.died[0].is_none() {
             0
         } else {
             1
         };
         end_month(run, calendar, month, Some((living, false)), quote, fx)?;
+    }
+    Ok(())
+}
+
+/// Whether an owner is paid nothing: no pay and no income facts.
+fn unpaid(wages: [u64; 2], facts: &Facts) -> bool {
+    let withheld = facts.withheld;
+    wages[0] == 0
+        && wages[1] == 0
+        && withheld[0][0] == 0
+        && withheld[0][1] == 0
+        && withheld[1][0] == 0
+        && withheld[1][1] == 0
+        && facts.parental_ei_cad == 0
+        && facts.top_up_cad == 0
+        && facts.cpp_cad == 0
+        && facts.oas_cad == 0
+        && facts.social_security_usd == 0
+        && facts.governmental_usd == 0
+}
+
+/// Refuse a month after the last death, and pay or benefits to the dead.
+fn paid_living(died: &[Option<usize>; 2], told: &Told) -> Result<(), Fault> {
+    if died[0].is_some() && died[1].is_some() {
+        return Err(Fault::Lots("a month after the last death"));
+    }
+    if died[0].is_some() && !unpaid(told.wages[0], &told.facts[0])
+        || died[1].is_some() && !unpaid(told.wages[1], &told.facts[1])
+    {
+        return Err(Fault::Lots("pay or benefits after a death"));
     }
     Ok(())
 }
@@ -1799,10 +1936,12 @@ pub fn receive_and_pay(
     st: &mut State,
     terms: &Terms,
     month: usize,
+    fx: u64,
     told: &Told,
 ) -> Result<([u64; 2], Spent), Fault> {
-    record_pay(&mut st.pay, told.wages, told.fx)?;
-    let credits = record_income(&mut st.annual, told.facts, told.fx)?;
+    paid_living(&st.who.died, told)?;
+    record_pay(&mut st.pay, told.wages, fx)?;
+    let credits = record_income(&mut st.annual, told.facts, fx)?;
     let now = month_of(&terms.calendar, month);
     post_dues(&mut st.cash, &mut st.owing, &st.annual, now, st.estimate)?;
     let spent = pay_cash(
@@ -1847,13 +1986,14 @@ pub fn close_year<S, E: Engine>(
     terms: &Terms,
     engine: &E,
     month: usize,
+    last: bool,
     told: &Told,
 ) -> Result<Option<Closed>, Fault> {
-    if !told.last && !closes_year(&terms.calendar, month) {
+    if !last && !closes_year(&terms.calendar, month) {
         return Ok(None);
     }
     let died = run.state.who.died;
-    let marks = if told.last && (died[0].is_none() || died[1].is_none()) {
+    let marks = if last && (died[0].is_none() || died[1].is_none()) {
         Some(unrealized(
             &run.held.pair,
             told.closing_quote,
@@ -1871,7 +2011,7 @@ pub fn close_year<S, E: Engine>(
         told.closing_fx,
         marks,
     )?;
-    if told.last {
+    if last {
         settle_up(&mut run.state.cash, &mut run.state.owing)?;
     }
     Ok(Some(closed))
@@ -1885,10 +2025,10 @@ pub fn begin_month<S, E: Engine>(
     run: &mut Ledger<S>,
     terms: &Terms,
     engine: &E,
-    month: usize,
     asked: [u64; 3],
     expected: i64,
 ) -> Result<u64, Fault> {
+    let month = month_at(&run.state.who);
     let fx = run.held.fx;
     estimate_ahead(&mut run.state, engine, &terms.calendar, month, fx)?;
     cash_needed(
@@ -1911,21 +2051,27 @@ fn cash_of(accounts: &Vec<Account>) -> Vec<u64> {
 }
 
 /// The month from the owners' income to the year's close, once its order and
-/// withdrawals are made: see [`finish_month`].
+/// withdrawals are made, at the last close's exchange rate `fx`: see
+/// [`finish_month`].
 fn close_month<S: Inherit + PoolBook, E: Engine>(
     run: &mut Ledger<S>,
     terms: &Terms,
     engine: &E,
     month: usize,
+    fx: u64,
     told: &Told,
 ) -> Result<Rest, Fault> {
-    let (credits, spent) = receive_and_pay(&mut run.state, terms, month, told)?;
-    grow_held(run, terms, told.quote)?;
-    pass_deaths(run, &terms.calendar, month, told)?;
+    let events = events_of(&run.schedule, month);
+    let (credits, spent) = receive_and_pay(&mut run.state, terms, month, fx, told)?;
+    let quote = run.quote;
+    grow_held(run, terms, quote)?;
+    let (quote, fx) = (told.closing_quote, told.closing_fx);
+    pass_deaths(run, &terms.calendar, month, events, quote, fx)?;
     let owing = &run.state.owing;
     let left = left_over(&owing.before) + left_over(&owing.this);
     let pending = run.state.cash.bill as i128 + left;
-    let closed = close_year(run, terms, engine, month, told)?;
+    let closed = close_year(run, terms, engine, month, events.last, told)?;
+    run.quote = quote;
     Ok(Rest {
         credits,
         spent,
@@ -1934,7 +2080,8 @@ fn close_month<S: Inherit + PoolBook, E: Engine>(
     })
 }
 
-/// **A month once its order is chosen**, in this order: the order carried out
+/// **A month once its order is chosen**, the one after the last closed, at that
+/// close's quotes and exchange rate, in this order: the order carried out
 /// on the taxable lots ([`carry_out`]), if it trades something; its
 /// withdrawals ([`withdraw`]); the owners' pay and income facts into the
 /// year's figures; the tax that falls due into the bill, and the bill and the
@@ -1945,13 +2092,13 @@ pub fn finish_month<S: SaleBook<Receipt = crate::Sale> + PoolBook + Intake + Inh
     run: &mut Ledger<S>,
     terms: &Terms,
     engine: &E,
-    month: usize,
     told: &Told,
 ) -> Result<Done, Failure> {
+    let (month, quote, fx) = (month_at(&run.state.who), run.quote, run.held.fx);
     let executed = match &told.order {
         Some(order) => {
             let (calendar, taxable) = (&terms.calendar, terms.taxable);
-            match carry_out(run, calendar, taxable, month, told.quote, told.fx, order) {
+            match carry_out(run, calendar, taxable, month, quote, fx, order) {
                 Ok(executed) => Some(executed),
                 Err(fault) => return Err(Failure::Refused(fault)),
             }
@@ -1960,7 +2107,7 @@ pub fn finish_month<S: SaleBook<Receipt = crate::Sale> + PoolBook + Intake + Inh
     };
     let cash = cash_of(&run.state.cash.accounts);
     let withheld = withdraw_each(&mut run.state, terms, &told.withdrawals)?;
-    match close_month(run, terms, engine, month, told) {
+    match close_month(run, terms, engine, month, fx, told) {
         Ok(rest) => Ok(Done {
             executed,
             cash,

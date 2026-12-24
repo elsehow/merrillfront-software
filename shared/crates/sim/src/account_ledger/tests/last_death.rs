@@ -90,18 +90,29 @@ fn a_last_death_needs_a_first_in_its_month_or_before_it() {
 }
 
 #[test]
-#[should_panic(expected = "a month after the last death")]
-fn no_month_after_the_last_death_is_modeled() {
-    let mut b = book(Some(0), Some(0)).unwrap();
-    b.record_wages(0, 1., Some([Wages::default(); 2]));
+fn no_one_is_paid_after_their_death_and_no_month_follows_the_last() {
+    let mut b = book(Some(0), Some(1)).unwrap();
     b.pass_at_death(0, 1.);
-    b.record_wages(1, 1., Some([Wages::default(); 2]));
+    let mut paid = quiet_spending(0., 0., 0., 0.);
+    let market = Market {
+        returns: [0.; 2],
+        closing_level: 1.,
+    };
+    paid.wages.as_mut().unwrap()[0].usd = 1.;
+    let refused = |b: &Ledger, spending| b.clone().run_month(1., 0.6, spending, &market).err();
+    let why = refused(&b, &paid).unwrap();
+    assert!(why.contains("pay or benefits after a death"), "{why}");
+    let quiet = quiet_spending(0., 0., 0., 0.);
+    assert_eq!(refused(&b, &quiet), None);
+    b.pass_at_death(1, 1.);
+    let why = refused(&b, &quiet).unwrap();
+    assert!(why.contains("a month after the last death"), "{why}");
 }
 
 /// Months `from..to` of a quiet life.
 fn live(b: &mut Ledger, from: usize, to: usize) {
     for month in from..to {
-        b.record_wages(month, 1., Some([Wages::default(); 2]));
+        b.record_wages(1., Some([Wages::default(); 2]));
         b.pay(month, 0., 0., 0., 0.).unwrap();
         b.pass_at_death(month, 1.);
     }

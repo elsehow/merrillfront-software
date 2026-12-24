@@ -426,7 +426,7 @@ theorem close_month (AI : books.ledger.Engine A) (C : Run A) (s5 : MState M) (pe
     have e := Prod.mk.inj (Result.ok_injective hh)
     obtain ⟨hr0, hgg⟩ := e
     subst hr0
-    obtain ⟨tax, cl, hAI, hfrom, hwv, howing, hbanks, hcash, hlev, hpo, hann, hpay, hgains, hrows⟩ :=
+    obtain ⟨tax, cl, hAI, hfrom, hwv, howing, hbanks, hcash, -, hlev, hpo, hann, hpay, hgains, hrows⟩ :=
       IndexedLaw.close_records AI _ _ _ C.month _ _ _ closed st' hcl
     obtain ⟨s', hkeep⟩ := keep_returns s5 g' (by rw [← hgg])
     have hs'g := (keep_spec hkeep).1
@@ -509,7 +509,7 @@ structure LastIn [FinEnum J] [FinEnum P] {M : Spec J P Sec W N L} (AI : books.le
     (carry : TieMonth.Reads A Carry P (Household J P (Fin N) Sec W Status Item Carry)) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (price : Sec → ℕ) (el : Election) : Prop where
-  ends : C.told.last = true
+  ends : C.events.last = true
   assesses : CloseOk.Assesses AI s5.g C.engine C.terms.calendar C.month C.told.closing_fx
       (C.marks s5)
   withheld_fits : ∀ k : Fin 2, Withheld.toward h.withheld (R.country k) month.taxYear ≤ top
@@ -578,7 +578,7 @@ theorem close_last [FinEnum J] [FinEnum P] (AI : books.ledger.Engine A) (C : Run
   obtain ⟨⟨r0, st'⟩, hcl, hh⟩ := bind_returned hg'
   obtain ⟨hr0, hgg⟩ := Prod.mk.inj (Result.ok_injective hh)
   subst hr0
-  obtain ⟨tax, cl, hAI, hfrom, hwv, howing, -, hcash, -, -, -, -⟩ :=
+  obtain ⟨tax, cl, hAI, hfrom, hwv, howing, -, hcash, -, -, -, -, -⟩ :=
     IndexedLaw.close_records AI _ _ _ C.month _ _ _ closed st' hcl
   have go : g'.owing = st'.owing := by rw [← hgg]
   have gc : g'.cash = st'.cash := by rw [← hgg]
@@ -2155,10 +2155,10 @@ theorem tied
   | n + 1, now, s, h, inv => by
     unfold Tied
     refine ⟨inv, fun C hT x s0 b c hm => ?_⟩
-    obtain ⟨T', a, m, told⟩ := C
+    obtain ⟨T', a, m, q, f, e, told⟩ := C
     have hT := hT.symm
     subst hm hT
-    obtain ⟨sells, hS, H⟩ := month I Rl pool AI ⟨T, a, m, told⟩ person R plans identical (engine x.month) (reads x.month) hj (loc _) (ag _) (ag _) s s0 h x (fol _) inv b c
+    obtain ⟨sells, hS, H⟩ := month I Rl pool AI ⟨T, a, m, q, f, e, told⟩ person R plans identical (engine x.month) (reads x.month) hj (loc _) (ag _) (ag _) s s0 h x (fol _) inv b c
     refine ⟨sells, hS, fun a hs hin => ?_⟩
     obtain ⟨s', ran, inv'⟩ := H a hs hin
     exact ⟨s', ran, tied hj engine reads loc ag fol n _ s' _ inv'⟩

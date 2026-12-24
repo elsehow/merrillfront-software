@@ -947,7 +947,7 @@ impl Ledger {
     fn assess_open_year(&self, fx: u64) -> TaxBill {
         let (st, month) = (&self.ledger.state, self.ledger.state.who.tax_month);
         ledger::assess_year(
-            self.owners.tables.of(self.year_of(month)),
+            &*self.owners.tables,
             &self.terms.calendar,
             st,
             month,
@@ -1026,7 +1026,7 @@ impl Ledger {
             .map(|c| year::real_us(c, level).expect("the year's amounts fit"));
         let year = self.year_of(month);
         let bill = ledger::assess(
-            self.owners.tables.of(year),
+            &*self.owners.tables,
             &ledger::Return {
                 year,
                 born: self.terms.calendar.born,
@@ -1658,7 +1658,7 @@ mod tests {
             usd: 300_000.,
             cad: 300_000.,
         };
-        book.record_wages(0, 1., Some([wages, Wages::default()]));
+        book.record_wages(1., Some([wages, Wages::default()]));
         book.close_tax_year(11, 1., false);
         book.spend(200_000., 1., 12).unwrap();
         // The months of the second year pay nothing: what falls due is left

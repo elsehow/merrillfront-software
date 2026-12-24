@@ -11,11 +11,13 @@ public import Merrillfront.Simulator.Ledger.TieAny
 The simulator calls `ledger::begin_month`, asks the rule for the month's order, then calls
 `ledger::finish_month` with it. `TieAny` ties a month to the specification phase by phase (`Ran`). Here the two
 calls are those phases: a month that ran from `s` to `s'` is what the calls did to the ledger that held `s`
-(`Holds`), which then holds `s'` (`begins`, `finishes`, `month_called`); and a run of months is `ledger::open` and
-the two calls of each month (`months_called`). `FinishExamples` has the examples.
+(`Holds`), which then holds `s'` (`begins`, `finishes`, `month_called`). The ledger knows which month it is at, and
+that month's quotes, exchange rate and deaths (`At`), from the last it closed and its schedule (`Closed.at_next`);
+so a run of months is `ledger::open` and the two calls of each month (`months_called`). `FinishExamples` has the
+examples.
 
 `Asks` lists what `finish_month` looks at that the phases do not say: the month's year is after the first and
-fits `u32`, each withdrawal's account has a rate, a month told of both deaths finds both owners alive, the titles its
+fits `u32`, no one is paid after their death (`ledger::paid_living`), each withdrawal's account has a rate, a month told of both deaths finds both owners alive, the titles its
 deaths read divide a whole, and an estate's gain fits.
 -/
 
@@ -187,8 +189,9 @@ theorem withdraws (C : Run A) (s s' : St)
 
 /-! ## 3. The pay, the income, the payment and the growth -/
 
-theorem receives (C : Run A) (s s4 : St) {spent : books.ledger.Spent} (h : settlePhase C s = Result.ok (spent, s4)) :
-    ∃ (s3 : St) (credits : _), books.ledger.receive_and_pay (stateOf s.g) C.terms C.month C.told =
+theorem receives (C : Run A) (s s4 : St) {spent : books.ledger.Spent} (h : settlePhase C s = Result.ok (spent, s4))
+    (living : books.ledger.paid_living s.g.who.died C.told = Result.ok (.Ok ())) :
+    ∃ (s3 : St) (credits : _), books.ledger.receive_and_pay (stateOf s.g) C.terms C.month C.fx C.told =
         Result.ok (.Ok (credits, spent), stateOf s3.g) ∧ s3.lots = s.lots ∧ growPhase C s3 = Result.ok s4 := by
   obtain ⟨s1, h1, h⟩ := bind_returned h
   obtain ⟨s2, h2, h⟩ := bind_returned h
@@ -217,18 +220,19 @@ theorem receives (C : Run A) (s s4 : St) {spent : books.ledger.Spent} (h : settl
   rw [g1] at b2 g2
   rw [g2] at b3 g3
   rw [g3] at b4 g4
-  have b1 : books.ledger.record_pay (stateOf s.g).pay C.told.wages C.told.fx = _ := b1
-  have b2 : books.ledger.record_income (stateOf s.g).annual C.told.facts C.told.fx = _ := b2
+  have b1 : books.ledger.record_pay (stateOf s.g).pay C.told.wages C.fx = _ := b1
+  have b2 : books.ledger.record_income (stateOf s.g).annual C.told.facts C.fx = _ := b2
   have b3 : books.ledger.post_dues (stateOf s.g).cash (stateOf s.g).owing a now (stateOf s.g).estimate = _ := b3
   have b4 : books.ledger.pay_cash c (stateOf s.g).who C.terms.taxable C.month C.told.income C.told.asked
     C.terms.cash_order C.terms.pretax = _ := b4
+  have living : books.ledger.paid_living (stateOf s.g).who.died C.told = _ := living
   rw [g4]
-  simp [books.ledger.receive_and_pay, b1, b2, b3, b4, hn, core.result.Result.Insts.CoreOpsTry.branch]
+  simp [books.ledger.receive_and_pay, living, b1, b2, b3, b4, hn, core.result.Result.Insts.CoreOpsTry.branch]
   rfl
 
 theorem grows (C : Run A) (s s' : St) (h : growPhase C s = Result.ok s') {held : Inheriting} (same : Same held s.lots)
-    (last) : books.ledger.grow_held ⟨stateOf s.g, held, last⟩ C.terms C.told.quote =
-        Result.ok (.Ok (), ⟨stateOf s'.g, held, last⟩) ∧ s'.lots = s.lots := by
+    (last q sc) : books.ledger.grow_held ⟨stateOf s.g, held, last, q, sc⟩ C.terms C.quote =
+        Result.ok (.Ok (), ⟨stateOf s'.g, held, last, q, sc⟩) ∧ s'.lots = s.lots := by
   obtain ⟨⟨_, g'⟩, a1, k⟩ := bind_returned h
   obtain ⟨⟨r, c, t⟩, b, e⟩ := bind_returned (accept_ok.mp a1)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective e)
@@ -248,7 +252,7 @@ theorem grows (C : Run A) (s s' : St) (h : growPhase C s = Result.ok s') {held :
     simp [books.lots.owned, Array.index_usize, e]
   have b : books.ledger.grow (stateOf s.g).cash (stateOf s.g).tallies C.terms.taxable
       (Array.make 2#usize [got (((s.lots.sleeves 0).index.totals.val[0]!).1 + ((s.lots.sleeves 0).index.totals.val[1]!).1) 0#u64,
-        got (((s.lots.sleeves 1).index.totals.val[0]!).1 + ((s.lots.sleeves 1).index.totals.val[1]!).1) 0#u64]) C.told.quote C.terms.rates
+        got (((s.lots.sleeves 1).index.totals.val[0]!).1 + ((s.lots.sleeves 1).index.totals.val[1]!).1) 0#u64]) C.quote C.terms.rates
       ⟨Array.make 2#usize [((s.lots.sleeves 0).index.totals.val[0]!).1, ((s.lots.sleeves 0).index.totals.val[1]!).1],
         Array.make 2#usize [((s.lots.sleeves 1).index.totals.val[0]!).1, ((s.lots.sleeves 1).index.totals.val[1]!).1],
         (stateOf s.g).who.cash_weights⟩ = Result.ok (.Ok (), c, t) := b
@@ -273,13 +277,14 @@ theorem grows (C : Run A) (s s' : St) (h : growPhase C s = Result.ok s') {held :
 /-- What an order sets on the lots is no part of a sleeve's passing. -/
 theorem sleeve_same {held lots l : Inheriting} (same : Same held lots) {sleeve dead : Usize} {deemed : Bool}
     {quote : U64} {x : I64} (h : inheritingBI.pass lots sleeve dead deemed quote = Result.ok (x, l)) :
-    ∃ l', inheritingBI.pass held sleeve dead deemed quote = Result.ok (x, l') ∧ Same l' l ∧ l.titles = lots.titles := by
+    ∃ l', inheritingBI.pass held sleeve dead deemed quote = Result.ok (x, l') ∧ Same l' l ∧ l.titles = lots.titles ∧
+      l.fx = lots.fx := by
   obtain ⟨day, gains, rows, rfl⟩ := same
   obtain ⟨⟨sl, back⟩, h1, h⟩ := bind_returned h
   obtain ⟨⟨sh, back'⟩, h2, h⟩ := bind_returned h
   obtain ⟨⟨g, i1, s1⟩, h3, h⟩ := bind_returned h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective h)
-  refine ⟨_, ?_, ⟨day, gains, rows, rfl⟩, rfl⟩
+  refine ⟨_, ?_, ⟨day, gains, rows, rfl⟩, rfl, rfl⟩
   show books.lots.Held.Insts.BooksLedgerBequest.pass _ _ _ _ _ _ _ = _
   cases Result.ok_injective h2
   simp [books.lots.Held.Insts.BooksLedgerBequest.pass, h1, h3, lift, alloc.vec.Vec.deref_mut]
@@ -288,7 +293,7 @@ theorem pass_loop_same (quote : Array U64 2#usize) (dead : Usize) (deemed : Bool
     (held lots l : Inheriting), 2 - sleeve.val = n → Same held lots →
     books.ledger.pass_loop inheritingBI gains lots quote dead deemed sleeve = Result.ok (out, l) →
     ∃ l', books.ledger.pass_loop inheritingBI gains held quote dead deemed sleeve = Result.ok (out, l') ∧ Same l' l ∧
-      l.titles = lots.titles := by
+      l.titles = lots.titles ∧ l.fx = lots.fx := by
   intro n
   induction n with
   | zero =>
@@ -298,7 +303,7 @@ theorem pass_loop_same (quote : Array U64 2#usize) (dead : Usize) (deemed : Bool
     simp only [books.ledger.pass_loop.body] at h ⊢
     rw [ite_eq_right (by scalar_tac), bind_ok] at h ⊢
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective h)
-    exact ⟨held, rfl, same, rfl⟩
+    exact ⟨held, rfl, same, rfl, rfl⟩
   | succ n ih =>
     intro sleeve gains out held lots l hn same h
     unfold books.ledger.pass_loop at h
@@ -311,11 +316,11 @@ theorem pass_loop_same (quote : Array U64 2#usize) (dead : Usize) (deemed : Bool
     obtain ⟨gains1, h3, hb⟩ := bind_returned hb
     obtain ⟨j, h4, hb⟩ := bind_returned hb
     obtain rfl := Result.ok_injective hb
-    obtain ⟨held1, h2', same1, t1⟩ := sleeve_same same h2
+    obtain ⟨held1, h2', same1, t1, f1⟩ := sleeve_same same h2
     obtain ⟨j', e, hj⟩ := spec_ok_val (Usize.add_spec (x := sleeve) (y := 1#usize) (by scalar_tac))
     obtain rfl := Result.ok_injective (h4.symm.trans e)
-    obtain ⟨l', ran, same', t2⟩ := ih j gains1 out held1 lots1 l (by simp at hj; omega) same1 h
-    refine ⟨l', ?_, same', t2.trans t1⟩
+    obtain ⟨l', ran, same', t2, f2⟩ := ih j gains1 out held1 lots1 l (by simp at hj; omega) same1 h
+    refine ⟨l', ?_, same', t2.trans t1, f2.trans f1⟩
     have one : books.ledger.pass_loop.body inheritingBI quote dead deemed gains held sleeve =
         Result.ok (.cont (gains1, held1, j)) := by
       simp only [books.ledger.pass_loop.body]
@@ -332,44 +337,49 @@ theorem pass_loop_same (quote : Array U64 2#usize) (dead : Usize) (deemed : Bool
 theorem pass_same {held lots l : Inheriting} (same : Same held lots) {who who'} {gains gains'} {month : Usize} {death}
     {quote : Array U64 2#usize} (h : books.ledger.pass inheritingBI who gains lots month death quote = Result.ok (who', gains', l)) :
     ∃ l', books.ledger.pass inheritingBI who gains held month death quote = Result.ok (who', gains', l') ∧ Same l' l ∧
-      l.titles = lots.titles := by
+      l.titles = lots.titles ∧ l.fx = lots.fx ∧ who'.last_closed = some month := by
   unfold books.ledger.pass at h ⊢
   cases death with
   | none =>
     cases Result.ok_injective h
-    exact ⟨held, rfl, same, rfl⟩
+    exact ⟨held, rfl, same, rfl, rfl, rfl⟩
   | some e =>
     obtain ⟨a, h1, h⟩ := bind_returned h
     obtain ⟨⟨g, l1⟩, h2, h⟩ := bind_returned h
     obtain ⟨i, h3, h⟩ := bind_returned h
     obtain ⟨w, h4, h⟩ := bind_returned h
     cases Result.ok_injective h
-    obtain ⟨l', ran, same', t⟩ := pass_loop_same quote _ _ _ 0#usize _ _ held lots _ rfl same h2
-    exact ⟨l', by simp [h1, ran, h3, h4], same', t⟩
+    obtain ⟨l', ran, same', t, f⟩ := pass_loop_same quote _ _ _ 0#usize _ _ held lots _ rfl same h2
+    exact ⟨l', by simp [h1, ran, h3, h4], same', t, f, rfl⟩
 
 /-- What `finish_month` looks at that no phase says (see the head of the file), of the state `s` the month's order
 leaves and the state `s4` its deaths begin at. -/
 structure Asks (C : Run A) (s s4 : St) : Prop where
   small : (dayOf C.terms.calendar C.month).year ≤ U32.max
+  living : books.ledger.paid_living s.g.who.died C.told = Result.ok (.Ok ())
   rated : ∀ w ∈ C.told.withdrawals.val, w.1.val < C.terms.withheld.val.length
-  titles : C.told.first_death.isSome ∨ C.told.last_death = true → 2 ≤ (dayOf C.terms.calendar C.month).year ∧
+  titles : C.events.first_death.isSome ∨ C.events.last_death = true → 2 ≤ (dayOf C.terms.calendar C.month).year ∧
     ∀ t ∈ s.lots.titles.val, ∀ i < 2, (t.units.val[i]!).val ≤ books.ledger.WHOLE.val
-  first : ∀ dead elects, C.told.first_death = some (dead, elects) → dead.val < 2 ∧
-    (C.told.last_death = true → s4.g.who.died.val[0]! = none ∧ s4.g.who.died.val[1]! = none)
-  estate : ∀ s5, deathsPhase inheritingBI s4 (C.deaths s4) = Result.ok s5 → C.told.last = true →
+  first : ∀ dead elects, C.events.first_death = some (dead, elects) → dead.val < 2 ∧
+    (C.events.last_death = true → s4.g.who.died.val[0]! = none ∧ s4.g.who.died.val[1]! = none)
+  estate : ∀ s5, deathsPhase inheritingBI s4 (C.deaths s4) = Result.ok s5 → C.events.last = true →
     (s5.g.who.died.val[0]! = none ∨ s5.g.who.died.val[1]! = none) → (C.marks s5).isSome
 
+/-- What the month `C` leaves of its close in the state `s`: its month and its exchange rate. -/
+def Ended (C : Run A) (s : St) : Prop := s.lots.fx = C.told.closing_fx ∧ s.g.who.last_closed = some C.month
+
 /-- A month's end with no death. -/
-theorem ends (C : Run A) (s s' : St) {held : Inheriting} (same : Same held s.lots) (last)
+theorem ends (C : Run A) (s s' : St) {held : Inheriting} (same : Same held s.lots) (last q sc)
     (h : deathPhase inheritingBI (s.stepped (C.quiet s.lots.steps)) (C.quiet s.lots.steps) = Result.ok s') :
-    ∃ held', books.ledger.end_month inheritBook poolBook ⟨stateOf s.g, held, last⟩ C.terms.calendar C.month none
-        C.told.closing_quote C.told.closing_fx = Result.ok (.Ok (), ⟨stateOf s'.g, held', last⟩) ∧ Same held' s'.lots := by
+    ∃ held', books.ledger.end_month inheritBook poolBook ⟨stateOf s.g, held, last, q, sc⟩ C.terms.calendar C.month none
+        C.told.closing_quote C.told.closing_fx = Result.ok (.Ok (), ⟨stateOf s'.g, held', last, q, sc⟩) ∧ Same held' s'.lots ∧
+      Ended C s' := by
   obtain ⟨⟨who, gains, lots⟩, hp, hf⟩ := bind_returned h
   obtain ⟨g1, l1⟩ := finish_state hf
   obtain ⟨day, gs, rows, rfl⟩ := same
-  obtain ⟨l', ran, same', -⟩ := pass_same (held := { s.lots with day := day, gains := gs, rows := rows, fx := C.told.closing_fx })
+  obtain ⟨l', ran, same', -, f, m⟩ := pass_same (held := { s.lots with day := day, gains := gs, rows := rows, fx := C.told.closing_fx })
     ⟨day, gs, rows, rfl⟩ hp
-  refine ⟨l', ?_, by rw [l1]; exact same'⟩
+  refine ⟨l', ?_, by rw [l1]; exact same', by rw [l1]; exact f, by rw [show s'.g.who = who from congrArg (·.who) g1]; exact m⟩
   rw [Lots.Held.end_month_none]
   have ran : books.ledger.pass inheritingBI (stateOf s.g).who (stateOf s.g).tallies.gains
     { s.lots with day := day, gains := gs, rows := rows, fx := C.told.closing_fx } C.month none C.told.closing_quote = _ := ran
@@ -377,14 +387,14 @@ theorem ends (C : Run A) (s s' : St) {held : Inheriting} (same : Same held s.lot
   rfl
 
 /-- A month's end with the death of `dead`. -/
-theorem passes (C : Run A) (s s' : St) {held : Inheriting} (same : Same held s.lots) (last) (dead : Usize) (two : dead.val < 2)
+theorem passes (C : Run A) (s s' : St) {held : Inheriting} (same : Same held s.lots) (last q sc) (dead : Usize) (two : dead.val < 2)
     (elects : Bool) (after : 2 ≤ (dayOf C.terms.calendar C.month).year) (small : (dayOf C.terms.calendar C.month).year ≤ U32.max)
     (titles : ∀ t ∈ s.lots.titles.val, ∀ i < 2, (t.units.val[i]!).val ≤ books.ledger.WHOLE.val)
     (h : deathPhase inheritingBI (s.stepped (C.death s.lots.titles dead (s.g.who.died.val[1 - dead.val]!).isSome elects))
       (C.death s.lots.titles dead (s.g.who.died.val[1 - dead.val]!).isSome elects) = Result.ok s') :
-    ∃ held', books.ledger.end_month inheritBook poolBook ⟨stateOf s.g, held, last⟩ C.terms.calendar C.month
-        (some (dead, elects)) C.told.closing_quote C.told.closing_fx = Result.ok (.Ok (), ⟨stateOf s'.g, held', last⟩) ∧
-      Same held' s'.lots ∧ s'.lots.titles = s.lots.titles := by
+    ∃ held', books.ledger.end_month inheritBook poolBook ⟨stateOf s.g, held, last, q, sc⟩ C.terms.calendar C.month
+        (some (dead, elects)) C.told.closing_quote C.told.closing_fx = Result.ok (.Ok (), ⟨stateOf s'.g, held', last, q, sc⟩) ∧
+      Same held' s'.lots ∧ s'.lots.titles = s.lots.titles ∧ Ended C s' := by
   obtain ⟨⟨who, gains, lots⟩, hp, hf⟩ := bind_returned h
   obtain ⟨g1, l1⟩ := finish_state hf
   obtain ⟨day, gs, rows, rfl⟩ := same
@@ -392,33 +402,34 @@ theorem passes (C : Run A) (s s' : St) {held : Inheriting} (same : Same held s.l
   obtain ⟨r, hs, steps, -, rfl, -⟩ := spec_ok_val (Lots.Held.steps_at_spec s.lots.titles dead two
     (s.g.who.died.val[1 - dead.val]!).isSome (fun t mem => titles t mem _ two) d.year d.month (dayOf C.terms.calendar C.month)
     hy.symm hm.symm rfl after small)
-  obtain ⟨l', ran, same', t⟩ := pass_same (held := { s.lots with
+  obtain ⟨l', ran, same', t, f, m⟩ := pass_same (held := { s.lots with
     day := day, gains := gs, rows := rows, fx := C.told.closing_fx, steps := steps }) ⟨day, gs, rows, by
       simp only [MState.stepped, Lots.inheritingSpec, Run.death, Run.date, hd, got_ok, hs, given?_ok, Option.getD_some]⟩ hp
   obtain ⟨out, e, he⟩ := spec_ok_val (Lots.Held.end_month_spec (stateOf s.g) { s.lots with day := day, gains := gs, rows := rows }
     last C.terms.calendar C.month dead two elects C.told.closing_quote C.told.closing_fx hd hs ran)
-  refine ⟨l', by rw [e, he, g1]; rfl, by rw [l1]; exact same', by rw [l1, t]; rfl⟩
+  refine ⟨l', by rw [e, he, g1]; rfl, by rw [l1]; exact same', by rw [l1, t]; rfl, by rw [l1]; exact f,
+    by rw [show s'.g.who = who from congrArg (·.who) g1]; exact m⟩
 
 theorem dies (C : Run A) (s0 s s5 : St) (asks : Asks C s0 s) (kept : s.lots = s0.lots) {held : Inheriting}
-    (same : Same held s.lots) (last) (h : deathsPhase inheritingBI s (C.deaths s) = Result.ok s5) :
-    ∃ held', books.ledger.pass_deaths inheritBook poolBook ⟨stateOf s.g, held, last⟩ C.terms.calendar C.month C.told =
-        Result.ok (.Ok (), ⟨stateOf s5.g, held', last⟩) ∧ Same held' s5.lots := by
+    (same : Same held s.lots) (last q sc) (h : deathsPhase inheritingBI s (C.deaths s) = Result.ok s5) :
+    ∃ held', books.ledger.pass_deaths inheritBook poolBook ⟨stateOf s.g, held, last, q, sc⟩ C.terms.calendar C.month C.events
+        C.told.closing_quote C.told.closing_fx = Result.ok (.Ok (), ⟨stateOf s5.g, held', last, q, sc⟩) ∧ Same held' s5.lots ∧ Ended C s5 := by
   have titles := asks.titles
   rw [← kept] at titles
   unfold Run.deaths at h
   simp only at h
-  cases hf : C.told.first_death with
+  cases hf : C.events.first_death with
   | none =>
     rw [hf] at h
     simp only at h
-    cases hl : C.told.last_death with
+    cases hl : C.events.last_death with
     | false =>
       rw [hl] at h
       simp only [Bool.false_eq_true, ↓reduceIte] at h
       obtain ⟨s1, h1, h⟩ := bind_returned h
       obtain rfl := Result.ok_injective h
-      obtain ⟨held', ran, same'⟩ := ends C s s1 same last h1
-      refine ⟨held', ?_, same'⟩
+      obtain ⟨held', ran, same', e⟩ := ends C s s1 same last q sc h1
+      refine ⟨held', ?_, same', e⟩
       simp [books.ledger.pass_deaths, hf, hl, ran, core.result.Result.Insts.CoreOpsTry.branch]
     | true =>
       rw [hl] at h
@@ -426,9 +437,9 @@ theorem dies (C : Run A) (s0 s s5 : St) (asks : Asks C s0 s) (kept : s.lots = s0
       obtain ⟨s1, h1, h⟩ := bind_returned h
       obtain rfl := Result.ok_injective h
       obtain ⟨after, titles⟩ := titles (Or.inr hl)
-      obtain ⟨held', ran, same', -⟩ := passes C s s1 same last (Run.living s.g.who.died) (by unfold Run.living; split <;> decide)
+      obtain ⟨held', ran, same', -, e⟩ := passes C s s1 same last q sc (Run.living s.g.who.died) (by unfold Run.living; split <;> decide)
         false after asks.small titles h1
-      refine ⟨held', ?_, same'⟩
+      refine ⟨held', ?_, same', e⟩
       obtain ⟨x, y, e⟩ := List.length_eq_two.mp s.g.who.died.property
       have two : Array.index_usize (stateOf s.g).who.died 0#usize = Result.ok x := by simp [stateOf, Array.index_usize, e]
       rcases x with _ | m <;> simp [Run.living, e] at ran <;> simp [books.ledger.pass_deaths, hf, hl, two, ran, core.result.Result.Insts.CoreOpsTry.branch]
@@ -439,12 +450,12 @@ theorem dies (C : Run A) (s0 s s5 : St) (asks : Asks C s0 s) (kept : s.lots = s0
     simp only at h
     obtain ⟨s1, h1, h⟩ := bind_returned h
     obtain ⟨after, titles⟩ := titles (Or.inl (by rw [hf]; rfl))
-    obtain ⟨held1, ran1, same1, t1⟩ := passes C s s1 same last dead dlt elects after asks.small titles h1
-    cases hl : C.told.last_death with
+    obtain ⟨held1, ran1, same1, t1, e1⟩ := passes C s s1 same last q sc dead dlt elects after asks.small titles h1
+    cases hl : C.events.last_death with
     | false =>
       rw [hl] at h
       obtain rfl := Result.ok_injective h
-      refine ⟨held1, ?_, same1⟩
+      refine ⟨held1, ?_, same1, e1⟩
       simp [books.ledger.pass_deaths, hf, hl, ran1, core.result.Result.Insts.CoreOpsTry.branch]
     | true =>
       rw [hl] at h
@@ -468,9 +479,9 @@ theorem dies (C : Run A) (s0 s s5 : St) (asks : Asks C s0 s) (kept : s.lots = s0
       rw [other.1, ← t2] at h2
       have h2' := h2
       rw [← other.2] at h2'
-      obtain ⟨held2, ran2, same2, -⟩ := passes C s1 s2 same1 last (Run.living s1.g.who.died) (by unfold Run.living; split <;> decide)
+      obtain ⟨held2, ran2, same2, -, e2⟩ := passes C s1 s2 same1 last q sc (Run.living s1.g.who.died) (by unfold Run.living; split <;> decide)
         false after asks.small (by rw [t1]; exact titles) h2'
-      refine ⟨held2, ?_, same2⟩
+      refine ⟨held2, ?_, same2, e2⟩
       obtain ⟨x, y, e⟩ := List.length_eq_two.mp s1.g.who.died.property
       have two : Array.index_usize (stateOf s1.g).who.died 0#usize = Result.ok x := by simp [stateOf, Array.index_usize, e]
       rcases x with _ | m <;> simp [Run.living, e] at ran2 <;> simp [books.ledger.pass_deaths, hf, hl, two, ran1, ran2, core.result.Result.Insts.CoreOpsTry.branch]
@@ -478,10 +489,11 @@ theorem dies (C : Run A) (s0 s s5 : St) (asks : Asks C s0 s) (kept : s.lots = s0
 /-! ## 5. The year's close -/
 
 theorem closes (AI : books.ledger.Engine A) (C : Run A) (s s' : St)
-    (estate : C.told.last = true → (s.g.who.died.val[0]! = none ∨ s.g.who.died.val[1]! = none) → (C.marks s).isSome)
-    {held : Inheriting} (same : Same held s.lots) (last) (h : yearPhase AI C s = Result.ok s') :
-    ∃ closed, books.ledger.close_year AI ⟨stateOf s.g, held, last⟩ C.terms C.engine C.month C.told =
-        Result.ok (.Ok closed, ⟨stateOf s'.g, held, last⟩) ∧ s'.lots = s.lots := by
+    (estate : C.events.last = true → (s.g.who.died.val[0]! = none ∨ s.g.who.died.val[1]! = none) → (C.marks s).isSome)
+    {held : Inheriting} (same : Same held s.lots) (last q sc) (h : yearPhase AI C s = Result.ok s') :
+    ∃ closed, books.ledger.close_year AI ⟨stateOf s.g, held, last, q, sc⟩ C.terms C.engine C.month C.events.last C.told =
+        Result.ok (.Ok closed, ⟨stateOf s'.g, held, last, q, sc⟩) ∧ s'.lots = s.lots ∧
+      s'.g.who.last_closed = s.g.who.last_closed := by
   obtain ⟨day, gs, rows, rfl⟩ := same
   obtain ⟨now, hc, h⟩ := bind_returned h
   obtain ⟨x, y, e⟩ := List.length_eq_two.mp s.g.who.died.property
@@ -497,8 +509,20 @@ theorem closes (AI : books.ledger.Engine A) (C : Run A) (s s' : St)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective e1)
     have b : books.ledger.close AI (stateOf s.g) C.engine C.terms.calendar C.month C.told.level C.told.closing_fx (C.marks s) =
       Result.ok (.Ok closed, st) := b
-    refine ⟨some closed, ?_, l3⟩
-    cases hl : C.told.last with
+    obtain ⟨-, -, -, -, -, -, -, -, kept, -⟩ := IndexedLaw.close_records AI _ _ _ C.month _ _ _ closed st b
+    refine ⟨some closed, ?_, l3, ?_⟩
+    rotate_left
+    · rw [g3]
+      cases hl : C.events.last with
+      | false => rw [hl] at hs; obtain rfl := Result.ok_injective hs; exact kept
+      | true =>
+        rw [hl] at hs
+        obtain ⟨⟨_, g4⟩, a2, hs⟩ := bind_returned hs
+        obtain rfl := Result.ok_injective hs
+        obtain ⟨⟨_, _, _⟩, -, e3⟩ := bind_returned (accept_ok.mp a2)
+        obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective e3)
+        exact kept
+    cases hl : C.events.last with
     | false =>
       have mk : C.marks s = none := by simp [Run.marks, hl]
       rw [hl] at hs due
@@ -536,8 +560,8 @@ theorem closes (AI : books.ledger.Engine A) (C : Run A) (s s' : St)
         rw [mk] at b
         simp [i0, i1, b, b2, core.result.Result.Insts.CoreOpsTry.branch]; rfl
   · obtain rfl := Result.ok_injective h
-    refine ⟨none, ?_, rfl⟩
-    obtain ⟨hl, rfl⟩ : C.told.last = false ∧ now = false := by simpa using due
+    refine ⟨none, ?_, rfl, rfl⟩
+    obtain ⟨hl, rfl⟩ : C.events.last = false ∧ now = false := by simpa using due
     simp [hc, hl]
 
 /-! ## 6. The two calls -/
@@ -547,25 +571,81 @@ sets before it reads them (`Lots.Same`). -/
 def Holds (run : books.ledger.Ledger books.Books) (s : St) : Prop :=
   run.state = stateOf s.g ∧ Same run.held s.lots
 
+/-- **The ledger `run` is at the month `C`**: the one after the last it closed (`ledger::month_at`), at that close's
+quotes and exchange rate, with what its schedule says falls in it (`ledger::events_of`). -/
+structure At (run : books.ledger.Ledger books.Books) (C : Run A) : Prop where
+  month : books.ledger.month_at run.state.who = Result.ok C.month
+  quote : run.quote = C.quote
+  fx : run.held.fx = C.fx
+  events : books.ledger.events_of run.schedule C.month = Result.ok C.events
+
+/-- **`run'` is `run` once the month `C` is closed**: at its closing quotes and exchange rate, on the same
+schedule. -/
+structure Closed (run run' : books.ledger.Ledger books.Books) (C : Run A) : Prop where
+  month : run'.state.who.last_closed = some C.month
+  quote : run'.quote = C.told.closing_quote
+  fx : run'.held.fx = C.told.closing_fx
+  schedule : run'.schedule = run.schedule
+
+/-- **`C'` is the month after `C`** on the schedule `sc`: it opens at the quotes and the rate `C` closed at. -/
+structure Next (sc : books.ledger.Schedule) (C C' : Run A) : Prop where
+  month : C'.month.val = C.month.val + 1
+  quote : C'.quote = C.told.closing_quote
+  fx : C'.fx = C.told.closing_fx
+  events : books.ledger.events_of sc C'.month = Result.ok C'.events
+
+/-- The ledger that closed a month is at the next. -/
+theorem Closed.at_next {run run' : books.ledger.Ledger books.Books} {C C' : Run A} (closed : Closed run run' C)
+    (next : Next run.schedule C C') : At run' C' where
+  month := by
+    obtain ⟨m, e, hm⟩ := spec_ok_val (Usize.add_spec (x := C.month) (y := 1#usize) (by have := next.month; scalar_tac))
+    obtain rfl : m = C'.month := UScalar.eq_of_val_eq (by rw [hm, next.month]; rfl)
+    simp [books.ledger.month_at, closed.month, e]
+  quote := closed.quote.trans next.quote.symm
+  fx := closed.fx.trans next.fx.symm
+  events := by rw [closed.schedule]; exact next.events
+
+omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
+/-- **The deaths a run states fall in months still to come, in turn** (`ledger::state_deaths`): accepted, the first is
+an owner's while both live, no earlier than the month the run is at, and the last no earlier than it nor than the
+first, while an owner lives; what else is scheduled stays. Refused, the schedule stays. -/
+theorem state_deaths_spec (who : books.ledger.Who) (sc : books.ledger.Schedule) (first : Option books.ledger.FirstDeath)
+    (last : Option Usize) {next : Usize} (at_ : books.ledger.month_at who = Result.ok next) :
+    books.ledger.state_deaths who sc first last ⦃ out => (out.1 ≠ .Ok () → out.2 = sc) ∧ (out.1 = .Ok () →
+      out.2 = { sc with first, last } ∧ (who.died.val[0]! = none ∨ who.died.val[1]! = none) ∧
+      (∀ e, first = some e → e.dead.val < 2 ∧ who.died.val[0]! = none ∧ who.died.val[1]! = none ∧ next.val ≤ e.month.val) ∧
+      ∀ m, last = some m → next.val ≤ m.val ∧ ∀ e, first = some e → e.month.val ≤ m.val) ⦄ := by
+  obtain ⟨x, y, e⟩ := List.length_eq_two.mp who.died.property
+  have i0 : Array.index_usize who.died 0#usize = Result.ok x := by simp [Array.index_usize, e]
+  have i1 : Array.index_usize who.died 1#usize = Result.ok y := by simp [Array.index_usize, e]
+  unfold books.ledger.state_deaths
+  rw [at_, e]
+  rcases x with _ | x <;> rcases y with _ | y <;> rcases first with _ | f <;> rcases last with _ | l <;>
+    simp [i0, i1] <;> split_ifs <;> simp <;> scalar_tac
+
 /-- **`ledger::begin_month` is the month's start** (`beginPhase`), and says what cash the month needs of the state
 it leaves (`cash_needed_spec`). -/
 theorem begins (AI : books.ledger.Engine A) (C : Run A) (s s0 : St) (h : beginPhase AI C s s.lots.fx = Result.ok s0)
-    {run : books.ledger.Ledger books.Books} (holds : Holds run s) :
-    ∃ run0, Holds run0 s0 ∧ s0.lots = s.lots ∧ ∀ (asked : Array U64 3#usize) (expected : I64),
-      books.ledger.begin_month AI run C.terms C.engine C.month asked expected = (do
+    {run : books.ledger.Ledger books.Books} (holds : Holds run s) (at_ : At run C) :
+    ∃ run0, Holds run0 s0 ∧ At run0 C ∧ run0.schedule = run.schedule ∧ ∀ (asked : Array U64 3#usize) (expected : I64),
+      books.ledger.begin_month AI run C.terms C.engine asked expected = (do
         let needed ← books.ledger.cash_needed (stateOf s0.g) (BeginMonth.monthOf C.terms.calendar C.month) asked expected
         Result.ok (needed, run0)) := by
-  obtain ⟨state, held, last⟩ := run
+  obtain ⟨state, held, last, q, sc⟩ := run
+  obtain ⟨month, quote, rate, events⟩ := at_
   obtain ⟨rfl, same⟩ : state = stateOf s.g ∧ Same held s.lots := holds
   obtain ⟨⟨_, g1⟩, a1, k⟩ := bind_returned h
   obtain ⟨g2, l2⟩ := keep_state k
   obtain ⟨⟨r, st⟩, b, e1⟩ := bind_returned (accept_ok.mp a1)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective e1)
   have b : books.ledger.estimate_ahead AI (stateOf s.g) C.engine C.terms.calendar C.month s.lots.fx = Result.ok (.Ok _, st) := b
-  refine ⟨⟨st, held, last⟩, ⟨by rw [g2]; rfl, by rw [l2]; exact same⟩, l2, fun asked expected => ?_⟩
+  have who : st.who = s.g.who := (congrArg (·.who) (BeginMonth.begin_only (accept_ok.mp a1)))
+  refine ⟨⟨st, held, last, q, sc⟩, ⟨by rw [g2]; rfl, by rw [l2]; exact same⟩, ⟨by rw [← month]; exact congrArg _ who, quote, rate, events⟩,
+    rfl, fun asked expected => ?_⟩
   obtain ⟨day, gs, rows, rfl⟩ := same
   rw [g2]
-  simp [books.ledger.begin_month, b, core.result.Result.Insts.CoreOpsTry.branch, BeginMonth.month_of_eq]
+  have month : books.ledger.month_at (stateOf s.g).who = _ := month
+  simp [books.ledger.begin_month, month, b, core.result.Result.Insts.CoreOpsTry.branch, BeginMonth.month_of_eq]
   rfl
 
 theorem cash_read (accounts : alloc.vec.Vec books.postings.Account) :
@@ -591,14 +671,17 @@ theorem cash_read (accounts : alloc.vec.Vec books.postings.Account) :
 /-- The month from the owners' pay to the year's close. -/
 theorem closes_month (AI : books.ledger.Engine A) (C : Run A) (s s4 s' : St) {spent : books.ledger.Spent}
     (settled : settlePhase C s = Result.ok (spent, s4)) (closed : closePhase inheritingBI AI C s4 = Result.ok s')
-    (asks : Asks C s s4) {held : Inheriting} (same : Same held s.lots) (last) :
-    ∃ rest held', books.ledger.close_month inheritBook poolBook AI ⟨stateOf s.g, held, last⟩ C.terms C.engine C.month C.told =
-        Result.ok (.Ok rest, ⟨stateOf s'.g, held', last⟩) ∧ rest.spent = spent ∧ Same held' s'.lots := by
-  obtain ⟨s3, credits, paid, l3, grew⟩ := receives C s s4 settled
-  obtain ⟨grown, l4⟩ := grows C s3 s4 grew (held := held) (by rw [l3]; exact same) last
+    (asks : Asks C s s4) {held : Inheriting} (same : Same held s.lots) (last sc) :
+    books.ledger.events_of sc C.month = Result.ok C.events →
+    ∃ rest held', books.ledger.close_month inheritBook poolBook AI ⟨stateOf s.g, held, last, C.quote, sc⟩ C.terms C.engine C.month
+        C.fx C.told = Result.ok (.Ok rest, ⟨stateOf s'.g, held', last, C.told.closing_quote, sc⟩) ∧ rest.spent = spent ∧
+      Same held' s'.lots ∧ Ended C s' := by
+  intro events
+  obtain ⟨s3, credits, paid, l3, grew⟩ := receives C s s4 settled asks.living
+  obtain ⟨grown, l4⟩ := grows C s3 s4 grew (held := held) (by rw [l3]; exact same) last C.quote sc
   obtain ⟨s5, passed, year⟩ := bind_returned closed
-  obtain ⟨held', dead, same'⟩ := dies C s s4 s5 asks (l4.trans l3) (held := held) (by rw [l4, l3]; exact same) last passed
-  obtain ⟨done, ended, l6⟩ := closes AI C s5 s' (asks.estate s5 passed) same' last year
+  obtain ⟨held', dead, same', fx, month⟩ := dies C s s4 s5 asks (l4.trans l3) (held := held) (by rw [l4, l3]; exact same) last C.quote sc passed
+  obtain ⟨done, ended, l6, kept⟩ := closes AI C s5 s' (asks.estate s5 passed) same' last C.quote sc year
   obtain ⟨b, hb, eb⟩ := spec_ok_val (SettleUp.left_over_val (stateOf s5.g).owing.before)
   obtain ⟨t, ht, et⟩ := spec_ok_val (SettleUp.left_over_val (stateOf s5.g).owing.this)
   have b0 := SettleUp.leftOverV_bounds (stateOf s5.g).owing.before
@@ -607,8 +690,8 @@ theorem closes_month (AI : books.ledger.Engine A) (C : Run A) (s s4 s' : St) {sp
   have wide := Year.i128_of_i64 (stateOf s5.g).cash.bill
   obtain ⟨p, hp, -⟩ := spec_ok_val (I128.add_spec (x := IScalar.cast .I128 (stateOf s5.g).cash.bill) (y := u)
     (by scalar_tac) (by scalar_tac))
-  refine ⟨⟨credits, spent, p, done⟩, held', ?_, rfl, by rw [l6]; exact same'⟩
-  simp [books.ledger.close_month, paid, grown, dead, hb, ht, hu, hp, ended, lift,
+  refine ⟨⟨credits, spent, p, done⟩, held', ?_, rfl, by rw [l6]; exact same', by rw [l6]; exact fx, kept.trans month⟩
+  simp [books.ledger.close_month, events, paid, grown, dead, hb, ht, hu, hp, ended, lift,
     core.result.Result.Insts.CoreOpsTry.branch]
 
 /-- **`ledger::finish_month` is the month's order, its settlement and its close** (`Ran`): where those ran from `s0`
@@ -617,10 +700,13 @@ to `s'`, on a ledger that holds `s0` it accepts, says what was paid (`spent`), a
 theorem finishes (AI : books.ledger.Engine A) (C : Run A) (s0 s3 s4 s' : St) {spent : books.ledger.Spent}
     (traded : tradePhase inheritingLots C s0 = Result.ok s3) (settled : settlePhase C s3 = Result.ok (spent, s4))
     (closed : closePhase inheritingBI AI C s4 = Result.ok s') (asks : Asks C s3 s4)
-    {run : books.ledger.Ledger books.Books} (holds : Holds run s0) :
-    ∃ done run', books.ledger.finish_month saleBook poolBook intake inheritBook AI run C.terms C.engine C.month C.told =
-        Result.ok (.Ok done, run') ∧ done.rest.spent = spent ∧ Holds run' s' := by
-  obtain ⟨state, held, last⟩ := run
+    {run : books.ledger.Ledger books.Books} (holds : Holds run s0) (at_ : At run C) :
+    ∃ done run', books.ledger.finish_month saleBook poolBook intake inheritBook AI run C.terms C.engine C.told =
+        Result.ok (.Ok done, run') ∧ done.rest.spent = spent ∧ Holds run' s' ∧ Closed run run' C := by
+  obtain ⟨state, held, last, q, sc⟩ := run
+  obtain ⟨month, quote, rate, events⟩ := at_
+  obtain rfl : q = C.quote := quote
+  have rate : held.fx = C.fx := rate
   obtain ⟨rfl, same⟩ : state = stateOf s0.g ∧ Same held s0.lots := holds
   unfold books.ledger.finish_month
   unfold tradePhase at traded
@@ -629,10 +715,12 @@ theorem finishes (AI : books.ledger.Engine A) (C : Run A) (s0 s3 s4 s' : St) {sp
     rw [ho] at traded
     obtain ⟨cash, hcash, -⟩ := spec_ok_val (cash_read (stateOf s0.g).cash.accounts)
     obtain ⟨out, drew, l3⟩ := withdraws C s0 s3 asks.rated traded
-    obtain ⟨rest, held', ran, paid, same'⟩ := closes_month AI C s3 s4 s' settled closed asks (held := held)
-      (by rw [l3]; exact same) last
-    refine ⟨⟨none, cash, out, rest⟩, ⟨stateOf s'.g, held', last⟩, ?_, paid, rfl, same'⟩
-    simp [hcash, drew, ran, core.result.Result.Insts.CoreOpsTry.branch]
+    obtain ⟨rest, held', ran, paid, same', fx, closed⟩ := closes_month AI C s3 s4 s' settled closed asks (held := held)
+      (by rw [l3]; exact same) last sc events
+    refine ⟨⟨none, cash, out, rest⟩, ⟨stateOf s'.g, held', last, C.told.closing_quote, sc⟩, ?_, paid, ⟨rfl, same'⟩,
+      closed, rfl, same'.fx.trans fx, rfl⟩
+    rw [← rate] at ran
+    simp [month, hcash, drew, ran, core.result.Result.Insts.CoreOpsTry.branch]
   | some order =>
     rw [ho] at traded
     obtain ⟨⟨ex, s1⟩, a1, traded⟩ := bind_returned traded
@@ -642,20 +730,22 @@ theorem finishes (AI : books.ledger.Engine A) (C : Run A) (s0 s3 s4 s' : St) {sp
     obtain ⟨g1, l1⟩ := finish_state fin
     obtain ⟨day, gs, rows, rfl⟩ := same
     obtain ⟨⟨r', run1⟩, hc, rows', bought, e, -⟩ := spec_ok_val (Lots.Held.carry_out_spec (stateOf s0.g)
-      { s0.lots with day := day, gains := gs, rows := rows } last C.terms.calendar C.terms.taxable C.month C.told.quote
-      C.told.fx order asks.small (r := .Ok ex) (cash := cash1) (who := who1) (lots := lots1) fun d hd => by
+      { s0.lots with day := day, gains := gs, rows := rows } last C.terms.calendar C.terms.taxable C.month C.quote
+      C.fx order asks.small (r := .Ok ex) (cash := cash1) (who := who1) (lots := lots1) fun d hd => by
         obtain rfl : d = C.day := UScalar.eq_of_val_eq (hd.trans (Lots.Held.run_day C asks.small).symm)
         exact hx)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj e
     have hc : books.ledger.carry_out saleBook poolBook intake
-      ⟨stateOf s0.g, { s0.lots with day := day, gains := gs, rows := rows }, last⟩ C.terms.calendar C.terms.taxable C.month C.told.quote
-      C.told.fx order = Result.ok (.Ok ex, ⟨stateOf s2.g, { lots1 with rows := rows' }, bought⟩) := hc.trans (by rw [g1]; rfl)
+      ⟨stateOf s0.g, { s0.lots with day := day, gains := gs, rows := rows }, last, C.quote, sc⟩ C.terms.calendar C.terms.taxable C.month C.quote
+      C.fx order = Result.ok (.Ok ex, ⟨stateOf s2.g, { lots1 with rows := rows' }, bought, C.quote, sc⟩) := hc.trans (by rw [g1]; rfl)
     obtain ⟨cash, hcash, -⟩ := spec_ok_val (cash_read (stateOf s2.g).cash.accounts)
     obtain ⟨out, drew, l3⟩ := withdraws C s2 s3 asks.rated traded
-    obtain ⟨rest, held', ran, paid, same'⟩ := closes_month AI C s3 s4 s' settled closed asks
-      (held := { lots1 with rows := rows' }) (by rw [l3, l1]; exact ⟨_, _, _, rfl⟩) bought
-    refine ⟨⟨some ex, cash, out, rest⟩, ⟨stateOf s'.g, held', bought⟩, ?_, paid, rfl, same'⟩
-    simp [hc, hcash, drew, ran, core.result.Result.Insts.CoreOpsTry.branch]
+    obtain ⟨rest, held', ran, paid, same', fx, closed⟩ := closes_month AI C s3 s4 s' settled closed asks
+      (held := { lots1 with rows := rows' }) (by rw [l3, l1]; exact ⟨_, _, _, rfl⟩) bought sc events
+    refine ⟨⟨some ex, cash, out, rest⟩, ⟨stateOf s'.g, held', bought, C.told.closing_quote, sc⟩, ?_, paid, ⟨rfl, same'⟩,
+      closed, rfl, same'.fx.trans fx, rfl⟩
+    rw [← rate] at ran hc
+    simp [month, hc, hcash, drew, ran, core.result.Result.Insts.CoreOpsTry.branch]
 
 variable [FinEnum J] [FinEnum P]
 
@@ -663,8 +753,8 @@ variable [FinEnum J] [FinEnum P]
 `ledger::finish_month` with what the month is told, take the ledger `run` to `run'`. -/
 def Called (AI : books.ledger.Engine A) (C : Run A) (run run' : books.ledger.Ledger books.Books) : Prop :=
   ∃ run0 done, (∀ asked expected, ∃ needed,
-      books.ledger.begin_month AI run C.terms C.engine C.month asked expected = Result.ok (needed, run0)) ∧
-    books.ledger.finish_month saleBook poolBook intake inheritBook AI run0 C.terms C.engine C.month C.told =
+      books.ledger.begin_month AI run C.terms C.engine asked expected = Result.ok (needed, run0)) ∧
+    books.ledger.finish_month saleBook poolBook intake inheritBook AI run0 C.terms C.engine C.told =
       Result.ok (.Ok done, run')
 
 omit [FinEnum J] [FinEnum P] in
@@ -672,35 +762,50 @@ omit [FinEnum J] [FinEnum P] in
 theorem month_called {AI : books.ledger.Engine A} {C : Run A} {s s' : St} (ran : TieAny.Ran inheritingLots Rl pool AI C s s')
     (asks : ∀ s0 s3 s4 spent, beginPhase AI C s s.lots.fx = Result.ok s0 → tradePhase inheritingLots C s0 = Result.ok s3 →
       settlePhase C s3 = Result.ok (spent, s4) → Asks C s3 s4)
-    {run : books.ledger.Ledger books.Books} (holds : Holds run s) : ∃ run', Called AI C run run' ∧ Holds run' s' := by
+    {run : books.ledger.Ledger books.Books} (holds : Holds run s) (at_ : At run C) :
+    ∃ run', Called AI C run run' ∧ Holds run' s' ∧ Closed run run' C := by
   obtain ⟨s0, s3, s4, spent, began, traded, settled, closed⟩ := ran
-  obtain ⟨run0, holds0, -, begun⟩ := begins AI C s s0 began holds
-  obtain ⟨done, run', finished, -, holds'⟩ := finishes AI C s0 s3 s4 s' traded settled closed
-    (asks s0 s3 s4 spent began traded settled) holds0
-  refine ⟨run', ⟨run0, done, fun asked expected => ?_, finished⟩, holds'⟩
+  obtain ⟨run0, holds0, at0, same, begun⟩ := begins AI C s s0 began holds at_
+  obtain ⟨done, run', finished, -, holds', closed⟩ := finishes AI C s0 s3 s4 s' traded settled closed
+    (asks s0 s3 s4 spent began traded settled) holds0 at0
+  refine ⟨run', ⟨run0, done, fun asked expected => ?_, finished⟩, holds', { closed with schedule := closed.schedule.trans same }⟩
   obtain ⟨needed, e, -⟩ := spec_ok_val (cash_needed_spec (stateOf s0.g) (BeginMonth.monthOf C.terms.calendar C.month) asked expected)
   exact ⟨needed, by rw [begun, e, bind_ok]⟩
 
 omit [FinEnum J] [FinEnum P] in
-/-- **A run of months is the simulator's calls**: from the ledger `ledger::open` gives, the two calls of each month
-in turn, to a ledger that holds the state the months ran to. -/
+/-- **A run of months is the simulator's calls**: from the ledger `ledger::open` gives, with the deaths and the end
+the schedule `sc` states, the two calls of each month in turn, to a ledger that holds the state the months ran to.
+The first month is the opening's, at a dollar a share and the opening's rate; each other opens where the one before
+it closed (`Next`). -/
 theorem months_called {AI : books.ledger.Engine A} {Cs : ℕ → Run A} {o : books.ledger.Opening}
     {S : ℕ → MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool)} (opened : TieOpen.Opened o (S 0)) (n : ℕ)
+    (sc : books.ledger.Schedule) (month : (Cs 0).month = 0#usize) (died : (S 0).g.who.last_closed = none)
+    (quote : (Cs 0).quote = Lots.Held.par) (fx : (Cs 0).fx = (S 0).lots.fx)
+    (events : books.ledger.events_of sc 0#usize = Result.ok (Cs 0).events) (next : ∀ i, i + 1 < n → Next sc (Cs i) (Cs (i + 1)))
     (ran : ∀ i < n, TieAny.Ran inheritingLots Rl pool AI (Cs i) (S i) (S (i + 1)))
     (asks : ∀ i < n, ∀ s0 s3 s4 spent, beginPhase AI (Cs i) (S i) (S i).lots.fx = Result.ok s0 →
       tradePhase inheritingLots (Cs i) s0 = Result.ok s3 → settlePhase (Cs i) s3 = Result.ok (spent, s4) → Asks (Cs i) s3 s4) :
-    ∃ runs : ℕ → books.ledger.Ledger books.Books, books.ledger.open ofBooks poolBook intake o = Result.ok (.Ok (runs 0)) ∧
+    ∃ (run : books.ledger.Ledger books.Books) (runs : ℕ → books.ledger.Ledger books.Books),
+      books.ledger.open ofBooks poolBook intake o = Result.ok (.Ok run) ∧ runs 0 = { run with schedule := sc } ∧
       (∀ i < n, Called AI (Cs i) (runs i) (runs (i + 1))) ∧ Holds (runs n) (S n) := by
-  induction n with
-  | zero =>
-    obtain ⟨held, bought, e, same⟩ := opened
-    exact ⟨fun _ => ⟨_, held, bought⟩, e, fun _ h => absurd h (Nat.not_lt_zero _), rfl, same⟩
-  | succ n ih =>
-    obtain ⟨runs, e, all, holds⟩ := ih (fun i h => ran i (by omega)) (fun i h => asks i (by omega))
-    obtain ⟨run', called, holds'⟩ := month_called (ran n (by omega)) (asks n (by omega)) holds
-    refine ⟨fun m => if m ≤ n then runs m else run', by simpa using e, fun i hi => ?_, by simpa using holds'⟩
+  obtain ⟨held, bought, e, same⟩ := opened
+  suffices all : ∀ m ≤ n, ∃ runs : ℕ → books.ledger.Ledger books.Books,
+      runs 0 = ⟨stateOf (S 0).g, held, bought, Lots.Held.par, sc⟩ ∧ (∀ i < m, Called AI (Cs i) (runs i) (runs (i + 1))) ∧
+        Holds (runs m) (S m) ∧ (runs m).schedule = sc ∧ (m < n → At (runs m) (Cs m)) by
+    obtain ⟨runs, first, called, holds, -⟩ := all n le_rfl
+    exact ⟨_, runs, e, first, called, holds⟩
+  intro m
+  induction m with
+  | zero => exact fun _ => ⟨fun _ => _, rfl, fun _ h => absurd h (Nat.not_lt_zero _), ⟨rfl, same⟩, rfl, fun _ =>
+      ⟨by rw [month]; simp [books.ledger.month_at, stateOf, died], quote.symm, same.fx.trans fx.symm, by rw [month]; exact events⟩⟩
+  | succ m ih =>
+    intro le
+    obtain ⟨runs, first, all, holds, sched, at_⟩ := ih (by omega)
+    obtain ⟨run', called, holds', closed⟩ := month_called (ran m le) (asks m le) holds (at_ le)
+    refine ⟨fun i => if i ≤ m then runs i else run', by simpa using first, fun i hi => ?_, by simpa using holds',
+      by simpa using closed.schedule.trans sched, fun lt => by simpa using closed.at_next (by rw [sched]; exact next m lt)⟩
     rcases Nat.lt_succ_iff_lt_or_eq.mp hi with h | rfl
-    · simpa only [show i ≤ n by omega, show i + 1 ≤ n by omega, ↓reduceIte] using all i h
+    · simpa only [show i ≤ m by omega, show i + 1 ≤ m by omega, ↓reduceIte] using all i h
     · simpa using called
 
 end Phases

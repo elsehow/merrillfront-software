@@ -154,7 +154,7 @@ fn wages_and_opening_losses_affect_the_assessment_of_the_named_filer() {
         let facts = owner_opening();
         let mut book = configured(&o, &rules(), &facts).unwrap();
         let pay = wages.map(|w| Wages { usd: w, cad: w });
-        book.record_wages(0, 1., Some(pay));
+        book.record_wages(1., Some(pay));
         let deferred = book.deferred_gain_tax(0, 1., 1);
         book.spend(300_000., 1., 0).unwrap();
         assert_eq!(deferred, book.tax_on_gains_to_date(1.));

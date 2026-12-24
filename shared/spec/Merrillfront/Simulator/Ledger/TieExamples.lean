@@ -524,7 +524,7 @@ theorem figures_open (accounts : alloc.vec.Vec books.postings.Account) (level : 
     ∃ (held : Lots.Inheriting) (bought : _), books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake
       { request accounts level lots month with tallies, pay, annual, position, fx := rate } =
         Result.ok (.Ok ⟨⟨⟨accounts, 0#i64, 0#u64⟩, tallies, (ghost 0#u64 0#u64 level).who, pay, annual, owes,
-          (ghost 0#u64 0#u64 level).estimate⟩, held, bought⟩) ∧
+          (ghost 0#u64 0#u64 level).estimate⟩, held, bought, Lots.Held.par, ⟨none, none, none⟩⟩) ∧
       Lots.Same held { lotsAt day with pair := pair, fx := rate } := by
   obtain ⟨days, hdays⟩ := no_days_ok (alloc.vec.Vec.len accounts)
   have stock := open_eq 0
@@ -568,7 +568,7 @@ theorem request_opens (accounts : alloc.vec.Vec books.postings.Account) (level :
     ∃ (held : Lots.Inheriting) (bought : _), books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake
       (request accounts level lots month) = Result.ok (.Ok ⟨⟨⟨accounts, 0#i64, 0#u64⟩,
         (ghost 0#u64 0#u64 level).tallies, (ghost 0#u64 0#u64 level).who, (ghost 0#u64 0#u64 level).pay,
-        (ghost 0#u64 0#u64 level).annual, zeroOwing, (ghost 0#u64 0#u64 level).estimate⟩, held, bought⟩) ∧
+        (ghost 0#u64 0#u64 level).annual, zeroOwing, (ghost 0#u64 0#u64 level).estimate⟩, held, bought, Lots.Held.par, ⟨none, none, none⟩⟩) ∧
       Lots.Same held { lotsAt day with pair := pair } := by
   obtain ⟨m, hm, owing⟩ := zero_opens month.val after le
   obtain rfl : m = month := UScalar.eq_of_val_eq hm
@@ -729,11 +729,14 @@ def monthOf (start : U64) (m : Usize) (quote : Array U64 2#usize) (order : Optio
   terms := terms start
   engine := ()
   month := m
+  quote := quote
+  fx := fx
+  events := ⟨none, false, false⟩
   told :=
-    { order := order, withdrawals := alloc.vec.Vec.new _, quote := quote, fx := fx, closing_quote := quote
+    { order := order, withdrawals := alloc.vec.Vec.new _, closing_quote := quote
       closing_fx := fx, level := twice, wages := Array.repeat 2#usize (Array.repeat 2#usize 0#u64)
       facts := Array.repeat 2#usize noFacts, income := income
-      asked := Array.make 3#usize [0#u64, 400_00#u64, 0#u64], first_death := none, last_death := false, last := false }
+      asked := Array.make 3#usize [0#u64, 400_00#u64, 0#u64] }
 
 /-- Units quoted at nothing. -/
 def noQuote : Array U64 2#usize := Array.repeat 2#usize 0#u64

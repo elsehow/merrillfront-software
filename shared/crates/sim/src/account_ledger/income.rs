@@ -79,9 +79,7 @@ impl Ledger {
         let payments = payments.expect("missing monthly income facts");
         let mut facts = [Facts::default(); 2];
         for (i, p) in payments.into_iter().enumerate() {
-            assert!(
-                p.valid() && (self.ledger.state.who.died[i].is_none() || p == IncomeTax::default())
-            );
+            assert!(p.valid());
             let both = |w: Wages| [w.usd, w.cad].map(|real| self.cents(real));
             facts[i] = Facts {
                 withheld: [both(p.withheld.us), both(p.withheld.canada)],

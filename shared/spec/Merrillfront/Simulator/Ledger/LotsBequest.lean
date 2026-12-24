@@ -65,6 +65,9 @@ the day, and the year's gains and rows. -/
 def Same (held lots : Inheriting) : Prop :=
   ∃ day gains rows, held = { lots with day, gains, rows }
 
+theorem Same.fx {held lots : Inheriting} (same : Same held lots) : held.fx = lots.fx := by
+  obtain ⟨_, _, _, rfl⟩ := same; rfl
+
 theorem Same.sleeves {held lots : Inheriting} (same : Same held lots) : lots.sleeves = held.sleeves := by
   obtain ⟨day, gains, rows, rfl⟩ := same
   rfl

@@ -32,6 +32,9 @@ open Merrillfront Merrillfront.RustBooks Merrillfront.Monthly.Scheduled Merrillf
   Merrillfront.Simulator.Ledger.Month Merrillfront.Simulator.Ledger.Lots.SaleTerms
   Merrillfront.Simulator.Ledger.RealEngine
 
+/-- **The quotes a run opens at**, a dollar a share. -/
+def par : Array U64 2#usize := Array.repeat 2#usize books.ledger.PAR
+
 /-! ## 1. The day an order and a death are dated -/
 
 /-- **The day count of a first of a month** is the date's; a year past the largest `u32` is refused. -/
@@ -310,7 +313,7 @@ theorem ben_steps : books.ledger.steps_at adaAndBen 1#usize false 2028#u128 6#u1
 /-- **The end of a month is the model's death** (`Month.deathPhase`): `ledger::pass` on the lots at the
 month's rate, stepped as `ledger::steps_at` says of the lots' titles, the death deemed a sale when no other
 owner lives or the representative elects it. -/
-theorem end_month_spec (st : books.ledger.State) (held : Inheriting) (last) (cal : books.ledger.Calendar) (month : Usize)
+theorem end_month_spec (st : books.ledger.State) (held : Inheriting) (last) {q sc} (cal : books.ledger.Calendar) (month : Usize)
     (dead : Usize) (hd : dead.val < 2) (elects : Bool) (quote : Array U64 2#usize) (fx : U64)
     {day : books.taxes.Date} (hday : books.ledger.day_of cal month = .ok day)
     {steps : Array (Option books.lots.Step) 3#usize}
@@ -318,8 +321,8 @@ theorem end_month_spec (st : books.ledger.State) (held : Inheriting) (last) (cal
       .ok (.Ok steps)) {who gains} {lots : Inheriting}
     (passed : books.ledger.pass inheritingBI st.who st.tallies.gains { held with fx := fx, steps := steps } month
       (some ⟨dead, (st.who.died.val[1 - dead.val]!).isSome || elects⟩) quote = .ok (who, gains, lots)) :
-    books.ledger.end_month inheritBook poolBook ⟨st, held, last⟩ cal month (some (dead, elects)) quote fx ⦃ out =>
-      out = (.Ok (), ⟨{ st with who := who, tallies := { st.tallies with gains := gains } }, lots, last⟩) ⦄ := by
+    books.ledger.end_month inheritBook poolBook ⟨st, held, last, q, sc⟩ cal month (some (dead, elects)) quote fx ⦃ out =>
+      out = (.Ok (), ⟨{ st with who := who, tallies := { st.tallies with gains := gains } }, lots, last, q, sc⟩) ⦄ := by
   unfold books.ledger.end_month
   simp only
   step as ⟨i, hi⟩
@@ -336,12 +339,12 @@ theorem end_month_spec (st : books.ledger.State) (held : Inheriting) (last) (cal
     simp [hday, stepped, passed, core.result.Result.Insts.CoreOpsTry.branch]
 
 /-- A month with no death passes no lot, and leaves the lots at the month's rate. -/
-theorem end_month_none (st : books.ledger.State) (held : Inheriting) (last) (cal : books.ledger.Calendar) (month : Usize)
+theorem end_month_none (st : books.ledger.State) (held : Inheriting) (last) {q sc} (cal : books.ledger.Calendar) (month : Usize)
     (quote : Array U64 2#usize) (fx : U64) :
-    books.ledger.end_month inheritBook poolBook ⟨st, held, last⟩ cal month none quote fx = (do
+    books.ledger.end_month inheritBook poolBook ⟨st, held, last, q, sc⟩ cal month none quote fx = (do
       let (who, gains, held') ← books.ledger.pass inheritingBI st.who st.tallies.gains { held with fx := fx } month
         none quote
-      .ok (.Ok (), ⟨{ st with who := who, tallies := { st.tallies with gains := gains } }, held', last⟩)) := rfl
+      .ok (.Ok (), ⟨{ st with who := who, tallies := { st.tallies with gains := gains } }, held', last, q, sc⟩)) := rfl
 
 /-! ## 4. The order -/
 
@@ -449,17 +452,17 @@ theorem note_bought_spec (last : alloc.vec.Vec (Array (Option U64) 2#usize))
 lots at the month's rate, dated the first of the month (`day`), and lent the year's gains and rows, which
 the state keeps as the lots leave them; the state is otherwise as it was but for the cash and the owners'
 month. Each account's sleeve whose units rose is dated bought that day. -/
-theorem carry_out_spec (st : books.ledger.State) (held : Inheriting) (last) (cal : books.ledger.Calendar)
+theorem carry_out_spec (st : books.ledger.State) (held : Inheriting) (last) {q sc} (cal : books.ledger.Calendar)
     (taxable month : Usize) (quote : Array U64 2#usize) (fx : U64) (order : books.ledger.Order)
     (small : (dayOf cal month).year ≤ U32.max) {r cash who} {lots : Inheriting}
     (done : ∀ day : U64, day.val = (dayOf cal month).days →
       books.ledger.execute inheritingLots st.cash st.who
         { held with fx := fx, day := day, gains := st.tallies.gains, rows := st.tallies.rows }
         taxable month quote order = .ok (r, cash, who, lots)) :
-    books.ledger.carry_out saleBook poolBook intake ⟨st, held, last⟩ cal taxable month quote fx order ⦃ out =>
+    books.ledger.carry_out saleBook poolBook intake ⟨st, held, last, q, sc⟩ cal taxable month quote fx order ⦃ out =>
       ∃ rows bought, out = (r, ⟨{ st with
           cash := cash, who := who, tallies := { st.tallies with gains := lots.gains, rows := lots.rows } },
-        { lots with rows := rows }, bought⟩) ∧
+        { lots with rows := rows }, bought, q, sc⟩) ∧
         Bought st.cash.accounts.val cash.accounts.val last.val bought.val lots.day ⦄ := by
   unfold books.ledger.carry_out
   step with day_of_spec as ⟨day, reads⟩
