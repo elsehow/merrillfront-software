@@ -24,7 +24,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
 "$tools/charon" cargo --preset=aeneas --start-from 'books::Books::*' \
     --start-from books::divide --start-from books::amount_of \
     --start-from books::broker_cash::plan --start-from books::broker_cash::execute \
-    --start-from books::broker_cash::reconciles --start-from books::broker_cash::keeps_reserve \
+    --start-from books::broker_cash::reconciles \
     --start-from books::broker_cash::assemble_sales \
     --start-from books::broker_cash::limit_price --start-from books::broker_cash::price \
     --start-from books::broker_cash::cost --start-from books::broker_cash::buying_power \

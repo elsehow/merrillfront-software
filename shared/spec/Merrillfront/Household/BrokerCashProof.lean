@@ -44,31 +44,6 @@ theorem reconciles_spec (opening proceeds purchases commissions spread closing :
   simp only [decide_eq_true_eq, equivalent, available_eq, opened_eq, sold_eq, accounted_eq,
     withSpread_eq, spent_eq, bought_eq, fees_eq, spread_eq, remaining_eq]
 
-/-- A basket must leave the requested cash intact, up to what was available
-before trading. A cent balance meets a fractional floor exactly when it
-meets that floor rounded up. The adapter supplies the two ceilings. -/
-theorem keeps_reserve_spec (opening requested closing : U64) :
-    books.broker_cash.keeps_reserve opening requested closing ⦃ ok =>
-      ok = true ↔ min opening.val requested.val ≤ closing.val ⦄ := by
-  unfold books.broker_cash.keeps_reserve
-  split <;> simp [min_le_iff, ge_iff_le, UScalar.le_equiv] at * <;> omega
-
-/-- After reconciliation, passing the reserve check is equivalent to being
-able to pay every rounded debit and still hold the protected cash. Opening
-cash posted to the book may differ from the ceiling of the original quote. -/
-theorem funded_iff (opening proceeds purchases commissions spread closing
-    openingCeiling requestedCeiling : U64)
-    (balanced : books.broker_cash.reconciles opening proceeds purchases commissions spread closing =
-      .ok true) :
-    books.broker_cash.keeps_reserve openingCeiling requestedCeiling closing ⦃ ok =>
-      ok = true ↔ purchases.val + commissions.val + spread.val +
-        min openingCeiling.val requestedCeiling.val ≤ opening.val + proceeds.val ⦄ := by
-  have check := reconciles_spec opening proceeds purchases commissions spread closing
-  rw [balanced] at check
-  simp at check
-  rw [check, Nat.add_le_add_iff_left]
-  exact keeps_reserve_spec openingCeiling requestedCeiling closing
-
 /-- Book operations used by both cash views. A fee larger than the sale is
 a separate withdrawal. The limits view uses deposits and withdrawals. -/
 inductive Posting (J A S : Type) where

@@ -437,8 +437,6 @@ run_cmd do
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec
-  covers ``books.broker_cash.keeps_reserve ``Merrillfront.BrokerCash.keeps_reserve_spec
-  covers ``books.broker_cash.keeps_reserve ``Merrillfront.BrokerCash.funded_iff
   covers ``books.broker_cash.reconciles ``Merrillfront.BrokerCash.reconciles_spec
   covers ``books.broker_cash.reconciles ``Merrillfront.BrokerCash.read_and_reconcile
   covers ``books.broker_cash.plan ``Merrillfront.BrokerCash.Native.plan_spec
@@ -455,7 +453,6 @@ run_cmd do
   covers ``books.broker_cash.size ``Merrillfront.BrokerCash.Native.size_spec
   covers ``books.broker_cash.buying_power ``Merrillfront.BrokerCash.Native.purchases_funded
   covers ``books.broker_cash.plan ``Merrillfront.BrokerCash.Native.purchases_funded
-  covers ``books.broker_cash.keeps_reserve ``Merrillfront.BrokerCash.Native.reserve_kept
   covers ``books.broker_cash.plan ``Merrillfront.BrokerCash.Native.plan_returns
   -- The sale and purchase checks of an order review: when each accepts, the property holds.
   covers ``books.basket.check_buys ``Merrillfront.BrokerCash.Native.check_buys_spec

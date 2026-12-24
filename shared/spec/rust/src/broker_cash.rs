@@ -15,12 +15,6 @@ pub fn reconciles(
         == purchases as u128 + commissions as u128 + spread as u128 + closing as u128
 }
 
-/// Only protect cash that was available before trading. The two thresholds
-/// are rounded up because the closing balance is in whole cents.
-pub fn keeps_reserve(opening_ceiling: u64, requested_ceiling: u64, closing: u64) -> bool {
-    closing >= opening_ceiling || closing >= requested_ceiling
-}
-
 /// Inputs to the book after pricing and allocating commissions, in cents.
 #[derive(Clone, Copy)]
 pub struct SaleRow {

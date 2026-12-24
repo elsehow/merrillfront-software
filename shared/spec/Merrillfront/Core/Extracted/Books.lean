@@ -373,7 +373,7 @@ structure choice.Turn where
   net : Std.U64
 
 /-- [books::broker_cash::Purchase]
-    Source: 'src/broker_cash.rs', lines 34:0-41:1
+    Source: 'src/broker_cash.rs', lines 28:0-35:1
     Visibility: public -/
 structure broker_cash.Purchase where
   security : Std.Usize
@@ -384,7 +384,7 @@ structure broker_cash.Purchase where
   cad_basis : Option Std.U64
 
 /-- [books::broker_cash::Bought]
-    Source: 'src/broker_cash.rs', lines 326:0-330:1
+    Source: 'src/broker_cash.rs', lines 320:0-324:1
     Visibility: public -/
 structure broker_cash.Bought where
   shares : Std.U64
@@ -567,7 +567,7 @@ structure choice.Offer where
   entire : Bool
 
 /-- [books::broker_cash::Charges]
-    Source: 'src/broker_cash.rs', lines 313:0-320:1
+    Source: 'src/broker_cash.rs', lines 307:0-314:1
     Visibility: public -/
 structure broker_cash.Charges where
   minimum : Std.U128
@@ -592,7 +592,7 @@ structure choice.Settings where
   cash_last : alloc.vec.Vec Std.Usize
 
 /-- [books::broker_cash::Quote]
-    Source: 'src/broker_cash.rs', lines 301:0-307:1
+    Source: 'src/broker_cash.rs', lines 295:0-301:1
     Visibility: public -/
 structure broker_cash.Quote where
   security : Std.Usize
@@ -762,7 +762,7 @@ def rounding.power10 (exponent : Std.U32) : Result (Option Std.U128) := do
   rounding.power10_loop exponent 1#u128 0#u32
 
 /-- [books::broker_cash::narrow]:
-    Source: 'src/broker_cash.rs', lines 332:0-338:1 -/
+    Source: 'src/broker_cash.rs', lines 326:0-332:1 -/
 def broker_cash.narrow (x : Std.U128) : Result (Option Std.U64) := do
   if x > 18446744073709551615#u128
   then ok none
@@ -2378,7 +2378,7 @@ def rounding.units
 @[global_simps, irreducible] def choice.MONEY : Std.U32 := 23#u32
 
 /-- [books::broker_cash::cost]:
-    Source: 'src/broker_cash.rs', lines 423:0-433:1
+    Source: 'src/broker_cash.rs', lines 417:0-427:1
     Visibility: public -/
 def broker_cash.cost
   (row : broker_cash.Purchase) (spread : Std.U64) :
@@ -2393,7 +2393,7 @@ def broker_cash.cost
   | some with_commission => ok (U64.checked_add with_commission spread)
 
 /-- [books::broker_cash::price]:
-    Source: 'src/broker_cash.rs', lines 367:0-419:1
+    Source: 'src/broker_cash.rs', lines 361:0-413:1
     Visibility: public -/
 def broker_cash.price
   (quote : broker_cash.Quote) (charges : broker_cash.Charges)
@@ -2466,7 +2466,7 @@ def broker_cash.price
                              }, spread1))
 
 /-- [books::broker_cash::size]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 475:4-504:1
+    Source: 'src/broker_cash.rs', lines 469:4-498:1
     Visibility: public -/
 @[rust_loop_body]
 def broker_cash.size_loop.body
@@ -2509,7 +2509,7 @@ def broker_cash.size_loop.body
       }))
 
 /-- [books::broker_cash::size]: loop 0:
-    Source: 'src/broker_cash.rs', lines 475:4-504:1
+    Source: 'src/broker_cash.rs', lines 469:4-498:1
     Visibility: public -/
 @[rust_loop]
 def broker_cash.size_loop
@@ -2522,7 +2522,7 @@ def broker_cash.size_loop
     n1
 
 /-- [books::broker_cash::size]:
-    Source: 'src/broker_cash.rs', lines 467:0-504:1
+    Source: 'src/broker_cash.rs', lines 461:0-498:1
     Visibility: public -/
 def broker_cash.size
   (power : Std.U64) (quote : broker_cash.Quote) (charges : broker_cash.Charges)
@@ -6692,20 +6692,8 @@ def broker_cash.reconciles
   let i9 ← i7 + i8
   ok (i2 = i9)
 
-/-- [books::broker_cash::keeps_reserve]:
-    Source: 'src/broker_cash.rs', lines 20:0-22:1
-    Visibility: public -/
-def broker_cash.keeps_reserve
-  (opening_ceiling : Std.U64) (requested_ceiling : Std.U64) (closing : Std.U64)
-  :
-  Result Bool
-  := do
-  if closing >= opening_ceiling
-  then ok true
-  else ok (closing >= requested_ceiling)
-
 /-- [books::broker_cash::SaleRow]
-    Source: 'src/broker_cash.rs', lines 26:0-31:1
+    Source: 'src/broker_cash.rs', lines 20:0-25:1
     Visibility: public -/
 structure broker_cash.SaleRow where
   slot : Std.Usize
@@ -6714,7 +6702,7 @@ structure broker_cash.SaleRow where
   commission : Std.U64
 
 /-- [books::broker_cash::Posting]
-    Source: 'src/broker_cash.rs', lines 43:0-48:1
+    Source: 'src/broker_cash.rs', lines 37:0-42:1
     Visibility: public -/
 @[discriminant isize]
 inductive broker_cash.Posting where
@@ -6736,7 +6724,7 @@ inductive broker_cash.Posting where
 | Withdraw : Std.Usize → Std.U64 → broker_cash.Posting
 
 /-- [books::broker_cash::Plan]
-    Source: 'src/broker_cash.rs', lines 50:0-56:1
+    Source: 'src/broker_cash.rs', lines 44:0-50:1
     Visibility: public -/
 structure broker_cash.Plan where
   calls : alloc.vec.Vec broker_cash.Posting
@@ -6746,7 +6734,7 @@ structure broker_cash.Plan where
   commissions : Std.U64
 
 /-- [books::broker_cash::sales_at]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 64:4-87:1 -/
+    Source: 'src/broker_cash.rs', lines 58:4-81:1 -/
 @[rust_loop_body]
 def broker_cash.sales_at_loop.body
   (marks : Std.Usize) (limits : Std.Usize) (sales : Slice broker_cash.SaleRow)
@@ -6789,7 +6777,7 @@ def broker_cash.sales_at_loop.body
     ok (done (some (calls2, gross, commissions)))
 
 /-- [books::broker_cash::sales_at]: loop 0:
-    Source: 'src/broker_cash.rs', lines 64:4-87:1 -/
+    Source: 'src/broker_cash.rs', lines 58:4-81:1 -/
 @[rust_loop]
 def broker_cash.sales_at_loop
   (marks : Std.Usize) (limits : Std.Usize) (sales : Slice broker_cash.SaleRow)
@@ -6804,7 +6792,7 @@ def broker_cash.sales_at_loop
     (calls, gross, commissions, deferred, i)
 
 /-- [books::broker_cash::sales_at]:
-    Source: 'src/broker_cash.rs', lines 58:0-87:1 -/
+    Source: 'src/broker_cash.rs', lines 52:0-81:1 -/
 @[reducible]
 def broker_cash.sales_at
   (marks : Std.Usize) (limits : Std.Usize) (sales : Slice broker_cash.SaleRow)
@@ -6815,7 +6803,7 @@ def broker_cash.sales_at
     broker_cash.Posting) 0#u64 0#u64 0#u64 0#usize
 
 /-- [books::broker_cash::plan]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 105:4-147:1
+    Source: 'src/broker_cash.rs', lines 99:4-141:1
     Visibility: public -/
 @[rust_loop_body]
 def broker_cash.plan_loop.body
@@ -6876,7 +6864,7 @@ def broker_cash.plan_loop.body
       { calls := calls2, gross, marked, limits := reserved, commissions }))
 
 /-- [books::broker_cash::plan]: loop 0:
-    Source: 'src/broker_cash.rs', lines 105:4-147:1
+    Source: 'src/broker_cash.rs', lines 99:4-141:1
     Visibility: public -/
 @[rust_loop]
 def broker_cash.plan_loop
@@ -6894,7 +6882,7 @@ def broker_cash.plan_loop
     (calls, commissions, marked, reserved, j)
 
 /-- [books::broker_cash::plan]:
-    Source: 'src/broker_cash.rs', lines 91:0-147:1
+    Source: 'src/broker_cash.rs', lines 85:0-141:1
     Visibility: public -/
 def broker_cash.plan
   (marks : Std.Usize) (limits : Std.Usize) (day : Std.U64)
@@ -7080,7 +7068,7 @@ def Books.pooled
     country
 
 /-- [books::broker_cash::pool_room]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 161:4-171:1
+    Source: 'src/broker_cash.rs', lines 155:4-165:1
     Visibility: public -/
 @[rust_loop_body]
 def broker_cash.pool_room_loop.body
@@ -7113,7 +7101,7 @@ def broker_cash.pool_room_loop.body
   else ok (done true)
 
 /-- [books::broker_cash::pool_room]: loop 0:
-    Source: 'src/broker_cash.rs', lines 161:4-171:1
+    Source: 'src/broker_cash.rs', lines 155:4-165:1
     Visibility: public -/
 @[rust_loop]
 def broker_cash.pool_room_loop
@@ -7128,7 +7116,7 @@ def broker_cash.pool_room_loop
     country
 
 /-- [books::broker_cash::pool_room]:
-    Source: 'src/broker_cash.rs', lines 152:0-171:1
+    Source: 'src/broker_cash.rs', lines 146:0-165:1
     Visibility: public -/
 @[reducible]
 def broker_cash.pool_room
@@ -7139,7 +7127,7 @@ def broker_cash.pool_room
   broker_cash.pool_room_loop book account owner security quantity costs 0#usize
 
 /-- [books::broker_cash::Refusal]
-    Source: 'src/broker_cash.rs', lines 174:0-179:1
+    Source: 'src/broker_cash.rs', lines 168:0-173:1
     Visibility: public -/
 @[discriminant isize]
 inductive broker_cash.Refusal where
@@ -7918,7 +7906,7 @@ def Books.deposit
   ok { self with accounts := v }
 
 /-- [books::broker_cash::post]:
-    Source: 'src/broker_cash.rs', lines 183:0-217:1 -/
+    Source: 'src/broker_cash.rs', lines 177:0-211:1 -/
 def broker_cash.post
   (book : Books) (owner : Std.Usize) (posting : broker_cash.Posting) :
   Result ((core.result.Result (Option Sale) broker_cash.Refusal) × Books)
@@ -7953,7 +7941,7 @@ def broker_cash.post
     else ok (core.result.Result.Err broker_cash.Refusal.Cash, book1)
 
 /-- [books::broker_cash::execute]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 227:4-236:1
+    Source: 'src/broker_cash.rs', lines 221:4-230:1
     Visibility: public -/
 @[rust_loop_body]
 def broker_cash.execute_loop.body
@@ -7980,7 +7968,7 @@ def broker_cash.execute_loop.body
   else ok (done (core.result.Result.Ok sales, book))
 
 /-- [books::broker_cash::execute]: loop 0:
-    Source: 'src/broker_cash.rs', lines 227:4-236:1
+    Source: 'src/broker_cash.rs', lines 221:4-230:1
     Visibility: public -/
 @[rust_loop]
 def broker_cash.execute_loop
@@ -7995,7 +7983,7 @@ def broker_cash.execute_loop
     (book, sales, i)
 
 /-- [books::broker_cash::execute]:
-    Source: 'src/broker_cash.rs', lines 220:0-236:1
+    Source: 'src/broker_cash.rs', lines 214:0-230:1
     Visibility: public -/
 @[reducible]
 def broker_cash.execute
@@ -8006,7 +7994,7 @@ def broker_cash.execute
   broker_cash.execute_loop book owner calls (alloc.vec.Vec.new Sale) 0#usize
 
 /-- [books::broker_cash::Offered]
-    Source: 'src/broker_cash.rs', lines 241:0-246:1
+    Source: 'src/broker_cash.rs', lines 235:0-240:1
     Visibility: public -/
 structure broker_cash.Offered where
   slot : Std.Usize
@@ -8120,7 +8108,7 @@ def rounding.split
     else rounding.allocate amount weights total1
 
 /-- [books::broker_cash::priced_rows]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 262:4-276:1 -/
+    Source: 'src/broker_cash.rs', lines 256:4-270:1 -/
 @[rust_loop_body]
 def broker_cash.priced_rows_loop.body
   (offers : Slice broker_cash.Offered) (parts : Slice Std.U64)
@@ -8152,7 +8140,7 @@ def broker_cash.priced_rows_loop.body
   else ok (done (some rows))
 
 /-- [books::broker_cash::priced_rows]: loop 0:
-    Source: 'src/broker_cash.rs', lines 262:4-276:1 -/
+    Source: 'src/broker_cash.rs', lines 256:4-270:1 -/
 @[rust_loop]
 def broker_cash.priced_rows_loop
   (offers : Slice broker_cash.Offered) (parts : Slice Std.U64)
@@ -8165,7 +8153,7 @@ def broker_cash.priced_rows_loop
     (rows, i)
 
 /-- [books::broker_cash::priced_rows]:
-    Source: 'src/broker_cash.rs', lines 259:0-276:1 -/
+    Source: 'src/broker_cash.rs', lines 253:0-270:1 -/
 @[reducible]
 def broker_cash.priced_rows
   (offers : Slice broker_cash.Offered) (parts : Slice Std.U64) :
@@ -8175,7 +8163,7 @@ def broker_cash.priced_rows
     broker_cash.SaleRow) 0#usize
 
 /-- [books::broker_cash::price_group]:
-    Source: 'src/broker_cash.rs', lines 249:0-257:1
+    Source: 'src/broker_cash.rs', lines 243:0-251:1
     Visibility: public -/
 def broker_cash.price_group
   (offers : Slice broker_cash.Offered) (weights : Slice Std.U128)
@@ -8194,7 +8182,7 @@ def broker_cash.price_group
          broker_cash.priced_rows offers s
 
 /-- [books::broker_cash::assemble_sales]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 283:4-295:1
+    Source: 'src/broker_cash.rs', lines 277:4-289:1
     Visibility: public -/
 @[rust_loop_body]
 def broker_cash.assemble_sales_loop.body
@@ -8227,7 +8215,7 @@ def broker_cash.assemble_sales_loop.body
   else ok (done (some rows))
 
 /-- [books::broker_cash::assemble_sales]: loop 0:
-    Source: 'src/broker_cash.rs', lines 283:4-295:1
+    Source: 'src/broker_cash.rs', lines 277:4-289:1
     Visibility: public -/
 @[rust_loop]
 def broker_cash.assemble_sales_loop
@@ -8240,7 +8228,7 @@ def broker_cash.assemble_sales_loop
     (rows, i)
 
 /-- [books::broker_cash::assemble_sales]:
-    Source: 'src/broker_cash.rs', lines 280:0-295:1
+    Source: 'src/broker_cash.rs', lines 274:0-289:1
     Visibility: public -/
 @[reducible]
 def broker_cash.assemble_sales
@@ -8251,14 +8239,14 @@ def broker_cash.assemble_sales
     0#usize
 
 /-- [books::broker_cash::{impl core::clone::Clone for books::broker_cash::Charges}::clone]:
-    Source: 'src/broker_cash.rs', lines 312:9-312:14
+    Source: 'src/broker_cash.rs', lines 306:9-306:14
     Visibility: public -/
 def broker_cash.Charges.Insts.CoreCloneClone.clone
   (self : broker_cash.Charges) : Result broker_cash.Charges := do
   ok self
 
 /-- [books::broker_cash::limit_price]:
-    Source: 'src/broker_cash.rs', lines 343:0-357:1
+    Source: 'src/broker_cash.rs', lines 337:0-351:1
     Visibility: public -/
 def broker_cash.limit_price
   (mark : Std.U128) (mark_scale : Std.U32) (factor : Std.U128)
@@ -8285,7 +8273,7 @@ def broker_cash.limit_price
                     | _ => ok o3
 
 /-- [books::broker_cash::buying_power]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 442:4-460:1
+    Source: 'src/broker_cash.rs', lines 436:4-454:1
     Visibility: public -/
 @[rust_loop_body]
 def broker_cash.buying_power_loop.body
@@ -8319,7 +8307,7 @@ def broker_cash.buying_power_loop.body
         ok (done o2)
 
 /-- [books::broker_cash::buying_power]: loop 0:
-    Source: 'src/broker_cash.rs', lines 442:4-460:1
+    Source: 'src/broker_cash.rs', lines 436:4-454:1
     Visibility: public -/
 @[rust_loop]
 def broker_cash.buying_power_loop
@@ -8333,7 +8321,7 @@ def broker_cash.buying_power_loop
     (income, outgo, i)
 
 /-- [books::broker_cash::buying_power]:
-    Source: 'src/broker_cash.rs', lines 438:0-460:1
+    Source: 'src/broker_cash.rs', lines 432:0-454:1
     Visibility: public -/
 @[reducible]
 def broker_cash.buying_power

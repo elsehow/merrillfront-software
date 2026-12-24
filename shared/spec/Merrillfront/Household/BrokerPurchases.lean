@@ -565,30 +565,6 @@ theorem purchases_funded (opening prot : U64) (sales : Slice SaleRow) (s₁ powe
   obtain ⟨p1, p2⟩ := parts
   constructor <;> omega
 
-/-- If the books reconcile and the protected cash is the lower of the two
-ceilings, the closing balance keeps the reserve. -/
-theorem reserve_kept (opening prot : U64) (sales : Slice SaleRow) (s₁ power : U64)
-    (c : Charges) (bs : List Bought) (m l : Usize) (day : U64)
-    (buys : Slice books.broker_cash.Purchase) (spread : U64) (r : Plan)
-    (room : 2 * sales.val.length + 2 * buys.val.length + 4 ≤ Usize.max)
-    (hp : buying_power opening prot sales s₁ = .ok (some power))
-    (chain : Chain c power bs)
-    (agree : List.Forall₂ Agrees buys.val (posted bs))
-    (hs : spread.val = s₁.val + ((posted bs).map (·.spread.val)).sum)
-    (built : plan m l day sales buys spread = .ok (some r))
-    (closing openingCeiling requestedCeiling : U64)
-    (balanced : reconciles opening r.gross r.limits r.commissions spread closing = .ok true)
-    (protects : prot.val = min openingCeiling.val requestedCeiling.val) :
-    keeps_reserve openingCeiling requestedCeiling closing = .ok true := by
-  have funded := purchases_funded opening prot sales s₁ power c bs m l day buys spread r room hp
-    chain agree hs built
-  have spec := BrokerCash.funded_iff opening r.gross r.limits r.commissions spread closing
-    openingCeiling requestedCeiling balanced
-  obtain ⟨v, hv, iff⟩ := ok_of_spec spec
-  rw [hv]
-  have : v = true := iff.mpr (by omega)
-  rw [this]
-
 theorem clipped (x y : U64) :
     (core.num.U64.saturating_sub x y).val = x.val - y.val := by
   unfold core.num.U64.saturating_sub UScalar.saturating_sub
