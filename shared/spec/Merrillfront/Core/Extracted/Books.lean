@@ -42,7 +42,7 @@ structure taxes.returns.sales.Sale where
   loss_rule : taxes.returns.sales.LossRule
 
 /-- [taxes::Date]
-    Source: '../taxes/src/lib.rs', lines 218:0-218:15
+    Source: '../taxes/src/lib.rs', lines 225:0-225:15
     Name pattern: [taxes::Date]
     Visibility: public -/
 @[rust_type "taxes::Date"]

@@ -83,6 +83,12 @@ theorem index_inv {v : alloc.vec.Vec α} {i : Usize} {a : α} :
   show (match v.val[i.val]? with | none => _ | some x => _) = _ ↔ _
   split <;> simp_all
 
+theorem set_inv {v : alloc.vec.Vec α} {i : Usize} {a : α} {b : α → alloc.vec.Vec α} :
+    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice α) v i = .ok (a, b) ↔ v.val[i.val]? = some a ∧ b = v.set i := by
+  rw [alloc.vec.Vec.index_mut_slice_index, alloc.vec.Vec.index_mut_usize, ← alloc.vec.Vec.index_slice_index]
+  change Std.bind _ _ = _ ↔ _
+  simp only [bind_inv, index_inv, Result.ok.injEq, Prod.mk.injEq]; grind
+
 theorem push_inv {v w : alloc.vec.Vec α} {a : α} : alloc.vec.Vec.push v a = .ok w ↔ w.val = v.val ++ [a] := by
   have fits := w.property
   unfold alloc.vec.Vec.push; dsimp only; split
@@ -112,11 +118,19 @@ theorem assert_inv {p : Prop} [Decidable p] {u : Unit} : massert p = .ok u ↔ p
 
 theorem nat_inv {g : I128} {y : U128} : taxes.to_nat g = .ok y ↔ y.val = g.val.toNat := ok_unique (to_nat_spec g)
 
+theorem signed_inv {x : U128} {g : I128} : taxes.signed x = .ok g ↔ g.val = x.val := by
+  have := x.hBounds; have := g.hBounds
+  unfold taxes.signed
+  simp only [lift, bind_ok, bind_inv, assert_inv, Result.ok.injEq, IScalar.le_equiv, IScalar.eq_equiv, UScalar.hcast_val_eq, Int.bmod]
+  simp at *
+  constructor
+  · rintro ⟨h, h'⟩; split at * <;> omega
+  · intro h; split <;> omega
 end Steps
 
 /-- What each step of a run gave, from what the run returned. -/
 macro "back" : tactic => `(tactic| try simp only [bind_inv, ite_inv, add_inv, mul_inv, take_inv, div_inv,
-  iadd_inv, isub_inv, assert_inv, sub_inv, nat_inv, min_inv, max_inv, over_inv, index_inv, push_inv, zero_iff, UScalar.lt_equiv,
+  iadd_inv, isub_inv, assert_inv, sub_inv, nat_inv, min_inv, max_inv, over_inv, index_inv, set_inv, push_inv, signed_inv, zero_iff, UScalar.lt_equiv,
   UScalar.le_equiv, UScalar.ofNatCore_val_eq, Usize.ofNatCore_val_eq,
   IScalar.eq_equiv, IScalar.lt_equiv, IScalar.le_equiv, IScalar.ofInt_val_eq,
   alloc.vec.Vec.len, Prod.exists, Prod.mk.injEq, uncurry_apply_pair, Result.ok.injEq, ControlFlow.cont.injEq,
@@ -180,15 +194,46 @@ theorem sum_loop [AddMonoid τ] (xs : List ε) (at_ : σ → ℕ) (read : σ →
   generalize xs.drop (at_ s) = l; generalize read s = t
   induction l generalizing t <;> simp_all [add_assoc]
 
-/-- A loop that pushes one value for each item. -/
+/-- A loop that pushes one value for each item, or none for some. -/
+theorem pick_loop (xs : List ε) (at_ : σ → ℕ) (read : σ → List τ) (out : β → List τ) (g : ε → Option τ)
+    (step : ∀ s o, body s = .ok o → match o with
+      | .done y => xs[at_ s]? = none ∧ out y = read s
+      | .cont s' => ∃ e, xs[at_ s]? = some e ∧ at_ s' = at_ s + 1 ∧ read s' = read s ++ (g e).toList)
+    (run : loop body s = .ok y) : out y = read s ++ (xs.drop (at_ s)).filterMap g := by
+  rw [fold_loop xs at_ read out (fun t e => t ++ (g e).toList) step run]
+  generalize xs.drop (at_ s) = l; generalize read s = t
+  induction l generalizing t with
+  | nil => simp
+  | cons e l ih => cases h : g e <;> simp [ih, h]
+
 theorem push_loop (xs : List ε) (at_ : σ → ℕ) (read : σ → List τ) (out : β → List τ) (g : ε → τ)
     (step : ∀ s o, body s = .ok o → match o with
       | .done y => xs[at_ s]? = none ∧ out y = read s
       | .cont s' => ∃ e, xs[at_ s]? = some e ∧ at_ s' = at_ s + 1 ∧ read s' = read s ++ [g e])
     (run : loop body s = .ok y) : out y = read s ++ (xs.drop (at_ s)).map g := by
-  rw [fold_loop xs at_ read out (fun t e => t ++ [g e]) step run]
-  generalize xs.drop (at_ s) = l; generalize read s = t
-  induction l generalizing t <;> simp_all
+  rw [pick_loop xs at_ read out (some ∘ g) step run, List.filterMap_eq_map]
+
+/-- **A loop that makes a table**: one entry for each item, in order, each
+related to its item. -/
+theorem table_loop (xs : List ε) (at_ : σ → ℕ) (read : σ → List τ) (out : β → List τ) (R : τ → ε → Prop)
+    (step : ∀ s o, body s = .ok o → match o with
+      | .done y => xs[at_ s]? = none ∧ out y = read s
+      | .cont s' => ∃ e r, xs[at_ s]? = some e ∧ at_ s' = at_ s + 1 ∧ read s' = read s ++ [r] ∧ R r e)
+    (run : loop body s = .ok y) (start : read s = [] ∧ at_ s = 0) : List.Forall₂ R (out y) xs := by
+  have := list_loop xs at_ (fun s l y => ∀ d, List.Forall₂ R (read s) d → List.Forall₂ R (out y) (d ++ l)) (fun s o h => ?_) run [] (by simp [start.1])
+  · simpa [start.2] using this
+  · have := step s o h
+    cases o with
+    | done => simp_all
+    | cont s' =>
+      obtain ⟨e, r, he, hi, hr, hR⟩ := this
+      exact ⟨e, he, hi, fun l y h d hd => by simpa using h (d ++ [e]) (hr ▸ List.rel_append hd (by simp [hR]))⟩
+
+/-- An entry of a table of people is its person's. -/
+theorem table_at {n : ℕ} {l : List τ} {R : τ → Fin n → Prop} (h : List.Forall₂ R l (List.finRange n)) {p : Fin n} {r : τ}
+    (hr : l[p.val]? = some r) : R r p := by
+  obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp hr
+  simpa using (List.forall₂_iff_get.mp h).2 p.val hi (by simp)
 
 end Loops
 

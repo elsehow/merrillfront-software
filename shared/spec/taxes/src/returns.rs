@@ -1604,6 +1604,7 @@ pub fn stock_reduction(gains: u128, foreign_loss: u128, domestic_loss: u128) -> 
 }
 
 pub mod member_sales;
+pub mod reading;
 pub mod sales;
 
 /// Only the income used by the foreign tax credit changes: its gross income,

@@ -101,6 +101,13 @@ pub fn to_nat(gain: i128) -> u128 {
     }
 }
 
+/// A natural number as a gain. One too large for a gain is refused.
+pub fn signed(x: u128) -> i128 {
+    let gain = x as i128;
+    assert!(0 <= gain);
+    gain
+}
+
 /// A loss as a natural number, nothing if it is a gain (`(-gain).toNat`).
 pub fn loss(gain: i128) -> u128 {
     if gain < 0 {
