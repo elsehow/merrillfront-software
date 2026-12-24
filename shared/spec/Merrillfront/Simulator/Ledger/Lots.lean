@@ -1607,7 +1607,7 @@ theorem purchase_eq : books.lots.PURCHASE_HOLDING = 2#usize := by
 
 /-! ## The opening state
 
-The shell opens a sleeve with no lots, a zero cache and zero totals, nothing received, and one
+`lots::open` opens a sleeve with no lots, a zero cache and zero totals, nothing received, and one
 empty shard per eight pools (three accounts, each pooling Canada, all with the same empty
 books). The invariant holds there, so the statements above are not vacuous. -/
 

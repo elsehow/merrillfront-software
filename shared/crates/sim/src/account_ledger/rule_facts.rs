@@ -677,13 +677,13 @@ impl Ledger {
 
         let mut sheltered = vec![];
         for (a, account) in self.ledger.state.cash.accounts.iter().enumerate() {
-            if a == self.taxable {
+            if a == self.terms.taxable {
                 continue;
             }
             let [stock, bond] = stated.funds[a]
                 .clone()
                 .expect("a sheltered account's funds are named");
-            let bought = |k: usize| self.ledger.held.bought[a][k].map(|day| naive(date_of(day)));
+            let bought = |k: usize| self.ledger.bought[a][k].map(|day| naive(date_of(day)));
             sheltered.push(ShelteredAccount {
                 account: a,
                 name: stated.names[a].clone(),
@@ -700,8 +700,8 @@ impl Ledger {
                     stock: bought(STOCK),
                     bond: bought(BOND),
                 },
-                withholding_rate: if self.pretax[a] {
-                    Decimal::from_i128_with_scale(i128::from(self.withheld[a].0), 12)
+                withholding_rate: if self.terms.pretax[a] {
+                    Decimal::from_i128_with_scale(i128::from(self.terms.withheld[a].0), 12)
                 } else {
                     Decimal::ZERO
                 },
@@ -721,7 +721,7 @@ impl Ledger {
             sheltered,
             stock_buy: quote(STOCK),
             bond_buy: quote(BOND),
-            cash_usd: dollars(self.ledger.state.cash.accounts[self.taxable].cash),
+            cash_usd: dollars(self.ledger.state.cash.accounts[self.terms.taxable].cash),
             window,
         })
     }

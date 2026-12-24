@@ -30,7 +30,7 @@ fn opened(month: u32, position: TaxPosition) -> Result<Ledger, String> {
 
 /// A quiet month: its dues fall and are paid from the cash.
 fn quiet_month(l: &mut Ledger, month: usize) {
-    l.begin_month(month);
+    l.begin_month(month, [0; 3], 0.).unwrap();
     l.pay(month, 0., 0., 0., 0.).unwrap();
     l.grow([0.; 2]);
 }

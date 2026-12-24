@@ -287,7 +287,7 @@ phase is called on, its lots read by the household `g` (`Rep`), the death's gain
 and the law's facts at the death: no US deemed sale, Canada counting a block as its owners hold it, and
 no third country. -/
 theorem deemed_residual (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
-    {s4 : Month.MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S} {year : TaxYear}
+    {s4 : Month.MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool)} {year : TaxYear}
     {law : Laws J P W Status Rates year} {g x' : Household J P (Fin N) Sec W Status Item Carry}
     {o : Outside J P (Fin N) Sec W Status Rates Item} {da : Month.DeathArgs} {ev : books.ledger.Death}
     {e : LifeEvent P Status} {dead : Fin 2} {ops : List (Books.Op J P (Fin N) Sec)}

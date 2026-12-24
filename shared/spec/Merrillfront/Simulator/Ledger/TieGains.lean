@@ -34,7 +34,7 @@ namespace Merrillfront.Simulator.Ledger.TieGains
 open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger
   Merrillfront.Simulator.Ledger.Month Merrillfront.Simulator.Ledger.Journal Merrillfront.Simulator.Ledger.Lots
 
-variable {J P Sec W Status Item Carry Election : Type} {Rates : J → Type} {N : ℕ} {L S Z : Type}
+variable {J P Sec W Status Item Carry Election : Type} {Rates : J → Type} {N : ℕ} {L Z : Type}
 
 /-! ## 1. The correspondence -/
 
@@ -327,7 +327,7 @@ theorem step_register_nil (plans : Plans J W) (identical : J → Sec → Sec →
 
 omit [FinEnum J] [FinEnum P] in
 /-- **A death with no event keeps the gain tallies and the rows.** -/
-theorem deathPhase_none_tallies {M : Spec J P Sec W N L} {BI : books.ledger.Bequest L} {s s' : MState M S}
+theorem deathPhase_none_tallies {M : Spec J P Sec W N L} {BI : books.ledger.Bequest L} {s s' : MState M}
     {a : DeathArgs} (hn : a.death = none) (h : deathPhase BI s a = Result.ok s') :
     s'.g.tallies.gains = s.g.tallies.gains ∧ s'.g.tallies.rows = s.g.tallies.rows := by
   refine ⟨?_, congrArg Prod.fst (TieRows.deathPhase_rows h)⟩
@@ -338,7 +338,7 @@ theorem deathPhase_none_tallies {M : Spec J P Sec W N L} {BI : books.ledger.Bequ
   rw [hout] at h
   subst hpost
   simp only [bind_ok] at h
-  obtain ⟨-, _, -, hg, -, -⟩ := finish_spec h
+  obtain ⟨-, _, -, hg, -⟩ := finish_spec h
   rw [hg]
 
 /-- **The ledger's death keeps the correspondence of the gain tallies with the specification's.** From
@@ -347,7 +347,7 @@ events before it, the death's gain told as `TieDied.DeathGain` says and the law'
 death phase and the specification's death of the same person leave tallies standing for the register
 after, the deemed gain being the same figure on the two sides (`Tie.deemed_residual`). -/
 theorem died_gains (Rl : Reading J P Sec N) (pool : Fin 2 → ℕ)
-    {s4 s5 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S} {year : TaxYear}
+    {s4 s5 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool)} {year : TaxYear}
     {law : Laws J P W Status Rates year} {g x' : Household J P (Fin N) Sec W Status Item Carry}
     {o : Outside J P (Fin N) Sec W Status Rates Item} {da : DeathArgs} {ev : books.ledger.Death}
     {e : LifeEvent P Status} {dead : Fin 2} {ops : List (Books.Op J P (Fin N) Sec)}
@@ -380,7 +380,7 @@ theorem died_gains (Rl : Reading J P Sec N) (pool : Fin 2 → ℕ)
     have := Result.ok_injective hpass
     subst this
     obtain ⟨-, -, -, -, -, hc⟩ := hpost
-    obtain ⟨-, p, -, hg, -, -⟩ := finish_spec h2
+    obtain ⟨-, p, -, hg, -⟩ := finish_spec h2
     intro i j
     rw [hg]
     have := hc i j

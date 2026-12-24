@@ -952,7 +952,7 @@ variable {M : Spec J P Sec W N L}
 /-- What the payment from cash needs of its arguments: the taxable index is one of the ledger's
 accounts, the spending order names accounts of the ledger and `pretax` has an entry for each of
 them, and the ledger has no more accounts than the books. -/
-def PayCashPre (M : Spec J P Sec W N L) {S : Type} (s : MState M S) (a : PayCashArgs) : Prop :=
+def PayCashPre (M : Spec J P Sec W N L) (s : MState M) (a : PayCashArgs) : Prop :=
   a.taxable.val < s.g.cash.accounts.val.length ∧
   (∀ x ∈ a.order.val, x.val < s.g.cash.accounts.val.length ∧ x.val < a.pretax.val.length) ∧
   s.g.cash.accounts.val.length ≤ N
@@ -960,8 +960,8 @@ def PayCashPre (M : Spec J P Sec W N L) {S : Type} (s : MState M S) (a : PayCash
 /-- **The payment phase from cash returns** whenever its arguments are in range, every outcome a
 refusal included, and appends its entries to the journal (`pay_cash_posts`). It needs no contract
 of the lots, which it does not touch, and no `Failure::Unfit`, which it cannot return. -/
-theorem payCashPhase_returns {S : Type} (s : MState M S) (a : PayCashArgs) (hpre : PayCashPre M s a) :
-    ∃ r s', payCashPhase s a = Result.ok (r, s') ∧ (mjournal (M := M) (S := S)).appends s s' := by
+theorem payCashPhase_returns (s : MState M) (a : PayCashArgs) (hpre : PayCashPre M s a) :
+    ∃ r s', payCashPhase s a = Result.ok (r, s') ∧ (mjournal (M := M)).appends s s' := by
   unfold payCashPhase
   obtain ⟨htl, hord, hlN⟩ := hpre
   obtain ⟨out, hout, hpost⟩ := spec_ok_val (pay_cash_posts s.g.cash s.g.who a.taxable a.month a.income

@@ -6,7 +6,7 @@ public import Merrillfront.Simulator.Ledger.DuesFall
 /-!
 # The start of a month
 
-The ledger begins a month with the household's estimate of the open year's tax (`ledger::begin_month`), which
+The ledger begins a month with the household's estimate of the open year's tax (`ledger::estimate_ahead`), which
 caps the instalments of the open year that fall in it. It makes one only in a month in which an instalment
 falls (`falling`), of the state as it stands, and touches nothing else (`begin_month_estimate`,
 `begin_only`). The month of a run's month is the calendar's (`month_of_eq`).
@@ -79,7 +79,7 @@ open year falls in it: then the estimate is what `estimate_open` makes of the ta
 assessed of the state as it stands. -/
 theorem begin_month_estimate {A : Type} (AI : books.ledger.Engine A) (st : books.ledger.State) (a : A)
     (c : books.ledger.Calendar) (m : Usize) (fx : U64) :
-    books.ledger.begin_month AI st a c m fx =
+    books.ledger.estimate_ahead AI st a c m fx =
       if falling (monthOf c m).val then do
         let rt ← books.ledger.assess_year AI a c st m false st.tallies.gains fx
         match rt with
@@ -92,7 +92,7 @@ theorem begin_month_estimate {A : Type} (AI : books.ledger.Engine A) (st : books
       else .ok (.Ok (), st) := by
   have us : (books.paying.US).val = 0 := by simp only [books.paying.US]; rfl
   have ca : (books.paying.CANADA).val = 1 := by simp only [books.paying.CANADA]; rfl
-  unfold books.ledger.begin_month falling
+  unfold books.ledger.estimate_ahead falling
   rw [month_of_eq]
   simp only [bind_ok, DuesFall.of_eq, us, ca, instalment_in_eq]
   cases fallsFor 0 (monthOf c m).val <;> cases fallsFor 1 (monthOf c m).val <;>
@@ -112,7 +112,7 @@ posts nothing. -/
 def _root_.Merrillfront.Simulator.Ledger.Journal.Ghost.begin {A : Type} (AI : books.ledger.Engine A)
     (s : Ghost J P Sec W N) (a : A) (c : books.ledger.Calendar) (month : Usize) (fx : U64) :
     Result (core.result.Result Unit books.postings.Fault × Ghost J P Sec W N) := do
-  let (r, st') ← books.ledger.begin_month AI ⟨s.cash, s.tallies, s.who, s.pay, s.annual, s.owing, s.estimate⟩ a c
+  let (r, st') ← books.ledger.estimate_ahead AI ⟨s.cash, s.tallies, s.who, s.pay, s.annual, s.owing, s.estimate⟩ a c
     month fx
   let s' : Ghost J P Sec W N :=
     { s with cash := st'.cash, tallies := st'.tallies, who := st'.who, pay := st'.pay,

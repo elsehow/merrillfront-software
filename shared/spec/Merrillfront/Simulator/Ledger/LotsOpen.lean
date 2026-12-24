@@ -375,7 +375,7 @@ structure OpenLot where
   basis : Array U64 2#usize
   cost : U64
 
-/-- The shell's receipt of one opening lot. -/
+/-- The ledger's receipt of one opening lot. -/
 def Inheriting.receiveLot (lots : Inheriting) (o : OpenLot) : Result (core.result.Result Unit Str × Inheriting) := do
   let (r, index', shards') ← books.lots.receive intake poolBook (lots.sleeves o.sleeve).index
     (lots.sleeves o.sleeve).shards o.holding o.pool o.day o.q o.basis o.cost
@@ -388,7 +388,7 @@ theorem Inheriting.receiveLot_eq (lots : Inheriting) (o : OpenLot) {r index' sha
   rw [Inheriting.receiveLot, h, bind_ok]
   rfl
 
-/-- What the shell must give of one opening lot: its holding is one of the three, its pool is one of the
+/-- What an opening lot must be: its holding is one of the three, its pool is one of the
 index's, and its day is its date. -/
 structure OpenLot.Ok (lots : Inheriting) (o : OpenLot) : Prop where
   hold : o.holding.val < 3
@@ -549,7 +549,7 @@ theorem open_step (R : Reading J P Sec N) (lots : Inheriting) (bs : Fin 2 → �
 
 end Step
 
-/-- The shell's opening lots, received in order; a refusal stops it. -/
+/-- The opening lots, received in order; a refusal stops it. -/
 def Inheriting.openLots : Inheriting → List OpenLot → Result (core.result.Result Unit Str × Inheriting)
   | lots, [] => Result.ok (core.result.Result.Ok (), lots)
   | lots, o :: rest => do
@@ -571,7 +571,7 @@ theorem receiveLot_pools (lots : Inheriting) (o : OpenLot) (r : core.result.Resu
     exact (receive_frame _ _ _ _ _ _ _ _ _ _ _ _ _ hr).2
   · simp [ht]
 
-/-- The opening lots keep the gains and rows the shell lends the lots. -/
+/-- The opening lots keep the gains and rows lent the lots. -/
 theorem openLots_tallies : ∀ (os : List OpenLot) (lots : Inheriting) (r : core.result.Result Unit Str)
     (lots' : Inheriting), lots.openLots os = Result.ok (r, lots') → lots'.gains = lots.gains ∧ lots'.rows = lots.rows
   | [], lots, r, lots', h => by
@@ -604,7 +604,7 @@ def openOps (R : Reading J P Sec N) (base : Fin N → Holding P) (title : ℕ �
     (os : List OpenLot) : List (Books.Op J P (Fin N) Sec) :=
   os.flatMap fun o => lotOps R base (title o.holding.val) o
 
-/-- **The opening lots, received.** If the shell's opening lots are all accepted, the real lots still stand
+/-- **The opening lots, received.** If the opening lots are all accepted, the real lots still stand
 for books, and the household's books after the lots' operations (`openOps`) read them, `title i` being the
 owners of the `i`th holding named by the persons. -/
 theorem open_all (R : Reading J P Sec N) (base : Fin N → Holding P) (title : ℕ → Ownership P)
@@ -696,11 +696,11 @@ def openingOps (R : Reading J P Sec N) (base : Fin N → Holding P) (title : ℕ
     (os : List OpenLot) (xs : List (ShelterLot J Sec N)) : List (Books.Op J P (Fin N) Sec) :=
   taxableOps R base title os ++ shelterOps xs
 
-/-- **The opening.** For the opening the shell performs and accepts, the real lots are in the invariant
+/-- **The opening.** For an opening the ledger accepts, the real lots are in the invariant
 (`LInv`: both sleeves stand for books, each sleeve's purchase pool is the household's `pool s`) and the
 household's books after the taxable lots' operations (`taxableOps`: each lot's holding's owners, then
 the purchase holding's, `title i` naming the owners of the `i`th holding by the persons) read them (`Rep`). The
-shell facts it takes: each sleeve is what the constructor `lots::open` returned for the same units of the
+facts of the ledger it takes: each sleeve is what the constructor `lots::open` returned for the same units of the
 three holdings (`ShellOpening`); the purchase pool of sleeve `s` is `pool s`; the
 household's books are empty, their taxable account keyed by lot in the US and pooled in Canada; every
 opening lot is named to a holding of the three and a pool of its sleeve's, dated by its day; and the

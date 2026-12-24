@@ -44,8 +44,7 @@ theorem pooled_flags (pooled : alloc.vec.Vec Bool) (hp : pooled.val = [false, tr
   rw [hp]
   simp [List.ofFn_succ, pools]
 
-/-- **The opening state keeps the invariant**, from the opened shard: `k` copies of it (the shell's
-`vec![Shard(..); shards]`) cover every pool, and the index starts empty with a zero cache. -/
+/-- **The opening state keeps the invariant**, from the opened shard: `k` copies of it (`lots::blanks`) cover every pool, and the index starts empty with a zero cache. -/
 theorem opening_state (index : books.lots.Index) (shards : Slice books.Books) (raw : books.Books)
     (b : RustSpecBooks 2 Acct) (ok : ShardOk raw b) (empty : ∀ a, b.holdings.lots a = []) (k : ℕ)
     (copies : shards.val = List.replicate k raw) (covers : index.pools.val.length ≤ 8 * k)

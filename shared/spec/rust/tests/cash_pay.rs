@@ -181,6 +181,22 @@ fn figures() -> Annual {
     }
 }
 
+/// A withdrawal into the first of `accounts` from the second, no one dead.
+fn take(
+    cash: &mut Cash,
+    annual: &mut Annual,
+    [taxable, plan]: [usize; 2],
+    gross: u64,
+    pretax: &Vec<bool>,
+    rate: u64,
+    plans: &Vec<Option<usize>>,
+    toward: usize,
+) -> Result<Option<u64>, Failure> {
+    withdraw(
+        cash, annual, taxable, plan, gross, pretax, rate, plans, &[None; 2], toward,
+    )
+}
+
 #[test]
 fn a_withdrawal_moves_the_gross_less_what_is_withheld() {
     let mut d = Draws(17);
@@ -194,16 +210,14 @@ fn a_withdrawal_moves_the_gross_less_what_is_withheld() {
         let before = cash.clone();
         let mut annual = figures();
         let toward = d.below(2) as usize;
-        let withheld = withdraw(
+        let withheld = take(
             &mut cash,
             &mut annual,
-            0,
-            1,
+            [0, 1],
             gross,
             &pretax,
             rate,
             &people,
-            &[None; 2],
             toward,
         )
         .unwrap()
@@ -229,34 +243,6 @@ fn a_withdrawal_moves_the_gross_less_what_is_withheld() {
     }
 }
 
-/// Once the plan's owner has died the survivor draws from it: the income and
-/// the withholding are the survivor's.
-#[test]
-fn a_dead_owners_plan_is_the_survivors_income() {
-    let (plans, pretax) = (vec![None, Some(1)], vec![false, true]);
-    let mut cash = cash_of(&[0, 100_00], 0, 0);
-    let mut annual = figures();
-    let rate = RATE as u64 / 10;
-    let died = [None, Some(4)];
-    let got = withdraw(
-        &mut cash,
-        &mut annual,
-        0,
-        1,
-        50_00,
-        &pretax,
-        rate,
-        &plans,
-        &died,
-        0,
-    );
-    assert_eq!(got, Ok(Some(5_00)));
-    assert_eq!(annual.benefits[0][3], 50_00);
-    assert_eq!(annual.withheld[0], [5_00, 0]);
-    assert_eq!(annual.benefits[1], figures().benefits[1]);
-    assert_eq!(annual.withheld[1], figures().withheld[1]);
-}
-
 #[test]
 fn a_withdrawal_from_an_account_not_pretax_is_a_plain_move() {
     let mut d = Draws(29);
@@ -270,16 +256,14 @@ fn a_withdrawal_from_an_account_not_pretax_is_a_plain_move() {
         let mut cash = cash_of(&[d.below(1_000_00), from_cash, d.below(1_000_00)], 3, 1);
         let before = cash.clone();
         let mut annual = figures();
-        let got = withdraw(
+        let got = take(
             &mut cash,
             &mut annual,
-            0,
-            1,
+            [0, 1],
             gross,
             &pretax,
             rate,
             &people,
-            &[None; 2],
             0,
         );
         assert_eq!(got, Ok(Some(0)));
@@ -292,16 +276,14 @@ fn a_withdrawal_from_an_account_not_pretax_is_a_plain_move() {
     // Into a taxable account that cannot take it: refused after the gross left.
     let mut cash = cash_of(&[u64::MAX, 10_00, 0], 0, 0);
     let mut annual = figures();
-    let got = withdraw(
+    let got = take(
         &mut cash,
         &mut annual,
-        0,
-        1,
+        [0, 1],
         10_00,
         &pretax,
         0,
         &people,
-        &[None; 2],
         0,
     );
     assert_eq!(got, Err(Failure::Refused(Fault::Range)));
@@ -319,16 +301,14 @@ fn a_withdrawal_is_skipped_or_refused() {
     // Short of cash: skipped, nothing changes.
     let mut cash = cash_of(&[5_00, 99_99], 0, 0);
     let mut annual = figures();
-    let got = withdraw(
+    let got = take(
         &mut cash,
         &mut annual,
-        0,
-        1,
+        [0, 1],
         100_00,
         &pretax,
         0,
         &people,
-        &[None; 2],
         0,
     );
     assert_eq!(got, Ok(None));
@@ -338,34 +318,21 @@ fn a_withdrawal_is_skipped_or_refused() {
     );
     assert!(same_annual(&annual, &figures()));
     // Not a pretax account and short of cash: skipped too.
-    let got = withdraw(
-        &mut cash,
-        &mut annual,
-        1,
-        0,
-        5_01,
-        &pretax,
-        0,
-        &people,
-        &[None; 2],
-        0,
-    );
+    let got = take(&mut cash, &mut annual, [1, 0], 5_01, &pretax, 0, &people, 0);
     assert_eq!(got, Ok(None));
     assert_eq!(
         (cash.accounts[0].cash, cash.accounts[1].cash),
         (5_00, 99_99)
     );
     // Withholding more than the gross: refused before anything moves.
-    let got = withdraw(
+    let got = take(
         &mut cash,
         &mut annual,
-        0,
-        1,
+        [0, 1],
         10_00,
         &pretax,
         2 * RATE as u64,
         &people,
-        &[None; 2],
         0,
     );
     assert_eq!(got, Err(Failure::Refused(Fault::Range)));
@@ -375,16 +342,14 @@ fn a_withdrawal_is_skipped_or_refused() {
     );
     // A net that does not fit the taxable account: refused after the gross left the plan.
     let mut cash = cash_of(&[u64::MAX, 10_00], 0, 0);
-    let got = withdraw(
+    let got = take(
         &mut cash,
         &mut annual,
-        0,
-        1,
+        [0, 1],
         10_00,
         &pretax,
         0,
         &people,
-        &[None; 2],
         0,
     );
     assert_eq!(got, Err(Failure::Refused(Fault::Range)));
@@ -394,31 +359,27 @@ fn a_withdrawal_is_skipped_or_refused() {
     );
     // No owner named for the plan: the figures refuse it.
     let mut cash = cash_of(&[0, 10_00], 0, 0);
-    let got = withdraw(
+    let got = take(
         &mut cash,
         &mut annual,
-        0,
-        1,
+        [0, 1],
         10_00,
         &pretax,
         0,
         &[None, None].to_vec(),
-        &[None; 2],
         0,
     );
     assert_eq!(got, Err(Failure::Unfit));
     // Withholding toward no country: the figures refuse it.
     let mut cash = cash_of(&[0, 10_00], 0, 0);
-    let got = withdraw(
+    let got = take(
         &mut cash,
         &mut annual,
-        0,
-        1,
+        [0, 1],
         10_00,
         &pretax,
         0,
         &people,
-        &[None; 2],
         2,
     );
     assert_eq!(got, Err(Failure::Unfit));

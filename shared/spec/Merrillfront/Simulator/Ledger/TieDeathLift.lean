@@ -25,7 +25,7 @@ open Aeneas Aeneas.Std Merrillfront Merrillfront.RustBooks Merrillfront.Monthly 
   Merrillfront.Simulator.Ledger.Lots Merrillfront.Simulator.Ledger.Journal Merrillfront.Simulator.Ledger.Month
 
 variable {J P Sec W Status Item Carry : Type} {Rates : J → Type} {year : TaxYear}
-  [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P] {N : ℕ} {Z S : Type}
+  [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P] {N : ℕ} {Z : Type}
 
 /-- **The share of each holding's lots the ledger is told the US steps up, on one reading**: for each
 block of the shards `bs`, read by the household's books at the slots `slotOf`, the fraction of it the US law
@@ -146,10 +146,10 @@ ledger is told to deem the pools sold exactly when Canada's law deems the dead o
 cents as they are and Canada at the lots' rate, which is not zero (`us_cents`, `fx_pos`, `ca_cents`). Facts
 about the law: the US deems no sale at a death, Canada steps nothing up and counts a block as its owners hold
 it (`nodeem`, `nostep`, `counts`), and the two are the only countries (`countries`). A holding's step that
-gives the whole of a lot starts on the US inherited start of the death's date (`start`; the shell's
-`DeathArgs` building, `owners.rs`). -/
+gives the whole of a lot starts on the US inherited start of the death's date (`start`; proved of the
+ledger's steps, `Lots.Held.deaths_start`). -/
 theorem death_keeps_lotsCorr_month (R : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
-    {s s' : MState (inheritingSpec (W := W) (Z := Z) R pool) S} {a : DeathArgs} {ev : books.ledger.Death}
+    {s s' : MState (inheritingSpec (W := W) (Z := Z) R pool)} {a : DeathArgs} {ev : books.ledger.Death}
     (hev : a.death = some ev) (hpre : DeathPre inheritingBI (inheritingSpec (W := W) (Z := Z) R pool) s a)
     {h h' : Household J P (Fin N) Sec W Status Item Carry}
     (hc : LotsCorr (inheritingSpec (W := W) (Z := Z) R pool) s h)
@@ -201,7 +201,7 @@ theorem death_keeps_lotsCorr_month (R : Lots.Reading J P Sec N) (pool : Fin 2 �
       s.lots a.month ev a.quote hd q0 q1 hq g0 g1 l1 l2 h0 h1)
     rw [hev, hout] at hpass
     obtain ⟨-, -, -, -, hl2, -⟩ := hpost
-    obtain ⟨-, -, -, -, hs'l, -⟩ := finish_spec h2
+    obtain ⟨-, -, -, -, hs'l⟩ := finish_spec h2
     rw [hs'l, ← hl2, Result.ok_injective hpass]
   -- the size each sleeve's passing is proved for, from `DeathPre`
   have z : (0#usize).val < 2 := by simp

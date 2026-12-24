@@ -60,6 +60,15 @@ theorem Inheriting.withSleeve_self (lots : Inheriting) (s : Fin 2) :
 @[simp] theorem Inheriting.withSleeve_steps (lots : Inheriting) (s index shards losses) :
     (lots.withSleeve s index shards losses).steps = lots.steps := rfl
 
+/-- **The ledger's lots `held` are `lots`** but for what an order sets before it reads them (`ledger::carry_out`):
+the day, and the year's gains and rows. -/
+def Same (held lots : Inheriting) : Prop :=
+  ∃ day gains rows, held = { lots with day, gains, rows }
+
+theorem Same.sleeves {held lots : Inheriting} (same : Same held lots) : lots.sleeves = held.sleeves := by
+  obtain ⟨day, gains, rows, rfl⟩ := same
+  rfl
+
 /-- The gains and rows lent the lots are no part of a sleeve. -/
 theorem Inheriting.sleeves_lent (lots : Inheriting) (gains rows) (s : Fin 2) :
     Inheriting.sleeves { lots with gains := gains, rows := rows } s = lots.sleeves s := rfl
@@ -329,6 +338,10 @@ def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq
   dated_rep _ _ _ _ h := h
   stepped_inv _ _ _ h := h
   stepped_rep _ _ _ _ h := h
+  owned lots s := Array.make 2#usize [(lots.sleeves s).index.totals.val[0]!.1, (lots.sleeves s).index.totals.val[1]!.1]
+  titles lots := lots.titles
+  steps lots := lots.steps
+  marks lots quote fx := (Month.given? (books.ledger.unrealized lots.pair quote fx))
   sold_refl lots := ⟨⟨rfl, fun _ _ k t _ _ => by
     simp only [soldRows, List.filterMap_nil, List.append_nil]
     exact List.Perm.refl _⟩, fun _ => CellsGrow.refl R lots.gains⟩
@@ -631,8 +644,8 @@ theorem inheritingBequest {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Deci
 lots as they are when the death comes (the second sleeve's range does not depend on the first sleeve's
 passing, which leaves it alone). -/
 theorem deathPre_of {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
-    (R : Reading J P Sec N) (pool : Fin 2 → ℕ) {S : Type}
-    (s : MState (inheritingSpec (W := W) (Z := Z) R pool) S) (a : DeathArgs)
+    (R : Reading J P Sec N) (pool : Fin 2 → ℕ)
+    (s : MState (inheritingSpec (W := W) (Z := Z) R pool)) (a : DeathArgs)
     (h : ∀ ev, a.death = some ev → ev.decedent.val < 2 ∧ ∀ q0 q1, a.quote.val = [q0, q1] →
       (inheritingSpec (W := W) (Z := Z) R pool).PassRange s.lots 0#usize ev.decedent ev.deemed q0 ∧
       (inheritingSpec (W := W) (Z := Z) R pool).PassRange s.lots 1#usize ev.decedent ev.deemed q1) :

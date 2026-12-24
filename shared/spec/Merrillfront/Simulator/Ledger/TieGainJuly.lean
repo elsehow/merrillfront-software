@@ -197,17 +197,20 @@ theorem g_charge : chargePartV 1_000_000_000_000_000 1_00 50_000 0 50_000 = 1_00
 theorem g_paid : orderPaid 1_000_000_000_000_000 1_00 50_000 0 50_000 = 49_00 := by
   rw [orderPaid, g_part, g_charge]
 
+/-- **The gain July on the ledger's side**: the order at the quote, a pay of $400. -/
+abbrev gRun : Run Unit := monthOf 24330#u64 0#usize gQuote (some gOrder) 400_00#i64
+
 /-- The gain July's day: July 1, 2027, the day the ledger dates July's order. -/
 def gDate : Date := Date.mk 2027 7 1
 
 /-- The lots' day in the gain July: the order's day. -/
-def gDay : U64 := UScalar.ofNat gDate.days
+def gDay : U64 := gRun.day
 
 /-- **The ledger's state at the opening in the gain July**: 300 dollars in the taxable account, nothing
 in the Roth IRA, the lots dated the order's day. -/
-noncomputable def gStart : MState spec Unit := stateG 300_00#u64 0#u64 twice gDay
+noncomputable def gStart : MState spec := stateG 300_00#u64 0#u64 twice gDay
 
-/-- The lots the shell lends the opening tallies are the opening lots. -/
+/-- The lots lent the opening tallies are the opening lots. -/
 theorem g_lent : spec.lend gStart.lots gStart.g.tallies = gStart.lots := by
   obtain ⟨g, r⟩ := openLots_tallies _ _ _ _ (gainLots_eq gDay)
   have e1 : gStart.g.tallies.gains = (gainLots gDay).gains := by rw [g]; rfl
@@ -253,24 +256,24 @@ theorem g_worth_buy : worthV 20_000 1_000_000_000_000_000 = some 20_00 := by
   decide +kernel
 
 /-- $22 at the lots' rate. -/
-theorem g_convert : convertV 22_00 1_000_000 = some 2_200_000_000 := by
-  unfold convertV ratioV rate top nearest
+theorem g_convert : convertV 22_00 fx.val = some 22_00 := by
+  unfold convertV ratioV rate top nearest fx
   decide +kernel
 
 /-- **The bond sleeve takes the purchase**: 20,000 units bearing two dollars cost $22, converted at the
 lots' rate, and the sleeve, as opened, refuses none. -/
 theorem g_buy1 (day : U64) : RealBuy (gainLots day) 1 20_000#u64 1_000_000_000_000_000#u64 2_00#u64 := by
-  obtain ⟨-, -, -, -, -, -, -, -, s1, fx, -⟩ := gain_receipt day
-  refine .inr ⟨22_00#u64, 2_200_000_000#u64, ?_, ?_, ?_⟩
+  obtain ⟨-, -, -, -, -, -, -, -, s1, hf, -⟩ := gain_receipt day
+  refine .inr ⟨22_00#u64, 22_00#u64, ?_, ?_, ?_⟩
   · show (worthV 20_000 1_000_000_000_000_000).map (· + 2_00) = some 22_00
     rw [g_worth_buy]; rfl
-  · rw [fx]
+  · rw [hf]
     exact g_convert
   · rw [s1]
     intro r
     obtain ⟨-, -, -, -, -, rec, tot⟩ := fresh 1
     have t0 := tot 0 (by decide); have t1 := tot 1 (by decide)
-    change Refuses (sleeve 1).index 20_000#u64 (Std.Array.make 2#usize [22_00#u64, 2_200_000_000#u64]) at r
+    change Refuses (sleeve 1).index 20_000#u64 (Std.Array.make 2#usize [22_00#u64, 22_00#u64]) at r
     have m : Usize.max ≥ 2 ^ 32 - 1 := by
       rcases Usize.bounds_eq with h | h <;> rw [h] <;> simp [U32.max, U64.max, U32.numBits, U64.numBits]
     simp only [Refuses, rec, t0.1, t0.2, t1.1, t1.2] at r
@@ -382,7 +385,7 @@ def gCharges : Fin 2 → ℕ → ℕ := fun a s => if a = 0 ∧ s = 0 then 1_00 
 /-- What a dollar fetches in each country: a dollar in the US, and in Canada what the lots' rate makes
 of it. -/
 def gExchange : Date → (j : Country) → Quote (Currency := Option Country) none (some j) :=
-  fun _ j => if j = .canada then ⟨1_000_000_000_000, 1_000_000, by decide, by decide⟩ else ⟨1, 1, by decide, by decide⟩
+  fun _ j => if j = .canada then ⟨1_000_000_000_000, fx.val, by decide, by decide⟩ else ⟨1, 1, by decide, by decide⟩
 
 /-- Ada's pay in the gain July: $400 of wages into the taxable account. -/
 def gPay : Pay Country Person (Fin 2) Item :=
@@ -406,21 +409,8 @@ def gAction : Action Country (Fin 2) ℕ Unit :=
     flexible := 400_00, funding := ⟨[0], by simp⟩, refundTo := 0, elections := () }
 
 /-- What the gain July is told, on the two sides. -/
-def gArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
-  { m := 0#usize, lv := (), target := (), closing := (), sp := (), market := (), month := gMonth,
-    law := StepExamples.law gMonth.taxYear, before := StepExamples.law gMonth.taxYear.before, o := gOut }
-
-/-- The arguments of the gain July's order: the taxable account, the order at the quote, no withdrawal. -/
-noncomputable def gOA : OrderArgs := ⟨0#usize, 0#usize, gQuote, some gOrder, [], gStart.lots.fx, gStart.lots.day⟩
-
-/-- The payment's arguments in the gain July: the pay's $400, the $400 of flexible spending asked, the
-taxable account. -/
-def gPa : PayCashArgs :=
-  ⟨0#usize, 0#usize, 400_00#i64, Array.make 3#usize [0#u64, 400_00#u64, 0#u64],
-    alloc.vec.Vec.from [0#usize] (by simp; scalar_tac), alloc.vec.Vec.from [false] (by simp; scalar_tac)⟩
-
-/-- The shell in the gain July. -/
-noncomputable def gConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv (some gOA) 24330#u64 gPa twice
+def gArgs : Args Country Person ℕ Wrapper Status Rates 2 Item :=
+  { month := gMonth, law := StepExamples.law gMonth.taxYear, before := StepExamples.law gMonth.taxYear.before, o := gOut }
 
 section Real
 
@@ -440,7 +430,7 @@ theorem g_execute :
     (by rw [g_accounts]; decide) (by rw [g_accounts]; decide) g_returns
 
 /-- The state after the gain July's order. -/
-noncomputable def gS1 : MState spec Unit :=
+noncomputable def gS1 : MState spec :=
   g_execute.choose_spec.choose
 
 /-- What the gain July's order returns. -/
@@ -458,30 +448,7 @@ theorem g_day : gDate.days = spec.day (spec.lend gStart.lots gStart.g.tallies) :
   obtain ⟨-, -, -, -, -, -, -, -, -, -, d⟩ := gain_receipt gDay
   show gDate.days = (gainLots gDay).day.val
   rw [d]
-  simp [gDay, UScalar.ofNat, UScalar.ofNatCore_val_eq]
-
-/-- The calendar of a run opening in the gain July. -/
-def gCalendar : books.ledger.Calendar := ⟨24330#u64, Array.repeat 2#usize ⟨1980#u128, 3#u128, 2#u128⟩⟩
-
-/-- **The ledger carries out the gain July's order as its month does** (`Lots.Held.carry_out_spec`): the
-state it is given is the month's, and every fact asked of the order holds. -/
-theorem g_carried (st : books.ledger.State) (cash : st.cash = gStart.g.cash) (who : st.who = gStart.g.who)
-    (tallies : st.tallies = gStart.g.tallies) :
-    ∃ (ex : _) (who' : _) (cash' : _) (lots' : Lots.Inheriting),
-      books.ledger.carry_out saleBook poolBook intake ⟨st, gStart.lots⟩ gCalendar 0#usize 0#usize gQuote
-          gStart.lots.fx gOrder ⦃ out => out.1 = .Ok ex ∧ out.2.state.cash = cash' ∧ out.2.state.who = who' ∧
-        ∃ bought rows, out.2.held = { lots' with bought := bought, rows := rows } ∧
-          Lots.Held.Bought st.cash.accounts.val cash'.accounts.val lots'.bought.val bought.val lots'.day ⦄ := by
-  obtain ⟨⟨r, cash', who', lots'⟩, run, h⟩ := bind_returned g_executed
-  obtain ⟨_, -, h⟩ := bind_returned h
-  obtain rfl := (Prod.mk.inj (Result.ok_injective h)).1
-  have date : RealEngine.dayOf gCalendar 0#usize = gDate := rfl
-  refine ⟨gEx, who', cash', lots', WP.spec_mono (Lots.Held.carry_out_spec (r := .Ok gEx) (cash := cash')
-    (who := who') (lots := lots') st gStart.lots gCalendar 0#usize 0#usize gQuote gStart.lots.fx gOrder (by simp [date, gDate, U32.max, U32.numBits]) fun day hday => ?_)
-    fun out ⟨h1, h2, h3⟩ => ⟨h1, by rw [h2], by rw [h2], h3⟩⟩
-  have : day = gStart.lots.day := UScalar.eq_of_val_eq (hday.trans (by rw [date]; exact g_day))
-  rw [cash, who, tallies, this]
-  exact run
+  exact ((Lots.Held.run_day gRun (by show 2027 ≤ _; simp [U32.max, U32.numBits])).trans (by decide +kernel)).symm
 
 /-- The order keeps the two accounts. -/
 theorem g_s1_len :
@@ -492,17 +459,12 @@ theorem g_s1_len :
   rw [len, g_accounts]
   rfl
 
-/-- **The shell takes the gain July's order**: it accepts what the order carried out, and the order
-withdraws nothing. -/
-theorem g_accepts :
-    ∀ ex s1, executePhase realLots gStart gOA.taxable gOA.month gOA.quote gOrder =
-      Result.ok (.Ok ex, s1) →
-      ∃ sh s2, gConv.executed gStart s1 ex = .Ok sh ∧
-        drawAll gConv { s1 with shell := sh } gOA.draws = Result.ok (core.result.Result.Ok (), s2) ∧
-        { gS1 with shell := () } = { s2 with shell := gConv.afterOrder s2 } := by
-  intro ex s1 hx
+/-- The gain July's order withdraws nothing, and leaves the state after it. -/
+theorem g_draws (ex : books.ledger.Executed) (s1 : MState spec)
+    (hx : executePhase realLots gStart 0#usize 0#usize gQuote gOrder = Result.ok (.Ok ex, s1)) :
+    drawAll s1 gRun.order.draws = Result.ok gS1 := by
   obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective (g_executed.symm.trans hx))
-  exact ⟨(), _, rfl, rfl, rfl⟩
+  rfl
 
 /-- **What the Roth IRA is told at the order.** -/
 theorem g_given : TieTradeMonth.ShelterGiven spec gQuote (houseG 300_00 0) gOut.quote gDate gCharges where
@@ -524,9 +486,8 @@ theorem g_given : TieTradeMonth.ShelterGiven spec gQuote (houseG 300_00 0) gOut.
 
 /-- The gain July trades, on the ledger's side. -/
 noncomputable def gCase :
-    Case realLots reading pool gConv gStart (houseG 300_00 0) gArgs :=
-  .trading gOA gOrder (fun _ => 0) (fun _ => 0) (fun _ => .us) 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx
-    gPa { gS1 with shell := () } rfl rfl rfl g_returns g_accepts gDate g_day
+    Case realLots reading pool gRun gStart (houseG 300_00 0) gArgs :=
+  .trading gOrder (fun _ => 0) (fun _ => 0) (fun _ => .us) gS1 rfl rfl g_returns g_draws gDate g_day
     gCharges g_given
 
 /-- A one-element list, split by a key that is 0 on its element, over `L > 0` keys, is the list. -/
@@ -682,7 +643,7 @@ theorem g_value : Share.value 20_000 1_000_000_000_000_000 = 20_00 := by
   norm_num
 
 /-- **The gain July's basket is the order's.** -/
-theorem g_order_in (s1 : MState spec Unit) :
+theorem g_order_in (s1 : MState spec) :
     TieExecute.OrderIn spec (spec.lend gStart.lots gStart.g.tallies) gQuote gOrder (houseG 300_00 0) StepExamples.plans
       gOut.permissions
       gOut.quote gOut.counted gDate gMonth gAction (StepExamples.law gMonth.taxYear)
@@ -708,7 +669,7 @@ theorem g_order_in (s1 : MState spec Unit) :
         · change bu ∈ TieExecute.buyOf spec gOrder 1 at hbu
           rw [g_buyOf1, List.mem_singleton] at hbu
           subst hbu
-          have fx : gStart.lots.fx.val = 1_000_000 := by
+          have hf : gStart.lots.fx.val = fx.val := by
             obtain ⟨-, -, -, -, -, -, -, -, -, f, -⟩ := gain_receipt gDay
             show (gainLots gDay).fx.val = _
             rw [f]
@@ -717,8 +678,8 @@ theorem g_order_in (s1 : MState spec Unit) :
             show Share.value 20_000 1_000_000_000_000_000 + 2_00 = _
             rw [g_value]
           rw [v]
-          refine counted_of_rate reading pool gOut gDate gStart.lots (fun j hj => ?_) rfl (by rw [fx]; rfl) _
-            (by rw [fx, g_convert]; rfl) j
+          refine counted_of_rate reading pool gOut gDate gStart.lots (fun j hj => ?_) rfl (by rw [hf]; rfl) _
+            (by rw [hf, g_convert]; rfl) j
           cases j
           · rfl
           · exact absurd rfl hj
@@ -739,19 +700,17 @@ theorem g_order_in (s1 : MState spec Unit) :
         · exact ⟨by decide, fun p hp => by rw [g_sales1] at hp; cases hp⟩ }
 
 /-- The taxable account's cash after the order, as the payment reads it. -/
-theorem g_cashIn (A : List books.postings.Account) : PayCash.cashIn A gPa.order.val gPa.pretax.val = cashAt A 0 := by
-  simp [PayCash.cashIn, gPa, PayCash.payOrder]
+theorem g_cashIn (A : List books.postings.Account) : PayCash.cashIn A gRun.terms.cash_order.val gRun.terms.pretax.val = cashAt A 0 := by
+  simp [PayCash.cashIn, monthOf, terms, PayCash.payOrder]
 
 /-- **The pay and the payment in the gain July correspond**, after the order. -/
 theorem g_income :
-    IncomeIn realLots Lots.inheritingBI zeroEngine gConv
-      { gS1 with shell := () } 0#usize () () person gMonth.taxYear zeroReadings
+    IncomeIn gRun gS1 person gMonth.taxYear zeroReadings
       (orderedOf (houseG 300_00 0) (StepExamples.law gMonth.taxYear) identical gMonth StepExamples.plans gAction gOut)
       (orderedDues zeroAssess (houseG 300_00 0) gMonth (StepExamples.law gMonth.taxYear)
         (StepExamples.law gMonth.taxYear.before) identical StepExamples.plans gAction gOut)
       gOut.pays [] StepExamples.plans gAction.funding gAction.refundTo
-      ((houseG 300_00 0).plan.essentials gMonth) gAction.flexible 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx
-      gPa := by
+      ((houseG 300_00 0).plan.essentials gMonth) gAction.flexible := by
   rw [g_dues]
   have len := g_s1_len
   obtain ⟨b, r, e⟩ := g_ordered
@@ -761,10 +720,7 @@ theorem g_income :
     identical gMonth StepExamples.plans gAction gOut) 0 gOut.pays (by simp [gOut])
     (fun p hp => by simp only [gOut, List.mem_singleton] at hp; subst hp; exact ⟨rfl, rfl⟩)
   refine
-    { wages := rfl
-      income := fun _ _ => rfl
-      args := fun _ _ _ _ => rfl
-      taxable := rfl
+    { taxable := rfl
       pre := ?_
       refund_into := rfl
       ordered := ?_
@@ -782,14 +738,14 @@ theorem g_income :
       withheld := ?_
       fits := ?_
       quiet := fun _ _ => received_zero _ _ _ }
-  · show PayCash.PayCashPre spec gS1 gPa
-    simp [PayCash.PayCashPre, len, gPa]
+  · show PayCash.PayCashPre spec gS1 gRun.payArgs
+    simp [PayCash.PayCashPre, len, monthOf, terms, Run.payArgs]
   · simp only [Household.funding, plan]
     decide
   · decide
   · intro j
     rw [rec j]
-    simp [gOut, gPay, gPa]
+    simp [gOut, gPay, monthOf]
     rfl
   · show PayCash.cashIn gS1.g.cash.accounts.val _ _ ≤ _
     rw [g_cashIn]
@@ -798,19 +754,18 @@ theorem g_income :
     have o : (orderedOf (houseG 300_00 0) (StepExamples.law gMonth.taxYear) identical gMonth StepExamples.plans
         gAction gOut).owed = 0 := by rw [e]; rfl
     have es : (houseG 300_00 0).plan.essentials gMonth = 0 := rfl
-    have c := TiePayCash.cashAt_le gS1.g.cash.accounts.val gPa.taxable.val
-    dsimp only
+    have c := TiePayCash.cashAt_le gS1.g.cash.accounts.val gRun.terms.taxable.val
     rw [o, es]
-    have hi : (gPa.income.val : ℤ) = 400_00 := rfl
+    have hi : (gRun.told.income.val : ℤ) = 400_00 := rfl
     have hf : gAction.flexible = 400_00 := rfl
-    have ht : gPa.taxable.val = 0 := rfl
+    have ht : gRun.terms.taxable.val = 0 := rfl
     simp only [List.map_nil, List.sum_nil, hi, hf, ht] at c ⊢
     omega
   · decide
   · simp only [plan]
     decide
   · intro k
-    fin_cases k <;> simp [withheld_zero, Year.credit, Figures.wv, noFacts, Figures.rowsOf, part_zero, sumV, top]
+    fin_cases k <;> simp [withheld_zero, wv_none, Year.credit, part_zero, sumV, top]
   · rw [e]
     exact noFits _ _ _
 
@@ -826,14 +781,9 @@ theorem law_paying_2026 (k : Fin 2) :
 
 /-- **A gain July that sells part of the taxable lot is told as `Case.For` asks.** -/
 theorem g_for :
-    gCase.For realLots reading pool zeroEngine gConv person
+    gCase.For realLots reading pool zeroEngine gRun person
       zeroReadings StepExamples.plans identical zeroAssess zeroCarry zeroAssess zeroCarry gAction := by
-  have hfx : gOA.fx.val = 1_000_000 := by
-    obtain ⟨-, -, -, -, -, -, -, -, -, f, -⟩ := gain_receipt gDay
-    show (gainLots gDay).fx.val = _
-    rw [f]
-    rfl
-  refine ⟨⟨rfl, rfl, ?_, by rw [hfx]; decide, fun k t _ _ => ?_, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨⟨rfl, rfl, ?_, by decide, fun k t _ _ => ?_, rfl, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, _, rfl, rfl, fun s5 _ => ?_⟩⟩
   · intro p hp _ j y hy
     have hz : (houseG 300_00 0).proceeds (gOut.quote gAction.date) gAction.charges gAction.sells []
         gAction.sells = [49_00] := by
@@ -843,10 +793,9 @@ theorem g_for :
     rw [hz] at hp
     simp only [gAction, List.zip_cons_cons, List.zip_nil_right, List.mem_singleton] at hp
     subst hp
-    have conv : (convertV 49_00 1_000_000).isSome := by
-      unfold convertV ratioV rate top nearest
+    have conv : (convertV 49_00 fx.val).isSome := by
+      unfold convertV ratioV rate top nearest fx
       decide +kernel
-    rw [hfx]
     refine rowsEx_of_rate reading gOut gAction.date _ (fun j hj => ?_) rfl rfl y (convert_isSome_of_le hy conv) j
     cases j
     · rfl
@@ -854,11 +803,10 @@ theorem g_for :
   · show (Year.rowsOf (Array.repeat 2#usize (Array.repeat 2#usize (alloc.vec.Vec.new _))) k t).length + 1 ≤ _
     rw [TieRows.rowsOf_new, List.length_nil]
     scalar_tac
-  · show TradeIn realLots Lots.inheritingBI zeroEngine gConv gStart
-      { gS1 with shell := () } 0#usize () () () person gMonth.taxYear zeroReadings
+  · show TradeIn realLots gRun gStart gS1 person gMonth.taxYear zeroReadings
       StepExamples.plans identical zeroAssess gMonth (StepExamples.law gMonth.taxYear)
-      (StepExamples.law gMonth.taxYear.before) (houseG 300_00 0) gAction gOut gOA gOrder (fun _ => 0) (fun _ => 0)
-      (fun _ => .us) 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx gPa
+      (StepExamples.law gMonth.taxYear.before) (houseG 300_00 0) gAction gOut gOrder (fun _ => 0) (fun _ => 0)
+      (fun _ => .us)
     obtain ⟨b, r, e⟩ := g_ordered
     refine
       { year_two := by decide
@@ -884,7 +832,7 @@ theorem g_for :
         meets := fun d hd => by cases hd
         withdrawals := fun ws hws => by cases hws; rfl
         income := g_income
-        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ s3 _ _
+        growth := fun _ _ _ s3 _ _ _ => grows rfl s3 _ _
         order_in := fun _ s1 _ => g_order_in s1
         allowed := g_allowed
         gate := g_gate }
@@ -897,27 +845,27 @@ theorem g_for :
       subst hp
       decide
   · beta_reduce
-    exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide),
+    exact ⟨rfl, fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide)⟩
 
 /-- **The run from the gain July ties**, for any number of months. -/
 theorem g_tied (n : ℕ) :
-    Tied realLots reading pool zeroEngine gConv person zeroReadings StepExamples.plans identical
+    Tied realLots reading pool zeroEngine person zeroReadings StepExamples.plans identical (terms 24330#u64)
       (fun _ => zeroAssess) (fun _ => zeroCarry) n gMonth gStart (houseG 300_00 0) :=
-  gain_tied _ g_journal gConv 300_00#u64 0#u64 twice gDay gMonth (by decide) (by decide) 7#u32 (by decide) n
+  gain_tied _ g_journal (terms 24330#u64) 300_00#u64 0#u64 twice gDay gMonth (by decide) (by decide) 7#u32 (by decide) n
 
 /-- **The gain July, fed to the tie from its statement alone**: `Tied` names its sales, the taxable
 sale of half the opening lot and no sheltered one, so the household's action, told as `Case.For` asks
 (`g_for`), is a month the ledger runs, to a state from which the rest of the run ties. -/
 theorem g_ran (n : ℕ) :
-    ∃ s', Ran realLots reading pool zeroEngine gConv gStart gArgs s' ∧
-      Tied realLots reading pool zeroEngine gConv person zeroReadings StepExamples.plans
-        identical (fun _ => zeroAssess) (fun _ => zeroCarry) n (gMonth + 1) s'
+    ∃ s', Ran realLots reading pool zeroEngine gRun gStart s' ∧
+      Tied realLots reading pool zeroEngine person zeroReadings StepExamples.plans
+        identical (terms 24330#u64) (fun _ => zeroAssess) (fun _ => zeroCarry) n (gMonth + 1) s'
         (Merrillfront.step StepExamples.plans identical zeroAssess gMonth (StepExamples.law gMonth.taxYear)
           (StepExamples.law gMonth.taxYear.before) (houseG 300_00 0) gAction gOut).1 := by
   obtain ⟨-, H⟩ := g_tied (n + 1)
-  obtain ⟨sells, named, R⟩ := H gArgs _ (zero_begins (by decide)) gCase rfl
+  obtain ⟨sells, named, R⟩ := H gRun rfl gArgs _ (zero_begins (by decide)) gCase rfl
   obtain ⟨tx, htx, hs⟩ := named
   rw [g_taxable _ tx htx] at hs
   have hs' : sells = [gSell] := by rw [hs]; exact congrArg (· ++ [gSell]) (g_shelter _)

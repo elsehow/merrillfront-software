@@ -175,16 +175,18 @@ pub struct State {
     pub owing: Owing,
     /// The household's estimate of each country's tax on the open year, on
     /// the footing of its instalment base, as the last month in which an
-    /// instalment of it falls began ([`begin_month`]).
+    /// instalment of it falls began ([`estimate_ahead`]).
     pub estimate: [u64; 2],
 }
 
-/// The ledger of a run: its integer state, and the taxable lots with what an
-/// order and a death read beside them.
+/// The ledger of a run: its integer state, the taxable lots with what an order
+/// and a death read beside them, and by account the last day an order raised
+/// its stock and bond units.
 #[derive(Clone, Debug)]
 pub struct Ledger<S> {
     pub state: State,
     pub held: Held<S>,
+    pub bought: Vec<[Option<u64>; 2]>,
 }
 
 /// A tax year's tax once the year is closed, nominal US cents: each country's
@@ -459,9 +461,9 @@ pub fn open<S: From<Books> + PoolBook + Intake>(opening: Opening) -> Result<Ledg
     {
         return Err(Fault::Lots("a purchase pool is of the other sleeve"));
     }
+    let bought = no_days(opening.accounts.len());
     let mut held = Held {
         pair: [stock, bond],
-        bought: no_days(opening.accounts.len()),
         titles,
         steps: [None, None, None],
         fx: opening.fx,
@@ -488,7 +490,11 @@ pub fn open<S: From<Books> + PoolBook + Intake>(opening: Opening) -> Result<Ledg
         owing,
         estimate: [0; 2],
     };
-    Ok(Ledger { state, held })
+    Ok(Ledger {
+        state,
+        held,
+        bought,
+    })
 }
 
 /// No purchase yet, for each of `accounts` accounts.
@@ -788,7 +794,7 @@ pub fn carry_out<S: SaleBook<Receipt = crate::Sale> + PoolBook + Intake>(
     );
     st.tallies.gains = held.gains;
     st.tallies.rows = core::mem::replace(&mut held.rows, no_rows());
-    note_bought(&mut held.bought, &before, &st.cash.accounts, held.day);
+    note_bought(&mut run.bought, &before, &st.cash.accounts, held.day);
     done
 }
 
@@ -801,6 +807,8 @@ pub enum Failure {
     /// A pretax withdrawal does not fit the year's income figures, or no
     /// owner's plan covers its account. The shell does not recover from it.
     Unfit,
+    /// The account, by index, holds less than a withdrawal of the month.
+    Short(usize),
 }
 
 /// The person a withdrawal from the account `plan` is the income of: the owner
@@ -1424,7 +1432,7 @@ fn instalments(
 /// so far, the month's own withholding, recorded before its payment,
 /// included, each capped at the household's estimate of that year's tax on
 /// the base's footing: this year's, `estimate`, from the year's figures as
-/// the month began ([`begin_month`]); the year before's, once closed, its
+/// the month began ([`estimate_ahead`]); the year before's, once closed, its
 /// closing's tax, `left` with its withholding if the law counts it, never
 /// below nothing, and without a cap while it is not closed; and each
 /// country's balance of the year before, once assessed,
@@ -1594,11 +1602,7 @@ pub fn estimate_open(tax: &Tax, state: &State) -> Result<(i64, [u64; 2]), Fault>
         footing(&paying::of(US), owed[US], left[US]),
         footing(&paying::of(CANADA), owed[CANADA], left[CANADA]),
     ];
-    if total < i64::MIN as i128 || total > i64::MAX as i128 {
-        Err(Fault::Range)
-    } else {
-        Ok((total as i64, estimate))
-    }
+    Ok((fits(total)?, estimate))
 }
 
 /// Whether the instalment `i` of a year falls in the calendar month `month`
@@ -1614,11 +1618,11 @@ fn instalment_in(law: &Paying, month: u32) -> bool {
     falls(law, 0, month) || falls(law, 1, month) || falls(law, 2, month) || falls(law, 3, month)
 }
 
-/// **The start of a month**, before anything of it: when an instalment of
+/// The estimate a month begins with, before anything of it: when an instalment of
 /// the open year falls in it, in either country, the household's estimate of
 /// the year's tax is made from the year's figures as they stand, as a close
 /// now would assess them with no unrealized gain, at the exchange rate `fx`.
-pub fn begin_month<E: Engine>(
+pub fn estimate_ahead<E: Engine>(
     st: &mut State,
     engine: &E,
     calendar: &Calendar,
@@ -1632,6 +1636,339 @@ pub fn begin_month<E: Engine>(
         st.estimate = estimate;
     }
     Ok(())
+}
+
+/// What a run is fixed by: its dates, the taxable account, which accounts are
+/// pretax, the owner of the plan that covers each account, what each
+/// account's withdrawals are withheld at, over `RATE`, and the country
+/// toward, the order payments take cash in, and the month's rates.
+#[derive(Clone, Debug)]
+pub struct Terms {
+    pub calendar: Calendar,
+    pub taxable: usize,
+    pub pretax: Vec<bool>,
+    pub plans: Vec<Option<usize>>,
+    pub withheld: Vec<(u64, usize)>,
+    pub cash_order: Vec<usize>,
+    pub rates: Rates,
+}
+
+/// What a month is told, once its order is chosen.
+#[derive(Clone, Debug)]
+pub struct Told {
+    /// The order, none if it trades nothing, and the withdrawals after it,
+    /// each the account and the gross.
+    pub order: Option<Order>,
+    pub withdrawals: Vec<(usize, u64)>,
+    /// The price of a share of each sleeve and the exchange rate, over
+    /// `RATE`: the month's, and those at its close.
+    pub quote: [u64; 2],
+    pub fx: u64,
+    pub closing_quote: [u64; 2],
+    pub closing_fx: u64,
+    /// The price level the month closes at.
+    pub level: u64,
+    pub wages: [[u64; 2]; 2],
+    pub facts: [Facts; 2],
+    pub income: i64,
+    pub asked: [u64; 3],
+    /// The first death, if it falls in the month, and whether the
+    /// representative elects out of the rollover; whether the last one does.
+    pub first_death: Option<(usize, bool)>,
+    pub last_death: bool,
+    /// Whether the run ends with the month.
+    pub last: bool,
+}
+
+/// What a month did.
+#[derive(Clone, Debug)]
+pub struct Done {
+    /// What the order sold and bought, and each account's cash after it.
+    pub executed: Option<Executed>,
+    pub cash: Vec<u64>,
+    /// What each withdrawal had withheld, in turn.
+    pub withheld: Vec<u64>,
+    pub rest: Rest,
+}
+
+/// What a month did after its order and withdrawals.
+#[derive(Clone, Copy, Debug)]
+pub struct Rest {
+    /// What each owner's income had withheld, US cents.
+    pub credits: [u64; 2],
+    pub spent: Spent,
+    /// The bill and the closed years' balances as the year's close begins, at a
+    /// width no sum of them leaves.
+    pub pending: i128,
+    /// The year's close, if the month closes one.
+    pub closed: Option<Closed>,
+}
+
+/// The cash the household needs in a month: the bill, the tax falling due with
+/// the month's own withholding still to come, and the spending `asked`, less
+/// the income `expected`, never negative.
+fn cash_needed(st: &State, now: u32, asked: [u64; 3], expected: i64) -> Result<u64, Fault> {
+    let mut owing = st.owing;
+    let falling = fall_due(&mut owing, &st.annual, now, st.estimate)?;
+    let need = st.cash.bill as i128
+        + falling as i128
+        + asked[0] as i128
+        + asked[1] as i128
+        + asked[2] as i128
+        - expected as i128;
+    if need <= 0 {
+        return Ok(0);
+    }
+    if need > u64::MAX as i128 {
+        return Err(Fault::Range);
+    }
+    Ok(need as u64)
+}
+
+/// The month's withdrawals in turn (see [`withdraw`]), up to the first that
+/// fails; one from an account that holds less than its gross fails.
+pub fn withdraw_each(
+    st: &mut State,
+    terms: &Terms,
+    asked: &Vec<(usize, u64)>,
+) -> Result<Vec<u64>, Failure> {
+    let mut held = Vec::with_capacity(asked.len());
+    let mut failure: Option<Failure> = None;
+    let mut i = 0;
+    while i < asked.len() {
+        let (plan, gross) = asked[i];
+        let (rate, toward) = terms.withheld[plan];
+        match withdraw(
+            &mut st.cash,
+            &mut st.annual,
+            terms.taxable,
+            plan,
+            gross,
+            &terms.pretax,
+            rate,
+            &terms.plans,
+            &st.who.died,
+            toward,
+        ) {
+            Ok(Some(cents)) => held.push(cents),
+            Ok(None) => {
+                failure = Some(Failure::Short(plan));
+                break;
+            }
+            Err(why) => {
+                failure = Some(why);
+                break;
+            }
+        }
+        i += 1;
+    }
+    match failure {
+        Some(why) => Err(why),
+        None => Ok(held),
+    }
+}
+
+/// The month's deaths in turn, the first then the last; a month with none
+/// still closes for the owners. No spouse survives the last, whose decedent is
+/// the one still living: the other's place takes the lots, for the heirs.
+pub fn pass_deaths<S: Inherit + PoolBook>(
+    run: &mut Ledger<S>,
+    calendar: &Calendar,
+    month: usize,
+    told: &Told,
+) -> Result<(), Fault> {
+    let (quote, fx) = (told.closing_quote, told.closing_fx);
+    if told.first_death.is_some() || !told.last_death {
+        end_month(run, calendar, month, told.first_death, quote, fx)?;
+    }
+    if told.last_death {
+        let living = if run.state.who.died[0].is_none() {
+            0
+        } else {
+            1
+        };
+        end_month(run, calendar, month, Some((living, false)), quote, fx)?;
+    }
+    Ok(())
+}
+
+/// The month's pay and income into the year's figures, the tax falling due,
+/// then the month's spending from cash. Gives what each owner's income had
+/// withheld and what was paid.
+pub fn receive_and_pay(
+    st: &mut State,
+    terms: &Terms,
+    month: usize,
+    told: &Told,
+) -> Result<([u64; 2], Spent), Fault> {
+    record_pay(&mut st.pay, told.wages, told.fx)?;
+    let credits = record_income(&mut st.annual, told.facts, told.fx)?;
+    let now = month_of(&terms.calendar, month);
+    post_dues(&mut st.cash, &mut st.owing, &st.annual, now, st.estimate)?;
+    let spent = pay_cash(
+        &mut st.cash,
+        &mut st.who,
+        terms.taxable,
+        month,
+        told.income,
+        told.asked,
+        &terms.cash_order,
+        &terms.pretax,
+    )?;
+    Ok((credits, spent))
+}
+
+/// The month's growth on what the lots hold (see [`grow`]).
+pub fn grow_held<S>(run: &mut Ledger<S>, terms: &Terms, quote: [u64; 2]) -> Result<(), Fault> {
+    let stock = lots::owned(&run.held.pair[STOCK].index);
+    let bond = lots::owned(&run.held.pair[BOND].index);
+    let weights = Weights {
+        stock,
+        bond,
+        cash: run.state.who.cash_weights,
+    };
+    let units = [stock[0] + stock[1], bond[0] + bond[1]];
+    let State { cash, tallies, .. } = &mut run.state;
+    grow(
+        cash,
+        tallies,
+        terms.taxable,
+        units,
+        quote,
+        &terms.rates,
+        &weights,
+    )
+}
+
+/// The year's close at the month's end, if the month closes one or is the
+/// run's `last`, when every closed year's balance also falls due.
+pub fn close_year<S, E: Engine>(
+    run: &mut Ledger<S>,
+    terms: &Terms,
+    engine: &E,
+    month: usize,
+    told: &Told,
+) -> Result<Option<Closed>, Fault> {
+    if !told.last && !closes_year(&terms.calendar, month) {
+        return Ok(None);
+    }
+    let died = run.state.who.died;
+    let marks = if told.last && (died[0].is_none() || died[1].is_none()) {
+        Some(unrealized(
+            &run.held.pair,
+            told.closing_quote,
+            told.closing_fx,
+        )?)
+    } else {
+        None
+    };
+    let closed = close(
+        &mut run.state,
+        engine,
+        &terms.calendar,
+        month,
+        told.level,
+        told.closing_fx,
+        marks,
+    )?;
+    if told.last {
+        settle_up(&mut run.state.cash, &mut run.state.owing)?;
+    }
+    Ok(Some(closed))
+}
+
+/// **The start of a month**: the household's estimate of the open year's tax,
+/// in a month an instalment of it falls (see [`estimate_ahead`]), at the rate
+/// the last month closed at; and the cash the month needs (see
+/// [`cash_needed`]), which the month's order is chosen for.
+pub fn begin_month<S, E: Engine>(
+    run: &mut Ledger<S>,
+    terms: &Terms,
+    engine: &E,
+    month: usize,
+    asked: [u64; 3],
+    expected: i64,
+) -> Result<u64, Fault> {
+    let fx = run.held.fx;
+    estimate_ahead(&mut run.state, engine, &terms.calendar, month, fx)?;
+    cash_needed(
+        &run.state,
+        month_of(&terms.calendar, month),
+        asked,
+        expected,
+    )
+}
+
+/// Each account's cash.
+fn cash_of(accounts: &Vec<Account>) -> Vec<u64> {
+    let mut cash = Vec::with_capacity(accounts.len());
+    let mut a = 0;
+    while a < accounts.len() {
+        cash.push(accounts[a].cash);
+        a += 1;
+    }
+    cash
+}
+
+/// The month from the owners' income to the year's close, once its order and
+/// withdrawals are made: see [`finish_month`].
+fn close_month<S: Inherit + PoolBook, E: Engine>(
+    run: &mut Ledger<S>,
+    terms: &Terms,
+    engine: &E,
+    month: usize,
+    told: &Told,
+) -> Result<Rest, Fault> {
+    let (credits, spent) = receive_and_pay(&mut run.state, terms, month, told)?;
+    grow_held(run, terms, told.quote)?;
+    pass_deaths(run, &terms.calendar, month, told)?;
+    let owing = &run.state.owing;
+    let left = left_over(&owing.before) + left_over(&owing.this);
+    let pending = run.state.cash.bill as i128 + left;
+    let closed = close_year(run, terms, engine, month, told)?;
+    Ok(Rest {
+        credits,
+        spent,
+        pending,
+        closed,
+    })
+}
+
+/// **A month once its order is chosen**, in this order: the order carried out
+/// on the taxable lots ([`carry_out`]), if it trades something; its
+/// withdrawals ([`withdraw`]); the owners' pay and income facts into the
+/// year's figures; the tax that falls due into the bill, and the bill and the
+/// spending from cash; the growth; the deaths ([`end_month`]); and, when the
+/// month closes a tax year or the run is over, the close ([`close`],
+/// [`settle_up`]).
+pub fn finish_month<S: SaleBook<Receipt = crate::Sale> + PoolBook + Intake + Inherit, E: Engine>(
+    run: &mut Ledger<S>,
+    terms: &Terms,
+    engine: &E,
+    month: usize,
+    told: &Told,
+) -> Result<Done, Failure> {
+    let executed = match &told.order {
+        Some(order) => {
+            let (calendar, taxable) = (&terms.calendar, terms.taxable);
+            match carry_out(run, calendar, taxable, month, told.quote, told.fx, order) {
+                Ok(executed) => Some(executed),
+                Err(fault) => return Err(Failure::Refused(fault)),
+            }
+        }
+        None => None,
+    };
+    let cash = cash_of(&run.state.cash.accounts);
+    let withheld = withdraw_each(&mut run.state, terms, &told.withdrawals)?;
+    match close_month(run, terms, engine, month, told) {
+        Ok(rest) => Ok(Done {
+            executed,
+            cash,
+            withheld,
+            rest,
+        }),
+        Err(fault) => Err(Failure::Refused(fault)),
+    }
 }
 
 /// One year of the ledger for the tax engine, every amount nominal cents of

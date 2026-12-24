@@ -24,7 +24,7 @@ year the ledger assesses is that year, but for the order of each owner's sales
   of their death, each year's price level, the rate and Canada's table of each year. Who has died is the
   household's own record (`Facts.member`); when, the run's date of the death, read for the years from
   the death's on only, so that no year is assessed on a death after it and no month on a death to come.
-* Section 3: the shell's year is the household's (`ledger_year`).
+* Section 3: the ledger's year is the household's (`ledger_year`).
 -/
 
 @[expose] public section

@@ -10,7 +10,7 @@ The ledger writes the year's sale rows (`tallies.rows`) in two places only: the 
 each taxable sale of an order (`executePhase`, `Execute.Spec.SoldRows`), and the year's close forgets
 them (`IndexedLaw.close_records`). Every other phase of the month keeps them: the withdrawals, the
 settlement (wages, income, the payment, growth) and the deaths, which change only the gain tallies
-(`trade_rows`, `settle_rows`, `pass_at_death_rows`); the settlement keeps the gain tallies too. Neither
+(`trade_rows_none`, `settle_rows`, `deathsPhase_rows`); the settlement keeps the gain tallies too. Neither
 writes the carried losses and the Canadian tax owing, which only the opening and the year's close write.
 
 On the specification's side the register's sales grow only by the basket's (`step_sold`): what the
@@ -26,8 +26,8 @@ namespace Merrillfront.Simulator.Ledger.TieRows
 open Merrillfront Merrillfront.Monthly Merrillfront.Monthly.Scheduled Merrillfront.Simulator.Ledger
 open Merrillfront.Simulator.Ledger.Month Merrillfront.Simulator.Ledger.Journal
 
-variable {J P Sec W Status Item Carry Election : Type} {Rates : J → Type} {N : ℕ} {L S : Type}
-  {Level Spending Market Paid Receipt E A : Type}
+variable {J P Sec W Status Item Carry Election : Type} {Rates : J → Type} {N : ℕ} {L : Type}
+  {A : Type}
 
 /-! ## 1. The ledger's phases -/
 
@@ -35,17 +35,13 @@ section Ledger
 
 variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
 
-/-- **The book's `trade` with an order that trades**: the tallies after are those the lots after
-keep of the tallies before (`Spec.kept`). -/
-theorem trade_kept (I : books.postings.Lots L)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize) (lv target : Level)
-    (sp : Spending) (oa : OrderArgs) (ord : books.ledger.Order)
-    (horder : C.order s m lv target sp = some oa) (ho : oa.order = some ord)
-    (traded : tradePhase I C s m lv target sp = Result.ok (core.result.Result.Ok (), s3)) :
+/-- **A month's order that trades**: the tallies after are those the lots after keep of the tallies before
+(`Spec.kept`). -/
+theorem trade_kept (I : books.postings.Lots L) (C : Run A) (s s3 : MState M) (ord : books.ledger.Order)
+    (ho : C.told.order = some ord) (traded : tradePhase I C s = Result.ok s3) :
     s3.g.tallies = M.kept s3.lots s.g.tallies := by
-  obtain ⟨ex, s1, sh, s2, hx, hdraws, hs3⟩ := TieTradeMonth.trade_ran I C s s3 m lv target sp oa ord
-    horder ho traded
-  obtain ⟨t2, l2, -⟩ := TieTradeMonth.drawAll_keeps C _ _ _ _ hdraws
+  obtain ⟨ex, s1, hx, hdraws⟩ := TieTradeMonth.trade_ran I C s s3 ord ho traded
+  obtain ⟨t2, l2, -⟩ := TieTradeMonth.drawAll_keeps _ _ _ hdraws
   have k1 : s1.g.tallies = M.kept s1.lots s.g.tallies := by
     unfold executePhase at hx
     obtain ⟨out, -, h⟩ := bind_returned hx
@@ -53,210 +49,91 @@ theorem trade_kept (I : books.postings.Lots L)
     obtain ⟨s2', hfin, hh⟩ := bind_returned h
     have := (Prod.mk.inj (Result.ok_injective hh)).2
     subst this
-    obtain ⟨-, p, -, hg, hl, -⟩ := finish_spec hfin
+    obtain ⟨-, p, -, hg, hl⟩ := finish_spec hfin
     rw [hg, hl]
     rfl
-  rw [hs3]
   exact t2.trans (by rw [k1]; exact congrArg (M.kept · s.g.tallies) l2.symm)
 
-/-- **The book's `trade` with no order, or an order that only withdraws**, keeps the tallies. -/
-theorem trade_rows_none (I : books.postings.Lots L)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize) (lv target : Level)
-    (sp : Spending)
-    (none : C.order s m lv target sp = none ∨ ∃ oa, C.order s m lv target sp = some oa ∧ oa.order = none)
-    (traded : tradePhase I C s m lv target sp = Result.ok (core.result.Result.Ok (), s3)) :
-    s3.g.tallies = s.g.tallies := by
-  rcases none with idle | ⟨oa, horder, ho⟩
-  · simp only [tradePhase, idle] at traded
-    rw [← (Prod.mk.inj (Result.ok_injective traded)).2]
-  · obtain ⟨s2, hdraws, hs3⟩ := TieTradeMonth.draw_ran I C s s3 m lv target sp oa horder ho traded
-    rw [hs3]
-    exact (TieTradeMonth.drawAll_keeps C _ _ _ _ hdraws).1
-
-/-- **The month's order keeps the month each owner died and the household's estimate.** -/
-theorem trade_keeps (I : books.postings.Lots L)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize) (lv target : Level)
-    (sp : Spending)
-    (traded : tradePhase I C s m lv target sp = Result.ok (core.result.Result.Ok (), s3)) :
-    s3.g.who.died = s.g.who.died ∧ s3.g.estimate = s.g.estimate := by
-  cases horder : C.order s m lv target sp with
-  | none =>
-    simp only [tradePhase, horder] at traded
-    rw [← (Prod.mk.inj (Result.ok_injective traded)).2]
-    exact ⟨rfl, rfl⟩
-  | some oa =>
-    cases ho : oa.order with
-    | none =>
-      obtain ⟨s2, hdraws, hs3⟩ := TieTradeMonth.draw_ran I C s s3 m lv target sp oa horder ho traded
-      rw [hs3]
-      obtain ⟨-, -, w, e⟩ := TieTradeMonth.drawAll_keeps C _ _ _ _ hdraws
-      exact ⟨congrArg (·.died) w, e⟩
-    | some ord =>
-      obtain ⟨ex, s1, sh, s2, hx, hdraws, hs3⟩ := TieTradeMonth.trade_ran I C s s3 m lv target sp oa ord
-        horder ho traded
-      unfold executePhase at hx
-      obtain ⟨⟨r0, cash', who', lots'⟩, hex, h⟩ := bind_returned hx
-      obtain ⟨s2', hfin, hh⟩ := bind_returned h
-      have := (Prod.mk.inj (Result.ok_injective hh)).2
-      subst this
-      obtain ⟨-, p, -, hg, -, -⟩ := finish_spec hfin
-      rw [hs3]
-      obtain ⟨-, -, w, e⟩ := TieTradeMonth.drawAll_keeps C _ _ _ _ hdraws
-      refine ⟨(congrArg (·.died) w).trans ?_, e.trans (congrArg (·.estimate) hg)⟩
-      show s2'.g.who.died = _
-      rw [hg]
-      exact Closes.ledger_execute_died _ _ _ _ _ _ _ _ _ _ _ _ hex
-
-/-- **The wages and the income keep the household's estimate.** -/
-theorem records_estimate (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
-    (C : Conv M S Level Spending Market Paid Receipt E A) {s s1 s2 : MState M S} {m : Usize} {lv : Level}
-    {sp : Spending} (h1 : (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1)
-    (h2 : (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2) : s2.g.estimate = s.g.estimate := by
-  simp only [modelBook] at h1 h2
-  obtain ⟨w, -, h1⟩ := bind_returned h1
-  obtain ⟨i, -, h2⟩ := bind_returned h2
-  have e1 : s1.g.estimate = s.g.estimate := by
-    rcases w with _ | ⟨cents, fx⟩
-    · rw [← Result.ok_injective h1]
-    · obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h1
-      cases r with
-      | Ok u => rw [(keep_spec h).1]; exact (Ghost.recordPay_figures s.g cents fx _ _ hrun).1.2.2.2.2.2
-      | Err f => simp at h
-  rcases i with _ | ⟨facts, fx⟩
-  · rw [← Result.ok_injective h2]; exact e1
-  · obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h2
-    cases r with
-    | Ok u => rw [(keep_spec h).1]; exact (Ghost.recordIncome_figures s1.g facts fx _ _ hrun).1.2.2.2.2.2.trans e1
-    | Err f => simp at h
+/-- **A month's order that trades nothing** keeps the tallies. -/
+theorem trade_rows_none (I : books.postings.Lots L) (C : Run A) (s s3 : MState M) (none : C.told.order = none)
+    (traded : tradePhase I C s = Result.ok s3) : s3.g.tallies = s.g.tallies :=
+  (TieTradeMonth.drawAll_keeps _ _ _ (TieTradeMonth.draw_ran I C s s3 none traded)).1
 
 /-- What the month's settlement keeps: the sale rows, the gain tallies, the carried losses and the
 Canadian tax owing, the price level, and the month each owner died. -/
 abbrev settleKept (g : Ghost J P Sec W N) :=
   (g.tallies.rows, g.tallies.gains, (g.tallies.banks, g.tallies.canada_owing), g.tallies.level, g.who.died)
 
+omit [DecidableEq J] in
+/-- The pay record touches only its figures. -/
+theorem wages_rows (C : Run A) {b b' : MState M} (h : wagesPhase C b = Result.ok b') :
+    settleKept b'.g = settleKept b.g ∧ b'.g.estimate = b.g.estimate := by
+  obtain ⟨⟨u, g'⟩, hrun, h⟩ := bind_returned h
+  obtain ⟨-, ht, -, -, hw, he⟩ := (Ghost.recordPay_figures b.g _ _ _ _ (accept_ok.mp hrun)).1
+  rw [(keep_spec h).1]
+  exact ⟨by simp only [settleKept, ht, hw], he⟩
+
+omit [DecidableEq J] in
+/-- The income record touches only its figures. -/
+theorem income_rows (C : Run A) {b b' : MState M} (h : incomePhase C b = Result.ok b') :
+    settleKept b'.g = settleKept b.g ∧ b'.g.estimate = b.g.estimate := by
+  obtain ⟨⟨u, g'⟩, hrun, h⟩ := bind_returned h
+  obtain ⟨-, ht, -, -, hw, he⟩ := (Ghost.recordIncome_figures b.g _ _ _ _ (accept_ok.mp hrun)).1
+  rw [(keep_spec h).1]
+  exact ⟨by simp only [settleKept, ht, hw], he⟩
+
 /-- **The month's settlement keeps the sale rows, the gain tallies, the carried losses, the Canadian tax
 owing and the month each owner died** (`settleKept`): the wages and income touch only their figures, the
 payment the cash and the tax owing, and growth the cash and the payout tallies (`GrowPost`). -/
-theorem settle_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s3 s4 : MState M S) (m : Usize) (lv : Level)
-    (sp : Spending) (mk : Market) (r : core.result.Result Receipt E)
-    (hs : monthly.scheduled.settlement.settle (modelBook I BI AI C) s3 m lv sp mk = Result.ok (r, s4)) :
-    settleKept s4.g = settleKept s3.g := by
-  have keepRows : ∀ (s s' : MState M S) (g' : Ghost J P Sec W N) (sh : S), keep s g' sh = Result.ok s' →
-      settleKept g' = settleKept s.g → settleKept s'.g = settleKept s.g := by
-    intro s s' g' sh hk e
-    rw [(keep_spec hk).1, e]
-  have wages : ∀ b b', (modelBook I BI AI C).record_wages b m lv sp = Result.ok b' →
-      settleKept b'.g = settleKept b.g := by
-    intro b b' h
-    simp only [modelBook] at h
-    obtain ⟨w, -, h⟩ := bind_returned h
-    rcases w with _ | ⟨cents, fx⟩
-    · rw [← Result.ok_injective h]
-    · obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h
-      cases r with
-      | Ok u =>
-        obtain ⟨⟨-, ht, -, -, hw, -⟩, -⟩ := Ghost.recordPay_figures b.g cents fx _ _ hrun
-        exact keepRows _ _ _ _ h (by simp only [settleKept, ht, hw])
-      | Err f => simp at h
-  have income : ∀ b b', (modelBook I BI AI C).record_income b lv sp = Result.ok b' →
-      settleKept b'.g = settleKept b.g := by
-    intro b b' h
-    simp only [modelBook] at h
-    obtain ⟨w, -, h⟩ := bind_returned h
-    rcases w with _ | ⟨facts, fx⟩
-    · rw [← Result.ok_injective h]
-    · obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h
-      cases r with
-      | Ok credits =>
-        obtain ⟨⟨-, ht, -, -, hw, -⟩, -⟩ := Ghost.recordIncome_figures b.g facts fx _ _ hrun
-        exact keepRows _ _ _ _ h (by simp only [settleKept, ht, hw])
-      | Err f => simp at h
-  have pay : ∀ b b' (q : core.result.Result Paid E), (modelBook I BI AI C).pay b m sp = Result.ok (q, b') →
-      settleKept b'.g = settleKept b.g := by
-    intro b b' q h
-    simp only [modelBook] at h
-    obtain ⟨now, -, h⟩ := bind_returned h
-    obtain ⟨⟨rd, g1⟩, hd, h⟩ := bind_returned h
-    obtain ⟨s1, hk, h⟩ := bind_returned h
-    have e1 : settleKept s1.g = settleKept b.g := by
-      refine keepRows _ _ _ _ hk ?_
-      unfold Ghost.postDues at hd
-      obtain ⟨out, -, hh⟩ := bind_returned hd
-      obtain ⟨r0, cash', owing'⟩ := out
-      rw [← (Prod.mk.inj (Result.ok_injective hh)).2]
-    cases rd with
-    | Err f =>
-      rw [← (Prod.mk.inj (Result.ok_injective h)).2]
-      exact e1
-    | Ok _ =>
-      obtain ⟨⟨r', s'⟩, hrun, rest⟩ := bind_returned h
-      have e2 : settleKept s'.g = settleKept s1.g := by
-        unfold payCashPhase at hrun
-        obtain ⟨out, hpc, h⟩ := bind_returned hrun
-        obtain ⟨r0, cash', who'⟩ := out
-        obtain ⟨s2, hfin, hh⟩ := bind_returned h
-        have := (Prod.mk.inj (Result.ok_injective hh)).2
-        subst this
-        obtain ⟨-, p, -, hg, -, -⟩ := finish_spec hfin
-        rw [hg]
-        simp only [settleKept, Closes.ledger_pay_cash_died _ _ _ _ _ _ _ _ _ _ _ hpc]
-      cases r' with
-      | Ok p =>
-        rw [← (Prod.mk.inj (Result.ok_injective rest)).2]
-        exact e2.trans e1
-      | Err f =>
-        rw [← (Prod.mk.inj (Result.ok_injective rest)).2]
-        exact e2.trans e1
-  have grow : ∀ b b', (modelBook I BI AI C).grow b sp mk = Result.ok b' →
-      settleKept b'.g = settleKept b.g := by
-    intro b b' h
-    simp only [modelBook] at h
-    obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h
-    cases r with
-    | Ok u =>
-      refine keepRows _ _ _ _ h ?_
-      obtain ⟨v, hv, post⟩ := Journal.ok_of_spec (Ghost.grow_spec b.g (C.growArgs b sp mk).taxable
-        (C.growArgs b sp mk).units (C.growArgs b sp mk).quote (C.growArgs b sp mk).rates
-        (C.growArgs b sp mk).weights)
-      rw [hrun] at hv
-      have := Result.ok_injective hv
-      subst this
-      obtain ⟨-, hg, hr, hb, -⟩ := post.1
-      simp only [Prod.mk.injEq] at hb
-      obtain ⟨hb1, hb2, hb3⟩ := hb
-      have hw : g'.who = b.g.who := by
-        unfold Ghost.grow at hrun
-        obtain ⟨_, -, hrun⟩ := bind_returned hrun
-        rw [← (Prod.mk.inj (Result.ok_injective hrun)).2]
-      show (_, _, _, _, _) = _
-      rw [hr, hg, hb1, hb2, hb3, hw]
-    | Err f => simp at h
-  unfold monthly.scheduled.settlement.settle at hs
+theorem settle_rows (C : Run A) (s3 s4 : MState M) (r : books.ledger.Spent)
+    (hs : settlePhase C s3 = Result.ok (r, s4)) : settleKept s4.g = settleKept s3.g := by
   obtain ⟨b1, w1, hs⟩ := bind_returned hs
   obtain ⟨b2, w2, hs⟩ := bind_returned hs
   obtain ⟨⟨q, b3⟩, w3, hs⟩ := bind_returned hs
-  have e3 := (pay _ _ _ w3).trans ((income _ _ w2).trans (wages _ _ w1))
-  cases q with
-  | Err reason =>
-    have hs : (Result.ok (core.result.Result.Err reason, b3) : Result _) = Result.ok (r, s4) := by
-      simpa using hs
-    rw [← (Prod.mk.inj (Result.ok_injective hs)).2]
-    exact e3
-  | Ok receipt =>
-    simp at hs
-    obtain ⟨b4, w4, hs⟩ := bind_returned hs
-    obtain ⟨_, _, ended⟩ := bind_returned hs
-    rw [← (Prod.mk.inj (Result.ok_injective ended)).2]
-    exact (grow _ _ w4).trans e3
+  obtain ⟨b4, w4, hs⟩ := bind_returned hs
+  obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective hs)
+  have pay : settleKept b3.g = settleKept b2.g := by
+    obtain ⟨now, -, h⟩ := bind_returned w3
+    obtain ⟨⟨v, g1⟩, hd, h⟩ := bind_returned h
+    obtain ⟨t, hk, h⟩ := bind_returned h
+    have e1 : settleKept t.g = settleKept b2.g := by
+      have hd := accept_ok.mp hd
+      unfold Ghost.postDues at hd
+      obtain ⟨⟨r0, cash', owing'⟩, -, hh⟩ := bind_returned hd
+      rw [(keep_spec hk).1, ← (Prod.mk.inj (Result.ok_injective hh)).2]
+    have hrun := accept_ok.mp h
+    unfold payCashPhase at hrun
+    obtain ⟨⟨r0, cash', who'⟩, hpc, h⟩ := bind_returned hrun
+    obtain ⟨t2, hfin, hh⟩ := bind_returned h
+    obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective hh)
+    obtain ⟨-, p, -, hg, -⟩ := finish_spec hfin
+    rw [← e1, hg]
+    simp only [settleKept, Closes.ledger_pay_cash_died _ _ _ _ _ _ _ _ _ _ _ hpc]
+  have grow : settleKept b4.g = settleKept b3.g := by
+    obtain ⟨⟨u, g'⟩, hrun, h⟩ := bind_returned w4
+    have hrun := accept_ok.mp hrun
+    obtain ⟨v, hv, post⟩ := Journal.ok_of_spec (Ghost.grow_spec b3.g (C.growArgs b3).taxable
+      (C.growArgs b3).units (C.growArgs b3).quote (C.growArgs b3).rates (C.growArgs b3).weights)
+    obtain rfl := Result.ok_injective (hrun.symm.trans hv)
+    obtain ⟨-, hg, hr, hb, -⟩ := post.1
+    simp only [Prod.mk.injEq] at hb
+    obtain ⟨hb1, hb2, hb3⟩ := hb
+    have hw : g'.who = b3.g.who := by
+      unfold Ghost.grow at hrun
+      obtain ⟨_, -, hrun⟩ := bind_returned hrun
+      rw [← (Prod.mk.inj (Result.ok_injective hrun)).2]
+    rw [(keep_spec h).1]
+    show (_, _, _, _, _) = _
+    rw [hr, hg, hb1, hb2, hb3, hw]
+  exact grow.trans (pay.trans ((income_rows C w2).1.trans (wages_rows C w1).1))
 
 /-- **A call of the death phase writes the month its owner died**, and no other. -/
-theorem deathPhase_died {BI : books.ledger.Bequest L} {s s' : MState M S} {a : DeathArgs}
+theorem deathPhase_died {BI : books.ledger.Bequest L} {s s' : MState M} {a : DeathArgs}
     (h : deathPhase BI s a = Result.ok s') : s'.g.who.died =
       a.death.elim s.g.who.died fun ev => s.g.who.died.set ev.decedent (some a.month) := by
   unfold deathPhase at h
   obtain ⟨⟨who', gains', lots'⟩, hp, hrun⟩ := bind_returned h
-  obtain ⟨-, p, -, hg, -, -⟩ := finish_spec hrun
+  obtain ⟨-, p, -, hg, -⟩ := finish_spec hrun
   rw [hg]
   exact Closes.ledger_pass_died _ _ _ _ _ _ _ _ _ _ hp
 
@@ -266,36 +143,24 @@ abbrev deathKept (t : books.ledger.Tallies) := (t.rows, (t.banks, t.canada_owing
 
 /-- A death changes only the gain tallies, and keeps the sale rows, the carried losses and the Canadian
 tax owing. -/
-theorem deathPhase_rows {BI : books.ledger.Bequest L} {s s' : MState M S} {a : DeathArgs}
+theorem deathPhase_rows {BI : books.ledger.Bequest L} {s s' : MState M} {a : DeathArgs}
     (h : deathPhase BI s a = Result.ok s') : deathKept s'.g.tallies = deathKept s.g.tallies := by
   unfold deathPhase at h
   obtain ⟨out, -, hrun⟩ := bind_returned h
   obtain ⟨who', gains', lots'⟩ := out
   change finish s _ _ = _ at hrun
-  obtain ⟨-, p, -, hg, -, -⟩ := finish_spec hrun
+  obtain ⟨-, p, -, hg, -⟩ := finish_spec hrun
   rw [hg]
 
+/-- **The month's deaths keep the sale rows, the carried losses and the Canadian tax owing.** -/
 theorem deathsPhase_rows {BI : books.ledger.Bequest L} :
-    ∀ {s s' : MState M S} {ds : List DeathArgs}, deathsPhase BI s ds = Result.ok s' →
+    ∀ {s s' : MState M} {ds : List DeathArgs}, deathsPhase BI s ds = Result.ok s' →
       deathKept s'.g.tallies = deathKept s.g.tallies
   | s, s', [], h => by cases Result.ok_injective h; rfl
   | s, s', a :: rest, h => by
     simp only [deathsPhase] at h
     obtain ⟨s1, h1, h⟩ := bind_returned h
     exact (deathsPhase_rows h).trans (deathPhase_rows (s := s.stepped a) h1)
-
-/-- **The month's deaths keep the sale rows, the carried losses and the Canadian tax owing.** -/
-theorem pass_at_death_rows (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
-    (C : Conv M S Level Spending Market Paid Receipt E A) {s s' : MState M S} {m : Usize} {lv : Level}
-    (h : (modelBook I BI AI C).pass_at_death s m lv = Result.ok s') :
-    deathKept s'.g.tallies = deathKept s.g.tallies := by
-  simp only [modelBook] at h
-  obtain ⟨d, -, h⟩ := bind_returned h
-  rcases d with _ | ⟨a, rest⟩
-  · rw [← Result.ok_injective h]
-  · obtain ⟨s1, hrun, h⟩ := bind_returned h
-    rw [← Result.ok_injective h]
-    exact (deathsPhase_rows hrun :)
 
 end Ledger
 

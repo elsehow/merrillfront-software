@@ -95,7 +95,8 @@ fn the_scheduled_settlement_carries_two_year_closes() {
                 16 => {
                     let canada = book.ledger.state.owing.this.demanded[books::paying::CANADA];
                     near(book.pending(), bill - canada as f64 / 100.);
-                    let cash = book.ledger.state.cash.accounts[book.taxable].cash as f64 / 100.;
+                    let cash =
+                        book.ledger.state.cash.accounts[book.terms.taxable].cash as f64 / 100.;
                     *april = (book.ledger.held.pair[STOCK].units(), cash, book.gains());
                 }
                 _ => {}

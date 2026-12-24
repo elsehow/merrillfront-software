@@ -1,6 +1,6 @@
 //! Tax attribution for two US-citizen spouses resident in Canada.
 
-use super::{Ledger, Opening, Rules, rate_of};
+use super::{Ledger, Opening, Rules};
 use books::ledger::{self, Annual, Pay, Title, WHOLE};
 use books::year::deflate_u;
 use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
@@ -56,8 +56,6 @@ pub struct LastDeath {
 #[derive(Debug, Clone)]
 pub(super) struct Filers {
     pub(super) ids: [MemberId; 2],
-    /// The filer who owns each pretax governmental plan, by account.
-    pub(super) plans: Vec<Option<usize>>,
     first_death: Option<FirstDeath>,
     /// The month of the last death, the run's last month.
     pub(super) last_death: Option<usize>,
@@ -130,34 +128,12 @@ impl Ledger {
         (self.owners.last_death).map_or(horizon, |month| horizon.min(month + 1))
     }
 
-    /// The month's deaths in turn, the first then the last; a month with none
-    /// still closes. No spouse survives the last: the other owner's place
-    /// takes the lots, standing for the heirs, and the run ends with the month.
-    pub(crate) fn pass_at_death(&mut self, month: usize, level: f64) {
-        // Projections may pause at any month end, including within a tax year.
-        let event = self
-            .owners
-            .first_death
-            .take_if(|event| event.month == month);
-        let first =
-            event.map(|event| (self.owners.index(event.died), event.elects_out_of_rollover));
-        let last = self.owners.last_death == Some(month);
-        if first.is_some() || !last {
-            self.end_month(month, level, first);
-        }
-        if last {
-            let living = self.ledger.state.who.died.iter().position(Option::is_none);
-            let decedent = living.expect("the last death follows the first only");
-            self.end_month(month, level, Some((decedent, false)));
-        }
-    }
-
-    /// Close the owners' ledger of `month`, with the owner who `died`, if one
-    /// did, and whether their representative elects out of the rollover.
-    fn end_month(&mut self, month: usize, level: f64, died: Option<(usize, bool)>) {
-        let (quote, fx) = (self.quotes(), rate_of(self.usd_per_cad * level));
-        ledger::end_month(&mut self.ledger, &self.calendar, month, died, quote, fx)
-            .expect("supported inheritance calendar");
+    /// The first death, if it falls in `month`, by the filer's index, with
+    /// whether the representative elects out of the rollover. It is stated no
+    /// longer.
+    pub(super) fn first_death_in(&mut self, month: usize) -> Option<(usize, bool)> {
+        let event = (self.owners.first_death).take_if(|event| event.month == month)?;
+        Some((self.owners.index(event.died), event.elects_out_of_rollover))
     }
 }
 
@@ -226,7 +202,6 @@ impl Filers {
         ];
         let filers = Self {
             ids,
-            plans: Vec::new(),
             first_death: None,
             last_death: None,
             tables: Arc::new(Tables::from(opening.tax_year)),

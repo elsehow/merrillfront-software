@@ -6,7 +6,6 @@
 //! the spec's Ada and Ben.
 use super::*;
 use proptest::prelude::*;
-use rust_decimal::Decimal;
 use std::collections::BTreeSet;
 
 fn ada_ben() -> [MemberId; 2] {
@@ -343,7 +342,7 @@ fn fractional_shares_allocate_the_december_sale_in_quarters() {
     let facts = owned_by(quarter_and_three_quarters());
     let mut book = attributed(&o, &rules, &facts).unwrap();
     let review = |book: &mut Ledger, month: usize, target: f64| {
-        book.order(month, 1., target, Decimal::ZERO, true).unwrap();
+        book.order(month, 1., target, 0, true).unwrap();
         assert!(book.rule_month.refusal.is_none(), "{:?}", book.rule_month);
     };
     // The review buys all stocks in November.
@@ -356,7 +355,7 @@ fn fractional_shares_allocate_the_december_sale_in_quarters() {
     // stock fund, would.)
     book.grow([-0.2, 0.]);
     book.grow([0., 0.]);
-    book.order(2, 1., 0.5, Decimal::from(800), false).unwrap();
+    book.order(2, 1., 0.5, 80_000, false).unwrap();
     assert!(book.rule_month.refusal.is_none(), "{:?}", book.rule_month);
     for (person, shares, cost) in [(0, 2.5, 250.), (1, 7.5, 750.)] {
         near(

@@ -51,7 +51,7 @@
 //! Every rate, yield and ordering is an
 //! explicit input; nothing here describes a particular household.
 
-use books::ledger::{self, Annual, Calendar, Pay, State, Tallies, Tax as TaxBill};
+use books::ledger::{self, Annual, Calendar, Pay, Tallies, Tax as TaxBill, Terms};
 use books::lots;
 use books::postings::{Account, Fault, Rates};
 use books::year::{self, Banks, Gains, Payouts, Rows, Weights};
@@ -75,6 +75,7 @@ type SaleRows = [Vec<tax::engine::Sale>; 2];
 
 mod holdings;
 mod income;
+mod month;
 mod order;
 mod owners;
 mod rule_facts;
@@ -455,30 +456,25 @@ pub struct Paid {
 
 #[derive(Debug, Clone)]
 pub struct Ledger {
-    /// The opening month and the owners' dates of birth.
-    calendar: Calendar,
     treatments: Vec<Treatment>,
-    taxable: usize,
-    /// The accounts the month's payment takes cash from, first to last: the
-    /// section's cash order by account name.
-    cash_order: Vec<usize>,
+    /// What the proved ledger's months are fixed by: the opening month and the
+    /// owners' dates of birth; the taxable account; which accounts are pretax
+    /// and the filer who owns each pretax governmental plan; what each
+    /// account's withdrawals are withheld at and the country they are withheld
+    /// toward, by `books::paying`'s index: its plan's most withheld percent
+    /// (`books::withholding::most_withheld_percent`) toward its plan's country
+    /// (`books::withholding::withheld_toward`), nothing, toward the US, for an
+    /// account that is not a plan; the accounts the month's payment takes cash
+    /// from, first to last, the section's cash order by account name; and the
+    /// rules' rates, worked out once at opening: a month's inflation, cash
+    /// interest and payouts.
+    terms: Terms,
     /// What the household states of its accounts to the rule.
     stated: rule_facts::Stated,
     rules: Rules,
     monthly_inflation: f64,
-    /// The rules' rates as the integers the postings use, worked out once at
-    /// opening: a month's inflation, cash interest and payouts.
-    month_rates: Rates,
     review: [bool; 12],
     usd_per_cad: f64,
-    /// Whether each account is pretax.
-    pretax: Vec<bool>,
-    /// What each account's withdrawals are withheld at, over `RATE`, and the
-    /// country they are withheld toward, by `books::paying`'s index: its
-    /// plan's most withheld percent (`books::withholding::most_withheld_percent`)
-    /// toward its plan's country (`books::withholding::withheld_toward`);
-    /// nothing, toward the US, for an account that is not a plan.
-    withheld: Vec<(u64, usize)>,
     /// The proved ledger. Its integer `state`: each account's cash in nominal
     /// cents and, if sheltered, its stock and bond share units; the bill and
     /// the part of it already reported; this tax year's realized gains and
@@ -654,37 +650,36 @@ impl Ledger {
             .try_fold(0u64, |sum, cents| sum.checked_add(*cents))
             .ok_or("the opening's withholding to date does not fit")?;
         Ok(Self {
-            calendar: Calendar {
-                start: opening.start.year() as u64 * 12 + u64::from(opening.start.month()) - 1,
-                born: opening.dates_of_birth.map(statute_date),
-            },
             treatments: opening.accounts.clone(),
-            taxable,
-            cash_order,
+            terms: Terms {
+                calendar: Calendar {
+                    start: opening.start.year() as u64 * 12 + u64::from(opening.start.month()) - 1,
+                    born: opening.dates_of_birth.map(statute_date),
+                },
+                taxable,
+                pretax: (opening.accounts.iter())
+                    .map(|t| *t == Treatment::Pretax)
+                    .collect(),
+                plans: vec![],
+                withheld: (opening.account_plans.iter())
+                    .map(|plan| plan.map_or((0, books::paying::US), Plan::withheld))
+                    .collect(),
+                cash_order,
+                rates: Rates {
+                    inflation: rate_of(monthly_inflation),
+                    interest: rate_of((1. + rules.cash_interest).powf(1. / 12.) - 1.),
+                    payout: [rules.stock_payout_yield, rules.bond_payout_yield]
+                        .map(|y| rate_of(y / 12.)),
+                },
+            },
             stated,
             rules: Rules {
                 rebalancing_rule: section.clone(),
                 ..rules.clone()
             },
             monthly_inflation,
-            month_rates: Rates {
-                inflation: rate_of(monthly_inflation),
-                interest: rate_of((1. + rules.cash_interest).powf(1. / 12.) - 1.),
-                payout: [rules.stock_payout_yield, rules.bond_payout_yield]
-                    .map(|y| rate_of(y / 12.)),
-            },
             review,
             usd_per_cad: opening.usd_per_cad,
-            pretax: opening
-                .accounts
-                .iter()
-                .map(|t| *t == Treatment::Pretax)
-                .collect(),
-            withheld: opening
-                .account_plans
-                .iter()
-                .map(|plan| plan.map_or((0, books::paying::US), Plan::withheld))
-                .collect(),
             ledger,
             pool_names: opening.pools.keys().cloned().collect(),
             share_ticks: opening.pools.values().map(|pool| pool.ticks).collect(),
@@ -703,17 +698,17 @@ impl Ledger {
 
     /// The first day of a modeled month.
     fn date(&self, month: usize) -> Date {
-        native_date(&ledger::day_of(&self.calendar, month))
+        native_date(&ledger::day_of(&self.terms.calendar, month))
     }
 
     /// Whether the allocation is reviewed in this modeled month.
     pub fn reviews(&self, month: usize) -> bool {
-        self.review[ledger::month_of(&self.calendar, month) as usize - 1]
+        self.review[ledger::month_of(&self.terms.calendar, month) as usize - 1]
     }
 
     /// Whether this modeled month closes a tax year.
     pub fn closes_tax_year(&self, month: usize) -> bool {
-        ledger::closes_year(&self.calendar, month)
+        ledger::closes_year(&self.terms.calendar, month)
     }
 
     /// The price level, an integer over `RATE`.
@@ -746,15 +741,15 @@ impl Ledger {
     }
 
     /// Nominal cents as real dollars.
-    fn real(&self, cents: i64) -> f64 {
-        cents as f64 / 100. / self.price_level
+    fn real(&self, cents: impl Into<i128>) -> f64 {
+        cents.into() as f64 / 100. / self.price_level
     }
 
     /// An account's real dollars of stocks, bonds and cash.
     fn row(&self, a: usize) -> [f64; 3] {
         let account = &self.ledger.state.cash.accounts[a];
         let sleeve = |k: usize| {
-            let units = if a == self.taxable {
+            let units = if a == self.terms.taxable {
                 self.ledger.held.pair[k].total_units()
             } else {
                 account.units[k]
@@ -809,19 +804,6 @@ impl Ledger {
         ledger::estimate_open(&tax, &self.ledger.state)
             .expect("the year's tax fits")
             .0
-    }
-
-    /// **The start of a month**, before anything of it (`ledger::begin_month`).
-    pub(crate) fn begin_month(&mut self, month: usize) {
-        let table = self.owners.tables.of(self.year_of(month));
-        ledger::begin_month(
-            &mut self.ledger.state,
-            table,
-            &self.calendar,
-            month,
-            self.ledger.held.fx,
-        )
-        .expect("the year's tax fits");
     }
 
     /// Real dollars of stocks, bonds and cash in each account.
@@ -908,7 +890,7 @@ impl Ledger {
         (0..self.ledger.state.cash.accounts.len())
             .map(|a| {
                 self.row(a).iter().sum::<f64>()
-                    * if self.pretax[a] {
+                    * if self.terms.pretax[a] {
                         1. - self.rules.pretax_withdrawal_tax_rate
                     } else {
                         1.
@@ -957,108 +939,6 @@ impl Ledger {
         }
     }
 
-    /// What a failed payment is: a refusal the caller reports, or a failure
-    /// that is not recovered.
-    fn failed(failure: ledger::Failure) -> String {
-        match failure {
-            ledger::Failure::Refused(fault) => refused(fault),
-            ledger::Failure::Unfit => panic!("a pretax withdrawal fits the year's figures"),
-        }
-    }
-
-    /// Spend `net_need` real dollars as a month outside a review does: the
-    /// rule raises what the taxable account's cash lacks (its lots closest to
-    /// their cost, then the accounts of the cash order) and the cash leaves the
-    /// taxable account. Returns what could not be raised. For the tests of a
-    /// sale's gains and tax.
-    #[cfg(test)]
-    fn spend(&mut self, net_need: f64, level: f64, month: usize) -> Result<f64, String> {
-        let cents = self.nominal(net_need).max(0);
-        let needed = Decimal::new(cents, 2);
-        self.order(month, level, self.stock_share(), needed, false)?;
-        if let Some(reason) = self.rule_month.refusal.clone() {
-            return Err(reason);
-        }
-        let cash = &mut self.ledger.state.cash.accounts[self.taxable].cash;
-        let taken = (*cash).min(cents as u64);
-        *cash -= taken;
-        Ok(self.real(cents - taken as i64))
-    }
-
-    /// Post the tax that falls due this month to the bill, settle the bill,
-    /// then pay this month's spending in priority order from income and the
-    /// cash of the accounts in the cash order, the pretax ones skipped.
-    /// Nothing is sold.
-    pub(crate) fn pay(
-        &mut self,
-        month: usize,
-        income: f64,
-        essential: f64,
-        flexible: f64,
-        extra: f64,
-    ) -> Result<Paid, String> {
-        let cents = |real: f64| self.nominal(real).max(0) as u64;
-        let asked = [cents(essential), cents(flexible), cents(extra)];
-        let income_cents = self.nominal(income);
-        ledger::post_dues(
-            &mut self.ledger.state.cash,
-            &mut self.ledger.state.owing,
-            &self.ledger.state.annual,
-            ledger::month_of(&self.calendar, month),
-            self.ledger.state.estimate,
-        )
-        .map_err(refused)?;
-        let paid = ledger::pay_cash(
-            &mut self.ledger.state.cash,
-            &mut self.ledger.state.who,
-            self.taxable,
-            month,
-            income_cents,
-            asked,
-            &self.cash_order,
-            &self.pretax,
-        )
-        .map_err(refused)?;
-        let unpaid =
-            (asked[0] - paid.essential) + (asked[1] - paid.flexible) + (asked[2] - paid.extra);
-        self.rule_month.unpaid = unpaid;
-        let real = |cents: u64| self.real(cents as i64);
-        // A payment made in full is reported as the amount asked, not as its
-        // cents converted back, which can lie half a cent either side of it and
-        // would leave a caller who sums the shortfalls with a one-sided dust.
-        let report = |paid: u64, asked: u64, amount: f64| {
-            if paid == asked {
-                amount.max(0.)
-            } else {
-                real(paid)
-            }
-        };
-        Ok(Paid {
-            essential: report(paid.essential, asked[0], essential),
-            flexible: report(paid.flexible, asked[1], flexible),
-            extra: report(paid.extra, asked[2], extra),
-            unfunded: real(paid.unfunded),
-        })
-    }
-
-    /// Apply one month of real total returns to stocks and bonds, pay out the
-    /// yields as cash. The taxable account's payouts are tallied in nominal
-    /// cents.
-    pub(crate) fn grow(&mut self, returns: [f64; 2]) {
-        let inflation = self.monthly_inflation;
-        let yields = [self.rules.stock_payout_yield, self.rules.bond_payout_yield];
-        let rates = self.month_rates;
-        let (lots, quote) = (self.lots(), self.quotes());
-        for k in 0..2 {
-            self.price[k] *= (1. + returns[k] - yields[k] / 12.) * inflation;
-        }
-        self.price_level *= inflation;
-        let weights = self.weights();
-        let State { cash, tallies, .. } = &mut self.ledger.state;
-        ledger::grow(cash, tallies, self.taxable, lots, quote, &rates, &weights)
-            .expect("a month's growth fits");
-    }
-
     /// A year's taxable payouts at the balances the real dollars `taxable`
     /// hold, rounded to cents once and divided among the owners.
     fn payouts_view(&self, stock: f64, bond: f64, interest: f64) -> Payouts {
@@ -1084,7 +964,7 @@ impl Ledger {
         let (st, month) = (&self.ledger.state, self.ledger.state.who.tax_month);
         ledger::assess_year(
             self.owners.tables.of(self.year_of(month)),
-            &self.calendar,
+            &self.terms.calendar,
             st,
             month,
             false,
@@ -1096,7 +976,7 @@ impl Ledger {
 
     /// The tax year of the run's month `month`.
     fn year_of(&self, month: usize) -> u128 {
-        ledger::day_of(&self.calendar, month).year
+        ledger::day_of(&self.terms.calendar, month).year
     }
 
     /// Tax on the taxable account's unrealized gains if they were realized
@@ -1112,7 +992,7 @@ impl Ledger {
         let spread = years as f64;
         let usd_per_cad = self.usd_per_cad * level;
         let fx = rate_of(usd_per_cad);
-        let taxable = self.row(self.taxable);
+        let taxable = self.row(self.terms.taxable);
         let payouts = self.payouts_view(
             taxable[STOCK] * self.rules.stock_payout_yield,
             taxable[BOND] * self.rules.bond_payout_yield,
@@ -1165,8 +1045,8 @@ impl Ledger {
             self.owners.tables.of(year),
             &ledger::Return {
                 year,
-                born: self.calendar.born,
-                died: ledger::deaths(&self.calendar, &self.ledger.state.who),
+                born: self.terms.calendar.born,
+                died: ledger::deaths(&self.terms.calendar, &self.ledger.state.who),
                 terminal: None,
                 gains,
                 sales,
@@ -1188,60 +1068,6 @@ impl Ledger {
     pub fn planning_resources(&self, month: usize, level: f64, years: usize) -> f64 {
         (self.resources() - self.deferred_gain_tax(month, level, years)).max(0.)
     }
-
-    /// Close the tax year that ends in `month`: its tax joins `pending`, and
-    /// falls due on the law's days (`ledger::fall_due`); with `last`, the end
-    /// of the horizon, every closed year's balance falls due now.
-    /// `level` is the Canadian dollar's real value after this month's change.
-    /// With `last`, returns the estate after a Canadian deemed disposition of
-    /// the taxable lots; the US cost steps up. After a stated last death the
-    /// death phase has made that disposition and the year's return is the
-    /// survivor's last: the estate is what is available less the bill.
-    /// Otherwise a second return quotes every survivor dying in the month.
-    pub(crate) fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
-        let fx = rate_of(self.usd_per_cad * level);
-        let died = self.ledger.state.who.died.iter().all(Option::is_some);
-        let marks = if last && !died {
-            Some(
-                ledger::unrealized(&self.ledger.held.pair, self.quotes(), fx)
-                    .expect("the lots' worth fits"),
-            )
-        } else {
-            None
-        };
-        // The estate is what is available less the bill and the closed
-        // years' balances: the year's own tax is in the return of a death.
-        let (available, pending) = (self.available(), self.real(self.closed_pending()));
-        // The close follows the month's growth, so today's level is the next
-        // tax year's, at its first month.
-        let next_level = self.level();
-        let table = self.owners.tables.of(self.year_of(month));
-        let closed = ledger::close(
-            &mut self.ledger.state,
-            table,
-            &self.calendar,
-            month,
-            next_level,
-            fx,
-            marks,
-        )
-        .expect("the bill fits");
-        if last {
-            ledger::settle_up(&mut self.ledger.state.cash, &mut self.ledger.state.owing)
-                .expect("the bill fits");
-        }
-        self.assessed_tax += self.real(closed.liability);
-        self.tax_settlements += self.real(closed.due);
-        self.realized_gain_tax += self.real(closed.gains);
-        let mut estate = 0.;
-        if let Some(death) = closed.death {
-            estate = (available - pending - self.real(death)).max(0.);
-        }
-        if last && died {
-            estate = (available - self.real(self.closed_pending())).max(0.);
-        }
-        estate
-    }
 }
 
 #[cfg(test)]
@@ -1253,6 +1079,7 @@ mod tests {
     mod life;
     mod opening_tax;
     mod ownership;
+    mod phases;
     mod receipts;
     mod reconciliation;
     mod rule_facts;
@@ -1623,7 +1450,7 @@ mod tests {
         for (price, cash, fault) in [(0.0000005, 100_000., true), (150_000_000., 0.70, false)] {
             let mut l = household(&opening(vec![held(0, Asset::Cash, cash)]), &investing).unwrap();
             l.price[BOND] = price;
-            let reviewed = l.order(0, 1., 0., Decimal::ZERO, true);
+            let reviewed = l.order(0, 1., 0., 0, true);
             assert_eq!(reviewed.is_err(), fault, "{reviewed:?}");
             assert_eq!(l.rule_month.refusal, None);
             assert!(l.ledger.held.pair[BOND].index.lots.is_empty());

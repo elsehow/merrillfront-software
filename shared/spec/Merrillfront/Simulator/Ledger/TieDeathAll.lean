@@ -20,14 +20,14 @@ open Aeneas Aeneas.Std Merrillfront Merrillfront.Monthly Merrillfront.Simulator.
   Merrillfront.Simulator.Ledger.Journal Merrillfront.Simulator.Ledger.Month
 
 variable {J P Sec W Status Item Carry : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
-  {L S : Type}
+  {L : Type}
 
 omit [DecidableEq J] in
 /-- **`Corr` reads only the ledger's cash, figures and payout tallies, and the household's cash, shares,
 what it owes, what it was paid and what was withheld.** Two states alike in the first and two households
 alike in the second correspond alike. -/
 theorem corr_of_same {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : TaxYear}
-    {R : Readings J P (Fin N) Item} {s s' : MState M S} {g g' : Household J P (Fin N) Sec W Status Item Carry}
+    {R : Readings J P (Fin N) Item} {s s' : MState M} {g g' : Household J P (Fin N) Sec W Status Item Carry}
     {dues : List (TaxDue J)} {ow : books.ledger.Owing} (hc : Corr M person year R s g dues ow)
     (cash : s'.g.cash = s.g.cash) (pay : s'.g.pay = s.g.pay) (annual : s'.g.annual = s.g.annual)
     (payouts : s'.g.tallies.payouts = s.g.tallies.payouts) (owing : s'.g.owing = s.g.owing)

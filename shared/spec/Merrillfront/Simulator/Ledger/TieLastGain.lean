@@ -10,7 +10,7 @@ May 2028, as in `TieLastDeaths`, but from the opening of `TieGainExamples`: the 
 the joint lot of 100,000 units of the stock sleeve's security, Ada's and Ben's in equal shares, bought
 for $80 in each country, and the second account is a Roth IRA holding only cash. Every security is
 quoted at a tenth of a cent a unit, so the lot is worth $100, and a cent of the household's cash fetches
-a cent of either country's currency. On May 20 Ben dies and then Ada, their children the heirs.
+a cent of either country's currency. On May 1 Ben dies and then Ada, their children the heirs.
 
 At Ben's death the US steps up his half (the lots' step for the purchase holding is half the rate, as the
 ledger writes it before the pass, as `gainLotsB` carries it) and Canada rolls it over to Ada; at
@@ -171,22 +171,45 @@ theorem fits_one {index : books.lots.Index} {shards : Slice books.Books} {bs : �
 
 /-! ## 2. The opening: the joint lot, with the first death's step -/
 
-/-- The step the shell writes for the purchase holding before Ben's death: half the rate, the part of the
-lot the US counts as his. Its start, the day of the death, is read only of a step of a whole lot
-(`TieDied.DeathAt.start`). -/
-def benStep : books.lots.Step := ⟨500_000_000_000#u64, UScalar.ofNat (Date.mk 2028 5 20).days⟩
-
-/-- The steps of the three holdings: only the purchase holding's. -/
-def benSteps : Array (Option books.lots.Step) 3#usize := Array.make 3#usize [none, none, some benStep]
-
-/-- The steps the shell writes for Ada's death, the last: the whole of the lots of the purchase holding. -/
-def adaSteps : Array (Option books.lots.Step) 3#usize :=
-  Array.make 3#usize [none, none, some { benStep with share := 1_000_000_000_000#u64 }]
-
 /-- The lots' rate: one, at the ledger's scale. -/
-def parity : U64 := 1_000_000_000_000#u64
+abbrev parity : U64 := fx
 
-/-- The real lots after the opening lot is received, with Ben's step and the rate at one. -/
+/-- The quote of every security in the month: a tenth of a cent a unit, at the ledger's scale. -/
+def gQ : U64 := 1_000_000_000_000_000#u64
+
+/-- The ledger's quote at the deaths, in each sleeve. -/
+def gDeathQuote : Array U64 2#usize := Array.make 2#usize [gQ, gQ]
+
+/-- **The last month on the ledger's side**: May's, Ben dying and then Ada, the run ending. -/
+abbrev gRunL : Run Unit :=
+  { mayRun with
+    told := { mayRun.told with
+      closing_quote := gDeathQuote, first_death := some (1#usize, false), last_death := true, last := true } }
+
+/-- Ben's death as the ledger passes it: Ada surviving him, no deemed sale. -/
+noncomputable def benDeathG : DeathArgs := gRunL.death (gainLots 0#u64).titles 1#usize false false
+
+/-- Ada's death as the ledger passes it: no spouse surviving her, a deemed sale. -/
+noncomputable def adaDeathG : DeathArgs := gRunL.death (gainLots 0#u64).titles 0#usize true false
+
+/-- What the US steps up at Ben's death, by the opening's titles (`ledger::steps_at`). -/
+noncomputable abbrev benSteps : Array (Option books.lots.Step) 3#usize := benDeathG.steps
+
+/-- **Half the joint lot is stepped up**, the part of it the US counts as Ben's. -/
+theorem ben_half : stepShare benSteps (Acct.of 2#usize) = some 500_000_000_000 := by
+  obtain ⟨day, hday, hy, hm, -⟩ := spec_ok_val (RealEngine.day_of_spec gRunL.terms.calendar gRunL.month)
+  obtain ⟨_, stepped, steps, start, rfl, -, each⟩ := spec_ok_val (Lots.Held.steps_at_spec (gainLots 0#u64).titles 1#usize
+    (by decide) false (fun t ht => by
+      obtain rfl : t = ⟨units.val[0]!, true⟩ := List.eq_of_mem_replicate (n := 3) ht
+      simp [units, ones, Array.make, books.ledger.WHOLE]) day.year day.month _ hy.symm hm.symm rfl
+    (by show 2 ≤ 2028; decide) (by show 2028 ≤ _; simp [U32.max, U32.numBits]))
+  have e := (each (Acct.of 2#usize) ⟨units.val[0]!, true⟩ rfl).1
+  show stepShare ((given? (books.ledger.steps_at (gainLots 0#u64).titles 1#usize false gRunL.date.year
+    gRunL.date.month)).getD _) _ = _
+  simp only [Run.date, hday, got_ok, stepped, given?_ok, Option.getD_some, e]
+  decide +kernel
+
+/-- The real lots after the opening lot is received, at Ben's death: with its steps, and the rate at one. -/
 noncomputable def gainLotsB (day : U64) : Inheriting := { gainLots day with steps := benSteps, fx := parity }
 
 theorem gainB_reads (cash roth : ℕ) (day : U64) :
@@ -197,14 +220,6 @@ theorem gainB_reads (cash roth : ℕ) (day : U64) :
 opening lot, its second account a Roth IRA holding `roth` and no shares. -/
 def houseD (cash roth : ℕ) : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit :=
   { house cash roth with books := gainBooks cash roth }
-
-/-- **The ledger's opening state** with the joint lot received and Ben's step. -/
-noncomputable def stateB (cash roth level day : U64) : MState spec Unit where
-  g := ghostG cash roth level
-  lots := gainLotsB day
-  inv := (gainB_reads cash.val roth.val day).1
-  rep := (spec.rep_cash _ _ _).mpr (gainB_reads cash.val roth.val day).2
-  shell := ()
 
 theorem taxB (cash roth : ℕ) (now : Month) (after : 5 ≤ TieDues.calendar now)
     (year : now.taxYear.year = 2028) {month : U32} (at_month : month.val = TieDues.calendar now) :
@@ -224,9 +239,6 @@ theorem taxB (cash roth : ℕ) (now : Month) (after : 5 ≤ TieDues.calendar now
 
 /-! ## 3. The month: May 2028, Ben's death and then Ada's, the joint lot at a tenth of a cent a unit -/
 
-/-- The quote of every security in the month: a tenth of a cent a unit, at the ledger's scale. -/
-def gQ : U64 := 1_000_000_000_000_000#u64
-
 /-- How many cents of each country's currency a cent of the household's cash fetches: one in each. -/
 def gExchangeL : Date → (j : Country) → Quote (Currency := Option Country) none (some j)
   | _, .us => ⟨1, 1, by decide, by decide⟩
@@ -236,48 +248,34 @@ def gExchangeL : Date → (j : Country) → Quote (Currency := Option Country) n
 def gOutL : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
   { quote := fun _ _ => gQ.val, exchange := gExchangeL, events := [benDies, adaDies], pays := [mayPay] }
 
-/-- The shell's quote at the deaths, in each sleeve. -/
-def gDeathQuote : Array U64 2#usize := Array.make 2#usize [gQ, gQ]
-
-/-- Ben's death as the shell passes it: the ledger's second owner, Ada surviving him, no deemed sale. -/
-def benDeathG : DeathArgs := ⟨0#usize, some ⟨1#usize, false⟩, gDeathQuote, parity, benSteps⟩
-
-/-- Ada's death as the shell passes it: the ledger's first owner, no spouse surviving her, a deemed sale. -/
-def adaDeathG : DeathArgs := ⟨0#usize, some ⟨0#usize, true⟩, gDeathQuote, parity, adaSteps⟩
-
-/-- The shell in the last month: May's, passing the two deaths. -/
-def gConvL : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit :=
-  { mayConv with death := fun _ _ _ => Result.ok [benDeathG, adaDeathG] }
-
 /-- What the last month is told, on the two sides. -/
-def gArgsL : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
+def gArgsL : Args Country Person ℕ Wrapper Status Rates 2 Item :=
   { mayArgs with o := gOutL }
 
 /-- The ledger's opening state in May 2028. -/
-noncomputable abbrev gStartL : MState spec Unit := stateB 300_00#u64 0#u64 twice 0#u64
+noncomputable abbrev gStartL : MState spec := stateG 300_00#u64 0#u64 twice 0#u64
 
 /-- The last month is quiet on the ledger's side until the deaths. -/
 def gCaseL (I : books.postings.Lots Lots.Inheriting) :
-    Case I reading pool gConvL gStartL (houseD 300_00 0) gArgsL :=
-  .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa rfl
+    Case I reading pool gRunL gStartL (houseD 300_00 0) gArgsL :=
+  .quiet ⟨rfl, rfl⟩
 
 theorem ld_dues : freshDues zeroAssess may (StepExamples.law may.taxYear) (StepExamples.law may.taxYear.before)
     (houseD 300_00 0) mayAction gArgsL.noEvents = [] := by
   decide +kernel
 
-theorem ld_income (I : books.postings.Lots Lots.Inheriting) :
-    IncomeIn I Lots.inheritingBI zeroEngine gConvL { gStartL with shell := () } 0#usize () () person
+theorem ld_wv (i : Fin 2) (k j : ℕ) : Figures.wv (gRunL.facts i) k j = 0 := wv_none (start := 24340#u64) (m := 0#usize) (quote := noQuote) (order := none) (income := 1_000_00#i64) i k j
+
+theorem ld_income :
+    IncomeIn gRunL gStartL person
       may.taxYear zeroReadings (houseD 300_00 0)
       (freshDues zeroAssess may (StepExamples.law may.taxYear) (StepExamples.law may.taxYear.before)
         (houseD 300_00 0) mayAction gArgsL.noEvents)
       gArgsL.noEvents.pays [] StepExamples.plans mayAction.funding mayAction.refundTo
-      ((houseD 300_00 0).plan.essentials may) mayAction.flexible 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa := by
+      ((houseD 300_00 0).plan.essentials may) mayAction.flexible := by
   rw [ld_dues]
   refine
-    { wages := rfl
-      income := fun _ _ => rfl
-      args := fun _ _ _ _ => rfl
-      taxable := rfl
+    { taxable := rfl
       pre := ?_
       refund_into := rfl
       ordered := ?_
@@ -295,53 +293,27 @@ theorem ld_income (I : books.postings.Lots Lots.Inheriting) :
       withheld := ?_
       fits := ?_
       quiet := fun _ _ => received_zero _ _ _ }
-  · simp [PayCash.PayCashPre, stateB, ghostG, ghost, mayPa]
+  · simp [PayCash.PayCashPre, stateG, ghostG, ghost, monthOf, terms, Run.payArgs]
   · decide
   · decide
   · decide
   · intro j; fin_cases j <;> decide
-  · simp [PayCash.cashIn, PayCash.payOrder, stateB, ghostG, ghost, mayPa, cashAt, account, top]
-  · intro _; simp [cashAt, stateB, ghostG, ghost, mayPa, account, houseD, house, mayAction, top]
+  · simp [PayCash.cashIn, PayCash.payOrder, stateG, ghostG, ghost, monthOf, terms, cashAt, account, top]
+  · intro _; simp [cashAt, stateG, ghostG, ghost, monthOf, terms, account, houseD, house, mayAction, top]
   · decide
   · decide
   · exact noOwner _ _ _
   · exact noOwner _ _ _
   · intro k
-    fin_cases k <;> simp [withheld_zero, Year.credit, Figures.wv, noFacts, Figures.rowsOf, part_zero, sumV, top]
+    fin_cases k <;> simp [withheld_zero, ld_wv, Year.credit, part_zero, sumV, top]
   · exact noFits _ _ _
 
-/-- The growth of nothing, as in May. -/
-theorem ld_grows (s : MState spec Unit) (Y : TaxYear) (g : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit) :
-    GrowIn gConvL s () () person Y zeroReadings g [] [] where
-  taxable := rfl
-  goes p h := grow_goes _ _ p h
-  receipts j r h := by
-    rw [receipt_zero _ _ _ h]
-    simp [Household.receive, Journal.total, Books.run]
-  tallies got add h hadd i k := by
-    have z := receipt_zero _ _ _ h
-    simp only [Prod.mk.injEq] at z
-    obtain ⟨zi, zs, zb⟩ := z
-    obtain ⟨_, _, _, _, _, _, -, -, -, V, V1, V2, s0, s1, b0, b1, c0, c1, hV, hV1, hV2, d0, d1, d2,
-      a00, a01, a10, a11⟩ := hadd
-    rw [zs] at hV; rw [zb] at hV1; rw [zi] at hV2
-    simp [Year.fineOf, Year.mulP, top] at hV hV1 hV2
-    subst hV hV1 hV2
-    have e0 := d0.1; have e1 := d1.1; have e2 := d2.1
-    simp only [zeroReadings, received_zero]
-    fin_cases i <;> fin_cases k <;> simp <;> omega
-  no_pay _ _ := paid_zero _ _ _
-  no_leave _ _ := paid_zero _ _ _
-  no_benefit _ _ := paid_zero _ _ _
-  no_withheld _ _ := withheld_zero _ _ _ _
-
 theorem ld_in (I : books.postings.Lots Lots.Inheriting) :
-    (gCaseL I).In I reading pool zeroEngine gConvL person zeroReadings StepExamples.plans identical
+    (gCaseL I).In I reading pool gRunL person zeroReadings StepExamples.plans identical
       zeroAssess mayAction := by
-  show MonthIn I Lots.inheritingBI zeroEngine gConvL { gStartL with shell := () } 0#usize () () ()
+  show MonthIn gRunL gStartL
     person may.taxYear zeroReadings StepExamples.plans zeroAssess may (StepExamples.law may.taxYear)
-    (StepExamples.law may.taxYear.before) (houseD 300_00 0) mayAction gArgsL.noEvents 0#u64 0#u64 0#u64 0#u64
-    noFacts noFacts fx mayPa
+    (StepExamples.law may.taxYear.before) (houseD 300_00 0) mayAction gArgsL.noEvents
   refine
     { no_events := rfl
       year_two := by decide
@@ -366,8 +338,8 @@ theorem ld_in (I : books.postings.Lots Lots.Inheriting) :
       ordered := rfl
       pays_early := ?_
       payouts_late := ?_
-      income := ld_income I
-      growth := fun _ _ _ s3 _ _ _ => ld_grows s3 _ _ }
+      income := ld_income
+      growth := fun _ _ _ s3 _ _ _ => grows rfl s3 _ _ }
   · intro k; exact ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
   · intro k; exact (law_paying _ (by decide) k).2
   · intro k; simp [withheld_zero, houseD, house, gArgsL, Args.noEvents, gOutL, mayPay, Pay.withholdings, Withheld.toward]
@@ -585,7 +557,7 @@ theorem ben_pass {g0 : I64} {l1 : Inheriting}
     simp
   · rw [us0]; simp [pairS, r00.1, r01.1, sharesIn]
   · rw [us1]
-    simp only [passTarget, lotCost, pairS, pairC, stepShare, r00.1, r01.1, sharesIn, basisIn, Option.elim]
+    simp only [passTarget, lotCost, pairS, pairC, show stepShare (gainLotsB 0#u64).steps (Acct.of 2#usize) = _ from ben_half, r00.1, r01.1, sharesIn, basisIn, Option.elim]
     rw [show (50_000 + 50_000 : ℕ) = 100_000 from rfl, worth_gQ']
     exact ben_step
   · rw [pe0, ca0]; simp [pairS, r00.2, r01.2, sharesIn]
@@ -688,7 +660,7 @@ theorem pass_empty {lots lots' : Inheriting} {bs : Fin 2 → ℕ → RustSpecBoo
 
 /-- **A death on the real lots**: the state after it holds the lots the second sleeve's passing leaves, its
 gain tallies as before but the decedent's Canadian cell. -/
-theorem death_real (s s1 : MState spec Unit) (da : DeathArgs) (ev : books.ledger.Death) (hev : da.death = some ev)
+theorem death_real (s s1 : MState spec) (da : DeathArgs) (ev : books.ledger.Death) (hev : da.death = some ev)
     (hd : ev.decedent.val < 2) {q0 q1 : U64} (hq : da.quote.val = [q0, q1]) {g0 g1 : I64} {l1 l2 : Inheriting}
     (h0 : inheritingPass s.lots 0#usize ev.decedent ev.deemed q0 = Result.ok (g0, l1))
     (h1 : inheritingPass l1 1#usize ev.decedent ev.deemed q1 = Result.ok (g1, l2))
@@ -703,7 +675,7 @@ theorem death_real (s s1 : MState spec Unit) (da : DeathArgs) (ev : books.ledger
   rw [hp] at hp'
   cases Result.ok_injective hp'
   obtain ⟨-, -, -, -, hl, hc⟩ := post
-  obtain ⟨-, p, -, hg, hls, -⟩ := finish_spec hf
+  obtain ⟨-, p, -, hg, hls⟩ := finish_spec hf
   refine ⟨by rw [hls, hl], fun i j hij => ?_⟩
   rw [hg]
   show Year.cell out.2.1 i j = _
@@ -796,7 +768,7 @@ theorem quote_g {q0 q1 : U64} (hq : gDeathQuote.val = [q0, q1]) : q0 = gQ ∧ q1
 
 /-- **Ben's death is told as a spouse's death is** (`TieDied.DeathAt`), at any state the month's trade
 and settlement leave: the joint lot, half of which the US steps up and Canada rolls over to Ada. -/
-theorem ben_atG (s4 : MState spec Unit) (l4 : s4.lots = gainLotsB 0#u64)
+theorem ben_atG (s4 : MState spec) (l4 : s4.lots = gainLotsB 0#u64)
     (g4 : s4.g.tallies.gains = gStartL.g.tallies.gains) :
     TieDied.DeathAt reading pool s4 (StepExamples.law may.taxYear) (gBefore []) gOutL benDeathG ⟨1#usize, false⟩
       benDies 1 := by
@@ -858,7 +830,7 @@ theorem ben_atG (s4 : MState spec Unit) (l4 : s4.lots = gainLotsB 0#u64)
               generalize slotOf 0 0 (Acct.of 2#usize) 0 = k at hy ⊢
               have hk : k < 1 := by rw [← len1]; exact (List.getElem?_eq_some_iff.mp hy).1
               obtain rfl : k = 0 := by omega
-              have e : (stepShare (gainLotsB 0#u64).steps (Acct.of 2#usize)).getD 0 = 500_000_000_000 := rfl
+              have e : (stepShare (gainLotsB 0#u64).steps (Acct.of 2#usize)).getD 0 = 500_000_000_000 := by rw [show (gainLotsB 0#u64).steps = benSteps from rfl, ben_half]; rfl
               rw [e]
               exact ben_reach_at y hy
             · simp [ha] at hn
@@ -866,20 +838,12 @@ theorem ben_atG (s4 : MState spec Unit) (l4 : s4.lots = gainLotsB 0#u64)
         · rw [E1 (bs 1) (st' 1) i hi a] at hn; simp at hn
       us_cents := by
         funext c
-        simp [Outside.counted, Quote.count, gOutL, gExchangeL, reading, nearest, Nat.mod_one]
-      start := fun a stp h hr => by
-        rw [l4] at h
-        have e : stp = benStep := by
-          simp only [gainLotsB, stepOf, benSteps, Array.make] at h
-          rcases ha : a.val with _ | _ | _ | n <;> rw [ha] at h <;> simp at h
-          exact h.symm
-        subst e
-        simp [benStep, books.postings.RATE] at hr }
+        simp [Outside.counted, Quote.count, gOutL, gExchangeL, reading, nearest, Nat.mod_one] }
 
 /-- **Ben's death on the lots the month leaves**: both passings return; after it the stock sleeve is what
 Ben's passing leaves, the bond sleeve holds nothing, the rate is one, and only Ben's Canadian gain cell
 may move. -/
-theorem ben_death (s4 s1 : MState spec Unit) (l4 : s4.lots = gainLotsB 0#u64)
+theorem ben_death (s4 s1 : MState spec) (l4 : s4.lots = gainLotsB 0#u64)
     (h : deathPhase Lots.inheritingBI s4 benDeathG = Result.ok s1) :
     ∃ g0 l1, inheritingPass (gainLotsB 0#u64) 0#usize 1#usize false gQ = Result.ok (g0, l1) ∧
       s1.lots.sleeves 0 = l1.sleeves 0 ∧ EmptySleeve (s1.lots.sleeves 1) ∧ s1.lots.fx = parity ∧
@@ -902,7 +866,7 @@ theorem ben_death (s4 s1 : MState spec Unit) (l4 : s4.lots = gainLotsB 0#u64)
     fun i j hij => hc i j hij⟩
 
 /-- **Ada's death, the last, is told its gain** (`TieDied.DeathGain`), at any state Ben's leaves. -/
-theorem ada_atG (s1 : MState spec Unit) {g0 : I64} {l1 : Inheriting}
+theorem ada_atG (s1 : MState spec) {g0 : I64} {l1 : Inheriting}
     (h0 : inheritingPass (gainLotsB 0#u64) 0#usize 1#usize false gQ = Result.ok (g0, l1))
     (hs0 : s1.lots.sleeves 0 = l1.sleeves 0) (E : EmptySleeve (s1.lots.sleeves 1)) (fx1 : s1.lots.fx = parity)
     (c1 : Year.cell s1.g.tallies.gains 0 2 = 0) :
@@ -953,27 +917,30 @@ theorem ada_atG (s1 : MState spec Unit) {g0 : I64} {l1 : Inheriting}
 
 /-! ## 5. The run's end -/
 
-/-- The month's trade and settlement leave the opening's lots and gain tallies. -/
-theorem ld_settled (I : books.postings.Lots Lots.Inheriting) {s3 s4 : MState spec Unit}
-    {r : core.result.Result Unit Unit}
-    (ht : tradePhase I gConvL gStartL 0#usize () () () =
-      Result.ok (core.result.Result.Ok (), s3))
-    (hs : monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI zeroEngine gConvL) s3 0#usize
-      () () () = Result.ok (r, s4)) :
-    s4.lots = gainLotsB 0#u64 ∧ s4.g.tallies.gains = gStartL.g.tallies.gains := by
-  obtain rfl : s3 = { gStartL with shell := () } := ((Prod.mk.inj (Result.ok_injective ht)).2).symm
-  exact ⟨settle_keeps_lots I Lots.inheritingBI zeroEngine gConvL hs,
-    congrArg (·.2.1) (TieRows.settle_rows I Lots.inheritingBI zeroEngine gConvL _ s4 0#usize () () () r hs)⟩
+/-- The month's trade and settlement leave the opening's lots and gain tallies, so its deaths are Ben's and
+Ada's. -/
+theorem ld_settled (I : books.postings.Lots Lots.Inheriting) {s3 s4 : MState spec} {r : books.ledger.Spent}
+    (ht : tradePhase I gRunL gStartL = Result.ok s3) (hs : settlePhase gRunL s3 = Result.ok (r, s4)) :
+    s4.lots = gainLots 0#u64 ∧ s4.g.tallies.gains = gStartL.g.tallies.gains ∧
+      gRunL.deaths s4 = [benDeathG, adaDeathG] := by
+  obtain rfl : s3 = gStartL := (Result.ok_injective ht).symm
+  have l := TieDeathMonth.settle_lots gRunL gStartL s4 r hs
+  have k := TieRows.settle_rows gRunL _ s4 r hs
+  refine ⟨l, congrArg (·.2.1) k, ?_⟩
+  have d : s4.g.who.died = gStartL.g.who.died := congrArg (·.2.2.2.2) k
+  simp only [Run.deaths, d, l]
+  rfl
 
 /-- **The last close is told as `LastIn` asks**, at any state the deaths leave: the ledger's engine and the
 engine find no tax, nothing was withheld, and the ending's balances are nothing. -/
-theorem ld_close {s5 : MState spec Unit}
+theorem ld_close {s5 : MState spec}
     (kr : s5.g.tallies.rows = gStartL.g.tallies.rows) (kl : s5.g.tallies.level = twice) :
-    LastIn zeroEngine gConvL s5 0#usize () zeroReadings StepExamples.plans zeroAssess zeroCarry may
+    LastIn zeroEngine gRunL s5 zeroReadings StepExamples.plans zeroAssess zeroCarry may
       (StepExamples.law may.taxYear) (StepExamples.law may.taxYear.before) gEnded (fun _ => 0) () where
+  ends := rfl
   assesses := zero_assesses kr kl
   withheld_fits := by decide +kernel
-  month_fits := by scalar_tac
+  month_fits := by show (0#usize).val < _; scalar_tac
   told := trivial
   year_fits := trivial
   fits := by decide +kernel
@@ -985,15 +952,18 @@ theorem ld_close {s5 : MState spec Unit}
 asks**: May's settlement, no estimate, Ben's death as a spouse's (`ben_atG`), Ada's as the last
 (`ada_atG`), and the close (`ld_close`). -/
 theorem ld_for (I : books.postings.Lots Lots.Inheriting) :
-    (gCaseL I).ForLastDied I reading pool zeroEngine gConvL person zeroReadings StepExamples.plans identical
+    (gCaseL I).ForLastDied I reading pool zeroEngine gRunL person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry (fun _ => 0) () mayAction := by
   have laws := Tie.death_law_facts (StepExamples.law may.taxYear) Country.us Country.canada rfl rfl rfl
   have countries : ∀ j : Country, j = reading.us ∨ j = reading.canada := fun j => by cases j <;> simp [reading]
   refine ⟨ld_in I,
     fun s3 r s4 ht hs => ?_⟩
-  obtain ⟨l4, g4⟩ := ld_settled I ht hs
-  obtain ⟨kr, kl⟩ := quiet_kept I (s := gStartL) rfl ht hs
-  have k5 : ∀ {s1 : MState spec Unit}, deathPhase Lots.inheritingBI (s4.stepped benDeathG) benDeathG = Result.ok s1 → ∀ s5,
+  obtain ⟨l4, g4, hd⟩ := ld_settled I ht hs
+  have k := TieRows.settle_rows gRunL _ s4 r hs
+  obtain rfl : s3 = gStartL := (Result.ok_injective ht).symm
+  have kr := congrArg (·.1) k
+  have kl := congrArg (·.2.2.2.1) k
+  have k5 : ∀ {s1 : MState spec}, deathPhase Lots.inheritingBI (s4.stepped benDeathG) benDeathG = Result.ok s1 → ∀ s5,
       deathPhase Lots.inheritingBI (s1.stepped adaDeathG) adaDeathG = Result.ok s5 →
       s5.g.tallies.rows = gStartL.g.tallies.rows ∧ s5.g.tallies.level = twice := by
     intro s1 h1 s5 h5
@@ -1001,27 +971,27 @@ theorem ld_for (I : books.postings.Lots Lots.Inheriting) :
     have b := TieRows.deathPhase_rows h5
     exact ⟨((congrArg (·.1) b).trans (congrArg (·.1) a)).trans kr,
       ((congrArg (·.2.2) b).trans (congrArg (·.2.2) a)).trans kl⟩
-  refine ⟨[benDeathG], adaDeathG, [benDies], adaDies, rfl, rfl, ?_⟩
+  refine ⟨[benDeathG], adaDeathG, [benDies], adaDies, hd, rfl, ?_⟩
   have l4' : (s4.stepped benDeathG).lots = gainLotsB 0#u64 := by
     show ({ s4.lots with fx := benDeathG.fx, steps := benDeathG.steps } : Inheriting) = _
     rw [l4]; rfl
   refine ⟨⟨1#usize, false⟩, 1, ben_atG (s4.stepped benDeathG) l4' g4, laws.1, laws.2.1, fun h o sv => laws.2.2 h o _ sv, countries,
-    ⟨trivial, rfl⟩, fun s1 h1 => ?_⟩
+    ⟨trivial, rfl, by decide +kernel⟩, fun s1 h1 => ?_⟩
   obtain ⟨g0, l1, h0, hs0, E, -, hc⟩ := ben_death (s4.stepped benDeathG) s1 l4' h1
   have c1 : Year.cell s1.g.tallies.gains 0 2 = 0 := by
     rw [hc 0 2 (by decide), show (s4.stepped benDeathG).g.tallies.gains = gStartL.g.tallies.gains from g4]; rfl
   exact ⟨⟨⟨0#usize, true⟩, 0, ada_atG (s1.stepped adaDeathG) h0 hs0 E rfl c1, laws.1, fun h o sv => laws.2.2 h o _ sv,
     countries, trivial, rfl⟩, fun s5 h5 => ld_close (k5 h1 s5 h5).1 (k5 h1 s5 h5).2⟩
 
-/-- **The run of the one month ties**, from the opening with the joint lot in May 2028, for the shell
-that passes the two deaths. -/
+/-- **The run of the one month ties**, from the opening with the joint lot in May 2028, both
+owners dying in it. -/
 theorem ld_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    Tied I reading pool zeroEngine gConvL person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) 0
+    Tied I reading pool zeroEngine person zeroReadings StepExamples.plans identical (terms 24340#u64) (fun _ => zeroAssess) (fun _ => zeroCarry) 0
       may gStartL (houseD 300_00 0) :=
-  opening_tied I reading pool zeroEngine gConvL person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
+  opening_tied I reading pool zeroEngine (terms 24340#u64) person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
     (fun _ => zeroCarry) hj gStartL (houseD 300_00 0) (gainOf 300_00#u64 0#u64 twice 5#u32) [gainLot] title [] may
-    (gain_opens _ _ _ _ (by decide) (by decide)) (gain_cash _ _ _ _ _ rfl rfl rfl rfl rfl) (gain_lots _ _ _ _ rfl)
+    (gain_opens _ _ _ 0#u64 _ (by decide) (by decide)) (gain_cash _ _ _ _ _ rfl rfl rfl rfl rfl) (gain_lots _ _ _ _ rfl)
     (taxB 300_00 0 may (by decide) (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
@@ -1030,27 +1000,27 @@ theorem ld_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting �
 
 /-- **Both owners die in the run's last month holding a joint lot with a gain, and the ledger's ending
 is the specification's**: from the opening alone (`ld_tied`), the household's month, Ben dying and then
-Ada, told as `Case.ForLastDied` asks (`ld_for`), is a last month the ledger runs (`RanLast`) to a state
+Ada, told as `Case.ForLastDied` asks (`ld_for`), is a last month the ledger runs (`Ran`) to a state
 whose bill and cash stand for the household `step` gives, with the ending's balances as its dues. Each
 death is told on the two sides on the real lots: Ben's half stepped up in the US and rolled over in
 Canada, Ada's whole lot deemed sold in Canada (`ld_deemed`). -/
 theorem ld_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    ∃ s', RanLast I reading pool zeroEngine gConvL gStartL gArgsL s' ∧
+    ∃ s', Ran I reading pool zeroEngine gRunL gStartL s' ∧
       CashCorr spec.taxable spec.held s'.g.cash gEnded
         (ending zeroAssess StepExamples.plans may (StepExamples.law may.taxYear)
           (StepExamples.law may.taxYear.before) gEnded (fun _ => 0) ()).balances := by
   obtain ⟨-, H⟩ := ld_tied I hj
-  obtain ⟨sells, named, R⟩ := H gArgsL _ (zero_begins (by decide)) (gCaseL I) (fun _ => 0) () rfl
+  obtain ⟨sells, named, R⟩ := H gRunL rfl gArgsL _ (zero_begins (by decide)) (gCaseL I) (fun _ => 0) () rfl
   have none : sells = [] := named
   subst none
   exact (R mayAction rfl).2 (ld_for I)
 
 /-- **The deemed gain, on the specification's side**: at the month's end Ada's Canadian record has
-realized $20.00 on May 20, 2028, the lot's $100 less its $80, and nothing else; the US realizes nothing
+realized $20.00 on May 1, 2028, the lot's $100 less its $80, and nothing else; the US realizes nothing
 of hers. The ledger's passing of her lot returns the same $20.00 (`ada_gain`). -/
 theorem ld_deemed : ((gEnded.register.realized .canada .ada).map fun r => (r.date, r.gain)) =
-      [(Date.mk 2028 5 20, 20_00)] ∧ gEnded.register.realized .us .ada = [] := by
+      [(Date.mk 2028 5 1, 20_00)] ∧ gEnded.register.realized .us .ada = [] := by
   decide +kernel
 
 /-- The ending of that household owes nothing to either country, the examples' engine taxing nothing, and

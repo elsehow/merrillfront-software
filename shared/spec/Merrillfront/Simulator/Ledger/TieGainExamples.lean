@@ -13,7 +13,7 @@ of `TieExamples`, each sleeve opened by `lots::open`, with the lot received (`ga
 refuses none of a fresh sleeve's). The ledger opens the request that states the lot (`gain_opened`), and
 the three openings `TieAny.opening_tied` takes hold of it (`gain_cash`, `gain_lots`, `gain_tax`, a year
 before of no tax), so a run from it ties (`gain_tied`) in any month of 2027 after April, whatever the
-shell's conversions.
+terms.
 -/
 
 @[expose] public section
@@ -235,12 +235,11 @@ def ghostG (cash roth : U64) (level : U64) : Ghost Country Person ℕ Wrapper 2 
     lots := gainBooks cash.val roth.val }
 
 /-- **The ledger's opening state** with the taxable lot received, the lots dated `day`. -/
-noncomputable def stateG (cash roth level day : U64) : MState spec Unit where
+noncomputable def stateG (cash roth level day : U64) : MState spec where
   g := ghostG cash roth level
   lots := gainLots day
   inv := (gain_reads cash.val roth.val day).1
   rep := (spec.rep_cash _ _ _).mpr (gain_reads cash.val roth.val day).2
-  shell := ()
 
 /-- **The request of the opening** with `cash` in the taxable account, `roth` in the Roth IRA and the taxable
 lot. -/
@@ -249,10 +248,10 @@ def gainOf (cash roth level : U64) (month : U32) : books.ledger.Opening :=
     (alloc.vec.Vec.from [gainStated] (by simp; scalar_tac)) month
 
 /-- **The ledger opens that request to the examples' figures and the lots after the lot's receipt.** -/
-theorem gain_opens (cash roth level : U64) (month : U32) (after : 5 ≤ month.val) (le : month.val ≤ 12) :
-    ∃ held : Lots.Inheriting, books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake (gainOf cash roth level month) =
-      Result.ok (.Ok ⟨CloseOk.stateOf (ghostG cash roth level), held⟩) ∧ (gainLots 0#u64).sleeves = held.sleeves := by
-  refine request_opens _ level _ month after le (gainLots 0#u64).sleeves fun held pair =>
+theorem gain_opens (cash roth level day : U64) (month : U32) (after : 5 ≤ month.val) (le : month.val ≤ 12) :
+    ∃ (held : Lots.Inheriting) (bought : _), books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake (gainOf cash roth level month) =
+      Result.ok (.Ok ⟨CloseOk.stateOf (ghostG cash roth level), held, bought⟩) ∧ Lots.Same held (gainLots day) := by
+  refine request_opens _ level _ month after le day (gainLots 0#u64).pair fun held pair =>
     ⟨held.withSleeve 0 gain_accepted.choose gain_accepted.choose_spec.choose, ?_, ?_⟩
   · have got := gain_received (alloc.vec.Vec.from [account cash, account roth] (by simp; scalar_tac)) level
       (alloc.vec.Vec.from [gainStated] (by simp; scalar_tac)) month held pair
@@ -288,12 +287,11 @@ theorem gain_opens (cash roth level : U64) (month : U32) (after : 5 ≤ month.va
     show Std.bind (books.ledger.receive_lots_loop Scheduled.poolBook intake held pools stated 0#usize) _ = _
     rw [run, bind_ok]
     rfl
-  · funext s
-    simp only [gainLots, Lots.Inheriting.sleeves, Lots.Inheriting.withSleeve, pair]
+  · simp only [gainLots, Lots.Inheriting.withSleeve, pair]
 
 theorem gain_opened (cash roth level day : U64) (month : U32) (after : 5 ≤ month.val) (le : month.val ≤ 12) :
     TieOpen.Opened (gainOf cash roth level month) (stateG cash roth level day) :=
-  gain_opens cash roth level month after le
+  gain_opens cash roth level day month after le
 
 /-- **The request states the household's cash and figures** (`TieOpen.OpeningIn`), in any tax year, nothing
 of it before the opening (`TieOpen.nothing_to_date`), whoever the owners are and however the readings read
@@ -362,16 +360,15 @@ theorem gain_tax (cash roth : ℕ) (now : Month) (after : 5 ≤ TieDues.calendar
   nothing_later _ Y hY := by simp [houseG, house, TaxDue.onAccount]; omega
   dated := by simp [TieDues.Dated, houseG, house]
 
-/-- **A run from the opening with a taxable lot ties**, from any month of 2027 after April, whatever the
-shell's conversions `C`. -/
+/-- **A run from the opening with a taxable lot ties**, from any month of 2027 after April, whatever its
+terms `T`. -/
 theorem gain_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
-    (hj : Execute.ListedJournal I U spec) {Level Spending Market Paid Receipt E : Type}
-    (C : Conv spec Unit Level Spending Market Paid Receipt E Unit) (cash roth level day : U64) (now : Month)
+    (hj : Execute.ListedJournal I U spec) (T : books.ledger.Terms) (cash roth level day : U64) (now : Month)
     (after : 5 ≤ TieDues.calendar now) (year : now.taxYear.year = 2027) (month : U32)
     (at_month : month.val = TieDues.calendar now) (n : ℕ) :
-    Tied I reading pool zeroEngine C person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
+    Tied I reading pool zeroEngine person zeroReadings StepExamples.plans identical T (fun _ => zeroAssess)
       (fun _ => zeroReads level.val) n now (stateG cash roth level day) (houseG cash.val roth.val) :=
-  opening_tied I reading pool zeroEngine C person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
+  opening_tied I reading pool zeroEngine T person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
     (fun _ => zeroReads level.val) hj
     (stateG cash roth level day) (houseG cash.val roth.val) (gainOf cash roth level month) [gainLot] title [] now
     (gain_opened _ _ _ _ _ (at_month ▸ after) (by rw [at_month]; unfold TieDues.calendar; omega))

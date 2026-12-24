@@ -32,8 +32,8 @@ open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger
   Merrillfront.Simulator.Ledger.Tie Merrillfront.Simulator.Ledger.TieState
   Merrillfront.Simulator.Ledger.TieDeathMonth Merrillfront.RustBooks
 
-variable {J P Sec W Status Item Carry Election : Type} {Rates : J → Type} {N : ℕ} {L S Z : Type}
-  {Level Spending Market Paid Receipt E A : Type}
+variable {J P Sec W Status Item Carry Election : Type} {Rates : J → Type} {N : ℕ} {L Z : Type}
+  {A : Type}
 
 /-! ## 1. The specification's month with a death -/
 
@@ -155,7 +155,7 @@ theorem step_died (plans : Plans J W) (identical : J → Sec → Sec → Bool)
 /-- **What a death at the end of a month is told on the two sides for its gain**, at the state `s4` the
 death phase is called on, standing for the household `g` the month gives of the events before this one
 (none, for the month's first), of the month's law `law`. The ledger's lots are the real sleeves; `da` is the
-death's arguments the shell passes, `ev` the death in them, `e` the specification's life event and `dead` the
+death's arguments, as the ledger makes them, `ev` the death in them, `e` the specification's life event and `dead` the
 ledger's owner who dies. This is what the death's Canadian gain in the tallies reads (`TieGains.died_gains`),
 and all the run's last death is told (`TieAny.PassesLast`); a death with a survivor is told the US step-up
 besides (`DeathAt`).
@@ -172,7 +172,7 @@ besides (`DeathAt`).
   the ledger does not hold).
 * `fits`: the dead owner's Canadian gain tally with `g0`, and with both, fits the range. -/
 structure DeathGain [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
-    (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
+    (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool))
     (law : Laws J P W Status Rates year) (g : Household J P (Fin N) Sec W Status Item Carry)
     (o : Outside J P (Fin N) Sec W Status Rates Item)
     (da : DeathArgs) (ev : books.ledger.Death) (e : LifeEvent P Status) (dead : Fin 2) : Prop where
@@ -206,16 +206,14 @@ US step-up (`died_after`):
 * `share`: on every reading of the lots, the step the ledger is told for each holding is the fraction the
   US law counts.
 * `us_cents`: on the day of the death the US counts cents as they are.
-* `start`: a holding's step that gives the whole of a lot starts on the US inherited start of the day of
-  the death, which `ledger::steps_at` gives (`Held.steps_at_spec`).
 
 The steps are the lots' `steps`, which the ledger sets for each death (`ledger::end_month`: the share the US
 counts at the first death, the whole at the last): the lots here are those set for this death
 (`Month.MState.stepped`), so each death of a run has its own. The run's last death is told only `DeathGain`:
 after it nothing reads the lots' passing (the run ends, and `TieAny.passes_last` keeps nothing of the lots),
-so neither `share`, `start`, `us_cents` nor who succeeds (`common`) is asked of it. -/
+so neither `share`, `us_cents` nor who succeeds (`common`) is asked of it. -/
 structure DeathAt [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
-    (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
+    (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool))
     (law : Laws J P W Status Rates year) (g : Household J P (Fin N) Sec W Status Item Carry)
     (o : Outside J P (Fin N) Sec W Status Rates Item)
     (da : DeathArgs) (ev : books.ledger.Death) (e : LifeEvent P Status) (dead : Fin 2) : Prop
@@ -226,9 +224,6 @@ structure DeathAt [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J 
     Rl.Agree slotOf (fun k => (s4.lots.sleeves k).shards.length) bs g.books →
     StepShares Rl slotOf s4.lots bs g law dead
   us_cents : o.counted e.date Rl.us = id
-  start : ∀ (a : Acct) (stp : books.lots.Step), Lots.stepOf s4.lots.steps a = some stp →
-    books.postings.RATE.val ≤ stp.share.val →
-    ∃ day, Law.US.inheritedHoldingStart e.date = some day ∧ stp.start_day.val = day.days
 
 /-- **A death at the end of a month, of the ledger against the specification's `step`.** From the state
 `s4` the death phase is called on, standing for the household the month gives of the events `pre` before
@@ -237,7 +232,7 @@ as `DeathAt` says: the ledger's death returns, and the state after stands for th
 of `pre` and the death, whose register is clear. Facts about the law (`nodeem`, `nostep`, `counts`,
 `countries`), as `TieDeathLift` takes them. -/
 theorem died_after (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
-    (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
+    (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool))
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item) (plans : Plans J W)
     (identical : J → Sec → Sec → Bool) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
     (month : Month) (law : Laws J P W Status Rates month.taxYear)
@@ -253,7 +248,9 @@ theorem died_after (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (nodeem : ∀ st sp, (law Rl.us).atDeath st sp ≠ .deemSale)
     (nostep : ∀ st sp, (law Rl.canada).atDeath st sp ≠ .stepUp)
     (counts : ∀ holding owners surv, (law Rl.canada).counts holding owners (Rl.person dead) surv = owners)
-    (countries : ∀ j, j = Rl.us ∨ j = Rl.canada) :
+    (countries : ∀ j, j = Rl.us ∨ j = Rl.canada)
+    (start : ∀ (a : Acct) (stp : books.lots.Step), Lots.stepOf s4.lots.steps a = some stp →
+      ∃ day, Law.US.inheritedHoldingStart e.date = some day ∧ stp.start_day.val = day.days) :
     ∃ s5, deathPhase Lots.inheritingBI s4 da = Result.ok s5 ∧
       CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s5
         (Merrillfront.step plans identical assess month law before h a { o with events := pre ++ [e] }).1 [] ow ∧
@@ -267,7 +264,7 @@ theorem died_after (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
   have lots5 : LotsCorr (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) s5 x' :=
     death_keeps_lotsCorr_month Rl pool din.told din.pre (by unfold LotsCorr; exact corr.2) hs5 dead
       din.decedent hd din.common din.share din.deemed_iff din.price din.us_cents din.fx_pos din.ca_cents
-      nodeem nostep counts countries din.start
+      nodeem nostep counts countries fun a stp h _ => start a stp h
   have hd' := hd
   rw [← din.who] at hd'
   obtain ⟨sb, sr, sc⟩ := step_died plans identical assess month law before h a o pre e din.died clear hd'
@@ -292,7 +289,7 @@ last death the ledger's lots stand for no one the specification names (its heirs
 ledger keeps them in the other owner's place), so the tie keeps of the lots nothing, and the run ends
 with the month. The Canadian gain its deemed sale realizes, like every gain, enters the year's
 assessment only, under the forecast's assumption about the law (`IndexedLaw.TodaysLawIndexed`). -/
-structure LastAt {M : Spec J P Sec W N L} (BI : books.ledger.Bequest L) (s4 : MState M S) (da : DeathArgs)
+structure LastAt {M : Spec J P Sec W N L} (BI : books.ledger.Bequest L) (s4 : MState M) (da : DeathArgs)
     (e : LifeEvent P Status) : Prop where
   pre : DeathPre BI M s4 da
   died : e.kind = .died
@@ -303,7 +300,7 @@ before it in cash, figures, payouts and tax owing (`Corr`), the register the mon
 death told as `LastAt` says: the ledger's death returns, and the state after stands, in the same, for the
 household `step` gives of `pre` and the death, whose register is clear. -/
 theorem died_last (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
-    (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S)
+    (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool))
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item) (plans : Plans J W)
     (identical : J → Sec → Sec → Bool) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
     (month : Month) (law : Laws J P W Status Rates month.taxYear)

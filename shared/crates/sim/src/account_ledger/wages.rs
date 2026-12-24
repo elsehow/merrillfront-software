@@ -1,7 +1,6 @@
 //! Record gross pay separately from spendable income. Each currency is
 //! translated at the start of the month when the person earns it.
 use super::{Ledger, rate_of};
-use books::ledger;
 use serde::Deserialize;
 
 /// Monthly real gross wages. The two fields are separate payments, not
@@ -22,12 +21,12 @@ impl Wages {
 }
 
 impl Ledger {
-    pub(crate) fn record_wages(&mut self, month: usize, level: f64, pay: Option<[Wages; 2]>) {
+    /// The owners' gross pay of `month` in nominal cents of each currency.
+    pub(super) fn wages(&self, month: usize, level: f64, pay: Option<[Wages; 2]>) -> [[u64; 2]; 2] {
         let pay = pay.expect("missing wages for this month");
         let fx = self.usd_per_cad * level;
         assert!(fx.is_finite() && fx > 0.);
-        let fx = rate_of(fx);
-        assert!(fx > 0);
+        assert!(rate_of(fx) > 0);
         assert_eq!(
             month,
             self.ledger.state.who.last_closed.map_or(0, |last| last + 1)
@@ -43,8 +42,8 @@ impl Ledger {
                 self.ledger.state.who.died[i].is_none() || wage == Wages::default(),
                 "wages after death"
             );
-            cents[i] = [wage.usd, wage.cad].map(|real| self.nominal(real).max(0) as u64);
+            cents[i] = [wage.usd, wage.cad].map(|real| self.cents(real));
         }
-        ledger::record_pay(&mut self.ledger.state.pay, cents, fx).expect("the year's pay fits");
+        cents
     }
 }

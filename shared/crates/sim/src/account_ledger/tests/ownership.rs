@@ -202,8 +202,7 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
     let cash = book.balances()[0][CASH];
     assert_eq!(cash.fract(), 0.);
     let target = book.stock_share() - 0.001;
-    book.order(1, 1., target, rust_decimal::Decimal::ZERO, true)
-        .unwrap();
+    book.order(1, 1., target, 0, true).unwrap();
     assert_eq!(book.balances()[0][CASH], 0.);
     near(
         book.ledger.held.pair[BOND].owned_units(0),

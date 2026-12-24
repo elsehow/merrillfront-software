@@ -27,7 +27,7 @@ fn stated(l: &Ledger) -> Stated {
     let funds = Some(["WORLD".to_string(), "AGG".to_string()]);
     Stated::new(
         &l.treatments,
-        l.taxable,
+        l.terms.taxable,
         vec!["brokerage".into(), "plan".into(), "roth".into()],
         vec![None, funds.clone(), funds],
     )
@@ -156,7 +156,7 @@ fn the_household_states_its_names() {
     assert!(
         Stated::new(
             &l.treatments,
-            l.taxable,
+            l.terms.taxable,
             names(),
             vec![None, funds(), funds()]
         )
@@ -165,7 +165,7 @@ fn the_household_states_its_names() {
     assert!(
         Stated::new(
             &l.treatments,
-            l.taxable,
+            l.terms.taxable,
             vec!["a".into(), "a".into(), "c".into()],
             vec![None, funds(), funds()],
         )
@@ -174,14 +174,22 @@ fn the_household_states_its_names() {
     assert!(
         Stated::new(
             &l.treatments,
-            l.taxable,
+            l.terms.taxable,
             names(),
             vec![funds(), funds(), funds()],
         )
         .is_err()
     );
     let same = Some(["AGG".to_string(), "AGG".to_string()]);
-    assert!(Stated::new(&l.treatments, l.taxable, names(), vec![None, same, funds()],).is_err());
+    assert!(
+        Stated::new(
+            &l.treatments,
+            l.terms.taxable,
+            names(),
+            vec![None, same, funds()],
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -307,7 +315,7 @@ fn a_review_that_buys_in_a_sheltered_account_dates_the_purchase() {
     // Stock far below the band: the pretax account, first to buy stock,
     // exchanges its bonds.
     let mut l = ledger(vec![held(0, Asset::Cash, 10.), held(1, Asset::Bond, 500.)]);
-    l.order(6, 1., 0.5, Decimal::ZERO, true).unwrap();
+    l.order(6, 1., 0.5, 0, true).unwrap();
     let facts = facts_of(&l, 7, &stated(&l), Offer::ALL);
     let plan = &facts.sheltered[0];
     assert!(plan.stock.value_usd > Decimal::ZERO);
@@ -760,8 +768,10 @@ fn check_month(l: &Ledger, month: usize, spending: [f64; 3], income: f64, checke
     let review = l.reviews(month);
     let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
     let section = l.rules.rebalancing_rule.clone();
-    let cash =
-        Decimal::from_i128_with_scale(i128::from(l.ledger.state.cash.accounts[l.taxable].cash), 2);
+    let cash = Decimal::from_i128_with_scale(
+        i128::from(l.ledger.state.cash.accounts[l.terms.taxable].cash),
+        2,
+    );
     let at_level = section.clone().at_price_level(price_level).unwrap();
     if rule::idle(&at_level, cash, needed, l.sheltered_cash(), review) {
         return;
@@ -1021,8 +1031,10 @@ fn month_decision(
     let review = l.reviews(month);
     let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
     let section = l.rules.rebalancing_rule.clone();
-    let cash =
-        Decimal::from_i128_with_scale(i128::from(l.ledger.state.cash.accounts[l.taxable].cash), 2);
+    let cash = Decimal::from_i128_with_scale(
+        i128::from(l.ledger.state.cash.accounts[l.terms.taxable].cash),
+        2,
+    );
     let at_level = section.clone().at_price_level(price_level).unwrap();
     if rule::idle(&at_level, cash, needed, l.sheltered_cash(), review) {
         return None;
@@ -1160,7 +1172,7 @@ fn timing_of_a_real_shaped_life() {
             let section = l.rules.rebalancing_rule.clone();
             let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
             let cash = Decimal::from_i128_with_scale(
-                i128::from(l.ledger.state.cash.accounts[l.taxable].cash),
+                i128::from(l.ledger.state.cash.accounts[l.terms.taxable].cash),
                 2,
             );
             let at_level = section.clone().at_price_level(price_level).unwrap();
@@ -1585,7 +1597,7 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
                 l.trade(month, 1., 0.6, spending, income).unwrap();
                 assert!(l.rule_month.refusal.is_none(), "{:?}", l.rule_month);
                 if review {
-                    reviewed.push((l.row(l.taxable)[2], l.rule_month.barred > 0));
+                    reviewed.push((l.row(l.terms.taxable)[2], l.rule_month.barred > 0));
                 }
                 called += u32::from(l.rule_month.called);
                 l.pay(month, income, spending[0], spending[1], spending[2])
@@ -1608,9 +1620,9 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
         }
         let rows: Vec<[f64; 3]> = (0..accounts).map(|a| l.row(a)).collect();
         cash.push([
-            rows[l.taxable][2],
+            rows[l.terms.taxable][2],
             (0..accounts)
-                .filter(|a| *a != l.taxable)
+                .filter(|a| *a != l.terms.taxable)
                 .map(|a| rows[a][2])
                 .sum(),
         ]);

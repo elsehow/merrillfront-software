@@ -3,9 +3,26 @@
 use super::{MonthStep, Turn, advance_in_place, step_turn_in_place};
 use std::ops::{ControlFlow, Range};
 
-#[path = "settlement.rs"]
-pub(crate) mod settlement;
-use settlement::Book;
+/// The ledger a run moves month by month.
+pub(crate) trait Book {
+    type Level;
+    type Spending;
+    type Market;
+    type Receipt;
+    type Error;
+
+    /// The whole of a month, once its spending is chosen: its trades, its
+    /// payment, its growth and what closes it, the run's `last` or not.
+    fn run_month(
+        &mut self,
+        month: usize,
+        level: &Self::Level,
+        target: &Self::Level,
+        spending: &Self::Spending,
+        market: &Self::Market,
+        last: bool,
+    ) -> Result<Self::Receipt, Self::Error>;
+}
 
 /// An opening target and the policy's own record of its decision.
 pub struct Allocation<D, L = f64> {
@@ -21,7 +38,6 @@ pub(crate) trait Policy<B, L, Sp, M, Rc, Ac> {
     type Error;
 
     fn accounting(reason: Ac) -> Self::Error;
-    fn closing_level(market: &M) -> L;
     fn decide(
         &mut self,
         book: &B,
@@ -76,7 +92,7 @@ impl<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Receipt, B::Erro
 {
     type Decision = Allocation<P::Choice, B::Level>;
     type Draw = (B::Spending, P::Record, B::Market);
-    type Settlement = (B::Receipt, P::Record, B::Level);
+    type Settlement = (B::Receipt, P::Record);
     type Error = P::Error;
 
     fn decide(&mut self) -> Result<Self::Decision, Self::Error> {
@@ -89,28 +105,23 @@ impl<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Receipt, B::Erro
         Ok((spending, record, market))
     }
 
-    fn trade(&mut self, d: &Self::Decision, draw: &Self::Draw) -> Result<(), Self::Error> {
-        match self.book.trade(self.month, &d.level, &d.target, &draw.0) {
-            Ok(()) => Ok(()),
-            Err(reason) => Err(P::accounting(reason)),
-        }
-    }
-
     fn settle(
         &mut self,
         d: Self::Decision,
         draw: Self::Draw,
     ) -> Result<Self::Settlement, Self::Error> {
         let (spending, record, market) = draw;
-        match settlement::settle(&mut self.book, self.month, &d.level, &spending, &market) {
-            Ok(receipt) => Ok((receipt, record, P::closing_level(&market))),
+        let run = self.book.run_month(
+            self.month, &d.level, &d.target, &spending, &market, self.last,
+        );
+        match run {
+            Ok(receipt) => Ok((receipt, record)),
             Err(reason) => Err(P::accounting(reason)),
         }
     }
 
     fn close(&mut self, settlement: Self::Settlement) -> Result<ControlFlow<()>, Self::Error> {
-        let (receipt, record, level) = settlement;
-        let receipt = settlement::close(&mut self.book, self.month, &level, self.last, receipt);
+        let (receipt, record) = settlement;
         self.policy.observe(&self.book, self.month, receipt, record)
     }
 }

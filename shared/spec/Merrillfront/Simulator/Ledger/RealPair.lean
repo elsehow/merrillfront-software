@@ -434,22 +434,22 @@ theorem real_follows (c : Run J P Sec N Item) (L : ForecastLaw) (country : J →
 /-- **The simulator's run whose deaths are stated anew ties on from where it stands** (`Ledger::state_deaths`).
 From the invariant of the run `c` at the start of the month `now`, a run alike but for the owners' dates of
 death `death`, which keeps the date of each death that has passed, the exchange rate moving as before, ties over any months from `now`
-(`TieAny.tied`), whatever the shell's conversions `C` of those months, on the run's calendar (`dates`). -/
-theorem real_restated [FinEnum J] [FinEnum P] {S Level Spending Market Paid Receipt E : Type}
+(`TieAny.tied`), on the run's calendar (`dates`). -/
+theorem real_restated [FinEnum J] [FinEnum P]
     (I : books.postings.Lots Lots.Inheriting) (c : Run J P Sec N Item) (death : Fin 2 → books.taxes.Date)
     (L : ForecastLaw) (country : J → Fin 2) (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L)
     (rate : Month → ℕ) (pool : Fin 2 → ℕ)
-    (C : Month.Conv (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S Level Spending Market Paid Receipt E Tables) (dates : C.dates = c.calendar)
+    (T : books.ledger.Terms) (dates : T.calendar = c.calendar)
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool))
-    (s : Month.MState (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S)
+    (s : Month.MState (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool))
     (h : Household J P (Fin N) Sec W Status Item CarryN) (now : Month)
     (inv : TieAny.Inv c.Rl pool c.person c.R identical
       (assessOf (Election := Election) (Rates := Rates) (c.at rate now) (L.at (c.at rate now)) country)
       (realReads (c.at rate now) (L.at (c.at rate now))) now s h)
     (passed : ∀ i, (h.facts (c.Rl.person i)).member = false → death i = c.death i) (n : ℕ) :
     let c' : Run J P Sec N Item := { c with death := death }
-    TieAny.Tied I c.Rl pool engine C c.person c.R plans identical
+    TieAny.Tied I c.Rl pool engine c.person c.R plans identical T
       (fun m => assessOf (Election := Election) (Rates := Rates) (c'.at rate m) (L.at (c'.at rate m)) country)
       (fun m => realReads (c'.at rate m) (L.at (c'.at rate m))) n now s h := by
   intro c'
@@ -471,7 +471,7 @@ theorem real_restated [FinEnum J] [FinEnum P] {S Level Spending Market Paid Rece
     unfold householdYear
     rw [owner 0, owner 1]
     rfl
-  refine TieAny.tied I c.Rl pool engine C c.person c.R plans identical hj _ _
+  refine TieAny.tied I c.Rl pool engine c.person c.R plans identical T hj _ _
     (fun m => real_local (c'.at rate m) _ country)
     (fun m => dates ▸ real_agrees (c'.at rate m) _ country hc (lok'.at rate m)) (real_follows c' L country rate) n now s h
     (inv.restated c.Rl pool c.person c.R identical _ _ rfl rfl rfl (fun Y law el => ?_) fun p d gone on i hi => ?_)
@@ -484,7 +484,7 @@ theorem real_restated [FinEnum J] [FinEnum P] {S Level Spending Market Paid Rece
 
 end Pair
 
-/-- **Runs of months from the opening tie, for the simulator's shell and the forecast's engine.** For the
+/-- **Runs of months from the opening tie, for the forecast's engine.** For the
 engine the simulator hands the ledger (`RealEngine.engine`), the forecast's engine (`assessOf`) and what it reads
 (`realReads`), the exchange rate moving from month to month (`rate`, the rate each month begins at, `Run.at`;
 class (a)), from an opening as `TieAny.opening_tied` takes it, every run of months from the opening ties
@@ -493,19 +493,18 @@ class (a)), from an opening as `TieAny.opening_tied` takes it, every run of mont
 engine returns, and its taxes fit, at each close is taken by the month (`TieMonth.CloseIn.assesses`,
 `TieAny.LastIn.assesses`), and of this engine follows from bounds on the year and its tax
 (`RealClose.real_assesses`). What is taken besides is of class (a), the run (`Run`), the forecast's law
-(`LawOk`), the shell's months counted on the run's calendar (`dates`), the countries' order (`hc`), the
+(`LawOk`), the run's months counted on its calendar (`dates`), the countries' order (`hc`), the
 opening's facts and what each month is told, the tables handed over being the year's among it (`tablesOf`). Outside the proof
 is the estate figure reported at a horizon reached with survivors (the second return, `closed.death`, with the
 terminal marks). -/
 theorem real_tied {J P Sec W Status Item Election : Type} {Rates : J → Type} {N : ℕ}
-    {S Level Spending Market Paid Receipt E : Type}
     [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
     (I : books.postings.Lots Lots.Inheriting) (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2)
     (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L) (rate : Month → ℕ) (pool : Fin 2 → ℕ)
-    (C : Month.Conv (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S Level Spending Market Paid Receipt E Tables) (dates : C.dates = c.calendar)
+    (T : books.ledger.Terms) (dates : T.calendar = c.calendar)
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool))
-    (s : Month.MState (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) S)
+    (s : Month.MState (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool))
     (h : Household J P (Fin N) Sec W Status Item CarryN) (o : books.ledger.Opening) (os : List Lots.OpenLot)
     (title : ℕ → Ownership P) (xs : List (Lots.ShelterLot J Sec N)) (now : Month) (opened : TieOpen.Opened o s)
     (opening : TieOpen.OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool) now.taxYear o h c.person c.R)
@@ -525,10 +524,10 @@ theorem real_tied {J P Sec W Status Item Election : Type} {Rates : J → Type} {
       Tie.withheldFigure (c.R.withheld k) now.taxYear (c.person 1) h.withheld =
         Withheld.toward h.withheld (c.R.country k) now.taxYear)
     (died : TieAny.DiedCorr c.Rl (realReads (W := W) (Status := Status) (c.at rate now) (L.at (c.at rate now))) now.taxYear s.g.who.died h.facts) (n : ℕ) :
-    TieAny.Tied I c.Rl pool engine C c.person c.R plans identical
+    TieAny.Tied I c.Rl pool engine c.person c.R plans identical T
       (fun m => assessOf (Election := Election) (Rates := Rates) (c.at rate m) (L.at (c.at rate m)) country)
       (fun m => realReads (c.at rate m) (L.at (c.at rate m))) n now s h :=
-  TieAny.opening_tied I c.Rl pool engine C c.person c.R plans identical
+  TieAny.opening_tied I c.Rl pool engine T c.person c.R plans identical
     (fun m => assessOf (c.at rate m) (L.at (c.at rate m)) country)
     (fun m => realReads (c.at rate m) (L.at (c.at rate m))) hj s h o os title xs now opened opening lin tax rows gains stated carried level withheld died
     (fun m => real_local (c.at rate m) _ country)

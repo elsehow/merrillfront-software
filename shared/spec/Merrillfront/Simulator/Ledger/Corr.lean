@@ -8,8 +8,8 @@ public import Merrillfront.Simulator.Step.Spec
 /-!
 # The ledger's state against a specification household
 
-`Corr` says when the ledger's proved state (`MState`: the ghost with the ledger's cash, the real
-lots and the shell) stands for a specification `Household`, for everything except the taxable
+`Corr` says when the ledger's proved state (`MState`: the ghost with the ledger's cash, and the
+real lots) stands for a specification `Household`, for everything except the taxable
 lots, which are the books' side (`Spec.Rep`) and are read elsewhere.
 
 It states the clauses the payment phase reads (`CashCorr`: cash, the sheltered accounts' units, the
@@ -39,7 +39,7 @@ namespace Merrillfront.Simulator.Ledger.Tie
 open Merrillfront Merrillfront.Simulator.Ledger.Journal Merrillfront.Simulator.Ledger.Month
 
 variable {J P Sec W Status Item Carry : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
-  {N : ℕ} {L S : Type}
+  {N : ℕ} {L : Type}
 
 /-- What the ledger's cash `c` holds in account `a` of the sleeve `k`, in units of a share; none
 there is none. -/
@@ -177,7 +177,7 @@ income figures and its payout tallies are the household's records of the year as
 month's phases carry and the run's invariant relates to the household's tax (`DuesCorr`). The ledger has one place where income is paid, the taxable account, so the
 households it covers receive their income in the taxable account. -/
 def Corr (M : Spec J P Sec W N L) (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
-    (s : MState M S) (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
+    (s : MState M) (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
     (ow : books.ledger.Owing) : Prop :=
   CashCorr M.taxable M.held s.g.cash h dues ∧ FigureCorr person year R s.g.pay s.g.annual h ∧
     PayoutCorr person year R s.g.tallies h ∧ s.g.owing = ow

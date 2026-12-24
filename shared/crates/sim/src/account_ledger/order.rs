@@ -13,14 +13,14 @@
 //! - A month the rule gives a reason not to trade in (`rule::NoTrade`) trades
 //!   nothing, and records the reason. Any other failure of the rule is a fault:
 //!   it ends the path with an error that names the month.
-//! - Otherwise the basket becomes one [`ledger::Order`]: each sale a pick of
+//! - Otherwise the basket becomes one [`Order`]: each sale a pick of
 //!   its lot's units, with its pool's order and the charge on it, each
 //!   sheltered account's exchange a row of the plan in cents, each purchase
 //!   its whole shares in units and its charge, and the fee in cents: what the
 //!   trades do not bear of the rule's estimated fees. A
 //!   share of a pool is its opening price in ticks times `UNITS_PER_TICK`
 //!   units.
-//!   [`ledger::carry_out`] carries it out, then [`ledger::withdraw`] each
+//!   The proved month (`ledger::finish_month`) carries it out, then makes each
 //!   withdrawal, in the rule's order. An order that trades nothing is not
 //!   executed.
 //! - An order's charge (the broker's commission and the spread, a worse fill
@@ -37,12 +37,12 @@
 //!   that ends the path, not a month without trade.
 use super::holdings::{Holdings, Reads};
 use super::rule_facts::{place_of, reference};
-use super::{BOND, Ledger, STOCK, UNITS_PER_TICK, rate_of, refused};
-use books::ledger::{self, Executed, Order};
+use super::{BOND, Ledger, STOCK, UNITS_PER_TICK, rate_of};
+use books::ledger::{Executed, Order};
 use books::lots::Pick;
 use books::postings::worth;
 use rebalance::policy::RebalancingRule;
-use rebalance::rule::{self, Basket, Withdrawal};
+use rebalance::rule::{self, Basket};
 use rust_decimal::{Decimal, RoundingStrategy};
 use std::collections::BTreeMap;
 
@@ -83,70 +83,35 @@ fn nearest_cents(usd: Decimal) -> Result<i64, String> {
     whole_cents(usd.round_dp_with_strategy(2, RoundingStrategy::MidpointNearestEven))
 }
 
+/// A basket the rule gave, as the ledger is told it.
+pub(super) struct Chosen {
+    basket: Basket,
+    /// Its order, none if it trades nothing.
+    pub(super) order: Option<Order>,
+    /// Its withdrawals in turn, each the account and the gross in cents.
+    pub(super) withdrawals: Vec<(usize, u64)>,
+}
+
 impl Ledger {
-    /// The cash needed beyond the section's reserve in `month`, in dollars:
-    /// the bill, the month's fresh dues (`ledger::fall_due`) as the
-    /// withholding recorded before the month leaves them, so never less than
-    /// what falls due, the month's own withholding being recorded after the
-    /// order, and the real dollars `spending` (essential, flexible, extra)
-    /// less the real dollars `expected_income`, at today's price level,
-    /// never negative.
-    pub(super) fn cash_needed(
-        &self,
-        month: usize,
-        spending: [f64; 3],
-        expected_income: f64,
-    ) -> Decimal {
-        let asked: i128 = spending
-            .iter()
-            .map(|&real| i128::from(self.nominal(real).max(0)))
-            .sum();
-        let mut owing = self.ledger.state.owing;
-        let falling = ledger::fall_due(
-            &mut owing,
-            &self.ledger.state.annual,
-            ledger::month_of(&self.calendar, month),
-            self.ledger.state.estimate,
-        )
-        .expect("the tax falling due fits");
-        let need = i128::from(self.ledger.state.cash.bill) + i128::from(falling) + asked
-            - i128::from(self.nominal(expected_income));
-        dollars(need.max(0))
-    }
-
-    /// The month's order, given the month's spending (essential, flexible,
-    /// extra) and the income expected, in real dollars: a review in the
-    /// section's review months. `level` is the Canadian dollar's real value
-    /// against the opening rate, `target` the month's stock share. The
-    /// month's first phase, so the month begins with it ([`Self::begin_month`]).
-    pub(crate) fn trade(
+    /// The rule's order for `month` with `needed` cents of cash needed
+    /// beyond the reserve, a review when `review`; none when it trades nothing
+    /// for a reason it gives or is not asked. `level` is the Canadian dollar's
+    /// real value against the opening rate, `target` the month's stock share.
+    pub(super) fn choose(
         &mut self,
         month: usize,
         level: f64,
         target: f64,
-        spending: [f64; 3],
-        expected_income: f64,
-    ) -> Result<(), String> {
-        self.begin_month(month);
-        let needed = self.cash_needed(month, spending, expected_income);
-        self.order(month, level, target, needed, self.reviews(month))
-    }
-
-    /// The rule's order for `month` with `needed` dollars of cash needed
-    /// beyond the reserve, a review when `review`, carried out.
-    pub(crate) fn order(
-        &mut self,
-        month: usize,
-        level: f64,
-        target: f64,
-        needed: Decimal,
+        needed: u64,
         review: bool,
-    ) -> Result<(), String> {
+    ) -> Result<Option<Chosen>, String> {
+        let needed = dollars(i128::from(needed));
+        let mut chosen = None;
         let mut record = RuleMonth::default();
         let price_level = Decimal::from_i128_with_scale(i128::from(self.level()), 12);
         let section = self.rules.rebalancing_rule.clone();
         let cash = dollars(i128::from(
-            self.ledger.state.cash.accounts[self.taxable].cash,
+            self.ledger.state.cash.accounts[self.terms.taxable].cash,
         ));
         let at_level = section.clone().at_price_level(price_level)?;
         if !self.holds_nothing()
@@ -168,12 +133,12 @@ impl Ledger {
                 )
             })?;
             match basket {
-                Ok(basket) => self.carry_out(month, level, &basket, &mut record)?,
+                Ok(basket) => chosen = Some(self.chosen(month, level, basket, &mut record)?),
                 Err(reason) => record.refusal = Some(reason.to_string()),
             }
         }
         self.rule_month = record;
-        Ok(())
+        Ok(chosen)
     }
 
     /// Whether the household holds nothing: no account has cash and every
@@ -189,14 +154,14 @@ impl Ledger {
         };
         worthless(self.lots())
             && (self.ledger.state.cash.accounts.iter().enumerate()).all(|(a, account)| {
-                account.cash == 0 && (a == self.taxable || worthless(account.units))
+                account.cash == 0 && (a == self.terms.taxable || worthless(account.units))
             })
     }
 
     /// The cash of the sheltered accounts, in all.
     pub(crate) fn sheltered_cash(&self) -> Decimal {
         (self.ledger.state.cash.accounts.iter().enumerate())
-            .filter(|(a, _)| *a != self.taxable)
+            .filter(|(a, _)| *a != self.terms.taxable)
             .map(|(_, account)| dollars(i128::from(account.cash)))
             .sum()
     }
@@ -279,7 +244,7 @@ impl Ledger {
         for exchange in &basket.exchanges {
             let row = plan
                 .get_mut(exchange.account)
-                .filter(|_| exchange.account != self.taxable)
+                .filter(|_| exchange.account != self.terms.taxable)
                 .ok_or("the rule exchanged in an account that is not sheltered")?;
             *row = [
                 whole_cents(exchange.stock_usd)?,
@@ -334,16 +299,17 @@ impl Ledger {
         Ok(())
     }
 
-    /// Carry out the rule's basket: its order, then its withdrawals.
-    fn carry_out(
-        &mut self,
+    /// The rule's basket as the ledger is told it, and the month's `record` of
+    /// it but its fee.
+    fn chosen(
+        &self,
         month: usize,
         level: f64,
-        basket: &Basket,
+        basket: Basket,
         record: &mut RuleMonth,
-    ) -> Result<(), String> {
-        let order = self.order_of(basket)?;
-        self.losses_foreseen(month, level, &order.sales, basket)?;
+    ) -> Result<Chosen, String> {
+        let order = self.order_of(&basket)?;
+        self.losses_foreseen(month, level, &order.sales, &basket)?;
         record.cash_short = u64::try_from(whole_cents(basket.measures.cash_short_usd)?)
             .map_err(|_| "the rule's cash short is negative")?;
         record.barred = basket.barred.len() as u32;
@@ -351,47 +317,68 @@ impl Ledger {
             || order.buys != [0; 2]
             || order.sales.iter().any(|picks| !picks.is_empty())
             || order.plan.iter().any(|row| *row != [0; 2]);
-        if trades {
-            let cash_before: Vec<u64> = self
-                .ledger
-                .state
-                .cash
-                .accounts
-                .iter()
-                .map(|a| a.cash)
-                .collect();
-            let quote = self.quotes();
-            let executed = ledger::carry_out(
-                &mut self.ledger,
-                &self.calendar,
-                self.taxable,
-                month,
-                quote,
-                rate_of(self.usd_per_cad * level),
-                &order,
-            )
-            .map_err(|fault| format!("the ledger refused the rule's order: {}", refused(fault)))?;
-            self.agree(basket, &executed, &cash_before)?;
+        let withdrawals = (basket.withdrawals.iter())
+            .map(|row| {
+                let gross = u64::try_from(whole_cents(row.gross_usd)?)
+                    .map_err(|_| "the rule's withdrawal is negative")?;
+                Ok((row.account, gross))
+            })
+            .collect::<Result<_, String>>()?;
+        Ok(Chosen {
+            basket,
+            order: trades.then_some(order),
+            withdrawals,
+        })
+    }
+
+    /// Each account's cents of cash.
+    pub(super) fn cash(&self) -> Vec<u64> {
+        (self.ledger.state.cash.accounts.iter())
+            .map(|a| a.cash)
+            .collect()
+    }
+
+    /// Record what the ledger did of the basket: its order, from `cash_before`
+    /// it to `cash` after it, and what each withdrawal had `withheld`.
+    /// Refused unless its cents are the rule's.
+    pub(super) fn carried_out(
+        &mut self,
+        Chosen { basket, .. }: &Chosen,
+        executed: Option<&Executed>,
+        [cash_before, cash]: [&[u64]; 2],
+        withheld: &[u64],
+    ) -> Result<(), String> {
+        if let Some(executed) = executed {
+            self.agree(basket, executed, cash_before, cash)?;
             // The fees the household paid: the charges its trades bore and
             // the fee from the taxable cash.
             let fees = whole_cents(basket.measures.estimated_fees_usd)?;
             self.trading_costs += self.real(fees);
-            record.fee = fees as u64;
+            self.rule_month.fee = fees as u64;
         }
-        for row in &basket.withdrawals {
-            self.withdraw(row)?;
+        for (row, &withheld) in basket.withdrawals.iter().zip(withheld) {
+            let rule = [row.withheld_usd, row.net_usd];
+            let net = whole_cents(row.gross_usd)? - withheld as i64;
+            if [withheld as i64, net] != [whole_cents(rule[0])?, whole_cents(rule[1])?] {
+                return Err(format!(
+                    "the ledger withheld {withheld} and paid {net} cents, the rule {} and {}",
+                    rule[0], rule[1]
+                ));
+            }
+            self.pretax_withdrawal_tax += self.real(withheld as i64);
         }
         Ok(())
     }
 
     /// Refused unless the ledger's cents are the rule's: each sleeve's sale
     /// proceeds and purchase costs at the marks, and each exchanging account's
-    /// change of cash, from `cash_before` the order.
+    /// change of cash, from `cash_before` the order to `cash` after it.
     fn agree(
         &self,
         basket: &Basket,
         executed: &Executed,
         cash_before: &[u64],
+        cash: &[u64],
     ) -> Result<(), String> {
         let section = &self.rules.rebalancing_rule;
         let (mut sold, mut bought) = ([0i64; 2], [0i64; 2]);
@@ -433,7 +420,7 @@ impl Ledger {
         }
         for exchange in &basket.exchanges {
             let a = exchange.account;
-            let change = self.ledger.state.cash.accounts[a].cash as i64 - cash_before[a] as i64;
+            let change = cash[a] as i64 - cash_before[a] as i64;
             if change != whole_cents(exchange.cash_usd)? {
                 return Err(format!(
                     "account {a}'s cash changed by {change} cents, the rule's by {}",
@@ -441,39 +428,6 @@ impl Ledger {
                 ));
             }
         }
-        Ok(())
-    }
-
-    /// One of the rule's withdrawals, by the proved ledger; refused unless
-    /// the account holds the gross and the withholding and net are the rule's.
-    fn withdraw(&mut self, row: &Withdrawal) -> Result<(), String> {
-        let gross = u64::try_from(whole_cents(row.gross_usd)?)
-            .map_err(|_| "the rule's withdrawal is negative")?;
-        let (rate, toward) = self.withheld[row.account];
-        let withheld = ledger::withdraw(
-            &mut self.ledger.state.cash,
-            &mut self.ledger.state.annual,
-            self.taxable,
-            row.account,
-            gross,
-            &self.pretax,
-            rate,
-            &self.owners.plans,
-            &self.ledger.state.who.died,
-            toward,
-        )
-        .map_err(Self::failed)?
-        .ok_or_else(|| format!("account {} holds less than the rule withdrew", row.account))?;
-        let net = gross - withheld;
-        if (withheld as i64, net as i64)
-            != (whole_cents(row.withheld_usd)?, whole_cents(row.net_usd)?)
-        {
-            return Err(format!(
-                "the ledger withheld {withheld} and paid {net} cents, the rule {} and {}",
-                row.withheld_usd, row.net_usd
-            ));
-        }
-        self.pretax_withdrawal_tax += self.real(withheld as i64);
         Ok(())
     }
 }

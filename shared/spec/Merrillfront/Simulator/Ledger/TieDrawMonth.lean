@@ -94,15 +94,15 @@ theorem figureAt_post {n m : Usize} (t t' : Array (Array U64 n) m) (q k : Usize)
 
 section Ledger
 
-variable {M : Spec J P Sec W N L} {S : Type}
+variable {M : Spec J P Sec W N L}
 
-/-- **A withdrawal the ledger made**, as the model book's phase made it: the account held the gross;
+/-- **A withdrawal the ledger made**, as `Month.withdrawPhase` made it: the account held the gross;
 `x` was withheld (`heldV`), no more than the gross; the gross left the account and the rest joined the
 taxable account; the units, the bill and what is overdue stay; from a pretax account the gross and the
 withholding went into the year's figures as `withdraw_laws` says, from any other nothing was withheld
 and the figures stay; and the pay, the tallies, the tax owing and the lots stay. -/
-theorem withdrawPhase_made (s : MState M S) (d : DrawArgs) (hpre : DrawPre s.g.cash.accounts.val.length d)
-    {x : U64} {s' : MState M S} (run : withdrawPhase s d = Result.ok (core.result.Result.Ok (some x), s')) :
+theorem withdrawPhase_made (s : MState M) (d : DrawArgs) (hpre : DrawPre s.g.cash.accounts.val.length d)
+    {x : U64} {s' : MState M} (run : withdrawPhase s d = Result.ok (core.result.Result.Ok (some x), s')) :
     d.gross.val ≤ cashAt s.g.cash.accounts.val d.plan.val ∧
       heldV d.pretax.val[d.plan.val]! d.gross.val d.withhold.val = some x.val ∧ x.val ≤ d.gross.val ∧
       (∀ j, cashAt s'.g.cash.accounts.val j + (if j = d.plan.val then d.gross.val else 0) =
@@ -130,7 +130,7 @@ theorem withdrawPhase_made (s : MState M S) (d : DrawArgs) (hpre : DrawPre s.g.c
   | ret s1 =>
     simp [hf] at run
     obtain ⟨rfl, rfl⟩ := run
-    obtain ⟨-, p, -, hg, hl, -⟩ := finish_spec hf
+    obtain ⟨-, p, -, hg, hl⟩ := finish_spec hf
     obtain ⟨h1, h2, h3, h4, -, h6, h7, h8, h9, h10, h11⟩ := post x rfl
     rw [hg]
     exact ⟨h1, h2, h3, h4, h6, h7, h8, h9, h10, h11, rfl, rfl, rfl, hl, rfl⟩
@@ -143,7 +143,7 @@ end Ledger
 
 section Both
 
-variable {M : Spec J P Sec W N L} {S : Type}
+variable {M : Spec J P Sec W N L}
 
 /-- **The specification's withdrawal for one the ledger made** from the account `plan`, `x` withheld:
 the gross out of `plan` into the taxable account, of it `x` withheld toward `country` from a pretax
@@ -164,15 +164,15 @@ of the tax year `year`, on the date `date`.
 * `dated`: the date is in the year.
 * `kind`: a pretax account is one of the household's plans, any other pays out (`Plans.payout`).
 * `people`, `sole`, `two`: a pretax account's withdrawals are the income of the ledger's owner `q`, the owner
-  of its plan or the survivor of the `died` (`Figures.payeeOf`), and the household's account is
-  held by `person q` alone; the ledger's two owners are two people.
+  of its plan or, once that owner is no longer a member, the other, and the household's account is
+  held by `person q` alone (that the ledger pays that person is proved, `DrawIn.payee`); the ledger's two owners are two people.
 * `read_drawn`, `read_nothing`, `read_withheld`: the readings take the withdrawal from a pretax account
   at the gross into the fourth benefit figure (the plans'), and what it withholds at that toward the
   country the draw names (`toward`), and toward no other; and they read nothing of a withdrawal from an
   account that is not pretax. -/
 structure DrawIn (M : Spec J P Sec W N L) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (h : Household J P (Fin N) Sec W Status Item Carry)
-    (died : Array (Option Usize) 2#usize) (d : DrawArgs) (plan : Fin N) (q : Fin 2) (country : J) (date : Date) :
+    (d : DrawArgs) (plan : Fin N) (q : Fin 2) (country : J) (date : Date) :
     Prop where
   plan_is : plan.val = d.plan.val
   taxable : d.taxable.val = M.taxable.val
@@ -180,7 +180,8 @@ structure DrawIn (M : Spec J P Sec W N L) (person : Fin 2 → P) (year : TaxYear
   pos : 0 < d.gross.val
   dated : date.taxYear = year
   kind : if d.pretax.val[d.plan.val]! then h.isPlan plans plan = true else h.paysOut plans plan = true
-  people : ∀ q' : Usize, Figures.payeeOf d.plans died d.plan.val = some q' → q'.val = q.val
+  people : ∀ o : Usize, d.plans.val[d.plan.val]! = some o →
+    ∃ i : Fin 2, i.val = o.val ∧ q = if (h.facts (person i)).member then i else 1 - i
   sole : d.pretax.val[d.plan.val]! = true →
     ∀ amount, (h.books.holdings.holding plan).ownership.divide amount = [(person q, amount)]
   two : person 0 ≠ person 1
@@ -203,16 +204,36 @@ def kept (h : Household J P (Fin N) Sec W Status Item Carry) (price : Sec → �
   let t := h.withdraw price date ws
   { t.1 with paid := h.paid ++ t.2.2.1, withheld := h.withheld ++ t.2.2.2.1 }
 
+/-- The owners the ledger has living are the household's members. -/
+def Living (person : Fin 2 → P) (died : Array (Option Usize) 2#usize)
+    (h : Household J P (Fin N) Sec W Status Item Carry) : Prop :=
+  ∀ i : Fin 2, (h.facts (person i)).member = !(died.val[i.val]!).isSome
+
+omit [DecidableEq J] in
+/-- **The ledger pays the person the household does**: the owner of the account's plan, or the survivor once
+that owner has died (`ledger::payee`). -/
+theorem DrawIn.payee {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : TaxYear}
+    {R : Readings J P (Fin N) Item} {plans : Plans J W} {h : Household J P (Fin N) Sec W Status Item Carry}
+    {died : Array (Option Usize) 2#usize} {d : DrawArgs} {plan : Fin N} {q : Fin 2} {country : J} {date : Date}
+    (hin : DrawIn M person year R plans h d plan q country date) (alive : Living person died h) (q' : Usize)
+    (hq : Figures.payeeOf d.plans died d.plan.val = some q') : q'.val = q.val := by
+  obtain ⟨o, ho, rfl⟩ := Option.map_eq_some_iff.mp hq
+  obtain ⟨i, hi, rfl⟩ := hin.people o ho
+  rw [alive i, ← hi]
+  cases (died.val[i.val]!).isSome
+  · simpa using hi.symm
+  · fin_cases i <;> simp
+
 /-- **One withdrawal on both sides.** From a ledger state `s` that stands for the household `h` with the
 dues `dues`, cash and lots, a withdrawal the ledger made of `x` (`withdrawPhase`), told as `DrawIn`
 says, leaves a state `s'` that stands for the household after the specification's withdrawal `drawOf`,
 with its payments and withholding kept (`kept`), with the same dues. -/
 theorem draw_one [FinEnum J] [FinEnum P] [FinEnum (Fin N)] (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (h : Household J P (Fin N) Sec W Status Item Carry)
-    (dues : List (TaxDue J)) (s s' : MState M S) (d : DrawArgs) (plan : Fin N) (q : Fin 2) (country : J)
+    (dues : List (TaxDue J)) (s s' : MState M) (d : DrawArgs) (plan : Fin N) (q : Fin 2) (country : J)
     (date : Date) (price : Sec → ℕ) (x : U64)
     {ow : books.ledger.Owing} (corr : CorrAll M person year R s h dues ow) (hpre : DrawPre s.g.cash.accounts.val.length d)
-    (hin : DrawIn M person year R plans h s.g.who.died d plan q country date)
+    (hin : DrawIn M person year R plans h d plan q country date) (alive : Living person s.g.who.died h)
     (run : withdrawPhase s d = Result.ok (core.result.Result.Ok (some x), s')) :
     ∃ le : x.val ≤ d.gross.val,
       CorrAll M person year R s' (kept h price date [drawOf M d plan country x.val le]) dues ow := by
@@ -319,7 +340,7 @@ theorem draw_one [FinEnum J] [FinEnum P] [FinEnum (Fin N)] (person : Fin 2 → P
       drawnFigure_append, Nat.add_zero, ← Nat.add_assoc, ← fc.benefits i k]
     by_cases hp : d.pretax.val[d.plan.val]! = true
     · obtain ⟨q', -, hq', hpost, -, -⟩ := hpretax hp
-      have qq := hin.people q' hq'
+      have qq := hin.payee alive q' hq'
       have pays : h.drawn price date [Books.Op.withdraw plan d.gross.val] =
           [⟨person q, date, plan, d.gross.val, .withdrawn (h.worth price plan)⟩] := by
         simp [Household.drawn, hin.sole hp]
@@ -345,7 +366,7 @@ theorem draw_one [FinEnum J] [FinEnum P] [FinEnum (Fin N)] (person : Fin 2 → P
     rw [withheldFigure_append, ← fc.withheld i k]
     by_cases hp : d.pretax.val[d.plan.val]! = true
     · obtain ⟨q', ht, hq', -, hwith, -⟩ := hpretax hp
-      have qq := hin.people q' hq'
+      have qq := hin.payee alive q' hq'
       have e : w.withholdings (h.books.holdings.holding plan).ownership date =
           [⟨person q, country, date, x.val⟩] := by
         simp [Withdrawal.withholdings, hw, drawOf, hp, hin.sole hp]
@@ -422,8 +443,8 @@ theorem withdraw_books [FinEnum J] [FinEnum P] [FinEnum (Fin N)] (price : Sec �
 omit [DecidableEq J] in
 /-- The correspondence reads of the household only its books, what it owes, its payments and its
 withholding. -/
-theorem corrAll_congr {M : Spec J P Sec W N L} {S : Type} {person : Fin 2 → P} {year : TaxYear}
-    {R : Readings J P (Fin N) Item} {s : MState M S} {g g' : Household J P (Fin N) Sec W Status Item Carry}
+theorem corrAll_congr {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : TaxYear}
+    {R : Readings J P (Fin N) Item} {s : MState M} {g g' : Household J P (Fin N) Sec W Status Item Carry}
     {dues : List (TaxDue J)} {ow : books.ledger.Owing} (c : CorrAll M person year R s g dues ow) (hb : g'.books = g.books)
     (ho : g'.owed = g.owed) (hp : g'.paid = g.paid) (hw : g'.withheld = g.withheld) :
     CorrAll M person year R s g' dues ow := by
@@ -478,8 +499,8 @@ omit [DecidableEq J] in
 with nothing withheld, from a shelter that is not one. -/
 theorem drawOf_made {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : TaxYear}
     {R : Readings J P (Fin N) Item} {plans : Plans J W} {h : Household J P (Fin N) Sec W Status Item Carry}
-    {died : Array (Option Usize) 2#usize} {d : DrawArgs} {plan : Fin N} {q : Fin 2} {country : J} {date : Date} {x : ℕ} (le : x ≤ d.gross.val)
-    (hin : DrawIn M person year R plans h died d plan q country date) :
+    {d : DrawArgs} {plan : Fin N} {q : Fin 2} {country : J} {date : Date} {x : ℕ} (le : x ≤ d.gross.val)
+    (hin : DrawIn M person year R plans h d plan q country date) :
     h.isPlan plans (drawOf M d plan country x le).plan = true ∨
       (h.paysOut plans (drawOf M d plan country x le).plan = true ∧
         ((drawOf M d plan country x le).withheld.map (·.2)).sum = 0) := by
@@ -497,11 +518,11 @@ omit [DecidableEq J] in
 /-- What is told of a withdrawal holds of any household with the same wrappers and holdings. -/
 theorem DrawIn.same {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : TaxYear}
     {R : Readings J P (Fin N) Item} {plans : Plans J W} {h h' : Household J P (Fin N) Sec W Status Item Carry}
-    {died : Array (Option Usize) 2#usize} {d : DrawArgs} {plan : Fin N} {q : Fin 2} {country : J} {date : Date}
-    (hin : DrawIn M person year R plans h died d plan q country date)
-    (hw : h'.books.holdings.wrapper = h.books.holdings.wrapper)
+    {d : DrawArgs} {plan : Fin N} {q : Fin 2} {country : J} {date : Date}
+    (hin : DrawIn M person year R plans h d plan q country date)
+    (hf : h'.facts = h.facts) (hw : h'.books.holdings.wrapper = h.books.holdings.wrapper)
     (hh : h'.books.holdings.holding = h.books.holdings.holding) :
-    DrawIn M person year R plans h' died d plan q country date where
+    DrawIn M person year R plans h' d plan q country date where
   plan_is := hin.plan_is
   taxable := hin.taxable
   apart := hin.apart
@@ -511,7 +532,7 @@ theorem DrawIn.same {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : TaxY
     have k := hin.kind
     simp only [Household.isPlan, Household.paysOut, hw] at k ⊢
     exact k
-  people := hin.people
+  people := by rw [hf]; exact hin.people
   sole := by rw [hh]; exact hin.sole
   two := hin.two
   read_drawn := hin.read_drawn
@@ -524,46 +545,36 @@ stands for the household after the specification's withdrawals `ws`, one `drawOf
 the ledger withheld (`heldV`), with their
 payments and withholding kept, with the same dues. Each is told as `DrawIn` says; a withdrawal goes
 through only when the ledger made it (`drawAll`). -/
-theorem draw_month [FinEnum J] [FinEnum P] [FinEnum (Fin N)] {Level Spending Market Paid Receipt E A : Type}
-    (C : Conv M S Level Spending Market Paid Receipt E A) (person : Fin 2 → P) (year : TaxYear)
+theorem draw_month [FinEnum J] [FinEnum P] [FinEnum (Fin N)] (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (dues : List (TaxDue J)) (ow : books.ledger.Owing)
     (date : Date) (price : Sec → ℕ) (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J) :
-    ∀ (ds : List DrawArgs) (h : Household J P (Fin N) Sec W Status Item Carry) (s s' : MState M S),
+    ∀ (ds : List DrawArgs) (h : Household J P (Fin N) Sec W Status Item Carry) (s s' : MState M),
       CorrAll M person year R s h dues ow →
       (∀ d ∈ ds, DrawPre s.g.cash.accounts.val.length d) →
-      (∀ d ∈ ds, DrawIn M person year R plans h s.g.who.died d (planOf d) (ownerOf d) (countryOf d) date) →
-      drawAll C s ds = Result.ok (core.result.Result.Ok (), s') →
+      (∀ d ∈ ds, DrawIn M person year R plans h d (planOf d) (ownerOf d) (countryOf d) date) →
+      Living person s.g.who.died h →
+      drawAll s ds = Result.ok s' →
       ∃ ws : List (Withdrawal J (Fin N)),
         List.Forall₂ (fun d w => ∃ x le, heldV d.pretax.val[d.plan.val]! d.gross.val d.withhold.val = some x ∧
           w = drawOf M d (planOf d) (countryOf d) x le) ds ws ∧
         CorrAll M person year R s' (kept h price date ws) dues ow
-  | [], h, s, s', corr, _, _, run => by
+  | [], h, s, s', corr, _, _, _, run => by
     simp only [drawAll] at run
-    have := (Prod.mk.inj (Result.ok_injective run)).2
-    subst this
+    obtain rfl := Result.ok_injective run
     refine ⟨[], List.Forall₂.nil, corrAll_congr corr rfl rfl ?_ ?_⟩
     · show h.paid ++ [] = h.paid; simp
     · show h.withheld ++ [] = h.withheld; simp
-  | d :: ds, h, s, s', corr, pre, ins, run => by
+  | d :: ds, h, s, s', corr, pre, ins, alive, run => by
     simp only [drawAll] at run
-    obtain ⟨⟨r1, s1⟩, hw, run⟩ := bind_returned run
-    have got : ∃ x sh, r1 = core.result.Result.Ok (some x) ∧
-        drawAll C { s1 with shell := sh } ds = Result.ok (core.result.Result.Ok (), s') := by
-      rcases r1 with (_ | x) | f
-      · simp at run
-      · replace run : (match C.drawn s1 d x with
-            | core.result.Result.Err e => Result.ok (core.result.Result.Err e, s1)
-            | core.result.Result.Ok sh => drawAll C { s1 with shell := sh } ds) =
-              Result.ok (core.result.Result.Ok (), s') := run
-        cases hd : C.drawn s1 d x with
-        | Err e => rw [hd] at run; simp at run
-        | Ok sh => rw [hd] at run; exact ⟨x, sh, rfl, run⟩
-      · cases f <;> simp at run
-    obtain ⟨x, sh, rfl, hrest⟩ := got
+    obtain ⟨⟨r1, s1⟩, hw, hrest⟩ := bind_returned run
+    have hw := accept_ok.mp hw
+    cases r1 with
+    | none => simp at hrest
+    | some x =>
     have p0 := pre d List.mem_cons_self
     have i0 := ins d List.mem_cons_self
     obtain ⟨le, c1⟩ := draw_one person year R plans h dues s s1 d (planOf d) (ownerOf d) (countryOf d)
-      date price x corr p0 i0 hw
+      date price x corr p0 i0 alive hw
     obtain ⟨hcash, hheld, -, -, hlen, -, -, -, -, -, -, -, -, -, hwho⟩ := withdrawPhase_made s d p0 hw
     set w := drawOf M d (planOf d) (countryOf d) x.val le with hw'
     have held : w.amount ≤ h.books.holdings.cash w.plan := by
@@ -574,13 +585,13 @@ theorem draw_month [FinEnum J] [FinEnum P] [FinEnum (Fin N)] {Level Spending Mar
       simp only [kept, one]; rfl
     have ho : (kept h price date [w]).books.holdings.holding = h.books.holdings.holding := by
       simp only [kept, one]; rfl
-    obtain ⟨ws, f2, c2⟩ := draw_month C person year R plans dues ow date price planOf ownerOf countryOf
-      ds (kept h price date [w]) { s1 with shell := sh } s' c1
+    have fa : (kept h price date [w]).facts = h.facts := by simp only [kept, one]
+    obtain ⟨ws, f2, c2⟩ := draw_month person year R plans dues ow date price planOf ownerOf countryOf
+      ds (kept h price date [w]) s1 s' c1
       (fun d' m => by have := pre d' (List.mem_cons_of_mem _ m); rw [← hlen] at this; exact this)
       (fun d' m => by
-        show DrawIn M person year R plans _ s1.g.who.died d' _ _ _ date
-        rw [hwho]
-        exact (ins d' (List.mem_cons_of_mem _ m)).same wr ho) hrest
+        exact (ins d' (List.mem_cons_of_mem _ m)).same fa wr ho)
+      (fun i => by rw [fa, hwho]; exact alive i) hrest
     obtain ⟨b, o, p, wh⟩ := kept_cons h price date w ws held
     exact ⟨w :: ws, List.Forall₂.cons ⟨x.val, le, hheld, rfl⟩ f2, corrAll_congr c2 b o p wh⟩
 

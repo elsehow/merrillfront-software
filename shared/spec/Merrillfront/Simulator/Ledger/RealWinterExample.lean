@@ -48,52 +48,50 @@ open Merrillfront.Simulator.Ledger.TieExamples (spec identical)
 /-- 0.73 US dollars a Canadian dollar. -/
 abbrev wFx : U64 := rateU
 
-/-- The payment's arguments of a month: the pay's $3,500.00 deposited, the $2,000.00 of flexible spending asked. -/
-def wPa : PayCashArgs :=
-  ⟨0#usize, 0#usize, 3_500_00#i64, Array.make 3#usize [0#u64, 2_000_00#u64, 0#u64],
-    alloc.vec.Vec.from [0#usize] (by simp; scalar_tac), alloc.vec.Vec.from [false] (by simp; scalar_tac)⟩
-
 /-- Ada's facts of a month: $150.00 withheld toward Canada. -/
 def wFacts : books.ledger.Facts :=
   { TieExamples.noFacts with withheld := Array.make 2#usize [Array.repeat 2#usize 0#u64, Array.make 2#usize [150_00#u64, 0#u64]] }
-
-/-- **The shell of the run**: Ada's pay each month, no order, the year closing at the next year's price level. -/
-def conv : Conv spec Unit Unit Unit Unit Unit Unit Unit Tables :=
-  { TieExamples.conv none 0#u64 wPa 1_020_000_000_000#u64 with
-    wages := fun _ _ _ _ => Result.ok (some (Array.make 2#usize [Array.make 2#usize [3_650_00#u64, 0#u64],
-      Array.make 2#usize [0#u64, 0#u64]], wFx))
-    income := fun _ _ _ => Result.ok (some (Array.make 2#usize [wFacts, TieExamples.noFacts], wFx))
-    dates := win.calendar
-    rate := fun _ => wFx
-    tables := fun _ => ⟨us2026, ca2026⟩
-    closeArgs := fun _ _ _ _ => ⟨1_020_000_000_000#u64, wFx, none⟩ }
 
 /-- The run's month of `mo i`. -/
 def mU : ℕ → Usize
   | 0 => 9#usize | 1 => 10#usize | 2 => 11#usize | 3 => 12#usize | 4 => 13#usize | _ => 14#usize
 
+/-- **The run's terms**: the examples', on the run's calendar. -/
+def wTerms : books.ledger.Terms := { TieExamples.terms 0#u64 with calendar := win.calendar }
+
+/-- **The month `mo i` on the ledger's side**, with the simulator's tax tables: Ada's pay of $3,650.00, $3,500.00
+of it deposited, $2,000.00 of flexible spending asked, no order, the year closing at the next year's price
+level. -/
+def winter (i : ℕ) : Month.Run Tables where
+  terms := wTerms
+  engine := ⟨us2026, ca2026⟩
+  month := mU i
+  told := { (TieExamples.monthOf 0#u64 0#usize TieExamples.noQuote none 3_500_00#i64).told with
+    fx := wFx, closing_fx := wFx, level := 1_020_000_000_000#u64
+    wages := Array.make 2#usize [Array.make 2#usize [3_650_00#u64, 0#u64], Array.make 2#usize [0#u64, 0#u64]]
+    facts := Array.make 2#usize [wFacts, TieExamples.noFacts]
+    asked := Array.make 3#usize [0#u64, 2_000_00#u64, 0#u64] }
+
 /-- What the month is told, on the two sides. -/
-def args (i : ℕ) : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
-  { m := mU i, lv := (), target := (), closing := (), sp := (), market := (), month := mo i,
-    law := StepExamples.law (mo i).taxYear, before := StepExamples.law (mo i).taxYear.before, o := out i }
+def args (i : ℕ) : Args Country Person ℕ Wrapper Status Rates 2 Item :=
+  { month := mo i, law := StepExamples.law (mo i).taxYear, before := StepExamples.law (mo i).taxYear.before, o := out i }
 
 /-- What the forecast's engine reads of the run. -/
 abbrev reads : TieMonth.Reads Tables CarryN Person House := realReads win law
 
 /-- The invariant of the run at the start of `mo i`. -/
-abbrev InvAt (i : ℕ) (s : MState spec Unit) : Prop :=
+abbrev InvAt (i : ℕ) (s : MState spec) : Prop :=
   Inv TieExamples.reading TieExamples.pool TieExamples.person readings identical eng reads (mo i) s (H i)
 
 /-- The growth of nothing corresponds, whatever the readings make of records. -/
-theorem grows (s : MState spec Unit) (Y : TaxYear) (g : House) :
-    GrowIn conv s () () TieExamples.person Y readings g [] [] where
-  taxable := rfl
-  goes p h := TieExamples.grow_goes _ _ p h
+theorem grows (i : ℕ) (s : MState spec) (Y : TaxYear) (g : House) :
+    GrowIn (winter i) s TieExamples.person Y readings g [] [] where
+  goes p h := TieExamples.grow_goes _ _ _ _ _ _ p h
   receipts j r h := by
-    rw [TieExamples.receipt_zero _ _ _ h]
+    rw [TieExamples.receipt_zero _ _ _ _ _ _ h]
     simp [Household.receive, Journal.total, Books.run]
   tallies got add h hadd i k := by
-    have z := TieExamples.receipt_zero _ _ _ h
+    have z := TieExamples.receipt_zero _ _ _ _ _ _ h
     simp only [Prod.mk.injEq] at z
     obtain ⟨zi, zs, zb⟩ := z
     obtain ⟨_, _, _, _, _, _, -, -, -, V, V1, V2, s0, s1, b0, b1, c0, c1, hV, hV1, hV2, d0, d1, d2,
@@ -110,33 +108,30 @@ theorem grows (s : MState spec Unit) (Y : TaxYear) (g : House) :
   no_withheld _ _ := rfl
 
 /-- The taxable account's cash, as the ledger's accounts hold it. -/
-theorem cash_at {i : ℕ} {s : MState spec Unit} (inv : InvAt i s) :
+theorem cash_at {i : ℕ} {s : MState spec} (inv : InvAt i s) :
     cashAt s.g.cash.accounts.val 0 = cash i := by
   have e := inv.1.1.1.cash 0
   exact e.symm.trans (cash_of i)
 
 /-- **The pay and the payment of a month correspond.** -/
-theorem income_in (I : books.postings.Lots Lots.Inheriting) (i : Fin 6) (s : MState spec Unit) (inv : InvAt i s) :
-    IncomeIn I Lots.inheritingBI engine conv { s with shell := () } (mU i) () () TieExamples.person
+theorem income_in (i : Fin 6) (s : MState spec) (inv : InvAt i s) :
+    IncomeIn (winter i) s TieExamples.person
       (mo i).taxYear readings (H i)
       (freshDues eng (mo i) (StepExamples.law (mo i).taxYear) (StepExamples.law (mo i).taxYear.before) (H i) (act i)
         (out i))
       (out i).pays [] StepExamples.plans (act i).funding (act i).refundTo ((H i).plan.essentials (mo i))
-      (act i).flexible 3_650_00#u64 0#u64 0#u64 0#u64 wFacts TieExamples.noFacts wFx wPa := by
+      (act i).flexible := by
   have len : s.g.cash.accounts.val.length = 2 := inv.1.1.1.accounts
   have hc := cash_at inv
   rw [dues_eq]
   refine
-    { wages := rfl
-      income := fun _ _ => rfl
-      args := fun _ _ _ _ => rfl
-      taxable := rfl
+    { taxable := rfl
       pre := ?_
       refund_into := rfl
       ordered := ?_
       asked := ?_
       source := ?_
-      income_nonneg := by decide
+      income_nonneg := by show (0 : ℤ) ≤ (3_500_00#i64 : I64).val; decide
       received := ?_
       cash_fits := ?_
       covered_fits := fun _ => ?_
@@ -149,15 +144,15 @@ theorem income_in (I : books.postings.Lots Lots.Inheriting) (i : Fin 6) (s : MSt
       fits := ?_
       quiet := fun j k => (by decide +kernel : ∀ (i : Fin 6) (j k : Fin 2), receivedFigure (readings.payout k)
         (mo i).taxYear (TieExamples.person j) ((H i).receive (out i).pays []).2.2.1 = 0) i j k }
-  · show PayCash.PayCashPre spec s wPa
-    simp [PayCash.PayCashPre, len, wPa]
+  · show PayCash.PayCashPre spec s (winter i).payArgs
+    simp [PayCash.PayCashPre, len, winter, wTerms, TieExamples.terms, Run.payArgs]
   · clear hc len inv s; revert i; decide +kernel
   · clear hc len inv s; revert i; decide +kernel
   · clear hc len inv s; revert i; decide +kernel
   · clear hc len inv s; revert i; decide +kernel
   · show PayCash.cashIn s.g.cash.accounts.val _ _ ≤ _
-    rw [show PayCash.cashIn s.g.cash.accounts.val wPa.order.val wPa.pretax.val = cashAt s.g.cash.accounts.val 0 by
-      simp [PayCash.cashIn, wPa, PayCash.payOrder]]
+    rw [show PayCash.cashIn s.g.cash.accounts.val (winter i).terms.cash_order.val (winter i).terms.pretax.val = cashAt s.g.cash.accounts.val 0 by
+      simp [PayCash.cashIn, winter, wTerms, TieExamples.terms, PayCash.payOrder]]
     exact TiePayCash.cashAt_le _ _
   · show (cashAt s.g.cash.accounts.val 0 : ℤ) + _ - _ - _ ≤ _
     rw [hc]
@@ -165,21 +160,20 @@ theorem income_in (I : books.postings.Lots Lots.Inheriting) (i : Fin 6) (s : MSt
   · clear hc len inv s; revert i; decide +kernel
   · clear hc len inv s; revert i; decide +kernel
   · clear hc len inv s
-    refine ⟨⟨0, by decide +kernel, ?_⟩, ⟨5_000_00, by decide +kernel, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> revert i <;>
+    refine ⟨⟨0, ?_, ?_⟩, ⟨5_000_00, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> revert i <;>
       decide +kernel
   · clear hc len inv s
-    refine ⟨⟨0, by decide +kernel, ?_⟩, ⟨0, by decide +kernel, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> revert i <;>
+    refine ⟨⟨0, ?_, ?_⟩, ⟨0, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> revert i <;>
       decide +kernel
   · clear hc len inv s; revert i; decide +kernel
   · clear hc len inv s
     refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> revert i <;> decide +kernel
 
 /-- **A month's settlement is told as the tie asks.** -/
-theorem month_in (I : books.postings.Lots Lots.Inheriting) (i : Fin 6) (s : MState spec Unit) (inv : InvAt i s) :
-    MonthIn I Lots.inheritingBI engine conv { s with shell := () } (mU i) () () () TieExamples.person
+theorem month_in (i : Fin 6) (s : MState spec) (inv : InvAt i s) :
+    MonthIn (winter i) s TieExamples.person
       (mo i).taxYear readings StepExamples.plans eng (mo i) (StepExamples.law (mo i).taxYear)
-      (StepExamples.law (mo i).taxYear.before) (H i) (act i) (out i) 3_650_00#u64 0#u64 0#u64 0#u64 wFacts
-      TieExamples.noFacts wFx wPa := by
+      (StepExamples.law (mo i).taxYear.before) (H i) (act i) (out i) := by
   have paying : ∀ k : Fin 2, _ := fun k => TieExamples.law_paying (mo i).taxYear
     (by clear inv s; revert i; decide) k
   have paying' : ∀ k : Fin 2, _ := fun k => TieExamples.law_paying (mo i).taxYear.before
@@ -210,13 +204,13 @@ theorem month_in (I : books.postings.Lots Lots.Inheriting) (i : Fin 6) (s : MSta
       ordered := rfl
       pays_early := by clear paying paying' inv s; revert i; decide +kernel
       payouts_late := by simp [out]
-      income := income_in I i s inv
-      growth := fun _ _ _ s3 _ _ _ => grows s3 _ _ }
+      income := income_in i s inv
+      growth := fun _ _ _ s3 _ _ _ => grows i s3 _ _ }
 
 /-! ## 2. The months begin -/
 
 /-- **From March on, the state a month begins with stands for the household**, for the forecast's engine. -/
-theorem stands_at {i : ℕ} {s : MState spec Unit} (inv : InvAt i s) (late : ¬ TieDues.calendar (mo i) ≤ 2)
+theorem stands_at {i : ℕ} {s : MState spec} (inv : InvAt i s) (late : ¬ TieDues.calendar (mo i) ≤ 2)
     (fits : TieGains.YearFits TieExamples.reading (mo i).taxYear (H i).register) :
     Stands win (H i) (mo i).taxYear (CloseOk.stateOf s.g) := by
   obtain ⟨corr, -, -, -, rows, gains, -, cc, lv, -, dd⟩ := inv
@@ -229,19 +223,19 @@ theorem stands_at {i : ℕ} {s : MState spec Unit} (inv : InvAt i s) (late : ¬ 
 /-- **The ledger begins a month in which an instalment of the open year falls**: its engine assesses the year
 so far, and the estimate made of that tax fits, each country's tax, the year's withholding and what was
 demanded on account of it being small (`2^50` cents). -/
-theorem begins_returns {i : ℕ} {s : MState spec Unit} (inv : InvAt i s)
+theorem begins_returns {i : ℕ} {s : MState spec} (inv : InvAt i s) (rate : s.lots.fx = wFx)
     (cal : win.calendar.start.val + (mU i).val = (mo i).index)
     (falls : BeginMonth.falling ((mo i).index % 12 + 1) = true) (late : ¬ TieDues.calendar (mo i) ≤ 2)
     (fits : TieGains.YearFits TieExamples.reading (mo i).taxYear (H i).register)
     (fit : YearFit win law (H i) (mo i).taxYear)
     (within : ∃ Yh, householdYear win (H i) (mo i).taxYear = some Yh ∧ Within (figuresOf law Yh) (keptBy law Yh))
-    (level : win.level (mo i).taxYear ≤ 2048 * rate)
+    (level : win.level (mo i).taxYear ≤ 2048 * Ledger.rate)
     (tax : ∀ k : Fin 2, ((eng (mo i).taxYear (StepExamples.law _) (H i) ()).tax (readings.country k)).due ≤ 2 ^ 50 ∧
       ((eng (mo i).taxYear (StepExamples.law _) (H i) ()).tax (readings.country k)).refund ≤ 2 ^ 50)
     (held : ∀ j k : Fin 2, Tie.withheldFigure (readings.withheld k) (mo i).taxYear (TieExamples.person j)
       (H i).withheld ≤ 2 ^ 50)
     (paid : ∀ k : Fin 2, TaxDue.onAccount (H i).demanded (readings.country k) (mo i).taxYear ≤ 2 ^ 50) :
-    ∃ s0, beginPhase engine conv s (mU i) = Result.ok s0 := by
+    ∃ s0, beginPhase engine (winter i) s s.lots.fx = Result.ok s0 := by
   have sd := stands_at inv late fits
   have dated : (dayOf win.calendar (mU i)).taxYear = (mo i).taxYear := by
     show (⟨(win.calendar.start.val + (mU i).val) / 12⟩ : TaxYear) = ⟨(mo i).index / 12⟩
@@ -310,9 +304,10 @@ theorem begins_returns {i : ℕ} {s : MState spec Unit} (inv : InvAt i s)
       omega
   rw [hv] at got
   obtain ⟨e, rfl, -⟩ := TieExamples.got_some got
-  have hb : books.ledger.begin_month engine (CloseOk.stateOf s.g) (conv.tables (mU i)) conv.dates (mU i) (conv.rate s) =
+  have hb : books.ledger.estimate_ahead engine (CloseOk.stateOf s.g) (winter i).engine (winter i).terms.calendar (mU i) s.lots.fx =
       Result.ok (.Ok (), { CloseOk.stateOf s.g with estimate := e.2 }) := by
-    rw [BeginMonth.begin_month_estimate, BeginMonth.monthOf_calendar (c := conv.dates) cal, falls]
+    rw [rate, BeginMonth.begin_month_estimate, show (winter i).terms.calendar = win.calendar from rfl,
+      BeginMonth.monthOf_calendar (c := win.calendar) cal, falls]
     simp only [↓reduceIte]
     erw [ht]
     simp only [bind_ok]
@@ -320,87 +315,102 @@ theorem begins_returns {i : ℕ} {s : MState spec Unit} (inv : InvAt i s)
     simp only [bind_ok]
   unfold beginPhase Ghost.begin
   erw [hb]
+  simp only [bind_ok]
+  erw [accept_ok.mpr rfl]
   simp [keep]
 
 /-- **Each month begins as the tie asks**: December and March with the estimate of the open year, the others with
 nothing. -/
-theorem begins (i : Fin 6) (s : MState spec Unit) (inv : InvAt i s) :
-    ∃ s0, Begins TieExamples.reading TieExamples.pool engine conv readings reads s s0 (args i) (H i) := by
-  have cal : win.calendar.start.val + (mU i).val = (mo i).index := by clear inv s; revert i; decide
+theorem begins (i : Fin 6) (s : MState spec) (inv : InvAt i s) (rate : s.lots.fx = wFx) :
+    ∃ s0, Begins TieExamples.reading TieExamples.pool engine (winter i) readings reads s s0 (args i) (H i) := by
+  have cal : win.calendar.start.val + (mU i).val = (mo i).index := by clear rate inv s; revert i; decide
   by_cases f : i = 2 ∨ i = 5
   · obtain ⟨fit, within, gfit⟩ : Fitted i (mo i).taxYear := by
       rcases f with rfl | rfl
       · exact fitted (.inl rfl)
       · exact fitted (.inr (.inr rfl))
-    obtain ⟨s0, h0⟩ := begins_returns inv cal (by clear cal inv s fit within gfit; revert i; decide)
-      (by clear cal inv s fit within gfit; revert i; decide) gfit fit within
-      (by clear cal inv s fit within gfit; revert i; decide +kernel)
-      (fun k => by rw [open_eq i f]; clear cal inv s fit within gfit; revert i; revert k; decide +kernel)
-      (by clear cal inv s fit within gfit; revert i; decide +kernel)
-      (by clear cal inv s fit within gfit; revert i; decide +kernel)
-    exact ⟨s0, h0, fun _ _ => ⟨⟨rfl, rfl⟩, fit, gfit⟩⟩
-  · refine ⟨s, beginPhase_idle s ?_, fun k hk => absurd hk ?_⟩
-    · rw [show (args i).m = mU i from rfl, BeginMonth.monthOf_calendar (c := conv.dates) cal]
-      clear cal inv s; revert i; decide
-    · clear cal inv s; revert k; revert i; decide +kernel
+    obtain ⟨s0, h0⟩ := begins_returns inv rate cal (by clear cal rate inv s fit within gfit; revert i; decide)
+      (by clear cal rate inv s fit within gfit; revert i; decide) gfit fit within
+      (by clear cal rate inv s fit within gfit; revert i; decide +kernel)
+      (fun k => by rw [open_eq i f]; clear cal rate inv s fit within gfit; revert i; revert k; decide +kernel)
+      (by clear cal rate inv s fit within gfit; revert i; decide +kernel)
+      (by clear cal rate inv s fit within gfit; revert i; decide +kernel)
+    exact ⟨s0, h0, fun _ _ => ⟨⟨rfl, by rw [rate]; rfl⟩, fit, gfit⟩⟩
+  · refine ⟨s, beginPhase_idle s _ ?_, fun k hk => absurd hk ?_⟩
+    · rw [show (winter i).month = mU i from rfl, show (winter i).terms.calendar = win.calendar from rfl, BeginMonth.monthOf_calendar (c := win.calendar) cal]
+      clear cal rate inv s; revert i; decide
+    · clear cal rate inv s; revert k; revert i; decide +kernel
 
 /-! ## 3. The months run -/
 
 /-- **December's close is told as the tie asks**, at a state that stands for the household it leaves. -/
-theorem december_closes (s4 : MState spec Unit) (sd : Stands win (H 3) ⟨2028⟩ (CloseOk.stateOf s4.g)) :
-    CloseIn engine conv s4 11#usize () (mo 2) readings eng reads (H 3) := by
+theorem december_closes (s4 : MState spec) (sd : Stands win (H 3) ⟨2028⟩ (CloseOk.stateOf s4.g)) :
+    CloseIn engine (winter 2) s4 (mo 2) readings eng reads (H 3) := by
   obtain ⟨fit, within, gfit⟩ : Fitted 3 ⟨2028⟩ := fitted (.inr (.inl rfl))
   have dated : (dayOf win.calendar 11#usize).taxYear = ⟨2028⟩ := by decide +kernel
   have ran := real_assesses win law (law_ok _ (fun _ => rfl) fun _ => rfl) (H 3) ⟨2028⟩ 11#usize s4.g wFx none dated
     rfl sd fit within (by decide +kernel) (fun _ e => nomatch e)
   constructor
+  · rfl
   · exact fun _ => ran
   · intro _; decide +kernel
   · intro _; show (11#usize).val < Usize.max; scalar_tac
   · intro _
-    rw [show conv.closeArgs s4 11#usize () false = ⟨1_020_000_000_000#u64, wFx, none⟩ from rfl,
-      show reads.level = win.level from rfl]
+    rw [show (winter 2).told.level = 1_020_000_000_000#u64 from rfl, show reads.level = win.level from rfl]
     decide +kernel
   · exact fun _ => ⟨rfl, (by decide +kernel : wFx.val = win.fx (mo 2).taxYear)⟩
   · exact fun _ => ⟨fit, gfit⟩
+
+/-- **A month of the run leaves the lots at the month's rate**, at which the next begins. -/
+theorem winter_rate {I : books.postings.Lots Lots.Inheriting} {i : ℕ} {s s' : MState spec}
+    (ran : Ran I TieExamples.reading TieExamples.pool engine (winter i) s s') : s'.lots.fx = wFx := by
+  obtain ⟨-, -, s4, -, -, -, -, h⟩ := ran
+  obtain ⟨s5, h5, h⟩ := bind_returned h
+  obtain ⟨s6, h6, h5⟩ := bind_returned (show (do
+    let s1 ← deathPhase Lots.inheritingBI (s4.stepped ((winter i).quiet _)) ((winter i).quiet _)
+    deathsPhase Lots.inheritingBI s1 []) = Result.ok s5 from h5)
+  obtain rfl := Result.ok_injective h5
+  rw [TieDeathMonth.yearPhase_lots h, deathPhase_none_lots rfl h6]
+  rfl
 
 /-- **A month of the run is told as `Case.For` asks**, at the state it begins with; in December, the close's
 engine returning taxes that fit is `RealClose.real_assesses` of the state the settlement leaves
 (`RealMonth.settled_stands`). -/
 theorem month_runs {U : Lots.Inheriting → ℕ → ℕ} (I : books.postings.Lots Lots.Inheriting)
-    (hj : Execute.ListedJournal I U spec) (i : Fin 6) (s : MState spec Unit) (inv : InvAt i s) :
-    ∃ s', Ran I TieExamples.reading TieExamples.pool engine conv s (args i) s' ∧ InvAt (i + 1) s' := by
+    (hj : Execute.ListedJournal I U spec) (i : Fin 6) (s : MState spec) (inv : InvAt i s)
+    (rate : s.lots.fx = wFx) :
+    ∃ s', Ran I TieExamples.reading TieExamples.pool engine (winter i) s s' ∧ InvAt (i + 1) s' ∧ s'.lots.fx = wFx := by
   have lok : LawOk win law := law_ok _ (fun _ => rfl) fun _ => rfl
   have ag := real_agrees (W := Wrapper) (Status := Status) (Election := Unit) (Rates := Rates) win law country
     (by decide) lok
   have loc := real_local (W := Wrapper) (Status := Status) (Election := Unit) (Rates := Rates) win law country
-  obtain ⟨s0, b⟩ := begins i s inv
+  obtain ⟨s0, b⟩ := begins i s inv rate
   have inv0 : InvAt i s0 := inv.begun _ _ _ _ _ _ _ (beginPhase_keeps b.runs)
-  let k : Case I TieExamples.reading TieExamples.pool conv s0 (H i) (args i) :=
-    .quiet 3_650_00#u64 0#u64 0#u64 0#u64 wFacts TieExamples.noFacts wFx wPa rfl
-  have kin : k.In I TieExamples.reading TieExamples.pool engine conv TieExamples.person readings
-      StepExamples.plans identical eng (act i) := month_in I i s0 inv0
-  obtain ⟨sells, hS, R⟩ := month I TieExamples.reading TieExamples.pool engine conv TieExamples.person readings
+  let k : Case I TieExamples.reading TieExamples.pool (winter i) s0 (H i) (args i) :=
+    .quiet ⟨rfl, rfl⟩
+  have kin : k.In I TieExamples.reading TieExamples.pool (winter i) TieExamples.person readings
+      StepExamples.plans identical eng (act i) := month_in i s0 inv0
+  obtain ⟨sells, hS, R⟩ := month I TieExamples.reading TieExamples.pool engine (winter i) TieExamples.person readings
     StepExamples.plans identical eng reads hj loc ag ag s s0 (H i) (args i) (Follows.refl _ _ _) inv b k
   obtain rfl : sells = [] := hS
   have next : (Merrillfront.step StepExamples.plans identical eng (args i).month (args i).law (args i).before (H i)
       (act i) (args i).o).1 = H (i + 1) := step_eq i
-  refine Exists.elim (R (act i) rfl ⟨kin, fun s3 r s4 ht hs => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩)
-    fun s' ⟨ran, inv'⟩ => ⟨s', ran, by rw [next] at inv'; exact inv'⟩
+  refine Exists.elim (R (act i) rfl ⟨kin, fun s3 r s4 ht hs => Or.inl ⟨rfl, _, rfl, rfl, fun s5 h5 => ?_⟩⟩)
+    fun s' ⟨ran, inv'⟩ => ⟨s', ran, by rw [next] at inv'; exact inv', winter_rate ran⟩
   · rw [next]
     by_cases d : i = 2
     · subst d
       obtain ⟨fit, within, gfit⟩ : Fitted 3 ⟨2028⟩ := fitted (.inr (.inl rfl))
       have est := b.estimate _ _ _ _ _ _ _ _ _ ag inv
-      obtain ⟨_, hS', D⟩ := RealMonth.settled_stands I win law country TieExamples.pool conv StepExamples.plans
+      obtain ⟨_, hS', D⟩ := RealMonth.settled_stands I win law country TieExamples.pool (winter 2) StepExamples.plans
         identical hj s0 (H 2) (args 2) rfl (by decide) est inv0 k
       obtain rfl := hS'
       have sd := (congrArg (fun h : House => Stands win h (args 2).month.taxYear (CloseOk.stateOf s4.g)) next).mp
         (D (act 2) rfl kin s3 r s4 ht hs
           ((congrArg (fun h : House => TieGains.YearFits win.Rl (args 2).month.taxYear h.register) next).mpr gfit))
-      exact december_closes s4 sd
+      exact december_closes s5 (RealMonth.ended_stands sd rfl h5)
     · have no := (by decide : ∀ i : Fin 6, i ≠ 2 → ¬ (args i).month.index % 12 + 1 = 12) i d
-      exact ⟨fun h => absurd h no, fun h => absurd h no, fun h => absurd h no, fun h => absurd h no,
+      exact ⟨rfl, fun h => absurd h no, fun h => absurd h no, fun h => absurd h no, fun h => absurd h no,
         fun h => absurd h no, fun h => absurd h no⟩
 
 /-! ## 4. The opening in October -/
@@ -443,20 +453,21 @@ def wGhost : Journal.Ghost Country Person ℕ Wrapper 2 :=
       Array.make 2#usize [Array.make 2#usize [0#u64, 1_350_00#u64], Array.repeat 2#usize 0#u64]⟩
     owing := wOwing }
 
-/-- **The ledger's state at the opening.** -/
-noncomputable def wStart : MState spec Unit :=
-  { TieExamples.state 1_000_00#u64 0#u64 1_000_000_000_000#u64 0#u64 with g := wGhost }
+/-- **The ledger's state at the opening**, at the run's rate. -/
+noncomputable def wStart : MState spec :=
+  let s := TieExamples.state 1_000_00#u64 0#u64 1_000_000_000_000#u64 0#u64
+  { s with g := wGhost, lots := { s.lots with fx := wFx } }
 
 /-- **The request of the opening** in October: the examples' accounts, with the figures of the year so far
 and the tax position of 2027. -/
 def wRequest : books.ledger.Opening :=
   { TieExamples.openingOf 1_000_00#u64 0#u64 1_000_000_000_000#u64 10#u32 with
-    tallies := wGhost.tallies, pay := wGhost.pay, annual := wGhost.annual, position := wPos }
+    tallies := wGhost.tallies, pay := wGhost.pay, annual := wGhost.annual, position := wPos, fx := wFx }
 
 /-- **The ledger opens the request** to that state. -/
 theorem w_opened : TieOpen.Opened wRequest wStart :=
-  TieExamples.figures_open _ _ (alloc.vec.Vec.new _) 10#u32 _ _ _ wPos wOwing w_opens _
-    (TieExamples.none_received 0#u64 _)
+  TieExamples.figures_open _ _ (alloc.vec.Vec.new _) 10#u32 _ _ _ wPos wOwing w_opens wFx 0#u64 _
+    (TieExamples.none_received _)
 
 /-- **The opening of the tax** in October. -/
 theorem w_tax : TieDues.OpeningIn readings.country (mo 0) (H 0) 10#u32 wPos where
@@ -510,11 +521,11 @@ theorem opening_lots : TieOpen.LotsOpeningIn TieExamples.reading TieExamples.poo
 of months from October 2028 ties, whatever its months are told. -/
 theorem opening_ties {U : Lots.Inheriting → ℕ → ℕ} (I : books.postings.Lots Lots.Inheriting)
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
-    Tied I TieExamples.reading TieExamples.pool engine conv TieExamples.person readings StepExamples.plans identical
+    Tied I TieExamples.reading TieExamples.pool engine TieExamples.person readings StepExamples.plans identical wTerms
       (fun m => assessOf (Election := Unit) (Rates := Rates) (win.at (fun _ => fx) m) (law.at (win.at (fun _ => fx) m)) country)
       (fun m => realReads (win.at (fun _ => fx) m) (law.at (win.at (fun _ => fx) m))) n (mo 0) wStart (H 0) := by
   refine real_tied I win law country (by decide) (law_ok _ (fun _ => rfl) fun _ => rfl) (fun _ => fx)
-    TieExamples.pool conv rfl StepExamples.plans identical hj wStart (H 0) wRequest [] TieExamples.title
+    TieExamples.pool wTerms rfl StepExamples.plans identical hj wStart (H 0) wRequest [] TieExamples.title
     [TieExamples.rrspLot] (mo 0) w_opened ?_ opening_lots w_tax ?_ ?_ (fun h => absurd h (by decide)) ?_ rfl (by decide +kernel) ?_ n
   · have c := TieExamples.opening_cash 1_000_00#u64 0#u64 1_000_000_000_000#u64 10#u32 (mo 0).taxYear
       (person := TieExamples.person) (R := readings)
@@ -539,27 +550,29 @@ theorem opening_ties {U : Lots.Inheriting → ℕ → ℕ} (I : books.postings.L
 /-- **October 2028 to March 2029 with the real engine.** -/
 theorem winter_ran {U : Lots.Inheriting → ℕ → ℕ} (I : books.postings.Lots Lots.Inheriting)
     (hj : Execute.ListedJournal I U spec) :
-    ∃ S : ℕ → MState spec Unit, S 0 = wStart ∧
-      (∀ i, i < 6 → Ran I TieExamples.reading TieExamples.pool engine conv (S i) (args i) (S (i + 1))) ∧
+    ∃ S : ℕ → MState spec, S 0 = wStart ∧
+      (∀ i, i < 6 → Ran I TieExamples.reading TieExamples.pool engine (winter i) (S i) (S (i + 1))) ∧
       InvAt 6 (S 6) := by
   have start : InvAt 0 wStart := by
     have h := (opening_ties I hj 0).1
     simp only [rate_at] at h
     exact h
-  have all : ∀ n, n ≤ 6 → ∃ S : ℕ → MState spec Unit, S 0 = wStart ∧
-      (∀ i, i < n → Ran I TieExamples.reading TieExamples.pool engine conv (S i) (args i) (S (i + 1))) ∧ InvAt n (S n) := by
+  have all : ∀ n, n ≤ 6 → ∃ S : ℕ → MState spec, S 0 = wStart ∧
+      (∀ i, i < n → Ran I TieExamples.reading TieExamples.pool engine (winter i) (S i) (S (i + 1))) ∧ InvAt n (S n) ∧
+      (S n).lots.fx = wFx := by
     intro n
     induction n with
-    | zero => exact fun _ => ⟨fun _ => wStart, rfl, fun _ h => absurd h (Nat.not_lt_zero _), start⟩
+    | zero => exact fun _ => ⟨fun _ => wStart, rfl, fun _ h => absurd h (Nat.not_lt_zero _), start, rfl⟩
     | succ n ih =>
       intro hn
-      obtain ⟨S, h0, ran, inv⟩ := ih (by omega)
-      obtain ⟨s', r', inv'⟩ := month_runs I hj ⟨n, by omega⟩ (S n) inv
-      refine ⟨fun m => if m ≤ n then S m else s', by simpa using h0, fun i hi => ?_, by simpa using inv'⟩
+      obtain ⟨S, h0, ran, inv, rate⟩ := ih (by omega)
+      obtain ⟨s', r', inv', rate'⟩ := month_runs I hj ⟨n, by omega⟩ (S n) inv rate
+      refine ⟨fun m => if m ≤ n then S m else s', by simpa using h0, fun i hi => ?_, by simpa using inv', by simpa using rate'⟩
       rcases Nat.lt_succ_iff_lt_or_eq.mp hi with h | rfl
       · simpa only [show i ≤ n by omega, show i + 1 ≤ n by omega, ↓reduceIte] using ran i h
       · simpa using r'
-  exact all 6 le_rfl
+  obtain ⟨S, h0, ran, inv, -⟩ := all 6 le_rfl
+  exact ⟨S, h0, ran, inv⟩
 
 /-- **The household of April 2029**: $8,651.74 in the taxable account, 2028 assessed at $13,169.15 US to Canada
 and nothing to the US, five instalments demanded toward Canada and the US's last of nothing. -/

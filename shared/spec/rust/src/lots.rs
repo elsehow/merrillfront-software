@@ -919,15 +919,13 @@ pub struct Sleeve<S> {
 }
 
 /// What the household holds beside its cash and sheltered units: the taxable
-/// lots and the days its wash-sale screen reads. An order and a death work on
+/// lots. An order and a death work on
 /// it at an exchange rate, on a day: they set `fx`, `day` and `steps`, and an
 /// order lends it the year's `gains` and `rows` (`ledger::carry_out`).
 #[derive(Clone, Debug)]
 pub struct Held<S> {
     /// The stock's sleeve, then the bond's.
     pub pair: [Sleeve<S>; 2],
-    /// By account, the last day an order raised its stock and bond units.
-    pub bought: Vec<[Option<u64>; 2]>,
     /// Who owns the lots of each of a sleeve's holdings.
     pub titles: [Title; 3],
     /// What the last death stepped up in each holding.

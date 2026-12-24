@@ -7,7 +7,7 @@
 //! The account model in [`crate::account_ledger`]
 //! does not infer owners, account transfers at death or missing tax facts.
 
-use super::monthly::scheduled::{self, Policy, settlement};
+use super::monthly::scheduled::{self, Book, Policy};
 use crate::account_ledger::{Ledger, Paid, Wages};
 use std::ops::{ControlFlow, Range};
 
@@ -107,10 +107,6 @@ where
         RunError::Accounting(reason)
     }
 
-    fn closing_level(market: &Market) -> f64 {
-        market.closing_level
-    }
-
     fn decide(&mut self, book: &&mut Ledger, month: usize) -> Result<Allocation<D>, Self::Error> {
         (self.decide)(self.state, book, month).map_err(RunError::Policy)
     }
@@ -134,76 +130,22 @@ where
     }
 }
 
-impl settlement::Book for &mut Ledger {
+impl Book for &mut Ledger {
     type Level = f64;
     type Spending = Spending;
     type Market = Market;
-    type Paid = Paid;
     type Receipt = Receipt;
     type Error = String;
 
-    fn trade(
+    fn run_month(
         &mut self,
         month: usize,
         level: &f64,
         target: &f64,
         spending: &Spending,
-    ) -> Result<(), String> {
-        let asked = [spending.essential, spending.flexible, spending.extra];
-        Ledger::trade(
-            self,
-            month,
-            *level,
-            *target,
-            asked,
-            spending.expected_income,
-        )
-    }
-
-    fn record_wages(&mut self, month: usize, level: &f64, spending: &Spending) {
-        Ledger::record_wages(self, month, *level, spending.wages);
-    }
-
-    fn record_income(&mut self, level: &f64, spending: &Spending) {
-        Ledger::record_income(self, *level, spending.income_tax);
-    }
-
-    fn pay(&mut self, month: usize, spending: &Spending) -> Result<Paid, String> {
-        Ledger::pay(
-            self,
-            month,
-            spending.income,
-            spending.essential,
-            spending.flexible,
-            spending.extra,
-        )
-    }
-
-    fn grow(&mut self, _: &Spending, market: &Market) {
-        Ledger::grow(self, market.returns);
-    }
-
-    fn mark(&self, paid: Paid) -> Receipt {
-        Receipt {
-            paid,
-            stock: self.stock_share(),
-            estate: None,
-        }
-    }
-
-    fn pass_at_death(&mut self, month: usize, level: &f64) {
-        Ledger::pass_at_death(self, month, *level);
-    }
-
-    fn closes_tax_year(&self, month: usize) -> bool {
-        Ledger::closes_tax_year(self, month)
-    }
-
-    fn assess(&mut self, month: usize, level: &f64, last: bool, receipt: &mut Receipt) {
-        receipt.estate = Some(self.close_tax_year(month, *level, last));
-    }
-
-    fn mark_terminal(&self, receipt: &mut Receipt) {
-        receipt.paid.unfunded += self.terminal_shortfall();
+        market: &Market,
+        last: bool,
+    ) -> Result<Receipt, String> {
+        Ledger::run_month(self, month, *level, *target, spending, market, last)
     }
 }

@@ -647,15 +647,19 @@ theorem estimate_open_spec (tax : books.ledger.Tax) (st : books.ledger.State) (d
   have hi : (IScalar.cast .I128 core.num.I64.MAX).val = 2 ^ 63 - 1 := by decide
   have tv : t.val = lu.val - e0.val + lc.val - e1.val := by rw [t_eq, i9_eq, i6_eq, c1, c2, c3, c4]
   simp only [DuesFall.payingOf] at f0_eq f1_eq
+  unfold books.ledger.fits
+  simp only [lift, bind_ok]
   split
-  · simp only [WP.spec_ok, Year.Got]
+  · simp only [bind_ok, core.result.Result.Insts.CoreOpsTry.branch, Year.Got,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
     rw [ite_eq_right_iff.mpr (by intro h; scalar_tac)]
-    trivial
+    simp
   · split
-    · simp only [WP.spec_ok, Year.Got]
+    · simp only [bind_ok, core.result.Result.Insts.CoreOpsTry.branch, Year.Got,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
       rw [ite_eq_right_iff.mpr (by intro h; scalar_tac)]
-      trivial
-    · simp only [WP.spec_ok, Year.Got]
+      simp
+    · simp only [bind_ok, core.result.Result.Insts.CoreOpsTry.branch, WP.spec_ok, Year.Got]
       rw [ite_eq_left_iff.mpr (by intro h; exfalso; apply h; constructor <;> scalar_tac)]
       have := IScalar.cast_inBounds_spec (src_ty := .I128) .I64 t (by scalar_tac)
       simp only [lift, WP.spec_ok] at this

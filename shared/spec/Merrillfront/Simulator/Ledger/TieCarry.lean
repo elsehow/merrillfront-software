@@ -8,7 +8,7 @@ public import Merrillfront.Simulator.Ledger.TieRows
 What each owner carries into a year, the carried losses and the Canadian tax owing, the ledger keeps in
 its tallies (`tallies.banks`, `tallies.canada_owing`; `TieMonth.Carried`): the opening writes them and
 the year's close does, from the ledger's tax (`IndexedLaw.close_records`), and no other phase of the
-month does (`trade_carried`, `TieRows.settle_rows`, `TieRows.pass_at_death_rows`).
+month does (`trade_carried`, `TieRows.settle_rows`, `TieRows.deathsPhase_rows`).
 
 The specification's household carries `Household.carried`, which only February's assessment of the year
 before sets (`step_tax`). So from December's close to February's assessment the two lag: the ledger
@@ -31,8 +31,8 @@ namespace Merrillfront.Simulator.Ledger.TieCarry
 open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.Month
   Merrillfront.Simulator.Ledger.TieMonth
 
-variable {J P Sec W Status Item Carry Election : Type} {Rates : J → Type} {N : ℕ} {L S : Type}
-  {Level Spending Market Paid Receipt E A : Type}
+variable {J P Sec W Status Item Carry Election : Type} {Rates : J → Type} {N : ℕ} {L : Type}
+  {A : Type}
 
 /-! ## 1. The ledger -/
 
@@ -43,23 +43,17 @@ section Ledger
 
 variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
 
-/-- **The book's `trade` keeps the carry and the price level**: with no order, or one that only
-withdraws, it keeps the tallies; with one that trades the lots keep only their gains and rows
-(`Spec.kept_other`). -/
-theorem trade_carried (I : books.postings.Lots L)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize) (lv target : Level)
-    (sp : Spending)
-    (traded : tradePhase I C s m lv target sp = Result.ok (core.result.Result.Ok (), s3)) :
+/-- **The month's order keeps the carry and the price level**: one that trades nothing keeps the tallies;
+with one that trades the lots keep only their gains and rows (`Spec.kept_other`). -/
+theorem trade_carried (I : books.postings.Lots L) (C : Run A) (s s3 : MState M)
+    (traded : tradePhase I C s = Result.ok s3) :
     (carriedOf s3.g.tallies, s3.g.tallies.level) = (carriedOf s.g.tallies, s.g.tallies.level) := by
-  cases ho : C.order s m lv target sp with
-  | none => rw [TieRows.trade_rows_none I C s s3 m lv target sp (Or.inl ho) traded]
-  | some oa =>
-    cases hord : oa.order with
-    | none => rw [TieRows.trade_rows_none I C s s3 m lv target sp (Or.inr ⟨oa, ho, hord⟩) traded]
-    | some ord =>
-      rw [TieRows.trade_kept I C s s3 m lv target sp oa ord ho hord traded]
-      obtain ⟨gains, rows, e⟩ := M.kept_other s3.lots s.g.tallies
-      rw [e]
+  cases ho : C.told.order with
+  | none => rw [TieRows.trade_rows_none I C s s3 ho traded]
+  | some ord =>
+    rw [TieRows.trade_kept I C s s3 ord ho traded]
+    obtain ⟨gains, rows, e⟩ := M.kept_other s3.lots s.g.tallies
+    rw [e]
 
 end Ledger
 

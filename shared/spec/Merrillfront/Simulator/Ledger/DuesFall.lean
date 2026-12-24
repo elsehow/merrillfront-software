@@ -264,7 +264,7 @@ def instBefore (o : books.ledger.Owing) (c month : ℕ) : ℕ :=
       if (payingOf c).counts_withheld then o.before.closed.elim 0 (fun cl => (cl.withheld.val[c]!).val) else 0)
     (payingOf c).instalments.val 0
 
-/-- The instalments toward this year of country `c` in the month: capped at the shell's estimate (`e`),
+/-- The instalments toward this year of country `c` in the month: capped at the household's estimate (`e`),
 and credited with what they demanded and, if the law counts it, what was withheld so far (`w`). -/
 def instThis (o : books.ledger.Owing) (e w : Array U64 2#usize) (c month : ℕ) : ℕ :=
   instOwed (o.this.base.val[c]!).val false month (e.val[c]!).val

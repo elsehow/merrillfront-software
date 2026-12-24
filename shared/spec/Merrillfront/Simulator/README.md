@@ -35,7 +35,7 @@ summaries are outside the spec.
 ## The production monthly driver
 
 The [shared Rust driver](../../../crates/sim/src/runner/monthly.rs) passes
-state through decision, draw, trade, settlement and close in that order.
+state through decision, draw, the month on the books and close in that order.
 [`MonthlyProof.lean`](Run/MonthlyProof.lean) proves this sequence against the
 Aeneas translation. If a phase returns a refusal, the driver keeps the
 state left by that phase and returns without calling another phase.
@@ -58,7 +58,12 @@ and updates the terminal mark after assessment.
 `Monthly.Scheduled.advance_books_balance` requires journal correspondence
 for each mutable ledger operation. Under those contracts it proves that the
 run, including an observer stop or a refusal, replays the accepted entries
-and reconciles cash plus basis in each country. The [holdings proofs](Run/HoldingsJournal.lean)
+and reconciles cash plus basis in each country. The contract is
+assumed. A month that ran is proved to leave a ledger that holds a state with
+the invariants ([`FinishMonth.lean`](Ledger/FinishMonth.lean), `month_called`);
+that a month the ledger refuses keeps them is **not proved**. Nothing uses the
+ledger afterwards: a refusal ends the run with an error, and with it the
+comparison the run is part of. The [holdings proofs](Run/HoldingsJournal.lean)
 show that an individual represented book accepts the given acquisition, sale
 and sweep, cost rebase, transfer at death and retitling as journal entries
 under their input bounds. The [sharded holdings proof](Run/ShardedHoldings.lean)
@@ -997,7 +1002,9 @@ What the ledger is:
   [`year.rs`](../../rust/src/year.rs) contain no floating point. They are
   modules of the proved crate `books` (`shared/spec/rust`), and every public
   function in them is translated in the build (Charon and Aeneas, by
-  `rust/extract.sh`) into `Core/Extracted/Books.lean`. The ledger's month is
+  `rust/extract.sh`) into `Core/Extracted/Books.lean`. The simulator's month
+  is two of its functions, `begin_month` and `finish_month`, with the rule
+  asked between them (`Ledger/FinishMonth.lean`). The ledger's month is
   tied to the specification's step (`Ledger/TieAny.lean`) in any month:
   with tax due, February's assessment of the year before, December's close,
   the run's last month, and no life event or deaths, each passed in turn;
@@ -1113,7 +1120,7 @@ What the simulator assumes:
   (`feeFrom`), the taxable account in the tie, and the basket is refused
   when that account's cash does not cover it, as the ledger refuses.
 
-Two more are the shell's, not the tie's:
+Two more are the simulator's, not the tie's:
 
 * **Withholding by plan kind.** Each withdrawal from a pretax account is
   withheld at its plan's highest percent the law requires, toward its

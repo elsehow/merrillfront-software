@@ -6,14 +6,12 @@ public import Merrillfront.Simulator.Ledger.Trade
 public import Merrillfront.Simulator.Run.Scheduled
 
 /-!
-# The model book
+# A month of the ledger, phase by phase
 
-The real `impl Book for Ledger` (`crates/sim/src/runner/accounts.rs`) is shell code with floats.
-Each method does conversions (floats, dates, decimals), at most one call of an integer function of
-`books::ledger` (the death phase one `ledger::pass` for each of the month's deaths, in turn), and
-float reporting. The model book is the composition of the proved integer
-functions for ARBITRARY conversion and reporting functions (`Conv`). What is trusted is then one
-sentence per method: the shell method is the model method for the real conversions.
+`ledger::begin_month` and `ledger::finish_month` run a month (`FinishMonth.lean` ties them to what is here).
+This file states the phases they go through, each an integer function of `books::ledger` on the state, with
+the entries it posts to the specification's books beside it. A phase returns only when the function accepts:
+a refusal ends the run, and nothing is claimed of the state it leaves.
 
 ## How the journal is kept
 
@@ -21,22 +19,8 @@ A phase that moves cash or the real lots (the order's execution and withdrawals,
 death) takes its new ghost by `Classical.choose` from an existence theorem: it returns only when
 entries exist that replay on the books before to books that read the new real lots and cash
 (`Landed`). So every returned state appends to the journal, and the substance is the other
-direction, proved per phase: under the lots contracts the model phase returns whenever the integer
-function does. A model phase that failed where the shell does not would make `BookOperations`
-empty for it, so `model_operations` is to be read together with these. Every phase has its returns
-theorem: `keep_returns` with `recordPay_keeps`, `recordIncome_keeps`, `grow_keeps` and `close_keeps`
-for wages, income, growth and the year close (here), `deathPhase_returns` for the death (here),
-`executePhase_returns` for the order (in `Execute.lean`), `withdrawPhase_returns` for each of its
-withdrawals (in `Withdraw.lean`) and `payCashPhase_returns` for the payment (in `PayCash.lean`).
-`model_total` (in `Total.lean`) states them together, method by method, for the model book.
-
-The month's order is decided by the household's rebalancing rule, shell code outside the proved
-crate: `Conv.order` is arbitrary, `none` when the rule is not asked or refuses.
-
-The state keeps, next to the invariant of the real lots, one agreement with the ghost books: the
-books' taxable account reads the real lots (`Spec.Rep`).
-
-## What the books hold
+direction, proved per phase: under the lots contracts the phase returns whenever the integer
+function accepts (`Total.lean`).
 
 The journal's books hold the taxable account's lots and every account's cash, nothing else. A
 sheltered account's sleeve units are ledger state outside the books, exactly as the bill, the
@@ -56,7 +40,7 @@ namespace Merrillfront.Simulator.Ledger.Month
 open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger.Journal
   Merrillfront.Simulator.Ledger.Closes Merrillfront.Monthly.Scheduled monthly.scheduled
 
-variable {J P Sec W : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ} {L S : Type}
+variable {J P Sec W : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ} {L : Type}
 
 /-! ## 1. The state -/
 
@@ -129,29 +113,34 @@ structure Spec (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) (L
   dated_rep : ∀ lots fx day b, Rep lots b → Rep (dated lots fx day) b
   stepped_inv : ∀ lots fx steps, LInv lots → LInv (stepped lots fx steps)
   stepped_rep : ∀ lots fx steps b, Rep lots b → Rep (stepped lots fx steps) b
+  /-- Each owner's units of each sleeve, and whose each holding is. -/
+  owned : L → Fin 2 → Array U64 2#usize
+  titles : L → Array books.ledger.Title 3#usize
+  /-- What the US steps up of each holding, as the last death left it. -/
+  steps : L → Array (Option books.lots.Step) 3#usize
+  /-- What an estate would gain in Canada on the lots at a quote and a rate (`ledger::unrealized`). -/
+  marks : L → Array U64 2#usize → U64 → Option (Array I64 2#usize)
 
 /-- The ledger's ghost state (cash, tallies, who, pay, annual, the lots book and the entries), the
-real lots `lots` the review, the payment and the death thread through, the agreements of the
-ghost with them, and the shell's own state `shell` (prices, price level, float totals, the
-deaths' calendar): everything the integer functions never see. -/
-structure MState (M : Spec J P Sec W N L) (S : Type) where
+real lots `lots` the review, the payment and the death thread through, and the agreements of the
+ghost with them. -/
+structure MState (M : Spec J P Sec W N L) where
   g : Ghost J P Sec W N
   lots : L
   inv : M.LInv lots
   rep : M.Rep lots (journal.books g)
-  shell : S
 
 variable {M : Spec J P Sec W N L}
 
-/-- The journal of the model book is the ghost's. -/
-def mjournal : BookJournal (MState M S) J P (Fin N) Sec W where
+/-- The journal of a state is its ghost's. -/
+def mjournal : BookJournal (MState M) J P (Fin N) Sec W where
   books s := journal.books s.g
   entries s := journal.entries s.g
 
-theorem mjournal_appends {s s' : MState M S} :
+theorem mjournal_appends {s s' : MState M} :
     mjournal.appends s s' ↔ journal.appends s.g s'.g := Iff.rfl
 
-theorem mjournal_unchanged {s s' : MState M S}
+theorem mjournal_unchanged {s s' : MState M}
     (h : journal.unchanged s.g s'.g) : mjournal.appends s s' :=
   mjournal_appends.mpr (journal.appends_of_unchanged h)
 
@@ -165,7 +154,7 @@ open Classical in
 /-- The state after a phase that left the lots as they were (wages, income, the year close,
 growth): the ghost `g'`, with the agreements carried over (`Rep` does not read cash). Refuses (a
 model failure) otherwise: the theorems below show it never does. -/
-noncomputable def keep (s : MState M S) (g' : Ghost J P Sec W N) (sh : S) : Result (MState M S) :=
+noncomputable def keep (s : MState M) (g' : Ghost J P Sec W N) : Result (MState M) :=
   if h : g'.lots = s.g.lots then
     Result.ok
       { g := g', lots := s.lots, inv := s.inv
@@ -174,13 +163,12 @@ noncomputable def keep (s : MState M S) (g' : Ghost J P Sec W N) (sh : S) : Resu
               (fun a => cashOf g'.cash.accounts.val a.val) := by
             simp [journal, h, withCash_withCash]
           rw [hb, M.rep_cash]
-          exact s.rep
-        shell := sh }
+          exact s.rep }
   else Result.fail Error.panic
 
 omit [DecidableEq J] in
-theorem keep_spec {s s' : MState M S} {g' : Ghost J P Sec W N} {sh : S}
-    (h : keep s g' sh = Result.ok s') :
+theorem keep_spec {s s' : MState M} {g' : Ghost J P Sec W N}
+    (h : keep s g' = Result.ok s') :
     s'.g = g' ∧ g'.lots = s.g.lots := by
   unfold keep at h
   by_cases hc : g'.lots = s.g.lots
@@ -191,8 +179,8 @@ theorem keep_spec {s s' : MState M S} {g' : Ghost J P Sec W N} {sh : S}
   · simp only [hc] at h; simp at h
 
 omit [DecidableEq J] in
-theorem keep_returns (s : MState M S) (g' : Ghost J P Sec W N) (sh : S)
-    (h1 : g'.lots = s.g.lots) : ∃ s', keep s g' sh = Result.ok s' := by
+theorem keep_returns (s : MState M) (g' : Ghost J P Sec W N)
+    (h1 : g'.lots = s.g.lots) : ∃ s', keep s g' = Result.ok s' := by
   unfold keep
   simp only [h1, ↓reduceDIte]
   exact ⟨_, rfl⟩
@@ -202,7 +190,7 @@ theorem keep_returns (s : MState M S) (g' : Ghost J P Sec W N) (sh : S)
 /-- What lands when the integer function returned the ghost `g1` (the cash, who, ... after, the
 lots book and the entries still those before) and the real lots `lots'`: entries that replay on
 the books before to books `p.2` whose cash is the ledger's and that read the new real lots. -/
-def Landed (M : Spec J P Sec W N L) (s : MState M S) (g1 : Ghost J P Sec W N) (lots' : L)
+def Landed (M : Spec J P Sec W N L) (s : MState M) (g1 : Ghost J P Sec W N) (lots' : L)
     (p : List (Books.Op J P (Fin N) Sec) × Books J P (Fin N) Sec W) : Prop :=
   (∃ k, (journal.books s.g).run p.1 = some (p.2, k)) ∧
   withCash p.2 (fun a => cashOf g1.cash.accounts.val a.val) = p.2 ∧
@@ -211,8 +199,8 @@ def Landed (M : Spec J P Sec W N L) (s : MState M S) (g1 : Ghost J P Sec W N) (l
 open Classical in
 /-- The state after a phase that moved the lots: the new ghost lots book and entries are chosen
 among those that land; none landing is a model failure, which the contracts exclude. -/
-noncomputable def finish (s : MState M S) (g1 : Ghost J P Sec W N) (lots' : L) :
-    Result (MState M S) :=
+noncomputable def finish (s : MState M) (g1 : Ghost J P Sec W N) (lots' : L) :
+    Result (MState M) :=
   if h : M.LInv lots' ∧ ∃ p, Landed M s g1 lots' p then
     let p := Classical.choose h.2
     have hp := Classical.choose_spec h.2
@@ -220,34 +208,32 @@ noncomputable def finish (s : MState M S) (g1 : Ghost J P Sec W N) (lots' : L) :
       { g := { g1 with lots := p.2, posted := s.g.posted ++ p.1 }, lots := lots', inv := h.1
         rep := by
           have : journal.books { g1 with lots := p.2, posted := s.g.posted ++ p.1 } = p.2 := hp.2.1
-          rw [this]; exact hp.2.2
-        shell := s.shell }
+          rw [this]; exact hp.2.2 }
   else Result.fail Error.panic
 
-theorem finish_spec {s s' : MState M S} {g1 : Ghost J P Sec W N} {lots' : L}
+theorem finish_spec {s s' : MState M} {g1 : Ghost J P Sec W N} {lots' : L}
     (h : finish s g1 lots' = Result.ok s') :
     M.LInv lots' ∧ ∃ p, Landed M s g1 lots' p ∧
-      s'.g = { g1 with lots := p.2, posted := s.g.posted ++ p.1 } ∧ s'.lots = lots' ∧
-      s'.shell = s.shell := by
+      s'.g = { g1 with lots := p.2, posted := s.g.posted ++ p.1 } ∧ s'.lots = lots' := by
   unfold finish at h
   by_cases hc : M.LInv lots' ∧ ∃ p, Landed M s g1 lots' p
   · simp only [hc] at h
     have := Result.ok_injective h
     subst this
-    exact ⟨hc.1, _, Classical.choose_spec hc.2, rfl, rfl, rfl⟩
+    exact ⟨hc.1, _, Classical.choose_spec hc.2, rfl, rfl⟩
   · simp only [hc] at h; simp at h
 
-theorem finish_appends {s s' : MState M S} {g1 : Ghost J P Sec W N} {lots' : L}
+theorem finish_appends {s s' : MState M} {g1 : Ghost J P Sec W N} {lots' : L}
     (h : finish s g1 lots' = Result.ok s') : mjournal.appends s s' := by
   obtain ⟨-, p, ⟨⟨k, hrun⟩, hc, -⟩, hg, -⟩ := finish_spec h
   refine ⟨p.1, k, ?_, ?_⟩
   · simp [mjournal, journal, hg]
-  · have : (mjournal (M := M) (S := S)).books s' = p.2 := by
+  · have : (mjournal (M := M)).books s' = p.2 := by
       show journal.books s'.g = p.2
       rw [hg]; exact hc
     rw [this]; exact hrun
 
-theorem finish_returns (s : MState M S) (g1 : Ghost J P Sec W N) (lots' : L)
+theorem finish_returns (s : MState M) (g1 : Ghost J P Sec W N) (lots' : L)
     (hI : M.LInv lots') (p : List (Books.Op J P (Fin N) Sec) × Books J P (Fin N) Sec W)
     (hp : Landed M s g1 lots' p) : ∃ s', finish s g1 lots' = Result.ok s' := by
   unfold finish
@@ -276,7 +262,7 @@ structure GrowArgs where
   rates : books.postings.Rates
   weights : books.year.Weights
 
-/-- A death's arguments, with what the shell sets on the lots for it: the exchange rate of the month
+/-- A death's arguments, with what the ledger sets on the lots for it: the exchange rate of the month
 and, for each holding, what the US steps up at this death. -/
 structure DeathArgs where
   month : Usize
@@ -292,7 +278,7 @@ structure CloseArgs where
 
 /-- The month's order as the ledger carries it out: the taxable account, the month and the quote it
 is executed at, the order itself, `none` when it trades nothing (then it is not executed), the
-rule's withdrawals, made after it in turn, and what the shell sets on the lots for it: the month's
+rule's withdrawals, made after it in turn, and what the ledger sets on the lots for it: the month's
 exchange rate and day. -/
 structure OrderArgs where
   taxable : Usize
@@ -304,11 +290,11 @@ structure OrderArgs where
   day : U64
 
 /-- The state an order is carried out from: the lots at the order's rate, on its day. -/
-def MState.dated (s : MState M S) (a : OrderArgs) : MState M S :=
+def MState.dated (s : MState M) (a : OrderArgs) : MState M :=
   { s with lots := M.dated s.lots a.fx a.day, inv := M.dated_inv _ _ _ s.inv, rep := M.dated_rep _ _ _ _ s.rep }
 
 /-- The state a death passes from: the lots at the death's rate, with its steps. -/
-def MState.stepped (s : MState M S) (a : DeathArgs) : MState M S :=
+def MState.stepped (s : MState M) (a : DeathArgs) : MState M :=
   { s with lots := M.stepped s.lots a.fx a.steps, inv := M.stepped_inv _ _ _ s.inv
            rep := M.stepped_rep _ _ _ _ s.rep }
 
@@ -322,258 +308,308 @@ structure PayCashArgs where
   pretax : alloc.vec.Vec Bool
 
 /-- The month's order carried out: `ledger.execute` on the real lots. -/
-noncomputable def executePhase (I : books.postings.Lots L) (s : MState M S) (taxable month : Usize)
+noncomputable def executePhase (I : books.postings.Lots L) (s : MState M) (taxable month : Usize)
     (quote : Array U64 2#usize) (order : books.ledger.Order) :
-    Result (core.result.Result books.ledger.Executed books.postings.Fault × MState M S) := do
+    Result (core.result.Result books.ledger.Executed books.postings.Fault × MState M) := do
   let out ← books.ledger.execute I s.g.cash s.g.who (M.lend s.lots s.g.tallies) taxable month quote order
   let (r, cash', who', lots') := out
   let s' ← finish s { s.g with cash := cash', who := who', tallies := M.kept lots' s.g.tallies } lots'
   Result.ok (r, s')
 
 /-- One of the order's withdrawals: `ledger.withdraw`; the lots are not touched. -/
-noncomputable def withdrawPhase (s : MState M S) (a : DrawArgs) :
-    Result (core.result.Result (Option U64) books.ledger.Failure × MState M S) := do
+noncomputable def withdrawPhase (s : MState M) (a : DrawArgs) :
+    Result (core.result.Result (Option U64) books.ledger.Failure × MState M) := do
   let out ← books.ledger.withdraw s.g.cash s.g.annual a.taxable a.plan a.gross a.pretax a.withhold
     a.plans s.g.who.died a.toward
   let (r, cash', annual') := out
   let s' ← finish s { s.g with cash := cash', annual := annual' } s.lots
   Result.ok (r, s')
 
-/-- The payment from cash on the model book: `ledger.pay_cash` on the ledger's cash and month; the
+/-- The payment from cash: `ledger.pay_cash` on the ledger's cash and month; the
 lots are not touched. -/
-noncomputable def payCashPhase (s : MState M S) (a : PayCashArgs) :
-    Result (core.result.Result books.ledger.Spent books.postings.Fault × MState M S) := do
+noncomputable def payCashPhase (s : MState M) (a : PayCashArgs) :
+    Result (core.result.Result books.ledger.Spent books.postings.Fault × MState M) := do
   let out ← books.ledger.pay_cash s.g.cash s.g.who a.taxable a.month a.income a.asked a.order a.pretax
   let (r, cash', who') := out
   let s' ← finish s { s.g with cash := cash', who := who' } s.lots
   Result.ok (r, s')
 
 /-- The death: `ledger.pass` on the real lots. -/
-noncomputable def deathPhase (BI : books.ledger.Bequest L) (s : MState M S) (a : DeathArgs) :
-    Result (MState M S) := do
+noncomputable def deathPhase (BI : books.ledger.Bequest L) (s : MState M) (a : DeathArgs) :
+    Result (MState M) := do
   let out ← books.ledger.pass BI s.g.who s.g.tallies.gains s.lots a.month a.death a.quote
   let (who', gains', lots') := out
   finish s { s.g with who := who', tallies := { s.g.tallies with gains := gains' } } lots'
 
 /-- The month's deaths in turn: `ledger.pass` for each, on the state the one before left, the lots set
 to its rate and steps (`MState.stepped`). -/
-noncomputable def deathsPhase (BI : books.ledger.Bequest L) : MState M S → List DeathArgs → Result (MState M S)
+noncomputable def deathsPhase (BI : books.ledger.Bequest L) : MState M → List DeathArgs → Result (MState M)
   | s, [] => Result.ok s
   | s, a :: rest => do
     let s1 ← deathPhase BI (s.stepped a) a
     deathsPhase BI s1 rest
 
-/-! ## 4. The conversions -/
+/-! ## 4. What a month is told -/
 
-/-- The shell's conversions and reports, arbitrary: floats to the integers the core takes, the
-decisions that skip or refuse a core call (`Result` is a panic), the float totals it keeps. -/
-structure Conv (M : Spec J P Sec W N L) (S : Type) (Level Spending Market Paid Receipt E A : Type) where
-  order : MState M S → Usize → Level → Level → Spending → Option OrderArgs
-  executed : MState M S → MState M S → books.ledger.Executed → core.result.Result S E
-  unexecuted : books.postings.Fault → E
-  drawn : MState M S → DrawArgs → U64 → core.result.Result S E
-  undrawn : MState M S → DrawArgs → Option books.postings.Fault → E
-  afterOrder : MState M S → S
-  refuse : books.postings.Fault → E
-  wages : MState M S → Usize → Level → Spending →
-    Result (Option (Array (Array U64 2#usize) 2#usize × U64))
-  income : MState M S → Level → Spending →
-    Result (Option (Array books.ledger.Facts 2#usize × U64))
-  afterIncome : MState M S → Array U64 2#usize → S
-  /-- The dates the run is fixed by. -/
-  dates : books.ledger.Calendar
-  /-- The exchange rate the year so far is assessed at. -/
-  rate : MState M S → U64
-  payArgs : MState M S → Usize → Spending → PayCashArgs
-  afterPay : MState M S → books.ledger.Spent → S
-  report : MState M S → books.ledger.Spent → Paid
-  growArgs : MState M S → Spending → Market → GrowArgs
-  growShell : MState M S → Spending → Market → S
-  receipt : MState M S → Paid → Receipt
-  death : MState M S → Usize → Level → Result (List DeathArgs)
-  afterDeath : MState M S → S
-  /-- The tax engine the ledger is handed in a month of the run: the tables of its tax year. -/
-  tables : Usize → A
-  closeArgs : MState M S → Usize → Level → Bool → CloseArgs
-  afterClose : MState M S → books.ledger.Closed → S
-  estate : MState M S → books.ledger.Closed → Receipt → Receipt
-  terminal : MState M S → Receipt → Receipt
+/-- One month of a run: the ledger's terms, the tax engine it is handed (the tables of the month's tax
+year), the month, and what it is told of it. -/
+structure Run (A : Type) where
+  terms : books.ledger.Terms
+  engine : A
+  month : Usize
+  told : books.ledger.Told
 
-/-! ## 5. The model book -/
+variable {A : Type}
 
-variable {Level Spending Market Paid Receipt E A : Type}
+/-- What a call returns, or `d` if it returns nothing. -/
+def got {X : Type} (r : Result X) (d : X) : X :=
+  match r.match with
+  | .ok x => x
+  | _ => d
 
-/-- The order's withdrawals in turn. A withdrawal the ledger makes is judged by the shell (`C.drawn`:
-the rule's cents, or an error that ends the month); one it refuses, or does not make because the
-account holds less, is an error that ends the month (`C.undrawn`), and one that does not fit the
-year's figures (`Unfit`) is a panic, as in the shell. -/
-noncomputable def drawAll (C : Conv M S Level Spending Market Paid Receipt E A) :
-    MState M S → List DrawArgs → Result (core.result.Result Unit E × MState M S)
-  | s, [] => Result.ok (core.result.Result.Ok (), s)
+@[simp] theorem got_ok {X : Type} (x d : X) : got (Result.ok x) d = x := by simp [got]
+
+/-- What a function of the ledger gives when it accepts. -/
+def given? {X F : Type} (r : Result (core.result.Result X F)) : Option X :=
+  match r.match with
+  | .ok (.Ok x) => some x
+  | _ => none
+
+@[simp] theorem given?_ok {X F : Type} (x : X) : given? (F := F) (Result.ok (.Ok x)) = some x := by simp [given?]
+
+theorem given?_some {X F : Type} {r : Result (core.result.Result X F)} {x : X} (h : given? r = some x) :
+    r = Result.ok (.Ok x) := by
+  cases r with
+  | ret y => cases y with
+    | Ok y => simpa [given?] using h
+    | Err e => simp [given?] at h
+  | vis _ _ | div => simp [given?] at h
+
+namespace Run
+
+/-- The first day of the month (`ledger::day_of`). -/
+def date (C : Run A) : books.taxes.Date :=
+  got (books.ledger.day_of C.terms.calendar C.month) ⟨0#u128, 0#u128, 0#u128⟩
+
+/-- That day as the lots count it, which dates the month's purchases (`ledger::first_of`). -/
+def day (C : Run A) : U64 :=
+  (given? (books.ledger.first_of C.date.year C.date.month)).getD 0#u64
+
+/-- One of the month's withdrawals, `ledger.withdraw`'s arguments by the terms. -/
+def draw (C : Run A) (w : Usize × U64) : DrawArgs where
+  taxable := C.terms.taxable
+  plan := w.1
+  gross := w.2
+  pretax := C.terms.pretax
+  withhold := C.terms.withheld.val[w.1.val]!.1
+  plans := C.terms.plans
+  toward := C.terms.withheld.val[w.1.val]!.2
+
+/-- The month's order and withdrawals. -/
+def order (C : Run A) : OrderArgs where
+  taxable := C.terms.taxable
+  month := C.month
+  quote := C.told.quote
+  order := C.told.order
+  draws := C.told.withdrawals.val.map C.draw
+  fx := C.told.fx
+  day := C.day
+
+/-- What the owner `i` is paid in US and in Canadian cents, and the facts of their income. -/
+def pay (C : Run A) (i k : Fin 2) : U64 := (C.told.wages.val[i.val]'(by simp; omega)).val[k.val]'(by simp; omega)
+
+def facts (C : Run A) (i : Fin 2) : books.ledger.Facts := C.told.facts.val[i.val]'(by simp; omega)
+
+/-- The payment from cash. -/
+def payArgs (C : Run A) : PayCashArgs where
+  taxable := C.terms.taxable
+  month := C.month
+  income := C.told.income
+  asked := C.told.asked
+  order := C.terms.cash_order
+  pretax := C.terms.pretax
+
+/-- The growth, on what the lots hold. -/
+def growArgs (C : Run A) (s : MState M) : GrowArgs where
+  taxable := C.terms.taxable
+  units := Array.make 2#usize [total (M.owned s.lots 0), total (M.owned s.lots 1)]
+  quote := C.told.quote
+  rates := C.terms.rates
+  weights := ⟨M.owned s.lots 0, M.owned s.lots 1, s.g.who.cash_weights⟩
+where
+  total (of : Array U64 2#usize) : U64 := got (of.val[0]! + of.val[1]!) 0#u64
+
+/-- The death of `dead`, whose other owner is dead when `alone`, on lots of the titles `titles`: deemed a
+sale when no owner is left or the representative elects it, the US stepping up what `ledger::steps_at` says. -/
+def death (C : Run A) (titles : Array books.ledger.Title 3#usize) (dead : Usize) (alone elects : Bool) : DeathArgs where
+  month := C.month
+  death := some ⟨dead, alone || elects⟩
+  quote := C.told.closing_quote
+  fx := C.told.closing_fx
+  steps := (given? (books.ledger.steps_at titles dead alone C.date.year C.date.month)).getD
+    (Array.make 3#usize [none, none, none])
+
+/-- A month's end with no death, on lots of the steps `steps`: the owners' month moves on. -/
+def quiet (C : Run A) (steps : Array (Option books.lots.Step) 3#usize) : DeathArgs :=
+  ⟨C.month, none, C.told.closing_quote, C.told.closing_fx, steps⟩
+
+/-- The owner still living, the second when the first has died. -/
+def living (died : Array (Option Usize) 2#usize) : Usize := if died.val[0]!.isNone then 0#usize else 1#usize
+
+/-- **The month's deaths in turn** (`ledger::pass_deaths`), the first then the last; a month with none still
+ends. After a first death in the month the last is the other owner's. -/
+def deaths (C : Run A) (s : MState M) : List DeathArgs :=
+  let died := s.g.who.died
+  let last (dead : Usize) (alone : Bool) := if C.told.last_death then [C.death (M.titles s.lots) dead alone false] else []
+  match C.told.first_death with
+  | some (dead, elects) =>
+    C.death (M.titles s.lots) dead died.val[1 - dead.val]!.isSome elects ::
+      last (if dead.val = 0 then 1#usize else 0#usize) true
+  | none =>
+    if C.told.last_death then last (living died) died.val[1 - (living died).val]!.isSome
+    else [C.quiet (M.steps s.lots)]
+
+/-- What the year's close is given of an estate: the lots' unrealized gains when the run ends with an owner
+living, when their deaths are quoted. -/
+def marks (C : Run A) (s : MState M) : Option (Array I64 2#usize) :=
+  if C.told.last && (s.g.who.died.val[0]!.isNone || s.g.who.died.val[1]!.isNone) then
+    M.marks s.lots C.told.closing_quote C.told.closing_fx
+  else none
+
+end Run
+
+/-! ## 5. The phases of a month -/
+
+/-- A function of the ledger that accepts gives its value; one that refuses ends the run. -/
+def accept {X Y F : Type} (out : Result (core.result.Result X F × Y)) : Result (X × Y) := do
+  let (r, y) ← out
+  match r with
+  | core.result.Result.Ok x => Result.ok (x, y)
+  | core.result.Result.Err _ => Result.fail Error.panic
+
+theorem accept_ok {X Y F : Type} {out : Result (core.result.Result X F × Y)} {x : X} {y : Y} :
+    accept out = Result.ok (x, y) ↔ out = Result.ok (core.result.Result.Ok x, y) := by
+  unfold accept
+  constructor
+  · intro h
+    obtain ⟨⟨r, y'⟩, ho, h⟩ := bind_returned h
+    cases r with
+    | Ok x' =>
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective h)
+      exact ho
+    | Err f => simp at h
+  · intro h
+    simp [h]
+
+/-- The start of a month, before anything of it: the household's estimate of the open year
+(`ledger::estimate_ahead`), at the rate `fx` the last month closed at. -/
+noncomputable def beginPhase (AI : books.ledger.Engine A) (C : Run A) (s : MState M) (fx : U64) :
+    Result (MState M) := do
+  let (_, g') ← accept (Ghost.begin AI s.g C.engine C.terms.calendar C.month fx)
+  keep s g'
+
+/-- The order's withdrawals in turn, each of what its account holds. -/
+noncomputable def drawAll : MState M → List DrawArgs → Result (MState M)
+  | s, [] => Result.ok s
   | s, d :: ds => do
-    let out ← withdrawPhase s d
-    match out.1 with
-    | core.result.Result.Err books.ledger.Failure.Unfit => Result.fail Error.panic
-    | core.result.Result.Err (books.ledger.Failure.Refused f) =>
-      Result.ok (core.result.Result.Err (C.undrawn out.2 d (some f)), out.2)
-    | core.result.Result.Ok none => Result.ok (core.result.Result.Err (C.undrawn out.2 d none), out.2)
-    | core.result.Result.Ok (some x) =>
-      match C.drawn out.2 d x with
-      | core.result.Result.Err e => Result.ok (core.result.Result.Err e, out.2)
-      | core.result.Result.Ok sh => drawAll C { out.2 with shell := sh } ds
+    let (held, s') ← accept (withdrawPhase s d)
+    match held with
+    | some _ => drawAll s' ds
+    | none => Result.fail Error.panic
 
-/-- The month's order carried out: `execute` when it trades something, then the withdrawals. An
-execution is judged by the shell (`C.executed`: the rule's cents, or an error that ends the month); one
-the ledger refuses is an error that ends the month (`C.unexecuted`), as in the shell. -/
-noncomputable def orderPhase (I : books.postings.Lots L)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (a : OrderArgs) :
-    Result (core.result.Result Unit E × MState M S) :=
-  match a.order with
-  | none => drawAll C s a.draws
+/-- The month's order carried out, if it trades something, then the withdrawals. -/
+noncomputable def tradePhase (I : books.postings.Lots L) (C : Run A) (s : MState M) : Result (MState M) :=
+  match C.told.order with
+  | none => drawAll s C.order.draws
   | some o => do
-    let out ← executePhase I s a.taxable a.month a.quote o
-    match out.1 with
-    | core.result.Result.Err f => Result.ok (core.result.Result.Err (C.unexecuted f), out.2)
-    | core.result.Result.Ok ex =>
-      match C.executed s out.2 ex with
-      | core.result.Result.Err e => Result.ok (core.result.Result.Err e, out.2)
-      | core.result.Result.Ok sh => drawAll C { out.2 with shell := sh } a.draws
+    let (_, s') ← accept (executePhase I (s.dated C.order) C.terms.taxable C.month C.told.quote o)
+    drawAll s' C.order.draws
 
-/-- After the year's close, on the last month of the horizon, every closed year's balance not yet
-demanded comes due (`settle_up`); a balance that does not fit the bill is a panic, as in the
-shell. -/
+/-- The month's pay into the year's figures. -/
+noncomputable def wagesPhase (C : Run A) (s : MState M) : Result (MState M) := do
+  let (_, g') ← accept (Ghost.recordPay s.g C.told.wages C.told.fx)
+  keep s g'
+
+/-- The month's income facts into the year's figures. -/
+noncomputable def incomePhase (C : Run A) (s : MState M) : Result (MState M) := do
+  let (_, g') ← accept (Ghost.recordIncome s.g C.told.facts C.told.fx)
+  keep s g'
+
+/-- The tax that falls due into the bill, then the bill and the spending from cash. -/
+noncomputable def payPhase (C : Run A) (s : MState M) : Result (books.ledger.Spent × MState M) := do
+  let now ← books.ledger.month_of C.terms.calendar C.month
+  let (_, g') ← accept (Ghost.postDues s.g now s.g.estimate)
+  let s1 ← keep s g'
+  accept (payCashPhase s1 C.payArgs)
+
+/-- The growth on what the lots hold. -/
+noncomputable def growPhase (C : Run A) (s : MState M) : Result (MState M) := do
+  let a := C.growArgs s
+  let (_, g') ← accept (Ghost.grow s.g a.taxable a.units a.quote a.rates a.weights)
+  keep s g'
+
+/-- The pay, the income, the payment and the growth. -/
+noncomputable def settlePhase (C : Run A) (s : MState M) : Result (books.ledger.Spent × MState M) := do
+  let s1 ← wagesPhase C s
+  let s2 ← incomePhase C s1
+  let (spent, s3) ← payPhase C s2
+  let s4 ← growPhase C s3
+  Result.ok (spent, s4)
+
+/-- After the year's close, on the run's last month, every closed year's balance not yet demanded comes due
+(`settle_up`). -/
 noncomputable def settleLast (g : Ghost J P Sec W N) (last : Bool) : Result (Ghost J P Sec W N) :=
   if last then do
-    let (r, g') ← g.settleUp
-    match r with
-    | core.result.Result.Ok _ => Result.ok g'
-    | core.result.Result.Err _ => Result.fail Error.panic
+    let (_, g') ← accept g.settleUp
+    Result.ok g'
   else Result.ok g
 
-theorem settleLast_appends {g g' : Ghost J P Sec W N} {last : Bool}
-    (h : settleLast g last = Result.ok g') : journal.appends g g' := by
-  unfold settleLast at h
-  cases last
-  · simp only [Bool.false_eq_true, ↓reduceIte] at h
-    rw [Result.ok_injective h]
-    exact journal.appends_of_unchanged ⟨rfl, rfl⟩
-  · simp only [↓reduceIte] at h
-    obtain ⟨⟨r, g2⟩, hs, h⟩ := bind_returned h
-    cases r with
-    | Ok _ =>
-      rw [← Result.ok_injective h]
-      exact Ghost.settleUp_preserves g _ _ hs
-    | Err _ => simp at h
+/-- The year's close, if the month closes one or is the run's last. -/
+noncomputable def yearPhase (AI : books.ledger.Engine A) (C : Run A) (s : MState M) : Result (MState M) := do
+  let closes ← books.ledger.closes_year C.terms.calendar C.month
+  if C.told.last || closes then do
+    let (_, g') ← accept (Ghost.close AI s.g C.engine C.terms.calendar C.month C.told.level C.told.closing_fx
+      (C.marks s))
+    let g'' ← settleLast g' C.told.last
+    keep s g''
+  else Result.ok s
+
+/-- The deaths, then the year's close. -/
+noncomputable def closePhase (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A) (C : Run A) (s : MState M) :
+    Result (MState M) := do
+  let s5 ← deathsPhase BI s (C.deaths s)
+  yearPhase AI C s5
+
+/-! ## 6. Each phase appends to the journal -/
 
 omit [DecidableEq J] in
 theorem settleLast_lots {g g' : Ghost J P Sec W N} {last : Bool}
     (h : settleLast g last = Result.ok g') : g'.lots = g.lots := by
   unfold settleLast at h
   cases last
-  · simp only [Bool.false_eq_true, ↓reduceIte] at h
-    rw [Result.ok_injective h]
-  · simp only [↓reduceIte] at h
-    obtain ⟨⟨r, g2⟩, hs, h⟩ := bind_returned h
+  · rw [Result.ok_injective h]
+  · obtain ⟨⟨_, g2⟩, hs, h⟩ := bind_returned h
+    have hs := accept_ok.mp hs
     unfold Ghost.settleUp at hs
     obtain ⟨⟨r0, c, o⟩, -, hh⟩ := bind_returned hs
-    have := (Prod.mk.inj (Result.ok_injective hh)).2
-    cases r with
-    | Ok _ => rw [← Result.ok_injective h, ← this]
-    | Err _ => simp at h
+    rw [← Result.ok_injective h, ← (Prod.mk.inj (Result.ok_injective hh)).2]
 
-/-- The start of a month, before anything of it: the ledger's (`ledger::begin_month`), a refusal a panic, as
-in the shell. -/
-noncomputable def beginPhase (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s : MState M S) (m : Usize) : Result (MState M S) := do
-  let (r, g') ← Ghost.begin AI s.g (C.tables m) C.dates m (C.rate s)
-  match r with
-  | core.result.Result.Ok _ => keep s g' s.shell
-  | core.result.Result.Err _ => Result.fail Error.panic
+theorem settleLast_appends {g g' : Ghost J P Sec W N} {last : Bool}
+    (h : settleLast g last = Result.ok g') : journal.appends g g' := by
+  unfold settleLast at h
+  cases last
+  · rw [Result.ok_injective h]
+    exact journal.appends_of_unchanged ⟨rfl, rfl⟩
+  · obtain ⟨⟨_, g2⟩, hs, h⟩ := bind_returned h
+    rw [← Result.ok_injective h]
+    exact Ghost.settleUp_preserves g _ _ (accept_ok.mp hs)
 
-/-- The month's order, if any, carried out from the state the month begins with, and the shell's record. -/
-noncomputable def tradePhase (I : books.postings.Lots L) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s : MState M S) (m : Usize) (lv tg : Level) (sp : Spending) :
-    Result (core.result.Result Unit E × MState M S) :=
-  match C.order s m lv tg sp with
-  | none => Result.ok (core.result.Result.Ok (), { s with shell := C.afterOrder s })
-  | some a => do
-    let out ← orderPhase I C (s.dated a) a
-    match out.1 with
-    | core.result.Result.Ok () => Result.ok (core.result.Result.Ok (), { out.2 with shell := C.afterOrder out.2 })
-    | core.result.Result.Err e => Result.ok (core.result.Result.Err e, out.2)
-
-/-- The model book: each method is its conversions, the integer function, the ghost update that
-posts the phase's entries, and the report. -/
-noncomputable def modelBook (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A) :
-    settlement.Book (MState M S) Level Spending Market Paid Receipt E where
-  trade s m lv tg sp := do
-    let s0 ← beginPhase AI C s m
-    tradePhase I C s0 m lv tg sp
-  record_wages s m lv sp := do
-    let w ← C.wages s m lv sp
-    match w with
-    | none => Result.ok s
-    | some (cents, fx) =>
-      let (r, g') ← Ghost.recordPay s.g cents fx
-      match r with
-      | core.result.Result.Ok _ => keep s g' s.shell
-      | core.result.Result.Err _ => Result.fail Error.panic
-  record_income s lv sp := do
-    let w ← C.income s lv sp
-    match w with
-    | none => Result.ok s
-    | some (facts, fx) =>
-      let (r, g') ← Ghost.recordIncome s.g facts fx
-      match r with
-      | core.result.Result.Ok credits => keep s g' (C.afterIncome s credits)
-      | core.result.Result.Err _ => Result.fail Error.panic
-  pay s m sp := do
-    let now ← books.ledger.month_of C.dates m
-    let (rd, g1) ← Ghost.postDues s.g now s.g.estimate
-    let s1 ← keep s g1 s.shell
-    match rd with
-    | core.result.Result.Err f => Result.ok (core.result.Result.Err (C.refuse f), s1)
-    | core.result.Result.Ok _ =>
-      let (r, s') ← payCashPhase s1 (C.payArgs s m sp)
-      match r with
-      | core.result.Result.Ok p => Result.ok (core.result.Result.Ok (C.report s p),
-          { s' with shell := C.afterPay s p })
-      | core.result.Result.Err f => Result.ok (core.result.Result.Err (C.refuse f), s')
-  grow s sp mk := do
-    let a := C.growArgs s sp mk
-    let (r, g') ← Ghost.grow s.g a.taxable a.units a.quote a.rates a.weights
-    match r with
-    | core.result.Result.Ok _ => keep s g' (C.growShell s sp mk)
-    | core.result.Result.Err _ => Result.fail Error.panic
-  mark s paid := Result.ok (C.receipt s paid)
-  pass_at_death s m lv := do
-    let d ← C.death s m lv
-    match d with
-    | [] => Result.ok s
-    | a :: rest =>
-      let s' ← deathsPhase BI s (a :: rest)
-      Result.ok { s' with shell := C.afterDeath s }
-  closes_tax_year _ m := books.ledger.closes_year C.dates m
-  assess s m lv last receipt := do
-    let a := C.closeArgs s m lv last
-    let (r, g') ← Ghost.close AI s.g (C.tables m) C.dates m a.level a.fx a.marks
-    match r with
-    | core.result.Result.Ok closed =>
-      let g'' ← settleLast g' last
-      let s' ← keep s g'' (C.afterClose s closed)
-      Result.ok (s', C.estate s closed receipt)
-    | core.result.Result.Err _ => Result.fail Error.panic
-  mark_terminal s r := Result.ok (C.terminal s r)
-
-/-! ## 6. The seven journal obligations -/
-
-/-- A new shell leaves the journal. -/
-theorem shell_appends (s : MState M S) (sh : S) : mjournal.appends s { s with shell := sh } :=
-  mjournal_unchanged ⟨rfl, rfl⟩
+theorem keep_appends {s s' : MState M} {g' : Ghost J P Sec W N} (h : keep s g' = Result.ok s')
+    (a : journal.appends s.g g') : mjournal.appends s s' :=
+  mjournal_appends.mpr (by rw [(keep_spec h).1]; exact a)
 
 /-- Every return of a death appends to the journal. -/
-theorem deathPhase_appends {BI : books.ledger.Bequest L} {s s' : MState M S} {a : DeathArgs}
+theorem deathPhase_appends {BI : books.ledger.Bequest L} {s s' : MState M} {a : DeathArgs}
     (h : deathPhase BI s a = Result.ok s') : mjournal.appends s s' := by
   unfold deathPhase at h
   obtain ⟨out, -, hrun⟩ := bind_returned h
@@ -583,7 +619,7 @@ theorem deathPhase_appends {BI : books.ledger.Bequest L} {s s' : MState M S} {a 
 
 /-- Every return of the month's deaths appends to the journal. -/
 theorem deathsPhase_appends {BI : books.ledger.Bequest L} :
-    ∀ {s s' : MState M S} {ds : List DeathArgs}, deathsPhase BI s ds = Result.ok s' → mjournal.appends s s'
+    ∀ {s s' : MState M} {ds : List DeathArgs}, deathsPhase BI s ds = Result.ok s' → mjournal.appends s s'
   | s, s', [], h => by
     cases Result.ok_injective h
     exact mjournal_unchanged ⟨rfl, rfl⟩
@@ -593,7 +629,7 @@ theorem deathsPhase_appends {BI : books.ledger.Bequest L} :
     exact mjournal.appends_trans (deathPhase_appends (s := s.stepped a) h1) (deathsPhase_appends h)
 
 /-- Every return of the order's execution appends to the journal. -/
-theorem executePhase_appends {I : books.postings.Lots L} {s s' : MState M S} {taxable month : Usize}
+theorem executePhase_appends {I : books.postings.Lots L} {s s' : MState M} {taxable month : Usize}
     {quote : Array U64 2#usize} {o : books.ledger.Order} {r : _}
     (h : executePhase I s taxable month quote o = Result.ok (r, s')) : mjournal.appends s s' := by
   unfold executePhase at h
@@ -605,7 +641,7 @@ theorem executePhase_appends {I : books.postings.Lots L} {s s' : MState M S} {ta
   exact finish_appends hfin
 
 /-- Every return of a withdrawal appends to the journal. -/
-theorem withdrawPhase_appends {s s' : MState M S} {a : DrawArgs} {r : _}
+theorem withdrawPhase_appends {s s' : MState M} {a : DrawArgs} {r : _}
     (h : withdrawPhase s a = Result.ok (r, s')) : mjournal.appends s s' := by
   unfold withdrawPhase at h
   obtain ⟨out, -, h⟩ := bind_returned h
@@ -616,7 +652,7 @@ theorem withdrawPhase_appends {s s' : MState M S} {a : DrawArgs} {r : _}
   exact finish_appends hfin
 
 /-- Every return of the payment from cash appends to the journal. -/
-theorem payCashPhase_appends {s s' : MState M S} {a : PayCashArgs} {r : _}
+theorem payCashPhase_appends {s s' : MState M} {a : PayCashArgs} {r : _}
     (h : payCashPhase s a = Result.ok (r, s')) : mjournal.appends s s' := by
   unfold payCashPhase at h
   obtain ⟨out, -, h⟩ := bind_returned h
@@ -627,256 +663,120 @@ theorem payCashPhase_appends {s s' : MState M S} {a : PayCashArgs} {r : _}
   exact finish_appends hfin
 
 /-- Every return of the order's withdrawals appends to the journal. -/
-theorem drawAll_appends (C : Conv M S Level Spending Market Paid Receipt E A) :
-    ∀ (ds : List DrawArgs) (s s' : MState M S) (r : core.result.Result Unit E),
-      drawAll C s ds = Result.ok (r, s') → mjournal.appends s s'
-  | [], s, s', r, h => by
-    simp only [drawAll] at h
-    have := (Prod.mk.inj (Result.ok_injective h)).2
-    subst this
+theorem drawAll_appends : ∀ (ds : List DrawArgs) {s s' : MState M},
+    drawAll s ds = Result.ok s' → mjournal.appends s s'
+  | [], s, s', h => by
+    rw [Result.ok_injective h]
     exact mjournal_unchanged ⟨rfl, rfl⟩
-  | d :: ds, s, s', r, h => by
-    simp only [drawAll] at h
-    obtain ⟨⟨r1, s1⟩, hw, h⟩ := bind_returned h
-    have a1 := withdrawPhase_appends hw
-    have stop : ∀ e : E, Result.ok (core.result.Result.Err e, s1) = Result.ok (r, s') →
-        mjournal.appends s s' := by
-      intro e h
-      have := (Prod.mk.inj (Result.ok_injective h)).2
-      subst this
-      exact a1
-    rcases r1 with (_ | x) | f
-    · exact stop _ h
-    · replace h : (match C.drawn s1 d x with
-          | core.result.Result.Err e => Result.ok (core.result.Result.Err e, s1)
-          | core.result.Result.Ok sh => drawAll C { s1 with shell := sh } ds) = Result.ok (r, s') := h
-      cases hd : C.drawn s1 d x with
-      | Err e => rw [hd] at h; exact stop _ h
-      | Ok sh =>
-        rw [hd] at h
-        exact mjournal.appends_trans a1
-          (mjournal.appends_trans (shell_appends s1 sh) (drawAll_appends C ds _ _ _ h))
-    · cases f with
-      | Unfit => simp at h
-      | Refused f => exact stop _ h
+  | d :: ds, s, s', h => by
+    obtain ⟨⟨held, s1⟩, hw, h⟩ := bind_returned h
+    cases held with
+    | none => simp at h
+    | some x => exact mjournal.appends_trans (withdrawPhase_appends (accept_ok.mp hw)) (drawAll_appends ds h)
 
 /-- Every return of the month's order appends to the journal. -/
-theorem orderPhase_appends (I : books.postings.Lots L) (C : Conv M S Level Spending Market Paid Receipt E A)
-    {s s' : MState M S} {a : OrderArgs} {r : _} (h : orderPhase I C s a = Result.ok (r, s')) :
-    mjournal.appends s s' := by
-  unfold orderPhase at h
-  rcases ho : a.order with _ | o
-  · rw [ho] at h
-    exact drawAll_appends C _ _ _ _ h
-  · rw [ho] at h
-    obtain ⟨⟨r1, s1⟩, hx, h⟩ := bind_returned h
-    have a1 := executePhase_appends hx
-    rcases r1 with ex | f
-    · replace h : (match C.executed s s1 ex with
-          | core.result.Result.Err e => Result.ok (core.result.Result.Err e, s1)
-          | core.result.Result.Ok sh => drawAll C { s1 with shell := sh } a.draws) = Result.ok (r, s') := h
-      cases he : C.executed s s1 ex with
-      | Err e =>
-        simp only [he] at h
-        have := (Prod.mk.inj (Result.ok_injective h)).2
-        subst this
-        exact a1
-      | Ok sh =>
-        simp only [he] at h
-        exact mjournal.appends_trans a1
-          (mjournal.appends_trans (shell_appends s1 sh) (drawAll_appends C _ _ _ _ h))
-    · have := (Prod.mk.inj (Result.ok_injective h)).2
-      subst this
-      exact a1
+theorem tradePhase_appends {I : books.postings.Lots L} {C : Run A} {s s' : MState M}
+    (h : tradePhase I C s = Result.ok s') : mjournal.appends s s' := by
+  unfold tradePhase at h
+  split at h
+  · exact drawAll_appends _ h
+  · obtain ⟨⟨_, s1⟩, hx, h⟩ := bind_returned h
+    exact mjournal.appends_trans (executePhase_appends (s := s.dated C.order) (accept_ok.mp hx)) (drawAll_appends _ h)
 
 /-- **Beginning a month changes only the household's estimate** (`BeginMonth.begin_only`). -/
-structure Begun (s s0 : MState M S) : Prop where
+structure Begun (s s0 : MState M) : Prop where
   ghost : s0.g = { s.g with estimate := s0.g.estimate }
   lots : s0.lots = s.lots
 
 omit [DecidableEq J] in
-theorem Begun.unchanged [DecidableEq J] {s s0 : MState M S} (b : Begun s s0) : journal.unchanged s.g s0.g := by
+theorem Begun.unchanged [DecidableEq J] {s s0 : MState M} (b : Begun s s0) : journal.unchanged s.g s0.g := by
   rw [b.ghost]
   exact ⟨rfl, rfl⟩
 
 omit [DecidableEq J] in
-theorem beginPhase_keeps {AI : books.ledger.Engine A} {C : Conv M S Level Spending Market Paid Receipt E A}
-    {s s0 : MState M S} {m : Usize} (h : beginPhase AI C s m = Result.ok s0) : Begun s s0 := by
-  unfold beginPhase at h
-  obtain ⟨⟨r, g'⟩, hb, h⟩ := bind_returned h
-  cases r with
-  | Err f => simp at h
-  | Ok u =>
-    have hg := (keep_spec h).1
-    refine ⟨by rw [hg]; exact BeginMonth.begin_only hb, ?_⟩
-    change keep s g' s.shell = _ at h
-    unfold keep at h
-    split at h
-    · rw [← Result.ok_injective h]
-    · simp at h
+theorem beginPhase_keeps {AI : books.ledger.Engine A} {C : Run A} {s s0 : MState M} {fx : U64}
+    (h : beginPhase AI C s fx = Result.ok s0) : Begun s s0 := by
+  obtain ⟨⟨_, g'⟩, hb, h⟩ := bind_returned h
+  refine ⟨by rw [(keep_spec h).1]; exact BeginMonth.begin_only (accept_ok.mp hb), ?_⟩
+  change keep s g' = _ at h
+  unfold keep at h
+  split at h
+  · rw [← Result.ok_injective h]
+  · simp at h
 
 omit [DecidableEq J] in
 /-- In a month in which an instalment of the open year falls, the month begins with the estimate
 `estimate_open` makes of the tax assessed of the state as it stands. -/
-theorem beginPhase_falling {AI : books.ledger.Engine A} {C : Conv M S Level Spending Market Paid Receipt E A}
-    {s s0 : MState M S} {m : Usize} (h : beginPhase AI C s m = Result.ok s0)
-    (hf : BeginMonth.falling (BeginMonth.monthOf C.dates m).val = true) :
-    ∃ tax t, books.ledger.assess_year AI (C.tables m) C.dates
-        ⟨s.g.cash, s.g.tallies, s.g.who, s.g.pay, s.g.annual, s.g.owing, s.g.estimate⟩ m false s.g.tallies.gains
-        (C.rate s) = Result.ok (.Ok tax) ∧
+theorem beginPhase_falling {AI : books.ledger.Engine A} {C : Run A} {s s0 : MState M} {fx : U64}
+    (h : beginPhase AI C s fx = Result.ok s0)
+    (hf : BeginMonth.falling (BeginMonth.monthOf C.terms.calendar C.month).val = true) :
+    ∃ tax t, books.ledger.assess_year AI C.engine C.terms.calendar
+        ⟨s.g.cash, s.g.tallies, s.g.who, s.g.pay, s.g.annual, s.g.owing, s.g.estimate⟩ C.month false s.g.tallies.gains
+        fx = Result.ok (.Ok tax) ∧
       books.ledger.estimate_open tax ⟨s.g.cash, s.g.tallies, s.g.who, s.g.pay, s.g.annual, s.g.owing, s.g.estimate⟩ =
         Result.ok (.Ok (t, s0.g.estimate)) := by
-  unfold beginPhase Ghost.begin at h
-  rw [BeginMonth.begin_month_estimate, hf] at h
-  simp only [↓reduceIte] at h
-  obtain ⟨⟨r, g'⟩, hb, h⟩ := bind_returned h
+  obtain ⟨⟨_, g'⟩, hb, h⟩ := bind_returned h
+  have hb := accept_ok.mp hb
+  unfold Ghost.begin at hb
+  rw [BeginMonth.begin_month_estimate, hf] at hb
+  simp only [↓reduceIte] at hb
   obtain ⟨⟨r', st'⟩, hc, hg⟩ := bind_returned hb
+  obtain ⟨er, eg⟩ := Prod.mk.inj (Result.ok_injective hg)
+  subst er
   obtain ⟨rt, hAI, hc⟩ := bind_returned hc
   rcases rt with tax | f
   swap
-  · have := (Prod.mk.inj (Result.ok_injective hc)).1
-    have er := (Prod.mk.inj (Result.ok_injective hg)).1
-    subst er; subst this
-    simp at h
+  · exact nomatch (Prod.mk.inj (Result.ok_injective hc)).1
   obtain ⟨e, he, hc⟩ := bind_returned hc
-  obtain ⟨er, eg⟩ := Prod.mk.inj (Result.ok_injective hg)
   refine ⟨tax, ?_⟩
   cases e with
-  | Err f =>
-    have := (Prod.mk.inj (Result.ok_injective hc)).1
-    subst er; subst this
-    simp at h
+  | Err f => exact nomatch (Prod.mk.inj (Result.ok_injective hc)).1
   | Ok p =>
-    obtain ⟨e1, e2⟩ := Prod.mk.inj (Result.ok_injective hc)
-    subst er; subst e1
+    obtain ⟨-, e2⟩ := Prod.mk.inj (Result.ok_injective hc)
     refine ⟨p.1, hAI, ?_⟩
     rw [(keep_spec h).1, ← eg, ← e2]
     exact he
 
-/-- The book's `trade` is the month's order from the state the month begins with. -/
-theorem trade_begun {I : books.postings.Lots L} {BI : books.ledger.Bequest L} {AI : books.ledger.Engine A}
-    {C : Conv M S Level Spending Market Paid Receipt E A} {s s0 s3 : MState M S} {m : Usize} {lv tg : Level}
-    {sp : Spending} {r : core.result.Result Unit E} (hb : beginPhase AI C s m = Result.ok s0)
-    (ht : tradePhase I C s0 m lv tg sp = Result.ok (r, s3)) :
-    (modelBook I BI AI C).trade s m lv tg sp = Result.ok (r, s3) := by
-  simp [modelBook, hb, ht]
-
 omit [DecidableEq J] in
 /-- In any other month the state is as it was. -/
-theorem beginPhase_idle {AI : books.ledger.Engine A} {C : Conv M S Level Spending Market Paid Receipt E A}
-    (s : MState M S) {m : Usize} (hf : BeginMonth.falling (BeginMonth.monthOf C.dates m).val = false) :
-    beginPhase AI C s m = Result.ok s := by
+theorem beginPhase_idle {AI : books.ledger.Engine A} {C : Run A} (s : MState M) (fx : U64)
+    (hf : BeginMonth.falling (BeginMonth.monthOf C.terms.calendar C.month).val = false) :
+    beginPhase AI C s fx = Result.ok s := by
   unfold beginPhase Ghost.begin
   rw [BeginMonth.begin_month_estimate, hf]
-  simp [keep]
+  simp [keep, accept]
 
-/-- The model book keeps every obligation of `BookOperations`, for every conversion and report.
-Every returned state appends: the phases that move the real lots return only states whose entries
-land (`finish`), and the others post nothing. The content is that the model does not fail where
-the shell would not: `deathPhase_returns` (and, next, the review's and the payment's). -/
-theorem model_operations (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A) :
-    BookOperations (mjournal (J := J) (P := P) (Sec := Sec) (W := W) (N := N) (L := L) (S := S)
-      (M := M)) (modelBook I BI AI C) := by
-  have self : ∀ b : MState M S, mjournal.appends b b := fun b =>
-    mjournal_unchanged ⟨rfl, rfl⟩
-  constructor
-  · intro b0 month level target spending v c h
-    obtain ⟨b, hb, h⟩ := bind_returned h
-    refine mjournal.appends_trans (mjournal_unchanged (beginPhase_keeps hb).unchanged) ?_
-    unfold tradePhase at h
-    rcases ho : C.order b month level target spending with _ | a
-    · rw [ho] at h
-      have := (Prod.mk.inj (Result.ok_injective h)).2
-      subst this
-      exact shell_appends b _
-    · rw [ho] at h
-      obtain ⟨⟨r, s'⟩, hrun, rest⟩ := bind_returned h
-      have ap := orderPhase_appends I C (s := b.dated a) hrun
-      cases r with
-      | Ok u =>
-        have := (Prod.mk.inj (Result.ok_injective rest)).2
-        subst this
-        exact mjournal.appends_trans ap (shell_appends s' _)
-      | Err f =>
-        have := (Prod.mk.inj (Result.ok_injective rest)).2
-        subst this; exact ap
-  · intro b after month level spending h
-    simp only [modelBook] at h
-    obtain ⟨w, -, h⟩ := bind_returned h
-    rcases w with _ | ⟨cents, fx⟩
-    · exact (Result.ok_injective h) ▸ self b
-    · obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h
-      cases r with
-      | Ok u =>
-        have hg := (keep_spec h).1
-        exact mjournal_appends.mpr (by rw [hg]; exact Ghost.recordPay_preserves b.g cents fx _ _ hrun)
-      | Err f => simp at h
-  · intro b after level spending h
-    simp only [modelBook] at h
-    obtain ⟨w, -, h⟩ := bind_returned h
-    rcases w with _ | ⟨facts, fx⟩
-    · exact (Result.ok_injective h) ▸ self b
-    · obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h
-      cases r with
-      | Ok credits =>
-        have hg := (keep_spec h).1
-        exact mjournal_appends.mpr (by rw [hg]; exact Ghost.recordIncome_preserves b.g facts fx _ _ hrun)
-      | Err f => simp at h
-  · intro b month spending v c h
-    simp only [modelBook] at h
-    obtain ⟨now, -, h⟩ := bind_returned h
-    obtain ⟨⟨rd, g1⟩, hd, h⟩ := bind_returned h
-    obtain ⟨s1, hk, h⟩ := bind_returned h
-    have a0 : mjournal.appends b s1 := mjournal_appends.mpr (by
-      rw [(keep_spec hk).1]; exact Ghost.postDues_preserves b.g _ _ _ _ hd)
-    cases rd with
-    | Err f =>
-      have := (Prod.mk.inj (Result.ok_injective h)).2
-      subst this; exact a0
-    | Ok _ =>
-      obtain ⟨⟨r, s'⟩, hrun, rest⟩ := bind_returned h
-      have ap := mjournal.appends_trans a0 (payCashPhase_appends hrun)
-      cases r with
-      | Ok p =>
-        have := (Prod.mk.inj (Result.ok_injective rest)).2
-        subst this
-        exact mjournal.appends_trans ap (shell_appends s' _)
-      | Err f =>
-        have := (Prod.mk.inj (Result.ok_injective rest)).2
-        subst this; exact ap
-  · intro b after spending market h
-    simp only [modelBook] at h
-    obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h
-    cases r with
-    | Ok u =>
-      have hg := (keep_spec h).1
-      exact mjournal_appends.mpr (by rw [hg]; exact Ghost.grow_appends b.g g' _ _ _ _ _ hrun)
-    | Err f => simp at h
-  · intro b after month level h
-    simp only [modelBook] at h
-    obtain ⟨d, hd, h⟩ := bind_returned h
-    rcases d with _ | ⟨a, rest⟩
-    · exact (Result.ok_injective h) ▸ self b
-    · obtain ⟨s', hrun, h⟩ := bind_returned h
-      have := Result.ok_injective h
-      subst this
-      exact mjournal.appends_trans (deathsPhase_appends hrun) (shell_appends s' _)
-  · intro b after month level last receipt report h
-    simp only [modelBook] at h
-    obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h
-    cases r with
-    | Ok closed =>
-      obtain ⟨g'', hl, h⟩ := bind_returned h
-      obtain ⟨s', hk, h⟩ := bind_returned h
-      have := (Prod.mk.inj (Result.ok_injective h)).1
-      subst this
-      have hg := (keep_spec hk).1
-      exact mjournal_appends.mpr (by
-        rw [hg]
-        exact journal.appends_trans (Ghost.close_preserves AI b.g _ _ _ _ _ _ _ _ hrun)
-          (settleLast_appends hl))
-    | Err f => simp at h
+theorem settlePhase_appends {C : Run A} {s s' : MState M} {spent : books.ledger.Spent}
+    (h : settlePhase C s = Result.ok (spent, s')) : mjournal.appends s s' := by
+  obtain ⟨s1, h1, h⟩ := bind_returned h
+  obtain ⟨s2, h2, h⟩ := bind_returned h
+  obtain ⟨⟨r, s3⟩, h3, h⟩ := bind_returned h
+  obtain ⟨s4, h4, h⟩ := bind_returned h
+  rw [← (Prod.mk.inj (Result.ok_injective h)).2]
+  obtain ⟨⟨_, g1⟩, r1, k1⟩ := bind_returned h1
+  obtain ⟨⟨_, g2⟩, r2, k2⟩ := bind_returned h2
+  obtain ⟨now, -, h3⟩ := bind_returned h3
+  obtain ⟨⟨_, g3⟩, r3, h3⟩ := bind_returned h3
+  obtain ⟨t, k3, h3⟩ := bind_returned h3
+  obtain ⟨⟨_, g4⟩, r4, k4⟩ := bind_returned h4
+  exact mjournal.appends_trans (keep_appends k1 (Ghost.recordPay_preserves _ _ _ _ _ (accept_ok.mp r1)))
+    (mjournal.appends_trans (keep_appends k2 (Ghost.recordIncome_preserves _ _ _ _ _ (accept_ok.mp r2)))
+    (mjournal.appends_trans (keep_appends k3 (Ghost.postDues_preserves _ _ _ _ _ (accept_ok.mp r3)))
+    (mjournal.appends_trans (payCashPhase_appends (accept_ok.mp h3))
+      (keep_appends k4 (Ghost.grow_appends _ _ _ _ _ _ _ (accept_ok.mp r4))))))
+
+theorem closePhase_appends {BI : books.ledger.Bequest L} {AI : books.ledger.Engine A} {C : Run A} {s s' : MState M}
+    (h : closePhase BI AI C s = Result.ok s') : mjournal.appends s s' := by
+  obtain ⟨s5, h5, h⟩ := bind_returned h
+  refine mjournal.appends_trans (deathsPhase_appends h5) ?_
+  obtain ⟨closes, -, h⟩ := bind_returned h
+  split at h
+  · obtain ⟨⟨_, g1⟩, r1, h⟩ := bind_returned h
+    obtain ⟨g2, r2, k⟩ := bind_returned h
+    exact keep_appends k (journal.appends_trans (Ghost.close_preserves AI _ _ _ _ _ _ _ _ _ (accept_ok.mp r1))
+      (settleLast_appends r2))
+  · rw [Result.ok_injective h]
+    exact mjournal_unchanged ⟨rfl, rfl⟩
 
 /-! ## 7. The phases that keep the real lots never fail
 
@@ -933,10 +833,9 @@ first. The contract is relational: for books `b` that read the lots, the entries
 books that read the lots after, no cash moves, the taxable account's neighbours are untouched,
 and the gain the bequest returns is the Canadian gain the entries realize on the decedent. -/
 
-/-- What the death needs of its arguments: a decedent is one of the two owners. The shell's
-`decedent` is `filers.index(event.died)` among two filers (`owners.rs`), and `1 - decedent`
-would otherwise panic in its own code. -/
-def DeathPre (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) (s : MState M S) (a : DeathArgs) :
+/-- What the death needs of its arguments: a decedent is one of the two owners
+(`1 - decedent` would otherwise panic). -/
+def DeathPre (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) (s : MState M) (a : DeathArgs) :
     Prop :=
   ∀ ev, a.death = some ev → ev.decedent.val < 2 ∧
     ∀ q0 q1, a.quote.val = [q0, q1] →
@@ -970,7 +869,7 @@ structure BequestJournal (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) 
 /-- The death returns whenever the bequest does, and under its contract it does: the new real
 lots keep the invariant and the entries of the two sleeves land. -/
 theorem deathPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledger.Bequest L)
-    (hb : BequestJournal BI M canada person) (s : MState M S) (a : DeathArgs) (hpre : DeathPre BI M s a) :
+    (hb : BequestJournal BI M canada person) (s : MState M) (a : DeathArgs) (hpre : DeathPre BI M s a) :
     ∃ s', deathPhase BI s a = Result.ok s' := by
   unfold deathPhase
   cases hd : a.death with
@@ -1009,7 +908,7 @@ theorem deathPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledge
 
 /-- **A call of the death phase with no death keeps the lots**: `ledger.pass` with no death changes only
 when the last month was closed (`ledger_pass_spec`). -/
-theorem deathPhase_none_lots {BI : books.ledger.Bequest L} {s s' : MState M S} {a : DeathArgs}
+theorem deathPhase_none_lots {BI : books.ledger.Bequest L} {s s' : MState M} {a : DeathArgs}
     (hn : a.death = none) (h : deathPhase BI s a = Result.ok s') : s'.lots = s.lots := by
   unfold deathPhase at h
   rw [hn] at h
@@ -1021,12 +920,12 @@ theorem deathPhase_none_lots {BI : books.ledger.Bequest L} {s s' : MState M S} {
   obtain ⟨-, -, hl⟩ := hpost
   subst hl
   simp only [bind_ok] at h
-  obtain ⟨-, _, -, -, hl, -⟩ := finish_spec h
+  obtain ⟨-, _, -, -, hl⟩ := finish_spec h
   exact hl
 
 /-- What the month's deaths need of their arguments: each death's, at the state the one before it
 leaves, its lots set for it (`DeathPre`). -/
-def DeathsPre (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) : MState M S → List DeathArgs → Prop
+def DeathsPre (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) : MState M → List DeathArgs → Prop
   | _, [] => True
   | s, a :: rest => DeathPre BI M (s.stepped a) a ∧
       ∀ s1, deathPhase BI (s.stepped a) a = Result.ok s1 → DeathsPre BI M s1 rest
@@ -1035,7 +934,7 @@ def DeathsPre (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) : MState M 
 range, and append to the journal. -/
 theorem deathsPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledger.Bequest L)
     (hb : BequestJournal BI M canada person) :
-    ∀ (s : MState M S) (ds : List DeathArgs), DeathsPre BI M s ds →
+    ∀ (s : MState M) (ds : List DeathArgs), DeathsPre BI M s ds →
       ∃ s', deathsPhase BI s ds = Result.ok s' ∧ mjournal.appends s s'
   | s, [], _ => ⟨s, rfl, mjournal_unchanged ⟨rfl, rfl⟩⟩
   | s, a :: rest, ⟨hpre, hrest⟩ => by
@@ -1045,28 +944,17 @@ theorem deathsPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledg
       (deathPhase_appends (s := s.stepped a) hs1) ap⟩
 
 /-- The month's deaths with one more after them. -/
-theorem deathsPhase_snoc {BI : books.ledger.Bequest L} {da : DeathArgs} {s5 : MState M S} :
-    ∀ {s s1 : MState M S} {ds : List DeathArgs}, deathsPhase BI s ds = Result.ok s1 →
+theorem deathsPhase_snoc {BI : books.ledger.Bequest L} {da : DeathArgs} {s5 : MState M} :
+    ∀ {s s1 : MState M} {ds : List DeathArgs}, deathsPhase BI s ds = Result.ok s1 →
       deathPhase BI (s1.stepped da) da = Result.ok s5 → deathsPhase BI s (ds ++ [da]) = Result.ok s5
   | s, s1, [], h1, h2 => by
-    cases Result.ok_injective h1
+    rw [← Result.ok_injective h1] at h2
     simp only [List.nil_append, deathsPhase, h2, bind_ok]
   | s, s1, a :: ds, h1, h2 => by
     simp only [deathsPhase] at h1
     obtain ⟨t, ht, h1⟩ := bind_returned h1
     simp only [List.cons_append, deathsPhase, ht, bind_ok]
     exact deathsPhase_snoc h1 h2
-
-/-- **The model's death phase, with deaths**: when the shell passes some deaths and they return in
-turn, the phase returns their state with the shell's record of them. -/
-theorem pass_at_death_deaths {Level Spending Market Paid Receipt E A : Type} (I : books.postings.Lots L)
-    (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    {s s' : MState M S} {m : Usize} {lv : Level} {ds : List DeathArgs} (hd : C.death s m lv = Result.ok ds)
-    (ne : ds ≠ []) (h : deathsPhase BI s ds = Result.ok s') :
-    (modelBook I BI AI C).pass_at_death s m lv = Result.ok { s' with shell := C.afterDeath s } := by
-  rcases ds with _ | ⟨a, rest⟩
-  · exact absurd rfl ne
-  · simp only [modelBook, hd, bind_ok, h]
 
 /-! ## 9. The taxable lots at the journal level (definitions)
 

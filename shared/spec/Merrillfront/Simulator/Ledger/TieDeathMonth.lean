@@ -29,8 +29,8 @@ open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger
   Merrillfront.Simulator.Ledger.TieState Merrillfront.Simulator.Ledger.TieMonth
   Merrillfront.RustBooks
 
-variable {J P Sec W Status Item Carry Election : Type} {Rates : J → Type} {N : ℕ} {L S Z : Type}
-  {Level Spending Market Paid Receipt E A : Type}
+variable {J P Sec W Status Item Carry Election : Type} {Rates : J → Type} {N : ℕ} {L Z : Type}
+  {A : Type}
 
 /-! ## 1. The specification's month with life events -/
 
@@ -184,173 +184,85 @@ theorem live_died [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] 
 
 /-- A phase that keeps the lots returns the lots it was given. -/
 theorem keep_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    {s s' : MState M S} {g' : Ghost J P Sec W N} {sh : S} (h : keep s g' sh = Result.ok s') :
-    s'.lots = s.lots := by
+    {s s' : MState M} {g' : Ghost J P Sec W N} (h : keep s g' = Result.ok s') : s'.lots = s.lots := by
   unfold keep at h
   split at h
   · cases Result.ok_injective h; rfl
   · simp at h
 
 /-- The pay record leaves the lots, the cash and the owners. -/
-theorem record_wages_keeps [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s s1 : MState M S) (m : Usize) (lv : Level)
-    (sp : Spending) (h : (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1) :
+theorem wages_keeps [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L} (C : Run A) (s s1 : MState M)
+    (h : wagesPhase C s = Result.ok s1) :
     s1.lots = s.lots ∧ s1.g.cash = s.g.cash ∧ s1.g.who = s.g.who := by
-  simp only [modelBook] at h
-  obtain ⟨w, -, h⟩ := bind_returned h
-  rcases w with _ | ⟨cents, fx⟩
-  · cases Result.ok_injective h
-    exact ⟨rfl, rfl, rfl⟩
-  · obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h
-    unfold Ghost.recordPay at hrun
-    obtain ⟨⟨r', pay'⟩, -, hh⟩ := bind_returned hrun
-    cases (Prod.mk.inj (Result.ok_injective hh)).2
-    cases r with
-    | Ok u =>
-      obtain ⟨hg, -⟩ := keep_spec h
-      exact ⟨keep_lots h, by rw [hg], by rw [hg]⟩
-    | Err f => simp at h
+  obtain ⟨⟨u, g'⟩, hrun, h⟩ := bind_returned h
+  have hrun := accept_ok.mp hrun
+  unfold Ghost.recordPay at hrun
+  obtain ⟨⟨r', pay'⟩, -, hh⟩ := bind_returned hrun
+  have hg := (keep_spec h).1
+  rw [← (Prod.mk.inj (Result.ok_injective hh)).2] at hg
+  exact ⟨keep_lots h, by rw [hg], by rw [hg]⟩
 
 /-- The income record leaves the lots, the cash and the owners. -/
-theorem record_income_keeps [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s s1 : MState M S) (lv : Level)
-    (sp : Spending) (h : (modelBook I BI AI C).record_income s lv sp = Result.ok s1) :
+theorem income_keeps [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L} (C : Run A) (s s1 : MState M)
+    (h : incomePhase C s = Result.ok s1) :
     s1.lots = s.lots ∧ s1.g.cash = s.g.cash ∧ s1.g.who = s.g.who := by
-  simp only [modelBook] at h
-  obtain ⟨w, -, h⟩ := bind_returned h
-  rcases w with _ | ⟨facts, fx⟩
-  · cases Result.ok_injective h
-    exact ⟨rfl, rfl, rfl⟩
-  · obtain ⟨⟨r, g'⟩, hrun, h⟩ := bind_returned h
-    unfold Ghost.recordIncome at hrun
-    obtain ⟨⟨r', annual'⟩, -, hh⟩ := bind_returned hrun
-    cases (Prod.mk.inj (Result.ok_injective hh)).2
-    cases r with
-    | Ok credits =>
-      obtain ⟨hg, -⟩ := keep_spec h
-      exact ⟨keep_lots h, by rw [hg], by rw [hg]⟩
-    | Err f => simp at h
+  obtain ⟨⟨u, g'⟩, hrun, h⟩ := bind_returned h
+  have hrun := accept_ok.mp hrun
+  unfold Ghost.recordIncome at hrun
+  obtain ⟨⟨r', annual'⟩, -, hh⟩ := bind_returned hrun
+  have hg := (keep_spec h).1
+  rw [← (Prod.mk.inj (Result.ok_injective hh)).2] at hg
+  exact ⟨keep_lots h, by rw [hg], by rw [hg]⟩
 
-/-- The growth leaves the lots. -/
-theorem grow_keeps_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s s' : MState M S) (sp : Spending) (mk : Market)
-    (h : (modelBook I BI AI C).grow s sp mk = Result.ok s') : s'.lots = s.lots := by
-  simp only [modelBook] at h
-  obtain ⟨⟨r, g'⟩, -, h⟩ := bind_returned h
-  cases r with
-  | Ok u => exact keep_lots h
-  | Err f => simp at h
+/-- The year's close leaves the real lots. -/
+theorem yearPhase_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
+    {AI : books.ledger.Engine A} {C : Run A} {s s' : MState M} (h : yearPhase AI C s = Result.ok s') : s'.lots = s.lots := by
+  obtain ⟨closes, -, h⟩ := bind_returned h
+  split_ifs at h
+  · obtain ⟨⟨_, g'⟩, -, h⟩ := bind_returned h
+    obtain ⟨g'', -, h⟩ := bind_returned h
+    exact keep_lots h
+  · rw [Result.ok_injective h]
 
-/-- **The payment leaves the real lots**: neither the month's dues nor the payment from cash touch
-them. -/
-theorem pay_keeps_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s2 s3 : MState M S) (m : Usize) (sp : Spending) (r : core.result.Result Paid E)
-    (h : (modelBook I BI AI C).pay s2 m sp = Result.ok (r, s3)) : s3.lots = s2.lots := by
-  simp only [modelBook] at h
-  obtain ⟨now, -, h⟩ := bind_returned h
-  obtain ⟨⟨rd, g1⟩, -, h⟩ := bind_returned h
-  obtain ⟨s1, hk, h⟩ := bind_returned h
-  have l1 := keep_lots hk
-  cases rd with
-  | Err f =>
-    cases (Prod.mk.inj (Result.ok_injective h)).2
-    exact l1
-  | Ok _ =>
-    obtain ⟨⟨r0, s'⟩, hrun, rest⟩ := bind_returned h
-    have hs' : s'.lots = s1.lots := by
-      unfold payCashPhase at hrun
-      obtain ⟨⟨r1, cash', who'⟩, -, hrun⟩ := bind_returned hrun
-      obtain ⟨s'', hfin, hh⟩ := bind_returned hrun
-      cases (Prod.mk.inj (Result.ok_injective hh)).2
-      exact (finish_spec hfin).2.choose_spec.2.2.1
-    cases r0 with
-    | Ok p =>
-      cases (Prod.mk.inj (Result.ok_injective rest)).2
-      exact hs'.trans l1
-    | Err f =>
-      cases (Prod.mk.inj (Result.ok_injective rest)).2
-      exact hs'.trans l1
-
-/-- **A settlement leaves the real lots.** -/
-theorem settle_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Engine A) (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S)
-    (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
-    (s1 s2 s3 s4 : MState M S) (r : core.result.Result Paid E)
-    (h1 : (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1)
-    (h2 : (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2)
-    (h3 : (modelBook I BI AI C).pay s2 m sp = Result.ok (r, s3))
-    (h4 : (modelBook I BI AI C).grow s3 sp mk = Result.ok s4) : s4.lots = s.lots := by
-  obtain ⟨l1, -, -⟩ := record_wages_keeps I BI AI C s s1 m lv sp h1
-  obtain ⟨l2, -, -⟩ := record_income_keeps I BI AI C s1 s2 lv sp h2
-  rw [grow_keeps_lots I BI AI C s3 s4 sp mk h4, pay_keeps_lots I BI AI C s2 s3 m sp r h3, l2, l1]
+/-- **A settlement leaves the real lots**: neither the records, the month's dues, the payment from cash nor
+the growth touch them. -/
+theorem settle_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L} (C : Run A) (s s4 : MState M)
+    (paid : books.ledger.Spent) (h : settlePhase C s = Result.ok (paid, s4)) : s4.lots = s.lots := by
+  obtain ⟨s1, h1, h⟩ := bind_returned h
+  obtain ⟨s2, h2, h⟩ := bind_returned h
+  obtain ⟨⟨r, s3⟩, h3, h⟩ := bind_returned h
+  obtain ⟨s4', h4, h⟩ := bind_returned h
+  obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective h)
+  obtain ⟨now, -, h3⟩ := bind_returned h3
+  obtain ⟨-, -, h3⟩ := bind_returned h3
+  obtain ⟨⟨v, g'⟩, -, h3⟩ := bind_returned h3
+  obtain ⟨t, k, h3⟩ := bind_returned h3
+  have h3 := accept_ok.mp h3
+  unfold payCashPhase at h3
+  obtain ⟨⟨r', c', w'⟩, -, h3⟩ := bind_returned h3
+  obtain ⟨t', hfin, h3⟩ := bind_returned h3
+  obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective h3)
+  obtain ⟨⟨v', g2⟩, -, h4⟩ := bind_returned h4
+  exact (keep_lots h4).trans ((finish_spec hfin).2.choose_spec.2.2.trans ((keep_lots k).trans
+    ((income_keeps C s1 s2 h2).1.trans (wages_keeps C s s1 h1).1)))
 
 /-! ## 3. The taxable lots through a quiet month -/
 
 /-- **A quiet month keeps the taxable lots' correspondence.** Beside `quiet_month`, for the clause of
-`CorrAll` it does not carry: from a state whose lots read the household's books (`LotsCorr`), an empty
-order and the inputs of a quiet month (`MonthIn`) at the state the book's `trade` leaves, the state the
-settlement returns (which the close after it leaves, by `quiet_month`) has lots that read the books of
-the household `step` gives. -/
+`CorrAll` it does not carry: from a state whose lots read the household's books (`LotsCorr`), with the inputs
+of a quiet month (`MonthIn`), the state the settlement returns has lots that read the books of the household
+`step` gives. -/
 theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
-    {M : Spec J P Sec W N L} (I : books.postings.Lots L)
-    (BI : books.ledger.Bequest L) (AI : books.ledger.Engine A)
-    (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (m : Usize)
-    (lv : Level) (sp : Spending) (mk : Market) (person : Fin 2 → P) (year : TaxYear)
+    {M : Spec J P Sec W N L} (C : Run A) (s : MState M) (person : Fin 2 → P) (year : TaxYear)
     (R : Readings J P (Fin N) Item) (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item)
-    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs)
-    {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s h [] ow)
-    (dc : TieDues.DuesCorr R.country month h ow) (aw : TieDues.Awaiting R.country assess month h ow)
-    (lots : LotsCorr M s h)
+    (o : Outside J P (Fin N) Sec W Status Rates Item) (lots : LotsCorr M s h)
     (clear : TieBasket.Clear identical h.register)
-    (hin : MonthIn I BI AI C { s with shell := C.afterOrder s } m lv sp mk person year R plans
-      assess month law before h a o u0 c0 u1 c1 f0 f1 fx pa)
-    (est : TieMonth.Estimated I BI AI C { s with shell := C.afterOrder s } m lv sp R assess month law h a.elections)
-    (r : core.result.Result Receipt E) (s' : MState M S)
-    (hs : monthly.scheduled.settlement.settle (modelBook I BI AI C) { s with shell := C.afterOrder s } m lv
-      sp mk = Result.ok (r, s')) :
+    (hin : MonthIn C s person year R plans assess month law before h a o)
+    (r : books.ledger.Spent) (s' : MState M) (hs : settlePhase C s = Result.ok (r, s')) :
     LotsCorr M s' (Merrillfront.step plans identical assess month law before h a o).1 := by
-  have hY1 : 1 ≤ month.year := by have := hin.year_two; omega
-  have hne := TieFallDue.year_ne hY1
-  have hnow : TieDues.calendar month ≠ 2 → knownIn assess month before h a = h.assessed := fun c2 =>
-    knownIn_quiet assess month before h a (by rw [(TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1)]; simp only [decide_eq_false_iff_not]; exact c2)
-  have kept : ∀ k : Fin 2, Withheld.toward (h.withheld ++ o.pays.flatMap Pay.withholdings) (R.country k)
-      month.taxYear.before = Withheld.toward h.withheld (R.country k) month.taxYear.before := fun k => by
-    rw [TieDues.toward_append, toward_none _ _ _ _ (pays_withheld_year _ _ hin.pays_year) hne, Nat.add_zero]
-  have capB := TieFallDue.estimate_before assess month law before h a.elections R.country ow hY1 dc
-    (fun k => (hin.paying k).2) aw hin.fits_jan
-  obtain ⟨s1, s2, s3, paid, h1, h2, h3, -, -, -, -, -, -, -, corr3⟩ :=
-    income_phases I BI AI C { s with shell := C.afterOrder s } m lv sp person year R h (freshDues assess month law before h a o)
-      corr o.pays []
-      (fun s1 s2 h1 h2 hw => by
-        obtain ⟨v, o', -, -, -, -, hf, hv, -⟩ := TieFallDue.fall_due_posted R.country hin.countries month law
-          before h (knownIn assess month before h a) hnow (h.withheld ++ o.pays.flatMap Pay.withholdings)
-          (Household.estimates assess month law before h a.elections) (s2.g.estimate) ow
-          s2.g.annual (BeginMonth.monthOf C.dates m) (BeginMonth.monthOf_calendar hin.calendar) hY1 dc hin.paying
-          (by rw [hw, hin.read_withheld 0, hin.read_withheld 1]) kept
-          (TieFallDue.estimate_this assess month law before h a.elections R.country _ (est s1 s2 h1 h2))
-          capB hin.dues_fit
-        exact ⟨v, o', hf, hv⟩)
-      hin.bill_fits plans a.funding a.refundTo o.quote (h.plan.essentials month) a.flexible (a.day month)
-      (min a.charity a.flexible) u0 c0 u1 c1 f0 f1 fx pa hin.income
-  obtain ⟨s4, h4, -, -⟩ := grow_phase I BI AI C s3 sp mk person year R
-    (afterPayment h o.pays [] (h.funding plans a.funding) a.refundTo o.quote (freshDues assess month law before h a o)
-      (h.plan.essentials month) a.flexible (a.day month) (min a.charity a.flexible)) corr3 [] o.payouts
-    (hin.growth s1 s2 _ s3 h1 h2 h3)
-  have hs4 := settle_runs I BI AI C { s with shell := C.afterOrder s } s1 s2 s3 s4 m lv sp mk
-    (C.report s2 paid) h1 h2 h3 h4
-  rw [hs4] at hs
-  cases (Prod.mk.inj (Result.ok_injective hs)).2
-  have hl4 := settle_lots I BI AI C { s with shell := C.afterOrder s } m lv sp mk s1 s2 s3 s' _ h1 h2 h3 h4
   obtain ⟨cb, -⟩ := quiet_cashOnly h o.pays o.payouts (h.funding plans a.funding)
     h.books.holdings.cash a.refundTo (h.owed + ((freshDues assess month law before h a o).map (·.amount)).sum)
     (h.plan.essentials month + a.flexible) FundingMethod.ordered
@@ -367,7 +279,7 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
         (h.plan.essentials month + a.flexible) FundingMethod.ordered).1.receive [] o.payouts).1.books := by
     rw [eq, eqY]; rfl
   show M.Rep s'.lots (Merrillfront.step plans identical assess month law before h a o).1.books
-  rw [books, cb, hl4]
+  rw [books, cb, settle_lots C s s' r hs]
   exact (M.rep_cash s.lots h.books _).mpr lots
 
 end Merrillfront.Simulator.Ledger.TieDeathMonth

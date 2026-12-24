@@ -4,6 +4,7 @@ public import Merrillfront.Simulator.Ledger.LotsPriced
 public import Merrillfront.Simulator.Ledger.RealEngine
 public import Merrillfront.Simulator.Ledger.RealSales
 public import Merrillfront.Simulator.Ledger.TieAny
+public import Merrillfront.Simulator.Ledger.LotsHeld
 public import Merrillfront.Simulator.Step.Examples
 
 /-!
@@ -17,8 +18,8 @@ ordinary taxable account they hold in common in equal shares, kept by the US by 
 pool under the encoded law (`StepExamples.law`), and Ada's RRSP, which opens with one block of the stock
 sleeve's security (`rrspLot`), sheltered by both countries and pooled by neither, as the tie takes
 every account but the taxable one to be (`TieTradeMonth.GateIn.sheltered`); no month here draws from
-it. The ledger's side is the real lots, each sleeve opened by `lots::open` (section 1), and a shell
-whose conversions are constants (section 3).
+it. The ledger's side is the real lots, each sleeve opened by `lots::open` (section 1), and months
+whose terms and orders are constants (section 3).
 
 * Section 2: the household and the ledger's opening state, and the three openings `opening_tied` takes
   (`opening_cash`, `opening_lots`, `opening_tax`), the year before of no tax (`zeroPos`, `zeroOwing`);
@@ -48,9 +49,9 @@ What the examples do not show, each a choice made to keep them small:
 * the tax engine assesses nothing, and so does the ledger's tax engine, but for 2028 in February
   (`febAssess`): Canada's tax of 300 dollars, given, not derived from the household's records of 2028,
   which are empty;
-* February starts from a built state (`febState`), not one a run reached, the examples' shell keeping
-  one calendar month (`TieChain` chains December, January and February from the opening, its shell
-  counting the months);
+* February starts from a built state (`febState`), not one a run reached, the examples' run keeping
+  one calendar month (`TieChain` chains December, January and February from the opening, its months
+  counted from December);
 * the taxable account holds no shares (`TieGainExamples` opens one that holds a lot, from which a run
   ties, and `TieGainJuly` sells half of it), and the growth pays no interest and no payout;
 * July's order trades only in the RRSP, with no fee and no charge (a sheltered trade is charged nothing,
@@ -187,13 +188,16 @@ theorem fresh (s : Fin 2) : ∃ b : RustSpecBooks 2 Acct,
   obtain ⟨b, inv, empty, -, -, len, buys, rec, tot⟩ := post _ rfl
   exact ⟨b, inv, empty, by simpa using len, buys, rec, tot⟩
 
-/-- **The real lots at the opening**, each sleeve opened by `lots::open`, the month's date `day`. -/
+/-- The examples' exchange rate: one, at the ledger's scale. -/
+def fx : U64 := 1_000_000_000_000#u64
+
+/-- **The real lots at the opening**, each sleeve opened by `lots::open`, each holding the spouses' as joint
+tenants, the month's date `day`. -/
 noncomputable def lotsAt (day : U64) : Inheriting where
   pair := Array.make 2#usize [sleeve 0, sleeve 1]
-  bought := alloc.vec.Vec.new _
-  titles := Array.repeat 3#usize ⟨units.val[0]!, false⟩
+  titles := Array.repeat 3#usize ⟨units.val[0]!, true⟩
   steps := Array.repeat 3#usize none
-  fx := 1_000_000#u64
+  fx := fx
   day := day
   gains := Array.repeat 2#usize (Array.repeat 3#usize 0#i64)
   rows := Array.repeat 2#usize (Array.repeat 2#usize (alloc.vec.Vec.new _))
@@ -467,12 +471,11 @@ theorem opening_reads (cash rrsp : ℕ) (day : U64) :
 
 /-- **The ledger's opening state**, with `cash` in the taxable account and `rrsp` in the RRSP, at the
 price level `level`, the lots dated `day`. -/
-noncomputable def state (cash rrsp level day : U64) : MState spec Unit where
+noncomputable def state (cash rrsp level day : U64) : MState spec where
   g := ghost cash rrsp level
   lots := lotsAt day
   inv := (opening_reads cash.val rrsp.val day).1
   rep := (spec.rep_cash _ _ _).mpr (opening_reads cash.val rrsp.val day).2
-  shell := ()
 
 /-- **The request of an opening** in the month `month` of the calendar, with the accounts `accounts` and the
 taxable lots `lots`, at the price level `level`: the two pools, of stock at a dollar a share and of bonds at
@@ -488,9 +491,9 @@ def request (accounts : alloc.vec.Vec books.postings.Account) (level : U64) (lot
   position := zeroPos
   pools := alloc.vec.Vec.from [⟨0#usize, 10_000#u64⟩, ⟨1#usize, 1_000#u64⟩] (by simp; scalar_tac)
   purchase := purchase
-  titles := Array.make 3#usize [⟨ones, false⟩, ⟨ones, false⟩, ⟨ones, false⟩]
+  titles := Array.make 3#usize [⟨ones, true⟩, ⟨ones, true⟩, ⟨ones, true⟩]
   lots := lots
-  fx := 1_000_000#u64
+  fx := fx
 
 theorem no_days_ok (n : Usize) : ∃ v, books.ledger.no_days n = Result.ok v := by
   suffices h : books.ledger.no_days n ⦃ _ => True ⦄ by
@@ -514,15 +517,15 @@ the owing the position makes, when its lots are received into the opened sleeves
 theorem figures_open (accounts : alloc.vec.Vec books.postings.Account) (level : U64)
     (lots : alloc.vec.Vec books.ledger.Lot) (month : U32) (tallies : books.ledger.Tallies) (pay : books.ledger.Pay)
     (annual : books.ledger.Annual) (position : books.ledger.Position) (owes : books.ledger.Owing)
-    (owing : books.ledger.opening_owing month position = Result.ok (.Ok owes)) (sleeves : Fin 2 → Lots.Sleeve)
+    (owing : books.ledger.opening_owing month position = Result.ok (.Ok owes)) (rate day : U64) (pair)
     (received : ∀ held : Lots.Inheriting, held.pair = (lotsAt 0#u64).pair → ∃ held' : Lots.Inheriting,
       books.ledger.receive_lots Scheduled.poolBook Lots.intake held (request accounts level lots month).pools lots =
-        Result.ok (.Ok (), held') ∧ held'.sleeves = sleeves) :
-    ∃ held : Lots.Inheriting, books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake
-      { request accounts level lots month with tallies, pay, annual, position } =
+        Result.ok (.Ok (), held') ∧ held' = { held with pair := pair }) :
+    ∃ (held : Lots.Inheriting) (bought : _), books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake
+      { request accounts level lots month with tallies, pay, annual, position, fx := rate } =
         Result.ok (.Ok ⟨⟨⟨accounts, 0#i64, 0#u64⟩, tallies, (ghost 0#u64 0#u64 level).who, pay, annual, owes,
-          (ghost 0#u64 0#u64 level).estimate⟩, held⟩) ∧
-      sleeves = held.sleeves := by
+          (ghost 0#u64 0#u64 level).estimate⟩, held, bought⟩) ∧
+      Lots.Same held { lotsAt day with pair := pair, fx := rate } := by
   obtain ⟨days, hdays⟩ := no_days_ok (alloc.vec.Vec.len accounts)
   have stock := open_eq 0
   have bond := open_eq 1
@@ -539,10 +542,10 @@ theorem figures_open (accounts : alloc.vec.Vec books.postings.Account) (level : 
   simp only [bind_ok]
   obtain ⟨held, ran, same⟩ := received
     { lotsAt 0#u64 with
-      bought := days
-      titles := Array.make 3#usize [⟨ones, false⟩, ⟨ones, false⟩, ⟨ones, false⟩]
-      steps := Array.make 3#usize [none, none, none] } rfl
-  refine ⟨held, ?_, same.symm⟩
+      titles := Array.make 3#usize [⟨ones, true⟩, ⟨ones, true⟩, ⟨ones, true⟩]
+      steps := Array.make 3#usize [none, none, none]
+      fx := rate } rfl
+  refine ⟨held, days, ?_, 0#u64, _, _, same⟩
   have first : alloc.vec.Vec.index_usize (request accounts level lots month).pools 0#usize = Result.ok ⟨0#usize, 10_000#u64⟩ := rfl
   have second : alloc.vec.Vec.index_usize (request accounts level lots month).pools 1#usize = Result.ok ⟨1#usize, 1_000#u64⟩ := rfl
   erw [first]
@@ -558,31 +561,28 @@ theorem figures_open (accounts : alloc.vec.Vec books.postings.Account) (level : 
 /-- **The ledger opens the request** after April to the examples' figures and lots (`figures_open`). -/
 theorem request_opens (accounts : alloc.vec.Vec books.postings.Account) (level : U64)
     (lots : alloc.vec.Vec books.ledger.Lot) (month : U32) (after : 5 ≤ month.val) (le : month.val ≤ 12)
-    (sleeves : Fin 2 → Lots.Sleeve)
+    (day : U64) (pair)
     (received : ∀ held : Lots.Inheriting, held.pair = (lotsAt 0#u64).pair → ∃ held' : Lots.Inheriting,
       books.ledger.receive_lots Scheduled.poolBook Lots.intake held (request accounts level lots month).pools lots =
-        Result.ok (.Ok (), held') ∧ held'.sleeves = sleeves) :
-    ∃ held : Lots.Inheriting, books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake
+        Result.ok (.Ok (), held') ∧ held' = { held with pair := pair }) :
+    ∃ (held : Lots.Inheriting) (bought : _), books.ledger.open Lots.ofBooks Scheduled.poolBook Lots.intake
       (request accounts level lots month) = Result.ok (.Ok ⟨⟨⟨accounts, 0#i64, 0#u64⟩,
         (ghost 0#u64 0#u64 level).tallies, (ghost 0#u64 0#u64 level).who, (ghost 0#u64 0#u64 level).pay,
-        (ghost 0#u64 0#u64 level).annual, zeroOwing, (ghost 0#u64 0#u64 level).estimate⟩, held⟩) ∧
-      sleeves = held.sleeves := by
+        (ghost 0#u64 0#u64 level).annual, zeroOwing, (ghost 0#u64 0#u64 level).estimate⟩, held, bought⟩) ∧
+      Lots.Same held { lotsAt day with pair := pair } := by
   obtain ⟨m, hm, owing⟩ := zero_opens month.val after le
   obtain rfl : m = month := UScalar.eq_of_val_eq hm
-  exact figures_open accounts level lots m _ _ _ zeroPos zeroOwing owing sleeves received
+  exact figures_open accounts level lots m _ _ _ zeroPos zeroOwing owing fx day pair received
 
 /-- A request of no lot receives none, and the opened sleeves stay. -/
-theorem none_received (day : U64) (pools : alloc.vec.Vec books.ledger.Pool) (held : Lots.Inheriting)
+theorem none_received (pools : alloc.vec.Vec books.ledger.Pool) (held : Lots.Inheriting)
     (pair : held.pair = (lotsAt 0#u64).pair) : ∃ held' : Lots.Inheriting,
       books.ledger.receive_lots Scheduled.poolBook Lots.intake held pools (alloc.vec.Vec.new _) =
-        Result.ok (.Ok (), held') ∧ held'.sleeves = (lotsAt day).sleeves := by
-  refine ⟨held, ?_, ?_⟩
+        Result.ok (.Ok (), held') ∧ held' = { held with pair := (lotsAt 0#u64).pair } := by
+  refine ⟨held, ?_, by rw [← pair]⟩
   · unfold books.ledger.receive_lots books.ledger.receive_lots_loop
     rw [loop]
     simp [books.ledger.receive_lots_loop.body]
-  · funext s
-    simp only [Lots.Inheriting.sleeves, pair]
-    rfl
 
 /-- **The request of the opening** with `cash` in the taxable account and `rrsp` in the RRSP, no taxable
 lot. -/
@@ -592,7 +592,7 @@ def openingOf (cash rrsp level : U64) (month : U32) : books.ledger.Opening :=
 /-- **The state is the one the ledger opens** for that request. -/
 theorem opening_opened (cash rrsp level day : U64) (month : U32) (after : 5 ≤ month.val) (le : month.val ≤ 12) :
     TieOpen.Opened (openingOf cash rrsp level month) (state cash rrsp level day) :=
-  request_opens _ level (alloc.vec.Vec.new _) month after le (lotsAt day).sleeves (none_received day _)
+  request_opens _ level (alloc.vec.Vec.new _) month after le day _ (none_received _)
 
 /-- **The request states the household's cash and figures** (`TieOpen.OpeningIn`), in any tax year, nothing
 of it before the opening (`TieOpen.nothing_to_date`), whoever the owners are and however the readings read
@@ -700,53 +700,43 @@ def twice : U64 := 2_000_000_000_000#u64
 nothing that matters, no death date matters, and a death is dated on May 20, 2028, the day the examples' deaths are. -/
 def zeroReads (lvl : ℕ) : TieMonth.Reads Unit Unit Person (Household Country Person (Fin 2) ℕ Wrapper Status Item Unit) :=
   ⟨fun _ => (), fun _ => lvl, fun _ _ _ => True,
-    fun _ _ => True, fun _ _ => True, fun _ => Date.mk 2028 5 20⟩
+    fun _ _ => True, fun _ _ => True, fun _ => Date.mk 2028 5 1⟩
 
 /-- The examples' reading, at the examples' price level. -/
 abbrev zeroCarry := zeroReads 2_000_000_000_000
 
-/-- The exchange rate the shell passes: one, at the ledger's scale. -/
-def fx : U64 := 1_000_000_000_000#u64
-
 /-- An owner's income facts: nothing withheld, no benefit. -/
 def noFacts : books.ledger.Facts := ⟨Array.repeat 2#usize (Array.repeat 2#usize 0#u64), 0#u64, 0#u64, 0#u64, 0#u64, 0#u64, 0#u64⟩
 
-/-- The growth's arguments: the taxable account, no units, no quote, no interest and no payout. -/
-def growArgs : GrowArgs :=
-  ⟨0#usize, Array.repeat 2#usize 0#u64, Array.repeat 2#usize 0#u64,
-    ⟨1_000_000_000_000#u64, 0#u64, Array.repeat 2#usize 0#u64⟩,
-    ⟨Array.make 2#usize [1#u64, 1#u64], Array.make 2#usize [1#u64, 1#u64], Array.make 2#usize [1#u64, 1#u64]⟩⟩
+/-- No interest and no payout. -/
+def noRates : books.postings.Rates := ⟨1_000_000_000_000#u64, 0#u64, Array.repeat 2#usize 0#u64⟩
 
-/-- **The shell, its conversions constants**: the order `order`, the month `start` the run's months count from,
-the payment's arguments `pa` and the close's price level `level`. Each conversion goes through. -/
-def conv (order : Option OrderArgs) (start : U64) (pa : PayCashArgs) (level : U64) :
-    Conv spec Unit Unit Unit Unit Unit Unit Unit Unit where
-  order _ _ _ _ _ := order
-  executed _ _ _ := .Ok ()
-  unexecuted _ := ()
-  drawn _ _ _ := .Ok ()
-  undrawn _ _ _ := ()
-  afterOrder _ := ()
-  refuse _ := ()
-  wages _ _ _ _ := Result.ok (some (Array.make 2#usize [Array.make 2#usize [0#u64, 0#u64],
-    Array.make 2#usize [0#u64, 0#u64]], fx))
-  income _ _ _ := Result.ok (some (Array.make 2#usize [noFacts, noFacts], fx))
-  afterIncome _ _ := ()
-  dates := ⟨start, Array.repeat 2#usize ⟨1980#u128, 3#u128, 2#u128⟩⟩
-  rate _ := fx
-  payArgs _ _ _ := pa
-  afterPay _ _ := ()
-  report _ _ := ()
-  growArgs _ _ _ := growArgs
-  growShell _ _ _ := ()
-  receipt _ _ := ()
-  death _ _ _ := Result.ok []
-  afterDeath _ := ()
-  tables _ := ()
-  closeArgs _ _ _ _ := ⟨level, fx, none⟩
-  afterClose _ _ := ()
-  estate _ _ r := r
-  terminal _ r := r
+/-- **The run's terms**, its months counted from `start`: the taxable account pays first, no account is
+pretax, and nothing grows. -/
+def terms (start : U64) : books.ledger.Terms where
+  calendar := ⟨start, Array.repeat 2#usize ⟨1980#u128, 3#u128, 2#u128⟩⟩
+  taxable := 0#usize
+  pretax := alloc.vec.Vec.from [false] (by simp; scalar_tac)
+  plans := alloc.vec.Vec.new _
+  withheld := alloc.vec.Vec.new _
+  cash_order := alloc.vec.Vec.from [0#usize] (by simp; scalar_tac)
+  rates := noRates
+
+/-- **The month `m` of the run**: a pay (of 1,000 dollars if not said) and 400 dollars of flexible spending asked, the order
+`order` at the quote `quote`, no withdrawal and no death. -/
+def monthOf (start : U64) (m : Usize) (quote : Array U64 2#usize) (order : Option books.ledger.Order)
+    (income : I64 := 1_000_00#i64) : Run Unit where
+  terms := terms start
+  engine := ()
+  month := m
+  told :=
+    { order := order, withdrawals := alloc.vec.Vec.new _, quote := quote, fx := fx, closing_quote := quote
+      closing_fx := fx, level := twice, wages := Array.repeat 2#usize (Array.repeat 2#usize 0#u64)
+      facts := Array.repeat 2#usize noFacts, income := income
+      asked := Array.make 3#usize [0#u64, 400_00#u64, 0#u64], first_death := none, last_death := false, last := false }
+
+/-- Units quoted at nothing. -/
+def noQuote : Array U64 2#usize := Array.repeat 2#usize 0#u64
 
 /-- The encoded law of a year after 2026 keeps 2026's paying and periods. -/
 theorem law_paying (y : TaxYear) (h : y ≠ 2026) (k : Fin 2) :
@@ -879,47 +869,47 @@ theorem tally_zero (payouts : Array (Array U64 2#usize) 2#usize) (got : books.po
   subst hf
   simp [WP.spec_ok]
 
-theorem paying_zero (s : ℕ) (hs : s < 2) : payingAt growArgs.rates growArgs.quote s = some 0 := by
+theorem paying_zero (quote : Array U64 2#usize) (s : ℕ) (hs : s < 2) : payingAt noRates quote s = some 0 := by
   rcases (by omega : s = 0 ∨ s = 1) with rfl | rfl <;>
-    simp [payingAt, growArgs, partV, ratioV, nearest, rate, top, Array.repeat]
+    simp [payingAt, noRates, partV, ratioV, nearest, rate, top, Array.repeat]
 
 theorem worth_zero (u : ℕ) : worthV u 0 = some 0 := by simp [worthV, ratioV, nearest, perCent, top]
 
 /-- **The receipts are nothing**: no interest, and no payout from units worth nothing. -/
-theorem receipt_zero (L : List books.postings.Account) (j : ℕ) (r : ℕ × ℕ × ℕ)
-    (h : receiptAt L growArgs.taxable.val growArgs.units growArgs.rates growArgs.quote j = some r) :
+theorem receipt_zero (L : List books.postings.Account) (t : ℕ) (units quote : Array U64 2#usize) (j : ℕ)
+    (r : ℕ × ℕ × ℕ) (h : receiptAt L t units noRates quote j = some r) :
     r = (0, 0, 0) := by
   unfold receiptAt at h
-  rw [paying_zero 0 (by omega), paying_zero 1 (by omega)] at h
+  rw [paying_zero _ 0 (by omega), paying_zero _ 1 (by omega)] at h
   cases e : L[j]? with
   | none => simp [e] at h
   | some acct =>
-    simp only [e, worth_zero, growV, partV, ratioV, growArgs, nearest] at h
+    simp only [e, worth_zero, growV, partV, ratioV, noRates, nearest] at h
     simp [top, sumV, sumAllV, rate] at h
     split at h <;> simp_all
 
-theorem growAt_some (L : List books.postings.Account) (ps : Array U64 2#usize) (hps : ps.val.map (·.val) = [0, 0])
+theorem growAt_some (L : List books.postings.Account) (t : ℕ) (units ps : Array U64 2#usize) (hps : ps.val.map (·.val) = [0, 0])
     (k : ℕ) (hk : k < L.length) :
-    growAt L growArgs.taxable.val growArgs.units ps growArgs.rates.interest.val k ≠ none := by
+    growAt L t units ps noRates.interest.val k ≠ none := by
   obtain ⟨a, b, hab⟩ := Figures.arr2v ps
   rw [hab] at hps
   simp at hps
   unfold growAt
   rw [List.getElem?_eq_getElem hk]
   simp [growV, payoutsOf, payoutAt, hab, hps, worth_zero, partV, ratioV, nearest, rate, top, sumV, sumAllV,
-    growArgs]
+    noRates]
   scalar_tac
 
 /-- **The month's growth of nothing goes through**, whatever the accounts and the tallies. -/
 theorem grow_goes (cash : books.ledger.Cash) (tallies : books.ledger.Tallies)
+    (taxable : Usize) (units quote : Array U64 2#usize) (weights : books.year.Weights)
     (p : core.result.Result Unit books.postings.Fault × books.ledger.Cash × books.ledger.Tallies)
-    (h : books.ledger.grow cash tallies growArgs.taxable growArgs.units growArgs.quote growArgs.rates
-      growArgs.weights = Result.ok p) : p.1 = .Ok () := by
+    (h : books.ledger.grow cash tallies taxable units quote noRates weights = Result.ok p) : p.1 = .Ok () := by
   unfold books.ledger.grow at h
   obtain ⟨q, eq, hq⟩ := Journal.ok_of_spec
-    (grow_spec cash.accounts growArgs.taxable growArgs.units growArgs.quote growArgs.rates)
+    (grow_spec cash.accounts taxable units quote noRates)
   obtain ⟨q', eq', hq'⟩ := Journal.ok_of_spec
-    (Journal.grow_books (N := 2) cash.accounts growArgs.taxable growArgs.units growArgs.quote growArgs.rates)
+    (Journal.grow_books (N := 2) cash.accounts taxable units quote noRates)
   rw [eq] at eq'
   obtain rfl := Result.ok_injective eq'
   rw [eq] at h
@@ -929,47 +919,50 @@ theorem grow_goes (cash : books.ledger.Cash) (tallies : books.ledger.Tallies)
     exfalso
     obtain ⟨-, hp | ⟨ps, hps, k, i, i1, i2, -, hk, hnone⟩⟩ := hq.2 f rfl
     · obtain ⟨-, i, hi2, hi⟩ := hp
-      rw [paying_zero i hi2] at hi
+      rw [paying_zero _ i hi2] at hi
       cases hi
     · have : ps.val.map (·.val) = [0, 0] := by
         obtain ⟨x0, h0, p0⟩ := hps 0 (by omega)
         obtain ⟨x1, h1, p1⟩ := hps 1 (by omega)
-        rw [paying_zero 0 (by omega)] at p0
-        rw [paying_zero 1 (by omega)] at p1
+        rw [paying_zero _ 0 (by omega)] at p0
+        rw [paying_zero _ 1 (by omega)] at p1
         obtain ⟨a, b, hab⟩ := Figures.arr2v ps
         rw [hab] at h0 h1 ⊢
         simp at h0 h1
         subst h0 h1
         simp at p0 p1
         simp [p0, p1]
-      exact growAt_some _ ps this k hk hnone
+      exact growAt_some _ _ _ ps this k hk hnone
   | Ok got =>
     obtain ⟨k, -, hok, -⟩ := hq'
     obtain ⟨-, -, -, htax, hfar⟩ := hok got rfl
     have zero : got.stock.val = 0 ∧ got.bond.val = 0 ∧ got.interest.val = 0 := by
-      by_cases lt : growArgs.taxable.val < cash.accounts.val.length
-      · have := receipt_zero _ _ _ (htax lt)
+      by_cases lt : taxable.val < cash.accounts.val.length
+      · have := receipt_zero _ _ _ _ _ _ (htax lt)
         simp only [Prod.mk.injEq] at this
         exact ⟨this.2.1, this.2.2, this.1⟩
       · obtain ⟨a, b, c⟩ := hfar (by omega)
         exact ⟨a, b, c⟩
-    obtain ⟨t, et, ht⟩ := Journal.ok_of_spec (tally_zero tallies.payouts got zero.1 zero.2.1 zero.2.2 growArgs.weights)
+    obtain ⟨t, et, ht⟩ := Journal.ok_of_spec (tally_zero tallies.payouts got zero.1 zero.2.1 zero.2.2 weights)
     simp [core.result.Result.Insts.CoreOpsTry.branch, et] at h
     obtain ⟨t1, t2⟩ := t
     obtain rfl := Result.ok_injective h
     exact ht
 
 /-- **The growth of nothing corresponds**, at any state, for any household receiving nothing more. -/
-theorem grows (order : Option OrderArgs) (start : U64) (pa : PayCashArgs) (level : U64)
-    (s : MState spec Unit) (Y : TaxYear) (g : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit) :
-    GrowIn (conv order start pa level) s () () person Y zeroReadings g [] [] where
-  taxable := rfl
-  goes p h := grow_goes _ _ p h
+theorem grows {C : Run Unit} (none : C.terms.rates = noRates)
+    (s : MState spec) (Y : TaxYear) (g : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit) :
+    GrowIn C s person Y zeroReadings g [] [] where
+  goes p h := by
+    simp only [Run.growArgs, none] at h
+    exact grow_goes _ _ _ _ _ _ p h
   receipts j r h := by
-    rw [receipt_zero _ _ _ h]
+    simp only [Run.growArgs, none] at h
+    rw [receipt_zero _ _ _ _ _ _ h]
     simp [Household.receive, Journal.total, Books.run]
   tallies got add h hadd i k := by
-    have z := receipt_zero _ _ _ h
+    simp only [Run.growArgs, none] at h
+    have z := receipt_zero _ _ _ _ _ _ h
     simp only [Prod.mk.injEq] at z
     obtain ⟨zi, zs, zb⟩ := z
     obtain ⟨_, _, _, _, _, _, -, -, -, V, V1, V2, s0, s1, b0, b1, c0, c1, hV, hV1, hV2, d0, d1, d2,
@@ -1008,26 +1001,20 @@ def mayAction : Action Country (Fin 2) ℕ Unit :=
   { date := Date.mk 2028 5 15, flexible := 400_00, funding := ⟨[0], by simp⟩, refundTo := 0, feeFrom := 0,
     elections := () }
 
-/-- The payment's arguments in May: the pay's income, the flexible spending asked, the taxable account. -/
-def mayPa : PayCashArgs :=
-  ⟨0#usize, 0#usize, 1_000_00#i64, Array.make 3#usize [0#u64, 400_00#u64, 0#u64],
-    alloc.vec.Vec.from [0#usize] (by simp; scalar_tac), alloc.vec.Vec.from [false] (by simp; scalar_tac)⟩
-
-/-- The shell in May. -/
-def mayConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv none 24340#u64 mayPa twice
+/-- May on the ledger's side. -/
+abbrev mayRun : Run Unit := monthOf 24340#u64 0#usize noQuote none
 
 /-- What May is told, on the two sides. -/
-def mayArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
-  { m := 0#usize, lv := (), target := (), closing := (), sp := (), market := (), month := may,
-    law := StepExamples.law may.taxYear, before := StepExamples.law may.taxYear.before, o := mayOut }
+def mayArgs : Args Country Person ℕ Wrapper Status Rates 2 Item :=
+  { month := may, law := StepExamples.law may.taxYear, before := StepExamples.law may.taxYear.before, o := mayOut }
 
 /-- The opening state in May: 300 dollars in the taxable account, nothing in the RRSP. -/
-noncomputable def mayState : MState spec Unit := state 300_00#u64 0#u64 twice 0#u64
+noncomputable def mayState : MState spec := state 300_00#u64 0#u64 twice 0#u64
 
 /-- May is quiet on the ledger's side. -/
 def mayCase (I : books.postings.Lots Lots.Inheriting) :
-    Case I reading pool mayConv mayState (house 300_00 0) mayArgs :=
-  .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa rfl
+    Case I reading pool mayRun mayState (house 300_00 0) mayArgs :=
+  .quiet ⟨rfl, rfl⟩
 
 /-- Nothing falls due in May: no instalment's day is in May, and no year is assessed. -/
 theorem may_dues : freshDues zeroAssess may (StepExamples.law may.taxYear) (StepExamples.law may.taxYear.before)
@@ -1058,20 +1045,23 @@ theorem noFits (paid : List (Payment Person (Fin 2) Item)) (ws : List (Withheld 
   credit _ := by simp [withheld_zero]
   toward _ := by simp [withheld_zero]
 
+/-- Neither owner's pay in a month of the examples is withheld from. -/
+theorem wv_none {start : U64} {m : Usize} {quote : Array U64 2#usize} {order : Option books.ledger.Order}
+    {income : I64} (i : Fin 2) (k j : ℕ) : Figures.wv ((monthOf start m quote order income).facts i) k j = 0 := by
+  rw [show (monthOf start m quote order income).facts i = noFacts by fin_cases i <;> rfl]
+  rcases k with _ | _ | k <;> rcases j with _ | _ | j <;> rfl
+
 /-- **The pay and the payment in May correspond.** -/
-theorem may_income (I : books.postings.Lots Lots.Inheriting) :
-    IncomeIn I Lots.inheritingBI zeroEngine mayConv { mayState with shell := () } 0#usize () () person
+theorem may_income :
+    IncomeIn mayRun mayState person
       may.taxYear zeroReadings (house 300_00 0)
       (freshDues zeroAssess may (StepExamples.law may.taxYear) (StepExamples.law may.taxYear.before)
         (house 300_00 0) mayAction mayOut)
       mayOut.pays [] StepExamples.plans mayAction.funding mayAction.refundTo ((house 300_00 0).plan.essentials may)
-      mayAction.flexible 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa := by
+      mayAction.flexible := by
   rw [may_dues]
   refine
-    { wages := rfl
-      income := fun _ _ => rfl
-      args := fun _ _ _ _ => rfl
-      taxable := rfl
+    { taxable := rfl
       pre := ?_
       refund_into := rfl
       ordered := ?_
@@ -1089,30 +1079,29 @@ theorem may_income (I : books.postings.Lots Lots.Inheriting) :
       withheld := ?_
       fits := ?_
       quiet := fun _ _ => received_zero _ _ _ }
-  · simp [PayCash.PayCashPre, mayState, state, ghost, mayPa]
+  · simp [PayCash.PayCashPre, mayState, state, ghost, monthOf, terms, Run.payArgs]
   · decide
   · decide
   · decide
   · intro j; fin_cases j <;> decide
-  · simp [PayCash.cashIn, PayCash.payOrder, mayState, state, ghost, mayPa, cashAt, account, top]
-  · intro _; simp [cashAt, mayState, state, ghost, mayPa, account, house, mayAction, top]
+  · simp [PayCash.cashIn, PayCash.payOrder, mayState, state, ghost, monthOf, terms, cashAt, account, top]
+  · intro _; simp [cashAt, mayState, state, ghost, monthOf, terms, account, house, mayAction, top]
   · decide
   · decide
   · exact noOwner _ _ _
   · exact noOwner _ _ _
   · intro k
-    fin_cases k <;> simp [withheld_zero, Year.credit, Figures.wv, noFacts, Figures.rowsOf, part_zero, sumV, top]
+    fin_cases k <;> simp [withheld_zero, wv_none, Year.credit, part_zero, sumV, top]
   · exact noFits _ _ _
 
 /-- **A quiet May is told as `Case.For` asks.** -/
 theorem may_for (I : books.postings.Lots Lots.Inheriting) :
-    (mayCase I).For I reading pool zeroEngine mayConv person zeroReadings StepExamples.plans identical
+    (mayCase I).For I reading pool zeroEngine mayRun person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry mayAction := by
-  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
-  · show MonthIn I Lots.inheritingBI zeroEngine mayConv { mayState with shell := () } 0#usize () () ()
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, _, rfl, rfl, fun s5 _ => ?_⟩⟩
+  · show MonthIn mayRun mayState
       person may.taxYear zeroReadings StepExamples.plans zeroAssess may (StepExamples.law may.taxYear)
-      (StepExamples.law may.taxYear.before) (house 300_00 0) mayAction mayOut 0#u64 0#u64 0#u64 0#u64 noFacts
-      noFacts fx mayPa
+      (StepExamples.law may.taxYear.before) (house 300_00 0) mayAction mayOut
     refine
       { no_events := rfl
         year_two := by decide
@@ -1137,8 +1126,8 @@ theorem may_for (I : books.postings.Lots Lots.Inheriting) :
         ordered := rfl
         pays_early := ?_
         payouts_late := ?_
-        income := may_income I
-        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ s3 _ _ }
+        income := may_income
+        growth := fun _ _ _ s3 _ _ _ => grows rfl s3 _ _ }
     · intro k; exact ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
     · intro k; exact (law_paying _ (by decide) k).2
     · intro k; simp [withheld_zero, house, mayOut, mayPay, Pay.withholdings, Withheld.toward]
@@ -1153,7 +1142,7 @@ theorem may_for (I : books.postings.Lots Lots.Inheriting) :
       decide
     · simp [mayOut]
   · beta_reduce
-    exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide),
+    exact ⟨rfl, fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide)⟩
 
@@ -1372,19 +1361,19 @@ theorem zero_assessed {Y : TaxYear} {h : Household Country Person (Fin 2) ℕ Wr
   rw [z0, zb, nominalV_zero]
   rfl
 
-/-- **The examples' pair agrees**: the ledger's engine finds no tax, the shell estimates nothing, and the engine
+/-- **The examples' pair agrees**: the ledger's engine finds no tax, and the engine
 assesses nothing and carries nothing. -/
 theorem zero_agrees {lvl : ℕ} {c : books.ledger.Calendar} :
     Agrees reading zeroEngine person zeroReadings zeroAssess (zeroReads lvl) c :=
   ⟨fun _ _ _ _ _ _ tax _ _ _ _ _ _ _ _ _ _ ht _ _ => ⟨zero_assessed tax ht _ _, rfl⟩⟩
 
 /-- A month in which no instalment of the open year falls begins with the state as it is. -/
-theorem zero_begins {C : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit} {s : MState spec Unit} {lvl : ℕ}
-    {x : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit}
+theorem zero_begins {C : Run Unit} {s : MState spec} {lvl : ℕ}
+    {x : Args Country Person ℕ Wrapper Status Rates 2 Item}
     {h : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit}
-    (idle : BeginMonth.falling ((C.dates.start.val + x.m.val) % 12 + 1) = false) :
+    (idle : BeginMonth.falling ((C.terms.calendar.start.val + C.month.val) % 12 + 1) = false) :
     Begins reading pool zeroEngine C zeroReadings (zeroReads lvl) s s x h :=
-  ⟨beginPhase_idle s (by rw [BeginMonth.monthOf_val]; exact idle), fun _ _ => ⟨trivial, trivial⟩⟩
+  ⟨beginPhase_idle s _ (by rw [BeginMonth.monthOf_val]; exact idle), fun _ _ => ⟨trivial, trivial⟩⟩
 
 /-- Nobody has died, and both owners are members. -/
 theorem zero_alive {lvl : ℕ} {Y : TaxYear} :
@@ -1395,9 +1384,9 @@ theorem zero_alive {lvl : ℕ} {Y : TaxYear} :
 the ledger's state in May. -/
 theorem may_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
-    Tied I reading pool zeroEngine mayConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) n may
+    Tied I reading pool zeroEngine person zeroReadings StepExamples.plans identical (terms 24340#u64) (fun _ => zeroAssess) (fun _ => zeroCarry) n may
       mayState (house 300_00 0) :=
-  opening_tied I reading pool zeroEngine mayConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) hj
+  opening_tied I reading pool zeroEngine (terms 24340#u64) person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) hj
     mayState (house 300_00 0) (openingOf 300_00#u64 0#u64 twice 5#u32) [] title [rrspLot] may
     (opening_opened _ _ _ _ _ (by decide) (by decide)) (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
     (opening_tax 300_00 0 may (by decide) (by decide) (by decide))
@@ -1410,13 +1399,13 @@ so the household's action in May, told as `Case.For` asks (`may_for`), is a mont
 state from which the rest of the run ties. -/
 theorem may_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
-    ∃ s', Ran I reading pool zeroEngine mayConv mayState mayArgs s' ∧
-      Tied I reading pool zeroEngine mayConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) n
+    ∃ s', Ran I reading pool zeroEngine mayRun mayState s' ∧
+      Tied I reading pool zeroEngine person zeroReadings StepExamples.plans identical (terms 24340#u64) (fun _ => zeroAssess) (fun _ => zeroCarry) n
         (may + 1) s'
         (Merrillfront.step StepExamples.plans identical zeroAssess may (StepExamples.law may.taxYear)
           (StepExamples.law may.taxYear.before) (house 300_00 0) mayAction mayOut).1 := by
   obtain ⟨-, H⟩ := may_tied I hj (n + 1)
-  obtain ⟨sells, named, R⟩ := H mayArgs _ (zero_begins (by decide)) (mayCase I) rfl
+  obtain ⟨sells, named, R⟩ := H mayRun rfl mayArgs _ (zero_begins (by decide)) (mayCase I) rfl
   have none : sells = [] := named
   subst none
   exact R mayAction rfl (may_for I)
@@ -1430,8 +1419,8 @@ account, and there is no fee. Ada is paid and the household spends as in May. -/
 /-- July 2028. -/
 def july : Month := (Date.mk 2028 7 1).toMonth
 
-/-- The order's day: July 15, 2028. -/
-def julyDate : Date := Date.mk 2028 7 15
+/-- The order's day: July 1, 2028, the first of its month. -/
+def julyDate : Date := Date.mk 2028 7 1
 
 /-- The quote of each sleeve: a tenth of a cent a unit. -/
 def julyQuote : Array U64 2#usize := Array.make 2#usize [1_000_000_000_000_000#u64, 1_000_000_000_000_000#u64]
@@ -1448,9 +1437,12 @@ def julyOrder : books.ledger.Order :=
   ⟨julyPlan, Array.make 2#usize [alloc.vec.Vec.new _, alloc.vec.Vec.new _], 0#u64,
     Array.make 2#usize [0#u64, 0#u64], Array.make 2#usize [0#u64, 0#u64]⟩
 
+/-- July on the ledger's side. -/
+abbrev julyRun : Run Unit := monthOf 24342#u64 0#usize julyQuote (some julyOrder)
+
 /-- The opening state in July: 300 dollars in the taxable account, nothing in the RRSP's cash, the lots
 dated the order's day. -/
-noncomputable def julyState : MState spec Unit := state 300_00#u64 0#u64 twice (UScalar.ofNat julyDate.days)
+noncomputable def julyState : MState spec := state 300_00#u64 0#u64 twice julyRun.day
 
 /-- The accounts after the plan's trades: the RRSP holds 500 units of each fund and no cash. -/
 def julyTraded : alloc.vec.Vec books.postings.Account :=
@@ -1693,8 +1685,7 @@ theorem july_execute (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inherit
       (s1.g.cash = ⟨julyTraded, julyState.g.cash.bill, julyState.g.cash.overdue⟩ ∧
         s1.g.who = ⟨0#usize, julyState.g.who.last_closed, julyState.g.who.cash_weights, julyState.g.who.died⟩) ∧
       s1.g = { julyState.g with cash := s1.g.cash, who := s1.g.who, tallies := spec.kept s1.lots julyState.g.tallies,
-                                lots := s1.g.lots, posted := s1.g.posted } ∧
-      s1.shell = julyState.shell := by
+                                lots := s1.g.lots, posted := s1.g.posted } := by
   have A : julyState.g.cash.accounts.val = [account 300_00#u64, rrspAccount 0#u64] := rfl
   exact Execute.executePhase_of_ok hj julyState 0#usize 0#usize julyQuote julyOrder rfl (by rw [A]; decide)
     (by rw [A]; decide) (ex := julyEx)
@@ -1707,20 +1698,8 @@ theorem july_execute (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inherit
 
 /-- The state after July's order. -/
 noncomputable def julyS1 (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
-    (hj : Execute.ListedJournal I U spec) : MState spec Unit :=
+    (hj : Execute.ListedJournal I U spec) : MState spec :=
   (july_execute I hj).choose
-
-/-- The arguments of July's order: the taxable account, the plan's order at the quote, no withdrawal. -/
-def julyOA : OrderArgs := ⟨0#usize, 0#usize, julyQuote, some julyOrder, [], 1_000_000#u64, UScalar.ofNat julyDate.days⟩
-
-/-- The payment's arguments in July, as in May: the pay's income, the flexible spending asked, the
-taxable account. -/
-def julyPa : PayCashArgs :=
-  ⟨0#usize, 0#usize, 1_000_00#i64, Array.make 3#usize [0#u64, 400_00#u64, 0#u64],
-    alloc.vec.Vec.from [0#usize] (by simp; scalar_tac), alloc.vec.Vec.from [false] (by simp; scalar_tac)⟩
-
-/-- The shell in July. -/
-def julyConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv (some julyOA) 24342#u64 julyPa twice
 
 /-- **July's order fits in every part**: the plan fits and trades through, the two listed sales of no
 picks are met paying nothing, and there is no fee and nothing to buy in the taxable account. -/
@@ -1739,19 +1718,13 @@ theorem july_returns (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inherit
     omega
   · exact Nat.zero_le _
 
-/-- **The shell takes July's order**: it accepts what the order carried out, and the order withdraws
-nothing, to the state after it. -/
-theorem july_accepts (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
-    (hj : Execute.ListedJournal I U spec) :
-    ∀ ex s1, executePhase I julyState julyOA.taxable julyOA.month julyOA.quote julyOrder = Result.ok (.Ok ex, s1) →
-      ∃ sh s2, julyConv.executed julyState s1 ex = .Ok sh ∧
-        drawAll julyConv { s1 with shell := sh } julyOA.draws = Result.ok (core.result.Result.Ok (), s2) ∧
-        { julyS1 I hj with shell := () } = { s2 with shell := julyConv.afterOrder s2 } := by
-  intro ex s1 hx
-  have e : executePhase I julyState 0#usize 0#usize julyQuote julyOrder = Result.ok (.Ok julyEx, julyS1 I hj) :=
-    (july_execute I hj).choose_spec.1
-  obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective (e.symm.trans hx))
-  exact ⟨(), _, rfl, rfl, rfl⟩
+/-- July's order withdraws nothing, and leaves the state after it. -/
+theorem july_draws (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
+    (hj : Execute.ListedJournal I U spec) (ex : books.ledger.Executed) (s1 : MState spec)
+    (hx : executePhase I julyState 0#usize 0#usize julyQuote julyOrder = Result.ok (.Ok ex, s1)) :
+    drawAll s1 julyRun.order.draws = Result.ok (julyS1 I hj) := by
+  obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective ((july_execute I hj).choose_spec.1.symm.trans hx))
+  rfl
 
 /-- Ada's pay in July. -/
 def julyPay : Pay Country Person (Fin 2) Item :=
@@ -1774,13 +1747,12 @@ def julyAction : Action Country (Fin 2) ℕ Unit :=
     refundTo := 0, feeFrom := 0, elections := () }
 
 /-- What July is told, on the two sides. -/
-def julyArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
-  { m := 0#usize, lv := (), target := (), closing := (), sp := (), market := (), month := july,
-    law := StepExamples.law july.taxYear, before := StepExamples.law july.taxYear.before, o := julyOut }
+def julyArgs : Args Country Person ℕ Wrapper Status Rates 2 Item :=
+  { month := july, law := StepExamples.law july.taxYear, before := StepExamples.law july.taxYear.before, o := julyOut }
 
 theorem july_day : julyDate.days = spec.day (spec.lend julyState.lots julyState.g.tallies) := by
-  show julyDate.days = (UScalar.ofNat julyDate.days : U64).val
-  simp [UScalar.ofNat, UScalar.ofNatCore_val_eq]
+  exact ((Lots.Held.run_day julyRun (by
+    show 2028 ≤ _; simp [U32.max, U32.numBits])).trans (by decide +kernel)).symm
 
 /-- **What the RRSP is told at the order.** -/
 theorem july_given : TieTradeMonth.ShelterGiven spec julyQuote (house 300_00 0) julyOut.quote julyDate (fun _ _ => 0) where
@@ -1801,9 +1773,9 @@ theorem july_given : TieTradeMonth.ShelterGiven spec julyQuote (house 300_00 0) 
 /-- July trades, on the ledger's side. -/
 noncomputable def julyCase (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    Case I reading pool julyConv julyState (house 300_00 0) julyArgs :=
-  .trading julyOA julyOrder (fun _ => 0) (fun _ => 0) (fun _ => .us) 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx
-    julyPa { julyS1 I hj with shell := () } rfl rfl rfl (july_returns I hj) (july_accepts I hj) julyDate july_day
+    Case I reading pool julyRun julyState (house 300_00 0) julyArgs :=
+  .trading julyOrder (fun _ => 0) (fun _ => 0) (fun _ => .us) (julyS1 I hj) rfl rfl (july_returns I hj) (july_draws I hj)
+    julyDate july_day
     (fun _ _ => 0) july_given
 
 
@@ -1951,8 +1923,8 @@ theorem july_allowed : TieOrder.ShelterAllowed spec (house 300_00 0) julyOut.per
   not_forbidden _ _ _ := rfl
 
 theorem july_s1_cash (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
-    (hj : Execute.ListedJournal I U spec) {ex : books.ledger.Executed} {s1 : MState spec Unit}
-    (h : executePhase I julyState julyOA.taxable julyOA.month julyOA.quote julyOrder = Result.ok (.Ok ex, s1)) :
+    (hj : Execute.ListedJournal I U spec) {ex : books.ledger.Executed} {s1 : MState spec}
+    (h : executePhase I julyState 0#usize 0#usize julyQuote julyOrder = Result.ok (.Ok ex, s1)) :
     ex = julyEx ∧ s1 = julyS1 I hj := by
   have e : executePhase I julyState 0#usize 0#usize julyQuote julyOrder = Result.ok (.Ok julyEx, julyS1 I hj) :=
     (july_execute I hj).choose_spec.1
@@ -1962,8 +1934,8 @@ theorem july_s1_cash (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inherit
 
 /-- **July's basket is the order's.** -/
 theorem july_order_in (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
-    (hj : Execute.ListedJournal I U spec) (ex : books.ledger.Executed) (s1 : MState spec Unit)
-    (h : executePhase I julyState julyOA.taxable julyOA.month julyOA.quote julyOrder = Result.ok (.Ok ex, s1)) :
+    (hj : Execute.ListedJournal I U spec) (ex : books.ledger.Executed) (s1 : MState spec)
+    (h : executePhase I julyState 0#usize 0#usize julyQuote julyOrder = Result.ok (.Ok ex, s1)) :
     TieExecute.OrderIn spec (spec.lend julyState.lots julyState.g.tallies) julyQuote julyOrder (house 300_00 0) StepExamples.plans
       julyOut.permissions
       julyOut.quote julyOut.counted julyDate july julyAction (StepExamples.law july.taxYear)
@@ -1999,14 +1971,13 @@ theorem julyS1_accounts (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inhe
 /-- **The pay and the payment in July correspond**, after the order. -/
 theorem july_income (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    IncomeIn I Lots.inheritingBI zeroEngine julyConv { julyS1 I hj with shell := () } 0#usize () () person
+    IncomeIn julyRun (julyS1 I hj) person
       july.taxYear zeroReadings
       (orderedOf (house 300_00 0) (StepExamples.law july.taxYear) identical july StepExamples.plans julyAction julyOut)
       (orderedDues zeroAssess (house 300_00 0) july (StepExamples.law july.taxYear)
         (StepExamples.law july.taxYear.before) identical StepExamples.plans julyAction julyOut)
       julyOut.pays [] StepExamples.plans julyAction.funding julyAction.refundTo
-      ((house 300_00 0).plan.essentials july) julyAction.flexible 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx
-      julyPa := by
+      ((house 300_00 0).plan.essentials july) julyAction.flexible := by
   rw [july_dues]
   have hA := julyS1_accounts I hj
   obtain ⟨b, r, e⟩ := july_ordered
@@ -2016,10 +1987,7 @@ theorem july_income (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriti
     july StepExamples.plans julyAction julyOut) 0 julyOut.pays (by simp [julyOut])
     (fun p hp => by simp only [julyOut, List.mem_singleton] at hp; subst hp; exact ⟨rfl, rfl⟩)
   refine
-    { wages := rfl
-      income := fun _ _ => rfl
-      args := fun _ _ _ _ => rfl
-      taxable := rfl
+    { taxable := rfl
       pre := ?_
       refund_into := rfl
       ordered := ?_
@@ -2037,43 +2005,42 @@ theorem july_income (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriti
       withheld := ?_
       fits := ?_
       quiet := fun _ _ => received_zero _ _ _ }
-  · show PayCash.PayCashPre spec (julyS1 I hj) julyPa
-    simp [PayCash.PayCashPre, hA, julyTraded, julyPa]
+  · show PayCash.PayCashPre spec (julyS1 I hj) julyRun.payArgs
+    simp [PayCash.PayCashPre, hA, julyTraded, julyRun, monthOf, terms, Run.payArgs]
   · simp only [Household.funding, plan]
     decide
   · decide
   · intro j
     rw [rec j]
-    simp [julyOut, julyPay, julyPa]
+    simp [julyOut, julyPay, julyRun, monthOf]
     rfl
   · show PayCash.cashIn (julyS1 I hj).g.cash.accounts.val _ _ ≤ _
     rw [hA]
-    have : PayCash.cashIn julyTraded.val julyPa.order.val julyPa.pretax.val = 300_00 := rfl
+    have : PayCash.cashIn julyTraded.val julyRun.terms.cash_order.val julyRun.terms.pretax.val = 300_00 := rfl
     rw [this]
     unfold top
     decide
   · intro _
     have o : (orderedOf (house 300_00 0) (StepExamples.law july.taxYear) identical july StepExamples.plans
         julyAction julyOut).owed = 0 := by rw [e]; rfl
-    have c : cashAt (julyS1 I hj).g.cash.accounts.val julyPa.taxable.val = 300_00 := by rw [hA]; rfl
+    have c : cashAt (julyS1 I hj).g.cash.accounts.val julyRun.terms.taxable.val = 300_00 := by rw [hA]; rfl
     have es : (house 300_00 0).plan.essentials july = 0 := rfl
-    dsimp only
     rw [c, o, es]
-    simp [julyPa, julyAction, top]
+    simp [julyRun, monthOf, julyAction, top]
   · decide
   · simp only [plan]
     decide
   · intro k
-    fin_cases k <;> simp [withheld_zero, Year.credit, Figures.wv, noFacts, Figures.rowsOf, part_zero, sumV, top]
+    fin_cases k <;> simp [withheld_zero, wv_none, Year.credit, part_zero, sumV, top]
   · rw [e]
     exact noFits _ _ _
 
 /-- **A July that trades in the RRSP is told as `Case.For` asks.** -/
 theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    (julyCase I hj).For I reading pool zeroEngine julyConv person zeroReadings StepExamples.plans identical
+    (julyCase I hj).For I reading pool zeroEngine julyRun person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry julyAction := by
-  refine ⟨⟨rfl, rfl, ?_, by decide, fun k t _ _ => ?_, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨⟨rfl, rfl, ?_, by decide, fun k t _ _ => ?_, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, _, rfl, rfl, fun s5 _ => ?_⟩⟩
   · intro p hp ht
     have h1 := (List.of_mem_zip hp).1
     simp only [julyAction, List.mem_singleton] at h1
@@ -2082,10 +2049,10 @@ theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
   · show (Year.rowsOf (Array.repeat 2#usize (Array.repeat 2#usize (alloc.vec.Vec.new _))) k t).length + 1 ≤ _
     rw [TieRows.rowsOf_new, List.length_nil]
     scalar_tac
-  · show TradeIn I Lots.inheritingBI zeroEngine julyConv julyState { julyS1 I hj with shell := () } 0#usize () ()
-      () person july.taxYear zeroReadings StepExamples.plans identical zeroAssess july
+  · refine ⟨rfl, ?_⟩
+    show TradeIn I julyRun julyState (julyS1 I hj) person july.taxYear zeroReadings StepExamples.plans identical zeroAssess july
       (StepExamples.law july.taxYear) (StepExamples.law july.taxYear.before) (house 300_00 0) julyAction julyOut
-      julyOA julyOrder (fun _ => 0) (fun _ => 0) (fun _ => .us) 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx julyPa
+      julyOrder (fun _ => 0) (fun _ => 0) (fun _ => .us)
     obtain ⟨b, r, e⟩ := july_ordered
     refine
       { year_two := by decide
@@ -2111,7 +2078,7 @@ theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
         meets := fun d hd => by cases hd
         withdrawals := fun ws hws => by cases hws; rfl
         income := july_income I hj
-        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ s3 _ _
+        growth := fun _ _ _ s3 _ _ _ => grows rfl s3 _ _
         order_in := july_order_in I hj
         allowed := july_allowed
         gate := july_gate }
@@ -2124,16 +2091,16 @@ theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
       subst hp
       decide
   · beta_reduce
-    exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide),
+    exact ⟨rfl, fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide)⟩
 
 /-- **The run from July ties**, for any number of months, from the opening in July. -/
 theorem july_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
-    Tied I reading pool zeroEngine julyConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) n july
+    Tied I reading pool zeroEngine person zeroReadings StepExamples.plans identical (terms 24342#u64) (fun _ => zeroAssess) (fun _ => zeroCarry) n july
       julyState (house 300_00 0) :=
-  opening_tied I reading pool zeroEngine julyConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) hj
+  opening_tied I reading pool zeroEngine (terms 24342#u64) person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) hj
     julyState (house 300_00 0) (openingOf 300_00#u64 0#u64 twice 7#u32) [] title [rrspLot] july
     (opening_opened _ _ _ _ _ (by decide) (by decide)) (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
     (opening_tax 300_00 0 july (by decide) (by decide) (by decide))
@@ -2146,13 +2113,13 @@ taxable one, so the household's action in July, told as `Case.For` asks (`july_f
 ledger runs, to a state from which the rest of the run ties. -/
 theorem july_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
-    ∃ s', Ran I reading pool zeroEngine julyConv julyState julyArgs s' ∧
-      Tied I reading pool zeroEngine julyConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) n
+    ∃ s', Ran I reading pool zeroEngine julyRun julyState s' ∧
+      Tied I reading pool zeroEngine person zeroReadings StepExamples.plans identical (terms 24342#u64) (fun _ => zeroAssess) (fun _ => zeroCarry) n
         (july + 1) s'
         (Merrillfront.step StepExamples.plans identical zeroAssess july (StepExamples.law july.taxYear)
           (StepExamples.law july.taxYear.before) (house 300_00 0) julyAction julyOut).1 := by
   obtain ⟨-, H⟩ := july_tied I hj (n + 1)
-  obtain ⟨sells, named, R⟩ := H julyArgs _ (zero_begins (by decide)) (julyCase I hj) rfl
+  obtain ⟨sells, named, R⟩ := H julyRun rfl julyArgs _ (zero_begins (by decide)) (julyCase I hj) rfl
   obtain ⟨tx, htx, hs⟩ := named
   rw [july_taxable I tx htx, List.append_nil] at hs
   have hs' : sells = [julySell] := hs.trans july_shelter
@@ -2183,18 +2150,17 @@ def decAction : Action Country (Fin 2) ℕ Unit :=
   { date := Date.mk 2028 12 15, flexible := 400_00, funding := ⟨[0], by simp⟩, refundTo := 0, feeFrom := 0,
     elections := () }
 
-/-- The shell in December: the month closes the year. -/
-def decConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv none 24347#u64 mayPa twice
+/-- December on the ledger's side: the month closes the year. -/
+abbrev decRun : Run Unit := monthOf 24347#u64 0#usize noQuote none
 
 /-- What December is told, on the two sides. -/
-def decArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
-  { m := 0#usize, lv := (), target := (), closing := (), sp := (), market := (), month := dec,
-    law := StepExamples.law dec.taxYear, before := StepExamples.law dec.taxYear.before, o := decOut }
+def decArgs : Args Country Person ℕ Wrapper Status Rates 2 Item :=
+  { month := dec, law := StepExamples.law dec.taxYear, before := StepExamples.law dec.taxYear.before, o := decOut }
 
 /-- December is quiet on the ledger's side. -/
 def decCase (I : books.postings.Lots Lots.Inheriting) :
-    Case I reading pool decConv mayState (house 300_00 0) decArgs :=
-  .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa rfl
+    Case I reading pool decRun mayState (house 300_00 0) decArgs :=
+  .quiet ⟨rfl, rfl⟩
 
 /-- **What falls due in December**: Canada's last instalment of the year, of nothing, as no year has been
 assessed. -/
@@ -2207,18 +2173,15 @@ theorem dec_dues_sum : ((freshDues zeroAssess dec (StepExamples.law dec.taxYear)
   rw [dec_dues]; rfl
 
 /-- **The pay and the payment in December correspond.** -/
-theorem dec_income (I : books.postings.Lots Lots.Inheriting) :
-    IncomeIn I Lots.inheritingBI zeroEngine decConv { mayState with shell := () } 0#usize () () person
+theorem dec_income :
+    IncomeIn decRun mayState person
       dec.taxYear zeroReadings (house 300_00 0)
       (freshDues zeroAssess dec (StepExamples.law dec.taxYear) (StepExamples.law dec.taxYear.before)
         (house 300_00 0) decAction decOut)
       decOut.pays [] StepExamples.plans decAction.funding decAction.refundTo ((house 300_00 0).plan.essentials dec)
-      decAction.flexible 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa := by
+      decAction.flexible := by
   refine
-    { wages := rfl
-      income := fun _ _ => rfl
-      args := fun _ _ _ _ => rfl
-      taxable := rfl
+    { taxable := rfl
       pre := ?_
       refund_into := rfl
       ordered := ?_
@@ -2236,43 +2199,40 @@ theorem dec_income (I : books.postings.Lots Lots.Inheriting) :
       withheld := ?_
       fits := noFits _ _ _
       quiet := fun _ _ => received_zero _ _ _ }
-  · simp [PayCash.PayCashPre, mayState, state, ghost, mayPa]
+  · simp [PayCash.PayCashPre, mayState, state, ghost, monthOf, terms, Run.payArgs]
   · decide
   · decide
   · decide
   · intro j; fin_cases j <;> decide
-  · simp [PayCash.cashIn, PayCash.payOrder, mayState, state, ghost, mayPa, cashAt, account, top]
+  · simp [PayCash.cashIn, PayCash.payOrder, mayState, state, ghost, monthOf, terms, cashAt, account, top]
   · intro _
     rw [dec_dues_sum]
-    simp [cashAt, mayState, state, ghost, mayPa, account, house, decAction, top]
+    simp [cashAt, mayState, state, ghost, monthOf, terms, account, house, decAction, top]
   · decide
   · decide
   · intro k
-    fin_cases k <;> simp [withheld_zero, Year.credit, Figures.wv, noFacts, Figures.rowsOf, part_zero, sumV, top]
+    fin_cases k <;> simp [withheld_zero, wv_none, Year.credit, part_zero, sumV, top]
 
-/-- The month's trade and settlement leave the sale rows and the price level of a state that trades nothing. -/
-theorem quiet_kept (I : books.postings.Lots Lots.Inheriting) {C : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit}
-    {s s3 s4 : MState spec Unit} {r : core.result.Result Unit Unit}
-    (no : tradePhase I C s 0#usize () () () =
-      Result.ok (core.result.Result.Ok (), { s with shell := () }))
-    (ht : tradePhase I C s 0#usize () () () =
-      Result.ok (core.result.Result.Ok (), s3))
-    (hs : monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI zeroEngine C) s3 0#usize () () () =
-      Result.ok (r, s4)) :
-    s4.g.tallies.rows = s.g.tallies.rows ∧ s4.g.tallies.level = s.g.tallies.level := by
-  obtain rfl : s3 = { s with shell := () } := ((Prod.mk.inj (Result.ok_injective (ht.symm.trans no))).2)
-  have k := TieRows.settle_rows I Lots.inheritingBI zeroEngine C _ s4 0#usize () () () r hs
-  exact ⟨congrArg (·.1) k, congrArg (·.2.2.2.1) k⟩
+/-- A month that orders nothing and in which no one dies leaves the sale rows and the price level. -/
+theorem quiet_kept (I : books.postings.Lots Lots.Inheriting) {C : Run Unit} {s s3 s4 s5 : MState spec}
+    {r : books.ledger.Spent} (no : C.told.order = none) (ht : tradePhase I C s = Result.ok s3)
+    (hs : settlePhase C s3 = Result.ok (r, s4)) {a : DeathArgs}
+    (hd : deathPhase Lots.inheritingBI (s4.stepped a) a = Result.ok s5) :
+    s5.g.tallies.rows = s.g.tallies.rows ∧ s5.g.tallies.level = s.g.tallies.level := by
+  have k := TieRows.settle_rows C _ s4 r hs
+  have d := TieRows.deathPhase_rows hd
+  have t := TieRows.trade_rows_none I C s s3 no ht
+  exact ⟨(congrArg (·.1) d).trans ((congrArg (·.1) k).trans (congrArg (·.rows) t)),
+    (congrArg (·.2.2) d).trans ((congrArg (·.2.2.2.1) k).trans (congrArg (·.level) t))⟩
 
 /-- **A quiet December that closes the year is told as `Case.For` asks.** -/
 theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
-    (decCase I).For I reading pool zeroEngine decConv person zeroReadings StepExamples.plans identical
+    (decCase I).For I reading pool zeroEngine decRun person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry decAction := by
-  refine ⟨?_, fun s3 r s4 ht hs => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
-  · show MonthIn I Lots.inheritingBI zeroEngine decConv { mayState with shell := () } 0#usize () () ()
+  refine ⟨?_, fun s3 r s4 ht hs => Or.inl ⟨rfl, _, rfl, rfl, fun s5 hd => ?_⟩⟩
+  · show MonthIn decRun mayState
       person dec.taxYear zeroReadings StepExamples.plans zeroAssess dec (StepExamples.law dec.taxYear)
-      (StepExamples.law dec.taxYear.before) (house 300_00 0) decAction decOut 0#u64 0#u64 0#u64 0#u64 noFacts
-      noFacts fx mayPa
+      (StepExamples.law dec.taxYear.before) (house 300_00 0) decAction decOut
     refine
       { no_events := rfl
         year_two := by decide
@@ -2297,8 +2257,8 @@ theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
         ordered := rfl
         pays_early := ?_
         payouts_late := by simp [decOut]
-        income := dec_income I
-        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ s3 _ _ }
+        income := dec_income
+        growth := fun _ _ _ s3 _ _ _ => grows rfl s3 _ _ }
     · intro k; simp [withheld_zero, house, decOut, decPay, Pay.withholdings, Withheld.toward]
     · simp [decOut, decPay]; decide
     · intro p hp
@@ -2306,8 +2266,8 @@ theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
       subst hp
       decide
   · beta_reduce
-    obtain ⟨kr, kl⟩ := quiet_kept I (s := mayState) rfl ht hs
-    refine ⟨fun _ => zero_assesses kr kl, fun _ k => ?_, fun _ => ?_,
+    obtain ⟨kr, kl⟩ := quiet_kept I (s := mayState) rfl ht hs hd
+    refine ⟨rfl, fun _ => zero_assesses kr kl, fun _ k => ?_, fun _ => ?_,
       fun _ => rfl, fun _ => trivial, fun _ => trivial⟩
     · show Withheld.toward ([] ++ _) _ _ ≤ top
       simp [decAction, Household.withdraw, Household.receive, decArgs, decOut, decPay, Withheld.toward]
@@ -2337,32 +2297,34 @@ theorem zero_estimate : ∃ t, books.ledger.estimate_open zeroTax (CloseOk.state
 
 /-- **December begins with its estimate**: Canada's last instalment falls in it, and the ledger's engine finds no
 tax on the open year, so the estimate is nothing toward each country, as the state has it already. -/
-theorem dec_begins {C : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit}
-    (cal : (BeginMonth.monthOf C.dates 0#usize).val = 12) (rate : C.rate mayState = fx) {h : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit} :
+theorem dec_begins {C : Run Unit}
+    (cal : (BeginMonth.monthOf C.terms.calendar C.month).val = 12) {h : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit} :
     Begins reading pool zeroEngine C zeroReadings zeroCarry mayState mayState decArgs h := by
   refine ⟨?_, fun _ _ => ⟨trivial, trivial⟩⟩
   obtain ⟨t, he⟩ := zero_estimate
-  have hb : books.ledger.begin_month zeroEngine (CloseOk.stateOf mayState.g) (C.tables 0#usize) C.dates
-      0#usize (C.rate mayState) = Result.ok (.Ok (), CloseOk.stateOf mayState.g) := by
-    rw [BeginMonth.begin_month_estimate, cal, ite_eq_left (by decide), rate,
-      show books.ledger.assess_year zeroEngine (C.tables 0#usize) C.dates (CloseOk.stateOf mayState.g) 0#usize false
-        (CloseOk.stateOf mayState.g).tallies.gains fx = _ from zero_year rfl rfl]
+  have hb : books.ledger.estimate_ahead zeroEngine (CloseOk.stateOf mayState.g) C.engine C.terms.calendar
+      C.month mayState.lots.fx = Result.ok (.Ok (), CloseOk.stateOf mayState.g) := by
+    rw [BeginMonth.begin_month_estimate, cal, ite_eq_left (by decide),
+      show books.ledger.assess_year zeroEngine C.engine C.terms.calendar (CloseOk.stateOf mayState.g) C.month false
+        (CloseOk.stateOf mayState.g).tallies.gains mayState.lots.fx = _ from zero_year rfl rfl]
     simp only [bind_ok]
     erw [he]
     simp only [bind_ok]
     rfl
-  show beginPhase zeroEngine C mayState 0#usize = _
+  show beginPhase zeroEngine C mayState mayState.lots.fx = _
   unfold beginPhase Ghost.begin
   erw [hb]
+  simp only [bind_ok]
+  erw [accept_ok.mpr rfl]
   simp [keep]
   rfl
 
 /-- **The run from December ties**, for any number of months, from the opening in December. -/
 theorem dec_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
-    Tied I reading pool zeroEngine decConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) n dec
+    Tied I reading pool zeroEngine person zeroReadings StepExamples.plans identical (terms 24347#u64) (fun _ => zeroAssess) (fun _ => zeroCarry) n dec
       mayState (house 300_00 0) :=
-  opening_tied I reading pool zeroEngine decConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) hj
+  opening_tied I reading pool zeroEngine (terms 24347#u64) person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) hj
     mayState (house 300_00 0) (openingOf 300_00#u64 0#u64 twice 12#u32) [] title [rrspLot] dec
     (opening_opened _ _ _ _ _ (by decide) (by decide)) (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)
     (opening_tax 300_00 0 dec (by decide) (by decide) (by decide))
@@ -2374,13 +2336,13 @@ theorem dec_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
 state from which the rest of the run, January on, ties. -/
 theorem dec_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) (n : ℕ) :
-    ∃ s', Ran I reading pool zeroEngine decConv mayState decArgs s' ∧
-      Tied I reading pool zeroEngine decConv person zeroReadings StepExamples.plans identical (fun _ => zeroAssess) (fun _ => zeroCarry) n
+    ∃ s', Ran I reading pool zeroEngine decRun mayState s' ∧
+      Tied I reading pool zeroEngine person zeroReadings StepExamples.plans identical (terms 24347#u64) (fun _ => zeroAssess) (fun _ => zeroCarry) n
         (dec + 1) s'
         (Merrillfront.step StepExamples.plans identical zeroAssess dec (StepExamples.law dec.taxYear)
           (StepExamples.law dec.taxYear.before) (house 300_00 0) decAction decOut).1 := by
   obtain ⟨-, H⟩ := dec_tied I hj (n + 1)
-  obtain ⟨sells, named, R⟩ := H decArgs _ (dec_begins rfl rfl) (decCase I) rfl
+  obtain ⟨sells, named, R⟩ := H decRun rfl decArgs _ (dec_begins rfl) (decCase I) rfl
   have none : sells = [] := named
   subst none
   exact R decAction rfl (dec_for I)
@@ -2435,22 +2397,20 @@ def febOwing : books.ledger.Owing :=
 
 /-- **The ledger's state at the start of February 2029**, built, not reached: May's opening state but for
 its tax owing, which carries 2028's close. -/
-noncomputable def febState : MState spec Unit :=
-  { g := { mayState.g with owing := febOwing }, lots := mayState.lots, inv := mayState.inv, rep := mayState.rep,
-    shell := () }
+noncomputable def febState : MState spec :=
+  { g := { mayState.g with owing := febOwing }, lots := mayState.lots, inv := mayState.inv, rep := mayState.rep }
 
-/-- The shell in February. -/
-def febConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv none 24349#u64 mayPa twice
+/-- February on the ledger's side. -/
+abbrev febRun : Run Unit := monthOf 24349#u64 0#usize noQuote none
 
 /-- What February is told, on the two sides. -/
-def febArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
-  { m := 0#usize, lv := (), target := (), closing := (), sp := (), market := (), month := feb,
-    law := StepExamples.law feb.taxYear, before := StepExamples.law feb.taxYear.before, o := febOut }
+def febArgs : Args Country Person ℕ Wrapper Status Rates 2 Item :=
+  { month := feb, law := StepExamples.law feb.taxYear, before := StepExamples.law feb.taxYear.before, o := febOut }
 
 /-- February is quiet on the ledger's side. -/
 def febCase (I : books.postings.Lots Lots.Inheriting) :
-    Case I reading pool febConv febState (house 300_00 0) febArgs :=
-  .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa rfl
+    Case I reading pool febRun febState (house 300_00 0) febArgs :=
+  .quiet ⟨rfl, rfl⟩
 
 /-- The ledger's tax for 2028 the close was made from: Canada's 300 dollars. -/
 def febTax : books.ledger.Tax := ⟨0#i64, Array.make 2#usize [0#i64, 300_00#i64], Array.repeat 2#usize 0#u64,
@@ -2541,19 +2501,16 @@ theorem feb_fresh : freshDues febAssess feb (StepExamples.law feb.taxYear) (Step
   decide +kernel
 
 /-- **The pay and the payment in February correspond.** -/
-theorem feb_income (I : books.postings.Lots Lots.Inheriting) :
-    IncomeIn I Lots.inheritingBI zeroEngine febConv { febState with shell := () } 0#usize () () person
+theorem feb_income :
+    IncomeIn febRun febState person
       feb.taxYear zeroReadings (house 300_00 0)
       (freshDues febAssess feb (StepExamples.law feb.taxYear) (StepExamples.law feb.taxYear.before)
         (house 300_00 0) febAction febOut)
       febOut.pays [] StepExamples.plans febAction.funding febAction.refundTo ((house 300_00 0).plan.essentials feb)
-      febAction.flexible 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa := by
+      febAction.flexible := by
   rw [feb_fresh]
   refine
-    { wages := rfl
-      income := fun _ _ => rfl
-      args := fun _ _ _ _ => rfl
-      taxable := rfl
+    { taxable := rfl
       pre := ?_
       refund_into := rfl
       ordered := ?_
@@ -2571,27 +2528,26 @@ theorem feb_income (I : books.postings.Lots Lots.Inheriting) :
       withheld := ?_
       fits := noFits _ _ _
       quiet := fun _ _ => received_zero _ _ _ }
-  · simp [PayCash.PayCashPre, febState, mayState, state, ghost, mayPa]
+  · simp [PayCash.PayCashPre, febState, mayState, state, ghost, monthOf, terms, Run.payArgs]
   · decide
   · decide
   · decide
   · intro j; fin_cases j <;> decide
-  · simp [PayCash.cashIn, PayCash.payOrder, febState, mayState, state, ghost, mayPa, cashAt, account, top]
-  · intro _; simp [cashAt, febState, mayState, state, ghost, mayPa, account, house, febAction, top]
+  · simp [PayCash.cashIn, PayCash.payOrder, febState, mayState, state, ghost, monthOf, terms, cashAt, account, top]
+  · intro _; simp [cashAt, febState, mayState, state, ghost, monthOf, terms, account, house, febAction, top]
   · decide
   · decide
   · intro k
-    fin_cases k <;> simp [withheld_zero, Year.credit, Figures.wv, noFacts, Figures.rowsOf, part_zero, sumV, top]
+    fin_cases k <;> simp [withheld_zero, wv_none, Year.credit, part_zero, sumV, top]
 
 /-- **A quiet February that assesses the year before is told as `Case.For` asks.** -/
 theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
-    (febCase I).For I reading pool zeroEngine febConv person zeroReadings StepExamples.plans identical
+    (febCase I).For I reading pool zeroEngine febRun person zeroReadings StepExamples.plans identical
       febAssess febReads febAssess febReads febAction := by
-  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
-  · show MonthIn I Lots.inheritingBI zeroEngine febConv { febState with shell := () } 0#usize () () ()
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, _, rfl, rfl, fun s5 _ => ?_⟩⟩
+  · show MonthIn febRun febState
       person feb.taxYear zeroReadings StepExamples.plans febAssess feb (StepExamples.law feb.taxYear)
-      (StepExamples.law feb.taxYear.before) (house 300_00 0) febAction febOut 0#u64 0#u64 0#u64 0#u64 noFacts
-      noFacts fx mayPa
+      (StepExamples.law feb.taxYear.before) (house 300_00 0) febAction febOut
     refine
       { no_events := rfl
         year_two := by decide
@@ -2616,8 +2572,8 @@ theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
         ordered := rfl
         pays_early := ?_
         payouts_late := by simp [febOut]
-        income := feb_income I
-        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ s3 _ _ }
+        income := feb_income
+        growth := fun _ _ _ s3 _ _ _ => grows rfl s3 _ _ }
     · intro k; simp [withheld_zero, house, febOut, febPay, Pay.withholdings, Withheld.toward]
     · simp [febOut, febPay]; decide
     · intro p hp
@@ -2625,25 +2581,25 @@ theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
       subst hp
       decide
   · beta_reduce
-    exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide),
+    exact ⟨rfl, fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide)⟩
 
 /-- February begins with the state as it is: no instalment falls in it. -/
-theorem feb_begins : Begins reading pool zeroEngine febConv zeroReadings febReads febState febState febArgs
+theorem feb_begins : Begins reading pool zeroEngine febRun zeroReadings febReads febState febState febArgs
     (house 300_00 0) :=
-  ⟨beginPhase_idle febState (by rw [BeginMonth.monthOf_val]; decide), fun k hf =>
+  ⟨beginPhase_idle febState _ (by rw [BeginMonth.monthOf_val]; decide), fun k hf =>
     absurd (TieFallDue.falls_late (law_paying feb.taxYear (by decide) k).1 hf) (by decide)⟩
 
 /-- **February, from a state that stands for the household with 2028 closed**: a month the ledger runs, to
 a state that stands for the household after it, 2028 assessed. -/
 theorem feb_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    ∃ s', Ran I reading pool zeroEngine febConv febState febArgs s' ∧
+    ∃ s', Ran I reading pool zeroEngine febRun febState s' ∧
       Inv reading pool person zeroReadings identical febAssess febReads (feb + 1) s'
         (Merrillfront.step StepExamples.plans identical febAssess feb (StepExamples.law feb.taxYear)
           (StepExamples.law feb.taxYear.before) (house 300_00 0) febAction febOut).1 := by
-  obtain ⟨sells, named, R⟩ := TieAny.month I reading pool zeroEngine febConv person zeroReadings
+  obtain ⟨sells, named, R⟩ := TieAny.month I reading pool zeroEngine febRun person zeroReadings
     StepExamples.plans identical febAssess febReads hj (fun _ _ _ _ _ _ => rfl) feb_agrees feb_agrees febState febState (house 300_00 0)
     febArgs (Follows.refl _ _ _) feb_inv feb_begins
     (febCase I)

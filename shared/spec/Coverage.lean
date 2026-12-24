@@ -59,6 +59,7 @@ import Merrillfront.Simulator.Ledger.RealPair
 import Merrillfront.Simulator.Ledger.RealClose
 import Merrillfront.Simulator.Ledger.RealYearExample
 import Merrillfront.Simulator.Ledger.RealWinterExample
+import Merrillfront.Simulator.Ledger.FinishExamples
 import Merrillfront.Simulator.Ledger.DuesFall
 import Merrillfront.Simulator.Ledger.SettleUp
 import Merrillfront.Simulator.Ledger.TieFallDue
@@ -102,6 +103,9 @@ run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealClose.real_assess
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealYearExample.filed
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealWinterExample.opening_ties
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealWinterExample.winter_ran
+run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.FinishExamples.winter_called
+run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.FinishExamples.g_called
+run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.FinishExamples.last_called
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieExamples.last_ran
 run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieExamples.ld_ran
 
@@ -196,8 +200,6 @@ run_cmd do
   covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_in_place
   covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_with_turns
   covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_books_balance
-  covers ``monthly.scheduled.settlement.settle ``Merrillfront.Monthly.Scheduled.settle_appends
-  covers ``monthly.scheduled.settlement.close ``Merrillfront.Monthly.Scheduled.close_appends
   covers ``monthly.advance_in_place ``Merrillfront.Monthly.Scheduled.advance_books_balance
   covers ``monthly.scheduled.AccountTurn.Insts.MonthlyMonthStep ``Merrillfront.Monthly.Scheduled.callback_agrees
   covers ``monthly.scheduled.run ``Merrillfront.Monthly.Scheduled.run_agrees
@@ -262,7 +264,7 @@ run_cmd do
   covers ``books.ledger.estimate_open ``Merrillfront.Simulator.Ledger.AccountReturn.estimate_open_spec
   covers ``books.ledger.month_of ``Merrillfront.Simulator.Ledger.BeginMonth.month_of_eq
   covers ``books.ledger.closes_year ``Merrillfront.Simulator.Ledger.BeginMonth.closes_year_eq
-  covers ``books.ledger.begin_month ``Merrillfront.Simulator.Ledger.BeginMonth.begin_month_estimate
+  covers ``books.ledger.estimate_ahead ``Merrillfront.Simulator.Ledger.BeginMonth.begin_month_estimate
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_cash
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_accounts
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.IndexedLaw.close_records
@@ -349,18 +351,20 @@ run_cmd do
   covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.PayCash.pay_cash_laws
   covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.PayCash.pay_cash_posts
   covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.TiePayCash.pay_cash_slice
-  -- A whole month of the ledger against the specification's step, for each kind of month; the run
-  -- of months (`TieAny.tied`) composes them.
-  covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieMonth.quiet_month
-  covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieAny.settles
-  covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieTradeMonth.drawing_month
-  covers ``monthly.scheduled.settlement.settle ``Merrillfront.Simulator.Ledger.TieTradeMonth.trading_month
-  -- The close of each month after its death phase, if anyone dies (`TieAny.passes`), December's the
-  -- year's; the death phase keeps the gain tallies standing for the register (`TieAny.passes_gains`).
-  covers ``monthly.scheduled.settlement.Book.pass_at_death ``Merrillfront.Simulator.Ledger.TieAny.passes_gains
-  covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieAny.close_month
-  -- The run's last close: the year so far closed, and the ending's balances in the bill.
-  covers ``monthly.scheduled.settlement.close ``Merrillfront.Simulator.Ledger.TieAny.close_last
+  -- A month of the simulator, its two calls: the phases that `TieAny` ties to the specification's step, and a run
+  -- of months from the opening.
+  covers ``books.ledger.cash_needed ``Merrillfront.Simulator.Ledger.FinishMonth.cash_needed_spec
+  covers ``books.ledger.begin_month ``Merrillfront.Simulator.Ledger.FinishMonth.begins
+  covers ``books.ledger.cash_of ``Merrillfront.Simulator.Ledger.FinishMonth.cash_read
+  covers ``books.ledger.withdraw_each_loop ``Merrillfront.Simulator.Ledger.FinishMonth.withdraw_loop
+  covers ``books.ledger.withdraw_each ``Merrillfront.Simulator.Ledger.FinishMonth.withdraws
+  covers ``books.ledger.receive_and_pay ``Merrillfront.Simulator.Ledger.FinishMonth.receives
+  covers ``books.ledger.grow_held ``Merrillfront.Simulator.Ledger.FinishMonth.grows
+  covers ``books.ledger.pass_deaths ``Merrillfront.Simulator.Ledger.FinishMonth.dies
+  covers ``books.ledger.close_year ``Merrillfront.Simulator.Ledger.FinishMonth.closes
+  covers ``books.ledger.close_month ``Merrillfront.Simulator.Ledger.FinishMonth.closes_month
+  covers ``books.ledger.finish_month ``Merrillfront.Simulator.Ledger.FinishMonth.finishes
+  covers ``books.ledger.open ``Merrillfront.Simulator.Ledger.FinishMonth.months_called
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec

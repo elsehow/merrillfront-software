@@ -244,12 +244,12 @@ end Death
 section Phase
 
 variable {J P Sec W Status Item Carry : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
-  {N : ℕ} {L S : Type} {M : Spec J P Sec W N L}
+  {N : ℕ} {L : Type} {M : Spec J P Sec W N L}
 
 /-- The ledger's death leaves everything of its books but the owners, the gains tallies and the lots as
 it was: the cash accounts, the bill, what is overdue, the pay, the leave and the benefit figures, the
 withholding and the payout tallies. -/
-theorem deathPhase_keeps {BI : books.ledger.Bequest L} {s : MState M S} {a : DeathArgs} {s' : MState M S}
+theorem deathPhase_keeps {BI : books.ledger.Bequest L} {s : MState M} {a : DeathArgs} {s' : MState M}
     (h : deathPhase BI s a = Result.ok s') :
     s'.g.cash = s.g.cash ∧ s'.g.pay = s.g.pay ∧ s'.g.annual = s.g.annual ∧
       s'.g.tallies.payouts = s.g.tallies.payouts ∧ s'.g.owing = s.g.owing := by
@@ -269,12 +269,12 @@ payout tallies still stand for the household the death leaves, to the same dues.
 withdraws nothing, moves no share out of its account, and records no payment and no withholding, on
 either side, so the figures need no condition on the month's inputs. -/
 theorem death_keeps_corr {BI : books.ledger.Bequest L} {canada : J} {person : Fin 2 → P}
-    (hb : BequestJournal BI M canada person) (R : Readings J P (Fin N) Item) (s : MState M S) (a : DeathArgs)
+    (hb : BequestJournal BI M canada person) (R : Readings J P (Fin N) Item) (s : MState M) (a : DeathArgs)
     (hpre : DeathPre BI M s a)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
     {ow : books.ledger.Owing} (hc : Corr M person year R s h dues ow)
     (law : Laws J P W Status Rates year) (price : Sec → ℕ) (exchange : J → ℕ → ℕ) (date : Date) (died : P) :
-    ∃ (s' : MState M S) (h' : Household J P (Fin N) Sec W Status Item Carry) (ops : List (Books.Op J P (Fin N) Sec)),
+    ∃ (s' : MState M) (h' : Household J P (Fin N) Sec W Status Item Carry) (ops : List (Books.Op J P (Fin N) Sec)),
       deathPhase BI s a = Result.ok s' ∧ h.die law price exchange date died = some (h', ops) ∧
         Corr M person year R s' h' dues ow := by
   obtain ⟨s', hs'⟩ := deathPhase_returns BI hb s a hpre
@@ -333,7 +333,7 @@ theorem nearest_eq_of_cross {n d n' d' : ℕ} (pd : 0 < d) (pd' : 0 < d') (cross
 /-- **The exact cases of the share condition.** If the counted fraction is exactly the step's share over
 the rate (`counted * rate = share * whole`: none, a half, a quarter, all, or any fraction with a
 denominator dividing the rate), the specification's step is the ledger's `Year.stepUp`. This is the
-named scope condition of the death's input correspondence on the shell's `Step.share`. -/
+named scope condition of the death's input correspondence on the ledger's `Step.share`. -/
 theorem stepped_eq_stepUp_of_fraction (basis value counted whole share : ℕ) (pos : 0 < whole)
     (cross : counted * rate = share * whole) : Passing.stepped basis value counted whole = Year.stepUp basis value share := by
   have rpos : 0 < rate := by simp [rate]

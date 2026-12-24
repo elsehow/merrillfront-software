@@ -412,7 +412,7 @@ theorem filter_listed (skip : Fin N → Bool) (pretax : List Bool) :
 omit [DecidableEq J] in
 /-- **The specification pays from the ledger's order without its pretax accounts** (`hlink` of
 `pay_cash_slice`), when the action's funding order is the ledger's order of payment (`listed`), as the
-shell builds it, and the household's plans among its accounts are the ledger's pretax accounts
+simulator builds it, and the household's plans among its accounts are the ledger's pretax accounts
 (`plans_pretax`): the step skips the plans (`Household.funding`), `pay_cash` the pretax accounts. -/
 theorem payOrder_of_funding {Status Item Carry : Type} (h : Household J P (Fin N) Sec W Status Item Carry)
     (plans : Plans J W) (funding : FundingOrder (Fin N)) (order : alloc.vec.Vec Usize)

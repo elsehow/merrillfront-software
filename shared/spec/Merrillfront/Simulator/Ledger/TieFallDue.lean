@@ -576,7 +576,7 @@ theorem inst_before_tie [FinEnum J] (country : Fin 2 → J) (M : Month) (law : L
     rw [instOwed_none _ _ _ _ _ _ _ none, instOwed_none _ _ _ _ _ _ _ none]
 
 /-- **One country's instalments toward this year, ledger against law**: as `inst_before_tie`, credited
-with what the ledger's withholding of the year so far is (`hwk`), and capped at the shell's estimate,
+with what the ledger's withholding of the year so far is (`hwk`), and capped at the ledger's estimate,
 the household's (`hek`). -/
 theorem inst_this_tie [FinEnum J] (country : Fin 2 → J) (M : Month) (law : Laws J P W Status Rates M.taxYear)
     (before : Laws J P W Status Rates M.taxYear.before) (h : Household J P (Fin N) Sec W Status Item Carry)
@@ -613,7 +613,7 @@ household's tax (`TieDues.DuesCorr`), the ledger's step at `k` (`CountryStep`) a
 demands of `country k`: its instalments on account of the year before and of this year, and its
 balance. Taken: the law's paying is the ledger's (`pays`); the ledger's withholding of the year so far is
 the household's (`hwk`), and what the law reads withheld toward the year before is what the household had
-(`kept`); the shell's estimate of this year's tax is the household's (`hek`), and in January the year
+(`kept`); the ledger's estimate of this year's tax is the household's (`hek`), and in January the year
 before's close's estimate (`closedCap`) is the household's of that year (`capB`); the month assesses
 nothing (`now` is as was). -/
 theorem country_tie [FinEnum J] (country : Fin 2 → J) (M : Month) (law : Laws J P W Status Rates M.taxYear)
@@ -1253,7 +1253,7 @@ theorem closedCap_estimate (country : Fin 2 → J) (a : J → Assessment) (p : P
   · simp only [↓reduceIte]
     omega
 
-/-- **The shell's estimate of this year's tax, read as the step's**: in a month in which an instalment of
+/-- **The ledger's estimate of this year's tax, read as the step's**: in a month in which an instalment of
 the month's year falls, the household's estimate as the month began (`Household.estimate`) is the step's
 (`Household.estimates`) of the year. -/
 theorem estimate_this {Election : Type} [FinEnum J] [FinEnum P] (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
@@ -1303,7 +1303,7 @@ theorem estimate_before {Election : Type} [FinEnum J] [FinEnum P]
 month gives, at the month's end, February's assessing the year before: `fall_due`'s steps leave a tax
 owing that stands for it. Taken as for `DuesCorr.posted`, the withholding the ledger reads being the
 household's after the month, and nothing of the month's withheld toward the year before; the law
-assessing in February only (`hassess`); the shell's estimate `e` of this year's tax being the household's
+assessing in February only (`hassess`); the ledger's estimate `e` of this year's tax being the household's
 as the month began (`hek`); in January and February, the year before's close its assessment
 (`TieDues.Awaiting`), in January its tax fitting (`fits_jan`), so that its close's estimate is the
 household's; and, in February, as for `DuesCorr.assessing`, of the assessment the month makes. -/

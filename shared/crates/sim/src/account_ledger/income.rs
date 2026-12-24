@@ -1,7 +1,7 @@
 //! The cash calendar includes net deposits. Gross items enter the return,
 //! never the cash balance. Tax withheld is an advance against that return.
-use super::{Ledger, MemberId, Treatment, Wages, rate_of};
-use books::ledger::{self, Facts};
+use super::{Ledger, MemberId, Treatment, Wages};
+use books::ledger::Facts;
 use serde::Deserialize;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
@@ -56,7 +56,7 @@ impl Ledger {
     /// surviving spouse takes over plan distributions after the modeled
     /// spousal transfer.
     pub(super) fn own_plans(&mut self, governmental: &[Option<MemberId>]) -> Result<(), String> {
-        let f = &mut self.owners;
+        let f = &self.owners;
         if governmental.len() != self.treatments.len()
             || governmental.iter().zip(&self.treatments).any(|(owner, t)| {
                 owner.is_some() != (*t == Treatment::Pretax)
@@ -67,37 +67,32 @@ impl Ledger {
                 "name a filer for every pretax governmental plan and no other account".into(),
             );
         }
-        f.plans = governmental
+        self.terms.plans = governmental
             .iter()
             .map(|id| id.map(|id| f.index(id)))
             .collect();
         Ok(())
     }
 
-    pub(crate) fn record_income(&mut self, level: f64, payments: Option<[IncomeTax; 2]>) {
-        let fx = rate_of(self.usd_per_cad * level);
+    /// The month's income facts of each owner, in nominal cents.
+    pub(super) fn facts(&self, payments: Option<[IncomeTax; 2]>) -> [Facts; 2] {
         let payments = payments.expect("missing monthly income facts");
         let mut facts = [Facts::default(); 2];
         for (i, p) in payments.into_iter().enumerate() {
             assert!(
                 p.valid() && (self.ledger.state.who.died[i].is_none() || p == IncomeTax::default())
             );
-            let nominal = |real: f64| self.nominal(real).max(0) as u64;
-            let both = |w: Wages| [w.usd, w.cad].map(nominal);
+            let both = |w: Wages| [w.usd, w.cad].map(|real| self.cents(real));
             facts[i] = Facts {
                 withheld: [both(p.withheld.us), both(p.withheld.canada)],
-                parental_ei_cad: nominal(p.parental_ei_cad),
-                top_up_cad: nominal(p.qualifying_top_up_cad),
-                cpp_cad: nominal(p.cpp_cad),
-                oas_cad: nominal(p.oas_cad),
-                social_security_usd: nominal(p.social_security_usd),
-                governmental_usd: nominal(p.governmental_usd),
+                parental_ei_cad: self.cents(p.parental_ei_cad),
+                top_up_cad: self.cents(p.qualifying_top_up_cad),
+                cpp_cad: self.cents(p.cpp_cad),
+                oas_cad: self.cents(p.oas_cad),
+                social_security_usd: self.cents(p.social_security_usd),
+                governmental_usd: self.cents(p.governmental_usd),
             };
         }
-        let credits = ledger::record_income(&mut self.ledger.state.annual, facts, fx)
-            .expect("the year's amounts fit");
-        for credit in credits {
-            self.income_withheld += self.real(credit as i64);
-        }
+        facts
     }
 }
