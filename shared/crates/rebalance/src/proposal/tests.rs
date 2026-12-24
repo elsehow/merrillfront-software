@@ -251,17 +251,31 @@ fn tax(pools: [&str; 3], costs: [&str; 3], buy_pools: Value) -> Value {
 fn a_loss_at_the_low_canadian_estimate_alone_holds_a_lot_back() {
     let mut value = replacement_request("2026-11-10");
     value["lots"][0]["basis_usd"] = json!("3000");
-    // A share of lot 0 brings 9,997 US cents after its charges. Without the
-    // margin of 7 that covers 12,487 Canadian, less one for each doubling of its
-    // pool's two lots: 12,485, and 5,618.25 dollars for the 45 shares.
-    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "5618.26", "1"], json!({}));
-    assert_eq!(rule_lots(value.clone()), vec![1]);
-    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "5618.25", "1"], json!({}));
+    // Lot 1 is of the same pool, and is held back with it: what a share of either costs is the average of their 90.
+    // A share brings 9,997 US cents after its charges. Without the margin of 7
+    // that covers 12,487 Canadian, less one for each doubling of its pool's two
+    // lots: 12,485, and 11,236.50 dollars for the 90 shares, a dollar of it lot 1's.
+    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "11235.51", "1"], json!({}));
+    assert_eq!(rule_lots(value.clone()), Vec::<usize>::new());
+    value["tax"] = tax(["AAA", "AAA", "BBB"], ["1", "11235.50", "1"], json!({}));
     assert_eq!(rule_lots(value), vec![0, 1]);
 }
 
-/// The hold-back as it was before the gate moved into the rule, kept here only
-/// to compare: a loss in US dollars at the marks or at the low-gain Canadian
+/// What lot `at` cost in Canadian dollars at the three estimates: its shares at
+/// the average of its pool.
+fn pooled_costs(request: &Request, at: usize) -> Option<[Decimal; 3]> {
+    let native = &request.tax.as_ref()?.native_basis;
+    let name = &native.get(&at)?.pool;
+    let pool = || native.iter().filter(|(_, basis)| basis.pool == *name);
+    let shares: Decimal = pool().map(|(i, _)| request.lots[*i].quantity).sum();
+    Some([0, 1, 2].map(|estimate| {
+        let cost: Decimal = pool().map(|(_, basis)| basis.costs_cad[estimate]).sum();
+        cost * request.lots[at].quantity / shares
+    }))
+}
+
+/// The hold-back as it was before the gate moved into the rule, but at the
+/// pool's average cost, kept here only to compare: a loss in US dollars at the marks or at the low-gain Canadian
 /// cost, beside a lot of the symbol or of one it lists acquired near the order,
 /// or of a symbol that is, or lists, a fund the rule buys.
 fn held_before(request: &Request, at: usize) -> bool {
@@ -277,7 +291,7 @@ fn held_before(request: &Request, at: usize) -> bool {
     let lot = &request.lots[at];
     let market = lot.quantity * lot.price_usd;
     let low_loss = request.tax.as_ref().and_then(|tax| {
-        let cost = tax.native_basis.get(&at)?.costs_cad[1];
+        let cost = pooled_costs(request, at)?[1];
         Some(market / tax.reference.usd_per_cad < cost)
     });
     if !(market < lot.basis_usd || low_loss == Some(true)) {
@@ -312,16 +326,18 @@ fn the_gate_is_stricter_only_for_a_canadian_loss_at_another_cost_or_beside_its_p
     };
     // 1. A loss at the reference cost or at the high-gain cost, and not at the
     //    low-gain one. BBB, which AAA lists, was acquired five days before the order.
+    //    Lot 0 is alone in its pool.
     for costs in [["5625.28", "1", "1"], ["1", "1", "5625.28"]] {
         let mut value = gain("2026-11-10");
-        value["tax"] = tax(["AAA", "AAA", "BBB"], costs, json!({}));
+        value["tax"] = tax(["AAA", "Q", "BBB"], costs, json!({}));
         assert_eq!(lot_0_held(value), (false, true), "{costs:?}");
     }
     // 2. A loss at the low-gain cost beside a lot of its Canadian pool acquired
-    //    five days before the order, of a security AAA does not list.
+    //    five days before the order, of a security AAA does not list. The pool's
+    //    46 shares cost more than 125.01 CAD each.
     let mut value = gain("2026-11-10");
     value["rebalancing_rule"]["replacements"] = json!({});
-    value["tax"] = tax(["P", "AAA", "P"], ["1", "5625.28", "1"], json!({}));
+    value["tax"] = tax(["P", "AAA", "P"], ["1", "5750.28", "1"], json!({}));
     assert_eq!(lot_0_held(value.clone()), (false, true));
     value["tax"] = tax(["P", "AAA", "Q"], ["1", "5625.28", "1"], json!({}));
     assert_eq!(lot_0_held(value), (false, false));
@@ -444,10 +460,11 @@ fn every_lot_held_back_before_is_held_back_by_the_gate() {
             let least = market - d("0.25") * lot.quantity.max(Decimal::ONE);
             let tax = request.tax.as_ref();
             let basis = tax.and_then(|tax| tax.native_basis.get(&at));
-            let near_canadian = tax.zip(basis).is_some_and(|(tax, basis)| {
+            let costs = pooled_costs(&request, at);
+            let near_canadian = tax.zip(costs).is_some_and(|(tax, costs)| {
                 let rate = tax.reference.usd_per_cad;
                 let near = |cost| (least / rate..=market / rate).contains(cost);
-                basis.costs_cad.iter().any(near)
+                costs.iter().any(near)
             });
             if (least..=market).contains(&lot.basis_usd) || near_canadian {
                 near_cost += 1;
@@ -455,11 +472,12 @@ fn every_lot_held_back_before_is_held_back_by_the_gate() {
             }
             let tax = tax.expect("a tax context");
             let basis = basis.expect("a Canadian cost");
+            let costs = costs.expect("a Canadian cost");
             let canadian = market / tax.reference.usd_per_cad;
-            if !(market < lot.basis_usd || canadian < basis.costs_cad[1]) {
+            if !(market < lot.basis_usd || canadian < costs[1]) {
                 // No loss before: a loss at the reference or the high-gain cost.
                 assert!(
-                    canadian < basis.costs_cad[0] || canadian < basis.costs_cad[2],
+                    canadian < costs[0] || canadian < costs[2],
                     "case {case}: lot {at}: {value}"
                 );
                 another_cost += 1;
@@ -1099,6 +1117,40 @@ fn a_company_no_lot_can_move_is_a_note_and_the_basket_stands() {
     let receipt = verify::finalize(verifier_request(request, &basket).unwrap()).unwrap();
     assert_eq!(receipt.violations[0].kind, "company_band");
     assert!(receipt.notes.is_empty());
+}
+
+#[test]
+fn a_lot_is_judged_on_what_its_canadian_pool_cost_as_the_books_release_it() {
+    // Lots 0 and 1 are one pool, worth 125.01 CAD a share. Lot 0 cost less than
+    // that, and lot 1 so much more that their average is above it. BBB, which AAA
+    // lists, was acquired five days before the order. Money is needed.
+    let judged = |costs: [&str; 2]| {
+        let mut value = replacement_request("2026-11-10");
+        value["lots"][0]["basis_usd"] = json!("3000");
+        value["review"] = json!(false);
+        value["cash_needed_usd"] = json!("500");
+        value["composition"]["instruments"]["BBB"] = json!("Equity");
+        value["composition"]["projection"]["book"]["direct"]["BBB"] = json!("co:BBB");
+        value["tax"] = tax(["AAA", "AAA", "BBB"], [costs[0]; 3], json!({}));
+        value["tax"]["native_basis"]["1"]["costs_cad"] = json!(vec![costs[1]; 3]);
+        proposed(value).unwrap()
+    };
+    let sells = |p: &Proposed| p.basket.sells.iter().any(|sale| sale.symbol == "AAA");
+    let dear = judged(["4500", "9000"]);
+    assert!(
+        dear.receipt.violations.is_empty(),
+        "{:?}",
+        dear.receipt.violations
+    );
+    assert!(!sells(&dear));
+    // A lot that cost more than it is worth is sold when its pool did not.
+    let cheap = judged(["5800", "4500"]);
+    assert!(
+        cheap.receipt.violations.is_empty(),
+        "{:?}",
+        cheap.receipt.violations
+    );
+    assert!(sells(&cheap));
 }
 
 #[test]

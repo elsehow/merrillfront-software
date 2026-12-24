@@ -1,7 +1,7 @@
 //! The loss check of the order review, on the cents the books record: the proved
 //! `books::basket::check_losses` (`shared/spec/Merrillfront/Household/BrokerLossCheck.lean`).
-//! The rule holds back a lot by what its own cost, in either country, needs. It does not
-//! prove what the books release of a Canadian pool, and this reads that. This file only
+//! The rule holds back a lot by what its US cost and its Canadian pool's average need. That
+//! the cents the books release are no more than that is not proved, and this reads them. This file only
 //! turns the request into the check's integers and a refusal into a violation.
 use books::basket::{SCREENING_DAYS, Sale, check_losses};
 

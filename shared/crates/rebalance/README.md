@@ -349,10 +349,11 @@ replaces.
    seven cents (when a Canadian dollar is worth more than a US one, seven of
    its cents), and a cent for each binary digit of the number of lots that
    share the cost (one more for each doubling), one lot for a US cost, the
-   pool's lots for a Canadian one (the proved `books::choice::needs` and
-   `could_lose`). The rule works out what the lot needs for its US cost; the
+   pool's lots for a Canadian one, which is the average over the pool (the
+   proved `books::choice::needs` and `could_lose`). The rule works out what the lot needs for its US cost; the
    caller states it for the Canadian cost (`canadian_needs`, in US cents;
-   `propose` takes the most of the three) and, when two people own the lot, for
+   `propose` takes the most of the three, each of the whole pool's shares and
+   cost, as the books release it) and, when two people own the lot, for
    each one's US cost (`us_needs`). The loss check refuses the loss when the
    lot's symbol, a symbol `replacements` lists under it or (for a Canadian loss)
    its Canadian pool is a fund the run can buy or was acquired by any lot of the

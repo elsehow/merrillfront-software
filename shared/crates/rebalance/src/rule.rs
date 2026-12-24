@@ -1483,7 +1483,8 @@ impl Screen {
     /// A lot, and the cents its smallest sale needs in each country: against its
     /// own cost, and against what the request states.
     fn watched(&self, lot: &Lot) -> Watched {
-        let own = cash_rows::needs([lot.quantity, lot.basis_usd], US_RATE, 1);
+        let piece = cash_rows::smallest(lot.quantity);
+        let own = cash_rows::needs(piece, [lot.quantity, lot.basis_usd], US_RATE, 1);
         Watched {
             lot: self.lots[&lot.lot],
             needs: (own.max(lot.us_needs), lot.canadian_needs),

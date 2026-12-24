@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
 use domain::AssetClass;
+use portfolio::units::round_cents;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
@@ -115,26 +116,51 @@ fn recent_losses(request: &Request) -> BTreeMap<String, Vec<NaiveDate>> {
     losses
 }
 
+/// What a Canadian pool holds as the books post it: its shares, the three
+/// estimates of its cost, each lot's to the cent, and how many lots share them.
+#[derive(Default)]
+struct Pool {
+    shares: Decimal,
+    costs: [Decimal; 3],
+    lots: u64,
+}
+
+fn pools(request: &Request) -> BTreeMap<&str, Pool> {
+    let mut pools = BTreeMap::<&str, Pool>::new();
+    for (at, basis) in request.tax.iter().flat_map(|tax| &tax.native_basis) {
+        let Some(lot) = request.lots.get(*at) else {
+            continue;
+        };
+        let pool = pools.entry(&basis.pool).or_default();
+        pool.shares = pool.shares.saturating_add(lot.quantity);
+        for (sum, cost) in pool.costs.iter_mut().zip(basis.costs_cad) {
+            *sum = sum.saturating_add(round_cents(cost));
+        }
+        pool.lots += 1;
+    }
+    pools
+}
+
 /// The US cents the smallest sale of lot `at` must bring for no sale of it to be
-/// booked at a loss in Canadian dollars against any of the three estimates of its
-/// Canadian cost, averaged over its pool's lots (`cash_rows::needs`). A lot
-/// with no stated Canadian cost has no Canadian result.
-fn canadian_needs(request: &Request, at: usize) -> u64 {
+/// booked at a loss in Canadian dollars against any of the three estimates of
+/// what its pool cost, averaged over the pool as the books release it
+/// (`cash_rows::needs`). A lot with no stated Canadian cost has no Canadian
+/// result.
+fn canadian_needs(request: &Request, pools: &BTreeMap<&str, Pool>, at: usize) -> u64 {
     let Some(tax) = &request.tax else {
         return 0;
     };
-    let Some(basis) = tax.native_basis.get(&at) else {
+    let Some(pool) = (tax.native_basis.get(&at)).and_then(|basis| pools.get(basis.pool.as_str()))
+    else {
         return 0;
     };
-    let quantity = request.lots[at].quantity;
+    let piece = cash_rows::smallest(request.lots[at].quantity);
     // The rate to the nearest unit; at one that does not fit no cents are enough.
     let rate = (tax.reference.usd_per_cad.checked_mul(rule::US_RATE.into()))
         .and_then(|rate| rate.round().to_u64())
         .unwrap_or(0);
-    let pool = tax.native_basis.values().filter(|b| b.pool == basis.pool);
-    let lots = pool.count() as u64;
-    let needs =
-        (basis.costs_cad.iter()).map(|&cost| cash_rows::needs([quantity, cost], rate, lots));
+    let needs = (pool.costs.iter())
+        .map(|&cost| cash_rows::needs(piece, [pool.shares, cost], rate, pool.lots));
     needs.max().unwrap_or(0)
 }
 
@@ -181,6 +207,7 @@ pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
 /// lot's index and whether it is a bond.
 fn offering(request: &Request, offered: &[(usize, bool)]) -> Result<rule::Request, String> {
     let seen: BTreeSet<usize> = offered.iter().map(|(at, _)| *at).collect();
+    let pools = pools(request);
     let lots = (offered.iter())
         .map(|&(at, bond)| {
             let lot = &request.lots[at];
@@ -193,7 +220,7 @@ fn offering(request: &Request, offered: &[(usize, bool)]) -> Result<rule::Reques
                 holding_started: lot.holding_started,
                 acquired: lot.acquired,
                 pool: pool(request, at),
-                canadian_needs: canadian_needs(request, at),
+                canadian_needs: canadian_needs(request, &pools, at),
                 us_needs: 0,
                 bond,
             }

@@ -246,17 +246,16 @@ pub(crate) fn smallest(quantity: Decimal) -> Decimal {
     quantity.min(Decimal::ONE)
 }
 
-/// The cents the smallest sale of a lot of `quantity` shares must bring after
-/// its charges for no sale of it to be booked at a loss against `cost`, the
-/// cost of the whole lot in money of which `rate` (in `books::postings::RATE`)
-/// US dollars buy one, averaged over `lots` lots: the proved `choice::needs`,
+/// The cents a lot's smallest sale, of `piece` shares, must bring after its
+/// charges for no sale of it to be booked at a loss against `cost`, the cost of
+/// `quantity` shares in money of which `rate` (in `books::postings::RATE`) US
+/// dollars buy one, averaged over their `lots` lots: the proved `choice::needs`,
 /// and more than any sale brings when no cents are enough or a figure does not
 /// fit the cent book.
-pub(crate) fn needs([quantity, cost]: [Decimal; 2], rate: u64, lots: u64) -> u64 {
+pub(crate) fn needs(piece: Decimal, [quantity, cost]: [Decimal; 2], rate: u64, lots: u64) -> u64 {
     let up = rust_decimal::RoundingStrategy::ToPositiveInfinity;
     let cost = to_cents(cost.round_dp_with_strategy(2, up));
-    let (Ok(piece), Ok(units), Some(cost)) = (shares(smallest(quantity)), shares(quantity), cost)
-    else {
+    let (Ok(piece), Ok(units), Some(cost)) = (shares(piece), shares(quantity), cost) else {
         return u64::MAX;
     };
     let held = choice::Holding { units, cost, lots };
