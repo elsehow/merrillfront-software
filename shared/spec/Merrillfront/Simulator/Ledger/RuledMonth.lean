@@ -292,7 +292,7 @@ theorem watch_places {sleeve : books.lots.Sleeve books.Books} {ticks : alloc.vec
     places.val = offers.val.map (·.rank.reference) := by
   obtain ⟨count, -, h⟩ := bind_returned h
   have all := counted (·.2.2) (·.2.1) (Option.map (·.2)) offers.val.length
-    (fun n places => places.val = (offers.val.take n).map (·.rank.reference)) ?_ rfl (by simp) h places rfl
+    (fun n places => places.val = (offers.val.take n).map (·.rank.reference)) ?_ rfl (by simp [alloc.vec.Vec.with_capacity]) h places rfl
   · rwa [List.take_length] at all
   rintro ⟨all, places, i⟩ r le so_far e
   simp only at le so_far

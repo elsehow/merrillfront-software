@@ -183,7 +183,7 @@ fn offers<S: Inherit>(
     today: u64,
 ) -> Option<Vec<Offer>> {
     let tickets = &sleeve.index.lots;
-    let mut all: Vec<Offer> = Vec::new();
+    let mut all: Vec<Offer> = Vec::with_capacity(tickets.len());
     let mut i = 0;
     while i < tickets.len() {
         let t = &tickets[i];
@@ -202,24 +202,24 @@ fn offers<S: Inherit>(
     Some(all)
 }
 
-/// Whether the next lot is `a`'s at `i` rather than `b`'s at `j`.
-fn first(a: &Vec<Offer>, i: usize, b: &Vec<Offer>, j: usize) -> bool {
+/// Whether the next lot is the one at `a`'s place `i` rather than at `b`'s `j`.
+fn first(offers: &Vec<Offer>, a: &Vec<usize>, i: usize, b: &Vec<usize>, j: usize) -> bool {
     if i >= a.len() {
         false
     } else if j >= b.len() {
         true
     } else {
-        reached_before(a[i].rank, b[j].rank)
+        reached_before(offers[a[i]].rank, offers[b[j]].rank)
     }
 }
 
-/// Two lists in the order of a walk, as one.
-fn merged(a: &Vec<Offer>, b: &Vec<Offer>) -> Vec<Offer> {
+/// Two lists of places in the order of a walk, as one.
+fn merged(offers: &Vec<Offer>, a: &Vec<usize>, b: &Vec<usize>) -> Vec<usize> {
     let count = a.len() + b.len();
-    let mut all: Vec<Offer> = Vec::new();
+    let mut all: Vec<usize> = Vec::with_capacity(count);
     let (mut i, mut j) = (0, 0);
     while i + j < count {
-        if first(a, i, b, j) {
+        if first(offers, a, i, b, j) {
             all.push(a[i]);
             i += 1;
         } else {
@@ -230,21 +230,50 @@ fn merged(a: &Vec<Offer>, b: &Vec<Offer>) -> Vec<Offer> {
     all
 }
 
-/// The `count` of `offers` from `from` on, in the order of a walk.
-fn sorted(offers: &Vec<Offer>, from: usize, count: usize) -> Vec<Offer> {
+/// The places `from` and the next of `offers`, in the order of a walk.
+fn pair(offers: &Vec<Offer>, from: usize) -> Vec<usize> {
+    let next = from + 1;
+    let mut two = Vec::with_capacity(2);
+    if reached_before(offers[from].rank, offers[next].rank) {
+        two.push(from);
+        two.push(next);
+    } else {
+        two.push(next);
+        two.push(from);
+    }
+    two
+}
+
+/// The places of the `count` of `offers` from `from` on, in the order of a walk.
+fn sorted(offers: &Vec<Offer>, from: usize, count: usize) -> Vec<usize> {
     if count == 0 {
         return Vec::new();
     }
     if count == 1 {
-        let mut one = Vec::new();
-        one.push(offers[from]);
+        let mut one = Vec::with_capacity(1);
+        one.push(from);
         return one;
+    }
+    if count == 2 {
+        return pair(offers, from);
     }
     let half = count / 2;
     merged(
+        offers,
         &sorted(offers, from, half),
         &sorted(offers, from + half, count - half),
     )
+}
+
+/// The lots of `offers` at `places`.
+fn placed(offers: &Vec<Offer>, places: &Vec<usize>) -> Vec<Offer> {
+    let mut all: Vec<Offer> = Vec::with_capacity(places.len());
+    let mut i = 0;
+    while i < places.len() {
+        all.push(offers[places[i]]);
+        i += 1;
+    }
+    all
 }
 
 /// The lots of a sleeve in the order of a walk, or none in a month that `sells`
@@ -260,7 +289,7 @@ fn offered<S: Inherit>(
         return Some(Vec::new());
     }
     match offers(sleeve, ticks, quote, today) {
-        Some(all) => Some(sorted(&all, 0, all.len())),
+        Some(all) => Some(placed(&all, &sorted(&all, 0, all.len()))),
         None => None,
     }
 }

@@ -82,7 +82,13 @@ fn least(rate: u64, piece: u64, units: u64, all: u64, held: Holding) -> u64 {
         return 0;
     }
     let whole = match needs(rate, piece, held) {
-        Some(cents) => narrow(up(cents as u128 * all as u128, units as u128)),
+        Some(cents) => {
+            if units == all {
+                Some(cents)
+            } else {
+                narrow(up(cents as u128 * all as u128, units as u128))
+            }
+        }
         None => None,
     };
     match whole {
@@ -191,8 +197,8 @@ fn watch<S: Inherit>(
     offers: &Vec<Offer>,
 ) -> Option<(Vec<Watched>, Vec<usize>)> {
     let count = lots_of(&sleeve.index);
-    let mut all: Vec<Watched> = Vec::new();
-    let mut places: Vec<usize> = Vec::new();
+    let mut all: Vec<Watched> = Vec::with_capacity(offers.len());
+    let mut places: Vec<usize> = Vec::with_capacity(offers.len());
     let mut i = 0;
     while i < offers.len() {
         let place = offers[i].rank.reference;

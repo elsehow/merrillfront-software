@@ -114,7 +114,7 @@ pub fn reached_before(a: Rank, b: Rank) -> bool {
 /// How far `cost` lies from `worth`, above or below, in trillionths of `worth`
 /// rounded down. None when the worth is nothing or a figure does not fit.
 pub fn distance(worth: u128, cost: u128) -> Option<u128> {
-    if worth == 0 || worth > u128::MAX / 10 {
+    if worth == 0 || worth > u128::MAX / 10_000 {
         return None;
     }
     let apart = if worth > cost {
@@ -122,13 +122,13 @@ pub fn distance(worth: u128, cost: u128) -> Option<u128> {
     } else {
         cost - worth
     };
-    // Long division, a decimal digit at a time.
+    // Long division, four decimal digits at a time.
     let mut found = apart / worth;
     let mut rest = apart % worth;
-    let mut digits = 0u32;
-    while digits < 12 {
-        let next = rest * 10;
-        let Some(shifted) = found.checked_mul(10) else {
+    let mut steps = 0u32;
+    while steps < 3 {
+        let next = rest * 10_000;
+        let Some(shifted) = found.checked_mul(10_000) else {
             return None;
         };
         let Some(longer) = shifted.checked_add(next / worth) else {
@@ -136,7 +136,7 @@ pub fn distance(worth: u128, cost: u128) -> Option<u128> {
         };
         found = longer;
         rest = next % worth;
-        digits += 1;
+        steps += 1;
     }
     Some(found)
 }

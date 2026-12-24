@@ -1178,13 +1178,229 @@ def answer.held_back
   let lost ← answer.loses charges price left watched.needs pieces
   answer.barred gate may watched.lot lost
 
+/-- [books::answer::reaching]:
+    Source: 'src/answer.rs', lines 148:0-154:1 -/
+def answer.reaching
+  (size : Std.Usize) («at» : Std.Usize) : Result Std.Usize := do
+  if «at» < size
+  then ok size
+  else if «at» = core.num.Usize.MAX
+       then ok size
+       else «at» + 1#usize
+
+/-- [books::answer::sizes]: loop body 0:
+    Source: 'src/answer.rs', lines 161:4-165:5 -/
+@[rust_loop_body]
+def answer.sizes_loop.body
+  (watched : Slice answer.Watched) (securities : Std.Usize) (pools : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize × Std.Usize) (Std.Usize ×
+    Std.Usize))
+  := do
+  let i1 := Slice.len watched
+  if i < i1
+  then
+    let w ← Slice.index_usize watched i
+    let securities1 ← answer.reaching securities w.lot.security
+    let pools1 ← answer.reaching pools w.lot.pool
+    let i2 ← i + 1#usize
+    ok (cont (securities1, pools1, i2))
+  else ok (done (securities, pools))
+
+/-- [books::answer::sizes]: loop 0:
+    Source: 'src/answer.rs', lines 161:4-165:5 -/
+@[rust_loop]
+def answer.sizes_loop
+  (watched : Slice answer.Watched) (securities : Std.Usize) (pools : Std.Usize)
+  (i : Std.Usize) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (securities1, pools1, i1) => answer.sizes_loop.body watched
+      securities1 pools1 i1)
+    (securities, pools, i)
+
+/-- [books::answer::sizes]:
+    Source: 'src/answer.rs', lines 158:0-167:1 -/
+@[reducible]
+def answer.sizes
+  (watched : Slice answer.Watched) : Result (Std.Usize × Std.Usize) := do
+  answer.sizes_loop watched 0#usize 0#usize 0#usize
+
+/-- [books::answer::pool_barred]: loop body 0:
+    Source: 'src/answer.rs', lines 174:4-179:5 -/
+@[rust_loop_body]
+def answer.pool_barred_loop0.body
+  (buys : Slice basket.Bought) (pool : Std.Usize) (found : Bool)
+  (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  let i1 := Slice.len buys
+  if i < i1
+  then
+    let b ← Slice.index_usize buys i
+    let found1 ← if b.pool = pool
+                   then ok true
+                   else ok found
+    let i2 ← i + 1#usize
+    ok (cont (found1, i2))
+  else ok (done found)
+
+/-- [books::answer::pool_barred]: loop 0:
+    Source: 'src/answer.rs', lines 174:4-179:5 -/
+@[rust_loop]
+def answer.pool_barred_loop0
+  (buys : Slice basket.Bought) (pool : Std.Usize) (found : Bool)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (found1, i1) => answer.pool_barred_loop0.body buys pool found1 i1)
+    (found, i)
+
+/-- [books::answer::pool_barred]: loop body 1:
+    Source: 'src/answer.rs', lines 181:4-187:5 -/
+@[rust_loop_body]
+def answer.pool_barred_loop1.body
+  (gate : answer.Gate) (pool : Std.Usize) (found : Bool) (j : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  let i := alloc.vec.Vec.len gate.near
+  if j < i
+  then
+    let lot ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        basket.HeldLot) gate.near j
+    let found1 ←
+      if lot.pool = pool
+      then
+        do
+        let b ← basket.near lot.day gate.today gate.window
+        if b
+        then ok true
+        else ok found
+      else ok found
+    let j1 ← j + 1#usize
+    ok (cont (found1, j1))
+  else ok (done found)
+
+/-- [books::answer::pool_barred]: loop 1:
+    Source: 'src/answer.rs', lines 181:4-187:5 -/
+@[rust_loop]
+def answer.pool_barred_loop1
+  (gate : answer.Gate) (pool : Std.Usize) (found : Bool) (j : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (found1, j1) => answer.pool_barred_loop1.body gate pool found1 j1)
+    (found, j)
+
+/-- [books::answer::pool_barred]:
+    Source: 'src/answer.rs', lines 171:0-189:1 -/
+def answer.pool_barred
+  (gate : answer.Gate) (buys : Slice basket.Bought) (pool : Std.Usize) :
+  Result Bool
+  := do
+  let found ← answer.pool_barred_loop0 buys pool false 0#usize
+  answer.pool_barred_loop1 gate pool found 0#usize
+
+/-- [books::answer::securities_barred]: loop body 0:
+    Source: 'src/answer.rs', lines 196:4-213:5 -/
+@[rust_loop_body]
+def answer.securities_barred_loop.body
+  (gate : answer.Gate) (buys : Slice basket.Bought) (count : Std.Usize)
+  (all : alloc.vec.Vec Bool) (security : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Bool) × Std.Usize) (alloc.vec.Vec Bool))
+  := do
+  if security < count
+  then
+    let s := alloc.vec.Vec.deref gate.near
+    let s1 := alloc.vec.Vec.deref gate.related
+    let bar ←
+      basket.bars { security, pool := 0#usize, day := gate.today } false s buys
+        s1 gate.today gate.window
+    let all1 ← alloc.vec.Vec.push all bar
+    let security1 ← security + 1#usize
+    ok (cont (all1, security1))
+  else ok (done all)
+
+/-- [books::answer::securities_barred]: loop 0:
+    Source: 'src/answer.rs', lines 196:4-213:5 -/
+@[rust_loop]
+def answer.securities_barred_loop
+  (gate : answer.Gate) (buys : Slice basket.Bought) (count : Std.Usize)
+  (all : alloc.vec.Vec Bool) (security : Std.Usize) :
+  Result (alloc.vec.Vec Bool)
+  := do
+  loop
+    (fun (all1, security1) => answer.securities_barred_loop.body gate buys
+      count all1 security1)
+    (all, security)
+
+/-- [books::answer::securities_barred]:
+    Source: 'src/answer.rs', lines 193:0-215:1 -/
+def answer.securities_barred
+  (gate : answer.Gate) (buys : Slice basket.Bought) (count : Std.Usize) :
+  Result (alloc.vec.Vec Bool)
+  := do
+  let all := alloc.vec.Vec.with_capacity Bool count
+  answer.securities_barred_loop gate buys count all 0#usize
+
+/-- [books::answer::pools_barred]: loop body 0:
+    Source: 'src/answer.rs', lines 222:4-225:5 -/
+@[rust_loop_body]
+def answer.pools_barred_loop.body
+  (gate : answer.Gate) (buys : Slice basket.Bought) (count : Std.Usize)
+  (all : alloc.vec.Vec Bool) (pool : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Bool) × Std.Usize) (alloc.vec.Vec Bool))
+  := do
+  if pool < count
+  then
+    let b ← answer.pool_barred gate buys pool
+    let all1 ← alloc.vec.Vec.push all b
+    let pool1 ← pool + 1#usize
+    ok (cont (all1, pool1))
+  else ok (done all)
+
+/-- [books::answer::pools_barred]: loop 0:
+    Source: 'src/answer.rs', lines 222:4-225:5 -/
+@[rust_loop]
+def answer.pools_barred_loop
+  (gate : answer.Gate) (buys : Slice basket.Bought) (count : Std.Usize)
+  (all : alloc.vec.Vec Bool) (pool : Std.Usize) :
+  Result (alloc.vec.Vec Bool)
+  := do
+  loop
+    (fun (all1, pool1) => answer.pools_barred_loop.body gate buys count all1
+      pool1)
+    (all, pool)
+
+/-- [books::answer::pools_barred]:
+    Source: 'src/answer.rs', lines 219:0-227:1 -/
+def answer.pools_barred
+  (gate : answer.Gate) (buys : Slice basket.Bought) (count : Std.Usize) :
+  Result (alloc.vec.Vec Bool)
+  := do
+  let all := alloc.vec.Vec.with_capacity Bool count
+  answer.pools_barred_loop gate buys count all 0#usize
+
+/-- [books::answer::clear]:
+    Source: 'src/answer.rs', lines 230:0-232:1 -/
+def answer.clear (list : Slice Bool) («at» : Std.Usize) : Result Bool := do
+  let i := Slice.len list
+  if «at» < i
+  then let b ← Slice.index_usize list «at»
+       ok (¬ b)
+  else ok false
+
 /-- [books::answer::held]: loop body 0:
-    Source: 'src/answer.rs', lines 162:4-175:5 -/
+    Source: 'src/answer.rs', lines 253:4-269:5 -/
 @[rust_loop_body]
 def answer.held_loop.body
   (charges : broker_cash.Charges) (gate : answer.Gate)
   (may : Slice basket.Bought) (offers : Slice choice.Offer)
   (watched : Slice answer.Watched) (alone : Bool)
+  (securities : alloc.vec.Vec Bool) (pools : alloc.vec.Vec Bool)
   (all : alloc.vec.Vec choice.Offer) (i : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec choice.Offer) × Std.Usize)
     (alloc.vec.Vec choice.Offer))
@@ -1194,32 +1410,47 @@ def answer.held_loop.body
   then
     let lot ← Slice.index_usize offers i
     let w ← Slice.index_usize watched i
-    let b ← answer.held_back charges gate may lot.price lot.left w alone
-    let (i2, b1) ← if b
-                     then ok (0#u64, false)
-                     else ok (lot.left, lot.entire)
-    let all1 ← alloc.vec.Vec.push all { lot with left := i2, entire := b1 }
-    let i3 ← i + 1#usize
-    ok (cont (all1, i3))
+    let s := alloc.vec.Vec.deref securities
+    let b ← answer.clear s w.lot.security
+    let free ←
+      if b
+      then let s1 := alloc.vec.Vec.deref pools
+           answer.clear s1 w.lot.pool
+      else ok false
+    let offer ←
+      if free
+      then ok lot
+      else
+        do
+        let b1 ← answer.held_back charges gate may lot.price lot.left w alone
+        let (i2, b2) ←
+          if b1
+          then ok (0#u64, false)
+          else ok (lot.left, lot.entire)
+        ok { lot with left := i2, entire := b2 }
+    let all1 ← alloc.vec.Vec.push all offer
+    let i2 ← i + 1#usize
+    ok (cont (all1, i2))
   else ok (done all)
 
 /-- [books::answer::held]: loop 0:
-    Source: 'src/answer.rs', lines 162:4-175:5 -/
+    Source: 'src/answer.rs', lines 253:4-269:5 -/
 @[rust_loop]
 def answer.held_loop
   (charges : broker_cash.Charges) (gate : answer.Gate)
   (may : Slice basket.Bought) (offers : Slice choice.Offer)
   (watched : Slice answer.Watched) (alone : Bool)
+  (securities : alloc.vec.Vec Bool) (pools : alloc.vec.Vec Bool)
   (all : alloc.vec.Vec choice.Offer) (i : Std.Usize) :
   Result (alloc.vec.Vec choice.Offer)
   := do
   loop
     (fun (all1, i1) => answer.held_loop.body charges gate may offers watched
-      alone all1 i1)
+      alone securities pools all1 i1)
     (all, i)
 
 /-- [books::answer::held]:
-    Source: 'src/answer.rs', lines 149:0-177:1 -/
+    Source: 'src/answer.rs', lines 236:0-271:1 -/
 def answer.held
   (charges : broker_cash.Charges) (gate : answer.Gate)
   (may : Slice basket.Bought) (offers : Slice choice.Offer)
@@ -1231,13 +1462,18 @@ def answer.held
   if i != i1
   then ok none
   else
-    let all ←
-      answer.held_loop charges gate may offers watched alone (alloc.vec.Vec.new
-        choice.Offer) 0#usize
-    ok (some all)
+    let (count, pools) ← answer.sizes watched
+    let securities ← answer.securities_barred gate may count
+    let pools1 ← answer.pools_barred gate may pools
+    let i2 := Slice.len offers
+    let all := alloc.vec.Vec.with_capacity choice.Offer i2
+    let all1 ←
+      answer.held_loop charges gate may offers watched alone securities pools1
+        all 0#usize
+    ok (some all1)
 
 /-- [books::answer::pieces]:
-    Source: 'src/answer.rs', lines 181:0-190:1 -/
+    Source: 'src/answer.rs', lines 275:0-284:1 -/
 def answer.pieces
   (unit : Std.U64) (lot : choice.Offer) (orders : Slice choice.Sold)
   (alone : Bool) :
@@ -1259,7 +1495,7 @@ def answer.pieces
         ok (some i1)
 
 /-- [books::answer::risk]:
-    Source: 'src/answer.rs', lines 193:0-206:1 -/
+    Source: 'src/answer.rs', lines 287:0-300:1 -/
 def answer.risk
   (charges : broker_cash.Charges) (lot : choice.Offer)
   (needs : (Std.U64 × Std.U64)) (sold : Std.U64) (orders : Slice choice.Sold)
@@ -1273,7 +1509,7 @@ def answer.risk
     answer.loses charges lot.price lot.left needs pieces
 
 /-- [books::answer::risks]: loop body 0:
-    Source: 'src/answer.rs', lines 222:4-232:5 -/
+    Source: 'src/answer.rs', lines 316:4-326:5 -/
 @[rust_loop_body]
 def answer.risks_loop.body
   (charges : broker_cash.Charges) (offers : Slice choice.Offer)
@@ -1296,7 +1532,7 @@ def answer.risks_loop.body
   else ok (done all)
 
 /-- [books::answer::risks]: loop 0:
-    Source: 'src/answer.rs', lines 222:4-232:5 -/
+    Source: 'src/answer.rs', lines 316:4-326:5 -/
 @[rust_loop]
 def answer.risks_loop
   (charges : broker_cash.Charges) (offers : Slice choice.Offer)
@@ -1311,7 +1547,7 @@ def answer.risks_loop
     (all, i)
 
 /-- [books::answer::risks]:
-    Source: 'src/answer.rs', lines 209:0-234:1 -/
+    Source: 'src/answer.rs', lines 303:0-328:1 -/
 def answer.risks
   (charges : broker_cash.Charges) (offers : Slice choice.Offer)
   (watched : Slice answer.Watched) (sold : Slice Std.U64)
@@ -1328,13 +1564,14 @@ def answer.risks
     if i2 != i3
     then ok none
     else
-      let all ←
-        answer.risks_loop charges offers watched sold orders alone
-          (alloc.vec.Vec.new (Bool × Bool)) 0#usize
-      ok (some all)
+      let i4 := Slice.len offers
+      let all := alloc.vec.Vec.with_capacity (Bool × Bool) i4
+      let all1 ←
+        answer.risks_loop charges offers watched sold orders alone all 0#usize
+      ok (some all1)
 
 /-- [books::answer::refused]: loop body 0:
-    Source: 'src/answer.rs', lines 240:4-245:5 -/
+    Source: 'src/answer.rs', lines 334:4-339:5 -/
 @[rust_loop_body]
 def answer.refused_loop.body
   (gate : answer.Gate) (buys : Slice basket.Bought)
@@ -1360,7 +1597,7 @@ def answer.refused_loop.body
   else ok (done found)
 
 /-- [books::answer::refused]: loop 0:
-    Source: 'src/answer.rs', lines 240:4-245:5 -/
+    Source: 'src/answer.rs', lines 334:4-339:5 -/
 @[rust_loop]
 def answer.refused_loop
   (gate : answer.Gate) (buys : Slice basket.Bought)
@@ -1374,7 +1611,7 @@ def answer.refused_loop
     (found, i)
 
 /-- [books::answer::refused]:
-    Source: 'src/answer.rs', lines 237:0-247:1 -/
+    Source: 'src/answer.rs', lines 331:0-341:1 -/
 @[reducible]
 def answer.refused
   (gate : answer.Gate) (buys : Slice basket.Bought)
@@ -1384,7 +1621,7 @@ def answer.refused
   answer.refused_loop gate buys watched lost false 0#usize
 
 /-- [books::answer::buys_some]:
-    Source: 'src/answer.rs', lines 250:0-258:1 -/
+    Source: 'src/answer.rs', lines 344:0-352:1 -/
 def answer.buys_some
   (quote : Option broker_cash.Quote) (bought : Option broker_cash.Bought) :
   Result Bool
@@ -1544,7 +1781,7 @@ def decide.orders
         choice.joined s2 stocks s3
 
 /-- [books::answer::checked]:
-    Source: 'src/answer.rs', lines 262:0-301:1 -/
+    Source: 'src/answer.rs', lines 356:0-395:1 -/
 def answer.checked
   (r : decide.Request) (gate : answer.Gate) (decision : decide.Decision)
   (alone : Bool) :
@@ -1591,7 +1828,7 @@ def answer.checked
           ok (some ({ decision, bonds, stocks }, bad))
 
 /-- [books::answer::exchanged]:
-    Source: 'src/answer.rs', lines 304:0-315:1 -/
+    Source: 'src/answer.rs', lines 398:0-409:1 -/
 def answer.exchanged
   (r : decide.Request) (bonds : alloc.vec.Vec choice.Offer)
   (stocks : alloc.vec.Vec choice.Offer) :
@@ -6035,7 +6272,7 @@ def decide.decide (request : decide.Request) : Result decide.Answer := do
   else ok decide.Answer.Unfit
 
 /-- [books::answer::ask]:
-    Source: 'src/answer.rs', lines 319:0-341:1 -/
+    Source: 'src/answer.rs', lines 413:0-435:1 -/
 def answer.ask
   (r : decide.Request) (gate : answer.Gate) (alone : Bool) :
   Result answer.Asking
@@ -6073,7 +6310,7 @@ def answer.ask
       | decide.Answer.TooLarge => ok answer.Asking.TooLarge
 
 /-- [books::answer::again]:
-    Source: 'src/answer.rs', lines 344:0-351:1 -/
+    Source: 'src/answer.rs', lines 438:0-445:1 -/
 def answer.again
   (r : decide.Request) (gate : answer.Gate) (first : answer.Chosen) :
   Result answer.Answered
@@ -6087,7 +6324,7 @@ def answer.again
   | answer.Asking.TooLarge => ok answer.Answered.TooLarge
 
 /-- [books::answer::answer]:
-    Source: 'src/answer.rs', lines 354:0-367:1
+    Source: 'src/answer.rs', lines 448:0-461:1
     Visibility: public -/
 def answer.answer
   (request : decide.Request) (gate : answer.Gate) :
@@ -8164,13 +8401,13 @@ structure choice.Book where
     Visibility: public -/
 @[rust_loop_body]
 def choice.distance_loop.body
-  (worth : Std.U128) (found : Std.U128) (rest : Std.U128) (digits : Std.U32) :
+  (worth : Std.U128) (found : Std.U128) (rest : Std.U128) (steps : Std.U32) :
   Result (ControlFlow (Std.U128 × Std.U128 × Std.U32) (Option Std.U128))
   := do
-  if digits < 12#u32
+  if steps < 3#u32
   then
-    let next ← rest * 10#u128
-    let o ← lift (U128.checked_mul found 10#u128)
+    let next ← rest * 10000#u128
+    let o ← lift (U128.checked_mul found 10000#u128)
     match o with
     | none => ok (done none)
     | some shifted =>
@@ -8180,8 +8417,8 @@ def choice.distance_loop.body
       | none => ok (done none)
       | some longer =>
         let rest1 ← next % worth
-        let digits1 ← digits + 1#u32
-        ok (cont (longer, rest1, digits1))
+        let steps1 ← steps + 1#u32
+        ok (cont (longer, rest1, steps1))
   else ok (done (some found))
 
 /-- [books::choice::distance]: loop 0:
@@ -8189,13 +8426,13 @@ def choice.distance_loop.body
     Visibility: public -/
 @[rust_loop]
 def choice.distance_loop
-  (worth : Std.U128) (found : Std.U128) (rest : Std.U128) (digits : Std.U32) :
+  (worth : Std.U128) (found : Std.U128) (rest : Std.U128) (steps : Std.U32) :
   Result (Option Std.U128)
   := do
   loop
-    (fun (found1, rest1, digits1) => choice.distance_loop.body worth found1
-      rest1 digits1)
-    (found, rest, digits)
+    (fun (found1, rest1, steps1) => choice.distance_loop.body worth found1
+      rest1 steps1)
+    (found, rest, steps)
 
 /-- [books::choice::distance]:
     Source: 'src/choice.rs', lines 116:0-142:1
@@ -8205,7 +8442,7 @@ def choice.distance
   if worth = 0#u128
   then ok none
   else
-    let i ← core.num.U128.MAX / 10#u128
+    let i ← core.num.U128.MAX / 10000#u128
     if worth > i
     then ok none
     else
@@ -17307,7 +17544,7 @@ def month.lots_of (index : lots.Index) : Result (alloc.vec.Vec Std.U64) := do
   month.lots_of_loop index.lots count 0#usize
 
 /-- [books::month::least]:
-    Source: 'src/month.rs', lines 80:0-92:1 -/
+    Source: 'src/month.rs', lines 80:0-98:1 -/
 def month.least
   (rate : Std.U64) (piece : Std.U64) (units : Std.U64) (all : Std.U64)
   (held : choice.Holding) :
@@ -17321,33 +17558,36 @@ def month.least
       match o with
       | none => ok none
       | some cents =>
-        do
-        let i ← lift (UScalar.cast .U128 cents)
-        let i1 ← lift (UScalar.cast .U128 all)
-        let i2 ← i * i1
-        let i3 ← lift (UScalar.cast .U128 units)
-        let i4 ← choice.up i2 i3
-        broker_cash.narrow i4
+        if units = all
+        then ok o
+        else
+          do
+          let i ← lift (UScalar.cast .U128 cents)
+          let i1 ← lift (UScalar.cast .U128 all)
+          let i2 ← i * i1
+          let i3 ← lift (UScalar.cast .U128 units)
+          let i4 ← choice.up i2 i3
+          broker_cash.narrow i4
     match whole with
     | none => ok core.num.U64.MAX
     | some cents => ok cents
 
 /-- [books::month::least_of]:
-    Source: 'src/month.rs', lines 95:0-101:1 -/
+    Source: 'src/month.rs', lines 101:0-107:1 -/
 def month.least_of (a : Std.U64) (b : Std.U64) : Result Std.U64 := do
   if a < b
   then ok a
   else ok b
 
 /-- [books::month::most_of]:
-    Source: 'src/month.rs', lines 104:0-110:1 -/
+    Source: 'src/month.rs', lines 110:0-116:1 -/
 def month.most_of (a : Std.U64) (b : Std.U64) : Result Std.U64 := do
   if a < b
   then ok b
   else ok a
 
 /-- [books::month::watched]:
-    Source: 'src/month.rs', lines 116:0-184:1 -/
+    Source: 'src/month.rs', lines 122:0-190:1 -/
 def month.watched
   {S : Type _} (lotsInheritInst : lots.Inherit S) (sleeve : lots.Sleeve S)
   (count : alloc.vec.Vec Std.U64) (ticks : alloc.vec.Vec Std.U64)
@@ -17439,7 +17679,7 @@ def month.watched
                   })
 
 /-- [books::month::watch]: loop body 0:
-    Source: 'src/month.rs', lines 197:4-207:1 -/
+    Source: 'src/month.rs', lines 203:4-213:1 -/
 @[rust_loop_body]
 def month.watch_loop.body
   {S : Type _} (lotsInheritInst : lots.Inherit S) (i : lots.Index)
@@ -17471,7 +17711,7 @@ def month.watch_loop.body
   else ok (done (some (all, places)))
 
 /-- [books::month::watch]: loop 0:
-    Source: 'src/month.rs', lines 197:4-207:1 -/
+    Source: 'src/month.rs', lines 203:4-213:1 -/
 @[rust_loop]
 def month.watch_loop
   {S : Type _} (lotsInheritInst : lots.Inherit S) (i : lots.Index)
@@ -17488,7 +17728,7 @@ def month.watch_loop
     (all, places, i1)
 
 /-- [books::month::watch]:
-    Source: 'src/month.rs', lines 187:0-207:1 -/
+    Source: 'src/month.rs', lines 193:0-213:1 -/
 def month.watch
   {S : Type _} (lotsInheritInst : lots.Inherit S) (sleeve : lots.Sleeve S)
   (ticks : alloc.vec.Vec Std.U64) (fx : Std.U64)
@@ -17496,12 +17736,15 @@ def month.watch
   Result (Option ((alloc.vec.Vec answer.Watched) × (alloc.vec.Vec Std.Usize)))
   := do
   let count ← month.lots_of sleeve.index
+  let i := alloc.vec.Vec.len offers
+  let all := alloc.vec.Vec.with_capacity answer.Watched i
+  let i1 := alloc.vec.Vec.len offers
+  let places := alloc.vec.Vec.with_capacity Std.Usize i1
   month.watch_loop lotsInheritInst sleeve.index sleeve.shards sleeve.losses
-    ticks fx offers count (alloc.vec.Vec.new answer.Watched) (alloc.vec.Vec.new
-    Std.Usize) 0#usize
+    ticks fx offers count all places 0#usize
 
 /-- [books::month::near_lots]: loop body 0:
-    Source: 'src/month.rs', lines 213:4-223:5 -/
+    Source: 'src/month.rs', lines 219:4-229:5 -/
 @[rust_loop_body]
 def month.near_lots_loop.body
   (index : lots.Index) (today : Std.U64) (all : alloc.vec.Vec basket.HeldLot)
@@ -17529,7 +17772,7 @@ def month.near_lots_loop.body
   else ok (done all)
 
 /-- [books::month::near_lots]: loop 0:
-    Source: 'src/month.rs', lines 213:4-223:5 -/
+    Source: 'src/month.rs', lines 219:4-229:5 -/
 @[rust_loop]
 def month.near_lots_loop
   (index : lots.Index) (today : Std.U64) (all : alloc.vec.Vec basket.HeldLot)
@@ -17541,7 +17784,7 @@ def month.near_lots_loop
     (all, i)
 
 /-- [books::month::near_lots]:
-    Source: 'src/month.rs', lines 210:0-225:1 -/
+    Source: 'src/month.rs', lines 216:0-231:1 -/
 @[reducible]
 def month.near_lots
   (index : lots.Index) (today : Std.U64) (found : alloc.vec.Vec basket.HeldLot)
@@ -17551,7 +17794,7 @@ def month.near_lots
   month.near_lots_loop index today found 0#usize
 
 /-- [books::month::near_fund]:
-    Source: 'src/month.rs', lines 228:0-245:1 -/
+    Source: 'src/month.rs', lines 234:0-251:1 -/
 def month.near_fund
   (found : alloc.vec.Vec basket.HeldLot) (security : Std.Usize)
   (bought : Option Std.U64) (today : Std.U64) :
@@ -17569,7 +17812,7 @@ def month.near_fund
     else ok found
 
 /-- [books::month::near_funds]: loop body 0:
-    Source: 'src/month.rs', lines 256:4-260:5 -/
+    Source: 'src/month.rs', lines 262:4-266:5 -/
 @[rust_loop_body]
 def month.near_funds_loop.body
   (bought : alloc.vec.Vec (Array (Option Std.U64) 2#usize))
@@ -17602,7 +17845,7 @@ def month.near_funds_loop.body
   else ok (done all)
 
 /-- [books::month::near_funds]: loop 0:
-    Source: 'src/month.rs', lines 256:4-260:5 -/
+    Source: 'src/month.rs', lines 262:4-266:5 -/
 @[rust_loop]
 def month.near_funds_loop
   (bought : alloc.vec.Vec (Array (Option Std.U64) 2#usize))
@@ -17615,7 +17858,7 @@ def month.near_funds_loop
     (all, a)
 
 /-- [books::month::near_funds]:
-    Source: 'src/month.rs', lines 248:0-262:1 -/
+    Source: 'src/month.rs', lines 254:0-268:1 -/
 @[reducible]
 def month.near_funds
   (bought : alloc.vec.Vec (Array (Option Std.U64) 2#usize))
@@ -17626,7 +17869,7 @@ def month.near_funds
   month.near_funds_loop bought funds today found 0#usize
 
 /-- [books::month::more_of]:
-    Source: 'src/month.rs', lines 265:0-274:1 -/
+    Source: 'src/month.rs', lines 271:0-280:1 -/
 def month.more_of
   (found : alloc.vec.Vec basket.Bought) (security : Std.Usize)
   (before : Std.U64) (after : Std.U64) :
@@ -17639,7 +17882,7 @@ def month.more_of
   else ok found
 
 /-- [books::month::sheltered]: loop body 0:
-    Source: 'src/month.rs', lines 284:4-289:5 -/
+    Source: 'src/month.rs', lines 290:4-295:5 -/
 @[rust_loop_body]
 def month.sheltered_loop.body
   (funds : alloc.vec.Vec (Array Std.Usize 2#usize))
@@ -17678,7 +17921,7 @@ def month.sheltered_loop.body
   else ok (done all)
 
 /-- [books::month::sheltered]: loop 0:
-    Source: 'src/month.rs', lines 284:4-289:5 -/
+    Source: 'src/month.rs', lines 290:4-295:5 -/
 @[rust_loop]
 def month.sheltered_loop
   (funds : alloc.vec.Vec (Array Std.Usize 2#usize))
@@ -17692,7 +17935,7 @@ def month.sheltered_loop
     (all, a)
 
 /-- [books::month::sheltered]:
-    Source: 'src/month.rs', lines 277:0-291:1 -/
+    Source: 'src/month.rs', lines 283:0-297:1 -/
 @[reducible]
 def month.sheltered
   (funds : alloc.vec.Vec (Array Std.Usize 2#usize))
@@ -17704,7 +17947,7 @@ def month.sheltered
     0#usize
 
 /-- [books::month::joins]:
-    Source: 'src/month.rs', lines 294:0-300:1 -/
+    Source: 'src/month.rs', lines 300:0-306:1 -/
 def month.joins
   {S : Type _} (sleeve : lots.Sleeve S) : Result basket.Bought := do
   ok
@@ -17731,7 +17974,7 @@ structure request.Rule where
   related : alloc.vec.Vec basket.Related
 
 /-- [books::month::gate]:
-    Source: 'src/month.rs', lines 303:0-339:1 -/
+    Source: 'src/month.rs', lines 309:0-345:1 -/
 def month.gate
   {S : Type _} (lotsInheritInst : lots.Inherit S) (run : ledger.Ledger S)
   (rule : request.Rule) (today : Std.U64) (r : decide.Request) :
@@ -17789,7 +18032,7 @@ def month.gate
 @[global_simps, irreducible] def request.LEAST : Std.U64 := 100000#u64
 
 /-- [books::month::units_of]:
-    Source: 'src/month.rs', lines 342:0-347:1 -/
+    Source: 'src/month.rs', lines 348:0-353:1 -/
 def month.units_of
   (sold : Std.U64) (ticks : Std.U64) : Result (Option Std.U64) := do
   let i ← sold % request.LEAST
@@ -17799,7 +18042,7 @@ def month.units_of
        ok (U64.checked_mul i1 ticks)
 
 /-- [books::month::placed]: loop body 0:
-    Source: 'src/month.rs', lines 360:4-380:1 -/
+    Source: 'src/month.rs', lines 366:4-386:1 -/
 @[rust_loop_body]
 def month.placed_loop.body
   (v : alloc.vec.Vec (lots.Ticket lots.Scheduling))
@@ -17860,7 +18103,7 @@ def month.placed_loop.body
   else ok (done (some (parts, pools)))
 
 /-- [books::month::placed]: loop 0:
-    Source: 'src/month.rs', lines 360:4-380:1 -/
+    Source: 'src/month.rs', lines 366:4-386:1 -/
 @[rust_loop]
 def month.placed_loop
   (v : alloc.vec.Vec (lots.Ticket lots.Scheduling))
@@ -17875,7 +18118,7 @@ def month.placed_loop
     (parts, pools, j)
 
 /-- [books::month::placed]:
-    Source: 'src/month.rs', lines 351:0-380:1 -/
+    Source: 'src/month.rs', lines 357:0-386:1 -/
 def month.placed
   (index : lots.Index) (ticks : alloc.vec.Vec Std.U64)
   (places : alloc.vec.Vec Std.Usize) (sold : alloc.vec.Vec Std.U64) :
@@ -17888,7 +18131,7 @@ def month.placed
   month.placed_loop index.lots ticks places sold parts pools 0#usize
 
 /-- [books::month::charge]:
-    Source: 'src/month.rs', lines 384:0-405:1 -/
+    Source: 'src/month.rs', lines 390:0-411:1 -/
 def month.charge
   (units : Std.U64) (ticks : Std.U64) (quote : Std.U64)
   (charges : broker_cash.Charges) :
@@ -17930,7 +18173,7 @@ def month.charge
                 ok (some (charge, i5))
 
 /-- [books::month::charged]: loop body 0:
-    Source: 'src/month.rs', lines 418:4-431:1 -/
+    Source: 'src/month.rs', lines 424:4-437:1 -/
 @[rust_loop_body]
 def month.charged_loop.body
   (pools : alloc.vec.Vec Std.U64) (ticks : alloc.vec.Vec Std.U64)
@@ -17972,7 +18215,7 @@ def month.charged_loop.body
   else ok (done (some (each, all, over)))
 
 /-- [books::month::charged]: loop 0:
-    Source: 'src/month.rs', lines 418:4-431:1 -/
+    Source: 'src/month.rs', lines 424:4-437:1 -/
 @[rust_loop]
 def month.charged_loop
   (pools : alloc.vec.Vec Std.U64) (ticks : alloc.vec.Vec Std.U64)
@@ -17987,7 +18230,7 @@ def month.charged_loop
     (each, all, over, p)
 
 /-- [books::month::charged]:
-    Source: 'src/month.rs', lines 409:0-431:1 -/
+    Source: 'src/month.rs', lines 415:0-437:1 -/
 @[reducible]
 def month.charged
   (pools : alloc.vec.Vec Std.U64) (ticks : alloc.vec.Vec Std.U64)
@@ -17998,7 +18241,7 @@ def month.charged
     0#u64 0#u64 0#usize
 
 /-- [books::month::picks]: loop body 0:
-    Source: 'src/month.rs', lines 444:4-461:1 -/
+    Source: 'src/month.rs', lines 450:4-467:1 -/
 @[rust_loop_body]
 def month.picks_loop.body
   (index : lots.Index) (parts : alloc.vec.Vec Std.U64)
@@ -18050,7 +18293,7 @@ def month.picks_loop.body
   else ok (done (some (all, of)))
 
 /-- [books::month::picks]: loop 0:
-    Source: 'src/month.rs', lines 444:4-461:1 -/
+    Source: 'src/month.rs', lines 450:4-467:1 -/
 @[rust_loop]
 def month.picks_loop
   (index : lots.Index) (parts : alloc.vec.Vec Std.U64)
@@ -18065,7 +18308,7 @@ def month.picks_loop
     (all, of, i)
 
 /-- [books::month::picks]:
-    Source: 'src/month.rs', lines 435:0-461:1 -/
+    Source: 'src/month.rs', lines 441:0-467:1 -/
 @[reducible]
 def month.picks
   (index : lots.Index) (parts : alloc.vec.Vec Std.U64)
@@ -18076,7 +18319,7 @@ def month.picks
     (alloc.vec.Vec.new Std.Usize) 0#usize
 
 /-- [books::month::Sales]
-    Source: 'src/month.rs', lines 464:0-471:1 -/
+    Source: 'src/month.rs', lines 470:0-477:1 -/
 structure month.Sales where
   picks : alloc.vec.Vec lots.Pick
   pools : alloc.vec.Vec Std.Usize
@@ -18084,7 +18327,7 @@ structure month.Sales where
   over : Std.U64
 
 /-- [books::month::sales]:
-    Source: 'src/month.rs', lines 473:0-496:1 -/
+    Source: 'src/month.rs', lines 479:0-502:1 -/
 def month.sales
   (index : lots.Index) (ticks : alloc.vec.Vec Std.U64) (quote : Std.U64)
   (charges : broker_cash.Charges) (places : alloc.vec.Vec Std.Usize)
@@ -18109,7 +18352,7 @@ def month.sales
         ok (some { picks, pools := of, charges := all, over })
 
 /-- [books::month::purchase]:
-    Source: 'src/month.rs', lines 500:0-517:1 -/
+    Source: 'src/month.rs', lines 506:0-523:1 -/
 def month.purchase
   (bought : Option broker_cash.Bought) (ticks : Std.U64) :
   Result (Option (Std.U64 × Std.U64))
@@ -18134,7 +18377,7 @@ def month.purchase
           | some charge => ok (some (units, charge))
 
 /-- [books::month::moves]:
-    Source: 'src/month.rs', lines 521:0-529:1 -/
+    Source: 'src/month.rs', lines 527:0-535:1 -/
 def month.moves
   (units : Std.U64) (quote : Std.U64) (after : Std.U64) :
   Result (Option Std.I64)
@@ -18152,7 +18395,7 @@ def month.moves
     | core.result.Result.Err _ => ok none
 
 /-- [books::month::trades]: loop body 0:
-    Source: 'src/month.rs', lines 535:4-546:1 -/
+    Source: 'src/month.rs', lines 541:4-552:1 -/
 @[rust_loop_body]
 def month.trades_loop.body
   (held : alloc.vec.Vec postings.Account) (quote : Array Std.U64 2#usize)
@@ -18194,7 +18437,7 @@ def month.trades_loop.body
   else ok (done (some plan))
 
 /-- [books::month::trades]: loop 0:
-    Source: 'src/month.rs', lines 535:4-546:1 -/
+    Source: 'src/month.rs', lines 541:4-552:1 -/
 @[rust_loop]
 def month.trades_loop
   (held : alloc.vec.Vec postings.Account) (quote : Array Std.U64 2#usize)
@@ -18207,7 +18450,7 @@ def month.trades_loop
     (plan, a)
 
 /-- [books::month::trades]:
-    Source: 'src/month.rs', lines 532:0-546:1 -/
+    Source: 'src/month.rs', lines 538:0-552:1 -/
 @[reducible]
 def month.trades
   (held : alloc.vec.Vec postings.Account) (quote : Array Std.U64 2#usize)
@@ -18218,7 +18461,7 @@ def month.trades
     2#usize)) 0#usize
 
 /-- [books::month::sells]:
-    Source: 'src/month.rs', lines 549:0-557:1 -/
+    Source: 'src/month.rs', lines 555:0-563:1 -/
 def month.sells
   (row : Array Std.I64 2#usize) (turn : choice.Turn) :
   Result (Option (Array Std.I64 2#usize))
@@ -18242,7 +18485,7 @@ def month.sells
   | core.result.Result.Err _ => ok none
 
 /-- [books::month::give]: loop body 0:
-    Source: 'src/month.rs', lines 568:4-587:1 -/
+    Source: 'src/month.rs', lines 574:4-593:1 -/
 @[rust_loop_body]
 def month.give_loop.body
   (places : alloc.vec.Vec Std.Usize) (turns : alloc.vec.Vec choice.Turn)
@@ -18303,7 +18546,7 @@ def month.give_loop.body
   else ok (done (some (), plan, gross))
 
 /-- [books::month::give]: loop 0:
-    Source: 'src/month.rs', lines 568:4-587:1 -/
+    Source: 'src/month.rs', lines 574:4-593:1 -/
 @[rust_loop]
 def month.give_loop
   (plan : alloc.vec.Vec (Array Std.I64 2#usize))
@@ -18319,7 +18562,7 @@ def month.give_loop
     (plan, gross, i)
 
 /-- [books::month::give]:
-    Source: 'src/month.rs', lines 561:0-587:1 -/
+    Source: 'src/month.rs', lines 567:0-593:1 -/
 @[reducible]
 def month.give
   (plan : alloc.vec.Vec (Array Std.I64 2#usize))
@@ -18331,7 +18574,7 @@ def month.give
   month.give_loop plan gross places turns 0#usize
 
 /-- [books::month::order_of]:
-    Source: 'src/month.rs', lines 591:0-646:1 -/
+    Source: 'src/month.rs', lines 597:0-652:1 -/
 def month.order_of
   {S : Type _} (run : ledger.Ledger S) (rule : request.Rule)
   (charges : broker_cash.Charges)
@@ -18430,7 +18673,7 @@ def month.order_of
                           fees1))
 
 /-- [books::month::lost]:
-    Source: 'src/month.rs', lines 649:0-657:1 -/
+    Source: 'src/month.rs', lines 655:0-663:1 -/
 def month.lost
   (losses : alloc.vec.Vec (Option Std.U64)) (pool : Std.Usize)
   (today : Std.U64) :
@@ -18448,7 +18691,7 @@ def month.lost
     | some day => ok (day = today)
 
 /-- [books::month::barred_loss]: loop body 0:
-    Source: 'src/month.rs', lines 669:4-692:1 -/
+    Source: 'src/month.rs', lines 675:4-698:1 -/
 @[rust_loop_body]
 def month.barred_loss_loop.body
   (losses : alloc.vec.Vec (Option Std.U64)) (gate : answer.Gate)
@@ -18480,7 +18723,7 @@ def month.barred_loss_loop.body
   else ok (done i)
 
 /-- [books::month::barred_loss]: loop 0:
-    Source: 'src/month.rs', lines 669:4-692:1 -/
+    Source: 'src/month.rs', lines 675:4-698:1 -/
 @[rust_loop]
 def month.barred_loss_loop
   (losses : alloc.vec.Vec (Option Std.U64)) (gate : answer.Gate)
@@ -18493,7 +18736,7 @@ def month.barred_loss_loop
     i
 
 /-- [books::month::barred_loss]:
-    Source: 'src/month.rs', lines 662:0-692:1 -/
+    Source: 'src/month.rs', lines 668:0-698:1 -/
 @[reducible]
 def month.barred_loss
   (losses : alloc.vec.Vec (Option Std.U64)) (gate : answer.Gate)
@@ -18503,7 +18746,7 @@ def month.barred_loss
   month.barred_loss_loop losses gate bought pools 0#usize
 
 /-- [books::month::check]:
-    Source: 'src/month.rs', lines 695:0-713:1 -/
+    Source: 'src/month.rs', lines 701:0-719:1 -/
 def month.check
   {S : Type _} (run : ledger.Ledger S) (gate : answer.Gate)
   (bought : alloc.vec.Vec basket.Bought) (sleeve : Std.Usize)
@@ -18530,7 +18773,7 @@ def month.check
   else ok (core.result.Result.Ok ())
 
 /-- [books::month::Asked]
-    Source: 'src/month.rs', lines 716:0-726:1
+    Source: 'src/month.rs', lines 722:0-732:1
     Visibility: public -/
 structure month.Asked where
   order : Option ledger.Order
@@ -18542,7 +18785,7 @@ structure month.Asked where
   fees : Std.U64
 
 /-- [books::request::turns]:
-    Source: 'src/request.rs', lines 464:0-469:1 -/
+    Source: 'src/request.rs', lines 493:0-498:1 -/
 def request.turns
   (review : Bool) (invests : Bool) (cash : Std.U64) (keep : Std.U64) :
   Result (Bool × Bool)
@@ -18559,7 +18802,7 @@ def request.turns
 @[global_simps, irreducible] def request.PRICE_PLACES : Std.U32 := 14#u32
 
 /-- [books::request::fund]:
-    Source: 'src/request.rs', lines 384:0-399:1 -/
+    Source: 'src/request.rs', lines 413:0-428:1 -/
 def request.fund
   (rule : request.Rule) (quote : Std.U64) (pool : Std.Usize) :
   Result (Option broker_cash.Quote)
@@ -18590,7 +18833,7 @@ def request.fund
         })
 
 /-- [books::request::lost]: loop body 0:
-    Source: 'src/request.rs', lines 274:4-283:5 -/
+    Source: 'src/request.rs', lines 303:4-312:5 -/
 @[rust_loop_body]
 def request.lost_loop.body
   (losses : alloc.vec.Vec (Option Std.U64))
@@ -18626,7 +18869,7 @@ def request.lost_loop.body
   else ok (done found)
 
 /-- [books::request::lost]: loop 0:
-    Source: 'src/request.rs', lines 274:4-283:5 -/
+    Source: 'src/request.rs', lines 303:4-312:5 -/
 @[rust_loop]
 def request.lost_loop
   (losses : alloc.vec.Vec (Option Std.U64))
@@ -18640,7 +18883,7 @@ def request.lost_loop
     (found, p)
 
 /-- [books::request::lost]:
-    Source: 'src/request.rs', lines 271:0-285:1 -/
+    Source: 'src/request.rs', lines 300:0-314:1 -/
 @[reducible]
 def request.lost
   (losses : alloc.vec.Vec (Option Std.U64))
@@ -18651,7 +18894,7 @@ def request.lost
   request.lost_loop losses related today security false 0#usize
 
 /-- [books::request::open]:
-    Source: 'src/request.rs', lines 288:0-291:1 -/
+    Source: 'src/request.rs', lines 317:0-320:1 -/
 def request.open
   {S : Type _} (pair : Array (lots.Sleeve S) 2#usize) (rule : request.Rule)
   (today : Std.U64) (security : Std.Usize) :
@@ -18667,7 +18910,7 @@ def request.open
     ok (¬ b1)
 
 /-- [books::request::bought]:
-    Source: 'src/request.rs', lines 444:0-459:1 -/
+    Source: 'src/request.rs', lines 473:0-488:1 -/
 def request.bought
   {S : Type _} (run : ledger.Ledger S) (rule : request.Rule) (today : Std.U64)
   (sleeve : Std.Usize) (buys : Bool) :
@@ -18688,12 +18931,12 @@ def request.bought
   else ok (some none)
 
 /-- [books::request::whole]:
-    Source: 'src/request.rs', lines 402:0-406:1 -/
+    Source: 'src/request.rs', lines 431:0-435:1 -/
 def request.whole : Result (alloc.vec.Vec Std.U64) := do
   alloc.vec.Vec.push (alloc.vec.Vec.new Std.U64) companies.WHOLE
 
 /-- [books::request::alike]: loop body 0:
-    Source: 'src/request.rs', lines 413:4-417:5 -/
+    Source: 'src/request.rs', lines 442:4-446:5 -/
 @[rust_loop_body]
 def request.alike_loop.body
   (count : Std.Usize) (of : alloc.vec.Vec (alloc.vec.Vec Std.U64))
@@ -18712,7 +18955,7 @@ def request.alike_loop.body
   else ok (done (of, direct))
 
 /-- [books::request::alike]: loop 0:
-    Source: 'src/request.rs', lines 413:4-417:5 -/
+    Source: 'src/request.rs', lines 442:4-446:5 -/
 @[rust_loop]
 def request.alike_loop
   (count : Std.Usize) (of : alloc.vec.Vec (alloc.vec.Vec Std.U64))
@@ -18725,7 +18968,7 @@ def request.alike_loop
     (of, direct, i)
 
 /-- [books::request::alike]:
-    Source: 'src/request.rs', lines 409:0-419:1 -/
+    Source: 'src/request.rs', lines 438:0-448:1 -/
 @[reducible]
 def request.alike
   (count : Std.Usize) :
@@ -18736,7 +18979,7 @@ def request.alike
     (alloc.vec.Vec.new (Option Std.Usize)) 0#usize
 
 /-- [books::request::one_company]:
-    Source: 'src/request.rs', lines 423:0-441:1 -/
+    Source: 'src/request.rs', lines 452:0-470:1 -/
 def request.one_company
   (pools : Std.Usize) (stock : Std.U64) (all : Std.U64) (target : Std.U32) :
   Result (Option companies.Companies)
@@ -18762,7 +19005,7 @@ def request.one_company
       ok (some { of, direct, benchmark := v, has, stock, policy := policy1 })
 
 /-- [books::request::totals]: loop body 0:
-    Source: 'src/request.rs', lines 363:4-380:1 -/
+    Source: 'src/request.rs', lines 392:4-409:1 -/
 @[rust_loop_body]
 def request.totals_loop.body
   (accounts : alloc.vec.Vec choice.Sheltered) (stocks : Std.U128)
@@ -18802,7 +19045,7 @@ def request.totals_loop.body
       | some all => ok (done (some (stock, all)))
 
 /-- [books::request::totals]: loop 0:
-    Source: 'src/request.rs', lines 363:4-380:1 -/
+    Source: 'src/request.rs', lines 392:4-409:1 -/
 @[rust_loop]
 def request.totals_loop
   (accounts : alloc.vec.Vec choice.Sheltered) (stocks : Std.U128)
@@ -18815,7 +19058,7 @@ def request.totals_loop
     (stocks, sum, a)
 
 /-- [books::request::totals]:
-    Source: 'src/request.rs', lines 360:0-380:1 -/
+    Source: 'src/request.rs', lines 389:0-409:1 -/
 def request.totals
   (accounts : alloc.vec.Vec choice.Sheltered) (stock : Std.U64) (all : Std.U64)
   :
@@ -18826,7 +19069,7 @@ def request.totals
   request.totals_loop accounts stocks sum 0#usize
 
 /-- [books::request::account]:
-    Source: 'src/request.rs', lines 296:0-327:1 -/
+    Source: 'src/request.rs', lines 325:0-356:1 -/
 def request.account
   (a : postings.Account) (withheld : Std.U64) (taxable : Bool)
   (quote : Array Std.U64 2#usize) («open» : (Bool × Bool)) :
@@ -18868,7 +19111,7 @@ def request.account
           })
 
 /-- [books::request::accounts]: loop body 0:
-    Source: 'src/request.rs', lines 340:4-357:1 -/
+    Source: 'src/request.rs', lines 369:4-386:1 -/
 @[rust_loop_body]
 def request.accounts_loop.body
   {S : Type _} (a : Array Std.U64 2#usize) (terms : ledger.Terms)
@@ -18913,7 +19156,7 @@ def request.accounts_loop.body
   else ok (done (some all))
 
 /-- [books::request::accounts]: loop 0:
-    Source: 'src/request.rs', lines 340:4-357:1 -/
+    Source: 'src/request.rs', lines 369:4-386:1 -/
 @[rust_loop]
 def request.accounts_loop
   {S : Type _} (a : Array Std.U64 2#usize) (terms : ledger.Terms)
@@ -18929,7 +19172,7 @@ def request.accounts_loop
     (all, a1)
 
 /-- [books::request::accounts]:
-    Source: 'src/request.rs', lines 330:0-357:1 -/
+    Source: 'src/request.rs', lines 359:0-386:1 -/
 @[reducible]
 def request.accounts
   {S : Type _} (run : ledger.Ledger S) (terms : ledger.Terms)
@@ -18939,11 +19182,79 @@ def request.accounts
   request.accounts_loop run.quote terms rule today run.state.cash.accounts
     run.held.pair (alloc.vec.Vec.new choice.Sheltered) 0#usize
 
+/-- [books::request::placed]: loop body 0:
+    Source: 'src/request.rs', lines 272:4-275:5 -/
+@[rust_loop_body]
+def request.placed_loop.body
+  (offers : alloc.vec.Vec choice.Offer) (places : alloc.vec.Vec Std.Usize)
+  (all : alloc.vec.Vec choice.Offer) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec choice.Offer) × Std.Usize)
+    (alloc.vec.Vec choice.Offer))
+  := do
+  let i1 := alloc.vec.Vec.len places
+  if i < i1
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        places i
+    let o ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice choice.Offer)
+        offers i2
+    let all1 ← alloc.vec.Vec.push all o
+    let i3 ← i + 1#usize
+    ok (cont (all1, i3))
+  else ok (done all)
+
+/-- [books::request::placed]: loop 0:
+    Source: 'src/request.rs', lines 272:4-275:5 -/
+@[rust_loop]
+def request.placed_loop
+  (offers : alloc.vec.Vec choice.Offer) (places : alloc.vec.Vec Std.Usize)
+  (all : alloc.vec.Vec choice.Offer) (i : Std.Usize) :
+  Result (alloc.vec.Vec choice.Offer)
+  := do
+  loop
+    (fun (all1, i1) => request.placed_loop.body offers places all1 i1)
+    (all, i)
+
+/-- [books::request::placed]:
+    Source: 'src/request.rs', lines 269:0-277:1 -/
+def request.placed
+  (offers : alloc.vec.Vec choice.Offer) (places : alloc.vec.Vec Std.Usize) :
+  Result (alloc.vec.Vec choice.Offer)
+  := do
+  let i := alloc.vec.Vec.len places
+  let all := alloc.vec.Vec.with_capacity choice.Offer i
+  request.placed_loop offers places all 0#usize
+
+/-- [books::request::pair]:
+    Source: 'src/request.rs', lines 234:0-245:1 -/
+def request.pair
+  (offers : alloc.vec.Vec choice.Offer) («from» : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  let next ← «from» + 1#usize
+  let two := alloc.vec.Vec.with_capacity Std.Usize 2#usize
+  let o ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice choice.Offer)
+      offers «from»
+  let o1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice choice.Offer)
+      offers next
+  let b ← choice.reached_before o.rank o1.rank
+  if b
+  then
+    let two1 ← alloc.vec.Vec.push two «from»
+    alloc.vec.Vec.push two1 next
+  else
+    let two1 ← alloc.vec.Vec.push two next
+    alloc.vec.Vec.push two1 «from»
+
 /-- [books::request::first]:
     Source: 'src/request.rs', lines 206:0-214:1 -/
 def request.first
-  (a : alloc.vec.Vec choice.Offer) (i : Std.Usize)
-  (b : alloc.vec.Vec choice.Offer) (j : Std.Usize) :
+  (offers : alloc.vec.Vec choice.Offer) (a : alloc.vec.Vec Std.Usize)
+  (i : Std.Usize) (b : alloc.vec.Vec Std.Usize) (j : Std.Usize) :
   Result Bool
   := do
   let i1 := alloc.vec.Vec.len a
@@ -18954,41 +19265,47 @@ def request.first
     if j >= i2
     then ok true
     else
+      let i3 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) a
+          i
       let o ←
         alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          choice.Offer) a i
+          choice.Offer) offers i3
+      let i4 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) b
+          j
       let o1 ←
         alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          choice.Offer) b j
+          choice.Offer) offers i4
       choice.reached_before o.rank o1.rank
 
 /-- [books::request::merged]: loop body 0:
     Source: 'src/request.rs', lines 221:4-229:5 -/
 @[rust_loop_body]
 def request.merged_loop.body
-  (a : alloc.vec.Vec choice.Offer) (b : alloc.vec.Vec choice.Offer)
-  (count : Std.Usize) (all : alloc.vec.Vec choice.Offer) (i : Std.Usize)
-  (j : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec choice.Offer) × Std.Usize × Std.Usize)
-    (alloc.vec.Vec choice.Offer))
+  (offers : alloc.vec.Vec choice.Offer) (a : alloc.vec.Vec Std.Usize)
+  (b : alloc.vec.Vec Std.Usize) (count : Std.Usize)
+  (all : alloc.vec.Vec Std.Usize) (i : Std.Usize) (j : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize × Std.Usize)
+    (alloc.vec.Vec Std.Usize))
   := do
   let i1 ← i + j
   if i1 < count
   then
-    let b1 ← request.first a i b j
+    let b1 ← request.first offers a i b j
     if b1
     then
-      let o ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          choice.Offer) a i
-      let all1 ← alloc.vec.Vec.push all o
-      let i2 ← i + 1#usize
-      ok (cont (all1, i2, j))
+      let i2 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) a
+          i
+      let all1 ← alloc.vec.Vec.push all i2
+      let i3 ← i + 1#usize
+      ok (cont (all1, i3, j))
     else
-      let o ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          choice.Offer) b j
-      let all1 ← alloc.vec.Vec.push all o
+      let i2 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) b
+          j
+      let all1 ← alloc.vec.Vec.push all i2
       let j1 ← j + 1#usize
       ok (cont (all1, i, j1))
   else ok (done all)
@@ -18997,50 +19314,53 @@ def request.merged_loop.body
     Source: 'src/request.rs', lines 221:4-229:5 -/
 @[rust_loop]
 def request.merged_loop
-  (a : alloc.vec.Vec choice.Offer) (b : alloc.vec.Vec choice.Offer)
-  (count : Std.Usize) (all : alloc.vec.Vec choice.Offer) (i : Std.Usize)
-  (j : Std.Usize) :
-  Result (alloc.vec.Vec choice.Offer)
+  (offers : alloc.vec.Vec choice.Offer) (a : alloc.vec.Vec Std.Usize)
+  (b : alloc.vec.Vec Std.Usize) (count : Std.Usize)
+  (all : alloc.vec.Vec Std.Usize) (i : Std.Usize) (j : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
   := do
   loop
-    (fun (all1, i1, j1) => request.merged_loop.body a b count all1 i1 j1)
+    (fun (all1, i1, j1) => request.merged_loop.body offers a b count all1 i1
+      j1)
     (all, i, j)
 
 /-- [books::request::merged]:
     Source: 'src/request.rs', lines 217:0-231:1 -/
 def request.merged
-  (a : alloc.vec.Vec choice.Offer) (b : alloc.vec.Vec choice.Offer) :
-  Result (alloc.vec.Vec choice.Offer)
+  (offers : alloc.vec.Vec choice.Offer) (a : alloc.vec.Vec Std.Usize)
+  (b : alloc.vec.Vec Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
   := do
   let i := alloc.vec.Vec.len a
   let i1 := alloc.vec.Vec.len b
   let count ← i + i1
-  request.merged_loop a b count (alloc.vec.Vec.new choice.Offer) 0#usize
-    0#usize
+  let all := alloc.vec.Vec.with_capacity Std.Usize count
+  request.merged_loop offers a b count all 0#usize 0#usize
 
 /-- [books::request::sorted]:
-    Source: 'src/request.rs', lines 234:0-248:1 -/
+    Source: 'src/request.rs', lines 248:0-266:1 -/
 def request.sorted
   (offers : alloc.vec.Vec choice.Offer) («from» : Std.Usize)
   (count : Std.Usize) :
-  Result (alloc.vec.Vec choice.Offer)
+  Result (alloc.vec.Vec Std.Usize)
   := do
   if count = 0#usize
-  then ok (alloc.vec.Vec.new choice.Offer)
+  then ok (alloc.vec.Vec.new Std.Usize)
   else
     if count = 1#usize
     then
-      let o ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          choice.Offer) offers «from»
-      alloc.vec.Vec.push (alloc.vec.Vec.new choice.Offer) o
+      let one := alloc.vec.Vec.with_capacity Std.Usize 1#usize
+      alloc.vec.Vec.push one «from»
     else
-      let half ← count / 2#usize
-      let v ← request.sorted offers «from» half
-      let i ← «from» + half
-      let i1 ← count - half
-      let v1 ← request.sorted offers i i1
-      request.merged v v1
+      if count = 2#usize
+      then request.pair offers «from»
+      else
+        let half ← count / 2#usize
+        let v ← request.sorted offers «from» half
+        let i ← «from» + half
+        let i1 ← count - half
+        let v1 ← request.sorted offers i i1
+        request.merged offers v v1
 partial_fixpoint
 
 /-- [books::request::holds]:
@@ -19171,17 +19491,18 @@ def request.offers_loop
 
 /-- [books::request::offers]:
     Source: 'src/request.rs', lines 179:0-203:1 -/
-@[reducible]
 def request.offers
   {S : Type _} (lotsInheritInst : lots.Inherit S) (sleeve : lots.Sleeve S)
   (ticks : alloc.vec.Vec Std.U64) (quote : Std.U64) (today : Std.U64) :
   Result (Option (alloc.vec.Vec choice.Offer))
   := do
+  let i := alloc.vec.Vec.len sleeve.index.lots
+  let all := alloc.vec.Vec.with_capacity choice.Offer i
   request.offers_loop lotsInheritInst sleeve.shards ticks quote today
-    sleeve.index.lots (alloc.vec.Vec.new choice.Offer) 0#usize
+    sleeve.index.lots all 0#usize
 
 /-- [books::request::offered]:
-    Source: 'src/request.rs', lines 252:0-266:1 -/
+    Source: 'src/request.rs', lines 281:0-295:1 -/
 def request.offered
   {S : Type _} (lotsInheritInst : lots.Inherit S) (sleeve : lots.Sleeve S)
   (ticks : alloc.vec.Vec Std.U64) (quote : Std.U64) (today : Std.U64)
@@ -19196,7 +19517,8 @@ def request.offered
     | some all =>
       let i := alloc.vec.Vec.len all
       let v ← request.sorted all 0#usize i
-      ok (some v)
+      let v1 ← request.placed all v
+      ok (some v1)
   else ok (some (alloc.vec.Vec.new choice.Offer))
 
 /-- [books::request::moved]:
@@ -19292,7 +19614,7 @@ def request.settings
 @[global_simps, irreducible] def request.LEVEL_MONEY : Std.U128 := 100000#u128
 
 /-- [books::request::ask]:
-    Source: 'src/request.rs', lines 472:0-546:1 -/
+    Source: 'src/request.rs', lines 501:0-575:1 -/
 def request.ask
   {S : Type _} (lotsInheritInst : lots.Inherit S) (run : ledger.Ledger S)
   (terms : ledger.Terms) (rule : request.Rule) (today : Std.U64)
@@ -19407,7 +19729,7 @@ def request.ask
                             })
 
 /-- [books::request::request]:
-    Source: 'src/request.rs', lines 558:0-570:1
+    Source: 'src/request.rs', lines 587:0-599:1
     Visibility: public -/
 def request.request
   {S : Type _} (lotsInheritInst : lots.Inherit S) (run : ledger.Ledger S)
@@ -19421,7 +19743,7 @@ def request.request
   | some request => ok (core.result.Result.Ok request)
 
 /-- [books::request::today]:
-    Source: 'src/request.rs', lines 549:0-552:1 -/
+    Source: 'src/request.rs', lines 578:0-581:1 -/
 def request.today
   {S : Type _} (run : ledger.Ledger S) (terms : ledger.Terms) :
   Result (core.result.Result Std.U64 postings.Fault)
@@ -19431,7 +19753,7 @@ def request.today
   ledger.first_of day.year day.month
 
 /-- [books::month::ask]:
-    Source: 'src/month.rs', lines 730:0-784:1
+    Source: 'src/month.rs', lines 736:0-790:1
     Visibility: public -/
 def month.ask
   {S : Type _} (lotsInheritInst : lots.Inherit S) (run : ledger.Ledger S)
@@ -19509,7 +19831,7 @@ def month.ask
       fault)))
 
 /-- [books::month::month]:
-    Source: 'src/month.rs', lines 789:0-830:1
+    Source: 'src/month.rs', lines 795:0-836:1
     Visibility: public -/
 def month.month
   {S : Type _} {E : Type _} (lotsSaleBookSSaleInst : lots.SaleBook S Sale)

@@ -482,25 +482,25 @@ theorem reached_before_spec (a b : Rank) :
           have e4 : a.acquired = b.acquired := UScalar.eq_of_val_eq (by simpa using h4)
           simp [e, e2, e3, e4, UScalar.lt_equiv]
 
-/-- Long division by a digit: one more digit of `d * 10 ^ k / w`. -/
+/-- Long division by four digits: four more of `d * 10 ^ k / w`. -/
 private theorem digit (d w k : ℕ) (pos : 0 < w) :
-    d * 10 ^ (k + 1) / w = d * 10 ^ k / w * 10 + d * 10 ^ k % w * 10 / w ∧
-    d * 10 ^ (k + 1) % w = d * 10 ^ k % w * 10 % w := by
+    d * 10 ^ (k + 4) / w = d * 10 ^ k / w * 10000 + d * 10 ^ k % w * 10000 / w ∧
+    d * 10 ^ (k + 4) % w = d * 10 ^ k % w * 10000 % w := by
   set n := d * 10 ^ k
-  have e : d * 10 ^ (k + 1) = n % w * 10 + w * (n / w * 10) := by
+  have e : d * 10 ^ (k + 4) = n % w * 10000 + w * (n / w * 10000) := by
     have := Nat.mod_add_div n w
-    calc d * 10 ^ (k + 1) = n * 10 := by rw [pow_succ, ← mul_assoc]
-      _ = (n % w + w * (n / w)) * 10 := by rw [this]
+    calc d * 10 ^ (k + 4) = n * 10000 := by rw [pow_add, ← mul_assoc]; simp only [n]; norm_num
+      _ = (n % w + w * (n / w)) * 10000 := by rw [this]
       _ = _ := by ring
   rw [e]
   exact ⟨by rw [Nat.add_mul_div_left _ _ pos]; ring, by rw [Nat.add_mul_mod_self_left]⟩
 
 /-- The distance never fails. When it gives one it is `apart`; it gives none only
-when the worth is nothing, or ten times the worth or the distance is more than 128 bits
+when the worth is nothing, or ten thousand times the worth or the distance is more than 128 bits
 hold. -/
 theorem distance_spec (w c : U128) :
     distance w c ⦃ r => (∀ d, r = some d → 0 < w.val ∧ d.val = apart w.val c.val) ∧
-      (r = none → w.val = 0 ∨ U128.max < 10 * w.val ∨ U128.max < apart w.val c.val) ⦄ := by
+      (r = none → w.val = 0 ∨ U128.max < 10000 * w.val ∨ U128.max < apart w.val c.val) ⦄ := by
   unfold distance
   split
   · rename_i z
@@ -510,8 +510,8 @@ theorem distance_spec (w c : U128) :
       rcases Nat.eq_zero_or_pos w.val with z | p
       · exact absurd (UScalar.eq_of_val_eq (by simpa using z)) nz
       · exact p
-    step with U128.div_spec core.num.U128.MAX (y := 10#u128) (by simp) as ⟨tenth, ht⟩
-    replace ht : tenth.val = U128.max / 10 := by
+    step with U128.div_spec core.num.U128.MAX (y := 10000#u128) (by simp) as ⟨tenth, ht⟩
+    replace ht : tenth.val = U128.max / 10000 := by
       rw [ht]; simp [U128.max, U128.numBits, U128.rMax]
     split
     · rename_i big
@@ -520,7 +520,7 @@ theorem distance_spec (w c : U128) :
       have : tenth.val < w.val := big
       omega
     · rename_i small
-      have fit : w.val * 10 ≤ U128.max := by
+      have fit : w.val * 10000 ≤ U128.max := by
         have : ¬ tenth.val < w.val := small
         omega
       have gap : (if w > c then w - c else c - w) ⦃ g =>
@@ -542,25 +542,27 @@ theorem distance_spec (w c : U128) :
       rw [goal]
       unfold distance_loop
       apply loop.spec_decr_nat
-        (measure := fun (x : U128 × U128 × U32) => 12 - x.2.2.val)
-        (inv := fun (x : U128 × U128 × U32) => x.2.2.val ≤ 12 ∧
-          x.1.val = g.val * 10 ^ x.2.2.val / w.val ∧ x.2.1.val = g.val * 10 ^ x.2.2.val % w.val)
+        (measure := fun (x : U128 × U128 × U32) => 3 - x.2.2.val)
+        (inv := fun (x : U128 × U128 × U32) => x.2.2.val ≤ 3 ∧
+          x.1.val = g.val * 10 ^ (4 * x.2.2.val) / w.val ∧ x.2.1.val = g.val * 10 ^ (4 * x.2.2.val) % w.val)
       · rintro ⟨q, r, k⟩ ⟨le, hq, hr⟩
-        replace le : k.val ≤ 12 := le
-        replace hq : q.val = g.val * 10 ^ k.val / w.val := hq
-        replace hr : r.val = g.val * 10 ^ k.val % w.val := hr
+        replace le : k.val ≤ 3 := le
+        replace hq : q.val = g.val * 10 ^ (4 * k.val) / w.val := hq
+        replace hr : r.val = g.val * 10 ^ (4 * k.val) % w.val := hr
         simp only [distance_loop.body]
         split
         · rename_i lt
-          have hk : k.val < 12 := by simpa using lt
+          have hk : k.val < 3 := by simpa using lt
           have rlt : r.val < w.val := by rw [hr]; exact Nat.mod_lt _ pos
-          obtain ⟨dq, dr⟩ := digit g.val w.val k.val pos
-          have far : g.val * 10 ^ (k.val + 1) / w.val ≤ g.val * 10 ^ 12 / w.val :=
-            Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by omega) hk))
-          step with U128.mul_spec (x := r) (y := 10#u128) (by simp; omega) as ⟨next, hnext⟩
-          have hnext' : next.val = r.val * 10 := by simpa using hnext
+          obtain ⟨dq, dr⟩ := digit g.val w.val (4 * k.val) pos
+          have far : g.val * 10 ^ (4 * k.val + 4) / w.val ≤ g.val * 10 ^ 12 / w.val :=
+            Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by omega) (by omega)))
+          have times : r.val * (10000#u128 : U128).val ≤ U128.max :=
+            (Nat.mul_le_mul_right _ rlt.le).trans fit
+          step with U128.mul_spec (x := r) (y := 10000#u128) times as ⟨next, hnext⟩
+          have hnext' : next.val = r.val * 10000 := by simpa using hnext
           simp only [lift, bind_ok]
-          cases h1 : q.checked_mul 10#u128 with
+          cases h1 : q.checked_mul 10000#u128 with
           | none =>
             have := mul128_none h1
             simp at this
@@ -569,7 +571,7 @@ theorem distance_spec (w c : U128) :
             exact lt_of_lt_of_le this
               (le_trans (by rw [dq, ← hq]; exact Nat.le_add_right _ _) far)
           | some q1 =>
-            have v1 : q1.val = q.val * 10 := by simpa using times128 h1
+            have v1 : q1.val = q.val * 10000 := by simpa using times128 h1
             simp only
             step with U128.div_spec next (y := w) (by omega) as ⟨d, hd⟩
             cases h2 : q1.checked_add d with
@@ -585,11 +587,11 @@ theorem distance_spec (w c : U128) :
               step with U128.rem_spec next (y := w) (by omega) as ⟨r1, hr1⟩
               step as ⟨k1, hk1⟩
               refine ⟨by scalar_tac, ?_, ?_, by scalar_tac⟩
-              · rw [hk1, dq, ← hq, ← hr, ← hnext', ← hd]; omega
-              · rw [hk1, dr, ← hr, ← hnext', ← hr1]
+              · rw [hk1, show 4 * (k.val + 1) = 4 * k.val + 4 by ring, dq, ← hq, ← hr, ← hnext', ← hd]; omega
+              · rw [hk1, show 4 * (k.val + 1) = 4 * k.val + 4 by ring, dr, ← hr, ← hnext', ← hr1]
         · rename_i ge
-          have hk : k.val = 12 := by
-            have : ¬ k.val < 12 := by simpa using ge
+          have hk : k.val = 3 := by
+            have : ¬ k.val < 3 := by simpa using ge
             omega
           simp only [WP.spec_ok]
           refine ⟨?_, by simp⟩
@@ -599,9 +601,9 @@ theorem distance_spec (w c : U128) :
       · simp [hq0, hr0]
 
 /-- A lot whose figures the order can hold: it is worth something, and neither ten
-times its worth nor its distance from cost passes 128 bits. -/
+thousand times its worth nor its distance from cost passes 128 bits. -/
 def Fine (lot : Lot) : Prop :=
-  0 < lot.price.val * lot.units.val ∧ 10 * (lot.price.val * lot.units.val) ≤ U128.max ∧
+  0 < lot.price.val * lot.units.val ∧ 10000 * (lot.price.val * lot.units.val) ≤ U128.max ∧
     apart (lot.price.val * lot.units.val) lot.cost.val ≤ U128.max
 
 /-- **A rank is the lot's place in the walk** (S7), and every lot whose figures fit

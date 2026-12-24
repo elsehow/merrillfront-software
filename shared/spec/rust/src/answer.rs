@@ -10,7 +10,7 @@
 //!
 //! No function here can panic or overflow.
 
-use crate::basket::{bars, Bought, HeldLot, Related};
+use crate::basket::{bars, near, Bought, HeldLot, Related};
 use crate::broker_cash::{self, Charges};
 use crate::choice::{could_lose, Offer, Sold};
 use crate::decide::{decide, orders, Answer, Decision, Request};
@@ -144,6 +144,93 @@ pub fn held_back(
     barred(gate, may, watched.lot, lost)
 }
 
+/// `size`, or the size of a list that has a place `at`.
+fn reaching(size: usize, at: usize) -> usize {
+    if at < size || at == usize::MAX {
+        size
+    } else {
+        at + 1
+    }
+}
+
+/// The sizes of a list by security and of one by pool that have places for the
+/// `watched` lots.
+fn sizes(watched: &[Watched]) -> (usize, usize) {
+    let (mut securities, mut pools) = (0, 0);
+    let mut i = 0;
+    while i < watched.len() {
+        securities = reaching(securities, watched[i].lot.security);
+        pools = reaching(pools, watched[i].lot.pool);
+        i += 1;
+    }
+    (securities, pools)
+}
+
+/// Whether a loss in Canada on a lot of `pool` is barred by the pool alone: by a
+/// purchase of it beside `buys`, or by a lot of it acquired near today.
+fn pool_barred(gate: &Gate, buys: &[Bought], pool: usize) -> bool {
+    let mut found = false;
+    let mut i = 0;
+    while i < buys.len() {
+        if buys[i].pool == pool {
+            found = true;
+        }
+        i += 1;
+    }
+    let mut j = 0;
+    while j < gate.near.len() {
+        let lot = gate.near[j];
+        if lot.pool == pool && near(lot.day, gate.today, gate.window) {
+            found = true;
+        }
+        j += 1;
+    }
+    found
+}
+
+/// Whether a loss is barred beside `buys` by a lot's security, for each of
+/// `count` securities.
+fn securities_barred(gate: &Gate, buys: &[Bought], count: usize) -> Vec<bool> {
+    let mut all: Vec<bool> = Vec::with_capacity(count);
+    let mut security = 0;
+    while security < count {
+        let lot = HeldLot {
+            security,
+            pool: 0,
+            day: gate.today,
+        };
+        let bar = bars(
+            lot,
+            false,
+            &gate.near,
+            buys,
+            &gate.related,
+            gate.today,
+            gate.window,
+        );
+        all.push(bar);
+        security += 1;
+    }
+    all
+}
+
+/// Whether a loss is barred beside `buys` by a lot's pool, for each of `count`
+/// pools.
+fn pools_barred(gate: &Gate, buys: &[Bought], count: usize) -> Vec<bool> {
+    let mut all: Vec<bool> = Vec::with_capacity(count);
+    let mut pool = 0;
+    while pool < count {
+        all.push(pool_barred(gate, buys, pool));
+        pool += 1;
+    }
+    all
+}
+
+/// Whether `list` says that nothing at `at` is barred.
+fn clear(list: &[bool], at: usize) -> bool {
+    at < list.len() && !list[at]
+}
+
 /// `offers` with nothing left of each lot held back, which so keeps its security
 /// from being sold entire.
 fn held(
@@ -157,19 +244,26 @@ fn held(
     if watched.len() != offers.len() {
         return None;
     }
-    let mut all: Vec<Offer> = Vec::new();
+    // What bars a loss is asked once a security and once a pool, not once a lot.
+    let (count, pools) = sizes(watched);
+    let securities = securities_barred(gate, may, count);
+    let pools = pools_barred(gate, may, pools);
+    let mut all: Vec<Offer> = Vec::with_capacity(offers.len());
     let mut i = 0;
     while i < offers.len() {
         let lot = offers[i];
-        let offer = if held_back(charges, gate, may, lot.price, lot.left, watched[i], alone) {
-            Offer {
-                left: 0,
-                entire: false,
-                ..lot
-            }
-        } else {
-            lot
-        };
+        let of = watched[i].lot;
+        let free = clear(&securities, of.security) && clear(&pools, of.pool);
+        let offer =
+            if !free && held_back(charges, gate, may, lot.price, lot.left, watched[i], alone) {
+                Offer {
+                    left: 0,
+                    entire: false,
+                    ..lot
+                }
+            } else {
+                lot
+            };
         all.push(offer);
         i += 1;
     }
@@ -217,7 +311,7 @@ fn risks(
     if watched.len() != offers.len() || sold.len() != offers.len() {
         return None;
     }
-    let mut all: Vec<(bool, bool)> = Vec::new();
+    let mut all: Vec<(bool, bool)> = Vec::with_capacity(offers.len());
     let mut i = 0;
     while i < offers.len() {
         all.push(risk(

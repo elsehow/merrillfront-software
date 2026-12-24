@@ -33,7 +33,7 @@ open Aeneas Aeneas.Std Result books.choice books.answer
 open books.basket (HeldLot)
 open books.broker_cash (Charges Quote)
 open books.decide (Request Decision)
-open Merrillfront.BrokerCash.Native (Cleared bars_spec)
+open Merrillfront.BrokerCash.Native (Cleared Near near_spec bars_spec)
 
 namespace Merrillfront.OneBasket
 
@@ -404,6 +404,181 @@ private theorem gathered {α : Type} {n : ℕ} (P : ℕ → α → Prop)
   · obtain ⟨ge, rfl⟩ := h
     exact ⟨by omega, so_far⟩
 
+private theorem reaching_total (n i : Usize) : reaching n i ⦃ _ => True ⦄ := by
+  unfold reaching
+  split
+  · simp
+  split
+  · simp
+  rename_i most
+  have : i.val ≠ Usize.max := fun e => most (UScalar.eq_of_val_eq (by simpa using e))
+  exact WP.spec_mono (Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac)) fun _ _ => trivial
+
+private theorem sizes_total (w : Slice Watched) : sizes w ⦃ _ => True ⦄ := by
+  unfold sizes sizes_loop
+  apply loop.spec_decr_nat (measure := fun x => w.val.length - x.2.2.val) (inv := fun _ => True)
+  · rintro ⟨n, m, i⟩ -
+    simp only [sizes_loop.body]
+    split
+    · have lt : i.val < w.val.length := by scalar_tac
+      apply WP.spec_bind (Slice.index_usize_spec w i lt)
+      intro v _
+      apply WP.spec_bind (reaching_total n v.lot.security)
+      intro n' _
+      apply WP.spec_bind (reaching_total m v.lot.pool)
+      intro m' _
+      apply WP.spec_bind (next_ lt (by scalar_tac))
+      intro i' hi
+      simp only [WP.spec_ok]
+      exact ⟨trivial, by omega⟩
+    · simp
+  · trivial
+
+/-- Nothing bars a loss by the pool `pool` alone. -/
+private def PoolFree (g : Gate) (buys : List books.basket.Bought) (pool : ℕ) : Prop :=
+  (∀ b ∈ buys, b.pool.val ≠ pool) ∧
+    ∀ l ∈ g.near.val, Near l.day.val g.today.val g.window.val → l.pool.val ≠ pool
+
+private theorem mem_next {α : Type} {l : List α} {i : ℕ} (lt : i < l.length) {x : α}
+    (h : x ∈ l.take (i + 1)) : x ∈ l.take i ∨ x = l[i] := by
+  rwa [← List.take_concat_get' _ _ lt, List.mem_append, List.mem_singleton] at h
+
+private theorem pool_barred_spec (g : Gate) (buys : Slice books.basket.Bought) (pool : Usize) :
+    pool_barred g buys pool ⦃ x => x = false → PoolFree g buys.val pool.val ⦄ := by
+  unfold pool_barred
+  apply WP.spec_bind (Pₘ := fun x : Bool => x = false → ∀ b ∈ buys.val, b.pool.val ≠ pool.val)
+  · unfold pool_barred_loop0
+    apply down (n := buys.val.length) (fun i (x : Bool) => x = false →
+      ∀ b ∈ buys.val.take i, b.pool.val ≠ pool.val)
+    · simp
+    rintro x i le so_far
+    simp only [pool_barred_loop0.body]
+    split
+    swap
+    · simp only [WP.spec_ok]
+      rwa [List.take_of_length_le (by scalar_tac)] at so_far
+    have lt : i.val < buys.val.length := by scalar_tac
+    apply WP.spec_bind (Slice.index_usize_spec buys i lt)
+    intro b' hb'
+    apply WP.spec_bind (Pₘ := fun y : Bool => y = false → x = false ∧ buys.val[i.val].pool.val ≠ pool.val)
+    · rw [← hb']
+      split
+      · simp
+      · rename_i no
+        simpa using fun e => ⟨e, fun h => no (UScalar.eq_of_val_eq h)⟩
+    intro y hy
+    apply WP.spec_bind (next_ lt (by scalar_tac))
+    intro i' hi
+    simp only [WP.spec_ok]
+    refine ⟨lt, hi, fun e b hb => ?_⟩
+    rcases mem_next lt hb with h | rfl
+    · exact so_far (hy e).1 b h
+    · exact (hy e).2
+  intro found first_
+  unfold pool_barred_loop1
+  apply down (n := g.near.val.length) (fun i (x : Bool) => x = false → found = false ∧
+    ∀ l ∈ g.near.val.take i, Near l.day.val g.today.val g.window.val → l.pool.val ≠ pool.val)
+  · simp
+  rintro x i le so_far
+  simp only [pool_barred_loop1.body]
+  split
+  swap
+  · simp only [WP.spec_ok]
+    rw [List.take_of_length_le (by scalar_tac)] at so_far
+    exact fun e => ⟨first_ (so_far e).1, (so_far e).2⟩
+  have lt : i.val < g.near.val.length := by scalar_tac
+  step as ⟨l, hl⟩
+  apply WP.spec_bind (Pₘ := fun y : Bool => y = false → x = false ∧
+    (Near l.day.val g.today.val g.window.val → l.pool.val ≠ pool.val))
+  · split
+    · apply WP.spec_bind (near_spec _ _ _)
+      intro b hb
+      cases b
+      · simpa using fun e => ⟨e, fun n => absurd (hb.mpr n) (by simp)⟩
+      · simp
+    · rename_i no
+      simpa using fun e => ⟨e, fun _ h => no (UScalar.eq_of_val_eq h)⟩
+  intro y hy
+  apply WP.spec_bind (next_ lt (by scalar_tac))
+  intro i' hi
+  simp only [WP.spec_ok]
+  refine ⟨lt, hi, fun e => ⟨(so_far (hy e).1).1, fun b hb => ?_⟩⟩
+  rcases mem_next lt hb with h | rfl
+  · exact (so_far (hy e).1).2 b h
+  · exact hl ▸ (hy e).2
+
+private theorem securities_barred_spec (g : Gate) (buys : Slice books.basket.Bought) (count : Usize) :
+    securities_barred g buys count ⦃ w => w.val.length = count.val ∧ ∀ (j : ℕ) (x : Bool), w.val[j]? = some x →
+      x = false → ∃ lot : HeldLot, lot.security.val = j ∧
+        Cleared g.near.val buys.val g.related.val g.today.val g.window.val lot False ⦄ := by
+  unfold securities_barred securities_barred_loop
+  apply gathered (n := count.val) (fun j (x : Bool) => x = false → ∃ lot : HeldLot, lot.security.val = j ∧
+    Cleared g.near.val buys.val g.related.val g.today.val g.window.val lot False)
+  rintro v i le size
+  simp only [securities_barred_loop.body]
+  split
+  swap
+  · simp only [WP.spec_ok]
+    exact ⟨by scalar_tac, trivial⟩
+  have lt : i.val < count.val := by scalar_tac
+  apply WP.spec_bind (bars_spec _ _ _ _ _ _ _)
+  intro b hb
+  apply WP.spec_bind (push_ size lt (by scalar_tac) _)
+  intro v' hv
+  apply WP.spec_bind (next_ lt (by scalar_tac))
+  intro i' hi
+  simp only [WP.spec_ok]
+  refine ⟨lt, hi, b, hv, fun e => ⟨⟨i, 0#usize, g.today⟩, rfl, ?_⟩⟩
+  by_contra no
+  have := hb.mpr (by simpa [deref_val] using no)
+  rw [e] at this
+  cases this
+
+private theorem pools_barred_spec (g : Gate) (buys : Slice books.basket.Bought) (count : Usize) :
+    pools_barred g buys count ⦃ w => w.val.length = count.val ∧ ∀ (j : ℕ) (x : Bool), w.val[j]? = some x →
+      x = false → PoolFree g buys.val j ⦄ := by
+  unfold pools_barred pools_barred_loop
+  apply gathered (n := count.val) (fun j (x : Bool) => x = false → PoolFree g buys.val j)
+  rintro v i le size
+  simp only [pools_barred_loop.body]
+  split
+  swap
+  · simp only [WP.spec_ok]
+    exact ⟨by scalar_tac, trivial⟩
+  have lt : i.val < count.val := by scalar_tac
+  apply WP.spec_bind (pool_barred_spec g buys i)
+  intro b hb
+  apply WP.spec_bind (push_ size lt (by scalar_tac) _)
+  intro v' hv
+  apply WP.spec_bind (next_ lt (by scalar_tac))
+  intro i' hi
+  simp only [WP.spec_ok]
+  exact ⟨lt, hi, b, hv, hb⟩
+
+private theorem clear_spec (l : Slice Bool) (i : Usize) :
+    clear l i ⦃ x => x = true → l.val[i.val]? = some false ⦄ := by
+  unfold clear
+  simp only
+  split
+  · rename_i h
+    have lt : i.val < l.val.length := by scalar_tac
+    apply WP.spec_bind (Slice.index_usize_spec l i lt)
+    intro b hb
+    simp only [WP.spec_ok, List.getElem?_eq_getElem lt, ← hb]
+    cases b <;> simp
+  · simp
+
+/-- **A lot whose security and whose pool each bar nothing is not held back.** -/
+private theorem not_held {r : Request} {g : Gate} {alone : Bool} {o : Offer} {v : Watched} {lot : HeldLot}
+    (of : lot.security.val = v.lot.security.val)
+    (security : Cleared g.near.val (mayBuy r g) g.related.val g.today.val g.window.val lot False)
+    (pool : PoolFree g (mayBuy r g) v.lot.pool.val) : ¬ Held r g alone o v := by
+  rintro ⟨lost, -, -, barred⟩
+  obtain ⟨h1, h2, -, h4⟩ := security
+  rw [of] at h1 h2 h4
+  exact barred ⟨h1, h2, fun _ => pool.1, fun l hl near =>
+    ⟨(h4 l hl near).1, (h4 l hl near).2.1, fun _ => pool.2 l hl near⟩⟩
+
 private theorem held_spec (r : Request) (g : Gate) (may : Slice books.basket.Bought)
     (hm : may.val = mayBuy r g) (offers : Slice Offer) (w : Slice Watched) (alone : Bool) :
     held r.settings.charges g may offers w alone ⦃ x => ∀ now, x = some now →
@@ -417,6 +592,13 @@ private theorem held_spec (r : Request) (g : Gate) (may : Slice books.basket.Bou
   have same : w.val.length = offers.val.length := by
     simp only [bne_iff_ne, ne_eq, not_not] at same
     simpa using congrArg UScalar.val same
+  apply WP.spec_bind (sizes_total w)
+  rintro ⟨count, count'⟩ -
+  apply WP.spec_bind (securities_barred_spec g may count)
+  rintro securities ⟨-, hs⟩
+  apply WP.spec_bind (pools_barred_spec g may count')
+  rintro pools ⟨-, hp⟩
+  rw [hm] at hs hp
   unfold held_loop
   apply WP.spec_bind (gathered (n := offers.val.length) (fun i (x : Offer) => ∀ o v,
     offers.val[i]? = some o → w.val[i]? = some v →
@@ -440,12 +622,27 @@ private theorem held_spec (r : Request) (g : Gate) (may : Slice books.basket.Bou
   intro o ho
   apply WP.spec_bind (Slice.index_usize_spec w i (show i.val < w.val.length by omega))
   intro u hu
-  apply WP.spec_bind (held_back_spec r g may hm o u alone)
-  intro b hb
-  apply WP.spec_bind (Pₘ := fun x : U64 × Bool => x = if b = true then (0#u64, false)
-    else (o.left, o.entire))
-  · cases b <;> simp
-  rintro ⟨left, entire⟩ hx
+  apply WP.spec_bind (clear_spec _ _)
+  intro b h1
+  apply WP.spec_bind (Pₘ := fun free : Bool => free = true → ¬ Held r g alone o u)
+  · cases b
+    · simp
+    refine WP.spec_mono (clear_spec _ _) fun x h2 e => ?_
+    rw [deref_val] at h1 h2
+    obtain ⟨lot, of, security⟩ := hs _ _ (h1 rfl) rfl
+    exact not_held of security (hp _ _ (h2 e) rfl)
+  intro free hfree
+  apply WP.spec_bind (Pₘ := fun x : Offer =>
+    x = if Held r g alone o u then { o with left := 0#u64, entire := false } else o)
+  · cases free
+    · apply WP.spec_bind (held_back_spec r g may hm o u alone)
+      intro b hb
+      by_cases k : Held r g alone o u
+      · simp [k, hb.mpr k]
+      · have : b = false := by simpa using fun e => k (hb.mp e)
+        simp [k, this]
+    · simp [hfree rfl]
+  intro x hx
   apply WP.spec_bind (push_ size lt (by scalar_tac) _)
   intro all' hall
   apply WP.spec_bind (next_ lt (by scalar_tac))
@@ -455,13 +652,7 @@ private theorem held_spec (r : Request) (g : Gate) (may : Slice books.basket.Bou
   rw [List.getElem?_eq_getElem lt, ← ho, Option.some.injEq] at ho'
   rw [List.getElem?_eq_getElem (by omega), ← hu, Option.some.injEq] at hv'
   subst ho' hv'
-  by_cases h : Held r g alone o u
-  · rw [ite_eq_left (hb.mpr h)] at hx
-    rw [ite_eq_left h]
-    cases hx; rfl
-  · rw [ite_eq_right fun y => h (hb.mp y)] at hx
-    rw [ite_eq_right h]
-    cases hx; rfl
+  exact hx
 
 /-- The units of the order of security `s`, none when there is no such order. -/
 private def unitsIn (orders : List Sold) (s : ℕ) : ℕ := (orders[s]?.map (·.units.val)).getD 0

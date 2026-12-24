@@ -34,9 +34,20 @@ abbrev Before (x y : Offer) : Prop := OneBasket.Before x.rank y.rank
 /-- The walk reaches one of the two before the other. -/
 def Apart (x y : Offer) : Prop := Before x y ∨ Before y x
 
-theorem first_spec (a : alloc.vec.Vec Offer) (i : Usize) (b : alloc.vec.Vec Offer) (j : Usize) :
-    first a i b j ⦃ r => if h : i.val < a.val.length then
-      if h' : j.val < b.val.length then (r = true ↔ Before a.val[i.val] b.val[j.val]) else r = true
+/-- The walk reaches the lot of `o` at place `p` before the one at `q`. -/
+def Nearer (o : List Offer) (p q : Usize) : Prop :=
+  ∃ x y, o[p.val]? = some x ∧ o[q.val]? = some y ∧ Before x y
+
+theorem Nearer.trans {o : List Offer} {p q r : Usize} (h : Nearer o p q) (k : Nearer o q r) : Nearer o p r := by
+  obtain ⟨x, y, hx, hy, l⟩ := h
+  obtain ⟨y', z, hy', hz, m⟩ := k
+  obtain rfl : y = y' := by rw [hy] at hy'; exact Option.some.inj hy'
+  exact ⟨x, z, hx, hz, lt_trans l m⟩
+
+theorem first_spec (o : alloc.vec.Vec Offer) (a : alloc.vec.Vec Usize) (i : Usize) (b : alloc.vec.Vec Usize)
+    (j : Usize) (ha : ∀ p ∈ a.val, p.val < o.val.length) (hb : ∀ p ∈ b.val, p.val < o.val.length) :
+    first o a i b j ⦃ r => if h : i.val < a.val.length then
+      if h' : j.val < b.val.length then (r = true ↔ Nearer o.val a.val[i.val] b.val[j.val]) else r = true
       else r = false ⦄ := by
   unfold first
   simp only
@@ -49,24 +60,38 @@ theorem first_spec (a : alloc.vec.Vec Offer) (i : Usize) (b : alloc.vec.Vec Offe
     simp [no]
   have hj : j.val < b.val.length := by scalar_tac
   simp only [hj, ↓reduceDIte]
+  have pa := ha _ (List.getElem_mem hi)
+  have pb := hb _ (List.getElem_mem hj)
+  step as ⟨p, hp⟩
+  subst hp
   step as ⟨x, hx⟩
+  step as ⟨q, hq⟩
+  subst hq
   step as ⟨y, hy⟩
   subst hx hy
-  exact OneBasket.reached_before_spec _ _
+  refine WP.spec_mono (OneBasket.reached_before_spec _ _) fun r h => h.trans ⟨fun l => ?_, ?_⟩
+  · exact ⟨_, _, List.getElem?_eq_getElem pa, List.getElem?_eq_getElem pb, l⟩
+  · rintro ⟨x, y, hx, hy, l⟩
+    rw [List.getElem?_eq_getElem pa] at hx
+    rw [List.getElem?_eq_getElem pb] at hy
+    cases hx; cases hy
+    exact l
 
 /-- **Two lists in the order of a walk are put in one**, when the walk tells their lots apart. -/
-theorem merged_spec (a b : alloc.vec.Vec Offer) (fits : a.val.length + b.val.length ≤ Usize.max)
-    (ha : a.val.Pairwise Before) (hb : b.val.Pairwise Before)
-    (across : ∀ x ∈ a.val, ∀ y ∈ b.val, Apart x y) :
-    merged a b ⦃ r => r.val.Perm (a.val ++ b.val) ∧ r.val.Pairwise Before ⦄ := by
-  unfold merged
+theorem merged_spec (o : alloc.vec.Vec Offer) (a b : alloc.vec.Vec Usize)
+    (fits : a.val.length + b.val.length ≤ Usize.max)
+    (wa : ∀ p ∈ a.val, p.val < o.val.length) (wb : ∀ p ∈ b.val, p.val < o.val.length)
+    (ha : a.val.Pairwise (Nearer o.val)) (hb : b.val.Pairwise (Nearer o.val))
+    (across : ∀ x ∈ a.val, ∀ y ∈ b.val, Nearer o.val x y ∨ Nearer o.val y x) :
+    merged o a b ⦃ r => r.val.Perm (a.val ++ b.val) ∧ r.val.Pairwise (Nearer o.val) ⦄ := by
+  unfold merged alloc.vec.Vec.with_capacity
   step as ⟨count, hc⟩
   unfold merged_loop
   apply loop.spec_decr_nat (measure := fun x => count.val - (x.2.1.val + x.2.2.val))
     (inv := fun x => x.2.1.val ≤ a.val.length ∧ x.2.2.val ≤ b.val.length ∧
       (x.1.val ++ (a.val.drop x.2.1.val ++ b.val.drop x.2.2.val)).Perm (a.val ++ b.val) ∧
-      (x.1.val.Pairwise Before) ∧
-      ∀ u ∈ x.1.val, ∀ v ∈ a.val.drop x.2.1.val ++ b.val.drop x.2.2.val, Before u v)
+      (x.1.val.Pairwise (Nearer o.val)) ∧
+      ∀ u ∈ x.1.val, ∀ v ∈ a.val.drop x.2.1.val ++ b.val.drop x.2.2.val, Nearer o.val u v)
   · rintro ⟨all, i, j⟩ ⟨hi, hj, perm, sorted_, low⟩
     simp only at hi hj perm sorted_ low
     unfold merged_loop.body
@@ -77,7 +102,7 @@ theorem merged_spec (a b : alloc.vec.Vec Offer) (fits : a.val.length + b.val.len
     split
     · rename_i more
       have more' : i.val + j.val < count.val := by scalar_tac
-      step with first_spec a i b j as ⟨r, hr⟩
+      step with first_spec o a i b j wa wb as ⟨r, hr⟩
       have da : ∀ h : i.val < a.val.length, a.val.drop i.val = a.val[i.val] :: a.val.drop (i.val + 1) :=
         fun h => List.drop_eq_getElem_cons h
       have db : ∀ h : j.val < b.val.length, b.val.drop j.val = b.val[j.val] :: b.val.drop (j.val + 1) :=
@@ -88,7 +113,7 @@ theorem merged_spec (a b : alloc.vec.Vec Offer) (fits : a.val.length + b.val.len
         have lt : i.val < a.val.length := by
           by_contra no; rw [dite_eq_right no] at hr; simp [hr] at yes
         rw [dite_eq_left lt] at hr
-        have least : ∀ v ∈ a.val.drop (i.val + 1) ++ b.val.drop j.val, Before a.val[i.val] v := by
+        have least : ∀ v ∈ a.val.drop (i.val + 1) ++ b.val.drop j.val, Nearer o.val a.val[i.val] v := by
           intro v hv
           rcases List.mem_append.mp hv with hv | hv
           · have p := ha.drop (i := i.val)
@@ -103,7 +128,7 @@ theorem merged_spec (a b : alloc.vec.Vec Offer) (fits : a.val.length + b.val.len
             · exact first
             · have p := hb.drop (i := j.val)
               rw [db lt'] at p
-              exact lt_trans first ((List.pairwise_cons.mp p).1 v hv)
+              exact first.trans ((List.pairwise_cons.mp p).1 v hv)
         step as ⟨x, hx⟩
         step as ⟨all', h'⟩
         step as ⟨i', hi'⟩
@@ -125,20 +150,20 @@ theorem merged_spec (a b : alloc.vec.Vec Offer) (fits : a.val.length + b.val.len
           have lt : i.val < a.val.length := by scalar_tac
           rw [dite_eq_left lt, dite_eq_right no'] at hr
           exact no hr
-        have least : ∀ v ∈ a.val.drop i.val ++ b.val.drop (j.val + 1), Before b.val[j.val] v := by
+        have least : ∀ v ∈ a.val.drop i.val ++ b.val.drop (j.val + 1), Nearer o.val b.val[j.val] v := by
           intro v hv
           rcases List.mem_append.mp hv with hv | hv
           · have lt : i.val < a.val.length := by
               by_contra no; rw [List.drop_eq_nil_of_le (by omega)] at hv; simp at hv
             rw [dite_eq_left lt, dite_eq_left lt'] at hr
-            have first : Before b.val[j.val] a.val[i.val] :=
+            have first : Nearer o.val b.val[j.val] a.val[i.val] :=
               (across _ (List.getElem_mem lt) _ (List.getElem_mem lt')).resolve_left fun h => no (hr.mpr h)
             rw [da lt] at hv
             rcases List.mem_cons.mp hv with rfl | hv
             · exact first
             · have p := ha.drop (i := i.val)
               rw [da lt] at p
-              exact lt_trans first ((List.pairwise_cons.mp p).1 v hv)
+              exact first.trans ((List.pairwise_cons.mp p).1 v hv)
           · have p := hb.drop (i := j.val)
             rw [db lt'] at p
             exact (List.pairwise_cons.mp p).1 v hv
@@ -167,11 +192,40 @@ theorem merged_spec (a b : alloc.vec.Vec Offer) (fits : a.val.length + b.val.len
       exact ⟨by simpa using perm, sorted_⟩
   · exact ⟨by simp, by simp, by simp, by simp, by simp⟩
 
-/-- **The `count` lots from `from` on are put in the order of a walk.** -/
+theorem pair_spec (offers : alloc.vec.Vec Offer) (apart : offers.val.Pairwise Apart) («from» : Usize)
+    (fits : «from».val + 2 ≤ offers.val.length) :
+    pair offers «from» ⦃ r => (r.val.map (·.val)).Perm (List.range' «from».val 2) ∧
+      r.val.Pairwise (Nearer offers.val) ⦄ := by
+  unfold pair alloc.vec.Vec.with_capacity
+  step as ⟨next, hn⟩
+  have l0 : «from».val < offers.val.length := by omega
+  have l1 : next.val < offers.val.length := by omega
+  step as ⟨x, hx⟩
+  step as ⟨y, hy⟩
+  have ex : offers.val[«from».val]? = some x := by rw [List.getElem?_eq_getElem l0, hx]
+  have ey : offers.val[next.val]? = some y := by rw [List.getElem?_eq_getElem l1, hy]
+  apply WP.spec_bind (OneBasket.reached_before_spec _ _)
+  intro b hb
+  split
+  · rename_i yes
+    step as ⟨one, h1⟩
+    step as ⟨two, h2⟩
+    simp only [h2, h1]
+    exact ⟨by simp [List.range'_succ, hn], by simpa using ⟨x, y, ex, ey, hb.mp yes⟩⟩
+  · rename_i no
+    step as ⟨one, h1⟩
+    step as ⟨two, h2⟩
+    simp only [h2, h1]
+    have far := (List.pairwise_iff_getElem.mp apart «from».val next.val l0 l1 (by omega)).resolve_left
+      fun l => no (hb.mpr (by rw [hx, hy]; exact l))
+    rw [← hx, ← hy] at far
+    exact ⟨by simpa [List.range'_succ, hn] using List.Perm.swap _ _ _, by simpa using ⟨y, x, ey, ex, far⟩⟩
+
+/-- **The places of the `count` lots from `from` on are put in the order of a walk.** -/
 theorem sorted_spec (offers : alloc.vec.Vec Offer) (apart : offers.val.Pairwise Apart) :
     ∀ (n : ℕ) («from» count : Usize), count.val = n → «from».val + count.val ≤ offers.val.length →
-      sorted offers «from» count ⦃ r => r.val.Perm ((offers.val.drop «from».val).take count.val) ∧
-        r.val.Pairwise Before ⦄ := by
+      sorted offers «from» count ⦃ r => (r.val.map (·.val)).Perm (List.range' «from».val count.val) ∧
+        r.val.Pairwise (Nearer offers.val) ⦄ := by
   intro n
   induction n using Nat.strong_induction_on with
   | _ n ih =>
@@ -183,11 +237,14 @@ theorem sorted_spec (offers : alloc.vec.Vec Offer) (apart : offers.val.Pairwise 
     split
     · rename_i _ o
       subst o
-      step as ⟨x, hx⟩
+      unfold alloc.vec.Vec.with_capacity
       step as ⟨r, hr⟩
-      rw [hr, hx, List.drop_eq_getElem_cons (by scalar_tac)]
-      simp [-List.getElem_cons_drop]
-    rename_i nz no
+      simp [hr]
+    split
+    · rename_i _ _ t
+      subst t
+      exact pair_spec offers apart «from» (by simpa using fits)
+    rename_i nz no _
     have two : 2 ≤ count.val := by
       have : count.val ≠ 0 := fun e => nz (UScalar.eq_of_val_eq (by simpa using e))
       have : count.val ≠ 1 := fun e => no (UScalar.eq_of_val_eq (by simpa using e))
@@ -197,18 +254,72 @@ theorem sorted_spec (offers : alloc.vec.Vec Offer) (apart : offers.val.Pairwise 
     step as ⟨mid, hm⟩
     step as ⟨rest, hr⟩
     step with ih rest.val (by omega) mid rest rfl (by omega) as ⟨b, pb, sb⟩
-    have whole : (offers.val.drop «from».val).take count.val =
-        (offers.val.drop «from».val).take half.val ++ (offers.val.drop mid.val).take rest.val := by
-      rw [show count.val = half.val + rest.val by omega, List.take_add, List.drop_drop, hm]
-    have parts := (apart.drop (i := «from».val)).take (i := count.val)
-    rw [whole] at parts
-    have la := pa.length_eq
-    have lb := pb.length_eq
-    simp only [List.length_take, List.length_drop] at la lb
-    apply WP.spec_mono (merged_spec a b (by scalar_tac) sa sb fun x hx y hy =>
-      (List.pairwise_append.mp parts).2.2 x (pa.mem_iff.mp hx) y (pb.mem_iff.mp hy))
-    rintro r ⟨p, s⟩
-    exact ⟨by rw [whole]; exact p.trans (pa.append pb), s⟩
+    have la : a.val.length = half.val := by simpa using pa.length_eq
+    have lb : b.val.length = rest.val := by simpa using pb.length_eq
+    have ia : ∀ p ∈ a.val, «from».val ≤ p.val ∧ p.val < mid.val := fun p h => by
+      have := pa.mem_iff.mp (List.mem_map_of_mem h)
+      simp only [List.mem_range'_1] at this
+      omega
+    have ib : ∀ p ∈ b.val, mid.val ≤ p.val ∧ p.val < offers.val.length := fun p h => by
+      have := pb.mem_iff.mp (List.mem_map_of_mem h)
+      simp only [List.mem_range'_1] at this
+      omega
+    apply WP.spec_mono (merged_spec offers a b (by scalar_tac) (fun p h => by have := ia p h; omega)
+      (fun p h => (ib p h).2) sa sb fun x hx y hy => ?_)
+    · rintro r ⟨p, s⟩
+      refine ⟨(p.map _).trans ?_, s⟩
+      rw [List.map_append, show count.val = half.val + rest.val by omega, ← List.range'_append_1, ← hm]
+      exact pa.append pb
+    · have hx := ia x hx
+      have hy := ib y hy
+      have lx : x.val < offers.val.length := by omega
+      have ex := List.getElem?_eq_getElem lx
+      have ey := List.getElem?_eq_getElem hy.2
+      exact (List.pairwise_iff_getElem.mp apart x.val y.val lx hy.2 (by omega)).imp
+        (fun l => ⟨_, _, ex, ey, l⟩) fun l => ⟨_, _, ey, ex, l⟩
+
+/-- The lots at `places` that are every place of `offers` once are those lots, in the places' order. -/
+theorem placed_spec (offers : alloc.vec.Vec Offer) (places : alloc.vec.Vec Usize)
+    (all : (places.val.map (·.val)).Perm (List.range' 0 offers.val.length)) (order : places.val.Pairwise (Nearer offers.val)) :
+    placed offers places ⦃ r => r.val.Perm offers.val ∧ r.val.Pairwise Before ⦄ := by
+  have within : ∀ p ∈ places.val, p.val < offers.val.length := fun p h => by
+    have := all.mem_iff.mp (List.mem_map_of_mem h)
+    simpa using this
+  unfold placed placed_loop alloc.vec.Vec.with_capacity
+  apply WP.spec_mono (OneBasket.down (n := places.val.length) (fun i (v : alloc.vec.Vec Offer) =>
+    v.val.map some = (places.val.take i).map (fun p => offers.val[p.val]?))
+    (fun r => r.val.map some = places.val.map (fun p => offers.val[p.val]?)) _ _ (by simp) ?_)
+  · intro r e
+    have whole : (places.val.map fun p => offers.val[p.val]?).Perm (offers.val.map some) := by
+      have h := all.map (fun n => offers.val[n]?)
+      rw [List.map_map] at h
+      refine h.trans (List.Perm.of_eq (List.ext_getElem (by simp) fun n h1 h2 => ?_))
+      have : n < offers.val.length := by simpa using h2
+      simp [this]
+    refine ⟨by have h := (e ▸ whole).filterMap id; simpa [List.filterMap_map] using h, ?_⟩
+    have p : (r.val.map some).Pairwise fun a b => ∃ x y, a = some x ∧ b = some y ∧ Before x y := by
+      rw [e]; exact List.pairwise_map.mpr order
+    refine (List.pairwise_map.mp p).imp fun {a b} h => ?_
+    obtain ⟨x, y, hx, hy, l⟩ := h
+    cases hx; cases hy
+    exact l
+  · intro v i le so_far
+    unfold placed_loop.body
+    simp only
+    split
+    · rename_i lt
+      have lt : i.val < places.val.length := by scalar_tac
+      have size : v.val.length = i.val := by simpa [le] using congrArg List.length so_far
+      step as ⟨p, hp⟩
+      have pin : p.val < offers.val.length := hp ▸ within _ (List.getElem_mem lt)
+      step as ⟨x, hx⟩
+      step with OneBasket.push_ size lt (by scalar_tac) x as ⟨v', hv⟩
+      step with OneBasket.next_ lt (by scalar_tac) as ⟨i', hi⟩
+      refine ⟨lt, hi, ?_⟩
+      rw [hv, List.map_append, so_far, ← List.take_concat_get' _ _ lt, List.map_append]
+      simp [← hp, hx, pin]
+    · simp only [WP.spec_ok]
+      rw [so_far, List.take_of_length_le (by scalar_tac)]
 
 /-! ## 2. The lots -/
 
@@ -382,7 +493,8 @@ theorem offers_spec {sleeve : books.lots.Sleeve books.Books} {bs : ℕ → RustS
 
 theorem sorted_lots {bs : ℕ → RustSpecBooks 2 W} {ticks : List U64} {quote today : U64} {l : List Ticket}
     {all : alloc.vec.Vec Offer} (read : AreRead bs ticks quote today l all.val) :
-    sorted all 0#usize all.len ⦃ r => AreLots bs ticks quote today l r.val ⦄ := by
+    sorted all 0#usize all.len ⦃ places =>
+      placed all places ⦃ r => AreLots bs ticks quote today l r.val ⦄ ⦄ := by
   obtain ⟨len, each⟩ := read
   have apart : all.val.Pairwise Apart := by
     refine List.pairwise_iff_getElem.mpr fun i j hi hj lt => ?_
@@ -393,8 +505,10 @@ theorem sorted_lots {bs : ℕ → RustSpecBooks 2 W} {ticks : List U64} {quote t
     rw [a.reference, b.reference] at this
     omega
   apply WP.spec_mono (sorted_spec all apart all.len.val 0#usize all.len rfl (by simp))
+  rintro places ⟨perm, order⟩
+  apply WP.spec_mono (placed_spec all places (by simpa using perm) order)
   rintro r ⟨perm, order⟩
-  exact ⟨order, all.val, by simpa using perm.symm, len, each⟩
+  exact ⟨order, all.val, perm.symm, len, each⟩
 
 /-! ## 3. The accounts and the sums -/
 
@@ -969,7 +1083,8 @@ theorem offered_spec {sleeve : books.lots.Sleeve books.Books} {bs : ℕ → Rust
     rcases o with _ | all
     · simp
     simp only
-    step with sorted_lots (read all rfl) as ⟨v, hv⟩
+    step with sorted_lots (read all rfl) as ⟨places, h⟩
+    step with h as ⟨v, hv⟩
     simp [yes, hv]
   · simp_all
 
