@@ -1,31 +1,20 @@
-//! Production's one tax engine: the proved `taxes` crate
-//! (`spec/taxes`, `Engine.Input.assess`), fed from what a run records.
+//! Production's one tax engine: the proved `taxes` crate (`spec/taxes`,
+//! `Engine.Input.assess`), given what each country reads of a year
+//! ([`trial::Trial`]): a payment for each person and facet, each country's
+//! record of the person's gains, and what each person carries in.
 //!
-//! A run records each payment, gain and gift with its member, date and tax
-//! facet. The annual
-//! return of each country keeps, beside the form lines, a tally per member and facet
-//! ([`facet_key`]) on every return: the US return's tally is each member's
-//! income as the US reads it, a member's Canadian return's is as Canada
-//! reads it. [`input`] reads those tallies into the engine's input: a payment
-//! per member and facet, each country's record of the member's gains, the
-//! household's facts, and what each person carries in.
-//!
-//! The annual-tally input has these limits.
-//!
-//! * **Dates.** The fold keeps each year's sums, not each payment's day.
-//!   Every payment and gain is dated the last day of its year. Only §72(t)'s
-//!   59½ reads a payment's day, so a member who turns 59½ during a year is
-//!   read as past it for the whole year.
+//! * **Dates.** A trial has each year's sums, not each payment's day. Every
+//!   payment and gain is dated the last day of its year. Only §72(t)'s 59½
+//!   reads a payment's day, so a person who turns 59½ during a year is read as
+//!   past it for the whole year.
 //! * **Accounts.** A facet says which kind of plan a withdrawal came from, so
-//!   each member is given one account of each kind ([`Kind`]). Income one
+//!   each person is given one account of each kind ([`Kind`]). Income one
 //!   country reads and the other does not (a TFSA's income, which only the
 //!   US taxes; a US fund's capital gain distribution, which Canada reads as
 //!   income) is paid into an account only the reading country does not
 //!   shelter. Every plan's investment in the contract is nothing.
 //! * **One unit of account.** The engine has one currency; amounts are US
-//!   cents, Canada's figures converted at the year's rate
-//!   ([`figures::canada_rates`]), and what Canada carries kept in Canadian
-//!   cents between years ([`Carried`]).
+//!   cents, Canada's converted at the year's rate.
 
 pub use taxes::returns::sales::{LossRule, Sale, Sources};
 pub mod figures;
@@ -33,16 +22,14 @@ pub mod trial;
 
 pub use taxes;
 
-use crate::annual::{AnnualReturn, TaxLineKey};
 use cashflow::TaxFacet;
-use domain::currency::{CAD, USD};
-use domain::id::MemberId;
-use domain::time::Date;
 use figures::{cents, dollars, signed_cents};
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
-use taxes::returns::{Carry, GiftClaim, Input, Person as EnginePerson, carry_none};
-use taxes::{Facts, Flow, Gift, Item, Legal, Payment, Realized, Status, Wrapper};
+use taxes::account::{CANADA_SHELTERS, US_SHELTERS, WRAPPERS};
+use taxes::returns::{GiftClaim, Input, Person, carry_none};
+use taxes::{Facts, Flow, Gift, Item, Legal, Payment, Realized, Status};
+use trial::Trial;
 
 /// Why the engine's input could not be built.
 #[derive(Debug, thiserror::Error)]
@@ -67,173 +54,11 @@ pub enum EngineError {
     Us(#[from] crate::us::federal::UsTaxError),
     #[error(transparent)]
     Ca(#[from] crate::ca::CaTaxError),
-    /// The engine reads each person's age at the end of the year (the US
-    /// 65-and-over and senior deductions, §72(t)'s 59½, Canada's age amount
-    /// and minimum-tax exemption), so it assesses no one whose date of birth
-    /// it is not given.
-    #[error(
-        "no date of birth for member {0}: the tax engine reads each person's age, \
-         so give every member's date of birth (a plan's `birth_year`)"
-    )]
-    NoDateOfBirth(MemberId),
 }
 
-const PREFIX: &str = "engine/";
-
-/// The line on which a return tallies what `member` received of `facet`.
-pub fn facet_key(member: MemberId, facet: TaxFacet) -> TaxLineKey {
-    TaxLineKey::from(format!("{PREFIX}{}/{facet:?}", member.as_uuid()))
-}
-
-/// The members a return tallies anything for.
-pub fn tallied_members<C: domain::currency::CurrencyTag>(
-    r: &AnnualReturn<C>,
-) -> std::collections::BTreeSet<MemberId> {
-    r.line_items
-        .keys()
-        .filter_map(|k| k.as_str().strip_prefix(PREFIX))
-        .filter_map(|rest| rest.split('/').next())
-        .filter_map(|id| uuid::Uuid::parse_str(id).ok())
-        .map(MemberId::from_uuid)
-        .collect()
-}
-
-/// One person of the household as the engine reads them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Person {
-    pub member: MemberId,
-    /// Their date of birth: the engine reads their age at the end of each
-    /// year.
-    pub born: Date,
-    /// The day they died, if they have.
-    pub died: Option<Date>,
-    pub us_citizen: bool,
-    pub resident_in_canada: bool,
-}
-
-/// The household's people, and which two are married to each other.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Household {
-    pub people: Vec<Person>,
-    pub spouses: Option<(usize, usize)>,
-}
-
-impl Person {}
-
-impl Household {
-    /// US citizens resident in Canada, the first two married to each other:
-    /// the household every production plan describes.
-    pub fn citizens_in_canada(members: &[(MemberId, Date, Option<Date>)]) -> Self {
-        Self {
-            people: members
-                .iter()
-                .map(|&(member, born, died)| Person {
-                    member,
-                    born,
-                    died,
-                    us_citizen: true,
-                    resident_in_canada: true,
-                })
-                .collect(),
-            spouses: (members.len() >= 2).then_some((0, 1)),
-        }
-    }
-
-    pub fn index_of(&self, member: MemberId) -> Option<usize> {
-        self.people.iter().position(|p| p.member == member)
-    }
-
-    fn spouse_of(&self, p: usize) -> Option<usize> {
-        match self.spouses {
-            Some((a, b)) if a == p => Some(b),
-            Some((a, b)) if b == p => Some(a),
-            _ => None,
-        }
-    }
-
-    fn alive_at_end(&self, p: usize, year: i32) -> bool {
-        self.people[p].died.is_none_or(|d| d.year() > year)
-    }
-
-    fn dead_before(&self, p: usize, year: i32) -> bool {
-        self.people[p].died.is_some_and(|d| d.year() < year)
-    }
-}
-
-/// What each person carries between years, Canada's parts in Canadian cents
-/// so that a change in the exchange rate does not revalue them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Carried(pub Vec<Carry>);
-
-impl Carried {
-    /// Nothing carried, for `people` people.
-    pub fn none(people: usize) -> Self {
-        Self(
-            (0..people)
-                .map(|_| carry_none(people * Kind::ALL.len()))
-                .collect(),
-        )
-    }
-
-    /// Production's opening carryovers: each member's Canadian net capital
-    /// loss, in Canadian dollars at the inclusion rate, and the household's
-    /// US capital losses, carried by the first person.
-    pub fn opening(
-        household: &Household,
-        canada_losses: &BTreeMap<MemberId, Decimal>,
-        us_short: Decimal,
-        us_long: Decimal,
-    ) -> Self {
-        let mut c = Self::none(household.people.len());
-        for (p, person) in household.people.iter().enumerate() {
-            if let Some(loss) = canada_losses.get(&person.member) {
-                c.0[p].canada_losses = cents(*loss);
-            }
-        }
-        if let Some(first) = c.0.first_mut() {
-            first.us_losses.short = cents(us_short);
-            first.us_losses.long = cents(us_long);
-        }
-        c
-    }
-
-    fn translate_canada(&mut self, rate: Decimal, inverse: bool) -> Result<(), EngineError> {
-        if rate <= Decimal::ZERO {
-            return Err(EngineError::Currency);
-        }
-        for c in &mut self.0 {
-            for x in c.minimum.iter_mut().chain(&mut c.gifts).chain([
-                &mut c.rrsp_room,
-                &mut c.owing,
-                &mut c.canada_losses,
-            ]) {
-                *x = figures::translate_cents(*x, rate, inverse).ok_or(EngineError::Currency)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// The carries in the engine's unit, US cents at `usd_per_cad`.
-    pub fn in_us_cents(&self, usd_per_cad: Decimal) -> Result<Vec<Carry>, EngineError> {
-        let mut converted = self.clone();
-        converted.translate_canada(usd_per_cad, false)?;
-        Ok(converted.0)
-    }
-
-    /// Carries the engine returned in US cents, Canada's parts back in
-    /// Canadian cents.
-    pub fn from_us_cents(carries: Vec<Carry>, usd_per_cad: Decimal) -> Result<Self, EngineError> {
-        let mut converted = Self(carries);
-        converted.translate_canada(usd_per_cad, true)?;
-        Ok(converted)
-    }
-}
-
-/// The kinds of account each person is given, in the order of their places.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+/// The account each person has of each kind, in the order of [`WRAPPERS`].
+#[derive(Clone, Copy)]
+enum Kind {
     Ordinary,
     Rrsp,
     /// Income only the US reads: Canada shelters a TFSA, the US does not.
@@ -244,24 +69,6 @@ pub enum Kind {
     /// Income only Canada reads: the US shelters an HSA, Canada does not.
     Hsa,
 }
-
-impl Kind {
-    pub const ALL: [Kind; 7] = [
-        Kind::Ordinary,
-        Kind::Rrsp,
-        Kind::Tfsa,
-        Kind::Ira,
-        Kind::Elective,
-        Kind::Governmental,
-        Kind::Hsa,
-    ];
-
-    fn account(self, person: usize) -> usize {
-        person * Kind::ALL.len() + Kind::ALL.iter().position(|k| *k == self).unwrap_or(0)
-    }
-}
-
-pub use taxes::account::{CANADA_SHELTERS, US_SHELTERS};
 
 /// How a facet enters the engine.
 enum Reads {
@@ -276,22 +83,16 @@ enum Reads {
     ShortTerm,
     /// A gain or loss in the country's own record.
     Gain,
+    /// A US fund's capital gain distribution: the US reads a long-term gain,
+    /// Canada foreign income.
+    Distribution,
     /// A gift of securities.
     Given,
     /// Neither country taxes it, or the engine has no reading of it.
     Nothing,
 }
 
-/// Split the signed net into the two nonnegative fields the engine reads.
-fn short_term(net: Decimal) -> Result<(u64, u64), EngineError> {
-    if net.abs() > dollars(1 << 50) {
-        return Err(EngineError::ShortTerm);
-    }
-    let net = signed_cents(net);
-    Ok((net.max(0) as u64, (-net).max(0) as u64))
-}
-
-/// The engine's reading of each facet a run records.
+/// The engine's reading of each facet.
 fn reads(f: TaxFacet) -> Reads {
     use Reads::*;
     match f {
@@ -309,9 +110,7 @@ fn reads(f: TaxFacet) -> Reads {
         // §1(h)(11)(C)(i)(II), the treaty being comprehensive.
         TaxFacet::EligibleDividendCanadian => Income(Item::Dividends(false, true, true)),
         TaxFacet::NonEligibleDividendCA => Income(Item::Dividends(false, false, true)),
-        // Canada reads a US fund's capital gain distribution as foreign
-        // income; the US as a long-term gain.
-        TaxFacet::CapitalGainDistributionUS => Income(Item::Dividends(true, false, false)),
+        TaxFacet::CapitalGainDistributionUS => Distribution,
         TaxFacet::TfsaGrowth => Income(Item::Interest(false)),
         TaxFacet::UcrpPension | TaxFacet::Plan457bDistribution => Withdrawn(Kind::Governmental),
         TaxFacet::Plan401kDistribution | TaxFacet::NonQualifiedAnnuityPayout => {
@@ -338,324 +137,165 @@ fn reads(f: TaxFacet) -> Reads {
     }
 }
 
-/// Every facet a tally can name, for reading the tallies back.
-fn facets() -> Vec<TaxFacet> {
-    use TaxFacet::*;
-    vec![
-        OrdinaryInterest,
-        QualifiedDividendUS,
-        EligibleDividendCanadian,
-        NonEligibleDividendCA,
-        ForeignDividendWithheld,
-        ForeignDividendQualified,
-        ForeignWithholdingPaid,
-        SelfEmploymentNet,
-        EmploymentSalary,
-        UcrpPension,
-        Plan457bDistribution,
-        RothIraDistribution,
-        RrspDistribution,
-        TraditionalIraDistribution,
-        Plan401kDistribution,
-        NonQualifiedAnnuityPayout,
-        HsaDistribution,
-        TfsaGrowth,
-        LTCG,
-        STCG,
-        DeemedDispositionGain,
-        PrincipalResidenceGainUS,
-        ROCDistribution,
-        OIDAccrual,
-        TaxFree,
-        CharitableContribution,
-        RealizedLTCGUS,
-        RealizedSTCGUS,
-        RealizedGainCA,
-        OrdinaryDividendUS,
-        CapitalGainDistributionUS,
-        CurrencyCapitalGainCA,
-        CurrencyInvestmentGainUS,
-    ]
-}
-
-/// A member's tally of one facet on a return, in the return's currency.
-fn tally<C: domain::currency::CurrencyTag>(
-    r: Option<&AnnualReturn<C>>,
-    member: MemberId,
-    facet: TaxFacet,
-) -> Decimal {
-    r.map(|r| r.line(facet_key(member, facet).as_str()).amount())
-        .unwrap_or(Decimal::ZERO)
-}
-
-fn date(d: Date) -> taxes::Date {
-    taxes::Date {
-        year: d.year().max(0) as u128,
-        month: d.month() as u128,
-        day: d.day() as u128,
+/// A signed net as the engine's two fields, its gain and its loss; none above
+/// 2⁵⁰ dollars either way.
+fn split(net: Decimal) -> Option<(u64, u64)> {
+    if net.abs() > dollars(1 << 50) {
+        return None;
     }
+    let cents = signed_cents(net);
+    Some((cents.max(0) as u64, (-cents).max(0) as u64))
 }
 
-fn push_payment(
-    paid: &mut Vec<Payment>,
-    person: usize,
-    date: taxes::Date,
-    kind: Kind,
-    amount: u128,
-    flow: Flow,
-) {
-    if amount > 0 {
-        paid.push(Payment {
-            person,
-            date,
-            account: kind.account(person),
-            amount,
-            flow,
-        });
-    }
-}
+/// What each country reads of a person's year, facet by facet: the US in US
+/// dollars and Canada in Canadian dollars.
+type Tally = BTreeMap<TaxFacet, [Decimal; 2]>;
 
-fn push_income(
-    paid: &mut Vec<Payment>,
-    p: usize,
-    date: taxes::Date,
-    item: Item,
-    us: Decimal,
-    ca_usd: Decimal,
-) {
-    let (u, c) = (cents(us), cents(ca_usd));
-    let both = u.min(c);
-    push_payment(
-        paid,
-        p,
-        date,
-        Kind::Ordinary,
-        both,
-        Flow::Income(item, None),
-    );
-    push_payment(paid, p, date, Kind::Tfsa, u - both, Flow::Earned(item));
-    push_payment(paid, p, date, Kind::Hsa, c - both, Flow::Earned(item));
-}
-
-/// What the engine is given for one year.
-pub struct Year<'a> {
-    pub year: i32,
-    /// The US return, with every member's tally.
-    pub us: &'a AnnualReturn<USD>,
-    /// Each member's Canadian return, with their tally.
-    pub ca: &'a BTreeMap<MemberId, AnnualReturn<CAD>>,
-    /// Whether the household elects to file jointly in the US this year, and
-    /// did the year before.
-    pub joint: bool,
-    pub joint_before: bool,
-    pub usd_per_cad: Decimal,
-}
-
-/// The engine's input for a year: each member's payments and gains from the
-/// returns' tallies, the household's facts, and what each carries in (in the
-/// engine's unit, [`Carried::in_us_cents`]).
-pub fn input(
-    household: &Household,
-    y: &Year<'_>,
-    carried: Vec<Carry>,
+/// The engine's input for a trial, whose people are read as `tallies`, with
+/// their `sales`; the exchange rate as the fraction `(num, den)`.
+fn input(
+    t: &Trial,
+    tallies: &[Tally],
+    sales: &[Vec<Sale>],
+    (num, den): (u128, u128),
 ) -> Result<Input, EngineError> {
-    // Everyone the returns tally must be one of the household's people, whose
-    // dates of birth it gives; anyone else would go unassessed.
-    for member in tallied_members(y.us)
-        .into_iter()
-        .chain(y.ca.keys().copied())
-    {
-        if household.index_of(member).is_none() {
-            return Err(EngineError::NoDateOfBirth(member));
-        }
-    }
     // What a year's tables leave unstated (`figures::Unstated`) is held at nil:
     // the retirement limits are read only for contributions and deferrals,
-    // which `input` never makes; the RRSP limit and instalment threshold only
-    // for what a year carries out, which it does not report.
-    let stated = figures::stated(y.year, y.usd_per_cad)?;
-    let (us_figures, canada_rates) = (stated.us, stated.canada);
-    let year_end = taxes::Date {
-        year: y.year.max(0) as u128,
-        month: 12,
-        day: 31,
-    };
+    // which no trial makes; the RRSP limit and instalment threshold only
+    // for what a year carries out, which is not reported.
+    let stated = figures::stated(t.year, t.usd_per_cad)?;
     let mut paid = Vec::new();
     let mut people = Vec::new();
-    for (p, person) in household.people.iter().enumerate() {
-        let ca = y.ca.get(&person.member);
-        let mut us_gains = Vec::new();
-        let mut short = Decimal::ZERO;
-        let mut us_currency_gain = 0;
-        let mut us_currency_loss = 0;
-        let mut canada_gains = Vec::new();
-        let pay = |paid: &mut Vec<Payment>, kind, amount, flow| {
-            push_payment(paid, p, year_end, kind, amount, flow);
-        };
-        for facet in facets() {
-            let us = tally(Some(y.us), person.member, facet);
-            let ca_usd = tally(ca, person.member, facet) * y.usd_per_cad;
-            if facet == TaxFacet::CapitalGainDistributionUS {
-                // The US reads a US fund's capital gain distribution as a
-                // long-term gain, Canada as foreign income (an account only
-                // Canada reads).
-                let gain = signed_cents(us);
-                if gain != 0 {
-                    us_gains.push(Realized {
-                        date: year_end,
-                        account: Kind::Ordinary.account(p),
-                        gain,
-                    });
-                }
-                pay(
-                    &mut paid,
-                    Kind::Hsa,
-                    cents(ca_usd),
-                    Flow::Earned(Item::Dividends(true, false, false)),
-                );
-                continue;
-            }
-            match reads(facet) {
-                Reads::Income(item) => push_income(&mut paid, p, year_end, item, us, ca_usd),
-                Reads::Withdrawn(kind) => {
-                    let amount = cents(us).max(cents(ca_usd));
-                    pay(&mut paid, kind, amount, Flow::Withdrawn(amount));
-                }
-                Reads::ShortTerm => {
-                    short = short.checked_add(us).ok_or(EngineError::ShortTerm)?;
-                    let gain = signed_cents(ca_usd);
-                    if gain != 0 {
-                        canada_gains.push(Realized {
-                            date: year_end,
-                            account: Kind::Ordinary.account(p),
-                            gain,
-                        });
-                    }
-                }
-                Reads::CurrencyInvestment => {
-                    // Only investment-purpose CAD custody enters this facet.
-                    // §988(e)'s personal exclusion never applies to this net.
-                    if us.abs() > dollars(1 << 50) {
-                        return Err(EngineError::Currency);
-                    }
-                    let net = taxes::currency::us_recognized(false, signed_cents(us));
-                    us_currency_gain = net.max(0) as u64;
-                    us_currency_loss = (-net).max(0) as u64;
-                }
-                Reads::Gain => {
-                    let account = Kind::Ordinary.account(p);
-                    for (gains, amount) in [(&mut us_gains, us), (&mut canada_gains, ca_usd)] {
-                        let gain = signed_cents(amount);
-                        if gain != 0 {
-                            gains.push(Realized {
-                                date: year_end,
-                                account,
-                                gain,
-                            });
-                        }
-                    }
-                }
-                Reads::Given => {
-                    let amount = cents(us).max(cents(ca_usd));
-                    pay(
-                        &mut paid,
-                        Kind::Ordinary,
-                        amount,
-                        Flow::Given(Gift::Securities(0)),
-                    );
-                }
-                Reads::Nothing => {}
-            }
-        }
-        let (us_short_gain, us_short_loss) = short_term(short)?;
-        let carry = carried
-            .get(p)
-            .cloned()
-            .unwrap_or_else(|| carry_none(household.people.len() * Kind::ALL.len()));
-        let mut engine_person = engine_person(household, p, y.year, carry);
-        engine_person.us_gains = us_gains;
-        engine_person.us_short_gain = us_short_gain;
-        engine_person.us_short_loss = us_short_loss;
-        engine_person.us_currency_gain = us_currency_gain;
-        engine_person.us_currency_loss = us_currency_loss;
-        engine_person.canada_gains = canada_gains;
-        people.push(engine_person);
+    for (p, tally) in tallies.iter().enumerate() {
+        let mut person = person(t, p, tally, &mut paid)?;
+        let losses = cents(t.people[p].canada_losses);
+        person.carried.canada_losses = taxes::currency::half_up(losses, num, den);
+        people.push(person);
     }
+    // The first person carries the household's US losses.
+    people[0].carried.us_losses.short = cents(t.us_losses.0);
+    people[0].carried.us_losses.long = cents(t.us_losses.1);
     Ok(Input {
-        year: y.year.max(0) as u128,
+        year: t.year.max(0) as u128,
+        wrappers: people.iter().flat_map(|_| WRAPPERS).collect(),
         people,
-        wrappers: wrappers(household),
-        joint: y.joint,
-        joint_before: y.joint_before,
+        joint: t.joint,
+        joint_before: t.joint,
         us_shelters: US_SHELTERS,
         canada_shelters: CANADA_SHELTERS,
-        us_figures,
-        canada_rates,
+        us_figures: stated.us,
+        canada_rates: stated.canada,
         paid,
-        sales: Vec::new(),
+        sales: sales.to_vec(),
     })
 }
 
-fn wrappers(household: &Household) -> Vec<Wrapper> {
-    household
-        .people
-        .iter()
-        .flat_map(|_| taxes::account::WRAPPERS)
-        .collect()
-}
-
-fn engine_person(household: &Household, p: usize, year: i32, carried: Carry) -> EnginePerson {
-    let person = &household.people[p];
-    let spouse = household
-        .spouse_of(p)
-        .filter(|&s| !household.dead_before(s, year) && !household.dead_before(p, year));
-    let view = |taxes: bool| Legal { taxes, spouse };
-    EnginePerson {
+/// Person `p` of a trial with nothing carried in, their payments added to `paid`.
+fn person(
+    t: &Trial,
+    p: usize,
+    tally: &Tally,
+    paid: &mut Vec<Payment>,
+) -> Result<Person, EngineError> {
+    let date = taxes::Date {
+        year: t.year.max(0) as u128,
+        month: 12,
+        day: 31,
+    };
+    let account = |kind: Kind| p * WRAPPERS.len() + kind as usize;
+    let mut pay = |kind: Kind, amount: u128, flow: Flow| {
+        if amount > 0 {
+            paid.push(Payment {
+                person: p,
+                date,
+                account: account(kind),
+                amount,
+                flow,
+            });
+        }
+    };
+    let realize = |gains: &mut Vec<Realized>, amount: Decimal| {
+        let gain = signed_cents(amount);
+        if gain != 0 {
+            gains.push(Realized {
+                date,
+                account: account(Kind::Ordinary),
+                gain,
+            });
+        }
+    };
+    let (mut us_gains, mut canada_gains) = (Vec::new(), Vec::new());
+    let (mut short, mut currency) = (Decimal::ZERO, (0, 0));
+    for (facet, [us, canada]) in tally {
+        let (us, canada) = (*us, canada * t.usd_per_cad);
+        let most = || cents(us).max(cents(canada));
+        match reads(*facet) {
+            Reads::Income(item) => {
+                let both = cents(us).min(cents(canada));
+                pay(Kind::Ordinary, both, Flow::Income(item, None));
+                pay(Kind::Tfsa, cents(us) - both, Flow::Earned(item));
+                pay(Kind::Hsa, cents(canada) - both, Flow::Earned(item));
+            }
+            Reads::Withdrawn(kind) => pay(kind, most(), Flow::Withdrawn(most())),
+            Reads::Given => pay(Kind::Ordinary, most(), Flow::Given(Gift::Securities(0))),
+            Reads::Gain => {
+                realize(&mut us_gains, us);
+                realize(&mut canada_gains, canada);
+            }
+            Reads::ShortTerm => {
+                short = short.checked_add(us).ok_or(EngineError::ShortTerm)?;
+                realize(&mut canada_gains, canada);
+            }
+            Reads::Distribution => {
+                realize(&mut us_gains, us);
+                let item = Item::Dividends(true, false, false);
+                pay(Kind::Hsa, cents(canada), Flow::Earned(item));
+            }
+            // Only investment-purpose CAD custody enters this facet, so
+            // §988(e)'s personal exclusion never applies.
+            Reads::CurrencyInvestment => currency = split(us).ok_or(EngineError::Currency)?,
+            Reads::Nothing => {}
+        }
+    }
+    let (us_short_gain, us_short_loss) = split(short).ok_or(EngineError::ShortTerm)?;
+    let spouse = (t.people.len() == 2).then(|| 1 - p);
+    let view = Legal {
+        taxes: true,
+        spouse,
+    };
+    let born = t.people[p].born;
+    Ok(Person {
         facts: Facts {
-            member: household.alive_at_end(p, year),
+            member: true,
             spouse,
             status: Status {
-                us_citizen: person.us_citizen,
-                resident_in_canada: person.resident_in_canada,
+                us_citizen: true,
+                resident_in_canada: true,
                 elects_out_of_rollover: false,
                 elects_us_residence: false,
                 common_law: false,
             },
         },
-        born: date(person.born),
-        us_view: view(person.us_citizen),
-        canada_view: view(person.resident_in_canada),
-        us_gains: Vec::new(),
-        us_short_gain: 0,
-        us_short_loss: 0,
-        us_currency_gain: 0,
-        us_currency_loss: 0,
-        canada_gains: Vec::new(),
-        carried,
+        born: taxes::Date {
+            year: born.year().max(0) as u128,
+            month: born.month().into(),
+            day: born.day().into(),
+        },
+        us_view: view,
+        canada_view: view,
+        us_gains,
+        us_short_gain,
+        us_short_loss,
+        us_currency_gain: currency.0,
+        us_currency_loss: currency.1,
+        canada_gains,
+        carried: carry_none(t.people.len() * WRAPPERS.len()),
         withheld: 0,
         claim: GiftClaim {
             claimed_by: None,
             up_to: None,
         },
-    }
-}
-
-/// A year's tax as the engine assesses it, in US dollars.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Settled {
-    /// Every US return's tax, less what the year refunds of the year
-    /// before's (a carryback of unused foreign tax).
-    pub us: Decimal,
-    /// Every Canadian return's federal and BC tax, OAS recovery tax and CPP,
-    /// CPP2 and EI.
-    pub canada: Decimal,
-    /// Each Canadian return's person and its federal and BC tax and OAS
-    /// recovery tax before its foreign tax credit, in US cents.
-    pub canada_uncredited: Vec<(usize, u128)>,
-    /// What each person carries out, Canada's parts in Canadian cents.
-    pub carried: Carried,
-    /// The engine's whole assessment, in US cents.
-    pub assessed: taxes::returns::Assessed,
+    })
 }
 
 fn validate_sales(sales: &[Vec<Sale>], people: usize) -> Result<(), EngineError> {
@@ -677,54 +317,4 @@ fn validate_sales(sales: &[Vec<Sale>], people: usize) -> Result<(), EngineError>
         return Err(EngineError::SaleProjection);
     }
     Ok(())
-}
-
-fn assess_sales(
-    household: &Household,
-    y: &Year<'_>,
-    carried: &Carried,
-    sales: &[Vec<Sale>],
-) -> Result<(Settled, Vec<Sources>), EngineError> {
-    validate_sales(sales, household.people.len())?;
-    let mut input = input(household, y, carried.in_us_cents(y.usd_per_cad)?)?;
-    input.sales = sales.to_vec();
-    let assessed = taxes::returns::assess(&input);
-    let sources = assessed.year.sources.clone();
-    let carried = Carried::from_us_cents(assessed.carried.clone(), y.usd_per_cad)?;
-    Ok((read_settlement(&input, assessed, carried), sources))
-}
-
-fn read_settlement(input: &Input, assessed: taxes::returns::Assessed, carried: Carried) -> Settled {
-    let (us, canada) = taxes_due(&assessed.year);
-    let mut canada_uncredited = Vec::new();
-    for c in &assessed.year.canada {
-        let uncredited = taxes::canada::Return {
-            foreign_tax: 0,
-            ..c.filed
-        };
-        let r = &input.canada_rates;
-        let before = taxes::canada::federal(r, &uncredited)
-            + taxes::canada::provincial(r, &uncredited)
-            + c.recovery;
-        canada_uncredited.push((c.person, before));
-    }
-    Settled {
-        us: dollars(us) - dollars(assessed.refund),
-        canada: dollars(canada),
-        canada_uncredited,
-        carried,
-        assessed,
-    }
-}
-
-fn taxes_due(returns: &taxes::returns::Returns) -> (u128, u128) {
-    let mut us = 0u128;
-    for r in &returns.us {
-        us += taxes::us::owed_total(&r.owed);
-    }
-    let mut canada = 0u128;
-    for c in &returns.canada {
-        canada += c.federal + c.provincial + c.recovery + c.contributions;
-    }
-    (us, canada)
 }

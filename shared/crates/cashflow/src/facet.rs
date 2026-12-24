@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// The taxonomy and per-jurisdiction resolution matrix. New variants land
 /// additively as forcing cases emerge.
 #[allow(clippy::upper_case_acronyms)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum TaxFacet {
     /// Ordinary interest income. Bonds, cash, GICs. Always ordinary
     /// in both US and CA (no preferential rate).
@@ -34,19 +34,8 @@ pub enum TaxFacet {
     /// withholding that is FTC-eligible (the credit is wired in ADR 0098 inc4;
     /// inc3 carries the paired figure but does not yet claim it).
     ForeignDividendQualified,
-    /// **Source-country foreign tax withheld** on a foreign dividend
-    /// (ADR 0098 inc4) — an administrative carry, NOT income. The
-    /// `GlobalDeveloped` foreign-dividend emission (`sim::foreign_dividend`)
-    /// withholds tax at source on the two foreign legs; this facet carries the
-    /// per-month withheld dollars into the tax projection so it can populate
-    /// [`AnnualReturn::foreign_withholding_paid`](../../tax/annual/struct.AnnualReturn.html)
-    /// and claim the treaty/§901 foreign tax credit at settlement. The tax
-    /// return **intercepts** this facet:
-    /// the amount accumulates into the dedicated `foreign_withholding_paid`
-    /// field, never onto an income line, so it is never taxed as income. The
-    /// per-jurisdiction resolver arm exists only for ADR 0067 totality (the
-    /// canonical home line — US Form 1116 / CA T2209 foreign-tax-paid) and is
-    /// not reached on the live fold.
+    /// Tax a third country withheld at source on a foreign dividend. Not
+    /// income; the engine has no credit for it.
     ForeignWithholdingPaid,
     /// Self-employment net income (US Schedule C / CA T2125).
     SelfEmploymentNet,
@@ -177,7 +166,7 @@ pub enum TaxFacet {
 /// each is the [`TaxFacet`] of the same name, and goes on the one country's
 /// return as that facet does.
 #[allow(clippy::upper_case_acronyms)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum InvestmentIncome {
     OrdinaryInterest,
     OrdinaryDividendUS,

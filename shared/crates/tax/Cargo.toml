@@ -13,11 +13,8 @@ chrono       = { workspace = true }
 rust_decimal = { workspace = true }
 serde        = { workspace = true }
 serde_yaml   = "0.9"
-smol_str     = { workspace = true }
 thiserror    = { workspace = true }
-num-bigint   = "0.4.6"
 taxes        = { path = "../../spec/taxes" }
-uuid         = { workspace = true }
 
 [dev-dependencies]
 serde_json  = { workspace = true }

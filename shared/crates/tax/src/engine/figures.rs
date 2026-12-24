@@ -104,32 +104,6 @@ pub fn dollars(cents: u128) -> Decimal {
     Decimal::from_i128_with_scale(cents as i128, 2)
 }
 
-/// Translate whole cents using a positive target-per-source quote, or
-/// its inverse. Neither the rate nor the reciprocal is rounded first.
-pub fn translate_cents(amount: u128, rate: Decimal, inverse: bool) -> Option<u128> {
-    let (num, den) = quote_terms(rate, inverse)?;
-    if let (Ok(a), Ok(n), Ok(d)) = (
-        u64::try_from(amount),
-        u32::try_from(num),
-        u32::try_from(den),
-    ) {
-        return taxes::currency::convert(a, n, d);
-    }
-    ((num_bigint::BigUint::from(amount) * num + den / 2) / den)
-        .try_into()
-        .ok()
-}
-
-fn quote_terms(rate: Decimal, inverse: bool) -> Option<(u128, u128)> {
-    if rate <= Decimal::ZERO {
-        return None;
-    }
-    let rate = rate.normalize();
-    let num = rate.mantissa() as u128;
-    let den = 10_u128.pow(rate.scale());
-    Some(if inverse { (den, num) } else { (num, den) })
-}
-
 /// A rate in millionths. Every rate production ships is a whole number of
 /// millionths; one that is not is refused.
 fn millionths(rate: Decimal) -> Result<u128, EngineError> {

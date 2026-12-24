@@ -1,22 +1,15 @@
-//! A dry run of a year: what the proved engine assesses when a planner tries
-//! a candidate's trades. An optimizer, a sequencer or the rebalancer that
-//! prices trades gives what each country would read of the year with them,
-//! person by person and facet by facet, and reads back the engine's tax, the
-//! same law the simulator settles by (`taxes::returns::assess`). Nothing here
-//! computes tax: the year is tallied on returns as a run tallies it, and
-//! [`super::input`] reads the tallies as it reads a run's.
-//!
-//! Short- and long-term gains retain their declared character. A year's
-//! payments are dated its last day ([`super`]).
+//! A year as a planner tries it: what the proved engine assesses when an
+//! optimizer, a sequencer or the rebalancer gives what each country would read
+//! of the year, person by person and facet by facet. It is the law the
+//! simulator settles by (`taxes::returns::assess`). Short- and long-term gains
+//! keep their declared character.
 
-use super::{Carried, EngineError, Household, Sale, Sources, Year, assess_sales, facet_key};
-use crate::annual::{AnnualReturn, Jurisdiction, TaxYear};
+use super::figures::dollars;
+use super::{EngineError, Sale, Sources, Tally, input, validate_sales};
 use cashflow::TaxFacet;
-use domain::currency::{CAD, Currency, CurrencyTag, USD};
-use domain::id::MemberId;
 use domain::time::Date;
 use rust_decimal::{Decimal, RoundingStrategy};
-use std::collections::BTreeMap;
+use taxes::{canada, currency::half_up, returns::CanadaReturn, us};
 
 /// One person of a trial: their date of birth, and what each country reads
 /// of their year.
@@ -102,33 +95,6 @@ pub enum TrialError {
     Amount,
 }
 
-fn member(p: usize) -> MemberId {
-    MemberId::from_uuid(uuid::Uuid::from_u128(p as u128 + 1))
-}
-
-fn tallied<C: CurrencyTag>(
-    r: &mut AnnualReturn<C>,
-    p: usize,
-    entries: &[(TaxFacet, Decimal)],
-) -> Result<(), TrialError> {
-    for &(facet, amount) in entries {
-        let slot = r
-            .line_items
-            .entry(facet_key(member(p), facet))
-            .or_insert_with(Currency::<C>::zero);
-        *slot = Currency::<C>::new(
-            slot.amount()
-                .checked_add(amount)
-                .ok_or(TrialError::Amount)?,
-        );
-    }
-    Ok(())
-}
-
-fn cad(usd: Decimal, usd_per_cad: Decimal) -> Decimal {
-    (usd / usd_per_cad).round_dp_with_strategy(2, RoundingStrategy::MidpointNearestEven)
-}
-
 /// Linked dispositions already included in the trial, by owner in USD cents.
 /// A remaining annual balance is treated as an estimated opening position.
 pub fn trial_with_sales(
@@ -165,89 +131,61 @@ pub fn trial_with_sales(
     {
         return Err(TrialError::Negative);
     }
-    let household = Household::citizens_in_canada(
-        &t.people
-            .iter()
-            .enumerate()
-            .map(|(p, person)| (member(p), person.born, None))
-            .collect::<Vec<_>>(),
-    );
-    assess_household(t, &household, sales)
+    let tallies = t.people.iter().map(tally).collect::<Result<Vec<_>, _>>()?;
+    validate_sales(sales, t.people.len())?;
+    let rate = t.usd_per_cad.normalize();
+    let (num, den) = (rate.mantissa().unsigned_abs(), 10_u128.pow(rate.scale()));
+    let input = input(t, &tallies, sales, (num, den))?;
+    let assessed = taxes::returns::assess(&input);
+    let returns = assessed.year;
+    let sum = |part: fn(&us::Owed) -> u128| -> Decimal {
+        returns.us.iter().map(|r| dollars(part(&r.owed))).sum()
+    };
+    let carried = assessed.carried.iter();
+    // Someone with nothing to report files no Canadian return.
+    let filed = |p: usize| returns.canada.iter().find(|c| c.person == p);
+    let before_credits = |c: &CanadaReturn| {
+        let filed = canada::Return {
+            foreign_tax: 0,
+            ..c.filed
+        };
+        let rates = &input.canada_rates;
+        let tax = canada::federal(rates, &filed) + canada::provincial(rates, &filed) + c.recovery;
+        (dollars(tax) / t.usd_per_cad)
+            .round_dp_with_strategy(2, RoundingStrategy::MidpointNearestEven)
+    };
+    let canada = carried.clone().enumerate().map(|(p, c)| CanadaYear {
+        before_credits: filed(p).map_or(Decimal::ZERO, before_credits),
+        losses: dollars(half_up(c.canada_losses, den, num)),
+    });
+    let canada_tax = |c: &CanadaReturn| c.federal + c.provincial + c.recovery + c.contributions;
+    let result = TrialYear {
+        us_regular: sum(|owed| owed.regular),
+        us_credit: sum(|owed| owed.credit),
+        us_minimum: sum(|owed| owed.minimum),
+        us_niit: sum(|owed| owed.niit),
+        us_losses: (
+            carried.clone().map(|c| dollars(c.us_losses.short)).sum(),
+            carried.clone().map(|c| dollars(c.us_losses.long)).sum(),
+        ),
+        canada: canada.collect(),
+        // Less what the year refunds of the year before's (a carryback of
+        // unused foreign tax).
+        tax: dollars(returns.us.iter().map(|r| us::owed_total(&r.owed)).sum())
+            - dollars(assessed.refund)
+            + dollars(returns.canada.iter().map(canada_tax).sum()),
+    };
+    Ok((result, returns.sources))
 }
 
-fn assess_household(
-    t: &Trial,
-    household: &Household,
-    sales: &[Vec<Sale>],
-) -> Result<(TrialYear, Vec<Sources>), TrialError> {
-    let year = TaxYear(t.year);
-    let mut us = AnnualReturn::<USD>::empty(year, Jurisdiction::Us);
-    let mut ca = BTreeMap::new();
-    for (p, person) in t.people.iter().enumerate() {
-        tallied(&mut us, p, &person.us)?;
-        let mut r = AnnualReturn::<CAD>::empty(year, Jurisdiction::Ca);
-        tallied(&mut r, p, &person.canada)?;
-        ca.insert(member(p), r);
-    }
-    let losses: BTreeMap<MemberId, Decimal> = t
-        .people
-        .iter()
-        .enumerate()
-        .map(|(p, person)| (member(p), person.canada_losses))
-        .collect();
-    let carried = Carried::opening(household, &losses, t.us_losses.0, t.us_losses.1);
-    let (settled, sources) = assess_sales(
-        household,
-        &Year {
-            year: t.year,
-            us: &us,
-            ca: &ca,
-            joint: t.joint,
-            joint_before: t.joint,
-            usd_per_cad: t.usd_per_cad,
-        },
-        &carried,
-        sales,
-    )?;
-    let d = super::figures::dollars;
-    let a = &settled.assessed;
-    let mut out = TrialYear {
-        us_regular: Decimal::ZERO,
-        us_credit: Decimal::ZERO,
-        us_minimum: Decimal::ZERO,
-        us_niit: Decimal::ZERO,
-        us_losses: (Decimal::ZERO, Decimal::ZERO),
-        canada: Vec::new(),
-        tax: settled.us + settled.canada,
-    };
-    for r in &a.year.us {
-        out.us_regular += d(r.owed.regular);
-        out.us_credit += d(r.owed.credit);
-        out.us_minimum += d(r.owed.minimum);
-        out.us_niit += d(r.owed.niit);
-    }
-    for c in &a.carried {
-        out.us_losses.0 += d(c.us_losses.short);
-        out.us_losses.1 += d(c.us_losses.long);
-    }
-    for p in 0..t.people.len() {
-        let mut year = CanadaYear {
-            before_credits: Decimal::ZERO,
-            losses: settled
-                .carried
-                .0
-                .get(p)
-                .map_or(Decimal::ZERO, |c| d(c.canada_losses)),
-        };
-        if a.year.canada.iter().any(|c| c.person == p) {
-            let before = settled
-                .canada_uncredited
-                .iter()
-                .find(|(q, _)| *q == p)
-                .map_or(0, |(_, b)| *b);
-            year.before_credits = cad(d(before), t.usd_per_cad);
+/// Each facet's sum in each country.
+fn tally(person: &TrialPerson) -> Result<Tally, TrialError> {
+    let mut sums = Tally::new();
+    for (country, entries) in [&person.us, &person.canada].into_iter().enumerate() {
+        for &(facet, amount) in entries {
+            let sum = &mut sums.entry(facet).or_default()[country];
+            *sum = sum.checked_add(amount).ok_or(TrialError::Amount)?;
         }
-        out.canada.push(year);
     }
-    Ok((out, sources))
+    Ok(sums)
 }
