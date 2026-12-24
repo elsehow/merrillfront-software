@@ -59,7 +59,7 @@ theorem step_onAccount (j : J) (Y : TaxYear) :
   rw [kept, taxes, TaxDue.onAccount_append]
 
 /-- **A month that assesses records the year before's assessment**, keeping the other years'. -/
-theorem step_assessing (hassess : Laws.assessing month before = true) (j : J) (Y : TaxYear) :
+theorem step_assessing (hassess : month.assessing = true) (j : J) (Y : TaxYear) :
     (step plans identical assess month law before h a o).1.assessed j Y =
       if Y = month.taxYear.before then some ((assess month.taxYear.before before h a.elections).tax j)
       else h.assessed j Y := by
@@ -68,7 +68,7 @@ theorem step_assessing (hassess : Laws.assessing month before = true) (j : J) (Y
   simp only [hassess, ↓reduceIte, Assessed.record]
 
 /-- **A month that assesses nothing keeps the assessments.** -/
-theorem step_assessed (hassess : Laws.assessing month before = false) :
+theorem step_assessed (hassess : month.assessing = false) :
     (step plans identical assess month law before h a o).1.assessed = h.assessed := by
   obtain ⟨-, -, -, known, -⟩ := step_tax plans identical assess month law before h a o
   rw [known]
@@ -169,7 +169,7 @@ theorem step_fresh [FinEnum J] [FinEnum P] {Rates : J → Type} {Election : Type
       ∀ p ∈ np, p.date.taxYear = month.taxYear) ∧
     ∃ nw, (step plans identical assess month law before h a o).1.withheld = h.withheld ++ nw ∧
       ∀ w ∈ nw, w.date.taxYear = month.taxYear := by
-  let assessed := if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none
+  let assessed := if month.assessing then some (assess month.taxYear.before before h a.elections) else none
   let known := Assessed.record month assessed h.assessed
   let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
   let order := h.funding plans a.funding
@@ -273,6 +273,12 @@ theorem fin2 : ∀ i : Fin 2, i = 0 ∨ i = 1 := by decide
 
 /-- A month's place in its year: 1 for January, up to 12 for December. -/
 def calendar (month : Month) : ℕ := month.index % 12 + 1
+
+/-- **The step assesses the year before in February**, the ledger's month of assessing
+(`ASSESSED_IN`). -/
+theorem assessing_february (M : Month) : M.assessing = decide (calendar M = 2) := by
+  unfold Month.assessing calendar
+  simp
 
 /-- The ledger's dues as `fall_due` reads them in the month `c` of the year: in January the year turns
 first, this year's dues becoming the year before's. -/

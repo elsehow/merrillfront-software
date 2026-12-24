@@ -131,18 +131,18 @@ def rowsEx {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N
 
 /-- **The rows of term `t`** (0 short, 1 long) **of the parts of sales `l`**, as the ledger records
 them: each part's US and Canadian gains, each held to the range, and a part with neither left out. -/
-def soldRows {J A : Type} (us ca : J) (t : ℕ) (l : List (Books.Sold J A)) : List (List ℤ) :=
+def soldRows {J A S : Type} (us ca : J) (t : ℕ) (l : List (Books.Sold J A S)) : List (List ℤ) :=
   l.filterMap fun x =>
     if (if x.long then 1 else 0) = t ∧ ¬(Merrillfront.Simulator.Ledger.clampV (x.gain us) = 0 ∧
         Merrillfront.Simulator.Ledger.clampV (x.gain ca) = 0) then
       some [Merrillfront.Simulator.Ledger.clampV (x.gain us), Merrillfront.Simulator.Ledger.clampV (x.gain ca)]
     else none
 
-theorem soldRows_append {J A : Type} (us ca : J) (t : ℕ) (l1 l2 : List (Books.Sold J A)) :
+theorem soldRows_append {J A S : Type} (us ca : J) (t : ℕ) (l1 l2 : List (Books.Sold J A S)) :
     soldRows us ca t (l1 ++ l2) = soldRows us ca t l1 ++ soldRows us ca t l2 :=
   List.filterMap_append
 
-theorem soldRows_length {J A : Type} (us ca : J) (t : ℕ) (l : List (Books.Sold J A)) :
+theorem soldRows_length {J A S : Type} (us ca : J) (t : ℕ) (l : List (Books.Sold J A S)) :
     (soldRows us ca t l).length ≤ l.length :=
   List.length_filterMap_le _ _
 
@@ -150,14 +150,14 @@ theorem soldRows_length {J A : Type} (us ca : J) (t : ℕ) (l : List (Books.Sold
 owner by owner and term by term, each owner the household's person for them: at the same exchange rate,
 when it is not zero and the rows fit a vector. -/
 def RowsGrow {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} (R : Reading J P Sec N)
-    (lots lots' : Inheriting) (parts : P → List (Books.Sold J (Fin N))) : Prop :=
+    (lots lots' : Inheriting) (parts : P → List (Books.Sold J (Fin N) Sec)) : Prop :=
   lots'.fx = lots.fx ∧ (lots.fx.val ≠ 0 →
     (∀ k t, k < 2 → t < 2 → (Year.rowsOf lots.rows k t).length + (parts (R.who k)).length ≤ Usize.max) →
     ∀ k t, k < 2 → t < 2 →
       (Year.rowsOf lots'.rows k t).Perm (Year.rowsOf lots.rows k t ++ soldRows R.us R.canada t (parts (R.who k))))
 
 theorem RowsGrow.trans {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} {R : Reading J P Sec N}
-    {a b c : Inheriting} {p q : P → List (Books.Sold J (Fin N))} (h1 : RowsGrow R a b p)
+    {a b c : Inheriting} {p q : P → List (Books.Sold J (Fin N) Sec)} (h1 : RowsGrow R a b p)
     (h2 : RowsGrow R b c q) : RowsGrow R a c fun m => p m ++ q m := by
   refine ⟨h2.1.trans h1.1, fun fx0 fit k t hk ht => ?_⟩
   have fit1 : ∀ k t, k < 2 → t < 2 → (Year.rowsOf a.rows k t).length + (p (R.who k)).length ≤ Usize.max :=
@@ -210,7 +210,7 @@ owner the household's person for them: the US tally of each term takes the US ga
 rows and the Canadian tally the Canadian gains of both terms', when none of those sums leaves the
 range a tally holds. -/
 def CellsGrow {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} (R : Reading J P Sec N)
-    (g g' : Array (Array I64 3#usize) 2#usize) (parts : P → List (Books.Sold J (Fin N))) : Prop :=
+    (g g' : Array (Array I64 3#usize) 2#usize) (parts : P → List (Books.Sold J (Fin N) Sec)) : Prop :=
   (∀ k, k < 2 → (∀ t, t < 2 → |Year.cell g k t| + colAbs 0 (soldRows R.us R.canada t (parts (R.who k))) ≤
       Merrillfront.Simulator.Ledger.hi) ∧
     |Year.cell g k 2| + colAbs 1 (soldRows R.us R.canada 0 (parts (R.who k))) +
@@ -225,7 +225,7 @@ theorem CellsGrow.refl {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : �
   ⟨fun t _ => by simp [soldRows, colSum], by simp [soldRows, colSum]⟩
 
 theorem CellsGrow.trans {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} {R : Reading J P Sec N}
-    {a b c : Array (Array I64 3#usize) 2#usize} {p q : P → List (Books.Sold J (Fin N))} (h1 : CellsGrow R a b p)
+    {a b c : Array (Array I64 3#usize) 2#usize} {p q : P → List (Books.Sold J (Fin N) Sec)} (h1 : CellsGrow R a b p)
     (h2 : CellsGrow R b c q) : CellsGrow R a c fun m => p m ++ q m := by
   intro fit
   simp only [soldRows_append, colAbs_append] at fit
@@ -261,11 +261,11 @@ theorem CellsGrow.trans {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : 
 /-- **The real lots' rows and gain tallies grow by the rows of `parts`** (`RowsGrow`, and `CellsGrow` at
 an exchange rate that is not zero). -/
 def SalesGrow {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} (R : Reading J P Sec N)
-    (lots lots' : Inheriting) (parts : P → List (Books.Sold J (Fin N))) : Prop :=
+    (lots lots' : Inheriting) (parts : P → List (Books.Sold J (Fin N) Sec)) : Prop :=
   RowsGrow R lots lots' parts ∧ (lots.fx.val ≠ 0 → CellsGrow R lots.gains lots'.gains parts)
 
 theorem SalesGrow.trans {J P Sec : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ} {R : Reading J P Sec N}
-    {a b c : Inheriting} {p q : P → List (Books.Sold J (Fin N))} (h1 : SalesGrow R a b p)
+    {a b c : Inheriting} {p q : P → List (Books.Sold J (Fin N) Sec)} (h1 : SalesGrow R a b p)
     (h2 : SalesGrow R b c q) : SalesGrow R a c fun m => p m ++ q m :=
   ⟨h1.1.trans h2.1, fun fx0 => (h1.2 fx0).trans (h2.2 (by rw [h1.1.1]; exact fx0))⟩
 

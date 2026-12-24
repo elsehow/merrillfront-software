@@ -143,9 +143,8 @@ structure Household (Jurisdiction Person Account Security Wrapper Status Item Ca
   /-- The holdings, with each account's wrapper and holding, and each
   country's record of each person. -/
   books : Books Jurisdiction Person Account Security Wrapper
-  /-- What each country keeps beside its records: acquisitions and losses
-  still to be matched, and each person's gains realized. -/
-  register : Books.Register Jurisdiction Person Account Security Wrapper
+  /-- Each person's gains realized in each country, and their sales. -/
+  register : Books.Register Jurisdiction Person Account Security
   /-- The essentials due each month, and the securities it never holds. -/
   plan : Plan Security := {}
   /-- Every payment to or from each person, in the order made. -/

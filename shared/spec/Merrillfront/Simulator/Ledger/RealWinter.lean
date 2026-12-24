@@ -57,7 +57,7 @@ def pay (n : ℕ) : Pay Country Person (Fin 2) Item :=
     withheld := [(.canada, 150_00)] }
 
 /-- Ada's sale of September 12, 2028, at `RealYearExample.sale`'s gain. -/
-def sold : Books.Sold Country (Fin 2) := { RealYearExample.sale with date := Date.mk 2028 9 12 }
+def sold : Books.Sold Country (Fin 2) ℕ := { RealYearExample.sale with date := Date.mk 2028 9 12 }
 
 abbrev House := Household Country Person (Fin 2) ℕ Wrapper Status Item CarryN
 
@@ -226,7 +226,7 @@ def H (i : ℕ) : House :=
     paid := ((List.range 9).map fun n => (pay n).payment) ++
       (List.range i).flatMap fun n => (pay (9 + n)).payment :: spent n
     withheld := (List.range (9 + i)).flatMap fun n => (pay n).withholdings
-    register := { Books.Register.empty with
+    register := {
       realized := fun j p => if p = .ada then [⟨sold.date, 0, sold.gain j⟩] else []
       sold := fun p => if p = .ada then [sold] else [] }
     assessed := assessed i
@@ -342,10 +342,6 @@ theorem next_books (i : Fin 6) : (next i).books = (H (i + 1)).books := by
   · fin_cases i <;> rfl
 
 theorem next_register (i : Fin 6) : (next i).register = (H (i + 1)).register := by
-  have a : ∀ j, (next i).register.acquisitions j = (H (i + 1)).register.acquisitions j := by
-    intro j; fin_cases i <;> cases j <;> rfl
-  have l : ∀ j, (next i).register.losses j = (H (i + 1)).register.losses j := by
-    intro j; fin_cases i <;> cases j <;> rfl
   have r : ∀ j p, (next i).register.realized j p = (H (i + 1)).register.realized j p := by
     intro j p; fin_cases i <;> cases j <;> cases p <;> rfl
   have s : ∀ p, (next i).register.sold p = (H (i + 1)).register.sold p := by
@@ -353,8 +349,6 @@ theorem next_register (i : Fin 6) : (next i).register = (H (i + 1)).register := 
   generalize (next i).register = g at *
   generalize (H (i + 1)).register = h at *
   cases g; cases h
-  obtain rfl := funext a
-  obtain rfl := funext l
   obtain rfl := funext fun j => funext (r j)
   obtain rfl := funext s
   rfl

@@ -7,23 +7,21 @@ public import Merrillfront.Simulator.Ledger.TieShelter
 /-!
 # The opening: the ledger's opening state stands for the specification's opening household
 
-Each month of a run carries the correspondence `Corr` (with the dues the household carries unpaid) and a
-clear register (`TieBasket.Clear`) from one month to the next. Here the correspondence and the cover
-`Covered`, a register with nothing waiting and so clear (`Covered.clear`), are established at the
-opening.
+Each month of a run carries the correspondence `Corr` (with the dues the household carries unpaid) from
+one month to the next. Here it is established at the opening.
 
 The ledger opens by `ledger::open`, whose state is read off in `LedgerOpen` (`Lots.open_returns`): nothing
 billed, nothing overdue, the accounts and the year's figures as the opening states them, and the stated lots
 received. So the opening is what the request states (`books.ledger.Opening`) and that the state is what the
 ledger opened (`Opened`). `OpeningIn` says the request states the household: its accounts' cash to the cent,
 its sheltered accounts' units, its records of the year before the opening; and that the household owes
-nothing and its register has nothing waiting. `opening_corr` gives `Corr` and `Covered` from it; an opening
+nothing. `opening_corr` gives `Corr` from it; an opening
 with nothing of its year before it meets the figures' part (`nothing_to_date`).
 
 The taxable lots (`LotsCorr`, the other half of `CorrAll`) are established for the real sleeves from the
 lots the request states (`LotsOpeningIn`, read by `Lots.opening_reads`), and kept by the sheltered
 accounts' opening blocks, which the household's books acquire after them (`shelter_run`):
-`opening_corrAll` gives `CorrAll` and `Covered`, the correspondence going into the first month of a run, which
+`opening_corrAll` gives `CorrAll`, the correspondence going into the first month of a run, which
 `TieAny.opening_tied` takes from here.
 
 Not read at the opening, as `CorrAll` does not read them: the loss carryforwards the request states in the
@@ -106,8 +104,7 @@ the opening, `person i` being the ledger's owner `i` and `R` the readings of the
   `PayoutCorr`).
 
 The scope of the opening household:
-* `nothing_owed`: it carries no unpaid tax.
-* `no_acquisitions`, `no_losses`: its register has no acquisition and no loss waiting to be matched. -/
+* `nothing_owed`: it carries no unpaid tax. -/
 structure OpeningIn [DecidableEq P] [DecidableEq Sec] (M : Spec J P Sec W N L) (year : TaxYear)
     (o : books.ledger.Opening) (h : Household J P (Fin N) Sec W Status Item Carry) (person : Fin 2 → P)
     (R : Readings J P (Fin N) Item) : Prop where
@@ -117,23 +114,19 @@ structure OpeningIn [DecidableEq P] [DecidableEq Sec] (M : Spec J P Sec W N L) (
   figures : FigureCorr person year R o.pay o.annual h
   payouts : PayoutCorr person year R o.tallies h
   nothing_owed : h.owed = 0
-  no_acquisitions : ∀ j, h.register.acquisitions j = []
-  no_losses : ∀ j, h.register.losses j = []
 
 /-- **Establishment.** A ledger's state whose cash and year's figures are the request's, nothing billed or
 overdue, stands for the household the request states, with no fresh dues and nothing carried unpaid, in the
-opening tax year, whoever the two owners are and however the readings read the records; and the ledger
-covers the household. -/
+opening tax year, whoever the two owners are and however the readings read the records. -/
 theorem opening_corr [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
     (year : TaxYear) (s : MState M) (h : Household J P (Fin N) Sec W Status Item Carry)
     {person : Fin 2 → P} {R : Readings J P (Fin N) Item} {o : books.ledger.Opening}
     (hin : OpeningIn M year o h person R) (cash : s.g.cash = ⟨o.accounts, 0#i64, 0#u64⟩)
     (pay : s.g.pay = o.pay) (annual : s.g.annual = o.annual) (tallies : s.g.tallies = o.tallies) :
-    Tie.Corr M person year R s h [] s.g.owing ∧ Covered h := by
+    Tie.Corr M person year R s h [] s.g.owing := by
   have len : o.accounts.val.length = N := by simpa using congrArg List.length hin.cash
-  refine ⟨⟨⟨by rw [cash]; exact len, fun a => ?_, by rw [cash]; exact hin.units, ?_, ?_⟩,
-    by rw [pay, annual]; exact hin.figures, by rw [tallies]; exact hin.payouts, rfl⟩,
-    ⟨hin.no_acquisitions, hin.no_losses⟩⟩
+  refine ⟨⟨by rw [cash]; exact len, fun a => ?_, by rw [cash]; exact hin.units, ?_, ?_⟩,
+    by rw [pay, annual]; exact hin.figures, by rw [tallies]; exact hin.payouts, rfl⟩
   · have e := congrArg (·[a.val]?) hin.cash
     simp only [List.getElem?_map, List.getElem?_ofFn, a.isLt, ↓reduceDIte] at e
     rw [cash, cashOf, e]
@@ -251,8 +244,8 @@ structure LotsOpeningIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : 
 
 /-- **Establishment of the whole correspondence.** The state the ledger opens for a request stands for the
 household the request states, cash and taxable lots (`CorrAll`), with no fresh dues and nothing carried
-unpaid, in the opening tax year, whoever the two owners are and however the readings read the records; and
-the ledger covers the household. It owes what `ledger::opening_owing` makes of the request's tax position. -/
+unpaid, in the opening tax year, whoever the two owners are and however the readings read the records. It
+owes what `ledger::opening_owing` makes of the request's tax position. -/
 theorem opening_corrAll [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : Lots.Reading J P Sec N)
     (pool : Fin 2 → ℕ) (year : TaxYear) (s : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool))
     (h : Household J P (Fin N) Sec W Status Item Carry) (o : books.ledger.Opening) (os : List Lots.OpenLot)
@@ -260,12 +253,12 @@ theorem opening_corrAll [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : 
     {person : Fin 2 → P} {R : Readings J P (Fin N) Item} (opened : Opened o s)
     (hin : OpeningIn (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) year o h person R)
     (lin : LotsOpeningIn Rl pool o os title xs h) :
-    (CorrAll (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) person year R s h [] s.g.owing ∧
-      Covered h) ∧ books.ledger.opening_owing o.month o.position = .ok (.Ok s.g.owing) := by
+    CorrAll (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) person year R s h [] s.g.owing ∧
+      books.ledger.opening_owing o.month o.position = .ok (.Ok s.g.owing) := by
   obtain ⟨held, bought, ran, same⟩ := opened
   obtain ⟨cash, pay, annual, tallies, owing, lots0, ys, shell, buys, pools, read, received⟩ :=
     Lots.open_returns ran lin.stated
-  obtain ⟨corr, cov⟩ := opening_corr year s h hin cash pay annual tallies
+  have corr := opening_corr year s h hin cash pay annual tallies
   have each : ∀ y ∈ ys, y.holding.val < 3 ∧ y.day.val = y.acquired.days ∧ y.pool.val < o.pools.val.length :=
     fun y mem => by
       obtain ⟨len, all⟩ := List.forall₂_iff_get.mp read
@@ -288,7 +281,7 @@ theorem opening_corrAll [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : 
   obtain ⟨⟨b'', ch⟩, ran, e⟩ := hk'
   obtain ⟨rfl, -⟩ := Prod.mk.inj e
   obtain ⟨hl, hh, hw, hp, hr⟩ := shelter_run Rl.taxable xs b' h.books ch ran lin.sheltered lin.unpooled
-  refine ⟨⟨⟨corr, ?_⟩, cov⟩, owing⟩
+  refine ⟨⟨corr, ?_⟩, owing⟩
   have rep' : (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool).Rep s.lots b' := Lots.rep_sleeves same.sleeves rep
   exact (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool).rep_frame _ _ _ rep' hl (by rw [hh]) hw hp hr
 

@@ -216,7 +216,7 @@ variable [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Account]
   (policy : Policy
     (Household Jurisdiction Person Account Security Wrapper Status Item (Person → Carry Account))
     (Outside Jurisdiction Person Account Security Status Item)
-    (Action Jurisdiction Account Security (Person → Canada.GiftClaim Person)) (Reported Jurisdiction Person Account Item))
+    (Action Jurisdiction Account Security (Person → Canada.GiftClaim Person)) (Reported Jurisdiction Person Account Security Item))
   (start : Month) (opening : Household Jurisdiction Person Account Security Wrapper Status Item (Person → Carry Account))
   (scenario : Scenario (Outside Jurisdiction Person Account Security Status Item))
 

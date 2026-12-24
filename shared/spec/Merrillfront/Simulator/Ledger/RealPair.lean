@@ -444,7 +444,7 @@ theorem real_restated [FinEnum J] [FinEnum P]
     {U : Lots.Inheriting → ℕ → ℕ} (hj : Execute.ListedJournal I U (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool))
     (s : Month.MState (Lots.inheritingSpec (W := W) (Z := Acct) c.Rl pool))
     (h : Household J P (Fin N) Sec W Status Item CarryN) (now : Month)
-    (inv : TieAny.Inv c.Rl pool c.person c.R identical
+    (inv : TieAny.Inv c.Rl pool c.person c.R
       (assessOf (Election := Election) (Rates := Rates) (c.at rate now) (L.at (c.at rate now)) country)
       (realReads (c.at rate now) (L.at (c.at rate now))) now s h)
     (passed : ∀ i, (h.facts (c.Rl.person i)).member = false → death i = c.death i) (n : ℕ) :
@@ -474,7 +474,7 @@ theorem real_restated [FinEnum J] [FinEnum P]
   refine TieAny.tied I c.Rl pool engine c.person c.R plans identical T hj _ _
     (fun m => real_local (c'.at rate m) _ country)
     (fun m => dates ▸ real_agrees (c'.at rate m) _ country hc (lok'.at rate m)) (real_follows c' L country rate) n now s h
-    (inv.restated c.Rl pool c.person c.R identical _ _ rfl rfl rfl (fun Y law el => ?_) fun p d gone on i hi => ?_)
+    (inv.restated c.Rl pool c.person c.R _ _ rfl rfl rfl (fun Y law el => ?_) fun p d gone on i hi => ?_)
   · unfold assessOf
     rw [year Y]
     rfl

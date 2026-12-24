@@ -17,9 +17,7 @@ account the order of payment lists that is not pretax, whether or not the month'
 
 * Section 1: each part of `step` the ledger has no counterpart for does nothing in such a month: the
   basket (`basket_nothing`), the withdrawals
-  (`withdrawals_nothing`), the life events
-  (`events_nothing`), and the settling of the registers, where the wash sales are matched
-  (`settle_nothing`), for a household whose register is clear (`TieBasket.Clear`).
+  (`withdrawals_nothing`) and the life events (`events_nothing`).
 * Section 2: so `step` is the receipt of the pays, the first tax payment, the spending and the receipt
   of the payouts (`step_quiet_household`), and reports the spending paid and no fee
   (`step_quiet_spending`, `step_quiet_fee`).
@@ -57,7 +55,7 @@ variable {J P Sec W Status Item Carry Election : Type} {Rates : J → Type} {N :
 
 /-- **A basket of nothing does nothing**: with no sale, no purchase and no fee, the household
 is as it was and the history is empty, whether the basket is made or refused. -/
-theorem basket_nothing [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] {year : TaxYear}
+theorem basket_nothing [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P] {year : TaxYear}
     (h : Household J P (Fin N) Sec W Status Item Carry) (law : Laws J P W Status Rates year)
     (identical : J → Sec → Sec → Bool) (month : Month) (quote : Date → Sec → ℕ)
     (plans : Plans J W) (a : Action J (Fin N) Sec Election)
@@ -69,6 +67,7 @@ theorem basket_nothing [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
   · rfl
   · simp [hs, hb, hf, Household.trade, Household.priced, Books.runTrades, Books.run,
       Household.spend, Books.fund_zero]
+    split <;> rfl
 
 /-- **No withdrawals move nothing**, whichever of them the step would make. -/
 theorem withdrawals_nothing [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
@@ -83,29 +82,6 @@ theorem events_nothing [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
     {year : TaxYear} (h : Household J P (Fin N) Sec W Status Item Carry) (law : Laws J P W Status Rates year)
     (quote : Date → Sec → ℕ) (exchange : Date → J → ℕ → ℕ) : h.liveAll law quote exchange [] = (h, []) :=
   rfl
-
-/-- **The settling does nothing for a household whose register is clear**: no acquisition within the
-period of a loss could replace it, so no wash sale is found, no cost moves and the history is empty. -/
-theorem settle_nothing [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] {year : TaxYear}
-    (h : Household J P (Fin N) Sec W Status Item Carry) (law : Laws J P W Status Rates year)
-    (identical : J → Sec → Sec → Bool) (date : Date) (clear : TieBasket.Clear identical h.register) :
-    h.settle law identical date = (h, []) := by
-  unfold Household.settle
-  rw [TieBasket.Clear.settleAll (told := h.matching law identical) clear]
-  rfl
-
-/-- A household with the register of one whose register is clear has a clear register. -/
-theorem clear_of_register [DecidableEq P] [DecidableEq Sec] {identical : J → Sec → Sec → Bool}
-    {h h' : Household J P (Fin N) Sec W Status Item Carry} (clear : TieBasket.Clear identical h.register)
-    (same : h'.register = h.register) : TieBasket.Clear identical h'.register := by
-  rw [same]
-  exact clear
-
-/-- A register with nothing waiting is clear. -/
-theorem _root_.Merrillfront.Simulator.Ledger.Tie.Covered.clear [DecidableEq P] [DecidableEq Sec] {h : Household J P (Fin N) Sec W Status Item Carry} (cov : Covered h)
-    (identical : J → Sec → Sec → Bool) : TieBasket.Clear identical h.register := fun j l mem => by
-  rw [cov.no_losses j] at mem
-  cases mem
 
 /-- The receipts, the tax payment and the spending of a quiet month leave the register. -/
 theorem quiet_register [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
@@ -167,13 +143,13 @@ theorem after_quiet [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
   rw [e1, List.append_nil, e2]
   rfl
 
-/-- **The assessment the month makes**, as `step` makes it: if the month assesses (`Laws.assessing`), the
+/-- **The assessment the month makes**, as `step` makes it: if the month assesses (`Month.assessing`), the
 year before's, under its law, on the household as the month begins. -/
 def assessedIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (before : Laws J P W Status Rates month.taxYear.before) (h : Household J P (Fin N) Sec W Status Item Carry)
     (a : Action J (Fin N) Sec Election) : Option (Assessed J Carry) :=
-  if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none
+  if month.assessing then some (assess month.taxYear.before before h a.elections) else none
 
 /-- **The assessments after the month**: the household's, with the month's (`assessedIn`) recorded. -/
 def knownIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
@@ -193,7 +169,7 @@ def carriedIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
 theorem knownIn_quiet [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (before : Laws J P W Status Rates month.taxYear.before) (h : Household J P (Fin N) Sec W Status Item Carry)
-    (a : Action J (Fin N) Sec Election) (hassess : Laws.assessing month before = false) :
+    (a : Action J (Fin N) Sec Election) (hassess : month.assessing = false) :
     knownIn assess month before h a = h.assessed := by
   unfold knownIn assessedIn
   rw [hassess]
@@ -206,7 +182,7 @@ theorem step_quiet_raw [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec Status Item) (clear : TieBasket.Clear identical h.register)
+    (o : Outside J P (Fin N) Sec Status Item)
     (dues : List (TaxDue J)) (hdues : Laws.dues month law before h.assessed (knownIn assess month before h a)
       (Household.estimates assess month law before h a.elections) h.demanded (h.withheld ++ o.pays.flatMap Pay.withholdings) = dues)
     (hsells : a.sells = []) (hbuys : a.buys = []) (hfee : a.fee = 0)
@@ -237,23 +213,16 @@ theorem step_quiet_raw [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
   have e6 : o.pays.filter (fun p => !decide (p.date.days ≤ (a.day month).days)) = [] :=
     List.filter_eq_nil_iff.mpr fun p mem => by simpa using hpays p mem
   have e8 : Laws.dues month law before h.assessed
-      (Assessed.record month (if Laws.assessing month before then
+      (Assessed.record month (if month.assessing then
         some (assess month.taxYear.before before h a.elections) else none) h.assessed) (Household.estimates assess month law before h a.elections) h.demanded
       (h.withheld ++ (h.receive o.pays []).2.2.2) = dues := hdues
   have e7 : o.payouts.filter (fun p => !decide (p.date.days ≤ (a.day month).days)) = o.payouts :=
     List.filter_eq_self.mpr fun p mem => by simpa using hpayouts p mem
-  have e9 := settle_nothing
-    ((((h.receive o.pays []).1.payTax (h.funding plans a.funding) h.books.holdings.cash
-      (Household.sourcesOf (h.receive o.pays []).2.1) a.refundTo
-      (h.owed + (dues.map (·.amount)).sum)).1.spendFrom (h.funding plans a.funding)
-      h.books.holdings.cash (Household.sourcesOf (h.receive o.pays []).2.1)
-      (h.plan.essentials month + a.flexible)).1.receive [] o.payouts).1 law identical (month + 1).first
-    (clear_of_register clear (quiet_register h o.pays o.payouts _ _ _ _ _))
   simp only [Merrillfront.step]
   simp only [e1, hwithdraw,
     List.filter_nil, Household.withdraw, e4, e5, e6, e7, List.flatMap_nil,
     List.append_nil, List.nil_append, e8, hevents, Household.liveAll,
-    e9, firstPaid, spentAfter, carriedIn, assessedIn, knownIn]
+    firstPaid, spentAfter, carriedIn, assessedIn, knownIn]
 
 /-- **The household after the specification's quiet month.** For a household the ledger covers, the
 month's fresh dues being `dues`, with a basket of nothing, no
@@ -265,7 +234,7 @@ theorem step_quiet_household [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec Status Item) (clear : TieBasket.Clear identical h.register)
+    (o : Outside J P (Fin N) Sec Status Item)
     (dues : List (TaxDue J)) (hdues : Laws.dues month law before h.assessed (knownIn assess month before h a)
       (Household.estimates assess month law before h a.elections) h.demanded (h.withheld ++ o.pays.flatMap Pay.withholdings) = dues)
     (hsells : a.sells = []) (hbuys : a.buys = []) (hfee : a.fee = 0)
@@ -278,7 +247,7 @@ theorem step_quiet_household [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [
           (h.plan.essentials month) a.flexible (a.day month))
           [] o.payouts with
         carried := carriedIn assess month before h a, assessed := knownIn assess month before h a } := by
-  rw [step_quiet_raw plans identical assess month law before h a o clear dues hdues hsells hbuys
+  rw [step_quiet_raw plans identical assess month law before h a o dues hdues hsells hbuys
     hfee hwithdraw hevents hpays hpayouts]
   exact (congrArg
     (fun x : Household J P (Fin N) Sec W Status Item Carry =>
@@ -316,7 +285,7 @@ theorem step_quiet_spending [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [F
   have e6 : o.pays.filter (fun p => !decide (p.date.days ≤ (a.day month).days)) = [] :=
     List.filter_eq_nil_iff.mpr fun p mem => by simpa using hpays p mem
   have e8 : Laws.dues month law before h.assessed
-      (Assessed.record month (if Laws.assessing month before then
+      (Assessed.record month (if month.assessing then
         some (assess month.taxYear.before before h a.elections) else none) h.assessed) (Household.estimates assess month law before h a.elections) h.demanded
       (h.withheld ++ (h.receive o.pays []).2.2.2) = dues := hdues
   simp only [Merrillfront.step]
@@ -473,10 +442,8 @@ aside. The ledger's side is the month `C` at the state `s` the settlement starts
 The specification's month:
 * `year_two`: the month is of a year after the first two.
 * `calendar`: it is the run's month, on the run's calendar.
-* `countries`, `paying`, `replacing`: the readings' two countries are the household's, each country's
-  paying is the ledger's (`TieFallDue.PaysAs`), and its period around a sale in the year before is the
-  encoded law's (`TieFallDue.replacingOf`), so that the law assesses the year before in February and in
-  no other month, as the ledger does (`TieFallDue.assessing_february`).
+* `countries`, `paying`: the readings' two countries are the household's, and each country's paying is
+  the ledger's (`TieFallDue.PaysAs`).
 * `read_withheld`, `pays_year`, `payouts_year`: what the readings make of the two owners' withholding
   toward each country is what the household withheld toward it, the month's pays' included, and the
   month's pays and payouts are dated in its tax year.
@@ -513,7 +480,6 @@ structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
   countries : Function.Bijective R.country
   paying : ∀ k : Fin 2, TieFallDue.PaysAs (DuesFall.payingOf k.val) (law (R.country k)).paying ∧
     TieFallDue.PaysAs (DuesFall.payingOf k.val) (before (R.country k)).paying
-  replacing : ∀ k : Fin 2, (before (R.country k)).replacing = TieFallDue.replacingOf k
   read_withheld : ∀ k : Fin 2,
     withheldFigure (R.withheld k) year (person 0) (h.withheld ++ o.pays.flatMap Pay.withholdings) +
       withheldFigure (R.withheld k) year (person 1) (h.withheld ++ o.pays.flatMap Pay.withholdings) =
@@ -590,13 +556,13 @@ theorem quiet_withheld [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
   simp [afterGrowth, afterPayment, Household.receive]
 
 /-- **One quiet month of the ledger against the specification's `step`.** From a state that stands for
-a household whose register is clear (`TieBasket.Clear`), whose bill is what the household carries unpaid
+a household whose bill is what the household carries unpaid
 (`Corr` with no fresh dues) and whose tax owing stands for the household's tax (`TieDues.DuesCorr`), an
 empty order (`idle`: the rule is not asked, or refuses) and month inputs that correspond (`MonthIn`): the
 order, which changes nothing, and the settlement return in turn; the month's fresh dues are paid with what was carried; the
 state after stands for the household `step` gives, whose bill is again what it carries unpaid, and its tax
 owing for that household's tax at the month's end; what the readings make of its withholding is what it
-withheld toward each country in the month's tax year; that household's register is still clear; the payment's essentials and flexible spending are what `step` reports of
+withheld toward each country in the month's tax year; the payment's essentials and flexible spending are what `step` reports of
 each, `step` charges no fee and nothing extra is paid; and the year before's close is the one the month's
 dues read (`DuesFall.prepared`). Whether or not the month's income covers the payment, on any accounts. -/
 theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
@@ -610,7 +576,6 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (o : Outside J P (Fin N) Sec Status Item)
     {ow : books.ledger.Owing} (corr : Tie.Corr M person year R s h [] ow)
     (dc : TieDues.DuesCorr R.country month h ow) (aw : TieDues.Awaiting R.country assess month h ow)
-    (clear : TieBasket.Clear identical h.register)
     (idle : C.told.order = none ∧ C.told.withdrawals.val = [])
     (hin : MonthIn C s person year R plans
       assess month law before h a o)
@@ -627,7 +592,6 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
           withheldFigure (R.withheld k) year (person 1) (Merrillfront.step plans identical assess month law before h a o).1.withheld =
         Withheld.toward (Merrillfront.step plans identical assess month law before h a o).1.withheld (R.country k)
           month.taxYear) ∧
-      TieBasket.Clear identical (Merrillfront.step plans identical assess month law before h a o).1.register ∧
       paid.essential.val = (Merrillfront.step plans identical assess month law before h a o).2.essentials.paid ∧
       paid.flexible.val = (Merrillfront.step plans identical assess month law before h a o).2.flexible.paid ∧
       (Merrillfront.step plans identical assess month law before h a o).2.fee = 0 ∧
@@ -636,7 +600,7 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
   have hY1 : 1 ≤ month.year := by have := hin.year_two; omega
   have hne := TieFallDue.year_ne hY1
   have hnow : TieDues.calendar month ≠ 2 → knownIn assess month before h a = h.assessed := fun c2 =>
-    knownIn_quiet assess month before h a (by rw [(TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1)]; simp only [decide_eq_false_iff_not]; exact c2)
+    knownIn_quiet assess month before h a (by rw [TieDues.assessing_february]; simp only [decide_eq_false_iff_not]; exact c2)
   have kept : ∀ k : Fin 2, Withheld.toward (h.withheld ++ o.pays.flatMap Pay.withholdings) (R.country k)
       month.taxYear.before = Withheld.toward h.withheld (R.country k) month.taxYear.before := fun k => by
     rw [TieDues.toward_append, toward_none _ _ _ _ (pays_withheld_year _ _ hin.pays_year) hne, Nat.add_zero]
@@ -672,7 +636,7 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
       (h.plan.essentials month) a.flexible (a.day month)) corr3 [] o.payouts
     (hin.growth s1 s2 _ s3 h1 h2 h3)
   have hs := settle_runs C s s1 s2 s3 s4 paid h1 h2 h3 h4
-  have eq := step_quiet_household plans identical assess month law before h a o clear
+  have eq := step_quiet_household plans identical assess month law before h a o
     _ rfl hin.no_sells hin.no_buys hin.no_fee
     hin.no_withdrawals hin.no_events hin.pays_early hin.payouts_late
   obtain ⟨ess, flex⟩ := step_quiet_spending plans identical assess month law before h a o
@@ -693,18 +657,14 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     exact (List.append_cancel_left k).symm
   have dc' := TieFallDue.step_posted plans identical assess month law before h a o R.country ow o1 o'
     (s2.g.estimate) w d0 d1
-    hin.year_two (TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1) dc s0 st1 hin.paying
+    hin.year_two dc s0 st1 hin.paying
     (fun k => by rw [hwith]; exact hwk k)
     (fun k => by rw [hrw]; exact toward_none _ _ _ _ (pays_withheld_year _ _ hin.pays_year) hne)
     (fun k => by rw [hdem]; exact hin.on_account_fit k) (est s1 s2 h1 h2) aw hin.fits_jan hin.left_fits
   refine ⟨s4, paid, o', trade_skipped I C s idle, hs, ?_, dc',
-    fun k => by rw [hwith]; exact hin.read_withheld k, ?_, hess.trans ess.symm, hflex.trans flex.symm, fee, hext,
+    fun k => by rw [hwith]; exact hin.read_withheld k, hess.trans ess.symm, hflex.trans flex.symm, fee, hext,
     (congrArg (·.closed) st1.before_rest).trans (congrArg (·.closed) s0.before_rest)⟩
   · rw [eq]
     exact corr_passengers person year R s4 _ _ _ _ corr4
-  · refine clear_of_register clear ?_
-    rw [eq]
-    exact quiet_register h o.pays o.payouts (h.funding plans a.funding) h.books.holdings.cash a.refundTo
-      (h.owed + ((freshDues assess month law before h a o).map (·.amount)).sum) (h.plan.essentials month + a.flexible)
 
 end Merrillfront.Simulator.Ledger.TieMonth

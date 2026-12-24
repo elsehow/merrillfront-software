@@ -11,8 +11,7 @@ happened: a birth, death, marriage or change of status. On the household
 everyone's facts are as the event leaves them (`LifeEvent.apply`). A birth
 makes the person a member, who can then inherit (`Household.heirsOf`); a
 marriage makes the two each other's spouse, who then survives the other
-(`Household.survivor`) and whose acquisitions count against the other's loss
-(`Matching.ofSpouses`).
+(`Household.survivor`).
 
 What is proved, for every event, every treatment and every household
 (`live_spec`):
@@ -28,9 +27,8 @@ What is proved, for every event, every treatment and every household
    taxes nothing of the record of someone it does not tax.
 2. **Only a death changes the books**: any other event runs nothing.
 3. **Nothing else changes.** The facts are as the event leaves them; the
-   heirs, the plan, every wrapper, and the losses and
-   acquisitions to be matched are as they were; and the register records exactly the gains the history
-   reports.
+   heirs, the plan and every wrapper are as they were; and the register records exactly the gains the
+   history reports.
 -/
 
 @[expose] public section
@@ -57,8 +55,7 @@ the shares pass, each country steps up, the blocks stepped up whole are held fro
 and the holdings pass (`die_ops`); any other event runs
 nothing on the books. The register records exactly the gains the history
 reports. Nothing else changes: the facts are as the event leaves them, and
-the heirs, every wrapper, and the losses and acquisitions to be matched are as
-they were. -/
+the heirs and every wrapper are as they were. -/
 theorem live_spec (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (e : LifeEvent Person Status) :
     let lived := h.live law quote exchange e
@@ -70,21 +67,20 @@ theorem live_spec (h : Household Jurisdiction Person Account Security Wrapper St
         (h.holds law (h.death e.person) e.date ++ [h.retitling (h.death e.person)])) ∧ (e.kind ≠ .died → lived.2 = []) ∧
       Books.Recorded h.books lived.1.books h.register lived.1.register lived.2 ∧
       lived.1.facts = e.apply h.facts ∧ lived.1.heirs = h.heirs ∧ lived.1.plan = h.plan ∧
-      lived.1.books.holdings.wrapper = h.books.holdings.wrapper ∧
-      lived.1.register.losses = h.register.losses ∧ lived.1.register.acquisitions = h.register.acquisitions := by
+      lived.1.books.holdings.wrapper = h.books.holdings.wrapper := by
   intro lived
   by_cases died : e.kind = .died
-  · obtain ⟨after, ops, is, recorded, -, -, wrapper, -, heirs, forbidden, losses, acquisitions⟩ :=
+  · obtain ⟨after, ops, is, recorded, -, -, wrapper, -, heirs, forbidden⟩ :=
       h.die_spec law (quote e.date) (exchange e.date) e.date e.person
     have : lived = ({ after with facts := e.apply h.facts, spouse_other := e.apply_spouse_ne h.facts h.spouse_other },
         ops) := by simp [lived, live, died, is]
     rw [this]
     exact ⟨fun _ => h.die_ops law (quote e.date) (exchange e.date) e.date e.person is, fun no => absurd died no, recorded, rfl, heirs, forbidden,
-      wrapper, losses, acquisitions⟩
+      wrapper⟩
   · have : lived = ({ h with facts := e.apply h.facts, spouse_other := e.apply_spouse_ne h.facts h.spouse_other },
         []) := by simp [lived, live, died]
     rw [this]
-    exact ⟨fun yes => absurd yes died, fun _ => rfl, Books.Recorded.of_run h.register rfl fun _ _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨fun yes => absurd yes died, fun _ => rfl, Books.Recorded.of_run h.register rfl fun _ _ => rfl, rfl, rfl, rfl, rfl⟩
 
 /-- **A life event sells nothing**: every member's sales are as they were. -/
 theorem live_sold (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)

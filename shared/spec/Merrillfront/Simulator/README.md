@@ -6,7 +6,7 @@
 | --- | --- |
 | [`Run`](Run/Spec.lean) | A policy, a scenario, what is known so far, and the path the function repeated gives |
 | [`Step`](Step/Spec.lean) | The month: its inputs, order and report ([examples](Step/Examples.lean)) |
-| [`Register`](Register/Spec.lean) | Sales and acquisitions by date, matched as wash sales and superficial losses |
+| [`Register`](Register/Spec.lean) | What each member's sales realized in each country |
 | [`Death`](Death/Spec.lean) | Who takes what at a death, and what each country makes of it |
 | [`Funding`](Funding/HouseholdRule.lean) | Paying what is due in order, and the household's whole rule: one basket for one book |
 | [`Tax`](Tax/Spec.lean) | A year's returns, instalments and balance from the months' reports ([a worked year](Tax/Examples.lean)) |
@@ -25,9 +25,12 @@
 * **The ledger holds less than the step can.** It has one taxable account. Every
   other account is taken as sheltered in both countries. A Roth IRA is taken to
   have its treaty election, no contributions, and only qualified payouts.
-* **The ledger does no wash-sale matching.** It refuses a month that recorded a
-  loss the wash-sale rules bar. The tie takes it as given that nothing is then
-  left to match in the register (`TieTradeMonth.Unmatched`).
+* **No loss is barred.** The step refuses a basket that would bar one, whoever
+  in the household bought (`Household.barred`); the ledger refuses the month. The
+  tie takes it as given that the ledger's records of losses and purchases are the
+  household's (`TieTradeMonth.Unbarred`).
+* **The opening has no memory of losses.** The ledger opens knowing of no sale at
+  a loss, and no sheltered purchase, in the 30 days before.
 * **What the heirs keep of a plan** is its balance less one flat planning rate.
 
 ## Output

@@ -26,35 +26,6 @@ def withCash (b : Books Jurisdiction Person Account Security Wrapper) (c : Accou
     Books Jurisdiction Person Account Security Wrapper :=
   { b with holdings := { b.holdings with cash := c }, agrees := b.agrees }
 
-omit [DecidableEq Person] [DecidableEq Security] [Fintype Account] [FinEnum Person] [FinEnum Account] in
-theorem takeOut_cash (h : Holdings Person Account Security Wrapper) (c : Account → ℕ) (account : Account) (slot shares : ℕ) :
-    ({ h with cash := c } : Holdings Person Account Security Wrapper).takeOut account slot shares =
-      (h.takeOut account slot shares).map fun (a, t) => ({ a with cash := c }, t) := by
-  unfold Holdings.takeOut
-  rcases hl : (h.lots account)[slot]? with _ | _ | held
-  · simp
-  · simp
-  · by_cases ok : 0 < shares ∧ shares ≤ held.shares <;> simp [ok]
-
-omit [DecidableEq Person] [DecidableEq Security] [Fintype Account] [FinEnum Person] [FinEnum Account] in
-theorem split_cash (h : Holdings Person Account Security Wrapper) (c : Account → ℕ) (account : Account) (slot shares : ℕ) :
-    ({ h with cash := c } : Holdings Person Account Security Wrapper).split account slot shares =
-      (h.split account slot shares).map fun (a, t) => ({ a with cash := c }, t) := by
-  unfold Holdings.split
-  rw [takeOut_cash]
-  cases h.takeOut account slot shares <;> simp [Holdings.addBlock]
-
-omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] in
-omit [FinEnum Person] [FinEnum Account] in
-theorem split_withCash (b : Books Jurisdiction Person Account Security Wrapper) (c : Account → ℕ) (account : Account)
-    (slot shares : ℕ) :
-    (b.withCash c).split account slot shares = (b.split account slot shares).map (·.withCash c) := by
-  unfold Books.split
-  have e := split_cash b.holdings c account slot shares
-  simp only [withCash]
-  split <;> split <;> simp_all
-  obtain ⟨rfl, rfl⟩ := e; rfl
-
 omit [DecidableEq Security] [Fintype Account] [FinEnum Person] [FinEnum Account] in
 theorem passBlock_cash (h : Holdings Person Account Security Wrapper) (c : Account → ℕ) (account : Account) (slot : ℕ)
     (died : Person) (successors : Ownership Person) :
@@ -87,29 +58,6 @@ theorem pass_withCash (b : Books Jurisdiction Person Account Security Wrapper) (
     · rename_i held' found'
       exact absurd found' (other held')
     · rfl
-
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-theorem defer_withCash (b : Books Jurisdiction Person Account Security Wrapper) (c : Account → ℕ) (j : Jurisdiction)
-    (seller acquirer : Person) (key : Key Account Security) (amount : ℕ) :
-    (b.withCash c).defer j seller acquirer key amount =
-      (b.defer j seller acquirer key amount).map fun (a, ch) => (a.withCash c, ch) := by
-  unfold Books.defer
-  split
-  · rename_i none
-    split
-    · rfl
-    · rename_i r found
-      exact absurd (none.symm.trans found) (by simp)
-  · rename_i r found
-    split
-    · rename_i none
-      exact absurd (none.symm.trans found) (by simp)
-    · rename_i r' found'
-      have same : r' = r := by
-        have := found'.symm.trans found
-        simpa using this
-      subst same
-      rfl
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 theorem rebase_withCash (b : Books Jurisdiction Person Account Security Wrapper) (c : Account → ℕ) (j : Jurisdiction)
@@ -168,13 +116,8 @@ theorem step_withCash (b : Books Jurisdiction Person Account Security Wrapper) (
   | withdraw account amount => exact absurd free id
   | acquire account security acquired shares paid cost => exact absurd free id
   | sell account slot shares proceeds => exact absurd free id
-  | split account slot shares =>
-    simp only [Books.step, split_withCash, Option.map_map]; rfl
   | pass account slot died successors valued =>
     simp only [Books.step, pass_withCash]; rfl
-  | defer j seller acquirer key amount =>
-    simp only [Books.step, defer_withCash]
-  | deny j member amount => rfl
   | stepUp j member key shares value =>
     simp only [Books.step, rebase_withCash, Option.map_map]; rfl
   | deemSale j member key shares value =>
@@ -203,7 +146,7 @@ omit [FinEnum Jurisdiction] in
 omit [FinEnum Person] [FinEnum Account] in
 theorem book_withCash (date : Date) (c : Account → ℕ) :
     ∀ (ops : List (Op Jurisdiction Person Account Security × Account)) (_free : ∀ p ∈ ops, p.1.cashFree)
-      (b : Books Jurisdiction Person Account Security Wrapper) (r : Register Jurisdiction Person Account Security Wrapper),
+      (b : Books Jurisdiction Person Account Security Wrapper) (r : Register Jurisdiction Person Account Security),
     Books.book date ops (b.withCash c) r = (Books.book date ops b r).map fun (a, r') => (a.withCash c, r')
   | [], _, b, r => rfl
   | (op, account) :: rest, free, b, r => by

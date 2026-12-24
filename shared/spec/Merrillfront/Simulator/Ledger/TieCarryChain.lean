@@ -83,12 +83,6 @@ theorem jan_reads (h : Household Country Person (Fin 2) ℕ Wrapper Status Item 
     carryInto lossAssess (dec + 1) law h el = lossCarry :=
   (dec_close h law el).trans loss_read
 
-/-- Under the encoded law, the year before is assessed in February only. -/
-theorem assessing (M : Month) (hM : M.year = 2029) :
-    Laws.assessing M (StepExamples.law M.taxYear.before) = decide (TieDues.calendar M = 2) :=
-  TieFallDue.assessing_february zeroReadings.country (by decide) M _
-    (fun k => (law_paying _ (by simp [TaxYear.before, Month.taxYear, hM]; decide) k).2) (by omega)
-
 /-- **January keeps the carry into the open year**, whatever January does. -/
 theorem jan_keeps (h : Household Country Person (Fin 2) ℕ Wrapper Status Item CarryN)
     (law : Laws Country Person Wrapper Status Rates (dec + 1).taxYear) (a : Action Country (Fin 2) ℕ Unit)
@@ -97,7 +91,7 @@ theorem jan_keeps (h : Household Country Person (Fin 2) ℕ Wrapper Status Item 
       (Merrillfront.step StepExamples.plans identical lossAssess (dec + 1) law
         (StepExamples.law (dec + 1).taxYear.before) h a o).1 lossTallies :=
   CarryCorr.next StepExamples.plans identical lossAssess carryRead (dec + 1) law _ h a o
-    (assessing _ (by decide)) (by decide)
+    (by decide)
     (fun _ law' el => by simp only [lossAssess, show (dec + 1).taxYear.before.year = 2028 by decide, ↓reduceIte])
     lossTallies lossTallies rfl (dec_close h)
 
@@ -124,7 +118,7 @@ theorem feb_keeps (h : Household Country Person (Fin 2) ℕ Wrapper Status Item 
         (Merrillfront.step StepExamples.plans identical lossAssess (dec + 1) law
           (StepExamples.law (dec + 1).taxYear.before) h a o).1 a₂ o₂).1 lossTallies :=
   CarryCorr.next StepExamples.plans identical lossAssess carryRead (dec + 1 + 1) law₂ _ _ a₂ o₂
-    (assessing _ (by decide)) (by decide) (fun c1 => absurd c1 (by decide)) lossTallies lossTallies rfl
+    (by decide) (fun c1 => absurd c1 (by decide)) lossTallies lossTallies rfl
     (jan_keeps h law a o)
 
 /-- **After February's assessment the household carries the loss itself**, the tallies' carry, read. -/

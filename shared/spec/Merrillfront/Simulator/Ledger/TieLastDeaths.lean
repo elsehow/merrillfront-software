@@ -285,7 +285,6 @@ theorem last_in (I : books.postings.Lots Lots.Inheriting) :
       calendar := by decide
       countries := by decide
       paying := ?_
-      replacing := ?_
       read_withheld := ?_
       pays_year := ?_
       payouts_year := ?_
@@ -302,8 +301,7 @@ theorem last_in (I : books.postings.Lots Lots.Inheriting) :
       payouts_late := ?_
       income := last_income
       growth := fun _ _ _ s3 _ _ _ => grows rfl s3 _ _ }
-  · intro k; exact ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
-  · intro k; exact (law_paying _ (by decide) k).2
+  · intro k; exact ⟨law_paying _ (by decide) k, law_paying _ (by decide) k⟩
   · intro k; simp [withheld_zero, house, lastArgs, Args.noEvents, lastOut, mayPay, Pay.withholdings, Withheld.toward]
   · simp [lastArgs, Args.noEvents, lastOut, mayPay]; decide
   · simp [lastArgs, Args.noEvents, lastOut]

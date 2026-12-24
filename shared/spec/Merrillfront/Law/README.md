@@ -44,10 +44,11 @@ Where the text is silent, ambiguous or was not supplied:
 * **Shelters.** The US shelters an RRSP but not a TFSA. Canada shelters a US
   IRA but not a 529 plan or an HSA. An owner's Roth IRA is sheltered under the
   treaty election only while nothing is contributed as a resident of Canada.
-* **Superficial losses.** Canada's extent and order follow the US regulation:
-  earliest first, each acquired share once, as far as its own lot is still
-  owned at the period's end. A loss in an account of several owners is matched
-  only if all of them own or are affiliated with an owner of the replacement.
+* **Barred losses.** The law bars a loss share for share, and by whoever is
+  affiliated with the seller. We bar the whole loss, whoever in the household
+  acquired: more than either law does, never less. Such a sale is refused, so
+  no loss is deferred or denied, and a lot arrives with any past adjustment
+  already in its cost.
 * **Canada's pools.** A joint lot enters each owner's own pool in their part.
   The exact proportion of the cost is taken, rounded down once; the CRA's guide
   rounds the average first.

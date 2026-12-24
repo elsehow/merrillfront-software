@@ -18,7 +18,6 @@ country pools. Which key a block's shares fall under is the country's choice
 * `put`: shares enter an entry with their cost, added to what it holds. Under
   a pool key, that is ITA s. 47(1)'s average: the cost of identical properties
   over their number.
-* `defer`: an amount added to an entry's cost: a deferred loss.
 * `rebase`: some of an entry's shares taken out and put back at a value: a
   step-up or a deemed sale of those shares.
 
@@ -241,11 +240,6 @@ what it holds, or a new entry. -/
 def put (r : Record Key) (key : Key) (lot : Lot) : Record Key :=
   r.set key (some ((r.get key).elim lot (·.add lot)))
 
-/-- Add `amount` to the cost of the entry under `key`: a deferred loss.
-Refused if there is no entry. -/
-def defer (r : Record Key) (key : Key) (amount : ℕ) : Option (Record Key) :=
-  (r.get key).map fun held => r.set key (some { held with basis := held.basis + amount })
-
 /-- Give `shares` of the entry under `key` the cost `value`: they are taken out
 with their cost and put back at the value, a step-up or a deemed sale. Gives
 the record after and the cost they had. Refused when a take of them would
@@ -262,13 +256,6 @@ theorem take_isSome (r : Record Key) (key : Key) (shares : ℕ) :
   cases r.get key with
   | none => simp [sharesIn]; omega
   | some held => split <;> simp_all [sharesIn]
-
-theorem defer_isSome (r : Record Key) (key : Key) (amount : ℕ) :
-    (r.defer key amount).isSome ↔ 0 < r.sharesAt key := by
-  unfold defer sharesAt
-  cases found : r.get key with
-  | none => simp [sharesIn]
-  | some held => simp [sharesIn, held.held]
 
 theorem rebase_isSome (r : Record Key) (key : Key) (shares value : ℕ) :
     (r.rebase key shares value).isSome ↔ 0 < shares ∧ shares ≤ r.sharesAt key := by
@@ -310,19 +297,6 @@ theorem basis_put (r : Record Key) (key : Key) (lot : Lot) : (r.put key lot).bas
   unfold put basis
   cases found : r.get key <;> simp only [found, Option.elim_none, Option.elim_some, Lot.add] at * <;> omega
 
-/-- A deferral adds exactly its amount. -/
-theorem basis_defer (r after : Record Key) (key : Key) (amount : ℕ)
-    (accepted : r.defer key amount = some after) : after.basis = r.basis + amount := by
-  unfold defer at accepted
-  cases found : r.get key with
-  | none => simp [found] at accepted
-  | some held =>
-    simp only [found, Option.map_some, Option.some.injEq] at accepted
-    subst accepted
-    have := total_set (·.basis) r key (some { held with basis := held.basis + amount })
-    simp only [basis, found, Option.elim_some] at *
-    omega
-
 /-- A rebase moves the cost by the value less the cost the shares had. -/
 theorem basis_rebase (r after : Record Key) (key : Key) (shares value cost : ℕ)
     (accepted : r.rebase key shares value = some (after, cost)) : after.basis + cost = r.basis + value := by
@@ -356,21 +330,6 @@ theorem sharesAt_put (r : Record Key) (key : Key) (lot : Lot) (k : Key) :
   by_cases at_k : k = key
   · subst at_k; cases r.get k <;> simp [sharesIn, Lot.add]
   · simp [at_k]
-
-/-- A deferral changes no key's shares. -/
-theorem sharesAt_defer (r after : Record Key) (key : Key) (amount : ℕ)
-    (accepted : r.defer key amount = some after) : after.sharesAt = r.sharesAt := by
-  unfold defer at accepted
-  cases found : r.get key with
-  | none => simp [found] at accepted
-  | some held =>
-    simp only [found, Option.map_some, Option.some.injEq] at accepted
-    subst accepted
-    funext k
-    simp only [sharesAt, get_set]
-    by_cases at_k : k = key
-    · subst at_k; simp [found, sharesIn]
-    · simp [at_k]
 
 /-- Nor does a rebase. -/
 theorem sharesAt_rebase (r after : Record Key) (key : Key) (shares value cost : ℕ)

@@ -319,7 +319,6 @@ theorem ld_in (I : books.postings.Lots Lots.Inheriting) :
       calendar := by decide
       countries := by decide
       paying := ?_
-      replacing := ?_
       read_withheld := ?_
       pays_year := ?_
       payouts_year := ?_
@@ -336,8 +335,7 @@ theorem ld_in (I : books.postings.Lots Lots.Inheriting) :
       payouts_late := ?_
       income := ld_income
       growth := fun _ _ _ s3 _ _ _ => grows rfl s3 _ _ }
-  · intro k; exact ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
-  · intro k; exact (law_paying _ (by decide) k).2
+  · intro k; exact ⟨law_paying _ (by decide) k, law_paying _ (by decide) k⟩
   · intro k; simp [withheld_zero, houseD, house, gArgsL, Args.noEvents, gOutL, mayPay, Pay.withholdings, Withheld.toward]
   · simp [gArgsL, Args.noEvents, gOutL, mayPay]; decide
   · simp [gArgsL, Args.noEvents, gOutL]
@@ -987,7 +985,7 @@ theorem ld_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting �
       may gStartL (houseD 300_00 0) :=
   opening_tied I reading pool zeroEngine (terms 24340#u64) person zeroReadings StepExamples.plans identical (fun _ => zeroAssess)
     (fun _ => zeroCarry) hj gStartL (houseD 300_00 0) (gainOf 300_00#u64 0#u64 twice 5#u32) [gainLot] title [] may
-    (gain_opens _ _ _ 0#u64 _ (by decide) (by decide)) (gain_cash _ _ _ _ _ rfl rfl rfl rfl rfl) (gain_lots _ _ _ _ rfl)
+    (gain_opens _ _ _ 0#u64 _ (by decide) (by decide)) (gain_cash _ _ _ _ _ rfl rfl rfl rfl) (gain_lots _ _ _ _ rfl)
     (taxB 300_00 0 may (by decide) (by decide) (by decide))
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)

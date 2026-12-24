@@ -26,8 +26,7 @@ gains are measured from US basis, Canada's from Canadian cost.
 
 A trade in a sheltered account can still change what a country taxes, but
 only through a loss of an account it does not shelter: a replacement bought
-in it makes that loss a wash sale or a superficial loss, realized back in the
-sale's own account (Rev. Rul. 2008-5).
+in it bars that loss (Rev. Rul. 2008-5).
 
 Beside the gains, what a person is paid (`Payment`): on a date, into or out
 of an account, an amount, and what it is (`Flow`): income from outside, such as

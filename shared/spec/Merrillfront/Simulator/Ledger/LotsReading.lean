@@ -1575,10 +1575,7 @@ theorem Agree.step (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
   | withdraw _ _ => exact hk.elim
   | acquire _ _ _ _ _ _ => exact hk.elim
   | sell _ _ _ _ _ => exact hk.elim
-  | split _ _ _ => exact hk.elim
-  | defer _ _ _ _ _ => exact hk.elim
   | hold _ _ _ => exact hk.elim
-  | deny _ _ _ => exact hk.elim
   | pass a slot d h v =>
     obtain ⟨heir, hd, hh, hne, rfl, rfl⟩ := hk
     simp only [Books.step, Option.some.injEq] at hst

@@ -577,12 +577,11 @@ theorem g_dues : orderedDues zeroAssess (houseG 300_00 0) gMonth (StepExamples.l
   rw [← g_fresh]
   simp only [orderedDues, e, freshDues]
 
-/-- **The gain July's basket leaves nothing to match**: half the opening lot, bought for $80 in each country, fetches
-$49 after its charge, a gain in the US, and in Canada, which counts the proceeds at the lots' rate, a larger one; and
-the household waits on nothing. -/
-theorem g_gate : TieTradeMonth.Unmatched (StepExamples.law gMonth.taxYear) identical (houseG 300_00 0) gAction
-    (gOut.quote gAction.date) gOut.counted gAction.charges :=
-  unmatched_of_none rfl (by decide +kernel)
+/-- **The gain July's basket bars no loss**: half the opening lot, bought for $80 in each country, fetches
+$49 after its charge, a gain in the US, and in Canada, which counts the proceeds at the lots' rate, a larger one. -/
+theorem g_gate : TieTradeMonth.Unbarred (StepExamples.law gMonth.taxYear) identical (houseG 300_00 0) gAction
+    (gOut.quote gAction.date) gOut.counted :=
+  unbarred_of (by decide +kernel)
 
 /-- The household forbids no security a sheltered account holds. -/
 theorem g_allowed : ∀ j s, j ≠ spec.taxable → (houseG 300_00 0).plan.forbidden (spec.held j s) = false :=
@@ -733,13 +732,12 @@ theorem g_income :
 
 /-- The countries' 2026 laws pay and replace as the ledger's dues read them. -/
 theorem law_paying_2026 (k : Fin 2) :
-    TieFallDue.PaysAs (DuesFall.payingOf k.val) (StepExamples.law 2026 (zeroReadings.country k)).paying ∧
-      (StepExamples.law 2026 (zeroReadings.country k)).replacing = TieFallDue.replacingOf k := by
+    TieFallDue.PaysAs (DuesFall.payingOf k.val) (StepExamples.law 2026 (zeroReadings.country k)).paying := by
   fin_cases k
   · simp only [zeroReadings, StepExamples.law, ↓reduceDIte]
-    exact ⟨TieFallDue.us_pays, rfl⟩
+    exact TieFallDue.us_pays
   · simp only [zeroReadings, StepExamples.law, ↓reduceDIte]
-    exact ⟨TieFallDue.canada_pays, rfl⟩
+    exact TieFallDue.canada_pays
 
 /-- **A gain July that sells part of the taxable lot is told as `Case.For` asks.** -/
 theorem g_for :
@@ -774,8 +772,7 @@ theorem g_for :
       { year_two := by decide
         calendar := by decide
         countries := by decide
-        paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying_2026 k).1⟩
-        replacing := fun k => (law_paying_2026 k).2
+        paying := fun k => ⟨law_paying _ (by decide) k, law_paying_2026 k⟩
         read_withheld := ?_
         pays_year := ?_
         payouts_year := by simp [gOut]

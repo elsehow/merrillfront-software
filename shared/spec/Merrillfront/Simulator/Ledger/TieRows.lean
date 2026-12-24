@@ -14,7 +14,7 @@ settlement (wages, income, the payment, growth) and the deaths, which change onl
 writes the carried losses and the Canadian tax owing, which only the opening and the year's close write.
 
 On the specification's side the register's sales grow only by the basket's (`step_sold`): what the
-month settles after the basket, its life events and its matching on a clear register, sells nothing.
+month settles after the basket, its life events, sells nothing.
 -/
 
 @[expose] public section
@@ -170,24 +170,16 @@ section Spec
 
 variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
 
-/-- **The month's sales are the basket's**: with the register the month settles clear, the household
-`step` gives has the sales of the household the month settles (`TieDied.received`): the life events
-sell nothing (`Household.liveAll_sold`) and the matching has nothing to do. -/
+/-- **The month's sales are the basket's**: the household `step` gives has the sales of the household
+before its life events (`TieDied.received`), which sell nothing (`Household.liveAll_sold`). -/
 theorem step_sold (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec Status Item)
-    (clear : TieBasket.Clear identical (TieDied.received plans identical assess month law before h a o).register) :
+    (o : Outside J P (Fin N) Sec Status Item) :
     (Merrillfront.step plans identical assess month law before h a o).1.register.sold =
-      (TieDied.received plans identical assess month law before h a o).register.sold := by
-  set g := TieDied.received plans identical assess month law before h a o
-  have s0 := TieMonth.settle_nothing (g.liveAll law o.quote o.counted o.events).1 law identical (month + 1).first
-    (TieDeathMonth.clear_liveAll law o.quote o.counted o.events g clear)
-  have e2 : (Merrillfront.step plans identical assess month law before h a o).1.register =
-      ((g.liveAll law o.quote o.counted o.events).1.settle law identical (month + 1).first).1.register := rfl
-  rw [e2, s0]
-  exact Household.liveAll_sold law o.quote o.counted o.events g
+      (TieDied.received plans identical assess month law before h a o).register.sold :=
+  Household.liveAll_sold law o.quote o.counted o.events _
 
 end Spec
 
@@ -206,7 +198,7 @@ sale is of `Y` or before, and the rows of owner `k` of term `t` are, up to order
 parts of taxable sales of `Y`. -/
 def RowsCorr (Rl : Lots.Reading J P Sec N) (Y : TaxYear)
     (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize)
-    (sold : P → List (Books.Sold J (Fin N))) : Prop :=
+    (sold : P → List (Books.Sold J (Fin N) Sec)) : Prop :=
   (∀ m, ∀ y ∈ sold m, y.account = Rl.taxable → y.date.taxYear.year ≤ Y.year) ∧
   ∀ k t, k < 2 → t < 2 → (Year.rowsOf rows k t).Perm
     (Lots.soldRows Rl.us Rl.canada t
@@ -225,7 +217,7 @@ omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 the year, and taxable sales grown by the same parts. -/
 theorem RowsCorr.grow {Rl : Lots.Reading J P Sec N} {Y : TaxYear}
     {rows rows' : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize}
-    {sold sold' fresh : P → List (Books.Sold J (Fin N))} (c : RowsCorr Rl Y rows sold)
+    {sold sold' fresh : P → List (Books.Sold J (Fin N) Sec)} (c : RowsCorr Rl Y rows sold)
     (perm : ∀ k t, k < 2 → t < 2 → (Year.rowsOf rows' k t).Perm
       (Year.rowsOf rows k t ++ Lots.soldRows Rl.us Rl.canada t (fresh (Rl.who k))))
     (dated : ∀ m, ∀ y ∈ fresh m, y.date.taxYear.year = Y.year ∧ y.account = Rl.taxable)
@@ -247,7 +239,7 @@ omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 /-- **The year's close empties the rows** and starts the next year, of which nothing is yet sold. -/
 theorem RowsCorr.turn {Rl : Lots.Reading J P Sec N} {Y : TaxYear}
     {rows rows' : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize}
-    {sold : P → List (Books.Sold J (Fin N))} (c : RowsCorr Rl Y rows sold)
+    {sold : P → List (Books.Sold J (Fin N) Sec)} (c : RowsCorr Rl Y rows sold)
     (cleared : ∀ k t, Year.rowsOf rows' k t = []) : RowsCorr Rl ⟨Y.year + 1⟩ rows' sold := by
   refine ⟨fun m y hy ht => Nat.le_succ_of_le (c.1 m y hy ht), fun k t _ _ => ?_⟩
   have none : ((sold (Rl.who k)).filter fun y => y.account = Rl.taxable ∧ y.date.taxYear.year = Y.year + 1) = [] :=
@@ -262,7 +254,7 @@ omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 /-- **Nothing yet sold, no row**: with no sale and no row, the rows stand for the sales. -/
 theorem RowsCorr.empty (Rl : Lots.Reading J P Sec N) (Y : TaxYear)
     {rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize}
-    {sold : P → List (Books.Sold J (Fin N))} (hs : ∀ m, sold m = [])
+    {sold : P → List (Books.Sold J (Fin N) Sec)} (hs : ∀ m, sold m = [])
     (hr : ∀ k t, k < 2 → t < 2 → Year.rowsOf rows k t = []) : RowsCorr Rl Y rows sold := by
   refine ⟨fun m y hy => ?_, fun k t hk ht => ?_⟩
   · rw [hs m] at hy

@@ -218,7 +218,7 @@ theorem run_cons {b b' : Books Jc Pn Ac Sc Wr} {op : Books.Op Jc Pn Ac Sc} {rest
 
 /-- A booked history ran. -/
 theorem run_of_book (date : Date) :
-    ∀ (ops : List (Books.Op Jc Pn Ac Sc × Ac)) (b b' : Books Jc Pn Ac Sc Wr) (r r' : Books.Register Jc Pn Ac Sc Wr),
+    ∀ (ops : List (Books.Op Jc Pn Ac Sc × Ac)) (b b' : Books Jc Pn Ac Sc Wr) (r r' : Books.Register Jc Pn Ac Sc),
       Books.book date ops b r = some (b', r') → ∃ ch, b.run (ops.map (·.1)) = some (b', ch)
   | [], b, b', r, r', h => by
     simp only [Books.book, Option.some.injEq, Prod.mk.injEq] at h

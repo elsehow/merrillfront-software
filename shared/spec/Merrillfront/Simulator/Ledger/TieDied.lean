@@ -7,8 +7,7 @@ public import Merrillfront.Simulator.Ledger.TieTradeMonth
 # A death at the end of any month, against the specification's `step`
 
 The ledger passes a death in the driver's close, after the month's settlement; the specification's `step`
-runs the month's life events after its last receipt, before it settles. With the register the month
-settles clear, the two orders agree: the household `step` gives has what the death leaves of the household
+runs the month's life events after its last receipt. The household `step` gives has what the death leaves of the household
 the month gives without its events (`step_died`).
 
 * Section 1: the specification's month with a death: the household it settles (`received`), whose
@@ -48,7 +47,7 @@ def received (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec Status Item) : Household J P (Fin N) Sec W Status Item Carry :=
-  let assessed := if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none
+  let assessed := if month.assessing then some (assess month.taxYear.before before h a.elections) else none
   let known := Assessed.record month assessed h.assessed
   let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
   let order := h.funding plans a.funding
@@ -65,7 +64,8 @@ def received (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (h.plan.essentials month + a.flexible)
   (spent.1.receive later.1 later.2).1
 
-/-- **The household the month settles has the basket's register**: the withdrawals, the receipts, the payment and the spending add no loss or acquisition. -/
+/-- **The household the month settles has the basket's register**: the withdrawals, the receipts, the
+payment and the spending leave it. -/
 theorem received_register (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
@@ -89,7 +89,7 @@ theorem liveAll_snoc (law : Laws J P W Status Rates year) (quote : Date → Sec 
   | x :: pre, e, g => liveAll_snoc law quote exchange pre e (g.live law quote exchange x).1
 
 /-- **The specification's month with one more death.** In a month whose life events are `pre` and then
-the death `e`, with the register the month settles clear: the household `step` gives has the books and
+the death `e`: the household `step` gives has the books and
 the register the death leaves of the household `step` gives of the events `pre` alone. With `pre`
 empty, it is the month without its events. -/
 theorem step_died (plans : Plans J W) (identical : J → Sec → Sec → Bool)
@@ -98,22 +98,17 @@ theorem step_died (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec Status Item) (pre : List (LifeEvent P Status)) (e : LifeEvent P Status)
     (hk : e.kind = .died)
-    (clear : TieBasket.Clear identical (received plans identical assess month law before h a o).register)
     {x' : Household J P (Fin N) Sec W Status Item Carry} {ops : List (Books.Op J P (Fin N) Sec)}
     (hd : (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1.die law
       (o.quote e.date) (o.counted e.date) e.date e.person = some (x', ops)) :
     (Merrillfront.step plans identical assess month law before h a { o with events := pre ++ [e] }).1.books =
         x'.books ∧
       (Merrillfront.step plans identical assess month law before h a { o with events := pre ++ [e] }).1.register =
-        x'.register ∧
-      TieBasket.Clear identical
-        (Merrillfront.step plans identical assess month law before h a { o with events := pre ++ [e] }).1.register := by
+        x'.register := by
   set g := received plans identical assess month law before h a o with hg
   set gp := (g.liveAll law o.quote o.counted pre).1 with hgp
-  have clearp := clear_liveAll law o.quote o.counted pre g clear
-  have s0 := TieMonth.settle_nothing gp law identical (month + 1).first clearp
   have eH : (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1 =
-      { (gp.settle law identical (month + 1).first).1 with
+      { gp with
         paid := (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1.paid,
         carried := (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1.carried,
         assessed := (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1.assessed,
@@ -121,7 +116,6 @@ theorem step_died (plans : Plans J W) (identical : J → Sec → Sec → Bool)
         owed := (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1.owed,
         withheld := (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1.withheld } :=
     rfl
-  rw [s0] at eH
   have alike : Household.Alike gp.books.holdings.cash gp
       (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1 := by
     rw [eH]; exact ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -131,16 +125,12 @@ theorem step_died (plans : Plans J W) (identical : J → Sec → Sec → Bool)
   rw [hd] at hx''
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hx'')
   obtain ⟨lb, lr⟩ := live_died gp law o.quote o.counted e hk hx
-  have clear1 := clear_liveAll law o.quote o.counted (pre ++ [e]) g clear
-  have s1 := TieMonth.settle_nothing (g.liveAll law o.quote o.counted (pre ++ [e])).1 law identical
-    (month + 1).first clear1
   have e1 : (Merrillfront.step plans identical assess month law before h a { o with events := pre ++ [e] }).1.books =
-      ((g.liveAll law o.quote o.counted (pre ++ [e])).1.settle law identical (month + 1).first).1.books := rfl
+      (g.liveAll law o.quote o.counted (pre ++ [e])).1.books := rfl
   have e2 : (Merrillfront.step plans identical assess month law before h a { o with events := pre ++ [e] }).1.register =
-      ((g.liveAll law o.quote o.counted (pre ++ [e])).1.settle law identical (month + 1).first).1.register := rfl
-  rw [s1] at e1 e2
+      (g.liveAll law o.quote o.counted (pre ++ [e])).1.register := rfl
   have cx := (die_keeps gp law (o.quote e.date) (o.counted e.date) e.date e.person hx).1
-  refine ⟨?_, ?_, by rw [e2]; exact clear1⟩
+  refine ⟨?_, ?_⟩
   · rw [e1, liveAll_snoc, lb, alx.1, ← cx]; rfl
   · rw [e2, liveAll_snoc, lr, alx.2.1]
 
@@ -222,9 +212,9 @@ structure DeathAt [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J 
 
 /-- **A death at the end of a month, of the ledger against the specification's `step`.** From the state
 `s4` the death phase is called on, standing for the household the month gives of the events `pre` before
-this death, cash and taxable lots (`CorrAll`), the register the month settles clear, and the death told
+this death, cash and taxable lots (`CorrAll`), and the death told
 as `DeathAt` says: the ledger's death returns, and the state after stands for the household `step` gives
-of `pre` and the death, whose register is clear. Facts about the law (`nodeem`, `nostep`, `counts`,
+of `pre` and the death. Facts about the law (`nodeem`, `nostep`, `counts`,
 `countries`), as `TieDeathLift` takes them. -/
 theorem died_after (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool))
@@ -236,7 +226,6 @@ theorem died_after (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (pre : List (LifeEvent P Status))
     (corr : CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s4
       (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1 [] ow)
-    (clear : TieBasket.Clear identical (received plans identical assess month law before h a o).register)
     (da : DeathArgs) (ev : books.ledger.Death) (e : LifeEvent P Status) (dead : Fin 2)
     (din : DeathAt Rl pool s4 law
       (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1 o da ev e dead)
@@ -248,9 +237,7 @@ theorem died_after (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
       ∃ day, Law.US.inheritedHoldingStart e.date = some day ∧ stp.start_day.val = day.days) :
     ∃ s5, deathPhase Lots.inheritingBI s4 da = Result.ok s5 ∧
       CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s5
-        (Merrillfront.step plans identical assess month law before h a { o with events := pre ++ [e] }).1 [] ow ∧
-      TieBasket.Clear identical
-        (Merrillfront.step plans identical assess month law before h a { o with events := pre ++ [e] }).1.register := by
+        (Merrillfront.step plans identical assess month law before h a { o with events := pre ++ [e] }).1 [] ow := by
   obtain ⟨s5, hs5⟩ := deathPhase_returns Lots.inheritingBI (Lots.inheritingBequest (W := W) (Z := Z) Rl pool)
     s4 da din.pre
   obtain ⟨⟨x', ops⟩, hd⟩ := Option.isSome_iff_exists.mp
@@ -262,10 +249,10 @@ theorem died_after (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
       nodeem nostep counts countries fun a stp h _ => start a stp h
   have hd' := hd
   rw [← din.who] at hd'
-  obtain ⟨sb, sr, sc⟩ := step_died plans identical assess month law before h a o pre e din.died clear hd'
+  obtain ⟨sb, sr⟩ := step_died plans identical assess month law before h a o pre e din.died hd'
   obtain ⟨hg, hpay, hann, hpo, how⟩ := deathPhase_keeps hs5
   obtain ⟨hcash, hsh, -⟩ := die_keeps _ law (o.quote e.date) (o.counted e.date) e.date _ hd
-  refine ⟨s5, hs5, ⟨?_, ?_⟩, sc⟩
+  refine ⟨s5, hs5, ?_, ?_⟩
   · refine corr_of_same corr.1 hg hpay hann hpo how (by rw [sb, hcash]) (fun acct sec => ?_) rfl rfl rfl
     show hshares (Merrillfront.step plans identical assess month law before h a
         { o with events := pre ++ [e] }).1.books.holdings acct sec =
@@ -291,9 +278,9 @@ structure LastAt {M : Spec J P Sec W N L} (BI : books.ledger.Bequest L) (s4 : MS
 
 /-- **The last death at the end of a month, of the ledger against the specification's `step`.** From the
 state `s4` the death phase is called on, standing for the household the month gives of the events `pre`
-before it in cash, figures, payouts and tax owing (`Corr`), the register the month settles clear, and the
+before it in cash, figures, payouts and tax owing (`Corr`), and the
 death told as `LastAt` says: the ledger's death returns, and the state after stands, in the same, for the
-household `step` gives of `pre` and the death, whose register is clear. -/
+household `step` gives of `pre` and the death. -/
 theorem died_last (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool))
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item) (plans : Plans J W)
@@ -304,22 +291,19 @@ theorem died_last (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (pre : List (LifeEvent P Status))
     (corr : Tie.Corr (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s4
       (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1 [] ow)
-    (clear : TieBasket.Clear identical (received plans identical assess month law before h a o).register)
     (da : DeathArgs) (e : LifeEvent P Status) (din : LastAt Lots.inheritingBI s4 da e) :
     ∃ s5, deathPhase Lots.inheritingBI s4 da = Result.ok s5 ∧
       Tie.Corr (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s5
-        (Merrillfront.step plans identical assess month law before h a { o with events := pre ++ [e] }).1 [] ow ∧
-      TieBasket.Clear identical
-        (Merrillfront.step plans identical assess month law before h a { o with events := pre ++ [e] }).1.register := by
+        (Merrillfront.step plans identical assess month law before h a { o with events := pre ++ [e] }).1 [] ow := by
   obtain ⟨s5, hs5⟩ := deathPhase_returns Lots.inheritingBI (Lots.inheritingBequest (W := W) (Z := Z) Rl pool)
     s4 da din.pre
   obtain ⟨⟨x', ops⟩, hd⟩ := Option.isSome_iff_exists.mp
     ((Merrillfront.step plans identical assess month law before h a { o with events := pre }).1.die_isSome law
       (o.quote e.date) (o.counted e.date) e.date e.person)
-  obtain ⟨sb, -, sc⟩ := step_died plans identical assess month law before h a o pre e din.died clear hd
+  obtain ⟨sb, -⟩ := step_died plans identical assess month law before h a o pre e din.died hd
   obtain ⟨hg, hpay, hann, hpo, how⟩ := deathPhase_keeps hs5
   obtain ⟨hcash, hsh, -⟩ := die_keeps _ law (o.quote e.date) (o.counted e.date) e.date _ hd
-  refine ⟨s5, hs5, corr_of_same corr hg hpay hann hpo how (by rw [sb, hcash]) (fun acct sec => ?_) rfl rfl rfl, sc⟩
+  refine ⟨s5, hs5, corr_of_same corr hg hpay hann hpo how (by rw [sb, hcash]) (fun acct sec => ?_) rfl rfl rfl⟩
   show hshares (Merrillfront.step plans identical assess month law before h a
       { o with events := pre ++ [e] }).1.books.holdings acct sec =
     hshares (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1.books.holdings

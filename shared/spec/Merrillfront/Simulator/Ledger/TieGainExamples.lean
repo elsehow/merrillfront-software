@@ -299,7 +299,7 @@ the records; the household being any with the books at the opening and nothing o
 theorem gain_cash (cash roth level : U64) (month : U32) (year : TaxYear) {person : Fin 2 → Person}
     {R : Readings Country Person (Fin 2) Item} {h : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit}
     (books : h.books = gainBooks cash.val roth.val) (paid : h.paid = []) (withheld : h.withheld = [])
-    (owed : h.owed = 0) (register : h.register = .empty) :
+    (owed : h.owed = 0) :
     TieOpen.OpeningIn spec year (gainOf cash roth level month) h person R where
   figures := (TieOpen.nothing_to_date year (gainOf cash roth level month).pay (gainOf cash roth level month).annual
     (gainOf cash roth level month).tallies _ person R rfl rfl rfl
@@ -317,8 +317,6 @@ theorem gain_cash (cash roth level : U64) (month : U32) (year : TaxYear) {person
     rw [books, (gain_fields _ _).2.2.2.2.1]
     fin_cases k <;> simp [gainOf, request, ledgerUnits, account, Array.repeat]
   nothing_owed := owed
-  no_acquisitions _ := by rw [register]; rfl
-  no_losses _ := by rw [register]; rfl
 
 /-- **The request states the household's lots** (`TieOpen.LotsOpeningIn`): the one taxable lot, no
 sheltered block. -/
@@ -372,7 +370,7 @@ theorem gain_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
     (fun _ => zeroReads level.val) hj
     (stateG cash roth level day) (houseG cash.val roth.val) (gainOf cash roth level month) [gainLot] title [] now
     (gain_opened _ _ _ _ _ (at_month ▸ after) (by rw [at_month]; unfold TieDues.calendar; omega))
-    (gain_cash _ _ _ _ _ rfl rfl rfl rfl rfl) (gain_lots _ _ _ _ rfl) (gain_tax _ _ now after year at_month)
+    (gain_cash _ _ _ _ _ rfl rfl rfl rfl) (gain_lots _ _ _ _ rfl) (gain_tax _ _ now after year at_month)
     (TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t)
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
       fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by omega)) (fun _ _ => rfl) rfl (house_withheld cash.val roth.val _) zero_alive (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) n

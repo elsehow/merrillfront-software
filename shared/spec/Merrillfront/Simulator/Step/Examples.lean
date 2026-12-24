@@ -18,10 +18,9 @@ amounts are in cents.
   and spend $1,000 on essentials.
 * December: they sell 10 of them at $80.00, Ada 2.5 and Ben 7.5, for losses of
   $50 and $150, and spend $1,000.
-* January: Ben buys 10 back in his TFSA at $85.00, inside the losses' period,
-  and they spend $1,000. Settled at the month's end, the US defers both
-  spouses' losses into Ben's TFSA shares, and Canada, which shelters a TFSA,
-  denies them.
+* January: Ben orders 10 back in his TFSA at $85.00 on the 4th, 21 days after
+  the sale. The purchase would bar both spouses' losses, so the month refuses
+  the basket. They spend $1,000.
 * February: their plan sets $3,000 of essentials, and they set out $500 of flexible
   spending from checking, which holds $3,000; and Ada dies on February 10,
   when a share is worth $120.00. The US steps up half of the brokerage's
@@ -41,7 +40,7 @@ abbrev Out := Outside Country Person Acct Fund Status Item
 
 /-- What a policy chooses from, for this household. -/
 abbrev Plan := Policy House Out
-  (Action Country Acct Fund (Person → Canada.GiftClaim Person)) (Reported Country Person Acct Item)
+  (Action Country Acct Fund (Person → Canada.GiftClaim Person)) (Reported Country Person Acct Fund Item)
 
 /-- Each country's law at the opening: 2026's as enacted, and any other year's
 assumed to keep 2026's rules. -/
@@ -49,9 +48,7 @@ def law (year : TaxYear) : Laws Country Person Wrapper Status Rates year := fun
   | .us => if same : year = 2026 then same ▸ US.y2026 else US.y2026.assume year "2026 rules continue"
   | .canada => if same : year = 2026 then same ▸ Canada.y2026 else Canada.y2026.assume year "2026 rules continue"
 
-/-- Which funds each country takes as identical: each only to itself. Whose
-acquisitions count against a loss is read from the facts: Ada and Ben are
-married, so each one's counts against the other's (s. 251.1(1)(a); Pub. 550). -/
+/-- Which funds each country takes as identical: each only to itself. -/
 def identical : Country → Fund → Fund → Bool := fun _ _ _ => false
 
 /-- Which wrappers are plans, paying out only by a withdrawal the household
@@ -168,30 +165,21 @@ example : (report 1).realized .us .ada = [⟨Date.mk 2026 12 14, .brokerage, -50
     (report 1).realized .canada .ben = [⟨Date.mk 2026 12 14, .brokerage, -150_00⟩] := by
   decide
 
-/-- 2026 is assessed at the start of February 2027, the first month start by
-which every 2026 loss is decided, their 30-day periods ending by January 30:
-its returns owe nothing, as the household had only its losses. No tax was
-assessed for 2025, so 2026's instalments, Canada's on December 15 and the
-US's on January 15, are nil, and nothing is paid in November, December or
-January. -/
+/-- 2026 is assessed at the start of February 2027: its returns owe nothing,
+as the household had only its losses. No tax was assessed for 2025, so 2026's
+instalments, Canada's on December 15 and the US's on January 15, are nil, and
+nothing is paid in November, December or January. -/
 example : (report 0).taxes = [] ∧
     (report 1).taxes = [⟨.canada, 2026, Date.mk 2026 12 15, false, 0⟩] ∧ (report 1).tax = ⟨0, 0⟩ ∧
     (report 2).taxes = [⟨.us, 2026, Date.mk 2027 1 15, false, 0⟩] ∧ (report 2).tax = ⟨0, 0⟩ ∧
-    (now 4).assessed .us 2026 = some ⟨0, 0, 0⟩ ∧ (now 4).assessed .canada 2026 = some ⟨0, 0, 0⟩ ∧
-    Laws.assessing (Date.mk 2027 2 1).toMonth (law 2026) = true ∧
-    Laws.assessing (Date.mk 2027 1 1).toMonth (law 2026) = false ∧ Laws.assessing december (law 2025) = false := by
+    (now 4).assessed .us 2026 = some ⟨0, 0, 0⟩ ∧ (now 4).assessed .canada 2026 = some ⟨0, 0, 0⟩ := by
   decide
 
-/-- January: settled on February 1, each spouse's loss is matched to Ben's TFSA
-shares in both countries and realized back on December 14 in the brokerage.
-The US, which does not shelter a TFSA, adds both to Ben's TFSA cost: $850 +
-$50 + $150. Canada, which does, denies them; Ben's record there takes in
-the TFSA's shares at their $850 cost. -/
-example : (report 2).changes .us .ada = { gain := 50_00, left := 50_00 } ∧
-    (report 2).changes .canada .ben = { gain := 150_00, denied := 150_00, entered := 850_00 } ∧
-    (report 2).realized .us .ada = [⟨Date.mk 2026 12 14, .brokerage, 50_00⟩] ∧
-    ((now 3).books.records .us .ben).get (.lot .tfsa 0) = some ⟨10 * Share.unit, 1_050_00, by decide⟩ ∧
-    ((now 3).books.records .canada .ben).get (.lot .tfsa 0) = some ⟨10 * Share.unit, 850_00, by decide⟩ := by
+/-- January: the purchase in the TFSA is refused, as it would bar December's
+losses, and the $850 stays in cash. The losses stand in 2026. -/
+example : (report 2).refused.basket = true ∧ (now 3).books.holdings.cash .tfsa = 1_000_00 ∧
+    (law 2026 .us).taxed wrapperOf ((now 3).register.realized .us .ada) = -50_00 ∧
+    (law 2026 .canada).taxed wrapperOf ((now 3).register.realized .canada .ben) = -150_00 := by
   decide
 
 /-- February: checking's $3,000 pays the essentials in full, and the $500 of
@@ -212,33 +200,21 @@ example : (report 3).essentials = ⟨3_000_00, 0⟩ ∧ (report 3).flexible = �
 spending, and the brokerage, now Ben's alone, all of it: a withdrawal of $100
 to Ben, on the first, from an account worth its $1,800 of cash and its 10
 shares at $120.00, $3,000. Then Ben's $4,000 of wages is deposited in checking, and the
-dividend pays him $5.00 in the brokerage and $5.00 in his TFSA, 50 cents on
-each of his 10 shares in each. -/
+dividend pays him $5.00 in the brokerage, 50 cents on each of his 10 shares. -/
 example : (report 4).flexible = ⟨100_00, 0⟩ ∧
     (report 4).paid = [⟨.ben, Date.mk 2027 3 1, .brokerage, 100_00, .withdrawn 3_000_00⟩,
       ⟨.ben, Date.mk 2027 3 15, .checking, 4_000_00, .income (.wages false false) none⟩,
-      ⟨.ben, Date.mk 2027 3 20, .brokerage, 5_00, .earned (.dividends true false true)⟩,
-      ⟨.ben, Date.mk 2027 3 20, .tfsa, 5_00, .earned (.dividends true false true)⟩] := by
+      ⟨.ben, Date.mk 2027 3 20, .brokerage, 5_00, .earned (.dividends true false true)⟩] := by
   decide
 
 /-! ## The books balance -/
 
-/-- Each month moves the US books' cash plus cost by what it reported: $1,000
-spent, then the $200 of losses and $1,000, then the $200 deferred back and
-$1,000, then $3,000 paid and $100 stepped up. From $10,000, $4,100 is left.
-Canada's lose the denied losses as well: $3,800. -/
-example : (List.range 4).map (fun t => (report t).net .us) = [-1_000_00, -1_200_00, -800_00, -2_900_00] ∧
-    worth (now 4) .us = 4_100_00 ∧ worth (now 4) .canada = 3_800_00 := by
-  decide
-
-/-! ## What each country taxes -/
-
-/-- At the start of January each spouse's December loss counts against 2026 in
-both countries. Matched in January, it is realized back in December's year,
-and 2026's gain is nil. -/
-example : (law 2026 .us).taxed wrapperOf ((now 2).register.realized .us .ben) = -150_00 ∧
-    (law 2026 .us).taxed wrapperOf ((now 3).register.realized .us .ben) = 0 ∧
-    (law 2026 .canada).taxed wrapperOf ((now 3).register.realized .canada .ada) = 0 := by
+/-- Each month moves the books' cash plus cost by what it reported: $1,000
+spent, then the $200 of losses and $1,000, then $1,000, then $3,000 paid; and
+in the US books alone $100 stepped up. From $10,000, $3,900 is left there and
+$3,800 in Canada's. -/
+example : (List.range 4).map (fun t => (report t).net .us) = [-1_000_00, -1_200_00, -1_000_00, -2_900_00] ∧
+    worth (now 4) .us = 3_900_00 ∧ worth (now 4) .canada = 3_800_00 := by
   decide
 
 end Merrillfront.StepExamples

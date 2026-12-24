@@ -69,7 +69,7 @@ theorem winter_called : ∃ (S : ℕ → MState spec) (run : _) (runs : ℕ → 
       have alive : ∀ k : Fin 2, (S i).g.who.died.val[k.val]! = none := fun k => by
         cases h : (S i).g.who.died.val[k.val]! with
         | none => rfl
-        | some m => exact absurd (((inv i hi.le).2.2.2.2.2.2.2.2.2.2 k).2 m h).1 (by rw [show ((RealWinterExample.H i).facts (TieExamples.reading.person k)).member = true from members ⟨i, hi⟩ k]; decide)
+        | some m => exact absurd (((inv i hi.le).2.2.2.2.2.2.2.2.2 k).2 m h).1 (by rw [show ((RealWinterExample.H i).facts (TieExamples.reading.person k)).member = true from members ⟨i, hi⟩ k]; decide)
       obtain ⟨x, y, h⟩ := List.length_eq_two.mp (S i).g.who.died.property
       have a0 := alive 0
       have a1 := alive 1

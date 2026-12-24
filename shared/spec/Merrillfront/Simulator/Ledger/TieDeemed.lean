@@ -32,7 +32,7 @@ variable {Jc Pn Ac Sc Wr : Type} [DecidableEq Jc] [DecidableEq Pn] [DecidableEq 
 
 /-- **A history that realizes nothing leaves the record of realized gains as it was**, booked. -/
 theorem book_quiet (date : Date) :
-    ∀ (ops : List (Books.Op Jc Pn Ac Sc × Ac)) (b b' : Books Jc Pn Ac Sc Wr) (r r' : Books.Register Jc Pn Ac Sc Wr),
+    ∀ (ops : List (Books.Op Jc Pn Ac Sc × Ac)) (b b' : Books Jc Pn Ac Sc Wr) (r r' : Books.Register Jc Pn Ac Sc),
       Books.book date ops b r = some (b', r') →
       (∀ x ∈ ops, ∀ (b1 b2 : Books Jc Pn Ac Sc Wr) c, b1.step x.1 = some (b2, c) → ∀ j m, (c j m).gain = 0) →
       r'.realized = r.realized
@@ -49,7 +49,7 @@ theorem book_quiet (date : Date) :
 /-- **A history booked in one account** grows each member's record of realized gains by entries dated
 the day it is booked, in that account, that add up to what its run reports them realizing. -/
 theorem book_on (date : Date) (acc : Ac) :
-    ∀ (ops : List (Books.Op Jc Pn Ac Sc × Ac)) (b b' : Books Jc Pn Ac Sc Wr) (r r' : Books.Register Jc Pn Ac Sc Wr),
+    ∀ (ops : List (Books.Op Jc Pn Ac Sc × Ac)) (b b' : Books Jc Pn Ac Sc Wr) (r r' : Books.Register Jc Pn Ac Sc),
       Books.book date ops b r = some (b', r') → (∀ x ∈ ops, x.2 = acc) →
       ∃ ch, b.run (ops.map (·.1)) = some (b', ch) ∧ ∀ j m, ∃ added, r'.realized j m = r.realized j m ++ added ∧
         (∀ x ∈ added, x.date = date ∧ x.account = acc) ∧ (added.map (·.gain)).sum = (ch j m).gain

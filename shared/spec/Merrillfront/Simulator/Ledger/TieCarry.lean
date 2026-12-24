@@ -99,7 +99,7 @@ theorem CarryCorr.close (carry : Carried → Carry) (assess : Assess J P (Fin N)
   exact hc law el
 
 /-- **Every month but December keeps the carry into the open year**, the ledger's tallies `t'` after
-it carrying what `t` did before it, and the year before assessed in February only (`hassess`):
+it carrying what `t` did before it:
 January leaves the year before's assessment as it was (`jan`), February assesses the year before and
 the household takes its carry (`step_tax`), and a later month assesses nothing. -/
 theorem CarryCorr.next (plans : Plans J W) (identical : J → Sec → Sec → Bool)
@@ -107,7 +107,6 @@ theorem CarryCorr.next (plans : Plans J W) (identical : J → Sec → Sec → Bo
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec Status Item)
-    (hassess : Laws.assessing month before = decide (TieDues.calendar month = 2))
     (c12 : TieDues.calendar month ≠ 12)
     (jan : TieDues.calendar month = 1 → ∀ (law' : Laws J P W Status Rates month.taxYear.before) (el : Election),
       assess month.taxYear.before law' (Merrillfront.step plans identical assess month law before h a o).1 el =
@@ -128,7 +127,7 @@ theorem CarryCorr.next (plans : Plans J W) (identical : J → Sec → Sec → Bo
     exact this
   · have c3 : ¬ TieDues.calendar month + 1 ≤ 2 := by omega
     simp only [c3, ↓reduceIte]
-    rw [e, hassess]
+    rw [e, TieDues.assessing_february]
     by_cases c2 : TieDues.calendar month = 2
     · have := cc before a.elections
       unfold carryInto at this

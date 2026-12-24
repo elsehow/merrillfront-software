@@ -450,8 +450,7 @@ country's books balance by what it stepped up and realized
 passes (`Death.passHolding`), so the dead person owns no part of it and everyone
 else's share is theirs plus their part of the dead person's. The facts (which only
 the life event changes, `Household.live`), the heirs, the plan and every
-account's wrapper are as they were, and no loss or acquisition is added or
-matched. -/
+account's wrapper are as they were. -/
 theorem dieWith_spec (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (price : Security → ℕ) (exchange : Jurisdiction → ℕ → ℕ) (date : Date) (d : Death Person) :
     ∃ after ops, h.dieWith law price exchange date d = some (after, ops) ∧
@@ -460,17 +459,16 @@ theorem dieWith_spec (h : Household Jurisdiction Person Account Security Wrapper
       after.books.holdings.holding
         = (fun account => d.passHolding (h.books.holdings.holding account)) ∧
       after.books.holdings.wrapper = h.books.holdings.wrapper ∧ after.facts = h.facts ∧ after.heirs = h.heirs ∧
-      after.plan = h.plan ∧
-      after.register.losses = h.register.losses ∧ after.register.acquisitions = h.register.acquisitions := by
+      after.plan = h.plan := by
   obtain ⟨a, c₀, ran₀, -⟩ := h.run_passes d (fun account slot => !h.deemedBlock law d account slot) h.books
-  obtain ⟨r₁, booked₁, rec₁, loss₁, acq₁⟩ := Books.book_spec date (h.firstPasses law d) h.books a h.register c₀ ran₀
+  obtain ⟨r₁, booked₁, rec₁⟩ := Books.book_spec date (h.firstPasses law d) h.books a h.register c₀ ran₀
   obtain ⟨b, c₁, ran₁, -⟩ := Books.run_setsCost _ a (h.rules_setsCost law d price exchange a)
-  obtain ⟨r₂, booked₂, rec₂, loss₂, acq₂⟩ :=
+  obtain ⟨r₂, booked₂, rec₂⟩ :=
     Books.book_spec date (h.rules law d price exchange a) a b r₁ c₁ ran₁
   obtain ⟨c, c₂, ran₂, -⟩ := h.run_passes d (fun account slot => h.deemedBlock law d account slot) b
-  obtain ⟨r₃, booked₃, rec₃, loss₃, acq₃⟩ := Books.book_spec date (h.lastPasses law d) b c r₂ c₂ ran₂
+  obtain ⟨r₃, booked₃, rec₃⟩ := Books.book_spec date (h.lastPasses law d) b c r₂ c₂ ran₂
   obtain ⟨e, c₃, ran₃, -⟩ := Books.run_setsCost _ c (h.steps_setsCost law d price exchange c)
-  obtain ⟨r₄, booked₄, rec₄, loss₄, acq₄⟩ := Books.book_spec date (h.steps law d price exchange c) c e r₃ c₃ ran₃
+  obtain ⟨r₄, booked₄, rec₄⟩ := Books.book_spec date (h.steps law d price exchange c) c e r₃ c₃ ran₃
   obtain ⟨e', ranH, -⟩ := run_holds (h.holds law d date) (h.holds_hold law d date) e
   set after := e'.retitle fun account => d.passHolding (h.books.holdings.holding account)
   have ran₅ : e.run (h.holds law d date ++ [h.retitling d]) = some (after, 0 + (0 + 0)) := by
@@ -478,7 +476,7 @@ theorem dieWith_spec (h : Household Jurisdiction Person Account Security Wrapper
     simp [after, retitling, Books.run, Books.step]
   have recorded := (((rec₁.trans rec₂).trans rec₃).trans rec₄).trans (Books.Recorded.of_run r₄ ran₅ fun _ _ => rfl)
   refine ⟨{ h with books := after, register := r₄ }, _, by simp [dieWith, booked₁, booked₂, booked₃, booked₄, ran₅], recorded, ?_,
-    rfl, ?_, rfl, rfl, rfl, by rw [loss₄, loss₃, loss₂, loss₁], by rw [acq₄, acq₃, acq₂, acq₁]⟩
+    rfl, ?_, rfl, rfl, rfl⟩
   · intro op mem
     simp only [List.mem_append, List.mem_map, List.mem_singleton] at mem
     rcases mem with ((((⟨x, hx, rfl⟩ | ⟨x, hx, rfl⟩) | ⟨x, hx, rfl⟩) | ⟨x, hx, rfl⟩)) | held | rfl
@@ -505,8 +503,7 @@ theorem die_spec (h : Household Jurisdiction Person Account Security Wrapper Sta
       after.books.holdings.holding
         = (fun account => (h.death died).passHolding (h.books.holdings.holding account)) ∧
       after.books.holdings.wrapper = h.books.holdings.wrapper ∧ after.facts = h.facts ∧ after.heirs = h.heirs ∧
-      after.plan = h.plan ∧
-      after.register.losses = h.register.losses ∧ after.register.acquisitions = h.register.acquisitions :=
+      after.plan = h.plan :=
   h.dieWith_spec law price exchange date (h.death died)
 
 /-- A death's history is the blocks no country deems sold passing, each country's deemed sales on the books

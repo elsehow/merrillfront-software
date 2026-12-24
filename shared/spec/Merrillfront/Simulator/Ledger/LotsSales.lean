@@ -32,10 +32,10 @@ theorem sold_row {b b1 b1' : Books J P (Fin N) Sec W} {slot shares paid fx : ℕ
     {y : Block P Sec} (hy : (b.holdings.lots R.taxable)[slot]? = some (some y))
     (hid : b.sell R.taxable slot shares paid (fun _ x => x) = some (b1, kid))
     (he : b.sell R.taxable slot shares paid (rowsEx R fx) = some (b1', ke)) (fx0 : fx ≠ 0)
-    (date : Date) (long : Bool) {ch : Fin 2 → ℕ → Change}
+    (date : Date) {ch : Fin 2 → ℕ → Change}
     (hq : ∀ (j : Fin 2) d, d < 2 → kid (R.country j) (R.who d) = ch j d) {d : ℕ} (hd : d < 2) (t : ℕ) :
-    soldRows R.us R.canada t (Books.soldOf date R.taxable long y ke (R.who d)) =
-      rowsFor fx (if long then 1 else 0) ch d t := by
+    soldRows R.us R.canada t (Books.soldOf date R.taxable y ke (R.who d)) =
+      rowsFor fx (if Books.heldLong y date then 1 else 0) ch d t := by
   obtain ⟨y1, pos, hy1, -, -, -, -, -, -, -, hk1⟩ := Books.sell_inv hid
   obtain ⟨y2, pos2, hy2, -, -, -, -, -, -, -, hk2⟩ := Books.sell_inv he
   rw [hy] at hy1 hy2
@@ -70,10 +70,10 @@ theorem sold_row {b b1 b1' : Books J P (Fin N) Sec W} {slot shares paid fx : ℕ
     have e1 : ∀ pt : ℕ, (((pt : ℤ) - ((pt : ℤ) - cu)).toNat) = cu := fun pt => by omega
     have e2 : ∀ pt : ℕ, (((pt : ℤ) - ((pt : ℤ) - cc)).toNat) = cc := fun pt => by omega
     simp only [e1, e2, Year.gainOf]
-    by_cases ht : t = (if long then 1 else 0)
+    by_cases ht : t = (if Books.heldLong y date then 1 else 0)
     · subst ht
       split_ifs <;> simp_all
-    · have ht' : ¬ (if long then 1 else 0) = t := fun e => ht e.symm
+    · have ht' : ¬ (if Books.heldLong y date then 1 else 0) = t := fun e => ht e.symm
       simp [ht, ht']
 
 /-- The household's piece of a lot sold of the sleeve `s`: the household's slot for the lot's, the
@@ -195,11 +195,11 @@ theorem Agree.runSold {s : Fin 2} {i : ℕ} (hi : i < cnt s) {fx : ℕ} (fx0 : f
         intro j d hd
         rw [hq1 j d hd, ← hch]
         ext <;> simp [Pi.add_apply]
-      have row := sold_row (R := R) found hb1' hbe fx0 date x.long hq hd t
+      have row := sold_row (R := R) found hb1' hbe fx0 date hq hd t
       simp only [List.map_cons, asSells, List.flatMap_cons, TieBasket.salesSold]
       rw [hpiece]
       simp only [found, Option.join_some, hbe]
-      rw [soldRows, List.filterMap_append, ← soldRows, ← soldRows, ← hlx, row]
+      rw [soldRows, List.filterMap_append, ← soldRows, ← soldRows, row, ← hlx]
       congr 1
       have := hrows2 d hd t
       simpa [asSells] using this

@@ -407,87 +407,6 @@ theorem dues_sum [FinEnum J] (country : Fin 2 → J) (bij : Function.Bijective c
   simp only [g]
   ring
 
-/-- The encoded law's period around a sale in which a replacement counts, of the ledger's country `k`:
-the US's (`Law.US.replacing`, §1091), then Canada's (`Law.Canada.replacing`, s. 54). -/
-def replacingOf (k : Fin 2) : Replacing :=
-  if k.val = 0 then Law.US.replacing else Law.Canada.replacing
-
-theorem replacingOf_days (k : Fin 2) : (replacingOf k).days = 30 := by
-  unfold replacingOf; split <;> rfl
-
-omit [DecidableEq J] in
-/-- The longest period of a law whose every country's is thirty days is thirty days. -/
-theorem window_thirty [FinEnum J] {Y : TaxYear} (law : Laws J P W Status Rates Y) (j0 : J)
-    (all : ∀ j, (law j).replacing.days = 30) : Laws.window law = 30 := by
-  unfold Laws.window
-  have mem := FinEnum.mem_toList j0
-  generalize FinEnum.toList J = js at mem
-  induction js with
-  | nil => cases mem
-  | cons k rest ih =>
-    simp only [List.map_cons, List.foldr_cons, all k]
-    by_cases hr : j0 ∈ rest
-    · rw [ih hr]; rfl
-    · have le : ∀ l : List J, (l.map fun j => (law j).replacing.days).foldr max 0 ≤ 30 := by
-        intro l
-        induction l with
-        | nil => simp
-        | cons x xs ihx => simp only [List.map_cons, List.foldr_cons, all x]; omega
-      have := le rest
-      omega
-
-omit [DecidableEq J] in
-/-- On the first day of a month of the year after `Y`, the year is closed under a law whose longest
-period is thirty days exactly when the month is not January. -/
-theorem closedBy_first [FinEnum J] {Y : TaxYear} (law : Laws J P W Status Rates Y) (hw : Laws.window law = 30)
-    (m : Month) (hm : m.year = Y.year + 1) :
-    Laws.closedBy law m.first = decide (m.index % 12 ≠ 0) := by
-  unfold Laws.closedBy
-  rw [hw]
-  simp only [Month.first, Date.days, hm]
-  have h1 : m.index % 12 + 1 - 1 = m.index % 12 := by omega
-  rw [h1]
-  by_cases h0 : m.index % 12 = 0
-  · rw [h0]; simp [monthsDays]
-  · have ge := monthsDays_mono (Y.year + 1) (show 1 ≤ m.index % 12 by omega)
-    have one : monthsDays (Y.year + 1) 1 = 31 := by simp [monthsDays, daysIn]
-    simp only [h0, ne_eq, not_false_eq_true, decide_true, decide_eq_true_eq]
-    omega
-
-omit [DecidableEq J] in
-/-- **The encoded laws assess the year before in February and in no other month** (`Laws.assessing`), the
-ledger's month of assessing (`ASSESSED_IN`): with each country's period of the year before the encoded
-law's (`replacingOf`), every loss of the year is decided by February 1 and not by January 1. -/
-theorem assessing_february [FinEnum J] (country : Fin 2 → J) (bij : Function.Bijective country) (M : Month)
-    (before : Laws J P W Status Rates M.taxYear.before)
-    (replacing : ∀ k : Fin 2, (before (country k)).replacing = replacingOf k) (hY : 1 ≤ M.year) :
-    Laws.assessing M before = decide (TieDues.calendar M = 2) := by
-  have hw : Laws.window before = 30 := window_thirty before (country 0) fun j => by
-    obtain ⟨k, rfl⟩ := bij.2 j
-    rw [replacing k, replacingOf_days]
-  have hyear : ∀ m : Month, m.year = M.year → m.year = M.taxYear.before.year + 1 := fun m e => by
-    rw [e]; simp only [TaxYear.before, Month.taxYear]; omega
-  unfold Laws.assessing
-  rw [closedBy_first before hw M (hyear M rfl)]
-  unfold TieDues.calendar
-  by_cases h0 : M.index % 12 = 0
-  · simp [h0]
-  · have hp : (⟨M.index - 1⟩ : Month).year = M.year := by
-      simp only [Month.year]; omega
-    rw [closedBy_first before hw _ (hyear _ hp)]
-    have e : (M.index - 1) % 12 = M.index % 12 - 1 := by omega
-    simp only [e]
-    by_cases h1 : M.index % 12 = 1
-    · simp [h1]
-    · simp only [h0, ne_eq, not_false_eq_true, decide_true, Bool.true_and]
-      have : M.index % 12 - 1 ≠ 0 := by omega
-      simp [this]
-      omega
-
-/-- The encoded US and Canada laws have the ledger's periods. -/
-example : (Law.US.y2026 (Person := Unit)).replacing = replacingOf 0 ∧
-    (Law.Canada.y2026 (Person := Unit)).replacing = replacingOf 1 := ⟨rfl, rfl⟩
-
 end Law
 
 /-! ## 3. A country's dues in the month, ledger against law -/
@@ -1302,8 +1221,7 @@ theorem estimate_before {Election : Type} [FinEnum J] [FinEnum P]
 /-- **The correspondence carries over a month with fresh dues** to the household the specification's
 month gives, at the month's end, February's assessing the year before: `fall_due`'s steps leave a tax
 owing that stands for it. Taken as for `DuesCorr.posted`, the withholding the ledger reads being the
-household's after the month, and nothing of the month's withheld toward the year before; the law
-assessing in February only (`hassess`); the ledger's estimate `e` of this year's tax being the household's
+household's after the month, and nothing of the month's withheld toward the year before; the ledger's estimate `e` of this year's tax being the household's
 as the month began (`hek`); in January and February, the year before's close its assessment
 (`TieDues.Awaiting`), in January its tax fitting (`fits_jan`), so that its close's estimate is the
 household's; and, in February, as for `DuesCorr.assessing`, of the assessment the month makes. -/
@@ -1315,7 +1233,7 @@ theorem step_posted [FinEnum J] [FinEnum P] {Election : Type}
     (o : Outside J P (Fin N) Sec Status Item) (country : Fin 2 → J)
     (ow o1 ow' : books.ledger.Owing) (e w : Array U64 2#usize) (d0 d1 : ℤ)
     (hY : 2 ≤ M.year)
-    (hassess : Laws.assessing M before = decide (TieDues.calendar M = 2)) (dc : TieDues.DuesCorr country M h ow)
+    (dc : TieDues.DuesCorr country M h ow)
     (s0 : CountryStep (TieDues.calendar M) e w 0 (prepared ow (TieDues.calendar M)) o1 d0)
     (s1 : CountryStep (TieDues.calendar M) e w 1 o1 ow' d1)
     (pays : ∀ k : Fin 2,
@@ -1358,7 +1276,7 @@ theorem step_posted [FinEnum J] [FinEnum P] {Election : Type}
     aw fits_jan
   by_cases c2 : TieDues.calendar M = 2
   · rw [c2] at s0 s1
-    have ha : Laws.assessing M before = true := by rw [hassess, c2]; rfl
+    have ha : M.assessing = true := by rw [TieDues.assessing_february, c2]; rfl
     refine DuesCorr.assessing country M h _ (assess M.taxYear.before before h a.elections).tax ow o1 ow' e w d0 d1
       hY c2 dc s0 s1 hkept (TieDues.step_assessing plans identical assess M law before h a o ha) (fun k => ?_)
       (fun cl hcl => by
@@ -1376,7 +1294,7 @@ theorem step_posted [FinEnum J] [FinEnum P] {Election : Type}
       · rw [TieDues.step_onAccount, ins, z2, Nat.add_zero]
     · rw [TieDues.step_onAccount, onAccount_dues_later M law before _ _ _ _ _ j Y hYl, Nat.add_zero]
   · have ka := TieDues.step_assessed plans identical assess M law before h a o
-      (by rw [hassess]; simp [c2])
+      (by rw [(TieDues.assessing_february M)]; simp [c2])
     refine DuesCorr.posted country M law before h _ (Household.estimates assess M law before h a.elections)
       ow o1 ow' e w d0 d1 (by omega) c2 dc s0 s1 pays hwk hkept hek' capB ka (fun j Y => ?_) fits
     rw [TieDues.step_onAccount, ka]

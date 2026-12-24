@@ -620,8 +620,6 @@ theorem opening_cash (cash rrsp level : U64) (month : U32) (year : TaxYear) {per
     rw [hl]
     fin_cases k <;> simp [openingOf, request, ledgerUnits, rrspAccount, hs, hn, rrspUnits]
   nothing_owed := rfl
-  no_acquisitions _ := rfl
-  no_losses _ := rfl
 
 /-- **The request states the household's lots** (`TieOpen.LotsOpeningIn`): no taxable lot, and the RRSP's
 block. -/
@@ -742,15 +740,14 @@ def monthOf (start : U64) (m : Usize) (quote : Array U64 2#usize) (order : Optio
 /-- Units quoted at nothing. -/
 def noQuote : Array U64 2#usize := Array.repeat 2#usize 0#u64
 
-/-- The encoded law of a year after 2026 keeps 2026's paying and periods. -/
+/-- The encoded law of a year after 2026 keeps 2026's paying. -/
 theorem law_paying (y : TaxYear) (h : y ≠ 2026) (k : Fin 2) :
-    TieFallDue.PaysAs (DuesFall.payingOf k.val) (StepExamples.law y (zeroReadings.country k)).paying ∧
-      (StepExamples.law y (zeroReadings.country k)).replacing = TieFallDue.replacingOf k := by
+    TieFallDue.PaysAs (DuesFall.payingOf k.val) (StepExamples.law y (zeroReadings.country k)).paying := by
   fin_cases k
   · simp only [zeroReadings, StepExamples.law, h, ↓reduceDIte]
-    exact ⟨TieFallDue.us_pays, rfl⟩
+    exact TieFallDue.us_pays
   · simp only [zeroReadings, StepExamples.law, h, ↓reduceDIte]
-    exact ⟨TieFallDue.canada_pays, rfl⟩
+    exact TieFallDue.canada_pays
 
 /-- The readings make nothing of any withholding. -/
 theorem withheld_zero (k : Fin 2) (Y : TaxYear) (p : Person) (ws : List (Withheld Country Person)) :
@@ -1112,7 +1109,6 @@ theorem may_for (I : books.postings.Lots Lots.Inheriting) :
         calendar := by decide
         countries := by decide
         paying := ?_
-        replacing := ?_
         read_withheld := ?_
         pays_year := ?_
         payouts_year := ?_
@@ -1129,8 +1125,7 @@ theorem may_for (I : books.postings.Lots Lots.Inheriting) :
         payouts_late := ?_
         income := may_income
         growth := fun _ _ _ s3 _ _ _ => grows rfl s3 _ _ }
-    · intro k; exact ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
-    · intro k; exact (law_paying _ (by decide) k).2
+    · intro k; exact ⟨law_paying _ (by decide) k, law_paying _ (by decide) k⟩
     · intro k; simp [withheld_zero, house, mayOut, mayPay, Pay.withholdings, Withheld.toward]
     · simp [mayOut, mayPay]; decide
     · simp [mayOut]
@@ -1842,27 +1837,22 @@ theorem july_dues : orderedDues zeroAssess (house 300_00 0) july (StepExamples.l
   rw [← july_fresh]
   simp only [orderedDues, e, freshDues]
 
-/-- A basket whose sales leave no loss, of a household with no loss waiting, leaves nothing to match. -/
-theorem unmatched_of_none {Rates : Country → Type} {year : TaxYear}
+/-- A basket whose sales are of no loss bars none. -/
+theorem unbarred_of {Rates : Country → Type} {year : TaxYear}
     {law : Laws Country Person Wrapper Status Rates year}
     {h : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit} {a : Action Country (Fin 2) ℕ Unit}
-    {price : ℕ → ℕ} {exchange : Date → Country → ℕ → ℕ} {charge : Fin 2 → ℕ → ℕ}
-    (losses : h.register.losses = fun _ => [])
-    (none : (({ h with register := Books.Register.empty } : Household Country Person (Fin 2) ℕ Wrapper Status Item
-      Unit).trade law identical a.date price exchange a.sells charge []).map
-      (fun x => ((x.1.register.losses .us).length, (x.1.register.losses .canada).length)) = some (0, 0)) :
-    TieTradeMonth.Unmatched law identical h a price exchange charge := by
+    {price : ℕ → ℕ} {exchange : Date → Country → ℕ → ℕ}
+    (none : (h.trade a.date price exchange a.sells a.charges []).map
+      (fun x => h.barred law identical x.1.register.sold a.date a.buys) = some false) :
+    TieTradeMonth.Unbarred law identical h a price exchange := by
   intro sold ops ok
   rw [ok] at none
-  simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, List.length_eq_zero_iff] at none
-  have none : ∀ j, sold.register.losses j = [] := fun j => by cases j <;> simp [none]
-  exact ⟨fun j l mem => by simp [none] at mem, fun j l mem => by simp [none, losses] at mem⟩
+  exact Option.some.inj none
 
-/-- **July's basket leaves nothing to match**: the RRSP's sale leaves no loss, as both countries shelter it, and the
-household waits on nothing. -/
-theorem july_gate : TieTradeMonth.Unmatched (StepExamples.law july.taxYear) identical (house 300_00 0) julyAction
-    (julyOut.quote julyAction.date) julyOut.counted julyAction.charges :=
-  unmatched_of_none rfl (by decide +kernel)
+/-- **July's basket bars no loss**: both countries shelter the RRSP it sells in. -/
+theorem july_gate : TieTradeMonth.Unbarred (StepExamples.law july.taxYear) identical (house 300_00 0) julyAction
+    (julyOut.quote julyAction.date) julyOut.counted :=
+  unbarred_of (by decide +kernel)
 
 theorem july_allowed : ∀ j s, j ≠ spec.taxable → (house 300_00 0).plan.forbidden (spec.held j s) = false :=
   fun _ _ _ => rfl
@@ -1999,8 +1989,7 @@ theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
       { year_two := by decide
         calendar := by decide
         countries := by decide
-        paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
-        replacing := fun k => (law_paying _ (by decide) k).2
+        paying := fun k => ⟨law_paying _ (by decide) k, law_paying _ (by decide) k⟩
         read_withheld := ?_
         pays_year := ?_
         payouts_year := by simp [julyOut]
@@ -2177,8 +2166,7 @@ theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
         year_two := by decide
         calendar := by decide
         countries := by decide
-        paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
-        replacing := fun k => (law_paying _ (by decide) k).2
+        paying := fun k => ⟨law_paying _ (by decide) k, law_paying _ (by decide) k⟩
         read_withheld := ?_
         pays_year := ?_
         payouts_year := by simp [decOut]
@@ -2416,11 +2404,11 @@ theorem feb_indexed (tax : books.ledger.Tax) (level : ℕ) (hc : IndexedLaw.Clos
 
 /-- **The built state stands for the household at the start of February** (`Inv`): the opening's cash and
 lots, the tax owing as `feb_dues` says. -/
-theorem feb_inv : Inv reading pool person zeroReadings identical febAssess febReads feb febState (house 300_00 0) := by
-  obtain ⟨⟨⟨cc, fc, pc, -⟩, lc⟩, cov⟩ := (TieOpen.opening_corrAll reading pool feb.taxYear mayState (house 300_00 0)
+theorem feb_inv : Inv reading pool person zeroReadings febAssess febReads feb febState (house 300_00 0) := by
+  obtain ⟨⟨cc, fc, pc, -⟩, lc⟩ := (TieOpen.opening_corrAll reading pool feb.taxYear mayState (house 300_00 0)
     (openingOf 300_00#u64 0#u64 twice 5#u32) [] title [rrspLot] (opening_opened _ _ _ _ _ (by decide) (by decide))
     (opening_cash _ _ _ _ _) (opening_lots _ _ _ _)).1
-  refine ⟨⟨⟨cc, fc, pc, rfl⟩, lc⟩, feb_dues, cov.clear identical, by simp [TieDues.Dated, house],
+  refine ⟨⟨⟨cc, fc, pc, rfl⟩, lc⟩, feb_dues, by simp [TieDues.Dated, house],
     TieRows.RowsCorr.empty _ _ (fun _ => rfl) fun k t _ _ => TieRows.rowsOf_new k t,
     TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
       fun k t _ _ => TieRows.rowsOf_new k t, fun _ cl hcl => ?_, fun _ _ => rfl, rfl, house_withheld _ _ _, zero_alive (lvl := 1)⟩
@@ -2489,8 +2477,7 @@ theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
         year_two := by decide
         calendar := by decide
         countries := by decide
-        paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
-        replacing := fun k => (law_paying _ (by decide) k).2
+        paying := fun k => ⟨law_paying _ (by decide) k, law_paying _ (by decide) k⟩
         read_withheld := ?_
         pays_year := ?_
         payouts_year := by simp [febOut]
@@ -2522,14 +2509,14 @@ theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
 theorem feb_begins : Begins reading pool zeroEngine febRun zeroReadings febReads febState febState febArgs
     (house 300_00 0) :=
   ⟨beginPhase_idle febState _ (by rw [BeginMonth.monthOf_val]; decide), fun k hf =>
-    absurd (TieFallDue.falls_late (law_paying feb.taxYear (by decide) k).1 hf) (by decide)⟩
+    absurd (TieFallDue.falls_late (law_paying feb.taxYear (by decide) k) hf) (by decide)⟩
 
 /-- **February, from a state that stands for the household with 2028 closed**: a month the ledger runs, to
 a state that stands for the household after it, 2028 assessed. -/
 theorem feb_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
     ∃ s', Ran I reading pool zeroEngine febRun febState s' ∧
-      Inv reading pool person zeroReadings identical febAssess febReads (feb + 1) s'
+      Inv reading pool person zeroReadings febAssess febReads (feb + 1) s'
         (Merrillfront.step StepExamples.plans identical febAssess feb (StepExamples.law feb.taxYear)
           (StepExamples.law feb.taxYear.before) (house 300_00 0) febAction febOut).1 := by
   obtain ⟨sells, named, R⟩ := TieAny.month I reading pool zeroEngine febRun person zeroReadings

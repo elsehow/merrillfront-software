@@ -20,7 +20,6 @@ variable {Jurisdiction Person Account Security Wrapper : Type}
 /-- The operation leaves every block's date as it was and opens no slot. -/
 def Op.KeepsDates : Op Jurisdiction Person Account Security → Prop
   | .acquire .. => False
-  | .split .. => False
   | .hold .. => False
   | _ => True
 
@@ -68,7 +67,6 @@ theorem step_datesKept (b after : Books Jurisdiction Person Account Security Wra
     DatesKept b.holdings.lots after.holdings.lots := by
   cases op with
   | acquire => exact keeps.elim
-  | split => exact keeps.elim
   | hold => exact keeps.elim
   | deposit account amount =>
     simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
@@ -107,16 +105,6 @@ theorem step_datesKept (b after : Books Jurisdiction Person Account Security Wra
       · rw [Function.update_of_ne ha] at h
         exact ⟨y', h, rfl⟩
     · exact DatesKept.refl _
-  | defer j seller acquirer key amount =>
-    simp only [step, defer] at accepted
-    split at accepted
-    · cases accepted
-    · simp only [Option.some.injEq, Prod.mk.injEq] at accepted
-      obtain ⟨rfl, -⟩ := accepted
-      exact DatesKept.refl _
-  | deny j member amount =>
-    simp only [step, Option.some.injEq, Prod.mk.injEq] at accepted
-    rw [← accepted.1]; exact DatesKept.refl _
   | stepUp j member key shares value | deemSale j member key shares value =>
     simp only [step, rebase, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at accepted
     obtain ⟨after', cost, rebased, rfl, -⟩ := accepted

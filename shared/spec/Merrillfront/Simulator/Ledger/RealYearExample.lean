@@ -86,8 +86,8 @@ def run (newYear : Bool) : Run Country Person ℕ 2 Item where
   canada _ := ca2026
 
 /-- Ada's sale of October 12, 2028. -/
-def sale : Books.Sold Country (Fin 2) :=
-  ⟨Date.mk 2028 10 12, 0, true, fun | .us => 30_000_00 | .canada => 41_095_89⟩
+def sale : Books.Sold Country (Fin 2) ℕ :=
+  ⟨Date.mk 2028 10 12, 0, 0, true, fun | .us => 30_000_00 | .canada => 41_095_89⟩
 
 /-- **The household at the year's end**: Ada's twelve pays, what was withheld, her sale on each country's
 record, and the loss she carried in. -/
@@ -98,7 +98,7 @@ def filer : Household Country Person (Fin 2) ℕ Wrapper Status Item CarryN :=
       Date.mk 2028 11 15, Date.mk 2028 12 15].map
         fun d => ⟨.ada, d, 0, 3_650_00, .income (.wages false false) none⟩
     withheld := [⟨.ada, .canada, Date.mk 2028 12 15, 9_000_00⟩]
-    register := { Books.Register.empty with
+    register := {
       realized := fun j p => if p = .ada then [⟨sale.date, 0, sale.gain j⟩] else []
       sold := fun p => if p = .ada then [sale] else [] }
     carried := (((2_000_00, 0, 0), (0, 0, 0)), (0, 0)) }

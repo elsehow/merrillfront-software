@@ -29,6 +29,10 @@ A layer imports only those above it in the table.
 * Prices, returns, rates, pay and life events come from outside.
 * The law of a year not yet enacted is an earlier year's, indexed.
 * The readings of the law are listed in the [Law notes](Merrillfront/Law/README.md).
+* A lot's cost already holds any past wash-sale or superficial-loss adjustment.
+  The month refuses a basket that would bar a loss, so it makes no new one.
+* The ledger opens knowing of no sale at a loss, and no purchase in a sheltered
+  account, in the 30 days before.
 * The translation of the Rust to Lean (Charon and Aeneas) is faithful.
 
 ## What is proved

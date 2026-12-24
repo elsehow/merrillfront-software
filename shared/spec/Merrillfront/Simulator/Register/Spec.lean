@@ -1,138 +1,29 @@
 module
 
 public import Merrillfront.Household.Register
-public import Merrillfront.Law.Treatment
 public import Merrillfront.Law.US.HoldingPeriod
 public import Mathlib.Data.FinEnum
 
 /-!
-# Matching losses on the books, taxpayer by taxpayer
+# Trades and deaths on the books, with what they realize recorded
 
-Each country's register (`Register`, `Household/Register.lean`) beside the
-household's books: each taxpayer's part of every acquisition, each
-taxpayer's sale at a loss, and each member's gains realized. A dated history
-of trades (`Trade`), in date order, drives it. Before each trade, each
-country settles on its date (`settle`): every loss is matched to what may
-replace it (`matchAll`), and each match runs on the books, a loss denied or
-deferred into the acquirer's cost and realized back by the seller
-(`matchOp`). Then the trade is made on the books, in every country at once
-(`make`), under the law of its tax year.
+The household's books beside what was realized on them (`Register`,
+`Household/Register.lean`). A basket's trades (`Trade`) are made on one day,
+in turn (`runTrades`), on the books in every country at once; a sale records
+each owner's gain and each owner's part of it. A death's operations are
+booked with the account each is in (`book`).
 
-Each taxpayer's loss is their own: a sale out of a joint account gives each
-owner their part of it, and each owner's loss is matched on its own. Whose
-acquisitions count against it is said of taxpayers and their spouses
-(`Matching.ofSpouses`), so
-a spouse's purchase in any account replaces it, and a superficial loss goes
-into the cost of whoever acquired the substituted property (s. 53(1)(f)).
-
-What is proved, for every country's rules, all data and every history:
-
-1. **Settling is never refused, and moves no cash and no shares**
-   (`settle_spec`): the holdings stay as they were and every record holds the
-   same shares under every key. Each match names a loss and an acquisition of
-   the register, takes some of its free shares, may replace that loss, and is
-   denied exactly when the loss's country shelters the replacement's account.
-2. **Each member's record is the gain the books report for them**
-   (`Recorded`, `settle_recorded`, `make_recorded`, `runTrades_recorded`): a
-   sale's gain on its date in its account, each owner their own; a matched
-   loss realized back by its seller on its sale's date in its sale's account,
-   whatever account the replacement is in and whatever day it is matched. So
-   over any history each member's record grows by gains that add up to
-   exactly what the books report them realizing.
+What is proved, for every history: **each member's record grows by exactly
+the gains the books report them realizing** (`Recorded`,
+`runTrades_recorded`, `book_spec`), each on its date in its account.
 -/
 
 @[expose] public section
 
 namespace Merrillfront.Books
 
-variable {Jurisdiction Person Account Security Wrapper Status : Type} {Rates : Jurisdiction → Type} [DecidableEq Person] [DecidableEq Account]
-  [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction] {year : TaxYear}
-
-/-- The shares `member` holds of the block in slot `slot` of `account`, if it is
-a block of `security`, and none otherwise. -/
-def heldOf (b : Books Jurisdiction Person Account Security Wrapper) (account : Account) (slot : ℕ)
-    (security : Security) (member : Person) : ℕ :=
-  ((b.holdings.lots account)[slot]?.join).elim 0 fun held =>
-    if held.security = security then held.owners.weightOf member else 0
-
-namespace Acquisition
-
-omit [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction] in
-/-- The acquisition with `n` more of its shares used, never past those
-acquired. -/
-def use (a : Acquisition Person Account Security) (n : ℕ) : Acquisition Person Account Security :=
-  { a with used := min (a.used + n) a.shares, used_le := Nat.min_le_right _ _ }
-
-end Acquisition
-
-/-- An acquisition as a candidate to replace a loss. Its free shares are those
-the taxpayer still holds of its block, never more than they acquired, less
-those that have replaced a loss: shares sold are taken to be the ones not yet
-used. -/
-def candidate (b : Books Jurisdiction Person Account Security Wrapper) (a : Acquisition Person Account Security) :
-    Candidate (Holder Person Account Security) Security Wrapper :=
-  ⟨a.acquired, (a.member, a.account, a.security), a.slot, a.security, b.holdings.wrapper a.account,
-    min (b.heldOf a.account a.slot a.security a.member) a.shares - a.used⟩
-
-/-- The taxpayer whose loss a match takes. -/
-def seller (losses : List (Loss (Holder Person Account Security) Security Wrapper))
-    (m : Match (Holder Person Account Security)) : Person :=
-  (losses[m.sale]?).elim m.account.1 (·.account.1)
-
-/-- What a match does to country `j`'s records: its loss is denied, or added to
-the cost of the acquirer's shares under the block's key; either way the
-seller realizes it back. -/
-def matchOp (b : Books Jurisdiction Person Account Security Wrapper)
-    (losses : List (Loss (Holder Person Account Security) Security Wrapper)) (j : Jurisdiction)
-    (m : Match (Holder Person Account Security)) : Op Jurisdiction Person Account Security :=
-  if m.denied then .deny j (seller losses m) m.amount
-  else .defer j (seller losses m) m.account.1 (b.keyOf m.account.2.1 m.slot m.account.2.2 j) m.amount
-
-/-- Each match's loss, realized back for `member` if the loss was theirs: on its
-sale's date, in its sale's account, whatever account the replacement is in and
-whatever day the match is made. -/
-def realizedBack (losses : List (Loss (Holder Person Account Security) Security Wrapper))
-    (ms : List (Match (Holder Person Account Security))) (member : Person) : List (Realized Account) :=
-  ms.filterMap fun m => (losses[m.sale]?).bind fun l =>
-    if l.account.1 = member then some ⟨l.date, l.account.2.1, m.amount⟩ else none
-
-/-- The matches country `j` makes on `now`: its losses in the order of their
-sales, each to its acquisitions in the order made (`matchAll`). -/
-def matched (b : Books Jurisdiction Person Account Security Wrapper)
-    (r : Register Jurisdiction Person Account Security Wrapper)
-    (told : Jurisdiction → Matching (Holder Person Account Security) Security) (j : Jurisdiction) (now : Date) :=
-  matchAll (told j) now 0 (r.losses j) ((r.acquisitions j).map b.candidate)
-
-/-- **Country `j` settles on `now`**, before anything else is done that day:
-it matches its losses (`matched`), runs what each match does on the books
-(`matchOp`), uses each acquisition's matched shares, keeps each loss as
-matched, and records each matched loss realized back. Gives the books, the
-register and the operations run. -/
-def settle (b : Books Jurisdiction Person Account Security Wrapper)
-    (r : Register Jurisdiction Person Account Security Wrapper)
-    (told : Jurisdiction → Matching (Holder Person Account Security) Security) (j : Jurisdiction) (now : Date) :
-    Option (Books Jurisdiction Person Account Security Wrapper × Register Jurisdiction Person Account Security Wrapper ×
-      List (Op Jurisdiction Person Account Security)) :=
-  let res := b.matched r told j now
-  (b.run (res.1.map (b.matchOp (r.losses j) j))).map fun (after, _) =>
-    (after,
-      { acquisitions := Function.update r.acquisitions j
-          ((r.acquisitions j).mapIdx fun i a => a.use (Match.usedOf res.1 i))
-        losses := Function.update r.losses j res.2.1
-        realized := Function.update r.realized j fun member =>
-          r.realized j member ++ realizedBack (r.losses j) res.1 member
-        sold := r.sold },
-      res.1.map (b.matchOp (r.losses j) j))
-
-/-- Every country in `jurisdictions` settles on `now`, in turn. -/
-def settleAll (told : Jurisdiction → Matching (Holder Person Account Security) Security) (now : Date) :
-    List Jurisdiction → Books Jurisdiction Person Account Security Wrapper →
-      Register Jurisdiction Person Account Security Wrapper →
-      Option (Books Jurisdiction Person Account Security Wrapper × Register Jurisdiction Person Account Security Wrapper ×
-        List (Op Jurisdiction Person Account Security))
-  | [], b, r => some (b, r, [])
-  | j :: rest, b, r => (b.settle r told j now).bind fun (b', r', ops) =>
-      (settleAll told now rest b' r').map fun (b'', r'', more) => (b'', r'', ops ++ more)
+variable {Jurisdiction Person Account Security Wrapper : Type} [DecidableEq Person] [DecidableEq Account]
+  [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction]
 
 /-- A trade, as a dated history holds it: `shares` of `security` acquired into
 a new block of `account`, paying `paid` from its cash, at `cost j` in each
@@ -143,25 +34,10 @@ inductive Trade (Jurisdiction Account Security : Type) where
   | acquire (account : Account) (security : Security) (shares paid : ℕ) (cost : Jurisdiction → ℕ)
   | sell (account : Account) (slot shares paid : ℕ) (proceeds : Jurisdiction → ℕ → ℕ)
 
-/-- Each owner's part of a block just acquired, as acquisitions, none of it
-used. -/
-def arrivals (account : Account) (slot : ℕ) (security : Security) (date : Date) (owners : Ownership Person) :
-    List (Acquisition Person Account Security) :=
-  owners.owners.map fun entry => ⟨account, slot, security, date, entry.1, entry.2, 0, Nat.zero_le _⟩
-
-/-- Each owner's loss on a sale on `date` of `shares` out of `held`, in
-`account`, under `law`, the law of the date's tax year: each owner who sold
-some of their shares at a loss, in an account the country does not shelter,
-with their part of the shares, their loss, nothing of it matched yet, and
-the rules of that year. -/
-def lossesOf {R : Type} (law : TaxTreatment year Person Wrapper Status R) (wrapper : Account → Wrapper) (date : Date) (account : Account)
-    (held : Block Person Security) (shares : ℕ) (changes : Person → Change) :
-    List (Loss (Holder Person Account Security) Security Wrapper) :=
-  held.owners.members.filterMap fun member =>
-    if 0 < held.owners.partOf shares member ∧ (changes member).gain < 0 ∧ law.shelters (wrapper account) = false then
-      some ⟨date, (member, account, held.security), held.security, held.owners.partOf shares member,
-        (-(changes member).gain).toNat, 0, Nat.zero_le _, law.replacing, law.shelters⟩
-    else none
+/-- What a trade runs on the books, on `date`. -/
+def Trade.op (date : Date) : Trade Jurisdiction Account Security → Op Jurisdiction Person Account Security
+  | .acquire account security shares paid cost => .acquire account security date shares paid cost
+  | .sell account slot shares paid proceeds => .sell account slot shares paid proceeds
 
 /-- What `changes` reports each member realizing in each country, recorded on
 `date` in `account`: nothing for a member who realized nothing. -/
@@ -180,119 +56,33 @@ by the US holding period from the block's acquisition (§1222,
 def heldLong (held : Block Person Security) (date : Date) : Bool :=
   Law.US.classifyHoldingPeriod held.acquired date == .longTerm
 
-/-- Each member's part of a sale out of `held` on `date` in
-`account`, `long` saying whether it was held long-term: for each owner of the
-block, the gain each country realized on their part (`changes`). -/
-def soldOf (date : Date) (account : Account) (long : Bool) (held : Block Person Security)
-    (changes : Jurisdiction → Person → Change) (member : Person) : List (Sold Jurisdiction Account) :=
-  if 0 < held.owners.weightOf member then [⟨date, account, long, fun j => (changes j member).gain⟩] else []
+/-- Each member's part of a sale out of `held` on `date` in `account`: for each
+owner of the block, the gain each country realized on their part
+(`changes`). -/
+def soldOf (date : Date) (account : Account) (held : Block Person Security)
+    (changes : Jurisdiction → Person → Change) (member : Person) : List (Sold Jurisdiction Account Security) :=
+  if 0 < held.owners.weightOf member then
+    [⟨date, account, held.security, heldLong held date, fun j => (changes j member).gain⟩]
+  else []
 
-/-- Make a trade on `date` under `law`, each country's law of that date's tax
-year: on the books, in every country at once. An acquisition records each
-owner's part; a sale records each owner's loss and each owner's gain, on its
-date, in its account (`gained`). Gives the books, the register and the operation run. -/
-def make (b : Books Jurisdiction Person Account Security Wrapper)
-    (r : Register Jurisdiction Person Account Security Wrapper) (law : Laws Jurisdiction Person Wrapper Status Rates year)
-    (date : Date) :
-    Trade Jurisdiction Account Security →
-      Option (Books Jurisdiction Person Account Security Wrapper × Register Jurisdiction Person Account Security Wrapper ×
-        List (Op Jurisdiction Person Account Security))
+/-- Make a trade on `date`: on the books, in every country at once, a sale
+recording each owner's gain and part of it. -/
+def make (b : Books Jurisdiction Person Account Security Wrapper) (r : Register Jurisdiction Person Account Security) (date : Date) :
+    Trade Jurisdiction Account Security → Option (Books Jurisdiction Person Account Security Wrapper × Register Jurisdiction Person Account Security)
   | .acquire account security shares paid cost =>
-    if pos : 0 < shares then
-      let new := arrivals account (b.holdings.lots account).length security date
-        ((b.holdings.holding account).ownership.apportion shares pos)
-      (b.acquire account security date shares paid cost).map fun (after, _) =>
-        (after, { r with acquisitions := fun j => r.acquisitions j ++ new }, [.acquire account security date shares paid cost])
-    else none
+    (b.acquire account security date shares paid cost).map fun (after, _) => (after, r)
   | .sell account slot shares paid proceeds =>
     ((b.holdings.lots account)[slot]?.join).bind fun held =>
       (b.sell account slot shares paid proceeds).map fun (after, changes) =>
-        (after,
-          { r with
-            losses := fun j => r.losses j ++ lossesOf (law j) b.holdings.wrapper date account held shares (changes j)
-            realized := fun j member => r.realized j member ++ gained date account changes j member
-            sold := fun member => r.sold member ++
-              soldOf date account (heldLong held date) held changes member },
-          [.sell account slot shares paid proceeds])
+        (after, ⟨fun j member => r.realized j member ++ gained date account changes j member,
+          fun member => r.sold member ++ soldOf date account held changes member⟩)
 
-/-! ## What settling does -/
-
-omit [DecidableEq Jurisdiction] in
-/-- A taxpayer who holds shares of a block of a security holds them under its
-key in every country's record. -/
-theorem heldOf_pos (b : Books Jurisdiction Person Account Security Wrapper) (account : Account) (slot : ℕ)
-    (security : Security) (member : Person) (pos : 0 < b.heldOf account slot security member) (j : Jurisdiction) :
-    0 < (b.records j member).sharesAt (b.keyOf account slot security j) := by
-  unfold heldOf at pos
-  cases found : (b.holdings.lots account)[slot]? with
-  | none => simp [found] at pos
-  | some slot' =>
-    cases slot' with
-    | none => simp [found] at pos
-    | some held =>
-      simp only [found, Option.join_some, Option.elim_some] at pos
-      split at pos
-      · rename_i same
-        have := b.block_le account slot held found j member
-        rw [same] at this
-        omega
-      · omega
-
-omit [DecidableEq Jurisdiction] in
-/-- Each match country `j` makes on `now` names one of its losses and one of its
-acquisitions, as the candidate it reads: the acquisition's taxpayer, account,
-security and slot; it takes some of the shares that taxpayer still holds of
-the block, free; it is denied exactly when the loss's country shelters the
-replacement's account; and the acquisition may replace the loss. -/
-theorem matched_spec (b : Books Jurisdiction Person Account Security Wrapper)
-    (r : Register Jurisdiction Person Account Security Wrapper)
-    (told : Jurisdiction → Matching (Holder Person Account Security) Security) (j : Jurisdiction) (now : Date) :
-    ∀ m ∈ (b.matched r told j now).1, ∃ (l : Loss (Holder Person Account Security) Security Wrapper)
-      (a : Acquisition Person Account Security), (r.losses j)[m.sale]? = some l ∧
-      (r.acquisitions j)[m.bought]? = some a ∧ m.account = (a.member, a.account, a.security) ∧ m.slot = a.slot ∧
-      m.denied = l.shelters (b.holdings.wrapper a.account) ∧ 0 < m.shares ∧ m.shares ≤ (b.candidate a).free ∧
-      l.replacedBy (told j) now (b.candidate a) := by
-  intro m mem
-  have spec := matchAll_spec (told j) now (r.losses j) 0 ((r.acquisitions j).map b.candidate)
-  obtain ⟨_, _, _, _, each, _⟩ := spec
-  obtain ⟨k, l, c, found_l, sale, found_c, rest⟩ := each m mem
-  simp only [List.getElem?_map, Option.map_eq_some_iff] at found_c
-  obtain ⟨a, found_a, rfl⟩ := found_c
-  exact ⟨l, a, by rw [sale, Nat.zero_add]; exact found_l, found_a, rest⟩
-
-/-- **Settling is never refused, and moves no cash and no shares.** Country `j`
-settling on `now` runs its matches' rules on the books, and they are accepted;
-the holdings, the pools and every record's shares stay as they were. Each
-acquisition's used shares grow by the shares its matches take, each loss is
-kept as matched, and each loss a match takes is recorded realized back for
-its taxpayer. -/
-theorem settle_spec (b : Books Jurisdiction Person Account Security Wrapper)
-    (r : Register Jurisdiction Person Account Security Wrapper)
-    (told : Jurisdiction → Matching (Holder Person Account Security) Security) (j : Jurisdiction) (now : Date) :
-    ∃ after changes, b.run ((b.matched r told j now).1.map (b.matchOp (r.losses j) j)) = some (after, changes) ∧
-      b.settle r told j now = some (after,
-        { acquisitions := Function.update r.acquisitions j
-            ((r.acquisitions j).mapIdx fun i a => a.use (Match.usedOf (b.matched r told j now).1 i))
-          losses := Function.update r.losses j (b.matched r told j now).2.1
-          realized := Function.update r.realized j fun member =>
-            r.realized j member ++ realizedBack (r.losses j) (b.matched r told j now).1 member
-          sold := r.sold },
-        (b.matched r told j now).1.map (b.matchOp (r.losses j) j)) ∧
-      after.holdings = b.holdings ∧ after.pools = b.pools ∧
-      ∀ j' member, (after.records j' member).sharesAt = (b.records j' member).sharesAt := by
-  obtain ⟨after, changes, ran, holdings, pools, shares⟩ :=
-    run_setsCost ((b.matched r told j now).1.map (b.matchOp (r.losses j) j)) b fun op found => by
-      obtain ⟨m, mem, rfl⟩ := List.mem_map.mp found
-      unfold matchOp
-      split
-      · trivial
-      · obtain ⟨l, a, -, -, account, slot, -, some, le, -⟩ := matched_spec b r told j now m mem
-        rw [account, slot]
-        refine b.heldOf_pos a.account a.slot a.security a.member ?_ j
-        simp only [candidate] at le
-        omega
-  refine ⟨after, changes, ran, ?_, holdings, pools, shares⟩
-  simp [settle, ran]
+/-- Make each trade in turn on `date`. Refused if any trade is. -/
+def runTrades (date : Date) : List (Trade Jurisdiction Account Security) →
+    Books Jurisdiction Person Account Security Wrapper → Register Jurisdiction Person Account Security →
+      Option (Books Jurisdiction Person Account Security Wrapper × Register Jurisdiction Person Account Security)
+  | [], b, r => some (b, r)
+  | t :: rest, b, r => (b.make r date t).bind fun (b', r') => runTrades date rest b' r'
 
 /-! ## Each member's record is the gain the books report for them -/
 
@@ -300,14 +90,14 @@ theorem settle_spec (b : Books Jurisdiction Person Account Security Wrapper)
 `b'`, and for each country and member the gains `r'` adds to `r`'s record add
 up to exactly what the history reports that member realizing there. -/
 def Recorded (b b' : Books Jurisdiction Person Account Security Wrapper)
-    (r r' : Register Jurisdiction Person Account Security Wrapper) (ops : List (Op Jurisdiction Person Account Security)) :
+    (r r' : Register Jurisdiction Person Account Security) (ops : List (Op Jurisdiction Person Account Security)) :
     Prop :=
   ∃ changes, b.run ops = some (b', changes) ∧ (∀ j member, ∃ added,
     r'.realized j member = r.realized j member ++ added ∧ (added.map (·.gain)).sum = (changes j member).gain) ∧
     ∀ member, ∃ added, r'.sold member = r.sold member ++ added
 
 theorem Recorded.trans {b₁ b₂ b₃ : Books Jurisdiction Person Account Security Wrapper}
-    {r₁ r₂ r₃ : Register Jurisdiction Person Account Security Wrapper} {ops₁ ops₂ : List (Op Jurisdiction Person Account Security)}
+    {r₁ r₂ r₃ : Register Jurisdiction Person Account Security} {ops₁ ops₂ : List (Op Jurisdiction Person Account Security)}
     (first : Recorded b₁ b₂ r₁ r₂ ops₁) (later : Recorded b₂ b₃ r₂ r₃ ops₂) : Recorded b₁ b₃ r₁ r₃ (ops₁ ++ ops₂) := by
   obtain ⟨c₁, ran₁, each₁, sold₁⟩ := first
   obtain ⟨c₂, ran₂, each₂, sold₂⟩ := later
@@ -321,7 +111,7 @@ theorem Recorded.trans {b₁ b₂ b₃ : Books Jurisdiction Person Account Secur
 
 /-- A history that realizes nothing leaves the record as it was. -/
 theorem Recorded.of_run {b b' : Books Jurisdiction Person Account Security Wrapper}
-    (r : Register Jurisdiction Person Account Security Wrapper) {ops : List (Op Jurisdiction Person Account Security)}
+    (r : Register Jurisdiction Person Account Security) {ops : List (Op Jurisdiction Person Account Security)}
     {changes : Jurisdiction → Person → Change} (ran : b.run ops = some (b', changes))
     (nothing : ∀ j member, (changes j member).gain = 0) : Recorded b b' r r ops :=
   ⟨changes, ran, fun j member => ⟨[], by simp, by simp [nothing]⟩, fun _ => ⟨[], by simp⟩⟩
@@ -331,33 +121,31 @@ operation in the account paired with it (`gained`). Refused if the books
 refuse an operation. -/
 def book (date : Date) :
     List (Op Jurisdiction Person Account Security × Account) → Books Jurisdiction Person Account Security Wrapper →
-      Register Jurisdiction Person Account Security Wrapper →
-      Option (Books Jurisdiction Person Account Security Wrapper × Register Jurisdiction Person Account Security Wrapper)
+      Register Jurisdiction Person Account Security →
+      Option (Books Jurisdiction Person Account Security Wrapper × Register Jurisdiction Person Account Security)
   | [], b, r => some (b, r)
   | (op, account) :: rest, b, r => (b.step op).bind fun (next, c) =>
       book date rest next { r with realized := fun j member => r.realized j member ++ gained date account c j member }
 
 /-- **A booked history is recorded where and when it realizes.** Booked on
 `date`, a history the books accept runs as they run it, each member's record
-grows by exactly what it reports them realizing, and nothing else in the
-register changes. -/
+grows by exactly what it reports them realizing. -/
 theorem book_spec (date : Date) :
     ∀ (ops : List (Op Jurisdiction Person Account Security × Account))
-      (b b' : Books Jurisdiction Person Account Security Wrapper) (r : Register Jurisdiction Person Account Security Wrapper)
+      (b b' : Books Jurisdiction Person Account Security Wrapper) (r : Register Jurisdiction Person Account Security)
       (changes : Jurisdiction → Person → Change), b.run (ops.map (·.1)) = some (b', changes) →
-      ∃ r', book date ops b r = some (b', r') ∧ Recorded b b' r r' (ops.map (·.1)) ∧
-        r'.losses = r.losses ∧ r'.acquisitions = r.acquisitions
+      ∃ r', book date ops b r = some (b', r') ∧ Recorded b b' r r' (ops.map (·.1))
   | [], b, b', r, changes, ran => by
     simp only [List.map_nil, run, Option.some.injEq, Prod.mk.injEq] at ran
     obtain ⟨rfl, rfl⟩ := ran
-    exact ⟨r, rfl, Recorded.of_run r rfl fun _ _ => rfl, rfl, rfl⟩
+    exact ⟨r, rfl, Recorded.of_run r rfl fun _ _ => rfl⟩
   | (op, account) :: rest, b, b', r, changes, ran => by
     simp only [List.map_cons, run, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq,
       Prod.exists] at ran
     obtain ⟨next, first, stepped, b'', later, ran, rfl, rfl⟩ := ran
-    obtain ⟨r', booked, recorded, losses, acquisitions⟩ := book_spec date rest next b''
+    obtain ⟨r', booked, recorded⟩ := book_spec date rest next b''
       { r with realized := fun j member => r.realized j member ++ gained date account first j member } later ran
-    refine ⟨r', by simp [book, stepped, booked], ?_, losses, acquisitions⟩
+    refine ⟨r', by simp [book, stepped, booked], ?_⟩
     have one : Recorded b next r { r with realized := fun j member => r.realized j member ++ gained date account first j member }
         [op] := ⟨first + 0, by simp [run, stepped], fun j member => ⟨_, rfl, by simp [sum_gained]⟩,
           fun _ => ⟨[], by simp⟩⟩
@@ -367,7 +155,7 @@ theorem book_spec (date : Date) :
 theorem book_sold (date : Date) :
     ∀ (ops : List (Op Jurisdiction Person Account Security × Account))
       (b b' : Books Jurisdiction Person Account Security Wrapper)
-      (r r' : Register Jurisdiction Person Account Security Wrapper),
+      (r r' : Register Jurisdiction Person Account Security),
       book date ops b r = some (b', r') → r'.sold = r.sold
   | [], b, b', r, r', booked => by
     simp only [book, Option.some.injEq, Prod.mk.injEq] at booked
@@ -379,283 +167,44 @@ theorem book_sold (date : Date) :
     have := book_sold date rest next b' _ r' later
     exact this
 
-/-- What running matches reports: each match's loss realized back by its
-seller, in the matches' country, and nothing elsewhere. -/
-theorem run_matchOps (b₀ : Books Jurisdiction Person Account Security Wrapper)
-    (losses : List (Loss (Holder Person Account Security) Security Wrapper)) (j : Jurisdiction) :
-    ∀ (ms : List (Match (Holder Person Account Security))) (b after : Books Jurisdiction Person Account Security Wrapper)
-      (changes : Jurisdiction → Person → Change), b.run (ms.map (b₀.matchOp losses j)) = some (after, changes) →
-      ∀ j' member, (changes j' member).gain
-        = if j' = j then (ms.map fun m => if seller losses m = member then (m.amount : ℤ) else 0).sum else 0
-  | [], b, after, changes, ran => by
-    simp only [List.map_nil, run, Option.some.injEq, Prod.mk.injEq] at ran
-    obtain ⟨-, rfl⟩ := ran
-    intro j' member; split <;> simp
-  | m :: rest, b, after, changes, ran => by
-    simp only [List.map_cons, run, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq,
-      Prod.exists] at ran
-    obtain ⟨next, first, stepped, after', later, ran, rfl, rfl⟩ := ran
-    have rest_gain := run_matchOps b₀ losses j rest next after' later ran
-    have first_gain : ∀ j' member, (first j' member).gain
-        = if j' = j ∧ seller losses m = member then (m.amount : ℤ) else 0 := by
-      intro j' member
-      unfold matchOp at stepped
-      split at stepped
-      · simp only [step, Option.some.injEq, Prod.mk.injEq] at stepped
-        obtain ⟨-, rfl⟩ := stepped
-        by_cases is : member = seller losses m
-        · subst is; simp
-        · simp [is, Ne.symm is]
-      · simp only [step, defer] at stepped
-        split at stepped
-        · cases stepped
-        · simp only [Option.some.injEq, Prod.mk.injEq] at stepped
-          obtain ⟨-, rfl⟩ := stepped
-          by_cases is : member = seller losses m
-          · subst is; simp
-          · simp [is, Ne.symm is]
-    intro j' member
-    simp only [Pi.add_apply, Change.gain_add, first_gain, rest_gain, List.map_cons, List.sum_cons]
-    by_cases at_j : j' = j <;> simp [at_j]
-
-omit [DecidableEq Account] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction] in
-/-- Matches each of whose sales is a loss of `losses` are realized back by
-their sellers: for each member, together, the loss of the matches whose
-seller they are. -/
-theorem sum_realizedBack (losses : List (Loss (Holder Person Account Security) Security Wrapper))
-    (member : Person) :
-    ∀ ms : List (Match (Holder Person Account Security)), (∀ m ∈ ms, ∃ l, losses[m.sale]? = some l) →
-      ((realizedBack losses ms member).map (·.gain)).sum
-        = (ms.map fun m => if seller losses m = member then (m.amount : ℤ) else 0).sum
-  | [], _ => rfl
-  | m :: rest, found => by
-    obtain ⟨l, found_l⟩ := found m List.mem_cons_self
-    have rest_sum := sum_realizedBack losses member rest fun m' mem => found m' (List.mem_cons_of_mem _ mem)
-    have back : realizedBack losses (m :: rest) member
-        = (if l.account.1 = member then [⟨l.date, l.account.2.1, m.amount⟩] else []) ++ realizedBack losses rest member := by
-      by_cases own : l.account.1 = member <;> simp [realizedBack, found_l, own]
-    have sold : seller losses m = l.account.1 := by simp [seller, found_l]
-    rw [back, List.map_cons, List.sum_cons, sold, ← rest_sum]
-    by_cases own : l.account.1 = member <;> simp [own]
-
-/-- **A matched loss is realized back by its seller.** Settling records, for
-each member, the losses of the matches whose seller they are, each on its
-sale's date in its sale's account (`realizedBack`), which add up to what the
-matches report them realizing. -/
-theorem settle_recorded (b b' : Books Jurisdiction Person Account Security Wrapper)
-    (r r' : Register Jurisdiction Person Account Security Wrapper)
-    (told : Jurisdiction → Matching (Holder Person Account Security) Security) (j : Jurisdiction) (now : Date)
-    (ops : List (Op Jurisdiction Person Account Security)) (settled : b.settle r told j now = some (b', r', ops)) :
-    Recorded b b' r r' ops := by
-  obtain ⟨after, changes, ran, is, -⟩ := settle_spec b r told j now
-  rw [settled, Option.some.injEq, Prod.mk.injEq, Prod.mk.injEq] at is
-  obtain ⟨rfl, rfl, rfl⟩ := is
-  refine ⟨changes, ran, fun j' member => ?_, fun _ => ⟨[], by simp⟩⟩
-  have gain := run_matchOps b (r.losses j) j (b.matched r told j now).1 b b' changes ran j' member
-  by_cases at_j : j' = j
-  · subst at_j
-    refine ⟨realizedBack (r.losses j') (b.matched r told j' now).1 member, by simp, ?_⟩
-    simp only [gain, ↓reduceIte]
-    rw [sum_realizedBack]
-    intro m mem
-    obtain ⟨l, -, found, -⟩ := matched_spec b r told j' now m mem
-    exact ⟨l, found⟩
-  · exact ⟨[], by simp [at_j], by simp [gain, at_j]⟩
-
 /-- **A trade's gains are recorded where and when they are realized.** An
 acquisition realizes nothing and records nothing; a sale records each owner's
 gain on its date, in its account, as the books report it. -/
 theorem make_recorded (b b' : Books Jurisdiction Person Account Security Wrapper)
-    (r r' : Register Jurisdiction Person Account Security Wrapper) (law : Laws Jurisdiction Person Wrapper Status Rates year)
-    (date : Date) (t : Trade Jurisdiction Account Security) (ops : List (Op Jurisdiction Person Account Security))
-    (made : make b r law date t = some (b', r', ops)) : Recorded b b' r r' ops := by
+    (r r' : Register Jurisdiction Person Account Security) (date : Date) (t : Trade Jurisdiction Account Security)
+    (made : make b r date t = some (b', r')) : Recorded b b' r r' [t.op date] := by
   cases t with
   | acquire account security shares paid cost =>
-    simp only [make] at made
-    split at made
-    · rename_i pos
-      simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at made
-      obtain ⟨after, changes, bought, rfl, rfl, rfl⟩ := made
-      refine ⟨changes + 0, by simp [run, step, bought], fun j member => ⟨[], by simp, ?_⟩, fun _ => ⟨[], by simp⟩⟩
-      simp only [acquire, pos, dite_true] at bought
-      split at bought
+    simp only [make, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at made
+    obtain ⟨after, changes, bought, rfl, rfl⟩ := made
+    refine ⟨changes + 0, by simp [run, step, Trade.op, bought], fun j member => ⟨[], by simp, ?_⟩, fun _ => ⟨[], by simp⟩⟩
+    simp only [acquire] at bought
+    split at bought
+    · split at bought
       · cases bought
       · simp only [Option.some.injEq, Prod.mk.injEq] at bought
         obtain ⟨-, rfl⟩ := bought
         simp
-    · cases made
+    · cases bought
   | sell account slot shares paid proceeds =>
     simp only [make, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at made
-    obtain ⟨held, -, after, changes, sold, rfl, rfl, rfl⟩ := made
-    exact ⟨changes + 0, by simp [run, step, sold], fun j member =>
+    obtain ⟨held, -, after, changes, sold, rfl, rfl⟩ := made
+    exact ⟨changes + 0, by simp [run, step, Trade.op, sold], fun j member =>
       ⟨_, rfl, by simp [sum_gained]⟩, fun _ => ⟨_, rfl⟩⟩
 
-/-! ## Every deferral is tied to the sale it came from -/
-
-variable [FinEnum Jurisdiction]
-
-/-- A dated trade: every country settles on its date, then it is made. -/
-def trade (b : Books Jurisdiction Person Account Security Wrapper)
-    (r : Register Jurisdiction Person Account Security Wrapper) (law : Laws Jurisdiction Person Wrapper Status Rates year)
-    (told : Jurisdiction → Matching (Holder Person Account Security) Security) (date : Date)
-    (t : Trade Jurisdiction Account Security) :
-    Option (Books Jurisdiction Person Account Security Wrapper × Register Jurisdiction Person Account Security Wrapper ×
-      List (Op Jurisdiction Person Account Security)) :=
-  (settleAll told date (FinEnum.toList Jurisdiction) b r).bind fun (b', r', ops) =>
-    (make b' r' law date t).map fun (b'', r'', more) => (b'', r'', ops ++ more)
-
-/-- A dated history of trades in one tax year, in date order, under that year's
-law: each trade in turn. Refused if any trade is. -/
-def runTrades (law : Laws Jurisdiction Person Wrapper Status Rates year)
-    (told : Jurisdiction → Matching (Holder Person Account Security) Security) :
-    List (Date × Trade Jurisdiction Account Security) → Books Jurisdiction Person Account Security Wrapper →
-      Register Jurisdiction Person Account Security Wrapper →
-      Option (Books Jurisdiction Person Account Security Wrapper × Register Jurisdiction Person Account Security Wrapper ×
-        List (Op Jurisdiction Person Account Security))
-  | [], b, r => some (b, r, [])
-  | (date, t) :: rest, b, r => (trade b r law told date t).bind fun (b', r', ops) =>
-      (runTrades law told rest b' r').map fun (b'', r'', more) => (b'', r'', ops ++ more)
-
-/-! ### Over a history of trades -/
-
-omit [FinEnum Jurisdiction] in
-/-- Settling in each country in turn leaves the holdings as they were, and
-records what its matches report. -/
-theorem settleAll_recorded (told : Jurisdiction → Matching (Holder Person Account Security) Security) (now : Date) :
-    ∀ (js : List Jurisdiction) (b b' : Books Jurisdiction Person Account Security Wrapper)
-      (r r' : Register Jurisdiction Person Account Security Wrapper) (ops : List (Op Jurisdiction Person Account Security)),
-      settleAll told now js b r = some (b', r', ops) → Recorded b b' r r' ops ∧ b'.holdings = b.holdings
-  | [], b, b', r, r', ops, settled => by
-    simp only [settleAll, Option.some.injEq, Prod.mk.injEq] at settled
-    obtain ⟨rfl, rfl, rfl⟩ := settled
-    exact ⟨⟨0, rfl, fun _ _ => ⟨[], by simp, by simp⟩, fun _ => ⟨[], by simp⟩⟩, rfl⟩
-  | j :: rest, b, b', r, r', ops, settled => by
-    simp only [settleAll, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at settled
-    obtain ⟨b₁, r₁, ops₁, first, b₂, r₂, more, later, rfl, rfl, rfl⟩ := settled
-    obtain ⟨recorded, holdings⟩ := settleAll_recorded told now rest b₁ b₂ r₁ r₂ more later
-    obtain ⟨_, _, -, is, same, -⟩ := settle_spec b r told j now
-    rw [first, Option.some.injEq, Prod.mk.injEq] at is
-    exact ⟨(settle_recorded b b₁ r r₁ told j now ops₁ first).trans recorded, holdings.trans (is.1 ▸ same)⟩
-
-/-- **The record is the books' realized gain**, trade by trade: settling in
-every country, then the trade. -/
-theorem trade_recorded (b b' : Books Jurisdiction Person Account Security Wrapper)
-    (r r' : Register Jurisdiction Person Account Security Wrapper) (law : Laws Jurisdiction Person Wrapper Status Rates year)
-    (told : Jurisdiction → Matching (Holder Person Account Security) Security) (date : Date)
-    (t : Trade Jurisdiction Account Security) (ops : List (Op Jurisdiction Person Account Security))
-    (traded : trade b r law told date t = some (b', r', ops)) : Recorded b b' r r' ops := by
-  simp only [trade, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at traded
-  obtain ⟨b₁, r₁, ops₁, settled, b₂, r₂, more, made, rfl, rfl, rfl⟩ := traded
-  exact (settleAll_recorded told date _ b b₁ r r₁ ops₁ settled).1.trans (make_recorded b₁ b₂ r₁ r₂ law date t more made)
-
-/-- **The record is the books' realized gain**, over any dated history of
-trades: for each country and member, the record grows by gains that add up to
-exactly what the history the books ran reports that member realizing: every
-sale's, and every matched loss realized back. So none is lost or counted
-twice in giving each its account and its date (`make_recorded`,
-`settle_recorded`). -/
-theorem runTrades_recorded (law : Laws Jurisdiction Person Wrapper Status Rates year)
-    (told : Jurisdiction → Matching (Holder Person Account Security) Security) :
-    ∀ (trades : List (Date × Trade Jurisdiction Account Security)) (b b' : Books Jurisdiction Person Account Security Wrapper)
-      (r r' : Register Jurisdiction Person Account Security Wrapper) (ops : List (Op Jurisdiction Person Account Security)),
-      runTrades law told trades b r = some (b', r', ops) → Recorded b b' r r' ops
-  | [], b, b', r, r', ops, ran => by
+/-- **The record is the books' realized gain**, over a history of trades: each
+member's record grows by gains that add up to exactly what the history
+reports that member realizing. -/
+theorem runTrades_recorded (date : Date) :
+    ∀ (trades : List (Trade Jurisdiction Account Security)) (b b' : Books Jurisdiction Person Account Security Wrapper)
+      (r r' : Register Jurisdiction Person Account Security), runTrades date trades b r = some (b', r') → Recorded b b' r r' (trades.map (Trade.op date))
+  | [], b, b', r, r', ran => by
     simp only [runTrades, Option.some.injEq, Prod.mk.injEq] at ran
-    obtain ⟨rfl, rfl, rfl⟩ := ran
-    exact ⟨0, rfl, fun _ _ => ⟨[], by simp, by simp⟩, fun _ => ⟨[], by simp⟩⟩
-  | (date, t) :: rest, b, b', r, r', ops, ran => by
-    simp only [runTrades, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at ran
-    obtain ⟨b₁, r₁, ops₁, traded, b₂, r₂, more, later, rfl, rfl, rfl⟩ := ran
-    exact (trade_recorded b b₁ r r₁ law told date t ops₁ traded).trans (runTrades_recorded law told rest b₁ b₂ r₁ r₂ more later)
-
-/-! ### What a history of trades runs -/
-
-/-- What a trade runs on the books, on `date`. -/
-def Trade.op (date : Date) : Trade Jurisdiction Account Security → Op Jurisdiction Person Account Security
-  | .acquire account security shares paid cost => .acquire account security date shares paid cost
-  | .sell account slot shares paid proceeds => .sell account slot shares paid proceeds
-
-omit [FinEnum Jurisdiction] in
-/-- Settling runs only denials and deferrals. -/
-theorem settleAll_ops (told : Jurisdiction → Matching (Holder Person Account Security) Security) (now : Date) :
-    ∀ (js : List Jurisdiction) (b b' : Books Jurisdiction Person Account Security Wrapper)
-      (r r' : Register Jurisdiction Person Account Security Wrapper) (ops : List (Op Jurisdiction Person Account Security)),
-      settleAll told now js b r = some (b', r', ops) →
-      ∀ op ∈ ops, (∃ j member amount, op = .deny j member amount) ∨
-        ∃ j seller acquirer key amount, op = .defer j seller acquirer key amount
-  | [], b, b', r, r', ops, settled => by
-    simp only [settleAll, Option.some.injEq, Prod.mk.injEq] at settled
-    obtain ⟨-, -, rfl⟩ := settled
-    simp
-  | j :: rest, b, b', r, r', ops, settled => by
-    simp only [settleAll, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at settled
-    obtain ⟨b₁, r₁, ops₁, first, b₂, r₂, more, later, rfl, rfl, rfl⟩ := settled
-    intro op mem
-    rcases List.mem_append.mp mem with here | there
-    · obtain ⟨_, _, -, is, -⟩ := settle_spec b r told j now
-      rw [first, Option.some.injEq, Prod.mk.injEq, Prod.mk.injEq] at is
-      obtain ⟨-, -, rfl⟩ := is
-      obtain ⟨m, -, rfl⟩ := List.mem_map.mp here
-      unfold matchOp
-      split
-      · exact .inl ⟨_, _, _, rfl⟩
-      · exact .inr ⟨_, _, _, _, _, rfl⟩
-    · exact settleAll_ops told now rest b₁ b₂ r₁ r₂ more later op there
-
-omit [FinEnum Jurisdiction] in
-/-- Settling is never refused. -/
-theorem settleAll_isSome (told : Jurisdiction → Matching (Holder Person Account Security) Security) (now : Date) :
-    ∀ (js : List Jurisdiction) (b : Books Jurisdiction Person Account Security Wrapper)
-      (r : Register Jurisdiction Person Account Security Wrapper), (settleAll told now js b r).isSome
-  | [], b, r => rfl
-  | j :: rest, b, r => by
-    obtain ⟨after, _, -, is, -⟩ := settle_spec b r told j now
-    have := settleAll_isSome told now rest after
-    simp only [settleAll, is, Option.bind_some, Option.isSome_map]
-    exact this _
-
-/-- **A history of trades runs only its trades and its matches**: each
-operation is a denial or a deferral, or the operation of one of its trades on
-its date. -/
-theorem runTrades_ops (law : Laws Jurisdiction Person Wrapper Status Rates year)
-    (told : Jurisdiction → Matching (Holder Person Account Security) Security) :
-    ∀ (trades : List (Date × Trade Jurisdiction Account Security)) (b b' : Books Jurisdiction Person Account Security Wrapper)
-      (r r' : Register Jurisdiction Person Account Security Wrapper) (ops : List (Op Jurisdiction Person Account Security)),
-      runTrades law told trades b r = some (b', r', ops) →
-      ∀ op ∈ ops, (∃ j member amount, op = .deny j member amount) ∨
-        (∃ j seller acquirer key amount, op = .defer j seller acquirer key amount) ∨
-        ∃ t ∈ trades, op = Trade.op t.1 t.2
-  | [], b, b', r, r', ops, ran => by
-    simp only [runTrades, Option.some.injEq, Prod.mk.injEq] at ran
-    obtain ⟨-, -, rfl⟩ := ran
-    simp
-  | (date, t) :: rest, b, b', r, r', ops, ran => by
-    simp only [runTrades, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at ran
-    obtain ⟨b₁, r₁, ops₁, traded, b₂, r₂, more, later, rfl, rfl, rfl⟩ := ran
-    simp only [trade, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at traded
-    obtain ⟨b₀, r₀, ops₀, settled, _, _, made_ops, made, rfl, rfl, rfl⟩ := traded
-    intro op mem
-    rcases List.mem_append.mp mem with mine | there
-    · rcases List.mem_append.mp mine with settling | making
-      · rcases settleAll_ops told date _ b b₀ r r₀ ops₀ settled op settling with deny | defer
-        · exact .inl deny
-        · exact .inr (.inl defer)
-      · refine .inr (.inr ⟨(date, t), List.mem_cons_self, ?_⟩)
-        cases t with
-        | acquire account security shares paid cost =>
-          simp only [make] at made
-          split at made
-          · simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at made
-            obtain ⟨_, _, -, -, -, rfl⟩ := made
-            simpa [Trade.op] using making
-          · cases made
-        | sell account slot shares paid proceeds =>
-          simp only [make, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at made
-          obtain ⟨_, -, _, _, -, -, -, rfl⟩ := made
-          simpa [Trade.op] using making
-    · rcases runTrades_ops law told rest _ _ _ _ more later op there with deny | defer | ⟨t', mem', rfl⟩
-      · exact .inl deny
-      · exact .inr (.inl defer)
-      · exact .inr (.inr ⟨t', List.mem_cons_of_mem _ mem', rfl⟩)
+    obtain ⟨rfl, rfl⟩ := ran
+    exact Recorded.of_run r rfl fun _ _ => rfl
+  | t :: rest, b, b', r, r', ran => by
+    simp only [runTrades, Option.bind_eq_some_iff, Prod.exists] at ran
+    obtain ⟨b₁, r₁, made, later⟩ := ran
+    exact (make_recorded b b₁ r r₁ date t made).trans (runTrades_recorded date rest b₁ b' r₁ r' later)
 
 end Merrillfront.Books

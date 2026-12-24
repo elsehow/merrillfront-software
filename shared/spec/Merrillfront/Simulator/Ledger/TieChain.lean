@@ -126,7 +126,7 @@ theorem jan_income (s1 : MState spec)
 /-- **A quiet January, at the state December left, is told as `Case.For` asks**: the state stands for
 the household after December. -/
 theorem jan_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec)
-    (inv : Inv reading pool person zeroReadings identical zeroAssess zeroCarry jan s1 h1) :
+    (inv : Inv reading pool person zeroReadings zeroAssess zeroCarry jan s1 h1) :
     (janCase I s1).For I reading pool zeroEngine (evenRun 1#usize) person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry janAction := by
   have len : s1.g.cash.accounts.val.length = 2 := inv.1.1.1.accounts
@@ -139,8 +139,7 @@ theorem jan_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec)
         year_two := by decide
         calendar := by decide
         countries := by decide
-        paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
-        replacing := fun k => (law_paying _ (by decide) k).2
+        paying := fun k => ⟨law_paying _ (by decide) k, law_paying _ (by decide) k⟩
         read_withheld := ?_
         pays_year := ?_
         payouts_year := by simp [janOut]
@@ -256,7 +255,7 @@ theorem cfeb_income (s1 : MState spec)
 /-- **A quiet February, at the state January left, is told as `Case.For` asks**: the state stands for
 the household after January. -/
 theorem cfeb_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec)
-    (inv : Inv reading pool person zeroReadings identical zeroAssess zeroCarry feb s1 h2) :
+    (inv : Inv reading pool person zeroReadings zeroAssess zeroCarry feb s1 h2) :
     (cfebCase I s1).For I reading pool zeroEngine (evenRun 2#usize) person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry cfebAction := by
   have len : s1.g.cash.accounts.val.length = 2 := inv.1.1.1.accounts
@@ -269,8 +268,7 @@ theorem cfeb_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec)
         year_two := by decide
         calendar := by decide
         countries := by decide
-        paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
-        replacing := fun k => (law_paying _ (by decide) k).2
+        paying := fun k => ⟨law_paying _ (by decide) k, law_paying _ (by decide) k⟩
         read_withheld := ?_
         pays_year := ?_
         payouts_year := by simp [cfebOut]

@@ -30,9 +30,8 @@ what has happened so far (`SoFar`), and chooses the actions.
   each kind of spending, paid and left unpaid (`Spent`); whether the
   basket was refused; each payment, each tax payment and each amount
   withheld at source (`Withheld`).
-* `step`: within the month, the year before's assessment first, if every loss
-  of it is decided by the month's start, on the household as the month
-  begins; then the basket, through the books and the
+* `step`: within the month, in February the year before's assessment first, on
+  the household as the month begins; then the basket, through the books and the
   register beside them (`Household.trade`); then the withdrawals, net
   of what is withheld (`Household.withdraw`); then the income dated on or before the spending's
   day, net of what is deferred and withheld (`Household.receive`); then the
@@ -40,9 +39,7 @@ what has happened so far (`SoFar`), and chooses the actions.
   month's fresh dues, each country's instalments and each balance, a refund
   netted against what is owed (`Household.payTax`); then the
   spending (`Household.spend`); then the rest of the income; then each life
-  event, in date order (`Household.liveAll`);
-  then the settling of the matches whose period has closed, on the first day
-  of the next month (`Household.settle`). What the payment leaves unpaid is
+  event, in date order (`Household.liveAll`). What the payment leaves unpaid is
   carried, one amount, into the next month's tax.
 
 The step is never refused. A basket dated outside its month, or one the books
@@ -50,11 +47,8 @@ refuse, is refused as a whole: it changes nothing, and the report says so.
 So are the withdrawals of an action dated outside its month, and a withdrawal from an account that is neither a plan nor a payout
 withholding nothing (`Plans.payout`); a plan a funding order names is skipped (`Plans`).
 Spending the accounts cannot pay is left unpaid and reported, essentials
-paid first. A life event and a settling are never refused.
-
-Whose acquisitions count against whose losses is read from the facts as they
-stand when a loss is matched: a taxpayer's own, and their spouse's
-(`Household.matching`). Which securities are identical, and which wrappers
+paid first. A life event is never refused. A basket is also refused when a
+country bars the loss of a sale (`Household.barred`). Which securities are identical, and which wrappers
 are plans, are given once for the run.
 
 What is proved, for every month, law, household, actions and outside events:
@@ -330,7 +324,7 @@ theorem Action.day_toMonth {Jurisdiction Account Security Election : Type} (a : 
 
 /-- What the step reports of a month, all a consumer needs without working out
 tax or cash again: for each country and member, what the month did to their
-record (the gain realized, the cost stepped up, the loss denied, and the cost
+record (the gain realized, the cost stepped up, and the cost
 in and out) and each gain realized, where and when; each member's part of each
 sale; essentials and flexible
 spending, each paid and left unpaid; what of the action was refused
@@ -343,7 +337,7 @@ what the household withdrew from its plans, gross, in all; and each amount withh
 (`Withheld`), from pay and from withdrawals. A payment is the same in every country, so it is reported once, and each
 country reads it through its own law, as it reads a gain through its
 shelters. -/
-structure Reported (Jurisdiction Person Account Item : Type) where
+structure Reported (Jurisdiction Person Account Security Item : Type) where
   changes : Jurisdiction → Person → Change
   realized : Jurisdiction → Person → List (Realized Account)
   essentials : Spent
@@ -365,19 +359,18 @@ structure Reported (Jurisdiction Person Account Item : Type) where
   translated : Jurisdiction → ℤ
   /-- Each member's part of each of the month's sales, in the order made, with
   the gain each country realized on it and its US term (`Books.Sold`). -/
-  sold : Person → List (Books.Sold Jurisdiction Account)
+  sold : Person → List (Books.Sold Jurisdiction Account Security)
 
 namespace Reported
 
-variable {Jurisdiction Person Account Item : Type} (r : Reported Jurisdiction Person Account Item)
+variable {Jurisdiction Person Account Security Item : Type} (r : Reported Jurisdiction Person Account Security Item)
 
 /-- The tax a month paid, toward every country: what it paid of its tax, and what
 was withheld at source, which left the household with its payer. -/
 def taxPaid : ℕ := r.tax.paid + (r.withheld.map (·.amount)).sum
 
 /-- What a month moved country `j`'s cash plus cost by, as reported: what it
-stepped up and realized and the income paid in, gross, less what it denied
-and the spending, basket fee and tax paid, withheld included, the tax refunded
+stepped up and realized and the income paid in, gross, less the spending, basket fee and tax paid, withheld included, the tax refunded
 counted in, and what the country counted of its purchases beyond their cash
 (`translated`) and what its sales paid beyond what it counted
 (`Books.translated`). -/
@@ -459,15 +452,6 @@ theorem Moved.books {h h₁ h₂ : Household Jurisdiction Person Account Securit
     Moved h h₂ ops paidIn paidOut := by
   unfold Moved at moved ⊢
   rwa [books, register, plan]
-
-/-- What each country is told about matching a loss in `h` under `law`: which
-securities it takes as identical, and whose acquisitions count: a taxpayer's
-own, and their spouse's for its purposes, as the facts stand
-(`TaxTreatment.view`). -/
-def matching (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (law : Laws Jurisdiction Person Wrapper Status Rates year) (identical : Jurisdiction → Security → Security → Bool) :
-    Jurisdiction → Matching (Books.Holder Person Account Security) Security :=
-  fun j => .ofSpouses (identical j) fun person => ((law j).view (h.facts person)).spouse
 
 /-- The security of the block in the slot a sale sells from, if it holds one. -/
 def sold (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (s : Sell Account) : Option Security :=
@@ -593,21 +577,18 @@ def drawn (h : Household Jurisdiction Person Account Security Wrapper Status Ite
         ⟨owner.1, date, account, owner.2, .withdrawn (h.worth price account)⟩
     | _ => []
 
-/-- Trade a basket on `date` under `law`, at `price`, each order of the sells
-bearing its `charge`: its trades as one dated history on
-the books, settling before each (`Books.runTrades`). Refused if it
+/-- Trade a basket on `date`, at `price`, each order of the sells bearing its
+`charge`: its trades in turn on the books (`Books.runTrades`). Refused if it
 would acquire a security the household forbids, or the books refuse any
 trade. -/
-def trade [FinEnum Jurisdiction] (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (law : Laws Jurisdiction Person Wrapper Status Rates year)
-    (identical : Jurisdiction → Security → Security → Bool) (date : Date)
+def trade (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (date : Date)
     (price : Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (sells : List (Sell Account))
     (charge : Account → Security → ℕ) (buys : List (Buy Account Security)) :
     Option (Household Jurisdiction Person Account Security Wrapper Status Item Carry × List (Books.Op Jurisdiction Person Account Security)) :=
   if buys.any fun b => h.plan.forbidden b.security then none else
-  (Books.runTrades law (h.matching law identical)
-      ((h.priced price charge (exchange date) sells buys).map (date, ·)) h.books h.register).map
-    fun (books, register, ops) => ({ h with books, register }, ops)
+  let trades := h.priced price charge (exchange date) sells buys
+  (Books.runTrades date trades h.books h.register).map fun (books, register) =>
+    ({ h with books, register }, trades.map (Books.Trade.op date))
 
 /-- Pay `due` from the accounts `order` lists, in turn (`Books.fund`). Never
 refused. Gives the household after, the withdrawals and what is left
@@ -639,26 +620,16 @@ theorem liveAll_sold (law : Laws Jurisdiction Person Wrapper Status Rates year) 
   | [], _ => rfl
   | e :: rest, h => (liveAll_sold law quote exchange rest _).trans (h.live_sold law quote exchange e)
 
-omit [FinEnum Person] [FinEnum Account] in
-/-- Every country settles on `date` (`Books.settleAll`). Never refused. -/
-def settle (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (law : Laws Jurisdiction Person Wrapper Status Rates year)
-    (identical : Jurisdiction → Security → Security → Bool) (date : Date) :
-    Household Jurisdiction Person Account Security Wrapper Status Item Carry × List (Books.Op Jurisdiction Person Account Security) :=
-  ((Books.settleAll (h.matching law identical) date (FinEnum.toList Jurisdiction) h.books h.register).map
-    fun (books, register, ops) => ({ h with books, register }, ops)).getD (h, [])
-
 /-! ### What each part does -/
 
-omit [FinEnum Person] [FinEnum Account] in
-/-- A basket the books accept moves them by its trades and matches, which pay
-for what they acquire and bring nothing in. Facts, heirs and holdings stay. -/
-theorem trade_moved (h h' : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (law : Laws Jurisdiction Person Wrapper Status Rates year)
-    (identical : Jurisdiction → Security → Security → Bool) (date : Date)
+omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
+/-- A basket the books accept moves them by its trades, which pay for what
+they acquire and bring nothing in. Facts, heirs and holdings stay. -/
+theorem trade_moved (h h' : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (date : Date)
     (price : Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (sells : List (Sell Account))
     (charge : Account → Security → ℕ) (buys : List (Buy Account Security))
     (ops : List (Books.Op Jurisdiction Person Account Security))
-    (traded : h.trade law identical date price exchange sells charge buys = some (h', ops)) :
+    (traded : h.trade date price exchange sells charge buys = some (h', ops)) :
     Moved h h' ops 0 0 ∧ h'.facts = h.facts ∧ h'.heirs = h.heirs ∧ h'.books.holdings.holding = h.books.holdings.holding := by
   unfold trade at traded
   split at traded
@@ -666,27 +637,22 @@ theorem trade_moved (h h' : Household Jurisdiction Person Account Security Wrapp
   rename_i allowed
   simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true] at allowed
   simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at traded
-  obtain ⟨books, register, history, ran, rfl, rfl⟩ := traded
-  have recorded := Books.runTrades_recorded law (h.matching law identical) _ _ _ _ _ _ ran
-  have shapes := Books.runTrades_ops law (h.matching law identical) _ _ _ _ _ _ ran
-  have inside : ∀ op ∈ history, op.deposited = 0 ∧ op.withdrawn = 0 ∧
+  obtain ⟨books, register, ran, rfl, rfl⟩ := traded
+  have recorded := Books.runTrades_recorded date _ _ _ _ _ ran
+  have inside : ∀ op ∈ (h.priced price charge (exchange date) sells buys).map
+      (Books.Trade.op (Person := Person) date), op.deposited = 0 ∧ op.withdrawn = 0 ∧
       op.acquires h.plan.forbidden = false ∧ ∀ holding, op ≠ .retitle holding := by
     intro op mem
-    rcases shapes op mem with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩ | ⟨t, found, rfl⟩
-    · exact ⟨rfl, rfl, rfl, fun _ => by simp⟩
-    · exact ⟨rfl, rfl, rfl, fun _ => by simp⟩
-    · simp only [List.mem_map, priced, List.mem_append] at found
-      obtain ⟨t, (⟨⟨s, cash⟩, -, rfl⟩ | ⟨b, bought, rfl⟩), rfl⟩ := found
-      · exact ⟨rfl, rfl, rfl, fun _ => by simp [Books.Trade.op]⟩
-      · exact ⟨rfl, rfl,
-          by simpa [Books.Trade.op, Books.Op.acquires] using allowed b bought, fun _ => by simp [Books.Trade.op]⟩
+    obtain ⟨t, found, rfl⟩ := List.mem_map.mp mem
+    simp only [priced, List.mem_append, List.mem_map] at found
+    obtain ⟨⟨s, cash⟩, -, rfl⟩ | ⟨b, bought, rfl⟩ := found
+    · exact ⟨rfl, rfl, rfl, fun _ => by simp [Books.Trade.op]⟩
+    · exact ⟨rfl, rfl,
+        by simpa [Books.Trade.op, Books.Op.acquires] using allowed b bought, fun _ => by simp [Books.Trade.op]⟩
   obtain ⟨changes, ran', -⟩ := id recorded
-  have none : ∀ f : Books.Op Jurisdiction Person Account Security → ℕ, (∀ op ∈ history, f op = 0) →
-      (history.map f).sum = 0 := fun f each => List.sum_eq_zero fun x mem => by
-    obtain ⟨op, op_mem, rfl⟩ := List.mem_map.mp mem
-    exact each op op_mem
   exact ⟨⟨recorded, fun op mem => (inside op mem).2.2.1,
-      none _ fun op mem => (inside op mem).1, none _ fun op mem => (inside op mem).2.1, rfl⟩,
+      List.sum_eq_zero fun x mem => by obtain ⟨op, at_, rfl⟩ := List.mem_map.mp mem; exact (inside op at_).1,
+      List.sum_eq_zero fun x mem => by obtain ⟨op, at_, rfl⟩ := List.mem_map.mp mem; exact (inside op at_).2.1, rfl⟩,
     rfl, rfl, Books.holding_run _ _ _ _ ran' fun op mem => (inside op mem).2.2.2⟩
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
@@ -1053,30 +1019,6 @@ theorem payTax_moved (order : FundingOrder Account) (floor : Account → ℕ) (s
   · simp [payTax, Household.depositIn, Books.Op.deposited]
   · simp only [payTax]
     rw [deposited account ne, kept₁ account out]
-
-omit [FinEnum Person] [FinEnum Account] in
-/-- Settling moves the books by its matches, which bring nothing in. Facts,
-heirs and holdings stay. -/
-theorem settle_moved (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (law : Laws Jurisdiction Person Wrapper Status Rates year) (identical : Jurisdiction → Security → Security → Bool)
-    (date : Date) :
-    let settled := h.settle law identical date
-    Moved h settled.1 settled.2 0 0 ∧ settled.1.facts = h.facts ∧ settled.1.heirs = h.heirs ∧
-      settled.1.books.holdings.holding = h.books.holdings.holding := by
-  intro settled
-  obtain ⟨⟨books, register, ops⟩, ran⟩ :=
-    Option.isSome_iff_exists.mp (Books.settleAll_isSome (h.matching law identical) date (FinEnum.toList Jurisdiction) h.books h.register)
-  have is : settled = ({ h with books, register }, ops) := by simp [settled, settle, ran]
-  obtain ⟨recorded, holdings⟩ := Books.settleAll_recorded (h.matching law identical) date _ _ _ _ _ _ ran
-  have shapes := Books.settleAll_ops (h.matching law identical) date _ _ _ _ _ _ ran
-  rw [is]
-  refine ⟨⟨recorded, fun op mem => ?_, List.sum_eq_zero fun x mem => ?_, List.sum_eq_zero fun x mem => ?_, rfl⟩, rfl,
-    rfl, by simp [holdings]⟩
-  · rcases shapes op mem with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩ <;> exact rfl
-  · obtain ⟨op, op_mem, rfl⟩ := List.mem_map.mp mem
-    rcases shapes op op_mem with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩ <;> rfl
-  · obtain ⟨op, op_mem, rfl⟩ := List.mem_map.mp mem
-    rcases shapes op op_mem with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩ <;> rfl
 
 /-- A life event moves the books by its history, which brings nothing in and
 sends nothing out. The facts are as it leaves them, the heirs stay, and only

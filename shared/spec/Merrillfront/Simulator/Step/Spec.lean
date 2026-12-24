@@ -13,27 +13,9 @@ variable {Jurisdiction Person Account Security Wrapper Status Item Carry Electio
   [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction]
   [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account]
 
-/-- The longest period any country's law of a year gives a loss to be replaced
-in, before or after its sale (`Replacing.days`). -/
-def Laws.window {year : TaxYear} (law : Laws Jurisdiction Person Wrapper Status Rates year) : ℕ :=
-  ((FinEnum.toList Jurisdiction).map fun j => (law j).replacing.days).foldr max 0
-
-omit [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction]
-  [FinEnum Person] [FinEnum Account] in
-
-/-- **Every loss of `year` is decided by `date`**, under the year's law: the
-date is past the end of the longest period of a sale on the year's last day,
-so every replacement of any of the year's losses was acquired before it, and
-every period has ended (`Replacing.replaces`). -/
-def Laws.closedBy {year : TaxYear} (law : Laws Jurisdiction Person Wrapper Status Rates year) (date : Date) : Bool :=
-  yearStart (year.year + 1) + Laws.window law ≤ date.days
-
-/-- **Whether a month assesses the year before**, under that year's law: the
-month's start is the first by which every loss of that year is decided. For
-the US and Canada, whose periods are 30 days, that is February's, on February
-1. -/
-def Laws.assessing (month : Month) (before : Laws Jurisdiction Person Wrapper Status Rates month.taxYear.before) : Bool :=
-  Laws.closedBy before month.first && !Laws.closedBy before (⟨month.index - 1⟩ : Month).first
+/-- **Whether a month assesses the year before**: February does, once the
+year's papers are in. -/
+def Month.assessing (month : Month) : Bool := month.index % 12 = 1
 
 omit [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction]
   [FinEnum Person] [FinEnum Account] in
@@ -154,12 +136,10 @@ def Household.estimates (assess : Assess Jurisdiction Person Account Security Wr
 
 /-- **The step**: a month of the household, under the law of the month's tax
 year. Which securities each country takes as identical is given once for the
-run (`identical`), and so is the year's tax engine (`assess`); whose
-acquisitions count against whose losses is read from the facts
-(`Household.matching`). In order: when the month's start is the first by which
-every loss of the year before is decided (`Laws.assessing`), that year's tax,
-assessed under that year's law on the household as the month begins; the
-basket, including its fee, if the books accept it, and otherwise nothing; the withdrawals, on the basket's day, if it is in the month, each withdrawal only
+run (`identical`), and so is the year's tax engine (`assess`). In order: in
+February (`Month.assessing`), the tax of the year before, assessed under that year's law on the household as the month begins; the
+basket, including its fee, if the books accept it and no loss of a sale is barred
+(`Household.barred`), and otherwise nothing; the withdrawals, on the basket's day, if it is in the month, each withdrawal only
 from a plan, or a payout withholding nothing (`Household.makes`), what is
 withheld from it paid on account of the owners' tax; the month's income, from outside and from the shares held,
 each deposited in its account, what is dated on or before the action's day
@@ -173,7 +153,7 @@ deposited into, in the order it was paid, gives what it holds above what it held
 deposited in the account the action names (`Action.refundTo`, `Household.payTax`); the spending, essentials and flexible together, paid the same way, what is paid
 going to essentials first, on that day; the rest of the month's income, so it
 pays for the next month's spending; each life
-event; and the settling on the first day of the next month.
+event.
 
 **The forecast resolves time to the month.** A month has one action, so every due the law dates in
 the month, whatever its day, is demanded and paid before the month's spending, and the withholding
@@ -192,9 +172,9 @@ def step (plans : Plans Jurisdiction Wrapper) (identical : Jurisdiction → Secu
     (assess : Assess Jurisdiction Person Account Security Wrapper Status Item Carry Election Rates) :
     Step (Laws Jurisdiction Person Wrapper Status Rates) (Household Jurisdiction Person Account Security Wrapper Status Item Carry)
       (Outside Jurisdiction Person Account Security Status Item) (Action Jurisdiction Account Security Election)
-      (Reported Jurisdiction Person Account Item) :=
+      (Reported Jurisdiction Person Account Security Item) :=
   fun month law before h a o =>
-    let assessed := if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none
+    let assessed := if month.assessing then some (assess month.taxYear.before before h a.elections) else none
     let known := Assessed.record month assessed h.assessed
     let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
     let order := h.funding plans a.funding
@@ -212,26 +192,25 @@ def step (plans : Plans Jurisdiction Wrapper) (identical : Jurisdiction → Secu
       (h.plan.essentials month + a.flexible)
     let received := spent.1.receive later.1 later.2
     let died := received.1.liveAll law o.quote o.counted o.events
-    let settled := died.1.settle law identical (month + 1).first
     let paid := taken.2.2.1 ++ income.2.2.1 ++
       income.1.drawn (o.quote (a.day month)) (a.day month) first.2.1 ++
       first.1.drawn (o.quote (a.day month)) (a.day month) spent.2.1 ++
       received.2.2.1
     let spending := h.plan.essentials month + a.flexible - spent.2.2
     let history := basket.2 ++ taken.2.1 ++ income.2.1 ++ first.2.1 ++ spent.2.1 ++ received.2.1 ++
-      died.2 ++ settled.2
-    ({ settled.1 with
+      died.2
+    ({ died.1 with
         paid := h.paid ++ paid, carried := (assessed.map fun r => r.carried).getD h.carried, assessed := known,
         demanded := h.demanded ++ dues, owed := first.2.2.1.unpaid, withheld },
       ⟨((h.books.run history).map (·.2)).getD 0,
-        fun j member => (settled.1.register.realized j member).drop (h.register.realized j member).length,
+        fun j member => (died.1.register.realized j member).drop (h.register.realized j member).length,
         ⟨min (h.plan.essentials month) spending, h.plan.essentials month - min (h.plan.essentials month) spending⟩,
         ⟨spending - min (h.plan.essentials month) spending, a.flexible - (spending - min (h.plan.essentials month) spending)⟩,
         ⟨traded.isNone, a.withdrawals.filter (!h.makes plans month a ·)⟩,
         paid, dues, taken.2.2.2.2, if traded.isSome then a.fee else 0,
         taken.2.2.2.1 ++ income.2.2.2 ++ received.2.2.2, first.2.2.1, first.2.2.2,
         fun j => (history.map (Books.Op.received j)).sum,
-        fun member => (settled.1.register.sold member).drop (h.register.sold member).length⟩)
+        fun member => (died.1.register.sold member).drop (h.register.sold member).length⟩)
 
 /-! ## What the step does -/
 
@@ -242,7 +221,6 @@ variable (plans : Plans Jurisdiction Wrapper) (identical : Jurisdiction → Secu
   (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
   (a : Action Jurisdiction Account Security Election) (o : Outside Jurisdiction Person Account Security Status Item)
 
-omit [FinEnum Person] [FinEnum Account] in
 /-- The basket, made or refused, moves the books by a history that pays for
 what it acquires and brings nothing in, and leaves facts, heirs and holdings. -/
 theorem basket_moved :
@@ -257,10 +235,10 @@ theorem basket_moved :
     unfold Household.executeBasket at ok
     exact (h.rebalance_moved law identical month o.quote _ _ result.1 result.2 ok).2
 
-/-- The month's parts, one after another, up to the settling: the month's tax
+/-- The month's parts, one after another, the month's tax
 paid before the spending. -/
 theorem step_moved :
-    let assessed := if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none
+    let assessed := if month.assessing then some (assess month.taxYear.before before h a.elections) else none
     let known := Assessed.record month assessed h.assessed
     let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
     let order := h.funding plans a.funding
@@ -278,23 +256,22 @@ theorem step_moved :
       (h.plan.essentials month + a.flexible)
     let received := spent.1.receive later.1 later.2
     let died := received.1.liveAll law o.quote o.counted o.events
-    let settled := died.1.settle law identical (month + 1).first
-    Household.Moved h settled.1 (basket.2 ++ taken.2.1 ++ income.2.1 ++ first.2.1 ++ spent.2.1 ++ received.2.1 ++
-          died.2 ++ settled.2)
+    Household.Moved h died.1 (basket.2 ++ taken.2.1 ++ income.2.1 ++ first.2.1 ++ spent.2.1 ++ received.2.1 ++
+          died.2)
         ((taken.2.1.map Books.Op.deposited).sum + (income.2.1.map Books.Op.deposited).sum +
           first.2.2.2 + (received.2.1.map Books.Op.deposited).sum)
         ((if traded.isSome then a.fee else 0) + taken.2.2.2.2 + first.2.2.1.paid +
           (h.plan.essentials month + a.flexible - spent.2.2)) ∧
       spent.2.2 ≤ h.plan.essentials month + a.flexible ∧
-      settled.1.facts = o.events.foldl (fun facts e => e.apply facts) h.facts ∧ settled.1.heirs = h.heirs ∧
-      ((∀ e ∈ o.events, e.kind ≠ .died) → settled.1.books.holdings.holding = h.books.holdings.holding) ∧
+      died.1.facts = o.events.foldl (fun facts e => e.apply facts) h.facts ∧ died.1.heirs = h.heirs ∧
+      ((∀ e ∈ o.events, e.kind ≠ .died) → died.1.books.holdings.holding = h.books.holdings.holding) ∧
       first.2.2.1.due = (h.owed + (dues.map (·.amount)).sum).toNat ∧
       first.2.2.2 = (-(h.owed + (dues.map (·.amount)).sum)).toNat ∧
       (income.2.1.map Books.Op.deposited).sum + (income.2.2.2.map (·.amount)).sum = (income.2.2.1.map Payment.paidIn).sum ∧
       (received.2.1.map Books.Op.deposited).sum + (received.2.2.2.map (·.amount)).sum = (received.2.2.1.map Payment.paidIn).sum ∧
       (taken.2.1.map Books.Op.deposited).sum + (taken.2.2.2.1.map (·.amount)).sum = taken.2.2.2.2 ∧
       (taken.2.2.1.map Payment.paidIn).sum = 0 := by
-  intro assessed known early order traded basket taken income later withheld dues first spent received died settled
+  intro assessed known early order traded basket taken income later withheld dues first spent received died
   obtain ⟨moved₁, facts₁, heirs₁, holding₁⟩ := basket_moved plans identical month law h a o
   obtain ⟨moved₆, net, -, paidIn, facts₆, heirs₆, holding₆⟩ :=
     Household.withdraw_moved (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a)) basket.1
@@ -306,7 +283,6 @@ theorem step_moved :
     (Household.sourcesOf income.2.1) (Household.sourcesOf_nodup _) (h.plan.essentials month + a.flexible)
   obtain ⟨moved₃, gross, facts₃, heirs₃, holding₃⟩ := Household.receive_moved spent.1 later.1 later.2
   obtain ⟨moved₄, facts₄, heirs₄, holding₄⟩ := Household.liveAll_moved law o.quote o.counted o.events received.1
-  obtain ⟨moved₅, facts₅, heirs₅, holding₅⟩ := died.1.settle_moved law identical (month + 1).first
   replace moved₇ : Household.Moved income.1 first.1 first.2.1 first.2.2.2 first.2.2.1.paid := moved₇
   replace moved₂ : Household.Moved first.1 spent.1 spent.2.1 0 (h.plan.essentials month + a.flexible - spent.2.2) := moved₂
   replace moved₁ : Household.Moved h basket.1 basket.2 0 (if traded.isSome then a.fee else 0) := moved₁
@@ -322,12 +298,12 @@ theorem step_moved :
   replace gross₈ : (income.2.1.map Books.Op.deposited).sum + (income.2.2.2.map (·.amount)).sum =
     (income.2.2.1.map Payment.paidIn).sum := gross₈
   refine ⟨by
-      refine (((((((moved₁.trans moved₆).trans moved₈).trans moved₇).trans moved₂).trans moved₃).trans
-        moved₄).trans moved₅).congr ?_ ?_ <;> omega,
-    le, ?_, heirs₅.trans (heirs₄.trans (heirs₃.trans (heirs₂.trans (heirs₇.trans (heirs₈.trans
-      (heirs₆.trans heirs₁)))))), fun none => ?_, owed₇, each₇, gross₈, gross, net, paidIn⟩
-  · rw [facts₅, facts₄, facts₃, facts₂, facts₇, facts₈, facts₆, facts₁]
-  · rw [holding₅, holding₄ none, holding₃, holding₂, holding₇, holding₈, holding₆, holding₁]
+      refine ((((((moved₁.trans moved₆).trans moved₈).trans moved₇).trans moved₂).trans moved₃).trans
+        moved₄).congr ?_ ?_ <;> omega,
+    le, ?_, heirs₄.trans (heirs₃.trans (heirs₂.trans (heirs₇.trans (heirs₈.trans
+      (heirs₆.trans heirs₁))))), fun none => ?_, owed₇, each₇, gross₈, gross, net, paidIn⟩
+  · rw [facts₄, facts₃, facts₂, facts₇, facts₈, facts₆, facts₁]
+  · rw [holding₄ none, holding₃, holding₂, holding₇, holding₈, holding₆, holding₁]
 
 omit [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account]
   [FinEnum Person] [FinEnum Account] in
@@ -368,7 +344,7 @@ theorem TaxDue.onAccount_balances (xs : List (TaxDue Jurisdiction)) (balances : 
 
 /-- The whole month, the year's tax with it. -/
 theorem step_taxed :
-    let assessed := if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none
+    let assessed := if month.assessing then some (assess month.taxYear.before before h a.elections) else none
     let known := Assessed.record month assessed h.assessed
     let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
     let order := h.funding plans a.funding
@@ -386,16 +362,15 @@ theorem step_taxed :
       (h.plan.essentials month + a.flexible)
     let received := spent.1.receive later.1 later.2
     let died := received.1.liveAll law o.quote o.counted o.events
-    let settled := died.1.settle law identical (month + 1).first
     let after := (step plans identical assess month law before h a o).1
     let r := (step plans identical assess month law before h a o).2
     Household.Moved h after (basket.2 ++ taken.2.1 ++ income.2.1 ++ first.2.1 ++ spent.2.1 ++ received.2.1 ++
-          died.2 ++ settled.2)
+          died.2)
         ((taken.2.1.map Books.Op.deposited).sum + (income.2.1.map Books.Op.deposited).sum +
           first.2.2.2 + (received.2.1.map Books.Op.deposited).sum)
         ((if traded.isSome then a.fee else 0) + taken.2.2.2.2 + first.2.2.1.paid +
           (h.plan.essentials month + a.flexible - spent.2.2)) ∧
-      spent.2.2 ≤ h.plan.essentials month + a.flexible ∧ after.register = settled.1.register ∧
+      spent.2.2 ≤ h.plan.essentials month + a.flexible ∧ after.register = died.1.register ∧
       after.facts = o.events.foldl (fun facts e => e.apply facts) h.facts ∧ after.heirs = h.heirs ∧
       ((∀ e ∈ o.events, e.kind ≠ .died) → after.books.holdings.holding = h.books.holdings.holding) ∧
       r.taxes = dues ∧ r.tax = first.2.2.1 ∧ r.tax.due = (h.owed + (dues.map (·.amount)).sum).toNat ∧
@@ -412,7 +387,7 @@ theorem step_taxed :
       (received.2.1.map Books.Op.deposited).sum + (received.2.2.2.map (·.amount)).sum = (received.2.2.1.map Payment.paidIn).sum ∧
       (taken.2.1.map Books.Op.deposited).sum + (taken.2.2.2.1.map (·.amount)).sum = taken.2.2.2.2 ∧
       (taken.2.2.1.map Payment.paidIn).sum = 0 := by
-  intro assessed known early order traded basket taken income later withheld dues first spent received died settled after r
+  intro assessed known early order traded basket taken income later withheld dues first spent received died after r
   obtain ⟨moved, le, facts, heirs, holding, owed₁, each, gross₁, gross, net, drawn⟩ := step_moved plans identical assess month law before h a o
   have whole := moved.books (h₂ := after) rfl rfl rfl
   have paidIs : r.paid = taken.2.2.1 ++ income.2.2.1 ++
@@ -436,10 +411,9 @@ theorem step_taxed :
     omega
 
 /-- **The books move by one history, as reported.** In a month the books run
-one history: the basket's trades and the matches settled before each, the
+one history: the basket's trades, the
 withdrawals from plans, the spending's withdrawals, the
-income's deposits, each death's step-ups, deemed sales and passing, the
-matches settled at the month's end, and each tax payment's withdrawals and
+income's deposits, each death's step-ups, deemed sales and passing, and each tax payment's withdrawals and
 each refund's deposit. It deposits exactly the income
 reported paid in, the tax refunded and what was withdrawn from plans, less what was withheld at source; withdraws exactly the
 spending, the tax paid and what was withdrawn from plans, less what was withheld, which left with its payer; counts, in each country, what its
@@ -492,7 +466,7 @@ theorem step_books :
 
 /-- **The books balance**, month by month. Each country's cash plus every
 member's cost there moves by exactly what the step reports: what it stepped
-up and realized and the income paid in, gross, less what it denied and the
+up and realized and the income paid in, gross, less the
 spending, basket fee and tax paid, what was withheld at source included, the tax
 refunded counted in. -/
 theorem step_balances [Fintype Person] (j : Jurisdiction) :
@@ -537,14 +511,14 @@ theorem step_taxKept :
 A month's tax is one amount: what it carried and each country's fresh dues, its
 instalments whose days are in the month, then each balance due in it, as each
 country's tax stands once the month has assessed the year before, if it does
-(`Laws.assessing`), on the household as the month began, each read with what
+(`Month.assessing`), on the household as the month began, each read with what
 was demanded on account before it and, as its law says, withheld at source
 (`Laws.dues`), a refund negative, all paid before the spending: the forecast resolves time to the
 month. What is owed of it is paid or left unpaid, and what is refunded is deposited whole, in the
 account the action names (`Action.refundTo`). Each country's tax for each year assessed changes only by the
 year the month assesses, as the engine says, and so does what each person carries. -/
 theorem step_tax :
-    let assessed := if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none
+    let assessed := if month.assessing then some (assess month.taxYear.before before h a.elections) else none
     let r := (step plans identical assess month law before h a o).2
     let after := (step plans identical assess month law before h a o).1
     r.tax.due = (h.owed + (r.taxes.map (·.amount)).sum).toNat ∧
@@ -705,14 +679,14 @@ namespace Run
 variable (law : (year : TaxYear) → Laws Jurisdiction Person Wrapper Status Rates year)
   (policy : Policy (Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (Outside Jurisdiction Person Account Security Status Item)
-    (Action Jurisdiction Account Security Election) (Reported Jurisdiction Person Account Item))
+    (Action Jurisdiction Account Security Election) (Reported Jurisdiction Person Account Security Item))
   (start : Month) (opening : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
   (scenario : Scenario (Outside Jurisdiction Person Account Security Status Item))
 
 /-- **The books balance over a whole run.** For any policy and any scenario,
 each country's cash plus every member's cost there at the start of month `t`
 is the opening's, moved by what every month before it reported: what it
-stepped up and realized, less what it denied and the spending paid. -/
+stepped up and realized, less the spending paid. -/
 theorem balances [Fintype Person] (t : ℕ) (j : Jurisdiction) :
     let now := (soFar (step plans identical assess) law policy start opening scenario t).household
     (now.books.holdings.totalCash : ℤ) + ∑ member, ((now.books.records j member).basis : ℤ)

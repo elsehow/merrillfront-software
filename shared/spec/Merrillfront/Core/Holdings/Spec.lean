@@ -21,8 +21,6 @@ taxpayer's shares is their record (`Books/Spec.lean`).
   (`Ownership.apportion`).
 * `sell` takes shares out of a block, each owner giving their part of them in
   proportion to what each holds (`Ownership.less`), for proceeds.
-* `split` takes shares out of a block the same way into a block of their own,
-  in the account's next slot.
 * `passBlock` passes a dead owner's shares of a block to the successors, each
   their part (`Ownership.passShares`).
 
@@ -35,8 +33,8 @@ What is proved, for every holdings and every operation:
 1. **Cash is conserved.** The household's cash changes only by what is
    deposited, withdrawn, paid or received.
 2. **Shares are conserved.** An acquisition adds exactly its shares and a sale
-   removes exactly the shares sold. A split, and passing a block at a death,
-   change neither the total nor any block's total.
+   removes exactly the shares sold. Passing a block at a death
+   changes neither the total nor any block's total.
 3. **Each operation is accepted exactly when it should be**: when the cash or
    the shares are there.
 
@@ -168,7 +166,7 @@ def acquire (h : Holdings Person Account Security Wrapper) (account : Account) (
 /-- Take `shares` out of the block in slot `slot` of an account, each owner
 giving their part, leaving what is left of it in the slot. Gives the holdings
 after and the shares taken, as a block. Refused if the slot holds no block, no
-shares are taken, or the block holds fewer. A sale and a split are each this
+shares are taken, or the block holds fewer. A sale is this
 and one more step. -/
 def takeOut (h : Holdings Person Account Security Wrapper) (account : Account) (slot shares : ℕ) :
     Option (Holdings Person Account Security Wrapper × Block Person Security) :=
@@ -186,14 +184,6 @@ sold, each owner's part of them. -/
 def sell (h : Holdings Person Account Security Wrapper) (account : Account) (slot shares proceeds : ℕ) :
     Option (Holdings Person Account Security Wrapper × Block Person Security) :=
   (h.takeOut account slot shares).map fun (after, taken) => (after.deposit account proceeds, taken)
-
-/-- Split `shares` off the block in slot `slot` of an account into a block of
-their own, in its next slot: the same security, date and owners, each with
-their part. No cash moves. Refused exactly when a sale of those shares would
-be. -/
-def split (h : Holdings Person Account Security Wrapper) (account : Account) (slot shares : ℕ) :
-    Option (Holdings Person Account Security Wrapper × Block Person Security) :=
-  (h.takeOut account slot shares).map fun (after, taken) => (after.addBlock account taken, taken)
 
 /-- At `died`'s death, their shares of the block in slot `slot` of an account
 pass to `successors`, each their part. A slot that holds no block is left as
@@ -288,13 +278,6 @@ theorem sell_accepted (h after : Holdings Person Account Security Wrapper) (acco
     (taken : Block Person Security) (accepted : h.sell account slot shares proceeds = some (after, taken)) :
     ∃ taking, h.takeOut account slot shares = some (taking, taken) ∧ after = taking.deposit account proceeds := by
   simp only [sell, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at accepted
-  obtain ⟨taking, taken', took, rfl, rfl⟩ := accepted
-  exact ⟨taking, took, rfl⟩
-
-theorem split_accepted (h after : Holdings Person Account Security Wrapper) (account) (slot shares : ℕ)
-    (taken : Block Person Security) (accepted : h.split account slot shares = some (after, taken)) :
-    ∃ taking, h.takeOut account slot shares = some (taking, taken) ∧ after = taking.addBlock account taken := by
-  simp only [split, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at accepted
   obtain ⟨taking, taken', took, rfl, rfl⟩ := accepted
   exact ⟨taking, took, rfl⟩
 
@@ -555,15 +538,6 @@ theorem totalCash_sell (h after : Holdings Person Account Security Wrapper) (acc
   obtain ⟨taking, took, rfl⟩ := sell_accepted h after account slot shares proceeds taken accepted
   obtain ⟨_, _, _, _, _, rfl⟩ := takeOut_accepted h taking account slot shares taken took
   exact totalCash_deposit _ account proceeds
-
-omit [Fintype Account] in
-/-- A split moves no cash. -/
-theorem cash_split (h after : Holdings Person Account Security Wrapper) (account) (slot shares : ℕ)
-    (taken : Block Person Security) (accepted : h.split account slot shares = some (after, taken)) :
-    after.cash = h.cash := by
-  obtain ⟨taking, took, rfl⟩ := split_accepted h after account slot shares taken accepted
-  obtain ⟨_, _, _, _, _, rfl⟩ := takeOut_accepted h taking account slot shares taken took
-  rfl
 
 /-! ## The shares of some securities -/
 

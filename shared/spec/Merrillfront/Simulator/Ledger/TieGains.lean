@@ -43,17 +43,17 @@ section Corr
 variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
 
 /-- The taxable sales of `p` dated in the tax year `Y`. -/
-def yearSold (Rl : Reading J P Sec N) (Y : TaxYear) (sold : P → List (Books.Sold J (Fin N))) (p : P) :
-    List (Books.Sold J (Fin N)) :=
+def yearSold (Rl : Reading J P Sec N) (Y : TaxYear) (sold : P → List (Books.Sold J (Fin N) Sec)) (p : P) :
+    List (Books.Sold J (Fin N) Sec) :=
   (sold p).filter fun y => y.account = Rl.taxable ∧ y.date.taxYear.year = Y.year
 
 /-- The sum of the sizes of the Canadian gains of the parts of sales `l`. -/
-def soldAbs (Rl : Reading J P Sec N) (l : List (Books.Sold J (Fin N))) : ℤ :=
+def soldAbs (Rl : Reading J P Sec N) (l : List (Books.Sold J (Fin N) Sec)) : ℤ :=
   (l.map fun x => |x.gain Rl.canada|).sum
 
 /-- The sum of the sizes of what the Canadian record of `p` realized in the taxable account in the tax
 year `Y`. -/
-def recAbs (Rl : Reading J P Sec N) (Y : TaxYear) (r : Books.Register J P (Fin N) Sec W) (p : P) : ℤ :=
+def recAbs (Rl : Reading J P Sec N) (Y : TaxYear) (r : Books.Register J P (Fin N) Sec) (p : P) : ℤ :=
   (((r.realized Rl.canada p).filter fun x => x.account = Rl.taxable ∧ x.date.taxYear.year = Y.year).map
     fun x => |x.gain|).sum
 
@@ -61,7 +61,7 @@ def recAbs (Rl : Reading J P Sec N) (Y : TaxYear) (r : Books.Register J P (Fin N
 year's taxable sales, and those of the Canadian gains of the year's taxable sales, counted twice, with
 those of what the Canadian record realized in the taxable account in the year, are each within the
 range a tally holds. -/
-def YearFits (Rl : Reading J P Sec N) (Y : TaxYear) (r : Books.Register J P (Fin N) Sec W) : Prop :=
+def YearFits (Rl : Reading J P Sec N) (Y : TaxYear) (r : Books.Register J P (Fin N) Sec) : Prop :=
   ∀ p, (∀ t, t < 2 → colAbs 0 (soldRows Rl.us Rl.canada t (yearSold Rl Y r.sold p)) ≤ hi) ∧
     colAbs 1 (soldRows Rl.us Rl.canada 0 (yearSold Rl Y r.sold p)) +
       colAbs 1 (soldRows Rl.us Rl.canada 1 (yearSold Rl Y r.sold p)) + soldAbs Rl (yearSold Rl Y r.sold p) +
@@ -73,7 +73,7 @@ rows and what the owner's Canadian record realized in the taxable account beyond
 year `Y`. -/
 def Tallied (Rl : Reading J P Sec N) (Y : TaxYear) (gains : Array (Array I64 3#usize) 2#usize)
     (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize)
-    (r : Books.Register J P (Fin N) Sec W) : Prop :=
+    (r : Books.Register J P (Fin N) Sec) : Prop :=
   ∀ k, k < 2 → (∀ t, t < 2 → Year.cell gains k t = colSum 0 (Year.rowsOf rows k t)) ∧
     Year.cell gains k 2 = colSum 1 (Year.rowsOf rows k 0) + colSum 1 (Year.rowsOf rows k 1) +
       TieBasket.residual r Rl.canada (Rl.who k) Rl.taxable Y.year
@@ -83,7 +83,7 @@ beyond its sales in a later tax year, the US records nothing beyond the sales in
 sums fit a tally the tallies are the rows' gains and the record beyond the sales (`Tallied`). -/
 def GainsCorr (Rl : Reading J P Sec N) (Y : TaxYear) (gains : Array (Array I64 3#usize) 2#usize)
     (rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize)
-    (r : Books.Register J P (Fin N) Sec W) : Prop :=
+    (r : Books.Register J P (Fin N) Sec) : Prop :=
   (∀ j p y, Y.year < y → TieBasket.residual r j p Rl.taxable y = 0) ∧
   (∀ p, TieBasket.residual r Rl.us p Rl.taxable Y.year = 0) ∧
   (YearFits Rl Y r → Tallied Rl Y gains rows r)
@@ -100,7 +100,7 @@ theorem sum_abs_nonneg {α : Type} (f : α → ℤ) (l : List α) : 0 ≤ (l.map
 
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 /-- What a record holds beyond its sales is no more in size than what it realized and the sales' gains. -/
-theorem abs_residual_le (Rl : Reading J P Sec N) (Y : TaxYear) (r : Books.Register J P (Fin N) Sec W) (p : P) :
+theorem abs_residual_le (Rl : Reading J P Sec N) (Y : TaxYear) (r : Books.Register J P (Fin N) Sec) (p : P) :
     |TieBasket.residual r Rl.canada p Rl.taxable Y.year| ≤ recAbs Rl Y r p + soldAbs Rl (yearSold Rl Y r.sold p) := by
   unfold TieBasket.residual TieBasket.gainsIn TieBasket.soldIn recAbs soldAbs yearSold
   have a := abs_sum_le (((r.realized Rl.canada p).filter fun x => x.account = Rl.taxable ∧
@@ -113,7 +113,7 @@ theorem abs_residual_le (Rl : Reading J P Sec N) (Y : TaxYear) (r : Books.Regist
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 /-- **The fit of a later register gives the fit of an earlier**, whose year's taxable sales and Canadian
 records the later's extend. -/
-theorem YearFits.mono {Rl : Reading J P Sec N} {Y : TaxYear} {r r' : Books.Register J P (Fin N) Sec W}
+theorem YearFits.mono {Rl : Reading J P Sec N} {Y : TaxYear} {r r' : Books.Register J P (Fin N) Sec}
     (hs : ∀ p, ∃ e, yearSold Rl Y r'.sold p = yearSold Rl Y r.sold p ++ e)
     (hr : ∀ p, ∃ e, r'.realized Rl.canada p = r.realized Rl.canada p ++ e) (f : YearFits Rl Y r') :
     YearFits Rl Y r := by
@@ -142,7 +142,7 @@ sales, the year's taxable sales by those parts, the tallies by the parts' rows' 
 the register by sales alone. -/
 theorem GainsCorr.grow {Rl : Reading J P Sec N} {Y : TaxYear} {g g' : Array (Array I64 3#usize) 2#usize}
     {rows rows' : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize}
-    {r r' : Books.Register J P (Fin N) Sec W} {fresh : P → List (Books.Sold J (Fin N))}
+    {r r' : Books.Register J P (Fin N) Sec} {fresh : P → List (Books.Sold J (Fin N) Sec)}
     (c : GainsCorr Rl Y g rows r) (rc : TieRows.RowsCorr Rl Y rows r.sold) (cells : CellsGrow Rl g g' fresh)
     (perm : ∀ k t, k < 2 → t < 2 → (Year.rowsOf rows' k t).Perm
       (Year.rowsOf rows k t ++ soldRows Rl.us Rl.canada t (fresh (Rl.who k))))
@@ -196,7 +196,7 @@ omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 register as it was. -/
 theorem GainsCorr.turn {Rl : Reading J P Sec N} {Y : TaxYear} {g g' : Array (Array I64 3#usize) 2#usize}
     {rows rows' : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize}
-    {r : Books.Register J P (Fin N) Sec W} (c : GainsCorr Rl Y g rows r) (hg : ∀ i j, Year.cell g' i j = 0)
+    {r : Books.Register J P (Fin N) Sec} (c : GainsCorr Rl Y g rows r) (hg : ∀ i j, Year.cell g' i j = 0)
     (hr : ∀ k t, Year.rowsOf rows' k t = []) : GainsCorr Rl ⟨Y.year + 1⟩ g' rows' r :=
   ⟨fun j p y hy => c.1 j p y (by simp at hy; omega), fun p => c.1 Rl.us p (Y.year + 1) (by omega),
     fun _ k _ => ⟨fun t _ => by rw [hg, hr]; rfl, by
@@ -207,7 +207,7 @@ omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 tallies stand for the year. -/
 theorem GainsCorr.empty (Rl : Reading J P Sec N) (Y : TaxYear) {g : Array (Array I64 3#usize) 2#usize}
     {rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize}
-    {r : Books.Register J P (Fin N) Sec W} (hrec : ∀ j p, r.realized j p = []) (hs : ∀ p, r.sold p = [])
+    {r : Books.Register J P (Fin N) Sec} (hrec : ∀ j p, r.realized j p = []) (hs : ∀ p, r.sold p = [])
     (hg : ∀ i j, i < 2 → j < 3 → Year.cell g i j = 0) (hr : ∀ k t, k < 2 → t < 2 → Year.rowsOf rows k t = []) :
     GainsCorr Rl Y g rows r := by
   have z : ∀ j p y, TieBasket.residual r j p Rl.taxable y = 0 := fun j p y => by
@@ -235,7 +235,7 @@ register's sales as they were, its records extended, and the dead person's Canad
 beyond the sales. -/
 theorem GainsCorr.death {Rl : Reading J P Sec N} {Y : TaxYear} {g g' : Array (Array I64 3#usize) 2#usize}
     {rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize}
-    {r r' : Books.Register J P (Fin N) Sec W} (dead : Fin 2) (g0 g1 : ℤ) (c : GainsCorr Rl Y g rows r)
+    {r r' : Books.Register J P (Fin N) Sec} (dead : Fin 2) (g0 g1 : ℤ) (c : GainsCorr Rl Y g rows r)
     (hcell : ∀ i j, Year.cell g' i j = if i = dead.val ∧ j = 2 then
       clampV (clampV (Year.cell g dead.val 2 + g0) + g1) else Year.cell g i j)
     (fit : |Year.cell g dead.val 2 + g0| ≤ hi ∧ |Year.cell g dead.val 2 + g0 + g1| ≤ hi)
@@ -263,12 +263,12 @@ theorem GainsCorr.death {Rl : Reading J P Sec N} {Y : TaxYear} {g g' : Array (Ar
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 /-- The year's taxable sales after a month are those before and its fresh parts, all taxable and in
 the year. -/
-theorem yearSold_grow {Rl : Reading J P Sec N} {Y : TaxYear} {sold sold' fresh : P → List (Books.Sold J (Fin N))}
+theorem yearSold_grow {Rl : Reading J P Sec N} {Y : TaxYear} {sold sold' fresh : P → List (Books.Sold J (Fin N) Sec)}
     (grew : ∀ m, (sold' m).filter (fun y => y.account = Rl.taxable) =
       (sold m).filter (fun y => y.account = Rl.taxable) ++ fresh m)
     (dated : ∀ m, ∀ y ∈ fresh m, y.date.taxYear.year = Y.year ∧ y.account = Rl.taxable) (p : P) :
     yearSold Rl Y sold' p = yearSold Rl Y sold p ++ fresh p := by
-  have split : ∀ l : List (Books.Sold J (Fin N)), (l.filter fun y => y.account = Rl.taxable ∧
+  have split : ∀ l : List (Books.Sold J (Fin N) Sec), (l.filter fun y => y.account = Rl.taxable ∧
       y.date.taxYear.year = Y.year) = (l.filter fun y => y.account = Rl.taxable).filter
         fun y => y.date.taxYear.year = Y.year := fun l => by
     rw [List.filter_filter]
@@ -282,12 +282,12 @@ theorem yearSold_grow {Rl : Reading J P Sec N} {Y : TaxYear} {sold sold' fresh :
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 /-- The taxable sales of another year after a month are those before: the month's fresh parts are all in
 its own year. -/
-theorem yearSold_other {Rl : Reading J P Sec N} {Y Y' : TaxYear} {sold sold' fresh : P → List (Books.Sold J (Fin N))}
+theorem yearSold_other {Rl : Reading J P Sec N} {Y Y' : TaxYear} {sold sold' fresh : P → List (Books.Sold J (Fin N) Sec)}
     (grew : ∀ m, (sold' m).filter (fun y => y.account = Rl.taxable) =
       (sold m).filter (fun y => y.account = Rl.taxable) ++ fresh m)
     (dated : ∀ m, ∀ y ∈ fresh m, y.date.taxYear.year = Y.year ∧ y.account = Rl.taxable) (ne : Y'.year ≠ Y.year)
     (p : P) : yearSold Rl Y' sold' p = yearSold Rl Y' sold p := by
-  have split : ∀ l : List (Books.Sold J (Fin N)), (l.filter fun y => y.account = Rl.taxable ∧
+  have split : ∀ l : List (Books.Sold J (Fin N) Sec), (l.filter fun y => y.account = Rl.taxable ∧
       y.date.taxYear.year = Y'.year) = (l.filter fun y => y.account = Rl.taxable).filter
         fun y => y.date.taxYear.year = Y'.year := fun l => by
     rw [List.filter_filter]
@@ -307,23 +307,15 @@ section Death
 
 variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
 
-/-- **The month without its life events has the register the month settles**: with that register clear,
-the matching has nothing to do. -/
+/-- **The month without its life events has the basket's register**. -/
 theorem step_register_nil (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec Status Item)
-    (clear : TieBasket.Clear identical (TieDied.received plans identical assess month law before h a o).register) :
+    :
     (Merrillfront.step plans identical assess month law before h a { o with events := [] }).1.register =
-      (TieDied.received plans identical assess month law before h a o).register := by
-  set g := TieDied.received plans identical assess month law before h a o
-  have s0 := TieMonth.settle_nothing (g.liveAll law o.quote o.counted []).1 law identical (month + 1).first
-    (TieDeathMonth.clear_liveAll law o.quote o.counted [] g clear)
-  have e2 : (Merrillfront.step plans identical assess month law before h a { o with events := [] }).1.register =
-      ((g.liveAll law o.quote o.counted []).1.settle law identical (month + 1).first).1.register := rfl
-  rw [e2, s0]
-  rfl
+      (TieDied.received plans identical assess month law before h a o).register := rfl
 
 omit [FinEnum J] [FinEnum P] in
 /-- **A death with no event keeps the gain tallies and the rows.** -/
@@ -413,7 +405,7 @@ tally less the rows' Canadian gains is what their Canadian record realized beyon
 year: the gains deemed at a death. -/
 theorem residual_read {Rl : Reading J P Sec N} {Y : TaxYear} {g : Array (Array I64 3#usize) 2#usize}
     {rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize}
-    {r : Books.Register J P (Fin N) Sec W} (c : GainsCorr Rl Y g rows r) (f : YearFits Rl Y r) (k : ℕ) (hk : k < 2) :
+    {r : Books.Register J P (Fin N) Sec} (c : GainsCorr Rl Y g rows r) (f : YearFits Rl Y r) (k : ℕ) (hk : k < 2) :
     (∀ t, t < 2 → Year.cell g k t - colSum 0 (Year.rowsOf rows k t) =
       TieBasket.residual r Rl.us (Rl.who k) Rl.taxable Y.year) ∧
     Year.cell g k 2 - (colSum 1 (Year.rowsOf rows k 0) + colSum 1 (Year.rowsOf rows k 1)) =

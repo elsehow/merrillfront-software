@@ -184,8 +184,8 @@ structure TaxTreatment (year : TaxYear) (Person Wrapper Status Rates : Type) whe
   /-- When its rule at a death applies, relative to the death. -/
   moment : Moment
   /-- Whether the country shelters an account with this wrapper. A lot in an
-  account it shelters keeps its basis at a death, and a loss whose replacement
-  is bought in one is denied. -/
+  account it shelters keeps its basis at a death, and a loss in one is no loss
+  to it. -/
   shelters : Wrapper → Bool
   /-- Whether the country pools identical properties in an account with this
   wrapper: keeps one cost for each taxpayer's shares of a security in every
@@ -201,9 +201,10 @@ structure TaxTreatment (year : TaxYear) (Person Wrapper Status Rates : Type) whe
   about the person who died and about the spouse who survives them, if the
   share passes to one. -/
   atDeath : Status → Option Status → Passing
-  /-- How the country matches a loss to the shares that replace it: a wash
-  sale (IRC §1091) or a superficial loss (ITA s. 54). -/
-  replacing : Replacing
+  /-- The days before and after a sale at a loss in which acquiring the
+  security, or an identical one, bars the loss: a wash sale (IRC §1091) or a
+  superficial loss (ITA s. 54). -/
+  replacing : ℕ
   /-- When the year's tax is paid: instalments during the year, and the
   balance on its due day. -/
   paying : Paying

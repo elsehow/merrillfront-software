@@ -40,7 +40,7 @@ theorem settled_stands [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
     (x : Args J P Sec W Status Rates N Item) (hev : x.o.events = [])
     (late : TieDues.calendar x.month ≠ 1)
     (est : EstimateOf c.Rl pool C c.R (assessOf (Election := Election) (Rates := Rates) c L country) s x h)
-    (inv : Inv c.Rl pool c.person c.R identical (assessOf (Election := Election) (Rates := Rates) c L country)
+    (inv : Inv c.Rl pool c.person c.R (assessOf (Election := Election) (Rates := Rates) c L country)
       (realReads c L) x.month s h)
     (k : Case I c.Rl pool C s h x) :
     ∃ sells : List (Sell (Fin N)), k.Sells I c.Rl pool C sells ∧
@@ -57,13 +57,13 @@ theorem settled_stands [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
   obtain ⟨sells, hS, H⟩ := settles I c.Rl pool C c.person c.R plans identical (assessOf c L country)
     (realReads c L) hj s h x est inv k
   refine ⟨sells, hS, fun a hs hin s3 r s4 ht hset yf => ?_⟩
-  obtain ⟨s3', s4', r', ow', ht', hset', cA4, -, -, -, -, -, -, -, clearR, bij, hY, -, -, repl, fresh, fperm, fdated, fgrew,
+  obtain ⟨s3', s4', r', ow', ht', hset', cA4, -, -, -, -, -, -, -, -, -, -, fresh, fperm, fdated, fgrew,
     fcells, fgrewB⟩ := H a hs hin
   rw [ht] at ht'
   obtain rfl : s3 = s3' := Result.ok_injective ht'
   rw [hset] at hset'
   obtain rfl : s4 = s4' := (Prod.mk.inj (Result.ok_injective hset')).2
-  have dd := settled_died I c.Rl pool C (realReads c L) s s3 s4 ht hset inv.2.2.2.2.2.2.2.2.2.2
+  have dd := settled_died I c.Rl pool C (realReads c L) s s3 s4 ht hset inv.2.2.2.2.2.2.2.2.2
   have hrg4 := TieRows.settle_rows C s3 s4 _ hset
   have hr4 : s4.g.tallies.rows = s3.g.tallies.rows := congrArg Prod.fst hrg4
   have hg4 : s4.g.tallies.gains = s3.g.tallies.gains := congrArg (·.2.1) hrg4
@@ -73,21 +73,21 @@ theorem settled_stands [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
   have hlev : s4.g.tallies.level.val = c.level x.month.taxYear := by
     rw [show s4.g.tallies.level = s3.g.tallies.level from congrArg (·.2.2.2.1) hrg4,
       show s3.g.tallies.level = s.g.tallies.level from congrArg Prod.snd kl3]
-    exact inv.2.2.2.2.2.2.2.2.1
+    exact inv.2.2.2.2.2.2.2.1
   have grown : TieRows.RowsCorr c.Rl x.month.taxYear s4.g.tallies.rows
       (Merrillfront.step plans identical (assessOf c L country) x.month x.law x.before h a x.o).1.register.sold :=
-    TieRows.RowsCorr.grow inv.2.2.2.2.1 (fun k t hk ht => by rw [hr4]; exact fperm k t hk ht) fdated
-      (fun m => by rw [TieRows.step_sold plans identical _ x.month x.law x.before h a x.o clearR]; exact fgrew m)
+    TieRows.RowsCorr.grow inv.2.2.2.1 (fun k t hk ht => by rw [hr4]; exact fperm k t hk ht) fdated
+      (fun m => by rw [TieRows.step_sold plans identical _ x.month x.law x.before h a x.o]; exact fgrew m)
   have c4 : TieGains.GainsCorr c.Rl x.month.taxYear s4.g.tallies.gains s4.g.tallies.rows
       (Merrillfront.step plans identical (assessOf c L country) x.month x.law x.before h a x.o).1.register := by
     rw [← Args.noEvents_eq x hev,
       show (Merrillfront.step plans identical (assessOf c L country) x.month x.law x.before h a x.noEvents).1.register =
         (TieDied.received plans identical (assessOf c L country) x.month x.law x.before h a x.o).register from
-      TieGains.step_register_nil plans identical _ x.month x.law x.before h a x.o clearR, hg4, hr4]
-    exact TieGains.GainsCorr.grow inv.2.2.2.2.2.1 inv.2.2.2.2.1 fcells fperm (TieGains.yearSold_grow fgrew fdated)
+      TieGains.step_register_nil plans identical _ x.month x.law x.before h a x.o, hg4, hr4]
+    exact TieGains.GainsCorr.grow inv.2.2.2.2.1 inv.2.2.2.1 fcells fperm (TieGains.yearSold_grow fgrew fdated)
       fgrewB
-  have carr := carried_step c.Rl pool c.R plans identical (assessOf c L country) (realReads c L) s s4 h x a
-    inv.2.2.2.2.2.2.2.1 (k4.trans k3) bij hY repl late
+  have carr := carried_step c.Rl pool plans identical (assessOf c L country) (realReads c L) s s4 h x a
+    inv.2.2.2.2.2.2.1 (k4.trans k3) late
   rw [Args.noEvents_eq x hev] at cA4
   refine ⟨cA4.1.2.1, cA4.1.2.2.1, grown, c4.2.2 yf, carr, hlev, ?_⟩
   refine deaths_read c L ?_

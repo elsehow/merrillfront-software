@@ -89,8 +89,6 @@ theorem hshares_holdFrom (h : Holdings Pn Ac Sc Wr) (account : Ac) (slot : ℕ) 
 
 /-- The operations of a death: costs set, shares passed, accounts retitled. -/
 def Benign : Books.Op Jc Pn Ac Sc → Prop
-  | .deny .. => True
-  | .defer .. => True
   | .stepUp .. => True
   | .deemSale .. => True
   | .pass .. => True
@@ -128,19 +126,7 @@ theorem step_benign (b : Books Jc Pn Ac Sc Wr) (op : Books.Op Jc Pn Ac Sc) (hop 
       b'.holdings.cash = b.holdings.cash ∧ ∀ a sec, hshares b'.holdings a sec = hshares b.holdings a sec :=
     fun e => ⟨by rw [e], fun a sec => by rw [e]⟩
   cases op with
-  | deposit _ _ | withdraw _ _ | acquire _ _ _ _ _ _ | sell _ _ _ _ _ | split _ _ _ => exact hop.elim
-  | deny j m amt =>
-    simp only [Books.step, Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, -⟩ := h
-    exact same rfl
-  | defer j sl aq key amt =>
-    simp only [Books.step] at h
-    unfold Books.defer at h
-    split at h
-    · simp at h
-    · simp only [Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, -⟩ := h
-      exact same rfl
+  | deposit _ _ | withdraw _ _ | acquire _ _ _ _ _ _ | sell _ _ _ _ _ => exact hop.elim
   | stepUp j m key n v =>
     simp only [Books.step] at h
     obtain ⟨⟨after, cost⟩, hr, he⟩ := Option.map_eq_some_iff.mp h

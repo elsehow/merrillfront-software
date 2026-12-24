@@ -84,7 +84,7 @@ abbrev reads : TieMonth.Reads Tables CarryN Person House := realReads win law
 
 /-- The invariant of the run at the start of `mo i`. -/
 abbrev InvAt (i : ℕ) (s : MState spec) : Prop :=
-  Inv TieExamples.reading TieExamples.pool TieExamples.person readings identical eng reads (mo i) s (H i)
+  Inv TieExamples.reading TieExamples.pool TieExamples.person readings eng reads (mo i) s (H i)
 
 /-- The growth of nothing corresponds, whatever the readings make of records. -/
 theorem grows (i : ℕ) (s : MState spec) (Y : TaxYear) (g : House) :
@@ -186,8 +186,7 @@ theorem month_in (i : Fin 6) (s : MState spec) (inv : InvAt i s) :
       year_two := by clear paying paying' inv s; revert i; decide
       calendar := by clear paying paying' inv s; revert i; decide
       countries := by decide
-      paying := fun k => ⟨(paying k).1, (paying' k).1⟩
-      replacing := fun k => (paying' k).2
+      paying := fun k => ⟨paying k, paying' k⟩
       read_withheld := by clear paying paying' inv s; revert i; decide +kernel
       pays_year := by clear paying paying' inv s; revert i; decide +kernel
       payouts_year := by simp [out]
@@ -213,7 +212,7 @@ theorem month_in (i : Fin 6) (s : MState spec) (inv : InvAt i s) :
 theorem stands_at {i : ℕ} {s : MState spec} (inv : InvAt i s) (late : ¬ TieDues.calendar (mo i) ≤ 2)
     (fits : TieGains.YearFits TieExamples.reading (mo i).taxYear (H i).register) :
     Stands win (H i) (mo i).taxYear (CloseOk.stateOf s.g) := by
-  obtain ⟨corr, -, -, -, rows, gains, -, cc, lv, -, dd⟩ := inv
+  obtain ⟨corr, -, -, rows, gains, -, cc, lv, -, dd⟩ := inv
   refine ⟨corr.1.2.1, corr.1.2.2.1, rows, gains.2.2 fits, ?_, lv, deaths_read win law dd⟩
   have e := cc (StepExamples.law _) ()
   unfold TieCarry.carryInto at e
@@ -385,7 +384,7 @@ theorem month_runs {U : Lots.Inheriting → ℕ → ℕ} (I : books.postings.Lot
     (by decide) lok
   have loc := real_local (W := Wrapper) (Status := Status) (Election := Unit) (Rates := Rates) win law country
   obtain ⟨s0, b⟩ := begins i s inv rate
-  have inv0 : InvAt i s0 := inv.begun _ _ _ _ _ _ _ (beginPhase_keeps b.runs)
+  have inv0 : InvAt i s0 := inv.begun _ _ _ _ _ _ (beginPhase_keeps b.runs)
   let k : Case I TieExamples.reading TieExamples.pool (winter i) s0 (H i) (args i) :=
     .quiet ⟨rfl, rfl⟩
   have kin : k.In I TieExamples.reading TieExamples.pool (winter i) TieExamples.person readings
@@ -401,7 +400,7 @@ theorem month_runs {U : Lots.Inheriting → ℕ → ℕ} (I : books.postings.Lot
     by_cases d : i = 2
     · subst d
       obtain ⟨fit, within, gfit⟩ : Fitted 3 ⟨2028⟩ := fitted (.inr (.inl rfl))
-      have est := b.estimate _ _ _ _ _ _ _ _ _ ag inv
+      have est := b.estimate _ _ _ _ _ _ _ _ ag inv
       obtain ⟨_, hS', D⟩ := RealMonth.settled_stands I win law country TieExamples.pool (winter 2) StepExamples.plans
         identical hj s0 (H 2) (args 2) rfl (by decide) est inv0 k
       obtain rfl := hS'
@@ -496,7 +495,7 @@ theorem later_none (j : Country) (p : Person) (y : ℕ) (hy : (mo 0).taxYear.yea
     TieBasket.residual (H 0).register j p TieExamples.reading.taxable y = 0 := by
   have e : (mo 0).taxYear.year = 2028 := by decide
   have ne : sold.date.taxYear.year ≠ y := by show 2028 ≠ y; omega
-  cases p <;> simp [TieBasket.residual, TieBasket.gainsIn, TieBasket.soldIn, H, ne, Books.Register.empty]
+  cases p <;> simp [TieBasket.residual, TieBasket.gainsIn, TieBasket.soldIn, H, ne]
 
 /-- The books open as `TieExamples.house` opens, with $1,000.00. -/
 theorem books_eq : (H 0).books = (TieExamples.house (1_000_00#u64 : U64).val (0#u64 : U64).val).books := by
@@ -531,7 +530,7 @@ theorem opening_ties {U : Lots.Inheriting → ℕ → ℕ} (I : books.postings.L
       (person := TieExamples.person) (R := readings)
     exact ⟨by rw [books_eq]; exact c.cash, fun a ne k => (c.units a ne k).trans
         (by unfold blockShares; rw [books_eq]; rfl), ⟨by decide +kernel, by decide +kernel, by decide +kernel,
-      by decide +kernel⟩, ⟨by decide +kernel⟩, rfl, fun _ => rfl, fun _ => rfl⟩
+      by decide +kernel⟩, ⟨by decide +kernel⟩, rfl⟩
   · refine ⟨by decide +kernel, fun k t hk ht => ?_⟩
     obtain rfl | rfl : k = 0 ∨ k = 1 := by omega
     all_goals obtain rfl | rfl : t = 0 ∨ t = 1 := by omega

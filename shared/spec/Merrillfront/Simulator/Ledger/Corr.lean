@@ -182,10 +182,4 @@ def Corr (M : Spec J P Sec W N L) (person : Fin 2 → P) (year : TaxYear) (R : R
   CashCorr M.taxable M.held s.g.cash h dues ∧ FigureCorr person year R s.g.pay s.g.annual h ∧
     PayoutCorr person year R s.g.tallies h ∧ s.g.owing = ow
 
-/-- **The households the ledger covers**: the ledger keeps no wash register, so the household's has
-no acquisition and no loss waiting to be matched. -/
-structure Covered (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
-  no_acquisitions : ∀ j, h.register.acquisitions j = []
-  no_losses : ∀ j, h.register.losses j = []
-
 end Merrillfront.Simulator.Ledger.Tie

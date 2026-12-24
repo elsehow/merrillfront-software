@@ -9,8 +9,7 @@ public import Merrillfront.Simulator.Ledger.TieDeathAll
 What the month with a death (`TieDied.died_after`) and the quiet month (`TieMonth.quiet_month`) share of
 the specification's life events and of the ledger's real lots.
 
-* Section 1: the specification's life events: they leave the register's waiting losses and acquisitions
-  (`clear_liveAll`), and a death event runs the specification's death (`live_died`); the quiet part of
+* Section 1: the specification's life events: a death event runs the specification's death (`live_died`); the quiet part of
   `step` changes only cash (`quiet_cashOnly`).
 * Section 2: the ledger's real lots through a settlement: unchanged (`settle_lots`).
 * Section 3: a quiet month keeps the lots' clause of `CorrAll` too (`quiet_month_lots`, beside
@@ -34,40 +33,17 @@ variable {J P Sec W Status Item Carry Election : Type} {Rates : J → Type} {N :
 
 /-! ## 1. The specification's month with life events -/
 
-/-- **Life events leave the losses and acquisitions waiting to be matched.** -/
-theorem liveAll_register [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
-    {year : TaxYear} (law : Laws J P W Status Rates year) (quote : Date → Sec → ℕ)
-    (exchange : Date → J → ℕ → ℕ) :
-    ∀ (es : List (LifeEvent P Status)) (g : Household J P (Fin N) Sec W Status Item Carry),
-      (g.liveAll law quote exchange es).1.register.losses = g.register.losses ∧
-      (g.liveAll law quote exchange es).1.register.acquisitions = g.register.acquisitions
-  | [], _ => ⟨rfl, rfl⟩
-  | e :: rest, g => by
-    obtain ⟨-, -, -, -, -, -, -, hl, ha⟩ := g.live_spec law quote exchange e
-    obtain ⟨hl', ha'⟩ := liveAll_register law quote exchange rest (g.live law quote exchange e).1
-    exact ⟨hl'.trans hl, ha'.trans ha⟩
-
-/-- A household's register stays clear through life events. -/
-theorem clear_liveAll [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
-    {year : TaxYear} (law : Laws J P W Status Rates year) (quote : Date → Sec → ℕ)
-    (exchange : Date → J → ℕ → ℕ) (es : List (LifeEvent P Status)) {identical : J → Sec → Sec → Bool}
-    (g : Household J P (Fin N) Sec W Status Item Carry) (clear : TieBasket.Clear identical g.register) :
-    TieBasket.Clear identical (g.liveAll law quote exchange es).1.register := fun j l mem a amem => by
-  rw [(liveAll_register law quote exchange es g).1] at mem
-  rw [(liveAll_register law quote exchange es g).2] at amem
-  exact clear j l mem a amem
-
 /-- **What a register adds to each record is dated as `ok` allows**, its sales as they were. -/
 def DatedGrowth {Account : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Account] [DecidableEq Sec] [Fintype Account]
-    (ok : Date → Prop) (r r' : Books.Register J P Account Sec W) : Prop :=
+    (ok : Date → Prop) (r r' : Books.Register J P Account Sec) : Prop :=
   r'.sold = r.sold ∧ ∀ j p, ∃ added, r'.realized j p = r.realized j p ++ added ∧ ∀ x ∈ added, ok x.date
 
 theorem DatedGrowth.refl {Account : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Account] [DecidableEq Sec] [Fintype Account]
-    (ok : Date → Prop) (r : Books.Register J P Account Sec W) : DatedGrowth ok r r :=
+    (ok : Date → Prop) (r : Books.Register J P Account Sec) : DatedGrowth ok r r :=
   ⟨rfl, fun _ _ => ⟨[], by simp, by simp⟩⟩
 
 theorem DatedGrowth.trans {Account : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Account] [DecidableEq Sec] [Fintype Account]
-    {ok : Date → Prop} {r r' r'' : Books.Register J P Account Sec W}
+    {ok : Date → Prop} {r r' r'' : Books.Register J P Account Sec}
     (g : DatedGrowth ok r r') (g' : DatedGrowth ok r' r'') : DatedGrowth ok r r'' := by
   refine ⟨g'.1.trans g.1, fun j p => ?_⟩
   obtain ⟨a, ha, da⟩ := g.2 j p
@@ -78,14 +54,14 @@ theorem DatedGrowth.trans {Account : Type} [DecidableEq J] [DecidableEq P] [Deci
   · exact da' x hx
 
 theorem DatedGrowth.mono {Account : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Account] [DecidableEq Sec] [Fintype Account]
-    {ok ok' : Date → Prop} {r r' : Books.Register J P Account Sec W} (g : DatedGrowth ok r r')
+    {ok ok' : Date → Prop} {r r' : Books.Register J P Account Sec} (g : DatedGrowth ok r r')
     (h : ∀ d, ok d → ok' d) : DatedGrowth ok' r r' :=
   ⟨g.1, fun j p => by obtain ⟨a, ha, da⟩ := g.2 j p; exact ⟨a, ha, fun x hx => h _ (da x hx)⟩⟩
 
 /-- **A register grown by records dated outside the tax year `y` holds in `y` what it held**: the year's
 record beyond its sales (`TieBasket.residual`) is as it was. -/
 theorem DatedGrowth.residual {Account : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Account] [DecidableEq Sec]
-    [Fintype Account] {y : ℕ} {r r' : Books.Register J P Account Sec W}
+    [Fintype Account] {y : ℕ} {r r' : Books.Register J P Account Sec}
     (g : DatedGrowth (fun d => d.taxYear.year ≠ y) r r') (j : J) (p : P) (account : Account) :
     TieBasket.residual r' j p account y = TieBasket.residual r j p account y := by
   obtain ⟨a, ha, da⟩ := g.2 j p
@@ -102,7 +78,7 @@ theorem book_dated [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
     [DecidableEq Account] [Fintype Account]
     (date : Date) :
     ∀ (ops : List (Books.Op J P Account Sec × Account)) (b b' : Books J P Account Sec W)
-      (r r' : Books.Register J P Account Sec W), Books.book date ops b r = some (b', r') →
+      (r r' : Books.Register J P Account Sec), Books.book date ops b r = some (b', r') →
       DatedGrowth (fun d => d = date) r r'
   | [], b, b', r, r', booked => by
     simp only [Books.book, Option.some.injEq, Prod.mk.injEq] at booked
@@ -259,14 +235,13 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
     (o : Outside J P (Fin N) Sec Status Item) (lots : LotsCorr M s h)
-    (clear : TieBasket.Clear identical h.register)
     (hin : MonthIn C s person year R plans assess month law before h a o)
     (r : books.ledger.Spent) (s' : MState M) (hs : settlePhase C s = Result.ok (r, s')) :
     LotsCorr M s' (Merrillfront.step plans identical assess month law before h a o).1 := by
   obtain ⟨cb, -⟩ := quiet_cashOnly h o.pays o.payouts (h.funding plans a.funding)
     h.books.holdings.cash a.refundTo (h.owed + ((freshDues assess month law before h a o).map (·.amount)).sum)
     (h.plan.essentials month + a.flexible)
-  have eq := step_quiet_household plans identical assess month law before h a o clear
+  have eq := step_quiet_household plans identical assess month law before h a o
     (freshDues assess month law before h a o) rfl hin.no_sells hin.no_buys hin.no_fee
     hin.no_withdrawals hin.no_events hin.pays_early hin.payouts_late
   have eqY := after_quiet h o.pays o.payouts (h.funding plans a.funding) a.refundTo (freshDues assess month law before h a o) o.quote (h.plan.essentials month)
