@@ -2,7 +2,7 @@ use super::cash::{self, Refusal};
 use super::{BTreeMap, Datelike, Decimal, Request, Serialize};
 use crate::cash_rows;
 use books::{Books, Key, Part};
-use portfolio::units::{cents, from_cents, round_cents};
+use portfolio::units::{cents, from_cents};
 use tax::us::cap_gains::{GainCharacter, classify_holding_period};
 
 #[derive(Serialize)]
@@ -192,7 +192,7 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
         spread_allowance += from_cents(spread);
         let commission = from_cents(row.commission);
         let basis = from_cents(row.marked) + commission;
-        let basis_cad = native.map(|t| round_cents(basis / t.reference.usd_per_cad));
+        let basis_cad = native.map(|t| t.in_cad(basis)).transpose()?;
         let pool = native
             .and_then(|t| t.buy_pools.get(&o.symbol))
             .unwrap_or(&o.symbol);
@@ -252,7 +252,7 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
         let released_basis_cad = native.map(|_| {
             std::array::from_fn(|i| from_cents(books::amount_of(owner, &sale.costs[i + 1])))
         });
-        let cad_proceeds = native.map(|t| round_cents(net / t.reference.usd_per_cad));
+        let cad_proceeds = native.map(|t| t.in_cad(net)).transpose()?;
         let ca_gain_cad = cad_proceeds
             .zip(released_basis_cad)
             .map(|(proceeds, basis)| basis.map(|cost| proceeds - cost));

@@ -1,5 +1,8 @@
 use super::{BTreeMap, Datelike, Decimal, Receipt, Request, ledger::SoldLot};
+use books::postings::{RATE, convert};
 use cashflow::TaxFacet;
+use portfolio::units::{cents, from_cents};
+use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use tax::engine::trial::{Trial, TrialYear, trial_with_sales};
 use tax::engine::{
@@ -96,6 +99,23 @@ impl TaxContext {
             }
         }
         Ok(())
+    }
+
+    /// The US dollars one Canadian dollar buys, over `books::postings::RATE`: the
+    /// stated rate to twelve decimals, for the rule and the books alike. Zero, at
+    /// which nothing converts, when it does not fit.
+    pub(crate) fn rate(&self) -> u64 {
+        (self.reference.usd_per_cad.checked_mul((RATE as u64).into()))
+            .and_then(|rate| rate.round().to_u64())
+            .unwrap_or(0)
+    }
+
+    /// `usd`, in whole cents, in Canadian dollars to the nearest cent.
+    pub(super) fn in_cad(&self, usd: Decimal) -> Result<Decimal, String> {
+        let cad =
+            convert(cents(usd.abs())?, self.rate()).ok_or("CAD value exceeds the cent book")?;
+        let cad = from_cents(cad);
+        Ok(if usd < Decimal::ZERO { -cad } else { cad })
     }
 
     /// The Canadian pool a purchase of `symbol` joins: the one stated for it,

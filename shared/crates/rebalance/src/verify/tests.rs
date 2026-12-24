@@ -236,6 +236,27 @@ fn a_canadian_loss_is_barred_by_a_purchase_of_its_pool_and_a_us_loss_only_is_not
 }
 
 #[test]
+fn the_books_convert_at_the_rate_to_twelve_decimals_to_the_nearest_cent() {
+    let booked = |rate: &str| {
+        let mut v = example();
+        v["tax"]["reference"]["usd_per_cad"] = json!(rate);
+        let r = check(v);
+        assert!(r.violations.is_empty(), "{:?}", r.violations);
+        let sale = &r.sells[0];
+        let net = sale.gross_proceeds_usd - sale.commission_usd;
+        assert_eq!(net, Decimal::from(99));
+        (sale.cad_proceeds, r.purchases[0].basis_cad)
+    };
+    // 99 and 91 US dollars over 0.731234567891: 135.387... and 124.447...
+    let rounded = booked("0.731234567891");
+    assert_eq!(
+        rounded,
+        (Some(Decimal::new(13539, 2)), Some(Decimal::new(12445, 2)))
+    );
+    assert_eq!(booked("0.7312345678912345678"), rounded);
+}
+
+#[test]
 fn negative_canadian_proceeds_are_a_canadian_loss() {
     let negative = |commission: &str| {
         let mut v = example();

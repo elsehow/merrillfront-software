@@ -155,12 +155,8 @@ fn canadian_needs(request: &Request, pools: &BTreeMap<&str, Pool>, at: usize) ->
         return 0;
     };
     let piece = cash_rows::smallest(request.lots[at].quantity);
-    // The rate to the nearest unit; at one that does not fit no cents are enough.
-    let rate = (tax.reference.usd_per_cad.checked_mul(rule::US_RATE.into()))
-        .and_then(|rate| rate.round().to_u64())
-        .unwrap_or(0);
     let needs = (pool.costs.iter())
-        .map(|&cost| cash_rows::needs(piece, [pool.shares, cost], rate, pool.lots));
+        .map(|&cost| cash_rows::needs(piece, [pool.shares, cost], tax.rate(), pool.lots));
     needs.max().unwrap_or(0)
 }
 
