@@ -1,4 +1,4 @@
-//! Dated employee contribution and standard benefit parameters outside Quebec.
+//! Dated employee contribution parameters outside Quebec.
 //! Base amounts are Canadian dollars. Apply table indices and FX only once,
 //! at the point that constructs the tax return. See data/tax/ca/cpp_ei_2025.yaml
 //! and data/tax/ca/cpp_ei_2026.yaml.
@@ -8,8 +8,7 @@ use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
-/// A year's row. `None` is a figure the year's sources do not state: EI's
-/// standard benefit rate, which only a projection's benefit reads.
+/// A year's row.
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Schedule {
     pub year: i32,
@@ -21,8 +20,6 @@ pub struct Schedule {
     pub cpp2_ppm: u32,
     pub ei_ppm: u32,
     pub insurable: u32,
-    pub replacement_ppm: Option<u32>,
-    pub weekly: Option<u32>,
 }
 
 impl Schedule {
@@ -43,20 +40,6 @@ impl Schedule {
             ei: self.ei_ppm.into(),
         }
     }
-
-    /// EI Act ss. 14 and 17 (`taxes::payroll::weekly_benefit`). Benefits enter income under ITA § 56(1)(a)(iv).
-    /// The projection uses level weekly pay. Earnings here are annual CAD cents; the benefit is whole dollars.
-    pub fn standard_weekly(&self, annual_cents: u64) -> u32 {
-        let replacement = self
-            .replacement_ppm
-            .unwrap_or_else(|| panic!("the {} payroll row states no benefit rate", self.year));
-        let weekly = taxes::payroll::weekly_benefit(
-            &self.nominal(),
-            replacement.into(),
-            annual_cents.into(),
-        );
-        u32::try_from(weekly).expect("a weekly benefit fits in whole dollars")
-    }
 }
 
 #[derive(Deserialize)]
@@ -65,7 +48,6 @@ struct Table {
     cpp: Cpp,
     ei: Ei,
     first_additional: Decimal,
-    standard_replacement: Option<Decimal>,
     changes: Vec<Change>,
 }
 #[derive(Deserialize)]
@@ -109,8 +91,6 @@ fn rows(t: Table) -> Vec<Schedule> {
         cpp2_ppm: ppm(t.cpp.cpp2_rate_employee),
         ei_ppm: ppm(t.ei.rate_employee),
         insurable: t.ei.maximum_insurable_earnings,
-        replacement_ppm: t.standard_replacement.map(ppm),
-        weekly: None,
     };
     let mut all = vec![row];
     for change in t.changes {
@@ -123,12 +103,9 @@ fn rows(t: Table) -> Vec<Schedule> {
         row.insurable = change.insurable.unwrap_or(row.insurable);
         all.push(row);
     }
-    for p in &mut all {
+    for p in &all {
         assert!(p.exemption < p.ympe && p.ympe < p.yampe && p.insurable > 0);
         assert!(p.first_ppm < p.cpp_ppm);
-        if p.replacement_ppm.is_some() {
-            p.weekly = Some(p.standard_weekly(u64::MAX));
-        }
     }
     all
 }

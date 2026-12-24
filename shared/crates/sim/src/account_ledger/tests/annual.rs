@@ -173,7 +173,7 @@ fn annual_tax_requires_an_explicit_plan_owner() {
     let open = |plans: &[Option<MemberId>]| Ledger::open_with_owners(&o, &r, &facts, plans);
     assert!(open(&[None; 3]).is_err());
     assert!(open(&[Some(facts.filers[1]), None, None]).is_err());
-    assert!(open(&[None, Some(MemberId::from_path_local(9, 9)), None]).is_err());
+    assert!(open(&[None, Some(MemberId::from_u128(9)), None]).is_err());
     assert!(open(&[None, Some(facts.filers[0]), None]).is_ok());
 }
 

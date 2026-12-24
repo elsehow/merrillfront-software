@@ -424,7 +424,5 @@ fn the_2025_payroll_row_is_its_own() {
         (row.first_ppm, row.cpp2_ppm, row.yampe),
         (10_000, 40_000, 81_200)
     );
-    // The CRA's page does not state the EI standard benefit rate.
-    assert!(row.replacement_ppm.is_none());
     assert_eq!(in_force(2026).unwrap().year, 2026);
 }

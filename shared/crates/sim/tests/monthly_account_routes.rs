@@ -17,9 +17,9 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
     let essential = [4_000, 2_400];
     let flexible = [1_000, 1_200];
     // The stock lot is the first filer's.
-    let [ada, ben] = [1, 2].map(|n| MemberId::from_path_local(1, n));
+    let [ada, ben] = [1, 2].map(MemberId::from_u128);
     let opening = Opening {
-        start: YearMonth::from_date(start),
+        start: YearMonth::new(2030, 3).unwrap(),
         accounts: vec![Treatment::Taxable],
         account_names: vec!["taxable".into()],
         account_funds: vec![None],

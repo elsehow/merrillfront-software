@@ -12,6 +12,6 @@ pub mod time;
 pub mod year_month;
 
 pub use asset_class::AssetClass;
-pub use contribution_share::{ContributionShare, ContributionShares};
+pub use contribution_share::ContributionShares;
 pub use tax_attribution::TaxAttribution;
 pub use year_month::YearMonth;

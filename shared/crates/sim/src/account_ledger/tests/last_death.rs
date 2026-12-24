@@ -140,7 +140,7 @@ fn a_path_states_its_own_deaths_on_a_copy_of_the_book() {
     assert!(b.state_deaths(death(6), last(5)).is_err());
     assert!(b.state_deaths(None, last(5)).is_err());
     let mut stranger = death(5).unwrap();
-    stranger.died = MemberId::from_path_local(9, 9);
+    stranger.died = MemberId::from_u128(9);
     assert!(b.state_deaths(Some(stranger), None).is_err());
     // A refusal leaves what was stated.
     assert_eq!(b.end_of_run(24), 11);

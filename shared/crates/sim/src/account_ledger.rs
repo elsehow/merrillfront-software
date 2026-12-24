@@ -1310,10 +1310,7 @@ mod tests {
 
     /// The two filers of the invented household, Ada and Ben.
     fn filers() -> [MemberId; 2] {
-        [
-            MemberId::from_path_local(1, 1),
-            MemberId::from_path_local(1, 2),
-        ]
+        [1, 2].map(MemberId::from_u128)
     }
 
     /// The first filer owns every pretax plan.
@@ -1930,7 +1927,7 @@ mod tests {
         }));
         assert!(bad(|o| o.balances[0].units = [1, 0]));
         assert!(bad(|o| o.lots[0].pool = "NOWHERE".into()));
-        assert!(bad(|o| o.lots[0].owner = MemberId::from_path_local(1, 3)));
+        assert!(bad(|o| o.lots[0].owner = MemberId::from_u128(3)));
         assert!(bad(|o| o.lots[0].share_parts = 0));
         assert!(bad(|o| o.lots[0].share_parts = u64::MAX));
         assert!(bad(|o| o.lots[0].us_cost = u64::MAX));

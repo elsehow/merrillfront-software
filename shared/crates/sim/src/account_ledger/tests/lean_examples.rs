@@ -59,7 +59,7 @@ fn a_joint_account_divides_its_gain_equally() {
     // Core/Shares/Spec.lean: a jointly held account's equal weights divide
     // the $9,000 gain as $4,500 each.
     let [a, b] = ada_ben();
-    let joint = TaxAttribution::joint_and_several(BTreeSet::from([a, b])).unwrap();
+    let joint = TaxAttribution::JointAndSeveral(BTreeSet::from([a, b]).try_into().unwrap());
     let gains = gain_of_a_sale(joint);
     assert_eq!(gains, [[0., 4_500., 4_500.], [0., 4_500., 4_500.]]);
 }

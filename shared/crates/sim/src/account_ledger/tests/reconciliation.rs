@@ -27,7 +27,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
     let year_two = [0, 200_000, 120_000].map(Decimal::from);
 
     let mut opening = opening(positions);
-    opening.start = YearMonth::from_date(december);
+    opening.start = YearMonth::new(2030, 12).unwrap();
     let mut scheduled = household(&opening, &rules()).unwrap();
 
     // This is the proved assessment of the two years' gains, with no sale on

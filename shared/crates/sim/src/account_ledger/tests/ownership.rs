@@ -1,8 +1,6 @@
 use super::*;
 use domain::{
-    contribution_share::{ContributionShare, ContributionShares},
-    id::MemberId,
-    tax_attribution::TaxAttribution,
+    contribution_share::ContributionShares, id::MemberId, tax_attribution::TaxAttribution,
 };
 use rust_decimal::Decimal;
 
@@ -12,16 +10,12 @@ fn joint() -> Ownership {
 
 /// Two filers' joint account, the first with `share` of it.
 fn joint_with(share: Decimal) -> Ownership {
-    let a = MemberId::from_path_local(1, 1);
-    let b = MemberId::from_path_local(1, 2);
-    let shares = ContributionShares::new(BTreeMap::from([
-        (a, ContributionShare::new(share).unwrap()),
-        (b, ContributionShare::new(Decimal::ONE - share).unwrap()),
-    ]))
-    .unwrap();
+    let a = MemberId::from_u128(1);
+    let b = MemberId::from_u128(2);
+    let shares = BTreeMap::from([(a, share), (b, Decimal::ONE - share)]);
     Ownership {
         filers: [a, b],
-        taxable: TaxAttribution::joint(shares).unwrap(),
+        taxable: TaxAttribution::Joint(ContributionShares::new(shares).unwrap()),
         first_death: Some(FirstDeath {
             month: 5,
             died: a,
@@ -34,7 +28,7 @@ fn joint_with(share: Decimal) -> Ownership {
 fn ownership_cannot_name_an_unassessed_third_person() {
     let mut f = joint();
     let o = opening(vec![]);
-    let stranger = MemberId::from_path_local(1, 3);
+    let stranger = MemberId::from_u128(3);
     f.taxable = TaxAttribution::SoleOwner(stranger);
     assert!(attributed(&o, &rules(), &f).is_err());
     let mut f = joint();

@@ -166,7 +166,8 @@ impl Filers {
             if total <= Decimal::ZERO || weights.iter().any(|(id, _)| !ids.contains(id)) {
                 return Err("tax attribution must name the joint filers");
             }
-            let part = holding.weight_of(ids[0]) * Decimal::from(WHOLE);
+            let first = weights.iter().filter(|(id, _)| *id == ids[0]);
+            let part = first.map(|(_, weight)| *weight).sum::<Decimal>() * Decimal::from(WHOLE);
             let first = (part / total)
                 .to_u64()
                 .filter(|units| Decimal::from(*units) * total == part)

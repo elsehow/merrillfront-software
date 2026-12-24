@@ -24,16 +24,6 @@ fn the_2025_lean_inputs_match_that_year_s_row() {
 }
 
 #[test]
-fn standard_ei_claims_round_at_half_dollars() {
-    // EI Act ss. 6(2), 14. $10 per week × 55% is exactly $5.50.
-    let p = projected(2026);
-    assert_eq!(p.standard_weekly(51_999), 5);
-    assert_eq!(p.standard_weekly(52_000), 6);
-    assert_eq!(p.standard_weekly(u64::MAX), 729);
-    assert_eq!(projected(2027).standard_weekly(u64::MAX), 749);
-}
-
-#[test]
 fn the_2027_row_gives_the_published_maxima_and_a_worked_payment() {
     // CRA T4127, 124th Edition, effective January 1, 2027: $4,209.00, $428.00 and $1,161.12.
     use taxes::payroll::{Sofar, max_cpp, max_cpp2, max_ei, pay};

@@ -19,19 +19,6 @@ impl YearMonth {
         Ok(Self(d))
     }
 
-    /// Construct from a [`crate::time::Date`], truncating to its first-of-month.
-    /// Infallible: `Date` already guarantees a valid (year, month).
-    pub fn from_date(date: crate::time::Date) -> Self {
-        Self::from_ym_infallible(date.year(), date.month())
-    }
-
-    /// Internal infallible constructor for a month known to be valid (1..=12).
-    fn from_ym_infallible(year: i32, month: u32) -> Self {
-        let d = NaiveDate::from_ymd_opt(year, month, 1)
-            .expect("internal YearMonth arithmetic produced an invalid month");
-        Self(d)
-    }
-
     pub fn year(&self) -> i32 {
         self.0.year()
     }
@@ -99,11 +86,5 @@ mod tests {
         assert!(ym(2026, 1) < ym(2026, 2));
         assert!(ym(2026, 12) < ym(2027, 1));
         assert!(ym(2025, 12) < ym(2026, 1));
-    }
-
-    #[test]
-    fn from_date_truncates_to_first_of_month() {
-        let d = crate::time::Date::from_ymd(2026, 5, 15).unwrap();
-        assert_eq!(YearMonth::from_date(d), ym(2026, 5));
     }
 }
