@@ -37,6 +37,7 @@ fn the_proof_is_about_these_books() {
             "src/rounding.rs",
             "src/basket.rs",
             "src/choice.rs",
+            "src/companies.rs",
             "src/postings.rs",
             "src/year.rs",
             "src/ledger.rs",
@@ -74,6 +75,7 @@ fn public_book_operations_have_proof_links() {
                 && !row.starts_with("rounding.")
                 && !row.starts_with("basket.")
                 && !row.starts_with("choice.")
+                && !row.starts_with("companies.")
                 && !row.starts_with("postings.")
                 && !row.starts_with("year.")
                 && !row.starts_with("ledger.")
@@ -114,6 +116,10 @@ fn public_order_and_rounding_operations_have_proof_links() {
         ),
         ("basket", include_str!("../../../spec/rust/src/basket.rs")),
         ("choice", include_str!("../../../spec/rust/src/choice.rs")),
+        (
+            "companies",
+            include_str!("../../../spec/rust/src/companies.rs"),
+        ),
         ("year", include_str!("../../../spec/rust/src/year.rs")),
         (
             "withholding",

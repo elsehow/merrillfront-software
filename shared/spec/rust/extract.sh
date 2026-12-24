@@ -48,6 +48,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::choice::purchases --start-from books::choice::order \
     --start-from books::choice::book --start-from books::choice::set_aside \
     --start-from books::choice::turns --start-from books::choice::raise \
+    --start-from books::companies::trim \
     --start-from books::basket::REPLACEMENT_DAYS --start-from books::basket::SCREENING_DAYS \
     --start-from books::postings::sells_before --start-from books::postings::cost_of_a_share \
     --start-from books::postings::worth --start-from books::postings::units_to_raise \
@@ -114,7 +115,7 @@ sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
 sed -i "s|'$(cd .. && pwd)/|'../|" ../Merrillfront/Core/Extracted/Books.lean
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
-  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/choice.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/paying.rs src/withholding.rs ../taxes/src/lib.rs ../taxes/src/holding.rs ../taxes/src/returns/sales.rs ../taxes/src/account.rs ../Merrillfront/Core/Extracted/Books.lean; do
+  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/choice.rs src/companies.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/paying.rs src/withholding.rs ../taxes/src/lib.rs ../taxes/src/holding.rs ../taxes/src/returns/sales.rs ../taxes/src/account.rs ../Merrillfront/Core/Extracted/Books.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml

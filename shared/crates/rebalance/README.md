@@ -17,15 +17,14 @@ target: its weight in the benchmark fund times the household's stock, read
 through the same fund look-through as the company review. Holdings above a
 target are that company's excess. The rule sells in three steps: the stock
 band (above the band it sells stock and buys the bond fund, below it sells
-bonds and buys the benchmark fund), the company limit (a company further from its
+bonds and buys the benchmark fund), the excess (more is sold, and the benchmark
+fund bought, only while a sale carries no more gain or loss per dollar of excess
+removed than the stated price; a security sold only for this, for less than the
+minimum order, is left out once) and the company limit (a company further from its
 policy target than the limit, above or below, is brought back to it whatever the
-gain, on the company review's own measure) and the excess
-(more is sold, and the benchmark fund bought, only while a sale carries no
-more gain or loss per dollar of excess removed than the stated price). Sales
-are ordered by gain or loss per dollar of excess removed, lowest first. A fund
-is sold lot by lot; a directly held stock as one piece, its cheapest lots up to
-its company's excess, and only when the piece is worth an order. A directly
-held stock waits for the long-term rate. Sales are whole shares, but for a full
+gain, on the company review's own measure, and one no offered lot can move is
+named). Each stock sale is of the lot with the least gain or loss per dollar it
+moves. A directly held stock waits for the long-term rate. Sales are whole shares, but for a full
 exit: a sale that leaves a security only parts of a share sells every lot of it
 in full, parts of a share and lots under one share included; a walk closest to
 cost reaches the lots under one share last, so a security held only in them is

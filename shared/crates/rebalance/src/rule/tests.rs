@@ -214,22 +214,27 @@ fn an_excess_sale_below_the_minimum_is_left_out() {
 }
 
 #[test]
-fn a_direct_stock_is_sold_as_one_piece_up_to_its_excess() {
-    // Company a: 1,000 direct plus 3,500 through WORLD against a target of 4,000.
-    let basket = run(request(
-        holdings(&[
-            ("WORLD", "Equity", "7000"),
-            ("AAA", "Equity", "1000"),
-            ("BONDS", "Bond", "2000"),
-        ]),
-        json!([
-            lot(0, "AAA", "5", "100", "450"),
-            lot(1, "AAA", "5", "100", "500")
-        ]),
-    ));
+fn a_direct_stock_is_sold_lot_by_lot_until_its_company_is_on_target() {
+    // Company a: 2,000 direct plus 3,000 through WORLD against a target of 4,000.
+    let ask = |basis: &str| {
+        sold(&run(request(
+            holdings(&[
+                ("WORLD", "Equity", "6000"),
+                ("AAA", "Equity", "2000"),
+                ("BONDS", "Bond", "2000"),
+            ]),
+            json!([
+                lot(0, "AAA", "12", "100", basis),
+                lot(1, "AAA", "8", "100", "800")
+            ]),
+        )))
+    };
     // Half of each dollar sold is excess, because the benchmark bought back is
-    // half company a. The lot at cost goes; the other is not needed.
-    assert_eq!(sold(&basket), [(1, d("5"), Reason::Excess)]);
+    // half company a: all twenty shares remove the 1,000. The lot at cost goes
+    // first, and the other when its gain is within the price.
+    let excess = |at, shares| (at, d(shares), Reason::Excess);
+    assert_eq!(ask("1080"), [excess(1, "8"), excess(0, "12")]);
+    assert_eq!(ask("900"), [excess(1, "8")]);
 }
 
 #[test]
@@ -324,10 +329,11 @@ fn a_company_below_the_limit_is_raised_by_selling_what_holds_least_of_it() {
         ]),
     );
     value["max_company_drift_weight"] = json!("0.10");
+    value["rebalancing_rule"]["max_gain_per_excess"] = json!("0");
     let basket = run(value);
-    // Each dollar moved into WORLD adds 30 cents of b: 27 shares of EAST, the
-    // cheaper lot, bring b to 990 below. That leaves a 1,350 above, and seven
-    // shares of AAA bring it to the limit of 1,000.
+    // No sale is within the price. Each dollar moved into WORLD adds 30 cents of
+    // b: 27 shares of EAST, the cheaper lot, bring b to 990 below. That leaves a
+    // 1,350 above, and seven shares of AAA bring it to the limit of 1,000.
     assert_eq!(
         sold(&basket),
         [
@@ -343,14 +349,15 @@ fn a_lot_sold_in_two_steps_is_one_row() {
     let mut value = request(
         holdings(&[
             ("WORLD", "Equity", "5000"),
-            ("AAA", "Equity", "3000"),
-            ("BONDS", "Bond", "2000"),
+            ("AAA", "Equity", "4000"),
+            ("BONDS", "Bond", "1000"),
         ]),
-        json!([lot(0, "AAA", "30", "100", "3000")]),
+        json!([lot(0, "AAA", "40", "100", "1000")]),
     );
     value["max_company_drift_weight"] = json!("0.10");
-    // Ten shares bring company a to the limit; ten more remove the excess that is left, at no gain.
-    assert_eq!(sold(&run(value)), [(0, d("20"), Reason::CompanyLimit)]);
+    // The band sells nine shares for bonds. Company a is then 1,600 above its
+    // part of the 8,000, and twelve more bring it to the limit of 1,000.
+    assert_eq!(sold(&run(value)), [(0, d("21"), Reason::Band)]);
 }
 
 #[test]
@@ -386,11 +393,12 @@ fn a_sale_that_leaves_only_parts_of_a_share_exits_the_security() {
             lot(1, "EAST", "0.5", "100", "50")
         ]),
     );
-    // The band sells every whole share of EAST, so every lot of it goes in
-    // full: lot 0's part of a share, and lot 1, under one share.
+    // The band sells nine shares and the excess the other whole shares of EAST,
+    // so every lot of it goes in full: lot 0's part of a share, and lot 1,
+    // under one share.
     assert_eq!(
         sold(&run(value.clone())),
-        [(0, d("30.75"), Reason::Band), (1, d("0.5"), Reason::Band)]
+        [(0, d("30.75"), Reason::Band), (1, d("0.5"), Reason::Excess)]
     );
     // With a lot of EAST that is not offered, EAST cannot be exited: shares
     // are whole and never more than the lot holds.

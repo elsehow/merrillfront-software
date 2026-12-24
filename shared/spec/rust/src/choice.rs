@@ -788,7 +788,7 @@ pub struct Holding {
 }
 
 /// `figure` over `per`, rounded up.
-fn up(figure: u128, per: u128) -> u128 {
+pub(crate) fn up(figure: u128, per: u128) -> u128 {
     let whole = figure / per;
     if figure % per == 0 {
         whole
@@ -878,7 +878,12 @@ fn over(figure: u128, scale: u32, per: u128) -> Option<u64> {
 }
 
 /// The order of `security` when `sold` units of each of `offers` join `before`.
-fn joined(offers: &[Offer], sold: &[u64], security: usize, before: Sold) -> Option<Sold> {
+pub(crate) fn joined(
+    offers: &[Offer],
+    sold: &[u64],
+    security: usize,
+    before: Sold,
+) -> Option<Sold> {
     let mut all = before;
     let mut j = 0;
     while j < offers.len() {

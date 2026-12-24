@@ -279,9 +279,9 @@ end Orders
 /-! ## The translated functions -/
 
 /-- What `g` adds up to over the first `j`. -/
-private def first {n : ℕ} (g : Fin n → ℕ) (j : ℕ) : ℕ := ∑ a, if a.val < j then g a else 0
+def first {n : ℕ} (g : Fin n → ℕ) (j : ℕ) : ℕ := ∑ a, if a.val < j then g a else 0
 
-private theorem first_succ {n : ℕ} (g : Fin n → ℕ) {j : ℕ} (h : j < n) :
+theorem first_succ {n : ℕ} (g : Fin n → ℕ) {j : ℕ} (h : j < n) :
     first g (j + 1) = first g j + g ⟨j, h⟩ := by
   have each : ∀ a : Fin n, (if a.val < j + 1 then g a else 0) =
       (if a.val < j then g a else 0) + if a = ⟨j, h⟩ then g a else 0 := by
@@ -297,10 +297,10 @@ private theorem first_succ {n : ℕ} (g : Fin n → ℕ) {j : ℕ} (h : j < n) :
   rw [Finset.sum_congr rfl fun a _ => each a, Finset.sum_add_distrib]
   simp
 
-private theorem first_all {n : ℕ} (g : Fin n → ℕ) {j : ℕ} (h : n ≤ j) : first g j = ∑ a, g a :=
+theorem first_all {n : ℕ} (g : Fin n → ℕ) {j : ℕ} (h : n ≤ j) : first g j = ∑ a, g a :=
   Finset.sum_congr rfl fun a _ => ite_eq_left (lt_of_lt_of_le a.isLt h)
 
-private theorem taken_at {n : ℕ} {sold : Slice U64} {j : Usize} (hj : j.val < n)
+theorem taken_at {n : ℕ} {sold : Slice U64} {j : Usize} (hj : j.val < n)
     (len : sold.val.length = n) :
     Slice.index_usize sold j ⦃ x => x.val = takenOf sold.val (⟨j.val, hj⟩ : Fin n) ⦄ := by
   have h : j.val < sold.val.length := by omega
@@ -308,15 +308,15 @@ private theorem taken_at {n : ℕ} {sold : Slice U64} {j : Usize} (hj : j.val < 
   rw [hx]
   simp [takenOf, List.getElem?_eq_getElem h]
 
-private theorem lot_at {offers : Slice Offer} {j : Usize} (h : j.val < offers.val.length) :
+theorem lot_at {offers : Slice Offer} {j : Usize} (h : j.val < offers.val.length) :
     Slice.index_usize offers j ⦃ x => x = lotsOf offers ⟨j.val, h⟩ ⦄ :=
   WP.spec_mono (Slice.index_usize_spec offers j h) fun _ e => e
 
-private theorem next_ {j : Usize} {n : ℕ} (h : j.val < n) (most : n ≤ Usize.max) :
+theorem next_ {j : Usize} {n : ℕ} (h : j.val < n) (most : n ≤ Usize.max) :
     (j + 1#usize : Result Usize) ⦃ j1 => j1.val = j.val + 1 ⦄ :=
   WP.spec_mono (Usize.add_spec (x := j) (y := 1#usize) (by scalar_tac)) fun _ e => by simpa using e
 
-private theorem joined_spec (offers : Slice Offer) (sold : Slice U64) (s : Usize) (b : Sold)
+theorem joined_spec (offers : Slice Offer) (sold : Slice U64) (s : Usize) (b : Sold)
     (len : sold.val.length = offers.val.length) :
     joined offers sold s b ⦃ r => ∀ v, r = some v →
       v.units.val = b.units.val + ofSecurity (lotsOf offers) s.val (fun _ => 1) (takenOf sold.val) ∧

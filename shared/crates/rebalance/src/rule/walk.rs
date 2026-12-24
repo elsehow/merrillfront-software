@@ -1,6 +1,7 @@
 //! A sleeve's lots as the proved rule reads them (`books::choice`, proved in
 //! `OneBasket.lean`, `OneBasketBand.lean` and `OneBasketCash.lean` of
-//! `shared/spec/Merrillfront/Household`).
+//! `shared/spec/Merrillfront/Household`) and the company steps
+//! (`books::companies`, proved in `OneBasketCompanies.lean`).
 //! This file only turns decimals and dates into its integers and its units back
 //! into shares; the order and what is sold are the proved functions'.
 //!
@@ -16,17 +17,17 @@
 //! lot is refused, by its reference, only when ten times its worth, or its
 //! cost, passes 128 bits: with fourteen decimals, about a hundred trillion
 //! dollars.
-use super::Lot;
+use super::{Lot, Reason};
 use crate::cash_rows::{PRICE_DIGITS, SHARE_UNIT, Securities};
 use crate::gate::day;
 use books::broker_cash::Charges;
 use books::choice::{self, Offer, reached_before};
+use books::companies::{self, Companies, Terms, WHOLE};
 use chrono::NaiveDate;
 use portfolio::units::shares;
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive;
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use tax::us::cap_gains::long_term_anniversary;
 
 /// The decimal places of a share unit.
@@ -38,14 +39,15 @@ fn units(v: Decimal, places: u32) -> Option<u128> {
     books::rounding::units(magnitude, v.scale(), places, false)
 }
 
-/// `v` in units of ten to minus `places`, rounded up.
-fn units_up(v: Decimal, places: u32) -> Option<u128> {
-    let finer = v.scale().saturating_sub(places);
-    let digits = places - (v.scale() - finer);
-    let magnitude = u128::try_from(v.mantissa()).ok()?;
-    magnitude
-        .div_ceil(10u128.checked_pow(finer)?)
-        .checked_mul(10u128.checked_pow(digits)?)
+/// `v` in the parts of a dollar the company steps count in, to the nearest.
+pub(super) fn parts(v: Decimal) -> Result<u64, String> {
+    (units(v, WHOLE.ilog10()).and_then(|v| u64::try_from(v).ok())).ok_or(TOO_LARGE.into())
+}
+
+/// `v` dollars in cents times those parts, to the nearest; nothing when a
+/// rounded conversion left it below zero.
+pub(super) fn cent_parts(v: Decimal) -> Result<u128, String> {
+    units(v.max(Decimal::ZERO), WHOLE.ilog10() + 2).ok_or(TOO_LARGE.into())
 }
 
 /// Whether the walk reads `lot` as worth nothing: at a price of nothing, or
@@ -90,12 +92,21 @@ const TOO_LARGE: &str = "the dollars a walk over the lots counts do not fit";
 pub(super) struct Sleeve {
     /// In the order of the walk.
     offers: Vec<Offer>,
-    /// The place of each offer among the lots the sleeve was made of, and the
-    /// offer of each place.
+    /// The place of each offer among the lots the sleeve was made of.
     places: Vec<usize>,
-    at: Vec<usize>,
-    /// By place: the lot's share units.
-    whole: Vec<u64>,
+}
+
+/// What a review sells of its stock lots.
+pub(super) struct Trim {
+    pub sold: Sales,
+    /// The step that first sold of each lot, by its place.
+    pub reasons: BTreeMap<usize, Reason>,
+    /// The lots of the securities whose excess sales come to less than an order.
+    pub small: Vec<usize>,
+    /// The companies no sale brings back to the limit.
+    pub beyond: Vec<usize>,
+    /// The dollars the band wanted beyond all the lots.
+    pub short: Decimal,
 }
 
 impl Sleeve {
@@ -107,7 +118,7 @@ impl Sleeve {
         kept: &BTreeSet<String>,
         as_of: NaiveDate,
     ) -> Result<Self, String> {
-        let (mut found, mut whole) = (vec![], vec![]);
+        let mut found = vec![];
         for lot in offered {
             let read = read(lot, securities[lot.symbol.as_str()], as_of);
             let offer = read.and_then(|read| {
@@ -125,7 +136,6 @@ impl Sleeve {
                     lot.lot, lot.symbol
                 ));
             };
-            whole.push(offer.left);
             found.push(offer);
         }
         let mut places: Vec<usize> = (0..found.len()).collect();
@@ -136,68 +146,76 @@ impl Sleeve {
                 Ordering::Greater
             }
         });
-        let mut at = vec![0; places.len()];
-        for (offer, place) in places.iter().enumerate() {
-            at[*place] = offer;
-        }
         Ok(Sleeve {
             offers: places.iter().map(|place| found[*place]).collect(),
             places,
-            at,
-            whole,
         })
     }
 
-    /// The places of the lots in the order the walk reaches them.
-    pub(super) fn order(&self) -> &[usize] {
-        &self.places
-    }
-
-    /// The whole shares left of the lot at `place`, when it has one.
-    pub(super) fn left(&self, place: usize) -> Option<Decimal> {
-        let shares = self.offers[self.at[place]].left / SHARE_UNIT;
-        (shares > 0).then(|| shares.into())
-    }
-
-    /// Leave the lot at `place` out of the sleeve, or offer all of it again.
-    pub(super) fn offer(&mut self, place: usize, offered: bool) {
-        self.offers[self.at[place]].left = if offered { self.whole[place] } else { 0 };
-    }
-
-    /// Sell `shares` whole shares of the lot at `place`, and what that brings
-    /// along (`choice::units_sold`).
-    pub(super) fn sell(&mut self, place: usize, shares: Decimal) -> Result<Sales, String> {
-        // A decimal zero can carry a sign, which no integer reads.
-        if shares.is_zero() {
-            return Ok(vec![]);
-        }
-        let mut taken = vec![0; self.offers.len()];
-        taken[self.at[place]] = shares.to_u64().ok_or(TOO_LARGE)?;
-        let sold = choice::units_sold(&self.offers, SHARE_UNIT, &taken);
-        self.note(sold.ok_or(TOO_LARGE)?)
-    }
-
-    /// Sell down the walk to its first point worth `wanted` dollars, or all of
-    /// it (`choice::sell_down`), and return the sales in the walk's order; with
-    /// `one_lot`, no further than the nearest lot with a whole share.
+    /// Sell down the walk to its first point worth `wanted` cents, or all of
+    /// it (`choice::sell_down`). Returns the sales in the walk's order, and the
+    /// dollars still wanted when that is all.
     ///
     /// The proved function answers whenever the offers are in order and all
     /// that is left is worth less than 2^128: the references of the lots are
     /// distinct, so their order is strict, and [`Sleeve::new`] held every lot's
     /// worth to a tenth of that. So a refusal needs many lots of about 10^14
     /// dollars each.
-    pub(super) fn sell_down(&mut self, wanted: Decimal, one_lot: bool) -> Result<Sales, String> {
-        // Every worth is a whole number of units, so it covers `wanted` when it
-        // covers the next whole number of them. `wanted` can be finer than a
-        // unit: it can be what sales of the other sleeve left.
-        let mut need = units_up(wanted, choice::MONEY).ok_or(TOO_LARGE)?;
-        let nearest = self.offers.iter().find(|offer| offer.left >= SHARE_UNIT);
-        if let Some(nearest) = nearest.filter(|_| one_lot) {
-            let shares = nearest.left - nearest.left % SHARE_UNIT;
-            need = need.min(nearest.price * u128::from(shares));
+    pub(super) fn sell_down(&mut self, wanted: u64) -> Result<(Sales, Decimal), String> {
+        let need = u128::from(wanted).checked_mul(choice::CENT);
+        let need = need.ok_or(TOO_LARGE)?;
+        let sold = choice::sell_down(&self.offers, SHARE_UNIT, need).ok_or(TOO_LARGE)?;
+        let short = self.missing(wanted, &sold)?;
+        Ok((self.note(sold)?, short))
+    }
+
+    /// What a review sells of a sleeve of stock, `wanted` cents of it for the
+    /// band (`companies::trim`), in the walk's order.
+    pub(super) fn trim(
+        &mut self,
+        companies: &Companies,
+        terms: &Terms,
+        wanted: u64,
+    ) -> Result<Trim, String> {
+        let found = companies::trim(companies, terms, &self.offers, SHARE_UNIT, wanted);
+        let found = found.ok_or(TOO_LARGE)?;
+        let short = self.missing(wanted, &found.band)?;
+        let (mut reasons, mut small) = (BTreeMap::new(), vec![]);
+        for (offer, place) in self.places.iter().enumerate() {
+            let reason = if found.band[offer] > 0 {
+                Reason::Band
+            } else if found.excess[offer] > 0 {
+                Reason::Excess
+            } else {
+                Reason::CompanyLimit
+            };
+            reasons.insert(*place, reason);
+            if found.chosen[offer] > found.excess[offer] {
+                small.push(*place);
+            }
         }
-        let sold = choice::sell_down(&self.offers, SHARE_UNIT, need);
-        self.note(sold.ok_or(TOO_LARGE)?)
+        let beyond = (0..found.beyond.len()).filter(|at| found.beyond[*at]);
+        Ok(Trim {
+            beyond: beyond.collect(),
+            sold: self.note(found.sold)?,
+            reasons,
+            small,
+            short,
+        })
+    }
+
+    /// The dollars by which `sold` units of each offer fall short of `wanted`
+    /// cents.
+    fn missing(&self, wanted: u64, sold: &[u64]) -> Result<Decimal, String> {
+        let need = u128::from(wanted).checked_mul(choice::CENT);
+        let mut need = need.ok_or(TOO_LARGE)?;
+        for (offer, units) in self.offers.iter().zip(sold) {
+            need = need.saturating_sub(offer.price * u128::from(*units));
+        }
+        // To the next hundred-millionth of a dollar, for a decimal to hold it.
+        let short =
+            i128::try_from(need.div_ceil(choice::CENT / 1_000_000)).map_err(|_| TOO_LARGE)?;
+        Ok(Decimal::from_i128_with_scale(short, 8).normalize())
     }
 
     /// Sell down the walk, share by share, to its first point whose booked
