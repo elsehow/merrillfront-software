@@ -44,7 +44,6 @@ fn uncovered(mandate: &Value) -> bool {
 fn the_review_conserves_cash_and_freezes_the_target() {
     let result = reviewed(&fixture(), &[("A", -250), ("B", 240)], "0.70").unwrap();
     assert!(result.within_band);
-    assert!(!result.recommendation_eligible);
     assert_eq!(result.after.portfolio_usd.amount().to_string(), "1099.30");
     assert_eq!(result.after.cash.actual_usd.amount().to_string(), "109.30");
     assert_eq!(result.fixed_target_drift_usd["A"].to_string(), "55.00");

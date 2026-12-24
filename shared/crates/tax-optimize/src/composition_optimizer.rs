@@ -144,7 +144,6 @@ pub struct CompanyReview {
     pub fixed_target_drift_usd: BTreeMap<String, Decimal>,
     pub violations: Vec<String>,
     pub within_band: bool,
-    pub recommendation_eligible: bool,
     pub uncertainty: Option<UncertaintyReview>,
 }
 
@@ -300,7 +299,6 @@ pub fn review(
         fixed_target_drift_usd: drifts,
         within_band: violations.is_empty(),
         violations,
-        recommendation_eligible: false,
         uncertainty,
     })
 }

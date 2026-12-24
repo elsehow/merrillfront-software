@@ -62,8 +62,7 @@ not infer a fund's bond exposure from its name.
 
 The policy can be infeasible alongside the allocation, tax, cash or whole-share
 constraints. No optimal feasible solve means no successful company-constrained
-proposal. Order export gates still apply. The composition review always reports
-`recommendation_eligible: false`.
+proposal. Order export gates still apply.
 
 Bounded regression examples live in
 `shared/crates/tax-optimize/tests/composition_optimizer.rs`.

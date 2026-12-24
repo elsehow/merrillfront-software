@@ -126,10 +126,6 @@ pub struct DriftRow {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Coverage {
-    /// Known signed cash/financing/derivative fair value; not an unresolved gap.
-    pub reviewed_noncompany_nav_usd: Currency<USD>,
-    /// Company sensitivity beyond physical stock NAV, distinct from fair value.
-    pub derivative_company_exposure_usd: Currency<USD>,
     pub mapped_company_usd: Currency<USD>,
     pub unidentified_published_stock_usd: Currency<USD>,
     /// Complement of the published stock total. Not an inferred cash balance,
@@ -159,8 +155,6 @@ pub struct Coverage {
 impl Default for Coverage {
     fn default() -> Self {
         Self {
-            reviewed_noncompany_nav_usd: Currency::zero(),
-            derivative_company_exposure_usd: Currency::zero(),
             mapped_company_usd: Currency::zero(),
             unidentified_published_stock_usd: Currency::zero(),
             outside_published_stock_basis_usd: Currency::zero(),
