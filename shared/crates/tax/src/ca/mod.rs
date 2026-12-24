@@ -1,11 +1,10 @@
 //! Canada federal + BC provincial tax computation: ITA bracket dispatch,
-//! Basic Personal Amount non-refundable credit, dividend tax credit,
-//! T1 line items, and the carried net capital loss balance (`loss_bank`).
+//! Basic Personal Amount non-refundable credit, dividend tax credit
+//! and T1 line items.
 
 pub mod bc;
 pub mod federal;
 pub mod identical_property;
-pub mod loss_bank;
 pub mod payroll;
 
 use std::sync::LazyLock;

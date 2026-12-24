@@ -13,7 +13,7 @@ list and never the ones below.
 
 | Program | What it answers | Operations |
 |---|---|---|
-| `finplan-tax` | Tax questions about a household's facts. | `canadian_pools`, `canadian_opening_basis`, `canadian_loss_bank`, `year` (see `shared/docs/tax-program.md`) |
+| `finplan-tax` | Tax questions about a household's facts. | `canadian_pools`, `canadian_opening_basis`, `year` (see `shared/docs/tax-program.md`) |
 | `finplan-rebalance` | Which trades the rebalancing rule makes on a set of holdings, the review of a basket, and the company-drift views that feed its company limit. | `propose`, `rebalancing_rule`, `review` with `kind: "income"`, `composition_project`, `composition_optimizer`, `composition_review`, `rebalance_warnings`, `classify_securities` (`{"symbols": [...]}`) |
 | `finplan-tpaw-preview` | A lifetime forecast for a policy. | `tpaw-preview compare-policies --request FILE` |
 
