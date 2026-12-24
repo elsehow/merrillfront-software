@@ -308,9 +308,11 @@ The loss check is a proved function
 ([loss check proof](../../spec/Merrillfront/Household/BrokerLossCheck.lean)).
 After booking, the review gives it each booked sale in cents (gross proceeds,
 commission, released cost, and the Canadian proceeds and three Canadian costs),
-a number for each lot's symbol and Canadian pool, the lot acquisition days, the
-purchases' symbols and pools, the replacement groups as pairs and the 31-day
-screening window, and reports its first refusal as `wash_sale`. When it accepts,
+with the lots, purchases, Canadian pools and related pairs of the rule's own list
+and the 31-day screening window, and reports its first refusal as `wash_sale`. That
+list is read from the request once and is not cross-checked: the review checks
+the booked cents against it, and would not see a lot or a purchase missing from
+it. When it accepts,
 no sale at a loss in US or Canadian dollars stands beside a purchase of its
 symbol or of a symbol the groups relate to it, or of its pool for a
 Canadian loss, or beside a lot acquired within the
@@ -318,8 +320,7 @@ window of the order, before or after, that is of its symbol, of a related symbol
 or, for a Canadian loss, of its pool.
 
 The rule runs the same checks itself, through one set of conversions
-([`gate.rs`](src/gate.rs)) that the review uses too, so no caller has a basket
-without them. The purchases are the two funds and every fund the sheltered step
+([`gate.rs`](src/gate.rs)), so no caller has a basket without them. The purchases are the two funds and every fund the sheltered step
 buys (a positive entry of its plan), each security once and none in a Canadian
 pool; the acquisitions include each sheltered account's `last_bought`. So
 `replacements` must relate each sheltered fund to the taxable securities it
@@ -368,10 +369,9 @@ replaces.
    specification). There is no third choice. A request that gives the lots of
    one security two prices is refused.
 
-The review is given the same sheltered facts: `propose` passes each exchange as
-signed dollars of each fund, and each sheltered account's last purchases, so its
-loss check counts them as the rule did, and its company review
-takes the exchanges in as trades.
+The rule's list has the sheltered purchases, today's and each account's last, so
+the review's loss check counts them. `propose` also passes each exchange as signed
+dollars of each fund, and the company review takes them in as trades.
 
 Both windows come from
 [`books::basket`](../../spec/rust/src/basket.rs), proved equal to the 30 days of

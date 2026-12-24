@@ -1501,6 +1501,39 @@ fn proved_checks(request: &Request, basket: &Basket) -> ((u8, usize), (u8, usize
             }
         }
     }
+    // The list the review reads bars what this one does: each sale by itself, were
+    // it at a loss in US dollars or in Canadian dollars alone.
+    let beside = match gated(request).unwrap() {
+        Ok((_, screen, _)) => screen.beside(section, basket),
+        Err(reason) => panic!("{reason}"),
+    };
+    for (at, sale) in sales.iter().enumerate() {
+        for canadian in [false, true] {
+            let at_a_loss = |lot| Booked {
+                lot,
+                gross: 0,
+                commission: 0,
+                cost: u64::from(!canadian),
+                canadian,
+                ca_negative: false,
+                ca_proceeds: 0,
+                ca_cost0: 1,
+                ca_cost1: 1,
+                ca_cost2: 1,
+            };
+            let here = (&lots, &buys, &related, day(request.as_of));
+            let there = (
+                &beside.lots,
+                &beside.buys,
+                &beside.related,
+                crate::gate::day(request.as_of),
+            );
+            let [here, there] = [(sale.lot, here), (at, there)].map(|(lot, (l, b, r, today))| {
+                check_losses(&[at_a_loss(lot)], l, b, r, today, SCREENING_DAYS).0
+            });
+            assert_eq!(here, there, "sale {at}, canadian {canadian}");
+        }
+    }
     let barred: Vec<usize> = request.non_tradable.iter().map(|s| security(s)).collect();
     // A security bought in two accounts is one purchase to the purchase check.
     let mut bought: Vec<usize> = vec![];

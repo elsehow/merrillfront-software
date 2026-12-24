@@ -7,7 +7,7 @@
 //! days, and the windows are the proved `REPLACEMENT_DAYS` and `SCREENING_DAYS`.
 //!
 //! The rule runs the gate before it chooses a basket and on the basket it
-//! chose; the verifier runs the same conversions on the rows it booked.
+//! chose; the review checks the rows it booked against the same list (`Beside`).
 use std::collections::{BTreeMap, BTreeSet};
 
 use books::basket::{
@@ -163,6 +163,16 @@ impl Purchases {
         }
         days
     }
+}
+
+/// What the review's loss check reads beside the booked cents, from the list the
+/// rule chose by: the basket's sold lots in its order, then every lot acquired
+/// near the order; its purchases; and the related pairs.
+#[derive(Default)]
+pub(crate) struct Beside {
+    pub(crate) lots: Vec<HeldLot>,
+    pub(crate) buys: Vec<Bought>,
+    pub(crate) related: Vec<Related>,
 }
 
 /// What bars a loss on one day (`books::answer::Gate`): the acquisitions near it

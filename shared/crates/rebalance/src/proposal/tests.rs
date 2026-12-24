@@ -715,27 +715,20 @@ fn the_sheltered_accounts_are_required_and_their_exchanges_reach_the_books() {
         .map(|s| s.value_usd)
         .sum();
     assert!(for_band >= d("179.72"), "{for_band}");
-    // The books see the exchanges as trades of each fund and the RRSP's last
-    // purchase, and the company review takes them in.
+    // The company review takes the exchanges in as trades of each fund.
     assert_ne!(
         result.receipt.status, "rejected",
         "{:?}",
         result.receipt.violations
     );
     let request: Request = serde_json::from_value(with_rrsp()).unwrap();
-    let books = verifier_request(request, basket).unwrap();
+    let books = verifier_request(request, basket, Beside::default()).unwrap();
     let trades: Vec<_> = books
         .sheltered_trades
         .iter()
         .map(|t| (t.symbol.as_str(), t.delta_usd))
         .collect();
     assert_eq!(trades, [("WORLD", d("-1500")), ("NOTES", d("1900"))]);
-    let acquired: Vec<_> = books
-        .sheltered_acquisitions
-        .iter()
-        .map(|a| (a.symbol.as_str(), a.acquired.to_string()))
-        .collect();
-    assert_eq!(acquired, [("NOTES", "2026-09-01".to_string())]);
     // A recent loss on NOTES bars the RRSP's purchase: the RRSP exchanges
     // nothing, and the proposal names the fund and the day it frees.
     let mut value = with_rrsp();
@@ -899,8 +892,9 @@ fn proposed_as_before(value: &Value) -> Result<(Value, [Decimal; 2]), String> {
     let request: Request = serde_json::from_value(value.clone()).unwrap();
     let mut facts = offering(&request, &offered_by_the_courier(&request)).unwrap();
     facts.recent_losses = losses_by_the_courier(value);
-    let basket = rule::propose(facts)?;
-    let receipt = verify::finalize(verifier_request(request, &basket)?)?;
+    let (basket, screen) = rule::screened(facts)?;
+    let beside = screen.beside(&request.rebalancing_rule, &basket);
+    let receipt = verify::finalize(verifier_request(request, &basket, beside)?)?;
     let gain = |sale: &rule::Sale| sale.gain_usd;
     let totals = [
         basket

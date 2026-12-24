@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use tax_optimize::composition_optimizer::OptimizerRequest;
 
 use crate::cash_rows;
+use crate::gate::Beside;
 use crate::policy::RebalancingRule;
 use crate::rule::{self, Basket};
 use crate::verify::{self, Receipt, TaxContext, Weights};
@@ -261,11 +262,12 @@ fn offering(request: &Request, offered: &[(usize, bool)]) -> Result<rule::Reques
 
 /// The verifier's view of the request and a basket: every sale and purchase
 /// as the basket states it, with the sheltered
-/// exchanges as signed dollars of each fund and each sheltered account's last
-/// purchases.
+/// exchanges as signed dollars of each fund, and what the rule's gate had
+/// `beside` them.
 pub(crate) fn verifier_request(
     request: Request,
     basket: &Basket,
+    beside: Beside,
 ) -> Result<verify::Request, String> {
     let sells = basket.sells.iter().map(|sale| verify::Sell {
         lot: sale.lot,
@@ -311,18 +313,6 @@ pub(crate) fn verifier_request(
             }
         }
     }
-    let mut sheltered_acquisitions = vec![];
-    for account in &request.sheltered {
-        let last = &account.last_bought;
-        for (position, day) in [(&account.stock, last.stock), (&account.bond, last.bond)] {
-            if let Some(acquired) = day {
-                sheltered_acquisitions.push(verify::Acquired {
-                    symbol: position.symbol.clone(),
-                    acquired,
-                });
-            }
-        }
-    }
     Ok(verify::Request {
         as_of: request.as_of,
         cash_usd: request.cash_usd,
@@ -339,7 +329,7 @@ pub(crate) fn verifier_request(
         orders,
         fees: request.rebalancing_rule.fees.clone(),
         sheltered_trades,
-        sheltered_acquisitions,
+        beside,
         withdrawals: basket
             .withdrawals
             .iter()
@@ -350,7 +340,6 @@ pub(crate) fn verifier_request(
                 net_usd: w.net_usd,
             })
             .collect(),
-        replacement_groups: request.rebalancing_rule.replacements,
         composition: Some(request.composition),
         tax: request.tax,
     })
@@ -359,8 +348,9 @@ pub(crate) fn verifier_request(
 /// Choose the basket by rule, then book it and check it. A basket the books
 /// reject is still returned, with the receipt that names why.
 pub fn propose(request: Request) -> Result<Proposed, String> {
-    let basket = rule::propose(rule_request(&request)?)?;
-    let receipt = verify::finalize(verifier_request(request, &basket)?)?;
+    let (basket, screen) = rule::screened(rule_request(&request)?)?;
+    let beside = screen.beside(&request.rebalancing_rule, &basket);
+    let receipt = verify::finalize(verifier_request(request, &basket, beside)?)?;
     let realized = Realized::of(&basket);
     Ok(Proposed {
         basket,

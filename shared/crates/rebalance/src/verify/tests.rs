@@ -1,4 +1,6 @@
 use super::*;
+use crate::gate::day;
+use books::basket::{Bought, HeldLot, Related};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -15,9 +17,7 @@ fn example() -> Value {
                     "limit_value": "90.90", "exposure": {"US": "1"}}],
         "fees": {"commission_per_share": "0.01", "min_commission": "1", "spread_rate": "0.01", "limit_buffer": "0.01"},
         "sheltered_trades": [],
-        "sheltered_acquisitions": [],
         "withdrawals": [],
-        "replacement_groups": {},
         "composition": null,
         "tax": {"owner_index": 0, "owner_evidenced": true, "low": null, "high": null,
                 "reference": {"year": 2026, "usd_per_cad": "0.8", "joint": false,
@@ -28,8 +28,32 @@ fn example() -> Value {
     })
 }
 
+/// The rule's list for the example: its lot of OLD, bought long ago, and the
+/// purchase of ALT, each of its own Canadian pool.
+fn beside() -> Beside {
+    let lot = HeldLot {
+        security: 0,
+        pool: 0,
+        day: day(NaiveDate::from_ymd_opt(2022, 5, 1).unwrap()),
+    };
+    let buy = Bought {
+        security: 1,
+        pool: 1,
+    };
+    Beside {
+        lots: vec![lot],
+        buys: vec![buy],
+        related: vec![],
+    }
+}
+
 fn check(value: Value) -> Receipt {
-    finalize(serde_json::from_value(value).unwrap()).unwrap()
+    check_beside(value, beside())
+}
+
+fn check_beside(value: Value, beside: Beside) -> Receipt {
+    let request = serde_json::from_value(value).unwrap();
+    finalize(Request { beside, ..request }).unwrap()
 }
 
 fn violation(r: &Receipt, kind: &str) -> bool {
@@ -120,13 +144,31 @@ fn rounded_sale_releases_basis_and_prices_annual_tax_and_carries() {
 }
 
 #[test]
-fn checks_recent_and_contemporaneous_replacement_risk() {
-    let mut v = example();
-    v["lots"][0]["acquired"] = json!("2026-10-15");
-    assert!(violation(&check(v), "wash_sale"));
-    let mut v = example();
-    v["orders"][0]["symbol"] = json!("OLD");
-    assert!(violation(&check(v), "wash_sale"));
+fn the_review_refuses_a_booked_loss_beside_what_the_rules_list_bars() {
+    let refused = |change: &dyn Fn(&mut Beside)| {
+        let mut beside = beside();
+        change(&mut beside);
+        violation(&check_beside(example(), beside), "wash_sale")
+    };
+    let near = |security, pool| HeldLot {
+        security,
+        pool,
+        day: day(NaiveDate::from_ymd_opt(2026, 11, 10).unwrap()),
+    };
+    assert!(!refused(&|_| ()));
+    // The loss is on security 0, in both countries. The purchase is of it, or of
+    // one it lists, and not of one that lists it.
+    assert!(refused(&|b| b.buys[0].security = 0));
+    assert!(refused(&|b| b.related.push(Related { a: 0, b: 1 })));
+    assert!(!refused(&|b| b.related.push(Related { a: 1, b: 0 })));
+    // A lot acquired near the order is of it, of one it lists or of its pool.
+    assert!(!refused(&|b| b.lots.push(near(2, 2))));
+    assert!(refused(&|b| b.lots.push(near(0, 2))));
+    assert!(refused(&|b| b.lots.push(near(2, 0))));
+    assert!(refused(&|b| {
+        b.lots.push(near(2, 2));
+        b.related.push(Related { a: 0, b: 2 });
+    }));
 }
 
 #[test]
@@ -194,45 +236,45 @@ fn an_originating_order_can_identify_several_distinct_lots() {
 fn the_loss_window_the_loss_check_uses_is_the_screening_one() {
     let as_of = NaiveDate::from_ymd_opt(2026, 11, 15).unwrap();
     for offset in -40_i64..=0 {
-        let day = as_of + chrono::Duration::days(offset);
-        let mut v = example();
-        v["lots"][0]["acquired"] = json!(day.to_string());
+        let mut beside = beside();
+        beside.lots[0].day = day(as_of + chrono::Duration::days(offset));
         assert_eq!(
-            violation(&check(v), "wash_sale"),
+            violation(&check_beside(example(), beside), "wash_sale"),
             offset.unsigned_abs() <= 31,
             "a lot acquired {offset} days from the order"
         );
     }
 }
 
+/// The example's list with the purchase in the sold lot's Canadian pool.
+fn one_pool() -> Beside {
+    let mut beside = beside();
+    beside.buys[0].pool = 0;
+    beside
+}
+
 #[test]
 fn a_canadian_loss_is_barred_by_a_purchase_of_its_pool_and_a_us_loss_only_is_not() {
     let pooled = |costs: [&str; 3]| {
         let mut v = example();
-        v["tax"]["buy_pools"] = json!({"ALT": "OLD"});
         v["tax"]["native_basis"]["0"]["costs_cad"] = json!(costs);
-        v
+        check_beside(v, one_pool())
     };
     // Proceeds are 123.75 Canadian dollars, and half the pool's cost is released.
-    assert!(violation(
-        &check(pooled(["300", "300", "300"])),
-        "wash_sale"
-    ));
+    assert!(violation(&pooled(["300", "300", "300"]), "wash_sale"));
     for costs in [
         ["300", "100", "100"],
         ["100", "300", "100"],
         ["100", "100", "300"],
     ] {
-        assert!(violation(&check(pooled(costs)), "wash_sale"), "{costs:?}");
+        assert!(violation(&pooled(costs), "wash_sale"), "{costs:?}");
     }
     // A gain in Canadian dollars in every scenario leaves a US loss alone.
-    let r = check(pooled(["100", "100", "100"]));
+    let r = pooled(["100", "100", "100"]);
     assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
     assert_eq!(r.sells[0].tax_gain_usd, Decimal::from(-51));
     // Without the shared pool, nothing bars the Canadian loss.
-    let mut v = example();
-    v["tax"]["buy_pools"] = json!({"ALT": "OTHER"});
-    assert!(!violation(&check(v), "wash_sale"));
+    assert!(!violation(&check(example()), "wash_sale"));
 }
 
 #[test]
@@ -262,9 +304,8 @@ fn negative_canadian_proceeds_are_a_canadian_loss() {
         let mut v = example();
         v["cash_usd"] = json!("300");
         v["fees"]["min_commission"] = json!(commission);
-        v["tax"]["buy_pools"] = json!({"ALT": "OLD"});
         v["tax"]["native_basis"]["0"]["costs_cad"] = json!(["0", "0", "0"]);
-        check(v)
+        check_beside(v, one_pool())
     };
     // The commission exceeds the proceeds: the Canadian proceeds are below zero.
     assert!(violation(&negative("101"), "wash_sale"));
@@ -274,110 +315,9 @@ fn negative_canadian_proceeds_are_a_canadian_loss() {
 }
 
 #[test]
-fn a_recent_lot_of_a_related_symbol_or_of_the_pool_bars_a_loss() {
-    let with_lot = |acquired: &str, group: Value, pool: &str| {
-        let mut v = example();
-        let mut lot = v["lots"][0].clone();
-        lot["symbol"] = json!("NEW");
-        lot["lot_id"] = json!("invented-lot-2");
-        lot["acquired"] = json!(acquired);
-        lot["holding_started"] = json!(acquired);
-        v["lots"].as_array_mut().unwrap().push(lot);
-        v["tax"]["native_basis"]["1"] = json!({"pool": pool, "costs_cad": ["300", "300", "300"]});
-        v["replacement_groups"] = group;
-        v
-    };
-    // A recent lot of an unrelated symbol and pool bars nothing.
-    let r = check(with_lot("2026-11-10", json!({}), "NEW"));
-    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
-    // Listed as related to the sold symbol, it does; the other way round it does not.
-    let r = check(with_lot("2026-11-10", json!({"OLD": ["NEW"]}), "NEW"));
-    assert!(violation(&r, "wash_sale"), "{:?}", r.violations);
-    let r = check(with_lot("2026-11-10", json!({"NEW": ["OLD"]}), "NEW"));
-    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
-    // An old related lot does not.
-    let r = check(with_lot("2026-01-10", json!({"OLD": ["NEW"]}), "NEW"));
-    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
-    // The same Canadian pool does, for a Canadian loss.
-    let r = check(with_lot("2026-11-10", json!({}), "OLD"));
-    assert!(violation(&r, "wash_sale"), "{:?}", r.violations);
-}
-
-#[test]
-fn a_purchase_of_a_related_symbol_bars_a_loss_one_way_only() {
-    // The loss is on OLD and the purchase is of ALT.
-    let with_group = |group: Value| {
-        let mut v = example();
-        v["replacement_groups"] = group;
-        check(v)
-    };
-    let r = with_group(json!({"OLD": ["ALT"]}));
-    assert!(violation(&r, "wash_sale"), "{:?}", r.violations);
-    let r = with_group(json!({"ALT": ["OLD"]}));
-    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
-    let r = with_group(json!({}));
-    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
-}
-
-#[test]
-fn the_review_counts_the_sheltered_purchases_and_last_purchases() {
-    // The basket sells OLD at a loss and buys ALT; a sheltered account trades too.
-    let with = |trades: Value, acquisitions: Value| {
-        let mut v = example();
-        v["sheltered_trades"] = trades;
-        v["sheltered_acquisitions"] = acquisitions;
-        check(v)
-    };
-    let r = with(json!([]), json!([]));
-    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
-    // A sheltered purchase of OLD stands beside the loss; a sale of it does not.
-    let r = with(json!([{"symbol": "OLD", "delta_usd": "300"}]), json!([]));
-    assert!(
-        r.violations
-            .iter()
-            .any(|v| v.message == "OLD is both loss-sold and bought"),
-        "{:?}",
-        r.violations
-    );
-    let r = with(json!([{"symbol": "OLD", "delta_usd": "-300"}]), json!([]));
-    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
-    // A sheltered purchase of a symbol OLD lists is barred the same way.
-    let mut v = example();
-    v["sheltered_trades"] = json!([{"symbol": "KIN", "delta_usd": "45.5"}]);
-    v["replacement_groups"] = json!({"OLD": ["KIN"]});
-    assert!(violation(&check(v), "wash_sale"));
-    // A sheltered account's last purchase of OLD ten days ago bars the loss;
-    // one two months ago does not.
-    let r = with(
-        json!([]),
-        json!([{"symbol": "OLD", "acquired": "2026-11-05"}]),
-    );
-    assert!(
-        r.violations
-            .iter()
-            .any(|v| v.message
-                == "Known recent purchases restrict a loss sale of OLD (source lot 0)"),
-        "{:?}",
-        r.violations
-    );
-    let r = with(
-        json!([]),
-        json!([{"symbol": "OLD", "acquired": "2026-09-15"}]),
-    );
-    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
-    // A sheltered purchase dated after the order is refused as input.
-    let mut v = example();
-    v["sheltered_acquisitions"] = json!([{"symbol": "OLD", "acquired": "2026-11-16"}]);
-    assert!(finalize(serde_json::from_value(v).unwrap()).is_err());
-}
-
-#[test]
 fn finalize_reports_the_cost_and_allocation_it_derives() {
-    let run = |request: &Value| {
-        let request = serde_json::from_value(request.clone()).map_err(|e| e.to_string())?;
-        let receipt = finalize(request)?;
-        serde_json::to_value(receipt).map_err(|e| e.to_string())
-    };
+    let run =
+        |request: &Value| serde_json::to_value(check(request.clone())).map_err(|e| e.to_string());
     let mut v = example();
     let derived = run(&v).unwrap();
     assert_eq!(derived["status"], "limited");
@@ -552,16 +492,25 @@ fn proposal_request(cash: &str, reserve: &str, stock_mark: &str, bond_mark: &str
     crate::proposal::tests::request(cash, reserve, stock_mark, bond_mark)
 }
 
-/// The rule's basket for a proposal request, and the verifier's request for a
-/// basket, both built by the production code.
+/// The rule's basket for a proposal request with its list, and the verifier's
+/// request for a basket, both built by the production code.
 fn rule_basket(request: &Value) -> crate::rule::Basket {
+    screened(request).0
+}
+
+fn screened(request: &Value) -> (crate::rule::Basket, Beside) {
     let request: crate::proposal::Request = serde_json::from_value(request.clone()).unwrap();
-    crate::rule::propose(crate::proposal::rule_request(&request).unwrap()).unwrap()
+    let facts = crate::proposal::rule_request(&request).unwrap();
+    let section = facts.rebalancing_rule.clone();
+    let (basket, screen) = crate::rule::screened(facts).unwrap();
+    let beside = screen.beside(&section, &basket);
+    (basket, beside)
 }
 
 fn verifier_request(request: &Value, basket: &crate::rule::Basket) -> Request {
+    let beside = screened(request).1;
     let request: crate::proposal::Request = serde_json::from_value(request.clone()).unwrap();
-    crate::proposal::verifier_request(request, basket).unwrap()
+    crate::proposal::verifier_request(request, basket, beside).unwrap()
 }
 
 /// What the rule sized before: purchases in exact decimals, which the books

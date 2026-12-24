@@ -2,6 +2,7 @@
 //! know: that no loss the books record is barred, and the companies at the booked cost.
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::gate::Beside;
 use crate::policy::Fees;
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
@@ -32,17 +33,15 @@ pub struct Request {
     pub(crate) orders: Vec<Order>,
     pub(crate) fees: Fees,
     /// The rule's sheltered exchanges, as signed dollars of each fund. A
-    /// positive one is a purchase the wash-sale checks count; all of them join
-    /// the company review.
+    /// positive one is a purchase. They join the company review.
     pub(crate) sheltered_trades: Vec<ShelteredTrade>,
-    /// Each sheltered account's last purchase of each fund: acquisitions the
-    /// loss check counts.
-    pub(crate) sheltered_acquisitions: Vec<Acquired>,
+    /// The lots, purchases and related pairs the loss check reads: the rule's own list.
+    #[cfg_attr(test, serde(skip))]
+    pub(crate) beside: Beside,
     /// The rule's withdrawals from sheltered accounts to the taxable account.
     /// The receipt lists them; the taxable account's books here hold only its
     /// own cash, sales and purchases.
     pub(crate) withdrawals: Vec<Withdrawn>,
-    pub(crate) replacement_groups: BTreeMap<String, BTreeSet<String>>,
     pub(crate) composition: Option<composition::OptimizerRequest>,
     pub(crate) tax: Option<TaxContext>,
 }
@@ -95,12 +94,6 @@ pub struct Withdrawn {
     pub gross_usd: Decimal,
     pub withheld_usd: Decimal,
     pub net_usd: Decimal,
-}
-
-#[cfg_attr(test, derive(Deserialize), serde(deny_unknown_fields))]
-pub(crate) struct Acquired {
-    pub(crate) symbol: String,
-    pub(crate) acquired: NaiveDate,
 }
 
 #[derive(Debug, Serialize)]
@@ -213,10 +206,8 @@ fn check_domain(r: &Request) -> Result<(), String> {
             return Err(format!("invalid source lot {i}"));
         }
     }
-    if r.orders.iter().any(|o| !valid_weights(&o.exposure))
-        || (r.sheltered_acquisitions.iter()).any(|a| !known(a.acquired))
-    {
-        return Err("invalid fund exposure or sheltered purchase date".into());
+    if r.orders.iter().any(|o| !valid_weights(&o.exposure)) {
+        return Err("invalid fund exposure".into());
     }
     Ok(())
 }

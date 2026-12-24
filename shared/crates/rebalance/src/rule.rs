@@ -156,7 +156,7 @@
 use crate::cash_rows::{
     self, Opening, SHARE_UNIT, Schedule, Securities, Sold, dollars, limit_cents, money, sale_rows,
 };
-use crate::gate::{self, Index, Losses, Purchases};
+use crate::gate::{self, Beside, Index, Losses, Purchases};
 use crate::policy::{RebalancingRule, TAXABLE};
 use books::answer::{self, Answered, Watched};
 use books::basket::{Bought, HeldLot, SCREENING_DAYS};
@@ -1491,6 +1491,20 @@ impl Screen {
         }
     }
 
+    /// What the review reads of the gate's list for `basket`.
+    pub(crate) fn beside(&self, section: &RebalancingRule, basket: &Basket) -> Beside {
+        let sold = basket.sells.iter().map(|sale| self.lots[&sale.lot]);
+        let funds = (basket.buys.iter())
+            .map(|buy| self.funds[usize::from(buy.symbol != section.stock_fund)]);
+        Beside {
+            lots: sold.chain(self.losses.near.iter().copied()).collect(),
+            buys: funds
+                .chain(self.sheltered.iter().map(|b| b.bought))
+                .collect(),
+            related: self.losses.related.clone(),
+        }
+    }
+
     /// The lots of `offered`, by the caller's reference, that the proved answer
     /// holds back (`answer::held_back`): in its second asking when `alone`, else
     /// in its first.
@@ -1515,7 +1529,15 @@ impl Screen {
 /// The basket of a caller to whom a reason not to trade is an error too: the
 /// real account, which asked for a trade.
 pub fn propose(request: Request) -> Result<Basket, String> {
-    answer(request)?.basket()
+    Ok(screened(request)?.0)
+}
+
+/// `propose`'s basket, with the gate it was chosen by.
+pub(crate) fn screened(request: Request) -> Result<(Basket, Screen), String> {
+    validate(&request)?;
+    let gated = gated(&request)?.map_err(|reason| reason.to_string())?;
+    let basket = answer_with(request, &gated)?.basket()?;
+    Ok((basket, gated.1))
 }
 
 /// The lots of a request, by the caller's reference, that `answer` would hold
@@ -1529,12 +1551,15 @@ pub fn lots_held_back(request: &Request) -> Result<BTreeSet<usize>, String> {
 
 /// The rule's answer: `propose`'s basket, or the reason it trades nothing. An
 /// error is a fault, never a month without a trade.
-pub fn answer(mut request: Request) -> Result<Answer, String> {
+pub fn answer(request: Request) -> Result<Answer, String> {
     validate(&request)?;
-    let (plan, screen, barred) = match gated(&request)? {
-        Ok(gated) => gated,
-        Err(reason) => return Ok(Answer::NoTrade(reason)),
-    };
+    match gated(&request)? {
+        Ok(gated) => answer_with(request, &gated),
+        Err(reason) => Ok(Answer::NoTrade(reason)),
+    }
+}
+
+fn answer_with(mut request: Request, (plan, screen, barred): &Gated) -> Result<Answer, String> {
     // A security with a lot that is not offered or that is worth nothing is
     // never exited. The gate has read the lots worth nothing: they are
     // acquisitions too.
@@ -1546,7 +1571,7 @@ pub fn answer(mut request: Request) -> Result<Answer, String> {
         }
         !worthless
     });
-    choose(&request, &plan, &screen, &barred, kept)
+    choose(&request, plan, screen, barred, kept)
 }
 
 /// The securities of the account's lots that are not offered: those of its
