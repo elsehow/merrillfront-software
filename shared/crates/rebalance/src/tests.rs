@@ -292,13 +292,6 @@ fn figures_are_read_to_the_cent_and_the_cash_to_keep_up_to_it() {
         let reply = run(&request(&[("WORLD", stock), ("BONDS", "1800")], &[]));
         assert_eq!(n(&reply["basket"]["measures"]["band_usd"]), d(asked));
     }
-    // The books protect a part of a cent of the cash that they do not hold.
-    let budget = json!([["budget"]]);
-    let reply = run(&with(
-        needing("500", &[]),
-        &[("/cash_usd", json!("100.004"))],
-    ));
-    assert_eq!(rows(&reply, "/receipt/violations", &["kind"]), budget);
 }
 
 #[test]

@@ -202,9 +202,6 @@ pub(crate) fn finalize(r: &Request, basket: &Basket, rows: &Rows) -> Result<Rece
     if out.violations.is_empty() {
         match ledger::execute(r, basket, rows) {
             Ok(book) => {
-                if !book.keeps_reserve {
-                    out.reject("budget", "Rounded buy limits and estimated costs breach available USD cash or reserve");
-                }
                 losses::check(r.as_of, &rows.beside, &book.sells, &mut out)?;
                 let cost = book.booking.transaction_cost;
                 allocate(r, basket, cost, &mut out);

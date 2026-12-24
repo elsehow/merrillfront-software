@@ -18,7 +18,7 @@
 //!   recent loss bars today, which are named and not bought, and what each lot's
 //!   smallest sale must bring. A run that can buy nothing has no purchase to protect.
 use crate::cash_rows::{
-    self, Opening, SHARE_UNIT, SaleBook, Securities, Sold, dollars, limit_cents, money, sale_rows,
+    self, SHARE_UNIT, SaleBook, Securities, Sold, cents_up, dollars, limit_cents, money, sale_rows,
 };
 use crate::gate::{self, Beside, Index, Losses, Purchases};
 use crate::policy::{RebalancingRule, TAXABLE, millionths};
@@ -724,7 +724,7 @@ fn settings(request: &Request) -> Result<choice::Settings, String> {
             0
         },
         invest_cash: section.invest_cash,
-        keep: Opening::new(request.cash_usd, keep)?.reserve_ceiling,
+        keep: cents_up(keep)?,
         charges: section.fees.charges()?,
         buy_stock_order: places(&section.sheltered.buy_stock_order),
         sell_stock_order: places(&section.sheltered.sell_stock_order),

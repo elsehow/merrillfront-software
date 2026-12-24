@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use crate::policy::Fees;
 use books::broker_cash as cash;
 use books::choice;
-use portfolio::units::{cents, common_weights, from_cents, shares, to_cents};
+use portfolio::units::{common_weights, from_cents, shares, to_cents};
 use rust_decimal::Decimal;
 
 /// Book share units in one share: source brokers report nine decimal places.
@@ -196,28 +196,10 @@ pub(crate) fn needs(piece: Decimal, [quantity, cost]: [Decimal; 2], rate: u64, l
     choice::needs(rate, piece, held).unwrap_or(u64::MAX)
 }
 
-/// The opening cash in whole cents and the two thresholds, each rounded up
-/// because the closing balance is in whole cents.
-pub(crate) struct Opening {
-    pub opening: u64,
-    pub cash_ceiling: u64,
-    pub reserve_ceiling: u64,
-}
-
-impl Opening {
-    pub(crate) fn new(cash: Decimal, reserve: Decimal) -> Result<Self, &'static str> {
-        let ceiling = |v: Decimal| {
-            to_cents(
-                v.round_dp_with_strategy(2, rust_decimal::RoundingStrategy::ToPositiveInfinity),
-            )
-            .ok_or("Cash threshold exceeds the cent book")
-        };
-        Ok(Self {
-            opening: cents(cash)?,
-            cash_ceiling: ceiling(cash)?,
-            reserve_ceiling: ceiling(reserve)?,
-        })
-    }
+/// `amount` in cents, rounded up: a balance in whole cents covers it only then.
+pub(crate) fn cents_up(amount: Decimal) -> Result<u64, &'static str> {
+    to_cents(amount.round_dp_with_strategy(2, rust_decimal::RoundingStrategy::ToPositiveInfinity))
+        .ok_or("Cash threshold exceeds the cent book")
 }
 
 /// Cents as a decimal with two places.

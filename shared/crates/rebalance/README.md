@@ -123,9 +123,6 @@ rule cannot know or does not prove:
 
 - the request's amounts and dates are in range, the lots that are not offered
   included, and no two lots carry one broker reference unless split from one order;
-- at the limit prices the USD cash keeps the smaller of the opening cash and the cash
-  to keep, each rounded up to the cent
-  ([proof](../../spec/Merrillfront/Household/BrokerCashProof.lean));
 - no loss the books record, in either country, is refused beside the rule's own list
   of lots and purchases. That list is not checked again;
 - the companies at the booked cost, sheltered exchanges included. One still outside

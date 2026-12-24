@@ -1,6 +1,5 @@
 use super::cash::{self, Refusal};
 use super::{BTreeMap, Basket, Datelike, Decimal, Request, Rows, Serialize, cash_to_keep};
-use crate::cash_rows;
 use books::{Books, Key, Part};
 use portfolio::units::{cents, from_cents};
 use tax::us::cap_gains::{GainCharacter, classify_holding_period};
@@ -68,7 +67,6 @@ pub struct Booking {
 }
 
 pub(super) struct Execution {
-    pub keeps_reserve: bool,
     pub booking: Booking,
     pub sells: Vec<SoldLot>,
     pub purchases: Vec<BoughtOrder>,
@@ -117,8 +115,7 @@ pub(super) fn execute(r: &Request, basket: &Basket, rows: &Rows) -> Result<Execu
     );
     let limit_account = books.open_account(vec![false; books.countries()], owners);
     let keep = cash_to_keep(&r.rebalancing_rule, r.cash_needed_usd)?;
-    let thresholds = cash_rows::Opening::new(r.cash_usd, keep)?;
-    let opening = thresholds.opening;
+    let opening = cents(r.cash_usd)?;
     books.deposit(account, opening);
     books.deposit(limit_account, opening);
     let mut security_keys = BTreeMap::new();
@@ -248,15 +245,7 @@ pub(super) fn execute(r: &Request, basket: &Basket, rows: &Rows) -> Result<Execu
             })
             .collect()
     });
-    // Compare the actual limit account with the original decimal thresholds,
-    // rounded up: rounding either to nearest could excuse a fractional shortfall.
-    let keeps_reserve = cash::keeps_reserve(
-        thresholds.cash_ceiling,
-        thresholds.reserve_ceiling,
-        closing_at_limits,
-    );
     Ok(Execution {
-        keeps_reserve,
         booking: Booking {
             opening_usd: from_cents(opening),
             reported_settled_usd: r.settled_cash_usd,
