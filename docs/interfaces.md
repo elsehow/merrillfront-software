@@ -41,11 +41,3 @@ examples only, in tests and in the demo.
 5. **Proofs are about what a program does.** Every statement proved under
    `shared/spec` is about code one of the three programs runs. Code that only a
    caller would run is not proved here, because a proof here could not follow it.
-
-## Known gaps
-
-- The tax program carries the 2026 rate tables only. It refuses other years, so
-  an earlier return or an amendment cannot be checked until that year's tables
-  are added.
-- The forecast does not yet call the rebalancing rule; it carries an older
-  review of its own.
