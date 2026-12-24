@@ -1009,8 +1009,9 @@ What the ledger is:
   `Ledger/RealClose.lean`, `real_assesses`; everything this takes of a
   year, the bound on the tax among it, is met by one invented household's
   year, filed through the real tax calculation from a ledger state,
-  `Ledger/RealYearExample.lean`, and no run is yet worked with this pair),
-  its
+  `Ledger/RealYearExample.lean`, and a run from October to March, whose gain
+  was realized before it, is worked with this pair in
+  `Ledger/RealWinterExample.lean`), its
   tax owing what the proved `ledger::opening_owing` makes of the year
   before the opening states (`TieDues.OpeningIn`): the year closed, assessed
   from March, its balance falling in April; openings in January, February
