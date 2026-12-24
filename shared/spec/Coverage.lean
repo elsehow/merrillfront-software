@@ -248,6 +248,9 @@ run_cmd do
   covers ``books.ledger.tax_of ``Merrillfront.Simulator.Ledger.AccountReturn.tax_of_spec
   covers ``books.ledger.tax_of ``Merrillfront.Simulator.Ledger.ForecastTax.todays_law_indexed
   covers ``books.ledger.estimate_open ``Merrillfront.Simulator.Ledger.AccountReturn.estimate_open_spec
+  covers ``books.ledger.month_of ``Merrillfront.Simulator.Ledger.BeginMonth.month_of_eq
+  covers ``books.ledger.closes_year ``Merrillfront.Simulator.Ledger.BeginMonth.closes_year_eq
+  covers ``books.ledger.begin_month ``Merrillfront.Simulator.Ledger.BeginMonth.begin_month_estimate
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_cash
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_accounts
   covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.IndexedLaw.close_records

@@ -87,7 +87,7 @@ and the shell takes it. The payment is made from the state the dues leave. -/
 theorem pay_state (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
     (s : MState M S) (m : Usize) (sp : Spending) (v bill : I64) (o' : books.ledger.Owing)
-    (hd : Ghost.postDues s.g (C.calendar s m) (C.estimate s m) =
+    (hd : Ghost.postDues s.g (BeginMonth.monthOf C.dates m) (s.g.estimate) =
       Result.ok (.Ok v, { s.g with cash := { s.g.cash with bill := bill }, owing := o' })) :
     ∃ s1, s1.g = { s.g with cash := { s.g.cash with bill := bill }, owing := o' } ∧ s1.lots = s.lots ∧ s1.shell = s.shell ∧
       ∀ s' paid, payCashPhase s1 (C.payArgs s m sp) = Result.ok (core.result.Result.Ok paid, s') →
@@ -96,7 +96,7 @@ theorem pay_state (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
   obtain ⟨s1, hk, hg, hl, hsh⟩ := keep_state s
     { s.g with cash := { s.g.cash with bill := bill }, owing := o' } s.shell rfl
   refine ⟨s1, hg, hl, hsh, fun s' paid hp => ?_⟩
-  simp [modelBook, hd, hk, hp]
+  simp [modelBook, BeginMonth.month_of_eq, hd, hk, hp]
 
 /-- **Each country's withholding of the year**, the two owners' toward it added, when they fit `u64`. -/
 theorem withheldV_eq (w : Array (Array U64 2#usize) 2#usize)
@@ -347,7 +347,7 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
           withheldFigure (R.withheld 1) year (person 0) (h.withheld ++ pays.flatMap Pay.withholdings) +
             withheldFigure (R.withheld 1) year (person 1) (h.withheld ++ pays.flatMap Pay.withholdings)) →
       ∃ (v : I64) (o' : books.ledger.Owing),
-        books.ledger.fall_due ow s2.g.annual (C.calendar s2 m) (C.estimate s2 m) = Result.ok (.Ok v, o') ∧
+        books.ledger.fall_due ow s2.g.annual (BeginMonth.monthOf C.dates m) (s2.g.estimate) = Result.ok (.Ok v, o') ∧
         v.val = (dues.map (·.amount)).sum)
     (bill_fits : -2 ^ 63 ≤ (h.owed : ℤ) + (dues.map (·.amount)).sum ∧ (h.owed : ℤ) + (dues.map (·.amount)).sum < 2 ^ 63)
     (plans : Plans J W) (funding : FundingOrder (Fin N)) (refundTo : Fin N) (priced : Date → Sec → ℕ)
@@ -375,7 +375,7 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
           withheldFigure (R.withheld 0) year (person 1) (h.withheld ++ pays.flatMap Pay.withholdings),
         withheldFigure (R.withheld 1) year (person 0) (h.withheld ++ pays.flatMap Pay.withholdings) +
           withheldFigure (R.withheld 1) year (person 1) (h.withheld ++ pays.flatMap Pay.withholdings)) ∧
-      (∃ v : I64, books.ledger.fall_due ow s2.g.annual (C.calendar s2 m) (C.estimate s2 m) = Result.ok (.Ok v, s3.g.owing)) ∧
+      (∃ v : I64, books.ledger.fall_due ow s2.g.annual (BeginMonth.monthOf C.dates m) (s2.g.estimate) = Result.ok (.Ok v, s3.g.owing)) ∧
       Tie.Corr M person year R s3
         (afterPayment h pays payouts specOrder refundTo priced dues spendE spendF day gift) [] s3.g.owing := by
   intro specOrder inc sources first spent
@@ -457,7 +457,7 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
     exact hin.fits.toward k
   have eowing : s2.g.owing = ow := by rw [hg2, hg1, hquiet]
   obtain ⟨v, ow', hf, posted⟩ := due s1 s2 hs1 hs2 toward
-  obtain ⟨bill, hpd, hbv⟩ := Dues.Ghost.postDues_ok s2.g (C.calendar s2 m) (C.estimate s2 m) v ow' (by rw [eowing]; exact hf)
+  obtain ⟨bill, hpd, hbv⟩ := Dues.Ghost.postDues_ok s2.g (BeginMonth.monthOf C.dates m) (s2.g.estimate) v ow' (by rw [eowing]; exact hf)
   obtain ⟨sd, hgd, hld, -, hpayd⟩ := pay_state I BI AI C s2 m sp v bill ow' hpd
   have ecash : sd.g.cash = { s.g.cash with bill := bill } := by rw [hgd, hg2, hg1]
   have ewho : sd.g.who = s.g.who := by rw [hgd, hg2, hg1]
@@ -493,7 +493,7 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
   refine ⟨s1, s2, { s3 with shell := C.afterPay s2 paid }, paid, hs1, hs2,
     hpayd s3 paid (by rw [hargs]; exact hphase), hl3.trans elots, hext, hess, hflex,
     hunf, toward, ⟨v, ?_⟩, ?_, ?_, ?_, rfl⟩
-  · show books.ledger.fall_due ow s2.g.annual (C.calendar s2 m) (C.estimate s2 m) = Result.ok (.Ok v, s3.g.owing)
+  · show books.ledger.fall_due ow s2.g.annual (BeginMonth.monthOf C.dates m) (s2.g.estimate) = Result.ok (.Ok v, s3.g.owing)
     rw [ho3, hgd]
     exact hf
   · show CashCorr M.taxable M.held s3.g.cash _ _

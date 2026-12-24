@@ -46,18 +46,18 @@ variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N
 /-- **The book's `trade` keeps the carry and the price level**: with no order, or one that only
 withdraws, it keeps the tallies; with one that trades the lots keep only their gains and rows
 (`Spec.kept_other`). -/
-theorem trade_carried (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+theorem trade_carried (I : books.postings.Lots L)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize) (lv target : Level)
     (sp : Spending)
-    (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3)) :
+    (traded : tradePhase I C s m lv target sp = Result.ok (core.result.Result.Ok (), s3)) :
     (carriedOf s3.g.tallies, s3.g.tallies.level) = (carriedOf s.g.tallies, s.g.tallies.level) := by
   cases ho : C.order s m lv target sp with
-  | none => rw [TieRows.trade_rows_none I BI AI C s s3 m lv target sp (Or.inl ho) traded]
+  | none => rw [TieRows.trade_rows_none I C s s3 m lv target sp (Or.inl ho) traded]
   | some oa =>
     cases hord : oa.order with
-    | none => rw [TieRows.trade_rows_none I BI AI C s s3 m lv target sp (Or.inr ⟨oa, ho, hord⟩) traded]
+    | none => rw [TieRows.trade_rows_none I C s s3 m lv target sp (Or.inr ⟨oa, ho, hord⟩) traded]
     | some ord =>
-      rw [TieRows.trade_kept I BI AI C s s3 m lv target sp oa ord ho hord traded]
+      rw [TieRows.trade_kept I C s s3 m lv target sp oa ord ho hord traded]
       obtain ⟨gains, rows, e⟩ := M.kept_other s3.lots s.g.tallies
       rw [e]
 

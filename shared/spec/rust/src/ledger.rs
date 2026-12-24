@@ -88,6 +88,16 @@ pub fn day_of(calendar: &Calendar, month: usize) -> taxes::Date {
     }
 }
 
+/// The calendar month (1 to 12) of the run's month `month`.
+pub fn month_of(calendar: &Calendar, month: usize) -> u32 {
+    day_of(calendar, month).month as u32
+}
+
+/// Whether the run's month `month` is the last of its tax year.
+pub fn closes_year(calendar: &Calendar, month: usize) -> bool {
+    month_of(calendar, month) == 12
+}
+
 /// The day a death in the month `died` is dated, if there was one.
 fn death_day(calendar: &Calendar, died: Option<usize>) -> Option<taxes::Date> {
     match died {
@@ -147,6 +157,10 @@ pub struct State {
     pub pay: Pay,
     pub annual: Annual,
     pub owing: Owing,
+    /// The household's estimate of each country's tax on the open year, on
+    /// the footing of its instalment base, as the last month in which an
+    /// instalment of it falls began ([`begin_month`]).
+    pub estimate: [u64; 2],
 }
 
 /// A tax year's tax once the year is closed, nominal US cents: each country's
@@ -991,8 +1005,8 @@ fn instalments(
 /// [`instalments`]), with what was withheld toward the country in that year
 /// so far, the month's own withholding, recorded before its payment,
 /// included, each capped at the household's estimate of that year's tax on
-/// the base's footing: this year's, `estimate`, the shell's, from the
-/// year's figures as the month began; the year before's, once closed, its
+/// the base's footing: this year's, `estimate`, from the year's figures as
+/// the month began ([`begin_month`]); the year before's, once closed, its
 /// closing's tax, `left` with its withholding if the law counts it, never
 /// below nothing, and without a cap while it is not closed; and each
 /// country's balance of the year before, once assessed,
@@ -1166,6 +1180,40 @@ pub fn estimate_open(tax: &Tax, state: &State, level: u64) -> Result<(i64, [u64;
     } else {
         Ok((total as i64, estimate))
     }
+}
+
+/// Whether the instalment `i` of a year falls in the calendar month `month`
+/// of the year itself.
+fn falls(law: &Paying, i: usize, month: u32) -> bool {
+    let day = law.instalments[i].day;
+    !day.next && day.month == month
+}
+
+/// Whether an instalment of a year falls in the calendar month `month` of the
+/// year itself (`Paying.fallsIn`).
+fn instalment_in(law: &Paying, month: u32) -> bool {
+    falls(law, 0, month) || falls(law, 1, month) || falls(law, 2, month) || falls(law, 3, month)
+}
+
+/// **The start of a month**, before anything of it: when an instalment of
+/// the open year falls in it, in either country, the household's estimate of
+/// the year's tax is made from the year's figures as they stand, as a close
+/// now would assess them with no unrealized gain, at the exchange rate `fx`.
+pub fn begin_month<A: Assessor>(
+    st: &mut State,
+    a: &A,
+    calendar: &Calendar,
+    month: usize,
+    fx: u64,
+) -> Result<(), Fault> {
+    let now = month_of(calendar, month);
+    if instalment_in(&paying::of(US), now) || instalment_in(&paying::of(CANADA), now) {
+        let level = st.tallies.level;
+        let tax = a.assess(false, st, &st.tallies.gains, level, fx);
+        let (_, estimate) = estimate_open(&tax, st, level)?;
+        st.estimate = estimate;
+    }
+    Ok(())
 }
 
 /// One year of the ledger for the tax engine, every amount nominal cents of

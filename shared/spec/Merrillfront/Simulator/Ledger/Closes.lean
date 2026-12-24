@@ -322,11 +322,11 @@ def _root_.Merrillfront.Simulator.Ledger.Journal.Ghost.close {A : Type} (AI : bo
     (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize)) :
     Result (core.result.Result books.ledger.Closed books.postings.Fault × Ghost J P Sec W N) := do
-  let (r, st') ← books.ledger.close AI ⟨s.cash, s.tallies, s.who, s.pay, s.annual, s.owing⟩ a month
+  let (r, st') ← books.ledger.close AI ⟨s.cash, s.tallies, s.who, s.pay, s.annual, s.owing, s.estimate⟩ a month
     level fx estate_marks
   let s' : Ghost J P Sec W N :=
     { s with cash := st'.cash, tallies := st'.tallies, who := st'.who, pay := st'.pay,
-             annual := st'.annual, owing := st'.owing }
+             annual := st'.annual, owing := st'.owing, estimate := st'.estimate }
   Result.ok (r, s')
 
 /-- A year's assessment appends nothing, whatever the assessor answers and whether the bill was

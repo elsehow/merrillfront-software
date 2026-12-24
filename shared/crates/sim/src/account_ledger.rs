@@ -516,13 +516,6 @@ pub struct Ledger {
     /// Only the sheltered accounts' are kept.
     last_bought: Vec<[Option<u64>; 2]>,
     owners: owners::Filers,
-    /// The household's estimate of each country's tax on the open year, on
-    /// its instalment base's footing, from the year's figures as the month
-    /// began, which caps the month's instalments (`ledger::fall_due`): the
-    /// tax so far toward the US, whose withholding counts as paid on account;
-    /// toward Canada, less what was withheld toward it. Made in one place,
-    /// as the month begins ([`Self::begin_month`]).
-    estimate: [u64; 2],
     /// Nominal price of a hundred million units of each sleeve, a dollar at
     /// the opening.
     price: [f64; 2],
@@ -803,7 +796,6 @@ impl Ledger {
             review,
             usd_per_cad: opening.usd_per_cad,
             fx: rate_of(opening.usd_per_cad),
-            estimate: [0; 2],
             pretax: opening
                 .accounts
                 .iter()
@@ -841,6 +833,7 @@ impl Ledger {
                     withheld: to_date.withheld,
                 },
                 owing,
+                estimate: [0; 2],
             },
             books,
             pool_names: pools.keys().map(|name| name.to_string()).collect(),
@@ -859,10 +852,6 @@ impl Ledger {
         })
     }
 
-    fn calendar_month(&self, month: usize) -> u32 {
-        ledger::day_of(&self.calendar, month).month as u32
-    }
-
     /// The first day of a modeled month.
     fn date(&self, month: usize) -> Date {
         native_date(&ledger::day_of(&self.calendar, month))
@@ -870,12 +859,12 @@ impl Ledger {
 
     /// Whether the allocation is reviewed in this modeled month.
     pub fn reviews(&self, month: usize) -> bool {
-        self.review[self.calendar_month(month) as usize - 1]
+        self.review[ledger::month_of(&self.calendar, month) as usize - 1]
     }
 
     /// Whether this modeled month closes a tax year.
     pub fn closes_tax_year(&self, month: usize) -> bool {
-        self.calendar_month(month) == 12
+        ledger::closes_year(&self.calendar, month)
     }
 
     /// The price level, an integer over `RATE`.
@@ -967,23 +956,21 @@ impl Ledger {
     /// makes `Closing.left`; less what this year's instalments demanded
     /// toward it while the year is open (not yet closed in `owing.this`).
     fn year_so_far(&self) -> i64 {
-        self.assess_open().0
-    }
-
-    /// **The start of a month**, before anything of it: the household's
-    /// estimate of the open year's tax ([`Self::estimate`]) is made from the
-    /// year's figures as they stand.
-    pub(crate) fn begin_month(&mut self) {
-        self.estimate = self.assess_open().1;
-    }
-
-    /// The year so far (see [`Self::year_so_far`]) and the household's
-    /// estimate of each country's tax on it (see [`Self::estimate`]), from
-    /// one assessment of the open year.
-    fn assess_open(&self) -> (i64, [u64; 2]) {
         let tax = self.assess_open_year(self.fx);
         ledger::estimate_open(&tax, &self.state, self.state.tallies.level)
             .expect("the year's tax fits")
+            .0
+    }
+
+    /// **The start of a month**, before anything of it (`ledger::begin_month`).
+    pub(crate) fn begin_month(&mut self, month: usize) {
+        let engine = Engine {
+            calendar: &self.calendar,
+            table: self.owners.table,
+            month,
+        };
+        ledger::begin_month(&mut self.state, &engine, &self.calendar, month, self.fx)
+            .expect("the year's tax fits");
     }
 
     /// Real dollars of stocks, bonds and cash in each account.
@@ -1195,13 +1182,12 @@ impl Ledger {
         let cents = |real: f64| self.nominal(real).max(0) as u64;
         let asked = [cents(essential), cents(flexible), cents(extra)];
         let income_cents = self.nominal(income);
-        let calendar = self.calendar_month(month);
         ledger::post_dues(
             &mut self.state.cash,
             &mut self.state.owing,
             &self.state.annual,
-            calendar,
-            self.estimate,
+            ledger::month_of(&self.calendar, month),
+            self.state.estimate,
         )
         .map_err(refused)?;
         let paid = ledger::pay_cash(

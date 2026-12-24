@@ -405,10 +405,10 @@ section Month
 
 variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
 
-/-- A withdrawal keeps the tallies, the lots and who has died. -/
+/-- A withdrawal keeps the tallies, the lots, who has died and the household's estimate. -/
 theorem withdrawPhase_keeps {s s' : MState M S} {d : DrawArgs} {r : _}
     (h : withdrawPhase s d = Result.ok (r, s')) : s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots ∧
-      s'.g.who = s.g.who := by
+      s'.g.who = s.g.who ∧ s'.g.estimate = s.g.estimate := by
   unfold withdrawPhase at h
   obtain ⟨out, -, h⟩ := bind_returned h
   obtain ⟨r0, cash', annual'⟩ := out
@@ -416,23 +416,24 @@ theorem withdrawPhase_keeps {s s' : MState M S} {d : DrawArgs} {r : _}
   have := (Prod.mk.inj (Result.ok_injective hh)).2
   subst this
   obtain ⟨-, p, -, hg, hl, -⟩ := finish_spec hfin
-  exact ⟨by rw [hg], hl, by rw [hg]⟩
+  exact ⟨by rw [hg], hl, by rw [hg], by rw [hg]⟩
 
-/-- The order's withdrawals keep the tallies, the lots and who has died. -/
+/-- The order's withdrawals keep the tallies, the lots, who has died and the household's estimate. -/
 theorem drawAll_keeps (C : Conv M S Level Spending Market Paid Receipt E A) :
     ∀ (ds : List DrawArgs) (s s' : MState M S) (r : core.result.Result Unit E),
-      drawAll C s ds = Result.ok (r, s') → s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots ∧ s'.g.who = s.g.who
+      drawAll C s ds = Result.ok (r, s') → s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots ∧ s'.g.who = s.g.who ∧
+        s'.g.estimate = s.g.estimate
   | [], s, s', r, h => by
     simp only [drawAll] at h
     have := (Prod.mk.inj (Result.ok_injective h)).2
     subst this
-    exact ⟨rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl⟩
   | d :: ds, s, s', r, h => by
     simp only [drawAll] at h
     obtain ⟨⟨r1, s1⟩, hw, h⟩ := bind_returned h
     have a1 := withdrawPhase_keeps hw
     have stop : ∀ e : E, Result.ok (core.result.Result.Err e, s1) = Result.ok (r, s') →
-        s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots ∧ s'.g.who = s.g.who := by
+        s'.g.tallies = s.g.tallies ∧ s'.lots = s.lots ∧ s'.g.who = s.g.who ∧ s'.g.estimate = s.g.estimate := by
       intro e h
       have := (Prod.mk.inj (Result.ok_injective h)).2
       subst this
@@ -446,8 +447,8 @@ theorem drawAll_keeps (C : Conv M S Level Spending Market Paid Receipt E A) :
       | Err e => rw [hd] at h; exact stop _ h
       | Ok sh =>
         rw [hd] at h
-        obtain ⟨t, l, w⟩ := drawAll_keeps C ds _ _ _ h
-        exact ⟨t.trans a1.1, l.trans a1.2.1, w.trans a1.2.2⟩
+        obtain ⟨t, l, w, e⟩ := drawAll_keeps C ds _ _ _ h
+        exact ⟨t.trans a1.1, l.trans a1.2.1, w.trans a1.2.2.1, e.trans a1.2.2.2⟩
     · cases f with
       | Unfit => simp at h
       | Refused f => exact stop _ h
@@ -455,16 +456,16 @@ theorem drawAll_keeps (C : Conv M S Level Spending Market Paid Receipt E A) :
 /-- **The book's `trade` with an order that trades, when it goes through**: the order is carried out
 (`executePhase` returns `Ok`), the withdrawals are made in turn (`drawAll`), and the shell records the
 month. -/
-theorem trade_ran (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+theorem trade_ran (I : books.postings.Lots L)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize) (lv target : Level)
     (sp : Spending) (oa : OrderArgs) (ord : books.ledger.Order)
     (horder : C.order s m lv target sp = some oa) (ho : oa.order = some ord)
-    (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3)) :
+    (traded : tradePhase I C s m lv target sp = Result.ok (core.result.Result.Ok (), s3)) :
     ∃ ex s1 sh s2, executePhase I (s.dated oa) oa.taxable oa.month oa.quote ord =
         Result.ok (core.result.Result.Ok ex, s1) ∧
       drawAll C { s1 with shell := sh } oa.draws = Result.ok (core.result.Result.Ok (), s2) ∧
       s3 = { s2 with shell := C.afterOrder s2 } := by
-  simp only [modelBook, horder] at traded
+  simp only [tradePhase, horder] at traded
   obtain ⟨⟨r, s2⟩, hop, traded⟩ := bind_returned traded
   cases r with
   | Err e => simp at traded
@@ -487,7 +488,6 @@ theorem trade_ran (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI 
 order's phase is carried out (`Execute.executePhase_of_returns`), and when the shell takes what it did
 and the withdrawals go through, to `s2`, the trade returns `Ok`, the shell recording the month. -/
 theorem trade_of_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj : Execute.ListedJournal I U M)
-    (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize) (lv target : Level)
     (sp : Spending) (oa : OrderArgs) (ord : books.ledger.Order)
     (horder : C.order s m lv target sp = some oa) (ho : oa.order = some ord)
@@ -498,10 +498,10 @@ theorem trade_of_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ} (hj
       ∃ sh s2, C.executed (s.dated oa) s1 ex = .Ok sh ∧
         drawAll C { s1 with shell := sh } oa.draws = Result.ok (core.result.Result.Ok (), s2) ∧
         s3 = { s2 with shell := C.afterOrder s2 }) :
-    (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3) := by
+    tradePhase I C s m lv target sp = Result.ok (core.result.Result.Ok (), s3) := by
   obtain ⟨ex, s1, hx⟩ := Execute.executePhase_of_returns hj (s.dated oa) oa.taxable oa.month oa.quote ord htax ha hlN returns
   obtain ⟨sh, s2, hsh, hd, rfl⟩ := accepts ex s1 hx
-  simp only [modelBook, horder, orderPhase, ho, hx, bind_ok, hsh, hd]
+  simp only [tradePhase, horder, orderPhase, ho, hx, bind_ok, hsh, hd]
 
 /-- The household the specification's basket leaves, made or refused. -/
 def basketOf [FinEnum J] (h : Household J P (Fin N) Sec W Status Item Carry) {year : TaxYear}
@@ -569,8 +569,7 @@ structure OrderedIn [FinEnum J] [FinEnum P] (I : books.postings.Lots L) (BI : bo
     (planOf : DrawArgs → Fin N) (ownerOf : DrawArgs → Fin 2) (countryOf : DrawArgs → J)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs) : Prop where
   year_two : 2 ≤ month.year
-  calendar : ∀ s1 s2, (modelBook I BI AI C).record_wages s3 m lv sp = Result.ok s1 →
-    (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → (C.calendar s2 m).val = month.index % 12 + 1
+  calendar : C.dates.start.val + m.val = month.index
   countries : Function.Bijective R.country
   paying : ∀ k : Fin 2, TieFallDue.PaysAs (DuesFall.payingOf k.val) (law (R.country k)).paying ∧
     TieFallDue.PaysAs (DuesFall.payingOf k.val) (before (R.country k)).paying
@@ -1076,8 +1075,8 @@ theorem ordered_month [FinEnum J] [FinEnum P]
       (fun s1 s2 h1 h2 hw => by
         obtain ⟨v, o', -, -, -, -, hf, hv, -⟩ := TieFallDue.fall_due_posted R.country hin.countries month law
           before h (TieMonth.knownIn assess month before h a) hnow (hk.withheld ++ o.pays.flatMap Pay.withholdings)
-          (Household.estimates assess month law before h a.elections) (C.estimate s2 m)
-          ow s2.g.annual (C.calendar s2 m) (hin.calendar s1 s2 h1 h2) hY1 dc hin.paying
+          (Household.estimates assess month law before h a.elections) (s2.g.estimate)
+          ow s2.g.annual (BeginMonth.monthOf C.dates m) (BeginMonth.monthOf_calendar hin.calendar) hY1 dc hin.paying
           (by rw [hw, rw' 0, rw' 1]) kept
           (TieFallDue.estimate_this assess month law before h a.elections R.country _ (est s1 s2 h1 h2))
           capB (by rw [← hdd]; exact hin.dues_fit)
@@ -1087,8 +1086,8 @@ theorem ordered_month [FinEnum J] [FinEnum P]
       u0 c0 u1 c1 f0 f1 fx pa hinc
   obtain ⟨v, o', o1, w, d0, d1, hf, -, hwk, st0, st1⟩ := TieFallDue.fall_due_posted R.country hin.countries
     month law before h (TieMonth.knownIn assess month before h a) hnow (hk.withheld ++ o.pays.flatMap Pay.withholdings)
-    (Household.estimates assess month law before h a.elections) (C.estimate t2 m)
-    ow t2.g.annual (C.calendar t2 m) (hin.calendar t1 t2 h1 h2) hY1 dc hin.paying
+    (Household.estimates assess month law before h a.elections) (t2.g.estimate)
+    ow t2.g.annual (BeginMonth.monthOf C.dates m) (BeginMonth.monthOf_calendar hin.calendar) hY1 dc hin.paying
     (by rw [hW0, rw' 0, rw' 1]) kept
     (TieFallDue.estimate_this assess month law before h a.elections R.country _ (est t1 t2 h1 h2))
     capB (by rw [← hdd]; exact hin.dues_fit)
@@ -1140,7 +1139,7 @@ theorem ordered_month [FinEnum J] [FinEnum P]
     rw [hwith, hkw, List.append_assoc] at k
     exact (List.append_cancel_left k).symm
   have dc' := TieFallDue.step_posted plans identical assess month law before h a o R.country ow o1 o'
-    (C.estimate t2 m) w d0 d1
+    (t2.g.estimate) w d0 d1
     hin.year_two (TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1) dc st0 st1 hin.paying
     (fun k => by rw [hwith]; exact hwk k)
     (fun k => by
@@ -1194,7 +1193,7 @@ theorem trading_month [FinEnum J] [FinEnum P]
     (clear : TieBasket.Clear identical h.register)
     (horder : C.order s m lv target sp = some oa) (ho : oa.order = some ord)
     (htax : oa.taxable.val = M.taxable.val)
-    (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3))
+    (traded : tradePhase I C s m lv target sp = Result.ok (core.result.Result.Ok (), s3))
     (date : Date) (day : date.days = M.day (M.lend (s.dated oa).lots s.g.tallies)) (charges : Fin N → Sec → ℕ)
     (given : ShelterGiven M oa.quote h o.quote date charges) :
     ∃ sells : List (Sell (Fin N)),
@@ -1234,7 +1233,7 @@ theorem trading_month [FinEnum J] [FinEnum P]
               (h.register.sold m).filter (fun x => x.account = M.taxable) ++ fresh m) ∧
         TieBasket.GrewBySales h.register
           ((h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD (h, [])).1.register := by
-  obtain ⟨ex, s1, sh, s2, hx, hdraws, hs3⟩ := trade_ran I BI AI C s s3 m lv target sp oa ord horder ho traded
+  obtain ⟨ex, s1, sh, s2, hx, hdraws, hs3⟩ := trade_ran I C s s3 m lv target sp oa ord horder ho traded
   have hl3 : s3.lots = s1.lots := by rw [hs3]; exact (drawAll_keeps C _ _ _ _ hdraws).2.1
   have hN : s.g.cash.accounts.val.length = N := corr.1.1.accounts
   have ha : oa.taxable.val < s.g.cash.accounts.val.length := by rw [hN, htax]; exact M.taxable.isLt
@@ -1263,13 +1262,13 @@ theorem trading_month [FinEnum J] [FinEnum P]
 
 /-- **The book's `trade` with an order that only withdraws, when it goes through**: the withdrawals are
 made in turn (`drawAll`) from the state the month starts at, and the shell records the month. -/
-theorem draw_ran (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+theorem draw_ran (I : books.postings.Lots L)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s s3 : MState M S) (m : Usize) (lv target : Level)
     (sp : Spending) (oa : OrderArgs) (horder : C.order s m lv target sp = some oa) (ho : oa.order = none)
-    (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3)) :
+    (traded : tradePhase I C s m lv target sp = Result.ok (core.result.Result.Ok (), s3)) :
     ∃ s2, drawAll C (s.dated oa) oa.draws = Result.ok (core.result.Result.Ok (), s2) ∧
       s3 = { s2 with shell := C.afterOrder s2 } := by
-  simp only [modelBook, horder] at traded
+  simp only [tradePhase, horder] at traded
   obtain ⟨⟨r, s2⟩, hop, traded⟩ := bind_returned traded
   cases r with
   | Err e => simp at traded
@@ -1328,7 +1327,7 @@ theorem drawing_month [FinEnum J] [FinEnum P]
     (dc : TieDues.DuesCorr R.country month h ow) (aw : TieDues.Awaiting R.country assess month h ow)
     (clear : TieBasket.Clear identical h.register)
     (horder : C.order s m lv target sp = some oa) (ho : oa.order = none)
-    (traded : (modelBook I BI AI C).trade s m lv target sp = Result.ok (core.result.Result.Ok (), s3))
+    (traded : tradePhase I C s m lv target sp = Result.ok (core.result.Result.Ok (), s3))
     (hin : DrawingIn I BI AI C s3 m lv sp mk person year R plans identical assess month law before h a o oa
       planOf ownerOf countryOf u0 c0 u1 c1 f0 f1 fx pa)
     (est : TieMonth.Estimated I BI AI C s3 m lv sp R assess month law h a.elections) :
@@ -1349,7 +1348,7 @@ theorem drawing_month [FinEnum J] [FinEnum P]
       (Merrillfront.step plans identical assess month law before h a o).2.fee = a.fee ∧
       paid.extra.val = 0 ∧
       ow'.before.closed = (DuesFall.prepared ow (TieDues.calendar month)).before.closed := by
-  obtain ⟨s2, hdraws, hs3⟩ := draw_ran I BI AI C s s3 m lv target sp oa horder ho traded
+  obtain ⟨s2, hdraws, hs3⟩ := draw_ran I C s s3 m lv target sp oa horder ho traded
   have hbasket := TieMonth.basket_nothing h law identical month o.quote o.permissions plans a o.counted
     hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
   obtain ⟨t2, t4, paid, ow', hs, cs, dc', rw, cl, ess, flex, fee, ext, bc⟩ := ordered_month I BI AI C (s.dated oa) s2 s3 m lv

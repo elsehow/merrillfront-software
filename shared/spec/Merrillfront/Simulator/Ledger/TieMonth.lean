@@ -364,12 +364,12 @@ theorem step_quiet_fee [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
 
 /-- With the order empty, the book's `trade` changes only the shell's record of the month. -/
 theorem trade_skipped [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
-    (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
+    (I : books.postings.Lots L)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (m : Usize) (lv target : Level)
     (sp : Spending) (idle : C.order s m lv target sp = none) :
-    (modelBook I BI AI C).trade s m lv target sp =
+    tradePhase I C s m lv target sp =
       Result.ok (core.result.Result.Ok (), { s with shell := C.afterOrder s }) := by
-  simp [modelBook, idle]
+  simp [tradePhase, idle]
 
 /-- The driver's settlement is the pay record, the income record, the payment, the growth and the
 receipt, in that order. -/
@@ -394,15 +394,15 @@ abbrev Carried := Array (Array U64 3#usize) 2#usize × Array U64 2#usize
 /-- **What the run's engine reads besides the household**, for the month tie, of the assessor's
 arguments `A`, the persons `P` and the households `H`: how it reads the ledger's carry into a year
 (`carry`), the run's price level of each year (`level`, class (a)), what the ledger's assessor is told at
-an assessment (`told`: of its arguments, the state, the exchange rate, the year and the household, and the
-estimate the shell keeps of it, if any; class (b) for the simulator's shell, `ShellAssessor.ShellTold`),
+an assessment (`told`: of its arguments, the exchange rate and the year; class (b) for the simulator's
+shell, `ShellAssessor.ShellTold`),
 when a year of a household fits the engine (`fits`, class (a)), the date it reads of a person's death
 (`died p d`: the run dates the death of `p` on `d`, class (a)), and the day the ledger's month `m` dates a
 death in it (`day m`). -/
 structure Reads (A Carry P H : Type) where
   carry : Carried → Carry
   level : TaxYear → ℕ
-  told : A → books.ledger.State → U64 → TaxYear → H → Option (Array U64 2#usize) → Prop
+  told : A → U64 → TaxYear → Prop
   fits : TaxYear → H → Prop
   died : P → Date → Prop
   day : Usize → Date
@@ -412,13 +412,12 @@ instance {A Carry P H : Type} : CoeFun (Reads A Carry P H) (fun _ => Carried →
 /-- **What the driver's close of a month is told**, at the state `s5` the death phase leaves (the
 settlement's if no one dies), the month `m`, the level `closing` there, of the specification's month
 `month`, the readings `R` and the household `h` at the month's end:
-* `closes`: the ledger closes the tax year exactly in December;
 * `assesses`, `withheld_fits`, `month_fits`: in December the assessor's taxes fit the close, an
   estate's only if the close is given its marks (`CloseOk.Assesses`; of the shell's assessor, from bounds,
   `RealClose.real_assesses`), what the household withheld toward each country in the year fits `u64`, and the
   month is not the ledger's last, so that the year's close returns (`CloseOk.ghost_close_ok`);
 * `level`: in December the level the close sets is the run's of the next year (class (a));
-* `told`, `fits`: in December what the assessor is told of the state the close is made from, and the
+* `told`, `fits`: in December what the assessor is told of the year, and the
   year of `h` fitting the engine (`Reads`), so that the year's assessment of `h` is the assessor's tax,
   indexed, and carries what it carries (`TieAny.Agrees`). -/
 structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L} (AI : books.ledger.Assessor A)
@@ -426,7 +425,6 @@ structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J 
     (month : Month) (R : Readings J P (Fin N) Item) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
     (carry : Reads A Carry P (Household J P (Fin N) Sec W Status Item Carry))
     (h : Household J P (Fin N) Sec W Status Item Carry) : Prop where
-  closes : C.closes s5 m = decide (month.index % 12 + 1 = 12)
   assesses : month.index % 12 + 1 = 12 →
     CloseOk.Assesses AI s5.g (C.assessor s5 m closing) (C.closeArgs s5 m closing false).fx
       (C.closeArgs s5 m closing false).marks
@@ -435,7 +433,7 @@ structure CloseIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J 
   month_fits : month.index % 12 + 1 = 12 → m.val < Usize.max
   level : month.index % 12 + 1 = 12 → (C.closeArgs s5 m closing false).level.val = carry.level (month + 1).taxYear
   told : month.index % 12 + 1 = 12 →
-    carry.told (C.assessor s5 m closing) (CloseOk.stateOf s5.g) (C.closeArgs s5 m closing false).fx month.taxYear h none
+    carry.told (C.assessor s5 m closing) (C.closeArgs s5 m closing false).fx month.taxYear
   fits : month.index % 12 + 1 = 12 → carry.fits month.taxYear h
 
 /-! ## 4. The month -/
@@ -481,8 +479,8 @@ theorem pays_withheld_year (pays : List (Pay J P (Fin N) Item)) (Y : TaxYear)
   obtain ⟨p, hp, _, -, rfl⟩ := hw
   exact dated p hp
 
-/-- **The shell's estimate is the household's**: in a month in which an instalment of the open year falls
-under its law (`Paying.fallsIn`), the only month that reads it, the shell's estimate of each country's tax
+/-- **The ledger's estimate is the household's**: in a month in which an instalment of the open year falls
+under its law (`Paying.fallsIn`), the only month that reads it, the ledger's estimate of each country's tax
 on the open year (made as the month began and read at the state the income records leave) is the
 household's as the month began (`Household.estimate`): the year's engine's tax on the books to date, less
 what it refunds and, toward Canada, what was withheld. `TieAny.settles` proves it from the run's pair
@@ -497,7 +495,7 @@ def Estimated [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Se
   ∀ s1 s2, (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
     (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → ∀ k : Fin 2,
       (law (R.country k)).paying.fallsIn month.taxYear month = true →
-      ((C.estimate s2 m).val[k.val]!).val = Household.estimate assess month.taxYear law h el (R.country k)
+      ((s2.g.estimate).val[k.val]!).val = Household.estimate assess month.taxYear law h el (R.country k)
 
 /-- **What a month's settlement is told on the two sides, and that they correspond**: what `Outside`, the
 action and the laws must be for the ledger's month inputs, the order, the close and the life events
@@ -507,7 +505,7 @@ month `m`, the level `lv`, the spending `sp` and the market `mk`; the specificat
 
 The specification's month:
 * `year_two`: the month is of a year after the first two.
-* `calendar`: the shell's calendar month of it, at the state the income records leave, is its own.
+* `calendar`: it is the run's month `m`, on the run's calendar.
 * `countries`, `paying`, `replacing`: the readings' two countries are the household's, each country's
   paying is the ledger's (`TieFallDue.PaysAs`), and its period around a sale in the year before is the
   encoded law's (`TieFallDue.replacingOf`), so that the law assesses the year before in February and in
@@ -547,8 +545,7 @@ structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
     (o : Outside J P (Fin N) Sec W Status Rates Item)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayCashArgs) : Prop where
   year_two : 2 ≤ month.year
-  calendar : ∀ s1 s2, (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
-    (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 → (C.calendar s2 m).val = month.index % 12 + 1
+  calendar : C.dates.start.val + m.val = month.index
   countries : Function.Bijective R.country
   paying : ∀ k : Fin 2, TieFallDue.PaysAs (DuesFall.payingOf k.val) (law (R.country k)).paying ∧
     TieFallDue.PaysAs (DuesFall.payingOf k.val) (before (R.country k)).paying
@@ -664,7 +661,7 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
       assess month law before h a o u0 c0 u1 c1 f0 f1 fx pa)
     (est : Estimated I BI AI C { s with shell := C.afterOrder s } m lv sp R assess month law h a.elections) :
     ∃ (s2 s' : MState M S) (paid : books.ledger.Spent) (ow' : books.ledger.Owing),
-      (modelBook I BI AI C).trade s m lv target sp =
+      tradePhase I C s m lv target sp =
         Result.ok (core.result.Result.Ok (), { s with shell := C.afterOrder s }) ∧
       monthly.scheduled.settlement.settle (modelBook I BI AI C) { s with shell := C.afterOrder s } m lv sp mk =
         Result.ok (core.result.Result.Ok (C.receipt s' (C.report s2 paid)), s') ∧
@@ -697,8 +694,8 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
       (fun s1 s2 h1 h2 hw => by
         obtain ⟨v, o', -, -, -, -, hf, hv, -⟩ := TieFallDue.fall_due_posted R.country hin.countries month law
           before h (knownIn assess month before h a) hnow (h.withheld ++ o.pays.flatMap Pay.withholdings)
-          (Household.estimates assess month law before h a.elections) (C.estimate s2 m) ow
-          s2.g.annual (C.calendar s2 m) (hin.calendar s1 s2 h1 h2) hY1 dc hin.paying
+          (Household.estimates assess month law before h a.elections) (s2.g.estimate) ow
+          s2.g.annual (BeginMonth.monthOf C.dates m) (BeginMonth.monthOf_calendar hin.calendar) hY1 dc hin.paying
           (by rw [hw, hin.read_withheld 0, hin.read_withheld 1]) kept
           (TieFallDue.estimate_this assess month law before h a.elections R.country _ (est s1 s2 h1 h2))
           capB hin.dues_fit
@@ -707,8 +704,8 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
       (min a.charity a.flexible) u0 c0 u1 c1 f0 f1 fx pa hin.income
   obtain ⟨v, o', o1, w, d0, d1, hf, -, hwk, s0, st1⟩ := TieFallDue.fall_due_posted R.country hin.countries
     month law before h (knownIn assess month before h a) hnow (h.withheld ++ o.pays.flatMap Pay.withholdings)
-    (Household.estimates assess month law before h a.elections) (C.estimate s2 m) ow
-    s2.g.annual (C.calendar s2 m) (hin.calendar s1 s2 h1 h2) hY1 dc hin.paying
+    (Household.estimates assess month law before h a.elections) (s2.g.estimate) ow
+    s2.g.annual (BeginMonth.monthOf C.dates m) (BeginMonth.monthOf_calendar hin.calendar) hY1 dc hin.paying
     (by rw [hW0, hin.read_withheld 0, hin.read_withheld 1]) kept
     (TieFallDue.estimate_this assess month law before h a.elections R.country _ (est s1 s2 h1 h2))
     capB hin.dues_fit
@@ -742,12 +739,12 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     rw [hwith] at k
     exact (List.append_cancel_left k).symm
   have dc' := TieFallDue.step_posted plans identical assess month law before h a o R.country ow o1 o'
-    (C.estimate s2 m) w d0 d1
+    (s2.g.estimate) w d0 d1
     hin.year_two (TieFallDue.assessing_february R.country hin.countries month before hin.replacing hY1) dc s0 st1 hin.paying
     (fun k => by rw [hwith]; exact hwk k)
     (fun k => by rw [hrw]; exact toward_none _ _ _ _ (pays_withheld_year _ _ hin.pays_year) hne)
     (fun k => by rw [hdem]; exact hin.on_account_fit k) (est s1 s2 h1 h2) aw hin.fits_jan hin.left_fits
-  refine ⟨s2, s4, paid, o', trade_skipped I BI AI C s m lv target sp idle, hs, ?_, dc',
+  refine ⟨s2, s4, paid, o', trade_skipped I C s m lv target sp idle, hs, ?_, dc',
     fun k => by rw [hwith]; exact hin.read_withheld k, ?_, hess.trans ess.symm, hflex.trans flex.symm, fee, hext,
     (congrArg (·.closed) st1.before_rest).trans (congrArg (·.closed) s0.before_rest)⟩
   · rw [eq]

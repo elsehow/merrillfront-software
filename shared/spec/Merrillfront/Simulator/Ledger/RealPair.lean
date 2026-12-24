@@ -15,8 +15,8 @@ returns a tax of a state that stands for a household (`Stands`), under what the 
 (`ShellAssessor.ShellTold`, class (b)), the forecast's law (`LawOk`, class (a)) and the year's figures
 fitting the engine and the ledger (`YearFit`, class (a)), that tax is the engine's assessment of the
 household, indexed, and what it carries is the engine's (`real_close`); so the pair agrees, as the month
-tie takes it (`real_agrees`, `TieAny.Agrees`), read as `realReads` reads. Likewise of the open year's
-estimate (`real_estimate`). The engine reads a year's records only (`real_local`, `TieAny.YearLocal`): its
+tie takes it (`real_agrees`, `TieAny.Agrees`), read as `realReads` reads, at a year's close and at the open
+year's estimate alike. The engine reads a year's records only (`real_local`, `TieAny.YearLocal`): its
 year is the household's year of them (`householdYear_keeps`), each death as the run dates it.
 -/
 
@@ -247,69 +247,16 @@ theorem real_close (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → F
   · rw [htax]
     exact (carryRead_taxRead tax).symm
 
-/-- **The real pair agrees on the open year's estimate.** When the shell's estimate `e` is what
-`estimate_open` makes of its assessment of a state that stands for the household `h` in the year `Y`
-(`ShellTold`, `EstimateTold`, class (b)), under the forecast's law and the year fitting (class (a)), of a law of the year
-counting withholding toward each country's instalments as the ledger's paying does and what the
-readings make of the household's withholding what it withheld toward each country: each country's
-estimate is the household's (`Household.estimate`) under the forecast's engine. -/
-theorem real_estimate (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2)
-    (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L)
-    (h : Household J P (Fin N) Sec W Status Item CarryN) (Y : TaxYear) (a : ShellArgs) (st : books.ledger.State)
-    (fx : U64) (e : Array U64 2#usize)
-    (told : ShellTold a c.calendar Y (L.us Y) (c.canada Y)) (est : EstimateTold a st fx (some e))
-    (hfx : fx.val = c.fx Y) (sd : Stands c h Y st) (fit : YearFit c L h Y)
-    (law : Laws J P W Status Rates Y) (el : Election)
-    (pays : ∀ k : Fin 2, (DuesFall.payingOf k.val).counts_withheld = (law (c.R.country k)).paying.countsWithheld)
-    (rw : ∀ k : Fin 2, Tie.withheldFigure (c.R.withheld k) Y (c.person 0) h.withheld +
-      Tie.withheldFigure (c.R.withheld k) Y (c.person 1) h.withheld = Withheld.toward h.withheld (c.R.country k) Y) :
-    ∀ k : Fin 2, (e.val[k.val]!).val = Household.estimate (assessOf c L country) Y law h el (c.R.country k) := by
-  obtain ⟨tax, t, ht, he⟩ := est e rfl
-  have TL := (real_close c L country hc lok h Y a st fx told hfx sd fit tax ht law el).1
-  obtain ⟨du, dc, hd⟩ := Figures.arr2v tax.due
-  have hs := estimate_open_spec tax st st.tallies.level du dc hd
-  rw [he, WP.spec_ok] at hs
-  have hE := Year.got_ok hs
-  cases hw : Closes.withheldV (Figures.rowsOf st.annual.withheld) with
-  | none => simp [estimateV, hw] at hE
-  | some w =>
-    obtain ⟨w0, w1⟩ := w
-    obtain ⟨f0, f1⟩ := estimate_footing hd TL hw hE
-    have fw := sd.figures.withheld
-    have hw' := hw
-    dsimp only [Closes.withheldV] at hw'
-    split at hw'
-    · have ew := Option.some.inj hw'
-      simp only [Prod.mk.injEq] at ew
-      intro k
-      unfold Household.estimate
-      rcases TieDues.fin2 k with rfl | rfl
-      · have e0 : w0 = Withheld.toward h.withheld (c.R.country 0) Y := by
-          rw [← rw 0, ← fw 0 0, ← fw 1 0]
-          simp only [Tie.figureAt]
-          exact ew.1.symm
-        have p0 : (DuesFall.payingOf 0).counts_withheld = (law (c.R.country 0)).paying.countsWithheld := pays 0
-        refine f0.trans ?_
-        rw [p0, e0]
-      · have e1 : w1 = Withheld.toward h.withheld (c.R.country 1) Y := by
-          rw [← rw 1, ← fw 0 1, ← fw 1 1]
-          simp only [Tie.figureAt]
-          exact ew.2.symm
-        have p1 : (DuesFall.payingOf 1).counts_withheld = (law (c.R.country 1)).paying.countsWithheld := pays 1
-        refine f1.trans ?_
-        rw [p1, e1]
-    · cases hw'
-
 /-- **What the forecast's engine reads besides the household**: the ledger's carry, read
-(`HouseholdYear.carryRead`), the run's price level of each year, the shell's assessor told as `ShellTold` and
-`EstimateTold` say (class (b)) at the run's exchange rate, a year fitting as `YearFit` says and as the gain
+(`HouseholdYear.carryRead`), the run's price level of each year, the shell's assessor told as `ShellTold`
+says (class (b)) at the run's exchange rate, a year fitting as `YearFit` says and as the gain
 tallies need (`TieGains.YearFits`), class (a), and the run's date of each owner's death (`Run.death`): a
 death on `d` is the death the run dates on `d`, class (a), the ledger dating a death on the first day of its
 month (`ShellAssessor.dayOf`). -/
 def realReads (c : Run J P Sec N Item) (L : ForecastLaw) :
     TieMonth.Reads ShellArgs CarryN P (Household J P (Fin N) Sec W Status Item CarryN) :=
   ⟨carryRead, c.level,
-    fun a st fx Y _ est => ShellTold a c.calendar Y (L.us Y) (c.canada Y) ∧ EstimateTold a st fx est ∧ fx.val = c.fx Y,
+    fun a fx Y => ShellTold a c.calendar Y (L.us Y) (c.canada Y) ∧ fx.val = c.fx Y,
     fun Y h => YearFit c L h Y ∧ TieGains.YearFits c.Rl Y h.register,
     fun p d => ∀ i, c.Rl.person i = p → Lots.SaleTerms.Reads (c.death i) d, dayOf c.calendar⟩
 
@@ -350,18 +297,16 @@ theorem deaths_read (c : Run J P Sec N Item) (L : ForecastLaw) {Y : TaxYear}
   rw [show books.ledger.death_day c.calendar o0 = _ from h0, show books.ledger.death_day c.calendar o1 = _ from h1]
   simp only [bind_ok]
 
+omit [DecidableEq J] in
 /-- **The real pair agrees** (`TieAny.Agrees`), the shell's assessor and the forecast's engine, at every
-close and on every estimate of the open year, under the forecast's law (`LawOk`, class (a)). -/
+assessment, under the forecast's law (`LawOk`, class (a)). -/
 theorem real_agrees [FinEnum J] [FinEnum P] (c : Run J P Sec N Item) (L : ForecastLaw) (country : J → Fin 2)
     (hc : ∀ k, country (c.R.country k) = k) (lok : LawOk c L) :
     TieAny.Agrees (W := W) (Status := Status) (Election := Election) (Rates := Rates) c.Rl shellAssessor c.person c.R
       (assessOf c L country) (realReads c L) := by
-  refine ⟨fun a st fx Y h tax fig po rows gains cc lv dd told fits ht law el => ?_,
-    fun a st fx Y h e fig po rows gains cc lv dd told fits law el pays rw => ?_⟩
-  · exact real_close c L country hc lok h Y a st fx told.1 told.2.2
-      ⟨fig, po, rows, gains.2.2 fits.2, cc, lv, deaths_read c L dd⟩ fits.1 tax ht law el
-  · exact real_estimate c L country hc lok h Y a st fx e told.1 told.2.1 told.2.2
-      ⟨fig, po, rows, gains.2.2 fits.2, cc, lv, deaths_read c L dd⟩ fits.1 law el pays rw
+  exact ⟨fun a st fx Y h tax fig po rows gains cc lv dd told fits ht law el =>
+    real_close c L country hc lok h Y a st fx told.1 told.2
+      ⟨fig, po, rows, gains.2.2 fits.2, cc, lv, deaths_read c L dd⟩ fits.1 tax ht law el⟩
 
 omit [DecidableEq J] [DecidableEq Sec] in
 /-- Records added outside the year `Y` leave the year's figures of them. -/
@@ -519,8 +464,7 @@ assessor returns, and its taxes fit, at each close is taken by the month (`TieMo
 `TieAny.LastIn.assesses`), and of this assessor follows from bounds on the year and its tax
 (`RealClose.real_assesses`). What is taken besides is of class (a), the run (`Run`), the forecast's law
 (`LawOk`), the countries' order (`hc`), the opening's facts and what each month is told, and of class (b), what the shell tells its
-assessor (`ShellAssessor.ShellTold`, at each close, last close and falling estimate) and the estimate it keeps
-(`ShellAssessor.EstimateTold`). Outside the proof
+assessor (`ShellAssessor.ShellTold`, at each close, last close and falling estimate). Outside the proof
 is the estate figure reported at a horizon reached with survivors (the second return, `closed.death`, with the
 terminal marks). -/
 theorem real_tied {J P Sec W Status Item Election : Type} {Rates : J → Type} {N : ℕ}

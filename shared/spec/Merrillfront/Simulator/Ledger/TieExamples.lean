@@ -334,6 +334,7 @@ def ghost (cash rrsp : U64) (level : U64) : Ghost Country Person ℕ Wrapper 2 w
   annual := ⟨Array.repeat 2#usize (Array.repeat 4#usize 0#u64), Array.repeat 2#usize (Array.repeat 2#usize 0#u64),
     Array.repeat 2#usize (Array.repeat 2#usize 0#u64)⟩
   owing := zeroOwing
+  estimate := Array.repeat 2#usize 0#u64
   lots := openBooks cash.val rrsp.val
   posted := []
 
@@ -545,10 +546,9 @@ def zeroAssessor : books.ledger.Assessor Unit :=
     Array.repeat 2#usize 0#u64, Array.repeat 2#usize (Array.repeat 3#usize 0#u64)⟩⟩
 
 /-- The household's carry is nothing to read, the price level `lvl` throughout, the assessor is told
-nothing that matters but that the shell's estimate of the open year is nothing, no death date matters,
-and a death is dated on May 20, 2028, the day the examples' deaths are. -/
+nothing that matters, no death date matters, and a death is dated on May 20, 2028, the day the examples' deaths are. -/
 def zeroReads (lvl : ℕ) : TieMonth.Reads Unit Unit Person (Household Country Person (Fin 2) ℕ Wrapper Status Item Unit) :=
-  ⟨fun _ => (), fun _ => lvl, fun _ _ _ _ _ est => ∀ e, est = some e → e = Array.repeat 2#usize 0#u64,
+  ⟨fun _ => (), fun _ => lvl, fun _ _ _ => True,
     fun _ _ => True, fun _ _ => True, fun _ => Date.mk 2028 5 20⟩
 
 /-- The examples' reading, at the price level one. -/
@@ -566,11 +566,9 @@ def growArgs : GrowArgs :=
     ⟨1_000_000_000_000#u64, 0#u64, Array.repeat 2#usize 0#u64⟩,
     ⟨Array.make 2#usize [1#u64, 1#u64], Array.make 2#usize [1#u64, 1#u64], Array.make 2#usize [1#u64, 1#u64]⟩⟩
 
-/-- **The shell, its conversions constants**: the order `order`, the calendar month `cal`, the payment's
-arguments `pa`, whether the month closes the year `closes`, the close's price level `level`, and an
-estimate of nothing toward each country, the assessors here finding no tax on the open year. Each
-conversion goes through. -/
-def conv (order : Option OrderArgs) (cal : U32) (pa : PayCashArgs) (closes : Bool) (level : U64) :
+/-- **The shell, its conversions constants**: the order `order`, the month `start` the run's months count from,
+the payment's arguments `pa` and the close's price level `level`. Each conversion goes through. -/
+def conv (order : Option OrderArgs) (start : U64) (pa : PayCashArgs) (level : U64) :
     Conv spec Unit Unit Unit Unit Unit Unit Unit Unit where
   order _ _ _ _ _ := order
   executed _ _ _ := .Ok ()
@@ -583,8 +581,8 @@ def conv (order : Option OrderArgs) (cal : U32) (pa : PayCashArgs) (closes : Boo
     Array.make 2#usize [0#u64, 0#u64]], fx))
   income _ _ _ := Result.ok (some (Array.make 2#usize [noFacts, noFacts], fx))
   afterIncome _ _ := ()
-  calendar _ _ := cal
-  estimate _ _ := Array.repeat 2#usize 0#u64
+  dates := ⟨start, Array.repeat 2#usize ⟨1980#u128, 3#u128, 2#u128⟩⟩
+  rate _ := fx
   payArgs _ _ _ := pa
   afterPay _ _ := ()
   report _ _ := ()
@@ -593,7 +591,6 @@ def conv (order : Option OrderArgs) (cal : U32) (pa : PayCashArgs) (closes : Boo
   receipt _ _ := ()
   death _ _ _ := Result.ok []
   afterDeath _ := ()
-  closes _ _ := closes
   assessor _ _ _ := ()
   closeArgs _ _ _ _ := ⟨level, fx, none⟩
   afterClose _ _ := ()
@@ -812,9 +809,9 @@ theorem grow_goes (cash : books.ledger.Cash) (tallies : books.ledger.Tallies)
     exact ht
 
 /-- **The growth of nothing corresponds**, at any state, for any household receiving nothing more. -/
-theorem grows (order : Option OrderArgs) (cal : U32) (pa : PayCashArgs) (closes : Bool) (level : U64)
+theorem grows (order : Option OrderArgs) (start : U64) (pa : PayCashArgs) (level : U64)
     (s : MState spec Unit) (Y : TaxYear) (g : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit) :
-    GrowIn (conv order cal pa closes level) s () () person Y zeroReadings g [] [] where
+    GrowIn (conv order start pa level) s () () person Y zeroReadings g [] [] where
   taxable := rfl
   goes p h := grow_goes _ _ p h
   receipts j r h := by
@@ -866,7 +863,7 @@ def mayPa : PayCashArgs :=
     alloc.vec.Vec.from [0#usize] (by simp; scalar_tac), alloc.vec.Vec.from [false] (by simp; scalar_tac)⟩
 
 /-- The shell in May. -/
-def mayConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv none 5#u32 mayPa false 1#u64
+def mayConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv none 24340#u64 mayPa 1#u64
 
 /-- What May is told, on the two sides. -/
 def mayArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
@@ -878,7 +875,7 @@ noncomputable def mayState : MState spec Unit := state 300_00#u64 0#u64 1#u64 0#
 
 /-- May is quiet on the ledger's side. -/
 def mayCase (I : books.postings.Lots Lots.Inheriting) :
-    Case I reading pool zeroAssessor mayConv mayState (house 300_00 0) mayArgs :=
+    Case I reading pool mayConv mayState (house 300_00 0) mayArgs :=
   .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa rfl
 
 /-- Nothing falls due in May: no instalment's day is in May, and no year is assessed. -/
@@ -960,7 +957,7 @@ theorem may_income (I : books.postings.Lots Lots.Inheriting) :
 theorem may_for (I : books.postings.Lots Lots.Inheriting) :
     (mayCase I).For I reading pool zeroAssessor mayConv person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry mayAction := by
-  refine ⟨?_, fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor mayConv { mayState with shell := () } 0#usize () () ()
       person may.taxYear zeroReadings StepExamples.plans zeroAssess may (StepExamples.law may.taxYear)
       (StepExamples.law may.taxYear.before) (house 300_00 0) mayAction mayOut 0#u64 0#u64 0#u64 0#u64 noFacts
@@ -968,7 +965,7 @@ theorem may_for (I : books.postings.Lots Lots.Inheriting) :
     refine
       { no_events := rfl
         year_two := by decide
-        calendar := fun _ _ _ _ => rfl
+        calendar := by decide
         countries := by decide
         paying := ?_
         replacing := ?_
@@ -990,7 +987,7 @@ theorem may_for (I : books.postings.Lots Lots.Inheriting) :
         pays_early := ?_
         payouts_late := ?_
         income := may_income I
-        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ _ s3 _ _ }
+        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ s3 _ _ }
     · intro k; exact ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
     · intro k; exact (law_paying _ (by decide) k).2
     · intro k; simp [withheld_zero, house, mayOut, mayPay, Pay.withholdings, Withheld.toward]
@@ -1005,7 +1002,7 @@ theorem may_for (I : books.postings.Lots Lots.Inheriting) :
       decide
     · simp [mayOut]
   · beta_reduce
-    exact ⟨by simp only [mayConv, conv]; decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
+    exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide)⟩
 
@@ -1076,9 +1073,15 @@ theorem zero_assessed {Y : TaxYear} {h : Household Country Person (Fin 2) ℕ Wr
 /-- **The examples' pair agrees**: the assessor finds no tax, the shell estimates nothing, and the engine
 assesses nothing and carries nothing. -/
 theorem zero_agrees {lvl : ℕ} : Agrees reading zeroAssessor person zeroReadings zeroAssess (zeroReads lvl) :=
-  ⟨fun _ _ _ _ _ tax _ _ _ _ _ _ _ _ _ ht _ _ => ⟨zero_assessed tax ht _ _, rfl⟩,
-    fun _ _ _ _ _ e _ _ _ _ _ _ _ t _ _ _ _ _ k => by
-      rw [t e rfl]; fin_cases k <;> simp [Household.estimate, zeroAssess, Array.repeat]⟩
+  ⟨fun _ _ _ _ _ tax _ _ _ _ _ _ _ _ _ ht _ _ => ⟨zero_assessed tax ht _ _, rfl⟩⟩
+
+/-- A month in which no instalment of the open year falls begins with the state as it is. -/
+theorem zero_begins {C : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit} {s : MState spec Unit} {lvl : ℕ}
+    {x : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit}
+    {h : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit}
+    (idle : BeginMonth.falling ((C.dates.start.val + x.m.val) % 12 + 1) = false) :
+    Begins reading pool zeroAssessor C zeroReadings (zeroReads lvl) s s x h :=
+  ⟨beginPhase_idle s x.lv (by rw [BeginMonth.monthOf_val]; exact idle), fun _ _ => ⟨trivial, trivial⟩⟩
 
 /-- Nobody has died, and both owners are members. -/
 theorem zero_alive {lvl : ℕ} {Y : TaxYear} :
@@ -1109,7 +1112,7 @@ theorem may_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting �
         (Merrillfront.step StepExamples.plans identical zeroAssess may (StepExamples.law may.taxYear)
           (StepExamples.law may.taxYear.before) (house 300_00 0) mayAction mayOut).1 := by
   obtain ⟨-, H⟩ := may_tied I hj (n + 1)
-  obtain ⟨sells, named, R⟩ := H mayArgs (mayCase I) rfl
+  obtain ⟨sells, named, R⟩ := H mayArgs _ (zero_begins (by decide)) (mayCase I) rfl
   have none : sells = [] := named
   subst none
   exact R mayAction rfl (may_for I)
@@ -1413,7 +1416,7 @@ def julyPa : PayCashArgs :=
     alloc.vec.Vec.from [0#usize] (by simp; scalar_tac), alloc.vec.Vec.from [false] (by simp; scalar_tac)⟩
 
 /-- The shell in July. -/
-def julyConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv (some julyOA) 7#u32 julyPa false 1#u64
+def julyConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv (some julyOA) 24342#u64 julyPa 1#u64
 
 /-- **July's order fits in every part**: the plan fits and trades through, the two listed sales of no
 picks are met paying nothing, and there is no fee and nothing to buy in the taxable account. -/
@@ -1494,7 +1497,7 @@ theorem july_given : TieTradeMonth.ShelterGiven spec julyQuote (house 300_00 0) 
 /-- July trades, on the ledger's side. -/
 noncomputable def julyCase (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) :
-    Case I reading pool zeroAssessor julyConv julyState (house 300_00 0) julyArgs :=
+    Case I reading pool julyConv julyState (house 300_00 0) julyArgs :=
   .trading julyOA julyOrder (fun _ => 0) (fun _ => 0) (fun _ => .us) 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx
     julyPa { julyS1 I hj with shell := () } rfl rfl rfl (july_returns I hj) (july_accepts I hj) julyDate july_day
     (fun _ _ => 0) july_given
@@ -1766,7 +1769,7 @@ theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
     (hj : Execute.ListedJournal I U spec) :
     (julyCase I hj).For I reading pool zeroAssessor julyConv person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry julyAction := by
-  refine ⟨⟨rfl, rfl, ?_, by decide, fun k t _ _ => ?_, ?_⟩, fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨⟨rfl, rfl, ?_, by decide, fun k t _ _ => ?_, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · intro p hp ht
     have h1 := (List.of_mem_zip hp).1
     simp only [julyAction, List.mem_singleton] at h1
@@ -1782,7 +1785,7 @@ theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
     obtain ⟨b, r, e⟩ := july_ordered
     refine
       { year_two := by decide
-        calendar := fun _ _ _ _ => rfl
+        calendar := by decide
         countries := by decide
         paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
         replacing := fun k => (law_paying _ (by decide) k).2
@@ -1804,7 +1807,7 @@ theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
         meets := fun d hd => by cases hd
         withdrawals := fun ws hws => by cases hws; rfl
         income := july_income I hj
-        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ _ s3 _ _
+        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ s3 _ _
         order_in := july_order_in I hj
         allowed := july_allowed
         gate := july_gate }
@@ -1817,7 +1820,7 @@ theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
       subst hp
       decide
   · beta_reduce
-    exact ⟨by simp only [julyConv, conv]; decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
+    exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide)⟩
 
@@ -1844,7 +1847,7 @@ theorem july_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
         (Merrillfront.step StepExamples.plans identical zeroAssess july (StepExamples.law july.taxYear)
           (StepExamples.law july.taxYear.before) (house 300_00 0) julyAction julyOut).1 := by
   obtain ⟨-, H⟩ := july_tied I hj (n + 1)
-  obtain ⟨sells, named, R⟩ := H julyArgs (julyCase I hj) rfl
+  obtain ⟨sells, named, R⟩ := H julyArgs _ (zero_begins (by decide)) (julyCase I hj) rfl
   obtain ⟨tx, htx, hs⟩ := named
   rw [july_taxable I tx htx, List.append_nil] at hs
   have hs' : sells = [julySell] := hs.trans july_shelter
@@ -1876,7 +1879,7 @@ def decAction : Action Country (Fin 2) ℕ Unit :=
     elections := () }
 
 /-- The shell in December: the month closes the year. -/
-def decConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv none 12#u32 mayPa true 1#u64
+def decConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv none 24347#u64 mayPa 1#u64
 
 /-- What December is told, on the two sides. -/
 def decArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
@@ -1885,7 +1888,7 @@ def decArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit
 
 /-- December is quiet on the ledger's side. -/
 def decCase (I : books.postings.Lots Lots.Inheriting) :
-    Case I reading pool zeroAssessor decConv mayState (house 300_00 0) decArgs :=
+    Case I reading pool decConv mayState (house 300_00 0) decArgs :=
   .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa rfl
 
 /-- **What falls due in December**: Canada's last instalment of the year, of nothing, as no year has been
@@ -1946,7 +1949,7 @@ theorem dec_income (I : books.postings.Lots Lots.Inheriting) :
 theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
     (decCase I).For I reading pool zeroAssessor decConv person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry decAction := by
-  refine ⟨?_, fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor decConv { mayState with shell := () } 0#usize () () ()
       person dec.taxYear zeroReadings StepExamples.plans zeroAssess dec (StepExamples.law dec.taxYear)
       (StepExamples.law dec.taxYear.before) (house 300_00 0) decAction decOut 0#u64 0#u64 0#u64 0#u64 noFacts
@@ -1954,7 +1957,7 @@ theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
     refine
       { no_events := rfl
         year_two := by decide
-        calendar := fun _ _ _ _ => rfl
+        calendar := by decide
         countries := by decide
         paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
         replacing := fun k => (law_paying _ (by decide) k).2
@@ -1976,7 +1979,7 @@ theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
         pays_early := ?_
         payouts_late := by simp [decOut]
         income := dec_income I
-        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ _ s3 _ _ }
+        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ s3 _ _ }
     · intro k; simp [withheld_zero, house, decOut, decPay, Pay.withholdings, Withheld.toward]
     · simp [decOut, decPay]; decide
     · intro p hp
@@ -1984,13 +1987,59 @@ theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
       subst hp
       decide
   · beta_reduce
-    refine ⟨by simp only [decConv, conv]; decide, fun _ => zero_assesses _ _ _, fun _ k => ?_, fun _ => ?_,
-      fun _ => rfl, fun _ _ he => (nomatch he), fun _ => trivial⟩
+    refine ⟨fun _ => zero_assesses _ _ _, fun _ k => ?_, fun _ => ?_,
+      fun _ => rfl, fun _ => trivial, fun _ => trivial⟩
     · show Withheld.toward ([] ++ _) _ _ ≤ top
       simp [decAction, Household.withdraw, Household.receive, decArgs, decOut, decPay, Withheld.toward]
       fin_cases k <;> decide +kernel
     · show (0#usize).val < Usize.max
       scalar_tac
+
+theorem got_some {T α : Type} {f : T → α} {r : core.result.Result T books.postings.Fault} {v : α}
+    (h : Year.Got f r (some v)) : ∃ t, r = .Ok t ∧ f t = v := by
+  rcases r with t | e
+  · exact ⟨t, rfl, (Option.some_inj.mp (Year.got_ok h)).symm⟩
+  · exact absurd (Year.got_err h).2 (by simp)
+
+/-- The estimate made of no tax at the opening is what the opening has: nothing toward each country. -/
+theorem zero_estimate : ∃ t, books.ledger.estimate_open zeroTax (CloseOk.stateOf mayState.g)
+    mayState.g.tallies.level = Result.ok (.Ok (t, mayState.g.estimate)) := by
+  obtain ⟨r, hr, g⟩ := Journal.ok_of_spec (AccountReturn.estimate_open_spec zeroTax (CloseOk.stateOf mayState.g)
+    mayState.g.tallies.level 0#i64 0#i64 rfl)
+  have v : AccountReturn.estimateV (0#i64 : I64).val (0#i64 : I64).val
+      (Figures.rowsOf (CloseOk.stateOf mayState.g).annual.withheld)
+      (AccountReturn.demandedOf (CloseOk.stateOf mayState.g)) mayState.g.tallies.level.val = some (0, 0, 0) := by
+    decide +kernel
+  rw [v] at g
+  obtain ⟨⟨t, e⟩, rfl, he⟩ := got_some g
+  obtain ⟨a, b, hab⟩ := Figures.arr2v e
+  simp only [hab, Prod.mk.injEq, List.getElem!_cons_zero, List.getElem!_cons_succ] at he
+  obtain rfl : a = 0#u64 := UScalar.eq_of_val_eq he.2.1
+  obtain rfl : b = 0#u64 := UScalar.eq_of_val_eq he.2.2
+  have same : e = mayState.g.estimate := by
+    apply Aeneas.Std.Array.ext
+    exact hab.trans rfl
+  exact ⟨t, by rw [hr, same]⟩
+
+/-- **December begins with its estimate**: Canada's last instalment falls in it, and the assessor finds no
+tax on the open year, so the estimate is nothing toward each country, as the state has it already. -/
+theorem dec_begins {C : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit}
+    (cal : (BeginMonth.monthOf C.dates 0#usize).val = 12) {h : Household Country Person (Fin 2) ℕ Wrapper Status Item Unit} :
+    Begins reading pool zeroAssessor C zeroReadings zeroCarry mayState mayState decArgs h := by
+  refine ⟨?_, fun _ _ => ⟨trivial, trivial⟩⟩
+  obtain ⟨t, he⟩ := zero_estimate
+  have hb : books.ledger.begin_month zeroAssessor (CloseOk.stateOf mayState.g) (C.assessor mayState 0#usize ()) C.dates
+      0#usize (C.rate mayState) = Result.ok (.Ok (), CloseOk.stateOf mayState.g) := by
+    rw [BeginMonth.begin_month_estimate, cal, ite_eq_left (by decide)]
+    simp only [zeroAssessor, bind_ok]
+    erw [he]
+    simp only [bind_ok]
+    rfl
+  show beginPhase zeroAssessor C mayState 0#usize () = _
+  unfold beginPhase Ghost.begin
+  erw [hb]
+  simp [keep]
+  rfl
 
 /-- **The run from December ties**, for any number of months, from the opening in December. -/
 theorem dec_tied (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
@@ -2014,7 +2063,7 @@ theorem dec_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting �
         (Merrillfront.step StepExamples.plans identical zeroAssess dec (StepExamples.law dec.taxYear)
           (StepExamples.law dec.taxYear.before) (house 300_00 0) decAction decOut).1 := by
   obtain ⟨-, H⟩ := dec_tied I hj (n + 1)
-  obtain ⟨sells, named, R⟩ := H decArgs (decCase I) rfl
+  obtain ⟨sells, named, R⟩ := H decArgs _ (dec_begins rfl) (decCase I) rfl
   have none : sells = [] := named
   subst none
   exact R decAction rfl (dec_for I)
@@ -2050,11 +2099,11 @@ def febAssess : Assess Country Person (Fin 2) ℕ Wrapper Status Item Unit Unit 
 /-- What February's run reads besides the household: as the other examples, but no close of it is
 told anything, since it closes no year. -/
 def febReads : TieMonth.Reads Unit Unit Person (Household Country Person (Fin 2) ℕ Wrapper Status Item Unit) :=
-  { zeroCarry with told := fun _ _ _ _ _ _ => False }
+  { zeroCarry with told := fun _ _ _ => False }
 
 /-- **February's pair agrees**, at every close and on every estimate, none being told. -/
 theorem feb_agrees : Agrees reading zeroAssessor person zeroReadings febAssess febReads :=
-  ⟨fun _ _ _ _ _ _ _ _ _ _ _ _ _ t _ _ _ _ => t.elim, fun _ _ _ _ _ _ _ _ _ _ _ _ _ t _ _ _ _ _ _ => t.elim⟩
+  ⟨fun _ _ _ _ _ _ _ _ _ _ _ _ _ t _ _ _ _ => t.elim⟩
 
 /-- The close of 2028 the ledger carries into February 2029: Canada's tax left to pay, 300 dollars, nothing
 withheld, nothing to base the next year's instalments on. -/
@@ -2074,7 +2123,7 @@ noncomputable def febState : MState spec Unit :=
     shell := () }
 
 /-- The shell in February. -/
-def febConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv none 2#u32 mayPa false 1#u64
+def febConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv none 24349#u64 mayPa 1#u64
 
 /-- What February is told, on the two sides. -/
 def febArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit :=
@@ -2083,7 +2132,7 @@ def febArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit
 
 /-- February is quiet on the ledger's side. -/
 def febCase (I : books.postings.Lots Lots.Inheriting) :
-    Case I reading pool zeroAssessor febConv febState (house 300_00 0) febArgs :=
+    Case I reading pool febConv febState (house 300_00 0) febArgs :=
   .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa rfl
 
 /-- The assessor's tax for 2028 the close was made from: Canada's 300 dollars. -/
@@ -2220,8 +2269,7 @@ theorem feb_income (I : books.postings.Lots Lots.Inheriting) :
 theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
     (febCase I).For I reading pool zeroAssessor febConv person zeroReadings StepExamples.plans identical
       febAssess febReads febAssess febReads febAction := by
-  refine ⟨?_, fun _ _ _ _ _ _ k hf =>
-    absurd (TieFallDue.falls_late (law_paying _ (by decide) k).1 hf) (by decide), fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor febConv { febState with shell := () } 0#usize () () ()
       person feb.taxYear zeroReadings StepExamples.plans febAssess feb (StepExamples.law feb.taxYear)
       (StepExamples.law feb.taxYear.before) (house 300_00 0) febAction febOut 0#u64 0#u64 0#u64 0#u64 noFacts
@@ -2229,7 +2277,7 @@ theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
     refine
       { no_events := rfl
         year_two := by decide
-        calendar := fun _ _ _ _ => rfl
+        calendar := by decide
         countries := by decide
         paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
         replacing := fun k => (law_paying _ (by decide) k).2
@@ -2251,7 +2299,7 @@ theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
         pays_early := ?_
         payouts_late := by simp [febOut]
         income := feb_income I
-        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ _ s3 _ _ }
+        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ s3 _ _ }
     · intro k; simp [withheld_zero, house, febOut, febPay, Pay.withholdings, Withheld.toward]
     · simp [febOut, febPay]; decide
     · intro p hp
@@ -2259,9 +2307,15 @@ theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
       subst hp
       decide
   · beta_reduce
-    exact ⟨by simp only [febConv, conv]; decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
+    exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide)⟩
+
+/-- February begins with the state as it is: no instalment falls in it. -/
+theorem feb_begins : Begins reading pool zeroAssessor febConv zeroReadings febReads febState febState febArgs
+    (house 300_00 0) :=
+  ⟨beginPhase_idle febState () (by rw [BeginMonth.monthOf_val]; decide), fun k hf =>
+    absurd (TieFallDue.falls_late (law_paying feb.taxYear (by decide) k).1 hf) (by decide)⟩
 
 /-- **February, from a state that stands for the household with 2028 closed**: a month the ledger runs, to
 a state that stands for the household after it, 2028 assessed. -/
@@ -2272,8 +2326,8 @@ theorem feb_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting �
         (Merrillfront.step StepExamples.plans identical febAssess feb (StepExamples.law feb.taxYear)
           (StepExamples.law feb.taxYear.before) (house 300_00 0) febAction febOut).1 := by
   obtain ⟨sells, named, R⟩ := TieAny.month I reading pool zeroAssessor febConv person zeroReadings
-    StepExamples.plans identical febAssess febReads hj (fun _ _ _ _ _ _ => rfl) feb_agrees feb_agrees febState (house 300_00 0)
-    febArgs (Follows.refl _ _ _) feb_inv
+    StepExamples.plans identical febAssess febReads hj (fun _ _ _ _ _ _ => rfl) feb_agrees feb_agrees febState febState (house 300_00 0)
+    febArgs (Follows.refl _ _ _) feb_inv feb_begins
     (febCase I)
   have none : sells = [] := named
   subst none

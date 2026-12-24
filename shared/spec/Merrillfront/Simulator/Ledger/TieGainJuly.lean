@@ -431,7 +431,7 @@ def gPa : PayCashArgs :=
     alloc.vec.Vec.from [0#usize] (by simp; scalar_tac), alloc.vec.Vec.from [false] (by simp; scalar_tac)⟩
 
 /-- The shell in the gain July. -/
-noncomputable def gConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv (some gOA) 7#u32 gPa false 1#u64
+noncomputable def gConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit := conv (some gOA) 24330#u64 gPa 1#u64
 
 section Real
 
@@ -523,7 +523,7 @@ theorem g_given : TieTradeMonth.ShelterGiven spec gQuote (houseG 300_00 0) gOut.
 /-- The gain July trades, on the ledger's side. -/
 noncomputable def gCase (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
     (hterm : Lots.SaleLift.LongAgrees TI terms) :
-    Case (realLots TI terms) reading pool zeroAssessor gConv gStart (houseG 300_00 0) gArgs :=
+    Case (realLots TI terms) reading pool gConv gStart (houseG 300_00 0) gArgs :=
   .trading gOA gOrder (fun _ => 0) (fun _ => 0) (fun _ => .us) 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx
     gPa { gS1 hlong hterm with shell := () } rfl rfl rfl (g_returns hlong) (g_accepts hlong hterm) gDate g_day
     gCharges g_given
@@ -834,8 +834,7 @@ theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
     show (gainLots gDay).fx.val = _
     rw [f]
     rfl
-  refine ⟨⟨rfl, rfl, ?_, by rw [hfx]; decide, fun k t _ _ => ?_, ?_⟩,
-    fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨⟨rfl, rfl, ?_, by rw [hfx]; decide, fun k t _ _ => ?_, ?_⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · intro p hp _ j y hy
     have hz : (houseG 300_00 0).proceeds (gOut.quote gAction.date) gAction.charges gAction.sells []
         gAction.sells = [49_00] := by
@@ -864,7 +863,7 @@ theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
     obtain ⟨b, r, e⟩ := g_ordered
     refine
       { year_two := by decide
-        calendar := fun _ _ _ _ => rfl
+        calendar := by decide
         countries := by decide
         paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying_2026 k).1⟩
         replacing := fun k => (law_paying_2026 k).2
@@ -886,7 +885,7 @@ theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
         meets := fun d hd => by cases hd
         withdrawals := fun ws hws => by cases hws; rfl
         income := g_income hlong hterm
-        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ _ s3 _ _
+        growth := fun _ _ _ s3 _ _ _ => grows _ _ _ _ s3 _ _
         order_in := fun _ s1 _ => g_order_in s1
         allowed := g_allowed
         gate := g_gate }
@@ -899,7 +898,7 @@ theorem g_for (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
       subst hp
       decide
   · beta_reduce
-    exact ⟨by simp only [gConv, conv]; decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
+    exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide)⟩
 
@@ -921,7 +920,7 @@ theorem g_ran (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
         (Merrillfront.step StepExamples.plans identical zeroAssess gMonth (StepExamples.law gMonth.taxYear)
           (StepExamples.law gMonth.taxYear.before) (houseG 300_00 0) gAction gOut).1 := by
   obtain ⟨-, H⟩ := g_tied hlong hterm (n + 1)
-  obtain ⟨sells, named, R⟩ := H gArgs (gCase hlong hterm) rfl
+  obtain ⟨sells, named, R⟩ := H gArgs _ (zero_begins (by decide)) (gCase hlong hterm) rfl
   obtain ⟨tx, htx, hs⟩ := named
   rw [g_taxable _ tx htx] at hs
   have hs' : sells = [gSell] := by rw [hs]; exact congrArg (· ++ [gSell]) (g_shelter _)

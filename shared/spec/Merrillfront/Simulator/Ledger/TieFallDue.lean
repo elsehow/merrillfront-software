@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Simulator.Ledger.DuesFall
+public import Merrillfront.Simulator.Ledger.BeginMonth
 public import Merrillfront.Simulator.Ledger.TieDues
 public import Merrillfront.Law.US.Paying
 public import Merrillfront.Law.Canada.Paying
@@ -291,6 +291,21 @@ theorem falls_late {p : Paying} {k : ℕ} (pays : PaysAs (payingOf k) p) {M : Mo
   have := payingOf_late k x hx (hc.2.1.trans hn)
   rw [hc.2.2, hmo] at this
   exact this
+
+/-- **When an instalment toward a month's year falls in it, the ledger makes its estimate that month**
+(`BeginMonth.falling`), of a paying the ledger's. -/
+theorem falls_ledger {p : Paying} (k : Fin 2) (pays : PaysAs (payingOf k.val) p) {M : Month}
+    (hf : p.fallsIn M.taxYear M = true) : BeginMonth.falling (TieDues.calendar M) = true := by
+  simp only [Paying.fallsIn, List.any_eq_true, decide_eq_true_eq] at hf
+  obtain ⟨d, hd, hm⟩ := hf
+  obtain ⟨hn, hmo⟩ := (on_toMonth d.1 M.taxYear M false (by simp [Month.taxYear])).mp hm
+  obtain ⟨x, hx, hc⟩ := forall₂_mem_right pays.instalments d hd
+  have one : BeginMonth.fallsFor k.val (TieDues.calendar M) = true :=
+    List.any_eq_true.mpr ⟨x, hx, by simp [hc.2.1.trans hn, hc.2.2.trans hmo]⟩
+  unfold BeginMonth.falling
+  rcases TieDues.fin2 k with rfl | rfl
+  · rw [show BeginMonth.fallsFor 0 _ = true from one]; rfl
+  · rw [show BeginMonth.fallsFor 1 _ = true from one, Bool.or_true]
 
 omit [DecidableEq J] in
 theorem sum_filterMap {α : Type} (l : List α) (f : α → Option (TaxDue J)) :

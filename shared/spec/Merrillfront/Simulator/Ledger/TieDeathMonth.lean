@@ -252,6 +252,7 @@ theorem pay_keeps_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Sp
     (s2 s3 : MState M S) (m : Usize) (sp : Spending) (r : core.result.Result Paid E)
     (h : (modelBook I BI AI C).pay s2 m sp = Result.ok (r, s3)) : s3.lots = s2.lots := by
   simp only [modelBook] at h
+  obtain ⟨now, -, h⟩ := bind_returned h
   obtain ⟨⟨rd, g1⟩, -, h⟩ := bind_returned h
   obtain ⟨s1, hk, h⟩ := bind_returned h
   have l1 := keep_lots hk
@@ -333,8 +334,8 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
       (fun s1 s2 h1 h2 hw => by
         obtain ⟨v, o', -, -, -, -, hf, hv, -⟩ := TieFallDue.fall_due_posted R.country hin.countries month law
           before h (knownIn assess month before h a) hnow (h.withheld ++ o.pays.flatMap Pay.withholdings)
-          (Household.estimates assess month law before h a.elections) (C.estimate s2 m) ow
-          s2.g.annual (C.calendar s2 m) (hin.calendar s1 s2 h1 h2) hY1 dc hin.paying
+          (Household.estimates assess month law before h a.elections) (s2.g.estimate) ow
+          s2.g.annual (BeginMonth.monthOf C.dates m) (BeginMonth.monthOf_calendar hin.calendar) hY1 dc hin.paying
           (by rw [hw, hin.read_withheld 0, hin.read_withheld 1]) kept
           (TieFallDue.estimate_this assess month law before h a.elections R.country _ (est s1 s2 h1 h2))
           capB hin.dues_fit

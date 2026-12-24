@@ -247,7 +247,7 @@ def lastArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Uni
 
 /-- The last month is quiet on the ledger's side until the deaths. -/
 def lastCase (I : books.postings.Lots Lots.Inheriting) :
-    Case I reading pool zeroAssessor lastConv mayState (house 300_00 0) lastArgs :=
+    Case I reading pool lastConv mayState (house 300_00 0) lastArgs :=
   .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa rfl
 
 /-- Nothing falls due in the month. -/
@@ -337,7 +337,7 @@ theorem last_in (I : books.postings.Lots Lots.Inheriting) :
   refine
     { no_events := rfl
       year_two := by decide
-      calendar := fun _ _ _ _ => rfl
+      calendar := by decide
       countries := by decide
       paying := ?_
       replacing := ?_
@@ -419,7 +419,7 @@ theorem fits_cells (s : MState spec Unit) (E : ∀ k, EmptySleeve (s.lots.sleeve
 /-- The month's trade and settlement leave the opening's lots and gain tallies. -/
 theorem last_settled (I : books.postings.Lots Lots.Inheriting) {s3 s4 : MState spec Unit}
     {r : core.result.Result Unit Unit}
-    (ht : (modelBook I Lots.inheritingBI zeroAssessor lastConv).trade mayState 0#usize () () () =
+    (ht : tradePhase I lastConv mayState 0#usize () () () =
       Result.ok (core.result.Result.Ok (), s3))
     (hs : monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI zeroAssessor lastConv) s3 0#usize
       () () () = Result.ok (r, s4)) :
@@ -558,7 +558,7 @@ theorem last_close (s5 : MState spec Unit) :
   assesses := zero_assesses _ _ _
   withheld_fits := by decide +kernel
   month_fits := by scalar_tac
-  told := fun _ h => by cases h
+  told := trivial
   year_fits := trivial
   fits := by decide +kernel
   fits_before := fun _ => by decide +kernel
@@ -573,7 +573,7 @@ theorem last_for (I : books.postings.Lots Lots.Inheriting) :
       zeroAssess zeroCarry zeroAssess zeroCarry (fun _ => 0) () mayAction := by
   have laws := Tie.death_law_facts (StepExamples.law may.taxYear) Country.us Country.canada rfl rfl rfl
   have countries : ∀ j : Country, j = reading.us ∨ j = reading.canada := fun j => by cases j <;> simp [reading]
-  refine ⟨last_in I, fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩,
+  refine ⟨last_in I,
     fun s3 r s4 ht hs => ?_⟩
   obtain ⟨l4, g4⟩ := last_settled I ht hs
   have E4 : ∀ k, EmptySleeve (s4.lots.sleeves k) := by rw [l4]; exact empty_open 0#u64
@@ -616,7 +616,7 @@ theorem last_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
         (ending zeroAssess StepExamples.plans may (StepExamples.law may.taxYear)
           (StepExamples.law may.taxYear.before) lastEnded (fun _ => 0) ()).balances := by
   obtain ⟨-, H⟩ := last_tied I hj
-  obtain ⟨sells, named, R⟩ := H lastArgs (lastCase I) (fun _ => 0) () rfl
+  obtain ⟨sells, named, R⟩ := H lastArgs _ (zero_begins (by decide)) (lastCase I) (fun _ => 0) () rfl
   have none : sells = [] := named
   subst none
   exact (R mayAction rfl).2 (last_for I)

@@ -332,7 +332,7 @@ noncomputable abbrev gStartL : MState spec Unit := stateB 300_00#u64 0#u64 1#u64
 
 /-- The last month is quiet on the ledger's side until the deaths. -/
 def gCaseL (I : books.postings.Lots Lots.Inheriting) :
-    Case I reading pool zeroAssessor gConvL gStartL (houseD 300_00 0) gArgsL :=
+    Case I reading pool gConvL gStartL (houseD 300_00 0) gArgsL :=
   .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa rfl
 
 theorem ld_dues : freshDues zeroAssess may (StepExamples.law may.taxYear) (StepExamples.law may.taxYear.before)
@@ -419,7 +419,7 @@ theorem ld_in (I : books.postings.Lots Lots.Inheriting) :
   refine
     { no_events := rfl
       year_two := by decide
-      calendar := fun _ _ _ _ => rfl
+      calendar := by decide
       countries := by decide
       paying := ?_
       replacing := ?_
@@ -1030,7 +1030,7 @@ theorem ada_atG (s1 : MState spec Unit) {g0 : I64} {l1 : Inheriting}
 /-- The month's trade and settlement leave the opening's lots and gain tallies. -/
 theorem ld_settled (I : books.postings.Lots Lots.Inheriting) {s3 s4 : MState spec Unit}
     {r : core.result.Result Unit Unit}
-    (ht : (modelBook I Lots.inheritingBI zeroAssessor gConvL).trade gStartL 0#usize () () () =
+    (ht : tradePhase I gConvL gStartL 0#usize () () () =
       Result.ok (core.result.Result.Ok (), s3))
     (hs : monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI zeroAssessor gConvL) s3 0#usize
       () () () = Result.ok (r, s4)) :
@@ -1047,7 +1047,7 @@ theorem ld_close (s5 : MState spec Unit) :
   assesses := zero_assesses _ _ _
   withheld_fits := by decide +kernel
   month_fits := by scalar_tac
-  told := fun _ h => by cases h
+  told := trivial
   year_fits := trivial
   fits := by decide +kernel
   fits_before := fun _ => by decide +kernel
@@ -1062,7 +1062,7 @@ theorem ld_for (I : books.postings.Lots Lots.Inheriting) :
       zeroAssess zeroCarry zeroAssess zeroCarry (fun _ => 0) () mayAction := by
   have laws := Tie.death_law_facts (StepExamples.law may.taxYear) Country.us Country.canada rfl rfl rfl
   have countries : ∀ j : Country, j = reading.us ∨ j = reading.canada := fun j => by cases j <;> simp [reading]
-  refine ⟨ld_in I, fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩,
+  refine ⟨ld_in I,
     fun s3 r s4 ht hs => ?_⟩
   obtain ⟨l4, g4⟩ := ld_settled I ht hs
   refine ⟨[benDeathG], adaDeathG, [benDies], adaDies, rfl, rfl, ?_⟩
@@ -1104,7 +1104,7 @@ theorem ld_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting �
         (ending zeroAssess StepExamples.plans may (StepExamples.law may.taxYear)
           (StepExamples.law may.taxYear.before) gEnded (fun _ => 0) ()).balances := by
   obtain ⟨-, H⟩ := ld_tied I hj
-  obtain ⟨sells, named, R⟩ := H gArgsL (gCaseL I) (fun _ => 0) () rfl
+  obtain ⟨sells, named, R⟩ := H gArgsL _ (zero_begins (by decide)) (gCaseL I) (fun _ => 0) () rfl
   have none : sells = [] := named
   subst none
   exact (R mayAction rfl).2 (ld_for I)

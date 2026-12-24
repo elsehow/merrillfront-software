@@ -174,7 +174,7 @@ variable {J P Sec W : Type} [DecidableEq P] [DecidableEq Sec] {N : ℕ}
 
 /-- The ledger state of the ghost, as the year's close reads it. -/
 def stateOf (g : Journal.Ghost J P Sec W N) : books.ledger.State :=
-  ⟨g.cash, g.tallies, g.who, g.pay, g.annual, g.owing⟩
+  ⟨g.cash, g.tallies, g.who, g.pay, g.annual, g.owing, g.estimate⟩
 
 /-- **The assessor's taxes fit the close**, at the ghost `g`, the exchange rate `fx` and the estate's
 marks the close is given, if any: its tax of the household returns and fits as `Fits` says, and, if there
@@ -198,7 +198,7 @@ theorem ghost_close_ok {A : Type} (AI : books.ledger.Assessor A) (g : Journal.Gh
   subst hr
   refine ⟨c, ?_⟩
   unfold Journal.Ghost.close
-  rw [show (⟨g.cash, g.tallies, g.who, g.pay, g.annual, g.owing⟩ : books.ledger.State) = stateOf g from rfl, hc]
+  rw [show (⟨g.cash, g.tallies, g.who, g.pay, g.annual, g.owing, g.estimate⟩ : books.ledger.State) = stateOf g from rfl, hc]
   simp only [bind_ok]
   exact ⟨_, rfl⟩
 

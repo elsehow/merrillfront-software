@@ -128,9 +128,9 @@ fn the_us_instalments_count_what_was_withheld_before_the_opening() {
         };
         let mut l = opened(7, to_date, [4_100 * 100, 0]).unwrap();
         for month in 0..3 {
-            l.begin_month();
+            l.begin_month(month);
             // No estimate holds the instalments back here.
-            l.estimate = [u64::MAX / 4; 2];
+            l.state.estimate = [u64::MAX / 4; 2];
             l.pay(month, 0., 0., 0., 0.).unwrap();
             l.grow([0.; 2]);
         }

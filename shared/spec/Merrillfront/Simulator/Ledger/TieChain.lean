@@ -39,9 +39,7 @@ def evenPa : PayCashArgs :=
 February (2), the year closing in December; no order; the payment's arguments of December's pay, then
 of the even pay of January and February. -/
 def chainConv : Conv spec Unit Unit Unit Unit Unit Unit Unit Unit :=
-  { conv none 12#u32 mayPa true 1#u64 with
-    calendar := fun _ m => if m.val = 0 then 12#u32 else if m.val = 1 then 1#u32 else 2#u32
-    closes := fun _ m => decide (m.val = 0)
+  { conv none 24347#u64 mayPa 1#u64 with
     payArgs := fun _ m _ => if m.val = 0 then mayPa else evenPa }
 
 /-- **The growth of nothing corresponds** in the chained run. -/
@@ -75,7 +73,7 @@ def cDecArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Uni
 
 /-- December is quiet on the ledger's side. -/
 def cDecCase (I : books.postings.Lots Lots.Inheriting) :
-    Case I reading pool zeroAssessor chainConv mayState (house 300_00 0) cDecArgs :=
+    Case I reading pool chainConv mayState (house 300_00 0) cDecArgs :=
   .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx mayPa rfl
 
 /-- **The pay and the payment in December correspond.** -/
@@ -126,7 +124,7 @@ theorem cdec_income (I : books.postings.Lots Lots.Inheriting) :
 theorem cdec_for (I : books.postings.Lots Lots.Inheriting) :
     (cDecCase I).For I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry decAction := by
-  refine ⟨?_, fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor chainConv { mayState with shell := () } 0#usize () () ()
       person dec.taxYear zeroReadings StepExamples.plans zeroAssess dec (StepExamples.law dec.taxYear)
       (StepExamples.law dec.taxYear.before) (house 300_00 0) decAction decOut 0#u64 0#u64 0#u64 0#u64 noFacts
@@ -134,7 +132,7 @@ theorem cdec_for (I : books.postings.Lots Lots.Inheriting) :
     refine
       { no_events := rfl
         year_two := by decide
-        calendar := fun _ _ _ _ => rfl
+        calendar := by decide
         countries := by decide
         paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
         replacing := fun k => (law_paying _ (by decide) k).2
@@ -164,8 +162,8 @@ theorem cdec_for (I : books.postings.Lots Lots.Inheriting) :
       subst hp
       decide
   · beta_reduce
-    refine ⟨by simp only [chainConv]; decide, fun _ => zero_assesses _ _ _, fun _ k => ?_, fun _ => ?_,
-      fun _ => rfl, fun _ _ he => (nomatch he), fun _ => trivial⟩
+    refine ⟨fun _ => zero_assesses _ _ _, fun _ k => ?_, fun _ => ?_,
+      fun _ => rfl, fun _ => trivial, fun _ => trivial⟩
     · show Withheld.toward ([] ++ _) _ _ ≤ top
       simp [decAction, Household.withdraw, Household.receive, Withheld.toward]
       fin_cases k <;> decide +kernel
@@ -206,7 +204,7 @@ def janArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Unit
 
 /-- January is quiet on the ledger's side, at whatever state December left. -/
 def janCase (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec Unit) :
-    Case I reading pool zeroAssessor chainConv s1 h1 janArgs :=
+    Case I reading pool chainConv s1 h1 janArgs :=
   .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx evenPa rfl
 
 /-- The taxable account's cash, as the even payment reads it. -/
@@ -275,7 +273,7 @@ theorem jan_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec Unit
     (janCase I s1).For I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry janAction := by
   have len : s1.g.cash.accounts.val.length = 2 := inv.1.1.1.accounts
-  refine ⟨?_, fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor chainConv { s1 with shell := () } 1#usize () () ()
       person jan.taxYear zeroReadings StepExamples.plans zeroAssess jan (StepExamples.law jan.taxYear)
       (StepExamples.law jan.taxYear.before) h1 janAction janOut 0#u64 0#u64 0#u64 0#u64 noFacts
@@ -283,7 +281,7 @@ theorem jan_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec Unit
     refine
       { no_events := rfl
         year_two := by decide
-        calendar := fun _ _ _ _ => rfl
+        calendar := by decide
         countries := by decide
         paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
         replacing := fun k => (law_paying _ (by decide) k).2
@@ -313,7 +311,7 @@ theorem jan_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec Unit
       subst hp
       decide
   · beta_reduce
-    exact ⟨by simp only [chainConv]; decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
+    exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide)⟩
 
@@ -342,7 +340,7 @@ def cfebArgs : Args Country Person ℕ Wrapper Status Rates 2 Item Unit Unit Uni
 
 /-- February is quiet on the ledger's side, at whatever state January left. -/
 def cfebCase (I : books.postings.Lots Lots.Inheriting) (s2 : MState spec Unit) :
-    Case I reading pool zeroAssessor chainConv s2 h2 cfebArgs :=
+    Case I reading pool chainConv s2 h2 cfebArgs :=
   .quiet 0#u64 0#u64 0#u64 0#u64 noFacts noFacts fx evenPa rfl
 
 /-- Nothing falls due in February: the year before is assessed at nothing. -/
@@ -413,7 +411,7 @@ theorem cfeb_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec Uni
     (cfebCase I s1).For I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans identical
       zeroAssess zeroCarry zeroAssess zeroCarry cfebAction := by
   have len : s1.g.cash.accounts.val.length = 2 := inv.1.1.1.accounts
-  refine ⟨?_, fun _ _ _ _ _ _ _ _ => ⟨⟨(), fx, fun _ he => (Option.some.inj he).symm⟩, trivial⟩, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
+  refine ⟨?_, fun s3 r s4 _ _ => Or.inl ⟨rfl, Or.inl ⟨rfl, ?_⟩⟩⟩
   · show MonthIn I Lots.inheritingBI zeroAssessor chainConv { s1 with shell := () } 2#usize () () ()
       person feb.taxYear zeroReadings StepExamples.plans zeroAssess feb (StepExamples.law feb.taxYear)
       (StepExamples.law feb.taxYear.before) h2 cfebAction cfebOut 0#u64 0#u64 0#u64 0#u64 noFacts
@@ -421,7 +419,7 @@ theorem cfeb_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec Uni
     refine
       { no_events := rfl
         year_two := by decide
-        calendar := fun _ _ _ _ => rfl
+        calendar := by decide
         countries := by decide
         paying := fun k => ⟨(law_paying _ (by decide) k).1, (law_paying _ (by decide) k).1⟩
         replacing := fun k => (law_paying _ (by decide) k).2
@@ -451,7 +449,7 @@ theorem cfeb_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec Uni
       subst hp
       decide
   · beta_reduce
-    exact ⟨by simp only [chainConv]; decide, fun h => absurd h (by decide), fun h => absurd h (by decide),
+    exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide), fun h => absurd h (by decide), fun h => absurd h (by decide),
       fun h => absurd h (by decide)⟩
 
@@ -483,21 +481,21 @@ theorem chain_ran (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting
     (TieGains.GainsCorr.empty _ _ (fun _ _ => rfl) (fun _ => rfl) (fun i j _ _ => TieGains.cell_new i j)
       fun k t _ _ => TieRows.rowsOf_new k t) (fun h => absurd h (by decide)) (fun _ _ => rfl) rfl (house_withheld _ _ _) zero_alive (fun _ => zero_local) (fun _ => zero_agrees) (fun _ => Follows.refl _ _ _) 0).1
   obtain ⟨sells, hS, H⟩ := month I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans
-    identical zeroAssess zeroCarry hj zero_local zero_agrees zero_agrees mayState (house 300_00 0) cDecArgs (Follows.refl _ _ _) inv0 (cDecCase I)
+    identical zeroAssess zeroCarry hj zero_local zero_agrees zero_agrees mayState mayState (house 300_00 0) cDecArgs (Follows.refl _ _ _) inv0 (dec_begins rfl) (cDecCase I)
   have e : sells = [] := hS
   subst e
   obtain ⟨s1, ran1, inv1⟩ := H decAction rfl (cdec_for I)
   have inv1' : Inv reading pool person zeroReadings identical zeroAssess zeroCarry jan s1 h1 := by
     rw [← dec_next]; exact inv1
   obtain ⟨sells, hS, H⟩ := month I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans
-    identical zeroAssess zeroCarry hj zero_local zero_agrees zero_agrees s1 h1 janArgs (Follows.refl _ _ _) inv1' (janCase I s1)
+    identical zeroAssess zeroCarry hj zero_local zero_agrees zero_agrees s1 s1 h1 janArgs (Follows.refl _ _ _) inv1' (zero_begins (by decide)) (janCase I s1)
   have e : sells = [] := hS
   subst e
   obtain ⟨s2, ran2, inv2⟩ := H janAction rfl (jan_for I s1 inv1')
   have inv2' : Inv reading pool person zeroReadings identical zeroAssess zeroCarry feb s2 h2 := by
     rw [← jan_next]; exact inv2
   obtain ⟨sells, hS, H⟩ := month I reading pool zeroAssessor chainConv person zeroReadings StepExamples.plans
-    identical zeroAssess zeroCarry hj zero_local zero_agrees zero_agrees s2 h2 cfebArgs (Follows.refl _ _ _) inv2' (cfebCase I s2)
+    identical zeroAssess zeroCarry hj zero_local zero_agrees zero_agrees s2 s2 h2 cfebArgs (Follows.refl _ _ _) inv2' (zero_begins (by decide)) (cfebCase I s2)
   have e : sells = [] := hS
   subst e
   obtain ⟨s3, ran3, inv3⟩ := H cfebAction rfl (cfeb_for I s2 inv2')

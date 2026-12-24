@@ -106,8 +106,8 @@ impl Ledger {
         let falling = ledger::fall_due(
             &mut owing,
             &self.state.annual,
-            self.calendar_month(month),
-            self.estimate,
+            ledger::month_of(&self.calendar, month),
+            self.state.estimate,
         )
         .expect("the tax falling due fits");
         let need = i128::from(self.state.cash.bill) + i128::from(falling) + asked
@@ -128,7 +128,7 @@ impl Ledger {
         spending: [f64; 3],
         expected_income: f64,
     ) -> Result<(), String> {
-        self.begin_month();
+        self.begin_month(month);
         let needed = self.cash_needed(month, spending, expected_income);
         self.order(month, level, target, needed, self.reviews(month))
     }

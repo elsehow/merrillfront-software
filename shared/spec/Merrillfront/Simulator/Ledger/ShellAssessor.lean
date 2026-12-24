@@ -150,14 +150,6 @@ theorem ShellTold.return_year {a : ShellArgs} {calendar : books.ledger.Calendar}
   obtain ⟨day, _, _, hday, -, -, rfl⟩ := year_return_read hr
   exact hday.1.trans (by rw [told.run]; exact congrArg TaxYear.year told.dated)
 
-/-- **The estimate the shell keeps of the open year** (class (b), `begin_month`): of the assessment a month
-begins with, at the state `st` and the exchange rate `fx`, the household's estimate the shell keeps
-(`self.estimate`), if any, is what `estimate_open` makes of it, both returning (`assess_open`'s
-`expect`). -/
-def EstimateTold (a : ShellArgs) (st : books.ledger.State) (fx : U64) (est : Option (Array U64 2#usize)) : Prop :=
-  ∀ e, est = some e → ∃ tax t, shellAssessor.assess a false st st.tallies.gains st.tallies.level fx = .ok tax ∧
-    books.ledger.estimate_open tax st st.tallies.level = .ok (.Ok (t, e))
-
 /-- A tax the shell's assessor returns is of the year's figures `year_return` gives. -/
 theorem return_of_ok {a : ShellArgs} {estate : Bool} {st : books.ledger.State}
     {gains : Array (Array I64 3#usize) 2#usize} {level fx : U64} {tax : books.ledger.Tax}
