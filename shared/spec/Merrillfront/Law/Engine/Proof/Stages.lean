@@ -7,11 +7,9 @@ public import Merrillfront.Law.Engine.Proof.Reading
 
 `Returns.assemble` names each step of the treaty's order with a `let`; the
 Rust computes each as a table per person before the returns. Here each step
-is a definition of its own, with the same body (`Stages`), and those the
-specification's `Returns.Stage` shares with them are proved the same
-(`before_eq` and the like), so the proof of the Rust can
-take the steps one at a time. Nothing here is new law: every definition is a
-`let` of `assemble`, word for word.
+is a definition of its own, with the same body (`Stages`), so the proof of
+the Rust can take the steps one at a time. Nothing here is new law: every
+definition is a `let` of `assemble`, word for word.
 -/
 
 @[expose] public section
@@ -138,30 +136,6 @@ def carriedOutWith (usReturns : List (USReturn (Fin n))) (p : Fin n) : Carry ℕ
     ((caReturns.find? (·.person = p)).map (·.gifts.1)).getD (carried p).gifts⟩
 
 end At
-
-variable {n : ℕ} {year : TaxYear} (g : Given (Fin n) ℕ) (us : TaxTreatment year (Fin n) Wrapper Status US.Rates)
-  (ca : TaxTreatment year (Fin n) Wrapper Status Canada.Rates) (paid : Fin n → List (Payment (Fin n) ℕ Item))
-  (usGain caGain : Fin n → ℤ) (carried : Fin n → Carry ℕ)
-
-abbrev deducted := At.deducted g us ca (Views.common paid) usGain carried
-abbrev before := At.before g us ca (Views.common paid) usGain caGain carried
-abbrev after := At.after g us ca (Views.common paid) usGain caGain carried
-abbrev netGain := At.netGain g us ca (Views.common paid) usGain caGain carried
-
-/-! ### The specification's stages, read in the common view
-
-`Returns.assemble` is built from the stages of `Returns.Stage`; those it
-shares with the treaty's tables are the ones above, in the common view. -/
-
-theorem atSource_eq (p : Fin n) (k : Kind) : Returns.Stage.atSource g us paid p k = Stages.atSource g us paid p k := rfl
-theorem deducted_eq (p : Fin n) :
-    Returns.Stage.deducted g us ca paid usGain carried p = deducted g us ca paid usGain carried p := rfl
-theorem before_eq (p : Fin n) :
-    Returns.Stage.before g us ca paid usGain caGain carried p = before g us ca paid usGain caGain carried p := rfl
-theorem after_eq (p : Fin n) :
-    Returns.Stage.after g us ca paid usGain caGain carried p = after g us ca paid usGain caGain carried p := rfl
-theorem netGain_eq (p : Fin n) :
-    Returns.Stage.netGain g us ca paid usGain caGain carried p = netGain g us ca paid usGain caGain carried p := rfl
 
 end Stages
 
