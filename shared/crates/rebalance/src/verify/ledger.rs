@@ -1,5 +1,5 @@
 use super::cash::{self, Refusal};
-use super::{BTreeMap, Datelike, Decimal, Request, Serialize};
+use super::{BTreeMap, Basket, Datelike, Decimal, Request, Rows, Serialize, cash_to_keep};
 use crate::cash_rows;
 use books::{Books, Key, Part};
 use portfolio::units::{cents, from_cents};
@@ -92,12 +92,9 @@ fn acquisition_day(date: chrono::NaiveDate) -> u64 {
 
 const POOL_OVERFLOW: &str = "Pooled shares or basis exceed the proved book's capacity";
 
-pub(super) fn execute(r: &Request) -> Result<Execution, String> {
-    if r.cash_usd < Decimal::ZERO {
-        return Err(
-            "Opening USD cash is negative. Margin funding requires separate evidence.".into(),
-        );
-    }
+/// Post the rows the rule counted on the source lots, by the proved `cash::plan` and
+/// `cash::execute`.
+pub(super) fn execute(r: &Request, basket: &Basket, rows: &Rows) -> Result<Execution, String> {
     let legal_owner = r
         .tax
         .as_ref()
@@ -119,7 +116,8 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
         owners.clone(),
     );
     let limit_account = books.open_account(vec![false; books.countries()], owners);
-    let thresholds = cash_rows::Opening::new(r.cash_usd, r.min_cash_reserve)?;
+    let keep = cash_to_keep(&r.rebalancing_rule, r.cash_needed_usd)?;
+    let thresholds = cash_rows::Opening::new(r.cash_usd, keep)?;
     let opening = thresholds.opening;
     books.deposit(account, opening);
     books.deposit(limit_account, opening);
@@ -152,97 +150,58 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
         }
     }
 
-    // The exported basket has one sale order per symbol. Allocate its minimum
-    // commission across the included lots in proportion to marked proceeds.
-    let schedule = cash_rows::Schedule {
-        min_commission: r.fees.min_commission,
-        commission_per_share: r.fees.commission_per_share,
-        spread_rate: r.fees.spread_rate,
-    };
-    let sold = r
-        .sells
-        .iter()
-        .map(|s| {
-            let lot = &r.lots[s.lot];
-            cash_rows::Sold {
-                slot: s.lot,
-                symbol: &lot.symbol,
-                held: lot.quantity,
-                quantity: s.quantity,
-                price: lot.price_usd,
-            }
-        })
-        .collect::<Vec<_>>();
-    let sale_book = cash_rows::sale_rows(&sold, &schedule)?;
-    let sale_rows = sale_book.rows;
-    let mut spread_allowance = sale_book.spread;
-    let mut transaction_cost = sale_book.cost;
-    let charges = schedule.charges()?;
-    let mut buy_rows = Vec::with_capacity(r.orders.len());
-    let mut purchases = Vec::with_capacity(r.orders.len());
-    for o in &r.orders {
-        let quantity = Decimal::from(o.shares);
+    let fees = &r.rebalancing_rule.fees;
+    let mut spread_allowance = rows.sales.spread;
+    let mut transaction_cost = rows.sales.cost;
+    let mut buy_rows = Vec::with_capacity(basket.buys.len());
+    let mut purchases = Vec::with_capacity(basket.buys.len());
+    for (o, bought) in basket.buys.iter().zip(&rows.buys) {
         let commission =
-            crate::costs::commission(r.fees.min_commission, r.fees.commission_per_share, quantity);
-        transaction_cost +=
-            commission + crate::costs::spread(r.fees.spread_rate, o.mark * quantity);
-        let quote = cash_rows::quote(0, o.mark, cents(o.limit)?, o.shares)?;
-        let (mut row, spread) = cash::price(&quote, &charges, o.shares)
-            .ok_or("Rounded purchase exceeds the cent book")?;
-        spread_allowance += from_cents(spread);
-        let commission = from_cents(row.commission);
-        let basis = from_cents(row.marked) + commission;
+            crate::costs::commission(fees.min_commission, fees.commission_per_share, o.shares);
+        transaction_cost += commission + crate::costs::spread(fees.spread_rate, o.mark * o.shares);
+        spread_allowance += from_cents(bought.spread);
+        let commission = from_cents(bought.row.commission);
+        let basis = from_cents(bought.row.marked) + commission;
         let basis_cad = native.map(|t| t.in_cad(basis)).transpose()?;
-        let pool = native
-            .and_then(|t| t.buy_pools.get(&o.symbol))
-            .unwrap_or(&o.symbol);
+        let pool = native.map(|t| t.buy_pool(&o.symbol));
         let next = security_keys.len();
-        let security = *security_keys.entry(pool).or_insert(next);
-        row.security = security;
-        row.limit = cents(o.limit_value)?;
-        row.cad_basis = basis_cad.map(cents).transpose()?;
-        buy_rows.push(row);
+        let security = *(security_keys.entry(pool.unwrap_or(&o.symbol))).or_insert(next);
+        buy_rows.push(cash::Purchase {
+            security,
+            cad_basis: basis_cad.map(cents).transpose()?,
+            ..bought.row
+        });
         purchases.push(BoughtOrder {
             symbol: o.symbol.clone(),
-            quantity: o.shares,
+            quantity: bought.shares,
             mark_usd: o.mark,
             limit_usd: o.limit,
             commission_usd: commission,
             basis_usd: basis,
             basis_cad,
-            canadian_pool: native.map(|_| pool.clone()),
+            canadian_pool: pool.map(str::to_owned),
             owner_index: legal_owner,
         });
     }
-    let spread_cents = cents(spread_allowance)?;
     let plan = cash::plan(
         account,
         limit_account,
         acquisition_day(r.as_of),
-        &sale_rows,
+        &rows.sales.rows,
         &buy_rows,
-        spread_cents,
+        cents(spread_allowance)?,
     )
     .ok_or("Rounded basket exceeds the cent book")?;
+    // The rule pays for what it buys and sells what the lots hold (`purchases_funded`,
+    // `sold_whole`), so only a pool can be too large for the books.
     let reports = cash::execute(&mut books, owner, &plan.calls).map_err(|why| match why {
-        Refusal::Sale(slot) => format!("Books refused sale from source lot {slot}"),
-        Refusal::Pool => POOL_OVERFLOW.into(),
-        Refusal::Purchase(security) => {
-            let name = security_keys
-                .iter()
-                .find(|(_, key)| **key == security)
-                .map_or("security", |(name, _)| *name);
-            format!("Rounded purchase of {name} exceeds available USD cash at marks")
-        }
-        Refusal::Cash => "Rounded order debits exceed available USD cash at marks or limits".into(),
+        Refusal::Pool => POOL_OVERFLOW.to_string(),
+        why => format!("The books refuse the rule's basket: {why:?}"),
     })?;
-    if reports.len() != r.sells.len() {
-        return Err("Missing sale report for a rounded order".into());
-    }
     // A source slot occurs at most once and new lots append. The unpooled
     // balance for that slot is unchanged by the rest of the basket.
-    let mut sells = Vec::with_capacity(r.sells.len());
-    for ((s, row), sale) in r.sells.iter().zip(&sale_rows).zip(reports) {
+    let mut sells = Vec::with_capacity(basket.sells.len());
+    for ((s, row), sale) in basket.sells.iter().zip(&rows.sales.rows).zip(reports) {
         let slot = row.slot;
         let gross = from_cents(row.gross);
         let commission = from_cents(row.commission);
@@ -261,7 +220,7 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
             source_index: s.lot,
             source_lot_id: lot.lot_id.clone(),
             symbol: lot.symbol.clone(),
-            quantity: s.quantity,
+            quantity: s.shares,
             remaining_quantity: from_share_units(remaining),
             gross_proceeds_usd: gross,
             commission_usd: commission,
@@ -279,21 +238,6 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
     }
     let closing_at_marks = books.cash(account);
     let closing_at_limits = books.cash(limit_account);
-    for (view, bought, closing) in [
-        ("marks", plan.marked, closing_at_marks),
-        ("limits", plan.limits, closing_at_limits),
-    ] {
-        if !cash::reconciles(
-            opening,
-            plan.gross,
-            bought,
-            plan.commissions,
-            spread_cents,
-            closing,
-        ) {
-            return Err(format!("Rounded basket cash does not reconcile at {view}"));
-        }
-    }
     let closing_cad_pools = native.map(|_| {
         security_keys
             .into_iter()
@@ -318,7 +262,7 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
         booking: Booking {
             opening_usd: from_cents(opening),
             reported_settled_usd: r.settled_cash_usd,
-            usable_cash_reserve_usd: r.min_cash_reserve.min(r.cash_usd),
+            usable_cash_reserve_usd: keep.min(r.cash_usd),
             gross_proceeds_usd: from_cents(plan.gross),
             bought_at_marks_usd: from_cents(plan.marked),
             bought_at_limits_usd: from_cents(plan.limits),

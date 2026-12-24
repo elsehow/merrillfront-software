@@ -1,24 +1,21 @@
 //! The loss check of the order review, on the cents the books record: the proved
-//! `books::basket::check_losses` (`shared/spec/Merrillfront/Household/BrokerLossCheck.lean`).
-//! The rule holds back a lot by what its US cost and its Canadian pool's average need. That
-//! the cents the books release are no more than that is not proved, and this reads them.
-//! The lots, purchases and related pairs are the rule's own list (`Beside`): it is read
-//! once, and a mistake in it is not seen here.
+//! `books::basket::check_losses`. The rule holds back a lot by what a share of it must
+//! bring. That the cents the books release are no more than that is not proved, and this
+//! reads them, beside the rule's own list (`Beside`).
 use books::basket::{SCREENING_DAYS, Sale, check_losses};
 
+use chrono::NaiveDate;
 use rust_decimal::Decimal;
 
-use super::{Receipt, Request, ledger};
+use super::{Receipt, ledger};
 use crate::gate::{Beside, day};
 use portfolio::units::cents;
 
-/// No sale at a loss, in US or Canadian dollars, stands beside a purchase of its
-/// security (or, for a Canadian loss, of its pool) or beside a lot acquired within
-/// the screening window of the order that is of its security, of a related one or
-/// (for a Canadian loss) of its pool. The sales are the booked ones, after
-/// commission. Sheltered purchases count, today's and each account's last. Stops at the first sale that is not.
+/// No booked sale is at a loss, in US or Canadian dollars after commission, beside
+/// what bars it. Stops at the first that is.
 pub(super) fn check(
-    r: &Request,
+    as_of: NaiveDate,
+    beside: &Beside,
     booked: &[ledger::SoldLot],
     out: &mut Receipt,
 ) -> Result<(), String> {
@@ -26,11 +23,11 @@ pub(super) fn check(
         lots,
         buys,
         related,
-    } = &r.beside;
+    } = beside;
     let sales = (booked.iter().enumerate())
         .map(|(at, sale)| sold(at, sale))
         .collect::<Result<Vec<_>, _>>()?;
-    let (reason, at) = check_losses(&sales, lots, buys, related, day(r.as_of), SCREENING_DAYS);
+    let (reason, at) = check_losses(&sales, lots, buys, related, day(as_of), SCREENING_DAYS);
     if reason == 0 {
         return Ok(());
     }

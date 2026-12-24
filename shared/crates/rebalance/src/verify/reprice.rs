@@ -1,4 +1,4 @@
-use super::{BTreeMap, Datelike, Decimal, Receipt, Request, ledger::SoldLot};
+use super::{BTreeMap, Basket, Decimal, Receipt, ledger::SoldLot};
 use books::postings::{RATE, convert};
 use cashflow::TaxFacet;
 use portfolio::units::{cents, from_cents};
@@ -129,18 +129,18 @@ impl TaxContext {
     }
 }
 
+/// The year's tax with the basket and without it, in each stated scenario.
 pub(super) fn assess(
-    r: &Request,
+    t: &TaxContext,
+    basket: &Basket,
     sells: &[SoldLot],
     out: &mut Receipt,
 ) -> Result<Option<TaxReceipt>, String> {
-    let Some(t) = &r.tax else { return Ok(None) };
-    t.validate(r.as_of.year())?;
-    if !sells.is_empty() && !t.covers_book(r.lots.len()) {
+    if sells.iter().any(|sale| sale.ca_gain_cad.is_none()) {
         out.unsupported("Native CAD basis coverage is incomplete. An annual assessment with these sales was skipped.");
         return Ok(None);
     }
-    if !sells.is_empty() || !r.orders.is_empty() {
+    if !sells.is_empty() || !basket.buys.is_empty() {
         out.unsupported("Annual pricing excludes CAD tax on disposition of pre-existing USD cash without its native cash basis.");
     }
     let mut st = Decimal::ZERO;

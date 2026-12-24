@@ -11,12 +11,10 @@ use chrono::NaiveDate;
 use domain::AssetClass;
 use portfolio::units::round_cents;
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use tax_optimize::composition_optimizer::OptimizerRequest;
 
 use crate::cash_rows;
-use crate::gate::Beside;
 use crate::policy::RebalancingRule;
 use crate::rule::{self, Basket};
 use crate::verify::{self, Receipt, TaxContext, Weights};
@@ -39,35 +37,46 @@ pub struct Fund {
     /// Stated, and not read.
     #[serde(rename = "asset_class")]
     _asset_class: String,
-    exposure: Weights,
+    pub(crate) exposure: Weights,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
-    schema_version: u32,
-    as_of: NaiveDate,
-    cash_usd: Decimal,
-    valued_cash_usd: Decimal,
-    settled_cash_usd: Option<Decimal>,
+    pub(crate) schema_version: u32,
+    pub(crate) as_of: NaiveDate,
+    pub(crate) cash_usd: Decimal,
+    pub(crate) valued_cash_usd: Decimal,
+    pub(crate) settled_cash_usd: Option<Decimal>,
     /// Cash the household must have on hand beyond the section's reserve.
-    cash_needed_usd: Decimal,
+    pub(crate) cash_needed_usd: Decimal,
     /// Whether this run reviews the mix; when false it only raises or invests cash.
-    review: bool,
+    pub(crate) review: bool,
     /// Every lot of the account, in the caller's order.
-    lots: Vec<verify::Lot>,
+    pub(crate) lots: Vec<verify::Lot>,
     /// The policy's rebalancing rule, embedded as stated.
-    rebalancing_rule: RebalancingRule,
+    pub(crate) rebalancing_rule: RebalancingRule,
     /// The marks and classes of the rule's two funds.
-    stock_buy: Fund,
-    bond_buy: Fund,
+    pub(crate) stock_buy: Fund,
+    pub(crate) bond_buy: Fund,
     /// The trades the broker reports as realized, as read.
-    realized_trades: Vec<RealizedTrade>,
-    non_tradable: BTreeSet<String>,
+    pub(crate) realized_trades: Vec<RealizedTrade>,
+    pub(crate) non_tradable: BTreeSet<String>,
     /// Every sheltered account of the household, as the rule reads it.
-    sheltered: Vec<rule::ShelteredAccount>,
-    composition: OptimizerRequest,
-    tax: Option<TaxContext>,
+    pub(crate) sheltered: Vec<rule::ShelteredAccount>,
+    pub(crate) composition: OptimizerRequest,
+    pub(crate) tax: Option<TaxContext>,
+}
+
+impl Request {
+    /// The fund of the rule's two that `symbol` names.
+    pub(crate) fn fund(&self, symbol: &str) -> &Fund {
+        if symbol == self.rebalancing_rule.stock_fund {
+            &self.stock_buy
+        } else {
+            &self.bond_buy
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -215,7 +224,6 @@ fn offering(request: &Request, offered: &[(usize, bool)]) -> Result<rule::Reques
                 acquired: lot.acquired,
                 pool: pool(request, at),
                 canadian_needs: canadian_needs(request, &pools, at),
-                us_needs: 0,
                 bond,
             }
         })
@@ -257,97 +265,11 @@ fn offering(request: &Request, offered: &[(usize, bool)]) -> Result<rule::Reques
     })
 }
 
-/// The verifier's view of the request and a basket: every sale and purchase
-/// as the basket states it, with the sheltered
-/// exchanges as signed dollars of each fund, and what the rule's gate had
-/// `beside` them.
-pub(crate) fn verifier_request(
-    request: Request,
-    basket: &Basket,
-    beside: Beside,
-) -> Result<verify::Request, String> {
-    let sells = basket.sells.iter().map(|sale| verify::Sell {
-        lot: sale.lot,
-        quantity: sale.shares,
-    });
-    let mut orders = Vec::with_capacity(basket.buys.len());
-    for purchase in &basket.buys {
-        let fund = if purchase.symbol == request.rebalancing_rule.stock_fund {
-            &request.stock_buy
-        } else {
-            &request.bond_buy
-        };
-        orders.push(verify::Order {
-            symbol: purchase.symbol.clone(),
-            shares: purchase.shares.to_u64().ok_or(rule::RANGE)?,
-            mark: purchase.mark,
-            limit: purchase.limit,
-            limit_value: purchase.limit_value_usd,
-            exposure: fund.exposure.clone(),
-        });
-    }
-    let mut sheltered_trades = vec![];
-    for exchange in &basket.exchanges {
-        let account = request
-            .sheltered
-            .iter()
-            .find(|account| account.name == exchange.name)
-            .ok_or_else(|| {
-                format!(
-                    "the basket exchanges in {}, which is not stated",
-                    exchange.name
-                )
-            })?;
-        for (position, delta_usd) in [
-            (&account.stock, exchange.stock_usd),
-            (&account.bond, exchange.bond_usd),
-        ] {
-            if !delta_usd.is_zero() {
-                sheltered_trades.push(verify::ShelteredTrade {
-                    symbol: position.symbol.clone(),
-                    delta_usd,
-                });
-            }
-        }
-    }
-    Ok(verify::Request {
-        as_of: request.as_of,
-        cash_usd: request.cash_usd,
-        valued_cash_usd: request.valued_cash_usd,
-        settled_cash_usd: request.settled_cash_usd,
-        // The verifier's reserve is the cash to keep.
-        min_cash_reserve: request
-            .rebalancing_rule
-            .min_cash_reserve
-            .checked_add(request.cash_needed_usd)
-            .ok_or(rule::RANGE)?,
-        sells: sells.collect(),
-        lots: request.lots,
-        orders,
-        fees: request.rebalancing_rule.fees.clone(),
-        sheltered_trades,
-        beside,
-        withdrawals: basket
-            .withdrawals
-            .iter()
-            .map(|w| verify::Withdrawn {
-                name: w.name.clone(),
-                gross_usd: w.gross_usd,
-                withheld_usd: w.withheld_usd,
-                net_usd: w.net_usd,
-            })
-            .collect(),
-        composition: Some(request.composition),
-        tax: request.tax,
-    })
-}
-
 /// Choose the basket by rule, then book it and check it. A basket the books
 /// reject is still returned, with the receipt that names why.
 pub fn propose(request: Request) -> Result<Proposed, String> {
-    let (basket, screen) = rule::screened(rule_request(&request)?)?;
-    let beside = screen.beside(&request.rebalancing_rule, &basket);
-    let receipt = verify::finalize(verifier_request(request, &basket, beside)?)?;
+    let (basket, rows) = rule::propose(rule_request(&request)?)?;
+    let receipt = verify::finalize(&request, &basket, &rows)?;
     let realized = Realized::of(&basket);
     Ok(Proposed {
         basket,

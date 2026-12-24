@@ -2,8 +2,8 @@
 //! know: that no loss the books record is barred, and the companies at the booked cost.
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::gate::Beside;
-use crate::policy::Fees;
+use crate::proposal::Request;
+use crate::rule::{Basket, Rows, cash_to_keep};
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -18,29 +18,6 @@ pub(crate) use reprice::TaxContext;
 pub(crate) type Weights = BTreeMap<String, Decimal>;
 pub(crate) const AMOUNT_LIMIT: Decimal = Decimal::from_parts(0, 0x100, 0, false, 0);
 pub(crate) const SHARE_LIMIT: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
-
-pub struct Request {
-    pub(crate) as_of: NaiveDate,
-    pub(crate) cash_usd: Decimal,
-    pub(crate) valued_cash_usd: Decimal,
-    pub(crate) settled_cash_usd: Option<Decimal>,
-    pub(crate) min_cash_reserve: Decimal,
-    pub(crate) lots: Vec<Lot>,
-    pub(crate) sells: Vec<Sell>,
-    pub(crate) orders: Vec<Order>,
-    pub(crate) fees: Fees,
-    /// The rule's sheltered exchanges, as signed dollars of each fund. A
-    /// positive one is a purchase. They join the company review.
-    pub(crate) sheltered_trades: Vec<ShelteredTrade>,
-    /// The lots, purchases and related pairs the loss check reads: the rule's own list.
-    pub(crate) beside: Beside,
-    /// The rule's withdrawals from sheltered accounts to the taxable account.
-    /// The receipt lists them; the taxable account's books here hold only its
-    /// own cash, sales and purchases.
-    pub(crate) withdrawals: Vec<Withdrawn>,
-    pub(crate) composition: Option<composition::OptimizerRequest>,
-    pub(crate) tax: Option<TaxContext>,
-}
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,27 +34,6 @@ pub(crate) struct Lot {
     pub(crate) exposure: Weights,
 }
 
-/// A sale of `quantity` shares of the lot at `lot`.
-pub(crate) struct Sell {
-    pub(crate) lot: usize,
-    pub(crate) quantity: Decimal,
-}
-
-/// A purchase, at its mark and its limit.
-pub(crate) struct Order {
-    pub(crate) symbol: String,
-    pub(crate) shares: u64,
-    pub(crate) mark: Decimal,
-    pub(crate) limit: Decimal,
-    pub(crate) limit_value: Decimal,
-    pub(crate) exposure: Weights,
-}
-
-pub(crate) struct ShelteredTrade {
-    pub(crate) symbol: String,
-    pub(crate) delta_usd: Decimal,
-}
-
 /// A withdrawal to the taxable account: the account's name, the gross taken
 /// from its cash, what is withheld and the net received.
 #[derive(Clone, Debug, Serialize)]
@@ -92,15 +48,6 @@ pub struct Withdrawn {
 pub struct Violation {
     pub kind: &'static str,
     pub message: String,
-}
-
-impl Violation {
-    fn new(kind: &'static str, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            message: message.into(),
-        }
-    }
 }
 
 #[derive(Serialize)]
@@ -125,7 +72,8 @@ pub struct Receipt {
 
 impl Receipt {
     fn reject(&mut self, kind: &'static str, message: impl Into<String>) {
-        self.violations.push(Violation::new(kind, message));
+        let message = message.into();
+        self.violations.push(Violation { kind, message });
     }
 
     fn unsupported(&mut self, message: &str) {
@@ -168,9 +116,10 @@ fn add_exposure(total: &mut Weights, delta: Decimal, exposure: &Weights) {
     }
 }
 
-/// What the rule does not check of the request: the amounts within range, every day
-/// known by the order's, the exposures.
-fn check_domain(r: &Request) -> Result<(), String> {
+/// What the rule does not check of the request, as it is not offered every lot: the amounts
+/// within range, every day known by the order's, the exposures.
+fn check_domain(r: &Request, basket: &Basket) -> Result<(), String> {
+    let fees = &r.rebalancing_rule.fees;
     let money = |v: Decimal| v.abs() <= AMOUNT_LIMIT;
     let shares = |v: Decimal| v <= SHARE_LIMIT && ledger::shares(v).is_ok();
     let known = |v: NaiveDate| v.year() >= 1 && v <= r.as_of;
@@ -178,9 +127,9 @@ fn check_domain(r: &Request) -> Result<(), String> {
         || !money(r.cash_usd)
         || !money(r.valued_cash_usd)
         || r.settled_cash_usd.is_some_and(|v| !money(v))
-        || !money(r.min_cash_reserve)
-        || !money(r.fees.commission_per_share)
-        || !money(r.fees.min_commission)
+        || !money(cash_to_keep(&r.rebalancing_rule, r.cash_needed_usd)?)
+        || !money(fees.commission_per_share)
+        || !money(fees.min_commission)
     {
         return Err("unsupported rounded basket scale or cash/fee input".into());
     }
@@ -198,19 +147,25 @@ fn check_domain(r: &Request) -> Result<(), String> {
             return Err(format!("invalid source lot {i}"));
         }
     }
-    if r.orders.iter().any(|o| !valid_weights(&o.exposure)) {
+    if (basket.buys.iter()).any(|buy| !valid_weights(&r.fund(&buy.symbol).exposure)) {
         return Err("invalid fund exposure".into());
     }
     Ok(())
 }
 
-/// Produce the cost and allocation from the same rounded book used for verification.
-pub(crate) fn finalize(r: Request) -> Result<Receipt, String> {
-    check_domain(&r)?;
+/// Book `basket`, of the cent `rows` the rule counted, and check it.
+pub(crate) fn finalize(r: &Request, basket: &Basket, rows: &Rows) -> Result<Receipt, String> {
+    check_domain(r, basket)?;
+    let withdrawals = basket.withdrawals.iter().map(|w| Withdrawn {
+        name: w.name.clone(),
+        gross_usd: w.gross_usd,
+        withheld_usd: w.withheld_usd,
+        net_usd: w.net_usd,
+    });
     let mut out = Receipt {
         schema_version: 1,
         as_of: r.as_of,
-        status: "verified",
+        status: "limited",
         violations: Vec::new(),
         notes: Vec::new(),
         unsupported: Vec::new(),
@@ -221,44 +176,41 @@ pub(crate) fn finalize(r: Request) -> Result<Receipt, String> {
         allocation: Weights::new(),
         composition: None,
         tax: None,
-        withdrawals: r.withdrawals.clone(),
+        withdrawals: withdrawals.collect(),
     };
-    if r.sells.iter().any(|s| {
-        r.lots
-            .get(s.lot)
-            .is_some_and(|l| l.lot_id.is_none() || l.originating_reference)
-    }) {
+    let unnamed = |lot: &Lot| lot.lot_id.is_none() || lot.originating_reference;
+    if basket.sells.iter().any(|sale| unnamed(&r.lots[sale.lot])) {
         out.unsupported("Persistent broker lot IDs are unavailable for some sold lots.");
     }
     if r.tax.as_ref().is_none_or(|t| !t.owner_evidenced) {
         out.unsupported("Broker data lacks independent evidence of beneficial ownership and legal tax attribution.");
     }
-    if !r.sells.is_empty() || !r.orders.is_empty() {
+    if !basket.sells.is_empty() || !basket.buys.is_empty() {
         out.unsupported("Replacement screening covers supplied broker history and modeled related securities. Complete affiliated-account history and future acquisitions are unavailable.");
         out.unsupported("Funding assumes sale proceeds at snapshot marks are available to the purchases. Fill prices, settlement timing and broker buying power are unverified.");
     }
-    if r.tax.is_some() {
-        out.unsupported("Annual pricing uses the declared trial assumptions for US citizens resident in British Columbia.");
+    // One of the two is always said, so no receipt is without a limit.
+    out.unsupported(if r.tax.is_some() {
+        "Annual pricing uses the declared trial assumptions for US citizens resident in British Columbia."
     } else {
-        out.unsupported(
-            "Annual tax, native CAD basis and loss carry changes require a declared tax context.",
-        );
-    }
-    check_lots(&r, &mut out);
+        "Annual tax, native CAD basis and loss carry changes require a declared tax context."
+    });
+    check_lots(r, &mut out);
     if let Some(tax) = &r.tax {
         tax.validate(r.as_of.year())?;
     }
     if out.violations.is_empty() {
-        match ledger::execute(&r) {
+        match ledger::execute(r, basket, rows) {
             Ok(book) => {
                 if !book.keeps_reserve {
                     out.reject("budget", "Rounded buy limits and estimated costs breach available USD cash or reserve");
                 }
-                losses::check(&r, &book.sells, &mut out)?;
-                check_allocation(&r, &book.booking, &mut out);
-                check_composition(&r, book.booking.transaction_cost, &mut out);
-                if out.violations.is_empty() {
-                    out.tax = reprice::assess(&r, &book.sells, &mut out)?;
+                losses::check(r.as_of, &rows.beside, &book.sells, &mut out)?;
+                let cost = book.booking.transaction_cost;
+                allocate(r, basket, cost, &mut out);
+                check_composition(r, basket, cost, &mut out);
+                if let Some(tax) = r.tax.as_ref().filter(|_| out.violations.is_empty()) {
+                    out.tax = reprice::assess(tax, basket, &book.sells, &mut out)?;
                 }
                 out.sells = book.sells;
                 out.purchases = book.purchases;
@@ -267,13 +219,9 @@ pub(crate) fn finalize(r: Request) -> Result<Receipt, String> {
             Err(error) => out.reject("book", error),
         }
     }
-    out.status = if !out.violations.is_empty() {
-        "rejected"
-    } else if out.unsupported.is_empty() {
-        "verified"
-    } else {
-        "limited"
-    };
+    if !out.violations.is_empty() {
+        out.status = "rejected";
+    }
     Ok(out)
 }
 
@@ -292,63 +240,53 @@ fn check_lots(r: &Request, out: &mut Receipt) {
     }
 }
 
-fn check_allocation(r: &Request, book: &ledger::Booking, out: &mut Receipt) {
+/// The allocation at the marks, before the basket and after it. The booking apart
+/// rounds each debit and credit to the cent and has a view at the limit prices.
+fn allocate(r: &Request, basket: &Basket, cost: Decimal, out: &mut Receipt) {
     let mut opening = Weights::new();
     for lot in &r.lots {
         add_exposure(&mut opening, lot.quantity * lot.price_usd, &lot.exposure);
     }
     let mut after = opening.clone();
-    for s in &r.sells {
-        add_exposure(
-            &mut after,
-            -s.quantity * r.lots[s.lot].price_usd,
-            &r.lots[s.lot].exposure,
-        );
+    let mut cash = r.valued_cash_usd - cost;
+    for sale in &basket.sells {
+        add_exposure(&mut after, -sale.value_usd, &r.lots[sale.lot].exposure);
+        cash += sale.value_usd;
     }
-    for o in &r.orders {
-        add_exposure(&mut after, o.mark * Decimal::from(o.shares), &o.exposure);
+    for buy in &basket.buys {
+        let value = buy.mark * buy.shares;
+        add_exposure(&mut after, value, &r.fund(&buy.symbol).exposure);
+        cash -= value;
     }
-    // Allocation is marked in USD; the funding receipt rounds each booked debit
-    // and credit in cents and has a separate limit-price view.
-    let marked_proceeds: Decimal = r
-        .sells
-        .iter()
-        .map(|s| s.quantity * r.lots[s.lot].price_usd)
-        .sum();
-    let marked_buys: Decimal = r
-        .orders
-        .iter()
-        .map(|o| o.mark * Decimal::from(o.shares))
-        .sum();
-    after.insert(
-        "Cash".into(),
-        r.valued_cash_usd + marked_proceeds - marked_buys - book.transaction_cost,
-    );
     opening.insert("Cash".into(), r.valued_cash_usd);
+    after.insert("Cash".into(), cash);
     out.opening_allocation = opening;
     out.allocation = after;
 }
 
-fn check_composition(r: &Request, cost: Decimal, out: &mut Receipt) {
-    let Some(model) = &r.composition else { return };
-    let trades = r
-        .sells
-        .iter()
-        .map(|s| (&r.lots[s.lot], s.quantity))
-        .map(|(lot, quantity)| (&lot.symbol, -quantity * lot.price_usd))
-        .chain(
-            r.orders
-                .iter()
-                .map(|o| (&o.symbol, o.mark * Decimal::from(o.shares))),
-        )
-        .chain(r.sheltered_trades.iter().map(|t| (&t.symbol, t.delta_usd)))
+/// The company review of the basket and the sheltered exchanges, in signed dollars.
+fn check_composition(r: &Request, basket: &Basket, cost: Decimal, out: &mut Receipt) {
+    let sold = basket.sells.iter().map(|s| (&s.symbol, -s.value_usd));
+    let bought = basket.buys.iter().map(|b| (&b.symbol, b.mark * b.shares));
+    let exchanged = basket.exchanges.iter().flat_map(|exchange| {
+        let mut accounts = r.sheltered.iter();
+        let account = accounts.find(|account| account.account == exchange.account);
+        account.into_iter().flat_map(|account| {
+            [
+                (&account.stock.symbol, exchange.stock_usd),
+                (&account.bond.symbol, exchange.bond_usd),
+            ]
+        })
+    });
+    let trades = (sold.chain(bought))
+        .chain(exchanged.filter(|(_, delta)| !delta.is_zero()))
         .map(|(symbol, delta_usd)| composition::Trade {
             symbol: domain::symbol::Symbol::new(symbol.as_str()),
             delta_usd,
         })
         .collect();
     match composition::review(&composition::ReviewRequest {
-        model: model.clone(),
+        model: r.composition.clone(),
         trades,
         transaction_cost_usd: cost,
     }) {

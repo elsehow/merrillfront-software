@@ -878,14 +878,11 @@ fn a_return_needs_every_canadian_cost_and_an_owner_is_not_asserted() {
 
 /// Whether a loss is refused when the rule's basket for `value` is booked beside another list.
 fn refused_beside(value: &Value, change: &dyn Fn(&mut Beside)) -> bool {
-    let request: crate::proposal::Request = serde_json::from_value(value.clone()).unwrap();
-    let facts = crate::proposal::rule_request(&request).unwrap();
-    let section = facts.rebalancing_rule.clone();
-    let (basket, screen) = crate::rule::screened(facts).unwrap();
-    let mut beside = screen.beside(&section, &basket);
-    change(&mut beside);
-    let request = crate::proposal::verifier_request(request, &basket, beside).unwrap();
-    let receipt = crate::verify::finalize(request).unwrap();
+    let request = serde_json::from_value(value.clone()).unwrap();
+    let (basket, mut rows) =
+        crate::rule::propose(crate::proposal::rule_request(&request).unwrap()).unwrap();
+    change(&mut rows.beside);
+    let receipt = crate::verify::finalize(&request, &basket, &rows).unwrap();
     receipt.violations.iter().any(|v| v.kind == "wash_sale")
 }
 
@@ -931,10 +928,15 @@ fn cash_proof_is_about_the_verifier_code() {
         Sha256::digest(source)
     )));
     let ledger = include_str!("verify/ledger.rs");
+    let rule = include_str!("rule.rs");
     let rows = include_str!("cash_rows.rs");
     assert!(rows.contains("cash::assemble_sales(&by_position)"));
-    assert!(ledger.contains("cash_rows::sale_rows("));
-    assert!(ledger.contains("cash::price(&quote, &charges, o.shares)"));
+    // The books post the rows the rule counted: the sales', and the proved answer's bills.
+    assert!(rule.contains("let sale_book = sale_rows("));
+    assert!(rule.contains("let bills = &purchases.bills;"));
+    assert!(rule.contains("booked.push(bought);"));
+    assert!(ledger.contains("&rows.sales.rows,"));
+    assert!(ledger.contains("..bought.row"));
     assert!(ledger.contains("cash::execute(&mut books, owner, &plan.calls)"));
     assert!(!ledger.contains("books.sell("));
 }

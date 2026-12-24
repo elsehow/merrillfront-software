@@ -148,7 +148,8 @@
 //! refuses it, and a loss lot is held back only for an acquisition already
 //! made near the order.
 use crate::cash_rows::{
-    self, Opening, SHARE_UNIT, Schedule, Securities, Sold, dollars, limit_cents, money, sale_rows,
+    self, Opening, SHARE_UNIT, SaleBook, Schedule, Securities, Sold, dollars, limit_cents, money,
+    sale_rows,
 };
 use crate::gate::{self, Beside, Index, Losses, Purchases};
 use crate::policy::{RebalancingRule, TAXABLE};
@@ -210,10 +211,6 @@ pub struct Lot {
     /// loss in Canadian dollars, whatever is sold of it (`choice::needs`): 0
     /// when it has no Canadian result, `u64::MAX` when no cents are enough.
     pub canadian_needs: u64,
-    /// The same for a loss in US dollars of one of its owners, when the
-    /// caller's books split it between two. The rule itself asks what the lot
-    /// needs as a whole.
-    pub us_needs: u64,
     /// Whether the lot is of a bond fund rather than of stock.
     pub bond: bool,
 }
@@ -481,61 +478,14 @@ pub struct Barred {
     pub buyable_on: NaiveDate,
 }
 
-/// Why the rule trades nothing on a request it can read: a fact of the
-/// household or of its settings. Whatever else keeps the rule from an answer
-/// is a fault, an `Err`: a request that is not in order, a figure the books do
-/// not hold, or a check the rule's own basket fails.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NoTrade {
-    /// The household has nothing at the marks.
-    HoldsNothing,
-    /// A fund this run would buy may not be bought at all: its symbol, and the
-    /// sheltered account that would buy it, if one would.
-    NotTradable {
-        fund: String,
-        account: Option<String>,
-    },
-    /// The fees of the sales the household needs, with the cash it must keep,
-    /// come to more than its cash and what the sales bring.
-    FeesAboveCash,
-}
-
-impl std::fmt::Display for NoTrade {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        match self {
-            NoTrade::HoldsNothing => write!(f, "the household holds nothing"),
-            NoTrade::NotTradable { fund, account } => {
-                write!(f, "{fund}")?;
-                if let Some(account) = account {
-                    write!(f, " in {account}")?;
-                }
-                write!(f, " cannot be bought: it is not tradable")
-            }
-            NoTrade::FeesAboveCash => write!(
-                f,
-                "the sales' fees and the cash to keep exceed the opening cash and the sale \
-                 proceeds"
-            ),
-        }
-    }
-}
-
-/// The rule's answer to a request: a basket, which can be empty, or why it
-/// trades nothing.
-#[derive(Debug)]
-pub enum Answer {
-    Basket(Box<Basket>),
-    NoTrade(NoTrade),
-}
-
-impl Answer {
-    /// The basket, for a caller to whom a reason not to trade is an error too.
-    pub fn basket(self) -> Result<Basket, String> {
-        match self {
-            Answer::Basket(basket) => Ok(*basket),
-            Answer::NoTrade(reason) => Err(reason.to_string()),
-        }
-    }
+/// The cent rows of a basket, as the rule counted them and the books post them, and
+/// what the review's loss check reads beside them.
+pub(crate) struct Rows {
+    /// Of the basket's sales, in its order.
+    pub(crate) sales: SaleBook,
+    /// Of its purchases, in its order.
+    pub(crate) buys: Vec<cash::Bought>,
+    pub(crate) beside: Beside,
 }
 
 struct Look {
@@ -654,7 +604,7 @@ fn waiting(request: &Request, screen: &Screen) -> Result<(BTreeSet<usize>, Vec<H
     if lots.is_empty() {
         return Ok(Default::default());
     }
-    let held = screen.held_back(request, lots.iter().copied(), false)?;
+    let held = screen.held_back(request, lots.iter().copied())?;
     let mut wait = BTreeSet::new();
     let mut stocks: BTreeMap<&str, (Vec<usize>, Option<NaiveDate>)> = BTreeMap::new();
     for lot in lots.into_iter().filter(|lot| !held.contains(&lot.lot)) {
@@ -1124,7 +1074,7 @@ fn withholding(account: &ShelteredAccount) -> Result<u64, String> {
 
 /// The cash to keep: the section's reserve and what the household needs on
 /// hand beyond it.
-fn cash_to_keep(
+pub(crate) fn cash_to_keep(
     section: &RebalancingRule,
     cash_needed_usd: Decimal,
 ) -> Result<Decimal, &'static str> {
@@ -1249,14 +1199,14 @@ impl Screen {
 
     /// Note what this run can buy: both of the rule's funds when the taxable
     /// account can buy, and what `plan` buys. Returns the funds it would buy
-    /// but for a recent loss, with the first day each may be bought; no trade
-    /// when a fund it can buy is not tradable, and a fault when one is bought
-    /// twice. A run that can buy nothing is not refused.
+    /// but for a recent loss, with the first day each may be bought; an error
+    /// when a fund it can buy is not tradable. A run that can buy nothing is not
+    /// refused.
     pub(crate) fn buys(
         &mut self,
         request: &Request,
         plan: &ShelteredPlan,
-    ) -> Result<Result<Vec<Barred>, NoTrade>, String> {
+    ) -> Result<Vec<Barred>, String> {
         let section = &request.rebalancing_rule;
         let sheltered = |at: usize, fund: usize| {
             let account = &request.sheltered[at];
@@ -1305,10 +1255,6 @@ impl Screen {
             once(&mut wanted, sheltered(*at, *fund));
         }
         self.sheltered = bought;
-        let name = |buying: &Buying| match &buying.account {
-            None => buying.symbol.clone(),
-            Some(account) => format!("{} in {account}", buying.symbol),
-        };
         let mut barred = vec![];
         let mut buyable = vec![];
         for buying in wanted {
@@ -1324,24 +1270,17 @@ impl Screen {
                     symbol: buying.symbol,
                 }),
                 _ => {
-                    return Ok(Err(NoTrade::NotTradable {
-                        fund: buying.symbol,
-                        account: buying.account,
-                    }));
+                    let account = buying.account.map(|name| format!(" in {name}"));
+                    return Err(format!(
+                        "{}{} cannot be bought: it is not tradable",
+                        buying.symbol,
+                        account.unwrap_or_default()
+                    ));
                 }
             }
         }
         self.buyable = buyable;
-        let securities: Vec<usize> = self.buyable.iter().map(|b| b.bought.security).collect();
-        let (reason, at) = self.purchases.refused(&securities);
-        if reason != 0 {
-            let buying = self
-                .buyable
-                .get(at)
-                .ok_or("the purchase check refused a fund that does not exist")?;
-            return Err(format!("{} is both funds the rule buys", name(buying)));
-        }
-        Ok(Ok(barred))
+        Ok(barred)
     }
 
     /// What the proved answer reads to hold lots back, of the lots of each sleeve
@@ -1369,12 +1308,12 @@ impl Screen {
         let own = cash_rows::needs(piece, [lot.quantity, lot.basis_usd], US_RATE, 1);
         Watched {
             lot: self.lots[&lot.lot],
-            needs: (own.max(lot.us_needs), lot.canadian_needs),
+            needs: (own, lot.canadian_needs),
         }
     }
 
     /// What the review reads of the gate's list for `basket`.
-    pub(crate) fn beside(&self, section: &RebalancingRule, basket: &Basket) -> Beside {
+    fn beside(&self, section: &RebalancingRule, basket: &Basket) -> Beside {
         let sold = basket.sells.iter().map(|sale| self.lots[&sale.lot]);
         let funds = (basket.buys.iter())
             .map(|buy| self.funds[usize::from(buy.symbol != section.stock_fund)]);
@@ -1388,55 +1327,37 @@ impl Screen {
     }
 
     /// The lots of `offered`, by the caller's reference, that the proved answer
-    /// holds back (`answer::held_back`): in its second asking when `alone`, else
-    /// in its first.
+    /// holds back in its first asking (`answer::held_back`).
     pub(crate) fn held_back<'l>(
         &self,
         request: &Request,
         offered: impl Iterator<Item = &'l Lot>,
-        alone: bool,
     ) -> Result<BTreeSet<usize>, String> {
         let charges = schedule(&request.rebalancing_rule).charges()?;
         let gate = self.gate(request, &[], &[]);
         let may: Vec<Bought> = self.buyable.iter().map(|b| b.bought).collect();
         let held = |lot: &&Lot| {
             walk::figures(lot).is_none_or(|(left, price)| {
-                answer::held_back(&charges, &gate, &may, price, left, self.watched(lot), alone)
+                answer::held_back(&charges, &gate, &may, price, left, self.watched(lot), false)
             })
         };
         Ok(offered.filter(held).map(|lot| lot.lot).collect())
     }
 }
 
-/// The basket of a caller to whom a reason not to trade is an error too: the
-/// real account, which asked for a trade.
-pub fn propose(request: Request) -> Result<Basket, String> {
-    Ok(screened(request)?.0)
-}
-
-/// `propose`'s basket, with the gate it was chosen by.
-pub(crate) fn screened(request: Request) -> Result<(Basket, Screen), String> {
+/// The one right basket of the request, and its cent rows; or why nothing is traded.
+pub(crate) fn propose(mut request: Request) -> Result<(Basket, Rows), String> {
     validate(&request)?;
-    let gated = gated(&request)?.map_err(|reason| reason.to_string())?;
-    let basket = answer_with(request, &gated)?.basket()?;
-    Ok((basket, gated.1))
-}
-
-/// The rule's answer: `propose`'s basket, or the reason it trades nothing. An
-/// error is a fault, never a month without a trade.
-pub fn answer(request: Request) -> Result<Answer, String> {
-    validate(&request)?;
-    match gated(&request)? {
-        Ok(gated) => answer_with(request, &gated),
-        Err(reason) => Ok(Answer::NoTrade(reason)),
-    }
-}
-
-fn answer_with(mut request: Request, (plan, screen, barred): &Gated) -> Result<Answer, String> {
+    // The sheltered plan does not depend on the taxable lots, so the gate knows
+    // every sheltered purchase before it screens them.
+    let mut screen = Screen::new(&request);
+    let plan = plan_with(&request, &screen.open())?;
+    let barred = screen.buys(&request, &plan)?;
     // A security with a lot that is not offered or that is worth nothing is
     // never exited. The gate has read the lots worth nothing: they are
     // acquisitions too.
-    let mut kept = unoffered(&request);
+    let others = request.other_acquisitions.iter();
+    let mut kept: BTreeSet<String> = others.map(|other| other.symbol.clone()).collect();
     request.lots.retain(|lot| {
         let worthless = walk::worthless(lot);
         if worthless {
@@ -1444,27 +1365,7 @@ fn answer_with(mut request: Request, (plan, screen, barred): &Gated) -> Result<A
         }
         !worthless
     });
-    choose(&request, plan, screen, barred, kept)
-}
-
-/// The securities of the account's lots that are not offered: those of its
-/// other acquisitions.
-fn unoffered(request: &Request) -> BTreeSet<String> {
-    (request.other_acquisitions.iter())
-        .map(|acquisition| acquisition.symbol.clone())
-        .collect()
-}
-
-/// The sheltered accounts' plan, the wash-sale screen and the funds it bars.
-pub(crate) type Gated = (ShelteredPlan, Screen, Vec<Barred>);
-
-/// The sheltered plan, the gate over it, and the funds the gate bars today.
-/// The sheltered plan does not depend on the taxable lots, so the gate knows
-/// every sheltered purchase before it screens them.
-pub(crate) fn gated(request: &Request) -> Result<Result<Gated, NoTrade>, String> {
-    let mut screen = Screen::new(request);
-    let plan = plan_with(request, &screen.open())?;
-    Ok((screen.buys(request, &plan)?).map(|barred| (plan, screen, barred)))
+    choose(&request, &plan, &screen, barred, kept)
 }
 
 /// The basket of the lots `request` offers, with the `barred` funds left
@@ -1473,13 +1374,11 @@ fn choose(
     request: &Request,
     plan: &ShelteredPlan,
     screen: &Screen,
-    barred: &[Barred],
+    barred: Vec<Barred>,
     mut kept: BTreeSet<String>,
-) -> Result<Answer, String> {
+) -> Result<(Basket, Rows), String> {
     let (household, stock, stock_held) = totals(&request.projection);
-    if household <= Decimal::ZERO {
-        return Ok(Answer::NoTrade(NoTrade::HoldsNothing));
-    }
+    require(household > Decimal::ZERO, "the household holds nothing")?;
     let buy_symbol = Symbol::new(request.rebalancing_rule.stock_fund.as_str());
     let mut symbols: BTreeSet<Symbol> = stock_held.keys().cloned().collect();
     symbols.insert(buy_symbol.clone());
@@ -1590,7 +1489,13 @@ fn choose(
     let gate = screen.gate(request, &bonds, &stocks);
     let (chosen, refused) = match answer::answer(asked, &gate) {
         Answered::Basket(chosen, refused) => (chosen, refused),
-        Answered::Charges => return Ok(Answer::NoTrade(NoTrade::FeesAboveCash)),
+        Answered::Charges => {
+            return Err(
+                "the sales' fees and the cash to keep exceed the opening cash and the sale \
+                 proceeds"
+                    .into(),
+            );
+        }
         Answered::Unfit => return Err("the settings or the lots are out of order".into()),
         Answered::TooLarge => return Err(RANGE.into()),
     };
@@ -1661,7 +1566,7 @@ fn choose(
     for row in &sale_book.rows {
         fees_cents += row.commission;
     }
-    let mut buys = vec![];
+    let (mut buys, mut booked) = (vec![], vec![]);
     let bills = &purchases.bills;
     for (bought, quote, symbol) in [
         (bills.bonds, &request.bond_buy, &section.bond_fund),
@@ -1681,6 +1586,7 @@ fn choose(
             commission_usd: dollars(bought.row.commission),
             spread_usd: dollars(bought.spread),
         });
+        booked.push(bought);
     }
     let stock_shares = Decimal::from(bills.stock.map_or(0, |bought| bought.shares));
 
@@ -1806,9 +1712,14 @@ fn choose(
         withdrawals,
         measures,
         held_back,
-        barred: barred.to_vec(),
+        barred,
     };
-    Ok(Answer::Basket(Box::new(basket)))
+    let rows = Rows {
+        beside: screen.beside(section, &basket),
+        sales: sale_book,
+        buys: booked,
+    };
+    Ok((basket, rows))
 }
 
 /// Which sleeves `decision` ran out of, of the lots it was offered.
