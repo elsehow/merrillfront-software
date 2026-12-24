@@ -33,6 +33,8 @@ import Merrillfront.Law.Engine.Proof.Sales
 import Merrillfront.Law.Engine.Proof.SalesAssembly
 import Merrillfront.Law.Engine.Proof.SalesAllocation
 import Merrillfront.Law.Engine.Proof.Holding
+import Merrillfront.Law.Engine.Proof.Currency
+import Merrillfront.Law.Engine.Proof.Payroll
 import Merrillfront.Law.Engine.Proof.AtRate
 import Merrillfront.Law.Engine.Proof.Account
 import Merrillfront.Law.Engine.Proof.AccountAssess
@@ -143,6 +145,17 @@ run_cmd do
   covers ``taxes.holding.holding_anniversary ``RustTaxes.holding_anniversary_spec
   covers ``taxes.holding.long_term ``RustTaxes.holding_long_term_spec
   covers ``taxes.holding.inherited_holding_start ``RustTaxes.holding_inherited_spec
+
+  -- What an employer deducts from a payment, each year's maxima, and the weekly benefit.
+  covers ``taxes.payroll.period_exemption ``RustTaxes.payroll_period_exemption_spec
+  covers ``taxes.payroll.max_cpp ``RustTaxes.payroll_max_cpp_spec
+  covers ``taxes.payroll.max_cpp2 ``RustTaxes.payroll_max_cpp2_spec
+  covers ``taxes.payroll.max_ei ``RustTaxes.payroll_max_ei_spec
+  covers ``taxes.payroll.pay ``RustTaxes.payroll_pay_spec
+  covers ``taxes.payroll.weekly_benefit ``RustTaxes.payroll_weekly_benefit_spec
+
+  -- What of a currency's gain the US recognizes.
+  covers ``taxes.currency.us_recognized ``RustTaxes.us_recognized_spec
 
   -- Canada's figures at the year's rate, in whole cents.
   covers ``taxes.currency.nearest ``RustTaxes.currency_nearest_spec

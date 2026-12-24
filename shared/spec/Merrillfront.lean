@@ -4,17 +4,13 @@ module
 -- money in currencies and cash per currency, shares, ownership, and dates; and the invented cast every example uses.
 public import Merrillfront.Core.Cast
 public import Merrillfront.Core.Shares.Spec
-public import Merrillfront.Core.Shares.Examples
 public import Merrillfront.Core.Ownership.Spec
 public import Merrillfront.Core.Time.Spec
-public import Merrillfront.Core.Time.Examples
 public import Merrillfront.Core.Holdings.Spec
 public import Merrillfront.Core.Records.Spec
 public import Merrillfront.Core.Books.Spec
-public import Merrillfront.Core.Books.Examples
 public import Merrillfront.Core.Books.Contract
 public import Merrillfront.Core.Extracted.Books
-public import Merrillfront.Core.Books.Proof
 public import Merrillfront.Core.Money.Spec
 -- Law: tax treatments and schedules.
 public import Merrillfront.Law.Schedule
@@ -31,7 +27,6 @@ public import Merrillfront.Law.Engine.Proof.AccountAssess
 public import Merrillfront.Law.Engine.Proof.AccountDescribes
 public import Merrillfront.Law.Facts
 public import Merrillfront.Law.Life
-public import Merrillfront.Law.Residence
 public import Merrillfront.Law.US.Shelters
 public import Merrillfront.Law.US.Death
 public import Merrillfront.Law.US.WashSale
@@ -55,7 +50,6 @@ public import Merrillfront.Law.US.SocialSecurity
 public import Merrillfront.Law.US.Retirement
 public import Merrillfront.Law.US.MinimumTax
 public import Merrillfront.Law.US.Return
-public import Merrillfront.Law.US.CreditLimit
 public import Merrillfront.Law.US.Nonresident
 public import Merrillfront.Law.Canada.ForeignTaxCredit
 public import Merrillfront.Law.Canada.Payroll
@@ -66,7 +60,6 @@ public import Merrillfront.Law.Canada.Rates
 public import Merrillfront.Law.Canada.AtRate
 public import Merrillfront.Law.Canada.Paying
 public import Merrillfront.Law.Withholding
-public import Merrillfront.Law.Canada.Departure
 public import Merrillfront.Law.Canada.Carryover
 public import Merrillfront.Law.Treaty.CanadaUS
 public import Merrillfront.Law.Returns
@@ -88,7 +81,6 @@ public import Merrillfront.Law.Engine.Proof.Pieces
 public import Merrillfront.Law.Engine.Proof.Tables
 public import Merrillfront.Law.Engine.Proof.Wide
 public import Merrillfront.Law.Engine.Proof.Year
-public import Merrillfront.Law.Engine.Proof
 -- The household: its facts, heirs, books and what each country keeps beside them, and an invented one.
 public import Merrillfront.Household.Register
 public import Merrillfront.Household.BrokerCashProof
@@ -101,32 +93,22 @@ public import Merrillfront.Household.BrokerPurchases
 public import Merrillfront.Household.BrokerBasketCheck
 public import Merrillfront.Household.OneBasket
 public import Merrillfront.Household.OneBasketBand
-public import Merrillfront.Household.OneBasketBandExample
 public import Merrillfront.Household.OneBasketBuys
-public import Merrillfront.Household.OneBasketBuysExample
 public import Merrillfront.Household.OneBasketCash
-public import Merrillfront.Household.OneBasketCashExample
 public import Merrillfront.Household.OneBasketCompanies
 public import Merrillfront.Household.OneBasketCompaniesExample
-public import Merrillfront.Household.OneBasketExample
 public import Merrillfront.Household.OneBasketHoldBack
-public import Merrillfront.Household.OneBasketHoldBackExample
 public import Merrillfront.Household.OneBasketSheltered
-public import Merrillfront.Household.OneBasketShelteredExample
 public import Merrillfront.Household.BrokerLossCheck
 public import Merrillfront.Household.BrokerWindow
 public import Merrillfront.Household.BrokerBandMeasure
 public import Merrillfront.Household.Spec
 public import Merrillfront.Household.Examples
-public import Merrillfront.Household.SaleExamples
 -- The simulator: funding, matching a loss to its replacements, a death, a run month by month, and
 -- the step.
 public import Merrillfront.Simulator.Funding.Spec
-public import Merrillfront.Simulator.Funding.Sales
 public import Merrillfront.Simulator.Funding.Proportional
-public import Merrillfront.Simulator.Funding.Examples
 public import Merrillfront.Simulator.Funding.CashOrder
-public import Merrillfront.Simulator.Funding.CashOrderExample
 public import Merrillfront.Simulator.Funding.HouseholdRule
 public import Merrillfront.Simulator.Funding.HouseholdRuleProof
 public import Merrillfront.Simulator.Funding.HouseholdRuleDecides
@@ -134,7 +116,6 @@ public import Merrillfront.Simulator.Funding.HouseholdRuleExample
 public import Merrillfront.Simulator.Funding.HouseholdAnswer
 public import Merrillfront.Simulator.Funding.HouseholdExits
 public import Merrillfront.Simulator.Register.Spec
-public import Merrillfront.Simulator.Register.Examples
 public import Merrillfront.Simulator.Death.Spec
 public import Merrillfront.Simulator.Death.Examples
 public import Merrillfront.Simulator.Life.Spec
@@ -148,7 +129,6 @@ public import Merrillfront.Simulator.Ledger.Amounts
 public import Merrillfront.Simulator.Ledger.Sleeves
 public import Merrillfront.Simulator.Ledger.Trade
 public import Merrillfront.Simulator.Ledger.Flows
-public import Merrillfront.Simulator.Run.Examples
 public import Merrillfront.Simulator.Step.Parts
 public import Merrillfront.Simulator.Step.Passenger
 public import Merrillfront.Simulator.Step.Rebalance
@@ -158,7 +138,6 @@ public import Merrillfront.Simulator.Tax.Wages
 public import Merrillfront.Simulator.Tax.Annual
 public import Merrillfront.Simulator.Step.Examples
 public import Merrillfront.Simulator.Tax.Examples
-public import Merrillfront.Simulator.Tax.SaleExamples
 public import Merrillfront.Simulator.Ledger.Year
 public import Merrillfront.Simulator.Ledger.Withholding
 public import Merrillfront.Simulator.Ledger.Journal

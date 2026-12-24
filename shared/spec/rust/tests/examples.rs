@@ -1,4 +1,4 @@
-//! The invented household of `Merrillfront/Core/Books/Examples.lean`, on the
+//! An invented household, Ada and Ben, on the
 //! Rust books: Ada and Ben, a joint account Ada furnished a quarter of and an
 //! account of Ada's own, kept by a country keyed by lot (0) and one that pools
 //! (1). Amounts are in cents. The proof is what says the Rust meets the

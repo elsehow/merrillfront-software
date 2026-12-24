@@ -1,7 +1,8 @@
 module
 
 public import Merrillfront.Law.Engine.Proof.Sales
-public import Merrillfront.Law.Engine.Proof.SalesAllocatorShape
+public import Merrillfront.Law.Engine.Proof.SalesLossPhases
+public import Merrillfront.Law.Engine.Proof.SalesPreparationShape
 public import Merrillfront.Law.Engine.Proof.SalesAllocator
 public import Merrillfront.Law.Engine.Proof.SalesPreparationRows
 public import Merrillfront.Law.Engine.Proof.SalesPreparationCredits
