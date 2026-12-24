@@ -10,7 +10,9 @@
 //!   the income expected, never below zero, in the month's nominal cents.
 //! - The month's target is given to the rule in whole millionths, and the
 //!   section's dollar settings at the month's price level.
-//! - A refusal is no trade that month, recorded with its reason.
+//! - A month the rule gives a reason not to trade in (`rule::NoTrade`) trades
+//!   nothing, and records the reason. Any other failure of the rule is a fault:
+//!   it ends the path with an error that names the month.
 //! - Otherwise the basket becomes one [`ledger::Order`]: each sale a pick of
 //!   its lot's units, with its pool's order and the charge on it, each
 //!   sheltered account's exchange a row of the plan in cents, each purchase
@@ -51,12 +53,13 @@ pub struct RuleMonth {
     /// Whether the rule was asked; when not, the household held nothing or
     /// `rule::idle` held.
     pub called: bool,
-    /// The rule's reason, when it refused; nothing traded.
+    /// The rule's reason not to trade, when it had one; nothing traded.
     pub refusal: Option<String>,
     /// Requests the rule decided, windows of lots it was asked again with
     /// because a window did not stand, whether a request offered every lot
     /// of a household holding more than a first window of them, and whether
-    /// a refused window was asked again with every lot.
+    /// a window the rule had a reason not to trade on was asked again with
+    /// every lot.
     pub requests: u32,
     pub widened: u32,
     pub fallback: bool,
@@ -208,16 +211,24 @@ impl Ledger {
             let month_target = Decimal::from_i128_with_scale((target * 1e6).round() as i128, 6);
             // The cash the month needs from sales, beyond the taxable cash.
             let raise = f64::try_from(needed + at_level.min_cash_reserve - cash).unwrap_or(0.);
-            let (basket, how) = self.propose_month(month, level, raise, |facts| {
+            let basket = self.propose_month(month, level, raise, |facts| {
                 facts.household(section.clone(), price_level, month_target, needed, review)
             });
+            let (basket, how) = basket.map_err(|fault| {
+                let date = self.date(month);
+                format!(
+                    "the rebalancing rule failed in {}-{:02}: {fault}",
+                    date.year(),
+                    date.month()
+                )
+            })?;
             record.requests = how.calls;
             record.widened = how.widened;
             record.fallback = how.fallback;
             record.retried = how.refused;
             match basket {
                 Ok(basket) => self.carry_out(month, level, &basket, &mut record)?,
-                Err(reason) => record.refusal = Some(reason),
+                Err(reason) => record.refusal = Some(reason.to_string()),
             }
         }
         self.rule.add(self.calendar_month(month), &record);

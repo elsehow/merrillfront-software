@@ -7,7 +7,7 @@ use books::lots::Pick;
 use books::postings::worth;
 use chrono::NaiveDate;
 use rebalance::policy::RebalancingRule;
-use rebalance::rule::{self, Basket};
+use rebalance::rule::{self, Answer, Basket, NoTrade};
 use rust_decimal::Decimal;
 
 fn d(text: &str) -> Decimal {
@@ -454,6 +454,15 @@ fn every_lot_is_an_exact_share_count_whatever_its_units_and_share_price() {
     );
 }
 
+/// A decision without faults: its basket, or the reason of a month without a
+/// trade as the full list's caller reads it, and how its windows went.
+fn decided(
+    windowed: Result<(Result<Basket, NoTrade>, Windowing), String>,
+) -> (Result<Basket, String>, Windowing) {
+    let (basket, how) = windowed.unwrap();
+    (basket.map_err(|reason| reason.to_string()), how)
+}
+
 /// The basket for the full list, and for windows of `first` lots of each
 /// sleeve, widened as the ledger widens them.
 fn both(
@@ -478,7 +487,7 @@ fn both(
         household(Offer::ALL).and_then(|(h, _)| rule::propose(rule::Request::single_company(h)?));
     let reach = |k, from, dollars| l.reach(k, &mut sorted.borrow_mut(), from, dollars);
     let windowed = propose_windowed(l.sellable(), [first; 2], household, reach);
-    (full, windowed)
+    (full, decided(windowed))
 }
 
 #[test]
@@ -748,9 +757,9 @@ fn check_month(l: &Ledger, month: usize, spending: [f64; 3], income: f64, checke
     let full = l
         .rule_facts(month, 1., &l.stated, Offer::ALL, &mut [None, None])
         .map(household)
-        .and_then(|(h, _)| rule::propose_held(rule::Request::single_company(h)?));
+        .and_then(|(h, _)| rule::answer(rule::Request::single_company(h)?)?.basket());
     let raise = f64::try_from(needed + at_level.min_cash_reserve - cash).unwrap();
-    let (windowed, how) = l.propose_month(month, 1., raise, household);
+    let (windowed, how) = decided(l.propose_month(month, 1., raise, household));
     let rounds = full
         .as_ref()
         .is_ok_and(|(_, held)| !held.in_rounds.is_empty());
@@ -1023,7 +1032,7 @@ fn month_decision(
     let household =
         |facts: Facts| facts.household(section.clone(), price_level, d("0.6"), needed, review);
     let raise = f64::try_from(needed + at_level.min_cash_reserve - cash).unwrap();
-    let (windowed, how) = l.propose_month(month, 1., raise, household);
+    let (windowed, how) = decided(l.propose_month(month, 1., raise, household));
     let full = full.then(|| {
         l.rule_facts(month, 1., &l.stated, Offer::ALL, &mut [None, None])
             .map(household)
@@ -1177,7 +1186,7 @@ fn timing_of_a_real_shaped_life() {
             let built = Instant::now();
             let request = rule::Request::single_company(household).unwrap();
             let asked = Instant::now();
-            let _ = rule::propose_held(request);
+            let _ = rule::answer(request);
             let done = Instant::now();
             parts[0] += (built - start).as_secs_f64();
             parts[1] += (asked - built).as_secs_f64();
@@ -1224,13 +1233,14 @@ fn timing_on_a_book_of_three_thousand_lots() {
                 .propose_month(2, 1., raise, |facts| {
                     facts.household(section("750", false), price_level, d("0.6"), needed, review)
                 })
+                .unwrap()
                 .1;
         }
         let window = start.elapsed().as_secs_f64() * 1e3 / f64::from(runs);
         let start = Instant::now();
         for _ in 0..runs {
             let (household, _) = ask(Offer::ALL, &mut [None, None]).unwrap();
-            rule::propose_held(rule::Request::single_company(household).unwrap()).unwrap();
+            rule::answer(rule::Request::single_company(household).unwrap()).unwrap();
         }
         let all = start.elapsed().as_secs_f64() * 1e3 / f64::from(runs);
         println!(
@@ -1318,14 +1328,14 @@ fn behave(l: &mut Ledger, seed: u64, months: usize) -> Behaviour {
             let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
             let section = l.rules.rebalancing_rule.clone();
             let acquired = std::cell::RefCell::new(BTreeMap::new());
-            let (basket, _) = l.propose_month(month, 1., 0., |facts| {
+            let (basket, _) = decided(l.propose_month(month, 1., 0., |facts| {
                 for lot in &facts.lots {
                     acquired
                         .borrow_mut()
                         .insert(lot.lot, (lot.acquired, lot.bond));
                 }
                 facts.household(section.clone(), price_level, d("0.6"), needed, review)
-            });
+            }));
             let acquired = acquired.into_inner();
             let today = l.date(month);
             let today = NaiveDate::from_ymd_opt(today.year(), today.month(), today.day()).unwrap();
@@ -1387,7 +1397,8 @@ fn behave(l: &mut Ledger, seed: u64, months: usize) -> Behaviour {
                         let (household, _) =
                             facts.household(section.clone(), price_level, d("0.6"), needed, review);
                         let (full, held) =
-                            rule::propose_held(rule::Request::single_company(household).unwrap())
+                            rule::answer(rule::Request::single_company(household).unwrap())
+                                .and_then(Answer::basket)
                                 .unwrap();
                         let held_bonds = bonds
                             .iter()

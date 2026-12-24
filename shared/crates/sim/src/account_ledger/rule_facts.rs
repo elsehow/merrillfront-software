@@ -79,7 +79,8 @@
 //! A sleeve whose window does not stand is offered, beyond its window, the
 //! next lots whose whole shares are worth half again the most a walk over it
 //! still wanted when it ran out, and never fewer than twice as many lots as
-//! before; after a refusal the request is asked again with every lot. Only a
+//! before; when the rule trades nothing for a reason it gives
+//! ([`rebalance::rule::NoTrade`]) the request is asked again with every lot. Only a
 //! sleeve that does not stand is widened: one offered whole stands. Each
 //! sleeve's lots are put in order of their distance once
 //! a month, the first time a window needs them.
@@ -91,8 +92,8 @@ use books::postings::worth;
 use chrono::NaiveDate;
 use rebalance::policy::{RebalancingRule, TAXABLE};
 use rebalance::rule::{
-    self, Acquisition, Basket, Booked, HeldByGate, LastBought, Lot, PooledHousehold, Position,
-    Quote, ShelteredAccount,
+    self, Acquisition, Answer, Basket, Booked, HeldByGate, LastBought, Lot, NoTrade,
+    PooledHousehold, Position, Quote, ShelteredAccount,
 };
 use rust_decimal::Decimal;
 use std::cell::RefCell;
@@ -308,8 +309,8 @@ impl Facts {
 
 /// How a windowed proposal went: the requests decided, the windows widened,
 /// whether a request offered every lot of a household holding more than a
-/// first window of them, and whether a refused windowed request was asked
-/// again with every lot.
+/// first window of them, and whether a windowed request the rule had a reason
+/// not to trade on was asked again with every lot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Windowing {
     pub(crate) calls: u32,
@@ -324,43 +325,45 @@ pub(crate) const FIRST_WINDOW: usize = 16;
 /// A window covers half again the dollars it is sized for.
 const MARGIN: f64 = 1.5;
 
-/// The rule's basket for the household `ask` gives for an offer: first with
+/// The rule's basket, or its reason to trade nothing, for the household `ask`
+/// gives for an offer: first with
 /// the `first` nearest lots of each sleeve, then, for each sleeve whose window
 /// did not stand, with as many as `reach` gives for it, its lots offered and
 /// the most a walk over it still wanted, and at least twice as many, and with
-/// every lot after a refusal. `lots` is each sleeve's number of lots; a window
+/// every lot after a reason to trade nothing. A fault, of any request, is an
+/// error. `lots` is each sleeve's number of lots; a window
 /// that reaches it is the full list.
 pub(crate) fn propose_windowed(
     lots: [usize; 2],
     first: [usize; 2],
     mut ask: impl FnMut(Offer) -> Result<(PooledHousehold, Window), String>,
     mut reach: impl FnMut(usize, usize, f64) -> usize,
-) -> (Result<Basket, String>, Windowing) {
+) -> Result<(Result<Basket, NoTrade>, Windowing), String> {
     let mut how = Windowing::default();
     let many = lots[STOCK] + lots[BOND] > FIRST_WINDOW;
     let mut decide = |offer: Offer, how: &mut Windowing| {
         how.calls += 1;
         how.fallback |= many && offer == Offer::ALL;
         let (household, window) = ask(offer)?;
-        let (basket, held) = rule::propose_held(rule::Request::single_company(household)?)?;
-        Ok::<_, String>((basket, held, window))
+        let answer = rule::answer(rule::Request::single_company(household)?)?;
+        Ok::<_, String>((answer, window))
     };
     let whole = |n: usize, k: usize| (n < lots[k]).then_some(n);
     let mut sizes = [whole(first[STOCK], STOCK), whole(first[BOND], BOND)];
     loop {
         let offer = Offer(sizes);
-        let (basket, held, window) = match decide(offer, &mut how) {
-            Ok(decided) => decided,
-            Err(_) if offer != Offer::ALL => {
+        let (basket, held, window) = match decide(offer, &mut how)? {
+            (Answer::Basket(basket, held), window) => (basket, held, window),
+            (Answer::NoTrade(_), _) if offer != Offer::ALL => {
                 how.refused = true;
-                let full = decide(Offer::ALL, &mut how).map(|(basket, ..)| basket);
-                return (full, how);
+                sizes = [None; 2];
+                continue;
             }
-            Err(refusal) => return (Err(refusal), how),
+            (Answer::NoTrade(reason), _) => return Ok((Err(reason), how)),
         };
         let holds = window.holds(&basket, &held);
         if holds == [true; 2] {
-            return (Ok(basket), how);
+            return Ok((Ok(*basket), how));
         }
         how.widened += 1;
         let wanted = [basket.exhausted.stock_usd, basket.exhausted.bonds_usd];
@@ -395,7 +398,7 @@ impl Ledger {
         level: f64,
         raise: f64,
         household: impl Fn(Facts) -> (PooledHousehold, Window),
-    ) -> (Result<Basket, String>, Windowing) {
+    ) -> Result<(Result<Basket, NoTrade>, Windowing), String> {
         let sorted: RefCell<Sorted> = RefCell::new([None, None]);
         let reach = |k: usize, from: usize, dollars: f64| {
             self.reach(k, &mut sorted.borrow_mut(), from, dollars)

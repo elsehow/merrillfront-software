@@ -1849,18 +1849,14 @@ mod tests {
     fn reviews_refuse_unrepresentable_trades_before_reporting_a_balance() {
         let mut investing = rules();
         investing.rebalancing_rule.invest_cash = true;
-        // Cash for more bond units than the books can count is refused; cash
-        // short of one share buys nothing.
-        for (price, cash, refused) in [(0.0000005, 100_000., true), (150_000_000., 0.70, false)] {
+        // Cash for more bond units than the books can count is a fault, not a
+        // month without a trade; cash short of one share buys nothing.
+        for (price, cash, fault) in [(0.0000005, 100_000., true), (150_000_000., 0.70, false)] {
             let mut l = household(&opening(vec![held(0, Asset::Cash, cash)]), &investing).unwrap();
             l.price[BOND] = price;
-            crate::runner::accounts::review(&mut l, 0, 1., 0.).unwrap();
-            assert_eq!(
-                l.rule_month.refusal.is_some(),
-                refused,
-                "{:?}",
-                l.rule_month
-            );
+            let reviewed = crate::runner::accounts::review(&mut l, 0, 1., 0.);
+            assert_eq!(reviewed.is_err(), fault, "{reviewed:?}");
+            assert_eq!(l.rule_month.refusal, None);
             assert!(l.books[BOND].index.lots.is_empty());
         }
     }
@@ -2473,14 +2469,34 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_is_a_month_without_trade_recorded_with_its_reason() {
-        let mut l = ledger(vec![lot(Asset::Stock, 100., 100., 100.)]);
+    fn a_reason_not_to_trade_is_a_month_without_trade_recorded_with_its_reason() {
+        // The 50 dollars of spending call for sales, whose commission is more
+        // than all the stock would bring; held at no cost, it is no loss.
+        let mut dear = rules();
+        dear.rebalancing_rule.fees.min_commission = Decimal::from(500);
+        let stock = vec![lot(Asset::Stock, 100., 0., 0.)];
+        let mut l = household(&opening(stock), &dear).unwrap();
         let before = l.balances().clone();
-        l.trade(0, 1., 1.5, [0.; 3], 0.).unwrap();
+        l.trade(0, 1., 0.6, [50., 0., 0.], 0.).unwrap();
         let reason = l.rule_month.refusal.clone().unwrap();
-        assert!(reason.contains("outside 0 to 1"), "{reason}");
+        assert!(
+            reason.starts_with("the sales' fees and the cash to keep exceed"),
+            "{reason}"
+        );
         assert_eq!(l.balances(), before);
         assert_eq!(l.rule.refusals[&(1, reason)], 1);
+    }
+
+    #[test]
+    fn a_fault_of_the_rule_ends_the_path_and_names_the_month() {
+        let mut l = ledger(vec![lot(Asset::Stock, 100., 100., 100.)]);
+        let fault = l.trade(0, 1., 1.5, [0.; 3], 0.).unwrap_err();
+        assert!(
+            fault.starts_with("the rebalancing rule failed in ") && fault.contains("-01: "),
+            "{fault}"
+        );
+        assert!(fault.ends_with("is outside 0 to 1"), "{fault}");
+        assert!(l.rule.refusals.is_empty());
     }
 
     #[test]

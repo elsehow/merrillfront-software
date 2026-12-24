@@ -867,7 +867,8 @@ fn a_window_whose_walks_did_not_run_out_answers_as_every_lot_would() {
     let (mut stood, mut ran_out, mut sold_inside, mut in_rounds) = (0, 0, 0, 0);
     for case in 0..1_500 {
         let seed = rng.0;
-        let full = propose_held(Request::single_company(facts(&mut rng, 60)).unwrap());
+        let full =
+            answer(Request::single_company(facts(&mut rng, 60)).unwrap()).and_then(Answer::basket);
         let Ok((full, _)) = full else { continue };
         for bond in [false, true] {
             for n in [0, 1, 3, 8] {
@@ -909,7 +910,8 @@ fn a_window_whose_walks_did_not_run_out_answers_as_every_lot_would() {
                     .filter(|lot| lot.bond)
                     .map(|lot| lot.lot)
                     .collect();
-                let Ok((basket, held)) = propose_held(Request::single_company(facts).unwrap())
+                let Ok((basket, held)) =
+                    answer(Request::single_company(facts).unwrap()).and_then(Answer::basket)
                 else {
                     continue;
                 };

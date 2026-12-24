@@ -529,6 +529,64 @@ pub struct Barred {
     pub buyable_on: NaiveDate,
 }
 
+/// Why the rule trades nothing on a request it can read: a fact of the
+/// household or of its settings. Whatever else keeps the rule from an answer
+/// is a fault, an `Err`: a request that is not in order, a figure the books do
+/// not hold, or a check the rule's own basket fails.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoTrade {
+    /// The household has nothing at the marks.
+    HoldsNothing,
+    /// A fund this run would buy may not be bought at all: its symbol, and the
+    /// sheltered account that would buy it, if one would.
+    NotTradable {
+        fund: String,
+        account: Option<String>,
+    },
+    /// The fees of the sales the household needs, with the cash it must keep,
+    /// come to more than its cash and what the sales bring.
+    FeesAboveCash,
+}
+
+impl std::fmt::Display for NoTrade {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            NoTrade::HoldsNothing => write!(f, "the household holds nothing"),
+            NoTrade::NotTradable { fund, account } => {
+                write!(f, "{fund}")?;
+                if let Some(account) = account {
+                    write!(f, " in {account}")?;
+                }
+                write!(f, " cannot be bought: it is not tradable")
+            }
+            NoTrade::FeesAboveCash => write!(
+                f,
+                "the sales' fees and the cash to keep exceed the opening cash and the sale \
+                 proceeds"
+            ),
+        }
+    }
+}
+
+/// The rule's answer to a request: a basket, which can be empty, or why it
+/// trades nothing.
+#[derive(Debug)]
+pub enum Answer {
+    Basket(Box<Basket>, HeldByGate),
+    NoTrade(NoTrade),
+}
+
+impl Answer {
+    /// The basket and the lots the gate held back, for a caller to whom a
+    /// reason not to trade is an error too.
+    pub fn basket(self) -> Result<(Basket, HeldByGate), String> {
+        match self {
+            Answer::Basket(basket, held) => Ok((*basket, held)),
+            Answer::NoTrade(reason) => Err(reason.to_string()),
+        }
+    }
+}
+
 struct Held<'a> {
     /// The lot as the caller offers it.
     offered: &'a Lot,
@@ -1900,10 +1958,10 @@ impl Screen {
     }
 
     /// Take out of what this run can buy each fund a recent loss bars today,
-    /// and return them with the first day each may be bought; refused when a
-    /// fund it can buy is not tradable, or is bought twice. A run that can buy
-    /// nothing is not refused.
-    fn bar(&mut self, request: &Request) -> Result<Vec<Barred>, String> {
+    /// and return them with the first day each may be bought; no trade when a
+    /// fund it can buy is not tradable, and a fault when one is bought twice. A
+    /// run that can buy nothing is not refused.
+    fn bar(&mut self, request: &Request) -> Result<Result<Vec<Barred>, NoTrade>, String> {
         let name = |buying: &Buying| match &buying.account {
             None => buying.symbol.clone(),
             Some(account) => format!("{} in {account}", buying.symbol),
@@ -1923,10 +1981,10 @@ impl Screen {
                     symbol: buying.symbol,
                 }),
                 _ => {
-                    return Err(format!(
-                        "{} cannot be bought: it is not tradable",
-                        name(&buying)
-                    ));
+                    return Ok(Err(NoTrade::NotTradable {
+                        fund: buying.symbol,
+                        account: buying.account,
+                    }));
                 }
             }
         }
@@ -1940,7 +1998,7 @@ impl Screen {
                 .ok_or("the purchase check refused a fund that does not exist")?;
             return Err(format!("{} is both funds the rule buys", name(buying)));
         }
-        Ok(barred)
+        Ok(Ok(barred))
     }
 
     /// The offered lots, by the caller's reference, whose sale alone at the
@@ -2069,6 +2127,8 @@ impl Screen {
     }
 }
 
+/// The basket of a caller to whom a reason not to trade is an error too: the
+/// real account, which asked for a trade.
 pub fn propose(request: Request) -> Result<Basket, String> {
     decide(request).map(|(basket, _)| basket)
 }
@@ -2094,25 +2154,26 @@ pub(crate) struct Refused {
     pub(crate) exhausted: Exhausted,
 }
 
-/// `propose`'s basket, and the offered lots the gate held back.
-pub fn propose_held(request: Request) -> Result<(Basket, HeldByGate), String> {
-    decide_held(request)
-}
-
 /// The basket, and every offered lot the gate held back, by the caller's
 /// reference: at the marks before any step, or after its sale in a finished
 /// basket was refused.
 pub(crate) fn decide(request: Request) -> Result<(Basket, BTreeSet<usize>), String> {
-    let (basket, held) = decide_held(request)?;
+    let (basket, held) = answer(request)?.basket()?;
     Ok((
         basket,
         held.at_marks.into_iter().chain(held.in_rounds).collect(),
     ))
 }
 
-fn decide_held(mut request: Request) -> Result<(Basket, HeldByGate), String> {
+/// The rule's answer: `propose`'s basket with the offered lots the gate held
+/// back, or the reason it trades nothing. An error is a fault, never a month
+/// without a trade.
+pub fn answer(mut request: Request) -> Result<Answer, String> {
     validate(&request)?;
-    let (plan, screen, barred) = gated(&request)?;
+    let (plan, screen, barred) = match gated(&request)? {
+        Ok(gated) => gated,
+        Err(reason) => return Ok(Answer::NoTrade(reason)),
+    };
     let mut held = HeldByGate {
         at_marks: screen.held_back(&request)?,
         ..HeldByGate::default()
@@ -2129,14 +2190,15 @@ fn decide_held(mut request: Request) -> Result<(Basket, HeldByGate), String> {
     loop {
         hold_back(&mut request.lots, &held.in_rounds, &mut kept);
         match choose(&request, &plan, &screen, &barred, &kept)? {
-            Ok(mut basket) => {
+            Chosen::NoTrade(reason) => return Ok(Answer::NoTrade(reason)),
+            Chosen::Basket(mut basket) => {
                 let [mut stock, mut bonds] = basket.exhausted.sleeves();
                 stock.join(ran_out[0]);
                 bonds.join(ran_out[1]);
                 basket.exhausted = Exhausted::of(stock, bonds);
-                return Ok((basket, held));
+                return Ok(Answer::Basket(basket, held));
             }
-            Err(refused) => {
+            Chosen::Refused(refused) => {
                 held.in_rounds.extend(refused.lots);
                 held.sold_in_rounds.extend(refused.sold);
                 let [stock, bonds] = refused.exhausted.sleeves();
@@ -2166,6 +2228,9 @@ fn hold_back(lots: &mut Vec<Lot>, back: &BTreeSet<usize>, kept: &mut BTreeSet<St
     });
 }
 
+/// The sheltered accounts' plan, the loss check's screen and the funds it bars.
+pub(crate) type Gated = (ShelteredPlan, Screen, Vec<Barred>);
+
 /// The sheltered plan, the gate over it, and the funds the gate bars today.
 /// The sheltered plan does not depend on the taxable lots, so the gate knows
 /// every sheltered purchase before it screens them. The plan is made again
@@ -2173,13 +2238,17 @@ fn hold_back(lots: &mut Vec<Lot>, back: &BTreeSet<usize>, kept: &mut BTreeSet<St
 /// part in cash, and an account whose exchange buys a barred fund is left out
 /// of the exchanges. Each round bars another fund or leaves out another
 /// account, so the rounds end.
-pub(crate) fn gated(request: &Request) -> Result<(ShelteredPlan, Screen, Vec<Barred>), String> {
+pub(crate) fn gated(request: &Request) -> Result<Result<Gated, NoTrade>, String> {
     let (mut idle, mut barred) = (BTreeSet::new(), Vec::<Barred>::new());
     loop {
         let plan = plan_without(request, &idle, &barred)?;
         let mut screen = Screen::new(request, &plan);
         let known = barred.len();
-        for fund in screen.bar(request)? {
+        let found = match screen.bar(request)? {
+            Ok(found) => found,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        for fund in found {
             if barred.iter().all(|b| b.symbol != fund.symbol) {
                 barred.push(fund);
             }
@@ -2191,7 +2260,7 @@ pub(crate) fn gated(request: &Request) -> Result<(ShelteredPlan, Screen, Vec<Bar
                 .any(|(fund, units)| units > 0 && barred.iter().any(|b| b.symbol == fund.symbol))
         };
         if plan.rows.iter().all(|(at, row, _)| !buys_barred(*at, row)) {
-            return Ok((plan, screen, barred));
+            return Ok(Ok((plan, screen, barred)));
         }
         let left_out = idle.len();
         idle.extend(
@@ -2206,19 +2275,28 @@ pub(crate) fn gated(request: &Request) -> Result<(ShelteredPlan, Screen, Vec<Bar
     }
 }
 
+/// What [`choose`] finds.
+enum Chosen {
+    Basket(Box<Basket>),
+    Refused(Refused),
+    NoTrade(NoTrade),
+}
+
 /// The basket of the lots `request` offers, all of them past the gate's hold
 /// at the marks, with the `barred` funds left unbought and the securities in
 /// `kept` never exited; or, when the loss check refuses sales of the finished
-/// basket, the lots those sales sell.
+/// basket, the lots those sales sell; or why nothing is traded.
 fn choose(
     request: &Request,
     plan: &ShelteredPlan,
     screen: &Screen,
     barred: &[Barred],
     kept: &BTreeSet<String>,
-) -> Result<Result<Basket, Refused>, String> {
+) -> Result<Chosen, String> {
     let (household, stock, stock_held) = totals(&request.projection);
-    require(household > Decimal::ZERO, "the household holds nothing")?;
+    if household <= Decimal::ZERO {
+        return Ok(Chosen::NoTrade(NoTrade::HoldsNothing));
+    }
     let buy_symbol = Symbol::new(request.rebalancing_rule.stock_fund.as_str());
     let mut symbols: BTreeSet<Symbol> = stock_held.keys().cloned().collect();
     symbols.insert(buy_symbol.clone());
@@ -2612,11 +2690,16 @@ fn choose(
     };
     let least = if sells.is_empty() && spare == 0 {
         0
+    } else if let Some(least) = power_over(thresholds.protected()) {
+        least
     } else {
-        power_over(thresholds.protected()).ok_or(
-            "the sales' fees and the cash to keep exceed the opening cash and the sale proceeds, \
-             or an amount exceeds the cent book",
-        )?
+        // None when the fees and the cash to keep are more than there is, or
+        // when what there is does not fit the cent book.
+        let gross = |sum: u64, row: &cash::SaleRow| sum.checked_add(row.gross);
+        (sale_book.rows.iter())
+            .try_fold(thresholds.opening, gross)
+            .ok_or(RANGE)?;
+        return Ok(Chosen::NoTrade(NoTrade::FeesAboveCash));
     };
     // An account that opens short pays for purchases only with what the sales
     // raise beyond the cash to keep: nothing while it is still short.
@@ -2713,7 +2796,7 @@ fn choose(
     }
     let refused = screen.refused_sales(request, &sells, &sale_book.rows, &buys)?;
     if !refused.is_empty() {
-        return Ok(Err(Refused {
+        return Ok(Chosen::Refused(Refused {
             lots: refused,
             sold: sells.iter().map(|sale| sale.lot).collect(),
             exhausted: Exhausted::of(run.ran_out, bonds.ran_out),
@@ -2834,7 +2917,7 @@ fn choose(
         gains_usd: gains(true),
         losses_usd: gains(false),
     };
-    Ok(Ok(Basket {
+    Ok(Chosen::Basket(Box::new(Basket {
         schema_version: 1,
         rebalancing_rule_sha256: request.rebalancing_rule.sha256(),
         sells,
@@ -2847,5 +2930,5 @@ fn choose(
         held_back,
         barred: barred.to_vec(),
         exhausted: Exhausted::of(run.ran_out, bonds.ran_out),
-    }))
+    })))
 }

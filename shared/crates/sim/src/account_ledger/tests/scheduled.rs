@@ -146,7 +146,7 @@ fn scheduled_unpaid_assessment_carries_forward_and_is_reported_once() {
 }
 
 #[test]
-fn scheduled_rule_refusal_trades_nothing_and_the_month_goes_on() {
+fn a_scheduled_fault_of_the_rule_ends_the_path_before_the_month_is_paid() {
     let mut b = household(
         &opening(vec![
             held(0, Asset::Cash, 100_000.),
@@ -179,11 +179,18 @@ fn scheduled_rule_refusal_trades_nothing_and_the_month_goes_on() {
             Ok(ControlFlow::Continue(()))
         },
     );
-    // The rule refuses a purchase of more bond units than the books count:
-    // nothing trades, and the month is paid, grown and observed.
-    assert_eq!(months, Ok(1));
-    assert_eq!(drawn, [("budget", 0), ("market", 0), ("observer", 0)]);
-    assert!(b.rule_month.refusal.is_some(), "{:?}", b.rule_month);
+    // The rule would buy more bond units than the books count: a fault, which
+    // names the month and ends the path; nothing trades and no month is
+    // observed.
+    let Err(RunError::Accounting(fault)) = months else {
+        panic!("{months:?}")
+    };
+    assert!(
+        fault.starts_with("the rebalancing rule failed in "),
+        "{fault}"
+    );
+    assert_eq!(drawn, [("budget", 0), ("market", 0)]);
+    assert_eq!(b.rule_month.refusal, None);
     assert_eq!(b.books[STOCK].index.lots.len(), 1);
     assert!(b.books[BOND].index.lots.is_empty());
     assert_eq!(b.gains()[0], [0.; 3]);

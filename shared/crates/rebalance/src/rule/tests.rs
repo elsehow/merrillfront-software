@@ -841,6 +841,41 @@ fn a_basket_whose_sales_cannot_pay_their_own_fees_is_refused() {
     assert!(error.contains("exceed the opening cash"), "{error}");
 }
 
+/// The rule's reason not to trade on a request, or none when it answers with a
+/// basket; a fault is an error.
+fn no_trade(value: Value) -> Result<Option<NoTrade>, String> {
+    match answer(serde_json::from_value(value).unwrap())? {
+        Answer::Basket(..) => Ok(None),
+        Answer::NoTrade(reason) => Ok(Some(reason)),
+    }
+}
+
+#[test]
+fn a_reason_not_to_trade_is_not_a_fault() {
+    let mut dear = east("4000");
+    dear["rebalancing_rule"]["fees"]["min_commission"] = json!("6000");
+    assert_eq!(no_trade(dear), Ok(Some(NoTrade::FeesAboveCash)));
+    let mut barred = east("4000");
+    barred["non_tradable"] = json!(["BONDS"]);
+    let fund = NoTrade::NotTradable {
+        fund: "BONDS".into(),
+        account: None,
+    };
+    assert_eq!(no_trade(barred), Ok(Some(fund)));
+    let mut nothing = east("4000");
+    nothing["projection"]["holdings"] = json!([]);
+    nothing["lots"] = json!([]);
+    assert_eq!(no_trade(nothing), Ok(Some(NoTrade::HoldsNothing)));
+    assert_eq!(no_trade(east("4000")), Ok(None));
+    // A lot listed twice, or cash the cent book cannot hold, is a fault.
+    let mut twice = east("4000");
+    twice["lots"] = json!([twice["lots"][0], twice["lots"][0]]);
+    assert!(no_trade(twice).is_err());
+    let mut vast = east("4000");
+    vast["cash_usd"] = json!("1000000000000000000000");
+    assert!(no_trade(vast).is_err());
+}
+
 /// The household above its band with one EAST lot on offer, worth 5,000 and
 /// with the cost given.
 fn east(basis: &str) -> Value {
@@ -1518,14 +1553,14 @@ fn a_lot_the_finished_basket_check_refuses_is_held_back_as_if_it_were_not_offere
         if validate(&request).is_err() {
             continue;
         }
-        let Ok((plan, screen, barred)) = gated(&request) else {
+        let Ok(Ok((plan, screen, barred))) = gated(&request) else {
             continue;
         };
         let held = screen.held_back(&request).unwrap();
         let mut kept = unoffered(&request);
         hold_back(&mut request.lots, &held, &mut kept);
         // The first basket the rule chooses, when the loss check refuses it.
-        let Ok(Err(refused)) = choose(&request, &plan, &screen, &barred, &kept) else {
+        let Ok(Chosen::Refused(refused)) = choose(&request, &plan, &screen, &barred, &kept) else {
             continue;
         };
         let refused = refused.lots;
@@ -3196,7 +3231,7 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
         // band. A basket that bars a fund reports the plan without the
         // accounts that would buy it, and none of its exchanges buys one.
         if let Ok(basket) = propose(serde_json::from_value(value.clone()).unwrap()) {
-            let (gated_plan, _, _) = gated(&request).unwrap();
+            let (gated_plan, _, _) = gated(&request).unwrap().unwrap();
             let plan = if basket.barred.is_empty() {
                 assert_eq!(gated_plan.rows, whole_plan.rows, "case {case}: {value}");
                 whole_plan
