@@ -12,8 +12,8 @@ recovery threshold from the same table; BC's schedule (BC ITA s. 4.1(1), "5.6%"
 in the lowest band) and credit amounts as the BC government's pages for 2026
 state them (indexed by 2.2%, BC ITA s. 4.52(4.24)); and the contributions on
 wages (`payroll2026`). Canada's treatment for 2026 carries them
-(`Canada.y2026`); 2027's carries its own, enacted (`rates2027`); a later
-year's treatment carries its own, assumed until enacted (`Standing`).
+(`Canada.y2026`); 2027's are enacted (`rates2027`); a later year's treatment
+carries its own, assumed until enacted (`Standing`).
 
 The rates fixed in the text are the text's: the 15% taper of the age amount
 (s. 118(2); BC ITA s. 4.31), the $2,000 and $1,000 pension amounts (s. 118(3);
@@ -184,8 +184,7 @@ January 1, 2027), Tables 8.1 and 8.2, agreeing; the OAS recovery threshold
 from the same table; the RRSP dollar limit, $35,390, the money purchase limit
 for 2026 (s. 146(1)), as the CRA's limits page reports it; and BC's schedule
 and credit amounts frozen at 2026's for 2027 to 2030 (BC ITA s. 4.52(4.25)),
-as T4127's BC tables and factor S state them. Canada's treatment for 2027
-carries them (`Canada.y2027`). -/
+as T4127's BC tables and factor S state them. -/
 
 -- Begin figures from data/tax/{ca,bc}/brackets_2027.yaml
 def federal2027Schedule : Schedule :=

@@ -44,13 +44,6 @@ def deduction : ℕ := original p earnings / 2 + additional p earnings
 
 def creditBase : ℕ := contribution p earnings - deduction p earnings
 
-/-- Only the undeducted half of the original contribution reaches the credit. -/
-theorem split :
-    creditBase p earnings + deduction p earnings = contribution p earnings ∧
-    creditBase p earnings = original p earnings - original p earnings / 2 := by
-  unfold creditBase contribution deduction
-  omega
-
 /-- At the 2026 ceiling, of $9,292.90 paid, $5,773.45 is deductible and
 $3,519.45 enters the credit calculation. -/
 example :

@@ -29,7 +29,7 @@ breakpoints the same way.
   §55(d)(4) and §151(d)(5)(C) as amended, and Notice 2025-67, the rates of
   `US.y2026`.
 * `rates2027`: 2027, from Rev. Proc. 2026-35, §§3.01, 3.03, 3.11 and 3.15,
-  and Notice 2026-66, the rates of `US.y2027`.
+  and Notice 2026-66.
 
 §1's highest rate, which §904(b)(3)(E)(i)(I) divides a gain's rate by, is the
 rate of each 2026 schedule's top band: 37%, as it was from 2018 to 2025. So
@@ -280,8 +280,7 @@ example :
 The figures for 2027, enacted: Rev. Proc. 2026-35, 2026-48 I.R.B. 988,
 §§3.01, 3.03, 3.11 and 3.15(1), (3), which sets them out "as in effect on
 November 6, 2026"; §55(d)(4) and §151(d)(5)(C) as amended, as for 2026; and
-Notice 2026-66, 2026-48 I.R.B. 984, for the retirement limits. The US's
-treatment for 2027 carries them (`US.y2027`). -/
+Notice 2026-66, 2026-48 I.R.B. 984, for the retirement limits. -/
 
 -- Begin figures from data/tax/us/brackets*_2027.yaml
 def joint2027 : Schedule :=

@@ -11,14 +11,14 @@ public import Merrillfront.Law.Canada.Paying
 /-!
 # Canada
 
-Canada's treatment for each tax year written down: 2025, 2026 and 2027, put together
-from its statute modules (`Canada/Taxpayers.lean`, from Folio S5-F2-C1 and
+Canada's treatment for 2026, put together from its statute modules
+(`Canada/Taxpayers.lean`, from Folio S5-F2-C1 and
 the treaty; `Canada/Shelters.lean`, our reading;
 `Canada/IdenticalProperties.lean`, from ITA s. 47; `Canada/Death.lean`, from ITA
 s. 70(5) and 70(6); `Canada/SuperficialLoss.lean`,
-from ITA s. 54, 40(2)(g)(i) and 53(1)(f)). A later year, enacted or assumed,
-is another `TaxTreatment` for that year, built from these modules where its
-law is the same.
+from ITA s. 54, 40(2)(g)(i) and 53(1)(f)). A later year is
+assumed from it (`TaxTreatment.assume`), or is another `TaxTreatment` built
+from these modules where its law is the same.
 -/
 
 @[expose] public section
@@ -53,39 +53,7 @@ def y2026 {Person : Type} [DecidableEq Person] : TaxTreatment 2026 Person Wrappe
 
 example : (Rates.inForce 2027 rates2026).payroll.premium.tax 8000000 = 116112 := by decide
 
-/-- Canada for 2027, enacted (`rates2027`): BC's amounts frozen at 2026's
-(BC ITA s. 4.52(4.25)). -/
-def y2027 {Person : Type} [DecidableEq Person] : TaxTreatment 2027 Person Wrapper Status Rates where
-  standing := .enacted
-  rates := rates2027
-  view := view
-  moment := moment
-  shelters := shelters
-  pools := pools
-  counts := counts
-  atDeath := atDeath
-  replacing := replacing
-  paying := paying
-  lapse := Rates.inForce
-
 /-- 2027's rates are in force in 2027 as written: its payroll is already 2027's. -/
 example : Rates.inForce 2027 rates2027 = rates2027 := rfl
-
-/-- Canada for 2025, a year already past, assessed on its own figures
-(`rates2025`). What its supplied sources leave unstated is a parameter: the
-RRSP dollar limit and the instalment threshold. -/
-def y2025 {Person : Type} [DecidableEq Person] (rrspLimit instalmentThreshold : ℕ) :
-    TaxTreatment 2025 Person Wrapper Status Rates where
-  standing := .enacted
-  rates := rates2025 rrspLimit instalmentThreshold
-  view := view
-  moment := moment
-  shelters := shelters
-  pools := pools
-  counts := counts
-  atDeath := atDeath
-  replacing := replacing
-  paying := paying
-  lapse := Rates.inForce
 
 end Merrillfront.Law.Canada
