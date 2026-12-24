@@ -82,9 +82,6 @@ def act (i : ℕ) : Action Country (Fin 2) ℕ Unit :=
   { date := day (9 + i), flexible := 2_000_00, funding := ⟨[0], by simp⟩, refundTo := 0, feeFrom := 0,
     elections := () }
 
-def yearOf (Y : ℕ) (a : AccountOwner) : AccountYear :=
-  ⟨Y, [a, ben], none, fx, books.postings.RATE.val, canadaRates ca2026⟩
-
 /-- What the opening carries: Ada's short-term loss of $2,000.00 US and her tax owing to Canada of 2027, $5,000.00. -/
 def opened : CarryN := (((2_000_00, 0, 0), (0, 0, 0)), (5_000_00, 0))
 
@@ -163,90 +160,6 @@ theorem year_of {h : House} {Y : TaxYear} {a : AccountOwner} (h0 : ownerH win h 
 
 /-! ## 3. A year written out fits -/
 
-/-- **A Rust year that reads as one written out is within the engine's bounds**, of any return with the
-run's dates (as `RealYearExample.bounds`, for Ada's year `a`): no one dead, and either no sale of hers or the
-one of `RealCloseExample.ada`. -/
-theorem bounds_of {h : House} {Y : TaxYear} {a : AccountOwner} (r : books.ledger.Return)
-    (y : books.taxes.account.Year) (alive : ∀ k, diedOf win h Y k = none)
-    (sold : a.sales = [] ∨ a.sales = (ada false).sales)
-    (small : a.wages.2 ≤ big ∧ a.interest.2 ≤ big ∧ a.dividends.2 ≤ big ∧ a.canadaLoss ≤ big ∧
-      a.usShort.natAbs ≤ big ∧ a.usLong.natAbs ≤ big ∧ a.canadaGain.natAbs ≤ big)
-    (hb : r.born = win.calendar.born)
-    (hd : ∀ k : Fin 2, r.died.val[k.val]'(by simpa using k.isLt) = diedOf win h Y k)
-    (hy : books.ledger.account_year r = .ok (.Ok y)) (hr : yearRead ca2026 y = yearOf Y.year a) :
-    YearFits ca2026 (Bridge.year y) ∧ RowsFit (Bridge.year y) := by
-  have k := account_year_keeps r
-  rw [hy, WP.spec_ok] at k
-  have dates := k y rfl
-  have own := congrArg AccountYear.owners hr
-  obtain ⟨o0, o1, ho⟩ : ∃ o0 o1, y.owners.val = [o0, o1] := by
-    refine List.length_eq_two.mp ?_
-    have := congrArg List.length own
-    simpa [yearRead, accountYear, Bridge.year, Bridge.vmap_val, yearOf] using this
-  have own' : ownerRead o0 = a ∧ ownerRead o1 = ben := by
-    simpa [yearRead, accountYear, Bridge.year, Bridge.vmap_val, ho, yearOf, ownerRead] using own
-  have born : ∀ o ∈ y.owners.val, dateValid (Bridge.date o.born) ∧ o.died = none := by
-    intro o m
-    obtain ⟨b, d⟩ := dates o m
-    rw [hb] at b
-    constructor
-    · have all : ∀ x ∈ win.calendar.born.val, dateValid (Bridge.date x) := by decide +kernel
-      exact all _ b
-    · obtain ⟨k, hk, e⟩ := List.mem_iff_getElem.mp d
-      rw [← e]
-      exact (hd ⟨k, by simpa using hk⟩).trans (alive _)
-  have sales : ∀ o ∈ y.owners.val, ∀ w, ownerRead o = w → w.sales = [] ∨ w.sales = (ada false).sales →
-      (∀ s ∈ (Bridge.owner o).sales.val, RowOk s) ∧ rowsSize (Bridge.owner o) ≤ 9_000_000 := by
-    intro o _ w e hs
-    have hm : (Bridge.owner o).sales.val.map disposition = w.sales := by rw [← e]; rfl
-    rcases hs with hs | hs
-    · rw [hs] at hm
-      have := List.map_eq_nil_iff.mp hm
-      simp [this, rowsSize]
-    · rw [hs] at hm
-      obtain ⟨s, l, h1, hs2, h3⟩ := List.map_eq_cons_iff.mp hm
-      have hs1 : (Bridge.owner o).sales.val = [s] := by rw [h1, List.map_eq_nil_iff.mp h3]
-      simp only [disposition, StockSales.Disposition.mk.injEq, Option.map_eq_none_iff] at hs2
-      obtain ⟨a, b, c, d, -, f⟩ := hs2
-      rw [rowsSize, hs1]
-      simp [RowOk, rowSize, a, b, c, d, f]
-  have hfx : y.fx.val = fx := congrArg AccountYear.fx hr
-  have hper : y.per.val = books.postings.RATE.val := congrArg AccountYear.per hr
-  have rate_eq : books.postings.RATE.val = 10 ^ 12 := by decide +kernel
-  have m0 : o0 ∈ y.owners.val := by simp [ho]
-  have m1 : o1 ∈ y.owners.val := by simp [ho]
-  have s0 := sales o0 m0 _ own'.1 sold
-  have s1 := sales o1 m1 _ own'.2 (.inl rfl)
-  have os : (Bridge.year y).owners.val = [Bridge.owner o0, Bridge.owner o1] := by
-    simp [Bridge.year, Bridge.vmap_val, ho]
-  refine ⟨⟨by simp [alloc.vec.Vec.length, os], ?_, ?_, ?_, ?_⟩, ⟨?_, ?_⟩⟩
-  · rw [os]
-    intro o m
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with rfl | rfl
-    · exact owner_fits own'.1 small (born o0 m0).1 (born o0 m0).2
-    · exact owner_fits own'.2 (by decide +kernel) (born o1 m1).1 (born o1 m1).2
-  · show 0 < y.fx.val ∧ y.fx.val ≤ 2 ^ 64
-    rw [hfx]; decide
-  · show 0 < y.per.val ∧ y.per.val ≤ 2 ^ 64
-    rw [hper, rate_eq]; decide
-  · show AtFits y.fx.val ca2026
-    rw [hfx]
-    unfold AtFits PartFits fitsAt
-    rw [show U128.max = 2 ^ 128 - 1 by scalar_tac]
-    decide +kernel
-  · rw [os]
-    intro o m
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with rfl | rfl
-    · exact s0.1
-    · exact s1.1
-  · rw [os, sales_bound_val]
-    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
-    have := s0.2
-    have := s1.2
-    omega
-
 /-- **The household's year fits** (`RealPair.YearFit`), when it is a year written out whose input is small
 and whose figures are the ledger's. -/
 theorem fit_of {h : House} {Y : TaxYear} {a : AccountOwner} {F : ℤ × ℤ × ℤ × ℕ × ℕ}
@@ -268,7 +181,7 @@ theorem fit_of {h : House} {Y : TaxYear} {a : AccountOwner} {F : ℤ × ℤ × �
     rcases m with rfl | rfl
     · rcases sold with e | e <;> rw [e] <;> decide
     · decide)
-  exact ⟨small, fun r y hb hd hy' hr => bounds_of r y alive sold bounded hb hd hy' hr⟩
+  exact ⟨small, fun r y hb hd hy' hr => bounds_of false r y alive sold bounded hb hd hy' hr⟩
 
 /-! ## 4. The household, at the start of each month -/
 
