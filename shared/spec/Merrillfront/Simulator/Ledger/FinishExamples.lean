@@ -56,7 +56,7 @@ theorem winter_called : ∃ (S : ℕ → MState spec) (run : _) (runs : ℕ → 
     (by simp [books.ledger.events_of, books.ledger.is_at]; rfl) (fun i hi => by
       have all : ∀ i : Fin 5, (RealWinterExample.winter (i + 1)).month.val = (RealWinterExample.winter i).month.val + 1 ∧
           books.ledger.events_of ⟨none, none, some 500#usize⟩ (RealWinterExample.winter (i + 1)).month =
-            Result.ok ⟨none, false, false⟩ := fun i => by 
+            Result.ok ⟨none, false, false⟩ := fun i => by
         fin_cases i <;> exact ⟨rfl, by simp [books.ledger.events_of, books.ledger.is_at, RealWinterExample.winter, RealWinterExample.mU]⟩
       exact ⟨(all ⟨i, by omega⟩).1, rfl, rfl, (all ⟨i, by omega⟩).2⟩) ran
     fun i hi s0 s3 s4 spent began traded _ => quiet_asks (by

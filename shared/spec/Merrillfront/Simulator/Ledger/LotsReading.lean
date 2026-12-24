@@ -1573,7 +1573,6 @@ theorem Agree.step (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
   cases op with
   | deposit _ _ => exact hk.elim
   | withdraw _ _ => exact hk.elim
-  | transfer _ _ _ => exact hk.elim
   | acquire _ _ _ _ _ _ => exact hk.elim
   | sell _ _ _ _ _ => exact hk.elim
   | split _ _ _ => exact hk.elim

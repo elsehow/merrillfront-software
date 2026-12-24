@@ -200,7 +200,7 @@ def lastExchange : Date → (j : Country) → Quote (Currency := Option Country)
   | _, .canada => ⟨rate, fx.val, by simp [rate], by decide⟩
 
 /-- What comes from outside in the last month: May's pay, the two deaths, and the exchange. -/
-def lastOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
+def lastOut : Outside Country Person (Fin 2) ℕ Status Item :=
   { quote := fun _ _ => 0, exchange := lastExchange, events := [benDies, adaDies], pays := [mayPay] }
 
 /-- **The last month on the ledger's side**: May's, Ben dying and then Ada, the run ending. -/
@@ -296,11 +296,8 @@ theorem last_in (I : books.postings.Lots Lots.Inheriting) :
       fits_jan := fun h => absurd h (by decide)
       no_sells := rfl
       no_buys := rfl
-      no_transfers := rfl
       no_fee := rfl
-      no_contributions := rfl
       no_withdrawals := rfl
-      ordered := rfl
       pays_early := ?_
       payouts_late := ?_
       income := last_income

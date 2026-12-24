@@ -177,7 +177,7 @@ theorem step_sold (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item)
+    (o : Outside J P (Fin N) Sec Status Item)
     (clear : TieBasket.Clear identical (TieDied.received plans identical assess month law before h a o).register) :
     (Merrillfront.step plans identical assess month law before h a o).1.register.sold =
       (TieDied.received plans identical assess month law before h a o).register.sold := by

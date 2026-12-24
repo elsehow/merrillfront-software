@@ -109,7 +109,6 @@ public import Merrillfront.Household.Examples
 -- The simulator: funding, matching a loss to its replacements, a death, a run month by month, and
 -- the step.
 public import Merrillfront.Simulator.Funding.Spec
-public import Merrillfront.Simulator.Funding.Proportional
 public import Merrillfront.Simulator.Funding.CashOrder
 public import Merrillfront.Simulator.Funding.HouseholdRule
 public import Merrillfront.Simulator.Funding.HouseholdRuleProof

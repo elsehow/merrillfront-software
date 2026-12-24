@@ -41,22 +41,20 @@ section Died
 
 variable [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
 
-/-- **The household the specification's month settles**: after the basket, the contributions, the
-withdrawals, the receipts, the tax payment, the spending and the receipt of what comes later, as `step`
+/-- **The household the specification's month settles**: after the basket, the withdrawals, the receipts, the tax payment, the spending and the receipt of what comes later, as `step`
 makes it, before the life events. It does not read the month's events. -/
 def received (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item) : Household J P (Fin N) Sec W Status Item Carry :=
+    (o : Outside J P (Fin N) Sec Status Item) : Household J P (Fin N) Sec W Status Item Carry :=
   let assessed := if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none
   let known := Assessed.record month assessed h.assessed
   let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
   let order := h.funding plans a.funding
-  let traded := h.executeBasket law identical month o.quote o.permissions plans a o.counted
+  let traded := h.executeBasket law identical month o.quote plans a o.counted
   let basket := traded.getD (h, [])
-  let given := basket.1.contribute a.date (a.contributionsIn month)
-  let taken := given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
+  let taken := basket.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
   let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
   let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
   let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
@@ -64,23 +62,20 @@ def received (plans : Plans J W) (identical : J → Sec → Sec → Bool)
   let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
     (h.owed + (dues.map (·.amount)).sum)
   let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
-    (h.plan.essentials month + a.flexible) a.spending
+    (h.plan.essentials month + a.flexible)
   (spent.1.receive later.1 later.2).1
 
-/-- **The household the month settles has the basket's register**, when the action contributes nothing:
-the withdrawals, the receipts, the payment and the spending add no loss or acquisition. -/
+/-- **The household the month settles has the basket's register**: the withdrawals, the receipts, the payment and the spending add no loss or acquisition. -/
 theorem received_register (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item) (hc : a.contributions = []) :
+    (o : Outside J P (Fin N) Sec Status Item) :
     (received plans identical assess month law before h a o).register =
-      ((h.executeBasket law identical month o.quote o.permissions plans a o.counted).getD (h, [])).1.register := by
-  have e2 : a.contributionsIn month = [] := by simp [Action.contributionsIn, hc]
+      ((h.executeBasket law identical month o.quote plans a o.counted).getD (h, [])).1.register := by
   unfold received
-  simp only [e2, Household.contribute]
   refine ((Household.receive_cashOnly _ _ _).2.1.trans ?_)
-  refine ((Household.spendFrom_cashOnly _ _ _ _ (Household.sourcesOf_nodup _) _ _).2.1.trans ?_)
+  refine ((Household.spendFrom_cashOnly _ _ _ _ (Household.sourcesOf_nodup _) _).2.1.trans ?_)
   refine ((Household.payTax_cashOnly _ _ _ (Household.sourcesOf_nodup _) _ _ _).2.1.trans ?_)
   refine ((Household.receive_cashOnly _ _ _).2.1.trans ?_)
   exact TieTradeMonth.withdraw_register _ _ _ _
@@ -101,7 +96,7 @@ theorem step_died (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item) (pre : List (LifeEvent P Status)) (e : LifeEvent P Status)
+    (o : Outside J P (Fin N) Sec Status Item) (pre : List (LifeEvent P Status)) (e : LifeEvent P Status)
     (hk : e.kind = .died)
     (clear : TieBasket.Clear identical (received plans identical assess month law before h a o).register)
     {x' : Household J P (Fin N) Sec W Status Item Carry} {ops : List (Books.Op J P (Fin N) Sec)}
@@ -174,7 +169,7 @@ besides (`DeathAt`).
 structure DeathGain [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool))
     (law : Laws J P W Status Rates year) (g : Household J P (Fin N) Sec W Status Item Carry)
-    (o : Outside J P (Fin N) Sec W Status Rates Item)
+    (o : Outside J P (Fin N) Sec Status Item)
     (da : DeathArgs) (ev : books.ledger.Death) (e : LifeEvent P Status) (dead : Fin 2) : Prop where
   told : da.death = some ev
   decedent : ev.decedent.val = dead.val
@@ -215,7 +210,7 @@ so neither `share`, `us_cents` nor who succeeds (`common`) is asked of it. -/
 structure DeathAt [FinEnum J] [FinEnum P] {year : TaxYear} (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool))
     (law : Laws J P W Status Rates year) (g : Household J P (Fin N) Sec W Status Item Carry)
-    (o : Outside J P (Fin N) Sec W Status Rates Item)
+    (o : Outside J P (Fin N) Sec Status Item)
     (da : DeathArgs) (ev : books.ledger.Death) (e : LifeEvent P Status) (dead : Fin 2) : Prop
     extends DeathGain Rl pool s4 law g o da ev e dead where
   common : ∀ c, g.books.holdings.holding Rl.taxable = Holding.inCommon c →
@@ -237,7 +232,7 @@ theorem died_after (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (identical : J → Sec → Sec → Bool) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
     (month : Month) (law : Laws J P W Status Rates month.taxYear)
     (before : Laws J P W Status Rates month.taxYear.before) (h : Household J P (Fin N) Sec W Status Item Carry)
-    (a : Action J (Fin N) Sec Election) (o : Outside J P (Fin N) Sec W Status Rates Item) (ow : books.ledger.Owing)
+    (a : Action J (Fin N) Sec Election) (o : Outside J P (Fin N) Sec Status Item) (ow : books.ledger.Owing)
     (pre : List (LifeEvent P Status))
     (corr : CorrAll (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s4
       (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1 [] ow)
@@ -305,7 +300,7 @@ theorem died_last (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     (identical : J → Sec → Sec → Bool) (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates)
     (month : Month) (law : Laws J P W Status Rates month.taxYear)
     (before : Laws J P W Status Rates month.taxYear.before) (h : Household J P (Fin N) Sec W Status Item Carry)
-    (a : Action J (Fin N) Sec Election) (o : Outside J P (Fin N) Sec W Status Rates Item) (ow : books.ledger.Owing)
+    (a : Action J (Fin N) Sec Election) (o : Outside J P (Fin N) Sec Status Item) (ow : books.ledger.Owing)
     (pre : List (LifeEvent P Status))
     (corr : Tie.Corr (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) person year R s4
       (Merrillfront.step plans identical assess month law before h a { o with events := pre }).1 [] ow)

@@ -213,12 +213,12 @@ variable [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Account]
   (assess : Assess Jurisdiction Person Account Security Wrapper Status Item (Person → Carry Account)
     (Person → Canada.GiftClaim Person) Rates)
   (law : (year : TaxYear) → Laws Jurisdiction Person Wrapper Status Rates year)
-  (policy : Policy (Laws Jurisdiction Person Wrapper Status Rates)
+  (policy : Policy
     (Household Jurisdiction Person Account Security Wrapper Status Item (Person → Carry Account))
-    (Outside Jurisdiction Person Account Security Wrapper Status Rates Item)
+    (Outside Jurisdiction Person Account Security Status Item)
     (Action Jurisdiction Account Security (Person → Canada.GiftClaim Person)) (Reported Jurisdiction Person Account Item))
   (start : Month) (opening : Household Jurisdiction Person Account Security Wrapper Status Item (Person → Carry Account))
-  (scenario : Scenario (Outside Jurisdiction Person Account Security Wrapper Status Rates Item))
+  (scenario : Scenario (Outside Jurisdiction Person Account Security Status Item))
 
 /-- **The year's returns are read from what was reported in the year alone.**
 For any policy and any scenario, the household's returns of any year, at the
@@ -229,8 +229,8 @@ as they then stand. -/
 theorem returns (usJ caJ : Jurisdiction) (born : Person → Date) (joint : TaxYear → Bool)
     (claims : Person → Canada.GiftClaim Person) (t : ℕ) {year : TaxYear}
     (us : TaxTreatment year Person Wrapper Status US.Rates) (ca : TaxTreatment year Person Wrapper Status Canada.Rates) :
-    let now := (soFar (step plans identical assess) Outside.enact law policy start opening scenario t).household
-    let reported := fun i => (path (step plans identical assess) Outside.enact law policy start opening scenario i).report
+    let now := (soFar (step plans identical assess) law policy start opening scenario t).household
+    let reported := fun i => (path (step plans identical assess) law policy start opening scenario i).report
     now.returns usJ caJ born joint claims us ca =
       ({ now with
           paid := opening.paid ++ (List.range t).flatMap fun i => (reported i).paid

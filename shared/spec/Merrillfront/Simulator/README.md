@@ -18,7 +18,10 @@
   law dates in a month is paid before that month's spending.
 * **Prices, returns, pay and life events are given.** A sale's cash can pay for
   a purchase at once. Trade costs are inside each trade's cash, but for one fee.
-* **Future tax law is today's, indexed,** at one price level a tax year.
+* **Future tax law is today's, indexed,** at one price level a tax year. It is
+  given once for the run.
+* **No contributions, gifts to charity or transfers** between accounts. A
+  withdrawal is the one way cash moves between them.
 * **The ledger holds less than the step can.** It has one taxable account. Every
   other account is taken as sheltered in both countries. A Roth IRA is taken to
   have its treaty election, no contributions, and only qualified payouts.
@@ -31,7 +34,7 @@
 
 The household at the month's end, and `Reported`: what changed in each
 country's records, what each account sold, what was spent and what could not be
-paid, tax paid and refunded, withdrawals, contributions, and anything refused.
+paid, tax paid and refunded, withdrawals, and anything refused.
 A run is the list of them.
 
 ## What is proved

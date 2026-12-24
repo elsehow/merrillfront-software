@@ -106,7 +106,7 @@ theorem CarryCorr.next (plans : Plans J W) (identical : J → Sec → Sec → Bo
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (carry : Carried → Carry) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item)
+    (o : Outside J P (Fin N) Sec Status Item)
     (hassess : Laws.assessing month before = decide (TieDues.calendar month = 2))
     (c12 : TieDues.calendar month ≠ 12)
     (jan : TieDues.calendar month = 1 → ∀ (law' : Laws J P W Status Rates month.taxYear.before) (el : Election),

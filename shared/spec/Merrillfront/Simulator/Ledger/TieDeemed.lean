@@ -289,7 +289,7 @@ no third country. -/
 theorem deemed_residual (Rl : Lots.Reading J P Sec N) (pool : Fin 2 → ℕ)
     {s4 : Month.MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool)} {year : TaxYear}
     {law : Laws J P W Status Rates year} {g x' : Household J P (Fin N) Sec W Status Item Carry}
-    {o : Outside J P (Fin N) Sec W Status Rates Item} {da : Month.DeathArgs} {ev : books.ledger.Death}
+    {o : Outside J P (Fin N) Sec Status Item} {da : Month.DeathArgs} {ev : books.ledger.Death}
     {e : LifeEvent P Status} {dead : Fin 2} {ops : List (Books.Op J P (Fin N) Sec)}
     (din : TieDied.DeathGain Rl pool s4 law g o da ev e dead)
     (rep : (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).Rep s4.lots g.books)

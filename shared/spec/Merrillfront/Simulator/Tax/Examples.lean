@@ -32,8 +32,7 @@ hand in the comments, from the year's amounts in `US.rates2026` and
   November, less what was withheld, is under the $6,000 already paid. The
   US's is paid on January 15, 2027. What was withheld in November, from the
   withdrawal and the wages, counts toward Canada's balance.
-* January 2027: Ada contributes $5,000 from checking to her RRSP, a 2027
-  premium. The month's settling on February 1 is the first by which every
+* January 2027: the month's settling on February 1 is the first by which every
   2026 loss is decided, so 2026 is assessed then, under 2026's law.
 * March and April 2027: the first instalments toward 2027 fall due on 2026's
   tax, and are nothing, 2027 having no tax so far; on April 15 the US's
@@ -88,7 +87,7 @@ checking. -/
 def plan : ℕ → Action Country Acct Fund (Person → Canada.GiftClaim Person)
   | 0 => { date := Date.mk 2026 11 2, buys := [{ account := .brokerage, security := .index, shares := 100 * Share.unit }], refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, withdrawals := [fromRrsp], elections := fun _ => {} }
   | 1 => { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 40 * Share.unit⟩], refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, elections := fun _ => {} }
-  | 2 => { date := Date.mk 2027 1 4, refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, contributions := [⟨.checking, .rrsp, 5_000_00⟩], elections := fun _ => {} }
+  | 2 => { date := Date.mk 2027 1 4, refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, elections := fun _ => {} }
   | t => { date := (november + t).first, refundTo := .checking, feeFrom := .brokerage, funding := checkingOnly, elections := fun _ => {} }
 
 /-- The policy follows the plan. -/
@@ -105,13 +104,13 @@ def outside : Scenario Out
   | _ => { quote := fun _ _ => 150_00 * Share.unit, events := [] }
 
 /-- Month `t` of the run, as it went. -/
-abbrev month (t : ℕ) := Run.path (step plans identical engine) Outside.enact law follow november opening outside t
+abbrev month (t : ℕ) := Run.path (step plans identical engine) law follow november opening outside t
 
 /-- What month `t` reported. -/
 abbrev report (t : ℕ) := (month t).report
 
 /-- The household at the start of month `t`. -/
-abbrev now (t : ℕ) := (Run.soFar (step plans identical engine) Outside.enact law follow november opening outside t).household
+abbrev now (t : ℕ) := (Run.soFar (step plans identical engine) law follow november opening outside t).household
 
 /-- The 2026 returns, as the engine read them on February 1, 2027: everyone's
 facts and every payment and gain as they then stand, nothing carried in. -/
@@ -298,13 +297,12 @@ Ben's is nothing.
 
 In March Canada's first instalment toward 2027 falls due, a quarter of
 $30.73, $7.68, and on April 15 the US's, a quarter of $255.77, $63.94; but
-2027 has no tax so far, its only record Ada's RRSP contribution, so each is
-nothing. On April 15 the US's balance for 2026 is $255.77 less the $200 paid
+2027 has no tax so far, so each is nothing. On April 15 the US's balance for 2026 is $255.77 less the $200 paid
 on account, $55.77; and on April 30 Canada refunds $199.75: its $24,800.25
 less the $6,000 of instalments and the $19,000 withheld. April's tax is the
 two, net: a refund of $143.98, deposited in checking. Checking, $5,000 +
-$8,000 − $10,000 + $73,000 − $2,000 − $5,000 − $50 + $143.98, holds
-$69,093.98. The engine assessed what the returns owe, and each person
+$8,000 − $10,000 + $73,000 − $2,000 − $50 + $143.98, holds
+$74,093.98. The engine assessed what the returns owe, and each person
 carries what they say, Ada her net tax owing. -/
 example : (report 0).taxes = [] ∧ (report 1).taxes = [instalment .canada (Date.mk 2026 12 15) 0] ∧
     (report 2).taxes = [instalment .us (Date.mk 2027 1 15) 50_00] ∧
@@ -315,7 +313,7 @@ example : (report 0).taxes = [] ∧ (report 1).taxes = [instalment .canada (Date
     (report 5).taxes = [⟨.us, 2027, Date.mk 2027 4 15, false, 0⟩, ⟨.us, 2026, Date.mk 2027 4 15, true, 55_77⟩,
       ⟨.canada, 2026, Date.mk 2027 4 30, true, -199_75⟩] ∧
     (report 5).tax = ⟨0, 0⟩ ∧ (report 5).refunded = 143_98 ∧
-    (now 6).books.holdings.cash .checking = 69_093_98 ∧
+    (now 6).books.holdings.cash .checking = 74_093_98 ∧
     (((now 4).carried .ada).foreign .general .canada).left = ((returns2026.carried .ada).foreign .general .canada).left := by
   decide
 

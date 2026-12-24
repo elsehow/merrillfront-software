@@ -341,32 +341,6 @@ theorem drawn_not_receipt (h : Household J P (Fin N) Sec W Status Item Carry) (p
     | (simp at mem)
 
 omit [DecidableEq J] in
-theorem giftFrom_not_receipt (h : Household J P (Fin N) Sec W Status Item Carry) (date : Date)
-    (account : Fin N) (amount : ℕ) : ∀ x ∈ h.giftFrom date account amount, isReceipt x = false := by
-  intro x mem
-  unfold Household.giftFrom at mem
-  split at mem
-  · simp at mem
-  · obtain ⟨owner, -, rfl⟩ := List.mem_map.mp mem
-    rfl
-
-omit [DecidableEq J] in
-/-- The records of a gift are not receipts from outside. -/
-theorem cashGifts_not_receipt (h : Household J P (Fin N) Sec W Status Item Carry) (date : Date) :
-    ∀ (ops : List (Books.Op J P (Fin N) Sec)) (essentials requested : ℕ),
-      ∀ x ∈ h.cashGifts date essentials requested ops, isReceipt x = false := by
-  intro ops
-  induction ops with
-  | nil => intro _ _ x mem; simp [Household.cashGifts] at mem
-  | cons op rest ih =>
-    intro essentials requested x mem
-    cases op <;> simp only [Household.cashGifts] at mem <;> first
-      | exact ih _ _ x mem
-      | (rcases List.mem_append.mp mem with mem | mem
-         · exact giftFrom_not_receipt h date _ _ x mem
-         · exact ih _ _ x mem)
-
-omit [DecidableEq J] in
 /-- What a security pays on the shares held is earned, not income from outside. -/
 theorem earnings_not_income (h : Household J P (Fin N) Sec W Status Item Carry) (x : Payout Sec Item) :
     ∀ y ∈ h.earnings x, isIncome y = false := by
@@ -388,42 +362,37 @@ theorem paidFigure_receive (read : Payment P (Fin N) Item → ℕ) (year : TaxYe
   rfl
 
 /-- **The month's records up to the spending, as a year's figure.** Of what `step` records of the
-receipt, the first tax payment, the spending and the gift, only the pays are income: the figure of the
+receipt, the first tax payment and the spending, only the pays are income: the figure of the
 records with them is the figure before and the figure of the month's pays. -/
 theorem month_figure (read : Payment P (Fin N) Item → ℕ) (year : TaxYear) (person : P)
     (h g : Household J P (Fin N) Sec W Status Item Carry) (pays : List (Pay J P (Fin N) Item))
     (payouts : List (Payout Sec Item)) (order : FundingOrder (Fin N))
     (floor : Fin N → ℕ) (sources : List (Fin N)) (refundTo : Fin N) (net : ℤ) (price : Sec → ℕ) (day : Date)
-    (essentials gift : ℕ) (ops : List (Books.Op J P (Fin N) Sec)) (before : List (Payment P (Fin N) Item)) :
+    (ops : List (Books.Op J P (Fin N) Sec)) (before : List (Payment P (Fin N) Item)) :
     paidFigure read year person
         (before ++ ((h.receive pays payouts).2.2.1 ++ g.drawn price day (g.payTax order floor sources refundTo net).2.1 ++
-          (g.payTax order floor sources refundTo net).1.drawn price day ops ++
-          (g.payTax order floor sources refundTo net).1.cashGifts day essentials gift ops)) =
+          (g.payTax order floor sources refundTo net).1.drawn price day ops)) =
       paidFigure read year person before + paidFigure read year person (pays.map Pay.payment) := by
   simp only [paidFigure_append, paidFigure_receive]
   rw [paidFigure_none read year person _ fun x mem =>
       not_income (drawn_not_receipt _ price day _ x mem),
-    paidFigure_none read year person _ fun x mem => not_income (drawn_not_receipt _ price day ops x mem),
-    paidFigure_none read year person _ fun x mem =>
-      not_income (cashGifts_not_receipt _ day ops essentials gift x mem)]
+    paidFigure_none read year person _ fun x mem => not_income (drawn_not_receipt _ price day ops x mem)]
   rfl
 
 /-- **The month's records up to the spending, as a year's figure of receipts.** Of what `step` records
-of the receipt, the first tax payment, the spending and the gift, only what was received is a receipt. -/
+of the receipt, the first tax payment and the spending, only what was received is a receipt. -/
 theorem month_received (read : Payment P (Fin N) Item → ℕ) (year : TaxYear) (person : P)
     (g : Household J P (Fin N) Sec W Status Item Carry) (received : List (Payment P (Fin N) Item))
     (order : FundingOrder (Fin N))
     (floor : Fin N → ℕ) (sources : List (Fin N)) (refundTo : Fin N) (net : ℤ) (price : Sec → ℕ) (day : Date)
-    (essentials gift : ℕ) (ops : List (Books.Op J P (Fin N) Sec)) (before : List (Payment P (Fin N) Item)) :
+    (ops : List (Books.Op J P (Fin N) Sec)) (before : List (Payment P (Fin N) Item)) :
     receivedFigure read year person
         (before ++ (received ++ g.drawn price day (g.payTax order floor sources refundTo net).2.1 ++
-          (g.payTax order floor sources refundTo net).1.drawn price day ops ++
-          (g.payTax order floor sources refundTo net).1.cashGifts day essentials gift ops)) =
+          (g.payTax order floor sources refundTo net).1.drawn price day ops)) =
       receivedFigure read year person before + receivedFigure read year person received := by
   simp only [receivedFigure_append]
   rw [receivedFigure_none read year person _ (drawn_not_receipt _ price day _),
-    receivedFigure_none read year person _ (drawn_not_receipt _ price day ops),
-    receivedFigure_none read year person _ (cashGifts_not_receipt _ day ops essentials gift)]
+    receivedFigure_none read year person _ (drawn_not_receipt _ price day ops)]
   rfl
 
 /-! ## 3. The withdrawals the month's records hold -/
@@ -517,41 +486,14 @@ theorem fundAbove_from (b : Books J P (Fin N) Sec W) (floor : Fin N → ℕ) :
       · cases e; exact List.mem_cons_self
       · exact List.mem_cons_of_mem _ (fundAbove_from b floor rest _ a m mem)
 
-theorem fundBy_from (b : Books J P (Fin N) Sec W) (method : FundingMethod) (order : FundingOrder (Fin N))
-    (due : ℕ) : DrawsFrom (· ∈ order.accounts) (b.fundBy method order due).1 := by
-  cases method with
-  | ordered => exact fund_from b order.accounts due
-  | proportional =>
-    intro a m mem
-    simp only [Books.fundBy] at mem
-    cases hp : b.fundProportional order due with
-    | none => simp [hp] at mem
-    | some r =>
-      rw [hp] at mem
-      simp only [Option.getD_some] at mem
-      unfold Books.fundProportional at hp
-      cases hr : b.run (Books.fixedWithdrawals (fun a => min due (order.accounts.map b.holdings.cash).sum *
-          b.holdings.cash a / (order.accounts.map b.holdings.cash).sum) order.accounts) with
-      | none => simp [hr] at hp
-      | some mid =>
-        simp only [hr, Option.map_some, Option.some.injEq] at hp
-        subst hp
-        rcases List.mem_append.mp mem with mem | mem
-        · simp only [Books.fixedWithdrawals, List.mem_map, List.mem_filter] at mem
-          obtain ⟨x, ⟨hx, -⟩, e⟩ := mem
-          cases e
-          exact hx
-        · exact (FundingOrder.largestFirst_perm order b.holdings.cash).mem_iff.mpr
-            (fund_from mid.1 _ _ a m mem)
-
 theorem spend_from (h : Household J P (Fin N) Sec W Status Item Carry) (order : FundingOrder (Fin N))
-    (due : ℕ) (method : FundingMethod) : DrawsFrom (· ∈ order.accounts) (h.spend order due method).2.1 :=
-  fundBy_from h.books method order due
+    (due : ℕ) : DrawsFrom (· ∈ order.accounts) (h.spend order due).2.1 :=
+  fund_from h.books order.accounts due
 
 theorem spendFrom_from (h : Household J P (Fin N) Sec W Status Item Carry) (order : FundingOrder (Fin N))
-    (floor : Fin N → ℕ) (sources : List (Fin N)) (due : ℕ) (method : FundingMethod) :
-    DrawsFrom (· ∈ order.accounts) (h.spendFrom order floor sources due method).2.1 := by
-  refine DrawsFrom.append (fun a m mem => ?_) (spend_from _ order _ method)
+    (floor : Fin N → ℕ) (sources : List (Fin N)) (due : ℕ) :
+    DrawsFrom (· ∈ order.accounts) (h.spendFrom order floor sources due).2.1 := by
+  refine DrawsFrom.append (fun a m mem => ?_) (spend_from _ order _)
   have := fundAbove_from h.books floor _ due a m mem
   exact (List.mem_filter.mp this).2 |> of_decide_eq_true
 
@@ -572,33 +514,8 @@ theorem drawn_from (h : Household J P (Fin N) Sec W Status Item Carry) (price : 
 theorem payTax_from (h : Household J P (Fin N) Sec W Status Item Carry) (order : FundingOrder (Fin N))
     (floor : Fin N → ℕ) (sources : List (Fin N)) (refundTo : Fin N) (net : ℤ) :
     DrawsFrom (· ∈ order.accounts) (h.payTax order floor sources refundTo net).2.1 :=
-  DrawsFrom.append (spendFrom_from h order floor sources _ .ordered) fun a m mem => by
+  DrawsFrom.append (spendFrom_from h order floor sources _) fun a m mem => by
     simp [Household.depositIn] at mem
-
-omit [DecidableEq J] in
-theorem giftFrom_not_drawn (h : Household J P (Fin N) Sec W Status Item Carry) (date : Date)
-    (account : Fin N) (amount : ℕ) : ∀ x ∈ h.giftFrom date account amount, isDrawn x = false := by
-  intro x mem
-  unfold Household.giftFrom at mem
-  split at mem
-  · simp at mem
-  · obtain ⟨owner, -, rfl⟩ := List.mem_map.mp mem
-    rfl
-
-omit [DecidableEq J] in
-theorem cashGifts_not_drawn (h : Household J P (Fin N) Sec W Status Item Carry) (date : Date) :
-    ∀ (ops : List (Books.Op J P (Fin N) Sec)) (essentials requested : ℕ),
-      ∀ x ∈ h.cashGifts date essentials requested ops, isDrawn x = false := by
-  intro ops
-  induction ops with
-  | nil => intro _ _ x mem; simp [Household.cashGifts] at mem
-  | cons op rest ih =>
-    intro essentials requested x mem
-    cases op <;> simp only [Household.cashGifts] at mem <;> first
-      | exact ih _ _ x mem
-      | (rcases List.mem_append.mp mem with mem | mem
-         · exact giftFrom_not_drawn h date _ _ x mem
-         · exact ih _ _ x mem)
 
 /-- **The month's records up to the spending, as a year's figure of withdrawals.** What `step` records
 of the receipt is no withdrawal, and its tax payment and spending draw on the funding order's accounts:
@@ -607,23 +524,18 @@ theorem month_drawn (read : Payment P (Fin N) Item → ℕ) (year : TaxYear) (pe
     (h g : Household J P (Fin N) Sec W Status Item Carry) (pays : List (Pay J P (Fin N) Item))
     (payouts : List (Payout Sec Item)) (order : FundingOrder (Fin N))
     (floor : Fin N → ℕ) (sources : List (Fin N)) (refundTo : Fin N) (net : ℤ) (price : Sec → ℕ) (day : Date)
-    (essentials gift due : ℕ) (method : FundingMethod) (before : List (Payment P (Fin N) Item))
+    (due : ℕ) (before : List (Payment P (Fin N) Item))
     (zero : ∀ x : Payment P (Fin N) Item, x.account ∈ order.accounts → isDrawn x = true → read x = 0) :
-    let ops := ((g.payTax order floor sources refundTo net).1.spendFrom order floor sources due method).2.1
+    let ops := ((g.payTax order floor sources refundTo net).1.spendFrom order floor sources due).2.1
     drawnFigure read year person
         (before ++ ((h.receive pays payouts).2.2.1 ++ g.drawn price day (g.payTax order floor sources refundTo net).2.1 ++
-          (g.payTax order floor sources refundTo net).1.drawn price day ops ++
-          (g.payTax order floor sources refundTo net).1.cashGifts day essentials gift ops)) =
+          (g.payTax order floor sources refundTo net).1.drawn price day ops)) =
       drawnFigure read year person before := by
   intro ops
   have t := drawnFigure_none read year person (g.drawn price day (g.payTax order floor sources refundTo net).2.1)
     fun x mem => zero x (drawn_from _ price day _ (payTax_from g order floor sources refundTo net) x mem)
   have d := drawnFigure_none read year person ((g.payTax order floor sources refundTo net).1.drawn price day ops)
-    fun x mem => zero x (drawn_from _ price day ops (spendFrom_from _ order floor sources due method) x mem)
-  have c := drawnFigure_none read year person
-    ((g.payTax order floor sources refundTo net).1.cashGifts day essentials gift ops)
-    fun (x : Payment P (Fin N) Item) mem d => by
-      simp [cashGifts_not_drawn _ day ops essentials gift x mem] at d
+    fun x mem => zero x (drawn_from _ price day ops (spendFrom_from _ order floor sources due) x mem)
   simp only [drawnFigure_append, drawnFigure_receive]
   omega
 
@@ -745,11 +657,10 @@ structure FiguresFit (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (
 /-- **The household after the month's receipt, first tax payment and spending**: `h` after `receive`,
 `payTax` of what it carried and the month's `dues`, net, a refund received in `refundTo`, and `spendFrom`, owing what the tax payment left
 unpaid, with the records `step` keeps of this part of the month: the payments received, those of the tax
-payment and of the spending drawn from the accounts, the gift's records (`gift` asked, on `day`); what
-the pays withheld; and the dues demanded. -/
+payment and of the spending drawn from the accounts on `day`; what the pays withheld; and the dues demanded. -/
 def afterPayment (h : Household J P (Fin N) Sec W Status Item Carry) (pays : List (Pay J P (Fin N) Item))
     (payouts : List (Payout Sec Item)) (specOrder : FundingOrder (Fin N)) (refundTo : Fin N)
-    (priced : Date → Sec → ℕ) (dues : List (TaxDue J)) (E F : ℕ) (day : Date) (gift : ℕ) :
+    (priced : Date → Sec → ℕ) (dues : List (TaxDue J)) (E F : ℕ) (day : Date) :
     Household J P (Fin N) Sec W Status Item Carry :=
   let inc := (h.receive pays payouts).1
   let sources := Household.sourcesOf (h.receive pays payouts).2.1
@@ -758,7 +669,7 @@ def afterPayment (h : Household J P (Fin N) Sec W Status Item Carry) (pays : Lis
   { spent.1 with
     owed := first.2.2.1.unpaid
     paid := h.paid ++ ((h.receive pays payouts).2.2.1 ++ inc.drawn (priced day) day first.2.1 ++
-      first.1.drawn (priced day) day spent.2.1 ++ first.1.cashGifts day E gift spent.2.1)
+      first.1.drawn (priced day) day spent.2.1)
     withheld := h.withheld ++ (h.receive pays payouts).2.2.2
     demanded := h.demanded ++ dues }
 

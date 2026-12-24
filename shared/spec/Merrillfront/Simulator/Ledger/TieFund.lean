@@ -151,7 +151,7 @@ theorem spendFrom_greedy (h : Household Jurisdiction Person Account Security Wra
   obtain ⟨after, ran, cash2, unpaid2⟩ := run_fund_cash b' order.accounts order.once (due - e)
   have b'eq : ((h.books.run (if e = 0 then [] else [.withdraw X e])).map (·.1)).getD h.books = b' := by
     simp [ran']
-  simp only [s, Household.spendFrom, Household.spend, Books.fundBy, hdraw, b'eq, ran, Option.map_some,
+  simp only [s, Household.spendFrom, Household.spend, hdraw, b'eq, ran, Option.map_some,
     Option.getD_some]
   rw [cash'] at unpaid2 cash2
   refine ⟨?_, ?_⟩

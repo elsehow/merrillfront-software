@@ -18,7 +18,7 @@ accepted whenever the books accept the same sales and purchases as operations.
 * Section 2: a history of sales made on a register whose losses, with those the sales leave, are apart
   from its acquisitions (`runTrades_sells`) and a history of purchases made on a clear register that
   replace no loss (`runTrades_buys`) are accepted exactly as the books accept them as operations.
-* Section 3: a basket with no transfers, whose sales and purchases the books accept and whose
+* Section 3: a basket whose sales and purchases the books accept and whose
   sales and purchases leave nothing to match, is accepted (`rebalance_runs`).
 -/
 
@@ -510,7 +510,7 @@ theorem proceeds_register (h : Household Jurisdiction Person Account Security Wr
     rfl
 
 /-- **A basket of plain sales and purchases is accepted when the books accept them.** The basket has
-no transfers and no purchase of a forbidden security, and the household's register is clear; its
+no purchase of a forbidden security, and the household's register is clear; its
 sales run on the books as operations, the fee is paid in full from what is left, and the purchases
 run on the books after that. The losses the sales leave (those they leave on a register with nothing
 waiting) are apart from the acquisitions waiting, and no purchase is of the security of a loss, waiting
@@ -521,10 +521,9 @@ theorem rebalance_runs
     (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (law : Laws Jurisdiction Person Wrapper Status Rates year)
     (identical : Jurisdiction → Security → Security → Bool) (month : Month)
-    (quote : Date → Security → ℕ) (policy : Permissions Account Security)
+    (quote : Date → Security → ℕ)
     (basket : Rebalance Account Security) (exchange : Date → Jurisdiction → ℕ → ℕ)
-    (dated : basket.date.toMonth = month) (allowed : basket.allowed policy = true)
-    (transfers : basket.transfers = [])
+    (dated : basket.date.toMonth = month)
     (forbidden : (basket.buys.any fun bu => h.plan.forbidden bu.security) = false)
     (pos : ∀ bu ∈ basket.buys, 0 < bu.shares)
     (clear : Clear identical h.register)
@@ -534,7 +533,7 @@ theorem rebalance_runs
       ((basket.sells.zip (h.proceeds (quote basket.date) basket.charges basket.sells [] basket.sells)).map
         fun p => Books.Op.sell p.1.account p.1.slot p.1.shares p.2 (exchange basket.date)) = some (b1, k1))
     (fops : List (Books.Op Jurisdiction Person Account Security))
-    (fee : b1.fundBy .ordered basket.funding basket.fee = (fops, 0)) (fee_ran : b1.run fops = some (b2, k2))
+    (fee : b1.fund basket.funding.accounts basket.fee = (fops, 0)) (fee_ran : b1.run fops = some (b2, k2))
     (no_wash : ∀ sold sales,
       ({ h with register := Register.empty } : Household Jurisdiction Person Account Security Wrapper Status Item
         Carry).trade law identical basket.date (quote basket.date) exchange basket.sells basket.charges [] =
@@ -547,7 +546,7 @@ theorem rebalance_runs
         (Share.value bu.shares (quote basket.date bu.security) + bu.charge)
         (fun j => exchange basket.date j (Share.value bu.shares (quote basket.date bu.security) + bu.charge))) =
       some (b3, k3)) :
-    ∃ h' ops, h.rebalance law identical month quote policy basket exchange = some (h', ops) ∧
+    ∃ h' ops, h.rebalance law identical month quote basket exchange = some (h', ops) ∧
       h' = { h with books := b3, register := h'.register } ∧ Clear identical h'.register ∧
       (∀ m, h'.register.sold m = h.register.sold m ++ salesSold basket.date (exchange basket.date)
         (basket.sells.zip (h.proceeds (quote basket.date) basket.charges basket.sells [] basket.sells)) h.books m) ∧
@@ -619,10 +618,10 @@ theorem rebalance_runs
           Status Item Carry).matching law identical = h.matching law identical := fun _ _ => rfl
     simp only [Household.trade, forbidden, Bool.false_eq_true, ↓reduceIte, priced, same, bought_ok]
     rfl
-  have rebalanced : h.rebalance law identical month quote policy basket exchange =
-      some ({ h with books := b3, register := r₂ }, ops₁ ++ [] ++ fops ++ ops₂) := by
-    simp only [Household.rebalance, dated, allowed, ne_eq, not_true_eq_false, Bool.true_eq_false, or_self,
-      ↓reduceIte, traded, transfers, Household.routes, List.map_nil, Books.run, bind, pure, Option.bind_some, spent]
+  have rebalanced : h.rebalance law identical month quote basket exchange =
+      some ({ h with books := b3, register := r₂ }, ops₁ ++ fops ++ ops₂) := by
+    simp only [Household.rebalance, dated, ne_eq, not_true_eq_false,
+      ↓reduceIte, traded, bind, pure, Option.bind_some, spent]
     rw [bought]
     rfl
   refine ⟨_, _, rebalanced, rfl, clear₂, fun m => by rw [sold₂, ← hS], fun zero => ?_⟩

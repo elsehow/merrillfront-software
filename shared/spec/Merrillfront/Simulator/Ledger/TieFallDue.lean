@@ -1312,7 +1312,7 @@ theorem step_posted [FinEnum J] [FinEnum P] {Election : Type}
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (M : Month)
     (law : Laws J P W Status Rates M.taxYear) (before : Laws J P W Status Rates M.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item) (country : Fin 2 → J)
+    (o : Outside J P (Fin N) Sec Status Item) (country : Fin 2 → J)
     (ow o1 ow' : books.ledger.Owing) (e w : Array U64 2#usize) (d0 d1 : ℤ)
     (hY : 2 ≤ M.year)
     (hassess : Laws.assessing M before = decide (TieDues.calendar M = 2)) (dc : TieDues.DuesCorr country M h ow)

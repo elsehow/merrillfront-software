@@ -78,12 +78,6 @@ theorem step_datesKept (b after : Books Jurisdiction Person Account Security Wra
     obtain ⟨after', drawn, rfl, -⟩ := accepted
     obtain ⟨drawn, -, -⟩ := withdraw_accepted _ _ _ _ drawn
     rw [Holdings.lots_withdraw _ _ _ _ drawn]; exact DatesKept.refl _
-  | transfer source target amount =>
-    simp only [step, Option.map_eq_some_iff, Prod.mk.injEq] at accepted
-    obtain ⟨after', moved, rfl, -⟩ := accepted
-    obtain ⟨mid, drawn, -, -, rfl⟩ := transfer_accepted _ _ _ _ _ moved
-    show DatesKept b.holdings.lots mid.holdings.lots
-    rw [Holdings.lots_withdraw _ _ _ _ drawn]; exact DatesKept.refl _
   | sell account slot shares paid proceeds =>
     simp only [step, sell] at accepted
     split at accepted

@@ -59,7 +59,7 @@ theorem withdraw_one [FinEnum J] [FinEnum P] [FinEnum (Fin N)]
       some (withCash h.books (Function.update h.books.holdings.cash w.plan
         (h.books.holdings.cash w.plan - w.amount)), 0 + 0) :=
     run_snoc (e := []) (k1 := 0) (by simp [Books.run]) (withdraw_step h.books w.plan w.amount held)
-  simp only [Household.withdraw, held, ↓reduceIte, Household.spend, Books.fundBy, fund, r1,
+  simp only [Household.withdraw, held, ↓reduceIte, Household.spend, fund, r1,
     Household.depositIn, List.head?_cons, Option.toList_some, List.map_cons, List.map_nil, Option.map_some,
     Option.getD_some]
   simp [Books.run, deposit_step, withCash_withCash, drawnCash]

@@ -469,7 +469,7 @@ theorem spread_real_spec (cents years level : U64) :
   | some den =>
     rw [e] at this
     simp only [Same, Option.map_some] at this
-    simp only 
+    simp only
     apply WP.spec_bind (scale_u_spec cents (UScalar.cast .U64 books.postings.RATE) den)
     simp only [rate64_val]
     rintro (_|v) h

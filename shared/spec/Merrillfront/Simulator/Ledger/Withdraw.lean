@@ -11,8 +11,7 @@ public import Merrillfront.Simulator.Ledger.Figures
 household, the net joins the taxable account's cash, and the gross and the withholding go into the
 year's income figures as a payment's withdrawals do (`ledger.distribute`): the specification's
 `Household.withdraw`. From any other account (an untaxed shelter, say) it is a plain move of cash
-into the taxable account, nothing withheld and the year's figures untouched: the books'
-`transfer`. As the specification's `Household.withdraw` does, it is made only from an account that
+into the taxable account, nothing withheld and the year's figures untouched. As the specification's `Household.withdraw` does, it is made only from an account that
 holds the gross in cash; otherwise it is skipped and nothing changes. Both cases share one move of
 cash (`ledger.move_cash`).
 

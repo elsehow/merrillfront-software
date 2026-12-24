@@ -238,7 +238,7 @@ theorem pay_cash_slice (X : Fin N) (held : Fin N → Fin 2 → Sec)
   have call : Household.CashOnly h spent.1 :=
     ((Household.receive_cashOnly h pays payouts).trans
       (Household.payTax_cashOnly specOrder h.books.holdings.cash sources once X net inc)).trans
-      (Household.spendFrom_cashOnly first.1 specOrder h.books.holdings.cash sources once (E + F) .ordered)
+      (Household.spendFrom_cashOnly first.1 specOrder h.books.holdings.cash sources once (E + F))
   have hlotsEq : spent.1.books.holdings.lots = h.books.holdings.lots := by rw [call.1]; rfl
   -- the specification's payment, as one spending
   obtain ⟨pcash, punpaid, psum⟩ := Household.pay_net specOrder sources once X hXo hsrc inc

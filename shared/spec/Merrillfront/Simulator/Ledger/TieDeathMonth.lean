@@ -160,13 +160,13 @@ spending and the receipt of the payouts. -/
 theorem quiet_cashOnly [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
     (h : Household J P (Fin N) Sec W Status Item Carry) (pays : List (Pay J P (Fin N) Item))
     (payouts : List (Payout Sec Item)) (order : FundingOrder (Fin N))
-    (floor : Fin N → ℕ) (refundTo : Fin N) (net : ℤ) (due : ℕ) (method : FundingMethod) :
+    (floor : Fin N → ℕ) (refundTo : Fin N) (net : ℤ) (due : ℕ) :
     Household.CashOnly h ((((h.receive pays []).1.payTax order floor
       (Household.sourcesOf (h.receive pays []).2.1) refundTo net).1.spendFrom order floor
-        (Household.sourcesOf (h.receive pays []).2.1) due method).1.receive [] payouts).1 :=
+        (Household.sourcesOf (h.receive pays []).2.1) due).1.receive [] payouts).1 :=
   (Household.receive_cashOnly h pays []).trans
     ((Household.payTax_cashOnly order floor _ (Household.sourcesOf_nodup _) refundTo net _).trans
-      ((Household.spendFrom_cashOnly _ order floor _ (Household.sourcesOf_nodup _) due method).trans
+      ((Household.spendFrom_cashOnly _ order floor _ (Household.sourcesOf_nodup _) due).trans
         (Household.receive_cashOnly _ [] payouts)))
 
 /-- A death event runs the specification's death: the household after it has the books and the register
@@ -258,25 +258,25 @@ theorem quiet_month_lots [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinE
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item) (lots : LotsCorr M s h)
+    (o : Outside J P (Fin N) Sec Status Item) (lots : LotsCorr M s h)
     (clear : TieBasket.Clear identical h.register)
     (hin : MonthIn C s person year R plans assess month law before h a o)
     (r : books.ledger.Spent) (s' : MState M) (hs : settlePhase C s = Result.ok (r, s')) :
     LotsCorr M s' (Merrillfront.step plans identical assess month law before h a o).1 := by
   obtain ⟨cb, -⟩ := quiet_cashOnly h o.pays o.payouts (h.funding plans a.funding)
     h.books.holdings.cash a.refundTo (h.owed + ((freshDues assess month law before h a o).map (·.amount)).sum)
-    (h.plan.essentials month + a.flexible) FundingMethod.ordered
+    (h.plan.essentials month + a.flexible)
   have eq := step_quiet_household plans identical assess month law before h a o clear
-    (freshDues assess month law before h a o) rfl hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
-    hin.no_contributions hin.no_withdrawals hin.ordered hin.no_events hin.pays_early hin.payouts_late
+    (freshDues assess month law before h a o) rfl hin.no_sells hin.no_buys hin.no_fee
+    hin.no_withdrawals hin.no_events hin.pays_early hin.payouts_late
   have eqY := after_quiet h o.pays o.payouts (h.funding plans a.funding) a.refundTo (freshDues assess month law before h a o) o.quote (h.plan.essentials month)
-    a.flexible (a.day month) (min a.charity a.flexible)
+    a.flexible (a.day month)
   have books : (Merrillfront.step plans identical assess month law before h a o).1.books =
       ((((h.receive o.pays []).1.payTax (h.funding plans a.funding) h.books.holdings.cash
         (Household.sourcesOf (h.receive o.pays []).2.1) a.refundTo
         (h.owed + ((freshDues assess month law before h a o).map (·.amount)).sum)).1.spendFrom (h.funding plans a.funding)
         h.books.holdings.cash (Household.sourcesOf (h.receive o.pays []).2.1)
-        (h.plan.essentials month + a.flexible) FundingMethod.ordered).1.receive [] o.payouts).1.books := by
+        (h.plan.essentials month + a.flexible)).1.receive [] o.payouts).1.books := by
     rw [eq, eqY]; rfl
   show M.Rep s'.lots (Merrillfront.step plans identical assess month law before h a o).1.books
   rw [books, cb, settle_lots C s s' r hs]

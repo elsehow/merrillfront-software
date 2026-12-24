@@ -191,13 +191,6 @@ order's taxable purchases as the lots count it (`TieExecute.OrderIn.counted`). F
 the scale of a rate over the lots' `fx`, when each cost converts (`convertV` fits): a fit bound on the
 costs. A cost too large to convert is out of range; the lots would count it as nothing in Canada.
 
-No month moves cash between accounts (`no_transfers` of `SettleIn`, `TieTradeMonth.DrawingIn` and
-`TieExecute.OrderIn`: the action's `transfers` are none). The ledger has no transfer between accounts, so
-this leaves out nothing the ledger does; a withdrawal from a plan into the taxable account is one of the
-action's `withdrawals` (`TieDrawMonth.drawOf`), not a transfer. What it leaves out is a basket that moves
-cash between the household's own accounts, a top-up of one account from another or a direct rollover
-between plans, which the ledger does not do.
-
 **What the opening takes of the household's holdings.** `opening_tied` starts from a household that
 opens with blocks in its sheltered accounts as well as lots in its taxable one (`TieOpen.LotsOpeningIn`:
 the books are the opening's operations, the taxable lots' and then the sheltered blocks', `xs`): each
@@ -235,7 +228,7 @@ theorem step_isPlan [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item) :
+    (o : Outside J P (Fin N) Sec Status Item) :
     (Merrillfront.step plans identical assess month law before h a o).1.isPlan plans = h.isPlan plans := by
   funext j
   simp only [Household.isPlan, (step_household (plans := plans) (identical := identical) (assess := assess)
@@ -637,14 +630,14 @@ structure Args (J P Sec W Status : Type) (Rates : J → Type) (N : ℕ) (Item : 
   month : Month
   law : Laws J P W Status Rates month.taxYear
   before : Laws J P W Status Rates month.taxYear.before
-  o : Outside J P (Fin N) Sec W Status Rates Item
+  o : Outside J P (Fin N) Sec Status Item
 
 /-- **The specification counts a cost as the real lots count it** when its exchange on the day is the
 lots' rate (one for one outside Canada; in Canada the scale of a rate over the lots' `fx`) and the cost
 converts (`convertV` fits). A cost too large to convert the lots count as nothing in Canada; the fit
 bound leaves it out of range. -/
 theorem counted_of_rate [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : Lots.Reading J P Sec N)
-    (pool : Fin 2 → ℕ) (o : Outside J P (Fin N) Sec W Status Rates Item) (day : Date) (lots : Lots.Inheriting)
+    (pool : Fin 2 → ℕ) (o : Outside J P (Fin N) Sec Status Item) (day : Date) (lots : Lots.Inheriting)
     (one : ∀ j, j ≠ Rl.canada → (o.exchange day j).num = (o.exchange day j).den)
     (ca_num : (o.exchange day Rl.canada).num = rate) (ca_den : (o.exchange day Rl.canada).den = lots.fx.val)
     (x : ℕ) (fits : (convertV x lots.fx.val).isSome) (j : J) :
@@ -678,7 +671,7 @@ the lots' rate `fx` (one for one outside Canada; in Canada the scale of a rate o
 convert (`convertV` fits): the rows count cents too large to convert as the most a row holds, which the
 fit bound leaves out of range. -/
 theorem rowsEx_of_rate [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (Rl : Lots.Reading J P Sec N)
-    (o : Outside J P (Fin N) Sec W Status Rates Item) (day : Date) (fx : ℕ)
+    (o : Outside J P (Fin N) Sec Status Item) (day : Date) (fx : ℕ)
     (one : ∀ j, j ≠ Rl.canada → (o.exchange day j).num = (o.exchange day j).den)
     (ca_num : (o.exchange day Rl.canada).num = rate) (ca_den : (o.exchange day Rl.canada).den = fx)
     (x : ℕ) (fits : (convertV x fx).isSome) (j : J) :
@@ -1039,7 +1032,7 @@ theorem estimated (s : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool))
 /-- **The month's outside without its life events**: what `step` settles before the month's events
 (`TieDied.received`) reads only this. -/
 def Args.noEvents (x : Args J P Sec W Status Rates N Item) :
-    Outside J P (Fin N) Sec W Status Rates Item :=
+    Outside J P (Fin N) Sec Status Item :=
   { x.o with events := [] }
 
 omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P] in
@@ -1362,9 +1355,9 @@ theorem settles
       plans identical assess x.month x.law x.before h a x.noEvents corr.2
       clear hin _ s4 hs
     have regR : (TieDied.received plans identical assess x.month x.law x.before h a x.o).register = h.register := by
-      rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o hin.no_contributions,
-        basket_nothing h x.law identical x.month x.o.quote x.o.permissions plans a x.o.counted hin.no_sells hin.no_buys
-          hin.no_transfers hin.no_fee]
+      rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o ,
+        basket_nothing h x.law identical x.month x.o.quote plans a x.o.counted hin.no_sells hin.no_buys
+          hin.no_fee]
     have clearR : TieBasket.Clear identical (TieDied.received plans identical assess x.month x.law x.before h a x.o).register := by
       rw [regR]; exact clear
     exact ⟨_, s4, _, ow', ht, hs, ⟨corr', lots⟩, dc', bc, rw', clear',
@@ -1377,9 +1370,9 @@ theorem settles
       x.noEvents planOf ownerOf countryOf corr dc aw clear (own ▸ alive) ho traded hin
       (est a.elections s3 traded hin.calendar fun k => (hin.paying k).1)
     have regR : (TieDied.received plans identical assess x.month x.law x.before h a x.o).register = h.register := by
-      rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o hin.no_contributions,
-        basket_nothing h x.law identical x.month x.o.quote x.o.permissions plans a x.o.counted hin.no_sells hin.no_buys
-          hin.no_transfers hin.no_fee]
+      rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o ,
+        basket_nothing h x.law identical x.month x.o.quote plans a x.o.counted hin.no_sells hin.no_buys
+          hin.no_fee]
     have clearR : TieBasket.Clear identical (TieDied.received plans identical assess x.month x.law x.before h a x.o).register := by
       rw [regR]; exact clear
     exact ⟨s3, s4, _, ow', traded, hs, cA4, dc', bc, rw', clear',
@@ -1398,7 +1391,7 @@ theorem settles
     obtain ⟨s4, _, ow', hset, cA4, dc', rw', clear', -, -, -, -, bc, clearB, rowsT, grewB⟩ := H a (own ▸ alive) hs hch hdate hin
       (est a.elections s3 traded hin.calendar fun k => (hin.paying k).1)
     have clearR : TieBasket.Clear identical (TieDied.received plans identical assess x.month x.law x.before h a x.o).register := by
-      rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o hin.no_contributions]
+      rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o ]
       exact clearB
     obtain ⟨fresh, ⟨⟨-, grow⟩, cellsG⟩, fdated, flen, fgrew⟩ := rowsT hex
     obtain ⟨ex, s1, hx, -⟩ := TieTradeMonth.trade_ran I C s s3 ord ho traded
@@ -1408,7 +1401,7 @@ theorem settles
       TieDues.step_dated plans identical assess x.month x.law x.before h a x.noEvents hin.pays_year hin.payouts_year dated,
       hin.pays_year, hin.payouts_year, clearR, hin.countries, by have := hin.year_two; omega, hin.calendar, fun k => (hin.paying k).2, hin.replacing, fresh, fun k t hk ht => ?_,
       fun m y hy => ⟨by rw [(fdated m y hy).1, hY], (fdated m y hy).2⟩, fun m => ?_, by rw [e3]; exact cellsG hfx, by
-        rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o hin.no_contributions]
+        rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o ]
         exact grewB⟩
     · rw [e3]
       refine grow hfx (fun k t hk ht => ?_) k t hk ht
@@ -1416,7 +1409,7 @@ theorem settles
       have := flen (Rl.who k)
       change (Year.rowsOf s.g.tallies.rows k t).length + _ ≤ _
       omega
-    · rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o hin.no_contributions]
+    · rw [TieDied.received_register plans identical assess x.month x.law x.before h a x.o ]
       exact fgrew m
 
 /-- **The month's deaths of a spouse, of the ledger against the specification's `step`.** From the
@@ -1709,7 +1702,7 @@ theorem passes_last (s4 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool)
   obtain ⟨-, hreg, -⟩ := TieDied.step_died plans identical assess x.month x.law x.before h a x.o es e din.died clearR
     (by rw [din.who]; exact hdie)
   rw [← hreg] at cD
-  have ho : ({ x.o with events := es ++ [e] } : Outside J P (Fin N) Sec W Status Rates Item) = x.o := by
+  have ho : ({ x.o with events := es ++ [e] } : Outside J P (Fin N) Sec Status Item) = x.o := by
     rw [← hev]
   rw [ho] at c5 cl5 cD
   have hp := hd ▸ deathsPhase_snoc hs hs5

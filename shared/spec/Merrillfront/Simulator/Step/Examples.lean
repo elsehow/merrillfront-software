@@ -37,10 +37,10 @@ open Merrillfront Merrillfront.Law Merrillfront.HouseholdExamples Merrillfront.D
 set_option maxRecDepth 4000
 
 /-- What comes from outside in a month, for this household. -/
-abbrev Out := Outside Country Person Acct Fund Wrapper Status Rates Item
+abbrev Out := Outside Country Person Acct Fund Status Item
 
 /-- What a policy chooses from, for this household. -/
-abbrev Plan := Policy (Laws Country Person Wrapper Status Rates) (House) Out
+abbrev Plan := Policy House Out
   (Action Country Acct Fund (Person → Canada.GiftClaim Person)) (Reported Country Person Acct Item)
 
 /-- Each country's law at the opening: 2026's as enacted, and any other year's
@@ -141,13 +141,13 @@ def market : Scenario Out
   | _ => { quote := fun _ _ => 120_00 * Share.unit, events := [] }
 
 /-- Month `t` of the run, as it went. -/
-abbrev month (t : ℕ) := Run.path (step plans identical engine) Outside.enact law follow november opening market t
+abbrev month (t : ℕ) := Run.path (step plans identical engine) law follow november opening market t
 
 /-- What month `t` reported. -/
 abbrev report (t : ℕ) := (month t).report
 
 /-- The household at the start of month `t`. -/
-abbrev now (t : ℕ) := (Run.soFar (step plans identical engine) Outside.enact law follow november opening market t).household
+abbrev now (t : ℕ) := (Run.soFar (step plans identical engine) law follow november opening market t).household
 
 /-- Each country's cash plus every member's cost there. -/
 def worth (h : House) (j : Country) : ℕ :=

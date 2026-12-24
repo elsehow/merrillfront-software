@@ -92,7 +92,7 @@ theorem assessing (M : Month) (hM : M.year = 2029) :
 /-- **January keeps the carry into the open year**, whatever January does. -/
 theorem jan_keeps (h : Household Country Person (Fin 2) ℕ Wrapper Status Item CarryN)
     (law : Laws Country Person Wrapper Status Rates (dec + 1).taxYear) (a : Action Country (Fin 2) ℕ Unit)
-    (o : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item) :
+    (o : Outside Country Person (Fin 2) ℕ Status Item) :
     CarryCorr carryRead lossAssess (dec + 1 + 1)
       (Merrillfront.step StepExamples.plans identical lossAssess (dec + 1) law
         (StepExamples.law (dec + 1).taxYear.before) h a o).1 lossTallies :=
@@ -105,7 +105,7 @@ theorem jan_keeps (h : Household Country Person (Fin 2) ℕ Wrapper Status Item 
 2028 carrying it. -/
 theorem feb_reads (h : Household Country Person (Fin 2) ℕ Wrapper Status Item CarryN)
     (law : Laws Country Person Wrapper Status Rates (dec + 1).taxYear) (a : Action Country (Fin 2) ℕ Unit)
-    (o : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item)
+    (o : Outside Country Person (Fin 2) ℕ Status Item)
     (law' : Laws Country Person Wrapper Status Rates (dec + 1 + 1).taxYear.before) (el : Unit) :
     carryInto lossAssess (dec + 1 + 1)  law'
       (Merrillfront.step StepExamples.plans identical lossAssess (dec + 1) law
@@ -115,9 +115,9 @@ theorem feb_reads (h : Household Country Person (Fin 2) ℕ Wrapper Status Item 
 /-- **February assesses 2028 and keeps the carry into the open year**, whatever January and February do. -/
 theorem feb_keeps (h : Household Country Person (Fin 2) ℕ Wrapper Status Item CarryN)
     (law : Laws Country Person Wrapper Status Rates (dec + 1).taxYear) (a : Action Country (Fin 2) ℕ Unit)
-    (o : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item)
+    (o : Outside Country Person (Fin 2) ℕ Status Item)
     (law₂ : Laws Country Person Wrapper Status Rates (dec + 1 + 1).taxYear) (a₂ : Action Country (Fin 2) ℕ Unit)
-    (o₂ : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item) :
+    (o₂ : Outside Country Person (Fin 2) ℕ Status Item) :
     CarryCorr carryRead lossAssess (dec + 1 + 1 + 1)
       (Merrillfront.step StepExamples.plans identical lossAssess (dec + 1 + 1) law₂
         (StepExamples.law (dec + 1 + 1).taxYear.before)
@@ -130,9 +130,9 @@ theorem feb_keeps (h : Household Country Person (Fin 2) ℕ Wrapper Status Item 
 /-- **After February's assessment the household carries the loss itself**, the tallies' carry, read. -/
 theorem mar_carried (h : Household Country Person (Fin 2) ℕ Wrapper Status Item CarryN)
     (law : Laws Country Person Wrapper Status Rates (dec + 1).taxYear) (a : Action Country (Fin 2) ℕ Unit)
-    (o : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item)
+    (o : Outside Country Person (Fin 2) ℕ Status Item)
     (law₂ : Laws Country Person Wrapper Status Rates (dec + 1 + 1).taxYear) (a₂ : Action Country (Fin 2) ℕ Unit)
-    (o₂ : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item) :
+    (o₂ : Outside Country Person (Fin 2) ℕ Status Item) :
     (Merrillfront.step StepExamples.plans identical lossAssess (dec + 1 + 1) law₂
         (StepExamples.law (dec + 1 + 1).taxYear.before)
         (Merrillfront.step StepExamples.plans identical lossAssess (dec + 1) law

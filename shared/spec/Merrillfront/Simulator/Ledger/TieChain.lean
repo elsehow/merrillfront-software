@@ -39,7 +39,7 @@ def jan : Month := (Date.mk 2029 1 1).toMonth
 def janPay : Pay Country Person (Fin 2) Item :=
   { person := .ada, date := Date.mk 2029 1 1, account := 0, amount := 400_00, item := .wages false false }
 /-- What comes from outside in January. -/
-def janOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
+def janOut : Outside Country Person (Fin 2) ℕ Status Item :=
   { quote := fun _ _ => 0, events := [], pays := [janPay] }
 /-- What the household does in January: $400 of flexible spending from the taxable account. -/
 def janAction : Action Country (Fin 2) ℕ Unit :=
@@ -151,11 +151,8 @@ theorem jan_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec)
         fits_jan := fun _ k => by unfold h1; fin_cases k <;> decide +kernel
         no_sells := rfl
         no_buys := rfl
-        no_transfers := rfl
         no_fee := rfl
-        no_contributions := rfl
         no_withdrawals := rfl
-        ordered := rfl
         pays_early := ?_
         payouts_late := by simp [janOut]
         income := jan_income s1 len
@@ -176,7 +173,7 @@ def cfebPay : Pay Country Person (Fin 2) Item :=
   { person := .ada, date := Date.mk 2029 2 1, account := 0, amount := 400_00, item := .wages false false }
 
 /-- What comes from outside in February. -/
-def cfebOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
+def cfebOut : Outside Country Person (Fin 2) ℕ Status Item :=
   { quote := fun _ _ => 0, events := [], pays := [cfebPay] }
 
 /-- What the household does in February: $400 of flexible spending from the taxable account. -/
@@ -284,11 +281,8 @@ theorem cfeb_for (I : books.postings.Lots Lots.Inheriting) (s1 : MState spec)
         fits_jan := fun h => absurd h (by decide)
         no_sells := rfl
         no_buys := rfl
-        no_transfers := rfl
         no_fee := rfl
-        no_contributions := rfl
         no_withdrawals := rfl
-        ordered := rfl
         pays_early := ?_
         payouts_late := by simp [cfebOut]
         income := cfeb_income s1 len

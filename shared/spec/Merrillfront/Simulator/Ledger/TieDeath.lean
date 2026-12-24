@@ -128,7 +128,7 @@ theorem step_benign (b : Books Jc Pn Ac Sc Wr) (op : Books.Op Jc Pn Ac Sc) (hop 
       b'.holdings.cash = b.holdings.cash ∧ ∀ a sec, hshares b'.holdings a sec = hshares b.holdings a sec :=
     fun e => ⟨by rw [e], fun a sec => by rw [e]⟩
   cases op with
-  | deposit _ _ | withdraw _ _ | transfer _ _ _ | acquire _ _ _ _ _ _ | sell _ _ _ _ _ | split _ _ _ => exact hop.elim
+  | deposit _ _ | withdraw _ _ | acquire _ _ _ _ _ _ | sell _ _ _ _ _ | split _ _ _ => exact hop.elim
   | deny j m amt =>
     simp only [Books.step, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, -⟩ := h

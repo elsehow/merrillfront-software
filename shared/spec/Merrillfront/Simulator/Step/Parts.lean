@@ -2,7 +2,7 @@ module
 
 public import Merrillfront.Simulator.Life.Spec
 public import Merrillfront.Simulator.Run.Spec
-public import Merrillfront.Simulator.Funding.Proportional
+public import Merrillfront.Simulator.Funding.Spec
 public import Merrillfront.Law.ForeignTax
 public import Merrillfront.Core.Money.Spec
 
@@ -17,14 +17,11 @@ what has happened so far (`SoFar`), and chooses the actions.
 
 * `Outside`: what comes from outside in a month: the quote of each security on
   each day, the life events: who is born, dies or marries when
-  (`LifeEvent`), the enactments announced: a country's law for a tax year
-  (`Enactment`), in force from the next month (`Outside.enact`), and what is
-  paid from outside, with what its payer withholds toward each country's
+  (`LifeEvent`), and what is paid from outside, with what its payer withholds toward each country's
   tax (`Pay`).
 * `Action`: what the household chooses at the start of a month: a basket
   traded on one day, sales by slot (`Sell`) and then purchases by security
-  (`Buy`), each at that day's quote; its contributions to its plans
-  (`Contribution`) and withdrawals from them, with what is withheld from each
+  (`Buy`), each at that day's quote; its withdrawals from its plans, with what is withheld from each
   toward each country's tax (`Withdrawal`); and its flexible spending, paid
   with the month's essentials, which its plan sets (`Plan.essentials`), from a
   funding order.
@@ -36,9 +33,8 @@ what has happened so far (`SoFar`), and chooses the actions.
 * `step`: within the month, the year before's assessment first, if every loss
   of it is decided by the month's start, on the household as the month
   begins; then the basket, through the books and the
-  register beside them (`Household.trade`); then the contributions and the
-  withdrawals, net of what is withheld (`Household.contribute`,
-  `Household.withdraw`); then the income dated on or before the spending's
+  register beside them (`Household.trade`); then the withdrawals, net
+  of what is withheld (`Household.withdraw`); then the income dated on or before the spending's
   day, net of what is deferred and withheld (`Household.receive`); then the
   month's tax, net: what was carried unpaid from the months before and the
   month's fresh dues, each country's instalments and each balance, a refund
@@ -51,8 +47,7 @@ what has happened so far (`SoFar`), and chooses the actions.
 
 The step is never refused. A basket dated outside its month, or one the books
 refuse, is refused as a whole: it changes nothing, and the report says so.
-So are the contributions and withdrawals of an action dated outside its
-month, and a withdrawal from an account that is neither a plan nor a payout
+So are the withdrawals of an action dated outside its month, and a withdrawal from an account that is neither a plan nor a payout
 withholding nothing (`Plans.payout`); a plan a funding order names is skipped (`Plans`).
 Spending the accounts cannot pay is left unpaid and reported, essentials
 paid first. A life event and a settling are never refused.
@@ -98,27 +93,7 @@ law of its own tax year (`Date.taxYear_toMonth`).
 
 namespace Merrillfront
 
-structure CashMove (Account : Type) where
-  source : Account
-  target : Account
-  amount : ℕ
-
-structure Permissions (Account Security : Type) where
-  sell : Account → ℕ → Bool := fun _ _ => true
-  buy : Account → Security → Bool := fun _ _ => true
-  transfer : Account → Account → Bool := fun _ _ => false
-  /-- Outside evidence of a qualifying direct plan-to-plan cash transfer.
-  Both systems must treat this route as neutral for this month. -/
-  rollover : Account → Account → Bool := fun _ _ => false
-
 /-! ## What comes from outside, what the household does, what the step reports -/
-
-/-- A change of law a month announces: country `jurisdiction`'s treatment for
-tax year `year`, rates and all. -/
-structure Enactment (Jurisdiction Person Wrapper Status : Type) (Rates : Jurisdiction → Type) where
-  jurisdiction : Jurisdiction
-  year : TaxYear
-  treatment : TaxTreatment year Person Wrapper Status (Rates jurisdiction)
 
 /-- Income paid to `person` from outside the household on `date`, such as
 wages, a pension or a benefit: `amount` cents, gross, and what it is. Of it,
@@ -184,12 +159,11 @@ structure Payout (Security Item : Type) where
 /-- What comes from outside in one month: the quote of each security on each
 day, in cents a share, which every trade and every value at a death read, so
 a policy cannot invent a price; the life events, in date order; the
-enactments announced, in the order announced; the income paid to each person
+income paid to each person
 from outside, such as wages and benefits, with what is withheld from it; and
 what each security pays on the shares held, such as interest and dividends.
 What each payment is (`Item`) is given with it, as a quote is. -/
-structure Outside (Jurisdiction Person Account Security Wrapper Status : Type) (Rates : Jurisdiction → Type)
-    (Item : Type) where
+structure Outside (Jurisdiction Person Account Security Status Item : Type) where
   quote : Date → Security → ℕ
   /-- How many cents of country `j`'s currency a cent of the household's cash
   fetches on each day: what `j` counts a purchase's cost and a sale's
@@ -198,8 +172,6 @@ structure Outside (Jurisdiction Person Account Security Wrapper Status : Type) (
   exchange : Date → (j : Jurisdiction) → Quote (Currency := Option Jurisdiction) none (some j) :=
     fun _ _ => ⟨1, 1, by decide, by decide⟩
   events : List (LifeEvent Person Status)
-  permissions : Permissions Account Security := {}
-  enactments : List (Enactment Jurisdiction Person Wrapper Status Rates) := []
   pays : List (Pay Jurisdiction Person Account Item) := []
   payouts : List (Payout Security Item) := []
 
@@ -209,28 +181,10 @@ def Quote.count {Currency : Type} {c d : Currency} (r : Quote c d) (cents : ℕ)
   nearest (cents * r.num) r.den
 
 /-- What each country counts of `cents` of cash on `day`, at its rate. -/
-def Outside.counted {Jurisdiction Person Account Security Wrapper Status : Type} {Rates : Jurisdiction → Type}
-    {Item : Type} (o : Outside Jurisdiction Person Account Security Wrapper Status Rates Item)
+def Outside.counted {Jurisdiction Person Account Security Status Item : Type}
+    (o : Outside Jurisdiction Person Account Security Status Item)
     (day : Date) (j : Jurisdiction) (cents : ℕ) : ℕ :=
   (o.exchange day j).count cents
-
-/-- The law with `e` in force: `e`'s treatment for its country and tax year,
-and every other as it was. -/
-def Enactment.amend {Jurisdiction Person Wrapper Status : Type} {Rates : Jurisdiction → Type} [DecidableEq Jurisdiction]
-    (e : Enactment Jurisdiction Person Wrapper Status Rates)
-    (law : (year : TaxYear) → Laws Jurisdiction Person Wrapper Status Rates year) :
-    (year : TaxYear) → Laws Jurisdiction Person Wrapper Status Rates year := fun year j =>
-  if same : e.jurisdiction = j ∧ e.year = year then by obtain ⟨rfl, rfl⟩ := same; exact e.treatment
-  else law year j
-
-/-- **The law in force after a month**: the law at its start, amended by each
-enactment it announced, in turn, so of two for one country and year the later
-stands. It is in force from the next month: the law a month runs under was
-announced before it began (`Run.soFar_law`). -/
-def Outside.enact {Jurisdiction Person Account Security Wrapper Status Item : Type} {Rates : Jurisdiction → Type}
-    [DecidableEq Jurisdiction] : Enact (Laws Jurisdiction Person Wrapper Status Rates)
-      (Outside Jurisdiction Person Account Security Wrapper Status Rates Item) :=
-  fun o law => o.enactments.foldl (fun law e => e.amend law) law
 
 /-- A sale a household orders: `shares` out of the block in slot `slot` of
 `account`. -/
@@ -247,14 +201,6 @@ structure Buy (Account Security : Type) where
   security : Security
   shares : ℕ
   charge : ℕ := 0
-
-/-- A contribution a household orders: `amount` cents out of `source` into
-`plan`, by the plan's owners: a premium to an RRSP, a contribution to an
-IRA. -/
-structure Contribution (Account : Type) where
-  source : Account
-  plan : Account
-  amount : ℕ
 
 /-- A withdrawal a household orders from one of its own plans, an RRSP, an
 IRA, a 401(k) or a governmental §457(b) plan: `amount` cents, gross, out of
@@ -323,7 +269,7 @@ out only by a withdrawal the household orders, which its payer withholds from
 withdrawal that withholds less than its minimum. Which other wrappers pay out
 by a withdrawal the household orders, nothing withheld (`payout`): a shelter
 that is not a plan, such as a TFSA, whose owners may take their cash out into
-any account, as no transfer between accounts may (`Household.routeAllowed`).
+any account.
 The step refuses a withdrawal from any other account. -/
 structure Plans (Jurisdiction Wrapper : Type) where
   plan : Wrapper → Bool
@@ -333,8 +279,7 @@ structure Plans (Jurisdiction Wrapper : Type) where
 /-- What a household chooses at the start of a month: a basket traded on
 `date`, its sales and then its purchases, each at that day's quote; its
 `flexible` spending, paid with the month's essentials from the accounts
-`funding` lists, in order, essentials first; its contributions and its
-withdrawals from its plans, made on `date`; and its elections on the returns
+`funding` lists, in order, essentials first; its withdrawals from its plans, made on `date`; and its elections on the returns
 of the year the month assesses, if it assesses one (`Assess`): for the US and
 Canada, what it chooses of each person's gifts in Canada
 (`Law.Canada.GiftClaim`). The essentials are the plan's, not the action's
@@ -347,26 +292,19 @@ structure Action (Jurisdiction Account Security Election : Type) where
   funding : FundingOrder Account
   /-- The account a net tax refund of the month is received in, as each pay names its own. -/
   refundTo : Account
-  contributions : List (Contribution Account) := []
   withdrawals : List (Withdrawal Jurisdiction Account) := []
   elections : Election
-  transfers : List (CashMove Account) := []
   fee : ℕ := 0
   /-- The account the basket's fee is paid from: the taxable account, where the orders are placed. -/
   feeFrom : Account
   /-- The charge on each order of the sells, those of one security from one account: what its
   fill costs against the price, the broker's commission and the spread. -/
   charges : Account → Security → ℕ := fun _ _ => 0
-  spending : FundingMethod := .ordered
-  /-- First dollars of paid flexible spending given to a qualified charity. -/
-  charity : ℕ := 0
 
 /-- What of a month's action the step refused, and so did not make: whether
-it refused the basket, as a whole, and each contribution and each withdrawal
-it refused, in the action's order. -/
+it refused the basket, as a whole, and each withdrawal it refused, in the action's order. -/
 structure Refused (Jurisdiction Account : Type) where
   basket : Bool
-  contributions : List (Contribution Account)
   withdrawals : List (Withdrawal Jurisdiction Account)
 
 /-- **The first of a month is in it.** -/
@@ -376,7 +314,7 @@ theorem Month.first_toMonth (m : Month) : m.first.toMonth = m := by
   omega
 
 /-- The day the step dates `a`'s spending on in `month`: the action's own day,
-if it lies in the month, as its basket, contributions and withdrawals are,
+if it lies in the month, as its basket and withdrawals are,
 and otherwise the first of the month. -/
 def Action.day {Jurisdiction Account Security Election : Type} (a : Action Jurisdiction Account Security Election) (month : Month) :
     Date :=
@@ -390,12 +328,6 @@ theorem Action.day_toMonth {Jurisdiction Account Security Election : Type} (a : 
   · exact ⟨by assumption, fun _ => rfl⟩
   · exact ⟨Month.first_toMonth month, fun dated => absurd dated (by assumption)⟩
 
-/-- The contributions the step makes of `a` in `month`: all of them if `a` is
-dated in the month, and otherwise none. -/
-def Action.contributionsIn {Jurisdiction Account Security Election : Type} (a : Action Jurisdiction Account Security Election)
-    (month : Month) : List (Contribution Account) :=
-  if a.date.toMonth = month then a.contributions else []
-
 /-- What the step reports of a month, all a consumer needs without working out
 tax or cash again: for each country and member, what the month did to their
 record (the gain realized, the cost stepped up, the loss denied, and the cost
@@ -407,8 +339,7 @@ account earned on their shares, and each withdrawal, with its date, account
 and what it is; each country's dues that fell due in the month (`taxes`), each an
 instalment or a year's balance, a refund negative; the month's tax, what was
 carried unpaid and the dues, net, paid and left unpaid (`tax`), or refunded;
-what the household contributed to its plans and withdrew from them, gross, in
-all; and each amount withheld at source toward each country's tax
+what the household withdrew from its plans, gross, in all; and each amount withheld at source toward each country's tax
 (`Withheld`), from pay and from withdrawals. A payment is the same in every country, so it is reported once, and each
 country reads it through its own law, as it reads a gain through its
 shelters. -/
@@ -420,7 +351,6 @@ structure Reported (Jurisdiction Person Account Item : Type) where
   refused : Refused Jurisdiction Account
   paid : List (Payment Person Account Item)
   taxes : List (TaxDue Jurisdiction)
-  contributed : ℕ
   withdrawn : ℕ
   fee : ℕ
   withheld : List (Withheld Jurisdiction Person)
@@ -682,10 +612,9 @@ def trade [FinEnum Jurisdiction] (h : Household Jurisdiction Person Account Secu
 /-- Pay `due` from the accounts `order` lists, in turn (`Books.fund`). Never
 refused. Gives the household after, the withdrawals and what is left
 unpaid. -/
-def spend (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account) (due : ℕ)
-    (method : FundingMethod := .ordered) :
+def spend (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account) (due : ℕ) :
     Household Jurisdiction Person Account Security Wrapper Status Item Carry × List (Books.Op Jurisdiction Person Account Security) × ℕ :=
-  let draw := h.books.fundBy method order due
+  let draw := h.books.fund order.accounts due
   ({ h with books := ((h.books.run draw.1).map (·.1)).getD h.books }, draw)
 
 variable [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account]
@@ -840,12 +769,14 @@ omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 /-- Spending withdraws what was due less what is left unpaid, never more than
 was due, and realizes nothing. Facts, heirs and holdings stay. -/
 theorem spend_moved (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
-    (due : ℕ) (method : FundingMethod := .ordered) :
-    let spent := h.spend order due method
+    (due : ℕ) :
+    let spent := h.spend order due
     Moved h spent.1 spent.2.1 0 (due - spent.2.2) ∧ spent.2.2 ≤ due ∧ spent.1.facts = h.facts ∧
       spent.1.heirs = h.heirs ∧ spent.1.books.holdings.holding = h.books.holdings.holding := by
   intro spent
-  obtain ⟨after, ran, _, withdraws, paid⟩ := h.books.run_fundBy method order due
+  obtain ⟨after, ran, -⟩ := h.books.run_fund order.accounts order.once due
+  have withdraws := h.books.fund_withdraws order.accounts due
+  have paid := h.books.fund_paid order.accounts due
   have books : spent.1.books = after := by simp [spent, spend, ran]
   refine ⟨⟨?_, fun op mem => ?_, List.sum_eq_zero fun x mem => ?_, by simp only [spent, spend]; omega, rfl⟩,
     by simp only [spent, spend]; omega, rfl, rfl, ?_⟩
@@ -907,12 +838,12 @@ still due, whichever is less; the order pays what is left. What is left of the i
 account it was paid into. Gives the household after, the withdrawals and what is left unpaid. With no
 income (`sources = []`) this is `spend`. -/
 def spendFrom (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
-    (floor : Account → ℕ) (sources : List Account) (due : ℕ) (method : FundingMethod := .ordered) :
+    (floor : Account → ℕ) (sources : List Account) (due : ℕ) :
     Household Jurisdiction Person Account Security Wrapper Status Item Carry × List (Books.Op Jurisdiction Person Account Security) × ℕ :=
   let draw := h.books.fundAbove floor (sources.filter fun account => decide (account ∈ order.accounts)) due
   let income : Household Jurisdiction Person Account Security Wrapper Status Item Carry :=
     { h with books := ((h.books.run draw.1).map (·.1)).getD h.books }
-  let rest := income.spend order draw.2 method
+  let rest := income.spend order draw.2
   (rest.1, draw.1 ++ rest.2.1, rest.2.2)
 
 omit [DecidableEq Person] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
@@ -923,8 +854,8 @@ omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 /-- Spending from the income first withdraws what was due less what is left unpaid, never more than
 was due, and realizes nothing. Facts, heirs and holdings stay. The income's accounts are each listed once. -/
 theorem spendFrom_moved (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
-    (floor : Account → ℕ) (sources : List Account) (once : sources.Nodup) (due : ℕ) (method : FundingMethod := .ordered) :
-    let spent := h.spendFrom order floor sources due method
+    (floor : Account → ℕ) (sources : List Account) (once : sources.Nodup) (due : ℕ) :
+    let spent := h.spendFrom order floor sources due
     Moved h spent.1 spent.2.1 0 (due - spent.2.2) ∧ spent.2.2 ≤ due ∧ spent.1.facts = h.facts ∧
       spent.1.heirs = h.heirs ∧ spent.1.books.holdings.holding = h.books.holdings.holding := by
   intro spent
@@ -949,10 +880,10 @@ theorem spendFrom_moved (h : Household Jurisdiction Person Account Security Wrap
     refine Books.holding_run _ _ _ _ ran fun op mem holding is => ?_
     obtain ⟨_, _, rfl⟩ := withdraws op mem
     cases is
-  obtain ⟨moved₂, le, facts₂, heirs₂, holding₂⟩ := income.spend_moved order (h.books.fundAbove floor xs due).2 method
-  have is : spent = ((income.spend order (h.books.fundAbove floor xs due).2 method).1,
-      (h.books.fundAbove floor xs due).1 ++ (income.spend order (h.books.fundAbove floor xs due).2 method).2.1,
-      (income.spend order (h.books.fundAbove floor xs due).2 method).2.2) := rfl
+  obtain ⟨moved₂, le, facts₂, heirs₂, holding₂⟩ := income.spend_moved order (h.books.fundAbove floor xs due).2
+  have is : spent = ((income.spend order (h.books.fundAbove floor xs due).2).1,
+      (h.books.fundAbove floor xs due).1 ++ (income.spend order (h.books.fundAbove floor xs due).2).2.1,
+      (income.spend order (h.books.fundAbove floor xs due).2).2.2) := rfl
   rw [is]
   dsimp only
   refine ⟨(moved₁.trans moved₂).congr (by omega) (by omega), by omega, facts₂, heirs₂, holding₂.trans holding₁⟩
@@ -974,64 +905,13 @@ theorem spendFrom_books (h : Household Jurisdiction Person Account Security Wrap
   have books : income.books = after := by simp [income, ran]
   obtain ⟨funded, ran₂, lots₂, records₂, kept₂, -⟩ :=
     Books.run_fund income.books order.accounts order.once (h.books.fundAbove floor xs due).2
-  have spent_books : spent.1.books = funded := by simp [spent, spendFrom, Household.spend, Books.fundBy, ran₂, income, xs]
+  have spent_books : spent.1.books = funded := by simp [spent, spendFrom, Household.spend, ran₂, income, xs]
   refine ⟨?_, ?_, rfl, fun account out => ?_⟩
   · rw [spent_books, records₂, books, records]
   · rw [spent_books, lots₂, books, lots]
   · rw [spent_books, kept₂ account out, books, kept account (fun found => out (by
       have := (List.mem_filter.mp found).2
       simpa using this))]
-
-/-- **Make the contributions `cs` on `date`**: each moves as much of its amount
-as its source holds into its plan, never refused, reported to the plan's
-owners. Gives the household after, the history, the payments and what was
-moved in all. -/
-def contribute (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (date : Date) :
-    List (Contribution Account) →
-      Household Jurisdiction Person Account Security Wrapper Status Item Carry ×
-        List (Books.Op Jurisdiction Person Account Security) × List (Payment Person Account Item) × ℕ
-  | [] => (h, [], [], 0)
-  | c :: rest =>
-    let drawn := h.spend ⟨[c.source], List.nodup_singleton _⟩ c.amount
-    let moved := c.amount - drawn.2.2
-    let put := drawn.1.depositIn ⟨[c.plan], List.nodup_singleton _⟩ moved
-    let later := put.1.contribute date rest
-    (later.1, drawn.2.1 ++ put.2 ++ later.2.1,
-      ((h.books.holdings.holding c.plan).ownership.divide moved).map (fun o => ⟨o.1, date, c.plan, o.2, .contributed⟩) ++
-        later.2.2.1, moved + later.2.2.2)
-
-omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-/-- **Contributions move cash between the household's accounts**: they
-deposit and withdraw exactly what they moved, realize nothing and pay nothing
-in; facts, heirs and holdings stay. -/
-theorem contribute_moved (date : Date) : ∀ (cs : List (Contribution Account))
-    (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
-    let given := h.contribute date cs
-    Moved h given.1 given.2.1 given.2.2.2 given.2.2.2 ∧ (given.2.2.1.map Payment.paidIn).sum = 0 ∧
-      given.1.facts = h.facts ∧ given.1.heirs = h.heirs ∧ given.1.books.holdings.holding = h.books.holdings.holding
-  | [], h => ⟨Moved.refl h, rfl, rfl, rfl, rfl⟩
-  | c :: rest, h => by
-    obtain ⟨moved₁, -, facts₁, heirs₁, holding₁⟩ := h.spend_moved ⟨[c.source], List.nodup_singleton _⟩ c.amount
-    obtain ⟨moved₂, -, -, holding₂, -, facts₂, heirs₂⟩ :=
-      (h.spend ⟨[c.source], List.nodup_singleton _⟩ c.amount).1.depositIn_moved ⟨[c.plan], List.nodup_singleton _⟩
-        (c.amount - (h.spend ⟨[c.source], List.nodup_singleton _⟩ c.amount).2.2)
-    obtain ⟨moved₃, paidIn, facts₃, heirs₃, holding₃⟩ := contribute_moved date rest
-      ((h.spend ⟨[c.source], List.nodup_singleton _⟩ c.amount).1.depositIn ⟨[c.plan], List.nodup_singleton _⟩
-        (c.amount - (h.spend ⟨[c.source], List.nodup_singleton _⟩ c.amount).2.2)).1
-    have deposited : ((Household.depositIn (h.spend ⟨[c.source], List.nodup_singleton _⟩ c.amount).1
-        ⟨[c.plan], List.nodup_singleton _⟩ (c.amount - (h.spend ⟨[c.source], List.nodup_singleton _⟩ c.amount).2.2)).2.map
-          Books.Op.deposited).sum = c.amount - (h.spend ⟨[c.source], List.nodup_singleton _⟩ c.amount).2.2 := by
-      simp [Household.depositIn, Books.Op.deposited]
-    rw [deposited] at moved₂
-    refine ⟨by simpa [contribute, Nat.add_comm] using (moved₁.trans moved₂).trans moved₃, ?_, ?_, ?_, ?_⟩
-    · simp only [contribute, List.map_append, List.sum_append, paidIn, Nat.add_zero]
-      refine List.sum_eq_zero fun x mem => ?_
-      obtain ⟨p, found, rfl⟩ := List.mem_map.mp mem
-      obtain ⟨_, -, rfl⟩ := List.mem_map.mp found
-      rfl
-    · simp only [contribute]; rw [facts₃, facts₂, facts₁]
-    · simp only [contribute]; rw [heirs₃, heirs₂, heirs₁]
-    · simp only [contribute]; rw [holding₃, holding₂, holding₁]
 
 omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 /-- The payments a history's withdrawals make pay out what it withdraws. -/
@@ -1091,7 +971,7 @@ theorem withdraw_moved (price : Security → ℕ) (date : Date) : ∀ (ws : List
   | w :: rest, h => by
     by_cases held : w.amount ≤ h.books.holdings.cash w.plan
     · have unpaid : (h.spend ⟨[w.plan], List.nodup_singleton _⟩ w.amount).2.2 = 0 := by
-        simp only [spend, Books.fundBy, Books.fund_unpaid, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
+        simp only [spend, Books.fund_unpaid, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
         omega
       obtain ⟨moved₁, -, facts₁, heirs₁, holding₁⟩ := h.spend_moved ⟨[w.plan], List.nodup_singleton _⟩ w.amount
       rw [unpaid, Nat.sub_zero] at moved₁

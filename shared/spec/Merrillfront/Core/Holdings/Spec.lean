@@ -15,8 +15,7 @@ shares, and a joint account's block says how many of its shares are each
 owner's. Basis is not here: what each country's law keeps about each
 taxpayer's shares is their record (`Books/Spec.lean`).
 
-* `deposit`, `withdraw` move cash in and out of the household, and
-  `transfer` from one account to another.
+* `deposit`, `withdraw` move cash in and out of the household.
 * `acquire` takes in a block, paying for it from the account's cash or not:
   its shares are divided among the account's owners by their weights
   (`Ownership.apportion`).

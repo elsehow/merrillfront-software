@@ -75,7 +75,7 @@ def stated (j : Country) (Y : TaxYear) : Option Assessment :=
 /-- The month `i` months after October 2028. -/
 def mo (i : ℕ) : Month := ⟨24345 + i⟩
 
-def out (i : ℕ) : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
+def out (i : ℕ) : Outside Country Person (Fin 2) ℕ Status Item :=
   { quote := fun _ _ => 0, events := [], pays := [pay (9 + i)] }
 
 /-- What the household does in the month: $2,000.00 of flexible spending from the taxable account. -/

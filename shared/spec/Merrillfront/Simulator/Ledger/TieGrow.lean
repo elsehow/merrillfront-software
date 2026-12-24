@@ -195,14 +195,14 @@ theorem payout_kept (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (F
     (tallies : books.ledger.Tallies) (h : Household J P (Fin N) Sec W Status Item Carry)
     (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
     (specOrder : FundingOrder (Fin N)) (refundTo : Fin N) (priced : Date → Sec → ℕ) (dues : List (TaxDue J)) (E F : ℕ)
-    (day : Date) (gift : ℕ) (tal : PayoutCorr person year R tallies h)
+    (day : Date) (tal : PayoutCorr person year R tallies h)
     (quiet : ∀ i k : Fin 2,
       receivedFigure (R.payout k) year (person i) (h.receive pays payouts).2.2.1 = 0) :
-    PayoutCorr person year R tallies (afterPayment h pays payouts specOrder refundTo priced dues E F day gift) := by
+    PayoutCorr person year R tallies (afterPayment h pays payouts specOrder refundTo priced dues E F day) := by
   refine ⟨fun i k => ?_⟩
   have fold := month_received (R.payout k) year (person i) (h.receive pays payouts).1
     (h.receive pays payouts).2.2.1 specOrder h.books.holdings.cash
-    (Household.sourcesOf (h.receive pays payouts).2.1) refundTo (h.owed + (dues.map (·.amount)).sum) (priced day) day E gift
+    (Household.sourcesOf (h.receive pays payouts).2.1) refundTo (h.owed + (dues.map (·.amount)).sum) (priced day) day
     (((h.receive pays payouts).1.payTax specOrder h.books.holdings.cash
       (Household.sourcesOf (h.receive pays payouts).2.1) refundTo (h.owed + (dues.map (·.amount)).sum)).1.spendFrom specOrder h.books.holdings.cash
       (Household.sourcesOf (h.receive pays payouts).2.1) (E + F)).2.1 h.paid

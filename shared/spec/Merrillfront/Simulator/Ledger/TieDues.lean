@@ -43,7 +43,7 @@ variable [FinEnum J] [FinEnum P]
   (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
   (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
   (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-  (o : Outside J P (Fin N) Sec W Status Rates Item)
+  (o : Outside J P (Fin N) Sec Status Item)
 
 /-- **A month keeps what it demands on account.** What was demanded on account of country `j`'s tax for
 `Y` after the month is what was before, and what the month's fresh dues demanded on account of it. -/
@@ -132,38 +132,6 @@ theorem withdraw_paid_dated (price : Sec → ℕ) (date : Date) :
       · exact withdraw_paid_dated price date rest _ x hx
     · exact withdraw_paid_dated price date rest g x hx
 
-/-- **What contributions pay is dated on their day.** -/
-theorem contribute_dated (date : Date) :
-    ∀ (cs : List (Contribution (Fin N))) (g : Household J P (Fin N) Sec W Status Item Carry),
-      ∀ x ∈ (g.contribute date cs).2.2.1, x.date = date
-  | [], g => by simp [Household.contribute]
-  | c :: rest, g => by
-    intro x hx
-    simp only [Household.contribute, List.mem_append, List.mem_map] at hx
-    rcases hx with ⟨_, -, rfl⟩ | hx
-    · rfl
-    · exact contribute_dated date rest _ x hx
-
-omit [DecidableEq J] in
-/-- **What is given in cash is dated on its day.** -/
-theorem cashGifts_dated (g : Household J P (Fin N) Sec W Status Item Carry) (date : Date) :
-    ∀ (e r : ℕ) (ops : List (Books.Op J P (Fin N) Sec)), ∀ x ∈ g.cashGifts (Item := Item) date e r ops, x.date = date
-  | _, _, [] => by simp [Household.cashGifts]
-  | e, r, op :: rest => by
-    intro x hx
-    cases op with
-    | withdraw account amount =>
-      simp only [Household.cashGifts, List.mem_append] at hx
-      rcases hx with hx | hx
-      · unfold Household.giftFrom at hx
-        split at hx
-        · simp at hx
-        · simp only [List.mem_map] at hx
-          obtain ⟨_, -, rfl⟩ := hx
-          rfl
-      · exact cashGifts_dated g date _ _ rest x hx
-    | _ => simp only [Household.cashGifts] at hx; exact cashGifts_dated g date _ _ rest x hx
-
 /-- **What is received is dated on the day of its pay or its payout**, and what is withheld from it on
 the day of its pay. -/
 theorem receive_dated [FinEnum (Fin N)] (g : Household J P (Fin N) Sec W Status Item Carry)
@@ -188,14 +156,14 @@ theorem taxYear_of_toMonth {d : Date} {month : Month} (h : d.toMonth = month) : 
 
 /-- **A month adds only records dated in its tax year**, when its pays and payouts are: the payments and
 the withholding after the month are those before it and new ones, each dated in the month's tax year. What
-the month contributes and withdraws is dated on the action's date, made only when that is in the month; what
-is drawn and given, on the action's day of the month; what is received, on its pay's or payout's day. -/
+the month withdraws is dated on the action's date, made only when that is in the month; what
+is drawn, on the action's day of the month; what is received, on its pay's or payout's day. -/
 theorem step_fresh [FinEnum J] [FinEnum P] {Rates : J → Type} {Election : Type}
     (plans : Plans J W) (identical : J → Sec → Sec → Bool)
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item)
+    (o : Outside J P (Fin N) Sec Status Item)
     (hp : ∀ p ∈ o.pays, p.date.taxYear = month.taxYear) (hpo : ∀ x ∈ o.payouts, x.date.taxYear = month.taxYear) :
     (∃ np, (step plans identical assess month law before h a o).1.paid = h.paid ++ np ∧
       ∀ p ∈ np, p.date.taxYear = month.taxYear) ∧
@@ -205,10 +173,9 @@ theorem step_fresh [FinEnum J] [FinEnum P] {Rates : J → Type} {Election : Type
   let known := Assessed.record month assessed h.assessed
   let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
   let order := h.funding plans a.funding
-  let traded := h.executeBasket law identical month o.quote o.permissions plans a o.counted
+  let traded := h.executeBasket law identical month o.quote plans a o.counted
   let basket := traded.getD (h, [])
-  let given := basket.1.contribute a.date (a.contributionsIn month)
-  let taken := given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
+  let taken := basket.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
   let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
   let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
   let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
@@ -216,13 +183,12 @@ theorem step_fresh [FinEnum J] [FinEnum P] {Rates : J → Type} {Election : Type
   let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
     (h.owed + (dues.map (·.amount)).sum)
   let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
-    (h.plan.essentials month + a.flexible) a.spending
+    (h.plan.essentials month + a.flexible)
   let received := spent.1.receive later.1 later.2
   have hpaid : (step plans identical assess month law before h a o).1.paid = h.paid ++
-      (given.2.2.1 ++ taken.2.2.1 ++ income.2.2.1 ++
+      (taken.2.2.1 ++ income.2.2.1 ++
         income.1.drawn (o.quote (a.day month)) (a.day month) first.2.1 ++
         first.1.drawn (o.quote (a.day month)) (a.day month) spent.2.1 ++
-        first.1.cashGifts (a.day month) (h.plan.essentials month) (min a.charity a.flexible) spent.2.1 ++
         received.2.2.1) := rfl
   have hwith : (step plans identical assess month law before h a o).1.withheld = withheld := rfl
   have hday : (a.day month).taxYear = month.taxYear := taxYear_of_toMonth (a.day_toMonth month).1
@@ -235,46 +201,34 @@ theorem step_fresh [FinEnum J] [FinEnum P] {Rates : J → Type} {Election : Type
   have rI := receive_dated taken.1 _ _ month.taxYear hpE hoE
   have rL := receive_dated spent.1 later.1 later.2 month.taxYear hpL hoL
   have hact : ∀ x : Date, x = a.date →
-      (a.contributionsIn month ≠ [] ∨ a.withdrawals.filter (h.makes plans month a) ≠ []) →
+      a.withdrawals.filter (h.makes plans month a) ≠ [] →
       x.taxYear = month.taxYear := by
     intro x hx hne
     rw [hx]
     by_cases hd : a.date.toMonth = month
     · exact taxYear_of_toMonth hd
-    · exfalso
-      rcases hne with hne | hne
-      · exact hne (by simp [Action.contributionsIn, hd])
-      · exact hne (List.filter_eq_nil_iff.mpr fun w _ => by simp [Household.makes, hd])
-  have hG : ∀ x ∈ given.2.2.1, x.date.taxYear = month.taxYear := by
-    intro x hx
-    refine hact x.date (contribute_dated a.date _ basket.1 x hx) (Or.inl fun e => ?_)
-    have : given.2.2.1 = [] := by
-      show (basket.1.contribute a.date (a.contributionsIn month)).2.2.1 = []
-      rw [e]; simp [Household.contribute]
-    rw [this] at hx; cases hx
+    · exact absurd (List.filter_eq_nil_iff.mpr fun w _ => by simp [Household.makes, hd]) hne
   have hT : ∀ x ∈ taken.2.2.1, x.date.taxYear = month.taxYear := by
     intro x hx
-    refine hact x.date (withdraw_paid_dated _ a.date _ given.1 x hx) (Or.inr fun e => ?_)
+    refine hact x.date (withdraw_paid_dated _ a.date _ basket.1 x hx) (fun e => ?_)
     have : taken.2.2.1 = [] := by
-      show (given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))).2.2.1 = []
+      show (basket.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))).2.2.1 = []
       rw [e]; simp [Household.withdraw]
     rw [this] at hx; cases hx
   have hTW : ∀ x ∈ taken.2.2.2.1, x.date.taxYear = month.taxYear := by
     intro x hx
-    refine hact x.date (withdraw_dated _ a.date _ given.1 x hx) (Or.inr fun e => ?_)
+    refine hact x.date (withdraw_dated _ a.date _ basket.1 x hx) (fun e => ?_)
     have : taken.2.2.2.1 = [] := by
-      show (given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))).2.2.2.1 = []
+      show (basket.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))).2.2.2.1 = []
       rw [e]; simp [Household.withdraw]
     rw [this] at hx; cases hx
   refine ⟨⟨_, hpaid, fun p hm => ?_⟩, _, hwith, fun w hm => ?_⟩
   · simp only [List.mem_append] at hm
-    rcases hm with ((((((hm | hm) | hm) | hm) | hm) | hm) | hm)
-    · exact hG p hm
+    rcases hm with ((((hm | hm) | hm) | hm) | hm)
     · exact hT p hm
     · exact rI.1 p hm
     · rw [drawn_dated _ _ _ _ p hm]; exact hday
     · rw [drawn_dated _ _ _ _ p hm]; exact hday
-    · rw [cashGifts_dated _ _ _ _ _ p hm]; exact hday
     · exact rL.1 p hm
   · simp only [List.mem_append] at hm
     rcases hm with (hm | hm) | hm
@@ -291,7 +245,7 @@ theorem step_dated [FinEnum J] [FinEnum P] {Rates : J → Type} {Election : Type
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item)
+    (o : Outside J P (Fin N) Sec Status Item)
     (hp : ∀ p ∈ o.pays, p.date.taxYear = month.taxYear) (hpo : ∀ x ∈ o.payouts, x.date.taxYear = month.taxYear)
     (d : Dated month.taxYear h) :
     Dated month.taxYear (step plans identical assess month law before h a o).1 := by

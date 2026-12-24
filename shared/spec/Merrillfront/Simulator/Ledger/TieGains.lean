@@ -313,7 +313,7 @@ theorem step_register_nil (plans : Plans J W) (identical : J → Sec → Sec →
     (assess : Assess J P (Fin N) Sec W Status Item Carry Election Rates) (month : Month)
     (law : Laws J P W Status Rates month.taxYear) (before : Laws J P W Status Rates month.taxYear.before)
     (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item)
+    (o : Outside J P (Fin N) Sec Status Item)
     (clear : TieBasket.Clear identical (TieDied.received plans identical assess month law before h a o).register) :
     (Merrillfront.step plans identical assess month law before h a { o with events := [] }).1.register =
       (TieDied.received plans identical assess month law before h a o).register := by
@@ -349,7 +349,7 @@ after, the deemed gain being the same figure on the two sides (`Tie.deemed_resid
 theorem died_gains (Rl : Reading J P Sec N) (pool : Fin 2 → ℕ)
     {s4 s5 : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool)} {year : TaxYear}
     {law : Laws J P W Status Rates year} {g x' : Household J P (Fin N) Sec W Status Item Carry}
-    {o : Outside J P (Fin N) Sec W Status Rates Item} {da : DeathArgs} {ev : books.ledger.Death}
+    {o : Outside J P (Fin N) Sec Status Item} {da : DeathArgs} {ev : books.ledger.Death}
     {e : LifeEvent P Status} {dead : Fin 2} {ops : List (Books.Op J P (Fin N) Sec)}
     (din : TieDied.DeathGain Rl pool s4 law g o da ev e dead)
     (rep : (Lots.inheritingSpec (W := W) (Z := Z) Rl pool).Rep s4.lots g.books)

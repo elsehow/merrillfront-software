@@ -392,7 +392,7 @@ def gPay : Pay Country Person (Fin 2) Item :=
   { person := .ada, date := Date.mk 2027 7 1, account := 0, amount := 400_00, item := .wages false false }
 
 /-- What comes from outside in the gain July: every security quoted at a tenth of a cent a unit. -/
-def gOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
+def gOut : Outside Country Person (Fin 2) ℕ Status Item :=
   { quote := fun _ _ => 1_000_000_000_000_000, exchange := gExchange, events := [], pays := [gPay] }
 
 /-- The taxable sale: 50,000 units of the opening lot, in slot 0. -/
@@ -584,11 +584,9 @@ theorem g_gate : TieTradeMonth.Unmatched (StepExamples.law gMonth.taxYear) ident
     (gOut.quote gAction.date) gOut.counted gAction.charges :=
   unmatched_of_none rfl (by decide +kernel)
 
-/-- The policy allows every trade. -/
-theorem g_allowed : TieOrder.ShelterAllowed spec (houseG 300_00 0) gOut.permissions where
-  sellable _ _ _ := rfl
-  buyable _ _ _ := rfl
-  not_forbidden _ _ _ := rfl
+/-- The household forbids no security a sheltered account holds. -/
+theorem g_allowed : ∀ j s, j ≠ spec.taxable → (houseG 300_00 0).plan.forbidden (spec.held j s) = false :=
+  fun _ _ _ => rfl
 
 /-- The taxable purchase of the bond sleeve, as the order lists it. -/
 theorem g_buyOf1 : TieExecute.buyOf spec gOrder 1 = [gBuy] := by
@@ -613,7 +611,6 @@ theorem g_value : Share.value 20_000 1_000_000_000_000_000 = 20_00 := by
 /-- **The gain July's basket is the order's.** -/
 theorem g_order_in (s1 : MState spec) :
     TieExecute.OrderIn spec (spec.lend gStart.lots gStart.g.tallies) gQuote gOrder (houseG 300_00 0) StepExamples.plans
-      gOut.permissions
       gOut.quote gOut.counted gDate gMonth gAction (StepExamples.law gMonth.taxYear)
       (TieOrder.shelterBuys spec gOrder gStart.g.cash.accounts s1.g.cash.accounts) := by
   rw [g_lent]
@@ -622,10 +619,7 @@ theorem g_order_in (s1 : MState spec) :
   exact
     { on_date := rfl
       dated := by decide
-      sellable := fun _ => rfl
-      buyable := fun _ => rfl
       not_forbidden := fun _ => rfl
-      no_transfers := rfl
       fee_from := rfl
       fee := rfl
       buys := by rw [g_buyOf1, g_buyOf0]; rfl
@@ -790,8 +784,6 @@ theorem g_for :
         on_account_fit := fun k => by rw [g_dues]; simp [houseG, house, TaxDue.onAccount]
         left_fits := fun h => absurd h (by decide)
         fits_jan := fun h => absurd h (by decide)
-        no_contributions := rfl
-        ordered := rfl
         no_events := rfl
         pays_early := ?_
         payouts_late := by simp [gOut]

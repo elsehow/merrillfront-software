@@ -1,7 +1,7 @@
 module
 
 public import Merrillfront.Simulator.Step.Rebalance
-public import Merrillfront.Simulator.Step.Gifts
+public import Merrillfront.Simulator.Step.Parts
 
 /-! # Cash is a passenger in the month
 
@@ -155,7 +155,7 @@ theorem holdFrom_withCash (b : Books Jurisdiction Person Account Security Wrappe
 
 /-- An operation that moves no cash and reads none. -/
 def Op.cashFree : Op Jurisdiction Person Account Security → Prop
-  | .deposit .. | .withdraw .. | .transfer .. | .acquire .. | .sell .. => False
+  | .deposit .. | .withdraw .. | .acquire .. | .sell .. => False
   | _ => True
 
 omit [FinEnum Jurisdiction] in
@@ -166,7 +166,6 @@ theorem step_withCash (b : Books Jurisdiction Person Account Security Wrapper) (
   cases op with
   | deposit account amount => exact absurd free id
   | withdraw account amount => exact absurd free id
-  | transfer source target amount => exact absurd free id
   | acquire account security acquired shares paid cost => exact absurd free id
   | sell account slot shares proceeds => exact absurd free id
   | split account slot shares =>
@@ -219,13 +218,6 @@ omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Person] [FinEnum
 theorem eq_of_parts (x y : Books Jurisdiction Person Account Security Wrapper) (holdings : x.holdings = y.holdings)
     (pools : x.pools = y.pools) (records : x.records = y.records) : x = y := by
   cases x; cases y; simp_all
-
-omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-theorem withCash_withCash (b : Books Jurisdiction Person Account Security Wrapper) (c c' : Account → ℕ) :
-    (b.withCash c).withCash c' = b.withCash c' := rfl
-
-omit [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
-theorem withCash_self (b : Books Jurisdiction Person Account Security Wrapper) : b.withCash b.holdings.cash = b := rfl
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 /-- Deposits and withdrawals change nothing but cash. -/
@@ -381,23 +373,23 @@ theorem cashOnly_run (h : Household Jurisdiction Person Account Security Wrapper
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 theorem spend_cashOnly (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
-    (due : ℕ) (method : FundingMethod) : CashOnly h (h.spend order due method).1 := by
-  obtain ⟨after, ran, -, shape, -⟩ := Books.run_fundBy h.books method order due
+    (due : ℕ) : CashOnly h (h.spend order due).1 := by
+  have shape := h.books.fund_withdraws order.accounts due
   exact cashOnly_run h _ (fun op mem => by
     obtain ⟨a, n, rfl⟩ := shape op mem
     exact ⟨a, n, Or.inr rfl⟩)
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 theorem spendFrom_cashOnly (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
-    (floor : Account → ℕ) (sources : List Account) (once : sources.Nodup) (due : ℕ) (method : FundingMethod) :
-    CashOnly h (h.spendFrom order floor sources due method).1 := by
+    (floor : Account → ℕ) (sources : List Account) (once : sources.Nodup) (due : ℕ) :
+    CashOnly h (h.spendFrom order floor sources due).1 := by
   set xs := sources.filter fun account => decide (account ∈ order.accounts) with xs_def
   obtain ⟨after, ran, -⟩ := h.books.run_fundAbove floor xs (once.filter _) due
   have first : CashOnly h { h with books := ((h.books.run (h.books.fundAbove floor xs due).1).map (·.1)).getD h.books } :=
     cashOnly_run h _ (fun op mem => by
       obtain ⟨a, n, rfl⟩ := h.books.fundAbove_withdraws floor xs due op mem
       exact ⟨a, n, Or.inr rfl⟩)
-  exact first.trans (spend_cashOnly _ order _ method)
+  exact first.trans (spend_cashOnly _ order _)
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 theorem depositIn_cashOnly (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
@@ -423,7 +415,7 @@ theorem payTax_cashOnly (order : FundingOrder Account) (floor : Account → ℕ)
     (once : sources.Nodup) (refundTo : Account) (net : ℤ)
     (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) :
     CashOnly h (h.payTax order floor sources refundTo net).1 :=
-  (spendFrom_cashOnly h order floor sources once net.toNat .ordered).trans (depositIn_cashOnly _ _ _)
+  (spendFrom_cashOnly h order floor sources once net.toNat).trans (depositIn_cashOnly _ _ _)
 
 end Household
 

@@ -19,12 +19,7 @@ alternates the two from an opening state.
 * `Lived`: a month as it went: the state at its start, the actions, what came
   from outside, the report. A path is one of these for every month.
 * `SoFar`: everything that has happened so far, at the start of a month:
-  which month it is, the law in force for every tax year, the state it is in,
-  and every month before it as it went.
-* The law in force: the opening's, for every tax year, amended by what came
-  from outside in each month before (`enact`): a month's outside events may
-  carry enactments, which take effect from the next month. So the law a month
-  runs under was announced before it began.
+  which month it is, the state it is in, and every month before it as it went.
 * `Policy`: the actions chosen from what has happened so far. It is given
   nothing else, so a policy that reads what comes from outside in a month
   before acting in it cannot be written down.
@@ -39,8 +34,7 @@ as funding reports what it cannot pay. What comes from outside in a month,
 what the actions are and what the step reports are parameters here; the step
 on the books and the household is `Simulator/Step/Spec.lean`.
 
-What is proved, for every step, way of enacting law, opening law, policy,
-opening state and scenario:
+What is proved, for every step, law, policy, opening state and scenario:
 
 1. **A policy sees only the past.** Two scenarios that agree before month `t`
    give the same knowledge at the start of month `t`, so every policy takes
@@ -53,16 +47,10 @@ opening state and scenario:
    the household has seen exactly the path's first `t` months (`soFar_past`).
 4. **Each month of a run is a step** from the household the run is in at its
    start (`path_step`), so what every step does, a run does month by month.
-5. **The law in force is announced before the month it applies to, and is
-   the same whatever the policy** (`soFar_law`): at the start of month `t` it
-   is the opening's law amended by the outside events of the months before
-   `t`, in order. Each month's step runs under it (`path_step`), so no step
-   reads a change announced in its own month or later.
-
 The second gives the first its meaning: a policy told nothing would see no
 future either. And by the type of `Step`, each month runs under the law of its
-own tax year, the year every date in it falls in (`Date.taxYear_toMonth`), as
-in force at the month's start.
+own tax year, the year every date in it falls in (`Date.taxYear_toMonth`). The
+law of every tax year is given once for the run.
 -/
 
 @[expose] public section
@@ -80,21 +68,20 @@ structure Lived (Household Outside Action Report : Type) where
   report : Report
 
 /-- Everything that has happened so far, as of the start of a month: which
-month it is, the law in force for every tax year, the state the household is
-in, and every month before it as it went, oldest first. It is all a policy may
+month it is, the state the household is in, and every month before it as it
+went, oldest first. It is all a policy may
 read. In a run, nothing in it comes from what comes from outside this month,
 which arrives after the month's actions, or in a later one
 (`Run.soFar_agree`). -/
-structure SoFar (Law : TaxYear → Type u) (Household Outside Action Report : Type) where
+structure SoFar (Household Outside Action Report : Type) where
   month : Month
-  law : (year : TaxYear) → Law year
   household : Household
   past : List (Lived Household Outside Action Report)
 
 /-- A policy: the actions a household takes at the start of a month, chosen
-from everything that has happened so far, the law in force among it. -/
-abbrev Policy (Law : TaxYear → Type u) (Household Outside Action Report : Type) :=
-  SoFar Law Household Outside Action Report → Action
+from everything that has happened so far. -/
+abbrev Policy (Household Outside Action Report : Type) :=
+  SoFar Household Outside Action Report → Action
 
 /-- The step, which is trusted. Given a month, the law of the month's tax year
 and of the year before, the state at the month's start, the actions taken then
@@ -122,51 +109,45 @@ actions in month `t`. -/
 def NonAnticipating {Outside Action : Type} (choose : Scenario Outside → ℕ → Action) : Prop :=
   ∀ p q t, (∀ i < t, p i = q i) → choose p t = choose q t
 
-/-- How what comes from outside in a month amends the law in force from the
-next month on: the enactments it carries. -/
-abbrev Enact (Law : TaxYear → Type u) (Outside : Type) :=
-  Outside → ((year : TaxYear) → Law year) → (year : TaxYear) → Law year
-
 namespace Run
 
 variable {Law : TaxYear → Type u} {Household Outside Action Report : Type}
 
 /-- What the household knows at the start of month `t` of a run of `policy`
-over `scenario`, from the plan's first month `start`, the law in force then
-for every tax year, `law`, and the `opening` state. In each month the policy
+over `scenario`, from the plan's first month `start` and the `opening` state,
+under `law`, every tax year's. In each month the policy
 chooses its actions from what has happened by the month's start; then the step
-takes them and what came from outside, under the law in force for the month's
-tax year; then the month's enactments amend the law (`enact`). -/
-def soFar (step : Step Law Household Outside Action Report) (enact : Enact Law Outside)
-    (law : (year : TaxYear) → Law year) (policy : Policy Law Household Outside Action Report) (start : Month)
-    (opening : Household) (scenario : Scenario Outside) : ℕ → SoFar Law Household Outside Action Report
-  | 0 => ⟨start, law, opening, []⟩
+takes them and what came from outside, under the law of the month's tax year. -/
+def soFar (step : Step Law Household Outside Action Report)
+    (law : (year : TaxYear) → Law year) (policy : Policy Household Outside Action Report) (start : Month)
+    (opening : Household) (scenario : Scenario Outside) : ℕ → SoFar Household Outside Action Report
+  | 0 => ⟨start, opening, []⟩
   | t + 1 =>
-    let now := soFar step enact law policy start opening scenario t
+    let now := soFar step law policy start opening scenario t
     let actions := policy now
     let month := start + t
-    let ended := step month (now.law month.taxYear) (now.law month.taxYear.before) now.household actions (scenario t)
-    ⟨start + (t + 1), enact (scenario t) now.law, ended.1, now.past ++ [⟨now.household, actions, scenario t, ended.2⟩]⟩
+    let ended := step month (law month.taxYear) (law month.taxYear.before) now.household actions (scenario t)
+    ⟨start + (t + 1), ended.1, now.past ++ [⟨now.household, actions, scenario t, ended.2⟩]⟩
 
 /-- The path a run of `policy` over `scenario` gives: month `t` as it went, from
 the state at its start to what the step reported at its end. -/
-def path (step : Step Law Household Outside Action Report) (enact : Enact Law Outside)
-    (law : (year : TaxYear) → Law year) (policy : Policy Law Household Outside Action Report) (start : Month)
+def path (step : Step Law Household Outside Action Report)
+    (law : (year : TaxYear) → Law year) (policy : Policy Household Outside Action Report) (start : Month)
     (opening : Household) (scenario : Scenario Outside) : Path Household Outside Action Report := fun t =>
-  let now := soFar step enact law policy start opening scenario t
+  let now := soFar step law policy start opening scenario t
   let actions := policy now
   let month := start + t
   ⟨now.household, actions, scenario t,
-    (step month (now.law month.taxYear) (now.law month.taxYear.before) now.household actions (scenario t)).2⟩
+    (step month (law month.taxYear) (law month.taxYear.before) now.household actions (scenario t)).2⟩
 
-variable (step : Step Law Household Outside Action Report) (enact : Enact Law Outside)
-  (law : (year : TaxYear) → Law year) (policy : Policy Law Household Outside Action Report) (start : Month)
+variable (step : Step Law Household Outside Action Report)
+  (law : (year : TaxYear) → Law year) (policy : Policy Household Outside Action Report) (start : Month)
   (opening : Household)
 
 /-- **It sees all of the past.** At the start of month `t` the household knows
 what came from outside in every month before `t`, in order, and nothing else from outside. -/
 theorem soFar_outside (scenario : Scenario Outside) (t : ℕ) :
-    (soFar step enact law policy start opening scenario t).past.map (·.outside) = (List.range t).map scenario := by
+    (soFar step law policy start opening scenario t).past.map (·.outside) = (List.range t).map scenario := by
   induction t with
   | zero => rfl
   | succ t ih => simp [soFar, ih, List.range_succ]
@@ -175,7 +156,7 @@ theorem soFar_outside (scenario : Scenario Outside) (t : ℕ) :
 the same knowledge at the start of month `t`: the same state, and every month
 before it went the same way, with the same actions, outside events and report. -/
 theorem soFar_agree (p q : Scenario Outside) (t : ℕ) (agree : ∀ i < t, p i = q i) :
-    soFar step enact law policy start opening p t = soFar step enact law policy start opening q t := by
+    soFar step law policy start opening p t = soFar step law policy start opening q t := by
   induction t with
   | zero => rfl
   | succ t ih =>
@@ -186,41 +167,31 @@ theorem soFar_agree (p q : Scenario Outside) (t : ℕ) (agree : ∀ i < t, p i =
 /-- **Look-ahead cannot be written down.** Whatever the policy, the actions it
 takes in a run do not look ahead. -/
 theorem nonAnticipating :
-    NonAnticipating fun scenario t => policy (soFar step enact law policy start opening scenario t) :=
-  fun p q t agree => congrArg policy (soFar_agree step enact law policy start opening p q t agree)
+    NonAnticipating fun scenario t => policy (soFar step law policy start opening scenario t) :=
+  fun p q t agree => congrArg policy (soFar_agree step law policy start opening p q t agree)
 
 /-- **What has happened so far is the path so far.** At the start of month `t`
 the household has seen exactly the first `t` months of the path, in order. -/
 theorem soFar_past (scenario : Scenario Outside) (t : ℕ) :
-    (soFar step enact law policy start opening scenario t).past
-      = (List.range t).map (path step enact law policy start opening scenario) := by
+    (soFar step law policy start opening scenario t).past
+      = (List.range t).map (path step law policy start opening scenario) := by
   induction t with
   | zero => rfl
   | succ t ih => simp [soFar, path, ih, List.range_succ]
 
 /-- **Each month of a run is a step.** Month `t` starts in the state the run
 is in at its start; the state at the start of the next month, and what month
-`t` reported, are what the step gives from it, under the law in force for the
-month's tax year, with the actions taken and what came from outside. So
+`t` reported, are what the step gives from it, under the law of the month's
+tax year, with the actions taken and what came from outside. So
 whatever every step does, a run does month by month. -/
 theorem path_step (scenario : Scenario Outside) (t : ℕ) :
-    let lived := path step enact law policy start opening scenario t
-    let now := soFar step enact law policy start opening scenario t
-    let ended := step (start + t) (now.law (start + t).taxYear) (now.law (start + t).taxYear.before) lived.household
+    let lived := path step law policy start opening scenario t
+    let now := soFar step law policy start opening scenario t
+    let ended := step (start + t) (law (start + t).taxYear) (law (start + t).taxYear.before) lived.household
       lived.actions lived.outside
     lived.household = now.household ∧
-      (soFar step enact law policy start opening scenario (t + 1)).household = ended.1 ∧ lived.report = ended.2 :=
+      (soFar step law policy start opening scenario (t + 1)).household = ended.1 ∧ lived.report = ended.2 :=
   ⟨rfl, rfl, rfl⟩
-
-/-- **The law in force is announced before the month it applies to, whatever
-the policy.** At the start of month `t` it is the opening's law, amended by
-what came from outside in each month before `t`, in order. -/
-theorem soFar_law (scenario : Scenario Outside) (t : ℕ) :
-    (soFar step enact law policy start opening scenario t).law
-      = (List.range t).foldl (fun law i => enact (scenario i) law) law := by
-  induction t with
-  | zero => rfl
-  | succ t ih => simp [soFar, ih, List.range_succ]
 
 end Run
 

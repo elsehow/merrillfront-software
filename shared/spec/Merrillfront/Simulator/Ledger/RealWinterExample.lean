@@ -200,11 +200,8 @@ theorem month_in (i : Fin 6) (s : MState spec) (inv : InvAt i s) :
         rw [before_eq]; clear paying paying' inv s; revert h; revert k; revert i; decide +kernel
       no_sells := rfl
       no_buys := rfl
-      no_transfers := rfl
       no_fee := rfl
-      no_contributions := rfl
       no_withdrawals := rfl
-      ordered := rfl
       pays_early := by clear paying paying' inv s; revert i; decide +kernel
       payouts_late := by simp [out]
       income := income_in i s inv

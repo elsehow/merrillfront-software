@@ -26,8 +26,7 @@ cannot be written down.
 Each operation is one of the holdings' with its records beside it, or a rule
 that sets a record's cost:
 
-* `deposit`, `withdraw`, `transfer`: cash in and out, or from one account
-  to another; no record changes.
+* `deposit`, `withdraw`: cash in and out; no record changes.
 * `acquire`: a block comes in, paid for or not; each owner's part enters their
   record in each country at that country's cost, divided among the owners by
   their shares.
@@ -492,22 +491,6 @@ theorem withdraw_accepted (b after : Books Jurisdiction Person Account Security 
     cases accepted
     exact ⟨drawn, rfl, rfl⟩
 
-/-- Move cash from one account to another; no record changes. Refused if the
-source does not hold that much. -/
-def transfer (b : Books Jurisdiction Person Account Security Wrapper) (source target : Account) (amount : ℕ) :
-    Option (Books Jurisdiction Person Account Security Wrapper) :=
-  (b.withdraw source amount).map (·.deposit target amount)
-
-/-- What an accepted transfer did: a withdrawal, then a deposit. -/
-theorem transfer_accepted (b after : Books Jurisdiction Person Account Security Wrapper) (source target : Account)
-    (amount : ℕ) (accepted : b.transfer source target amount = some after) :
-    ∃ mid : Books Jurisdiction Person Account Security Wrapper, b.holdings.withdraw source amount = some mid.holdings ∧ mid.pools = b.pools ∧ mid.records = b.records ∧
-      after = mid.deposit target amount := by
-  simp only [transfer, Option.map_eq_some_iff] at accepted
-  obtain ⟨mid, drawn, rfl⟩ := accepted
-  obtain ⟨drawn, pools, records⟩ := withdraw_accepted b mid source amount drawn
-  exact ⟨mid, drawn, pools, records, rfl⟩
-
 theorem agrees_acquire (b : Books Jurisdiction Person Account Security Wrapper) (account : Account)
     (security : Security) (acquired : Date) (shares paid : ℕ) (cost : Jurisdiction → ℕ) (pos : 0 < shares)
     (after : Holdings Person Account Security Wrapper)
@@ -737,7 +720,6 @@ def rebase (b : Books Jurisdiction Person Account Security Wrapper) (j : Jurisdi
 inductive Op (Jurisdiction Person Account Security : Type) where
   | deposit (account : Account) (amount : ℕ)
   | withdraw (account : Account) (amount : ℕ)
-  | transfer (source target : Account) (amount : ℕ)
   /-- A block acquired, paying `paid` from the account's cash, at `cost j`
   in each country `j`. -/
   | acquire (account : Account) (security : Security) (acquired : Date) (shares paid : ℕ)
@@ -797,7 +779,6 @@ def step (b : Books Jurisdiction Person Account Security Wrapper) :
       Option (Books Jurisdiction Person Account Security Wrapper × (Jurisdiction → Person → Change))
   | .deposit account amount => some (b.deposit account amount, 0)
   | .withdraw account amount => (b.withdraw account amount).map (·, 0)
-  | .transfer source target amount => (b.transfer source target amount).map (·, 0)
   | .acquire account security acquired shares paid cost => b.acquire account security acquired shares paid cost
   | .sell account slot shares paid proceeds => b.sell account slot shares paid proceeds
   | .split account slot shares => (b.split account slot shares).map (·, 0)
@@ -857,12 +838,6 @@ theorem wrapper_step (b after : Books Jurisdiction Person Account Security Wrapp
       cases drawn
       obtain ⟨-, rfl⟩ := Holdings.withdraw_accepted _ _ _ _ drawn'
       rfl
-  | transfer source target amount =>
-    simp only [step, Option.map_eq_some_iff, Prod.mk.injEq] at accepted
-    obtain ⟨after', moved, rfl, -⟩ := accepted
-    obtain ⟨mid, drawn, -, -, rfl⟩ := transfer_accepted _ _ _ _ _ moved
-    obtain ⟨-, same⟩ := Holdings.withdraw_accepted _ _ _ _ drawn
-    simp only [deposit, Holdings.deposit, same]
   | acquire account security acquired shares paid cost =>
     simp only [step, acquire] at accepted
     split at accepted
@@ -945,12 +920,6 @@ theorem holding_step (b after : Books Jurisdiction Person Account Security Wrapp
       cases drawn
       obtain ⟨-, rfl⟩ := Holdings.withdraw_accepted _ _ _ _ drawn'
       rfl
-  | transfer source target amount =>
-    simp only [step, Option.map_eq_some_iff, Prod.mk.injEq] at accepted
-    obtain ⟨after', moved, rfl, -⟩ := accepted
-    obtain ⟨mid, drawn, -, -, rfl⟩ := transfer_accepted _ _ _ _ _ moved
-    obtain ⟨-, same⟩ := Holdings.withdraw_accepted _ _ _ _ drawn
-    simp only [deposit, Holdings.deposit, same]
   | acquire account security acquired shares paid cost =>
     simp only [step, acquire] at accepted
     split at accepted
@@ -1130,11 +1099,6 @@ theorem step_record (b after : Books Jurisdiction Person Account Security Wrappe
     split at drawn
     · cases drawn
     · cases drawn; simp [Change.net]
-  | transfer source target amount =>
-    simp only [step, Option.map_eq_some_iff, Prod.mk.injEq] at accepted
-    obtain ⟨after', moved, rfl, rfl⟩ := accepted
-    obtain ⟨mid, -, -, records, rfl⟩ := transfer_accepted _ _ _ _ _ moved
-    simp [deposit, records, Change.net]
   | acquire account security acquired shares paid cost =>
     simp only [step, acquire] at accepted
     split at accepted
@@ -1424,15 +1388,6 @@ theorem step_flows (b after : Books Jurisdiction Person Account Security Wrapper
       have := b.holdings.totalCash_withdraw after'' account amount drawn'
       simp [Op.deposited, Op.withdrawn, Op.received]
       omega
-  | transfer source target amount =>
-    simp only [step, Option.map_eq_some_iff, Prod.mk.injEq] at accepted
-    obtain ⟨after', moved, rfl, rfl⟩ := accepted
-    obtain ⟨mid, drawn, -, -, rfl⟩ := transfer_accepted _ _ _ _ _ moved
-    have := b.holdings.totalCash_withdraw _ source amount drawn
-    have := mid.holdings.totalCash_deposit target amount
-    simp only [deposit, Op.deposited, Op.withdrawn, Op.received, Pi.zero_apply, Change.zero_fields, Nat.cast_zero,
-      Finset.sum_const_zero, translated_zero]
-    omega
   | acquire account security acquired shares paid cost =>
     simp only [step, acquire] at accepted
     split at accepted

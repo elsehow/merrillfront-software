@@ -285,7 +285,7 @@ theorem sumAllV_some {t : ℕ} (ht : t ≤ top) (xs : List (Option ℕ)) {s : �
           exact ⟨v :: ys, .cons rfl h1, by simp; omega, by simp; omega⟩
         · rintro ⟨_, h1, h2, h3⟩
           cases h1 with
-          | cons e h1 => 
+          | cons e h1 =>
             injection e with e; subst e
             exact ⟨_, h1, by simp at h2; omega, by simp at h3; omega⟩
       · simp only [sumAllV, Option.bind_some, sumV, fit, ↓reduceIte, Option.bind_none]
@@ -293,7 +293,7 @@ theorem sumAllV_some {t : ℕ} (ht : t ≤ top) (xs : List (Option ℕ)) {s : �
         · intro h; cases h
         · rintro ⟨_, h1, h2, h3⟩
           cases h1 with
-          | cons e h1 => 
+          | cons e h1 =>
             injection e with e; subst e
             simp at h2; omega
 
@@ -833,7 +833,7 @@ theorem growAt_parts {L : List books.postings.Account} {taxable : ℕ} {lots pay
       cases t with
       | cons e1 t' =>
         cases t' with
-        | nil => 
+        | nil =>
           exact ⟨acct, _, _, rfl, he, e0, e1, by simp at h3; omega⟩
 
 /-- Totals add when every entry grows by its own gain. -/

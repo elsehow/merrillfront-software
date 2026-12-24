@@ -217,7 +217,7 @@ specification's funding draws, when the taxable account is all the funding order
 theorem fee_taxable {b b' : Books J P (Fin N) Sec W} {k : J → P → Change} (order : FundingOrder (Fin N))
     (t : Fin N) (fee : ℕ) (hacc : order.accounts = [t]) (hr : b.run [Books.Op.withdraw t fee] = some (b', k)) :
     ∃ (fops : List (Books.Op J P (Fin N) Sec)) (k' : J → P → Change),
-      b.fundBy .ordered order fee = (fops, 0) ∧ b.run fops = some (b', k') := by
+      b.fund order.accounts fee = (fops, 0) ∧ b.run fops = some (b', k') := by
   have hle : fee ≤ b.holdings.cash t := by
     by_contra hc
     have hn : b.withdraw t fee = none := by
@@ -229,8 +229,8 @@ theorem fee_taxable {b b' : Books J P (Fin N) Sec W} {k : J → P → Change} (o
   have hb' : b' = withCash b (Function.update b.holdings.cash t (b.holdings.cash t - fee)) := by
     simp only [Books.run, hs, Option.bind_some, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hr
     exact hr.1.symm
-  have hf : b.fundBy .ordered order fee = (if fee = 0 then [] else [Books.Op.withdraw t fee], 0) := by
-    simp [Books.fundBy, hacc, Books.fund, Nat.min_eq_left hle]
+  have hf : b.fund order.accounts fee = (if fee = 0 then [] else [Books.Op.withdraw t fee], 0) := by
+    simp [hacc, Books.fund, Nat.min_eq_left hle]
   by_cases hz : fee = 0
   · subst hz
     refine ⟨[], 0, by simpa using hf, ?_⟩
@@ -301,12 +301,10 @@ theorem buyOf_ops (M : Spec J P Sec W N L) (order : books.ledger.Order) (ex : bo
 /-! ## 4. The order against the basket -/
 
 /-- **What the basket of a taxable order is told, and that it is the order's**: the specification's
-basket `a`, at the prices `prices`, the policy `policy`, the plans `plans` and the counting `exchange`,
+basket `a`, at the prices `prices`, the plans `plans` and the counting `exchange`,
 for the ledger's order `order` at `quote` on the lots `lots`, on the date `date` of the month `month`.
 * `on_date`, `dated`: the basket is dated `date`, in the month.
-* `sellable`, `buyable`: the policy lets the taxable account sell from any slot and buy each sleeve's
-  security; `not_forbidden`: the household forbids neither.
-* `no_transfers`: the basket moves no cash between accounts.
+* `not_forbidden`: the household forbids neither sleeve's security.
 * `fee_from`, `fee`: the basket's fee is paid from the taxable account, and is the order's.
 * `buys`: the basket's buys are the purchases `extra` elsewhere (the sheltered ones), then the order's
   whole units, the bonds then the stocks, of the sleeves' securities in the taxable account, each
@@ -319,15 +317,12 @@ for the ledger's order `order` at `quote` on the lots `lots`, on the date `date`
 * `priced`: each sleeve's picks are priced as `Spec.Priced` says, with the basket's charges. -/
 structure OrderIn {year : TaxYear} (M : Spec J P Sec W N L) (lots : L) (quote : Array U64 2#usize)
     (order : books.ledger.Order) (h : Household J P (Fin N) Sec W Status Item Carry)
-    (plans : Plans J W) (policy : Permissions (Fin N) Sec) (prices : Date → Sec → ℕ)
+    (plans : Plans J W) (prices : Date → Sec → ℕ)
     (exchange : Date → J → ℕ → ℕ) (date : Date) (month : Month) (a : Action J (Fin N) Sec Election)
     (_law : Laws J P W Status Rates year) (extra : List (Buy (Fin N) Sec)) : Prop where
   on_date : a.date = date
   dated : date.toMonth = month
-  sellable : ∀ slot, policy.sell M.taxable slot = true
-  buyable : ∀ s, policy.buy M.taxable (M.sleeve s) = true
   not_forbidden : ∀ s, h.plan.forbidden (M.sleeve s) = false
-  no_transfers : a.transfers = []
   fee_from : a.feeFrom = M.taxable
   fee : a.fee = order.fee.val
   buys : a.buys = extra ++ (buyOf M order 1 ++ buyOf M order 0)

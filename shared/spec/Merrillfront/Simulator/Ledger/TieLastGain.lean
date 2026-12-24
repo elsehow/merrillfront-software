@@ -244,7 +244,7 @@ def gExchangeL : Date → (j : Country) → Quote (Currency := Option Country) n
   | _, .canada => ⟨rate, parity.val, by simp [rate], by decide⟩
 
 /-- What comes from outside in the last month: May's pay, the two deaths, the quote and the exchange. -/
-def gOutL : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
+def gOutL : Outside Country Person (Fin 2) ℕ Status Item :=
   { quote := fun _ _ => gQ.val, exchange := gExchangeL, events := [benDies, adaDies], pays := [mayPay] }
 
 /-- What the last month is told, on the two sides. -/
@@ -330,11 +330,8 @@ theorem ld_in (I : books.postings.Lots Lots.Inheriting) :
       fits_jan := fun h => absurd h (by decide)
       no_sells := rfl
       no_buys := rfl
-      no_transfers := rfl
       no_fee := rfl
-      no_contributions := rfl
       no_withdrawals := rfl
-      ordered := rfl
       pays_early := ?_
       payouts_late := ?_
       income := ld_income

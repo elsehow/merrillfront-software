@@ -997,7 +997,7 @@ def mayPay : Pay Country Person (Fin 2) Item :=
   { person := .ada, date := Date.mk 2028 5 1, account := 0, amount := 1_000_00, item := .wages false false }
 
 /-- What comes from outside in May. -/
-def mayOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
+def mayOut : Outside Country Person (Fin 2) ℕ Status Item :=
   { quote := fun _ _ => 0, events := [], pays := [mayPay] }
 
 /-- What the household does in May: it spends 400 dollars of flexible spending from the taxable account. -/
@@ -1123,11 +1123,8 @@ theorem may_for (I : books.postings.Lots Lots.Inheriting) :
         fits_jan := fun h => absurd h (by decide)
         no_sells := rfl
         no_buys := rfl
-        no_transfers := rfl
         no_fee := rfl
-        no_contributions := rfl
         no_withdrawals := rfl
-        ordered := rfl
         pays_early := ?_
         payouts_late := ?_
         income := may_income
@@ -1735,7 +1732,7 @@ def julyPay : Pay Country Person (Fin 2) Item :=
   { person := .ada, date := Date.mk 2028 7 1, account := 0, amount := 1_000_00, item := .wages false false }
 
 /-- What comes from outside in July: every security quoted at a tenth of a cent a unit. -/
-def julyOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
+def julyOut : Outside Country Person (Fin 2) ℕ Status Item :=
   { quote := fun _ _ => 1_000_000_000_000_000, events := [], pays := [julyPay] }
 
 /-- The RRSP's sale: 500 units of its block. -/
@@ -1867,10 +1864,8 @@ theorem july_gate : TieTradeMonth.Unmatched (StepExamples.law july.taxYear) iden
     (julyOut.quote julyAction.date) julyOut.counted julyAction.charges :=
   unmatched_of_none rfl (by decide +kernel)
 
-theorem july_allowed : TieOrder.ShelterAllowed spec (house 300_00 0) julyOut.permissions where
-  sellable _ _ _ := rfl
-  buyable _ _ _ := rfl
-  not_forbidden _ _ _ := rfl
+theorem july_allowed : ∀ j s, j ≠ spec.taxable → (house 300_00 0).plan.forbidden (spec.held j s) = false :=
+  fun _ _ _ => rfl
 
 theorem july_s1_cash (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting → ℕ → ℕ}
     (hj : Execute.ListedJournal I U spec) {ex : books.ledger.Executed} {s1 : MState spec}
@@ -1887,7 +1882,6 @@ theorem july_order_in (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheri
     (hj : Execute.ListedJournal I U spec) (ex : books.ledger.Executed) (s1 : MState spec)
     (h : executePhase I julyState 0#usize 0#usize julyQuote julyOrder = Result.ok (.Ok ex, s1)) :
     TieExecute.OrderIn spec (spec.lend julyState.lots julyState.g.tallies) julyQuote julyOrder (house 300_00 0) StepExamples.plans
-      julyOut.permissions
       julyOut.quote julyOut.counted julyDate july julyAction (StepExamples.law july.taxYear)
       (TieOrder.shelterBuys spec julyOrder julyState.g.cash.accounts s1.g.cash.accounts) := by
   obtain ⟨-, rfl⟩ := july_s1_cash I hj h
@@ -1899,10 +1893,7 @@ theorem july_order_in (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheri
   exact
     { on_date := rfl
       dated := by decide
-      sellable := fun _ => rfl
-      buyable := fun _ => rfl
       not_forbidden := fun _ => rfl
-      no_transfers := rfl
       fee_from := rfl
       fee := rfl
       buys := rfl
@@ -2018,8 +2009,6 @@ theorem july_for (I : books.postings.Lots Lots.Inheriting) {U : Lots.Inheriting 
         on_account_fit := fun k => by rw [july_dues]; simp [house, TaxDue.onAccount]
         left_fits := fun h => absurd h (by decide)
         fits_jan := fun h => absurd h (by decide)
-        no_contributions := rfl
-        ordered := rfl
         no_events := rfl
         pays_early := ?_
         payouts_late := by simp [julyOut]
@@ -2092,7 +2081,7 @@ def decPay : Pay Country Person (Fin 2) Item :=
   { person := .ada, date := Date.mk 2028 12 1, account := 0, amount := 1_000_00, item := .wages false false }
 
 /-- What comes from outside in December. -/
-def decOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
+def decOut : Outside Country Person (Fin 2) ℕ Status Item :=
   { quote := fun _ _ => 0, events := [], pays := [decPay] }
 
 /-- What the household does in December: 400 dollars of flexible spending from the taxable account. -/
@@ -2200,11 +2189,8 @@ theorem dec_for (I : books.postings.Lots Lots.Inheriting) :
         fits_jan := fun h => absurd h (by decide)
         no_sells := rfl
         no_buys := rfl
-        no_transfers := rfl
         no_fee := rfl
-        no_contributions := rfl
         no_withdrawals := rfl
-        ordered := rfl
         pays_early := ?_
         payouts_late := by simp [decOut]
         income := dec_income
@@ -2312,7 +2298,7 @@ def febPay : Pay Country Person (Fin 2) Item :=
   { person := .ada, date := Date.mk 2029 2 1, account := 0, amount := 1_000_00, item := .wages false false }
 
 /-- What comes from outside in February. -/
-def febOut : Outside Country Person (Fin 2) ℕ Wrapper Status Rates Item :=
+def febOut : Outside Country Person (Fin 2) ℕ Status Item :=
   { quote := fun _ _ => 0, events := [], pays := [febPay] }
 
 /-- What the household does in February: 400 dollars of flexible spending from the taxable account. -/
@@ -2515,11 +2501,8 @@ theorem feb_for (I : books.postings.Lots Lots.Inheriting) :
         fits_jan := fun h => absurd h (by decide)
         no_sells := rfl
         no_buys := rfl
-        no_transfers := rfl
         no_fee := rfl
-        no_contributions := rfl
         no_withdrawals := rfl
-        ordered := rfl
         pays_early := ?_
         payouts_late := by simp [febOut]
         income := feb_income

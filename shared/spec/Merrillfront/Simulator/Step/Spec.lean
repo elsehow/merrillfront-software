@@ -1,7 +1,6 @@
 module
 
 public import Merrillfront.Simulator.Step.Rebalance
-public import Merrillfront.Simulator.Step.Gifts
 public import Merrillfront.Simulator.Step.Passenger
 
 /-! # The monthly step and its accounting -/
@@ -160,9 +159,7 @@ acquisitions count against whose losses is read from the facts
 (`Household.matching`). In order: when the month's start is the first by which
 every loss of the year before is decided (`Laws.assessing`), that year's tax,
 assessed under that year's law on the household as the month begins; the
-basket, including its transfers and fee, if it is
-permitted and the books accept it, and otherwise nothing; the contributions and then the
-withdrawals, on the basket's day, if it is in the month, each withdrawal only
+basket, including its fee, if the books accept it, and otherwise nothing; the withdrawals, on the basket's day, if it is in the month, each withdrawal only
 from a plan, or a payout withholding nothing (`Household.makes`), what is
 withheld from it paid on account of the owners' tax; the month's income, from outside and from the shares held,
 each deposited in its account, what is dated on or before the action's day
@@ -194,17 +191,16 @@ each payment to or from each person, which the household keeps. -/
 def step (plans : Plans Jurisdiction Wrapper) (identical : Jurisdiction → Security → Security → Bool)
     (assess : Assess Jurisdiction Person Account Security Wrapper Status Item Carry Election Rates) :
     Step (Laws Jurisdiction Person Wrapper Status Rates) (Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-      (Outside Jurisdiction Person Account Security Wrapper Status Rates Item) (Action Jurisdiction Account Security Election)
+      (Outside Jurisdiction Person Account Security Status Item) (Action Jurisdiction Account Security Election)
       (Reported Jurisdiction Person Account Item) :=
   fun month law before h a o =>
     let assessed := if Laws.assessing month before then some (assess month.taxYear.before before h a.elections) else none
     let known := Assessed.record month assessed h.assessed
     let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
     let order := h.funding plans a.funding
-    let traded := h.executeBasket law identical month o.quote o.permissions plans a o.counted
+    let traded := h.executeBasket law identical month o.quote plans a o.counted
     let basket := traded.getD (h, [])
-    let given := basket.1.contribute a.date (a.contributionsIn month)
-    let taken := given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
+    let taken := basket.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
     let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
     let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
     let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
@@ -213,17 +209,16 @@ def step (plans : Plans Jurisdiction Wrapper) (identical : Jurisdiction → Secu
     let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
       (h.owed + (dues.map (·.amount)).sum)
     let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
-      (h.plan.essentials month + a.flexible) a.spending
+      (h.plan.essentials month + a.flexible)
     let received := spent.1.receive later.1 later.2
     let died := received.1.liveAll law o.quote o.counted o.events
     let settled := died.1.settle law identical (month + 1).first
-    let paid := given.2.2.1 ++ taken.2.2.1 ++ income.2.2.1 ++
+    let paid := taken.2.2.1 ++ income.2.2.1 ++
       income.1.drawn (o.quote (a.day month)) (a.day month) first.2.1 ++
       first.1.drawn (o.quote (a.day month)) (a.day month) spent.2.1 ++
-      first.1.cashGifts (a.day month) (h.plan.essentials month) (min a.charity a.flexible) spent.2.1 ++
       received.2.2.1
     let spending := h.plan.essentials month + a.flexible - spent.2.2
-    let history := basket.2 ++ given.2.1 ++ taken.2.1 ++ income.2.1 ++ first.2.1 ++ spent.2.1 ++ received.2.1 ++
+    let history := basket.2 ++ taken.2.1 ++ income.2.1 ++ first.2.1 ++ spent.2.1 ++ received.2.1 ++
       died.2 ++ settled.2
     ({ settled.1 with
         paid := h.paid ++ paid, carried := (assessed.map fun r => r.carried).getD h.carried, assessed := known,
@@ -232,9 +227,8 @@ def step (plans : Plans Jurisdiction Wrapper) (identical : Jurisdiction → Secu
         fun j member => (settled.1.register.realized j member).drop (h.register.realized j member).length,
         ⟨min (h.plan.essentials month) spending, h.plan.essentials month - min (h.plan.essentials month) spending⟩,
         ⟨spending - min (h.plan.essentials month) spending, a.flexible - (spending - min (h.plan.essentials month) spending)⟩,
-        ⟨traded.isNone, if a.date.toMonth = month then [] else a.contributions,
-          a.withdrawals.filter (!h.makes plans month a ·)⟩,
-        paid, dues, given.2.2.2, taken.2.2.2.2, if traded.isSome then a.fee else 0,
+        ⟨traded.isNone, a.withdrawals.filter (!h.makes plans month a ·)⟩,
+        paid, dues, taken.2.2.2.2, if traded.isSome then a.fee else 0,
         taken.2.2.2.1 ++ income.2.2.2 ++ received.2.2.2, first.2.2.1, first.2.2.2,
         fun j => (history.map (Books.Op.received j)).sum,
         fun member => (settled.1.register.sold member).drop (h.register.sold member).length⟩)
@@ -246,22 +240,22 @@ variable (plans : Plans Jurisdiction Wrapper) (identical : Jurisdiction → Secu
   (law : Laws Jurisdiction Person Wrapper Status Rates month.taxYear)
   (before : Laws Jurisdiction Person Wrapper Status Rates month.taxYear.before)
   (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-  (a : Action Jurisdiction Account Security Election) (o : Outside Jurisdiction Person Account Security Wrapper Status Rates Item)
+  (a : Action Jurisdiction Account Security Election) (o : Outside Jurisdiction Person Account Security Status Item)
 
 omit [FinEnum Person] [FinEnum Account] in
 /-- The basket, made or refused, moves the books by a history that pays for
 what it acquires and brings nothing in, and leaves facts, heirs and holdings. -/
 theorem basket_moved :
-    let traded := h.executeBasket law identical month o.quote o.permissions plans a o.counted
+    let traded := h.executeBasket law identical month o.quote plans a o.counted
     let basket := traded.getD (h, [])
     Household.Moved h basket.1 basket.2 0 (if traded.isSome then a.fee else 0) ∧
       basket.1.facts = h.facts ∧ basket.1.heirs = h.heirs ∧
       basket.1.books.holdings.holding = h.books.holdings.holding := by
-  cases ok : h.executeBasket law identical month o.quote o.permissions plans a o.counted with
+  cases ok : h.executeBasket law identical month o.quote plans a o.counted with
   | none => exact ⟨.refl h, rfl, rfl, rfl⟩
   | some result =>
     unfold Household.executeBasket at ok
-    exact (h.rebalance_moved law identical month o.quote _ _ _ result.1 result.2 ok).2.2
+    exact (h.rebalance_moved law identical month o.quote _ _ result.1 result.2 ok).2
 
 /-- The month's parts, one after another, up to the settling: the month's tax
 paid before the spending. -/
@@ -270,10 +264,9 @@ theorem step_moved :
     let known := Assessed.record month assessed h.assessed
     let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
     let order := h.funding plans a.funding
-    let traded := h.executeBasket law identical month o.quote o.permissions plans a o.counted
+    let traded := h.executeBasket law identical month o.quote plans a o.counted
     let basket := traded.getD (h, [])
-    let given := basket.1.contribute a.date (a.contributionsIn month)
-    let taken := given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
+    let taken := basket.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
     let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
     let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
     let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
@@ -282,15 +275,15 @@ theorem step_moved :
     let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
       (h.owed + (dues.map (·.amount)).sum)
     let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
-      (h.plan.essentials month + a.flexible) a.spending
+      (h.plan.essentials month + a.flexible)
     let received := spent.1.receive later.1 later.2
     let died := received.1.liveAll law o.quote o.counted o.events
     let settled := died.1.settle law identical (month + 1).first
-    Household.Moved h settled.1 (basket.2 ++ given.2.1 ++ taken.2.1 ++ income.2.1 ++ first.2.1 ++ spent.2.1 ++ received.2.1 ++
+    Household.Moved h settled.1 (basket.2 ++ taken.2.1 ++ income.2.1 ++ first.2.1 ++ spent.2.1 ++ received.2.1 ++
           died.2 ++ settled.2)
-        (given.2.2.2 + (taken.2.1.map Books.Op.deposited).sum + (income.2.1.map Books.Op.deposited).sum +
+        ((taken.2.1.map Books.Op.deposited).sum + (income.2.1.map Books.Op.deposited).sum +
           first.2.2.2 + (received.2.1.map Books.Op.deposited).sum)
-        ((if traded.isSome then a.fee else 0) + given.2.2.2 + taken.2.2.2.2 + first.2.2.1.paid +
+        ((if traded.isSome then a.fee else 0) + taken.2.2.2.2 + first.2.2.1.paid +
           (h.plan.essentials month + a.flexible - spent.2.2)) ∧
       spent.2.2 ≤ h.plan.essentials month + a.flexible ∧
       settled.1.facts = o.events.foldl (fun facts e => e.apply facts) h.facts ∧ settled.1.heirs = h.heirs ∧
@@ -301,25 +294,23 @@ theorem step_moved :
       (received.2.1.map Books.Op.deposited).sum + (received.2.2.2.map (·.amount)).sum = (received.2.2.1.map Payment.paidIn).sum ∧
       (taken.2.1.map Books.Op.deposited).sum + (taken.2.2.2.1.map (·.amount)).sum = taken.2.2.2.2 ∧
       (taken.2.2.1.map Payment.paidIn).sum = 0 := by
-  intro assessed known early order traded basket given taken income later withheld dues first spent received died settled
+  intro assessed known early order traded basket taken income later withheld dues first spent received died settled
   obtain ⟨moved₁, facts₁, heirs₁, holding₁⟩ := basket_moved plans identical month law h a o
-  obtain ⟨moved₀, -, facts₀, heirs₀, holding₀⟩ := Household.contribute_moved a.date (a.contributionsIn month) basket.1
   obtain ⟨moved₆, net, -, paidIn, facts₆, heirs₆, holding₆⟩ :=
-    Household.withdraw_moved (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a)) given.1
+    Household.withdraw_moved (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a)) basket.1
   obtain ⟨moved₈, gross₈, facts₈, heirs₈, holding₈⟩ := Household.receive_moved taken.1 (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
   obtain ⟨moved₇, -, -, holding₇, -, facts₇, heirs₇, owed₇, each₇, -⟩ :=
     Household.payTax_moved order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
       (Household.sourcesOf_nodup _) a.refundTo (h.owed + (dues.map (·.amount)).sum) income.1
   obtain ⟨moved₂, le, facts₂, heirs₂, holding₂⟩ := first.1.spendFrom_moved order taken.1.books.holdings.cash
-    (Household.sourcesOf income.2.1) (Household.sourcesOf_nodup _) (h.plan.essentials month + a.flexible) a.spending
+    (Household.sourcesOf income.2.1) (Household.sourcesOf_nodup _) (h.plan.essentials month + a.flexible)
   obtain ⟨moved₃, gross, facts₃, heirs₃, holding₃⟩ := Household.receive_moved spent.1 later.1 later.2
   obtain ⟨moved₄, facts₄, heirs₄, holding₄⟩ := Household.liveAll_moved law o.quote o.counted o.events received.1
   obtain ⟨moved₅, facts₅, heirs₅, holding₅⟩ := died.1.settle_moved law identical (month + 1).first
   replace moved₇ : Household.Moved income.1 first.1 first.2.1 first.2.2.2 first.2.2.1.paid := moved₇
   replace moved₂ : Household.Moved first.1 spent.1 spent.2.1 0 (h.plan.essentials month + a.flexible - spent.2.2) := moved₂
   replace moved₁ : Household.Moved h basket.1 basket.2 0 (if traded.isSome then a.fee else 0) := moved₁
-  replace moved₀ : Household.Moved basket.1 given.1 given.2.1 given.2.2.2 given.2.2.2 := moved₀
-  replace moved₆ : Household.Moved given.1 taken.1 taken.2.1 (taken.2.1.map Books.Op.deposited).sum taken.2.2.2.2 := moved₆
+  replace moved₆ : Household.Moved basket.1 taken.1 taken.2.1 (taken.2.1.map Books.Op.deposited).sum taken.2.2.2.2 := moved₆
   replace net : (taken.2.1.map Books.Op.deposited).sum + (taken.2.2.2.1.map (·.amount)).sum = taken.2.2.2.2 := net
   replace paidIn : (taken.2.2.1.map Payment.paidIn).sum = 0 := paidIn
   replace le : spent.2.2 ≤ h.plan.essentials month + a.flexible := le
@@ -331,12 +322,12 @@ theorem step_moved :
   replace gross₈ : (income.2.1.map Books.Op.deposited).sum + (income.2.2.2.map (·.amount)).sum =
     (income.2.2.1.map Payment.paidIn).sum := gross₈
   refine ⟨by
-      refine ((((((((moved₁.trans moved₀).trans moved₆).trans moved₈).trans moved₇).trans moved₂).trans moved₃).trans
+      refine (((((((moved₁.trans moved₆).trans moved₈).trans moved₇).trans moved₂).trans moved₃).trans
         moved₄).trans moved₅).congr ?_ ?_ <;> omega,
     le, ?_, heirs₅.trans (heirs₄.trans (heirs₃.trans (heirs₂.trans (heirs₇.trans (heirs₈.trans
-      (heirs₆.trans (heirs₀.trans heirs₁))))))), fun none => ?_, owed₇, each₇, gross₈, gross, net, paidIn⟩
-  · rw [facts₅, facts₄, facts₃, facts₂, facts₇, facts₈, facts₆, facts₀, facts₁]
-  · rw [holding₅, holding₄ none, holding₃, holding₂, holding₇, holding₈, holding₆, holding₀, holding₁]
+      (heirs₆.trans heirs₁)))))), fun none => ?_, owed₇, each₇, gross₈, gross, net, paidIn⟩
+  · rw [facts₅, facts₄, facts₃, facts₂, facts₇, facts₈, facts₆, facts₁]
+  · rw [holding₅, holding₄ none, holding₃, holding₂, holding₇, holding₈, holding₆, holding₁]
 
 omit [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account]
   [FinEnum Person] [FinEnum Account] in
@@ -381,10 +372,9 @@ theorem step_taxed :
     let known := Assessed.record month assessed h.assessed
     let early : Date → Bool := fun d => decide (d.days ≤ (a.day month).days)
     let order := h.funding plans a.funding
-    let traded := h.executeBasket law identical month o.quote o.permissions plans a o.counted
+    let traded := h.executeBasket law identical month o.quote plans a o.counted
     let basket := traded.getD (h, [])
-    let given := basket.1.contribute a.date (a.contributionsIn month)
-    let taken := given.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
+    let taken := basket.1.withdraw (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a))
     let income := taken.1.receive (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
     let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
     let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
@@ -393,17 +383,17 @@ theorem step_taxed :
     let first := income.1.payTax order taken.1.books.holdings.cash (Household.sourcesOf income.2.1) a.refundTo
       (h.owed + (dues.map (·.amount)).sum)
     let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
-      (h.plan.essentials month + a.flexible) a.spending
+      (h.plan.essentials month + a.flexible)
     let received := spent.1.receive later.1 later.2
     let died := received.1.liveAll law o.quote o.counted o.events
     let settled := died.1.settle law identical (month + 1).first
     let after := (step plans identical assess month law before h a o).1
     let r := (step plans identical assess month law before h a o).2
-    Household.Moved h after (basket.2 ++ given.2.1 ++ taken.2.1 ++ income.2.1 ++ first.2.1 ++ spent.2.1 ++ received.2.1 ++
+    Household.Moved h after (basket.2 ++ taken.2.1 ++ income.2.1 ++ first.2.1 ++ spent.2.1 ++ received.2.1 ++
           died.2 ++ settled.2)
-        (given.2.2.2 + (taken.2.1.map Books.Op.deposited).sum + (income.2.1.map Books.Op.deposited).sum +
+        ((taken.2.1.map Books.Op.deposited).sum + (income.2.1.map Books.Op.deposited).sum +
           first.2.2.2 + (received.2.1.map Books.Op.deposited).sum)
-        ((if traded.isSome then a.fee else 0) + given.2.2.2 + taken.2.2.2.2 + first.2.2.1.paid +
+        ((if traded.isSome then a.fee else 0) + taken.2.2.2.2 + first.2.2.1.paid +
           (h.plan.essentials month + a.flexible - spent.2.2)) ∧
       spent.2.2 ≤ h.plan.essentials month + a.flexible ∧ after.register = settled.1.register ∧
       after.facts = o.events.foldl (fun facts e => e.apply facts) h.facts ∧ after.heirs = h.heirs ∧
@@ -417,29 +407,24 @@ theorem step_taxed :
       (r.withheld.map (·.amount)).sum =
         (taken.2.2.2.1.map (·.amount)).sum + (income.2.2.2.map (·.amount)).sum + (received.2.2.2.map (·.amount)).sum ∧
       r.essentials.paid + r.flexible.paid = h.plan.essentials month + a.flexible - spent.2.2 ∧
-      r.fee = (if traded.isSome then a.fee else 0) ∧ r.contributed = given.2.2.2 ∧ r.withdrawn = taken.2.2.2.2 ∧
+      r.fee = (if traded.isSome then a.fee else 0) ∧ r.withdrawn = taken.2.2.2.2 ∧
       (income.2.1.map Books.Op.deposited).sum + (income.2.2.2.map (·.amount)).sum = (income.2.2.1.map Payment.paidIn).sum ∧
       (received.2.1.map Books.Op.deposited).sum + (received.2.2.2.map (·.amount)).sum = (received.2.2.1.map Payment.paidIn).sum ∧
       (taken.2.1.map Books.Op.deposited).sum + (taken.2.2.2.1.map (·.amount)).sum = taken.2.2.2.2 ∧
       (taken.2.2.1.map Payment.paidIn).sum = 0 := by
-  intro assessed known early order traded basket given taken income later withheld dues first spent received died settled after r
+  intro assessed known early order traded basket taken income later withheld dues first spent received died settled after r
   obtain ⟨moved, le, facts, heirs, holding, owed₁, each, gross₁, gross, net, drawn⟩ := step_moved plans identical assess month law before h a o
   have whole := moved.books (h₂ := after) rfl rfl rfl
-  have paidIs : r.paid = given.2.2.1 ++ taken.2.2.1 ++ income.2.2.1 ++
+  have paidIs : r.paid = taken.2.2.1 ++ income.2.2.1 ++
       income.1.drawn (o.quote (a.day month)) (a.day month) first.2.1 ++
       first.1.drawn (o.quote (a.day month)) (a.day month) spent.2.1 ++
-      first.1.cashGifts (a.day month) (h.plan.essentials month) (min a.charity a.flexible) spent.2.1 ++
       received.2.2.1 := rfl
-  have g0 : (given.2.2.1.map Payment.paidIn).sum = 0 :=
-    (Household.contribute_moved a.date (a.contributionsIn month) basket.1).2.1
   have f0 : ((income.1.drawn (o.quote (a.day month)) (a.day month) first.2.1).map Payment.paidIn).sum = 0 :=
     Household.drawn_paidIn _ _ _ _
   have d0 : ((first.1.drawn (o.quote (a.day month)) (a.day month) spent.2.1).map Payment.paidIn).sum = 0 :=
     Household.drawn_paidIn _ _ _ _
-  have c0 : ((first.1.cashGifts (a.day month) (h.plan.essentials month) (min a.charity a.flexible) spent.2.1).map
-      Payment.paidIn).sum = 0 := Household.cashGifts_paidIn _ _ _ _ _
   replace drawn : (taken.2.2.1.map Payment.paidIn).sum = 0 := drawn
-  refine ⟨whole, le, rfl, facts, heirs, holding, rfl, rfl, owed₁, each, rfl, ?_, rfl, rfl, ?_, ?_, rfl, rfl, rfl,
+  refine ⟨whole, le, rfl, facts, heirs, holding, rfl, rfl, owed₁, each, rfl, ?_, rfl, rfl, ?_, ?_, rfl, rfl,
     gross₁, gross, net, drawn⟩
   · rw [paidIs]
     simp only [List.map_append, List.sum_append]
@@ -452,14 +437,12 @@ theorem step_taxed :
 
 /-- **The books move by one history, as reported.** In a month the books run
 one history: the basket's trades and the matches settled before each, the
-contributions and the withdrawals from plans, the spending's withdrawals, the
+withdrawals from plans, the spending's withdrawals, the
 income's deposits, each death's step-ups, deemed sales and passing, the
 matches settled at the month's end, and each tax payment's withdrawals and
 each refund's deposit. It deposits exactly the income
-reported paid in, the tax refunded, what was contributed and what was
-withdrawn from plans, less what was withheld at source; withdraws exactly the
-spending, the tax paid, what was contributed and what was withdrawn from
-plans, less what was withheld, which left with its payer; counts, in each country, what its
+reported paid in, the tax refunded and what was withdrawn from plans, less what was withheld at source; withdraws exactly the
+spending, the tax paid and what was withdrawn from plans, less what was withheld, which left with its payer; counts, in each country, what its
 purchases and sales are beyond the cash they moved (`translated`); and reports, for each country and
 member, what the step reports; and each member's record grows by exactly the
 gains reported, which add up to what the history reports them realizing. -/
@@ -469,14 +452,14 @@ theorem step_books :
       (∀ op ∈ ops, op.acquires h.plan.forbidden = false) ∧
       (∀ j, (ops.map (Books.Op.received j)).sum = after.2.translated j) ∧
       (ops.map Books.Op.deposited).sum + (after.2.withheld.map (·.amount)).sum =
-        (after.2.paid.map Payment.paidIn).sum + after.2.refunded + after.2.contributed + after.2.withdrawn ∧
+        (after.2.paid.map Payment.paidIn).sum + after.2.refunded + after.2.withdrawn ∧
       (ops.map Books.Op.withdrawn).sum + (after.2.withheld.map (·.amount)).sum =
-        after.2.essentials.paid + after.2.flexible.paid + after.2.fee + after.2.taxPaid + after.2.contributed + after.2.withdrawn ∧
+        after.2.essentials.paid + after.2.flexible.paid + after.2.fee + after.2.taxPaid + after.2.withdrawn ∧
       (∀ j member, after.1.register.realized j member = h.register.realized j member ++ after.2.realized j member ∧
         ((after.2.realized j member).map (·.gain)).sum = (after.2.changes j member).gain) ∧
       ∀ member, after.1.register.sold member = h.register.sold member ++ after.2.sold member := by
   obtain ⟨⟨⟨changes, ran, each, sold⟩, inside, deposited, paid, -⟩, -, register, -, -, -, -, -, -, -, -, pays, refunded, taxPaid, withheld,
-      essentials, fee, contributed, withdrawn, gross₁, gross, net, drawn⟩ :=
+      essentials, fee, withdrawn, gross₁, gross, net, drawn⟩ :=
     step_taxed plans identical assess month law before h a o
   have changed : (step plans identical assess month law before h a o).2.changes = changes := by
     have : (step plans identical assess month law before h a o).2.changes = ((h.books.run _).map (·.2)).getD 0 := rfl
@@ -720,25 +703,25 @@ def ending (assess : Assess Jurisdiction Person Account Security Wrapper Status 
 namespace Run
 
 variable (law : (year : TaxYear) → Laws Jurisdiction Person Wrapper Status Rates year)
-  (policy : Policy (Laws Jurisdiction Person Wrapper Status Rates) (Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (Outside Jurisdiction Person Account Security Wrapper Status Rates Item)
+  (policy : Policy (Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (Outside Jurisdiction Person Account Security Status Item)
     (Action Jurisdiction Account Security Election) (Reported Jurisdiction Person Account Item))
   (start : Month) (opening : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-  (scenario : Scenario (Outside Jurisdiction Person Account Security Wrapper Status Rates Item))
+  (scenario : Scenario (Outside Jurisdiction Person Account Security Status Item))
 
 /-- **The books balance over a whole run.** For any policy and any scenario,
 each country's cash plus every member's cost there at the start of month `t`
 is the opening's, moved by what every month before it reported: what it
 stepped up and realized, less what it denied and the spending paid. -/
 theorem balances [Fintype Person] (t : ℕ) (j : Jurisdiction) :
-    let now := (soFar (step plans identical assess) Outside.enact law policy start opening scenario t).household
+    let now := (soFar (step plans identical assess) law policy start opening scenario t).household
     (now.books.holdings.totalCash : ℤ) + ∑ member, ((now.books.records j member).basis : ℤ)
       = opening.books.holdings.totalCash + ∑ member, ((opening.books.records j member).basis : ℤ)
-        + ∑ i ∈ Finset.range t, (path (step plans identical assess) Outside.enact law policy start opening scenario i).report.net j := by
+        + ∑ i ∈ Finset.range t, (path (step plans identical assess) law policy start opening scenario i).report.net j := by
   induction t with
   | zero => simp [soFar]
   | succ t ih =>
-    obtain ⟨state, next, report⟩ := path_step (step plans identical assess) Outside.enact law policy start opening scenario t
+    obtain ⟨state, next, report⟩ := path_step (step plans identical assess) law policy start opening scenario t
     simp only at ih ⊢
     rw [Finset.sum_range_succ, next, report, ← add_assoc, ← ih, ← state]
     exact step_balances plans identical assess _ _ _ _ _ _ j
@@ -748,14 +731,14 @@ and any scenario, each member's record in each country at the start of month
 `t` is the opening's, followed by each month's realized gains as that month
 reported them. -/
 theorem recorded (t : ℕ) (j : Jurisdiction) (member : Person) :
-    (soFar (step plans identical assess) Outside.enact law policy start opening scenario t).household.register.realized j member
+    (soFar (step plans identical assess) law policy start opening scenario t).household.register.realized j member
       = opening.register.realized j member
-        ++ (List.range t).flatMap fun i => (path (step plans identical assess) Outside.enact law policy start opening scenario i).report.realized j member := by
+        ++ (List.range t).flatMap fun i => (path (step plans identical assess) law policy start opening scenario i).report.realized j member := by
   induction t with
   | zero => simp [soFar]
   | succ t ih =>
-    obtain ⟨state, next, report⟩ := path_step (step plans identical assess) Outside.enact law policy start opening scenario t
-    obtain ⟨_, -, -, -, -, -, each, -⟩ := step_books plans identical assess _ _ _ (path (step plans identical assess) Outside.enact law policy start opening scenario t).household _ _
+    obtain ⟨state, next, report⟩ := path_step (step plans identical assess) law policy start opening scenario t
+    obtain ⟨_, -, -, -, -, -, each, -⟩ := step_books plans identical assess _ _ _ (path (step plans identical assess) law policy start opening scenario t).household _ _
     rw [List.range_succ, List.flatMap_append, next, (each j member).1, ← report, state, ih]
     simp
 
@@ -763,14 +746,14 @@ theorem recorded (t : ℕ) (j : Jurisdiction) (member : Person) :
 and any scenario, each member's sales kept at the start of month `t` are the
 opening's, followed by each month's, as that month reported them. -/
 theorem soldSoFar (t : ℕ) (member : Person) :
-    (soFar (step plans identical assess) Outside.enact law policy start opening scenario t).household.register.sold member
+    (soFar (step plans identical assess) law policy start opening scenario t).household.register.sold member
       = opening.register.sold member
-        ++ (List.range t).flatMap fun i => (path (step plans identical assess) Outside.enact law policy start opening scenario i).report.sold member := by
+        ++ (List.range t).flatMap fun i => (path (step plans identical assess) law policy start opening scenario i).report.sold member := by
   induction t with
   | zero => simp [soFar]
   | succ t ih =>
-    obtain ⟨state, next, report⟩ := path_step (step plans identical assess) Outside.enact law policy start opening scenario t
-    obtain ⟨_, -, -, -, -, -, -, each⟩ := step_books plans identical assess _ _ _ (path (step plans identical assess) Outside.enact law policy start opening scenario t).household _ _
+    obtain ⟨state, next, report⟩ := path_step (step plans identical assess) law policy start opening scenario t
+    obtain ⟨_, -, -, -, -, -, -, each⟩ := step_books plans identical assess _ _ _ (path (step plans identical assess) law policy start opening scenario t).household _ _
     rw [List.range_succ, List.flatMap_append, next, each member, ← report, state, ih]
     simp
 
@@ -778,13 +761,13 @@ theorem soldSoFar (t : ℕ) (member : Person) :
 any scenario, the payments the household keeps at the start of month `t` are
 the opening's, followed by each month's, as that month reported them. -/
 theorem paid (t : ℕ) :
-    (soFar (step plans identical assess) Outside.enact law policy start opening scenario t).household.paid
+    (soFar (step plans identical assess) law policy start opening scenario t).household.paid
       = opening.paid ++ (List.range t).flatMap fun i =>
-          (path (step plans identical assess) Outside.enact law policy start opening scenario i).report.paid := by
+          (path (step plans identical assess) law policy start opening scenario i).report.paid := by
   induction t with
   | zero => simp [soFar]
   | succ t ih =>
-    obtain ⟨state, next, report⟩ := path_step (step plans identical assess) Outside.enact law policy start opening scenario t
+    obtain ⟨state, next, report⟩ := path_step (step plans identical assess) law policy start opening scenario t
     rw [List.range_succ, List.flatMap_append, next, step_kept, ← report, state, ih]
     simp
 
