@@ -83,8 +83,7 @@ BC428.
 What else 2025 lacks is never read by this operation: the IRA limit, its
 catch-up and the Roth catch-up wage threshold (no contribution is made), the
 RRSP dollar limit and the instalment threshold (only what a year carries
-out reads them), EI's standard benefit rate (only a projection's benefit
-reads it) and the last year of the seniors' deduction (a 2025 return is
+out reads them) and the last year of the seniors' deduction (a 2025 return is
 never projected to a later year). The federal top-up tax credit (Federal
 Worksheet, line 34990) is nil on every 2025 return the program assesses, with
 or without gifts, and is not computed.

@@ -17,12 +17,13 @@
 //!   cents, Canada's converted at the year's rate.
 
 pub use taxes::returns::sales::{LossRule, Sale, Sources};
+pub mod facet;
 pub mod figures;
 pub mod trial;
 
 pub use taxes;
 
-use cashflow::TaxFacet;
+use facet::TaxFacet;
 use figures::{cents, dollars, signed_cents};
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;

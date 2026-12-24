@@ -1,8 +1,8 @@
 //! Invented cross-border dispositions. All amounts supplied to the trial
 //! are dollars. Each linked row supplies both book gains in common cents.
-use cashflow::TaxFacet::*;
 use domain::time::Date;
 use rust_decimal::Decimal;
+use tax::engine::facet::TaxFacet::*;
 use tax::engine::{
     Sale, Sources,
     trial::{Trial, TrialPerson, TrialYear, trial_with_sales},

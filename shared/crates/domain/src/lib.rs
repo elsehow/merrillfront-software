@@ -5,7 +5,6 @@ pub mod contribution_share;
 pub mod currency;
 pub mod decimal_serde;
 pub mod id;
-pub mod rate;
 pub mod symbol;
 pub mod tax_attribution;
 pub mod time;

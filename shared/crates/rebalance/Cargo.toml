@@ -15,6 +15,5 @@ serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 portfolio = { path = "../portfolio" }
-cashflow = { path = "../cashflow" }
 domain = { path = "../domain" }
 sha2.workspace = true

@@ -1,12 +1,12 @@
 use super::{BTreeMap, Basket, Decimal, Receipt, ledger::SoldLot};
 use books::postings::{RATE, convert};
-use cashflow::TaxFacet;
 use portfolio::units::{cents, from_cents};
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use tax::engine::trial::{Trial, TrialYear, trial_with_sales};
 use tax::engine::{
     Sale,
+    facet::TaxFacet,
     figures::{dollars, signed_cents},
 };
 

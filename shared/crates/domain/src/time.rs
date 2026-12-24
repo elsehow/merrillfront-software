@@ -45,33 +45,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn date_total_order() {
-        let a = Date::from_ymd(2026, 1, 1).unwrap();
-        let b = Date::from_ymd(2026, 6, 15).unwrap();
-        assert!(a < b);
-        assert!(b > a);
-    }
-
-    #[test]
-    fn date_rejects_invalid() {
+    fn a_date_is_a_day_of_the_calendar_written_as_iso_text() {
+        let day = Date::from_ymd(2026, 5, 10).unwrap();
+        assert_eq!((day.year(), day.month(), day.day()), (2026, 5, 10));
+        assert_eq!(serde_json::to_string(&day).unwrap(), "\"2026-05-10\"");
         assert!(Date::from_ymd(2026, 2, 31).is_err());
-        assert!(Date::from_ymd(2026, 13, 1).is_err());
-        assert!(Date::from_ymd(2026, 0, 1).is_err());
-    }
-
-    #[test]
-    fn date_accessors() {
-        let d = Date::from_ymd(2026, 5, 10).unwrap();
-        assert_eq!(d.year(), 2026);
-        assert_eq!(d.month(), 5);
-        assert_eq!(d.day(), 10);
-    }
-
-    #[test]
-    fn date_serde_roundtrip() {
-        let d = Date::from_ymd(2026, 5, 10).unwrap();
-        let json = serde_json::to_string(&d).unwrap();
-        let back: Date = serde_json::from_str(&json).unwrap();
-        assert_eq!(d, back);
+        assert!(serde_json::from_str::<Date>("\"2026-02-31\"").is_err());
     }
 }

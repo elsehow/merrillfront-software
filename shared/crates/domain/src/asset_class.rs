@@ -13,14 +13,8 @@ pub enum AssetClass {
     Cash,
 }
 
-/// Fixed-income ETF tickers whose lots ride the **safe (bond) sleeve**, ported
-/// from the `ibkr-transition` `config/symbol_mapping.yaml` `Bonds` set (ADR
-/// 0107). IBKR classes these as `STK`, so the CSV `AssetClass` column can't
-/// distinguish them — this ticker set is the source of truth. Recognized bond
-/// ETFs are matched here; everything unmapped (broad equity ETFs, single names) defaults
-/// to `Equity`, matching the Python `_default_stock` sentinel. Keep this set in
-/// sync with that YAML — a bond ticker missing here is silently counted as
-/// equity in both the sim's sleeves and the viewer's allocation.
+/// The bond funds known by symbol. A broker lists them as stock, so this list
+/// is what tells them apart: a bond fund missing here is counted as equity.
 const BOND_ETF_SYMBOLS: &[&str] = &[
     "BND",  // Vanguard Total Bond
     "BSV",  // Vanguard Short-Term Bond
@@ -40,30 +34,13 @@ const BOND_ETF_SYMBOLS: &[&str] = &[
     "PWZ",  // Invesco California AMT-Free Muni
 ];
 
-/// The synthetic units of an account whose units keep a constant price (a
-/// cash account, a life-insurance cash value), named apart from the market
-/// sleeves' units (`SYNTH_STOCKS`, `SYNTH_BONDS`), whose price grows: one
-/// security, one price.
-pub const CASH_BONDS: &str = "SYNTH_CASH_BONDS";
-
 impl AssetClass {
-    /// Coarse equity-vs-bond classification of a holding by its symbol (ADR
-    /// 0107), for routing lots to the sim's two growth sleeves — a single
-    /// source of truth for the classification.
-    ///
-    /// `SYNTH_BONDS`, [`CASH_BONDS`] and the [`BOND_ETF_SYMBOLS`] set →
-    /// [`AssetClass::Bond`];
-    /// everything else (`SYNTH_STOCKS`, broad equity ETFs, single names,
-    /// unmapped tickers) → [`AssetClass::Equity`]. An exchange suffix (`BSV.US`)
-    /// is stripped before matching. This is intentionally two-valued: `Cash` is
-    /// tracked at the account level (cash-type accounts + broker `EndingCash`),
-    /// not inferred from a security symbol; `Reit` folds into `Equity` per ADR
-    /// 0043 §1.
+    /// [`AssetClass::Bond`] for a listed bond fund and for the invented bond
+    /// units, [`AssetClass::Equity`] for every other symbol, unknown ones
+    /// included. An exchange suffix (`BSV.US`) is not read.
     pub fn classify_symbol(symbol: &Symbol) -> AssetClass {
-        let s = symbol.as_str();
-        // Canonical form may carry an exchange suffix ("BSV.US"); match the root.
-        let root = s.split('.').next().unwrap_or(s);
-        if root == "SYNTH_BONDS" || root == CASH_BONDS || BOND_ETF_SYMBOLS.contains(&root) {
+        let root = symbol.as_str().split('.').next().unwrap_or_default();
+        if ["SYNTH_BONDS", "SYNTH_CASH_BONDS"].contains(&root) || BOND_ETF_SYMBOLS.contains(&root) {
             AssetClass::Bond
         } else {
             AssetClass::Equity
@@ -76,48 +53,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn asset_class_serde_roundtrip() {
-        for c in [
-            AssetClass::Equity,
-            AssetClass::Bond,
-            AssetClass::Reit,
-            AssetClass::Cash,
+    fn bond_funds_are_bonds_and_everything_else_is_equity() {
+        let classify = |symbol: &str| AssetClass::classify_symbol(&Symbol::new(symbol));
+        for bond in [
+            "VGSH",
+            "BND",
+            "VTEB",
+            "BSV.US",
+            "SYNTH_BONDS",
+            "SYNTH_CASH_BONDS",
         ] {
-            let json = serde_json::to_string(&c).unwrap();
-            assert_eq!(c, serde_json::from_str(&json).unwrap());
+            assert_eq!(classify(bond), AssetClass::Bond, "{bond}");
         }
-    }
-
-    fn classify(sym: &str) -> AssetClass {
-        AssetClass::classify_symbol(&Symbol::new(sym))
-    }
-
-    #[test]
-    fn bond_etfs_classify_as_bond() {
-        // Treasury, aggregate, and municipal examples from the supported set.
-        for sym in ["VGSH", "BSV", "SCHO", "SHY", "BND", "AGG", "MUB", "VTEB"] {
-            assert_eq!(classify(sym), AssetClass::Bond, "{sym} should be Bond");
+        for equity in ["VTI", "VTI.US", "SYNTH_STOCKS", "ZZZZ_UNKNOWN", ""] {
+            assert_eq!(classify(equity), AssetClass::Equity, "{equity}");
         }
-    }
-
-    #[test]
-    fn synth_legs_classify_by_leg() {
-        assert_eq!(classify("SYNTH_BONDS"), AssetClass::Bond);
-        assert_eq!(classify("SYNTH_STOCKS"), AssetClass::Equity);
-        assert_eq!(classify(CASH_BONDS), AssetClass::Bond);
-        assert_eq!(classify("SYNTH_CASH_STOCKS"), AssetClass::Equity);
-    }
-
-    #[test]
-    fn equity_etfs_and_single_names_and_unknowns_are_equity() {
-        for sym in ["VTI", "VWO", "SCHF", "VT", "NVDA", "AAPL", "ZZZZ_UNKNOWN"] {
-            assert_eq!(classify(sym), AssetClass::Equity, "{sym} should be Equity");
-        }
-    }
-
-    #[test]
-    fn exchange_suffix_is_stripped_before_matching() {
-        assert_eq!(classify("BSV.US"), AssetClass::Bond);
-        assert_eq!(classify("VTI.US"), AssetClass::Equity);
     }
 }

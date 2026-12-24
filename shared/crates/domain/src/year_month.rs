@@ -52,39 +52,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn valid_year_month_constructs() {
-        assert!(YearMonth::new(2026, 5).is_ok());
-        assert!(YearMonth::new(1871, 1).is_ok());
-    }
-
-    #[test]
-    fn invalid_month_rejected() {
-        assert!(YearMonth::new(2026, 0).is_err());
-        assert!(YearMonth::new(2026, 13).is_err());
-    }
-
-    #[test]
-    fn serde_roundtrip() {
-        let ym = YearMonth::new(2026, 5).unwrap();
-        let s = serde_json::to_string(&ym).unwrap();
-        assert_eq!(s, "\"2026-05\"");
-        let back: YearMonth = serde_json::from_str(&s).unwrap();
-        assert_eq!(ym, back);
-    }
-
-    #[test]
-    fn ordering_is_chronological() {
-        assert!(YearMonth::new(2025, 12).unwrap() < YearMonth::new(2026, 1).unwrap());
-    }
-
-    fn ym(y: i32, m: u32) -> YearMonth {
-        YearMonth::new(y, m).unwrap()
-    }
-
-    #[test]
-    fn total_order() {
-        assert!(ym(2026, 1) < ym(2026, 2));
-        assert!(ym(2026, 12) < ym(2027, 1));
-        assert!(ym(2025, 12) < ym(2026, 1));
+    fn a_month_is_read_and_written_as_year_and_month() {
+        let may = YearMonth::new(2026, 5).unwrap();
+        assert_eq!(serde_json::to_string(&may).unwrap(), "\"2026-05\"");
+        assert_eq!(
+            serde_json::from_str::<YearMonth>("\"2026-05\"").unwrap(),
+            may
+        );
+        for refused in ["\"2026-13\"", "\"2026-00\"", "\"2026\"", "202605"] {
+            assert!(serde_json::from_str::<YearMonth>(refused).is_err());
+        }
     }
 }

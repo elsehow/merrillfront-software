@@ -4,9 +4,9 @@
 //! simulator settles by (`taxes::returns::assess`). Short- and long-term gains
 //! keep their declared character.
 
+use super::facet::TaxFacet;
 use super::figures::dollars;
 use super::{EngineError, Sale, Sources, Tally, input, validate_sales};
-use cashflow::TaxFacet;
 use domain::time::Date;
 use rust_decimal::{Decimal, RoundingStrategy};
 use taxes::{canada, currency::half_up, returns::CanadaReturn, us};

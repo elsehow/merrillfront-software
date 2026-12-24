@@ -8,7 +8,6 @@ publish.workspace      = true
 
 [dependencies]
 domain    = { path = "../domain" }
-cashflow  = { path = "../cashflow" }
 chrono       = { workspace = true }
 rust_decimal = { workspace = true }
 serde        = { workspace = true }
