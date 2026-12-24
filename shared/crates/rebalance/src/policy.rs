@@ -3,7 +3,6 @@
 //!
 //! One parser (`validated`) and one digest (`sha256`) serve every caller, so a
 //! program that records the digest can show another ran the same section.
-use books::choice;
 use portfolio::units::exact_units;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -25,36 +24,22 @@ pub struct Band {
     pub upper_trigger: Decimal,
 }
 
+/// A share of the household in whole millionths, when it is a number of them.
+pub(crate) fn millionths(share: Decimal) -> Option<u32> {
+    exact_units(share, 6).and_then(|units| units.try_into().ok())
+}
+
 impl Band {
     /// The four bounds as millionths of the household, in the order lower
     /// trigger, lower destination, upper destination, upper trigger; none when a
     /// bound is not a whole number of millionths, or is out of range.
     pub(crate) fn millionths(&self) -> Option<[u32; 4]> {
-        let bound = |v: Decimal| exact_units(v, 6).and_then(|units| u32::try_from(units).ok());
         Some([
-            bound(self.lower_trigger)?,
-            bound(self.lower_destination)?,
-            bound(self.upper_destination)?,
-            bound(self.upper_trigger)?,
+            millionths(self.lower_trigger)?,
+            millionths(self.lower_destination)?,
+            millionths(self.upper_destination)?,
+            millionths(self.upper_trigger)?,
         ])
-    }
-
-    /// The cents of stock the band asks to sell and to buy, in that order, for
-    /// a household and its stock in whole cents; none when a bound is not a
-    /// whole number of millionths. This is the only band test, the proved
-    /// `choice::shift`.
-    ///
-    /// Stock above the upper trigger sells the least whole cents that bring it
-    /// to the upper destination or below; stock below the lower trigger buys
-    /// the least that bring it to the lower destination or above. Stock at a
-    /// trigger trades nothing. For bounds in order at most one of the two is
-    /// positive, and the shift into stock is `buy - sell`.
-    pub fn trade(&self, household_cents: u64, stock_cents: u64) -> Option<(u64, u64)> {
-        Some(choice::shift(
-            self.millionths()?,
-            household_cents,
-            stock_cents,
-        ))
     }
 }
 

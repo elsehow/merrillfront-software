@@ -156,9 +156,7 @@ pub(super) fn execute(r: &Request, basket: &Basket, rows: &Rows) -> Result<Execu
     let mut buy_rows = Vec::with_capacity(basket.buys.len());
     let mut purchases = Vec::with_capacity(basket.buys.len());
     for (o, bought) in basket.buys.iter().zip(&rows.buys) {
-        let commission =
-            crate::costs::commission(fees.min_commission, fees.commission_per_share, o.shares);
-        transaction_cost += commission + crate::costs::spread(fees.spread_rate, o.mark * o.shares);
+        transaction_cost += fees.cost(o.shares, o.mark * o.shares);
         spread_allowance += from_cents(bought.spread);
         let commission = from_cents(bought.row.commission);
         let basis = from_cents(bought.row.marked) + commission;

@@ -1,22 +1,12 @@
-//! A sleeve's lots as the proved rule reads them (`books::choice`, proved in
-//! `OneBasket.lean`, `OneBasketBand.lean` and `OneBasketCash.lean` of
-//! `shared/spec/Merrillfront/Household`) and the company steps
-//! (`books::companies`, proved in `OneBasketCompanies.lean`).
-//! This file only turns decimals and dates into its integers and its units back
-//! into shares; the order and what is sold are the proved functions'.
+//! A sleeve's lots as the proved rule reads them (`books::choice`): decimals and dates
+//! into its integers, and its units back into shares.
 //!
 //! What is rounded, and only for the walk: a price to the nearest unit of its
 //! fourteenth decimal, a cost to the nearest of its twenty-third, and a lot's
 //! shares down to their ninth. A caller may state a price converted at an
 //! exchange rate of 28 digits; the basket's rows keep the figures as stated.
-//! A sum to raise that a rounded worth covers to the unit can so take a share
-//! more or less than the stated price would. Prices of at most fourteen
-//! decimals are exact.
-//!
-//! A lot that is then worth nothing ([`worthless`]) is not offered for sale. A
-//! lot is refused, by its reference, only when ten times its worth, or its
-//! cost, passes 128 bits: with fourteen decimals, about a hundred trillion
-//! dollars.
+//! A lot is refused, by its reference, only when ten times its worth, or its
+//! cost, passes 128 bits: about a hundred trillion dollars.
 use super::Lot;
 use crate::cash_rows::{PRICE_DIGITS, SHARE_UNIT, Securities};
 use crate::gate::day;
@@ -89,11 +79,11 @@ pub(super) fn shares_of(units: u64) -> Decimal {
 /// them, and each as the proved rule reads it. A lot of a security in `kept`
 /// may not be sold to its last part of a share.
 pub(super) fn offers<'l>(
-    offered: impl Iterator<Item = &'l Lot>,
+    offered: impl Iterator<Item = &'l Lot<'l>>,
     securities: &Securities,
-    kept: &BTreeSet<String>,
+    kept: &BTreeSet<&str>,
     as_of: NaiveDate,
-) -> Result<(Vec<&'l Lot>, Vec<Offer>), String> {
+) -> Result<(Vec<&'l Lot<'l>>, Vec<Offer>), String> {
     let mut found = vec![];
     for lot in offered {
         let read = read(lot, securities[lot.symbol.as_str()], as_of);
@@ -103,7 +93,7 @@ pub(super) fn offers<'l>(
                 security: read.security,
                 price: read.price,
                 left: read.units,
-                entire: !kept.contains(&lot.symbol),
+                entire: !kept.contains(lot.symbol.as_str()),
             })
         });
         let Some(offer) = offer else {

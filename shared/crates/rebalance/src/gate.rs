@@ -1,13 +1,6 @@
-//! The wash-sale gate: which purchases a recent loss refuses, and which sales at
-//! a loss an acquisition near the order refuses. Each answer is a proved integer
-//! check of `books::basket` (`check_buys` and `near`, proved in
-//! `shared/spec/Merrillfront/Household/BrokerBasketCheck.lean` and
-//! `BrokerLossCheck.lean`). This file only turns symbols, pools and dates into
-//! their integers: a security is the index of its symbol, a day is a count of
-//! days, and the windows are the proved `REPLACEMENT_DAYS` and `SCREENING_DAYS`.
-//!
-//! The rule runs the gate before it chooses a basket and on the basket it
-//! chose; the review checks the rows it booked against the same list (`Beside`).
+//! The facts of the wash-sale gate, for the proved checks of `books::basket`: symbols,
+//! pools and dates as integers. The rule holds lots back and bars funds by them, and
+//! the review checks the rows it booked against the same list (`Beside`).
 use std::collections::{BTreeMap, BTreeSet};
 
 use books::basket::{
@@ -99,20 +92,18 @@ impl Purchases {
     pub(crate) fn new<'a>(
         index: &mut Index<'a>,
         barred: impl Iterator<Item = &'a String>,
-        recent_losses: &'a BTreeMap<String, Vec<NaiveDate>>,
+        realized: impl Iterator<Item = (&'a str, NaiveDate)>,
         related: &[Related],
         as_of: NaiveDate,
     ) -> Self {
         let barred = barred.map(|symbol| index.security(symbol)).collect();
         let mut losses = vec![];
-        for (symbol, days) in recent_losses {
+        for (symbol, date) in realized {
             let security = index.security(symbol);
             let replaced_by = related.iter().filter(|pair| pair.a == security);
             for security in std::iter::once(security).chain(replaced_by.map(|pair| pair.b)) {
-                losses.extend(days.iter().map(|d| Loss {
-                    security,
-                    day: day(*d),
-                }));
+                let day = day(date);
+                losses.push(Loss { security, day });
             }
         }
         Self {

@@ -879,8 +879,7 @@ fn a_return_needs_every_canadian_cost_and_an_owner_is_not_asserted() {
 /// Whether a loss is refused when the rule's basket for `value` is booked beside another list.
 fn refused_beside(value: &Value, change: &dyn Fn(&mut Beside)) -> bool {
     let request = serde_json::from_value(value.clone()).unwrap();
-    let (basket, mut rows) =
-        crate::rule::propose(crate::proposal::rule_request(&request).unwrap()).unwrap();
+    let (basket, mut rows) = crate::rule::propose(&request).unwrap();
     change(&mut rows.beside);
     let receipt = crate::verify::finalize(&request, &basket, &rows).unwrap();
     receipt.violations.iter().any(|v| v.kind == "wash_sale")

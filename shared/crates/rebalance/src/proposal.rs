@@ -24,19 +24,19 @@ use crate::verify::{self, Receipt, TaxContext, Weights};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RealizedTrade {
-    symbol: String,
-    date: NaiveDate,
-    result_usd: Decimal,
+    pub(crate) symbol: String,
+    pub(crate) date: NaiveDate,
+    pub(crate) result_usd: Decimal,
 }
 
 /// A fund the rule may buy, with its mark and how the books classify it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fund {
-    mark: Decimal,
+    pub(crate) mark: Decimal,
     /// Stated, and not read.
     #[serde(rename = "asset_class")]
-    _asset_class: String,
+    pub(crate) _asset_class: String,
     pub(crate) exposure: Weights,
 }
 
@@ -77,6 +77,41 @@ impl Request {
             &self.bond_buy
         }
     }
+
+    /// The Canadian pool of lot `at`, when the request states one.
+    pub(crate) fn pool(&self, at: usize) -> Option<&str> {
+        let basis = self.tax.as_ref()?.native_basis.get(&at)?;
+        Some(&basis.pool)
+    }
+
+    /// The lots the rule may sell, in the request's order. Left out are a lot of a
+    /// symbol that is not tradable, one whose price is not above zero, one whose
+    /// symbol the composition does not class as stock, REIT or bond, and one with an
+    /// identical twin (`verify::identity`), which the books cannot tell from it.
+    pub(crate) fn offered(&self) -> Vec<rule::Lot<'_>> {
+        let mut twins = BTreeMap::<_, usize>::new();
+        for lot in &self.lots {
+            *twins.entry(verify::identity(lot)).or_default() += 1;
+        }
+        let pools = pools(self);
+        let offered = (self.lots.iter().enumerate()).filter_map(|(at, lot)| {
+            let bond = match self.composition.asset_class(&lot.symbol)? {
+                AssetClass::Equity | AssetClass::Reit => false,
+                AssetClass::Bond => true,
+                _ => return None,
+            };
+            let sellable = !self.non_tradable.contains(&lot.symbol)
+                && lot.price_usd > Decimal::ZERO
+                && twins[&verify::identity(lot)] == 1;
+            sellable.then(|| rule::Lot {
+                lot: at,
+                stated: lot,
+                bond,
+                canadian_needs: canadian_needs(self, &pools, at),
+            })
+        });
+        offered.collect()
+    }
 }
 
 #[derive(Serialize)]
@@ -88,39 +123,10 @@ pub struct Proposed {
 
 /// The basket's sales in all, in US dollars: the gains they realize and the
 /// losses they harvest, each sale's result counted in one of them.
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Serialize)]
 pub struct Realized {
     pub gains_usd: Decimal,
     pub losses_usd: Decimal,
-}
-
-impl Realized {
-    fn of(basket: &Basket) -> Self {
-        let (mut gains_usd, mut losses_usd) = (Decimal::ZERO, Decimal::ZERO);
-        for sale in &basket.sells {
-            gains_usd += sale.gain_usd.max(Decimal::ZERO);
-            losses_usd += (-sale.gain_usd).max(Decimal::ZERO);
-        }
-        Self {
-            gains_usd,
-            losses_usd,
-        }
-    }
-}
-
-/// The days of the losses realized, by symbol: each trade whose result is
-/// below zero, in the order the trades are stated.
-fn recent_losses(request: &Request) -> BTreeMap<String, Vec<NaiveDate>> {
-    let mut losses = BTreeMap::<String, Vec<NaiveDate>>::new();
-    for trade in &request.realized_trades {
-        if trade.result_usd < Decimal::ZERO {
-            losses
-                .entry(trade.symbol.clone())
-                .or_default()
-                .push(trade.date);
-        }
-    }
-    losses
 }
 
 /// What a Canadian pool holds as the books post it: its shares, the three
@@ -167,110 +173,16 @@ fn canadian_needs(request: &Request, pools: &BTreeMap<&str, Pool>, at: usize) ->
     needs.max().unwrap_or(0)
 }
 
-/// The Canadian pool of lot `at`, when the request states one.
-fn pool(request: &Request, at: usize) -> Option<String> {
-    let basis = request.tax.as_ref()?.native_basis.get(&at)?;
-    Some(basis.pool.clone())
-}
-
-/// The lots the rule may sell, as each lot's index and whether it is a bond,
-/// in the request's order. Left out, and so other acquisitions: a lot of a
-/// symbol that is not tradable, a lot whose price is
-/// not above zero, a lot whose symbol the composition does not class as stock,
-/// REIT or bond, and a lot with an identical twin (`verify::identity`), which the
-/// books cannot tell from it. A lot of less than one share is offered: the rule
-/// sells it only when it exits the security.
-fn offered(request: &Request) -> Vec<(usize, bool)> {
-    let mut twins = BTreeMap::<_, usize>::new();
-    for lot in &request.lots {
-        *twins.entry(verify::identity(lot)).or_default() += 1;
-    }
-    let offered = (request.lots.iter().enumerate()).filter_map(|(at, lot)| {
-        let class = request.composition.asset_class(&lot.symbol)?;
-        let sellable = !request.non_tradable.contains(&lot.symbol)
-            && lot.price_usd > Decimal::ZERO
-            && matches!(
-                class,
-                AssetClass::Equity | AssetClass::Reit | AssetClass::Bond
-            );
-        let told_apart = twins[&verify::identity(lot)] == 1;
-        (sellable && told_apart).then_some((at, class == AssetClass::Bond))
-    });
-    offered.collect()
-}
-
-/// The rule's view of the request: the lots it may sell and the quotes, and
-/// the facts its wash-sale gate reads (every lot's symbol, Canadian pool and
-/// day of acquisition, the recent losses and what may not be bought).
-pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
-    offering(request, &offered(request))
-}
-
-/// The rule's view of the request with `offered` the lots it may sell, each a
-/// lot's index and whether it is a bond.
-fn offering(request: &Request, offered: &[(usize, bool)]) -> Result<rule::Request, String> {
-    let seen: BTreeSet<usize> = offered.iter().map(|(at, _)| *at).collect();
-    let pools = pools(request);
-    let lots = (offered.iter())
-        .map(|&(at, bond)| {
-            let lot = &request.lots[at];
-            rule::Lot {
-                lot: at,
-                symbol: lot.symbol.clone(),
-                quantity: lot.quantity,
-                price_usd: lot.price_usd,
-                basis_usd: lot.basis_usd,
-                holding_started: lot.holding_started,
-                acquired: lot.acquired,
-                pool: pool(request, at),
-                canadian_needs: canadian_needs(request, &pools, at),
-                bond,
-            }
-        })
-        .collect();
-    let other_acquisitions = request
-        .lots
-        .iter()
-        .enumerate()
-        .filter(|(at, _)| !seen.contains(at))
-        .map(|(at, lot)| rule::Acquisition {
-            symbol: lot.symbol.clone(),
-            pool: pool(request, at),
-            acquired: lot.acquired,
-        })
-        .collect();
-    let quote = |symbol: &String, fund: &Fund| rule::Quote {
-        mark: fund.mark,
-        pool: request
-            .tax
-            .as_ref()
-            .map(|tax| tax.buy_pool(symbol).to_string()),
-    };
-    Ok(rule::Request {
-        schema_version: request.schema_version,
-        as_of: request.as_of,
-        projection: request.composition.projection.clone(),
-        lots,
-        other_acquisitions,
-        recent_losses: recent_losses(request),
-        non_tradable: request.non_tradable.clone(),
-        sheltered: request.sheltered.clone(),
-        rebalancing_rule: request.rebalancing_rule.clone(),
-        max_company_drift_weight: Some(request.composition.max_company_drift_weight()),
-        stock_buy: quote(&request.rebalancing_rule.stock_fund, &request.stock_buy),
-        bond_buy: quote(&request.rebalancing_rule.bond_fund, &request.bond_buy),
-        cash_usd: request.cash_usd,
-        cash_needed_usd: request.cash_needed_usd,
-        review: request.review,
-    })
-}
-
 /// Choose the basket by rule, then book it and check it. A basket the books
 /// reject is still returned, with the receipt that names why.
 pub fn propose(request: Request) -> Result<Proposed, String> {
-    let (basket, rows) = rule::propose(rule_request(&request)?)?;
+    let (basket, rows) = rule::propose(&request)?;
     let receipt = verify::finalize(&request, &basket, &rows)?;
-    let realized = Realized::of(&basket);
+    let results = || basket.sells.iter().map(|sale| sale.gain_usd);
+    let realized = Realized {
+        gains_usd: results().map(|gain| gain.max(Decimal::ZERO)).sum(),
+        losses_usd: results().map(|gain| (-gain).max(Decimal::ZERO)).sum(),
+    };
     Ok(Proposed {
         basket,
         realized,
