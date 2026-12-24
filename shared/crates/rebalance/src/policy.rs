@@ -14,11 +14,6 @@ use std::collections::{BTreeMap, BTreeSet};
 /// may have it.
 pub const TAXABLE: &str = "taxable";
 
-/// The quote of one share that the proved postings read when a share unit is
-/// a cent: `postings::worth(n, PAR)` is `n`. The sheltered step hands the proved
-/// `postings::review_plan` cents at this quote, so its plan is in cents.
-pub const PAR: u64 = 10_000_000_000_000_000;
-
 /// Stock as a share of the household: trade when outside the triggers, to the
 /// nearer destination.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -354,16 +349,6 @@ mod tests {
             band.upper_destination,
             band.upper_trigger,
         ]
-    }
-
-    #[test]
-    fn at_par_a_share_unit_is_worth_a_cent() {
-        use books::postings::{units_for, units_to_raise, worth};
-        for n in [0, 1, 2, 99, 12_345, 987_654_321_012, u64::MAX / 3, u64::MAX] {
-            assert_eq!(worth(n, PAR), Some(n), "{n}");
-            assert_eq!(units_for(n, PAR), Some(n), "{n}");
-            assert_eq!(units_to_raise(n, PAR), Some(n), "{n}");
-        }
     }
 
     #[test]

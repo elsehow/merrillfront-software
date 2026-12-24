@@ -530,8 +530,7 @@ fn timing() {
         let plan_us = per_call((0..n).collect(), |_| sheltered_plan(&request));
         let plan = sheltered_plan(&request).unwrap();
         let screen_us = per_call((0..n).collect(), |_| {
-            let mut screen = Screen::new(&request, &plan);
-            (screen.bar(&request), screen.held_back(&request))
+            screen_of(&request, &plan).held_back(&request)
         });
         let (_, _, stock_held) = totals(&request.projection);
         let mut symbols: BTreeSet<Symbol> = stock_held.keys().cloned().collect();

@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Household.BrokerPurchases
+public import Merrillfront.Household.OneBasketSheltered
 public import Merrillfront.Simulator.Ledger.Flows
 
 /-!
@@ -38,10 +38,8 @@ structure TakesTurn (a : Sheltered) (still : ℕ) (t : Turn) : Prop where
 
 /-- **The accounts give in order**, each for what those before it left missing; `short`
 is what is missing after all of them. -/
-def Gives : List Sheltered → ℕ → List Turn → ℕ → Prop
-  | [], still, [], short => short = still
-  | a :: xs, still, t :: ts, short => TakesTurn a still t ∧ Gives xs (still - t.net.val) ts short
-  | _, _, _, _ => False
+def Gives : List Sheltered → ℕ → List Turn → ℕ → Prop :=
+  InTurn fun a still t short => TakesTurn a still t ∧ short = still - t.net.val
 
 private theorem turn_unique {a : Sheltered} {still : ℕ} {t u : Turn} (h : TakesTurn a still t)
     (h' : TakesTurn a still u) : t = u := by
@@ -62,25 +60,12 @@ private theorem turn_unique {a : Sheltered} {still : ℕ} {t u : Turn} (h : Take
     UScalar.eq_of_val_eq n⟩
 
 /-- **The accounts give in one way.** -/
-theorem gives_unique : ∀ {xs : List Sheltered} {still : ℕ} {ts us : List Turn} {s s' : ℕ},
-    Gives xs still ts s → Gives xs still us s' → ts = us ∧ s = s'
-  | [], _, [], [], _, _, h, h' => ⟨rfl, h.trans h'.symm⟩
-  | [], _, [], _ :: _, _, _, _, h' => h'.elim
-  | [], _, _ :: _, _, _, _, h, _ => h.elim
-  | _ :: _, _, [], _, _, _, h, _ => h.elim
-  | _ :: _, _, _ :: _, [], _, _, _, h' => h'.elim
-  | _ :: _, _, _ :: _, _ :: _, _, _, h, h' => by
-    obtain rfl := turn_unique h.1 h'.1
-    obtain ⟨rfl, rfl⟩ := gives_unique h.2 h'.2
-    exact ⟨rfl, rfl⟩
-
-private theorem gives_more : ∀ {xs : List Sheltered} {still : ℕ} {ts : List Turn} {s : ℕ}
-    {a : Sheltered} {t : Turn}, Gives xs still ts s → TakesTurn a s t →
-      Gives (xs ++ [a]) still (ts ++ [t]) (s - t.net.val)
-  | [], _, [], _, _, _, h, ht => by cases h; exact ⟨ht, rfl⟩
-  | [], _, _ :: _, _, _, _, h, _ => h.elim
-  | _ :: _, _, [], _, _, _, h, _ => h.elim
-  | _ :: _, _, _ :: _, _, _, _, h, ht => ⟨h.1, gives_more h.2 ht⟩
+theorem gives_unique {xs : List Sheltered} {still : ℕ} {ts us : List Turn} {s s' : ℕ}
+    (h : Gives xs still ts s) (h' : Gives xs still us s') : ts = us ∧ s = s' := by
+  refine in_turn_unique ?_ h h'
+  rintro a s t u _ _ ⟨ht, rfl⟩ ⟨hu, rfl⟩
+  obtain rfl := turn_unique ht hu
+  exact ⟨rfl, rfl⟩
 
 private theorem turn_spec (a : Sheltered) (still : U64) :
     turn a still ⦃ r => ∀ t, r = some t → TakesTurn a still.val t ⦄ := by
@@ -155,48 +140,34 @@ theorem turns_spec (accounts : Slice Sheltered) (need : U64) :
     turns accounts need ⦃ r => ∀ ts short, r = some (ts, short) →
       Gives accounts.val need.val ts.val short.val ∧
       ∀ us s, Gives accounts.val need.val us s → us = ts.val ∧ s = short.val ⦄ := by
+  suffices h : turns accounts need ⦃ r => ∀ ts short, r = some (ts, short) →
+      Gives accounts.val need.val ts.val short.val ⦄ from
+    WP.spec_mono h fun r h ts short e =>
+      ⟨h ts short e, fun us s k => gives_unique k (h ts short e)⟩
   unfold turns turns_loop
-  apply loop.spec_decr_nat
-    (measure := fun (x : alloc.vec.Vec Turn × U64 × Usize) => accounts.val.length - x.2.2.val)
-    (inv := fun (x : alloc.vec.Vec Turn × U64 × Usize) => x.2.2.val ≤ accounts.val.length ∧
-      x.1.val.length = x.2.2.val ∧
-      Gives (accounts.val.take x.2.2.val) need.val x.1.val x.2.1.val)
-  · rintro ⟨ts, still, i⟩ ⟨le, size, so_far⟩
-    replace le : i.val ≤ accounts.val.length := le
-    replace size : ts.val.length = i.val := size
-    replace so_far : Gives (accounts.val.take i.val) need.val ts.val still.val := so_far
-    simp only [turns_loop.body]
-    split
-    · rename_i lt
-      have hi : i.val < accounts.val.length := by simpa using lt
-      have most : accounts.val.length ≤ Usize.max := accounts.property
-      apply WP.spec_bind (Slice.index_usize_spec accounts i hi)
-      intro a ha
-      apply WP.spec_bind (turn_spec a still)
-      rintro (_ | t) ht
-      · simp
-      simp only
-      apply WP.spec_bind (alloc.vec.Vec.push_spec ts t (by omega))
-      intro ts1 h1
-      simp only [lift, bind_ok]
-      apply WP.spec_bind (Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac))
-      intro i1 hi1
-      replace hi1 : i1.val = i.val + 1 := by simpa using hi1
-      simp only [WP.spec_ok]
-      refine ⟨⟨by omega, by simp [h1, size, hi1], ?_⟩, by omega⟩
-      show Gives (accounts.val.take i1.val) need.val ts1.val
-        (core.num.U64.saturating_sub still t.net).val
-      rw [clipped, h1, hi1, List.take_succ_eq_append_getElem hi, ← ha]
-      exact gives_more so_far (ht t rfl)
-    · rename_i ge
-      have ge : accounts.val.length ≤ i.val := by
-        have : ¬ i.val < accounts.val.length := by simpa using ge
-        omega
-      simp only [WP.spec_ok]
-      rintro ts' short e
-      cases e
-      rw [List.take_of_length_le ge] at so_far
-      exact ⟨so_far, fun us s h => gives_unique h so_far⟩
-  · exact ⟨by simp, by simp, rfl⟩
+  apply in_turn_loop
+  intro ts still i le size
+  simp only [turns_loop.body]
+  split
+  · rename_i lt
+    have hi : i.val < accounts.val.length := by simpa using lt
+    have most : accounts.val.length ≤ Usize.max := accounts.property
+    apply WP.spec_bind (Slice.index_usize_spec accounts i hi)
+    intro a ha
+    apply WP.spec_bind (turn_spec a still)
+    rintro (_ | t) ht
+    · simp
+    simp only
+    apply WP.spec_bind (alloc.vec.Vec.push_spec ts t (by omega))
+    intro ts1 h1
+    simp only [lift, bind_ok]
+    apply WP.spec_bind (Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac))
+    intro i1 hi1
+    simp only [WP.spec_ok]
+    exact ⟨by simpa using hi1, a, t, by rw [ha]; exact List.getElem?_eq_getElem hi, h1,
+      ht t rfl, clipped _ _⟩
+  · rename_i ge
+    simp only [WP.spec_ok]
+    exact ⟨by simpa using ge, by simp⟩
 
 end Merrillfront.OneBasket

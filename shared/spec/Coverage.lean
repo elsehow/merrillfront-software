@@ -19,6 +19,7 @@ import Merrillfront.Household.OneBasket
 import Merrillfront.Household.OneBasketBand
 import Merrillfront.Household.OneBasketBuys
 import Merrillfront.Household.OneBasketCash
+import Merrillfront.Household.OneBasketSheltered
 import Merrillfront.Simulator.Funding.CashOrder
 import Merrillfront.Household.BrokerLossCheck
 import Merrillfront.Household.BrokerBandMeasure
@@ -36,7 +37,6 @@ import Merrillfront.Household.BrokerWindow
 import Merrillfront.Simulator.Ledger.Amounts
 import Merrillfront.Simulator.Ledger.Year
 import Merrillfront.Simulator.Ledger.Flows
-import Merrillfront.Simulator.Ledger.Review
 import Merrillfront.Simulator.Ledger.Journal
 import Merrillfront.Simulator.Ledger.Sleeves
 import Merrillfront.Simulator.Ledger.Figures
@@ -232,7 +232,6 @@ run_cmd do
   -- Ledger flows: withholding, what can be spent, the month's growth.
   covers ``books.postings.net_of ``Merrillfront.Simulator.Ledger.net_of_spec
   covers ``books.postings.gross_for ``Merrillfront.Simulator.Ledger.gross_for_spec
-  covers ``books.postings.value_of ``Merrillfront.Simulator.Ledger.value_of_spec
   covers ``books.postings.grown_cash ``Merrillfront.Simulator.Ledger.grown_cash_spec
   covers ``books.postings.grow ``Merrillfront.Simulator.Ledger.grow_spec
   covers ``books.postings.grow ``Merrillfront.Simulator.Ledger.grow_laws
@@ -304,9 +303,6 @@ run_cmd do
   covers ``books.ledger.left_over_loop ``Merrillfront.Simulator.Ledger.SettleUp.left_over_loop_val
   covers ``books.ledger.left_over ``Merrillfront.Simulator.Ledger.SettleUp.left_over_val
   covers ``books.ledger.settle_up ``Merrillfront.Simulator.Ledger.SettleUp.settle_up_spec
-  -- Ledger review plan: the sweep and the filling of the shift, account by account.
-  covers ``books.postings.review_plan ``Merrillfront.Simulator.Ledger.review_plan_spec
-  covers ``books.postings.review_plan_loop1 ``Merrillfront.Simulator.Ledger.review_plan_loop1_spec
   -- The draw for spending: the steps proved so far.
   covers ``books.postings.units_sold ``Merrillfront.Simulator.Ledger.units_sold_spec
   covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_spec
@@ -402,6 +398,8 @@ run_cmd do
   covers ``books.choice.shift ``Merrillfront.OneBasket.shift_spec
   covers ``books.choice.asked ``Merrillfront.OneBasket.asked_spec
   covers ``books.choice.split_spare ``Merrillfront.OneBasket.split_spare_spec
+  covers ``books.choice.invest ``Merrillfront.OneBasket.invest_spec
+  covers ``books.choice.exchange ``Merrillfront.OneBasket.exchange_spec
   covers ``books.choice.purchases ``Merrillfront.OneBasket.purchases_spec
   covers ``books.choice.order ``Merrillfront.OneBasket.order_spec
   covers ``books.choice.book ``Merrillfront.OneBasket.book_spec

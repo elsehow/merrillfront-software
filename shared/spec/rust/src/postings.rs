@@ -320,22 +320,6 @@ fn narrow(x: i128) -> Result<i64, Fault> {
     }
 }
 
-/// What the sleeve of an account would pay if sold whole. `lots` is what the
-/// taxable account's lots would pay, by sleeve.
-fn value_of(
-    accounts: &Vec<Account>,
-    taxable: usize,
-    lots: [u64; 2],
-    quote: [u64; 2],
-    a: usize,
-    sleeve: usize,
-) -> Option<u64> {
-    if a == taxable {
-        Some(lots[sleeve])
-    } else {
-        worth(accounts[a].units[sleeve], quote[sleeve])
-    }
-}
 /// Sell about `cents` of one sleeve and give the cents it paid, at least
 /// `cents` unless the sleeve ran out. All of it goes when `cents` reach its
 /// value.
@@ -396,57 +380,6 @@ fn buy_sleeve(
     };
     accounts[a].cash -= cents;
     Ok(())
-}
-
-/// The net cents each account's stock and bond sleeves change at a review:
-/// its cash above the floor (the taxable account's only) swept into bonds,
-/// then `shift` cents of exchange toward stocks (negative: toward bonds)
-/// filled account by account in the given order, each as far as the account's
-/// stocks or bonds, with its sweep, reach.
-pub fn review_plan(
-    accounts: &Vec<Account>,
-    taxable: usize,
-    lots: [u64; 2],
-    quote: [u64; 2],
-    floor: u64,
-    shift: i64,
-    buy_order: &Vec<usize>,
-    sell_order: &Vec<usize>,
-) -> Result<Vec<[i64; 2]>, Fault> {
-    let mut plan: Vec<[i64; 2]> = Vec::new();
-    let mut fault: Option<Fault> = None;
-    let mut a = 0;
-    while a < accounts.len() {
-        let keep = if a == taxable { floor } else { 0 };
-        let cash = accounts[a].cash;
-        let spare = if cash > keep { cash - keep } else { 0 };
-        let swept = step!(narrow(spare as i128), fault);
-        plan.push([0, swept]);
-        a += 1;
-    }
-    settle!(fault);
-    let order = if shift > 0 { buy_order } else { sell_order };
-    let mut left = shift as i128;
-    let mut i = 0;
-    while i < order.len() {
-        let a = order[i];
-        let stock = want!(value_of(accounts, taxable, lots, quote, a, STOCK), fault) as i128;
-        let held = want!(value_of(accounts, taxable, lots, quote, a, BOND), fault) as i128;
-        let bonds = held + plan[a][BOND] as i128;
-        let exchange = if left < -stock {
-            -stock
-        } else if left > bonds {
-            bonds
-        } else {
-            left
-        };
-        plan[a][STOCK] = step!(narrow(plan[a][STOCK] as i128 + exchange), fault);
-        plan[a][BOND] = step!(narrow(plan[a][BOND] as i128 - exchange), fault);
-        left -= exchange;
-        i += 1;
-    }
-    settle!(fault);
-    Ok(plan)
 }
 
 /// Post a plan of the sheltered accounts' units: in each account the sales

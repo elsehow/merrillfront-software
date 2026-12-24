@@ -54,13 +54,16 @@ pub struct Lot {
 }
 
 /// A sheltered account in cents, with the rate withheld from what leaves it,
-/// in the unit of `postings::RATE`.
+/// in the unit of `postings::RATE`, and whether its stock fund and its bond
+/// fund may be bought today: not when a recent loss bars the fund.
 #[derive(Clone, Copy)]
 pub struct Sheltered {
     pub cash: u64,
     pub stock: u64,
     pub bond: u64,
     pub withheld: u64,
+    pub buys_stock: bool,
+    pub buys_bonds: bool,
 }
 
 /// What the household holds when the rule is asked.
@@ -511,6 +514,77 @@ pub fn split_spare(
         if buys_stock { to_stock } else { 0 },
         if buys_bonds { to_bonds } else { 0 },
     )
+}
+
+/// What the cash of the sheltered accounts buys, in the order they are listed:
+/// of each, its stock fund and its bond fund, split as spare cash is, and the
+/// household's stock after all of them.
+pub fn invest(
+    accounts: &[Sheltered],
+    household: u64,
+    stock: u64,
+    target: u32,
+) -> Option<(Vec<(u64, u64)>, u64)> {
+    let mut bought: Vec<(u64, u64)> = Vec::new();
+    let mut now = stock;
+    let mut i = 0;
+    while i < accounts.len() {
+        let a = accounts[i];
+        let parts = split_spare(household, now, target, a.cash, a.buys_stock, a.buys_bonds);
+        let Some(after) = now.checked_add(parts.0) else {
+            return None;
+        };
+        bought.push(parts);
+        now = after;
+        i += 1;
+    }
+    Some((bought, now))
+}
+
+/// The most an account can exchange once its cash has `bought` stock and bonds:
+/// all its stock for bonds when the band `sells`, all its bonds for stock when
+/// not, and nothing when the fund it would buy cannot be bought.
+fn reach(account: Sheltered, bought: (u64, u64), sells: bool) -> Option<u64> {
+    if sells {
+        if account.buys_bonds {
+            account.stock.checked_add(bought.0)
+        } else {
+            Some(0)
+        }
+    } else if account.buys_stock {
+        account.bond.checked_add(bought.1)
+    } else {
+        Some(0)
+    }
+}
+
+/// What each account of `order` exchanges toward a `shift` of the band, in
+/// cents, each as far as it can, and what is left of the shift for the taxable
+/// account. None when `order` names no account, or `bought` is not of them.
+pub fn exchange(
+    accounts: &[Sheltered],
+    bought: &[(u64, u64)],
+    order: &[usize],
+    sells: bool,
+    shift: u64,
+) -> Option<(Vec<u64>, u64)> {
+    let mut moves: Vec<u64> = Vec::new();
+    let mut left = shift;
+    let mut i = 0;
+    while i < order.len() {
+        let place = order[i];
+        if place >= accounts.len() || place >= bought.len() {
+            return None;
+        }
+        let Some(most) = reach(accounts[place], bought[place], sells) else {
+            return None;
+        };
+        let gives = if left < most { left } else { most };
+        moves.push(gives);
+        left -= gives;
+        i += 1;
+    }
+    Some((moves, left))
 }
 
 /// The decimals of a dollar in the unit of money of a worth: fourteen of a

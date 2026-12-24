@@ -164,11 +164,9 @@ the band's shift. With both orders empty, the default, nothing is exchanged.
   review invests none of it.
 - The band then reads the household as it stands after those purchases, and
   the review exchanges, before any taxable trade, by the proved
-  `postings::review_plan` of the [specification's
-  postings](../../spec/rust/src/postings.rs) on the exchangeable accounts as
-  the purchases left them, with no cash, in whole cents (at the quote `PAR`,
-  which makes a share unit a cent), with no taxable row and no floor, for the
-  band's whole shift. The shift is filled account by account in the order's
+  `choice::exchange` of the [specification](../../spec/rust/src/choice.rs) on
+  the exchangeable accounts as the purchases left them, in whole cents, for
+  the band's whole shift. The shift is filled account by account in the order's
   sequence, each as far as its stock (above the band) or its bonds (below)
   reach. Proved of that plan: no exchange passes what the account holds, every
   exchange has the shift's sign, an account gets any only when every one

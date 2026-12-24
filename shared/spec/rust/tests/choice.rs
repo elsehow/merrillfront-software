@@ -4,9 +4,9 @@
 
 use books::broker_cash::{Bought, Charges, Quote};
 use books::choice::{
-    asked, distance, order, purchases, raise, rank, reached_before, sell_down, set_aside, shift,
-    split_spare, turns, units_sold, walk, whole_shares, Item, Lot, Offer, Rank, Sheltered, Sold,
-    Spend, CENT,
+    asked, distance, exchange, invest, order, purchases, raise, rank, reached_before, sell_down,
+    set_aside, shift, split_spare, turns, units_sold, walk, whole_shares, Item, Lot, Offer, Rank,
+    Sheltered, Sold, Spend, CENT,
 };
 
 const UNIT: u64 = 10;
@@ -401,12 +401,15 @@ fn the_sheltered_accounts_give_in_order_the_least_that_nets_what_is_missing() {
         bond: 100,
         stock: 0,
         withheld: 0,
+        buys_stock: true,
+        buys_bonds: true,
     };
     let second = Sheltered {
         cash: 50,
         bond: 400,
         stock: 500,
         withheld: 250_000_000_000,
+        ..first
     };
     let gives = |accounts: &[Sheltered], need| {
         let (given, short) = turns(accounts, need).unwrap();
@@ -486,4 +489,45 @@ fn the_cash_to_keep_is_raised_at_the_first_share_whose_booked_cents_cover_it() {
     // A security with no order row, or a share of no units, gives nothing.
     assert_eq!(sold(&[nothing], 0, 1), None);
     assert!(raise(&offers, 0, &new, 0, 1, &charges).is_none());
+}
+
+#[test]
+fn sheltered_accounts_invest_and_exchange_but_buy_no_barred_fund() {
+    let open = Sheltered {
+        cash: 700,
+        stock: 5_000,
+        bond: 900,
+        withheld: 0,
+        buys_stock: true,
+        buys_bonds: true,
+    };
+    let barred = Sheltered {
+        cash: 500,
+        stock: 4_000,
+        bond: 3_000,
+        buys_stock: false,
+        ..open
+    };
+    let last = Sheltered {
+        cash: 0,
+        stock: 0,
+        bond: 4_000,
+        ..open
+    };
+    let accounts = [open, barred, last];
+    let (bought, stock) = invest(&accounts, 100_000, 60_000, 610_000).unwrap();
+    assert_eq!(
+        (&bought[..], stock),
+        (&[(700, 0), (0, 200), (0, 0)][..], 60_700)
+    );
+    let order = [0, 1, 2];
+    let given = exchange(&accounts, &bought, &order, false, 2_000).unwrap();
+    assert_eq!(given, (vec![900, 0, 1_100], 0));
+    // Selling stock, the second may buy its bond fund; what none can give is left.
+    let given = exchange(&accounts, &bought, &[1, 0], true, 10_000).unwrap();
+    assert_eq!(given, (vec![4_000, 5_700], 300));
+    // An order that names no account, or a stock that does not fit, gives nothing.
+    assert!(exchange(&accounts, &bought, &[3], true, 1).is_none());
+    assert!(exchange(&accounts, &bought[..1], &[1], true, 1).is_none());
+    assert!(invest(&[open], u64::MAX, u64::MAX, 1_000_000).unwrap().0 == [(0, 700)]);
 }

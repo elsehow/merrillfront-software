@@ -162,7 +162,7 @@ fn rule_lots(value: Value) -> Vec<usize> {
     let request: Request = serde_json::from_value(value).unwrap();
     let request = rule_request(&request);
     let plan = rule::sheltered_plan(&request).unwrap();
-    let held = rule::Screen::new(&request, &plan)
+    let held = rule::screen_of(&request, &plan)
         .held_back(&request)
         .unwrap();
     request
@@ -417,7 +417,7 @@ fn every_lot_held_back_before_is_held_back_by_the_gate() {
         let request: Request = serde_json::from_value(value.clone()).unwrap();
         let facts = rule_request(&request);
         let plan = rule::sheltered_plan(&facts).unwrap();
-        let held = rule::Screen::new(&facts, &plan).held_back(&facts).unwrap();
+        let held = rule::screen_of(&facts, &plan).held_back(&facts).unwrap();
         for (at, _) in offered(&request) {
             let (was, is) = (held_before(&request, at), held.contains(&at));
             assert!(

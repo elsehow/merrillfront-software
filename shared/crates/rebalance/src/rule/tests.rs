@@ -1509,7 +1509,7 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
         let request: Request = serde_json::from_value(value.clone()).unwrap();
         let plan = sheltered_plan(&request).unwrap();
         held += usize::from(
-            !Screen::new(&request, &plan)
+            !screen_of(&request, &plan)
                 .held_back(&request)
                 .unwrap()
                 .is_empty(),
@@ -3058,8 +3058,7 @@ fn sheltered_book(rng: &mut Rng) -> Value {
 }
 
 #[test]
-fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_laws() {
-    use books::postings::{Account, review_plan};
+fn the_sheltered_plan_invests_the_cash_and_fills_the_band_shift_down_its_order() {
     use portfolio::units::cents;
     let mut rng = Rng(61);
     let (mut planned, mut moved, mut short_of_bound, mut remainders) = (0, 0, 0, 0);
@@ -3120,20 +3119,17 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
                     || order.sell_stock_order.contains(&account.name),
             );
         }
-        assert_eq!(whole_plan.stock_bought, stock_bought as i64, "case {case}");
-        // Then the exchangeable accounts, as those purchases left them and
-        // with no cash, are handed to the proved plan.
-        let accounts: Vec<Account> = exchangeable
+        assert_eq!(whole_plan.stock_bought, stock_bought, "case {case}");
+        // Then the exchangeable accounts, as those purchases left them, give
+        // what the band asks down the order.
+        let accounts: Vec<[u64; 2]> = exchangeable
             .iter()
             .map(|at| {
                 let a = &request.sheltered[*at];
-                Account {
-                    cash: 0,
-                    units: [
-                        cents(a.stock.value_usd).unwrap() + parts[*at][0],
-                        cents(a.bond.value_usd).unwrap() + parts[*at][1],
-                    ],
-                }
+                [
+                    cents(a.stock.value_usd).unwrap() + parts[*at][0],
+                    cents(a.bond.value_usd).unwrap() + parts[*at][1],
+                ]
             })
             .collect();
         // The band reads the household's stock with what they bought.
@@ -3162,28 +3158,20 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
             place(&order.buy_stock_order),
             place(&order.sell_stock_order),
         );
-        let rows = if request.review && !exchangeable.is_empty() {
-            review_plan(
-                &accounts,
-                accounts.len(),
-                [0, 0],
-                [crate::policy::PAR; 2],
-                0,
-                shift,
-                &buys,
-                &sells,
-            )
-            .unwrap()
-        } else {
-            vec![[0, 0]; exchangeable.len()]
-        };
+        let active = if shift > 0 { &buys } else { &sells };
+        let mut rows = vec![[0i64; 2]; exchangeable.len()];
+        let mut left = if request.review { shift } else { 0 };
+        for j in active {
+            let gives = left.clamp(-(accounts[*j][0] as i64), accounts[*j][1] as i64);
+            rows[*j] = [gives, -gives];
+            left -= gives;
+        }
         let exchanges: Vec<(usize, [i64; 2])> = exchangeable
             .iter()
             .zip(&rows)
             .filter(|(_, row)| **row != [0, 0])
             .map(|(at, row)| (*at, *row))
             .collect();
-        assert_eq!(whole_plan.exchanges, exchanges, "case {case}: {value}");
         // Each account's row is its purchases with cash and its exchange.
         let expected: Vec<(usize, [i64; 2], u64)> = (0..request.sheltered.len())
             .map(|at| {
@@ -3199,7 +3187,7 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
         assert_eq!(whole_plan.rows, expected, "case {case}: {value}");
         if !request.review || exchangeable.is_empty() {
             assert!(
-                whole_plan.exchanges.is_empty() && whole_plan.moved == 0,
+                exchanges.is_empty() && whole_plan.exchanged == 0,
                 "case {case}"
             );
             continue;
@@ -3209,13 +3197,12 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
         // exchange, no exchange passes what the account holds or goes against
         // the shift, and an account gets any only when every one before it is
         // filled.
-        let active = if shift > 0 { &buys } else { &sells };
         let bound = |j: usize| -> i64 {
             let a = &accounts[j];
             if shift > 0 {
-                a.units[1] as i64
+                a[1] as i64
             } else {
-                -(a.units[0] as i64)
+                -(a[0] as i64)
             }
         };
         let mut total = 0;
@@ -3223,10 +3210,7 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
             let a = &accounts[j];
             let e = row[0];
             assert_eq!(row[0] + row[1], 0, "case {case}: {value}");
-            assert!(
-                -(a.units[0] as i64) <= e && e <= a.units[1] as i64,
-                "case {case}"
-            );
+            assert!(-(a[0] as i64) <= e && e <= a[1] as i64, "case {case}");
             assert!(e == 0 || (e > 0) == (shift > 0), "case {case}: {value}");
             assert!(e == 0 || active.contains(&j), "case {case}: {value}");
             total += e;
@@ -3239,7 +3223,7 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
             }
         }
         let rest = shift - total;
-        assert_eq!(whole_plan.moved, total, "case {case}");
+        assert_eq!(whole_plan.exchanged, total.unsigned_abs(), "case {case}");
         assert!(
             rest == 0 || (rest > 0) == (shift > 0),
             "case {case}: {value}"
@@ -3280,7 +3264,7 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
                 }
                 gated_plan
             };
-            let total = plan.moved + plan.stock_bought;
+            let total = plan.moved().unwrap();
             let reported: Vec<(usize, Decimal, Decimal, Decimal)> = plan
                 .rows
                 .iter()
@@ -3304,7 +3288,7 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
             let (sell, buy) = request
                 .rebalancing_rule
                 .band
-                .trade(household, stock + plan.stock_bought as u64)
+                .trade(household, stock + plan.stock_bought)
                 .unwrap();
             assert_eq!(
                 basket.measures.band_usd,
@@ -3486,11 +3470,11 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks_with_its_sheltered_pur
         let request: Request = serde_json::from_value(value.clone()).unwrap();
         if validate(&request).is_ok() {
             let plan = sheltered_plan(&request).unwrap();
-            let with = Screen::new(&request, &plan)
+            let with = screen_of(&request, &plan)
                 .held_back(&request)
                 .unwrap()
                 .len();
-            let without = Screen::new(&request, &ShelteredPlan::default())
+            let without = screen_of(&request, &ShelteredPlan::default())
                 .held_back(&request)
                 .unwrap()
                 .len();
@@ -3894,7 +3878,7 @@ fn the_cash_order_and_the_withholding_rates_are_stated_and_checked() {
 
 #[test]
 fn a_withholding_rate_is_read_in_the_proved_postings_unit() {
-    assert_eq!(10u128.pow(RATE_PLACES), postings::RATE);
+    assert_eq!(10u128.pow(RATE_PLACES), books::postings::RATE);
 }
 
 #[test]

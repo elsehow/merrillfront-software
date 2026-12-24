@@ -74,7 +74,7 @@ order, the accounts the rule may exchange: `sell_stock_order` above the band,
 in neither order are only counted.
 
 A review exchanges inside those accounts before any taxable trade, by the proved
-`postings::review_plan`, and the taxable steps act on what is left of the band's
+`choice::exchange`, and the taxable steps act on what is left of the band's
 shift. A consequence: an exchangeable account's cash is always invested, in its
 stock fund as far as the band asks and otherwise in its bond fund. The basket
 lists the exchanges for the household to carry out (`exchanges`, with

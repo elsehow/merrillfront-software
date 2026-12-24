@@ -10,18 +10,16 @@
 //! the request states them, toward the month's target as spare taxable cash is
 //! invested: its stock fund while the household's stock, with what these
 //! purchases have bought so far, is below the target, up to the target, and
-//! the rest its bond fund. A barred fund's part of the cash stays cash; the
-//! purchases meet the gate as every sheltered purchase does. In a review the
-//! band then reads the household as it stands after these purchases, and the
-//! review exchanges stock and bonds inside the
-//! sheltered accounts the section's orders name, by the proved
-//! `postings::review_plan` on those accounts as the purchases left them, with
-//! no cash to sweep: the band's shift is filled account by account in the
-//! order the section gives (`sell_stock_order` above the band,
-//! `buy_stock_order` below), each as far as the account's stock, or its bonds,
-//! reach. An account in neither order is never sold or exchanged. The taxable
-//! steps act on what is left of the shift (`books::choice::shift` and `asked`,
-//! proved in `shared/spec/Merrillfront/Household/OneBasketBand.lean`).
+//! the rest its bond fund (the proved `books::choice::invest`). A barred
+//! fund's part of the cash stays cash. In a review the band then reads the
+//! household as it stands after these purchases, and the review exchanges
+//! stock and bonds inside the sheltered accounts the section's orders name
+//! (the proved `books::choice::exchange`): the band's shift is filled account
+//! by account in the order the section gives (`sell_stock_order` above the
+//! band, `buy_stock_order` below), each as far as the account's stock, or its
+//! bonds, reach. An account in neither order is never sold or exchanged. The
+//! taxable steps act on what is left of the shift (`books::choice::shift` and
+//! `asked`, proved in `shared/spec/Merrillfront/Household/OneBasketBand.lean`).
 //!
 //! The rule sells in three steps:
 //!
@@ -74,9 +72,8 @@
 //!   the day it frees (`barred`). The basket is chosen as if the fund could not
 //!   be bought: a step that would buy it leaves that money in cash, and a sale
 //!   made only to pay for it is not made. A sheltered account's cash meant
-//!   for it stays cash, and an account whose exchange would buy it takes no
-//!   part in the exchanges, which are planned again without it. A fund that
-//!   is not tradable at all stops the rule.
+//!   for it stays cash, and an account whose exchange would buy it is passed
+//!   over. A fund that is not tradable at all stops the rule.
 //! - An offered lot whose sale alone at the marks the loss check refuses is
 //!   held back before any step.
 //! - The finished basket is checked on the rule's own cents. A lot whose sale
@@ -135,11 +132,10 @@ use crate::cash_rows::{
     self, Opening, Schedule, Securities, Sold, dollars, limit_cents, money, sale_rows,
 };
 use crate::gate::{self, Index, Losses, Purchases};
-use crate::policy::{PAR, RebalancingRule, TAXABLE};
-use books::basket::{Bought, HeldLot, MILLION, outside};
+use crate::policy::{RebalancingRule, TAXABLE};
+use books::basket::{Bought, HeldLot};
 use books::broker_cash as cash;
 use books::choice;
-use books::postings;
 use chrono::{Datelike, Days, NaiveDate};
 use domain::AssetClass;
 use domain::currency::Currency;
@@ -1355,201 +1351,160 @@ fn validate_sheltered(request: &Request) -> Result<(), String> {
 /// its trades in cents (stock and bond fund, signed) and the cash it invests.
 type PlanRow = (usize, [i64; 2], u64);
 
-/// The sheltered step's plan: by place in `request.sheltered`, the row of each
-/// account the plan changes; the stock cents the exchanges moved toward the
-/// band's shift; the stock cents the accounts' cash bought; and by place, the
-/// exchange each exchangeable account makes after investing its cash.
+/// The sheltered step's plan.
 #[derive(Default)]
 pub(crate) struct ShelteredPlan {
+    /// The row of each account the plan changes.
     rows: Vec<PlanRow>,
-    moved: i64,
-    stock_bought: i64,
-    exchanges: Vec<(usize, [i64; 2])>,
+    /// Every account of `request.sheltered` as the plan leaves it.
+    accounts: Vec<choice::Sheltered>,
+    /// The stock cents the accounts' cash bought.
+    stock_bought: u64,
+    /// The cents of stock the band, reading the household after those
+    /// purchases, asks to sell and to buy, and how many the exchanges move.
+    shift: (u64, u64),
+    exchanged: u64,
+    /// The purchases the plan leaves out because the fund is barred: the
+    /// account's place, and 0 for its stock fund or 1 for its bond fund.
+    left_out: Vec<(usize, usize)>,
+}
+
+impl ShelteredPlan {
+    /// The stock cents the plan moves in all: into stock when positive.
+    fn moved(&self) -> Result<i64, String> {
+        let signed = |cents: u64| i64::try_from(cents).map_err(|_| RANGE);
+        let exchanged = signed(self.exchanged)?;
+        let exchanged = if self.shift.0 > 0 {
+            -exchanged
+        } else {
+            exchanged
+        };
+        Ok(signed(self.stock_bought)?
+            .checked_add(exchanged)
+            .ok_or(RANGE)?)
+    }
 }
 
 fn signed(cents: i64) -> Decimal {
     Decimal::new(cents, 2).normalize()
 }
 
-/// The sheltered step with every account the orders name.
+/// The sheltered step when no fund is barred.
 #[cfg(test)]
 pub(crate) fn sheltered_plan(request: &Request) -> Result<ShelteredPlan, String> {
-    plan_without(request, &BTreeSet::new(), &[])
+    plan_with(request, &vec![[true; 2]; request.sheltered.len()])
 }
 
-/// The sheltered step: first every sheltered account invests its cash toward
-/// the month's target (`invested`), then, in a review, the proved
-/// `postings::review_plan` runs on the exchangeable accounts as they stand
-/// after those purchases, with no cash left to sweep, in whole cents, at the
-/// quote `PAR` that makes a share unit a cent, with no taxable row (its index
-/// is past the accounts) and no floor, for the band's whole shift as the band
-/// reads the household after those purchases. The exchangeable accounts at
-/// the places `idle` in `request.sheltered` do not exchange, and no purchase
-/// with cash is of a `barred` fund.
-fn plan_without(
-    request: &Request,
-    idle: &BTreeSet<usize>,
-    barred: &[Barred],
-) -> Result<ShelteredPlan, String> {
-    let (bought, stock) = invested(request, barred)?;
-    let (exchanges, moved) = exchanged(request, idle, &bought, stock)?;
+/// The gate over a request whose sheltered accounts do `plan`.
+#[cfg(test)]
+pub(crate) fn screen_of(request: &Request, plan: &ShelteredPlan) -> Screen {
+    let mut screen = Screen::new(request);
+    let _ = screen.buys(request, plan);
+    screen
+}
+
+/// The sheltered step, given whether each account's stock fund and bond fund
+/// may be bought: in a review, or with `invest_cash`, the accounts invest
+/// their cash (the proved `choice::invest`); then, in a review, those the
+/// section's order names exchange toward the band's shift (the proved
+/// `choice::exchange`), which the band reads after those purchases.
+fn plan_with(request: &Request, open: &[[bool; 2]]) -> Result<ShelteredPlan, String> {
+    let section = &request.rebalancing_rule;
+    let account = |(account, open): (&ShelteredAccount, &[bool; 2])| {
+        Ok::<_, String>(choice::Sheltered {
+            cash: cents(account.cash_usd)?,
+            stock: cents(account.stock.value_usd)?,
+            bond: cents(account.bond.value_usd)?,
+            withheld: withholding(account)?,
+            buys_stock: open[0],
+            buys_bonds: open[1],
+        })
+    };
+    let accounts: Vec<_> = (request.sheltered.iter().zip(open))
+        .map(account)
+        .collect::<Result<_, _>>()?;
     let mut plan = ShelteredPlan {
         rows: vec![],
-        moved,
-        stock_bought: i64::try_from(stock).map_err(|_| RANGE)?,
-        exchanges,
+        accounts,
+        stock_bought: 0,
+        shift: (0, 0),
+        exchanged: 0,
+        left_out: vec![],
     };
-    for at in 0..request.sheltered.len() {
-        let parts = bought.get(at).copied().unwrap_or([0, 0]);
-        let exchange = plan
-            .exchanges
-            .iter()
-            .find(|(place, _)| *place == at)
-            .map_or([0, 0], |(_, row)| *row);
-        let mut row = [0i64; 2];
-        for k in 0..2 {
-            row[k] = i64::try_from(parts[k])
-                .ok()
-                .and_then(|cents| cents.checked_add(exchange[k]))
-                .ok_or(RANGE)?;
+    if !request.review && !section.invest_cash {
+        return Ok(plan);
+    }
+    let accounts = &plan.accounts;
+    let (household, stock, _) = totals(&request.projection);
+    let (household, stock) = (cents(household)?, cents(stock)?);
+    let (bought, after) = if accounts.is_empty() {
+        (vec![], stock)
+    } else {
+        choice::invest(accounts, household, stock, millionths(section.target)?).ok_or(RANGE)?
+    };
+    if request.review {
+        plan.shift = section.band.trade(household, after).ok_or(MILLIONTHS)?;
+    }
+    let (sell, buy) = plan.shift;
+    let sells = sell > 0;
+    let (shift, order) = if sells {
+        (sell, &section.sheltered.sell_stock_order)
+    } else {
+        (buy, &section.sheltered.buy_stock_order)
+    };
+    let place = |name: &String| request.sheltered.iter().position(|a| a.name == *name);
+    let order: Vec<usize> = (order.iter().map(place).collect::<Option<_>>())
+        .ok_or("a sheltered order names an account the request does not state")?;
+    let (given, left) = choice::exchange(accounts, &bought, &order, sells, shift).ok_or(RANGE)?;
+    plan.stock_bought = after - stock;
+    plan.exchanged = shift - left;
+
+    for (at, (account, (stock, bonds))) in accounts.iter().zip(&bought).enumerate() {
+        if stock + bonds < account.cash {
+            let barred = [(0, account.buys_stock), (1, account.buys_bonds)];
+            let barred = barred.into_iter().filter(|(_, open)| !open);
+            plan.left_out.extend(barred.map(|(fund, _)| (at, fund)));
         }
-        if row != [0, 0] {
-            plan.rows.push((at, row, parts[0] + parts[1]));
+    }
+    let mut moved = 0;
+    let mut exchanges = vec![0; accounts.len()];
+    for (at, given) in order.into_iter().zip(given) {
+        let account = &accounts[at];
+        let (open, held) = if sells {
+            (account.buys_bonds, account.stock + bought[at].0)
+        } else {
+            (account.buys_stock, account.bond + bought[at].1)
+        };
+        if !open && held > 0 && moved < shift {
+            plan.left_out.push((at, usize::from(sells)));
         }
+        moved += given;
+        let given = i64::try_from(given).map_err(|_| RANGE)?;
+        exchanges[at] = if sells { -given } else { given };
+    }
+    for (at, ((stock, bonds), exchange)) in bought.into_iter().zip(exchanges).enumerate() {
+        let part = |cents: u64| i64::try_from(cents).map_err(|_| RANGE);
+        let row = [
+            part(stock)?.checked_add(exchange).ok_or(RANGE)?,
+            part(bonds)?.checked_sub(exchange).ok_or(RANGE)?,
+        ];
+        if row == [0, 0] {
+            continue;
+        }
+        plan.rows.push((at, row, stock + bonds));
+        let account = &mut plan.accounts[at];
+        account.cash -= stock + bonds;
+        account.stock = account.stock.checked_add_signed(row[0]).ok_or(RANGE)?;
+        account.bond = account.bond.checked_add_signed(row[1]).ok_or(RANGE)?;
     }
     Ok(plan)
 }
 
-/// What a review, or with `invest_cash` any run, buys, in cents, with the
-/// cash of each sheltered account, in the order the request states them, as
-/// spare taxable cash is invested: its stock fund while the household's
-/// stock, with the stock these purchases have bought so far, is below the
-/// month's target, up to the target, and the rest its bond fund. A `barred`
-/// fund's part stays cash. By place, each account's stock and bond fund
-/// cents, and the stock cents bought in all.
-fn invested(request: &Request, barred: &[Barred]) -> Result<(Vec<[u64; 2]>, u64), String> {
-    let mut parts = vec![[0u64; 2]; request.sheltered.len()];
-    let mut bought = 0u64;
-    if !request.review && !request.rebalancing_rule.invest_cash {
-        return Ok((parts, bought));
-    }
-    let (household, stock, _) = totals(&request.projection);
-    let (household, stock) = (cents(household)?, cents(stock)?);
-    let open = |fund: &Position| barred.iter().all(|b| b.symbol != fund.symbol);
-    for (account, part) in request.sheltered.iter().zip(&mut parts) {
-        let cash = cents(account.cash_usd)?;
-        if cash == 0 {
-            continue;
-        }
-        let target = exact_units(request.rebalancing_rule.target, 6)
-            .and_then(|units| u32::try_from(units).ok())
-            .ok_or(MILLIONTHS)?;
-        let now = stock.checked_add(bought).ok_or(RANGE)?;
-        let toward = cash.min(outside(household, now, target, MILLION));
-        *part = [
-            if open(&account.stock) { toward } else { 0 },
-            if open(&account.bond) {
-                cash - toward
-            } else {
-                0
-            },
-        ];
-        bought = bought.checked_add(part[0]).ok_or(RANGE)?;
-    }
-    Ok((parts, bought))
-}
-
-/// The exchangeable accounts' part of the sheltered step: nothing but in a
-/// review with accounts to exchange. Each account is handed to the proved
-/// plan holding what the purchases `bought` with its cash added to its funds,
-/// and no cash; the band reads the household's stock with the `stock` cents
-/// they bought. The plan's rows that exchange, by place, and the stock cents
-/// they move.
-#[allow(clippy::type_complexity)]
-fn exchanged(
-    request: &Request,
-    idle: &BTreeSet<usize>,
-    bought: &[[u64; 2]],
-    stock_bought: u64,
-) -> Result<(Vec<(usize, [i64; 2])>, i64), String> {
-    let order = &request.rebalancing_rule.sheltered;
-    let exchangeable: Vec<usize> = request
-        .sheltered
-        .iter()
-        .enumerate()
-        .filter(|(at, account)| {
-            !idle.contains(at)
-                && (order.buy_stock_order.contains(&account.name)
-                    || order.sell_stock_order.contains(&account.name))
-        })
-        .map(|(at, _)| at)
-        .collect();
-    if !request.review || exchangeable.is_empty() {
-        return Ok((vec![], 0));
-    }
-    let (household, stock, _) = totals(&request.projection);
-    let (sell, buy) = request
-        .rebalancing_rule
-        .band
-        .trade(
-            cents(household)?,
-            cents(stock)?.checked_add(stock_bought).ok_or(RANGE)?,
-        )
-        .ok_or(MILLIONTHS)?;
-    let shift = i64::try_from(buy).map_err(|_| RANGE)? - i64::try_from(sell).map_err(|_| RANGE)?;
-    let mut accounts = Vec::with_capacity(exchangeable.len());
-    for at in &exchangeable {
-        let account = &request.sheltered[*at];
-        accounts.push(postings::Account {
-            cash: 0,
-            units: [
-                cents(account.stock.value_usd)?
-                    .checked_add(bought[*at][0])
-                    .ok_or(RANGE)?,
-                cents(account.bond.value_usd)?
-                    .checked_add(bought[*at][1])
-                    .ok_or(RANGE)?,
-            ],
-        });
-    }
-    // An idle account named in an order takes no turn.
-    let idle_name = |name: &String| {
-        idle.iter()
-            .any(|at| request.sheltered.get(*at).is_some_and(|a| a.name == *name))
-    };
-    let places = |names: &[String]| -> Result<Vec<usize>, String> {
-        names
-            .iter()
-            .filter(|name| !idle_name(name))
-            .map(|name| {
-                exchangeable
-                    .iter()
-                    .position(|at| request.sheltered[*at].name == *name)
-                    .ok_or_else(|| {
-                        "a sheltered order names an account the request does not state".into()
-                    })
-            })
-            .collect()
-    };
-    let rows = postings::review_plan(
-        &accounts,
-        accounts.len(),
-        [0, 0],
-        [PAR, PAR],
-        0,
-        shift,
-        &places(&order.buy_stock_order)?,
-        &places(&order.sell_stock_order)?,
-    )
-    .map_err(|_| "the sheltered plan exceeds the cent book")?;
-    let (mut exchanges, mut moved) = (vec![], 0i64);
-    for (at, row) in exchangeable.into_iter().zip(rows) {
-        if row != [0, 0] {
-            moved = moved.checked_add(row[0]).ok_or(RANGE)?;
-            exchanges.push((at, row));
-        }
-    }
-    Ok((exchanges, moved))
+/// A share of the household in whole millionths.
+fn millionths(share: Decimal) -> Result<u32, &'static str> {
+    exact_units(share, 6)
+        .and_then(|units| u32::try_from(units).ok())
+        .ok_or(MILLIONTHS)
 }
 
 /// The decimal places of the proved postings' rate unit: `postings::RATE` is
@@ -1588,25 +1543,6 @@ fn cash_turns(request: &Request) -> (Vec<usize>, Vec<usize>) {
     (first, last)
 }
 
-/// What the sheltered account at `at` holds once the sheltered step has
-/// exchanged in it, in cents: its cash, its bond fund and its stock fund.
-fn after_exchange(request: &Request, plan: &ShelteredPlan, at: usize) -> Result<[u64; 3], String> {
-    let account = &request.sheltered[at];
-    let mut held = [
-        cents(account.cash_usd)?,
-        cents(account.bond.value_usd)?,
-        cents(account.stock.value_usd)?,
-    ];
-    if let Some((_, row, invested)) = plan.rows.iter().find(|(place, _, _)| *place == at) {
-        held = [
-            held[0].checked_sub(*invested).ok_or(RANGE)?,
-            held[1].checked_add_signed(row[1]).ok_or(RANGE)?,
-            held[2].checked_add_signed(row[0]).ok_or(RANGE)?,
-        ];
-    }
-    Ok(held)
-}
-
 /// A sheltered account's turn in the cash order, in cents: its place in
 /// `request.sheltered`; what it gives from its cash, from selling its bond
 /// fund and from selling its stock fund; and the gross withdrawal and its net.
@@ -1620,23 +1556,8 @@ struct Turn {
 /// The turns of the sheltered accounts at `places`, in order, on what the
 /// sheltered step left in each: the proved `choice::turns`, but for the turns
 /// that give nothing. `still` is left at what they could not give.
-fn turns(
-    request: &Request,
-    plan: &ShelteredPlan,
-    places: &[usize],
-    still: &mut u64,
-) -> Result<Vec<Turn>, String> {
-    let account = |at: &usize| -> Result<choice::Sheltered, String> {
-        let [cash, bond, stock] = after_exchange(request, plan, *at)?;
-        let withheld = withholding(&request.sheltered[*at])?;
-        Ok(choice::Sheltered {
-            cash,
-            stock,
-            bond,
-            withheld,
-        })
-    };
-    let accounts: Vec<_> = places.iter().map(account).collect::<Result<_, _>>()?;
+fn turns(plan: &ShelteredPlan, places: &[usize], still: &mut u64) -> Result<Vec<Turn>, String> {
+    let accounts: Vec<_> = places.iter().map(|at| plan.accounts[*at]).collect();
     let (gives, short) = choice::turns(&accounts, *still).ok_or(RANGE)?;
     *still = short;
     let turn = |(at, turn): (&usize, choice::Turn)| Turn {
@@ -1718,6 +1639,7 @@ pub fn idle(
 
 /// A purchase the gate protects: what the checks read, the fund, and the
 /// sheltered account that buys it, if one does.
+#[derive(Clone)]
 struct Buying {
     bought: Bought,
     symbol: String,
@@ -1730,6 +1652,8 @@ pub(crate) struct Screen {
     losses: Losses,
     /// The purchases of the stock fund and of the bond fund.
     funds: [Bought; 2],
+    /// Each sheltered account's stock fund and bond fund.
+    accounts: Vec<[Bought; 2]>,
     /// The funds the sheltered step buys, once each by security.
     sheltered: Vec<Buying>,
     /// What this run can buy: both funds, or none in a run whose taxable
@@ -1741,7 +1665,8 @@ pub(crate) struct Screen {
 }
 
 impl Screen {
-    pub(crate) fn new(request: &Request, plan: &ShelteredPlan) -> Self {
+    /// The facts of the gate, before what the run can buy is known (`buys`).
+    pub(crate) fn new(request: &Request) -> Self {
         let section = &request.rebalancing_rule;
         let mut index = Index::default();
         let funds = [
@@ -1750,24 +1675,9 @@ impl Screen {
         ]
         .map(|(symbol, quote)| index.bought(symbol, quote.pool.as_deref()));
         // A sheltered purchase joins no Canadian pool.
-        let mut sheltered: Vec<Buying> = vec![];
-        for (at, row, _) in &plan.rows {
-            let account = &request.sheltered[*at];
-            for (position, units) in [(&account.stock, row[0]), (&account.bond, row[1])] {
-                let bought = index.bought(&position.symbol, None);
-                if units > 0
-                    && sheltered
-                        .iter()
-                        .all(|b| b.bought.security != bought.security)
-                {
-                    sheltered.push(Buying {
-                        bought,
-                        symbol: position.symbol.clone(),
-                        account: Some(account.name.clone()),
-                    });
-                }
-            }
-        }
+        let accounts = (request.sheltered.iter())
+            .map(|a| [&a.stock, &a.bond].map(|fund| index.bought(&fund.symbol, None)))
+            .collect();
         let related = index.related(&section.replacements);
         let purchases = Purchases::new(
             &mut index,
@@ -1798,58 +1708,91 @@ impl Screen {
             }
         }
         let losses = Losses::new(request.as_of, lots.values().copied().chain(others), related);
-        let mut buyable = vec![];
+        Self {
+            purchases,
+            losses,
+            funds,
+            accounts,
+            sheltered: vec![],
+            buyable: vec![],
+            lots,
+        }
+    }
+
+    /// Whether each sheltered account's stock fund and bond fund may be bought:
+    /// not when a recent loss bars the fund today.
+    fn open(&self) -> Vec<[bool; 2]> {
+        let open = |fund: Bought| self.purchases.refused(&[fund.security]).0 != 2;
+        (self.accounts.iter())
+            .map(|funds| funds.map(open))
+            .collect()
+    }
+
+    /// Note what this run can buy: both of the rule's funds when the taxable
+    /// account can buy, and what `plan` buys. Returns the funds it would buy
+    /// but for a recent loss, with the first day each may be bought; no trade
+    /// when a fund it can buy is not tradable, and a fault when one is bought
+    /// twice. A run that can buy nothing is not refused.
+    pub(crate) fn buys(
+        &mut self,
+        request: &Request,
+        plan: &ShelteredPlan,
+    ) -> Result<Result<Vec<Barred>, NoTrade>, String> {
+        let section = &request.rebalancing_rule;
+        let sheltered = |at: usize, fund: usize| {
+            let account = &request.sheltered[at];
+            Buying {
+                bought: self.accounts[at][fund],
+                symbol: [&account.stock, &account.bond][fund].symbol.clone(),
+                account: Some(account.name.clone()),
+            }
+        };
+        let once = |funds: &mut Vec<Buying>, buying: Buying| {
+            if (funds.iter()).all(|b| b.bought.security != buying.bought.security) {
+                funds.push(buying);
+            }
+        };
+        let mut bought = vec![];
+        for (at, row, _) in &plan.rows {
+            for fund in [0, 1] {
+                if row[fund] > 0 {
+                    once(&mut bought, sheltered(*at, fund));
+                }
+            }
+        }
+        let mut wanted = vec![];
         if can_buy(
             section,
             request.cash_usd,
             request.cash_needed_usd,
             request.review,
         ) {
-            for (bought, symbol) in funds
-                .into_iter()
-                .zip([&section.stock_fund, &section.bond_fund])
-            {
-                buyable.push(Buying {
-                    bought,
-                    symbol: symbol.clone(),
-                    account: None,
-                });
-            }
+            let symbols = [&section.stock_fund, &section.bond_fund];
+            wanted.extend(
+                self.funds
+                    .into_iter()
+                    .zip(symbols)
+                    .map(|(bought, symbol)| Buying {
+                        bought,
+                        symbol: symbol.clone(),
+                        account: None,
+                    }),
+            );
         }
-        for buying in &sheltered {
-            if buyable
-                .iter()
-                .all(|b| b.bought.security != buying.bought.security)
-            {
-                buyable.push(Buying {
-                    bought: buying.bought,
-                    symbol: buying.symbol.clone(),
-                    account: buying.account.clone(),
-                });
-            }
+        for buying in &bought {
+            once(&mut wanted, buying.clone());
         }
-        Self {
-            purchases,
-            losses,
-            funds,
-            sheltered,
-            buyable,
-            lots,
+        for (at, fund) in &plan.left_out {
+            once(&mut wanted, sheltered(*at, *fund));
         }
-    }
-
-    /// Take out of what this run can buy each fund a recent loss bars today,
-    /// and return them with the first day each may be bought; no trade when a
-    /// fund it can buy is not tradable, and a fault when one is bought twice. A
-    /// run that can buy nothing is not refused.
-    fn bar(&mut self, request: &Request) -> Result<Result<Vec<Barred>, NoTrade>, String> {
+        self.sheltered = bought;
         let name = |buying: &Buying| match &buying.account {
             None => buying.symbol.clone(),
             Some(account) => format!("{} in {account}", buying.symbol),
         };
         let mut barred = vec![];
         let mut buyable = vec![];
-        for buying in std::mem::take(&mut self.buyable) {
+        for buying in wanted {
             match self.purchases.refused(&[buying.bought.security]).0 {
                 0 => buyable.push(buying),
                 2 => barred.push(Barred {
@@ -2119,46 +2062,11 @@ pub(crate) type Gated = (ShelteredPlan, Screen, Vec<Barred>);
 
 /// The sheltered plan, the gate over it, and the funds the gate bars today.
 /// The sheltered plan does not depend on the taxable lots, so the gate knows
-/// every sheltered purchase before it screens them. The plan is made again
-/// while it buys a barred fund: the purchases with cash leave a barred fund's
-/// part in cash, and an account whose exchange buys a barred fund is left out
-/// of the exchanges. Each round bars another fund or leaves out another
-/// account, so the rounds end.
+/// every sheltered purchase before it screens them.
 pub(crate) fn gated(request: &Request) -> Result<Result<Gated, NoTrade>, String> {
-    let (mut idle, mut barred) = (BTreeSet::new(), Vec::<Barred>::new());
-    loop {
-        let plan = plan_without(request, &idle, &barred)?;
-        let mut screen = Screen::new(request, &plan);
-        let known = barred.len();
-        let found = match screen.bar(request)? {
-            Ok(found) => found,
-            Err(reason) => return Ok(Err(reason)),
-        };
-        for fund in found {
-            if barred.iter().all(|b| b.symbol != fund.symbol) {
-                barred.push(fund);
-            }
-        }
-        let buys_barred = |at: usize, row: &[i64; 2]| {
-            let account = &request.sheltered[at];
-            [(&account.stock, row[0]), (&account.bond, row[1])]
-                .into_iter()
-                .any(|(fund, units)| units > 0 && barred.iter().any(|b| b.symbol == fund.symbol))
-        };
-        if plan.rows.iter().all(|(at, row, _)| !buys_barred(*at, row)) {
-            return Ok(Ok((plan, screen, barred)));
-        }
-        let left_out = idle.len();
-        idle.extend(
-            plan.exchanges
-                .iter()
-                .filter(|(at, row)| buys_barred(*at, row))
-                .map(|(at, _)| *at),
-        );
-        if barred.len() == known && idle.len() == left_out {
-            return Err("the sheltered plan buys a barred fund".into());
-        }
-    }
+    let mut screen = Screen::new(request);
+    let plan = plan_with(request, &screen.open())?;
+    Ok((screen.buys(request, &plan)?).map(|barred| (plan, screen, barred)))
 }
 
 /// What [`choose`] finds.
@@ -2225,7 +2133,7 @@ fn choose(
     }
     // What the sheltered step bought of stock: the exchanges toward the shift
     // and the accounts' cash.
-    let sheltered = signed(plan.moved.checked_add(plan.stock_bought).ok_or(RANGE)?);
+    let sheltered = signed(plan.moved()?);
     // Stock a turn of the cash order sells leaves the household's stock.
     let sell_sheltered_stock = |gap: &mut [Decimal], turn: &Turn| {
         let value = from_cents(turn.from[2]);
@@ -2251,7 +2159,7 @@ fn choose(
     } else {
         0
     };
-    let mut drawn = turns(request, plan, &first, &mut still)?;
+    let mut drawn = turns(plan, &first, &mut still)?;
     let mut stock_drawn = 0u64;
     for turn in &drawn {
         sell_sheltered_stock(&mut gap, turn);
@@ -2278,31 +2186,17 @@ fn choose(
         0
     };
 
-    // The band reads the household and its stock in whole cents, the stock
-    // with what the sheltered accounts' cash bought, and asks for whole
-    // cents. Only a review runs it.
+    // The household, and its stock with what the sheltered accounts' cash
+    // bought, in whole cents: the band asked for its shift on these.
     let household_cents = cents(household)?;
-    let stock_cents = cents(stock)?
-        .checked_add(u64::try_from(plan.stock_bought).map_err(|_| RANGE)?)
-        .ok_or(RANGE)?;
-    let (sell, buy_stock) = if request.review {
-        section
-            .band
-            .trade(household_cents, stock_cents)
-            .ok_or(MILLIONTHS)?
-    } else {
-        (0, 0)
-    };
+    let stock_cents = cents(stock)?.checked_add(plan.stock_bought).ok_or(RANGE)?;
     // The taxable steps act on what the sheltered exchanges leave of the
     // shift, which has the shift's sign and is no larger. Below the band
     // they buy the benchmark fund, with spare cash before any bond lot is
     // sold, and nothing when it is barred.
     let can = |fund: &String| barred.iter().all(|b| b.symbol != *fund);
     let (buy_stock_fund, buy_bond_fund) = (can(&section.stock_fund), can(&section.bond_fund));
-    let toward = if sell > 0 { -plan.moved } else { plan.moved };
-    let asked = u64::try_from(toward)
-        .ok()
-        .and_then(|moved| choice::asked((sell, buy_stock), moved, spare, buy_stock_fund))
+    let asked = choice::asked(plan.shift, plan.exchanged, spare, buy_stock_fund)
         .ok_or("the sheltered accounts moved more than the band's shift")?;
     let from_cash = asked.cash;
     let (need, short) = (from_cents(asked.stock), from_cents(asked.bonds));
@@ -2581,9 +2475,7 @@ fn choose(
     // Spare cash not spent below the band is split between the funds by the
     // stock at the marks after the steps above.
     let (stock_cash, bond_cash) = if spare > from_cash {
-        let target = exact_units(section.target, 6)
-            .and_then(|units| u32::try_from(units).ok())
-            .ok_or(MILLIONTHS)?;
+        let target = millionths(section.target)?;
         let stock_now = cents(stock + sheltered + into_stock - stock_sold.min(need))?;
         choice::split_spare(
             household_cents,
@@ -2674,7 +2566,7 @@ fn choose(
     // The accounts after the taxable account in the cash order give what is
     // still missing. Every net withdrawn counts as cash raised.
     let mut still = cash_short;
-    for turn in turns(request, plan, &last, &mut still)? {
+    for turn in turns(plan, &last, &mut still)? {
         sell_sheltered_stock(&mut run.gap, &turn);
         stock_drawn += turn.from[2];
         drawn.push(turn);
@@ -2757,7 +2649,7 @@ fn choose(
         drift_after_usd: drift(&run.gap),
         largest_excess_before: largest_before,
         largest_excess_after: largest(&run.gap, &look.names),
-        band_usd: from_cents(sell) + from_cents(buy_stock),
+        band_usd: from_cents(plan.shift.0) + from_cents(plan.shift.1),
         band_shortfall_usd: from_cents(band_shortfall),
         sheltered_usd: sheltered,
         cash_to_stock_usd: cash_to_stock,

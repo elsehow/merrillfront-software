@@ -258,11 +258,6 @@ theorem gross_for_guess_overflow :
 
 /-! ## 2. What an account holds -/
 
-/-- The cents a sleeve of an account holds: for the taxable account what its lots would pay,
-for another account its units at the quote. -/
-def sleeveV (taxable : Bool) (lots units quote : ℕ) : Option ℕ :=
-  if taxable then some lots else worthV units quote
-
 /-- Add a list of possibly missing amounts to a running total, each sum held to `u64`. -/
 def sumAllV (t : ℕ) : List (Option ℕ) → Option ℕ
   | [] => some t
@@ -305,45 +300,6 @@ theorem sumAllV_some {t : ℕ} (ht : t ≤ top) (xs : List (Option ℕ)) {s : �
 private theorem bang {α : Type _} [Inhabited α] (l : List α) (i : ℕ) (h : i < l.length) :
     l[i]! = l[i] := by
   simp [h]
-
-/-- What `value_of` reads: the lots' worth for the taxable account, the units at the quote
-for another one. -/
-theorem value_of_spec (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize)
-    (lots quote : Array U64 2#usize) (a s : Usize) (acct : books.postings.Account)
-    (hacct : accounts.val[a.val]? = some acct) (hs : s.val < 2) :
-    books.postings.value_of accounts taxable lots quote a s ⦃ o =>
-      o.map (·.val) = sleeveV (decide (a.val = taxable.val)) lots.val[s.val]!.val
-        acct.units.val[s.val]!.val quote.val[s.val]!.val ⦄ := by
-  have ha : a.val < accounts.val.length := by
-    by_contra h
-    have := List.getElem?_eq_none_iff.mpr (show accounts.val.length ≤ a.val by omega)
-    simp_all
-  have hl : s.val < lots.val.length := by simp; omega
-  have hu : s.val < acct.units.val.length := by simp; omega
-  have hq : s.val < quote.val.length := by simp; omega
-  unfold books.postings.value_of
-  split
-  · rename_i e
-    have : a.val = taxable.val := by simp [e]
-    step as ⟨x, hx⟩
-    rw [bang _ _ hl]
-    simp [sleeveV, this, hx]
-  · rename_i e
-    have : ¬ a.val = taxable.val := fun h => e (UScalar.eq_of_val_eq h)
-    simp only [alloc.vec.Vec.index_slice_index]
-    step with alloc.vec.Vec.index_usize_spec accounts a ha as ⟨ac, hac⟩
-    have : ac = acct := by rw [hac]; simpa [List.getElem?_eq_getElem ha] using hacct
-    subst this
-    step as ⟨u, hu'⟩
-    step as ⟨qq, hq'⟩
-    apply WP.spec_mono (worth_spec u qq)
-    intro o ho
-    rw [bang _ _ hu, bang _ _ hq]
-    simp [sleeveV, *]
-
-/-- What sleeve `s` of an account holds, in cents (none when its worth overflows). -/
-def sleeveAt (taxable : Bool) (lots units quote : Array U64 2#usize) (s : ℕ) : Option ℕ :=
-  sleeveV taxable lots.val[s]!.val units.val[s]!.val quote.val[s]!.val
 
 /-! ## 3. The month's growth -/
 
@@ -979,113 +935,5 @@ theorem grow_laws (accounts : alloc.vec.Vec books.postings.Account) (taxable : U
     exact ⟨acct, h1, h5 ▸ h6, h3, h4⟩
   · intro ht
     exact hzero (by omega)
-
-/-! ## 4. The review plan: its first half -/
-
-private theorem hcast128 (x : U64) : (UScalar.hcast .I128 x).val = (x.val : ℤ) := by
-  simp only [UScalar.hcast_val_eq]
-  have : (x.val : ℤ) < 2 ^ 64 := by scalar_tac
-  rw [Int.bmod_eq_of_le] <;> norm_num; omega
-
-/-- The cash of account `j` above what it keeps (the taxable account keeps the floor). -/
-def spareAt (floor taxable : ℕ) (j : ℕ) (acct : books.postings.Account) : ℕ :=
-  acct.cash.val - if j = taxable then floor else 0
-
-/-- The first loop of `review_plan` starts every account's plan as no stock exchange and
-the cash above its floor swept into bonds. It fails exactly when some account's spare cash
-does not fit `i64`; the plan then holds the accounts before it. -/
-theorem review_plan_loop0_spec (accounts : alloc.vec.Vec books.postings.Account)
-    (taxable : Usize) (floor : U64) :
-    books.postings.review_plan_loop0 accounts taxable floor
-        (alloc.vec.Vec.new (Array I64 2#usize)) 0#usize ⦃ p =>
-      (p.2 = none ∧ p.1.val.length = accounts.val.length ∧
-        ∀ j < accounts.val.length, ∃ acct arr, accounts.val[j]? = some acct ∧
-          p.1.val[j]? = some arr ∧
-          arr.val.map (·.val) = [0, (spareAt floor.val taxable.val j acct : ℤ)] ∧ (spareAt floor.val taxable.val j acct : ℤ) ≤ hi) ∨
-      (p.2 = some .Range ∧ ∃ j < accounts.val.length, ∃ acct, accounts.val[j]? = some acct ∧
-        hi < (spareAt floor.val taxable.val j acct : ℤ)) ⦄ := by
-  unfold books.postings.review_plan_loop0
-  apply loop.spec_decr_nat (measure := fun (x : alloc.vec.Vec (Array I64 2#usize) × Usize) =>
-      accounts.val.length - x.2.val)
-    (inv := fun (x : alloc.vec.Vec (Array I64 2#usize) × Usize) =>
-      x.2.val ≤ accounts.val.length ∧ x.1.val.length = x.2.val ∧
-        ∀ j < x.2.val, ∃ acct arr, accounts.val[j]? = some acct ∧ x.1.val[j]? = some arr ∧
-          arr.val.map (·.val) = [0, (spareAt floor.val taxable.val j acct : ℤ)] ∧
-          (spareAt floor.val taxable.val j acct : ℤ) ≤ hi)
-  · rintro ⟨plan, a⟩ ⟨le, plen, done⟩
-    replace le : a.val ≤ accounts.val.length := le
-    replace plen : plan.val.length = a.val := plen
-    simp only [books.postings.review_plan_loop0.body]
-    split
-    · rename_i lt
-      have ha : a.val < accounts.val.length := by simpa using lt
-      obtain ⟨acct, hacct⟩ : ∃ acct, accounts.val[a.val]? = some acct :=
-        ⟨_, List.getElem?_eq_getElem ha⟩
-      apply WP.spec_bind (Pₘ := fun k : U64 => k.val = if a.val = taxable.val then floor.val else 0)
-      · split
-        · rename_i e
-          apply (WP.spec_ok _).mpr
-          simp [e]
-        · rename_i e
-          have : a.val ≠ taxable.val := fun h => e (UScalar.eq_of_val_eq h)
-          apply (WP.spec_ok _).mpr
-          simp [this]
-      intro keep hkeep
-      simp only [alloc.vec.Vec.index_slice_index]
-      step with alloc.vec.Vec.index_usize_spec accounts a ha as ⟨a1, ha1⟩
-      have ha1' : a1 = acct := by rw [ha1]; simpa [List.getElem?_eq_getElem ha] using hacct
-      rw [ha1']
-      apply WP.spec_bind (Pₘ := fun sp : U64 => sp.val = spareAt floor.val taxable.val a.val acct)
-      · split
-        · rename_i gt
-          step as ⟨sp, hsp⟩
-          have : keep.val < acct.cash.val := by scalar_tac
-          simp only [spareAt]; omega
-        · rename_i gt
-          apply (WP.spec_ok _).mpr
-          have : ¬ keep.val < acct.cash.val := by scalar_tac
-          simp only [spareAt]; simp; omega
-      intro sp hsp
-      simp only [lift, bind_ok]
-      apply WP.spec_bind (narrow_spec (UScalar.hcast .I128 sp))
-      rintro r ⟨hr, hf⟩
-      have hv : (UScalar.hcast .I128 sp).val = (sp.val : ℤ) := hcast128 sp
-      rw [hv, hsp] at hr
-      cases r with
-      | Ok v =>
-        simp only [signed, narrowV] at hr
-        split_ifs at hr with fit
-        injection hr with hr
-        simp only
-        step with alloc.vec.Vec.push_spec plan (Array.make 2#usize [0#i64, v] (by simp)) (by scalar_tac) as ⟨plan1, hp1⟩
-        step as ⟨a2, ha2⟩
-        refine ⟨by scalar_tac, by simp [hp1, plen, ha2], ?_, by scalar_tac⟩
-        intro j hj
-        rcases Nat.lt_or_ge j a.val with lt' | ge'
-        · obtain ⟨ac, arr, h1, h2, h3, h4⟩ := done j lt'
-          exact ⟨ac, arr, h1, by rw [hp1]; simp [List.getElem?_append_left (by omega : j < plan.val.length), h2], h3, h4⟩
-        · have : j = a.val := by omega
-          subst this
-          refine ⟨acct, Array.make 2#usize [0#i64, v] (by simp), hacct, ?_, ?_, fit.2⟩
-          · rw [hp1]; simp [plen]
-          · simp [Array.make, hr]
-      | Err f =>
-        simp only [signed, narrowV] at hr
-        split_ifs at hr with fit
-        have := hf f rfl
-        subst this
-        apply (WP.spec_ok _).mpr
-        refine Or.inr ⟨by simp, a.val, ha, acct, hacct, ?_⟩
-        by_contra hle
-        exact fit ⟨by unfold lo; omega, by omega⟩
-    · rename_i nlt
-      have : a.val = accounts.val.length := by
-        have : ¬ a.val < accounts.val.length := fun h => nlt (by simpa using h)
-        omega
-      apply (WP.spec_ok _).mpr
-      refine Or.inl ⟨by simp, by simp only []; omega, ?_⟩
-      intro j hj
-      exact done j (by simpa [this] using hj)
-  · exact ⟨by simp, by simp [alloc.vec.Vec.new], by simp⟩
 
 end Merrillfront.Simulator.Ledger

@@ -18,8 +18,8 @@ namespace Merrillfront.CashOrderExample
 
 open Merrillfront.OneBasket
 
-def first : Sheltered := ⟨100#u64, 100#u64, 0#u64, 0#u64⟩
-def second : Sheltered := ⟨50#u64, 400#u64, 500#u64, 250000000000#u64⟩
+def first : Sheltered := ⟨100#u64, 100#u64, 0#u64, 0#u64, true, true⟩
+def second : Sheltered := ⟨50#u64, 400#u64, 500#u64, 250000000000#u64, true, true⟩
 
 /-- **The accounts give 500 cents**: the first all it holds, the second what is missing. -/
 theorem gives : Gives [first, second] 500
@@ -29,10 +29,10 @@ theorem gives : Gives [first, second] 500
     by_contra lt
     have := h.trans (Simulator.Ledger.netN_mono (g' := 399) (by simp [rate]) (by omega))
     simp [netN, nearest, rate] at this
-  refine ⟨⟨⟨Or.inl (by simp [holds, first]), ?_⟩, by simp, by simp [first], by simp [first],
-    by simp [netN, nearest, rate, first]⟩,
-    ⟨⟨Or.inr (by simp [netN, nearest, rate, second]), ?_⟩, by simp [second], by simp,
-      by simp [second], by simp [netN, nearest, rate, second]⟩, rfl⟩
+  refine ⟨300, ⟨⟨⟨Or.inl (by simp [holds, first]), ?_⟩, by simp, by simp [first],
+    by simp [first], by simp [netN, nearest, rate, first]⟩, rfl⟩, 0,
+    ⟨⟨⟨Or.inr (by simp [netN, nearest, rate, second]), ?_⟩, by simp [second], by simp,
+      by simp [second], by simp [netN, nearest, rate, second]⟩, rfl⟩, rfl⟩
   · rintro g (h | h)
     · simp [holds, first] at h ⊢; omega
     · simp [netN, first, nearest] at h ⊢; omega
