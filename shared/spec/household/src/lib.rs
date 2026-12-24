@@ -9,8 +9,10 @@
 //! People, accounts and assets are places in lists. Money is cents. A price is
 //! `SCALE`ths of a US cent for one of an asset.
 
+pub mod law;
+
 use taxes::returns::Carry;
-use taxes::{Item, Payment, Wrapper};
+use taxes::{Date, Item, Payment, Status, Wrapper};
 
 pub const SCALE: u128 = 1_000_000_000_000;
 
@@ -44,10 +46,15 @@ pub enum Country {
 pub enum Word {
     Received(Item, Person),
     Withheld(Country, u32, Person),
+    Premiums(u32, Person),
     Tax(Country, u32),
     Buy,
+    /// Bought before the history begins: what it cost, in each country's cents.
+    Had(u128, u128),
     Sell(usize),
+    /// Money, between accounts.
     Move,
+    Gave,
     Died(Person),
     Other(u32),
 }
@@ -111,34 +118,40 @@ pub struct Lot {
     pub inherited: bool,
 }
 
-/// A person's shares of an asset in ordinary accounts, and their one Canadian
-/// cost (`Facts.pools`).
+/// A person's shares of an asset in accounts Canada taxes, and their one
+/// Canadian cost (`Facts.pools`). Money is in no pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pool {
     pub shares: u128,
     pub cost: u128,
 }
 
-/// A sale (`Facts.Sale`).
+/// A sale (`Facts.Sale`). A loss that does not count is nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sale {
     pub who: Person,
     pub month: Month,
+    pub asset: Asset,
     pub account: Account,
     pub long: bool,
     pub us: i128,
     pub canada: i128,
 }
 
-/// What the law reads of a year. `held` is US cents, by country and person.
-/// `paid` is what has been paid of each country's tax, in its money.
+/// What the law reads of a year. `held` is income tax held back in US cents,
+/// by country and person, and `premiums` CPP and EI, by person. `paid` is what
+/// has been paid of each country's tax, in its money.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Year {
     pub payments: Vec<Payment>,
     pub sales: Vec<Sale>,
     pub held: [Vec<u128>; 2],
+    pub premiums: Vec<u128>,
     pub paid: [i128; 2],
-    /// Once the year is over: what follows from its returns.
+    /// `Market::sell` when something last happened in the year.
+    pub prices: Option<Vec<u128>>,
+    /// Once nothing can change it, from the February after: what follows from
+    /// the year's returns.
     pub closed: Option<Closed>,
 }
 
@@ -162,11 +175,13 @@ pub struct Household {
     pub owns: Vec<Vec<u128>>,
     /// Those with shares left, in the order they were bought.
     pub lots: Vec<Lot>,
-    /// Whose each account is now, and who has died.
+    /// Whose each account is now, and when each person died.
     pub owner: Vec<Person>,
-    pub died: Vec<bool>,
+    pub died: Vec<Option<Month>>,
     /// By person and asset.
     pub pools: Vec<Vec<Pool>>,
+    /// By asset, the month it was last bought; 0 for never.
+    pub bought: Vec<Month>,
     /// From `Facts::first` to this one.
     pub years: Vec<Year>,
 }
@@ -174,9 +189,14 @@ pub struct Household {
 /// What the law is told besides the history (`Facts`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
-    pub wrapper: Vec<Wrapper>,
+    pub born: Vec<Date>,
+    pub status: Vec<Status>,
     pub spouse: Vec<Option<Person>>,
+    pub joint: bool,
+    pub wrapper: Vec<Wrapper>,
     pub first: u32,
-    /// What each person carries into the first year.
+    /// What each person carries into the first year, and what its instalments
+    /// are figured on.
     pub before: Vec<Carry>,
+    pub last_year: [u128; 2],
 }
