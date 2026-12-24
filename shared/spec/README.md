@@ -336,9 +336,9 @@ and its conversion to cents remain outside this proof. The
 the actual cash, refunds, remaining debt and owner records with annual
 assessments on invented inputs.
 
-The [examples](../crates/sim/src/account_ledger/tests/ownership.rs)
-cover unequal contributions, a rollover, an election out and a survivor's
-losses. These are comparison tests. General estates, tax residence changes,
+The [examples](../crates/sim/src/account_ledger/tests/lean_examples.rs)
+cover unequal contributions, a rollover and an election out. These are
+comparison tests. General estates, tax residence changes,
 replacement matching and exact event-by-event settlement remain outside
 the scheduled model.
 

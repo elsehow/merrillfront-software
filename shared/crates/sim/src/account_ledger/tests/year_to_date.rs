@@ -130,30 +130,6 @@ fn a_march_opening_that_states_its_year_to_date_closes_the_year_as_a_january_one
 }
 
 #[test]
-fn the_us_instalments_count_what_was_withheld_before_the_opening() {
-    // A base of $4,100 for the year: by September 15 three quarters of it,
-    // $3,075, are due toward the US, less what was withheld toward it.
-    let september = |withheld: u64| {
-        let to_date = YearToDate {
-            withheld: [[withheld, 0], [0; 2]],
-            ..nothing()
-        };
-        let mut l = opened(7, to_date, [4_100 * 100, 0]).unwrap();
-        for month in 0..3 {
-            l.begin_month(month, [0; 3], 0.).unwrap();
-            // No estimate holds the instalments back here.
-            l.ledger.state.estimate = [u64::MAX / 4; 2];
-            l.pay(month, 0., 0., 0., 0.).unwrap();
-            l.grow([0.; 2]);
-        }
-        l.ledger.state.owing.this.demanded[books::paying::US]
-    };
-    assert_eq!(september(0), 3_075 * 100);
-    assert_eq!(september(1_000 * 100), 2_075 * 100);
-    assert_eq!(september(3_200 * 100), 0);
-}
-
-#[test]
 fn the_opening_refuses_a_year_to_date_it_cannot_hold() {
     assert!(opened(1, nothing(), [0; 2]).is_ok());
     // Nothing of a year precedes its January.

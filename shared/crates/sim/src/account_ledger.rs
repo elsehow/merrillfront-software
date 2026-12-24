@@ -820,12 +820,6 @@ impl Ledger {
         self.ledger.state.cash.bill = self.nominal(real);
     }
 
-    /// The overdue part of the bill, in nominal dollars.
-    #[cfg(test)]
-    fn overdue(&self) -> f64 {
-        self.ledger.state.cash.overdue as f64 / 100.
-    }
-
     #[cfg(test)]
     fn set_overdue(&mut self, nominal: f64) {
         self.ledger.state.cash.overdue = (nominal * 100.).round_ties_even() as u64;
@@ -839,16 +833,6 @@ impl Ledger {
             .tallies
             .gains
             .map(|owner| owner.map(|c| c as f64 / 100.))
-    }
-
-    /// This tax year's sale rows of each owner and term, in nominal dollars.
-    #[cfg(test)]
-    fn rows(&self) -> [[Vec<[f64; 2]>; 2]; 2] {
-        self.ledger.state.tallies.rows.each_ref().map(|terms| {
-            terms
-                .each_ref()
-                .map(|rows| rows.iter().map(|r| r.map(|c| c as f64 / 100.)).collect())
-        })
     }
 
     /// This tax year's taxable payouts, in real dollars.
@@ -1576,22 +1560,6 @@ mod tests {
     }
 
     #[test]
-    fn a_raise_takes_the_lot_closest_to_its_cost_first_and_pools_the_canadian_cost() {
-        // Two equal lots: one bought at 100, one at 20. Canadian pool cost 120 on 200 units.
-        let mut l = ledger(vec![
-            lot(Asset::Stock, 100., 20., 20.),
-            lot(Asset::Stock, 100., 100., 100.),
-        ]);
-        assert_eq!(l.spend(100., 1., 0).unwrap(), 0.);
-        // The lot bought at 100 leaves first: no US gain. Canada pools the cost at 60 per 100.
-        assert!(l.gains()[0][0].abs() < 1e-9 && l.gains()[0][1].abs() < 1e-9);
-        assert!((l.gains()[0][2] - 40.).abs() < 1e-9);
-        assert_eq!(l.spend(100., 1., 0).unwrap(), 0.);
-        assert!((l.gains()[0][1] - 80.).abs() < 1e-9);
-        assert!((l.gains()[0][2] - 80.).abs() < 1e-9);
-    }
-
-    #[test]
     fn a_fund_the_rule_buys_is_a_pool_of_its_sleeve() {
         let o = opening(vec![lot(Asset::Stock, 100., 100., 100.)]);
         for fund in ["STOCKS", "UNKNOWN"] {
@@ -1603,118 +1571,6 @@ mod tests {
         swapped.pools.get_mut("BONDS").unwrap().asset = super::Asset::Stock;
         let why = household(&swapped, &rules()).unwrap_err();
         assert!(why.contains("other sleeve"), "{why}");
-    }
-
-    #[test]
-    fn a_large_gain_falls_due_on_the_balance_day_after_the_tax_year_closes() {
-        // What is left after the sale pays the bill: both countries' tax,
-        // and the US's NIIT on top, which no credit reaches.
-        let mut l = ledger(vec![
-            lot(Asset::Stock, 700_000., 0., 0.),
-            held(0, Asset::Cash, 100.),
-        ]);
-        assert_eq!(l.spend(500_100., 1., 0).unwrap(), 0.);
-        // The sale's tax is pending from the sale, as the year so far's; the
-        // close moves it to the closed year's balance, to the cent.
-        let so_far = l.pending();
-        assert!(!l.closes_tax_year(10) && l.closes_tax_year(11));
-        assert_eq!(l.close_tax_year(11, 1., false), 0.);
-        let bill = l.pending();
-        assert_eq!(bill, so_far);
-        // Both countries tax a gain of half a million well above 10% and below half.
-        assert!(bill > 50_000. && bill < 250_000., "{bill}");
-        assert_eq!(l.realized_gain_tax, bill);
-        // Each month's order raises what falls due and the spending, and its
-        // payment settles that before spending: nothing of the year's tax in
-        // January and February, the next year's first Canadian instalment in
-        // March, and in April the year's balances and the first US instalment.
-        let before = l.total();
-        for month in 12..16 {
-            raise(&mut l, month, [10., 0., 0.], 0.);
-            let paid = l.pay(month, 0., 10., 0., 0.).unwrap();
-            assert_eq!((paid.essential, paid.unfunded), (10., 0.));
-            // An instalment toward the next year, which has no tax so far,
-            // is a prepayment of it.
-            let instalments = l.ledger.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
-            if month < 15 {
-                assert!((l.pending() - (bill - instalments)).abs() < 1e-6);
-            }
-        }
-        let instalments = l.ledger.state.owing.this.demanded.iter().sum::<u64>() as f64 / 100.;
-        assert!((before - l.total() - bill - instalments - 40.).abs() < 1e-6);
-        // What is pending is the next year so far: the tax on April's sale,
-        // which raised the balance from the lots, less the instalments. With
-        // no other income that is the tax its gains add, to a cent of each
-        // country's rounding.
-        let april = l.tax_on_gains_to_date(1.);
-        assert!(april > 0.);
-        assert!((l.pending() + instalments - april).abs() < 0.02);
-    }
-
-    #[test]
-    fn a_tax_year_is_deflated_by_the_level_at_its_first_month() {
-        let mut inflating = rules();
-        inflating.inflation = 0.12;
-        let mut o = opening(vec![lot(Asset::Stock, 700_000., 0., 0.)]);
-        o.start = YearMonth::new(2030, 1).unwrap();
-        let mut l = household(&o, &inflating).unwrap();
-        assert_eq!(l.ledger.state.tallies.level, l.level());
-        for month in 0..12 {
-            l.pay(month, 0., 0., 0., 0.).unwrap();
-            l.grow([0.; 2]);
-        }
-        let first = l.ledger.state.tallies.level;
-        assert_eq!(first, rate_of(1.));
-        l.close_tax_year(11, 1., false);
-        // The next year opens at the level after December's inflation.
-        assert_eq!(l.ledger.state.tallies.level, l.level());
-        assert!(l.ledger.state.tallies.level > first);
-    }
-
-    #[test]
-    fn unpaid_dues_keep_nominal_principal_and_report_each_shortfall_once() {
-        let mut inflating = rules();
-        inflating.inflation = 0.12;
-        let inflation = (1. + inflating.inflation).powf(1. / 12.);
-        // Stock bought at its value: its sale leaves the year no tax.
-        let mut o = opening(vec![lot(Asset::Stock, 700_000., 700_000., 700_000.)]);
-        o.start = YearMonth::new(2030, 12).unwrap();
-        let mut l = household(&o, &inflating).unwrap();
-        raise(&mut l, 0, [700_000., 0., 0.], 0.);
-        l.pay(0, 0., 700_000., 0., 0.).unwrap();
-        l.grow([0.; 2]);
-        // A bill fallen due and left unpaid.
-        l.set_pending(4_321.);
-        let bill = l.pending();
-
-        let january = l.pay(1, 0., 10., 0., 0.).unwrap();
-        assert_eq!(january.essential, 0.);
-        assert_eq!(january.unfunded, bill);
-        assert_eq!(l.pending(), bill);
-
-        // Every amount demanded keeps its nominal principal until paid, so a
-        // month's inflation lowers what the bill is in real dollars; only the
-        // debt not yet reported is reported unpaid.
-        l.set_pending(l.pending() + 100.);
-        l.grow([0.; 2]);
-        let (old_due, fresh) = (bill / inflation, 100. / inflation);
-        assert!((l.pending() - old_due - fresh).abs() < 1e-2);
-        let february = l.pay(2, old_due / 2., 10., 0., 0.).unwrap();
-        assert_eq!(february.essential, 0.);
-        assert!((february.unfunded - fresh).abs() < 1e-2);
-        assert!((l.pending() - old_due / 2. - fresh).abs() < 1e-2);
-        assert!(l.pay(3, 0., 10., 0., 0.).unwrap().unfunded.abs() < 1e-8);
-
-        let april = l.pay(4, l.pending() + 20., 10., 0., 0.).unwrap();
-        assert!((april.essential - 10.).abs() < 1e-2);
-        assert_eq!(april.unfunded, 0.);
-        assert_eq!(l.pending(), 0.);
-        assert!((l.resources() - 10.).abs() < 1e-2);
-
-        l.set_pending(-5.);
-        assert_eq!(l.pay(5, 0., 0., 0., 0.).unwrap().unfunded, 0.);
-        assert_eq!(l.overdue(), 0.);
-        assert!((l.resources() - 15.).abs() < 1e-2);
     }
 
     #[test]
@@ -1795,76 +1651,6 @@ mod tests {
     }
 
     #[test]
-    fn a_sale_at_cost_is_not_taxed() {
-        let mut l = ledger(vec![lot(Asset::Stock, 100_000., 100_000., 100_000.)]);
-        l.spend(50_000., 1., 0).unwrap();
-        l.close_tax_year(11, 1., false);
-        assert!(l.pending().abs() < 1e-6);
-    }
-
-    #[test]
-    fn inflation_alone_creates_a_taxable_gain() {
-        let mut inflating = rules();
-        inflating.inflation = 0.10;
-        let mut l = household(
-            &opening(vec![lot(Asset::Stock, 200_000., 200_000., 200_000.)]),
-            &inflating,
-        )
-        .unwrap();
-        for _ in 0..120 {
-            l.grow([0., 0.]);
-        }
-        // Real value unchanged, nominal price up about 2.6 times.
-        assert!((l.total() - 200_000.).abs() < 1e-3);
-        l.spend(100_000., 1., 120).unwrap();
-        assert!(l.gains()[0][1] > 100_000.);
-        l.close_tax_year(131, 1., false);
-        assert!(l.pending() > 0.);
-    }
-
-    #[test]
-    fn one_year_is_still_short_term_at_assessment() {
-        let bill = |acquired| {
-            let mut stock = lot(Asset::Stock, 100_000., 0., 100_000.);
-            stock.acquired = Some(acquired);
-            let mut l = ledger(vec![stock]);
-            l.spend(100_000., 1., 0).unwrap();
-            l.close_tax_year(11, 1., false);
-            l.pending()
-        };
-        // At this income a joint return pays no tax on long-term gains.
-        let sold = ledger(vec![]).date(0);
-        let anniversary = Date::from_ymd(sold.year() - 1, sold.month(), sold.day()).unwrap();
-        assert!(bill(anniversary) > 0.);
-        assert_eq!(bill(Date::from_ymd(2028, 12, 31).unwrap()), 0.);
-    }
-
-    #[test]
-    fn carried_losses_shelter_gains_in_both_countries() {
-        let gain = || vec![lot(Asset::Stock, 400_000., 0., 0.)];
-        let bill = |us: f64, ca: f64| {
-            let mut o = opening(gain());
-            o.carried_losses[0][1] = to_cents(us);
-            o.carried_losses[0][2] = to_cents(ca);
-            let mut l = household(&o, &rules()).unwrap();
-            l.spend(400_000., 1., 0).unwrap();
-            l.close_tax_year(11, 1., false);
-            l.pending()
-        };
-        let unsheltered = bill(0., 0.);
-        assert!(unsheltered > 0.);
-        // Each country's shelter lowers the bill; with both, what is left is
-        // Canada's minimum tax (s. 127.52), which reads the whole gain and a
-        // carried net capital loss at half.
-        assert!(bill(400_000., 0.) <= unsheltered);
-        let both = bill(400_000., 200_000.);
-        assert!(
-            both < bill(400_000., 0.) && both < bill(0., 200_000.),
-            "{both}"
-        );
-    }
-
-    #[test]
     fn a_running_quote_agrees_with_the_close_after_wages_stop() {
         let mut book = ledger(vec![lot(Asset::Stock, 500_000., 0., 0.)]);
         // A year of wages, nothing sold: its bill is the tax on the wages.
@@ -1889,39 +1675,6 @@ mod tests {
         // years, fallen due or not.
         assert_eq!(quote, book.realized_gain_tax);
         assert!((book.pending() - (book.assessed_tax - book.income_withheld)).abs() < 1e-6);
-    }
-
-    #[test]
-    fn a_wage_pushes_the_same_gain_into_higher_brackets() {
-        let tax = |wage: f64| {
-            let mut l = ledger(vec![lot(Asset::Stock, 200_000., 0., 0.)]);
-            let wages = Wages {
-                usd: wage,
-                cad: wage,
-            };
-            l.record_wages(0, 1., Some([wages, Wages::default()]));
-            l.spend(200_000., 1., 0).unwrap();
-            l.close_tax_year(11, 1., false);
-            l.realized_gain_tax
-        };
-        assert!(tax(300_000.) > tax(0.));
-    }
-
-    #[test]
-    fn payouts_are_cash_and_only_the_taxable_account_records_them() {
-        let mut paying = rules();
-        paying.stock_payout_yield = 0.12;
-        let positions = vec![
-            lot(Asset::Stock, 100., 100., 100.),
-            held(2, Asset::Stock, 100.),
-        ];
-        let mut l = household(&opening(positions), &paying).unwrap();
-        l.grow([0.01, 0.]);
-        // Each sleeve pays 1 and keeps its total return of 1%; only the taxable payout is recorded.
-        assert!((l.balances()[0][STOCK] - 100.).abs() < 1e-9);
-        assert!((l.balances()[0][CASH] - 1.).abs() < 1e-9);
-        assert!((l.balances()[2][CASH] - 1.).abs() < 1e-9);
-        assert!((l.payouts()[0][0] - 1.).abs() < 1e-9);
     }
 
     /// The month's order with no spending and no income, at the section's

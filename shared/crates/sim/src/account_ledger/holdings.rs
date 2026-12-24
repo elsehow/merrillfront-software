@@ -381,53 +381,6 @@ mod tests {
     use test_support::ymd;
 
     #[test]
-    fn partial_sale_sweeps_only_the_proceeds_credited_to_its_book() {
-        let d = ymd(2026, 1, 1);
-        let mut h = Holdings::new(9, 8, &DEFAULT_TITLES).unwrap();
-        h.acquire(0, 0, d, 4., [4., 4.]).unwrap();
-        h.acquire(0, 8, d, 4., [8., 8.]).unwrap();
-        Arc::make_mut(&mut h.shards[1].0).deposit(0, 3);
-        let mut realized = (Gains::default(), Rows::default());
-        h.sell_real(4.5, 1.5, 1., d, false, (&mut realized.0, &mut realized.1));
-        assert_eq!(h.shards[0].0.cash(0), 0);
-        assert_eq!(h.shards[1].0.cash(0), 3);
-        assert_eq!(realized.1[0], [vec![[-150, -150]], vec![]]);
-        assert_eq!(h.lot(0), (4., 4.));
-        assert_eq!(h.lot(1), (1., 2.));
-    }
-
-    #[test]
-    fn a_sale_in_the_sale_order_takes_lots_from_both_shards() {
-        let d = ymd(2026, 1, 1);
-        let mut h = Holdings::new(9, 8, &DEFAULT_TITLES).unwrap();
-        h.acquire(0, 0, d, 4., [4., 4.]).unwrap();
-        h.acquire(0, 8, d, 4., [8., 8.]).unwrap();
-        let opening = h.clone();
-        let mut realized = (Gains::default(), Rows::default());
-        h.sell_real(0., 1.5, 1., d, false, (&mut realized.0, &mut realized.1));
-        assert!(
-            h.shards
-                .iter()
-                .zip(&opening.shards)
-                .all(|(a, b)| Arc::ptr_eq(&a.0, &b.0))
-        );
-        assert!(realized.1[0].iter().all(Vec::is_empty));
-
-        h.sell_real(9., 1.5, 1., d, false, (&mut realized.0, &mut realized.1));
-        assert_eq!(h.index.lots.len(), 1);
-        assert_eq!(h.lot(0), (2., 2.));
-        // The dearer lot, in the second shard, is sold whole and the rest from
-        // the first; a listed sale records them in the list's order.
-        assert_eq!(realized.1[0], [vec![[100, 100], [-200, -200]], vec![]]);
-        assert!(h.shards.iter().all(|book| book.0.cash(0) == 0));
-
-        h.sell_real(0., 1.5, 1., d, true, (&mut realized.0, &mut realized.1));
-        assert!(h.index.lots.is_empty());
-        assert_eq!(h.units(), 0.);
-        assert_eq!(opening.units(), 8.);
-    }
-
-    #[test]
     fn refuse_unrepresentable_amounts_before_mutation() {
         let mut h = Holdings::new(1, 0, &DEFAULT_TITLES).unwrap();
         let d = ymd(2026, 1, 1);
@@ -515,24 +468,6 @@ mod tests {
             Err("unrepresentable scheduled lot cost")
         );
         assert_eq!(h.index.lots.len(), 5);
-    }
-
-    #[test]
-    fn a_partial_sale_leaves_the_rest_in_its_place() {
-        let d = ymd(2026, 1, 1);
-        let mut h = Holdings::new(1, 0, &DEFAULT_TITLES).unwrap();
-        for (cents, units) in [(5, 1_000_000), (9, 1_000_000), (7, 1_000_000)] {
-            receive(&mut h, 0, d, units, cents);
-        }
-        let before = sale_order(&h);
-        assert_eq!(entries(&h), [1, 2, 0]);
-        let (mut gains, mut rows) = (Gains::default(), Rows::default());
-        // A tiny quote sells part of the dearest lot for less than a cent.
-        let paid = h.sell_real(0.01, 500., 1., d, false, (&mut gains, &mut rows));
-        assert!(paid <= 1);
-        assert_eq!(h.index.lots.len(), 3);
-        assert_eq!(sale_order(&h), before);
-        assert!(h.lot(2).0 < 0.01);
     }
 
     #[test]

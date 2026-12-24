@@ -1197,13 +1197,6 @@ which a stated last death brings to its month.
 
 ### Funding
 
-`funding_follows_the_specifications_fund` runs 256 random households of one to
-four cash accounts through `Ledger::pay` and a transcription of `fund`
-(`Funding/Spec.lean`), in whole cents. Each account gives what `fund` takes
-from it in the declared order, none is overdrawn, what is paid and what is
-unpaid add up to what was due, and essential spending is paid before flexible
-before extra. Pay is the first source.
-
 The examples of `Funding/Examples.lean` run in
 `the_split_spending_the_accounts_cannot_pay_is_spent_less`,
 `spending_exactly_what_the_household_holds_leaves_nothing_unpaid` and

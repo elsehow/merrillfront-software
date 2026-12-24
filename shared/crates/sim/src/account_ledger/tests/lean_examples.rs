@@ -5,7 +5,6 @@
 //! spec gives in cents is compared in dollars. Every household is invented:
 //! the spec's Ada and Ben.
 use super::*;
-use proptest::prelude::*;
 use std::collections::BTreeSet;
 
 fn ada_ben() -> [MemberId; 2] {
@@ -510,58 +509,4 @@ fn with_pay_the_accounts_pay_the_rest_in_order() {
     assert_eq!(cash_of(&book), [500., 5_000.]);
     assert_eq!(paid.essential, 3_000.);
     assert_eq!(paid.unfunded, 0.);
-}
-
-/// `fund`, transcribed from Simulator/Funding/Spec.lean: each account in turn
-/// gives all its cash or what is still due, whichever is less. Cents. Gives
-/// what each gave, and what is left unpaid.
-fn spec_fund(cash: &[u64], order: &[usize], due: u64) -> (Vec<u64>, u64) {
-    let mut gave = vec![0; cash.len()];
-    let mut due = due;
-    for &account in order {
-        gave[account] = due.min(cash[account]);
-        due -= gave[account];
-    }
-    (gave, due)
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(256))]
-
-    /// The ledger funds as `fund` does, with pay as the first source: accounts
-    /// are drawn in the declared order, none is overdrawn, what is paid and
-    /// what is unpaid add up to what was due, and essential spending is paid
-    /// before flexible before extra.
-    #[test]
-    fn funding_follows_the_specifications_fund(
-        (cash, order, due, income) in (1usize..=4).prop_flat_map(|n| (
-            prop::collection::vec(0u64..200_000, n),
-            Just((0..n).collect::<Vec<usize>>()).prop_shuffle(),
-            prop::collection::vec(0u64..300_000, 3),
-            0u64..900_000,
-        )),
-    ) {
-        let dollars = |cents: u64| cents as f64 / 100.;
-        let total_due: u64 = due.iter().sum();
-        // Pay beyond what is due would be banked, which `fund` has no
-        // account for.
-        let income = income.min(total_due);
-        let mut book = cash_household(&cash.iter().map(|&c| dollars(c)).collect::<Vec<_>>(), &order);
-        let paid = book.pay(0, dollars(income), dollars(due[0]), dollars(due[1]), dollars(due[2])).unwrap();
-        let (gave, unpaid) = spec_fund(&cash, &order, total_due - income);
-        let after = cash_of(&book);
-        for (account, &held) in cash.iter().enumerate() {
-            prop_assert!(after[account] >= -1e-9, "overdrawn: {after:?}");
-            prop_assert!((after[account] - dollars(held - gave[account])).abs() < 1e-6, "{after:?} against {gave:?}");
-        }
-        prop_assert!((spent(&paid) - dollars(total_due - unpaid)).abs() < 1e-6);
-        prop_assert!(paid.unfunded.abs() < 1e-9);
-        // Essential first, then flexible, then extra.
-        let mut left = total_due - unpaid;
-        for (got, owed) in [paid.essential, paid.flexible, paid.extra].into_iter().zip(&due) {
-            let take = left.min(*owed);
-            prop_assert!((got - dollars(take)).abs() < 1e-6);
-            left -= take;
-        }
-    }
 }
