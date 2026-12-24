@@ -14,14 +14,11 @@ mod ledger;
 mod losses;
 mod reprice;
 pub(crate) use reprice::TaxContext;
-#[cfg(test)]
-mod tests;
 
 pub(crate) type Weights = BTreeMap<String, Decimal>;
 pub(crate) const AMOUNT_LIMIT: Decimal = Decimal::from_parts(0, 0x100, 0, false, 0);
 pub(crate) const SHARE_LIMIT: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
 
-#[cfg_attr(test, derive(Deserialize), serde(deny_unknown_fields))]
 pub struct Request {
     pub(crate) as_of: NaiveDate,
     pub(crate) cash_usd: Decimal,
@@ -36,7 +33,6 @@ pub struct Request {
     /// positive one is a purchase. They join the company review.
     pub(crate) sheltered_trades: Vec<ShelteredTrade>,
     /// The lots, purchases and related pairs the loss check reads: the rule's own list.
-    #[cfg_attr(test, serde(skip))]
     pub(crate) beside: Beside,
     /// The rule's withdrawals from sheltered accounts to the taxable account.
     /// The receipt lists them; the taxable account's books here hold only its
@@ -62,14 +58,12 @@ pub(crate) struct Lot {
 }
 
 /// A sale of `quantity` shares of the lot at `lot`.
-#[cfg_attr(test, derive(Deserialize), serde(deny_unknown_fields))]
 pub(crate) struct Sell {
     pub(crate) lot: usize,
     pub(crate) quantity: Decimal,
 }
 
 /// A purchase, at its mark and its limit.
-#[cfg_attr(test, derive(Deserialize), serde(deny_unknown_fields))]
 pub(crate) struct Order {
     pub(crate) symbol: String,
     pub(crate) shares: u64,
@@ -79,7 +73,6 @@ pub(crate) struct Order {
     pub(crate) exposure: Weights,
 }
 
-#[cfg_attr(test, derive(Deserialize), serde(deny_unknown_fields))]
 pub(crate) struct ShelteredTrade {
     pub(crate) symbol: String,
     pub(crate) delta_usd: Decimal,
@@ -88,7 +81,6 @@ pub(crate) struct ShelteredTrade {
 /// A withdrawal to the taxable account: the account's name, the gross taken
 /// from its cash, what is withheld and the net received.
 #[derive(Clone, Debug, Serialize)]
-#[cfg_attr(test, derive(Deserialize), serde(deny_unknown_fields))]
 pub struct Withdrawn {
     pub name: String,
     pub gross_usd: Decimal,

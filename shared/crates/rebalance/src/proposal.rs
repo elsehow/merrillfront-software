@@ -21,9 +21,6 @@ use crate::policy::RebalancingRule;
 use crate::rule::{self, Basket};
 use crate::verify::{self, Receipt, TaxContext, Weights};
 
-#[cfg(test)]
-pub(crate) mod tests;
-
 /// A trade the broker reports as realized: its symbol, its date and its result
 /// in US dollars, a loss when negative.
 #[derive(Deserialize)]

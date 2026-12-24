@@ -170,8 +170,6 @@ use tax::us::cap_gains::long_term_anniversary;
 use tax_optimize::asset_location::AllocationWeight;
 use tax_optimize::composition::{MarkedHolding, ProjectionRequest, project};
 
-#[cfg(test)]
-pub(crate) mod tests;
 mod walk;
 
 pub(crate) const RANGE: &str = "a purchase exceeds the cent book";
@@ -180,9 +178,6 @@ const MILLIONTHS: &str = "a band bound is not a whole number of millionths";
 /// Company weights of one dollar, by company index.
 type Weights = Vec<(usize, Decimal)>;
 
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(Serialize))]
-#[serde(deny_unknown_fields)]
 pub struct Quote {
     /// The fund's price per share at the marks.
     pub mark: Decimal,
@@ -193,9 +188,6 @@ pub struct Quote {
 /// A lot the caller offers for sale. The caller has already left out
 /// non-tradable positions; the rule itself holds back the losses the wash-sale
 /// gate refuses.
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(Serialize))]
-#[serde(deny_unknown_fields)]
 pub struct Lot {
     /// The caller's reference, returned unchanged.
     pub lot: usize,
@@ -221,17 +213,12 @@ pub struct Lot {
     /// The same for a loss in US dollars of one of its owners, when the
     /// caller's books split it between two. The rule itself asks what the lot
     /// needs as a whole.
-    #[serde(default)]
     pub us_needs: u64,
     /// Whether the lot is of a bond fund rather than of stock.
-    #[serde(default)]
     pub bond: bool,
 }
 
 /// An acquisition the rule may not sell but the replacement rules count.
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(Serialize))]
-#[serde(deny_unknown_fields)]
 pub struct Acquisition {
     pub symbol: String,
     pub pool: Option<String>,
@@ -240,7 +227,6 @@ pub struct Acquisition {
 
 /// A fund a sheltered account holds, and its value at the marks.
 #[derive(Clone, Deserialize)]
-#[cfg_attr(test, derive(Serialize))]
 #[serde(deny_unknown_fields)]
 pub struct Position {
     pub symbol: String,
@@ -251,7 +237,6 @@ pub struct Position {
 /// The day a sheltered account last bought each of its funds, or null when it
 /// has bought none. Both are required, so an omission is stated, not silent.
 #[derive(Clone, Deserialize)]
-#[cfg_attr(test, derive(Serialize))]
 #[serde(deny_unknown_fields)]
 pub struct LastBought {
     #[serde(deserialize_with = "Option::deserialize")]
@@ -263,7 +248,6 @@ pub struct LastBought {
 /// A sheltered account of the household: one stock fund, one bond fund and
 /// cash. Its funds are among the projection's holdings.
 #[derive(Clone, Deserialize)]
-#[cfg_attr(test, derive(Serialize))]
 #[serde(deny_unknown_fields)]
 pub struct ShelteredAccount {
     /// The caller's reference, returned unchanged.
@@ -281,9 +265,6 @@ pub struct ShelteredAccount {
     pub withholding_rate: Decimal,
 }
 
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(Serialize))]
-#[serde(deny_unknown_fields)]
 pub struct Request {
     pub(crate) schema_version: u32,
     pub(crate) as_of: NaiveDate,
@@ -305,7 +286,6 @@ pub struct Request {
     pub(crate) rebalancing_rule: RebalancingRule,
     /// Furthest one company may stay from its policy target, above or below,
     /// as a share of the household: the company review's own limit.
-    #[serde(default)]
     pub(crate) max_company_drift_weight: Option<Decimal>,
     /// The marks of the benchmark fund and the bond fund the rule buys.
     pub(crate) stock_buy: Quote,
@@ -1015,20 +995,6 @@ impl ShelteredPlan {
 
 fn signed(cents: i64) -> Decimal {
     Decimal::new(cents, 2).normalize()
-}
-
-/// The sheltered step when no fund is barred.
-#[cfg(test)]
-pub(crate) fn sheltered_plan(request: &Request) -> Result<ShelteredPlan, String> {
-    plan_with(request, &vec![[true; 2]; request.sheltered.len()])
-}
-
-/// The gate over a request whose sheltered accounts do `plan`.
-#[cfg(test)]
-pub(crate) fn screen_of(request: &Request, plan: &ShelteredPlan) -> Screen {
-    let mut screen = Screen::new(request);
-    let _ = screen.buys(request, plan);
-    screen
 }
 
 /// The household's settings in the integers of the proved rule, its sheltered
@@ -1864,4 +1830,68 @@ fn exhausted(decision: &Decision, bonds: &[Offer], stocks: &[Offer]) -> Result<E
         stock: missing(stocks, &of_basket, review.asked.stock, &cash.stocks)?,
         bonds: missing(bonds, &review.bonds, review.asked.bonds, &cash.bonds)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Each symbol's weights, and the target's, are those of a dollar of it projected on the whole
+    /// book: `look` projects it with two entries of the book, and symbols that share one once.
+    #[test]
+    fn a_look_through_is_the_projection_on_the_whole_book() {
+        let alike = json!({"co:a": "0.25", "co:d": "0.5"});
+        let request = |equity: &str, bond: &str| -> ProjectionRequest {
+            serde_json::from_value(json!({
+                "schema_version": 1, "composition_id": "a".repeat(64), "target_fund": "WORLD",
+                "book": {"funds": {"WORLD": {"co:a": "0.5", "co:b": "0.3", "co:c": "0.2"},
+                                   "EAST": {"co:c": "1"}, "ONE": alike, "TWO": alike},
+                         "direct": {"AAA": "co:a", "BBB": "co:e"}},
+                "allocation": {"equity": equity, "bond": bond, "reit": "0", "cash": "0"},
+                "holdings": []
+            }))
+            .unwrap()
+        };
+        let symbols = ["AAA", "BBB", "EAST", "ONE", "TWO", "WORLD", "ZZZ"].map(Symbol::new);
+        let symbols = BTreeSet::from(symbols);
+        // A mandate of no stock is read as one all in stock.
+        for (equity, bond, mut whole) in [
+            ("0", "1", request("1", "0")),
+            ("0.35", "0.65", request("0.35", "0.65")),
+            ("1", "0", request("1", "0")),
+        ] {
+            let found = look(&request(equity, bond), &symbols).unwrap();
+            let named = |weights: &Weights| -> BTreeMap<String, Decimal> {
+                (weights.iter().map(|(at, w)| (found.names[*at].clone(), *w))).collect()
+            };
+            for symbol in &symbols {
+                whole.holdings = vec![MarkedHolding {
+                    symbol: symbol.clone(),
+                    asset_class: AssetClass::Equity,
+                    value_usd: Currency::new(Decimal::ONE),
+                }];
+                let companies = project(&whole).unwrap().companies;
+                let stock = whole.allocation.equity.value();
+                let (mut own, mut target) = (BTreeMap::new(), BTreeMap::new());
+                for (company, row) in companies {
+                    own.insert(company.clone(), row.actual_usd.amount());
+                    target.insert(company, row.target_usd.amount() / stock);
+                }
+                own.retain(|_, weight| !weight.is_zero());
+                target.retain(|_, weight| !weight.is_zero());
+                assert_eq!(
+                    named(&found.by_symbol[symbol]),
+                    own,
+                    "{symbol:?} at {equity}"
+                );
+                assert_eq!(named(&found.target), target, "{equity}");
+            }
+        }
+        // A book the whole projection refuses is refused, whatever the symbols.
+        let mut bad = request("1", "0");
+        let entry = BTreeMap::from([("co:a".into(), AllocationWeight::new(Decimal::ONE).unwrap())]);
+        bad.book.funds.insert(Symbol::new("AAA"), entry);
+        assert!(look(&bad, &BTreeSet::from([Symbol::new("WORLD")])).is_err());
+    }
 }

@@ -7,6 +7,8 @@ pub mod proposal;
 mod review;
 mod review_orders;
 pub mod rule;
+#[cfg(test)]
+mod tests;
 pub mod verify;
 use serde::Deserialize;
 use serde_json::Value;

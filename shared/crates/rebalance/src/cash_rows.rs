@@ -282,11 +282,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_symbols_lots_are_one_order_valued_once_in_the_order_of_their_slots() {
-        // Two lots of one symbol and one of another, one share each at
-        // $10.004: the symbol's two shares are worth $20.008, $20.01 once
-        // rounded, paid $10.00 to the lower slot and $10.01 to the higher,
-        // whatever order the sales are given in.
+    fn a_symbols_lots_are_one_order_valued_and_charged_once_in_the_order_of_their_slots() {
+        // Two lots of one symbol and one of another, one share each at $10.004: the symbol's two
+        // shares are worth $20.008, $20.01 once rounded, paid $10.00 to the lower slot and $10.01
+        // to the higher, whatever order the sales are given in. They share one commission.
         let sale = |slot, symbol| Sold {
             slot,
             symbol,
@@ -295,13 +294,13 @@ mod tests {
             price: Decimal::new(10_004, 3),
         };
         let fees = Schedule {
-            min_commission: Decimal::ZERO,
+            min_commission: Decimal::new(101, 2),
             commission_per_share: Decimal::ZERO,
             spread_rate: Decimal::ZERO,
         };
         let sold = [sale(7, "A"), sale(5, "B"), sale(2, "A")];
         let rows = sale_rows(&sold, &fees).unwrap().rows;
-        let gross: Vec<(usize, u64)> = rows.iter().map(|r| (r.slot, r.gross)).collect();
-        assert_eq!(gross, [(7, 1001), (5, 1000), (2, 1000)]);
+        let booked = [0, 1, 2].map(|at| (rows[at].slot, rows[at].gross, rows[at].commission));
+        assert_eq!(booked, [(7, 1001, 51), (5, 1000, 101), (2, 1000, 50)]);
     }
 }
