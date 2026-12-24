@@ -1264,11 +1264,13 @@ fn screened(rng: &mut Rng) -> Value {
             ("BONDS", "Bond", "3000"),
         ])
     };
+    let prices = symbols.map(|symbol| (symbol, rng.decimal(60, 4).max(d("5"))));
+    let prices = BTreeMap::from(prices);
     let mut lots = vec![];
     for at in 0..rng.between(2, 8) as usize {
         let symbol = pick(rng, &symbols);
         let quantity = Decimal::from(rng.between(3, 40));
-        let price = rng.decimal(60, 4).max(d("5"));
+        let price = prices[symbol.as_str()];
         let factor = ["0.7", "0.98", "0.9999", "1", "1", "1.0001", "1.02", "1.3"];
         let basis = (quantity * price * d(&pick(rng, &factor))).round_dp(2);
         let mut row = lot(
@@ -1771,13 +1773,15 @@ fn a_price_and_a_quantity_with_every_decimal_are_ordered_and_sold() {
 #[test]
 fn a_lot_worth_nothing_is_never_offered_and_does_not_stop_the_rule() {
     // A delisted share, a price that rounds to nothing, and less than a share
-    // unit. Everything else is sold but a part of a share beside such a lot.
-    for (field, figure) in [
-        ("price_usd", "0"),
-        ("price_usd", "0.000000000000001"),
-        ("quantity", "0.0000000001"),
+    // unit. Everything else is sold but a part of a share beside a lot of its
+    // security that is worth nothing.
+    for (symbol, field, figure, last) in [
+        ("GONE", "price_usd", "0", "2.5"),
+        ("GONE", "price_usd", "0.000000000000001", "2.5"),
+        ("BONDS", "quantity", "0.0000000001", "2"),
     ] {
         let mut worthless = bond(7, "60", "20");
+        worthless["symbol"] = json!(symbol);
         worthless[field] = json!(figure);
         let mut value = steady(
             "0",
@@ -1788,11 +1792,26 @@ fn a_lot_worth_nothing_is_never_offered_and_does_not_stop_the_rule() {
         let basket = run(value);
         assert_eq!(
             sold(&basket),
-            [(1, d("2"), Reason::Cash), (0, d("3"), Reason::Cash)],
+            [(1, d(last), Reason::Cash), (0, d("3"), Reason::Cash)],
             "{field} {figure}"
         );
         assert!(basket.exhausted.bonds);
     }
+}
+
+#[test]
+fn a_security_with_two_prices_is_refused() {
+    let mut other = bond(1, "60", "1400");
+    let ask = |other: &Value| refusal(steady("100", "1800", json!([bond(0, "60", "1400"), other])));
+    assert_eq!(ask(&other), None);
+    // The same price written with more decimals is one price.
+    other["price_usd"] = json!("25.00");
+    assert_eq!(ask(&other), None);
+    other["price_usd"] = json!("25.01");
+    assert_eq!(
+        ask(&other).as_deref(),
+        Some("the lots of BONDS have two prices, 25 and 25.01: state one price a security")
+    );
 }
 
 #[test]

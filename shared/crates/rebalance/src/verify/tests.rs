@@ -903,10 +903,13 @@ fn decimal_buys(rule: &Value, basket: &crate::rule::Basket) -> Vec<crate::rule::
 
 #[test]
 fn a_basket_the_decimal_sizing_left_a_few_cents_short_is_sized_to_keep_the_reserve() {
-    // Cash of 100.45 over a reserve of 100, fractional-cent marks, and a
+    // Cash of 104.10 over a reserve of 100, fractional-cent marks, and a
     // commission of 0.35 cents a share: each order's rounded rows move the
     // closing cash by a few cents from the exact decimals.
-    let request = proposal_request("100.45", "100", "41.1237", "31.5695");
+    let mut request = proposal_request("104.10", "100", "41.1237", "31.5695");
+    for lot in request["lots"].as_array_mut().unwrap() {
+        lot["price_usd"] = json!("99.9159");
+    }
     let mut basket = rule_basket(&request);
     let old = decimal_buys(&request, &basket);
     let result = finalize(verifier_request(&request, &basket)).unwrap();

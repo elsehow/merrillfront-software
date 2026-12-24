@@ -15,7 +15,7 @@ pub(crate) fn request(cash: &str, reserve: &str, stock_mark: &str, bond_mark: &s
              "basis_usd": "3000", "price_usd": "100.0049", "acquired": "2020-01-02",
              "holding_started": "2020-01-02", "exposure": us},
             {"symbol": "AAA", "lot_id": "invented-1", "quantity": "45",
-             "basis_usd": "4000", "price_usd": "99.9951", "acquired": "2020-01-02",
+             "basis_usd": "4000", "price_usd": "100.0049", "acquired": "2020-01-02",
              "holding_started": "2020-01-02", "exposure": us}],
         "rebalancing_rule": {
             "schema_version": 1, "target": "0.8",
@@ -349,12 +349,14 @@ fn invented_book(rng: &mut Rng) -> Value {
     };
     let as_of = NaiveDate::from_ymd_opt(2026, 11, 15).unwrap();
     let mut value = request("100.45", "100", "41.1237", "31.5695");
+    let prices = symbols.map(|symbol| (symbol, rng.decimal(200, 4).max(Decimal::ONE)));
+    let prices = BTreeMap::from(prices);
     let mut lots = vec![];
     let mut native = serde_json::Map::new();
     for at in 0..rng.between(2, 7) as usize {
         let symbol = pick(rng, &symbols);
         let quantity = Decimal::from(rng.between(1, 50));
-        let price = rng.decimal(200, 4).max(Decimal::ONE);
+        let price = prices[symbol.as_str()];
         let market = quantity * price;
         let factor: Decimal = pick(rng, &["0.7", "0.999", "1", "1.001", "1.3"])
             .parse()

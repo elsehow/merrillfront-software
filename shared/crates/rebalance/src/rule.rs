@@ -187,7 +187,8 @@ pub struct Lot {
     /// Shares held; only whole shares are sold, but for a full exit of the
     /// security, which sells every lot of it in full.
     pub quantity: Decimal,
-    /// The price of one share at the marks, and the lot's US cost.
+    /// The price of one share at the marks, the same for every lot of the
+    /// security, and the lot's US cost.
     pub price_usd: Decimal,
     pub basis_usd: Decimal,
     /// The day the holding period starts, as the long-term rate counts it.
@@ -1204,6 +1205,7 @@ fn validate(request: &Request) -> Result<(), String> {
     }
     validate_sheltered(request)?;
     let mut seen = BTreeSet::new();
+    let mut prices: BTreeMap<&str, Decimal> = BTreeMap::new();
     for lot in &request.lots {
         require(
             !lot.symbol.is_empty()
@@ -1214,6 +1216,13 @@ fn validate(request: &Request) -> Result<(), String> {
                 && seen.insert(lot.lot),
             "a lot is unnamed, empty, unpriced, misdated or listed twice",
         )?;
+        let price = *prices.entry(&lot.symbol).or_insert(lot.price_usd);
+        if price != lot.price_usd {
+            return Err(format!(
+                "the lots of {} have two prices, {price} and {}: state one price a security",
+                lot.symbol, lot.price_usd
+            ));
+        }
     }
     Ok(())
 }

@@ -339,9 +339,9 @@ replaces.
    last bought by a sheltered account, within the 31-day screening window of
    the order (tested by the proved `near`).
 3. The loss check then accepts the finished basket, however the cents of an
-   order fall among its lots, as long as a request states one price for all the
-   lots of a security (proved, `never_refused` in the specification's
-   `OneBasketHoldBack.lean`). It is asked all the same on the rule's own cents
+   order fall among its lots (proved, `never_refused` in the specification's
+   `OneBasketHoldBack.lean`). A request that gives the lots of one security two
+   prices is refused. It is asked all the same on the rule's own cents
    (each sale's gross and commission as the books post them and its share of the
    lot's cost); a refusal is a fault that names the lot and the reason: `no
    basket: the loss check refuses the sale of lot <lot> of <symbol> at a loss
