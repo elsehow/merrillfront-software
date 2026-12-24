@@ -683,16 +683,8 @@ theorem closes_month (AI : books.ledger.Engine A) (C : Run A) (s s4 s' : St) {sp
   obtain ⟨s5, passed, year⟩ := bind_returned closed
   obtain ⟨held', dead, same', fx, month⟩ := dies C s s4 s5 asks (l4.trans l3) (held := held) (by rw [l4, l3]; exact same) last C.quote lv sc passed
   obtain ⟨done, ended, l6, kept⟩ := closes AI C s5 s' (asks.estate s5 passed) same' last C.quote lv sc year
-  obtain ⟨b, hb, eb⟩ := spec_ok_val (SettleUp.left_over_val (stateOf s5.g).owing.before)
-  obtain ⟨t, ht, et⟩ := spec_ok_val (SettleUp.left_over_val (stateOf s5.g).owing.this)
-  have b0 := SettleUp.leftOverV_bounds (stateOf s5.g).owing.before
-  have b1 := SettleUp.leftOverV_bounds (stateOf s5.g).owing.this
-  obtain ⟨u, hu, eu⟩ := spec_ok_val (I128.add_spec (x := b) (y := t) (by scalar_tac) (by scalar_tac))
-  have wide := Year.i128_of_i64 (stateOf s5.g).cash.bill
-  obtain ⟨p, hp, -⟩ := spec_ok_val (I128.add_spec (x := IScalar.cast .I128 (stateOf s5.g).cash.bill) (y := u)
-    (by scalar_tac) (by scalar_tac))
-  refine ⟨⟨credits, spent, p, done⟩, held', ?_, rfl, by rw [l6]; exact same', by rw [l6]; exact fx, kept.trans month⟩
-  simp [books.ledger.close_month, events, paid, grown, dead, hb, ht, hu, hp, ended, lift,
+  refine ⟨⟨credits, spent, done⟩, held', ?_, rfl, by rw [l6]; exact same', by rw [l6]; exact fx, kept.trans month⟩
+  simp [books.ledger.close_month, events, paid, grown, dead, ended,
     core.result.Result.Insts.CoreOpsTry.branch]
 
 /-- **`ledger::finish_month` is the month's order, its settlement and its close** (`Ran`): where those ran from `s0`

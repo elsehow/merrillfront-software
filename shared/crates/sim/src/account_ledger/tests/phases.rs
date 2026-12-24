@@ -163,11 +163,11 @@ impl Ledger {
     /// run. Gives the estate with `last`.
     pub(crate) fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
         let told = self.nothing_told(level);
-        let pending = i128::from(self.closed_pending());
         let tables = &*self.owners.tables;
         let closed = ledger::close_year(&mut self.ledger, &self.terms, tables, month, last, &told)
             .expect("the bill fits")
             .expect("the month closes a year");
-        self.report_close(&closed, pending, last)
+        self.report_close(&closed);
+        self.estate(&closed)
     }
 }

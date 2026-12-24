@@ -347,8 +347,6 @@ theorem close_records {A : Type} (AI : books.ledger.Engine A) (st : books.ledger
     obtain ⟨n8, -, h⟩ := bind_returned h
     obtain ⟨n9, -, h⟩ := bind_returned h
     obtain ⟨n10, -, h⟩ := bind_returned h
-    obtain ⟨n11, -, h⟩ := bind_returned h
-    obtain ⟨n12, -, h⟩ := bind_returned h
     obtain ⟨i28, hi28, h⟩ := bind_returned h
     obtain ⟨i29, hi29, h⟩ := bind_returned h
     obtain ⟨i30, hi30, h⟩ := bind_returned h

@@ -775,15 +775,11 @@ impl Ledger {
     /// `owing.this` to `owing.before`, both of which `outstanding` counts.
     /// February's assessment of the year before marks it assessed and sets
     /// this year's instalment bases, which no part reads.
+    #[cfg(test)]
     pub(crate) fn pending(&self) -> f64 {
-        self.real(self.closed_pending().saturating_add(self.year_so_far()))
-    }
-
-    /// The bill and the closed years' balances not yet demanded, nominal
-    /// cents, a refund negative.
-    fn closed_pending(&self) -> i64 {
         let left = ledger::outstanding(&self.ledger.state.owing).expect("the tax owing fits");
-        self.ledger.state.cash.bill.saturating_add(left)
+        let closed = self.ledger.state.cash.bill.saturating_add(left);
+        self.real(closed.saturating_add(self.year_so_far()))
     }
 
     /// The year so far, nominal cents, a refund negative: for each country,
@@ -867,15 +863,19 @@ impl Ledger {
     /// Every account at face value, but each pretax balance less the tax the
     /// plan assumes on it (`Rules::assumed_pretax_tax_rate`).
     pub fn available(&self) -> f64 {
+        self.less(|a| {
+            if self.terms.pretax[a] {
+                self.rules.assumed_pretax_tax_rate
+            } else {
+                0.
+            }
+        })
+    }
+
+    /// Every account at face value less the share `lost` of it.
+    fn less(&self, lost: impl Fn(usize) -> f64) -> f64 {
         (0..self.ledger.state.cash.accounts.len())
-            .map(|a| {
-                self.row(a).iter().sum::<f64>()
-                    * if self.terms.pretax[a] {
-                        1. - self.rules.assumed_pretax_tax_rate
-                    } else {
-                        1.
-                    }
-            })
+            .map(|a| self.row(a).iter().sum::<f64>() * (1. - lost(a)))
             .sum()
     }
 
@@ -889,13 +889,6 @@ impl Ledger {
         let undemanded = left.saturating_add(self.year_so_far()).max(0);
         let owed = self.ledger.state.cash.bill.saturating_add(undemanded);
         (self.available() - self.real(owed)).max(0.)
-    }
-
-    /// Debt that remains at the horizon, excluding missed bills already
-    /// reported in earlier months. Cash pays those older debts first.
-    pub fn terminal_shortfall(&self) -> f64 {
-        let older = self.real(self.ledger.state.cash.overdue as i64);
-        (self.pending() - self.available().max(older)).max(0.)
     }
 
     /// Stocks as a share of every account at face value.
@@ -1487,7 +1480,7 @@ mod tests {
         // pending until its balance falls due in April, nothing of it paid
         // before.
         let tax = branch.realized_gain_tax;
-        assert_eq!((observed[0].0, observed[0].1), (0., Some(0.)));
+        assert_eq!((observed[0].0, observed[0].1), (0., None));
         assert!((observed[0].2 - (200_000. - tax)).abs() < 1e-6);
         // From March the year's instalments on account of the next fall due
         // too, each country's on its days, of the base the year's return

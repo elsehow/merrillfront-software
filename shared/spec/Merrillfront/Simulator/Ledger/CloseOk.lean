@@ -152,18 +152,13 @@ theorem close_ok {A : Type} (AI : books.ledger.Engine A) (st : books.ledger.Stat
     rintro _ ⟨td, rfl, fd⟩
     obtain ⟨v6, hv6⟩ := left_ok (withheld := wv) fd
     simp only [hv6, bind_ok]
-    obtain ⟨p0, p1, hp⟩ := Figures.arr2v st.owing.this.demanded
     obtain ⟨e0, e1, he⟩ := Figures.arr2v v6
-    have bp0 := p0.hBounds
-    have bp1 := p1.hBounds
     have be0 := e0.hBounds
     have be1 := e1.hBounds
-    have cp0 := Year.i128_of_u64 p0
-    have cp1 := Year.i128_of_u64 p1
     have ce0 := Year.i128_of_i64 e0
     have ce1 := Year.i128_of_i64 e1
-    simp only [Figures.ix0 _ hp, Figures.ix1 _ hp, Figures.ix0 _ he, Figures.ix1 _ he, bind_ok]
-    step as ⟨paid, hpaid⟩
+    simp only [Figures.ix0 _ he, Figures.ix1 _ he, bind_ok]
+    step as ⟨living, hliving⟩
     step as ⟨i25, hi25⟩
     step as ⟨i26, hi26⟩
     step with Year.clamp_spec as ⟨i27, _⟩

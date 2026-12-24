@@ -32,6 +32,8 @@
 * **The opening has no memory of losses.** The ledger opens knowing of no sale at
   a loss, and no sheltered purchase, in the 30 days before.
 * **What the heirs keep of a plan** is its balance less one flat planning rate.
+  What a run leaves unpaid counts each plan less what its payer withholds
+  (`Ledger::terminal_shortfall`).
 
 ## Output
 

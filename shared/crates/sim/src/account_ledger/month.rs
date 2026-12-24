@@ -1,7 +1,7 @@
 //! A month of the ledger: the shell states it in whole numbers, the proved
 //! ledger asks the household's rule and runs it (`books::month::month`), and the
 //! shell reports it in real dollars.
-use super::{Ledger, Paid, UNITS_PER_TICK, rate_of, refused};
+use super::{Ledger, Paid, RATE, UNITS_PER_TICK, rate_of, refused};
 use crate::runner::accounts::{Market, Receipt, Spending};
 use books::ledger::{self, Closed, Done, Failure, Rest, Spent, Told};
 use books::month::{self, Stopped};
@@ -141,7 +141,6 @@ impl Ledger {
         let Rest {
             credits,
             spent,
-            pending,
             closed,
         } = &done.rest;
         self.report_credits(*credits);
@@ -153,10 +152,11 @@ impl Ledger {
             estate: None,
         };
         if let Some(closed) = closed {
-            receipt.estate = Some(self.report_close(closed, *pending, last));
-        }
-        if last {
-            receipt.paid.unfunded += self.terminal_shortfall();
+            self.report_close(closed);
+            if last {
+                receipt.estate = Some(self.estate(closed));
+                receipt.paid.unfunded += self.terminal_shortfall();
+            }
         }
         receipt
     }
@@ -195,24 +195,29 @@ impl Ledger {
         }
     }
 
-    /// Record a year's close, the closed years' balances and the bill being
-    /// `pending` cents before it. With `last`, the end of the horizon, gives
-    /// the estate: after a stated last death the death has made its
-    /// disposition and the year's return is the survivor's last, so the estate
-    /// is what is available less the bill; otherwise what is available less
-    /// what was pending and the return of every survivor dying in the month,
-    /// a Canadian deemed disposition of the taxable lots.
-    pub(super) fn report_close(&mut self, closed: &Closed, pending: i128, last: bool) -> f64 {
+    pub(super) fn report_close(&mut self, closed: &Closed) {
         self.assessed_tax += self.real(closed.liability);
         self.tax_settlements += self.real(closed.due);
         self.realized_gain_tax += self.real(closed.gains);
-        if let Some(death) = closed.death {
-            (self.available() - self.real(pending) - self.real(death)).max(0.)
-        } else if last {
-            (self.available() - self.real(self.closed_pending())).max(0.)
-        } else {
-            0.
-        }
+    }
+
+    /// What the heirs keep at the end of a run, `closed` its last close: what
+    /// is available less the bill, and less what the deaths of any owners
+    /// still living would add to it, a Canadian deemed disposition of the
+    /// taxable lots.
+    pub(super) fn estate(&self, closed: &Closed) -> f64 {
+        let bill = i128::from(self.ledger.state.cash.bill) + i128::from(closed.death);
+        (self.available() - self.real(bill)).max(0.)
+    }
+
+    /// What the accounts cannot pay of the bill at the end of a run, less what
+    /// earlier months already reported, which they pay first
+    /// (`Simulator/Step/Spec.lean`, `ending`): each plan counts less what its
+    /// payer withholds.
+    pub(super) fn terminal_shortfall(&self) -> f64 {
+        let cash = &self.ledger.state.cash;
+        let held = self.less(|a| self.terms.withheld[a].0 as f64 / RATE as f64);
+        (self.real(cash.bill) - held.max(self.real(cash.overdue))).max(0.)
     }
 }
 

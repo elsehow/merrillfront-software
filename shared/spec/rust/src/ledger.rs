@@ -1373,9 +1373,9 @@ pub struct Closed {
     pub due: i64,
     /// The tax the gains add.
     pub gains: i64,
-    /// What would remain due if the owners died this year, when asked: the
-    /// return of a death, less the year's withholding and instalments.
-    pub death: Option<i64>,
+    /// What the owners' deaths this year would add to what remains due,
+    /// nothing when it is not asked.
+    pub death: i64,
 }
 
 /// Each owner's withholding this year toward each country, added up.
@@ -1407,9 +1407,8 @@ fn left_of(tax: &Tax, withheld: [u64; 2], level: u64) -> Result<[i64; 2], Fault>
 /// and its tax taken as nominal cents at that level; its liability and what remains due
 /// of each country's tax after what was withheld toward it; if
 /// `estate_marks` is given (each owner's Canadian gain on a deemed
-/// disposition, nominal Canadian cents), the return of a death in the year,
-/// with those gains added, and what remains due on it after the withholding
-/// and the year's instalments; the year's tax and each country's base of
+/// disposition, nominal Canadian cents), what the return of a death in the
+/// year, with those gains added, adds to what remains due; the year's tax and each country's base of
 /// the next year's instalments kept until they fall due (see [`fall_due`]);
 /// the carried losses and Canadian net tax owing; the year's income figures,
 /// gains, sales, payouts and pay cleared; the next tax year's price level
@@ -1439,15 +1438,15 @@ pub fn close<E: Engine>(
         nominal(assessed.base[US] as i64, level)?,
         nominal(assessed.base[CANADA] as i64, level)?,
     ];
-    let mut death = None;
+    let mut death = 0;
     if let Some(marks) = estate_marks {
         let mut deemed = st.tallies.gains;
         add_canadian(&mut deemed, 0, marks[0]);
         add_canadian(&mut deemed, 1, marks[1]);
         let dying = assess_year(engine, calendar, st, month, true, &deemed, fx)?;
         let dead = left_of(&dying, withheld, level)?;
-        let paid = st.owing.this.demanded[US] as i128 + st.owing.this.demanded[CANADA] as i128;
-        death = Some(clamp(dead[US] as i128 + dead[CANADA] as i128 - paid));
+        let living = left[US] as i128 + left[CANADA] as i128;
+        death = clamp(dead[US] as i128 + dead[CANADA] as i128 - living);
     }
     st.owing.this.closed = Some(Closing {
         left,
@@ -1805,9 +1804,6 @@ pub struct Rest {
     /// What each owner's income had withheld, US cents.
     pub credits: [u64; 2],
     pub spent: Spent,
-    /// The bill and the closed years' balances as the year's close begins, at a
-    /// width no sum of them leaves.
-    pub pending: i128,
     /// The year's close, if the month closes one.
     pub closed: Option<Closed>,
 }
@@ -2069,16 +2065,12 @@ fn close_month<S: Inherit + PoolBook, E: Engine>(
     grow_held(run, terms, quote)?;
     let (quote, fx) = (told.closing_quote, told.closing_fx);
     pass_deaths(run, &terms.calendar, month, events, quote, fx)?;
-    let owing = &run.state.owing;
-    let left = left_over(&owing.before) + left_over(&owing.this);
-    let pending = run.state.cash.bill as i128 + left;
     let closed = close_year(run, terms, engine, month, events.last, told)?;
     run.quote = quote;
     run.level = told.level;
     Ok(Rest {
         credits,
         spent,
-        pending,
         closed,
     })
 }
