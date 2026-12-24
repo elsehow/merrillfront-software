@@ -10,16 +10,10 @@ publish.workspace      = true
 anyhow       = "1"
 # The proved apportionment, for the Canadian cost of imported rows (`finplan-tax`).
 books        = { path = "../../spec/rust" }
-clap         = { version = "4", features = ["derive"] }
 domain       = { path = "../domain" }
-market       = { path = "../market" }
 portfolio    = { path = "../portfolio" }
 rust_decimal = { workspace = true }
-scoring      = { path = "../scoring" }
 serde        = { workspace = true }
-serde_json   = { workspace = true, features = ["raw_value"] }
-sha2         = { workspace = true }
-sim          = { path = "../sim" }
-strategy     = { path = "../strategy" }
+serde_json   = { workspace = true }
 tax          = { path = "../tax" }
 

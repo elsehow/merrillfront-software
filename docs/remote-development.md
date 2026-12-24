@@ -28,12 +28,4 @@ assistant's execution boundary.
 Bootstrap with `tools/bootstrap_linux.sh` under the restricted account.
 The bootstrap records its exact tool PATH without editing shell startup files.
 Run `python3 tools/check.py` for the combined synthetic gates. Build without
-licensed datasets; demo mode is not eligible for financial recommendations.
-Review/import receipts describe their original source snapshot. Never overwrite
-them to claim later source revisions were already reviewed.
-
-The infrastructure has been provisioned and access-denial probes have passed.
-Full Linux gates and a fresh offline package build pass. The sealed native demo
-prepared its planning inputs and a life selection without generating futures,
-preserving the installation contents. Separate private upgrade/rollback process
-replacement passes; production cutover is not part of that rehearsal.
+licensed datasets.

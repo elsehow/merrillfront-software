@@ -28,20 +28,19 @@ bincode      = "1.3"
 smol_str     = { version = "0.2", features = ["serde"] }
 thiserror    = "1"
 proptest     = "1"
-tempfile     = "3"
 rand         = "0.8"
 rand_chacha  = "0.3"
 toml         = "0.8"
 sha2         = "0.10"
-anyhow       = "1"
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
 
-# The proved books' proof is about what Aeneas says their Rust means, and
-# Aeneas says an integer overflow panics. So it panics in a release build too,
-# rather than wrapping. Callers check the conditions that rule overflow out
-# first.
+# The proofs are about what Aeneas says this Rust means, and Aeneas says an integer
+# overflow panics. So it panics in a release build too, rather than wrapping.
 [profile.release.package.books]
+overflow-checks = true
+
+[profile.release.package.taxes]
 overflow-checks = true

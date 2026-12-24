@@ -1,19 +1,12 @@
 # Merrillfront software
 
 Reviewed software for private, non-commercial development with invented data.
-The native engine is in `shared/`. [The interfaces](docs/interfaces.md) are the
-three programs a caller may use (tax, rebalancer and forecaster); everything else
-is internal. Broker adapters and household workflow live with their callers.
+The code is in `shared/`. [The interfaces](docs/interfaces.md) are the programs a
+caller may use; everything else is internal. Broker adapters and household
+workflow live with their callers.
 
-The imported source has an exact per-component `export-receipt.json`. Those
-receipts describe the initial import, not arbitrary later commits. New releases
-require a new review/export receipt for the selected source revision.
-
-No household inputs, broker reports, original Git/task history, licensed market
-data, historical output or credentials belong here. Original private repositories
-and evidence remain separate. The source review does not certify the financial
-model or authorize private deployment. Component migration notes describe work
-still requiring operational acceptance.
+No household inputs, broker reports, licensed market data, study outputs or
+credentials belong here.
 
 ## Development
 
@@ -50,21 +43,9 @@ shared/target/workspace-check/debug/mf-workspace-check --root "$PWD"
 
 Work on a feature branch. Commit reviewed changes, then run `tools/land` to
 rebase on the latest main, run the gates, and fast-forward push.
-Landing software does not select or activate a private release.
 
-All checks use independently generated market observations and invented
-households. Read `shared/README.md` for the synthetic build, and
-`shared/docs/runtime-boundary.md` for input/state separation. Synthetic results
-exercise implementation and are not investment forecasts.
+All checks use invented households. Their results are not investment forecasts.
 
 Builds and tests must run in a development environment with no private mounts,
 forwarded SSH agent, provider credentials or household-connected applications.
 A new remote agent session must not inherit the household-bearing conversation.
-
-## Private releases
-
-Development commits do not activate private software.
-
-This repository's history was restarted on 2026-12-01 from the reviewed main tree.
-Original import manifests remain provenance records for the original import, whose
-history is kept privately. They are not inventories of this or later revisions.

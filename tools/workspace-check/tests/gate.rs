@@ -188,8 +188,8 @@ fn the_checker_tests_run_first_against_the_locked_manifest() {
     let shared = checkout.root.join("shared");
     let expected = [
         "fmt --all --check",
-        "clippy --locked --workspace --all-targets --features market/synthetic-data -- -D warnings",
-        "test --locked --workspace --features market/synthetic-data -- --test-threads=2",
+        "clippy --locked --workspace --all-targets -- -D warnings",
+        "test --locked --workspace -- --test-threads=2",
         "test --locked --manifest-path spec/rust/Cargo.toml",
         "test --locked --manifest-path spec/taxes/Cargo.toml",
     ];

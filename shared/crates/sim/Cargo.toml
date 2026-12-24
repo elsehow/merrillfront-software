@@ -25,5 +25,4 @@ rebalance    = { path = "../rebalance" }
 
 [dev-dependencies]
 serde_json   = { workspace = true }
-proptest     = { workspace = true }
 test-support = { path = "../test-support" }

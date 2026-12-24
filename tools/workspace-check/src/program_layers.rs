@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::GateResult;
 
-const FORECASTER: &[&str] = &["sim", "strategy", "scoring"];
+const FORECASTER: &[&str] = &["sim", "strategy"];
 
 /// A source tree and the words it must not contain.
 struct Rule {
@@ -22,7 +22,7 @@ const RULES: &[Rule] = &[
             "shared/crates/cli/src/bin/finplan-tax.rs",
             "shared/crates/cli/src/bin/finplan_tax",
         ],
-        forbidden: &["rebalance", "sim", "strategy", "scoring"],
+        forbidden: &["rebalance", "sim", "strategy"],
     },
     Rule {
         paths: &["shared/crates/rebalance/src"],
@@ -101,7 +101,7 @@ mod tests {
             ("tax/bin.rs", "use rebalance::cash;\nfn main() {}\n"),
             ("tax/part/more.rs", "use sim::run;\nuse strategy::go;\n"),
             ("tax/part/clean.rs", "fn clean() {}\n"),
-            ("rule/lib.rs", "use scoring::score;\n"),
+            ("rule/lib.rs", "use strategy::score;\n"),
             ("rule/other.rs", "use rebalance::cash;\n"),
         ] {
             let path = scratch.0.join(name);
@@ -111,7 +111,7 @@ mod tests {
         let rules = [
             Rule {
                 paths: &["tax"],
-                forbidden: &["rebalance", "sim", "strategy", "scoring"],
+                forbidden: &["rebalance", "sim", "strategy"],
             },
             Rule {
                 paths: &["rule"],
@@ -124,7 +124,7 @@ mod tests {
                 "tax/bin.rs: names `rebalance`, which is in a higher program",
                 "tax/part/more.rs: names `sim`, which is in a higher program",
                 "tax/part/more.rs: names `strategy`, which is in a higher program",
-                "rule/lib.rs: names `scoring`, which is in a higher program",
+                "rule/lib.rs: names `strategy`, which is in a higher program",
             ]
         );
     }

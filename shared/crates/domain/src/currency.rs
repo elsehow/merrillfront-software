@@ -8,12 +8,6 @@ use rust_decimal::Decimal;
 use std::marker::PhantomData;
 use std::ops::{Add, Sub};
 
-/// Planning reference FX shared by opening-lot defaults and the tax seam.
-/// One CAD in USD; calibrated reference, not an observed acquisition rate.
-/// Provenance: data/tax/PROVENANCE.toml. Real acquisition/realization FX
-/// overrides this reference at the respective boundaries.
-pub const REFERENCE_CAD_USD: Decimal = Decimal::from_parts(73, 0, 0, false, 2);
-
 /// Marker trait for currency tag types (e.g. [`USD`], [`CAD`]).
 pub trait CurrencyTag: Send + Sync + 'static {}
 

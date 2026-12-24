@@ -47,7 +47,6 @@ impl Drop for Scratch {
     }
 }
 
-const SYNTHETIC_DATA: &str = "market/synthetic-data";
 const DEV_ENV: &[(&str, &str)] = &[
     ("CARGO_BUILD_JOBS", "2"),
     ("CARGO_INCREMENTAL", "0"),
@@ -80,8 +79,6 @@ pub(crate) fn stages(shared: &Path) -> Vec<Stage> {
                 "--locked",
                 "--workspace",
                 "--all-targets",
-                "--features",
-                SYNTHETIC_DATA,
                 "--",
                 "-D",
                 "warnings",
@@ -94,8 +91,6 @@ pub(crate) fn stages(shared: &Path) -> Vec<Stage> {
                 "test",
                 "--locked",
                 "--workspace",
-                "--features",
-                SYNTHETIC_DATA,
                 "--",
                 "--test-threads=2",
             ],

@@ -7,20 +7,13 @@ use std::process::Command;
 use crate::{Environment, GateResult, Stage};
 
 const PRIVATE_DIRECTORY: &str = "the private planning directory outside this repository";
-const ROOT_FILES: &[&str] = &[
-    ".gitignore",
-    "AGENTS.md",
-    "README.md",
-    "source-manifest.json",
-];
-// `broker/` holds only its original import receipt, which stays unchanged.
-const COMPONENTS: &[&str] = &["shared", "broker", "docs", "tools"];
+const ROOT_FILES: &[&str] = &[".gitignore", "AGENTS.md", "README.md"];
+const COMPONENTS: &[&str] = &["shared", "docs", "tools"];
 const SOURCE_SUFFIXES: &[&str] = &["rs", "py", "sh", "toml", "md", "lock", "lean"];
 const SOURCE_NAMES: &[&str] = &[
     ".gitignore",
     ".python-version",
     "land",
-    "export-receipt.json",
     "lean-toolchain",
     "lake-manifest.json",
     "THIRD_PARTY_NOTICES.txt",
@@ -32,7 +25,7 @@ const INPUT_DIRECTORIES: &[&str] = &["data", "examples", "fixtures", "tests"];
 fn violation(name: &str) -> Option<String> {
     let Some((component, _)) = name.split_once('/') else {
         return (!ROOT_FILES.contains(&name)).then(|| format!(
-            "only {} live at the repository root; move it to {PRIVATE_DIRECTORY}, or into shared/, broker/, docs/ or tools/ if it is reviewed software",
+            "only {} live at the repository root; move it to {PRIVATE_DIRECTORY}, or into shared/, docs/ or tools/ if it is reviewed software",
             ROOT_FILES.join(", ")
         ));
     };

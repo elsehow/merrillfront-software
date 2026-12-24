@@ -13,7 +13,7 @@ From the shared workspace, generate the employee schedule and the marked
 input block in `spec/Merrillfront/Law/Canada/Payroll.lean` with these commands.
 
 ```sh
-cargo build --locked --workspace --features market/synthetic-data --example payroll_schedule
+cargo build --locked --workspace --example payroll_schedule
 target/debug/examples/payroll_schedule
 target/debug/examples/payroll_schedule --lean
 ```
@@ -37,7 +37,7 @@ sources and statutory references.
 From `shared`, build the exporter and print the revised blocks.
 
 ```sh
-cargo build --locked --offline -p tax --features market/synthetic-data --example tax_schedules
+cargo build --locked --offline -p tax --example tax_schedules
 target/debug/examples/tax_schedules canada 2027
 target/debug/examples/tax_schedules us 2027
 ```
