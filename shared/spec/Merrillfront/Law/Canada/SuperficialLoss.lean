@@ -24,8 +24,7 @@ count.
 The examples are from the statute text, and name the paragraph they apply.
 The CRA publishes no worked example with numbers: T4037 (Rev. 25), Chapter 5,
 "Superficial loss", states the rule in words. Its words are checked beside
-the statute's here and in `Simulator/Register/Examples.lean`, which runs the
-rule on the books.
+the statute's here.
 -/
 
 @[expose] public section

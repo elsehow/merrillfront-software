@@ -12,9 +12,8 @@ public import Merrillfront.Law.Returns
 Two US citizens resident in Canada and their two children, with checking, a
 brokerage, an RRSP and a TFSA, described once (`house`), with books kept by
 the US and by Canada under their 2026 law. Each `example` is a small claim
-that Lean checks when the file builds. `Simulator/Death/Examples.lean` runs
-the same household through its deaths, and `Simulator/Step/Examples.lean`
-through four months.
+that Lean checks when the file builds. `Simulator/Step/Examples.lean` runs
+the same household through four months.
 -/
 
 @[expose] public section

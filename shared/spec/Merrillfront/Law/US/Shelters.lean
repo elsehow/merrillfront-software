@@ -29,7 +29,7 @@ official guidance: no official worked example says which accounts the US
 shelters outright. Rev. Rul. 2008-5 bears on an IRA, through a wash sale: a
 loss replaced in the taxpayer's IRA is disallowed and the IRA's basis is not
 increased, which is a loss denied, as `shelters .ira` gives. It needs lots
-beside the books, and is run in `Simulator/Register/Examples.lean`.
+beside the books, and is not run here.
 -/
 
 @[expose] public section

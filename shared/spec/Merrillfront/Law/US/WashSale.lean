@@ -21,9 +21,8 @@ taxpayer's IRA or Roth IRA (Rev. Rul. 2008-5), and a spouse's (Pub. 550).
 
 The examples here are from the statute text, and name the paragraph they
 apply. The official examples, Treas. Reg. §1.1091-1(h) and §1.1091-2(a), Pub.
-550's and Rev. Rul. 2008-5, need lots beside the books, and are run in
-`Simulator/Register/Examples.lean`; the dates of §1.1091-1(h)'s are checked in
-`Law/TaxYear.lean` too.
+550's and Rev. Rul. 2008-5, need lots beside the books, and are not run
+here; the dates of §1.1091-1(h)'s are checked in `Law/TaxYear.lean`.
 -/
 
 @[expose] public section
