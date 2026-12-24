@@ -1,5 +1,5 @@
 # SHA-256 of the proved Rust and of its translation, written by rust/extract.sh.
-"../taxes/src/lib.rs" = "57050393927ff03a3cea60b0d1d0db5a2f05c5fbfbfd1cd1363dee6efbf744dc"
+"../taxes/src/lib.rs" = "06904b9dc944d0f29dd82cdce444d96f3e2b13e43c1cb38df8596b759b913660"
 "../taxes/src/schedule.rs" = "dc021233b929bd9c12db0223502fd9ef510732859edc026d498690b238e13906"
 "../taxes/src/us.rs" = "b1d7db124afb783d4d392ccc4a8a6f2ef945086c2c95b0e4044d43777009aa76"
 "../taxes/src/canada.rs" = "643557fcb3c74d8b972471e2b9e10d4fa892f78c65fe8f8d4c43702cc21180ae"
@@ -8,6 +8,7 @@
 "../taxes/src/returns/sales.rs" = "c8d1703040ad28576de0c84e0eb10735399a70be41eab24363530b8d0c6680e5"
 "../taxes/src/currency.rs" = "1add82d6047551951110a29e8206183c44ae6e5270bf8f42d44108038d19db0a"
 "../taxes/src/holding.rs" = "07b68f70f8de75859a87ae652125b980795e05c31bffd58e6296cdcff743b9ec"
+"../taxes/src/canadian_claims.rs" = "f4d104efa7491d0faa9354a94929d2c22b9e746e0d9a3dbcb1b020a5a6252909"
 "../taxes/src/payroll.rs" = "ffc437f365d9572b397c1066b33bd4f84843e473da64885605bdb190de77a5e0"
 "../taxes/src/account.rs" = "3db35d14a4e7c013c0ef821e3e95accb363fcb4c69c20c3ce7ec5215a36be13f"
-"../Merrillfront/Law/Extracted/Taxes.lean" = "d5bd6a5e1e0e6ac8dad1d092641bd385fd62f5ba7a91e12ef01f4543c2ad6b72"
+"../Merrillfront/Law/Extracted/Taxes.lean" = "4ef803f692e341bcce3602bcfc67fe295e1d6b9885831666da932b585d46ff98"

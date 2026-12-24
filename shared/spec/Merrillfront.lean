@@ -57,6 +57,7 @@ public import Merrillfront.Law.Canada.Deductions
 public import Merrillfront.Law.Canada.Registered
 public import Merrillfront.Law.Canada.IncomeTax
 public import Merrillfront.Law.Canada.Rates
+public import Merrillfront.Law.Canada.SelfEmployed
 public import Merrillfront.Law.Canada.AtRate
 public import Merrillfront.Law.Canada.Paying
 public import Merrillfront.Law.Withholding
@@ -72,6 +73,7 @@ public import Merrillfront.Law.Engine.Proof.Stages
 public import Merrillfront.Law.Engine.Proof.Gifts
 public import Merrillfront.Law.Engine.Proof.US
 public import Merrillfront.Law.Engine.Proof.Canada
+public import Merrillfront.Law.Engine.Proof.CanadaClaims
 public import Merrillfront.Law.Engine.Proof.Payroll
 public import Merrillfront.Law.Engine.Proof.Holding
 public import Merrillfront.Law.Engine.Proof.Treaty
