@@ -1092,52 +1092,26 @@ fn the_reply_totals_the_gains_and_the_losses_of_the_sales() {
 }
 
 #[test]
-fn a_company_no_lot_can_move_is_a_note_and_the_basket_stands() {
+fn a_company_outside_its_limit_is_named_and_the_basket_stands() {
     // The stock's lots may not be sold, so its company stays far above the limit.
-    let mut value = request("20000", "100", "41.1237", "31.5695");
-    value["composition"]["max_company_drift_weight"] = json!("0.01");
-    value["rebalancing_rule"]["invest_cash"] = json!(true);
-    value["non_tradable"] = json!(["AAA"]);
-    let result = proposed(value.clone()).unwrap();
-    assert!(!result.basket.buys.is_empty());
-    assert!(!result.basket.outside_company_limit.is_empty());
-    let receipt = &result.receipt;
-    assert!(receipt.violations.is_empty(), "{:?}", receipt.violations);
-    assert_ne!(receipt.status, "rejected");
-    let review = receipt.composition.as_ref().unwrap();
-    assert!(!review.within_band);
-    assert_eq!(receipt.notes.len(), 1);
-    for company in &review.violations {
-        assert!(receipt.notes[0].contains(company), "{:?}", receipt.notes);
+    for review in [true, false] {
+        let mut value = request("20000", "100", "41.1237", "31.5695");
+        value["composition"]["max_company_drift_weight"] = json!("0.01");
+        value["rebalancing_rule"]["invest_cash"] = json!(true);
+        value["non_tradable"] = json!(["AAA"]);
+        value["review"] = json!(review);
+        let result = proposed(value).unwrap();
+        assert!(!result.basket.buys.is_empty());
+        let receipt = &result.receipt;
+        assert!(receipt.violations.is_empty(), "{:?}", receipt.violations);
+        assert_ne!(receipt.status, "rejected");
+        let drifts = &receipt.composition.as_ref().unwrap().fixed_target_drift_usd;
+        assert!(drifts["co:a"] > Decimal::ZERO && drifts["co:b"] < Decimal::ZERO);
+        assert_eq!(
+            receipt.notes,
+            ["Outside the company limit: co:a (too much), co:b (too little)"]
+        );
     }
-    // Of those the rule does not name, one held too much of still refuses the
-    // basket, and one held too little of is a note.
-    let request: Request = serde_json::from_value(value).unwrap();
-    let mut basket = result.basket;
-    basket.outside_company_limit.clear();
-    let receipt = verify::finalize(verifier_request(request, &basket).unwrap()).unwrap();
-    let review = receipt.composition.as_ref().unwrap();
-    let of = |much: bool| {
-        let names = review.violations.iter();
-        let names =
-            names.filter(|name| (review.fixed_target_drift_usd[*name] > Decimal::ZERO) == much);
-        names.cloned().collect::<Vec<_>>().join(", ")
-    };
-    assert!(!of(true).is_empty() && !of(false).is_empty());
-    assert_eq!(receipt.violations.len(), 1);
-    assert_eq!(receipt.violations[0].kind, "company_band");
-    assert!(
-        receipt.violations[0]
-            .message
-            .ends_with(&format!(": {}", of(true)))
-    );
-    assert_eq!(
-        receipt.notes,
-        [format!(
-            "Held less of than the company limit allows: {}",
-            of(false)
-        )]
-    );
 }
 
 #[test]
@@ -1172,26 +1146,6 @@ fn a_lot_is_judged_on_what_its_canadian_pool_cost_as_the_books_release_it() {
         cheap.receipt.violations
     );
     assert!(sells(&cheap));
-}
-
-#[test]
-fn outside_a_review_a_company_past_the_limit_is_a_note() {
-    let mut value = request("20000", "100", "41.1237", "31.5695");
-    value["composition"]["max_company_drift_weight"] = json!("0.01");
-    value["cash_needed_usd"] = json!("500");
-    value["review"] = json!(false);
-    let result = proposed(value).unwrap();
-    // The rule did not look, and so names none.
-    assert!(result.basket.outside_company_limit.is_empty());
-    let receipt = &result.receipt;
-    assert!(receipt.violations.is_empty(), "{:?}", receipt.violations);
-    let review = receipt.composition.as_ref().unwrap();
-    assert!(!review.violations.is_empty());
-    assert_eq!(receipt.notes.len(), 1);
-    assert!(receipt.notes[0].starts_with("Companies were not reviewed in this run."));
-    for company in &review.violations {
-        assert!(receipt.notes[0].contains(company), "{:?}", receipt.notes);
-    }
 }
 
 #[test]

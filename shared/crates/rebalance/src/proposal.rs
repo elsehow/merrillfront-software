@@ -352,8 +352,6 @@ pub(crate) fn verifier_request(
             .collect(),
         replacement_groups: request.rebalancing_rule.replacements,
         composition: Some(request.composition),
-        review: request.review,
-        outside_company_limit: basket.outside_company_limit.iter().cloned().collect(),
         tax: request.tax,
     })
 }

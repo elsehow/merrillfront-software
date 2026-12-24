@@ -18,7 +18,7 @@ fn example() -> Value {
         "sheltered_acquisitions": [],
         "withdrawals": [],
         "replacement_groups": {},
-        "composition": null, "review": true, "outside_company_limit": [],
+        "composition": null,
         "tax": {"owner_index": 0, "owner_evidenced": true, "low": null, "high": null,
                 "reference": {"year": 2026, "usd_per_cad": "0.8", "joint": false,
                               "people": [{"born": "1980-01-01", "us": [], "canada": [], "canada_losses": "42"}],
@@ -671,21 +671,17 @@ fn rule_baskets_pass_the_budget_with_minimum_commissions_and_tight_cash() {
 }
 
 #[test]
-fn a_basket_that_leaves_a_company_outside_the_limit_is_rejected_for_the_company_band() {
+fn a_basket_that_leaves_a_company_outside_the_limit_stands_with_a_note() {
     let request = proposal_request("100.45", "100", "41.1237", "31.5695");
     let basket = rule_basket(&request);
     assert!(!basket.sells.is_empty() && !basket.buys.is_empty());
     let result = finalize(verifier_request(&request, &basket)).unwrap();
-    assert!(
-        !violation(&result, "company_band"),
-        "{:?}",
-        result.violations
-    );
+    assert!(result.notes.is_empty(), "{:?}", result.notes);
     // The same basket booked against a limit it cannot meet.
     let mut tight = request;
     tight["composition"]["max_company_drift_weight"] = json!("0.001");
     let result = finalize(verifier_request(&tight, &basket)).unwrap();
-    assert_eq!(result.status, "rejected");
-    assert!(violation(&result, "company_band"));
+    assert!(result.violations.is_empty(), "{:?}", result.violations);
+    assert_eq!(result.notes.len(), 1);
     assert!(result.composition.is_some_and(|review| !review.within_band));
 }

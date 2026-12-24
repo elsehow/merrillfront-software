@@ -243,11 +243,9 @@ below the minimum order, and measures before and after. The reply's `realized`
 totals the basket's sales: `gains_usd`, the gains they realize, and
 `losses_usd`, the losses they harvest. The receipt is the
 review below, of the sales and purchases the basket lists, at the funds' marks.
-A company still outside the limit that no lot the rule may sell can bring back
-(`outside_company_limit`) is named in the receipt's `notes` and does not reject the
-basket, for no sale brings it back. Nor does one held less of than the limit allows.
-Any other company outside it does. A run that is not a review does not look
-at companies: `notes` say so and name those outside, and none rejects the basket.
+A company still outside its limit does not reject the basket: the receipt's `notes`
+name it and say whether too much or too little of it is held. More unidentified stock
+than its budget does.
 A rejected receipt is returned with the basket; the caller decides what to do
 with it. The basket carries `rebalancing_rule_sha256`, the digest of the section it
 ran under. The operation `rebalancing_rule` takes a section alone and replies with

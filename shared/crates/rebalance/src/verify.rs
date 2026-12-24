@@ -44,11 +44,6 @@ pub struct Request {
     pub(crate) withdrawals: Vec<Withdrawn>,
     pub(crate) replacement_groups: BTreeMap<String, BTreeSet<String>>,
     pub(crate) composition: Option<composition::OptimizerRequest>,
-    /// Whether the run is a review. In any other the rule does not look at companies.
-    pub(crate) review: bool,
-    /// The companies the rule names outside the limit: no lot it may sell brings
-    /// one back.
-    pub(crate) outside_company_limit: BTreeSet<String>,
     pub(crate) tax: Option<TaxContext>,
 }
 
@@ -375,41 +370,24 @@ fn check_composition(r: &Request, cost: Decimal, out: &mut Receipt) {
         transaction_cost_usd: cost,
     }) {
         Ok(result) => {
-            // What no sale brings back is no fault of the basket, nor is a company the
-            // run did not look at.
-            let mut breached: Vec<&str> = vec![];
-            let mut stuck: Vec<&str> = vec![];
-            let mut little: Vec<&str> = vec![];
-            for name in &result.violations {
-                if !r.review || r.outside_company_limit.contains(name) {
-                    stuck.push(name);
-                } else if result.too_little(name) {
-                    little.push(name);
-                } else {
-                    breached.push(name);
-                }
-            }
-            if !breached.is_empty() {
+            // The rule has taken its company step: what is still outside is named.
+            let (budget, outside): (Vec<&String>, _) = (result.violations.iter())
+                .partition(|name| *name == "unidentified_exposure_budget");
+            if !budget.is_empty() {
                 out.reject(
                     "company_band",
-                    format!(
-                        "The trades breach the company drift band: {}",
-                        breached.join(", ")
-                    ),
+                    "The trades leave more unidentified stock than its budget",
                 );
             }
-            let why = if r.review {
-                "Outside the company limit, with no lot that may be sold to bring them back"
-            } else {
-                "Companies were not reviewed in this run. Outside the company limit"
+            let held = |name: &String| match result.fixed_target_drift_usd.get(name) {
+                Some(drift) if *drift < Decimal::ZERO => format!("{name} (too little)"),
+                _ => format!("{name} (too much)"),
             };
-            for (why, names) in [
-                (why, stuck),
-                ("Held less of than the company limit allows", little),
-            ] {
-                if !names.is_empty() {
-                    out.notes.push(format!("{why}: {}", names.join(", ")));
-                }
+            let outside: Vec<String> = outside.into_iter().map(held).collect();
+            if !outside.is_empty() {
+                let outside = outside.join(", ");
+                out.notes
+                    .push(format!("Outside the company limit: {outside}"));
             }
             out.composition = Some(result);
         }
