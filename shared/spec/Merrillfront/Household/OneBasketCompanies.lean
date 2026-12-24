@@ -17,14 +17,17 @@ sold in the end has one value, whatever the household holds.
 * The band (`BandSells`): lots that remove excess, for no more than the band needs,
   whatever the price; and past the last of them the lots nearest their cost.
 * The excess (`ExcessStep`): lots that remove excess within the price, all of each, a
-  direct stock's no further than its company's excess. A security sold only for that,
-  and for less than an order, is left out once (`withoutSmall`).
+  direct stock's no further than its company's excess.
+* The small orders (`withoutSmall`): a security of which less than an order is sold is
+  left out, once. What the band is then short of it sells of the securities that stay,
+  as before, and of one other when those run out (`SellsEnough`).
 * The cap (`CapStep`): the company furthest past it is brought back to it by the
   fewest shares of the cheapest lot that moves it. One that no lot moves is named, and
   the rest goes on.
 
 `trims_unique` proves that these conditions leave one answer, and `trim_spec` that
-the translated Rust gives it. Dollars are in cents, rounded down for each security;
+the translated Rust gives it. `one_small_order` proves that before the cap one security at
+most is sold for less than an order. Dollars are in cents, rounded down for each security;
 weights are in trillionths. What the household holds of each company is given, and
 so are the weights: the household's look-through is not in the proof.
 `Household/OneBasketCompaniesExample.lean` works an invented household through it.
@@ -165,19 +168,45 @@ def ExcessStep (t : Terms) (need : ℕ) (price : Option ℕ) (sold sold' : Fin n
     sold' = sellOne o unit sold a
       (excessWorth o c sold (o a).security.val (need - dollars o sold))
 
-/-- **What the band sells** for `need`: for excess, whatever the price; and when that
-comes to less, the lots nearest their cost of what is left. -/
-def BandSells (t : Terms) (need : ℕ) (sold : Fin n → ℕ) : Prop :=
-  ∃ first, Until (ExcessStep o c unit t need none) (fun _ => 0) first ∧
+/-- **What the band sells** beside `start` to reach `need`: for excess, whatever the
+price; and when that comes to less, the lots nearest their cost of what is left. -/
+def BandSells (t : Terms) (need : ℕ) (start sold : Fin n → ℕ) : Prop :=
+  ∃ first, Until (ExcessStep o c unit t need none) start first ∧
     ((need ≤ dollars o first ∧ sold = first) ∨ (dollars o first < need ∧
       ∃ more, SellsDown (leftOf o first) unit (need - dollars o first) more ∧
         sold = fun a => first a + more a))
 
-/-- `sold` without the securities of which the band sold nothing and less than an
-`order` is sold. -/
-def withoutSmall (band sold : Fin n → ℕ) (order : ℕ) (a : Fin n) : ℕ :=
-  let worth := ofSecurity o (o a).security.val fun a => (o a).price.val
-  if worth band = 0 ∧ worth sold < order then 0 else sold a
+/-- What `sold` of security `s` is worth. -/
+def worthOf (sold : Fin n → ℕ) (s : ℕ) : ℕ := ofSecurity o s (fun a => (o a).price.val) sold
+
+/-- `sold` without the securities of which less than an `order` is sold. -/
+def withoutSmall (sold : Fin n → ℕ) (order : ℕ) (a : Fin n) : ℕ :=
+  if worthOf o sold (o a).security.val < order then 0 else sold a
+
+/-- The lots with nothing left of any security but those `meant`. -/
+def onlyOf (meant : ℕ → Prop) [DecidablePred meant] (a : Fin n) : Offer :=
+  { o a with left := if meant (o a).security.val then (o a).left else 0#u64 }
+
+/-- What security `s` can bring of `need` when nothing of it is in `basket`. -/
+def brings (basket : Fin n → ℕ) (need s : ℕ) : ℕ :=
+  if 0 < worthOf o basket s then 0 else min (worthOf o (fun a => (o a).left.val) s) need
+
+/-- **The security that brings the most**, by its lot nearest its cost: the first lot of
+those whose securities bring as much. -/
+structure BringsMost (basket : Fin n → ℕ) (need : ℕ) (a : Fin n) : Prop where
+  some_ : 0 < brings o basket need (o a).security.val
+  before : ∀ b < a, brings o basket need (o b).security.val <
+    brings o basket need (o a).security.val
+  most : ∀ b, brings o basket need (o b).security.val ≤ brings o basket need (o a).security.val
+
+/-- **What the band sells once the small orders are out of the `basket`**: more of the
+securities in it; and when that comes to less than `need`, of one other. -/
+def SellsEnough (t : Terms) (need : ℕ) (basket sold : Fin n → ℕ) : Prop :=
+  ∃ more, BandSells (onlyOf o fun s => 0 < worthOf o basket s) c unit t need basket more ∧
+    (((∀ a, brings o basket (need - dollars o more) (o a).security.val = 0) ∧ sold = more) ∨
+      ∃ a x, BringsMost o basket (need - dollars o more) a ∧
+        SellsDown (onlyOf o (· = (o a).security.val)) unit (need - dollars o more) x ∧
+        sold = fun b => more b + x b)
 
 /-- **The company furthest from its target**, over or under it, of those past the cap
 and not yet found `beyond` help: the first of those as far. -/
@@ -202,20 +231,21 @@ def CapStep (t : Terms) (cap aim : ℕ) (x x' : (Fin n → ℕ) × (ℕ → Bool
         x'.1 = x.1 ∧ x'.2 = Function.update x.2 k true))
 
 /-- **What a review sells of its stock**, of which the band needs `need` cents: for the
-band; with what is chosen for excess; without its small orders; and in all, with what
-the cap asks and the companies beyond help. Stock sold for bonds is not bought again, so
+band; with what is chosen for excess; without its small orders; with what the band sells
+instead; and in all, with what the cap asks and the companies beyond help. Stock sold for bonds is not bought again, so
 the policy's stock is that much less than the household's. -/
-structure Trims (t : Terms) (need : ℕ) (band chosen excess sold : Fin n → ℕ)
+structure Trims (t : Terms) (need : ℕ) (band chosen excess enough sold : Fin n → ℕ)
     (beyond : ℕ → Bool) : Prop where
-  for_band : BandSells o c unit t (need * cent) band
+  for_band : BandSells o c unit t (need * cent) (fun _ => 0) band
   for_excess : if t.buys = true then
     Until (ExcessStep o c unit t U128.max (some t.price.val)) band chosen else chosen = band
-  no_small : excess = withoutSmall o band chosen t.order.val
+  no_small : excess = withoutSmall o chosen t.order.val
+  instead : SellsEnough o c unit t (need * cent) excess enough
   for_cap : match t.cap with
-    | none => sold = excess ∧ beyond = fun _ => false
+    | none => sold = enough ∧ beyond = fun _ => false
     | some cap => Until (CapStep o c unit t cap.val
-        (c.policy.val + min (dollars o band) (need * cent) / cent))
-        (excess, fun _ => false) (sold, beyond)
+        (c.policy.val + min (dollars o enough) (need * cent) / cent))
+        (enough, fun _ => false) (sold, beyond)
 
 /-! ## One answer -/
 
@@ -249,22 +279,46 @@ theorem cap_step_one {t : Terms} {cap aim : ℕ} (x y y' : (Fin n → ℕ) × (�
   · exact absurd cb.can (no yes' b)
   · exact Prod.ext (e1.trans e1'.symm) (e2.trans e2'.symm)
 
+theorem band_unique {t : Terms} {need : ℕ} {s b b' : Fin n → ℕ}
+    (up : ∀ a b : Fin n, a < b → Before (o a).rank (o b).rank)
+    (h : BandSells o c unit t need s b) (h' : BandSells o c unit t need s b') : b = b' := by
+  obtain ⟨f, hf, hb⟩ := h
+  obtain ⟨f', hf', hb'⟩ := h'
+  obtain rfl := until_unique excess_step_one hf hf'
+  rcases hb with ⟨ge, rfl⟩ | ⟨lt, m, hm, rfl⟩ <;> rcases hb' with ⟨ge', rfl⟩ | ⟨lt', m', hm', rfl⟩
+  · rfl
+  · omega
+  · omega
+  · rw [sells_unique (o := leftOf o f) up hm hm']
+
+theorem enough_unique {t : Terms} {need : ℕ} {s b b' : Fin n → ℕ}
+    (up : ∀ a b : Fin n, a < b → Before (o a).rank (o b).rank)
+    (h : SellsEnough o c unit t need s b) (h' : SellsEnough o c unit t need s b') : b = b' := by
+  obtain ⟨m, hm, hb⟩ := h
+  obtain ⟨m', hm', hb'⟩ := h'
+  obtain rfl := band_unique (o := onlyOf o _) up hm hm'
+  rcases hb with ⟨none_, rfl⟩ | ⟨a, x, ha, hx, rfl⟩ <;>
+    rcases hb' with ⟨none', rfl⟩ | ⟨a', x', ha', hx', rfl⟩
+  · rfl
+  · exact absurd (none_ a') ha'.some_.ne'
+  · exact absurd (none' a) ha.some_.ne'
+  · have e : a = a' := by
+      rcases lt_trichotomy a a' with lt | e | lt
+      · exact absurd (ha'.before a lt) (not_lt.mpr (ha.most a'))
+      · exact e
+      · exact absurd (ha.before a' lt) (not_lt.mpr (ha'.most a))
+    subst e
+    rw [sells_unique (o := onlyOf o _) up hx hx']
+
 /-- **These conditions leave one answer.** `up` is that the lots are in the order of a
 walk. -/
-theorem trims_unique {t : Terms} {need : ℕ} {b x e s b' x' e' s' : Fin n → ℕ}
+theorem trims_unique {t : Terms} {need : ℕ} {b x e f s b' x' e' f' s' : Fin n → ℕ}
     {y y' : ℕ → Bool} (up : ∀ a b : Fin n, a < b → Before (o a).rank (o b).rank)
-    (h : Trims o c unit t need b x e s y) (h' : Trims o c unit t need b' x' e' s' y') :
-    b = b' ∧ x = x' ∧ e = e' ∧ s = s' ∧ y = y' := by
-  obtain ⟨⟨f, hf, hb⟩, hx, he, hs⟩ := h
-  obtain ⟨⟨f', hf', hb'⟩, hx', he', hs'⟩ := h'
-  obtain rfl := until_unique excess_step_one hf hf'
-  have eb : b = b' := by
-    rcases hb with ⟨ge, rfl⟩ | ⟨lt, m, hm, rfl⟩ <;> rcases hb' with ⟨ge', rfl⟩ | ⟨lt', m', hm', rfl⟩
-    · rfl
-    · omega
-    · omega
-    · rw [sells_unique (o := leftOf o f) up hm hm']
-  subst eb
+    (h : Trims o c unit t need b x e f s y) (h' : Trims o c unit t need b' x' e' f' s' y') :
+    b = b' ∧ x = x' ∧ e = e' ∧ f = f' ∧ s = s' ∧ y = y' := by
+  obtain ⟨hb, hx, he, hf, hs⟩ := h
+  obtain ⟨hb', hx', he', hf', hs'⟩ := h'
+  obtain rfl := band_unique up hb hb'
   have ex : x = x' := by
     split at hx <;> rename_i buys
     · rw [ite_eq_left buys] at hx'
@@ -272,14 +326,115 @@ theorem trims_unique {t : Terms} {need : ℕ} {b x e s b' x' e' s' : Fin n → �
     · rw [ite_eq_right buys] at hx'
       exact hx.trans hx'.symm
   subst ex
-  have ee : e = e' := he.trans he'.symm
-  subst ee
-  refine ⟨rfl, rfl, rfl, ?_⟩
+  obtain rfl : e = e' := he.trans he'.symm
+  obtain rfl := enough_unique up hf hf'
+  refine ⟨rfl, rfl, rfl, rfl, ?_⟩
   split at hs <;> rename_i cap
   · simp only [cap] at hs'
     exact ⟨hs.1.trans hs'.1.symm, hs.2.trans hs'.2.symm⟩
   · simp only [cap] at hs'
     exact Prod.mk.inj (until_unique cap_step_one hs hs')
+
+/-! ## Small orders -/
+
+theorem left_of (o : Fin n → Offer) (sold : Fin n → ℕ) (a : Fin n) :
+    (leftOf o sold a).left.val = (o a).left.val - sold a := by
+  show (BitVec.ofNat _ ((o a).left.val - sold a)).toNat = _
+  rw [BitVec.toNat_ofNat]
+  exact Nat.mod_eq_of_lt (lt_of_le_of_lt (Nat.sub_le _ _) (o a).left.bv.isLt)
+
+/-- Nothing is sold of a security of which nothing is taken. -/
+theorem units_none {t : Fin n → ℕ} {b : Fin n} (none_ : ∀ d, Same o d b → t d = 0) :
+    unitsOf o unit t b = 0 := by
+  rw [unitsOf, ite_eq_right, none_ b rfl, Nat.zero_mul]
+  rintro ⟨-, d, same, pos⟩
+  exact absurd (none_ d same) pos.ne'
+
+/-- A sleeve sells nothing of a security with nothing left. -/
+theorem sells_none {enough : (Fin n → ℕ) → Prop} {x : Fin n → ℕ} (h : Sells o unit enough x)
+    {b : Fin n} (none_ : ∀ d, Same o d b → (o d).left.val = 0) : x b = 0 := by
+  obtain ⟨i, t, piece, first_, rfl⟩ := h
+  refine units_none fun d same => ?_
+  have none_along : along o unit d = 0 := Finset.sum_eq_zero fun e _ => by
+    split
+    · rename_i se
+      simp [part, none_ e (se.trans same)]
+    · rfl
+  have count : (i d).count.val = 0 := by
+    rw [(piece d).count, none_along, none_ d same]
+    simp
+  have := first_.start.within d
+  omega
+
+/-- What the band sells beside `s` is more, but of a security with nothing left. -/
+theorem band_adds {t : Terms} {need : ℕ} {s r : Fin n → ℕ} (h : BandSells o c unit t need s r)
+    (b : Fin n) : s b ≤ r b ∧ ((∀ d, Same o d b → (o d).left.val = 0) → r b = s b) := by
+  obtain ⟨f, hf, hr⟩ := h
+  have steps : s b ≤ f b ∧ ((∀ d, Same o d b → (o d).left.val = 0) → f b = s b) := by
+    clear hr
+    induction hf with
+    | stop _ => exact ⟨le_rfl, fun _ => rfl⟩
+    | next one _ ih =>
+      obtain ⟨-, a, -, -, rfl⟩ := one
+      refine ⟨(Nat.le_add_right _ _).trans ih.1, fun none_ => (ih.2 none_).trans ?_⟩
+      refine Nat.add_eq_left.mpr (units_none fun d same => ?_)
+      split
+      · rename_i e
+        rw [← e, none_ d same]
+        simp
+      · rfl
+  rcases hr with ⟨-, rfl⟩ | ⟨-, m, hm, rfl⟩
+  · exact steps
+  · refine ⟨steps.1.trans (Nat.le_add_right _ _), fun none_ => ?_⟩
+    have := sells_none hm fun d same => by rw [left_of, none_ d same, Nat.zero_sub]
+    show f b + m b = s b
+    rw [this, steps.2 none_, Nat.add_zero]
+
+theorem worth_mono {p q : Fin n → ℕ} {s : ℕ} (le : ∀ a, (o a).security.val = s → p a ≤ q a) :
+    worthOf o p s ≤ worthOf o q s := by
+  unfold worthOf ofSecurity
+  refine Finset.sum_le_sum fun a _ => ?_
+  split
+  · rename_i e
+    exact Nat.mul_le_mul_left _ (le a e)
+  · exact le_rfl
+
+theorem worth_congr {p q : Fin n → ℕ} {s : ℕ} (eq : ∀ a, (o a).security.val = s → p a = q a) :
+    worthOf o p s = worthOf o q s :=
+  le_antisymm (worth_mono fun a e => (eq a e).le) (worth_mono fun a e => (eq a e).ge)
+
+/-- **Before the cap one security at most is sold for less than an order.** -/
+theorem one_small_order {t : Terms} {need : ℕ} {b x e f s : Fin n → ℕ} {y : ℕ → Bool}
+    (h : Trims o c unit t need b x e f s y) :
+    ∃ last, ∀ k ≠ last, worthOf o f k = 0 ∨ t.order.val ≤ worthOf o f k := by
+  obtain ⟨m, hm, hf⟩ := h.instead
+  have kept : ∀ k, worthOf o e k = 0 ∨ t.order.val ≤ worthOf o e k := fun k => by
+    have each : worthOf o e k = if worthOf o x k < t.order.val then 0 else worthOf o x k := by
+      rw [h.no_small]
+      split <;> rename_i small
+      · rw [worth_congr (q := fun _ => 0) fun a e => by simp [withoutSmall, e, small]]
+        simp [worthOf, ofSecurity]
+      · exact worth_congr fun a e => by simp [withoutSmall, e, small]
+    rw [each]
+    split <;> omega
+  have more : ∀ k, worthOf o m k = 0 ∨ t.order.val ≤ worthOf o m k := fun k => by
+    rcases kept k with z | ge
+    · refine Or.inl (Nat.le_zero.mp (z ▸ worth_mono fun a ha => ?_))
+      refine le_of_eq ((band_adds hm a).2 fun d same => ?_)
+      have same : (o d).security.val = k := (congrArg (·.val) same).trans ha
+      simp [onlyOf, same, z]
+    · exact Or.inr (ge.trans (worth_mono fun a _ => (band_adds hm a).1))
+  rcases hf with ⟨-, rfl⟩ | ⟨a, z, -, hz, rfl⟩
+  · exact ⟨0, fun k _ => more k⟩
+  · refine ⟨(o a).security.val, fun k ne => ?_⟩
+    have same : worthOf o (fun b => m b + z b) k = worthOf o m k :=
+      worth_congr fun b hb => by
+        have : z b = 0 := sells_none hz fun d same => by
+          have same : (o d).security.val = k := (congrArg (·.val) same).trans hb
+          simp [onlyOf, same, ne]
+        rw [this, Nat.add_zero]
+    rw [same]
+    exact more k
 
 end Steps
 
@@ -350,12 +505,6 @@ private theorem push_ {α : Type} {n : ℕ} {v : alloc.vec.Vec α} {i : Usize}
     (size : v.val.length = i.val) (lt : i.val < n) (most : n ≤ Usize.max) (y : α) :
     v.push y ⦃ v' => v'.val = v.val ++ [y] ⦄ :=
   alloc.vec.Vec.push_spec v y (by omega)
-
-theorem left_of {n : ℕ} (o : Fin n → Offer) (sold : Fin n → ℕ) (a : Fin n) :
-    (leftOf o sold a).left.val = (o a).left.val - sold a := by
-  show (BitVec.ofNat _ ((o a).left.val - sold a)).toNat = _
-  rw [BitVec.toNat_ofNat]
-  exact Nat.mod_eq_of_lt (lt_of_le_of_lt (Nat.sub_le _ _) (o a).left.bv.isLt)
 
 /-- `offers` are the lots `o`. -/
 def Reads {n : ℕ} (offers : Slice Offer) (o : Fin n → Offer) : Prop :=
@@ -473,9 +622,8 @@ private theorem with_spec (sold more : Slice U64) :
 
 private theorem worth_of_spec (offers : Slice Offer) (sold : Slice U64) (s : Usize) :
     worth_of offers sold s ⦃ r => ∀ w, r = some w →
-      w.val = ofSecurity (lotsOf offers) s.val (fun a => (lotsOf offers a).price.val)
-        (takenOf sold.val) ⦄ := by
-  unfold worth_of
+      w.val = worthOf (lotsOf offers) (takenOf sold.val) s.val ⦄ := by
+  unfold worth_of worthOf
   simp only
   split
   · simp
@@ -1502,20 +1650,15 @@ private theorem sell_down_left {n : ℕ} {left : Slice Offer} {L : Fin n → Off
   exact ⟨h1, h2⟩
 
 private theorem sell_band_spec (c : Companies) (t : Terms) (offers : Slice Offer) (unit : U64)
-    (need : U128) :
-    sell_band c t offers unit need ⦃ r => ∀ s, r = some s →
+    (need : U128) (start : alloc.vec.Vec U64) (size : start.val.length = offers.val.length) :
+    sell_band c t offers unit need start ⦃ r => ∀ s, r = some s →
       s.val.length = offers.val.length ∧
-      BandSells (lotsOf offers) c unit.val t need.val (takenOf s.val) ⦄ := by
+      BandSells (lotsOf offers) c unit.val t need.val (takenOf start.val) (takenOf s.val) ⦄ := by
   unfold sell_band
-  extract_lets l
-  apply WP.spec_bind (alloc.vec.from_elem_global_spec core.clone.CloneU64 0#u64 _ rfl)
-  rintro nothing ⟨h0, -⟩
-  have h0 : nothing.val = List.replicate offers.val.length 0#u64 := by simpa [l] using h0
-  apply WP.spec_bind (sell_excess_spec c t offers unit need none nothing (by simp [h0]))
+  apply WP.spec_bind (sell_excess_spec c t offers unit need none start size)
   rintro (_ | first_) hf
   · simp
   obtain ⟨len, ends⟩ := hf first_ rfl
-  rw [h0, zeros] at ends
   simp only
   apply WP.spec_bind (worth_all_spec offers _)
   rintro (_ | worth_) hw
@@ -1553,10 +1696,10 @@ private theorem sell_band_spec (c : Companies) (t : Terms) (offers : Slice Offer
   rw [hwant, hw] at sells
   exact ⟨by omega, _, ends, Or.inr ⟨by omega, _, sells, funext fun a => each a.val⟩⟩
 
-private theorem kept_spec (offers : Slice Offer) (band sold : Slice U64) (order : U128)
+private theorem kept_spec (offers : Slice Offer) (sold : Slice U64) (order : U128)
     (i : Usize) (hi : i.val < offers.val.length) :
-    kept offers band sold order i ⦃ r => ∀ y, r = some y → y.val = withoutSmall (lotsOf offers)
-      (takenOf band.val) (takenOf sold.val) order.val ⟨i.val, hi⟩ ⦄ := by
+    kept offers sold order i ⦃ r => ∀ y, r = some y → y.val = withoutSmall (lotsOf offers)
+      (takenOf sold.val) order.val ⟨i.val, hi⟩ ⦄ := by
   unfold kept
   extract_lets l l'
   split
@@ -1570,7 +1713,6 @@ private theorem kept_spec (offers : Slice Offer) (band sold : Slice U64) (order 
   have hx : x.val = takenOf sold.val (⟨i.val, hi⟩ : Fin offers.val.length) := by
     simp [takenOf, List.getElem?_eq_getElem hs, hx]
   unfold withoutSmall
-  simp only
   rw [← hx]
   split
   · rename_i z
@@ -1580,20 +1722,6 @@ private theorem kept_spec (offers : Slice Offer) (band sold : Slice U64) (order 
     simp [z]
   apply WP.spec_bind (lot_at hi)
   rintro lot rfl
-  apply WP.spec_bind (worth_of_spec offers band _)
-  rintro (_ | before) hb
-  · simp
-  rw [← hb before rfl]
-  simp only
-  split
-  · rename_i nz
-    have nz : before.val ≠ 0 := by simpa using nz
-    simp only [WP.spec_ok]
-    rintro y e
-    cases e
-    rw [ite_eq_right (fun h => nz h.1)]
-  rename_i z
-  have z : before.val = 0 := by simpa using z
   apply WP.spec_bind (worth_of_spec offers sold _)
   rintro (_ | worth_) hw
   · simp
@@ -1601,24 +1729,24 @@ private theorem kept_spec (offers : Slice Offer) (band sold : Slice U64) (order 
   simp only
   split <;> rename_i lt <;> simp only [WP.spec_ok] <;> rintro y e <;> cases e
   · have lt : worth_.val < order.val := lt
-    rw [ite_eq_left ⟨z, lt⟩]; rfl
+    rw [ite_eq_left lt]; rfl
   · have lt : ¬ worth_.val < order.val := lt
-    rw [ite_eq_right (fun h => lt h.2)]
+    rw [ite_eq_right lt]
 
-private theorem without_small_spec (offers : Slice Offer) (band sold : Slice U64) (order : U128) :
-    without_small offers band sold order ⦃ r => ∀ s, r = some s →
+private theorem without_small_spec (offers : Slice Offer) (sold : Slice U64) (order : U128) :
+    without_small offers sold order ⦃ r => ∀ s, r = some s →
       s.val.length = offers.val.length ∧ takenOf s.val =
-        withoutSmall (lotsOf offers) (takenOf band.val) (takenOf sold.val) order.val ⦄ := by
+        withoutSmall (lotsOf offers) (takenOf sold.val) order.val ⦄ := by
   unfold without_small without_small_loop
   refine WP.spec_mono (listed (n := offers.val.length) (fun j (x : U64) =>
     ∀ h : j < offers.val.length, x.val =
-      withoutSmall (lotsOf offers) (takenOf band.val) (takenOf sold.val) order.val ⟨j, h⟩) _ ?_) ?_
+      withoutSmall (lotsOf offers) (takenOf sold.val) order.val ⟨j, h⟩) _ ?_) ?_
   · intro v i le size
     simp only [without_small_loop.body]
     split
     · rename_i lt
       have hi : i.val < offers.val.length := by simpa using lt
-      apply WP.spec_bind (kept_spec offers band sold order i hi)
+      apply WP.spec_bind (kept_spec offers sold order i hi)
       rintro (_ | y) hy
       · simp
       simp only
@@ -1637,6 +1765,308 @@ private theorem without_small_spec (offers : Slice Offer) (band sold : Slice U64
     have ha : a.val < s.val.length := by rw [size]; exact a.isLt
     rw [← each a.val _ (List.getElem?_eq_getElem ha) a.isLt]
     simp [takenOf, List.getElem?_eq_getElem ha]
+
+private theorem worths_spec (offers : Slice Offer) (sold : Slice U64) (m : Usize) :
+    worths offers sold m ⦃ r => ∀ v, r = some v → v.val.length = m.val ∧
+      ∀ (s : ℕ) (x : U128), v.val[s]? = some x →
+        x.val = worthOf (lotsOf offers) (takenOf sold.val) s ⦄ := by
+  unfold worths worths_loop
+  refine listed _ _ fun v s le size => ?_
+  simp only [worths_loop.body]
+  split
+  · rename_i lt
+    have lt : s.val < m.val := by simpa using lt
+    have most : m.val ≤ Usize.max := by scalar_tac
+    apply WP.spec_bind (worth_of_spec offers sold s)
+    rintro (_ | w) hw
+    · simp
+    simp only
+    apply WP.spec_bind (push_ size lt most _)
+    intro v' hv
+    apply WP.spec_bind (next_ lt most)
+    intro s' hs
+    simp only [WP.spec_ok]
+    exact ⟨lt, hs, w, hv, hw w rfl⟩
+  · rename_i ge
+    simp only [WP.spec_ok]
+    exact ⟨by simpa using ge, by trivial⟩
+
+/-- The lots of the securities that `worths` marks, and that it knows every security. -/
+private theorem only_spec (offers : Slice Offer) (worths : Slice U128) (meant : ℕ → Prop)
+    [DecidablePred meant] (marks : ∀ (s : ℕ) (x : U128), worths.val[s]? = some x →
+      (0 < x.val ↔ meant s)) :
+    «only» offers worths ⦃ r => ∀ v, r = some v →
+      Reads (alloc.vec.Vec.deref v) (onlyOf (lotsOf offers) meant) ∧
+      ∀ a, (lotsOf offers a).security.val < worths.val.length ⦄ := by
+  unfold «only» only_loop
+  refine WP.spec_mono (listed (n := offers.val.length) (fun j (x : Offer) =>
+    ∀ h : j < offers.val.length, x = onlyOf (lotsOf offers) meant ⟨j, h⟩ ∧
+      (lotsOf offers ⟨j, h⟩).security.val < worths.val.length) _ ?_) ?_
+  · intro v i le size
+    simp only [only_loop.body]
+    split
+    · rename_i lt
+      have hi : i.val < offers.val.length := by simpa using lt
+      apply WP.spec_bind (lot_at hi)
+      rintro lot rfl
+      split
+      · simp
+      rename_i known
+      have known : (lotsOf offers ⟨i.val, hi⟩).security.val < worths.val.length := not_le.mp known
+      apply WP.spec_bind (Slice.index_usize_spec worths _ known)
+      intro w hw
+      have mark := marks _ w (by rw [List.getElem?_eq_getElem known, hw])
+      have one : ∀ y : Offer, (0 < w.val ↔ meant y.security.val) → stays y (w > 0#u128) ⦃ x =>
+          x = { y with left := if meant y.security.val then y.left else 0#u64 } ⦄ := by
+        intro y mark
+        unfold stays
+        by_cases m : meant y.security.val
+        · have : w > 0#u128 := mark.mpr m
+          simp [this, m]
+        · have : ¬ w > 0#u128 := fun h => m (mark.mp h)
+          simp [this, m]
+      apply WP.spec_bind (one _ mark)
+      intro x hx
+      apply WP.spec_bind (push_ size hi offers.property _)
+      intro v' hv
+      apply WP.spec_bind (next_ hi offers.property)
+      intro i' hi'
+      simp only [WP.spec_ok]
+      exact ⟨hi, hi', x, hv, fun _ => ⟨hx, known⟩⟩
+    · rename_i ge
+      simp only [WP.spec_ok]
+      exact ⟨by simpa using ge, by trivial⟩
+  · intro r h v e
+    obtain ⟨size, each⟩ := h v e
+    refine ⟨⟨by rw [deref_val]; exact size, fun a => ?_⟩,
+      fun a => (each a.val _ (List.getElem?_eq_getElem (by omega)) a.isLt).2⟩
+    have := (each a.val _ (List.getElem?_eq_getElem (by omega)) a.isLt).1
+    simpa only [deref_val] using this
+
+private theorem lefts_spec (offers : Slice Offer) :
+    lefts offers ⦃ v => v.val.length = offers.val.length ∧
+      takenOf v.val = fun a => (lotsOf offers a).left.val ⦄ := by
+  unfold lefts lefts_loop
+  apply down (n := offers.val.length) (fun i (v : alloc.vec.Vec U64) =>
+    v.val = (offers.val.take i).map (·.left))
+  · simp
+  intro v i le so_far
+  simp only [lefts_loop.body]
+  split
+  · rename_i lt
+    have hi : i.val < offers.val.length := by simpa using lt
+    apply WP.spec_bind (Slice.index_usize_spec offers i hi)
+    intro x hx
+    apply WP.spec_bind (push_ (by rw [so_far]; simp; omega) hi offers.property _)
+    intro v' hv
+    apply WP.spec_bind (next_ hi offers.property)
+    intro i' hi'
+    simp only [WP.spec_ok]
+    refine ⟨hi, hi', ?_⟩
+    rw [hv, so_far, List.take_add_one, List.getElem?_eq_getElem hi, List.map_append, hx]
+    rfl
+  · rename_i ge
+    simp only [WP.spec_ok]
+    rw [so_far, List.take_of_length_le (by simpa using ge)]
+    refine ⟨by simp, funext fun a => ?_⟩
+    simp [takenOf, lotsOf]
+
+/-- What the scan for the security that brings the most has found of the first `i` lots. -/
+private def Foremost {n : ℕ} (o : Fin n → Offer) (g : ℕ → ℕ) (i : ℕ) :
+    Option (Usize × U128) → Prop
+  | none => ∀ a, a.val < i → g (o a).security.val = 0
+  | some (s, m) => 0 < m.val ∧ ∃ a, a.val < i ∧ s = (o a).security ∧ m.val = g s.val ∧
+      (∀ b < a, g (o b).security.val < m.val) ∧
+      ∀ b, b.val < i → g (o b).security.val ≤ m.val
+
+private theorem more_spec (best : Option (Usize × U128)) (s : Usize) (x : U128) :
+    more_of best s x ⦃ r => r =
+      if (best.elim 0 fun p => p.2.val) < x.val then some (s, x) else best ⦄ := by
+  unfold more_of
+  rcases best with _ | ⟨s', m⟩
+  · by_cases h : 0 < x.val <;> simp [h]
+  · by_cases h : m.val < x.val <;> simp [h]
+
+private theorem brings_most_spec (offers : Slice Offer) (all gone_ : Slice U128) (need : U128)
+    (basket : Fin offers.val.length → ℕ) (size : all.val.length = gone_.val.length)
+    (known : ∀ a, (lotsOf offers a).security.val < gone_.val.length)
+    (hall : ∀ (s : ℕ) (x : U128), all.val[s]? = some x →
+      x.val = worthOf (lotsOf offers) (fun a => (lotsOf offers a).left.val) s)
+    (hgone : ∀ (s : ℕ) (x : U128), gone_.val[s]? = some x →
+      x.val = worthOf (lotsOf offers) basket s) :
+    brings_most offers all gone_ need ⦃ r =>
+      Foremost (lotsOf offers) (brings (lotsOf offers) basket need.val) offers.val.length r ⦄ := by
+  let g := brings (lotsOf offers) basket need.val
+  unfold brings_most brings_most_loop
+  apply down (n := offers.val.length) (Foremost (lotsOf offers) g)
+  · intro a h
+    exact absurd h (Nat.not_lt_zero _)
+  intro best i le so_far
+  simp only [brings_most_loop.body]
+  split
+  swap
+  · rename_i ge
+    have ge : offers.val.length ≤ i.val := by simpa using ge
+    simp only [WP.spec_ok]
+    rwa [show i.val = offers.val.length by omega] at so_far
+  rename_i lt
+  have hi : i.val < offers.val.length := by simpa using lt
+  let A : Fin offers.val.length := ⟨i.val, hi⟩
+  apply WP.spec_bind (lot_at hi)
+  rintro lot rfl
+  have k := known A
+  have k' : (lotsOf offers A).security.val < all.val.length := size ▸ k
+  rw [ite_eq_left (show (lotsOf offers A).security < Slice.len all from k'),
+    ite_eq_left (show (lotsOf offers A).security < Slice.len gone_ from k)]
+  apply WP.spec_bind (Pₘ := Foremost (lotsOf offers) g (i.val + 1))
+  · apply WP.spec_bind (Slice.index_usize_spec all _ k')
+    intro w hw
+    have hw := hall _ w (by rw [List.getElem?_eq_getElem k', hw])
+    apply WP.spec_bind (Slice.index_usize_spec gone_ _ k)
+    intro z hz
+    have hz := hgone _ z (by rw [List.getElem?_eq_getElem k, hz])
+    have one : books.companies.brings w z need ⦃ (x : U128) => x.val = g (lotsOf offers A).security.val ⦄ := by
+      unfold books.companies.brings
+      simp only [g, OneBasket.brings, ← hw, ← hz]
+      split <;> rename_i h1
+      · rw [ite_eq_left (show 0 < z.val from h1)]; simp
+      rw [ite_eq_right (show ¬ 0 < z.val from h1)]
+      split <;> rename_i h2
+      · have : w.val < need.val := h2
+        simp only [WP.spec_ok]; omega
+      · have : ¬ w.val < need.val := h2
+        simp only [WP.spec_ok]; omega
+    apply WP.spec_bind one
+    intro x hx
+    refine WP.spec_mono (more_spec best _ x) ?_
+    rintro _ rfl
+    have upto : ∀ {b : Fin offers.val.length}, b.val < i.val + 1 → b.val < i.val ∨ b = A :=
+      fun h => (Nat.lt_succ_iff_lt_or_eq.mp h).imp_right fun e => Fin.ext e
+    rcases best with _ | ⟨s, m⟩
+    · split <;> rename_i h
+      · have h : 0 < x.val := h
+        refine ⟨h, A, Nat.lt_succ_self _, rfl, hx, fun b lt => ?_, fun b lt => ?_⟩
+        · rw [so_far b lt]; exact h
+        · rcases upto lt with l | rfl
+          · rw [so_far b l]; exact h.le
+          · exact hx.ge
+      · have h : ¬ 0 < x.val := h
+        intro b lt
+        rcases upto lt with l | rfl
+        · exact so_far b l
+        · show g _ = 0
+          omega
+    · obtain ⟨pos, a, la, rfl, hm, before, most⟩ := so_far
+      split <;> rename_i h
+      · have h : m.val < x.val := h
+        refine ⟨pos.trans h, A, Nat.lt_succ_self _, rfl, hx, fun b lt => ?_, fun b lt => ?_⟩
+        · exact (most b lt).trans_lt h
+        · rcases upto lt with l | rfl
+          · exact ((most b l).trans_lt h).le
+          · exact hx.ge
+      · have h : ¬ m.val < x.val := h
+        refine ⟨pos, a, la.trans (Nat.lt_succ_self _), rfl, hm, before, fun b lt => ?_⟩
+        rcases upto lt with l | rfl
+        · exact most b l
+        · show g _ ≤ _
+          omega
+  · intro best' h
+    apply WP.spec_bind (next_ hi offers.property)
+    intro i' hi'
+    simp only [WP.spec_ok]
+    exact ⟨hi, hi', hi' ▸ h⟩
+
+private theorem sell_other_spec (offers : Slice Offer) (unit : U64) (need : U128)
+    (gone_ : Slice U128) (more : alloc.vec.Vec U64) (basket : Fin offers.val.length → ℕ)
+    (size : more.val.length = offers.val.length)
+    (known : ∀ a, (lotsOf offers a).security.val < gone_.val.length)
+    (hgone : ∀ (s : ℕ) (x : U128), gone_.val[s]? = some x →
+      x.val = worthOf (lotsOf offers) basket s) :
+    let o := lotsOf offers
+    sell_other offers unit need gone_ more ⦃ r => ∀ s, r = some s →
+      s.val.length = offers.val.length ∧
+      (((∀ a, brings o basket (need.val - dollars o (takenOf more.val)) (o a).security.val = 0) ∧
+          (takenOf s.val : Fin offers.val.length → ℕ) = takenOf more.val) ∨
+        ∃ a x, BringsMost o basket (need.val - dollars o (takenOf more.val)) a ∧
+          SellsDown (onlyOf o (· = (o a).security.val)) unit.val
+            (need.val - dollars o (takenOf more.val)) x ∧
+          (takenOf s.val : Fin offers.val.length → ℕ) = fun b => takenOf more.val b + x b) ⦄ := by
+  intro o
+  unfold sell_other
+  apply WP.spec_bind (worth_all_spec offers _)
+  rintro (_ | worth_) hw
+  · simp
+  have hw := hw worth_ rfl
+  rw [deref_val] at hw
+  rw [← hw]
+  simp only
+  split
+  · rename_i enough
+    have enough : need.val ≤ worth_.val := enough
+    simp only [WP.spec_ok]
+    rintro s e
+    cases e
+    refine ⟨size, Or.inl ⟨fun a => ?_, rfl⟩⟩
+    rw [Nat.sub_eq_zero_of_le enough, OneBasket.brings]
+    simp
+  rename_i short
+  have short : worth_.val < need.val := not_le.mp short
+  apply WP.spec_bind (lefts_spec offers)
+  rintro left ⟨-, hleft⟩
+  apply WP.spec_bind (worths_spec offers _ _)
+  rintro (_ | all) hall
+  · simp
+  obtain ⟨sall, hall⟩ := hall all rfl
+  rw [deref_val, hleft] at hall
+  simp only
+  apply WP.spec_bind (U128.sub_spec (x := need) (y := worth_) short.le)
+  rintro wanted ⟨hwant, -⟩
+  apply WP.spec_bind (brings_most_spec offers _ gone_ wanted basket
+    (by rw [deref_val, sall]; simp) known (by rwa [deref_val]) hgone)
+  rw [hwant]
+  rintro (_ | ⟨s, m⟩) hbest
+  · simp only [WP.spec_ok]
+    rintro s e
+    cases e
+    exact ⟨size, Or.inl ⟨fun a => hbest a a.isLt, rfl⟩⟩
+  obtain ⟨pos, a, -, rfl, hm, before, most⟩ := hbest
+  show (if (lotsOf offers a).security ≥ Slice.len gone_ then _ else _) ⦃ _ ⦄
+  rw [ite_eq_right (show ¬ (lotsOf offers a).security ≥ Slice.len gone_ from
+    not_le.mpr (known a))]
+  apply WP.spec_bind (alloc.vec.from_elem_global_spec core.clone.CloneU128 0#u128 _ rfl)
+  rintro one ⟨h0, -⟩
+  have h0 : one.val = List.replicate gone_.val.length 0#u128 := by simpa using h0
+  rw [alloc.vec.Vec.index_mut_slice_index]
+  apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec one _
+    (show (lotsOf offers a).security.val < one.val.length by rw [h0]; simpa using known a))
+  rintro ⟨y, back⟩ ⟨-, rfl⟩
+  apply WP.spec_bind (only_spec offers _ (· = (o a).security.val) ?_)
+  · rintro (_ | lots) hl
+    · simp
+    obtain ⟨hl, -⟩ := hl lots rfl
+    simp only
+    apply WP.spec_bind (sell_down_left unit wanted hl)
+    rintro (_ | x) hx
+    · simp
+    obtain ⟨len', sells⟩ := hx x rfl
+    simp only
+    refine WP.spec_mono (with_spec _ _) ?_
+    rintro r h s e
+    obtain ⟨-, l2, each⟩ := h s e
+    rw [deref_val] at l2 each
+    rw [deref_val] at each
+    rw [hwant] at sells
+    exact ⟨by omega, Or.inr ⟨a, _, ⟨hm ▸ pos, fun b lt => hm ▸ before b lt,
+      fun b => hm ▸ most b b.isLt⟩, sells, funext fun b => each b.val⟩⟩
+  · intro s x hx
+    rw [deref_val, alloc.vec.Vec.set_val_eq, h0, List.getElem?_set] at hx
+    split at hx <;> rename_i e
+    · split at hx
+      · cases hx; exact ⟨fun _ => e.symm, fun _ => by simp⟩
+      · simp at hx
+    · rw [List.getElem?_replicate] at hx
+      split at hx <;> cases hx
+      exact ⟨fun h => absurd h (by simp), fun h => absurd h.symm e⟩
 
 /-- The companies a list marks. -/
 def marked (l : List Bool) (k : ℕ) : Bool := (l[k]?).getD false
@@ -1961,6 +2391,50 @@ private theorem with_nothing (offers : Slice Offer) (sold : Slice U64) (nothing 
   have := each a.val
   simpa [takenOf] using this
 
+private theorem sell_band_left {n : ℕ} {left : Slice Offer} {L : Fin n → Offer} (c : Companies)
+    (t : Terms) (unit : U64) (need : U128) (start : alloc.vec.Vec U64) (hl : Reads left L)
+    (size : start.val.length = n) :
+    sell_band c t left unit need start ⦃ r => ∀ s, r = some s → s.val.length = n ∧
+      BandSells L c unit.val t need.val (takenOf start.val) (takenOf s.val) ⦄ := by
+  obtain ⟨rfl, -⟩ := id hl
+  rw [reads_eq hl]
+  exact sell_band_spec c t left unit need start size
+
+private theorem sell_enough_spec (c : Companies) (t : Terms) (offers : Slice Offer) (unit : U64)
+    (need : U128) (excess : Slice U64) :
+    sell_enough c t offers unit need excess ⦃ r => ∀ s, r = some s →
+      s.val.length = offers.val.length ∧
+      SellsEnough (lotsOf offers) c unit.val t need.val (takenOf excess.val) (takenOf s.val) ⦄ := by
+  unfold sell_enough
+  apply WP.spec_bind (worths_spec offers excess _)
+  rintro (_ | worths_) hw
+  · simp
+  obtain ⟨-, hw⟩ := hw worths_ rfl
+  simp only
+  apply WP.spec_bind (only_spec offers _
+    (fun s => 0 < worthOf (lotsOf offers) (takenOf excess.val) s)
+    (fun s x hx => by rw [deref_val] at hx; rw [hw s x hx]))
+  rintro (_ | basket) hb
+  · simp
+  obtain ⟨hb, known⟩ := hb basket rfl
+  simp only
+  apply WP.spec_bind (alloc.vec.from_elem_global_spec core.clone.CloneU64 0#u64 _ rfl)
+  rintro nothing ⟨h0, -⟩
+  apply WP.spec_bind (with_nothing offers _ nothing (by simpa using h0))
+  rintro (_ | start) h
+  · simp
+  obtain ⟨size, same⟩ := h start rfl
+  simp only
+  apply WP.spec_bind (sell_band_left c t unit need start hb size)
+  rintro (_ | more) hm
+  · simp
+  obtain ⟨len, hm⟩ := hm more rfl
+  rw [same] at hm
+  simp only
+  refine WP.spec_mono (sell_other_spec offers unit need _ more (takenOf excess.val) len known
+    (by rwa [deref_val])) fun r h s e => ?_
+  exact ⟨(h s e).1, _, hm, (h s e).2⟩
+
 /-- **The rule's company steps sell what the conditions say, and nothing else would
 do** (S9, S12, S13). The function never fails, and gives nothing only when a figure does
 not fit, or the lots are not in the order of the walk. -/
@@ -1968,7 +2442,8 @@ theorem trim_spec (c : Companies) (t : Terms) (offers : Slice Offer) (unit need 
     trim c t offers unit need ⦃ r => ∀ x, r = some x →
       x.sold.val.length = offers.val.length ∧
       Trims (lotsOf offers) c unit.val t need.val (takenOf x.band.val) (takenOf x.chosen.val)
-        (takenOf x.excess.val) (takenOf x.sold.val) (marked x.beyond.val) ⦄ := by
+        (takenOf x.excess.val) (takenOf x.enough.val) (takenOf x.sold.val)
+        (marked x.beyond.val) ⦄ := by
   unfold trim
   simp only [lift, bind_ok]
   cases ew : U128.checked_mul (UScalar.cast .U128 need) CENT with
@@ -1977,11 +2452,14 @@ theorem trim_spec (c : Companies) (t : Terms) (offers : Slice Offer) (unit need 
   have hwant := times128 ew
   rw [U64.cast_U128_val_eq, cent_val] at hwant
   simp only
-  apply WP.spec_bind (sell_band_spec c t offers unit wanted)
+  apply WP.spec_bind (alloc.vec.from_elem_global_spec core.clone.CloneU64 0#u64 _ rfl)
+  rintro nothing ⟨h0, -⟩
+  have h0 : nothing.val = List.replicate offers.val.length 0#u64 := by simpa using h0
+  apply WP.spec_bind (sell_band_spec c t offers unit wanted nothing (by simp [h0]))
   rintro (_ | band) hb
   · simp
   obtain ⟨len, hb⟩ := hb band rfl
-  rw [hwant] at hb
+  rw [hwant, h0, zeros] at hb
   simp only
   have over : sell_over c t offers unit (alloc.vec.Vec.deref band) ⦃ r => ∀ s, r = some s →
       if t.buys = true then
@@ -2014,11 +2492,17 @@ theorem trim_spec (c : Companies) (t : Terms) (offers : Slice Offer) (unit need 
   · simp
   have hx := hx chosen rfl
   simp only
-  apply WP.spec_bind (without_small_spec offers _ _ t.order)
+  apply WP.spec_bind (without_small_spec offers _ t.order)
   rintro (_ | excess) he
   · simp
   obtain ⟨-, he⟩ := he excess rfl
-  rw [deref_val, deref_val] at he
+  rw [deref_val] at he
+  simp only
+  apply WP.spec_bind (sell_enough_spec c t offers unit wanted _)
+  rintro (_ | enough) hf
+  · simp
+  obtain ⟨-, hf⟩ := hf enough rfl
+  rw [deref_val, hwant] at hf
   simp only
   apply WP.spec_bind (worth_all_spec offers _)
   rintro (_ | worth_) hw
@@ -2036,13 +2520,13 @@ theorem trim_spec (c : Companies) (t : Terms) (offers : Slice Offer) (unit need 
   apply WP.spec_bind least
   intro bonds hbonds
   rw [hw, hwant] at hbonds
-  have limit : sell_limit c t offers unit bonds (alloc.vec.Vec.deref excess) ⦃ r =>
+  have limit : sell_limit c t offers unit bonds (alloc.vec.Vec.deref enough) ⦃ r =>
       ∀ s b, r = some (s, b) → s.val.length = offers.val.length ∧ match t.cap with
-        | none => (takenOf s.val : Fin offers.val.length → ℕ) = takenOf excess.val ∧
+        | none => (takenOf s.val : Fin offers.val.length → ℕ) = takenOf enough.val ∧
             marked b.val = fun _ => false
         | some cap => Until (CapStep (lotsOf offers) c unit.val t cap.val
             (c.policy.val + bonds.val / cent))
-            (takenOf excess.val, fun _ => false) (takenOf s.val, marked b.val) ⦄ := by
+            (takenOf enough.val, fun _ => false) (takenOf s.val, marked b.val) ⦄ := by
     unfold sell_limit
     extract_lets l
     apply WP.spec_bind (alloc.vec.from_elem_global_spec core.clone.CloneU64 0#u64 _ rfl)
@@ -2084,6 +2568,6 @@ theorem trim_spec (c : Companies) (t : Terms) (offers : Slice Offer) (unit need 
   rintro x e
   cases e
   rw [hbonds] at hl
-  exact ⟨size, hb, hx, he, hl⟩
+  exact ⟨size, hb, hx, he, hf, hl⟩
 
 end Merrillfront.OneBasket

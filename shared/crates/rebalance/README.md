@@ -15,12 +15,13 @@ The rule's view and the books' view are both derived from the request, so the
 basket shown is the basket booked. Every company has one
 target: its weight in the benchmark fund times the household's stock, read
 through the same fund look-through as the company review. Holdings above a
-target are that company's excess. The rule sells in three steps: the stock
+target are that company's excess. The rule sells in four steps: the stock
 band (above the band it sells stock and buys the bond fund, below it sells
 bonds and buys the benchmark fund), the excess (more is sold, and the benchmark
 fund bought, only while a sale carries no more gain or loss per dollar of excess
-removed than the stated price; a security sold only for this, for less than the
-minimum order, is left out once) and the company limit (a company further from its
+removed than the stated price), the small orders (a security sold for less than
+the minimum order is left out, once, and the band sells more of those that stay,
+or when they run out of one more) and the company limit (a company further from its
 policy target than the limit, above or below, is brought back to it whatever the
 gain, on the company review's own measure, and one no offered lot can move is
 named). Each stock sale is of the lot with the least gain or loss per dollar it

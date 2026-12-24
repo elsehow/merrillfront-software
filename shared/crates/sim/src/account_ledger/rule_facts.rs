@@ -60,7 +60,10 @@
 //! or by a first choice the gate refused, is nearer than
 //! the window's edge by a margin far above the rounding of either side's
 //! arithmetic: every walk stopped where it would have stopped over every lot,
-//! before any lot outside the window. A walk over a
+//! before any lot outside the window. And no order of stock was left out for
+//! being small (`Basket::below_minimum`): what is sold instead may be anywhere
+//! in the sleeve, so the request is then asked again with every stock lot. A
+//! walk over a
 //! window that reaches the lots under one share has sold its `n`th nearest
 //! lot, or run out, so its window does not stand: a pool held only in lots
 //! under one share is offered only with the whole sleeve.
@@ -232,6 +235,13 @@ pub(crate) struct Window {
     offered: BTreeMap<usize, f64>,
 }
 
+/// Whether the rule left out an order of stock for being small. What it then
+/// sells instead can be of any lot of the pools still in the basket, or of
+/// another pool.
+fn left_out(basket: &Basket) -> bool {
+    !basket.below_minimum.is_empty()
+}
+
 impl Window {
     /// For each sleeve, whether the full list would give the same sales.
     pub(crate) fn holds(&self, basket: &Basket) -> [bool; 2] {
@@ -241,6 +251,7 @@ impl Window {
                 return true;
             };
             !ran_out[sleeve]
+                && (sleeve == BOND || !left_out(basket))
                 && (basket.sells.iter().map(|sale| sale.lot))
                     .chain(basket.first_choice.iter().copied())
                     .filter(|lot| place_of(*lot).0 == sleeve)
@@ -356,7 +367,9 @@ pub(crate) fn propose_windowed(
         how.widened += 1;
         let wanted = [basket.exhausted.stock_usd, basket.exhausted.bonds_usd];
         for k in [STOCK, BOND] {
-            if !holds[k] {
+            if k == STOCK && left_out(&basket) {
+                sizes[k] = None;
+            } else if !holds[k] {
                 sizes[k] = sizes[k].and_then(|n| {
                     let wanted = f64::try_from(wanted[k]).unwrap_or(f64::INFINITY);
                     let more = reach(k, n, wanted);

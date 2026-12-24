@@ -5,10 +5,12 @@
 //! cost, with a cost of trading, for each dollar the sale moves the company, or
 //! the companies, meant. The band takes no more than it needs, whatever the
 //! price, and past the last such lot the lots nearest their cost. Then excess is
-//! sold while it is within the price; a security sold only for that, and for
-//! less than an order is worth, is left out. Last, the companies past their cap
-//! are brought back to it, the furthest first, and one that no sale can move is
-//! named.
+//! sold while it is within the price. Whatever is sold of a security for less
+//! than an order is worth is then left out, once. What the band is short of
+//! after that it sells of the securities still in the basket, in the same way;
+//! and only when those run out, of one more, the one that brings the most of
+//! what is missing. Last, the companies past their cap are brought back to it,
+//! the furthest first, and one that no sale can move is named.
 //! `../Merrillfront/Household/OneBasketCompanies.lean` states each step, proves
 //! that there is one answer, and that these functions give it.
 //!
@@ -46,7 +48,7 @@ pub struct Terms {
     pub price: u64,
     pub floor: u64,
     pub trading: u64,
-    /// The least worth of an order for excess alone.
+    /// The least worth of an order.
     pub order: u128,
     /// How far from its policy target a company may stay, in cents.
     pub cap: Option<u64>,
@@ -54,13 +56,15 @@ pub struct Terms {
     pub buys: bool,
 }
 
-/// What a review sells of each lot, in share units: for the band; with what it
-/// chose for excess; without the securities of which that is less than an order;
-/// and in all. Then the companies no sale could bring back to the cap.
+/// What a review sells of each lot, in share units: for the band at first; with
+/// what it chose for excess; without the securities of which that is less than
+/// an order; with what the band then sells instead; and in all. Then the
+/// companies no sale could bring back to the cap.
 pub struct Trimmed {
     pub band: Vec<u64>,
     pub chosen: Vec<u64>,
     pub excess: Vec<u64>,
+    pub enough: Vec<u64>,
     pub sold: Vec<u64>,
     pub beyond: Vec<bool>,
 }
@@ -499,17 +503,17 @@ fn sell_excess(
     }
 }
 
-/// What the band sells for `need`: for excess first, then the lots nearest
-/// their cost.
+/// `start`, and what the band sells of `offers` for it to reach `need`: for
+/// excess first, then the lots nearest their cost.
 fn sell_band(
     c: &Companies,
     t: &Terms,
     offers: &[Offer],
     unit: u64,
     need: u128,
+    start: Vec<u64>,
 ) -> Option<Vec<u64>> {
-    let nothing = vec![0u64; offers.len()];
-    let Some(sold) = sell_excess(c, t, offers, unit, (need, None), nothing) else {
+    let Some(sold) = sell_excess(c, t, offers, unit, (need, None), start) else {
         return None;
     };
     let Some(worth) = worth_all(offers, &sold) else {
@@ -527,9 +531,9 @@ fn sell_band(
     with(&sold, &more)
 }
 
-/// What stays sold of the lot at `at`: nothing when the band sold nothing of its
-/// security and what is sold of that is worth less than `order`.
-fn kept(offers: &[Offer], band: &[u64], sold: &[u64], order: u128, at: usize) -> Option<u64> {
+/// What stays sold of the lot at `at`: nothing when what is sold of its security
+/// is worth less than `order`.
+fn kept(offers: &[Offer], sold: &[u64], order: u128, at: usize) -> Option<u64> {
     if at >= offers.len() || at >= sold.len() {
         return None;
     }
@@ -537,32 +541,178 @@ fn kept(offers: &[Offer], band: &[u64], sold: &[u64], order: u128, at: usize) ->
     if units == 0 {
         return Some(0);
     }
-    let security = offers[at].security;
-    let Some(before) = worth_of(offers, band, security) else {
-        return None;
-    };
-    if before != 0 {
-        return Some(units);
-    }
-    let Some(worth) = worth_of(offers, sold, security) else {
+    let Some(worth) = worth_of(offers, sold, offers[at].security) else {
         return None;
     };
     Some(if worth < order { 0 } else { units })
 }
 
-/// `sold` without the securities the band sold nothing of when what is sold of
-/// one is worth less than `order`.
-fn without_small(offers: &[Offer], band: &[u64], sold: &[u64], order: u128) -> Option<Vec<u64>> {
+/// `sold` without the securities of which it is worth less than `order`.
+fn without_small(offers: &[Offer], sold: &[u64], order: u128) -> Option<Vec<u64>> {
     let mut all: Vec<u64> = Vec::new();
     let mut i = 0;
     while i < offers.len() {
-        let Some(units) = kept(offers, band, sold, order, i) else {
+        let Some(units) = kept(offers, sold, order, i) else {
             return None;
         };
         all.push(units);
         i += 1;
     }
     Some(all)
+}
+
+/// The worth of `sold` units of the lots of each of the first `securities`.
+fn worths(offers: &[Offer], sold: &[u64], securities: usize) -> Option<Vec<u128>> {
+    let mut all: Vec<u128> = Vec::new();
+    let mut s = 0;
+    while s < securities {
+        let Some(worth) = worth_of(offers, sold, s) else {
+            return None;
+        };
+        all.push(worth);
+        s += 1;
+    }
+    Some(all)
+}
+
+/// `offer` with nothing left unless it is to `stay`.
+fn stays(offer: Offer, stay: bool) -> Offer {
+    Offer {
+        rank: offer.rank,
+        security: offer.security,
+        price: offer.price,
+        left: if stay { offer.left } else { 0 },
+        entire: offer.entire,
+    }
+}
+
+/// `offers` with nothing left of the securities that have no worth in `worths`.
+fn only(offers: &[Offer], worths: &[u128]) -> Option<Vec<Offer>> {
+    let mut all: Vec<Offer> = Vec::new();
+    let mut i = 0;
+    while i < offers.len() {
+        let offer = offers[i];
+        if offer.security >= worths.len() {
+            return None;
+        }
+        all.push(stays(offer, worths[offer.security] > 0));
+        i += 1;
+    }
+    Some(all)
+}
+
+/// The units left of each of `offers`.
+fn lefts(offers: &[Offer]) -> Vec<u64> {
+    let mut all: Vec<u64> = Vec::new();
+    let mut i = 0;
+    while i < offers.len() {
+        all.push(offers[i].left);
+        i += 1;
+    }
+    all
+}
+
+/// Of `best`, a security with what it brings, and `security`, which brings
+/// `brings`: the one that brings more, `best` when they bring as much.
+fn more_of(best: Option<(usize, u128)>, security: usize, brings: u128) -> Option<(usize, u128)> {
+    let most = match best {
+        Some((_, most)) => most,
+        None => 0,
+    };
+    if most < brings {
+        Some((security, brings))
+    } else {
+        best
+    }
+}
+
+/// What a security of worth `all`, of which `gone` is sold, brings of `need`:
+/// nothing when some of it is sold.
+fn brings(all: u128, gone: u128, need: u128) -> u128 {
+    if gone > 0 {
+        0
+    } else if all < need {
+        all
+    } else {
+        need
+    }
+}
+
+/// The security of `offers` that brings the most of `need`, of those of which
+/// nothing is `gone`, given what each has in `all`; of those that bring as
+/// much, the one with the lot nearest its cost.
+fn brings_most(offers: &[Offer], all: &[u128], gone: &[u128], need: u128) -> Option<(usize, u128)> {
+    let mut best = None;
+    let mut i = 0;
+    while i < offers.len() {
+        let security = offers[i].security;
+        if security < all.len() && security < gone.len() {
+            best = more_of(best, security, brings(all[security], gone[security], need));
+        }
+        i += 1;
+    }
+    best
+}
+
+/// `sold`, and what one more security brings for it to reach `need`, if any
+/// does. `gone` is what is sold of each.
+fn sell_other(
+    offers: &[Offer],
+    unit: u64,
+    need: u128,
+    gone: &[u128],
+    sold: Vec<u64>,
+) -> Option<Vec<u64>> {
+    let Some(worth) = worth_all(offers, &sold) else {
+        return None;
+    };
+    if need <= worth {
+        return Some(sold);
+    }
+    let Some(all) = worths(offers, &lefts(offers), gone.len()) else {
+        return None;
+    };
+    let Some((security, _)) = brings_most(offers, &all, gone, need - worth) else {
+        return Some(sold);
+    };
+    if security >= gone.len() {
+        return None;
+    }
+    let mut one = vec![0u128; gone.len()];
+    one[security] = 1;
+    let Some(lots) = only(offers, &one) else {
+        return None;
+    };
+    let Some(more) = sell_down(&lots, unit, need - worth) else {
+        return None;
+    };
+    with(&sold, &more)
+}
+
+/// `excess`, and what the band then sells for `need`: of the securities in it,
+/// then of one other.
+fn sell_enough(
+    c: &Companies,
+    t: &Terms,
+    offers: &[Offer],
+    unit: u64,
+    need: u128,
+    excess: &[u64],
+) -> Option<Vec<u64>> {
+    let Some(worths) = worths(offers, excess, c.of.len()) else {
+        return None;
+    };
+    let Some(basket) = only(offers, &worths) else {
+        return None;
+    };
+    let nothing = vec![0u64; offers.len()];
+    let Some(start) = with(excess, &nothing) else {
+        return None;
+    };
+    let Some(sold) = sell_band(c, t, &basket, unit, need, start) else {
+        return None;
+    };
+    sell_other(offers, unit, need, &worths, sold)
 }
 
 /// How far a company must be from its target to be further than `found`.
@@ -730,31 +880,37 @@ fn sell_limit(
 }
 
 /// What a review sells of its stock, of which the band needs `need` cents: the
-/// band's part, then excess, then what the cap asks.
+/// band's part, then excess; without the orders that are too small, and with
+/// what the band sells instead; then what the cap asks.
 pub fn trim(c: &Companies, t: &Terms, offers: &[Offer], unit: u64, need: u64) -> Option<Trimmed> {
     let Some(wanted) = (need as u128).checked_mul(CENT) else {
         return None;
     };
-    let Some(band) = sell_band(c, t, offers, unit, wanted) else {
+    let nothing = vec![0u64; offers.len()];
+    let Some(band) = sell_band(c, t, offers, unit, wanted, nothing) else {
         return None;
     };
     let Some(chosen) = sell_over(c, t, offers, unit, &band) else {
         return None;
     };
-    let Some(excess) = without_small(offers, &band, &chosen, t.order) else {
+    let Some(excess) = without_small(offers, &chosen, t.order) else {
         return None;
     };
-    let Some(worth) = worth_all(offers, &band) else {
+    let Some(enough) = sell_enough(c, t, offers, unit, wanted, &excess) else {
+        return None;
+    };
+    let Some(worth) = worth_all(offers, &enough) else {
         return None;
     };
     let for_bonds = if worth < wanted { worth } else { wanted };
-    let Some((sold, beyond)) = sell_limit(c, t, offers, unit, for_bonds, &excess) else {
+    let Some((sold, beyond)) = sell_limit(c, t, offers, unit, for_bonds, &enough) else {
         return None;
     };
     Some(Trimmed {
         band,
         chosen,
         excess,
+        enough,
         sold,
         beyond,
     })

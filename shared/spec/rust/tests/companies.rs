@@ -96,9 +96,52 @@ fn a_security_sold_only_for_less_than_an_order_is_left_out() {
     assert_eq!(sold.chosen, [20, 0]);
     assert_eq!(sold.sold, [0, 0]);
     assert!(sold.beyond.is_empty());
-    // Not one the band sells too: its order is there anyway.
+    // So is what the band takes of it with the excess; the band then sells of
+    // it only the share it needs, as no other security is left to sell.
     let sold = trim(&household(), &small, &stock(), UNIT, 1_000).unwrap();
+    assert_eq!(sold.chosen, [20, 0]);
+    assert_eq!(sold.excess, [0, 0]);
+    assert_eq!(sold.sold, [10, 0]);
+}
+
+#[test]
+fn the_band_sells_more_of_a_large_order_instead_of_a_small_one() {
+    // The band takes the one share of the stock, for its excess, and four of
+    // the fund. The stock's order is too small: the fund gives a fifth share.
+    let offers = [offer(0, 0, 10, 0), offer(1, 1, 60, 100_000_000_000)];
+    let terms = Terms {
+        order: 3_000 * CENT,
+        cap: None,
+        ..terms()
+    };
+    let sold = trim(&household(), &terms, &offers, UNIT, 5_000).unwrap();
+    assert_eq!(sold.band, [10, 40]);
+    assert_eq!(sold.excess, [0, 40]);
+    assert_eq!(sold.enough, [0, 50]);
+    assert_eq!(sold.sold, [0, 50]);
+}
+
+#[test]
+fn when_every_order_is_small_the_band_sells_the_security_that_brings_the_most() {
+    // Two shares of the stock and three of the fund are each less than an
+    // order. The fund alone brings the three the band needs.
+    let offers = [offer(0, 0, 20, 0), offer(1, 1, 30, 100_000_000_000)];
+    let terms = Terms {
+        order: 10_000 * CENT,
+        cap: None,
+        ..terms()
+    };
+    let sold = trim(&household(), &terms, &offers, UNIT, 3_000).unwrap();
+    assert_eq!(sold.band, [20, 10]);
+    assert_eq!(sold.excess, [0, 0]);
+    assert_eq!(sold.sold, [0, 30]);
+    // Of two that bring enough, the one nearest its cost.
+    let sold = trim(&household(), &terms, &offers, UNIT, 2_000).unwrap();
     assert_eq!(sold.sold, [20, 0]);
+    // When it is not enough the band stays short.
+    let sold = trim(&household(), &terms, &offers, UNIT, 4_000).unwrap();
+    assert_eq!(sold.band, [20, 20]);
+    assert_eq!(sold.sold, [0, 30]);
 }
 
 #[test]

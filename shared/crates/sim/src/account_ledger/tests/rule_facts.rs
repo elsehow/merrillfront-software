@@ -1052,13 +1052,15 @@ fn live_retired(
 fn a_real_shaped_lifes_windowed_baskets_are_the_full_lists() {
     // Two years of each real-shaped household: every month the rule is asked,
     // the windowed basket is the full list's, mostly at the first request,
-    // full exits included.
+    // full exits included: those are of small pools, so each life is also
+    // lived with no least order.
     let (mut months, mut requests, mut fallbacks, mut sold) = (0, 0, 0, 0);
     let mut exits = 0;
     // No month's basket was refused, the last month's included.
     let traded = |l: &Ledger| assert!(l.rule_month.refusal.is_none(), "{:?}", l.rule_month);
-    for all_exchange in [true, false] {
+    for (all_exchange, least) in [(true, "350"), (false, "350"), (true, "0"), (false, "0")] {
         let mut l = shaped_book(&mut Draws(0x5A9E_0001), true, all_exchange);
+        l.rules.rebalancing_rule.min_order_usd = d(least);
         live_retired(&mut l, 0x5A9E_5EED, 24, |l, month, spending, income| {
             traded(l);
             if let Some((windowed, how, full)) = month_decision(l, month, spending, income, true) {

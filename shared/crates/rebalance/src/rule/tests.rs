@@ -3971,3 +3971,119 @@ fn each_symbols_look_through_is_its_own_projection_on_the_whole_book() {
     );
     assert!(look(&bad, &BTreeSet::from([Symbol::new("WORLD")])).is_err());
 }
+
+/// An invented household of 200 to 250 directly held stocks and six funds in
+/// about 2,300 lots, most of the stocks worth from a fifth of an order to three,
+/// in lots of a fiftieth to a third of one: above its band, inside it or below.
+fn many_stocks(rng: &mut Rng, case: usize) -> Value {
+    const COMPANIES: usize = 300;
+    let raw: Vec<u64> = (0..COMPANIES as u64)
+        .map(|i| 1_000_000 / (i + 12) + rng.between(500, 4_000))
+        .collect();
+    let mut fund = |from: usize, to: usize, tilted: bool| {
+        let weights: Vec<u64> = (from..to)
+            .map(|i| raw[i] * if tilted { rng.between(5, 15) } else { 10 })
+            .collect();
+        let all = Decimal::from(weights.iter().sum::<u64>());
+        let mut left = Decimal::ONE;
+        let mut found = serde_json::Map::new();
+        for (at, weight) in weights.iter().enumerate().rev() {
+            let part = if at == 0 {
+                left
+            } else {
+                (Decimal::from(*weight) / all).round_dp(9)
+            };
+            left -= part;
+            found.insert(format!("co:{:03}", from + at), json!(part.to_string()));
+        }
+        Value::Object(found)
+    };
+    let funds = json!({
+        "WORLD": fund(0, 300, false), "USA": fund(0, 180, true), "EAST": fund(180, 300, false),
+        "BIGS": fund(0, 60, true), "TILT": fund(37, 262, true), "MIDS": fund(100, 200, true),
+    });
+    let order = Decimal::from(rng.between(2_000, 7_000));
+    let (mut held, mut lots) = (vec![], vec![]);
+    // `worth` thousandths of an order, in lots of `sizes` thousandths of one.
+    let mut add = |rng: &mut Rng, name: &str, worth: Decimal, sizes: (u64, u64)| {
+        let price = Decimal::new(rng.between(1_500, 30_000) as i64, 2);
+        let bond = name == "BONDS";
+        let mut sum = Decimal::ZERO;
+        while sum < worth {
+            let part = order * Decimal::new(rng.between(sizes.0, sizes.1) as i64, 3);
+            let quantity = (part.min(worth - sum) / price).round_dp(3);
+            if quantity.is_zero() {
+                break;
+            }
+            let value = quantity * price;
+            let cost = (value * Decimal::new(rng.between(300, 1_100) as i64, 3)).round_dp(2);
+            let [quantity, mark, cost] = [quantity, price, cost].map(|v| v.to_string());
+            let mut row = lot(lots.len(), name, &quantity, &mark, &cost);
+            row["bond"] = json!(bond);
+            lots.push(row);
+            sum += value;
+        }
+        let class = if bond { "Bond" } else { "Equity" };
+        held.push(json!({"symbol": name, "asset_class": class, "value_usd": sum.to_string()}));
+        sum
+    };
+    let mut places: Vec<usize> = (0..COMPANIES).collect();
+    let mut direct = serde_json::Map::new();
+    let mut stock = Decimal::ZERO;
+    for _ in 0..rng.between(200, 250) {
+        let company = places.swap_remove(rng.between(0, places.len() as u64 - 1) as usize);
+        let name = format!("S{company:03}");
+        direct.insert(name.clone(), json!(format!("co:{company:03}")));
+        let most = rng.between(300, 3_000);
+        let worth = order * Decimal::new(rng.between(200, most) as i64, 3);
+        stock += add(rng, &name, worth, (20, 300));
+    }
+    for name in ["WORLD", "USA", "EAST", "BIGS", "TILT", "MIDS"] {
+        let worth = order * Decimal::from(rng.between(15, 80));
+        stock += add(rng, name, worth, (150, 1_500));
+    }
+    let share = match case % 4 {
+        0 | 1 => rng.between(822, 880),
+        2 => rng.between(782, 818),
+        _ => rng.between(700, 778),
+    };
+    let bonds = stock * Decimal::from(1_000 - share) / Decimal::from(share);
+    add(rng, "BONDS", bonds, (300, 3_000));
+    let mut value = request(json!(held), json!(lots));
+    value["projection"]["book"] = json!({"funds": funds, "direct": direct});
+    value["max_company_drift_weight"] =
+        json!(Decimal::new(rng.between(11, 40) as i64, 3).to_string());
+    let rule = &mut value["rebalancing_rule"];
+    rule["max_gain_per_excess"] = json!(Decimal::new(rng.between(2, 40) as i64, 2).to_string());
+    rule["min_order_usd"] = json!(order.to_string());
+    rule["invest_cash"] = json!(true);
+    value["cash_usd"] = json!(rng.between(0, 6_000).to_string());
+    let needed = [0, 0, rng.between(0, 30_000)][case % 3];
+    value["cash_needed_usd"] = json!(needed.to_string());
+    value
+}
+
+#[test]
+fn an_order_of_stock_is_small_only_for_the_cap_for_cash_or_as_the_bands_last() {
+    let mut rng = Rng(9_191);
+    let (mut orders, mut band) = (0, 0);
+    for case in 0..24 {
+        let request: Request = serde_json::from_value(many_stocks(&mut rng, case)).unwrap();
+        let least = request.rebalancing_rule.min_order_usd;
+        let basket = propose(request).unwrap();
+        let mut sold: BTreeMap<&str, (Decimal, bool)> = BTreeMap::new();
+        for sale in basket.sells.iter().filter(|sale| sale.symbol != "BONDS") {
+            let order = sold.entry(&sale.symbol).or_default();
+            order.0 += sale.value_usd;
+            order.1 |= matches!(sale.reason, Reason::CompanyLimit | Reason::Cash);
+            band += usize::from(sale.reason == Reason::Band);
+        }
+        let small = sold.values().filter(|(usd, may)| *usd < least && !may);
+        assert!(small.count() <= 1, "case {case}: {sold:?}");
+        orders += sold.len();
+    }
+    assert!(
+        orders > 100 && band > 100,
+        "{orders} orders, {band} sales for the band"
+    );
+}

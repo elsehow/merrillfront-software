@@ -4866,12 +4866,12 @@ def choice.turns
   choice.turns_loop accounts (alloc.vec.Vec.new choice.Turn) need 0#usize
 
 /-- [books::companies::WHOLE]
-    Source: 'src/companies.rs', lines 22:0-22:41
+    Source: 'src/companies.rs', lines 24:0-24:41
     Visibility: public -/
 @[global_simps, irreducible] def companies.WHOLE : Std.U64 := 1000000000000#u64
 
 /-- [books::companies::Companies]
-    Source: 'src/companies.rs', lines 25:0-38:1
+    Source: 'src/companies.rs', lines 27:0-40:1
     Visibility: public -/
 structure companies.Companies where
   of : alloc.vec.Vec (alloc.vec.Vec Std.U64)
@@ -4882,7 +4882,7 @@ structure companies.Companies where
   policy : Std.U64
 
 /-- [books::companies::Terms]
-    Source: 'src/companies.rs', lines 42:0-55:1
+    Source: 'src/companies.rs', lines 44:0-57:1
     Visibility: public -/
 structure companies.Terms where
   price : Std.U64
@@ -4893,17 +4893,18 @@ structure companies.Terms where
   buys : Bool
 
 /-- [books::companies::Trimmed]
-    Source: 'src/companies.rs', lines 60:0-66:1
+    Source: 'src/companies.rs', lines 63:0-70:1
     Visibility: public -/
 structure companies.Trimmed where
   band : alloc.vec.Vec Std.U64
   chosen : alloc.vec.Vec Std.U64
   excess : alloc.vec.Vec Std.U64
+  enough : alloc.vec.Vec Std.U64
   sold : alloc.vec.Vec Std.U64
   beyond : alloc.vec.Vec Bool
 
 /-- [books::companies::remaining]: loop body 0:
-    Source: 'src/companies.rs', lines 75:4-90:1 -/
+    Source: 'src/companies.rs', lines 79:4-94:1 -/
 @[rust_loop_body]
 def companies.remaining_loop.body
   (offers : Slice choice.Offer) (sold : Slice Std.U64)
@@ -4926,7 +4927,7 @@ def companies.remaining_loop.body
   else ok (done (some left))
 
 /-- [books::companies::remaining]: loop 0:
-    Source: 'src/companies.rs', lines 75:4-90:1 -/
+    Source: 'src/companies.rs', lines 79:4-94:1 -/
 @[rust_loop]
 def companies.remaining_loop
   (offers : Slice choice.Offer) (sold : Slice Std.U64)
@@ -4938,7 +4939,7 @@ def companies.remaining_loop
     (left, i)
 
 /-- [books::companies::remaining]:
-    Source: 'src/companies.rs', lines 69:0-90:1 -/
+    Source: 'src/companies.rs', lines 73:0-94:1 -/
 def companies.remaining
   (offers : Slice choice.Offer) (sold : Slice Std.U64) :
   Result (Option (alloc.vec.Vec choice.Offer))
@@ -4952,7 +4953,7 @@ def companies.remaining
       0#usize
 
 /-- [books::companies::with]: loop body 0:
-    Source: 'src/companies.rs', lines 99:4-107:1 -/
+    Source: 'src/companies.rs', lines 103:4-111:1 -/
 @[rust_loop_body]
 def companies.with_loop.body
   (sold : Slice Std.U64) (more : Slice Std.U64) (all : alloc.vec.Vec Std.U64)
@@ -4975,7 +4976,7 @@ def companies.with_loop.body
   else ok (done (some all))
 
 /-- [books::companies::with]: loop 0:
-    Source: 'src/companies.rs', lines 99:4-107:1 -/
+    Source: 'src/companies.rs', lines 103:4-111:1 -/
 @[rust_loop]
 def companies.with_loop
   (sold : Slice Std.U64) (more : Slice Std.U64) (all : alloc.vec.Vec Std.U64)
@@ -4987,7 +4988,7 @@ def companies.with_loop
     (all, i)
 
 /-- [books::companies::with]:
-    Source: 'src/companies.rs', lines 93:0-107:1 -/
+    Source: 'src/companies.rs', lines 97:0-111:1 -/
 def companies.with
   (sold : Slice Std.U64) (more : Slice Std.U64) :
   Result (Option (alloc.vec.Vec Std.U64))
@@ -4999,7 +5000,7 @@ def companies.with
   else companies.with_loop sold more (alloc.vec.Vec.new Std.U64) 0#usize
 
 /-- [books::companies::worth_of]:
-    Source: 'src/companies.rs', lines 110:0-119:1 -/
+    Source: 'src/companies.rs', lines 114:0-123:1 -/
 def companies.worth_of
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (security : Std.Usize) :
   Result (Option Std.U128)
@@ -5016,7 +5017,7 @@ def companies.worth_of
     | some all => ok (some all.worth)
 
 /-- [books::companies::cents_sold]: loop body 0:
-    Source: 'src/companies.rs', lines 127:4-142:1 -/
+    Source: 'src/companies.rs', lines 131:4-146:1 -/
 @[rust_loop_body]
 def companies.cents_sold_loop.body
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
@@ -5045,7 +5046,7 @@ def companies.cents_sold_loop.body
   else ok (done (some (found, total1)))
 
 /-- [books::companies::cents_sold]: loop 0:
-    Source: 'src/companies.rs', lines 127:4-142:1 -/
+    Source: 'src/companies.rs', lines 131:4-146:1 -/
 @[rust_loop]
 def companies.cents_sold_loop
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
@@ -5058,7 +5059,7 @@ def companies.cents_sold_loop
     (found, total1, s)
 
 /-- [books::companies::cents_sold]:
-    Source: 'src/companies.rs', lines 123:0-142:1 -/
+    Source: 'src/companies.rs', lines 127:0-146:1 -/
 @[reducible]
 def companies.cents_sold
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
@@ -5069,7 +5070,7 @@ def companies.cents_sold
     0#u64 0#usize
 
 /-- [books::companies::weight_of]:
-    Source: 'src/companies.rs', lines 145:0-154:1 -/
+    Source: 'src/companies.rs', lines 149:0-158:1 -/
 def companies.weight_of
   (c : companies.Companies) (security : Std.Usize) (company : Std.Usize) :
   Result (Option Std.U64)
@@ -5091,7 +5092,7 @@ def companies.weight_of
       ok (some i2)
 
 /-- [books::companies::add_part]:
-    Source: 'src/companies.rs', lines 157:0-159:1 -/
+    Source: 'src/companies.rs', lines 161:0-163:1 -/
 def companies.add_part
   (sum : Std.U128) (cents : Std.U64) (weight : Std.U64) :
   Result (Option Std.U128)
@@ -5102,7 +5103,7 @@ def companies.add_part
   ok (U128.checked_add sum i2)
 
 /-- [books::companies::holds]: loop body 0:
-    Source: 'src/companies.rs', lines 166:4-177:1 -/
+    Source: 'src/companies.rs', lines 170:4-181:1 -/
 @[rust_loop_body]
 def companies.holds_loop.body
   (c : companies.Companies) (cents : Slice Std.U64) (company : Std.Usize)
@@ -5125,7 +5126,7 @@ def companies.holds_loop.body
   else ok (done (some sum))
 
 /-- [books::companies::holds]: loop 0:
-    Source: 'src/companies.rs', lines 166:4-177:1 -/
+    Source: 'src/companies.rs', lines 170:4-181:1 -/
 @[rust_loop]
 def companies.holds_loop
   (c : companies.Companies) (cents : Slice Std.U64) (company : Std.Usize)
@@ -5137,7 +5138,7 @@ def companies.holds_loop
     (sum, s)
 
 /-- [books::companies::holds]:
-    Source: 'src/companies.rs', lines 163:0-177:1 -/
+    Source: 'src/companies.rs', lines 167:0-181:1 -/
 @[reducible]
 def companies.holds
   (c : companies.Companies) (cents : Slice Std.U64) (company : Std.Usize)
@@ -5147,7 +5148,7 @@ def companies.holds
   companies.holds_loop c cents company start 0#usize
 
 /-- [books::companies::standing]:
-    Source: 'src/companies.rs', lines 183:0-201:1 -/
+    Source: 'src/companies.rs', lines 187:0-205:1 -/
 def companies.standing
   (c : companies.Companies) (gone : Slice Std.U64) (total1 : Std.U64)
   (aim : Std.U64) (company : Std.Usize) :
@@ -5180,7 +5181,7 @@ def companies.standing
         | some due => ok (some (has, due))
 
 /-- [books::companies::standings]: loop body 0:
-    Source: 'src/companies.rs', lines 210:4-218:1 -/
+    Source: 'src/companies.rs', lines 214:4-222:1 -/
 @[rust_loop_body]
 def companies.standings_loop.body
   (v : alloc.vec.Vec (alloc.vec.Vec Std.U64))
@@ -5214,7 +5215,7 @@ def companies.standings_loop.body
   else ok (done (some found))
 
 /-- [books::companies::standings]: loop 0:
-    Source: 'src/companies.rs', lines 210:4-218:1 -/
+    Source: 'src/companies.rs', lines 214:4-222:1 -/
 @[rust_loop]
 def companies.standings_loop
   (v : alloc.vec.Vec (alloc.vec.Vec Std.U64))
@@ -5230,7 +5231,7 @@ def companies.standings_loop
     (found, k)
 
 /-- [books::companies::standings]:
-    Source: 'src/companies.rs', lines 204:0-218:1 -/
+    Source: 'src/companies.rs', lines 208:0-222:1 -/
 def companies.standings
   (c : companies.Companies) (offers : Slice choice.Offer)
   (sold : Slice Std.U64) (aim : Std.U64) :
@@ -5247,7 +5248,7 @@ def companies.standings
       0#usize
 
 /-- [books::companies::share_over]: loop body 0:
-    Source: 'src/companies.rs', lines 227:4-238:1 -/
+    Source: 'src/companies.rs', lines 231:4-242:1 -/
 @[rust_loop_body]
 def companies.share_over_loop.body
   (weights : Slice Std.U64) (standings : Slice (Std.U128 × Std.U128))
@@ -5273,7 +5274,7 @@ def companies.share_over_loop.body
   else ok (done (some sum))
 
 /-- [books::companies::share_over]: loop 0:
-    Source: 'src/companies.rs', lines 227:4-238:1 -/
+    Source: 'src/companies.rs', lines 231:4-242:1 -/
 @[rust_loop]
 def companies.share_over_loop
   (weights : Slice Std.U64) (standings : Slice (Std.U128 × Std.U128))
@@ -5286,7 +5287,7 @@ def companies.share_over_loop
     (sum, k)
 
 /-- [books::companies::share_over]:
-    Source: 'src/companies.rs', lines 221:0-238:1 -/
+    Source: 'src/companies.rs', lines 225:0-242:1 -/
 def companies.share_over
   (weights : Slice Std.U64) (standings : Slice (Std.U128 × Std.U128)) :
   Result (Option Std.U64)
@@ -5298,7 +5299,7 @@ def companies.share_over
   else companies.share_over_loop weights standings 0#u64 0#usize
 
 /-- [books::companies::excess_moved]: loop body 0:
-    Source: 'src/companies.rs', lines 249:4-258:1 -/
+    Source: 'src/companies.rs', lines 253:4-262:1 -/
 @[rust_loop_body]
 def companies.excess_moved_loop.body
   (v : alloc.vec.Vec (alloc.vec.Vec Std.U64))
@@ -5325,7 +5326,7 @@ def companies.excess_moved_loop.body
   else ok (done (some moves))
 
 /-- [books::companies::excess_moved]: loop 0:
-    Source: 'src/companies.rs', lines 249:4-258:1 -/
+    Source: 'src/companies.rs', lines 253:4-262:1 -/
 @[rust_loop]
 def companies.excess_moved_loop
   (v : alloc.vec.Vec (alloc.vec.Vec Std.U64))
@@ -5339,7 +5340,7 @@ def companies.excess_moved_loop
     (moves, s)
 
 /-- [books::companies::excess_moved]:
-    Source: 'src/companies.rs', lines 242:0-258:1 -/
+    Source: 'src/companies.rs', lines 246:0-262:1 -/
 def companies.excess_moved
   (c : companies.Companies) (standings : Slice (Std.U128 × Std.U128)) :
   Result (Option (alloc.vec.Vec Std.U64))
@@ -5353,7 +5354,7 @@ def companies.excess_moved
       Std.U64) 0#usize
 
 /-- [books::companies::toward]:
-    Source: 'src/companies.rs', lines 262:0-268:1 -/
+    Source: 'src/companies.rs', lines 266:0-272:1 -/
 def companies.toward
   (share : Std.U64) (replaced : Std.U64) (above : Bool) : Result Std.U64 := do
   if above
@@ -5361,7 +5362,7 @@ def companies.toward
   else ok (core.num.U64.saturating_sub replaced share)
 
 /-- [books::companies::company_moved]: loop body 0:
-    Source: 'src/companies.rs', lines 279:4-287:1 -/
+    Source: 'src/companies.rs', lines 283:4-291:1 -/
 @[rust_loop_body]
 def companies.company_moved_loop.body
   (v : alloc.vec.Vec (alloc.vec.Vec Std.U64))
@@ -5395,7 +5396,7 @@ def companies.company_moved_loop.body
   else ok (done (some moves))
 
 /-- [books::companies::company_moved]: loop 0:
-    Source: 'src/companies.rs', lines 279:4-287:1 -/
+    Source: 'src/companies.rs', lines 283:4-291:1 -/
 @[rust_loop]
 def companies.company_moved_loop
   (v : alloc.vec.Vec (alloc.vec.Vec Std.U64))
@@ -5411,7 +5412,7 @@ def companies.company_moved_loop
     (moves, s)
 
 /-- [books::companies::company_moved]:
-    Source: 'src/companies.rs', lines 272:0-287:1 -/
+    Source: 'src/companies.rs', lines 276:0-291:1 -/
 def companies.company_moved
   (c : companies.Companies) (company : Std.Usize) (above : Bool) :
   Result (Option (alloc.vec.Vec Std.U64))
@@ -5427,7 +5428,7 @@ def companies.company_moved
       c.policy company above replaced (alloc.vec.Vec.new Std.U64) 0#usize
 
 /-- [books::companies::candidate]:
-    Source: 'src/companies.rs', lines 292:0-313:1 -/
+    Source: 'src/companies.rs', lines 296:0-317:1 -/
 def companies.candidate
   (offer : choice.Offer) (unit : Std.U64) (moves : Slice Std.U64)
   (floor : Std.U64) (trading : Std.U64) :
@@ -5458,7 +5459,7 @@ def companies.candidate
             | some cost1 => ok (some (cost1, moved))
 
 /-- [books::companies::cheaper]:
-    Source: 'src/companies.rs', lines 317:0-333:1 -/
+    Source: 'src/companies.rs', lines 321:0-337:1 -/
 def companies.cheaper
   (best : Option (Std.Usize × Std.U64 × Std.U64)) («at» : Std.Usize)
   (found : Option (Std.U64 × Std.U64)) :
@@ -5483,7 +5484,7 @@ def companies.cheaper
       else ok best
 
 /-- [books::companies::cheapest]: loop body 0:
-    Source: 'src/companies.rs', lines 346:4-350:5 -/
+    Source: 'src/companies.rs', lines 350:4-354:5 -/
 @[rust_loop_body]
 def companies.cheapest_loop.body
   (offers : Slice choice.Offer) (unit : Std.U64) (moves : Slice Std.U64)
@@ -5503,7 +5504,7 @@ def companies.cheapest_loop.body
   else ok (done best)
 
 /-- [books::companies::cheapest]: loop 0:
-    Source: 'src/companies.rs', lines 346:4-350:5 -/
+    Source: 'src/companies.rs', lines 350:4-354:5 -/
 @[rust_loop]
 def companies.cheapest_loop
   (offers : Slice choice.Offer) (unit : Std.U64) (moves : Slice Std.U64)
@@ -5517,7 +5518,7 @@ def companies.cheapest_loop
     (best, i)
 
 /-- [books::companies::cheapest]:
-    Source: 'src/companies.rs', lines 337:0-352:1 -/
+    Source: 'src/companies.rs', lines 341:0-356:1 -/
 @[reducible]
 def companies.cheapest
   (offers : Slice choice.Offer) (unit : Std.U64) (moves : Slice Std.U64)
@@ -5527,7 +5528,7 @@ def companies.cheapest
   companies.cheapest_loop offers unit moves floor trading none 0#usize
 
 /-- [books::companies::shares_worth]:
-    Source: 'src/companies.rs', lines 355:0-372:1 -/
+    Source: 'src/companies.rs', lines 359:0-376:1 -/
 def companies.shares_worth
   (lot : choice.Offer) (unit : Std.U64) (worth : Std.U128) :
   Result (Option Std.U64)
@@ -5552,7 +5553,7 @@ def companies.shares_worth
         else ok (some all)
 
 /-- [books::companies::sell_one]:
-    Source: 'src/companies.rs', lines 376:0-392:1 -/
+    Source: 'src/companies.rs', lines 380:0-396:1 -/
 def companies.sell_one
   (left : Slice choice.Offer) (unit : Std.U64) (sold : Slice Std.U64)
   («at» : Std.Usize) (worth : Std.U128) :
@@ -5585,7 +5586,7 @@ def companies.sell_one
           companies.with sold s1
 
 /-- [books::companies::within]:
-    Source: 'src/companies.rs', lines 396:0-401:1 -/
+    Source: 'src/companies.rs', lines 400:0-405:1 -/
 def companies.within
   (cost : Std.U64) (moved : Std.U64) (price : Option Std.U64) :
   Result Bool
@@ -5602,7 +5603,7 @@ def companies.within
     ok (i2 <= i5)
 
 /-- [books::companies::worth_all]: loop body 0:
-    Source: 'src/companies.rs', lines 410:4-421:1 -/
+    Source: 'src/companies.rs', lines 414:4-425:1 -/
 @[rust_loop_body]
 def companies.worth_all_loop.body
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (sum : Std.U128)
@@ -5627,7 +5628,7 @@ def companies.worth_all_loop.body
   else ok (done (some sum))
 
 /-- [books::companies::worth_all]: loop 0:
-    Source: 'src/companies.rs', lines 410:4-421:1 -/
+    Source: 'src/companies.rs', lines 414:4-425:1 -/
 @[rust_loop]
 def companies.worth_all_loop
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (sum : Std.U128)
@@ -5639,7 +5640,7 @@ def companies.worth_all_loop
     (sum, i)
 
 /-- [books::companies::worth_all]:
-    Source: 'src/companies.rs', lines 404:0-421:1 -/
+    Source: 'src/companies.rs', lines 408:0-425:1 -/
 def companies.worth_all
   (offers : Slice choice.Offer) (sold : Slice Std.U64) :
   Result (Option Std.U128)
@@ -5651,7 +5652,7 @@ def companies.worth_all
   else companies.worth_all_loop offers sold 0#u128 0#usize
 
 /-- [books::companies::excess_worth]:
-    Source: 'src/companies.rs', lines 425:0-437:1 -/
+    Source: 'src/companies.rs', lines 429:0-441:1 -/
 def companies.excess_worth
   (c : companies.Companies) (security : Std.Usize)
   (standings : Slice (Std.U128 × Std.U128)) :
@@ -5680,7 +5681,7 @@ def companies.excess_worth
         ok (U128.checked_mul i4 choice.CENT)
 
 /-- [books::companies::excess_step]:
-    Source: 'src/companies.rs', lines 442:0-481:1 -/
+    Source: 'src/companies.rs', lines 446:0-485:1 -/
 def companies.excess_step
   (c : companies.Companies) (t : companies.Terms) (offers : Slice choice.Offer)
   (unit : Std.U64) (goal : (Std.U128 × (Option Std.U64)))
@@ -5738,7 +5739,7 @@ def companies.excess_step
               else ok (some none)
 
 /-- [books::companies::sell_excess]: loop body 0:
-    Source: 'src/companies.rs', lines 493:4-499:5 -/
+    Source: 'src/companies.rs', lines 497:4-503:5 -/
 @[rust_loop_body]
 def companies.sell_excess_loop.body
   (c : companies.Companies) (t : companies.Terms) (offers : Slice choice.Offer)
@@ -5756,7 +5757,7 @@ def companies.sell_excess_loop.body
     | some more => ok (cont more)
 
 /-- [books::companies::sell_excess]: loop 0:
-    Source: 'src/companies.rs', lines 493:4-499:5 -/
+    Source: 'src/companies.rs', lines 497:4-503:5 -/
 @[rust_loop]
 def companies.sell_excess_loop
   (c : companies.Companies) (t : companies.Terms) (offers : Slice choice.Offer)
@@ -5769,7 +5770,7 @@ def companies.sell_excess_loop
     sold
 
 /-- [books::companies::sell_excess]:
-    Source: 'src/companies.rs', lines 484:0-500:1 -/
+    Source: 'src/companies.rs', lines 488:0-504:1 -/
 @[reducible]
 def companies.sell_excess
   (c : companies.Companies) (t : companies.Terms) (offers : Slice choice.Offer)
@@ -5780,15 +5781,13 @@ def companies.sell_excess
   companies.sell_excess_loop c t offers unit goal start
 
 /-- [books::companies::sell_band]:
-    Source: 'src/companies.rs', lines 504:0-528:1 -/
+    Source: 'src/companies.rs', lines 508:0-532:1 -/
 def companies.sell_band
   (c : companies.Companies) (t : companies.Terms) (offers : Slice choice.Offer)
-  (unit : Std.U64) (need : Std.U128) :
+  (unit : Std.U64) (need : Std.U128) (start : alloc.vec.Vec Std.U64) :
   Result (Option (alloc.vec.Vec Std.U64))
   := do
-  let i := Slice.len offers
-  let nothing ← alloc.vec.from_elem_global core.clone.CloneU64 0#u64 i
-  let o ← companies.sell_excess c t offers unit (need, none) nothing
+  let o ← companies.sell_excess c t offers unit (need, none) start
   match o with
   | none => ok none
   | some sold =>
@@ -5806,8 +5805,8 @@ def companies.sell_band
         | none => ok none
         | some left =>
           let s2 := alloc.vec.Vec.deref left
-          let i1 ← need - worth
-          let o3 ← choice.sell_down s2 unit i1
+          let i ← need - worth
+          let o3 ← choice.sell_down s2 unit i
           match o3 with
           | none => ok none
           | some more =>
@@ -5816,10 +5815,10 @@ def companies.sell_band
             companies.with s3 s4
 
 /-- [books::companies::kept]:
-    Source: 'src/companies.rs', lines 532:0-551:1 -/
+    Source: 'src/companies.rs', lines 536:0-548:1 -/
 def companies.kept
-  (offers : Slice choice.Offer) (band : Slice Std.U64) (sold : Slice Std.U64)
-  (order : Std.U128) («at» : Std.Usize) :
+  (offers : Slice choice.Offer) (sold : Slice Std.U64) (order : Std.U128)
+  («at» : Std.Usize) :
   Result (Option Std.U64)
   := do
   let i := Slice.len offers
@@ -5835,34 +5834,27 @@ def companies.kept
       then ok (some 0#u64)
       else
         let o ← Slice.index_usize offers «at»
-        let o1 ← companies.worth_of offers band o.security
+        let o1 ← companies.worth_of offers sold o.security
         match o1 with
         | none => ok none
-        | some before =>
-          if before != 0#u128
-          then ok (some units)
-          else
-            let o2 ← companies.worth_of offers sold o.security
-            match o2 with
-            | none => ok none
-            | some worth =>
-              if worth < order
-              then ok (some 0#u64)
-              else ok (some units)
+        | some worth =>
+          if worth < order
+          then ok (some 0#u64)
+          else ok (some units)
 
 /-- [books::companies::without_small]: loop body 0:
-    Source: 'src/companies.rs', lines 558:4-566:1 -/
+    Source: 'src/companies.rs', lines 554:4-562:1 -/
 @[rust_loop_body]
 def companies.without_small_loop.body
-  (offers : Slice choice.Offer) (band : Slice Std.U64) (sold : Slice Std.U64)
-  (order : Std.U128) (all : alloc.vec.Vec Std.U64) (i : Std.Usize) :
+  (offers : Slice choice.Offer) (sold : Slice Std.U64) (order : Std.U128)
+  (all : alloc.vec.Vec Std.U64) (i : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec Std.U64) × Std.Usize) (Option
     (alloc.vec.Vec Std.U64)))
   := do
   let i1 := Slice.len offers
   if i < i1
   then
-    let o ← companies.kept offers band sold order i
+    let o ← companies.kept offers sold order i
     match o with
     | none => ok (done none)
     | some units =>
@@ -5872,31 +5864,328 @@ def companies.without_small_loop.body
   else ok (done (some all))
 
 /-- [books::companies::without_small]: loop 0:
-    Source: 'src/companies.rs', lines 558:4-566:1 -/
+    Source: 'src/companies.rs', lines 554:4-562:1 -/
 @[rust_loop]
 def companies.without_small_loop
-  (offers : Slice choice.Offer) (band : Slice Std.U64) (sold : Slice Std.U64)
-  (order : Std.U128) (all : alloc.vec.Vec Std.U64) (i : Std.Usize) :
+  (offers : Slice choice.Offer) (sold : Slice Std.U64) (order : Std.U128)
+  (all : alloc.vec.Vec Std.U64) (i : Std.Usize) :
   Result (Option (alloc.vec.Vec Std.U64))
   := do
   loop
-    (fun (all1, i1) => companies.without_small_loop.body offers band sold order
-      all1 i1)
+    (fun (all1, i1) => companies.without_small_loop.body offers sold order all1
+      i1)
     (all, i)
 
 /-- [books::companies::without_small]:
-    Source: 'src/companies.rs', lines 555:0-566:1 -/
+    Source: 'src/companies.rs', lines 551:0-562:1 -/
 @[reducible]
 def companies.without_small
-  (offers : Slice choice.Offer) (band : Slice Std.U64) (sold : Slice Std.U64)
-  (order : Std.U128) :
+  (offers : Slice choice.Offer) (sold : Slice Std.U64) (order : Std.U128) :
   Result (Option (alloc.vec.Vec Std.U64))
   := do
-  companies.without_small_loop offers band sold order (alloc.vec.Vec.new
-    Std.U64) 0#usize
+  companies.without_small_loop offers sold order (alloc.vec.Vec.new Std.U64)
+    0#usize
+
+/-- [books::companies::worths]: loop body 0:
+    Source: 'src/companies.rs', lines 568:4-576:1 -/
+@[rust_loop_body]
+def companies.worths_loop.body
+  (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
+  (all : alloc.vec.Vec Std.U128) (s : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U128) × Std.Usize) (Option
+    (alloc.vec.Vec Std.U128)))
+  := do
+  if s < securities
+  then
+    let o ← companies.worth_of offers sold s
+    match o with
+    | none => ok (done none)
+    | some worth =>
+      let all1 ← alloc.vec.Vec.push all worth
+      let s1 ← s + 1#usize
+      ok (cont (all1, s1))
+  else ok (done (some all))
+
+/-- [books::companies::worths]: loop 0:
+    Source: 'src/companies.rs', lines 568:4-576:1 -/
+@[rust_loop]
+def companies.worths_loop
+  (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
+  (all : alloc.vec.Vec Std.U128) (s : Std.Usize) :
+  Result (Option (alloc.vec.Vec Std.U128))
+  := do
+  loop
+    (fun (all1, s1) => companies.worths_loop.body offers sold securities all1
+      s1)
+    (all, s)
+
+/-- [books::companies::worths]:
+    Source: 'src/companies.rs', lines 565:0-576:1 -/
+@[reducible]
+def companies.worths
+  (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
+  :
+  Result (Option (alloc.vec.Vec Std.U128))
+  := do
+  companies.worths_loop offers sold securities (alloc.vec.Vec.new Std.U128)
+    0#usize
+
+/-- [books::companies::stays]:
+    Source: 'src/companies.rs', lines 579:0-587:1 -/
+def companies.stays
+  (offer : choice.Offer) (stay : Bool) : Result choice.Offer := do
+  if stay
+  then ok offer
+  else ok { offer with left := 0#u64 }
+
+/-- [books::companies::only]: loop body 0:
+    Source: 'src/companies.rs', lines 593:4-602:1 -/
+@[rust_loop_body]
+def companies.only_loop.body
+  (offers : Slice choice.Offer) (worths : Slice Std.U128)
+  (all : alloc.vec.Vec choice.Offer) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec choice.Offer) × Std.Usize) (Option
+    (alloc.vec.Vec choice.Offer)))
+  := do
+  let i1 := Slice.len offers
+  if i < i1
+  then
+    let offer ← Slice.index_usize offers i
+    let i2 := Slice.len worths
+    if offer.security >= i2
+    then ok (done none)
+    else
+      let i3 ← Slice.index_usize worths offer.security
+      let o ← companies.stays offer (i3 > 0#u128)
+      let all1 ← alloc.vec.Vec.push all o
+      let i4 ← i + 1#usize
+      ok (cont (all1, i4))
+  else ok (done (some all))
+
+/-- [books::companies::only]: loop 0:
+    Source: 'src/companies.rs', lines 593:4-602:1 -/
+@[rust_loop]
+def companies.only_loop
+  (offers : Slice choice.Offer) (worths : Slice Std.U128)
+  (all : alloc.vec.Vec choice.Offer) (i : Std.Usize) :
+  Result (Option (alloc.vec.Vec choice.Offer))
+  := do
+  loop
+    (fun (all1, i1) => companies.only_loop.body offers worths all1 i1)
+    (all, i)
+
+/-- [books::companies::only]:
+    Source: 'src/companies.rs', lines 590:0-602:1 -/
+@[reducible]
+def companies.only
+  (offers : Slice choice.Offer) (worths : Slice Std.U128) :
+  Result (Option (alloc.vec.Vec choice.Offer))
+  := do
+  companies.only_loop offers worths (alloc.vec.Vec.new choice.Offer) 0#usize
+
+/-- [books::companies::lefts]: loop body 0:
+    Source: 'src/companies.rs', lines 608:4-611:5 -/
+@[rust_loop_body]
+def companies.lefts_loop.body
+  (offers : Slice choice.Offer) (all : alloc.vec.Vec Std.U64) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U64) × Std.Usize) (alloc.vec.Vec
+    Std.U64))
+  := do
+  let i1 := Slice.len offers
+  if i < i1
+  then
+    let o ← Slice.index_usize offers i
+    let all1 ← alloc.vec.Vec.push all o.left
+    let i2 ← i + 1#usize
+    ok (cont (all1, i2))
+  else ok (done all)
+
+/-- [books::companies::lefts]: loop 0:
+    Source: 'src/companies.rs', lines 608:4-611:5 -/
+@[rust_loop]
+def companies.lefts_loop
+  (offers : Slice choice.Offer) (all : alloc.vec.Vec Std.U64) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U64)
+  := do
+  loop
+    (fun (all1, i1) => companies.lefts_loop.body offers all1 i1)
+    (all, i)
+
+/-- [books::companies::lefts]:
+    Source: 'src/companies.rs', lines 605:0-613:1 -/
+@[reducible]
+def companies.lefts
+  (offers : Slice choice.Offer) : Result (alloc.vec.Vec Std.U64) := do
+  companies.lefts_loop offers (alloc.vec.Vec.new Std.U64) 0#usize
+
+/-- [books::companies::more_of]:
+    Source: 'src/companies.rs', lines 617:0-627:1 -/
+def companies.more_of
+  (best : Option (Std.Usize × Std.U128)) (security : Std.Usize)
+  (brings : Std.U128) :
+  Result (Option (Std.Usize × Std.U128))
+  := do
+  let (best1, most) ←
+    match best with
+    | none => ok (none, 0#u128)
+    | some p => let (_, most1) := p
+                ok (best, most1)
+  if most < brings
+  then ok (some (security, brings))
+  else ok best1
+
+/-- [books::companies::brings]:
+    Source: 'src/companies.rs', lines 631:0-639:1 -/
+def companies.brings
+  (all : Std.U128) (gone : Std.U128) (need : Std.U128) : Result Std.U128 := do
+  if gone > 0#u128
+  then ok 0#u128
+  else if all < need
+       then ok all
+       else ok need
+
+/-- [books::companies::brings_most]: loop body 0:
+    Source: 'src/companies.rs', lines 647:4-653:5 -/
+@[rust_loop_body]
+def companies.brings_most_loop.body
+  (offers : Slice choice.Offer) (all : Slice Std.U128) (gone : Slice Std.U128)
+  (need : Std.U128) (best : Option (Std.Usize × Std.U128)) (i : Std.Usize) :
+  Result (ControlFlow ((Option (Std.Usize × Std.U128)) × Std.Usize) (Option
+    (Std.Usize × Std.U128)))
+  := do
+  let i1 := Slice.len offers
+  if i < i1
+  then
+    let o ← Slice.index_usize offers i
+    let i2 := Slice.len all
+    let best1 ←
+      if o.security < i2
+      then
+        let i3 := Slice.len gone
+        if o.security < i3
+        then
+          do
+          let i4 ← Slice.index_usize all o.security
+          let i5 ← Slice.index_usize gone o.security
+          let i6 ← companies.brings i4 i5 need
+          companies.more_of best o.security i6
+        else ok best
+      else ok best
+    let i3 ← i + 1#usize
+    ok (cont (best1, i3))
+  else ok (done best)
+
+/-- [books::companies::brings_most]: loop 0:
+    Source: 'src/companies.rs', lines 647:4-653:5 -/
+@[rust_loop]
+def companies.brings_most_loop
+  (offers : Slice choice.Offer) (all : Slice Std.U128) (gone : Slice Std.U128)
+  (need : Std.U128) (best : Option (Std.Usize × Std.U128)) (i : Std.Usize) :
+  Result (Option (Std.Usize × Std.U128))
+  := do
+  loop
+    (fun (best1, i1) => companies.brings_most_loop.body offers all gone need
+      best1 i1)
+    (best, i)
+
+/-- [books::companies::brings_most]:
+    Source: 'src/companies.rs', lines 644:0-655:1 -/
+@[reducible]
+def companies.brings_most
+  (offers : Slice choice.Offer) (all : Slice Std.U128) (gone : Slice Std.U128)
+  (need : Std.U128) :
+  Result (Option (Std.Usize × Std.U128))
+  := do
+  companies.brings_most_loop offers all gone need none 0#usize
+
+/-- [books::companies::sell_other]:
+    Source: 'src/companies.rs', lines 659:0-690:1 -/
+def companies.sell_other
+  (offers : Slice choice.Offer) (unit : Std.U64) (need : Std.U128)
+  (gone : Slice Std.U128) (sold : alloc.vec.Vec Std.U64) :
+  Result (Option (alloc.vec.Vec Std.U64))
+  := do
+  let s := alloc.vec.Vec.deref sold
+  let o ← companies.worth_all offers s
+  match o with
+  | none => ok none
+  | some worth =>
+    if need <= worth
+    then ok (some sold)
+    else
+      let v ← companies.lefts offers
+      let s1 := alloc.vec.Vec.deref v
+      let i := Slice.len gone
+      let o1 ← companies.worths offers s1 i
+      match o1 with
+      | none => ok none
+      | some all =>
+        let s2 := alloc.vec.Vec.deref all
+        let i1 ← need - worth
+        let o2 ← companies.brings_most offers s2 gone i1
+        match o2 with
+        | none => ok (some sold)
+        | some p =>
+          let (security, _) := p
+          let i2 := Slice.len gone
+          if security >= i2
+          then ok none
+          else
+            let i3 := Slice.len gone
+            let one ←
+              alloc.vec.from_elem_global core.clone.CloneU128 0#u128 i3
+            let (_, index_mut_back) ←
+              alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+                Std.U128) one security
+            let one1 := index_mut_back 1#u128
+            let s3 := alloc.vec.Vec.deref one1
+            let o3 ← companies.only offers s3
+            match o3 with
+            | none => ok none
+            | some lots =>
+              let s4 := alloc.vec.Vec.deref lots
+              let o4 ← choice.sell_down s4 unit i1
+              match o4 with
+              | none => ok none
+              | some more =>
+                let s5 := alloc.vec.Vec.deref sold
+                let s6 := alloc.vec.Vec.deref more
+                companies.with s5 s6
+
+/-- [books::companies::sell_enough]:
+    Source: 'src/companies.rs', lines 694:0-716:1 -/
+def companies.sell_enough
+  (c : companies.Companies) (t : companies.Terms) (offers : Slice choice.Offer)
+  (unit : Std.U64) (need : Std.U128) (excess : Slice Std.U64) :
+  Result (Option (alloc.vec.Vec Std.U64))
+  := do
+  let i := alloc.vec.Vec.len c.of
+  let o ← companies.worths offers excess i
+  match o with
+  | none => ok none
+  | some worths =>
+    let s := alloc.vec.Vec.deref worths
+    let o1 ← companies.only offers s
+    match o1 with
+    | none => ok none
+    | some basket =>
+      let i1 := Slice.len offers
+      let nothing ← alloc.vec.from_elem_global core.clone.CloneU64 0#u64 i1
+      let s1 := alloc.vec.Vec.deref nothing
+      let o2 ← companies.with excess s1
+      match o2 with
+      | none => ok none
+      | some start =>
+        let s2 := alloc.vec.Vec.deref basket
+        let o3 ← companies.sell_band c t s2 unit need start
+        match o3 with
+        | none => ok none
+        | some sold =>
+          let s3 := alloc.vec.Vec.deref worths
+          companies.sell_other offers unit need s3 sold
 
 /-- [books::companies::farthest]:
-    Source: 'src/companies.rs', lines 569:0-574:1 -/
+    Source: 'src/companies.rs', lines 719:0-724:1 -/
 def companies.farthest
   (found : Option (Std.Usize × Std.U128)) (cap : Std.U128) :
   Result Std.U128
@@ -5907,7 +6196,7 @@ def companies.farthest
               ok most
 
 /-- [books::companies::further]:
-    Source: 'src/companies.rs', lines 579:0-593:1 -/
+    Source: 'src/companies.rs', lines 729:0-743:1 -/
 def companies.further
   (found : Option (Std.Usize × Std.U128)) («at» : Std.Usize)
   (standing : (Std.U128 × Std.U128)) (beyond : Bool) (cap : Std.U128) :
@@ -5926,7 +6215,7 @@ def companies.further
     else ok found
 
 /-- [books::companies::furthest]: loop body 0:
-    Source: 'src/companies.rs', lines 600:4-603:5 -/
+    Source: 'src/companies.rs', lines 750:4-753:5 -/
 @[rust_loop_body]
 def companies.furthest_loop.body
   (standings : Slice (Std.U128 × Std.U128)) (beyond : Slice Bool)
@@ -5949,7 +6238,7 @@ def companies.furthest_loop.body
   else ok (done found)
 
 /-- [books::companies::furthest]: loop 0:
-    Source: 'src/companies.rs', lines 600:4-603:5 -/
+    Source: 'src/companies.rs', lines 750:4-753:5 -/
 @[rust_loop]
 def companies.furthest_loop
   (standings : Slice (Std.U128 × Std.U128)) (beyond : Slice Bool)
@@ -5962,7 +6251,7 @@ def companies.furthest_loop
     (found, k)
 
 /-- [books::companies::furthest]:
-    Source: 'src/companies.rs', lines 597:0-605:1 -/
+    Source: 'src/companies.rs', lines 747:0-755:1 -/
 @[reducible]
 def companies.furthest
   (standings : Slice (Std.U128 × Std.U128)) (beyond : Slice Bool)
@@ -5972,7 +6261,7 @@ def companies.furthest
   companies.furthest_loop standings beyond cap none 0#usize
 
 /-- [books::companies::Step]
-    Source: 'src/companies.rs', lines 609:0-613:1 -/
+    Source: 'src/companies.rs', lines 759:0-763:1 -/
 @[discriminant isize]
 inductive companies.Step where
 | Done : companies.Step
@@ -5980,7 +6269,7 @@ inductive companies.Step where
 | Beyond : Std.Usize → companies.Step
 
 /-- [books::companies::cap_step]:
-    Source: 'src/companies.rs', lines 618:0-658:1 -/
+    Source: 'src/companies.rs', lines 768:0-808:1 -/
 def companies.cap_step
   (c : companies.Companies) (t : companies.Terms) (offers : Slice choice.Offer)
   (unit : Std.U64) (limit : (Std.U64 × Std.U64)) (sold : Slice Std.U64)
@@ -6039,7 +6328,7 @@ def companies.cap_step
           else ok (some (companies.Step.Beyond company))
 
 /-- [books::companies::sell_cap]: loop body 0:
-    Source: 'src/companies.rs', lines 671:4-683:5 -/
+    Source: 'src/companies.rs', lines 821:4-833:5 -/
 @[rust_loop_body]
 def companies.sell_cap_loop.body
   (v : alloc.vec.Vec (alloc.vec.Vec Std.U64))
@@ -6087,7 +6376,7 @@ def companies.sell_cap_loop.body
           ok (cont (sold, beyond1))
 
 /-- [books::companies::sell_cap]: loop 0:
-    Source: 'src/companies.rs', lines 671:4-683:5 -/
+    Source: 'src/companies.rs', lines 821:4-833:5 -/
 @[rust_loop]
 def companies.sell_cap_loop
   (v : alloc.vec.Vec (alloc.vec.Vec Std.U64))
@@ -6104,7 +6393,7 @@ def companies.sell_cap_loop
     (sold, beyond)
 
 /-- [books::companies::sell_cap]:
-    Source: 'src/companies.rs', lines 661:0-684:1 -/
+    Source: 'src/companies.rs', lines 811:0-834:1 -/
 def companies.sell_cap
   (c : companies.Companies) (t : companies.Terms) (offers : Slice choice.Offer)
   (unit : Std.U64) (limit : (Std.U64 × Std.U64))
@@ -6117,7 +6406,7 @@ def companies.sell_cap
     offers unit limit start beyond
 
 /-- [books::companies::sell_over]:
-    Source: 'src/companies.rs', lines 687:0-703:1 -/
+    Source: 'src/companies.rs', lines 837:0-853:1 -/
 def companies.sell_over
   (c : companies.Companies) (t : companies.Terms) (offers : Slice choice.Offer)
   (unit : Std.U64) (band : Slice Std.U64) :
@@ -6137,7 +6426,7 @@ def companies.sell_over
     else ok o
 
 /-- [books::companies::sell_limit]:
-    Source: 'src/companies.rs', lines 708:0-730:1 -/
+    Source: 'src/companies.rs', lines 858:0-880:1 -/
 def companies.sell_limit
   (c : companies.Companies) (t : companies.Terms) (offers : Slice choice.Offer)
   (unit : Std.U64) (for_bonds : Std.U128) (sold : Slice Std.U64) :
@@ -6164,7 +6453,7 @@ def companies.sell_limit
         | some aim => companies.sell_cap c t offers unit (cap, aim) start
 
 /-- [books::companies::trim]:
-    Source: 'src/companies.rs', lines 734:0-761:1
+    Source: 'src/companies.rs', lines 885:0-917:1
     Visibility: public -/
 def companies.trim
   (c : companies.Companies) (t : companies.Terms) (offers : Slice choice.Offer)
@@ -6176,7 +6465,9 @@ def companies.trim
   match o with
   | none => ok none
   | some wanted =>
-    let o1 ← companies.sell_band c t offers unit wanted
+    let i1 := Slice.len offers
+    let nothing ← alloc.vec.from_elem_global core.clone.CloneU64 0#u64 i1
+    let o1 ← companies.sell_band c t offers unit wanted nothing
     match o1 with
     | none => ok none
     | some band =>
@@ -6185,27 +6476,31 @@ def companies.trim
       match o2 with
       | none => ok none
       | some chosen =>
-        let s1 := alloc.vec.Vec.deref band
-        let s2 := alloc.vec.Vec.deref chosen
-        let o3 ← companies.without_small offers s1 s2 t.order
+        let s1 := alloc.vec.Vec.deref chosen
+        let o3 ← companies.without_small offers s1 t.order
         match o3 with
         | none => ok none
         | some excess =>
-          let s3 := alloc.vec.Vec.deref band
-          let o4 ← companies.worth_all offers s3
+          let s2 := alloc.vec.Vec.deref excess
+          let o4 ← companies.sell_enough c t offers unit wanted s2
           match o4 with
           | none => ok none
-          | some worth =>
-            let for_bonds ← if worth < wanted
-                              then ok worth
-                              else ok wanted
-            let s4 := alloc.vec.Vec.deref excess
-            let o5 ← companies.sell_limit c t offers unit for_bonds s4
+          | some enough =>
+            let s3 := alloc.vec.Vec.deref enough
+            let o5 ← companies.worth_all offers s3
             match o5 with
             | none => ok none
-            | some p =>
-              let (sold, beyond) := p
-              ok (some { band, chosen, excess, sold, beyond })
+            | some worth =>
+              let for_bonds ← if worth < wanted
+                                then ok worth
+                                else ok wanted
+              let s4 := alloc.vec.Vec.deref enough
+              let o6 ← companies.sell_limit c t offers unit for_bonds s4
+              match o6 with
+              | none => ok none
+              | some p =>
+                let (sold, beyond) := p
+                ok (some { band, chosen, excess, enough, sold, beyond })
 
 /-- [books::postings::Account]
     Source: 'src/postings.rs', lines 52:0-55:1

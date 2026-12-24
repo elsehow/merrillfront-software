@@ -12,7 +12,8 @@ lots of the first company's stock at 1,000 cents a share: two shares at their co
 three a tenth from it.
 
 The band needs 1,000 cents: one share of the first lot. The other share of that lot is
-within the price for the excess, and the second lot is not. The first company is then
+within the price for the excess, and the second lot is not. The order is large enough,
+and the band wants no more. The first company is then
 3,000 cents above its part, 1,000 past the cap, and two shares of the second lot bring
 it back, for each dollar sold moves it by half.
 -/
@@ -163,12 +164,13 @@ private theorem step {x need : ℕ} {price : Option ℕ} (hx : x = 0 ∨ x = 10)
 
 /-- **What the review sells**: a share for the band, another for the excess, and two of
 the dearer lot for the cap. No company is left past it. -/
-theorem trims : Trims lot household 10 terms 1000 ![10, 0] ![20, 0] ![20, 0] ![20, 20]
+theorem trims : Trims lot household 10 terms 1000 ![10, 0] ![20, 0] ![20, 0] ![20, 0]
+    ![20, 20]
     fun _ => false := by
   have start : (fun _ => 0 : Fin 2 → ℕ) = ![0, 0] := by funext b; fin_cases b <;> rfl
   have all : U128.max = 340282366920938463463374607431768211455 := by
     simp [U128.max, U128.numBits]
-  refine ⟨⟨![10, 0], ?_, Or.inl ⟨by rw [worth_]; norm_num [cent], rfl⟩⟩, ?_, ?_, ?_⟩
+  refine ⟨⟨![10, 0], ?_, Or.inl ⟨by rw [worth_]; norm_num [cent], rfl⟩⟩, ?_, ?_, ?_, ?_⟩
   · rw [start]
     refine .next (step (Or.inl rfl) (by norm_num [cent]) (fun _ => by norm_num [cent]) (by simp))
       (.stop fun s h => ?_)
@@ -186,12 +188,16 @@ theorem trims : Trims lot household 10 terms 1000 ![10, 0] ![20, 0] ![20, 0] ![2
     rw [r] at this
     norm_num at this
   · funext a
-    have : ofSecurity lot 0 (fun a => (lot a).price.val) ![10, 0] ≠ 0 := by
-      simp [ofSecurity, Fin.sum_univ_two, lot, lots]
     have same : (lot a).security.val = 0 := by fin_cases a <;> rfl
-    show _ = if _ ∧ _ then _ else _
-    rw [same, ite_eq_right (fun h => this h.1)]
-  · have aim : household.policy.val + min (dollars lot ![10, 0]) (1000 * cent) / cent = 20000 := by
+    have large : ¬ worthOf lot ![20, 0] 0 < terms.order.val := by
+      simp [worthOf, ofSecurity, Fin.sum_univ_two, lot, lots, terms]
+    rw [withoutSmall, same, ite_eq_right large]
+  · have enough : 1000 * cent ≤ dollars lot ![20, 0] := by rw [worth_]; norm_num [cent]
+    refine ⟨_, ⟨_, .stop fun _ h => ?_, Or.inl ⟨enough, rfl⟩⟩, Or.inl ⟨fun a => ?_, rfl⟩⟩
+    · exact absurd h.1 (not_lt.mpr enough)
+    · rw [Nat.sub_eq_zero_of_le enough]
+      simp [OneBasket.brings]
+  · have aim : household.policy.val + min (dollars lot ![20, 0]) (1000 * cent) / cent = 20000 := by
       rw [worth_]; norm_num [cent, household]
     show Until (CapStep lot household 10 terms 2000 _) _ _
     rw [aim]
@@ -228,10 +234,10 @@ theorem trims : Trims lot household 10 terms 1000 ![10, 0] ![20, 0] ![20, 0] ![2
       · rw [(above_ 20 20).2] at past; norm_num at past
 
 /-- The two lots are in the order of a walk, so nothing else would do. -/
-theorem nothing_else {b x e s : Fin 2 → ℕ} {y : ℕ → Bool}
-    (h : Trims lot household 10 terms 1000 b x e s y) :
+theorem nothing_else {b x e f s : Fin 2 → ℕ} {y : ℕ → Bool}
+    (h : Trims lot household 10 terms 1000 b x e f s y) :
     s = ![20, 20] := by
-  refine (trims_unique ?_ h trims).2.2.2.1
+  refine (trims_unique ?_ h trims).2.2.2.2.1
   intro a b lt
   fin_cases a <;> fin_cases b <;>
     simp_all [lot, lots, Before, key, Prod.Lex.toLex_lt_toLex]

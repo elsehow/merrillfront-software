@@ -21,7 +21,7 @@
 //! taxable steps act on what is left of the shift (`books::choice::shift` and
 //! `asked`, proved in `shared/spec/Merrillfront/Household/OneBasketBand.lean`).
 //!
-//! The rule sells in three steps, in this order. What it sells of stock is the
+//! The rule sells in four steps, in this order. What it sells of stock is the
 //! proved `books::companies::trim` (`OneBasketCompanies.lean`, beside the
 //! file above):
 //!
@@ -32,9 +32,14 @@
 //!    lot the lots closest to their cost; no more than the band needs.
 //! 2. Excess. More stock is sold, and the benchmark fund bought, only while a
 //!    sale carries no more gain or loss per dollar of excess it removes than
-//!    the stated price. A security that only this step sells, for less than an
-//!    order is worth, is left out once, and nothing is chosen in its place.
-//! 3. Company limit. A company still further from its policy target than the
+//!    the stated price.
+//! 3. Small orders. A security of which the steps so far sell less than an
+//!    order is worth is left out, once. When the band is then short, it sells
+//!    more of the securities still in the basket, chosen as in step 1; only
+//!    when those run out does it sell of one other, the one that brings the
+//!    most of what is missing. That order can be a small one; and when it is
+//!    not enough the band stays short.
+//! 4. Company limit. A company still further from its policy target than the
 //!    limit, above or below, is brought back to the limit whatever the gain,
 //!    the furthest first. This is the company review's own measure, so a
 //!    basket that leaves no company outside the limit here passes that review
@@ -441,7 +446,8 @@ pub struct Basket {
     /// The withdrawals to the taxable account, in the cash order's order.
     pub withdrawals: Vec<Withdrawal>,
     pub measures: Measures,
-    /// Symbols whose excess sales fell short of the minimum and were left out.
+    /// Symbols that a choice, this or a refused first one, left out for less than
+    /// an order. The band may have sold of them again.
     pub below_minimum: Vec<String>,
     /// Companies still outside the limit because no offered lot moves them.
     pub outside_company_limit: Vec<String>,
@@ -853,7 +859,7 @@ struct Lots<'a> {
 /// What a review sells of the stock for the companies' sake.
 struct Reviewed {
     sales: Vec<Sale>,
-    /// The securities whose excess sales come to less than an order.
+    /// The securities left out, in whole or in part, for too small an order.
     small: Vec<String>,
     /// The companies that stay outside the limit, by index.
     beyond: Vec<usize>,
@@ -1770,6 +1776,10 @@ pub fn answer(mut request: Request) -> Result<Answer, String> {
     let mut answer = chosen(true)?.map_err(|(_, why)| why)?;
     if let Answer::Basket(basket, _) = &mut answer {
         basket.exhausted = basket.exhausted.or(first.exhausted);
+        let small: BTreeSet<String> = (basket.below_minimum.drain(..))
+            .chain(first.below_minimum)
+            .collect();
+        basket.below_minimum = small.into_iter().collect();
         basket.first_choice = first.sells.iter().map(|sale| sale.lot).collect();
     }
     Ok(answer)

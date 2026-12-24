@@ -101,7 +101,7 @@ pub(super) struct Trim {
     pub sold: Sales,
     /// The step that first sold of each lot, by its place.
     pub reasons: BTreeMap<usize, Reason>,
-    /// The lots of the securities whose excess sales come to less than an order.
+    /// The lots of which some was chosen and left out, its order too small.
     pub small: Vec<usize>,
     /// The companies no sale brings back to the limit.
     pub beyond: Vec<usize>,
@@ -179,13 +179,13 @@ impl Sleeve {
     ) -> Result<Trim, String> {
         let found = companies::trim(companies, terms, &self.offers, SHARE_UNIT, wanted);
         let found = found.ok_or(TOO_LARGE)?;
-        let short = self.missing(wanted, &found.band)?;
+        let short = self.missing(wanted, &found.enough)?;
         let (mut reasons, mut small) = (BTreeMap::new(), vec![]);
         for (offer, place) in self.places.iter().enumerate() {
-            let reason = if found.band[offer] > 0 {
-                Reason::Band
-            } else if found.excess[offer] > 0 {
+            let reason = if found.excess[offer] > 0 && found.band[offer] == 0 {
                 Reason::Excess
+            } else if found.enough[offer] > 0 {
+                Reason::Band
             } else {
                 Reason::CompanyLimit
             };
