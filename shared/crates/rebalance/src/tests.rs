@@ -263,6 +263,8 @@ fn a_stock_waits_for_the_long_term_rate_and_a_fund_does_not() {
     // The stock is held back whole while its last gain lot turns long-term this year.
     let until = json!([{"symbol": "AAA", "long_term_on": "2026-07-02"}]);
     assert_eq!(held("AAA", "500", "2025-07-01"), (json!([]), until));
+    let last_day = json!([{"symbol": "AAA", "long_term_on": "2026-07-01"}]);
+    assert_eq!(held("AAA", "500", "2025-06-30"), (json!([]), last_day));
     // When that lot turns long-term next year only the long-term lot is sold.
     let first = json!([[0, "5", "excess"]]);
     assert_eq!(held("AAA", "500", "2026-01-15"), (first, json!([])));
@@ -480,10 +482,10 @@ fn tax(basis: &[(&str, [&str; 3])]) -> Value {
 
 #[test]
 fn a_loss_is_held_back_beside_what_was_acquired_near_or_may_be_bought() {
-    // A lot of EAST at a loss beside one of `symbol`, not offered, of `day`.
+    // A lot of EAST at a loss after one of `symbol`, not offered, of `day`.
     let held = |symbol: &str, day: &str, listed: Value| {
         let near = with(lot(symbol, "1", "0", "1"), &[("/acquired", json!(day))]);
-        let value = above(&[lot("EAST", "50", "100", "6000"), near]);
+        let value = above(&[near, lot("EAST", "50", "100", "6000")]);
         sold(&run(&with(value, &[(REPLACEMENTS, listed)]))) == json!([])
     };
     let none = || json!({});
@@ -513,8 +515,8 @@ fn a_loss_is_held_back_beside_what_was_acquired_near_or_may_be_bought() {
             lot("AAA", "1", "0", "1"),
             &[("/acquired", json!("2026-06-20"))],
         );
-        let mut value = above(&[lot("EAST", "50", "100", "2500"), near]);
-        value["tax"] = tax(&[("P", costs), (other, ["1", "1", "1"])]);
+        let mut value = above(&[near, lot("EAST", "50", "100", "2500")]);
+        value["tax"] = tax(&[(other, ["1", "1", "1"]), ("P", costs)]);
         value["tax"]["buy_pools"] = buys;
         let reply = run(&value);
         assert_eq!(reply["receipt"]["violations"], json!([]));
@@ -553,6 +555,10 @@ fn a_lot_is_judged_on_what_its_canadian_pool_cost_as_the_books_release_it() {
     // The first lot cost less than it is worth, and the pool more; then the other way.
     assert!(!judged(["4500", "9000"]));
     assert!(judged(["5800", "4500"]));
+    // A share brings 10,000 US cents. Less the margin of 7 that covers 12,491 Canadian, and
+    // two fewer in a pool of three lots: 11,364.99 dollars for its 91 shares.
+    assert!(judged(["4500", "6863.99"]));
+    assert!(!judged(["4500", "6864.00"]));
 }
 
 /// A household of 60 percent stock, traded below 55 percent to 57 and above 66 to 63, with an
