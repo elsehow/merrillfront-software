@@ -40,7 +40,7 @@ def Rule.needs (r : Rule) (h : Household) (x : Asset) : ℚ :=
 structure Plan extends Rule where
   needs : Asset → ℚ
 
-/-- What is left of a purchase: its place in the history, and what each share cost. -/
+/-- What is left of a purchase: its place in the history, and what each share cost, for the US. -/
 structure Lot where
   purchase : ℕ
   account : Account
@@ -57,22 +57,22 @@ def lots : List Lot := h.history.zipIdx.filterMap fun (e, i) => do
   let .buy := e.word | none
   let c ← came e
   let gone := ((h.history.filter (·.word = .sell i)).map fun s => ((went s).map (·.amount)).getD 0).sum
-  if 0 < c.amount + gone then some ⟨i, c.account, c.asset, (c.amount + gone).toNat, cents e (went e) / c.amount⟩ else none
+  if 0 < c.amount + gone then some ⟨i, c.account, c.asset, (c.amount + gone).toNat, (r.facts.basis h.history i e c).1 / c.amount⟩ else none
 
 /-- Money is money of either country, in US cents. -/
 def cash (a : Account) : ℚ := h.owns a .dollar + h.owns a r.facts.loonie * h.market.sell r.facts.loonie
 
-def worth (which : Asset → Bool) : ℚ := (((lots h).filter (which ·.asset)).map fun l => l.shares * h.market.sell l.asset).sum
+def worth (which : Asset → Bool) : ℚ := (((r.lots h).filter (which ·.asset)).map fun l => l.shares * h.market.sell l.asset).sum
 
 /-- Cash an account need not keep. -/
 def spare (a : Account) : ℚ :=
   r.cash h a - if a = r.bank then r.needs .dollar + r.needs r.facts.loonie * h.market.buy r.facts.loonie else 0
 
 /-- What it has, besides the cash it needs. -/
-def wealth : ℚ := worth h (fun _ => true) + (r.accounts.map (r.spare h)).sum
+def wealth : ℚ := r.worth h (fun _ => true) + (r.accounts.map (r.spare h)).sum
 
 /-- How much more it would need in stocks to have the share it wants. Below zero, it has too much. -/
-def lacks : ℚ := r.target * r.wealth h - worth h r.isStock
+def lacks : ℚ := r.target * r.wealth h - r.worth h r.isStock
 
 /-- How far a lot is from its cost, in billionths of its price: what selling it changes for tax. In a plan, nothing. -/
 def far (l : Lot) : ℤ :=
@@ -80,17 +80,14 @@ def far (l : Lot) : ℤ :=
 
 /-- A loss does not count if the same thing was bought within the month (IRC § 1091; ITA s. 54), -/
 def wasted (l : Lot) : Bool :=
-  h.market.sell l.asset < l.each ∧ h.history.any fun e => e.word = .buy ∧ h.month ≤ e.month + 1 ∧ (came e).any (·.asset = l.asset)
+  h.market.sell l.asset < l.each ∧ Facts.barred h h.month l.asset
 
 /-- or is bought within the month after. -/
-def wastes (x : Asset) : Bool := h.history.any fun e => match e.word with
-  | .sell i => h.month ≤ e.month + 1 ∧ (went e).any fun s => s.asset = x ∧ (h.history[i]?.any fun b =>
-      cents e (came e) * ((came b).map (·.amount)).getD 0 < |s.amount| * cents b (went b))
-  | _ => false
+def wastes (x : Asset) : Bool := (r.facts.sales h).any fun s => s.asset = x ∧ h.month ≤ s.month + 1 ∧ s.us < 0
 
 /-- **Sell what changes least for tax**, until it fetches enough: the nearest its cost first, and a loss that would be wasted last. -/
 def sell (enough : ℚ) (which : Lot → Bool) : List Trade :=
-  go enough (((lots h).filter which).mergeSort fun a b => if wasted h a = wasted h b then r.far h a ≤ r.far h b else wasted h b)
+  go enough (((r.lots h).filter which).mergeSort fun a b => if wasted h a = wasted h b then r.far h a ≤ r.far h b else wasted h b)
 where go (enough : ℚ) : List Lot → List Trade
   | [] => []
   | l :: rest =>
@@ -127,7 +124,7 @@ def exchange : List Trade :=
 /-- Invest an account's spare cash: in stocks as far as they are lacking, and the rest in bonds. -/
 def invest (a : Account) : List Trade :=
   let buy := fun (x : Asset) (money : ℚ) =>
-    let n := if wastes h x then 0 else (max 0 money / h.market.buy x).floor.toNat
+    let n := if r.wastes h x then 0 else (max 0 money / h.market.buy x).floor.toNat
     (⟨.buy, a, .dollar, (n * h.market.buy x).ceil.toNat, a, x, n⟩ : Trade)
   let stocks := buy r.stock (min (r.spare h a) (r.lacks h))
   [stocks, buy r.bond (r.spare h a - stocks.given)]

@@ -27,14 +27,18 @@ inductive Country | us | canada deriving DecidableEq
 inductive Word
   /-- Pay, a dividend, a pension: an item of income, in the statutes' own words. -/
   | received (item : Merrillfront.Law.Item) (who : Person)
-  /-- Tax held back from a payment. -/
+  /-- Income tax held back from a payment, -/
   | withheld (country : Country) (year : ℕ) (who : Person)
+  /-- and what is held back for the Canada Pension Plan and Employment Insurance. -/
+  | premiums (year : ℕ) (who : Person)
   | tax (country : Country) (year : ℕ)
   | buy
   /-- A sale, and which purchase it sells: its place in the history. -/
   | sell (purchase : ℕ)
-  /-- Between accounts. -/
+  /-- Money, between accounts. -/
   | move
+  /-- To a charity, in cash. -/
+  | gave
   | died (who : Person)
   /-- Whatever else the household does, which the law does not read. -/
   | other (what : ℕ)
@@ -58,9 +62,10 @@ structure Facts where
   wrapper : Account → Wrapper
   /-- The Canadian dollar. -/
   loonie : Asset
-  /-- The first tax year of the history, and what each person carries into it. -/
+  /-- The first tax year of the history, what each person carries into it, and what its instalments are figured on. -/
   first : ℕ
   before : Person → Carry Account
+  lastYear : Country → ℕ
   /-- Each year's, given what a Canadian dollar is worth in it. -/
   figures : ℕ → ℚ → Figures
 
@@ -88,34 +93,41 @@ variable (f : Facts)
 def owner (events : List Event) (a : Account) : Person :=
   events.foldl (fun who e => if e.word = .died who then (f.spouse who).getD who else who) (f.opener a)
 
-/-- The payment an event is. Pay that goes straight into an employer's plan is deferred. Money moved out of a plan is withdrawn, and
+/-- What an account was worth just before an event, in whole US cents. -/
+def worth (before : List Event) (e : Event) (a : Account) : ℕ :=
+  (((before.flatMap (·.changes)).filter (·.account = a)).map fun c => c.amount * e.market.sell c.asset).sum.floor.toNat
+
+/-- The payment an event is. Of pay, what goes straight into an employer's plan is deferred. Money moved out of a plan is withdrawn, and
 money moved into one is contributed. -/
 def payment (before : List Event) (e : Event) : Option (Payment Person Account Merrillfront.Law.Item) :=
   match e.word, went e, came e with
   | .received item who, _, some c =>
-    let n := (cents e c).toNat
-    some ⟨who, day e.month, c.account, n, match item with
+    let all := e.changes.filter (0 < ·.amount)
+    let deferred := all.find? fun c => (f.wrapper c.account).deferring.isSome
+    some ⟨who, day e.month, c.account, (all.map fun (c : Change) => (cents e c).toNat).sum, match item with
       | .interest _ | .dividends .. => .earned item
-      | _ => .income item ((f.wrapper c.account).deferring.map fun _ => ⟨c.account, n⟩)⟩
+      | _ => .income item (deferred.map fun (c : Change) => ⟨c.account, (cents e c).toNat⟩)⟩
   | .move, some p, some c =>
     let n := (cents e p).toNat
-    if (f.wrapper p.account).pension.isSome then some ⟨f.owner before p.account, day e.month, p.account, n, .withdrawn n⟩
+    if (f.wrapper p.account).pension.isSome then
+      some ⟨f.owner before p.account, day e.month, p.account, n, .withdrawn (worth before e p.account)⟩
     else if f.wrapper c.account = .ordinary then none
     else some ⟨f.owner before c.account, day e.month, c.account, n, .contributed⟩
+  | .gave, some p, _ => some ⟨f.owner before p.account, day e.month, p.account, (cents e p).toNat, .given .cash⟩
   | _, _, _ => none
 
 /-- US cents in whole Canadian ones, that day. -/
 def canadian (e : Event) (n : ℤ) : ℤ := (n / e.market.sell f.loonie).floor
 
-/-- Canada knows no lots: all of a person's shares of a security in ordinary accounts have one cost, in Canadian dollars, and each share
-costs the average (s. 47(1)). These are everyone's shares and their cost after some events. A spouse inherits both (s. 70(6)). -/
+/-- Canada knows no lots: all of a person's shares of a security in accounts Canada taxes have one cost, in Canadian dollars, and each
+share costs the average (s. 47(1)). These are everyone's shares and their cost after some events. A spouse inherits both (s. 70(6)). -/
 def pools (x : Asset) (events : List Event) : Person → ℤ × ℤ :=
   (events.foldl (fun ((before, pool) : List Event × (Person → ℤ × ℤ)) e =>
     let pool : Person → ℤ × ℤ := match e.word with
       | .died who => let heir := (f.spouse who).getD who
-        fun p => if p = heir ∧ heir ≠ who then pool heir + pool who else if p = who then 0 else pool p
+        fun p => if heir = who then pool p else if p = heir then pool heir + pool who else if p = who then 0 else pool p
       | _ => e.changes.foldl (fun (pool : Person → ℤ × ℤ) (c : Change) =>
-          if c.asset = x ∧ f.wrapper c.account = .ordinary then
+          if c.asset = x ∧ Merrillfront.Law.Canada.pools (f.wrapper c.account) then
             let who := f.owner before c.account
             let (shares, cost) : ℤ × ℤ := pool who
             Function.update pool who
@@ -123,37 +135,46 @@ def pools (x : Asset) (events : List Event) : Person → ℤ × ℤ :=
           else pool) pool
     (before ++ [e], pool)) ([], fun _ => 0)).2
 
-/-- A sale: whose it was, when, in which account, whether the US calls the gain long-term, and the gain in each country's cents. -/
+/-- A sale: whose it was, when, of what, in which account, whether the US calls the gain long-term, and the gain in each country's
+cents. -/
 structure Sale where
   who : Person
   month : ℕ
+  asset : Asset
   account : Account
   long : Bool
   us : ℤ
   canada : ℤ
 
-/-- What a purchase cost, for the US, and when: what it was worth when its owner died, if they have (§ 1014), and then it has been held
-long enough (§ 1223(9)). -/
-def basis (h : Household) (purchase place : ℕ) (bought : Event) (lot : Change) : ℤ × Bool :=
-  let deaths := (h.history.take place).zipIdx.filter fun (e, i) => purchase < i ∧ e.word = .died (f.owner (h.history.take i) lot.account)
+/-- What a purchase cost, for the US: what it was worth when its owner last died, if one has (§ 1014), and then it has been held long
+enough (§ 1223(9)). -/
+def basis (before : List Event) (purchase : ℕ) (bought : Event) (lot : Change) : ℤ × Bool :=
+  let deaths := before.zipIdx.filter fun (e, i) => purchase < i ∧ e.word = .died (f.owner (before.take i) lot.account)
   match deaths.getLast? with
   | some (e, _) => (cents e (some lot), true)
   | none => (cents bought (went bought), false)
 
 /-- The US takes the shares' part of what their purchase cost, and Canada their part of the pool. -/
-def sale (h : Household) (place : ℕ) (e : Event) : Option Sale := do
+def sale (before : List Event) (e : Event) : Option Sale := do
   let .sell purchase := e.word | none
-  let bought ← h.history[purchase]?
+  let bought ← before[purchase]?
   let sold ← went e
   let lot ← came bought
-  let before := h.history.take place
   let who := f.owner before sold.account
-  let (cost, inherited) := f.basis h purchase place bought lot
+  let (cost, inherited) := f.basis before purchase bought lot
   let (shares, pooled) := f.pools sold.asset before who
-  some { who, month := e.month, account := sold.account
+  some { who, month := e.month, asset := sold.asset, account := sold.account
          long := inherited ∨ Merrillfront.Law.US.classifyHoldingPeriod (day bought.month) (day e.month) = Merrillfront.Law.US.GainCharacter.longTerm
          us := cents e (came e) + sold.amount * cost / lot.amount
          canada := f.canadian e (cents e (came e)) + pooled * sold.amount / shares }
+
+/-- Whether a loss would not count: the same thing was bought within a month, before or after, in any account (§ 1091; s. 54). -/
+def barred (h : Household) (month : ℕ) (x : Asset) : Bool :=
+  h.history.any fun e => e.word = .buy ∧ (came e).any (·.asset = x) ∧ e.month ≤ month + 1 ∧ month ≤ e.month + 1
+
+/-- Every sale so far. A loss that does not count is lost: we do not add it to the cost of what was bought, so tax is never too low. -/
+def sales (h : Household) : List Sale := (h.history.zipIdx.filterMap fun (e, i) => f.sale (h.history.take i) e).map fun s =>
+  if barred h s.month s.asset then { s with us := max 0 s.us, canada := max 0 s.canada } else s
 
 /-! ## A year -/
 
@@ -176,16 +197,17 @@ def member? (who : Person) : Option f.Member := if m : who ∈ f.people then som
 def returns (h : Household) (year : ℕ) (carried : f.Member → Carry Account) : Returns f.Member Account :=
   let us : TaxTreatment ⟨year⟩ f.Member _ _ _ := f.usLaw h year
   let canada : TaxTreatment ⟨year⟩ f.Member _ _ _ := f.canadaLaw h year
-  let within := fun (e : Event) => e.month / 12 = year
-  let died := fun (who : Person) => h.history.any fun e => e.word = .died who ∧ e.month / 12 < year
-  let sales := (h.history.zipIdx.filter (within ·.1)).filterMap fun (e, i) => f.sale h i e
-  let paid := (h.history.zipIdx.filter (within ·.1)).filterMap fun (e, i) =>
+  let died := fun (who : Person) (before : ℕ) => h.history.any fun e => e.word = .died who ∧ e.month / 12 < before
+  let sales := (f.sales h).filter (·.month / 12 = year)
+  let paid := (h.history.zipIdx.filter (·.1.month / 12 = year)).filterMap fun (e, i) =>
     (f.payment (h.history.take i) e).bind fun x => (f.member? x.person).map ({ x with person := · })
   let gain := fun (s : Sale) => (f.dollar h year * s.canada).floor
   let realized := fun (amount : Sale → ℤ) (long : Sale → Bool) (who : f.Member) =>
     (sales.filter fun s => s.who = who.1 ∧ long s).map fun s => (⟨day s.month, s.account, amount s⟩ : Realized Account)
   Returns.of
-    { facts := fun p => { member := !died p, spouse := ((f.spouse p).filter (!died ·)).bind f.member?, status := f.status p }
+    { facts := fun p => {
+        member := !died p (year + 1), status := f.status p
+        spouse := if died p year then none else ((f.spouse p).filter (!died · year)).bind f.member? }
       born := fun p => f.born p, wrapper := f.wrapper, joint := fun _ => f.joint
       usShort := fun _ p => us.taxed f.wrapper (realized (·.us) (!·.long) p) }
     us canada paid (realized (·.us) (·.long)) (realized gain fun _ => true)
@@ -195,16 +217,15 @@ def returns (h : Household) (year : ℕ) (carried : f.Member → Carry Account) 
         (if s.long then usGain else 0))
     carried
 
-/-- What was held back from a person toward a country in a year, in US cents. -/
-def held (h : Household) (country : Country) (year : ℕ) (who : Person) : ℕ :=
-  ((h.history.filter (·.word = .withheld country year who)).map fun e => (cents e (went e)).toNat).sum
+/-- What has gone under a word, in US cents. -/
+def held (h : Household) (word : Word) : ℕ := ((h.history.filter (·.word = word)).map fun e => (cents e (went e)).toNat).sum
 
 /-- What each person carries into a year, after the returns of every year since the first. -/
 def carried (h : Household) : ℕ → f.Member → Carry Account
   | 0 => fun p => f.before p
   | year + 1 =>
     if year < f.first then fun p => f.before p
-    else Merrillfront.Law.Engine.carriedOut (f.returns h year (carried h year)) (held h .canada year ·)
+    else Merrillfront.Law.Engine.carriedOut (f.returns h year (carried h year)) (fun p => held h (.withheld .canada year p))
 
 def returnsOf (h : Household) (year : ℕ) : Returns f.Member Account := f.returns h year (f.carried h year)
 
@@ -216,10 +237,11 @@ def ofYear (h : Household) (year : ℕ) : Country → ℤ
   | .canada => ((f.returnsOf h year).canada.map (·.due)).sum
 
 /-- What a country's instalments for a year are figured on: the year before's returns. -/
-def base (h : Household) (year : ℕ) : Country → ℕ
+def base (h : Household) (year : ℕ) (country : Country) : ℕ :=
+  if year ≤ f.first then f.lastYear country else match country with
   | .us => Merrillfront.Law.Engine.usBase (f.returnsOf h (year - 1))
   | .canada => Merrillfront.Law.Engine.canadaBase (f.figures (year - 1) (f.dollar h (year - 1))).canada (f.returnsOf h (year - 1))
-      (held h .canada (year - 1) ·) (f.carried h (year - 1))
+      (fun p => held h (.withheld .canada (year - 1) p)) (f.carried h (year - 1))
 
 def paying : Country → Merrillfront.Paying
   | .us => Merrillfront.Law.US.paying
@@ -233,7 +255,7 @@ less. The US counts what is held back toward them. On any other day nothing more
 def due (h : Household) (country : Country) (year : ℕ) : Bill Word :=
   let unit := if country = .us then Asset.dollar else f.loonie
   let worth := if country = .us then 1 else f.dollar h year
-  let held : ℤ := (f.people.map fun p => (held h country year p : ℤ)).sum
+  let held : ℤ := (f.people.map fun p => (held h (.withheld country year p) + if country = .us then 0 else held h (.premiums year p) : ℤ)).sum
   let whole := f.ofYear h year country - held
   let days := (paying country).instalments.map fun (d, r) => (index (d.on ⟨year⟩), r.of (f.base h year country))
   let share : ℤ := ((days.filter (·.1 ≤ h.month)).map (·.2)).sum - if country = .us then held else 0

@@ -28,13 +28,14 @@ def facts : Facts where
   loonie
   first := 2027
   before _ := .none
+  lastYear _ := 0
   figures _ _ := ⟨Merrillfront.Law.US.rates2026, Merrillfront.Law.Canada.rates2026⟩
 
 /-- Canada takes a tenth of what came in and what was gained in a year, the April after. -/
 def tenth : Law Word := fun h => (List.range' 2027 (h.month / 12 + 1 - 2027)).map fun year =>
-  let within := h.history.zipIdx.filter fun (e, _) => e.month / 12 = year
-  let gained := ((within.filterMap fun (e, i) => facts.sale h i e).map (·.canada)).sum
-  let came := (within.map fun (e, _) => match e.word with | .received _ _ => ((came e).map (·.amount)).getD 0 | _ => 0).sum
+  let within := h.history.filter (·.month / 12 = year)
+  let gained := (((facts.sales h).filter (·.month / 12 = year)).map (·.canada)).sum
+  let came := (within.map fun e => match e.word with | .received _ _ => ((came e).map (·.amount)).getD 0 | _ => 0).sum
   ⟨.tax .canada year, loonie, if 12 * (year + 1) + 3 ≤ h.month then (gained + came) / 10 else 0⟩
 
 def market (price : ℚ) : Market :=
@@ -79,7 +80,7 @@ def said (t : Tax.Trade) : String :=
 def tell (h : Tax.Household) : String :=
   let d := rule.policy h
   let after := h.act tenth d
-  s!"{h.month / 12}.{h.month % 12 + 1}: stocks {(Plan.worth h rule.isStock / (Plan.mk rule (rule.needs h)).wealth h * 100).floor}%, then US${after.owns bank .dollar / 100} and C${after.owns bank loonie / 100} left, owed C${((tenth after).map fun b => (after.owed b).amount).sum / 100}; {d.trades.map said}"
+  s!"{h.month / 12}.{h.month % 12 + 1}: stocks {((Plan.mk rule (rule.needs h)).worth h rule.isStock / (Plan.mk rule (rule.needs h)).wealth h * 100).floor}%, then US${after.owns bank .dollar / 100} and C${after.owns bank loonie / 100} left, owed C${((tenth after).map fun b => (after.owed b).amount).sum / 100}; {d.trades.map said}"
 
 def months : ℕ → Tax.Household → List String
   | 0, _ => []

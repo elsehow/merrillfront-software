@@ -30,6 +30,7 @@ def facts : Facts where
   loonie
   first := 2026
   before _ := .none
+  lastYear _ := 0
   figures year _ := {
     us := if year ≤ 2026 then Merrillfront.Law.US.rates2026 else Merrillfront.Law.US.rates2027
     canada := (if year ≤ 2026 then Merrillfront.Law.Canada.rates2026 else Merrillfront.Law.Canada.rates2027).at 3 4 }
@@ -59,5 +60,5 @@ def widowed : Tax.Household := ⟨[
   ⟨2027 * 12, market (3/4), .sell 0, [⟨bank, world, -500⟩, ⟨bank, .dollar, 4500000⟩]⟩], 2027 * 12, market (3/4)⟩
 
 /-- Bob, long-term: $5,000 for the US, and C$25,000 for Canada. -/
-example : (facts.sale widowed 2 widowed.history[2]).map (fun s => (s.who, s.long, s.us, s.canada)) = some (bob, true, 500000, 2500000) := by decide +kernel
+example : (facts.sales widowed).map (fun s => (s.who, s.long, s.us, s.canada)) = [(bob, true, 500000, 2500000)] := by decide +kernel
 end Domain.TaxExample
