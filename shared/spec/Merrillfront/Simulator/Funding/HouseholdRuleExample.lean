@@ -215,11 +215,13 @@ theorem right_ : Right request whole := by
 
 /-- The translated rule does not refuse this request, and gives no other basket. -/
 theorem decide_answers {x : Answer} (h : books.decide.decide request = ok x) :
-    x = .TooLarge ∨ ∃ d, x = .Basket d ∧ basketOf request d = whole := by
+    x = .TooLarge ∨ ∃ d, x = .Basket request d ∧ basketOf request d = whole := by
   have one := one_basket request
   rw [h, WP.spec_ok] at one
   cases x with
-  | Basket d => exact Or.inr ⟨d, rfl, (one.2.2 _ right_).symm⟩
+  | Basket q d =>
+    obtain ⟨rfl, one⟩ := one
+    exact Or.inr ⟨d, rfl, (one.2.2 _ right_).symm⟩
   | Unfit => exact absurd fit one
   | Charges => exact absurd right_ (one.2 _)
   | TooLarge => exact Or.inl rfl

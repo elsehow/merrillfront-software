@@ -822,11 +822,19 @@ private theorem each_stands_spec (r : Request) (after : Slice Sheltered) (gave :
 abbrev found (r : Request) (has : alloc.vec.Vec U128) (stock : U64) : Request :=
   { r with companies := { r.companies with has, stock } }
 
+/-- `found`, with the figures that were there before, for handing `r` back. -/
+abbrev foundOf (r : Request) (has : alloc.vec.Vec U128) (stock : U64) : books.decide.Found :=
+  ⟨found r has stock, r.companies.has, r.companies.stock⟩
+
+/-- **The request is handed back as it was.** -/
+theorem unread_spec (r : Request) (has : alloc.vec.Vec U128) (stock : U64) :
+    books.decide.unread (foundOf r has stock) = ok r := rfl
+
 private theorem reads_spec (r : Request) (after : Slice Sheltered) (first : Slice Turn)
     (s : Sheltering) (o : Opened) (hs : s.after = after.val) (ho : o.first = first.val)
     (bought : U64) :
     books.decide.reads r after first bought ⦃ x => ∀ r', x = some r' → ∃ has stock,
-      r' = found r has stock ∧ has.val.length = r.companies.has.val.length ∧
+      r' = foundOf r has stock ∧ has.val.length = r.companies.has.val.length ∧
       (∀ (k : ℕ) (h h' : U128), r.companies.has.val[k]? = some h → has.val[k]? = some h' →
         h'.val = stands r s o bought.val h.val (some k)) ∧
       stock.val = stands r s o bought.val r.companies.stock.val none ⦄ := by
@@ -881,7 +889,7 @@ theorem moved_spec (s : Shelter) :
 companies' figures. -/
 theorem reviews_spec (r : Request) (s : Shelter) (o : Opening) :
     books.decide.reviews r s o ⦃ x => ∀ r' v, x = some (r', v) →
-      (∃ has stock, r' = found r has stock) ∧
+      (∃ has stock, r' = foundOf r has stock) ∧
       Reviews r (sheltering s) (opened o) (reviewed r v) ⦄ := by
   unfold books.decide.reviews
   apply WP.spec_bind (Pₘ := fun x : Option Asked => ∀ a, x = some a →

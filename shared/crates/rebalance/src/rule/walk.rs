@@ -56,13 +56,22 @@ pub(super) fn worthless(lot: &Lot) -> bool {
         || units(lot.price_usd, PRICE_DIGITS) == Some(0)
 }
 
+/// The share units of `lot`, and what one is worth.
+pub(super) fn figures(lot: &Lot) -> Option<(u64, u128)> {
+    Some((
+        shares(lot.quantity.trunc_with_scale(UNIT_DIGITS)).ok()?,
+        units(lot.price_usd, PRICE_DIGITS)?,
+    ))
+}
+
 /// `lot` in integers.
 fn read(lot: &Lot, security: usize, as_of: NaiveDate) -> Option<choice::Lot> {
+    let (held, price) = figures(lot)?;
     Some(choice::Lot {
         security,
         bond: lot.bond,
-        units: shares(lot.quantity.trunc_with_scale(UNIT_DIGITS)).ok()?,
-        price: units(lot.price_usd, PRICE_DIGITS)?,
+        units: held,
+        price,
         cost: units(lot.basis_usd, choice::MONEY)?,
         short: as_of <= long_term_anniversary(lot.holding_started),
         acquired: day(lot.acquired),

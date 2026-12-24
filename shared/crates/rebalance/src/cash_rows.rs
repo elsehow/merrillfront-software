@@ -263,28 +263,6 @@ pub(crate) fn needs([quantity, cost]: [Decimal; 2], rate: u64, lots: u64) -> u64
     choice::needs(rate, piece, held).unwrap_or(u64::MAX)
 }
 
-/// Whether a sale out of a lot of `quantity` shares at `price` could be booked
-/// at a loss, in US dollars and in Canadian: the proved `choice::could_lose` of
-/// its smallest sale, in an order of `pieces` such, against what the lot
-/// `needs` in each. One whose figures the cent book does not hold could.
-pub(crate) fn could_lose(
-    charges: &cash::Charges,
-    [quantity, price]: [Decimal; 2],
-    pieces: Option<u64>,
-    needs: [u64; 2],
-) -> [bool; 2] {
-    let least = smallest(quantity);
-    let sale = join(
-        choice::Sold { units: 0, worth: 0 },
-        least,
-        worth(least, price).unwrap_or(0),
-    );
-    let Ok(sale) = sale else {
-        return [true; 2];
-    };
-    choice::could_lose(sale, pieces, charges, needs.into()).into()
-}
-
 /// The opening cash in whole cents and the two thresholds, each rounded up
 /// because the closing balance is in whole cents.
 pub(crate) struct Opening {

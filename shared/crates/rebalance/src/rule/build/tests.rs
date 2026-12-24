@@ -530,14 +530,16 @@ fn timing() {
         let plan_us = per_call((0..n).collect(), |_| sheltered_plan(&request));
         let plan = sheltered_plan(&request).unwrap();
         let screen_us = per_call((0..n).collect(), |_| {
-            screen_of(&request, &plan).held_back(&request, true)
+            screen_of(&request, &plan).held_back(&request, request.lots.iter(), true)
         });
         let (_, _, stock_held) = totals(&request.projection);
         let mut symbols: BTreeSet<Symbol> = stock_held.keys().cloned().collect();
         symbols.insert(Symbol::new("POOL"));
         let totals_us = per_call((0..n).collect(), |_| totals(&request.projection));
         let look_us = per_call((0..n).collect(), |_| look(&request.projection, &symbols));
-        let waiting_us = per_call((0..n).collect(), |_| waiting(&request));
+        let waiting_us = per_call((0..n).collect(), |_| {
+            waiting(&request, &screen_of(&request, &plan))
+        });
         let digest_us = per_call((0..n).collect(), |_| request.rebalancing_rule.sha256());
         let section_us = per_call((0..n).collect(), |_| {
             request.rebalancing_rule.clone().validated()
@@ -867,7 +869,7 @@ fn a_window_whose_walks_did_not_run_out_answers_as_every_lot_would() {
         let seed = rng.0;
         let full =
             answer(Request::single_company(facts(&mut rng, 60)).unwrap()).and_then(Answer::basket);
-        let Ok((full, _)) = full else { continue };
+        let Ok(full) = full else { continue };
         for bond in [false, true] {
             for n in [0, 1, 3, 8] {
                 let mut facts = facts(&mut Rng(seed), 60);
@@ -908,7 +910,7 @@ fn a_window_whose_walks_did_not_run_out_answers_as_every_lot_would() {
                     .filter(|lot| lot.bond)
                     .map(|lot| lot.lot)
                     .collect();
-                let Ok((basket, _)) =
+                let Ok(basket) =
                     answer(Request::single_company(facts).unwrap()).and_then(Answer::basket)
                 else {
                     continue;

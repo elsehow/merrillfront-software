@@ -20,9 +20,10 @@ only the smallest sale of a lot: one share, or the whole lot when it holds less.
 lose unless that sale brings (`brings`) its cost, seven cents (or more, when the cost is in
 money dearer than the US dollar), and a cent for each doubling of the lots that share the cost
 (`Clears`), after its part of the order's minimum commission. The
-rule asks three times: before its first choice with no part of the minimum; of that finished
-basket with the part the order leaves each such sale; and, only when the loss check then refuses
-it, before a second choice with the whole minimum.
+rule (`books::answer`, `Simulator/Funding/HouseholdAnswer.lean`) asks three times: before its first
+choice with no part of the minimum; of that finished basket with the part the order leaves each
+such sale; and, only when one of those could be at a barred loss, before a second choice with the
+whole minimum.
 
 **What this proves.** The lots a basket sells of one security are one order, valued once and
 charged once, and rounding can move a cent from one lot to another. `order_clears`: when no

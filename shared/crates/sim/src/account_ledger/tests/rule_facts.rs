@@ -782,10 +782,14 @@ fn check_month(l: &Ledger, month: usize, spending: [f64; 3], income: f64, checke
     let full = l
         .rule_facts(month, 1., &l.stated, Offer::ALL, &mut [None, None])
         .map(household)
-        .and_then(|(h, _)| rule::answer(rule::Request::single_company(h)?)?.basket());
+        .and_then(|(h, _)| {
+            let request = rule::Request::single_company(h)?;
+            let held = !rule::lots_held_back(&request)?.is_empty();
+            Ok((rule::answer(request)?.basket()?, held))
+        });
     let raise = f64::try_from(needed + at_level.min_cash_reserve - cash).unwrap();
     let (windowed, how) = decided(l.propose_month(month, 1., raise, household));
-    let held = full.as_ref().is_ok_and(|(_, held)| !held.is_empty());
+    let held = full.as_ref().is_ok_and(|(_, held)| *held);
     assert_eq!(
         full.map(|(basket, _)| basket),
         windowed,
@@ -1421,10 +1425,9 @@ fn behave(l: &mut Ledger, seed: u64, months: usize) -> Behaviour {
                         let taxable_bonds = facts.taxable_usd[BOND];
                         let (household, _) =
                             facts.household(section.clone(), price_level, d("0.6"), needed, review);
-                        let (full, held) =
-                            rule::answer(rule::Request::single_company(household).unwrap())
-                                .and_then(Answer::basket)
-                                .unwrap();
+                        let request = rule::Request::single_company(household).unwrap();
+                        let held = rule::lots_held_back(&request).unwrap();
+                        let full = rule::answer(request).and_then(Answer::basket).unwrap();
                         let held_bonds = bonds.iter().filter(|lot| held.contains(lot)).count();
                         println!(
                             "month {month} review {review}: stock sold for cash {cash_stock:.0}, bonds sold {cash_bonds:.0}, \

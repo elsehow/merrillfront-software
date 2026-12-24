@@ -34,7 +34,7 @@ def Lists {k : ℕ} (l : List Sold) (all : Fin k → Sold) : Prop :=
 private theorem lists_eq {l : Slice Sold} {all : Fin l.val.length → Sold} (h : Lists l.val all) :
     all = ordersOf l := funext fun s => (h.2 s).symm
 
-private theorem orders_spec (r : Request) (bonds stocks : Slice U64) :
+theorem orders_spec (r : Request) (bonds stocks : Slice U64) :
     books.decide.orders r bonds stocks ⦃ x => ∀ l, x = some l →
       ∃ all, Lists l.val all ∧ Orders r (takenOf bonds.val) (takenOf stocks.val) all ⦄ := by
   unfold books.decide.orders
@@ -492,11 +492,11 @@ theorem buys_spec (r : Request) (s : Shelter) (o : Opening) (v : Review) (aside 
 /-! ## One basket -/
 
 /-- **The household's rule gives one basket for one request.** When it gives a basket, that is
-right and nothing else is. It refuses a request that is not `Fit`; and one whose sales cannot
+right and nothing else is, and the request is handed back as it was. It refuses a request that is not `Fit`; and one whose sales cannot
 pay their charges, for which no basket is right. -/
 theorem one_basket (r : Request) :
     books.decide.decide r ⦃ x => match x with
-      | .Basket d => Fit r ∧ Right r (basketOf r d) ∧ ∀ y, Right r y → y = basketOf r d
+      | .Basket q d => q = r ∧ Fit r ∧ Right r (basketOf r d) ∧ ∀ y, Right r y → y = basketOf r d
       | .Unfit => ¬ Fit r
       | .Charges => Fit r ∧ ∀ y, ¬ Right r y
       | .TooLarge => Fit r ⦄ := by
@@ -550,8 +550,8 @@ theorem one_basket (r : Request) :
       simp only [basketOf, basket, b1, b2, b3, b4]
       rw [show takenOf c.sold_bonds.val = _ from sb, show takenOf c.sold_stocks.val = _ from ss]
       rfl
-    simp only [WP.spec_ok]
-    exact ⟨fit, right_, fun y hy => one_right fit hy right_⟩
+    simp only [unread_spec, bind_ok, WP.spec_ok]
+    exact ⟨trivial, fit, right_, fun y hy => one_right fit hy right_⟩
   · simp only [WP.spec_ok]
     refine ⟨fit, ?_⟩
     rintro y ⟨s', o', v', c', a', b', g1, g2, g3, g4, g5, -, -⟩

@@ -163,7 +163,7 @@ fn rule_lots(value: Value) -> Vec<usize> {
     let request = rule_request(&request).unwrap();
     let plan = rule::sheltered_plan(&request).unwrap();
     let held = rule::screen_of(&request, &plan)
-        .held_back(&request, true)
+        .held_back(&request, request.lots.iter(), true)
         .unwrap();
     request
         .lots
@@ -423,7 +423,7 @@ fn every_lot_held_back_before_is_held_back_by_the_gate() {
         let facts = rule_request(&request).unwrap();
         let plan = rule::sheltered_plan(&facts).unwrap();
         let held = rule::screen_of(&facts, &plan)
-            .held_back(&facts, true)
+            .held_back(&facts, facts.lots.iter(), true)
             .unwrap();
         for (at, _) in offered(&request) {
             let (was, is) = (held_before(&request, at), held.contains(&at));

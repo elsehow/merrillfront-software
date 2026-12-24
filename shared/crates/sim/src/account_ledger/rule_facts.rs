@@ -344,7 +344,7 @@ pub(crate) fn propose_windowed(
     loop {
         let offer = Offer(sizes);
         let (basket, window) = match decide(offer, &mut how)? {
-            (Answer::Basket(basket, _), window) => (basket, window),
+            (Answer::Basket(basket), window) => (basket, window),
             (Answer::NoTrade(_), _) if offer != Offer::ALL => {
                 how.refused = true;
                 sizes = [None; 2];

@@ -859,7 +859,7 @@ fn a_basket_whose_sales_cannot_pay_their_own_fees_is_refused() {
 /// basket; a fault is an error.
 fn no_trade(value: Value) -> Result<Option<NoTrade>, String> {
     match answer(serde_json::from_value(value).unwrap())? {
-        Answer::Basket(..) => Ok(None),
+        Answer::Basket(_) => Ok(None),
         Answer::NoTrade(reason) => Ok(Some(reason)),
     }
 }
@@ -1528,7 +1528,7 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
         let plan = sheltered_plan(&request).unwrap();
         held += usize::from(
             !screen_of(&request, &plan)
-                .held_back(&request, true)
+                .held_back(&request, request.lots.iter(), true)
                 .unwrap()
                 .is_empty(),
         );
@@ -1570,10 +1570,13 @@ fn the_loss_check_never_refuses_a_finished_basket() {
     let (mut held, mut baskets) = (0, 0);
     for case in 0..3_000 {
         let value = cash_book(&mut rng);
-        match answer(serde_json::from_value(value.clone()).unwrap()) {
-            Ok(Answer::Basket(basket, back)) => {
+        let request: Request = serde_json::from_value(value.clone()).unwrap();
+        let screen = screen_of(&request, &sheltered_plan(&request).unwrap());
+        let back = screen.held_back(&request, request.lots.iter(), false);
+        match answer(request) {
+            Ok(Answer::Basket(basket)) => {
                 baskets += usize::from(!basket.sells.is_empty());
-                held += usize::from(!back.is_empty());
+                held += usize::from(!back.unwrap().is_empty());
             }
             Ok(Answer::NoTrade(_)) => {}
             Err(error) => assert!(
@@ -2502,9 +2505,12 @@ fn every_basket_keeps_the_cash_to_keep_or_reports_what_it_is_short() {
         // could sell has been sold.
         if measures.cash_short_usd > Decimal::ZERO {
             let mut rest: Request = serde_json::from_value(value.clone()).unwrap();
-            let (_, kept_back) = decide(serde_json::from_value(value.clone()).unwrap()).unwrap();
-            rest.lots.retain(|lot| !kept_back.contains(&lot.lot));
-            let (wait, _) = waiting(&rest).unwrap();
+            // Those the first asking holds back, and the second beside them.
+            let screen = screen_of(&rest, &sheltered_plan(&rest).unwrap());
+            let [first, second] = [false, true]
+                .map(|alone| screen.held_back(&rest, rest.lots.iter(), alone).unwrap());
+            rest.lots.retain(|lot| !first.contains(&lot.lot));
+            let (wait, _) = waiting(&rest, &screen).unwrap();
             for lot in rest.lots.iter().filter(|lot| !wait.contains(&lot.lot)) {
                 let shares: Decimal = basket
                     .sells
@@ -2512,7 +2518,9 @@ fn every_basket_keeps_the_cash_to_keep_or_reports_what_it_is_short() {
                     .filter(|sale| sale.lot == lot.lot)
                     .map(|sale| sale.shares)
                     .sum();
-                assert_eq!(shares, lot.quantity.floor(), "case {case}: {value}");
+                if shares > Decimal::ZERO || !second.contains(&lot.lot) {
+                    assert_eq!(shares, lot.quantity.floor(), "case {case}: {value}");
+                }
             }
             assert!(basket.buys.is_empty(), "case {case}: {value}");
         }
@@ -3508,13 +3516,13 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks_with_its_sheltered_pur
         if validate(&request).is_ok() {
             let plan = sheltered_plan(&request).unwrap();
             let with = screen_of(&request, &plan)
-                .held_back(&request, true)
+                .held_back(&request, request.lots.iter(), true)
                 .unwrap()
                 .len();
             let mut none = sheltered_plan(&request).unwrap();
             none.shelter.after = none.accounts.clone();
             let without = screen_of(&request, &none)
-                .held_back(&request, true)
+                .held_back(&request, request.lots.iter(), true)
                 .unwrap()
                 .len();
             held += usize::from(with > without);
@@ -4136,7 +4144,7 @@ fn no_invented_household_is_too_large_or_out_of_order_for_the_proved_rule() {
             _ => sheltered_book(&mut rng),
         };
         match answer(serde_json::from_value(value.clone()).unwrap()) {
-            Ok(Answer::Basket(..)) => baskets += 1,
+            Ok(Answer::Basket(_)) => baskets += 1,
             Ok(Answer::NoTrade(_)) => {}
             Err(error) => assert!(
                 !error.contains(RANGE) && !error.contains("out of order"),

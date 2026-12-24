@@ -115,7 +115,8 @@ pub struct Decision {
 /// when the sales' charges come to more than there is beyond the cash to keep.
 /// The last is a request with a figure too large, or a name of no account.
 pub enum Answer {
-    Basket(Decision),
+    /// The request as it was, and its basket.
+    Basket(Request, Decision),
     Unfit,
     Charges,
     TooLarge,
@@ -542,8 +543,24 @@ fn stock_stands(r: &Request, after: &[Sheltered], gave: &[u64], bought: u64) -> 
     narrow(stock)
 }
 
+/// A request with its companies as the review finds them; and what the household
+/// had of each, and of stock, before.
+struct Found {
+    r: Request,
+    had: Vec<u128>,
+    had_stock: u64,
+}
+
+/// The request as it was.
+fn unread(found: Found) -> Request {
+    let mut r = found.r;
+    r.companies.has = found.had;
+    r.companies.stock = found.had_stock;
+    r
+}
+
 /// `request` with its companies as the review finds them.
-fn reads(request: Request, after: &[Sheltered], first: &[Turn], bought: u64) -> Option<Request> {
+fn reads(request: Request, after: &[Sheltered], first: &[Turn], bought: u64) -> Option<Found> {
     let mut r = request;
     let gave = stock_given(first);
     let Some(has) = each_stands(&r, after, &gave, bought) else {
@@ -552,9 +569,11 @@ fn reads(request: Request, after: &[Sheltered], first: &[Turn], bought: u64) -> 
     let Some(stock) = stock_stands(&r, after, &gave, bought) else {
         return None;
     };
+    let had = r.companies.has;
+    let had_stock = r.companies.stock;
     r.companies.has = has;
     r.companies.stock = stock;
-    Some(r)
+    Some(Found { r, had, had_stock })
 }
 
 /// What the review sells of stock, `need` cents of it for the band; nothing in
@@ -576,7 +595,7 @@ fn trims(r: &Request, need: u64) -> Option<Trimmed> {
 
 /// What the band asks, and what the review sells; and the request with its
 /// companies as the review finds them.
-fn reviews(request: Request, shelter: &Shelter, opening: &Opening) -> Option<(Request, Review)> {
+fn reviews(request: Request, shelter: &Shelter, opening: &Opening) -> Option<(Found, Review)> {
     let Some(asked) = asks(shelter, opening.spare, request.stock_fund.is_some()) else {
         return None;
     };
@@ -586,10 +605,10 @@ fn reviews(request: Request, shelter: &Shelter, opening: &Opening) -> Option<(Re
     let Some(bought) = into_stock(&request, asked.cash, &bonds) else {
         return None;
     };
-    let Some(r) = reads(request, &shelter.after, &opening.first, bought) else {
+    let Some(found) = reads(request, &shelter.after, &opening.first, bought) else {
         return None;
     };
-    let Some(stocks) = trims(&r, asked.stock) else {
+    let Some(stocks) = trims(&found.r, asked.stock) else {
         return None;
     };
     let review = Review {
@@ -597,11 +616,11 @@ fn reviews(request: Request, shelter: &Shelter, opening: &Opening) -> Option<(Re
         bonds,
         stocks,
     };
-    Some((r, review))
+    Some((found, review))
 }
 
 /// The orders of a run, one a security, that sell so much of each lot.
-fn orders(r: &Request, bonds: &[u64], stocks: &[u64]) -> Option<Vec<Sold>> {
+pub(crate) fn orders(r: &Request, bonds: &[u64], stocks: &[u64]) -> Option<Vec<Sold>> {
     if bonds.len() != r.bonds.len() || stocks.len() != r.stocks.len() {
         return None;
     }
@@ -862,24 +881,29 @@ pub fn decide(request: Request) -> Answer {
     let Some(opening) = opens(&request.settings, &shelter.after, request.cash) else {
         return Answer::TooLarge;
     };
-    let Some((r, review)) = reviews(request, &shelter, &opening) else {
+    let Some((found, review)) = reviews(request, &shelter, &opening) else {
         return Answer::TooLarge;
     };
-    let Some(cash) = keeps(&r, opening.keep, &review) else {
+    let Some(cash) = keeps(&found.r, opening.keep, &review) else {
         return Answer::TooLarge;
     };
-    match pays(&r, opening.keep, &cash) {
+    match pays(&found.r, opening.keep, &cash) {
         Paid::TooLarge => Answer::TooLarge,
         Paid::Charges => Answer::Charges,
-        Paid::After(after) => match buys(&r, &shelter, &opening, &review, cash.aside, after) {
-            None => Answer::TooLarge,
-            Some(purchases) => Answer::Basket(Decision {
-                shelter,
-                opening,
-                review,
-                cash,
-                purchases,
-            }),
-        },
+        Paid::After(after) => {
+            match buys(&found.r, &shelter, &opening, &review, cash.aside, after) {
+                None => Answer::TooLarge,
+                Some(purchases) => {
+                    let decision = Decision {
+                        shelter,
+                        opening,
+                        review,
+                        cash,
+                        purchases,
+                    };
+                    Answer::Basket(unread(found), decision)
+                }
+            }
+        }
     }
 }

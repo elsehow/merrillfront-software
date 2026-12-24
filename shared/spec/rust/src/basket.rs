@@ -336,6 +336,23 @@ fn held_bars(
     found
 }
 
+/// Whether a loss on `lot` is barred, in Canada too when `ca` is set: by a
+/// purchase, or by one of `lots` acquired near `today` (reasons 2 and 3 of
+/// `check_losses`).
+pub fn bars(
+    lot: HeldLot,
+    ca: bool,
+    lots: &[HeldLot],
+    buys: &[Bought],
+    related: &[Related],
+    today: u64,
+    window: u64,
+) -> bool {
+    bought_bars(buys, lot.security, lot.pool, ca)
+        || bought_related(buys, related, lot.security)
+        || held_bars(lots, related, lot.security, lot.pool, ca, today, window)
+}
+
 /// Returns (0, 0) when every sale is admissible, otherwise (reason, index of the
 /// first sale that is not):
 /// 1 the sale names no lot (index of the sale);

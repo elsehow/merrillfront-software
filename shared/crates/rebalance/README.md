@@ -289,14 +289,16 @@ the window, or of a symbol already bought. A loss counts on its own symbol and
 on every symbol `replacements` lists under it, one way only.
 
 What is sold, bought, exchanged and withdrawn is decided by one proved function,
-`books::decide::decide`
+`books::answer::answer`. A request has one right basket
 ([the rule](../../spec/Merrillfront/Simulator/Funding/HouseholdRule.lean) in
-words and as conditions): a request has one right basket, and the function gives
-it. The code here turns the request into cents, share units and offered lots,
+words and as conditions); the function holds back the lots that could only be
+sold at a barred loss, gives the basket of the rest, and asks a second time when
+a sale of that one could be at such a loss
+([the answer](../../spec/Merrillfront/Simulator/Funding/HouseholdAnswer.lean)). The code here turns the request into cents, share units and offered lots,
 asks, and turns the answer back. Outside that proof are this conversion with the
 fund look-through, the order in which the lots are listed (the function refuses
-a list out of order), which lots and funds are offered, and the choice between
-the first and the second asking.
+a list out of order), which lots wait for the long-term rate, which funds are
+barred, and what each lot's cost asks of its smallest sale.
 
 The loss check is a proved function too
 ([loss check proof](../../spec/Merrillfront/Household/BrokerLossCheck.lean)).
@@ -352,20 +354,16 @@ replaces.
    account, or last bought by a sheltered account, within the 31-day screening
    window of the order (tested by the proved `near`).
 3. The rule chooses first with no part of an order's minimum commission in those
-   charges, since many shares share it. Then the loss check is asked of the
-   finished basket, each lot's share bearing its part of the minimum of the
-   order it is in. If it accepts, that is the basket. If not, the rule chooses
-   once more with the whole minimum on each lot's one share, and the check
-   accepts that basket, however the cents of an order fall among its lots
-   (proved, `never_refused` in the specification's `OneBasketHoldBack.lean`).
-   There is no third choice. A request that gives the lots of one security two
-   prices is refused. A sale that is a loss on the rule's own cents (its gross
-   and commission as the books post them and its share of the lot's cost) is
-   told to the check as one whatever was foreseen; a refusal of the second
-   choice is a fault that names the lot and the reason: `no basket: the loss
-   check refuses the sale of lot <lot> of <symbol> at a loss beside <what
-   replaces it>`. A basket whose purchases the purchase check
-   refuses is not returned: `no basket: the purchase check refuses <symbol>`.
+   charges, since many shares share it. Then the same is asked of the
+   finished basket beside what it buys, each lot's share bearing its part of the minimum of the
+   order it is in. If no sale could be at a barred loss, that is the basket. If
+   one could, the rule chooses once more with the whole minimum on each lot's one
+   share, and no sale of that basket could be, however the cents of an order fall
+   among its lots (proved, `one_answer` and `order_clears` in the
+   specification). There is no third choice. A request that gives the lots of
+   one security two prices is refused. A basket whose purchases the purchase
+   check refuses is not returned: `no basket: the purchase check refuses
+   <symbol>`.
 
 The review is given the same sheltered facts: `propose` passes each exchange as
 signed dollars of each fund, and each sheltered account's last purchases, so its

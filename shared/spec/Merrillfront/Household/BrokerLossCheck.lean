@@ -25,7 +25,8 @@ related to it (the pair is not listed); and, when the loss is a Canadian one,
 no purchase and no recent lot is of the Canadian pool of `k`. A loss that is
 only a US loss ignores the pool. The check does not fail, whatever it is given.
 The caller supplies the lots' securities and pools, the related pairs and the
-window. The rule offers a lot whose loss
+window. `bars_spec` is the same question of one lot, which the rule asks before it chooses. The
+rule offers a lot whose loss
 would be barred only when no sale of it could be at one, and `OneBasketHoldBack.lean` proves that the
 check then never refuses the rule's basket.
 -/
@@ -440,6 +441,33 @@ private theorem not_barred {lots : List HeldLot} {buys : List Bought} {related :
     · exact (o4 l hl near).1 e
     · exact (o4 l hl near).2.1 p hp e
     · exact (o4 l hl near).2.2 (hc.mp h) e
+
+/-- **When a loss on one lot is barred**: exactly when it is not `Cleared`. -/
+theorem bars_spec (lot : HeldLot) (ca : Bool) (lots : Slice HeldLot) (buys : Slice Bought)
+    (related : Slice Related) (today window : U64) :
+    bars lot ca lots buys related today window ⦃ r => r = true ↔
+      ¬ Cleared lots.val buys.val related.val today.val window.val lot (ca = true) ⦄ := by
+  unfold bars
+  apply WP.spec_bind (bought_bars_spec buys lot.security lot.pool ca)
+  intro b1 h1
+  split
+  · rename_i y
+    simp only [WP.spec_ok, true_iff]
+    exact fun ok => (not_barred Iff.rfl ok).1 (h1.mp y)
+  rename_i n1
+  apply WP.spec_bind (bought_related_spec buys related lot.security)
+  intro b2 h2
+  split
+  · rename_i y
+    simp only [WP.spec_ok, true_iff]
+    exact fun ok => (not_barred Iff.rfl ok).2.1 (h2.mp y)
+  rename_i n2
+  refine WP.spec_mono (held_bars_spec lots related lot.security lot.pool ca today window) ?_
+  intro b3 h3
+  rw [h3]
+  refine ⟨fun y ok => (not_barred Iff.rfl ok).2.2 y, fun no => ?_⟩
+  by_contra n3
+  exact no (cleared_of Iff.rfl (fun y => n1 (h1.mpr y)) (fun y => n2 (h2.mpr y)) n3)
 
 /-- The sales, one at a time. -/
 private theorem losses_loop_spec (sales : Slice Sale) (lots : Slice HeldLot)

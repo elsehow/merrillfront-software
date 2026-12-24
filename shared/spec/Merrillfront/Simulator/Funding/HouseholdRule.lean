@@ -56,9 +56,8 @@ there is, and then no basket is right; or a figure is too large, or a name is of
 which the theorem only reports. `HouseholdRuleExample.lean` works an invented household
 through it.
 
-The rule's caller may ask twice: when the loss check refuses the first basket, it asks again
-with fewer lots offered. The theorem holds of each request. Which of the two is used is decided
-in Rust outside this proof; `never_refused` (`OneBasketHoldBack.lean`) is why there is no third.
+Which lots a request offers, and when the household asks a second time with fewer, is
+`HouseholdAnswer.lean`.
 -/
 
 @[expose] public section

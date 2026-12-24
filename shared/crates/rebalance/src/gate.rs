@@ -1,6 +1,6 @@
 //! The wash-sale gate: which purchases a recent loss refuses, and which sales at
 //! a loss an acquisition near the order refuses. Each answer is a proved integer
-//! check of `books::basket` (`check_buys`, `check_losses` and `near`, proved in
+//! check of `books::basket` (`check_buys` and `near`, proved in
 //! `shared/spec/Merrillfront/Household/BrokerBasketCheck.lean` and
 //! `BrokerLossCheck.lean`). This file only turns symbols, pools and dates into
 //! their integers: a security is the index of its symbol, a day is a count of
@@ -11,8 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use books::basket::{
-    Bought, HeldLot, Loss, REPLACEMENT_DAYS, Related, SCREENING_DAYS, Sale, check_buys,
-    check_losses, near,
+    Bought, HeldLot, Loss, REPLACEMENT_DAYS, Related, SCREENING_DAYS, check_buys, near,
 };
 use chrono::{Datelike, NaiveDate};
 
@@ -166,12 +165,11 @@ impl Purchases {
     }
 }
 
-/// The facts of the loss check for sales on one day: the acquisitions near
-/// it and the related pairs.
+/// What bars a loss on one day (`books::answer::Gate`): the acquisitions near it
+/// and the related pairs.
 pub(crate) struct Losses {
-    today: u64,
-    near: Vec<HeldLot>,
-    related: Vec<Related>,
+    pub(crate) near: Vec<HeldLot>,
+    pub(crate) related: Vec<Related>,
 }
 
 impl Losses {
@@ -185,84 +183,10 @@ impl Losses {
     ) -> Self {
         let today = day(as_of);
         Self {
-            today,
             near: acquisitions
                 .filter(|lot| near(lot.day, today, SCREENING_DAYS))
                 .collect(),
             related,
         }
-    }
-
-    /// The proved loss check (`check_losses`) of `sales`, each beside the lot it
-    /// sells, with the purchases `buys`: `(0, 0)` when every sale is admissible,
-    /// otherwise the reason and the index of the first that is not (2 a
-    /// purchase bars the loss, 3 a lot acquired within `SCREENING_DAYS` of the
-    /// order does). The check sees the near acquisitions and the sold lots
-    /// themselves.
-    pub(crate) fn refused(&self, sales: &[(HeldLot, Sale)], buys: &[Bought]) -> (u8, usize) {
-        let mut lots = self.near.clone();
-        let sales: Vec<Sale> = sales
-            .iter()
-            .map(|(lot, sale)| {
-                lots.push(*lot);
-                Sale {
-                    lot: lots.len() - 1,
-                    ..*sale
-                }
-            })
-            .collect();
-        check_losses(
-            &sales,
-            &lots,
-            buys,
-            &self.related,
-            self.today,
-            SCREENING_DAYS,
-        )
-    }
-
-    /// Whether the loss check refuses a sale of a lot alone beside the
-    /// purchases `buys`: for each lot, at a loss in US dollars and in Canadian
-    /// dollars or not, `refused` of that one sale. The near
-    /// acquisitions are copied once for all the lots asked about.
-    pub(crate) fn holds_back<'s>(
-        &'s self,
-        buys: &'s [Bought],
-    ) -> impl FnMut(HeldLot, [bool; 2]) -> bool + 's {
-        let mut lots = self.near.clone();
-        move |lot, [us_loss, canadian_loss]| {
-            lots.push(lot);
-            let sale = Sale {
-                lot: lots.len() - 1,
-                ..lost([us_loss, canadian_loss])
-            };
-            let refused = check_losses(
-                &[sale],
-                &lots,
-                buys,
-                &self.related,
-                self.today,
-                SCREENING_DAYS,
-            )
-            .0 != 0;
-            lots.pop();
-            refused
-        }
-    }
-}
-
-/// A sale at a loss, or not, in US dollars and in Canadian.
-pub(crate) fn lost([us, canadian]: [bool; 2]) -> Sale {
-    Sale {
-        lot: 0,
-        gross: 0,
-        commission: 0,
-        cost: u64::from(us),
-        canadian,
-        ca_negative: canadian,
-        ca_proceeds: 0,
-        ca_cost0: 0,
-        ca_cost1: 0,
-        ca_cost2: 0,
     }
 }
