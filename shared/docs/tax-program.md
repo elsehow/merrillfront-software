@@ -18,7 +18,7 @@ once each country has credited the other's. The request is the engine's
 
 Request fields:
 
-- `year`: the tax year, 2025 or 2026 (see "Years" below).
+- `year`: the tax year, 2025 to 2027 (see "Years" below).
 - `usd_per_cad`: US dollars to the Canadian dollar for the year; it must be
   positive.
 - `joint`: whether the household files a joint US return. A joint return needs
