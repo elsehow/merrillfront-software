@@ -762,7 +762,8 @@ pub fn brings(sold: Sold, charges: &Charges) -> Option<u64> {
 
 /// The cents a sale must bring beyond its cost for the cents that valuing and
 /// charging the lots of an order together can move from one lot, or one owner,
-/// to another.
+/// to another. Where a country's money is dearer than the US dollar, as many of
+/// its cents: some of these cents are its own.
 pub const ROUNDING: u64 = 7;
 
 /// The binary digits of `n`: none for 0, and one more for each doubling.
@@ -815,10 +816,15 @@ pub fn needs(rate: u64, piece: u64, held: Holding) -> Option<u64> {
     let Some(converted) = all.checked_mul(rate as u128) else {
         return None;
     };
-    let Some(cents) = narrow(up(converted, RATE)) else {
-        return None;
+    let dearer = if rate as u128 > RATE {
+        rate as u128
+    } else {
+        RATE
     };
-    cents.checked_add(ROUNDING)
+    match converted.checked_add(ROUNDING as u128 * dearer) {
+        Some(total) => narrow(up(total, RATE)),
+        None => None,
+    }
 }
 
 /// `charges` as one of `pieces` equal parts of an order bears them: its part of

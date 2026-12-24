@@ -4101,7 +4101,7 @@ structure choice.Sold where
   worth : Std.U128
 
 /-- [books::choice::over]:
-    Source: 'src/choice.rs', lines 867:0-878:1 -/
+    Source: 'src/choice.rs', lines 873:0-884:1 -/
 def choice.over
   (figure : Std.U128) (scale : Std.U32) (per : Std.U128) :
   Result (Option Std.U64)
@@ -4187,12 +4187,12 @@ def choice.brings
     | some rest => ok (U64.checked_sub rest spread)
 
 /-- [books::choice::ROUNDING]
-    Source: 'src/choice.rs', lines 766:0-766:28
+    Source: 'src/choice.rs', lines 767:0-767:28
     Visibility: public -/
 @[global_simps, irreducible] def choice.ROUNDING : Std.U64 := 7#u64
 
 /-- [books::choice::doublings]: loop body 0:
-    Source: 'src/choice.rs', lines 772:4-775:5 -/
+    Source: 'src/choice.rs', lines 773:4-776:5 -/
 @[rust_loop_body]
 def choice.doublings_loop.body
   (left : Std.U64) (digits : Std.U64) :
@@ -4209,7 +4209,7 @@ def choice.doublings_loop.body
   else ok (done digits)
 
 /-- [books::choice::doublings]: loop 0:
-    Source: 'src/choice.rs', lines 772:4-775:5 -/
+    Source: 'src/choice.rs', lines 773:4-776:5 -/
 @[rust_loop]
 def choice.doublings_loop
   (left : Std.U64) (digits : Std.U64) : Result Std.U64 := do
@@ -4218,13 +4218,13 @@ def choice.doublings_loop
     (left, digits)
 
 /-- [books::choice::doublings]:
-    Source: 'src/choice.rs', lines 769:0-777:1 -/
+    Source: 'src/choice.rs', lines 770:0-778:1 -/
 @[reducible]
 def choice.doublings (n : Std.U64) : Result Std.U64 := do
   choice.doublings_loop n 0#u64
 
 /-- [books::choice::Holding]
-    Source: 'src/choice.rs', lines 781:0-788:1
+    Source: 'src/choice.rs', lines 782:0-789:1
     Visibility: public -/
 structure choice.Holding where
   units : Std.U64
@@ -4232,7 +4232,7 @@ structure choice.Holding where
   lots : Std.U64
 
 /-- [books::choice::up]:
-    Source: 'src/choice.rs', lines 791:0-798:1 -/
+    Source: 'src/choice.rs', lines 792:0-799:1 -/
 def choice.up (figure : Std.U128) (per : Std.U128) : Result Std.U128 := do
   let whole ← figure / per
   let i ← figure % per
@@ -4246,7 +4246,7 @@ def choice.up (figure : Std.U128) (per : Std.U128) : Result Std.U128 := do
 @[global_simps, irreducible] def postings.RATE : Std.U128 := 1000000000000#u128
 
 /-- [books::choice::needs]:
-    Source: 'src/choice.rs', lines 807:0-822:1
+    Source: 'src/choice.rs', lines 808:0-828:1
     Visibility: public -/
 def choice.needs
   (rate : Std.U64) (piece : Std.U64) (held : choice.Holding) :
@@ -4276,14 +4276,22 @@ def choice.needs
         match o1 with
         | none => ok none
         | some converted =>
-          let i9 ← choice.up converted postings.RATE
-          let o2 ← broker_cash.narrow i9
+          let i9 ← lift (UScalar.cast .U128 rate)
+          let dearer ←
+            if i9 > postings.RATE
+            then ok (UScalar.cast .U128 rate)
+            else ok postings.RATE
+          let i10 ← lift (UScalar.cast .U128 choice.ROUNDING)
+          let i11 ← i10 * dearer
+          let o2 ← lift (U128.checked_add converted i11)
           match o2 with
           | none => ok none
-          | some cents => ok (U64.checked_add cents choice.ROUNDING)
+          | some total1 =>
+            let i12 ← choice.up total1 postings.RATE
+            broker_cash.narrow i12
 
 /-- [books::choice::borne]:
-    Source: 'src/choice.rs', lines 826:0-844:1 -/
+    Source: 'src/choice.rs', lines 832:0-850:1 -/
 def choice.borne
   (charges : broker_cash.Charges) (pieces : Option Std.U64) :
   Result (Option broker_cash.Charges)
@@ -4299,7 +4307,7 @@ def choice.borne
       ok (some { charges with minimum })
 
 /-- [books::choice::could_lose]:
-    Source: 'src/choice.rs', lines 850:0-864:1
+    Source: 'src/choice.rs', lines 856:0-870:1
     Visibility: public -/
 def choice.could_lose
   (piece : choice.Sold) (pieces : Option Std.U64)
@@ -4320,7 +4328,7 @@ def choice.could_lose
   ok (cents < i, cents < i1)
 
 /-- [books::choice::joined]: loop body 0:
-    Source: 'src/choice.rs', lines 889:4-905:1 -/
+    Source: 'src/choice.rs', lines 895:4-911:1 -/
 @[rust_loop_body]
 def choice.joined_loop.body
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (security : Std.Usize)
@@ -4354,7 +4362,7 @@ def choice.joined_loop.body
   else ok (done (some all))
 
 /-- [books::choice::joined]: loop 0:
-    Source: 'src/choice.rs', lines 889:4-905:1 -/
+    Source: 'src/choice.rs', lines 895:4-911:1 -/
 @[rust_loop]
 def choice.joined_loop
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (security : Std.Usize)
@@ -4366,7 +4374,7 @@ def choice.joined_loop
     (all, j)
 
 /-- [books::choice::joined]:
-    Source: 'src/choice.rs', lines 881:0-905:1 -/
+    Source: 'src/choice.rs', lines 887:0-911:1 -/
 @[reducible]
 def choice.joined
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (security : Std.Usize)
@@ -4376,7 +4384,7 @@ def choice.joined
   choice.joined_loop offers sold security before 0#usize
 
 /-- [books::choice::book]: loop body 0:
-    Source: 'src/choice.rs', lines 918:4-939:1
+    Source: 'src/choice.rs', lines 924:4-945:1
     Visibility: public -/
 @[rust_loop_body]
 def choice.book_loop.body
@@ -4416,7 +4424,7 @@ def choice.book_loop.body
   else ok (done (some (brought, charged)))
 
 /-- [books::choice::book]: loop 0:
-    Source: 'src/choice.rs', lines 918:4-939:1
+    Source: 'src/choice.rs', lines 924:4-945:1
     Visibility: public -/
 @[rust_loop]
 def choice.book_loop
@@ -4431,7 +4439,7 @@ def choice.book_loop
     (brought, charged, security)
 
 /-- [books::choice::book]:
-    Source: 'src/choice.rs', lines 909:0-939:1
+    Source: 'src/choice.rs', lines 915:0-945:1
     Visibility: public -/
 @[reducible]
 def choice.book
@@ -4442,7 +4450,7 @@ def choice.book
   choice.book_loop offers sold before charges 0#u64 0#u64 0#usize
 
 /-- [books::choice::value]: loop body 0:
-    Source: 'src/choice.rs', lines 946:4-960:1 -/
+    Source: 'src/choice.rs', lines 952:4-966:1 -/
 @[rust_loop_body]
 def choice.value_loop.body
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
@@ -4473,7 +4481,7 @@ def choice.value_loop.body
   else ok (done (some sum))
 
 /-- [books::choice::value]: loop 0:
-    Source: 'src/choice.rs', lines 946:4-960:1 -/
+    Source: 'src/choice.rs', lines 952:4-966:1 -/
 @[rust_loop]
 def choice.value_loop
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
@@ -4485,7 +4493,7 @@ def choice.value_loop
     (sum, j)
 
 /-- [books::choice::value]:
-    Source: 'src/choice.rs', lines 943:0-960:1 -/
+    Source: 'src/choice.rs', lines 949:0-966:1 -/
 @[reducible]
 def choice.value
   (offers : Slice choice.Offer) (sold : Slice Std.U64) (securities : Std.Usize)
@@ -4495,14 +4503,14 @@ def choice.value
   choice.value_loop offers sold securities 0#u128 0#usize
 
 /-- [books::choice::Raised]
-    Source: 'src/choice.rs', lines 964:0-967:1
+    Source: 'src/choice.rs', lines 970:0-973:1
     Visibility: public -/
 structure choice.Raised where
   sold : alloc.vec.Vec Std.U64
   short : Std.U64
 
 /-- [books::choice::raise]: loop body 0:
-    Source: 'src/choice.rs', lines 993:4-1021:5
+    Source: 'src/choice.rs', lines 999:4-1027:5
     Visibility: public -/
 @[rust_loop_body]
 def choice.raise_loop.body
@@ -4560,7 +4568,7 @@ def choice.raise_loop.body
                   | some next => ok (cont next)
 
 /-- [books::choice::raise]: loop 0:
-    Source: 'src/choice.rs', lines 993:4-1021:5
+    Source: 'src/choice.rs', lines 999:4-1027:5
     Visibility: public -/
 @[rust_loop]
 def choice.raise_loop
@@ -4575,7 +4583,7 @@ def choice.raise_loop
     need
 
 /-- [books::choice::raise]:
-    Source: 'src/choice.rs', lines 978:0-1022:1
+    Source: 'src/choice.rs', lines 984:0-1028:1
     Visibility: public -/
 def choice.raise
   (offers : Slice choice.Offer) (unit : Std.U64) (before : Slice choice.Sold)
@@ -4592,7 +4600,7 @@ def choice.raise
       choice.raise_loop offers unit before cash keep charges items 0#u128
 
 /-- [books::choice::set_aside]:
-    Source: 'src/choice.rs', lines 1026:0-1037:1
+    Source: 'src/choice.rs', lines 1032:0-1043:1
     Visibility: public -/
 def choice.set_aside
   (orders : Slice choice.Sold) (for_bonds : Std.U128)
@@ -4619,7 +4627,7 @@ def choice.set_aside
         ok (some i1)
 
 /-- [books::choice::Turn]
-    Source: 'src/choice.rs', lines 1042:0-1047:1
+    Source: 'src/choice.rs', lines 1048:0-1053:1
     Visibility: public -/
 structure choice.Turn where
   cash : Std.U64
@@ -4782,7 +4790,7 @@ def postings.gross_for
         else ok (some gross1)
 
 /-- [books::choice::turn]:
-    Source: 'src/choice.rs', lines 1052:0-1083:1 -/
+    Source: 'src/choice.rs', lines 1058:0-1089:1 -/
 def choice.turn
   (account : choice.Sheltered) (still : Std.U64) :
   Result (Option choice.Turn)
@@ -4818,7 +4826,7 @@ def choice.turn
           ok (some { cash, bond, stock := i, net })
 
 /-- [books::choice::turns]: loop body 0:
-    Source: 'src/choice.rs', lines 1091:4-1100:1
+    Source: 'src/choice.rs', lines 1097:4-1106:1
     Visibility: public -/
 @[rust_loop_body]
 def choice.turns_loop.body
@@ -4842,7 +4850,7 @@ def choice.turns_loop.body
   else ok (done (some (taken, still)))
 
 /-- [books::choice::turns]: loop 0:
-    Source: 'src/choice.rs', lines 1091:4-1100:1
+    Source: 'src/choice.rs', lines 1097:4-1106:1
     Visibility: public -/
 @[rust_loop]
 def choice.turns_loop
@@ -4856,7 +4864,7 @@ def choice.turns_loop
     (taken, still, i)
 
 /-- [books::choice::turns]:
-    Source: 'src/choice.rs', lines 1087:0-1100:1
+    Source: 'src/choice.rs', lines 1093:0-1106:1
     Visibility: public -/
 @[reducible]
 def choice.turns

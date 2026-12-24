@@ -17,8 +17,9 @@ import Mathlib.Data.Nat.Cast.Order.Field
 
 The translated Rust is `needs` and `could_lose` of `shared/spec/rust/src/choice.rs`. They read
 only the smallest sale of a lot: one share, or the whole lot when it holds less. The lot could
-lose unless that sale brings (`brings`) its cost, seven cents, and a cent for each doubling of
-the lots that share the cost (`Clears`), after its part of the order's minimum commission. The
+lose unless that sale brings (`brings`) its cost, seven cents (or more, when the cost is in
+money dearer than the US dollar), and a cent for each doubling of the lots that share the cost
+(`Clears`), after its part of the order's minimum commission. The
 rule asks three times: before its first choice with no part of the minimum; of that finished
 basket with the part the order leaves each such sale; and, only when the loss check then refuses
 it, before a second choice with the whole minimum.
@@ -159,23 +160,36 @@ theorem needs_spec (rate piece : U64) (h : books.choice.Holding) :
   rw [e1] at s1
   have c6 : (UScalar.cast .U128 rate).val = rate.val := by simp
   simp only
-  apply WP.spec_bind (up_spec converted _ (by rw [big]; norm_num))
+  apply WP.spec_bind (Pₘ := fun dearer : U128 => 10 ^ 12 ≤ dearer.val ∧ dearer.val < 2 ^ 64)
+  · split
+    · rename_i h
+      have h : books.postings.RATE.val < rate.val := by rw [← c6]; exact h
+      rw [WP.spec_ok, c6]
+      exact ⟨by omega, by scalar_tac⟩
+    · rw [WP.spec_ok, big]; norm_num
+  rintro dearer ⟨least, small⟩
+  have c7 : (UScalar.cast .U128 ROUNDING).val = 7 := by simpa using seven
+  step as ⟨margin, hmargin⟩
+  rw [c7] at hmargin
+  have s2 := U128.checked_add_bv_spec converted margin
+  cases e2 : converted.checked_add margin with
+  | none => simp
+  | some total =>
+  rw [e2] at s2
+  have htotal := s2.2.1
+  simp only
+  apply WP.spec_bind (up_spec total _ (by rw [big]; norm_num))
   intro us hus
   rw [big] at hus
-  apply WP.spec_bind (Merrillfront.BrokerCash.Native.narrow_spec us)
-  rintro (_ | cents) hcents
-  · simp
-  have hcents : cents.val = us.val := by simpa using hcents
-  simp only [WP.spec_ok]
-  have s2 := U64.checked_add_bv_spec cents ROUNDING
-  intro n e2
-  rw [e2] at s2
-  have total : n.val = us.val + 7 := by have := s2.2.1; omega
+  apply WP.spec_mono (Merrillfront.BrokerCash.Native.narrow_spec us)
+  intro x hx n e
+  subst e
+  have total : n.val = us.val := by simpa using hx
   refine ⟨r0, by omega, fun c le => ⟨u0, by omega, ?_⟩⟩
   have value : converted.val = all.val * rate.val := by rw [← c6]; exact s1.2.1
   have enough : all.val * rate.val ≤ (c - 7) * 10 ^ 12 := by
     rw [← value]
-    exact hus.trans (Nat.mul_le_mul_right _ (by omega))
+    omega
   have exact_ : nearest (all.val * rate.val) rate.val = all.val := by
     simp [nearest, Nat.mul_div_cancel _ r0, r0.ne']
   have worth : all.val ≤ worthAt (c - 7) rate.val := by

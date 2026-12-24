@@ -566,8 +566,8 @@ fn a_lot_could_lose_unless_a_share_brings_its_cost_and_the_margin() {
     assert_eq!(needs(RATE, 10, held(3 * 9_949, 15)), Some(9_960));
     assert_eq!(needs(RATE, 10, held(3 * 9_949, 16)), Some(9_961));
     // Half as many of the other country's cents.
-    assert_eq!(needs(2 * RATE, 10, held(3 * 4_975, 1)), Some(9_959));
-    assert_eq!(needs(2 * RATE, 10, held(3 * 4_976, 1)), Some(9_961));
+    assert_eq!(needs(2 * RATE, 10, held(3 * 4_975, 1)), Some(9_966));
+    assert_eq!(needs(2 * RATE, 10, held(3 * 4_976, 1)), Some(9_968));
     // No cents are enough at no rate, or of a lot of nothing.
     assert_eq!(needs(0, 10, held(0, 1)), None);
     let nothing = Holding {

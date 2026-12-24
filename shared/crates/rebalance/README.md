@@ -339,7 +339,8 @@ replaces.
    that are barred (beside the sheltered purchases alone, in a run that can buy
    nothing). One could unless the smallest sale, one share (or the whole lot
    when it holds less), brings what the lot needs after its charges: its cost,
-   seven cents, and a cent for each binary digit of the number of lots that
+   seven cents (when a Canadian dollar is worth more than a US one, seven of
+   its cents), and a cent for each binary digit of the number of lots that
    share the cost (one more for each doubling), one lot for a US cost, the
    pool's lots for a Canadian one (the proved `books::choice::needs` and
    `could_lose`). The rule works out what the lot needs for its US cost; the

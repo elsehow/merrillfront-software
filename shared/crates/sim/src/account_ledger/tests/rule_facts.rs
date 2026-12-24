@@ -1973,9 +1973,9 @@ fn the_books_record_no_loss_on_lots_none_of_which_could_lose() {
     let old = Date::from_ymd(2020, 1, 1).unwrap();
     let mut draws = Draws(0x0B00_CE27);
     let (mut clear, mut moved, mut sales) = ([0; 2], [0; 2], 0);
-    for case in 0..2_500 {
+    for case in 0..4_000 {
         let price = draws.real(5., 300.).round() + draws.pick(100) as f64 / 100.;
-        let fx = draws.real(0.6, 1.05);
+        let fx = draws.real(0.6, 2.);
         // Gains a share, in US cents, about what a sale's rounding can move.
         let most = [3., 12., 60.][draws.pick(3) as usize];
         let ones = draws.pick(2) == 0;
