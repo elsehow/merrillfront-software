@@ -44,6 +44,8 @@ pub struct Request {
     pub(crate) withdrawals: Vec<Withdrawn>,
     pub(crate) replacement_groups: BTreeMap<String, BTreeSet<String>>,
     pub(crate) composition: Option<composition::OptimizerRequest>,
+    /// Whether the run is a review. In any other the rule does not look at companies.
+    pub(crate) review: bool,
     /// The companies the rule names outside the limit: no lot it may sell brings
     /// one back.
     pub(crate) outside_company_limit: BTreeSet<String>,
@@ -373,9 +375,10 @@ fn check_composition(r: &Request, cost: Decimal, out: &mut Receipt) {
         transaction_cost_usd: cost,
     }) {
         Ok(result) => {
-            // A company no lot can move is no fault of the basket.
+            // A company no lot can move, or one the run did not look at, is no fault of
+            // the basket.
             let (stuck, breached): (Vec<&String>, _) = (result.violations.iter())
-                .partition(|name| r.outside_company_limit.contains(*name));
+                .partition(|name| !r.review || r.outside_company_limit.contains(*name));
             let list = |names: Vec<&String>| {
                 let names: Vec<&str> = names.into_iter().map(String::as_str).collect();
                 names.join(", ")
@@ -390,10 +393,12 @@ fn check_composition(r: &Request, cost: Decimal, out: &mut Receipt) {
                 );
             }
             if !stuck.is_empty() {
-                out.notes.push(format!(
-                    "Outside the company limit, with no lot that may be sold to bring them back: {}",
-                    list(stuck)
-                ));
+                let why = if r.review {
+                    "Outside the company limit, with no lot that may be sold to bring them back"
+                } else {
+                    "Companies were not reviewed in this run. Outside the company limit"
+                };
+                out.notes.push(format!("{why}: {}", list(stuck)));
             }
             out.composition = Some(result);
         }

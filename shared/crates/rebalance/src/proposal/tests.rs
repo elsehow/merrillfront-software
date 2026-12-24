@@ -1102,6 +1102,26 @@ fn a_company_no_lot_can_move_is_a_note_and_the_basket_stands() {
 }
 
 #[test]
+fn outside_a_review_a_company_past_the_limit_is_a_note() {
+    let mut value = request("20000", "100", "41.1237", "31.5695");
+    value["composition"]["max_company_drift_weight"] = json!("0.01");
+    value["cash_needed_usd"] = json!("500");
+    value["review"] = json!(false);
+    let result = proposed(value).unwrap();
+    // The rule did not look, and so names none.
+    assert!(result.basket.outside_company_limit.is_empty());
+    let receipt = &result.receipt;
+    assert!(receipt.violations.is_empty(), "{:?}", receipt.violations);
+    let review = receipt.composition.as_ref().unwrap();
+    assert!(!review.violations.is_empty());
+    assert_eq!(receipt.notes.len(), 1);
+    assert!(receipt.notes[0].starts_with("Companies were not reviewed in this run."));
+    for company in &review.violations {
+        assert!(receipt.notes[0].contains(company), "{:?}", receipt.notes);
+    }
+}
+
+#[test]
 fn a_lot_with_an_identical_twin_is_not_offered_whatever_reference_they_share() {
     let of = |twin: Value| {
         let mut value = request("100.45", "100", "41.1237", "31.5695");

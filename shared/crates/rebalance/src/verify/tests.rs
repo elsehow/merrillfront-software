@@ -18,7 +18,7 @@ fn example() -> Value {
         "sheltered_acquisitions": [],
         "withdrawals": [],
         "replacement_groups": {},
-        "composition": null, "outside_company_limit": [],
+        "composition": null, "review": true, "outside_company_limit": [],
         "tax": {"owner_index": 0, "owner_evidenced": true, "low": null, "high": null,
                 "reference": {"year": 2026, "usd_per_cad": "0.8", "joint": false,
                               "people": [{"born": "1980-01-01", "us": [], "canada": [], "canada_losses": "42"}],
