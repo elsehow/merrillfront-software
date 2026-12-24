@@ -1,18 +1,18 @@
 module
 
-public import Merrillfront.Simulator.Ledger.LotsListed
+public import Merrillfront.Simulator.Ledger.LotsSellLoop
 public import Merrillfront.Law.US.HoldingPeriod
 public import Merrillfront.Core.Time.Calendar
 
 /-!
 # The terms of a sale are the law's holding period
 
-The shell gives each sale the terms `books::lots::SaleDay`, the sale's day counted from 1 January of
-year 0. They call a lot acquired on a day long term by `taxes::holding::long_term_days`, which the
+Each sale has the terms `books::lots::SaleDay`, the sale's day counted from 1 January of year 0. They
+call a lot acquired on a day long term by `taxes::holding::long_term_days`, which the
 books translate with the rest of `taxes/src/holding.rs` (`Core/Extracted/Books.lean`). Here that
 translation is shown to be the law's holding period on the dates whose day counts they are
 (`long_term_days_spec`), so the lots' terms agree with `Law.US.classifyHoldingPeriod`
-(`saleDay_longAgrees`) and the listed sale needs no fact about the shell's dates.
+(`saleDay_longAgrees`).
 
 1. **A day count names its date** (`date_of_day_spec`): the year from an estimate at most a year
    off (`year_estimate`), then the month from what is left (`month_of_rest`).
@@ -306,21 +306,20 @@ theorem long_term_days_spec (start sold : U64) (x y : Date) (hx : x.days = start
         refine WP.spec_mono (long_term_spec a b ha hb room) fun r h => ?_
         cases r <;> cases c : Law.US.classifyHoldingPeriod x y <;> simp_all
 
-/-- The books' terms of a sale on a day (`books::lots::SaleDay`), which the shell gives each sale. -/
-abbrev saleTerms : books.lots.Terms books.lots.SaleDay := ⟨books.lots.SaleDay.Insts.BooksLotsTerms.long⟩
+/-- The books' terms of a sale on a day (`books::lots::SaleDay`). -/
+abbrev saleTerms : books.lots.Terms books.lots.SaleDay := books.lots.SaleDay.Insts.BooksLotsTerms
 
-/-- **The shell's terms are the law's** (`SaleLift.LongAgrees`): the books' terms of a sale on a
-day call a lot acquired on a day long term exactly when the law's holding period does, on the dates
-of those days. So the listed sale's tie needs no fact about the shell's dates. -/
-theorem saleDay_longAgrees : SaleLift.LongAgrees saleTerms id := by
-  intro d day date acq hd hacq
+/-- **The terms are the law's**: the books' terms of a sale on a day call a lot acquired on a day long
+term exactly when the law's holding period does, on the dates of those days. -/
+theorem saleDay_longAgrees (d day : U64) (date acq : Date) (hd : date.days = d.val) (hacq : acq.days = day.val) :
+    saleTerms.long d day = Result.ok (Law.US.classifyHoldingPeriod acq date == .longTerm) := by
   have := spec_with_result (long_term_days_spec day d acq date hacq hd)
   obtain ⟨r, ⟨eq, is⟩⟩ := WP.spec_exists this
   show books.taxes.holding.long_term_days day d = _
   rw [eq, is]
 
 /-- The books' terms of a sale never fail. -/
-theorem saleDay_long (d day : U64) : ∃ b, saleTerms.long (id d) day = Result.ok b := by
+theorem saleDay_long (d day : U64) : ∃ b, saleTerms.long d day = Result.ok b := by
   obtain ⟨acq, hacq⟩ := Date.days_bijective.2 day.val
   obtain ⟨date, hd⟩ := Date.days_bijective.2 d.val
   exact ⟨_, saleDay_longAgrees d day date acq hd hacq⟩

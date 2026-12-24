@@ -1,6 +1,7 @@
 //! Integer lot selection and pool indexing for scheduled holdings.
 
-use crate::postings::{self, convert, sells_before, LotKey, RATE};
+use crate::ledger::{Bequest, Title};
+use crate::postings::{self, convert, sells_before, LotKey, Lots, RATE};
 use crate::year::{clamp, deemed, deemed_gain, gain_of, record, step_up, Gains, Rows};
 use crate::{Books, Key, Part};
 
@@ -876,4 +877,105 @@ pub fn pass<S: Inherit + PoolBook>(
         pool += 1;
     }
     gain
+}
+
+/// One sleeve of the taxable account's lots: its lots in the sale order, the
+/// shards of the books that hold them, and by pool the last day, as `day`
+/// counts it, on which a listed sale realized a loss in either country.
+#[derive(Clone, Debug)]
+pub struct Sleeve<S> {
+    pub index: Index,
+    pub shards: Vec<S>,
+    pub losses: Vec<Option<u64>>,
+}
+
+/// What the household holds beside its cash and sheltered units: the taxable
+/// lots and the days its wash-sale screen reads. An order and a death work on
+/// it at an exchange rate, on a day: they set `fx`, `day` and `steps`, and an
+/// order lends it the year's `gains` and `rows` (`ledger::carry_out`).
+#[derive(Clone, Debug)]
+pub struct Held<S> {
+    /// The stock's sleeve, then the bond's.
+    pub pair: [Sleeve<S>; 2],
+    /// By account, the last day an order raised its stock and bond units.
+    pub bought: Vec<[Option<u64>; 2]>,
+    /// Who owns the lots of each of a sleeve's holdings.
+    pub titles: [Title; 3],
+    /// What the last death stepped up in each holding.
+    pub steps: [Option<Step>; 3],
+    /// The exchange rate the lots were last valued at.
+    pub fx: u64,
+    /// The day of the last order.
+    pub day: u64,
+    /// The year's gains and sales, while an order realizes into them.
+    pub gains: Gains,
+    pub rows: Rows,
+}
+
+/// Each of the `pools` a sale realized a loss on has `day` as its last.
+fn date_losses(losses: &mut Vec<Option<u64>>, pools: &Vec<usize>, day: u64) {
+    let mut i: usize = 0;
+    while i < pools.len() {
+        let pool = pools[i];
+        if pool < losses.len() {
+            losses[pool] = Some(day);
+        }
+        i += 1;
+    }
+}
+
+impl<S: SaleBook<Receipt = crate::Sale> + PoolBook + Intake> Lots for Held<S> {
+    fn sell_listed(&mut self, sleeve: usize, picks: &[Pick], quote: u64) -> Option<u64> {
+        let mut lost = Vec::new();
+        let mut flags = Vec::new();
+        let held = &mut self.pair[sleeve];
+        let paid = sell_listed(
+            &mut held.index,
+            &mut held.shards,
+            picks,
+            quote,
+            self.fx,
+            SaleDay(self.day),
+            &mut self.gains,
+            &mut self.rows,
+            &mut lost,
+            &mut flags,
+        );
+        date_losses(&mut held.losses, &lost, self.day);
+        paid
+    }
+
+    fn buy_units(
+        &mut self,
+        sleeve: usize,
+        units: u64,
+        quote: u64,
+        charge: u64,
+    ) -> Result<(), &'static str> {
+        let held = &mut self.pair[sleeve];
+        buy_units(
+            &mut held.index,
+            &mut held.shards,
+            units,
+            quote,
+            charge,
+            self.fx,
+            self.day,
+        )
+    }
+}
+
+impl<S: Inherit + PoolBook> Bequest for Held<S> {
+    fn pass(&mut self, sleeve: usize, died: usize, deemed: bool, quote: u64) -> i64 {
+        let held = &mut self.pair[sleeve];
+        pass(
+            &mut held.index,
+            &mut held.shards,
+            died,
+            self.steps,
+            deemed,
+            quote,
+            self.fx,
+        )
+    }
 }

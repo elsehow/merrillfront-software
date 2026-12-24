@@ -84,7 +84,7 @@
 //! sleeve that does not stand is widened: one offered whole stands. Each
 //! sleeve's lots are put in order of their distance once
 //! a month, the first time a window needs them.
-use super::holdings::LotView;
+use super::holdings::{LotView, Reads};
 use super::{BOND, Date, Ledger, Opening, STOCK, Treatment};
 use crate::portfolio_state::proved::date_of;
 use books::basket::{REPLACEMENT_DAYS, SCREENING_DAYS, near};
@@ -423,7 +423,7 @@ impl Ledger {
     /// Each sleeve's number of lots of at least a whole share.
     pub(crate) fn sellable(&self) -> [usize; 2] {
         [STOCK, BOND].map(|k| {
-            self.books[k]
+            self.books.pair[k]
                 .lot_views()
                 .filter(|v| {
                     v.units[0] + v.units[1] >= self.share_ticks[v.pool] * super::UNITS_PER_TICK
@@ -461,7 +461,7 @@ impl Ledger {
         let price = quote as f64 / 1e16;
         let mut pools: BTreeMap<usize, (usize, Vec<LotView>)> = BTreeMap::new();
         let mut lots = vec![];
-        for view in self.books[k].lot_views() {
+        for view in self.books.pair[k].lot_views() {
             let units = view.units[0] + view.units[1];
             let share = self.share_ticks[view.pool] * super::UNITS_PER_TICK;
             let pool = pools.entry(view.pool).or_default();
@@ -495,7 +495,7 @@ impl Ledger {
     /// Each sleeve's number of taxable lots.
     #[cfg(test)]
     pub(crate) fn lot_counts(&self) -> [usize; 2] {
-        self.books.each_ref().map(|h| h.index.lots.len())
+        self.books.pair.each_ref().map(|h| h.index.lots.len())
     }
 
     /// The facts of `month`'s request from the book as it stands, with `level`
@@ -526,7 +526,7 @@ impl Ledger {
             offered: BTreeMap::new(),
         };
         for k in [STOCK, BOND] {
-            let book = &self.books[k];
+            let book = &self.books.pair[k];
             taxable_usd[k] = dollars(worth_of(book.total_units(), k)?);
             // The sleeve's price, in cents per share unit.
             let price = quotes[k] as f64 / 1e16;
@@ -631,7 +631,7 @@ impl Ledger {
         }
 
         let mut recent_losses: BTreeMap<String, Vec<NaiveDate>> = BTreeMap::new();
-        for book in &self.books {
+        for book in &self.books.pair {
             for (pool, day) in book.last_losses() {
                 if today.saturating_sub(day) <= REPLACEMENT_DAYS {
                     recent_losses.insert(name(pool), vec![naive(date_of(day))]);
@@ -647,7 +647,7 @@ impl Ledger {
             let [stock, bond] = stated.funds[a]
                 .clone()
                 .expect("a sheltered account's funds are named");
-            let bought = |k: usize| self.last_bought[a][k].map(|day| naive(date_of(day)));
+            let bought = |k: usize| self.books.bought[a][k].map(|day| naive(date_of(day)));
             sheltered.push(ShelteredAccount {
                 account: a,
                 name: stated.names[a].clone(),
@@ -673,8 +673,8 @@ impl Ledger {
         }
 
         let quote = |k: usize| Quote {
-            mark: self.pool_price(quotes[k], self.books[k].purchase_pool()),
-            pool: Some(name(self.books[k].purchase_pool())),
+            mark: self.pool_price(quotes[k], self.books.pair[k].purchase_pool()),
+            pool: Some(name(self.books.pair[k].purchase_pool())),
         };
         Ok(Facts {
             as_of,

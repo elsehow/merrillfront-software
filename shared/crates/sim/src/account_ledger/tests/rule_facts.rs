@@ -245,14 +245,14 @@ fn a_listed_sale_at_a_loss_in_either_country_dates_its_pool() {
     let picks: Vec<Pick> = (0..3)
         .map(|place| Pick {
             place,
-            units: l.books[STOCK].lot_views().nth(place).unwrap().units[0] / 2,
+            units: l.books.pair[STOCK].lot_views().nth(place).unwrap().units[0] / 2,
             charge: 0,
             order: 0,
         })
         .collect();
     let date = l.date(3);
     let (gains, rows) = (&mut l.state.tallies.gains, &mut l.state.tallies.rows);
-    let paid = l.books[STOCK].sell_listed(&picks, quote, rate_of(1.), date, (gains, rows));
+    let paid = l.books.pair[STOCK].sell_listed(&picks, quote, rate_of(1.), date, (gains, rows));
     assert_eq!(paid, Some(3 * worth(50 * 100_000_000, quote).unwrap()));
     let facts = facts_of(&l, 3, &stated(&l), Offer::ALL);
     assert_eq!(
@@ -271,7 +271,7 @@ fn a_listed_sale_at_a_loss_in_either_country_dates_its_pool() {
     }];
     let date = l.date(5);
     let (gains, rows) = (&mut l.state.tallies.gains, &mut l.state.tallies.rows);
-    l.books[STOCK]
+    l.books.pair[STOCK]
         .sell_listed(&pick, quote, rate_of(1.), date, (gains, rows))
         .unwrap();
     // The loss of 1 April is 61 days old by 1 June: it refuses no purchase,
@@ -423,7 +423,7 @@ fn every_lot_is_an_exact_share_count_whatever_its_units_and_share_price() {
         let mut found: BTreeMap<String, Vec<Decimal>> = BTreeMap::new();
         for lot in &facts.lots {
             let (sleeve, place) = place_of(lot.lot);
-            let view = l.books[sleeve].lot_views().nth(place).unwrap();
+            let view = l.books.pair[sleeve].lot_views().nth(place).unwrap();
             let units = view.units[0] + view.units[1];
             // The value at the stated price is the units' exact worth.
             assert_eq!(
@@ -504,7 +504,7 @@ fn a_windowed_basket_is_the_full_lists_basket() {
             let pool = ["STOCKS2", "STOCKS"][draws.pick(2) as usize];
             let quote = l.quotes()[STOCK];
             let date = l.date(2);
-            let loss = l.books[STOCK]
+            let loss = l.books.pair[STOCK]
                 .lot_views()
                 .find(|v| {
                     l.pool_names[v.pool] == pool && worth(v.units[0], quote).unwrap() < v.basis[0]
@@ -517,7 +517,7 @@ fn a_windowed_basket_is_the_full_lists_basket() {
                 });
             if let Some(pick) = loss {
                 let (gains, rows) = (&mut l.state.tallies.gains, &mut l.state.tallies.rows);
-                l.books[STOCK]
+                l.books.pair[STOCK]
                     .sell_listed(&[pick], quote, rate_of(1.), date, (gains, rows))
                     .unwrap();
             }
@@ -639,7 +639,7 @@ fn the_ledger_carries_out_every_order_the_rule_gives_to_the_cent() {
 fn parts(l: &Ledger) -> u64 {
     [STOCK, BOND]
         .into_iter()
-        .flat_map(|k| l.books[k].lot_views())
+        .flat_map(|k| l.books.pair[k].lot_views())
         .map(|v| (v.units[0] + v.units[1]) % (l.share_ticks[v.pool] * super::UNITS_PER_TICK))
         .sum()
 }
@@ -1487,7 +1487,7 @@ fn small_lots(l: &Ledger) -> (f64, usize, f64) {
     let quotes = l.quotes();
     let (mut value, mut count, mut fractions) = (0., 0, 0.);
     for k in [STOCK, BOND] {
-        for v in l.books[k].lot_views() {
+        for v in l.books.pair[k].lot_views() {
             let units = v.units[0] + v.units[1];
             let share = l.share_ticks[v.pool] * super::UNITS_PER_TICK;
             let part = units % share;

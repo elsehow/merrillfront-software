@@ -20,7 +20,7 @@
 //!   trades do not bear of the rule's estimated fees. A
 //!   share of a pool is its opening price in ticks times `UNITS_PER_TICK`
 //!   units.
-//!   [`ledger::execute`] carries it out, then [`ledger::withdraw`] each
+//!   [`ledger::carry_out`] carries it out, then [`ledger::withdraw`] each
 //!   withdrawal, in the rule's order. An order that trades nothing is not
 //!   executed.
 //! - An order's charge (the broker's commission and the spread, a worse fill
@@ -35,9 +35,9 @@
 //!   sheltered account's change of cash, and every withdrawal's withholding
 //!   and net. A difference is an error
 //!   that ends the path, not a month without trade.
-use super::holdings::Holdings;
+use super::holdings::{Holdings, Reads};
 use super::rule_facts::place_of;
-use super::{BOND, Ledger, STOCK, Taxable, UNITS_PER_TICK, rate_of, refused};
+use super::{BOND, Ledger, STOCK, UNITS_PER_TICK, rate_of, refused};
 use books::ledger::{self, Executed, Order};
 use books::lots::Pick;
 use books::postings::worth;
@@ -235,7 +235,7 @@ impl Ledger {
             .map(|sale| (sale.lot, sale.shares))
             .collect();
         let charge = self.charge()?;
-        let sales = picks_of(&self.books, &self.share_ticks, &sold, &charge)?.map(|picks| {
+        let sales = picks_of(&self.books.pair, &self.share_ticks, &sold, &charge)?.map(|picks| {
             picks
                 .into_iter()
                 .map(|(_, pick)| pick)
@@ -246,7 +246,7 @@ impl Ledger {
         for (sleeve, picks) in sales.iter().enumerate() {
             let mut orders = BTreeMap::new();
             for pick in picks {
-                let pool = self.books[sleeve].index.lots[pick.place].pool;
+                let pool = self.books.pair[sleeve].index.lots[pick.place].pool;
                 orders.insert(pool, (pick.charge, pick.order));
             }
             for (charge, order) in orders.into_values() {
@@ -268,7 +268,7 @@ impl Ledger {
                     purchase.symbol
                 ));
             };
-            let pool = self.books[sleeve].purchase_pool();
+            let pool = self.books.pair[sleeve].purchase_pool();
             buys[sleeve] = buys[sleeve]
                 .checked_add(units(purchase.shares, pool)?)
                 .ok_or("the rule's purchases are out of range")?;
@@ -306,9 +306,9 @@ impl Ledger {
     /// What the books would record of the rule's sales at `month`'s quotes and
     /// the exchange level `level`, for the rule's loss check: the sales the
     /// ledger would carry out for them ([`picks_of`]), each sleeve's on a copy
-    /// of its books (`Holdings::losses`).
+    /// of its books (`Reads::losses`).
     pub(crate) fn booked(&self, month: usize, level: f64) -> rule::Booked {
-        let books = self.books.clone();
+        let books = self.books.pair.clone();
         let share_ticks = self.share_ticks.clone();
         let quotes = self.quotes();
         let fx = rate_of(self.usd_per_cad * level);
@@ -351,23 +351,16 @@ impl Ledger {
             || order.sales.iter().any(|picks| !picks.is_empty())
             || order.plan.iter().any(|row| *row != [0; 2]);
         if trades {
-            let before = self.sheltered_units();
             let cash_before: Vec<u64> = self.state.cash.accounts.iter().map(|a| a.cash).collect();
             let quote = self.quotes();
-            let mut lots = Taxable {
-                fx: rate_of(self.usd_per_cad * level),
-                date: self.date(month),
-                books: &mut self.books,
-                gains: &mut self.state.tallies.gains,
-                sales: &mut self.state.tallies.rows,
-            };
-            let executed = ledger::execute(
-                &mut self.state.cash,
-                &mut self.state.who,
-                &mut lots,
+            let executed = ledger::carry_out(
+                &mut self.state,
+                &mut self.books,
+                &self.calendar,
                 self.taxable,
                 month,
                 quote,
+                rate_of(self.usd_per_cad * level),
                 &order,
             )
             .map_err(|fault| format!("the ledger refused the rule's order: {}", refused(fault)))?;
@@ -377,7 +370,6 @@ impl Ledger {
             let fees = whole_cents(basket.measures.estimated_fees_usd)?;
             self.trading_costs += self.real(fees);
             record.fee = fees as u64;
-            self.note_purchases(&before, month);
         }
         for row in &basket.withdrawals {
             self.withdraw(row)?;

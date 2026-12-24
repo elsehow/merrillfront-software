@@ -6,9 +6,8 @@ public import Merrillfront.Simulator.Ledger.Month
 /-!
 # The death's passing of the real lots, at the household level
 
-The shell's `Inherited` holds the two sleeves' lots; its `pass` is the sleeve's `lots::pass`. Here
-that is the model `inheritingPass`, and `BequestJournal` is proved of it from `pass_spec`, under the
-layout of the household's books (`Reading`): every operation of the scripts the shards run is the
+The ledger holds the two sleeves' lots (`books::lots::Held`); a death passes each by the sleeve's
+`lots::pass`. `BequestJournal` is proved of it from `pass_spec`, under the layout of the household's books (`Reading`): every operation of the scripts the shards run is the
 same operation on the household with its keys renamed (`Reading.Agree.compose`).
 -/
 
@@ -19,36 +18,80 @@ namespace Merrillfront.Simulator.Ledger.Lots
 open Aeneas Aeneas.Std Merrillfront Merrillfront.RustBooks Merrillfront.Monthly.Scheduled
   Merrillfront.Simulator.Ledger.Journal Merrillfront.Simulator.Ledger.Month
 
-/-- One sleeve of the real lots: its index and its shards. -/
+/-- One sleeve of the real lots, as the proofs read it: its index and its shards. -/
 structure Sleeve where
   index : books.lots.Index
   shards : Slice books.Books
 
-/-- The taxable lots at a death (`Inherited`): the two sleeves, what the US steps up in each holding,
-and the exchange rate. -/
-structure Inheriting where
-  sleeves : Fin 2 → Sleeve
-  steps : Array (Option books.lots.Step) 3#usize
-  fx : U64
-  /-- The month's date, as the day the lots' acquisitions are dated. -/
-  day : U64
-  /-- The year's gains the shell lends the lots for a trade. -/
-  gains : Array (Array I64 3#usize) 2#usize
-  /-- The year's sale rows the shell lends the lots for a trade. -/
-  rows : Array (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) 2#usize
+/-- The taxable lots as the ledger holds them (`books::lots::Held`), over the books' own records. -/
+abbrev Inheriting := books.lots.Held books.Books
 
-/-- The sleeve's passing, as the shell calls it. -/
-def inheritingPass (lots : Inheriting) (sleeve died : Usize) (deemed : Bool) (quote : U64) :
+/-- The sleeve `s` of the lots, stock (0) or bond (1). -/
+def Inheriting.sleeves (lots : Inheriting) (s : Fin 2) : Sleeve :=
+  ⟨(lots.pair.val[s.val]'(by simp; omega)).index, (lots.pair.val[s.val]'(by simp; omega)).shards.slice⟩
+
+/-- The lots after sleeve `s` has its index and shards replaced, and the days its pools last lost on. -/
+def Inheriting.withSleeve (lots : Inheriting) (s : Fin 2) (index : books.lots.Index) (shards : Slice books.Books)
+    (losses : alloc.vec.Vec (Option U64) := (lots.pair.val[s.val]'(by simp; omega)).losses) : Inheriting :=
+  { lots with pair := .from (lots.pair.val.set s.val ⟨index, ⟨shards⟩, losses⟩) (by simp) }
+
+@[simp] theorem Inheriting.sleeves_withSleeve (lots : Inheriting) (s : Fin 2) (index shards losses) :
+    (lots.withSleeve s index shards losses).sleeves s = ⟨index, shards⟩ := by
+  simp [Inheriting.sleeves, Inheriting.withSleeve]
+
+@[simp] theorem Inheriting.sleeves_withSleeve_ne (lots : Inheriting) {s t : Fin 2} (ne : t ≠ s) (index shards losses) :
+    (lots.withSleeve s index shards losses).sleeves t = lots.sleeves t := by
+  have : s.val ≠ t.val := fun e => ne (Fin.ext e.symm)
+  simp [Inheriting.sleeves, Inheriting.withSleeve, this]
+
+theorem Inheriting.withSleeve_self (lots : Inheriting) (s : Fin 2) :
+    lots.withSleeve s (lots.sleeves s).index (lots.sleeves s).shards = lots := by
+  have same : lots.pair.val.set s.val (lots.pair.val[s.val]'(by simp; omega)) = lots.pair.val :=
+    List.set_getElem_self _
+  have : (Std.Array.from (lots.pair.val.set s.val (lots.pair.val[s.val]'(by simp; omega))) (by simp) :
+      Std.Array _ 2#usize) = lots.pair := by
+    apply (Std.Array.eq_iff _ _).mpr
+    rw [Std.Array.from_val, same]
+  exact congrArg (fun p => ({ lots with pair := p } : Inheriting)) this
+
+@[simp] theorem Inheriting.withSleeve_fx (lots : Inheriting) (s index shards losses) :
+    (lots.withSleeve s index shards losses).fx = lots.fx := rfl
+
+@[simp] theorem Inheriting.withSleeve_steps (lots : Inheriting) (s index shards losses) :
+    (lots.withSleeve s index shards losses).steps = lots.steps := rfl
+
+/-- The gains and rows lent the lots are no part of a sleeve. -/
+theorem Inheriting.sleeves_lent (lots : Inheriting) (gains rows) (s : Fin 2) :
+    Inheriting.sleeves { lots with gains := gains, rows := rows } s = lots.sleeves s := rfl
+
+/-- A sleeve's passing (`Bequest for Held`). -/
+abbrev inheritingPass (lots : Inheriting) (sleeve died : Usize) (deemed : Bool) (quote : U64) :
     Result (I64 × Inheriting) :=
-  if h : sleeve.val < 2 then do
-    let (gain, index', shards') ←
-      books.lots.pass inheritBook poolBook (lots.sleeves ⟨sleeve.val, h⟩).index
-        (lots.sleeves ⟨sleeve.val, h⟩).shards died lots.steps deemed quote lots.fx
-    Result.ok (gain, { lots with sleeves := Function.update lots.sleeves ⟨sleeve.val, h⟩ ⟨index', shards'⟩ })
-  else Result.fail Error.panic
+  books.lots.Held.Insts.BooksLedgerBequest.pass inheritBook poolBook lots sleeve died deemed quote
 
 /-- The bequest of the real lots. -/
-def inheritingBI : books.ledger.Bequest Inheriting := ⟨inheritingPass⟩
+abbrev inheritingBI : books.ledger.Bequest Inheriting := books.lots.Held.Insts.BooksLedgerBequest inheritBook poolBook
+
+theorem pair_index (lots : Inheriting) (sleeve : Usize) (hs : sleeve.val < 2) :
+    Std.Array.index_mut_usize lots.pair sleeve =
+      .ok (lots.pair.val[sleeve.val]'(by simpa using hs), Std.Array.set lots.pair sleeve) := by
+  simp [Std.Array.index_mut_usize, Std.Array.index_usize, hs]
+
+/-- An element of a vector, to be written. -/
+theorem vec_mut {α : Type} (v : alloc.vec.Vec α) (i : Usize) (h : i.val < v.val.length) :
+    v.index_mut_usize i = .ok (v.val[i.val], v.set i) := by
+  obtain ⟨⟨x, back⟩, e, hx, hb⟩ := spec_ok_val (alloc.vec.Vec.index_mut_usize_spec v i h)
+  rw [e, hx, hb]
+
+/-- A sleeve's passing is `lots::pass` of its index and shards. -/
+theorem inheritingPass_eq (lots : Inheriting) (sleeve died : Usize) (hs : sleeve.val < 2) (deemed : Bool)
+    (quote : U64) : inheritingPass lots sleeve died deemed quote = (do
+      let (gain, index', shards') ← books.lots.pass inheritBook poolBook (lots.sleeves ⟨sleeve.val, hs⟩).index
+        (lots.sleeves ⟨sleeve.val, hs⟩).shards died lots.steps deemed quote lots.fx
+      Result.ok (gain, lots.withSleeve ⟨sleeve.val, hs⟩ index' shards')) := by
+  simp only [inheritingPass, books.lots.Held.Insts.BooksLedgerBequest.pass, pair_index lots sleeve hs, bind_ok,
+    lift, alloc.vec.Vec.deref_mut]
+  rfl
 
 variable {W Z : Type}
 
@@ -335,15 +378,15 @@ theorem inheritingPass_spec (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpec
             (1 - died.val) quote.val lots.fx.val) ∧
         out.2.steps = lots.steps ∧
         Restarted lots.steps (lots.sleeves ⟨sleeve.val, hs⟩) (out.2.sleeves ⟨sleeve.val, hs⟩)) ⦄ := by
-  unfold inheritingPass
-  simp only [hs, ↓reduceDIte]
+  rw [inheritingPass_eq _ _ _ hs]
   step with pass_spec' (st ⟨sleeve.val, hs⟩) died hd lots.steps deemed quote lots.fx fits as
     ⟨gain, index', shards', bm, e, k, w, li, hg, hc, hlen, hp, hho, hpassed, hdays, _⟩
   refine ⟨bm, e, k, ?_, ?_, ?_, hg, hc, ?_⟩
   · simpa using w
-  · intro s hne; simp [Function.update_of_ne hne]
+  · intro s hne; simp [hne]
   · simpa using li
-  · exact ⟨by simpa using hlen, by simpa using hp, by simpa using hho, hpassed, by simpa [Restarted] using hdays⟩
+  · exact ⟨rfl, by simpa using hlen, by simpa using hp, by simpa using hho, hpassed, rfl,
+      by simpa [Restarted] using hdays⟩
 
 /-- **The gain of a sleeve's passing**: at a deemed sale, each pool the decedent holds a part of at its
 value less the cost it carried (`deemDelta`), added up; nothing otherwise. -/
@@ -358,8 +401,7 @@ theorem inheritingPass_gain (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpec
       ∑ p ∈ Finset.range (lots.sleeves ⟨sleeve.val, hs⟩).index.pools.val.length,
         deemDelta (lots.sleeves ⟨sleeve.val, hs⟩).index died.val
           (deemValue (lots.sleeves ⟨sleeve.val, hs⟩).index died.val quote.val lots.fx.val) p else 0 ⦄ := by
-    unfold inheritingPass
-    simp only [hs, ↓reduceDIte]
+    rw [inheritingPass_eq _ _ _ hs]
     step with pass_spec' (st ⟨sleeve.val, hs⟩) died hd lots.steps deemed quote lots.fx fits as
       ⟨gain, index', shards', bm, e, k, w, li, hg, hc, hlen, hp, hho, hpassed, hdays, hgain⟩
     exact hgain

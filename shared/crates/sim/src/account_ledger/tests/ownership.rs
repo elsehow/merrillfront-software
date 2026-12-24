@@ -7,11 +7,16 @@ use domain::{
 use rust_decimal::Decimal;
 
 fn joint() -> Ownership {
+    joint_with(Decimal::new(25, 2))
+}
+
+/// Two filers' joint account, the first with `share` of it.
+fn joint_with(share: Decimal) -> Ownership {
     let a = MemberId::from_path_local(1, 1);
     let b = MemberId::from_path_local(1, 2);
     let shares = ContributionShares::new(BTreeMap::from([
-        (a, ContributionShare::new(Decimal::new(25, 2)).unwrap()),
-        (b, ContributionShare::new(Decimal::new(75, 2)).unwrap()),
+        (a, ContributionShare::new(share).unwrap()),
+        (b, ContributionShare::new(Decimal::ONE - share).unwrap()),
     ]))
     .unwrap();
     Ownership {
@@ -42,11 +47,14 @@ fn the_us_counts_half_but_canada_counts_the_quarter_contributed() {
         let o = opening(vec![lot(Asset::Stock, 1_000_000., 200_000., 400_000.)]);
         let mut book = attributed(&o, &rules(), &f).unwrap();
         book.pass_at_death(4, 0.5);
-        assert_eq!((book.books[0].lot(0).1 / book.books[0].lot(0).0), 0.2);
+        assert_eq!(
+            (book.books.pair[0].lot(0).1 / book.books.pair[0].lot(0).0),
+            0.2
+        );
         book.pass_at_death(5, 0.5);
-        assert!(((book.books[0].lot(0).1 / book.books[0].lot(0).0) - 0.6).abs() < 1e-10);
+        assert!(((book.books.pair[0].lot(0).1 / book.books.pair[0].lot(0).0) - 0.6).abs() < 1e-10);
         let deemed = if elects_out { 400_000. } else { 0. };
-        assert_eq!(book.books[0].canadian_cost(1), 400_000. + deemed);
+        assert_eq!(book.books.pair[0].canadian_cost(1), 400_000. + deemed);
         assert_eq!(book.total(), 1_000_000.);
         book.close_tax_year(11, 0.5, false);
         assert_eq!(book.pending() > 0., elects_out);
@@ -114,6 +122,14 @@ fn ownership_cannot_name_an_unassessed_third_person() {
     assert!(attributed(&o, &rules(), &f).is_err());
 }
 
+#[test]
+fn a_share_finer_than_the_books_hold_is_refused() {
+    let o = opening(vec![]);
+    assert!(attributed(&o, &rules(), &joint_with(Decimal::new(33_333_333, 8))).is_ok());
+    let finer = attributed(&o, &rules(), &joint_with(Decimal::new(333_333_333, 9)));
+    assert!(finer.unwrap_err().contains("at most eight decimals"));
+}
+
 fn owner_opening(positions: &[Option<usize>]) -> OwnerOpening {
     let [a, b] = joint().filers;
     OwnerOpening {
@@ -152,8 +168,8 @@ fn lots_closest_to_their_cost_sell_first_and_canadian_cost_pools_by_filer() {
     near(book.gains()[0][2], 35.);
     near(book.gains()[1][1], 20.);
     near(book.gains()[1][2], -100.);
-    near(book.books[STOCK].canadian_cost(0), 45.);
-    near(book.books[STOCK].canadian_cost(1), 0.);
+    near(book.books.pair[STOCK].canadian_cost(0), 45.);
+    near(book.books.pair[STOCK].canadian_cost(1), 0.);
     let quote = book.tax_on_gains_to_date(1.);
     book.close_tax_year(11, 1., false);
     assert_eq!(book.pending(), quote);
@@ -191,16 +207,16 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
     book.order(1, 1., target, rust_decimal::Decimal::ZERO, true)
         .unwrap();
     assert_eq!(book.balances()[0][CASH], 0.);
-    near(book.books[BOND].owned_units(0), 200. + cash * 0.25);
-    near(book.books[BOND].owned_units(1), cash * 0.75);
-    near(book.books[BOND].canadian_cost(0), 100. + cash * 0.25);
-    near(book.books[BOND].canadian_cost(1), cash * 0.75);
+    near(book.books.pair[BOND].owned_units(0), 200. + cash * 0.25);
+    near(book.books.pair[BOND].owned_units(1), cash * 0.75);
+    near(book.books.pair[BOND].canadian_cost(0), 100. + cash * 0.25);
+    near(book.books.pair[BOND].canadian_cost(1), cash * 0.75);
     assert_eq!(book.spend(200., 1., 1).unwrap(), 0.);
     // The first owner takes $50 of proceeds and $40.08 of pooled
     // basis. The remaining fraction of a cent stays with the pool.
     near(book.gains()[0][2], 9.92);
     near(
-        book.books[BOND].canadian_cost(0),
+        book.books.pair[BOND].canadian_cost(0),
         100. + cash * 0.25 - 40.08,
     );
     near(book.gains()[1][2], 0.);
@@ -248,20 +264,20 @@ fn the_first_death_preserves_the_survivors_us_basis_and_merges_canadian_pools() 
     let mut book = configured(&o, &rules(), &facts).unwrap();
     independent.pass_at_death(5, 0.5);
     assert_eq!(
-        (independent.books[STOCK].lot(0).1 / independent.books[STOCK].lot(0).0),
+        (independent.books.pair[STOCK].lot(0).1 / independent.books.pair[STOCK].lot(0).0),
         0.2
     );
     book.pass_at_death(5, 0.5);
     assert_eq!(
-        (book.books[STOCK].lot(0).1 / book.books[STOCK].lot(0).0),
+        (book.books.pair[STOCK].lot(0).1 / book.books.pair[STOCK].lot(0).0),
         0.8
     );
     assert_eq!(
-        (book.books[STOCK].lot(1).1 / book.books[STOCK].lot(1).0),
+        (book.books.pair[STOCK].lot(1).1 / book.books.pair[STOCK].lot(1).0),
         1.
     );
-    assert_eq!(book.books[STOCK].canadian_cost(0), 0.);
-    assert_eq!(book.books[STOCK].canadian_cost(1), 270.);
+    assert_eq!(book.books.pair[STOCK].canadian_cost(0), 0.);
+    assert_eq!(book.books.pair[STOCK].canadian_cost(1), 270.);
     assert_eq!(book.gains(), [[0., 0., 150.], [0.; 3]]);
     assert_eq!(book.spend(100., 0.5, 6).unwrap(), 0.);
     // The inherited lot now sells first by US basis. Canada uses the
@@ -420,13 +436,12 @@ mod lean_examples;
 
 #[test]
 fn rounding_a_shared_step_up_does_not_change_which_pool_is_sold() {
-    use super::super::owners::step_up;
-    let mut stocks = Holdings::new(2, 0, &DEFAULT_SHARES).unwrap();
+    let mut stocks = Holdings::new(2, 0, &DEFAULT_TITLES).unwrap();
     let date = Date::from_ymd(2026, 1, 1).unwrap();
     stocks.acquire(0, 0, date, 1., [0.2, 0.]).unwrap();
     stocks.acquire(0, 1, date, 2., [1.6, 4.]).unwrap();
     let step = [Some(step_up(RATE as u64, date)), None, None];
-    stocks.pass(0, &step, false, quote_of(1.006), RATE as u64);
+    stocks.pass(0, step, quote_of(1.006), RATE as u64);
     // The first lot now carries $1.01, the second $2.01 for two units.
     // The identical quote leaves the second lot first in the sale order.
     let mut gains = [[0; 3]; 2];

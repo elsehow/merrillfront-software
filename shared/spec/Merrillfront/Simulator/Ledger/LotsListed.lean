@@ -6,6 +6,7 @@ public import Merrillfront.Simulator.Ledger.LotsBuy
 public import Merrillfront.Simulator.Ledger.LotsSellLoop
 public import Merrillfront.Simulator.Ledger.LotsReading
 public import Merrillfront.Simulator.Ledger.LotsSales
+public import Merrillfront.Simulator.Ledger.SaleTerms
 
 /-!
 # The listed sale and the purchase of whole units, for the real sleeves
@@ -28,11 +29,10 @@ more than its lot holds, and whose cash fits (`ListedPlan`), is met, paid what `
 
 The purchase is one `receive` of exactly the units asked for, at a basis of what they are worth.
 
-The shell's lots (`Taxable` in the simulator's shell) realize each sale into the year's gains and rows,
-which the shell lends them for the order (`Spec.lend`, `Spec.kept`). The model of the shell's call
-(`inheritingListed`) hands the sale the lent gains and rows and the terms of the month's date, with the
-shell's fresh loss pools and flags, and keeps the gains and rows that come back. Recording a sale's row
-cannot fail, so the sale asks for no room in the rows it is handed.
+The lots realize each sale into the year's gains and rows, which the ledger lends them for the order
+(`Spec.lend`, `Spec.kept`), on the terms of the month's day, and date each pool sold at a loss
+(`inheritingLots_sell`). Recording a sale's row cannot fail, so the sale asks for no room in the rows it
+is handed.
 -/
 
 @[expose] public section
@@ -1283,30 +1283,91 @@ theorem sold_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) {lots lots' 
 
 end Lift
 
-/-- The real taxable lots' listed sale: `lots::sell_listed` of the sleeve's index and shards at the
-month's exchange rate and the terms of the month's day (`terms`, the books' `SaleDay`), handed the
-gains and rows the shell lent the lots; the lots keep the new index and shards and what the sale
-realized into the gains and rows. The loss pools and flags are the shell's fresh ones. -/
-def inheritingListed {T : Type} (TI : books.lots.Terms T) (terms : U64 → T)
-    (lots : Inheriting) (s : Usize) (picks : Slice books.lots.Pick) (q : U64) :
-    Result (Option U64 × Inheriting) :=
-  if h : s.val < 2 then do
-    let (paid, index', shards', gains', rows', _, _) ← books.lots.sell_listed saleBook poolBook TI
-      (lots.sleeves ⟨s.val, h⟩).index (lots.sleeves ⟨s.val, h⟩).shards picks q lots.fx (terms lots.day)
-      lots.gains lots.rows (alloc.vec.Vec.new Usize) (alloc.vec.Vec.new (Array Bool 2#usize))
-    Result.ok (paid, { lots.withSleeve ⟨s.val, h⟩ index' shards' with gains := gains', rows := rows' })
-  else Result.fail Error.panic
+open SaleTerms
+
+/-- `losses` with each of the pools in `lost` last lost on `day`. -/
+def Dates (losses losses' : List (Option U64)) (lost : List ℕ) (day : U64) : Prop :=
+  losses'.length = losses.length ∧ ∀ p < losses.length, losses'[p]? = if p ∈ lost then some (some day) else losses[p]?
+
+/-- **Each pool a sale lost on has the day as its last loss**, and no other pool's changes. -/
+theorem date_losses_spec (losses : alloc.vec.Vec (Option U64)) (lost : alloc.vec.Vec Usize) (day : U64) :
+    books.lots.date_losses losses lost day ⦃ out => Dates losses.val out.val (lost.val.map (·.val)) day ⦄ := by
+  unfold books.lots.date_losses books.lots.date_losses_loop
+  apply loop.spec_decr_nat (measure := fun (_, i) => lost.length - i.val)
+    (inv := fun (now, i) => i.val ≤ lost.length ∧ Dates losses.val now.val ((lost.val.take i.val).map (·.val)) day)
+  · rintro ⟨now, i⟩ ⟨le, len, so⟩
+    unfold books.lots.date_losses_loop.body
+    simp only
+    split_ifs with lt
+    · have lt' : i.val < lost.length := by scalar_tac
+      step as ⟨pool, hpool⟩
+      have next : ∀ now' : alloc.vec.Vec (Option U64), now'.val.length = losses.val.length →
+          (∀ p < losses.val.length, now'.val[p]? = if p = pool.val then some (some day) else now.val[p]?) →
+          Dates losses.val now'.val ((lost.val.take (i.val + 1)).map (·.val)) day := by
+        intro now' len' at'
+        refine ⟨len', fun p hp => ?_⟩
+        have taken : (lost.val.take (i.val + 1)).map (·.val) = (lost.val.take i.val).map (·.val) ++ [pool.val] := by
+          rw [List.take_add_one, List.getElem?_eq_getElem lt', List.map_append, hpool]; rfl
+        rw [at' p hp, so p hp, taken]
+        simp only [List.mem_append, List.mem_singleton]
+        split_ifs <;> first | rfl | (exfalso; tauto)
+      split_ifs with inside
+      · simp only [vec_mut now pool (by scalar_tac), bind_ok]
+        step as ⟨i', hi'⟩
+        refine ⟨by omega, ?_, by omega⟩
+        rw [hi']
+        refine next _ (by simp [len]) fun p hp => ?_
+        by_cases e : p = pool.val
+        · subst e; simp [len ▸ hp]
+        · simp [e, Ne.symm e]
+      · step as ⟨i', hi'⟩
+        refine ⟨by omega, ?_, by omega⟩
+        rw [hi']
+        exact next now len fun p hp => by
+          rw [ite_eq_right]
+          rintro rfl
+          exact inside (by scalar_tac)
+    · have e : i.val = lost.val.length := by scalar_tac
+      simp only [WP.spec_ok]
+      rw [e, List.take_length] at so
+      exact ⟨len, so⟩
+  · exact ⟨by simp, rfl, by simp⟩
+
+/-- **A listed sale of the real lots** (`Lots for Held`) is `lots::sell_listed` of the sleeve's index and
+shards at the lots' rate, on the terms of their day, into their gains and rows; and each pool it lost on
+is dated that day. -/
+theorem inheritingLots_sell (lots : Inheriting) (s : Usize) (hs : s.val < 2) (picks : Slice books.lots.Pick)
+    (q : U64) {paid index' shards' gains' rows' lost flags}
+    (sale : books.lots.sell_listed saleBook poolBook saleTerms (lots.sleeves ⟨s.val, hs⟩).index
+      (lots.sleeves ⟨s.val, hs⟩).shards picks q lots.fx lots.day lots.gains lots.rows (alloc.vec.Vec.new Usize)
+      (alloc.vec.Vec.new (Array Bool 2#usize)) = .ok (paid, index', shards', gains', rows', lost, flags)) :
+    ∃ losses', Dates (lots.pair.val[s.val]'(by simpa using hs)).losses.val losses'.val (lost.val.map (·.val)) lots.day ∧
+      inheritingLots.sell_listed lots s picks q = .ok (paid,
+        { lots.withSleeve ⟨s.val, hs⟩ index' shards' losses' with gains := gains', rows := rows' }) := by
+  obtain ⟨losses', eq, dated⟩ := spec_ok_val (date_losses_spec (lots.pair.val[s.val]'(by simpa using hs)).losses lost lots.day)
+  refine ⟨losses', dated, ?_⟩
+  have call : inheritingLots.sell_listed lots s picks q = (do
+      let (paid, index', shards', gains', rows', lost, _) ← books.lots.sell_listed saleBook poolBook saleTerms
+        (lots.sleeves ⟨s.val, hs⟩).index (lots.sleeves ⟨s.val, hs⟩).shards picks q lots.fx lots.day lots.gains
+        lots.rows (alloc.vec.Vec.new Usize) (alloc.vec.Vec.new (Array Bool 2#usize))
+      let losses' ← books.lots.date_losses (lots.pair.val[s.val]'(by simpa using hs)).losses lost lots.day
+      .ok (paid, { lots.withSleeve ⟨s.val, hs⟩ index' shards' losses' with gains := gains', rows := rows' })) := by
+    simp only [books.lots.Held.Insts.BooksPostingsLots.sell_listed, pair_index lots s hs, bind_ok, lift,
+      alloc.vec.Vec.deref_mut]
+    rfl
+  rw [call, sale, bind_ok]
+  change (do let losses' ← books.lots.date_losses _ lost lots.day; Result.ok _) = _
+  simp only [eq, bind_tc_ok]
 
 /-- **A listed sale of no picks of the real lots pays nothing**: the call answers no cents. -/
-theorem inheritingListed_none {T : Type} {TI : books.lots.Terms T} {terms : U64 → T}
-    (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+theorem inheritingListed_none
     (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (st : lots.Stand bs)
     (s : Usize) (hs : s.val < 2) (picks : Slice books.lots.Pick) (q : U64) (none : picks.val = []) :
-    ∃ lots', inheritingListed TI terms lots s picks q = Result.ok (some 0#u64, lots') := by
+    ∃ lots', inheritingLots.sell_listed lots s picks q = Result.ok (some 0#u64, lots') := by
   obtain ⟨⟨o, index', shards', g', r', l', f'⟩, hout, bm, sold, -, -, -, -, -, -, heach, hpaid, -, -, -, -, -,
       filled, -, -⟩ :=
-    spec_ok_val (sell_listed_spec TI (st ⟨s.val, hs⟩) picks q lots.fx (terms lots.day) lots.gains lots.rows
-      (alloc.vec.Vec.new Usize) (alloc.vec.Vec.new (Array Bool 2#usize)) (hlong lots.day))
+    spec_ok_val (sell_listed_spec saleTerms (st ⟨s.val, hs⟩) picks q lots.fx lots.day lots.gains lots.rows
+      (alloc.vec.Vec.new Usize) (alloc.vec.Vec.new (Array Bool 2#usize)) (saleDay_long lots.day))
   simp only at filled hpaid heach
   obtain ⟨paid, rfl⟩ := Option.isSome_iff_exists.mp (filled none)
   have nosold : sold = [] := by
@@ -1322,48 +1383,40 @@ theorem inheritingListed_none {T : Type} {TI : books.lots.Terms T} {terms : U64 
     simp at e
     scalar_tac
   subst zero
-  refine ⟨{ lots.withSleeve ⟨s.val, hs⟩ index' shards' with gains := g', rows := r' }, ?_⟩
-  simp only [inheritingListed, hs, ↓reduceDIte]
-  rw [hout]
-  simp only [bind_ok]
-  rfl
+  obtain ⟨losses', -, call⟩ := inheritingLots_sell lots s hs picks q hout
+  exact ⟨_, call⟩
 
 /-- **A listed sale of the real lots that can be met is met**: when the picks rise through the
 sleeve's tickets, each sells some units and no more than the records read for its lot, and what they
 are paid fits a `u64` (`ListedPlan`), the call answers the cents the picks are paid. -/
-theorem inheritingListed_met {T : Type} {TI : books.lots.Terms T} {terms : U64 → T}
-    (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+theorem inheritingListed_met
     (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (st : lots.Stand bs)
     (s : Usize) (hs : s.val < 2) (picks : Slice books.lots.Pick) (q : U64)
     (plan : ListedPlan (lots.sleeves ⟨s.val, hs⟩).index (lots.sleeves ⟨s.val, hs⟩).shards picks.val q.val) :
-    ∃ (paid : U64) (lots' : Inheriting), inheritingListed TI terms lots s picks q = Result.ok (some paid, lots') ∧
+    ∃ (paid : U64) (lots' : Inheriting), inheritingLots.sell_listed lots s picks q = Result.ok (some paid, lots') ∧
       paid.val = plannedPaid (lots.sleeves ⟨s.val, hs⟩).index.lots.val q.val [] picks.val ∧
       ∀ u basis, ¬ Refuses (lots.sleeves ⟨s.val, hs⟩).index u basis →
         ¬ Refuses (lots'.sleeves ⟨s.val, hs⟩).index u basis := by
   obtain ⟨⟨o, index', shards', g', r', l', f'⟩, hout, bm, sold, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
       planned, room, -⟩ :=
-    spec_ok_val (sell_listed_spec TI (st ⟨s.val, hs⟩) picks q lots.fx (terms lots.day) lots.gains lots.rows
-      (alloc.vec.Vec.new Usize) (alloc.vec.Vec.new (Array Bool 2#usize)) (hlong lots.day))
+    spec_ok_val (sell_listed_spec saleTerms (st ⟨s.val, hs⟩) picks q lots.fx lots.day lots.gains lots.rows
+      (alloc.vec.Vec.new Usize) (alloc.vec.Vec.new (Array Bool 2#usize)) (saleDay_long lots.day))
   obtain ⟨paid, rfl, hpaid⟩ := planned plan
-  refine ⟨paid, { lots.withSleeve ⟨s.val, hs⟩ index' shards' with gains := g', rows := r' }, ?_, hpaid,
-    fun u basis takes => ?_⟩
-  on_goal 2 => simpa [Inheriting.withSleeve] using room u basis takes
-  simp only [inheritingListed, hs, ↓reduceDIte]
-  rw [hout]
-  simp only [bind_ok]
-  rfl
+  obtain ⟨losses', -, call⟩ := inheritingLots_sell lots s hs picks q hout
+  refine ⟨paid, _, call, hpaid, fun u basis takes => ?_⟩
+  rw [Inheriting.sleeves_lent, Inheriting.sleeves_withSleeve]
+  exact room u basis takes
 
 /-- **What a listed sale does to the real lots**, from books `bs` they stand for: the call returns,
 the lots after stand for the books `bm` in the sleeve sold from and the books before in the other,
 with the same shards and purchase pool; the sleeve's shards' scripts of the lots `sold` replay from
 the books before to `bm`; the sleeve holds the units sold fewer and the other sleeve the same; and
 an answer of cash is exactly what the lots sold were paid. -/
-theorem inheritingListed_outcome {T : Type} {TI : books.lots.Terms T} {terms : U64 → T}
-    (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+theorem inheritingListed_outcome
     (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (st : lots.Stand bs)
     (s : Usize) (hs : s.val < 2) (picks : Slice books.lots.Pick) (q : U64) :
     ∃ (o : Option U64) (lots' : Inheriting) (bm : ℕ → RustSpecBooks 2 Z) (sold : List Sold),
-      inheritingListed TI terms lots s picks q = Result.ok (o, lots') ∧
+      inheritingLots.sell_listed lots s picks q = Result.ok (o, lots') ∧
       lots'.Stand (Function.update bs ⟨s.val, hs⟩ bm) ∧
       (∀ t : Fin 2, t ≠ ⟨s.val, hs⟩ → lots'.sleeves t = lots.sleeves t) ∧
       (lots'.sleeves ⟨s.val, hs⟩).shards.length = (lots.sleeves ⟨s.val, hs⟩).shards.length ∧
@@ -1382,7 +1435,7 @@ theorem inheritingListed_outcome {T : Type} {TI : books.lots.Terms T} {terms : U
       lots'.day = lots.day ∧ lots'.fx = lots.fx ∧
       (lots'.sleeves ⟨s.val, hs⟩).index.lots.val.Sublist (lots.sleeves ⟨s.val, hs⟩).index.lots.val ∧
       lots'.steps = lots.steps ∧
-      (∀ x ∈ sold, TI.long (terms lots.day) x.ticket.metadata.day = .ok x.long) ∧
+      (∀ x ∈ sold, saleTerms.long lots.day x.ticket.metadata.day = .ok x.long) ∧
       (lots.fx.val ≠ 0 → ∀ k t, Year.rowsOf lots'.rows k t =
         (Year.rowsOf lots.rows k t ++
           sold.flatMap fun x => rowsFor lots.fx.val (if x.long then 1 else 0) x.changes k t).take Usize.max) ∧
@@ -1393,23 +1446,16 @@ theorem inheritingListed_outcome {T : Type} {TI : books.lots.Terms T} {terms : U
   have st0 := st ⟨s.val, hs⟩
   obtain ⟨⟨o, index', shards', g', r', l', f'⟩, hout, bm, sold, w, li, hlen, hpool, -, htotal, heach, hpaid, hheld,
       hrows, hcells, -, -, -, -, -, hsub, hrep⟩ :=
-    spec_ok_val (sell_listed_spec TI st0 picks q lots.fx (terms lots.day) lots.gains lots.rows (alloc.vec.Vec.new Usize)
-      (alloc.vec.Vec.new (Array Bool 2#usize)) (hlong lots.day))
+    spec_ok_val (sell_listed_spec saleTerms st0 picks q lots.fx lots.day lots.gains lots.rows (alloc.vec.Vec.new Usize)
+      (alloc.vec.Vec.new (Array Bool 2#usize)) (saleDay_long lots.day))
   simp only at w li hlen hpool hpaid
-  have hcall : inheritingListed TI terms lots s picks q =
-      Result.ok (o, ({ lots.withSleeve ⟨s.val, hs⟩ index' shards' with gains := g', rows := r' } : Inheriting)) := by
-    simp only [inheritingListed, hs, ↓reduceDIte]
-    rw [hout]
-    simp only [bind_ok]
-    rfl
-
-  have hsl : ∀ t : Fin 2, t ≠ ⟨s.val, hs⟩ →
-      (({ lots.withSleeve ⟨s.val, hs⟩ index' shards' with gains := g', rows := r' } : Inheriting)).sleeves t = lots.sleeves t := by
-    intro t ht
-    simp [Inheriting.withSleeve, Function.update_of_ne ht]
-  have hsl0 : (({ lots.withSleeve ⟨s.val, hs⟩ index' shards' with gains := g', rows := r' } : Inheriting)).sleeves ⟨s.val, hs⟩ = ⟨index', shards'⟩ := by
-    simp [Inheriting.withSleeve]
-  have st' : (({ lots.withSleeve ⟨s.val, hs⟩ index' shards' with gains := g', rows := r' } : Inheriting)).Stand (Function.update bs ⟨s.val, hs⟩ bm) := by
+  obtain ⟨losses', -, hcall⟩ := inheritingLots_sell lots s hs picks q hout
+  let after : Inheriting :=
+    { lots.withSleeve ⟨s.val, hs⟩ index' shards' losses' with gains := g', rows := r' }
+  have hsl : ∀ t : Fin 2, t ≠ ⟨s.val, hs⟩ → after.sleeves t = lots.sleeves t := fun t ht =>
+    lots.sleeves_withSleeve_ne ht ..
+  have hsl0 : after.sleeves ⟨s.val, hs⟩ = ⟨index', shards'⟩ := lots.sleeves_withSleeve ..
+  have st' : after.Stand (Function.update bs ⟨s.val, hs⟩ bm) := by
     intro t
     by_cases ht : t = ⟨s.val, hs⟩
     · subst ht
@@ -1419,7 +1465,7 @@ theorem inheritingListed_outcome {T : Type} {TI : books.lots.Terms T} {terms : U
       exact st t
   have hU : inheritingUnits lots s.val = sleeveTotal (bs ⟨s.val, hs⟩) (lots.sleeves ⟨s.val, hs⟩).shards.length :=
     inheritingUnits_eq st hs
-  have hU' : inheritingUnits (({ lots.withSleeve ⟨s.val, hs⟩ index' shards' with gains := g', rows := r' } : Inheriting)) s.val =
+  have hU' : inheritingUnits after s.val =
       sleeveTotal bm (lots.sleeves ⟨s.val, hs⟩).shards.length := by
     rw [inheritingUnits_eq st' hs, Function.update_self, hsl0]
     simp only
@@ -1448,10 +1494,10 @@ purchase pool, of exactly the units, at the day of the month, paying nothing fro
 costing `cost` in the two countries, when the units are worth `cents`; the real lots afterwards
 stand for the books after that acquisition, hold the units more in this sleeve and the same in the
 other, and have the same shards. -/
-theorem inheritingBuyUnits_outcome (listed) (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z)
+theorem inheritingBuyUnits_outcome (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z)
     (st : lots.Stand bs) (s : Usize) (hs : s.val < 2) (units q charge : U64) :
     ∃ (r : core.result.Result Unit Str) (lots' : Inheriting),
-      (inheritingLots listed).buy_units lots s units q charge = Result.ok (r, lots') ∧
+      inheritingLots.buy_units lots s units q charge = Result.ok (r, lots') ∧
       (∀ t : Fin 2, (lots'.sleeves t).index.purchase_pool = (lots.sleeves t).index.purchase_pool) ∧
       lots'.day = lots.day ∧ lots'.fx = lots.fx ∧ lots'.rows = lots.rows ∧ lots'.gains = lots.gains ∧
       ((lots' = lots ∧ ((∃ why, r = core.result.Result.Err why) ∨ (r = core.result.Result.Ok () ∧ units.val = 0))) ∨
@@ -1478,19 +1524,16 @@ theorem inheritingBuyUnits_outcome (listed) (lots : Inheriting) (bs : Fin 2 → 
   have st0 := st ⟨s.val, hs⟩
   obtain ⟨out, hout, post⟩ := spec_ok_val (buy_units_spec st0 units q charge lots.fx lots.day)
   obtain ⟨r, index', shards'⟩ := out
-  have hb : (inheritingLots listed).buy_units lots s units q charge =
+  have hb : inheritingLots.buy_units lots s units q charge =
       Result.ok (r, lots.withSleeve ⟨s.val, hs⟩ index' shards') := by
-    simp only [inheritingLots, hs, ↓reduceDIte]
-    rw [hout]
-    simp only [bind_ok]
+    rw [inheritingLots_buy _ _ hs, hout, bind_ok]
     rfl
-
   obtain ⟨hlen, hpool⟩ := buy_units_frame _ _ _ _ _ _ _ _ _ _ _ _ hout
   refine ⟨r, _, hb, ?_, rfl, rfl, rfl, rfl, ?_⟩
   · intro t
     by_cases ht : t = ⟨s.val, hs⟩
-    · subst ht; simpa [Inheriting.withSleeve] using hpool
-    · simp [Inheriting.withSleeve, Function.update_of_ne ht]
+    · subst ht; simpa using hpool
+    · simp [ht]
   have same : ∀ (h1 : index' = (lots.sleeves ⟨s.val, hs⟩).index) (h2 : shards' = (lots.sleeves ⟨s.val, hs⟩).shards),
       lots.withSleeve ⟨s.val, hs⟩ index' shards' = lots := by
     intro h1 h2; subst h1 h2; exact Inheriting.withSleeve_self lots _
@@ -1679,23 +1722,14 @@ theorem foldl_saleCells (fx k : ℕ) :
     · rw [ih.1 t ht, one.1 t ht]; ring
     · rw [ih.2, one.2]; ring
 
-/-- **The shell's holding terms are the law's**: on a sale dated `d` of a lot acquired on `day`, the terms
-call the lot long-term exactly when the law's holding period does. The books' terms `SaleDay` do
-(`SaleTerms.saleDay_longAgrees`). -/
-def LongAgrees {T : Type} (TI : books.lots.Terms T) (terms : U64 → T) : Prop :=
-  ∀ (d day : U64) (date acq : Date), date.days = d.val → acq.days = day.val →
-    TI.long (terms d) day = Result.ok (Law.US.classifyHoldingPeriod acq date == .longTerm)
-
 /-- **`ListedJournal.listed_entries`, for the real sleeves**, from the listed sale's statement and
 the reading (`sold_entries`). -/
-theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : U64 → T}
-    (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
-    (hterm : LongAgrees TI terms)
+theorem inheriting_listed_entries
     (R : Reading J P Sec N) (pool : Fin 2 → ℕ) :
     ∀ lots, (inheritingSpec (W := W) (Z := Z) R pool).LInv lots →
       ∀ (s : Usize) (picks : Slice books.lots.Pick) (q : U64) (hs : s.val < 2),
       ∃ (o : Option U64) (lots' : Inheriting) (sold : ℕ),
-        inheritingListed TI terms lots s picks q = Result.ok (o, lots') ∧
+        inheritingLots.sell_listed lots s picks q = Result.ok (o, lots') ∧
         (inheritingSpec (W := W) (Z := Z) R pool).LInv lots' ∧
         inheritingUnits lots' s.val + sold = inheritingUnits lots s.val ∧
         (∀ t, t < 2 → t ≠ s.val → inheritingUnits lots' t = inheritingUnits lots t) ∧
@@ -1731,7 +1765,7 @@ theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : 
               b'.holdings.cash a = b.holdings.cash a := by
   intro lots ⟨bs0, st0, hpool⟩ s picks q hs
   obtain ⟨o, lots', bm0, sold0, hc, st0', hsl, -, hpl, -, -, hunits0, -, -, -, -, hother, hday, hfx, -, -, -, -, -⟩ :=
-    inheritingListed_outcome hlong lots bs0 st0 s hs picks q
+    inheritingListed_outcome lots bs0 st0 s hs picks q
   refine ⟨o, lots', (sold0.map (·.shares)).sum, hc, ⟨_, st0', fun t => ?_⟩, hunits0, hother,
     by simp [inheritingSpec, hday], by simp [inheritingSpec, hfx], by simp [inheritingSpec, hfx],
     fun t ht hne picks' q' charge pr => ?_, ?_⟩
@@ -1746,7 +1780,7 @@ theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : 
   intro exchange b ⟨bs, slotOf, st, ag, own, dt⟩
   obtain ⟨o1, lots1, bm, sold, hc1, st', hsl1, hlen, -, hrunS, hbound, hunits, hpaid, hmem, heach, halign, -, -, hfx1,
       hsub, -, hlg, hrows, hcells, hrep⟩ :=
-    inheritingListed_outcome hlong lots bs st s hs picks q
+    inheritingListed_outcome lots bs st s hs picks q
   rw [hc] at hc1
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hc1)
   obtain ⟨pieces, b', k, hpieces, shares, proceeds, run, rep, cash, others⟩ :=
@@ -1770,7 +1804,7 @@ theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : 
         some (some y) → x.long = Books.heldLong y date := by
       intro x hx y hy
       have dy := dt ⟨s.val, hs⟩ x.ticket (hmem x hx) y hy
-      have e := (hlg x hx).symm.trans (hterm lots.day x.ticket.metadata.day date y.acquired hdate dy)
+      have e := (hlg x hx).symm.trans (saleDay_longAgrees lots.day x.ticket.metadata.day date y.acquired hdate dy)
       simpa [Books.heldLong] using e
     have grouped : ((List.range (lots.sleeves ⟨s.val, hs⟩).shards.length).flatMap fun i =>
         sold.filter fun x => x.ticket.pool.val / 8 = i).Perm sold := by
@@ -1824,11 +1858,11 @@ theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : 
 
 /-- **`ListedJournal.units_entries`, for the real sleeves**, from the purchase's statement and the
 reading (`received_entries`). -/
-theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (listed) :
+theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) :
     ∀ lots, (inheritingSpec (W := W) (Z := Z) R pool).LInv lots →
       ∀ (s : Usize) (units q charge : U64) (hs : s.val < 2),
       ∃ (r : core.result.Result Unit Str) (lots' : Inheriting),
-        (inheritingLots listed).buy_units lots s units q charge = Result.ok (r, lots') ∧
+        inheritingLots.buy_units lots s units q charge = Result.ok (r, lots') ∧
         (inheritingSpec (W := W) (Z := Z) R pool).LInv lots' ∧
         (∀ t, t < 2 → t ≠ s.val → inheritingUnits lots' t = inheritingUnits lots t) ∧
         (inheritingSpec (W := W) (Z := Z) R pool).day lots' = (inheritingSpec (W := W) (Z := Z) R pool).day lots ∧
@@ -1857,7 +1891,7 @@ theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) 
                 b'.holdings.cash a = b.holdings.cash a) := by
   intro lots ⟨bs0, st0, hlpool⟩ s units q charge hs
   obtain ⟨r, lots', hb, hpl, hday, hfx, hrw, hgw, out0⟩ :=
-    inheritingBuyUnits_outcome listed lots bs0 st0 s hs units q charge
+    inheritingBuyUnits_outcome lots bs0 st0 s hs units q charge
   have hp' : ∀ t, (lots'.sleeves t).index.purchase_pool.val = pool t := fun t => by rw [hpl t]; exact hlpool t
   refine ⟨r, lots', hb, ?_, ?_, by simp [inheritingSpec, hday], by simp [inheritingSpec, hfx],
     by simp [inheritingSpec, hfx], ⟨⟨hfx, fun _ _ k t _ _ => ?_⟩, fun _ => hgw ▸ CellsGrow.refl R lots.gains⟩, ?_, ?_, ?_⟩
@@ -1880,7 +1914,7 @@ theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) 
     · omega
     · exact hun
   intro b ⟨bs, slotOf, st, ag, own, dt⟩
-  obtain ⟨r1, lots1, hb1, -, -, -, -, -, out⟩ := inheritingBuyUnits_outcome listed lots bs st s hs units q charge
+  obtain ⟨r1, lots1, hb1, -, -, -, -, -, out⟩ := inheritingBuyUnits_outcome lots bs st s hs units q charge
   rw [hb] at hb1
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hb1)
   rcases out with ⟨rfl, h1 | ⟨-, hz⟩⟩ |
@@ -1904,21 +1938,18 @@ theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) 
 and that cost in Canadian cents at the lots' rate (`canadian`) fit, and which the sleeve's index takes
 (not `Refuses`: the units, the cost and the sleeve's totals after them fit, and the index has room for
 one more receipt). -/
-theorem inheriting_buy_ok (listed) (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z)
+theorem inheriting_buy_ok (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z)
     (st : lots.Stand bs) (s : Usize) (hs : s.val < 2) (units q charge cents canadian : U64)
     (hz : 0 < units.val) (hc : (worthV units.val q.val).map (· + charge.val) = some cents.val)
     (hcv : convertV cents.val lots.fx.val = some canadian.val)
     (takes : ¬ Refuses (lots.sleeves ⟨s.val, hs⟩).index units (Std.Array.make 2#usize [cents, canadian])) :
-    ∃ lots', (inheritingLots listed).buy_units lots s units q charge = Result.ok (.Ok (), lots') := by
+    ∃ lots', inheritingLots.buy_units lots s units q charge = Result.ok (.Ok (), lots') := by
   obtain ⟨out, hout, post⟩ := spec_ok_val (buy_units_spec (st ⟨s.val, hs⟩) units q charge lots.fx lots.day)
   obtain ⟨r, index', shards'⟩ := out
-  have hb : (inheritingLots listed).buy_units lots s units q charge =
+  have hb : inheritingLots.buy_units lots s units q charge =
       Result.ok (r, lots.withSleeve ⟨s.val, hs⟩ index' shards') := by
-    simp only [inheritingLots, hs, ↓reduceDIte]
-    rw [hout]
-    simp only [bind_ok]
+    rw [inheritingLots_buy _ _ hs, hout, bind_ok]
     rfl
-
   obtain ⟨w, hw, hwc⟩ := Option.map_eq_some_iff.mp hc
   rcases post with ⟨hz0, -⟩ | ⟨-, big, -⟩ | ⟨-, ⟨c, hw', -, none⟩, -⟩ | ⟨-, cents', canadian', acquired, hw', hcv', -, rp⟩
   · omega
@@ -1942,33 +1973,28 @@ theorem inheriting_buy_ok (listed) (lots : Inheriting) (bs : Fin 2 → ℕ → R
       exact ⟨_, hb⟩
 
 /-- **The real lots meet the contract of a listed order.** The listed sale's statement is discharged
-by `sell_listed_spec`, the purchase's by `buy_units_spec`; the one hypothesis is `hlong`, a fact about
-the constant `terms`. -/
-theorem inheritingListedJournal {T : Type} {TI : books.lots.Terms T} {terms : U64 → T}
-    (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
-    (hterm : LongAgrees TI terms)
+by `sell_listed_spec`, the purchase's by `buy_units_spec`. -/
+theorem inheritingListedJournal
     (R : Reading J P Sec N) (pool : Fin 2 → ℕ) :
     Execute.ListedJournal
-      (inheritingLots (inheritingListed TI terms))
+      inheritingLots
       inheritingUnits (inheritingSpec (W := W) (Z := Z) R pool) where
-  listed_entries := inheriting_listed_entries hlong hterm R pool
+  listed_entries := inheriting_listed_entries R pool
   listed_none lots hI s picks q hs none := by
-    obtain ⟨o, lots', -, hcall, hinv, -⟩ := inheriting_listed_entries hlong hterm R pool lots hI s
+    obtain ⟨o, lots', -, hcall, hinv, -⟩ := inheriting_listed_entries R pool lots hI s
       picks q hs
     obtain ⟨bs, st, -⟩ := hI
-    obtain ⟨lots'', hnone⟩ := inheritingListed_none hlong lots bs st s hs picks q none
+    obtain ⟨lots'', hnone⟩ := inheritingListed_none lots bs st s hs picks q none
     have e := hcall.symm.trans hnone
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective e)
     exact ⟨lots', hcall, hinv⟩
-  units_entries := inheriting_units_entries R pool _
+  units_entries := inheriting_units_entries R pool
 
 /-- **`execute`, of the real lots.** `execute_spec` with the real sleeves for the taxable lots: for
 lots in the invariant, a taxable index that is the books' taxable account and one of the ledger's
 accounts, and accounts no more than the books', the order returns and is as `execute_spec` says. No
-hypothesis is left about the lots but their invariant and `hlong`. -/
-theorem execute_real {T : Type} {TI : books.lots.Terms T} {terms : U64 → T}
-    (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
-    (hterm : LongAgrees TI terms)
+hypothesis is left about the lots but their invariant. -/
+theorem execute_real
     (R : Reading J P Sec N) (pool : Fin 2 → ℕ)
     (cash : books.ledger.Cash) (who : books.ledger.Who) (lots : Inheriting)
     (taxable month : Usize) (quote : Array U64 2#usize) (order : books.ledger.Order)
@@ -1976,7 +2002,7 @@ theorem execute_real {T : Type} {TI : books.lots.Terms T} {terms : U64 → T}
     (htax : taxable.val = R.taxable.val)
     (ha : taxable.val < cash.accounts.val.length) (hlN : cash.accounts.val.length ≤ N) :
     books.ledger.execute
-        (inheritingLots (inheritingListed TI terms))
+        inheritingLots
         cash who lots taxable month quote order ⦃ p =>
       (inheritingSpec (W := W) (Z := Z) R pool).LInv p.2.2.2 ∧ p.2.2.1 = { who with tax_month := month } ∧
       p.2.1 = { cash with accounts := p.2.1.accounts } ∧
@@ -1986,11 +2012,11 @@ theorem execute_real {T : Type} {TI : books.lots.Terms T} {terms : U64 → T}
           inheritingUnits taxable cash.accounts lots quote order p.2.1.accounts p.2.2.2 ex) ∧
       (∀ ex, p.1 = .Ok ex →
         Execute.Runs (inheritingSpec (W := W) (Z := Z) R pool)
-          (inheritingLots (inheritingListed TI terms)) cash.accounts lots quote order p.2.1.accounts
+          inheritingLots cash.accounts lots quote order p.2.1.accounts
           p.2.2.2 ex) ∧
       (¬ Execute.OrderFits taxable cash.accounts order →
         p.1 = .Err .Range ∧ p.2.1 = cash ∧ p.2.2.2 = lots) ⦄ :=
-  Execute.execute_spec (inheritingListedJournal hlong hterm R pool) cash who lots taxable month quote order hI
+  Execute.execute_spec (inheritingListedJournal R pool) cash who lots taxable month quote order hI
     htax ha hlN
 
 /-- A purchase of whole units in sleeve `s` of the real lots `lots` that the lots take: no units,
@@ -2002,12 +2028,12 @@ def RealBuy (lots : Inheriting) (s : Fin 2) (units q charge : U64) : Prop :=
 
 /-- A purchase leaves the real lots standing for some books, with the other sleeve and the rate as
 they were. -/
-theorem inheriting_buy_frame (listed) (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z)
+theorem inheriting_buy_frame (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z)
     (st : lots.Stand bs) (s : Usize) (hs : s.val < 2) (units q charge : U64) {r} {lots' : Inheriting}
-    (call : (inheritingLots listed).buy_units lots s units q charge = Result.ok (r, lots')) :
+    (call : inheritingLots.buy_units lots s units q charge = Result.ok (r, lots')) :
     (∃ bs' : Fin 2 → ℕ → RustSpecBooks 2 Z, lots'.Stand bs') ∧
       (∀ t : Fin 2, t ≠ ⟨s.val, hs⟩ → lots'.sleeves t = lots.sleeves t) ∧ lots'.fx = lots.fx := by
-  obtain ⟨r', lots'', call', -, -, fx, -, -, outcome⟩ := inheritingBuyUnits_outcome listed lots bs st s hs units q charge
+  obtain ⟨r', lots'', call', -, -, fx, -, -, outcome⟩ := inheritingBuyUnits_outcome lots bs st s hs units q charge
   obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective (call.symm.trans call'))
   refine ⟨?_, ?_, fx⟩
   · rcases outcome with ⟨rfl, -⟩ | ⟨-, -, _, _, _, _, _, -, -, -, -, -, st', -⟩
@@ -2018,7 +2044,7 @@ theorem inheriting_buy_frame (listed) (lots : Inheriting) (bs : Fin 2 → ℕ �
     · exact other
 
 /-- A real purchase that the lots take and whose cost fits the cash fits it (`Execute.BuyFits`). -/
-theorem realBuy_fits (listed) (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (st : lots.Stand bs)
+theorem realBuy_fits (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (st : lots.Stand bs)
     (s : Usize) (hs : s.val < 2) (units q charge : U64) (cash : ℕ) (next : Inheriting → ℕ → Prop)
     (buy : RealBuy lots ⟨s.val, hs⟩ units q charge) (cost : ℕ)
     (hcost : Execute.costV units.val q.val charge.val = some cost) (le : cost ≤ cash)
@@ -2026,7 +2052,7 @@ theorem realBuy_fits (listed) (lots : Inheriting) (bs : Fin 2 → ℕ → RustSp
       (∃ bs' : Fin 2 → ℕ → RustSpecBooks 2 Z, lots'.Stand bs') →
       (∀ t : Fin 2, t ≠ ⟨s.val, hs⟩ → lots'.sleeves t = lots.sleeves t) → lots'.fx = lots.fx →
       next lots' (cash - cost)) :
-    Execute.BuyFits (inheritingLots listed) lots s units q charge cash next := by
+    Execute.BuyFits inheritingLots lots s units q charge cash next := by
   rcases buy with hz | ⟨cents, canadian, hc, hcv, takes⟩
   · have : cost = 0 := by simp [Execute.costV, hz] at hcost; omega
     subst this
@@ -2035,9 +2061,9 @@ theorem realBuy_fits (listed) (lots : Inheriting) (bs : Fin 2 → ℕ → RustSp
     · have : cost = 0 := by simp [Execute.costV, hz] at hcost; omega
       subst this
       exact .inl ⟨hz, by simpa using hnext lots (fun _ => rfl) ⟨bs, st⟩ (fun _ _ => rfl) rfl⟩
-    obtain ⟨lots', call⟩ := inheriting_buy_ok listed lots bs st s hs units q charge cents canadian
+    obtain ⟨lots', call⟩ := inheriting_buy_ok lots bs st s hs units q charge cents canadian
       (Nat.pos_of_ne_zero hz) hc hcv takes
-    obtain ⟨stood, other, fx⟩ := inheriting_buy_frame listed lots bs st s hs units q charge call
+    obtain ⟨stood, other, fx⟩ := inheriting_buy_frame lots bs st s hs units q charge call
     exact .inr ⟨cost, lots', Nat.pos_of_ne_zero hz, hcost, le, call,
       hnext lots' (fun h => absurd h hz) stood other fx⟩
 
@@ -2054,8 +2080,7 @@ invariant and a plan that fits and trades through to `A1`: each sleeve's picks a
 meet (`ListedPlan`), paying what `plannedPaid` says; each sleeve's purchase is one the lots take
 (`RealBuy`), costing `cost0` and `cost1`; the taxable account's cash with what the sales pay fits a
 `u64` and covers the fee and both purchases. -/
-theorem real_order_returns {T : Type} {TI : books.lots.Terms T} {terms : U64 → T}
-    (hlong : ∀ d day, ∃ b, TI.long (terms d) day = Result.ok b)
+theorem real_order_returns
     (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (lots : Inheriting)
     (accounts : alloc.vec.Vec books.postings.Account)
     (taxable : Usize) (quote : Array U64 2#usize) (order : books.ledger.Order)
@@ -2078,26 +2103,26 @@ theorem real_order_returns {T : Type} {TI : books.lots.Terms T} {terms : U64 →
     (covers : order.fee.val + cost1 + cost0 ≤ cashAt A1.val taxable.val +
       plannedPaid (lots.sleeves 0).index.lots.val quote.val[0]!.val [] (alloc.vec.Vec.deref order.sales.val[0]!).val +
       plannedPaid (lots.sleeves 1).index.lots.val quote.val[1]!.val [] (alloc.vec.Vec.deref order.sales.val[1]!).val) :
-    Execute.OrderReturns (inheritingLots (inheritingListed TI terms)) lots accounts taxable quote order := by
+    Execute.OrderReturns inheritingLots lots accounts taxable quote order := by
   obtain ⟨bs, st, -⟩ := hI
   have h0 : books.postings.STOCK.val < 2 := by simp [books.postings.STOCK]
   have h1 : books.postings.BOND.val < 2 := by simp [books.postings.BOND]
   have f0 : (⟨books.postings.STOCK.val, h0⟩ : Fin 2) = 0 := Fin.ext (by simp [books.postings.STOCK])
   have f1 : (⟨books.postings.BOND.val, h1⟩ : Fin 2) = 1 := Fin.ext (by simp [books.postings.BOND])
   -- the stock sale
-  obtain ⟨paid0, lots1, call0, hpaid0, room0⟩ := inheritingListed_met hlong lots bs st
+  obtain ⟨paid0, lots1, call0, hpaid0, room0⟩ := inheritingListed_met lots bs st
     books.postings.STOCK h0 _ _ (by rw [f0]; exact plan0)
   obtain ⟨o, lots1', bm1, sold1, call0', st1, other1, -, -, -, -, -, -, -, -, -, -, -, fx1, -, -, -, -, -⟩ :=
-    inheritingListed_outcome hlong lots bs st books.postings.STOCK h0
+    inheritingListed_outcome lots bs st books.postings.STOCK h0
       (alloc.vec.Vec.deref order.sales.val[0]!) quote.val[0]!
   obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective (call0.symm.trans call0'))
   rw [f0] at hpaid0 room0 other1
   have s11 : lots1.sleeves 1 = lots.sleeves 1 := other1 1 (by decide)
   -- the bond sale
-  obtain ⟨paid1, lots2, call1, hpaid1, room1⟩ := inheritingListed_met hlong lots1 _ st1
+  obtain ⟨paid1, lots2, call1, hpaid1, room1⟩ := inheritingListed_met lots1 _ st1
     books.postings.BOND h1 _ _ (by rw [f1, s11]; exact plan1)
   obtain ⟨o', lots2', bm2, sold2, call1', st2, other2, -, -, -, -, -, -, -, -, -, -, -, fx2, -, -, -, -, -⟩ :=
-    inheritingListed_outcome hlong lots1 _ st1 books.postings.BOND h1
+    inheritingListed_outcome lots1 _ st1 books.postings.BOND h1
       (alloc.vec.Vec.deref order.sales.val[1]!) quote.val[1]!
   obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective (call1.symm.trans call1'))
   rw [f1, s11] at hpaid1
@@ -2110,7 +2135,7 @@ theorem real_order_returns {T : Type} {TI : books.lots.Terms T} {terms : U64 →
     refine RealBuy.mono (fx2.trans fx1) (fun u basis takes => room1 u basis ?_) buy1
     rw [s11]
     exact takes
-  refine realBuy_fits _ lots2 _ st2 books.postings.BOND h1 _ _ _ _ _ bond cost1 hcost1 (by omega) ?_
+  refine realBuy_fits lots2 _ st2 books.postings.BOND h1 _ _ _ _ _ bond cost1 hcost1 (by omega) ?_
   rintro lots3 - ⟨bs3, st3⟩ other3 fx3
   rw [f1] at other3
   have stock : RealBuy lots3 ⟨books.postings.STOCK.val, h0⟩ order.buys.val[0]! quote.val[0]!
@@ -2119,7 +2144,7 @@ theorem real_order_returns {T : Type} {TI : books.lots.Terms T} {terms : U64 →
     refine RealBuy.mono (fx3.trans (fx2.trans fx1)) (fun u basis takes => ?_) buy0
     rw [other3 0 (by decide), s20]
     exact room0 u basis takes
-  exact realBuy_fits _ lots3 bs3 st3 books.postings.STOCK h0 _ _ _ _ _ stock cost0 hcost0 (by omega)
+  exact realBuy_fits lots3 bs3 st3 books.postings.STOCK h0 _ _ _ _ _ stock cost0 hcost0 (by omega)
     fun _ _ _ _ _ => trivial
 
 end SaleLift

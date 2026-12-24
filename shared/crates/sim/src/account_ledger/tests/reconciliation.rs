@@ -96,7 +96,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
                     let canada = book.state.owing.this.demanded[books::paying::CANADA];
                     near(book.pending(), bill - canada as f64 / 100.);
                     let cash = book.state.cash.accounts[book.taxable].cash as f64 / 100.;
-                    *april = (book.books[STOCK].units(), cash, book.gains());
+                    *april = (book.books.pair[STOCK].units(), cash, book.gains());
                 }
                 _ => {}
             }
@@ -147,7 +147,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
     // Ten percent of the proceeds is basis. A partial sale removes only whole
     // cents of that cost, carrying the fraction with the remaining lot.
     let (units, cash, gains) = april;
-    let sold = units - scheduled.books[STOCK].units();
+    let sold = units - scheduled.books.pair[STOCK].units();
     assert_eq!(sold.fract(), 0.);
     let proceeds = 2. * sold;
     let needed = bill + us + 100. - cash;

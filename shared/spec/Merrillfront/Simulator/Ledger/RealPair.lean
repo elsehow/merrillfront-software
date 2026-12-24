@@ -46,7 +46,7 @@ structure LawOk {J P Sec : Type} {N : ℕ} {Item : Type} (c : Run J P Sec N Item
   ca_view : ∀ yr n f, (L.ca yr n).view f = ⟨true, f.spouse⟩
 
 /-- **The run as the month `m` reads it, the exchange rate moving from month to month**: `rate m` is the
-rate the month `m` begins at, the rate of the shell's last close (`owners.rs`, `pass_at_death`). The open year
+rate the month `m` begins at, the rate of the last close (`ledger::end_month`). The open year
 is read at the month's rate, which the estimate is made at (`begin_month`), and a year before it at the
 rate the next January begins at, December's close's. -/
 def _root_.Merrillfront.Simulator.Ledger.HouseholdYear.Run.at {J P Sec Item : Type} {N : ℕ}

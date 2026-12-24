@@ -6,9 +6,8 @@ public import Merrillfront.Simulator.Ledger.Sleeves
 /-!
 # The taxable lots' units and purchases, for the real sleeves
 
-The shell's `Taxable` lots (`Lots for Taxable`) reach the sleeve's `lots::sell_listed` and
-`lots::buy_units` at the month's exchange rate and date. Here that is the model `inheritingLots`, with
-the listed sale left as a parameter (it is another proof's). The units of sleeve `s` are the index's
+The ledger's lots (`Lots for Held`) reach the sleeve's `lots::sell_listed` and `lots::buy_units` at the
+month's exchange rate and day. The units of sleeve `s` are the index's
 totals of the two owners.
 -/
 
@@ -26,18 +25,19 @@ def inheritingUnits (lots : Inheriting) (s : ℕ) : ℕ :=
   if h : s < 2 then ((lots.sleeves ⟨s, h⟩).index.totals.val[0]!).1.val +
     ((lots.sleeves ⟨s, h⟩).index.totals.val[1]!).1.val else 0
 
-/-- The real taxable lots as the postings reach them: `lots::buy_units` of the sleeve's index and
-shards at the month's exchange rate and day; the listed sale is `listed`. -/
-def inheritingLots
-    (listed : Inheriting → Usize → Slice books.lots.Pick → U64 → Result (Option U64 × Inheriting)) :
-    books.postings.Lots Inheriting where
-  sell_listed := listed
-  buy_units lots s units q charge :=
-    if h : s.val < 2 then do
-      let (r, index', shards') ← books.lots.buy_units intake poolBook (lots.sleeves ⟨s.val, h⟩).index
-        (lots.sleeves ⟨s.val, h⟩).shards units q charge lots.fx lots.day
-      Result.ok (r, { lots with sleeves := Function.update lots.sleeves ⟨s.val, h⟩ ⟨index', shards'⟩ })
-    else Result.fail Error.panic
+/-- The real taxable lots as the postings reach them (`Lots for Held`). -/
+abbrev inheritingLots : books.postings.Lots Inheriting :=
+  books.lots.Held.Insts.BooksPostingsLots saleBook poolBook intake
+
+/-- A sleeve's purchase is `lots::buy_units` of its index and shards, at the lots' rate and day. -/
+theorem inheritingLots_buy (lots : Inheriting) (s : Usize) (hs : s.val < 2) (units q charge : U64) :
+    inheritingLots.buy_units lots s units q charge = (do
+      let (r, index', shards') ← books.lots.buy_units intake poolBook (lots.sleeves ⟨s.val, hs⟩).index
+        (lots.sleeves ⟨s.val, hs⟩).shards units q charge lots.fx lots.day
+      Result.ok (r, lots.withSleeve ⟨s.val, hs⟩ index' shards')) := by
+  simp only [books.lots.Held.Insts.BooksPostingsLots.buy_units, pair_index lots s hs, bind_ok, lift,
+    alloc.vec.Vec.deref_mut]
+  rfl
 
 theorem inheritingUnits_eq {lots : Inheriting} {bs : Fin 2 → ℕ → RustSpecBooks 2 Z} (st : lots.Stand bs)
     {s : ℕ} (hs : s < 2) :
@@ -193,16 +193,6 @@ theorem receive_frame {S : Type} (I1 : books.lots.Intake S) (I2 : books.lots.Poo
     · rw [← fin _ _ _ h]; exact ⟨rfl, rfl⟩
   · rw [← fin _ _ _ h]; exact ⟨rfl, rfl⟩
 
-/-- The lots after sleeve `s` has its index and shards replaced. -/
-def Inheriting.withSleeve (lots : Inheriting) (s : Fin 2) (index : books.lots.Index) (shards : Slice books.Books) :
-    Inheriting := { lots with sleeves := Function.update lots.sleeves s ⟨index, shards⟩ }
-
-theorem Inheriting.withSleeve_self (lots : Inheriting) (s : Fin 2) :
-    lots.withSleeve s (lots.sleeves s).index (lots.sleeves s).shards = lots := by
-  unfold Inheriting.withSleeve
-  have : (⟨(lots.sleeves s).index, (lots.sleeves s).shards⟩ : Sleeve) = lots.sleeves s := rfl
-  rw [this, Function.update_eq_self]
-
 /-- **What a receipt into a sleeve's purchase pool did**, from books `bs` the real lots stand for:
 `receive` returned `(r, index', shards')` as `ReceivePost` says, and the sleeve keeps the new index and
 shards. Either it refused and nothing changed, or it is exactly one acquisition in the shard of the
@@ -244,9 +234,9 @@ theorem received_outcome (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBoo
   · simp only at hr
     have pos : 0 < q.val := Nat.pos_of_ne_zero fun h0 => notRef (Or.inl h0)
     have hw : (lots.withSleeve ⟨s.val, hs⟩ index' shards').sleeves ⟨s.val, hs⟩ = ⟨index', shards'⟩ := by
-      simp [Inheriting.withSleeve]
+      simp
     have hn : ∀ t : Fin 2, t ≠ ⟨s.val, hs⟩ → (lots.withSleeve ⟨s.val, hs⟩ index' shards').sleeves t = lots.sleeves t := by
-      intro t ht; simp [Inheriting.withSleeve, Function.update_of_ne ht]
+      intro t ht; simp [ht]
     refine Or.inr ⟨hr, pos, closing, changes, st0.routed _ st0.purchase, ?_, ?_, hn, ?_, ?_, ?_, ?_⟩
     · rw [purchase_eq]; exact acq
     · intro t

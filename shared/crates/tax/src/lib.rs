@@ -10,5 +10,4 @@ pub use annual::{AnnualReturn, Jurisdiction, TaxLineKey, TaxYear};
 pub use brackets::{Bracket, BracketTable};
 pub mod ca;
 pub mod engine;
-pub mod treatment;
 pub mod us;

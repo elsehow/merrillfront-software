@@ -1,5 +1,6 @@
 module
 
+public import Merrillfront.Simulator.Ledger.LotsPriced
 public import Merrillfront.Simulator.Ledger.RealEngine
 public import Merrillfront.Simulator.Ledger.RealSales
 public import Merrillfront.Simulator.Ledger.TieAny
@@ -167,22 +168,27 @@ noncomputable def shards : Slice books.Books :=
 
 /-- **The real lots at the opening**, each sleeve opened by `lots::open`, the month's date `day`. -/
 noncomputable def lotsAt (day : U64) : Inheriting where
-  sleeves _ := ⟨index, shards⟩
+  pair := Array.repeat 2#usize ⟨index, ⟨shards⟩, alloc.vec.Vec.new _⟩
+  bought := alloc.vec.Vec.new _
+  titles := Array.repeat 3#usize ⟨units.val[0]!, false⟩
   steps := Array.repeat 3#usize none
   fx := 1_000_000#u64
   day := day
   gains := Array.repeat 2#usize (Array.repeat 3#usize 0#i64)
   rows := Array.repeat 2#usize (Array.repeat 2#usize (alloc.vec.Vec.new _))
 
+@[simp] theorem lotsAt_sleeves (day : U64) (s : Fin 2) : (lotsAt day).sleeves s = ⟨index, shards⟩ := by
+  fin_cases s <;> rfl
+
 theorem shell_opening (day : U64) (s : Fin 2) : ShellOpening (lotsAt day) s units :=
-  ⟨⟨1#usize, 0#usize, raw, count, open_eq, by simp [lotsAt, shards]⟩⟩
+  ⟨⟨1#usize, 0#usize, raw, count, by rw [lotsAt_sleeves]; exact open_eq, by simp [shards]⟩⟩
 
 theorem purchase_pool (day : U64) (s : Fin 2) : ((lotsAt day).sleeves s).index.purchase_pool.val = 0 := by
   obtain ⟨o, ho, post⟩ := Journal.ok_of_spec (open_spec 1#usize 0#usize units)
   rw [open_eq] at ho
   obtain rfl := Result.ok_injective ho
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, e, -⟩ := post raw count index rfl
-  simp [lotsAt, e]
+  simp [e]
 
 end Open
 

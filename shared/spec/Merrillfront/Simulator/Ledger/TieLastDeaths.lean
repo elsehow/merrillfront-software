@@ -2,6 +2,7 @@ module
 
 public import Merrillfront.Simulator.Ledger.TieExamples
 public import Merrillfront.Simulator.Ledger.TieDeathLaw
+public import Merrillfront.Simulator.Ledger.LotsHeld
 
 /-!
 # Both owners die in the run's last month
@@ -382,6 +383,7 @@ theorem empty_open (day : U64) (k : Fin 2) : EmptySleeve ((lotsAt day).sleeves k
   rw [open_eq] at ho
   obtain rfl := Result.ok_injective ho
   obtain ⟨b, ok, none, -⟩ := post raw count index rfl
+  rw [lotsAt_sleeves]
   intro bs inv i hi a
   have hraw : shards.val[i]? = some raw := by
     have hi' : i < (List.replicate count.val raw).length := by simpa [lotsAt, shards] using hi
@@ -389,6 +391,36 @@ theorem empty_open (day : U64) (k : Fin 2) : EmptySleeve ((lotsAt day).sleeves k
   have l := rep_len (inv.shard i raw hraw).represents ok.represents a
   rw [none a, List.length_nil] at l
   exact List.eq_nil_of_length_eq_zero l
+
+/-- **The ledger ends May 2028 with Ben's death** (`Lots.Held.end_month_spec`), from any state, on the
+opening's lots: every fact asked of the death holds, and Ben is written dead in the month. -/
+theorem ben_ends (st : books.ledger.State) : ∃ who gains lots, who.died = st.who.died.set 1#usize (some 0#usize) ∧
+    books.ledger.end_month inheritBook poolBook st (lotsAt 0#u64)
+      ⟨24340#u64, Array.repeat 2#usize ⟨1980#u128, 3#u128, 2#u128⟩⟩ 0#usize (some (1#usize, false)) deathQuote
+      1_000_000#u64 ⦃ out => out = (.Ok (), { st with who := who, tallies := { st.tallies with gains := gains } },
+        lots) ⦄ := by
+  obtain ⟨day, hday, reads⟩ := spec_ok_val (RealEngine.day_of_spec
+    ⟨24340#u64, Array.repeat 2#usize ⟨1980#u128, 3#u128, 2#u128⟩⟩ 0#usize)
+  obtain ⟨_, stepped, steps, -, rfl, -⟩ := spec_ok_val (Lots.Held.steps_at_spec (lotsAt 0#u64).titles 1#usize
+    (by decide) (st.who.died.val[1 - (1#usize).val]!).isSome
+    (fun t ht => by
+      obtain rfl : t = ⟨units.val[0]!, false⟩ := List.eq_of_mem_replicate (n := 3) ht
+      simp [units, ones, Array.make, books.ledger.WHOLE]) day.year day.month _ reads.1.symm reads.2.1.symm rfl
+    (by decide) (by simp [RealEngine.dayOf, U32.max, U32.numBits]))
+  obtain ⟨bs, sb, -⟩ := mayState.inv
+  let lots : Lots.Inheriting := { lotsAt 0#u64 with fx := 1_000_000#u64, steps := steps }
+  have sb : lots.Stand bs := sb
+  have E : ∀ k, EmptySleeve (lots.sleeves k) := empty_open 0#u64
+  let ev : books.ledger.Death := ⟨1#usize, (st.who.died.val[1 - (1#usize).val]!).isSome || false⟩
+  obtain ⟨⟨g0, l1⟩, h0, -⟩ := spec_ok_val (inheritingPass_spec lots bs sb 0#usize 1#usize (by decide) (by decide)
+    ev.deemed 0#u64 (fits_empty (E _) (sb _) (by decide) _ _))
+  obtain ⟨-, E1, -, -, bs1, sb1⟩ := empty_pass sb E (by decide) (by decide) h0
+  obtain ⟨⟨g1, l2⟩, h1, -⟩ := spec_ok_val (inheritingPass_spec l1 bs1 sb1 1#usize 1#usize (by decide) (by decide)
+    ev.deemed 0#u64 (fits_empty (E1 _) (sb1 _) (by decide) _ _))
+  obtain ⟨⟨who, gains, lots'⟩, passed, -, -, died, -⟩ := spec_ok_val (Closes.ledger_pass_death_spec
+    Lots.inheritingBI st.who st.tallies.gains lots 0#usize ev deathQuote (show 1 < 2 by decide) 0#u64 0#u64 rfl g0 g1 l1 l2 h0 h1)
+  exact ⟨who, gains, lots', died, Lots.Held.end_month_spec st (lotsAt 0#u64) _ 0#usize 1#usize (by decide) false
+    deathQuote 1_000_000#u64 hday stepped passed⟩
 
 /-- **A death on lots that hold nothing is in range**, whoever of the two owners dies. -/
 theorem pre_empty (s : MState spec Unit) (E : ∀ k, EmptySleeve (s.lots.sleeves k)) (da : DeathArgs)

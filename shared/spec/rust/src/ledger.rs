@@ -10,11 +10,11 @@
 //! iterator adapters; a fault leaves a function by `?`, never from a loop.
 #![allow(clippy::too_many_arguments)]
 
-use crate::lots::Pick;
+use crate::lots::{Held, Inherit, Intake, Pick, PoolBook, SaleBook, Step};
 use crate::paying::{self, share_of, Paying, ASSESSED_IN, CANADA, US};
 use crate::postings::{
     carry, grow as pay_out, owe, part, payments, trade, worth, Account, Fault, Lots, Rates, BOND,
-    STOCK,
+    RATE, STOCK,
 };
 use crate::year::{
     self, accrue, add_canadian, add_pay, clamp, clear, credit, due, post_bill, tally_payouts,
@@ -96,6 +96,21 @@ pub fn month_of(calendar: &Calendar, month: usize) -> u32 {
 /// Whether the run's month `month` is the last of its tax year.
 pub fn closes_year(calendar: &Calendar, month: usize) -> bool {
     month_of(calendar, month) == 12
+}
+
+/// The day count of the first of `month` (1 to 12) of `year`, from 1 January
+/// of year 0 (`Date.days`), refused past the largest `u64`.
+fn first_of(year: u128, month: u128) -> Result<u64, Fault> {
+    if year > u32::MAX as u128 {
+        return Err(Fault::Range);
+    }
+    let mut days = 365 * year + (year + 3) / 4 - (year + 99) / 100 + (year + 399) / 400;
+    let mut m: u128 = 1;
+    while m < month {
+        days += taxes::holding::days_in(year, m);
+        m += 1;
+    }
+    Ok(days as u64)
 }
 
 /// The day a death in the month `died` is dated, if there was one.
@@ -524,6 +539,85 @@ pub fn execute<L: Lots>(
     })
 }
 
+/// Each account's stock and bond units.
+fn units_held(accounts: &Vec<Account>) -> Vec<[u64; 2]> {
+    let mut units = Vec::new();
+    let mut a = 0;
+    while a < accounts.len() {
+        units.push(accounts[a].units);
+        a += 1;
+    }
+    units
+}
+
+/// `today` where the units rose from `before` to `after`, else `last`.
+fn rose(before: u64, after: u64, last: Option<u64>, today: u64) -> Option<u64> {
+    if after > before {
+        Some(today)
+    } else {
+        last
+    }
+}
+
+/// Date each account's sleeves whose units rose since `before` as bought
+/// `today`.
+fn note_bought(
+    bought: &mut Vec<[Option<u64>; 2]>,
+    before: &Vec<[u64; 2]>,
+    accounts: &Vec<Account>,
+    today: u64,
+) {
+    let mut a = 0;
+    while a < before.len() && a < accounts.len() && a < bought.len() {
+        let (was, is, last) = (before[a], accounts[a].units, bought[a]);
+        bought[a] = [
+            rose(was[STOCK], is[STOCK], last[STOCK], today),
+            rose(was[BOND], is[BOND], last[BOND], today),
+        ];
+        a += 1;
+    }
+}
+
+/// No sales.
+fn no_rows() -> Rows {
+    [[Vec::new(), Vec::new()], [Vec::new(), Vec::new()]]
+}
+
+/// **A month's order carried out on what the household holds** (see
+/// [`execute`]): the lots traded at the exchange rate `fx` on the month's first
+/// day, their gains and sales realized into the year's tallies, each pool sold
+/// at a loss and each sheltered sleeve bought dated that day.
+pub fn carry_out<S: SaleBook<Receipt = crate::Sale> + PoolBook + Intake>(
+    st: &mut State,
+    held: &mut Held<S>,
+    calendar: &Calendar,
+    taxable: usize,
+    month: usize,
+    quote: [u64; 2],
+    fx: u64,
+    order: &Order,
+) -> Result<Executed, Fault> {
+    let day = day_of(calendar, month);
+    held.day = first_of(day.year, day.month)?;
+    held.fx = fx;
+    held.gains = st.tallies.gains;
+    held.rows = core::mem::replace(&mut st.tallies.rows, no_rows());
+    let before = units_held(&st.cash.accounts);
+    let done = execute(
+        &mut st.cash,
+        &mut st.who,
+        held,
+        taxable,
+        month,
+        quote,
+        order,
+    );
+    st.tallies.gains = held.gains;
+    st.tallies.rows = core::mem::replace(&mut held.rows, no_rows());
+    note_bought(&mut held.bought, &before, &st.cash.accounts, held.day);
+    done
+}
+
 /// Why a payment gave out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -793,6 +887,97 @@ pub fn pass<B: Bequest>(
     let mut weights = [0; 2];
     weights[1 - event.decedent] = WHOLE;
     who.cash_weights = weights;
+}
+
+/// Who owns a holding of the taxable lots: each owner's share units of
+/// `WHOLE`, and whether the spouses hold it as joint tenants, or tenants by
+/// the entirety, with no one else (26 USC 2040(b)(2)).
+#[derive(Clone, Copy, Debug)]
+pub struct Title {
+    pub units: [u64; 2],
+    pub joint: bool,
+}
+
+/// What the US steps up of a holding at the death of `decedent`, over `RATE`
+/// (26 USC 1014(b)): the whole once the other owner is dead, `alone`, whose
+/// share the decedent took; half of the spouses' joint holding (2040(b)(1));
+/// otherwise the decedent's own share.
+fn counted(title: &Title, decedent: usize, alone: bool) -> u64 {
+    if alone {
+        RATE as u64
+    } else if title.joint {
+        RATE as u64 / 2
+    } else {
+        title.units[decedent] * (RATE as u64 / WHOLE)
+    }
+}
+
+/// A holding's step-up of `share`, none of nothing.
+fn step_of(share: u64, start_day: u64) -> Option<Step> {
+    if share == 0 {
+        None
+    } else {
+        Some(Step { share, start_day })
+    }
+}
+
+/// What the US steps up in each holding at a death on the first of `month`
+/// (1 to 12) of `year` (see [`counted`]): held, for a sale's term, from the
+/// day before that day a year earlier (26 USC 1223(9)).
+pub fn steps_at(
+    titles: &[Title; 3],
+    decedent: usize,
+    alone: bool,
+    year: u128,
+    month: u128,
+) -> Result<[Option<Step>; 3], Fault> {
+    if year < 2 {
+        return Err(Fault::Range);
+    }
+    let start = first_of(year - 1, month)? - 1;
+    Ok([
+        step_of(counted(&titles[0], decedent, alone), start),
+        step_of(counted(&titles[1], decedent, alone), start),
+        step_of(counted(&titles[2], decedent, alone), start),
+    ])
+}
+
+/// **The end of a month for the owners** (see [`pass`]), at the exchange rate
+/// `fx`: with an owner `died`, and whether their representative elects out of
+/// the spouse's rollover, the US steps up what it counts as theirs
+/// ([`steps_at`]), and Canada deems their lots sold if the other owner is dead
+/// or on the election (ITA 70(5), 70(6), 70(6.2)).
+pub fn end_month<S: Inherit + PoolBook>(
+    st: &mut State,
+    held: &mut Held<S>,
+    calendar: &Calendar,
+    month: usize,
+    died: Option<(usize, bool)>,
+    quote: [u64; 2],
+    fx: u64,
+) -> Result<(), Fault> {
+    held.fx = fx;
+    let death = match died {
+        Some((decedent, elects_out)) => {
+            let alone = st.who.died[1 - decedent].is_some();
+            let day = day_of(calendar, month);
+            held.steps = steps_at(&held.titles, decedent, alone, day.year, day.month)?;
+            Some(Death {
+                decedent,
+                deemed: alone || elects_out,
+            })
+        }
+        None => None,
+    };
+    pass(
+        &mut st.who,
+        &mut st.tallies.gains,
+        held,
+        month,
+        death,
+        quote,
+    );
+    Ok(())
 }
 
 /// What a year's return assessed, in real cents, and the losses it carries
@@ -1379,7 +1564,7 @@ pub fn account_year(r: &Return) -> Result<taxes::account::Year, Fault> {
         owners,
         terminal: r.terminal,
         fx: r.fx as u128,
-        per: crate::postings::RATE,
+        per: RATE,
     })
 }
 

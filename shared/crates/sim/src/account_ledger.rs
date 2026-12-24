@@ -54,11 +54,13 @@
 use books::ledger::{
     self, Annual, Calendar, Cash, Owing, Pay, State, Tallies, Tax as TaxBill, Who,
 };
-use books::lots::{PURCHASE_HOLDING, Pick};
-use books::postings::{Account, Fault, Lots, Rates};
+use books::lots::{self, Held, PURCHASE_HOLDING};
+use books::postings::{Account, Fault, Rates};
 use books::year::{self, Gains, Payouts, Rows, Weights};
 use domain::{YearMonth, id::MemberId, time::Date};
-use holdings::Holdings;
+#[cfg(test)]
+use holdings::{Holdings, Trades};
+use holdings::{Reads, Shard};
 use owners::{native_date, statute_date};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -66,7 +68,7 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use tax::us::federal::FilingStatus;
 
-use crate::portfolio_state::proved::{day, to_cents, to_units};
+use crate::portfolio_state::proved::{to_cents, to_units};
 
 /// The year's sale rows as the tax engine reads them, in real US cents.
 type SaleRows = [Vec<tax::engine::Sale>; 2];
@@ -84,10 +86,29 @@ pub use owners::{FirstDeath, LastDeath, OwnerOpening};
 pub use rebalance::policy::RebalancingRule;
 pub use wages::Wages;
 
-type Shares = [f64; 2];
-
+/// Each owner's sole holding, and purchases the first owner's.
 #[cfg(test)]
-const DEFAULT_SHARES: [Shares; 3] = [[1., 0.], [0., 1.], [1., 0.]];
+const DEFAULT_TITLES: [ledger::Title; 3] = {
+    const fn sole(units: [u64; 2]) -> ledger::Title {
+        ledger::Title {
+            units,
+            joint: false,
+        }
+    }
+    let whole = ledger::WHOLE;
+    [sole([whole, 0]), sole([0, whole]), sole([whole, 0])]
+};
+
+/// A step-up of `share` at a death on `died`, held from the day before the
+/// same day a year earlier.
+#[cfg(test)]
+fn step_up(share: u64, died: Date) -> lots::Step {
+    let year = Date::from_ymd(died.year() - 1, died.month(), died.day()).expect("a calendar date");
+    lots::Step {
+        share,
+        start_day: crate::portfolio_state::proved::day(year) - 1,
+    }
+}
 
 use books::postings::{BOND, CASH, STOCK};
 
@@ -129,39 +150,6 @@ fn refused(fault: Fault) -> String {
         Fault::Range => "ledger amount out of range".into(),
         Fault::Quantity => "unrepresentable scheduled lot quantity".into(),
         Fault::Lots(why) => why.into(),
-    }
-}
-
-/// The taxable account's lots, as the postings reach them: one book for each
-/// sleeve, sold and bought at this month's exchange rate and date, realizing
-/// into the year's tallies.
-struct Taxable<'a> {
-    books: &'a mut [Holdings; 2],
-    fx: u64,
-    date: Date,
-    gains: &'a mut Gains,
-    sales: &'a mut Rows,
-}
-
-impl Lots for Taxable<'_> {
-    fn sell_listed(&mut self, sleeve: usize, picks: &[Pick], quote: u64) -> Option<u64> {
-        self.books[sleeve].sell_listed(
-            picks,
-            quote,
-            self.fx,
-            self.date,
-            (&mut *self.gains, &mut *self.sales),
-        )
-    }
-
-    fn buy_units(
-        &mut self,
-        sleeve: usize,
-        units: u64,
-        quote: u64,
-        charge: u64,
-    ) -> Result<(), &'static str> {
-        self.books[sleeve].buy_units(units, quote, charge, self.fx, self.date)
     }
 }
 
@@ -485,11 +473,6 @@ pub struct Ledger {
     month_rates: Rates,
     review: [bool; 12],
     usd_per_cad: f64,
-    /// The exchange rate, over `RATE`, the year so far is assessed at
-    /// ([`Self::pending`]): the opening's, then that of the end of the last
-    /// month the owners' ledger closed (`pass_at_death`), the rate a close
-    /// in that month assesses the year at.
-    fx: u64,
     /// Whether each account is pretax.
     pretax: Vec<bool>,
     /// What each account's withdrawals are withheld at, over `RATE`, and the
@@ -505,16 +488,16 @@ pub struct Ledger {
     /// payouts in real cents, and the carried losses; and the month of the
     /// open tax balances.
     state: State,
-    books: [Holdings; 2],
+    /// The taxable lots, the days the rule's wash-sale screen reads, and the
+    /// exchange rate, over `RATE`, the year so far is assessed at
+    /// ([`Self::pending`]): the opening's, then that of the end of the last
+    /// month closed, the rate a close in that month assesses the year at.
+    books: Held<Shard>,
     /// The name of each Canadian pool, by the index the books give it.
     pool_names: Vec<String>,
     /// The opening price of a share of each pool, in ticks, by the same
     /// index: a share holds this many times [`UNITS_PER_TICK`] units.
     share_ticks: Vec<u64>,
-    /// The last day, as `day` counts it, on which each account bought each of
-    /// its stock and bond sleeves: a rise in its share units after a trade.
-    /// Only the sheltered accounts' are kept.
-    last_bought: Vec<[Option<u64>; 2]>,
     owners: owners::Filers,
     /// Nominal price of a hundred million units of each sleeve, a dollar at
     /// the opening.
@@ -629,7 +612,7 @@ impl Ledger {
         pool_sleeves[pools[&section.stock_fund]] = Some(STOCK);
         pool_sleeves[pools[&section.bond_fund]] = Some(BOND);
         let book = |purchase: &String| {
-            Holdings::new(pools.len(), pools[purchase], &owners.shares)
+            holdings::open(pools.len(), pools[purchase], &owners.titles)
                 .ok_or("the owners' shares of the taxable holdings are not weights")
         };
         // A price in ticks, from a tick to a million dollars.
@@ -666,7 +649,7 @@ impl Ledger {
             .collect();
         share_ticks[pools[&section.stock_fund]] = purchase[STOCK];
         share_ticks[pools[&section.bond_fund]] = purchase[BOND];
-        let mut books = [book(&section.stock_fund)?, book(&section.bond_fund)?];
+        let mut pair = [book(&section.stock_fund)?, book(&section.bond_fund)?];
         let mut balances = vec![[0.; 3]; n];
         for (i, p) in opening.positions.iter().enumerate() {
             if p.account >= n || !p.value.is_finite() {
@@ -693,7 +676,7 @@ impl Ledger {
             if !(money(p.us_cost) && money(p.ca_cost)) {
                 return Err("a taxable lot needs nonnegative US and Canadian costs".into());
             }
-            let book = &mut books[k];
+            let book = &mut pair[k];
             let id = pools[pool];
             if *pool_sleeves[id].get_or_insert(k) != k {
                 return Err(format!(
@@ -733,7 +716,7 @@ impl Ledger {
             let holding = position_owners
                 .and_then(|positions| positions[i])
                 .map_or(PURCHASE_HOLDING, |id| owners.index(id));
-            book.acquire_units(holding, id, acquired, units, [p.us_cost, p.ca_cost])?;
+            holdings::receive(book, holding, id, acquired, units, [p.us_cost, p.ca_cost])?;
         }
         if balances.iter().flatten().any(|&x| x < 0.) {
             return Err("an account sleeve opens below zero".into());
@@ -795,7 +778,6 @@ impl Ledger {
             },
             review,
             usd_per_cad: opening.usd_per_cad,
-            fx: rate_of(opening.usd_per_cad),
             pretax: opening
                 .accounts
                 .iter()
@@ -835,10 +817,18 @@ impl Ledger {
                 owing,
                 estimate: [0; 2],
             },
-            books,
+            books: Held {
+                pair,
+                bought: vec![[None; 2]; n],
+                titles: owners.titles,
+                steps: [None; 3],
+                fx: rate_of(opening.usd_per_cad),
+                day: 0,
+                gains: Default::default(),
+                rows: Default::default(),
+            },
             pool_names: pools.keys().map(|name| name.to_string()).collect(),
             share_ticks,
-            last_bought: vec![[None; 2]; n],
             owners,
             price: [1.; 2],
             price_level: 1.,
@@ -875,8 +865,8 @@ impl Ledger {
     /// What divides the taxable account's payouts among the owners.
     fn weights(&self) -> Weights {
         Weights {
-            stock: self.books[STOCK].owned(),
-            bond: self.books[BOND].owned(),
+            stock: lots::owned(&self.books.pair[STOCK].index),
+            bond: lots::owned(&self.books.pair[BOND].index),
             cash: self.state.who.cash_weights,
         }
     }
@@ -888,7 +878,7 @@ impl Ledger {
 
     /// The share units the taxable lots hold in each sleeve.
     fn lots(&self) -> [u64; 2] {
-        self.books.each_ref().map(Holdings::total_units)
+        self.books.pair.each_ref().map(Reads::total_units)
     }
 
     /// Real dollars as nominal cents, to the nearest cent.
@@ -906,7 +896,7 @@ impl Ledger {
         let account = &self.state.cash.accounts[a];
         let sleeve = |k: usize| {
             let units = if a == self.taxable {
-                self.books[k].total_units()
+                self.books.pair[k].total_units()
             } else {
                 account.units[k]
             };
@@ -956,7 +946,7 @@ impl Ledger {
     /// makes `Closing.left`; less what this year's instalments demanded
     /// toward it while the year is open (not yet closed in `owing.this`).
     fn year_so_far(&self) -> i64 {
-        let tax = self.assess_open_year(self.fx);
+        let tax = self.assess_open_year(self.books.fx);
         ledger::estimate_open(&tax, &self.state)
             .expect("the year's tax fits")
             .0
@@ -965,7 +955,7 @@ impl Ledger {
     /// **The start of a month**, before anything of it (`ledger::begin_month`).
     pub(crate) fn begin_month(&mut self, month: usize) {
         let table = self.owners.tables.of(self.year_of(month));
-        ledger::begin_month(&mut self.state, table, &self.calendar, month, self.fx)
+        ledger::begin_month(&mut self.state, table, &self.calendar, month, self.books.fx)
             .expect("the year's tax fits");
     }
 
@@ -1095,25 +1085,6 @@ impl Ledger {
                 .map(|a| self.row(a)[STOCK])
                 .sum::<f64>()
                 / total
-        }
-    }
-
-    /// Each account's stock and bond share units; the taxable account's are
-    /// its lots, so its row is zero.
-    fn sheltered_units(&self) -> Vec<[u64; 2]> {
-        self.state.cash.accounts.iter().map(|a| a.units).collect()
-    }
-
-    /// Date each sheltered sleeve whose share units rose since `before` as
-    /// bought in `month`.
-    fn note_purchases(&mut self, before: &[[u64; 2]], month: usize) {
-        let today = day(self.date(month));
-        for (a, units) in before.iter().enumerate() {
-            for k in [STOCK, BOND] {
-                if a != self.taxable && self.state.cash.accounts[a].units[k] > units[k] {
-                    self.last_bought[a][k] = Some(today);
-                }
-            }
         }
     }
 
@@ -1303,14 +1274,13 @@ impl Ledger {
         let mut marks = [[0.; 3]; 2];
         let mut sales: SaleRows = std::array::from_fn(|i| {
             Vec::with_capacity(
-                self.books
-                    .iter()
-                    .filter(|book| book.owned()[i] > 0)
+                (self.books.pair.iter())
+                    .filter(|book| lots::owned(&book.index)[i] > 0)
                     .map(|book| book.index.lots.len())
                     .sum(),
             )
         });
-        for (book, price) in self.books.iter().zip(self.price) {
+        for (book, price) in self.books.pair.iter().zip(self.price) {
             book.mark(price, usd_per_cad, &mut marks, |i, us, ca| {
                 let (us, ca) = (
                     real(us),
@@ -1382,7 +1352,7 @@ impl Ledger {
         let died = self.state.who.died.iter().all(Option::is_some);
         let marks = if last && !died {
             let mut remaining = [[0.; 3]; 2];
-            for (book, price) in self.books.iter().zip(self.price) {
+            for (book, price) in self.books.pair.iter().zip(self.price) {
                 book.mark_canada(price, usd_per_cad, &mut remaining);
             }
             Some([view_cents(remaining[0][2]), view_cents(remaining[1][2])])
@@ -1751,7 +1721,7 @@ mod tests {
             let reviewed = l.order(0, 1., 0., Decimal::ZERO, true);
             assert_eq!(reviewed.is_err(), fault, "{reviewed:?}");
             assert_eq!(l.rule_month.refusal, None);
-            assert!(l.books[BOND].index.lots.is_empty());
+            assert!(l.books.pair[BOND].index.lots.is_empty());
         }
     }
 
@@ -2466,7 +2436,7 @@ mod tests {
         let id = l.pool_names.iter().position(|n| n == "OTHER").unwrap();
         // 22.002 over 5.5 shares is 4.0004 dollars, 40,004 ticks.
         assert_eq!(l.share_ticks[id], 40_004);
-        assert_eq!(l.books[STOCK].total_units(), 55_000 * 40_004);
+        assert_eq!(l.books.pair[STOCK].total_units(), 55_000 * 40_004);
         // A lot more than a cent a share from its pool's price, a share count
         // of five places, none or no shares, or a lot of a fund the rule buys
         // beside the fund's share price, is refused, by its pool's name.
@@ -2490,7 +2460,7 @@ mod tests {
         // fund within a cent a share of its price opens at it.
         assert!(open(vec![lot(Asset::Stock, 10., 10., 10.)], [1.00005, 1.]).is_err());
         let l = open(vec![lot(Asset::Stock, 10., 10., 10.)], [1.0099, 1.]).unwrap();
-        assert_eq!(l.books[STOCK].total_units(), 100_000 * 10_099);
+        assert_eq!(l.books.pair[STOCK].total_units(), 100_000 * 10_099);
     }
 
     #[test]

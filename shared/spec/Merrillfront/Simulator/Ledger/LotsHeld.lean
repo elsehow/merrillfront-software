@@ -1,0 +1,387 @@
+module
+
+public import Merrillfront.Simulator.Ledger.LotsListed
+public import Merrillfront.Simulator.Ledger.RealEngine
+
+/-!
+# An order and a death on the lots the ledger holds
+
+The simulator calls `ledger::carry_out` with a month's order and `ledger::end_month` with a month's death,
+on the ledger's state and the taxable lots beside it (`books::lots::Held`). Here each is the call the
+month's model makes (`Month.executePhase`, `Month.deathPhase`) on the lots as the model sets them:
+
+* `carry_out_eq`: the order is `ledger::execute` on the lots dated the first of the month and lent the
+  year's gains and rows (`Spec.dated`, `Spec.lend`), which the state keeps after it (`Spec.kept`); each
+  account's sleeve whose units rose is dated bought that day (`Bought`).
+* `end_month_spec`: the death is `ledger::pass` on the lots stepped as `ledger::steps_at` says
+  (`Spec.stepped`), deemed a sale when no other owner lives or the representative elects it.
+* `steps_at_spec`: what the US steps up: the whole when no other owner lives, half of the spouses' joint
+  holding, otherwise the dead owner's own share, held from the law's inherited start
+  (`Law.US.inheritedHoldingStart`).
+-/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std Aeneas.Std.WP
+
+namespace Merrillfront.Simulator.Ledger.Lots.Held
+
+open Merrillfront Merrillfront.RustBooks Merrillfront.Monthly.Scheduled Merrillfront.Simulator.Ledger.Journal
+  Merrillfront.Simulator.Ledger.Month Merrillfront.Simulator.Ledger.Lots.SaleTerms
+  Merrillfront.Simulator.Ledger.RealEngine
+
+/-! ## 1. The day an order and a death are dated -/
+
+/-- **The day count of a first of a month** is the date's; a year past the largest `u32` is refused. -/
+theorem first_of_spec (year month : U128) (d : Date) (hy : d.year = year.val) (hm : d.month = month.val)
+    (hd : d.day = 1) :
+    books.ledger.first_of year month ⦃ r => if U32.max < year.val then r = .Err .Range else
+      ∃ n : U64, r = .Ok n ∧ n.val = d.days ⦄ := by
+  have cap : (UScalar.cast .U128 core.num.U32.MAX : U128).val = U32.max := by
+    simp [core.num.U32.MAX, U32.rMax, U32.max, U32.numBits]
+  have m12 := d.month_valid
+  unfold books.ledger.first_of
+  simp only [lift, bind_ok]
+  by_cases big : U32.max < year.val
+  · rw [ite_eq_left (by scalar_tac)]
+    simp [big]
+  rw [ite_eq_right (by scalar_tac)]
+  simp only [big, ↓reduceIte]
+  have le : year.val ≤ U32.max := by scalar_tac
+  have months : ∀ m ≤ 12, monthsDays year.val m ≤ 366 := fun m hm => by
+    have := monthsDays_mono year.val hm
+    rw [monthsDays_twelve] at this
+    unfold daysInYear at this
+    split_ifs at this <;> omega
+  have start : yearStart year.val ≤ 366 * year.val + 1 := by unfold yearStart; omega
+  have loop : ∀ days : U128, days.val = yearStart year.val →
+      books.ledger.first_of_loop year month days 1#u128 ⦃ n => n.val = d.days ⦄ := by
+    intro days hdays
+    unfold books.ledger.first_of_loop
+    apply loop.spec_decr_nat (measure := fun (_, m) => 13 - m.val)
+      (inv := fun (n, m) => 1 ≤ m.val ∧ m.val ≤ month.val ∧ n.val = yearStart year.val + monthsDays year.val (m.val - 1))
+    · rintro ⟨n, m⟩ ⟨m1, mle, hn⟩
+      unfold books.ledger.first_of_loop.body
+      simp only
+      split_ifs with lt
+      · have := months m.val (by scalar_tac)
+        obtain ⟨k, hk⟩ : ∃ k, m.val = k + 1 := ⟨m.val - 1, by omega⟩
+        rw [hk] at this
+        simp only [monthsDays] at this
+        rw [hk, Nat.add_sub_cancel] at hn
+        step as ⟨i, hi⟩
+        rw [hk] at hi
+        step as ⟨n', hn'⟩
+        step as ⟨m', hm'⟩
+        refine ⟨by omega, by scalar_tac, ?_, by scalar_tac⟩
+        rw [hm', hk, Nat.add_sub_cancel, monthsDays]
+        omega
+      · have e : m.val = month.val := by scalar_tac
+        simp only [spec_ok]
+        rw [hn, Date.days, hy, hm, hd, e]
+        omega
+    · exact ⟨le_rfl, by scalar_tac, by simp [hdays, monthsDays]⟩
+  have value : d.days ≤ 366 * year.val + 367 := by
+    have := months (month.val - 1) (by omega)
+    rw [Date.days, hy, hm, hd]; omega
+  step as ⟨i1, h1⟩
+  step as ⟨i2, h2⟩
+  step as ⟨i3, h3⟩
+  step as ⟨i4, h4⟩
+  step as ⟨i5, h5⟩
+  step as ⟨i6, h6⟩
+  step as ⟨i7, h7⟩
+  step as ⟨i8, h8⟩
+  step as ⟨i9, h9⟩
+  step as ⟨days, hdays⟩
+  step with loop days (by unfold yearStart; scalar_tac) as ⟨n, hn⟩
+  refine ⟨_, rfl, ?_⟩
+  rw [UScalar.cast_val_eq, hn]
+  exact Nat.mod_eq_of_lt (by simp [U32.max, U32.numBits] at le ⊢; omega)
+
+/-! ## 2. What the US steps up at a death -/
+
+/-- What the US counts of a holding at the death of `dead`, over the rate: the whole when no other owner
+lives (`alone`), half of the spouses' joint holding, otherwise the dead owner's own share. -/
+def counted (t : books.ledger.Title) (dead : ℕ) (alone : Bool) : ℕ :=
+  if alone then rate else if t.joint then rate / 2 else (t.units.val[dead]!).val * 10000
+
+theorem counted_spec (t : books.ledger.Title) (dead : Usize) (hd : dead.val < 2) (alone : Bool)
+    (units : (t.units.val[dead.val]!).val ≤ books.ledger.WHOLE.val) :
+    books.ledger.counted t dead alone ⦃ r => r.val = counted t dead.val alone ⦄ := by
+  simp only [books.ledger.WHOLE] at units
+  unfold books.ledger.counted counted
+  split_ifs
+  · simp [books.postings.RATE, rate]
+  · simp only [lift, bind_ok]
+    step as ⟨r, hr⟩
+    simp [hr, books.postings.RATE, rate]
+  · step as ⟨u, hu⟩
+    simp only [lift, bind_ok, books.ledger.WHOLE, books.postings.RATE]
+    step as ⟨k, hk⟩
+    have hk' : k.val = 10000 := by simpa using hk
+    have hu' : u.val = (t.units.val[dead.val]!).val := by
+      rw [hu, getElem!_pos t.units.val dead.val (by simpa using hd)]
+    step as ⟨r, hr⟩
+    rw [hr, hk', hu']
+
+/-- **What the US steps up at a death**, on the first `d` of its month: of each holding what it counts
+(`counted`), nothing when that is nothing, held from the law's inherited start. -/
+theorem steps_at_spec (titles : Array books.ledger.Title 3#usize) (dead : Usize) (hd : dead.val < 2) (alone : Bool)
+    (units : ∀ t ∈ titles.val, (t.units.val[dead.val]!).val ≤ books.ledger.WHOLE.val)
+    (year month : U128) (d : Date) (hy : d.year = year.val) (hm : d.month = month.val) (first : d.day = 1)
+    (two : 2 ≤ d.year) (small : d.year ≤ U32.max) :
+    books.ledger.steps_at titles dead alone year month ⦃ r => ∃ steps start, r = .Ok steps ∧
+      Law.US.inheritedHoldingStart d = some start ∧ ∀ a : Acct, ∀ t, titles.val[a.val]? = some t →
+        stepShare steps a = (if counted t dead.val alone = 0 then none else some (counted t dead.val alone)) ∧
+        ∀ stp, stepOf steps a = some stp → stp.start_day.val = start.days ⦄ := by
+  obtain ⟨t0, t1, t2, ht⟩ := List.length_eq_three.mp titles.property
+  have prior : (d.withYear (d.year - 1)).day = 1 := by
+    simp only [Date.withYear, first]
+    exact min_eq_left (one_le_daysIn _ _)
+  have later : yearStart 1 ≤ (d.withYear (d.year - 1)).days :=
+    (yearStart_mono (by show 1 ≤ d.year - 1; omega)).trans (Date.days_in_year _).1
+  have pos : 0 < (d.withYear (d.year - 1)).days := lt_of_lt_of_le (by decide) later
+  unfold books.ledger.steps_at
+  split_ifs with old
+  · scalar_tac
+  step as ⟨y, hy'⟩
+  step with first_of_spec y month (d.withYear (d.year - 1)) (by simp [Date.withYear]; omega) hm prior as ⟨r, hr⟩
+  rw [ite_eq_right (by omega)] at hr
+  obtain ⟨n, rfl, hn⟩ := hr
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  step as ⟨start, hs⟩
+  have e0 : Array.index_usize titles 0#usize = .ok t0 := by simp [Array.index_usize, ht]
+  have e1 : Array.index_usize titles 1#usize = .ok t1 := by simp [Array.index_usize, ht]
+  have e2 : Array.index_usize titles 2#usize = .ok t2 := by simp [Array.index_usize, ht]
+  have made : ∀ v : U64, books.ledger.step_of v start = .ok (if v = 0#u64 then none else some ⟨v, start⟩) := by
+    intro v; unfold books.ledger.step_of; split_ifs <;> rfl
+  simp only [e0, e1, e2, bind_ok, made]
+  refine spec_bind (counted_spec t0 dead hd alone (units t0 (by simp [ht]))) fun v0 h0 => ?_
+  refine spec_bind (counted_spec t1 dead hd alone (units t1 (by simp [ht]))) fun v1 h1 => ?_
+  refine spec_bind (counted_spec t2 dead hd alone (units t2 (by simp [ht]))) fun v2 h2 => ?_
+  simp only [spec_ok]
+  refine ⟨_, (d.withYear (d.year - 1)).previous, rfl, by
+    simp only [Law.US.inheritedHoldingStart]; rw [ite_eq_left ⟨by omega, pos⟩], ?_⟩
+  have startDay : start.val = (d.withYear (d.year - 1)).previous.days := by
+    rw [Date.days_previous, hs, hn]
+  have one : ∀ (v : U64) (t : books.ledger.Title), v.val = counted t dead.val alone →
+      ((if v = 0#u64 then none else some (⟨v, start⟩ : books.lots.Step)).map (·.share.val) =
+        if counted t dead.val alone = 0 then none else some (counted t dead.val alone)) ∧
+      ∀ stp, (if v = 0#u64 then none else some (⟨v, start⟩ : books.lots.Step)) = some stp →
+        stp.start_day.val = (d.withYear (d.year - 1)).previous.days := by
+    intro v t h
+    rw [← h]
+    by_cases z : v = 0#u64
+    · simp [z]
+    · have : v.val ≠ 0 := fun e => z (by scalar_tac)
+      simp only [z, this, ↓reduceIte, Option.map_some, true_and, Option.some.injEq]
+      rintro _ rfl
+      exact startDay
+  rintro ⟨k, hk⟩ t hat
+  simp only [stepShare, stepOf, Array.make_val]
+  rw [ht] at hat
+  rcases k with _ | _ | _ | k <;> simp at hat <;> subst hat
+  · exact one v0 _ h0
+  · exact one v1 _ h1
+  · exact one v2 _ h2
+
+/-- Ada's lots, Ben's, and the lots they bought as joint tenants, a quarter of them with her money. -/
+def adaAndBen : Array books.ledger.Title 3#usize := Array.make 3#usize
+  [⟨Array.make 2#usize [100_000_000#u64, 0#u64], false⟩, ⟨Array.make 2#usize [0#u64, 100_000_000#u64], false⟩,
+    ⟨Array.make 2#usize [25_000_000#u64, 75_000_000#u64], true⟩]
+
+/-- **At Ben's death in June 2028**, Ada living, the US steps up nothing of her lots, the whole of his and
+half of their joint ones, held from May 31, 2027. -/
+theorem ben_steps : books.ledger.steps_at adaAndBen 1#usize false 2028#u128 6#u128 ⦃ r => ∃ steps, r = .Ok steps ∧
+    stepShare steps (Acct.of 0#usize) = none ∧ stepShare steps (Acct.of 1#usize) = some rate ∧
+    stepShare steps (Acct.of 2#usize) = some (rate / 2) ∧
+    ∀ stp, stepOf steps (Acct.of 1#usize) = some stp ∨ stepOf steps (Acct.of 2#usize) = some stp →
+      stp.start_day.val = (Date.mk 2027 5 31).days ⦄ := by
+  refine spec_mono (steps_at_spec adaAndBen 1#usize (by decide) false (by simp [adaAndBen, Array.make,
+    books.ledger.WHOLE]) 2028#u128 6#u128 (Date.mk 2028 6 1) rfl rfl rfl (by decide)
+    (by simp [U32.max, U32.numBits])) ?_
+  rintro r ⟨steps, start, rfl, hs, each⟩
+  have hs' : start = Date.mk 2027 5 31 := by
+    have : Law.US.inheritedHoldingStart (Date.mk 2028 6 1) = some (Date.mk 2027 5 31) := by decide +kernel
+    exact Option.some.inj (hs.symm.trans this)
+  subst hs'
+  have e0 := each (Acct.of 0#usize) ⟨Array.make 2#usize [100_000_000#u64, 0#u64], false⟩ (by simp [adaAndBen, Acct.of])
+  have e1 := each (Acct.of 1#usize) ⟨Array.make 2#usize [0#u64, 100_000_000#u64], false⟩ (by simp [adaAndBen, Acct.of])
+  have e2 := each (Acct.of 2#usize) ⟨Array.make 2#usize [25_000_000#u64, 75_000_000#u64], true⟩ (by simp [adaAndBen, Acct.of])
+  refine ⟨steps, rfl, e0.1.trans (by decide +kernel), e1.1.trans (by decide +kernel), e2.1.trans (by decide +kernel), ?_⟩
+  rintro stp (h | h)
+  · exact e1.2 stp h
+  · exact e2.2 stp h
+
+/-! ## 3. The death -/
+
+/-- **The end of a month is the model's death** (`Month.deathPhase`): `ledger::pass` on the lots at the
+month's rate, stepped as `ledger::steps_at` says of the lots' titles, the death deemed a sale when no other
+owner lives or the representative elects it. -/
+theorem end_month_spec (st : books.ledger.State) (held : Inheriting) (cal : books.ledger.Calendar) (month : Usize)
+    (dead : Usize) (hd : dead.val < 2) (elects : Bool) (quote : Array U64 2#usize) (fx : U64)
+    {day : books.taxes.Date} (hday : books.ledger.day_of cal month = .ok day)
+    {steps : Array (Option books.lots.Step) 3#usize}
+    (stepped : books.ledger.steps_at held.titles dead (st.who.died.val[1 - dead.val]!).isSome day.year day.month =
+      .ok (.Ok steps)) {who gains} {lots : Inheriting}
+    (passed : books.ledger.pass inheritingBI st.who st.tallies.gains { held with fx := fx, steps := steps } month
+      (some ⟨dead, (st.who.died.val[1 - dead.val]!).isSome || elects⟩) quote = .ok (who, gains, lots)) :
+    books.ledger.end_month inheritBook poolBook st held cal month (some (dead, elects)) quote fx ⦃ out =>
+      out = (.Ok (), { st with who := who, tallies := { st.tallies with gains := gains } }, lots) ⦄ := by
+  unfold books.ledger.end_month
+  simp only
+  step as ⟨i, hi⟩
+  have hi' : i.val = 1 - dead.val := by scalar_tac
+  step as ⟨o, ho⟩
+  have eo : o = st.who.died.val[1 - dead.val]! := by
+    rw [ho, ← hi', getElem!_pos st.who.died.val i.val (by simp; omega)]
+  rw [← eo] at stepped passed
+  clear ho eo
+  cases o
+  · simp only [Option.isSome_none, Bool.false_or] at stepped passed
+    simp [hday, stepped, passed, core.result.Result.Insts.CoreOpsTry.branch]
+  · simp only [Option.isSome_some, Bool.true_or] at stepped passed
+    simp [hday, stepped, passed, core.result.Result.Insts.CoreOpsTry.branch]
+
+/-- A month with no death passes no lot, and leaves the lots at the month's rate. -/
+theorem end_month_none (st : books.ledger.State) (held : Inheriting) (cal : books.ledger.Calendar) (month : Usize)
+    (quote : Array U64 2#usize) (fx : U64) :
+    books.ledger.end_month inheritBook poolBook st held cal month none quote fx = (do
+      let (who, gains, held') ← books.ledger.pass inheritingBI st.who st.tallies.gains { held with fx := fx } month
+        none quote
+      .ok (.Ok (), { st with who := who, tallies := { st.tallies with gains := gains } }, held')) := rfl
+
+/-! ## 4. The order -/
+
+theorem units_held_spec (accounts : alloc.vec.Vec books.postings.Account) :
+    books.ledger.units_held accounts ⦃ r => r.val = accounts.val.map (·.units) ⦄ := by
+  unfold books.ledger.units_held books.ledger.units_held_loop
+  apply loop.spec_decr_nat (measure := fun (_, a) => accounts.length - a.val)
+    (inv := fun (units, a) => a.val ≤ accounts.length ∧ units.val = (accounts.val.take a.val).map (·.units))
+  · rintro ⟨units, a⟩ ⟨le, so⟩
+    unfold books.ledger.units_held_loop.body
+    simp only
+    split_ifs with lt
+    · have lt' : a.val < accounts.val.length := by scalar_tac
+      step as ⟨x, hx⟩
+      have room : units.val.length < Usize.max := by rw [so]; simp; scalar_tac
+      step with alloc.vec.Vec.push_spec _ _ room as ⟨units', hu⟩
+      step as ⟨a', ha⟩
+      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+      rw [hu, ha, so, List.take_add_one, List.getElem?_eq_getElem lt', List.map_append, hx]
+      rfl
+    · have e : a.val = accounts.val.length := by scalar_tac
+      simpa [e] using so
+  · simp
+
+/-- Each account's sleeves whose units rose from `before` to `after` are last bought `today`; the others as
+they were. -/
+def Bought (before after : List books.postings.Account) (last out : List (Array (Option U64) 2#usize))
+    (today : U64) : Prop :=
+  ∀ (a : ℕ) x y l, before[a]? = some x → after[a]? = some y → last[a]? = some l →
+    ∃ l', out[a]? = some l' ∧ ∀ k < 2, l'.val[k]! =
+      if (x.units.val[k]!).val < (y.units.val[k]!).val then some today else l.val[k]!
+
+theorem rose_eq (before after : U64) (last : Option U64) (today : U64) :
+    books.ledger.rose before after last today = .ok (if before.val < after.val then some today else last) := by
+  unfold books.ledger.rose
+  split_ifs <;> first | rfl | scalar_tac
+
+theorem index_pair {α : Type} [Inhabited α] (v : Array α 2#usize) :
+    Array.index_usize v books.postings.STOCK = .ok v.val[0]! ∧
+      Array.index_usize v books.postings.BOND = .ok v.val[1]! := by
+  obtain ⟨a, b, e⟩ := List.length_eq_two.mp v.property
+  simp [Array.index_usize, books.postings.STOCK, books.postings.BOND, e]
+
+theorem note_bought_spec (last : alloc.vec.Vec (Array (Option U64) 2#usize))
+    (units : alloc.vec.Vec (Array U64 2#usize)) (before : List books.postings.Account)
+    (was : units.val = before.map (·.units)) (accounts : alloc.vec.Vec books.postings.Account) (today : U64) :
+    books.ledger.note_bought last units accounts today ⦃ out => Bought before accounts.val last.val out.val today ⦄ := by
+  unfold books.ledger.note_bought books.ledger.note_bought_loop
+  apply loop.spec_decr_nat (measure := fun (_, a) => units.length - a.val)
+    (inv := fun (now, i) => now.val.length = last.val.length ∧ (∀ a, i.val ≤ a → now.val[a]? = last.val[a]?) ∧
+      Bought (before.take i.val) accounts.val last.val now.val today)
+  · rintro ⟨now, i⟩ ⟨len, rest, so⟩
+    have ended : units.length ≤ i.val ∨ accounts.length ≤ i.val ∨ now.length ≤ i.val →
+        Bought before accounts.val last.val now.val today := by
+      intro out a x y l hx hy hl
+      have a1 := (List.getElem?_eq_some_iff.mp hx).1
+      have a2 := (List.getElem?_eq_some_iff.mp hy).1
+      have a3 := (List.getElem?_eq_some_iff.mp hl).1
+      have ul : units.val.length = before.length := by rw [was]; simp
+      exact so a x y l (by rw [List.getElem?_take_of_lt (by simp_all; omega)]; exact hx) hy hl
+    unfold books.ledger.note_bought_loop.body
+    simp only
+    split_ifs with c1 c2 c3
+    · have l1 : i.val < units.val.length := by scalar_tac
+      have l2 : i.val < accounts.val.length := by scalar_tac
+      have l3 : i.val < now.val.length := by scalar_tac
+      step as ⟨w, hw⟩
+      step as ⟨y, hy⟩
+      step as ⟨l, hl⟩
+      simp only [(index_pair _).1, (index_pair _).2, rose_eq, bind_ok]
+      simp only [vec_mut now i l3, bind_ok]
+      step as ⟨i', hi⟩
+      refine ⟨by simpa using len, fun a ha => ?_, fun a x y' l' hx hy' hl' => ?_, by scalar_tac⟩
+      · rw [alloc.vec.Vec.set_val_eq, List.getElem?_set_ne (by omega)]
+        exact rest a (by omega)
+      · rw [alloc.vec.Vec.set_val_eq]
+        have small : a < i.val + 1 := by
+          have := (List.getElem?_eq_some_iff.mp hx).1
+          simp only [List.length_take] at this
+          omega
+        rw [List.getElem?_take_of_lt (by omega)] at hx
+        by_cases e : a = i.val
+        · subst e
+          have ex : w = x.units := by
+            have : units.val[i.val]? = some x.units := by rw [was]; simp [hx]
+            rw [List.getElem?_eq_getElem l1] at this
+            rw [hw]; exact Option.some.inj this
+          have ey : y = y' := by
+            rw [List.getElem?_eq_getElem l2] at hy'
+            rw [hy]; exact Option.some.inj hy'
+          have el : l = l' := by
+            rw [← rest i.val le_rfl, List.getElem?_eq_getElem l3] at hl'
+            rw [hl]; exact Option.some.inj hl'
+          subst ex ey el
+          refine ⟨_, List.getElem?_set_self l3, fun k hk => ?_⟩
+          rcases (by omega : k = 0 ∨ k = 1) with rfl | rfl <;> simp [Array.make]
+        · obtain ⟨o, ho, each⟩ := so a x y' l' (by rw [List.getElem?_take_of_lt (by omega)]; exact hx) hy' hl'
+          exact ⟨o, by rw [List.getElem?_set_ne (Ne.symm e)]; exact ho, each⟩
+    · simp only [spec_ok]; exact ended (by scalar_tac)
+    · simp only [spec_ok]; exact ended (by scalar_tac)
+    · simp only [spec_ok]; exact ended (by scalar_tac)
+  · refine ⟨rfl, fun _ _ => rfl, fun a x y l hx => by simp at hx⟩
+
+/-- **A month's order carried out is the model's order** (`Month.executePhase`): `ledger::execute` on the
+lots at the month's rate, dated the first of the month (`day`), and lent the year's gains and rows, which
+the state keeps as the lots leave them; the state is otherwise as it was but for the cash and the owners'
+month. Each account's sleeve whose units rose is dated bought that day. -/
+theorem carry_out_spec (st : books.ledger.State) (held : Inheriting) (cal : books.ledger.Calendar)
+    (taxable month : Usize) (quote : Array U64 2#usize) (fx : U64) (order : books.ledger.Order)
+    (small : (dayOf cal month).year ≤ U32.max) {r cash who} {lots : Inheriting}
+    (done : ∀ day : U64, day.val = (dayOf cal month).days →
+      books.ledger.execute inheritingLots st.cash st.who
+        { held with fx := fx, day := day, gains := st.tallies.gains, rows := st.tallies.rows }
+        taxable month quote order = .ok (r, cash, who, lots)) :
+    books.ledger.carry_out saleBook poolBook intake st held cal taxable month quote fx order ⦃ out =>
+      out.1 = r ∧
+      out.2.1 = { st with cash := cash, who := who,
+                          tallies := { st.tallies with gains := lots.gains, rows := lots.rows } } ∧
+      ∃ bought rows, out.2.2 = { lots with bought := bought, rows := rows } ∧
+        Bought st.cash.accounts.val cash.accounts.val lots.bought.val bought.val lots.day ⦄ := by
+  unfold books.ledger.carry_out
+  step with day_of_spec as ⟨day, reads⟩
+  obtain ⟨hy, hm, -⟩ := reads
+  step with first_of_spec day.year day.month (dayOf cal month) hy.symm hm.symm rfl as ⟨n, hn⟩
+  rw [ite_eq_right (by omega)] at hn
+  obtain ⟨n, rfl, hn⟩ := hn
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, books.ledger.no_rows]
+  step with units_held_spec as ⟨units, hu⟩
+  rw [done n hn]
+  simp only [bind_ok]
+  step with note_bought_spec _ units _ hu as ⟨bought, hb⟩
+  exact ⟨_, _, rfl, hb⟩
+
+end Merrillfront.Simulator.Ledger.Lots.Held

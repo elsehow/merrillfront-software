@@ -116,7 +116,7 @@ fn after_a_death_no_income_is_divided_to_the_dead_person() {
 
 /// The step-up of each lot and the pooled Canadian cost, after Ada's death.
 fn lots_after(book: &Ledger, sleeve: usize) -> Vec<(f64, f64)> {
-    let holdings = &book.books[sleeve];
+    let holdings = &book.books.pair[sleeve];
     let mut lots: Vec<_> = (0..holdings.index.lots.len())
         .map(|i| holdings.lot(i))
         .collect();
@@ -139,7 +139,7 @@ fn a_spousal_death_steps_up_the_us_basis_and_carries_the_canadian_cost_over() {
     let mut facts = owner_opening(&[Some(0), Some(0), Some(1)]);
     facts.first_death = ada_dies_in_month_five(false);
     let mut book = configured(&o, &rules(), &facts).unwrap();
-    assert_eq!(book.books[STOCK].canadian_cost(0), 3_000.);
+    assert_eq!(book.books.pair[STOCK].canadian_cost(0), 3_000.);
     book.pass_at_death(5, 1.);
     // Each lot of Ada's is now worth its value as its US basis; Ben's own is
     // as it was.
@@ -148,8 +148,8 @@ fn a_spousal_death_steps_up_the_us_basis_and_carries_the_canadian_cost_over() {
         [(900., 900.), (1_000., 800.), (1_800., 1_800.)]
     );
     // Canada's cost carries over: Ben's pool is his 800 and her 3,000.
-    assert_eq!(book.books[STOCK].canadian_cost(0), 0.);
-    assert_eq!(book.books[STOCK].canadian_cost(1), 3_800.);
+    assert_eq!(book.books.pair[STOCK].canadian_cost(0), 0.);
+    assert_eq!(book.books.pair[STOCK].canadian_cost(1), 3_800.);
     assert_eq!(book.gains(), [[0.; 3]; 2]);
     assert_eq!(book.total(), 3_700.);
 }
@@ -181,9 +181,9 @@ fn ada_dies_and_ben_takes_half_the_us_basis_up_and_ada_s_canadian_cost_over() {
     let book = stocked_brokerage(false);
     assert_eq!(lots_after(&book, STOCK), [(900., 750.)]);
     assert_eq!(lots_after(&book, BOND), [(1_500., 1_250.)]);
-    assert_eq!(book.books[STOCK].canadian_cost(1), 800.);
-    assert_eq!(book.books[BOND].canadian_cost(1), 1_300.);
-    assert_eq!(book.books[STOCK].canadian_cost(0), 0.);
+    assert_eq!(book.books.pair[STOCK].canadian_cost(1), 800.);
+    assert_eq!(book.books.pair[BOND].canadian_cost(1), 1_300.);
+    assert_eq!(book.books.pair[STOCK].canadian_cost(0), 0.);
     assert_eq!(book.gains(), [[0.; 3]; 2]);
 }
 
@@ -254,8 +254,8 @@ fn opening_cash_beside_a_lot_stays_cash_with_its_amount_as_basis() {
     assert_eq!(with_cash.total(), 18_000.);
     assert_eq!(with_cash.balances()[0][CASH], 9_000.);
     // The cash is no lot, and no sleeve holds a share of it.
-    assert!(with_cash.books[BOND].index.lots.is_empty());
-    assert_eq!(with_cash.books[STOCK].index.lots.len(), 1);
+    assert!(with_cash.books.pair[BOND].index.lots.is_empty());
+    assert_eq!(with_cash.books.pair[STOCK].index.lots.len(), 1);
     assert_eq!(with_cash.tax_on_gains_to_date(1.), 0.);
     let mut last = with_cash.clone();
     near(last.close_tax_year(11, 1., true), 18_000.);
@@ -349,8 +349,8 @@ fn fractional_shares_allocate_the_december_sale_in_quarters() {
     };
     // The review buys all stocks in November.
     review(&mut book, 0, 1.);
-    assert_eq!(book.books[STOCK].owned_units(0), 500.);
-    assert_eq!(book.books[STOCK].owned_units(1), 1_500.);
+    assert_eq!(book.books.pair[STOCK].owned_units(0), 500.);
+    assert_eq!(book.books.pair[STOCK].owned_units(1), 1_500.);
     // Shares fall to $80.00, and in January half is sold to raise $800: in a
     // month that is not a review, past the thirty days after the purchase,
     // the gate does not hold the loss back. (A review, which can buy the
@@ -360,8 +360,8 @@ fn fractional_shares_allocate_the_december_sale_in_quarters() {
     book.order(2, 1., 0.5, Decimal::from(800), false).unwrap();
     assert!(book.rule_month.refusal.is_none(), "{:?}", book.rule_month);
     for (person, shares, cost) in [(0, 2.5, 250.), (1, 7.5, 750.)] {
-        near(book.books[STOCK].owned_units(person) / 100., shares);
-        near(book.books[STOCK].canadian_cost(person), cost);
+        near(book.books.pair[STOCK].owned_units(person) / 100., shares);
+        near(book.books.pair[STOCK].canadian_cost(person), cost);
     }
     near(book.gains()[0][0], -50.);
     near(book.gains()[1][0], -150.);

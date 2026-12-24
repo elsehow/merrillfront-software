@@ -102,15 +102,14 @@ structure Spec (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) (L
   /-- The household bound a sleeve's passing at a death is proved for: the real lots `lots`, passing
   the sleeve `sleeve` from the decedent `died`, with a deemed sale when `deemed`, at `quote`. -/
   PassRange : L → Usize → Usize → Bool → U64 → Prop
-  /-- The lots the shell lends the year's tallies for a trade: it hands the lots its sale gains and rows
-  (`Taxable`'s borrow of `tallies.gains` and `tallies.rows`). -/
+  /-- The lots lent the year's tallies for a trade: its sale gains and rows (`ledger::carry_out`). -/
   lend : L → books.ledger.Tallies → L
-  /-- The tallies the shell keeps of the lots after the trade: what the lots realized into them. -/
+  /-- The tallies the state keeps of the lots after the trade: what the lots realized into them. -/
   kept : L → books.ledger.Tallies → books.ledger.Tallies
   /-- Lending the tallies changes nothing the specification reads of the lots. -/
   lend_inv : ∀ lots t, LInv lots → LInv (lend lots t)
   lend_rep : ∀ lots t b, Rep lots b → Rep (lend lots t) b
-  /-- The shell keeps only the gains and rows of the lots: the other tallies are its own. -/
+  /-- The state keeps only the gains and rows of the lots: the other tallies are its own. -/
   kept_other : ∀ lots t, ∃ gains rows, kept lots t = { t with gains := gains, rows := rows }
   /-- What each country counts a sale's cents as in the rows the lots record of it. -/
   rowsExchange : L → J → ℕ → ℕ
@@ -120,11 +119,10 @@ structure Spec (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) (L
   SoldRows : L → L → (P → List (Books.Sold J (Fin N))) → Prop
   sold_refl : ∀ lots, SoldRows lots lots fun _ => []
   sold_trans : ∀ a b c p q, SoldRows a b p → SoldRows b c q → SoldRows a c fun m => p m ++ q m
-  /-- The lots the shell hands the ledger for a trade: at the exchange rate and on the day it is told
-  (the `fx` and `date` of its `Taxable`). -/
+  /-- The lots an order trades: at the exchange rate and on the day it is told (`ledger::carry_out`). -/
   dated : L → U64 → U64 → L
-  /-- The lots the shell hands the ledger for a death: at the exchange rate and with the US step-up of
-  each holding it is told (the `fx` and `steps` of its `Inherited`). -/
+  /-- The lots a death passes: at the exchange rate and with the US step-up of each holding it is told
+  (`ledger::end_month`). -/
   stepped : L → U64 → Array (Option books.lots.Step) 3#usize → L
   /-- Neither changes what the invariant or the books read of the lots. -/
   dated_inv : ∀ lots fx day, LInv lots → LInv (dated lots fx day)

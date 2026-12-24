@@ -41,13 +41,13 @@ fn scheduled_next_month_opens_from_the_spent_and_marked_lots() {
             match month {
                 0 => {
                     assert_eq!(book.balances()[0], [40., 0., 10.]);
-                    assert_eq!(book.books[STOCK].lot(0), (40., 24.));
+                    assert_eq!(book.books.pair[STOCK].lot(0), (40., 24.));
                 }
                 1 => {
                     assert_eq!(book.resources(), 30.);
                     assert_eq!(book.balances()[0], [30., 0., 0.]);
-                    assert_eq!(book.books[STOCK].lot(0), (24., 14.40));
-                    assert_eq!(book.books[STOCK].canadian_cost(0), 9.60);
+                    assert_eq!(book.books.pair[STOCK].lot(0), (24., 14.40));
+                    assert_eq!(book.books.pair[STOCK].canadian_cost(0), 9.60);
                 }
                 _ => panic!("the observer stopped after February"),
             }
@@ -56,7 +56,7 @@ fn scheduled_next_month_opens_from_the_spent_and_marked_lots() {
         |_, book, month, _| {
             let spending = if month == 0 {
                 assert_eq!(book.balances()[0], [40., 0., 10.]);
-                assert!(book.books[BOND].index.lots.is_empty());
+                assert!(book.books.pair[BOND].index.lots.is_empty());
                 spend(0., 20., 4., 2.)
             } else {
                 spend(0., 45., 7., 3.)
@@ -95,8 +95,8 @@ fn scheduled_next_month_opens_from_the_spent_and_marked_lots() {
     );
     assert_eq!(b.resources(), 0.);
     assert_eq!(b.balances()[0], [0.; 3]);
-    assert_eq!(b.books[STOCK].units(), 0.);
-    assert_eq!(b.books[STOCK].canadian_cost(0), 0.);
+    assert_eq!(b.books.pair[STOCK].units(), 0.);
+    assert_eq!(b.books.pair[STOCK].canadian_cost(0), 0.);
 }
 
 #[test]
@@ -184,8 +184,8 @@ fn a_scheduled_fault_of_the_rule_ends_the_path_before_the_month_is_paid() {
     );
     assert_eq!(drawn, [("budget", 0), ("market", 0)]);
     assert_eq!(b.rule_month.refusal, None);
-    assert_eq!(b.books[STOCK].index.lots.len(), 1);
-    assert!(b.books[BOND].index.lots.is_empty());
+    assert_eq!(b.books.pair[STOCK].index.lots.len(), 1);
+    assert!(b.books.pair[BOND].index.lots.is_empty());
     assert_eq!(b.gains()[0], [0.; 3]);
 }
 

@@ -39,6 +39,7 @@ import Merrillfront.Simulator.Ledger.Year
 import Merrillfront.Simulator.Ledger.Flows
 import Merrillfront.Simulator.Ledger.Journal
 import Merrillfront.Simulator.Ledger.Sleeves
+import Merrillfront.Simulator.Ledger.LotsHeld
 import Merrillfront.Simulator.Ledger.Figures
 import Merrillfront.Simulator.Ledger.Trade
 import Merrillfront.Simulator.Ledger.Closes
@@ -431,6 +432,13 @@ run_cmd do
   covers ``books.lots.note_loss ``Merrillfront.Simulator.Ledger.Lots.note_loss_spec
   covers ``books.lots.losses_of ``Merrillfront.Simulator.Ledger.Lots.losses_of_spec
   covers ``books.lots.buy_units ``Merrillfront.Simulator.Ledger.Lots.buy_units_spec
+  -- The month's order and death, on the state and the lots the ledger holds.
+  covers ``books.lots.date_losses ``Merrillfront.Simulator.Ledger.Lots.SaleLift.date_losses_spec
+  covers ``books.ledger.first_of ``Merrillfront.Simulator.Ledger.Lots.Held.first_of_spec
+  covers ``books.ledger.steps_at ``Merrillfront.Simulator.Ledger.Lots.Held.steps_at_spec
+  covers ``books.ledger.end_month ``Merrillfront.Simulator.Ledger.Lots.Held.end_month_spec
+  covers ``books.ledger.note_bought ``Merrillfront.Simulator.Ledger.Lots.Held.note_bought_spec
+  covers ``books.ledger.carry_out ``Merrillfront.Simulator.Ledger.Lots.Held.carry_out_spec
   -- The year's tax arithmetic in whole cents: what each function computes, and when it gives no value.
   covers ``books.year.to_u64 ``Merrillfront.Simulator.Ledger.Year.to_u64_spec
   covers ``books.year.scale_u ``Merrillfront.Simulator.Ledger.Year.scale_u_spec

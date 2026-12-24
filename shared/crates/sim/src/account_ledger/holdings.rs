@@ -1,35 +1,26 @@
-//! Scheduling policy over the shared books. Each sleeve has one synthetic
-//! share per real opening dollar. Market quotes can be much smaller than a
-//! cent, so round the trade's total proceeds, never its price per synthetic
-//! share. The cash budget lives in Ledger. Purchases enter as receipts and
-//! sale proceeds are swept out immediately.
-use super::{Date, Shares};
-use crate::portfolio_state::proved::{SHARE_UNITS, US, day, to_cents, to_units};
-use books::lots::{self, Index, Inherit, Intake, Pick, PoolBook, SaleBook, SaleDay, Step, shard};
-#[cfg(test)]
-use books::lots::{Scheduling, Ticket};
+//! The taxable lots as the simulator holds them: the proved sleeves
+//! (`books::lots::Held`) over books that forks share copy-on-write, and what
+//! the rule and the planning marks read of them.
+//!
+//! Each sleeve has one synthetic share per real opening dollar. Market quotes
+//! can be much smaller than a cent, so a trade's total proceeds are rounded,
+//! never its price per synthetic share.
+use super::Date;
+use crate::portfolio_state::proved::{SHARE_UNITS, US, day, to_cents};
+use books::ledger::Title;
+use books::lots::{self, Inherit, Intake, Pick, PoolBook, SaleBook, SaleDay, Sleeve, shard};
 use books::postings::cost_of_a_share;
 use books::year::{Gains, Rows};
 use books::{Books, Key};
-use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 /// A view of gains in dollars: a planning mark, never a posting.
 pub(super) type Marks = [[f64; 3]; 2];
 
-/// Price-independent inputs for a deferred-tax quote. A mark is discarded
-/// on any change to the books, never adjusted or used to execute a sale.
-#[derive(Debug)]
-struct Mark {
-    units: f64,
-    us: f64,
-    ca: f64,
-}
-
 /// One property's books, shared copy-on-write between forks. A local type, so
 /// the shell can implement the lot index's traits for it.
 #[derive(Clone, Debug)]
-struct Shard(Arc<Books>);
+pub(super) struct Shard(Arc<Books>);
 
 impl SaleBook for Shard {
     type Receipt = books::Sale;
@@ -93,19 +84,8 @@ pub(super) struct LotView {
     pub(super) basis: [u64; 2],
 }
 
-#[derive(Clone, Debug)]
-pub(super) struct Holdings {
-    /// All owners and lots of an identical property stay together. No
-    /// cost operation crosses properties. A simulation fork shares each
-    /// untouched property until its first trade.
-    records: Vec<Shard>,
-    /// The lots in sale order and the cached pool entries and totals.
-    pub(super) index: Index,
-    marks: OnceLock<Arc<[Vec<Mark>; 2]>>,
-    /// The last day, as `day` counts it, on which a listed sale realized a
-    /// loss in either country on each pool, by pool.
-    losses: BTreeMap<usize, u64>,
-}
+/// One sleeve of the simulator's taxable lots.
+pub(super) type Holdings = Sleeve<Shard>;
 
 fn units(q: u64) -> f64 {
     q as f64 / SHARE_UNITS
@@ -115,382 +95,65 @@ fn dollars(cents: u64) -> f64 {
     cents as f64 / 100.
 }
 
-/// A holding's shares as the share units of each owner.
-pub(super) fn share_units([first, _]: Shares) -> [u64; 2] {
-    let n = to_units(first);
-    [n, SHARE_UNITS as u64 - n]
+/// A sleeve with no lot, its three holdings owned as `titles` say. `None` if
+/// the purchase pool is not one of the pools or a holding has no owner.
+pub(super) fn open(pools: usize, purchase_pool: usize, titles: &[Title; 3]) -> Option<Holdings> {
+    let (shard, shards, index) = lots::open(pools, purchase_pool, titles.map(|t| t.units))?;
+    Some(Sleeve {
+        index,
+        shards: vec![Shard(Arc::new(shard)); shards],
+        losses: vec![None; pools],
+    })
 }
 
-#[cfg(test)]
-fn us_basis(records: &Books, t: Ticket<Scheduling>) -> u64 {
-    let k = Key::Lot(t.holding, t.slot);
-    records.entry(US, 0, k).1 + records.entry(US, 1, k).1
+/// Receive a lot of `q` share units, at the costs given in dollars.
+pub(super) fn receive(
+    sleeve: &mut Holdings,
+    holding: usize,
+    pool: usize,
+    date: Date,
+    q: u64,
+    costs: [f64; 2],
+) -> Result<(), &'static str> {
+    if q == 0 || q == u64::MAX {
+        return Err("unrepresentable scheduled lot quantity");
+    }
+    if costs.iter().any(|c| !c.is_finite() || *c < 0.) {
+        return Err("unrepresentable scheduled lot cost");
+    }
+    let basis = costs.map(to_cents);
+    let cost = cost_of_a_share(basis[US], q).ok_or("unrepresentable scheduled lot cost")?;
+    let (index, shards) = (&mut sleeve.index, &mut sleeve.shards);
+    lots::receive(index, shards, holding, pool, day(date), q, basis, cost)
 }
 
-impl Holdings {
-    /// `None` if the purchase pool is not one of the pools or a holding's
-    /// shares are not weights.
-    pub(super) fn new(pools: usize, purchase_pool: usize, shares: &[Shares; 3]) -> Option<Self> {
-        let (shard, shards, index) = lots::open(pools, purchase_pool, shares.map(share_units))?;
-        Some(Self {
-            records: vec![Shard(Arc::new(shard)); shards],
-            index,
-            marks: OnceLock::new(),
-            losses: BTreeMap::new(),
-        })
-    }
-
-    #[cfg(test)]
-    pub(super) fn acquire(
-        &mut self,
-        holding: usize,
-        pool: usize,
-        date: Date,
-        quantity: f64,
-        costs: [f64; 2],
-    ) -> Result<(), &'static str> {
-        let q = to_units(quantity);
-        if !quantity.is_finite() {
-            return Err("unrepresentable scheduled lot quantity");
-        }
-        self.acquire_units(holding, pool, date, q, costs)
-    }
-
-    /// A lot of `q` share units, at the costs given in dollars.
-    pub(super) fn acquire_units(
-        &mut self,
-        holding: usize,
-        pool: usize,
-        date: Date,
-        q: u64,
-        costs: [f64; 2],
-    ) -> Result<(), &'static str> {
-        if q == 0 || q == u64::MAX {
-            return Err("unrepresentable scheduled lot quantity");
-        }
-        if costs.iter().any(|c| !c.is_finite() || *c < 0.) {
-            return Err("unrepresentable scheduled lot cost");
-        }
-        let basis = costs.map(to_cents);
-        let Some(cost) = cost_of_a_share(basis[US], q) else {
-            return Err("unrepresentable scheduled lot cost");
-        };
-        self.receive(holding, pool, date, q, basis, cost)
-    }
-
-    fn receive(
-        &mut self,
-        holding: usize,
-        pool: usize,
-        date: Date,
-        q: u64,
-        basis: [u64; 2],
-        cost: u64,
-    ) -> Result<(), &'static str> {
-        let received = lots::receive(
-            &mut self.index,
-            &mut self.records,
-            holding,
-            pool,
-            day(date),
-            q,
-            basis,
-            cost,
-        );
-        if received.is_ok() {
-            self.marks.take();
-        }
-        received
-    }
-
-    /// Buy `units` of a sleeve at an integer `quote`, for the cents they are
-    /// worth and its `charge` (the broker's commission and the spread), its
-    /// Canadian cost at the integer exchange rate `fx`, as one lot of the
-    /// purchase holding.
-    pub(super) fn buy_units(
-        &mut self,
-        units: u64,
-        quote: u64,
-        charge: u64,
-        fx: u64,
-        date: Date,
-    ) -> Result<(), &'static str> {
-        let bought = lots::buy_units(
-            &mut self.index,
-            &mut self.records,
-            units,
-            quote,
-            charge,
-            fx,
-            day(date),
-        );
-        if bought.is_ok() {
-            self.marks.take();
-        }
-        bought
-    }
-
-    /// Buy `amount` real dollars at a dollar `price` and a real `fx`: the
-    /// units the cents buy, for what they are worth.
-    #[cfg(test)]
-    pub(super) fn buy_real(
-        &mut self,
-        amount: f64,
-        price: f64,
-        fx: f64,
-        date: Date,
-    ) -> Result<(), &'static str> {
-        use super::{quote_of, rate_of};
-        let quote = quote_of(price);
-        let units = books::postings::units_for(to_cents(amount), quote).ok_or("no units")?;
-        self.buy_units(units, quote, 0, rate_of(fx), date)
-    }
-
-    /// Sell about `amount` real dollars at a dollar `price` and a real `fx`,
-    /// or everything when `full`, as `sell_cents` does.
-    #[cfg(test)]
-    pub(super) fn sell_real(
-        &mut self,
-        amount: f64,
-        price: f64,
-        fx: f64,
-        date: Date,
-        full: bool,
-        realized: (&mut Gains, &mut Rows),
-    ) -> u64 {
-        use super::{quote_of, rate_of};
-        self.sell_cents(
-            to_cents(amount),
-            quote_of(price),
-            rate_of(fx),
-            date,
-            full,
-            realized,
-        )
-    }
-
-    /// Sell the units that raise `cents` at an integer `quote`, or everything
-    /// when `full`, from the lots in the sale order (the end of the list
-    /// first), as one listed sale: each lot is paid the worth of the units it
-    /// gives. Gives the cash.
-    #[cfg(test)]
-    pub(super) fn sell_cents(
-        &mut self,
-        cents: u64,
-        quote: u64,
-        fx: u64,
-        date: Date,
-        full: bool,
-        realized: (&mut Gains, &mut Rows),
-    ) -> u64 {
-        let mut left = match books::postings::units_to_raise(cents, quote) {
-            Some(units) if !full => units,
-            _ => u64::MAX,
-        };
-        let mut picks = vec![];
-        for (place, t) in self.index.lots.iter().enumerate().rev() {
-            if left == 0 {
-                break;
-            }
-            let held = self.records[shard(t.pool)].0.shares(t.holding, t.slot);
-            let units = held.min(left);
-            picks.push(Pick {
-                place,
-                units,
-                charge: 0,
-                order: 0,
-            });
-            left -= units;
-        }
-        picks.reverse();
-        self.sell_listed(&picks, quote, fx, date, realized)
-            .expect("the picks are in order and within the lots")
-    }
-
-    /// The share units each owner holds.
-    pub(super) fn owned(&self) -> [u64; 2] {
-        lots::owned(&self.index)
-    }
-
-    #[cfg(test)]
-    pub(super) fn owned_units(&self, owner: usize) -> f64 {
-        units(self.index.totals[owner].0)
-    }
-
-    #[cfg(test)]
-    pub(super) fn units(&self) -> f64 {
-        self.owned_units(0) + self.owned_units(1)
-    }
-
+/// What the rule and the planning marks read of a sleeve.
+pub(super) trait Reads {
+    /// Each lot in the sale order, as it stands.
+    fn lot_views(&self) -> impl Iterator<Item = LotView> + '_;
     /// Whole share units held by both owners.
-    pub(super) fn total_units(&self) -> u64 {
-        lots::total_units(&self.index)
-    }
-
-    #[cfg(test)]
-    pub(super) fn canadian_cost(&self, owner: usize) -> f64 {
-        dollars(self.index.totals[owner].1)
-    }
-
-    #[cfg(test)]
-    pub(super) fn lot(&self, i: usize) -> (f64, f64) {
-        let t = self.index.lots[i];
-        (
-            units(self.records[shard(t.pool)].0.shares(t.holding, t.slot)),
-            dollars(us_basis(&self.records[shard(t.pool)].0, t)),
-        )
-    }
-
-    /// Sell the listed lots at an integer `quote`, each pool's lots one order
-    /// valued once (`lots::sell_listed`), with the Canadian proceeds at the
-    /// integer exchange rate `fx`. Gives the cash of the trades, or `None` if
-    /// the list was not met as given; the sales made stay. Each pool a sale
-    /// realized a loss on, in either country, has `date` as its last loss.
-    pub(super) fn sell_listed(
-        &mut self,
-        picks: &[Pick],
-        quote: u64,
-        fx: u64,
-        date: Date,
-        realized: (&mut Gains, &mut Rows),
-    ) -> Option<u64> {
-        let (gains, rows) = realized;
-        let held = self.total_units();
-        let mut losses = vec![];
-        let paid = lots::sell_listed(
-            &mut self.index,
-            &mut self.records,
-            picks,
-            quote,
-            fx,
-            SaleDay(day(date)),
-            gains,
-            rows,
-            &mut losses,
-            &mut vec![],
-        );
-        for pool in losses {
-            self.losses.insert(pool, day(date));
-        }
-        // A sale that took any shares changed the totals.
-        if self.total_units() != held {
-            self.marks.take();
-        }
-        paid
-    }
-
-    /// What [`Self::sell_listed`] would record of the listed lots, on a copy
-    /// of the books, which share each property until a sale changes it: for
-    /// each lot sold, in the order sold, whether some owner's gain is below
-    /// zero in US dollars and whether in Canadian dollars (`lots::losses_of`).
-    /// `None` if the list would not be met.
-    pub(super) fn losses(
-        &self,
-        picks: &[Pick],
-        quote: u64,
-        fx: u64,
-        date: Date,
-    ) -> Option<Vec<[bool; 2]>> {
-        let (mut index, mut records) = (self.index.clone(), self.records.clone());
-        let (mut gains, mut rows, mut flags) = (Gains::default(), Rows::default(), vec![]);
-        lots::sell_listed(
-            &mut index,
-            &mut records,
-            picks,
-            quote,
-            fx,
-            SaleDay(day(date)),
-            &mut gains,
-            &mut rows,
-            &mut vec![],
-            &mut flags,
-        )?;
-        Some(flags)
-    }
-
-    /// Pass the decedent's lots to the heir, stepping up the US basis of those
-    /// `steps` name, and, when `deemed`, sell the decedent's Canadian
-    /// pools to the heir at the sleeve's integer `quote`, the exchange rate
-    /// `fx`. Gives the
-    /// Canadian gain of the deemed sale, in nominal Canadian cents.
-    pub(super) fn pass(
-        &mut self,
-        died: usize,
-        steps: &[Option<Step>; 3],
-        deemed_sale: bool,
-        quote: u64,
-        fx: u64,
-    ) -> i64 {
-        let gain = lots::pass(
-            &mut self.index,
-            &mut self.records,
-            died,
-            *steps,
-            deemed_sale,
-            quote,
-            fx,
-        );
-        self.marks.take();
-        gain
-    }
-
+    fn total_units(&self) -> u64;
+    /// The pool later purchases join.
+    fn purchase_pool(&self) -> usize;
+    /// Each pool a listed sale has realized a loss on, with the last day it did.
+    fn last_losses(&self) -> impl Iterator<Item = (usize, u64)> + '_;
+    /// What a sale of the listed lots would record, on a copy of the books,
+    /// which share each property until a sale changes it: for each lot sold,
+    /// in the order sold, whether some owner's gain is below zero in US
+    /// dollars and whether in Canadian dollars (`lots::losses_of`). `None` if
+    /// the list would not be met.
+    fn losses(&self, picks: &[Pick], quote: u64, fx: u64, date: Date) -> Option<Vec<[bool; 2]>>;
     /// A mark for planning, with each owner's pooled cost spread over
     /// that owner's shares. This quote neither sells nor changes a lot.
-    pub(super) fn mark(
-        &self,
-        price: f64,
-        fx: f64,
-        gains: &mut Marks,
-        mut sale: impl FnMut(usize, f64, f64),
-    ) {
-        let marks = self.marks.get_or_init(|| {
-            let mut rows: [Vec<Mark>; 2] = Default::default();
-            for t in &self.index.lots {
-                for (i, row) in rows.iter_mut().enumerate() {
-                    let (held, cost) = self.index.pools[t.pool][i];
-                    if held == 0 {
-                        continue;
-                    }
-                    let (q, basis) =
-                        self.records[shard(t.pool)]
-                            .0
-                            .entry(US, i, Key::Lot(t.holding, t.slot));
-                    if q > 0 {
-                        row.push(Mark {
-                            units: units(q),
-                            us: dollars(basis),
-                            ca: dollars(cost) * (q as f64 / held as f64),
-                        });
-                    }
-                }
-            }
-            Arc::new(rows)
-        });
-        for (i, rows) in marks.iter().enumerate() {
-            for m in rows {
-                let value = m.units * price;
-                let us = value - m.us;
-                gains[i][1] += us;
-                sale(i, us, value / fx - m.ca);
-            }
-        }
-        self.mark_canada(price, fx, gains);
-    }
-
-    pub(super) fn mark_canada(&self, price: f64, fx: f64, gains: &mut Marks) {
-        for (i, owner) in gains.iter_mut().enumerate() {
-            let (held, cost) = self.index.totals[i];
-            owner[2] += units(held) * price / fx - dollars(cost);
-        }
-    }
+    fn mark(&self, price: f64, fx: f64, gains: &mut Marks, sale: impl FnMut(usize, f64, f64));
+    /// The Canadian part of the mark alone.
+    fn mark_canada(&self, price: f64, fx: f64, gains: &mut Marks);
 }
 
-/// What the rule is told of the lots.
-impl Holdings {
-    /// Each lot in the sale order, as it stands.
-    pub(super) fn lot_views(&self) -> impl Iterator<Item = LotView> + '_ {
+impl Reads for Holdings {
+    fn lot_views(&self) -> impl Iterator<Item = LotView> + '_ {
         self.index.lots.iter().enumerate().map(|(place, t)| {
-            let records = &self.records[shard(t.pool)].0;
+            let records = &self.shards[shard(t.pool)].0;
             let entry = |owner: usize| records.entry(US, owner, Key::Lot(t.holding, t.slot));
             let (first, second) = (entry(0), entry(1));
             LotView {
@@ -503,174 +166,273 @@ impl Holdings {
         })
     }
 
-    /// The pool later purchases join.
-    pub(super) fn purchase_pool(&self) -> usize {
+    fn total_units(&self) -> u64 {
+        lots::total_units(&self.index)
+    }
+
+    fn purchase_pool(&self) -> usize {
         self.index.purchase_pool
     }
 
-    /// Each pool a listed sale has realized a loss on, with the last day it did.
-    pub(super) fn last_losses(&self) -> impl Iterator<Item = (usize, u64)> + '_ {
-        self.losses.iter().map(|(pool, day)| (*pool, *day))
+    fn last_losses(&self) -> impl Iterator<Item = (usize, u64)> + '_ {
+        (self.losses.iter().enumerate()).filter_map(|(pool, day)| day.map(|day| (pool, day)))
+    }
+
+    fn losses(&self, picks: &[Pick], quote: u64, fx: u64, date: Date) -> Option<Vec<[bool; 2]>> {
+        let (mut index, mut shards) = (self.index.clone(), self.shards.clone());
+        let (mut gains, mut rows, mut flags) = (Gains::default(), Rows::default(), vec![]);
+        lots::sell_listed(
+            &mut index,
+            &mut shards,
+            picks,
+            quote,
+            fx,
+            SaleDay(day(date)),
+            &mut gains,
+            &mut rows,
+            &mut vec![],
+            &mut flags,
+        )?;
+        Some(flags)
+    }
+
+    fn mark(&self, price: f64, fx: f64, gains: &mut Marks, mut sale: impl FnMut(usize, f64, f64)) {
+        for (i, owner) in gains.iter_mut().enumerate() {
+            for t in &self.index.lots {
+                let (held, cost) = self.index.pools[t.pool][i];
+                if held == 0 {
+                    continue;
+                }
+                let key = Key::Lot(t.holding, t.slot);
+                let (q, basis) = self.shards[shard(t.pool)].0.entry(US, i, key);
+                if q > 0 {
+                    let value = units(q) * price;
+                    let us = value - dollars(basis);
+                    owner[1] += us;
+                    let ca = dollars(cost) * (q as f64 / held as f64);
+                    sale(i, us, value / fx - ca);
+                }
+            }
+        }
+        self.mark_canada(price, fx, gains);
+    }
+
+    fn mark_canada(&self, price: f64, fx: f64, gains: &mut Marks) {
+        for (i, owner) in gains.iter_mut().enumerate() {
+            let (held, cost) = self.index.totals[i];
+            owner[2] += units(held) * price / fx - dollars(cost);
+        }
+    }
+}
+
+/// A sleeve traded by itself, in dollars, for the tests.
+#[cfg(test)]
+pub(super) trait Trades: Sized {
+    fn new(pools: usize, purchase_pool: usize, titles: &[Title; 3]) -> Option<Self>;
+    fn acquire(
+        &mut self,
+        holding: usize,
+        pool: usize,
+        date: Date,
+        quantity: f64,
+        costs: [f64; 2],
+    ) -> Result<(), &'static str>;
+    /// Buy `amount` real dollars at a dollar `price` and a real `fx`.
+    fn buy_real(
+        &mut self,
+        amount: f64,
+        price: f64,
+        fx: f64,
+        date: Date,
+    ) -> Result<(), &'static str>;
+    /// Sell about `amount` real dollars at a dollar `price` and a real `fx`,
+    /// or everything when `full`, from the end of the sale order.
+    fn sell_real(
+        &mut self,
+        amount: f64,
+        price: f64,
+        fx: f64,
+        date: Date,
+        full: bool,
+        realized: (&mut Gains, &mut Rows),
+    ) -> u64;
+    fn sell_listed(
+        &mut self,
+        picks: &[Pick],
+        quote: u64,
+        fx: u64,
+        date: Date,
+        realized: (&mut Gains, &mut Rows),
+    ) -> Option<u64>;
+    fn pass(&mut self, died: usize, steps: [Option<lots::Step>; 3], quote: u64, fx: u64);
+    fn owned_units(&self, owner: usize) -> f64;
+    fn units(&self) -> f64;
+    fn canadian_cost(&self, owner: usize) -> f64;
+    /// A lot's shares and US cost.
+    fn lot(&self, i: usize) -> (f64, f64);
+}
+
+#[cfg(test)]
+impl Trades for Holdings {
+    fn new(pools: usize, purchase_pool: usize, titles: &[Title; 3]) -> Option<Self> {
+        open(pools, purchase_pool, titles)
+    }
+
+    fn acquire(
+        &mut self,
+        holding: usize,
+        pool: usize,
+        date: Date,
+        quantity: f64,
+        costs: [f64; 2],
+    ) -> Result<(), &'static str> {
+        let q = crate::portfolio_state::proved::to_units(quantity);
+        receive(self, holding, pool, date, q, costs)
+    }
+
+    fn buy_real(
+        &mut self,
+        amount: f64,
+        price: f64,
+        fx: f64,
+        date: Date,
+    ) -> Result<(), &'static str> {
+        let quote = super::quote_of(price);
+        let units = books::postings::units_for(to_cents(amount), quote).ok_or("no units")?;
+        let (index, shards) = (&mut self.index, &mut self.shards);
+        lots::buy_units(
+            index,
+            shards,
+            units,
+            quote,
+            0,
+            super::rate_of(fx),
+            day(date),
+        )
+    }
+
+    fn sell_real(
+        &mut self,
+        amount: f64,
+        price: f64,
+        fx: f64,
+        date: Date,
+        full: bool,
+        realized: (&mut Gains, &mut Rows),
+    ) -> u64 {
+        let quote = super::quote_of(price);
+        let mut left = match books::postings::units_to_raise(to_cents(amount), quote) {
+            Some(units) if !full => units,
+            _ => u64::MAX,
+        };
+        let mut picks = vec![];
+        for (place, t) in self.index.lots.iter().enumerate().rev() {
+            if left == 0 {
+                break;
+            }
+            let held = self.shards[shard(t.pool)].0.shares(t.holding, t.slot);
+            let units = held.min(left);
+            picks.push(Pick {
+                place,
+                units,
+                charge: 0,
+                order: 0,
+            });
+            left -= units;
+        }
+        picks.reverse();
+        self.sell_listed(&picks, quote, super::rate_of(fx), date, realized)
+            .expect("the picks are in order and within the lots")
+    }
+
+    fn sell_listed(
+        &mut self,
+        picks: &[Pick],
+        quote: u64,
+        fx: u64,
+        date: Date,
+        (gains, rows): (&mut Gains, &mut Rows),
+    ) -> Option<u64> {
+        let mut lost = vec![];
+        let paid = lots::sell_listed(
+            &mut self.index,
+            &mut self.shards,
+            picks,
+            quote,
+            fx,
+            SaleDay(day(date)),
+            gains,
+            rows,
+            &mut lost,
+            &mut vec![],
+        );
+        for pool in lost {
+            self.losses[pool] = Some(day(date));
+        }
+        paid
+    }
+
+    fn pass(&mut self, died: usize, steps: [Option<lots::Step>; 3], quote: u64, fx: u64) {
+        let (index, shards) = (&mut self.index, &mut self.shards);
+        lots::pass(index, shards, died, steps, false, quote, fx);
+    }
+
+    fn owned_units(&self, owner: usize) -> f64 {
+        units(self.index.totals[owner].0)
+    }
+
+    fn units(&self) -> f64 {
+        self.owned_units(0) + self.owned_units(1)
+    }
+
+    fn canadian_cost(&self, owner: usize) -> f64 {
+        dollars(self.index.totals[owner].1)
+    }
+
+    fn lot(&self, i: usize) -> (f64, f64) {
+        let v = self.lot_views().nth(i).expect("a lot");
+        (
+            units(v.units[0] + v.units[1]),
+            dollars(v.basis[0] + v.basis[1]),
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::owners::step_up;
     use super::*;
-    use crate::account_ledger::{DEFAULT_SHARES, RATE, quote_of, rate_of};
-    use crate::portfolio_state::proved::CANADA;
-    use books::postings::worth;
+    use crate::account_ledger::{DEFAULT_TITLES, RATE, quote_of, step_up};
     use test_support::ymd;
-
-    fn check_marks(h: &Holdings) {
-        let mut totals = [(0u64, 0u64); 2];
-        for (pool, cached) in h.index.pools.iter().enumerate() {
-            for i in 0..2 {
-                let read = h.records[shard(pool)].0.entry(CANADA, i, Key::Pool(pool));
-                assert_eq!(cached[i], read);
-                totals[i].0 += read.0;
-                totals[i].1 += read.1;
-            }
-        }
-        assert_eq!(h.index.totals, totals);
-        let mut gains = Marks::default();
-        let mut marks = <[Vec<[f64; 2]>; 2]>::default();
-        h.mark(1.75, 0.8, &mut gains, |i, us, ca| marks[i].push([us, ca]));
-        let mut expected = <[Vec<[f64; 2]>; 2]>::default();
-        for t in &h.index.lots {
-            let r = &h.records[shard(t.pool)].0;
-            for (i, rows) in expected.iter_mut().enumerate() {
-                let (q, basis) = r.entry(US, i, Key::Lot(t.holding, t.slot));
-                if q == 0 {
-                    continue;
-                }
-                let (held, cost) = r.entry(CANADA, i, Key::Pool(t.pool));
-                let value = units(q) * 1.75;
-                rows.push([
-                    value - dollars(basis),
-                    value / 0.8 - dollars(cost) * (q as f64 / held as f64),
-                ]);
-            }
-        }
-        assert_eq!(marks, expected);
-    }
-
-    #[test]
-    fn marks_always_read_the_current_book_on_both_branches() {
-        let d = ymd(2026, 1, 1);
-        let mut opening = Holdings::new(21, 8, &[[1., 0.], [0., 1.], [0.2, 0.8]]).unwrap();
-        for i in 0..84 {
-            opening
-                .acquire(i % 3, i % 21, d, 13. + i as f64, [i as f64, 10.])
-                .unwrap();
-        }
-        check_marks(&opening);
-        let mut fork = opening.clone();
-        let mut gains = Gains::default();
-        let mut sales = Rows::default();
-        for amount in [0.01, 209., 399.] {
-            fork.sell_real(amount, 1., 0.71, d, false, (&mut gains, &mut sales));
-            check_marks(&fork);
-            fork.buy_real(amount, 1.02, 0.73, d).unwrap();
-            check_marks(&fork);
-        }
-        fork.pass(
-            0,
-            &[
-                Some(step_up(RATE as u64, d)),
-                None,
-                Some(step_up(RATE as u64 / 2, d)),
-            ],
-            true,
-            quote_of(1.75),
-            rate_of(0.82),
-        );
-        check_marks(&fork);
-        fork.buy_real(77., 1., 0.7, d).unwrap();
-        assert_eq!(fork.owned_units(0), 0.);
-        check_marks(&fork);
-        fork.sell_real(fork.units(), 1., 0.7, d, true, (&mut gains, &mut sales));
-        check_marks(&fork);
-        assert_eq!(fork.index.totals, [(0, 0); 2]);
-        check_marks(&opening);
-        assert_eq!(opening.index.lots.len(), 84);
-    }
-
-    #[test]
-    fn a_listed_sale_and_a_purchase_by_units_keep_the_marks_current() {
-        let d = ymd(2026, 1, 1);
-        let mut h = Holdings::new(21, 8, &[[1., 0.], [0., 1.], [0.2, 0.8]]).unwrap();
-        for i in 0..12 {
-            h.acquire(i % 3, i % 21, d, 13. + i as f64, [i as f64, 10.])
-                .unwrap();
-        }
-        check_marks(&h);
-        let held = h.total_units();
-        let fifth = h.index.lots[5];
-        let whole = h.records[shard(fifth.pool)]
-            .0
-            .shares(fifth.holding, fifth.slot);
-        let picks = [
-            Pick {
-                place: 0,
-                units: 1,
-                charge: 0,
-                order: 0,
-            },
-            Pick {
-                place: 5,
-                units: whole,
-                charge: 0,
-                order: 0,
-            },
-        ];
-        let quote = quote_of(1.25);
-        let (mut gains, mut sales) = (Gains::default(), Rows::default());
-        let paid = h.sell_listed(&picks, quote, rate_of(0.71), d, (&mut gains, &mut sales));
-        assert_eq!(
-            paid,
-            Some(worth(1, quote).unwrap() + worth(whole, quote).unwrap())
-        );
-        assert_eq!(h.index.lots.len(), 11);
-        assert_eq!(h.total_units(), held - 1 - whole);
-        check_marks(&h);
-        h.buy_units(whole / 3, quote, 0, rate_of(0.73), d).unwrap();
-        assert_eq!(h.index.lots.len(), 12);
-        assert_eq!(h.total_units(), held - 1 - whole + whole / 3);
-        check_marks(&h);
-    }
 
     #[test]
     fn partial_sale_sweeps_only_the_proceeds_credited_to_its_book() {
         let d = ymd(2026, 1, 1);
-        let mut h = Holdings::new(9, 8, &DEFAULT_SHARES).unwrap();
+        let mut h = Holdings::new(9, 8, &DEFAULT_TITLES).unwrap();
         h.acquire(0, 0, d, 4., [4., 4.]).unwrap();
         h.acquire(0, 8, d, 4., [8., 8.]).unwrap();
-        Arc::make_mut(&mut h.records[1].0).deposit(0, 3);
+        Arc::make_mut(&mut h.shards[1].0).deposit(0, 3);
         let mut realized = (Gains::default(), Rows::default());
         h.sell_real(4.5, 1.5, 1., d, false, (&mut realized.0, &mut realized.1));
-        assert_eq!(h.records[0].0.cash(0), 0);
-        assert_eq!(h.records[1].0.cash(0), 3);
+        assert_eq!(h.shards[0].0.cash(0), 0);
+        assert_eq!(h.shards[1].0.cash(0), 3);
         assert_eq!(realized.1[0], [vec![[-150, -150]], vec![]]);
         assert_eq!(h.lot(0), (4., 4.));
         assert_eq!(h.lot(1), (1., 2.));
-        check_marks(&h);
     }
 
     #[test]
     fn a_sale_in_the_sale_order_takes_lots_from_both_shards() {
         let d = ymd(2026, 1, 1);
-        let mut h = Holdings::new(9, 8, &DEFAULT_SHARES).unwrap();
+        let mut h = Holdings::new(9, 8, &DEFAULT_TITLES).unwrap();
         h.acquire(0, 0, d, 4., [4., 4.]).unwrap();
         h.acquire(0, 8, d, 4., [8., 8.]).unwrap();
         let opening = h.clone();
         let mut realized = (Gains::default(), Rows::default());
         h.sell_real(0., 1.5, 1., d, false, (&mut realized.0, &mut realized.1));
         assert!(
-            h.records
+            h.shards
                 .iter()
-                .zip(&opening.records)
+                .zip(&opening.shards)
                 .all(|(a, b)| Arc::ptr_eq(&a.0, &b.0))
         );
         assert!(realized.1[0].iter().all(Vec::is_empty));
@@ -681,20 +443,17 @@ mod tests {
         // The dearer lot, in the second shard, is sold whole and the rest from
         // the first; a listed sale records them in the list's order.
         assert_eq!(realized.1[0], [vec![[100, 100], [-200, -200]], vec![]]);
-        assert!(h.records.iter().all(|book| book.0.cash(0) == 0));
-        check_marks(&h);
+        assert!(h.shards.iter().all(|book| book.0.cash(0) == 0));
 
         h.sell_real(0., 1.5, 1., d, true, (&mut realized.0, &mut realized.1));
         assert!(h.index.lots.is_empty());
         assert_eq!(h.units(), 0.);
-        check_marks(&h);
         assert_eq!(opening.units(), 8.);
-        check_marks(&opening);
     }
 
     #[test]
     fn refuse_unrepresentable_amounts_before_mutation() {
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
+        let mut h = Holdings::new(1, 0, &DEFAULT_TITLES).unwrap();
         let d = ymd(2026, 1, 1);
         for (q, cost) in [(1e-12, 1.), (f64::INFINITY, 1.), (1., f64::NAN), (1., 1e19)] {
             assert!(h.acquire(0, 0, d, q, [cost, cost]).is_err());
@@ -703,12 +462,11 @@ mod tests {
         h.acquire(0, 0, d, 1e11, [1., 1.]).unwrap();
         assert!(h.acquire(1, 0, d, 1e11, [1., 1.]).is_err());
         assert_eq!(h.lot(0), (1e11, 1.));
-        check_marks(&h);
     }
 
     #[test]
     fn buying_twice_at_one_quote_preserves_the_tie() {
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
+        let mut h = Holdings::new(1, 0, &DEFAULT_TITLES).unwrap();
         h.buy_real(1003., 0.9, 1., ymd(2026, 1, 1)).unwrap();
         h.buy_real(1005., 0.9, 1., ymd(2028, 1, 1)).unwrap();
         assert_eq!(
@@ -732,16 +490,20 @@ mod tests {
         sale_order(h).iter().map(|l| l.2).collect()
     }
 
+    fn received(h: &mut Holdings, holding: usize, date: Date, q: u64, basis: [u64; 2], cost: u64) {
+        let (index, shards) = (&mut h.index, &mut h.shards);
+        lots::receive(index, shards, holding, 0, day(date), q, basis, cost).unwrap();
+    }
+
     /// Receive an opening lot of `cents` US cost and `units`, as `acquire` does.
     fn receive(h: &mut Holdings, holding: usize, date: Date, units: u64, cents: u64) {
         let cost = cost_of_a_share(cents, units).unwrap();
-        h.receive(holding, 0, date, units, [cents, cents], cost)
-            .unwrap();
+        received(h, holding, date, units, [cents, cents], cost);
     }
 
     #[test]
     fn lots_bought_at_one_quote_tie_whatever_their_cents_and_units() {
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
+        let mut h = Holdings::new(1, 0, &DEFAULT_TITLES).unwrap();
         let dates = [
             ymd(2026, 3, 1),
             ymd(2026, 1, 1),
@@ -761,7 +523,7 @@ mod tests {
     #[test]
     fn opening_lots_order_by_the_rounded_cost_of_a_share() {
         let d = ymd(2026, 1, 1);
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
+        let mut h = Holdings::new(1, 0, &DEFAULT_TITLES).unwrap();
         receive(&mut h, 0, d, 7, 3); // entered 0
         receive(&mut h, 0, d, 14, 6); // 1: the same cost written differently
         receive(&mut h, 0, d, 5, 0); // 2: no cost, the cheapest
@@ -782,7 +544,7 @@ mod tests {
     #[test]
     fn a_partial_sale_leaves_the_rest_in_its_place() {
         let d = ymd(2026, 1, 1);
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
+        let mut h = Holdings::new(1, 0, &DEFAULT_TITLES).unwrap();
         for (cents, units) in [(5, 1_000_000), (9, 1_000_000), (7, 1_000_000)] {
             receive(&mut h, 0, d, units, cents);
         }
@@ -790,14 +552,7 @@ mod tests {
         assert_eq!(entries(&h), [1, 2, 0]);
         let (mut gains, mut rows) = (Gains::default(), Rows::default());
         // A tiny quote sells part of the dearest lot for less than a cent.
-        let paid = h.sell_cents(
-            1,
-            5_000_000_000_000,
-            rate_of(1.),
-            d,
-            false,
-            (&mut gains, &mut rows),
-        );
+        let paid = h.sell_real(0.01, 500., 1., d, false, (&mut gains, &mut rows));
         assert!(paid <= 1);
         assert_eq!(h.index.lots.len(), 3);
         assert_eq!(sale_order(&h), before);
@@ -808,7 +563,7 @@ mod tests {
     fn after_a_whole_step_up_every_stepped_lot_ties_at_the_quote() {
         let (early, mid, far) = (ymd(2026, 1, 1), ymd(2026, 6, 1), ymd(2040, 1, 1));
         let quote = 10_000_000_000; // a dollar a share
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
+        let mut h = Holdings::new(1, 0, &DEFAULT_TITLES).unwrap();
         receive(&mut h, 0, mid, 10_000_000, 50); // 0: stepped, a dearer lot
         receive(&mut h, 1, mid, 1_000_000, 2); // 1: not stepped
         receive(&mut h, 0, early, 5_000_000, 1); // 2: stepped, half a cent a unit
@@ -828,7 +583,7 @@ mod tests {
             })
             .collect();
         let step = [Some(step_up(RATE as u64, far)), None, None];
-        h.pass(0, &step, false, quote, RATE as u64);
+        h.pass(0, step, quote, RATE as u64);
         for t in &h.index.lots {
             let m = t.metadata;
             match m.entered {
@@ -847,17 +602,15 @@ mod tests {
     fn a_partial_step_up_moves_the_key_by_the_share() {
         let d = ymd(2026, 1, 1);
         let quote = 10_000_000_000;
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
-        h.receive(0, 0, d, 1_000_000, [1, 1], 2_000_000_000)
-            .unwrap(); // below
-        h.receive(1, 0, d, 1_000_000, [1, 1], 30_000_000_000)
-            .unwrap(); // above
+        let mut h = Holdings::new(1, 0, &DEFAULT_TITLES).unwrap();
+        received(&mut h, 0, d, 1_000_000, [1, 1], 2_000_000_000); // below
+        received(&mut h, 1, d, 1_000_000, [1, 1], 30_000_000_000); // above
         let step = [
             Some(step_up(RATE as u64 / 2, d)),
             Some(step_up(RATE as u64 / 4, d)),
             None,
         ];
-        h.pass(0, &step, false, quote, RATE as u64);
+        h.pass(0, step, quote, RATE as u64);
         let cost = |n: u64| {
             h.index
                 .lots

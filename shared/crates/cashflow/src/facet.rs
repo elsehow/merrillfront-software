@@ -163,7 +163,7 @@ pub enum TaxFacet {
     /// derivatives and currency elections are outside this facet's contract.
     CurrencyInvestmentGainUS,
     /// Investment income paid into an account the US taxes as it arises and
-    /// Canada shelters (a TFSA, `tax::treatment`): on the US return alone,
+    /// Canada shelters (a TFSA): on the US return alone,
     /// with the character it names. Appended for wire compatibility.
     InvestmentIncomeUS(InvestmentIncome),
     /// Investment income paid into an account Canada taxes as it arises and

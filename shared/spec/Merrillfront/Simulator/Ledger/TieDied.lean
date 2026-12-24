@@ -207,10 +207,10 @@ US step-up (`died_after`):
   US law counts.
 * `us_cents`: on the day of the death the US counts cents as they are.
 * `start`: a holding's step that gives the whole of a lot starts on the US inherited start of the day of
-  the death (the shell's `DeathArgs`, `owners.rs`).
+  the death, which `ledger::steps_at` gives (`Held.steps_at_spec`).
 
-The steps are the lots' `steps`, which the shell sets for each death (`owners.rs`, `pass_at_death`: the
-share the US counts at the first death, the whole at the last): the lots here are those set for this death
+The steps are the lots' `steps`, which the ledger sets for each death (`ledger::end_month`: the share the US
+counts at the first death, the whole at the last): the lots here are those set for this death
 (`Month.MState.stepped`), so each death of a run has its own. The run's last death is told only `DeathGain`:
 after it nothing reads the lots' passing (the run ends, and `TieAny.passes_last` keeps nothing of the lots),
 so neither `share`, `start`, `us_cents` nor who succeeds (`common`) is asked of it. -/

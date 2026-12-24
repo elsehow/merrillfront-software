@@ -256,10 +256,10 @@ theorem cashB (cash roth level day : U64) (year : TaxYear) {person : Fin 2 → P
 theorem lotsB_open (cash roth level day : U64) :
     TieOpen.LotsOpeningIn reading pool (lotsB day) units [gainLot] title [] (stateB cash roth level day)
       (houseD cash.val roth.val) where
-  shell _ := ⟨⟨1#usize, 0#usize, raw, count, open_eq, by simp [lotsB, lotsAt, shards]⟩⟩
+  shell s := ⟨(shell_opening day s).opened⟩
   purchase := purchase_pool day
   holdings := by simp [gainLot]
-  pools := by intro o ho; simp at ho; subst ho; show 0 < ((lotsAt day).sleeves 0).index.pools.val.length; simp [pools_one]
+  pools := by intro o ho; simp at ho; subst ho; show 0 < ((lotsAt day).sleeves 0).index.pools.val.length; simp [pools_one, -lotsAt_sleeves]
   days := by simp [gainLot, gainDate]
   received := gainB_eq day
   titled := titled

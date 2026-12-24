@@ -152,12 +152,12 @@ theorem pool_out {index : books.lots.Index} {shards : Slice books.Books} {bs : �
 theorem inheritingPass_frame {lots lots' : Inheriting} {sleeve died : Usize} {deemed : Bool} {quote : U64}
     {gain : I64} (h : inheritingPass lots sleeve died deemed quote = Result.ok (gain, lots')) :
     lots'.steps = lots.steps ∧ lots'.fx = lots.fx := by
-  unfold inheritingPass at h
-  split at h
-  · obtain ⟨⟨g, index', shards'⟩, -, h2⟩ := bind_returned h
-    obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective h2)
-    exact ⟨rfl, rfl⟩
-  · simp at h
+  unfold inheritingPass books.lots.Held.Insts.BooksLedgerBequest.pass at h
+  obtain ⟨⟨held, back⟩, -, h⟩ := bind_returned h
+  obtain ⟨⟨s, back'⟩, -, h⟩ := bind_returned h
+  obtain ⟨⟨g, index', shards'⟩, -, h⟩ := bind_returned h
+  obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective h)
+  exact ⟨rfl, rfl⟩
 
 end Ledger
 

@@ -47,13 +47,23 @@ theorem fresh : ∃ b : RustSpecBooks 2 Acct, LotsInv index shards (fun _ => b) 
   obtain ⟨b, -, -, -, -, len, -, -, rec, -, tot, -, -, linv⟩ := post raw count index rfl
   exact ⟨b, linv shards (by simp [shards]), by simpa using len, rec, tot⟩
 
+/-- The lots' receipt of the opening lot is `lots::receive` on the stock sleeve. -/
+theorem gain_received {day : U64} {i' s'} (h : books.lots.receive intake Scheduled.poolBook ((lotsAt day).sleeves 0).index
+    ((lotsAt day).sleeves 0).shards gainLot.holding gainLot.pool gainLot.day gainLot.q gainLot.basis gainLot.cost =
+      Result.ok (core.result.Result.Ok (), i', s')) :
+    (lotsAt day).openLots [gainLot] = Result.ok (core.result.Result.Ok (), (lotsAt day).withSleeve 0 i' s') := by
+  have one : (lotsAt day).receiveLot gainLot = Result.ok (core.result.Result.Ok (), (lotsAt day).withSleeve 0 i' s') :=
+    Inheriting.receiveLot_eq (lotsAt day) gainLot h
+  rw [Inheriting.openLots, one]
+  simp [Inheriting.openLots]
+
 /-- **The shell's receipt of the opening lot is accepted**: none of `receive`'s refusals holds of a fresh
 sleeve. -/
 theorem gain_accepted (day : U64) : ∃ lots', (lotsAt day).openLots [gainLot] = Result.ok (core.result.Result.Ok (), lots') := by
   obtain ⟨b, inv, len, rec, tot⟩ := fresh
   have inv' : LotsInv ((lotsAt day).sleeves 0).index ((lotsAt day).sleeves 0).shards (fun _ => b) := inv
   obtain ⟨out, hout, post⟩ := spec_ok_val (receive_spec inv' gainLot.holding gainLot.pool gainLot.acquired gainLot.day
-    gainLot.q gainLot.cost gainLot.basis (by decide) (by simp [lotsAt, gainLot, len]) (by simp [gainLot, gainDate]))
+    gainLot.q gainLot.cost gainLot.basis (by decide) (by rw [lotsAt_sleeves]; simp [gainLot, len]) (by simp [gainLot, gainDate]))
   rcases post with ⟨r, -⟩ | ⟨-, ok, -⟩
   · exfalso
     have t0 := tot 0 (by decide); have t1 := tot 1 (by decide)
@@ -65,7 +75,7 @@ theorem gain_accepted (day : U64) : ∃ lots', (lotsAt day).openLots [gainLot] =
   · obtain ⟨r, i', s'⟩ := out
     simp only at ok
     subst ok
-    exact ⟨(lotsAt day).withSleeve 0 i' s', by rw [Inheriting.openLots, Inheriting.receiveLot, show gainLot.sleeve = 0 from rfl, hout]; simp [Inheriting.openLots]⟩
+    exact ⟨_, gain_received hout⟩
 
 /-- The accounts' wrappers: an ordinary account, then a Roth IRA read as the ledger's third treatment
 (`rothAccount`). -/
@@ -128,6 +138,7 @@ theorem gainLots_eq (day : U64) : (lotsAt day).openLots [gainLot] = Result.ok (c
 
 theorem pools_one (day : U64) (s : Fin 2) : ((lotsAt day).sleeves s).index.pools.val.length = 1 := by
   obtain ⟨-, -, len, -⟩ := fresh
+  rw [lotsAt_sleeves]
   exact len
 
 theorem gain_taxable_run (cash roth : ℕ) : ∃ k,
@@ -148,7 +159,7 @@ theorem gain_reads (cash roth : ℕ) (day : U64) :
   obtain ⟨linv, b', k, hrun, rep⟩ := Lots.opening_reads reading pool (lotsAt day) units (shell_opening day)
     (purchase_pool day) (emptyG cash roth) (by show (law2026 .us).pools .ordinary = false; decide)
     (by show (law2026 .canada).pools .ordinary = true; decide) rfl title titled [gainLot]
-    (by simp [gainLot]) (by simp [gainLot, gainDate]) (by simp [gainLot, pools_one]) (gainLots day) (gainLots_eq day)
+    (by simp [gainLot]) (by simp [gainLot, gainDate]) (by simp [gainLot, pools_one, -lotsAt_sleeves]) (gainLots day) (gainLots_eq day)
   obtain ⟨k', hk'⟩ := gain_taxable_run cash roth
   have e := hrun.symm.trans hk'
   obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj e)
@@ -227,7 +238,7 @@ theorem gain_lots (cash roth level day : U64) :
   shell := shell_opening day
   purchase := purchase_pool day
   holdings := by simp [gainLot]
-  pools := by simp [gainLot, pools_one]
+  pools := by simp [gainLot, pools_one, -lotsAt_sleeves]
   days := by simp [gainLot, gainDate]
   received := gainLots_eq day
   titled := titled

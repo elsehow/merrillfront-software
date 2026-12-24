@@ -334,6 +334,13 @@ def Inheriting.receiveLot (lots : Inheriting) (o : OpenLot) : Result (core.resul
     (lots.sleeves o.sleeve).shards o.holding o.pool o.day o.q o.basis o.cost
   Result.ok (r, lots.withSleeve o.sleeve index' shards')
 
+theorem Inheriting.receiveLot_eq (lots : Inheriting) (o : OpenLot) {r index' shards'}
+    (h : books.lots.receive intake poolBook (lots.sleeves o.sleeve).index (lots.sleeves o.sleeve).shards o.holding
+      o.pool o.day o.q o.basis o.cost = Result.ok (r, index', shards')) :
+    lots.receiveLot o = Result.ok (r, lots.withSleeve o.sleeve index' shards') := by
+  rw [Inheriting.receiveLot, h, bind_ok]
+  rfl
+
 /-- What the shell must give of one opening lot: its holding is one of the three, its pool is one of the
 index's, and its day is its date. -/
 structure OpenLot.Ok (lots : Inheriting) (o : OpenLot) : Prop where
@@ -433,9 +440,9 @@ theorem open_step (R : Reading J P Sec N) (lots : Inheriting) (bs : Fin 2 → �
         exact (namedOwners_maps R _ (okb.owned _ small)).parts)
       (Nat.zero_le _)
     have hw : (lots.withSleeve o.sleeve index' shards').sleeves o.sleeve = ⟨index', shards'⟩ := by
-      simp [Inheriting.withSleeve]
+      simp
     have hn : ∀ t : Fin 2, t ≠ o.sleeve → (lots.withSleeve o.sleeve index' shards').sleeves t = lots.sleeves t := by
-      intro t ht; simp [Inheriting.withSleeve, Function.update_of_ne ht]
+      intro t ht; simp [ht]
     have hcnt : (fun s' => ((lots.withSleeve o.sleeve index' shards').sleeves s').shards.length) =
         fun s' => (lots.sleeves s').shards.length := by
       funext t
@@ -513,9 +520,9 @@ theorem receiveLot_pools (lots : Inheriting) (o : OpenLot) (r : core.result.Resu
   obtain ⟨-, rfl⟩ := Prod.mk.inj (Result.ok_injective h)
   by_cases ht : t = o.sleeve
   · subst ht
-    simp only [Inheriting.withSleeve, Function.update_self]
+    rw [Inheriting.sleeves_withSleeve]
     exact (receive_frame _ _ _ _ _ _ _ _ _ _ _ _ _ hr).2
-  · simp [Inheriting.withSleeve, Function.update_of_ne ht]
+  · simp [ht]
 
 /-- The opening lots keep the gains and rows the shell lends the lots. -/
 theorem openLots_tallies : ∀ (os : List OpenLot) (lots : Inheriting) (r : core.result.Result Unit Str)

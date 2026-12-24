@@ -73,6 +73,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::ledger::assess --start-from books::ledger::assess_year \
     --start-from books::ledger::grow --start-from books::ledger::record_pay \
     --start-from books::ledger::record_income --start-from books::ledger::execute \
+    --start-from books::ledger::carry_out --start-from books::ledger::steps_at --start-from books::ledger::end_month \
     --start-from books::ledger::withdraw --start-from books::ledger::pay_cash \
     --start-from books::ledger::pass --start-from books::ledger::close \
     --start-from books::ledger::fall_due --start-from books::ledger::post_dues \
