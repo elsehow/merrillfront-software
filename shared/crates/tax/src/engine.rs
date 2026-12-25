@@ -115,7 +115,8 @@ fn reads(f: TaxFacet) -> Reads {
         TaxFacet::NonEligibleDividendCA => Income(Item::Dividends(false, false, true)),
         TaxFacet::CapitalGainDistributionUS => Distribution,
         TaxFacet::TfsaGrowth => Income(Item::Interest(false)),
-        TaxFacet::UcrpPension | TaxFacet::Plan457bDistribution => Withdrawn(Kind::Governmental),
+        TaxFacet::UcrpPension => Income(Item::UsPension),
+        TaxFacet::Plan457bDistribution => Withdrawn(Kind::Governmental),
         TaxFacet::Plan401kDistribution | TaxFacet::NonQualifiedAnnuityPayout => {
             Withdrawn(Kind::Elective)
         }

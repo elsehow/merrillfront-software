@@ -120,6 +120,7 @@ def Item.treaty : Item → CanadaUS.Item
   | .interest usPayer => .interest usPayer
   | .dividends usPayer _ _ => .dividends usPayer
   | .benefits program => .benefits (if program = .socialSecurity then .us else .canadian)
+  | .usPension => .pensions true true
 
 /-- **Which wrappers hold a pension**, and whether its plan is in the US: an
 RRSP, a Canadian plan, and an IRA, a 401(k) or 403(b) and a governmental
@@ -413,21 +414,26 @@ theorem usQualified_le (p : Person) (xs : List (Payment Person Account Item × C
   refine total_le _ _ _ fun e _ => ?_
   split <;> split <;> simp_all
 
+/-- Whether the US includes an item as an annuity: a pension paid for life,
+and a Canadian benefit of a resident of Canada (`CanadaUS.benefit`). -/
+def annuity (residentInCanada : Bool) : CanadaUS.Item → Bool
+  | .pensions .. => true
+  | .benefits b => CanadaUS.benefit residentInCanada b = .annuity
+  | _ => false
+
 /-- **The retirement distribution a payment to `p` is**, if it is one, with
 `investment` in the contract of its account: a withdrawal from a pension,
 whose plan its account's wrapper says (`Wrapper.plan`), and whether they have
-attained 59½ on its date (`past59`); and a Canadian benefit the US includes as
-an annuity, as it does for a resident of Canada (`CanadaUS.benefit`). Each is
-passive category income (`US.category`), arising where the treaty says for a
+attained 59½ on its date (`past59`); and what the US includes as an annuity
+(`annuity`). Each is passive category income (`US.category`), arising where the treaty says for a
 person whose tax home is abroad or not. -/
 def distribution (p : Person) (investment : ℕ) (x : Payment Person Account Item) : Option US.Distribution :=
   let plan := g.wrapper x.account
   match x.flow, x.item?.map Item.treaty with
   | .withdrawn worth, _ => plan.pension.map fun usPlan => ⟨plan.plan worth x.amount, x.amount, investment, g.past59 p x.date,
       US.category .pensions, CanadaUS.source (g.abroad p) x.amount (.pensions usPlan false)⟩
-  | _, some (.benefits b) =>
-    if CanadaUS.benefit (g.facts p).status.residentInCanada b = .annuity then
-      some ⟨.benefit, x.amount, 0, false, US.category .benefits, CanadaUS.source (g.abroad p) x.amount (.benefits b)⟩ else none
+  | _, some i => if annuity (g.abroad p) i then
+      some ⟨.benefit, x.amount, 0, false, US.category .pensions, CanadaUS.source (g.abroad p) x.amount i⟩ else none
   | _, _ => none
 
 /-- What a payment pays into an RRSP. -/
@@ -631,7 +637,8 @@ they deferred into a US plan among them; an RRSP's withdrawals (s. 146(8));
 an IRA's, a foreign retirement arrangement's ((C.1)), and a US employer
 plan's, a superannuation or pension benefit (s. 56(1)(a)(i)) but no life
 annuity, so neither is pension income (s. 118(7)), both among the
-arrangement's, as far as Canada includes them (`included`); CPP, OAS and US social security; interest, with a US company's
+arrangement's, as far as Canada includes them (`included`); a pension that a
+US employer's plan pays for life, which is pension income; CPP, OAS and US social security; interest, with a US company's
 dividends, not grossed up, less the US tax deducted under s. 20(11)
 (`deducted`); a Canadian company's dividends, eligible or not; and the year's
 net gain or loss in the accounts Canada does not shelter. -/
@@ -639,6 +646,7 @@ def caIncome (xs : List (Payment Person Account Item × CanadaUS.Item)) (gain : 
   employment := amount xs fun e => e.1.item? ≠ some .parentalEi ∧ e.2.kind = .wages
   parentalEi := amount xs fun e => e.1.item? = some .parentalEi
   topUp := amount xs fun e => e.1.item? = some .qualifyingTopUp
+  pension := amount xs fun e => e.2 = .pensions true true
   arrangement := amount xs fun e => e.2 = .pensions true false
   rrsp := amount xs fun e => e.2 = .pensions false false
   cpp := amount xs fun e => e.1.item? = some (.benefits .cpp)

@@ -101,12 +101,13 @@ const WRAPPERS: [Wrapper; 9] = [
 ];
 
 fn item(d: &mut Draw) -> Item {
-    match d.below(9) {
+    match d.below(10) {
         0..=2 => Item::Wages(d.one_in(3), d.one_in(2)),
         3 => Item::Interest(d.one_in(2)),
         4 | 5 => Item::Dividends(d.one_in(2), d.one_in(2), d.one_in(2)),
         6 => Item::Benefits(d.pick(&[Program::SocialSecurity, Program::Cpp, Program::Oas])),
         7 => Item::ParentalEi,
+        8 => Item::UsPension,
         _ => Item::QualifyingTopUp,
     }
 }

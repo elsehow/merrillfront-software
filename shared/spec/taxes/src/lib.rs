@@ -339,6 +339,8 @@ pub enum Item {
     Interest(bool),
     Dividends(bool, bool, bool),
     Benefits(Program),
+    /// Paid for life by a US employer's plan.
+    UsPension,
     /// Canadian maternity or parental EI, not a social security payment.
     ParentalEi,
     /// Employer supplement satisfying both qualifying conditions.

@@ -76,9 +76,6 @@ def alone (before : Merrillfront.Law.Carry Account) : Facts := { facts with
     us := if year ≤ 2026 then Merrillfront.Law.US.rates2026 else Merrillfront.Law.US.rates2027
     canada := if year ≤ 2026 then Merrillfront.Law.Canada.rates2026 else Merrillfront.Law.Canada.rates2027 } }
 
-/-- Wages in a month, for work in the US or not. -/
-def paid (month : ℕ) (inUS : Bool) (n : ℤ) : Tax.Event := ⟨month, par, .received (.wages inUS false) ann, [⟨bank, .dollar, n⟩]⟩
-
 /-- $10,000 out of an IRA of $50,000, half of which he paid tax on before: each country includes $5,000 of it (treaty Art. XVIII(1)). -/
 example :
     let f : Facts := { alone { (Merrillfront.Law.Carry.none : Merrillfront.Law.Carry Account) with investment := fun _ => 2500000 } with
@@ -86,5 +83,12 @@ example :
     let h : Tax.Household := ⟨[⟨2026 * 12, par, .other 0, [⟨ira, .dollar, 5000000⟩]⟩,
       ⟨2026 * 12, par, .move, [⟨ira, .dollar, -1000000⟩, ⟨bank, .dollar, 1000000⟩]⟩], 2027 * 12, par⟩
     (f.returnsOf h 2026).us.map (·.agi) = [500000] ∧ (f.returnsOf h 2026).canada.map (·.filed.income.arrangement) = [500000] := by decide +kernel
+
+/-- $200,000 of a pension from a former US employer. Canada taxes it as a pension, and asks no CPP or EI on it. The US keeps 15% of it
+(treaty Art. XVIII(2)(a)). -/
+example :
+    let h : Tax.Household := ⟨[⟨2026 * 12, par, .received .usPension ann, [⟨bank, .dollar, 20000000⟩]⟩], 2027 * 12, par⟩
+    let r := (alone .none).returnsOf h 2026
+    r.canada.map (fun c => (c.filed.income.pension, c.contributions)) = [(20000000, 0)] ∧ r.us.map (·.due) = [3000000] := by decide +kernel
 
 end Domain.TaxExample

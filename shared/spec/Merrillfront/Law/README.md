@@ -61,7 +61,8 @@ Where the text is silent, ambiguous or was not supplied:
   is not moved to the general category.
 * **Pensions.** A pension arises where its plan is, and is passive income. A
   Canadian plan's distribution is net investment income. US Social Security
-  is general category income.
+  is general category income. A US employer's pension for life is taken to
+  hold nothing its owner paid tax on.
 * **Deferrals.** One employer sponsors a member's 401(k). Which wages an excess
   deferral falls on is our choice, where the law lets the member allocate it.
 * **Gifts.** Every charity is one both countries recognize. A return claiming a

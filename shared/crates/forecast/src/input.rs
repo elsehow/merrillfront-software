@@ -195,6 +195,8 @@ pub enum Item {
     SocialSecurity,
     Cpp,
     Oas,
+    /// A pension that a US employer's plan pays for life.
+    UsPension,
     ParentalEi,
     QualifyingTopUp,
 }

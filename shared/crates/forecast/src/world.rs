@@ -89,6 +89,7 @@ pub fn item(i: input::Item) -> Item {
         input::Item::SocialSecurity => Item::Benefits(Program::SocialSecurity),
         input::Item::Cpp => Item::Benefits(Program::Cpp),
         input::Item::Oas => Item::Benefits(Program::Oas),
+        input::Item::UsPension => Item::UsPension,
         input::Item::ParentalEi => Item::ParentalEi,
         input::Item::QualifyingTopUp => Item::QualifyingTopUp,
     }

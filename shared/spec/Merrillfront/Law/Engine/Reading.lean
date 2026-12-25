@@ -320,6 +320,7 @@ def item : taxes.Item → Item
   | .Interest usPayer => .interest usPayer
   | .Dividends usPayer eligible qualified => .dividends usPayer eligible qualified
   | .Benefits p => .benefits (program p)
+  | .UsPension => .usPension
   | .ParentalEi => .parentalEi
   | .QualifyingTopUp => .qualifyingTopUp
 

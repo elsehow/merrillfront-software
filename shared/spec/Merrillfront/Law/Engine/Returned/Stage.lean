@@ -229,11 +229,11 @@ omit hd hr in
 theorem canada_income_ (hy : ReportOf g us ca y P) {d : U128} {i : taxes.canada.Income} : canada_income x y d = .ok i →
     canadaIncome i = caIncome (Stage.xsCA g ca Paid Cs P) (caGain g ca P) d.val := by
   unfold canada_income; back
-  rintro ⟨a, ha, b, hb, c, hc, o, ho, s, hs, r, hr, i, hi, i', hi', e, he, t, ht, u, hu, l, hl, m, hm, q, hq, rfl⟩
+  rintro ⟨a, ha, n, hn, b, hb, c, hc, o, ho, s, hs, r, hr, i, hi, i', hi', e, he, t, ht, u, hu, l, hl, m, hm, q, hq, rfl⟩
   have hu := hu.trans (congrArg _ hy.caGain); have hl := (loss hl).trans (by rw [hy.caGain])
   simp only [canadaIncome, caIncome, Canada.Income.mk.injEq]
   have of {pick b} (h : ofIncome pick) := ca_amount P (ws := x.wrappers) (y := b) hy.rowsCA h
-  exact ⟨of (by trivial) ha, rfl, of (by trivial) hb, of (by trivial) hc, of (by trivial) ho, of (by trivial) hs, of (by trivial) hr, rfl,
+  exact ⟨of (by trivial) ha, of (by trivial) hn, of (by trivial) hb, of (by trivial) hc, of (by trivial) ho, of (by trivial) hs, of (by trivial) hr, rfl,
     hi'.trans (congrArg (· - d.val) (of (by trivial) hi)), of (by trivial) he, of (by trivial) ht, hu, hl, of (by trivial) hm, of (by trivial) hq⟩
 
 omit hd hr in

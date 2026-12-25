@@ -500,6 +500,10 @@ def act.received
   | taxes.Item.Benefits _ =>
     let h1 ← act.paid h f who account n (taxes.Flow.Income item none)
     act.contributed h1 f who changes
+  | taxes.Item.UsPension =>
+    let h1 ←
+      act.paid h f who account n (taxes.Flow.Income taxes.Item.UsPension none)
+    act.contributed h1 f who changes
   | taxes.Item.ParentalEi =>
     let h1 ←
       act.paid h f who account n (taxes.Flow.Income taxes.Item.ParentalEi none)

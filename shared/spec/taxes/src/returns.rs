@@ -177,6 +177,7 @@ pub fn item_treaty(i: Item) -> treaty::Item {
             Program::SocialSecurity => treaty::Item::Benefits(Benefit::Us),
             _ => treaty::Item::Benefits(Benefit::Canadian),
         },
+        Item::UsPension => treaty::Item::Pensions(true, true),
     }
 }
 

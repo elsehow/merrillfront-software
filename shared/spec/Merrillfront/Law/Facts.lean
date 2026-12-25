@@ -96,15 +96,18 @@ treaty read it: wages, for an employment exercised in the US or not (`inUS`),
 and under the conditions of treaty Art. XV(2)(b) or not (`brief`); interest,
 paid by a resident of the US or not (Art. XI(4)); a dividend, from a company
 resident in the US or not (Art. X), eligible for Canada's enhanced gross-up
-(ITA s. 82(1)(a.1)), and qualified for §1(h)(11); and a social security
-benefit. A gain is no payment: the books realize it. Neither is a
-withdrawal from one of the household's own accounts: its wrapper says what
-pays it. -/
+(ITA s. 82(1)(a.1)), and qualified for §1(h)(11); a social security
+benefit; and a pension that a US employer's plan pays for life. A gain is no
+payment: the books realize it. Neither is a withdrawal from one of the
+household's own accounts: its wrapper says what pays it. -/
 inductive Item where
   | wages (inUS brief : Bool)
   | interest (usPayer : Bool)
   | dividends (usPayer eligible qualified : Bool)
   | benefits (program : Program)
+  /-- Paid each month for life by a US employer's plan, in which the household
+  holds no account. -/
+  | usPension
   /-- Maternity or parental Employment Insurance. -/
   | parentalEi
   /-- A pensionable employer supplement exempt from EI premiums. -/

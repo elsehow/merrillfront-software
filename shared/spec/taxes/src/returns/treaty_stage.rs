@@ -165,7 +165,7 @@ fn canada_income(input: &Input, y: &Reported, deducted: u128) -> canada::Income 
     let xs = &y.canada;
     canada::Income {
         employment: amount(w, xs, Pick::Employment, None),
-        pension: 0,
+        pension: amount(w, xs, Pick::Pension, None),
         arrangement: amount(w, xs, Pick::Arrangement, None),
         cpp: amount(w, xs, Pick::Cpp, None),
         oas: amount(w, xs, Pick::Oas, None),

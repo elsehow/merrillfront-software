@@ -124,8 +124,10 @@ inductive Plan where
   /-- A social security benefit of Canada that the return includes as an
   annuity (`CanadaUS.benefit`; Pub. 915: foreign benefits "are taxable as
   annuities, unless they are exempt from U.S. tax or treated as a U.S. social
-  security benefit under a tax treaty"). **Our reading:** no investment in
-  it, so all of it is included; what a member contributed is not stated. -/
+  security benefit under a tax treaty"); or a pension that a US employer's plan
+  pays for life (§§402(a), 72(a)(1)), to which no additional tax applies
+  (§72(t)(2)(A)(iv)). **Our reading:** no investment in it, so all of it is
+  included; what a member contributed is not stated. -/
   | benefit
 deriving DecidableEq, Repr
 

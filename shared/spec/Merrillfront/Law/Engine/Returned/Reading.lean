@@ -258,9 +258,9 @@ theorem excluded {d : taxes.us.Distribution} : taxes.us.excluded d = .ok y → y
 def invested (v : alloc.vec.Vec U128) (a : ℕ) : ℕ := (nums v).getD a 0
 
 theorem includes_annuity {c : Bool} : includes_annuity ab i = .ok c →
-    c = (match treatyItem i with | .benefits b => decide (CanadaUS.benefit ab b = .annuity) | _ => false) := by
+    c = Returns.annuity ab (treatyItem i) := by
   rcases i with _ | _ | _ | _ | _ | ⟨_ | _⟩ <;> cases ab <;>
-    simp [taxes.returns.reading.includes_annuity, taxes.treaty.benefit, taxes.returns.annuity, treatyItem, benefit, CanadaUS.benefit, eq_comm]
+    simp [taxes.returns.reading.includes_annuity, taxes.treaty.benefit, taxes.returns.annuity, treatyItem, benefit, CanadaUS.benefit, Returns.annuity, eq_comm]
 
 theorem investment_in {v : alloc.vec.Vec U128} : taxes.returns.investment_in v q = .ok y → y.val = invested v q.val := by
   unfold taxes.returns.investment_in; back
@@ -274,10 +274,9 @@ theorem invested_set {v : alloc.vec.Vec U128} (h : q.val < v.val.length) :
 theorem distribution_of {born : taxes.Date} {g : Given (Fin n) ℕ} (hw : g.wrapper = wrappers ws) (hb : g.born p = date born)
     (ha : g.abroad p = ab) {o : Option taxes.us.Distribution} : taxes.returns.reading.distribution ws born ab a x = .ok o →
     o.map distribution = Returns.distribution g p a.val (pay p x) := by
-  have hr : (g.facts p).status.residentInCanada = ab := ha
   obtain ⟨i, hi, hi'⟩ := item_of p x
   unfold taxes.returns.reading.distribution Returns.distribution
-  rw [hi, hi', hr, ha, hw]
+  rw [hi, hi', ha, hw]
   cases hf : x.flow <;> simp only [pay, hf, flow, bind_ok]
   case Withdrawn worth =>
     back; rintro ⟨w, hw', q, hq, run⟩; revert run
@@ -290,7 +289,7 @@ theorem distribution_of {born : taxes.Date} {g : Given (Fin n) ℕ} (hw : g.wrap
     cases i <;> simp only [Option.map_none, Option.map_some] <;> back <;> try (rintro rfl; rfl)
     rintro ⟨j, hj, c, hc, h⟩
     have hc := includes_annuity hc; rw [item_treaty hj] at hc
-    split at hc <;> grind [distribution, plan, category, US.category]
+    cases c <;> grind [distribution, plan, category, US.category]
 
 theorem distribution_amount {g : Given (Fin n) ℕ} {i : ℕ} {x : Payment (Fin n) ℕ Item} {d : US.Distribution}
     (h : Returns.distribution g p i x = some d) : d.amount = x.amount := by
@@ -399,6 +398,7 @@ def picked : Pick → Payment (Fin n) ℕ Item × CanadaUS.Item → Bool
   | .Employment => fun e => e.1.item? ≠ some .parentalEi ∧ e.2.kind = .wages
   | .ParentalEi => fun e => e.1.item? = some .parentalEi
   | .TopUp => fun e => e.1.item? = some .qualifyingTopUp
+  | .Pension => fun e => e.2 = .pensions true true
   | .Arrangement => fun e => e.2 = .pensions true false
   | .Rrsp => fun e => e.2 = .pensions false false
   | .Cpp => fun e => e.1.item? = some (.benefits .cpp)
@@ -419,7 +419,7 @@ theorem counts_picked (h : ofIncome pick) {o : Bool} : counts pick r = .ok o →
   obtain ⟨o', ho, ho'⟩ := item_of p r.paid; obtain ⟨k, hk, hk'⟩ := item_kind r.item
   cases pick <;> simp only [ofIncome] at h <;>
     simp only [counts, ho, hk, bind_ok, same_kind, same_item, row, entry, ho', ← hk', picked]
-  all_goals rcases o' with _ | ⟨_ | _ | ⟨_ | _, _ | _, _⟩ | ⟨_ | _ | _⟩ | _ | _⟩ <;> simp [item, program, kind, treatyItem, eq_comm] <;> grind
+  all_goals rcases o' with _ | ⟨_ | _ | ⟨_ | _, _ | _, _⟩ | ⟨_ | _ | _⟩ | _ | _ | _⟩ <;> simp [item, program, kind, treatyItem, eq_comm] <;> grind
 
 theorem ca_amount (h : ofIncome pick) (run : amount ws rs pick none = .ok y) : y.val = Returns.amount L (picked pick) := by
   have hc r o (e : counts pick r = .ok o) := counts_picked p h e

@@ -108,6 +108,7 @@ pub enum Pick {
     Employment,
     ParentalEi,
     TopUp,
+    Pension,
     Arrangement,
     Rrsp,
     Cpp,
@@ -140,6 +141,7 @@ fn counts(pick: Pick, r: &Row) -> bool {
         },
         Pick::ParentalEi => matches!(item, Some(Item::ParentalEi)),
         Pick::TopUp => matches!(item, Some(Item::QualifyingTopUp)),
+        Pick::Pension => treaty::same_item(r.item, treaty::Item::Pensions(true, true)),
         Pick::Arrangement => treaty::same_item(r.item, treaty::Item::Pensions(true, false)),
         Pick::Rrsp => treaty::same_item(r.item, treaty::Item::Pensions(false, false)),
         Pick::Cpp => matches!(item, Some(Item::Benefits(Program::Cpp))),
@@ -316,9 +318,10 @@ fn distribution(
     })
 }
 
-/// Whether the US includes an item as an annuity.
+/// Whether the US includes an item as an annuity (`Returns.annuity`).
 fn includes_annuity(abroad: bool, item: treaty::Item) -> bool {
     match item {
+        treaty::Item::Pensions(_, _) => true,
         treaty::Item::Benefits(b) => annuity(treaty::benefit(abroad, b)),
         _ => false,
     }
