@@ -151,14 +151,8 @@ def plan : taxes.us.Plan → US.Plan
   | .Canadian value => .canadian value.val
   | .Benefit => .benefit
 
-def exception : taxes.us.Exception → US.Exception
-  | .Aged => .aged
-  | .AfterDeath => .afterDeath
-  | .SeparatedAt55 => .separatedAt55
-  | .Converted => .converted
-
 def distribution (d : taxes.us.Distribution) : US.Distribution :=
-  ⟨plan d.plan, d.amount.val, d.investment.val, d.exception.map exception, category d.category, source d.source⟩
+  ⟨plan d.plan, d.amount.val, d.investment.val, d.aged, category d.category, source d.source⟩
 
 def deferring : taxes.us.Deferring → US.Deferring
   | .Elective => .elective

@@ -131,11 +131,7 @@ fn paid(plan: Plan, amount: u128, investment: u128, aged: bool) -> us::Distribut
         plan,
         amount,
         investment,
-        exception: if aged {
-            Some(us::Exception::Aged)
-        } else {
-            None
-        },
+        aged,
         category: us::Category::General,
         source: Source::Us,
     }

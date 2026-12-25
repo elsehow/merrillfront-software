@@ -7,7 +7,7 @@ use super::{
 };
 use crate::holding::days_in;
 use crate::treaty;
-use crate::us::{self, Category, Deferring, Distribution, Exception, Plan, Received};
+use crate::us::{self, Category, Deferring, Distribution, Plan, Received};
 use crate::{
     copy_list, nothing, same_kind, same_source, same_wrapper, shelters, signed, sub, to_nat, Date,
     Flow, Gift, Income, Item, Kind, Payment, PerSource, Program, Realized, Shelters, Source,
@@ -279,21 +279,16 @@ fn distribution(
     r: &Row,
 ) -> Option<Distribution> {
     let x = &r.paid;
-    let (plan, investment, exception) = match (r.item, x.flow) {
+    let (plan, investment, aged) = match (r.item, x.flow) {
         (treaty::Item::Pensions(_, _), Flow::Withdrawn(worth)) => {
-            let aged = if past59(born, &x.date) {
-                Some(Exception::Aged)
-            } else {
-                None
-            };
             let plan = plan(wrapper(wrappers, x.account), worth, x.amount);
-            (plan, investment, aged)
+            (plan, investment, past59(born, &x.date))
         }
         (treaty::Item::Benefits(b), _) => {
             if !annuity(treaty::benefit(abroad, b)) {
                 return None;
             }
-            (Plan::Benefit, 0, None)
+            (Plan::Benefit, 0, false)
         }
         _ => return None,
     };
@@ -301,7 +296,7 @@ fn distribution(
         plan,
         amount: x.amount,
         investment,
-        exception,
+        aged,
         category: Category::Passive,
         source: treaty::source(abroad, x.amount, r.item),
     })

@@ -165,11 +165,13 @@ fn paid(
     h
 }
 
-/// Money leaves a plan, or joins one.
+/// Money leaves a plan, or joins one. We refuse a move from one plan straight into
+/// another, which would be taxed as if it were withdrawn (`Facts.payment`).
 fn moved(h: Household, f: &Facts, p: Change, c: Change) -> Household {
     assert!(law::may_pay(&h, f, p.account));
     let n = cents(&h.market, Some(p));
     if pension(f.wrapper[p.account]).is_some() {
+        assert!(ordinary(f.wrapper[c.account]));
         let (who, all) = (h.owner[p.account], worth(&h.market, &h.owns[p.account]));
         paid(h, f, who, p.account, n, Flow::Withdrawn(all))
     } else if ordinary(f.wrapper[c.account]) {

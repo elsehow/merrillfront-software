@@ -108,7 +108,8 @@ def worth (before : List Event) (e : Event) (a : Account) : ℕ :=
   (((before.flatMap (·.changes)).filter (·.account = a)).map fun c => c.amount * e.market.sell c.asset).sum.floor.toNat
 
 /-- The payment an event is. Of pay, what goes straight into an employer's plan is deferred. Money moved out of a plan is withdrawn, and
-money moved into one is contributed. -/
+money moved into one is contributed. A move from one plan straight into another would be taxed as if it were withdrawn, which it is
+not (§§ 402(c), 408(d)(3)): the program refuses one. -/
 def payment (before : List Event) (e : Event) : Option (Payment Person Account Merrillfront.Law.Item) :=
   match e.word, went e, came e with
   | .received item who, _, some c =>

@@ -112,13 +112,7 @@ theorem nothing {o : taxes.PerSource U128} : taxes.nothing = .ok o → amounts o
   runs taxes.us.taxable US.Distribution.taxable, distribution
 
 @[grind →] theorem early : taxes.us.early d = .ok v → v.val = (distribution d).early := by
-  have : (distribution d).early = if (match d.plan with | .Employer _ | .Ira _ | .Roth _ => true | _ => false) &&
-      !(match d.exception, d.plan with | none, _ => false | some .SeparatedAt55, .Ira _ | some .SeparatedAt55, .Roth _ => false | _, _ => true)
-      then (distribution d).taxable else 0 := by
-    rcases d with ⟨_ | _ | _ | _ | _ | _, _, _, _ | _ | _ | _ | _, _, _⟩ <;> rfl
-  rw [this]
-  rcases d with ⟨_ | _ | _ | _ | _ | _, _, _, _ | _ | _ | _ | _, _, _⟩ <;>
-    runs taxes.us.early taxes.us.qualified_retirement, taxes.us.applies
+  rcases d with ⟨_ | _ | _ | _ | _ | _, _, _, _, _, _⟩ <;> runs taxes.us.early taxes.us.qualified_retirement, US.Distribution.early, US.Plan.qualifiedRetirement, distribution, plan
 
 /-- **What a return counts of the distributions**, by one loop. -/
 theorem count {ds : alloc.vec.Vec taxes.us.Distribution} {what : taxes.us.Counts} (g : US.Distribution → ℕ)

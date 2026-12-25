@@ -426,8 +426,8 @@ theorem usQualified_le (p : Person) (xs : List (Payment Person Account Item × C
 in each account's contract left after them: each withdrawal from a pension,
 whose plan its account's wrapper says (`Wrapper.plan`): an IRA (§408(d)), a
 401(k) or 403(b) (§402(a)), a governmental §457(b) plan (§457(a)(1)(A)) or an
-RRSP (Rev. Proc. 2014-55, `US.Plan.canadian`), its
-§72(t) exception if they have attained 59½ on its date (`past59`); and each
+RRSP (Rev. Proc. 2014-55, `US.Plan.canadian`), and
+whether they have attained 59½ on its date (`past59`); and each
 Canadian benefit the US includes as an annuity, as it does for a resident of
 Canada (`resident`; `CanadaUS.benefit`). Each is passive category income
 (`US.category`), arising where the treaty says for a person whose tax home is
@@ -442,7 +442,7 @@ def distributions (wrapper : Account → Wrapper) (past59 : Date → Bool) (abro
         { plan := (wrapper x.account).plan worth x.amount
           amount := x.amount
           investment := investment x.account
-          exception := if past59 x.date then some .aged else none
+          aged := past59 x.date
           category := US.category .pensions
           source := CanadaUS.source abroad x.amount (.pensions usPlan periodic) }
       let later := distributions wrapper past59 abroad resident
@@ -451,7 +451,7 @@ def distributions (wrapper : Account → Wrapper) (past59 : Date → Bool) (abro
     | .benefits b, _ =>
       if CanadaUS.benefit resident b = .annuity then
         let later := distributions wrapper past59 abroad resident investment rest
-        (⟨.benefit, x.amount, 0, none, US.category .benefits, CanadaUS.source abroad x.amount (.benefits b)⟩ ::
+        (⟨.benefit, x.amount, 0, false, US.category .benefits, CanadaUS.source abroad x.amount (.benefits b)⟩ ::
           later.1, later.2)
       else distributions wrapper past59 abroad resident investment rest
     | _, _ => distributions wrapper past59 abroad resident investment rest

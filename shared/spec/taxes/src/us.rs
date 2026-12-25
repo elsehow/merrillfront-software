@@ -216,22 +216,13 @@ pub enum Plan {
     Benefit,
 }
 
-/// An exception to §72(t) (`US.Exception`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Exception {
-    Aged,
-    AfterDeath,
-    SeparatedAt55,
-    Converted,
-}
-
 /// A retirement distribution (`US.Distribution`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Distribution {
     pub plan: Plan,
     pub amount: u128,
     pub investment: u128,
-    pub exception: Option<Exception>,
+    pub aged: bool,
     pub category: Category,
     pub source: Source,
 }
@@ -243,18 +234,6 @@ pub fn qualified_retirement(p: Plan) -> bool {
         Plan::Ira(_) => true,
         Plan::Roth(_) => true,
         _ => false,
-    }
-}
-
-/// `Exception.applies`.
-pub fn applies(e: Exception, p: Plan) -> bool {
-    match e {
-        Exception::SeparatedAt55 => match p {
-            Plan::Ira(_) => false,
-            Plan::Roth(_) => false,
-            _ => true,
-        },
-        _ => true,
     }
 }
 
@@ -297,11 +276,7 @@ pub fn taxable(d: &Distribution) -> u128 {
 
 /// The part §72(t) reaches (`Distribution.early`).
 pub fn early(d: &Distribution) -> u128 {
-    let excepted = match d.exception {
-        None => false,
-        Some(e) => applies(e, d.plan),
-    };
-    if qualified_retirement(d.plan) && !excepted {
+    if qualified_retirement(d.plan) && !d.aged {
         taxable(d)
     } else {
         0

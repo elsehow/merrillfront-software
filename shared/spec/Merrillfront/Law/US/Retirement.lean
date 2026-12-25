@@ -48,17 +48,15 @@ regulations, and the limits of Notice 2025-67.
   included. The investment is never recovered past what remains of it
   (§72(b)(2), (d)(1)(B)(ii)). What remains is the member's, carried from year
   to year beside the books; the return is told it.
-* `Exception`, `Distribution.early`: §72(t)(1) adds 10 percent of the part
+* `Distribution.early`: §72(t)(1) adds 10 percent of the part
   included of an amount from a qualified retirement plan (§4974(c)): a §401(a),
   403(a) or 403(b) plan, or an IRA, traditional or Roth (§408A(a)). Not a
   governmental §457(b) plan, which §4974(c) does not list, except for what was
   rolled into it from one ((t)(9); §457(a)(2): not stated), and not a
-  Canadian plan. Of the exceptions in (t)(2),
-  those a household of retirees meets: on or after the day the employee
-  attains age 59½ ((A)(i)); to a beneficiary after the employee's death
-  ((A)(ii)); after separation from service in or after the year they attain
-  55, from a plan but not an IRA ((A)(v), (3)(A)); and an IRA's amount
-  converted to a Roth IRA, which §408A(d)(3)(A)(ii) takes out of §72(t).
+  Canadian plan. Nor on or after the day the employee attains age 59½
+  ((t)(2)(A)(i)). The other exceptions are not stated, so tax is never too
+  low: a beneficiary's after a death ((A)(ii)), one after separation from
+  service at 55 ((A)(v)), and a conversion to a Roth IRA (§408A(d)(3)(A)(ii)).
 * `Deferring`, `Limits.deferralAt`: the two kinds of plan a member defers
   wages into before tax, and the most of a year's deferrals into each that is
   excluded from gross income: a 401(k)'s or 403(b)'s elective deferrals up
@@ -131,24 +129,9 @@ inductive Plan where
   | benefit
 deriving DecidableEq, Repr
 
-/-- Why §72(t)(1) does not apply, of the reasons a household of retirees
-meets. -/
-inductive Exception where
-  /-- (t)(2)(A)(i): made on or after the day the employee attains age 59½. -/
-  | aged
-  /-- (t)(2)(A)(ii): made to a beneficiary or the estate after the employee's
-  death. -/
-  | afterDeath
-  /-- (t)(2)(A)(v): made to an employee after separation from service after
-  attaining age 55. Not from an IRA ((t)(3)(A)). -/
-  | separatedAt55
-  /-- §408A(d)(3)(A)(ii): converted to a Roth IRA. -/
-  | converted
-deriving DecidableEq, Repr
-
 /-- A distribution in a year: what pays it, the amount, the investment in the
 contract that remains before it (on a Roth IRA, the contributions not yet
-recovered), why §72(t) does not apply if it does not, and, for the foreign
+recovered), whether they had attained age 59½ (§72(t)(2)(A)(i)), and, for the foreign
 tax credit, the category and source of the part included, which the facts
 of the plan decide. §861(a)(3) sources compensation for services where they
 were performed, which settles the part of an employer plan's distribution
@@ -159,7 +142,7 @@ structure Distribution where
   plan : Plan
   amount : ℕ
   investment : ℕ
-  exception : Option Exception
+  aged : Bool
   category : Category
   source : Source
 deriving DecidableEq, Repr
@@ -171,11 +154,6 @@ account or annuity of §408(a), (b), which §408A(a) makes a Roth IRA. -/
 def Plan.qualifiedRetirement : Plan → Bool
   | .employer _ | .ira _ | .roth _ => true
   | .governmental | .canadian _ | .benefit => false
-
-/-- Whether an exception applies to what pays the distribution. -/
-def Exception.applies : Exception → Plan → Bool
-  | .separatedAt55, .ira _ | .separatedAt55, .roth _ => false
-  | _, _ => true
 
 namespace Distribution
 
@@ -195,10 +173,10 @@ def excluded (d : Distribution) : ℕ :=
 def taxable (d : Distribution) : ℕ := d.amount - d.excluded
 
 /-- **The part of a distribution §72(t)(1) adds 10 percent of**: all of the
-part included, from a qualified retirement plan, unless an exception
-applies. -/
+part included, from a qualified retirement plan, before the day they attain
+age 59½. -/
 def early (d : Distribution) : ℕ :=
-  if d.plan.qualifiedRetirement && !(d.exception.any fun e => e.applies d.plan) then d.taxable else 0
+  if d.plan.qualifiedRetirement && !d.aged then d.taxable else 0
 
 /-- **A distribution never includes more than it pays.** -/
 theorem taxable_le (d : Distribution) : d.taxable ≤ d.amount := Nat.sub_le _ _

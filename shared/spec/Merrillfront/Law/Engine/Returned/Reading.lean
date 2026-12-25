@@ -277,11 +277,10 @@ theorem distribution_of {born : taxes.Date} {g : Given (Fin n) ℕ} (hw : g.wrap
     simp only [taxes.returns.reading.distribution, Returns.distributionsOf, Returns.distributions, row, entry, pay, treatyItem] <;>
     back <;> try (rintro rfl; rfl)
   · rcases f with _ | _ | _ | _ | _ <;> simp only [flow] <;> back <;> try (rintro rfl; rfl)
-    rintro ⟨c, hc, e, he, w, hw', q, hq, z, hz, rfl⟩
+    rintro ⟨w, hw', q, hq, c, hc, z, hz, rfl⟩
     have hz := treaty_source hz
     simp only [treatyItem] at hz hi
-    simp only [distribution, hw, ha, plan_of hq, wrapper_of hw', hz, ← past59 p hb hc, hi, category, US.category]
-    rcases he with ⟨h, rfl⟩ | ⟨h, rfl⟩ <;> simp [h, exception]
+    simp [distribution, hw, ha, plan_of hq, wrapper_of hw', hz, ← past59 p hb hc, hi, category, US.category]
   · rintro ⟨i, hi', c, hc, ⟨h, z, hz, rfl⟩ | ⟨h, rfl⟩⟩
     · have hz := treaty_source hz
       simp only [treatyItem] at hz hi

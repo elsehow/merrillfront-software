@@ -453,7 +453,7 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
     have n_is := cents_is (e := event h .Move cs) is.sell hn
     have wp := told.wrapper _ _ hx
     have pen := Reading.pension ho
-    rcases run with ⟨some, who, hwho, v, hv, all, hall, run⟩ | ⟨none, x', hx', b, hb, run⟩
+    rcases run with ⟨some, _, -, _, -, _, -, who, hwho, v, hv, all, hall, run⟩ | ⟨none, x', hx', b, hb, run⟩
     all_goals simp only [Option.map_some] at n_is out in_; unfold change at n_is out in_
     · refine paid_writes told plain month run ?_
       have w_is := worth_is (e := event h .Move cs) (H := h.history) (a := p.account.val) is.sell
