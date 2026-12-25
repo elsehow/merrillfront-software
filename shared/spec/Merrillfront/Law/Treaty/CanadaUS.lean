@@ -178,8 +178,7 @@ def dividendCap : Rate := ⟨150000, by decide⟩
 def fixedRate : Rate := ⟨300000, by decide⟩
 
 /-- **What the US would tax a resident of Canada on their items if they were
-not a citizen**, the amount XXIV(4)(a) and (5)(b) refer to, from IRC §871:
-nothing on an item the treaty does not let it tax them on (`usMayTax`); on a
+not a citizen**, the amount XXIV(4)(a) and (5)(b) refer to, from IRC §871: on a
 dividend from a US company, 30% of the amount received (§871(a)(1)(A)), up to
 15% of the gross (X(2)(b), which X(7)(b) and (c)(i) apply to a regulated
 investment company's dividends and to a REIT's held at no more than 10%); on
@@ -190,19 +189,19 @@ together (§871(b)(1), (2)), as income effectively connected with a trade or
 business in the US, which Article XV does not cap: a
 separate return's if `married`, as a nonresident alien files no joint return
 (§6013(a)(1)), and an unmarried individual's if not (`US.nonresidentFiling`),
-with no standard deduction (§63(c)(6)(B)). `items` are one person's: each
-one's gross amount, in US dollars, and what it is.
+with no standard deduction (§63(c)(6)(B)). `items` are those of one person's
+year that arise in the US, which are those the treaty lets it tax
+(`Returns.source`): each one's gross amount, in US dollars, and what it is.
 
 §871 alone would not tax the rest either: portfolio interest and interest on
 deposits are exempt (§871(h), (i)(2)(A)), and a gain is taxed only if they
 were in the US 183 days or more in the year (§871(a)(2)). -/
 def nonCitizenTax (rates : US.Rates) (married : Bool) (items : List (ℕ × Item)) : ℕ :=
-  let taxable := items.filter fun x => usMayTax x.1 x.2
-  (taxable.map fun
+  (items.map fun
     | (gross, .dividends _) | (gross, .pensions _ true) => min (fixedRate.of gross) (dividendCap.of gross)
     | (gross, .pensions _ false) => fixedRate.of gross
     | _ => 0).sum +
-    (rates.ordinary (US.nonresidentFiling married)).tax (taxable.map fun | (gross, .wages ..) => gross | _ => 0).sum
+    (rates.ordinary (US.nonresidentFiling married)).tax (items.map fun | (gross, .wages ..) => gross | _ => 0).sum
 
 /-! ## Social security benefits -/
 

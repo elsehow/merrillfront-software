@@ -61,4 +61,25 @@ def widowed : Tax.Household := ⟨[
 
 /-- Bob, long-term: $5,000 for the US, and C$25,000 for Canada. -/
 example : (facts.sales widowed).map (fun s => (s.who, s.long, s.us, s.canada)) = [(bob, true, 500000, 2500000)] := by decide +kernel
+
+/-! ## Carl, alone, when a Canadian dollar is worth one of ours -/
+
+def par : Market := market 1
+
+/-- Carl, and what he carries into 2026. -/
+def alone (before : Merrillfront.Law.Carry Account) : Facts := { facts with
+  people := 1, spouse := fun _ => none, joint := false, opener := fun _ => ann, before := fun _ => before
+  figures := fun year _ => {
+    us := if year ≤ 2026 then Merrillfront.Law.US.rates2026 else Merrillfront.Law.US.rates2027
+    canada := if year ≤ 2026 then Merrillfront.Law.Canada.rates2026 else Merrillfront.Law.Canada.rates2027 } }
+
+/-- Wages in a month, for work in the US or not. -/
+def paid (month : ℕ) (inUS : Bool) (n : ℤ) : Tax.Event := ⟨month, par, .received (.wages inUS false) ann, [⟨bank, .dollar, n⟩]⟩
+
+/-- $108,000 for work in the US, at once or in twelve parts of $9,000: whether the US taxes it is asked of the year's pay
+(treaty Art. XV(2)(a)), and not of each part. -/
+example :
+    let once : Tax.Household := ⟨[paid (2026 * 12) true 10800000], 2027 * 12, par⟩
+    let monthly : Tax.Household := ⟨(List.range 12).map fun m => paid (2026 * 12 + m) true 900000, 2027 * 12, par⟩
+    ∀ h ∈ [once, monthly], (alone .none).ofYear h 2026 .us = 1493000 ∧ (alone .none).ofYear h 2026 .canada = 1212469 := by decide +kernel
 end Domain.TaxExample

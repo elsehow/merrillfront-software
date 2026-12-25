@@ -3338,7 +3338,7 @@ def returns.investment_in
   else ok 0#u128
 
 /-- [taxes::treaty::Included]
-    Source: 'src/treaty.rs', lines 186:0-190:1
+    Source: 'src/treaty.rs', lines 179:0-183:1
     Visibility: public -/
 @[discriminant isize]
 inductive treaty.Included where
@@ -3347,7 +3347,7 @@ inductive treaty.Included where
 | Annuity : treaty.Included
 
 /-- [taxes::treaty::benefit]:
-    Source: 'src/treaty.rs', lines 193:0-210:1
+    Source: 'src/treaty.rs', lines 186:0-203:1
     Visibility: public -/
 def treaty.benefit
   (resident_in_canada : Bool) (b : treaty.Benefit) :
@@ -5327,7 +5327,7 @@ def returns.sales.with_carried
     }
 
 /-- [taxes::treaty::us_credit]:
-    Source: 'src/treaty.rs', lines 213:0-216:1
+    Source: 'src/treaty.rs', lines 206:0-209:1
     Visibility: public -/
 def treaty.us_credit
   (us_tax : Std.U128) (at_source : Std.U128) (canada : Std.U128)
@@ -5340,7 +5340,7 @@ def treaty.us_credit
   min i i1
 
 /-- [taxes::treaty::leftover]:
-    Source: 'src/treaty.rs', lines 219:0-224:1
+    Source: 'src/treaty.rs', lines 212:0-217:1
     Visibility: public -/
 def treaty.leftover
   (us_tax : Std.U128) (at_source : Std.U128) (canada : Std.U128)
@@ -6587,7 +6587,7 @@ def returns.treaty_stage.from_us_items
     treaty.Item)) 0#usize
 
 /-- [taxes::treaty::wages_from]:
-    Source: 'src/treaty.rs', lines 157:0-172:1 -/
+    Source: 'src/treaty.rs', lines 153:0-164:1 -/
 def treaty.wages_from
   (items : alloc.vec.Vec (Std.U128 × treaty.Item)) (i : Std.Usize) :
   Result Std.U128
@@ -6598,18 +6598,14 @@ def treaty.wages_from
     let (gross, item) ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U128 ×
         treaty.Item)) items i
-    let b ← treaty.us_may_tax gross item
     let here ←
-      if b
-      then
-        match item with
-        | treaty.Item.Wages _ _ => ok gross
-        | treaty.Item.Interest _ => ok 0#u128
-        | treaty.Item.Dividends _ => ok 0#u128
-        | treaty.Item.Gains _ => ok 0#u128
-        | treaty.Item.Pensions _ _ => ok 0#u128
-        | treaty.Item.Benefits _ => ok 0#u128
-      else ok 0#u128
+      match item with
+      | treaty.Item.Wages _ _ => ok gross
+      | treaty.Item.Interest _ => ok 0#u128
+      | treaty.Item.Dividends _ => ok 0#u128
+      | treaty.Item.Gains _ => ok 0#u128
+      | treaty.Item.Pensions _ _ => ok 0#u128
+      | treaty.Item.Benefits _ => ok 0#u128
     let i2 ← i + 1#usize
     let i3 ← treaty.wages_from items i2
     here + i3
@@ -6617,7 +6613,7 @@ def treaty.wages_from
 partial_fixpoint
 
 /-- [taxes::treaty::fixed_from]:
-    Source: 'src/treaty.rs', lines 132:0-154:1 -/
+    Source: 'src/treaty.rs', lines 132:0-150:1 -/
 def treaty.fixed_from
   (items : alloc.vec.Vec (Std.U128 × treaty.Item)) (i : Std.Usize) :
   Result Std.U128
@@ -6628,29 +6624,25 @@ def treaty.fixed_from
     let (gross, item) ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U128 ×
         treaty.Item)) items i
-    let b ← treaty.us_may_tax gross item
     let here ←
-      if b
-      then
-        match item with
-        | treaty.Item.Wages _ _ => ok 0#u128
-        | treaty.Item.Interest _ => ok 0#u128
-        | treaty.Item.Dividends _ =>
+      match item with
+      | treaty.Item.Wages _ _ => ok 0#u128
+      | treaty.Item.Interest _ => ok 0#u128
+      | treaty.Item.Dividends _ =>
+        do
+        let i2 ← schedule.rate_of 300000#u128 gross
+        let i3 ← schedule.rate_of 150000#u128 gross
+        min i2 i3
+      | treaty.Item.Gains _ => ok 0#u128
+      | treaty.Item.Pensions _ periodic =>
+        if periodic
+        then
           do
           let i2 ← schedule.rate_of 300000#u128 gross
           let i3 ← schedule.rate_of 150000#u128 gross
           min i2 i3
-        | treaty.Item.Gains _ => ok 0#u128
-        | treaty.Item.Pensions _ periodic =>
-          if periodic
-          then
-            do
-            let i2 ← schedule.rate_of 300000#u128 gross
-            let i3 ← schedule.rate_of 150000#u128 gross
-            min i2 i3
-          else schedule.rate_of 300000#u128 gross
-        | treaty.Item.Benefits _ => ok 0#u128
-      else ok 0#u128
+        else schedule.rate_of 300000#u128 gross
+      | treaty.Item.Benefits _ => ok 0#u128
     let i2 ← i + 1#usize
     let i3 ← treaty.fixed_from items i2
     here + i3
@@ -6666,7 +6658,7 @@ def treaty.nonresident_filing (married : Bool) : Result us.Filing := do
   else ok us.Filing.Other
 
 /-- [taxes::treaty::non_citizen_tax]:
-    Source: 'src/treaty.rs', lines 176:0-182:1
+    Source: 'src/treaty.rs', lines 169:0-175:1
     Visibility: public -/
 def treaty.non_citizen_tax
   (rates : us.Figures) (married : Bool)

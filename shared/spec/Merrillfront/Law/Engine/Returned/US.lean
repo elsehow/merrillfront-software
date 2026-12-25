@@ -626,14 +626,10 @@ section NonCitizen
 
 variable {xs : alloc.vec.Vec (U128 × taxes.treaty.Item)} {i : Usize}
 
-/-- What the treaty lets the US tax. -/
-def taxedHere (xs : List (U128 × taxes.treaty.Item)) : List (ℕ × CanadaUS.Item) :=
-  (xs.map fun x => (x.1.val, treatyItem x.2)).filter fun x => CanadaUS.usMayTax x.1 x.2
+/-- One person's items that arise in the US. -/
+abbrev fromUS (xs : List (U128 × taxes.treaty.Item)) : List (ℕ × CanadaUS.Item) := xs.map fun x => (x.1.val, treatyItem x.2)
 
-theorem may_tax {k : taxes.treaty.Item} {o : Bool} : taxes.treaty.us_may_tax a k = .ok o → o = CanadaUS.usMayTax a.val (treatyItem k) := by
-  cases k <;> runs taxes.treaty.us_may_tax treatyItem, CanadaUS.usMayTax
-
-theorem fixed_from : taxes.treaty.fixed_from xs i = .ok v → v.val = ((taxedHere (xs.val.drop i.val)).map fun
+theorem fixed_from : taxes.treaty.fixed_from xs i = .ok v → v.val = ((fromUS (xs.val.drop i.val)).map fun
     | (gross, .dividends _) | (gross, .pensions _ true) => min (CanadaUS.fixedRate.of gross) (CanadaUS.dividendCap.of gross)
     | (gross, .pensions _ false) => CanadaUS.fixedRate.of gross
     | _ => 0).sum := by
@@ -645,17 +641,13 @@ theorem fixed_from : taxes.treaty.fixed_from xs i = .ok v → v.val = ((taxedHer
   | cons x rest ih =>
     obtain ⟨hx, tl⟩ := drop_cons h
     rw [taxes.treaty.fixed_from]; back
-    rintro (⟨_, g, k, hx', b, hb, w, hw, j, hj, r, hr, hv⟩ | ⟨h, _⟩)
+    rintro (⟨_, g, k, hx', w, hw, j, hj, r, hr, hv⟩ | ⟨h, _⟩)
     · have := ih (by rw [hj]; exact tl) hr
       obtain rfl : x = (g, k) := by simp_all
-      have hb := may_tax hb
-      simp only [taxedHere, List.map_cons, List.filter_cons, ← hb]
-      revert hw; cases b <;> cases k <;> simp only [Bool.false_eq_true, false_and, true_and, false_or, not_true, not_false_eq_true, or_false] <;> back <;>
-        grind [taxedHere, treatyItem, CanadaUS.fixedRate, CanadaUS.dividendCap, Rate.of_eq]
+      revert hw; cases k <;> back <;> grind [treatyItem, CanadaUS.fixedRate, CanadaUS.dividendCap, Rate.of_eq]
     · have := (List.getElem?_eq_some_iff.mp hx).1; omega
 
-theorem wages_from : taxes.treaty.wages_from xs i = .ok v →
-    v.val = ((taxedHere (xs.val.drop i.val)).map fun | (gross, .wages ..) => gross | _ => 0).sum := by
+theorem wages_from : taxes.treaty.wages_from xs i = .ok v → v.val = ((fromUS (xs.val.drop i.val)).map fun | (gross, .wages ..) => gross | _ => 0).sum := by
   generalize h : xs.val.drop i.val = l
   induction l generalizing i v with
   | nil =>
@@ -664,12 +656,10 @@ theorem wages_from : taxes.treaty.wages_from xs i = .ok v →
   | cons x rest ih =>
     obtain ⟨hx, tl⟩ := drop_cons h
     rw [taxes.treaty.wages_from]; back
-    rintro (⟨_, g, k, hx', b, hb, w, hw, j, hj, r, hr, hv⟩ | ⟨h, _⟩)
+    rintro (⟨_, g, k, hx', w, hw, j, hj, r, hr, hv⟩ | ⟨h, _⟩)
     · have := ih (by rw [hj]; exact tl) hr
       obtain rfl : x = (g, k) := by simp_all
-      have hb := may_tax hb
-      simp only [taxedHere, List.map_cons, List.filter_cons, ← hb]
-      revert hw; cases b <;> cases k <;> back <;> grind [taxedHere, treatyItem]
+      revert hw; cases k <;> back <;> grind [treatyItem]
     · have := (List.getElem?_eq_some_iff.mp hx).1; omega
 
 theorem non_citizen_tax (h : FiguresOf Y y) {married : Bool} : taxes.treaty.non_citizen_tax y married xs = .ok v →

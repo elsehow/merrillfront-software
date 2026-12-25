@@ -128,24 +128,20 @@ pub fn nonresident_filing(married: bool) -> Filing {
     }
 }
 
-/// The fixed-rate tax on the items the US may tax, from the `i`th on.
+/// The fixed-rate tax on the items, from the `i`th on.
 fn fixed_from(items: &Vec<(u128, Item)>, i: usize) -> u128 {
     if i < items.len() {
         let (gross, item) = items[i];
-        let here = if us_may_tax(gross, item) {
-            match item {
-                Item::Dividends(_) => min(rate_of(300000, gross), rate_of(150000, gross)),
-                Item::Pensions(_, periodic) => {
-                    if periodic {
-                        min(rate_of(300000, gross), rate_of(150000, gross))
-                    } else {
-                        rate_of(300000, gross)
-                    }
+        let here = match item {
+            Item::Dividends(_) => min(rate_of(300000, gross), rate_of(150000, gross)),
+            Item::Pensions(_, periodic) => {
+                if periodic {
+                    min(rate_of(300000, gross), rate_of(150000, gross))
+                } else {
+                    rate_of(300000, gross)
                 }
-                _ => 0,
             }
-        } else {
-            0
+            _ => 0,
         };
         here + fixed_from(items, i + 1)
     } else {
@@ -153,17 +149,13 @@ fn fixed_from(items: &Vec<(u128, Item)>, i: usize) -> u128 {
     }
 }
 
-/// The wages the US may tax, from the `i`th on.
+/// The wages among the items, from the `i`th on.
 fn wages_from(items: &Vec<(u128, Item)>, i: usize) -> u128 {
     if i < items.len() {
         let (gross, item) = items[i];
-        let here = if us_may_tax(gross, item) {
-            match item {
-                Item::Wages(_, _) => gross,
-                _ => 0,
-            }
-        } else {
-            0
+        let here = match item {
+            Item::Wages(_, _) => gross,
+            _ => 0,
         };
         here + wages_from(items, i + 1)
     } else {
@@ -172,7 +164,8 @@ fn wages_from(items: &Vec<(u128, Item)>, i: usize) -> u128 {
 }
 
 /// What the US would tax a resident of Canada who is not a citizen on the
-/// items, each with its gross (`CanadaUS.nonCitizenTax`).
+/// items, all arising in the US, each with its gross
+/// (`CanadaUS.nonCitizenTax`).
 pub fn non_citizen_tax(rates: &Figures, married: bool, items: &Vec<(u128, Item)>) -> u128 {
     fixed_from(items, 0)
         + tax(
