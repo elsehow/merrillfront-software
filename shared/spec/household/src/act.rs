@@ -305,7 +305,7 @@ fn sell(
     h
 }
 
-fn country(c: Country) -> usize {
+pub(crate) fn country(c: Country) -> usize {
     match c {
         Country::Us => 0,
         Country::Canada => 1,
@@ -313,7 +313,7 @@ fn country(c: Country) -> usize {
 }
 
 /// What a country's tax is paid in.
-fn unit(c: Country) -> Asset {
+pub(crate) fn unit(c: Country) -> Asset {
     match c {
         Country::Us => DOLLAR,
         Country::Canada => LOONIE,

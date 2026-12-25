@@ -16,6 +16,7 @@ thiserror    = { workspace = true }
 taxes        = { path = "../../spec/taxes" }
 
 [dev-dependencies]
+household   = { path = "../../spec/household" }
 serde_json  = { workspace = true }
 # Checks that the proved tax engine's translation is of its current source.
 sha2        = { workspace = true }

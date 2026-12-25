@@ -24,7 +24,7 @@ sed 's/[[:blank:]]*$//' target/Household.lean |
     sed 's/^public import Aeneas$/public import Merrillfront.Law.Extracted.Taxes/; $d' > "$lean"
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by household/extract.sh."
-  for file in src/lib.rs src/act.rs src/law.rs "$lean"; do
+  for file in src/lib.rs src/act.rs src/figures.rs src/law.rs "$lean"; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Program/Extracted/Household.sha256.toml

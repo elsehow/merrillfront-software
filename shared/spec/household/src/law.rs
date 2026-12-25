@@ -1,13 +1,377 @@
-//! What is due (`Facts.law`).
+//! What is due (`Facts.law`): each year's payments and sales, assessed by the
+//! statutes' engine. Nothing else here builds what the engine is given.
+use crate::act::{country, unit};
+use crate::figures::figures;
+use crate::rule::{larger, smaller};
 use crate::*;
+use taxes::account::{net_due, CANADA_SHELTERS, US_SHELTERS};
+use taxes::paying::{self, Payday, Paying};
+use taxes::returns::{self, assess, sales, wrapper, Assessed, GiftClaim, Input};
+use taxes::schedule::rate_of;
+use taxes::{loss, shelters, signed, to_nat, Legal, Realized};
 
-/// Every year's bill so far.
-pub fn bills(_h: &Household, _f: &Facts) -> Vec<Bill> {
-    unimplemented!()
+/// What one of an asset fetched when something last happened in a year
+/// (`prices`).
+pub fn price(h: &Household, f: &Facts, year: u32, x: Asset) -> u128 {
+    match &h.years[(year - f.first) as usize].prices {
+        Some(prices) => prices[x],
+        None => h.market.sell[x],
+    }
+}
+
+/// `n` times `x / y`, rounded down.
+fn floor(n: i128, x: u128, y: u128) -> i128 {
+    if n < 0 {
+        0 - signed((loss(n) * x + (y - 1)) / y)
+    } else {
+        signed(to_nat(n) * x / y)
+    }
+}
+
+/// Whether someone died before a year.
+fn died(h: &Household, who: Person, year: u32) -> bool {
+    match h.died[who] {
+        Some(month) => month / 12 < year,
+        None => false,
+    }
+}
+
+/// Whether Canada lets a spouse inherit at cost (`Canada.rollsOver`), as the
+/// page assumes.
+pub fn rolls_over(who: &Status, spouse: &Status) -> bool {
+    who.resident_in_canada && !who.elects_out_of_rollover && spouse.resident_in_canada
+}
+
+fn facts(h: &Household, f: &Facts, year: u32, who: Person) -> taxes::Facts {
+    let spouse = match f.spouse[who] {
+        Some(s) => {
+            assert!(rolls_over(&f.status[who], &f.status[s]));
+            if died(h, who, year) || died(h, s, year) {
+                None
+            } else {
+                Some(s)
+            }
+        }
+        None => None,
+    };
+    taxes::Facts {
+        member: !died(h, who, year + 1),
+        spouse,
+        status: f.status[who],
+    }
+}
+
+/// What each country reads of a person (`US.view`, `Canada.view`).
+fn us_view(p: &taxes::Facts) -> Legal {
+    let spouse = if p.status.common_law { None } else { p.spouse };
+    Legal {
+        taxes: p.status.us_citizen || p.status.elects_us_residence && spouse.is_some(),
+        spouse,
+    }
+}
+
+fn canada_view(p: &taxes::Facts) -> Legal {
+    Legal {
+        taxes: p.status.resident_in_canada,
+        spouse: p.spouse,
+    }
+}
+
+fn realized(s: &Sale, gain: i128) -> Realized {
+    Realized {
+        date: Date {
+            year: (s.month / 12) as u128,
+            month: (s.month % 12 + 1) as u128,
+            day: 1,
+        },
+        account: s.account,
+        gain,
+    }
+}
+
+/// Someone's long-term gains, for the US.
+fn long_gains(all: &Vec<Sale>, who: Person) -> Vec<Realized> {
+    let mut gains = Vec::new();
+    let mut i = 0;
+    while i < all.len() {
+        if all[i].who == who && all[i].long {
+            gains.push(realized(&all[i], all[i].us));
+        }
+        i += 1;
+    }
+    gains
+}
+
+/// Someone's short-term gains, for the US, added up.
+fn short_gain(f: &Facts, all: &Vec<Sale>, who: Person) -> i128 {
+    let mut gain = 0;
+    let mut i = 0;
+    while i < all.len() {
+        if all[i].who == who && !all[i].long {
+            gain += taxed(&US_SHELTERS, f, &all[i], all[i].us);
+        }
+        i += 1;
+    }
+    gain
+}
+
+/// A gain, if a country taxes it as it is made.
+fn taxed(s: &taxes::Shelters, f: &Facts, sale: &Sale, gain: i128) -> i128 {
+    if shelters(s, wrapper(&f.wrapper, sale.account)) {
+        0
+    } else {
+        gain
+    }
+}
+
+/// Someone's gains, for Canada, in US cents.
+fn canada_gains(all: &Vec<Sale>, who: Person, loonie: u128) -> Vec<Realized> {
+    let mut gains = Vec::new();
+    let mut i = 0;
+    while i < all.len() {
+        if all[i].who == who {
+            gains.push(realized(&all[i], floor(all[i].canada, loonie, SCALE)));
+        }
+        i += 1;
+    }
+    gains
+}
+
+/// Someone's sales, both countries' gains side by side (`StockSales.residual`).
+fn residuals(f: &Facts, all: &Vec<Sale>, who: Person, loonie: u128) -> Vec<sales::Sale> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < all.len() {
+        let s = &all[i];
+        let american = taxed(&US_SHELTERS, f, s, s.us);
+        let canadian = taxed(&CANADA_SHELTERS, f, s, floor(s.canada, loonie, SCALE));
+        if s.who == who && (american != 0 || canadian != 0) {
+            let long = if s.long { american } else { 0 };
+            out.push(sales::Sale::projection(american, canadian, long));
+        }
+        i += 1;
+    }
+    out
+}
+
+fn narrow(n: u128) -> u64 {
+    assert!(n <= u64::MAX as u128);
+    n as u64
+}
+
+fn person(h: &Household, f: &Facts, y: usize, who: Person, carried: Carry) -> returns::Person {
+    let year = f.first + y as u32;
+    let sales = &h.years[y].sales;
+    let facts = facts(h, f, year, who);
+    let short = short_gain(f, sales, who);
+    returns::Person {
+        born: f.born[who],
+        us_view: us_view(&facts),
+        canada_view: canada_view(&facts),
+        facts,
+        us_gains: long_gains(sales, who),
+        us_short_gain: narrow(to_nat(short)),
+        us_short_loss: narrow(loss(short)),
+        us_currency_gain: 0,
+        us_currency_loss: 0,
+        canada_gains: canada_gains(sales, who, price(h, f, year, LOONIE)),
+        carried,
+        withheld: h.years[y].held[paying::CANADA][who],
+        claim: GiftClaim {
+            claimed_by: None,
+            up_to: None,
+        },
+    }
+}
+
+/// **A year's returns** (`Facts.returns`, `Facts.carried`), and what follows from
+/// them. Of the years before it, it reads only what they closed with.
+fn returns_of(h: &Household, f: &Facts, y: usize) -> Assessed {
+    let year = f.first + y as u32;
+    let loonie = price(h, f, year, LOONIE);
+    let mut people = Vec::new();
+    let mut sales = Vec::new();
+    let mut who = 0;
+    while who < f.spouse.len() {
+        people.push(person(h, f, y, who, carried(h, f, y, who)));
+        sales.push(residuals(f, &h.years[y].sales, who, loonie));
+        who += 1;
+    }
+    let (us_figures, canada_rates) = figures(h, f, year);
+    assess(&Input {
+        year: year as u128,
+        people,
+        wrappers: f.wrapper.clone(),
+        joint: f.joint,
+        joint_before: f.joint,
+        us_shelters: US_SHELTERS,
+        canada_shelters: CANADA_SHELTERS,
+        us_figures,
+        canada_rates,
+        paid: h.years[y].payments.clone(),
+        sales,
+    })
+}
+
+/// What someone carries into a year.
+fn carried(h: &Household, f: &Facts, y: usize, who: Person) -> Carry {
+    if y == 0 {
+        f.before[who].clone()
+    } else {
+        closed(&h.years[y - 1]).carried[who].clone()
+    }
+}
+
+/// What a country's instalments for a year are figured on (`Facts.base`).
+fn base(h: &Household, f: &Facts, c: usize, y: usize) -> u128 {
+    if y == 0 {
+        f.last_year[c]
+    } else {
+        closed(&h.years[y - 1]).base[c]
+    }
+}
+
+fn closed(year: &Year) -> &Closed {
+    match &year.closed {
+        Some(closed) => closed,
+        None => panic!(),
+    }
+}
+
+/// A year's tax so far, in US cents, by country (`Facts.ofYear`). It is figured
+/// only when some of it may fall due.
+fn of_year(h: &Household, f: &Facts, y: usize) -> [i128; 2] {
+    let year = f.first + y as u32;
+    match &h.years[y].closed {
+        Some(closed) => closed.tax,
+        None => {
+            if falls(Country::Us, year, h.month) || falls(Country::Canada, year, h.month) {
+                let (american, canadian) = net_due(&returns_of(h, f, y).year);
+                [american, canadian]
+            } else {
+                [0, 0]
+            }
+        }
+    }
+}
+
+/// When a country's tax is paid (`paying`).
+fn law(c: Country) -> Paying {
+    paying::of(country(c))
+}
+
+/// The month a day of a year's is in (`index`).
+fn month_of(d: Payday, year: u32) -> Month {
+    12 * (if d.next { year + 1 } else { year }) + (d.month - 1)
+}
+
+/// Whether an instalment for a year falls in a month.
+fn falls(c: Country, year: u32, month: Month) -> bool {
+    let law = law(c);
+    let mut any = false;
+    let mut i = 0;
+    while i < law.instalments.len() {
+        if month_of(law.instalments[i].day, year) == month {
+            any = true;
+        }
+        i += 1;
+    }
+    any
+}
+
+/// The instalments for a year that have fallen by this month (`share`). The US
+/// counts what is held back toward them.
+fn share(h: &Household, f: &Facts, c: Country, y: usize) -> i128 {
+    let law = law(c);
+    let base = base(h, f, country(c), y);
+    let mut sum = 0;
+    let mut i = 0;
+    while i < law.instalments.len() {
+        if month_of(law.instalments[i].day, f.first + y as u32) <= h.month {
+            sum += rate_of(law.instalments[i].share as u128, base);
+        }
+        i += 1;
+    }
+    if law.counts_withheld {
+        signed(sum) - signed(held(h, c, y))
+    } else {
+        signed(sum)
+    }
+}
+
+/// What has been held back toward a country's tax for a year.
+fn held(h: &Household, c: Country, y: usize) -> u128 {
+    let year = &h.years[y];
+    let mut sum = 0;
+    let mut who = 0;
+    while who < year.premiums.len() {
+        sum += match c {
+            Country::Us => year.held[paying::US][who],
+            Country::Canada => year.held[paying::CANADA][who] + year.premiums[who],
+        };
+        who += 1;
+    }
+    sum
+}
+
+/// **What is due so far toward a year's tax** (`Facts.due`), of which `tax` is
+/// all of it so far.
+fn due(h: &Household, f: &Facts, c: Country, y: usize, tax: i128) -> Bill {
+    let year = f.first + y as u32;
+    let whole = tax - signed(held(h, c, y));
+    let amount = if month_of(law(c).due, year) <= h.month {
+        in_its_money(h, f, c, year, whole)
+    } else {
+        so_far(h, f, c, y, whole)
+    };
+    Bill {
+        word: Word::Tax(c, year),
+        asset: unit(c),
+        amount,
+    }
+}
+
+/// Before a year's returns are due: its instalments so far, on the day of one.
+fn so_far(h: &Household, f: &Facts, c: Country, y: usize, whole: i128) -> i128 {
+    let year = f.first + y as u32;
+    let paid = h.years[y].paid[country(c)];
+    if falls(c, year, h.month) {
+        let least = smaller(share(h, f, c, y), larger(0, whole));
+        larger(paid, in_its_money(h, f, c, year, least))
+    } else {
+        paid
+    }
+}
+
+/// US cents in a country's own, at a year's rate.
+fn in_its_money(h: &Household, f: &Facts, c: Country, year: u32, n: i128) -> i128 {
+    match c {
+        Country::Us => n,
+        Country::Canada => floor(n, SCALE, price(h, f, year, LOONIE)),
+    }
+}
+
+/// **The law of the US and Canada**: every year's bill so far.
+pub fn bills(h: &Household, f: &Facts) -> Vec<Bill> {
+    let mut bills = Vec::new();
+    let mut y = 0;
+    while y < h.years.len() {
+        let tax = of_year(h, f, y);
+        bills.push(due(h, f, Country::Us, y, tax[paying::US]));
+        bills.push(due(h, f, Country::Canada, y, tax[paying::CANADA]));
+        y += 1;
+    }
+    bills
 }
 
 /// What follows from the returns of the year before this one. `arrive` asks
 /// as February begins, before anything happens in it.
-pub fn close(_h: &Household, _f: &Facts) -> Closed {
-    unimplemented!()
+pub fn close(h: &Household, f: &Facts) -> Closed {
+    let a = returns_of(h, f, h.years.len() - 2);
+    let (american, canadian) = net_due(&a.year);
+    Closed {
+        tax: [american, canadian],
+        base: [a.us_base, a.canada_base],
+        carried: a.carried,
+    }
 }

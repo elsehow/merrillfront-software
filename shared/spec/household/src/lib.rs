@@ -21,6 +21,7 @@
 )]
 
 mod act;
+pub mod figures;
 pub mod law;
 pub mod rule;
 

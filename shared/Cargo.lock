@@ -1001,6 +1001,7 @@ version = "0.0.0-dev"
 dependencies = [
  "chrono",
  "domain",
+ "household",
  "rust_decimal",
  "serde",
  "serde_json",

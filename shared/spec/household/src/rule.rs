@@ -424,7 +424,7 @@ fn among(from: Option<Account>, a: Account) -> bool {
     }
 }
 
-fn larger(a: i128, b: i128) -> i128 {
+pub(crate) fn larger(a: i128, b: i128) -> i128 {
     if a < b {
         b
     } else {
@@ -432,7 +432,7 @@ fn larger(a: i128, b: i128) -> i128 {
     }
 }
 
-fn smaller(a: i128, b: i128) -> i128 {
+pub(crate) fn smaller(a: i128, b: i128) -> i128 {
     if a < b {
         a
     } else {

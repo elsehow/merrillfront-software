@@ -49,6 +49,7 @@ fn the_proof_is_about_this_tax_engine() {
             "../taxes/src/returns/reading.rs",
             "../taxes/src/currency.rs",
             "../taxes/src/holding.rs",
+            "../taxes/src/paying.rs",
             "../taxes/src/canadian_claims.rs",
             "../taxes/src/payroll.rs",
             "../taxes/src/account.rs",
@@ -65,6 +66,7 @@ fn the_proof_is_about_this_household() {
         &[
             "src/lib.rs",
             "src/act.rs",
+            "src/figures.rs",
             "src/law.rs",
             "../Merrillfront/Program/Extracted/Household.lean",
         ],
