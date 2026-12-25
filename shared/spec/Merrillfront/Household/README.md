@@ -10,7 +10,7 @@ that rule, and that no other is (`one_answer`).
 | --- | --- |
 | `OneBasket.lean`, `OneBasketBand.lean`, `OneBasketCompanies.lean`, `OneBasketCash.lean` | Which lots are sold: in order, no more than needed, for the band, the companies and the cash |
 | `OneBasketSheltered.lean`, `OneBasketBuys.lean` | What is bought, inside sheltered accounts and with the cash left |
-| `OneBasketHoldBack.lean` | A lot that could be sold at a loss the wash-sale rules bar is not sold; the loss check then refuses nothing (`never_refused`) |
+| `OneBasketHoldBack.lean` | A lot that could be sold at a loss the wash-sale rules bar is held back, so no sale of the answer is at one (`second_accepted`) |
 | `Broker*.lean` | The orders as booked: commissions, closing cash, limits, and the purchase and loss checks |
 
 **Assumptions.** Prices, charges, limits and the settings of the rule come from

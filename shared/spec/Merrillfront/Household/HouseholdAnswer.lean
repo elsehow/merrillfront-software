@@ -22,8 +22,7 @@ is settled here, by the lots that could only be sold at a loss the wash-sale rul
 
 `one_answer` proves that the translated Rust does this, and that each basket it gives is the one
 right basket of its asking. Whether a sale could be at a loss is what the translated `loses`
-says of the lot's smallest sale; `could_lose_spec` and `order_clears` (`OneBasketHoldBack.lean`)
-prove what that means for the order as a whole. As in `one_basket`, that a figure was too large
+says of the lot's smallest sale (`could_lose_spec`, `OneBasketHoldBack.lean`). As in `one_basket`, that a figure was too large
 is only reported.
 -/
 

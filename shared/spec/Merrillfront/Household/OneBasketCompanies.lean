@@ -26,9 +26,8 @@ sold in the end has one value, whatever the household holds.
   the rest goes on.
 
 `trims_unique` proves that these conditions leave one answer, and `trim_spec` that
-the translated Rust gives it. `one_small_order` proves that before the cap one security at
-most is sold for less than an order. Dollars are in cents, rounded down for each security;
-weights are in trillionths. What the household holds of each company is given, and
+the translated Rust gives it. Dollars are in cents, rounded down for each security; weights
+are in trillionths. What the household holds of each company is given, and
 so are the weights: the household's look-through is not in the proof.
 `Household/OneBasketCompaniesExample.lean` works an invented household through it.
 -/
@@ -346,99 +345,6 @@ theorem left_of (o : Fin n → Offer) (sold : Fin n → ℕ) (a : Fin n) :
   show (BitVec.ofNat _ ((o a).left.val - sold a)).toNat = _
   rw [BitVec.toNat_ofNat]
   exact Nat.mod_eq_of_lt (lt_of_le_of_lt (Nat.sub_le _ _) (o a).left.bv.isLt)
-
-/-- Nothing is sold of a security of which nothing is taken. -/
-theorem units_none {t : Fin n → ℕ} {b : Fin n} (none_ : ∀ d, Same o d b → t d = 0) :
-    unitsOf o unit t b = 0 := by
-  rw [unitsOf, ite_eq_right, none_ b rfl, Nat.zero_mul]
-  rintro ⟨-, d, same, pos⟩
-  exact absurd (none_ d same) pos.ne'
-
-/-- A sleeve sells nothing of a security with nothing left. -/
-theorem sells_none {enough : (Fin n → ℕ) → Prop} {x : Fin n → ℕ} (h : Sells o unit enough x)
-    {b : Fin n} (none_ : ∀ d, Same o d b → (o d).left.val = 0) : x b = 0 := by
-  obtain ⟨i, t, piece, first_, rfl⟩ := h
-  refine units_none fun d same => ?_
-  have none_along : along o unit d = 0 := Finset.sum_eq_zero fun e _ => by
-    split
-    · rename_i se
-      simp [part, none_ e (se.trans same)]
-    · rfl
-  have count : (i d).count.val = 0 := by
-    rw [(piece d).count, none_along, none_ d same]
-    simp
-  have := first_.start.within d
-  omega
-
-/-- What the band sells beside `s` is more, but of a security with nothing left. -/
-theorem band_adds {t : Terms} {need : ℕ} {s r : Fin n → ℕ} (h : BandSells o c unit t need s r)
-    (b : Fin n) : s b ≤ r b ∧ ((∀ d, Same o d b → (o d).left.val = 0) → r b = s b) := by
-  obtain ⟨f, hf, hr⟩ := h
-  have steps : s b ≤ f b ∧ ((∀ d, Same o d b → (o d).left.val = 0) → f b = s b) := by
-    clear hr
-    induction hf with
-    | stop _ => exact ⟨le_rfl, fun _ => rfl⟩
-    | next one _ ih =>
-      obtain ⟨-, a, -, -, rfl⟩ := one
-      refine ⟨(Nat.le_add_right _ _).trans ih.1, fun none_ => (ih.2 none_).trans ?_⟩
-      refine Nat.add_eq_left.mpr (units_none fun d same => ?_)
-      split
-      · rename_i e
-        rw [← e, none_ d same]
-        simp
-      · rfl
-  rcases hr with ⟨-, rfl⟩ | ⟨-, m, hm, rfl⟩
-  · exact steps
-  · refine ⟨steps.1.trans (Nat.le_add_right _ _), fun none_ => ?_⟩
-    have := sells_none hm fun d same => by rw [left_of, none_ d same, Nat.zero_sub]
-    show f b + m b = s b
-    rw [this, steps.2 none_, Nat.add_zero]
-
-theorem worth_mono {p q : Fin n → ℕ} {s : ℕ} (le : ∀ a, (o a).security.val = s → p a ≤ q a) :
-    worthOf o p s ≤ worthOf o q s := by
-  unfold worthOf ofSecurity
-  refine Finset.sum_le_sum fun a _ => ?_
-  split
-  · rename_i e
-    exact Nat.mul_le_mul_left _ (le a e)
-  · exact le_rfl
-
-theorem worth_congr {p q : Fin n → ℕ} {s : ℕ} (eq : ∀ a, (o a).security.val = s → p a = q a) :
-    worthOf o p s = worthOf o q s :=
-  le_antisymm (worth_mono fun a e => (eq a e).le) (worth_mono fun a e => (eq a e).ge)
-
-/-- **Before the cap one security at most is sold for less than an order.** -/
-theorem one_small_order {t : Terms} {need : ℕ} {b x e f s : Fin n → ℕ} {y : ℕ → Bool}
-    (h : Trims o c unit t need b x e f s y) :
-    ∃ last, ∀ k ≠ last, worthOf o f k = 0 ∨ t.order.val ≤ worthOf o f k := by
-  obtain ⟨m, hm, hf⟩ := h.instead
-  have kept : ∀ k, worthOf o e k = 0 ∨ t.order.val ≤ worthOf o e k := fun k => by
-    have each : worthOf o e k = if worthOf o x k < t.order.val then 0 else worthOf o x k := by
-      rw [h.no_small]
-      split <;> rename_i small
-      · rw [worth_congr (q := fun _ => 0) fun a e => by simp [withoutSmall, e, small]]
-        simp [worthOf, ofSecurity]
-      · exact worth_congr fun a e => by simp [withoutSmall, e, small]
-    rw [each]
-    split <;> omega
-  have more : ∀ k, worthOf o m k = 0 ∨ t.order.val ≤ worthOf o m k := fun k => by
-    rcases kept k with z | ge
-    · refine Or.inl (Nat.le_zero.mp (z ▸ worth_mono fun a ha => ?_))
-      refine le_of_eq ((band_adds hm a).2 fun d same => ?_)
-      have same : (o d).security.val = k := (congrArg (·.val) same).trans ha
-      simp [onlyOf, same, z]
-    · exact Or.inr (ge.trans (worth_mono fun a _ => (band_adds hm a).1))
-  rcases hf with ⟨-, rfl⟩ | ⟨a, z, -, hz, rfl⟩
-  · exact ⟨0, fun k _ => more k⟩
-  · refine ⟨(o a).security.val, fun k ne => ?_⟩
-    have same : worthOf o (fun b => m b + z b) k = worthOf o m k :=
-      worth_congr fun b hb => by
-        have : z b = 0 := sells_none hz fun d same => by
-          have same : (o d).security.val = k := (congrArg (·.val) same).trans hb
-          simp [onlyOf, same, ne]
-        rw [this, Nat.add_zero]
-    rw [same]
-    exact more k
 
 end Steps
 

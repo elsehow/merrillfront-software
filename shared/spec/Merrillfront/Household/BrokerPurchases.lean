@@ -208,13 +208,6 @@ private theorem add64_none {x y : U64} (h : x.checked_add y = none) : U64.max < 
   rw [h] at spec
   exact spec
 
-private theorem sub64_some (x y : U64) (h : y.val ≤ x.val) :
-    ∃ z, x.checked_sub y = some z ∧ z.val = x.val - y.val := by
-  have spec := U64.checked_sub_bv_spec x y
-  cases eq : x.checked_sub y with
-  | none => rw [eq] at spec; simp only at spec; omega
-  | some z => rw [eq] at spec; exact ⟨z, rfl, spec.2.1⟩
-
 /-- What a purchase takes from either cash view: the larger of its marked and
 limit amounts, its commission and its spread. -/
 def amount (row : books.broker_cash.Purchase) (spread : U64) : ℕ :=
