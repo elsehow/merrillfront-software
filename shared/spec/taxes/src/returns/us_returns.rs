@@ -1,9 +1,9 @@
 //! The US returns: each return's sales' losses applied to its members' credit
 //! bases (`StockSales.allocate`), and each return's tax and credits
-//! (`Returns.Stage`, from `weights` to `usReturn`).
-use super::filing::contains;
-use super::sales::MemberSales;
-use super::treaty_stage::{totals_of, Member};
+//! (`Returns.Stage`, from `each` to `usReturn`).
+use super::filing::pick;
+use super::sales::{MemberSales, Sources};
+use super::treaty_stage::Member;
 use super::{canadian_part, from_us_total, stock_reduction, Input, UsReturn};
 use crate::schedule::share;
 use crate::us::{
@@ -35,84 +35,65 @@ pub fn capital_weights(
     )
 }
 
-/// The gains the sales of the members from the `i`th on source in each place.
-fn gains_from(rows: &Vec<MemberSales>, members: &Vec<usize>, i: usize) -> PerSource<u128> {
+/// The gains a member's sales source in each place (`Sourced.gainAt`).
+fn gains(r: &Sources) -> PerSource<u128> {
+    PerSource {
+        us: r.domestic_gain,
+        canada: r.canadian_gain,
+        resourced: r.treaty_gain,
+    }
+}
+
+/// Those of the members from the `i`th on.
+fn gains_from(members: &Vec<MemberSales>, i: usize) -> PerSource<u128> {
     if i < members.len() {
-        let r = &rows[members[i]].sourced;
-        let mine = PerSource {
-            us: r.domestic_gain,
-            canada: r.canadian_gain,
-            resourced: r.treaty_gain,
-        };
-        add_sources(&mine, &gains_from(rows, members, i + 1))
+        add_sources(&gains(&members[i].sourced), &gains_from(members, i + 1))
     } else {
         nothing()
     }
 }
 
 /// Their candidate losses, foreign and domestic.
-fn losses_from(rows: &Vec<MemberSales>, members: &Vec<usize>, i: usize) -> (u128, u128) {
+fn losses_from(members: &Vec<MemberSales>, i: usize) -> (u128, u128) {
     if i < members.len() {
-        let r = &rows[members[i]].sourced;
-        let rest = losses_from(rows, members, i + 1);
+        let r = &members[i].sourced;
+        let rest = losses_from(members, i + 1);
         (r.foreign_loss + rest.0, r.domestic_loss + rest.1)
     } else {
         (0, 0)
     }
 }
 
-/// The bases without the members' gains.
-fn stripped(rows: &Vec<MemberSales>, members: &Vec<usize>, basis: &Vec<Baskets>) -> Vec<Baskets> {
+/// The members' bases with the admitted gains `left` in place of theirs
+/// (`StockSales.restore`).
+fn restore(members: &Vec<MemberSales>, mut left: PerSource<u128>) -> Vec<Baskets> {
     let mut out = Vec::new();
-    let mut p = 0;
-    while p < basis.len() {
-        let mut b = basis[p];
-        if contains(members, p) {
-            let r = &rows[p].sourced;
-            b.passive = PerSource {
-                us: sub(b.passive.us, r.domestic_gain),
-                canada: sub(b.passive.canada, r.canadian_gain),
-                resourced: sub(b.passive.resourced, r.treaty_gain),
-            };
-        }
-        out.push(b);
-        p += 1;
-    }
-    out
-}
-
-/// The admitted gains `left`, put back in proportion to the gains of the
-/// members from the `i`th on (`StockSales.restore`).
-fn restore(
-    rows: &Vec<MemberSales>,
-    members: &Vec<usize>,
-    i: usize,
-    mut basis: Vec<Baskets>,
-    left: PerSource<u128>,
-) -> Vec<Baskets> {
-    if i < members.len() {
-        let p = members[i];
-        let r = &rows[p].sourced;
-        let all = gains_from(rows, members, i);
+    let mut i = 0;
+    while i < members.len() {
+        let b = members[i].opening;
+        let mine = gains(&members[i].sourced);
+        let all = gains_from(members, i);
         let admit = PerSource {
-            us: share(left.us, r.domestic_gain, all.us),
-            canada: share(left.canada, r.canadian_gain, all.canada),
-            resourced: share(left.resourced, r.treaty_gain, all.resourced),
+            us: share(left.us, mine.us, all.us),
+            canada: share(left.canada, mine.canada, all.canada),
+            resourced: share(left.resourced, mine.resourced, all.resourced),
         };
-        let b = basis[p];
-        basis[p] = PerCategory {
-            passive: add_sources(&b.passive, &admit),
+        out.push(PerCategory {
+            passive: PerSource {
+                us: sub(b.passive.us, mine.us) + admit.us,
+                canada: sub(b.passive.canada, mine.canada) + admit.canada,
+                resourced: sub(b.passive.resourced, mine.resourced) + admit.resourced,
+            },
             general: b.general,
-        };
-        let left = PerSource {
+        });
+        left = PerSource {
             us: sub(left.us, admit.us),
             canada: sub(left.canada, admit.canada),
             resourced: sub(left.resourced, admit.resourced),
         };
-        restore(rows, members, i + 1, basis, left)
-    } else {
-        basis
+        i += 1;
     }
+    out
 }
 
 /// The columns of the bases §904(f)(5) applies a loss against, in its order.
@@ -169,54 +150,37 @@ fn reduce_row(columns: Columns, b: &Baskets, left: u128, total: u128) -> (Basket
     }
 }
 
-/// `left` applied against the members' columns in proportion to them, in the
-/// household's order, and what is left of it (`StockSales.reduceAcross`).
-fn reduce_across(
-    columns: Columns,
-    members: &Vec<usize>,
-    basis: &Vec<Baskets>,
-    left: u128,
-) -> (Vec<Baskets>, u128) {
-    let mut total = 0;
-    let mut p = 0;
-    while p < basis.len() {
-        if contains(members, p) {
-            total += capacity(columns, &basis[p]);
-        }
-        p += 1;
+/// What the bases from the `i`th on hold in the columns.
+fn capacity_from(columns: Columns, basis: &Vec<Baskets>, i: usize) -> u128 {
+    if i < basis.len() {
+        capacity(columns, &basis[i]) + capacity_from(columns, basis, i + 1)
+    } else {
+        0
     }
+}
+
+/// `left` applied against the members' columns in proportion to them, and
+/// what is left of it (`StockSales.reduceAcross`).
+fn reduce_across(columns: Columns, basis: &Vec<Baskets>, mut left: u128) -> (Vec<Baskets>, u128) {
     let mut out = Vec::new();
-    let mut left = left;
-    let mut p = 0;
-    while p < basis.len() {
-        if contains(members, p) {
-            let (b, l, t) = reduce_row(columns, &basis[p], left, total);
-            out.push(b);
-            left = l;
-            total = t;
-        } else {
-            out.push(basis[p]);
-        }
-        p += 1;
+    let mut i = 0;
+    while i < basis.len() {
+        let total = capacity_from(columns, basis, i);
+        let row = reduce_row(columns, &basis[i], left, total);
+        out.push(row.0);
+        left = row.1;
+        i += 1;
     }
     (out, left)
 }
 
-/// The bases after a return's sales' losses (`StockSales.allocate`).
-fn allocate(
-    rows: &Vec<MemberSales>,
-    g: &(Vec<usize>, Filing),
-    basis: Vec<Baskets>,
-) -> Vec<Baskets> {
-    let members = &g.0;
-    let (foreign_loss, domestic_loss) = losses_from(rows, members, 0);
+/// The members' bases after their sales' losses (`StockSales.allocate`).
+fn allocate(filing: Filing, members: &Vec<MemberSales>) -> Vec<Baskets> {
+    let (foreign_loss, domestic_loss) = losses_from(members, 0);
     let candidates = foreign_loss + domestic_loss;
-    if candidates == 0 {
-        return basis;
-    }
-    let gross = gains_from(rows, members, 0);
+    let gross = gains_from(members, 0);
     let gains = gross.canada + gross.resourced + gross.us;
-    let used = min(candidates, gains + us::loss_limit(g.1));
+    let used = min(candidates, gains + us::loss_limit(filing));
     let foreign = share(used, foreign_loss, candidates);
     let domestic = sub(used, foreign);
     let net = sub(domestic, gross.us);
@@ -226,37 +190,20 @@ fn allocate(
         canada: w.0,
         resourced: w.1,
     };
-    let basis = restore(rows, members, 0, stripped(rows, members, &basis), admitted);
-    let (basis, left) = reduce_across(Columns::Ordinary, members, &basis, w.2);
-    let (basis, left) = reduce_across(Columns::Foreign, members, &basis, left);
-    reduce_across(Columns::Domestic, members, &basis, left + w.3).0
+    let (basis, left) = reduce_across(Columns::Ordinary, &restore(members, admitted), w.2);
+    let (basis, left) = reduce_across(Columns::Foreign, &basis, left);
+    reduce_across(Columns::Domestic, &basis, left + w.3).0
 }
 
-/// Everyone's credit basis after the losses of each return (`weights`).
-fn weights(rows: &Vec<MemberSales>, groups: &Vec<(Vec<usize>, Filing)>) -> Vec<Baskets> {
-    let mut basis = Vec::new();
-    let mut p = 0;
-    while p < rows.len() {
-        basis.push(rows[p].opening);
-        p += 1;
-    }
-    let mut i = 0;
-    while i < groups.len() {
-        basis = allocate(rows, &groups[i], basis);
-        i += 1;
-    }
-    basis
-}
-
-/// What a return reads of a member (`memberTotals`).
-fn member_totals(m: &Member, r: &MemberSales, weights: Baskets) -> Totals {
+/// What a return reads of a member, with their basis (`Returns.Stage.each`).
+fn member_totals(m: &Member, r: &MemberSales, basis: Baskets) -> Totals {
     let long = PerSource {
         us: r.sourced.domestic_long,
         canada: r.sourced.canadian_long,
         resourced: r.sourced.treaty_long,
     };
     Totals {
-        foreign: weights,
+        foreign: basis,
         preferred: PerCategory {
             passive: add_sources(&m.received.qualified, &long),
             general: nothing(),
@@ -267,18 +214,19 @@ fn member_totals(m: &Member, r: &MemberSales, weights: Baskets) -> Totals {
     }
 }
 
-/// Everyone's.
-fn all_totals(
-    members: &Vec<Member>,
+/// Of each member (`Returns.Stage.each`).
+fn each(
+    all: &Vec<Member>,
+    members: &Vec<usize>,
     rows: &Vec<MemberSales>,
-    groups: &Vec<(Vec<usize>, Filing)>,
+    filing: Filing,
 ) -> Vec<Totals> {
-    let weights = weights(rows, groups);
+    let basis = allocate(filing, rows);
     let mut out = Vec::new();
-    let mut p = 0;
-    while p < members.len() {
-        out.push(member_totals(&members[p], &rows[p], weights[p]));
-        p += 1;
+    let mut i = 0;
+    while i < members.len() {
+        out.push(member_totals(&all[members[i]], &rows[i], basis[i]));
+        i += 1;
     }
     out
 }
@@ -320,22 +268,21 @@ fn moved_in(
     c: Category,
     s: Source,
 ) -> (Carried, Moved) {
-    let a = members[0];
+    let a = carried_in(input, members[0], c, s);
     let limit = basket(limits, c, s);
     if members.len() == 1 {
-        return carried_year(carried_in(input, a, c, s), &year_in(&rows[a], c, s, limit));
+        return carried_year(a, &year_in(&rows[0], c, s, limit));
     }
-    let b = members[1];
     let shares = limit_shares(
         limit,
-        basket(&each[a].foreign, c, s),
-        basket(&each[b].foreign, c, s),
+        basket(&each[0].foreign, c, s),
+        basket(&each[1].foreign, c, s),
     );
     let (left, moved) = couple(
-        carried_in(input, a, c, s),
-        carried_in(input, b, c, s),
-        &year_in(&rows[a], c, s, shares.0),
-        &year_in(&rows[b], c, s, shares.1),
+        a,
+        carried_in(input, members[1], c, s),
+        &year_in(&rows[0], c, s, shares.0),
+        &year_in(&rows[1], c, s, shares.1),
     );
     if first {
         (left.0, moved.0)
@@ -448,15 +395,14 @@ fn carried_on(
 /// each member's income, and each member's carried tax absorbed.
 fn paid_in(
     rows: &Vec<MemberSales>,
-    members: &Vec<usize>,
     carried: &Vec<(usize, AllMoved)>,
     c: Category,
     s: Source,
 ) -> u128 {
     let mut sum = 0;
     let mut i = 0;
-    while i < members.len() {
-        sum += basket(&rows[members[i]].canada_paid, c, s);
+    while i < rows.len() {
+        sum += basket(&rows[i].canada_paid, c, s);
         i += 1;
     }
     let mut i = 0;
@@ -469,23 +415,22 @@ fn paid_in(
 
 fn paid_sources(
     rows: &Vec<MemberSales>,
-    members: &Vec<usize>,
     carried: &Vec<(usize, AllMoved)>,
     c: Category,
 ) -> PerSource<u128> {
     PerSource {
-        us: paid_in(rows, members, carried, c, Source::Us),
-        canada: paid_in(rows, members, carried, c, Source::Canada),
-        resourced: paid_in(rows, members, carried, c, Source::Resourced),
+        us: paid_in(rows, carried, c, Source::Us),
+        canada: paid_in(rows, carried, c, Source::Canada),
+        resourced: paid_in(rows, carried, c, Source::Resourced),
     }
 }
 
 /// The treaty's credit on the members' income.
-fn treaty_credit(rows: &Vec<MemberSales>, members: &Vec<usize>) -> u128 {
+fn treaty_credit(rows: &Vec<MemberSales>) -> u128 {
     let mut sum = 0;
     let mut i = 0;
-    while i < members.len() {
-        sum += from_us_total(&rows[members[i]].treaty);
+    while i < rows.len() {
+        sum += from_us_total(&rows[i].treaty);
         i += 1;
     }
     sum
@@ -498,7 +443,7 @@ fn losses_on(members: &Vec<usize>, out: &Losses, each: &Vec<Totals>) -> Vec<(usi
     if members.len() == 1 {
         v.push((members[0], *out));
     } else {
-        let (a, b) = us::split(out, &each[members[0]].capital, &each[members[1]].capital);
+        let (a, b) = us::split(out, &each[0].capital, &each[1].capital);
         v.push((members[0], a));
         v.push((members[1], b));
     }
@@ -519,32 +464,34 @@ fn names(members: &Vec<usize>) -> Vec<usize> {
 /// One US return (`usReturn`), of one member or two.
 fn us_return(
     input: &Input,
+    all: &Vec<Member>,
     rows: &Vec<MemberSales>,
-    each: &Vec<Totals>,
     g: &(Vec<usize>, Filing),
 ) -> UsReturn {
     let (members, filing) = (&g.0, g.1);
     assert!(1 <= members.len() && members.len() <= 2);
     let y = &input.us_figures;
-    let t = totals_of(each, members, 0);
+    let rows = pick(rows, members);
+    let each = each(all, members, &rows, filing);
+    let t = us::total(&each, 0);
     let regular = us::regular_tax(y, filing, &t);
     let l = us::limit(y, filing, &t);
     let limits = PerCategory {
         passive: basket_limits(regular, &l, Category::Passive),
         general: basket_limits(regular, &l, Category::General),
     };
-    let carried = carried_on(input, rows, each, members, &limits);
+    let carried = carried_on(input, &rows, &each, members, &limits);
     let paid = PerCategory {
-        passive: paid_sources(rows, members, &carried, Category::Passive),
-        general: paid_sources(rows, members, &carried, Category::General),
+        passive: paid_sources(&rows, &carried, Category::Passive),
+        general: paid_sources(&rows, &carried, Category::General),
     };
     UsReturn {
         members: names(members),
         filing,
-        owed: us::owed(y, filing, &t, &paid, treaty_credit(rows, members)),
+        owed: us::owed(y, filing, &t, &paid, treaty_credit(&rows)),
         agi: us::agi(filing, &t),
         carried,
-        losses: losses_on(members, &us::losses_out(y, filing, &t), each),
+        losses: losses_on(members, &us::losses_out(y, filing, &t), &each),
     }
 }
 
@@ -555,11 +502,10 @@ pub fn us_returns(
     rows: &Vec<MemberSales>,
     groups: &Vec<(Vec<usize>, Filing)>,
 ) -> Vec<UsReturn> {
-    let each = all_totals(all, rows, groups);
     let mut out = Vec::new();
     let mut i = 0;
     while i < groups.len() {
-        out.push(us_return(input, rows, &each, &groups[i]));
+        out.push(us_return(input, all, rows, &groups[i]));
         i += 1;
     }
     out

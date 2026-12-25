@@ -1,8 +1,8 @@
 //! One person's year in the treaty's order, up to their sales: the US tax
 //! their income arising in the US bears, Canada's return with its credit for
-//! it, and Canada's tax before and after (`Returns.Stage`, from `first` to
+//! it, and Canada's tax before and after (`Returns.Stage`, from `received` to
 //! `netGain`).
-use super::filing::group_of;
+use super::filing::{group_of, pick};
 use super::reading::{all_at, amount, paid_total, sources, us_received, Of, Pick, Reported, Row};
 use super::{age, from_us_total, FromUs, Input};
 use crate::canada::{self, Return};
@@ -47,22 +47,12 @@ fn us_from_us(m: &Received) -> FromUs {
     }
 }
 
-/// The totals of the members' years from the `i`th on, everyone's in `each`.
-pub fn totals_of(each: &Vec<Totals>, members: &Vec<usize>, i: usize) -> Totals {
-    if i < members.len() {
-        us::add(&each[members[i]], &totals_of(each, members, i + 1))
-    } else {
-        us::zero()
-    }
-}
-
-/// Everyone's totals with their gain arising in Canada (`first`).
-fn first_totals(input: &Input, reports: &Vec<Reported>) -> Vec<Totals> {
+/// What everyone's year adds to a US return.
+fn all_totals(input: &Input, reports: &Vec<Reported>) -> Vec<Totals> {
     let mut out = Vec::new();
     let mut p = 0;
     while p < input.people.len() {
-        let first = us_received(input, p, &reports[p], Source::Canada);
-        out.push(us::member_totals(&first));
+        out.push(us::member_totals(&us_received(input, p, &reports[p])));
         p += 1;
     }
     out
@@ -74,7 +64,7 @@ fn first_totals(input: &Input, reports: &Vec<Reported>) -> Vec<Totals> {
 fn us_tax(
     input: &Input,
     groups: &Vec<(Vec<usize>, Filing)>,
-    first: &Vec<Totals>,
+    each: &Vec<Totals>,
     p: usize,
     from: &FromUs,
 ) -> FromUs {
@@ -85,7 +75,7 @@ fn us_tax(
             pensions: 0,
         },
         Some(g) => {
-            let t = totals_of(first, &g.0, 0);
+            let t = us::total(&pick(each, &g.0), 0);
             let regular = us::regular_tax(&input.us_figures, g.1, &t);
             let gross = sub(us::gross(g.1, &t), us::absorbed(&t.capital));
             FromUs {
@@ -224,13 +214,13 @@ fn member(
     input: &Input,
     reports: &Vec<Reported>,
     groups: &Vec<(Vec<usize>, Filing)>,
-    first: &Vec<Totals>,
+    each: &Vec<Totals>,
     p: usize,
 ) -> Member {
     let person = &input.people[p];
     let y = &reports[p];
-    let received = us_received(input, p, y, Source::Us);
-    let us_tax = us_tax(input, groups, first, p, &us_from_us(&received));
+    let received = us_received(input, p, y);
+    let us_tax = us_tax(input, groups, each, p, &us_from_us(&received));
     let at_source = at_source(input, p, y);
     let base = canada_base(y);
     let from = FromUs {
@@ -269,7 +259,7 @@ fn member(
         us_tax,
         at_source,
         creditable,
-        totals: us::member_totals(&received),
+        totals: each[p],
         received,
         filed,
     }
@@ -281,11 +271,11 @@ pub fn members(
     reports: &Vec<Reported>,
     groups: &Vec<(Vec<usize>, Filing)>,
 ) -> Vec<Member> {
-    let first = first_totals(input, reports);
+    let each = all_totals(input, reports);
     let mut out = Vec::new();
     let mut p = 0;
     while p < input.people.len() {
-        out.push(member(input, reports, groups, &first, p));
+        out.push(member(input, reports, groups, &each, p));
         p += 1;
     }
     out

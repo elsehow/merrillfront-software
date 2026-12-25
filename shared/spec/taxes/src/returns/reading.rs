@@ -466,9 +466,8 @@ pub fn all_at(x: u128, s: Source) -> PerSource<u128> {
     }
 }
 
-/// A person's year as a US return reads it, their gain arising at `gain_at`
-/// (`Returns.usReceived`).
-pub fn us_received(input: &Input, p: usize, y: &Reported, gain_at: Source) -> Received {
+/// A person's year as a US return reads it (`Returns.usReceived`).
+pub fn us_received(input: &Input, p: usize, y: &Reported) -> Received {
     let person = &input.people[p];
     let abroad = person.facts.status.resident_in_canada;
     let w = &input.wrappers;
@@ -477,7 +476,7 @@ pub fn us_received(input: &Input, p: usize, y: &Reported, gain_at: Source) -> Re
             wages: sources(&y.us, Pick::From(Kind::Wages)),
             interest: sources(&y.us, Pick::From(Kind::Interest)),
             dividends: sources(&y.us, Pick::From(Kind::Dividends)),
-            gains: all_at(to_nat(y.us_gain), gain_at),
+            gains: all_at(to_nat(y.us_gain), Source::Us),
             pensions: nothing(),
             benefits: nothing(),
         },
@@ -492,7 +491,6 @@ pub fn us_received(input: &Input, p: usize, y: &Reported, gain_at: Source) -> Re
         currency_abroad: abroad,
         short_gain: person.us_short_gain,
         short_loss: person.us_short_loss,
-        gain_at,
         cash: paid_total(w, &y.paid, Of::Given(true)),
     }
 }

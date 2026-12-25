@@ -39,15 +39,6 @@ theorem table_iff {α β : Type} {v : List α} {read : α → β} {f : Fin n →
 theorem Table.map {α β γ : Type} {v : List α} {read : α → β} {f : Fin n → β} (h : Table v read f) (k : β → γ) :
     Table v (fun r => k (read r)) (fun p => k (f p)) := h.imp fun _ _ h => congrArg k h
 
-theorem Table.set {α β : Type} {v : alloc.vec.Vec α} {read : α → β} {f : Fin n → β} (h : Table v.val read f) (hq : q.val = P.val) (a : α) :
-    Table (v.set q a).val read (Function.update f P (read a)) := by
-  rw [table_iff] at h ⊢; refine ⟨by simp [h.1], fun p r hr => ?_⟩
-  have := h.2 p; simp only [alloc.vec.Vec.set_val_eq, hq, List.getElem?_set] at hr
-  by_cases e : P = p
-  · subst e; simp at hr; simp [hr.2]
-  · have e' : P.val ≠ p.val := fun h => e (Fin.ext h)
-    simp only [e', ite_false] at hr; rw [Function.update_of_ne (Ne.symm e)]; exact this r hr
-
 /-! ## A return's sales -/
 
 theorem capital_weights_ {a b c d : U128} {w} : capital_weights a b c d = .ok w →
@@ -60,80 +51,56 @@ theorem capital_weights_ {a b c d : U128} {w} : capital_weights a b c d = .ok w 
   have h2 : k.val = min (a.val + b.val - c.val) d.val := by omega
   rw [← h1, ← h2, ← hp, show p.val - k.val = a'.val by omega, ← hf]; omega
 
-section Sales
+/-- A member's sales and credit basis, as the law's allocation reads them. -/
+def mine (r : taxes.returns.sales.MemberSales) : StockSales.Sourced × StockSales.Basket := (sourced r.sourced, baskets r.opening)
 
-variable (hr : Table rows.val (sourced ·.sourced) R)
-include hr
+theorem gains_ {r : taxes.returns.sales.Sources} {o : taxes.PerSource U128} : gains r = .ok o → amounts o = (sourced r).gainAt := by
+  unfold gains; back; rintro rfl; funext s; cases s <;> rfl
 
-theorem gains_from_ {o : taxes.PerSource U128} (hv : Names (v.val.drop i.val) l) : gains_from rows v i = .ok o →
-    amounts o = fun s => (l.map fun p => (R p).gainAt s).sum := by
+theorem gains_from_ {o : taxes.PerSource U128} : gains_from rows i = .ok o →
+    amounts o = fun s => (((rows.val.drop i.val).map mine).map (·.1.gainAt s)).sum := by
+  generalize h : rows.val.drop i.val = l
   induction l generalizing i o with
-  | nil =>
-    rw [gains_from]; back; rw [names_lt hv]; rintro (⟨h, _⟩ | ⟨_, h⟩)
-    · simp at h
-    · exact USA.nothing h
-  | cons P l ih =>
-    rw [gains_from]; back; rw [names_lt hv]
-    rintro (⟨h, q, hq, r, h', j, hj, w, hw, h⟩ | ⟨h, _⟩)
-    · obtain ⟨e, hv⟩ := names_cons hv hq
-      rw [USA.add_sources h, ih (by rw [hj]; exact hv) hw]
-      funext s; simp only [List.map_cons, List.sum_cons, ← (table_iff.mp hr).2 P r (e ▸ h')]; cases s <;> rfl
-    · simp at h
+  | nil => rw [gains_from]; back; have := List.drop_eq_nil_iff.mp h; rintro (⟨h, _⟩ | ⟨_, h⟩); exacts [by omega, USA.nothing h]
+  | cons a l ih =>
+    obtain ⟨ha, hl⟩ := drop_cons h
+    rw [gains_from]; back; rintro (⟨_, b, hb, m, hm, j, hj, w, hw, h⟩ | ⟨h, _⟩)
+    · obtain rfl : a = b := by simp_all
+      rw [USA.add_sources h, ih (hj ▸ hl) hw, gains_ hm]; rfl
+    · exact absurd (List.getElem?_eq_some_iff.mp ha).1 h
 
-theorem losses_from_ {o : U128 × U128} (hv : Names (v.val.drop i.val) l) : losses_from rows v i = .ok o →
-    o.1.val = (l.map fun p => (R p).foreignLoss).sum ∧ o.2.val = (l.map fun p => (R p).domesticLoss).sum := by
+theorem losses_from_ {o : U128 × U128} : losses_from rows i = .ok o →
+    let l := (rows.val.drop i.val).map mine
+    o.1.val = (l.map (·.1.foreignLoss)).sum ∧ o.2.val = (l.map (·.1.domesticLoss)).sum := by
+  generalize h : rows.val.drop i.val = l
   induction l generalizing i o with
-  | nil => rw [losses_from]; back; rw [names_lt hv]; rintro (⟨h, _⟩ | ⟨_, rfl⟩) <;> simp at *
-  | cons P l ih =>
-    rw [losses_from]; back; rw [names_lt hv]
-    rintro (⟨h, q, hq, r, h', j, hj, a, b, hw, c, hc, d, hd, rfl⟩ | ⟨h, _⟩)
-    · obtain ⟨e, hv⟩ := names_cons hv hq
-      have := ih (by rw [hj]; exact hv) hw
-      simp only [List.map_cons, List.sum_cons, ← this, ← (table_iff.mp hr).2 P r (e ▸ h')]
-      exact ⟨hc, hd⟩
-    · simp at h
+  | nil => rw [losses_from]; back; have := List.drop_eq_nil_iff.mp h; rintro (⟨h, _⟩ | ⟨_, rfl⟩); exacts [by omega, ⟨rfl, rfl⟩]
+  | cons a l ih =>
+    obtain ⟨ha, hl⟩ := drop_cons h
+    rw [losses_from]; back; rintro (⟨_, b, hb, j, hj, c, d, hw, e, he, f, hf, rfl⟩ | ⟨h, _⟩)
+    · obtain rfl : a = b := by simp_all
+      obtain ⟨h1, h2⟩ := ih (hj ▸ hl) hw
+      exact ⟨he.trans (by rw [h1]; rfl), hf.trans (by rw [h2]; rfl)⟩
+    · exact absurd (List.getElem?_eq_some_iff.mp ha).1 h
 
-theorem stripped_ (hb : Table b.val baskets B) (hv : Names v.val l) : stripped rows v b = .ok o →
-    Table o.val baskets fun p c s => if c = .passive ∧ p ∈ l then B p c s - (R p).gainAt s else B p c s := by
-  intro run
-  refine table_loop (List.finRange n) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
-  have hl := (table_iff.mp hb).1
-  rintro ⟨out, p⟩ o; unfold stripped_loop.body; back
-  rintro (⟨h, a, ha, m, hm, a', h', out', ho, p', hp, rfl⟩ | ⟨h, rfl⟩)
-  · have h := hl ▸ h
-    refine ⟨⟨p.val, h⟩, a', by simp [h], hp, ho, ?_⟩
-    have hm := contains_ (P := ⟨p.val, h⟩) hv rfl hm
-    rw [← (table_iff.mp hb).2 ⟨p.val, h⟩ a ha]
-    rcases h' with ⟨e, r, hr', x, hx, y, hy, z, hz, rfl⟩ | ⟨e, rfl⟩
-    · rw [← (table_iff.mp hr).2 ⟨p.val, h⟩ r hr']
-      funext c s; cases c <;> cases s <;> simp_all [baskets, perCategory, amounts, perSource, sourced, StockSales.Sourced.gainAt]
-    · simp_all
-  · exact ⟨by simpa [hl] using h, rfl⟩
-
-theorem restore_ (hb : Table b.val baskets B) (hv : Names (v.val.drop i.val) l) {a : taxes.PerSource U128} : restore rows v i b a = .ok o →
-    Table o.val baskets (StockSales.restore R l B (amounts a)) := by
-  induction l generalizing i b B a with
-  | nil => rw [restore]; back; rw [names_lt hv]; rintro (⟨h, _⟩ | ⟨_, rfl⟩); exacts [by simp at h, hb]
-  | cons P l ih =>
-    rw [restore]; back; rw [names_lt hv]
-    rintro (⟨h, q, hq, r, h', all, hall, x, hx, y, hy, z, hz, c, hc, d, hd, c', f, ⟨_, rfl⟩, x', hx', y', hy', z', hz', j, hj, run⟩ | ⟨h, _⟩)
-    · obtain ⟨e, hv'⟩ := names_cons hv hq
-      have hall := gains_from_ hr hv hall
-      have h' := (table_iff.mp hr).2 P r (e ▸ h'); have hc := (table_iff.mp hb).2 P c (e ▸ hc)
-      have hx := CA.share hx; have hy := CA.share hy; have hz := CA.share hz; have hd := USA.add_sources hd
-      have := ih (hb.set e _) (by rw [hj]; exact hv') run
-      convert this using 1; rw [StockSales.restore]
-      have all : amounts all = fun s => (R P).gainAt s + (l.map fun p => (R p).gainAt s).sum := by rw [hall]; rfl
-      have admit : ∀ s, amounts ⟨x, y, z⟩ s = share (amounts a s) ((R P).gainAt s) ((R P).gainAt s + (l.map fun p => (R p).gainAt s).sum) := by
-        intro s; rw [← congrFun all s, ← h']; cases s; exacts [hx, hy, hz]
-      congr 1
-      · congr 1; funext c' s; simp only [← admit]; cases c'
-        · rw [← hc]; exact (congrFun hd s).symm
-        · rw [← hc]; rfl
-      · funext s; simp only [← admit]; cases s; exacts [hx'.symm, hy'.symm, hz'.symm]
-    · simp at h
-
-end Sales
+theorem restore_ {a : taxes.PerSource U128} (run : restore rows a = .ok o) : o.val.map baskets = StockSales.restore (rows.val.map mine) (amounts a) := by
+  have := list_loop rows.val (·.2.2.val) (fun s l y => rows.val.drop s.2.2.val = l →
+    y.val.map baskets = s.2.1.val.map baskets ++ StockSales.restore (l.map mine) (amounts s.1)) ?_ run rfl
+  · simpa using this
+  · rintro ⟨a, out, i⟩ o; unfold restore_loop.body; back
+    rintro (⟨h, m, hm, g, hg, all, hall, x, hx, y, hy, z, hz, x1, hx1, x2, hx2, y1, hy1, y2, hy2, z1, hz1, z2, hz2, out', ho, x3, hx3, y3, hy3, z3, hz3,
+      j, hj, rfl⟩ | ⟨h, rfl⟩)
+    · refine ⟨m, hm, hj, fun l v ih hl => ?_⟩
+      rw [ih (hj ▸ (drop_cons hl).2), ho, List.map_append, List.append_assoc]; congr 1
+      have hall := gains_from_ hall; rw [hl] at hall; have hg := gains_ hg
+      simp only [List.map_cons, List.map_nil, List.singleton_append, mine, StockSales.restore, ← hg] at hall ⊢
+      have admit : ∀ s, amounts ⟨x, y, z⟩ s = share (amounts a s) (amounts g s) (amounts all s) := by
+        intro s; cases s; exacts [CA.share hx, CA.share hy, CA.share hz]
+      simp only [← congrFun hall, ← admit]
+      refine congrArg₂ _ ?_ (congrArg _ ?_)
+      · funext c s; cases c <;> cases s <;> simp [baskets, perCategory, amounts, perSource, *]
+      · funext s; cases s; exacts [hx3, hy3, hz3]
+    · exact ⟨by simpa using h, by simp [StockSales.restore]⟩
 
 /-! ## Losses applied against other income -/
 
@@ -161,98 +128,56 @@ theorem reduce_row_ {c : Columns} {b o} {left total : U128} : reduce_row c b lef
   · rintro ⟨x, l, t, h, y, l', t', h', rfl⟩; rw [reduce_ rfl h, reduce_ rfl h']
     congr 1; funext c s; cases c <;> cases s <;> rfl
 
-theorem sum_filter {α : Type} (l : List α) (p : α → Prop) [DecidablePred p] (f : α → ℕ) :
-    ((l.filter (p ·)).map f).sum = (l.map fun a => if p a then f a else 0).sum := by
-  induction l with
-  | nil => rfl
-  | cons a l ih => by_cases h : p a <;> simp [h, ih]
+theorem capacity_from_ {c : Columns} {y : U128} : capacity_from c b i = .ok y →
+    y.val = (((b.val.drop i.val).map baskets).map (StockSales.capacity (cells c))).sum := by
+  generalize h : b.val.drop i.val = l
+  induction l generalizing i y with
+  | nil => rw [capacity_from]; back; have := List.drop_eq_nil_iff.mp h; rintro (⟨h, _⟩ | ⟨_, rfl⟩); exacts [by omega, rfl]
+  | cons a l ih =>
+    obtain ⟨ha, hl⟩ := drop_cons h
+    rw [capacity_from]; back; rintro (⟨_, a', ha', m, hm, j, hj, w, hw, h⟩ | ⟨h, _⟩)
+    · obtain rfl : a = a' := by simp_all
+      rw [h, ih (hj ▸ hl) hw, capacity_ hm]; rfl
+    · exact absurd (List.getElem?_eq_some_iff.mp ha).1 h
 
-theorem push_at {α β : Type} {v w : List α} {read : α → β} {f : Fin n → β} (hf : ∀ (q : Fin n) r, v[q.val]? = some r → read r = f q) {a : α}
-    (hw : w = v ++ [a]) (hv : v.length = P.val) (q : Fin n) (r : α) (hr : w[q.val]? = some r) : read r = Function.update f P (read a) q := by
-  subst hw; rw [List.getElem?_append] at hr
-  by_cases e : q = P
-  · subst e; simp [hv] at hr; simp [hr]
-  · rw [Function.update_of_ne e]
-    split at hr
-    · exact hf q r hr
-    · have : q.val ≠ P.val := fun h => e (Fin.ext h)
-      rw [List.getElem?_singleton] at hr; split at hr <;> [omega; simp at hr]
-
-theorem reduce_across_ {c : Columns} {left r : U128} (hb : Table b.val baskets B) (hv : Names v.val l) : reduce_across c v b left = .ok (o, r) →
-    let law := StockSales.reduceAcross (FinEnum.toList (Fin n)) l (cells c) B left.val
-    Table o.val baskets law.1 ∧ r.val = law.2 := by
-  unfold reduce_across; back; rintro ⟨t, ht, run⟩
-  obtain ⟨hl, hb⟩ := table_iff.mp hb
-  have ht : t.val = _ := sum_loop (List.finRange n) (·.2.val) (·.1.val) (·.val) (fun p => if p ∈ l then StockSales.capacity (cells c) (B p) else 0) (by
-    rintro ⟨t, p⟩ o; unfold reduce_across_loop0.body; back
-    rintro (⟨h, m, hm, t', ht, p', hp, rfl⟩ | ⟨h, rfl⟩)
-    · have h := hl ▸ h; have hm := contains_ (P := ⟨p.val, h⟩) hv rfl hm
-      refine ⟨⟨p.val, h⟩, by simp [h], hp, ?_⟩
-      rcases ht with ⟨e, a, ha, y, hy, ht⟩ | ⟨e, rfl⟩
-      · rw [ht, capacity_ hy, hb ⟨p.val, h⟩ a ha, ite_eq_left (by simpa [hm] using e)]
-      · rw [ite_eq_right (by simpa [hm] using e)]; rfl
-    · exact ⟨by simpa [hl] using h, rfl⟩) ht
-  simp only [StockSales.reduceAcross, sum_filter, finRange_eq]
-  simp at ht; rw [← ht]
-  have := list_loop (List.finRange n) (·.2.2.2.val) (fun s l' y => ∀ B', (∀ q : Fin n, s.2.2.2.val ≤ q.val → B' q = B q) →
-      s.2.1.val.length = s.2.2.2.val → s.2.2.2.val ≤ n → (∀ (q : Fin n) r, s.2.1.val[q.val]? = some r → baskets r = B' q) →
-      let r := l'.foldl (fun (st : (Fin n → StockSales.Basket) × ℕ × ℕ) p => if p ∈ l then
-        let row := StockSales.reduceRow (cells c) (st.1 p) st.2.1 st.2.2
-        (Function.update st.1 p row.1, row.2.1, row.2.2) else st) (B', s.2.2.1.val, s.1.val)
-      Table y.1.val baskets r.1 ∧ y.2.val = r.2.1) ?_ run B (fun _ _ => rfl) (by simp) (by simp) (by simp)
+theorem reduce_across_ {c : Columns} {left r : U128} (run : reduce_across c b left = .ok (o, r)) :
+    let law := StockSales.reduceAcross (cells c) (b.val.map baskets) left.val
+    o.val.map baskets = law.1 ∧ r.val = law.2 := by
+  have := list_loop b.val (·.2.2.val) (fun s l (y : Bases × U128) => b.val.drop s.2.2.val = l →
+    let law := StockSales.reduceAcross (cells c) (l.map baskets) s.1.val
+    y.1.val.map baskets = s.2.1.val.map baskets ++ law.1 ∧ y.2.val = law.2) ?_ run rfl
   · simpa using this
-  · rintro ⟨t, out, a, p⟩ o; unfold reduce_across_loop1.body; back
-    rintro (⟨h, m, hm, t', out', a', h', p', hp, rfl⟩ | ⟨h, rfl⟩)
-    · have h := hl ▸ h; have hm := contains_ (P := ⟨p.val, h⟩) hv rfl hm
-      refine ⟨⟨p.val, h⟩, by simp [h], hp, fun l' y ih B' he ho hn hB => ?_⟩
-      have key : ∃ B'', (∀ q : Fin n, p.val + 1 ≤ q.val → B'' q = B q) ∧ out'.val.length = p.val + 1 ∧
-          (∀ (q : Fin n) r, out'.val[q.val]? = some r → baskets r = B'' q) ∧
-          (if (⟨p.val, h⟩ : Fin n) ∈ l then
-            let row := StockSales.reduceRow (cells c) (B' ⟨p.val, h⟩) a.val t.val
-            (Function.update B' ⟨p.val, h⟩ row.1, row.2.1, row.2.2) else (B', a.val, t.val)) = (B'', a'.val, t'.val) := by
-        have hB' := he ⟨p.val, h⟩ le_rfl
-        rcases h' with ⟨e, b', hb', r, l1, t1, hrow, o1, ho1, rfl, rfl, rfl⟩ | ⟨e, b', hb', o1, ho1, rfl, rfl, rfl⟩ <;>
-          rw [hB', ← hb _ b' hb']
-        · rw [← reduce_row_ hrow]
-          refine ⟨_, fun q hq => ?_, by simp [ho1, ho], push_at (P := ⟨p.val, h⟩) hB ho1 ho, by rw [ite_eq_left (by simpa [hm] using e)]⟩
-          rw [Function.update_of_ne (by rintro rfl; dsimp only at hq; omega)]; exact he q (by omega)
-        · refine ⟨B', fun q hq => he q (by omega), by simp [ho1, ho], fun q r hr => ?_, by rw [ite_eq_right (by simpa [hm] using e)]⟩
-          rw [push_at (P := ⟨p.val, h⟩) hB ho1 ho q r hr, hb ⟨p.val, h⟩ b' hb', ← hB', Function.update_eq_self]
-      obtain ⟨B'', h1, h2, h3, h4⟩ := key
-      rw [List.foldl_cons]; dsimp only; rw [h4]
-      exact ih B'' (by rw [hp]; exact h1) (by rw [hp]; exact h2) (by rw [hp]; exact h) h3
-    · refine ⟨by simpa [hl] using h, fun B' he ho hn hB => ⟨table_iff.mpr ⟨by dsimp only at *; omega, hB⟩, rfl⟩⟩
+  · rintro ⟨a, out, i⟩ o; unfold reduce_across_loop.body; back
+    rintro (⟨h, t, ht, m, hm, m', a', t', hrow, out', ho, j, hj, rfl⟩ | ⟨h, rfl⟩)
+    · refine ⟨m, hm, hj, fun l v ih hl => ?_⟩
+      have ht := capacity_from_ ht; rw [hl] at ht
+      have hrow := reduce_row_ hrow
+      obtain ⟨h1, h2⟩ := ih (hj ▸ (drop_cons hl).2)
+      rw [h1, h2, ho]; simp only [List.map_cons, StockSales.reduceAcross] at ht ⊢
+      simp only [← ht, ← hrow]; simp
+    · exact ⟨by simpa using h, by simp [StockSales.reduceAcross]⟩
 
 /-! ## The allocation -/
 
-theorem allocate_ (hr : Table rows.val (sourced ·.sourced) R) (hb : Table b.val baskets B) {m : alloc.vec.Vec Usize × taxes.us.Filing}
-    (hv : Names m.1.val l) : allocate rows m b = .ok o →
-    Table o.val baskets (StockSales.allocate (FinEnum.toList (Fin n)) l (filing m.2) R B) := by
-  obtain ⟨m, how⟩ := m; unfold allocate; back
-  rintro ⟨f, d, hl, c, hc, h⟩
-  obtain ⟨h1, h2⟩ := losses_from_ hr (by simpa using hv) hl
-  dsimp only at h1 h2
-  rcases h with ⟨h, rfl⟩ | ⟨h, a, ha, s1, hs1, s2, hs2, ll, hll, s3, hs3, u, hu, fo, hfo, dom, hdom, nt, hnt, w1, w2, w3, w4, hw, adm, hadm, st, hst, re, hre,
+theorem allocate_ {f : taxes.us.Filing} : allocate f rows = .ok o → o.val.map baskets = StockSales.allocate (filing f) (rows.val.map mine) := by
+  unfold allocate; back
+  rintro ⟨f, d, hl, c, hc, a, ha, s1, hs1, s2, hs2, ll, hll, s3, hs3, u, hu, fo, hfo, dom, hdom, nt, hnt, w1, w2, w3, w4, hw, adm, hadm, re, hre,
     b1, r1, h1', b2, r2, h2', r3, hr3, b4, r4, h4, rfl⟩
-  · rw [StockSales.allocate]; simp only [← h1, ← h2, ← hc, h, ite_true]; exact hb
-  have hga := gains_from_ hr (by simpa using hv) ha
-  have gains : (l.map fun p => (R p).gains).sum = s2.val := by
+  obtain ⟨h1, h2⟩ := losses_from_ hl; have hga := gains_from_ ha
+  simp only [UScalar.ofNatCore_val_eq, List.drop_zero] at h1 h2 hga
+  have gains : ((rows.val.map mine).map (·.1.gains)).sum = s2.val := by
     rw [hs2, hs1]; change _ = amounts a .canada + amounts a .resourced + amounts a .us
     simp only [hga, ← List.sum_map_add]; rfl
-  have at_ s : (l.map fun p => (R p).gainAt s).sum = amounts a s := (congrFun hga s).symm
+  have at_ s : ((rows.val.map mine).map (·.1.gainAt s)).sum = amounts a s := (congrFun hga s).symm
   have hll := USA.loss_limit hll; have hfo := CA.share hfo; have hw := capital_weights_ hw
-  have hre := restore_ hr (stripped_ hr hb hv hst) (by simpa using hv) hre
-  have e : amounts ⟨adm, w1, w2⟩ = (fun | .us => adm.val | .canada => w1.val | .resourced => w2.val) := by funext s; cases s <;> rfl
-  rw [e] at hre
-  obtain ⟨t1, e1⟩ := reduce_across_ hre hv h1'
-  obtain ⟨t2, e2⟩ := reduce_across_ t1 hv h2'
-  obtain ⟨t3, -⟩ := reduce_across_ t2 hv h4
-  simp only [StockSales.allocate, ← h1, ← h2, ← hc, h, ite_false, gains, at_]
+  have hre := restore_ hre
+  obtain ⟨e1, e1'⟩ := reduce_across_ h1'; obtain ⟨e2, e2'⟩ := reduce_across_ h2'; obtain ⟨e3, -⟩ := reduce_across_ h4
+  simp only [StockSales.allocate, ← h1, ← h2, ← hc, gains, at_]
   simp only [show amounts a .us = a.us.val from rfl, show amounts a .canada = a.canada.val from rfl, show amounts a .resourced = a.resourced.val from rfl,
     ← hll, ← hs3, ← hu, ← hfo, ← hdom, ← hnt, ← hw, ← hadm]
-  convert t3 using 1; rw [hr3, e2, e1]; rfl
+  rw [e3, hr3, e2, e2', e1, e1', hre]; rfl
 
-/-! ## Everyone's bases -/
+/-! ## The returns and their members -/
 
 theorem group_at {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)} {L : List (List (Fin n) × US.Filing)}
     (hg : gs.val.map group = L.map lawGroup) {i : ℕ} {r} (h : gs.val[i]? = some r) :
@@ -261,63 +186,56 @@ theorem group_at {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)} {
   obtain ⟨grp, h, e⟩ := Option.map_eq_some_iff.mp this.symm
   exact ⟨grp, h, (congrArg Prod.fst e).symm, (congrArg Prod.snd e).symm⟩
 
-section Bases
+/-- An entry of a list read as another is the other's. -/
+theorem read_at {α β γ : Type} {v : List α} {l : List β} {f : α → γ} {h : β → γ} (e : v.map f = l.map h) {j : ℕ} {r : α} (hr : v[j]? = some r) :
+    ∃ x, l[j]? = some x ∧ f r = h x := by
+  have := congrArg (·[j]?) e; simp only [List.getElem?_map, hr, Option.map_some] at this
+  obtain ⟨x, hx, e⟩ := Option.map_eq_some_iff.mp this.symm; exact ⟨x, hx, e.symm⟩
+
+section Each
 
 variable {year : TaxYear} {g : Given (Fin n) ℕ} {us : TaxTreatment year (Fin n) Wrapper Status US.Rates}
   {ca : TaxTreatment year (Fin n) Wrapper Status Canada.Rates} {paid : Fin n → List (Payment (Fin n) ℕ Item × Option US.Distribution)}
-  {gu gc : Fin n → ℤ} {sales : Fin n → List StockSales.Disposition} {cs : Fin n → Carry}
-  {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)} {ms : alloc.vec.Vec taxes.returns.treaty_stage.Member}
-  (hr : Table rows.val Sales.row (Sales.stageRow g us ca paid gu gc sales cs))
-  (hg : gs.val.map group = (Stage.groups g us).map lawGroup)
-  (hm : List.Forall₂ (Treaty.MemberOf g us ca paid gu gc cs) ms.val (List.finRange n))
-include hr hg
+  {gu gc : Fin n → ℤ} {sales : Fin n → List StockSales.Disposition} {cs : Fin n → Carry} {ms : alloc.vec.Vec taxes.returns.treaty_stage.Member}
 
-theorem weights_ : weights rows gs = .ok b → Table b.val baskets (Stage.weights g us ca paid gu gc sales cs) := by
-  have hs := hr.map Prod.fst
-  unfold weights; back; rintro ⟨b, hb, run⟩
-  have hb : Table b.val baskets (Stage.opening g us ca paid gu gc sales cs) := by
-    refine table_loop (List.finRange n) (·.2.val) (·.1.val) (·.val) _ ?_ hb (by simp)
-    rintro ⟨out, p⟩ o; unfold weights_loop0.body; back
-    rintro (⟨h, r, hr', out', ho, p', hp, rfl⟩ | ⟨h, rfl⟩)
-    · have h := (table_iff.mp hr).1 ▸ h
-      exact ⟨⟨p.val, h⟩, _, by simp [h], hp, ho, (table_iff.mp (hr.map (·.2.1))).2 ⟨p.val, h⟩ r hr'⟩
-    · exact ⟨by simpa [(table_iff.mp hr).1] using h, rfl⟩
-  refine list_loop (Stage.groups g us) (·.2.val) (fun s l y => ∀ B : Fin n → StockSales.Basket, Table s.1.val baskets B → Table y.val baskets
-    (l.foldl (fun b grp => StockSales.allocate (FinEnum.toList (Fin n)) grp.1 grp.2 (Stage.sourced g us ca paid gu gc sales cs) b) B)) ?_ run _ hb
-  rintro ⟨b, i⟩ o; unfold weights_loop1.body; back
-  rintro (⟨h, v, w, hv, b', hb', i', hi, rfl⟩ | ⟨h, rfl⟩)
-  · obtain ⟨⟨m, f⟩, he, h1, h2⟩ := group_at hg hv
-    exact ⟨m, f, he, hi, fun l y ih B hB => ih _ (by have := allocate_ hs hB h1 hb'; rwa [h2] at this)⟩
-  · exact ⟨by simpa [show gs.val.length = _ by simpa using congrArg List.length hg] using h, fun B hB => hB⟩
+/-- **What a return reads of each of its members**, and that it reads them all. -/
+theorem each_ (hm : List.Forall₂ (Treaty.MemberOf g us ca paid gu gc cs) ms.val (List.finRange n)) (hv : Names v.val l)
+    (hr : rows.val.map Sales.row = l.map (Sales.stageRow g us ca paid gu gc sales cs)) {f : taxes.us.Filing} {o : alloc.vec.Vec taxes.us.Totals}
+    (run : each ms v rows f = .ok o) : let law := Stage.each g us ca paid gu gc sales cs (l, filing f)
+      o.val.map totals = law.map (·.2) ∧ law.map (·.1) = l := by
+  revert run; unfold each; back; rintro ⟨b, hb, run⟩
+  have hb := allocate_ hb
+  have : rows.val.map mine = l.map fun p => (Stage.sourced g us ca paid gu gc sales cs p, Stage.opening g us ca paid gu gc sales cs p) := by
+    have := congrArg (List.map fun r => (r.1, r.2.1)) hr; rw [List.map_map, List.map_map] at this; exact this
+  rw [this] at hb; unfold Stage.each; dsimp only; rw [← hb]
+  have := list_loop l (·.2.val) (fun s l' y => l.drop s.2.val = l' → let law := l'.zip ((b.val.drop s.2.val).map baskets)
+    y.val.map totals = s.1.val.map totals ++ law.map (fun x => { (Stage.received g us paid gu cs x.1).totals with
+      foreign := x.2, preferredIn := Stage.preferred g us ca paid gu gc sales cs x.1, foreignLoss := (Stage.sourced g us ca paid gu gc sales cs x.1).foreignLoss,
+      ownGain := (Stage.sourced g us ca paid gu gc sales cs x.1).canadianGain }) ∧ law.map (·.1) = l') ?_ run rfl
+  · simpa [Function.comp_def] using this
+  · rintro ⟨out, i⟩ o; unfold each_loop.body member_totals; back
+    rintro (⟨h, q, hq, m, hm', r, hr', d, hd, t, ⟨a, ha, z, hz, rfl⟩, out', ho, j, hj, rfl⟩ | ⟨h, rfl⟩)
+    · obtain ⟨P, hP, e⟩ := names_at hv hq
+      refine ⟨P, hP, hj, fun l' y ih hl => ?_⟩
+      have m_ := table_at (p := P) hm (e ▸ hm')
+      obtain ⟨Q, hQ, r_⟩ := read_at hr hr'; obtain rfl : P = Q := by simp_all
+      have hs : sourced r.sourced = Stage.sourced g us ca paid gu gc sales cs P := congrArg (·.1) r_
+      obtain ⟨h1, h2⟩ := ih (hj ▸ (drop_cons hl).2); dsimp only at h1 h2
+      have pr : baskets ⟨a, z⟩ = Stage.preferred g us ca paid gu gc sales cs P := by
+        funext c s; unfold Stage.preferred; cases c
+        · rw [ite_eq_left rfl, ← m_.received, ← USA.qualified m_.valid, ← hs]
+          exact (congrFun (USA.add_sources ha) s).trans (congrArg _ (by cases s <;> rfl))
+        · exact congrFun (USA.nothing hz) s
+      obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp hd
+      rw [h1, List.drop_eq_getElem_cons hi, ← hj, ho]
+      refine ⟨?_, congrArg (P :: ·) h2⟩
+      simp only [List.map_append, List.append_assoc, List.map_cons, List.zip_cons_cons, List.map_nil, List.singleton_append, ← m_.totals, ← hs, ← pr]; rfl
+    · have len : v.val.length = l.length := by simpa using congrArg List.length hv
+      exact ⟨by simpa [len] using h, by simp⟩
 
-include hm
-theorem all_totals_ {o : alloc.vec.Vec taxes.us.Totals} : all_totals ms rows gs = .ok o →
-    Table o.val totals (Stage.memberTotals g us ca paid gu gc sales cs) := by
-  unfold all_totals; back; rintro ⟨w, hw, run⟩
-  have hw := (table_iff.mp (weights_ hr hg hw)).2; have hr := (table_iff.mp (hr.map (·.1))).2
-  refine table_loop (List.finRange n) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
-  rintro ⟨out, p⟩ o; unfold all_totals_loop.body member_totals; back
-  rintro (⟨h, m, hm', r, hr', b, hb, t, ⟨q, hq, z, hz, rfl⟩, out', ho, p', hp, rfl⟩ | ⟨h, rfl⟩)
-  · have h : p.val < n := by simpa [hm.length_eq] using h
-    have m_ := table_at (p := ⟨p.val, h⟩) hm hm'; have r_ := hr ⟨p.val, h⟩ r hr'; have b_ := hw ⟨p.val, h⟩ b hb
-    refine ⟨⟨p.val, h⟩, _, by simp [h], hp, ho, ?_⟩
-    have pr : baskets ⟨q, z⟩ = Stage.preferred g us ca paid gu gc sales cs ⟨p.val, h⟩ := by
-      funext c s; unfold Stage.preferred; cases c
-      · have r_ : _ = Stage.sourced g us ca paid gu gc sales cs ⟨p.val, h⟩ := r_
-        rw [ite_eq_left rfl, ← m_.received, ← USA.qualified m_.valid, ← r_]
-        exact (congrFun (USA.add_sources hq) s).trans (congrArg _ (by cases s <;> rfl))
-      · exact congrFun (USA.nothing hz) s
-    have r_ : _ = Stage.sourced g us ca paid gu gc sales cs ⟨p.val, h⟩ := r_
-    unfold Stage.memberTotals; rw [← m_.totals, ← r_, ← b_, ← pr]; rfl
-  · exact ⟨by simpa [hm.length_eq] using h, rfl⟩
-
-end Bases
+end Each
 
 /-! ## Lists with their people -/
-
-theorem names_at {i : ℕ} (hv : Names v.val l) (h : v.val[i]? = some q) : ∃ P, l[i]? = some P ∧ q.val = P.val := by
-  have := congrArg (·[i]?) hv; simp only [List.getElem?_map, h, Option.map_some] at this
-  obtain ⟨P, h, e⟩ := Option.map_eq_some_iff.mp this.symm; exact ⟨P, h, e.symm⟩
 
 /-- `v` holds what `l` does of the same people. -/
 def Placed {α β : Type} (v : List (Usize × α)) (read : α → β) (l : List (Fin n × β)) : Prop :=
@@ -365,8 +283,6 @@ local notation "Paid" => paidIn x g
 local notation "Cs" => Engine.Input.carried (input x)
 local notation "Sold" => Engine.Input.sales (input x)
 local notation "Tax" => Stage.canadaPaid g us ca Paid (usGain g us) (caGain g ca) Sold Cs
-local notation "Each" => Stage.memberTotals g us ca Paid (usGain g us) (caGain g ca) Sold Cs
-
 /-- The tax carried on: the US's part of a member's income is Canada's. -/
 def paidOn (paid : StockSales.Basket) (c : US.Category) (s : Source) : ℕ :=
   if s = .us then 0 else paid c s + if s = .canada then paid c .us else 0
@@ -389,40 +305,50 @@ theorem carried_in_ (hn : Named x) {y : taxes.us.Carried} (hp : p.val = P.val) :
   have h := USA.at_ h; have ht := in_category_ ht; rw [← ht, ← h] at ok
   refine ⟨ok, ?_⟩; rw [h, ht]; cases c <;> cases s <;> rfl
 
-theorem moved_one (hn : Named x) (hr : Table rows.val (baskets ·.canada_paid) Tax) {first : Bool} {o : taxes.us.Carried × taxes.us.Moved}
-    {L : StockSales.Basket} (hl : baskets lim = L) (hv : Names v.val [A]) : moved_in x rows each v lim first c s = .ok o →
+/-- What the first or second of a return's members paid Canada. -/
+theorem year_at (hr : rows.val.map (baskets ·.canada_paid) = k.map Tax) {j : ℕ} {r : taxes.returns.sales.MemberSales} (h : rows.val[j]? = some r)
+    (hP : k[j]? = some P) {a : U128} {y : taxes.us.Year} (hy : year_in r c s a = .ok y) :
+    year y = ⟨a.val, paidOn (Tax P) (category c) (source s)⟩ := by
+  obtain ⟨Q, hQ, e⟩ := read_at hr h; obtain rfl : P = Q := by simp_all
+  rw [year_in_ hy, e]
+
+theorem moved_one (hn : Named x) (hv : Names v.val [A]) (hr : rows.val.map (baskets ·.canada_paid) = [A].map Tax) {first : Bool}
+    {o : taxes.us.Carried × taxes.us.Moved} {L : StockSales.Basket} (hl : baskets lim = L) : moved_in x rows each v lim first c s = .ok o →
     (carried o.1, moved o.2) = ((Cs A).foreign (category c) (source s)).year ⟨L (category c) (source s), paidOn (Tax A) (category c) (source s)⟩ := by
   have one : v.val.length = 1 := by simpa using congrArg List.length hv
   unfold moved_in; back; simp only [UScalar.eq_equiv]
-  rintro ⟨a, ha, li, hli, ⟨_, c1, hc, r, hr', y, hy, h⟩ | ⟨h, _⟩⟩
-  · obtain ⟨e, -⟩ := names_cons (i := 0) hv ha
-    obtain ⟨t, hc⟩ := carried_in_ hn e hc
-    rw [Carry.carried_year t h, hc, year_in_ hy, (table_iff.mp hr).2 A r (e ▸ hr'), USA.basket hli, hl]
+  rintro ⟨a, ha, c1, hc, li, hli, ⟨_, r, hr', y, hy, h⟩ | ⟨h, _⟩⟩
+  · obtain ⟨t, hc⟩ := carried_in_ hn (names_cons (i := 0) hv ha).1 hc
+    rw [Carry.carried_year t h, hc, year_at hr hr' rfl hy, USA.basket hli, hl]
   · exact absurd one (by simpa using h)
 
 /-- A year of two spouses' carried tax on their joint return (`Returns.carriedOn`). -/
-def both (L : StockSales.Basket) (income tax : Fin x.people.length → StockSales.Basket) (A A' : Fin x.people.length)
+def both (L : StockSales.Basket) (T U : US.Totals) (tax : Fin x.people.length → StockSales.Basket) (A A' : Fin x.people.length)
     (c : US.Category) (s : Source) : (US.Carried × US.Carried) × (US.Moved × US.Moved) :=
-  let shares := US.limitShares (L c s) (income A c s) (income A' c s)
+  let shares := US.limitShares (L c s) (T.foreign c s) (U.foreign c s)
   US.Carried.couple ((Cs A).foreign c s) ((Cs A').foreign c s) ⟨shares.1, paidOn (tax A) c s⟩ ⟨shares.2, paidOn (tax A') c s⟩
 
-theorem moved_two (hn : Named x) (hr : Table rows.val (baskets ·.canada_paid) Tax) {first : Bool} {o : taxes.us.Carried × taxes.us.Moved}
-    {L : StockSales.Basket} (hl : baskets lim = L) {A' : Fin x.people.length} (hv : Names v.val [A, A']) (he : Table each.val totals Each) :
-    moved_in x rows each v lim first c s = .ok o → let r := both L (fun m => (Each m).foreign) Tax A A' (category c) (source s)
+theorem pair_at {T U : US.Totals} (he : each.val.map totals = [T, U]) {t u : taxes.us.Totals} (ht : each.val[(0#usize).val]? = some t)
+    (hu : each.val[(1#usize).val]? = some u) : totals t = T ∧ totals u = U := by
+  generalize each.val = w at *; rcases w with _ | ⟨a, _ | ⟨b, _⟩⟩ <;> simp_all
+
+theorem moved_two (hn : Named x) {A' : Fin x.people.length} (hv : Names v.val [A, A']) (hr : rows.val.map (baskets ·.canada_paid) = [A, A'].map Tax)
+    {T U : US.Totals} (he : each.val.map totals = [T, U]) {first : Bool} {o : taxes.us.Carried × taxes.us.Moved} {L : StockSales.Basket} (hl : baskets lim = L) :
+    moved_in x rows each v lim first c s = .ok o → let r := both L T U Tax A A' (category c) (source s)
       (carried o.1, moved o.2) = if first then (r.1.1, r.2.1) else (r.1.2, r.2.2) := by
   have two : v.val.length = 2 := by simpa using congrArg List.length hv
   unfold moved_in; back; simp only [UScalar.eq_equiv]
-  rintro ⟨a, ha, li, hli, ⟨h, _⟩ | ⟨_, b, hb, h⟩⟩
+  rintro ⟨a, ha, c1, hc1, li, hli, ⟨h, _⟩ | ⟨_, h⟩⟩
   · simp [two] at h
-  obtain ⟨ta, ht, fa, hfa, tb, ht', fb, hfb, s1, s2, hs, c1, hc1, c2, hc2, r1, hr1, y1, hy1, r2, hr2, y2, hy2, la, lb, ma, mb, hcouple, h⟩ := h
+  obtain ⟨ta, ht, fa, hfa, tb, ht', fb, hfb, s1, s2, hs, b, hb, c2, hc2, r1, hr1, y1, hy1, r2, hr2, y2, hy2, la, lb, ma, mb, hcouple, h⟩ := h
   obtain ⟨e, hv⟩ := names_cons (i := 0) hv ha; obtain ⟨e', -⟩ := names_cons (i := 1) hv hb
   obtain ⟨t1, hc1⟩ := carried_in_ hn e hc1; obtain ⟨t2, hc2⟩ := carried_in_ hn e' hc2
-  have he := (table_iff.mp he).2; have hr := (table_iff.mp hr).2
-  have hs : (s1.val, s2.val) = US.limitShares (L (category c) (source s)) ((Each A).foreign (category c) (source s)) ((Each A').foreign (category c) (source s)) := by
-    rw [← he A ta (e ▸ ht), ← he A' tb (e' ▸ ht'), ← hl]; revert hs; unfold taxes.us.limit_shares; back
+  obtain ⟨hT, hU⟩ := pair_at he ht ht'
+  have hs : (s1.val, s2.val) = US.limitShares (L (category c) (source s)) (T.foreign (category c) (source s)) (U.foreign (category c) (source s)) := by
+    rw [← hT, ← hU, ← hl]; revert hs; unfold taxes.us.limit_shares; back
     rintro ⟨i, hi, j, hj, k, hk, rfl, rfl⟩; have := CA.share hj; simp [US.limitShares, hk, this, hi, USA.basket hli, USA.basket hfa, USA.basket hfb, totals]
   have h2 := Carry.couple t1 t2 hcouple
-  rw [hc1, hc2, year_in_ hy1, year_in_ hy2, hr A r1 (e ▸ hr1), hr A' r2 (e' ▸ hr2)] at h2
+  rw [hc1, hc2, year_at hr hr1 rfl hy1, year_at hr hr2 rfl hy2] at h2
   simp only [both, ← hs, ← h2]; rcases h with ⟨rfl, rfl⟩ | ⟨f, rfl⟩ <;> simp_all
 
 /-- A Rust record of what the year does with a member's carried tax, and what it means. -/
@@ -438,86 +364,95 @@ theorem moved_all_ {first : Bool} {m : MovedAll} {f : US.Category → Source →
   funext c s; cases c <;> cases s
   exacts [h _ _ _ h1, h _ _ _ h2, h _ _ _ h3, h _ _ _ h4, h _ _ _ h5, h _ _ _ h6]
 
-theorem carried_on_ (hn : Named x) (hr : Table rows.val (baskets ·.canada_paid) Tax) (he : Table each.val totals Each)
-    {L : StockSales.Basket} (hl : baskets lim = L) (hv : Names v.val k) (h1 : 1 ≤ v.val.length) (h2 : v.val.length ≤ 2)
-    {o : alloc.vec.Vec (Usize × MovedAll)} : carried_on x rows each v lim = .ok o →
-    Placed o.val readMoved (carriedOn Cs k L (fun m => (Each m).foreign) (fun m => paidOn (Tax m))) := by
+/-- A return of one member or two, by its members' names. -/
+theorem one_or_two {α : Type} {E : List (Fin x.people.length × α)} (hE : E.map (·.1) = k) (hv : Names v.val k) (h1 : 1 ≤ v.val.length)
+    (h2 : v.val.length ≤ 2) : (∃ A t, E = [(A, t)]) ∨ ∃ A t A' u, E = [(A, t), (A', u)] := by
+  have : v.val.length = E.length := by simpa [← hE] using congrArg List.length hv
+  rcases E with _ | ⟨⟨A, t⟩, _ | ⟨⟨A', u⟩, _ | _⟩⟩
+  exacts [by rw [List.length_nil] at this; omega, .inl ⟨A, t, rfl⟩, .inr ⟨A, t, A', u, rfl⟩, by simp only [List.length_cons] at this; omega]
+
+variable {E : List (Fin x.people.length × US.Totals)} (hE : E.map (·.1) = k) (he : each.val.map totals = E.map (·.2)) (hv : Names v.val k)
+  (h1 : 1 ≤ v.val.length) (h2 : v.val.length ≤ 2)
+include hE he hv h1 h2
+
+theorem carried_on_ (hn : Named x) (hr : rows.val.map (baskets ·.canada_paid) = k.map Tax)
+    {L : StockSales.Basket} (hl : baskets lim = L) {o : alloc.vec.Vec (Usize × MovedAll)} : carried_on x rows each v lim = .ok o →
+    Placed o.val readMoved (carriedOn Cs E L (fun m => paidOn (Tax m))) := by
   have len : v.val.length = k.length := by simpa using congrArg List.length hv
   unfold carried_on; back; simp only [UScalar.eq_equiv]
-  rcases k with _ | ⟨A, _ | ⟨A', _ | _⟩⟩
-  · exact absurd h1 (by rw [len]; simp)
+  rcases one_or_two hE hv h1 h2 with ⟨A, t, rfl⟩ | ⟨A, t, A', u, rfl⟩ <;> subst hE
   · rintro ⟨a, ha, m, hm, o1, ho, ⟨h, _⟩ | ⟨_, rfl⟩⟩
     · simp [len] at h
     · obtain ⟨e, -⟩ := names_cons (i := 0) hv ha
-      have := moved_all_ (f := fun c s => ((Cs A).foreign c s).year ⟨L c s, paidOn (Tax A) c s⟩) (fun c s o h => moved_one hn hr hl hv h) hm
+      have := moved_all_ (f := fun c s => ((Cs A).foreign c s).year ⟨L c s, paidOn (Tax A) c s⟩) (fun c s o h => moved_one hn hv hr hl h) hm
       simp [Placed, ho, e, this, carriedOn]
   · rintro ⟨a, ha, m, hm, o1, ho, ⟨_, b, hb, m', hm', ho'⟩ | ⟨h, _⟩⟩
     · obtain ⟨e, hv'⟩ := names_cons (i := 0) hv ha; obtain ⟨e', -⟩ := names_cons (i := 1) hv' hb
-      let r := both L (fun m => (Each m).foreign) Tax A A'
-      have h1 := moved_all_ (f := fun c s => ((r c s).1.1, (r c s).2.1)) (fun c s o h => moved_two (first := true) hn hr hl hv he h) hm
-      have h2 := moved_all_ (f := fun c s => ((r c s).1.2, (r c s).2.2)) (fun c s o h => moved_two (first := false) hn hr hl hv he h) hm'
+      let r := both L t u Tax A A'
+      have h1 := moved_all_ (f := fun c s => ((r c s).1.1, (r c s).2.1)) (fun c s o h => moved_two (first := true) hn hv hr he hl h) hm
+      have h2 := moved_all_ (f := fun c s => ((r c s).1.2, (r c s).2.2)) (fun c s o h => moved_two (first := false) hn hv hr he hl h) hm'
       simp only [Placed, ho', ho, List.map_append, List.map_cons, h1, h2, e, e']; rfl
     · simp [len] at h
-  · exact absurd h2 (by rw [len]; simp)
+
+theorem losses_on_ {l : taxes.us.Losses} {o : alloc.vec.Vec (Usize × taxes.us.Losses)} : losses_on v l each = .ok o →
+    Placed o.val losses (lossesOn E (losses l)) := by
+  have len : v.val.length = k.length := by simpa using congrArg List.length hv
+  unfold losses_on; back; simp only [UScalar.eq_equiv]
+  rcases one_or_two hE hv h1 h2 with ⟨A, t, rfl⟩ | ⟨A, t, A', u, rfl⟩ <;> subst hE
+  · rintro (⟨_, a, ha, ho⟩ | ⟨h, _⟩)
+    · simp [Placed, ho, (names_cons (i := 0) hv ha).1, lossesOn]
+    · simp [len] at h
+  · rintro (⟨h, _⟩ | ⟨_, t', ht, u', hu, la, lb, hs, a, ha, o1, ho1, b, hb, ho⟩)
+    · simp [len] at h
+    · obtain ⟨e, hv'⟩ := names_cons (i := 0) hv ha; obtain ⟨e', -⟩ := names_cons (i := 1) hv' hb
+      have := USA.split hs
+      obtain ⟨hT, hU⟩ := pair_at he ht hu
+      rw [show capital _ = _ from congrArg (·.capital) hT, show capital _ = _ from congrArg (·.capital) hU] at this
+      simp [Placed, ho, ho1, e, e', lossesOn, ← this]
+
+omit hE he hv h1 h2
 
 /-! ## One return -/
 
-theorem paid_in_ (hr : Table rows.val (baskets ·.canada_paid) Tax) (hv : Names v.val k) {ms : alloc.vec.Vec (Usize × MovedAll)}
+theorem paid_in_ (hr : rows.val.map (baskets ·.canada_paid) = k.map Tax) {ms : alloc.vec.Vec (Usize × MovedAll)}
     {M : List (Fin x.people.length × (US.Category → Source → US.Carried × US.Moved))} (hm : Placed ms.val readMoved M) {y : U128} :
-    paid_in rows v ms c s = .ok y → y.val = total k (Tax · (category c) (source s)) + total M fun m => (m.2 (category c) (source s)).2.absorbed := by
+    paid_in rows ms c s = .ok y → y.val = total k (Tax · (category c) (source s)) + total M fun m => (m.2 (category c) (source s)).2.absorbed := by
   unfold paid_in; back; rintro ⟨t, h1, h2⟩
-  have h1 : t.val = _ := sum_loop k (·.2.val) (·.1.val) (·.val) (Tax · (category c) (source s)) (by
+  have h1 : t.val = _ := sum_loop rows.val (·.2.val) (·.1.val) (·.val) (fun r => baskets r.canada_paid (category c) (source s)) (by
     rintro ⟨t, i⟩ o; unfold paid_in_loop0.body; back
-    rintro (⟨h, q, hq, r, hr', w, hw, t', ht, i', hi, rfl⟩ | ⟨h, rfl⟩)
-    · obtain ⟨P, hP, e⟩ := names_at hv hq
-      exact ⟨P, hP, hi, by rw [ht, USA.basket hw, ← (table_iff.mp hr).2 P r (e ▸ hr')]⟩
-    · exact ⟨by simpa [show v.val.length = _ by simpa using congrArg List.length hv] using h, rfl⟩) h1
+    rintro (⟨h, r, hr', w, hw, t', ht, i', hi, rfl⟩ | ⟨h, rfl⟩)
+    · exact ⟨r, hr', hi, by rw [ht, USA.basket hw]⟩
+    · exact ⟨by simpa using h, rfl⟩) h1
   have h2 : y.val = _ := sum_loop ms.val (·.2.val) (·.1.val) (·.val) (fun m => (readMoved m.2 (category c) (source s)).2.absorbed) (by
     rintro ⟨t, i⟩ o; unfold paid_in_loop1.body; back
     rintro (⟨h, q, m, hq, p, hp, d, e, hd, t', ht, i', hi, rfl⟩ | ⟨h, rfl⟩)
     · have hp := in_category_ hp; have hd := USA.at_ hd
-      refine ⟨q, m, hq, hi, ?_⟩; rw [ht]; 
+      refine ⟨q, m, hq, hi, ?_⟩; rw [ht]
       rw [show e = _ from congrArg Prod.snd hd, hp]; cases c <;> cases s <;> rfl
     · exact ⟨by simpa using h, rfl⟩) h2
   have := congrArg (List.map fun m => (m.2 (category c) (source s)).2.absorbed) hm
-  simp only [List.map_map, Function.comp_def] at this
-  rw [h2, h1]; simp [total, this]
+  have hr := congrArg (List.map fun b => b (category c) (source s)) hr
+  simp only [List.map_map, Function.comp_def] at this hr
+  rw [h2, h1]; simp [total, this, hr]
 
-theorem paid_ (hr : Table rows.val (baskets ·.canada_paid) Tax) (hv : Names v.val k) {ms : alloc.vec.Vec (Usize × MovedAll)}
+theorem paid_ (hr : rows.val.map (baskets ·.canada_paid) = k.map Tax) {ms : alloc.vec.Vec (Usize × MovedAll)}
     {M : List (Fin x.people.length × (US.Category → Source → US.Carried × US.Moved))} (hm : Placed ms.val readMoved M) {a b : taxes.PerSource U128}
-    (ha : paid_sources rows v ms .Passive = .ok a) (hb : paid_sources rows v ms .General = .ok b) :
+    (ha : paid_sources rows ms .Passive = .ok a) (hb : paid_sources rows ms .General = .ok b) :
     baskets ⟨a, b⟩ = fun c s => total k (Tax · c s) + total M fun m => (m.2 c s).2.absorbed := by
   revert ha hb; unfold paid_sources; back; rintro ⟨a, ha, b, hb, d, hd, rfl⟩ ⟨a', ha', b', hb', d', hd', rfl⟩
   funext c s; cases c <;> cases s
-  exacts [paid_in_ hr hv hm ha, paid_in_ hr hv hm hb, paid_in_ hr hv hm hd, paid_in_ hr hv hm ha', paid_in_ hr hv hm hb', paid_in_ hr hv hm hd']
+  exacts [paid_in_ hr hm ha, paid_in_ hr hm hb, paid_in_ hr hm hd, paid_in_ hr hm ha', paid_in_ hr hm hb', paid_in_ hr hm hd']
 
-theorem treaty_credit_ {T : Fin x.people.length → Kind → ℕ} (hr : Table rows.val (fun r => fromUS.map (Treaty.onKind r.treaty)) fun p => fromUS.map (T p))
-    (hv : Names v.val k) {y : U128} : treaty_credit rows v = .ok y → y.val = total k fun p => total fromUS (T p) := by
-  intro h
-  have h1 : y.val = _ := sum_loop k (·.2.val) (·.1.val) (·.val) (fun p => total fromUS (T p)) (by
+theorem treaty_credit_ {T : Fin x.people.length → Kind → ℕ} (hr : rows.val.map (fun r => fromUS.map (Treaty.onKind r.treaty)) = k.map fun p => fromUS.map (T p))
+    {y : U128} (run : treaty_credit rows = .ok y) : y.val = total k fun p => total fromUS (T p) := by
+  have h : y.val = _ := sum_loop rows.val (·.2.val) (·.1.val) (·.val) (fun r => total fromUS (Treaty.onKind r.treaty)) (by
     rintro ⟨t, i⟩ o; unfold treaty_credit_loop.body; back
-    rintro (⟨h, q, hq, r, hr', w, hw, t', ht, i', hi, rfl⟩ | ⟨h, rfl⟩)
-    · obtain ⟨P, hP, e⟩ := names_at hv hq
-      exact ⟨P, hP, hi, by rw [ht, Treaty.from_us_total hw, total, total, (table_iff.mp hr).2 P r (e ▸ hr')]⟩
-    · exact ⟨by simpa [show v.val.length = _ by simpa using congrArg List.length hv] using h, rfl⟩) h
-  simpa [total] using h1
-
-theorem losses_on_ (he : Table each.val totals Each) (hv : Names v.val k) (h1 : 1 ≤ v.val.length) (h2 : v.val.length ≤ 2) {l : taxes.us.Losses}
-    {o : alloc.vec.Vec (Usize × taxes.us.Losses)} : losses_on v l each = .ok o →
-    Placed o.val losses (lossesOn k (losses l) fun m => (Each m).capital) := by
-  have len : v.val.length = k.length := by simpa using congrArg List.length hv
-  unfold losses_on; back; simp only [UScalar.eq_equiv]
-  rcases k with _ | ⟨A, _ | ⟨A', _ | _⟩⟩
-  · exact absurd h1 (by rw [len]; simp)
-  · rintro (⟨_, a, ha, ho⟩ | ⟨h, _⟩)
-    · simp [Placed, ho, (names_cons (i := 0) hv ha).1, lossesOn]
-    · simp [len] at h
-  · rintro (⟨h, _⟩ | ⟨_, a, ha, t, ht, b, hb, t', ht', la, lb, hs, o1, ho1, ho⟩)
-    · simp [len] at h
-    · obtain ⟨e, hv'⟩ := names_cons (i := 0) hv ha; obtain ⟨e', -⟩ := names_cons (i := 1) hv' hb
-      have := USA.split hs; have he := (table_iff.mp he).2
-      simp [Placed, ho, ho1, e, e', lossesOn, ← he A t (e ▸ ht), ← he A' t' (e' ▸ ht'), totals, ← this]
-  · exact absurd h2 (by rw [len]; simp)
+    rintro (⟨h, r, hr', w, hw, t', ht, i', hi, rfl⟩ | ⟨h, rfl⟩)
+    · exact ⟨r, hr', hi, by rw [ht, Treaty.from_us_total hw]⟩
+    · exact ⟨by simpa using h, rfl⟩) run
+  have := congrArg (List.map List.sum) hr
+  simp only [List.map_map, Function.comp_def] at this
+  rw [h]; simp [total, this]
 
 theorem names_ {o : alloc.vec.Vec Usize} (run : names v = .ok o) : o.val = v.val := by
   rw [push_loop v.val (·.2.val) (·.1.val) (·.val) id ?_ run]
@@ -536,42 +471,44 @@ variable (hn : Named x) (hf : USA.FiguresOf us.rates x.us_figures)
   (hm : List.Forall₂ (Treaty.MemberOf g us ca (paidIn x g) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))) ms.val (List.finRange x.people.length))
 include hn hf hr hm
 
-omit hm in
 /-- **One US return.** -/
-theorem us_return_ (he : Table each.val totals Each) {m : alloc.vec.Vec Usize × taxes.us.Filing} {grp : List (Fin x.people.length) × US.Filing}
-    (hv : Names m.1.val grp.1) (how : filing m.2 = grp.2) {o : taxes.returns.UsReturn} : us_return x rows each m = .ok o →
+theorem us_return_ {m : alloc.vec.Vec Usize × taxes.us.Filing} {grp : List (Fin x.people.length) × US.Filing}
+    (hv : Names m.1.val grp.1) (how : filing m.2 = grp.2) {o : taxes.returns.UsReturn} : us_return x ms rows m = .ok o →
     usReturn x.people.length o = Stage.usReturn g us ca Paid (usGain g us) (caGain g ca) Sold Cs grp ∧ ∀ m ∈ o.carried.val, m.1.val < x.people.length := by
-  obtain ⟨v, f⟩ := m; unfold us_return; back
-  rintro ⟨_, h1, _, h2, t, ht, reg, hreg, l, hl, lp, hlp, lg, hlg, moved, hmoved, pp, hpp, pg, hpg, ns, hy, tc, htc, ow, how', a, ha, lo, hlo,
+  obtain ⟨v, f⟩ := m; obtain ⟨k, f'⟩ := grp; unfold us_return; back
+  dsimp only at hv how; subst how
+  rintro ⟨_, h1, _, h2, mine, hpick, each, heach, t, ht, reg, hreg, l, hl, lp, hlp, lg, hlg, moved, hmoved, pp, hpp, pg, hpg, ns, hy, tc, htc, ow, how', a, ha, lo, hlo,
     ls, hls, rfl⟩
+  have hr := pick_ (table_iff.mp hr).2 hv hpick
+  obtain ⟨he, hE⟩ := each_ hm hv hr heach
   have hl := USA.limit hf hl; have hreg := USA.regular_tax hf hreg; have how' := USA.owed hf how'; have ha := USA.agi ha; have hlo := USA.losses_out hf hlo
-  have ht := Treaty.totals_of_ (table_iff.mp he).2 (l := grp.1) (by simpa using hv) ht
-  dsimp only at how; rw [how, ht] at hl hreg how' ha hlo
-  have lim : baskets ⟨lp, lg⟩ = US.basketLimit us.rates grp.2 ((grp.1.map Each).foldr US.Totals.add US.Totals.zero) := by
+  have ht := (USA.total ht).trans (congrArg (List.foldr US.Totals.add US.Totals.zero) he)
+  rw [ht] at hl hreg how' ha hlo
+  have lim : baskets ⟨lp, lg⟩ = US.basketLimit us.rates (filing f) (((Stage.each g us ca Paid (usGain g us) (caGain g ca) Sold Cs (k, filing f)).map (·.2)).foldr US.Totals.add US.Totals.zero) := by
     funext c; cases c
     exacts [basket_limits_ (c := .Passive) hreg hl.1 hl.2 hlp, basket_limits_ (c := .General) hreg hl.1 hl.2 hlg]
-  have hc : Table rows.val (baskets ·.canada_paid) Tax := hr.map (·.2.2.2)
-  have hmoved := carried_on_ hn hc he lim hv (by simpa using h1) (by simpa using h2) hmoved
-  have paid := paid_ hc hv hmoved hpp hpg
-  have htc := treaty_credit_ (hr.map (·.2.2.1)) hv htc
-  have hls := losses_on_ he hv (by simpa using h1) (by simpa using h2) hls
+  have col {β : Type} (h : _ → β) := congrArg (List.map h) hr
+  simp only [List.map_map, Function.comp_def] at col
+  have hc := col (·.2.2.2); have h1 : 1 ≤ v.val.length := by simpa using h1
+  have h2 : v.val.length ≤ 2 := by simpa using h2
+  have hmoved := carried_on_ hE he hv h1 h2 hn hc lim hmoved
+  have paid := paid_ hc hmoved hpp hpg
+  have htc := treaty_credit_ (col (·.2.2.1)) htc
+  have hls := losses_on_ hE he hv h1 h2 hls
   rw [paid, htc] at how'; rw [hlo] at hls
-  exact ⟨(USReturn.mk.injEq ..).mpr ⟨names_read ((congrArg _ (names_ hy)).trans hv), how, how', ha, placed_read hmoved, placed_read hls⟩, placed_among hmoved⟩
+  exact ⟨(USReturn.mk.injEq ..).mpr ⟨names_read ((congrArg _ (names_ hy)).trans hv), rfl, how', ha, placed_read hmoved, placed_read hls⟩, placed_among hmoved⟩
 
 /-- **The US's returns**, whose carried tax is of people among them. -/
-theorem us_returns_ (hg : gs.val.map group = (Stage.groups g us).map lawGroup) {o : alloc.vec.Vec taxes.returns.UsReturn} :
-    us_returns x ms rows gs = .ok o → List.Forall₂ (fun r grp => usReturn x.people.length r = Stage.usReturn g us ca Paid (usGain g us) (caGain g ca) Sold Cs grp ∧
+theorem us_returns_ (hg : gs.val.map group = (Stage.groups g us).map lawGroup) {o : alloc.vec.Vec taxes.returns.UsReturn} (run : us_returns x ms rows gs = .ok o) :
+    List.Forall₂ (fun r grp => usReturn x.people.length r = Stage.usReturn g us ca Paid (usGain g us) (caGain g ca) Sold Cs grp ∧
       ∀ m ∈ r.carried.val, m.1.val < x.people.length) o.val (Stage.groups g us) := by
-  unfold us_returns; back; rintro ⟨each, he, run⟩
-  have he := all_totals_ hr hg hm he
   refine table_loop (Stage.groups g us) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
   rintro ⟨out, i⟩ o; unfold us_returns_loop.body; back
   rintro (⟨h, v, w, hv, r, h', out', ho, i', hi, rfl⟩ | ⟨h, rfl⟩)
   · obtain ⟨⟨m, f⟩, hgrp, h1, h2⟩ := group_at hg hv
-    exact ⟨m, f, r, hgrp, hi, ho, us_return_ hn hf hr he h1 h2 h'⟩
+    exact ⟨m, f, r, hgrp, hi, ho, us_return_ hn hf hr hm h1 h2 h'⟩
   · exact ⟨by simpa [show gs.val.length = _ by simpa using congrArg List.length hg] using h, rfl⟩
 
 end Return
-
 
 end Merrillfront.Law.RustTaxes.Returned.USReturns

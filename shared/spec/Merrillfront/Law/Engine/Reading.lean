@@ -168,7 +168,6 @@ def received (m : taxes.us.Received) : US.Received where
   currencyAbroad := m.currency_abroad
   shortGain := m.short_gain.val
   shortLoss := m.short_loss.val
-  gainAt := source m.gain_at
 
 /-- A member's year needs no clamping. -/
 def receivedValid (m : taxes.us.Received) : Prop :=

@@ -133,8 +133,8 @@ macro "each" : tactic => `(tactic| (rintro ⟨_ | _ | _ | _ | _ | _, _, _, _, _,
 
 theorem received_fields (m : taxes.us.Received) : (received m).age = m.age.val ∧
     (received m).currencyGain = m.currency_gain.val ∧ (received m).currencyAbroad = m.currency_abroad ∧
-    (received m).shortGain = m.short_gain.val ∧ (received m).gainAt = source m.gain_at ∧
-    (received m).income = income m.income ∧ (received m).distributions = m.distributions.val.map distribution := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (received m).shortGain = m.short_gain.val ∧
+    (received m).income = income m.income ∧ (received m).distributions = m.distributions.val.map distribution := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 grind_pattern received_fields => received m
 
@@ -153,9 +153,9 @@ omit hv in
 
 omit hv in
 @[grind →] theorem short_in : taxes.us.short_in m c s = .ok v →
-    v.val = if category c = .passive ∧ source s = (received m).gainAt then (received m).shortGain else 0 := by
+    v.val = if category c = .passive ∧ source s = .us then (received m).shortGain else 0 := by
   unfold taxes.us.short_in; simp only [same_category, same_source]; back
-  grind [category]
+  grind [category, source]
 
 omit hv in
 theorem counts_in {ds : alloc.vec.Vec taxes.us.Distribution} : taxes.us.count ds (.In c s) = .ok v →
@@ -586,6 +586,18 @@ theorem zero : taxes.us.zero = .ok t → totals t = US.Totals.zero := by
   unfold taxes.us.zero; back; rintro ⟨p, hp, rfl⟩
   have : baskets ⟨p, p⟩ = fun _ _ => 0 := by funext c; cases c <;> exact nothing hp
   simp [totals, US.Totals.zero, capital, this]
+
+theorem total {each : alloc.vec.Vec taxes.us.Totals} {i : Usize} : taxes.us.total each i = .ok t →
+    totals t = ((each.val.drop i.val).map totals).foldr US.Totals.add US.Totals.zero := by
+  generalize h : each.val.drop i.val = l
+  induction l generalizing i t with
+  | nil => rw [taxes.us.total]; back; have := List.drop_eq_nil_iff.mp h; rintro (⟨h, _⟩ | ⟨_, h⟩); exacts [by omega, zero h]
+  | cons a l ih =>
+    obtain ⟨ha, hl⟩ := drop_cons h
+    rw [taxes.us.total]; back; rintro (⟨_, b, hb, j, hj, u, hu, h⟩ | ⟨h, _⟩)
+    · obtain rfl : a = b := by simp_all
+      rw [add h, ih (hj ▸ hl) hu]; rfl
+    · exact absurd (List.getElem?_eq_some_iff.mp ha).1 h
 
 theorem split {o a b : taxes.us.Losses} {q r : taxes.us.Capital} : taxes.us.split o q r = .ok (a, b) →
     (losses a, losses b) = (losses o).split (capital q) (capital r) := by

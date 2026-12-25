@@ -199,46 +199,34 @@ def reduceRow (columns : List (US.Category × Source)) (row : Basket) (left tota
 def capacity (columns : List (US.Category × Source)) (row : Basket) : ℕ :=
   (columns.map fun cell => row cell.1 cell.2).sum
 
-section Group
+/-- **Apply `left` against the members' cells in `columns`**, in proportion to them, the last member taking the last cent; with what is left to
+apply after. -/
+def reduceAcross (columns : List (US.Category × Source)) : List Basket → ℕ → List Basket × ℕ
+  | [], left => ([], left)
+  | b :: rest, left =>
+    let row := reduceRow columns b left ((b :: rest).map (capacity columns)).sum
+    let others := reduceAcross columns rest row.2.1
+    (row.1 :: others.1, others.2)
 
-variable {Person : Type} [DecidableEq Person]
+/-- **The members' baskets with the gains the limitation admits**, `left`, in place of all their sales source: in proportion to these, the last
+member taking the last cent. -/
+def restore : List (Sourced × Basket) → (Source → ℕ) → List Basket
+  | [], _ => []
+  | (r, b) :: rest, left =>
+    let admit := fun s => share (left s) (r.gainAt s) (((r, b) :: rest).map (·.1.gainAt s)).sum
+    (fun c s => if c = .passive then b c s - r.gainAt s + admit s else b c s) :: restore rest fun s => left s - admit s
 
-/-- **Apply `left` against the members' cells in `columns`** in proportion to
-them, visiting the household in its order (`order`) so the last cent always
-falls in the same place; with what is left to apply after. -/
-def reduceAcross (order members : List Person) (columns : List (US.Category × Source))
-    (basis : Person → Basket) (left : ℕ) : (Person → Basket) × ℕ :=
-  let total := ((order.filter (· ∈ members)).map fun p => capacity columns (basis p)).sum
-  let r := order.foldl (fun (st : (Person → Basket) × ℕ × ℕ) p =>
-    if p ∈ members then
-      let row := reduceRow columns (st.1 p) st.2.1 st.2.2
-      (Function.update st.1 p row.1, row.2.1, row.2.2)
-    else st) (basis, left, total)
-  (r.1, r.2.1)
-
-/-- **Restore the admitted gains** to the members' passive baskets in
-proportion to the gains their sales source in each place, the last member in
-`members` taking the last cent. -/
-def restore (rows : Person → Sourced) : List Person → (Person → Basket) → (Source → ℕ) → Person → Basket
-  | [], b, _ => b
-  | p :: rest, b, left =>
-    let admit := fun s => share (left s) ((rows p).gainAt s) ((rows p).gainAt s + (rest.map fun q => (rows q).gainAt s).sum)
-    restore rows rest (Function.update b p fun c s => b p c s + if c = .passive then admit s else 0)
-      (fun s => left s - admit s)
-
-/-- **The members' baskets after their sales' losses** (`allocate`): the
+/-- **The baskets of a return's `members` after their sales' losses**: the
 losses allowable this year (§1211(b): the gains and the loss limit), used
 foreign and domestic in proportion to the candidates; a domestic loss first
 against domestic gains, then the capital limitation of §1.904(b)-1(a)
 (`capitalWeights`); the admitted gains restored; and the losses left reduce,
 under §904(f)(5), first the ordinary Canadian passive income, then the other
-foreign income, then US income. A return whose sales have no loss keeps its
-baskets. The forecast keeps no recapture accounts for later years. -/
-def allocate (order members : List Person) (filing : US.Filing) (rows : Person → Sourced)
-    (basis : Person → Basket) : Person → Basket :=
-  let sum := fun f : Sourced → ℕ => (members.map fun p => f (rows p)).sum
+foreign income, then US income. The forecast keeps no recapture accounts for
+later years. -/
+def allocate (filing : US.Filing) (members : List (Sourced × Basket)) : List Basket :=
+  let sum := fun f : Sourced → ℕ => (members.map (f ·.1)).sum
   let candidates := sum (·.foreignLoss) + sum (·.domesticLoss)
-  if candidates = 0 then basis else
   let used := min candidates (sum Sourced.gains + US.lossLimit filing)
   let foreign := share used (sum (·.foreignLoss)) candidates
   let domestic := used - foreign
@@ -248,15 +236,9 @@ def allocate (order members : List Person) (filing : US.Filing) (rows : Person �
     | .us => gross .us - domestic
     | .canada => w.1
     | .resourced => w.2.1
-  let stripped : Person → Basket := fun p c s =>
-    if c = .passive ∧ p ∈ members then basis p c s - (rows p).gainAt s else basis p c s
-  let restored := restore rows members stripped admitted
-  let ordinary := reduceAcross order members [(.passive, .canada)] restored w.2.2.1
-  let other := reduceAcross order members [(.passive, .resourced), (.general, .canada), (.general, .resourced)]
-    ordinary.1 ordinary.2
-  (reduceAcross order members [(.passive, .us), (.general, .us)] other.1 (other.2 + w.2.2.2)).1
-
-end Group
+  let ordinary := reduceAcross [(.passive, .canada)] (restore members admitted) w.2.2.1
+  let other := reduceAcross [(.passive, .resourced), (.general, .canada), (.general, .resourced)] ordinary.1 ordinary.2
+  (reduceAcross [(.passive, .us), (.general, .us)] other.1 (other.2 + w.2.2.2)).1
 
 -- §1.904(b)-1(a)(4), Examples 1–3. These test just the capital limitation.
 -- Example 1 keeps 4,000 in passive and a separate 3,000 general loss.

@@ -38,6 +38,17 @@ pub fn contains(v: &Vec<usize>, x: usize) -> bool {
     idx_of(v, x) < v.len()
 }
 
+/// What `all` holds of each of the members.
+pub fn pick<T: Copy>(all: &Vec<T>, members: &Vec<usize>) -> Vec<T> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < members.len() {
+        out.push(all[members[i]]);
+        i += 1;
+    }
+    out
+}
+
 /// A filer's spouse for the US, if they file too.
 fn partner(input: &Input, filers: &Vec<usize>, q: usize) -> Option<usize> {
     match input.people[q].us_view.spouse {

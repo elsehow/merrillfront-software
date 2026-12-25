@@ -89,7 +89,6 @@ fn earning(income: Income) -> Received {
         currency_abroad: false,
         short_gain: 0,
         short_loss: 0,
-        gain_at: taxes::Source::Us,
     }
 }
 
@@ -134,8 +133,7 @@ fn paid(plan: Plan, amount: u128, investment: u128, aged: bool) -> us::Distribut
 
 fn totals(members: &[Received]) -> us::Totals {
     let each: Vec<us::Totals> = members.iter().map(us::member_totals).collect();
-    let all: Vec<usize> = (0..members.len()).collect();
-    returns::treaty_stage::totals_of(&each, &all, 0)
+    us::total(&each, 0)
 }
 
 fn nothing_paid() -> us::Baskets {
@@ -920,7 +918,7 @@ fn gifts_claimed_by_their_giver() {
 /// What a US return reads of person `p`'s year.
 fn us_year(x: &Input, p: usize) -> Received {
     let (reported, _) = returns::reading::all_reported(x, &x.paid);
-    returns::reading::us_received(x, p, &reported[p], taxes::Source::Us)
+    returns::reading::us_received(x, p, &reported[p])
 }
 
 #[test]

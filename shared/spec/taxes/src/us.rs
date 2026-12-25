@@ -264,7 +264,6 @@ pub struct Received {
     pub currency_abroad: bool,
     pub short_gain: u64,
     pub short_loss: u64,
-    pub gain_at: Source,
 }
 
 // Capital losses (`US/CapitalLoss.lean`)
@@ -444,6 +443,15 @@ pub fn add(t: &Totals, u: &Totals) -> Totals {
     }
 }
 
+/// The members' totals from the `i`th on, added up (`US.totals`).
+pub fn total(each: &Vec<Totals>, i: usize) -> Totals {
+    if i < each.len() {
+        add(&each[i], &total(each, i + 1))
+    } else {
+        zero()
+    }
+}
+
 /// What a return counts of each distribution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Counts {
@@ -503,7 +511,7 @@ fn currency_in(m: &Received, c: Category, s: Source) -> u128 {
 }
 
 fn short_in(m: &Received, c: Category, s: Source) -> u128 {
-    if same_category(c, Category::Passive) && crate::same_source(s, m.gain_at) {
+    if same_category(c, Category::Passive) && crate::same_source(s, Source::Us) {
         m.short_gain as u128
     } else {
         0

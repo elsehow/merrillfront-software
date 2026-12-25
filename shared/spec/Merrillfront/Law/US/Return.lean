@@ -115,7 +115,6 @@ structure Received where
   /-- The year's short-term result, separate from the long-term record. -/
   shortGain : ℕ := 0
   shortLoss : ℕ := 0
-  gainAt : Source := .us
 
 /-- What a return reads of its members, added up. -/
 structure Totals where
@@ -202,13 +201,13 @@ def totals (m : Received) : Totals where
   aged := if 65 ≤ m.age then 1 else 0
   foreign c s := foreignIn m.income c s +
     (sumOf m.distributions fun d => if d.category = c ∧ d.source = s then d.taxable else 0) + m.currencyIn c s +
-    (if c = .passive ∧ s = m.gainAt then m.shortGain else 0)
+    (if c = .passive ∧ s = .us then m.shortGain else 0)
   preferredIn c s := if c = .passive then m.qualified s + m.income.sum (fun k s' => k == .gains && s' == s) else 0
   cash := m.cash
   currencyLoss := m.currencyLoss
   ownIncome := foreignIn m.income .passive .canada +
     (sumOf m.distributions fun d => if d.category = .passive ∧ d.source = .canada then d.taxable else 0) +
-    m.currencyIn .passive .canada + (if m.gainAt = .canada then m.shortGain else 0)
+    m.currencyIn .passive .canada
 
 /-- What a foreign loss reduces first, besides the gains of sales, is the return's passive income arising in
 Canada (`Totals.foreign`), before any loss. -/

@@ -417,15 +417,14 @@ def givenOf (xs : List (Payment Person Account Item)) (cashOnly : Bool) : ℕ :=
     | _ => 0
 
 /-- **`p`'s year as a US return reads it** (`US.Received`): wages, interest and
-dividends where each arises, the qualified dividends among them, the year's
-net gain in the accounts the US does not shelter, arising at `gainAt`; the
-distributions; the US social security benefits §86 reads (XVIII(5)); and
-their age; and the year's net gain
-if it is one, a net loss if it is less than nothing, and the capital losses
-they carry in (§1212(b)), which the return nets. -/
-def usReceived (p : Person) (xs : List (Payment Person Account Item × CanadaUS.Item)) (gain : ℤ) (gainAt : Source)
+dividends where each arises, the qualified dividends among them; the
+distributions; the US social security benefits §86 reads (XVIII(5)); their
+age; the year's net gain in the accounts the US does not shelter, if it is
+one, arising in the US, or a net loss if it is less than nothing; and the
+capital losses they carry in (§1212(b)), which the return nets. -/
+def usReceived (p : Person) (xs : List (Payment Person Account Item × CanadaUS.Item)) (gain : ℤ)
     (distributions : List US.Distribution) (carried : US.Losses) (cash : ℕ) : US.Received where
-  income := ⟨fun k s => if k = .gains then (if s = gainAt then gain.toNat else 0) else usIncome g p xs k s⟩
+  income := ⟨fun k s => if k = .gains then (if s = .us then gain.toNat else 0) else usIncome g p xs k s⟩
   qualified := usQualified g p xs
   qualified_le s := by simpa using usQualified_le g p xs s
   distributions := distributions
@@ -442,7 +441,6 @@ def usReceived (p : Person) (xs : List (Payment Person Account Item × CanadaUS.
   currencyAbroad := g.abroad p
   shortGain := (g.usShort year p).toNat
   shortLoss := (-g.usShort year p).toNat
-  gainAt := gainAt
 
 /-- What a US return counts of `m`'s income of kind `k` arising in the US:
 wages and dividends, and the part of a distribution included. -/
@@ -531,33 +529,33 @@ def usGroups (us : TaxTreatment year Person Wrapper Status US.Rates) (filers : L
 wages, dividends and pensions (`CanadaUS.usMayTax`). -/
 def fromUS : List Kind := [.wages, .dividends, .pensions]
 
-/-- What the year does with each member's carried tax on a US return with
-members `members`, whose limit on each separate limitation is `limit c s`
-(none on income arising in the US) and each member's foreign-source taxable
-income in it `income m c s` and tax on it `paid m c s`: one member's alone
-(`US.Carried.year`), or two spouses' on a joint return, each part of the
-limit by their income (`US.limitShares`; `US.Carried.couple`). -/
-def carriedOn (carried : Person → Carry) (members : List Person)
-    (limit : US.Category → Source → ℕ) (income paid : Person → US.Category → Source → ℕ) :
+/-- What the year does with each member's carried tax on a US return that
+reads `each` of its members so, whose limit on each separate limitation is
+`limit c s` (none on income arising in the US), with each member's tax on
+their income in it `paid m c s`: one member's alone (`US.Carried.year`), or
+two spouses' on a joint return, each part of the limit by their foreign-source
+taxable income (`US.limitShares`; `US.Carried.couple`). -/
+def carriedOn (carried : Person → Carry) (each : List (Person × US.Totals))
+    (limit : US.Category → Source → ℕ) (paid : Person → US.Category → Source → ℕ) :
     List (Person × (US.Category → Source → US.Carried × US.Moved)) :=
-  match members with
-  | [a] => [(a, fun c s => ((carried a).foreign c s).year ⟨limit c s, paid a c s⟩)]
-  | [a, b] =>
+  match each with
+  | [(a, _)] => [(a, fun c s => ((carried a).foreign c s).year ⟨limit c s, paid a c s⟩)]
+  | [(a, t), (b, u)] =>
     let both := fun c s =>
-      let shares := US.limitShares (limit c s) (income a c s) (income b c s)
+      let shares := US.limitShares (limit c s) (t.foreign c s) (u.foreign c s)
       US.Carried.couple ((carried a).foreign c s) ((carried b).foreign c s) ⟨shares.1, paid a c s⟩
         ⟨shares.2, paid b c s⟩
     [(a, fun c s => ((both c s).1.1, (both c s).2.1)), (b, fun c s => ((both c s).1.2, (both c s).2.2))]
   | _ => []
 
-/-- **What each member of a US return with members `members` carries out of
-it**, of the capital losses `out` the return carries out (§1212(b)): one
-member all of it; two spouses on a joint return each their part, by their own
-losses, `capital` (`US.Losses.split`). -/
-def lossesOn (members : List Person) (out : US.Losses) (capital : Person → US.Capital) : List (Person × US.Losses) :=
-  match members with
-  | [a] => [(a, out)]
-  | [a, b] => [(a, (out.split (capital a) (capital b)).1), (b, (out.split (capital a) (capital b)).2)]
+/-- **What each member of a US return carries out of it**, of the capital
+losses `out` the return carries out (§1212(b)): one member all of it; two
+spouses on a joint return each their part, by their own losses
+(`US.Losses.split`). -/
+def lossesOn (each : List (Person × US.Totals)) (out : US.Losses) : List (Person × US.Losses) :=
+  match each with
+  | [(a, _)] => [(a, out)]
+  | [(a, t), (b, u)] => [(a, (out.split t.capital u.capital).1), (b, (out.split t.capital u.capital).2)]
   | _ => []
 
 /-- The US treaty credit and §904 remainder for one kind of US-source income:
@@ -597,14 +595,18 @@ def xsCA (p : Person) := items g ca.shelters ((paid p).map (included g))
 /-- The US returns: who files, and with whom. -/
 def groups := usGroups g us (filers g us)
 
+/-- **The US return's reading of a member's year.** It places the gains in
+the US: the sales source them. -/
+def received (p : Person) := usReceived g (year := year) p (xsUS g us paid p) (usGain p) ((paid p).filterMap (·.2))
+  (carried p).usLosses (givenOf (payments paid p) true)
+
 /-- **The US tax each person's income arising in the US bears**, by kind, at
 their return's regular tax: its share by gross income, the gains net of the
-capital losses that absorb them (s. 126(1)(b)(i), (7)). -/
-def first (p : Person) := usReceived g (year := year) p (xsUS g us paid p) (usGain p) .canada ((paid p).filterMap (·.2))
-  (carried p).usLosses (givenOf (payments paid p) true)
+capital losses that absorb them (s. 126(1)(b)(i), (7)). Where the gains arise
+does not change it. -/
 def usTax (p : Person) (k : Kind) := ((groups g us).find? (p ∈ ·.1)).elim 0 fun grp =>
-  let t := US.totals (grp.1.map (first g us paid usGain carried))
-  share (US.regularTax us.rates grp.2 t) (usFromUS (first g us paid usGain carried p) k) (US.gross grp.2 t - t.capital.absorbed)
+  let t := US.totals (grp.1.map (received g us paid usGain carried))
+  share (US.regularTax us.rates grp.2 t) (usFromUS (received g us paid usGain carried p) k) (US.gross grp.2 t - t.capital.absorbed)
 
 /-- What the US would tax a non-citizen on each kind arising in the US. -/
 def atSource (p : Person) (k : Kind) := CanadaUS.nonCitizenTax us.rates (us.view (g.facts p)).spouse.isSome
@@ -692,11 +694,6 @@ def canadaPaid (p : Person) (c : US.Category) (s : Source) :=
     else US.taxOn (before g us ca paid usGain caGain carried p) (base g us ca paid usGain caGain sales carried p) c s
   else 0
 
-/-- **The US return's reading of a member's year.** It places no gain: the
-sales source them. -/
-def received (p : Person) := usReceived g (year := year) p (xsUS g us paid p) (usGain p) .us ((paid p).filterMap (·.2))
-  (carried p).usLosses (givenOf (payments paid p) true)
-
 /-- **Each member's credit basis**: their receipt's foreign income with the
 year's gains replaced by the gains their sales source. -/
 def opening (p : Person) (c : US.Category) (s : Source) :=
@@ -704,43 +701,39 @@ def opening (p : Person) (c : US.Category) (s : Source) :=
       (if c = .passive ∧ s = .us then (usGain p).toNat + (g.usShort year p).toNat else 0) +
     if c = .passive then (sourced g us ca paid usGain caGain sales carried p).gainAt s else 0
 
-/-- **Each return's sales' losses applied to its members' bases**
-(`StockSales.allocate`), in the household's order. -/
-def weights := (groups g us).foldl
-  (fun b grp => StockSales.allocate (FinEnum.toList Person) grp.1 grp.2 (sourced g us ca paid usGain caGain sales carried) b)
-  (opening g us ca paid usGain caGain sales carried)
-
 /-- **The gross income §1(h) taxes**: each member's qualified dividends and
 the long-term part of the gains their sales source. -/
 def preferred (p : Person) (c : US.Category) (s : Source) :=
   if c = .passive then (received g us paid usGain carried p).qualified s +
     (sourced g us ca paid usGain caGain sales carried p).longAt s else 0
 
-/-- What a return reads of a member: their year, with their credit basis,
-the gross income §1(h) taxes, and their sales' foreign capital losses and
-gains sourced in Canada. -/
-def memberTotals (p : Person) : US.Totals :=
-  { (received g us paid usGain carried p).totals with
-    foreign := weights g us ca paid usGain caGain sales carried p,
-    preferredIn := preferred g us ca paid usGain caGain sales carried p,
-    foreignLoss := (sourced g us ca paid usGain caGain sales carried p).foreignLoss,
-    ownGain := (sourced g us ca paid usGain caGain sales carried p).canadianGain }
+/-- **What a return reads of each member**: their year, with their credit
+basis after the return's losses (`StockSales.allocate`), the gross income
+§1(h) taxes, and their sales' foreign capital losses and gains sourced in
+Canada. -/
+def each (grp : List Person × US.Filing) : List (Person × US.Totals) :=
+  let sourced := sourced g us ca paid usGain caGain sales carried
+  let basis := StockSales.allocate grp.2 (grp.1.map fun p => (sourced p, opening g us ca paid usGain caGain sales carried p))
+  (grp.1.zip basis).map fun (p, basis) =>
+    (p, { (received g us paid usGain carried p).totals with
+      foreign := basis, preferredIn := preferred g us ca paid usGain caGain sales carried p,
+      foreignLoss := (sourced p).foreignLoss, ownGain := (sourced p).canadianGain })
 
 /-- **One US return**, with §904's credit on Canada's tax and what each
 member carries in, and the treaty's credit. -/
 def usReturn (grp : List Person × US.Filing) : USReturn Person :=
-  let t := (grp.1.map (memberTotals g us ca paid usGain caGain sales carried)).foldr US.Totals.add US.Totals.zero
+  let each := each g us ca paid usGain caGain sales carried grp
+  let t := (each.map (·.2)).foldr US.Totals.add US.Totals.zero
   let limit := US.basketLimit us.rates grp.2 t
   let paidOn := fun m c s => if s = .us then 0 else
     canadaPaid g us ca paid usGain caGain sales carried m c s + if s = .canada then canadaPaid g us ca paid usGain caGain sales carried m c .us else 0
-  let moved := carriedOn carried grp.1 limit
-    (fun m => (memberTotals g us ca paid usGain caGain sales carried m).foreign) paidOn
+  let moved := carriedOn carried each limit paidOn
   let foreignPaid := fun c s => total grp.1 (canadaPaid g us ca paid usGain caGain sales carried · c s) +
     total moved fun x => (x.2 c s).2.absorbed
   ⟨grp.1, grp.2,
     US.owedOn us.rates grp.2 t foreignPaid (total grp.1 fun m => total fromUS (treaty g us ca paid usGain caGain sales carried m)),
     US.agi grp.2 t, moved,
-    lossesOn grp.1 (US.lossesOut us.rates grp.2 t) fun m => (memberTotals g us ca paid usGain caGain sales carried m).capital⟩
+    lossesOn each (US.lossesOut us.rates grp.2 t)⟩
 
 def usReturns := (groups g us).map (usReturn g us ca paid usGain caGain sales carried)
 
@@ -794,10 +787,9 @@ categories as the positive Canadian gain of the gains each sources
 (`Stage.base`). Each member's US credit basis is their receipt's foreign
 income with the year's gains replaced by the gains their sales source
 (`Stage.opening`); each return's sales' losses are applied to its members'
-bases (`StockSales.allocate`), in the household's order (`FinEnum.toList`);
-and the gross income §1(h) taxes is each member's qualified dividends and the
-long-term part of the gains their sales source (`Stage.preferred`). The
-receipt places no gain: its place is the US's. -/
+bases (`StockSales.allocate`); and the gross income §1(h) taxes is each
+member's qualified dividends and the long-term part of the gains their sales
+source (`Stage.preferred`). -/
 def of (us : TaxTreatment year Person Wrapper Status US.Rates) (ca : TaxTreatment year Person Wrapper Status Canada.Rates)
     (paid : List (Payment Person Account Item)) (usGains caGains : Person → List (Realized Account))
     (sales : Person → List StockSales.Disposition) (carried : Person → Carry) (investment : Account → ℕ) : Returns Person Account :=

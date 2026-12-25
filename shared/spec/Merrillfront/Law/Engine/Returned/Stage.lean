@@ -77,34 +77,15 @@ theorem us_from_us_ {m : taxes.us.Received} : us_from_us m = .ok f → ∀ k ∈
   rintro k (rfl | rfl | rfl) <;> simp only [usFromUS, total_filter] <;>
     simp [onKind, received, income, amounts, perSource, hb, this, US.sumOf, total, Function.comp_def]
 
-/-- Where a gain arises does not change what is counted of income arising in the US. -/
-theorem from_us_first (k : Kind) (hk : k ∈ fromUS) :
-    usFromUS (Stage.first g us Paid (usGain g us) Cs P) k = usFromUS (Stage.received g us Paid (usGain g us) Cs P) k := by
-  simp only [fromUS, List.mem_cons, List.not_mem_nil, or_false] at hk
-  rcases hk with rfl | rfl | rfl <;> rfl
-
-theorem totals_of_ {each : alloc.vec.Vec taxes.us.Totals} {v : alloc.vec.Vec Usize} {i : Usize} {t : taxes.us.Totals}
-    {T : Fin x.people.length → US.Totals} {l : List (Fin x.people.length)}
-    (he : ∀ (P : Fin x.people.length) t, each.val[P.val]? = some t → totals t = T P) (hv : Names (v.val.drop i.val) l) :
-    totals_of each v i = .ok t → totals t = (l.map T).foldr US.Totals.add US.Totals.zero := by
-  induction l generalizing i t with
-  | nil => rw [totals_of]; back; rw [names_lt hv]; rintro (⟨h, _⟩ | ⟨_, h⟩); exacts [by simp at h, USA.zero h]
-  | cons P l ih =>
-    rw [totals_of]; back; rw [names_lt hv]
-    rintro (⟨h, q, hq, u, hu, j, hj, w, hw, h⟩ | ⟨h, _⟩)
-    · obtain ⟨e, hv⟩ := names_cons hv hq
-      rw [USA.add h, he _ _ (e ▸ hu), ih (by rw [hj]; exact hv) hw]; rfl
-    · simp at h
-
 variable (hd : (input x).Describes g us ca) (hn : Named x) (hf : USA.FiguresOf us.rates x.us_figures)
   (hr : List.Forall₂ (ReportOf g us ca) rs.val (List.finRange x.people.length))
 include hd hr
 
-theorem first_totals_ {o : alloc.vec.Vec taxes.us.Totals} (run : first_totals x rs = .ok o) (P : Fin x.people.length) (t)
-    (ht : o.val[P.val]? = some t) : totals t = (Stage.first g us Paid (usGain g us) Cs P).totals := by
-  refine table_at (R := fun t P => totals t = (Stage.first g us Paid (usGain g us) Cs P).totals) ?_ ht
+theorem all_totals_ {o : alloc.vec.Vec taxes.us.Totals} (run : all_totals x rs = .ok o) (P : Fin x.people.length) (t)
+    (ht : o.val[P.val]? = some t) : totals t = (Stage.received g us Paid (usGain g us) Cs P).totals := by
+  refine table_at (R := fun t P => totals t = (Stage.received g us Paid (usGain g us) Cs P).totals) ?_ ht
   refine table_loop (List.finRange x.people.length) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
-  rintro ⟨out, p⟩ o; unfold first_totals_loop.body; back
+  rintro ⟨out, p⟩ o; unfold all_totals_loop.body; back
   rintro (⟨h, y, hy, m, hm, t, ht, out', ho, p', hp, rfl⟩ | ⟨h, rfl⟩)
   · obtain ⟨hv, hm⟩ := us_received hd (P := ⟨p.val, h⟩) rfl (table_at (p := ⟨p.val, h⟩) hr hy) hm
     exact ⟨⟨p.val, h⟩, t, by simp [h], hp, ho, by rw [USA.member_totals hv ht, hm]; rfl⟩
@@ -114,12 +95,12 @@ omit hr in
 theorem figures_of (ok : figuresOk x.us_figures) : USA.FiguresOf us.rates x.us_figures := ⟨ok, hd.usFigures⟩
 
 omit hr hd in
-theorem us_tax_ (hf : USA.FiguresOf us.rates x.us_figures) {first : alloc.vec.Vec taxes.us.Totals}
+theorem us_tax_ (hf : USA.FiguresOf us.rates x.us_figures) {each : alloc.vec.Vec taxes.us.Totals}
     (hg : gs.val.map group = (Stage.groups g us).map lawGroup)
-    (ht : ∀ (P : Fin x.people.length) t, first.val[P.val]? = some t →
-      totals t = (Stage.first g us Paid (usGain g us) Cs P).totals)
-    (hq : q.val = P.val) (hi : ∀ k ∈ fromUS, onKind from' k = usFromUS (Stage.first g us Paid (usGain g us) Cs P) k) :
-    us_tax x gs first q from' = .ok f → ∀ k ∈ fromUS, onKind f k = Stage.usTax g us Paid (usGain g us) Cs P k := by
+    (ht : ∀ (P : Fin x.people.length) t, each.val[P.val]? = some t →
+      totals t = (Stage.received g us Paid (usGain g us) Cs P).totals)
+    (hq : q.val = P.val) (hi : ∀ k ∈ fromUS, onKind from' k = usFromUS (Stage.received g us Paid (usGain g us) Cs P) k) :
+    us_tax x gs each q from' = .ok f → ∀ k ∈ fromUS, onKind f k = Stage.usTax g us Paid (usGain g us) Cs P k := by
   unfold us_tax; back; rintro ⟨o, ho, h⟩ k hk
   have ho := group_of_ hg hq ho
   unfold Stage.usTax; rw [← hi k hk]
@@ -133,12 +114,12 @@ theorem us_tax_ (hf : USA.FiguresOf us.rates x.us_figures) {first : alloc.vec.Ve
     rw [hL, Option.map_some, Option.map_eq_some_iff] at ho; obtain ⟨⟨v, w⟩, rfl, hG⟩ := ho
     simp only [group, lawGroup, Prod.mk.injEq] at hG
     revert h; back
-    rintro ⟨t, hT, r, hR, a, ha, b, hb, c, hc, i, hi, j, hj, l, hl, rfl⟩
-    have hT := totals_of_ (l := G.1) ht (by simpa [Names] using hG.1) hT
+    rintro ⟨m, hm, t, hT, r, hR, a, ha, b, hb, c, hc, i, hi, j, hj, l, hl, rfl⟩
     have hR := USA.regular_tax hf hR; have ha := USA.gross ha; have hb := USA.absorbed hb
     have hb : b.val = (totals t).capital.absorbed := hb
-    have hT : totals t = US.totals (G.1.map (Stage.first g us Paid (usGain g us) Cs)) := by
-      rw [hT, US.totals, List.map_map]; rfl
+    have hT : totals t = US.totals (G.1.map (Stage.received g us Paid (usGain g us) Cs)) := by
+      rw [USA.total hT, US.totals, List.map_map]
+      exact congrArg _ (pick_ (f := US.Received.totals ∘ Stage.received g us Paid (usGain g us) Cs) ht hG.1 hm)
     simp only [Option.elim, ← hT, ← hG.2]
     simp only [fromUS, List.mem_cons, List.not_mem_nil, or_false] at hk
     rcases hk with rfl | rfl | rfl <;> simp only [onKind, CA.share hi, CA.share hj, CA.share hl, hR, hc, ha, hb]
@@ -266,11 +247,11 @@ theorem widen {a : U64} {b : I128} : lift (UScalar.hcast .I128 a) = .ok b → b.
   · simp at *; omega
 
 /-- **One person's stages.** -/
-theorem member_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.canada_rates) {first : alloc.vec.Vec taxes.us.Totals}
+theorem member_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.canada_rates) {each : alloc.vec.Vec taxes.us.Totals}
     (hg : gs.val.map group = (Stage.groups g us).map lawGroup)
-    (ht : ∀ (P : Fin x.people.length) t, first.val[P.val]? = some t →
-      totals t = (Stage.first g us Paid (usGain g us) Cs P).totals)
-    (hq : q.val = P.val) {o : Member} : taxes.returns.treaty_stage.member x rs gs first q = .ok o →
+    (ht : ∀ (P : Fin x.people.length) t, each.val[P.val]? = some t →
+      totals t = (Stage.received g us Paid (usGain g us) Cs P).totals)
+    (hq : q.val = P.val) {o : Member} : taxes.returns.treaty_stage.member x rs gs each q = .ok o →
     MemberOf g us ca Paid (usGain g us) (caGain g ca) Cs o P := by
   unfold taxes.returns.treaty_stage.member; back
   rintro ⟨w, hw, y, hy, r, hr', fu, hfu, ut, hut, at_, hat, b, hb, d, cr, hrel, t1, h1, t2, h2, t3, h3', i, hi, f, hf, c, hc, l, hl, ng, hng,
@@ -280,7 +261,7 @@ theorem member_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.
   have hy := table_at hr hy; obtain ⟨-, p2, -, p5⟩ := of_person hd hw
   obtain ⟨hv, hr'⟩ := us_received hd hq hy hr'
   have hfu := us_from_us_ hfu; rw [hr'] at hfu
-  have hut := us_tax_ hf0 hg ht hq (fun k hk => (hfu k hk).trans (from_us_first k hk).symm) hut
+  have hut := us_tax_ hf0 hg ht hq hfu hut
   have hat := at_source_ hd hn hf0 hq hy hat
   have hb := canada_base_ hy hb
   have from_ : ∀ k ∈ fromUS, onKind ⟨b.wages.us, b.dividends.us, b.pensions.us⟩ k = Stage.caFromUS g ca Paid P k := by
@@ -307,18 +288,18 @@ theorem member_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.
   · rw [CA.return_tax ok.2 hbf, hr0]; unfold Stage.before; rw [← hf]; rfl
   · rw [CA.return_tax ok.2 haf, hr0, hf]; rfl
   · rw [base_with_ hb hb', hng, hde]
-  · rw [USA.member_totals hv ht', hr']; rfl
+  · rw [hq] at ht'; exact ht P t ht'
 
 /-- **Everyone's.** -/
 theorem members_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.canada_rates)
     (hg : gs.val.map group = (Stage.groups g us).map lawGroup) {o : alloc.vec.Vec Member}
     (run : members x rs gs = .ok o) :
     List.Forall₂ (MemberOf g us ca Paid (usGain g us) (caGain g ca) Cs) o.val (List.finRange x.people.length) := by
-  revert run; unfold members; back; rintro ⟨first, hf, run⟩
+  revert run; unfold members; back; rintro ⟨each, hf, run⟩
   refine table_loop (List.finRange x.people.length) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
   rintro ⟨out, p⟩ o; unfold members_loop.body; back
   rintro (⟨h, m, hm, out', ho, p', hp, rfl⟩ | ⟨h, rfl⟩)
-  · exact ⟨⟨p.val, h⟩, m, by simp [h], hp, ho, member_ hd hr hn ok hg (first_totals_ hd hr hf) rfl hm⟩
+  · exact ⟨⟨p.val, h⟩, m, by simp [h], hp, ho, member_ hd hr hn ok hg (all_totals_ hd hr hf) rfl hm⟩
   · exact ⟨by simpa using h, rfl⟩
 
 end Merrillfront.Law.RustTaxes.Returned.Treaty

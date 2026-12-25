@@ -49,6 +49,22 @@ theorem names_cons {n i : ℕ} {P : Fin n} {l : List (Fin n)} (hv : Names (v.val
 theorem names_lt {n i : ℕ} {l : List (Fin n)} (hv : Names (v.val.drop i) l) : i < v.val.length ↔ l ≠ [] := by
   have := congrArg List.length hv; cases l <;> simp at this ⊢ <;> omega
 
+theorem names_at {n i : ℕ} {l : List (Fin n)} (hv : Names v.val l) (h : v.val[i]? = some q) : ∃ P, l[i]? = some P ∧ q.val = P.val := by
+  have := congrArg (·[i]?) hv; simp only [List.getElem?_map, h, Option.map_some] at this
+  obtain ⟨P, h, e⟩ := Option.map_eq_some_iff.mp this.symm; exact ⟨P, h, e.symm⟩
+
+/-- What a table holds of each of the people named. -/
+theorem pick_ {α β : Type} {n : ℕ} {all o : alloc.vec.Vec α} {read : α → β} {f : Fin n → β} {l : List (Fin n)}
+    {c : core.marker.Copy α} (h : ∀ (P : Fin n) r, all.val[P.val]? = some r → read r = f P) (hv : Names v.val l)
+    (run : taxes.returns.filing.pick c all v = .ok o) : o.val.map read = l.map f := by
+  rw [push_loop l (·.2.val) (·.1.val.map read) (·.val.map read) f ?_ run]
+  · simp
+  · rintro ⟨out, i⟩ o; unfold taxes.returns.filing.pick_loop.body; back
+    rintro (⟨h', q, hq, r, hr, out', ho, i', hi, rfl⟩ | ⟨h', rfl⟩)
+    · obtain ⟨P, hP, e⟩ := names_at hv hq
+      exact ⟨P, hP, hi, by simp [ho, h P r (e ▸ hr)]⟩
+    · exact ⟨by simpa [show v.val.length = _ by simpa using congrArg List.length hv] using h', rfl⟩
+
 /-- What `w` says of `P`. -/
 theorem of_person (hd : (input x).Describes g us ca) (h : x.people.val[P.val]? = some w) :
     us.view (g.facts P) = legal x.people.length w.us_view ∧ ca.view (g.facts P) = legal x.people.length w.canada_view ∧

@@ -500,9 +500,9 @@ theorem reported {y : Reported} {paid seen : alloc.vec.Vec taxes.Payment} {ds : 
   · rw [taxed (hg ▸ hd.usShelters) rfl hi, usGain, hg]; congr 1; simp only [input, hq]
   · rw [taxed (hg ▸ hd.canadaShelters) rfl hj, caGain, hg]; congr 1; simp only [input, hq]
 
-theorem us_received {y : Reported} (h : ReportOf g us ca y P) {z : taxes.Source} {m : taxes.us.Received}
-    (run : taxes.returns.reading.us_received x q y z = .ok m) :
-    receivedValid m ∧ received m = Returns.usReceived g (year := (input x).year) P (Returns.Stage.xsUS g us (paidIn x g) P) (usGain g us P) (source z)
+theorem us_received {y : Reported} (h : ReportOf g us ca y P) {m : taxes.us.Received}
+    (run : taxes.returns.reading.us_received x q y = .ok m) :
+    receivedValid m ∧ received m = Returns.usReceived g (year := (input x).year) P (Returns.Stage.xsUS g us (paidIn x g) P) (usGain g us P)
       ((paidIn x g P).filterMap (·.2))
       ((input x).carried P).usLosses (Returns.givenOf (Returns.Stage.payments (paidIn x g) P) true) := by
   revert run; unfold taxes.returns.reading.us_received; back
@@ -520,14 +520,14 @@ theorem us_received {y : Reported} (h : ReportOf g us ca y P) {z : taxes.Source}
   have ben := us_benefits P rows hbe
   have cash := given_of P hca
   have loss := loss hlo
-  have gains : amounts gs = fun s => if s = source z then (usGain g us P).toNat else 0 := by
+  have gains : amounts gs = fun s => if s = .us then (usGain g us P).toNat else 0 := by
     rw [← h.usGain, ← hgn]; exact all_at hgs
   have none : ∀ k s, k = .pensions ∨ k = .benefits → Returns.usIncome g P (Returns.Stage.xsUS g us (paidIn x g) P) k s = 0 := by
     rintro k s (rfl | rfl) <;> simp [Returns.usIncome, Returns.amount, total]
   have nothing : amounts no = fun _ => 0 := by
     revert hno; unfold taxes.nothing; back; rintro rfl; funext s; cases s <;> rfl
   have inc : income { wages := wa, interest := int, dividends := di, gains := gs, pensions := no, benefits := no } =
-      ⟨fun k s => if k = .gains then (if s = source z then (usGain g us P).toNat else 0)
+      ⟨fun k s => if k = .gains then (if s = .us then (usGain g us P).toNat else 0)
         else Returns.usIncome g P (Returns.Stage.xsUS g us (paidIn x g) P) k s⟩ := by
     simp only [income, Income.mk.injEq]; funext k s
     cases k <;> simp [wages, interest, dividends, gains, nothing, none, kind]
@@ -536,7 +536,7 @@ theorem us_received {y : Reported} (h : ReportOf g us ca y P) {z : taxes.Source}
   simp only [received, Returns.usReceived, US.Received.mk.injEq]
   have hage : ag.val = g.age P (input x).year := by
     revert hag; unfold taxes.returns.age Given.age; back; rw [hd.born]; simp [input, date_year, hq]
-  refine ⟨inc, ?_, ?_, ?_, hage, by rw [loss, h.usGain], by simp only [input, hq]; rfl, ?_, ?_, ?_, ha.symm, ?_, ?_, trivial⟩
+  refine ⟨inc, ?_, ?_, ?_, hage, by rw [loss, h.usGain], by simp only [input, hq]; rfl, ?_, ?_, ?_, ha.symm, ?_, ?_⟩
   · funext s
     simpa [inc, qualified] using Returns.usQualified_le g P (Returns.Stage.xsUS g us (paidIn x g) P) s
   · rw [USA.copy_distributions hds]; exact h.distributions
