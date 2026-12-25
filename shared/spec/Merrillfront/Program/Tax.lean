@@ -107,25 +107,28 @@ def owner (events : List Event) (a : Account) : Person :=
 def worth (before : List Event) (e : Event) (a : Account) : ℕ :=
   (((before.flatMap (·.changes)).filter (·.account = a)).map fun c => c.amount * e.market.sell c.asset).sum.floor.toNat
 
-/-- The payment an event is. Of pay, what goes straight into an employer's plan is deferred. Money moved out of a plan is withdrawn, and
-money moved into one is contributed. A move from one plan straight into another would be taxed as if it were withdrawn, which it is
-not (§§ 402(c), 408(d)(3)): the program refuses one. -/
-def payment (before : List Event) (e : Event) : Option (Payment Person Account Merrillfront.Law.Item) :=
+/-- The payments an event is. Of pay, what goes straight into an employer's plan is deferred, and what goes straight into an RRSP is
+income first, and then contributed. Money moved out of a plan is withdrawn, and money moved into one is contributed. A move from one
+plan straight into another would be taxed as if it were withdrawn, which it is not (§§ 402(c), 408(d)(3)): the program refuses one. -/
+def payments (before : List Event) (e : Event) : List (Payment Person Account Merrillfront.Law.Item) :=
   match e.word, went e, came e with
   | .received item who, _, some c =>
     let all := e.changes.filter (0 < ·.amount)
     let deferred := all.find? fun c => (f.wrapper c.account).deferring.isSome
-    some ⟨who, day e.month, c.account, (all.map fun (c : Change) => (cents e c).toNat).sum, match item with
-      | .interest _ | .dividends .. => .earned item
-      | _ => .income item (deferred.map fun (c : Change) => ⟨c.account, (cents e c).toNat⟩)⟩
+    let income : Payment Person Account Merrillfront.Law.Item :=
+      ⟨who, day e.month, c.account, (all.map fun (c : Change) => (cents e c).toNat).sum, match item with
+        | .interest _ | .dividends .. => .earned item
+        | _ => .income item (deferred.map fun (c : Change) => ⟨c.account, (cents e c).toNat⟩)⟩
+    income :: (all.filter fun (c : Change) => f.wrapper c.account = .rrsp).map fun (c : Change) =>
+      ⟨who, day e.month, c.account, (cents e c).toNat, .contributed⟩
   | .move, some p, some c =>
     let n := (cents e p).toNat
     if (f.wrapper p.account).pension.isSome then
-      some ⟨f.owner before p.account, day e.month, p.account, n, .withdrawn (worth before e p.account)⟩
-    else if f.wrapper c.account = .ordinary then none
-    else some ⟨f.owner before c.account, day e.month, c.account, n, .contributed⟩
-  | .gave, some p, _ => some ⟨f.owner before p.account, day e.month, p.account, (cents e p).toNat, .given .cash⟩
-  | _, _, _ => none
+      [⟨f.owner before p.account, day e.month, p.account, n, .withdrawn (worth before e p.account)⟩]
+    else if f.wrapper c.account = .ordinary then []
+    else [⟨f.owner before c.account, day e.month, c.account, n, .contributed⟩]
+  | .gave, some p, _ => [⟨f.owner before p.account, day e.month, p.account, (cents e p).toNat, .given .cash⟩]
+  | _, _, _ => []
 
 /-- US cents in whole Canadian ones, that day. -/
 def canadian (e : Event) (n : ℤ) : ℤ := (n / e.market.sell f.loonie).floor
@@ -196,7 +199,8 @@ def replaced (h : Household) (s : Sale) : ℤ :=
     fun (e, _) => ((came e).filter (·.asset = s.asset)).elim 0 (·.amount)).sum
 
 /-- **Every sale so far.** A loss does not count on as many shares as were replaced (§ 1091; s. 54). We do not add it to the cost of
-their replacements, as the statutes do, so tax comes out too high, not too low. We count months, and the statutes 30 days: only a sale
+their replacements, as the statutes do, and the same replacements count again for each sale of a lot, so tax comes out too high, not
+too low. We count months, and the statutes 30 days: only a sale
 and a purchase around the end of February, at the end of January and the start of March, can be close enough and be missed. -/
 def sales (h : Household) : List Sale := (h.history.zipIdx.filterMap fun (e, i) => f.sale (h.history.take i) e).map fun s =>
   let counts := fun (gain : ℤ) => if gain < 0 then -(-gain * max 0 (s.shares - f.replaced h s) / s.shares) else gain
@@ -224,8 +228,8 @@ def returns (h : Household) (year : ℕ) (carried : f.Member → Carry Account) 
   let canada : TaxTreatment ⟨year⟩ f.Member _ _ _ := f.canadaLaw h year
   let died := fun (who : Person) (before : ℕ) => h.history.any fun e => e.word = .died who ∧ e.month / 12 < before
   let sales := (f.sales h).filter (·.month / 12 = year)
-  let paid := (h.history.zipIdx.filter (·.1.month / 12 = year)).filterMap fun (e, i) =>
-    (f.payment (h.history.take i) e).bind fun x => (f.member? x.person).map ({ x with person := · })
+  let paid := (h.history.zipIdx.filter (·.1.month / 12 = year)).flatMap fun (e, i) =>
+    (f.payments (h.history.take i) e).filterMap fun x => (f.member? x.person).map ({ x with person := · })
   let gain := fun (s : Sale) => (f.dollar h year * s.canada).floor
   let realized := fun (amount : Sale → ℤ) (long : Sale → Bool) (who : f.Member) =>
     (sales.filter fun s => s.who = who.1 ∧ long s).map fun s => (⟨day s.month, s.account, amount s⟩ : Realized Account)
