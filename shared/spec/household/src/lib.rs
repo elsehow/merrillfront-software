@@ -22,6 +22,7 @@
 
 mod act;
 pub mod law;
+pub mod rule;
 
 pub use act::*;
 
