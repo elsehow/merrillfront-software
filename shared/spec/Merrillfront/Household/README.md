@@ -1,11 +1,10 @@
-# Household: what a household is, and the parts of its rule
+# Household: the basket the rebalancer trades
 
-[`Spec.lean`](Spec.lean) is the household the month starts from: its books, its
-register of sales and acquisitions, everyone's facts, its heirs, its plan, and
-what it has paid, been assessed and carries.
-
-The other files are the parts of the one basket the household trades. The whole
-rule is [`HouseholdRule.lean`](HouseholdRule.lean).
+A household asks for one basket: what to sell and buy today, given what it
+holds, the cash it needs and its settings.
+[`HouseholdRule.lean`](HouseholdRule.lean) states the whole rule. The proofs
+beside it say that the translated Rust gives a basket only when it is right by
+that rule, and that no other is (`one_answer`).
 
 | Files | What they state of the translated Rust |
 | --- | --- |

@@ -10,8 +10,8 @@ public import Merrillfront.Program.RuleExample
 public import Merrillfront.Program.Proof.State
 public import Merrillfront.Program.Proof.Next
 public import Merrillfront.Program.Proof.Note
--- Core accounting: the holdings and each country's records (the books), the ledger and its proved Rust,
--- money in currencies and cash per currency, shares, ownership, and dates; and the invented cast every example uses.
+-- Core accounting: the holdings and each country's records (the books) and their proved Rust, shares, ownership and
+-- dates; and the invented cast the examples use.
 public import Merrillfront.Core.Cast
 public import Merrillfront.Core.Shares.Spec
 public import Merrillfront.Core.Ownership.Spec
@@ -21,7 +21,6 @@ public import Merrillfront.Core.Records.Spec
 public import Merrillfront.Core.Books.Spec
 public import Merrillfront.Core.Books.Contract
 public import Merrillfront.Core.Extracted.Books
-public import Merrillfront.Core.Money.Spec
 -- Law: tax treatments and schedules.
 public import Merrillfront.Law.Schedule
 public import Merrillfront.Law.WashSale
@@ -94,8 +93,7 @@ public import Merrillfront.Law.Engine.Proof.Year
 public import Merrillfront.Law.Engine.Returned.Checks
 public import Merrillfront.Law.Engine.Returned.Reading
 public import Merrillfront.Law.Engine.Returned.US
--- The household: its facts, heirs, books and what each country keeps beside them, and an invented one.
-public import Merrillfront.Household.Register
+-- The household's one basket, and proofs that the Rust gives it.
 public import Merrillfront.Household.BrokerCashProof
 public import Merrillfront.Household.BrokerOrders
 public import Merrillfront.Household.BrokerPostingProof
@@ -123,5 +121,3 @@ public import Merrillfront.Household.HouseholdRuleDecides
 public import Merrillfront.Household.HouseholdRuleExample
 public import Merrillfront.Household.HouseholdAnswer
 public import Merrillfront.Household.HouseholdExits
-public import Merrillfront.Household.Spec
-public import Merrillfront.Household.Examples
