@@ -105,6 +105,7 @@ pub struct World {
     /// Columns of what each month brought, all of the same months: returns, and
     /// what was paid out, as a share of the price.
     pub history: Map<Vec<i64>>,
+    /// How long a block of history is on average. Each is as long as chance has it.
     pub block_months: u32,
     /// `usd`, `cad`, what living costs in each country (`us_prices` and
     /// `canadian_prices`), and whatever else can be owned.

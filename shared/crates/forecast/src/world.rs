@@ -50,10 +50,13 @@ pub fn throw(life: u64, what: &str, which: u32, below: u64) -> u64 {
     (n % u128::from(below)) as u64
 }
 
-/// The month of history that a month of a life reads.
+/// The month of history that a month of a life reads. A new block begins in one
+/// month of `block`, by chance.
 pub fn reads(life: u64, months: usize, block: u32, month: u32) -> usize {
-    let start = throw(life, "history", month / block, months as u64) as usize;
-    (start + (month % block) as usize) % months
+    let begins = |m: &u32| throw(life, "a block begins", *m, block.into()) == 0;
+    let began = (1..=month).rev().find(begins).unwrap_or(0);
+    let start = throw(life, "history", began, months as u64) as usize;
+    (start + (month - began) as usize) % months
 }
 
 /// `SCALE`ths in a billionth.

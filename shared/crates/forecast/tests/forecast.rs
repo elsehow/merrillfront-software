@@ -55,14 +55,19 @@ fn every_month_of_history_comes_equally_often_at_every_point_in_a_life() {
 }
 
 #[test]
-fn a_block_is_history_in_its_order_and_the_next_block_starts_anew() {
-    let (months, block) = (84, 60);
+fn a_block_is_history_in_its_order_and_ends_in_any_month_by_the_same_chance() {
+    let (months, block, of) = (84, 60, 42_000);
     let follows = |life, month| {
         reads(life, months, block, month) == (reads(life, months, block, month - 1) + 1) % months
     };
-    assert!((0..100).all(|life| (24_301..24_360).all(|m| follows(life, m))));
-    let joined = (0..8_400).filter(|life| follows(*life, 24_360)).count();
-    assert!(about(joined, 8_400., 1. / 84.), "{joined}");
+    // A new block may start where the last would have read on.
+    let on = 1. - (1. / 60.) * (83. / 84.);
+    for length in [1, 12, 60, 120] {
+        let whole = |life: &u64| (24_325..24_325 + length).all(|m| follows(*life, m));
+        let seen = (0..of).filter(whole).count();
+        let chance = f64::powi(on, length as i32);
+        assert!(about(seen, of as f64, chance), "{length}: {seen}");
+    }
 }
 
 #[test]
