@@ -68,9 +68,11 @@ structure Facts where
   wrapper : Account → Wrapper
   /-- The Canadian dollar. -/
   loonie : Asset
-  /-- The first tax year of the history, what each person carries into it, and what its instalments are figured on. -/
+  /-- The first tax year of the history, what each person carries into it, the investment in each account's contract then, in US cents,
+  and what its instalments are figured on. -/
   first : ℕ
-  before : Person → Carry Account
+  before : Person → Carry
+  investment : Account → ℕ
   lastYear : Country → ℕ
   /-- Each year's, given each year's prices: what a Canadian dollar is worth, and what things cost (`indexed`). -/
   figures : ℕ → (ℕ → Market) → Figures
@@ -223,8 +225,8 @@ def canadaLaw {P : Type} (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ 
 abbrev Member := Fin f.people
 def member? (who : Person) : Option f.Member := if m : who < f.people then some ⟨who, m⟩ else none
 
-/-- **The year's returns**, from what each person carries into the year. -/
-def returns (h : Household) (year : ℕ) (carried : f.Member → Carry Account) : Returns f.Member Account :=
+/-- **The year's returns**, from what each person carries into the year and the investment in each account's contract. -/
+def returns (h : Household) (year : ℕ) (carried : (f.Member → Carry) × (Account → ℕ)) : Returns f.Member Account :=
   let us : TaxTreatment ⟨year⟩ f.Member _ _ _ := f.usLaw h year
   let canada : TaxTreatment ⟨year⟩ f.Member _ _ _ := f.canadaLaw h year
   let died := fun (who : Person) (before : ℕ) => h.history.any fun e => e.word = .died who ∧ e.month / 12 < before
@@ -245,17 +247,20 @@ def returns (h : Household) (year : ℕ) (carried : f.Member → Carry Account) 
       let usGain := us.taxed f.wrapper [⟨day s.month, s.account, s.us⟩]
       Merrillfront.Law.StockSales.residual usGain (canada.taxed f.wrapper [⟨day s.month, s.account, gain s⟩])
         (if s.long then usGain else 0))
-    carried
+    carried.1 carried.2
 
 /-- What has gone under a word, in US cents. -/
 def held (h : Household) (word : Word) : ℕ := ((h.history.filter (·.word = word)).map fun e => (cents e (went e)).toNat).sum
 
-/-- What each person carries into a year, after the returns of every year since the first. -/
-def carried (h : Household) : ℕ → f.Member → Carry Account
-  | 0 => fun p => f.before p
+/-- What each person carries into a year, and the investment in each account's contract, after the returns of every year since the
+first. -/
+def carried (h : Household) : ℕ → (f.Member → Carry) × (Account → ℕ)
+  | 0 => (fun p => f.before p, f.investment)
   | year + 1 =>
-    if year < f.first then fun p => f.before p
-    else Merrillfront.Law.Engine.carriedOut (f.returns h year (carried h year)) (fun p => held h (.withheld .canada year p))
+    if year < f.first then (fun p => f.before p, f.investment)
+    else
+      let r := f.returns h year (carried h year)
+      (Merrillfront.Law.Engine.carriedOut r fun p => held h (.withheld .canada year p), r.investment)
 
 def returnsOf (h : Household) (year : ℕ) : Returns f.Member Account := f.returns h year (f.carried h year)
 
@@ -271,7 +276,7 @@ def base (h : Household) (year : ℕ) (country : Country) : ℕ :=
   if year ≤ f.first then f.lastYear country else match country with
   | .us => Merrillfront.Law.Engine.usBase (f.returnsOf h (year - 1))
   | .canada => Merrillfront.Law.Engine.canadaBase (f.figures (year - 1) (prices h)).canada (f.returnsOf h (year - 1))
-      (fun p => held h (.withheld .canada (year - 1) p)) (f.carried h (year - 1))
+      (fun p => held h (.withheld .canada (year - 1) p)) (f.carried h (year - 1)).1
 
 def paying : Country → Merrillfront.Paying
   | .us => Merrillfront.Law.US.paying

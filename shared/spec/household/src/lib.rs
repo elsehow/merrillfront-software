@@ -191,12 +191,14 @@ pub struct Year {
 }
 
 /// A finished year: each country's tax, what the next year's instalments are
-/// figured on, in US cents, and what each person carries out of it.
+/// figured on, in US cents, what each person carries out of it, and the
+/// investment in each account's contract.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Closed {
     pub tax: [i128; 2],
     pub base: [u128; 2],
     pub carried: Vec<Carry>,
+    pub investment: Vec<u128>,
 }
 
 /// **A household**, this month.
@@ -231,8 +233,10 @@ pub struct Facts {
     pub joint: bool,
     pub wrapper: Vec<Wrapper>,
     pub first: u32,
-    /// What each person carries into the first year, and what its instalments
-    /// are figured on.
+    /// What each person carries into the first year, the investment in each
+    /// account's contract then, in US cents, and what its instalments are
+    /// figured on.
     pub before: Vec<Carry>,
+    pub investment: Vec<u128>,
     pub last_year: [u128; 2],
 }

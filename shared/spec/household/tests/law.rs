@@ -58,7 +58,8 @@ fn facts(first: u32) -> Facts {
             Wrapper::Rrsp,
         ],
         first,
-        before: vec![carry_none(ACCOUNTS); 2],
+        before: vec![carry_none(); 2],
+        investment: vec![0; ACCOUNTS],
         last_year: [0, 0],
     }
 }

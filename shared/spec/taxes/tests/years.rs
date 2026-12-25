@@ -182,7 +182,14 @@ fn household(d: &mut Draw) -> Household {
 }
 
 /// One year of a household, with what each person carries into it.
-fn year(d: &mut Draw, h: &Household, year: u128, carried: &[Carry], most: u64) -> Input {
+fn year(
+    d: &mut Draw,
+    h: &Household,
+    year: u128,
+    carried: &[Carry],
+    investment: &[u128],
+    most: u64,
+) -> Input {
     let n = h.born.len();
     let accounts = h.wrappers.len();
     let people = (0..n)
@@ -260,6 +267,7 @@ fn year(d: &mut Draw, h: &Household, year: u128, carried: &[Carry], most: u64) -
         us_figures: us2026(),
         canada_rates: canada2026(),
         paid,
+        investment: investment.to_vec(),
         sales,
     }
 }
@@ -267,17 +275,17 @@ fn year(d: &mut Draw, h: &Household, year: u128, carried: &[Carry], most: u64) -
 /// Forty years of a household, each year's assessment given to `see`.
 pub fn life(d: &mut Draw, most: u64, assess: &mut dyn FnMut(&Input) -> Option<Assessed>) {
     let h = household(d);
-    let mut carried = vec![carry_none(h.wrappers.len()); h.born.len()];
+    let mut carried = vec![carry_none(); h.born.len()];
     for c in &mut carried {
         c.rrsp_room = d.cents(most / 4);
-        for i in &mut c.investment {
-            *i = d.cents(most / 4);
-        }
     }
+    let accounts = h.wrappers.iter();
+    let mut investment: Vec<_> = accounts.map(|_| d.cents(most / 4)).collect();
     for y in 2026..2066 {
-        let input = year(d, &h, y, &carried, most);
+        let input = year(d, &h, y, &carried, &investment, most);
         if let Some(a) = assess(&input) {
             carried = a.carried;
+            investment = a.year.investment;
         }
     }
 }

@@ -135,7 +135,8 @@ theorem due_is (h : Household) (c : Country) (year : ℕ) : let paid := h.paid (
 structure ClosedIs (f : Facts) (h : Household) (year : ℕ) (c : household.Closed) : Prop where
   tax : ∀ k, (c.tax.val[slot k]!).val = f.ofYear h year k
   base : ∀ k, (c.base.val[slot k]!).val = f.base h (year + 1) k
-  carried : ∀ (p : f.Member) x, c.carried.val[p.val]? = some x → RustTaxes.carry x = f.carried h (year + 1) p
+  carried : ∀ (p : f.Member) x, c.carried.val[p.val]? = some x → RustTaxes.carry x = (f.carried h (year + 1)).1 p
+  investment : RustTaxes.invested c.investment = (f.carried h (year + 1)).2
 
 /-- Two households whose returns agree up to a year. -/
 structure Same (f : Facts) (h h' : Household) (year : ℕ) : Prop where
@@ -180,7 +181,7 @@ theorem same_ {year : ℕ} (lived : Lived f h year) (now : h'.history = h.histor
     · rw [now, List.filter_append, (List.filter_eq_nil_iff (l := [e])).mpr, List.append_nil]
       intro x mem; obtain rfl := List.mem_singleton.mp mem; simp; omega
 
-theorem Same.returns {year y : ℕ} (same : Same f h h' year) (told : Lawful g f) (begun : f.first ≤ y) (past : y ≤ year) (k : f.Member → Carry Account) :
+theorem Same.returns {year y : ℕ} (same : Same f h h' year) (told : Lawful g f) (begun : f.first ≤ y) (past : y ≤ year) (k : (f.Member → Carry) × (Account → ℕ)) :
     f.returns h' y k = f.returns h y k := by
   have figures := told.near begun fun z lo hi => same.prices z lo (hi.trans past)
   have paid := congrArg (List.flatMap fun (b, e) => (f.payments b e).filterMap fun x => (f.member? x.person).map ({ x with person := · })) (same.paid y past)
@@ -206,6 +207,7 @@ theorem ClosedIs.still {year : ℕ} {c : household.Closed} (same : Same f h h' y
     rw [was.base]; unfold Facts.base; simp only [Nat.add_sub_cancel]
     rw [same.returnsOf told begun le_rfl, told.near begun fun z lo hi => same.prices z lo hi, same.carried told year (by omega)]; simp only [same.held year le_rfl]
   carried p x at_ := by rw [was.carried p x at_, same.carried told _ le_rfl]
+  investment := by rw [was.investment, same.carried told _ le_rfl]
 
 /-! ## An event leaves alone what the law has kept -/
 
@@ -347,14 +349,23 @@ variable (is : Is f r h) (told : Lawful g f) (closed : Finished f r h)
 include told closed
 
 theorem carried_is {y who : Usize} {c : taxes.returns.Carry} (p : who.val < f.people) (run : law.carried r g y who = .ok c) :
-    RustTaxes.carry c = f.carried h (f.first + y.val) ⟨who.val, p⟩ := by
+    RustTaxes.carry c = (f.carried h (f.first + y.val)).1 ⟨who.val, p⟩ := by
   revert run; unfold law.carried; back; simp only [carry_copied, closed_inv, Result.ok.injEq]
   rintro (⟨rfl, c, hc, rfl⟩ | ⟨ne, i, hi, o, ho, c, hc, x, hx, rfl⟩)
-  · rw [told.before _ _ hc]; show _ = f.carried h f.first _
+  · rw [told.before _ _ hc]; show _ = (f.carried h f.first).1 _
     cases k : f.first with
     | zero => rfl
     | succ n => unfold Facts.carried; rw [ite_eq_left (by omega)]
   · rw [(closed ho hc).carried ⟨who.val, p⟩ _ hx, show f.first + i.val + 1 = f.first + y.val by omega]
+
+theorem investment_is {y : Usize} {v : alloc.vec.Vec U128} (run : law.investment r g y = .ok v) : RustTaxes.invested v = (f.carried h (f.first + y.val)).2 := by
+  revert run; unfold law.investment; back; simp only [copied (c := core.clone.CloneU128) fun _ => rfl, closed_inv, Result.ok.injEq]
+  rintro (⟨rfl, rfl⟩ | ⟨ne, i, hi, o, ho, c, hc, rfl⟩)
+  · rw [← told.investment]; show _ = (f.carried h f.first).2
+    cases k : f.first with
+    | zero => rfl
+    | succ n => unfold Facts.carried; rw [ite_eq_left (by omega)]
+  · rw [(closed ho hc).investment, show f.first + i.val + 1 = f.first + y.val by omega]
 
 theorem base_is {i y : Usize} {n : U128} {k : Country} (hi : i.val = slot k) (run : law.base r g i y = .ok n) : n.val = f.base h (f.first + y.val) k := by
   revert run; unfold law.base; back'; simp only [closed_inv]
@@ -415,7 +426,7 @@ theorem asked_is {y : Usize} {a : Array (Option I128) 2#usize} (begun : g.first.
   have figured {x : taxes.returns.Assessed} {u t : I128} {o p : Option I128} (hx : law.returns_of r g y = .ok x) (due : taxes.returns.net_due x.year x.refund = .ok (u, t))
       (ho : law.instalments r g .Us y u = .ok o) (hp : law.instalments r g .Canada y t = .ok p) (ha : Array.make 2#usize [o, p] = a) :
       (a.val[slot k]!).map (·.val) = asks f h k (f.first + y.val) := by
-    obtain ⟨us, canada⟩ := (returns_is is told begun (fun who c p run => carried_is told closed p run) hx).2 u t due
+    obtain ⟨us, canada⟩ := (returns_is is told begun (fun who c p run => carried_is told closed p run) (fun v run => investment_is told closed run) hx).2 u t due
     subst ha
     cases k
     · exact instalments_is is told closed begun us ho
@@ -436,14 +447,15 @@ theorem close_kept {y : Usize} {c : household.Closed} (last : r.years.val.length
   revert run; unfold law.close; back
   rintro ⟨i, hi, o, ho, _, prices, a, ha, u, t, due, rfl⟩
   obtain rfl : i = y := UScalar.eq_of_val_eq (by omega)
-  obtain ⟨page, tax⟩ := returns_is is told begun (fun who c p run => carried_is told closed p run) ha
+  obtain ⟨page, tax⟩ := returns_is is told begun (fun who c p run => carried_is told closed p run) (fun v run => investment_is told closed run) ha
   have late : ¬ f.first + i.val + 1 ≤ f.first := by omega
-  refine ⟨⟨fun k => ?_, fun k => ?_, fun p x at_ => ?_⟩, ?_⟩
+  refine ⟨⟨fun k => ?_, fun k => ?_, fun p x at_ => ?_, ?_⟩, ?_⟩
   · have := tax u t due; cases k <;> [exact this.1; exact this.2]
   · unfold Facts.base; rw [ite_eq_right late]; cases k <;> [exact congrArg (·.usBase) page; exact congrArg (·.canadaBase) page]
   · have := congrFun (congrArg (·.carried) page) p
     simp only [RustTaxes.assessed, RustTaxes.carriedOut, List.getD, List.getElem?_map, at_, Option.map_some, Option.getD_some] at this
     rw [this]; unfold Facts.carried; rw [ite_eq_right (by omega)]; rfl
+  · refine (congrArg (·.returns.investment) page).trans ?_; unfold Facts.carried; rw [ite_eq_right (by omega)]; rfl
   · have := (year_at is ho).prices
     cases k : (h.history.filter (·.month / 12 = f.first + i.val)).getLast? with
     | none => obtain ⟨l, hl⟩ := Option.isSome_iff_exists.mp prices; rw [hl, k] at this; cases this

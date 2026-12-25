@@ -24,7 +24,7 @@ variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
   {q p : Usize} {P Q : Fin x.people.length} {rs : alloc.vec.Vec Reported} {ms : alloc.vec.Vec taxes.returns.treaty_stage.Member}
   {fs : alloc.vec.Vec taxes.canada.Return} {v : alloc.vec.Vec Usize} {n : ℕ}
 
-local notation "Paid" => paidIn x
+local notation "Paid" => paidIn x g
 local notation "Cs" => Engine.Input.carried (input x)
 
 /-! ## What a list by person says of one -/
@@ -143,8 +143,8 @@ variable (hd : (input x).Describes g us ca) (hn : Named x) (ok : canadaRatesOk x
   (hr : List.Forall₂ (ReportOf g us ca) rs.val (List.finRange x.people.length))
 include hd hn ok hr
 
-local notation "Filed" => Stage.filed g us ca (paidIn x) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))
-local notation "Return" => Stage.caReturn g us ca (paidIn x) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))
+local notation "Filed" => Stage.filed g us ca (paidIn x g) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))
+local notation "Return" => Stage.caReturn g us ca (paidIn x g) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))
 
 theorem canada_return_ (hf : Table fs.val canadaReturn Filed) (hq : q.val = Q.val) {o : taxes.returns.CanadaReturn} :
     canada_return x rs fs q = .ok o → canadaReturnOf x.people.length o = some (Return Q) := by
@@ -165,7 +165,7 @@ theorem canada_return_ (hf : Table fs.val canadaReturn Filed) (hq : q.val = Q.va
   have ht : f.income.top_up.val = (Filed Q).income.topUp := by rw [← hf]; rfl
   simp only [hf, hc, hg, CA.federal ok hfe, CA.provincial ok hpr, CA.recovery ok hrc, hco, hR, hp, he, ht]; rfl
 
-theorem canada_returns_ (hm : List.Forall₂ (Treaty.MemberOf g us ca (paidIn x) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))) ms.val (List.finRange x.people.length))
+theorem canada_returns_ (hm : List.Forall₂ (Treaty.MemberOf g us ca (paidIn x g) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))) ms.val (List.finRange x.people.length))
     {o : alloc.vec.Vec taxes.returns.CanadaReturn} (hv : Names v.val (Returns.filers g ca)) : canada_returns x rs ms v = .ok o →
     o.val.filterMap (canadaReturnOf x.people.length) = Stage.caReturns g us ca Paid (usGain g us) (caGain g ca) Cs := by
   unfold canada_returns; back; rintro ⟨fs, hf, run⟩
@@ -188,38 +188,36 @@ theorem canada_returns_ (hm : List.Forall₂ (Treaty.MemberOf g us ca (paidIn x)
 /-! ## What each person carries out -/
 
 variable {sales : Fin x.people.length → List StockSales.Disposition}
-  (hu : ur.val.map (usReturn x.people.length) = Stage.usReturns g us ca (paidIn x) (usGain g us) (caGain g ca) sales (Engine.Input.carried (input x)))
-  (hc : cr.val.filterMap (canadaReturnOf x.people.length) = Stage.caReturns g us ca (paidIn x) (usGain g us) (caGain g ca) (Engine.Input.carried (input x)))
+  (hu : ur.val.map (usReturn x.people.length) = Stage.usReturns g us ca (paidIn x g) (usGain g us) (caGain g ca) sales (Engine.Input.carried (input x)))
+  (hc : cr.val.filterMap (canadaReturnOf x.people.length) = Stage.caReturns g us ca (paidIn x g) (usGain g us) (caGain g ca) (Engine.Input.carried (input x)))
 include hu hc
 
-omit ok hn in
-theorem carried_out_ (hq : q.val = Q.val) {o : taxes.returns.Carry} : carried_out x rs ur cr q = .ok o →
+omit ok hn hr in
+theorem carried_out_ (hq : q.val = Q.val) {o : taxes.returns.Carry} : carried_out x ur cr q = .ok o →
     carry o = Stage.carriedOut g us ca Paid (usGain g us) (caGain g ca) sales Cs Q := by
   unfold carried_out; back
-  rintro ⟨w, hw, y, hy, r, hr', mi, rr, cl, gi, ho, m, hm, f, hf, inv, hi, l, hl, lo, hlo, rfl⟩
+  rintro ⟨w, hw, r, hr', mi, rr, cl, gi, ho, m, hm, f, hf, l, hl, lo, hlo, rfl⟩
   have hr' := canada_of_ hq hr'; have hm := moved_of_ hq hm; have hl := losses_of_ hq hl
   rw [hu] at hm hl; rw [hc] at hr'
-  rw [hq] at hw hy
-  have hy := table_at hr hy; have hcs := (of_person hd hw).2.2.2.2
+  rw [hq] at hw
+  have hcs := (of_person hd hw).2.2.2.2
   have hf := left_ hf; rw [hm] at hf
   have hR : canadaRates x.canada_rates = ca.rates := hd.canadaRates.symm
   have hlo : losses lo = (l.map losses).elim (losses w.carried.us_losses) id := by
     cases l <;> (revert hlo; unfold losses_out; back; rintro rfl; rfl)
   rw [elim_snd] at hf; rw [hl, elim_snd] at hlo
-  have hi : invested inv = (Stage.plans g Paid Cs Q).2 := by
-    rw [← hy.investment]; funext a; simp [invested, nums, Carry.copy_list hi]
   obtain ⟨h1, h2, h3, h4⟩ := canada_out_ hr' ho
   rw [hR] at h2
   unfold Stage.carriedOut; rw [hcs]
-  exact (Carry.mk.injEq ..).mpr ⟨hf, hi, h1, h2, rfl, hlo, h3, h4⟩
+  exact (Carry.mk.injEq ..).mpr ⟨hf, h1, h2, rfl, hlo, h3, h4⟩
 
-omit ok hn in
-theorem all_carried_out_ {o : alloc.vec.Vec taxes.returns.Carry} (run : all_carried_out x rs ur cr = .ok o) :
+omit ok hn hr in
+theorem all_carried_out_ {o : alloc.vec.Vec taxes.returns.Carry} (run : all_carried_out x ur cr = .ok o) :
     Table o.val carry (Stage.carriedOut g us ca Paid (usGain g us) (caGain g ca) sales Cs) := by
   refine table_loop (List.finRange x.people.length) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
   rintro ⟨out, p⟩ o; unfold all_carried_out_loop.body; back
   rintro (⟨h, c, hc', out', ho, p', hp, rfl⟩ | ⟨h, rfl⟩)
-  · exact ⟨⟨p.val, h⟩, c, by simp [h], hp, ho, carried_out_ hd hr hu hc rfl hc'⟩
+  · exact ⟨⟨p.val, h⟩, c, by simp [h], hp, ho, carried_out_ hd hu hc rfl hc'⟩
   · exact ⟨by simpa using h, rfl⟩
 
 end Merrillfront.Law.RustTaxes.Returned.Carrying

@@ -177,19 +177,16 @@ fn canada_out(
 /// What `p` carries out (`carriedOut`).
 fn carried_out(
     input: &Input,
-    reports: &Vec<Reported>,
     us_returns: &Vec<UsReturn>,
     ca_returns: &Vec<CanadaReturn>,
     p: usize,
 ) -> Carry {
     let person = &input.people[p];
-    let y = &reports[p];
     let carried = &person.carried;
     let (minimum, rrsp_room, canada_losses, gifts) =
         canada_out(input, canada_of(ca_returns, p), carried);
     Carry {
         foreign: left(moved_of(us_returns, p), &carried.foreign),
-        investment: copy_list(&y.investment),
         minimum,
         rrsp_room,
         owing: 0,
@@ -202,14 +199,13 @@ fn carried_out(
 /// Everyone's.
 pub fn all_carried_out(
     input: &Input,
-    reports: &Vec<Reported>,
     us_returns: &Vec<UsReturn>,
     ca_returns: &Vec<CanadaReturn>,
 ) -> Vec<Carry> {
     let mut out = Vec::new();
     let mut p = 0;
     while p < input.people.len() {
-        out.push(carried_out(input, reports, us_returns, ca_returns, p));
+        out.push(carried_out(input, us_returns, ca_returns, p));
         p += 1;
     }
     out

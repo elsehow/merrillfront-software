@@ -31,14 +31,12 @@ pub mod us_returns;
 pub use reading::past59;
 
 /// What one person carries from a year's returns to the next (`Carry`):
-/// unused foreign tax in each separate limitation, their investment in each
-/// account's contract, by account, Canada's minimum tax carried, earliest
-/// year first, their RRSP deduction limit, their net tax owing to Canada, and
-/// their capital losses carried in the US and in Canada.
+/// unused foreign tax in each separate limitation, Canada's minimum tax
+/// carried, earliest year first, their RRSP deduction limit, their net tax
+/// owing to Canada, and their capital losses carried in the US and in Canada.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Carry {
     pub foreign: PerCategory<PerSource<Carried>>,
-    pub investment: Vec<u128>,
     pub minimum: Vec<u128>,
     pub rrsp_room: u128,
     pub owing: u128,
@@ -92,6 +90,8 @@ pub struct Input {
     pub us_figures: Figures,
     pub canada_rates: canada::Rates,
     pub paid: Vec<Payment>,
+    /// The investment in each account's contract as the year begins.
+    pub investment: Vec<u128>,
     /// Each person's dispositions in the year, by person in the units of the
     /// two books. A person past its end has none.
     pub sales: Vec<Vec<sales::Sale>>,
@@ -125,12 +125,14 @@ pub struct CanadaReturn {
     pub gifts_moved: Forwarded,
 }
 
-/// A year's returns (`Returns`), with what each person's dispositions came to.
+/// A year's returns (`Returns`), with the investment left in each account's
+/// contract and what each person's dispositions came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Returns {
     pub us: Vec<UsReturn>,
     pub canada: Vec<CanadaReturn>,
     pub carried: Vec<Carry>,
+    pub investment: Vec<u128>,
     pub sources: Vec<sales::Sources>,
 }
 
@@ -260,7 +262,7 @@ pub fn annuity(i: Included) -> bool {
     }
 }
 
-/// A person's investment in an account's contract.
+/// The investment in an account's contract.
 pub fn investment_in(investment: &Vec<u128>, account: usize) -> u128 {
     if account < investment.len() {
         investment[account]
@@ -350,14 +352,14 @@ fn check(input: &Input) {
 /// (`Returns.assemble`), stage by stage.
 pub fn assemble(input: &Input) -> Returns {
     check(input);
-    let reports = reading::all_reported(input, &input.paid);
+    let (reports, investment) = reading::all_reported(input, &input.paid);
     let groups = filing::us_groups(input, &filing::filers(input, true));
     let members = treaty_stage::members(input, &reports, &groups);
     let rows = sales::members_sales(&members, &input.sales);
     let us_returns = us_returns::us_returns(input, &members, &rows, &groups);
     let filers = filing::filers(input, false);
     let ca_returns = carrying::canada_returns(input, &reports, &members, &filers);
-    let carried = carrying::all_carried_out(input, &reports, &us_returns, &ca_returns);
+    let carried = carrying::all_carried_out(input, &us_returns, &ca_returns);
     let mut sources = Vec::new();
     let mut p = 0;
     while p < rows.len() {
@@ -368,6 +370,7 @@ pub fn assemble(input: &Input) -> Returns {
         us: us_returns,
         canada: ca_returns,
         carried,
+        investment,
         sources,
     }
 }
@@ -456,7 +459,6 @@ pub fn canada_base(input: &Input, r: &Returns) -> u128 {
 fn copy_carry(c: &Carry, owing: u128) -> Carry {
     Carry {
         foreign: carrying::left(None, &c.foreign),
-        investment: copy_list(&c.investment),
         minimum: copy_list(&c.minimum),
         rrsp_room: c.rrsp_room,
         owing,
@@ -522,14 +524,13 @@ fn none_from() -> Carried {
     }
 }
 
-/// Nothing carried (`Carry.none`), for an input with `accounts` accounts.
-pub fn carry_none(accounts: usize) -> Carry {
+/// Nothing carried (`Carry.none`).
+pub fn carry_none() -> Carry {
     Carry {
         foreign: PerCategory {
             passive: none_carried(),
             general: none_carried(),
         },
-        investment: zeros(accounts),
         minimum: zeros(7),
         rrsp_room: 0,
         owing: 0,

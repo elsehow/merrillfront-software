@@ -78,9 +78,9 @@
     },
     "joint_return": true,
     "accounts": {
-      "bank": { "owners": ["ann"], "kind": "ordinary" },
-      "ira": { "owners": ["bob"], "kind": "ira" },
-      "plan": { "owners": ["ann"], "kind": "rrsp" }
+      "bank": { "owners": ["ann"], "kind": "ordinary", "investment": 0 },
+      "ira": { "owners": ["bob"], "kind": "ira", "investment": 0 },
+      "plan": { "owners": ["ann"], "kind": "rrsp", "investment": 0 }
     },
     "states": { "ann works": true, "ann disabled": false, "giving": false, "tight": false },
     "first_tax_year": 2027,

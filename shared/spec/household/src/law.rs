@@ -266,6 +266,7 @@ fn returns_of(h: &Household, f: &Facts, y: usize) -> Assessed {
         us_figures,
         canada_rates,
         paid: h.years[y].payments.clone(),
+        investment: investment(h, f, y),
         sales: dispositions(h, f, y),
     })
 }
@@ -276,6 +277,15 @@ fn carried(h: &Household, f: &Facts, y: usize, who: Person) -> Carry {
         f.before[who].clone()
     } else {
         closed(&h.years[y - 1]).carried[who].clone()
+    }
+}
+
+/// The investment in each account's contract as a year begins.
+fn investment(h: &Household, f: &Facts, y: usize) -> Vec<u128> {
+    if y == 0 {
+        f.investment.clone()
+    } else {
+        closed(&h.years[y - 1]).investment.clone()
     }
 }
 
@@ -449,5 +459,6 @@ pub fn close(h: &Household, f: &Facts) -> Closed {
         tax: [american, canadian],
         base: [a.us_base, a.canada_base],
         carried: a.carried,
+        investment: a.year.investment,
     }
 }

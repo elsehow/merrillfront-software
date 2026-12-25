@@ -180,6 +180,7 @@ fn input(
     people[0].carried.us_losses.long = cents(t.us_losses.1);
     Ok(Input {
         year: t.year.max(0) as u128,
+        investment: Vec::new(),
         wrappers: people.iter().flat_map(|_| WRAPPERS).collect(),
         people,
         joint: t.joint,
@@ -292,7 +293,7 @@ fn person(
         us_currency_gain: currency.0,
         us_currency_loss: currency.1,
         canada_gains,
-        carried: carry_none(t.people.len() * WRAPPERS.len()),
+        carried: carry_none(),
         withheld: 0,
         claim: GiftClaim {
             claimed_by: None,

@@ -76,7 +76,7 @@ fn invent(dice: &mut Dice, most: u64, items: &[Item]) -> Home {
         elects_us_residence: false,
         common_law: false,
     };
-    let mut before = vec![carry_none(people * EACH); people];
+    let mut before = vec![carry_none(); people];
     let mut events = Vec::new();
     for (who, carry) in before.iter_mut().enumerate() {
         carry.gifts[dice.below(5) as usize] = dice.of(&[0, 1_000_000]);
@@ -130,6 +130,7 @@ fn invent(dice: &mut Dice, most: u64, items: &[Item]) -> Home {
             wrapper: KINDS.repeat(people),
             first,
             before,
+            investment: vec![0; people * EACH],
             last_year: [0, 0],
         },
         events,
@@ -244,9 +245,27 @@ fn the_us_does_not_tax_the_same_money_twice() {
 #[test]
 fn an_investment_coming_back_is_not_income() {
     whatever_the_household(2, &INCOME, |dice, mut home| {
-        home.facts.before[0].investment[IRA] = HELD;
+        home.facts.investment[IRA] = HELD;
         let n = 1 + dice.below(HELD as u64) as i128;
         assert_eq!(tax(&home), tax(&moving(&home, 13, IRA, 0, n)));
+    });
+}
+
+/// Nor when it comes back to their widow or widower.
+#[test]
+fn an_investment_coming_back_after_a_death_is_not_income() {
+    whatever_the_household(2, &INCOME, |dice, mut home| {
+        if home.facts.born.len() == 1 {
+            return;
+        }
+        let (first, n) = (12 * home.facts.first, 1 + dice.below(HELD as u64) as i128);
+        home.events
+            .retain(|e| !matches!(e.1, Word::Received(_, 0) | Word::Sell(0)));
+        let death = dice.below(12) as u32;
+        home.events.push((first + death, Word::Died(0), Vec::new()));
+        home.facts.investment[IRA] = HELD;
+        let month = death + 1 + dice.below(12) as u32;
+        assert_eq!(tax(&home), tax(&moving(&home, month, IRA, 0, n)));
     });
 }
 
@@ -256,7 +275,7 @@ fn an_investment_coming_back_is_not_income() {
 fn canada_credits_no_more_than_the_us_took() {
     whatever_the_household(1, &INCOME[1..], |_, mut home| {
         for carry in &mut home.facts.before {
-            *carry = carry_none(carry.investment.len());
+            *carry = carry_none();
         }
         let alone = |country: Country| {
             let mut home = home.clone();

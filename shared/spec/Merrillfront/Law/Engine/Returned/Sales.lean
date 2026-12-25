@@ -96,8 +96,8 @@ def classification (c : Classification) : StockSales.Classification :=
 section Stages
 
 variable {n : ℕ} {year : TaxYear} (g : Given (Fin n) ℕ) (us : TaxTreatment year (Fin n) Wrapper Status US.Rates)
-  (ca : TaxTreatment year (Fin n) Wrapper Status Canada.Rates) (paid : Fin n → List (Payment (Fin n) ℕ Item))
-  (gu gc : Fin n → ℤ) (sales : Fin n → List StockSales.Disposition) (cs : Fin n → Carry ℕ)
+  (ca : TaxTreatment year (Fin n) Wrapper Status Canada.Rates) (paid : Fin n → List (Payment (Fin n) ℕ Item × Option US.Distribution))
+  (gu gc : Fin n → ℤ) (sales : Fin n → List StockSales.Disposition) (cs : Fin n → Carry)
 
 /-- A person's row, and the law's. -/
 def row (o : MemberSales) := (sourced o.sourced, baskets o.opening, fromUS.map (onKind o.treaty), baskets o.canada_paid)

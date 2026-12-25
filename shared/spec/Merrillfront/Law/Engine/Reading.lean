@@ -347,15 +347,17 @@ def shelters (s : taxes.Shelters) : Wrapper → Bool
 def wrappers (w : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : Wrapper := (w.val.map wrapper).getD a .ordinary
 
 /-- What a person carries. -/
-def carry (c : taxes.returns.Carry) : Carry ℕ where
+def carry (c : taxes.returns.Carry) : Carry where
   foreign := perCategory (perSource carried) c.foreign
-  investment a := (nums c.investment).getD a 0
   minimum := forward 7 c.minimum
   rrspRoom := c.rrsp_room.val
   owing := c.owing.val
   usLosses := losses c.us_losses
   canadaLosses := c.canada_losses.val
   gifts := forward 5 c.gifts
+
+/-- The investment in each account's contract. -/
+def invested (v : alloc.vec.Vec U128) (a : ℕ) : ℕ := (nums v).getD a 0
 
 /-- What the household chooses of a person's gifts in Canada. -/
 def giftClaim (n : ℕ) (c : taxes.returns.GiftClaim) : Canada.GiftClaim (Fin n) :=
@@ -406,6 +408,7 @@ def input (x : taxes.returns.Input) : Engine.Input where
   canadaGains p := (x.people.val[p.val]'(by simp)).canada_gains.val.map realized
   sales p := ((x.sales.val[p.val]?).map fun v => v.val.map disposition).getD []
   carried p := carry (x.people.val[p.val]'(by simp)).carried
+  investment := invested x.investment
   withheld p := (x.people.val[p.val]'(by simp)).withheld.val
 
 /-! ## The result -/
@@ -424,11 +427,11 @@ def canadaReturnOf (n : ℕ) (r : taxes.returns.CanadaReturn) : Option (CanadaRe
 
 /-- What each of `n` people carries out, by their place in the list; nothing
 past its end. -/
-def carriedOut (n : ℕ) (cs : alloc.vec.Vec taxes.returns.Carry) (p : Fin n) : Carry ℕ :=
+def carriedOut (n : ℕ) (cs : alloc.vec.Vec taxes.returns.Carry) (p : Fin n) : Carry :=
   (cs.val.map carry).getD p.val Carry.none
 
 def returns (n : ℕ) (r : taxes.returns.Returns) : Returns (Fin n) ℕ :=
-  ⟨r.us.val.map (usReturn n), r.canada.val.filterMap (canadaReturnOf n), carriedOut n r.carried,
+  ⟨r.us.val.map (usReturn n), r.canada.val.filterMap (canadaReturnOf n), carriedOut n r.carried, invested r.investment,
     fun p => ((r.sources.val[p.val]?).map sourced).getD noneSourced⟩
 
 def assessed (n : ℕ) (a : taxes.returns.Assessed) : Engine.Assessed (Fin n) :=

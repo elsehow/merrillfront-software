@@ -305,8 +305,6 @@ pub struct Person {
 pub struct Carry {
     pub passive: ForeignTax,
     pub general: ForeignTax,
-    /// By account.
-    pub investment: Map<u64>,
     pub minimum: Vec<u64>,
     pub rrsp_room: u64,
     pub owing: u64,
@@ -336,6 +334,9 @@ pub struct Unused {
 pub struct Account {
     pub owners: Vec<String>,
     pub kind: Kind,
+    /// What the US has already taxed of what is in it, as the first tax year
+    /// begins, in US cents.
+    pub investment: u64,
 }
 
 #[derive(Clone, Copy, Deserialize)]

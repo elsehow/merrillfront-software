@@ -27,6 +27,7 @@ fn facts() -> Facts {
         wrapper: vec![Wrapper::Ordinary, Wrapper::Ira],
         first: 2027,
         before: vec![],
+        investment: vec![],
         last_year: [0, 0],
     }
 }

@@ -149,13 +149,12 @@ theorem zeros {n : Usize} : taxes.returns.zeros n = .ok m → m.val = List.repli
     rintro (⟨h, a, ha, b, hb, rfl⟩ | ⟨h, rfl⟩) <;> simp_all
 
 /-- Whoever carries nothing in. -/
-theorem carry_none {n : Usize} {c : taxes.returns.Carry} : taxes.returns.carry_none n = .ok c → carry c = Law.Carry.none := by
+theorem carry_none {c : taxes.returns.Carry} : taxes.returns.carry_none = .ok c → carry c = Law.Carry.none := by
   unfold taxes.returns.carry_none taxes.returns.none_carried taxes.returns.none_from; back
-  rintro ⟨_, ⟨_, ⟨v, hv, rfl⟩, rfl⟩, i, hi, m, hm, g, hg, rfl⟩
+  rintro ⟨_, ⟨_, ⟨v, hv, rfl⟩, rfl⟩, m, hm, g, hg, rfl⟩
   simp only [carry, Law.Carry.none, Law.Carry.mk.injEq, forward_eq (n := 7) (l := m) (by simp [zeros hm]), forward_eq (n := 5) (l := g) (by simp [zeros hg])]
-  refine ⟨?_, ?_, by simp [Forward.none, nums, zeros hm], rfl, rfl, rfl, rfl, by simp [Forward.none, nums, zeros hg]⟩
-  · funext k s; cases k <;> cases s <;> simp [perCategory, perSource, carried, US.Carried.none, nums, zeros hv, years]
-  · funext a; simp [nums, zeros hi, List.getD_eq_getElem?_getD, List.getElem?_replicate]; split <;> rfl
+  refine ⟨?_, by simp [Forward.none, nums, zeros hm], rfl, rfl, rfl, rfl, by simp [Forward.none, nums, zeros hg]⟩
+  funext k s; cases k <;> cases s <;> simp [perCategory, perSource, carried, US.Carried.none, nums, zeros hv, years]
 
 theorem copied (hl : taxes.copy_list l = .ok m) {k : alloc.vec.Vec U128} (hk : k.val = m.val ++ [a]) : nums k = nums l ++ [a.val] := by
   simp [nums, hk, copy_list hl]

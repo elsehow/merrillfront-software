@@ -18,7 +18,7 @@ variable {f : Facts} {g : household.Facts} {r : household.Household} {h : Househ
 /-! ## The engine, for a list of people -/
 
 /-- What the engine is given of a person is what the statutes are. -/
-structure PersonIs (G : Given (Fin n) ℕ) (year : ℕ) (usGains caGains : Fin n → List (Merrillfront.Realized ℕ)) (carried : Fin n → Merrillfront.Law.Carry ℕ) (withheld : Fin n → ℕ)
+structure PersonIs (G : Given (Fin n) ℕ) (year : ℕ) (usGains caGains : Fin n → List (Merrillfront.Realized ℕ)) (carried : Fin n → Merrillfront.Law.Carry) (withheld : Fin n → ℕ)
     (w : taxes.returns.Person) (p : Fin n) : Prop where
   facts : RustTaxes.facts n w.facts = G.facts p
   born : RustTaxes.date w.born = G.born p
@@ -34,8 +34,8 @@ structure PersonIs (G : Given (Fin n) ℕ) (year : ℕ) (usGains caGains : Fin n
 
 theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year : ℕ} {G : Given (Fin n) ℕ}
     {us : TaxTreatment ⟨year⟩ (Fin n) Wrapper Status US.Rates} {ca : TaxTreatment ⟨year⟩ (Fin n) Wrapper Status Canada.Rates}
-    {usGains caGains : Fin n → List (Merrillfront.Realized ℕ)} {sales : Fin n → List StockSales.Disposition} {carried : Fin n → Merrillfront.Law.Carry ℕ} {withheld : Fin n → ℕ}
-    {R : Returns (Fin n) ℕ} (page : R = Returns.of G us ca (X.paid.val.filterMap (RustTaxes.payment n)) usGains caGains sales carried)
+    {usGains caGains : Fin n → List (Merrillfront.Realized ℕ)} {sales : Fin n → List StockSales.Disposition} {carried : Fin n → Merrillfront.Law.Carry} {withheld : Fin n → ℕ}
+    {R : Returns (Fin n) ℕ} (page : R = Returns.of G us ca (X.paid.val.filterMap (RustTaxes.payment n)) usGains caGains sales carried (RustTaxes.invested X.investment))
     (people : List.Forall₂ (PersonIs G year usGains caGains carried withheld) X.people.val (List.finRange n))
     (sold : List.Forall₂ (fun v p => v.val.map RustTaxes.disposition = sales p) X.sales.val (List.finRange n))
     (now : X.year.val = year) (wrapper : G.wrapper = RustTaxes.wrappers X.wrappers)
@@ -327,6 +327,7 @@ structure Lawful (g : household.Facts) (f : Facts) : Prop extends Told g f where
   /-- An account past the end of the list is an ordinary one. -/
   wrappers : f.wrapper = RustTaxes.wrappers g.wrapper
   before : ∀ p c, g.before.val[p]? = some c → RustTaxes.carry c = f.before p
+  investment : f.investment = RustTaxes.invested g.investment
   figures : f.figures = indexed (asset 1) (asset 2) (asset 3)
   /-- Figures after 2027 follow from that year's prices, so the records begin by then. -/
   early : f.first ≤ 2027
@@ -357,13 +358,14 @@ theorem year_at {y : Usize} {o : household.Year} (at_ : r.years.val[y.val]? = so
 
 include is told in
 theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val + y.val ≤ r.month.val / 12)
-    (carries : ∀ (who : Usize) c (p : who.val < f.people), law.carried r g y who = .ok c → RustTaxes.carry c = f.carried h (f.first + y.val) ⟨who.val, p⟩)
+    (carries : ∀ (who : Usize) c (p : who.val < f.people), law.carried r g y who = .ok c → RustTaxes.carry c = (f.carried h (f.first + y.val)).1 ⟨who.val, p⟩)
+    (invested : ∀ v, law.investment r g y = .ok v → RustTaxes.invested v = (f.carried h (f.first + y.val)).2)
     (run : law.returns_of r g y = .ok a) : let year := f.first + y.val; let R := f.returnsOf h year; let withheld := fun p : f.Member => Facts.held h (.withheld .canada year p)
-    RustTaxes.assessed f.people a = ⟨R, R.refund, Engine.usBase R, Engine.canadaBase (f.figures year (Facts.prices h)).canada R withheld (f.carried h year),
+    RustTaxes.assessed f.people a = ⟨R, R.refund, Engine.usBase R, Engine.canadaBase (f.figures year (Facts.prices h)).canada R withheld (f.carried h year).1,
       Engine.carriedOut R withheld⟩ ∧ ∀ u c, taxes.returns.net_due a.year a.refund = .ok (u, c) → u.val = f.ofYear h year .us ∧ c.val = f.ofYear h year .canada := by
   intro year R withheld
   revert run; unfold law.returns_of; back'
-  rintro ⟨_, rfl, i, hi, o, ho, _, -, uf, cr, hf, _, rfl, ps, hps, _, hw, _, hp, ss, hs, run⟩
+  rintro ⟨_, rfl, i, hi, o, ho, _, -, uf, cr, hf, _, rfl, ps, hps, _, hw, _, hp, inv, hi', ss, hs, run⟩
   rw [copied fun _ => rfl, Result.ok.injEq] at hw hp; subst hw hp
   have hi : i.val = year := by rw [hi, year_fits begun, ← told.first]
   have now := year_at is ho
@@ -373,8 +375,8 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
     rw [List.filterMap_map, List.filterMap_flatMap, during, List.flatMap_map] at this
     exact this.symm
   have figures := (congrFun (congrFun told.figures i.val) (Facts.prices h)).trans (Figures.figures_is is told.toTold hf)
-  refine (engine_is (X := ⟨_, _, _, _, _, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (caGains := ?caGains) (sales := ?sales) ?page ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
-  case page => simp only [R, Facts.returnsOf, Facts.returns]; rw [paid, sales_in now]
+  refine (engine_is (X := ⟨_, _, _, _, _, _, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (caGains := ?caGains) (sales := ?sales) ?page ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
+  case page => simp only [R, Facts.returnsOf, Facts.returns]; rw [paid, sales_in now, ← invested _ hi']
   · refine table_loop (List.finRange f.people) (·.2.val) (·.1.val) (·.val) _ ?_ hps (by simp)
     rintro ⟨out, who⟩ o'; unfold law.people_loop.body; back
     rintro (⟨lt, c, hc, p, hp, out', ho', who', hw, rfl⟩ | ⟨lt, rfl⟩)

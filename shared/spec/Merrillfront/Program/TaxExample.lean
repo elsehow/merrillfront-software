@@ -30,6 +30,7 @@ def facts : Facts where
   loonie
   first := 2026
   before _ := .none
+  investment _ := 0
   lastYear _ := 0
   figures := indexed loonie (.other 2) (.other 3)
 
@@ -67,13 +68,14 @@ example : (facts.returnsOf widowed 2026).us.map (·.filing) = [.joint] ∧ ∀ r
 
 def par : Market := market 1
 
-/-- Carl, and what he carries into 2026. -/
-def alone (before : Merrillfront.Law.Carry Account) : Facts := { facts with
-  people := 1, spouse := fun _ => none, joint := false, opener := fun _ => ann, before := fun _ => before }
+/-- Carl. -/
+def alone : Facts := { facts with
+  people := 1, spouse := fun _ => none, joint := false, opener := fun _ => ann }
 
 /-- $10,000 out of an IRA of $50,000, half of which he paid tax on before: each country includes $5,000 of it (treaty Art. XVIII(1)). -/
 example :
-    let f : Facts := { alone { (Merrillfront.Law.Carry.none : Merrillfront.Law.Carry Account) with investment := fun _ => 2500000 } with
+    let f : Facts := { alone with
+      investment := fun _ => 2500000
       wrapper := fun a => if a = ira then .ira else .ordinary }
     let h : Tax.Household := ⟨[⟨2026 * 12, par, .other 0, [⟨ira, .dollar, 5000000⟩]⟩,
       ⟨2026 * 12, par, .move, [⟨ira, .dollar, -1000000⟩, ⟨bank, .dollar, 1000000⟩]⟩], 2027 * 12, par⟩
@@ -83,7 +85,7 @@ example :
 (treaty Art. XVIII(2)(a)). -/
 example :
     let h : Tax.Household := ⟨[⟨2026 * 12, par, .received .usPension ann, [⟨bank, .dollar, 20000000⟩]⟩], 2027 * 12, par⟩
-    let r := (alone .none).returnsOf h 2026
+    let r := alone.returnsOf h 2026
     r.canada.map (fun c => (c.filed.income.pension, c.contributions)) = [(20000000, 0)] ∧ r.us.map (·.due) = [3000000] := by decide +kernel
 
 /-! ## After 2027 -/

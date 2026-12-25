@@ -732,7 +732,7 @@ fn worked_year() -> Input {
             canada_gains: gains,
             carried: returns::Carry {
                 owing,
-                ..carry_none(4)
+                ..carry_none()
             },
             withheld,
             claim: returns::GiftClaim {
@@ -776,6 +776,7 @@ fn worked_year() -> Input {
         ]),
         us_figures: us2026(),
         canada_rates: canada2026(),
+        investment: vec![0; 4],
         paid: vec![
             Payment {
                 person: ADA,

@@ -28,6 +28,7 @@ def facts : Facts where
   loonie
   first := 2027
   before _ := .none
+  investment _ := 0
   lastYear _ := 0
   figures _ _ := ⟨Merrillfront.Law.US.rates2026, Merrillfront.Law.Canada.rates2026⟩
 

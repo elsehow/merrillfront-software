@@ -289,7 +289,7 @@ variable (hr : List.Forall₂ (ReportOf g us ca) rs.val (List.finRange x.people.
 include hr
 
 theorem gifts_of_ {r : alloc.vec.Vec U128 × U128} (hq : q.val = Q.val) :
-    gifts_of x rs q = .ok r → GiftsOf r (Returns.giftsOf (input x).carried (paidIn x) Q) := by
+    gifts_of x rs q = .ok r → GiftsOf r (Returns.giftsOf (input x).carried (Returns.Stage.payments (paidIn x g)) Q) := by
   unfold gifts_of; back; rintro ⟨w, hw, v, hv, y, hy, a, ha, rfl⟩
   rw [hq] at hw hy
   have hy := table_at hr hy; have ha := given_of Q ha
@@ -305,7 +305,7 @@ theorem none_ {v : alloc.vec.Vec U128} (h : taxes.returns.zeros 5#usize = .ok v)
   have := Carry.zeros h; simp [GiftsOf, this, Carry.forward_eq, Forward.none, nums]
 
 theorem own_gifts_ {r : alloc.vec.Vec U128 × U128} (hc : c.val = C.val) :
-    own_gifts x rs c = .ok r → GiftsOf r (Returns.ownGifts g ca (input x).carried (paidIn x) C) := by
+    own_gifts x rs c = .ok r → GiftsOf r (Returns.ownGifts g ca (input x).carried (Returns.Stage.payments (paidIn x g)) C) := by
   unfold own_gifts; back; rintro ⟨i, hi, h⟩
   have hi := claimant_ hd hn hc hi
   simp only [UScalar.eq_equiv, hi, hc, ← Fin.ext_iff] at h
@@ -315,7 +315,7 @@ theorem own_gifts_ {r : alloc.vec.Vec U128 × U128} (hc : c.val = C.val) :
   · rw [ite_eq_right e]; exact none_ hv
 
 theorem partner_gifts_ {r : alloc.vec.Vec U128 × U128} (hc : c.val = C.val) :
-    partner_gifts x rs c = .ok r → GiftsOf r (Returns.partnerGifts g ca (input x).carried (paidIn x) C) := by
+    partner_gifts x rs c = .ok r → GiftsOf r (Returns.partnerGifts g ca (input x).carried (Returns.Stage.payments (paidIn x g)) C) := by
   unfold partner_gifts; back; rintro ⟨o, ho, h⟩
   have ho := partner_of_ hd hn hc ho
   unfold Returns.partnerGifts
@@ -328,7 +328,7 @@ theorem partner_gifts_ {r : alloc.vec.Vec U128 × U128} (hc : c.val = C.val) :
     exact gifts_of_ hd hn hr hs h
 
 theorem claimed_gifts_ {a : U128} (hc : c.val = C.val) :
-    claimed_gifts x rs c = .ok a → a.val = Returns.claimedGifts g ca (input x).carried (paidIn x) C := by
+    claimed_gifts x rs c = .ok a → a.val = Returns.claimedGifts g ca (input x).carried (Returns.Stage.payments (paidIn x g)) C := by
   unfold claimed_gifts; back
   rintro ⟨v, i, hv, w, j, hw, a1, h1, a2, h2, b1, h3, b2, h4, m, hm, p, hp, h⟩
   have hv := own_gifts_ hd hn hr hc hv; have hw := partner_gifts_ hd hn hr hc hw
@@ -341,7 +341,7 @@ theorem claimed_gifts_ {a : U128} (hc : c.val = C.val) :
 theorem gifts_out_ (ok : canadaRatesOk x.canada_rates) {r : alloc.vec.Vec U128 × taxes.schedule.Moved} {fs : alloc.vec.Vec taxes.canada.Return} {T : Fin x.people.length → ℕ}
     (hf : ∀ p y, fs.val[p.val]? = some y → (canadaReturn y).totalGifts (canadaRates x.canada_rates) = T p)
     (hq : q.val = Q.val) : gifts_out x rs fs q = .ok r →
-    (forward 5 r.1, forwardMoved r.2) = Returns.giftsOut g ca (input x).carried (paidIn x) T Q := by
+    (forward 5 r.1, forwardMoved r.2) = Returns.giftsOut g ca (input x).carried (Returns.Stage.payments (paidIn x g)) T Q := by
   unfold gifts_out; back
   rintro ⟨c, hc, v, i, hv, w, j, hw, y, hy, t, ht, m, m', n, n', hm, h⟩
   have hc := claimant_ hd hn hq hc

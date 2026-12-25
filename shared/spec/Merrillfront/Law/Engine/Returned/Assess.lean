@@ -44,12 +44,12 @@ theorem map_of {α β γ : Type} {l : List α} {l' : List β} {f : α → γ} {f
   induction h <;> simp_all
 
 theorem assemble_ (hd : (input x).Describes g us ca) {r : taxes.returns.Returns} : taxes.returns.assemble x = .ok r →
-    returns x.people.length r = Returns.of g us ca (input x).paid (input x).usGains (input x).canadaGains (input x).sales (input x).carried ∧
+    returns x.people.length r = Returns.of g us ca (input x).paid (input x).usGains (input x).canadaGains (input x).sales (input x).carried (input x).investment ∧
       (∀ u ∈ r.us.val, ∀ m ∈ u.carried.val, m.1.val < x.people.length) ∧ r.carried.val.length = x.people.length := by
   unfold taxes.returns.assemble; back
-  rintro ⟨_, hc, rs, hrs, v, hv, gs, hgs, ms, hms, rows, hrows, ur, hur, w, hw, cr, hcr, co, hco, so, hso, rfl⟩
+  rintro ⟨_, hc, rs, inv, hrs, v, hv, gs, hgs, ms, hms, rows, hrows, ur, hur, w, hw, cr, hcr, co, hco, so, hso, rfl⟩
   obtain ⟨okf, okr, hn⟩ := check hc
-  have hrs := all_reported hd hrs
+  obtain ⟨hrs, hi⟩ := all_reported hd hrs
   have hv := filers_ hd true hv; have hw := filers_ hd false hw
   have hgs := us_groups_ hd hn hv hgs
   have hms := Treaty.members_ hd hrs hn ⟨okf, okr⟩ hgs hms
@@ -57,10 +57,10 @@ theorem assemble_ (hd : (input x).Describes g us ca) {r : taxes.returns.Returns}
   have hur := us_returns_ hd hn ⟨okf, hd.usFigures⟩ hrows hms hgs hur
   have us_ := map_of (hur.imp fun _ _ h => h.1)
   have hcr := canada_returns_ hd hn okr hrs hms hw hcr
-  have hco := all_carried_out_ hd hrs us_ hcr hco
+  have hco := all_carried_out_ hd us_ hcr hco
   have hso := sourced_ hrows hso
   refine ⟨?_, ?_, by simpa using hco.length_eq⟩
-  · refine (Returns.mk.injEq ..).mpr ⟨us_, hcr, ?_, ?_⟩
+  · refine (Returns.mk.injEq ..).mpr ⟨us_, hcr, ?_, hi, ?_⟩
     · funext p; exact (by simp [carriedOut] : carriedOut _ co p = _).trans (table_get hco Carry.none p)
     · funext p; exact table_get hso _ p
   · intro u hu m hm
@@ -145,9 +145,9 @@ theorem owing_of_ {c : Option taxes.returns.CanadaReturn} {D : Option (CanadaRet
   · intro run; obtain ⟨c', _, hc, e, _⟩ := canada_owing_ run; obtain rfl := Option.some.inj (hc.symm.trans h); exact e
 
 theorem copy_carry_ {c d : taxes.returns.Carry} {w : U128} : copy_carry c w = .ok d → carry d = { carry c with owing := w.val } := by
-  unfold copy_carry; back; rintro ⟨f, hf, i, hi, m, hm, k, hk, rfl⟩
+  unfold copy_carry; back; rintro ⟨f, hf, m, hm, k, hk, rfl⟩
   have hf := left_ hf
-  exact (Carry.mk.injEq ..).mpr ⟨hf, by simp [carry, nums, Carry.copy_list hi], by simp [carry, forward, nums, Carry.copy_list hm], rfl, rfl, rfl, rfl,
+  exact (Carry.mk.injEq ..).mpr ⟨hf, by simp [carry, forward, nums, Carry.copy_list hm], rfl, rfl, rfl, rfl,
     by simp [carry, forward, nums, Carry.copy_list hk]⟩
 
 theorem settled_ (hl : r.carried.val.length = x.people.length) {o : alloc.vec.Vec taxes.returns.Carry} (run : settled x r = .ok o) :

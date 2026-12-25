@@ -47,9 +47,9 @@ fn wrapper(k: input::Kind) -> Wrapper {
 }
 
 /// Nothing carried is said by `null`.
-fn carry(c: Option<&input::Carry>, names: &Names) -> Result<Carry, String> {
+fn carry(c: Option<&input::Carry>) -> Result<Carry, String> {
     let Some(c) = c else {
-        return Ok(carry_none(names.accounts.len()));
+        return Ok(carry_none());
     };
     let all = |list: &[u64], years| {
         if list.len() == years {
@@ -72,16 +72,11 @@ fn carry(c: Option<&input::Carry>, names: &Names) -> Result<Carry, String> {
             resourced: unused(&f.resourced)?,
         })
     };
-    let mut investment = vec![0; names.accounts.len()];
-    for (account, n) in &c.investment {
-        investment[place(&names.accounts, account)?] = (*n).into();
-    }
     Ok(Carry {
         foreign: PerCategory {
             passive: foreign(&c.passive)?,
             general: foreign(&c.general)?,
         },
-        investment,
         minimum: all(&c.minimum, 7)?,
         rrsp_room: c.rrsp_room.into(),
         owing: c.owing.into(),
@@ -124,8 +119,9 @@ fn facts(h: &input::Household, names: &Names) -> Result<Facts, String> {
         wrapper: h.accounts.values().map(|a| wrapper(a.kind)).collect(),
         first: h.first_tax_year,
         before: (people.iter())
-            .map(|p| carry(p.carried_in.as_ref(), names))
+            .map(|p| carry(p.carried_in.as_ref()))
             .collect::<Result<_, _>>()?,
+        investment: h.accounts.values().map(|a| a.investment.into()).collect(),
         last_year: [h.instalments_on.us.into(), h.instalments_on.canada.into()],
     };
     if !(ENACTED - 1..=ENACTED).contains(&facts.first) {

@@ -24,13 +24,27 @@ pub struct Row {
     pub source: Source,
 }
 
-/// The payments to and from `p` dated in `year` (`Returns.paidTo`).
-pub fn paid_to(year: u128, paid: &Vec<Payment>, p: usize) -> Vec<Payment> {
+/// The payments dated in `year`.
+fn dated(year: u128, paid: &Vec<Payment>) -> Vec<Payment> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < paid.len() {
         let x = paid[i];
-        if x.person == p && x.date.year == year {
+        if x.date.year == year {
+            out.push(x);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The payments to and from `p`.
+fn paid_to(paid: &Vec<Payment>, p: usize) -> Vec<Payment> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < paid.len() {
+        let x = paid[i];
+        if x.person == p {
             out.push(x);
         }
         i += 1;
@@ -246,23 +260,19 @@ pub fn past59(born: &Date, date: &Date) -> bool {
 
 /// The retirement distribution a payment is, if it is one, with `investment`
 /// in the contract of its account (`Returns.distribution`).
-fn distribution(
-    wrappers: &Vec<Wrapper>,
-    born: &Date,
-    abroad: bool,
-    investment: u128,
-    x: &Payment,
-) -> Option<Distribution> {
+fn distribution(input: &Input, investment: u128, x: &Payment) -> Option<Distribution> {
+    let person = &input.people[x.person];
+    let abroad = person.facts.status.resident_in_canada;
     let (item, plan, investment, aged) = match x.flow {
         Flow::Withdrawn(worth) => {
-            let from = wrapper(wrappers, x.account);
+            let from = wrapper(&input.wrappers, x.account);
             match pension(from) {
                 None => return None,
                 Some(us_plan) => (
                     treaty::Item::Pensions(us_plan, false),
                     plan(from, worth, x.amount),
                     investment,
-                    past59(born, &x.date),
+                    past59(&person.born, &x.date),
                 ),
             }
         }
@@ -322,37 +332,34 @@ fn included(wrappers: &Vec<Wrapper>, x: &Payment, d: &Option<Distribution>) -> u
     }
 }
 
-/// A person's retirement distributions in the year, what Canada includes of
-/// each payment, and the investment in each account's contract left after them
-/// (`Returns.distributions`).
+/// Everyone's payments `xs` in order: each retirement distribution and whose it
+/// is, what Canada includes of each payment, and the investment in each
+/// account's contract left after them (`Returns.distributions`).
 fn distributions(
-    wrappers: &Vec<Wrapper>,
-    born: &Date,
-    abroad: bool,
-    investment: &Vec<u128>,
+    input: &Input,
     xs: &Vec<Payment>,
     canadian: &Vec<Payment>,
-) -> (Vec<Distribution>, Vec<Payment>, Vec<u128>) {
+) -> (Vec<(usize, Distribution)>, Vec<Payment>, Vec<u128>) {
     assert!(canadian.len() == xs.len());
     let mut out = Vec::new();
     let mut seen = Vec::new();
-    let mut investment = copy_list(investment);
+    let mut investment = copy_list(&input.investment);
     let mut i = 0;
     while i < xs.len() {
         let x = &xs[i];
         let held = investment_in(&investment, x.account);
-        let d = distribution(wrappers, born, abroad, held, x);
+        let d = distribution(input, held, x);
         let mut c = canadian[i];
-        c.amount = included(wrappers, &c, &d);
+        c.amount = included(&input.wrappers, &c, &d);
         seen.push(c);
         let excluded = match d {
             None => 0,
             Some(d) => {
-                out.push(d);
+                out.push((x.person, d));
                 us::excluded(&d)
             }
         };
-        let left = sub(held + premium(wrappers, x), excluded);
+        let left = sub(held + premium(&input.wrappers, x), excluded);
         if x.account < investment.len() {
             investment[x.account] = left;
         } else {
@@ -361,6 +368,20 @@ fn distributions(
         i += 1;
     }
     (out, seen, investment)
+}
+
+/// A person's.
+fn distributions_to(all: &Vec<(usize, Distribution)>, p: usize) -> Vec<Distribution> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < all.len() {
+        let (who, d) = all[i];
+        if who == p {
+            out.push(d);
+        }
+        i += 1;
+    }
+    out
 }
 
 /// What a country taxes of a person's record of gains in `year`, in the
@@ -380,13 +401,12 @@ fn taxed(year: u128, s: &Shelters, wrappers: &Vec<Wrapper>, rs: &Vec<Realized>) 
 
 /// A person's payments of the year, and what each country reads of them; the
 /// gain each country's record realized for them (`Stage.xsUS`, `xsCA`); and
-/// their retirement distributions, with the investment left (`Stage.plans`).
+/// their retirement distributions.
 /// Canada reads its own list of the payments, `canadian`.
 pub struct Reported {
     pub paid: Vec<Payment>,
     pub canadian: Vec<Payment>,
     pub distributions: Vec<Distribution>,
-    pub investment: Vec<u128>,
     pub us: Vec<Row>,
     pub canada: Vec<Row>,
     pub us_gain: i128,
@@ -394,16 +414,22 @@ pub struct Reported {
 }
 
 /// What was reported of `p` in the year. Canada counts a loss on securities
-/// given with their other capital losses (`Returns.of`).
-pub fn reported(input: &Input, canadian: &Vec<Payment>, p: usize) -> Reported {
+/// given with their other capital losses (`Returns.of`). `seen` is what Canada
+/// includes of each payment.
+fn reported(
+    input: &Input,
+    paid: &Vec<Payment>,
+    canadian: &Vec<Payment>,
+    distributions: &Vec<(usize, Distribution)>,
+    seen: &Vec<Payment>,
+    p: usize,
+) -> Reported {
     let person = &input.people[p];
     let abroad = person.facts.status.resident_in_canada;
     let w = &input.wrappers;
-    let paid = paid_to(input.year, &input.paid, p);
-    let canadian = paid_to(input.year, canadian, p);
-    let held = &person.carried.investment;
-    let (distributions, seen, investment) =
-        distributions(w, &person.born, abroad, held, &paid, &canadian);
+    let paid = paid_to(paid, p);
+    let canadian = paid_to(canadian, p);
+    let seen = paid_to(seen, p);
     let us = items(w, &input.us_shelters, &paid);
     let in_usd = items(w, &input.canada_shelters, &paid);
     let canada = items(w, &input.canada_shelters, &seen);
@@ -415,20 +441,22 @@ pub fn reported(input: &Input, canadian: &Vec<Payment>, p: usize) -> Reported {
         canada_gain: taxed(input.year, &input.canada_shelters, w, &person.canada_gains) - lost,
         paid,
         canadian,
-        distributions,
-        investment,
+        distributions: distributions_to(distributions, p),
     }
 }
 
-/// Everyone's.
-pub fn all_reported(input: &Input, canadian: &Vec<Payment>) -> Vec<Reported> {
+/// Everyone's, and the investment left in each account's contract.
+pub fn all_reported(input: &Input, canadian: &Vec<Payment>) -> (Vec<Reported>, Vec<u128>) {
+    let paid = dated(input.year, &input.paid);
+    let canadian = dated(input.year, canadian);
+    let (distributions, seen, investment) = distributions(input, &paid, &canadian);
     let mut out = Vec::new();
     let mut p = 0;
     while p < input.people.len() {
-        out.push(reported(input, canadian, p));
+        out.push(reported(input, &paid, &canadian, &distributions, &seen, p));
         p += 1;
     }
-    out
+    (out, investment)
 }
 
 /// `x`, arising at `s` alone.

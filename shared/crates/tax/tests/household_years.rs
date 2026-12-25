@@ -43,7 +43,8 @@ fn facts(joint: bool) -> Facts {
         joint,
         wrapper: [Wrapper::Ordinary, Wrapper::Ira, Wrapper::Rrsp].repeat(2),
         first: FIRST,
-        before: vec![carry_none(6); 2],
+        before: vec![carry_none(); 2],
+        investment: vec![0; 6],
         last_year: [0, 0],
     }
 }
@@ -172,7 +173,7 @@ fn finished_years_owe_what_the_tax_program_says() {
             let tax = dollars(closed.tax[0] + closed.tax[1]);
             assert_eq!(tax, json!(said.tax), "{joint} {year}");
             // It hears only of losses, and gives the US ones to the first person.
-            let out = std::mem::replace(&mut closed.carried, vec![carry_none(6); 2]);
+            let out = std::mem::replace(&mut closed.carried, vec![carry_none(); 2]);
             for (who, c) in out.iter().enumerate() {
                 closed.carried[who].canada_losses = c.canada_losses;
                 closed.carried[0].us_losses.short += c.us_losses.short;

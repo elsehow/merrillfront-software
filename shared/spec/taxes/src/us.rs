@@ -39,7 +39,7 @@ pub struct Exemption {
     pub phase_out_from: u128,
 }
 
-/// The US's figures for a tax year (`US.Figures`).
+/// The US's figures for a tax year (`US.Rates`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Figures {
     pub ordinary: PerFiling<Schedule>,

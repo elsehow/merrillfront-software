@@ -264,8 +264,8 @@ theorem group_at {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)} {
 section Bases
 
 variable {year : TaxYear} {g : Given (Fin n) ℕ} {us : TaxTreatment year (Fin n) Wrapper Status US.Rates}
-  {ca : TaxTreatment year (Fin n) Wrapper Status Canada.Rates} {paid : Fin n → List (Payment (Fin n) ℕ Item)}
-  {gu gc : Fin n → ℤ} {sales : Fin n → List StockSales.Disposition} {cs : Fin n → Carry ℕ}
+  {ca : TaxTreatment year (Fin n) Wrapper Status Canada.Rates} {paid : Fin n → List (Payment (Fin n) ℕ Item × Option US.Distribution)}
+  {gu gc : Fin n → ℤ} {sales : Fin n → List StockSales.Disposition} {cs : Fin n → Carry}
   {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)} {ms : alloc.vec.Vec taxes.returns.treaty_stage.Member}
   (hr : Table rows.val Sales.row (Sales.stageRow g us ca paid gu gc sales cs))
   (hg : gs.val.map group = (Stage.groups g us).map lawGroup)
@@ -361,7 +361,7 @@ variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
   {each : alloc.vec.Vec taxes.us.Totals} {lim : taxes.us.PerCategory (taxes.PerSource U128)} {p : Usize} {A P : Fin x.people.length}
   {c : taxes.us.Category} {s : taxes.Source} {k : List (Fin x.people.length)}
 
-local notation "Paid" => paidIn x
+local notation "Paid" => paidIn x g
 local notation "Cs" => Engine.Input.carried (input x)
 local notation "Sold" => Engine.Input.sales (input x)
 local notation "Tax" => Stage.canadaPaid g us ca Paid (usGain g us) (caGain g ca) Sold Cs
@@ -549,8 +549,8 @@ theorem basket_limits_ {f : US.Filing} {t : US.Totals} {a : U128} {l : taxes.us.
   funext s; cases s <;> simp [amounts, perSource, US.basketLimit, hw', hw'', ha, hw, USA.basket hu, USA.basket hu', hi, source]
 
 variable (hd : (input x).Describes g us ca) (hn : Named x) (hf : USA.FiguresOf us.rates x.us_figures)
-  (hr : Table rows.val Sales.row (Sales.stageRow g us ca (paidIn x) (usGain g us) (caGain g ca) (Engine.Input.sales (input x)) (Engine.Input.carried (input x))))
-  (hm : List.Forall₂ (Treaty.MemberOf g us ca (paidIn x) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))) ms.val (List.finRange x.people.length))
+  (hr : Table rows.val Sales.row (Sales.stageRow g us ca (paidIn x g) (usGain g us) (caGain g ca) (Engine.Input.sales (input x)) (Engine.Input.carried (input x))))
+  (hm : List.Forall₂ (Treaty.MemberOf g us ca (paidIn x g) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))) ms.val (List.finRange x.people.length))
 include hd hn hf hr hm
 
 /-- **One US return.** -/
