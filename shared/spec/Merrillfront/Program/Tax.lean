@@ -196,7 +196,8 @@ def replaced (h : Household) (s : Sale) : ℤ :=
     fun (e, _) => ((came e).filter (·.asset = s.asset)).elim 0 (·.amount)).sum
 
 /-- **Every sale so far.** A loss does not count on as many shares as were replaced (§ 1091; s. 54). We do not add it to the cost of
-their replacements, as the statutes do, so tax is never too low. -/
+their replacements, as the statutes do, so tax comes out too high, not too low. We count months, and the statutes 30 days: only a sale
+and a purchase around the end of February, at the end of January and the start of March, can be close enough and be missed. -/
 def sales (h : Household) : List Sale := (h.history.zipIdx.filterMap fun (e, i) => f.sale (h.history.take i) e).map fun s =>
   let counts := fun (gain : ℤ) => if gain < 0 then -(-gain * max 0 (s.shares - f.replaced h s) / s.shares) else gain
   { s with us := counts s.us, canada := counts s.canada }
