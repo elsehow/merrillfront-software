@@ -296,14 +296,14 @@ theorem with_loss {n o : foreign_tax_credit.PerCategory (taxes.PerSource U128)} 
 
 /-- A Rust tax with a limited credit. -/
 def limited (l : tax_return.Limited) : US.Limited :=
-  ⟨l.tax.val, l.income.val, l.taxed.val, l.gain.val, schedule l.rates, l.adjusted.val, l.subject⟩
+  ⟨l.tax.val, l.income.val, l.taxed.val, l.gain.val, schedule l.rates, l.subject⟩
 
 variable {l : tax_return.Limited} {l' : tax_return.Limit} {n : foreign_tax_credit.PerCategory (taxes.PerSource U128)}
 
 local notation "L" => limited l
 
 theorem limited_fields : (L).tax = l.tax.val ∧ (L).income = l.income.val ∧ (L).taxed = l.taxed.val ∧ (L).gain = l.gain.val ∧
-    (L).rates = schedule l.rates ∧ (L).adjusted = l.adjusted.val ∧ (L).subject = l.subject := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (L).rates = schedule l.rates ∧ (L).subject = l.subject := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 grind_pattern limited_fields => limited l
 
@@ -315,10 +315,6 @@ grind_pattern limited_fields => limited l
 
 variable (fy : FiguresOf Y y)
 include fy
-
-@[grind →] theorem counted_part (ok : scheduleOk S) : tax_return.counted_part y f t S a b = .ok v →
-    v.val = US.countedPart Y F T (schedule S) a.val b.val := by
-  runs tax_return.counted_part US.countedPart
 
 theorem regular : tax_return.regular y f t = .ok l → L = US.Limited.regular Y F T ∧ scheduleOk l.rates := by
   runs tax_return.regular US.Limited.regular, limited
@@ -342,8 +338,11 @@ include ok
 @[grind →] theorem adjusts : tax_return.adjusts y f t l = .ok o → o = decide (US.adjusts Y F T L P) := by
   runs tax_return.adjusts US.adjusts
 
+@[grind →] theorem uncounted : tax_return.uncounted y f t l a = .ok v → v.val = US.uncounted Y F T L a.val := by
+  runs tax_return.uncounted US.uncounted
+
 @[grind →] theorem less_uncounted : tax_return.less_uncounted y f t l n c s = .ok v → v.val = baskets n (category c) (source s) -
-    (US.gainPart L P (category c) (source s) - US.countedPart Y F T (L).rates (L).gain (US.gainPart L P (category c) (source s))) := by
+    US.uncounted Y F T L (US.gainPart L P (category c) (source s)) := by
   runs tax_return.less_uncounted
 
 theorem limit_income (ho : o = decide (US.adjusts Y F T L P)) : tax_return.limit_income y f t l o = .ok n →
@@ -352,12 +351,12 @@ theorem limit_income (ho : o = decide (US.adjusts Y F T L P)) : tax_return.limit
   unfold tax_return.limit_income; back
   rintro ⟨b, hb, h⟩; replace hb := bears_all hb
   funext c s; simp only [US.limitIncome, ho, limited_fields]
-  rcases h with ⟨ha, a, hl, ⟨hl', g, hg, e, he, k, hk, u, hu, m, hm, r, hr, h⟩ | ⟨hl', a, h1, b', h2, d, h3, e, h4, g, h5, i, h6, rfl⟩⟩ | ⟨ha, rfl⟩
+  rcases h with ⟨ha, a, hl, ⟨hl', g, hg, e, he, u, hu, m, hm, r, hr, h⟩ | ⟨hl', a, h1, b', h2, d, h3, e, h4, g, h5, i, h6, rfl⟩⟩ | ⟨ha, rfl⟩
   · rw [with_loss hb (loss_spread he) h]; grind
   · have := loss_applies hl
     have each {c s v} (h : tax_return.less_uncounted y f t l b c s = .ok v) := hb ▸ less_uncounted fy ok h
     cases c <;> cases s <;>
-      simp only [baskets, perCategory, amounts, perSource, each h1, each h2, each h3, each h4, each h5, each h6, category, source] <;> simp_all [limited_fields]
+      simp only [baskets, perCategory, amounts, perSource, each h1, each h2, each h3, each h4, each h5, each h6, category, source] <;> simp_all
   · simp_all
 
 theorem limit : tax_return.limit y f t l = .ok l' → l'.whole.val = US.limitWhole Y F T L P ∧ baskets l'.income = US.limitIncome Y F T L P := by

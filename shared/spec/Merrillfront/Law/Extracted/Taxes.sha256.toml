@@ -32,6 +32,6 @@
 "taxes/src/us/retirement.rs" = "365b127f49c5c5f2bbb863746e751412f4ede1d709ad72f18a9d0732dd5ae377"
 "taxes/src/us/social_security.rs" = "94148850deca86a91ddf1f82c2dbdcf1c9343758c08019ca13a616228ac7f95c"
 "taxes/src/us/stock_sales.rs" = "bc320856ba263f3862c638307b340ef78a3fbf75eac5585cef8fc86d52f39da9"
-"taxes/src/us/tax_return.rs" = "58941f68697d8d46e07168f701a69f5364f57b4acee0c787b70db05fbe30c7a8"
+"taxes/src/us/tax_return.rs" = "6cf65eeff40040b97f262a571c101e159b37563926fe2d1b8ade03acc434a1a2"
 "taxes/src/us/year.rs" = "83ae469a04d4b0d87b793398a23bce81f31730f04df14c0c091ff944fde5faa5"
-"Merrillfront/Law/Extracted/Taxes.lean" = "47f1cb633e0f5ee0089bc0a9f74909a2901d5b664889c2566a44ba40828cd8f6"
+"Merrillfront/Law/Extracted/Taxes.lean" = "e9a5a4b36362fa87ad2bc6aba01e60ec43db2fb9b4af94327794c70754d424a9"

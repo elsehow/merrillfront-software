@@ -4964,7 +4964,7 @@ def returns.Carry.Insts.CoreCloneClone.clone
   ok { us := c, canada := c1 }
 
 /-- [taxes::us::tax_return::Owed]
-    Source: 'src/us/tax_return.rs', lines 760:0-766:1
+    Source: 'src/us/tax_return.rs', lines 749:0-755:1
     Visibility: public -/
 structure us.tax_return.Owed where
   regular : Std.U128
@@ -5974,7 +5974,7 @@ def us.year.carried_on
   else ok out
 
 /-- [taxes::us::tax_return::Limit]
-    Source: 'src/us/tax_return.rs', lines 738:0-741:1
+    Source: 'src/us/tax_return.rs', lines 723:0-726:1
     Visibility: public -/
 structure us.tax_return.Limit where
   whole : Std.U128
@@ -6845,16 +6845,8 @@ def us.year.each
   us.year.each_loop of members rows basis (alloc.vec.Vec.new
     us.tax_return.Totals) 0#usize
 
-/-- [taxes::us::tax_return::preferred_total]:
-    Source: 'src/us/tax_return.rs', lines 567:0-569:1 -/
-def us.tax_return.preferred_total
-  (t : us.tax_return.Totals) : Result Std.U128 := do
-  let i ← all_sources t.preferred.passive
-  let i1 ← all_sources t.preferred.general
-  i + i1
-
 /-- [taxes::us::tax_return::Limited]
-    Source: 'src/us/tax_return.rs', lines 504:0-516:1
+    Source: 'src/us/tax_return.rs', lines 486:0-496:1
     Visibility: public -/
 structure us.tax_return.Limited where
   tax : Std.U128
@@ -6862,19 +6854,7 @@ structure us.tax_return.Limited where
   taxed : Std.U128
   gain : Std.U128
   rates : schedule.Schedule
-  adjusted : Std.U128
   subject : Bool
-
-/-- [taxes::us::tax_return::gain_part]:
-    Source: 'src/us/tax_return.rs', lines 572:0-574:1 -/
-def us.tax_return.gain_part
-  (t : us.tax_return.Totals) (l : us.tax_return.Limited)
-  (c : us.foreign_tax_credit.Category) (s : Source) :
-  Result Std.U128
-  := do
-  let i ← us.foreign_tax_credit.basket t.preferred c s
-  let i1 ← us.tax_return.preferred_total t
-  schedule.share l.gain i i1
 
 /-- [taxes::us::tax_return::gift_cap]:
     Source: 'src/us/tax_return.rs', lines 327:0-332:1 -/
@@ -7143,19 +7123,39 @@ def us.foreign_tax_credit.counted
   let i3 ← schedule.share tax part gain
   div i3 top
 
-/-- [taxes::us::tax_return::counted_part]:
-    Source: 'src/us/tax_return.rs', lines 485:0-500:1 -/
-def us.tax_return.counted_part
+/-- [taxes::us::tax_return::uncounted]:
+    Source: 'src/us/tax_return.rs', lines 584:0-590:1 -/
+def us.tax_return.uncounted
   (y : us.rates.Figures) (f : us.rates.Filing) (t : us.tax_return.Totals)
-  (rates : schedule.Schedule) (gain : Std.U128) (part : Std.U128) :
+  (l : us.tax_return.Limited) (part : Std.U128) :
   Result Std.U128
   := do
-  let s ← us.rates.filed y.capital_gains f
+  let rates ← us.rates.filed y.capital_gains f
   let i ← us.tax_return.regular_base y f t
-  us.foreign_tax_credit.counted rates.top s i gain part
+  let i1 ← us.foreign_tax_credit.counted l.rates.top rates i l.gain part
+  sub part i1
+
+/-- [taxes::us::tax_return::preferred_total]:
+    Source: 'src/us/tax_return.rs', lines 544:0-546:1 -/
+def us.tax_return.preferred_total
+  (t : us.tax_return.Totals) : Result Std.U128 := do
+  let i ← all_sources t.preferred.passive
+  let i1 ← all_sources t.preferred.general
+  i + i1
+
+/-- [taxes::us::tax_return::gain_part]:
+    Source: 'src/us/tax_return.rs', lines 549:0-551:1 -/
+def us.tax_return.gain_part
+  (t : us.tax_return.Totals) (l : us.tax_return.Limited)
+  (c : us.foreign_tax_credit.Category) (s : Source) :
+  Result Std.U128
+  := do
+  let i ← us.foreign_tax_credit.basket t.preferred c s
+  let i1 ← us.tax_return.preferred_total t
+  schedule.share l.gain i i1
 
 /-- [taxes::us::tax_return::less_uncounted]:
-    Source: 'src/us/tax_return.rs', lines 690:0-702:1 -/
+    Source: 'src/us/tax_return.rs', lines 676:0-687:1 -/
 def us.tax_return.less_uncounted
   (y : us.rates.Figures) (f : us.rates.Filing) (t : us.tax_return.Totals)
   (l : us.tax_return.Limited)
@@ -7164,9 +7164,8 @@ def us.tax_return.less_uncounted
   Result Std.U128
   := do
   let part ← us.tax_return.gain_part t l c s
-  let count ← us.tax_return.counted_part y f t l.rates l.gain part
   let i ← us.foreign_tax_credit.basket shares c s
-  let i1 ← sub part count
+  let i1 ← us.tax_return.uncounted y f t l part
   sub i i1
 
 /-- [taxes::us::tax_return::gross_in]:
@@ -7219,7 +7218,7 @@ def us.tax_return.gross
   i8 + i9
 
 /-- [taxes::us::tax_return::loss_spread]:
-    Source: 'src/us/tax_return.rs', lines 681:0-687:1 -/
+    Source: 'src/us/tax_return.rs', lines 667:0-673:1 -/
 def us.tax_return.loss_spread
   (f : us.rates.Filing) (t : us.tax_return.Totals) (whole : Std.U128) :
   Result Std.U128
@@ -7230,7 +7229,7 @@ def us.tax_return.loss_spread
   schedule.share i1 whole i2
 
 /-- [taxes::us::tax_return::loss_offset]:
-    Source: 'src/us/tax_return.rs', lines 612:0-614:1 -/
+    Source: 'src/us/tax_return.rs', lines 598:0-600:1 -/
 def us.tax_return.loss_offset
   (t : us.tax_return.Totals) : Result Std.U128 := do
   let i ← us.tax_return.preferred_total t
@@ -7239,7 +7238,7 @@ def us.tax_return.loss_offset
   min t.foreign_loss i2
 
 /-- [taxes::us::tax_return::basket_uncounted]:
-    Source: 'src/us/tax_return.rs', lines 630:0-633:1 -/
+    Source: 'src/us/tax_return.rs', lines 616:0-619:1 -/
 def us.tax_return.basket_uncounted
   (t : us.tax_return.Totals) (gain : Std.U128) (uncounted : Std.U128)
   (cell : Std.U128) :
@@ -7252,7 +7251,7 @@ def us.tax_return.basket_uncounted
   schedule.share part uncounted gain
 
 /-- [taxes::us::tax_return::with_loss]:
-    Source: 'src/us/tax_return.rs', lines 639:0-678:1 -/
+    Source: 'src/us/tax_return.rs', lines 625:0-664:1 -/
 def us.tax_return.with_loss
   (t : us.tax_return.Totals)
   (shares : us.foreign_tax_credit.PerCategory (PerSource Std.U128))
@@ -7301,7 +7300,7 @@ def us.tax_return.with_loss
     }
 
 /-- [taxes::us::tax_return::loss_uncounted]:
-    Source: 'src/us/tax_return.rs', lines 619:0-627:1 -/
+    Source: 'src/us/tax_return.rs', lines 605:0-613:1 -/
 def us.tax_return.loss_uncounted
   (t : us.tax_return.Totals) (top : Std.U128) (rates : schedule.Schedule)
   (below : Std.U128) (gain : Std.U128) :
@@ -7323,7 +7322,7 @@ def us.tax_return.loss_uncounted
   sub offset i9
 
 /-- [taxes::us::tax_return::loss_applies]:
-    Source: 'src/us/tax_return.rs', lines 607:0-609:1 -/
+    Source: 'src/us/tax_return.rs', lines 593:0-595:1 -/
 def us.tax_return.loss_applies (t : us.tax_return.Totals) : Result Bool := do
   if 0#u128 < t.foreign_loss
   then let i ← us.capital_loss.long_taxable t.capital
@@ -7368,7 +7367,7 @@ def us.tax_return.bears_all
   ok { passive := ps, general := ps1 }
 
 /-- [taxes::us::tax_return::limit_income]:
-    Source: 'src/us/tax_return.rs', lines 705:0-733:1 -/
+    Source: 'src/us/tax_return.rs', lines 690:0-718:1 -/
 def us.tax_return.limit_income
   (y : us.rates.Figures) (f : us.rates.Filing) (t : us.tax_return.Totals)
   (l : us.tax_return.Limited) (adjusts : Bool) :
@@ -7382,11 +7381,10 @@ def us.tax_return.limit_income
     then
       let rates ← us.rates.filed y.capital_gains f
       let i ← us.tax_return.loss_spread f t l.income
-      let i1 ← us.tax_return.counted_part y f t l.rates l.gain l.gain
-      let i2 ← sub l.gain i1
-      let i3 ← us.tax_return.regular_base y f t
-      let i4 ← us.tax_return.loss_uncounted t l.rates.top rates i3 l.gain
-      us.tax_return.with_loss t shares i l.gain i2 i4
+      let i1 ← us.tax_return.uncounted y f t l l.gain
+      let i2 ← us.tax_return.regular_base y f t
+      let i3 ← us.tax_return.loss_uncounted t l.rates.top rates i2 l.gain
+      us.tax_return.with_loss t shares i l.gain i1 i3
     else
       let i ←
         us.tax_return.less_uncounted y f t l shares
@@ -7493,7 +7491,7 @@ def us.rates.rate_at
 partial_fixpoint
 
 /-- [taxes::us::tax_return::minimum_rate]:
-    Source: 'src/us/tax_return.rs', lines 585:0-590:1 -/
+    Source: 'src/us/tax_return.rs', lines 562:0-567:1 -/
 def us.tax_return.minimum_rate
   (y : us.rates.Figures) (f : us.rates.Filing) (t : us.tax_return.Totals) :
   Result Std.U128
@@ -7507,7 +7505,7 @@ def us.tax_return.minimum_rate
   us.rates.rate_at s.bands 0#usize s.top i2
 
 /-- [taxes::us::tax_return::foreign_preferred]:
-    Source: 'src/us/tax_return.rs', lines 577:0-582:1 -/
+    Source: 'src/us/tax_return.rs', lines 554:0-559:1 -/
 def us.tax_return.foreign_preferred
   (t : us.tax_return.Totals) (l : us.tax_return.Limited) :
   Result Std.U128
@@ -7534,7 +7532,7 @@ def us.tax_return.highest_gain_rate : Result Std.U128 := do
   ok 280000#u128
 
 /-- [taxes::us::tax_return::elects_out]:
-    Source: 'src/us/tax_return.rs', lines 594:0-599:1 -/
+    Source: 'src/us/tax_return.rs', lines 571:0-576:1 -/
 def us.tax_return.elects_out
   (y : us.rates.Figures) (f : us.rates.Filing) (t : us.tax_return.Totals)
   (l : us.tax_return.Limited) :
@@ -7573,7 +7571,7 @@ def us.capital_gains.stacked
   i + i4
 
 /-- [taxes::us::tax_return::differential]:
-    Source: 'src/us/tax_return.rs', lines 554:0-564:1 -/
+    Source: 'src/us/tax_return.rs', lines 531:0-541:1 -/
 def us.tax_return.differential
   (y : us.rates.Figures) (f : us.rates.Filing) (t : us.tax_return.Totals)
   (l : us.tax_return.Limited) :
@@ -7590,7 +7588,7 @@ def us.tax_return.differential
   else ok false
 
 /-- [taxes::us::tax_return::adjusts]:
-    Source: 'src/us/tax_return.rs', lines 602:0-604:1 -/
+    Source: 'src/us/tax_return.rs', lines 579:0-581:1 -/
 def us.tax_return.adjusts
   (y : us.rates.Figures) (f : us.rates.Filing) (t : us.tax_return.Totals)
   (l : us.tax_return.Limited) :
@@ -7603,7 +7601,7 @@ def us.tax_return.adjusts
   else ok false
 
 /-- [taxes::us::tax_return::limit]:
-    Source: 'src/us/tax_return.rs', lines 744:0-750:1
+    Source: 'src/us/tax_return.rs', lines 729:0-739:1
     Visibility: public -/
 def us.tax_return.limit
   (y : us.rates.Figures) (f : us.rates.Filing) (t : us.tax_return.Totals)
@@ -7613,8 +7611,10 @@ def us.tax_return.limit
   let adjusts ← us.tax_return.adjusts y f t l
   if adjusts
   then
+    let i ← us.tax_return.uncounted y f t l l.gain
+    let i1 ← sub l.income i
     let pc ← us.tax_return.limit_income y f t l adjusts
-    ok { whole := l.adjusted, income := pc }
+    ok { whole := i1, income := pc }
   else
     let pc ← us.tax_return.limit_income y f t l adjusts
     ok { whole := l.income, income := pc }
@@ -7641,7 +7641,7 @@ def us.foreign_tax_credit.credit_on
   i6 + i7
 
 /-- [taxes::us::tax_return::limited_credit]:
-    Source: 'src/us/tax_return.rs', lines 753:0-756:1 -/
+    Source: 'src/us/tax_return.rs', lines 742:0-745:1 -/
 def us.tax_return.limited_credit
   (y : us.rates.Figures) (f : us.rates.Filing) (t : us.tax_return.Totals)
   (l : us.tax_return.Limited)
@@ -7681,7 +7681,7 @@ def us.tax_return.tentative_tax
   us.minimum_tax.tentative s s1 i i1 i2
 
 /-- [taxes::us::tax_return::minimum]:
-    Source: 'src/us/tax_return.rs', lines 536:0-551:1 -/
+    Source: 'src/us/tax_return.rs', lines 515:0-528:1 -/
 def us.tax_return.minimum
   (y : us.rates.Figures) (f : us.rates.Filing) (t : us.tax_return.Totals) :
   Result us.tax_return.Limited
@@ -7691,11 +7691,8 @@ def us.tax_return.minimum
   let i ← us.tax_return.preferred t
   let gain ← min i taxed
   let rates ← us.rates.filed y.minimum f
-  let i1 ← us.tax_return.counted_part y f t rates gain gain
-  let uncounted ← sub gain i1
-  let i2 ← us.tax_return.tentative_tax y f t
-  let i3 ← sub income uncounted
-  ok { tax := i2, income, taxed, gain, rates, adjusted := i3, subject := true }
+  let i1 ← us.tax_return.tentative_tax y f t
+  ok { tax := i1, income, taxed, gain, rates, subject := true }
 
 /-- [taxes::us::capital_gains::gains_tax]:
     Source: 'src/us/capital_gains.rs', lines 12:0-18:1
@@ -7726,7 +7723,7 @@ def us.tax_return.regular_tax
   us.capital_gains.gains_tax s s1 i i1
 
 /-- [taxes::us::tax_return::regular]:
-    Source: 'src/us/tax_return.rs', lines 519:0-533:1
+    Source: 'src/us/tax_return.rs', lines 499:0-512:1
     Visibility: public -/
 def us.tax_return.regular
   (y : us.rates.Figures) (f : us.rates.Filing) (t : us.tax_return.Totals) :
@@ -7737,20 +7734,8 @@ def us.tax_return.regular
   let i ← us.tax_return.preferred t
   let gain ← min i income
   let rates ← us.rates.filed y.ordinary f
-  let i1 ← us.tax_return.regular_base y f t
-  let i2 ← us.tax_return.counted_part y f t rates gain gain
-  let i3 ← i1 + i2
-  let i4 ← us.tax_return.tentative_tax y f t
-  ok
-    {
-      tax,
-      income,
-      taxed := income,
-      gain,
-      rates,
-      adjusted := i3,
-      subject := (tax < i4)
-    }
+  let i1 ← us.tax_return.tentative_tax y f t
+  ok { tax, income, taxed := income, gain, rates, subject := (tax < i1) }
 
 /-- [taxes::us::tax_return::additional]:
     Source: 'src/us/tax_return.rs', lines 431:0-433:1 -/
@@ -7801,7 +7786,7 @@ def us.tax_return.niit_on
   us.net_investment_income.niit f i i5
 
 /-- [taxes::us::tax_return::owed]:
-    Source: 'src/us/tax_return.rs', lines 775:0-788:1
+    Source: 'src/us/tax_return.rs', lines 764:0-777:1
     Visibility: public -/
 def us.tax_return.owed
   (y : us.rates.Figures) (f : us.rates.Filing) (t : us.tax_return.Totals)
@@ -8803,7 +8788,7 @@ def returns.refund (r : returns.Returns) : Result Std.U128 := do
   returns.refund_loop r 0#u128 0#usize
 
 /-- [taxes::us::tax_return::owed_total]:
-    Source: 'src/us/tax_return.rs', lines 769:0-771:1
+    Source: 'src/us/tax_return.rs', lines 758:0-760:1
     Visibility: public -/
 def us.tax_return.owed_total (o : us.tax_return.Owed) : Result Std.U128 := do
   let i ← sub o.regular o.credit

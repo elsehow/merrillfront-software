@@ -388,10 +388,6 @@ With it, the minimum tax's credit would read the regular tax's `limitIncome`. -/
 gain taxed at it. -/
 def highestGainRate : Rate := pct 28
 
-/-- How much of `part` of the gain `gain` a limit counts, for a tax with the schedule `rates` (`counted`). -/
-def countedPart (rates : Schedule) (gain part : ℕ) : ℕ :=
-  counted rates.top (y.capitalGains filing) (regularBase y filing t) gain part
-
 /-- **A tax whose foreign tax credit is limited**, before that credit. -/
 structure Limited where
   tax : ℕ
@@ -403,8 +399,6 @@ structure Limited where
   gain : ℕ
   /-- The tax's own rates, on the rest. The limit counts the gain over the highest of them. -/
   rates : Schedule
-  /-- The income, with the gain in it as a limit that adjusts it counts it. -/
-  adjusted : ℕ
   /-- Whether electing out turns on the minimum tax's rate too. -/
   subject : Bool
 
@@ -419,7 +413,6 @@ def Limited.regular : Limited :=
   let gain := min t.preferred (taxableIncome y filing t)
   { tax := regularTax y filing t, income := taxableIncome y filing t, taxed := taxableIncome y filing t, gain
     rates := y.ordinary filing
-    adjusted := regularBase y filing t + countedPart y filing t (y.ordinary filing) gain gain
     subject := regularTax y filing t < tentativeTax y filing t }
 
 /-- **The tentative minimum tax** (§59(a)(1)): its limit divides alternative minimum taxable income (Form
@@ -436,7 +429,6 @@ def Limited.minimum : Limited :=
   let gain := min t.preferred (taxableExcess y filing t)
   { tax := tentativeTax y filing t, income := amti y filing t, taxed := taxableExcess y filing t, gain
     rates := y.minimum filing
-    adjusted := amti y filing t - (gain - countedPart y filing t (y.minimum filing) gain gain)
     subject := true }
 
 variable (l : Limited) (pref : Category → Source → ℕ)
@@ -480,9 +472,14 @@ def adjusts : Prop := differential y filing t l ∧ ¬ electsOut y filing t l pr
 
 instance : Decidable (adjusts y filing t l pref) := by unfold adjusts; infer_instance
 
-/-- **The whole a limit divides by**: the income, or, if it adjusts the gain, the income with the gain so
-counted. -/
-def limitWhole : ℕ := if adjusts y filing t l pref then l.adjusted else l.income
+/-- What of `part` of the gain a limit that adjusts it does not count (`counted`): no rate of §1(h) is above a
+tax's own highest. -/
+def uncounted (part : ℕ) : ℕ :=
+  part - counted l.rates.top (y.capitalGains filing) (regularBase y filing t) l.gain part
+
+/-- **The whole a limit divides by**: the income, less, if it adjusts the gain, what of that it does not
+count. -/
+def limitWhole : ℕ := if adjusts y filing t l pref then l.income - uncounted y filing t l l.gain else l.income
 
 /-! ### A foreign capital loss
 
@@ -570,12 +567,11 @@ def withLoss (whole gain uncounted back : ℕ) : Category → Source → ℕ
 1116, line 17): its share of the income by gross income, less the part of its gain the limit does not count,
 with a foreign capital loss adjusted the same way (`withLoss`). -/
 def limitIncome (c : Category) (s : Source) : ℕ :=
-  let counts := countedPart y filing t l.rates l.gain
   if adjusts y filing t l pref ∧ lossApplies t then
-    withLoss filing t pref l.income l.gain (l.gain - counts l.gain)
+    withLoss filing t pref l.income l.gain (uncounted y filing t l l.gain)
       (lossUncounted t pref l.rates.top (y.capitalGains filing) (regularBase y filing t) l.gain) c s
   else if adjusts y filing t l pref then
-    bears filing t l.income c s - (gainPart l pref c s - counts (gainPart l pref c s))
+    bears filing t l.income c s - uncounted y filing t l (gainPart l pref c s)
   else bears filing t l.income c s
 
 variable (paid : Category → Source → ℕ)

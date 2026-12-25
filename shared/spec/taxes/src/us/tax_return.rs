@@ -481,24 +481,6 @@ fn highest_gain_rate() -> u128 {
     280000
 }
 
-/// How much of `part` of a gain a limit counts (`US.countedPart`).
-fn counted_part(
-    y: &Figures,
-    f: Filing,
-    t: &Totals,
-    rates: &Schedule,
-    gain: u128,
-    part: u128,
-) -> u128 {
-    counted(
-        rates.top,
-        filed(&y.capital_gains, f),
-        regular_base(y, f, t),
-        gain,
-        part,
-    )
-}
-
 /// A tax whose foreign tax credit is limited (`US.Limited`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limited<'a> {
@@ -509,8 +491,6 @@ pub struct Limited<'a> {
     /// The gain in that.
     gain: u128,
     rates: &'a Schedule,
-    /// The income with the gain as a limit that adjusts it counts it.
-    adjusted: u128,
     /// Whether electing out turns on the minimum tax's rate too.
     subject: bool,
 }
@@ -527,7 +507,6 @@ pub fn regular<'a>(y: &'a Figures, f: Filing, t: &Totals) -> Limited<'a> {
         taxed: income,
         gain,
         rates,
-        adjusted: regular_base(y, f, t) + counted_part(y, f, t, rates, gain, gain),
         subject: tax < tentative_tax(y, f, t),
     }
 }
@@ -538,14 +517,12 @@ fn minimum<'a>(y: &'a Figures, f: Filing, t: &Totals) -> Limited<'a> {
     let taxed = taxable_excess(y, f, t);
     let gain = min(preferred(t), taxed);
     let rates = filed(&y.minimum, f);
-    let uncounted = sub(gain, counted_part(y, f, t, rates, gain, gain));
     Limited {
         tax: tentative_tax(y, f, t),
         income,
         taxed,
         gain,
         rates,
-        adjusted: sub(income, uncounted),
         subject: true,
     }
 }
@@ -601,6 +578,15 @@ fn elects_out(y: &Figures, f: Filing, t: &Totals, l: &Limited) -> bool {
 /// Whether the limit adjusts the gain (`US.adjusts`).
 fn adjusts(y: &Figures, f: Filing, t: &Totals, l: &Limited) -> bool {
     differential(y, f, t, l) && !elects_out(y, f, t, l)
+}
+
+/// What of a part of the gain the limit does not count (`US.uncounted`).
+fn uncounted(y: &Figures, f: Filing, t: &Totals, l: &Limited, part: u128) -> u128 {
+    let rates = filed(&y.capital_gains, f);
+    sub(
+        part,
+        counted(l.rates.top, rates, regular_base(y, f, t), l.gain, part),
+    )
 }
 
 /// Whether a foreign capital loss is adjusted (`US.lossApplies`).
@@ -697,8 +683,7 @@ fn less_uncounted(
     s: Source,
 ) -> u128 {
     let part = gain_part(t, l, c, s);
-    let count = counted_part(y, f, t, l.rates, l.gain, part);
-    sub(basket(shares, c, s), sub(part, count))
+    sub(basket(shares, c, s), uncounted(y, f, t, l, part))
 }
 
 /// Each basket's income in a limit (`US.limitIncome`).
@@ -713,7 +698,7 @@ fn limit_income(y: &Figures, f: Filing, t: &Totals, l: &Limited, adjusts: bool) 
             &shares,
             loss_spread(f, t, l.income),
             l.gain,
-            sub(l.gain, counted_part(y, f, t, l.rates, l.gain, l.gain)),
+            uncounted(y, f, t, l, l.gain),
             loss_uncounted(t, l.rates.top, rates, regular_base(y, f, t), l.gain),
         )
     } else {
@@ -744,7 +729,11 @@ pub struct Limit {
 pub fn limit(y: &Figures, f: Filing, t: &Totals, l: &Limited) -> Limit {
     let adjusts = adjusts(y, f, t, l);
     Limit {
-        whole: if adjusts { l.adjusted } else { l.income },
+        whole: if adjusts {
+            sub(l.income, uncounted(y, f, t, l, l.gain))
+        } else {
+            l.income
+        },
         income: limit_income(y, f, t, l, adjusts),
     }
 }
