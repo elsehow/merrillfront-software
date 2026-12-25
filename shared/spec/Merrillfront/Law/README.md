@@ -18,6 +18,14 @@ is due, and what it does at a death, are beside it (`US/`, `Canada/`).
 Rates are for 2025, 2026 and 2027. A later year assumes an earlier year's law,
 indexed.
 
+A new year's figures are its `Rates` and nothing else. The dollar amounts beside
+the rules are ones their text gives as a number for every year, with no
+indexing: the capital loss allowed (§1211(b)), the social security bases
+(§86(c)), the net investment income thresholds (§1411(b)), where the seniors'
+deduction starts to phase out (§151(d)(5)(C)(iii)), the cap on gifts (§170(p)),
+the instalment thresholds (§6654(d)(1)(C)), the $20,000 of Treas. Reg.
+§1.904(b)-1(b)(3) and the treaty's $10,000 of wages (Art. XV(2)(a)).
+
 ## What is proved
 
 Whatever the [Rust tax engine](../../taxes/src) returns is `Returns.of` to the
@@ -68,7 +76,9 @@ Where the text is silent, ambiguous or was not supplied:
   hold nothing its owner paid tax on: if it does (§72(d)), both countries' tax
   comes out too high.
 * **Gifts.** Every charity is one both countries recognize. The US deduction
-  for those who do not itemize (§170(p)) is for a gift known to be of cash.
+  for those who do not itemize (§170(p)) is for a gift known to be of cash. It
+  began with 2026, but a 2025 return is allowed it here too: `finplan-tax` calls
+  no gift cash.
 * **Instalments.** The household pays the lesser of the year before's share and
   its estimate of the tax so far. This can be under the US safe harbour. The
   addition to tax and interest are not counted. Withholding counts on its date.
