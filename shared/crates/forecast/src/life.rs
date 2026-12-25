@@ -3,7 +3,7 @@
 use crate::input::{self, Map};
 use household::figures::{CANADIAN_PRICES, US_PRICES};
 use household::{DOLLAR, Household, LOONIE, Market, SCALE, Word};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 /// Of the price of one: the unit of every return, share and chance.
 pub const BILLION: u128 = 1_000_000_000;
@@ -63,7 +63,23 @@ impl States {
     }
 }
 
-/// So much from each month on (`input::Schedule`).
+/// So much from each month on, the first one no later than `start`.
+pub fn steps<M: Copy + Into<u32>, N: Copy>(
+    named: &BTreeMap<M, N>,
+    start: u32,
+) -> Result<Vec<(u32, N)>, String> {
+    let steps: Vec<_> = named.iter().map(|(m, n)| ((*m).into(), *n)).collect();
+    match steps.first() {
+        Some((m, _)) if *m <= start => Ok(steps),
+        _ => Err("a schedule that does not say how much from its first month".into()),
+    }
+}
+
+pub fn step<N: Copy>(steps: &[(u32, N)], month: u32) -> N {
+    steps[steps.partition_point(|(m, _)| *m <= month) - 1].1
+}
+
+/// `input::Schedule`.
 pub struct Schedule {
     since: Option<usize>,
     steps: Vec<(u32, u64)>,
@@ -71,25 +87,18 @@ pub struct Schedule {
 
 impl Schedule {
     pub fn read(s: &input::Schedule, names: &Names, today: u32) -> Result<Self, String> {
-        let (since, steps, start): (_, Vec<_>, _) = match s {
-            input::Schedule::From(steps) => {
-                (None, steps.iter().map(|(m, n)| (m.0, *n)).collect(), today)
+        let (since, steps) = match s {
+            input::Schedule::From(named) => (None, steps(named, today)?),
+            input::Schedule::Since(state, named) => {
+                (Some(place(&names.states, state)?), steps(named, 0)?)
             }
-            input::Schedule::Since(state, steps) => (
-                Some(place(&names.states, state)?),
-                steps.iter().map(|(m, n)| (*m, *n)).collect(),
-                0,
-            ),
         };
-        if steps.first().is_none_or(|(m, _)| *m > start) {
-            return Err("a schedule that does not say how much from its first month".into());
-        }
         Ok(Self { since, steps })
     }
 
     pub fn at(&self, states: &States, month: u32) -> u64 {
         let count = self.since.map_or(month, |s| month - states.changed[s]);
-        self.steps[self.steps.partition_point(|(m, _)| *m <= count) - 1].1
+        step(&self.steps, count)
     }
 
     pub fn most(&self) -> u64 {

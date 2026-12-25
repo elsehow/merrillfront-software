@@ -174,7 +174,7 @@ fn still(dollars: u64) -> Value {
         .unwrap()
         .values_mut()
     {
-        *expected = json!(0);
+        *expected = json!({ "2027-01": 0 });
     }
     for asset in request["world"]["assets"]
         .as_object_mut()
@@ -238,6 +238,21 @@ fn a_household_changes_course_by_its_own_wealth_that_very_month() {
     let life = only(&request);
     assert_eq!(life["switched"], json!([["2027-05", "tight", true]]));
     assert_eq!(life["wealth"], json!([1_000_000, 600_000, 600_000]));
+}
+
+#[test]
+fn the_stock_target_is_the_first_whose_states_hold() {
+    let mut request = still(10_000);
+    request["world"]["expected"]["stocks"] = json!({ "2027-01": 100_000_000 });
+    request["policy"]["rule"]["target"] = json!([
+        { "when": { "ann works": false }, "share": 1_000_000_000 },
+        { "when": {}, "share": 0 }
+    ]);
+    request["months"] = json!(1);
+    request["wealth_at"] = json!(["2027-02"]);
+    assert_eq!(only(&request)["wealth"], json!([1_000_000]));
+    request["policy"]["decides"] = json!([switch("ann works", false, "at_least", 0)]);
+    assert_eq!(only(&request)["wealth"], json!([1_100_000]));
 }
 
 #[test]
@@ -322,8 +337,10 @@ fn prices_move_by_history_and_everything_is_told_in_todays_money() {
         .unwrap();
     events.extend([bought("stock fund"), bought("bond fund")]);
     // Months are all alike. The bond fund is in Canadian dollars.
+    let from = |now: i64| json!({ "2027-01": 90_000_000, "2027-02": now });
     let expected = json!({
-        "stocks": 10_000_000, "bonds": 20_000_000, "cad": -30_000_000, "us_prices": 5_000_000, "canadian_prices": 0
+        "stocks": from(10_000_000), "bonds": from(20_000_000), "cad": from(-30_000_000),
+        "us_prices": from(5_000_000), "canadian_prices": from(0)
     });
     request["world"]["expected"] = expected;
     request["world"]["assets"]["bond fund"]["money"] = json!("cad");
@@ -355,7 +372,8 @@ fn fields(v: &Value, at: String, all: &mut Vec<String>) {
     ];
     match v {
         Value::Object(map) => {
-            let named = NAMED.iter().any(|n| at.ends_with(&format!("/{n}")));
+            let named =
+                NAMED.iter().any(|n| at.ends_with(&format!("/{n}"))) || at.contains("/expected/");
             for (key, inner) in map {
                 let here = format!("{at}/{key}");
                 if !named {
@@ -419,13 +437,13 @@ fn what_makes_no_sense_is_refused() {
     refused("/wealth_at", json!(["2093-02"]), "not lived");
     refused(
         "/world/expected",
-        json!({ "stocks": 0 }),
+        json!({ "stocks": { "2027-01": 0 } }),
         "no expected average of \"bonds\"",
     );
     refused("/world/history/bonds", json!([0]), "months");
     refused(
         "/world/expected/stocks",
-        json!(-990_000_000),
+        json!({ "2027-01": 0, "2090-01": -990_000_000 }),
         "loses everything",
     );
     refused(
@@ -475,7 +493,18 @@ fn what_makes_no_sense_is_refused() {
     );
     refused("/policy/decides/0/state", json!("bob"), "who lives");
     refused("/policy/rule/accounts", json!(["bank"]), "every account");
-    refused("/policy/rule/target", json!(800_000_001), "millionths");
+    refused(
+        "/policy/rule/target/1/share",
+        json!(800_000_001),
+        "millionths",
+    );
+    refused(
+        "/policy/rule/target/1/share",
+        json!(1_100_000_000),
+        "above one",
+    );
+    let working = json!({ "ann works": true });
+    refused("/policy/rule/target/1/when", working, "nothing else holds");
     refused(
         "/household/accounts/bank/owners",
         json!(["ann", "bob"]),

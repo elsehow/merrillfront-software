@@ -9,6 +9,8 @@ use household::{Decision, Facts, Household, Word, law};
 
 pub struct Policy {
     pub rule: Rule,
+    /// The rule's target, by what is true.
+    targets: Vec<(When, i128)>,
     pub spending: Vec<Spend>,
     decides: Vec<Switch<Wealth>>,
 }
@@ -49,7 +51,7 @@ impl Policy {
             stock: asset(&r.stock)?,
             bond: asset(&r.bond)?,
             is_stock,
-            target: millionths(r.target)?,
+            target: 0,
             drift: millionths(r.drift)?,
             bank: account(&r.bank)?,
             accounts: accounts(&r.accounts)?,
@@ -61,10 +63,15 @@ impl Policy {
         if !once(rule.givers.iter()) || !once(p.spending.iter().map(|s| &s.what)) {
             return Err("an account gives twice, or two lines of spending share a name".into());
         }
-        if rule.target > 1_000_000 || !rule.is_stock[rule.stock] || rule.is_stock[rule.bond] {
-            return Err(
-                "a share above one, a stock fund not in stocks, or a bond fund that is".into(),
-            );
+        if !rule.is_stock[rule.stock] || rule.is_stock[rule.bond] {
+            return Err("a stock fund not in stocks, or a bond fund that is".into());
+        }
+        let target = |t: &input::Target| Ok((life::when(&t.when, names)?, millionths(t.share)?));
+        let targets = (r.target.iter().map(target)).collect::<Result<Vec<_>, String>>()?;
+        if targets.last().is_none_or(|(when, _)| !when.is_empty())
+            || targets.iter().any(|(_, share)| *share > 1_000_000)
+        {
+            return Err("a target above one, or none when nothing else holds".into());
         }
         let line = |(i, s): (usize, &input::Spend)| {
             let others = 1 + 2 * names.states.len();
@@ -94,6 +101,7 @@ impl Policy {
         }
         Ok(Self {
             rule,
+            targets,
             spending: p
                 .spending
                 .iter()
@@ -123,6 +131,8 @@ impl Policy {
             }
         }
         let mut rule = self.rule.clone();
+        let holds = |t: &&(When, i128)| states.hold(&t.0);
+        rule.target = self.targets.iter().find(holds).expect("the last holds").1;
         rule.givers.retain(|a| law::may_pay(h, f, *a));
         let trades = trades(&rule, f, h, &owed(h, f), &spends);
         (

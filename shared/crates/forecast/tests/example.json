@@ -13,7 +13,10 @@
       "canadian_prices": [1000000, 4000000, 1000000, 3000000, 0, 2000000, 3000000, 2000000, 1000000, 3000000, 4000000, 0]
     },
     "leave_out": [],
-    "expected": { "stocks": 6500000, "bonds": 3500000, "cad": 0, "us_prices": 1900000, "canadian_prices": 1700000 },
+    "expected": {
+      "stocks": { "2027-01": 5000000, "2037-01": 6500000 }, "bonds": { "2027-01": 3500000 }, "cad": { "2027-01": 0 },
+      "us_prices": { "2027-01": 1900000 }, "canadian_prices": { "2027-01": 1700000 }
+    },
     "block_months": 60,
     "assets": {
       "usd":             { "follows": null, "money": "usd", "spread": 0, "pays": { "item": { "interest": { "us_payer": true } }, "monthly": 2000000 } },
@@ -52,7 +55,7 @@
   "policy": {
     "fitted_on": [],
     "rule": {
-      "stock": "stock fund", "bond": "bond fund", "stocks": ["stock fund"], "target": 800000000, "drift": 50000000,
+      "stock": "stock fund", "bond": "bond fund", "stocks": ["stock fund"], "target": [{ "when": { "ann works": false }, "share": 700000000 }, { "when": {}, "share": 800000000 }], "drift": 50000000,
       "bank": "bank", "accounts": ["ira", "plan", "bank"], "givers": ["bank", "ira"]
     },
     "spending": [

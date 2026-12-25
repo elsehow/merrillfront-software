@@ -14,6 +14,12 @@ pub type Map<T> = BTreeMap<String, T>;
 #[serde(try_from = "String")]
 pub struct Month(pub u32);
 
+impl From<Month> for u32 {
+    fn from(m: Month) -> u32 {
+        m.0
+    }
+}
+
 impl TryFrom<String> for Month {
     type Error = String;
     fn try_from(s: String) -> Result<Self, String> {
@@ -102,8 +108,8 @@ pub struct World {
     pub history: Map<Vec<i64>>,
     /// First and last months of what to leave out of it.
     pub leave_out: Vec<(Month, Month)>,
-    /// Each column's average month.
-    pub expected: Map<i64>,
+    /// Each column's average month, from each month on until the next one named.
+    pub expected: Map<BTreeMap<Month, i64>>,
     pub block_months: u32,
     /// `usd`, `cad`, what living costs in each country (`us_prices` and
     /// `canadian_prices`), and whatever else can be owned.
@@ -218,11 +224,20 @@ pub struct Rule {
     pub stock: String,
     pub bond: String,
     pub stocks: Vec<String>,
-    pub target: u32,
+    /// The first of these whose states hold.
+    pub target: Vec<Target>,
     pub drift: u32,
     pub bank: String,
     pub accounts: Vec<String>,
     pub givers: Vec<String>,
+}
+
+/// The share in stocks to bring the household back to.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Target {
+    pub when: When,
+    pub share: u32,
 }
 
 #[derive(Deserialize)]

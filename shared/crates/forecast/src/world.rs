@@ -10,13 +10,18 @@ use taxes::returns::deferring;
 use taxes::{Item, Program, Wrapper};
 
 pub struct World {
-    /// The columns, moved so that each has the average expected of it, in
-    /// `SCALE`ths.
-    columns: Vec<Vec<i128>>,
+    columns: Vec<Column>,
     block: u32,
     assets: Vec<Asset>,
     switches: Vec<Switch<Chance>>,
     flows: Vec<Flow>,
+}
+
+/// A column moved so that its average is nothing, in `SCALE`ths, and the
+/// average expected of it, in billionths.
+struct Column {
+    history: Vec<i128>,
+    expected: Vec<(u32, i64)>,
 }
 
 struct Asset {
@@ -57,17 +62,19 @@ pub fn reads(life: u64, months: usize, block: u32, month: u32) -> usize {
     (start + (month % block) as usize) % months
 }
 
+/// `SCALE`ths in a billionth.
+const UNIT: i128 = (SCALE / BILLION) as i128;
+
 /// `centred`: a column moved so that its average is the one expected.
 pub fn centred(history: &[i64], expected: i64) -> Vec<i128> {
     let (months, sum) = (
         history.len() as i128,
         history.iter().map(|r| i128::from(*r)).sum::<i128>(),
     );
-    let unit = (SCALE / BILLION) as i128;
-    let move_by = |r: &i64| (i128::from(*r) * months - sum) * unit / months;
+    let move_by = |r: &i64| (i128::from(*r) * months - sum) * UNIT / months;
     history
         .iter()
-        .map(|r| move_by(r) + i128::from(expected) * unit)
+        .map(|r| move_by(r) + i128::from(expected) * UNIT)
         .collect()
 }
 
@@ -137,11 +144,16 @@ impl World {
                 ));
             }
             let kept: Vec<i64> = kept.iter().map(|i| history[*i]).collect();
-            let column = centred(&kept, *expected);
-            if column.iter().any(|r| *r <= -(SCALE as i128)) {
-                return Err(format!("{name:?} loses everything in a month"));
+            let expected = life::steps(expected, today.month)?;
+            for (_, e) in &expected {
+                if centred(&kept, *e).iter().any(|r| *r <= -(SCALE as i128)) {
+                    return Err(format!("{name:?} loses everything in a month"));
+                }
             }
-            moved.push(column);
+            moved.push(Column {
+                history: centred(&kept, 0),
+                expected,
+            });
         }
         let mut assets = Vec::new();
         for (i, a) in each(&names.assets, &w.assets, "asset")?.iter().enumerate() {
@@ -247,12 +259,15 @@ impl World {
     /// The month's prices, and what each asset pays for one, in `SCALE`ths of
     /// a US cent.
     fn prices(&self, life: u64, month: u32, before: &Market) -> (Market, Vec<u128>) {
-        let read = reads(life, self.columns[0].len(), self.block, month);
+        let read = reads(life, self.columns[0].history.len(), self.block, month);
+        let moves =
+            |c: &Column| c.history[read] + i128::from(life::step(&c.expected, month)) * UNIT;
+        let columns: Vec<i128> = self.columns.iter().map(moves).collect();
         let mut sell: Vec<u128> = Vec::with_capacity(self.assets.len());
         let mut pays = Vec::with_capacity(self.assets.len());
         for (a, was) in self.assets.iter().zip(&before.sell) {
             let i = sell.len();
-            let moved = a.follows.map_or(0, |c| self.columns[c][read]);
+            let moved = a.follows.map_or(0, |c| columns[c]);
             let mut now = was * (SCALE as i128 + moved) as u128 / SCALE;
             if a.money == LOONIE && i != LOONIE {
                 now = now * sell[LOONIE] / before.sell[LOONIE];
