@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::GateResult;
 
-const LAYERS: &[&str] = &["Core", "Law", "Program", "Household", "Simulator"];
+const LAYERS: &[&str] = &["Core", "Law", "Program", "Household"];
 
 fn lean_modules(directory: &Path, modules: &mut Vec<PathBuf>) -> GateResult<()> {
     for entry in fs::read_dir(directory)
@@ -140,7 +140,7 @@ mod tests {
             imports("public import all Merrillfront.Core.Time"),
             ["Merrillfront.Core.Time"]
         );
-        let source = "-- generated\nmodule\npublic import Aeneas\n\n/-!\nimport Merrillfront.Simulator.Death.Spec\n-/\nimport Merrillfront.Simulator.Death.Spec\n";
+        let source = "-- generated\nmodule\npublic import Aeneas\n\n/-!\nimport Merrillfront.Program.Tax\n-/\nimport Merrillfront.Program.Tax\n";
         assert_eq!(imports(source), ["Aeneas"]);
     }
 
@@ -158,11 +158,11 @@ mod tests {
             ),
             (
                 "Merrillfront/Core/Time.lean",
-                "module\nimport Merrillfront.Simulator.Death.Spec\nimport Merrillfront.Tax.Spec\n",
+                "module\nimport Merrillfront.Program.Tax\nimport Merrillfront.Tax.Spec\n",
             ),
             (
-                "Merrillfront/Simulator/Death/Spec.lean",
-                "module\nimport Merrillfront.Household.Spec\n",
+                "Merrillfront/Program/Tax.lean",
+                "module\nimport Merrillfront.Law.Return\n",
             ),
             (
                 "Merrillfront/Household/Spec.lean",
@@ -181,10 +181,10 @@ mod tests {
         assert_eq!(
             check(&scratch.0.join("Merrillfront")).unwrap(),
             [
-                "Core/Time.lean: Core imports Merrillfront.Simulator.Death.Spec, from Simulator, a higher layer",
+                "Core/Time.lean: Core imports Merrillfront.Program.Tax, from Program, a higher layer",
                 "Core/Time.lean: imports Merrillfront.Tax.Spec, which is in no layer",
                 "Law/Return.lean: Law imports Merrillfront.Household.Spec, from Household, a higher layer",
-                "Ledger/Spec.lean: in no layer; move it under one of Core, Law, Program, Household, Simulator",
+                "Ledger/Spec.lean: in no layer; move it under one of Core, Law, Program, Household",
                 "Merrillfront.Law.Example: not reached by the default Lean build",
                 "Merrillfront.Ledger.Spec: not reached by the default Lean build",
             ]

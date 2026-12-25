@@ -1,6 +1,6 @@
 //! The specification's worked year and official examples, on the Rust: each
-//! test is an `example` of `../Merrillfront/Law` or
-//! `../Merrillfront/Simulator/Tax/Examples.lean`, with the same figures.
+//! test is an `example` of `../Merrillfront/Law`, with the same figures, or is
+//! of one invented couple's year.
 
 mod figures;
 
@@ -712,7 +712,7 @@ fn treaty_credits() {
     assert_eq!(us::limit_shares(14692, 50000, 150000), (3673, 11019));
 }
 
-// `Simulator/Tax/Examples.lean`: the worked year
+// An invented couple's year
 
 fn date(year: u128, month: u128, day: u128) -> Date {
     Date { year, month, day }

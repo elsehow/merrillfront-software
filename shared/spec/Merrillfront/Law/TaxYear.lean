@@ -9,9 +9,7 @@ public import Merrillfront.Law.Treatment
 An event takes the law of the tax year it falls in: a treatment is one tax
 year's law (`TaxTreatment year …`), and this module says which year a date is
 in. A member's tax year is the calendar year, so a date's tax year is its year.
-Every date in a month is in the same tax year, so the simulator, which steps a
-month at a time, runs each step under one year's law
-(`Simulator/Run/Spec.lean`).
+Every date in a month is in the same tax year.
 
 A trade's date is its trade date, not the date it settles: a sale on December
 31 belongs to that year's return though it settles in January.

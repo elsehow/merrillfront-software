@@ -74,7 +74,7 @@ Where the text is silent, ambiguous or was not supplied:
 * **Instalments.** The household pays the lesser of the year before's share and
   its estimate of the tax so far. This can be under the US safe harbour. The
   addition to tax and interest are not counted. Withholding counts on its date.
-* **BC.** Its amounts are frozen by statute for 2027 to 2030, but the simulator
+* **BC.** Its amounts are frozen by statute for 2027 to 2030, but the forecast
   indexes them. The s. 4.301 reduction has no end in the statute.
 * **RRSP room** carried out of a year is capped by that year's dollar limit, not
   the next year's: up to $1,580 too little on high earnings.

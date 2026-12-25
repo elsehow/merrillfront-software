@@ -47,8 +47,7 @@ value and the others at their cost, and a survivor's counted shares, which
 stay, key by key before (`atDeathOn`). A step-up takes the fraction of a
 lot's value the law counts, one-half of spouses' joint interest, not a
 number of whole shares (`Passing.countedParts`). It is never refused
-(`atDeathOn_setsCost`): no owner is counted more shares than they hold. The
-whole of a death is in `Simulator/Death/Spec.lean`.
+(`atDeathOn_setsCost`): no owner is counted more shares than they hold.
 -/
 
 @[expose] public section

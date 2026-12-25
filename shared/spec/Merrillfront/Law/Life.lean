@@ -18,8 +18,7 @@ an election, `Law/Facts.lean`). Each country's treatment reads them
   other's spouse. A change of status replaces only the named person's status.
 
 A person's facts at the start of a month are the opening's, changed by every
-life event before it in turn (`Simulator/Step/Spec.lean`, `step_household`).
-A death changes the household's books too (`Simulator/Death/Spec.lean`).
+life event before it in turn.
 
 What is proved, for every event and all facts:
 

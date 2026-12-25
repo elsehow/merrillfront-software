@@ -29,7 +29,7 @@ from its holding.
 A dead owner's share passes to successors (`passTo`) without rounding: every
 other owner's weight is multiplied by the successors' total, and each
 successor gains the dead owner's weight times theirs. Who the successors are
-is the simulator's (`Simulator/Death/Spec.lean`).
+is given.
 
 What is proved, for every ownership:
 
