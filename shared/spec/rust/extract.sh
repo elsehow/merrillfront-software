@@ -124,8 +124,8 @@ sed -i "s|'$(cd .. && pwd)/|'../|" ../Merrillfront/Core/Extracted/Books.lean
     --start-from taxes::currency --start-from taxes::canadian_claims \
     --start-from taxes::holding --start-from taxes::paying \
     --start-from taxes::returns::sales::_::projection \
-    --start-from '{core::clone::Clone for taxes::Wrapper}::clone' \
-    --start-from '{core::clone::Clone for taxes::Payment}::clone' \
+    --start-from '{core::clone::Clone for taxes::Wrapper}' \
+    --start-from '{core::clone::Clone for taxes::Payment}' \
     --start-from '{core::clone::Clone for taxes::returns::Carry}::clone' \
     --start-from taxes::payroll --start-from taxes::account::assess --dest-file=target/taxes.llbc)
 "$tools/aeneas" -backend lean ../taxes/target/taxes.llbc -dest ../Merrillfront/Law/Extracted

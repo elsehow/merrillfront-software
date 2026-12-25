@@ -13,11 +13,7 @@ cd "$(dirname "$0")"
 tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
 "$tools/charon" cargo --preset=aeneas --start-from household::act::live --start-from household::act::empty \
     --start-from household::counted --start-from household::rule::trades \
-    --include taxes::to_nat --include taxes::loss --include taxes::signed --include taxes::sub \
-    --include taxes::returns::deferring --include taxes::returns::pension \
-    --include taxes::Item --include taxes::Payment --include taxes::Flow --include taxes::Deferral \
-    --include taxes::Gift --include taxes::Date --include taxes::Wrapper --include taxes::Program \
-    --include taxes::returns::Carry --dest-file=target/household.llbc
+    --include taxes --dest-file=target/household.llbc
 "$tools/aeneas" -backend lean -abort-on-error target/household.llbc -dest target
 lean=../Merrillfront/Program/Extracted/Household.lean
 sed 's/[[:blank:]]*$//' target/Household.lean |

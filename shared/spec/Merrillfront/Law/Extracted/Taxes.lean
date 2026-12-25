@@ -10849,11 +10849,25 @@ def PerSource.Insts.CoreCloneClone {T : Type _} (corecloneCloneInst :
 def Wrapper.Insts.CoreCloneClone.clone (self : Wrapper) : Result Wrapper := do
   ok self
 
+/-- Trait implementation: [taxes::{impl core::clone::Clone for taxes::Wrapper}]
+    Source: 'src/lib.rs', lines 233:9-233:14 -/
+@[reducible]
+def Wrapper.Insts.CoreCloneClone : core.clone.Clone Wrapper := {
+  clone := Wrapper.Insts.CoreCloneClone.clone
+}
+
 /-- [taxes::{impl core::clone::Clone for taxes::Payment}::clone]:
     Source: 'src/lib.rs', lines 348:9-348:14
     Visibility: public -/
 def Payment.Insts.CoreCloneClone.clone (self : Payment) : Result Payment := do
   ok self
+
+/-- Trait implementation: [taxes::{impl core::clone::Clone for taxes::Payment}]
+    Source: 'src/lib.rs', lines 348:9-348:14 -/
+@[reducible]
+def Payment.Insts.CoreCloneClone : core.clone.Clone Payment := {
+  clone := Payment.Insts.CoreCloneClone.clone
+}
 
 /-- [taxes::paying::US]
     Source: 'src/paying.rs', lines 8:0-8:24

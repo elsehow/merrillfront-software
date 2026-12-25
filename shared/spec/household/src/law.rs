@@ -312,11 +312,11 @@ fn month_of(d: Payday, year: u32) -> Month {
 
 /// Whether an instalment for a year falls in a month.
 fn falls(c: Country, year: u32, month: Month) -> bool {
-    let law = law(c);
+    let pays = law(c);
     let mut any = false;
     let mut i = 0;
-    while i < law.instalments.len() {
-        if month_of(law.instalments[i].day, year) == month {
+    while i < pays.instalments.len() {
+        if month_of(pays.instalments[i].day, year) == month {
             any = true;
         }
         i += 1;
@@ -327,17 +327,17 @@ fn falls(c: Country, year: u32, month: Month) -> bool {
 /// The instalments for a year that have fallen by this month (`share`). The US
 /// counts what is held back toward them.
 fn share(h: &Household, f: &Facts, c: Country, y: usize) -> i128 {
-    let law = law(c);
+    let pays = law(c);
     let base = base(h, f, country(c), y);
     let mut sum = 0;
     let mut i = 0;
-    while i < law.instalments.len() {
-        if month_of(law.instalments[i].day, f.first + y as u32) <= h.month {
-            sum += rate_of(law.instalments[i].share as u128, base);
+    while i < pays.instalments.len() {
+        if month_of(pays.instalments[i].day, f.first + y as u32) <= h.month {
+            sum += rate_of(pays.instalments[i].share as u128, base);
         }
         i += 1;
     }
-    if law.counts_withheld {
+    if pays.counts_withheld {
         signed(sum) - signed(held(h, c, y))
     } else {
         signed(sum)

@@ -3,6 +3,7 @@
 use crate::*;
 use std::mem::replace;
 use taxes::returns::{deferring, pension};
+use taxes::us::at_death;
 use taxes::{loss, signed, to_nat, Deferral, Flow, Gift};
 
 /// `x / y`, rounded up; nothing of nothing.
@@ -166,6 +167,7 @@ fn paid(
 
 /// Money leaves a plan, or joins one.
 fn moved(h: Household, f: &Facts, p: Change, c: Change) -> Household {
+    assert!(law::may_pay(&h, f, p.account));
     let n = cents(&h.market, Some(p));
     if pension(f.wrapper[p.account]).is_some() {
         let (who, all) = (h.owner[p.account], worth(&h.market, &h.owns[p.account]));
@@ -193,6 +195,12 @@ fn replace_sold(mut sales: Vec<Sale>, x: Asset, month: Month, n: u128) -> Vec<Sa
     sales
 }
 
+fn replace_in(mut years: Vec<Year>, y: usize, x: Asset, month: Month, n: u128) -> Vec<Year> {
+    let sales = replace(&mut years[y].sales, Vec::new());
+    years[y].sales = replace_sold(sales, x, month, n);
+    years
+}
+
 /// Shares are bought, for so much in each country's cents.
 fn buy(mut h: Household, f: &Facts, c: Change, us: u128, canada: u128) -> Household {
     assert!(LOONIE < c.asset);
@@ -218,11 +226,9 @@ fn buy(mut h: Household, f: &Facts, c: Change, us: u128, canada: u128) -> Househ
     h.bought[x] += n;
     if f.first <= h.month / 12 {
         let y = this_year(&h, f);
-        let sales = replace(&mut h.years[y].sales, Vec::new());
-        h.years[y].sales = replace_sold(sales, x, h.month, n);
+        h.years = replace_in(h.years, y, x, h.month, n);
         if 0 < y {
-            let sales = replace(&mut h.years[y - 1].sales, Vec::new());
-            h.years[y - 1].sales = replace_sold(sales, x, h.month, n);
+            h.years = replace_in(h.years, y - 1, x, h.month, n);
         }
     }
     h
@@ -247,16 +253,17 @@ fn long(lot: &Lot, month: Month) -> bool {
     }
 }
 
-/// The lots without the one at `i`, the rest in their order.
-fn without(mut lots: Vec<Lot>, mut i: usize) -> Vec<Lot> {
-    let last = lots.len() - 1;
-    while i < last {
-        lots[i] = lots[i + 1];
+/// The lots without the one at `gone`.
+fn without(lots: Vec<Lot>, gone: usize) -> Vec<Lot> {
+    let mut rest = Vec::with_capacity(lots.len());
+    let mut i = 0;
+    while i < lots.len() {
+        if i != gone {
+            rest.push(lots[i]);
+        }
         i += 1;
     }
-    let end = lots[last];
-    lots.resize(last, end);
-    lots
+    rest
 }
 
 /// Shares of a lot are sold, and the rest are kept.
@@ -383,8 +390,16 @@ fn note(mut h: Household, f: &Facts, word: Word, changes: &Vec<Change>) -> House
     }
 }
 
-/// The lots of someone who died, each at its worth today. (To ask the tax
-/// crate whether the statute still says so, once it has `us::at_death`.)
+/// Whether the US gives what someone had a new cost at their death.
+fn steps_up(f: &Facts, who: Person) -> bool {
+    let spouse = match f.spouse[who] {
+        Some(spouse) => Some(f.status[spouse]),
+        None => None,
+    };
+    at_death(f.status[who], spouse)
+}
+
+/// The lots of someone who died, each at its worth today.
 fn stepped(mut lots: Vec<Lot>, m: &Market, owner: &Vec<Person>, who: Person) -> Vec<Lot> {
     let mut i = 0;
     while i < lots.len() {
@@ -416,7 +431,7 @@ fn inherit(mut owner: Vec<Person>, who: Person, heir: Person) -> Vec<Person> {
 /// The pools `to`, joined by the pools `from`.
 fn join(mut to: Vec<Pool>, from: &Vec<Pool>) -> Vec<Pool> {
     let mut x = 0;
-    while x < to.len() {
+    while x < from.len() {
         let (p, q) = (to[x], from[x]);
         to[x] = Pool {
             shares: p.shares + q.shares,
@@ -447,7 +462,9 @@ fn die(mut h: Household, f: &Facts, who: Person) -> Household {
     assert!(h.died[who].is_none());
     let heir = heir(&h, f, who);
     h.died[who] = Some(h.month);
-    h.lots = stepped(h.lots, &h.market, &h.owner, who);
+    if steps_up(f, who) {
+        h.lots = stepped(h.lots, &h.market, &h.owner, who);
+    }
     if heir != who {
         h.owner = inherit(h.owner, who, heir);
         let gone = replace(&mut h.pools[who], Vec::new());

@@ -14,6 +14,7 @@
     clippy::ptr_arg,
     clippy::manual_div_ceil,
     clippy::manual_checked_ops,
+    clippy::manual_map,
     clippy::match_like_matches_macro,
     clippy::mem_replace_with_default,
     clippy::vec_init_then_push,
