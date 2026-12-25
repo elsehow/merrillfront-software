@@ -274,7 +274,7 @@ fn a_roth_ira_gives_untaxed_once_its_owner_is_59_and_a_half() {
     let wages = example()["world"]["money"][0].clone();
     request["world"]["money"] = json!([wages]);
     request["world"]["money"][0]["amounts"] = json!({ "ira": wages["amounts"]["bank"] });
-    assert!(refusal(&request).contains("a Roth IRA"));
+    assert!(refusal(&request).contains("no RRSP"));
 }
 
 #[test]

@@ -2,9 +2,9 @@
 //! event as it happens (`Tax.lean`).
 use crate::*;
 use std::mem::replace;
-use taxes::returns::{deferring, pension};
+use taxes::returns::pension;
 use taxes::us::at_death;
-use taxes::{loss, same_wrapper, signed, to_nat, Deferral, Flow, Gift};
+use taxes::{loss, same_wrapper, signed, to_nat, Flow, Gift};
 
 /// `x / y`, rounded up; nothing of nothing.
 fn part(x: u128, y: u128) -> u128 {
@@ -97,22 +97,6 @@ fn pay_in(m: &Market, changes: &Vec<Change>) -> u128 {
     n
 }
 
-/// The first of it that went straight into an employer's plan.
-fn deferred(h: &Household, f: &Facts, changes: &Vec<Change>) -> Option<Deferral> {
-    let mut found = None;
-    let mut i = 0;
-    while i < changes.len() {
-        let c = changes[i];
-        let (plan, amount) = (c.account, cents(&h.market, Some(c)));
-        let defers = deferring(f.wrapper[plan]).is_some();
-        if found.is_none() && 0 < c.amount && defers {
-            found = Some(Deferral { plan, amount });
-        }
-        i += 1;
-    }
-    found
-}
-
 fn ordinary(w: Wrapper) -> bool {
     match w {
         Wrapper::Ordinary => true,
@@ -150,14 +134,15 @@ fn paid(
     h
 }
 
-/// What of pay goes straight into an RRSP is contributed.
+/// What of pay goes straight into an RRSP is contributed. We refuse pay that goes
+/// straight into any other plan.
 fn contributed(mut h: Household, f: &Facts, who: Person, changes: &Vec<Change>) -> Household {
     let mut i = 0;
     while i < changes.len() {
         let c = changes[i];
         let (w, n) = (f.wrapper[c.account], cents(&h.market, Some(c)));
-        assert!(c.amount <= 0 || !same_wrapper(w, Wrapper::Ira));
         let rrsp = same_wrapper(w, Wrapper::Rrsp);
+        assert!(c.amount <= 0 || rrsp || ordinary(w));
         if 0 < c.amount && rrsp {
             h = paid(h, f, who, c.account, n, Flow::Contributed);
         }
@@ -180,8 +165,8 @@ fn received(
         Item::Interest(_) => paid(h, f, who, account, n, Flow::Earned(item)),
         Item::Dividends(_, _, _) => paid(h, f, who, account, n, Flow::Earned(item)),
         _ => {
-            let flow = Flow::Income(item, deferred(&h, f, changes));
-            contributed(paid(h, f, who, account, n, flow), f, who, changes)
+            let h = paid(h, f, who, account, n, Flow::Income(item, None));
+            contributed(h, f, who, changes)
         }
     }
 }

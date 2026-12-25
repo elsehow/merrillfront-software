@@ -237,7 +237,7 @@ theorem received_still {i : taxes.Item} {who a : Usize} {cs : alloc.vec.Vec hous
   revert run; unfold act.received
   cases i <;> back <;> rintro ⟨_, -, run⟩ <;> first
     | exact paid_still run
-    | (obtain ⟨_, -, r₁, first, rest⟩ := run
+    | (obtain ⟨r₁, first, rest⟩ := run
        exact ⟨(contributed_still rest).1.trans (paid_still first).1, (contributed_still rest).2.trans (paid_still first).2⟩)
 
 theorem replace_in_kept {years ys : alloc.vec.Vec household.Year} {y x : Usize} {month : U32} {n : U128} (run : act.replace_in years y x month n = .ok ys) :

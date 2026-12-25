@@ -158,8 +158,8 @@ pub struct Switch<T> {
 #[serde(deny_unknown_fields)]
 pub struct Flow {
     pub what: Arrives,
-    /// By account. Pay that goes partly into an employer's plan is one flow: the
-    /// law reads all of an employer's pay together.
+    /// By account. Pay that goes partly into an RRSP is one flow: the law reads all
+    /// of an employer's pay together.
     pub amounts: Map<Amount>,
     pub when: When,
     /// An amount is for each month from today that this state has been true.

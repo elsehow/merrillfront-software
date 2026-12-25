@@ -6,7 +6,6 @@ use crate::life::{self, Amount, BILLION, Names, Schedule, States, Switch, When, 
 use household::figures::{CANADIAN_PRICES, US_PRICES};
 use household::{Arrival, Change, Country, DOLLAR, Facts, Household, LOONIE, Market, SCALE, Word};
 use sha2::{Digest, Sha256};
-use taxes::returns::deferring;
 use taxes::{Item, Program, Wrapper};
 
 pub struct World {
@@ -228,13 +227,12 @@ impl World {
                 .iter()
                 .map(amount)
                 .collect::<Result<_, String>>()?;
-            let plan = |(a, _): &&(usize, Amount)| deferring(facts.wrapper[*a]).is_some();
-            let received = matches!(word, Word::Received(..));
-            if !received && amounts.len() > 1 || amounts.iter().filter(plan).count() > 1 {
-                return Err("money held back from two accounts, or pay into two plans".into());
+            if !matches!(word, Word::Received(..)) && amounts.len() > 1 {
+                return Err("money held back from two accounts".into());
             }
-            if (amounts.iter()).any(|(a, _)| facts.wrapper[*a] == Wrapper::Roth) {
-                return Err("nothing may be put into a Roth IRA".into());
+            let takes = [Wrapper::Ordinary, Wrapper::Rrsp];
+            if !(amounts.iter()).all(|(a, _)| takes.contains(&facts.wrapper[*a])) {
+                return Err("money straight into a plan that is no RRSP".into());
             }
             Ok(Flow {
                 word,

@@ -55,7 +55,7 @@ fn facts(first: u32) -> Facts {
             Wrapper::Ordinary,
             Wrapper::Ira,
             Wrapper::Ordinary,
-            Wrapper::Elective,
+            Wrapper::Rrsp,
         ],
         first,
         before: vec![carry_none(ACCOUNTS); 2],
@@ -196,7 +196,7 @@ fn money_moved_into_an_ira_is_refused() {
 }
 
 #[test]
-#[should_panic(expected = "Wrapper::Ira")]
+#[should_panic(expected = "ordinary(w)")]
 fn pay_that_goes_into_an_ira_is_refused() {
     let word = Word::Received(Item::Wages(false, false), ANN);
     into_an_ira(word, vec![to(BANK, DOLLAR, 100)]);

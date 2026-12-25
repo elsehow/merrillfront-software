@@ -105,9 +105,8 @@ theorem canadian_is {n z : U128} (told : Told g f) (prices : Prices m.sell e.mar
   change ⌊(n.val : ℚ) / e.market.sell f.loonie⌋ = _
   rw [told.loonie, prices _ _ hp, price_eq, hz, ha, div_div_eq_mul_div]; exact_mod_cast this
 
-theorem find_fold {α β : Type} (p : α → Bool) (g : α → β) (l : List α) :
-    l.foldl (fun t c => if t.isNone && p c then some (g c) else t) none = (l.find? p).map g := by
-  have : ∀ t : Option β, l.foldl (fun t c => if t.isNone && p c then some (g c) else t) t = t.or ((l.find? p).map g) := by
+theorem find_fold {α : Type} (p : α → Bool) (l : List α) : l.foldl (fun t c => if t.isNone && p c then some c else t) none = l.find? p := by
+  have : ∀ t : Option α, l.foldl (fun t c => if t.isNone && p c then some c else t) t = t.or (l.find? p) := by
     induction l with
     | nil => simp
     | cons a l ih => intro t; rw [List.foldl_cons, ih]; cases t <;> by_cases h : p a <;> simp [h]
@@ -116,14 +115,14 @@ theorem find_fold {α β : Type} (p : α → Bool) (g : α → β) (l : List α)
 theorem came_find {o : Option household.Change} (run : act.came cs = .ok o) : o = cs.val.find? (0 < ·.amount.val) := by
   have := fold_loop cs.val (·.2.val) (·.1) id (fun t c => if t.isNone && 0 < c.amount.val then some c else t)
     (by rintro ⟨_, _⟩ o; runs act.came_loop.body core.option.Option.is_none) run
-  simp only [id, find_fold _ fun c => c, Option.map_id'] at this; exact this
+  simp only [id, find_fold] at this; exact this
 theorem came_is {o : Option household.Change} (all : e.changes = changes cs) (run : act.came cs = .ok o) : came e = o.map change := by
   rw [came_find run, came, all, changes, List.find?_map]; rfl
 
 theorem went_find {o : Option household.Change} (run : act.went cs = .ok o) : o = cs.val.find? (·.amount.val < 0) := by
   have := fold_loop cs.val (·.2.val) (·.1) id (fun t c => if t.isNone && c.amount.val < 0 then some c else t)
     (by rintro ⟨_, _⟩ o; runs act.went_loop.body core.option.Option.is_none) run
-  simp only [id, find_fold _ fun c => c, Option.map_id'] at this; exact this
+  simp only [id, find_fold] at this; exact this
 theorem went_is {o : Option household.Change} (all : e.changes = changes cs) (run : act.went cs = .ok o) : went e = o.map change := by
   rw [went_find run, went, all, changes, List.find?_map]; rfl
 
@@ -155,23 +154,6 @@ theorem no_share {n : Usize} (run : act.shares cs = .ok n) (none : n.val = 0) {x
   intro c mem; have := none c mem; simp [change, asset_inj] at this ⊢; omega
 
 /-! ## Payments -/
-
-theorem plan_is {x : taxes.Wrapper} {o : Option taxes.us.Deferring} (run : taxes.returns.deferring x = .ok o) :
-    o.isSome = (RustTaxes.wrapper x).deferring.isSome := by
-  cases x <;> simp [taxes.returns.deferring] at run <;> subst run <;> rfl
-
-theorem deferred_is {o : Option taxes.Deferral} (told : Told g f) (prices : Prices r.market.sell e.market.sell) (all : e.changes = changes cs)
-    (run : act.deferred r g cs = .ok o) :
-    ((e.changes.filter (0 < ·.amount)).find? fun c => (f.wrapper c.account).deferring.isSome).map (fun (c : Change) => ⟨c.account, (cents e c).toNat⟩) =
-      o.map RustTaxes.deferral := by
-  have := fold_loop cs.val (·.2.val) (·.1.map RustTaxes.deferral) (·.map RustTaxes.deferral)
-    (fun t c => if t.isNone && (0 < c.amount.val ∧ (f.wrapper c.account.val).deferring.isSome) then
-      some ⟨c.account.val, (cents e (some (change c))).toNat⟩ else t)
-    (by
-      rintro ⟨_, _⟩ o; have := @plan_is; have := told.wrapper; have := @cents_is r.market e
-      runs act.deferred_loop.body core.option.Option.is_none, core.option.Option.is_some, Option.map, RustTaxes.deferral) run
-  rw [Option.map_none, find_fold _ fun c => _] at this
-  rw [this, List.find?_filter, all, changes, List.find?_map, Option.map_map]; rfl
 
 theorem sum_filter {α : Type} (p : α → Bool) (n : α → ℕ) (l : List α) : ((l.filter p).map n).sum = (l.map fun a => if p a then n a else 0).sum := by
   induction l with
@@ -399,7 +381,7 @@ theorem contributed_is {who : Usize} (told : Told g f) (now : e.month = r.month.
       Pays f ((((l.map change).filter (0 < ·.amount)).filter fun c => f.wrapper c.account = .rrsp).map fun (c : Change) =>
         ⟨who.val, day e.month, c.account, (cents e c).toNat, .contributed⟩) s.1 y) (by
     rintro ⟨r, i⟩ o; unfold act.contributed_loop.body; simp only [Reading.same_wrapper]; back
-    rintro (⟨h, c, hc, w, hw, n, hn, _, -, b, rrsp, r₁, run, j, hj, rfl⟩ | ⟨h, rfl⟩)
+    rintro (⟨h, c, hc, w, hw, n, hn, b, rrsp, _, -, r₁, run, j, hj, rfl⟩ | ⟨h, rfl⟩)
     · refine ⟨c, hc, hj, fun l y ih now prices => ?_⟩
       have w_is := told.wrapper _ _ hw
       have n_is := cents_is prices hn
@@ -424,9 +406,9 @@ theorem received_is {H : List Event} {i : taxes.Item} {who : Usize} {c : househo
   simp only [Facts.payments, word, came]
   cases i <;> revert run <;> back <;> intro run <;> first
     | (have := paid_is told run; rw [← n_is, ← now] at this; exact this)
-    | (obtain ⟨o, ho, r₁, first, rest⟩ := run
+    | (obtain ⟨r₁, first, rest⟩ := run
        have := (paid_is told first).and fun ys same => by subst same; exact contributed_is told now prices all rest
-       rw [RustTaxes.flow, ← deferred_is told prices all ho, ← n_is, ← now] at this; exact this)
+       rw [← n_is, ← now] at this; exact this)
 
 theorem ordinary_is {x : taxes.Wrapper} {b : Bool} (run : act.ordinary x = .ok b) : b = decide (RustTaxes.wrapper x = .ordinary) := by
   cases x <;> simp [act.ordinary] at run <;> subst run <;> rfl

@@ -80,7 +80,7 @@
     "accounts": {
       "bank": { "owners": ["ann"], "kind": "ordinary" },
       "ira": { "owners": ["bob"], "kind": "ira" },
-      "plan": { "owners": ["ann"], "kind": "elective" }
+      "plan": { "owners": ["ann"], "kind": "rrsp" }
     },
     "states": { "ann works": true, "ann disabled": false, "giving": false, "tight": false },
     "first_tax_year": 2027,
