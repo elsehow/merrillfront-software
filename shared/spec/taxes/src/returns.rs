@@ -188,6 +188,7 @@ pub fn plan(w: Wrapper, worth: u128, amount: u128) -> Plan {
         Wrapper::Ira => Plan::Ira(sub(worth, amount)),
         Wrapper::Elective => Plan::Employer(Recovery::Ratably(sub(worth, amount))),
         Wrapper::Governmental => Plan::Governmental,
+        Wrapper::Roth => Plan::Roth(true),
         _ => Plan::Canadian(worth),
     }
 }

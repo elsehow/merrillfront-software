@@ -873,10 +873,10 @@ theorem paid_cast {a b : ℕ} (h : a = b) (l : List taxes.Payment) :
   subst h; exact map_castPayment_rfl _ _
 
 theorem us_shelters_read : shelters taxes.account.US_SHELTERS = usShelters := by
-  funext w; unfold taxes.account.US_SHELTERS; cases w <;> rfl
+  funext w; unfold taxes.account.US_SHELTERS; rcases w with _ | _ | _ | _ | _ | _ | _ | _ | ⟨_ | _, _ | _, _ | _⟩ <;> rfl
 
 theorem canada_shelters_read : shelters taxes.account.CANADA_SHELTERS = canadaShelters := by
-  funext w; unfold taxes.account.CANADA_SHELTERS; cases w <;> rfl
+  funext w; unfold taxes.account.CANADA_SHELTERS; rcases w with _ | _ | _ | _ | _ | _ | _ | _ | ⟨_ | _, _ | _, _ | _⟩ <;> rfl
 
 /-- **The ledger's year in Rust is the specification's**: the engine's input
 `taxes::account::input` builds for the owners who file means something, and

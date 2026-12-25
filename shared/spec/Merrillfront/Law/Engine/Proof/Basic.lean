@@ -143,6 +143,7 @@ def wrapper : taxes.Wrapper → Wrapper
   | .Hsa => .hsa
   | .Elective => .elective
   | .Governmental => .governmental
+  | .Roth => .rothIra true false true
 
 @[step]
 theorem same_kind_spec (a b : taxes.Kind) : taxes.same_kind a b ⦃ r => r = decide (kind a = kind b) ⦄ := by

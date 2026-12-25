@@ -89,7 +89,7 @@ impl Draw {
     }
 }
 
-const WRAPPERS: [Wrapper; 8] = [
+const WRAPPERS: [Wrapper; 9] = [
     Wrapper::Ordinary,
     Wrapper::Rrsp,
     Wrapper::Tfsa,
@@ -98,6 +98,7 @@ const WRAPPERS: [Wrapper; 8] = [
     Wrapper::Hsa,
     Wrapper::Elective,
     Wrapper::Governmental,
+    Wrapper::Roth,
 ];
 
 fn item(d: &mut Draw) -> Item {

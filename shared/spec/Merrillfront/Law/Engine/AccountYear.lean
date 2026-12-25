@@ -75,15 +75,18 @@ structure AccountYear where
 def accounts : List Wrapper := [.ordinary, .rrsp, .tfsa, .ira, .elective, .governmental, .hsa]
 
 /-- What the US shelters: its own plans, an RRSP under Rev. Proc. 2014-55, a
-529 plan and an HSA; not a TFSA. -/
+529 plan and an HSA; not a TFSA. Of Roth IRAs the engine has the one kind both
+countries shelter. -/
 def usShelters : Wrapper → Bool
-  | .ordinary | .tfsa | .rothIra _ _ _ => false
+  | .ordinary | .tfsa => false
+  | .rothIra deferred contributed qualified => deferred && !contributed && qualified
   | _ => true
 
 /-- What Canada shelters: its own plans, and a US plan under the treaty's
 Art. XVIII(7); not a 529 plan or an HSA. -/
 def canadaShelters : Wrapper → Bool
-  | .ordinary | .plan529 | .hsa | .rothIra _ _ _ => false
+  | .ordinary | .plan529 | .hsa => false
+  | .rothIra deferred contributed qualified => deferred && !contributed && qualified
   | _ => true
 
 /-- `cents` at `num` over `den`, to the nearest cent, a half up. -/

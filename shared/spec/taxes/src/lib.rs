@@ -240,6 +240,13 @@ pub enum Wrapper {
     Hsa,
     Elective,
     Governmental,
+    /// A Roth IRA of which three things are given: its owner's election under
+    /// Art. XVIII(7) of the treaty is in force, nothing was contributed to it
+    /// while they lived in Canada, and everything it pays is a qualified
+    /// distribution (`Law.Wrapper.rothIra true false true`). So both countries
+    /// shelter it, and neither taxes a withdrawal. It stands for no other
+    /// Roth IRA.
+    Roth,
 }
 
 /// A wrapper's place in `Wrapper`'s order.
@@ -253,6 +260,7 @@ pub fn wrapper_index(w: Wrapper) -> u8 {
         Wrapper::Hsa => 5,
         Wrapper::Elective => 6,
         Wrapper::Governmental => 7,
+        Wrapper::Roth => 8,
     }
 }
 
@@ -272,6 +280,7 @@ pub struct Shelters {
     pub hsa: bool,
     pub elective: bool,
     pub governmental: bool,
+    pub roth: bool,
 }
 
 /// Whether `s` shelters `w`.
@@ -285,6 +294,7 @@ pub fn shelters(s: &Shelters, w: Wrapper) -> bool {
         Wrapper::Hsa => s.hsa,
         Wrapper::Elective => s.elective,
         Wrapper::Governmental => s.governmental,
+        Wrapper::Roth => s.roth,
     }
 }
 

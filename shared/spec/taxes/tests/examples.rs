@@ -729,6 +729,7 @@ fn shelters(sheltered: &[Wrapper]) -> Shelters {
         hsa: has(Wrapper::Hsa),
         elective: has(Wrapper::Elective),
         governmental: has(Wrapper::Governmental),
+        roth: has(Wrapper::Roth),
     }
 }
 

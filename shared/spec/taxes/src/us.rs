@@ -5,7 +5,7 @@ use crate::schedule::{
     absorb, absorb_both, absorb_pair, check, credit, head, owed_all, rate_at, rate_of, share,
     shift, Schedule,
 };
-use crate::{all_sources, at, div, min, sub, Income, PerSource, Source};
+use crate::{all_sources, at, div, min, sub, Income, PerSource, Source, Status};
 
 /// How a US return is filed (`US.Filing`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1617,4 +1617,10 @@ pub fn prior_year(tax: u128, agi: u128, separate: bool) -> u128 {
     } else {
         tax
     }
+}
+
+/// Whether a death gives what the dead person had a new cost, its worth that
+/// day (`Law/US/Death.lean`): always, whoever died and whoever survives.
+pub fn at_death(_died: Status, _spouse: Option<Status>) -> bool {
+    true
 }

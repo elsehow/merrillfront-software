@@ -117,8 +117,8 @@ const TFSA: usize = 2;
 const GOVERNMENTAL: usize = 5;
 const HSA: usize = 6;
 
-/// What the US shelters: its own plans, an RRSP under Rev. Proc. 2014-55,
-/// a 529 plan and an HSA; not a TFSA.
+/// What the US shelters: its own plans, a [`Wrapper::Roth`] among them, an RRSP
+/// under Rev. Proc. 2014-55, a 529 plan and an HSA; not a TFSA.
 pub const US_SHELTERS: Shelters = Shelters {
     ordinary: false,
     rrsp: true,
@@ -128,10 +128,11 @@ pub const US_SHELTERS: Shelters = Shelters {
     hsa: true,
     elective: true,
     governmental: true,
+    roth: true,
 };
 
 /// What Canada shelters: its own plans, and a US plan under the treaty's
-/// Art. XVIII(7); not a 529 plan or an HSA.
+/// Art. XVIII(7), a [`Wrapper::Roth`] among them; not a 529 plan or an HSA.
 pub const CANADA_SHELTERS: Shelters = Shelters {
     ordinary: false,
     rrsp: true,
@@ -141,6 +142,7 @@ pub const CANADA_SHELTERS: Shelters = Shelters {
     hsa: false,
     elective: true,
     governmental: true,
+    roth: true,
 };
 
 /// The most a short-term net may be either way, in cents: 2⁵⁰ dollars.
