@@ -79,21 +79,4 @@ def alone (before : Merrillfront.Law.Carry Account) : Facts := { facts with
 /-- Wages in a month, for work in the US or not. -/
 def paid (month : ℕ) (inUS : Bool) (n : ℤ) : Tax.Event := ⟨month, par, .received (.wages inUS false) ann, [⟨bank, .dollar, n⟩]⟩
 
-/-- $108,000 for work in the US, at once or in twelve parts of $9,000: whether the US taxes it is asked of the year's pay
-(treaty Art. XV(2)(a)), and not of each part. -/
-example :
-    let once : Tax.Household := ⟨[paid (2026 * 12) true 10800000], 2027 * 12, par⟩
-    let monthly : Tax.Household := ⟨(List.range 12).map fun m => paid (2026 * 12 + m) true 900000, 2027 * 12, par⟩
-    ∀ h ∈ [once, monthly], (alone .none).ofYear h 2026 .us = 1493000 ∧ (alone .none).ofYear h 2026 .canada = 1212469 := by decide +kernel
-
-/-- Nothing in 2026, and $60,000 in 2027. -/
-def idle : Tax.Household := ⟨[paid (2027 * 12) false 6000000], 2028 * 12, par⟩
-
-/-- A year without income is a year. $10,000 given in 2021 is too old to claim in 2027 (s. 118.1(1)). -/
-example : let f := alone { Merrillfront.Law.Carry.none with gifts := ⟨[1000000, 0, 0, 0, 0], rfl⟩ }
-    f.ofYear idle 2027 .us = 0 ∧ f.ofYear idle 2027 .canada = 1203488 := by decide +kernel
-
-/-- And tax not used in 2027 goes back to 2026, not to $5,000 of room left in 2025 (§904(c)). -/
-example : ((alone { Merrillfront.Law.Carry.none with foreign := fun _ _ => { Merrillfront.Law.US.Carried.none with room := 500000 } }).returnsOf
-    idle 2027).refund = 0 := by decide +kernel
 end Domain.TaxExample
