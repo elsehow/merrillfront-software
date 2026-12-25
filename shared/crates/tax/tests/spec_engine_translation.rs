@@ -46,7 +46,6 @@ fn the_proof_is_about_this_tax_engine() {
             "../taxes/src/returns.rs",
             "../taxes/src/returns/reading.rs",
             "../taxes/src/returns/filing.rs",
-            "../taxes/src/returns/gifts.rs",
             "../taxes/src/returns/treaty_stage.rs",
             "../taxes/src/returns/sales.rs",
             "../taxes/src/returns/us_returns.rs",

@@ -167,17 +167,4 @@ theorem forward_year {n : ℕ} {z : alloc.vec.Vec U128 × taxes.schedule.Moved} 
   rw [forward_eq h, forward_eq len]
   simp [Forward.year, forwardMoved, ht, hk, head hx, he]
 
-theorem forward_both {n : ℕ} {z : (alloc.vec.Vec U128 × taxes.schedule.Moved) × (alloc.vec.Vec U128 × taxes.schedule.Moved)}
-    (h : l.val.length = n) (h' : m.val.length = n) : taxes.schedule.forward_both l m r a b = .ok z →
-    ((forward n z.1.1, forwardMoved z.1.2), (forward n z.2.1, forwardMoved z.2.2)) = Forward.both (forward n l) (forward n m) r.val a.val b.val := by
-  unfold taxes.schedule.forward_both; back
-  rintro ⟨c, hc, d, hd, c', hc', d', hd', ka, kb, _, _, hk, ta, hta, s1, h1, s2, h2, s3, h3, x1, hx1, tb, htb, s4, h4, s5, h5, s6, h6, x2, hx2, rfl⟩
-  have hk := absorb_both hk; rw [copied hc hd, copied hc' hd'] at hk; have hta := tail hta; have htb := tail htb
-  have len := absorbBoth_length true (r.val, (0#u128).val) (nums l ++ [a.val]) (nums m ++ [b.val]) (by simp [h, h'])
-  rw [hk] at len
-  rw [forward_eq h, forward_eq h', forward_eq (l := ta) (by have := congrArg List.length hta; simp at this len; omega),
-    forward_eq (l := tb) (by have := congrArg List.length htb; simp at this len; omega)]
-  simp at hk
-  simp [Forward.both, hk, forwardMoved, hta, htb, h3, h6, list_sum h1, list_sum h2, list_sum h4, list_sum h5, copied hc hd, copied hc' hd', head hx1, head hx2]
-
 end Merrillfront.Law.RustTaxes.Returned.Carry

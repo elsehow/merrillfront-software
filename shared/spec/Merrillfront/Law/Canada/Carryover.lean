@@ -36,27 +36,16 @@ each need not be kept. Each person's own, as Canada taxes each on a return of
 their own.
 
 **Gifts** (s. 118.1(1), "total charitable gifts", (c)(i)(A); (2.1), (3)):
-the eligible amounts of a year's gifts, "made by the individual, or the
-individual's spouse or common-law partner", are claimed in it and the 5
-following years, the earliest year's first, and none is claimed twice ("to
-the extent it is not otherwise included in determining an amount that is
-deducted under this section in computing any individual's tax"). What is
-left of a year 5 years back expires (`Forward`, `Law/Carryover.lean`). Each
-person's gifts, carried and given, are claimed on one return of the year:
-their own, or, as the household chooses (`GiftClaim`), their spouse's, if
-each is the other's for Canada and both are members of the household Canada
-taxes (`Returns.claimant`). A return claims what it names of the gifts it
-may claim, all of them by default, and its total gifts are those, up to 75%
-of income (`Return.totalGifts`). They use its own person's gifts and its
-spouse's together, the earliest year first and, within a year, its own
-person's first (`Forward.both`).
+the eligible amounts of a year's gifts are claimed in it and the 5 following
+years, the earliest year's first, and none is claimed twice ("to the extent it
+is not otherwise included in determining an amount that is deducted under this
+section in computing any individual's tax"). What is left of a year 5 years
+back expires (`Forward`, `Law/Carryover.lean`). A return claims all of its own
+person's gifts, carried and given, and its total gifts are those, up to 75% of
+income (`Return.totalGifts`). It may also claim a spouse's, or less than all
+("such amount as the individual claims"): neither is stated.
 
-**Open.** Which spouse's gifts of a year a return claims first is not in the
-text: its own person's is **our reading**. What a return claims is read as an
-amount of its gifts, the credit figured on it (**our reading** of "such
-amount as the individual claims", s. 118.1(3), as the CRA's Schedule 9
-reads it); a part of one spouse's gifts claimed on each return in a year is
-not stated. s. 111(1)(b) also deducts the net capital losses of the three
+**Open.** s. 111(1)(b) also deducts the net capital losses of the three
 years after: a loss carried back, which would reassess a year already paid,
 is not stated. s. 111(1.1), which limits the deduction to the taxable capital
 gains and adjusts it to the inclusion rate of the loss year, was not
@@ -78,24 +67,6 @@ namespace Merrillfront.Law.Canada
 what they carried in less what the year deducted, and the year's net capital
 loss (s. 111(8)). -/
 def Return.lossesOut (x : Return) : ℕ := x.netCapitalLosses - x.lossDeduction + x.netCapitalLoss
-
-/-! ## Gifts -/
-
-/-- **What the household chooses of a person's gifts for a year** (s.
-118.1(1), "total charitable gifts", (A); (3)): the spouse or common-law
-partner whose return claims them, carried and given in the year, `none` for
-their own; and the most of the gifts it may claim that the person's own
-return claims, `none` for all of them. The default claims each person's own,
-all of them. -/
-structure GiftClaim (Person : Type) where
-  claimedBy : Option Person := none
-  upTo : Option ℕ := none
-deriving DecidableEq, Repr
-
-/-- What a return claims of the gifts `may` it may claim (s. 118.1(3), "such
-amount as the individual claims"): all of them, or what it names, up to
-them. -/
-def claimedOf (upTo : Option ℕ) (may : ℕ) : ℕ := upTo.elim may (min · may)
 
 /-! ## Examples, on invented 2026 returns -/
 

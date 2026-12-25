@@ -185,41 +185,6 @@ pub fn forward_year(left: &Vec<u128>, room: u128, added: u128) -> (Vec<u128>, Mo
     )
 }
 
-/// A year of two lists of amounts carried forward, used by one room
-/// (`Forward.both`): `room` uses what each carried and then each one's own
-/// `added`, the earliest year first and, within a year, `a`'s before `b`'s.
-pub fn forward_both(
-    a: &Vec<u128>,
-    b: &Vec<u128>,
-    room: u128,
-    added_a: u128,
-    added_b: u128,
-) -> ((Vec<u128>, Moved), (Vec<u128>, Moved)) {
-    let mut all_a = crate::copy_list(a);
-    all_a.push(added_a);
-    let mut all_b = crate::copy_list(b);
-    all_b.push(added_b);
-    let ((rest_a, rest_b), _) = absorb_both(true, (room, 0), &all_a, &all_b);
-    (
-        (
-            tail(&rest_a),
-            Moved {
-                used: crate::sub(crate::list_sum(&all_a, 0), crate::list_sum(&rest_a, 0)),
-                expired: head(&rest_a),
-                added: added_a,
-            },
-        ),
-        (
-            tail(&rest_b),
-            Moved {
-                used: crate::sub(crate::list_sum(&all_b, 0), crate::list_sum(&rest_b, 0)),
-                expired: head(&rest_b),
-                added: added_b,
-            },
-        ),
-    )
-}
-
 /// The first entry of a list, or nothing (`l.headD 0`).
 pub fn head(l: &Vec<u128>) -> u128 {
     if 0 < l.len() {

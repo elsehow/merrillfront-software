@@ -22,7 +22,6 @@ structure PersonIs (G : Given (Fin n) ℕ) (year : ℕ) (usGains caGains : Fin n
     (w : taxes.returns.Person) (p : Fin n) : Prop where
   facts : RustTaxes.facts n w.facts = G.facts p
   born : RustTaxes.date w.born = G.born p
-  claim : RustTaxes.giftClaim n w.claim = G.claims p
   us : RustTaxes.legal n w.us_view = US.view (G.facts p)
   canada : RustTaxes.legal n w.canada_view = Canada.view (G.facts p)
   usGains : w.us_gains.val.map RustTaxes.realized = usGains p
@@ -55,7 +54,6 @@ theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year :
       facts := funext fun p => (at_ p).facts.symm
       born := funext fun p => (at_ p).born.symm
       wrapper := wrapper, joint := joint, jointBefore := before
-      claims := funext fun p => (at_ p).claim.symm
       currencyLoss := fun p => (at_ p).currency.2.symm
       currencyGain := fun p => (at_ p).currency.1.symm
       shortGain := fun p => (at_ p).short.1.symm
@@ -395,7 +393,6 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
       exact {
         facts := facts
         born := (told.born _ _ hd).symm
-        claim := rfl
         us := (us_view_is (fun s h => told.married _ _ (spouse s h)) hl).trans (congrArg US.view facts)
         canada := (canada_view_is hl1).trans (congrArg Canada.view facts)
         usGains := long_gains_is hlg

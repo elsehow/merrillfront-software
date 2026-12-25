@@ -1,7 +1,6 @@
 //! The Canadian returns, and what each person carries out of the year
 //! (`Returns.Stage`, `caReturn` and `carriedOut`).
-use super::gifts::gifts_out;
-use super::reading::Reported;
+use super::reading::{paid_total, Of, Reported};
 use super::treaty_stage::Member;
 use super::{CanadaReturn, Carry, Input, UsReturn};
 use crate::canada::{self, Return};
@@ -18,12 +17,17 @@ fn canada_return(
 ) -> CanadaReturn {
     let r = &input.canada_rates;
     let x = &filed[p];
+    let person = &input.people[p];
     let (carried, moved) = forward_year(
-        &input.people[p].carried.minimum,
+        &person.carried.minimum,
         canada::carry_room(r, x),
         canada::additional_tax(r, x),
     );
-    let (gifts, gifts_moved) = gifts_out(input, reports, filed, p);
+    let (gifts, gifts_moved) = forward_year(
+        &person.carried.gifts,
+        canada::total_gifts(r, x),
+        paid_total(&input.wrappers, &reports[p].canadian, Of::Given(false)),
+    );
     CanadaReturn {
         person: p,
         filed: *x,

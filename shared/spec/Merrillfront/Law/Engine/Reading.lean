@@ -350,10 +350,6 @@ def carry (c : taxes.returns.Carry) : Carry where
 /-- The investment in each account's contract. -/
 def invested (v : alloc.vec.Vec U128) (a : ℕ) : ℕ := (nums v).getD a 0
 
-/-- What the household chooses of a person's gifts in Canada. -/
-def giftClaim (n : ℕ) (c : taxes.returns.GiftClaim) : Canada.GiftClaim (Fin n) :=
-  ⟨c.claimed_by.bind (person n), c.up_to.map (·.val)⟩
-
 /-! ## The input -/
 
 /-- A disposition, as the specification reads it. -/
@@ -383,7 +379,6 @@ def input (x : taxes.returns.Input) : Engine.Input where
   wrapper := wrappers x.wrappers
   joint := x.joint
   jointBefore := x.joint_before
-  claims p := giftClaim x.people.length (x.people.val[p.val]'(by simp)).claim
   usView p := legal x.people.length (x.people.val[p.val]'(by simp)).us_view
   canadaView p := legal x.people.length (x.people.val[p.val]'(by simp)).canada_view
   usShelters := shelters x.us_shelters

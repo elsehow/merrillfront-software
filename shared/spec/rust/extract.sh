@@ -74,7 +74,7 @@ mv "$tax_translation.tmp" "$tax_translation"
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
   for file in ../taxes/src/lib.rs ../taxes/src/schedule.rs ../taxes/src/us.rs ../taxes/src/canada.rs \
-      ../taxes/src/treaty.rs ../taxes/src/returns.rs ../taxes/src/returns/reading.rs ../taxes/src/returns/filing.rs ../taxes/src/returns/gifts.rs \
+      ../taxes/src/treaty.rs ../taxes/src/returns.rs ../taxes/src/returns/reading.rs ../taxes/src/returns/filing.rs \
       ../taxes/src/returns/treaty_stage.rs ../taxes/src/returns/sales.rs ../taxes/src/returns/us_returns.rs ../taxes/src/returns/carrying.rs ../taxes/src/currency.rs \
       ../taxes/src/holding.rs ../taxes/src/paying.rs ../Merrillfront/Law/Extracted/Taxes.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""

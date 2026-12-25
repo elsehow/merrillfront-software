@@ -7,7 +7,7 @@ mod figures;
 
 use figures::{canada2026, us2026};
 use taxes::returns::sales::Sale;
-use taxes::returns::{self, carry_none, Assessed, Carry, GiftClaim, Input, Person};
+use taxes::returns::{self, carry_none, Assessed, Carry, Input, Person};
 use taxes::{
     Date, Facts, Flow, Gift, Item, Legal, Payment, Program, Realized, Shelters, Status, Wrapper,
 };
@@ -231,14 +231,6 @@ fn year(
                 canada_gains: gains(d, accounts, year, most),
                 carried: carried[p].clone(),
                 withheld: d.cents(most / 8),
-                claim: GiftClaim {
-                    claimed_by: if d.one_in(3) { h.spouses[p] } else { None },
-                    up_to: if d.one_in(3) {
-                        Some(d.cents(most))
-                    } else {
-                        None
-                    },
-                },
             };
             if person.us_short_gain == 0 && d.one_in(4) {
                 person.us_short_loss = d.cents(most) as u64;

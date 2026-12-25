@@ -6,7 +6,7 @@ public import Merrillfront.Law.Engine.Returned.Carry
 # What a run says of its figures
 
 `taxes::returns::assemble` starts by refusing figures with a rate over 100%
-or a fraction over nothing, a person whose spouse or gift claim names nobody,
+or a fraction over nothing, a person whose spouse names nobody,
 and carryovers of the wrong length, so a run that returned had none.
 -/
 
@@ -38,7 +38,6 @@ theorem check_rates {r : taxes.canada.Rates} (run : taxes.canada.check_rates r =
 structure PersonOk (n : ℕ) (w : taxes.returns.Person) : Prop where
   us : ∀ q, w.us_view.spouse = some q → q.val < n
   canada : ∀ q, w.canada_view.spouse = some q → q.val < n
-  claim : ∀ q, w.claim.claimed_by = some q → q.val < n
   foreign : ∀ c s, Carry.ten (perSource id (perCategory id w.carried.foreign c) s)
   minimum : w.carried.minimum.val.length = 7
   gifts : w.carried.gifts.val.length = 5
@@ -53,8 +52,8 @@ theorem check_years {c : taxes.PerSource taxes.us.Carried} {u : Unit} (run : tax
 
 theorem check_person {w : taxes.returns.Person} {n : Usize} {u : Unit} (run : taxes.returns.check_person w n = .ok u) : PersonOk n.val w := by
   revert run; unfold taxes.returns.check_person; back; simp only [UScalar.eq_equiv]
-  rintro ⟨_, a, _, b, _, c, _, d, _, e, _, f, h⟩
-  exact ⟨check_name a, check_name b, check_name c, fun k => by cases k; exacts [check_years d, check_years e], by simpa using f, by simpa using h⟩
+  rintro ⟨_, a, _, b, _, d, _, e, _, f, h⟩
+  exact ⟨check_name a, check_name b, fun k => by cases k; exacts [check_years d, check_years e], by simpa using f, by simpa using h⟩
 
 /-- **What a run that returned says of its input.** -/
 theorem check {x : taxes.returns.Input} {u : Unit} (run : taxes.returns.check x = .ok u) :

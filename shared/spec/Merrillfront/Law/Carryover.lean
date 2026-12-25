@@ -15,9 +15,7 @@ each year's room allows, the earliest year's first: unused foreign tax
 * `absorbPair`, `absorbBoth`: two lists absorbed year by year by two rooms,
   each by its own first, then, if shared, by what is left of the other's.
 * `Forward`: amounts carried forward a fixed number of years, a year using
-  what was carried and then its own (`Forward.year`); and two people's used
-  by one room, each year's of the first before the second's
-  (`Forward.both`).
+  what was carried and then its own (`Forward.year`).
 
 What is proved: **nothing is absorbed twice or lost** (`absorb_sum`,
 `absorbBoth_conserves`, `Forward.year_conserves`):
@@ -64,8 +62,7 @@ theorem sum_headD_tail (l : List ℕ) : l.sum = l.headD 0 + l.tail.sum := by
 /-- **Two amounts of one year, `a` and `b`, absorbed by two rooms `ra` and
 `rb`**: each by its own first, then, if `shared`, by what is left of the
 other's: what is left of each amount, and of each room. Two spouses' carried
-foreign tax and their excess limitations (Treas. Reg. §1.904-3(f)(4), (5));
-with no room of its own, `b` is absorbed after `a` by `a`'s room. -/
+foreign tax and their excess limitations (Treas. Reg. §1.904-3(f)(4), (5)). -/
 def absorbPair (shared : Bool) (a b ra rb : ℕ) : (ℕ × ℕ) × (ℕ × ℕ) :=
   if shared then ((a - ra - (rb - b), b - rb - (ra - a)), (ra - a - (b - rb), rb - b - (a - ra)))
   else ((a - ra, b - rb), (ra - a, rb - b))
@@ -131,18 +128,5 @@ is left of the year `n` years before expires; the rest is carried on. -/
 def Forward.year {n : ℕ} (c : Forward n) (room added : ℕ) : Forward n × Forward.Moved :=
   (⟨(absorb room (c.left ++ [added])).1.tail, by simp [absorb_length, c.length]⟩,
     ⟨room - (absorb room (c.left ++ [added])).2, (absorb room (c.left ++ [added])).1.headD 0, added⟩)
-
-/-- **A year of two lists of amounts carried forward, used by one room**: the
-year's `room` uses what each carried and then each one's own `added`, the
-earliest year first and, within a year, `a`'s before `b`'s (`absorbBoth`, `b`
-with no room of its own); what is left of each one's year `n` years before
-expires; the rest of each is carried on. What each uses is what it had less
-what is left of it. -/
-def Forward.both {n : ℕ} (a b : Forward n) (room addedA addedB : ℕ) :
-    (Forward n × Forward.Moved) × (Forward n × Forward.Moved) :=
-  let r := absorbBoth true (room, 0) (a.left ++ [addedA]) (b.left ++ [addedB])
-  have len := absorbBoth_length true (room, 0) (a.left ++ [addedA]) (b.left ++ [addedB]) (by simp [a.length, b.length])
-  ((⟨r.1.1.tail, by simp [r, len.1, a.length]⟩, ⟨a.left.sum + addedA - r.1.1.sum, r.1.1.headD 0, addedA⟩),
-    (⟨r.1.2.tail, by simp [r, len.2, b.length]⟩, ⟨b.left.sum + addedB - r.1.2.sum, r.1.2.headD 0, addedB⟩))
 
 end Merrillfront.Law

@@ -27,7 +27,7 @@ use facet::TaxFacet;
 use figures::{cents, dollars, signed_cents};
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
-use taxes::returns::{GiftClaim, Input, Person, carry_none};
+use taxes::returns::{Input, Person, carry_none};
 use taxes::{
     CANADA_SHELTERS, Facts, Flow, Gift, Item, Legal, Payment, Realized, Status, US_SHELTERS,
     Wrapper,
@@ -295,10 +295,6 @@ fn person(
         canada_gains,
         carried: carry_none(),
         withheld: 0,
-        claim: GiftClaim {
-            claimed_by: None,
-            up_to: None,
-        },
     })
 }
 

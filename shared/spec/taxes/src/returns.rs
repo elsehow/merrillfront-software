@@ -20,7 +20,6 @@ use crate::{
 
 pub mod carrying;
 pub mod filing;
-pub mod gifts;
 pub mod reading;
 pub mod sales;
 pub mod treaty_stage;
@@ -43,16 +42,6 @@ pub struct Carry {
     pub gifts: Vec<u128>,
 }
 
-/// What the household chooses of a person's gifts in Canada for the year
-/// (`Canada.GiftClaim`): the spouse whose return claims them, `None` for
-/// their own, and the most of the gifts it may claim that their own return
-/// claims, `None` for all. The default claims their own, all of them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GiftClaim {
-    pub claimed_by: Option<usize>,
-    pub up_to: Option<u128>,
-}
-
 /// A person's year-end facts, birth date, each country's reading of them
 /// and record of gains, prior carry, Canadian withholding and the household's
 /// choices for claiming their gifts in Canada.
@@ -72,7 +61,6 @@ pub struct Person {
     pub canada_gains: Vec<Realized>,
     pub carried: Carry,
     pub withheld: u128,
-    pub claim: GiftClaim,
 }
 
 /// What the engine is given for a year (`Engine.Input`).
@@ -312,7 +300,6 @@ pub fn stock_reduction(gains: u128, foreign_loss: u128, domestic_loss: u128) -> 
 fn check_person(p: &Person, n: usize) {
     check_name(p.us_view.spouse, n);
     check_name(p.canada_view.spouse, n);
-    check_name(p.claim.claimed_by, n);
     let c = &p.carried;
     check_years(&c.foreign.passive);
     check_years(&c.foreign.general);

@@ -734,10 +734,6 @@ fn worked_year() -> Input {
                 ..carry_none()
             },
             withheld,
-            claim: returns::GiftClaim {
-                claimed_by: None,
-                up_to: None,
-            },
         }
     };
     let dividend = Flow::Earned(Item::Dividends(true, false, true));
@@ -894,11 +890,11 @@ fn the_worked_year() {
     );
 }
 
-// `Law/Returns.lean`: whose return claims each person's gifts in Canada
+// `Law/Returns.lean`: each person claims their own gifts in Canada
 
-/// The worked year, with Ben giving $1,000 in cash in December and Ada $300,
-/// and what the household chooses of each one's gifts.
-fn giving_year(ben: returns::GiftClaim, ada: returns::GiftClaim) -> Input {
+/// The worked year, with Ben giving $1,000 in cash in December and Ada $300.
+#[test]
+fn gifts_claimed_by_their_giver() {
     let mut input = worked_year();
     for (who, amount) in [(BEN, 100000), (ADA, 30000)] {
         input.paid.push(Payment {
@@ -909,75 +905,21 @@ fn giving_year(ben: returns::GiftClaim, ada: returns::GiftClaim) -> Input {
             flow: Flow::Given(taxes::Gift::Cash),
         });
     }
-    input.people[BEN].claim = ben;
-    input.people[ADA].claim = ada;
-    input
-}
-
-#[test]
-fn gifts_claimed_by_a_spouse() {
-    let own = returns::GiftClaim {
-        claimed_by: None,
-        up_to: None,
-    };
-    let to_ada = returns::GiftClaim {
-        claimed_by: Some(ADA),
-        up_to: None,
-    };
-    let canada = |input: &Input| {
-        let r = returns::assess(input).year;
-        let of = |p| r.canada.iter().find(|c| c.person == p).unwrap().clone();
-        (of(ADA), of(BEN))
-    };
-    let moved = |used, added| taxes::schedule::Moved {
-        used,
+    let r = returns::assess(&input).year;
+    let of = |p| r.canada.iter().find(|c| c.person == p).unwrap();
+    let (a, b) = (of(ADA), of(BEN));
+    let moved = |all| taxes::schedule::Moved {
+        used: all,
         expired: 0,
-        added,
+        added: all,
     };
-    // Each claims their own, all of it: Ada $300, Ben $1,000.
-    let (a, b) = canada(&giving_year(own, own));
     assert_eq!((a.filed.gifts, b.filed.gifts), (30000, 100000));
     assert_eq!(
         (a.gifts_moved, b.gifts_moved),
-        (moved(30000, 30000), moved(100000, 100000))
+        (moved(30000), moved(100000))
     );
     // Ben owes Canada nothing, so his credit is lost.
     assert_eq!(b.federal, 0);
-    let federal_own = a.federal;
-    // Ben's gifts on Ada's return: she claims $1,300 and he none; both are
-    // used, and her federal tax falls by the credit on Ben's $1,000, at 29%,
-    // $290: her first $200 is her own.
-    let (a, b) = canada(&giving_year(to_ada, own));
-    assert_eq!((a.filed.gifts, b.filed.gifts), (130000, 0));
-    assert_eq!(
-        (a.gifts_moved, b.gifts_moved),
-        (moved(30000, 30000), moved(100000, 100000))
-    );
-    assert_eq!((federal_own - a.federal, b.federal), (29000, 0));
-    // Ada claims $500 of the $1,300: her $300 first, then $200 of Ben's, and
-    // $800 of his is carried.
-    let (a, b) = canada(&giving_year(
-        to_ada,
-        returns::GiftClaim {
-            claimed_by: None,
-            up_to: Some(50000),
-        },
-    ));
-    assert_eq!((a.filed.gifts, b.filed.gifts), (50000, 0));
-    assert_eq!(
-        (a.gifts_moved, b.gifts_moved),
-        (moved(30000, 30000), moved(20000, 100000))
-    );
-    assert_eq!(b.gifts, vec![0, 0, 0, 0, 80000]);
-    // Ben names Cy, who is not his spouse: each claims their own.
-    let (a, b) = canada(&giving_year(
-        returns::GiftClaim {
-            claimed_by: Some(2),
-            up_to: None,
-        },
-        own,
-    ));
-    assert_eq!((a.filed.gifts, b.filed.gifts), (30000, 100000));
 }
 
 /// What a US return reads of person `p`'s year.

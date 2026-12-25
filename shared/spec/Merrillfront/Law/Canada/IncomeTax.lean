@@ -292,9 +292,8 @@ structure Return where
   yet deducted. -/
   netCapitalLosses : ℕ := 0
   /-- s. 118.1(1), "total charitable gifts", as claimed (s. 118.1(3)): the
-  eligible amounts of the gifts made by the individual or their spouse in the
-  year and the 5 preceding years, not yet deducted, that the return claims
-  (`Returns.claimedGifts`). -/
+  eligible amounts of the gifts made by the individual in the year and the 5
+  preceding years, not yet deducted. -/
   gifts : ℕ := 0
   /-- The capital gains on securities given in the year, which s. 38(a.1)
   makes no taxable capital gain, and s. 127.52(1)(d.1) three-tenths one. -/

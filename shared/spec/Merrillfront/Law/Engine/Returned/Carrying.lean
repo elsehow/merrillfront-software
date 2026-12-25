@@ -149,14 +149,16 @@ local notation "Return" => Stage.caReturn g us ca (paidIn x g) (usGain g us) (ca
 theorem canada_return_ (hf : Table fs.val canadaReturn Filed) (hq : q.val = Q.val) {o : taxes.returns.CanadaReturn} :
     canada_return x rs fs q = .ok o → canadaReturnOf x.people.length o = some (Return Q) := by
   unfold canada_return; back
-  rintro ⟨f, hf', w, hw, r, hr', a, ha, c, m, hc, gs, gm, hg, fe, hfe, pr, hpr, rc, hrc, co, hco, rfl⟩
+  rintro ⟨f, hf', w, hw, r, hr', a, ha, c, m, hc, t, ht, y, hy, v, hv, gs, gm, hg, fe, hfe, pr, hpr, rc, hrc, co, hco, rfl⟩
   have hR : canadaRates x.canada_rates = ca.rates := hd.canadaRates.symm
   have hf := (table_iff.mp hf).2
-  have hg := gifts_out_ hd hn hr ok (T := fun p => (Filed p).totalGifts ca.rates) (fun p y h => by rw [hf p y h, hR]) hq hg
-  rw [hq] at hf' hw
+  rw [hq] at hf' hw hy
+  have hy := table_at hr hy; have hv := Reading.given_of Q hv; have ht := CA.total_gifts ok ht
   have hf := hf Q f hf'; have ok7 := (hn w (List.mem_of_getElem? hw)).minimum
-  have hc := Carry.forward_year ok7 hc
-  have hw := congrArg (·.minimum) (of_person hd hw).2.2.2.2
+  have hc := Carry.forward_year ok7 hc; have hg := Carry.forward_year (hn w (List.mem_of_getElem? hw)).gifts hg
+  have hw' := congrArg (·.gifts) (of_person hd hw).2.2.2
+  have hw := congrArg (·.minimum) (of_person hd hw).2.2.2
+  rw [ht, hf, hR, hv, hy.canadian, ← show _ = forward 5 w.carried.gifts from hw'] at hg
   rw [CA.carry_room ok hr', CA.additional_tax ok ha, hf, hR, ← show _ = forward 7 w.carried.minimum from hw] at hc
   have hco := CA.contributions ok.2.2 hco
   rw [canadaReturnOf, show person _ q = some Q by simp [person, hq], Option.map_some, Option.some.injEq]
@@ -200,7 +202,7 @@ theorem carried_out_ (hq : q.val = Q.val) {o : taxes.returns.Carry} : carried_ou
   have hr' := canada_of_ hq hr'; have hm := moved_of_ hq hm; have hl := losses_of_ hq hl
   rw [hu] at hm hl; rw [hc] at hr'
   rw [hq] at hw
-  have hcs := (of_person hd hw).2.2.2.2
+  have hcs := (of_person hd hw).2.2.2
   have hf := left_ hf; rw [hm] at hf
   have hR : canadaRates x.canada_rates = ca.rates := hd.canadaRates.symm
   have hlo : losses lo = (l.map losses).elim (losses w.carried.us_losses) id := by

@@ -18,8 +18,7 @@ year (`Input.assess`). This is what the Rust in `taxes` computes
 each with their facts as the year ends, their date of birth, and what each
 country reads of them (`Legal`: whether it taxes them, and their spouse for
 its purposes); each account's wrapper, by its number; the household's election
-to file jointly for the year and the year before, and what it chooses of each
-person's gifts in Canada (`Canada.GiftClaim`); each country's figures for
+to file jointly for the year and the year before; each country's figures for
 the year and the wrappers it shelters; the payments dated in the year; each
 country's record of each person's realized gains; each person's dispositions,
 their US and Canadian gains paired; what each person carries in
@@ -101,9 +100,6 @@ structure Input where
   the year before (§6013(a)). -/
   joint : Bool
   jointBefore : Bool
-  /-- What the household chooses of each person's gifts in Canada for the
-  year. -/
-  claims : Fin people → Canada.GiftClaim (Fin people)
   usView : Fin people → Legal (Fin people)
   canadaView : Fin people → Legal (Fin people)
   usShelters : Wrapper → Bool
@@ -140,7 +136,6 @@ structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fi
   wrapper : g.wrapper = e.wrapper
   joint : g.joint e.year = e.joint
   jointBefore : g.joint ⟨e.year.year - 1⟩ = e.jointBefore
-  claims : g.claims = e.claims
   currencyLoss : ∀ p, (-g.usCurrency e.year p).toNat = e.usCurrencyLoss p
   currencyGain : ∀ p, (g.usCurrency e.year p).toNat = e.usCurrencyGain p
   shortGain : ∀ p, (g.usShort e.year p).toNat = e.usShortGain p

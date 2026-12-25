@@ -5,7 +5,7 @@ use crate::figures::figures;
 use crate::rule::{larger, smaller};
 use crate::*;
 use taxes::paying::{self, Payday, Paying};
-use taxes::returns::{self, assess, net_due, past59, sales, wrapper, Assessed, GiftClaim, Input};
+use taxes::returns::{self, assess, net_due, past59, sales, wrapper, Assessed, Input};
 use taxes::schedule::rate_of;
 use taxes::{loss, shelters, signed, to_nat, Flow, Legal, Realized, CANADA_SHELTERS, US_SHELTERS};
 
@@ -220,10 +220,6 @@ fn person(h: &Household, f: &Facts, y: usize, who: Person, carried: Carry) -> re
         canada_gains: canada_gains(sales, who, price(h, f, year, LOONIE)),
         carried,
         withheld: h.years[y].held[paying::CANADA][who],
-        claim: GiftClaim {
-            claimed_by: None,
-            up_to: None,
-        },
     }
 }
 

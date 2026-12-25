@@ -4,11 +4,11 @@ public import Merrillfront.Law.Engine.Returned.Reading
 public import Merrillfront.Law.Engine.Returned.Checks
 
 /-!
-# Who files, and whose return claims each gift
+# Who files
 
-One lemma for each function of `returns/filing.rs` and `returns/gifts.rs`. A
-Rust place `q` and the person `P` it names have the same number, `q.val =
-P.val`; so do a list of places and a list of people.
+One lemma for each function of `returns/filing.rs`. A Rust place `q` and the
+person `P` it names have the same number, `q.val = P.val`; so do a list of
+places and a list of people.
 -/
 
 @[expose] public section
@@ -17,7 +17,7 @@ open Aeneas Aeneas.Std ControlFlow
 
 namespace Merrillfront.Law.RustTaxes.Returned.Filing
 
-open taxes.returns.filing taxes.returns.gifts taxes.returns.reading Reading
+open taxes.returns.filing taxes.returns.reading Reading
 
 variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
   {us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates}
@@ -52,10 +52,10 @@ theorem names_lt {n i : ℕ} {l : List (Fin n)} (hv : Names (v.val.drop i) l) : 
 /-- What `w` says of `P`. -/
 theorem of_person (hd : (input x).Describes g us ca) (h : x.people.val[P.val]? = some w) :
     us.view (g.facts P) = legal x.people.length w.us_view ∧ ca.view (g.facts P) = legal x.people.length w.canada_view ∧
-      (g.facts P).member = w.facts.member ∧ g.claims P = giftClaim x.people.length w.claim ∧ (input x).carried P = carry w.carried := by
+      (g.facts P).member = w.facts.member ∧ (input x).carried P = carry w.carried := by
   obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp h
   exact ⟨(congrArg us.view (congrFun hd.facts P)).trans (hd.usView P), (congrArg ca.view (congrFun hd.facts P)).trans (hd.canadaView P),
-    congrArg (·.member) (congrFun hd.facts P), congrFun hd.claims P, rfl⟩
+    congrArg (·.member) (congrFun hd.facts P), rfl⟩
 
 theorem is_ : taxes.returns.filing.is o q = .ok b → b = (o.map (·.val) == some q.val) := by
   cases o <;> simp [taxes.returns.filing.is, UScalar.eq_equiv, eq_comm, beq_eq_decide]
@@ -233,129 +233,5 @@ theorem group_of_ {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)} 
       rw [Bool.not_eq_true] at e; rw [e] at this
       exact ⟨v, w, hv, hi, by simp [f, group, of_decide_eq_false this.symm]⟩
     · exact .inl ⟨by simpa using h, rfl⟩
-
-/-! ## Whose return claims each person's gifts in Canada -/
-
-variable {s c : Usize} {S C : Fin x.people.length} (hd : (input x).Describes g us ca)
-include hd
-
-theorem gift_spouses_ (hq : q.val = Q.val) (hs : s.val = S.val) : gift_spouses x q s = .ok b → b = Returns.giftSpouses g ca Q S := by
-  unfold gift_spouses; back; rintro ⟨a, ha, a', ha', i, hi, h⟩
-  rw [hq] at ha; rw [hs] at ha'
-  obtain ⟨-, h1, h2, -, -⟩ := of_person hd ha; obtain ⟨-, k1, k2, -, -⟩ := of_person hd ha'
-  have hi := is_ hi; rw [named_iff hs] at hi
-  simp only [Returns.giftSpouses, h1, h2, k1, k2, legal, ← hi]
-  rcases h with ⟨h, j, hj, h⟩ | ⟨h, h'⟩
-  · have hj := is_ hj; rw [named_iff hq] at hj; rw [← hj]; grind
-  · rw [← h', Bool.not_eq_true] at *; simp [h]
-
-variable (hn : Named x)
-include hn
-
-theorem claimant_ (hq : q.val = Q.val) : claimant x q = .ok c → c.val = (Returns.claimant g ca Q).val := by
-  unfold claimant; back; rintro ⟨w, hw, h⟩
-  rw [hq] at hw; have ok := (hn w (List.mem_of_getElem? hw)).claim
-  unfold Returns.claimant; rw [(of_person hd hw).2.2.2.1]
-  cases hs : w.claim.claimed_by with
-  | none => simp_all [giftClaim]
-  | some s =>
-    have hs' := ok s hs
-    simp only [hs, bind_inv, ite_inv, Result.ok.injEq] at h
-    obtain ⟨b, hb, h⟩ := h
-    have := gift_spouses_ (S := ⟨s.val, hs'⟩) hd hq rfl hb
-    simp [giftClaim, hs, person, hs', ← this]; grind
-
-theorem partner_of_ (hc : c.val = C.val) : partner_of x c = .ok o → o.map (·.val) = (Returns.partnerOf g ca C).map (·.val) := by
-  unfold partner_of; back; rintro ⟨w, hw, h⟩
-  rw [hc] at hw; have ok := (hn w (List.mem_of_getElem? hw)).canada
-  unfold Returns.partnerOf; rw [(of_person hd hw).2.1]
-  cases hs : w.canada_view.spouse with
-  | none => rw [hs, Result.ok.injEq] at h; simp [legal, hs, ← h]
-  | some s =>
-    have hs' := ok s hs
-    simp only [hs, bind_inv, ite_inv, Result.ok.injEq] at h
-    have : (s != c) = ((⟨s.val, hs'⟩ : Fin x.people.length) != C) := by simp only [bne, beq_eq_decide, UScalar.eq_equiv, hc, Fin.ext_iff]
-    rw [this] at h
-    rcases h with ⟨h1, i, hi, h⟩ | ⟨h1, h⟩
-    · have := claimant_ (Q := ⟨s.val, hs'⟩) hd hn rfl hi
-      simp only [UScalar.eq_equiv, this, hc] at h
-      simp [legal, hs, person, hs', Option.filter, h1, beq_eq_decide, Fin.ext_iff]; grind
-    · simp [legal, hs, person, hs', Option.filter, h1, ← h]
-
-/-- What a return may claim of someone's gifts. -/
-def GiftsOf (r : alloc.vec.Vec U128 × U128) (l : Forward 5 × ℕ) : Prop := r.1.val.length = 5 ∧ (forward 5 r.1, r.2.val) = l
-
-variable (hr : List.Forall₂ (ReportOf g us ca) rs.val (List.finRange x.people.length))
-include hr
-
-theorem gifts_of_ {r : alloc.vec.Vec U128 × U128} (hq : q.val = Q.val) :
-    gifts_of x rs q = .ok r → GiftsOf r (Returns.giftsOf (input x).carried (Returns.Stage.payments (paidIn x g)) Q) := by
-  unfold gifts_of; back; rintro ⟨w, hw, v, hv, y, hy, a, ha, rfl⟩
-  rw [hq] at hw hy
-  have hy := table_at hr hy; have ha := given_of Q ha
-  have hv := Carry.copy_list hv
-  have ok := (hn w (List.mem_of_getElem? hw)).gifts
-  refine ⟨by simpa [hv] using ok, ?_⟩
-  show _ = (((input x).carried Q).gifts, _)
-  rw [(of_person hd hw).2.2.2.2, ha, hy.canadian]
-  simp [forward, carry, nums, hv]; rfl
-
-omit hr hd hn in
-theorem none_ {v : alloc.vec.Vec U128} (h : taxes.returns.zeros 5#usize = .ok v) : GiftsOf (v, 0#u128) (.none 5, 0) := by
-  have := Carry.zeros h; simp [GiftsOf, this, Carry.forward_eq, Forward.none, nums]
-
-theorem own_gifts_ {r : alloc.vec.Vec U128 × U128} (hc : c.val = C.val) :
-    own_gifts x rs c = .ok r → GiftsOf r (Returns.ownGifts g ca (input x).carried (Returns.Stage.payments (paidIn x g)) C) := by
-  unfold own_gifts; back; rintro ⟨i, hi, h⟩
-  have hi := claimant_ hd hn hc hi
-  simp only [UScalar.eq_equiv, hi, hc, ← Fin.ext_iff] at h
-  unfold Returns.ownGifts
-  rcases h with ⟨e, h⟩ | ⟨e, v, hv, rfl⟩
-  · rw [ite_eq_left e]; exact gifts_of_ hd hn hr hc h
-  · rw [ite_eq_right e]; exact none_ hv
-
-theorem partner_gifts_ {r : alloc.vec.Vec U128 × U128} (hc : c.val = C.val) :
-    partner_gifts x rs c = .ok r → GiftsOf r (Returns.partnerGifts g ca (input x).carried (Returns.Stage.payments (paidIn x g)) C) := by
-  unfold partner_gifts; back; rintro ⟨o, ho, h⟩
-  have ho := partner_of_ hd hn hc ho
-  unfold Returns.partnerGifts
-  cases hs : Returns.partnerOf g ca C with
-  | none =>
-    rw [hs, Option.map_none, Option.map_eq_none_iff] at ho; subst ho
-    simp only [bind_inv, Result.ok.injEq] at h; obtain ⟨v, hv, rfl⟩ := h; exact none_ hv
-  | some S =>
-    rw [hs, Option.map_some, Option.map_eq_some_iff] at ho; obtain ⟨s, rfl, hs⟩ := ho
-    exact gifts_of_ hd hn hr hs h
-
-theorem claimed_gifts_ {a : U128} (hc : c.val = C.val) :
-    claimed_gifts x rs c = .ok a → a.val = Returns.claimedGifts g ca (input x).carried (Returns.Stage.payments (paidIn x g)) C := by
-  unfold claimed_gifts; back
-  rintro ⟨v, i, hv, w, j, hw, a1, h1, a2, h2, b1, h3, b2, h4, m, hm, p, hp, h⟩
-  have hv := own_gifts_ hd hn hr hc hv; have hw := partner_gifts_ hd hn hr hc hw
-  rw [hc] at hp
-  unfold Returns.claimedGifts; rw [(of_person hd hp).2.2.2.1, ← hv.2, ← hw.2, Carry.forward_eq hv.1, Carry.forward_eq hw.1]
-  have h1 := Carry.list_sum h1; have h3 := Carry.list_sum h3
-  cases ho : p.claim.up_to <;> simp only [ho] at h <;> revert h <;> back <;> intro h <;>
-    simp_all [giftClaim, Canada.claimedOf]
-
-theorem gifts_out_ (ok : canadaRatesOk x.canada_rates) {r : alloc.vec.Vec U128 × taxes.schedule.Moved} {fs : alloc.vec.Vec taxes.canada.Return} {T : Fin x.people.length → ℕ}
-    (hf : ∀ p y, fs.val[p.val]? = some y → (canadaReturn y).totalGifts (canadaRates x.canada_rates) = T p)
-    (hq : q.val = Q.val) : gifts_out x rs fs q = .ok r →
-    (forward 5 r.1, forwardMoved r.2) = Returns.giftsOut g ca (input x).carried (Returns.Stage.payments (paidIn x g)) T Q := by
-  unfold gifts_out; back
-  rintro ⟨c, hc, v, i, hv, w, j, hw, y, hy, t, ht, m, m', n, n', hm, h⟩
-  have hc := claimant_ hd hn hq hc
-  have hv := own_gifts_ hd hn hr hc hv; have hw := partner_gifts_ hd hn hr hc hw
-  rw [hc] at hy
-  have ht := CA.total_gifts ok ht; rw [hf _ _ hy] at ht
-  have hm := Carry.forward_both hv.1 hw.1 hm
-  have ev := congrArg Prod.fst hv.2; have ei := congrArg Prod.snd hv.2; have ew := congrArg Prod.fst hw.2; have ej := congrArg Prod.snd hw.2
-  dsimp only at ev ei ew ej hm
-  rw [ev, ei, ew, ej, ht] at hm
-  simp only [UScalar.eq_equiv, hc, hq, ← Fin.ext_iff] at h
-  unfold Returns.giftsOut; dsimp only; rw [← hm]
-  rcases h with ⟨e, rfl⟩ | ⟨e, rfl⟩
-  · rw [ite_eq_left e]
-  · rw [ite_eq_right e]
 
 end Merrillfront.Law.RustTaxes.Returned.Filing

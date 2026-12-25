@@ -3,7 +3,6 @@
 //! it, and Canada's tax before and after (`Returns.Stage`, from `first` to
 //! `netGain`).
 use super::filing::group_of;
-use super::gifts::claimed_gifts;
 use super::reading::{all_at, amount, paid_total, sources, us_received, Of, Pick, Reported, Row};
 use super::{age, from_us_total, FromUs, Input};
 use crate::canada::{self, Return};
@@ -201,7 +200,8 @@ fn filed(
         foreign_tax,
         carried: list_sum(&person.carried.minimum, 0),
         net_capital_losses: person.carried.canada_losses,
-        gifts: claimed_gifts(input, reports, p),
+        gifts: list_sum(&person.carried.gifts, 0)
+            + paid_total(&input.wrappers, &y.canadian, Of::Given(false)),
         donated: paid_total(&input.wrappers, &y.canadian, Of::Donated(false)),
         death_year: !person.facts.member,
     }

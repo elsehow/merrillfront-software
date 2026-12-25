@@ -186,16 +186,13 @@ namespace Merrillfront.Law
 
 /-- **What the household gives a year's returns** beside what was reported:
 each person's facts as the year ends; their date of birth; each account's
-wrapper; the household's election, for each year, to file a joint US
-return where it can (§6013(a)); and what it chooses of each person's gifts
-in Canada for the year (`Canada.GiftClaim`): by default each claims their
-own, all they may. -/
+wrapper; and the household's election, for each year, to file a joint US
+return where it can (§6013(a)). -/
 structure Given (Person Account : Type) where
   facts : Person → Facts Person Status
   born : Person → Date
   wrapper : Account → Wrapper
   joint : TaxYear → Bool
-  claims : Person → Canada.GiftClaim Person := fun _ => {}
   /-- Net ordinary currency result after §988 recognition, in US cents,
   when given separately from the payment stream. -/
   usCurrency : TaxYear → Person → ℤ := fun _ _ => 0
@@ -426,66 +423,6 @@ def donated (xs : List (Payment Person Account Item)) (loss : Bool) : ℕ :=
     | .given (.securities gain) => if loss then (-gain).toNat else gain.toNat
     | _ => 0
 
-/-! ### Whose return claims each person's gifts in Canada -/
-
-/-- **Whether `p` and `s` may claim each other's gifts** (s. 118.1(1), "total
-charitable gifts", (A), "the individual's spouse or common-law partner"):
-each is the other's spouse for Canada, Canada taxes both, and both are
-members of the household. -/
-def giftSpouses {R : Type} (t : TaxTreatment year Person Wrapper Status R) (p s : Person) : Bool :=
-  (t.view (g.facts p)).spouse == some s && (t.view (g.facts s)).spouse == some p &&
-    (t.view (g.facts p)).taxes && (t.view (g.facts s)).taxes && (g.facts p).member && (g.facts s).member
-
-/-- **Whose return claims `q`'s gifts**: the spouse the household names
-(`Canada.GiftClaim.claimedBy`), if they may claim each other's; otherwise `q`'s
-own. -/
-def claimant {R : Type} (t : TaxTreatment year Person Wrapper Status R) (q : Person) : Person :=
-  match (g.claims q).claimedBy with
-  | some s => if giftSpouses g t q s then s else q
-  | none => q
-
-/-- **The spouse whose gifts `c`'s return claims**, if any. -/
-def partnerOf {R : Type} (t : TaxTreatment year Person Wrapper Status R) (c : Person) : Option Person :=
-  (t.view (g.facts c)).spouse.filter fun s => s != c && claimant g t s == c
-
-/-- **The gifts of `q` a return may claim**: what they carry in and what they
-gave in the year. -/
-def giftsOf (carried : Person → Carry) (paid : Person → List (Payment Person Account Item))
-    (q : Person) : Forward 5 × ℕ :=
-  ((carried q).gifts, givenOf (paid q) false)
-
-/-- **The gifts `c`'s return may claim of its own person**: theirs, if it
-claims them, and none otherwise. -/
-def ownGifts {R : Type} (t : TaxTreatment year Person Wrapper Status R) (carried : Person → Carry)
-    (paid : Person → List (Payment Person Account Item)) (c : Person) : Forward 5 × ℕ :=
-  if claimant g t c = c then giftsOf carried paid c else (.none 5, 0)
-
-/-- **The gifts `c`'s return may claim of its spouse**: theirs, if it claims
-them, and none otherwise. -/
-def partnerGifts {R : Type} (t : TaxTreatment year Person Wrapper Status R) (carried : Person → Carry)
-    (paid : Person → List (Payment Person Account Item)) (c : Person) : Forward 5 × ℕ :=
-  (partnerOf g t c).elim (.none 5, 0) (giftsOf carried paid)
-
-/-- **The gifts `c`'s return claims** (s. 118.1(1), "total charitable gifts";
-(3)): of those it may claim, its own person's and its spouse's, all, or what
-the household names (`Canada.GiftClaim.upTo`). -/
-def claimedGifts {R : Type} (t : TaxTreatment year Person Wrapper Status R) (carried : Person → Carry)
-    (paid : Person → List (Payment Person Account Item)) (c : Person) : ℕ :=
-  Canada.claimedOf (g.claims c).upTo
-    ((ownGifts g t carried paid c).1.left.sum + (ownGifts g t carried paid c).2 +
-      ((partnerGifts g t carried paid c).1.left.sum + (partnerGifts g t carried paid c).2))
-
-/-- **What `q` carries out of their gifts, and what the year did with them**:
-the total gifts of their claimant's return use its own person's and its
-spouse's (`Forward.both`), and `q`'s are the one or the other. -/
-def giftsOut {R : Type} (t : TaxTreatment year Person Wrapper Status R) (carried : Person → Carry)
-    (paid : Person → List (Payment Person Account Item)) (totalGifts : Person → ℕ) (q : Person) :
-    Forward 5 × Forward.Moved :=
-  let c := claimant g t q
-  let both := (ownGifts g t carried paid c).1.both (partnerGifts g t carried paid c).1 (totalGifts c)
-    (ownGifts g t carried paid c).2 (partnerGifts g t carried paid c).2
-  if q = c then both.1 else both.2
-
 /-- **`p`'s year as a US return reads it** (`US.Received`): wages, interest and
 dividends where each arises, the qualified dividends among them, the year's
 net gain in the accounts the US does not shelter, arising at `gainAt`; the
@@ -693,7 +630,7 @@ def creditable (p : Person) (k : Kind) :=
 def filed (p : Person) : Canada.Return :=
   { income := caIncome (xsCA g ca paid p) (caGain p) (deducted g us ca paid usGain carried p), aged := 65 ≤ g.age p year,
     deathYear := !(g.facts p).member, carried := (carried p).minimum.left.sum, netCapitalLosses := (carried p).canadaLosses,
-    gifts := claimedGifts g ca carried (payments paid) p, donated := donated (payments paid p) false,
+    gifts := (carried p).gifts.left.sum + givenOf (payments paid p) false, donated := donated (payments paid p) false,
     rrspDeduction := Canada.deduction (total (payments paid p) (premium g)) (total (payments paid p) (premium g)) (carried p).rrspRoom,
     foreign := total fromUS (caFromUS g ca paid p) - deducted g us ca paid usGain carried p,
     foreignTax := total fromUS (creditable g us ca paid usGain carried p) }
@@ -822,7 +759,7 @@ def caReturn (p : Person) : CanadaReturn Person :=
     let w := f.income.employment
     ca.rates.payroll.baseCpp.tax w + ca.rates.payroll.enhanced.tax w + ca.rates.payroll.premium.tax (w - f.income.topUp),
     (carried p).minimum.year (f.carryRoom ca.rates) (f.additionalTax ca.rates),
-    giftsOut g ca carried (payments paid) (fun c => (filed g us ca paid usGain caGain carried c).totalGifts ca.rates) p⟩
+    (carried p).gifts.year (f.totalGifts ca.rates) (givenOf (payments paid p) false)⟩
 
 def caReturns := (filers g ca).map (caReturn g us ca paid usGain caGain carried)
 
