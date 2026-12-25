@@ -8,6 +8,8 @@ public import Merrillfront.Program.TaxExample
 public import Merrillfront.Program.Rule
 public import Merrillfront.Program.RuleExample
 public import Merrillfront.Program.Proof.State
+public import Merrillfront.Program.Proof.Next
+public import Merrillfront.Program.Proof.Note
 -- Core accounting: the holdings and each country's records (the books), the ledger and its proved Rust,
 -- money in currencies and cash per currency, shares, ownership, and dates; and the invented cast every example uses.
 public import Merrillfront.Core.Cast
