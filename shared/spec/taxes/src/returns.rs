@@ -70,7 +70,6 @@ pub struct Input {
     pub people: Vec<Person>,
     pub wrappers: Vec<Wrapper>,
     pub joint: bool,
-    pub joint_before: bool,
     pub us_shelters: Shelters,
     pub canada_shelters: Shelters,
     pub us_figures: Figures,

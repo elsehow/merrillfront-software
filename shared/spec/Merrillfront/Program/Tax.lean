@@ -240,7 +240,7 @@ def returns (h : Household) (year : ℕ) (carried : (f.Member → Carry) × (Acc
     { facts := fun p => {
         member := !died p (year + 1), status := f.status p
         spouse := if died p year then none else ((f.spouse p).filter (!died · year)).bind f.member? }
-      born := fun p => f.born p, wrapper := f.wrapper, joint := fun _ => f.joint
+      born := fun p => f.born p, wrapper := f.wrapper, joint := f.joint
       usShort := fun _ p => us.taxed f.wrapper (realized (·.us) (!·.long) p) }
     us canada paid (realized (·.us) (·.long)) (realized gain fun _ => true)
     (fun p => (sales.filter (·.who = p.1)).flatMap fun s =>

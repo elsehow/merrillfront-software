@@ -749,7 +749,6 @@ fn worked_year() -> Input {
             Wrapper::Tfsa,
         ],
         joint: true,
-        joint_before: true,
         us_shelters: shelters(&[
             Wrapper::Rrsp,
             Wrapper::Ira,

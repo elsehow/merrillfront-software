@@ -92,6 +92,8 @@ Where the text is silent, ambiguous or was not supplied:
   deduction would save more.
 * Canada's spouse amount, transfers of credits between spouses, pension income
   splitting, and the treaty's deduction for contributions to a US plan.
+* A joint return in some years and separate ones in others (§6013(a)): US tax
+  comes out too high in a year in which the other would cost less.
 * The sale Canada deems at a death when no spouse in Canada inherits (s. 70(5)):
   a spouse abroad is refused, and with none living the gain is not taxed, so
   Canada's tax comes out too low.

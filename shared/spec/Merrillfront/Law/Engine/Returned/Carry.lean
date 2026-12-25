@@ -16,7 +16,7 @@ open Aeneas Aeneas.Std ControlFlow
 
 namespace Merrillfront.Law.RustTaxes.Returned.Carry
 
-variable {l m : alloc.vec.Vec U128} {r a b v : U128} {o : Bool}
+variable {l m : alloc.vec.Vec U128} {r a b v : U128}
 
 /-! ## Lists -/
 
@@ -29,25 +29,25 @@ variable {l m : alloc.vec.Vec U128} {r a b v : U128} {o : Bool}
   · simpa [nums] using this
   · rintro ⟨_, _, _⟩ o; runs taxes.schedule.absorb_loop.body nums, Law.absorb
 
-theorem absorb_pair {x y : U128} {q : (U128 × U128) × (U128 × U128)} : taxes.schedule.absorb_pair o a b x y = .ok q →
-    absorbPair o a.val b.val x.val y.val = ((q.1.1.val, q.1.2.val), (q.2.1.val, q.2.2.val)) := by
+theorem absorb_pair {x y : U128} {q : (U128 × U128) × (U128 × U128)} : taxes.schedule.absorb_pair a b x y = .ok q →
+    absorbPair a.val b.val x.val y.val = ((q.1.1.val, q.1.2.val), (q.2.1.val, q.2.2.val)) := by
   runs taxes.schedule.absorb_pair absorbPair
 
-theorem both_step (sh : Bool) (x y : ℕ) (u w : List ℕ) (q : ℕ × ℕ) : absorbBoth sh q (x :: u) (y :: w) =
-    let one := absorbPair sh x y q.1 q.2
-    let rest := absorbBoth sh one.2 u w
+theorem both_step (x y : ℕ) (u w : List ℕ) (q : ℕ × ℕ) : absorbBoth q (x :: u) (y :: w) =
+    let one := absorbPair x y q.1 q.2
+    let rest := absorbBoth one.2 u w
     ((one.1.1 :: rest.1.1, one.1.2 :: rest.1.2), rest.2) := rfl
 
-theorem both_none (sh : Bool) (u w : List ℕ) (q : ℕ × ℕ) (h : u = [] ∨ w = []) : absorbBoth sh q u w = (([], []), q) := by
+theorem both_none (u w : List ℕ) (q : ℕ × ℕ) (h : u = [] ∨ w = []) : absorbBoth q u w = (([], []), q) := by
   cases u <;> cases w <;> simp_all [absorbBoth]
 
 @[grind →] theorem absorb_both {q : U128 × U128} {z : (alloc.vec.Vec U128 × alloc.vec.Vec U128) × (U128 × U128)} :
-    taxes.schedule.absorb_both o q l m = .ok z →
-    absorbBoth o (q.1.val, q.2.val) (nums l) (nums m) = ((nums z.1.1, nums z.1.2), (z.2.1.val, z.2.2.val)) := by
+    taxes.schedule.absorb_both q l m = .ok z →
+    absorbBoth (q.1.val, q.2.val) (nums l) (nums m) = ((nums z.1.1, nums z.1.2), (z.2.1.val, z.2.2.val)) := by
   unfold taxes.schedule.absorb_both; back; rintro ⟨x, y, a, b, run, rfl⟩
   have := list_loop (l.val.zip m.val) (·.2.2.2.val)
     (fun s e z => ∀ u w, l.val.drop s.2.2.2.val = u → m.val.drop s.2.2.2.val = w →
-      let r := absorbBoth o (s.2.2.1.1.val, s.2.2.1.2.val) (u.map (·.val)) (w.map (·.val))
+      let r := absorbBoth (s.2.2.1.1.val, s.2.2.1.2.val) (u.map (·.val)) (w.map (·.val))
       nums z.1 = nums s.1 ++ r.1.1 ∧ nums z.2.1 = nums s.2.1 ++ r.1.2 ∧ (z.2.2.1.val, z.2.2.2.val) = r.2) ?_ run _ _ rfl rfl
   · simp_all [nums, Prod.ext_iff]
   · rintro ⟨la, lb, ⟨p, q⟩, i⟩ z
@@ -63,7 +63,7 @@ theorem both_none (sh : Bool) (u w : List ℕ) (q : ℕ × ℕ) (h : u = [] ∨ 
       simp_all [nums]
     all_goals
       refine ⟨by simp; omega, fun u w hu hw => ?_⟩
-      rw [both_none _ _ _ _ (by simp [← hu, ← hw]; omega)]; simp
+      rw [both_none _ _ _ (by simp [← hu, ← hw]; omega)]; simp
 
 @[grind →] theorem tail : taxes.schedule.tail l = .ok m → nums m = (nums l).tail := by
   intro run
@@ -116,9 +116,9 @@ theorem carried_year {o : taxes.us.Carried × taxes.us.Moved} (h : ten c) : taxe
   refine Prod.ext (carried_of ?_ _ ?_) ?_ <;>
     simp [US.Carried.year, moved, shift hv, hl, he, ha, hu, hb, hm, hx, carried_eq h, show (carried c).room = c.room.val from rfl]
 
-theorem couple {o : (taxes.us.Carried × taxes.us.Carried) × (taxes.us.Moved × taxes.us.Moved)} {p q : Bool} (h : ten c) (h' : ten d) :
-    taxes.us.couple c d y z p q = .ok o →
-    ((carried o.1.1, carried o.1.2), (moved o.2.1, moved o.2.2)) = (carried c).couple (carried d) (year y) (year z) p q := by
+theorem couple {o : (taxes.us.Carried × taxes.us.Carried) × (taxes.us.Moved × taxes.us.Moved)} (h : ten c) (h' : ten d) :
+    taxes.us.couple c d y z = .ok o →
+    ((carried o.1.1, carried o.1.2), (moved o.2.1, moved o.2.2)) = (carried c).couple (carried d) (year y) (year z) := by
   unfold taxes.us.couple; back
   rintro ⟨ua, h1, ub, h2, ea, h3, eb, h4, na, nb, ra, rb, hn, la, lb, xa, xb, hl, ba, bb, _, _, hb, va, h5, vb, h6, s1, h7, s2, h8, s3, h9,
     b1, h10, x1, h11, s4, h12, s5, h13, s6, h14, b2, h15, x2, h16, rfl⟩

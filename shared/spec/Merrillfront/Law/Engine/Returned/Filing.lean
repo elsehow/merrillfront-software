@@ -140,7 +140,7 @@ def groupFor {Person Account : Type} [DecidableEq Person] {year : TaxYear} (g : 
   match partner p with
   | none => some ([p], .other)
   | some q =>
-    if g.joint year && partner q == some p && q != p then
+    if g.joint && partner q == some p && q != p then
       if l.idxOf p < l.idxOf q then some ([p, q], .joint) else none
     else some ([p], .separate)
 
@@ -155,7 +155,7 @@ theorem group_ {o : Option (alloc.vec.Vec Usize × taxes.us.Filing)} (hd : (inpu
     (hp : p.val = P.val) : taxes.returns.filing.group x v p = .ok o → o.map group = (groupFor g us l P).map lawGroup := by
   unfold taxes.returns.filing.group; back; rintro ⟨ms, hms, a, ha, h⟩
   have ha := partner_ hd hn hv hp ha
-  have hj : g.joint (input x).year = x.joint := hd.joint
+  have hj : g.joint = x.joint := hd.joint
   unfold groupFor; dsimp only
   cases hs : (us.view (g.facts P)).spouse.filter (· ∈ l) with
   | none =>

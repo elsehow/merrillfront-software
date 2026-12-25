@@ -123,26 +123,15 @@ pub fn tail(l: &Vec<u128>) -> Vec<u128> {
 }
 
 /// Two amounts absorbed by two rooms, shared or not (`absorbPair`).
-pub fn absorb_pair(
-    shared: bool,
-    a: u128,
-    b: u128,
-    ra: u128,
-    rb: u128,
-) -> ((u128, u128), (u128, u128)) {
-    if shared {
-        (
-            (sub(sub(a, ra), sub(rb, b)), sub(sub(b, rb), sub(ra, a))),
-            (sub(sub(ra, a), sub(b, rb)), sub(sub(rb, b), sub(a, ra))),
-        )
-    } else {
-        ((sub(a, ra), sub(b, rb)), (sub(ra, a), sub(rb, b)))
-    }
+pub fn absorb_pair(a: u128, b: u128, ra: u128, rb: u128) -> ((u128, u128), (u128, u128)) {
+    (
+        (sub(sub(a, ra), sub(rb, b)), sub(sub(b, rb), sub(ra, a))),
+        (sub(sub(ra, a), sub(b, rb)), sub(sub(rb, b), sub(a, ra))),
+    )
 }
 
 /// Two lists absorbed year by year by two rooms (`absorbBoth`).
 pub fn absorb_both(
-    shared: bool,
     rooms: (u128, u128),
     a: &Vec<u128>,
     b: &Vec<u128>,
@@ -152,7 +141,7 @@ pub fn absorb_both(
     let mut rooms = rooms;
     let mut i = 0;
     while i < a.len() && i < b.len() {
-        let (left, next) = absorb_pair(shared, a[i], b[i], rooms.0, rooms.1);
+        let (left, next) = absorb_pair(a[i], b[i], rooms.0, rooms.1);
         left_a.push(left.0);
         left_b.push(left.1);
         rooms = next;

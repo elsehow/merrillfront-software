@@ -405,7 +405,6 @@ def both (L : StockSales.Basket) (income tax : Fin x.people.length → StockSale
     (c : US.Category) (s : Source) : (US.Carried × US.Carried) × (US.Moved × US.Moved) :=
   let shares := US.limitShares (L c s) (income A c s) (income A' c s)
   US.Carried.couple ((Cs A).foreign c s) ((Cs A').foreign c s) ⟨shares.1, paidOn (tax A) c s⟩ ⟨shares.2, paidOn (tax A') c s⟩
-    true x.joint_before
 
 theorem moved_two (hn : Named x) (hr : Table rows.val (baskets ·.canada_paid) Tax) {first : Bool} {o : taxes.us.Carried × taxes.us.Moved}
     {L : StockSales.Basket} (hl : baskets lim = L) {A' : Fin x.people.length} (hv : Names v.val [A, A']) (he : Table each.val totals Each) :
@@ -442,7 +441,7 @@ theorem moved_all_ {first : Bool} {m : MovedAll} {f : US.Category → Source →
 theorem carried_on_ (hn : Named x) (hr : Table rows.val (baskets ·.canada_paid) Tax) (he : Table each.val totals Each)
     {L : StockSales.Basket} (hl : baskets lim = L) (hv : Names v.val k) (h1 : 1 ≤ v.val.length) (h2 : v.val.length ≤ 2)
     {o : alloc.vec.Vec (Usize × MovedAll)} : carried_on x rows each v lim = .ok o →
-    Placed o.val readMoved (carriedOn Cs k x.joint_before L (fun m => (Each m).foreign) (fun m => paidOn (Tax m))) := by
+    Placed o.val readMoved (carriedOn Cs k L (fun m => (Each m).foreign) (fun m => paidOn (Tax m))) := by
   have len : v.val.length = k.length := by simpa using congrArg List.length hv
   unfold carried_on; back; simp only [UScalar.eq_equiv]
   rcases k with _ | ⟨A, _ | ⟨A', _ | _⟩⟩
@@ -532,10 +531,10 @@ theorem basket_limits_ {f : US.Filing} {t : US.Totals} {a : U128} {l : taxes.us.
   have hw' := CA.share hw'; have hw'' := CA.share hw''
   funext s; cases s <;> simp [amounts, perSource, US.basketLimit, hw', hw'', ha, hw, USA.basket hu, USA.basket hu', hi, source]
 
-variable (hd : (input x).Describes g us ca) (hn : Named x) (hf : USA.FiguresOf us.rates x.us_figures)
+variable (hn : Named x) (hf : USA.FiguresOf us.rates x.us_figures)
   (hr : Table rows.val Sales.row (Sales.stageRow g us ca (paidIn x g) (usGain g us) (caGain g ca) (Engine.Input.sales (input x)) (Engine.Input.carried (input x))))
   (hm : List.Forall₂ (Treaty.MemberOf g us ca (paidIn x g) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))) ms.val (List.finRange x.people.length))
-include hd hn hf hr hm
+include hn hf hr hm
 
 omit hm in
 /-- **One US return.** -/
@@ -553,8 +552,6 @@ theorem us_return_ (he : Table each.val totals Each) {m : alloc.vec.Vec Usize ×
     exacts [basket_limits_ (c := .Passive) hreg hl.1 hl.2 hlp, basket_limits_ (c := .General) hreg hl.1 hl.2 hlg]
   have hc : Table rows.val (baskets ·.canada_paid) Tax := hr.map (·.2.2.2)
   have hmoved := carried_on_ hn hc he lim hv (by simpa using h1) (by simpa using h2) hmoved
-  have jb : x.joint_before = g.joint ⟨(input x).year.year - 1⟩ := hd.jointBefore.symm
-  rw [jb] at hmoved
   have paid := paid_ hc hv hmoved hpp hpg
   have htc := treaty_credit_ (hr.map (·.2.2.1)) hv htc
   have hls := losses_on_ he hv (by simpa using h1) (by simpa using h2) hls
@@ -571,7 +568,7 @@ theorem us_returns_ (hg : gs.val.map group = (Stage.groups g us).map lawGroup) {
   rintro ⟨out, i⟩ o; unfold us_returns_loop.body; back
   rintro (⟨h, v, w, hv, r, h', out', ho, i', hi, rfl⟩ | ⟨h, rfl⟩)
   · obtain ⟨⟨m, f⟩, hgrp, h1, h2⟩ := group_at hg hv
-    exact ⟨m, f, r, hgrp, hi, ho, us_return_ hd hn hf hr he h1 h2 h'⟩
+    exact ⟨m, f, r, hgrp, hi, ho, us_return_ hn hf hr he h1 h2 h'⟩
   · exact ⟨by simpa [show gs.val.length = _ by simpa using congrArg List.length hg] using h, rfl⟩
 
 end Return

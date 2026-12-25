@@ -38,7 +38,7 @@ theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year :
     (people : List.Forall₂ (PersonIs G year usGains caGains carried withheld) X.people.val (List.finRange n))
     (sold : List.Forall₂ (fun v p => v.val.map RustTaxes.disposition = sales p) X.sales.val (List.finRange n))
     (now : X.year.val = year) (wrapper : G.wrapper = RustTaxes.wrappers X.wrappers)
-    (joint : G.joint ⟨year⟩ = X.joint) (before : G.joint ⟨year - 1⟩ = X.joint_before)
+    (joint : G.joint = X.joint)
     (figures : us.rates = RustTaxes.figures X.us_figures) (rates : ca.rates = RustTaxes.canadaRates X.canada_rates)
     (usView : us.view = US.view) (caView : ca.view = Canada.view)
     (usShelters : ∀ a, us.shelters (G.wrapper a) = RustTaxes.shelters X.us_shelters (G.wrapper a))
@@ -53,7 +53,7 @@ theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year :
     exact {
       facts := funext fun p => (at_ p).facts.symm
       born := funext fun p => (at_ p).born.symm
-      wrapper := wrapper, joint := joint, jointBefore := before
+      wrapper := wrapper, joint := joint
       currencyLoss := fun p => (at_ p).currency.2.symm
       currencyGain := fun p => (at_ p).currency.1.symm
       shortGain := fun p => (at_ p).short.1.symm
@@ -363,7 +363,7 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
     rw [List.filterMap_map, List.filterMap_flatMap, during, List.flatMap_map] at this
     exact this.symm
   have figures := (congrFun (congrFun told.figures i.val) (Facts.prices h)).trans (Figures.figures_is is told.toTold hf)
-  refine (engine_is (X := ⟨_, _, _, _, _, _, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (caGains := ?caGains) (sales := ?sales) ?page ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
+  refine (engine_is (X := ⟨_, _, _, _, _, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (caGains := ?caGains) (sales := ?sales) ?page ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
   case page => simp only [R, Facts.returnsOf, Facts.returns]; rw [paid, sales_in now, ← invested _ hi']
   · refine table_loop (List.finRange f.people) (·.2.val) (·.1.val) (·.val) _ ?_ hps (by simp)
     rintro ⟨out, who⟩ o'; unfold law.people_loop.body; back
@@ -408,7 +408,6 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
     · exact ⟨by simpa [told.people] using lt, rfl⟩
   · exact (wide i).trans hi
   · exact told.wrappers
-  · exact told.joint
   · exact told.joint
   · rw [← hi]; exact congrArg (·.us) figures
   · rw [← hi]; exact congrArg (·.canada) figures

@@ -35,7 +35,7 @@ unused foreign tax (`Carry`), and each account the investment in its contract.
 **Returns.** A country files for each person it taxes (`TaxTreatment.view`),
 whether or not anything was reported of them (`filers`).
 Canada: one return each. The US: spouses whose returns would each name the
-other file one joint return if the household so elects for the year, and
+other file one joint return if the household so elects, and
 otherwise each a separate one; an unmarried person files their own
 (§6013(a); `usGroups`). A return holds no state: what carries from year to
 year is each person's.
@@ -186,13 +186,13 @@ namespace Merrillfront.Law
 
 /-- **What the household gives a year's returns** beside what was reported:
 each person's facts as the year ends; their date of birth; each account's
-wrapper; and the household's election, for each year, to file a joint US
-return where it can (§6013(a)). -/
+wrapper; and the household's election, once for all years, to file
+a joint US return where it can (§6013(a)). -/
 structure Given (Person Account : Type) where
   facts : Person → Facts Person Status
   born : Person → Date
   wrapper : Account → Wrapper
-  joint : TaxYear → Bool
+  joint : Bool
   /-- Net ordinary currency result after §988 recognition, in US cents,
   when given separately from the payment stream. -/
   usCurrency : TaxYear → Person → ℤ := fun _ _ => 0
@@ -511,7 +511,7 @@ def filers {R : Type} (t : TaxTreatment year Person Wrapper Status R) : List Per
 
 /-- **The US's returns for `year`** (§6013(a)), of `filers`: two spouses whose
 spouse for the US is each other, both filing, on one joint return if the
-household elects it for the year, named in the order of `filers`; a married
+household elects it, named in the order of `filers`; a married
 person otherwise on a separate return; and an unmarried person on their
 own. -/
 def usGroups (us : TaxTreatment year Person Wrapper Status US.Rates) (filers : List Person) :
@@ -521,7 +521,7 @@ def usGroups (us : TaxTreatment year Person Wrapper Status US.Rates) (filers : L
     match partner p with
     | none => some ([p], .other)
     | some q =>
-      if g.joint year && partner q == some p && q != p then
+      if g.joint && partner q == some p && q != p then
         if filers.idxOf p < filers.idxOf q then some ([p, q], .joint) else none
       else some ([p], .separate)
 
@@ -536,9 +536,8 @@ members `members`, whose limit on each separate limitation is `limit c s`
 (none on income arising in the US) and each member's foreign-source taxable
 income in it `income m c s` and tax on it `paid m c s`: one member's alone
 (`US.Carried.year`), or two spouses' on a joint return, each part of the
-limit by their income (`US.limitShares`; `US.Carried.couple`), sharing last
-year's room if last year's return was joint too. -/
-def carriedOn (carried : Person → Carry) (members : List Person) (jointBefore : Bool)
+limit by their income (`US.limitShares`; `US.Carried.couple`). -/
+def carriedOn (carried : Person → Carry) (members : List Person)
     (limit : US.Category → Source → ℕ) (income paid : Person → US.Category → Source → ℕ) :
     List (Person × (US.Category → Source → US.Carried × US.Moved)) :=
   match members with
@@ -547,7 +546,7 @@ def carriedOn (carried : Person → Carry) (members : List Person) (jointBefore 
     let both := fun c s =>
       let shares := US.limitShares (limit c s) (income a c s) (income b c s)
       US.Carried.couple ((carried a).foreign c s) ((carried b).foreign c s) ⟨shares.1, paid a c s⟩
-        ⟨shares.2, paid b c s⟩ true jointBefore
+        ⟨shares.2, paid b c s⟩
     [(a, fun c s => ((both c s).1.1, (both c s).2.1)), (b, fun c s => ((both c s).1.2, (both c s).2.2))]
   | _ => []
 
@@ -734,7 +733,7 @@ def usReturn (grp : List Person × US.Filing) : USReturn Person :=
   let limit := US.basketLimit us.rates grp.2 t
   let paidOn := fun m c s => if s = .us then 0 else
     canadaPaid g us ca paid usGain caGain sales carried m c s + if s = .canada then canadaPaid g us ca paid usGain caGain sales carried m c .us else 0
-  let moved := carriedOn carried grp.1 (g.joint ⟨year.year - 1⟩) limit
+  let moved := carriedOn carried grp.1 limit
     (fun m => (memberTotals g us ca paid usGain caGain sales carried m).foreign) paidOn
   let foreignPaid := fun c s => total grp.1 (canadaPaid g us ca paid usGain caGain sales carried · c s) +
     total moved fun x => (x.2 c s).2.absorbed

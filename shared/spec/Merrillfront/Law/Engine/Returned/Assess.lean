@@ -54,7 +54,7 @@ theorem assemble_ (hd : (input x).Describes g us ca) {r : taxes.returns.Returns}
   have hgs := us_groups_ hd hn hv hgs
   have hms := Treaty.members_ hd hrs hn ⟨okf, okr⟩ hgs hms
   have hrows := Sales.members_stages (sales := (input x).sales) hms (fun p => rfl) hrows
-  have hur := us_returns_ hd hn ⟨okf, hd.usFigures⟩ hrows hms hgs hur
+  have hur := us_returns_ hn ⟨okf, hd.usFigures⟩ hrows hms hgs hur
   have us_ := map_of (hur.imp fun _ _ h => h.1)
   have hcr := canada_returns_ hd hn okr hrs hms hw hcr
   have hco := all_carried_out_ hd us_ hcr hco

@@ -1386,12 +1386,10 @@ pub fn couple(
     b: &Carried,
     ya: &Year,
     yb: &Year,
-    shared: bool,
-    shared_back: bool,
 ) -> ((Carried, Carried), (Moved, Moved)) {
-    let net = absorb_pair(shared, unused(ya), unused(yb), excess(ya), excess(yb));
-    let carried = absorb_both(shared, net.1, &a.left, &b.left);
-    let back = absorb_pair(shared_back, (net.0).0, (net.0).1, a.room, b.room);
+    let net = absorb_pair(unused(ya), unused(yb), excess(ya), excess(yb));
+    let carried = absorb_both(net.1, &a.left, &b.left);
+    let back = absorb_pair((net.0).0, (net.0).1, a.room, b.room);
     let left_a = &(carried.0).0;
     let left_b = &(carried.0).1;
     (

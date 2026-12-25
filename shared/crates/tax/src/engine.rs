@@ -183,7 +183,6 @@ fn input(
         wrappers: people.iter().flat_map(|_| WRAPPERS).collect(),
         people,
         joint: t.joint,
-        joint_before: t.joint,
         us_shelters: US_SHELTERS,
         canada_shelters: CANADA_SHELTERS,
         us_figures: stated.us,

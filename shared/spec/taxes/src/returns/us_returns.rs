@@ -336,8 +336,6 @@ fn moved_in(
         carried_in(input, b, c, s),
         &year_in(&rows[a], c, s, shares.0),
         &year_in(&rows[b], c, s, shares.1),
-        true,
-        input.joint_before,
     );
     if first {
         (left.0, moved.0)

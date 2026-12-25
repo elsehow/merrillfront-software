@@ -246,7 +246,6 @@ fn year(
         people,
         wrappers: h.wrappers.clone(),
         joint: !d.one_in(3),
-        joint_before: !d.one_in(3),
         us_shelters: h.us_shelters,
         canada_shelters: h.canada_shelters,
         us_figures: us2026(),

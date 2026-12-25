@@ -374,7 +374,6 @@ def input (x : taxes.returns.Input) : Engine.Input where
   born p := date (x.people.val[p.val]'(by simp)).born
   wrapper := wrappers x.wrappers
   joint := x.joint
-  jointBefore := x.joint_before
   usView p := legal x.people.length (x.people.val[p.val]'(by simp)).us_view
   canadaView p := legal x.people.length (x.people.val[p.val]'(by simp)).canada_view
   usShelters := shelters x.us_shelters

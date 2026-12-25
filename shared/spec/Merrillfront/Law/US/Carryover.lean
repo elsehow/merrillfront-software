@@ -38,7 +38,7 @@ absorbs each spouse's carried tax, their own first and then the other's
 * `Carried`, `Carried.year`: a taxpayer's carried tax in one separate
   limitation, and a year on a return of their own.
 * `limitShares`, `Carried.couple`: two spouses' parts of a joint return's
-  limit, and a year of both spouses' carried tax, filed jointly or not.
+  limit, and a year of both spouses' carried tax.
 
 What is proved:
 
@@ -131,23 +131,22 @@ to a cent and the second's is the rest, so the parts add up to the limit. -/
 def limitShares (limit first second : ℕ) : ℕ × ℕ :=
   (share limit first (first + second), limit - share limit first (first + second))
 
-/-- **A year of two spouses' carried tax** in one separate limitation, from
-§904(c) and Treas. Reg. §1.904-3. `ya` and `yb` are each spouse's year: on a
-joint return, their part of the limit (`limitShares`) and the tax each paid;
-on separate returns, each one's own. `shared` says the year's return is joint,
-so each spouse's excess limitation absorbs the other's
-tax once their own is absorbed ((f)(4), (5)); `sharedBack` says the same of
-last year's. On a shared year each spouse's tax over their part of the limit
-is first set against the other's excess limitation of the year (§904(c);
-§1.904-2(c); §1.904-3(b), (e)(1): the module's doc). -/
-def Carried.couple (a b : Carried) (ya yb : Year) (shared sharedBack : Bool) :
+/-- **A year of two spouses' carried tax on a joint return** in one separate
+limitation, from §904(c) and Treas. Reg. §1.904-3. `ya` and `yb` are each
+spouse's year: their part of the limit (`limitShares`) and the tax each paid.
+Each spouse's excess limitation absorbs the other's tax once their own is
+absorbed ((f)(4), (5)), and so does last year's, which was on a joint return
+too. Each spouse's tax over their part of the limit is first set against the
+other's excess limitation of the year (§904(c); §1.904-2(c); §1.904-3(b),
+(e)(1): the module's doc). -/
+def Carried.couple (a b : Carried) (ya yb : Year) :
     (Carried × Carried) × (Moved × Moved) :=
-  let net := absorbPair shared ya.unused yb.unused ya.excess yb.excess
-  let carried := absorbBoth shared net.2 a.left b.left
-  let back := absorbPair sharedBack net.1.1 net.1.2 a.room b.room
-  ((⟨carried.1.1.tail ++ [back.1.1], by simp [carried, absorbBoth_length shared _ _ _ (a.ten.trans b.ten.symm), a.ten],
+  let net := absorbPair ya.unused yb.unused ya.excess yb.excess
+  let carried := absorbBoth net.2 a.left b.left
+  let back := absorbPair net.1.1 net.1.2 a.room b.room
+  ((⟨carried.1.1.tail ++ [back.1.1], by simp [carried, absorbBoth_length _ _ _ (a.ten.trans b.ten.symm), a.ten],
       carried.2.1⟩,
-    ⟨carried.1.2.tail ++ [back.1.2], by simp [carried, absorbBoth_length shared _ _ _ (a.ten.trans b.ten.symm), b.ten],
+    ⟨carried.1.2.tail ++ [back.1.2], by simp [carried, absorbBoth_length _ _ _ (a.ten.trans b.ten.symm), b.ten],
       carried.2.2⟩),
    (⟨net.1.1, a.left.sum - carried.1.1.sum, net.1.1 - back.1.1, carried.1.1.headD 0⟩,
     ⟨net.1.2, b.left.sum - carried.1.2.sum, net.1.2 - back.1.2, carried.1.2.headD 0⟩))
@@ -155,17 +154,17 @@ def Carried.couple (a b : Carried) (ya yb : Year) (shared sharedBack : Bool) :
 /-- **Carried tax is never used twice**, for each spouse: what each carries
 into a year, with their unused tax of the year, is what the year absorbs of
 theirs, carries back, lets expire and carries on. -/
-theorem Carried.couple_conserves (a b : Carried) (ya yb : Year) (shared sharedBack : Bool) :
-    let r := Carried.couple a b ya yb shared sharedBack
+theorem Carried.couple_conserves (a b : Carried) (ya yb : Year) :
+    let r := Carried.couple a b ya yb
     a.left.sum + r.2.1.unused = r.2.1.absorbed + r.2.1.back + r.2.1.expired + r.1.1.left.sum ∧
       b.left.sum + r.2.2.unused = r.2.2.absorbed + r.2.2.back + r.2.2.expired + r.1.2.left.sum := by
-  have both := absorbBoth_conserves shared (absorbPair shared ya.unused yb.unused ya.excess yb.excess).2
+  have both := absorbBoth_conserves (absorbPair ya.unused yb.unused ya.excess yb.excess).2
     a.left b.left (a.ten.trans b.ten.symm)
-  have back := absorbPair_conserves sharedBack (absorbPair shared ya.unused yb.unused ya.excess yb.excess).1.1
-    (absorbPair shared ya.unused yb.unused ya.excess yb.excess).1.2 a.room b.room
-  have := sum_headD_tail (absorbBoth shared (absorbPair shared ya.unused yb.unused ya.excess yb.excess).2
+  have back := absorbPair_conserves (absorbPair ya.unused yb.unused ya.excess yb.excess).1.1
+    (absorbPair ya.unused yb.unused ya.excess yb.excess).1.2 a.room b.room
+  have := sum_headD_tail (absorbBoth (absorbPair ya.unused yb.unused ya.excess yb.excess).2
     a.left b.left).1.1
-  have := sum_headD_tail (absorbBoth shared (absorbPair shared ya.unused yb.unused ya.excess yb.excess).2
+  have := sum_headD_tail (absorbBoth (absorbPair ya.unused yb.unused ya.excess yb.excess).2
     a.left b.left).1.2
   simp only [Carried.couple, List.sum_append, List.sum_cons, List.sum_nil]
   omega
@@ -211,16 +210,16 @@ the 2024 tax, W carries $59 and H $54 to 2026 once their 2025 limits absorb $10
 and $50. Each year is given as the limit and the tax that leave the table's
 figure; nothing was unused or in excess before 2021. -/
 example :
-    let y2021 := Carried.couple .none .none ⟨0, 5000⟩ ⟨0, 3000⟩ true false
-    let y2022 := Carried.couple y2021.1.1 y2021.1.2 ⟨0, 2500⟩ ⟨2000, 0⟩ false true
-    let y2023 := Carried.couple y2022.1.1 y2022.1.2 ⟨6500, 0⟩ ⟨2000, 0⟩ true false
-    let y2024 := Carried.couple y2023.1.1 y2023.1.2 ⟨0, 10400⟩ ⟨0, 6900⟩ true true
-    let y2025 := Carried.couple y2024.1.1 y2024.1.2 ⟨5000, 0⟩ ⟨1000, 0⟩ false true
+    let y2021 := Carried.couple .none .none ⟨0, 5000⟩ ⟨0, 3000⟩
+    let y2022 := (y2021.1.1.year ⟨0, 2500⟩, y2021.1.2.year ⟨2000, 0⟩)
+    let y2023 := Carried.couple y2022.1.1 y2022.2.1 ⟨6500, 0⟩ ⟨2000, 0⟩
+    let y2024 := Carried.couple y2023.1.1 y2023.1.2 ⟨0, 10400⟩ ⟨0, 6900⟩
+    let y2025 := (y2024.1.1.year ⟨5000, 0⟩, y2024.1.2.year ⟨1000, 0⟩)
     y2022.2.2.absorbed = 2000 ∧ y2023.2.2.absorbed = 1000 ∧ y2023.2.1.absorbed = 7500 ∧
       y2023.1.1.left = List.replicate 10 0 ∧ y2023.1.2.left = List.replicate 10 0 ∧
       y2023.1.1.room = 0 ∧ y2023.1.2.room = 0 ∧
-      y2025.2.1.absorbed = 5000 ∧ y2025.2.2.absorbed = 1000 ∧
-      y2025.1.1.left = [0, 0, 0, 0, 0, 0, 0, 0, 5400, 0] ∧ y2025.1.2.left = [0, 0, 0, 0, 0, 0, 0, 0, 5900, 0] := by
+      y2025.1.2.absorbed = 5000 ∧ y2025.2.2.absorbed = 1000 ∧
+      y2025.1.1.left = [0, 0, 0, 0, 0, 0, 0, 0, 5400, 0] ∧ y2025.2.1.left = [0, 0, 0, 0, 0, 0, 0, 0, 5900, 0] := by
   decide
 
 end Merrillfront.Law.US

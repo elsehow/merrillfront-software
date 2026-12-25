@@ -255,7 +255,6 @@ fn returns_of(h: &Household, f: &Facts, y: usize) -> Assessed {
         people: people(h, f, y),
         wrappers: f.wrapper.clone(),
         joint: f.joint,
-        joint_before: f.joint,
         us_shelters: US_SHELTERS,
         canada_shelters: CANADA_SHELTERS,
         us_figures,
