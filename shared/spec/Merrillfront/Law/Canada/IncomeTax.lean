@@ -23,10 +23,10 @@ basic personal amount, the age amount tapered at 15% of income over a
 threshold, the pension amount, the CPP and EI credit (BC ITA s. 4.64 applies
 s. 118.7), and a credit for each kind of dividend as a fraction of the
 gross-up. So a level of tax is a `Part`, and the federal level and BC's are
-two of them: what is proved of a part holds for both. Where the two differ, a part says so in its data: only the federal basic
-personal amount is reduced at high incomes (s. 118(1.1)), only BC has a tax
-reduction (BC ITA s. 4.301), and only the federal level has the Canada
-employment amount (s. 118(10)).
+two of them: what is proved of a part holds for both. Where the two differ, a
+part says so in its data: only the federal basic personal amount is reduced at
+high incomes (s. 118(1.1)), only BC has a tax reduction (BC ITA s. 4.301), and
+only the federal level has the Canada employment amount (s. 118(10)).
 
 * `Income`: a year's income by kind, as s. 3(a) and (b) read it: employment
   income (s. 5(1): salary, wages and other remuneration; s. 6's benefits are
@@ -74,19 +74,23 @@ and rounded down once, as `Schedule` does; a reduction of a credit amount
 (the age amount's 15%, the basic personal amount's taper) is rounded down to
 a cent first, which leaves the credit the larger by under a cent's worth.
 
+Every amount is a natural number, so tax is never negative: a credit that
+exceeds the tax leaves it nil.
+
 What is proved, for every year's rates and every return:
 
-1. **Tax is never negative**: every amount is a natural number, and a credit
-   that exceeds the tax leaves it nil.
+1. **A gift's credit never exceeds its limits** (`totalGifts_le`,
+   `giftCredit_le`; s. 118.1(1)).
 2. **A part-year return credits no more than a whole year's**
    (`applicable_le`; s. 118.91, closing words; BC ITA s. 4.76(2)).
 
-Where the text makes the tax fall as income rises, it is shown there, not
-claimed here: wages (the Canada employment amount and the CPP and EI credit
-grow with them, and the enhancement is deducted), pension income (the pension
-amount), dividends (the credit can exceed the tax the gross-up adds), and
-BC's minimum tax, 40% of the federal minimum less the federal regular tax,
-which falls as the regular tax rises.
+Nothing is claimed of how the tax moves with income, as the text can make it
+fall as income rises: wages (the Canada employment amount and the CPP and EI
+credit grow with them, and the enhancement is deducted), pension income (the
+pension amount), dividends (the credit can exceed the tax the gross-up adds),
+and BC's minimum tax, 40% of the federal minimum less the federal regular tax,
+which falls as the regular tax rises. `Canada/Rates.lean` shows it of wages and
+of dividends.
 -/
 
 @[expose] public section
@@ -94,12 +98,6 @@ which falls as the regular tax rises.
 namespace Merrillfront.Law.Canada
 
 /-! ## Arithmetic -/
-
-/-- A flat rate never takes more than the amount. -/
-theorem rateOf_le (rate : Rate) (amount : ℕ) : rate.of amount ≤ amount := by
-  have := Schedule.tax_raise (Schedule.mk [] rate) 0 amount
-  simp only [Schedule.tax_zero, Nat.zero_add] at this
-  exact this
 
 /-- A fraction `num / den` of an amount; `den` is never nil. -/
 structure Fraction where
@@ -527,20 +525,8 @@ theorem totalGifts_le : totalGifts r x ≤ x.gifts ∧ totalGifts r x ≤ threeQ
 theorem giftCredit_le (p : Part) : giftCredit r x p ≤ 1000000 * totalGifts r x := by
   have a := Nat.mul_le_mul_right (min p.giftFirst (totalGifts r x)) p.lowest.le_whole
   have b := Nat.mul_le_mul_right (min (totalGifts r x - p.giftFirst) (taxable r x - p.topFrom)) p.schedule.top.le_whole
-  have c := Nat.mul_le_mul_right
-    (totalGifts r x - p.giftFirst - min (totalGifts r x - p.giftFirst) (taxable r x - p.topFrom))
-    p.giftRate.le_whole
-  have : min p.giftFirst (totalGifts r x) + min (totalGifts r x - p.giftFirst) (taxable r x - p.topFrom) +
-      (totalGifts r x - p.giftFirst - min (totalGifts r x - p.giftFirst) (taxable r x - p.topFrom)) =
-      totalGifts r x := by
-    omega
-  have whole : 1000000 * min p.giftFirst (totalGifts r x) +
-      1000000 * min (totalGifts r x - p.giftFirst) (taxable r x - p.topFrom) +
-      1000000 * (totalGifts r x - p.giftFirst - min (totalGifts r x - p.giftFirst) (taxable r x - p.topFrom)) =
-      1000000 * totalGifts r x := by
-    rw [← Nat.mul_add, ← Nat.mul_add, this]
-  unfold giftCredit
-  omega
+  have c := Nat.mul_le_mul_right (totalGifts r x - p.giftFirst - min (totalGifts r x - p.giftFirst) (taxable r x - p.topFrom)) p.giftRate.le_whole
+  unfold giftCredit; omega
 
 /-- **A part-year return credits no more than a whole year's** (s. 118.91,
 "shall not exceed the amount that would have been deductible ... had the
@@ -555,8 +541,6 @@ theorem applicable_le (amount : ℕ) : applicable x amount ≤ amount := by
     rw [yearStart_succ] at this
     have days : d.days - yearStart d.year ≤ daysInYear d.year := by omega
     exact Nat.div_le_of_le_mul (by simpa [Nat.mul_comm] using Nat.mul_le_mul_left amount days)
-
-variable {x} {y : Return}
 
 end Return
 

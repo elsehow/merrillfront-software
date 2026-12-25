@@ -16,9 +16,8 @@ incomes from sources in that country, less losses, are of their income for the
 year. That is `Merrillfront.credit`, figured for each foreign country (Folio
 S5-F2-C1 ¶1.74): FTP(NBIT) up to CTOP(a) × FNBI / WI(1).
 
-s. 126(7), "non-business-income tax", excludes, among others, the part of a
-foreign tax that (b) "was not deductible by virtue of subsection 20(11)" read
-as was deductible; and (d) a tax that would
+s. 126(7)'s "non-business-income tax" is a foreign tax less, among others,
+(b) the part deductible by virtue of subsection 20(11), and (d) a tax that would
 not have been payable had the taxpayer not been a citizen of that country and
 that cannot reasonably be regarded as attributable to income from a source
 outside Canada. So the US tax a US citizen pays on income arising in Canada is
