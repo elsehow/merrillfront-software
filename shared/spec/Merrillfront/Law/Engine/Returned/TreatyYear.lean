@@ -54,32 +54,21 @@ theorem fixed_from : taxes.treaty.fixed_from xs i = .ok v → v.val = (((xs.val.
     | _ => 0).sum := by
   generalize h : xs.val.drop i.val = l
   induction l generalizing i v with
-  | nil =>
-    have : xs.val.length ≤ i.val := by simpa using h
-    rw [taxes.treaty.fixed_from]; back; rintro (⟨_, _⟩ | ⟨_, rfl⟩) <;> first | omega | rfl
+  | nil => have : xs.val[i.val]? = none := by simpa using h
+           runs taxes.treaty.fixed_from
   | cons x rest ih =>
-    obtain ⟨hx, tl⟩ := drop_cons h
-    rw [taxes.treaty.fixed_from]; back
-    rintro (⟨_, g, k, hx', w, hw, j, hj, r, hr, hv⟩ | ⟨h, _⟩)
-    · have := ih (by rw [hj]; exact tl) hr
-      obtain rfl : x = (g, k) := by simp_all
+    have := drop_cons h; rw [taxes.treaty.fixed_from]; back
+    rintro (⟨_, g, k, hx, w, hw, j, hj, r, hr, hv⟩ | _)
+    · obtain rfl : x = (g, k) := by simp_all
       revert hw; cases k <;> back <;> grind [paidItem, treatyItem, CanadaUS.fixedRate, CanadaUS.dividendCap, Rate.of_eq]
-    · have := (List.getElem?_eq_some_iff.mp hx).1; omega
+    · grind
 
 theorem wages_from : taxes.treaty.wages_from xs i = .ok v → v.val = (((xs.val.drop i.val).map paidItem).map fun | (gross, .wages ..) => gross | _ => 0).sum := by
   generalize h : xs.val.drop i.val = l
   induction l generalizing i v with
-  | nil =>
-    have : xs.val.length ≤ i.val := by simpa using h
-    rw [taxes.treaty.wages_from]; back; rintro (⟨_, _⟩ | ⟨_, rfl⟩) <;> first | omega | rfl
-  | cons x rest ih =>
-    obtain ⟨hx, tl⟩ := drop_cons h
-    rw [taxes.treaty.wages_from]; back
-    rintro (⟨_, g, k, hx', w, hw, j, hj, r, hr, hv⟩ | ⟨h, _⟩)
-    · have := ih (by rw [hj]; exact tl) hr
-      obtain rfl : x = (g, k) := by simp_all
-      revert hw; cases k <;> back <;> grind [paidItem, treatyItem]
-    · have := (List.getElem?_eq_some_iff.mp hx).1; omega
+  | nil => have : xs.val[i.val]? = none := by simpa using h
+           runs taxes.treaty.wages_from
+  | cons x rest ih => have := drop_cons h; rcases x with ⟨g, k⟩; cases k <;> runs taxes.treaty.wages_from paidItem, treatyItem
 
 theorem non_citizen_tax {Y : US.Rates} {y : taxes.us.rates.Figures} (h : USA.FiguresOf Y y) {married : Bool} : taxes.treaty.non_citizen_tax y married xs = .ok v →
     v.val = CanadaUS.nonCitizenTax Y married (xs.val.map paidItem) := by

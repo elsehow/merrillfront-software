@@ -38,27 +38,22 @@ theorem gains_from_ {o : taxes.PerSource U128} : gains_from rows i = .ok o →
     amounts o = fun s => (((rows.val.drop i.val).map mine).map (·.1.gain s)).sum := by
   generalize h : rows.val.drop i.val = l
   induction l generalizing i o with
-  | nil => rw [gains_from]; back; have := List.drop_eq_nil_iff.mp h; rintro (⟨h, _⟩ | ⟨_, h⟩); exacts [by omega, nothing h]
+  | nil => have : rows.val[i.val]? = none := by simpa using h
+           runs gains_from nothing
   | cons a l ih =>
-    obtain ⟨ha, hl⟩ := drop_cons h
-    rw [gains_from]; back; rintro (⟨_, b, hb, j, hj, w, hw, h⟩ | ⟨h, _⟩)
-    · obtain rfl : a = b := by simp_all
-      rw [add_sources h, ih (hj ▸ hl) hw]; rfl
-    · exact absurd (List.getElem?_eq_some_iff.mp ha).1 h
+    have := drop_cons h; rw [gains_from]; back
+    rintro (⟨_, b, hb, j, hj, w, hw, h⟩ | _)
+    · rw [add_sources h, ih (by grind) hw, show b = a by grind]; rfl
+    · grind
 
 theorem losses_from_ {o : U128 × U128} : losses_from rows i = .ok o →
     let l := (rows.val.drop i.val).map mine
     o.1.val = (l.map (·.1.foreignLoss)).sum ∧ o.2.val = (l.map (·.1.domesticLoss)).sum := by
   generalize h : rows.val.drop i.val = l
   induction l generalizing i o with
-  | nil => rw [losses_from]; back; have := List.drop_eq_nil_iff.mp h; rintro (⟨h, _⟩ | ⟨_, rfl⟩); exacts [by omega, ⟨rfl, rfl⟩]
-  | cons a l ih =>
-    obtain ⟨ha, hl⟩ := drop_cons h
-    rw [losses_from]; back; rintro (⟨_, b, hb, j, hj, c, d, hw, e, he, f, hf, rfl⟩ | ⟨h, _⟩)
-    · obtain rfl : a = b := by simp_all
-      obtain ⟨h1, h2⟩ := ih (hj ▸ hl) hw
-      exact ⟨he.trans (by rw [h1]; rfl), hf.trans (by rw [h2]; rfl)⟩
-    · exact absurd (List.getElem?_eq_some_iff.mp ha).1 h
+  | nil => have : rows.val[i.val]? = none := by simpa using h
+           runs losses_from
+  | cons a l ih => have := drop_cons h; runs losses_from mine, sourced
 
 theorem restore_ {a : taxes.PerSource U128} (run : restore rows a = .ok o) : o.val.map baskets = StockSales.restore (rows.val.map mine) (amounts a) := by
   have := list_loop rows.val (·.2.2.val) (fun s l y => rows.val.drop s.2.2.val = l →
@@ -109,13 +104,9 @@ theorem capacity_from_ {c : Columns} {y : U128} : capacity_from c b i = .ok y �
     y.val = (((b.val.drop i.val).map baskets).map (StockSales.capacity (cells c))).sum := by
   generalize h : b.val.drop i.val = l
   induction l generalizing i y with
-  | nil => rw [capacity_from]; back; have := List.drop_eq_nil_iff.mp h; rintro (⟨h, _⟩ | ⟨_, rfl⟩); exacts [by omega, rfl]
-  | cons a l ih =>
-    obtain ⟨ha, hl⟩ := drop_cons h
-    rw [capacity_from]; back; rintro (⟨_, a', ha', m, hm, j, hj, w, hw, h⟩ | ⟨h, _⟩)
-    · obtain rfl : a = a' := by simp_all
-      rw [h, ih (hj ▸ hl) hw, capacity_ hm]; rfl
-    · exact absurd (List.getElem?_eq_some_iff.mp ha).1 h
+  | nil => have : b.val[i.val]? = none := by simpa using h
+           runs capacity_from
+  | cons a l ih => have := drop_cons h; runs capacity_from capacity_
 
 theorem reduce_across_ {c : Columns} {left r : U128} (run : reduce_across c b left = .ok (o, r)) :
     let law := StockSales.reduceAcross (cells c) (b.val.map baskets) left.val

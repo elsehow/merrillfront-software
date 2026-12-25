@@ -27,7 +27,7 @@ pub struct Distribution {
 }
 
 /// `Plan.qualifiedRetirement`.
-pub fn qualified_retirement(p: Plan) -> bool {
+fn qualified_retirement(p: Plan) -> bool {
     match p {
         Plan::Employer(_) => true,
         Plan::Ira(_) => true,

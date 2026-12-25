@@ -80,17 +80,11 @@ theorem both_none (u w : List ℕ) (q : ℕ × ℕ) (h : u = [] ∨ w = []) : ab
   rintro (⟨_, h⟩ | ⟨h, rfl⟩) <;> cases e : l.val <;> simp_all [nums]
 
 theorem list_sum {i : Usize} : taxes.list_sum l i = .ok a → a.val = ((nums l).drop i.val).sum := by
-  generalize e : l.val.drop i.val = r
+  rw [nums, ← List.map_drop]; generalize h : l.val.drop i.val = r
   induction r generalizing i a with
-  | nil => have : l.val[i.val]? = none := by simpa using e
-           rw [taxes.list_sum]; back; grind [nums]
-  | cons b r ih =>
-    have := drop_cons e
-    rw [taxes.list_sum]; back
-    rintro (⟨_, x, hx, j, hj, y, hy, h⟩ | ⟨h, rfl⟩)
-    · have := ih (i := j) (by simp [hj, this]) hy
-      simp_all [nums, ← List.map_drop]
-    · simp_all
+  | nil => have : l.val[i.val]? = none := by simpa using h
+           runs taxes.list_sum
+  | cons b r ih => have := drop_cons h; runs taxes.list_sum
 
 /-! ## Amounts carried forward -/
 

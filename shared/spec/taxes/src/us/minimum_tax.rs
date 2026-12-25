@@ -11,7 +11,7 @@ pub fn allowed(e: &Exemption, rate: u128, amti: u128) -> u128 {
 }
 
 /// Where the exemption is gone (`Exemption.nilFrom`).
-pub fn nil_from(e: &Exemption, rate: u128) -> u128 {
+fn nil_from(e: &Exemption, rate: u128) -> u128 {
     e.phase_out_from + div(e.amount * 1000000, rate)
 }
 

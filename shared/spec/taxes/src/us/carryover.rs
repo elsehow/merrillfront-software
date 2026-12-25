@@ -35,12 +35,12 @@ pub struct Year {
 }
 
 /// `Year.unused`.
-pub fn unused(y: &Year) -> u128 {
+fn unused(y: &Year) -> u128 {
     sub(y.paid, y.limit)
 }
 
 /// `Year.excess`.
-pub fn excess(y: &Year) -> u128 {
+fn excess(y: &Year) -> u128 {
     sub(y.limit, y.paid)
 }
 

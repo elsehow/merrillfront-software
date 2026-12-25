@@ -4,7 +4,7 @@ use crate::us::rates::Filing;
 use crate::{min, sub};
 
 /// §86(c)'s base amount (`US.baseAmount`).
-pub fn base_amount(f: Filing) -> u128 {
+fn base_amount(f: Filing) -> u128 {
     match f {
         Filing::Joint => 3200000,
         Filing::Separate => 0,
@@ -13,7 +13,7 @@ pub fn base_amount(f: Filing) -> u128 {
 }
 
 /// §86(c)(2)'s adjusted base amount (`US.adjustedBase`).
-pub fn adjusted_base(f: Filing) -> u128 {
+fn adjusted_base(f: Filing) -> u128 {
     match f {
         Filing::Joint => 4400000,
         Filing::Separate => 0,
@@ -22,7 +22,7 @@ pub fn adjusted_base(f: Filing) -> u128 {
 }
 
 /// §86(a), (b): the benefits included (`US.inclusion`).
-pub fn inclusion(base: u128, adjusted: u128, magi: u128, benefits: u128) -> u128 {
+fn inclusion(base: u128, adjusted: u128, magi: u128, benefits: u128) -> u128 {
     let half = benefits / 2;
     let first = min(half, sub(magi + half, base) / 2);
     if magi + half <= adjusted {

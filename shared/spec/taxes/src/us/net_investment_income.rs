@@ -5,7 +5,7 @@ use crate::us::rates::Filing;
 use crate::{min, sub};
 
 /// §1411(b)'s threshold (`US.threshold`).
-pub fn threshold(f: Filing) -> u128 {
+fn threshold(f: Filing) -> u128 {
     match f {
         Filing::Joint => 25000000,
         Filing::Separate => 12500000,

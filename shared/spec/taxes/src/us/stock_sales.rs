@@ -34,7 +34,7 @@ pub fn stock_reduction(gains: u128, foreign_loss: u128, domestic_loss: u128) -> 
 /// Positive capital weights and unused losses in each category after
 /// the capital gain limitation. Losses supplied here are allowable now.
 /// The residual cent goes to the treaty category (`StockSales.capitalWeights`).
-pub fn capital_weights(
+fn capital_weights(
     canada: u128,
     treaty: u128,
     foreign_loss: u128,

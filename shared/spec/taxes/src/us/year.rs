@@ -6,6 +6,7 @@ use crate::us::capital_loss::{absorbed, split, Losses};
 use crate::us::carryover::{
     carried_year, copy_carried, couple, limit_shares, none_from, Carried, Moved, Year,
 };
+use crate::us::foreign_tax_credit::Category::{General, Passive};
 use crate::us::foreign_tax_credit::{
     basket, foreign_in, in_category, sale_at_home, Baskets, Category, PerCategory,
 };
@@ -15,6 +16,7 @@ use crate::us::tax_return::{
     self, count, gross, member_totals, owed_total, regular_tax, total, Counts, Limit, Owed,
     Received, Totals,
 };
+use crate::Source::{Canada, Resourced, Us};
 use crate::{add_sources, all_at, at, nothing, pick, sub, Income, PerKind, PerSource, Source};
 
 /// What one person carries from year to year in the US (`US.Carry`).
@@ -95,7 +97,7 @@ fn in_us(m: &Received) -> PerKind<u128> {
         interest: i.interest.us,
         dividends: i.dividends.us,
         gains: 0,
-        pensions: i.pensions.us + count(&m.distributions, Counts::At(Source::Us)),
+        pensions: i.pensions.us + count(&m.distributions, Counts::At(Us)),
         benefits: i.benefits.us,
     }
 }
@@ -115,21 +117,21 @@ pub fn home_tax(y: &Figures, filing: Filing, members: &Vec<Totals>, m: &Received
 pub fn gains_arise(abroad: bool, gains: u128, paid: u128) -> Source {
     if sale_at_home(true, abroad, gains, paid) {
         if abroad {
-            Source::Resourced
+            Resourced
         } else {
-            Source::Us
+            Us
         }
     } else {
-        Source::Canada
+        Canada
     }
 }
 
 /// A category's from each source.
 fn foreign_sources(x: &Income, c: Category) -> PerSource<u128> {
     PerSource {
-        us: foreign_in(x, c, Source::Us),
-        canada: foreign_in(x, c, Source::Canada),
-        resourced: foreign_in(x, c, Source::Resourced),
+        us: foreign_in(x, c, Us),
+        canada: foreign_in(x, c, Canada),
+        resourced: foreign_in(x, c, Resourced),
     }
 }
 
@@ -140,8 +142,8 @@ fn taxed(paid: &Income, arise: Source) -> Baskets {
         ..*paid
     };
     PerCategory {
-        passive: foreign_sources(&x, Category::Passive),
-        general: foreign_sources(&x, Category::General),
+        passive: foreign_sources(&x, Passive),
+        general: foreign_sources(&x, General),
     }
 }
 
@@ -223,8 +225,8 @@ fn all_placed(of: &Vec<Member>, members: &Vec<usize>, paid: &Vec<Income>) -> Vec
 fn basket_limits(regular: u128, l: &Limit, c: Category) -> PerSource<u128> {
     PerSource {
         us: 0,
-        canada: share(regular, basket(&l.income, c, Source::Canada), l.whole),
-        resourced: share(regular, basket(&l.income, c, Source::Resourced), l.whole),
+        canada: share(regular, basket(&l.income, c, Canada), l.whole),
+        resourced: share(regular, basket(&l.income, c, Resourced), l.whole),
     }
 }
 
@@ -232,9 +234,9 @@ fn basket_limits(regular: u128, l: &Limit, c: Category) -> PerSource<u128> {
 /// their US income's among Canada's, within `limit`.
 fn year_in(row: &Placed, c: Category, s: Source, limit: u128) -> Year {
     let paid = match s {
-        Source::Us => 0,
-        Source::Canada => basket(&row.taxed, c, s) + basket(&row.taxed, c, Source::Us),
-        Source::Resourced => basket(&row.taxed, c, s),
+        Us => 0,
+        Canada => basket(&row.taxed, c, s) + basket(&row.taxed, c, Us),
+        Resourced => basket(&row.taxed, c, s),
     };
     Year { limit, paid }
 }
@@ -289,68 +291,14 @@ fn moved_all(
 ) -> AllMoved {
     PerCategory {
         passive: PerSource {
-            us: moved_in(
-                of,
-                rows,
-                each,
-                members,
-                limits,
-                first,
-                Category::Passive,
-                Source::Us,
-            ),
-            canada: moved_in(
-                of,
-                rows,
-                each,
-                members,
-                limits,
-                first,
-                Category::Passive,
-                Source::Canada,
-            ),
-            resourced: moved_in(
-                of,
-                rows,
-                each,
-                members,
-                limits,
-                first,
-                Category::Passive,
-                Source::Resourced,
-            ),
+            us: moved_in(of, rows, each, members, limits, first, Passive, Us),
+            canada: moved_in(of, rows, each, members, limits, first, Passive, Canada),
+            resourced: moved_in(of, rows, each, members, limits, first, Passive, Resourced),
         },
         general: PerSource {
-            us: moved_in(
-                of,
-                rows,
-                each,
-                members,
-                limits,
-                first,
-                Category::General,
-                Source::Us,
-            ),
-            canada: moved_in(
-                of,
-                rows,
-                each,
-                members,
-                limits,
-                first,
-                Category::General,
-                Source::Canada,
-            ),
-            resourced: moved_in(
-                of,
-                rows,
-                each,
-                members,
-                limits,
-                first,
-                Category::General,
-                Source::Resourced,
-            ),
+            us: moved_in(of, rows, each, members, limits, first, General, Us),
+            canada: moved_in(of, rows, each, members, limits, first, General, Canada),
+            resourced: moved_in(of, rows, each, members, limits, first, General, Resourced),
         },
     }
 }
@@ -397,9 +345,9 @@ fn paid_sources(
     c: Category,
 ) -> PerSource<u128> {
     PerSource {
-        us: paid_in(rows, carried, c, Source::Us),
-        canada: paid_in(rows, carried, c, Source::Canada),
-        resourced: paid_in(rows, carried, c, Source::Resourced),
+        us: paid_in(rows, carried, c, Us),
+        canada: paid_in(rows, carried, c, Canada),
+        resourced: paid_in(rows, carried, c, Resourced),
     }
 }
 
@@ -446,13 +394,13 @@ pub fn assess(
     let regular = regular_tax(y, filing, &t);
     let l = tax_return::limit(y, filing, &t);
     let limits = PerCategory {
-        passive: basket_limits(regular, &l, Category::Passive),
-        general: basket_limits(regular, &l, Category::General),
+        passive: basket_limits(regular, &l, Passive),
+        general: basket_limits(regular, &l, General),
     };
     let carried = carried_on(of, &rows, &each, members, &limits);
     let credited = PerCategory {
-        passive: paid_sources(&rows, &carried, Category::Passive),
-        general: paid_sources(&rows, &carried, Category::General),
+        passive: paid_sources(&rows, &carried, Passive),
+        general: paid_sources(&rows, &carried, General),
     };
     let treaty = crate::list_sum(&pick(treaty, members), 0);
     Assessed {
@@ -520,14 +468,14 @@ fn left_in(moved: Option<&AllMoved>, carried: &AllCarried, c: Category, s: Sourc
 fn left(moved: Option<&AllMoved>, carried: &AllCarried) -> AllCarried {
     PerCategory {
         passive: PerSource {
-            us: left_in(moved, carried, Category::Passive, Source::Us),
-            canada: left_in(moved, carried, Category::Passive, Source::Canada),
-            resourced: left_in(moved, carried, Category::Passive, Source::Resourced),
+            us: left_in(moved, carried, Passive, Us),
+            canada: left_in(moved, carried, Passive, Canada),
+            resourced: left_in(moved, carried, Passive, Resourced),
         },
         general: PerSource {
-            us: left_in(moved, carried, Category::General, Source::Us),
-            canada: left_in(moved, carried, Category::General, Source::Canada),
-            resourced: left_in(moved, carried, Category::General, Source::Resourced),
+            us: left_in(moved, carried, General, Us),
+            canada: left_in(moved, carried, General, Canada),
+            resourced: left_in(moved, carried, General, Resourced),
         },
     }
 }
