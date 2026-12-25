@@ -1,32 +1,19 @@
 //! Who files, and how (`Law/Returns.lean`).
-use super::reading::Reported;
 use super::Input;
 use crate::us::Filing;
 
-/// Whether a country files for `p`.
-fn files(input: &Input, reports: &Vec<Reported>, us: bool, p: usize) -> bool {
-    let person = &input.people[p];
-    let y = &reports[p];
-    let (view, gain) = if us {
-        (person.us_view, y.us_gain)
-    } else {
-        (person.canada_view, y.canada_gain)
-    };
-    let member = person.facts.member && view.spouse.is_some();
-    let other = us
-        && (person.us_currency_gain != 0
-            || person.us_currency_loss != 0
-            || person.us_short_gain != 0
-            || person.us_short_loss != 0);
-    view.taxes && (0 < y.paid.len() || gain != 0 || member || other)
-}
-
-/// Whom a country files for (`Returns.filers`).
-pub fn filers(input: &Input, reports: &Vec<Reported>, us: bool) -> Vec<usize> {
+/// Whom a country files for: everyone it taxes (`Returns.filers`).
+pub fn filers(input: &Input, us: bool) -> Vec<usize> {
     let mut out = Vec::new();
     let mut p = 0;
     while p < input.people.len() {
-        if files(input, reports, us, p) {
+        let person = &input.people[p];
+        let view = if us {
+            person.us_view
+        } else {
+            person.canada_view
+        };
+        if view.taxes {
             out.push(p);
         }
         p += 1;

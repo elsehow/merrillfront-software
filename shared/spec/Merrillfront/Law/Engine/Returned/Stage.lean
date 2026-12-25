@@ -116,7 +116,7 @@ theorem figures_of (ok : figuresOk x.us_figures) : USA.FiguresOf us.rates x.us_f
 
 omit hr hd in
 theorem us_tax_ (hf : USA.FiguresOf us.rates x.us_figures) {first : alloc.vec.Vec taxes.us.Totals}
-    (hg : gs.val.map group = (Stage.groups g us Paid (usGain g us)).map lawGroup)
+    (hg : gs.val.map group = (Stage.groups g us).map lawGroup)
     (ht : ∀ (P : Fin x.people.length) t, first.val[P.val]? = some t →
       totals t = (Stage.first g us Paid (usGain g us) Cs P).totals us.rates.limits)
     (hq : q.val = P.val) (hi : ∀ k ∈ fromUS, onKind from' k = usFromUS (Stage.first g us Paid (usGain g us) Cs P) k) :
@@ -124,7 +124,7 @@ theorem us_tax_ (hf : USA.FiguresOf us.rates x.us_figures) {first : alloc.vec.Ve
   unfold us_tax; back; rintro ⟨o, ho, h⟩ k hk
   have ho := group_of_ hg hq ho
   unfold Stage.usTax; rw [← hi k hk]
-  cases hL : (Stage.groups g us Paid (usGain g us)).find? (P ∈ ·.1) with
+  cases hL : (Stage.groups g us).find? (P ∈ ·.1) with
   | none =>
     rw [hL, Option.map_none, Option.map_eq_none_iff] at ho; subst ho
     simp only [Result.ok.injEq] at h; subst h
@@ -269,7 +269,7 @@ theorem widen {a : U64} {b : I128} : lift (UScalar.hcast .I128 a) = .ok b → b.
 
 /-- **One person's stages.** -/
 theorem member_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.canada_rates) {first : alloc.vec.Vec taxes.us.Totals}
-    (hg : gs.val.map group = (Stage.groups g us Paid (usGain g us)).map lawGroup)
+    (hg : gs.val.map group = (Stage.groups g us).map lawGroup)
     (ht : ∀ (P : Fin x.people.length) t, first.val[P.val]? = some t →
       totals t = (Stage.first g us Paid (usGain g us) Cs P).totals us.rates.limits)
     (hq : q.val = P.val) {o : Member} : taxes.returns.treaty_stage.member x rs gs first q = .ok o →
@@ -313,7 +313,7 @@ theorem member_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.
 
 /-- **Everyone's.** -/
 theorem members_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.canada_rates)
-    (hg : gs.val.map group = (Stage.groups g us Paid (usGain g us)).map lawGroup) {o : alloc.vec.Vec Member}
+    (hg : gs.val.map group = (Stage.groups g us).map lawGroup) {o : alloc.vec.Vec Member}
     (run : members x rs gs = .ok o) :
     List.Forall₂ (MemberOf g us ca Paid (usGain g us) (caGain g ca) Cs) o.val (List.finRange x.people.length) := by
   revert run; unfold members; back; rintro ⟨first, hf, run⟩

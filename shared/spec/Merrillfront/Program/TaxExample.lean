@@ -62,6 +62,9 @@ def widowed : Tax.Household := ⟨[
 /-- Bob, long-term: $5,000 for the US, and C$25,000 for Canada. -/
 example : (facts.sales widowed).map (fun s => (s.who, s.long, s.us, s.canada)) = [(bob, true, 500000, 2500000)] := by decide +kernel
 
+/-- For the year Ann died, with nothing reported, the two file one joint return (§ 6013(a)(2), (3)), and after that none. -/
+example : (facts.returnsOf widowed 2026).us.map (·.filing) = [.joint] ∧ ∀ r ∈ (facts.returnsOf widowed 2027).us, r.filing = .other := by decide +kernel
+
 /-! ## Carl, alone, when a Canadian dollar is worth one of ours -/
 
 def par : Market := market 1
@@ -82,4 +85,15 @@ example :
     let once : Tax.Household := ⟨[paid (2026 * 12) true 10800000], 2027 * 12, par⟩
     let monthly : Tax.Household := ⟨(List.range 12).map fun m => paid (2026 * 12 + m) true 900000, 2027 * 12, par⟩
     ∀ h ∈ [once, monthly], (alone .none).ofYear h 2026 .us = 1493000 ∧ (alone .none).ofYear h 2026 .canada = 1212469 := by decide +kernel
+
+/-- Nothing in 2026, and $60,000 in 2027. -/
+def idle : Tax.Household := ⟨[paid (2027 * 12) false 6000000], 2028 * 12, par⟩
+
+/-- A year without income is a year. $10,000 given in 2021 is too old to claim in 2027 (s. 118.1(1)). -/
+example : let f := alone { Merrillfront.Law.Carry.none with gifts := ⟨[1000000, 0, 0, 0, 0], rfl⟩ }
+    f.ofYear idle 2027 .us = 0 ∧ f.ofYear idle 2027 .canada = 1203488 := by decide +kernel
+
+/-- And tax not used in 2027 goes back to 2026, not to $5,000 of room left in 2025 (§904(c)). -/
+example : ((alone { Merrillfront.Law.Carry.none with foreign := fun _ _ => { Merrillfront.Law.US.Carried.none with room := 500000 } }).returnsOf
+    idle 2027).refund = 0 := by decide +kernel
 end Domain.TaxExample

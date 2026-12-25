@@ -166,7 +166,7 @@ theorem canada_return_ (hf : Table fs.val canadaReturn Filed) (hq : q.val = Q.va
   simp only [hf, hc, hg, CA.federal ok hfe, CA.provincial ok hpr, CA.recovery ok hrc, hco, hR, hp, he, ht]; rfl
 
 theorem canada_returns_ (hm : List.Forall₂ (Treaty.MemberOf g us ca (paidIn x) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))) ms.val (List.finRange x.people.length))
-    {o : alloc.vec.Vec taxes.returns.CanadaReturn} (hv : Names v.val (Returns.filers g ca Paid (caGain g ca))) : canada_returns x rs ms v = .ok o →
+    {o : alloc.vec.Vec taxes.returns.CanadaReturn} (hv : Names v.val (Returns.filers g ca)) : canada_returns x rs ms v = .ok o →
     o.val.filterMap (canadaReturnOf x.people.length) = Stage.caReturns g us ca Paid (usGain g us) (caGain g ca) Cs := by
   unfold canada_returns; back; rintro ⟨fs, hf, run⟩
   have hf : Table fs.val canadaReturn Filed := by
@@ -176,7 +176,7 @@ theorem canada_returns_ (hm : List.Forall₂ (Treaty.MemberOf g us ca (paidIn x)
     · have h : p.val < x.people.length := by simpa [hm.length_eq] using h
       exact ⟨⟨p.val, h⟩, _, by simp [h], hp, ho, (table_at (p := ⟨p.val, h⟩) hm hm').filed⟩
     · exact ⟨by simpa [hm.length_eq] using h, rfl⟩
-  have := push_loop (Returns.filers g ca Paid (caGain g ca)) (·.2.val) (·.1.val.filterMap (canadaReturnOf x.people.length))
+  have := push_loop (Returns.filers g ca) (·.2.val) (·.1.val.filterMap (canadaReturnOf x.people.length))
     (·.val.filterMap (canadaReturnOf x.people.length)) Return ?_ run
   · simpa [Stage.caReturns] using this
   · rintro ⟨out, i⟩ o; unfold canada_returns_loop1.body; back

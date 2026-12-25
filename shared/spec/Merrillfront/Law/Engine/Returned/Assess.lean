@@ -50,7 +50,7 @@ theorem assemble_ (hd : (input x).Describes g us ca) {r : taxes.returns.Returns}
   rintro ⟨_, hc, rs, hrs, v, hv, gs, hgs, ms, hms, rows, hrows, ur, hur, w, hw, cr, hcr, co, hco, so, hso, rfl⟩
   obtain ⟨okf, okr, hn⟩ := check hc
   have hrs := all_reported hd hrs
-  have hv := filers_ hd hn hrs true hv; have hw := filers_ hd hn hrs false hw
+  have hv := filers_ hd true hv; have hw := filers_ hd false hw
   have hgs := us_groups_ hd hn hv hgs
   have hms := Treaty.members_ hd hrs hn ⟨okf, okr⟩ hgs hms
   have hrows := Sales.members_stages (sales := (input x).sales) hms (fun p => rfl) hrows

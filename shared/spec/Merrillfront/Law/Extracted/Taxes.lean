@@ -2612,7 +2612,7 @@ def returns.gifts.gifts_of
   ok (v, i)
 
 /-- [taxes::returns::filing::is]:
-    Source: 'src/returns/filing.rs', lines 69:0-74:1
+    Source: 'src/returns/filing.rs', lines 56:0-61:1
     Visibility: public -/
 def returns.filing.is
   (a : Option Std.Usize) (p : Std.Usize) : Result Bool := do
@@ -3701,70 +3701,26 @@ def returns.carrying.all_carried_out
   returns.carrying.all_carried_out_loop input reports us_returns ca_returns
     (alloc.vec.Vec.new returns.Carry) 0#usize
 
-/-- [taxes::returns::filing::files]:
-    Source: 'src/returns/filing.rs', lines 7:0-22:1 -/
-def returns.filing.files
-  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
-  (us : Bool) (p : Std.Usize) :
-  Result Bool
-  := do
-  let person ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
-      input.people p
-  let y ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-      returns.reading.Reported) reports p
-  let (view, gain) ←
-    if us
-    then ok (person.us_view, y.us_gain)
-    else ok (person.canada_view, y.canada_gain)
-  let (view1, member) ←
-    if person.facts.member
-    then
-      let member1 := core.option.Option.is_some view.spouse
-      ok (view, member1)
-    else ok (view, false)
-  let other ←
-    if us
-    then
-      if person.us_currency_gain != 0#u64
-      then ok true
-      else
-        if person.us_currency_loss != 0#u64
-        then ok true
-        else
-          if person.us_short_gain != 0#u64
-          then ok true
-          else ok (person.us_short_loss != 0#u64)
-    else ok false
-  if view1.taxes
-  then
-    let i := alloc.vec.Vec.len y.paid
-    if 0#usize < i
-    then ok true
-    else
-      if gain != 0#i128
-      then ok true
-      else if member
-           then ok true
-           else ok other
-  else ok false
-
 /-- [taxes::returns::filing::filers]: loop body 0:
-    Source: 'src/returns/filing.rs', lines 28:4-33:5
+    Source: 'src/returns/filing.rs', lines 9:4-20:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.filing.filers_loop.body
-  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
-  (us : Bool) (out : alloc.vec.Vec Std.Usize) (p : Std.Usize) :
+  (input : returns.Input) (us : Bool) (out : alloc.vec.Vec Std.Usize)
+  (p : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
     Std.Usize))
   := do
   let i := alloc.vec.Vec.len input.people
   if p < i
   then
-    let b ← returns.filing.files input reports us p
-    let out1 ← if b
+    let person ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.Person) input.people p
+    let view ← if us
+                 then ok person.us_view
+                 else ok person.canada_view
+    let out1 ← if view.taxes
                  then alloc.vec.Vec.push out p
                  else ok out
     let p1 ← p + 1#usize
@@ -3772,33 +3728,28 @@ def returns.filing.filers_loop.body
   else ok (done out)
 
 /-- [taxes::returns::filing::filers]: loop 0:
-    Source: 'src/returns/filing.rs', lines 28:4-33:5
+    Source: 'src/returns/filing.rs', lines 9:4-20:5
     Visibility: public -/
 @[rust_loop]
 def returns.filing.filers_loop
-  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
-  (us : Bool) (out : alloc.vec.Vec Std.Usize) (p : Std.Usize) :
+  (input : returns.Input) (us : Bool) (out : alloc.vec.Vec Std.Usize)
+  (p : Std.Usize) :
   Result (alloc.vec.Vec Std.Usize)
   := do
   loop
-    (fun (out1, p1) => returns.filing.filers_loop.body input reports us out1
-      p1)
+    (fun (out1, p1) => returns.filing.filers_loop.body input us out1 p1)
     (out, p)
 
 /-- [taxes::returns::filing::filers]:
-    Source: 'src/returns/filing.rs', lines 25:0-35:1
+    Source: 'src/returns/filing.rs', lines 6:0-22:1
     Visibility: public -/
 @[reducible]
 def returns.filing.filers
-  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
-  (us : Bool) :
-  Result (alloc.vec.Vec Std.Usize)
-  := do
-  returns.filing.filers_loop input reports us (alloc.vec.Vec.new Std.Usize)
-    0#usize
+  (input : returns.Input) (us : Bool) : Result (alloc.vec.Vec Std.Usize) := do
+  returns.filing.filers_loop input us (alloc.vec.Vec.new Std.Usize) 0#usize
 
 /-- [taxes::returns::filing::idx_of]: loop body 0:
-    Source: 'src/returns/filing.rs', lines 40:4-47:1
+    Source: 'src/returns/filing.rs', lines 27:4-34:1
     Visibility: public -/
 @[rust_loop_body]
 def returns.filing.idx_of_loop.body
@@ -3818,7 +3769,7 @@ def returns.filing.idx_of_loop.body
        ok (done i2)
 
 /-- [taxes::returns::filing::idx_of]: loop 0:
-    Source: 'src/returns/filing.rs', lines 40:4-47:1
+    Source: 'src/returns/filing.rs', lines 27:4-34:1
     Visibility: public -/
 @[rust_loop]
 def returns.filing.idx_of_loop
@@ -3830,7 +3781,7 @@ def returns.filing.idx_of_loop
     i
 
 /-- [taxes::returns::filing::idx_of]:
-    Source: 'src/returns/filing.rs', lines 38:0-47:1
+    Source: 'src/returns/filing.rs', lines 25:0-34:1
     Visibility: public -/
 @[reducible]
 def returns.filing.idx_of
@@ -3838,7 +3789,7 @@ def returns.filing.idx_of
   returns.filing.idx_of_loop v x 0#usize
 
 /-- [taxes::returns::filing::contains]:
-    Source: 'src/returns/filing.rs', lines 50:0-52:1
+    Source: 'src/returns/filing.rs', lines 37:0-39:1
     Visibility: public -/
 def returns.filing.contains
   (v : alloc.vec.Vec Std.Usize) (x : Std.Usize) : Result Bool := do
@@ -3847,7 +3798,7 @@ def returns.filing.contains
   ok (i < i1)
 
 /-- [taxes::returns::filing::partner]:
-    Source: 'src/returns/filing.rs', lines 55:0-66:1 -/
+    Source: 'src/returns/filing.rs', lines 42:0-53:1 -/
 def returns.filing.partner
   (input : returns.Input) (filers : alloc.vec.Vec Std.Usize) (q : Std.Usize) :
   Result (Option Std.Usize)
@@ -3864,7 +3815,7 @@ def returns.filing.partner
     else ok none
 
 /-- [taxes::returns::filing::group]:
-    Source: 'src/returns/filing.rs', lines 77:0-95:1 -/
+    Source: 'src/returns/filing.rs', lines 64:0-82:1 -/
 def returns.filing.group
   (input : returns.Input) (filers : alloc.vec.Vec Std.Usize) (p : Std.Usize) :
   Result (Option ((alloc.vec.Vec Std.Usize) × us.Filing))
@@ -3894,7 +3845,7 @@ def returns.filing.group
     else ok (some (members, us.Filing.Separate))
 
 /-- [taxes::returns::filing::us_groups]: loop body 0:
-    Source: 'src/returns/filing.rs', lines 101:4-107:5
+    Source: 'src/returns/filing.rs', lines 88:4-94:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.filing.us_groups_loop.body
@@ -3920,7 +3871,7 @@ def returns.filing.us_groups_loop.body
   else ok (done out)
 
 /-- [taxes::returns::filing::us_groups]: loop 0:
-    Source: 'src/returns/filing.rs', lines 101:4-107:5
+    Source: 'src/returns/filing.rs', lines 88:4-94:5
     Visibility: public -/
 @[rust_loop]
 def returns.filing.us_groups_loop
@@ -3934,7 +3885,7 @@ def returns.filing.us_groups_loop
     (out, i)
 
 /-- [taxes::returns::filing::us_groups]:
-    Source: 'src/returns/filing.rs', lines 98:0-109:1
+    Source: 'src/returns/filing.rs', lines 85:0-96:1
     Visibility: public -/
 @[reducible]
 def returns.filing.us_groups
@@ -3945,7 +3896,7 @@ def returns.filing.us_groups
     Std.Usize) × us.Filing)) 0#usize
 
 /-- [taxes::returns::filing::group_of]: loop body 0:
-    Source: 'src/returns/filing.rs', lines 114:4-121:1
+    Source: 'src/returns/filing.rs', lines 101:4-108:1
     Visibility: public -/
 @[rust_loop_body]
 def returns.filing.group_of_loop.body
@@ -3969,7 +3920,7 @@ def returns.filing.group_of_loop.body
   else ok (done none)
 
 /-- [taxes::returns::filing::group_of]: loop 0:
-    Source: 'src/returns/filing.rs', lines 114:4-121:1
+    Source: 'src/returns/filing.rs', lines 101:4-108:1
     Visibility: public -/
 @[rust_loop]
 def returns.filing.group_of_loop
@@ -3982,7 +3933,7 @@ def returns.filing.group_of_loop
     i
 
 /-- [taxes::returns::filing::group_of]:
-    Source: 'src/returns/filing.rs', lines 112:0-121:1
+    Source: 'src/returns/filing.rs', lines 99:0-108:1
     Visibility: public -/
 @[reducible]
 def returns.filing.group_of
@@ -9226,12 +9177,12 @@ def returns.assemble_loop
 def returns.assemble (input : returns.Input) : Result returns.Returns := do
   returns.check input
   let reports ← returns.reading.all_reported input input.paid
-  let v ← returns.filing.filers input reports true
+  let v ← returns.filing.filers input true
   let groups ← returns.filing.us_groups input v
   let members ← returns.treaty_stage.members input reports groups
   let rows ← returns.sales.members_sales members input.sales
   let us_returns ← returns.us_returns.us_returns input members rows groups
-  let filers ← returns.filing.filers input reports false
+  let filers ← returns.filing.filers input false
   let ca_returns ←
     returns.carrying.canada_returns input reports members filers
   let carried ←

@@ -268,7 +268,7 @@ variable {year : TaxYear} {g : Given (Fin n) ℕ} {us : TaxTreatment year (Fin n
   {gu gc : Fin n → ℤ} {sales : Fin n → List StockSales.Disposition} {cs : Fin n → Carry ℕ}
   {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)} {ms : alloc.vec.Vec taxes.returns.treaty_stage.Member}
   (hr : Table rows.val Sales.row (Sales.stageRow g us ca paid gu gc sales cs))
-  (hg : gs.val.map group = (Stage.groups g us paid gu).map lawGroup)
+  (hg : gs.val.map group = (Stage.groups g us).map lawGroup)
   (hm : List.Forall₂ (Treaty.MemberOf g us ca paid gu gc cs) ms.val (List.finRange n))
 include hr hg
 
@@ -282,7 +282,7 @@ theorem weights_ : weights rows gs = .ok b → Table b.val baskets (Stage.weight
     · have h := (table_iff.mp hr).1 ▸ h
       exact ⟨⟨p.val, h⟩, _, by simp [h], hp, ho, (table_iff.mp (hr.map (·.2.1))).2 ⟨p.val, h⟩ r hr'⟩
     · exact ⟨by simpa [(table_iff.mp hr).1] using h, rfl⟩
-  refine list_loop (Stage.groups g us paid gu) (·.2.val) (fun s l y => ∀ B : Fin n → StockSales.Basket, Table s.1.val baskets B → Table y.val baskets
+  refine list_loop (Stage.groups g us) (·.2.val) (fun s l y => ∀ B : Fin n → StockSales.Basket, Table s.1.val baskets B → Table y.val baskets
     (l.foldl (fun b grp => StockSales.allocate (FinEnum.toList (Fin n)) grp.1 grp.2 (Stage.sourced g us ca paid gu gc sales cs) b) B)) ?_ run _ hb
   rintro ⟨b, i⟩ o; unfold weights_loop1.body; back
   rintro (⟨h, v, w, hv, b', hb', i', hi, rfl⟩ | ⟨h, rfl⟩)
@@ -588,12 +588,12 @@ theorem us_return_ (he : Table each.val totals Each) {m : alloc.vec.Vec Usize ×
   exact ⟨(USReturn.mk.injEq ..).mpr ⟨names_read hnames, how, placed_read hy, how', ha, placed_read hmoved, placed_read hls⟩, placed_among hmoved⟩
 
 /-- **The US's returns**, whose carried tax is of people among them. -/
-theorem us_returns_ (hg : gs.val.map group = (Stage.groups g us Paid (usGain g us)).map lawGroup) {o : alloc.vec.Vec taxes.returns.UsReturn} :
+theorem us_returns_ (hg : gs.val.map group = (Stage.groups g us).map lawGroup) {o : alloc.vec.Vec taxes.returns.UsReturn} :
     us_returns x ms rows gs = .ok o → List.Forall₂ (fun r grp => usReturn x.people.length r = Stage.usReturn g us ca Paid (usGain g us) (caGain g ca) Sold Cs grp ∧
-      ∀ m ∈ r.carried.val, m.1.val < x.people.length) o.val (Stage.groups g us Paid (usGain g us)) := by
+      ∀ m ∈ r.carried.val, m.1.val < x.people.length) o.val (Stage.groups g us) := by
   unfold us_returns; back; rintro ⟨each, he, run⟩
   have he := all_totals_ hr hg hm he
-  refine table_loop (Stage.groups g us Paid (usGain g us)) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
+  refine table_loop (Stage.groups g us) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
   rintro ⟨out, i⟩ o; unfold us_returns_loop.body; back
   rintro (⟨h, v, w, hv, r, h', out', ho, i', hi, rfl⟩ | ⟨h, rfl⟩)
   · obtain ⟨⟨m, f⟩, hgrp, h1, h2⟩ := group_at hg hv

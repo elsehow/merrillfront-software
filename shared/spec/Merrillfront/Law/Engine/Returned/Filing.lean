@@ -78,50 +78,21 @@ abbrev Named (x : taxes.returns.Input) : Prop := ∀ w ∈ x.people.val, PersonO
 theorem named_some {n : ℕ} {o : Option Usize} (h : ∀ q, o = some q → q.val < n) : (o.bind (person n)).isSome = o.isSome := by
   cases o <;> simp_all [person]
 
-theorem files_ (hd : (input x).Describes g us ca) (hn : Named x) (hr : List.Forall₂ (ReportOf g us ca) rs.val (List.finRange x.people.length))
-    (hq : q.val = P.val) (u : Bool) : files x rs u q = .ok b → (b = true ↔ if u then P ∈ Returns.filers g us (paidIn x) (usGain g us) true
-      else P ∈ Returns.filers g ca (paidIn x) (caGain g ca)) := by
-  unfold files; back
-  rintro ⟨w, hw, y, hy, view, gain, hv, h⟩
-  rw [hq] at hw hy
-  have hy := table_at hr hy; obtain ⟨h1, h2, h3, -, -⟩ := of_person hd hw
-  have ok := hn w (List.mem_of_getElem? hw)
-  obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw
-  have c1 := hd.currencyLoss P; have c2 := hd.currencyGain P; have s1 := hd.shortLoss P; have s2 := hd.shortGain P
-  have pd : (paidIn x P).isEmpty = decide (y.paid.val.length = 0) := by rw [← hy.paid]; cases y.paid.val <;> rfl
-  have hu := hy.usGain; have hc := hy.caGain
-  simp only [Returns.filers, List.mem_filter, FinEnum.mem_toList, true_and, h1, h2, h3, pd, legal, named_some ok.us, named_some ok.canada]
-  have c : g.usCurrency (input x).year P = 0 ↔ x.people.val[P.val].us_currency_loss.val = 0 ∧ x.people.val[P.val].us_currency_gain.val = 0 := by
-    simp only [input] at c1 c2 ⊢; omega
-  have s : g.usShort (input x).year P = 0 ↔ x.people.val[P.val].us_short_loss.val = 0 ∧ x.people.val[P.val].us_short_gain.val = 0 := by
-    simp only [input] at s1 s2 ⊢; omega
-  obtain ⟨view', m, hm, o, ho, h⟩ := h
-  cases u <;> simp only [ite_true, ite_false, Bool.false_eq_true, core.option.Option.is_some, c, s, bne, beq_eq_decide,
-    UScalar.eq_equiv, IScalar.eq_equiv, UScalar.ofNatCore_val_eq, IScalar.ofInt_val_eq, Bool.and_eq_true, Bool.or_eq_true, false_and, not_false_eq_true,
-    true_and, false_or, not_true, or_false] at h hv hm ho ⊢ <;> grind
-
-theorem filers_ (hd : (input x).Describes g us ca) (hn : Named x) (hr : List.Forall₂ (ReportOf g us ca) rs.val (List.finRange x.people.length)) (u : Bool) :
-    filers x rs u = .ok v → Names v.val (if u then Returns.filers g us (paidIn x) (usGain g us) true
-      else Returns.filers g ca (paidIn x) (caGain g ca)) := by
+theorem filers_ (hd : (input x).Describes g us ca) (u : Bool) : filers x u = .ok v → Names v.val (if u then Returns.filers g us else Returns.filers g ca) := by
   intro run
-  have key (l : List (Fin x.people.length)) (f : Fin x.people.length → Bool) (hl : l = (FinEnum.toList _).filter f)
-      (h : ∀ q P b, q.val = P.val → files x rs u q = .ok b → (b = true ↔ P ∈ l)) : Names v.val l := by
-    have := pick_loop (List.finRange x.people.length) (·.2.val) (·.1.val.map (·.val)) (·.val.map (·.val))
-      (fun P => if P ∈ l then some P.val else none) ?_ run
-    · subst hl; rw [Names, this]
-      simp only [finRange_eq, UScalar.ofNatCore_val_eq, List.drop_zero,
-        ← List.filterMap_eq_filter, ← List.filterMap_eq_map, List.filterMap_filterMap]
-      refine List.filterMap_congr fun P _ => ?_
-      cases h : f P <;> simp [Option.guard, h]
-    · rintro ⟨out, p⟩ o; unfold filers_loop.body; back
-      rintro (⟨h', b, hb, out', ho, p', hp, rfl⟩ | ⟨h', rfl⟩)
-      · refine ⟨⟨p.val, h'⟩, by simp [h'], hp, ?_⟩
-        have := h p ⟨p.val, h'⟩ b rfl hb
-        grind
-      · simpa using h'
-  cases u
-  · exact key _ _ rfl fun q P b hq hb => by simpa using files_ hd hn hr hq false hb
-  · exact key _ _ rfl fun q P b hq hb => by simpa using files_ hd hn hr hq true hb
+  have := pick_loop (List.finRange x.people.length) (·.2.val) (·.1.val.map (·.val)) (·.val.map (·.val))
+    (fun P => if (if u then us.view (g.facts P) else ca.view (g.facts P)).taxes then some P.val else none) ?_ run
+  · rw [Names, this]
+    cases u <;> simp only [Returns.filers, ite_true, ite_false, Bool.false_eq_true, finRange_eq, UScalar.ofNatCore_val_eq, List.drop_zero,
+      ← List.filterMap_eq_filter, ← List.filterMap_eq_map, List.filterMap_filterMap] <;>
+    · refine List.filterMap_congr fun P _ => ?_
+      split <;> simp_all [Option.guard]
+  · rintro ⟨out, p⟩ o; unfold filers_loop.body; back
+    rintro (⟨h, w, hw, view, hv, out', ho, p', hp, rfl⟩ | ⟨h, rfl⟩)
+    · obtain ⟨h1, h2, -⟩ := of_person (P := ⟨p.val, h⟩) hd hw
+      refine ⟨⟨p.val, h⟩, by simp [h], hp, ?_⟩
+      rw [h1, h2]; cases u <;> grind [legal]
+    · simpa using h
 
 /-! ## Lists of places -/
 

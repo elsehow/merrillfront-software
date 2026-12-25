@@ -880,8 +880,9 @@ fn the_worked_year() {
     let input = worked_year();
     let a = returns::assess(&input);
     let r = &a.year;
-    // The joint return owes $7,640.00 less a credit of $7,393.45: $246.55.
-    assert_eq!(r.us.len(), 1);
+    // The joint return owes $7,640.00 less a credit of $7,393.45: $246.55. The
+    // others have a return each with nothing in it.
+    assert!(r.us[1..].iter().all(|u| us::owed_total(&u.owed) == 0));
     assert_eq!(r.us[0].members, vec![ADA, BEN]);
     assert_eq!(r.us[0].filing, Filing::Joint);
     assert_eq!(
@@ -895,10 +896,12 @@ fn the_worked_year() {
         }
     );
     assert_eq!(us::owed_total(&r.us[0].owed), 24655);
-    // Ada owes $24,801.40 to Canada, Ben nothing.
+    // Ada owes $24,801.40 to Canada, Ben nothing, and nor do the others, who
+    // have no income.
     let canada: Vec<_> = r
         .canada
         .iter()
+        .take(2)
         .map(|c| {
             (
                 c.person,
@@ -913,9 +916,14 @@ fn the_worked_year() {
         canada,
         vec![(ADA, 1341861, 561327, 0, 576952), (BEN, 0, 0, 0, 0)]
     );
+    let owes_nothing = |c: &returns::CanadaReturn| {
+        (c.federal, c.provincial, c.recovery, c.contributions) == (0, 0, 0, 0)
+    };
+    assert!(r.canada[2..].iter().all(owes_nothing));
     let credits: Vec<_> = r
         .canada
         .iter()
+        .take(2)
         .map(|c| (c.person, c.filed.foreign, c.filed.foreign_tax))
         .collect();
     assert_eq!(credits, vec![(ADA, 50000, 3673), (BEN, 150000, 11019)]);
@@ -1024,7 +1032,7 @@ fn gifts_claimed_by_a_spouse() {
 }
 
 #[test]
-fn currency_alone_files_and_stays_ordinary() {
+fn currency_alone_stays_ordinary() {
     let mut x = worked_year();
     x.paid.clear();
     x.people.truncate(1);
@@ -1037,7 +1045,6 @@ fn currency_alone_files_and_stays_ordinary() {
     p.us_currency_loss = 50000;
     let r = returns::assess(&x).year;
     assert_eq!(r.us.len(), 1);
-    assert!(r.canada.is_empty());
     assert_eq!(r.us[0].years[0].1.currency_loss, 50000);
     assert_eq!(r.us[0].agi, 0);
     assert_eq!(r.us[0].losses[0].1.long, 0);
@@ -1102,7 +1109,7 @@ fn currency_net_changes_investment_income_and_capital_loss_absorption() {
 }
 
 #[test]
-fn short_term_only_files_at_ordinary_rates() {
+fn short_term_only_is_taxed_at_ordinary_rates() {
     let mut x = worked_year();
     x.paid.clear();
     x.people.truncate(1);
@@ -1116,7 +1123,6 @@ fn short_term_only_files_at_ordinary_rates() {
     p.us_short_gain = 5_000_000;
     let year = returns::assess(&x).year;
     assert_eq!(year.us.len(), 1);
-    assert!(year.canada.is_empty());
     let u = &year.us[0];
     assert_eq!(u.agi, 5_000_000);
     // $50,000 less $16,100. First $12,400 at 10%, next $21,500 at 12%.

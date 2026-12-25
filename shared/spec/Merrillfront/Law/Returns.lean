@@ -34,8 +34,8 @@ person's facts as the year ends, their date of birth, each account's wrapper,
 and its election to file jointly (`Given`); and each person carries the US's
 unused foreign tax and their investment in each contract (`Carry`).
 
-**Returns.** A country files for each person it taxes (`TaxTreatment.view`)
-who is a member as the year ends or had anything reported in it (`filers`).
+**Returns.** A country files for each person it taxes (`TaxTreatment.view`),
+whether or not anything was reported of them (`filers`).
 Canada: one return each. The US: spouses whose returns would each name the
 other file one joint return if the household so elects for the year, and
 otherwise each a separate one; an unmarried person files their own
@@ -92,9 +92,7 @@ What is proved, for every pair of treatments, household and report:
    (`US.Received.excluded_le`).
 
 **Open**, beside the open points of each piece: a joint return after the
-year of a spouse's death (§2(a), a surviving spouse) is not stated, and a
-spouse who died in the year with nothing reported is not counted as married;
-each withdrawal is a distribution of its own, and a traditional IRA's is
+year of a spouse's death (§2(a), a surviving spouse) is not stated; each withdrawal is a distribution of its own, and a traditional IRA's is
 figured on the account's value after it, where §408(d)(2) reads all of a
 member's IRAs at the year's close; a person's tax home is read as being
 abroad exactly when they are resident in Canada (§911(d)(3) was not
@@ -489,7 +487,7 @@ def donated (xs : List (Payment Person Account Item)) (loss : Bool) : ℕ :=
 /-- **Whether `p` and `s` may claim each other's gifts** (s. 118.1(1), "total
 charitable gifts", (A), "the individual's spouse or common-law partner"):
 each is the other's spouse for Canada, Canada taxes both, and both are
-members of the household, so both file (`filers`). -/
+members of the household. -/
 def giftSpouses {R : Type} (t : TaxTreatment year Person Wrapper Status R) (p s : Person) : Bool :=
   (t.view (g.facts p)).spouse == some s && (t.view (g.facts s)).spouse == some p &&
     (t.view (g.facts p)).taxes && (t.view (g.facts s)).taxes && (g.facts p).member && (g.facts s).member
@@ -676,14 +674,11 @@ def caBaseAt (p : Person) (xs inUSD : List (Payment Person Account Item × Canad
 
 /-! ### Who files, and how -/
 
-/-- **Whom a country files for in `year`**: each person it taxes who had a
-payment or a gain reported in it, and each married member, who may join their
-spouse's return. -/
-def filers {R : Type} (t : TaxTreatment year Person Wrapper Status R) (paid : Person → List (Payment Person Account Item))
-    (gain : Person → ℤ) (us : Bool := false) : List Person :=
-  (FinEnum.toList Person).filter fun p =>
-    (t.view (g.facts p)).taxes && (!(paid p).isEmpty || gain p != 0 ||
-      (g.facts p).member && (t.view (g.facts p)).spouse.isSome || us && (g.usCurrency year p != 0 || g.usShort year p != 0))
+/-- **Whom a country files for**: everyone it taxes, every year. A year with nothing in it is a year too: what a person carries into it
+is a year older when they leave it (§904(c); ss. 118.1(1), 120.2(1)(a)). So spouses may join for the year one of them died, whatever was
+reported of them (§6013(a)(2), (3)). -/
+def filers {R : Type} (t : TaxTreatment year Person Wrapper Status R) : List Person :=
+  (FinEnum.toList Person).filter fun p => (t.view (g.facts p)).taxes
 
 /-- **The US's returns for `year`** (§6013(a)), of `filers`: two spouses whose
 spouse for the US is each other, both filing, on one joint return if the
@@ -769,14 +764,14 @@ def xsUS (p : Person) := items g us.shelters (paid p)
 def xsCA (p : Person) := items g ca.shelters (paid p)
 
 /-- The US returns: who files, and with whom. -/
-def groups := usGroups g us (filers g us paid usGain true)
+def groups := usGroups g us (filers g us)
 
 /-- **The US tax each person's income arising in the US bears**, by kind, at
 their return's regular tax: its share by gross income, the gains net of the
 capital losses that absorb them (s. 126(1)(b)(i), (7)). -/
 def first (p : Person) := usReceived g (year := year) p (xsUS g us paid p) (usGain p) .canada (carried p).investment
   (contributedTo g.wrapper (paid p) .ira) (carried p).sponsorWages (carried p).usLosses (givenOf (paid p) true)
-def usTax (p : Person) (k : Kind) := ((groups g us paid usGain).find? (p ∈ ·.1)).elim 0 fun grp =>
+def usTax (p : Person) (k : Kind) := ((groups g us).find? (p ∈ ·.1)).elim 0 fun grp =>
   let t := US.totals us.rates.limits (grp.1.map (first g us paid usGain carried))
   share (US.regularTax us.rates grp.2 t) (usFromUS (first g us paid usGain carried p) k) (US.gross grp.2 t - t.capital.absorbed)
 
@@ -881,7 +876,7 @@ def opening (p : Person) (c : US.Category) (s : Source) :=
 
 /-- **Each return's sales' losses applied to its members' bases**
 (`StockSales.allocate`), in the household's order. -/
-def weights := (groups g us paid usGain).foldl
+def weights := (groups g us).foldl
   (fun b grp => StockSales.allocate (FinEnum.toList Person) grp.1 grp.2 (sourced g us ca paid usGain caGain sales carried) b)
   (opening g us ca paid usGain caGain sales carried)
 
@@ -917,7 +912,7 @@ def usReturn (grp : List Person × US.Filing) : USReturn Person :=
     US.agi grp.2 t, moved,
     lossesOn grp.1 (US.lossesOut us.rates grp.2 t) fun m => (memberTotals g us ca paid usGain caGain sales carried m).capital⟩
 
-def usReturns := (groups g us paid usGain).map (usReturn g us ca paid usGain caGain sales carried)
+def usReturns := (groups g us).map (usReturn g us ca paid usGain caGain sales carried)
 
 /-- **One Canadian return**, with the minimum tax and the gifts it carries. -/
 def caReturn (p : Person) : CanadaReturn Person :=
@@ -928,7 +923,7 @@ def caReturn (p : Person) : CanadaReturn Person :=
     (carried p).minimum.year (f.carryRoom ca.rates) (f.additionalTax ca.rates),
     giftsOut g ca carried paid (fun c => (filed g us ca paid usGain caGain carried c).totalGifts ca.rates) p⟩
 
-def caReturns := (filers g ca paid caGain).map (caReturn g us ca paid usGain caGain carried)
+def caReturns := (filers g ca).map (caReturn g us ca paid usGain caGain carried)
 
 /-- **What each person carries out of the year.** -/
 def carriedOut (p : Person) : Carry Account :=

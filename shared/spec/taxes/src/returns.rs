@@ -391,11 +391,11 @@ fn check(input: &Input) {
 pub fn assemble(input: &Input) -> Returns {
     check(input);
     let reports = reading::all_reported(input, &input.paid);
-    let groups = filing::us_groups(input, &filing::filers(input, &reports, true));
+    let groups = filing::us_groups(input, &filing::filers(input, true));
     let members = treaty_stage::members(input, &reports, &groups);
     let rows = sales::members_sales(&members, &input.sales);
     let us_returns = us_returns::us_returns(input, &members, &rows, &groups);
-    let filers = filing::filers(input, &reports, false);
+    let filers = filing::filers(input, false);
     let ca_returns = carrying::canada_returns(input, &reports, &members, &filers);
     let carried = carrying::all_carried_out(input, &reports, &us_returns, &ca_returns);
     let mut sources = Vec::new();
