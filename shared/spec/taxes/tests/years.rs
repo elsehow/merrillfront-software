@@ -6,7 +6,6 @@
 mod figures;
 
 use figures::{canada2026, us2026};
-use taxes::account::{self, Assessment, Owner};
 use taxes::returns::sales::Sale;
 use taxes::returns::{self, carry_none, Assessed, Carry, GiftClaim, Input, Person};
 use taxes::{
@@ -187,8 +186,8 @@ fn household(d: &mut Draw) -> Household {
         spouses,
         abroad: (0..n).map(|_| !d.one_in(5)).collect(),
         wrappers,
-        us_shelters: account::US_SHELTERS,
-        canada_shelters: account::CANADA_SHELTERS,
+        us_shelters: taxes::US_SHELTERS,
+        canada_shelters: taxes::CANADA_SHELTERS,
     }
 }
 
@@ -293,54 +292,6 @@ pub fn life(d: &mut Draw, most: u64, assess: &mut dyn FnMut(&Input) -> Option<As
     }
 }
 
-/// A year of the ledger's two owners.
-pub fn ledger(d: &mut Draw, most: u64) -> account::Year {
-    let year = 2026 + d.below(40) as u128;
-    let owner = |d: &mut Draw| Owner {
-        born: {
-            let born = 1930 + d.below(75) as u128;
-            d.day(born)
-        },
-        died: if d.one_in(6) {
-            let died = year - 2 + d.below(3) as u128;
-            Some(d.day(died))
-        } else {
-            None
-        },
-        wages: (d.cents(most), d.cents(most)),
-        interest: (d.cents(most), d.cents(most)),
-        dividends: (d.cents(most), d.cents(most)),
-        parental_ei: d.cents(most / 16),
-        top_up: d.cents(most / 16),
-        social_security: d.cents(most / 16),
-        cpp: d.cents(most / 16),
-        oas: d.cents(most / 16),
-        governmental: d.cents(most),
-        us_short: d.signed(most),
-        us_long: d.signed(most),
-        canada_gain: d.signed(most),
-        short_loss: d.cents(most),
-        long_loss: d.cents(most),
-        canada_loss: d.cents(most),
-        withheld: d.cents(most / 8),
-        owing: d.cents(most / 8),
-        sales: (0..d.below(5))
-            .map(|_| Sale::projection(d.signed(most), d.signed(most), d.signed(most)))
-            .collect(),
-    };
-    account::Year {
-        year,
-        owners: vec![owner(d), owner(d)],
-        terminal: if d.one_in(8) { Some(d.day(year)) } else { None },
-        fx: 700_000 + d.below(300_000) as u128,
-        per: 1_000_000,
-    }
-}
-
-pub fn ledger_tax(y: &account::Year) -> Option<Assessment> {
-    account::assess(y, us2026(), &canada2026())
-}
-
 /// Ten million dollars, and a hundred billion.
 pub const ORDINARY: u64 = 1_000_000_000;
 pub const EXTREME: u64 = 10_000_000_000_000;
@@ -356,9 +307,6 @@ fn no_legal_year_is_refused() {
                 Some(returns::assess(x))
             });
             assert_eq!(lived, 40);
-            for _ in 0..20 {
-                assert!(ledger_tax(&ledger(&mut d, most)).is_some());
-            }
         }
     }
 }

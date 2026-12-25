@@ -2,7 +2,7 @@
 //!
 //! What is sold, bought, exchanged and withdrawn is decided by the proved
 //! `books::answer::answer`: one request has one right basket, stated in words and
-//! as conditions in `shared/spec/Merrillfront/Simulator/Funding/HouseholdRule.lean`
+//! as conditions in `shared/spec/Merrillfront/Household/HouseholdRule.lean`
 //! and `HouseholdAnswer.lean`. This module turns the request into its cents, share
 //! units and offered lots, asks, and turns the answer back into orders, cent rows
 //! and measures. Not proved, and decided here:

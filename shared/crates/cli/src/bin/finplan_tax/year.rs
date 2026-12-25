@@ -5,7 +5,7 @@ use tax::engine::trial::{Trial, TrialYear, trial_with_sales};
 
 /// Each vendored year is assessed on its own tables. A return for any other
 /// year would be assessed under the wrong law, so it is refused here; a
-/// forecast may assume today's law for later years, a return may not. A year's
+/// projection may assume today's law for later years, a return may not. A year's
 /// tables may leave a figure unstated, and a return that needs it is refused
 /// by the engine.
 pub fn evaluate(request: Trial) -> anyhow::Result<TrialYear> {

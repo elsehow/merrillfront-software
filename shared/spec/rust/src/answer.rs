@@ -5,7 +5,7 @@
 //! their order's minimum commission falls on others, and asks `decide`. When a
 //! sale of that basket would still be at one, it holds back every lot that
 //! could be when its smallest sale bears the whole minimum, and asks again: no
-//! sale can then be. `../Merrillfront/Simulator/Funding/HouseholdAnswer.lean`
+//! sale can then be. `../Merrillfront/Household/HouseholdAnswer.lean`
 //! proves both.
 //!
 //! No function here can panic or overflow.

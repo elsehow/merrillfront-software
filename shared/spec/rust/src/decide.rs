@@ -6,7 +6,7 @@
 //! to keep; the review sells for the band, for excess and for the cap; more is
 //! sold when cash is still short; and what the review sold, with the spare
 //! cash, buys the two funds. The accounts named last give what is then missing.
-//! `../Merrillfront/Simulator/Funding/HouseholdRule.lean` states the rule in
+//! `../Merrillfront/Household/HouseholdRule.lean` states the rule in
 //! words and in Lean, and proves that a request has one right basket;
 //! `HouseholdRuleDecides.lean` beside it, that this is it.
 //!

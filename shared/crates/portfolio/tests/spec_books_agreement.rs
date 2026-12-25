@@ -41,17 +41,6 @@ fn the_proof_is_about_these_books() {
             "src/decide.rs",
             "src/answer.rs",
             "src/postings.rs",
-            "src/year.rs",
-            "src/ledger.rs",
-            "src/lots.rs",
-            "src/withholding.rs",
-            "src/request.rs",
-            "src/month.rs",
-            "../taxes/src/lib.rs",
-            "../taxes/src/holding.rs",
-            "../taxes/src/paying.rs",
-            "../taxes/src/returns/sales.rs",
-            "../taxes/src/account.rs",
             "../Merrillfront/Core/Extracted/Books.lean"
         ]
     );
@@ -60,8 +49,6 @@ fn the_proof_is_about_these_books() {
 /// Inventory the explicit public functions of the base book interface.
 /// Lean checks the theorem references. This test catches an omitted operation
 /// when that interface changes, including a public method added to Books.
-/// The ledger's year module is inventoried below. Its postings module is
-/// being proved part by part and is not inventoried yet.
 #[test]
 fn public_book_operations_have_proof_links() {
     let source = include_str!("../../../spec/rust/src/lib.rs");
@@ -83,13 +70,6 @@ fn public_book_operations_have_proof_links() {
                 && !row.starts_with("decide.")
                 && !row.starts_with("answer.")
                 && !row.starts_with("postings.")
-                && !row.starts_with("year.")
-                && !row.starts_with("ledger.")
-                && !row.starts_with("lots.")
-                && !row.starts_with("withholding.")
-                && !row.starts_with("taxes.paying.")
-                && !row.starts_with("request.")
-                && !row.starts_with("month.")
         })
         .map(|row| {
             row.split_whitespace()
@@ -115,32 +95,41 @@ fn public_order_and_rounding_operations_have_proof_links() {
     let index = include_str!("../../../spec/Coverage.lean");
     for (module, source) in [
         (
-            "broker_cash",
+            "books.broker_cash",
             include_str!("../../../spec/rust/src/broker_cash.rs"),
         ),
         (
-            "rounding",
+            "books.rounding",
             include_str!("../../../spec/rust/src/rounding.rs"),
         ),
-        ("basket", include_str!("../../../spec/rust/src/basket.rs")),
-        ("choice", include_str!("../../../spec/rust/src/choice.rs")),
         (
-            "companies",
+            "books.basket",
+            include_str!("../../../spec/rust/src/basket.rs"),
+        ),
+        (
+            "books.choice",
+            include_str!("../../../spec/rust/src/choice.rs"),
+        ),
+        (
+            "books.companies",
             include_str!("../../../spec/rust/src/companies.rs"),
         ),
-        ("decide", include_str!("../../../spec/rust/src/decide.rs")),
-        ("answer", include_str!("../../../spec/rust/src/answer.rs")),
-        ("year", include_str!("../../../spec/rust/src/year.rs")),
         (
-            "withholding",
-            include_str!("../../../spec/rust/src/withholding.rs"),
+            "books.decide",
+            include_str!("../../../spec/rust/src/decide.rs"),
+        ),
+        (
+            "books.answer",
+            include_str!("../../../spec/rust/src/answer.rs"),
+        ),
+        (
+            "books.postings",
+            include_str!("../../../spec/rust/src/postings.rs"),
         ),
         (
             "taxes.paying",
             include_str!("../../../spec/taxes/src/paying.rs"),
         ),
-        ("request", include_str!("../../../spec/rust/src/request.rs")),
-        ("month", include_str!("../../../spec/rust/src/month.rs")),
     ] {
         for name in source
             .lines()
@@ -148,7 +137,7 @@ fn public_order_and_rounding_operations_have_proof_links() {
             .map(|name| name.split(['(', '<']).next().unwrap())
         {
             assert!(
-                index.contains(&format!("covers ``books.{module}.{name} ")),
+                index.contains(&format!("covers ``{module}.{name} ")),
                 "Review proof links for {module}.{name}"
             );
         }

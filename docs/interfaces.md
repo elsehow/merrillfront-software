@@ -17,9 +17,6 @@ list and never the ones below.
 | `finplan-rebalance` | Which trades the rebalancing rule makes on a set of holdings, with the review of that basket; what income a year projects to; and which asset class a security is. | `propose`, `rebalancing_rule`, `review` with `kind: "income"`, `classify_securities` (`{"symbols": [...]}`) |
 | `finplan-forecast` | How each of many numbered lives goes, given a world, a policy and a household: what each line of spending asked and got, the months it was short, wealth, taxes, what changed and when, and what is left after the last death. | None: the request is the question. |
 
-Until `finplan-forecast` has been compared with them on one household, the month and
-the policies in use are the `sim` and `strategy` crates.
-
 ### `finplan-forecast`
 
 `shared/crates/forecast/src/input.rs` states the request field by field, and

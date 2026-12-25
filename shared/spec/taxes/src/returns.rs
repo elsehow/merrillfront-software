@@ -2311,6 +2311,25 @@ pub fn refund(r: &Returns) -> u128 {
     sum
 }
 
+/// Each country's tax on the returns, the US's less what they refund of the
+/// year before's.
+pub fn net_due(r: &Returns) -> (i128, i128) {
+    let mut owed = 0;
+    let mut i = 0;
+    while i < r.us.len() {
+        owed += us::owed_total(&r.us[i].owed);
+        i += 1;
+    }
+    let mut canadian = 0;
+    let mut j = 0;
+    while j < r.canada.len() {
+        let c = &r.canada[j];
+        canadian += c.federal + c.provincial + c.recovery + c.contributions;
+        j += 1;
+    }
+    (owed as i128 - refund(r) as i128, canadian as i128)
+}
+
 /// The base of the next year's US instalments (`Engine.usBase`).
 pub fn us_base(r: &Returns) -> u128 {
     let mut sum = 0;

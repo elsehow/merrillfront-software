@@ -159,7 +159,7 @@ mod tests {
         for name in [
             ".gitignore",
             "README.md",
-            "shared/crates/sim/src/lib.rs",
+            "shared/crates/forecast/src/lib.rs",
             "shared/tools/land",
             "shared/data/tax/brackets.yaml",
             "shared/spec/Merrillfront/Core/Account.lean",

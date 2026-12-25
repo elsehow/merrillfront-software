@@ -2,16 +2,8 @@ import Lean
 import Merrillfront.Core.Books.Proof.Trades
 import Merrillfront.Core.Books.Proof.Rules
 import Merrillfront.Core.Books.Proof.Accounts
-import Merrillfront.Simulator.Run.Scheduled
-import Merrillfront.Simulator.Run.HoldingsJournal
-import Merrillfront.Simulator.Run.ShardedHoldings
-import Merrillfront.Simulator.Run.Tickets
 import Merrillfront.Household.BrokerExecution
 import Merrillfront.Household.BrokerRounding
-import Merrillfront.Simulator.Ledger.Withholding
-import Merrillfront.Simulator.Ledger.RealSales
-import Merrillfront.Simulator.Ledger.TieLastDeaths
-import Merrillfront.Simulator.Ledger.TieLastGain
 import Merrillfront.Household.BrokerSaleRows
 import Merrillfront.Household.BrokerPurchases
 import Merrillfront.Household.BrokerBasketCheck
@@ -22,10 +14,10 @@ import Merrillfront.Household.OneBasketCash
 import Merrillfront.Household.OneBasketCompanies
 import Merrillfront.Household.OneBasketHoldBack
 import Merrillfront.Household.OneBasketSheltered
-import Merrillfront.Simulator.Funding.CashOrder
-import Merrillfront.Simulator.Funding.HouseholdRuleDecides
-import Merrillfront.Simulator.Funding.HouseholdAnswer
-import Merrillfront.Simulator.Funding.HouseholdExits
+import Merrillfront.Household.CashOrder
+import Merrillfront.Household.HouseholdRuleDecides
+import Merrillfront.Household.HouseholdAnswer
+import Merrillfront.Household.HouseholdExits
 import Merrillfront.Household.BrokerLossCheck
 import Merrillfront.Household.BrokerBandMeasure
 import Merrillfront.Law.Engine.Proof.Year
@@ -36,39 +28,9 @@ import Merrillfront.Law.Engine.Proof.Holding
 import Merrillfront.Law.Engine.Proof.Currency
 import Merrillfront.Law.Engine.Proof.Payroll
 import Merrillfront.Law.Engine.Proof.AtRate
-import Merrillfront.Law.Engine.Proof.Account
-import Merrillfront.Law.Engine.Proof.AccountAssess
-import Merrillfront.Simulator.Ledger.AccountReturn
-import Merrillfront.Simulator.Ledger.ForecastTax
+import Merrillfront.Law.Engine.Proof.NetDue
+import Merrillfront.Law.Engine.Proof.Paying
 import Merrillfront.Household.BrokerWindow
-import Merrillfront.Simulator.Ledger.Amounts
-import Merrillfront.Simulator.Ledger.Year
-import Merrillfront.Simulator.Ledger.Flows
-import Merrillfront.Simulator.Ledger.Journal
-import Merrillfront.Simulator.Ledger.Sleeves
-import Merrillfront.Simulator.Ledger.LotsHeld
-import Merrillfront.Simulator.Ledger.Request
-import Merrillfront.Simulator.Ledger.RuledMonth
-import Merrillfront.Simulator.Ledger.Figures
-import Merrillfront.Simulator.Ledger.Trade
-import Merrillfront.Simulator.Ledger.Closes
-import Merrillfront.Simulator.Ledger.Withdraw
-import Merrillfront.Simulator.Ledger.PayCash
-import Merrillfront.Simulator.Ledger.TiePayCash
-import Merrillfront.Simulator.Ledger.LotsSale
-import Merrillfront.Simulator.Ledger.LotsOpen
-import Merrillfront.Simulator.Ledger.LedgerOpen
-import Merrillfront.Simulator.Ledger.Execute
-import Merrillfront.Simulator.Ledger.LotsListed
-import Merrillfront.Simulator.Ledger.TieAny
-import Merrillfront.Simulator.Ledger.RealPair
-import Merrillfront.Simulator.Ledger.RealClose
-import Merrillfront.Simulator.Ledger.RealYearExample
-import Merrillfront.Simulator.Ledger.RealWinterExample
-import Merrillfront.Simulator.Ledger.FinishExamples
-import Merrillfront.Simulator.Ledger.DuesFall
-import Merrillfront.Simulator.Ledger.SettleUp
-import Merrillfront.Simulator.Ledger.TieFallDue
 
 /-!
 # Rust operations with a direct proof
@@ -78,8 +40,7 @@ Each row must name a theorem whose statement mentions that exact translated
 operation. Read the theorem for its preconditions and conclusion. In particular,
 a proof for one part of a caller does not cover the whole caller.
 
-Every row's theorem, the run theorems `TieAny.opening_tied`,
-`RealPair.real_tied` and `RealPair.real_restated`, and `RealClose.real_assesses` must assume nothing beyond Lean's standard three
+Every row's theorem must assume nothing beyond Lean's standard three
 (`propext`, `Classical.choice`, `Quot.sound`), so an assumption arriving
 through an import, a translation's included, fails the build.
 -/
@@ -103,19 +64,6 @@ private def covers (operation proof : Name) : CommandElabM Unit := do
   standardAxiomsOnly proof
 
 run_cmd standardAxiomsOnly ``Merrillfront.OneBasket.sold_whole
-run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieAny.opening_tied
-run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealPair.real_tied
-run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealPair.real_restated
-run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealClose.real_assesses
-run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealYearExample.filed
-run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealWinterExample.opening_ties
-run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.RealWinterExample.winter_ran
-run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.FinishExamples.winter_called
-run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.FinishExamples.g_called
-run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.FinishExamples.last_called
-run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieExamples.last_ran
-run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.Request.request_fit
-run_cmd standardAxiomsOnly ``Merrillfront.Simulator.Ledger.TieExamples.ld_ran
 
 run_cmd do
   -- Operations on a represented book, with the amount and index bounds
@@ -160,19 +108,11 @@ run_cmd do
   -- Canada's figures at the year's rate, in whole cents.
   covers ``taxes.currency.nearest ``RustTaxes.currency_nearest_spec
   covers ``taxes.currency.canada_at ``RustTaxes.canada_at_spec
+  covers ``taxes.currency.half_up ``RustTaxes.half_up_spec
 
-  -- The ledger's year, as the engine is given it, and its assessment.
-  covers ``taxes.account.filing ``RustTaxes.filing_spec
-  covers ``taxes.account.input ``RustTaxes.input_spec
+  -- What a year begins with, and what its returns come to: each country's tax.
   covers ``taxes.returns.carry_none ``RustTaxes.carry_none_spec
-  covers ``taxes.returns.assess ``RustTaxes.input_assess_spec
-  covers ``taxes.account.filing ``RustTaxes.filing_index_spec
-  covers ``taxes.account.takes ``RustTaxes.takes_spec
-  covers ``taxes.account.net_due ``RustTaxes.net_due_spec
-  covers ``taxes.account.clear_capital ``RustTaxes.clear_capital_spec
-  covers ``taxes.account.keep ``RustTaxes.keep_spec
-  covers ``taxes.account.tax ``RustTaxes.account_tax_spec
-  covers ``taxes.account.assess ``RustTaxes.account_assess_spec
+  covers ``taxes.returns.net_due ``RustTaxes.net_due_spec
 
   -- A valid common-unit year, and the reusable settlement of an assembled year.
   covers ``taxes.returns.assess ``RustTaxes.assess_spec
@@ -212,228 +152,28 @@ run_cmd do
   covers ``taxes.returns.sales.allocate_loop5 ``RustTaxes.reduce_other_spec
   covers ``taxes.returns.sales.allocate_loop6 ``RustTaxes.reduce_domestic_spec
 
-  -- The runner passes state through the supplied callbacks in order.
-  -- Each callback's own accounting still needs its own contract.
-  covers ``monthly.step_turn_in_place ``Merrillfront.Monthly.step_turn_in_place
-  covers ``monthly.step_turn ``Merrillfront.Monthly.step_turn
-  covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_in_place
-  covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_with_turns
-  covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_books_balance
-  covers ``monthly.advance_in_place ``Merrillfront.Monthly.Scheduled.advance_books_balance
-  covers ``monthly.scheduled.AccountTurn.Insts.MonthlyMonthStep ``Merrillfront.Monthly.Scheduled.callback_agrees
-  covers ``monthly.scheduled.run ``Merrillfront.Monthly.Scheduled.run_agrees
-  covers ``books.Books.sell_and_sweep ``Merrillfront.Monthly.Scheduled.sell_and_sweep_journal
-  covers ``books.Books.sell_and_sweep ``Merrillfront.Monthly.Scheduled.sell_and_sweep_refused
-  covers ``books.Books.acquire ``Merrillfront.Monthly.Scheduled.receive_journal
-  covers ``books.Books.rebase ``Merrillfront.Monthly.Scheduled.rebase_journal
-  covers ``books.Books.pass ``Merrillfront.Monthly.Scheduled.pass_at_cost_journal
-  covers ``books.Books.retitle ``Merrillfront.Monthly.Scheduled.retitle_journal
-  covers ``monthly.advance ``Merrillfront.Monthly.advance
-
   -- Cent rounding, proportional commissions and execution of rounded orders.
   covers ``books.rounding.nearest ``Merrillfront.Rounding.nearest_spec
   covers ``books.rounding.units ``Merrillfront.Rounding.units_spec
   -- One part of an order: the order's value through it rounded once, less its value before it.
   covers ``books.rounding.part_cents ``Merrillfront.Rounding.part_cents_spec
 
-  -- Ledger amounts, payments, the bill and the sale order of lots.
-  covers ``books.postings.to_u64 ``Merrillfront.Simulator.Ledger.to_u64_spec
-  covers ``books.postings.ratio ``Merrillfront.Simulator.Ledger.ratio_spec
-  covers ``books.postings.ratio_up ``Merrillfront.Simulator.Ledger.ratio_up_spec
-  covers ``books.postings.worth ``Merrillfront.Simulator.Ledger.worth_spec
-  covers ``books.postings.part_worth ``Merrillfront.Simulator.Ledger.part_worth_spec
-  covers ``books.withholding.most_withheld_percent ``Merrillfront.Simulator.Ledger.most_withheld_percent_spec
-  covers ``books.withholding.withheld_toward ``Merrillfront.Simulator.Ledger.withheld_toward_spec
-  covers ``books.postings.cost_of_a_share ``Merrillfront.Simulator.Ledger.cost_of_a_share_spec
-  covers ``books.postings.units_for ``Merrillfront.Simulator.Ledger.units_for_spec
-  covers ``books.postings.units_to_raise ``Merrillfront.Simulator.Ledger.units_to_raise_spec
-  covers ``books.postings.part ``Merrillfront.Simulator.Ledger.part_spec
-  covers ``books.postings.convert ``Merrillfront.Simulator.Ledger.convert_spec
-  covers ``books.postings.sum ``Merrillfront.Simulator.Ledger.sum_spec
-  covers ``books.postings.narrow ``Merrillfront.Simulator.Ledger.narrow_spec
-  covers ``books.postings.owe ``Merrillfront.Simulator.Ledger.owe_spec
-  covers ``books.postings.payments ``Merrillfront.Simulator.Ledger.payments_spec
-  covers ``books.postings.payments ``Merrillfront.Simulator.Ledger.payments_properties
-  covers ``books.postings.carry ``Merrillfront.Simulator.Ledger.carry_spec
-  covers ``books.postings.sells_before ``Merrillfront.Simulator.Ledger.sells_before_spec
-  covers ``books.postings.sells_before ``Merrillfront.Simulator.Ledger.sells_before_irrefl
-  covers ``books.postings.sells_before ``Merrillfront.Simulator.Ledger.sells_before_total
-  -- Ledger flows: withholding, what can be spent, the month's growth.
-  covers ``books.postings.net_of ``Merrillfront.Simulator.Ledger.net_of_spec
-  covers ``books.postings.gross_for ``Merrillfront.Simulator.Ledger.gross_for_spec
-  covers ``books.postings.grown_cash ``Merrillfront.Simulator.Ledger.grown_cash_spec
-  covers ``books.postings.grow ``Merrillfront.Simulator.Ledger.grow_spec
-  covers ``books.postings.grow ``Merrillfront.Simulator.Ledger.grow_laws
-  -- The ledger's month of growth, as postings to the books.
-  covers ``books.ledger.grow ``Merrillfront.Simulator.Ledger.Journal.ledger_grow_spec
-  -- The year's pay and income figures, and the pretax withdrawal into them.
-  covers ``books.ledger.record_pay ``Merrillfront.Simulator.Ledger.Figures.record_pay_spec
-  covers ``books.ledger.record_facts ``Merrillfront.Simulator.Ledger.Figures.record_facts_spec
-  covers ``books.ledger.record_facts ``Merrillfront.Simulator.Ledger.Figures.record_facts_ok
-  covers ``books.ledger.record_income ``Merrillfront.Simulator.Ledger.Figures.record_income_spec
-  covers ``books.ledger.record_income ``Merrillfront.Simulator.Ledger.TieIncome.record_income_adds
-  covers ``books.ledger.payee ``Merrillfront.Simulator.Ledger.Figures.payee_spec
-  covers ``books.ledger.distribute ``Merrillfront.Simulator.Ledger.Figures.distribute_spec
-  -- The ledger's year as the engine is given it, its tax back, and the open year's estimate.
-  covers ``books.ledger.account_year ``Merrillfront.Simulator.Ledger.AccountReturn.account_year_spec
-  covers ``books.ledger.account_year ``Merrillfront.Simulator.Ledger.AccountReturn.year_tax_spec
-  covers ``books.ledger.tax_of ``Merrillfront.Simulator.Ledger.AccountReturn.tax_of_spec
-  covers ``books.ledger.assess ``Merrillfront.Simulator.Ledger.RealEngine.year_tax
-  covers ``books.ledger.assess_year ``Merrillfront.Simulator.Ledger.RealPair.real_close
-  covers ``books.ledger.estimate_open ``Merrillfront.Simulator.Ledger.AccountReturn.estimate_open_spec
-  covers ``books.ledger.month_of ``Merrillfront.Simulator.Ledger.BeginMonth.month_of_eq
-  covers ``books.ledger.closes_year ``Merrillfront.Simulator.Ledger.BeginMonth.closes_year_eq
-  covers ``books.ledger.estimate_ahead ``Merrillfront.Simulator.Ledger.BeginMonth.begin_month_estimate
-  covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_cash
-  covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_accounts
-  covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.IndexedLaw.close_records
-  covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.CloseOk.close_ok
-  covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_spec
-  covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_death_spec
-  covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_death_fails
-  covers ``books.ledger.pass_loop ``Merrillfront.Simulator.Ledger.Closes.pass_loop_spec
-  covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_died
-  covers ``books.ledger.execute ``Merrillfront.Simulator.Ledger.Closes.ledger_execute_died
-  covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.Closes.ledger_pay_cash_died
-  covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_died
-  -- The year's figures of a state: the day of the assessment, the days of the deaths, the state's tables.
-  covers ``books.ledger.day_of ``Merrillfront.Simulator.Ledger.RealEngine.day_of_spec
-  covers ``books.ledger.year_return ``Merrillfront.Simulator.Ledger.RealEngine.year_return_read
-  covers ``books.ledger.year_return ``Merrillfront.Simulator.Ledger.RealEngine.year_return_returns
-  -- A sleeve's passing at a death: the books it leaves, and the gain it returns, each pool the dead
-  -- owner holds at its value less its cost; with the other sleeve's, what the specification's death
-  -- realizes for the dead owner in Canada beyond their sales (`Tie.deemed_residual`, in `passes_gains`).
-  covers ``books.lots.pass ``Merrillfront.Simulator.Ledger.Lots.pass_spec'
-  -- The year's tax: withholding toward each country, the nominal amounts, what is left to pay.
-  covers ``books.ledger.withheld_toward ``Merrillfront.Simulator.Ledger.Closes.withheld_toward_spec
-  covers ``books.ledger.nominal ``Merrillfront.Simulator.Ledger.Closes.nominal_spec
-  covers ``books.ledger.left_of ``Merrillfront.Simulator.Ledger.Closes.left_of_spec
-  -- The month's dues: each returns, and in a month with no tax day nothing falls due.
-  covers ``books.taxes.paying.share_of ``Merrillfront.Simulator.Ledger.Dues.share_of_spec
-  covers ``books.taxes.paying.of ``Merrillfront.Simulator.Ledger.Dues.of_spec
-  covers ``books.ledger.instalments_loop ``Merrillfront.Simulator.Ledger.Dues.instalments_loop_spec
-  covers ``books.ledger.instalments ``Merrillfront.Simulator.Ledger.Dues.instalments_spec
-  covers ``books.ledger.fall_due_loop ``Merrillfront.Simulator.Ledger.Dues.fall_due_loop_spec
-  covers ``books.ledger.fits ``Merrillfront.Simulator.Ledger.Dues.ledger_fits_spec
-  covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.Dues.fall_due_spec
-  covers ``books.ledger.post_dues ``Merrillfront.Simulator.Ledger.Dues.post_dues_spec
-  covers ``books.ledger.post_dues ``Merrillfront.Simulator.Ledger.Dues.post_dues_ok
-  -- The month's dues exactly: each country's instalments and balance, the total.
-  covers ``books.taxes.paying.share_of ``Merrillfront.Simulator.Ledger.DuesFall.share_of_val
-  covers ``books.taxes.paying.of ``Merrillfront.Simulator.Ledger.DuesFall.of_eq
-  covers ``books.taxes.paying.us ``Merrillfront.Simulator.Ledger.DuesFall.us_eq
-  covers ``books.taxes.paying.canada ``Merrillfront.Simulator.Ledger.DuesFall.canada_eq
-  covers ``books.ledger.instalments_loop ``Merrillfront.Simulator.Ledger.DuesFall.instalments_loop_val
-  covers ``books.ledger.instalments ``Merrillfront.Simulator.Ledger.DuesFall.instalments_val
-  covers ``books.ledger.fall_due_loop ``Merrillfront.Simulator.Ledger.DuesFall.fall_due_loop_val
-  covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.DuesFall.fall_due_val
-  -- The month's dues are the law's, country by country, from a tax owing that stands for the household's.
-  covers ``books.ledger.fall_due ``Merrillfront.Simulator.Ledger.TieFallDue.fall_due_dues
-  -- The end of a run: what of the closed years' tax has not fallen due, into the bill.
-  covers ``books.ledger.left_over_loop ``Merrillfront.Simulator.Ledger.SettleUp.left_over_loop_val
-  covers ``books.ledger.left_over ``Merrillfront.Simulator.Ledger.SettleUp.left_over_val
-  covers ``books.ledger.settle_up ``Merrillfront.Simulator.Ledger.SettleUp.settle_up_spec
-  -- The draw for spending: the steps proved so far.
-  covers ``books.postings.units_sold ``Merrillfront.Simulator.Ledger.units_sold_spec
-  covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_spec
-  covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_rep
-  -- The review's trades.
-  covers ``books.postings.buy_sleeve ``Merrillfront.Simulator.Ledger.buy_sleeve_spec
-  covers ``books.postings.trade_account_loop0.body ``Merrillfront.Simulator.Ledger.trade_account_loop0_body_spec
-  covers ``books.postings.trade_account_loop0 ``Merrillfront.Simulator.Ledger.trade_account_loop0_spec
-  covers ``books.postings.trade_account_loop1.body ``Merrillfront.Simulator.Ledger.trade_account_loop1_body_spec
-  covers ``books.postings.trade_account_loop1 ``Merrillfront.Simulator.Ledger.trade_account_loop1_spec
-  covers ``books.postings.trade_account ``Merrillfront.Simulator.Ledger.trade_account_spec
-  covers ``books.postings.trade_loop.body ``Merrillfront.Simulator.Ledger.trade_loop_body_spec
-  covers ``books.postings.trade_loop ``Merrillfront.Simulator.Ledger.trade_loop_spec
-  covers ``books.postings.trade ``Merrillfront.Simulator.Ledger.trade_spec
-  covers ``books.postings.trade ``Merrillfront.Simulator.Ledger.trade_laws
-  covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_gen
-  -- The listed order: its sales, its purchases, and the whole order under the lots' contract.
-  covers ``books.ledger.sell_picks ``Merrillfront.Simulator.Ledger.Execute.sell_picks_spec
-  covers ``books.ledger.buy_whole ``Merrillfront.Simulator.Ledger.Execute.buy_whole_spec
-  covers ``books.ledger.execute ``Merrillfront.Simulator.Ledger.Execute.execute_spec
-  -- A plan's withdrawal and the month's payment from cash: each call, its laws, its journal form,
-  -- and the payment tied to the specification's tax and spending.
-  covers ``books.ledger.move_cash ``Merrillfront.Simulator.Ledger.Withdraw.move_cash_spec
-  covers ``books.ledger.withdraw ``Merrillfront.Simulator.Ledger.Withdraw.withdraw_spec
-  covers ``books.ledger.withdraw ``Merrillfront.Simulator.Ledger.Withdraw.withdraw_laws
-  covers ``books.ledger.withdraw ``Merrillfront.Simulator.Ledger.Withdraw.withdraw_posts
-  covers ``books.ledger.cash_in_loop.body ``Merrillfront.Simulator.Ledger.PayCash.cash_in_loop_body_spec
-  covers ``books.ledger.cash_in_loop ``Merrillfront.Simulator.Ledger.PayCash.cash_in_loop_spec
-  covers ``books.ledger.cash_in ``Merrillfront.Simulator.Ledger.PayCash.cash_in_spec
-  covers ``books.ledger.take_cash_loop.body ``Merrillfront.Simulator.Ledger.PayCash.take_cash_loop_body_spec
-  covers ``books.ledger.take_cash_loop ``Merrillfront.Simulator.Ledger.PayCash.take_cash_loop_spec
-  covers ``books.ledger.take_cash ``Merrillfront.Simulator.Ledger.PayCash.take_cash_spec
-  covers ``books.ledger.bank_or_take ``Merrillfront.Simulator.Ledger.PayCash.bank_or_take_spec
-  covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.PayCash.pay_cash_spec
-  covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.PayCash.pay_cash_laws
-  covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.PayCash.pay_cash_posts
-  covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.TiePayCash.pay_cash_slice
-  -- A month of the simulator, its two calls: the phases that `TieAny` ties to the specification's step, and a run
-  -- of months from the opening.
-  covers ``books.ledger.cash_needed ``Merrillfront.Simulator.Ledger.FinishMonth.cash_needed_spec
-  covers ``books.ledger.begin_month ``Merrillfront.Simulator.Ledger.FinishMonth.begins
-  covers ``books.ledger.cash_of ``Merrillfront.Simulator.Ledger.FinishMonth.cash_read
-  covers ``books.ledger.withdraw_each_loop ``Merrillfront.Simulator.Ledger.FinishMonth.withdraw_loop
-  covers ``books.ledger.withdraw_each ``Merrillfront.Simulator.Ledger.FinishMonth.withdraws
-  covers ``books.ledger.receive_and_pay ``Merrillfront.Simulator.Ledger.FinishMonth.receives
-  covers ``books.ledger.grow_held ``Merrillfront.Simulator.Ledger.FinishMonth.grows
-  covers ``books.ledger.pass_deaths ``Merrillfront.Simulator.Ledger.FinishMonth.dies
-  covers ``books.ledger.close_year ``Merrillfront.Simulator.Ledger.FinishMonth.closes
-  covers ``books.ledger.close_month ``Merrillfront.Simulator.Ledger.FinishMonth.closes_month
-  covers ``books.ledger.finish_month ``Merrillfront.Simulator.Ledger.FinishMonth.finishes
-  covers ``books.ledger.month_at ``Merrillfront.Simulator.Ledger.FinishMonth.state_deaths_spec
-  covers ``books.ledger.state_deaths ``Merrillfront.Simulator.Ledger.FinishMonth.state_deaths_spec
-  covers ``books.ledger.events_of ``Merrillfront.Simulator.Ledger.FinishMonth.months_called
-  covers ``books.ledger.paid_living ``Merrillfront.Simulator.Ledger.FinishMonth.receives
-  covers ``books.ledger.open ``Merrillfront.Simulator.Ledger.FinishMonth.months_called
+  -- A part of an amount, a currency, and a withdrawal's withholding.
+  covers ``books.postings.to_u64 ``Merrillfront.Postings.to_u64_spec
+  covers ``books.postings.ratio ``Merrillfront.Postings.ratio_spec
+  covers ``books.postings.ratio_up ``Merrillfront.Postings.ratio_up_spec
+  covers ``books.postings.part ``Merrillfront.Postings.part_spec
+  covers ``books.postings.convert ``Merrillfront.Postings.convert_spec
+  covers ``books.postings.net_of ``Merrillfront.Postings.net_of_spec
+  covers ``books.postings.gross_for ``Merrillfront.Postings.gross_for_spec
 
-  -- What a month asks of the household's rule: the household's own request.
-  covers ``books.request.moved ``Merrillfront.Simulator.Ledger.Request.moved_spec
-  covers ``books.request.settings ``Merrillfront.Simulator.Ledger.Request.settings_spec
-  covers ``books.request.offer ``Merrillfront.Simulator.Ledger.Request.offer_spec
-  covers ``books.request.holds ``Merrillfront.Simulator.Ledger.Request.holds_spec
-  covers ``books.request.offers ``Merrillfront.Simulator.Ledger.Request.offers_spec
-  covers ``books.request.first ``Merrillfront.Simulator.Ledger.Request.first_spec
-  covers ``books.request.merged ``Merrillfront.Simulator.Ledger.Request.merged_spec
-  covers ``books.request.sorted ``Merrillfront.Simulator.Ledger.Request.sorted_spec
-  covers ``books.request.account ``Merrillfront.Simulator.Ledger.Request.account_spec
-  covers ``books.request.accounts ``Merrillfront.Simulator.Ledger.Request.accounts_spec
-  covers ``books.request.totals ``Merrillfront.Simulator.Ledger.Request.totals_spec
-  covers ``books.request.fund ``Merrillfront.Simulator.Ledger.Request.fund_spec
-  covers ``books.request.whole ``Merrillfront.Simulator.Ledger.Request.whole_spec
-  covers ``books.request.alike ``Merrillfront.Simulator.Ledger.Request.alike_spec
-  covers ``books.request.one_company ``Merrillfront.Simulator.Ledger.Request.one_company_spec
-  covers ``books.request.lost ``Merrillfront.Simulator.Ledger.Request.lost_spec
-  covers ``books.request.open ``Merrillfront.Simulator.Ledger.Request.open_spec
-  covers ``books.request.offered ``Merrillfront.Simulator.Ledger.Request.offered_spec
-  covers ``books.request.bought ``Merrillfront.Simulator.Ledger.Request.bought_spec
-  covers ``books.request.turns ``Merrillfront.Simulator.Ledger.Request.turns_spec
-  covers ``books.request.today ``Merrillfront.Simulator.Ledger.Request.today_spec
-  covers ``books.request.request ``Merrillfront.Simulator.Ledger.Request.request_own
-  -- The household's month: what the rule is told, its answer as the ledger is told it, and the whole.
-  covers ``books.month.near_lots ``Merrillfront.Simulator.Ledger.RuledMonth.near_lots_val
-  covers ``books.month.near_fund ``Merrillfront.Simulator.Ledger.RuledMonth.near_fund_val
-  covers ``books.month.near_funds ``Merrillfront.Simulator.Ledger.RuledMonth.near_funds_val
-  covers ``books.month.more_of ``Merrillfront.Simulator.Ledger.RuledMonth.more_of_val
-  covers ``books.month.sheltered ``Merrillfront.Simulator.Ledger.RuledMonth.sheltered_val
-  covers ``books.month.watch ``Merrillfront.Simulator.Ledger.RuledMonth.watch_places
-  covers ``books.month.gate ``Merrillfront.Simulator.Ledger.RuledMonth.gate_reads
-  covers ``books.month.units_of ``Merrillfront.Simulator.Ledger.RuledMonth.units_of_val
-  covers ``books.month.placed ``Merrillfront.Simulator.Ledger.RuledMonth.placed_val
-  covers ``books.month.charge ``Merrillfront.Simulator.Ledger.RuledMonth.charge_val
-  covers ``books.month.charged ``Merrillfront.Simulator.Ledger.RuledMonth.charged_val
-  covers ``books.month.picks ``Merrillfront.Simulator.Ledger.RuledMonth.picks_val
-  covers ``books.month.sales ``Merrillfront.Simulator.Ledger.RuledMonth.sales_told
-  covers ``books.month.purchase ``Merrillfront.Simulator.Ledger.RuledMonth.purchase_val
-  covers ``books.month.moves ``Merrillfront.Simulator.Ledger.RuledMonth.moves_val
-  covers ``books.month.trades ``Merrillfront.Simulator.Ledger.RuledMonth.trades_val
-  covers ``books.month.give ``Merrillfront.Simulator.Ledger.RuledMonth.give_val
-  covers ``books.month.order_of ``Merrillfront.Simulator.Ledger.RuledMonth.order_told
-  covers ``books.month.check ``Merrillfront.Simulator.Ledger.RuledMonth.check_val
-  covers ``books.month.ask ``Merrillfront.Simulator.Ledger.RuledMonth.asked_heard
-  covers ``books.month.month ``Merrillfront.Simulator.Ledger.RuledMonth.month_ruled
+  -- When a year's tax is paid: each country's instalments and its balance.
+  covers ``taxes.paying.share_of ``RustTaxes.Paying.share_of_spec
+  covers ``taxes.paying.of ``RustTaxes.Paying.of_eq
+  covers ``taxes.paying.us ``RustTaxes.Paying.us_eq
+  covers ``taxes.paying.canada ``RustTaxes.Paying.canada_eq
+
+  -- A broker's sales and purchases, by order and by account.
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec
@@ -495,83 +235,3 @@ run_cmd do
   covers ``books.basket.bars ``Merrillfront.BrokerCash.Native.bars_spec
   covers ``books.answer.held_back ``Merrillfront.OneBasket.held_back_spec
   covers ``books.answer.answer ``Merrillfront.OneBasket.one_answer
-  covers ``books.lots.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
-  covers ``books.lots.through ``Merrillfront.Monthly.Scheduled.through_spec
-  -- A pool's lots are one order: the running totals of the units sold, and each lot's part.
-  covers ``books.lots.sold_of ``Merrillfront.Simulator.Ledger.Lots.sold_of_spec
-  covers ``books.lots.add_sold ``Merrillfront.Simulator.Ledger.Lots.add_sold_spec
-  -- An order's charge (the broker's commission and the spread): each lot's part of it by the
-  -- order's running worth, rounded once, and what the lot is paid after it.
-  covers ``books.lots.charge_part ``Merrillfront.Simulator.Ledger.Lots.charge_part_spec
-  covers ``books.lots.Order.Insts.BooksLotsProceeds.cents ``Merrillfront.Simulator.Ledger.Lots.order_cents_spec
-  covers ``books.lots.title ``Merrillfront.Simulator.Ledger.Lots.title_spec
-  covers ``books.lots.pooled ``Merrillfront.Simulator.Ledger.Lots.pooled_spec
-  covers ``books.lots.blank ``Merrillfront.Simulator.Ledger.Lots.blank_spec
-  covers ``books.lots.blanks ``Merrillfront.Simulator.Ledger.Lots.blanks_some
-  covers ``books.lots.open ``Merrillfront.Simulator.Ledger.Lots.open_spec
-  covers ``books.lots.shard ``Merrillfront.Monthly.Scheduled.shard_spec
-  covers ``books.lots.refresh_entry ``Merrillfront.Monthly.Scheduled.refresh_entry_spec
-  covers ``books.lots.refresh_pool_entry ``Merrillfront.Monthly.Scheduled.refresh_pool_entry_spec
-  covers ``books.lots.Ticket.select ``Merrillfront.Monthly.Scheduled.ticket_selection_spec
-  -- The two calls of a listed order on a sleeve's lots.
-  covers ``books.lots.sell_listed_loop ``Merrillfront.Simulator.Ledger.Lots.sell_listed_loop_spec
-  covers ``books.lots.sell_listed ``Merrillfront.Simulator.Ledger.Lots.sell_listed_spec
-  covers ``books.lots.note_loss ``Merrillfront.Simulator.Ledger.Lots.note_loss_spec
-  covers ``books.lots.losses_of ``Merrillfront.Simulator.Ledger.Lots.losses_of_spec
-  covers ``books.lots.buy_units ``Merrillfront.Simulator.Ledger.Lots.buy_units_spec
-  -- The month's order and death, on the state and the lots the ledger holds.
-  covers ``books.lots.date_losses ``Merrillfront.Simulator.Ledger.Lots.SaleLift.date_losses_spec
-  covers ``books.ledger.first_of ``Merrillfront.Simulator.Ledger.Lots.Held.first_of_spec
-  covers ``books.ledger.steps_at ``Merrillfront.Simulator.Ledger.Lots.Held.steps_at_spec
-  covers ``books.ledger.end_month ``Merrillfront.Simulator.Ledger.Lots.Held.end_month_spec
-  covers ``books.ledger.note_bought ``Merrillfront.Simulator.Ledger.Lots.Held.note_bought_spec
-  covers ``books.ledger.carry_out ``Merrillfront.Simulator.Ledger.Lots.Held.carry_out_spec
-  covers ``books.ledger.receive_lot ``Merrillfront.Simulator.Ledger.Lots.receive_lot_reads
-  covers ``books.ledger.receive_lots_loop ``Merrillfront.Simulator.Ledger.Lots.receive_loop_reads
-  covers ``books.ledger.unrealized_in ``Merrillfront.Simulator.Ledger.Lots.Held.unrealized_in_spec
-  covers ``books.ledger.unrealized ``Merrillfront.Simulator.Ledger.Lots.Held.unrealized_spec
-  covers ``books.ledger.open ``Merrillfront.Simulator.Ledger.Lots.open_returns
-  -- The year's tax arithmetic in whole cents: what each function computes, and when it gives no value.
-  covers ``books.year.to_u64 ``Merrillfront.Simulator.Ledger.Year.to_u64_spec
-  covers ``books.year.scale_u ``Merrillfront.Simulator.Ledger.Year.scale_u_spec
-  covers ``books.year.scaled ``Merrillfront.Simulator.Ledger.Year.scaled_spec
-  covers ``books.year.clamp ``Merrillfront.Simulator.Ledger.Year.clamp_spec
-  covers ``books.year.deflate ``Merrillfront.Simulator.Ledger.Year.deflate_spec
-  covers ``books.year.inflate ``Merrillfront.Simulator.Ledger.Year.inflate_spec
-  covers ``books.year.deflate ``Merrillfront.Simulator.Ledger.Year.round_trip
-  covers ``books.year.inflate ``Merrillfront.Simulator.Ledger.Year.round_trip
-  covers ``books.year.deflate_at ``Merrillfront.Simulator.Ledger.Year.deflate_at_spec
-  covers ``books.year.deflate_u ``Merrillfront.Simulator.Ledger.Year.deflate_u_spec
-  covers ``books.year.inflate_u ``Merrillfront.Simulator.Ledger.Year.inflate_u_spec
-  covers ``books.year.gain_of ``Merrillfront.Simulator.Ledger.Year.gain_of_spec
-  covers ``books.year.gain_of ``Merrillfront.Simulator.Ledger.Year.gain_of_exact
-  covers ``books.year.record ``Merrillfront.Simulator.Ledger.Year.record_spec
-  covers ``books.year.add_canadian ``Merrillfront.Simulator.Ledger.Year.add_canadian_spec
-  covers ``books.year.clear ``Merrillfront.Simulator.Ledger.Year.clear_spec
-  covers ``books.year.divide ``Merrillfront.Simulator.Ledger.Year.divide_spec
-  covers ``books.year.add ``Merrillfront.Simulator.Ledger.Year.add_spec
-  covers ``books.year.whole ``Merrillfront.Simulator.Ledger.Year.whole_spec
-  covers ``books.year.tally_payouts ``Merrillfront.Simulator.Ledger.Year.tally_payouts_spec
-  covers ``books.year.tally_payouts_loop ``Merrillfront.Simulator.Ledger.Year.tally_loop_spec
-  covers ``books.year.tally_payouts_loop.body ``Merrillfront.Simulator.Ledger.Year.tally_body_spec
-  covers ``books.year.view_payouts ``Merrillfront.Simulator.Ledger.Year.view_payouts_spec
-  covers ``books.year.view_payouts_loop ``Merrillfront.Simulator.Ledger.Year.view_loop_spec
-  covers ``books.year.add_pay ``Merrillfront.Simulator.Ledger.Year.add_pay_spec
-  covers ``books.year.credit ``Merrillfront.Simulator.Ledger.Year.credit_spec
-  covers ``books.year.to_usd ``Merrillfront.Simulator.Ledger.Year.to_usd_spec
-  covers ``books.year.to_cad ``Merrillfront.Simulator.Ledger.Year.to_cad_spec
-  covers ``books.year.accrue ``Merrillfront.Simulator.Ledger.Year.accrue_spec
-  covers ``books.year.due ``Merrillfront.Simulator.Ledger.Year.due_spec
-  covers ``books.year.due ``Merrillfront.Simulator.Ledger.Year.due_agrees
-  covers ``books.year.post_bill ``Merrillfront.Simulator.Ledger.Year.post_bill_spec
-  covers ``books.year.post_bill ``Merrillfront.Simulator.Ledger.Year.post_bill_adds_due
-  covers ``books.year.carry_us ``Merrillfront.Simulator.Ledger.Year.carry_us_spec
-  covers ``books.year.real_us ``Merrillfront.Simulator.Ledger.Year.real_us_spec
-  covers ``books.year.spread_real ``Merrillfront.Simulator.Ledger.Year.spread_real_spec
-  covers ``books.year.real_row ``Merrillfront.Simulator.Ledger.Year.real_row_spec
-  covers ``books.year.real_sales ``Merrillfront.Simulator.Ledger.Year.real_sales_spec
-  covers ``books.year.step_up ``Merrillfront.Simulator.Ledger.Year.step_up_spec
-  covers ``books.year.step_up ``Merrillfront.Simulator.Ledger.Year.step_up_whole
-  covers ``books.year.step_up ``Merrillfront.Simulator.Ledger.Year.step_up_share
-  covers ``books.year.deemed ``Merrillfront.Simulator.Ledger.Year.deemed_spec
-  covers ``books.year.deemed_gain ``Merrillfront.Simulator.Ledger.Year.deemed_gain_spec

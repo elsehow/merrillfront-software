@@ -27,9 +27,11 @@ use facet::TaxFacet;
 use figures::{cents, dollars, signed_cents};
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
-use taxes::account::{CANADA_SHELTERS, US_SHELTERS, WRAPPERS};
 use taxes::returns::{GiftClaim, Input, Person, carry_none};
-use taxes::{Facts, Flow, Gift, Item, Legal, Payment, Realized, Status};
+use taxes::{
+    CANADA_SHELTERS, Facts, Flow, Gift, Item, Legal, Payment, Realized, Status, US_SHELTERS,
+    Wrapper,
+};
 use trial::Trial;
 
 /// Why the engine's input could not be built.
@@ -51,6 +53,17 @@ pub enum EngineError {
     #[error("{0}'s tax tables do not state {1}")]
     Unstated(i32, String),
 }
+
+/// Each person's accounts, in order.
+const WRAPPERS: [Wrapper; 7] = [
+    Wrapper::Ordinary,
+    Wrapper::Rrsp,
+    Wrapper::Tfsa,
+    Wrapper::Ira,
+    Wrapper::Elective,
+    Wrapper::Governmental,
+    Wrapper::Hsa,
+];
 
 /// The account each person has of each kind, in the order of [`WRAPPERS`].
 #[derive(Clone, Copy)]

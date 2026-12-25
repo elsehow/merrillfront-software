@@ -52,7 +52,6 @@ fn the_proof_is_about_this_tax_engine() {
             "../taxes/src/paying.rs",
             "../taxes/src/canadian_claims.rs",
             "../taxes/src/payroll.rs",
-            "../taxes/src/account.rs",
             "../Merrillfront/Law/Extracted/Taxes.lean",
         ],
     );

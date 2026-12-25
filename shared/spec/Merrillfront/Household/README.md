@@ -5,7 +5,7 @@ register of sales and acquisitions, everyone's facts, its heirs, its plan, and
 what it has paid, been assessed and carries.
 
 The other files are the parts of the one basket the household trades. The whole
-rule is [`HouseholdRule.lean`](../Simulator/Funding/HouseholdRule.lean).
+rule is [`HouseholdRule.lean`](HouseholdRule.lean).
 
 | Files | What they state of the translated Rust |
 | --- | --- |

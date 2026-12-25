@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::GateResult;
 
-const FORECASTER: &[&str] = &["sim", "strategy"];
+const FORECASTER: &[&str] = &["forecast", "strategy"];
 
 /// A source tree and the words it must not contain.
 struct Rule {
@@ -22,7 +22,7 @@ const RULES: &[Rule] = &[
             "shared/crates/cli/src/bin/finplan-tax.rs",
             "shared/crates/cli/src/bin/finplan_tax",
         ],
-        forbidden: &["rebalance", "sim", "strategy"],
+        forbidden: &["rebalance", "forecast", "strategy"],
     },
     Rule {
         paths: &["shared/crates/rebalance/src"],
@@ -88,9 +88,9 @@ mod tests {
 
     #[test]
     fn whole_words_only() {
-        assert!(names("use sim::run;", "sim"));
+        assert!(names("use forecast::run;", "forecast"));
         assert!(names("// the rebalance rule", "rebalance"));
-        assert!(!names("simple similar rebalancer", "sim"));
+        assert!(!names("forecasts forecaster", "forecast"));
         assert!(!names("rebalancer", "rebalance"));
     }
 
@@ -99,7 +99,10 @@ mod tests {
         let scratch = Scratch::new().unwrap();
         for (name, source) in [
             ("tax/bin.rs", "use rebalance::cash;\nfn main() {}\n"),
-            ("tax/part/more.rs", "use sim::run;\nuse strategy::go;\n"),
+            (
+                "tax/part/more.rs",
+                "use forecast::run;\nuse strategy::go;\n",
+            ),
             ("tax/part/clean.rs", "fn clean() {}\n"),
             ("rule/lib.rs", "use strategy::score;\n"),
             ("rule/other.rs", "use rebalance::cash;\n"),
@@ -111,7 +114,7 @@ mod tests {
         let rules = [
             Rule {
                 paths: &["tax"],
-                forbidden: &["rebalance", "sim", "strategy"],
+                forbidden: &["rebalance", "forecast", "strategy"],
             },
             Rule {
                 paths: &["rule"],
@@ -122,7 +125,7 @@ mod tests {
             check(&scratch.0, &rules).unwrap(),
             [
                 "tax/bin.rs: names `rebalance`, which is in a higher program",
-                "tax/part/more.rs: names `sim`, which is in a higher program",
+                "tax/part/more.rs: names `forecast`, which is in a higher program",
                 "tax/part/more.rs: names `strategy`, which is in a higher program",
                 "rule/lib.rs: names `strategy`, which is in a higher program",
             ]

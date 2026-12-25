@@ -11,7 +11,7 @@ What the review's sales leave is set aside for the purchase of stock (`aside`, S
 And the taxable account sells down a sleeve to the first point whose booked cents cover
 the cash to keep and every charge (`Raises`, S17). Each has one answer, and the
 translated Rust gives it (`order_spec`, `book_spec`, `set_aside_spec`, `raise_spec`).
-What the sheltered accounts give is in `Simulator/Funding/CashOrder.lean`.
+What the sheltered accounts give is in `Household/CashOrder.lean`.
 
 **What "fewest" means.** A sale one share longer can leave less cash than the one
 before: its security is new and brings a least commission, or a share is worth less

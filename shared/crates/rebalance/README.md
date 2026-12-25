@@ -12,9 +12,9 @@ it. The reply is `{basket, realized, receipt}`.
 
 What is sold, bought, exchanged and withdrawn is decided by one proved function,
 `books::answer::answer`. A request has one right basket:
-[the rule](../../spec/Merrillfront/Simulator/Funding/HouseholdRule.lean) states it
+[the rule](../../spec/Merrillfront/Household/HouseholdRule.lean) states it
 in words and as conditions, and
-[the answer](../../spec/Merrillfront/Simulator/Funding/HouseholdAnswer.lean) adds
+[the answer](../../spec/Merrillfront/Household/HouseholdAnswer.lean) adds
 the lots held back because they could only be sold at a barred loss. The code here
 turns the request into cents, share units and offered lots, asks, and turns the
 answer back. Outside the proof are this conversion with the fund look-through,

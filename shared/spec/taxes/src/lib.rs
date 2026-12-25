@@ -46,7 +46,6 @@
     clippy::manual_checked_ops
 )]
 
-pub mod account;
 pub mod canada;
 pub mod canadian_claims;
 pub mod currency;
@@ -282,6 +281,34 @@ pub struct Shelters {
     pub governmental: bool,
     pub roth: bool,
 }
+
+/// What the US shelters: its own plans, a [`Wrapper::Roth`] among them, an RRSP
+/// under Rev. Proc. 2014-55, a 529 plan and an HSA; not a TFSA.
+pub const US_SHELTERS: Shelters = Shelters {
+    ordinary: false,
+    rrsp: true,
+    tfsa: false,
+    ira: true,
+    plan529: true,
+    hsa: true,
+    elective: true,
+    governmental: true,
+    roth: true,
+};
+
+/// What Canada shelters: its own plans, and a US plan under the treaty's
+/// Art. XVIII(7), a [`Wrapper::Roth`] among them; not a 529 plan or an HSA.
+pub const CANADA_SHELTERS: Shelters = Shelters {
+    ordinary: false,
+    rrsp: true,
+    tfsa: true,
+    ira: true,
+    plan529: false,
+    hsa: false,
+    elective: true,
+    governmental: true,
+    roth: true,
+};
 
 /// Whether `s` shelters `w`.
 pub fn shelters(s: &Shelters, w: Wrapper) -> bool {

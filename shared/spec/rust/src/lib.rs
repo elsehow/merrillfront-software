@@ -733,37 +733,11 @@ impl Books {
     }
 }
 
-impl Books {
-    /// Sell a lot and transfer exactly its proceeds to an external cash
-    /// budget. A refused sale leaves every account unchanged.
-    #[inline]
-    pub fn sell_and_sweep(
-        &mut self,
-        account: usize,
-        slot: usize,
-        shares: u64,
-        proceeds: u64,
-    ) -> Option<Sale> {
-        let sale = self.sell(account, slot, shares, proceeds);
-        if sale.is_some() {
-            assert!(self.withdraw(account, proceeds));
-        }
-        sale
-    }
-}
-
 pub mod answer;
 pub mod basket;
 pub mod broker_cash;
 pub mod choice;
 pub mod companies;
 pub mod decide;
-pub mod ledger;
-pub mod lots;
-pub mod month;
-pub use taxes::paying;
 pub mod postings;
-pub mod request;
 pub mod rounding;
-pub mod withholding;
-pub mod year;

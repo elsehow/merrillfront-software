@@ -6,8 +6,4 @@ edition = "2021"
 [lib]
 path = "src/lib.rs"
 
-[dependencies]
-# The law's holding period, which a sale's terms read (`lots::SaleDay`).
-taxes = { path = "../taxes" }
-
 # Stands alone: `shared/Cargo.toml` excludes this crate from its workspace.

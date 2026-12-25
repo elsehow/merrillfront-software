@@ -5,10 +5,3 @@ version = 4
 [[package]]
 name = "books"
 version = "0.1.0"
-dependencies = [
- "taxes",
-]
-
-[[package]]
-name = "taxes"
-version = "0.1.0"

@@ -4,11 +4,10 @@ use crate::act::{country, unit};
 use crate::figures::figures;
 use crate::rule::{larger, smaller};
 use crate::*;
-use taxes::account::{net_due, CANADA_SHELTERS, US_SHELTERS};
 use taxes::paying::{self, Payday, Paying};
-use taxes::returns::{self, assess, past59, sales, wrapper, Assessed, GiftClaim, Input};
+use taxes::returns::{self, assess, net_due, past59, sales, wrapper, Assessed, GiftClaim, Input};
 use taxes::schedule::rate_of;
-use taxes::{loss, shelters, signed, to_nat, Flow, Legal, Realized};
+use taxes::{loss, shelters, signed, to_nat, Flow, Legal, Realized, CANADA_SHELTERS, US_SHELTERS};
 
 /// What one of an asset fetched when something last happened in a year
 /// (`prices`).
