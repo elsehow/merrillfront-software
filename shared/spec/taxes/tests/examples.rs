@@ -6,6 +6,7 @@ mod figures;
 
 use figures::*;
 use taxes::canada::{self, Return};
+use taxes::canada_year::{self, Assessed};
 use taxes::returns::{self, Input, Person};
 use taxes::schedule::{owed_all, share, tax, Schedule};
 use taxes::treaty;
@@ -725,9 +726,9 @@ fn worked_year() -> Input {
             canada_gains: gains,
             carried: returns::Carry {
                 us: us::carry_none(),
-                canada: canada::Carry {
+                canada: canada_year::Carry {
                     owing,
-                    ..canada::carry_none()
+                    ..canada_year::carry_none()
                 },
             },
             withheld,
@@ -839,35 +840,15 @@ fn the_worked_year() {
     assert_eq!(us::owed_total(&r.us[0].owed), 24655);
     // Ada owes $24,801.40 to Canada, Ben nothing, and nor do the others, who
     // have no income.
-    let canada: Vec<_> = r
-        .canada
-        .iter()
-        .take(2)
-        .map(|c| {
-            (
-                c.person,
-                c.federal,
-                c.provincial,
-                c.recovery,
-                c.contributions,
-            )
-        })
-        .collect();
+    let of = |p: usize| r.canada[p].as_ref().unwrap();
+    let parts = |c: &Assessed| (c.federal, c.provincial, c.recovery, c.contributions);
+    assert_eq!(parts(of(ADA)), (1341861, 561327, 0, 576952));
+    assert!((1..r.canada.len()).all(|p| parts(of(p)) == (0, 0, 0, 0)));
+    let credits = |p| (of(p).filed.foreign, of(p).filed.foreign_tax);
     assert_eq!(
-        canada,
-        vec![(ADA, 1341861, 561327, 0, 576952), (BEN, 0, 0, 0, 0)]
+        (credits(ADA), credits(BEN)),
+        ((50000, 3673), (150000, 11019))
     );
-    let owes_nothing = |c: &returns::CanadaReturn| {
-        (c.federal, c.provincial, c.recovery, c.contributions) == (0, 0, 0, 0)
-    };
-    assert!(r.canada[2..].iter().all(owes_nothing));
-    let credits: Vec<_> = r
-        .canada
-        .iter()
-        .take(2)
-        .map(|c| (c.person, c.filed.foreign, c.filed.foreign_tax))
-        .collect();
-    assert_eq!(credits, vec![(ADA, 50000, 3673), (BEN, 150000, 11019)]);
     // What each carries into 2027.
     let ada = &r.carried[ADA].us.foreign;
     let ben = &r.carried[BEN].us.foreign;
@@ -879,11 +860,7 @@ fn the_worked_year() {
     // to Canada is her tax less the $19,000 withheld from her RRSP
     // withdrawal and her wages.
     assert_eq!((a.refund, a.us_base, a.canada_base), (0, 24655, 3188));
-    assert_eq!(a.carried[ADA].canada.owing, 3188);
-    assert_eq!(
-        a.carried[ADA].us.foreign.general.canada.left,
-        r.carried[ADA].us.foreign.general.canada.left
-    );
+    assert_eq!(r.carried[ADA].canada.owing, 3188);
 }
 
 // `Law/Returns.lean`: each person claims their own gifts in Canada
@@ -902,7 +879,7 @@ fn gifts_claimed_by_their_giver() {
         });
     }
     let r = returns::assess(&input).year;
-    let of = |p| r.canada.iter().find(|c| c.person == p).unwrap();
+    let of = |p: usize| r.canada[p].as_ref().unwrap();
     let (a, b) = (of(ADA), of(BEN));
     let moved = |all| taxes::schedule::Moved {
         used: all,
@@ -910,10 +887,7 @@ fn gifts_claimed_by_their_giver() {
         added: all,
     };
     assert_eq!((a.filed.gifts, b.filed.gifts), (30000, 100000));
-    assert_eq!(
-        (a.gifts_moved, b.gifts_moved),
-        (moved(30000), moved(100000))
-    );
+    assert_eq!((a.gifts, b.gifts), (moved(30000), moved(100000)));
     // Ben owes Canada nothing, so his credit is lost.
     assert_eq!(b.federal, 0);
 }

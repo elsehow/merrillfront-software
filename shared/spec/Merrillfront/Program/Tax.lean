@@ -224,6 +224,9 @@ def canadaLaw {P : Type} (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ 
 abbrev Member := Fin f.people
 def member? (who : Person) : Option f.Member := if m : who < f.people then some ⟨who, m⟩ else none
 
+/-- What has gone under a word, in US cents. -/
+def held (h : Household) (word : Word) : ℕ := ((h.history.filter (·.word = word)).map fun e => (cents e (went e)).toNat).sum
+
 /-- **The year's returns**, from what each person carries into the year and the investment in each account's contract. -/
 def returns (h : Household) (year : ℕ) (carried : (f.Member → Carry) × (Account → ℕ)) : Returns f.Member Account :=
   let us : TaxTreatment ⟨year⟩ f.Member _ _ _ := f.usLaw h year
@@ -240,16 +243,14 @@ def returns (h : Household) (year : ℕ) (carried : (f.Member → Carry) × (Acc
         member := !died p (year + 1), status := f.status p
         spouse := if died p year then none else ((f.spouse p).filter (!died · year)).bind f.member? }
       born := fun p => f.born p, wrapper := f.wrapper, joint := f.joint
-      usShort := fun _ p => us.taxed f.wrapper (realized (·.us) (!·.long) p) }
+      usShort := fun _ p => us.taxed f.wrapper (realized (·.us) (!·.long) p)
+      withheld := fun p => held h (.withheld .canada year p) }
     us canada paid (realized (·.us) (·.long)) (realized gain fun _ => true)
     (fun p => (sales.filter (·.who = p.1)).flatMap fun s =>
       let usGain := us.taxed f.wrapper [⟨day s.month, s.account, s.us⟩]
       Merrillfront.Law.StockSales.residual usGain (canada.taxed f.wrapper [⟨day s.month, s.account, gain s⟩])
         (if s.long then usGain else 0))
     carried.1 carried.2
-
-/-- What has gone under a word, in US cents. -/
-def held (h : Household) (word : Word) : ℕ := ((h.history.filter (·.word = word)).map fun e => (cents e (went e)).toNat).sum
 
 /-- What each person carries into a year, and the investment in each account's contract, after the returns of every year since the
 first. -/
@@ -259,7 +260,7 @@ def carried (h : Household) : ℕ → (f.Member → Carry) × (Account → ℕ)
     if year < f.first then (fun p => f.before p, f.investment)
     else
       let r := f.returns h year (carried h year)
-      (Merrillfront.Law.Engine.carriedOut r fun p => held h (.withheld .canada year p), r.investment)
+      (r.carried, r.investment)
 
 def returnsOf (h : Household) (year : ℕ) : Returns f.Member Account := f.returns h year (f.carried h year)
 
@@ -268,14 +269,14 @@ def returnsOf (h : Household) (year : ℕ) : Returns f.Member Account := f.retur
 /-- A year's tax, in US cents. Unused US foreign tax is carried back a year, and lowers what is due. -/
 def ofYear (h : Household) (year : ℕ) : Country → ℤ
   | .us => ((f.returnsOf h year).us.map (·.due)).sum - (f.returnsOf h year).refund
-  | .canada => ((f.returnsOf h year).canada.map (·.due)).sum
+  | .canada => ((List.finRange f.people).map fun p => ((f.returnsOf h year).canada p).elim 0 (·.due)).sum
 
 /-- What a country's instalments for a year are figured on: the year before's returns. -/
 def base (h : Household) (year : ℕ) (country : Country) : ℕ :=
   if year ≤ f.first then f.lastYear country else match country with
   | .us => Merrillfront.Law.Engine.usBase (f.returnsOf h (year - 1))
   | .canada => Merrillfront.Law.Engine.canadaBase (f.figures (year - 1) (prices h)).canada (f.returnsOf h (year - 1))
-      (fun p => held h (.withheld .canada (year - 1) p)) (f.carried h (year - 1)).1
+      (f.carried h (year - 1)).1
 
 def paying : Country → Merrillfront.Paying
   | .us => Merrillfront.Law.US.paying

@@ -4,7 +4,7 @@
 use super::filing::pick;
 use super::sales::{MemberSales, Sources};
 use super::treaty_stage::Member;
-use super::{canadian_part, from_us_total, stock_reduction, Input, UsReturn};
+use super::{canadian_part, stock_reduction, Input, UsReturn};
 use crate::schedule::share;
 use crate::us::{
     self, add_sources, basket, carried_year, couple, in_category, limit_shares, Baskets, Carried,
@@ -430,7 +430,7 @@ fn treaty_credit(rows: &Vec<MemberSales>) -> u128 {
     let mut sum = 0;
     let mut i = 0;
     while i < rows.len() {
-        sum += from_us_total(&rows[i].treaty);
+        sum += rows[i].treaty;
         i += 1;
     }
     sum

@@ -1,49 +1,41 @@
 //! One person's year in the treaty's order, up to their sales: the US tax
-//! their income arising in the US bears, Canada's return with its credit for
-//! it, and Canada's tax before and after (`Returns.Stage`, from `received` to
-//! `netGain`).
+//! their income arising in the US bears, and Canada's return with its credit
+//! for it (`Returns.Stage`, from `received` to `canada`).
 use super::filing::{group_of, pick};
-use super::reading::{all_at, amount, paid_total, sources, us_received, Of, Pick, Reported, Row};
-use super::{age, from_us_total, FromUs, Input};
-use crate::canada::{self, Return};
-use crate::schedule::share;
+use super::reading::{amount, paid_total, sources, us_received, Of, Pick, Reported, Row};
+use super::{age, Input};
+use crate::canada;
+use crate::canada_year;
 use crate::treaty;
 use crate::us::{self, Filing, Losses, Received, Totals};
-use crate::{
-    list_sum, loss, min, nothing, same_kind, same_source, sub, to_nat, Income, Kind, PerSource,
-    Source,
-};
+use crate::{loss, nothing, same_kind, same_source, sub, to_nat, Income, Kind, PerKind, Source};
 
 /// What the stages before the sales found for one person, each named as
-/// `Returns.Stage` names it. `base` has the net gain in Canada, and `totals`
-/// are `received`'s, its gains in the US.
+/// `Returns.Stage` names it. `totals` are `received`'s, its gains in the US.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
     pub abroad: bool,
-    pub taxes: bool,
     pub us_gain: i128,
     pub ca_gain: i128,
     pub short: i128,
     pub carried: Losses,
-    pub filed: Return,
-    pub before: u128,
-    pub after: u128,
-    pub net_gain: u128,
-    pub base: Income,
-    pub us_tax: FromUs,
-    pub at_source: FromUs,
-    pub creditable: FromUs,
+    pub us_tax: PerKind<u128>,
+    pub at_source: PerKind<u128>,
     pub received: Received,
     pub totals: Totals,
 }
 
-/// What a US return counts of a year's income arising in the US
-/// (`Returns.usFromUS`).
-fn us_from_us(m: &Received) -> FromUs {
-    FromUs {
-        wages: m.income.wages.us,
-        dividends: m.income.dividends.us,
-        pensions: m.income.pensions.us + us::count(&m.distributions, us::Counts::At(Source::Us)),
+/// What a US return counts of a year's income arising in the US, but for
+/// gains (`Returns.usFromUS`).
+fn us_from_us(m: &Received) -> PerKind<u128> {
+    let i = &m.income;
+    PerKind {
+        wages: i.wages.us,
+        interest: i.interest.us,
+        dividends: i.dividends.us,
+        gains: 0,
+        pensions: i.pensions.us + us::count(&m.distributions, us::Counts::At(Source::Us)),
+        benefits: i.benefits.us,
     }
 }
 
@@ -66,23 +58,15 @@ fn us_tax(
     groups: &Vec<(Vec<usize>, Filing)>,
     each: &Vec<Totals>,
     p: usize,
-    from: &FromUs,
-) -> FromUs {
+    from: &PerKind<u128>,
+) -> PerKind<u128> {
     match group_of(groups, p) {
-        None => FromUs {
-            wages: 0,
-            dividends: 0,
-            pensions: 0,
-        },
+        None => canada_year::by_kind(0, from, 0),
         Some(g) => {
             let t = us::total(&pick(each, &g.0), 0);
             let regular = us::regular_tax(&input.us_figures, g.1, &t);
             let gross = sub(us::gross(g.1, &t), us::absorbed(&t.capital));
-            FromUs {
-                wages: share(regular, from.wages, gross),
-                dividends: share(regular, from.dividends, gross),
-                pensions: share(regular, from.pensions, gross),
-            }
+            canada_year::by_kind(regular, from, gross)
         }
     }
 }
@@ -103,19 +87,22 @@ fn from_us_items(xs: &Vec<Row>, k: Kind) -> Vec<(u128, treaty::Item)> {
 
 /// What the US would tax a non-citizen on each kind arising in the US
 /// (`atSource`).
-fn at_source(input: &Input, p: usize, y: &Reported) -> FromUs {
+fn at_source(input: &Input, p: usize, y: &Reported) -> PerKind<u128> {
     let rates = &input.us_figures;
     let married = input.people[p].us_view.spouse.is_some();
-    FromUs {
+    PerKind {
         wages: treaty::non_citizen_tax(rates, married, &from_us_items(&y.us, Kind::Wages)),
+        interest: treaty::non_citizen_tax(rates, married, &from_us_items(&y.us, Kind::Interest)),
         dividends: treaty::non_citizen_tax(rates, married, &from_us_items(&y.us, Kind::Dividends)),
+        gains: treaty::non_citizen_tax(rates, married, &from_us_items(&y.us, Kind::Gains)),
         pensions: treaty::non_citizen_tax(rates, married, &from_us_items(&y.us, Kind::Pensions)),
+        benefits: treaty::non_citizen_tax(rates, married, &from_us_items(&y.us, Kind::Benefits)),
     }
 }
 
-/// What Canada taxes by kind and source, without a gain or a deduction
-/// (`Returns.caBaseAt`).
-fn canada_base(y: &Reported) -> Income {
+/// What Canada taxes by kind and source, but for gains
+/// (`Returns.caArising`).
+fn canada_arising(y: &Reported) -> Income {
     Income {
         wages: sources(&y.canada, Pick::Canada(Kind::Wages)),
         interest: sources(&y.canada, Pick::Canada(Kind::Interest)),
@@ -126,29 +113,8 @@ fn canada_base(y: &Reported) -> Income {
     }
 }
 
-/// What Canada deducts and what it credits of the US tax on each kind arising
-/// in the US (`deducted`, `creditable`).
-fn relief(from: &FromUs, tax: &FromUs, at_source: &FromUs) -> (u128, FromUs) {
-    let deducted = FromUs {
-        wages: canada::over_fifteen(Kind::Wages, from.wages, tax.wages),
-        dividends: canada::over_fifteen(Kind::Dividends, from.dividends, tax.dividends),
-        pensions: canada::over_fifteen(Kind::Pensions, from.pensions, tax.pensions),
-    };
-    let w = canada::non_business_income_tax(Kind::Wages, from.wages, tax.wages);
-    let d = canada::non_business_income_tax(Kind::Dividends, from.dividends, tax.dividends);
-    let n = canada::non_business_income_tax(Kind::Pensions, from.pensions, tax.pensions);
-    (
-        from_us_total(&deducted),
-        FromUs {
-            wages: min(w, at_source.wages),
-            dividends: min(d, at_source.dividends),
-            pensions: min(n, at_source.pensions),
-        },
-    )
-}
-
 /// A person's income as Canada reads it (`Returns.caIncome`).
-fn canada_income(y: &Reported, deducted: u128) -> canada::Income {
+fn canada_income(y: &Reported) -> canada::Income {
     let xs = &y.canada;
     canada::Income {
         employment: amount(xs, Pick::Employment, None),
@@ -159,7 +125,7 @@ fn canada_income(y: &Reported, deducted: u128) -> canada::Income {
         social_security: amount(xs, Pick::SocialSecurity, None),
         rrsp: amount(xs, Pick::Rrsp, None),
         rrif: 0,
-        interest: sub(amount(xs, Pick::Interest, None), deducted),
+        interest: amount(xs, Pick::Interest, None),
         eligible: amount(xs, Pick::Eligible, None),
         other: amount(xs, Pick::Other, None),
         gains: to_nat(y.canada_gain),
@@ -169,43 +135,19 @@ fn canada_income(y: &Reported, deducted: u128) -> canada::Income {
     }
 }
 
-/// Canada's return (`filed`). A filer is alive during the year; their
-/// membership says whether they survive it.
-fn filed(
-    input: &Input,
-    reports: &Vec<Reported>,
-    p: usize,
-    foreign: u128,
-    foreign_tax: u128,
-    income: canada::Income,
-) -> Return {
+/// A person's year as Canada reads it (`canadian`). A filer is alive during
+/// the year; their membership says whether they survive it.
+fn canadian(input: &Input, p: usize, y: &Reported) -> canada_year::Member {
     let person = &input.people[p];
-    let y = &reports[p];
-    let rrsp = paid_total(&input.wrappers, &y.canadian, Of::Premium);
-    Return {
-        income,
+    canada_year::Member {
+        income: canada_income(y),
+        arising: canada_arising(y),
         aged: 65 <= age(&person.born, input.year),
-        rrsp_deduction: canada::deduction(rrsp, rrsp, person.carried.canada.rrsp_room),
-        foreign,
-        foreign_tax,
-        carried: list_sum(&person.carried.canada.minimum, 0),
-        net_capital_losses: person.carried.canada.losses,
-        gifts: list_sum(&person.carried.canada.gifts, 0)
-            + paid_total(&input.wrappers, &y.canadian, Of::Given(false)),
         death_year: !person.facts.member,
-    }
-}
-
-/// The base with the net gain in Canada, less what is deducted from US
-/// dividends (`Returns.caBaseAt`).
-fn base_with(b: &Income, net_gain: u128, deducted: u128) -> Income {
-    Income {
-        gains: all_at(net_gain, Source::Canada),
-        dividends: PerSource {
-            us: sub(b.dividends.us, deducted),
-            ..b.dividends
-        },
-        ..*b
+        given: paid_total(&input.wrappers, &y.canadian, Of::Given(false)),
+        premiums: paid_total(&input.wrappers, &y.canadian, Of::Premium),
+        withheld: person.withheld,
+        carried: canada_year::copy_carry(&person.carried.canada),
     }
 }
 
@@ -220,48 +162,16 @@ fn member(
     let person = &input.people[p];
     let y = &reports[p];
     let received = us_received(input, p, y);
-    let us_tax = us_tax(input, groups, each, p, &us_from_us(&received));
-    let at_source = at_source(input, p, y);
-    let base = canada_base(y);
-    let from = FromUs {
-        wages: base.wages.us,
-        dividends: base.dividends.us,
-        pensions: base.pensions.us,
-    };
-    let (deducted, creditable) = relief(&from, &us_tax, &at_source);
-    let filed = filed(
-        input,
-        reports,
-        p,
-        sub(from_us_total(&from), deducted),
-        from_us_total(&creditable),
-        canada_income(y, deducted),
-    );
-    let without = Return {
-        foreign_tax: 0,
-        ..filed
-    };
-    let net_gain = sub(
-        canada::capital(&filed.income),
-        canada::loss_deduction(&filed),
-    );
     Member {
         abroad: person.facts.status.resident_in_canada,
-        taxes: person.canada_view.taxes,
         us_gain: y.us_gain,
         ca_gain: y.canada_gain,
         short: person.us_short_gain as i128 - person.us_short_loss as i128,
         carried: person.carried.us.losses,
-        before: canada::return_tax(&input.canada_rates, &without),
-        after: canada::return_tax(&input.canada_rates, &filed),
-        net_gain,
-        base: base_with(&base, net_gain, deducted),
-        us_tax,
-        at_source,
-        creditable,
+        us_tax: us_tax(input, groups, each, p, &us_from_us(&received)),
+        at_source: at_source(input, p, y),
         totals: each[p],
         received,
-        filed,
     }
 }
 
@@ -276,6 +186,30 @@ pub fn members(
     let mut p = 0;
     while p < input.people.len() {
         out.push(member(input, reports, groups, &each, p));
+        p += 1;
+    }
+    out
+}
+
+/// Canada's return for each person it taxes (`canada`).
+pub fn canada_returns(
+    input: &Input,
+    reports: &Vec<Reported>,
+    members: &Vec<Member>,
+) -> Vec<Option<canada_year::Assessed>> {
+    let mut out = Vec::new();
+    let mut p = 0;
+    while p < input.people.len() {
+        out.push(if input.people[p].canada_view.taxes {
+            let foreign = canada_year::Foreign {
+                paid: members[p].us_tax,
+                most: members[p].at_source,
+            };
+            let x = canadian(input, p, &reports[p]);
+            Some(canada_year::assess(&input.canada_rates, &x, &foreign))
+        } else {
+            None
+        });
         p += 1;
     }
     out

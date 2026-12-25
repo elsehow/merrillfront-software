@@ -289,4 +289,15 @@ theorem table_at {n : ℕ} {l : List τ} {R : τ → Fin n → Prop} (h : List.F
 
 end Loops
 
+/-- `v` holds `read r = f p` for each person `p`. -/
+def Table {n : ℕ} {α β : Type} (v : List α) (read : α → β) (f : Fin n → β) : Prop := List.Forall₂ (fun r p => read r = f p) v (List.finRange n)
+
+theorem table_iff {n : ℕ} {α β : Type} {v : List α} {read : α → β} {f : Fin n → β} :
+    Table v read f ↔ v.length = n ∧ ∀ (p : Fin n) r, v[p.val]? = some r → read r = f p := by
+  refine ⟨fun h => ⟨by simpa using h.length_eq, fun p r hr => table_at (R := fun r p => read r = f p) h hr⟩, fun ⟨h, h'⟩ => ?_⟩
+  exact List.forall₂_iff_get.mpr ⟨by simp [h], fun i hi hn => by simpa using h' ⟨i, h ▸ hi⟩ _ (by simp [hi])⟩
+
+theorem Table.map {n : ℕ} {α β γ : Type} {v : List α} {read : α → β} {f : Fin n → β} (h : Table v read f) (k : β → γ) :
+    Table v (fun r => k (read r)) (fun p => k (f p)) := h.imp fun _ _ h => congrArg k h
+
 end Merrillfront.Law.RustTaxes.Returned

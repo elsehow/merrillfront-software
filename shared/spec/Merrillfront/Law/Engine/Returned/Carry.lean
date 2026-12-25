@@ -149,7 +149,7 @@ theorem zeros {n : Usize} : taxes.zeros n = .ok m → m.val = List.replicate n.v
 
 /-- Whoever carries nothing in. -/
 theorem carry_none {c : taxes.returns.Carry} : taxes.returns.carry_none = .ok c → carry c = Law.Carry.none := by
-  unfold taxes.returns.carry_none taxes.us.carry_none taxes.us.none_carried taxes.us.none_from taxes.canada.carry_none; back
+  unfold taxes.returns.carry_none taxes.us.carry_none taxes.us.none_carried taxes.us.none_from taxes.canada_year.carry_none; back
   rintro ⟨_, ⟨_, ⟨_, ⟨v, hv, rfl⟩, rfl⟩, rfl⟩, _, ⟨m, hm, g, hg, rfl⟩, rfl⟩
   have foreign : (usCarry ⟨⟨⟨⟨v, 0#u128⟩, ⟨v, 0#u128⟩, ⟨v, 0#u128⟩⟩, ⟨⟨v, 0#u128⟩, ⟨v, 0#u128⟩, ⟨v, 0#u128⟩⟩⟩, ⟨0#u128, 0#u128⟩⟩).foreign = fun _ _ => .none := by
     funext k s; cases k <;> cases s <;> simp [usCarry, perCategory, perSource, carried, US.Carried.none, nums, zeros hv, years]
@@ -157,8 +157,9 @@ theorem carry_none {c : taxes.returns.Carry} : taxes.returns.carry_none = .ok c 
   simp [canadaCarry, Canada.Carry.none, forward_eq (n := 7) (l := m) (by simp [zeros hm]), forward_eq (n := 5) (l := g) (by simp [zeros hg]),
     Forward.none, nums, zeros hm, zeros hg]
 
-theorem copy_canada {c d : taxes.canada.Carry} : taxes.canada.copy_carry c = .ok d → canadaCarry d = canadaCarry c := by
-  unfold taxes.canada.copy_carry; back; rintro ⟨a, ha, b, hb, rfl⟩; simp [canadaCarry, forward, nums, copy_list ha, copy_list hb]
+theorem copy_canada {c d : taxes.canada_year.Carry} : taxes.canada_year.copy_carry c = .ok d →
+    canadaCarry d = canadaCarry c ∧ d.minimum.val = c.minimum.val ∧ d.gifts.val = c.gifts.val := by
+  unfold taxes.canada_year.copy_carry; back; rintro ⟨a, ha, b, hb, rfl⟩; simp [canadaCarry, forward, nums, copy_list ha, copy_list hb]
 
 theorem copied (hl : taxes.copy_list l = .ok m) {k : alloc.vec.Vec U128} (hk : k.val = m.val ++ [a]) : nums k = nums l ++ [a.val] := by
   simp [nums, hk, copy_list hl]

@@ -3060,7 +3060,7 @@ def law.close (h : Household) (f : Facts) : Result Closed := do
     {
       tax := (Array.make 2#usize [ american, canadian ]),
       base := (Array.make 2#usize [ a.us_base, a.canada_base ]),
-      carried := a.carried,
+      carried := a.year.carried,
       investment := a.year.investment
     }
 

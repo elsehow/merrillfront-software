@@ -26,19 +26,6 @@ abbrev Bases := alloc.vec.Vec (taxes.us.PerCategory (taxes.PerSource U128))
 variable {n : ℕ} {rows : alloc.vec.Vec taxes.returns.sales.MemberSales} {v : alloc.vec.Vec Usize} {i q : Usize} {P : Fin n} {l : List (Fin n)}
   {R : Fin n → StockSales.Sourced} {b o : Bases} {B : Fin n → StockSales.Basket}
 
-/-! ## Tables -/
-
-/-- `v` holds `read r = f p` for each person `p`. -/
-def Table {α β : Type} (v : List α) (read : α → β) (f : Fin n → β) : Prop := List.Forall₂ (fun r p => read r = f p) v (List.finRange n)
-
-theorem table_iff {α β : Type} {v : List α} {read : α → β} {f : Fin n → β} :
-    Table v read f ↔ v.length = n ∧ ∀ (p : Fin n) r, v[p.val]? = some r → read r = f p := by
-  refine ⟨fun h => ⟨by simpa using h.length_eq, fun p r hr => table_at (R := fun r p => read r = f p) h hr⟩, fun ⟨h, h'⟩ => ?_⟩
-  exact List.forall₂_iff_get.mpr ⟨by simp [h], fun i hi hn => by simpa using h' ⟨i, h ▸ hi⟩ _ (by simp [hi])⟩
-
-theorem Table.map {α β γ : Type} {v : List α} {read : α → β} {f : Fin n → β} (h : Table v read f) (k : β → γ) :
-    Table v (fun r => k (read r)) (fun p => k (f p)) := h.imp fun _ _ h => congrArg k h
-
 /-! ## A return's sales -/
 
 theorem capital_weights_ {a b c d : U128} {w} : capital_weights a b c d = .ok w →
@@ -199,7 +186,7 @@ variable {year : TaxYear} {g : Given (Fin n) ℕ} {us : TaxTreatment year (Fin n
   {gu gc : Fin n → ℤ} {sales : Fin n → List StockSales.Disposition} {cs : Fin n → Carry} {ms : alloc.vec.Vec taxes.returns.treaty_stage.Member}
 
 /-- **What a return reads of each of its members**, and that it reads them all. -/
-theorem each_ (hm : List.Forall₂ (Treaty.MemberOf g us ca paid gu gc cs) ms.val (List.finRange n)) (hv : Names v.val l)
+theorem each_ (hm : List.Forall₂ (Treaty.MemberOf g us paid gu gc cs) ms.val (List.finRange n)) (hv : Names v.val l)
     (hr : rows.val.map Sales.row = l.map (Sales.stageRow g us ca paid gu gc sales cs)) {f : taxes.us.Filing} {o : alloc.vec.Vec taxes.us.Totals}
     (run : each ms v rows f = .ok o) : let law := Stage.each g us ca paid gu gc sales cs (l, filing f)
       o.val.map totals = law.map (·.2) ∧ law.map (·.1) = l := by
@@ -443,16 +430,14 @@ theorem paid_ (hr : rows.val.map (baskets ·.canada_paid) = k.map Tax) {ms : all
   funext c s; cases c <;> cases s
   exacts [paid_in_ hr hm ha, paid_in_ hr hm hb, paid_in_ hr hm hd, paid_in_ hr hm ha', paid_in_ hr hm hb', paid_in_ hr hm hd']
 
-theorem treaty_credit_ {T : Fin x.people.length → Kind → ℕ} (hr : rows.val.map (fun r => fromUS.map (Treaty.onKind r.treaty)) = k.map fun p => fromUS.map (T p))
-    {y : U128} (run : treaty_credit rows = .ok y) : y.val = total k fun p => total fromUS (T p) := by
-  have h : y.val = _ := sum_loop rows.val (·.2.val) (·.1.val) (·.val) (fun r => total fromUS (Treaty.onKind r.treaty)) (by
+theorem treaty_credit_ {T : Fin x.people.length → ℕ} (hr : rows.val.map (·.treaty.val) = k.map T)
+    {y : U128} (run : treaty_credit rows = .ok y) : y.val = total k T := by
+  have h : y.val = _ := sum_loop rows.val (·.2.val) (·.1.val) (·.val) (·.treaty.val) (by
     rintro ⟨t, i⟩ o; unfold treaty_credit_loop.body; back
-    rintro (⟨h, r, hr', w, hw, t', ht, i', hi, rfl⟩ | ⟨h, rfl⟩)
-    · exact ⟨r, hr', hi, by rw [ht, Treaty.from_us_total hw]⟩
+    rintro (⟨h, r, hr', t', ht, i', hi, rfl⟩ | ⟨h, rfl⟩)
+    · exact ⟨r, hr', hi, ht⟩
     · exact ⟨by simpa using h, rfl⟩) run
-  have := congrArg (List.map List.sum) hr
-  simp only [List.map_map, Function.comp_def] at this
-  rw [h]; simp [total, this]
+  simpa [total, hr] using h
 
 theorem names_ {o : alloc.vec.Vec Usize} (run : names v = .ok o) : o.val = v.val := by
   rw [push_loop v.val (·.2.val) (·.1.val) (·.val) id ?_ run]
@@ -468,7 +453,7 @@ theorem basket_limits_ {f : US.Filing} {t : US.Totals} {a : U128} {l : taxes.us.
 
 variable (hn : Named x) (hf : USA.FiguresOf us.rates x.us_figures)
   (hr : Table rows.val Sales.row (Sales.stageRow g us ca (paidIn x g) (usGain g us) (caGain g ca) (Engine.Input.sales (input x)) (Engine.Input.carried (input x))))
-  (hm : List.Forall₂ (Treaty.MemberOf g us ca (paidIn x g) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))) ms.val (List.finRange x.people.length))
+  (hm : List.Forall₂ (Treaty.MemberOf g us (paidIn x g) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))) ms.val (List.finRange x.people.length))
 include hn hf hr hm
 
 /-- **One US return.** -/

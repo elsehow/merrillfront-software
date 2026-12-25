@@ -66,6 +66,7 @@ public import Merrillfront.Law.Engine.Returned.Reading
 public import Merrillfront.Law.Engine.Returned.Checks
 public import Merrillfront.Law.Engine.Returned.Filing
 public import Merrillfront.Law.Engine.Returned.Canada
+public import Merrillfront.Law.Engine.Returned.CanadaYear
 public import Merrillfront.Law.Engine.Returned.US
 public import Merrillfront.Law.Engine.Returned.Sales
 public import Merrillfront.Law.Engine.Returned.Stage

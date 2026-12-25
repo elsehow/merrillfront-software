@@ -81,6 +81,15 @@ def perSource {α β : Type} (f : α → β) (x : taxes.PerSource α) : Source �
   | .canada => f x.canada
   | .resourced => f x.resourced
 
+/-- A Rust value per kind of income, as a function of the kind. -/
+def perKind {α β : Type} (f : α → β) (x : taxes.PerKind α) : Kind → β
+  | .wages => f x.wages
+  | .interest => f x.interest
+  | .dividends => f x.dividends
+  | .gains => f x.gains
+  | .pensions => f x.pensions
+  | .benefits => f x.benefits
+
 /-- Amounts per source. -/
 def amounts (x : taxes.PerSource U128) : Source → ℕ := perSource (·.val) x
 
@@ -334,7 +343,7 @@ def wrappers (w : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : Wrapper := (w.val.map
 
 def usCarry (c : taxes.us.Carry) : US.Carry := ⟨perCategory (perSource carried) c.foreign, losses c.losses⟩
 
-def canadaCarry (c : taxes.canada.Carry) : Canada.Carry :=
+def canadaCarry (c : taxes.canada_year.Carry) : Canada.Carry :=
   ⟨forward 7 c.minimum, c.rrsp_room.val, c.losses.val, forward 5 c.gifts, c.owing.val⟩
 
 /-- What a person carries. -/
@@ -397,10 +406,18 @@ def usReturn (n : ℕ) (r : taxes.returns.UsReturn) : USReturn (Fin n) :=
     r.carried.val.filterMap fun m => (person n m.1).map (·, perCategory (perSource fun x => (carried x.1, moved x.2)) m.2),
     r.losses.val.filterMap fun m => (person n m.1).map (·, losses m.2)⟩
 
-def canadaReturnOf (n : ℕ) (r : taxes.returns.CanadaReturn) : Option (CanadaReturn (Fin n)) :=
-  (person n r.person).map fun p =>
-    ⟨p, canadaReturn r.filed, r.federal.val, r.provincial.val, r.recovery.val, r.contributions.val,
-      (forward 7 r.carried, forwardMoved r.moved), (forward 5 r.gifts, forwardMoved r.gifts_moved)⟩
+/-! ### Canada's -/
+
+def canadaMember (x : taxes.canada_year.Member) : Canada.Member :=
+  ⟨canadaIncome x.income, income x.arising, x.aged, x.death_year, x.given.val, x.premiums.val, x.withheld.val, canadaCarry x.carried⟩
+
+def canadaForeign (f : taxes.canada_year.Foreign) : Canada.Foreign := ⟨perKind (·.val) f.paid, perKind (·.val) f.most⟩
+
+def canadaAssessed (a : taxes.canada_year.Assessed) : Canada.Assessed :=
+  ⟨canadaReturn a.filed, a.federal.val, a.provincial.val, a.recovery.val, a.contributions.val, a.before.val, income a.base,
+    perKind (·.val) a.credited, forwardMoved a.minimum, forwardMoved a.gifts, canadaCarry a.carries⟩
+
+/-! ### The year -/
 
 /-- What each of `n` people carries out, by their place in the list; nothing
 past its end. -/
@@ -408,10 +425,10 @@ def carriedOut (n : ℕ) (cs : alloc.vec.Vec taxes.returns.Carry) (p : Fin n) : 
   (cs.val.map carry).getD p.val Carry.none
 
 def returns (n : ℕ) (r : taxes.returns.Returns) : Returns (Fin n) ℕ :=
-  ⟨r.us.val.map (usReturn n), r.canada.val.filterMap (canadaReturnOf n), carriedOut n r.carried, invested r.investment,
+  ⟨r.us.val.map (usReturn n), fun p => (r.canada.val.map (Option.map canadaAssessed)).getD p.val none, carriedOut n r.carried, invested r.investment,
     fun p => ((r.sources.val[p.val]?).map sourced).getD noneSourced⟩
 
 def assessed (n : ℕ) (a : taxes.returns.Assessed) : Engine.Assessed (Fin n) :=
-  ⟨returns n a.year, a.refund.val, a.us_base.val, a.canada_base.val, carriedOut n a.carried⟩
+  ⟨returns n a.year, a.refund.val, a.us_base.val, a.canada_base.val⟩
 
 end Merrillfront.Law.RustTaxes

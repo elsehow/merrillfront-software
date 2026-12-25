@@ -18,7 +18,7 @@ variable {f : Facts} {g : household.Facts} {r : household.Household} {h : Househ
 /-! ## The engine, for a list of people -/
 
 /-- What the engine is given of a person is what the statutes are. -/
-structure PersonIs (G : Given (Fin n) ℕ) (year : ℕ) (usGains caGains : Fin n → List (Merrillfront.Realized ℕ)) (carried : Fin n → Merrillfront.Law.Carry) (withheld : Fin n → ℕ)
+structure PersonIs (G : Given (Fin n) ℕ) (year : ℕ) (usGains caGains : Fin n → List (Merrillfront.Realized ℕ)) (carried : Fin n → Merrillfront.Law.Carry)
     (w : taxes.returns.Person) (p : Fin n) : Prop where
   facts : RustTaxes.facts n w.facts = G.facts p
   born : RustTaxes.date w.born = G.born p
@@ -29,13 +29,13 @@ structure PersonIs (G : Given (Fin n) ℕ) (year : ℕ) (usGains caGains : Fin n
   currency : (w.us_currency_gain.val = (G.usCurrency ⟨year⟩ p).toNat) ∧ w.us_currency_loss.val = (-G.usCurrency ⟨year⟩ p).toNat
   canadaGains : w.canada_gains.val.map RustTaxes.realized = caGains p
   carried : RustTaxes.carry w.carried = carried p
-  withheld : w.withheld.val = withheld p
+  withheld : w.withheld.val = G.withheld p
 
 theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year : ℕ} {G : Given (Fin n) ℕ}
     {us : TaxTreatment ⟨year⟩ (Fin n) Wrapper Status US.Rates} {ca : TaxTreatment ⟨year⟩ (Fin n) Wrapper Status Canada.Rates}
-    {usGains caGains : Fin n → List (Merrillfront.Realized ℕ)} {sales : Fin n → List StockSales.Disposition} {carried : Fin n → Merrillfront.Law.Carry} {withheld : Fin n → ℕ}
+    {usGains caGains : Fin n → List (Merrillfront.Realized ℕ)} {sales : Fin n → List StockSales.Disposition} {carried : Fin n → Merrillfront.Law.Carry}
     {R : Returns (Fin n) ℕ} (page : R = Returns.of G us ca (X.paid.val.filterMap (RustTaxes.payment n)) usGains caGains sales carried (RustTaxes.invested X.investment))
-    (people : List.Forall₂ (PersonIs G year usGains caGains carried withheld) X.people.val (List.finRange n))
+    (people : List.Forall₂ (PersonIs G year usGains caGains carried) X.people.val (List.finRange n))
     (sold : List.Forall₂ (fun v p => v.val.map RustTaxes.disposition = sales p) X.sales.val (List.finRange n))
     (now : X.year.val = year) (wrapper : G.wrapper = RustTaxes.wrappers X.wrappers)
     (joint : G.joint = X.joint)
@@ -44,12 +44,12 @@ theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year :
     (usShelters : ∀ a, us.shelters (G.wrapper a) = RustTaxes.shelters X.us_shelters (G.wrapper a))
     (caShelters : ∀ a, ca.shelters (G.wrapper a) = RustTaxes.shelters X.canada_shelters (G.wrapper a))
     (run : taxes.returns.assess X = .ok a) :
-    RustTaxes.assessed n a = ⟨R, R.refund, Engine.usBase R, Engine.canadaBase ca.rates R withheld carried, Engine.carriedOut R withheld⟩ ∧
-      ∀ u c, taxes.returns.net_due a.year a.refund = .ok (u, c) → u.val = ((R.us.map (·.due)).sum : ℕ) - (R.refund : ℤ) ∧ c.val = ((R.canada.map (·.due)).sum : ℕ) := by
+    RustTaxes.assessed n a = ⟨R, R.refund, Engine.usBase R, Engine.canadaBase ca.rates R carried⟩ ∧
+      ∀ u c, taxes.returns.net_due a.year a.refund = .ok (u, c) → u.val = ((R.us.map (·.due)).sum : ℕ) - (R.refund : ℤ) ∧ c.val = (total (List.finRange n) fun p => (R.canada p).elim 0 (·.due) : ℕ) := by
   obtain rfl : X.people.val.length = n := by simpa using people.length_eq
   subst now page
   have at_ (p : Fin X.people.val.length) := table_at people (List.getElem?_eq_getElem p.isLt)
-  have := assess_ (x := X) (g := G) (us := us) (ca := ca) (by
+  have hd : (RustTaxes.input X).Describes G us ca := by
     exact {
       facts := funext fun p => (at_ p).facts.symm
       born := funext fun p => (at_ p).born.symm
@@ -60,19 +60,20 @@ theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year :
       shortLoss := fun p => (at_ p).short.2.symm
       usFigures := figures, canadaRates := rates, usShelters := usShelters, canadaShelters := caShelters
       usView := fun p => by rw [usView]; exact ((at_ p).facts ▸ (at_ p).us).symm
-      canadaView := fun p => by rw [caView]; exact ((at_ p).facts ▸ (at_ p).canada).symm }) run
+      canadaView := fun p => by rw [caView]; exact ((at_ p).facts ▸ (at_ p).canada).symm
+      withheld := funext fun p => (at_ p).withheld.symm }
+  have := assess_ hd run
   have e1 : (RustTaxes.input X).usGains = usGains := funext fun p => (at_ p).usGains
   have e2 : (RustTaxes.input X).canadaGains = caGains := funext fun p => (at_ p).canadaGains
   have e3 : (RustTaxes.input X).carried = carried := funext fun p => (at_ p).carried
-  have e4 : (RustTaxes.input X).withheld = withheld := funext fun p => (at_ p).withheld
   have e5 : (RustTaxes.input X).sales = sales := funext fun p => by
     have len : p.val < X.sales.val.length := by rw [sold.length_eq, ← people.length_eq]; exact p.isLt
     have := table_at sold (List.getElem?_eq_getElem len)
     simpa [RustTaxes.input, List.getElem?_eq_getElem len] using this
   unfold Engine.Input.assess Engine.Input.settle at this
-  rw [e1, e2, e3, e4, e5] at this
+  rw [e1, e2, e3, e5] at this
   refine ⟨this, fun u c due => ?_⟩
-  have due := net_due_ run due
+  have due := net_due_ hd run due
   rwa [show RustTaxes.returns X.people.length a.year = _ from congrArg Engine.Assessed.returns this, show a.refund.val = _ from congrArg Engine.Assessed.refund this] at due
 
 /-! ## Numbers -/
@@ -303,7 +304,7 @@ theorem narrow_is {n : U128} {m : U64} (run : law.narrow n = .ok m) : m.val = n.
 
 theorem carry_copied (c : taxes.returns.Carry) : taxes.returns.Carry.Insts.CoreCloneClone.clone c = .ok c := by
   have nums := copied (c := core.clone.CloneU128) fun _ => rfl
-  simp [taxes.returns.Carry.Insts.CoreCloneClone.clone, taxes.us.Carry.Insts.CoreCloneClone.clone, taxes.canada.Carry.Insts.CoreCloneClone.clone,
+  simp [taxes.returns.Carry.Insts.CoreCloneClone.clone, taxes.us.Carry.Insts.CoreCloneClone.clone, taxes.canada_year.Carry.Insts.CoreCloneClone.clone,
     taxes.us.PerCategory.Insts.CoreCloneClone.clone, taxes.PerSource.Insts.CoreCloneClone.clone,
     taxes.us.Carried.Insts.CoreCloneClone.clone, taxes.us.Losses.Insts.CoreCloneClone.clone, nums, lift,
     core.clone.impls.CloneU128.clone]
@@ -349,10 +350,10 @@ include is told in
 theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val + y.val ≤ r.month.val / 12)
     (carries : ∀ (who : Usize) c (p : who.val < f.people), law.carried r g y who = .ok c → RustTaxes.carry c = (f.carried h (f.first + y.val)).1 ⟨who.val, p⟩)
     (invested : ∀ v, law.investment r g y = .ok v → RustTaxes.invested v = (f.carried h (f.first + y.val)).2)
-    (run : law.returns_of r g y = .ok a) : let year := f.first + y.val; let R := f.returnsOf h year; let withheld := fun p : f.Member => Facts.held h (.withheld .canada year p)
-    RustTaxes.assessed f.people a = ⟨R, R.refund, Engine.usBase R, Engine.canadaBase (f.figures year (Facts.prices h)).canada R withheld (f.carried h year).1,
-      Engine.carriedOut R withheld⟩ ∧ ∀ u c, taxes.returns.net_due a.year a.refund = .ok (u, c) → u.val = f.ofYear h year .us ∧ c.val = f.ofYear h year .canada := by
-  intro year R withheld
+    (run : law.returns_of r g y = .ok a) : let year := f.first + y.val; let R := f.returnsOf h year
+    RustTaxes.assessed f.people a = ⟨R, R.refund, Engine.usBase R, Engine.canadaBase (f.figures year (Facts.prices h)).canada R (f.carried h year).1⟩ ∧
+      ∀ u c, taxes.returns.net_due a.year a.refund = .ok (u, c) → u.val = f.ofYear h year .us ∧ c.val = f.ofYear h year .canada := by
+  intro year R
   revert run; unfold law.returns_of; back'
   rintro ⟨_, rfl, i, hi, o, ho, _, -, uf, cr, hf, _, rfl, ps, hps, _, hw, _, hp, inv, hi', ss, hs, run⟩
   rw [copied fun _ => rfl, Result.ok.injEq] at hw hp; subst hw hp
@@ -416,7 +417,7 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
   · rfl
   · intro a; dsimp only; rw [told.wrappers]; exact (sheltered _ _).1
   · intro a; dsimp only; rw [told.wrappers]; exact (sheltered _ _).2
-  · simpa [Facts.ofYear, Nat.cast_list_sum, Function.comp_def] using due u c run
+  · simpa [Facts.ofYear, Nat.cast_list_sum, Function.comp_def, total] using due u c run
 end Returns
 
 end Domain.Tax.Proof

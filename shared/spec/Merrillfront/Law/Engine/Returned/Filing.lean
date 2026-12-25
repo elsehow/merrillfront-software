@@ -46,9 +46,6 @@ theorem names_cons {n i : ℕ} {P : Fin n} {l : List (Fin n)} (hv : Names (v.val
   obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp h
   rw [List.drop_eq_getElem_cons hi] at hv; simpa only [Names, List.map_cons, List.cons.injEq] using hv
 
-theorem names_lt {n i : ℕ} {l : List (Fin n)} (hv : Names (v.val.drop i) l) : i < v.val.length ↔ l ≠ [] := by
-  have := congrArg List.length hv; cases l <;> simp at this ⊢ <;> omega
-
 theorem names_at {n i : ℕ} {l : List (Fin n)} (hv : Names v.val l) (h : v.val[i]? = some q) : ∃ P, l[i]? = some P ∧ q.val = P.val := by
   have := congrArg (·[i]?) hv; simp only [List.getElem?_map, h, Option.map_some] at this
   obtain ⟨P, h, e⟩ := Option.map_eq_some_iff.mp this.symm; exact ⟨P, h, e.symm⟩
@@ -79,12 +76,6 @@ theorem is_ : taxes.returns.filing.is o q = .ok b → b = (o.map (·.val) == som
 /-- A spouse the figures name. -/
 theorem named {n : ℕ} (o : Option Usize) (h : ∀ q, o = some q → q.val < n) : (o.bind (person n)).map (·.val) = o.map (·.val) := by
   cases o <;> simp_all [person]
-
-theorem named_iff {n : ℕ} {o : Option Usize} {P : Fin n} (hq : q.val = P.val) :
-    (o.map (·.val) == some q.val) = (o.bind (person n) == some P) := by
-  cases o with
-  | none => simp
-  | some s => by_cases h : s.val < n <;> simp [person, h, hq, Fin.ext_iff]; omega
 
 /-! ## Who files -/
 

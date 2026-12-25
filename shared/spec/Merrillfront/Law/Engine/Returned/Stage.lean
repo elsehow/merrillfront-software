@@ -1,13 +1,14 @@
 module
 
+public import Merrillfront.Law.Engine.Returned.CanadaYear
 public import Merrillfront.Law.Engine.Returned.Filing
 
 /-!
 # A person's year up to their sales, in the treaty's order
 
 One lemma for each function of `returns/treaty_stage.rs`: what `member`
-returns of a person is what `Returns.Stage` has of them, from `first` to
-`netGain` (`MemberOf`), and `members` returns everyone's.
+returns of a person is what `Returns.Stage` has of them, up to `atSource`
+(`MemberOf`), and `canada_returns` gives each one's Canadian return.
 -/
 
 @[expose] public section
@@ -16,66 +17,46 @@ open Aeneas Aeneas.Std ControlFlow
 
 namespace Merrillfront.Law.RustTaxes.Returned.Treaty
 
-open taxes.returns.treaty_stage taxes.returns.reading Reading Filing Returns
+open taxes.returns.treaty_stage taxes.returns.reading Reading Filing Returns CanadaYear
 
 attribute [local grind =] UScalar.ofNatCore_val_eq Usize.ofNatCore_val_eq
-
-/-- An amount on each kind of income arising in the US. -/
-def onKind (x : taxes.returns.FromUs) : Kind → ℕ
-  | .wages => x.wages.val
-  | .dividends => x.dividends.val
-  | .pensions => x.pensions.val
-  | _ => 0
 
 section Member
 
 variable {n : ℕ} {year : TaxYear} (g : Given (Fin n) ℕ) (us : TaxTreatment year (Fin n) Wrapper Status US.Rates)
-  (ca : TaxTreatment year (Fin n) Wrapper Status Canada.Rates) (paid : Fin n → List (Payment (Fin n) ℕ Item × Option US.Distribution))
-  (gu gc : Fin n → ℤ) (cs : Fin n → Carry)
+  (paid : Fin n → List (Payment (Fin n) ℕ Item × Option US.Distribution)) (gu gc : Fin n → ℤ) (cs : Fin n → Carry)
 
 /-- `m` holds what the stages before the sales give of `p`. -/
 structure MemberOf (m : Member) (p : Fin n) : Prop where
   abroad : m.abroad = g.abroad p
-  taxes : m.taxes = Stage.taxes g ca p
   usGain : m.us_gain.val = gu p
   caGain : m.ca_gain.val = gc p
   short : m.short.val = g.usShort year p
   carried : losses m.carried = (cs p).us.losses
-  filed : canadaReturn m.filed = Stage.filed g us ca paid gu gc cs p
-  before : m.before.val = Stage.before g us ca paid gu gc cs p
-  after : m.after.val = Stage.after g us ca paid gu gc cs p
-  netGain : m.net_gain.val = Stage.netGain g us ca paid gu gc cs p
-  base : income m.base = caBaseAt g p (Stage.xsCA g ca paid p) (Stage.allCA g ca paid p) (Stage.netGain g us ca paid gu gc cs p)
-    .canada (Stage.deducted g us ca paid gu cs p)
-  usTax : ∀ k ∈ fromUS, onKind m.us_tax k = Stage.usTax g us paid gu cs p k
-  atSource : ∀ k ∈ fromUS, onKind m.at_source k = Stage.atSource g us paid p k
-  creditable : ∀ k ∈ fromUS, onKind m.creditable k = Stage.creditable g us ca paid gu cs p k
+  usTax : kinds m.us_tax = Stage.usTax g us paid gu cs p
+  atSource : kinds m.at_source = Stage.atSource g us paid p
   valid : receivedValid m.received
   received : received m.received = Stage.received g us paid gu cs p
   totals : RustTaxes.totals m.totals = (Stage.received g us paid gu cs p).totals
 
 end Member
 
-theorem from_us_total {f : taxes.returns.FromUs} {y : U128} : taxes.returns.from_us_total f = .ok y → y.val = total fromUS (onKind f) := by
-  runs taxes.returns.from_us_total total, fromUS, onKind
-
 variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
   {us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates}
   {ca : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status Canada.Rates}
   {q p : Usize} {P Q : Fin x.people.length} {rs : alloc.vec.Vec Reported} {y : Reported} {k : Kind}
-  {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)} {f from' : taxes.returns.FromUs}
+  {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)} {f from' : taxes.PerKind U128}
 
 local notation "Paid" => paidIn x g
 local notation "Cs" => Engine.Input.carried (input x)
 
 /-! ## The US tax of income arising in the US -/
 
-theorem us_from_us_ {m : taxes.us.Received} : us_from_us m = .ok f → ∀ k ∈ fromUS, onKind f k = usFromUS (received m) k := by
-  unfold us_from_us; back; rintro ⟨a, ha, b, hb, rfl⟩
+theorem us_from_us_ {m : taxes.us.Received} : us_from_us m = .ok f → ∀ k ≠ .gains, kinds f k = usFromUS (received m) k := by
+  unfold us_from_us; back; rintro ⟨a, ha, b, hb, rfl⟩ k hk
   have := USA.count (fun d => if d.source = .us then d.taxable else 0) (by each) ha
-  simp only [fromUS, List.mem_cons, List.not_mem_nil, or_false]
-  rintro k (rfl | rfl | rfl) <;> simp only [usFromUS, total_filter] <;>
-    simp [onKind, received, income, amounts, perSource, hb, this, US.sumOf, total, Function.comp_def]
+  cases k <;> simp only [usFromUS, total_filter] <;>
+    simp_all [perKind, received, income, amounts, perSource, US.sumOf, total, Function.comp_def]
 
 variable (hd : (input x).Describes g us ca) (hn : Named x) (hf : USA.FiguresOf us.rates x.us_figures)
   (hr : List.Forall₂ (ReportOf g us ca) rs.val (List.finRange x.people.length))
@@ -99,30 +80,32 @@ theorem us_tax_ (hf : USA.FiguresOf us.rates x.us_figures) {each : alloc.vec.Vec
     (hg : gs.val.map group = (Stage.groups g us).map lawGroup)
     (ht : ∀ (P : Fin x.people.length) t, each.val[P.val]? = some t →
       totals t = (Stage.received g us Paid (usGain g us) Cs P).totals)
-    (hq : q.val = P.val) (hi : ∀ k ∈ fromUS, onKind from' k = usFromUS (Stage.received g us Paid (usGain g us) Cs P) k) :
-    us_tax x gs each q from' = .ok f → ∀ k ∈ fromUS, onKind f k = Stage.usTax g us Paid (usGain g us) Cs P k := by
-  unfold us_tax; back; rintro ⟨o, ho, h⟩ k hk
+    (hq : q.val = P.val) (hg0 : from'.gains.val = 0) (hi : ∀ k ≠ .gains, kinds from' k = usFromUS (Stage.received g us Paid (usGain g us) Cs P) k) :
+    us_tax x gs each q from' = .ok f → kinds f = Stage.usTax g us Paid (usGain g us) Cs P := by
+  unfold us_tax; back; rintro ⟨o, ho, h⟩; funext k
   have ho := group_of_ hg hq ho
-  unfold Stage.usTax; rw [← hi k hk]
+  unfold Stage.usTax
+  have hi : k = .gains ∧ kinds from' k = 0 ∨ k ≠ .gains ∧ kinds from' k = usFromUS (Stage.received g us Paid (usGain g us) Cs P) k := by
+    by_cases h : k = .gains
+    · exact .inl ⟨h, h ▸ hg0⟩
+    · exact .inr ⟨h, hi k h⟩
   cases hL : (Stage.groups g us).find? (P ∈ ·.1) with
   | none =>
     rw [hL, Option.map_none, Option.map_eq_none_iff] at ho; subst ho
-    simp only [Result.ok.injEq] at h; subst h
-    simp only [fromUS, List.mem_cons, List.not_mem_nil, or_false] at hk
-    rcases hk with rfl | rfl | rfl <;> rfl
+    rw [by_kind_ h]; simp [_root_.Merrillfront.share]
   | some G =>
     rw [hL, Option.map_some, Option.map_eq_some_iff] at ho; obtain ⟨⟨v, w⟩, rfl, hG⟩ := ho
     simp only [group, lawGroup, Prod.mk.injEq] at hG
     revert h; back
-    rintro ⟨m, hm, t, hT, r, hR, a, ha, b, hb, c, hc, i, hi, j, hj, l, hl, rfl⟩
+    rintro ⟨m, hm, t, hT, r, hR, a, ha, b, hb, c, hc, h⟩
     have hR := USA.regular_tax hf hR; have ha := USA.gross ha; have hb := USA.absorbed hb
     have hb : b.val = (totals t).capital.absorbed := hb
     have hT : totals t = US.totals (G.1.map (Stage.received g us Paid (usGain g us) Cs)) := by
       rw [USA.total hT, US.totals, List.map_map]
       exact congrArg _ (pick_ (f := US.Received.totals ∘ Stage.received g us Paid (usGain g us) Cs) ht hG.1 hm)
-    simp only [Option.elim, ← hT, ← hG.2]
-    simp only [fromUS, List.mem_cons, List.not_mem_nil, or_false] at hk
-    rcases hk with rfl | rfl | rfl <;> simp only [onKind, CA.share hi, CA.share hj, CA.share hl, hR, hc, ha, hb]
+    rw [by_kind_ h]
+    simp only [Option.elim, ← hT, ← hG.2, hR, hc, ha, hb]
+    rcases hi with ⟨e, h⟩ | ⟨e, h⟩ <;> rw [h] <;> simp [e, _root_.Merrillfront.share]
 
 omit hd hr in
 theorem pick_filter {α β : Type} (l : List α) (c : α → Bool) (h : α → β) :
@@ -152,92 +135,65 @@ theorem from_us_items_ {k : taxes.Kind} {v : alloc.vec.Vec Row} {o : alloc.vec.V
       revert ho; grind [source, push_inv]
     · simpa using h
 
-/-! ## What the US would tax a non-citizen, and Canada's relief -/
-
-omit hd hr in
-/-- The three kinds. -/
-theorem kinds {R : Kind → Prop} : (∀ k ∈ fromUS, R k) ↔ R .wages ∧ R .dividends ∧ R .pensions := by simp [fromUS]
+/-! ## What the US would tax a non-citizen -/
 
 omit hr in
 theorem at_source_ (hn : Named x) (hf : USA.FiguresOf us.rates x.us_figures) (hq : q.val = P.val) (hy : ReportOf g us ca y P) :
-    at_source x q y = .ok f → ∀ k ∈ fromUS, onKind f k = Stage.atSource g us Paid P k := by
-  unfold at_source; back; rintro ⟨w, hw, a, ha, i, hi, b, hb, j, hj, c, hc, l, hl, rfl⟩
+    at_source x q y = .ok f → kinds f = Stage.atSource g us Paid P := by
+  have one {k : taxes.Kind} {K b v o} (hK : kind k = K) (h : from_us_items y.us k = .ok v) (ho : taxes.treaty.non_citizen_tax x.us_figures b v = .ok o) :
+      o.val = CanadaUS.nonCitizenTax us.rates b (((Stage.xsUS g us Paid P).filter fun e =>
+        e.2.kind = K ∧ Returns.source g P (Stage.xsUS g us Paid P) e.2 = .us).map fun e => (e.1.amount, e.2)) := by
+    subst hK; rw [USA.non_citizen_tax hf ho, ← from_us_items_ _ hy.rowsUS h]
+  unfold at_source; back; rintro ⟨w, hw, a, ha, i, hi, a1, ha1, i1, hi1, a2, ha2, i2, hi2, a3, ha3, i3, hi3, a4, ha4, i4, hi4, a5, ha5, i5, hi5, rfl⟩
   rw [hq] at hw
-  have ha := from_us_items_ _ hy.rowsUS ha; have hb := from_us_items_ _ hy.rowsUS hb; have hc := from_us_items_ _ hy.rowsUS hc
-  have hi := USA.non_citizen_tax hf hi; have hj := USA.non_citizen_tax hf hj; have hl := USA.non_citizen_tax hf hl
   have ok : (us.view (g.facts P)).spouse.isSome = core.option.Option.is_some w.us_view.spouse := by
     rw [(of_person hd hw).1]; exact named_some (hn w (List.mem_of_getElem? hw)).us
-  rw [kinds]; unfold Stage.atSource; rw [ok]
-  exact ⟨by rw [ha] at hi; exact hi, by rw [hb] at hj; exact hj, by rw [hc] at hl; exact hl⟩
-
-omit hd hr in
-theorem relief_ {tax at_ from' : taxes.returns.FromUs} {d : U128} : taxes.returns.treaty_stage.relief from' tax at_ = .ok (d, f) →
-    d.val = total fromUS (fun k => Canada.overFifteen k (onKind from' k) (onKind tax k)) ∧
-      ∀ k ∈ fromUS, onKind f k = min (Canada.nonBusinessIncomeTax k (onKind from' k) (onKind tax k)) (onKind at_ k) := by
-  unfold taxes.returns.treaty_stage.relief; back
-  rintro ⟨a, ha, b, hb, c, hc, w, hw, d', hd', n, hn, t, ht, i, hi, j, hj, l, hl, rfl, rfl⟩
-  rw [kinds, from_us_total ht]
-  have := CA.over_fifteen ha; have := CA.over_fifteen hb; have := CA.over_fifteen hc
-  have := CA.non_business_income_tax hw; have := CA.non_business_income_tax hd'; have := CA.non_business_income_tax hn
-  simp_all [onKind, total, fromUS, kind]
+  funext k; unfold Stage.atSource; rw [ok]
+  cases k; exacts [one rfl ha hi, one rfl ha1 hi1, one rfl ha2 hi2, one rfl ha3 hi3, one rfl ha4 hi4, one rfl ha5 hi5]
 
 /-! ## Canada's return -/
 
 omit hd hr in
-theorem canada_base_ (hy : ReportOf g us ca y P) {i : taxes.Income} : canada_base y = .ok i →
-    income i = caBaseAt g P (Stage.xsCA g ca Paid P) (Stage.allCA g ca Paid P) 0 .canada 0 := by
-  unfold canada_base; back; rintro ⟨a, ha, b, hb, c, hc, n, hn, d, hd, e, he, rfl⟩
+theorem canada_arising_ (hy : ReportOf g us ca y P) {i : taxes.Income} : canada_arising y = .ok i →
+    income i = caArising g P (Stage.xsCA g ca Paid P) (Stage.allCA g ca Paid P) := by
+  unfold canada_arising; back; rintro ⟨a, ha, b, hb, c, hc, n, hn, d, hd, e, he, rfl⟩
   have ha := ca_sources P hy.rowsCA ha; have hb := ca_sources P hy.rowsCA hb; have hc := ca_sources P hy.rowsCA hc
   have hd := ca_sources P hy.rowsCA hd; have he := ca_sources P hy.rowsCA he; have hn := USA.nothing hn
-  simp only [income, caBaseAt, Income.mk.injEq]
+  simp only [income, caArising, Income.mk.injEq]
   funext k z; cases k <;> simp [ha, hb, hc, hd, he, hn, kind] <;> rfl
 
 omit hd hr in
-theorem base_with_ {i o : taxes.Income} {v d : U128} (hi : income i = caBaseAt g P (Stage.xsCA g ca Paid P) (Stage.allCA g ca Paid P) 0 .canada 0) :
-    base_with i v d = .ok o → income o = caBaseAt g P (Stage.xsCA g ca Paid P) (Stage.allCA g ca Paid P) v.val .canada d.val := by
-  unfold base_with; back; rintro ⟨a, ha, b, hb, rfl⟩
-  have ha := all_at ha
-  have hi := fun k z => congrFun (congrFun (congrArg Income.amount hi) k) z
-  simp only [income, caBaseAt, Income.mk.injEq] at hi ⊢
-  funext k z
-  cases k with
-  | dividends => have := hi .dividends z; cases z <;> simp_all [amounts, perSource]
-  | gains => simp [ha, source]; rfl
-  | _ => first | simpa using hi .wages z | simpa using hi .interest z | simpa using hi .pensions z | simpa using hi .benefits z
-
-omit hd hr in
-theorem canada_income_ (hy : ReportOf g us ca y P) {d : U128} {i : taxes.canada.Income} : canada_income y d = .ok i →
-    canadaIncome i = caIncome (Stage.xsCA g ca Paid P) (caGain g ca P) d.val := by
+theorem canada_income_ (hy : ReportOf g us ca y P) {i : taxes.canada.Income} : canada_income y = .ok i →
+    canadaIncome i = caIncome (Stage.xsCA g ca Paid P) (caGain g ca P) := by
   unfold canada_income; back
-  rintro ⟨a, ha, n, hn, b, hb, c, hc, o, ho, s, hs, r, hr, i, hi, i', hi', e, he, t, ht, u, hu, l, hl, m, hm, q, hq, rfl⟩
+  rintro ⟨a, ha, n, hn, b, hb, c, hc, o, ho, s, hs, r, hr, i, hi, e, he, t, ht, u, hu, l, hl, m, hm, q, hq, rfl⟩
   have hu := hu.trans (congrArg _ hy.caGain); have hl := (loss hl).trans (by rw [hy.caGain])
   simp only [canadaIncome, caIncome, Canada.Income.mk.injEq]
   have of {pick b} (h : ofIncome pick) := ca_amount P (y := b) hy.rowsCA h
   exact ⟨of (by trivial) ha, of (by trivial) hn, of (by trivial) hb, of (by trivial) hc, of (by trivial) ho, of (by trivial) hs, of (by trivial) hr, rfl,
-    hi'.trans (congrArg (· - d.val) (of (by trivial) hi)), of (by trivial) he, of (by trivial) ht, hu, hl, of (by trivial) hm, of (by trivial) hq⟩
+    of (by trivial) hi, of (by trivial) he, of (by trivial) ht, hu, hl, of (by trivial) hm, of (by trivial) hq⟩
 
 omit hd hr in
 theorem age_ {b : taxes.Date} {a : U128} (hb : g.born P = date b) : taxes.returns.age b x.year = .ok a → a.val = g.age P (input x).year := by
   unfold taxes.returns.age Given.age; back; rw [hb]; simp [input, date_year]
 
-theorem filed_ (hn : Named x) (hq : q.val = P.val) {a b : U128} {i : taxes.canada.Income} {o : taxes.canada.Return} :
-    taxes.returns.treaty_stage.filed x rs q a b i = .ok o → canadaReturn o =
-      { income := canadaIncome i, aged := 65 ≤ g.age P (input x).year, deathYear := !(g.facts P).member,
-        carried := (Cs P).canada.minimum.left.sum, netCapitalLosses := (Cs P).canada.losses, gifts := (Cs P).canada.gifts.left.sum + givenOf (Stage.payments Paid P) false,
-        rrspDeduction := Canada.deduction (total (Stage.payments Paid P) (premium g)) (total (Stage.payments Paid P) (premium g)) (Cs P).canada.rrspRoom,
-        foreign := a.val, foreignTax := b.val } := by
-  unfold taxes.returns.treaty_stage.filed; back
-  rintro ⟨w, hw, y, hy, c, hc, e, he, d, hd', m, hm, f, hf, v, hv, s, hs, rfl⟩
-  rw [hq] at hw hy
-  have hy := table_at hr hy; obtain ⟨-, -, h3, h5⟩ := of_person hd hw
-  have ok := (hn w (List.mem_of_getElem? hw)).minimum; have ok5 := (hn w (List.mem_of_getElem? hw)).gifts
+omit hr in
+theorem canadian_ (hn : Named x) (hq : q.val = P.val) (hy : ReportOf g us ca y P) {o : taxes.canada_year.Member} : canadian x q y = .ok o →
+    canadaMember o = Stage.canadian g ca Paid (caGain g ca) Cs P ∧ o.carried.minimum.val.length = 7 ∧ o.carried.gifts.val.length = 5 := by
+  unfold canadian; back
+  rintro ⟨w, hw, i, hi, ar, har, e, he, v, hv, c, hc, d, hd', rfl⟩
+  rw [hq] at hw
+  obtain ⟨-, -, h3, h5⟩ := of_person hd hw
+  have ok := hn w (List.mem_of_getElem? hw)
   have hg : g.wrapper = wrappers x.wrappers := hd.wrapper
-  have hf := Carry.list_sum hf; have hv := Reading.given_of P hv
-  have hc := premiums P hg hc; have hd' := CA.deduction hd'; have hm := Carry.list_sum hm
-  have born : g.born P = date w.born := by obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw; exact congrFun hd.born P
-  have he := age_ born he
-  rw [hy.canadian] at hc; rw [hy.canadian] at hv
-  simp [canadaReturn, h3, h5, hs, hf, hv, hd', hc, hm, he, carry, canadaCarry, Carry.forward_eq ok, Carry.forward_eq ok5]
+  have hv := Reading.given_of P hv; have hc := premiums P hg hc
+  rw [hy.canadian] at hc hv
+  have wh : g.withheld P = w.withheld.val := by rw [hd.withheld]; obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw; rfl
+  have he := age_ (by obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw; exact congrFun hd.born P : g.born P = date w.born) he
+  obtain ⟨hd', h7, h5'⟩ := Carry.copy_canada hd'
+  refine ⟨?_, by simp [h7, ok.minimum], by simp [h5', ok.gifts]⟩
+  simp only [canadaMember, Stage.canadian, canada_income_ hy hi, canada_arising_ hy har, hd', h3, h5, wh, hv, hc, he, carry]
+  simp
 
 omit hd hr in
 theorem widen {a : U64} {b : I128} : lift (UScalar.hcast .I128 a) = .ok b → b.val = a.val := by
@@ -247,59 +203,63 @@ theorem widen {a : U64} {b : I128} : lift (UScalar.hcast .I128 a) = .ok b → b.
   · simp at *; omega
 
 /-- **One person's stages.** -/
-theorem member_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.canada_rates) {each : alloc.vec.Vec taxes.us.Totals}
+theorem member_ (hn : Named x) (okf : figuresOk x.us_figures) {each : alloc.vec.Vec taxes.us.Totals}
     (hg : gs.val.map group = (Stage.groups g us).map lawGroup)
     (ht : ∀ (P : Fin x.people.length) t, each.val[P.val]? = some t →
       totals t = (Stage.received g us Paid (usGain g us) Cs P).totals)
     (hq : q.val = P.val) {o : Member} : taxes.returns.treaty_stage.member x rs gs each q = .ok o →
-    MemberOf g us ca Paid (usGain g us) (caGain g ca) Cs o P := by
+    MemberOf g us Paid (usGain g us) (caGain g ca) Cs o P := by
   unfold taxes.returns.treaty_stage.member; back
-  rintro ⟨w, hw, y, hy, r, hr', fu, hfu, ut, hut, at_, hat, b, hb, d, cr, hrel, t1, h1, t2, h2, t3, h3', i, hi, f, hf, c, hc, l, hl, ng, hng,
-    s1, hs1, s2, hs2, s, hs, bf, hbf, af, haf, b', hb', t, ht', rfl⟩
-  have hf0 := figures_of hd ok.1
+  rintro ⟨w, hw, y, hy, r, hr', s1, hs1, s2, hs2, s, hs, fu, hfu, ut, hut, at_, hat, t, ht', rfl⟩
+  have hf0 := figures_of hd okf
   rw [hq] at hw hy
   have hy := table_at hr hy; obtain ⟨-, p2, -, p5⟩ := of_person hd hw
   obtain ⟨hv, hr'⟩ := us_received hd hq hy hr'
+  have h0 : fu.gains.val = 0 := by revert hfu; unfold us_from_us; back; rintro ⟨_, _, _, _, rfl⟩; rfl
   have hfu := us_from_us_ hfu; rw [hr'] at hfu
-  have hut := us_tax_ hf0 hg ht hq hfu hut
-  have hat := at_source_ hd hn hf0 hq hy hat
-  have hb := canada_base_ hy hb
-  have from_ : ∀ k ∈ fromUS, onKind ⟨b.wages.us, b.dividends.us, b.pensions.us⟩ k = Stage.caFromUS g ca Paid P k := by
-    unfold Stage.caFromUS; rw [← hb, kinds]; exact ⟨rfl, rfl, rfl⟩
-  obtain ⟨hde, hcr⟩ := relief_ hrel
-  have hde : d.val = Stage.deducted g us ca Paid (usGain g us) Cs P := by
-    rw [hde]; exact congrArg List.sum (List.map_congr_left fun k hk => by rw [from_ k hk, hut k hk])
-  have hcr : ∀ k ∈ fromUS, onKind cr k = Stage.creditable g us ca Paid (usGain g us) Cs P k := fun k hk => by
-    rw [hcr k hk, from_ k hk, hut k hk, hat k hk]; rfl
-  have tot {f : taxes.returns.FromUs} {F : Kind → ℕ} (h : ∀ k ∈ fromUS, onKind f k = F k) : total fromUS (onKind f) = total fromUS F :=
-    congrArg List.sum (List.map_congr_left h)
-  have hf : canadaReturn f = Stage.filed g us ca Paid (usGain g us) (caGain g ca) Cs P := by
-    rw [filed_ hd hr hn hq hf, canada_income_ hy hi, h2, from_us_total h1, from_us_total h3', tot from_, tot hcr, hde]; rfl
-  have hr0 : canadaRates x.canada_rates = ca.rates := hd.canadaRates.symm
-  have hng : ng.val = Stage.netGain g us ca Paid (usGain g us) (caGain g ca) Cs P := by
-    rw [hng, CA.capital hc, CA.loss_deduction hl]; unfold Stage.netGain netCapital; rw [← hf]; rfl
-  refine ⟨?_, ?_, hy.usGain, hy.caGain, ?_, ?_, hf, ?_, ?_, hng, ?_, hut, hat, hcr, hv, hr', ?_⟩
+  refine ⟨?_, hy.usGain, hy.caGain, ?_, ?_, us_tax_ hf0 hg ht hq h0 hfu hut, at_source_ hd hn hf0 hq hy hat, hv, hr', ?_⟩
   · obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw; exact (congrArg (·.status.residentInCanada) (congrFun hd.facts P)).symm
-  · unfold Stage.taxes; rw [p2]; rfl
   · have := hd.shortGain P; have := hd.shortLoss P
     obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw
     rw [hs, widen hs1, widen hs2]; simp only [input] at *; omega
   · rw [p5]; rfl
-  · rw [CA.return_tax ok.2 hbf, hr0]; unfold Stage.before; rw [← hf]; rfl
-  · rw [CA.return_tax ok.2 haf, hr0, hf]; rfl
-  · rw [base_with_ hb hb', hng, hde]
   · rw [hq] at ht'; exact ht P t ht'
 
 /-- **Everyone's.** -/
-theorem members_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.canada_rates)
+theorem members_ (hn : Named x) (okf : figuresOk x.us_figures)
     (hg : gs.val.map group = (Stage.groups g us).map lawGroup) {o : alloc.vec.Vec Member}
     (run : members x rs gs = .ok o) :
-    List.Forall₂ (MemberOf g us ca Paid (usGain g us) (caGain g ca) Cs) o.val (List.finRange x.people.length) := by
+    List.Forall₂ (MemberOf g us Paid (usGain g us) (caGain g ca) Cs) o.val (List.finRange x.people.length) := by
   revert run; unfold members; back; rintro ⟨each, hf, run⟩
   refine table_loop (List.finRange x.people.length) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
   rintro ⟨out, p⟩ o; unfold members_loop.body; back
   rintro (⟨h, m, hm, out', ho, p', hp, rfl⟩ | ⟨h, rfl⟩)
-  · exact ⟨⟨p.val, h⟩, m, by simp [h], hp, ho, member_ hd hr hn ok hg (all_totals_ hd hr hf) rfl hm⟩
+  · exact ⟨⟨p.val, h⟩, m, by simp [h], hp, ho, member_ hd hr hn okf hg (all_totals_ hd hr hf) rfl hm⟩
+  · exact ⟨by simpa using h, rfl⟩
+
+/-- **Canada's return for each person it taxes.** -/
+theorem canada_returns_ (hn : Named x) (ok : canadaRatesOk x.canada_rates) {ms : alloc.vec.Vec Member}
+    (hm : List.Forall₂ (MemberOf g us Paid (usGain g us) (caGain g ca) Cs) ms.val (List.finRange x.people.length))
+    {o : alloc.vec.Vec (Option taxes.canada_year.Assessed)} (run : canada_returns x rs ms = .ok o) :
+    Table o.val (Option.map canadaAssessed) (Stage.canada g us ca Paid (usGain g us) (caGain g ca) Cs) := by
+  refine table_loop (List.finRange x.people.length) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
+  rintro ⟨out, p⟩ o; unfold canada_returns_loop.body; back
+  rintro (⟨h, w, hw, ⟨tx, m, hm', y, hy, c, hc, a, ha, out', ho, p', hp, rfl⟩ | ⟨tx, out', ho, p', hp, rfl⟩⟩ | ⟨h, rfl⟩)
+  · refine ⟨⟨p.val, h⟩, _, by simp [h], hp, ho, ?_⟩
+    have view := (of_person (P := ⟨p.val, h⟩) hd hw).2.1
+    have hm := table_at (p := ⟨p.val, h⟩) hm hm'
+    obtain ⟨hc, h7, h5⟩ := canadian_ (P := ⟨p.val, h⟩) hd hn rfl (table_at (p := ⟨p.val, h⟩) hr hy) hc
+    have hu : perKind _ m.us_tax = _ := hm.usTax
+    have hs : perKind _ m.at_source = _ := hm.atSource
+    show some _ = Stage.canada g us ca Paid (usGain g us) (caGain g ca) Cs ⟨p.val, h⟩
+    unfold Stage.canada
+    rw [assess_ ok h7 h5 ha, hc, view, canadaForeign, hu, hs, show canadaRates x.canada_rates = ca.rates from hd.canadaRates.symm]
+    exact (ite_eq_left tx).symm
+  · refine ⟨⟨p.val, h⟩, _, by simp [h], hp, ho, ?_⟩
+    have view := (of_person (P := ⟨p.val, h⟩) hd hw).2.1
+    show none = Stage.canada g us ca Paid (usGain g us) (caGain g ca) Cs ⟨p.val, h⟩
+    unfold Stage.canada; rw [view]
+    exact (ite_eq_right tx).symm
   · exact ⟨by simpa using h, rfl⟩
 
 end Merrillfront.Law.RustTaxes.Returned.Treaty

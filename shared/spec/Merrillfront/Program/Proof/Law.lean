@@ -187,7 +187,7 @@ theorem Same.returns {year y : ℕ} (same : Same f h h' year) (told : Lawful g f
   have paid := congrArg (List.flatMap fun (b, e) => (f.payments b e).filterMap fun x => (f.member? x.person).map ({ x with person := · })) (same.paid y past)
   simp only [during, List.flatMap_map] at paid
   unfold Facts.returns Facts.usLaw Facts.canadaLaw Facts.dollar
-  simp only [same.sales y past, figures, same.prices y begun past, fun p => same.died p y (by omega), fun p => same.died p (y + 1) (by omega)]
+  simp only [same.sales y past, figures, same.prices y begun past, same.held y past, fun p => same.died p y (by omega), fun p => same.died p (y + 1) (by omega)]
   congr 1
 
 theorem Same.carried {year : ℕ} (same : Same f h h' year) (told : Lawful g f) : ∀ y ≤ year + 1, f.carried h' y = f.carried h y
@@ -195,7 +195,7 @@ theorem Same.carried {year : ℕ} (same : Same f h h' year) (told : Lawful g f) 
   | y + 1, past => by
     unfold Facts.carried; split
     · rfl
-    · rw [same.returns told (by omega) (by omega), same.carried told y (by omega)]; simp only [same.held y (by omega)]
+    · rw [same.returns told (by omega) (by omega), same.carried told y (by omega)]
 
 theorem Same.returnsOf {year y : ℕ} (same : Same f h h' year) (told : Lawful g f) (begun : f.first ≤ y) (past : y ≤ year) : f.returnsOf h' y = f.returnsOf h y := by
   unfold Facts.returnsOf; rw [same.returns told begun past, same.carried told y (by omega)]
@@ -205,7 +205,7 @@ theorem ClosedIs.still {year : ℕ} {c : household.Closed} (same : Same f h h' y
   tax k := by rw [was.tax]; unfold Facts.ofYear; rw [same.returnsOf told begun le_rfl]
   base k := by
     rw [was.base]; unfold Facts.base; simp only [Nat.add_sub_cancel]
-    rw [same.returnsOf told begun le_rfl, told.near begun fun z lo hi => same.prices z lo hi, same.carried told year (by omega)]; simp only [same.held year le_rfl]
+    rw [same.returnsOf told begun le_rfl, told.near begun fun z lo hi => same.prices z lo hi, same.carried told year (by omega)]
   carried p x at_ := by rw [was.carried p x at_, same.carried told _ le_rfl]
   investment := by rw [was.investment, same.carried told _ le_rfl]
 
@@ -452,8 +452,8 @@ theorem close_kept {y : Usize} {c : household.Closed} (last : r.years.val.length
   refine ⟨⟨fun k => ?_, fun k => ?_, fun p x at_ => ?_, ?_⟩, ?_⟩
   · have := tax u t due; cases k <;> [exact this.1; exact this.2]
   · unfold Facts.base; rw [ite_eq_right late]; cases k <;> [exact congrArg (·.usBase) page; exact congrArg (·.canadaBase) page]
-  · have := congrFun (congrArg (·.carried) page) p
-    simp only [RustTaxes.assessed, RustTaxes.carriedOut, List.getD, List.getElem?_map, at_, Option.map_some, Option.getD_some] at this
+  · have := congrFun (congrArg (·.returns.carried) page) p
+    simp only [RustTaxes.assessed, RustTaxes.returns, RustTaxes.carriedOut, List.getD, List.getElem?_map, at_, Option.map_some, Option.getD_some] at this
     rw [this]; unfold Facts.carried; rw [ite_eq_right (by omega)]; rfl
   · refine (congrArg (·.returns.investment) page).trans ?_; unfold Facts.carried; rw [ite_eq_right (by omega)]; rfl
   · have := (year_at is ho).prices

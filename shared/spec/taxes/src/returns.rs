@@ -9,8 +9,9 @@
 //! the US returns (`us_returns`), and the Canadian returns and what each
 //! person carries out (`carrying`).
 
-use crate::canada::{self, Return};
-use crate::schedule::{share, Moved as Forwarded};
+use crate::canada;
+use crate::canada_year;
+use crate::schedule::share;
 use crate::treaty::{self, Benefit, Included};
 use crate::us::{self, Carried, Figures, Filing, Losses, Moved, Owed, PerCategory, Plan};
 use crate::{
@@ -32,7 +33,7 @@ pub use reading::past59;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Carry {
     pub us: us::Carry,
-    pub canada: canada::Carry,
+    pub canada: canada_year::Carry,
 }
 
 /// A person's year-end facts, birth date, each country's reading of them
@@ -86,28 +87,13 @@ pub struct UsReturn {
     pub losses: Vec<(usize, Losses)>,
 }
 
-/// A Canadian return (`CanadaReturn`), with the minimum tax its person
-/// carries out and what the year did with it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CanadaReturn {
-    pub person: usize,
-    pub filed: Return,
-    pub federal: u128,
-    pub provincial: u128,
-    pub recovery: u128,
-    pub contributions: u128,
-    pub carried: Vec<u128>,
-    pub moved: Forwarded,
-    pub gifts: Vec<u128>,
-    pub gifts_moved: Forwarded,
-}
-
 /// A year's returns (`Returns`), with the investment left in each account's
 /// contract and what each person's dispositions came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Returns {
     pub us: Vec<UsReturn>,
-    pub canada: Vec<CanadaReturn>,
+    /// By person.
+    pub canada: Vec<Option<canada_year::Assessed>>,
     pub carried: Vec<Carry>,
     pub investment: Vec<u128>,
     pub sources: Vec<sales::Sources>,
@@ -121,21 +107,6 @@ pub struct Assessed {
     pub refund: u128,
     pub us_base: u128,
     pub canada_base: u128,
-    pub carried: Vec<Carry>,
-}
-
-/// Something for each kind of income that can arise in the US for a resident
-/// of Canada (`Returns.fromUS`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FromUs {
-    pub wages: u128,
-    pub dividends: u128,
-    pub pensions: u128,
-}
-
-/// All of it (`total fromUS`).
-pub fn from_us_total(x: &FromUs) -> u128 {
-    x.wages + (x.dividends + (x.pensions + 0))
 }
 
 // What a payment is, to each country
@@ -331,11 +302,10 @@ pub fn assemble(input: &Input) -> Returns {
     let (reports, investment) = reading::all_reported(input, &input.paid);
     let groups = filing::us_groups(input, &filing::filers(input, true));
     let members = treaty_stage::members(input, &reports, &groups);
-    let rows = sales::members_sales(&members, &input.sales);
+    let canada = treaty_stage::canada_returns(input, &reports, &members);
+    let rows = sales::members_sales(&members, &canada, &input.sales);
     let us_returns = us_returns::us_returns(input, &members, &rows, &groups);
-    let filers = filing::filers(input, false);
-    let ca_returns = carrying::canada_returns(input, &reports, &members, &filers);
-    let carried = carrying::all_carried_out(input, &us_returns, &ca_returns);
+    let carried = carrying::all_carried_out(input, &us_returns, &canada);
     let mut sources = Vec::new();
     let mut p = 0;
     while p < rows.len() {
@@ -344,7 +314,7 @@ pub fn assemble(input: &Input) -> Returns {
     }
     Returns {
         us: us_returns,
-        canada: ca_returns,
+        canada,
         carried,
         investment,
         sources,
@@ -400,49 +370,41 @@ fn us_due(r: &Returns) -> u128 {
 
 fn canada_due(r: &Returns) -> u128 {
     let mut sum = 0;
-    let mut i = 0;
-    while i < r.canada.len() {
-        let c = &r.canada[i];
-        sum += c.federal + c.provincial + c.recovery + c.contributions;
-        i += 1;
+    let mut p = 0;
+    while p < r.canada.len() {
+        sum += match &r.canada[p] {
+            Some(c) => canada_year::due(c),
+            None => 0,
+        };
+        p += 1;
     }
     sum
 }
 
-/// What a person owes Canada for the year, net (`Engine.canadaOwing`).
-pub fn canada_owing(input: &Input, c: &CanadaReturn) -> u128 {
-    sub(
-        c.federal + c.provincial + c.recovery,
-        input.people[c.person].withheld,
-    )
+/// What a net tax owing this year and the year before is to the next year's
+/// instalments (`Engine.canadaBase`).
+fn instalment_base(threshold: u128, owing: u128, before: u128) -> u128 {
+    if owing <= threshold && before <= threshold {
+        0
+    } else {
+        owing
+    }
 }
 
 /// The base of the next year's Canadian instalments (`Engine.canadaBase`).
 pub fn canada_base(input: &Input, r: &Returns) -> u128 {
+    let threshold = input.canada_rates.instalment_threshold;
     let mut sum = 0;
-    let mut i = 0;
-    while i < r.canada.len() {
-        let c = &r.canada[i];
-        let owing = canada_owing(input, c);
-        let threshold = input.canada_rates.instalment_threshold;
-        let exempt = owing <= threshold && input.people[c.person].carried.canada.owing <= threshold;
-        sum += if exempt { 0 } else { owing };
-        i += 1;
+    let mut p = 0;
+    while p < r.canada.len() {
+        let before = input.people[p].carried.canada.owing;
+        sum += match &r.canada[p] {
+            Some(c) => instalment_base(threshold, c.carries.owing, before),
+            None => 0,
+        };
+        p += 1;
     }
     sum
-}
-
-fn copy_carry(c: &Carry, owing: u128) -> Carry {
-    Carry {
-        us: us::Carry {
-            foreign: carrying::left(None, &c.us.foreign),
-            losses: c.us.losses,
-        },
-        canada: canada::Carry {
-            owing,
-            ..canada::copy_carry(&c.canada)
-        },
-    }
 }
 
 /// The tax engine: a year's returns and what follows from them
@@ -451,36 +413,13 @@ pub fn assess(input: &Input) -> Assessed {
     settle(input, assemble(input))
 }
 
-/// What the person whose Canadian return `c` is owes for the year, if there is
-/// one.
-fn owing_of(input: &Input, c: Option<&CanadaReturn>) -> u128 {
-    match c {
-        Some(c) => canada_owing(input, c),
-        None => 0,
-    }
-}
-
-/// What each person carries out, with what they owe Canada
-/// (`Engine.carriedOut`).
-fn settled(input: &Input, r: &Returns) -> Vec<Carry> {
-    let mut out = Vec::new();
-    let mut p = 0;
-    while p < r.carried.len() {
-        let owing = owing_of(input, carrying::canada_of(&r.canada, p));
-        out.push(copy_carry(&r.carried[p], owing));
-        p += 1;
-    }
-    out
-}
-
-/// Refunds, instalment bases and carry for returns assembled for this input
+/// Refunds and instalment bases for returns assembled for this input
 /// (`Engine.Input.settle`).
 pub fn settle(input: &Input, r: Returns) -> Assessed {
     Assessed {
         refund: refund(&r),
         us_base: us_base(&r),
         canada_base: canada_base(input, &r),
-        carried: settled(input, &r),
         year: r,
     }
 }
@@ -489,6 +428,6 @@ pub fn settle(input: &Input, r: Returns) -> Assessed {
 pub fn carry_none() -> Carry {
     Carry {
         us: us::carry_none(),
-        canada: canada::carry_none(),
+        canada: canada_year::carry_none(),
     }
 }

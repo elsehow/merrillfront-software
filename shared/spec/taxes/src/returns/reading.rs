@@ -113,7 +113,7 @@ pub enum Pick {
     Qualified,
     /// The benefits §86 reads of a resident of Canada, or of another person.
     Section86(bool),
-    /// What Canada includes of a kind (`Returns.caBaseAt`), and the parts of
+    /// What Canada includes of a kind (`Returns.caArising`), and the parts of
     /// its income (`Returns.caIncome`).
     Canada(Kind),
     Employment,

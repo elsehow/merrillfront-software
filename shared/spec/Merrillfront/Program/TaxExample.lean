@@ -79,14 +79,14 @@ example :
       wrapper := fun a => if a = ira then .ira else .ordinary }
     let h : Tax.Household := ⟨[⟨2026 * 12, par, .other 0, [⟨ira, .dollar, 5000000⟩]⟩,
       ⟨2026 * 12, par, .move, [⟨ira, .dollar, -1000000⟩, ⟨bank, .dollar, 1000000⟩]⟩], 2027 * 12, par⟩
-    (f.returnsOf h 2026).us.map (·.agi) = [500000] ∧ (f.returnsOf h 2026).canada.map (·.filed.income.arrangement) = [500000] := by decide +kernel
+    (f.returnsOf h 2026).us.map (·.agi) = [500000] ∧ ((f.returnsOf h 2026).canada ⟨ann, Nat.one_pos⟩).map (·.filed.income.arrangement) = some 500000 := by decide +kernel
 
 /-- $200,000 of a pension from a former US employer. Canada taxes it as a pension, and asks no CPP or EI on it. The US keeps 15% of it
 (treaty Art. XVIII(2)(a)). -/
 example :
     let h : Tax.Household := ⟨[⟨2026 * 12, par, .received .usPension ann, [⟨bank, .dollar, 20000000⟩]⟩], 2027 * 12, par⟩
     let r := alone.returnsOf h 2026
-    r.canada.map (fun c => (c.filed.income.pension, c.contributions)) = [(20000000, 0)] ∧ r.us.map (·.due) = [3000000] := by decide +kernel
+    (r.canada ⟨ann, Nat.one_pos⟩).map (fun c => (c.filed.income.pension, c.contributions)) = some (20000000, 0) ∧ r.us.map (·.due) = [3000000] := by decide +kernel
 
 /-! ## After 2027 -/
 

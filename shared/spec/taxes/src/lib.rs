@@ -48,6 +48,7 @@
 )]
 
 pub mod canada;
+pub mod canada_year;
 pub mod currency;
 pub mod holding;
 pub mod paying;
@@ -195,6 +196,22 @@ pub fn nothing() -> PerSource<u128> {
 /// All of `x`, from every source (`US.sumOf Source.all`).
 pub fn all_sources(x: &PerSource<u128>) -> u128 {
     x.us + x.canada + x.resourced
+}
+
+/// Something for each kind of income.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PerKind<T> {
+    pub wages: T,
+    pub interest: T,
+    pub dividends: T,
+    pub gains: T,
+    pub pensions: T,
+    pub benefits: T,
+}
+
+/// All of `x`, of every kind.
+pub fn kinds_total(x: &PerKind<u128>) -> u128 {
+    x.wages + x.interest + x.dividends + x.gains + x.pensions + x.benefits
 }
 
 /// A year's income on one return: cents of each kind arising in each

@@ -7,7 +7,8 @@ use super::figures::dollars;
 use super::{EngineError, Sale, Sources, Tally, input, validate_sales};
 use chrono::NaiveDate;
 use rust_decimal::{Decimal, RoundingStrategy};
-use taxes::{canada, currency::half_up, returns::CanadaReturn, us};
+use taxes::canada_year::{Assessed, due};
+use taxes::{currency::half_up, us};
 
 /// One person of a trial: their date of birth, and what each country reads
 /// of their year.
@@ -139,24 +140,17 @@ pub fn trial_with_sales(
     let sum = |part: fn(&us::Owed) -> u128| -> Decimal {
         returns.us.iter().map(|r| dollars(part(&r.owed))).sum()
     };
-    let carried = assessed.carried.iter();
+    let carried = returns.carried.iter();
     // Someone with nothing to report files no Canadian return.
-    let filed = |p: usize| returns.canada.iter().find(|c| c.person == p);
-    let before_credits = |c: &CanadaReturn| {
-        let filed = canada::Return {
-            foreign_tax: 0,
-            ..c.filed
-        };
-        let rates = &input.canada_rates;
-        let tax = canada::federal(rates, &filed) + canada::provincial(rates, &filed) + c.recovery;
-        (dollars(tax) / t.usd_per_cad)
+    let before_credits = |c: &Assessed| {
+        (dollars(c.before) / t.usd_per_cad)
             .round_dp_with_strategy(2, RoundingStrategy::MidpointNearestEven)
     };
-    let canada = carried.clone().enumerate().map(|(p, c)| CanadaYear {
-        before_credits: filed(p).map_or(Decimal::ZERO, before_credits),
+    let canada = returns.canada.iter().zip(carried.clone());
+    let canada = canada.map(|(filed, c)| CanadaYear {
+        before_credits: filed.as_ref().map_or(Decimal::ZERO, before_credits),
         losses: dollars(half_up(c.canada.losses, den, num)),
     });
-    let canada_tax = |c: &CanadaReturn| c.federal + c.provincial + c.recovery + c.contributions;
     let result = TrialYear {
         us_regular: sum(|owed| owed.regular),
         us_credit: sum(|owed| owed.credit),
@@ -171,7 +165,7 @@ pub fn trial_with_sales(
         // unused foreign tax).
         tax: dollars(returns.us.iter().map(|r| us::owed_total(&r.owed)).sum())
             - dollars(assessed.refund)
-            + dollars(returns.canada.iter().map(canada_tax).sum()),
+            + dollars(returns.canada.iter().flatten().map(due).sum()),
     };
     Ok((result, returns.sources))
 }

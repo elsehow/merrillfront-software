@@ -22,11 +22,10 @@ to file jointly; each country's figures for
 the year and the wrappers it shelters; the payments dated in the year; each
 country's record of each person's realized gains; each person's dispositions,
 their US and Canadian gains paired; what each person carries in
-(`Carry`); and what was withheld from each toward Canada in the year, which
-the next year's Canadian instalments read.
+(`Carry`); and what was withheld from each toward Canada in the year.
 
 **What it says about a household** (`Input.Describes`): the household gives
-the facts, dates of birth, wrappers and elections the input names, and each
+the facts, dates of birth, wrappers, elections and tax withheld the input names, and each
 country's treatment of the year has the input's figures and shelters and reads
 each person as the input says. `Returns.of` reads nothing else of a
 treatment, so the claim is made for every treatment that agrees.
@@ -35,9 +34,8 @@ treatment, so the claim is made for every treatment that agrees.
 tax of the year before refunded by carrying back (`Returns.refund`); the base
 of the next year's US instalments, each return's tax, at 110 percent above
 the adjusted gross income §6654(d)(1)(C) sets (`usBase`); the base of
-Canada's, each person's net tax owing (`canadaOwing`), or nothing if it and
-the year before's were each at most the threshold (`canadaBase`); and what
-each person carries out, with their net tax owing to Canada (`carriedOut`).
+Canada's, each person's net tax owing, or nothing if it and the year before's
+were each at most the threshold (`canadaBase`).
 -/
 
 @[expose] public section
@@ -54,37 +52,21 @@ percent if its adjusted gross income was over §6654(d)(1)(C)'s threshold
 def usBase (r : Returns Person Account) : ℕ :=
   total r.us fun u => US.priorYear u.due u.agi (decide (u.filing = .separate))
 
-/-- **What a person owes Canada for the year, net** (s. 156.1(1)): their
-return's federal tax, OAS recovery tax and BC tax, less what was `withheld`
-from them toward Canada in the year (`Canada.netTaxOwing`); not their
-contributions (the CRA's chart). -/
-def canadaOwing (withheld : Person → ℕ) (c : CanadaReturn Person) : ℕ :=
-  Canada.netTaxOwing (c.federal + c.provincial + c.recovery) (withheld c.person)
-
 /-- **The base of the next year's Canadian instalments**: each person's net tax
-owing, or nothing if it and the year before's, which they carried in
-(`Canada.Carry.owing`), were each at most the threshold of the year's amounts
+owing (`Canada.Carry.owing`), or nothing if it and the year before's, which
+they carried in, were each at most the threshold of the year's amounts
 `rates` (s. 156.1(2)(b); `Canada.exempt`). -/
-def canadaBase (rates : Canada.Rates) (r : Returns Person Account) (withheld : Person → ℕ)
-    (carried : Person → Carry) : ℕ :=
-  total r.canada fun c =>
-    if Canada.exempt rates (canadaOwing withheld c) (carried c.person).canada.owing then 0 else canadaOwing withheld c
-
-/-- **What each person carries out of the year**: what the returns say, with
-their net tax owing to Canada for it, which the next year's instalments
-read. -/
-def carriedOut [DecidableEq Person] (r : Returns Person Account) (withheld : Person → ℕ) : Person → Carry :=
-  fun p => { r.carried p with canada := { (r.carried p).canada with owing := ((r.canada.find? (·.person = p)).map (canadaOwing withheld)).getD 0 } }
+def canadaBase [FinEnum Person] (rates : Canada.Rates) (r : Returns Person Account) (carried : Person → Carry) : ℕ :=
+  total (FinEnum.toList Person) fun p => (r.canada p).elim 0 fun c =>
+    if Canada.exempt rates c.carries.owing (carried p).canada.owing then 0 else c.carries.owing
 
 /-- **What the engine returns for a year**: the returns, what they refund of
-the year before's US tax, the bases of the next year's instalments, and what
-each person carries out. -/
+the year before's US tax, and the bases of the next year's instalments. -/
 structure Assessed (Person : Type) where
   returns : Returns Person ℕ
   refund : ℕ
   usBase : ℕ
   canadaBase : ℕ
-  carried : Person → Carry
 
 /-! ## What the engine is given -/
 
@@ -133,6 +115,7 @@ structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fi
   born : g.born = e.born
   wrapper : g.wrapper = e.wrapper
   joint : g.joint = e.joint
+  withheld : g.withheld = e.withheld
   currencyLoss : ∀ p, (-g.usCurrency e.year p).toNat = e.usCurrencyLoss p
   currencyGain : ∀ p, (g.usCurrency e.year p).toNat = e.usCurrencyGain p
   shortGain : ∀ p, (g.usShort e.year p).toNat = e.usShortGain p
@@ -144,10 +127,10 @@ structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fi
   usView : ∀ p, us.view (e.facts p) = e.usView p
   canadaView : ∀ p, ca.view (e.facts p) = e.canadaView p
 
-/-- Once the returns are assembled, their refund, instalment bases and
-carry depend only on the returns, rates, withholding and prior carry. -/
+/-- Once the returns are assembled, their refund and instalment bases
+depend only on the returns, rates and prior carry. -/
 def settle (rates : Canada.Rates) (r : Returns (Fin e.people) ℕ) : Assessed (Fin e.people) :=
-  ⟨r, r.refund, usBase r, canadaBase rates r e.withheld e.carried, carriedOut r e.withheld⟩
+  ⟨r, r.refund, usBase r, canadaBase rates r e.carried⟩
 
 /-- **The year, assessed**: the returns the specification gives for the
 household and law the input describes, and what follows from them. -/

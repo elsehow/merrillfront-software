@@ -1,12 +1,13 @@
 //! What each person's sales come to and the treaty's credits that follow,
 //! one person at a time: `StockSales.classify`, and `Returns.Stage` from
 //! `pool` to `opening`.
+use super::foreign_stock_loss;
 use super::treaty_stage::Member;
-use super::{foreign_stock_loss, from_us_total, FromUs};
+use crate::canada_year::{bears, Assessed};
 use crate::schedule::share;
 use crate::treaty;
 use crate::us::{self, Baskets, Category, PerCategory};
-use crate::{income_total, min, same_source, sub, to_nat, Income, PerSource, Source};
+use crate::{min, sub, to_nat, Income, PerSource, Source};
 
 /// A recognized portfolio stock disposition in the units of the two books.
 /// `long` is the part of the US gain held long-term (§1222): all of it or
@@ -228,7 +229,7 @@ fn residual(us: i128, canada: i128, long: i128) -> Option<Sale> {
 pub struct MemberSales {
     pub sourced: Sources,
     pub opening: Baskets,
-    pub treaty: FromUs,
+    pub treaty: u128,
     pub canada_paid: Baskets,
 }
 
@@ -247,97 +248,41 @@ fn with_carried(c: Classification, abroad: bool, carried: u128) -> Sources {
     }
 }
 
-/// `usCredit` of one kind: the treaty's credit, and what is left of Canada's tax.
-fn us_credit(
-    m: &Member,
-    us_tax: u128,
-    at_source: u128,
-    income: u128,
-    total: u128,
-    creditable: u128,
-) -> (u128, u128) {
-    let canada_on = share(m.before, income, total);
-    let credited = share(
-        sub(m.before, m.after),
-        creditable,
-        from_us_total(&m.creditable),
-    );
+/// Canada's tax on a category's income from a source, for §904
+/// (`canadaPaid`).
+fn canada_paid_sources(left: u128, before: u128, base: &Income, c: Category) -> PerSource<u128> {
+    PerSource {
+        us: left,
+        canada: us::tax_on(before, base, c, Source::Canada),
+        resourced: us::tax_on(before, base, c, Source::Resourced),
+    }
+}
+
+/// The treaty's credit on one kind, and what is left of Canada's tax
+/// (`treaty`, `left`).
+fn us_credit(us_tax: u128, at_source: u128, canada_on: u128, credited: u128) -> (u128, u128) {
     (
         treaty::us_credit(us_tax, at_source, canada_on, credited),
         treaty::leftover(us_tax, at_source, canada_on, credited),
     )
 }
 
-/// Canada's tax on a category's income from a source, for §904
-/// (`canadaPaid`).
-fn canada_paid_on(left: &FromUs, before: u128, base: &Income, c: Category, s: Source) -> u128 {
-    if same_source(s, Source::Us) {
-        match c {
-            Category::Passive => left.dividends + (left.pensions + 0),
-            Category::General => left.wages + 0,
-        }
-    } else {
-        us::tax_on(before, base, c, s)
-    }
-}
-
-fn canada_paid_sources(left: &FromUs, before: u128, base: &Income, c: Category) -> PerSource<u128> {
-    PerSource {
-        us: canada_paid_on(left, before, base, c, Source::Us),
-        canada: canada_paid_on(left, before, base, c, Source::Canada),
-        resourced: canada_paid_on(left, before, base, c, Source::Resourced),
-    }
-}
-
-/// `treaty` and `canadaPaid`, none for a person Canada does not tax.
-fn credits(m: &Member, base: &Income) -> (FromUs, Baskets) {
-    if !m.taxes {
-        let none = FromUs {
-            wages: 0,
-            dividends: 0,
-            pensions: 0,
-        };
-        return (none, us::zero().foreign);
-    }
-    let total = income_total(base);
-    let w = us_credit(
-        m,
-        m.us_tax.wages,
-        m.at_source.wages,
-        base.wages.us,
-        total,
-        m.creditable.wages,
-    );
-    let d = us_credit(
-        m,
-        m.us_tax.dividends,
-        m.at_source.dividends,
-        base.dividends.us,
-        total,
-        m.creditable.dividends,
-    );
-    let n = us_credit(
-        m,
-        m.us_tax.pensions,
-        m.at_source.pensions,
-        base.pensions.us,
-        total,
-        m.creditable.pensions,
-    );
-    let left = FromUs {
-        wages: w.1,
-        dividends: d.1,
-        pensions: n.1,
-    };
+/// Of a person Canada taxes, what it taxes split as their sales source it.
+fn credits_on(m: &Member, canada: &Assessed, base: &Income) -> (u128, Baskets) {
+    let on = bears(canada);
+    let (u, a, c) = (&m.us_tax, &m.at_source, &canada.credited);
+    let w = us_credit(u.wages, a.wages, on.wages.us, c.wages);
+    let i = us_credit(u.interest, a.interest, on.interest.us, c.interest);
+    let d = us_credit(u.dividends, a.dividends, on.dividends.us, c.dividends);
+    let g = us_credit(u.gains, a.gains, on.gains.us, c.gains);
+    let n = us_credit(u.pensions, a.pensions, on.pensions.us, c.pensions);
+    let b = us_credit(u.benefits, a.benefits, on.benefits.us, c.benefits);
+    let passive = i.1 + d.1 + g.1 + n.1 + b.1;
     (
-        FromUs {
-            wages: w.0,
-            dividends: d.0,
-            pensions: n.0,
-        },
+        w.0 + i.0 + d.0 + g.0 + n.0 + b.0,
         PerCategory {
-            passive: canada_paid_sources(&left, m.before, base, Category::Passive),
-            general: canada_paid_sources(&left, m.before, base, Category::General),
+            passive: canada_paid_sources(passive, canada.before, base, Category::Passive),
+            general: canada_paid_sources(w.1, canada.before, base, Category::General),
         },
     )
 }
@@ -357,11 +302,10 @@ fn opening(m: &Member, r: &Sources) -> Baskets {
 }
 
 /// The estimate of Canada's tax on a person's gains (`pool`).
-fn pool(m: &Member) -> u128 {
-    if m.taxes {
-        share(m.before, m.net_gain, income_total(&m.base))
-    } else {
-        0
+fn pool(canada: &Option<Assessed>) -> u128 {
+    match canada {
+        Some(c) => bears(c).gains.canada,
+        None => 0,
     }
 }
 
@@ -374,30 +318,44 @@ fn positive(t: &Together, rest: Option<Sale>) -> u128 {
 }
 
 /// `classified`: the sales, then what is left over.
-fn classified(m: &Member, positive: u128, sales: &Vec<Sale>, rest: Option<Sale>) -> Classification {
-    let pool = pool(m);
-    let c = classify_all(m.abroad, pool, positive, sales);
+fn classified(
+    abroad: bool,
+    pool: u128,
+    positive: u128,
+    sales: &Vec<Sale>,
+    rest: Option<Sale>,
+) -> Classification {
+    let c = classify_all(abroad, pool, positive, sales);
     match rest {
         None => c,
-        Some(s) => add(c, classify(m.abroad, pool, positive, s)),
+        Some(s) => add(c, classify(abroad, pool, positive, s)),
     }
 }
 
-/// `base`: Canada's income, its net gain split as the sales source it.
-fn base(m: &Member, weight: u128, positive: u128) -> Income {
-    let ordinary = share(m.net_gain, weight, positive);
+/// `base`: what Canada taxes, its net gain split as the sales source it.
+fn base(canada: &Assessed, weight: u128, positive: u128) -> Income {
+    let net = canada.base.gains.canada;
+    let ordinary = share(net, weight, positive);
     Income {
         gains: PerSource {
             us: 0,
             canada: ordinary,
-            resourced: sub(m.net_gain, ordinary),
+            resourced: sub(net, ordinary),
         },
-        ..m.base
+        ..canada.base
+    }
+}
+
+/// `treaty` and `canadaPaid`, none for a person Canada does not tax.
+fn credits(m: &Member, canada: &Option<Assessed>, weight: u128, positive: u128) -> (u128, Baskets) {
+    match canada {
+        Some(x) => credits_on(m, x, &base(x, weight, positive)),
+        None => (0, us::zero().foreign),
     }
 }
 
 /// One person's stages from `pool` to `opening`.
-pub fn member_sales(m: &Member, sales: &Vec<Sale>) -> MemberSales {
+pub fn member_sales(m: &Member, canada: &Option<Assessed>, sales: &Vec<Sale>) -> MemberSales {
     let t = together(sales);
     let rest = residual(
         m.short + m.us_gain - t.us,
@@ -405,9 +363,9 @@ pub fn member_sales(m: &Member, sales: &Vec<Sale>) -> MemberSales {
         m.us_gain - t.long,
     );
     let positive = positive(&t, rest);
-    let c = classified(m, positive, sales, rest);
+    let c = classified(m.abroad, pool(canada), positive, sales, rest);
     let sourced = with_carried(c, m.abroad, m.carried.short + m.carried.long);
-    let (treaty, canada_paid) = credits(m, &base(m, c.canadian_weight, positive));
+    let (treaty, canada_paid) = credits(m, canada, c.canadian_weight, positive);
     MemberSales {
         opening: opening(m, &sourced),
         sourced,
@@ -417,13 +375,18 @@ pub fn member_sales(m: &Member, sales: &Vec<Sale>) -> MemberSales {
 }
 
 /// Everyone's. A person past the end of `sales` has none.
-pub fn members_sales(members: &Vec<Member>, sales: &Vec<Vec<Sale>>) -> Vec<MemberSales> {
+pub fn members_sales(
+    members: &Vec<Member>,
+    canada: &Vec<Option<Assessed>>,
+    sales: &Vec<Vec<Sale>>,
+) -> Vec<MemberSales> {
     let empty = Vec::new();
     let mut out = Vec::new();
     let mut p = 0;
     while p < members.len() {
         out.push(member_sales(
             &members[p],
+            &canada[p],
             if p < sales.len() { &sales[p] } else { &empty },
         ));
         p += 1;

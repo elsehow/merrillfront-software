@@ -268,7 +268,7 @@ pub fn life(d: &mut Draw, most: u64, assess: &mut dyn FnMut(&Input) -> Option<As
     for y in 2026..2066 {
         let input = year(d, &h, y, &carried, &investment, most);
         if let Some(a) = assess(&input) {
-            carried = a.carried;
+            carried = a.year.carried;
             investment = a.year.investment;
         }
     }

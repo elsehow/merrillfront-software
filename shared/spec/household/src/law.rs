@@ -452,7 +452,7 @@ pub fn close(h: &Household, f: &Facts) -> Closed {
     Closed {
         tax: [american, canadian],
         base: [a.us_base, a.canada_base],
-        carried: a.carried,
+        carried: a.year.carried,
         investment: a.year.investment,
     }
 }

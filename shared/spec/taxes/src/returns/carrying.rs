@@ -1,68 +1,8 @@
-//! The Canadian returns, and what each person carries out of the year
-//! (`Returns.Stage`, `caReturn` and `carriedOut`).
-use super::reading::{paid_total, Of, Reported};
-use super::treaty_stage::Member;
-use super::{CanadaReturn, Carry, Input, UsReturn};
-use crate::canada::{self, Return};
-use crate::schedule::forward_year;
+//! What each person carries out of the year (`Returns.Stage.carriedOut`).
+use super::{Input, UsReturn};
+use crate::canada_year::{copy_carry, Assessed, Carry};
 use crate::us::{self, copy_carried, in_category, Carried, Category, Losses, Moved, PerCategory};
-use crate::{at, copy_list, sub, PerSource, Source};
-
-/// One Canadian return (`caReturn`), everyone's in `filed`.
-fn canada_return(
-    input: &Input,
-    reports: &Vec<Reported>,
-    filed: &Vec<Return>,
-    p: usize,
-) -> CanadaReturn {
-    let r = &input.canada_rates;
-    let x = &filed[p];
-    let person = &input.people[p];
-    let (carried, moved) = forward_year(
-        &person.carried.canada.minimum,
-        canada::carry_room(r, x),
-        canada::additional_tax(r, x),
-    );
-    let (gifts, gifts_moved) = forward_year(
-        &person.carried.canada.gifts,
-        canada::total_gifts(r, x),
-        paid_total(&input.wrappers, &reports[p].canadian, Of::Given(false)),
-    );
-    CanadaReturn {
-        person: p,
-        filed: *x,
-        federal: canada::federal(r, x),
-        provincial: canada::provincial(r, x),
-        recovery: canada::recovery(r, x),
-        contributions: canada::contributions(&r.payroll, x.income.employment, x.income.top_up),
-        carried,
-        moved,
-        gifts,
-        gifts_moved,
-    }
-}
-
-/// Canada's returns (`caReturns`), of `filers`.
-pub fn canada_returns(
-    input: &Input,
-    reports: &Vec<Reported>,
-    all: &Vec<Member>,
-    filers: &Vec<usize>,
-) -> Vec<CanadaReturn> {
-    let mut filed = Vec::new();
-    let mut p = 0;
-    while p < all.len() {
-        filed.push(all[p].filed);
-        p += 1;
-    }
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < filers.len() {
-        out.push(canada_return(input, reports, &filed, filers[i]));
-        i += 1;
-    }
-    out
-}
+use crate::{at, PerSource, Source};
 
 /// What the first entry of a list by person says of `p`.
 fn entry_of<T>(c: &Vec<(usize, T)>, p: usize) -> Option<&T> {
@@ -98,18 +38,6 @@ fn losses_of(us_returns: &Vec<UsReturn>, p: usize) -> Option<&Losses> {
         match entry_of(&us_returns[i].losses, p) {
             Some(x) => return Some(x),
             None => {}
-        }
-        i += 1;
-    }
-    None
-}
-
-/// The first Canadian return of `p`.
-pub fn canada_of(ca_returns: &Vec<CanadaReturn>, p: usize) -> Option<&CanadaReturn> {
-    let mut i = 0;
-    while i < ca_returns.len() {
-        if ca_returns[i].person == p {
-            return Some(&ca_returns[i]);
         }
         i += 1;
     }
@@ -152,53 +80,33 @@ fn losses_out(of: Option<&Losses>, carried: &Losses) -> Losses {
 }
 
 /// What `p`'s Canadian return carries out, or what they carried in.
-fn canada_out(input: &Input, of: Option<&CanadaReturn>, carried: &canada::Carry) -> canada::Carry {
+fn canada_out(of: &Option<Assessed>, carried: &Carry) -> Carry {
     match of {
-        Some(r) => {
-            let x = &r.filed;
-            let new = canada::new_room(input.canada_rates.rrsp_limit, x.income.employment, 0);
-            canada::Carry {
-                minimum: copy_list(&r.carried),
-                rrsp_room: sub(carried.rrsp_room, x.rrsp_deduction) + new,
-                losses: canada::losses_out(x),
-                gifts: copy_list(&r.gifts),
-                owing: 0,
-            }
-        }
-        None => canada::Carry {
+        Some(r) => copy_carry(&r.carries),
+        None => Carry {
             owing: 0,
-            ..canada::copy_carry(carried)
+            ..copy_carry(carried)
         },
     }
 }
 
-/// What `p` carries out (`carriedOut`).
-fn carried_out(
-    input: &Input,
-    us_returns: &Vec<UsReturn>,
-    ca_returns: &Vec<CanadaReturn>,
-    p: usize,
-) -> Carry {
-    let carried = &input.people[p].carried;
-    Carry {
-        us: us::Carry {
-            foreign: left(moved_of(us_returns, p), &carried.us.foreign),
-            losses: losses_out(losses_of(us_returns, p), &carried.us.losses),
-        },
-        canada: canada_out(input, canada_of(ca_returns, p), &carried.canada),
-    }
-}
-
-/// Everyone's.
+/// What everyone carries out (`carriedOut`).
 pub fn all_carried_out(
     input: &Input,
     us_returns: &Vec<UsReturn>,
-    ca_returns: &Vec<CanadaReturn>,
-) -> Vec<Carry> {
+    canada: &Vec<Option<Assessed>>,
+) -> Vec<super::Carry> {
     let mut out = Vec::new();
     let mut p = 0;
     while p < input.people.len() {
-        out.push(carried_out(input, us_returns, ca_returns, p));
+        let carried = &input.people[p].carried;
+        out.push(super::Carry {
+            us: us::Carry {
+                foreign: left(moved_of(us_returns, p), &carried.us.foreign),
+                losses: losses_out(losses_of(us_returns, p), &carried.us.losses),
+            },
+            canada: canada_out(&canada[p], &carried.canada),
+        });
         p += 1;
     }
     out
