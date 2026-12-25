@@ -228,24 +228,37 @@ fn person(h: &Household, f: &Facts, y: usize, who: Person, carried: Carry) -> re
     }
 }
 
+fn people(h: &Household, f: &Facts, y: usize) -> Vec<returns::Person> {
+    let mut people = Vec::new();
+    let mut who = 0;
+    while who < f.spouse.len() {
+        people.push(person(h, f, y, who, carried(h, f, y, who)));
+        who += 1;
+    }
+    people
+}
+
+/// Everyone's sales, by person.
+fn dispositions(h: &Household, f: &Facts, y: usize) -> Vec<Vec<sales::Sale>> {
+    let loonie = price(h, f, f.first + y as u32, LOONIE);
+    let mut sales = Vec::new();
+    let mut who = 0;
+    while who < f.spouse.len() {
+        sales.push(residuals(f, &h.years[y].sales, who, loonie));
+        who += 1;
+    }
+    sales
+}
+
 /// **A year's returns** (`Facts.returns`, `Facts.carried`), and what follows from
 /// them. Of the years before it, it reads only what they closed with.
 fn returns_of(h: &Household, f: &Facts, y: usize) -> Assessed {
     let year = f.first + y as u32;
-    let loonie = price(h, f, year, LOONIE);
     check(f, &h.years[y].payments);
-    let mut people = Vec::new();
-    let mut sales = Vec::new();
-    let mut who = 0;
-    while who < f.spouse.len() {
-        people.push(person(h, f, y, who, carried(h, f, y, who)));
-        sales.push(residuals(f, &h.years[y].sales, who, loonie));
-        who += 1;
-    }
     let (us_figures, canada_rates) = figures(h, f, year);
     assess(&Input {
         year: year as u128,
-        people,
+        people: people(h, f, y),
         wrappers: f.wrapper.clone(),
         joint: f.joint,
         joint_before: f.joint,
@@ -254,7 +267,7 @@ fn returns_of(h: &Household, f: &Facts, y: usize) -> Assessed {
         us_figures,
         canada_rates,
         paid: h.years[y].payments.clone(),
-        sales,
+        sales: dispositions(h, f, y),
     })
 }
 
@@ -280,23 +293,6 @@ fn closed(year: &Year) -> &Closed {
     match &year.closed {
         Some(closed) => closed,
         None => panic!(),
-    }
-}
-
-/// A year's tax so far, in US cents, by country (`Facts.ofYear`). It is figured
-/// only when some of it may fall due.
-fn of_year(h: &Household, f: &Facts, y: usize) -> [i128; 2] {
-    let year = f.first + y as u32;
-    match &h.years[y].closed {
-        Some(closed) => closed.tax,
-        None => {
-            if falls(Country::Us, year, h.month) || falls(Country::Canada, year, h.month) {
-                let (american, canadian) = net_due(&returns_of(h, f, y).year);
-                [american, canadian]
-            } else {
-                [0, 0]
-            }
-        }
     }
 }
 
@@ -359,15 +355,14 @@ fn held(h: &Household, c: Country, y: usize) -> u128 {
     sum
 }
 
-/// **What is due so far toward a year's tax** (`Facts.due`), of which `tax` is
-/// all of it so far.
-fn due(h: &Household, f: &Facts, c: Country, y: usize, tax: i128) -> Bill {
+/// **What is due so far toward a year's tax** (`Facts.due`).
+fn due(h: &Household, f: &Facts, c: Country, y: usize) -> Bill {
     let year = f.first + y as u32;
-    let whole = tax - signed(held(h, c, y));
     let amount = if month_of(law(c).due, year) <= h.month {
+        let whole = closed(&h.years[y]).tax[country(c)] - signed(held(h, c, y));
         in_its_money(h, f, c, year, whole)
     } else {
-        so_far(h, f, c, y, whole)
+        so_far(h.years[y].paid[country(c)], h.years[y].asked[country(c)])
     };
     Bill {
         word: Word::Tax(c, year),
@@ -376,15 +371,39 @@ fn due(h: &Household, f: &Facts, c: Country, y: usize, tax: i128) -> Bill {
     }
 }
 
-/// Before a year's returns are due: its instalments so far, on the day of one.
-fn so_far(h: &Household, f: &Facts, c: Country, y: usize, whole: i128) -> i128 {
+/// Before a year's returns are due: its instalments so far, in the month of one.
+fn so_far(paid: i128, asked: Option<i128>) -> i128 {
+    match asked {
+        Some(asked) => larger(paid, asked),
+        None => paid,
+    }
+}
+
+/// The instalments so far for a year, by country, if one falls this month.
+/// `arrive` asks before anything happens in the month, so they are figured on
+/// the months before it. Only then is a year assessed before it is over.
+pub fn asked(h: &Household, f: &Facts, y: usize) -> [Option<i128>; 2] {
     let year = f.first + y as u32;
-    let paid = h.years[y].paid[country(c)];
-    if falls(c, year, h.month) {
-        let least = smaller(share(h, f, c, y), larger(0, whole));
-        larger(paid, in_its_money(h, f, c, year, least))
+    if falls(Country::Us, year, h.month) || falls(Country::Canada, year, h.month) {
+        let (american, canadian) = net_due(&returns_of(h, f, y).year);
+        [
+            instalments(h, f, Country::Us, y, american),
+            instalments(h, f, Country::Canada, y, canadian),
+        ]
     } else {
-        paid
+        [None, None]
+    }
+}
+
+/// Their share of the base, or of the tax so far if that is less.
+fn instalments(h: &Household, f: &Facts, c: Country, y: usize, tax: i128) -> Option<i128> {
+    let year = f.first + y as u32;
+    if falls(c, year, h.month) {
+        let whole = larger(0, tax - signed(held(h, c, y)));
+        let least = smaller(share(h, f, c, y), whole);
+        Some(in_its_money(h, f, c, year, least))
+    } else {
+        None
     }
 }
 
@@ -401,18 +420,20 @@ pub fn bills(h: &Household, f: &Facts) -> Vec<Bill> {
     let mut bills = Vec::new();
     let mut y = 0;
     while y < h.years.len() {
-        let tax = of_year(h, f, y);
-        bills.push(due(h, f, Country::Us, y, tax[paying::US]));
-        bills.push(due(h, f, Country::Canada, y, tax[paying::CANADA]));
+        bills.push(due(h, f, Country::Us, y));
+        bills.push(due(h, f, Country::Canada, y));
         y += 1;
     }
     bills
 }
 
 /// What follows from the returns of the year before this one. `arrive` asks
-/// as February begins, before anything happens in it.
+/// as February begins, before anything happens in it. Something happened in
+/// that year, or its prices would be today's for ever.
 pub fn close(h: &Household, f: &Facts) -> Closed {
-    let a = returns_of(h, f, h.years.len() - 2);
+    let y = h.years.len() - 2;
+    assert!(h.years[y].prices.is_some());
+    let a = returns_of(h, f, y);
     let (american, canadian) = net_due(&a.year);
     Closed {
         tax: [american, canadian],

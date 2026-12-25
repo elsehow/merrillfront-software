@@ -49,14 +49,8 @@ def trade (t : household.Trade) : Trade Word :=
 def decision (d : household.Decision) : Decision Word :=
   ⟨d.trades.val.map trade, d.payer.val, d.spends.val.map fun (w, x, n) => (word w, asset x.val, n.val), d.notes.val.map word⟩
 
-def flow : Merrillfront.Flow ℕ Item → Merrillfront.Flow Account Item
-  | .income item d => .income item (d.map fun d => ⟨⟨d.plan⟩, d.amount⟩)
-  | .earned item => .earned item
-  | .withdrawn worth => .withdrawn worth
-  | .contributed => .contributed
-  | .given gift => .given gift
 def payment (p : taxes.Payment) : Merrillfront.Payment Person Account Item :=
-  ⟨p.person.val, RustTaxes.date p.date, p.account.val, p.amount.val, flow (RustTaxes.flow p.flow)⟩
+  ⟨p.person.val, RustTaxes.date p.date, p.account.val, p.amount.val, RustTaxes.flow p.flow⟩
 def sale (s : household.Sale) : Facts.Sale :=
   ⟨s.who.val, s.month.val, s.purchase.val, asset s.asset.val, s.shares.val, s.account.val, s.long, s.us.val, s.canada.val⟩
 
@@ -137,7 +131,7 @@ structure YearIs (f : Facts) (h : Household) (year : ℕ) (y : household.Year) :
   prices : Option.Rel (fun l (e : Event) => Prices l e.market.sell) y.prices (h.history.filter (·.month / 12 = year)).getLast?
 
 /-- A year in which nothing has happened. -/
-def blank : household.Year := ⟨.new _, .new _, Array.repeat 2#usize (.new _), .new _, Array.repeat 2#usize 0#i128, none, none⟩
+def blank : household.Year := ⟨.new _, .new _, Array.repeat 2#usize (.new _), .new _, Array.repeat 2#usize 0#i128, Array.repeat 2#usize none, none, none⟩
 
 /-- **The Rust household `r` is what the history of `h` comes to.** -/
 structure Is (f : Facts) (r : household.Household) (h : Household) : Prop where

@@ -633,6 +633,7 @@ fn blank(people: usize) -> Year {
         held: [vec![0; people], vec![0; people]],
         premiums: vec![0; people],
         paid: [0, 0],
+        asked: [None, None],
         prices: None,
         closed: None,
     }
@@ -662,8 +663,21 @@ pub fn empty(month: Month, market: Market, owner: Vec<Person>, people: usize) ->
     }
 }
 
+/// The month's instalments, for this year and the one before.
+fn ask(mut h: Household, f: &Facts) -> Household {
+    let mut y = 0;
+    while y < h.years.len() {
+        if h.years.len() <= y + 2 {
+            h.years[y].asked = law::asked(&h, f, y);
+        }
+        y += 1;
+    }
+    h
+}
+
 /// **The next month arrives.** A year begins in January. In February nothing
-/// can change the year before it any more.
+/// can change the year before it any more. What instalments ask is settled
+/// before anything happens.
 pub fn arrive(mut h: Household, f: &Facts, next: Arrival) -> Household {
     let month = h.month + 1;
     if month % 12 == 0 && f.first <= month / 12 {
@@ -679,6 +693,7 @@ pub fn arrive(mut h: Household, f: &Facts, next: Arrival) -> Household {
         let y = this_year(&h, f) - 1;
         h.years[y].closed = Some(closed);
     }
+    h = ask(h, f);
     let mut i = 0;
     while i < next.events.len() {
         h = add(h, f, next.events[i].0, &next.events[i].1);

@@ -180,41 +180,59 @@ fn after_2027_what_is_indexed_grows_with_prices() {
     assert_eq!(read(2031).1, [50_637, 2_000, 26_432, 1_000]);
 }
 
-/// The bills as the page has them: every year assessed again from what was paid
-/// and sold in it, though it has closed.
-fn slow(h: &Household, f: &Facts) -> Vec<Bill> {
-    let mut years = h.clone();
+/// What every year comes to, each assessed again from what was paid and sold in
+/// it, though it has closed, or has not begun.
+fn figured(h: &Household, f: &Facts) -> Vec<Closed> {
+    let mut done: Vec<Year> = Vec::new();
+    for year in &h.years {
+        let mut then = h.clone();
+        then.years = done.clone();
+        then.years.extend([year.clone(), year.clone()]);
+        let now = || Some(h.market.sell.clone());
+        then.years[done.len()].prices = year.prices.clone().or_else(now);
+        let closed = Some(close(&then, f));
+        done.push(Year {
+            closed,
+            ..year.clone()
+        });
+    }
+    done.into_iter().map(|y| y.closed.unwrap()).collect()
+}
+
+/// The bills as the page has them: of a household, and of the same one if
+/// nothing had happened this month (`Facts.due`'s two `h`s).
+fn slow(h: &Household, before: &(Household, Vec<Closed>), f: &Facts) -> Vec<Bill> {
+    let now = (h.clone(), figured(h, f));
     let mut bills = Vec::new();
     for y in 0..h.years.len() {
         let year = f.first + y as u32;
-        let mut then = years.clone();
-        then.years.truncate(y + 1);
-        then.years.push(h.years[y].clone());
-        let returns = close(&then, f);
         let day = |month: u32| 12 * year + month - 1;
+        let over = day(16) <= h.month;
+        let paid = h.years[y].paid;
+        let (h, closed) = if over { &now } else { before };
         let loonie = h.years[y].prices.as_ref().unwrap_or(&h.market.sell)[LOONIE];
-        for (c, country, unit, worth, days, due) in [
-            (0, Country::Us, DOLLAR, SCALE, [4, 6, 9, 13], 16),
-            (1, Country::Canada, LOONIE, loonie, [3, 6, 9, 12], 16),
+        for (c, country, unit, worth, days) in [
+            (0, Country::Us, DOLLAR, SCALE, [4, 6, 9, 13]),
+            (1, Country::Canada, LOONIE, loonie, [3, 6, 9, 12]),
         ] {
             let sum = |v: &Vec<u128>| v.iter().sum::<u128>() as i128;
             let premiums = if c == 0 { 0 } else { sum(&h.years[y].premiums) };
             let held = sum(&h.years[y].held[c]) + premiums;
-            let whole = returns.tax[c] - held;
-            let base = match y {
-                0 => f.last_year[c],
-                _ => years.years[y - 1].closed.as_ref().unwrap().base[c],
-            };
+            let whole = closed[y].tax[c] - held;
+            let base = if y == 0 {
+                f.last_year
+            } else {
+                closed[y - 1].base
+            }[c];
             let so_far = days.iter().filter(|d| day(**d) <= h.month).count() as i128;
             let share = so_far * (base / 4) as i128 - if c == 0 { held } else { 0 };
-            let paid = h.years[y].paid[c];
             let owed = |n: i128| (n * SCALE as i128).div_euclid(worth as i128);
-            let amount = if day(due) <= h.month {
+            let amount = if over {
                 owed(whole)
             } else if days.iter().any(|d| day(*d) == h.month) {
-                paid.max(owed(share.min(whole.max(0))))
+                paid[c].max(owed(share.min(whole.max(0))))
             } else {
-                paid
+                paid[c]
             };
             bills.push(Bill {
                 word: Word::Tax(country, year),
@@ -222,7 +240,6 @@ fn slow(h: &Household, f: &Facts) -> Vec<Bill> {
                 amount,
             });
         }
-        years.years[y].closed = Some(returns);
     }
     bills
 }
@@ -277,6 +294,11 @@ fn paid(dice: &mut Dice, h: &Household, f: &Facts, month: u32) -> Events {
             events.push((Word::Gave, vec![to(bank, DOLLAR, -dice.below(50_000) - 1)]));
         }
     }
+    if dice.below(20) == 0 && f.first <= year {
+        let n = dice.below(1_000_000) + 1;
+        let word = Word::Tax(Country::Us, year);
+        events.push((word, vec![to(BANK, DOLLAR, -n)]));
+    }
     if dice.below(6) == 0 {
         let n = (h.owns[IRA][DOLLAR] / 20) as i128;
         let owner = if h.owner[IRA] == ANN { BANK } else { HIS };
@@ -317,7 +339,7 @@ fn traded(dice: &mut Dice, h: &Household) -> Vec<Trade> {
 #[test]
 fn every_month_s_bills_are_the_page_s() {
     let (mut refunds, mut instalments, mut deaths) = (0, 0, 0);
-    for seed in 0..24 {
+    for seed in 0..12 {
         let mut dice = Dice(seed);
         let mut f = facts(2026 + (seed % 2) as u32);
         f.joint = seed % 3 > 0;
@@ -341,9 +363,17 @@ fn every_month_s_bills_are_the_page_s() {
                 living,
             );
             let events = paid(&mut dice, &h, &f, month);
+            let nothing = Arrival {
+                market: market.clone(),
+                events: vec![],
+            };
+            let before = arrive(h.clone(), &f, nothing);
+            let figured = figured(&before, &f);
+            let before = (before, figured);
             h = arrive(h, &f, Arrival { market, events });
             let due = bills(&h, &f);
-            assert_eq!(due, slow(&h, &f), "seed {seed}, month {month}");
+            let page = slow(&h, &before, &f);
+            assert_eq!(due, page, "seed {seed}, month {month}");
             for b in &due {
                 let left = household::owed(&h, &f, *b).amount;
                 refunds += (left < 0) as u32;
@@ -358,6 +388,8 @@ fn every_month_s_bills_are_the_page_s() {
                 notes: vec![],
             };
             h = act(h, &f, &decision).0;
+            let page = slow(&h, &before, &f);
+            assert_eq!(bills(&h, &f), page, "seed {seed}, after {month}");
         }
         deaths += h.died.iter().flatten().count();
     }

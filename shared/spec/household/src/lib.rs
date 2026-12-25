@@ -180,6 +180,9 @@ pub struct Year {
     pub held: [Vec<u128>; 2],
     pub premiums: Vec<u128>,
     pub paid: [i128; 2],
+    /// The instalments so far toward each country's tax, in its money, in the
+    /// month of one, figured as the month began.
+    pub asked: [Option<i128>; 2],
     /// `Market::sell` when something last happened in the year.
     pub prices: Option<Vec<u128>>,
     /// Once nothing can change it, from the February after: what follows from

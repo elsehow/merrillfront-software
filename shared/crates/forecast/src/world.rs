@@ -318,6 +318,10 @@ impl World {
                 events.push((word, changes));
             }
         }
+        // Every year has prices, those when something last happened in it.
+        if events.is_empty() {
+            events.push((Word::Other(0), vec![]));
+        }
         Arrival { market, events }
     }
 }

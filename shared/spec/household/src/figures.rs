@@ -4,6 +4,12 @@
 //! `Law/Canada/Rates.lean`), and after that grows with what living costs in its
 //! country. A `fixed` one is a number of dollars in its statute, and stays.
 //! Amounts the engine holds itself are of that kind.
+//!
+//! Where this is simpler than the statutes:
+//! - Limits that follow wages follow prices: the RRSP limit (ITA s. 146(1)), and
+//!   the maximums of the CPP (CPP s. 18) and EI (EIA s. 4).
+//! - Amounts grow by the year's own prices, not by an index of earlier months.
+//! - They are not rounded to the multiples the statutes name.
 use crate::law::price;
 use crate::*;
 use taxes::canada::{Fraction, Part, Payroll, Rates, Tapered};
@@ -184,7 +190,7 @@ fn canadian(l: &Level, bc: &Level) -> Rates {
     let basic = indexed(l, 16_452, 16_879);
     let maximum = indexed(l, 74_600, 76_700);
     Rates {
-        // s. 146(1). It follows wages, which we take to follow prices.
+        // s. 146(1).
         rrsp_limit: indexed(l, 33_810, 35_390),
         federal: Part {
             schedule: schedule(
@@ -246,8 +252,7 @@ fn canadian(l: &Level, bc: &Level) -> Rates {
             gift_rate: rate(1680),
             gift_first: fixed(200),
         },
-        // CPP ss. 17, 17.1, 20 and Schedules 1 and 2; EIA s. 4. The maximums
-        // follow wages, which we take to follow prices.
+        // CPP ss. 17, 17.1, 20 and Schedules 1 and 2; EIA s. 4.
         payroll: Payroll {
             exemption: fixed(3_500),
             contributory: maximum - fixed(3_500),
