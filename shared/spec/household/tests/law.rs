@@ -139,6 +139,69 @@ fn the_page_s_couple_owe_what_it_prints() {
     assert_eq!(tax, [452_818, 4_731_625]);
 }
 
+/// What each country taxes a year's pay of so many Canadian dollars, of which so
+/// many go straight into an RRSP.
+fn tax_on(us: bool, pay: i128, rrsp: i128) -> [i128; 2] {
+    let mut f = facts(2026);
+    f.wrapper[HIS] = Wrapper::Rrsp;
+    f.before[ANN].rrsp_room = 2_000_000;
+    let start = 2026 * 12 - 1;
+    let same = || market((3, 4), 8000, [100, 100]);
+    let mut h = empty(start, same(), vec![ANN; 4], 2);
+    for month in start + 1..=start + 14 {
+        let word = Word::Received(Item::Wages(us, false), ANN);
+        let parts = vec![
+            to(BANK, LOONIE, (pay - rrsp) * 100),
+            to(HIS, LOONIE, rrsp * 100),
+        ];
+        // A fund in the plan pays a dividend: nobody contributes that.
+        let fund = Word::Received(Item::Dividends(false, true, true), ANN);
+        let events = match month - start {
+            1 => vec![(word, parts), (fund, vec![to(HIS, LOONIE, 100_000)])],
+            _ => vec![],
+        };
+        let market = same();
+        h = arrive(h, &f, Arrival { market, events });
+    }
+    h.years[0].closed.as_ref().unwrap().tax
+}
+
+#[test]
+fn pay_that_goes_into_an_rrsp_is_income_and_canada_deducts_it() {
+    assert_eq!(
+        tax_on(false, 100_000, 10_000)[1],
+        tax_on(false, 90_000, 0)[1]
+    );
+    assert_eq!(
+        tax_on(true, 100_000, 10_000)[0],
+        tax_on(true, 100_000, 0)[0]
+    );
+    assert!(tax_on(false, 90_000, 0)[1] < tax_on(false, 100_000, 0)[1]);
+    assert!(tax_on(true, 90_000, 0)[0] < tax_on(true, 100_000, 0)[0]);
+}
+
+fn into_an_ira(word: Word, from: Vec<Change>) {
+    let same = || market((3, 4), 8000, [100, 100]);
+    let mut h = empty(2026 * 12 - 1, same(), vec![ANN; 4], 2);
+    h.owns[BANK][DOLLAR] = 100;
+    let events = vec![(word, [from, vec![to(IRA, DOLLAR, 100)]].concat())];
+    let market = same();
+    arrive(h, &facts(2026), Arrival { market, events });
+}
+
+#[test]
+#[should_panic(expected = "Wrapper::Ira")]
+fn money_moved_into_an_ira_is_refused() {
+    into_an_ira(Word::Move, vec![to(BANK, DOLLAR, -100)]);
+}
+
+#[test]
+#[should_panic(expected = "Wrapper::Ira")]
+fn pay_that_goes_into_an_ira_is_refused() {
+    let word = Word::Received(Item::Wages(false, false), ANN);
+    into_an_ira(word, vec![to(BANK, DOLLAR, 100)]);
+}
+
 /// Living costs twice as much in the US from 2028, and in Canada half as much
 /// again from 2028 and three times as much from 2031.
 #[test]

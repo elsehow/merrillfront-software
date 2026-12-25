@@ -4,7 +4,7 @@ use crate::*;
 use std::mem::replace;
 use taxes::returns::{deferring, pension};
 use taxes::us::at_death;
-use taxes::{loss, signed, to_nat, Deferral, Flow, Gift};
+use taxes::{loss, same_wrapper, signed, to_nat, Deferral, Flow, Gift};
 
 /// `x / y`, rounded up; nothing of nothing.
 fn part(x: u128, y: u128) -> u128 {
@@ -98,34 +98,19 @@ fn pay_in(m: &Market, changes: &Vec<Change>) -> u128 {
 }
 
 /// The first of it that went straight into an employer's plan.
-fn deferred(f: &Facts, changes: &Vec<Change>) -> Option<Change> {
+fn deferred(h: &Household, f: &Facts, changes: &Vec<Change>) -> Option<Deferral> {
     let mut found = None;
     let mut i = 0;
     while i < changes.len() {
         let c = changes[i];
-        let plan = deferring(f.wrapper[c.account]).is_some();
-        if found.is_none() && 0 < c.amount && plan {
-            found = Some(c);
+        let (plan, amount) = (c.account, cents(&h.market, Some(c)));
+        let defers = deferring(f.wrapper[plan]).is_some();
+        if found.is_none() && 0 < c.amount && defers {
+            found = Some(Deferral { plan, amount });
         }
         i += 1;
     }
     found
-}
-
-/// The payment that pay, or any income, is.
-fn income(h: &Household, f: &Facts, item: Item, changes: &Vec<Change>) -> Flow {
-    match item {
-        Item::Interest(_) => Flow::Earned(item),
-        Item::Dividends(_, _, _) => Flow::Earned(item),
-        _ => match deferred(f, changes) {
-            Some(c) => {
-                let amount = cents(&h.market, Some(c));
-                let plan = c.account;
-                Flow::Income(item, Some(Deferral { plan, amount }))
-            }
-            None => Flow::Income(item, None),
-        },
-    }
 }
 
 fn ordinary(w: Wrapper) -> bool {
@@ -165,8 +150,44 @@ fn paid(
     h
 }
 
+/// What of pay goes straight into an RRSP is contributed.
+fn contributed(mut h: Household, f: &Facts, who: Person, changes: &Vec<Change>) -> Household {
+    let mut i = 0;
+    while i < changes.len() {
+        let c = changes[i];
+        let (w, n) = (f.wrapper[c.account], cents(&h.market, Some(c)));
+        assert!(c.amount <= 0 || !same_wrapper(w, Wrapper::Ira));
+        let rrsp = same_wrapper(w, Wrapper::Rrsp);
+        if 0 < c.amount && rrsp {
+            h = paid(h, f, who, c.account, n, Flow::Contributed);
+        }
+        i += 1;
+    }
+    h
+}
+
+/// Income arrives in an account: pay, or what something in it earns.
+fn received(
+    h: Household,
+    f: &Facts,
+    item: Item,
+    who: Person,
+    account: Account,
+    changes: &Vec<Change>,
+) -> Household {
+    let n = pay_in(&h.market, changes);
+    match item {
+        Item::Interest(_) => paid(h, f, who, account, n, Flow::Earned(item)),
+        Item::Dividends(_, _, _) => paid(h, f, who, account, n, Flow::Earned(item)),
+        _ => {
+            let flow = Flow::Income(item, deferred(&h, f, changes));
+            contributed(paid(h, f, who, account, n, flow), f, who, changes)
+        }
+    }
+}
+
 /// Money leaves a plan, or joins one. We refuse a move from one plan straight into
-/// another, which would be taxed as if it were withdrawn (`Facts.payment`).
+/// another, which would be taxed as if it were withdrawn (`Facts.payments`).
 fn moved(h: Household, f: &Facts, p: Change, c: Change) -> Household {
     assert!(law::may_pay(&h, f, p.account));
     let n = cents(&h.market, Some(p));
@@ -177,6 +198,7 @@ fn moved(h: Household, f: &Facts, p: Change, c: Change) -> Household {
     } else if ordinary(f.wrapper[c.account]) {
         h
     } else {
+        assert!(!same_wrapper(f.wrapper[c.account], Wrapper::Ira));
         let who = h.owner[c.account];
         paid(h, f, who, c.account, n, Flow::Contributed)
     }
@@ -351,10 +373,7 @@ fn note(mut h: Household, f: &Facts, word: Word, changes: &Vec<Change>) -> House
     let got = came(changes);
     match word {
         Word::Received(item, who) => match got {
-            Some(c) => {
-                let (n, flow) = (pay_in(&h.market, changes), income(&h, f, item, changes));
-                paid(h, f, who, c.account, n, flow)
-            }
+            Some(c) => received(h, f, item, who, c.account, changes),
             None => h,
         },
         Word::Withheld(c, year, who) => {

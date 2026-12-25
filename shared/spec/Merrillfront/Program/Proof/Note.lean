@@ -105,8 +105,9 @@ theorem canadian_is {n z : U128} (told : Told g f) (prices : Prices m.sell e.mar
   change ⌊(n.val : ℚ) / e.market.sell f.loonie⌋ = _
   rw [told.loonie, prices _ _ hp, price_eq, hz, ha, div_div_eq_mul_div]; exact_mod_cast this
 
-theorem find_fold {α : Type} (p : α → Bool) (l : List α) : l.foldl (fun t c => if t.isNone && p c then some c else t) none = l.find? p := by
-  have : ∀ t : Option α, l.foldl (fun t c => if t.isNone && p c then some c else t) t = t.or (l.find? p) := by
+theorem find_fold {α β : Type} (p : α → Bool) (g : α → β) (l : List α) :
+    l.foldl (fun t c => if t.isNone && p c then some (g c) else t) none = (l.find? p).map g := by
+  have : ∀ t : Option β, l.foldl (fun t c => if t.isNone && p c then some (g c) else t) t = t.or ((l.find? p).map g) := by
     induction l with
     | nil => simp
     | cons a l ih => intro t; rw [List.foldl_cons, ih]; cases t <;> by_cases h : p a <;> simp [h]
@@ -115,14 +116,14 @@ theorem find_fold {α : Type} (p : α → Bool) (l : List α) : l.foldl (fun t c
 theorem came_find {o : Option household.Change} (run : act.came cs = .ok o) : o = cs.val.find? (0 < ·.amount.val) := by
   have := fold_loop cs.val (·.2.val) (·.1) id (fun t c => if t.isNone && 0 < c.amount.val then some c else t)
     (by rintro ⟨_, _⟩ o; runs act.came_loop.body core.option.Option.is_none) run
-  simp only [id, find_fold] at this; exact this
+  simp only [id, find_fold _ fun c => c, Option.map_id'] at this; exact this
 theorem came_is {o : Option household.Change} (all : e.changes = changes cs) (run : act.came cs = .ok o) : came e = o.map change := by
   rw [came_find run, came, all, changes, List.find?_map]; rfl
 
 theorem went_find {o : Option household.Change} (run : act.went cs = .ok o) : o = cs.val.find? (·.amount.val < 0) := by
   have := fold_loop cs.val (·.2.val) (·.1) id (fun t c => if t.isNone && c.amount.val < 0 then some c else t)
     (by rintro ⟨_, _⟩ o; runs act.went_loop.body core.option.Option.is_none) run
-  simp only [id, find_fold] at this; exact this
+  simp only [id, find_fold _ fun c => c, Option.map_id'] at this; exact this
 theorem went_is {o : Option household.Change} (all : e.changes = changes cs) (run : act.went cs = .ok o) : went e = o.map change := by
   rw [went_find run, went, all, changes, List.find?_map]; rfl
 
@@ -159,13 +160,18 @@ theorem plan_is {x : taxes.Wrapper} {o : Option taxes.us.Deferring} (run : taxes
     o.isSome = (RustTaxes.wrapper x).deferring.isSome := by
   cases x <;> simp [taxes.returns.deferring] at run <;> subst run <;> rfl
 
-theorem deferred_is {o : Option household.Change} (told : Told g f) (all : e.changes = changes cs) (run : act.deferred g cs = .ok o) :
-    (e.changes.filter (0 < ·.amount)).find? (fun c => (f.wrapper c.account).deferring.isSome) = o.map change := by
-  have := fold_loop cs.val (·.2.val) (·.1) id
-    (fun t c => if t.isNone && (0 < c.amount.val ∧ (f.wrapper c.account.val).deferring.isSome) then some c else t)
-    (by rintro ⟨_, _⟩ o; have := @plan_is; have := told.wrapper; runs act.deferred_loop.body core.option.Option.is_none, core.option.Option.is_some) run
-  simp only [id, find_fold] at this
-  rw [this, List.find?_filter, all, changes, List.find?_map]; congr 2
+theorem deferred_is {o : Option taxes.Deferral} (told : Told g f) (prices : Prices r.market.sell e.market.sell) (all : e.changes = changes cs)
+    (run : act.deferred r g cs = .ok o) :
+    ((e.changes.filter (0 < ·.amount)).find? fun c => (f.wrapper c.account).deferring.isSome).map (fun (c : Change) => ⟨c.account, (cents e c).toNat⟩) =
+      o.map RustTaxes.deferral := by
+  have := fold_loop cs.val (·.2.val) (·.1.map RustTaxes.deferral) (·.map RustTaxes.deferral)
+    (fun t c => if t.isNone && (0 < c.amount.val ∧ (f.wrapper c.account.val).deferring.isSome) then
+      some ⟨c.account.val, (cents e (some (change c))).toNat⟩ else t)
+    (by
+      rintro ⟨_, _⟩ o; have := @plan_is; have := told.wrapper; have := @cents_is r.market e
+      runs act.deferred_loop.body core.option.Option.is_none, core.option.Option.is_some, Option.map, RustTaxes.deferral) run
+  rw [Option.map_none, find_fold _ fun c => _] at this
+  rw [this, List.find?_filter, all, changes, List.find?_map, Option.map_map]; rfl
 
 theorem sum_filter {α : Type} (p : α → Bool) (n : α → ℕ) (l : List α) : ((l.filter p).map n).sum = (l.map fun a => if p a then n a else 0).sum := by
   induction l with
@@ -295,7 +301,7 @@ def yearAt (years : alloc.vec.Vec household.Year) (i : ℕ) : household.Year := 
 
 /-- `year_next`, but for the prices. -/
 structure Follows (f : Facts) (h : Household) (e : Event) (year : ℕ) (a b : household.Year) : Prop where
-  payments : b.payments.val.map payment = a.payments.val.map payment ++ if e.month / 12 = year then (f.payment h.history e).toList else []
+  payments : b.payments.val.map payment = a.payments.val.map payment ++ if e.month / 12 = year then f.payments h.history e else []
   sales : b.sales.val.map (fun s => (sale s, (s.replaced.val : ℤ))) = (a.sales.val.map fun s => (sale s, (s.replaced.val : ℤ) + replaces f e (sale s))) ++
     if e.month / 12 = year then ((f.sale h.history e).map fun s => (s, f.replaced h s)).toList else []
   held : ∀ c p, amount (entry b.held.val (slot c) p) =
@@ -325,17 +331,35 @@ theorem this_year_is {y : Usize} (run : act.this_year r g = .ok y) : g.first.val
   revert run; unfold act.this_year; back'; rintro ⟨a, ⟨-, ha⟩, b, hb, rfl⟩
   rw [size]; omega
 
-theorem paid_is {p a : Usize} {n : U128} {fl : taxes.Flow} (run : act.paid r g p a n fl = .ok r') : ∃ (y : Usize) (o : household.Year) (v : _),
-    r.years.val[y.val]? = some o ∧ g.first.val + y.val = r.month.val / 12 ∧ r' = { r with years := r.years.set y { o with payments := v } } ∧
-    v.val.map payment = o.payments.val.map payment ++ [⟨p.val, day r.month.val, a.val, n.val, RustTaxes.flow fl⟩] := by
+/-- A year has so many more payments, and nothing else changes. -/
+def Gains (l : List (Merrillfront.Payment Person Account Item)) (a b : household.Year) : Prop :=
+  ∃ v, b = { a with payments := v } ∧ v.val.map payment = a.payments.val.map payment ++ l
+
+/-- So much is paid today. -/
+def Pays (f : Facts) (l : List (Merrillfront.Payment Person Account Item)) (r r' : household.Household) : Prop :=
+  ∃ ys, r' = { r with years := ys } ∧ ∀ i, Gains (if r.month.val / 12 = f.first + i then l else []) (yearAt r.years i) (yearAt ys i)
+
+theorem Pays.none : Pays f [] r r := ⟨_, rfl, fun i => ⟨(yearAt r.years i).payments, rfl, by simp⟩⟩
+theorem Pays.and {l m} {r₁ r₂ : household.Household} (a : Pays f l r r₁) (b : ∀ ys, r₁ = { r with years := ys } → Pays f m r₁ r₂) :
+    Pays f (l ++ m) r r₂ := by
+  obtain ⟨ys, rfl, a⟩ := a; obtain ⟨zs, rfl, c⟩ := b ys rfl
+  refine ⟨zs, rfl, fun i => ?_⟩
+  obtain ⟨v, hv, a⟩ := a i; obtain ⟨w, hw, c⟩ := c i
+  rw [hv] at hw c
+  exact ⟨w, hw, by rw [c, a]; split <;> simp⟩
+
+theorem paid_is {p a : Usize} {n : U128} {fl : taxes.Flow} (told : Told g f) (run : act.paid r g p a n fl = .ok r') :
+    Pays f [⟨p.val, day r.month.val, a.val, n.val, RustTaxes.flow fl⟩] r r' := by
   revert run; unfold act.paid; back'
   rintro ⟨a1, ⟨-, h1⟩, _, rfl, a2, h2, a3, h3, _, rfl, y, hy, o, _, ⟨ho, rfl⟩, v, hv, rfl⟩
-  refine ⟨y, o, v, ho, this_year_is hy, rfl, ?_⟩
   have small {x : U32} : (UScalar.cast UScalarTy.U128 x).val = x.val := by
     rw [UScalar.cast_val_eq]; apply Nat.mod_eq_of_lt; scalar_tac
-  have := (RustTaxes.Returned.Holding.reads_date (r := ⟨UScalar.cast .U128 a1, UScalar.cast .U128 a3, 1#u128⟩) (d := day r.month.val)
+  have date := (RustTaxes.Returned.Holding.reads_date (r := ⟨UScalar.cast .U128 a1, UScalar.cast .U128 a3, 1#u128⟩) (d := day r.month.val)
     ⟨by rw [small, h1]; rfl, by rw [small, h3, (rem32_inv (by simp)).mp h2]; rfl, rfl⟩).2
-  rw [hv, List.map_append, List.map_singleton, payment, this]
+  have here := this_year_is hy; have first := told.first
+  refine ⟨_, rfl, one_year ho (P := fun i => Gains (if _ = f.first + i then _ else [])) ⟨v, rfl, ?_⟩ fun i ne => ⟨(yearAt r.years i).payments, rfl, ?_⟩⟩
+  · rw [hv, List.map_append, List.map_singleton, payment, date, ite_eq_left (by omega)]
+  · rw [ite_eq_right (by omega)]; simp
 
 /-- An event that is no trade, no withholding and no tax. -/
 structure Plain (f : Facts) (H : List Event) (e : Event) : Prop where
@@ -347,7 +371,7 @@ structure Plain (f : Facts) (H : List Event) (e : Event) : Prop where
 
 /-- Only payments follow from a plain event. -/
 theorem Plain.follows {year : ℕ} {a : household.Year} {v} (p : Plain f h.history e)
-    (pays : v.val.map payment = a.payments.val.map payment ++ if e.month / 12 = year then (f.payment h.history e).toList else []) :
+    (pays : v.val.map payment = a.payments.val.map payment ++ if e.month / 12 = year then f.payments h.history e else []) :
     Follows f h e year a { a with payments := v } where
   payments := pays
   sales := by simp [p.sale, replaces, buys, p.cost]
@@ -360,29 +384,49 @@ theorem Plain.follows {year : ℕ} {a : household.Year} {v} (p : Plain f h.histo
 def Writes (f : Facts) (h : Household) (e : Event) (r r' : household.Household) : Prop :=
   ∃ ys, r' = { r with years := ys } ∧ ∀ i, Follows f h e (f.first + i) (yearAt r.years i) (yearAt ys i)
 
-theorem Plain.writes (p : Plain f h.history e) (none : f.payment h.history e = none) : Writes f h e r r :=
-  ⟨r.years, rfl, fun i => p.follows (v := (yearAt r.years i).payments) (by simp [none])⟩
+theorem Plain.writes {l} (p : Plain f h.history e) (now : e.month = r.month.val) (pays : Pays f l r r') (all : f.payments h.history e = l) :
+    Writes f h e r r' := by
+  obtain ⟨ys, rfl, pays⟩ := pays
+  refine ⟨ys, rfl, fun i => ?_⟩
+  obtain ⟨v, hv, pays⟩ := pays i
+  rw [hv]; exact p.follows (by rw [pays, now, all])
 
-theorem paid_writes {p a : Usize} {n : U128} {fl : taxes.Flow} (told : Told g f) (plain : Plain f h.history e) (now : e.month = r.month.val)
-    (run : act.paid r g p a n fl = .ok r')
-    (pays : f.payment h.history e = some ⟨p.val, day r.month.val, a.val, n.val, RustTaxes.flow fl⟩) : Writes f h e r r' := by
-  obtain ⟨y, o, v, at_, here, rfl, hv⟩ := paid_is run
-  refine ⟨_, rfl, one_year at_ (plain.follows ?_) fun i ne => plain.follows (v := (yearAt r.years i).payments) ?_⟩
-  · rw [hv, pays, ite_eq_left (by rw [now, told.first]; omega)]; rfl
-  · rw [ite_eq_right (by rw [now, told.first]; omega)]; simp
+theorem contributed_is {who : Usize} (told : Told g f) (now : e.month = r.month.val) (prices : Prices r.market.sell e.market.sell)
+    (all : e.changes = changes cs) (run : act.contributed r g who cs = .ok r') :
+    Pays f (((e.changes.filter (0 < ·.amount)).filter fun c => f.wrapper c.account = .rrsp).map fun (c : Change) =>
+      ⟨who.val, day e.month, c.account, (cents e c).toNat, .contributed⟩) r r' := by
+  have := list_loop cs.val (·.2.val) (fun s l y => e.month = s.1.month.val → Prices s.1.market.sell e.market.sell →
+      Pays f ((((l.map change).filter (0 < ·.amount)).filter fun c => f.wrapper c.account = .rrsp).map fun (c : Change) =>
+        ⟨who.val, day e.month, c.account, (cents e c).toNat, .contributed⟩) s.1 y) (by
+    rintro ⟨r, i⟩ o; unfold act.contributed_loop.body; simp only [Reading.same_wrapper]; back
+    rintro (⟨h, c, hc, w, hw, n, hn, _, -, b, rrsp, r₁, run, j, hj, rfl⟩ | ⟨h, rfl⟩)
+    · refine ⟨c, hc, hj, fun l y ih now prices => ?_⟩
+      have w_is := told.wrapper _ _ hw
+      have n_is := cents_is prices hn
+      rw [← w_is] at rrsp; change decide (_ = Wrapper.rrsp) = _ at rrsp
+      rcases run with ⟨pos, ⟨yes, run⟩ | ⟨no, rfl⟩⟩ | ⟨neg, rfl⟩
+      · have is : f.wrapper c.account.val = .rrsp := by simpa [yes] using rrsp
+        have := (paid_is told run).and fun ys same => by subst same; exact ih now prices
+        simp only [Option.map_some, change] at n_is
+        simpa [change, pos, is, n_is, now, RustTaxes.flow] using this
+      · have is : f.wrapper c.account.val ≠ .rrsp := by simpa [no] using rrsp
+        simpa [change, pos, is] using ih now prices
+      · simpa [change, neg] using ih now prices
+    · exact ⟨by simpa using h, fun _ _ => .none⟩) run now prices
+  rw [all]; exact this
 
-theorem income_is {i : taxes.Item} {fl : taxes.Flow} (told : Told g f) (prices : Prices r.market.sell e.market.sell) (all : e.changes = changes cs)
-    (run : act.income r g i cs = .ok fl) : RustTaxes.flow fl = match RustTaxes.item i with
-      | .interest _ | .dividends .. => .earned (RustTaxes.item i)
-      | _ => .income (RustTaxes.item i) (((e.changes.filter (0 < ·.amount)).find? fun c => (f.wrapper c.account).deferring.isSome).map
-          fun (c : Change) => ⟨c.account, (cents e c).toNat⟩) := by
-  revert run; unfold act.income
-  cases i <;> back <;> try (rintro rfl; rfl)
-  all_goals
-    rintro ⟨o, ho, run⟩; rw [deferred_is told all ho]; revert run
-    cases o with
-    | none => back; rintro rfl; rfl
-    | some c => back; rintro ⟨n, hn, rfl⟩; have := cents_is prices hn; simp [RustTaxes.flow, RustTaxes.item, RustTaxes.deferral, change] at this ⊢; rw [this]; rfl
+/-- Pay, or what something in an account earns. -/
+theorem received_is {H : List Event} {i : taxes.Item} {who : Usize} {c : household.Change} (told : Told g f) (now : e.month = r.month.val)
+    (prices : Prices r.market.sell e.market.sell) (all : e.changes = changes cs) (word : e.word = .received (RustTaxes.item i) who.val)
+    (came : came e = some (change c)) (run : act.received r g i who c.account cs = .ok r') : Pays f (f.payments H e) r r' := by
+  revert run; unfold act.received; back; rintro ⟨n, hn, run⟩
+  have n_is := pay_in_is prices all hn
+  simp only [Facts.payments, word, came]
+  cases i <;> revert run <;> back <;> intro run <;> first
+    | (have := paid_is told run; rw [← n_is, ← now] at this; exact this)
+    | (obtain ⟨o, ho, r₁, first, rest⟩ := run
+       have := (paid_is told first).and fun ys same => by subst same; exact contributed_is told now prices all rest
+       rw [RustTaxes.flow, ← deferred_is told prices all ho, ← n_is, ← now] at this; exact this)
 
 theorem ordinary_is {x : taxes.Wrapper} {b : Bool} (run : act.ordinary x = .ok b) : b = decide (RustTaxes.wrapper x = .ordinary) := by
   cases x <;> simp [act.ordinary] at run <;> subst run <;> rfl
@@ -431,56 +475,51 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
   | Died => exact absurd rfl (alive _)
   | Other n =>
     simp at run; subst run
-    exact Plain.writes ⟨rfl, rfl, by simp [word], by simp [word], by simp [word]⟩ rfl
+    exact Plain.writes ⟨rfl, rfl, by simp [word], by simp [word], by simp [word]⟩ month .none rfl
   | Received i who =>
     have plain : Plain f h.history (event h (.Received i who) cs) := ⟨rfl, rfl, by simp [word], by simp [word], by simp [word]⟩
     cases got with
-    | none => simp at run; subst run; exact plain.writes (by simp [Facts.payment, word, in_])
+    | none => simp at run; subst run; exact plain.writes month .none (by simp [Facts.payments, word, in_])
     | some c =>
-      revert run; back; rintro ⟨n, hn, fl, hfl, run⟩
-      refine paid_writes told plain month run ?_
-      have n_is := pay_in_is (e := event h (.Received i who) cs) is.sell rfl hn
-      have fl_is := income_is (e := event h (.Received i who) cs) told is.sell rfl hfl
-      simp only [Facts.payment, word, in_, Option.map_some]
-      rw [n_is, fl_is]; simp only [month]; rfl
+      exact plain.writes month (received_is told month is.sell rfl rfl (in_.trans (Option.map_some ..)) run) rfl
   | Move =>
     have plain : Plain f h.history (event h .Move cs) := ⟨rfl, rfl, by simp [word], by simp [word], by simp [word]⟩
     rcases gone with _ | p
-    · simp at run; subst run; exact plain.writes (by simp [Facts.payment, word, out])
+    · simp at run; subst run; exact plain.writes month .none (by simp [Facts.payments, word, out])
     rcases got with _ | c
-    · simp at run; subst run; exact plain.writes (by simp [Facts.payment, word, in_])
-    revert run; unfold act.moved; back; rintro ⟨_, -, _, -, n, hn, x, hx, o, ho, run⟩
+    · simp at run; subst run; exact plain.writes month .none (by simp [Facts.payments, word, in_])
+    revert run; unfold act.moved; simp only [Reading.same_wrapper]; back; rintro ⟨_, -, _, -, n, hn, x, hx, o, ho, run⟩
     have n_is := cents_is (e := event h .Move cs) is.sell hn
     have wp := told.wrapper _ _ hx
     have pen := Reading.pension ho
     rcases run with ⟨some, _, -, _, -, _, -, who, hwho, v, hv, all, hall, run⟩ | ⟨none, x', hx', b, hb, run⟩
     all_goals simp only [Option.map_some] at n_is out in_; unfold change at n_is out in_
-    · refine paid_writes told plain month run ?_
+    · refine plain.writes month (paid_is told run) ?_
       have w_is := worth_is (e := event h .Move cs) (H := h.history) (a := p.account.val) is.sell
         (fun x => (is.owns _ x).trans (by rw [row hv])) hall
-      simp only [Facts.payment, word, out, in_]
+      simp only [Facts.payments, word, out, in_]
       rw [ite_eq_left (by rw [show f.wrapper p.account.val = _ from wp, ← pen]; exact some), n_is, w_is,
         show f.owner _ p.account.val = _ from is.owner _ _ hwho, month]; rfl
     · have not_pension : ¬ (f.wrapper p.account.val).pension.isSome := by
         rw [show f.wrapper p.account.val = _ from wp, ← pen]; exact none
       have ord := ordinary_is hb
       rw [← told.wrapper _ _ hx'] at ord
-      rcases run with ⟨yes, rfl⟩ | ⟨no, who, hwho, run⟩
-      · refine plain.writes ?_
-        simp only [Facts.payment, word, out, in_]
+      rcases run with ⟨yes, rfl⟩ | ⟨no, _, _, _, -, who, hwho, run⟩
+      · refine plain.writes month .none ?_
+        simp only [Facts.payments, word, out, in_]
         rw [ite_eq_right not_pension, ite_eq_left (by simpa [yes] using ord)]
-      · refine paid_writes told plain month run ?_
-        simp only [Facts.payment, word, out, in_]
+      · refine plain.writes month (paid_is told run) ?_
+        simp only [Facts.payments, word, out, in_]
         rw [ite_eq_right not_pension, ite_eq_right (by simpa [no] using ord), n_is,
           show f.owner _ c.account.val = _ from is.owner _ _ hwho, month]; rfl
   | Gave =>
     have plain : Plain f h.history (event h .Gave cs) := ⟨rfl, rfl, by simp [word], by simp [word], by simp [word]⟩
     rcases gone with _ | p
-    · simp at run; subst run; exact plain.writes (by simp [Facts.payment, word, out])
+    · simp at run; subst run; exact plain.writes month .none (by simp [Facts.payments, word, out])
     revert run; back; rintro ⟨who, hwho, n, hn, run⟩
     have n_is := cents_is (e := event h .Gave cs) is.sell hn
-    refine paid_writes told plain month run ?_
-    simp only [Facts.payment, word, out, Option.map_some]
+    refine plain.writes month (paid_is told run) ?_
+    simp only [Facts.payments, word, out, Option.map_some]
     simp only [Option.map_some] at n_is
     rw [n_is, ← is.owner _ _ hwho, month]; rfl
   | Withheld c year who =>
@@ -489,7 +528,7 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
     rw [← out] at n_is
     have here := this_year_is hy
     refine ⟨_, rfl, one_year ho ⟨?_, ?_, ?_, ?_, ?_, rfl⟩ fun i ne => ⟨?_, ?_, ?_, ?_, ?_, rfl⟩⟩
-    · simp [Facts.payment, word]
+    · simp [Facts.payments, word]
     · simp [Facts.sale, replaces, buys, Facts.cost, word]
     · intro c' p
       rw [country_is hs] at hv
@@ -503,7 +542,7 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
         simp [k, slot_inj, this]
     · simp [word]
     · simp [word]
-    · simp [Facts.payment, word]
+    · simp [Facts.payments, word]
     · simp [Facts.sale, replaces, buys, Facts.cost, word]
     · intro c' p
       have : ¬ year.val = f.first + i := by rw [told.first]; omega
@@ -516,7 +555,7 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
     rw [← out] at n_is
     have here := this_year_is hy
     refine ⟨_, rfl, one_year ho ⟨?_, ?_, ?_, ?_, ?_, rfl⟩ fun i ne => ⟨?_, ?_, ?_, ?_, ?_, rfl⟩⟩
-    · simp [Facts.payment, word]
+    · simp [Facts.payments, word]
     · simp [Facts.sale, replaces, buys, Facts.cost, word]
     · simp [word]
     · intro p
@@ -526,7 +565,7 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
       · subst k; simp [amount, hm, ht, n_is, word, this]
       · simp [k, Ne.symm k, word]
     · simp [word]
-    · simp [Facts.payment, word]
+    · simp [Facts.payments, word]
     · simp [Facts.sale, replaces, buys, Facts.cost, word]
     · simp [word]
     · intro p
@@ -537,7 +576,7 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
     revert run; back'; rintro ⟨i, hi, _, rfl, u, hu, n, hn, o, _, ⟨ho, rfl⟩, s, hs, m, hm, t, ht, a, ⟨-, rfl⟩, rfl⟩
     have n_is := total_is hn; rw [unit_is told hu] at n_is
     refine ⟨_, rfl, one_year ho ⟨?_, ?_, ?_, ?_, ?_, rfl⟩ fun i' ne => ⟨?_, ?_, ?_, ?_, ?_, rfl⟩⟩
-    · simp [Facts.payment, word]
+    · simp [Facts.payments, word]
     · simp [Facts.sale, replaces, buys, Facts.cost, word]
     · simp [word]
     · simp [word]
@@ -550,7 +589,7 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
       by_cases k : c' = country c
       · subst k; simp [(List.getElem?_eq_some_iff.mp hm).2, ht, word, this, n_is, le]
       · simp [slot_inj, Ne.symm k, word]
-    · simp [Facts.payment, word]
+    · simp [Facts.payments, word]
     · simp [Facts.sale, replaces, buys, Facts.cost, word]
     · simp [word]
     · simp [word]

@@ -183,8 +183,8 @@ theorem same_ {year : ℕ} (lived : Lived f h year) (now : h'.history = h.histor
 theorem Same.returns {year y : ℕ} (same : Same f h h' year) (told : Lawful g f) (begun : f.first ≤ y) (past : y ≤ year) (k : f.Member → Carry Account) :
     f.returns h' y k = f.returns h y k := by
   have figures := told.near fun z lo hi => same.prices z lo (hi.trans past)
-  have paid := congrArg (List.filterMap fun (b, e) => (f.payment b e).bind fun x => (f.member? x.person).map ({ x with person := · })) (same.paid y past)
-  simp only [during, List.filterMap_map] at paid
+  have paid := congrArg (List.flatMap fun (b, e) => (f.payments b e).filterMap fun x => (f.member? x.person).map ({ x with person := · })) (same.paid y past)
+  simp only [during, List.flatMap_map] at paid
   unfold Facts.returns Facts.usLaw Facts.canadaLaw Facts.dollar
   simp only [same.sales y past, figures, same.prices y begun past, fun p => same.died p y (by omega), fun p => same.died p (y + 1) (by omega)]
   congr 1
@@ -221,7 +221,24 @@ theorem set_kept {years : alloc.vec.Vec household.Year} {y : Usize} {a b : house
   rw [List.getElem?_map, List.getElem?_map, put b at_]; split <;> simp_all
 
 theorem paid_still {p a : Usize} {n : U128} {fl : taxes.Flow} (run : act.paid r g p a n fl = .ok r') : Still r r' := by
-  obtain ⟨y, o, v, ho, -, rfl, -⟩ := paid_is run; exact ⟨rfl, set_kept ho⟩
+  revert run; unfold act.paid; back
+  rintro ⟨_, -, _, -, _, -, _, -, _, -, _, -, o, _, ⟨ho, rfl⟩, v, -, rfl⟩; exact ⟨rfl, set_kept ho⟩
+
+theorem contributed_still {who : Usize} {cs : alloc.vec.Vec household.Change} (run : act.contributed r g who cs = .ok r') : Still r r' := by
+  refine list_loop cs.val (·.2.val) (fun s _ y => Still s.1 y) ?_ run
+  rintro ⟨r, i⟩ o; unfold act.contributed_loop.body; simp only [Reading.same_wrapper]; back
+  rintro (⟨h, c, hc, _, -, _, -, _, -, _, -, r₁, run, j, hj, rfl⟩ | ⟨h, rfl⟩)
+  · refine ⟨c, hc, hj, fun _ _ rest => ?_⟩
+    rcases run with ⟨-, ⟨-, run⟩ | ⟨-, rfl⟩⟩ | ⟨-, rfl⟩
+    exacts [⟨rest.1.trans (paid_still run).1, rest.2.trans (paid_still run).2⟩, rest, rest]
+  · exact ⟨by simpa using h, rfl, rfl⟩
+
+theorem received_still {i : taxes.Item} {who a : Usize} {cs : alloc.vec.Vec household.Change} (run : act.received r g i who a cs = .ok r') : Still r r' := by
+  revert run; unfold act.received
+  cases i <;> back <;> rintro ⟨_, -, run⟩ <;> first
+    | exact paid_still run
+    | (obtain ⟨_, -, r₁, first, rest⟩ := run
+       exact ⟨(contributed_still rest).1.trans (paid_still first).1, (contributed_still rest).2.trans (paid_still first).2⟩)
 
 theorem replace_in_kept {years ys : alloc.vec.Vec household.Year} {y x : Usize} {month : U32} {n : U128} (run : act.replace_in years y x month n = .ok ys) :
     ys.val.map ofLaw = years.val.map ofLaw := by
@@ -251,13 +268,13 @@ theorem note_still {w : household.Word} {cs : alloc.vec.Vec household.Change} (r
   revert run; unfold act.note; back
   rintro ⟨gone, -, got, -, run⟩; revert run
   cases w with
-  | Received => cases got <;> back <;> [(rintro rfl; exact ⟨rfl, rfl⟩); (rintro ⟨_, -, _, -, run⟩; exact paid_still run)]
+  | Received => cases got <;> back <;> [(rintro rfl; exact ⟨rfl, rfl⟩); exact received_still]
   | Withheld => back; rintro ⟨_, -, _, -, _, -, _, -, o, _, ⟨ho, rfl⟩, _, -, _, _, -, _, _, -, _, -, rfl⟩; exact ⟨rfl, set_kept ho⟩
   | Premiums => back; rintro ⟨_, -, _, -, _, -, _, -, o, _, ⟨ho, rfl⟩, _, _, -, _, -, rfl⟩; exact ⟨rfl, set_kept ho⟩
   | Tax => back'; rintro ⟨_, -, _, -, _, -, _, -, o, _, ⟨ho, rfl⟩, _, -, _, -, _, -, _, -, rfl⟩; exact ⟨rfl, set_kept ho⟩
   | Move =>
     cases gone <;> cases got <;> back <;> try (rintro rfl; exact ⟨rfl, rfl⟩)
-    unfold act.moved; back; rintro ⟨_, -, _, -, _, -, _, -, _, -, ⟨-, _, -, _, -, _, -, _, -, _, -, _, -, run⟩ | ⟨-, _, -, _, -, ⟨-, rfl⟩ | ⟨-, _, -, run⟩⟩⟩
+    unfold act.moved; simp only [Reading.same_wrapper]; back; rintro ⟨_, -, _, -, _, -, _, -, _, -, ⟨-, _, -, _, -, _, -, _, -, _, -, _, -, run⟩ | ⟨-, _, -, _, -, ⟨-, rfl⟩ | ⟨-, _, -, _, -, _, -, run⟩⟩⟩
     exacts [paid_still run, ⟨rfl, rfl⟩, paid_still run]
   | Gave => cases gone <;> back <;> [(rintro rfl; exact ⟨rfl, rfl⟩); (rintro ⟨_, -, _, -, run⟩; exact paid_still run)]
   | Died => exact die_still

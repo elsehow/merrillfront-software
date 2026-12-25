@@ -245,7 +245,7 @@ theorem follows_sales {year : ℕ} {a : household.Year} {v} (word : e.word = .bu
     (sales : v.val.map (fun s => (sale s, (s.replaced.val : ℤ))) = (a.sales.val.map fun s => (sale s, (s.replaced.val : ℤ) + replaces f e (sale s))) ++
       if e.month / 12 = year then ((f.sale h.history e).map fun s => (s, f.replaced h s)).toList else []) :
     Follows f h e year a { a with sales := v } := by
-  constructor <;> rcases word with w | ⟨_, _, w⟩ | ⟨_, w⟩ <;> first | exact sales | simp [Facts.payment, w]
+  constructor <;> rcases word with w | ⟨_, _, w⟩ | ⟨_, w⟩ <;> first | exact sales | simp [Facts.payments, w]
 
 theorem buy_is {us ca : U128} (is : Is f r h) (told : Told g f) (one : One e c) (now : e.month = r.month.val) (came : came e = some (change c))
     (cost : f.cost e = some ((us.val : ℤ), (ca.val : ℤ))) (run : act.buy r g c us ca = .ok r') : Reads f h e r r' := by
@@ -597,7 +597,7 @@ theorem die_is {who : Usize} {n : Usize} (is : Is f r h) (told : Told g f) (word
     died := died
     pools := pools_
     bought := fun x => by simp [buys, cost]
-    years := fun i => plain.follows (v := (yearAt r.years i).payments) (by simp [Facts.payment, word])
+    years := fun i => plain.follows (v := (yearAt r.years i).payments) (by simp [Facts.payments, word])
     shares := fun l mem => by
       have := List.mem_map_of_mem (f := fun l => (l.account.val, l.asset.val, l.left.val)) mem
       rw [kept_ _ rfl, List.mem_map] at this

@@ -253,7 +253,7 @@ theorem sold_before {s : Facts.Sale} (mem : s ∈ sold f H) : s.purchase < H.len
 /-! ## A year -/
 
 theorem year_next {h h' : Household} (now : h'.history = h.history ++ [e]) {year : ℕ} {a b : household.Year} (was : YearIs f h year a)
-    (payments : b.payments.val.map payment = a.payments.val.map payment ++ if e.month / 12 = year then (f.payment h.history e).toList else [])
+    (payments : b.payments.val.map payment = a.payments.val.map payment ++ if e.month / 12 = year then f.payments h.history e else [])
     (sales : b.sales.val.map (fun s => (sale s, (s.replaced.val : ℤ))) = (a.sales.val.map fun s => (sale s, (s.replaced.val : ℤ) + replaces f e (sale s))) ++
       if e.month / 12 = year then ((f.sale h.history e).map fun s => (s, f.replaced h s)).toList else [])
     (held : ∀ c p, amount (entry b.held.val (slot c) p) =
@@ -264,7 +264,7 @@ theorem year_next {h h' : Household} (now : h'.history = h.history ++ [e]) {year
     (prices : if e.month / 12 = year then ∃ l, b.prices = some l ∧ Prices l e.market.sell else b.prices = a.prices) :
     YearIs f h' year b where
   payments := by
-    rw [payments, now, during_next, was.payments]; split <;> cases k : f.payment h.history e <;> simp [k]
+    rw [payments, now, during_next, was.payments]; split <;> simp
   sales := by
     have grown := congrArg (List.map fun p : Facts.Sale × ℤ => (p.1, p.2 + replaces f e p.1)) was.sales
     simp only [List.map_map, Function.comp_def] at grown

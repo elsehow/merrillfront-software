@@ -377,10 +377,10 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
   rw [copied fun _ => rfl, Result.ok.injEq] at hw hp; subst hw hp
   have hi : i.val = year := by rw [hi, year_fits begun, ← told.first]
   have now := year_at is ho
-  have paid : (h.history.zipIdx.filter (·.1.month / 12 = year)).filterMap (fun (e, i) =>
-      (f.payment (h.history.take i) e).bind fun x => (f.member? x.person).map ({ x with person := · })) = o.payments.val.filterMap (RustTaxes.payment f.people) := by
+  have paid : (h.history.zipIdx.filter (·.1.month / 12 = year)).flatMap (fun (e, i) =>
+      (f.payments (h.history.take i) e).filterMap fun x => (f.member? x.person).map ({ x with person := · })) = o.payments.val.filterMap (RustTaxes.payment f.people) := by
     have := congrArg (List.filterMap fun x : Merrillfront.Payment Person Account Item => (f.member? x.person).map ({ x with person := · })) now.payments
-    rw [List.filterMap_map, during, List.filterMap_map, List.filterMap_filterMap] at this
+    rw [List.filterMap_map, List.filterMap_flatMap, during, List.flatMap_map] at this
     exact this.symm
   have figures := told.figures is hf
   refine (engine_is (X := ⟨_, _, _, _, _, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (caGains := ?caGains) (sales := ?sales) ?page ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_

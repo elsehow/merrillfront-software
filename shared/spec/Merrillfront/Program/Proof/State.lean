@@ -122,7 +122,7 @@ def unit (f : Facts) : Country → Asset
 
 /-- The Rust's record `y` is what the law reads of a year. What follows from its returns, `closed`, is for the law's own proof. -/
 structure YearIs (f : Facts) (h : Household) (year : ℕ) (y : household.Year) : Prop where
-  payments : y.payments.val.map payment = (during h.history year).filterMap fun (before, e) => f.payment before e
+  payments : y.payments.val.map payment = (during h.history year).flatMap fun (before, e) => f.payments before e
   sales : y.sales.val.map (fun s => (sale s, (s.replaced.val : ℤ))) =
     ((sold f h.history).filter (·.month / 12 = year)).map fun s => (s, f.replaced h s)
   held : ∀ c p, Facts.held h (.withheld c year p) = amount (entry y.held.val (slot c) p)
