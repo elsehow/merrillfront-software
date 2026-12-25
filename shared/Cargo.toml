@@ -23,7 +23,6 @@ rust_decimal = { version = "1", features = ["serde"] }
 chrono       = { version = "0.4", features = ["serde"] }
 serde        = { version = "1", features = ["derive"] }
 serde_json   = { version = "1", features = ["float_roundtrip"] }
-smol_str     = { version = "0.2", features = ["serde"] }
 thiserror    = "1"
 sha2         = "0.10"
 
@@ -33,9 +32,6 @@ codegen-units = 1
 
 # The proofs are about what Aeneas says this Rust means, and Aeneas says an integer
 # overflow panics. So it panics in a release build too, rather than wrapping.
-[profile.release.package.books]
-overflow-checks = true
-
 [profile.release.package.taxes]
 overflow-checks = true
 

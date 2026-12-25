@@ -11,7 +11,7 @@ The tax program never uses the forecast.
 
 | Program | What it answers | Operations |
 |---|---|---|
-| `finplan-tax` | Tax questions about a household's facts. | `canadian_pools`, `canadian_opening_basis`, `year` (see `shared/docs/tax-program.md`) |
+| `finplan-tax` | What one year's returns come to in both countries. | `year` (see `shared/docs/tax-program.md`) |
 | `finplan-forecast` | What the policy does today: its trades, the bills, and the tax before and after. And how each of many numbered lives goes, given a world, a policy and a household: what each line of spending asked and got, the months it was short, wealth, taxes, what changed and when, and what is left after the last death. | None: the request is the question. |
 
 ### `finplan-forecast`

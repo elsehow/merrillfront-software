@@ -73,3 +73,17 @@ fn the_proof_is_about_this_household() {
         ],
     );
 }
+
+/// Each public function of the paydays has a proof (`Coverage.lean`).
+#[test]
+fn the_paydays_have_proof_links() {
+    let index = include_str!("../../../spec/Coverage.lean");
+    let source = include_str!("../../../spec/taxes/src/paying.rs");
+    for line in source.lines() {
+        if let Some(name) = line.strip_prefix("pub fn ") {
+            let name = name.split('(').next().unwrap();
+            let row = format!("covers ``taxes.paying.{name} ");
+            assert!(index.contains(&row), "Review proof links for {name}");
+        }
+    }
+}

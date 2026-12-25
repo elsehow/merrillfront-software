@@ -1,13 +1,12 @@
 # The tax program
 
 `finplan-tax` reads one JSON request on standard input and prints one JSON
-result. The `operation` field names the question. Every result is
-`{"schema_version": 1, "engine": "merrillfront-tax", "scope": <operation>, "result": ...}`.
+result. The `operation` field names the question. A result is
+`{"schema_version": 1, "engine": "merrillfront-tax", "scope": "year", "result": ...}`.
 A request the program refuses prints an error and no result.
 
-Operations: `canadian_pools`, `canadian_opening_basis` (Canadian cost
-questions about imported positions) and `year`, whose result also states the
-losses each country carries to the next year.
+There is one operation, `year`, whose result also states the losses each country
+carries to the next year.
 
 ## `year`
 

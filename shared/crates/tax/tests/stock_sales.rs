@@ -1,6 +1,6 @@
 //! Invented cross-border dispositions. All amounts supplied to the trial
 //! are dollars. Each linked row supplies both book gains in common cents.
-use domain::time::Date;
+use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use tax::engine::facet::TaxFacet::*;
 use tax::engine::{
@@ -19,7 +19,7 @@ fn run(rows: Vec<Sale>, bank: i64) -> (TrialYear, Sources) {
         usd_per_cad: Decimal::ONE,
         us_losses: Default::default(),
         people: vec![TrialPerson {
-            born: Date::from_ymd(1980, 1, 1).unwrap(),
+            born: NaiveDate::from_ymd_opt(1980, 1, 1).unwrap(),
             us: vec![(EmploymentSalary, wage), (RealizedLTCGUS, money(us))],
             canada: vec![(EmploymentSalary, wage), (RealizedGainCA, money(ca))],
             canada_losses: Decimal::from(bank),
@@ -104,7 +104,7 @@ fn the_two_credit_limits_use_their_own_tax_and_the_same_sources() {
         usd_per_cad: Decimal::ONE,
         us_losses: Default::default(),
         people: vec![TrialPerson {
-            born: Date::from_ymd(1980, 1, 1).unwrap(),
+            born: NaiveDate::from_ymd_opt(1980, 1, 1).unwrap(),
             us: vec![
                 (EmploymentSalary, wage),
                 (QualifiedDividendUS, dividends),

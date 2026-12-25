@@ -7,7 +7,6 @@ license.workspace      = true
 publish.workspace      = true
 
 [dependencies]
-domain    = { path = "../domain" }
 chrono       = { workspace = true }
 rust_decimal = { workspace = true }
 serde        = { workspace = true }

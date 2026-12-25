@@ -1,12 +1,11 @@
-//! A year as a planner tries it: what the proved engine assesses when an
-//! optimizer, a sequencer or the rebalancer gives what each country would read
-//! of the year, person by person and facet by facet. Short- and long-term gains
-//! keep their declared character.
+//! A year to assess: what the proved engine makes of what each country would read
+//! of it, person by person and facet by facet. Short- and long-term gains keep
+//! their declared character.
 
 use super::facet::TaxFacet;
 use super::figures::dollars;
 use super::{EngineError, Sale, Sources, Tally, input, validate_sales};
-use domain::time::Date;
+use chrono::NaiveDate;
 use rust_decimal::{Decimal, RoundingStrategy};
 use taxes::{canada, currency::half_up, returns::CanadaReturn, us};
 
@@ -15,7 +14,7 @@ use taxes::{canada, currency::half_up, returns::CanadaReturn, us};
 #[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrialPerson {
-    pub born: Date,
+    pub born: NaiveDate,
     /// What the US reads of their year, facet by facet, in US dollars; a gain
     /// is signed.
     #[serde(default)]
