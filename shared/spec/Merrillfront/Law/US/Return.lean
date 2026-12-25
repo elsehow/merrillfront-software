@@ -14,32 +14,22 @@ income, §62's adjusted gross income, §63's taxable income, §1's tax with
 §1(h), the foreign tax credit (§§901, 904), the alternative minimum tax
 (§§55 to 59), the net investment income tax (§1411) and §72(t)'s additional
 tax. Encoded from the statute text, with the 2026 amounts of Rev. Proc.
-2025-32 and Notice 2025-67, which are in the year's rates (`Rates`,
-`rates2026`).
+2025-32, which are in the year's rates (`Rates`, `rates2026`).
 
 **Gross income** (§61(a)) by kind, each member's (`Received`): wages, interest,
 dividends and gains, by where they arise (`Income`); of the dividends, the
 qualified dividends §1(h)(11) taxes as net capital gain; retirement
 distributions, of which the part §72 includes (`Retirement.lean`); and social
 security benefits, of which the part §86 includes (`SocialSecurity.lean`).
-Wages are compensation as paid, before what the member defers out of them
-into a 401(k) or 403(b) or a governmental §457(b) plan; the return excludes
-the deferrals before tax up to the year's limit for each kind of plan, at the
-member's age and, for a catch-up, their wages the year before (§402(e)(3),
-(g)(1); §414(v); §457(a)(1), (b)(2), (c); `Limits.deferralAt`). Designated
-Roth contributions stay in wages (§402A(a)(1)). Each member reports a signed net for each
+Each member reports a signed net for each
 holding period. A joint return combines the members' gains and losses by
 term, including their carryovers. After offsetting opposite signs, the
 remaining short-term gain enters ordinary income and the remaining long-term
 gain enters the preferential rate schedule (§§1(h), 1222).
 
 **Adjusted gross income** (§62(a)) is gross income less the losses §1211(b)
-allows against other income ((a)(3)) and the §219 deduction ((a)(7)): the
-capital losses the gains do not absorb, up to $3,000 ($1,500 separately); the
-IRA contributions each member deducts, up to their deductible
-amount ($7,500 in 2026, and $1,100 more at 50: §219(b)(5)), and in all up to
-the compensation the return includes (§219(b)(1)(B), and on a joint return
-the spouses' together, (c)). **Taxable income** (§63(b)) is adjusted gross
+allows against other income ((a)(3)): the capital losses the gains do not
+absorb, up to $3,000 ($1,500 separately). **Taxable income** (§63(b)) is adjusted gross
 income less the standard deduction ((b)(1)): the basic standard deduction,
 $32,200 on a joint return and $16,100 otherwise in 2026 ((c)(2), (7); Rev.
 Proc. 2025-32 §4.14), and $1,650 for each member who has attained 65 before
@@ -78,16 +68,10 @@ or two separate ones for a married couple (§6013(a)), and one for anyone else.
 A year's returns are assembled from what the household's run reported, with
 each member's status read through the treatment's `view` (`Returns.lean`).
 
-What is proved, for every year's amounts, filing and income:
-
-1. **No member deducts or excludes more than the year's limits**
-   (`Received.excluded_le`): the deferrals excluded at most each
-   kind of plan's limit at the member's age and wages the year before, and at
-   most what was deferred before tax.
-2. **A carried loss is never used twice, and the year's deduction never
-   exceeds its limit** (`Capital.allowed_le`): what the
-   members carry in and lose in the year is what the gains absorb, what
-   (2)(A) counts as deducted, and what is carried out.
+What is proved, for every year's amounts, filing and income: **a carried loss
+is never used twice, and the year's deduction never exceeds its limit**
+(`Capital.allowed_le`). What the members carry in and lose in the year is what
+the gains absorb, what (2)(A) counts as deducted, and what is carried out.
 
 **Not stated, and open** (the Law README): itemized deductions (§63(d), (e)),
 and with them the deduction of foreign income taxes (`Relief.deduction`);
@@ -105,28 +89,17 @@ namespace Merrillfront.Law.US
 /-! ## A member's year -/
 
 /-- **One member's year, as a US return reads it**: income of the credits'
-kinds by where it arises, wages as compensation paid; the qualified dividends
-among the dividends; what they deferred into each kind of plan before tax
-out of their wages from each source (§402(g)(3); §457(a)), designated Roth
-contributions not among them (§402A(a)(1)); the wages the
-employer sponsoring their 401(k) or 403(b) paid them the preceding calendar
-year (§414(v)(7)(A); §1.414(v)-2(a)(2), (b)(4)); the retirement
-distributions, social security benefits (`CanadaUS.benefit` says which),
-tax-exempt interest (§86(b)(2)(B)), the IRA contributions they would deduct
-(§219(a)), and the age they attained before the year closed (§63(f);
-§151(d)(5)(C)(ii); §219(b)(5)(B); §414(v)). -/
+kinds by where it arises; the qualified dividends among the dividends; the
+retirement distributions, social security benefits (`CanadaUS.benefit` says which),
+tax-exempt interest (§86(b)(2)(B)), and the age they attained before the year
+closed (§63(f); §151(d)(5)(C)(ii)). -/
 structure Received where
   income : Income
   qualified : Source → ℕ
   qualified_le : ∀ s, qualified s ≤ income.amount .dividends s
-  deferred : Deferring → Source → ℕ := fun _ _ => 0
-  deferred_le : ∀ s, deferred .elective s + deferred .governmental s ≤ income.amount .wages s := by
-    intro; simp
-  sponsorWages : ℕ := 0
   distributions : List Distribution
   benefits : ℕ
   exemptInterest : ℕ
-  contribution : ℕ
   age : ℕ
   /-- The member's net capital loss realized in the year, in full, if their
   gains came to less than nothing. -/
@@ -147,7 +120,6 @@ structure Received where
 
 /-- What a return reads of its members, added up. -/
 structure Totals where
-  /-- Wages: the compensation §219 counts. -/
   wages : ℕ
   /-- Other income at §1's rates: interest, dividends that are not qualified,
   pensions and benefits given as included, and the part of retirement
@@ -159,7 +131,6 @@ structure Totals where
   capital : Capital
   benefits : ℕ
   exempt : ℕ
-  contributions : ℕ
   /-- §1411(c): interest, dividends, gains, and the part of a Canadian
   plan's distribution included, which §1411(c)(5) does not exclude (**our
   reading**); the return takes off what the losses absorb of the gains and
@@ -188,11 +159,11 @@ structure Totals where
 
 namespace Totals
 
-def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, 0, 0, fun _ _ => 0, fun _ _ => 0, 0, 0, 0, 0, 0⟩
+def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, 0, fun _ _ => 0, fun _ _ => 0, 0, 0, 0, 0, 0⟩
 
 def add (t u : Totals) : Totals :=
   ⟨t.wages + u.wages, t.ordinary + u.ordinary, t.qualified + u.qualified, t.capital.add u.capital,
-    t.benefits + u.benefits, t.exempt + u.exempt, t.contributions + u.contributions, t.investment + u.investment,
+    t.benefits + u.benefits, t.exempt + u.exempt, t.investment + u.investment,
     t.early + u.early, t.aged + u.aged, fun c s => t.foreign c s + u.foreign c s,
     fun c s => t.preferredIn c s + u.preferredIn c s, t.cash + u.cash, t.currencyLoss + u.currencyLoss,
     t.foreignLoss + u.foreignLoss, t.ownIncome + u.ownIncome, t.ownGain + u.ownGain⟩
@@ -210,28 +181,13 @@ namespace Received
 
 def qualifiedTotal (m : Received) : ℕ := sumOf Source.all m.qualified
 
-/-- **The deferrals excluded from gross income** (§402(g)(1)(A); §457(a)(1),
-(b)(2)), of what was deferred into a kind of plan out of wages from a source:
-all of it while the year's deferrals into that kind are within the limit
-(`Limits.deferralAt`), and otherwise its share of the limit, rounded down to a
-cent. §402(g)(2)(A)(i) lets the member allocate an excess among the plans;
-the share is **our reading** of how it falls on wages from each source. -/
-def excludedAt (l : Limits) (m : Received) (k : Deferring) (s : Source) : ℕ :=
-  min (m.deferred k s) (share (l.deferralAt k m.age m.sponsorWages) (m.deferred k s) (sumOf Source.all (m.deferred k)))
-
-/-- The deferrals excluded out of wages from a source, of both kinds. -/
-def excludedFrom (l : Limits) (m : Received) (s : Source) : ℕ :=
-  m.excludedAt l .elective s + m.excludedAt l .governmental s
-
 /-- Passive (Form 1116 instructions), sourced by tax home (§988(a)(3)(A)). -/
 def currencyIn (m : Received) (c : Category) (s : Source) : ℕ :=
   if c = .passive ∧ s = (if m.currencyAbroad then .canada else .us) then m.currencyGain else 0
 
-/-- **What one member's year adds to a return**, at the year's limits: wages
-less the deferrals excluded, and the IRA contribution up to the deductible
-amount (§219(b)(1)(A), (5)). -/
-def totals (l : Limits) (m : Received) : Totals where
-  wages := (m.income.sum fun k _ => k == .wages) - sumOf Source.all (m.excludedFrom l)
+/-- **What one member's year adds to a return.** -/
+def totals (m : Received) : Totals where
+  wages := m.income.sum fun k _ => k == .wages
   ordinary := m.income.sum (fun k _ => k == .interest || k == .dividends || k == .pensions || k == .benefits) -
     m.qualifiedTotal +
     sumOf m.distributions Distribution.taxable + m.currencyGain
@@ -243,12 +199,11 @@ def totals (l : Limits) (m : Received) : Totals where
     long := m.loss + m.carried.long }
   benefits := m.benefits
   exempt := m.exemptInterest
-  contributions := min m.contribution (l.iraAt m.age)
   investment := netInvestmentIncome m.income +
     (sumOf m.distributions fun d => match d.plan with | .canadian _ => d.taxable | _ => 0) + m.currencyGain + m.shortGain
   early := sumOf m.distributions Distribution.early
   aged := if 65 ≤ m.age then 1 else 0
-  foreign c s := foreignIn m.income c s - (if c = .general then m.excludedFrom l s else 0) +
+  foreign c s := foreignIn m.income c s +
     (sumOf m.distributions fun d => if d.category = c ∧ d.source = s then d.taxable else 0) + m.currencyIn c s +
     (if c = .passive ∧ s = m.gainAt then m.shortGain else 0)
   preferredIn c s := if c = .passive then m.qualified s + m.income.sum (fun k s' => k == .gains && s' == s) else 0
@@ -260,33 +215,14 @@ def totals (l : Limits) (m : Received) : Totals where
 
 /-- What a foreign loss reduces first, besides the gains of sales, is the return's passive income arising in
 Canada (`Totals.foreign`), before any loss. -/
-theorem totals_ownIncome (l : Limits) (m : Received) :
-    (m.totals l).ownIncome = (m.totals l).foreign .passive .canada := by
+theorem totals_ownIncome (m : Received) : m.totals.ownIncome = m.totals.foreign .passive .canada := by
   simp [totals, eq_comm]
-
-/-- **No deferral is excluded past the year's limit for its kind of plan**, at
-the member's age and wages the year before, nor past what was deferred
-before tax. -/
-theorem excluded_le (l : Limits) (m : Received) (k : Deferring) :
-    sumOf Source.all (m.excludedAt l k) ≤ l.deferralAt k m.age m.sponsorWages ∧ ∀ s, m.excludedAt l k s ≤ m.deferred k s := by
-  refine ⟨?_, fun s => Nat.min_le_left _ _⟩
-  have := sum_share_le (l.deferralAt k m.age m.sponsorWages) (sumOf Source.all (m.deferred k)) (m.deferred k) Source.all le_rfl
-  have := share_le (l.deferralAt k m.age m.sponsorWages) (sumOf Source.all (m.deferred k)) (sumOf Source.all (m.deferred k))
-  have := Nat.min_le_right (m.deferred k .us)
-    (share (l.deferralAt k m.age m.sponsorWages) (m.deferred k .us) (sumOf Source.all (m.deferred k)))
-  have := Nat.min_le_right (m.deferred k .canada)
-    (share (l.deferralAt k m.age m.sponsorWages) (m.deferred k .canada) (sumOf Source.all (m.deferred k)))
-  have := Nat.min_le_right (m.deferred k .resourced)
-    (share (l.deferralAt k m.age m.sponsorWages) (m.deferred k .resourced) (sumOf Source.all (m.deferred k)))
-  simp only [sumOf, excludedAt, Source.all, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil] at *
-  omega
 
 end Received
 
-/-- **What a return reads of its members**: their years added up, at the
-year's limits. -/
-def totals (l : Limits) (members : List Received) : Totals :=
-  (members.map (Received.totals l)).foldr Totals.add Totals.zero
+/-- **What a return reads of its members**: their years added up. -/
+def totals (members : List Received) : Totals :=
+  (members.map Received.totals).foldr Totals.add Totals.zero
 
 theorem Totals.add_assoc (t u v : Totals) : (t.add u).add v = t.add (u.add v) := by
   simp only [Totals.add, Capital.add_assoc, Nat.add_assoc]
@@ -299,13 +235,9 @@ theorem Totals.zero_add (t : Totals) : Totals.zero.add t = t := by
 section
 variable (y : Rates) (filing : Filing) (t : Totals)
 
-/-- §219(b)(1)(B), (c): the IRA deduction, up to the compensation included. -/
-def deducted : ℕ := min t.contributions t.wages
-
 /-- Gross income but for benefits, before the losses §1211(b) allows against
-it, less the IRA deduction: wages, other income and adjusted net capital
-gain. -/
-def beforeLoss : ℕ := t.wages + t.ordinary + t.preferred + t.capital.ordinaryGain - deducted t
+it: wages, other income and adjusted net capital gain. -/
+def beforeLoss : ℕ := t.wages + t.ordinary + t.preferred + t.capital.ordinaryGain
 
 /-- Adjusted gross income without §86 (§86(b)(2)(A)): with the losses
 allowed taken off, and read as nil if they exceed the rest (**our

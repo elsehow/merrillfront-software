@@ -25,9 +25,7 @@ income from outside, wherever it was deposited; what an account the country
 does not shelter earned, as it reads a gain; and a withdrawal from a pension,
 which includes a payment from a US IRA or a Canadian RRSP (treaty Art.
 XVIII(3)(a); Treasury's Technical Explanation of the 2007 Protocol, Article
-13; `Wrapper.pension`), the plan's facts saying what pays it; and of wages,
-what was deferred out of them before tax into a 401(k), 403(b) or
-governmental §457(b) plan (`Payment.deferred`). And what each
+13; `Wrapper.pension`), the plan's facts saying what pays it. And what each
 country's records realized for them that year, in the accounts it does not
 shelter (`TaxTreatment.taxed`). Beside them the household gives each
 person's facts as the year ends, their date of birth, each account's wrapper,
@@ -81,15 +79,10 @@ gross income. That the split is in proportion is **our reading**: neither text
 gives a formula.
 
 What is proved, for every pair of treatments, household and report:
-
-1. **Carried tax is never used twice** (`US.Carried.year_conserves`): for each member
-   of each US return and each separate limitation, what they carry in and the
-   year's unused tax are what the year absorbs, carries back, lets expire and
-   carries on (`US.Carried.year_conserves`, `US.Carried.couple_conserves`).
-2. **No return excludes more of a member's deferrals than they deferred, or
-   than the year's limit** (`US.Received.excluded_le`): at their age and at the
-   wages their 401(k)'s sponsor paid them the year before, which they carry
-   (`US.Received.excluded_le`).
+**carried tax is never used twice** (`US.Carried.year_conserves`,
+`US.Carried.couple_conserves`). For each member of each US return and each
+separate limitation, what they carry in and the year's unused tax are what the
+year absorbs, carries back, lets expire and carries on.
 
 **Open**, beside the open points of each piece: a joint return after the
 year of a spouse's death (§2(a), a surviving spouse) is not stated; each withdrawal is a distribution of its own, and a traditional IRA's is
@@ -158,14 +151,6 @@ def Wrapper.plan : Wrapper → (worth amount : ℕ) → US.Plan
   | .governmental, _, _ => .governmental
   | _, worth, _ => .canadian worth
 
-/-- **Which kind of plan a member defers wages into before tax**, if the
-wrapper is one: a 401(k)'s or 403(b)'s elective deferrals, or a governmental
-§457(b) plan's (`US.Deferring`). -/
-def Wrapper.deferring : Wrapper → Option US.Deferring
-  | .elective => some .elective
-  | .governmental => some .governmental
-  | _ => none
-
 end Merrillfront.Law
 
 namespace Merrillfront.Payment
@@ -181,7 +166,7 @@ gain so); and a withdrawal from a pension. Nothing else. -/
 def read (wrapper : Account → Wrapper) (shelters : Wrapper → Bool) (x : Payment Person Account Item) :
     Option CanadaUS.Item :=
   match x.flow with
-  | .income i _ => some i.treaty
+  | .income i => some i.treaty
   | .earned i => if shelters (wrapper x.account) then none else some i.treaty
   | .withdrawn _ => (wrapper x.account).pension.map fun usPlan => .pensions usPlan false
   | .contributed | .given _ => none
@@ -189,26 +174,9 @@ def read (wrapper : Account → Wrapper) (shelters : Wrapper → Bool) (x : Paym
 /-- What a payment from outside or from a security is. -/
 def item? (x : Payment Person Account Item) : Option Item :=
   match x.flow with
-  | .income i _ => some i
+  | .income i => some i
   | .earned i => some i
   | .withdrawn _ | .contributed | .given _ => none
-
-/-- **What a payment from outside defers before tax**, and into which kind of
-plan: its deferral, into an account whose wrapper is such a plan
-(`Wrapper.deferring`), never more than it pays. -/
-def deferred (wrapper : Account → Wrapper) (x : Payment Person Account Item) : Option (US.Deferring × ℕ) :=
-  match x.flow with
-  | .income _ (some d) => (wrapper d.plan).deferring.map fun k => (k, min d.amount x.amount)
-  | _ => none
-
-theorem deferred_le (wrapper : Account → Wrapper) (x : Payment Person Account Item) (k : US.Deferring) (a : ℕ)
-    (is : x.deferred wrapper = some (k, a)) : a ≤ x.amount := by
-  unfold deferred at is
-  split at is
-  · simp only [Option.map_eq_some_iff, Prod.mk.injEq] at is
-    obtain ⟨_, -, -, rfl⟩ := is
-    exact Nat.min_le_right _ _
-  · cases is
 
 end Merrillfront.Payment
 
@@ -241,7 +209,7 @@ namespace Given
 variable {Person Account : Type} (g : Given Person Account)
 
 /-- `p`'s age at the close of `year`: the years since the year of their
-birth (§63(f)(1), §402(g)(1)(C), §219(b)(5)(B); ITA s. 118(2)). -/
+birth (§63(f)(1); ITA s. 118(2)). -/
 def age (p : Person) (year : TaxYear) : ℕ := year.year - (g.born p).year
 
 /-- Whether `p` has attained age 59½ on `date` (§72(t)(2)(A)(i)): 714 months
@@ -271,9 +239,6 @@ structure Carry (Account : Type) where
   /-- The RRSP deduction limit for the year (s. 146(1); T4040, Chart 3): the
   room left, with what the year before's earned income adds. -/
   rrspRoom : ℕ := 0
-  /-- The wages the employer sponsoring their 401(k) or 403(b) paid them the
-  year before (§414(v)(7)(A)). -/
-  sponsorWages : ℕ := 0
   /-- Their net tax owing to Canada for the year before (s. 156.1(1)), which
   the next year's instalments read (s. 156.1(2)(b)). Read with what was
   withheld, which the tax engine knows and the returns do not. -/
@@ -290,7 +255,7 @@ structure Carry (Account : Type) where
 
 /-- Nothing carried. -/
 def Carry.none {Account : Type} : Carry Account :=
-  ⟨fun _ _ => .none, fun _ => 0, .none 7, 0, 0, 0, .none, 0, .none 5⟩
+  ⟨fun _ _ => .none, fun _ => 0, .none 7, 0, 0, .none, 0, .none 5⟩
 
 /-! ## A year's returns, in parts -/
 
@@ -342,13 +307,6 @@ structure Returns (Person Account : Type) where
 
 /-- The sum of `f` over a list. -/
 def total {α : Type} (l : List α) (f : α → ℕ) : ℕ := (l.map f).sum
-
-theorem total_add {α : Type} (l : List α) (f g : α → ℕ) : total l f + total l g = total l fun x => f x + g x := by
-  induction l with
-  | nil => rfl
-  | cons x rest ih =>
-    simp only [total, List.map_cons, List.sum_cons] at ih ⊢
-    omega
 
 theorem total_le {α : Type} (l : List α) (f g : α → ℕ) (le : ∀ x ∈ l, f x ≤ g x) : total l f ≤ total l g := by
   induction l with
@@ -459,13 +417,6 @@ investment coming back; and all of any other. -/
 def included : Payment Person Account Item × Option US.Distribution → Payment Person Account Item
   | (x, d) => if (g.wrapper x.account).pension = some true then { x with amount := d.elim x.amount (·.taxable) } else x
 
-/-- What was contributed in the year, by the payments `xs`, to accounts of
-wrapper `w`, as the run made the contributions. -/
-def contributedTo (wrapper : Account → Wrapper) (xs : List (Payment Person Account Item)) (w : Wrapper) : ℕ :=
-  total xs fun x => match x.flow with
-    | .contributed => if wrapper x.account = w then x.amount else 0
-    | _ => 0
-
 /-- **What was given in the year**, by the payments `xs`, at its fair market
 value: in cash only, or all of it. -/
 def givenOf (xs : List (Payment Person Account Item)) (cashOnly : Bool) : ℕ :=
@@ -540,60 +491,24 @@ def giftsOut {R : Type} (t : TaxTreatment year Person Wrapper Status R) (carried
     (ownGifts g t carried paid c).2 (partnerGifts g t carried paid c).2
   if q = c then both.1 else both.2
 
-/-- **What `p` deferred before tax in the year into plans of kind `k`, out of
-wages arising at `s`**: each payment of wages from outside's deferral into
-such a plan (`Payment.deferred`), as the run made it. -/
-def deferredInto (p : Person) (xs : List (Payment Person Account Item × CanadaUS.Item)) (k : US.Deferring) (s : Source) :
-    ℕ :=
-  total xs fun e => if e.2.kind = .wages ∧ source g p xs e.2 = s then
-    ((e.1.deferred g.wrapper).filter (·.1 = k)).elim 0 (·.2) else 0
-
-omit [DecidableEq Person] [DecidableEq Account] [FinEnum Person] in
-/-- **No one defers more than their wages**: out of wages from each source,
-their deferrals into both kinds of plan are at most those wages. -/
-theorem deferredInto_le (p : Person) (xs : List (Payment Person Account Item × CanadaUS.Item)) (s : Source) :
-    deferredInto g p xs .elective s + deferredInto g p xs .governmental s ≤ usIncome g p xs .wages s := by
-  unfold deferredInto usIncome amount
-  rw [total_add]
-  refine total_le _ _ _ fun e _ => ?_
-  by_cases picked : e.2.kind = .wages ∧ source g p xs e.2 = s
-  · simp only [picked, and_self, ↓reduceIte, true_or, decide_true]
-    cases is : e.1.deferred g.wrapper with
-    | none => simp
-    | some ka =>
-      obtain ⟨k, a⟩ := ka
-      have := Payment.deferred_le _ _ _ _ is
-      cases k <;> simp [Option.filter] <;> omega
-  · simp only [picked, ↓reduceIte, Nat.add_zero]
-    exact Nat.zero_le _
-
 /-- **`p`'s year as a US return reads it** (`US.Received`): wages, interest and
 dividends where each arises, the qualified dividends among them, the year's
 net gain in the accounts the US does not shelter, arising at `gainAt`; the
 distributions; the US social security benefits §86 reads (XVIII(5)); and
-their age; what they contributed to an IRA, which the return deducts within
-the year's limits (§219(b), `US.Limits.iraAt`); and what they deferred out of
-their wages into each kind of plan, with the wages the employer sponsoring
-their 401(k) or 403(b) paid them the year before, which they carry
-(`sponsorWages`), which the return excludes within the year's limits
-(§402(g), §414(v), §457(b); `US.Limits.deferralAt`); and the year's net gain
+their age; and the year's net gain
 if it is one, a net loss if it is less than nothing, and the capital losses
 they carry in (§1212(b)), which the return nets. -/
 def usReceived (p : Person) (xs : List (Payment Person Account Item × CanadaUS.Item)) (gain : ℤ) (gainAt : Source)
-    (distributions : List US.Distribution) (contributed sponsorWages : ℕ) (carried : US.Losses) (cash : ℕ) : US.Received where
+    (distributions : List US.Distribution) (carried : US.Losses) (cash : ℕ) : US.Received where
   income := ⟨fun k s => if k = .gains then (if s = gainAt then gain.toNat else 0) else usIncome g p xs k s⟩
   qualified := usQualified g p xs
   qualified_le s := by simpa using usQualified_le g p xs s
-  deferred := deferredInto g p xs
-  deferred_le s := by simpa using deferredInto_le g p xs s
-  sponsorWages := sponsorWages
   distributions := distributions
   benefits := amount xs fun e =>
     match e.2 with
     | .benefits b => CanadaUS.benefit (g.facts p).status.residentInCanada b = .socialSecurity
     | _ => false
   exemptInterest := 0
-  contribution := contributed
   age := g.age p year
   loss := (-gain).toNat
   carried := carried
@@ -611,15 +526,6 @@ def usFromUS (m : US.Received) (k : Kind) : ℕ :=
   m.income.amount k .us + if k = .pensions then total (m.distributions.filter (·.source = .us)) US.Distribution.taxable
     else 0
 
-/-- **The wages the employer sponsoring a person's 401(k) or 403(b) paid
-them**, by the payments `xs`: all of each payment of wages from outside out of
-which they deferred into such a plan, deferring nothing or something
-(§414(v)(7)(A): "wages ... from the employer sponsoring the plan"). -/
-def sponsoredWages (xs : List (Payment Person Account Item)) : ℕ :=
-  total xs fun x => match x.flow with
-    | .income (.wages _ _) (some d) => if g.wrapper d.plan = .elective then x.amount else 0
-    | _ => 0
-
 /-! ### Canada's return's reading of a person -/
 
 /-- What an item is worth in Canada's taxable income: a Canadian company's
@@ -632,8 +538,7 @@ def canadaAmount (e : Payment Person Account Item × CanadaUS.Item) : ℕ :=
   | some (.benefits .socialSecurity) => e.1.amount - Canada.fifteen.of e.1.amount
   | _ => e.1.amount
 
-/-- **`p`'s income as Canada reads it** (`Canada.Income`): wages, whole, what
-they deferred into a US plan among them; an RRSP's withdrawals (s. 146(8));
+/-- **`p`'s income as Canada reads it** (`Canada.Income`): wages; an RRSP's withdrawals (s. 146(8));
 an IRA's, a foreign retirement arrangement's ((C.1)), and a US employer
 plan's, a superannuation or pension benefit (s. 56(1)(a)(i)) but no life
 annuity, so neither is pension income (s. 118(7)), both among the
@@ -773,9 +678,9 @@ def groups := usGroups g us (filers g us)
 their return's regular tax: its share by gross income, the gains net of the
 capital losses that absorb them (s. 126(1)(b)(i), (7)). -/
 def first (p : Person) := usReceived g (year := year) p (xsUS g us paid p) (usGain p) .canada ((plans g paid carried p).1.filterMap (·.2))
-  (contributedTo g.wrapper (paid p) .ira) (carried p).sponsorWages (carried p).usLosses (givenOf (paid p) true)
+  (carried p).usLosses (givenOf (paid p) true)
 def usTax (p : Person) (k : Kind) := ((groups g us).find? (p ∈ ·.1)).elim 0 fun grp =>
-  let t := US.totals us.rates.limits (grp.1.map (first g us paid usGain carried))
+  let t := US.totals (grp.1.map (first g us paid usGain carried))
   share (US.regularTax us.rates grp.2 t) (usFromUS (first g us paid usGain carried p) k) (US.gross grp.2 t - t.capital.absorbed)
 
 /-- What the US would tax a non-citizen on each kind arising in the US. -/
@@ -867,12 +772,12 @@ def canadaPaid (p : Person) (c : US.Category) (s : Source) :=
 /-- **The US return's reading of a member's year.** It places no gain: the
 sales source them. -/
 def received (p : Person) := usReceived g (year := year) p (xsUS g us paid p) (usGain p) .us ((plans g paid carried p).1.filterMap (·.2))
-  (contributedTo g.wrapper (paid p) .ira) (carried p).sponsorWages (carried p).usLosses (givenOf (paid p) true)
+  (carried p).usLosses (givenOf (paid p) true)
 
 /-- **Each member's credit basis**: their receipt's foreign income with the
 year's gains replaced by the gains their sales source. -/
 def opening (p : Person) (c : US.Category) (s : Source) :=
-  ((received g us paid usGain carried p).totals us.rates.limits).foreign c s -
+  ((received g us paid usGain carried p).totals).foreign c s -
       (if c = .passive ∧ s = .us then (usGain p).toNat + (g.usShort year p).toNat else 0) +
     if c = .passive then (sourced g us ca paid usGain caGain sales carried p).gainAt s else 0
 
@@ -892,7 +797,7 @@ def preferred (p : Person) (c : US.Category) (s : Source) :=
 the gross income §1(h) taxes, and their sales' foreign capital losses and
 gains sourced in Canada. -/
 def memberTotals (p : Person) : US.Totals :=
-  { (received g us paid usGain carried p).totals us.rates.limits with
+  { (received g us paid usGain carried p).totals with
     foreign := weights g us ca paid usGain caGain sales carried p,
     preferredIn := preferred g us ca paid usGain caGain sales carried p,
     foreignLoss := (sourced g us ca paid usGain caGain sales carried p).foreignLoss,
@@ -936,7 +841,7 @@ def carriedOut (p : Person) : Carry Account :=
     ((caReturns.find? (·.person = p)).map (·.carried.1)).getD (carried p).minimum,
     ((caReturns.find? (·.person = p)).map fun r => (carried p).rrspRoom - r.filed.rrspDeduction +
       Canada.newRoom ca.rates.rrspLimit r.filed.income.employment 0).getD (carried p).rrspRoom,
-    sponsoredWages g (paid p), 0,
+    0,
     ((usReturns.flatMap (·.losses)).find? (·.1 = p)).elim (carried p).usLosses (·.2),
     ((caReturns.find? (·.person = p)).map (·.filed.lossesOut)).getD (carried p).canadaLosses,
     ((caReturns.find? (·.person = p)).map (·.gifts.1)).getD (carried p).gifts⟩

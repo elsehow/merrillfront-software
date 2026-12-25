@@ -31,9 +31,7 @@ def american (grown : ℚ) (r : US.Rates) : US.Rates := { r with
   basicDeduction f := atRate grown (r.basicDeduction f)
   agedDeduction f := atRate grown (r.agedDeduction f)
   exemption f := ⟨atRate grown (r.exemption f).amount, atRate grown (r.exemption f).phaseOutFrom⟩
-  minimum f := scheduleAt grown (r.minimum f)
-  limits := ⟨atRate grown r.limits.deferral, atRate grown r.limits.catchUp, atRate grown r.limits.catchUpAt60, atRate grown r.limits.rothCatchUp,
-    atRate grown r.limits.ira, atRate grown r.limits.iraCatchUp⟩ }
+  minimum f := scheduleAt grown (r.minimum f) }
 
 /-- All of Canada's grow but the pension amounts (s. 118(3); BC ITA s. 4.32), the first gifts (s. 118.1(3); BC ITA s. 4.4(2)), the CPP's
 basic exemption (CPP s. 20) and the instalment threshold (s. 156.1(1)). -/

@@ -5,8 +5,6 @@
 #   brackets), § 3.03 (maximum capital gains rate amounts), § 3.11
 #   (alternative minimum tax), § 3.15(1) and (3) (standard deduction;
 #   additional amount for the aged).
-#   IRS Notice 2026-66, 2026-48 I.R.B. 984 (2027 retirement plan and IRA
-#   amounts).
 #
 # Statutory authority:
 #   IRC § 1(j)(2)(A) — MFJ rate brackets; § 1(h), § 1(j)(5)(B) — capital gains
@@ -37,17 +35,6 @@ minimum_tax_phaseout_rate: 0.50
 senior_deduction:
   amount: 6000
   through_year: 2028
-
-# IRS Notice 2026-66, IRC §§ 219(b)(5), 402(g), 414(v), 457(e)(15): deferral
-# $25,500; catch-up $8,500; at 60 to 63 $11,750; the Roth catch-up wage
-# threshold for 2026's wages $155,000; IRA $7,500 and $1,100 ("remains").
-retirement_limits:
-  deferral: 25500
-  catch_up: 8500
-  catch_up_at_60: 11750
-  roth_catch_up: 155000
-  ira: 7500
-  ira_catch_up: 1100
 
 # Rev. Proc. 2026-35 § 3.01 Table 1. Seven rates (10/12/22/24/32/35/37%).
 brackets:

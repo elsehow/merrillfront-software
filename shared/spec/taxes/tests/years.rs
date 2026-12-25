@@ -9,8 +9,7 @@ use figures::{canada2026, us2026};
 use taxes::returns::sales::Sale;
 use taxes::returns::{self, carry_none, Assessed, Carry, GiftClaim, Input, Person};
 use taxes::{
-    Date, Deferral, Facts, Flow, Gift, Item, Legal, Payment, Program, Realized, Shelters, Status,
-    Wrapper,
+    Date, Facts, Flow, Gift, Item, Legal, Payment, Program, Realized, Shelters, Status, Wrapper,
 };
 
 /// Invented draws, the same on every run.
@@ -116,17 +115,7 @@ fn payment(d: &mut Draw, people: usize, wrappers: &[Wrapper], year: u128, most: 
     let account = d.below(wrappers.len() as u64 + 1) as usize;
     let amount = d.cents(most);
     let flow = match d.below(10) {
-        0..=3 => {
-            let deferral = if d.one_in(2) {
-                Some(Deferral {
-                    plan: d.below(wrappers.len() as u64) as usize,
-                    amount: d.cents(most / 8),
-                })
-            } else {
-                None
-            };
-            Flow::Income(item(d), deferral)
-        }
+        0..=3 => Flow::Income(item(d)),
         4 | 5 => Flow::Earned(item(d)),
         6 | 7 => Flow::Withdrawn(amount + d.cents(most)),
         8 => Flow::Contributed,

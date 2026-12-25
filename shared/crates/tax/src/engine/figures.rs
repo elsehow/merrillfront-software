@@ -23,7 +23,7 @@ use serde_yaml::Value;
 use std::sync::LazyLock;
 use taxes::canada::{self, Fraction, Part, Tapered};
 use taxes::schedule::{Band, Schedule};
-use taxes::us::{Exemption, Figures, Limits, PerFiling};
+use taxes::us::{Exemption, Figures, PerFiling};
 
 /// The tax years whose tables production vendors, oldest first. A year with
 /// a table is assessed on its own figures; nothing reads another year's.
@@ -205,14 +205,6 @@ fn read([joint, separate, single, federal, province]: [Document; 5]) -> Table {
     }
     let returns = [&joint, &separate, &single];
     let mut unstated = Vec::new();
-    // IRC §§ 219(b)(5), 402(g), 414(v): read only for contributions and
-    // deferrals, which a year's assessment never makes.
-    let limits = joint.get("retirement_limits");
-    if limits.is_none() {
-        unstated.push("the retirement limits");
-    }
-    let limit =
-        |name: &str| limits.map_or(0, |_| joint.amount(&format!("retirement_limits.{name}")));
     let mut federal_or_none = |path: &str, name| match federal.get(path) {
         Some(_) => federal.amount(path),
         None => {
@@ -245,14 +237,6 @@ fn read([joint, separate, single, federal, province]: [Document; 5]) -> Table {
             }],
             top: 280_000,
         }),
-        limits: Limits {
-            deferral: limit("deferral"),
-            catch_up: limit("catch_up"),
-            catch_up_at60: limit("catch_up_at_60"),
-            roth_catch_up: limit("roth_catch_up"),
-            ira: limit("ira"),
-            ira_catch_up: limit("ira_catch_up"),
-        },
     };
     let year = federal.number("base_year") as i32;
     let canada = canada::Rates {

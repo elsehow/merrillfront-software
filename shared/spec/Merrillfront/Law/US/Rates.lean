@@ -15,19 +15,15 @@ breakpoints the same way.
 
 * `Filing`: how a return is filed, the household's election.
 * `capitalGainRates`: the rates §1(h) puts on adjusted net capital gain.
-* `Limits`: the year's limits on what a member saves for retirement before
-  tax: deferrals (§402(g)(1), §457(e)(15)), their catch-ups (§414(v)), and
-  IRA contributions (§219(b)(5)).
 * `Rates`: §1's schedule for each filing, and §1(h)'s, with the year's
   standard deduction (§63), deduction for seniors (§151(d)(5)(C)), minimum tax
-  amounts (§55) and limits: the rates of the US's law for that year
+  amounts (§55): the rates of the US's law for that year
   (`TaxTreatment.rates`).
 * `Rates.inForce`: what of a year's rates a later year keeps, each provision
   enacted for a span of years ending with it (`seniorThrough`).
 * `rates2026`: 2026, from Rev. Proc. 2025-32, §§4.01, 4.03, 4.10 and 4.14,
-  §55(d)(4) and §151(d)(5)(C) as amended, and Notice 2025-67.
-* `rates2027`: 2027, from Rev. Proc. 2026-35, §§3.01, 3.03, 3.11 and 3.15,
-  and Notice 2026-66.
+  §55(d)(4) and §151(d)(5)(C) as amended.
+* `rates2027`: 2027, from Rev. Proc. 2026-35, §§3.01, 3.03, 3.11 and 3.15.
 
 §1's highest rate, which §904(b)(3)(E)(i)(I) divides a gain's rate by, is the
 rate of each 2026 schedule's top band: 37%, as it was from 2018 to 2025. So
@@ -75,43 +71,6 @@ structure Exemption where
   phaseOutFrom : ℕ
 deriving DecidableEq, Repr
 
-/-- **The year's limits on what a member saves for retirement before tax.**
-`deferral`, the applicable dollar amount of both §402(g)(1)(B), on the
-elective deferrals excluded from gross income, and §457(e)(15), on what a
-§457(b) plan may defer (§457(b)(2)(A), (c)): each is $15,000 adjusted at the
-same time and in the same manner as under §415(d), from the same base period,
-rounded down to a multiple of $500 (§402(g)(4); §457(e)(15)(B)), so they are
-one amount. `catchUp` and `catchUpAt60`, the applicable dollar catch-up
-limits of §414(v)(2)(B)(i) and (E)(i) (§1.414(v)-1(c)(2)(i)(A), (B)), for one
-whose 50th birthday falls before the year ends and for one who attains 60,
-61, 62 or 63 in it (§1.414(v)-1(g)(3)). `rothCatchUp`, the Roth catch-up wage
-threshold of §414(v)(7)(A), (E) (§1.414(v)-2(a)(2), (3)): $145,000 adjusted,
-applied to the preceding calendar year's wages. `ira` and `iraCatchUp`, the
-deductible amount of §219(b)(5)(A), and (B)'s increase for one who has
-attained 50 before the close of the year. -/
-structure Limits where
-  deferral : ℕ
-  catchUp : ℕ
-  catchUpAt60 : ℕ
-  rothCatchUp : ℕ
-  ira : ℕ
-  iraCatchUp : ℕ
-deriving DecidableEq, Repr
-
-namespace Limits
-
-/-- **The catch-up** of a member of `age` at the close of the year: the larger
-amount from 60 to 63, the other from 50 (§414(v)(2)(B)(i), (E)(i), (5)(A);
-§1.414(v)-1(c)(2)(i)). -/
-def catchUpAt (l : Limits) (age : ℕ) : ℕ :=
-  if 60 ≤ age ∧ age ≤ 63 then l.catchUpAt60 else if 50 ≤ age then l.catchUp else 0
-
-/-- **§219(b)(5): the deductible amount** of a member of `age` at the close of
-the year. -/
-def iraAt (l : Limits) (age : ℕ) : ℕ := l.ira + if 50 ≤ age then l.iraCatchUp else 0
-
-end Limits
-
 /-- **The US's rates for a tax year**: the schedule §1 taxes a return's
 taxable income at, and the one §1(h) puts on its adjusted net capital gain,
 for each filing; the basic standard deduction (§63(c)(2), (7)) and the
@@ -119,7 +78,7 @@ additional amount for each member aged 65 (§63(f)); the deduction for each
 senior (§151(d)(5)(C)(i): $6,000 in a taxable year beginning before 2029, and
 nil after); the minimum tax's exemption and where it phases out (§55(d)(1),
 (2), (4)), the share of income it phases out by, and its rates (§55(b)(1)(A),
-(C)); and the limits on saving for retirement. -/
+(C)). -/
 structure Rates where
   ordinary : Filing → Schedule
   capitalGains : Filing → Schedule
@@ -129,7 +88,6 @@ structure Rates where
   exemption : Filing → Exemption
   phaseOut : Rate
   minimum : Filing → Schedule
-  limits : Limits
 
 /-! ## 2026 -/
 
@@ -143,9 +101,9 @@ def minimumRates (breakpoint : ℕ) : Schedule := ⟨[⟨breakpoint, pct 26⟩],
 /-! Rev. Proc. 2025-32 §4.01 Tables 1, 3 and 4 give the schedules for joint,
  unmarried and separate filers. The bands are differences between thresholds
  in cents. Section 4.03 gives the capital gain thresholds. Section 4.10 gives
- the minimum tax figures, and §4.14 gives the standard deductions. Notice
- 2025-67 gives the retirement limits. IRC §151(d)(5)(C)(i) grants the senior
- deduction for tax years beginning before January 1, 2029. -/
+ the minimum tax figures, and §4.14 gives the standard deductions. IRC
+ §151(d)(5)(C)(i) grants the senior deduction for tax years beginning before
+ January 1, 2029. -/
 
 -- Begin figures from data/tax/us/brackets*_2026.yaml
 def joint2026 : Schedule :=
@@ -196,7 +154,6 @@ def rates2026 : Rates where
     | .joint => minimumRates 24450000
     | .separate => minimumRates 12225000
     | .other => minimumRates 24450000
-  limits := ⟨2450000, 800000, 1125000, 15000000, 750000, 110000⟩
 
 def seniorThrough : ℕ := 2028
 -- End US figures
@@ -211,7 +168,7 @@ taxable year beginning after 2017, Pub. L. 119-21, §70101, having struck
 their end after 2025; §63(c)(7)'s standard deduction ("In the case of a
 taxable year beginning after December 31, 2017") and §55(d)(4)'s exemption
 ("In the case of any taxable year beginning after December 31, 2017") name
-no end; §63(f), §55(b) and the limits are not temporary. Indexing a later
+no end; §63(f) and §55(b) are not temporary. Indexing a later
 year's amounts for inflation is not a lapse: an assumed year keeps the
 amounts it assumes. -/
 def Rates.inForce (year : TaxYear) (r : Rates) : Rates :=
@@ -248,26 +205,11 @@ example :
     s.tax 25622500 = 5844800 ∧ s.tax 38435000 = 10329175 ∧ s.tax 38535000 = 10329175 + 37000 := by
   decide
 
-/-! ## Examples, from Notice 2025-67 -/
-
-/-- Notice 2025-67, for 2026: §402(g)(1) and §457(e)(15), $24,500; the
-catch-up at 50, $8,000, and for those who attain 60, 61, 62 or 63, $11,250;
-the Roth catch-up wage threshold for 2025's wages, $150,000; §219(b)(5)(A),
-$7,500, and $1,100 more at 50. At 64 the catch-up is $8,000 again, and under
-50 there is none. -/
-example :
-    let l := rates2026.limits
-    l.deferral = 2450000 ∧ l.catchUpAt 49 = 0 ∧ l.catchUpAt 50 = 800000 ∧ l.catchUpAt 59 = 800000 ∧
-      l.catchUpAt 60 = 1125000 ∧ l.catchUpAt 63 = 1125000 ∧ l.catchUpAt 64 = 800000 ∧
-      l.rothCatchUp = 15000000 ∧ l.iraAt 49 = 750000 ∧ l.iraAt 50 = 750000 + 110000 := by
-  decide
-
 /-! ## 2027
 
 The figures for 2027, enacted: Rev. Proc. 2026-35, 2026-48 I.R.B. 988,
 §§3.01, 3.03, 3.11 and 3.15(1), (3), which sets them out "as in effect on
-November 6, 2026"; §55(d)(4) and §151(d)(5)(C) as amended, as for 2026; and
-Notice 2026-66, 2026-48 I.R.B. 984, for the retirement limits. -/
+November 6, 2026"; and §55(d)(4) and §151(d)(5)(C) as amended, as for 2026. -/
 
 -- Begin figures from data/tax/us/brackets*_2027.yaml
 def joint2027 : Schedule :=
@@ -318,7 +260,6 @@ def rates2027 : Rates where
     | .joint => minimumRates 25250000
     | .separate => minimumRates 12625000
     | .other => minimumRates 25250000
-  limits := ⟨2550000, 850000, 1175000, 15500000, 750000, 110000⟩
 -- End US figures
 
 /-- Rev. Proc. 2026-35, §3.01 Table 1: the joint tax is $2,560 at $25,600,
@@ -346,17 +287,6 @@ example :
     s.tax 26455000 = 6034900 ∧ s.tax 39682500 = 10664525 ∧ s.tax 39782500 = 10664525 + 37000 := by
   decide
 
-/-- Notice 2026-66, for 2027: §402(g)(1) and §457(e)(15), $25,500; the
-catch-up at 50, $8,500, and for those who attain 60, 61, 62 or 63, $11,750;
-the Roth catch-up wage threshold for 2026's wages, $155,000; §219(b)(5)(A),
-$7,500, and $1,100 more at 50, both "remains". -/
-example :
-    let l := rates2027.limits
-    l.deferral = 2550000 ∧ l.catchUpAt 49 = 0 ∧ l.catchUpAt 50 = 850000 ∧ l.catchUpAt 60 = 1175000 ∧
-      l.catchUpAt 63 = 1175000 ∧ l.catchUpAt 64 = 850000 ∧ l.rothCatchUp = 15500000 ∧
-      l.iraAt 49 = 750000 ∧ l.iraAt 50 = 750000 + 110000 := by
-  decide
-
 /-! ## 2025
 
 The figures for 2025: Rev. Proc. 2024-40, §§2.01, 2.03, 2.11 and 2.15(3),
@@ -364,10 +294,8 @@ except the standard deduction, which the 2025 Form 1040 instructions give as
 amended by Pub. L. 119-21, $31,500 jointly and $15,750 otherwise, for the Rev.
 Proc.'s $30,000 and $15,000; the deduction for seniors, $6,000, from the same
 instructions; and the minimum tax's phase-out rate, 25%, from the 2025 Form
-6251 instructions. None of the supplied documents states all of 2025's
-retirement limits, so they are the parameter of `rates2025`; nor do they say
-when the deduction for seniors ends, which only `rates2026`'s `seniorThrough`
-does. -/
+6251 instructions. The supplied documents do not say when the deduction for
+seniors ends, which only `rates2026`'s `seniorThrough` does. -/
 
 -- Begin figures from data/tax/us/brackets*_2025.yaml
 def joint2025 : Schedule :=
@@ -394,7 +322,7 @@ def single2025 : Schedule :=
     ⟨25052500 - 19730000, pct 32⟩,
     ⟨62635000 - 25052500, pct 35⟩], pct 37⟩
 
-def rates2025 (limits : Limits) : Rates where
+def rates2025 : Rates where
   ordinary | .joint => joint2025 | .separate => separate2025 | .other => single2025
   capitalGains
     | .joint => capitalGainRates 9670000 (60005000 - 9670000)
@@ -418,7 +346,6 @@ def rates2025 (limits : Limits) : Rates where
     | .joint => minimumRates 23910000
     | .separate => minimumRates 11955000
     | .other => minimumRates 23910000
-  limits := limits
 -- End US figures
 
 /-- Rev. Proc. 2024-40, Table 1: the joint tax is $2,385 at $23,850, $11,157
@@ -427,7 +354,7 @@ and $202,154.50 at $751,600, "plus 37% of the excess". Table 3: $40,199 at
 $197,300, $57,231 at $250,525 and $188,769.75 at $626,350. Table 4: $101,077.25
 at $375,800. -/
 example :
-    let r := rates2025 ⟨0, 0, 0, 0, 0, 0⟩
+    let r := rates2025
     (r.ordinary .joint).tax 2385000 = 238500 ∧ (r.ordinary .joint).tax 9695000 = 1115700 ∧
       (r.ordinary .joint).tax 20670000 = 3530200 ∧ (r.ordinary .joint).tax 39460000 = 8039800 ∧
       (r.ordinary .joint).tax 50105000 = 11446200 ∧ (r.ordinary .joint).tax 75160000 = 20215450 ∧
@@ -437,6 +364,6 @@ example :
   decide
 
 /-- 2025 has the $6,000 too, which took effect with it. -/
-example (limits : Limits) : (rates2025 limits).senior = 600000 := rfl
+example : rates2025.senior = 600000 := rfl
 
 end Merrillfront.Law.US

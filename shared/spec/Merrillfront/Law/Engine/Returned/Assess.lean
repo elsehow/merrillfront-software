@@ -147,7 +147,7 @@ theorem owing_of_ {c : Option taxes.returns.CanadaReturn} {D : Option (CanadaRet
 theorem copy_carry_ {c d : taxes.returns.Carry} {w : U128} : copy_carry c w = .ok d → carry d = { carry c with owing := w.val } := by
   unfold copy_carry; back; rintro ⟨f, hf, i, hi, m, hm, k, hk, rfl⟩
   have hf := left_ hf
-  exact (Carry.mk.injEq ..).mpr ⟨hf, by simp [carry, nums, Carry.copy_list hi], by simp [carry, forward, nums, Carry.copy_list hm], rfl, rfl, rfl, rfl, rfl,
+  exact (Carry.mk.injEq ..).mpr ⟨hf, by simp [carry, nums, Carry.copy_list hi], by simp [carry, forward, nums, Carry.copy_list hm], rfl, rfl, rfl, rfl,
     by simp [carry, forward, nums, Carry.copy_list hk]⟩
 
 theorem settled_ (hl : r.carried.val.length = x.people.length) {o : alloc.vec.Vec taxes.returns.Carry} (run : settled x r = .ok o) :

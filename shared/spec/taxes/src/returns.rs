@@ -13,8 +13,7 @@ use crate::canada::{self, Return};
 use crate::schedule::{share, Moved as Forwarded};
 use crate::treaty::{self, Benefit, Included};
 use crate::us::{
-    self, Carried, Deferring, Figures, Filing, Losses, Moved, Owed, PerCategory, Plan, Received,
-    Recovery,
+    self, Carried, Figures, Filing, Losses, Moved, Owed, PerCategory, Plan, Received, Recovery,
 };
 use crate::{
     copy_list, min, shelters, signed, sub, Date, Facts, Flow, Item, Legal, Payment, PerSource,
@@ -34,16 +33,14 @@ pub use reading::past59;
 /// What one person carries from a year's returns to the next (`Carry`):
 /// unused foreign tax in each separate limitation, their investment in each
 /// account's contract, by account, Canada's minimum tax carried, earliest
-/// year first, their RRSP deduction limit, the wages their 401(k)'s sponsor
-/// paid them, their net tax owing to Canada, and their capital losses
-/// carried in the US and in Canada.
+/// year first, their RRSP deduction limit, their net tax owing to Canada, and
+/// their capital losses carried in the US and in Canada.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Carry {
     pub foreign: PerCategory<PerSource<Carried>>,
     pub investment: Vec<u128>,
     pub minimum: Vec<u128>,
     pub rrsp_room: u128,
-    pub sponsor_wages: u128,
     pub owing: u128,
     pub us_losses: Losses,
     pub canada_losses: u128,
@@ -204,15 +201,6 @@ pub fn plan(w: Wrapper, worth: u128, amount: u128) -> Plan {
     }
 }
 
-/// Which kind of plan a member defers wages into (`Wrapper.deferring`).
-pub fn deferring(w: Wrapper) -> Option<Deferring> {
-    match w {
-        Wrapper::Elective => Some(Deferring::Elective),
-        Wrapper::Governmental => Some(Deferring::Governmental),
-        _ => None,
-    }
-}
-
 /// An account's wrapper; ordinary past the end.
 pub fn wrapper(wrappers: &Vec<Wrapper>, account: usize) -> Wrapper {
     if account < wrappers.len() {
@@ -225,7 +213,7 @@ pub fn wrapper(wrappers: &Vec<Wrapper>, account: usize) -> Wrapper {
 /// What a country that shelters `s` reads of a payment (`Payment.read`).
 pub fn read(wrappers: &Vec<Wrapper>, s: &Shelters, x: &Payment) -> Option<treaty::Item> {
     match x.flow {
-        Flow::Income(i, _) => Some(item_treaty(i)),
+        Flow::Income(i) => Some(item_treaty(i)),
         Flow::Earned(i) => {
             if shelters(s, wrapper(wrappers, x.account)) {
                 None
@@ -245,23 +233,8 @@ pub fn read(wrappers: &Vec<Wrapper>, s: &Shelters, x: &Payment) -> Option<treaty
 /// What a payment from outside or from a security is (`Payment.item?`).
 pub fn item_of(x: &Payment) -> Option<Item> {
     match x.flow {
-        Flow::Income(i, _) => Some(i),
+        Flow::Income(i) => Some(i),
         Flow::Earned(i) => Some(i),
-        _ => None,
-    }
-}
-
-/// What a payment from outside defers before tax, and into which kind of plan
-/// (`Payment.deferred`).
-pub fn deferred_of(wrappers: &Vec<Wrapper>, x: &Payment) -> Option<(Deferring, u128)> {
-    match x.flow {
-        Flow::Income(_, d) => match d {
-            None => None,
-            Some(d) => match deferring(wrapper(wrappers, d.plan)) {
-                None => None,
-                Some(k) => Some((k, min(d.amount, x.amount))),
-            },
-        },
         _ => None,
     }
 }
@@ -284,20 +257,6 @@ pub fn annuity(i: Included) -> bool {
     match i {
         Included::Annuity => true,
         _ => false,
-    }
-}
-
-/// Whether two kinds of plan are the same.
-pub fn same_deferring(a: Deferring, b: Deferring) -> bool {
-    match a {
-        Deferring::Elective => match b {
-            Deferring::Elective => true,
-            Deferring::Governmental => false,
-        },
-        Deferring::Governmental => match b {
-            Deferring::Elective => false,
-            Deferring::Governmental => true,
-        },
     }
 }
 
@@ -500,7 +459,6 @@ fn copy_carry(c: &Carry, owing: u128) -> Carry {
         investment: copy_list(&c.investment),
         minimum: copy_list(&c.minimum),
         rrsp_room: c.rrsp_room,
-        sponsor_wages: c.sponsor_wages,
         owing,
         us_losses: c.us_losses,
         canada_losses: c.canada_losses,
@@ -574,7 +532,6 @@ pub fn carry_none(accounts: usize) -> Carry {
         investment: zeros(accounts),
         minimum: zeros(7),
         rrsp_room: 0,
-        sponsor_wages: 0,
         owing: 0,
         us_losses: Losses { short: 0, long: 0 },
         canada_losses: 0,

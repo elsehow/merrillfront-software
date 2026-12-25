@@ -309,7 +309,6 @@ pub struct Carry {
     pub investment: Map<u64>,
     pub minimum: Vec<u64>,
     pub rrsp_room: u64,
-    pub sponsor_wages: u64,
     pub owing: u64,
     /// Short and long.
     pub us_losses: (u64, u64),

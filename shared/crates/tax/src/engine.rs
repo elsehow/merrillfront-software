@@ -164,9 +164,8 @@ fn input(
     (num, den): (u128, u128),
 ) -> Result<Input, EngineError> {
     // What a year's tables leave unstated (`figures::Stated`) is held at nil:
-    // the retirement limits are read only for contributions and deferrals,
-    // which no trial makes; the RRSP limit and instalment threshold only
-    // for what a year carries out, which is not reported.
+    // the RRSP limit and instalment threshold are read only for what a year
+    // carries out, which is not reported.
     let stated = figures::stated(t.year, t.usd_per_cad)?;
     let mut paid = Vec::new();
     let mut people = Vec::new();
@@ -236,7 +235,7 @@ fn person(
         match reads(*facet) {
             Reads::Income(item) => {
                 let both = cents(us).min(cents(canada));
-                pay(Kind::Ordinary, both, Flow::Income(item, None));
+                pay(Kind::Ordinary, both, Flow::Income(item));
                 pay(Kind::Tfsa, cents(us) - both, Flow::Earned(item));
                 pay(Kind::Hsa, cents(canada) - both, Flow::Earned(item));
             }

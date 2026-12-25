@@ -35,16 +35,14 @@ statutory and unindexed.
 """
 
 [us.annual_assessment]
-source = "IRS Rev. Proc. 2025-32; IRS Notice 2025-67; Pub. L. 119-21 § 70103(a)"
+source = "IRS Rev. Proc. 2025-32; Pub. L. 119-21 § 70103(a)"
 source_url = "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf"
-retirement_source_url = "https://www.irs.gov/pub/irs-drop/n-25-67.pdf"
-authority = "Rev. Proc. §§ 4.01 Tables 1, 3, 4; 4.03; 4.10; 4.14; IRC §§ 55, 63(f), 151(d)(5)(C), 219(b)(5), 402(g), 414(v), 457(e)(15)"
+authority = "Rev. Proc. §§ 4.01 Tables 1, 3, 4; 4.03; 4.10; 4.14; IRC §§ 55, 63(f), 151(d)(5)(C)"
 notes = """
 The joint, separate and single data supply the 2026 annual assessment. The
 aged additional deduction and alternative minimum tax amounts come from
 Rev. Proc. 2025-32. The senior deduction is a nominal $6,000 through tax year
-2028 under the Act. Notice 2025-67 sets the 2026 retirement amounts, including
-the wage threshold applied to the preceding calendar year's wages.
+2028 under the Act.
 The annual-amount entries were transferred from the cited Lean treatment.
 """
 
@@ -218,12 +216,6 @@ Enhanced deduction for seniors: $6,000 per person, reduced above $150,000
 person"); What's New lists it among "four new deductions that take effect
 beginning in 2025". The supplied documents do not state its last year, so
 the 2025 table records none and is never projected forward.
-
-Unstated for 2025 (absent from the YAML): the IRA limit and its catch-up and
-the Roth catch-up wage threshold (the Form 1040 instructions state only the
-$23,500 deferral limit, the $7,500 catch-up and the $11,250 catch-up at 60
-to 63). The year assessment makes no contribution or deferral, so it never
-reads them; every other use of the 2025 figures is refused.
 """
 
 [ca.annual_assessment_2025]
@@ -327,10 +319,10 @@ only a projection's benefit reads.
 # fetched, indexed or inferred.
 
 [us.annual_assessment_2027]
-source = "IRS Rev. Proc. 2026-35, 2026-48 I.R.B. 988 (Internal Revenue Bulletin 2026-48, November 23, 2026, pages 988 to 999); IRS Notice 2026-66, 2026-48 I.R.B. 984"
+source = "IRS Rev. Proc. 2026-35, 2026-48 I.R.B. 988 (Internal Revenue Bulletin 2026-48, November 23, 2026, pages 988 to 999)"
 supplied_at = "2026-12-22"
 filing_status = "MFJ, MFS, Single"
-authority = "Rev. Proc. 2026-35 §§ 3.01 Tables 1, 3, 4; 3.03; 3.11; 3.15(1), (3); IRC §§ 1(h), 1(j), 55, 63, 151(d)(5)(C), 219(b)(5), 402(g), 414(v), 457(e)(15)"
+authority = "Rev. Proc. 2026-35 §§ 3.01 Tables 1, 3, 4; 3.03; 3.11; 3.15(1), (3); IRC §§ 1(h), 1(j), 55, 63, 151(d)(5)(C)"
 notes = """
 Files: us/brackets_2027.yaml (MFJ), us/brackets_separate_2027.yaml (MFS),
 us/brackets_single_2027.yaml (Single). Every figure was checked against the
@@ -358,11 +350,6 @@ confirm (each is its threshold plus twice its exemption).
 
 Enhanced deduction for seniors: $6,000 per person, through tax years
 beginning before January 1, 2029 (IRC § 151(d)(5)(C)(i)).
-
-Retirement amounts: Notice 2026-66: deferral $25,500 (§ 402(g)(1) and
-§ 457(e)(15)); catch-up $8,500 (§ 414(v)(2)(B)(i)); at 60 to 63 $11,750;
-the Roth catch-up wage threshold for 2026, $155,000 (§ 414(v)(7)(A)); IRA
-$7,500 and its catch-up $1,100 ("remains", § 219(b)(5)(A), (B)(ii)).
 """
 
 [ca.annual_assessment_2027]

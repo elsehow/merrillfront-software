@@ -6,7 +6,7 @@ use crate::*;
 use taxes::canada::{Fraction, Part, Payroll, Rates, Tapered};
 use taxes::currency::{canada_at, nearest};
 use taxes::schedule::{Band, Schedule};
-use taxes::us::{Exemption, Figures, Limits, PerFiling};
+use taxes::us::{Exemption, Figures, PerFiling};
 
 /// What living costs in each country, as an asset nobody owns.
 pub const US_PRICES: Asset = 2;
@@ -154,15 +154,6 @@ fn american(l: &Level) -> Figures {
             joint: schedule(l, &[(244_500, 252_500, 2600)], 2800),
             separate: schedule(l, &[(122_250, 126_250, 2600)], 2800),
             other: schedule(l, &[(244_500, 252_500, 2600)], 2800),
-        },
-        // §§ 402(g)(4), 414(v)(2)(C), (7), 219(b)(5)(C).
-        limits: Limits {
-            deferral: indexed(l, 24_500, 25_500),
-            catch_up: indexed(l, 8_000, 8_500),
-            catch_up_at60: indexed(l, 11_250, 11_750),
-            roth_catch_up: indexed(l, 150_000, 155_000),
-            ira: indexed(l, 7_500, 7_500),
-            ira_catch_up: indexed(l, 1_100, 1_100),
         },
     }
 }

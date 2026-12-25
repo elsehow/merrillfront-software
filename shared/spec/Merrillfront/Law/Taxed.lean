@@ -24,7 +24,7 @@ Canada's from Canadian cost.
 
 Beside the gains, what a person is paid (`Payment`): on a date, into or out
 of an account, an amount, and what it is (`Flow`): income from outside, such as
-wages or a benefit, with what is deferred out of it into an employer's plan; what an account earns on their shares, such as interest
+wages or a benefit; what an account earns on their shares, such as interest
 or a dividend; or a withdrawal from an account, with what the account held
 just before. A country reads each through its own law: income from outside
 wherever it is deposited, what an account earns where it does not shelter
@@ -42,14 +42,6 @@ structure Realized (Account : Type) where
   gain : ℤ
 deriving DecidableEq, Repr
 
-/-- Of a payment from outside, what the person defers before tax into a plan
-of the employer that pays it: `amount` cents into the account `plan`, a
-401(k) or 403(b), or a governmental §457(b) plan. -/
-structure Deferral (Account : Type) where
-  plan : Account
-  amount : ℕ
-deriving DecidableEq, Repr
-
 /-- **What a gift is**: cash, or securities in kind, with Canada's capital
 gain on them, their fair market value less their adjusted cost base (ITA
 s. 69(1)(b)), negative for a loss. The US realizes nothing on a gift. -/
@@ -59,11 +51,10 @@ inductive Gift where
 deriving DecidableEq, Repr
 
 /-- What a payment to or from a person is, of payments described by `Item`. -/
-inductive Flow (Account Item : Type) where
+inductive Flow (Item : Type) where
   /-- Paid to the person from outside the household, such as wages or a
-  benefit, and deposited in the account, but for what they defer into a plan
-  of the employer that pays it, if anything (`deferral`), deposited there. -/
-  | income (item : Item) (deferral : Option (Deferral Account))
+  benefit, and deposited in the account. -/
+  | income (item : Item)
   /-- Earned in the account on the person's shares, such as interest or a
   dividend, and kept in its cash. -/
   | earned (item : Item)
@@ -71,7 +62,7 @@ inductive Flow (Account Item : Type) where
   cash and its shares at the day's quotes, just before. -/
   | withdrawn (worth : ℕ)
   /-- Contributed by the person to the account, out of another of the
-  household's: a premium to an RRSP, a contribution to an IRA. -/
+  household's: a premium to an RRSP. -/
   | contributed
   /-- Given by the person out of the account to a charity both countries
   recognize, a qualified donee (ITA s. 118.1(1)) and an organization of
@@ -87,7 +78,7 @@ structure Payment (Person Account Item : Type) where
   date : Date
   account : Account
   amount : ℕ
-  flow : Flow Account Item
+  flow : Flow Item
 deriving DecidableEq, Repr
 
 namespace TaxTreatment

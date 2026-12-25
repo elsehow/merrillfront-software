@@ -68,7 +68,7 @@ Canada and British Columbia, and CPP and EI), never on another year's. Tables
 exist for tax years 2025, 2026 and 2027; a request for any other year is
 refused, and assessing another earlier return or amendment needs that year's
 tables added first. The 2027 tables are the published 2027 amounts (Rev. Proc.
-2026-35, Notice 2026-66, the CRA's 2027 indexation table and T4127, and BC's
+2026-35, the CRA's 2027 indexation table and T4127, and BC's
 amounts frozen at 2026's for 2027 to 2030); they state every figure 2026's do.
 
 The 2025 tables hold only what the public 2025 documents they were read from
@@ -80,10 +80,9 @@ wages and with gifts of money, as 2026's is, with the CPP contributions of
 Schedule 8's employee lines and the gift credits of Schedule 9 and Worksheet
 BC428.
 
-What else 2025 lacks is never read by this operation: the IRA limit, its
-catch-up and the Roth catch-up wage threshold (no contribution is made), the
-RRSP dollar limit and the instalment threshold (only what a year carries
-out reads them) and the last year of the seniors' deduction (a 2025 return is
+What else 2025 lacks is never read by this operation: the RRSP dollar limit
+and the instalment threshold (only what a year carries out reads them) and the
+last year of the seniors' deduction (a 2025 return is
 never projected to a later year). The federal top-up tax credit (Federal
 Worksheet, line 34990) is nil on every 2025 return the program assesses, with
 or without gifts, and is not computed.

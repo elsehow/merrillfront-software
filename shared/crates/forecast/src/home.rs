@@ -84,7 +84,6 @@ fn carry(c: Option<&input::Carry>, names: &Names) -> Result<Carry, String> {
         investment,
         minimum: all(&c.minimum, 7)?,
         rrsp_room: c.rrsp_room.into(),
-        sponsor_wages: c.sponsor_wages.into(),
         owing: c.owing.into(),
         us_losses: Losses {
             short: c.us_losses.0.into(),

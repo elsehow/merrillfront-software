@@ -19,8 +19,8 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Law.RustTaxes.Returned.USA
 
-variable {y : taxes.us.Figures} {f : taxes.us.Filing} {t u : taxes.us.Totals} {m : taxes.us.Received} {l : taxes.us.Limits}
-  {d : taxes.us.Distribution} {c : taxes.us.Category} {s : taxes.Source} {k : taxes.us.Deferring} {i : taxes.Income}
+variable {y : taxes.us.Figures} {f : taxes.us.Filing} {t u : taxes.us.Totals} {m : taxes.us.Received}
+  {d : taxes.us.Distribution} {c : taxes.us.Category} {s : taxes.Source} {i : taxes.Income}
   {e : taxes.us.Exemption} {S C : taxes.schedule.Schedule} {a b v w z x : U128} {o : Bool} {Y : US.Rates}
 
 local notation "F" => filing f
@@ -132,14 +132,10 @@ macro "each" : tactic => `(tactic| (rintro ⟨_ | _ | _ | _ | _ | _, _, _, _, _,
 
 /-! ## A member's year -/
 
-@[grind →] theorem deferral_at : taxes.us.deferral_at l k a b = .ok v → v.val = (limits l).deferralAt (deferring k) a.val b.val := by
-  cases k <;> unfold taxes.us.deferral_at taxes.us.catch_up_at <;> back <;>
-    grind [limits, US.Limits.deferralAt, US.Limits.catchUpAt, deferring]
-
-theorem received_fields (m : taxes.us.Received) : (received m).age = m.age.val ∧ (received m).sponsorWages = m.sponsor_wages.val ∧
+theorem received_fields (m : taxes.us.Received) : (received m).age = m.age.val ∧
     (received m).currencyGain = m.currency_gain.val ∧ (received m).currencyAbroad = m.currency_abroad ∧
     (received m).shortGain = m.short_gain.val ∧ (received m).gainAt = source m.gain_at ∧
-    (received m).income = income m.income ∧ (received m).distributions = m.distributions.val.map distribution := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (received m).income = income m.income ∧ (received m).distributions = m.distributions.val.map distribution := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 grind_pattern received_fields => received m
 
@@ -148,22 +144,8 @@ section Received
 variable (hv : receivedValid m)
 include hv
 
-@[grind →] theorem deferred {p : taxes.PerSource U128} : taxes.us.deferred m k = .ok p → amounts p = (received m).deferred (deferring k) := by
-  cases k <;> simp only [taxes.us.deferred, Result.ok.injEq] <;> rintro rfl <;> funext s <;>
-    have := (hv s).2 <;> simp [received, income, deferring] <;> omega
-
 theorem qualified : amounts m.qualified = (received m).qualified := by
-  funext s; have := (hv s).1; simp [received, income]; omega
-
-@[grind →] theorem excluded_at : taxes.us.excluded_at l m k s = .ok v →
-    v.val = (received m).excludedAt (limits l) (deferring k) (source s) := by
-  unfold taxes.us.excluded_at; back
-  rintro ⟨p, hp, a, ha, b, hb, c, hc, d, hd, h⟩
-  rw [h, US.Received.excludedAt, ← deferred hv hp, CA.share hd, deferral_at hb, all_sources hc, at_ ha, ← amounts_eq]; rfl
-
-@[grind →] theorem excluded_from : taxes.us.excluded_from l m s = .ok v →
-    v.val = (received m).excludedFrom (limits l) (source s) := by
-  runs taxes.us.excluded_from US.Received.excludedFrom, deferring
+  funext s; have := hv s; simp [received, income]; omega
 
 omit hv in
 @[grind →] theorem currency_in : taxes.us.currency_in m c s = .ok v → v.val = (received m).currencyIn (category c) (source s) := by
@@ -181,48 +163,46 @@ theorem counts_in {ds : alloc.vec.Vec taxes.us.Distribution} : taxes.us.count ds
     v.val = US.sumOf (ds.val.map distribution) fun d => if d.category = category c ∧ d.source = source s then d.taxable else 0 :=
   count _ (by each)
 
-@[grind →] theorem foreign_of : taxes.us.foreign_of l m c s = .ok v →
-    v.val = ((received m).totals (limits l)).foreign (category c) (source s) := by
-  unfold taxes.us.foreign_of; simp only [same_category]; back
-  rintro ⟨a, ha, _, rfl, b, hb, d, hd, e, he, f, hf, g, hg, h, hh, k, hk, hv'⟩
+omit hv in
+@[grind →] theorem foreign_of : taxes.us.foreign_of m c s = .ok v →
+    v.val = (received m).totals.foreign (category c) (source s) := by
+  unfold taxes.us.foreign_of; back
+  rintro ⟨a, ha, b, hb, d, hd, e, he, f, hf, hv'⟩
   grind [US.Received.totals, counts_in, category]
 
-@[grind →] theorem foreign_sources {o : taxes.PerSource U128} : taxes.us.foreign_sources l m c = .ok o →
-    amounts o = ((received m).totals (limits l)).foreign (category c) := by
+omit hv in
+@[grind →] theorem foreign_sources {o : taxes.PerSource U128} : taxes.us.foreign_sources m c = .ok o →
+    amounts o = (received m).totals.foreign (category c) := by
   intro h; funext s; cases s <;> revert h <;> simp only [amounts, perSource] <;> runs taxes.us.foreign_sources source
 
-theorem wages_of : taxes.us.wages_of l m = .ok v → v.val = ((received m).totals (limits l)).wages := by
-  simp [US.Received.totals, sum_kind, received_fields, income]
-  runs taxes.us.wages_of source
-
-theorem ordinary_of : taxes.us.ordinary_of m = .ok v → v.val = ((received m).totals (limits l)).ordinary := by
+theorem ordinary_of : taxes.us.ordinary_of m = .ok v → v.val = (received m).totals.ordinary := by
   simp [US.Received.totals, US.Received.qualifiedTotal, sum_kind, received_fields, income, ← qualified hv]
   have {ds a} (h : taxes.us.count ds .Taxable = .ok a) := count US.Distribution.taxable (by each) h
   runs taxes.us.ordinary_of source
 
 omit hv in
-theorem investment_of : taxes.us.investment_of m = .ok v → v.val = ((received m).totals (limits l)).investment := by
+theorem investment_of : taxes.us.investment_of m = .ok v → v.val = (received m).totals.investment := by
   simp [US.Received.totals, US.netInvestmentIncome, sum_kind, received_fields, income]
   have {ds a} (h : taxes.us.count ds .Canadian = .ok a) := count (fun d => match d.plan with | .canadian _ => d.taxable | _ => 0) (by each) h
   runs taxes.us.investment_of source
 
-theorem member_totals : taxes.us.member_totals l m = .ok t → T = (received m).totals (limits l) := by
+theorem member_totals : taxes.us.member_totals m = .ok t → T = (received m).totals := by
   unfold taxes.us.member_totals; back
-  rintro ⟨fp, hfp, w, hw, o, ho, q, hq, g, hg, sg, hsg, sl, hsl, sh, hsh, lo, hlo, ira, hira, co, hco, inv, hinv, ea, hea, ag, hag,
+  rintro ⟨fp, hfp, w, hw, o, ho, q, hq, g, hg, sg, hsg, sl, hsl, sh, hsh, lo, hlo, inv, hinv, ea, hea, ag, hag,
     fg, hfg, pr, hpr, no, hno, cl, hcl, rfl⟩
-  have hf := foreign_sources hv hfp; have hf' := foreign_sources hv hfg
+  have hf := foreign_sources hfp; have hf' := foreign_sources hfg
   simp only [totals, US.Received.totals, US.Totals.mk.injEq, capital, US.Capital.mk.injEq]
-  refine ⟨wages_of hv hw, ordinary_of (l := l) hv ho, ?_, ⟨?_, hsg, hsh.trans (by rw [hsl]; rfl), hlo⟩, rfl, rfl, ?_, investment_of (l := l) hinv,
+  refine ⟨?_, ordinary_of hv ho, ?_, ⟨?_, hsg, hsh.trans (by rw [hsl]; rfl), hlo⟩, rfl, rfl, investment_of hinv,
     count US.Distribution.early (by each) hea, by grind, ?_, ?_, rfl, hcl, by simp, ?_, by simp⟩
+  · rw [all_sources hw, sum_kind]; simp [received_fields, income]
   · rw [all_sources hq, qualified hv]; rfl
   · rw [all_sources hg, sum_kind]; simp [received_fields, income]
-  · rw [hco]; revert hira; runs taxes.us.ira_at US.Limits.iraAt, limits, received
   · funext c; cases c <;> assumption
   · funext c s; cases c
     · simp only [baskets, perCategory, add_sources hpr, ← qualified hv, ite_true]
       cases s <;> simp [Income.sum, Kind.all, Source.all, received_fields, income]
     · exact congrFun (nothing hno) s
-  · exact (congrFun hf .canada).trans (US.Received.totals_ownIncome (limits l) (received m)).symm
+  · exact (congrFun hf .canada).trans (US.Received.totals_ownIncome (received m)).symm
 
 end Received
 
@@ -284,9 +264,6 @@ variable {q : taxes.us.Capital}
 
 @[grind →] theorem capital_allowed : taxes.us.capital_allowed f q = .ok v → v.val = (capital q).allowed F := by
   runs taxes.us.capital_allowed US.Capital.allowed
-
-@[grind →] theorem deducted : taxes.us.deducted t = .ok v → v.val = US.deducted T := by
-  runs taxes.us.deducted US.deducted, totals
 
 @[grind →] theorem preferred : taxes.us.preferred t = .ok v → v.val = (T).preferred := by
   runs taxes.us.preferred US.Totals.preferred, totals
@@ -602,7 +579,7 @@ theorem baskets_add {a b o : taxes.us.PerCategory (taxes.PerSource U128)} (h : t
 
 theorem add {u v : taxes.us.Totals} : taxes.us.add t u = .ok v → totals v = (totals t).add (totals u) := by
   unfold taxes.us.add; back
-  rintro ⟨_, a, _, b, _, c, _, d, _, e, _, f, _, g, _, h, _, i, _, j, _, k, _, l, _, m, x, n, y, o, z, p, w, q, _, r, _, s, _, t, _, u, _, v, rfl⟩
+  rintro ⟨_, b, _, c, _, d, _, e, _, f, _, g, _, h, _, i, _, j, _, k, _, l, _, m, x, n, y, o, z, p, w, q, _, r, _, s, _, t, _, u, _, v, rfl⟩
   have fo := baskets_add (o := ⟨x, y⟩) n o; have pr := baskets_add (o := ⟨z, w⟩) p q
   simp [totals, US.Totals.add, US.Capital.add, capital, *]
 

@@ -2,13 +2,13 @@
 //! (`Law/Returns.lean`): the payments of the year, each with the treaty's
 //! description of it and where it arises, and what they come to.
 use super::{
-    age, annuity, canada_amount, deferred_of, investment_in, item_of, item_treaty, pension, plan,
-    read, same_deferring, social_security, wrapper, Input,
+    age, annuity, canada_amount, investment_in, item_of, item_treaty, pension, plan, read,
+    social_security, wrapper, Input,
 };
 use crate::holding::days_in;
 use crate::schedule::share;
 use crate::treaty;
-use crate::us::{self, Category, Deferring, Distribution, Plan, Received};
+use crate::us::{self, Category, Distribution, Plan, Received};
 use crate::{
     copy_list, nothing, same_kind, same_source, same_wrapper, shelters, signed, sub, to_nat, Date,
     Flow, Gift, Income, Item, Kind, Payment, PerSource, Program, Realized, Shelters, Source,
@@ -98,8 +98,6 @@ pub enum Pick {
     /// Income of a kind (`Returns.usIncome`), and the qualified dividends.
     From(Kind),
     Qualified,
-    /// What was deferred into a kind of plan (`Returns.deferredInto`).
-    Deferred(Deferring),
     /// The benefits §86 reads of a resident of Canada, or of another person.
     Section86(bool),
     /// What Canada includes of a kind (`Returns.caBaseAt`), and the parts of
@@ -129,7 +127,6 @@ fn counts(pick: Pick, r: &Row) -> bool {
             }
             _ => false,
         },
-        Pick::Deferred(_) => same_kind(treaty::kind(r.item), Kind::Wages),
         Pick::Section86(resident) => match r.item {
             treaty::Item::Benefits(b) => social_security(treaty::benefit(resident, b)),
             _ => false,
@@ -157,18 +154,8 @@ fn counts(pick: Pick, r: &Row) -> bool {
 }
 
 /// What a row is counted at.
-fn worth(wrappers: &Vec<Wrapper>, pick: Pick, r: &Row) -> u128 {
+fn worth(pick: Pick, r: &Row) -> u128 {
     match pick {
-        Pick::Deferred(k) => match deferred_of(wrappers, &r.paid) {
-            Some((kind, a)) => {
-                if same_deferring(kind, k) {
-                    a
-                } else {
-                    0
-                }
-            }
-            None => 0,
-        },
         Pick::Canada(_) => canada_amount(&r.paid),
         _ => r.paid.amount,
     }
@@ -184,12 +171,12 @@ fn arises(r: &Row, s: Option<Source>) -> bool {
 
 /// What the rows arising at `s` come to, of what `pick` counts
 /// (`Returns.amount`).
-pub fn amount(wrappers: &Vec<Wrapper>, xs: &Vec<Row>, pick: Pick, s: Option<Source>) -> u128 {
+pub fn amount(xs: &Vec<Row>, pick: Pick, s: Option<Source>) -> u128 {
     let mut sum = 0;
     let mut i = 0;
     while i < xs.len() {
         if counts(pick, &xs[i]) && arises(&xs[i], s) {
-            sum += worth(wrappers, pick, &xs[i]);
+            sum += worth(pick, &xs[i]);
         }
         i += 1;
     }
@@ -197,39 +184,28 @@ pub fn amount(wrappers: &Vec<Wrapper>, xs: &Vec<Row>, pick: Pick, s: Option<Sour
 }
 
 /// What the rows come to by source.
-pub fn sources(wrappers: &Vec<Wrapper>, xs: &Vec<Row>, pick: Pick) -> PerSource<u128> {
+pub fn sources(xs: &Vec<Row>, pick: Pick) -> PerSource<u128> {
     PerSource {
-        us: amount(wrappers, xs, pick, Some(Source::Us)),
-        canada: amount(wrappers, xs, pick, Some(Source::Canada)),
-        resourced: amount(wrappers, xs, pick, Some(Source::Resourced)),
+        us: amount(xs, pick, Some(Source::Us)),
+        canada: amount(xs, pick, Some(Source::Canada)),
+        resourced: amount(xs, pick, Some(Source::Resourced)),
     }
 }
 
 /// What is counted of payments whether a country reads them or not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Of {
-    /// `Returns.contributedTo`.
-    Contributed(Wrapper),
     /// `Returns.premium`.
     Premium,
     /// `Returns.givenOf`, of cash only or all.
     Given(bool),
     /// `Returns.donated`, the losses or the gains.
     Donated(bool),
-    /// `Returns.sponsoredWages`.
-    Sponsored,
 }
 
 fn paid_worth(wrappers: &Vec<Wrapper>, of: Of, x: &Payment) -> u128 {
     match (of, x.flow) {
         (Of::Premium, _) => premium(wrappers, x),
-        (Of::Contributed(w), Flow::Contributed) => {
-            if same_wrapper(wrapper(wrappers, x.account), w) {
-                x.amount
-            } else {
-                0
-            }
-        }
         (Of::Given(_), Flow::Given(Gift::Cash)) => x.amount,
         (Of::Given(false), Flow::Given(Gift::Securities(_))) => x.amount,
         (Of::Donated(loss), Flow::Given(Gift::Securities(gain))) => {
@@ -237,13 +213,6 @@ fn paid_worth(wrappers: &Vec<Wrapper>, of: Of, x: &Payment) -> u128 {
                 crate::loss(gain)
             } else {
                 to_nat(gain)
-            }
-        }
-        (Of::Sponsored, Flow::Income(Item::Wages(_, _), Some(d))) => {
-            if same_wrapper(wrapper(wrappers, d.plan), Wrapper::Elective) {
-                x.amount
-            } else {
-                0
             }
         }
         _ => 0,
@@ -484,21 +453,17 @@ pub fn us_received(input: &Input, p: usize, y: &Reported, gain_at: Source) -> Re
     let w = &input.wrappers;
     Received {
         income: Income {
-            wages: sources(w, &y.us, Pick::From(Kind::Wages)),
-            interest: sources(w, &y.us, Pick::From(Kind::Interest)),
-            dividends: sources(w, &y.us, Pick::From(Kind::Dividends)),
+            wages: sources(&y.us, Pick::From(Kind::Wages)),
+            interest: sources(&y.us, Pick::From(Kind::Interest)),
+            dividends: sources(&y.us, Pick::From(Kind::Dividends)),
             gains: all_at(to_nat(y.us_gain), gain_at),
             pensions: nothing(),
             benefits: nothing(),
         },
-        qualified: sources(w, &y.us, Pick::Qualified),
-        deferred_elective: sources(w, &y.us, Pick::Deferred(Deferring::Elective)),
-        deferred_governmental: sources(w, &y.us, Pick::Deferred(Deferring::Governmental)),
-        sponsor_wages: person.carried.sponsor_wages,
+        qualified: sources(&y.us, Pick::Qualified),
         distributions: us::copy_distributions(&y.distributions),
-        benefits: amount(w, &y.us, Pick::Section86(abroad), None),
+        benefits: amount(&y.us, Pick::Section86(abroad), None),
         exempt_interest: 0,
-        contribution: paid_total(w, &y.paid, Of::Contributed(Wrapper::Ira)),
         age: age(&person.born, input.year),
         loss: crate::loss(y.us_gain),
         carried: person.carried.us_losses,

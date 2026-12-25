@@ -347,13 +347,6 @@ pub enum Item {
     QualifyingTopUp,
 }
 
-/// What a payment defers into an employer's plan (`Deferral`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Deferral {
-    pub plan: usize,
-    pub amount: u128,
-}
-
 /// What a gift is (`Gift`): cash, or securities with Canada's capital gain
 /// on them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -365,7 +358,7 @@ pub enum Gift {
 /// What a payment to or from a person is (`Flow`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flow {
-    Income(Item, Option<Deferral>),
+    Income(Item),
     Earned(Item),
     Withdrawn(u128),
     Contributed,

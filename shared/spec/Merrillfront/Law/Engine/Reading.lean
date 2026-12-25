@@ -124,9 +124,6 @@ def perFiling {α β : Type} (f : α → β) (x : taxes.us.PerFiling α) : US.Fi
 
 def exemption (e : taxes.us.Exemption) : US.Exemption := ⟨e.amount.val, e.phase_out_from.val⟩
 
-def limits (l : taxes.us.Limits) : US.Limits :=
-  ⟨l.deferral.val, l.catch_up.val, l.catch_up_at60.val, l.roth_catch_up.val, l.ira.val, l.ira_catch_up.val⟩
-
 /-- The US's figures. -/
 def figures (y : taxes.us.Figures) : US.Rates where
   ordinary := perFiling schedule y.ordinary
@@ -137,7 +134,6 @@ def figures (y : taxes.us.Figures) : US.Rates where
   exemption := perFiling exemption y.exemption
   phaseOut := rate y.phase_out
   minimum := perFiling schedule y.minimum
-  limits := limits y.limits
 
 def recovery : taxes.us.Recovery → US.Recovery
   | .Ratably after => .ratably after.val
@@ -154,38 +150,20 @@ def plan : taxes.us.Plan → US.Plan
 def distribution (d : taxes.us.Distribution) : US.Distribution :=
   ⟨plan d.plan, d.amount.val, d.investment.val, d.aged, category d.category, source d.source⟩
 
-def deferring : taxes.us.Deferring → US.Deferring
-  | .Elective => .elective
-  | .Governmental => .governmental
-
 /-- Capital losses carried. -/
 def losses (l : taxes.us.Losses) : US.Losses := ⟨l.short.val, l.long.val⟩
 
 /-- A return's capital gains and losses. -/
 def capital (c : taxes.us.Capital) : US.Capital := ⟨c.long_gain.val, c.short_gain.val, c.short.val, c.long.val⟩
 
-/-- A member's year. Qualified dividends are read as at most the dividends, and
-the deferrals out of wages from a source as at most those wages, elective
-ones first. -/
+/-- A member's year. Qualified dividends are read as at most the dividends. -/
 def received (m : taxes.us.Received) : US.Received where
   income := income m.income
   qualified s := min (amounts m.qualified s) ((income m.income).amount .dividends s)
   qualified_le _ := Nat.min_le_right _ _
-  deferred
-    | .elective, s => min (amounts m.deferred_elective s) ((income m.income).amount .wages s)
-    | .governmental, s => min (amounts m.deferred_governmental s)
-        ((income m.income).amount .wages s - min (amounts m.deferred_elective s) ((income m.income).amount .wages s))
-  deferred_le s := by
-    show min _ _ + min _ _ ≤ _
-    have := Nat.min_le_right (amounts m.deferred_elective s) ((income m.income).amount .wages s)
-    have := Nat.min_le_right (amounts m.deferred_governmental s)
-      ((income m.income).amount .wages s - min (amounts m.deferred_elective s) ((income m.income).amount .wages s))
-    omega
-  sponsorWages := m.sponsor_wages.val
   distributions := m.distributions.val.map distribution
   benefits := m.benefits.val
   exemptInterest := m.exempt_interest.val
-  contribution := m.contribution.val
   age := m.age.val
   loss := m.loss.val
   carried := losses m.carried
@@ -199,12 +177,11 @@ def received (m : taxes.us.Received) : US.Received where
 
 /-- A member's year needs no clamping. -/
 def receivedValid (m : taxes.us.Received) : Prop :=
-  ∀ s, amounts m.qualified s ≤ amounts m.income.dividends s ∧
-    amounts m.deferred_elective s + amounts m.deferred_governmental s ≤ amounts m.income.wages s
+  ∀ s, amounts m.qualified s ≤ amounts m.income.dividends s
 
 def totals (t : taxes.us.Totals) : US.Totals :=
   ⟨t.wages.val, t.ordinary.val, t.qualified.val, capital t.capital, t.benefits.val, t.exempt.val,
-    t.contributions.val, t.investment.val, t.early.val, t.aged.val, baskets t.foreign, baskets t.preferred, t.cash.val,
+    t.investment.val, t.early.val, t.aged.val, baskets t.foreign, baskets t.preferred, t.cash.val,
     t.currency_loss.val, t.foreign_loss.val, t.own_income.val, t.own_gain.val⟩
 
 def owed (o : taxes.us.Owed) : US.Owed :=
@@ -324,14 +301,12 @@ def item : taxes.Item → Item
   | .ParentalEi => .parentalEi
   | .QualifyingTopUp => .qualifyingTopUp
 
-def deferral (d : taxes.Deferral) : Deferral ℕ := ⟨d.plan.val, d.amount.val⟩
-
 def gift : taxes.Gift → Gift
   | .Cash => .cash
   | .Securities gain => .securities gain.val
 
-def flow : taxes.Flow → Flow ℕ Item
-  | .Income i d => .income (item i) (d.map deferral)
+def flow : taxes.Flow → Flow Item
+  | .Income i => .income (item i)
   | .Earned i => .earned (item i)
   | .Withdrawn worth => .withdrawn worth.val
   | .Contributed => .contributed
@@ -377,7 +352,6 @@ def carry (c : taxes.returns.Carry) : Carry ℕ where
   investment a := (nums c.investment).getD a 0
   minimum := forward 7 c.minimum
   rrspRoom := c.rrsp_room.val
-  sponsorWages := c.sponsor_wages.val
   owing := c.owing.val
   usLosses := losses c.us_losses
   canadaLosses := c.canada_losses.val

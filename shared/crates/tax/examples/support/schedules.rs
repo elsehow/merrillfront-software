@@ -206,15 +206,11 @@ fn per_filing<T>(
     }
 }
 
-/// The marked US block for a vendored year: 2026's (`NAMED`) with
-/// the senior deduction's last year named; another's unstated
-/// retirement limits a parameter of its rates.
+/// The marked US block for a vendored year: 2026's (`NAMED`) with the senior
+/// deduction's last year named.
 pub fn us(year: i32) -> String {
     let named = year == NAMED;
-    let stated = figures::stated(year, Decimal::ONE).unwrap();
-    let limits_unstated = stated.unstated.contains(&"the retirement limits");
-    let y = stated.us;
-    assert!(!(named && limits_unstated), "2026 states its limits");
+    let y = figures::stated(year, Decimal::ONE).unwrap().us;
     let mut out = format!("-- Begin figures from data/tax/us/brackets*_{year}.yaml\n");
     for (name, s) in [
         ("joint", &y.ordinary.joint),
@@ -225,11 +221,7 @@ pub fn us(year: i32) -> String {
         out.push_str(&schedule(s, 10_000, |n| n.to_string()));
         out.push('\n');
     }
-    if limits_unstated {
-        writeln!(out, "def rates{year} (limits : Limits) : Rates where").unwrap();
-    } else {
-        writeln!(out, "def rates{year} : Rates where").unwrap();
-    }
+    writeln!(out, "def rates{year} : Rates where").unwrap();
     writeln!(
         out,
         "  ordinary | .joint => joint{year} | .separate => separate{year} | .other => single{year}"
@@ -271,17 +263,6 @@ pub fn us(year: i32) -> String {
         assert_eq!((band.rate, s.top), (260_000, 280_000));
         format!("minimumRates {}", band.width)
     });
-    if limits_unstated {
-        out.push_str("  limits := limits\n");
-    } else {
-        let l = y.limits;
-        writeln!(
-            out,
-            "  limits := ⟨{}, {}, {}, {}, {}, {}⟩",
-            l.deferral, l.catch_up, l.catch_up_at60, l.roth_catch_up, l.ira, l.ira_catch_up,
-        )
-        .unwrap();
-    }
     if named {
         let senior = |year: &i32| figures::stated(*year, Decimal::ONE).unwrap().us.senior > 0;
         let through = (NAMED..).take_while(senior).last().unwrap();

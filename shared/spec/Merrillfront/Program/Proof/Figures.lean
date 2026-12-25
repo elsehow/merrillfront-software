@@ -107,14 +107,12 @@ theorem american_ {o : taxes.us.Figures} (run : figures.american l = .ok o) :
     RustTaxes.figures o = (american (grown l) (enacted l.year.val).1).inForce ⟨l.year.val⟩ := by
   revert run; unfold figures.american figures.exemption; back'
   rintro ⟨_, rfl, s1, h1, _, rfl, s2, h2, _, rfl, s3, h3, _, rfl, s4, h4, _, rfl, s5, h5, _, rfl, s6, h6, i1, a1, i2, a2, i3, a3, i4, a4, i5, a5,
-    i6, a6, i7, a7, _, rfl, i8, a8, i9, a9, _, rfl, i10, a10, _, rfl, i11, a11, _, rfl, s7, h7, _, rfl, s8, h8, _, rfl, s9, h9, i12, a12, i13, a13, i14, a14,
-    i15, a15, i16, a16, i17, a17, rfl⟩
+    i6, a6, i7, a7, _, rfl, i8, a8, i9, a9, _, rfl, i10, a10, _, rfl, i11, a11, _, rfl, s7, h7, _, rfl, s8, h8, _, rfl, s9, h9, rfl⟩
   have senior : (enacted l.year.val).1.senior = 600000 := by tables
   have : US.Rates.inForce ⟨l.year.val⟩ (american (grown l) (enacted l.year.val).1) = { american (grown l) (enacted l.year.val).1 with senior := i5.val } := by
     unfold US.Rates.inForce US.seniorThrough; split <;> simp [american, senior] <;> grind [fixed_]
   rw [this]
-  refine (US.Rates.mk.injEq ..).mpr ⟨funext fun f => ?_, funext fun f => ?_, funext fun f => ?_, funext fun f => ?_, rfl, funext fun f => ?_, rate_ (R := (enacted l.year.val).1.phaseOut) a11 (by tables), funext fun f => ?_,
-    (US.Limits.mk.injEq ..).mpr ⟨indexed_ a12 ?_, indexed_ a13 ?_, indexed_ a14 ?_, indexed_ a15 ?_, indexed_ a16 ?_, indexed_ a17 ?_⟩⟩
+  refine (US.Rates.mk.injEq ..).mpr ⟨funext fun f => ?_, funext fun f => ?_, funext fun f => ?_, funext fun f => ?_, rfl, funext fun f => ?_, rate_ (R := (enacted l.year.val).1.phaseOut) a11 (by tables), funext fun f => ?_⟩
   · cases f <;> [refine schedule_ h1 ?_ ?_; refine schedule_ h2 ?_ ?_; refine schedule_ h3 ?_ ?_] <;> tables
   · cases f <;> [refine schedule_ h4 ?_ ?_; refine schedule_ h5 ?_ ?_; refine schedule_ h6 ?_ ?_] <;> tables
   · cases f <;> [refine indexed_ a1 ?_; refine indexed_ a2 ?_; refine indexed_ a2 ?_] <;> tables
@@ -122,7 +120,6 @@ theorem american_ {o : taxes.us.Figures} (run : figures.american l = .ok o) :
   · cases f <;> refine (US.Exemption.mk.injEq ..).mpr ⟨?_, ?_⟩ <;>
       [refine indexed_ a6 ?_; refine indexed_ a7 ?_; refine indexed_ a8 ?_; refine indexed_ a9 ?_; refine indexed_ a10 ?_; refine indexed_ a9 ?_] <;> tables
   · cases f <;> [refine schedule_ h7 ?_ ?_; refine schedule_ h8 ?_ ?_; refine schedule_ h9 ?_ ?_] <;> tables
-  all_goals tables
 
 theorem canadian_ {o : taxes.canada.Rates} (same : bc.year = l.year) (run : figures.canadian l bc = .ok o) :
     RustTaxes.canadaRates o = canadian (grown l) (grown bc) (enacted l.year.val).2 := by

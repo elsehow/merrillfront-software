@@ -102,7 +102,7 @@ def tentative (m c : Schedule) (excess gain regularBase : ℕ) : ℕ :=
 single, $137,000 joint and $68,500 separate, phasing out at 25% above
 $626,350, $1,252,700 and $626,350: the figures of `rates2025`. -/
 example :
-    let r := rates2025 ⟨0, 0, 0, 0, 0, 0⟩
+    let r := rates2025
     r.exemption .other = ⟨8810000, 62635000⟩ ∧ r.exemption .joint = ⟨13700000, 125270000⟩ ∧
       r.exemption .separate = ⟨6850000, 62635000⟩ ∧ r.phaseOut.millionths = 250000 := by
   decide
@@ -112,7 +112,7 @@ $978,750 if single ..., $1,800,700 if married filing jointly ..., or $900,350
 if married filing separately, your exemption is zero"; a dollar less and it is
 25 cents. -/
 example :
-    let r := rates2025 ⟨0, 0, 0, 0, 0, 0⟩
+    let r := rates2025
     (r.exemption .other).allowed r.phaseOut 97875000 = 0 ∧ (r.exemption .other).allowed r.phaseOut 97874900 = 25 ∧
       (r.exemption .joint).allowed r.phaseOut 180070000 = 0 ∧
       (r.exemption .separate).allowed r.phaseOut 90035000 = 0 ∧
@@ -125,7 +125,7 @@ amount on line 4 is $920,350, enter $925,350 instead—the additional $5,000 is
 25% of $20,000"; "If line 4 is $1,174,350 or more, include an additional
 $68,500." -/
 example :
-    let r := rates2025 ⟨0, 0, 0, 0, 0, 0⟩
+    let r := rates2025
     (r.exemption .separate).separate r.phaseOut 92035000 = 500000 ∧
       (r.exemption .separate).separate r.phaseOut 117435000 = 6850000 ∧
       (r.exemption .separate).separate r.phaseOut 117434900 = 6849975 := by

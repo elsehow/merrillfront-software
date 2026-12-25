@@ -108,18 +108,19 @@ def worth (before : List Event) (e : Event) (a : Account) : ℕ :=
   (((before.flatMap (·.changes)).filter (·.account = a)).map fun c => c.amount * e.market.sell c.asset).sum.floor.toNat
 
 /-- The payments an event is. Pay that goes straight into an RRSP is income first, and then contributed. Money moved out of a plan is
-withdrawn, and money moved into one is contributed. The program refuses two things that this would tax wrongly: pay that goes straight
-into any other plan, and a move from one plan straight into another, which is not withdrawn (§§ 402(c), 408(d)(3)). -/
+withdrawn, and money moved into one is contributed. The program refuses three things that this would tax wrongly: pay that goes straight
+into any other plan; money moved into an IRA, which the US may let its owner deduct (§ 219); and a move from one plan straight into
+another, which is not withdrawn (§§ 402(c), 408(d)(3)). -/
 def payments (before : List Event) (e : Event) : List (Payment Person Account Merrillfront.Law.Item) :=
   match e.word, went e, came e with
   | .received item who, _, some c =>
     let all := e.changes.filter (0 < ·.amount)
-    let paid := fun (a : Account) (n : ℕ) (flow : Merrillfront.Flow Account Merrillfront.Law.Item) =>
+    let paid := fun (a : Account) (n : ℕ) (flow : Merrillfront.Flow Merrillfront.Law.Item) =>
       (⟨who, day e.month, a, n, flow⟩ : Payment Person Account Merrillfront.Law.Item)
     let whole := (all.map fun (c : Change) => (cents e c).toNat).sum
     match item with
     | .interest _ | .dividends .. => [paid c.account whole (.earned item)]
-    | _ => paid c.account whole (.income item none) ::
+    | _ => paid c.account whole (.income item) ::
         (all.filter fun (c : Change) => f.wrapper c.account = .rrsp).map fun (c : Change) => paid c.account (cents e c).toNat .contributed
   | .move, some p, some c =>
     let n := (cents e p).toNat

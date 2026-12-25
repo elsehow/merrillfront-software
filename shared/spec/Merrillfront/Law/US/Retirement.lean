@@ -7,10 +7,8 @@ public import Merrillfront.Law.US.ForeignTaxCredit
 
 What part of a distribution from a retirement plan a US return includes in
 gross income, and §72(t)'s additional tax on an early one. Encoded from the
-statute text (IRC §§72, 402(a), (g), 402A, 408(d), 408A(d), 414(v), 457 and
-4974(c)), Treas. Reg. §§1.414(v)-1 and 1.414(v)-2 and Rev. Proc. 2014-55, with
-the worked examples of IRS Pubs. 575 and 590-B (2025) and of the
-regulations, and the limits of Notice 2025-67.
+statute text (IRC §§72, 402(a), 408(d), 408A(d), 457 and 4974(c)) and Rev.
+Proc. 2014-55, with IRS Pubs. 575 and 590-B (2025).
 
 * `Plan`: what pays a distribution, carrying what its rule reads.
   - A plan described in §401(a), 403(a) or 403(b), such as a 401(k): its
@@ -57,14 +55,6 @@ regulations, and the limits of Notice 2025-67.
   ((t)(2)(A)(i)). The other exceptions are not stated, so tax is never too
   low: a beneficiary's after a death ((A)(ii)), one after separation from
   service at 55 ((A)(v)), and a conversion to a Roth IRA (§408A(d)(3)(A)(ii)).
-* `Deferring`, `Limits.deferralAt`: the two kinds of plan a member defers
-  wages into before tax, and the most of a year's deferrals into each that is
-  excluded from gross income: a 401(k)'s or 403(b)'s elective deferrals up
-  to §402(g)(1)'s limit with the catch-up, unless the catch-up must be Roth
-  (§414(v)(7)), and a governmental §457(b) plan's up to its own
-  (`Return.lean` applies them). Designated Roth contributions are elective
-  deferrals that are never excluded (§402A(a)(1)); the excess over the limit
-  falls on them first, so they never change what is.
 
 What is proved:
 
@@ -76,12 +66,11 @@ What is proved:
 **Not encoded:** disability ((t)(2)(A)(iii); §408A(d)(2)(A)(iii)) and
 substantially equal periodic payments ((A)(iv)), whose recapture ((t)(4))
 needs the series over years; a conversion's own five-year rule
-(§408A(d)(3)(F)); the distribution of excess deferrals (§402(g)(2)); the
+(§408A(d)(3)(F)); the
 distributions of a designated Roth account (§402A(d)), in a 401(k), 403(b)
 or §457(b) plan; a
 §457(b) plan's distribution of what was rolled into it from a qualified
-retirement plan, which §72(t)(9) reaches; the special catch-up of a §457(b)
-plan's last three years before normal retirement age (§457(b)(3)); the
+retirement plan, which §72(t)(9) reaches; the
 general rule for annuities outside a qualified plan (§72(b)), whose expected
 return needs the actuarial tables; rollovers (§402(c), §408(d)(3)), which are
 moves between accounts and include nothing; and qualified charitable
@@ -191,62 +180,5 @@ end Distribution
 
 /-- 10 percent, §72(t)(1). -/
 def earlyRate : Rate := pct 10
-
-/-! ## Deferring wages -/
-
-/-- **What a member defers wages into before tax**: a plan whose elective
-deferrals §402(g) limits, a 401(k) or a 403(b) ((g)(3)(A), (C)), or a
-governmental §457(b) plan, whose deferrals §457(b)(2) and (c) limit apart:
-§402(g)(3) does not count them. -/
-inductive Deferring where
-  | elective
-  | governmental
-deriving DecidableEq, Repr
-
-/-- **The most of a year's deferrals before tax into a kind of plan excluded
-from gross income**, for a member of `age` at the close of the year whose
-wages (§3121(a)) from the employer sponsoring the plan were `prior` the
-preceding calendar year.
-
-Elective deferrals are included "to the extent the amount of such deferrals
-... exceeds the applicable dollar amount" (§402(g)(1)(A)). A catch-up
-eligible participant's deferrals beyond it, up to the catch-up, are catch-up
-contributions (§414(v)(1), (2), (5); §1.414(v)-1(a)(1), (c)), and excluded
-too (§402(g)(1)(C) and §1.402(g)-2, not supplied, are read through
-§1.414(v)-2(c)(3)(iii)(A)); one whose wages the preceding year
-exceeded the threshold may make them only as designated Roth contributions
-(§414(v)(7)(A); §1.414(v)-2(a)(2)), which are not excludable (§402A(a)(1)):
-a deferral before tax beyond the limit is then an excess deferral
-(§1.414(v)-2(c)(3)(iii)(A), and its Example 5), and none of it is excluded.
-
-A governmental §457(b) plan's catch-up is not subject to §457(b)(2)'s limit
-(§414(v)(3)(A)(i)), but what "may be deferred under subsection (a)" is still
-at most the applicable dollar amount (§457(c)), which §457(e)(18) raises
-only by "the lesser of any designated Roth contributions made by the
-participant to the plan" and the catch-up: so the deferral excluded is never
-raised, as a designated Roth contribution is included. -/
-def Limits.deferralAt (l : Limits) : Deferring → (age prior : ℕ) → ℕ
-  | .elective, age, prior => l.deferral + if l.rothCatchUp < prior then 0 else l.catchUpAt age
-  | .governmental, _, _ => l.deferral
-
-/-! ## Examples -/
-
-/-- Notice 2025-67, for 2026: a member of 55 excludes up to $24,500 of elective
-deferrals and $8,000 of catch-up, $32,500, and up to $24,500 deferred under a
-governmental §457(b) plan besides; at 61, $35,750 of elective deferrals. Paid
-more than $150,000 in 2025 by the employer sponsoring the plan, they exclude
-$24,500 at either age: the catch-up must be Roth. -/
-example : rates2026.limits.deferralAt .elective 55 15000000 = 3250000 ∧
-    rates2026.limits.deferralAt .governmental 55 0 = 2450000 ∧
-    rates2026.limits.deferralAt .elective 61 0 = 3575000 ∧
-    rates2026.limits.deferralAt .elective 55 15000001 = 2450000 ∧
-    rates2026.limits.deferralAt .elective 61 20000000 = 2450000 := by decide
-
-/-- §1.414(v)-1(h), Example 1: with a limit of $15,000 and a catch-up of
-$5,000, Participant A, 55, defers $18,000: "the $3,000 is a catch-up
-contribution", and all of it is within what is excluded. Section 414(v)(7)
-did not apply in 2006, so no wages are given. -/
-example : let l : Limits := ⟨1500000, 500000, 500000, 0, 0, 0⟩
-    1800000 - l.deferral = 300000 ∧ 1800000 ≤ l.deferralAt .elective 55 0 := by decide
 
 end Merrillfront.Law.US

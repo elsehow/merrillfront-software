@@ -70,7 +70,7 @@ pub fn may_pay(h: &Household, f: &Facts, a: Account) -> bool {
 fn into_roth(f: &Facts, p: &Payment) -> bool {
     let comes = match p.flow {
         Flow::Contributed => true,
-        Flow::Income(_, _) => true,
+        Flow::Income(_) => true,
         _ => false,
     };
     comes && roth(f.wrapper[p.account]) && f.status[p.person].resident_in_canada

@@ -52,7 +52,7 @@ structure MemberOf (m : Member) (p : Fin n) : Prop where
   creditable : ∀ k ∈ fromUS, onKind m.creditable k = Stage.creditable g us ca paid gu cs p k
   valid : receivedValid m.received
   received : received m.received = Stage.received g us paid gu cs p
-  totals : RustTaxes.totals m.totals = (Stage.received g us paid gu cs p).totals us.rates.limits
+  totals : RustTaxes.totals m.totals = (Stage.received g us paid gu cs p).totals
 
 end Member
 
@@ -101,14 +101,13 @@ variable (hd : (input x).Describes g us ca) (hn : Named x) (hf : USA.FiguresOf u
 include hd hr
 
 theorem first_totals_ {o : alloc.vec.Vec taxes.us.Totals} (run : first_totals x rs = .ok o) (P : Fin x.people.length) (t)
-    (ht : o.val[P.val]? = some t) : totals t = (Stage.first g us Paid (usGain g us) Cs P).totals us.rates.limits := by
-  have hl : limits x.us_figures.limits = us.rates.limits := by rw [hd.usFigures]; rfl
-  refine table_at (R := fun t P => totals t = (Stage.first g us Paid (usGain g us) Cs P).totals us.rates.limits) ?_ ht
+    (ht : o.val[P.val]? = some t) : totals t = (Stage.first g us Paid (usGain g us) Cs P).totals := by
+  refine table_at (R := fun t P => totals t = (Stage.first g us Paid (usGain g us) Cs P).totals) ?_ ht
   refine table_loop (List.finRange x.people.length) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
   rintro ⟨out, p⟩ o; unfold first_totals_loop.body; back
   rintro (⟨h, y, hy, m, hm, t, ht, out', ho, p', hp, rfl⟩ | ⟨h, rfl⟩)
   · obtain ⟨hv, hm⟩ := us_received hd (P := ⟨p.val, h⟩) rfl (table_at (p := ⟨p.val, h⟩) hr hy) hm
-    exact ⟨⟨p.val, h⟩, t, by simp [h], hp, ho, by rw [USA.member_totals hv ht, hm, hl]; rfl⟩
+    exact ⟨⟨p.val, h⟩, t, by simp [h], hp, ho, by rw [USA.member_totals hv ht, hm]; rfl⟩
   · exact ⟨by simpa using h, rfl⟩
 
 omit hr in
@@ -118,7 +117,7 @@ omit hr hd in
 theorem us_tax_ (hf : USA.FiguresOf us.rates x.us_figures) {first : alloc.vec.Vec taxes.us.Totals}
     (hg : gs.val.map group = (Stage.groups g us).map lawGroup)
     (ht : ∀ (P : Fin x.people.length) t, first.val[P.val]? = some t →
-      totals t = (Stage.first g us Paid (usGain g us) Cs P).totals us.rates.limits)
+      totals t = (Stage.first g us Paid (usGain g us) Cs P).totals)
     (hq : q.val = P.val) (hi : ∀ k ∈ fromUS, onKind from' k = usFromUS (Stage.first g us Paid (usGain g us) Cs P) k) :
     us_tax x gs first q from' = .ok f → ∀ k ∈ fromUS, onKind f k = Stage.usTax g us Paid (usGain g us) Cs P k := by
   unfold us_tax; back; rintro ⟨o, ho, h⟩ k hk
@@ -138,7 +137,7 @@ theorem us_tax_ (hf : USA.FiguresOf us.rates x.us_figures) {first : alloc.vec.Ve
     have hT := totals_of_ (l := G.1) ht (by simpa [Names] using hG.1) hT
     have hR := USA.regular_tax hf hR; have ha := USA.gross ha; have hb := USA.absorbed hb
     have hb : b.val = (totals t).capital.absorbed := hb
-    have hT : totals t = US.totals us.rates.limits (G.1.map (Stage.first g us Paid (usGain g us) Cs)) := by
+    have hT : totals t = US.totals (G.1.map (Stage.first g us Paid (usGain g us) Cs)) := by
       rw [hT, US.totals, List.map_map]; rfl
     simp only [Option.elim, ← hT, ← hG.2]
     simp only [fromUS, List.mem_cons, List.not_mem_nil, or_false] at hk
@@ -204,7 +203,7 @@ theorem relief_ {tax at_ from' : taxes.returns.FromUs} {d : U128} : taxes.return
 /-! ## Canada's return -/
 
 omit hd hr in
-theorem canada_base_ (hy : ReportOf g us ca y P) {i : taxes.Income} : canada_base x y = .ok i →
+theorem canada_base_ (hy : ReportOf g us ca y P) {i : taxes.Income} : canada_base y = .ok i →
     income i = caBaseAt g P (Stage.xsCA g ca Paid Cs P) (Stage.allCA g ca Paid P) 0 .canada 0 := by
   unfold canada_base; back; rintro ⟨a, ha, b, hb, c, hc, n, hn, d, hd, e, he, rfl⟩
   have ha := ca_sources P hy.rowsCA ha; have hb := ca_sources P hy.rowsCA hb; have hc := ca_sources P hy.rowsCA hc
@@ -226,13 +225,13 @@ theorem base_with_ {i o : taxes.Income} {v d : U128} (hi : income i = caBaseAt g
   | _ => first | simpa using hi .wages z | simpa using hi .interest z | simpa using hi .pensions z | simpa using hi .benefits z
 
 omit hd hr in
-theorem canada_income_ (hy : ReportOf g us ca y P) {d : U128} {i : taxes.canada.Income} : canada_income x y d = .ok i →
+theorem canada_income_ (hy : ReportOf g us ca y P) {d : U128} {i : taxes.canada.Income} : canada_income y d = .ok i →
     canadaIncome i = caIncome (Stage.xsCA g ca Paid Cs P) (caGain g ca P) d.val := by
   unfold canada_income; back
   rintro ⟨a, ha, n, hn, b, hb, c, hc, o, ho, s, hs, r, hr, i, hi, i', hi', e, he, t, ht, u, hu, l, hl, m, hm, q, hq, rfl⟩
   have hu := hu.trans (congrArg _ hy.caGain); have hl := (loss hl).trans (by rw [hy.caGain])
   simp only [canadaIncome, caIncome, Canada.Income.mk.injEq]
-  have of {pick b} (h : ofIncome pick) := ca_amount P (ws := x.wrappers) (y := b) hy.rowsCA h
+  have of {pick b} (h : ofIncome pick) := ca_amount P (y := b) hy.rowsCA h
   exact ⟨of (by trivial) ha, of (by trivial) hn, of (by trivial) hb, of (by trivial) hc, of (by trivial) ho, of (by trivial) hs, of (by trivial) hr, rfl,
     hi'.trans (congrArg (· - d.val) (of (by trivial) hi)), of (by trivial) he, of (by trivial) ht, hu, hl, of (by trivial) hm, of (by trivial) hq⟩
 
@@ -271,7 +270,7 @@ theorem widen {a : U64} {b : I128} : lift (UScalar.hcast .I128 a) = .ok b → b.
 theorem member_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.canada_rates) {first : alloc.vec.Vec taxes.us.Totals}
     (hg : gs.val.map group = (Stage.groups g us).map lawGroup)
     (ht : ∀ (P : Fin x.people.length) t, first.val[P.val]? = some t →
-      totals t = (Stage.first g us Paid (usGain g us) Cs P).totals us.rates.limits)
+      totals t = (Stage.first g us Paid (usGain g us) Cs P).totals)
     (hq : q.val = P.val) {o : Member} : taxes.returns.treaty_stage.member x rs gs first q = .ok o →
     MemberOf g us ca Paid (usGain g us) (caGain g ca) Cs o P := by
   unfold taxes.returns.treaty_stage.member; back
@@ -309,7 +308,7 @@ theorem member_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.
   · rw [CA.return_tax ok.2 hbf, hr0]; unfold Stage.before; rw [← hf]; rfl
   · rw [CA.return_tax ok.2 haf, hr0, hf]; rfl
   · rw [base_with_ hb hb', hng, hde]
-  · rw [USA.member_totals hv ht', hr']; congr 1; exact (congrArg (·.limits) hd.usFigures).symm
+  · rw [USA.member_totals hv ht', hr']; rfl
 
 /-- **Everyone's.** -/
 theorem members_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.canada_rates)

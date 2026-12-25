@@ -372,11 +372,7 @@ fn the_2025_tables_say_what_they_do_not_state() {
     let stated = tax::engine::figures::stated(2025, Decimal::ONE).unwrap();
     assert_eq!(
         stated.unstated,
-        [
-            "the retirement limits",
-            "the RRSP dollar limit",
-            "the instalment threshold"
-        ]
+        ["the RRSP dollar limit", "the instalment threshold"]
     );
 }
 

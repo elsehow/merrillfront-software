@@ -63,7 +63,7 @@ fn first_totals(input: &Input, reports: &Vec<Reported>) -> Vec<Totals> {
     let mut p = 0;
     while p < input.people.len() {
         let first = us_received(input, p, &reports[p], Source::Canada);
-        out.push(us::member_totals(&input.us_figures.limits, &first));
+        out.push(us::member_totals(&first));
         p += 1;
     }
     out
@@ -126,15 +126,14 @@ fn at_source(input: &Input, p: usize, y: &Reported) -> FromUs {
 
 /// What Canada taxes by kind and source, without a gain or a deduction
 /// (`Returns.caBaseAt`).
-fn canada_base(input: &Input, y: &Reported) -> Income {
-    let w = &input.wrappers;
+fn canada_base(y: &Reported) -> Income {
     Income {
-        wages: sources(w, &y.canada, Pick::Canada(Kind::Wages)),
-        interest: sources(w, &y.canada, Pick::Canada(Kind::Interest)),
-        dividends: sources(w, &y.canada, Pick::Canada(Kind::Dividends)),
+        wages: sources(&y.canada, Pick::Canada(Kind::Wages)),
+        interest: sources(&y.canada, Pick::Canada(Kind::Interest)),
+        dividends: sources(&y.canada, Pick::Canada(Kind::Dividends)),
         gains: nothing(),
-        pensions: sources(w, &y.canada, Pick::Canada(Kind::Pensions)),
-        benefits: sources(w, &y.canada, Pick::Canada(Kind::Benefits)),
+        pensions: sources(&y.canada, Pick::Canada(Kind::Pensions)),
+        benefits: sources(&y.canada, Pick::Canada(Kind::Benefits)),
     }
 }
 
@@ -160,25 +159,24 @@ fn relief(from: &FromUs, tax: &FromUs, at_source: &FromUs) -> (u128, FromUs) {
 }
 
 /// A person's income as Canada reads it (`Returns.caIncome`).
-fn canada_income(input: &Input, y: &Reported, deducted: u128) -> canada::Income {
-    let w = &input.wrappers;
+fn canada_income(y: &Reported, deducted: u128) -> canada::Income {
     let xs = &y.canada;
     canada::Income {
-        employment: amount(w, xs, Pick::Employment, None),
-        pension: amount(w, xs, Pick::Pension, None),
-        arrangement: amount(w, xs, Pick::Arrangement, None),
-        cpp: amount(w, xs, Pick::Cpp, None),
-        oas: amount(w, xs, Pick::Oas, None),
-        social_security: amount(w, xs, Pick::SocialSecurity, None),
-        rrsp: amount(w, xs, Pick::Rrsp, None),
+        employment: amount(xs, Pick::Employment, None),
+        pension: amount(xs, Pick::Pension, None),
+        arrangement: amount(xs, Pick::Arrangement, None),
+        cpp: amount(xs, Pick::Cpp, None),
+        oas: amount(xs, Pick::Oas, None),
+        social_security: amount(xs, Pick::SocialSecurity, None),
+        rrsp: amount(xs, Pick::Rrsp, None),
         rrif: 0,
-        interest: sub(amount(w, xs, Pick::Interest, None), deducted),
-        eligible: amount(w, xs, Pick::Eligible, None),
-        other: amount(w, xs, Pick::Other, None),
+        interest: sub(amount(xs, Pick::Interest, None), deducted),
+        eligible: amount(xs, Pick::Eligible, None),
+        other: amount(xs, Pick::Other, None),
         gains: to_nat(y.canada_gain),
         losses: loss(y.canada_gain),
-        parental_ei: amount(w, xs, Pick::ParentalEi, None),
-        top_up: amount(w, xs, Pick::TopUp, None),
+        parental_ei: amount(xs, Pick::ParentalEi, None),
+        top_up: amount(xs, Pick::TopUp, None),
     }
 }
 
@@ -235,7 +233,7 @@ fn member(
     let received = us_received(input, p, y, Source::Us);
     let us_tax = us_tax(input, groups, first, p, &us_from_us(&received));
     let at_source = at_source(input, p, y);
-    let base = canada_base(input, y);
+    let base = canada_base(y);
     let from = FromUs {
         wages: base.wages.us,
         dividends: base.dividends.us,
@@ -248,7 +246,7 @@ fn member(
         p,
         sub(from_us_total(&from), deducted),
         from_us_total(&creditable),
-        canada_income(input, y, deducted),
+        canada_income(y, deducted),
     );
     let without = Return {
         foreign_tax: 0,
@@ -272,7 +270,7 @@ fn member(
         us_tax,
         at_source,
         creditable,
-        totals: us::member_totals(&input.us_figures.limits, &received),
+        totals: us::member_totals(&received),
         received,
         filed,
     }

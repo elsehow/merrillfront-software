@@ -63,8 +63,6 @@ Where the text is silent, ambiguous or was not supplied:
   Canadian plan's distribution is net investment income. US Social Security
   is general category income. A US employer's pension for life is taken to
   hold nothing its owner paid tax on.
-* **Deferrals.** One employer sponsors a member's 401(k). Which wages an excess
-  deferral falls on is our choice, where the law lets the member allocate it.
 * **Gifts.** Every charity is one both countries recognize. A return claiming a
   spouse's gifts uses its own person's first.
 * **Instalments.** The household pays the lesser of the year before's share and
@@ -77,9 +75,11 @@ Where the text is silent, ambiguous or was not supplied:
 
 ## Not encoded
 
+* Money paid into a US plan: pay deferred into one, and a contribution to an
+  IRA. The household's program refuses both.
 * Itemized deductions, head of household, a surviving spouse's joint return,
-  the §219(g) phase-out, qualified charitable distributions, and §72(t)'s
-  disability and equal-payment exceptions.
+  qualified charitable distributions, and §72(t)'s disability and equal-payment
+  exceptions.
 * Canada's spouse amount, transfers of credits between spouses, pension income
   splitting, and the treaty's deduction for contributions to a US plan.
 * Leaving or arriving in Canada, and a part-year return.

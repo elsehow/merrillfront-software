@@ -42,11 +42,6 @@ minimum_tax_phaseout_rate: 0.25
 senior_deduction:
   amount: 6000
 
-# No retirement_limits: the Form 1040 instructions state the 2025 deferral
-# limit ($23,500), catch-up ($7,500) and catch-up at 60 to 63 ($11,250), but
-# none of the supplied documents states the 2025 IRA limit, its catch-up or a
-# Roth catch-up wage threshold. The year assessment makes no contribution.
-
 # Rev. Proc. 2024-40 § 2.01 Table 1; Tax Computation Worksheet, Section B.
 brackets:
   - threshold: 0

@@ -4,7 +4,7 @@
 
 use taxes::canada::{self, Fraction, Part, Payroll, Tapered};
 use taxes::schedule::{Band, Schedule};
-use taxes::us::{Exemption, Figures, Limits, PerFiling};
+use taxes::us::{Exemption, Figures, PerFiling};
 
 pub fn pct(percent: u128) -> u128 {
     percent * 10000
@@ -104,14 +104,6 @@ pub fn us2026() -> Figures {
             joint: minimum(24450000),
             separate: minimum(12225000),
             other: minimum(24450000),
-        },
-        limits: Limits {
-            deferral: 2450000,
-            catch_up: 800000,
-            catch_up_at60: 1125000,
-            roth_catch_up: 15000000,
-            ira: 750000,
-            ira_catch_up: 110000,
         },
     }
 }

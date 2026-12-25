@@ -34,9 +34,7 @@ A return has no deductions here: its income is its taxable income.
 
 What is proved, for every tax and every income:
 
-1. **A share is never more than the whole amount, and the shares of parts that
-   make up no more than the whole add up to no more than it** (`share_le`,
-   `sum_share_le`).
+1. **A share is never more than the whole amount** (`share_le`).
 2. **A credit never exceeds the foreign tax paid, nor the share of the tax
    its income bears, nor the tax** (`credit_le`).
 -/
@@ -125,32 +123,6 @@ theorem share_le (amount part whole : ℕ) : share amount part whole ≤ amount 
   · calc amount * min part whole / whole ≤ amount * whole / whole :=
           Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.min_le_right _ _))
       _ = amount := Nat.mul_div_cancel _ some
-
-theorem div_add_div_le (a b c : ℕ) : a / c + b / c ≤ (a + b) / c := by
-  rcases Nat.eq_zero_or_pos c with none | some
-  · simp [none]
-  · rw [Nat.le_div_iff_mul_le some, Nat.add_mul]
-    exact Nat.add_le_add (Nat.div_mul_le_self a c) (Nat.div_mul_le_self b c)
-
-theorem share_add_le {amount p q whole : ℕ} (fits : p + q ≤ whole) :
-    share amount p whole + share amount q whole ≤ share amount (p + q) whole := by
-  unfold share
-  rw [Nat.min_eq_left (by omega : p ≤ whole), Nat.min_eq_left (by omega : q ≤ whole),
-    Nat.min_eq_left fits, Nat.mul_add]
-  exact div_add_div_le _ _ _
-
-/-- **The shares of parts add up to no more than the share of their sum**, so
-to no more than the whole amount (`share_le`), when the parts make up no more
-than the whole. -/
-theorem sum_share_le {ι : Type} (amount whole : ℕ) (part : ι → ℕ) :
-    ∀ (parts : List ι), (parts.map part).sum ≤ whole →
-      (parts.map fun b => share amount (part b) whole).sum ≤ share amount (parts.map part).sum whole
-  | [], _ => by simp [share]
-  | b :: rest, fits => by
-    simp only [List.map_cons, List.sum_cons] at fits ⊢
-    have := sum_share_le amount whole part rest (by omega)
-    have := share_add_le (amount := amount) fits
-    omega
 
 /-- **A credit never exceeds the foreign tax paid, nor the share of the tax
 its income bears, nor the tax.** -/

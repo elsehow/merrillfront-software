@@ -78,13 +78,9 @@ fn earning(income: Income) -> Received {
     Received {
         income,
         qualified: taxes::nothing(),
-        deferred_elective: taxes::nothing(),
-        deferred_governmental: taxes::nothing(),
-        sponsor_wages: 0,
         distributions: vec![],
         benefits: 0,
         exempt_interest: 0,
-        contribution: 0,
         age: 0,
         loss: 0,
         carried: us::Losses { short: 0, long: 0 },
@@ -137,11 +133,8 @@ fn paid(plan: Plan, amount: u128, investment: u128, aged: bool) -> us::Distribut
     }
 }
 
-fn totals(y: &Figures, members: &[Received]) -> us::Totals {
-    let each: Vec<us::Totals> = members
-        .iter()
-        .map(|m| us::member_totals(&y.limits, m))
-        .collect();
+fn totals(members: &[Received]) -> us::Totals {
+    let each: Vec<us::Totals> = members.iter().map(us::member_totals).collect();
     let all: Vec<usize> = (0..members.len()).collect();
     returns::treaty_stage::totals_of(&each, &all, 0)
 }
@@ -154,7 +147,7 @@ fn nothing_paid() -> us::Baskets {
 }
 
 fn owed(y: &Figures, f: Filing, members: &[Received], paid: &us::Baskets) -> us::Owed {
-    us::owed(y, f, &totals(y, members), paid, 0)
+    us::owed(y, f, &totals(members), paid, 0)
 }
 
 #[test]
@@ -164,13 +157,13 @@ fn standard_deduction_2026() {
         age,
         ..earning(no_income())
     };
-    assert_eq!(us::standard(&y, Filing::Joint, &totals(&y, &[])), 3220000);
+    assert_eq!(us::standard(&y, Filing::Joint, &totals(&[])), 3220000);
     assert_eq!(
-        us::standard(&y, Filing::Other, &totals(&y, &[aged(65)])),
+        us::standard(&y, Filing::Other, &totals(&[aged(65)])),
         1610000 + 205000
     );
     assert_eq!(
-        us::standard(&y, Filing::Joint, &totals(&y, &[aged(65), aged(70)])),
+        us::standard(&y, Filing::Joint, &totals(&[aged(65), aged(70)])),
         3220000 + 2 * 165000
     );
 }
@@ -188,15 +181,16 @@ fn pub_915_examples() {
         benefits: 560000,
         ..earning(no_income())
     };
+    // Pat's wages of $14,000, less the $1,000 paid into an IRA, which the
+    // engine has no word for.
     let pat = Received {
         income: Income {
-            wages: us_only(1400000),
+            wages: us_only(1300000),
             ..no_income()
         },
-        contribution: 100000,
         ..earning(no_income())
     };
-    let t = totals(&y, &[casey.clone(), pat.clone()]);
+    let t = totals(&[casey.clone(), pat.clone()]);
     assert_eq!(us::benefits_included(Filing::Joint, &t), 0);
     assert_eq!(us::agi(Filing::Joint, &t), 2875000);
     assert_eq!(
@@ -214,7 +208,7 @@ fn pub_915_examples() {
         benefits: 598000,
         ..earning(no_income())
     };
-    let t = totals(&y, std::slice::from_ref(&you));
+    let t = totals(std::slice::from_ref(&you));
     assert_eq!(us::benefits_included(Filing::Other, &t), 299000);
     assert_eq!(us::agi(Filing::Other, &t), 3198000);
     assert_eq!(us::taxable_income(&y, Filing::Other, &t), 1588000);
@@ -297,60 +291,25 @@ fn senior_deduction() {
             ..no_income()
         })
     };
-    let couple = totals(&y, &[old(65, 10000000), old(70, 7000000)]);
+    let couple = totals(&[old(65, 10000000), old(70, 7000000)]);
     assert_eq!(us::senior(&y, Filing::Joint, &couple), 960000);
     assert_eq!(us::taxable_income(&y, Filing::Joint, &couple), 12490000);
     assert_eq!(
         us::senior(
             &y,
             Filing::Joint,
-            &totals(&y, &[old(65, 15000000), old(70, 10000000)])
+            &totals(&[old(65, 15000000), old(70, 10000000)])
         ),
         0
     );
     assert_eq!(
-        us::senior(&y, Filing::Other, &totals(&y, &[old(66, 5000000)])),
+        us::senior(&y, Filing::Other, &totals(&[old(66, 5000000)])),
         600000
     );
     assert_eq!(
-        us::senior(&y, Filing::Separate, &totals(&y, &[old(66, 5000000)])),
+        us::senior(&y, Filing::Separate, &totals(&[old(66, 5000000)])),
         0
     );
-}
-
-#[test]
-fn deferrals_past_the_limit() {
-    let y = us2026();
-    let m = Received {
-        income: Income {
-            wages: PerSource {
-                us: 15000000,
-                canada: 5000000,
-                resourced: 0,
-            },
-            ..no_income()
-        },
-        age: 61,
-        contribution: 900000,
-        deferred_elective: PerSource {
-            us: 3000000,
-            canada: 1000000,
-            resourced: 0,
-        },
-        ..earning(no_income())
-    };
-    let l = &y.limits;
-    assert_eq!(
-        us::excluded_at(l, &m, us::Deferring::Elective, Source::Us),
-        2681250
-    );
-    assert_eq!(
-        us::excluded_at(l, &m, us::Deferring::Elective, Source::Canada),
-        893750
-    );
-    let t = totals(&y, &[m]);
-    assert_eq!(t.wages, 16425000);
-    assert_eq!(us::deducted(&t), 860000);
 }
 
 // `Law/US/CapitalLoss.lean` and `Law/US/Return.lean`: capital losses
@@ -422,7 +381,7 @@ fn capital_losses_on_a_joint_return() {
         },
         ..earning(no_income())
     };
-    let t = totals(&y, &[a.clone(), b.clone()]);
+    let t = totals(&[a.clone(), b.clone()]);
     assert_eq!(us::agi(Filing::Joint, &t), 9700000);
     assert_eq!(us::deemed(&y, Filing::Joint, &t), 300000);
     let out = us::losses_out(&y, Filing::Joint, &t);
@@ -433,8 +392,8 @@ fn capital_losses_on_a_joint_return() {
             long: 1200000
         }
     );
-    let ta = us::member_totals(&y.limits, &a);
-    let tb = us::member_totals(&y.limits, &b);
+    let ta = us::member_totals(&a);
+    let tb = us::member_totals(&b);
     assert_eq!(
         us::split(&out, &ta.capital, &tb.capital),
         (
@@ -494,18 +453,12 @@ fn gifts_section_170p() {
             ..no_income()
         })
     };
+    assert_eq!(us::charitable(Filing::Joint, &totals(&[w(300000)])), 200000);
     assert_eq!(
-        us::charitable(Filing::Joint, &totals(&y, &[w(300000)])),
-        200000
-    );
-    assert_eq!(
-        us::taxable_income(&y, Filing::Joint, &totals(&y, &[w(300000)])),
+        us::taxable_income(&y, Filing::Joint, &totals(&[w(300000)])),
         6580000
     );
-    assert_eq!(
-        us::charitable(Filing::Other, &totals(&y, &[w(80000)])),
-        80000
-    );
+    assert_eq!(us::charitable(Filing::Other, &totals(&[w(80000)])), 80000);
     let small = Received {
         cash: 90000,
         ..earning(Income {
@@ -513,7 +466,7 @@ fn gifts_section_170p() {
             ..no_income()
         })
     };
-    assert_eq!(us::charitable(Filing::Other, &totals(&y, &[small])), 60000);
+    assert_eq!(us::charitable(Filing::Other, &totals(&[small])), 60000);
 }
 
 #[test]
@@ -850,7 +803,7 @@ fn worked_year() -> Input {
                 date: date(2026, 11, 15),
                 account: CHECKING,
                 amount: 9000000,
-                flow: Flow::Income(Item::Wages(false, false), None),
+                flow: Flow::Income(Item::Wages(false, false)),
             },
             Payment {
                 person: ADA,
@@ -1051,7 +1004,7 @@ fn currency_alone_stays_ordinary() {
         x.people[0].facts.status.resident_in_canada = abroad;
         let r = returns::assess(&x).year;
         let u = &r.us[0];
-        let t = us::member_totals(&x.us_figures.limits, &u.years[0].1);
+        let t = us::member_totals(&u.years[0].1);
         assert_eq!(u.agi, 5000000);
         assert_eq!(t.ordinary, 5000000);
         assert_eq!(t.investment, 5000000);
@@ -1083,14 +1036,14 @@ fn currency_net_changes_investment_income_and_capital_loss_absorption() {
         ..no_income()
     });
     m.currency_gain = 50000;
-    let t = us::member_totals(&y.limits, &m);
+    let t = us::member_totals(&m);
     assert_eq!(us::niit_on(Filing::Other, &t), 5700);
     m.currency_gain = 0;
     m.currency_loss = 50000;
-    let t = us::member_totals(&y.limits, &m);
+    let t = us::member_totals(&m);
     assert_eq!(us::niit_on(Filing::Other, &t), 1900);
     m.currency_loss = 150000;
-    let t = us::member_totals(&y.limits, &m);
+    let t = us::member_totals(&m);
     assert_eq!(us::niit_on(Filing::Other, &t), 0);
 
     // The ordinary loss leaves only $1,000 above the standard deduction.
@@ -1100,7 +1053,7 @@ fn currency_net_changes_investment_income_and_capital_loss_absorption() {
     });
     m.loss = 300000;
     m.currency_loss = 200000;
-    let t = us::member_totals(&y.limits, &m);
+    let t = us::member_totals(&m);
     assert_eq!(us::losses_out(&y, Filing::Other, &t).long, 200000);
 }
 
@@ -1123,7 +1076,7 @@ fn short_term_only_is_taxed_at_ordinary_rates() {
     assert_eq!(u.agi, 5_000_000);
     // $50,000 less $16,100. First $12,400 at 10%, next $21,500 at 12%.
     assert_eq!(u.owed.regular, 382_000);
-    let t = us::member_totals(&x.us_figures.limits, &u.years[0].1);
+    let t = us::member_totals(&u.years[0].1);
     assert_eq!(t.investment, 5_000_000);
     assert_eq!(us::preferred(&t), 0);
     x.people[0].us_short_gain = 0;
@@ -1134,7 +1087,6 @@ fn short_term_only_is_taxed_at_ordinary_rates() {
 
 #[test]
 fn joint_netting_preserves_the_surviving_character() {
-    let y = us2026();
     let a = Received {
         short_gain: 800_000,
         ..earning(Income {
@@ -1151,13 +1103,13 @@ fn joint_netting_preserves_the_surviving_character() {
         ..earning(no_income())
     };
     // A $5,000 net short gain absorbs the $2,000 net long loss.
-    let t = totals(&y, &[a.clone(), b.clone()]);
+    let t = totals(&[a.clone(), b.clone()]);
     assert_eq!(us::short_taxable(&t.capital), 300_000);
     assert_eq!(us::preferred(&t), 0);
     // A $1,000 net short loss offsets the $4,000 long gain.
     b.short_loss = 900_000;
     b.carried.long = 0;
-    let t = totals(&y, &[a, b]);
+    let t = totals(&[a, b]);
     assert_eq!(us::short_taxable(&t.capital), 0);
     assert_eq!(us::preferred(&t), 300_000);
     assert_eq!(us::agi(Filing::Joint, &t), 300_000);

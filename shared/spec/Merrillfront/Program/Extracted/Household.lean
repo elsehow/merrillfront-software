@@ -491,27 +491,26 @@ def act.received
   let n ← act.pay_in h.market changes
   match item with
   | taxes.Item.Wages _ _ =>
-    let h1 ← act.paid h f who account n (taxes.Flow.Income item none)
+    let h1 ← act.paid h f who account n (taxes.Flow.Income item)
     act.contributed h1 f who changes
   | taxes.Item.Interest _ =>
     act.paid h f who account n (taxes.Flow.Earned item)
   | taxes.Item.Dividends _ _ _ =>
     act.paid h f who account n (taxes.Flow.Earned item)
   | taxes.Item.Benefits _ =>
-    let h1 ← act.paid h f who account n (taxes.Flow.Income item none)
+    let h1 ← act.paid h f who account n (taxes.Flow.Income item)
     act.contributed h1 f who changes
   | taxes.Item.UsPension =>
     let h1 ←
-      act.paid h f who account n (taxes.Flow.Income taxes.Item.UsPension none)
+      act.paid h f who account n (taxes.Flow.Income taxes.Item.UsPension)
     act.contributed h1 f who changes
   | taxes.Item.ParentalEi =>
     let h1 ←
-      act.paid h f who account n (taxes.Flow.Income taxes.Item.ParentalEi none)
+      act.paid h f who account n (taxes.Flow.Income taxes.Item.ParentalEi)
     act.contributed h1 f who changes
   | taxes.Item.QualifyingTopUp =>
     let h1 ←
-      act.paid h f who account n (taxes.Flow.Income taxes.Item.QualifyingTopUp
-        none)
+      act.paid h f who account n (taxes.Flow.Income taxes.Item.QualifyingTopUp)
     act.contributed h1 f who changes
 
 /-- [household::law::roth]:
@@ -2611,7 +2610,7 @@ def law.people
 def law.into_roth (f : Facts) (p : taxes.Payment) : Result Bool := do
   let comes ←
     match p.flow with
-    | taxes.Flow.Income _ _ => ok true
+    | taxes.Flow.Income _ => ok true
     | taxes.Flow.Earned _ => ok false
     | taxes.Flow.Withdrawn _ => ok false
     | taxes.Flow.Contributed => ok true
@@ -2674,7 +2673,7 @@ def figures.rate (ten_thousandths : Std.U128) : Result Std.U128 := do
   ten_thousandths * 100#u128
 
 /-- [household::figures::tapered]:
-    Source: 'src/figures.rs', lines 265:0-272:1 -/
+    Source: 'src/figures.rs', lines 256:0-263:1 -/
 def figures.tapered
   (amount : Std.U128) (start : Std.U128) (ten_thousandths : Std.U128) :
   Result taxes.canada.Tapered
@@ -2759,7 +2758,7 @@ def figures.fixed (dollars : Std.U128) : Result Std.U128 := do
   dollars * 100#u128
 
 /-- [household::figures::canadian]:
-    Source: 'src/figures.rs', lines 177:0-263:1 -/
+    Source: 'src/figures.rs', lines 168:0-254:1 -/
 def figures.canadian
   (l : figures.Level) (bc : figures.Level) : Result taxes.canada.Rates := do
   let fourth ← figures.indexed l 181440#u128 186157#u128
@@ -2873,7 +2872,7 @@ def figures.canadian
     }
 
 /-- [household::figures::exemption]:
-    Source: 'src/figures.rs', lines 170:0-175:1 -/
+    Source: 'src/figures.rs', lines 161:0-166:1 -/
 def figures.exemption
   (amount : Std.U128) (phase_out_from : Std.U128) :
   Result taxes.us.Exemption
@@ -2881,7 +2880,7 @@ def figures.exemption
   ok { amount, phase_out_from }
 
 /-- [household::figures::american]:
-    Source: 'src/figures.rs', lines 83:0-168:1 -/
+    Source: 'src/figures.rs', lines 83:0-159:1 -/
 def figures.american (l : figures.Level) : Result taxes.us.Figures := do
   let s ←
     lift (Array.to_slice
@@ -2957,12 +2956,6 @@ def figures.american (l : figures.Level) : Result taxes.us.Figures := do
     lift (Array.to_slice
       (Array.make 1#usize [ (244500#u128, 252500#u128, 2600#u128) ]))
   let s17 ← figures.schedule l s16 2800#u128
-  let i11 ← figures.indexed l 24500#u128 25500#u128
-  let i12 ← figures.indexed l 8000#u128 8500#u128
-  let i13 ← figures.indexed l 11250#u128 11750#u128
-  let i14 ← figures.indexed l 150000#u128 155000#u128
-  let i15 ← figures.indexed l 7500#u128 7500#u128
-  let i16 ← figures.indexed l 1100#u128 1100#u128
   ok
     {
       ordinary := { joint := s1, separate := s3, other := s5 },
@@ -2972,16 +2965,7 @@ def figures.american (l : figures.Level) : Result taxes.us.Figures := do
       senior := i4,
       exemption := { joint := e, separate := e1, other := e2 },
       phase_out := i10,
-      minimum := { joint := s13, separate := s15, other := s17 },
-      limits :=
-        {
-          deferral := i11,
-          catch_up := i12,
-          catch_up_at60 := i13,
-          roth_catch_up := i14,
-          ira := i15,
-          ira_catch_up := i16
-        }
+      minimum := { joint := s13, separate := s15, other := s17 }
     }
 
 /-- [household::figures::CANADIAN_PRICES]

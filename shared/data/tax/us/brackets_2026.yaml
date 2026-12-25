@@ -33,15 +33,6 @@ senior_deduction:
   amount: 6000
   through_year: 2028
 
-# IRS Notice 2025-67, IRC §§ 219(b)(5), 402(g), 414(v), 457(e)(15).
-retirement_limits:
-  deferral: 24500
-  catch_up: 8000
-  catch_up_at_60: 11250
-  roth_catch_up: 150000
-  ira: 7500
-  ira_catch_up: 1100
-
 # Ordinary income brackets. § 1(j)(2)(A). Seven rates (10/12/22/24/32/35/37%).
 # Per OBBBA § 70101, the 2017-vintage seven-bracket structure is now permanent.
 # OBBBA also added an extra inflation adjustment to the 10% and 12% brackets.

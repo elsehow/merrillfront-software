@@ -39,17 +39,6 @@ pub struct Exemption {
     pub phase_out_from: u128,
 }
 
-/// The year's limits on saving for retirement before tax (`US.Limits`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Limits {
-    pub deferral: u128,
-    pub catch_up: u128,
-    pub catch_up_at60: u128,
-    pub roth_catch_up: u128,
-    pub ira: u128,
-    pub ira_catch_up: u128,
-}
-
 /// The US's figures for a tax year (`US.Figures`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Figures {
@@ -61,7 +50,6 @@ pub struct Figures {
     pub exemption: PerFiling<Exemption>,
     pub phase_out: u128,
     pub minimum: PerFiling<Schedule>,
-    pub limits: Limits,
 }
 
 fn check_filings(x: &PerFiling<Schedule>) {
@@ -76,22 +64,6 @@ pub fn check_figures(y: &Figures) {
     check_filings(&y.capital_gains);
     check_filings(&y.minimum);
     assert!(y.phase_out <= 1000000);
-}
-
-/// The catch-up of a member of `age` (`Limits.catchUpAt`).
-pub fn catch_up_at(l: &Limits, age: u128) -> u128 {
-    if 60 <= age && age <= 63 {
-        l.catch_up_at60
-    } else if 50 <= age {
-        l.catch_up
-    } else {
-        0
-    }
-}
-
-/// §219(b)(5): the deductible amount of a member of `age` (`Limits.iraAt`).
-pub fn ira_at(l: &Limits, age: u128) -> u128 {
-    l.ira + if 50 <= age { l.ira_catch_up } else { 0 }
 }
 
 /// The separate limitation categories (`US.Category`).
@@ -293,41 +265,14 @@ pub fn early(d: &Distribution) -> u128 {
     }
 }
 
-/// Which kind of plan a member defers wages into (`US.Deferring`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Deferring {
-    Elective,
-    Governmental,
-}
-
-/// The most of a year's deferrals into a kind of plan excluded
-/// (`Limits.deferralAt`).
-pub fn deferral_at(l: &Limits, k: Deferring, age: u128, prior: u128) -> u128 {
-    match k {
-        Deferring::Elective => {
-            l.deferral
-                + if l.roth_catch_up < prior {
-                    0
-                } else {
-                    catch_up_at(l, age)
-                }
-        }
-        Deferring::Governmental => l.deferral,
-    }
-}
-
 /// One member's year, as a US return reads it (`US.Received`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Received {
     pub income: Income,
     pub qualified: PerSource<u128>,
-    pub deferred_elective: PerSource<u128>,
-    pub deferred_governmental: PerSource<u128>,
-    pub sponsor_wages: u128,
     pub distributions: Vec<Distribution>,
     pub benefits: u128,
     pub exempt_interest: u128,
-    pub contribution: u128,
     pub age: u128,
     pub loss: u128,
     pub carried: Losses,
@@ -338,32 +283,6 @@ pub struct Received {
     pub short_gain: u64,
     pub short_loss: u64,
     pub gain_at: Source,
-}
-
-/// What a member deferred into a kind of plan, by source.
-pub fn deferred(m: &Received, k: Deferring) -> &PerSource<u128> {
-    match k {
-        Deferring::Elective => &m.deferred_elective,
-        Deferring::Governmental => &m.deferred_governmental,
-    }
-}
-
-/// The deferrals excluded from gross income (`Received.excludedAt`).
-pub fn excluded_at(l: &Limits, m: &Received, k: Deferring, s: Source) -> u128 {
-    let d = deferred(m, k);
-    min(
-        *at(d, s),
-        share(
-            deferral_at(l, k, m.age, m.sponsor_wages),
-            *at(d, s),
-            all_sources(d),
-        ),
-    )
-}
-
-/// The deferrals excluded out of wages from a source (`Received.excludedFrom`).
-pub fn excluded_from(l: &Limits, m: &Received, s: Source) -> u128 {
-    excluded_at(l, m, Deferring::Elective, s) + excluded_at(l, m, Deferring::Governmental, s)
 }
 
 // Capital losses (`US/CapitalLoss.lean`)
@@ -456,7 +375,6 @@ pub struct Totals {
     pub capital: Capital,
     pub benefits: u128,
     pub exempt: u128,
-    pub contributions: u128,
     pub investment: u128,
     pub early: u128,
     pub aged: u128,
@@ -487,7 +405,6 @@ pub fn zero() -> Totals {
         },
         benefits: 0,
         exempt: 0,
-        contributions: 0,
         investment: 0,
         early: 0,
         aged: 0,
@@ -529,7 +446,6 @@ pub fn add(t: &Totals, u: &Totals) -> Totals {
         },
         benefits: t.benefits + u.benefits,
         exempt: t.exempt + u.exempt,
-        contributions: t.contributions + u.contributions,
         investment: t.investment + u.investment,
         early: t.early + u.early,
         aged: t.aged + u.aged,
@@ -615,32 +531,19 @@ fn short_in(m: &Received, c: Category, s: Source) -> u128 {
     }
 }
 
-fn foreign_of(l: &Limits, m: &Received, c: Category, s: Source) -> u128 {
-    sub(
-        foreign_in(&m.income, c, s),
-        if same_category(c, Category::General) {
-            excluded_from(l, m, s)
-        } else {
-            0
-        },
-    ) + count(&m.distributions, Counts::In(c, s))
+fn foreign_of(m: &Received, c: Category, s: Source) -> u128 {
+    foreign_in(&m.income, c, s)
+        + count(&m.distributions, Counts::In(c, s))
         + currency_in(m, c, s)
         + short_in(m, c, s)
 }
 
-fn foreign_sources(l: &Limits, m: &Received, c: Category) -> PerSource<u128> {
+fn foreign_sources(m: &Received, c: Category) -> PerSource<u128> {
     PerSource {
-        us: foreign_of(l, m, c, Source::Us),
-        canada: foreign_of(l, m, c, Source::Canada),
-        resourced: foreign_of(l, m, c, Source::Resourced),
+        us: foreign_of(m, c, Source::Us),
+        canada: foreign_of(m, c, Source::Canada),
+        resourced: foreign_of(m, c, Source::Resourced),
     }
-}
-
-fn wages_of(l: &Limits, m: &Received) -> u128 {
-    let excluded = excluded_from(l, m, Source::Us)
-        + excluded_from(l, m, Source::Canada)
-        + excluded_from(l, m, Source::Resourced);
-    sub(all_sources(&m.income.wages), excluded)
 }
 
 fn ordinary_of(m: &Received) -> u128 {
@@ -662,10 +565,10 @@ fn investment_of(m: &Received) -> u128 {
 }
 
 /// What one member's year adds to a return (`Received.totals`).
-pub fn member_totals(l: &Limits, m: &Received) -> Totals {
-    let passive = foreign_sources(l, m, Category::Passive);
+pub fn member_totals(m: &Received) -> Totals {
+    let passive = foreign_sources(m, Category::Passive);
     Totals {
-        wages: wages_of(l, m),
+        wages: all_sources(&m.income.wages),
         ordinary: ordinary_of(m),
         qualified: all_sources(&m.qualified),
         capital: Capital {
@@ -676,13 +579,12 @@ pub fn member_totals(l: &Limits, m: &Received) -> Totals {
         },
         benefits: m.benefits,
         exempt: m.exempt_interest,
-        contributions: min(m.contribution, ira_at(l, m.age)),
         investment: investment_of(m),
         early: count(&m.distributions, Counts::Early),
         aged: if 65 <= m.age { 1 } else { 0 },
         foreign: PerCategory {
             passive,
-            general: foreign_sources(l, m, Category::General),
+            general: foreign_sources(m, Category::General),
         },
         preferred: PerCategory {
             passive: add_sources(&m.qualified, &m.income.gains),
@@ -698,23 +600,14 @@ pub fn member_totals(l: &Limits, m: &Received) -> Totals {
 
 // Taxable income
 
-/// §219(b)(1)(B), (c): the IRA deduction (`US.deducted`).
-pub fn deducted(t: &Totals) -> u128 {
-    min(t.contributions, t.wages)
-}
-
 /// Adjusted net capital gain (`Totals.preferred`).
 pub fn preferred(t: &Totals) -> u128 {
     t.qualified + long_taxable(&t.capital)
 }
 
-/// Gross income but for benefits, before the losses allowed, less the IRA
-/// deduction (`US.beforeLoss`).
+/// Gross income but for benefits, before the losses allowed (`US.beforeLoss`).
 pub fn before_loss(t: &Totals) -> u128 {
-    sub(
-        t.wages + t.ordinary + preferred(t) + short_taxable(&t.capital),
-        deducted(t),
-    )
+    t.wages + t.ordinary + preferred(t) + short_taxable(&t.capital)
 }
 
 /// Adjusted gross income without §86 (`US.withoutBenefits`).
@@ -1425,7 +1318,7 @@ pub fn owed_total(o: &Owed) -> u128 {
 }
 
 /// A return's tax for the year, from its members' years added up
-/// (`US.owed`, whose `t` is `totals y.limits members`).
+/// (`US.owed`, whose `t` is `totals members`).
 pub fn owed(y: &Figures, f: Filing, t: &Totals, paid: &Baskets, treaty: u128) -> Owed {
     let regular = regular_tax(y, f, t);
     let foreign = regular_credit(regular, &limit(y, f, t), paid);
