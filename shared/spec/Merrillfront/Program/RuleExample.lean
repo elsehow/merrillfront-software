@@ -10,15 +10,15 @@ public meta import Merrillfront.Program.Rule
 namespace Domain.RuleExample
 open Tax
 
-def ann : Person := ⟨0⟩
-def bank : Account := ⟨0⟩
-def ira : Account := ⟨1⟩
+def ann : Person := 0
+def bank : Account := 0
+def ira : Account := 1
 def loonie : Asset := .other 0
 def world : Asset := .other 1
 def bonds : Asset := .other 2
 
 def facts : Facts where
-  people := [ann]
+  people := 1
   born _ := ⟨1990, 1, 1, by decide, by decide⟩
   status _ := Merrillfront.Law.usCitizenInCanada
   spouse _ := none
@@ -75,7 +75,7 @@ def future : World Word := fun h =>
 def said (t : Tax.Trade) : String :=
   let n := fun x => if x = Asset.dollar then "US$" else if x = loonie then "C$" else if x = world then "stock " else "bonds "
   let q := fun x (k : ℕ) => if x = Asset.dollar ∨ x = loonie then s!"{n x}{k / 100}" else s!"{k} {n x}"
-  s!"[{t.payer.id}] {q t.give t.given} for {q t.take t.taken}" ++ if t.into = t.payer then "" else s!" in [{t.into.id}]"
+  s!"[{t.payer}] {q t.give t.given} for {q t.take t.taken}" ++ if t.into = t.payer then "" else s!" in [{t.into}]"
 
 def tell (h : Tax.Household) : String :=
   let d := rule.policy h

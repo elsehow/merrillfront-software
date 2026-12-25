@@ -12,15 +12,15 @@ total. -/
 namespace Domain.TaxExample
 open Tax
 
-def ann : Person := ⟨0⟩
-def bob : Person := ⟨1⟩
-def bank : Account := ⟨0⟩
-def ira : Account := ⟨1⟩
+def ann : Person := 0
+def bob : Person := 1
+def bank : Account := 0
+def ira : Account := 1
 def loonie : Asset := .other 0
 def world : Asset := .other 1
 
 def facts : Facts where
-  people := [ann, bob]
+  people := 2
   born _ := ⟨1970, 1, 1, by decide, by decide⟩
   status _ := Merrillfront.Law.usCitizenInCanada
   spouse who := some (if who = ann then bob else ann)

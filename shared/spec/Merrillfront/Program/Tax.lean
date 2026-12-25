@@ -21,7 +21,7 @@ open Merrillfront.Law (Returns Wrapper Status Carry)
 
 /-! ## The words the law reads -/
 
-structure Person where id : ℕ deriving DecidableEq
+abbrev Person := ℕ
 inductive Country | us | canada deriving DecidableEq
 
 inductive Word
@@ -54,7 +54,8 @@ structure Figures where
   canada : Merrillfront.Law.Canada.Rates
 
 structure Facts where
-  people : List Person
+  /-- How many there are: they are 0, 1 and so on. -/
+  people : ℕ
   born : Person → Merrillfront.Date
   status : Person → Status
   spouse : Person → Option Person
@@ -209,9 +210,8 @@ def canadaLaw {P : Type} [DecidableEq P] (h : Household) (year : ℕ) : TaxTreat
   { Merrillfront.Law.Canada.y2026.assume ⟨year⟩ "" with rates := (f.figures year (prices h)).canada }
 
 /-- One of the household. The statutes want a list of everyone they may read of. -/
-abbrev Member := { who : Person // who ∈ f.people }
-instance : FinEnum f.Member := .ofList f.people.attach (List.mem_attach _)
-def member? (who : Person) : Option f.Member := if m : who ∈ f.people then some ⟨who, m⟩ else none
+abbrev Member := Fin f.people
+def member? (who : Person) : Option f.Member := if m : who < f.people then some ⟨who, m⟩ else none
 
 /-- **The year's returns**, from what each person carries into the year. -/
 def returns (h : Household) (year : ℕ) (carried : f.Member → Carry Account) : Returns f.Member Account :=
@@ -278,7 +278,7 @@ def due (h : Household) (country : Country) (year : ℕ) : Bill Word :=
   let over := index ((paying country).due.on ⟨year⟩) ≤ h.month
   let h := if over then h else { h with history := h.history.filter (·.month < h.month) }
   let worth := if country = .us then 1 else f.dollar h year
-  let held : ℤ := (f.people.map fun p => (held h (.withheld country year p) + if country = .us then 0 else held h (.premiums year p) : ℤ)).sum
+  let held : ℤ := ((List.range f.people).map fun p => (held h (.withheld country year p) + if country = .us then 0 else held h (.premiums year p) : ℤ)).sum
   let whole := f.ofYear h year country - held
   let days := (paying country).instalments.map fun (d, r) => (index (d.on ⟨year⟩), r.of (f.base h year country))
   let share : ℤ := ((days.filter (·.1 ≤ h.month)).map (·.2)).sum - if country = .us then held else 0

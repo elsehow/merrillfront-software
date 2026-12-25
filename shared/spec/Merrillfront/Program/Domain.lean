@@ -21,7 +21,8 @@ namespace Domain
 
 /-! ## The household -/
 
-structure Account where id : ℕ deriving DecidableEq
+/-- An account, by its number. -/
+abbrev Account := ℕ
 
 /-- A dollar, counted in cents, or anything else that has a price. A Canadian dollar is one of the others. -/
 inductive Asset | dollar | other (id : ℕ) deriving DecidableEq
