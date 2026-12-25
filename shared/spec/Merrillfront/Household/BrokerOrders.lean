@@ -108,9 +108,9 @@ private theorem matches_view (basket : Basket J) (marks limits view : CashView)
       gross, bought, fees, spread] <;>
     omega
 
-/-- For an itemized basket, both Rust checks accept after successful execution.
-The proof derives the cash effect of each account from the order rows. -/
-theorem both_checks (basket : Basket J) (marks limits : CashView)
+/-- For an itemized basket, the cash adds up in both accounts after successful
+execution. The proof derives the cash effect of each account from the order rows. -/
+theorem both_add_up (basket : Basket J) (marks limits : CashView)
     (r closing : books.Books) (opening : RustSpecBooks J W) (calls : List (BookCall J))
     (represented : RustBooks.Represents J r opening)
     (bounded : BookCall.PrefixBounds r.accounts.length opening calls)
@@ -122,16 +122,14 @@ theorem both_checks (basket : Basket J) (marks limits : CashView)
       basket.postings (Acct.of marks.account) (Acct.of limits.account))
     (atMarks : basket.Reports marks Purchase.marked opening)
     (atLimits : basket.Reports limits Purchase.limit opening) :
-    (do
-      let m ← marks.check closing
-      let l ← limits.check closing
-      .ok (m, l)) ⦃ ok => ok = (true, true) ⦄ := by
-  apply CashView.both_checks_after_success marks limits r closing opening calls
-    represented bounded success marksOpen limitsOpen
-  · rw [posted]
+    marks.AddsUp closing ∧ limits.AddsUp closing := by
+  constructor
+  · apply marks.adds_up r closing opening calls represented bounded success marksOpen
+    rw [posted]
     exact basket.matches_view marks limits marks Purchase.marked opening different
       (.inl ⟨rfl, rfl⟩) atMarks
-  · rw [posted]
+  · apply limits.adds_up r closing opening calls represented bounded success limitsOpen
+    rw [posted]
     exact basket.matches_view marks limits limits Purchase.limit opening different
       (.inr ⟨rfl, rfl⟩) atLimits
 

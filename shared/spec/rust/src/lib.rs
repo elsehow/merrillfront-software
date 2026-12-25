@@ -13,13 +13,13 @@
 //!
 //! Each function follows the specification's definition of the same name, so
 //! that the proof can say the translated Rust computes what the specification
-//! does: `Ownership.divide`, `less` and `passShares` divide shares and costs
-//! among owners, list for list, with the rounding carried from one owner to
-//! the next. A record is kept for quick reading and writing, not as the
-//! specification's list: the entry under a lot is found by its account and
-//! slot, as an account's blocks are, and only the few entries under pools
-//! are a list, replaced as `Record.set` replaces one. The proof relates the
-//! two by what each holds under every key.
+//! does: `Ownership.divide` and `less` divide shares and costs among owners,
+//! list for list, with the rounding carried from one owner to the next. A
+//! record is kept for quick reading and writing, not as the specification's
+//! list: the entry under a lot is found by its account and slot, as an
+//! account's blocks are, and only the few entries under pools are a list,
+//! replaced as `Record.set` replaces one. The proof relates the two by what
+//! each holds under every key.
 //!
 //! Every operation changes the books in place. One that is refused returns
 //! `false` or `None` and leaves the books exactly as they were.
@@ -152,18 +152,6 @@ fn portion(amount: u64, upto: u64, total: u64) -> u64 {
     (amount as u128 * upto as u128 / total as u128) as u64
 }
 
-/// What a dead owner's `shares` of a block, which left their record with
-/// `cost`, carry to their successors (`Valued.carry`): that cost, or, where
-/// a country's rule gives `reached` of them, some and no more than they hold,
-/// their `value`, that value in place of those shares' part of the cost.
-fn carry(cost: u64, shares: u64, reached: u64, value: u64) -> u64 {
-    if 0 < reached && reached <= shares {
-        cost - portion(cost, reached, shares) + value
-    } else {
-        cost
-    }
-}
-
 /// `amount` divided among `owners` by their weights, each with their part
 /// (`Ownership.divide`): each gets the amount up to the end of their weight,
 /// rounded down, less the amount up to its start, rounded down. The weights
@@ -204,44 +192,6 @@ fn less(owners: &Vec<Part>, amount: u64) -> Option<Vec<Part>> {
     } else {
         None
     }
-}
-
-/// `amount` added to what `person` is listed with, or `person` listed with it
-/// (`Ownership.addTo`).
-fn add_to(mut entries: Vec<Part>, person: usize, amount: u64) -> Vec<Part> {
-    let mut i = 0;
-    while i < entries.len() {
-        if entries[i].person == person {
-            entries[i].shares += amount;
-            return entries;
-        }
-        i += 1;
-    }
-    entries.push(Part {
-        person,
-        shares: amount,
-    });
-    entries
-}
-
-/// The owners once `died`'s shares pass to `successors`, divided among them
-/// by their weights (`Ownership.passShares`).
-fn pass_shares(owners: &Vec<Part>, died: usize, successors: &Vec<Part>) -> Vec<Part> {
-    let parts = divide(successors, amount_of(died, owners));
-    let mut kept = Vec::new();
-    let mut i = 0;
-    while i < owners.len() {
-        if owners[i].person != died {
-            kept.push(owners[i]);
-        }
-        i += 1;
-    }
-    let mut k = 0;
-    while k < parts.len() {
-        kept = add_to(kept, parts[k].person, parts[k].shares);
-        k += 1;
-    }
-    kept
 }
 
 fn same_key(a: &Key, b: &Key) -> bool {
@@ -415,13 +365,6 @@ impl Books {
         account
     }
 
-    /// The account held by `owners`, with their weights, from now on: at a
-    /// death, its holding passes. Its cash, blocks and records stay as they
-    /// are.
-    pub fn retitle(&mut self, account: usize, owners: Vec<Part>) {
-        self.accounts[account].owners = owners;
-    }
-
     /// The number of countries.
     pub fn countries(&self) -> usize {
         self.records.len()
@@ -437,11 +380,6 @@ impl Books {
         self.accounts[account].cash
     }
 
-    /// The number of slots an account has: one per block it has taken in.
-    pub fn slots(&self, account: usize) -> usize {
-        self.accounts[account].lots.len()
-    }
-
     /// The block held in an account's slot, if there is one.
     fn held(&self, account: usize, slot: usize) -> Option<&Block> {
         let lots = &self.accounts[account].lots;
@@ -452,15 +390,6 @@ impl Books {
             }
         } else {
             None
-        }
-    }
-
-    /// The shares held in an account's slot: 0 once its block has all gone,
-    /// or if the account has no such slot.
-    pub fn shares(&self, account: usize, slot: usize) -> u64 {
-        match self.held(account, slot) {
-            Some(block) => total(&block.owners),
-            None => 0,
         }
     }
 
@@ -660,75 +589,6 @@ impl Books {
                 })
             }
             None => None,
-        }
-    }
-
-    /// At `died`'s death, their shares of the block in an account's slot pass
-    /// to `successors`, each their part. In each country they leave the dead
-    /// owner's record with their cost, and each successor's part enters
-    /// theirs with its part of what they carry ([`carry`]): that cost, or,
-    /// where the country's rule gives `reached[country]` of them, some, their
-    /// value `values[country]`, that value for those and the cost for the
-    /// rest. A slot that holds no block is left as it is.
-    pub fn pass(
-        &mut self,
-        account: usize,
-        slot: usize,
-        died: usize,
-        successors: &Vec<Part>,
-        reached: &Vec<u64>,
-        values: &Vec<u64>,
-    ) {
-        match self.held(account, slot) {
-            Some(held) => {
-                let security = held.security;
-                let acquired = held.acquired;
-                let dying = amount_of(died, &held.owners);
-                let owners = pass_shares(&held.owners, died, successors);
-                self.accounts[account].lots[slot] = Some(Block {
-                    security,
-                    acquired,
-                    owners,
-                });
-                if 0 < dying {
-                    let parts = divide(successors, dying);
-                    let mut country = 0;
-                    while country < self.records.len() {
-                        let key = self.key_of(country, account, slot, security);
-                        let cost = self.leave(country, died, &key, dying);
-                        let carried = carry(cost, dying, reached[country], values[country]);
-                        let costs = divide(&parts, carried);
-                        self.enter_all(country, &key, &parts, &costs);
-                        country += 1;
-                    }
-                }
-            }
-            None => {}
-        }
-    }
-
-    /// Give `shares` of `member`'s entry under `key` in `country` the cost
-    /// `value`: they are taken out with their cost and put back at the value,
-    /// a step-up or a deemed sale. Returns the cost they had. Refused if no
-    /// shares are named, or the entry holds fewer.
-    pub fn rebase(
-        &mut self,
-        country: usize,
-        member: usize,
-        key: Key,
-        shares: u64,
-        value: u64,
-    ) -> Option<u64> {
-        if 0 < shares && member < self.records[country].len() {
-            match take(&mut self.records[country][member], &key, shares) {
-                Some(cost) => {
-                    put(&mut self.records[country][member], &key, shares, value);
-                    Some(cost)
-                }
-                None => None,
-            }
-        } else {
-            None
         }
     }
 }

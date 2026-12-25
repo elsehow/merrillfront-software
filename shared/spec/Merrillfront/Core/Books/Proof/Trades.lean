@@ -5,9 +5,8 @@ public import Merrillfront.Core.Books.Proof.Accounts
 /-!
 # The Rust books' trades do what the specification's do
 
-Acquiring a block, taking shares out of one to sell or split them, and
-passing a dead owner's shares, each in the holdings and then country by
-country in the records.
+Acquiring a block, and taking shares out of one to sell them, each in the
+holdings and then country by country in the records.
 -/
 
 @[expose] public section
@@ -85,7 +84,7 @@ entering their records. -/
 theorem acquire_fields (b : RustSpecBooks J W) (a : Acct) (security : ℕ) (acquired : Date) (shares paid : ℕ)
     (cost : Fin J → ℕ) (pos : 0 < shares) (after : Holdings ℕ Acct ℕ W)
     (bought : b.holdings.acquire a security acquired shares paid = some after) :
-    ∃ b' changes, b.acquire a security acquired shares paid cost = some (b', changes) ∧ b'.holdings = after ∧
+    ∃ b', b.acquire a security acquired shares paid cost = some b' ∧ b'.holdings = after ∧
       b'.pools = b.pools ∧ b'.records = Books.enter b.records (b.keyOf a (b.holdings.lots a).length security)
         (b.holdings.block a security acquired shares pos).owners.weightOf
         (fun j member => (b.holdings.block a security acquired shares pos).owners.partOf (cost j) member) := by
@@ -96,7 +95,7 @@ theorem acquire_fields (b : RustSpecBooks J W) (a : Acct) (security : ℕ) (acqu
   · rename_i after' bought'
     rw [bought] at bought'
     cases bought'
-    exact ⟨_, _, rfl, rfl, rfl, rfl⟩
+    exact ⟨_, rfl, rfl, rfl, rfl⟩
 
 theorem acquire_loop_spec (self0 : books.Books) (b : RustSpecBooks J W) (a : Usize)
     (lt : a.val < self0.accounts.length) (pooled : PooledRep J (self0.accounts.val[a.val]'lt) b (Acct.of a))
@@ -186,7 +185,7 @@ theorem acquire_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents
     (rooms : ∀ j member, (b.records j member).Room
       (b.keyOf (Acct.of a) (b.holdings.lots (Acct.of a)).length security.val j) shares.val (cost j)) :
     books.Books.acquire r a security day shares paid costs ⦃ out => out.2.accounts.length = r.accounts.length ∧
-      InPlace (Represents J) r ((b.acquire (Acct.of a) security.val acquired shares.val paid.val cost).map (·.1)) out ⦄ := by
+      InPlace (Represents J) r (b.acquire (Acct.of a) security.val acquired shares.val paid.val cost) out ⦄ := by
   have acc_rep := account_at rep a lt
   obtain ⟨held_cash, owners_rep, pooled_len, pooled, slots⟩ := acc_rep
   unfold books.Books.acquire
@@ -198,7 +197,7 @@ theorem acquire_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents
     · have enough : paid.val ≤ b.holdings.cash (Acct.of a) := by scalar_tac
       obtain ⟨after, bought⟩ := Option.isSome_iff_exists.mp
         ((b.holdings.acquire_isSome (Acct.of a) security.val acquired shares.val paid.val).mpr ⟨pos, enough⟩)
-      obtain ⟨b', changes, accepted, holdings, pools, records⟩ :=
+      obtain ⟨b', accepted, holdings, pools, records⟩ :=
         acquire_fields b (Acct.of a) security.val acquired shares.val paid.val cost pos after bought
       obtain ⟨pos', paidFor, withdrawn, after_eq⟩ := Holdings.acquire_accepted _ _ _ _ _ _ _ bought
       obtain ⟨-, paidFor_eq⟩ := Holdings.withdraw_accepted _ _ _ _ withdrawn
@@ -217,7 +216,7 @@ theorem acquire_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents
       obtain ⟨o_pos, o_small, o_once, o_below⟩ := owners_small owners_rep
       step with divide_spec _ shares o_pos o_small as ⟨owners, owners_eq⟩
       rw [owners_rep.1] at owners_eq
-      obtain ⟨b_pos, b_small, b_once, b_below⟩ := divided_small (b.holdings.holding (Acct.of a)).ownership shares.val
+      obtain ⟨b_pos, b_small, b_once, b_below⟩ := divided_small (b.holdings.ownership (Acct.of a)) shares.val
         pos (by scalar_tac) owners_rep.2.2
       rw [← owners_eq] at b_pos b_small b_once b_below
       have slot_eq : (r.accounts.val[a.val]).lots.len.val = (b.holdings.lots (Acct.of a)).length := by
@@ -226,7 +225,7 @@ theorem acquire_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents
           (Acct.of a) := by
         simp only [alloc.vec.Vec.set_val_eq, List.getElem_set_self]; exact ⟨pooled_len, pooled⟩
       have shares_total : amounts (parts owners) = shares.val := by
-        rw [owners_eq]; exact amounts_divideList _ _ (b.holdings.holding (Acct.of a)).ownership.someWeight
+        rw [owners_eq]; exact amounts_divideList _ _ (b.holdings.ownership (Acct.of a)).someWeight
       step with acquire_loop_spec { r with accounts := r.accounts.set a { r.accounts.val[a.val] with cash := rest } } b
         a lt' pooled' b.records rep.2.2 security costs cost costs_eq owners b_once b_pos b_small b_below
         (r.accounts.val[a.val]).lots.len (fun j x mem pos => by
@@ -245,7 +244,7 @@ theorem acquire_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents
       have room' : (r.accounts.val[a.val]).lots.val.length < Usize.max := by
         rw [← slots.length_eq] at room; exact room
       step with alloc.vec.Vec.push_spec _ _ room' as ⟨lots, lots_eq⟩
-      simp only [accepted, Option.map_some, InPlace, true_and]
+      simp only [accepted, InPlace, true_and]
       refine ⟨by simp, ?_⟩
       have accounts_set : (r.accounts.set a { r.accounts.val[a.val] with cash := rest }).set a
           { r.accounts.val[a.val] with cash := rest, lots := lots }
@@ -333,7 +332,7 @@ theorem take_out_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represent
           ∃ left, out.accounts = r.accounts.set a { r.accounts.val[a.val] with lots := left } ∧
             List.Forall₂ SlotRep left.val (h'.lots (Acct.of a)) ∧ h'.lots (Acct.of a) = (b.holdings.lots (Acct.of a)).set
               slot.val ((b.holdings.lots (Acct.of a)).getD slot.val none |>.bind (·.less shares.val)) ∧
-            h'.cash = b.holdings.cash ∧ h'.wrapper = b.holdings.wrapper ∧ h'.holding = b.holdings.holding ∧
+            h'.cash = b.holdings.cash ∧ h'.wrapper = b.holdings.wrapper ∧ h'.ownership = b.holdings.ownership ∧
             ∀ a', a' ≠ Acct.of a → h'.lots a' = b.holdings.lots a'
       | none => res = none ∧ out = r ⦄ := by
   have acc_rep := account_at rep a lt
@@ -524,11 +523,10 @@ theorem sell_loop_spec (self0 : books.Books) (b : RustSpecBooks J W) (a : Usize)
 
 theorem sell_fields (b : RustSpecBooks J W) (a : Acct) (slot shares proceeds : ℕ) (h' : Holdings ℕ Acct ℕ W)
     (taken : Block ℕ ℕ) (took : b.holdings.takeOut a slot shares = some (h', taken)) :
-    ∃ b', b.sell a slot shares proceeds (fun _ x => x) = some (b', fun j m =>
+    ∃ b', b.sell a slot shares proceeds = some (b', fun j m =>
         { gain := (taken.owners.partOf proceeds m : ℤ)
             - (leaveOne (b.records j) m (b.keyOf a slot taken.security j) (taken.owners.weightOf m)).2,
-          left := taken.owners.partOf proceeds m,
-          translated := (taken.owners.partOf proceeds m : ℤ) - taken.owners.partOf proceeds m }) ∧
+          left := taken.owners.partOf proceeds m }) ∧
       b'.holdings = h'.deposit a proceeds ∧ b'.pools = b.pools ∧
       b'.records = fun j m => (leaveOne (b.records j) m (b.keyOf a slot taken.security j) (taken.owners.weightOf m)).1 := by
   unfold Books.sell
@@ -545,7 +543,7 @@ theorem sell_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J 
     books.Books.sell r a slot shares proceeds ⦃ out => out.2.accounts.length = r.accounts.length ∧
       InPlaceReporting (Represents J) (fun (s : books.Sale) changes =>
           SaleReports (parts s.proceeds) (s.costs.val.map parts) changes) r
-        (b.sell (Acct.of a) slot.val shares.val proceeds.val fun _ x => x) out ⦄ := by
+        (b.sell (Acct.of a) slot.val shares.val proceeds.val) out ⦄ := by
   have acc_rep := account_at rep a lt
   obtain ⟨held_cash, owners_rep, pooled_len, pooled, slots⟩ := acc_rep
   unfold books.Books.sell
@@ -554,7 +552,7 @@ theorem sell_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J 
   | none =>
     rw [took] at mid_rel
     obtain ⟨rfl, rfl⟩ := mid_rel
-    have refused : b.sell (Acct.of a) slot.val shares.val proceeds.val (fun _ x => x) = none := by
+    have refused : b.sell (Acct.of a) slot.val shares.val proceeds.val = none := by
       rw [← Option.not_isSome_iff_eq_none, Books.sell_isSome, ← Holdings.takeOut_isSome, took]
       simp
     simp [refused]
@@ -598,7 +596,7 @@ theorem sell_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J 
       beta_reduce
       rw [cost_of, given, amountOf_map _ t_once (fun m s => (leaveOne (b.records j) m
         (b.keyOf (Acct.of a) slot.val taken.security.val j) s).2) (fun m => by rw [leaveOne_zero]), part_of, weight,
-        taken_rep.1, sub_self]
+        taken_rep.1]
     · -- The books after.
       have accounts_set : (mid.accounts.set a { mid.accounts.val[a.val] with cash := sum })
           = r.accounts.set a { r.accounts.val[a.val] with lots := left, cash := sum } := by
@@ -616,370 +614,5 @@ theorem sell_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J 
         convert recs_rep using 1
         funext j m
         rw [taken_rep.1, weight]
-
-/-! ## Splitting -/
-
-theorem leaveOne_cost_le (f : ℕ → Record (Key Acct ℕ)) (p : ℕ) (k : Key Acct ℕ) (s : ℕ) :
-    (leaveOne f p k s).2 ≤ basisIn ((f p).get k) := by
-  unfold leaveOne
-  cases took : (f p).take k s with
-  | none => simp
-  | some result =>
-    obtain ⟨r', c⟩ := result
-    obtain ⟨held, found, -, enough, rfl, -⟩ := Record.take_accepted _ _ _ _ _ took
-    simp [found, basisIn, held.basisOf_le s enough]
-
-/-! ## Passing a block at a death -/
-
-/-- What a dead owner's shares carry to their successors (`Valued.carry`),
-where `reached` and `value` are what a valuation gives, or none. -/
-theorem carry_spec (cost shares reached value : U64) (v : Option Valued)
-    (reached_eq : reached.val = v.elim 0 (·.shares)) (value_eq : value.val = v.elim 0 (·.value))
-    (fits : cost.val + value.val ≤ U64.max) :
-    books.carry cost shares reached value ⦃ c => c.val = Valued.carry v shares.val cost.val ⦄ := by
-  unfold books.carry
-  cases v with
-  | none =>
-    simp only [Option.elim] at reached_eq
-    have : ¬ (0#u64 < reached) := by scalar_tac
-    simp [this, Valued.carry]
-  | some v =>
-    simp only [Option.elim] at reached_eq value_eq
-    have := v.some
-    have pos : 0#u64 < reached := by scalar_tac
-    simp only [pos, ↓reduceIte]
-    split
-    · have le : reached.val ≤ shares.val := by scalar_tac
-      step with portion_spec cost reached shares (by omega) le as ⟨p, p_eq⟩
-      have p_le : p.val ≤ cost.val := by
-        rw [p_eq]
-        exact Nat.div_le_of_le_mul (Nat.mul_comm shares.val cost.val ▸ Nat.mul_le_mul_left _ le)
-      step as ⟨d, d_eq⟩
-      step as ⟨c, c_eq⟩
-      simp only [Valued.carry, ← reached_eq, le, ↓reduceIte]
-      omega
-    · have : ¬ v.shares ≤ shares.val := by scalar_tac
-      simp [Valued.carry, this]
-
-/-- A country's entry in a vector of amounts that lists `f` of each. -/
-theorem val_of_ofFn (v : alloc.vec.Vec U64) (f : Fin J → ℕ) (eq : v.val.map (·.val) = List.ofFn f) (j : Fin J)
-    (lt : j.val < v.val.length) : (v.val[j.val]'lt).val = f j := by
-  have := congrArg (·[j.val]?) eq
-  simp only [List.getElem?_map, List.getElem?_eq_getElem lt, Option.map_some, List.getElem?_ofFn, j.isLt,
-    ↓reduceDIte, Option.some.injEq] at this
-  exact this
-
-theorem pass_loop_spec (self0 : books.Books) (b : RustSpecBooks J W) (a : Usize)
-    (lt : a.val < self0.accounts.length) (pooled : PooledRep J (self0.accounts.val[a.val]'lt) b (Acct.of a))
-    (R : SpecRecords J) (rep : RecordsRep self0.records R) (slot died security : Usize) (dying : U64)
-    (reached values : alloc.vec.Vec U64) (valued : Fin J → Option Valued)
-    (reached_eq : reached.val.map (·.val) = List.ofFn fun j => (valued j).elim 0 (·.shares))
-    (values_eq : values.val.map (·.val) = List.ofFn fun j => (valued j).elim 0 (·.value))
-    (ps : alloc.vec.Vec books.Part) (once : ((parts ps).map (·.1)).Nodup) (pos : 0 < amounts (parts ps))
-    (small : amounts (parts ps) ≤ U64.max) (below : ∀ x ∈ parts ps, x.1 < Usize.max)
-    (carry_fits : ∀ j, (leaveOne (R j) died.val (b.keyOf (Acct.of a) slot.val security.val j) dying.val).2
-      + (valued j).elim 0 (·.value) ≤ U64.max)
-    (fits : ∀ j, ∀ x ∈ parts ps, 0 < x.2 →
-      Fits (Function.update (R j) died.val (leaveOne (R j) died.val
-          (b.keyOf (Acct.of a) slot.val security.val j) dying.val).1 x.1)
-        (b.keyOf (Acct.of a) slot.val security.val j) x.2
-        (Ownership.amountOf x.1 (divideList (parts ps) (Valued.carry (valued j) dying.val (leaveOne (R j) died.val
-          (b.keyOf (Acct.of a) slot.val security.val j) dying.val).2)))) :
-    books.Books.pass_loop self0 a slot died reached values security dying ps 0#usize ⦃ accounts records =>
-      accounts = self0.accounts ∧ RecordsRep records fun j m =>
-        enterOne (Function.update (R j) died.val (leaveOne (R j) died.val
-            (b.keyOf (Acct.of a) slot.val security.val j) dying.val).1) m
-          (b.keyOf (Acct.of a) slot.val security.val j) (Ownership.amountOf m (parts ps))
-          (Ownership.amountOf m (divideList (parts ps) (Valued.carry (valued j) dying.val (leaveOne (R j) died.val
-            (b.keyOf (Acct.of a) slot.val security.val j) dying.val).2))) ⦄ := by
-  have reached_length : reached.val.length = J := by simpa using congrArg List.length reached_eq
-  have values_length : values.val.length = J := by simpa using congrArg List.length values_eq
-  unfold books.Books.pass_loop
-  apply loop.spec_decr_nat (measure := fun (_, c) => J - c.val)
-    (inv := fun (self, c) => c.val ≤ J ∧ self.accounts = self0.accounts ∧ RecordsRep self.records (mixed R
-      (fun j m => enterOne (Function.update (R j) died.val (leaveOne (R j) died.val
-            (b.keyOf (Acct.of a) slot.val security.val j) dying.val).1) m
-          (b.keyOf (Acct.of a) slot.val security.val j) (Ownership.amountOf m (parts ps))
-          (Ownership.amountOf m (divideList (parts ps) (Valued.carry (valued j) dying.val (leaveOne (R j) died.val
-            (b.keyOf (Acct.of a) slot.val security.val j) dying.val).2)))) c.val))
-  · rintro ⟨self, c⟩ ⟨le, accounts, self_rep⟩
-    simp only
-    unfold books.Books.pass_loop.body
-    dsimp only
-    split
-    · have lt_c : c.val < J := by have := self_rep.1; scalar_tac
-      let j : Fin J := ⟨c.val, lt_c⟩
-      have lt' : a.val < self.accounts.length := by rw [accounts]; exact lt
-      have pooled' : PooledRep J (self.accounts.val[a.val]'lt') b (Acct.of a) := by
-        simp only [accounts]; exact pooled
-      step with key_of_spec self b a lt' pooled' c j rfl slot security as ⟨k, k_eq⟩
-      step with leave_spec self _ self_rep c j rfl died k dying as ⟨cost, mid, mid_accounts, mid_rep, cost_eq⟩
-      rw [mixed_at _ _ c.val j rfl, k_eq] at mid_rep cost_eq
-      have lt_r : c.val < reached.length := by simp only [alloc.vec.Vec.length]; omega
-      step with alloc.vec.Vec.index_usize_spec _ _ lt_r as ⟨r, r_eq⟩
-      have lt_v : c.val < values.length := by simp only [alloc.vec.Vec.length]; omega
-      step with alloc.vec.Vec.index_usize_spec _ _ lt_v as ⟨v, v_eq⟩
-      have r_is : r.val = (valued j).elim 0 (·.shares) := by
-        rw [r_eq]; exact val_of_ofFn reached _ reached_eq j (by omega)
-      have v_is : v.val = (valued j).elim 0 (·.value) := by
-        rw [v_eq]; exact val_of_ofFn values _ values_eq j (by omega)
-      step with carry_spec cost dying r v (valued j) r_is v_is (by rw [cost_eq, v_is]; exact carry_fits j)
-        as ⟨carried, carried_eq⟩
-      rw [cost_eq] at carried_eq
-      step with divide_spec ps carried pos small as ⟨costs, costs_eq⟩
-      have people : (parts costs).map (·.1) = (parts ps).map (·.1) := by rw [costs_eq, divideList_fst]
-      step with enter_all_spec mid _ mid_rep c j rfl k ps costs once people below
-        (fun x mem pos => by
-          rw [Function.update_self, k_eq, costs_eq, carried_eq]
-          exact fits j x mem pos)
-        as ⟨out, out_accounts, out_rep⟩
-      step as ⟨c1, c1_eq⟩
-      refine ⟨by omega, out_accounts.trans (mid_accounts.trans accounts), ?_, by omega⟩
-      rw [Function.update_idem, Function.update_self, k_eq, costs_eq, carried_eq] at out_rep
-      rw [c1_eq]
-      have := mixed_succ R (fun j m => enterOne (Function.update (R j) died.val (leaveOne (R j) died.val
-            (b.keyOf (Acct.of a) slot.val security.val j) dying.val).1) m
-          (b.keyOf (Acct.of a) slot.val security.val j) (Ownership.amountOf m (parts ps))
-          (Ownership.amountOf m (divideList (parts ps) (Valued.carry (valued j) dying.val (leaveOne (R j) died.val
-            (b.keyOf (Acct.of a) slot.val security.val j) dying.val).2)))) j
-      exact this ▸ out_rep
-    · have all : c.val = J := by have := self_rep.1; scalar_tac
-      simp only [WP.spec_ok]
-      refine ⟨accounts, ?_⟩
-      rw [all, mixed_all] at self_rep
-      exact self_rep
-  · refine ⟨by simp, rfl, ?_⟩
-    rw [show (0#usize).val = 0 from rfl, mixed_zero]
-    exact rep
-
-/-- What `held` found stands for what the specification's slot holds. -/
-theorem held_rel {acc : books.Account} {spec : List (Option (Block ℕ ℕ))} (slots : List.Forall₂ SlotRep acc.lots.val spec)
-    (slot : ℕ) : SlotRep ((acc.lots.val[slot]?).join) ((spec[slot]?).join) := by
-  rcases Nat.lt_or_ge slot acc.lots.val.length with in_range | past
-  · have spec_range : slot < spec.length := slots.length_eq ▸ in_range
-    rw [List.getElem?_eq_getElem in_range, List.getElem?_eq_getElem spec_range]
-    have := slots.get in_range spec_range
-    cases h1 : acc.lots.val[slot] <;> cases h2 : spec[slot] <;> simp_all [SlotRep]
-  · rw [List.getElem?_eq_none past, List.getElem?_eq_none (slots.length_eq ▸ past)]
-    simp [SlotRep]
-
-theorem pass_fields (b : RustSpecBooks J W) (a : Acct) (slot died : ℕ) (heirs : Ownership ℕ)
-    (valued : Fin J → Option Valued) (held : Block ℕ ℕ) (found : (b.holdings.lots a)[slot]? = some (some held)) :
-    (b.pass a slot died heirs valued).1.holdings = b.holdings.passBlock a slot died heirs ∧
-      (b.pass a slot died heirs valued).1.pools = b.pools ∧
-      (b.pass a slot died heirs valued).1.records = Books.enter
-        (fun j m => (leaveOne (b.records j) m (b.keyOf a slot held.security j)
-          (Books.dying died (held.owners.weightOf died) m)).1)
-        (b.keyOf a slot held.security) (heirs.partOf (held.owners.weightOf died))
-        (Books.passCost heirs (held.owners.weightOf died) fun j =>
-          Valued.carry (valued j) (held.owners.weightOf died) (leaveOne (b.records j) died
-            (b.keyOf a slot held.security j) (Books.dying died (held.owners.weightOf died) died)).2) := by
-  unfold Books.pass
-  split
-  · rename_i held' found'
-    rw [found] at found'
-    cases found'
-    exact ⟨rfl, rfl, rfl⟩
-  · rename_i none
-    exact absurd found (none held)
-
-theorem pass_none (b : RustSpecBooks J W) (a : Acct) (slot died : ℕ) (heirs : Ownership ℕ)
-    (valued : Fin J → Option Valued) (empty : ∀ held, (b.holdings.lots a)[slot]? ≠ some (some held)) :
-    (b.pass a slot died heirs valued).1 = b := by
-  unfold Books.pass
-  split
-  · rename_i held found; exact absurd found (empty held)
-  · rfl
-
-theorem divideList_zero (l : List (ℕ × ℕ)) (pos : 0 < amounts l) (m : ℕ) :
-    Ownership.amountOf m (divideList l 0) = 0 := by
-  have := Ownership.amountOf_le_sum m (divideList l 0)
-  have := amounts_divideList l 0 pos
-  simp only [amounts] at *
-  omega
-
-/-- The people of an ownership passed at a death are its own or the heirs'. -/
-theorem passList_below (owners heirs : List (ℕ × ℕ)) (died : ℕ) (below : ∀ x ∈ owners, x.1 < Usize.max)
-    (heirs_below : ∀ x ∈ heirs, x.1 < Usize.max) : ∀ x ∈ passList owners heirs died, x.1 < Usize.max := by
-  intro x mem
-  have : x.1 ∈ (passList owners heirs died).map (·.1) := List.mem_map_of_mem mem
-  rcases Ownership.mem_addAll x.1 _ _ this with kept | added
-  · obtain ⟨y, mem', is⟩ := List.mem_map.mp kept
-    exact is ▸ below y (List.mem_of_mem_filter mem')
-  · rw [divideList_fst] at added
-    obtain ⟨y, mem', is⟩ := List.mem_map.mp added
-    exact is ▸ heirs_below y mem'
-
-theorem pass_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J r b) (a slot died : Usize)
-    (lt : a.val < r.accounts.length) (successors : alloc.vec.Vec books.Part) (heirs : Ownership ℕ)
-    (same : parts successors = heirs.owners) (small : heirs.Small)
-    (reached values : alloc.vec.Vec U64) (valued : Fin J → Option Valued)
-    (reached_eq : reached.val.map (·.val) = List.ofFn fun j => (valued j).elim 0 (·.shares))
-    (values_eq : values.val.map (·.val) = List.ofFn fun j => (valued j).elim 0 (·.value))
-    (rooms : ∀ held, (b.holdings.lots (Acct.of a))[slot.val]? = some (some held) → ∀ j member,
-      (b.records j member).Room (b.keyOf (Acct.of a) slot.val held.security j)
-        (sharesIn ((b.records j died.val).get (b.keyOf (Acct.of a) slot.val held.security j)))
-        (basisIn ((b.records j died.val).get (b.keyOf (Acct.of a) slot.val held.security j))
-          + (valued j).elim 0 (·.value))) :
-    books.Books.pass r a slot died successors reached values ⦃ out => out.accounts.length = r.accounts.length ∧
-      Represents J out (b.pass (Acct.of a) slot.val died.val heirs valued).1 ⦄ := by
-  have acc_rep := account_at rep a lt
-  obtain ⟨held_cash, owners_rep, pooled_len, pooled, slots⟩ := acc_rep
-  have s_rep : OwnersRep successors heirs := ⟨same, by simpa [amounts] using small.1, small.2⟩
-  obtain ⟨s_pos, s_small, s_once, s_below⟩ := owners_small s_rep
-  unfold books.Books.pass
-  step with held_spec a slot lt as ⟨o, o_eq⟩
-  have slot_rel := held_rel slots slot.val
-  rw [← o_eq] at slot_rel
-  cases o with
-  | none =>
-    have empty : ∀ held, (b.holdings.lots (Acct.of a))[slot.val]? ≠ some (some held) := by
-      intro held found
-      rw [found] at slot_rel
-      exact slot_rel
-    simp only [WP.spec_ok, pass_none b _ _ _ heirs valued empty]
-    exact ⟨trivial, rep⟩
-  | some held =>
-    obtain ⟨spec_held, spec_found⟩ : ∃ spec_held, (b.holdings.lots (Acct.of a))[slot.val]? = some (some spec_held) := by
-      cases found : (b.holdings.lots (Acct.of a))[slot.val]? with
-      | none => rw [found] at slot_rel; exact slot_rel.elim
-      | some s => cases s with
-        | none => rw [found] at slot_rel; exact slot_rel.elim
-        | some s => exact ⟨s, rfl⟩
-    have key_fits : ∀ j, KeyFits (b.keyOf (Acct.of a) slot.val spec_held.security j) := by
-      intro j
-      have slot_lt : slot.val < (b.holdings.lots (Acct.of a)).length := (List.getElem?_eq_some_iff.mp spec_found).1
-      have := slots.length_eq
-      have := (r.accounts.val[a.val]'lt).lots.property
-      exact keyFits_keyOf b _ _ _ j (acct_lt a lt) (by omega)
-    rw [spec_found] at slot_rel
-    obtain ⟨sec_eq, day_eq, h_rep⟩ := slot_rel
-    obtain ⟨h_pos, h_small, h_once, h_below⟩ := owners_small h_rep
-    obtain ⟨b_holdings, b_pools, b_records⟩ :=
-      pass_fields b (Acct.of a) slot.val died.val heirs valued spec_held spec_found
-    simp only
-    step with amount_of_spec died held.owners h_small as ⟨w, w_eq⟩
-    rw [h_rep.1] at w_eq
-    step with pass_shares_spec held.owners died successors h_once h_small h_below s_pos s_small s_below
-      as ⟨owners, owners_eq⟩
-    rw [h_rep.1, same] at owners_eq
-    have lt_s : slot.val < (r.accounts.val[a.val]).lots.length := by
-      by_contra past
-      simp only [alloc.vec.Vec.length, not_lt] at past
-      simp [List.getElem?_eq_none past] at o_eq
-    step with alloc.vec.Vec.index_mut_usize_spec _ _ lt as ⟨acc, back, acc_eq, back_eq⟩
-    subst acc_eq back_eq
-    step with alloc.vec.Vec.index_mut_usize_spec _ _ lt_s as ⟨_, back1, _, back1_eq⟩
-    subst back1_eq
-    -- The block after, in Rust and in the specification.
-    have block_rel : BlockRep { held with owners } (spec_held.pass died.val heirs) := by
-      refine ⟨sec_eq, day_eq, ?_, ?_, ?_⟩
-      · rw [owners_eq]; rfl
-      · have := spec_held.owners.total_passShares died.val heirs
-        simp only [Ownership.total] at this
-        simpa [Block.pass, amounts, this] using h_rep.2.1
-      · simp only [Block.pass, passShares_eq]
-        exact passList_below _ _ _ h_rep.2.2 small.2
-    have accounts_rep : ∀ (records : alloc.vec.Vec (alloc.vec.Vec books.Record)),
-        RecordsRep records (b.pass (Acct.of a) slot.val died.val heirs valued).1.records →
-        Represents J { accounts := r.accounts.set a { r.accounts.val[a.val] with
-          lots := (r.accounts.val[a.val]).lots.set slot (some { held with owners }) }, records }
-          (b.pass (Acct.of a) slot.val died.val heirs valued).1 := by
-      intro records records_rep
-      refine represents_set rep a lt _ ⟨b_pools, fun a' other => ?_⟩ ?_ records records_rep
-      · rw [b_holdings]
-        simp [Holdings.passBlock, spec_found, Function.update_of_ne other]
-      · refine ⟨?_, ?_, pooled_len, fun j => ?_, ?_⟩
-        · rw [b_holdings, Holdings.cash_passBlock]; exact held_cash
-        · rw [b_holdings]; simp only [Holdings.passBlock, spec_found]; exact owners_rep
-        · rw [b_pools, b_holdings]; simp only [Holdings.passBlock, spec_found]; exact pooled j
-        · rw [b_holdings]
-          simp only [Holdings.passBlock, spec_found, Function.update_self, alloc.vec.Vec.set_val_eq]
-          exact forall₂_set slots slot.val _ _ block_rel
-    have dying_eq : spec_held.owners.weightOf died.val = w.val := w_eq.symm
-    split
-    · have w_pos : 0 < w.val := by scalar_tac
-      step with divide_spec successors w s_pos s_small as ⟨ps, ps_eq⟩
-      rw [same] at ps_eq
-      obtain ⟨p_pos, p_small, p_once, p_below⟩ := divided_small heirs w.val w_pos (by scalar_tac) small.2
-      rw [← ps_eq] at p_pos p_small p_once p_below
-      have lt' : a.val < (r.accounts.set a { r.accounts.val[a.val] with
-          lots := (r.accounts.val[a.val]).lots.set slot (some { held with owners }) }).length := by simpa using lt
-      have pooled' : PooledRep J ((r.accounts.set a { r.accounts.val[a.val] with
-          lots := (r.accounts.val[a.val]).lots.set slot (some { held with owners }) }).val[a.val]'lt') b (Acct.of a) := by
-        simp only [alloc.vec.Vec.set_val_eq, List.getElem_set_self]; exact ⟨pooled_len, pooled⟩
-      have w_le : ∀ j, w.val ≤ sharesIn ((b.records j died.val).get (b.keyOf (Acct.of a) slot.val spec_held.security j)) := by
-        intro j
-        have := b.block_le (Acct.of a) slot.val spec_held spec_found j died.val
-        rw [dying_eq] at this
-        simpa [Record.sharesAt] using this
-      have left_le : ∀ j, (leaveOne (b.records j) died.val (b.keyOf (Acct.of a) slot.val spec_held.security j) w.val).2
-          ≤ basisIn ((b.records j died.val).get (b.keyOf (Acct.of a) slot.val spec_held.security j)) :=
-        fun j => leaveOne_cost_le (b.records j) died.val (b.keyOf (Acct.of a) slot.val spec_held.security j) w.val
-      have carried_le : ∀ j, Valued.carry (valued j) w.val (leaveOne (b.records j) died.val
-          (b.keyOf (Acct.of a) slot.val spec_held.security j) w.val).2
-          ≤ basisIn ((b.records j died.val).get (b.keyOf (Acct.of a) slot.val spec_held.security j))
-            + (valued j).elim 0 (·.value) := fun j =>
-        (Valued.carry_le _ _ _).trans (Nat.add_le_add_right (left_le j) _)
-      step with pass_loop_spec { r with accounts := r.accounts.set a { r.accounts.val[a.val] with
-          lots := (r.accounts.val[a.val]).lots.set slot (some { held with owners }) } } b a lt' pooled' b.records rep.2.2
-        slot died held.security w reached values valued reached_eq values_eq ps p_once p_pos p_small p_below
-        (fun j => by
-          rw [sec_eq]
-          obtain ⟨-, c_room, -⟩ := rooms spec_held spec_found j died.val
-          have := left_le j
-          omega)
-        (fun j x mem pos => by
-          rw [sec_eq]
-          have x_le : x.2 ≤ w.val := by
-            have := le_amounts _ x mem
-            rw [ps_eq, amounts_divideList _ _ heirs.someWeight] at this
-            exact this
-          have cost_le : Ownership.amountOf x.1 (divideList (parts ps) (Valued.carry (valued j) w.val
-              (leaveOne (b.records j) died.val (b.keyOf (Acct.of a) slot.val spec_held.security j) w.val).2))
-              ≤ amounts (divideList (parts ps) (Valued.carry (valued j) w.val
-                (leaveOne (b.records j) died.val (b.keyOf (Acct.of a) slot.val spec_held.security j) w.val).2)) :=
-            Ownership.amountOf_le_sum _ _
-          rw [amounts_divideList _ _ p_pos] at cost_le
-          have := carried_le j
-          have := w_le j
-          by_cases at_died : x.1 = died.val
-          · rw [at_died, Function.update_self]
-            obtain ⟨s_le, c_le, l_le⟩ := leaveOne_le (b.records j) died.val
-              (b.keyOf (Acct.of a) slot.val spec_held.security j) (b.keyOf (Acct.of a) slot.val spec_held.security j) w.val
-            obtain ⟨s_room, c_room, l_room⟩ := rooms spec_held spec_found j died.val
-            exact ⟨by omega, by rw [at_died] at cost_le; omega, .inr (by omega), key_fits j⟩
-          · rw [Function.update_of_ne at_died]
-            obtain ⟨s_room, c_room, l_room⟩ := rooms spec_held spec_found j x.1
-            exact ⟨by omega, by omega, .inr l_room, key_fits j⟩)
-        as ⟨accs, recs, accs_eq, recs_rep⟩
-      refine ⟨by simp [accs_eq], ?_⟩
-      rw [accs_eq]
-      apply accounts_rep
-      rw [b_records]
-      convert recs_rep using 1
-      funext j m
-      have leave_fun : (fun m => (leaveOne (b.records j) m (b.keyOf (Acct.of a) slot.val spec_held.security j)
-          (Books.dying died.val (spec_held.owners.weightOf died.val) m)).1)
-          = Function.update (b.records j) died.val (leaveOne (b.records j) died.val
-            (b.keyOf (Acct.of a) slot.val spec_held.security j) w.val).1 := by
-        funext m
-        by_cases at_died : m = died.val
-        · subst at_died; simp [Books.dying, dying_eq]
-        · simp [Books.dying, at_died, leaveOne_zero]
-      simp only [Books.enter]
-      have at_m := congrFun leave_fun m
-      rw [at_m]
-      simp only [enterOne, sec_eq, Books.passCost, dying_eq, w_pos, ↓reduceDIte, Books.dying, ↓reduceIte,
-        Ownership.partOf, divide_eq, ps_eq, Ownership.apportion]
-    · have w_zero : w.val = 0 := by scalar_tac
-      simp only [WP.spec_ok]
-      refine ⟨by simp, ?_⟩
-      apply accounts_rep
-      rw [b_records]
-      convert rep.2.2 using 1
-      funext j m
-      simp [Books.enter, Books.dying, dying_eq, w_zero, leaveOne_zero, Ownership.partOf, divide_eq,
-        divideList_zero _ heirs.someWeight]
 
 end Merrillfront.RustBooks

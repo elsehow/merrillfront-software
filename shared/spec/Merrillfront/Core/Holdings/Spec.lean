@@ -5,42 +5,30 @@ public import Merrillfront.Core.Time.Spec
 public import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-!
-# The household's holdings
+# The holdings
 
-What the household holds, once: each account's wrapper, how it is held and
-its cash, and the blocks of shares it holds. A block (`Block`) is some shares
-of one security acquired together on one date, and each owner's part of them,
-as an `Ownership` whose weights are numbers of shares. So a block always has
-shares, and a joint account's block says how many of its shares are each
-owner's. Basis is not here: what each country's law keeps about each
-taxpayer's shares is their record (`Books/Spec.lean`).
+What is held, once: each account's wrapper, its owners and its cash, and the
+blocks of shares it holds. A block (`Block`) is some shares of one security
+acquired together on one date, and each owner's part of them, as an `Ownership`
+whose weights are numbers of shares. So a block always has shares. Its cost is
+not here: what each country's law keeps about each owner's shares is their
+record (`Books/Spec.lean`).
 
-* `deposit`, `withdraw` move cash in and out of the household.
+* `deposit`, `withdraw` move cash in and out.
 * `acquire` takes in a block, paying for it from the account's cash or not:
   its shares are divided among the account's owners by their weights
   (`Ownership.apportion`).
 * `sell` takes shares out of a block, each owner giving their part of them in
   proportion to what each holds (`Ownership.less`), for proceeds.
-* `passBlock` passes a dead owner's shares of a block to the successors, each
-  their part (`Ownership.passShares`).
 
 Each account has one slot per block it ever took in, in order, holding what
 is left of it, or nothing once it is all sold. A sale names the slot, so
 selling one out never renumbers the others.
 
-What is proved, for every holdings and every operation:
-
-1. **Cash is conserved.** The household's cash changes only by what is
-   deposited, withdrawn, paid or received.
-2. **Shares are conserved.** An acquisition adds exactly its shares and a sale
-   removes exactly the shares sold. Passing a block at a death
-   changes neither the total nor any block's total.
-3. **Each operation is accepted exactly when it should be**: when the cash or
-   the shares are there.
-
-The theorems about totals are stated once, for any sum over the blocks
-(`Holdings.sum`), and read for cash, shares, and each member's shares under a
-record's key (`Books/Spec.lean`).
+Each operation is accepted exactly when the cash or the shares are there. What an
+operation does to a sum over the blocks is stated once, for any sum
+(`Holdings.sum`), and read for each owner's shares under a record's key
+(`Books/Spec.lean`).
 -/
 
 @[expose] public section
@@ -63,8 +51,6 @@ variable {Person Security : Type}
 /-- The shares in a block: all its owners' parts. -/
 def shares (b : Block Person Security) : ℕ := b.owners.total
 
-theorem shares_pos (b : Block Person Security) : 0 < b.shares := b.owners.someWeight
-
 /-- `shares` of the block taken out of it, each owner giving their part of
 them, in proportion to what each holds. -/
 def taken (b : Block Person Security) (shares : ℕ) (pos : 0 < shares) : Block Person Security :=
@@ -75,18 +61,7 @@ of them. -/
 def less (b : Block Person Security) (shares : ℕ) : Option (Block Person Security) :=
   (b.owners.less shares).map fun owners => { b with owners }
 
-/-- The shares taken and the shares left add up to the block's. -/
-theorem shares_less (b : Block Person Security) (shares : ℕ) (enough : shares ≤ b.shares) :
-    (b.less shares).elim 0 Block.shares + shares = b.shares := by
-  have := b.owners.total_less shares enough
-  unfold less Block.shares at *
-  cases left : b.owners.less shares <;> rw [left] at this <;> simpa using this
-
 variable [DecidableEq Person]
-
-/-- The block once `died`'s shares of it pass to `successors`, each their part. -/
-def pass (b : Block Person Security) (died : Person) (successors : Ownership Person) : Block Person Security :=
-  { b with owners := b.owners.passShares died successors }
 
 /-- Each owner's shares taken and left add up to what they held. -/
 theorem weightOf_less (b : Block Person Security) (shares : ℕ) (pos : 0 < shares) (enough : shares ≤ b.shares)
@@ -98,19 +73,14 @@ theorem weightOf_less (b : Block Person Security) (shares : ℕ) (pos : 0 < shar
   rw [Ownership.weightOf_apportion]
   cases left : b.owners.less shares <;> rw [left] at this <;> simpa using this
 
-theorem shares_pass (b : Block Person Security) (died : Person) (successors : Ownership Person) :
-    (b.pass died successors).shares = b.shares :=
-  b.owners.total_passShares died successors
-
 end Block
 
 /-- What the household holds: each account's wrapper (how it is registered for
-tax), how it is held (its owners, and whether jointly), its cash in cents, and
-one slot per block of shares it took in, in the order it took them in. A slot
+tax), its owners, its cash in cents, and one slot per block of shares it took in, in the order it took them in. A slot
 holds what is left of its block, or nothing once it is all sold. -/
 structure Holdings (Person Account Security Wrapper : Type) where
   wrapper : Account → Wrapper
-  holding : Account → Holding Person
+  ownership : Account → Ownership Person
   cash : Account → ℕ
   lots : Account → List (Option (Block Person Security))
 
@@ -151,7 +121,7 @@ def addBlock (h : Holdings Person Account Security Wrapper) (account : Account) 
 `acquired`: each of its owners takes their part, by the account's weights. -/
 def block (h : Holdings Person Account Security Wrapper) (account : Account) (security : Security)
     (acquired : Date) (shares : ℕ) (pos : 0 < shares) : Block Person Security :=
-  ⟨security, acquired, (h.holding account).ownership.apportion shares pos⟩
+  ⟨security, acquired, (h.ownership account).apportion shares pos⟩
 
 /-- Acquire `shares` of `security` on `acquired` into the next slot of
 `account`, paying `paid` from its cash: a purchase pays its cost, a receipt
@@ -184,28 +154,6 @@ sold, each owner's part of them. -/
 def sell (h : Holdings Person Account Security Wrapper) (account : Account) (slot shares proceeds : ℕ) :
     Option (Holdings Person Account Security Wrapper × Block Person Security) :=
   (h.takeOut account slot shares).map fun (after, taken) => (after.deposit account proceeds, taken)
-
-/-- At `died`'s death, their shares of the block in slot `slot` of an account
-pass to `successors`, each their part. A slot that holds no block is left as
-it is. -/
-def passBlock [DecidableEq Person] (h : Holdings Person Account Security Wrapper) (account : Account) (slot : ℕ) (died : Person)
-    (successors : Ownership Person) : Holdings Person Account Security Wrapper :=
-  match (h.lots account)[slot]? with
-  | some (some held) =>
-    { h with lots := Function.update h.lots account ((h.lots account).set slot (some (held.pass died successors))) }
-  | _ => h
-
-/-- The block in slot `slot` of an account held from `start`, when that is
-before the date it was acquired; nothing else about it changes. A slot that
-holds no block, or a block acquired no later, is left as it is. -/
-def holdFrom (h : Holdings Person Account Security Wrapper) (account : Account) (slot : ℕ) (start : Date) :
-    Holdings Person Account Security Wrapper :=
-  match (h.lots account)[slot]? with
-  | some (some held) =>
-    if start.days < held.acquired.days then
-      { h with lots := Function.update h.lots account ((h.lots account).set slot (some { held with acquired := start })) }
-    else h
-  | _ => h
 
 /-! ## Each operation is accepted exactly when it should be -/
 
@@ -346,66 +294,10 @@ theorem slotsSum_le (f : ℕ → Block Person Security → ℕ) (first : ℕ)
       rw [show first + (i + 1) = first + 1 + i by omega]
       omega
 
-omit [DecidableEq Account] in
-/-- A sum of amounts each no more than another's is no more than its sum. -/
-theorem slotsSum_mono (f g : ℕ → Block Person Security → ℕ) (le : ∀ slot b, f slot b ≤ g slot b) :
-    ∀ (first : ℕ) (slots : List (Option (Block Person Security))), slotsSum f first slots ≤ slotsSum g first slots
-  | _, [] => le_refl _
-  | first, slot :: rest => by
-    have := slotsSum_mono f g le (first + 1) rest
-    cases slot with
-    | none => simp only [slotsSum, Option.elim_none]; omega
-    | some b => have := le first b; simp only [slotsSum, Option.elim_some]; omega
-
 theorem lots_withdraw (h after : Holdings Person Account Security Wrapper) (account) (amount : ℕ)
     (accepted : h.withdraw account amount = some after) : after.lots = h.lots := by
   obtain ⟨-, rfl⟩ := withdraw_accepted h after account amount accepted
   rfl
-
-/-- Passing a block moves no cash. -/
-theorem cash_passBlock [DecidableEq Person] (h : Holdings Person Account Security Wrapper) (account) (slot : ℕ) (died : Person)
-    (successors : Ownership Person) : (h.passBlock account slot died successors).cash = h.cash := by
-  unfold passBlock
-  split <;> rfl
-
-/-- Holding a block from an earlier date moves no cash and changes no wrapper
-or holding. -/
-theorem holdFrom_frame (h : Holdings Person Account Security Wrapper) (account) (slot : ℕ) (start : Date) :
-    (h.holdFrom account slot start).cash = h.cash ∧ (h.holdFrom account slot start).wrapper = h.wrapper ∧
-      (h.holdFrom account slot start).holding = h.holding := by
-  unfold holdFrom
-  split
-  · split <;> exact ⟨rfl, rfl, rfl⟩
-  · exact ⟨rfl, rfl, rfl⟩
-
-/-- Holding a block from an earlier date changes at most the date of the block in each slot. -/
-theorem holdFrom_lots (h : Holdings Person Account Security Wrapper) (account) (slot : ℕ) (start : Date)
-    (acc : Account) (s : ℕ) : ∃ dated : Date → Date, ((h.holdFrom account slot start).lots acc)[s]? =
-      ((h.lots acc)[s]?).map (Option.map fun blk => { blk with acquired := dated blk.acquired }) := by
-  unfold holdFrom
-  split
-  · rename_i held found
-    split
-    · rename_i lt
-      by_cases at_ : acc = account ∧ s = slot
-      · obtain ⟨rfl, rfl⟩ := at_
-        refine ⟨fun _ => start, ?_⟩
-        rw [found]
-        simp only [Function.update_self, Option.map_some, Option.map_some]
-        rw [List.getElem?_set_self (List.getElem?_eq_some_iff.mp found).1]
-      · refine ⟨id, ?_⟩
-        have same : ((Function.update h.lots account ((h.lots account).set slot
-            (some { held with acquired := start }))) acc)[s]? = (h.lots acc)[s]? := by
-          by_cases e : acc = account
-          · subst e
-            have : s ≠ slot := fun e' => at_ ⟨rfl, e'⟩
-            simp only [Function.update_self]
-            exact List.getElem?_set_ne (Ne.symm this)
-          · simp [Function.update_of_ne e]
-        simp only [same, id]
-        rcases (h.lots acc)[s]? with _ | _ | _ <;> rfl
-    · exact ⟨id, by rcases (h.lots acc)[s]? with _ | _ | _ <;> rfl⟩
-  · exact ⟨id, by rcases (h.lots acc)[s]? with _ | _ | _ <;> rfl⟩
 
 variable [Fintype Account]
 
@@ -454,17 +346,6 @@ theorem le_sum (h : Holdings Person Account Security Wrapper) (f : Account → �
   exact this.trans (Finset.single_le_sum (f := fun a => slotsSum (f a) 0 (h.lots a)) (fun _ _ => Nat.zero_le _)
     (Finset.mem_univ account))
 
-omit [DecidableEq Account] in
-theorem sum_mono (h : Holdings Person Account Security Wrapper) (f g : Account → ℕ → Block Person Security → ℕ)
-    (le : ∀ account slot b, f account slot b ≤ g account slot b) : h.sum f ≤ h.sum g :=
-  Finset.sum_le_sum fun account _ => slotsSum_mono (f account) (g account) (le account) 0 (h.lots account)
-
-omit [DecidableEq Account] in
-/-- One account's amount is no more than the sum. -/
-theorem slots_le_sum (h : Holdings Person Account Security Wrapper) (f : Account → ℕ → Block Person Security → ℕ)
-    (account : Account) : slotsSum (f account) 0 (h.lots account) ≤ h.sum f :=
-  Finset.single_le_sum (f := fun a => slotsSum (f a) 0 (h.lots a)) (fun _ _ => Nat.zero_le _) (Finset.mem_univ account)
-
 /-- Taking shares out of a block changes the sum by the block's amount less
 what is left of it. -/
 theorem sum_takeOut (h after : Holdings Person Account Security Wrapper) (f) (account) (slot shares : ℕ)
@@ -476,77 +357,11 @@ theorem sum_takeOut (h after : Holdings Person Account Security Wrapper) (f) (ac
   refine ⟨held, pos, found, enough, rfl, ?_⟩
   simpa using h.sum_set f account slot (some held) (held.less shares) found
 
-/-- Passing a block changes the sum by the block's amount after less before. -/
-theorem sum_passBlock [DecidableEq Person] (h : Holdings Person Account Security Wrapper) (f) (account) (slot : ℕ) (died : Person)
-    (successors : Ownership Person) (held : Block Person Security)
-    (found : (h.lots account)[slot]? = some (some held)) :
-    (h.passBlock account slot died successors).sum f + f account slot held
-      = h.sum f + f account slot (held.pass died successors) := by
-  have := h.sum_set f account slot (some held) (some (held.pass died successors)) found
-  simpa [passBlock, found] using this
-
-/-- Holding a block from an earlier date changes no sum that does not read
-the date. -/
-theorem sum_holdFrom (h : Holdings Person Account Security Wrapper) (f : Account → ℕ → Block Person Security → ℕ)
-    (account : Account) (slot : ℕ) (start : Date)
-    (undated : ∀ a s (b : Block Person Security) d, f a s { b with acquired := d } = f a s b) :
-    (h.holdFrom account slot start).sum f = h.sum f := by
-  unfold holdFrom
-  split
-  · rename_i held found
-    split
-    · have := h.sum_set f account slot (some held) (some { held with acquired := start }) found
-      simp only [Option.elim_some, undated] at this
-      omega
-    · rfl
-  · rfl
-
 /-! ## Totals -/
-
-/-- All the cash the household holds. -/
-def totalCash (h : Holdings Person Account Security Wrapper) : ℕ := ∑ account, h.cash account
-
-/-- Every share the household holds. -/
-def totalShares (h : Holdings Person Account Security Wrapper) : ℕ := h.sum fun _ _ => Block.shares
 
 /-! ## Cash is conserved -/
 
-theorem totalCash_deposit (h : Holdings Person Account Security Wrapper) (account) (amount : ℕ) :
-    (h.deposit account amount).totalCash = h.totalCash + amount := by
-  have := sum_update_one h.cash account (h.cash account + amount)
-  simp only [deposit, totalCash]
-  omega
-
-theorem totalCash_withdraw (h after : Holdings Person Account Security Wrapper) (account) (amount : ℕ)
-    (accepted : h.withdraw account amount = some after) : after.totalCash + amount = h.totalCash := by
-  obtain ⟨enough, rfl⟩ := withdraw_accepted h after account amount accepted
-  have := sum_update_one h.cash account (h.cash account - amount)
-  simp only [totalCash]
-  omega
-
-/-- An acquisition pays exactly what it pays. -/
-theorem totalCash_acquire (h after : Holdings Person Account Security Wrapper) (account) (security) (acquired)
-    (shares paid : ℕ) (accepted : h.acquire account security acquired shares paid = some after) :
-    after.totalCash + paid = h.totalCash := by
-  obtain ⟨_, paidFor, withdrawn, rfl⟩ := acquire_accepted h after account security acquired shares paid accepted
-  exact totalCash_withdraw h paidFor account paid withdrawn
-
-/-- A sale brings in exactly its proceeds. -/
-theorem totalCash_sell (h after : Holdings Person Account Security Wrapper) (account) (slot shares proceeds : ℕ)
-    (taken : Block Person Security) (accepted : h.sell account slot shares proceeds = some (after, taken)) :
-    after.totalCash = h.totalCash + proceeds := by
-  obtain ⟨taking, took, rfl⟩ := sell_accepted h after account slot shares proceeds taken accepted
-  obtain ⟨_, _, _, _, _, rfl⟩ := takeOut_accepted h taking account slot shares taken took
-  exact totalCash_deposit _ account proceeds
-
 /-! ## The shares of some securities -/
-
-/-- What is left of a block once `shares` are taken out is of its security. -/
-theorem security_less (held : Block Person Security) (shares : ℕ) {rest : Block Person Security}
-    (is : held.less shares = some rest) : rest.security = held.security := by
-  simp only [Block.less, Option.map_eq_some_iff] at is
-  obtain ⟨_, -, rfl⟩ := is
-  rfl
 
 end Holdings
 end Merrillfront

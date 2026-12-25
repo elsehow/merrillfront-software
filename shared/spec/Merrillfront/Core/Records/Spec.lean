@@ -4,32 +4,25 @@ public import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 public import Mathlib.Algebra.BigOperators.Fin
 
 /-!
-# A taxpayer's record
+# One owner's record
 
-What one country's law keeps about one taxpayer's shares: for each key, the
+What one country's law keeps about one owner's shares: for each key, the
 shares held under it and their cost, as a `Lot`, so an entry always has
-shares. A key (`Key`) is one lot of the household's holdings, or one
-security's pool: the shares of it the taxpayer holds in every account the
-country pools. Which key a block's shares fall under is the country's choice
-(its treatment, in the law layer); the record is the same for every choice.
+shares. A key (`Key`) is one lot of the holdings, or one security's pool: the
+shares of it the owner holds in every account the country pools. Which key a
+block's shares fall under is the country's choice; the record is the same for
+every choice.
 
 * `take`: shares leave an entry with their proportion of its cost, rounded
   down to a cent, the entry keeping the rest (`Lot.basisOf`, `Lot.less`).
 * `put`: shares enter an entry with their cost, added to what it holds. Under
   a pool key, that is ITA s. 47(1)'s average: the cost of identical properties
   over their number.
-* `rebase`: some of an entry's shares taken out and put back at a value: a
-  step-up or a deemed sale of those shares.
 
-What is proved, for every record:
-
-1. **Cost is conserved.** A take removes exactly the cost it reports, a put
-   adds exactly its cost, a deferral exactly its amount, and a rebase changes
-   the cost by the value less the cost it took. Rounding loses none.
-2. **Shares are conserved key by key.** A take removes its shares from its
-   key, a put adds them to its key, and a deferral or a rebase changes no
-   key's shares.
-3. **Each operation is accepted exactly when the shares are there.**
+What is proved, for every record: a take removes exactly the cost it reports
+(`basis_take`), its shares leave its key and a put's enter theirs
+(`sharesAt_take`, `sharesAt_put`), and a take is accepted exactly when the shares
+are there (`take_isSome`).
 -/
 
 @[expose] public section
@@ -172,14 +165,6 @@ theorem find_filter (key k : Key) (entries : List (Key × Lot)) :
       · subst at_k; simp [dropped]
       · simp [at_k]
 
-theorem find_eq_none (key : Key) (entries : List (Key × Lot)) (absent : key ∉ entries.map (·.1)) :
-    find key entries = none := by
-  induction entries with
-  | nil => rfl
-  | cons entry rest ih =>
-    simp only [List.map_cons, List.mem_cons, not_or] at absent
-    simp [find, Ne.symm absent.1, ih absent.2]
-
 theorem find_append (k : Key) (first later : List (Key × Lot)) :
     find k (first ++ later) = (find k first).or (find k later) := by
   induction first with
@@ -240,14 +225,6 @@ what it holds, or a new entry. -/
 def put (r : Record Key) (key : Key) (lot : Lot) : Record Key :=
   r.set key (some ((r.get key).elim lot (·.add lot)))
 
-/-- Give `shares` of the entry under `key` the cost `value`: they are taken out
-with their cost and put back at the value, a step-up or a deemed sale. Gives
-the record after and the cost they had. Refused when a take of them would
-be. -/
-def rebase (r : Record Key) (key : Key) (shares value : ℕ) : Option (Record Key × ℕ) :=
-  if pos : 0 < shares then (r.take key shares).map fun (taken, cost) => (taken.put key ⟨shares, value, pos⟩, cost)
-  else none
-
 /-! ## Each operation is accepted exactly when the shares are there -/
 
 theorem take_isSome (r : Record Key) (key : Key) (shares : ℕ) :
@@ -256,13 +233,6 @@ theorem take_isSome (r : Record Key) (key : Key) (shares : ℕ) :
   cases r.get key with
   | none => simp [sharesIn]; omega
   | some held => split <;> simp_all [sharesIn]
-
-theorem rebase_isSome (r : Record Key) (key : Key) (shares value : ℕ) :
-    (r.rebase key shares value).isSome ↔ 0 < shares ∧ shares ≤ r.sharesAt key := by
-  unfold rebase
-  split
-  · simp [take_isSome]
-  · simp_all
 
 /-! ## What an accepted take did -/
 
@@ -291,25 +261,6 @@ theorem basis_take (r after : Record Key) (key : Key) (shares cost : ℕ)
   simp only [basis, basisIn, found, Option.elim_some] at *
   omega
 
-/-- A put adds exactly its cost. -/
-theorem basis_put (r : Record Key) (key : Key) (lot : Lot) : (r.put key lot).basis = r.basis + lot.basis := by
-  have := total_set (·.basis) r key (some ((r.get key).elim lot (·.add lot)))
-  unfold put basis
-  cases found : r.get key <;> simp only [found, Option.elim_none, Option.elim_some, Lot.add] at * <;> omega
-
-/-- A rebase moves the cost by the value less the cost the shares had. -/
-theorem basis_rebase (r after : Record Key) (key : Key) (shares value cost : ℕ)
-    (accepted : r.rebase key shares value = some (after, cost)) : after.basis + cost = r.basis + value := by
-  unfold rebase at accepted
-  split at accepted
-  · simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at accepted
-    obtain ⟨taken, cost', took, rfl, rfl⟩ := accepted
-    have := basis_take r taken key shares cost' took
-    rw [basis_put]
-    simp only
-    omega
-  · cases accepted
-
 /-! ## Shares are conserved key by key -/
 
 /-- A take removes its shares from its key, and from no other. -/
@@ -330,24 +281,6 @@ theorem sharesAt_put (r : Record Key) (key : Key) (lot : Lot) (k : Key) :
   by_cases at_k : k = key
   · subst at_k; cases r.get k <;> simp [sharesIn, Lot.add]
   · simp [at_k]
-
-/-- Nor does a rebase. -/
-theorem sharesAt_rebase (r after : Record Key) (key : Key) (shares value cost : ℕ)
-    (accepted : r.rebase key shares value = some (after, cost)) : after.sharesAt = r.sharesAt := by
-  unfold rebase at accepted
-  split at accepted
-  · simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at accepted
-    obtain ⟨taken, cost', took, rfl, rfl⟩ := accepted
-    funext k
-    have := sharesAt_take r taken key shares cost' took k
-    rw [sharesAt_put]
-    by_cases at_k : k = key <;> simp_all
-  · cases accepted
-
-/-- Two lots of the same shares and cost are the same lot. -/
-theorem _root_.Merrillfront.Lot.eq_of {a b : Lot} (shares : a.shares = b.shares) (basis : a.basis = b.basis) :
-    a = b := by
-  cases a; cases b; simp_all
 
 end Record
 end Merrillfront

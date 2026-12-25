@@ -6,21 +6,18 @@ public import Merrillfront.Core.Extracted.Books
 # One basket
 
 What the household's rule must answer, said of a basket and not of a search, so
-that no two different baskets satisfy it. So far: the rows of the taxable
-account's sales (`Rows`, and `rows_unique`), the order in which the rule reaches
-the lots of a sleeve (`walkKey`), and that what it sells of a sleeve is the
-start of that order (`StartsWalk`).
+that no two different baskets satisfy it. Here: the order in which the rule
+reaches the lots of a sleeve (`walkKey`).
 
 Most of the rule goes down an ordered list and stops at the first point that is
 enough (`FirstEnough`). Whatever "enough" means, there is only one such point
 (`first_enough_unique`). The translated `walk` gives it where enough is a worth
-to reach (`walk_spec`), `rank` gives a lot its place in the order (`rank_spec`),
-and a lot's whole shares are an item a walk can take (`whole_shares_spec`,
-`starts_walk`).
+to reach (`walk_spec`), and `rank` gives a lot its place in the order
+(`rank_spec`).
 
 Not stated here: which lots may be sold, how much is needed, what a sale brings
 along when it takes a security's last whole share, and every other part of the
-rule. `Household/OneBasketExample.lean` works an invented book through it all.
+rule. `Household/HouseholdRuleExample.lean` works an invented book through it all.
 -/
 
 @[expose] public section
@@ -54,74 +51,9 @@ def walkKey (unit : ℕ) (lot : Lot) (reference : ℕ) : Key :=
     toLex (apart (lot.price.val * lot.units.val) lot.cost.val,
       toLex (lot.short.toNat, toLex (lot.acquired.val, reference))))
 
-/-- Ranks with different references are in different places. -/
-theorem reference_of_key {a b : Rank} (h : key a = key b) : a.reference = b.reference :=
-  UScalar.eq_of_val_eq (congrArg (fun k => (ofLex (ofLex (ofLex (ofLex k).2).2).2).2) h)
-
 /-! ## The rows of the taxable account's sales -/
 
-/-- A sale as a basket reports it: the lot, by its place in the book, the units
-sold, and the worth and the gain in the book's unit of money. -/
-structure Row where
-  lot : ℕ
-  units : ℕ
-  worth : ℕ
-  gain : ℚ
-
-/-- **The rows say what is sold and nothing more** (S0). `sold` is the units sold
-of each lot. A lot has at most one row; each row names a lot, sells some of it
-and no more than it holds, at its exact worth and gain; and part of a share is
-sold only from a security sold entire. The order of the rows says nothing. -/
-structure Rows (b : Book) (sold : ℕ → ℕ) (rows : List Row) : Prop where
-  once : (rows.map Row.lot).Nodup
-  reads : ∀ i n, 0 < n → (sold i = n ↔ ∃ r ∈ rows, r.lot = i ∧ r.units = n)
-  exact : ∀ r ∈ rows, ∃ lot, b.lots.val[r.lot]? = some lot ∧
-    0 < r.units ∧ r.units ≤ lot.units.val ∧ r.worth = lot.price.val * r.units ∧
-    r.gain = r.worth - (lot.cost.val * r.units : ℚ) / lot.units.val
-  entire : ∀ r ∈ rows, ∀ lot, b.lots.val[r.lot]? = some lot → ¬ b.unit.val ∣ r.units →
-    ∀ (i : ℕ) (other : Lot), b.lots.val[i]? = some other → other.security = lot.security →
-      sold i = other.units.val
-
-/-- **What is sold has one set of rows**, up to their order. -/
-theorem rows_unique {b : Book} {sold : ℕ → ℕ} {p q : List Row}
-    (hp : Rows b sold p) (hq : Rows b sold q) : p.Perm q := by
-  have inside : ∀ {p q : List Row}, Rows b sold p → Rows b sold q → ∀ r ∈ p, r ∈ q := by
-    intro p q hp hq r hr
-    obtain ⟨lot, at_, pos, -, worth, gain⟩ := hp.exact r hr
-    obtain ⟨r', hr', same, units⟩ := (hq.reads r.lot r.units pos).mp
-      ((hp.reads r.lot r.units pos).mpr ⟨r, hr, rfl, rfl⟩)
-    obtain ⟨lot', at', -, -, worth', gain'⟩ := hq.exact r' hr'
-    rw [same, at_] at at'
-    cases at'
-    rw [units] at worth' gain'
-    have w : r'.worth = r.worth := worth'.trans worth.symm
-    rw [w] at gain'
-    have : r = r' := by
-      cases r; cases r'
-      simp_all
-    rw [this]; exact hr'
-  exact (List.perm_ext_iff_of_nodup hp.once.of_map hq.once.of_map).mpr
-    fun r => ⟨inside hp hq r, inside hq hp r⟩
-
 /-! ## The start of a sleeve's walk -/
-
-/-- **What is sold of a sleeve is the start of its walk** (S8). `offered` are the
-sleeve's lots that may be sold. Before a whole share of one of them is sold,
-every lot the walk reaches earlier has sold all of its whole shares. -/
-def StartsWalk (b : Book) (offered : ℕ → Prop) (sold : ℕ → ℕ) : Prop :=
-  ∀ (i j : ℕ) (earlier later : Lot), offered i → offered j →
-    b.lots.val[i]? = some earlier → b.lots.val[j]? = some later →
-    walkKey b.unit.val earlier i < walkKey b.unit.val later j → b.unit.val ≤ sold j →
-    sold i / b.unit.val = earlier.units.val / b.unit.val
-
-/-- An item is the whole shares of `lot`, whose place in the book is `i`. -/
-structure SharesOf (unit : ℕ) (lot : Lot) (i : ℕ) (x : Item) : Prop where
-  place : key x.rank = walkKey unit lot i
-  reference : x.rank.reference.val = i
-  some_whole : 0 < x.count.val
-  count : x.count.val = lot.units.val / unit
-  each : x.each.val = lot.price.val * unit
-  last : x.last.val = 0
 
 /-! ## The first point that is enough -/
 
@@ -177,30 +109,6 @@ theorem first_enough_unique {n : ℕ} {x : Fin n → Item}
   rcases starts_comparable distinct hs.start ht.start with le | le
   · exact short hs ht le
   · exact (short ht hs le).symm
-
-/-- **A start over the items of a sleeve is a start of the sleeve's walk**: `x` holds
-the whole shares of every lot offered that has one, and `t` the shares sold of
-each. -/
-theorem starts_walk {b : Book} {offered : ℕ → Prop} {sold : ℕ → ℕ} {n : ℕ}
-    {x : Fin n → Item} {t : Fin n → ℕ} (unit : 0 < b.unit.val)
-    (within : ∀ (i : ℕ) (lot : Lot), offered i → b.lots.val[i]? = some lot →
-      sold i ≤ lot.units.val)
-    (all : ∀ (i : ℕ) (lot : Lot), offered i → b.lots.val[i]? = some lot →
-      b.unit.val ≤ lot.units.val →
-      ∃ a, SharesOf b.unit.val lot i (x a) ∧ sold i / b.unit.val = t a)
-    (start : IsStart x t) : StartsWalk b offered sold := by
-  intro i j earlier later oi oj hi hj lt some_sold
-  have wi := within i earlier oi hi
-  have wj := within j later oj hj
-  by_cases whole : b.unit.val ≤ earlier.units.val
-  · obtain ⟨a, ha, ta⟩ := all i earlier oi hi whole
-    obtain ⟨c, hc, tc⟩ := all j later oj hj (by omega)
-    rw [ta, ← ha.count]
-    apply start.entire a c
-    · show key _ < key _
-      rw [ha.place, hc.place]; exact lt
-    · rw [← tc]; exact Nat.div_pos some_sold unit
-  · rw [Nat.div_eq_of_lt (by omega), Nat.div_eq_of_lt (by omega)]
 
 private theorem pieces_mono {x : Item} {v w : ℕ} (h : v ≤ w) (hw : w ≤ x.count.val) :
     pieces x v ≤ pieces x w := by
@@ -640,55 +548,6 @@ theorem rank_spec (lot : Lot) (unit : U64) (reference : Usize) :
       refine ⟨?_, rfl⟩
       simp only [key, walkKey, this, hw]
       rfl
-
-/-- A lot's whole shares: as many pieces as it has, each worth a share, at the
-lot's place in the walk. Every lot with a whole share whose figures fit has them. -/
-theorem whole_shares_spec (lot : Lot) (unit : U64) (reference : Usize) :
-    whole_shares lot unit reference ⦃ r =>
-      (∀ x, r = some x → SharesOf unit.val lot reference.val x) ∧
-      (r = none → ¬ (0 < unit.val ∧ unit.val ≤ lot.units.val ∧ Fine lot)) ⦄ := by
-  unfold whole_shares
-  split
-  · rename_i z
-    simp [z]
-  · rename_i nz
-    have pos : 0 < unit.val := by
-      rcases Nat.eq_zero_or_pos unit.val with z | p
-      · exact absurd (UScalar.eq_of_val_eq (by simpa using z)) nz
-      · exact p
-    split
-    · rename_i under
-      have : lot.units.val < unit.val := under
-      simp only [WP.spec_ok]
-      exact ⟨by simp, fun _ h => by omega⟩
-    · rename_i has
-      have le : unit.val ≤ lot.units.val := by
-        have : ¬ lot.units.val < unit.val := has
-        omega
-      simp only [lift, bind_ok]
-      cases h : lot.price.checked_mul (UScalar.cast .U128 unit) with
-      | none =>
-        have big := mul128_none h
-        simp at big
-        have := Nat.mul_le_mul_left lot.price.val le
-        simp only [WP.spec_ok]
-        refine ⟨by simp, fun _ h => ?_⟩
-        have := h.2.2.2.1
-        omega
-      | some each =>
-        have he : each.val = lot.price.val * unit.val := by simpa using times128 h
-        simp only
-        apply WP.spec_bind (rank_spec lot unit reference)
-        rintro (_ | k) ⟨hk, hn⟩
-        · simp only [WP.spec_ok]
-          exact ⟨by simp, fun _ h => hn rfl h.2.2⟩
-        · obtain ⟨hk1, hk2⟩ := hk k rfl
-          simp only
-          step with U64.div_spec lot.units (y := unit) (by omega) as ⟨n, hn⟩
-          refine ⟨?_, by simp⟩
-          rintro x hx
-          cases hx
-          exact ⟨hk1, by rw [hk2], by rw [hn]; exact Nat.div_pos le pos, hn, he, by simp⟩
 
 /-- An item a walk can take: with no piece it brings nothing, and all of it is worth
 no more than 128 bits hold. -/

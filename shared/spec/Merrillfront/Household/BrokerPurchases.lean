@@ -273,115 +273,6 @@ private theorem take_le (l : List ℕ) (i : ℕ) : (l.take i).sum ≤ l.sum := b
   have := List.sum_take_add_sum_drop l i
   omega
 
-theorem buying_power_spec (opening prot : U64) (sales : Slice SaleRow) (spread : U64) :
-    buying_power opening prot sales spread ⦃ r =>
-      (∀ p, r = some p → p.val + prot.val + fees sales + spread.val =
-        opening.val + proceeds sales ∧ opening.val + proceeds sales ≤ U64.max) ∧
-      ((∃ p, r = some p) ↔ opening.val + proceeds sales ≤ U64.max ∧
-        prot.val + fees sales + spread.val ≤ opening.val + proceeds sales) ⦄ := by
-  have key : buying_power opening prot sales spread ⦃ r =>
-      (∀ p, r = some p → p.val + prot.val + fees sales + spread.val =
-        opening.val + proceeds sales ∧ opening.val + proceeds sales ≤ U64.max) ∧
-      (r = none → ¬ (opening.val + proceeds sales ≤ U64.max ∧
-        prot.val + fees sales + spread.val ≤ opening.val + proceeds sales)) ⦄ := by
-    let gl := sales.val.map (·.gross.val)
-    let cl := sales.val.map (·.commission.val)
-    have gsum : proceeds sales = gl.sum := rfl
-    have csum : fees sales = cl.sum := rfl
-    unfold buying_power buying_power_loop
-    apply loop.spec_decr_nat (measure := fun (_, _, i) => sales.val.length - i.val)
-      (inv := fun (income, outgo, i) => i.val ≤ sales.val.length ∧
-        income.val = opening.val + (gl.take i.val).sum ∧
-        outgo.val = (cl.take i.val).sum)
-    · rintro ⟨income, outgo, i⟩ ⟨le, inc, out⟩
-      simp only
-      simp only [buying_power_loop.body]
-      split
-      · have lt : i.val < sales.val.length := by scalar_tac
-        have lg : i.val < gl.length := by simpa [gl] using lt
-        have lc : i.val < cl.length := by simpa [cl] using lt
-        step with Slice.index_usize_spec sales i lt as ⟨sr, hsr⟩
-        have g1 : gl[i.val] = sr.gross.val := by simp [gl, hsr]
-        have c1 : cl[i.val] = sr.commission.val := by simp [cl, hsr]
-        have tg := take_sum gl i.val lg
-        have tc := take_sum cl i.val lc
-        have lg' := take_le gl (i.val + 1)
-        have lc' := take_le cl (i.val + 1)
-        simp only [lift, bind_ok]
-        cases h1 : income.checked_add sr.gross with
-        | none =>
-          have := add64_none h1
-          simp only [WP.spec_ok]
-          refine ⟨by simp, fun _ => ?_⟩
-          rw [gsum]
-          omega
-        | some next =>
-          have vn := plus64 h1
-          cases h2 : outgo.checked_add sr.commission with
-          | none =>
-            have := add64_none h2
-            simp only [WP.spec_ok]
-            refine ⟨by simp, fun _ => ?_⟩
-            rw [gsum, csum]
-            omega
-          | some next1 =>
-            have vn1 := plus64 h2
-            simp only
-            step as ⟨j, hj⟩
-            refine ⟨by omega, ?_, ?_, by omega⟩
-            · rw [hj]; omega
-            · rw [hj]; omega
-      · have he : i.val = sales.val.length := by scalar_tac
-        have eg : (gl.take i.val).sum = gl.sum := by rw [List.take_of_length_le (by simp [gl, he])]
-        have ec : (cl.take i.val).sum = cl.sum := by rw [List.take_of_length_le (by simp [cl, he])]
-        rw [eg] at inc
-        rw [ec] at out
-        simp only [lift, bind_ok]
-        cases h1 : outgo.checked_add spread with
-        | none =>
-          have := add64_none h1
-          simp only [WP.spec_ok]
-          refine ⟨by simp, fun _ => ?_⟩
-          rw [gsum, csum]
-          omega
-        | some o1 =>
-          have v1 := plus64 h1
-          cases h2 : o1.checked_add prot with
-          | none =>
-            have := add64_none h2
-            simp only [h2, WP.spec_ok]
-            refine ⟨by simp, fun _ => ?_⟩
-            rw [gsum, csum]
-            omega
-          | some o2 =>
-            have v2 := plus64 h2
-            simp only [h2]
-            by_cases ge : o2.val ≤ income.val
-            · obtain ⟨d, hd, vd⟩ := sub64_some income o2 ge
-              simp only [hd, WP.spec_ok]
-              refine ⟨fun p hp => ?_, by simp⟩
-              cases hp
-              rw [gsum, csum]
-              have := income.hSize
-              scalar_tac
-            · have : income.checked_sub o2 = none := by
-                cases hq : income.checked_sub o2 with
-                | none => rfl
-                | some z => have := (U64.checked_sub_bv_spec income o2); rw [hq] at this; omega
-              simp only [this, WP.spec_ok]
-              refine ⟨by simp, fun _ => ?_⟩
-              rw [gsum, csum]
-              omega
-    · simp
-  apply WP.spec_mono key
-  intro r ⟨some_eq, none_eq⟩
-  refine ⟨some_eq, ⟨fun ⟨p, hp⟩ => ?_, fun ⟨fits, ok⟩ => ?_⟩⟩
-  · have := some_eq p hp
-    omega
-  · cases r with
-    | none => exact absurd ⟨fits, ok⟩ (none_eq rfl)
-    | some p => exact ⟨p, rfl⟩
-
 private theorem ok_of_spec {α : Type} {m : Result α} {p : α → Prop} (h : m ⦃ r => p r ⦄) :
     ∃ v, m = .ok v ∧ p v := by
   cases m with
@@ -539,7 +430,8 @@ private theorem plan_totals (m l : Usize) (day : U64) (sales : Slice SaleRow)
   exact ⟨by simpa [proceeds] using g, mk, lm, by simpa [fees] using cm⟩
 
 /-- **The purchases are funded.** Size the funds in a chain from the buying
-power. Post the rows with at least one share, and pay the spreads. Then the
+power: what the opening cash and the sales leave after the sales' commissions
+and spreads and the protected cash. Post the rows with at least one share, and pay the spreads. Then the
 limit amounts, the marked amounts, all commissions, all spreads and the
 protected cash together come to no more than the opening cash plus the gross
 sales. -/
@@ -547,16 +439,13 @@ theorem purchases_funded (opening prot : U64) (sales : Slice SaleRow) (s₁ powe
     (c : Charges) (bs : List Bought) (m l : Usize) (day : U64)
     (buys : Slice books.broker_cash.Purchase) (spread : U64) (r : Plan)
     (room : 2 * sales.val.length + 2 * buys.val.length + 4 ≤ Usize.max)
-    (hp : buying_power opening prot sales s₁ = .ok (some power))
+    (left : power.val + prot.val + fees sales + s₁.val = opening.val + proceeds sales)
     (chain : Chain c power bs)
     (agree : List.Forall₂ Agrees buys.val (posted bs))
     (hs : spread.val = s₁.val + ((posted bs).map (·.spread.val)).sum)
     (built : plan m l day sales buys spread = .ok (some r)) :
     r.limits.val + r.commissions.val + spread.val + prot.val ≤ opening.val + r.gross.val ∧
     r.marked.val + r.commissions.val + spread.val + prot.val ≤ opening.val + r.gross.val := by
-  have bp := buying_power_spec opening prot sales s₁
-  rw [hp, WP.spec_ok] at bp
-  have eq := (bp.1 power rfl).1
   have total := chain_le chain
   have chosen := posted_le bs
   have parts := parts_le (posted bs)
@@ -711,14 +600,12 @@ theorem plan_returns (opening prot : U64) (sales : Slice SaleRow) (s₁ power : 
     (c : Charges) (bs : List Bought) (m l : Usize) (day : U64)
     (buys : Slice books.broker_cash.Purchase) (spread : U64)
     (room : 2 * sales.val.length + 2 * buys.val.length + 4 ≤ Usize.max)
-    (hp : buying_power opening prot sales s₁ = .ok (some power))
+    (left : power.val + prot.val + fees sales + s₁.val = opening.val + proceeds sales)
+    (fits : opening.val + proceeds sales ≤ U64.max)
     (chain : Chain c power bs)
     (agree : List.Forall₂ Agrees buys.val (posted bs))
     (hs : spread.val = s₁.val + ((posted bs).map (·.spread.val)).sum) :
     ∃ r, plan m l day sales buys spread = .ok (some r) := by
-  have bp := buying_power_spec opening prot sales s₁
-  rw [hp, WP.spec_ok] at bp
-  obtain ⟨eq, fit⟩ := bp.1 power rfl
   have total := chain_le chain
   have chosen := posted_le bs
   obtain ⟨p1, p2⟩ := parts_le (posted bs)

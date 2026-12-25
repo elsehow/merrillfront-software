@@ -5,17 +5,18 @@ public import Batteries.Data.List.Basic
 public import Mathlib.Data.List.Forall2
 
 /-!
-# Income divided among owners
+# An amount divided among owners
 
-An account's income can be **divided** among its owners by weights: what each
-contributed, say. What is proved, for every set of weights and every income:
+An amount is divided among owners by weights. What is proved, for every set of
+weights and every amount:
 
-1. **The parts add up to the whole.** No cent is lost to rounding or invented.
-2. **Each part is that owner's share, to the cent.** It differs from income
-   times weight over all the weights by less than a cent. Without this, giving
-   everything to one owner would add up too.
+1. **The parts add up to the whole** (`sum_parts`). Nothing is lost to rounding
+   or invented.
+2. **Each part is that owner's share, to the unit** (`divide_near`). Without this,
+   giving everything to one owner would add up too.
 
-Amounts are whole cents, `ℕ`, so no part can be negative.
+Amounts are whole cents, or whole units of a security, `ℕ`, so no part can be
+negative.
 -/
 
 @[expose] public section
@@ -135,19 +136,5 @@ theorem nearest_mono {d : ℕ} (positive : 0 < d) {n m : ℕ} (le : n ≤ m) : n
   · have : r ≤ t := by omega
     dsimp only
     split_ifs <;> omega
-
-/-- **A share's fixed fine unit**: shares are counted in hundred-millionths of a
-share, and a price is in hundred-millionths of a cent a share. -/
-def Share.unit : ℕ := 100_000_000
-
-/-- Cents, to the nearest, of a sum of fine units times fine prices. -/
-def Share.cents (x : ℕ) : ℕ := nearest x (Share.unit * Share.unit)
-
-/-- What `units` are worth at `price`, in cents. -/
-def Share.value (units price : ℕ) : ℕ := Share.cents (units * price)
-
-/-- More shares are worth no less at the same price. -/
-theorem Share.value_mono {a b : ℕ} (le : a ≤ b) (price : ℕ) : Share.value a price ≤ Share.value b price :=
-  nearest_mono (by unfold Share.unit; decide) (Nat.mul_le_mul_right price le)
 
 end Merrillfront

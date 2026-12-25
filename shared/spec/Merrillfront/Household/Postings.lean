@@ -435,13 +435,4 @@ theorem gross_for_spec (need rt : U64) :
         rw [← ho]
         rfl
 
-/-- The first guess can fail although a gross exists: at a rate of `rate - 7` the top gross
-nets 129127209, yet the guess for that need does not fit `u64`, so `gross_for` gives nothing. -/
-theorem gross_for_guess_overflow :
-    ratioUpV (129127209 * rate) (rate - (rate - 7)) = none ∧
-    netN top (rate - 7) = 129127209 := by
-  constructor
-  · unfold ratioUpV top rate; decide +kernel
-  · unfold netN top rate nearest; decide +kernel
-
 end Merrillfront.Postings

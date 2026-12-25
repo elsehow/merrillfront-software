@@ -22,10 +22,9 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
 "$tools/charon" cargo --preset=aeneas --start-from 'books::Books::*' \
     --start-from books::divide --start-from books::amount_of \
     --start-from books::broker_cash::plan --start-from books::broker_cash::execute \
-    --start-from books::broker_cash::reconciles \
     --start-from books::broker_cash::assemble_sales \
     --start-from books::broker_cash::limit_price --start-from books::broker_cash::price \
-    --start-from books::broker_cash::cost --start-from books::broker_cash::buying_power \
+    --start-from books::broker_cash::cost \
     --start-from books::broker_cash::size \
     --start-from books::rounding::units --start-from books::broker_cash::price_group \
     --start-from books::rounding::nearest --start-from books::rounding::split \
@@ -35,7 +34,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::basket::band_shortfall \
     --start-from books::choice::Settings --start-from books::choice::Book \
     --start-from books::choice::reached_before --start-from books::choice::distance \
-    --start-from books::choice::rank --start-from books::choice::whole_shares \
+    --start-from books::choice::rank \
     --start-from books::choice::walk --start-from books::choice::units_sold \
     --start-from books::choice::sell_down --start-from books::choice::shift \
     --start-from books::choice::asked --start-from books::choice::brings \

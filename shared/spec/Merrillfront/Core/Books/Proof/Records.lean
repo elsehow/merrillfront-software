@@ -107,17 +107,6 @@ theorem find_some_mem (k : Key Acct ℕ) :
       obtain ⟨x, mem, is⟩ := find_some_mem k rest l found
       exact ⟨x, by simp [mem], is⟩
 
-theorem find_mem (k : Key Acct ℕ) :
-    ∀ (es : List (Key Acct ℕ × Lot)) (l : Lot), Record.find k es = some l → (k, l) ∈ es
-  | [], _, found => by simp [Record.find] at found
-  | e :: rest, l, found => by
-    by_cases here : e.1 = k
-    · simp only [Record.find, here, ↓reduceIte, Option.some.injEq] at found
-      subst found here
-      simp
-    · simp only [Record.find, here, ↓reduceIte] at found
-      exact List.mem_cons_of_mem _ (find_mem k rest l found)
-
 theorem find_spec (v : alloc.vec.Vec books.Entry) (k : books.Key) (r : Record (Key Acct ℕ))
     (rep : ListRep v r) :
     books.find v k ⦃ found => found.map entry = (r.get (key k)).map fun l => (key k, l.shares, l.basis) ⦄ := by
@@ -673,25 +662,5 @@ theorem put_spec (v : books.Record) (k : books.Key) (shares cost : U64) (r : Rec
       (some (held.add ⟨shares.val, cost.val, pos⟩))
       (by simp [rheld, RustBooks.held, Lot.add, i_eq, i1_eq, same_shares, same_cost]) room key_fits as ⟨w, w_rep⟩
     simpa [Record.put, is_held] using w_rep
-
-/-- Every entry of a record Rust holds fits in a `u64`. -/
-theorem get_fits {v : books.Record} {r : Record (Key Acct ℕ)} (rep : RecordRep v r) (k : Key Acct ℕ)
-    (l : Lot) (found : r.get k = some l) : l.shares ≤ U64.max ∧ l.basis ≤ U64.max := by
-  cases k with
-  | lot a s =>
-    have at_lot := rep.2 a s
-    rw [found] at at_lot
-    simp only [lotIn, held, Option.map_some, Option.map_eq_some_iff, Prod.mk.injEq] at at_lot
-    obtain ⟨h, -, e1, e2⟩ := at_lot
-    rw [← e1, ← e2]
-    exact ⟨by scalar_tac, by scalar_tac⟩
-  | pool sec =>
-    have pooled : (poolsOf r).get (.pool sec) = some l := by rw [poolsOf_get]; simpa [isPool] using found
-    have mem : specEntry (.pool sec, l) ∈ v.pools.val.map entry := by
-      rw [rep.1]; exact List.mem_map_of_mem (find_mem _ _ l pooled)
-    obtain ⟨e, -, is⟩ := List.mem_map.mp mem
-    simp only [entry, specEntry, Prod.mk.injEq] at is
-    rw [← is.2.1, ← is.2.2]
-    exact ⟨by scalar_tac, by scalar_tac⟩
 
 end Merrillfront.RustBooks

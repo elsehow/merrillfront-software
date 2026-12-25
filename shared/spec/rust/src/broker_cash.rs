@@ -1,19 +1,6 @@
-//! Compile rounded broker orders into book calls and reconcile both cash views.
+//! Compile rounded broker orders into book calls, at both cash views.
 //! Explicit option matches keep the translated code free of opaque Try methods.
 #![allow(clippy::question_mark)]
-
-pub fn reconciles(
-    opening: u64,
-    proceeds: u64,
-    purchases: u64,
-    commissions: u64,
-    spread: u64,
-    closing: u64,
-) -> bool {
-    // At most four u64 values enter either total.
-    opening as u128 + proceeds as u128
-        == purchases as u128 + commissions as u128 + spread as u128 + closing as u128
-}
 
 /// Inputs to the book after pricing and allocating commissions, in cents.
 #[derive(Clone, Copy)]
@@ -424,33 +411,6 @@ pub fn cost(row: &Purchase, spread: u64) -> Option<u64> {
         return None;
     };
     with_commission.checked_add(spread)
-}
-
-/// What is left for purchases once the sales are booked and the protected
-/// cash is set aside: opening + sum(gross) - sum(commission) - spread -
-/// protected. None if that is negative or a sum overflows.
-pub fn buying_power(opening: u64, protected: u64, sales: &[SaleRow], spread: u64) -> Option<u64> {
-    let mut income = opening;
-    let mut outgo = 0u64;
-    let mut i = 0;
-    while i < sales.len() {
-        let Some(next) = income.checked_add(sales[i].gross) else {
-            return None;
-        };
-        income = next;
-        let Some(next) = outgo.checked_add(sales[i].commission) else {
-            return None;
-        };
-        outgo = next;
-        i += 1;
-    }
-    let Some(outgo) = outgo.checked_add(spread) else {
-        return None;
-    };
-    let Some(outgo) = outgo.checked_add(protected) else {
-        return None;
-    };
-    income.checked_sub(outgo)
 }
 
 /// The most shares, up to `quote.most`, whose cost is within `power`: start

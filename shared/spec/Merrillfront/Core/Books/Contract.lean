@@ -24,7 +24,7 @@ carry conditions a caller can check before calling: an account's cash still
 fits in a `u64` after money comes into it; a record's shares and cost under a
 key still fit after shares come into it, and the record has room for another
 entry; an account has room for another slot, and there is room for another
-account; the weights of the people an account or a death names add up to no
+account; the weights of the people an account names add up to no
 more than a `u64` holds, and Rust can count past each person.
 -/
 
@@ -56,12 +56,12 @@ theorem sharesUnder_wrapper (h : Holdings Person Account Security Wrapper) (acco
     rfl
 
 /-- An account opened in books that hold nothing in it yet: registered with
-`wrapper` and held as `holding`. Nothing else changes. -/
+`wrapper` and owned as `ownership` says. Nothing else changes. -/
 def «open» (b : Books Jurisdiction Person Account Security Wrapper) (account : Account) (wrapper : Wrapper)
-    (holding : Holding Person) (empty : b.holdings.lots account = []) :
+    (ownership : Ownership Person) (empty : b.holdings.lots account = []) :
     Books Jurisdiction Person Account Security Wrapper where
   holdings := { b.holdings with wrapper := Function.update b.holdings.wrapper account wrapper,
-                                holding := Function.update b.holdings.holding account holding }
+                                ownership := Function.update b.holdings.ownership account ownership }
   pools := b.pools
   records := b.records
   agrees := fun j member key => by

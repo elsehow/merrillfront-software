@@ -1,6 +1,6 @@
 import Lean
 import Merrillfront.Core.Books.Proof.Trades
-import Merrillfront.Core.Books.Proof.Rules
+import Merrillfront.Core.Books.Proof.Reading
 import Merrillfront.Core.Books.Proof.Accounts
 import Merrillfront.Household.BrokerExecution
 import Merrillfront.Household.BrokerRounding
@@ -76,15 +76,10 @@ run_cmd do
   covers ``books.Books.deposit ``RustBooks.deposit_spec
   covers ``books.divide ``RustBooks.divide_spec
   covers ``books.amount_of ``RustBooks.amount_of_spec
-  covers ``books.Books.slots ``RustBooks.slots_spec
-  covers ``books.Books.shares ``RustBooks.shares_spec
   covers ``books.Books.entry ``RustBooks.entry_spec
   covers ``books.Books.withdraw ``RustBooks.withdraw_spec
-  covers ``books.Books.retitle ``RustBooks.retitle_spec
-  covers ``books.Books.rebase ``RustBooks.rebase_spec
   covers ``books.Books.acquire ``RustBooks.acquire_spec
   covers ``books.Books.sell ``RustBooks.sell_spec
-  covers ``books.Books.pass ``RustBooks.pass_spec
 
   -- The US holding period on dates that are days.
   covers ``taxes.holding.is_leap ``RustTaxes.holding_is_leap_spec
@@ -177,8 +172,6 @@ run_cmd do
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec
-  covers ``books.broker_cash.reconciles ``Merrillfront.BrokerCash.reconciles_spec
-  covers ``books.broker_cash.reconciles ``Merrillfront.BrokerCash.read_and_reconcile
   covers ``books.broker_cash.plan ``Merrillfront.BrokerCash.Native.plan_spec
   covers ``books.broker_cash.plan ``Merrillfront.BrokerCash.Native.plan_cash
   covers ``books.broker_cash.pool_room ``Merrillfront.BrokerCash.Native.pool_room_spec
@@ -189,9 +182,7 @@ run_cmd do
   covers ``books.broker_cash.limit_price ``Merrillfront.BrokerCash.Native.limit_price_spec
   covers ``books.broker_cash.price ``Merrillfront.BrokerCash.Native.price_spec
   covers ``books.broker_cash.cost ``Merrillfront.BrokerCash.Native.cost_spec
-  covers ``books.broker_cash.buying_power ``Merrillfront.BrokerCash.Native.buying_power_spec
   covers ``books.broker_cash.size ``Merrillfront.BrokerCash.Native.size_spec
-  covers ``books.broker_cash.buying_power ``Merrillfront.BrokerCash.Native.purchases_funded
   covers ``books.broker_cash.plan ``Merrillfront.BrokerCash.Native.purchases_funded
   covers ``books.broker_cash.plan ``Merrillfront.BrokerCash.Native.plan_returns
   -- The sale and purchase checks of an order review: when each accepts, the property holds.
@@ -208,7 +199,6 @@ run_cmd do
   covers ``books.choice.reached_before ``Merrillfront.OneBasket.reached_before_spec
   covers ``books.choice.distance ``Merrillfront.OneBasket.distance_spec
   covers ``books.choice.rank ``Merrillfront.OneBasket.rank_spec
-  covers ``books.choice.whole_shares ``Merrillfront.OneBasket.whole_shares_spec
   covers ``books.choice.walk ``Merrillfront.OneBasket.walk_spec
   covers ``books.choice.units_sold ``Merrillfront.OneBasket.units_sold_spec
   covers ``books.choice.sell_down ``Merrillfront.OneBasket.sell_down_spec

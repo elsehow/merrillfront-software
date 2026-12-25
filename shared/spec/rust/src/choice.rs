@@ -169,26 +169,6 @@ pub struct Item {
     pub last: u128,
 }
 
-/// The whole shares of a lot as an item, bringing nothing along. None for a
-/// lot of less than one share.
-pub fn whole_shares(lot: Lot, unit: u64, reference: usize) -> Option<Item> {
-    if unit == 0 || lot.units < unit {
-        return None;
-    }
-    let Some(each) = lot.price.checked_mul(unit as u128) else {
-        return None;
-    };
-    match rank(lot, unit, reference) {
-        Some(rank) => Some(Item {
-            rank,
-            count: lot.units / unit,
-            each,
-            last: 0,
-        }),
-        None => None,
-    }
-}
-
 /// The fewest pieces of `item` worth `left`, or all of them, and what is left
 /// after them.
 fn take(item: Item, left: u128) -> Option<(u64, u128)> {

@@ -237,14 +237,12 @@ theorem plan_cash {W : Type} (date : Date) (m l : Usize) (day : U64)
     (different : Acct.of m ≠ Acct.of l)
     (marksCash : cash.val = opening.holdings.cash (Acct.of m))
     (limitsCash : cash.val = opening.holdings.cash (Acct.of l)) :
-    (do
-      let atMarks ← (view m cash plan.marked spread plan).check closing
-      let atLimits ← (view l cash plan.limits spread plan).check closing
-      .ok (atMarks, atLimits)) ⦃ ok => ok = (true, true) ⦄ := by
+    (view m cash plan.marked spread plan).AddsUp closing ∧
+      (view l cash plan.limits spread plan).AddsUp closing := by
   have generated := plan_spec J date m l day sales buys spread room
   rw [built, WP.spec_ok] at generated
   obtain ⟨posted, gross, marked, reserved, fees⟩ := generated
-  apply Basket.both_checks (basket J date sales buys spread)
+  apply Basket.both_add_up (basket J date sales buys spread)
     (view m cash plan.marked spread plan) (view l cash plan.limits spread plan)
     r closing opening _ represented bounded success marksOpen limitsOpen different
   · rw [List.map_map]

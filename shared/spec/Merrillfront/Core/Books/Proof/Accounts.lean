@@ -5,7 +5,7 @@ public import Merrillfront.Core.Books.Proof.Books
 /-!
 # The Rust books' accounts do what the specification's do
 
-Opening an account, retitling it, moving cash in, out and between accounts,
+Opening an account, moving cash in, out and between accounts,
 and reading what an account holds.
 -/
 
@@ -24,24 +24,24 @@ theorem account_at {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J
 /-- Books that differ from others only in one account. -/
 def SameElsewhere (b b' : RustSpecBooks J W) (a : Acct) : Prop :=
   b'.pools = b.pools ∧ ∀ a', a' ≠ a → b'.holdings.cash a' = b.holdings.cash a' ∧
-    b'.holdings.holding a' = b.holdings.holding a' ∧ b'.holdings.wrapper a' = b.holdings.wrapper a' ∧
+    b'.holdings.ownership a' = b.holdings.ownership a' ∧ b'.holdings.wrapper a' = b.holdings.wrapper a' ∧
     b'.holdings.lots a' = b.holdings.lots a'
 
 theorem account_same {acc : books.Account} {b b' : RustSpecBooks J W} {a : Acct} (rep : AccountRep J acc b a)
     (pools : b'.pools = b.pools) (cash : b'.holdings.cash a = b.holdings.cash a)
-    (holding : b'.holdings.holding a = b.holdings.holding a) (wrapper : b'.holdings.wrapper a = b.holdings.wrapper a)
+    (ownership : b'.holdings.ownership a = b.holdings.ownership a) (wrapper : b'.holdings.wrapper a = b.holdings.wrapper a)
     (lots : b'.holdings.lots a = b.holdings.lots a) : AccountRep J acc b' a := by
   obtain ⟨c, o, len, pooled, slots⟩ := rep
-  exact ⟨cash ▸ c, holding ▸ o, len, fun j => by rw [pools, wrapper]; exact pooled j, lots ▸ slots⟩
+  exact ⟨cash ▸ c, ownership ▸ o, len, fun j => by rw [pools, wrapper]; exact pooled j, lots ▸ slots⟩
 
 /-- An account whose cash alone changed, in books whose account changed in
 its cash alone. -/
 theorem account_cash {acc : books.Account} {b b' : RustSpecBooks J W} {a : Acct} (rep : AccountRep J acc b a)
     (cash : U64) (cash_eq : cash.val = b'.holdings.cash a) (pools : b'.pools = b.pools)
-    (holding : b'.holdings.holding a = b.holdings.holding a) (wrapper : b'.holdings.wrapper a = b.holdings.wrapper a)
+    (ownership : b'.holdings.ownership a = b.holdings.ownership a) (wrapper : b'.holdings.wrapper a = b.holdings.wrapper a)
     (lots : b'.holdings.lots a = b.holdings.lots a) : AccountRep J { acc with cash } b' a := by
   obtain ⟨-, o, len, pooled, slots⟩ := rep
-  exact ⟨cash_eq, holding ▸ o, len, fun j => by rw [pools, wrapper]; exact pooled j, lots ▸ slots⟩
+  exact ⟨cash_eq, ownership ▸ o, len, fun j => by rw [pools, wrapper]; exact pooled j, lots ▸ slots⟩
 
 /-- Changing one opened account, and the records, keeps the books
 represented. -/
@@ -70,8 +70,8 @@ theorem represents_set {r : books.Books} {b b' : RustSpecBooks J W} (rep : Repre
     · have ne : a.val ≠ a'.val := fun e => at_a ((UScalar.eq_equiv _ _).mpr e.symm)
       rw [List.getElem?_set_ne ne] at found
       have other : Acct.of a' ≠ Acct.of a := fun e => at_a (acct_inj.mp e)
-      obtain ⟨cash, holding, wrapper, lots⟩ := same.2 _ other
-      exact account_same (rep.2.1 a' acc' found) same.1 cash holding wrapper lots
+      obtain ⟨cash, ownership, wrapper, lots⟩ := same.2 _ other
+      exact account_same (rep.2.1 a' acc' found) same.1 cash ownership wrapper lots
 
 /-! ## Reading an account -/
 
@@ -81,14 +81,6 @@ theorem cash_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J 
   step with alloc.vec.Vec.index_usize_spec _ _ lt as ⟨acc, acc_eq⟩
   subst acc_eq
   exact (account_at rep a lt).1
-
-theorem slots_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J r b) (a : Usize)
-    (lt : a.val < r.accounts.length) :
-    books.Books.slots r a ⦃ s => s.val = (b.holdings.lots (Acct.of a)).length ⦄ := by
-  unfold books.Books.slots
-  step with alloc.vec.Vec.index_usize_spec _ _ lt as ⟨acc, acc_eq⟩
-  subst acc_eq
-  simpa using (account_at rep a lt).2.2.2.2.length_eq
 
 theorem pooled_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J r b) (j : Fin J) (c a : Usize)
     (at_j : c.val = j.val) (lt : a.val < r.accounts.length) :
@@ -152,23 +144,6 @@ theorem withdraw_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represent
       rw [← Option.not_isSome_iff_eq_none, Books.withdraw_isSome]; exact short
     simp [refused]
 
-theorem retitle_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J r b) (a : Usize)
-    (lt : a.val < r.accounts.length) (owners : alloc.vec.Vec books.Part) (holding : Holding ℕ)
-    (same : parts owners = holding.ownership.owners) (small : holding.ownership.Small) :
-    books.Books.retitle r a owners ⦃ out => out.accounts.length = r.accounts.length ∧
-      Represents J out (b.retitle (Function.update b.holdings.holding (Acct.of a) holding)) ⦄ := by
-  have acc_rep := account_at rep a lt
-  unfold books.Books.retitle
-  step with alloc.vec.Vec.index_mut_usize_spec _ _ lt as ⟨acc, back, acc_eq, back_eq⟩
-  subst acc_eq back_eq
-  refine ⟨by simp, represents_set (b' := b.retitle (Function.update b.holdings.holding (Acct.of a) holding))
-    rep a lt _ ⟨rfl, fun a' other => ?_⟩ ?_ _ rep.2.2⟩
-  · simp [Books.retitle, Function.update_of_ne other]
-  · obtain ⟨c, -, len, pooled, slots⟩ := acc_rep
-    refine ⟨c, ?_, len, pooled, slots⟩
-    simp only [Books.retitle, Function.update_self]
-    exact ⟨same, by simpa [amounts] using small.1, small.2⟩
-
 theorem push_getElem? {α : Type} (v : alloc.vec.Vec α) (x : α) (w : alloc.vec.Vec α) (pushed : w.val = v.val ++ [x])
     (i : ℕ) : w.val[i]? = if i < v.val.length then v.val[i]? else if i = v.val.length then some x else none := by
   rw [pushed]
@@ -181,11 +156,11 @@ theorem push_getElem? {α : Type} (v : alloc.vec.Vec α) (x : α) (w : alloc.vec
 
 theorem openAccount_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J r b)
     (room : r.accounts.length < Usize.max) (pooled : alloc.vec.Vec Bool) (owners : alloc.vec.Vec books.Part)
-    (wrapper : W) (holding : Holding ℕ) (flags : pooled.val = List.ofFn (fun j => b.pools j wrapper))
-    (same : parts owners = holding.ownership.owners) (small : holding.ownership.Small) :
+    (wrapper : W) (ownership : Ownership ℕ) (flags : pooled.val = List.ofFn (fun j => b.pools j wrapper))
+    (same : parts owners = ownership.owners) (small : ownership.Small) :
     books.Books.open_account r pooled owners ⦃ a out => a.val = r.accounts.length ∧
       out.accounts.length = r.accounts.length + 1 ∧
-      ∃ empty, Represents J out (b.open (Acct.of a) wrapper holding empty) ⦄ := by
+      ∃ empty, Represents J out (b.open (Acct.of a) wrapper ownership empty) ⦄ := by
   unfold books.Books.open_account
   step with alloc.vec.Vec.push_spec _ _ (by simpa using room) as ⟨accounts, accounts_eq⟩
   have index : (Acct.of r.accounts.len).val = r.accounts.val.length := by simp [Acct.of]
@@ -218,10 +193,10 @@ theorem openAccount_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Repres
         · simp [Books.open, unopened.2]
       · cases found
 
-theorem new_spec (countries : Usize) (fits : countries.val = J) (wrapper : Acct → W) (holding : Acct → Holding ℕ)
+theorem new_spec (countries : Usize) (fits : countries.val = J) (wrapper : Acct → W) (ownership : Acct → Ownership ℕ)
     (pools : Fin J → W → Bool) :
     books.Books.new countries ⦃ r => r.accounts.length = 0 ∧
-      Represents J r (Books.opening wrapper holding (fun _ => 0) pools) ⦄ := by
+      Represents J r (Books.opening wrapper ownership (fun _ => 0) pools) ⦄ := by
   have loop : books.Books.new_loop countries (alloc.vec.Vec.new (alloc.vec.Vec books.Record)) 0#usize
       ⦃ records => records.val = List.replicate countries.val (alloc.vec.Vec.new books.Record) ⦄ := by
     unfold books.Books.new_loop

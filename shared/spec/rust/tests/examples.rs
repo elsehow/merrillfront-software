@@ -10,7 +10,6 @@ use books::{Books, Key, Part};
 
 const ADA: usize = 0;
 const BEN: usize = 1;
-const CY: usize = 2;
 const BY_LOT: usize = 0;
 const POOLED: usize = 1;
 const INDEX: usize = 7;
@@ -68,54 +67,8 @@ fn under_a_pool_which_block_a_sale_takes_does_not_change_the_gain() {
     assert_eq!(gain(&sold, BY_LOT, ADA), 50_00);
     assert_eq!(gain(&sold, POOLED, BEN), 150_00);
     assert_eq!(gain(&sold, BY_LOT, BEN), 150_00);
-    assert_eq!(joint_sale.shares(joint, 0), 0);
+    assert!(joint_sale.sell(joint, 0, 1, 0).is_none());
     assert_eq!(joint_sale.cash(joint), 3_200_00);
-}
-
-#[test]
-fn at_a_death_the_shares_pass_to_the_successors() {
-    let (mut books, joint, own) = bought();
-    // Keyed by lot, Ada's shares go at their value, $120.00 a share; pooled,
-    // at their cost.
-    books.pass(
-        joint,
-        0,
-        ADA,
-        &vec![part(BEN, 1)],
-        &vec![5, 0],
-        &vec![600_00, 0],
-    );
-    books.pass(
-        own,
-        0,
-        ADA,
-        &vec![part(BEN, 1)],
-        &vec![10, 0],
-        &vec![1_200_00, 0],
-    );
-    assert_eq!(books.entry(BY_LOT, BEN, Key::Lot(joint, 0)), (20, 2_100_00));
-    assert_eq!(books.entry(BY_LOT, BEN, Key::Lot(own, 0)), (10, 1_200_00));
-    assert_eq!(books.entry(POOLED, BEN, Key::Pool(INDEX)), (30, 3_300_00));
-    assert_eq!(books.entry(POOLED, ADA, Key::Pool(INDEX)), (0, 0));
-}
-
-#[test]
-fn a_pool_reached_in_part_passes_at_value_and_at_cost() {
-    let (mut books, joint, own) = bought();
-    // Ada's pool is 15 shares for $1,800.00. Her joint 5 roll over to Ben at
-    // their $600.00; her own 10 go to Cy deemed sold at $1,500.00.
-    books.pass(joint, 0, ADA, &vec![part(BEN, 1)], &vec![0, 0], &vec![0, 0]);
-    books.pass(
-        own,
-        0,
-        ADA,
-        &vec![part(CY, 1)],
-        &vec![0, 10],
-        &vec![0, 1_500_00],
-    );
-    assert_eq!(books.entry(POOLED, BEN, Key::Pool(INDEX)), (20, 2_100_00));
-    assert_eq!(books.entry(POOLED, CY, Key::Pool(INDEX)), (10, 1_500_00));
-    assert_eq!(books.entry(POOLED, ADA, Key::Pool(INDEX)), (0, 0));
 }
 
 #[test]
@@ -123,9 +76,6 @@ fn what_is_refused_changes_nothing() {
     let (mut books, joint, own) = bought();
     assert!(books.sell(joint, 0, 21, 0).is_none());
     assert!(!books.acquire(own, INDEX, 739_000, 1, 700_01, &vec![0, 0]));
-    assert!(books
-        .rebase(BY_LOT, ADA, Key::Lot(joint, 0), 6, 0)
-        .is_none());
     assert!(!books.withdraw(joint, 1_000_01));
     assert_eq!(books.cash(joint), 1_000_00);
     assert_eq!(books.entry(BY_LOT, ADA, Key::Lot(joint, 0)), (5, 500_00));

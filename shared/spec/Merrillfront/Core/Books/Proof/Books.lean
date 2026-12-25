@@ -43,7 +43,7 @@ def SlotRep : Option books.Block → Option (Block ℕ ℕ) → Prop
 
 /-- An opened account in Rust stands for the account `a` of the books. -/
 def AccountRep (J : ℕ) (acc : books.Account) (b : RustSpecBooks J W) (a : Acct) : Prop :=
-  acc.cash.val = b.holdings.cash a ∧ OwnersRep acc.owners (b.holdings.holding a).ownership ∧
+  acc.cash.val = b.holdings.cash a ∧ OwnersRep acc.owners (b.holdings.ownership a) ∧
     acc.pooled.val.length = J ∧ (∀ j : Fin J, acc.pooled.val[j.val]? = some (b.pools j (b.holdings.wrapper a))) ∧
     List.Forall₂ SlotRep acc.lots.val (b.holdings.lots a)
 
@@ -184,41 +184,6 @@ theorem persons_push {pv : alloc.vec.Vec books.Record} {f : ℕ → Record (Key 
       simpa using empty_rep _ empty
     · rw [List.getElem?_eq_none (by simp; omega)]
       exact empty
-
-/-- A record holds no more under a key, and has no more entries, once shares
-leave it. -/
-theorem leaveOne_le (f : ℕ → Record (Key Acct ℕ)) (p : ℕ) (k k' : Key Acct ℕ) (s : ℕ) :
-    sharesIn (((leaveOne f p k s).1).get k') ≤ sharesIn ((f p).get k') ∧
-      basisIn (((leaveOne f p k s).1).get k') ≤ basisIn ((f p).get k') ∧
-      ((leaveOne f p k s).1).entries.length ≤ (f p).entries.length := by
-  unfold leaveOne
-  cases took : (f p).take k s with
-  | none => simp
-  | some result =>
-    obtain ⟨r', c⟩ := result
-    obtain ⟨held, found, -, enough, -, rfl⟩ := Record.take_accepted _ _ _ _ _ took
-    simp only [Option.getD_some, Record.get_set]
-    refine ⟨?_, ?_, ?_⟩
-    · split
-      · rename_i same; subst same
-        have := held.shares_less s enough
-        rw [found]; simp only [sharesIn, Option.elim_some] at this ⊢; omega
-      · exact le_refl _
-    · split
-      · rename_i same; subst same
-        have := held.basis_less s enough
-        rw [found]; simp only [basisIn, Option.elim_some] at this ⊢; omega
-      · exact le_refl _
-    · have mem := find_some_mem k (f p).entries held found
-      have : ((f p).entries.filter (·.1 ≠ k)).length < (f p).entries.length := by
-        apply List.length_filter_lt_length_iff_exists.mpr
-        obtain ⟨x, mem, is⟩ := mem
-        exact ⟨x, mem, by simp [is]⟩
-      simp only [ne_eq, decide_not] at this
-      cases held.less s <;> simp [Record.set]
-      · omega
-      · obtain ⟨x, mem, is⟩ := mem
-        exact ⟨x.2, by rw [← is]; exact mem⟩
 
 /-- What a record must still have room for: `s` shares and their cost `c`
 more under `k`, and one more entry unless it holds some under `k`; and a

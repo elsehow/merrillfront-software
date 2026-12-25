@@ -1,7 +1,7 @@
 module
 
 public import Merrillfront.Household.BrokerPostingProof
-public import Merrillfront.Core.Books.Proof.Rules
+public import Merrillfront.Core.Books.Proof.Reading
 
 /-!
 # Execution of a rounded basket
@@ -174,8 +174,9 @@ theorem reports_agree {J : ℕ} {W : Type} (date : Date) (book closing : books.B
   have proof := (execute_from J date book closing owner calls _ reports 0#usize (by simp) ran).2 b rep
   simpa using proof (by simpa using room)
 
-/-- For an executed plan the cash checks in the Rust verifier succeed
-under the primitive bounds and the two opening cash assumptions. -/
+/-- After an executed plan the cash in the books, at the marks and at the
+limits, is the opening cash and the plan's gross sales less its purchases,
+commissions and spread, under the primitive bounds. -/
 theorem executed_cash {J : ℕ} {W : Type} (date : Date) (m l owner : Usize) (day : U64)
     (sales : Slice books.broker_cash.SaleRow) (buys : Slice books.broker_cash.Purchase)
     (spread cash : U64) (room : 2 * sales.val.length + 2 * buys.val.length + 4 ≤ Usize.max)
@@ -191,10 +192,8 @@ theorem executed_cash {J : ℕ} {W : Type} (date : Date) (m l owner : Usize) (da
     (different : Acct.of m ≠ Acct.of l)
     (marksCash : cash.val = opening.holdings.cash (Acct.of m))
     (limitsCash : cash.val = opening.holdings.cash (Acct.of l)) :
-    (do
-      let atMarks ← (view m cash plan.marked spread plan).check closing
-      let atLimits ← (view l cash plan.limits spread plan).check closing
-      .ok (atMarks, atLimits)) ⦃ ok => ok = (true, true) ⦄ := by
+    (view m cash plan.marked spread plan).AddsUp closing ∧
+      (view l cash plan.limits spread plan).AddsUp closing := by
   apply plan_cash date m l day sales buys spread cash room plan built r closing opening
     represented bounded _ marksOpen limitsOpen different marksCash limitsCash
   simpa [alloc.vec.Vec.deref] using execute_agrees J date r closing owner plan.calls.deref reports ran
