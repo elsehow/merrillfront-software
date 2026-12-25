@@ -172,12 +172,12 @@ fn input(
     for (p, tally) in tallies.iter().enumerate() {
         let mut person = person(t, p, tally, &mut paid)?;
         let losses = cents(t.people[p].canada_losses);
-        person.carried.canada_losses = taxes::currency::half_up(losses, num, den);
+        person.carried.canada.losses = taxes::currency::half_up(losses, num, den);
         people.push(person);
     }
     // The first person carries the household's US losses.
-    people[0].carried.us_losses.short = cents(t.us_losses.0);
-    people[0].carried.us_losses.long = cents(t.us_losses.1);
+    people[0].carried.us.losses.short = cents(t.us_losses.0);
+    people[0].carried.us.losses.long = cents(t.us_losses.1);
     Ok(Input {
         year: t.year.max(0) as u128,
         investment: Vec::new(),

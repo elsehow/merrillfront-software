@@ -10,8 +10,8 @@ use household::{
     Arrival, Change, DOLLAR, Facts, Household, LOONIE, Market, SCALE, Word, arrive, empty,
 };
 use taxes::returns::{Carry, carry_none};
-use taxes::us::{Carried, Losses, PerCategory};
-use taxes::{Date, PerSource, Status, Wrapper};
+use taxes::us::{self, Carried, Losses, PerCategory};
+use taxes::{Date, PerSource, Status, Wrapper, canada};
 
 pub fn names(r: &input::Request) -> Result<Names, String> {
     let of = |keys: Vec<&String>| keys.into_iter().cloned().collect::<Vec<_>>();
@@ -73,19 +73,23 @@ fn carry(c: Option<&input::Carry>) -> Result<Carry, String> {
         })
     };
     Ok(Carry {
-        foreign: PerCategory {
-            passive: foreign(&c.passive)?,
-            general: foreign(&c.general)?,
+        us: us::Carry {
+            foreign: PerCategory {
+                passive: foreign(&c.passive)?,
+                general: foreign(&c.general)?,
+            },
+            losses: Losses {
+                short: c.us_losses.0.into(),
+                long: c.us_losses.1.into(),
+            },
         },
-        minimum: all(&c.minimum, 7)?,
-        rrsp_room: c.rrsp_room.into(),
-        owing: c.owing.into(),
-        us_losses: Losses {
-            short: c.us_losses.0.into(),
-            long: c.us_losses.1.into(),
+        canada: canada::Carry {
+            minimum: all(&c.minimum, 7)?,
+            rrsp_room: c.rrsp_room.into(),
+            losses: c.canada_losses.into(),
+            gifts: all(&c.gifts, 5)?,
+            owing: c.owing.into(),
         },
-        canada_losses: c.canada_losses.into(),
-        gifts: all(&c.gifts, 5)?,
     })
 }
 

@@ -1008,6 +1008,125 @@ def canada.deduction
   let i ← min premiums limit
   min claim i
 
+/-- [taxes::canada::Carry]
+    Source: 'src/canada.rs', lines 612:0-618:1
+    Visibility: public -/
+structure canada.Carry where
+  minimum : alloc.vec.Vec Std.U128
+  rrsp_room : Std.U128
+  losses : Std.U128
+  gifts : alloc.vec.Vec Std.U128
+  owing : Std.U128
+
+/-- [taxes::canada::{impl core::clone::Clone for taxes::canada::Carry}::clone]:
+    Source: 'src/canada.rs', lines 611:9-611:14
+    Visibility: public -/
+def canada.Carry.Insts.CoreCloneClone.clone
+  (self : canada.Carry) : Result canada.Carry := do
+  let v ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.minimum
+  let i ← lift (core.clone.impls.CloneU128.clone self.rrsp_room)
+  let i1 ← lift (core.clone.impls.CloneU128.clone self.losses)
+  let v1 ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.gifts
+  let i2 ← lift (core.clone.impls.CloneU128.clone self.owing)
+  ok { minimum := v, rrsp_room := i, losses := i1, gifts := v1, owing := i2 }
+
+/-- [taxes::zeros]: loop body 0:
+    Source: 'src/lib.rs', lines 418:4-421:5
+    Visibility: public -/
+@[rust_loop_body]
+def zeros_loop.body
+  (n : Std.Usize) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U128) × Std.Usize) (alloc.vec.Vec
+    Std.U128))
+  := do
+  if i < n
+  then
+    let out1 ← alloc.vec.Vec.push out 0#u128
+    let i1 ← i + 1#usize
+    ok (cont (out1, i1))
+  else ok (done out)
+
+/-- [taxes::zeros]: loop 0:
+    Source: 'src/lib.rs', lines 418:4-421:5
+    Visibility: public -/
+@[rust_loop]
+def zeros_loop
+  (n : Std.Usize) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U128)
+  := do
+  loop
+    (fun (out1, i1) => zeros_loop.body n out1 i1)
+    (out, i)
+
+/-- [taxes::zeros]:
+    Source: 'src/lib.rs', lines 415:0-423:1
+    Visibility: public -/
+@[reducible]
+def zeros (n : Std.Usize) : Result (alloc.vec.Vec Std.U128) := do
+  zeros_loop n (alloc.vec.Vec.new Std.U128) 0#usize
+
+/-- [taxes::canada::carry_none]:
+    Source: 'src/canada.rs', lines 621:0-629:1
+    Visibility: public -/
+def canada.carry_none : Result canada.Carry := do
+  let v ← zeros 7#usize
+  let v1 ← zeros 5#usize
+  ok
+    {
+      minimum := v,
+      rrsp_room := 0#u128,
+      losses := 0#u128,
+      gifts := v1,
+      owing := 0#u128
+    }
+
+/-- [taxes::copy_list]: loop body 0:
+    Source: 'src/lib.rs', lines 407:4-410:5
+    Visibility: public -/
+@[rust_loop_body]
+def copy_list_loop.body
+  (v : alloc.vec.Vec Std.U128) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U128) × Std.Usize) (alloc.vec.Vec
+    Std.U128))
+  := do
+  let i1 := alloc.vec.Vec.len v
+  if i < i1
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128) v i
+    let out1 ← alloc.vec.Vec.push out i2
+    let i3 ← i + 1#usize
+    ok (cont (out1, i3))
+  else ok (done out)
+
+/-- [taxes::copy_list]: loop 0:
+    Source: 'src/lib.rs', lines 407:4-410:5
+    Visibility: public -/
+@[rust_loop]
+def copy_list_loop
+  (v : alloc.vec.Vec Std.U128) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U128)
+  := do
+  loop
+    (fun (out1, i1) => copy_list_loop.body v out1 i1)
+    (out, i)
+
+/-- [taxes::copy_list]:
+    Source: 'src/lib.rs', lines 404:0-412:1
+    Visibility: public -/
+@[reducible]
+def copy_list
+  (v : alloc.vec.Vec Std.U128) : Result (alloc.vec.Vec Std.U128) := do
+  copy_list_loop v (alloc.vec.Vec.new Std.U128) 0#usize
+
+/-- [taxes::canada::copy_carry]:
+    Source: 'src/canada.rs', lines 632:0-638:1
+    Visibility: public -/
+def canada.copy_carry (c : canada.Carry) : Result canada.Carry := do
+  let v ← copy_list c.minimum
+  let v1 ← copy_list c.gifts
+  ok { c with minimum := v, gifts := v1 }
+
 /-- [taxes::currency::nearest]:
     Source: 'src/currency.rs', lines 9:0-18:1
     Visibility: public -/
@@ -1592,47 +1711,8 @@ structure Legal where
   taxes : Bool
   spouse : Option Std.Usize
 
-/-- [taxes::copy_list]: loop body 0:
-    Source: 'src/lib.rs', lines 407:4-410:5
-    Visibility: public -/
-@[rust_loop_body]
-def copy_list_loop.body
-  (v : alloc.vec.Vec Std.U128) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U128) × Std.Usize) (alloc.vec.Vec
-    Std.U128))
-  := do
-  let i1 := alloc.vec.Vec.len v
-  if i < i1
-  then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128) v i
-    let out1 ← alloc.vec.Vec.push out i2
-    let i3 ← i + 1#usize
-    ok (cont (out1, i3))
-  else ok (done out)
-
-/-- [taxes::copy_list]: loop 0:
-    Source: 'src/lib.rs', lines 407:4-410:5
-    Visibility: public -/
-@[rust_loop]
-def copy_list_loop
-  (v : alloc.vec.Vec Std.U128) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
-  Result (alloc.vec.Vec Std.U128)
-  := do
-  loop
-    (fun (out1, i1) => copy_list_loop.body v out1 i1)
-    (out, i)
-
-/-- [taxes::copy_list]:
-    Source: 'src/lib.rs', lines 404:0-412:1
-    Visibility: public -/
-@[reducible]
-def copy_list
-  (v : alloc.vec.Vec Std.U128) : Result (alloc.vec.Vec Std.U128) := do
-  copy_list_loop v (alloc.vec.Vec.new Std.U128) 0#usize
-
 /-- [taxes::list_sum]:
-    Source: 'src/lib.rs', lines 415:0-421:1
+    Source: 'src/lib.rs', lines 426:0-432:1
     Visibility: public -/
 def list_sum
   (v : alloc.vec.Vec Std.U128) (i : Std.Usize) : Result Std.U128 := do
@@ -2084,7 +2164,7 @@ def schedule.forward_year
   ok (v, { used := i, expired := i1, added })
 
 /-- [taxes::returns::CanadaReturn]
-    Source: 'src/returns.rs', lines 99:0-110:1
+    Source: 'src/returns.rs', lines 92:0-103:1
     Visibility: public -/
 structure returns.CanadaReturn where
   person : Std.Usize
@@ -2147,20 +2227,22 @@ structure us.PerCategory (T : Type _) where
   passive : T
   general : T
 
+/-- [taxes::us::Carry]
+    Source: 'src/us.rs', lines 1335:0-1338:1
+    Visibility: public -/
+structure us.Carry where
+  foreign : us.PerCategory (PerSource us.Carried)
+  losses : us.Losses
+
 /-- [taxes::returns::Carry]
-    Source: 'src/returns.rs', lines 35:0-43:1
+    Source: 'src/returns.rs', lines 33:0-36:1
     Visibility: public -/
 structure returns.Carry where
-  foreign : us.PerCategory (PerSource us.Carried)
-  minimum : alloc.vec.Vec Std.U128
-  rrsp_room : Std.U128
-  owing : Std.U128
-  us_losses : us.Losses
-  canada_losses : Std.U128
-  gifts : alloc.vec.Vec Std.U128
+  us : us.Carry
+  canada : canada.Carry
 
 /-- [taxes::returns::Person]
-    Source: 'src/returns.rs', lines 49:0-64:1
+    Source: 'src/returns.rs', lines 42:0-57:1
     Visibility: public -/
 structure returns.Person where
   facts : Facts
@@ -2194,7 +2276,7 @@ structure returns.sales.Sale where
   loss_rule : returns.sales.LossRule
 
 /-- [taxes::returns::Input]
-    Source: 'src/returns.rs', lines 68:0-83:1
+    Source: 'src/returns.rs', lines 61:0-76:1
     Visibility: public -/
 structure returns.Input where
   year : Std.U128
@@ -2281,7 +2363,7 @@ structure returns.reading.Reported where
   canada_gain : Std.I128
 
 /-- [taxes::returns::wrapper]:
-    Source: 'src/returns.rs', lines 191:0-197:1
+    Source: 'src/returns.rs', lines 184:0-190:1
     Visibility: public -/
 def returns.wrapper
   (wrappers : alloc.vec.Vec Wrapper) (account : Std.Usize) :
@@ -2399,7 +2481,8 @@ def returns.carrying.canada_return
       input.people p
   let i ← canada.carry_room input.canada_rates x
   let i1 ← canada.additional_tax input.canada_rates x
-  let (carried, moved) ← schedule.forward_year person.carried.minimum i i1
+  let (carried, moved) ←
+    schedule.forward_year person.carried.canada.minimum i i1
   let i2 ← canada.total_gifts input.canada_rates x
   let r ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
@@ -2407,7 +2490,8 @@ def returns.carrying.canada_return
   let i3 ←
     returns.reading.paid_total input.wrappers r.canadian
       (returns.reading.Of.Given false)
-  let (gifts, gifts_moved) ← schedule.forward_year person.carried.gifts i2 i3
+  let (gifts, gifts_moved) ←
+    schedule.forward_year person.carried.canada.gifts i2 i3
   let i4 ← canada.federal input.canada_rates x
   let i5 ← canada.provincial input.canada_rates x
   let i6 ← canada.recovery input.canada_rates x
@@ -2476,7 +2560,7 @@ structure us.Received where
   short_loss : Std.U64
 
 /-- [taxes::returns::FromUs]
-    Source: 'src/returns.rs', lines 137:0-141:1
+    Source: 'src/returns.rs', lines 130:0-134:1
     Visibility: public -/
 structure returns.FromUs where
   wages : Std.U128
@@ -2634,7 +2718,7 @@ def returns.carrying.entry_of
   returns.carrying.entry_of_loop c p 0#usize
 
 /-- [taxes::us::Moved]
-    Source: 'src/us.rs', lines 1360:0-1365:1
+    Source: 'src/us.rs', lines 1394:0-1399:1
     Visibility: public -/
 structure us.Moved where
   unused : Std.U128
@@ -2662,7 +2746,7 @@ inductive us.Filing where
 | Other : us.Filing
 
 /-- [taxes::returns::UsReturn]
-    Source: 'src/returns.rs', lines 87:0-94:1
+    Source: 'src/returns.rs', lines 80:0-87:1
     Visibility: public -/
 structure returns.UsReturn where
   members : alloc.vec.Vec Std.Usize
@@ -2803,7 +2887,7 @@ def returns.carrying.canada_of
   returns.carrying.canada_of_loop ca_returns p 0#usize
 
 /-- [taxes::us::copy_carried]:
-    Source: 'src/us.rs', lines 1334:0-1339:1
+    Source: 'src/us.rs', lines 1368:0-1373:1
     Visibility: public -/
 def us.copy_carried (c : us.Carried) : Result us.Carried := do
   let v ← copy_list c.left
@@ -2871,18 +2955,15 @@ def returns.carrying.losses_out
   | some x => ok x
 
 /-- [taxes::returns::carrying::canada_out]:
-    Source: 'src/returns/carrying.rs', lines 156:0-179:1 -/
+    Source: 'src/returns/carrying.rs', lines 155:0-173:1 -/
 def returns.carrying.canada_out
   (input : returns.Input) (of : Option returns.CanadaReturn)
-  (carried : returns.Carry) :
-  Result ((alloc.vec.Vec Std.U128) × Std.U128 × Std.U128 × (alloc.vec.Vec
-    Std.U128))
+  (carried : canada.Carry) :
+  Result canada.Carry
   := do
   match of with
-  | none =>
-    let v ← copy_list carried.minimum
-    let v1 ← copy_list carried.gifts
-    ok (v, carried.rrsp_room, carried.canada_losses, v1)
+  | none => let c ← canada.copy_carry carried
+            ok { c with owing := 0#u128 }
   | some r =>
     let new ←
       canada.new_room input.canada_rates.rrsp_limit r.filed.income.employment
@@ -2892,38 +2973,35 @@ def returns.carrying.canada_out
     let i1 ← i + new
     let i2 ← canada.losses_out r.filed
     let v1 ← copy_list r.gifts
-    ok (v, i1, i2, v1)
+    ok
+      {
+        minimum := v,
+        rrsp_room := i1,
+        losses := i2,
+        gifts := v1,
+        owing := 0#u128
+      }
 
 /-- [taxes::returns::carrying::carried_out]:
-    Source: 'src/returns/carrying.rs', lines 182:0-201:1 -/
+    Source: 'src/returns/carrying.rs', lines 176:0-190:1 -/
 def returns.carrying.carried_out
   (input : returns.Input) (us_returns : alloc.vec.Vec returns.UsReturn)
   (ca_returns : alloc.vec.Vec returns.CanadaReturn) (p : Std.Usize) :
   Result returns.Carry
   := do
-  let person ←
+  let p1 ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
       input.people p
-  let o ← returns.carrying.canada_of ca_returns p
-  let (minimum, rrsp_room, canada_losses, gifts) ←
-    returns.carrying.canada_out input o person.carried
-  let o1 ← returns.carrying.moved_of us_returns p
-  let pc ← returns.carrying.left o1 person.carried.foreign
-  let o2 ← returns.carrying.losses_of us_returns p
-  let l ← returns.carrying.losses_out o2 person.carried.us_losses
-  ok
-    {
-      foreign := pc,
-      minimum,
-      rrsp_room,
-      owing := 0#u128,
-      us_losses := l,
-      canada_losses,
-      gifts
-    }
+  let o ← returns.carrying.moved_of us_returns p
+  let pc ← returns.carrying.left o p1.carried.us.foreign
+  let o1 ← returns.carrying.losses_of us_returns p
+  let l ← returns.carrying.losses_out o1 p1.carried.us.losses
+  let o2 ← returns.carrying.canada_of ca_returns p
+  let c ← returns.carrying.canada_out input o2 p1.carried.canada
+  ok { us := { foreign := pc, losses := l }, canada := c }
 
 /-- [taxes::returns::carrying::all_carried_out]: loop body 0:
-    Source: 'src/returns/carrying.rs', lines 211:4-214:5
+    Source: 'src/returns/carrying.rs', lines 200:4-203:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.carrying.all_carried_out_loop.body
@@ -2943,7 +3021,7 @@ def returns.carrying.all_carried_out_loop.body
   else ok (done out)
 
 /-- [taxes::returns::carrying::all_carried_out]: loop 0:
-    Source: 'src/returns/carrying.rs', lines 211:4-214:5
+    Source: 'src/returns/carrying.rs', lines 200:4-203:5
     Visibility: public -/
 @[rust_loop]
 def returns.carrying.all_carried_out_loop
@@ -2958,7 +3036,7 @@ def returns.carrying.all_carried_out_loop
     (out, p)
 
 /-- [taxes::returns::carrying::all_carried_out]:
-    Source: 'src/returns/carrying.rs', lines 204:0-216:1
+    Source: 'src/returns/carrying.rs', lines 193:0-205:1
     Visibility: public -/
 @[reducible]
 def returns.carrying.all_carried_out
@@ -3354,7 +3432,7 @@ def returns.reading.paid_to
   returns.reading.paid_to_loop paid p (alloc.vec.Vec.new Payment) 0#usize
 
 /-- [taxes::returns::pension]:
-    Source: 'src/returns.rs', lines 169:0-177:1
+    Source: 'src/returns.rs', lines 162:0-170:1
     Visibility: public -/
 def returns.pension (w : Wrapper) : Result (Option Bool) := do
   match w with
@@ -3369,7 +3447,7 @@ def returns.pension (w : Wrapper) : Result (Option Bool) := do
   | Wrapper.Roth => ok none
 
 /-- [taxes::returns::item_treaty]:
-    Source: 'src/returns.rs', lines 151:0-165:1
+    Source: 'src/returns.rs', lines 144:0-158:1
     Visibility: public -/
 def returns.item_treaty (i : Item) : Result treaty.Item := do
   match i with
@@ -3386,7 +3464,7 @@ def returns.item_treaty (i : Item) : Result treaty.Item := do
   | Item.QualifyingTopUp => ok (treaty.Item.Wages false false)
 
 /-- [taxes::returns::read]:
-    Source: 'src/returns.rs', lines 200:0-217:1
+    Source: 'src/returns.rs', lines 193:0-210:1
     Visibility: public -/
 def returns.read
   (wrappers : alloc.vec.Vec Wrapper) (s : Shelters) (x : Payment) :
@@ -3758,7 +3836,7 @@ def treaty.kind (i : treaty.Item) : Result Kind := do
   | treaty.Item.Benefits _ => ok Kind.Benefits
 
 /-- [taxes::returns::social_security]:
-    Source: 'src/returns.rs', lines 234:0-239:1
+    Source: 'src/returns.rs', lines 227:0-232:1
     Visibility: public -/
 def returns.social_security (i : treaty.Included) : Result Bool := do
   match i with
@@ -3767,7 +3845,7 @@ def returns.social_security (i : treaty.Included) : Result Bool := do
   | treaty.Included.Annuity => ok false
 
 /-- [taxes::returns::item_of]:
-    Source: 'src/returns.rs', lines 220:0-226:1
+    Source: 'src/returns.rs', lines 213:0-219:1
     Visibility: public -/
 def returns.item_of (x : Payment) : Result (Option Item) := do
   match x.flow with
@@ -3955,7 +4033,7 @@ def returns.reading.counts
       | Item.QualifyingTopUp => ok false
 
 /-- [taxes::returns::canada_amount]:
-    Source: 'src/returns.rs', lines 259:0-275:1
+    Source: 'src/returns.rs', lines 252:0-268:1
     Visibility: public -/
 def returns.canada_amount (x : Payment) : Result Std.U128 := do
   let o ← returns.item_of x
@@ -4111,7 +4189,7 @@ def returns.reading.past59 (born : Date) (date : Date) : Result Bool := do
        else ok false
 
 /-- [taxes::returns::plan]:
-    Source: 'src/returns.rs', lines 180:0-188:1
+    Source: 'src/returns.rs', lines 173:0-181:1
     Visibility: public -/
 def returns.plan
   (w : Wrapper) (worth : Std.U128) (amount : Std.U128) : Result us.Plan := do
@@ -4129,7 +4207,7 @@ def returns.plan
   | Wrapper.Roth => ok (us.Plan.Roth true)
 
 /-- [taxes::returns::annuity]:
-    Source: 'src/returns.rs', lines 242:0-247:1
+    Source: 'src/returns.rs', lines 235:0-240:1
     Visibility: public -/
 def returns.annuity (i : treaty.Included) : Result Bool := do
   match i with
@@ -4327,7 +4405,7 @@ def returns.reading.included
     else ok x.amount
 
 /-- [taxes::returns::investment_in]:
-    Source: 'src/returns.rs', lines 250:0-256:1
+    Source: 'src/returns.rs', lines 243:0-249:1
     Visibility: public -/
 def returns.investment_in
   (investment : alloc.vec.Vec Std.U128) (account : Std.Usize) :
@@ -4720,7 +4798,7 @@ def us.copy_distributions
   us.copy_distributions_loop x (alloc.vec.Vec.new us.Distribution) 0#usize
 
 /-- [taxes::returns::age]:
-    Source: 'src/returns.rs', lines 229:0-231:1
+    Source: 'src/returns.rs', lines 222:0-224:1
     Visibility: public -/
 def returns.age (born : Date) (year : Std.U128) : Result Std.U128 := do
   sub year born.year
@@ -4770,7 +4848,7 @@ def returns.reading.us_received
       benefits := i1,
       age := i2,
       loss := i3,
-      carried := person.carried.us_losses,
+      carried := person.carried.us.losses,
       cash := i4,
       currency_loss := person.us_currency_loss,
       currency_gain := person.us_currency_gain,
@@ -4889,7 +4967,7 @@ def returns.sales.add
     }
 
 /-- [taxes::returns::foreign_stock_loss]:
-    Source: 'src/returns.rs', lines 286:0-288:1
+    Source: 'src/returns.rs', lines 279:0-281:1
     Visibility: public -/
 def returns.foreign_stock_loss
   (abroad : Bool) (taxable : Bool) (highest : Std.U32) : Result Bool := do
@@ -5159,7 +5237,7 @@ def treaty.leftover
   sub i i1
 
 /-- [taxes::returns::from_us_total]:
-    Source: 'src/returns.rs', lines 144:0-146:1
+    Source: 'src/returns.rs', lines 137:0-139:1
     Visibility: public -/
 def returns.from_us_total (x : returns.FromUs) : Result Std.U128 := do
   let i ← x.pensions + 0#u128
@@ -6486,9 +6564,9 @@ def returns.treaty_stage.filed
     returns.reading.paid_total input.wrappers y.canadian
       returns.reading.Of.Premium
   let i ← returns.age person.born input.year
-  let i1 ← canada.deduction rrsp rrsp person.carried.rrsp_room
-  let i2 ← list_sum person.carried.minimum 0#usize
-  let i3 ← list_sum person.carried.gifts 0#usize
+  let i1 ← canada.deduction rrsp rrsp person.carried.canada.rrsp_room
+  let i2 ← list_sum person.carried.canada.minimum 0#usize
+  let i3 ← list_sum person.carried.canada.gifts 0#usize
   let i4 ←
     returns.reading.paid_total input.wrappers y.canadian
       (returns.reading.Of.Given false)
@@ -6501,7 +6579,7 @@ def returns.treaty_stage.filed
       foreign,
       foreign_tax,
       carried := i2,
-      net_capital_losses := person.carried.canada_losses,
+      net_capital_losses := person.carried.canada.losses,
       gifts := i5,
       death_year := (¬ person.facts.member)
     }
@@ -6573,7 +6651,7 @@ def returns.treaty_stage.member
       us_gain := y.us_gain,
       ca_gain := y.canada_gain,
       short := i8,
-      carried := person.carried.us_losses,
+      carried := person.carried.us.losses,
       filed,
       before := i9,
       after := i10,
@@ -6636,7 +6714,7 @@ def returns.treaty_stage.members
     (alloc.vec.Vec.new returns.treaty_stage.Member) 0#usize
 
 /-- [taxes::returns::stock_reduction]:
-    Source: 'src/returns.rs', lines 292:0-294:1
+    Source: 'src/returns.rs', lines 285:0-287:1
     Visibility: public -/
 def returns.stock_reduction
   (gains : Std.U128) (foreign_loss : Std.U128) (domestic_loss : Std.U128) :
@@ -6646,7 +6724,7 @@ def returns.stock_reduction
   min i domestic_loss
 
 /-- [taxes::returns::canadian_part]:
-    Source: 'src/returns.rs', lines 281:0-283:1
+    Source: 'src/returns.rs', lines 274:0-276:1
     Visibility: public -/
 def returns.canadian_part
   (admitted : Std.U128) (canada : Std.U128) (total : Std.U128) :
@@ -7077,7 +7155,7 @@ def returns.us_returns.basket_limits
   ok { us := 0#u128, canada := i1, resourced := i3 }
 
 /-- [taxes::us::Year]
-    Source: 'src/us.rs', lines 1343:0-1346:1
+    Source: 'src/us.rs', lines 1377:0-1380:1
     Visibility: public -/
 structure us.Year where
   limit : Std.U128
@@ -7110,17 +7188,17 @@ def returns.us_returns.carried_in
   let p1 ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
       input.people p
-  let ps ← us.in_category p1.carried.foreign c
+  let ps ← us.in_category p1.carried.us.foreign c
   «at» ps s
 
 /-- [taxes::us::excess]:
-    Source: 'src/us.rs', lines 1354:0-1356:1
+    Source: 'src/us.rs', lines 1388:0-1390:1
     Visibility: public -/
 def us.excess (y : us.Year) : Result Std.U128 := do
   sub y.limit y.paid
 
 /-- [taxes::us::unused]:
-    Source: 'src/us.rs', lines 1349:0-1351:1
+    Source: 'src/us.rs', lines 1383:0-1385:1
     Visibility: public -/
 def us.unused (y : us.Year) : Result Std.U128 := do
   sub y.paid y.limit
@@ -7247,7 +7325,7 @@ def schedule.shift
   alloc.vec.Vec.push out last
 
 /-- [taxes::us::couple]:
-    Source: 'src/us.rs', lines 1392:0-1429:1
+    Source: 'src/us.rs', lines 1426:0-1463:1
     Visibility: public -/
 def us.couple
   (a : us.Carried) (b : us.Carried) (ya : us.Year) (yb : us.Year) :
@@ -7281,7 +7359,7 @@ def us.couple
     { unused := i5, absorbed := i17, back := i18, expired := i19 }))
 
 /-- [taxes::us::limit_shares]:
-    Source: 'src/us.rs', lines 1386:0-1389:1
+    Source: 'src/us.rs', lines 1420:0-1423:1
     Visibility: public -/
 def us.limit_shares
   (limit : Std.U128) (first : Std.U128) (second : Std.U128) :
@@ -7293,7 +7371,7 @@ def us.limit_shares
   ok (s, i1)
 
 /-- [taxes::us::carried_year]:
-    Source: 'src/us.rs', lines 1368:0-1383:1
+    Source: 'src/us.rs', lines 1402:0-1417:1
     Visibility: public -/
 def us.carried_year
   (c : us.Carried) (y : us.Year) : Result (us.Carried × us.Moved) := do
@@ -8503,33 +8581,28 @@ def us.PerCategory.Insts.CoreCloneClone.clone
   let t1 ← corecloneCloneInst.clone self.general
   ok { passive := t, general := t1 }
 
-/-- [taxes::returns::{impl core::clone::Clone for taxes::returns::Carry}::clone]:
-    Source: 'src/returns.rs', lines 34:9-34:14
+/-- [taxes::us::{impl core::clone::Clone for taxes::us::Carry}::clone]:
+    Source: 'src/us.rs', lines 1334:9-1334:14
     Visibility: public -/
-def returns.Carry.Insts.CoreCloneClone.clone
-  (self : returns.Carry) : Result returns.Carry := do
+def us.Carry.Insts.CoreCloneClone.clone
+  (self : us.Carry) : Result us.Carry := do
   let pc ←
     us.PerCategory.Insts.CoreCloneClone.clone (PerSource.Insts.CoreCloneClone
       us.Carried.Insts.CoreCloneClone) self.foreign
-  let v ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.minimum
-  let i ← lift (core.clone.impls.CloneU128.clone self.rrsp_room)
-  let i1 ← lift (core.clone.impls.CloneU128.clone self.owing)
-  let l ← us.Losses.Insts.CoreCloneClone.clone self.us_losses
-  let i2 ← lift (core.clone.impls.CloneU128.clone self.canada_losses)
-  let v1 ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.gifts
-  ok
-    {
-      foreign := pc,
-      minimum := v,
-      rrsp_room := i,
-      owing := i1,
-      us_losses := l,
-      canada_losses := i2,
-      gifts := v1
-    }
+  let l ← us.Losses.Insts.CoreCloneClone.clone self.losses
+  ok { foreign := pc, losses := l }
+
+/-- [taxes::returns::{impl core::clone::Clone for taxes::returns::Carry}::clone]:
+    Source: 'src/returns.rs', lines 32:9-32:14
+    Visibility: public -/
+def returns.Carry.Insts.CoreCloneClone.clone
+  (self : returns.Carry) : Result returns.Carry := do
+  let c ← us.Carry.Insts.CoreCloneClone.clone self.us
+  let c1 ← canada.Carry.Insts.CoreCloneClone.clone self.canada
+  ok { us := c, canada := c1 }
 
 /-- [taxes::returns::Returns]
-    Source: 'src/returns.rs', lines 115:0-121:1
+    Source: 'src/returns.rs', lines 108:0-114:1
     Visibility: public -/
 structure returns.Returns where
   us : alloc.vec.Vec returns.UsReturn
@@ -8539,7 +8612,7 @@ structure returns.Returns where
   sources : alloc.vec.Vec returns.sales.Sources
 
 /-- [taxes::returns::Assessed]
-    Source: 'src/returns.rs', lines 126:0-132:1
+    Source: 'src/returns.rs', lines 119:0-125:1
     Visibility: public -/
 structure returns.Assessed where
   year : returns.Returns
@@ -8549,7 +8622,7 @@ structure returns.Assessed where
   carried : alloc.vec.Vec returns.Carry
 
 /-- [taxes::returns::check_years]:
-    Source: 'src/returns.rs', lines 316:0-320:1 -/
+    Source: 'src/returns.rs', lines 309:0-313:1 -/
 def returns.check_years (c : PerSource us.Carried) : Result Unit := do
   let i := alloc.vec.Vec.len c.us.left
   massert (i = 10#usize)
@@ -8559,7 +8632,7 @@ def returns.check_years (c : PerSource us.Carried) : Result Unit := do
   massert (i2 = 10#usize)
 
 /-- [taxes::returns::check_name]:
-    Source: 'src/returns.rs', lines 309:0-314:1 -/
+    Source: 'src/returns.rs', lines 302:0-307:1 -/
 def returns.check_name
   (p : Option Std.Usize) (n : Std.Usize) : Result Unit := do
   match p with
@@ -8567,16 +8640,16 @@ def returns.check_name
   | some p1 => massert (p1 < n)
 
 /-- [taxes::returns::check_person]:
-    Source: 'src/returns.rs', lines 299:0-307:1 -/
+    Source: 'src/returns.rs', lines 292:0-300:1 -/
 def returns.check_person
   (p : returns.Person) (n : Std.Usize) : Result Unit := do
   returns.check_name p.us_view.spouse n
   returns.check_name p.canada_view.spouse n
-  returns.check_years p.carried.foreign.passive
-  returns.check_years p.carried.foreign.general
-  let i := alloc.vec.Vec.len p.carried.minimum
+  returns.check_years p.carried.us.foreign.passive
+  returns.check_years p.carried.us.foreign.general
+  let i := alloc.vec.Vec.len p.carried.canada.minimum
   massert (i = 7#usize)
-  let i1 := alloc.vec.Vec.len p.carried.gifts
+  let i1 := alloc.vec.Vec.len p.carried.canada.gifts
   massert (i1 = 5#usize)
 
 /-- [taxes::us::check_filings]:
@@ -8596,7 +8669,7 @@ def us.check_figures (y : us.Figures) : Result Unit := do
   massert (y.phase_out <= 1000000#u128)
 
 /-- [taxes::returns::check]: loop body 0:
-    Source: 'src/returns.rs', lines 328:4-331:5 -/
+    Source: 'src/returns.rs', lines 321:4-324:5 -/
 @[rust_loop_body]
 def returns.check_loop.body
   (v : alloc.vec.Vec returns.Person) (p : Std.Usize) :
@@ -8615,7 +8688,7 @@ def returns.check_loop.body
   else ok (done ())
 
 /-- [taxes::returns::check]: loop 0:
-    Source: 'src/returns.rs', lines 328:4-331:5 -/
+    Source: 'src/returns.rs', lines 321:4-324:5 -/
 @[rust_loop]
 def returns.check_loop
   (v : alloc.vec.Vec returns.Person) (p : Std.Usize) : Result Unit := do
@@ -8624,14 +8697,14 @@ def returns.check_loop
     p
 
 /-- [taxes::returns::check]:
-    Source: 'src/returns.rs', lines 324:0-332:1 -/
+    Source: 'src/returns.rs', lines 317:0-325:1 -/
 def returns.check (input : returns.Input) : Result Unit := do
   us.check_figures input.us_figures
   canada.check_rates input.canada_rates
   returns.check_loop input.people 0#usize
 
 /-- [taxes::returns::assemble]: loop body 0:
-    Source: 'src/returns.rs', lines 348:4-351:5
+    Source: 'src/returns.rs', lines 341:4-344:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.assemble_loop.body
@@ -8652,7 +8725,7 @@ def returns.assemble_loop.body
   else ok (done sources)
 
 /-- [taxes::returns::assemble]: loop 0:
-    Source: 'src/returns.rs', lines 348:4-351:5
+    Source: 'src/returns.rs', lines 341:4-344:5
     Visibility: public -/
 @[rust_loop]
 def returns.assemble_loop
@@ -8665,7 +8738,7 @@ def returns.assemble_loop
     (sources, p)
 
 /-- [taxes::returns::assemble]:
-    Source: 'src/returns.rs', lines 336:0-359:1
+    Source: 'src/returns.rs', lines 329:0-352:1
     Visibility: public -/
 def returns.assemble (input : returns.Input) : Result returns.Returns := do
   returns.check input
@@ -8685,7 +8758,7 @@ def returns.assemble (input : returns.Input) : Result returns.Returns := do
   ok { us := us_returns, canada := ca_returns, carried, investment, sources }
 
 /-- [taxes::returns::refund]: loop body 1:
-    Source: 'src/returns.rs', lines 368:8-374:9
+    Source: 'src/returns.rs', lines 361:8-367:9
     Visibility: public -/
 @[rust_loop_body]
 def returns.refund_loop0_loop0.body
@@ -8713,7 +8786,7 @@ def returns.refund_loop0_loop0.body
   else ok (done sum)
 
 /-- [taxes::returns::refund]: loop 1:
-    Source: 'src/returns.rs', lines 368:8-374:9
+    Source: 'src/returns.rs', lines 361:8-367:9
     Visibility: public -/
 @[rust_loop]
 def returns.refund_loop0_loop0
@@ -8727,7 +8800,7 @@ def returns.refund_loop0_loop0
     (sum, j)
 
 /-- [taxes::returns::refund]: loop body 0:
-    Source: 'src/returns.rs', lines 365:4-376:5
+    Source: 'src/returns.rs', lines 358:4-369:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.refund_loop0.body
@@ -8746,7 +8819,7 @@ def returns.refund_loop0.body
   else ok (done sum)
 
 /-- [taxes::returns::refund]: loop 0:
-    Source: 'src/returns.rs', lines 365:4-376:5
+    Source: 'src/returns.rs', lines 358:4-369:5
     Visibility: public -/
 @[rust_loop]
 def returns.refund_loop0
@@ -8758,14 +8831,14 @@ def returns.refund_loop0
     (sum, i)
 
 /-- [taxes::returns::refund]:
-    Source: 'src/returns.rs', lines 362:0-378:1
+    Source: 'src/returns.rs', lines 355:0-371:1
     Visibility: public -/
 @[reducible]
 def returns.refund (r : returns.Returns) : Result Std.U128 := do
   returns.refund_loop0 r 0#u128 0#usize
 
 /-- [taxes::us::prior_year]:
-    Source: 'src/us.rs', lines 1433:0-1440:1
+    Source: 'src/us.rs', lines 1467:0-1474:1
     Visibility: public -/
 def us.prior_year
   (tax : Std.U128) (agi : Std.U128) (separate : Bool) : Result Std.U128 := do
@@ -8787,7 +8860,7 @@ def us.owed_total (o : us.Owed) : Result Std.U128 := do
   i2 + o.additional
 
 /-- [taxes::returns::us_base]: loop body 0:
-    Source: 'src/returns.rs', lines 384:4-388:5
+    Source: 'src/returns.rs', lines 377:4-381:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.us_base_loop.body
@@ -8809,7 +8882,7 @@ def returns.us_base_loop.body
   else ok (done sum)
 
 /-- [taxes::returns::us_base]: loop 0:
-    Source: 'src/returns.rs', lines 384:4-388:5
+    Source: 'src/returns.rs', lines 377:4-381:5
     Visibility: public -/
 @[rust_loop]
 def returns.us_base_loop
@@ -8821,14 +8894,14 @@ def returns.us_base_loop
     (sum, i)
 
 /-- [taxes::returns::us_base]:
-    Source: 'src/returns.rs', lines 381:0-390:1
+    Source: 'src/returns.rs', lines 374:0-383:1
     Visibility: public -/
 @[reducible]
 def returns.us_base (r : returns.Returns) : Result Std.U128 := do
   returns.us_base_loop r 0#u128 0#usize
 
 /-- [taxes::returns::canada_due]: loop body 0:
-    Source: 'src/returns.rs', lines 411:4-415:5 -/
+    Source: 'src/returns.rs', lines 404:4-408:5 -/
 @[rust_loop_body]
 def returns.canada_due_loop.body
   (r : returns.Returns) (sum : Std.U128) (i : Std.Usize) :
@@ -8849,7 +8922,7 @@ def returns.canada_due_loop.body
   else ok (done sum)
 
 /-- [taxes::returns::canada_due]: loop 0:
-    Source: 'src/returns.rs', lines 411:4-415:5 -/
+    Source: 'src/returns.rs', lines 404:4-408:5 -/
 @[rust_loop]
 def returns.canada_due_loop
   (r : returns.Returns) (sum : Std.U128) (i : Std.Usize) :
@@ -8860,13 +8933,13 @@ def returns.canada_due_loop
     (sum, i)
 
 /-- [taxes::returns::canada_due]:
-    Source: 'src/returns.rs', lines 408:0-417:1 -/
+    Source: 'src/returns.rs', lines 401:0-410:1 -/
 @[reducible]
 def returns.canada_due (r : returns.Returns) : Result Std.U128 := do
   returns.canada_due_loop r 0#u128 0#usize
 
 /-- [taxes::returns::us_due]: loop body 0:
-    Source: 'src/returns.rs', lines 401:4-404:5 -/
+    Source: 'src/returns.rs', lines 394:4-397:5 -/
 @[rust_loop_body]
 def returns.us_due_loop.body
   (r : returns.Returns) (sum : Std.U128) (i : Std.Usize) :
@@ -8885,7 +8958,7 @@ def returns.us_due_loop.body
   else ok (done sum)
 
 /-- [taxes::returns::us_due]: loop 0:
-    Source: 'src/returns.rs', lines 401:4-404:5 -/
+    Source: 'src/returns.rs', lines 394:4-397:5 -/
 @[rust_loop]
 def returns.us_due_loop
   (r : returns.Returns) (sum : Std.U128) (i : Std.Usize) :
@@ -8896,13 +8969,13 @@ def returns.us_due_loop
     (sum, i)
 
 /-- [taxes::returns::us_due]:
-    Source: 'src/returns.rs', lines 398:0-406:1 -/
+    Source: 'src/returns.rs', lines 391:0-399:1 -/
 @[reducible]
 def returns.us_due (r : returns.Returns) : Result Std.U128 := do
   returns.us_due_loop r 0#u128 0#usize
 
 /-- [taxes::returns::net_due]:
-    Source: 'src/returns.rs', lines 394:0-396:1
+    Source: 'src/returns.rs', lines 387:0-389:1
     Visibility: public -/
 def returns.net_due
   (r : returns.Returns) (refund : Std.U128) :
@@ -8917,7 +8990,7 @@ def returns.net_due
   ok (i3, i5)
 
 /-- [taxes::returns::canada_owing]:
-    Source: 'src/returns.rs', lines 420:0-425:1
+    Source: 'src/returns.rs', lines 413:0-418:1
     Visibility: public -/
 def returns.canada_owing
   (input : returns.Input) (c : returns.CanadaReturn) : Result Std.U128 := do
@@ -8929,7 +9002,7 @@ def returns.canada_owing
   sub i1 p.withheld
 
 /-- [taxes::returns::canada_base]: loop body 0:
-    Source: 'src/returns.rs', lines 431:4-438:5
+    Source: 'src/returns.rs', lines 424:4-431:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.canada_base_loop.body
@@ -8951,7 +9024,7 @@ def returns.canada_base_loop.body
         let p ←
           alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
             returns.Person) input.people c.person
-        ok (p.carried.owing <= input.canada_rates.instalment_threshold)
+        ok (p.carried.canada.owing <= input.canada_rates.instalment_threshold)
       else ok false
     let owing1 ← if exempt
                    then ok 0#u128
@@ -8962,7 +9035,7 @@ def returns.canada_base_loop.body
   else ok (done sum)
 
 /-- [taxes::returns::canada_base]: loop 0:
-    Source: 'src/returns.rs', lines 431:4-438:5
+    Source: 'src/returns.rs', lines 424:4-431:5
     Visibility: public -/
 @[rust_loop]
 def returns.canada_base_loop
@@ -8975,7 +9048,7 @@ def returns.canada_base_loop
     (sum, i)
 
 /-- [taxes::returns::canada_base]:
-    Source: 'src/returns.rs', lines 428:0-440:1
+    Source: 'src/returns.rs', lines 421:0-433:1
     Visibility: public -/
 @[reducible]
 def returns.canada_base
@@ -8983,16 +9056,15 @@ def returns.canada_base
   returns.canada_base_loop input r 0#u128 0#usize
 
 /-- [taxes::returns::copy_carry]:
-    Source: 'src/returns.rs', lines 442:0-452:1 -/
+    Source: 'src/returns.rs', lines 435:0-446:1 -/
 def returns.copy_carry
   (c : returns.Carry) (owing : Std.U128) : Result returns.Carry := do
-  let pc ← returns.carrying.left none c.foreign
-  let v ← copy_list c.minimum
-  let v1 ← copy_list c.gifts
-  ok { c with foreign := pc, minimum := v, owing, gifts := v1 }
+  let pc ← returns.carrying.left none c.us.foreign
+  let c1 ← canada.copy_carry c.canada
+  ok { us := { c.us with foreign := pc }, canada := { c1 with owing } }
 
 /-- [taxes::returns::owing_of]:
-    Source: 'src/returns.rs', lines 462:0-467:1 -/
+    Source: 'src/returns.rs', lines 456:0-461:1 -/
 def returns.owing_of
   (input : returns.Input) (c : Option returns.CanadaReturn) :
   Result Std.U128
@@ -9002,7 +9074,7 @@ def returns.owing_of
   | some c1 => returns.canada_owing input c1
 
 /-- [taxes::returns::settled]: loop body 0:
-    Source: 'src/returns.rs', lines 474:4-478:5 -/
+    Source: 'src/returns.rs', lines 468:4-472:5 -/
 @[rust_loop_body]
 def returns.settled_loop.body
   (input : returns.Input) (r : returns.Returns)
@@ -9025,7 +9097,7 @@ def returns.settled_loop.body
   else ok (done out)
 
 /-- [taxes::returns::settled]: loop 0:
-    Source: 'src/returns.rs', lines 474:4-478:5 -/
+    Source: 'src/returns.rs', lines 468:4-472:5 -/
 @[rust_loop]
 def returns.settled_loop
   (input : returns.Input) (r : returns.Returns)
@@ -9037,7 +9109,7 @@ def returns.settled_loop
     (out, p)
 
 /-- [taxes::returns::settled]:
-    Source: 'src/returns.rs', lines 471:0-480:1 -/
+    Source: 'src/returns.rs', lines 465:0-474:1 -/
 @[reducible]
 def returns.settled
   (input : returns.Input) (r : returns.Returns) :
@@ -9046,7 +9118,7 @@ def returns.settled
   returns.settled_loop input r (alloc.vec.Vec.new returns.Carry) 0#usize
 
 /-- [taxes::returns::settle]:
-    Source: 'src/returns.rs', lines 484:0-492:1
+    Source: 'src/returns.rs', lines 478:0-486:1
     Visibility: public -/
 def returns.settle
   (input : returns.Input) (r : returns.Returns) : Result returns.Assessed := do
@@ -9057,75 +9129,41 @@ def returns.settle
   ok { year := r, refund := i, us_base := i1, canada_base := i2, carried := v }
 
 /-- [taxes::returns::assess]:
-    Source: 'src/returns.rs', lines 456:0-458:1
+    Source: 'src/returns.rs', lines 450:0-452:1
     Visibility: public -/
 def returns.assess (input : returns.Input) : Result returns.Assessed := do
   let r ← returns.assemble input
   returns.settle input r
 
-/-- [taxes::returns::zeros]: loop body 0:
-    Source: 'src/returns.rs', lines 530:4-533:5
-    Visibility: public -/
-@[rust_loop_body]
-def returns.zeros_loop.body
-  (n : Std.Usize) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U128) × Std.Usize) (alloc.vec.Vec
-    Std.U128))
-  := do
-  if i < n
-  then
-    let out1 ← alloc.vec.Vec.push out 0#u128
-    let i1 ← i + 1#usize
-    ok (cont (out1, i1))
-  else ok (done out)
-
-/-- [taxes::returns::zeros]: loop 0:
-    Source: 'src/returns.rs', lines 530:4-533:5
-    Visibility: public -/
-@[rust_loop]
-def returns.zeros_loop
-  (n : Std.Usize) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
-  Result (alloc.vec.Vec Std.U128)
-  := do
-  loop
-    (fun (out1, i1) => returns.zeros_loop.body n out1 i1)
-    (out, i)
-
-/-- [taxes::returns::zeros]:
-    Source: 'src/returns.rs', lines 527:0-535:1
-    Visibility: public -/
-@[reducible]
-def returns.zeros (n : Std.Usize) : Result (alloc.vec.Vec Std.U128) := do
-  returns.zeros_loop n (alloc.vec.Vec.new Std.U128) 0#usize
-
-/-- [taxes::returns::none_from]:
-    Source: 'src/returns.rs', lines 503:0-508:1 -/
-def returns.none_from : Result us.Carried := do
-  let v ← returns.zeros 10#usize
+/-- [taxes::us::none_from]:
+    Source: 'src/us.rs', lines 1340:0-1345:1 -/
+def us.none_from : Result us.Carried := do
+  let v ← zeros 10#usize
   ok { left := v, room := 0#u128 }
 
-/-- [taxes::returns::none_carried]:
-    Source: 'src/returns.rs', lines 495:0-501:1 -/
-def returns.none_carried : Result (PerSource us.Carried) := do
-  let c ← returns.none_from
+/-- [taxes::us::none_carried]:
+    Source: 'src/us.rs', lines 1348:0-1354:1 -/
+def us.none_carried : Result (PerSource us.Carried) := do
+  let c ← us.none_from
   ok { us := c, canada := c, resourced := c }
 
-/-- [taxes::returns::carry_none]:
-    Source: 'src/returns.rs', lines 511:0-524:1
+/-- [taxes::us::carry_none]:
+    Source: 'src/us.rs', lines 1357:0-1365:1
     Visibility: public -/
-def returns.carry_none : Result returns.Carry := do
-  let ps ← returns.none_carried
-  let v ← returns.zeros 7#usize
-  let v1 ← returns.zeros 5#usize
+def us.carry_none : Result us.Carry := do
+  let ps ← us.none_carried
   ok
     {
       foreign := { passive := ps, general := ps },
-      minimum := v,
-      rrsp_room := 0#u128,
-      owing := 0#u128,
-      us_losses := { short := 0#u128, long := 0#u128 },
-      canada_losses := 0#u128,
-      gifts := v1
+      losses := { short := 0#u128, long := 0#u128 }
     }
+
+/-- [taxes::returns::carry_none]:
+    Source: 'src/returns.rs', lines 489:0-494:1
+    Visibility: public -/
+def returns.carry_none : Result returns.Carry := do
+  let c ← us.carry_none
+  let c1 ← canada.carry_none
+  ok { us := c, canada := c1 }
 
 end taxes

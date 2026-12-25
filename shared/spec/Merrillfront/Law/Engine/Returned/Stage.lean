@@ -40,7 +40,7 @@ structure MemberOf (m : Member) (p : Fin n) : Prop where
   usGain : m.us_gain.val = gu p
   caGain : m.ca_gain.val = gc p
   short : m.short.val = g.usShort year p
-  carried : losses m.carried = (cs p).usLosses
+  carried : losses m.carried = (cs p).us.losses
   filed : canadaReturn m.filed = Stage.filed g us ca paid gu gc cs p
   before : m.before.val = Stage.before g us ca paid gu gc cs p
   after : m.after.val = Stage.after g us ca paid gu gc cs p
@@ -223,8 +223,8 @@ theorem age_ {b : taxes.Date} {a : U128} (hb : g.born P = date b) : taxes.return
 theorem filed_ (hn : Named x) (hq : q.val = P.val) {a b : U128} {i : taxes.canada.Income} {o : taxes.canada.Return} :
     taxes.returns.treaty_stage.filed x rs q a b i = .ok o → canadaReturn o =
       { income := canadaIncome i, aged := 65 ≤ g.age P (input x).year, deathYear := !(g.facts P).member,
-        carried := (Cs P).minimum.left.sum, netCapitalLosses := (Cs P).canadaLosses, gifts := (Cs P).gifts.left.sum + givenOf (Stage.payments Paid P) false,
-        rrspDeduction := Canada.deduction (total (Stage.payments Paid P) (premium g)) (total (Stage.payments Paid P) (premium g)) (Cs P).rrspRoom,
+        carried := (Cs P).canada.minimum.left.sum, netCapitalLosses := (Cs P).canada.losses, gifts := (Cs P).canada.gifts.left.sum + givenOf (Stage.payments Paid P) false,
+        rrspDeduction := Canada.deduction (total (Stage.payments Paid P) (premium g)) (total (Stage.payments Paid P) (premium g)) (Cs P).canada.rrspRoom,
         foreign := a.val, foreignTax := b.val } := by
   unfold taxes.returns.treaty_stage.filed; back
   rintro ⟨w, hw, y, hy, c, hc, e, he, d, hd', m, hm, f, hf, v, hv, s, hs, rfl⟩
@@ -237,7 +237,7 @@ theorem filed_ (hn : Named x) (hq : q.val = P.val) {a b : U128} {i : taxes.canad
   have born : g.born P = date w.born := by obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw; exact congrFun hd.born P
   have he := age_ born he
   rw [hy.canadian] at hc; rw [hy.canadian] at hv
-  simp [canadaReturn, h3, h5, hs, hf, hv, hd', hc, hm, he, carry, Carry.forward_eq ok, Carry.forward_eq ok5]
+  simp [canadaReturn, h3, h5, hs, hf, hv, hd', hc, hm, he, carry, canadaCarry, Carry.forward_eq ok, Carry.forward_eq ok5]
 
 omit hd hr in
 theorem widen {a : U64} {b : I128} : lift (UScalar.hcast .I128 a) = .ok b → b.val = a.val := by

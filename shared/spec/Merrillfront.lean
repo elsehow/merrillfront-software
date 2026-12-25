@@ -44,6 +44,7 @@ public import Merrillfront.Law.US.SocialSecurity
 public import Merrillfront.Law.US.Retirement
 public import Merrillfront.Law.US.MinimumTax
 public import Merrillfront.Law.US.Return
+public import Merrillfront.Law.US.Year
 public import Merrillfront.Law.US.Nonresident
 public import Merrillfront.Law.Canada.ForeignTaxCredit
 public import Merrillfront.Law.Canada.Payroll
@@ -53,6 +54,7 @@ public import Merrillfront.Law.Canada.Rates
 public import Merrillfront.Law.Canada.AtRate
 public import Merrillfront.Law.Canada.Paying
 public import Merrillfront.Law.Canada.Carryover
+public import Merrillfront.Law.Canada.Year
 public import Merrillfront.Law.Treaty.CanadaUS
 public import Merrillfront.Law.Returns
 public import Merrillfront.Law.Engine.Spec

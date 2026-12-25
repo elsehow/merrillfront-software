@@ -411,6 +411,17 @@ pub fn copy_list(v: &Vec<u128>) -> Vec<u128> {
     out
 }
 
+/// `n` zeros.
+pub fn zeros(n: usize) -> Vec<u128> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < n {
+        out.push(0);
+        i += 1;
+    }
+    out
+}
+
 /// The sum of a list of amounts.
 pub fn list_sum(v: &Vec<u128>, i: usize) -> u128 {
     if i < v.len() {

@@ -154,7 +154,7 @@ pub fn trial_with_sales(
     };
     let canada = carried.clone().enumerate().map(|(p, c)| CanadaYear {
         before_credits: filed(p).map_or(Decimal::ZERO, before_credits),
-        losses: dollars(half_up(c.canada_losses, den, num)),
+        losses: dollars(half_up(c.canada.losses, den, num)),
     });
     let canada_tax = |c: &CanadaReturn| c.federal + c.provincial + c.recovery + c.contributions;
     let result = TrialYear {
@@ -163,8 +163,8 @@ pub fn trial_with_sales(
         us_minimum: sum(|owed| owed.minimum),
         us_niit: sum(|owed| owed.niit),
         us_losses: (
-            carried.clone().map(|c| dollars(c.us_losses.short)).sum(),
-            carried.clone().map(|c| dollars(c.us_losses.long)).sum(),
+            carried.clone().map(|c| dollars(c.us.losses.short)).sum(),
+            carried.clone().map(|c| dollars(c.us.losses.long)).sum(),
         ),
         canada: canada.collect(),
         // Less what the year refunds of the year before's (a carryback of

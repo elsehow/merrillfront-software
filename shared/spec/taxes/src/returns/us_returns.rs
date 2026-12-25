@@ -253,7 +253,7 @@ fn year_in(row: &MemberSales, c: Category, s: Source, limit: u128) -> Year {
 
 /// What `p` carries in a category from a source.
 fn carried_in(input: &Input, p: usize, c: Category, s: Source) -> &Carried {
-    at(in_category(&input.people[p].carried.foreign, c), s)
+    at(in_category(&input.people[p].carried.us.foreign, c), s)
 }
 
 /// What the year does with the carried tax of the first or the second of a

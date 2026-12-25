@@ -5,7 +5,7 @@ use super::treaty_stage::Member;
 use super::{CanadaReturn, Carry, Input, UsReturn};
 use crate::canada::{self, Return};
 use crate::schedule::forward_year;
-use crate::us::{copy_carried, in_category, Carried, Category, Losses, Moved, PerCategory};
+use crate::us::{self, copy_carried, in_category, Carried, Category, Losses, Moved, PerCategory};
 use crate::{at, copy_list, sub, PerSource, Source};
 
 /// One Canadian return (`caReturn`), everyone's in `filed`.
@@ -19,12 +19,12 @@ fn canada_return(
     let x = &filed[p];
     let person = &input.people[p];
     let (carried, moved) = forward_year(
-        &person.carried.minimum,
+        &person.carried.canada.minimum,
         canada::carry_room(r, x),
         canada::additional_tax(r, x),
     );
     let (gifts, gifts_moved) = forward_year(
-        &person.carried.gifts,
+        &person.carried.canada.gifts,
         canada::total_gifts(r, x),
         paid_total(&input.wrappers, &reports[p].canadian, Of::Given(false)),
     );
@@ -151,30 +151,24 @@ fn losses_out(of: Option<&Losses>, carried: &Losses) -> Losses {
     }
 }
 
-/// What `p`'s Canadian return carries out, or what they carried in: the
-/// minimum tax, the RRSP room, the capital losses and the gifts.
-fn canada_out(
-    input: &Input,
-    of: Option<&CanadaReturn>,
-    carried: &Carry,
-) -> (Vec<u128>, u128, u128, Vec<u128>) {
+/// What `p`'s Canadian return carries out, or what they carried in.
+fn canada_out(input: &Input, of: Option<&CanadaReturn>, carried: &canada::Carry) -> canada::Carry {
     match of {
         Some(r) => {
             let x = &r.filed;
             let new = canada::new_room(input.canada_rates.rrsp_limit, x.income.employment, 0);
-            (
-                copy_list(&r.carried),
-                sub(carried.rrsp_room, x.rrsp_deduction) + new,
-                canada::losses_out(x),
-                copy_list(&r.gifts),
-            )
+            canada::Carry {
+                minimum: copy_list(&r.carried),
+                rrsp_room: sub(carried.rrsp_room, x.rrsp_deduction) + new,
+                losses: canada::losses_out(x),
+                gifts: copy_list(&r.gifts),
+                owing: 0,
+            }
         }
-        None => (
-            copy_list(&carried.minimum),
-            carried.rrsp_room,
-            carried.canada_losses,
-            copy_list(&carried.gifts),
-        ),
+        None => canada::Carry {
+            owing: 0,
+            ..canada::copy_carry(carried)
+        },
     }
 }
 
@@ -185,18 +179,13 @@ fn carried_out(
     ca_returns: &Vec<CanadaReturn>,
     p: usize,
 ) -> Carry {
-    let person = &input.people[p];
-    let carried = &person.carried;
-    let (minimum, rrsp_room, canada_losses, gifts) =
-        canada_out(input, canada_of(ca_returns, p), carried);
+    let carried = &input.people[p].carried;
     Carry {
-        foreign: left(moved_of(us_returns, p), &carried.foreign),
-        minimum,
-        rrsp_room,
-        owing: 0,
-        us_losses: losses_out(losses_of(us_returns, p), &carried.us_losses),
-        canada_losses,
-        gifts,
+        us: us::Carry {
+            foreign: left(moved_of(us_returns, p), &carried.us.foreign),
+            losses: losses_out(losses_of(us_returns, p), &carried.us.losses),
+        },
+        canada: canada_out(input, canada_of(ca_returns, p), &carried.canada),
     }
 }
 

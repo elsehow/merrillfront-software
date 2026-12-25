@@ -298,7 +298,7 @@ theorem in_category_ {α : Type} {t : taxes.us.PerCategory α} {r : α} : taxes.
   cases c <;> simp [taxes.us.in_category, perCategory, category, eq_comm]
 
 theorem carried_in_ (hn : Named x) {y : taxes.us.Carried} (hp : p.val = P.val) : carried_in x p c s = .ok y →
-    Carry.ten y ∧ carried y = (Cs P).foreign (category c) (source s) := by
+    Carry.ten y ∧ carried y = (Cs P).us.foreign (category c) (source s) := by
   unfold carried_in; back; rintro ⟨w, hw, t, ht, h⟩; rw [hp] at hw
   have ok := (hn w (List.mem_of_getElem? hw)).foreign (category c) (source s)
   obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw
@@ -314,7 +314,7 @@ theorem year_at (hr : rows.val.map (baskets ·.canada_paid) = k.map Tax) {j : �
 
 theorem moved_one (hn : Named x) (hv : Names v.val [A]) (hr : rows.val.map (baskets ·.canada_paid) = [A].map Tax) {first : Bool}
     {o : taxes.us.Carried × taxes.us.Moved} {L : StockSales.Basket} (hl : baskets lim = L) : moved_in x rows each v lim first c s = .ok o →
-    (carried o.1, moved o.2) = ((Cs A).foreign (category c) (source s)).year ⟨L (category c) (source s), paidOn (Tax A) (category c) (source s)⟩ := by
+    (carried o.1, moved o.2) = ((Cs A).us.foreign (category c) (source s)).year ⟨L (category c) (source s), paidOn (Tax A) (category c) (source s)⟩ := by
   have one : v.val.length = 1 := by simpa using congrArg List.length hv
   unfold moved_in; back; simp only [UScalar.eq_equiv]
   rintro ⟨a, ha, c1, hc, li, hli, ⟨_, r, hr', y, hy, h⟩ | ⟨h, _⟩⟩
@@ -326,7 +326,7 @@ theorem moved_one (hn : Named x) (hv : Names v.val [A]) (hr : rows.val.map (bask
 def both (L : StockSales.Basket) (T U : US.Totals) (tax : Fin x.people.length → StockSales.Basket) (A A' : Fin x.people.length)
     (c : US.Category) (s : Source) : (US.Carried × US.Carried) × (US.Moved × US.Moved) :=
   let shares := US.limitShares (L c s) (T.foreign c s) (U.foreign c s)
-  US.Carried.couple ((Cs A).foreign c s) ((Cs A').foreign c s) ⟨shares.1, paidOn (tax A) c s⟩ ⟨shares.2, paidOn (tax A') c s⟩
+  US.Carried.couple ((Cs A).us.foreign c s) ((Cs A').us.foreign c s) ⟨shares.1, paidOn (tax A) c s⟩ ⟨shares.2, paidOn (tax A') c s⟩
 
 theorem pair_at {T U : US.Totals} (he : each.val.map totals = [T, U]) {t u : taxes.us.Totals} (ht : each.val[(0#usize).val]? = some t)
     (hu : each.val[(1#usize).val]? = some u) : totals t = T ∧ totals u = U := by
@@ -384,7 +384,7 @@ theorem carried_on_ (hn : Named x) (hr : rows.val.map (baskets ·.canada_paid) =
   · rintro ⟨a, ha, m, hm, o1, ho, ⟨h, _⟩ | ⟨_, rfl⟩⟩
     · simp [len] at h
     · obtain ⟨e, -⟩ := names_cons (i := 0) hv ha
-      have := moved_all_ (f := fun c s => ((Cs A).foreign c s).year ⟨L c s, paidOn (Tax A) c s⟩) (fun c s o h => moved_one hn hv hr hl h) hm
+      have := moved_all_ (f := fun c s => ((Cs A).us.foreign c s).year ⟨L c s, paidOn (Tax A) c s⟩) (fun c s o h => moved_one hn hv hr hl h) hm
       simp [Placed, ho, e, this, carriedOn]
   · rintro ⟨a, ha, m, hm, o1, ho, ⟨_, b, hb, m', hm', ho'⟩ | ⟨h, _⟩⟩
     · obtain ⟨e, hv'⟩ := names_cons (i := 0) hv ha; obtain ⟨e', -⟩ := names_cons (i := 1) hv' hb

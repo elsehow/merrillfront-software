@@ -6,7 +6,7 @@ mod figures;
 
 use figures::*;
 use taxes::canada::{self, Return};
-use taxes::returns::{self, carry_none, Input, Person};
+use taxes::returns::{self, Input, Person};
 use taxes::schedule::{owed_all, share, tax, Schedule};
 use taxes::treaty;
 use taxes::us::{self, Figures, Filing, Plan, Received};
@@ -724,8 +724,11 @@ fn worked_year() -> Input {
             us_short_loss: 0,
             canada_gains: gains,
             carried: returns::Carry {
-                owing,
-                ..carry_none()
+                us: us::carry_none(),
+                canada: canada::Carry {
+                    owing,
+                    ..canada::carry_none()
+                },
             },
             withheld,
         }
@@ -866,8 +869,8 @@ fn the_worked_year() {
         .collect();
     assert_eq!(credits, vec![(ADA, 50000, 3673), (BEN, 150000, 11019)]);
     // What each carries into 2027.
-    let ada = &r.carried[ADA].foreign;
-    let ben = &r.carried[BEN].foreign;
+    let ada = &r.carried[ADA].us.foreign;
+    let ben = &r.carried[BEN].us.foreign;
     assert_eq!(ada.general.canada.left.last(), Some(&1042246));
     assert_eq!(ada.passive.canada.left.last(), Some(&121595));
     assert_eq!(ada.passive.resourced.left.iter().sum::<u128>(), 0);
@@ -876,10 +879,10 @@ fn the_worked_year() {
     // to Canada is her tax less the $19,000 withheld from her RRSP
     // withdrawal and her wages.
     assert_eq!((a.refund, a.us_base, a.canada_base), (0, 24655, 3188));
-    assert_eq!(a.carried[ADA].owing, 3188);
+    assert_eq!(a.carried[ADA].canada.owing, 3188);
     assert_eq!(
-        a.carried[ADA].foreign.general.canada.left,
-        r.carried[ADA].foreign.general.canada.left
+        a.carried[ADA].us.foreign.general.canada.left,
+        r.carried[ADA].us.foreign.general.canada.left
     );
 }
 

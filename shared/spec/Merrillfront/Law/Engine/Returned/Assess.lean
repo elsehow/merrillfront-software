@@ -120,7 +120,7 @@ theorem canada_owing_ {c : taxes.returns.CanadaReturn} {o : U128} : canada_owing
 theorem canada_base_ {o : U128} (run : canada_base x r = .ok o) :
     o.val = Engine.canadaBase (canadaRates x.canada_rates) (returns x.people.length r) (input x).withheld (input x).carried := by
   rw [sum_loop r.canada.val (·.2.val) (·.1.val) (·.val) (fun c => (canadaReturnOf x.people.length c).elim 0 fun c =>
-    if Canada.exempt (canadaRates x.canada_rates) (Engine.canadaOwing (input x).withheld c) ((input x).carried c.person).owing then 0
+    if Canada.exempt (canadaRates x.canada_rates) (Engine.canadaOwing (input x).withheld c) ((input x).carried c.person).canada.owing then 0
       else Engine.canadaOwing (input x).withheld c) ?_ run]
   · simp only [Engine.canadaBase, returns, total, UScalar.ofNatCore_val_eq, List.drop_zero, Nat.zero_add]
     induction r.canada.val with
@@ -132,7 +132,7 @@ theorem canada_base_ {o : U128} (run : canada_base x r = .ok o) :
       refine ⟨c, hc, hi, ?_⟩
       rw [hc', hs]; simp only [Option.elim, Canada.exempt, hcs, ← hw]
       have th : (canadaRates x.canada_rates).instalmentThreshold = x.canada_rates.instalment_threshold.val := rfl
-      have ow : (carry w'.carried).owing = w'.carried.owing.val := rfl
+      have ow : (carry w'.carried).canada.owing = w'.carried.canada.owing.val := rfl
       rw [th, ow]; grind
     · exact ⟨by simpa using h, rfl⟩
 
@@ -144,11 +144,12 @@ theorem owing_of_ {c : Option taxes.returns.CanadaReturn} {D : Option (CanadaRet
   · rintro rfl; rfl
   · intro run; obtain ⟨c', _, hc, e, _⟩ := canada_owing_ run; obtain rfl := Option.some.inj (hc.symm.trans h); exact e
 
-theorem copy_carry_ {c d : taxes.returns.Carry} {w : U128} : copy_carry c w = .ok d → carry d = { carry c with owing := w.val } := by
-  unfold copy_carry; back; rintro ⟨f, hf, m, hm, k, hk, rfl⟩
-  have hf := left_ hf
-  exact (Carry.mk.injEq ..).mpr ⟨hf, by simp [carry, forward, nums, Carry.copy_list hm], rfl, rfl, rfl, rfl,
-    by simp [carry, forward, nums, Carry.copy_list hk]⟩
+theorem copy_carry_ {c d : taxes.returns.Carry} {w : U128} : copy_carry c w = .ok d →
+    carry d = { carry c with canada := { (carry c).canada with owing := w.val } } := by
+  unfold copy_carry; back; rintro ⟨f, hf, e, he, rfl⟩
+  have he := RustTaxes.Returned.Carry.copy_canada he
+  simp only [canadaCarry, Canada.Carry.mk.injEq] at he
+  exact (Law.Carry.mk.injEq ..).mpr ⟨(US.Carry.mk.injEq ..).mpr ⟨left_ hf, rfl⟩, by simp [carry, canadaCarry, he]⟩
 
 theorem settled_ (hl : r.carried.val.length = x.people.length) {o : alloc.vec.Vec taxes.returns.Carry} (run : settled x r = .ok o) :
     carriedOut x.people.length o = Engine.carriedOut (returns x.people.length r) (input x).withheld := by

@@ -38,9 +38,9 @@ theorem check_rates {r : taxes.canada.Rates} (run : taxes.canada.check_rates r =
 structure PersonOk (n : ℕ) (w : taxes.returns.Person) : Prop where
   us : ∀ q, w.us_view.spouse = some q → q.val < n
   canada : ∀ q, w.canada_view.spouse = some q → q.val < n
-  foreign : ∀ c s, Carry.ten (perSource id (perCategory id w.carried.foreign c) s)
-  minimum : w.carried.minimum.val.length = 7
-  gifts : w.carried.gifts.val.length = 5
+  foreign : ∀ c s, Carry.ten (perSource id (perCategory id w.carried.us.foreign c) s)
+  minimum : w.carried.canada.minimum.val.length = 7
+  gifts : w.carried.canada.gifts.val.length = 5
 
 theorem check_name {o : Option Usize} {n : Usize} {u : Unit} (run : taxes.returns.check_name o n = .ok u) : ∀ q, o = some q → q.val < n.val := by
   cases o <;> revert run <;> unfold taxes.returns.check_name <;> back <;> grind

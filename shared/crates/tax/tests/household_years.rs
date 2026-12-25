@@ -172,9 +172,9 @@ fn finished_years_owe_what_the_tax_program_says() {
             // It hears only of losses, and gives the US ones to the first person.
             let out = std::mem::replace(&mut closed.carried, vec![carry_none(); 2]);
             for (who, c) in out.iter().enumerate() {
-                closed.carried[who].canada_losses = c.canada_losses;
-                closed.carried[0].us_losses.short += c.us_losses.short;
-                closed.carried[0].us_losses.long += c.us_losses.long;
+                closed.carried[who].canada.losses = c.canada.losses;
+                closed.carried[0].us.losses.short += c.us.losses.short;
+                closed.carried[0].us.losses.long += c.us.losses.long;
             }
             carried = Some(said);
         }

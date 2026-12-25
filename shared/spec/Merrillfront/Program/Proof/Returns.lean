@@ -303,7 +303,8 @@ theorem narrow_is {n : U128} {m : U64} (run : law.narrow n = .ok m) : m.val = n.
 
 theorem carry_copied (c : taxes.returns.Carry) : taxes.returns.Carry.Insts.CoreCloneClone.clone c = .ok c := by
   have nums := copied (c := core.clone.CloneU128) fun _ => rfl
-  simp [taxes.returns.Carry.Insts.CoreCloneClone.clone, taxes.us.PerCategory.Insts.CoreCloneClone.clone, taxes.PerSource.Insts.CoreCloneClone.clone,
+  simp [taxes.returns.Carry.Insts.CoreCloneClone.clone, taxes.us.Carry.Insts.CoreCloneClone.clone, taxes.canada.Carry.Insts.CoreCloneClone.clone,
+    taxes.us.PerCategory.Insts.CoreCloneClone.clone, taxes.PerSource.Insts.CoreCloneClone.clone,
     taxes.us.Carried.Insts.CoreCloneClone.clone, taxes.us.Losses.Insts.CoreCloneClone.clone, nums, lift,
     core.clone.impls.CloneU128.clone]
 

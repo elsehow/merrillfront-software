@@ -3,9 +3,10 @@ module
 public import Merrillfront.Law.Treaty.CanadaUS
 public import Merrillfront.Law.US.StockSales
 public import Merrillfront.Law.US.Return
-public import Merrillfront.Law.US.Carryover
+public import Merrillfront.Law.US.Year
 public import Merrillfront.Law.Canada.IncomeTax
 public import Merrillfront.Law.Canada.Carryover
+public import Merrillfront.Law.Canada.Year
 public import Merrillfront.Law.Taxed
 public import Merrillfront.Law.Facts
 public import Mathlib.Data.FinEnum
@@ -223,34 +224,13 @@ def abroad (p : Person) : Bool := (g.facts p).status.residentInCanada
 
 end Given
 
-/-- **What one person carries from a year's returns to the next**: the US's
-unused foreign tax in each separate limitation (§904(c), `US.Carried`),
-Canada's minimum tax carried forward seven years (s. 120.2, `Forward`),
-their RRSP deduction limit, and their capital losses carried in each country
-(§1212(b), `US.Losses`; s. 111(1)(b)). -/
+/-- **What one person carries from a year's returns to the next**, in each country. -/
 structure Carry where
-  foreign : US.Category → Source → US.Carried
-  minimum : Forward 7
-  /-- The RRSP deduction limit for the year (s. 146(1); T4040, Chart 3): the
-  room left, with what the year before's earned income adds. -/
-  rrspRoom : ℕ := 0
-  /-- Their net tax owing to Canada for the year before (s. 156.1(1)), which
-  the next year's instalments read (s. 156.1(2)(b)). Read with what was
-  withheld, which the tax engine knows and the returns do not. -/
-  owing : ℕ := 0
-  /-- Their capital losses carried into the year in the US, short-term and
-  long-term (§1212(b)(1)). -/
-  usLosses : US.Losses := .none
-  /-- Their net capital losses of earlier years not yet deducted in Canada (s.
-  111(1)(b)). -/
-  canadaLosses : ℕ := 0
-  /-- Their gifts of the 5 preceding years not yet claimed in Canada (s.
-  118.1(1), "total charitable gifts"). -/
-  gifts : Forward 5 := .none 5
+  us : US.Carry
+  canada : Canada.Carry
 
 /-- Nothing carried. -/
-def Carry.none : Carry :=
-  ⟨fun _ _ => .none, .none 7, 0, 0, .none, 0, .none 5⟩
+def Carry.none : Carry := ⟨.none, .none⟩
 
 /-! ## A year's returns, in parts -/
 
@@ -539,11 +519,11 @@ def carriedOn (carried : Person → Carry) (each : List (Person × US.Totals))
     (limit : US.Category → Source → ℕ) (paid : Person → US.Category → Source → ℕ) :
     List (Person × (US.Category → Source → US.Carried × US.Moved)) :=
   match each with
-  | [(a, _)] => [(a, fun c s => ((carried a).foreign c s).year ⟨limit c s, paid a c s⟩)]
+  | [(a, _)] => [(a, fun c s => ((carried a).us.foreign c s).year ⟨limit c s, paid a c s⟩)]
   | [(a, t), (b, u)] =>
     let both := fun c s =>
       let shares := US.limitShares (limit c s) (t.foreign c s) (u.foreign c s)
-      US.Carried.couple ((carried a).foreign c s) ((carried b).foreign c s) ⟨shares.1, paid a c s⟩
+      US.Carried.couple ((carried a).us.foreign c s) ((carried b).us.foreign c s) ⟨shares.1, paid a c s⟩
         ⟨shares.2, paid b c s⟩
     [(a, fun c s => ((both c s).1.1, (both c s).2.1)), (b, fun c s => ((both c s).1.2, (both c s).2.2))]
   | _ => []
@@ -598,7 +578,7 @@ def groups := usGroups g us (filers g us)
 /-- **The US return's reading of a member's year.** It places the gains in
 the US: the sales source them. -/
 def received (p : Person) := usReceived g (year := year) p (xsUS g us paid p) (usGain p) ((paid p).filterMap (·.2))
-  (carried p).usLosses (givenOf (payments paid p) true)
+  (carried p).us.losses (givenOf (payments paid p) true)
 
 /-- **The US tax each person's income arising in the US bears**, by kind, at
 their return's regular tax: its share by gross income, the gains net of the
@@ -623,9 +603,9 @@ def creditable (p : Person) (k : Kind) :=
 /-- **Canada's return** of each person. -/
 def filed (p : Person) : Canada.Return :=
   { income := caIncome (xsCA g ca paid p) (caGain p) (deducted g us ca paid usGain carried p), aged := 65 ≤ g.age p year,
-    deathYear := !(g.facts p).member, carried := (carried p).minimum.left.sum, netCapitalLosses := (carried p).canadaLosses,
-    gifts := (carried p).gifts.left.sum + givenOf (payments paid p) false,
-    rrspDeduction := Canada.deduction (total (payments paid p) (premium g)) (total (payments paid p) (premium g)) (carried p).rrspRoom,
+    deathYear := !(g.facts p).member, carried := (carried p).canada.minimum.left.sum, netCapitalLosses := (carried p).canada.losses,
+    gifts := (carried p).canada.gifts.left.sum + givenOf (payments paid p) false,
+    rrspDeduction := Canada.deduction (total (payments paid p) (premium g)) (total (payments paid p) (premium g)) (carried p).canada.rrspRoom,
     foreign := total fromUS (caFromUS g ca paid p) - deducted g us ca paid usGain carried p,
     foreignTax := total fromUS (creditable g us ca paid usGain carried p) }
 
@@ -662,7 +642,7 @@ def classified (p : Person) :=
     (positive (year := year) g usGain caGain sales p) (dispositions (year := year) g usGain caGain sales p)
 def sourced (p : Person) :=
   (classified g us ca paid usGain caGain sales carried p).withCarried (g.abroad p)
-    ((carried p).usLosses.short + (carried p).usLosses.long)
+    ((carried p).us.losses.short + (carried p).us.losses.long)
 
 /-- **Canada's income**, its net inclusion split between the ordinary and the
 re-sourced passive categories as the positive Canadian gain of the gains each
@@ -743,23 +723,23 @@ def caReturn (p : Person) : CanadaReturn Person :=
   ⟨p, f, Canada.Return.federal ca.rates f, Canada.Return.provincial ca.rates f, Canada.Return.recovery ca.rates f,
     let w := f.income.employment
     ca.rates.payroll.baseCpp.tax w + ca.rates.payroll.enhanced.tax w + ca.rates.payroll.premium.tax (w - f.income.topUp),
-    (carried p).minimum.year (f.carryRoom ca.rates) (f.additionalTax ca.rates),
-    (carried p).gifts.year (f.totalGifts ca.rates) (givenOf (payments paid p) false)⟩
+    (carried p).canada.minimum.year (f.carryRoom ca.rates) (f.additionalTax ca.rates),
+    (carried p).canada.gifts.year (f.totalGifts ca.rates) (givenOf (payments paid p) false)⟩
 
 def caReturns := (filers g ca).map (caReturn g us ca paid usGain caGain carried)
 
 /-- **What each person carries out of the year.** -/
 def carriedOut (p : Person) : Carry :=
   let usReturns := usReturns g us ca paid usGain caGain sales carried
-  let caReturns := caReturns g us ca paid usGain caGain carried
-  ⟨((usReturns.flatMap (·.carried)).find? (·.1 = p)).elim (carried p).foreign fun x c s => (x.2 c s).1,
-    ((caReturns.find? (·.person = p)).map (·.carried.1)).getD (carried p).minimum,
-    ((caReturns.find? (·.person = p)).map fun r => (carried p).rrspRoom - r.filed.rrspDeduction +
-      Canada.newRoom ca.rates.rrspLimit r.filed.income.employment 0).getD (carried p).rrspRoom,
-    0,
-    ((usReturns.flatMap (·.losses)).find? (·.1 = p)).elim (carried p).usLosses (·.2),
-    ((caReturns.find? (·.person = p)).map (·.filed.lossesOut)).getD (carried p).canadaLosses,
-    ((caReturns.find? (·.person = p)).map (·.gifts.1)).getD (carried p).gifts⟩
+  { us :=
+      { foreign := ((usReturns.flatMap (·.carried)).find? (·.1 = p)).elim (carried p).us.foreign fun x c s => (x.2 c s).1
+        losses := ((usReturns.flatMap (·.losses)).find? (·.1 = p)).elim (carried p).us.losses (·.2) }
+    canada := ((caReturns g us ca paid usGain caGain carried).find? (·.person = p)).elim { (carried p).canada with owing := 0 } fun r =>
+      { minimum := r.carried.1
+        rrspRoom := (carried p).canada.rrspRoom - r.filed.rrspDeduction + Canada.newRoom ca.rates.rrspLimit r.filed.income.employment 0
+        losses := r.filed.lossesOut
+        gifts := r.gifts.1
+        owing := 0 } }
 
 end Stage
 

@@ -14,8 +14,8 @@ use crate::schedule::{share, Moved as Forwarded};
 use crate::treaty::{self, Benefit, Included};
 use crate::us::{self, Carried, Figures, Filing, Losses, Moved, Owed, PerCategory, Plan};
 use crate::{
-    copy_list, min, shelters, signed, sub, Date, Facts, Flow, Item, Legal, Payment, PerSource,
-    Program, Realized, Shelters, Wrapper,
+    min, shelters, signed, sub, Date, Facts, Flow, Item, Legal, Payment, PerSource, Program,
+    Realized, Shelters, Wrapper,
 };
 
 pub mod carrying;
@@ -27,19 +27,12 @@ pub mod us_returns;
 
 pub use reading::past59;
 
-/// What one person carries from a year's returns to the next (`Carry`):
-/// unused foreign tax in each separate limitation, Canada's minimum tax
-/// carried, earliest year first, their RRSP deduction limit, their net tax
-/// owing to Canada, and their capital losses carried in the US and in Canada.
+/// What one person carries from a year's returns to the next, in each country
+/// (`Carry`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Carry {
-    pub foreign: PerCategory<PerSource<Carried>>,
-    pub minimum: Vec<u128>,
-    pub rrsp_room: u128,
-    pub owing: u128,
-    pub us_losses: Losses,
-    pub canada_losses: u128,
-    pub gifts: Vec<u128>,
+    pub us: us::Carry,
+    pub canada: canada::Carry,
 }
 
 /// A person's year-end facts, birth date, each country's reading of them
@@ -300,10 +293,10 @@ fn check_person(p: &Person, n: usize) {
     check_name(p.us_view.spouse, n);
     check_name(p.canada_view.spouse, n);
     let c = &p.carried;
-    check_years(&c.foreign.passive);
-    check_years(&c.foreign.general);
-    assert!(c.minimum.len() == 7);
-    assert!(c.gifts.len() == 5);
+    check_years(&c.us.foreign.passive);
+    check_years(&c.us.foreign.general);
+    assert!(c.canada.minimum.len() == 7);
+    assert!(c.canada.gifts.len() == 5);
 }
 
 fn check_name(p: Option<usize>, n: usize) {
@@ -432,7 +425,7 @@ pub fn canada_base(input: &Input, r: &Returns) -> u128 {
         let c = &r.canada[i];
         let owing = canada_owing(input, c);
         let threshold = input.canada_rates.instalment_threshold;
-        let exempt = owing <= threshold && input.people[c.person].carried.owing <= threshold;
+        let exempt = owing <= threshold && input.people[c.person].carried.canada.owing <= threshold;
         sum += if exempt { 0 } else { owing };
         i += 1;
     }
@@ -441,13 +434,14 @@ pub fn canada_base(input: &Input, r: &Returns) -> u128 {
 
 fn copy_carry(c: &Carry, owing: u128) -> Carry {
     Carry {
-        foreign: carrying::left(None, &c.foreign),
-        minimum: copy_list(&c.minimum),
-        rrsp_room: c.rrsp_room,
-        owing,
-        us_losses: c.us_losses,
-        canada_losses: c.canada_losses,
-        gifts: copy_list(&c.gifts),
+        us: us::Carry {
+            foreign: carrying::left(None, &c.us.foreign),
+            losses: c.us.losses,
+        },
+        canada: canada::Carry {
+            owing,
+            ..canada::copy_carry(&c.canada)
+        },
     }
 }
 
@@ -491,45 +485,10 @@ pub fn settle(input: &Input, r: Returns) -> Assessed {
     }
 }
 
-/// No unused foreign tax carried from any source.
-fn none_carried() -> PerSource<Carried> {
-    PerSource {
-        us: none_from(),
-        canada: none_from(),
-        resourced: none_from(),
-    }
-}
-
-fn none_from() -> Carried {
-    Carried {
-        left: zeros(10),
-        room: 0,
-    }
-}
-
 /// Nothing carried (`Carry.none`).
 pub fn carry_none() -> Carry {
     Carry {
-        foreign: PerCategory {
-            passive: none_carried(),
-            general: none_carried(),
-        },
-        minimum: zeros(7),
-        rrsp_room: 0,
-        owing: 0,
-        us_losses: Losses { short: 0, long: 0 },
-        canada_losses: 0,
-        gifts: zeros(5),
+        us: us::carry_none(),
+        canada: canada::carry_none(),
     }
-}
-
-/// `n` zeros.
-pub fn zeros(n: usize) -> Vec<u128> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < n {
-        out.push(0);
-        i += 1;
-    }
-    out
 }

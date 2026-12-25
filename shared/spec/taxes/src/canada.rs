@@ -5,7 +5,7 @@
 //! pieces.
 
 use crate::schedule::{check, credit, owed_all, rate_of, tax, Band, Schedule};
-use crate::{div, max, min, sub, Kind};
+use crate::{copy_list, div, max, min, sub, zeros, Kind};
 
 /// A fraction (`Canada.Fraction`): `num` over `den`, more than none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -602,4 +602,37 @@ pub fn new_room(dollar_limit: u128, earned: u128, adjustment: u128) -> u128 {
 /// The RRSP deduction (`Canada.deduction`).
 pub fn deduction(claim: u128, premiums: u128, limit: u128) -> u128 {
     min(claim, min(premiums, limit))
+}
+
+// From year to year (`Law/Canada/Year.lean`)
+
+/// What one person carries from year to year in Canada, each list from the
+/// earliest year (`Canada.Carry`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Carry {
+    pub minimum: Vec<u128>,
+    pub rrsp_room: u128,
+    pub losses: u128,
+    pub gifts: Vec<u128>,
+    pub owing: u128,
+}
+
+/// Nothing carried (`Canada.Carry.none`).
+pub fn carry_none() -> Carry {
+    Carry {
+        minimum: zeros(7),
+        rrsp_room: 0,
+        losses: 0,
+        gifts: zeros(5),
+        owing: 0,
+    }
+}
+
+/// A copy of what is carried.
+pub fn copy_carry(c: &Carry) -> Carry {
+    Carry {
+        minimum: copy_list(&c.minimum),
+        gifts: copy_list(&c.gifts),
+        ..*c
+    }
 }

@@ -332,15 +332,13 @@ def shelters (s : taxes.Shelters) : Wrapper → Bool
 /-- An account's wrapper, ordinary past the end. -/
 def wrappers (w : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : Wrapper := (w.val.map wrapper).getD a .ordinary
 
+def usCarry (c : taxes.us.Carry) : US.Carry := ⟨perCategory (perSource carried) c.foreign, losses c.losses⟩
+
+def canadaCarry (c : taxes.canada.Carry) : Canada.Carry :=
+  ⟨forward 7 c.minimum, c.rrsp_room.val, c.losses.val, forward 5 c.gifts, c.owing.val⟩
+
 /-- What a person carries. -/
-def carry (c : taxes.returns.Carry) : Carry where
-  foreign := perCategory (perSource carried) c.foreign
-  minimum := forward 7 c.minimum
-  rrspRoom := c.rrsp_room.val
-  owing := c.owing.val
-  usLosses := losses c.us_losses
-  canadaLosses := c.canada_losses.val
-  gifts := forward 5 c.gifts
+def carry (c : taxes.returns.Carry) : Carry := ⟨usCarry c.us, canadaCarry c.canada⟩
 
 /-- The investment in each account's contract. -/
 def invested (v : alloc.vec.Vec U128) (a : ℕ) : ℕ := (nums v).getD a 0

@@ -63,18 +63,18 @@ def canadaOwing (withheld : Person → ℕ) (c : CanadaReturn Person) : ℕ :=
 
 /-- **The base of the next year's Canadian instalments**: each person's net tax
 owing, or nothing if it and the year before's, which they carried in
-(`Carry.owing`), were each at most the threshold of the year's amounts
+(`Canada.Carry.owing`), were each at most the threshold of the year's amounts
 `rates` (s. 156.1(2)(b); `Canada.exempt`). -/
 def canadaBase (rates : Canada.Rates) (r : Returns Person Account) (withheld : Person → ℕ)
     (carried : Person → Carry) : ℕ :=
   total r.canada fun c =>
-    if Canada.exempt rates (canadaOwing withheld c) (carried c.person).owing then 0 else canadaOwing withheld c
+    if Canada.exempt rates (canadaOwing withheld c) (carried c.person).canada.owing then 0 else canadaOwing withheld c
 
 /-- **What each person carries out of the year**: what the returns say, with
 their net tax owing to Canada for it, which the next year's instalments
 read. -/
 def carriedOut [DecidableEq Person] (r : Returns Person Account) (withheld : Person → ℕ) : Person → Carry :=
-  fun p => { r.carried p with owing := ((r.canada.find? (·.person = p)).map (canadaOwing withheld)).getD 0 }
+  fun p => { r.carried p with canada := { (r.carried p).canada with owing := ((r.canada.find? (·.person = p)).map (canadaOwing withheld)).getD 0 } }
 
 /-- **What the engine returns for a year**: the returns, what they refund of
 the year before's US tax, the bases of the next year's instalments, and what

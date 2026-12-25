@@ -185,12 +185,12 @@ fn filed(
     Return {
         income,
         aged: 65 <= age(&person.born, input.year),
-        rrsp_deduction: canada::deduction(rrsp, rrsp, person.carried.rrsp_room),
+        rrsp_deduction: canada::deduction(rrsp, rrsp, person.carried.canada.rrsp_room),
         foreign,
         foreign_tax,
-        carried: list_sum(&person.carried.minimum, 0),
-        net_capital_losses: person.carried.canada_losses,
-        gifts: list_sum(&person.carried.gifts, 0)
+        carried: list_sum(&person.carried.canada.minimum, 0),
+        net_capital_losses: person.carried.canada.losses,
+        gifts: list_sum(&person.carried.canada.gifts, 0)
             + paid_total(&input.wrappers, &y.canadian, Of::Given(false)),
         death_year: !person.facts.member,
     }
@@ -251,7 +251,7 @@ fn member(
         us_gain: y.us_gain,
         ca_gain: y.canada_gain,
         short: person.us_short_gain as i128 - person.us_short_loss as i128,
-        carried: person.carried.us_losses,
+        carried: person.carried.us.losses,
         before: canada::return_tax(&input.canada_rates, &without),
         after: canada::return_tax(&input.canada_rates, &filed),
         net_gain,

@@ -261,7 +261,7 @@ pub fn life(d: &mut Draw, most: u64, assess: &mut dyn FnMut(&Input) -> Option<As
     let h = household(d);
     let mut carried = vec![carry_none(); h.born.len()];
     for c in &mut carried {
-        c.rrsp_room = d.cents(most / 4);
+        c.canada.rrsp_room = d.cents(most / 4);
     }
     let accounts = h.wrappers.iter();
     let mut investment: Vec<_> = accounts.map(|_| d.cents(most / 4)).collect();

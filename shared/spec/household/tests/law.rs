@@ -142,7 +142,7 @@ fn the_page_s_couple_owe_what_it_prints() {
 fn tax_on(us: bool, pay: i128, rrsp: i128) -> [i128; 2] {
     let mut f = facts(2026);
     f.wrapper[HIS] = Wrapper::Rrsp;
-    f.before[ANN].rrsp_room = 2_000_000;
+    f.before[ANN].canada.rrsp_room = 2_000_000;
     let start = 2026 * 12 - 1;
     let same = || market((3, 4), 8000, [100, 100]);
     let mut h = empty(start, same(), vec![ANN; 4], 2);

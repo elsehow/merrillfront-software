@@ -485,7 +485,7 @@ pub fn us_received(input: &Input, p: usize, y: &Reported) -> Received {
         benefits: amount(&y.us, Pick::Section86(abroad), None),
         age: age(&person.born, input.year),
         loss: crate::loss(y.us_gain),
-        carried: person.carried.us_losses,
+        carried: person.carried.us.losses,
         currency_loss: person.us_currency_loss,
         currency_gain: person.us_currency_gain,
         currency_abroad: abroad,

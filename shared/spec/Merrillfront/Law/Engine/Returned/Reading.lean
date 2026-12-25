@@ -504,7 +504,7 @@ theorem us_received {y : Reported} (h : ReportOf g us ca y P) {m : taxes.us.Rece
     (run : taxes.returns.reading.us_received x q y = .ok m) :
     receivedValid m ∧ received m = Returns.usReceived g (year := (input x).year) P (Returns.Stage.xsUS g us (paidIn x g) P) (usGain g us P)
       ((paidIn x g P).filterMap (·.2))
-      ((input x).carried P).usLosses (Returns.givenOf (Returns.Stage.payments (paidIn x g) P) true) := by
+      ((input x).carried P).us.losses (Returns.givenOf (Returns.Stage.payments (paidIn x g) P) true) := by
   revert run; unfold taxes.returns.reading.us_received; back
   rintro ⟨who, hw, wa, hwa, int, hint, di, hdi, gn, hgn, gs, hgs, no, hno, ql, hql, ds, hds, be, hbe,
     ag, hag, lo, hlo, ca, hca, rfl⟩

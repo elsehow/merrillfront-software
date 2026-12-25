@@ -1330,6 +1330,40 @@ pub struct Carried {
     pub room: u128,
 }
 
+/// What one person carries from year to year in the US (`US.Carry`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Carry {
+    pub foreign: PerCategory<PerSource<Carried>>,
+    pub losses: Losses,
+}
+
+fn none_from() -> Carried {
+    Carried {
+        left: crate::zeros(10),
+        room: 0,
+    }
+}
+
+/// No unused foreign tax carried from any source.
+fn none_carried() -> PerSource<Carried> {
+    PerSource {
+        us: none_from(),
+        canada: none_from(),
+        resourced: none_from(),
+    }
+}
+
+/// Nothing carried (`US.Carry.none`).
+pub fn carry_none() -> Carry {
+    Carry {
+        foreign: PerCategory {
+            passive: none_carried(),
+            general: none_carried(),
+        },
+        losses: Losses { short: 0, long: 0 },
+    }
+}
+
 /// A copy of what is carried.
 pub fn copy_carried(c: &Carried) -> Carried {
     Carried {
