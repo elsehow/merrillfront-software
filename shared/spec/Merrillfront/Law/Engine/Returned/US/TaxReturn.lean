@@ -292,116 +292,94 @@ theorem with_loss {n o : foreign_tax_credit.PerCategory (taxes.PerSource U128)} 
     perSource, hr, n1, n2, n3, n4, n5, n6, h1, h3, h4, h5, h6, h7, h9, h11, h13, h15, h17, h19, h20, h21, h22, h24, h26, h28,
     CA.share h8, CA.share h12, CA.share h16, CA.share h23, CA.share h25, CA.share h27, u1, u2, u3, u4]
 
-/-- A basket's part of a return's gain, the regular tax's (`US.gainPart`) or the minimum tax's (`US.amtGainPart`). -/
-abbrev part (t : tax_return.Totals) (gain : ℕ) (k : US.Category) (r : Source) : ℕ :=
-  share gain ((totals t).preferredIn k r) (US.sumOf US.groupings fun g => (totals t).preferredIn g.1 g.2)
+/-! ## The limit on a credit -/
 
-@[grind →] theorem gain_part : tax_return.gain_part t a c s = .ok v → v.val = part t a.val (category c) (source s) := by
-  runs tax_return.gain_part
+/-- A Rust tax with a limited credit. -/
+def limited (l : tax_return.Limited) : US.Limited :=
+  ⟨l.tax.val, l.income.val, l.taxed.val, l.gain.val, schedule l.rates, l.adjusted.val, l.subject⟩
 
-@[grind →] theorem foreign_preferred : tax_return.foreign_preferred t a = .ok v →
-    v.val = (US.baskets.map fun b => part t a.val b.1 b.2).sum := by
-  runs tax_return.foreign_preferred US.baskets, category, source
+variable {l : tax_return.Limited} {l' : tax_return.Limit} {n : foreign_tax_credit.PerCategory (taxes.PerSource U128)}
 
-section Figures
+local notation "L" => limited l
+
+theorem limited_fields : (L).tax = l.tax.val ∧ (L).income = l.income.val ∧ (L).taxed = l.taxed.val ∧ (L).gain = l.gain.val ∧
+    (L).rates = schedule l.rates ∧ (L).adjusted = l.adjusted.val ∧ (L).subject = l.subject := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+grind_pattern limited_fields => limited l
+
+@[grind →] theorem gain_part : tax_return.gain_part t l c s = .ok v → v.val = US.gainPart L P (category c) (source s) := by
+  runs tax_return.gain_part US.gainPart
+
+@[grind →] theorem foreign_preferred : tax_return.foreign_preferred t l = .ok v → v.val = US.foreignPreferred L P := by
+  runs tax_return.foreign_preferred US.foreignPreferred, US.baskets, category, source
 
 variable (fy : FiguresOf Y y)
 include fy
 
-@[grind →] theorem preferred_taxed : tax_return.preferred_taxed y f t = .ok v → v.val = US.preferredTaxed Y F T := by
-  runs tax_return.preferred_taxed US.preferredTaxed
+@[grind →] theorem counted_part (ok : scheduleOk S) : tax_return.counted_part y f t S a b = .ok v →
+    v.val = US.countedPart Y F T (schedule S) a.val b.val := by
+  runs tax_return.counted_part US.countedPart
 
-@[grind →] theorem amt_gain : tax_return.amt_gain y f t = .ok v → v.val = US.amtGain Y F T := by
-  runs tax_return.amt_gain US.amtGain
+theorem regular : tax_return.regular y f t = .ok l → L = US.Limited.regular Y F T ∧ scheduleOk l.rates := by
+  runs tax_return.regular US.Limited.regular, limited
 
-@[grind →] theorem elects_out : tax_return.elects_out y f t = .ok o → o = decide (US.electsOut Y F T P) := by
-  unfold tax_return.elects_out tax_return.little_gain tax_return.low_minimum; back; grind [US.electsOut, US.foreignPreferred, US.gainPart, US.amtGain, US.pct]
+theorem minimum : tax_return.minimum y f t = .ok l → L = US.Limited.minimum Y F T ∧ scheduleOk l.rates := by
+  runs tax_return.minimum US.Limited.minimum, limited
 
-@[grind →] theorem amt_elects_out : tax_return.amt_elects_out y f t = .ok o → o = decide (US.amtElectsOut Y F T P) := by
-  unfold tax_return.amt_elects_out tax_return.little_gain tax_return.low_minimum; back; grind [US.amtElectsOut, US.amtForeignPreferred, US.amtGainPart, US.pct]
+@[grind →] theorem minimum_rate : tax_return.minimum_rate y f t = .ok v → v.val = US.rateAt (Y.minimum F).bands (Y.minimum F).top
+    (US.taxableExcess Y F T - min (T).preferred (US.taxableExcess Y F T) - 1) := by
+  runs tax_return.minimum_rate
 
-@[grind →] theorem adjusts : tax_return.adjusts y f t = .ok o → o = decide (US.adjusts Y F T P) := by
-  unfold tax_return.adjusts tax_return.differential; back; grind [US.adjusts, US.differential, US.regularBase, US.preferredTaxed]
+@[grind →] theorem elects_out : tax_return.elects_out y f t l = .ok o → o = decide (US.electsOut Y F T L P) := by
+  runs tax_return.elects_out US.electsOut, US.pct
 
-@[grind →] theorem amt_adjusts : tax_return.amt_adjusts y f t = .ok o → o = decide (US.amtAdjusts Y F T P) := by
-  unfold tax_return.amt_adjusts tax_return.differential; back; grind [US.amtAdjusts, US.amtDifferential]
+variable (ok : scheduleOk l.rates)
+include ok
 
-end Figures
+@[grind →] theorem differential : tax_return.differential y f t l = .ok o → o = decide (US.differential Y F T L) := by
+  runs tax_return.differential US.differential
 
-variable {C : taxes.schedule.Schedule} {n : foreign_tax_credit.PerCategory (taxes.PerSource U128)} {q : tax_return.Taxed} {l' : tax_return.Limit}
+@[grind →] theorem adjusts : tax_return.adjusts y f t l = .ok o → o = decide (US.adjusts Y F T L P) := by
+  runs tax_return.adjusts US.adjusts
 
-/-- How much of a part of the gain the limit on `q` counts. -/
-local notation "Counted" => US.counted (rate q.top) (schedule C) q.below.val q.gain.val
-
-section Income
-
-variable (ok : scheduleOk C) (top : q.top.val ≤ 1000000)
-include ok top
-
-@[grind →] theorem less_uncounted : tax_return.less_uncounted t q C n c s = .ok v →
-    v.val = baskets n (category c) (source s) -
-      (part t q.gain.val (category c) (source s) - Counted (part t q.gain.val (category c) (source s))) := by
+@[grind →] theorem less_uncounted : tax_return.less_uncounted y f t l n c s = .ok v → v.val = baskets n (category c) (source s) -
+    (US.gainPart L P (category c) (source s) - US.countedPart Y F T (L).rates (L).gain (US.gainPart L P (category c) (source s))) := by
   runs tax_return.less_uncounted
 
-/-- **Each basket's income in a limit**, the regular credit's or the minimum tax's. -/
-theorem limit_income : tax_return.limit_income f t q C = .ok n → baskets n = fun c s =>
-    if q.adjusts ∧ US.lossApplies T then
-      US.withLoss F T P q.income.val q.gain.val (q.gain.val - Counted q.gain.val)
-        (US.lossUncounted T P (rate q.top) (schedule C) q.below.val q.gain.val) c s
-    else if q.adjusts then
-      US.bears F T q.income.val c s - (part t q.gain.val c s - Counted (part t q.gain.val c s))
-    else US.bears F T q.income.val c s := by
+theorem limit_income (ho : o = decide (US.adjusts Y F T L P)) : tax_return.limit_income y f t l o = .ok n →
+    baskets n = US.limitIncome Y F T L P := by
+  replace ho : US.adjusts Y F T L P ↔ o = true := by simp [ho]
   unfold tax_return.limit_income; back
   rintro ⟨b, hb, h⟩; replace hb := bears_all hb
-  rcases h with ⟨ha, l, hl, ⟨hl', e, he, k, hk, u, hu, r, hr, h⟩ | ⟨hl', a, h1, b', h2, d, h3, e, h4, g, h5, i, h6, rfl⟩⟩ | ⟨ha, rfl⟩
-  · have := loss_applies hl; have := loss_uncounted ok top hr; have := counted ok top hk
-    funext c s; rw [with_loss hb (loss_spread he) h]; simp_all
+  funext c s; simp only [US.limitIncome, ho, limited_fields]
+  rcases h with ⟨ha, a, hl, ⟨hl', g, hg, e, he, k, hk, u, hu, m, hm, r, hr, h⟩ | ⟨hl', a, h1, b', h2, d, h3, e, h4, g, h5, i, h6, rfl⟩⟩ | ⟨ha, rfl⟩
+  · rw [with_loss hb (loss_spread he) h]; grind
   · have := loss_applies hl
-    have each {c s v} (h : tax_return.less_uncounted t q C b c s = .ok v) := hb ▸ less_uncounted ok top h
-    funext c s; cases c <;> cases s <;>
-      simp only [baskets, perCategory, amounts, perSource, each h1, each h2, each h3, each h4, each h5, each h6, category, source] <;> simp_all
-  · funext c s; simp_all
+    have each {c s v} (h : tax_return.less_uncounted y f t l b c s = .ok v) := hb ▸ less_uncounted fy ok h
+    cases c <;> cases s <;>
+      simp only [baskets, perCategory, amounts, perSource, each h1, each h2, each h3, each h4, each h5, each h6, category, source] <;> simp_all [limited_fields]
+  · simp_all
 
-end Income
+theorem limit : tax_return.limit y f t l = .ok l' → l'.whole.val = US.limitWhole Y F T L P ∧ baskets l'.income = US.limitIncome Y F T L P := by
+  runs tax_return.limit US.limitWhole, limit_income
 
-section Figures
+@[grind →] theorem limited_credit : tax_return.limited_credit y f t l n = .ok v → v.val = US.limitedCredit Y F T L P (baskets n) := by
+  unfold tax_return.limited_credit; back
+  rintro ⟨x, hx, i, hi, h⟩; have := limit fy ok hx; have := credit_on hi; simp_all [US.limitedCredit, limited]
 
-variable (fy : FiguresOf Y y)
-include fy
+omit ok
 
-theorem limit : tax_return.limit y f t = .ok l' → l'.whole.val = US.limitWhole Y F T P ∧ baskets l'.income = US.limitIncome Y F T P := by
-  unfold tax_return.limit; back
-  rintro ⟨r, hr, i, hi, g, hg, b, hb, s, hs, d, hd, w, hw, n, hn, rfl⟩
-  obtain rfl := filed hr; obtain rfl := filed hs; have := fields (f := f) fy
-  have := taxable_income fy hi; have := preferred_taxed fy hg; have := regular_base fy hb; have := adjusts fy hd
-  refine ⟨?_, (limit_income (by grind) (by grind) hn).trans ?_⟩
-  · rcases hw with ⟨hd', a, ha, hw⟩ | ⟨hd', rfl⟩
-    · have := counted (by grind) (by grind) ha; simp_all [US.limitWhole, US.countedPart, schedule_top]
-    · simp_all [US.limitWhole]
-  · funext c s; simp [US.limitIncome, US.countedPart, US.gainPart, schedule_top, *]
-
-theorem amt_limit : tax_return.amt_limit y f t = .ok l' →
-    l'.whole.val = US.amtLimitWhole Y F T P ∧ baskets l'.income = US.amtLimitIncome Y F T P := by
-  unfold tax_return.amt_limit; back
-  rintro ⟨r, hr, i, hi, g, hg, b, hb, s, hs, d, hd, w, hw, n, hn, rfl⟩
-  obtain rfl := filed hr; obtain rfl := filed hs; have := fields (f := f) fy
-  have := amti fy hi; have := amt_gain fy hg; have := regular_base fy hb; have := amt_adjusts fy hd
-  refine ⟨?_, (limit_income (by grind) (by grind) hn).trans ?_⟩
-  · rcases hw with ⟨hd', a, ha, _, h, hw⟩ | ⟨hd', rfl⟩
-    · have := counted (by grind) (by grind) ha; simp_all [US.amtLimitWhole, US.amtCountedPart, schedule_top]
-    · simp_all [US.amtLimitWhole]
-  · funext c s; simp [US.amtLimitIncome, US.amtCountedPart, US.amtGainPart, schedule_top, *]
-
-theorem owed {q : tax_return.Owed} {p : foreign_tax_credit.PerCategory (taxes.PerSource U128)} : tax_return.owed y f t p a = .ok q →
-    RustTaxes.owed q = US.owedOn Y F T (baskets p) a.val := by
-  unfold tax_return.owed tax_return.limited_credit; back
-  rintro ⟨g, hg, l, hl, x, ⟨x', hx', hx⟩, i1, h1, i2, h2, i3, h3, e, he, m, hm, x2, ⟨x2', hx2', hx2⟩, i4, h4, i5, h5, i6, h6, n, hn, d, hd, rfl⟩
-  have := limit fy hl; have := amt_limit fy hm; have := credit_on hx'; have := credit_on hx2'
-  have := regular_tax fy hg; have := tentative_tax fy he
-  simp only [RustTaxes.owed, US.owedOn, US.Owed.mk.injEq, US.regularCredit, US.amtCredit]
+theorem owed {q : tax_return.Owed} : tax_return.owed y f t n a = .ok q → RustTaxes.owed q = US.owedOn Y F T (baskets n) a.val := by
+  unfold tax_return.owed; back
+  rintro ⟨r, hr, x, hx, i1, h1, i2, h2, i3, h3, m, hm, z, hz, i4, h4, i5, h5, i6, h6, k, hk, d, hd, rfl⟩
+  obtain ⟨er, okr⟩ := regular fy hr; obtain ⟨em, okm⟩ := minimum fy hm
+  have := limited_credit fy okr hx; have := limited_credit fy okm hz
+  have : r.tax.val = US.regularTax Y F T := congrArg US.Limited.tax er
+  have : m.tax.val = US.tentativeTax Y F T := congrArg US.Limited.tax em
+  simp only [RustTaxes.owed, US.owedOn, US.Owed.mk.injEq]
   grind
 
-end Figures
+omit fy
 
 theorem owed_total {q : tax_return.Owed} : tax_return.owed_total q = .ok v → v.val = (RustTaxes.owed q).total := by
   runs tax_return.owed_total US.Owed.total, RustTaxes.owed

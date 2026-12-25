@@ -391,11 +391,11 @@ pub fn assess(
     let rows = all_placed(of, members, paid);
     let each = each(of, members, &rows, filing);
     let t = total(&each, 0);
-    let regular = regular_tax(y, filing, &t);
-    let l = tax_return::limit(y, filing, &t);
+    let regular = tax_return::regular(y, filing, &t);
+    let l = tax_return::limit(y, filing, &t, &regular);
     let limits = PerCategory {
-        passive: basket_limits(regular, &l, Passive),
-        general: basket_limits(regular, &l, General),
+        passive: basket_limits(regular.tax, &l, Passive),
+        general: basket_limits(regular.tax, &l, General),
     };
     let carried = carried_on(of, &rows, &each, members, &limits);
     let credited = PerCategory {

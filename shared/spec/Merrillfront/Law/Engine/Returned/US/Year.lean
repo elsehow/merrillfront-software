@@ -338,11 +338,12 @@ theorem names_ {o : alloc.vec.Vec Usize} (run : names v = .ok o) : o.val = v.val
   · rintro ⟨_, _⟩ o; runs names_loop.body
 
 theorem basket_limits_ {Y : US.Rates} {f : US.Filing} {t : US.Totals} {a : U128} {l : tax_return.Limit} {o : taxes.PerSource U128} (ha : a.val = US.regularTax Y f t)
-    (hw : l.whole.val = US.limitWhole Y f t t.preferredIn) (hi : baskets l.income = US.limitIncome Y f t t.preferredIn) :
+    (hl : l.whole.val = US.limitWhole Y f t (.regular Y f t) t.preferredIn ∧ baskets l.income = US.limitIncome Y f t (.regular Y f t) t.preferredIn) :
     basket_limits a l c = .ok o → amounts o = US.basketLimit Y f t (category c) := by
   unfold basket_limits; back; rintro ⟨u, hu, w, hw', u', hu', w', hw'', rfl⟩
   have hw' := CA.share hw'; have hw'' := CA.share hw''
-  funext s; cases s <;> simp [amounts, perSource, US.basketLimit, hw', hw'', ha, hw, USA.basket hu, USA.basket hu', hi, source]
+  rw [ha, USA.basket hu, hl.1, hl.2] at hw'; rw [ha, USA.basket hu', hl.1, hl.2] at hw''
+  funext s; cases s <;> simp only [amounts, perSource, hw', hw''] <;> rfl
 
 include hO hF hT in
 /-- **Whatever `assess` returns is the law's**, and what it carries is its members'. -/
@@ -353,12 +354,12 @@ theorem assess_ {y : rates.Figures} {Y : US.Rates} (hf : USA.FiguresOf Y y) (hv 
     a, ha, lo, hlo, ls, hls, rfl⟩
   have hr := all_placed_ hO hF hv hrows
   obtain ⟨he, hE⟩ := each_ hO hv hr heach
-  have hl := USA.limit hf hl; have hreg := USA.regular_tax hf hreg; have how' := USA.owed hf how'; have ha := USA.agi ha; have hlo := USA.losses_out hf hlo
+  obtain ⟨hreg, okr⟩ := USA.regular hf hreg; have hl := USA.limit hf okr hl; rw [hreg] at hl; have hreg := congrArg US.Limited.tax hreg; have how' := USA.owed hf how'; have ha := USA.agi ha; have hlo := USA.losses_out hf hlo
   have ht := (USA.total ht).trans (congrArg (List.foldr US.Totals.add US.Totals.zero) he)
   rw [ht] at hl hreg how' ha hlo
   have lim : baskets ⟨lp, lg⟩ = US.basketLimit Y (filing f) (((US.Assessed.each (filing f) k O F).map (·.2)).foldr US.Totals.add US.Totals.zero) := by
     funext c; cases c
-    exacts [basket_limits_ (c := .Passive) hreg hl.1 hl.2 hlp, basket_limits_ (c := .General) hreg hl.1 hl.2 hlg]
+    exacts [basket_limits_ (c := .Passive) hreg hl hlp, basket_limits_ (c := .General) hreg hl hlg]
   have hc : rows.val.map (baskets ·.taxed) = k.map Tax := by
     have := congrArg (List.map (·.2.2)) hr; rw [List.map_map, List.map_map] at this; exact this
   have h1 : 1 ≤ v.val.length := by simpa using h1

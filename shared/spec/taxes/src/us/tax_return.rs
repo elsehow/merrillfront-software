@@ -473,7 +473,7 @@ fn bears_all(f: Filing, t: &Totals, whole: u128) -> Baskets {
     }
 }
 
-// The credits' limits (§904; §59(a) for the minimum tax's)
+// The limit on a credit, the regular tax's (§904) or the minimum tax's (§59(a))
 
 /// The highest rate in effect under §1(h), 28 percent
 /// (`US.highestGainRate`).
@@ -481,23 +481,86 @@ fn highest_gain_rate() -> u128 {
     280000
 }
 
-/// The adjusted net capital gain §1(h) taxes on the return
-/// (`US.preferredTaxed`).
-fn preferred_taxed(y: &Figures, f: Filing, t: &Totals) -> u128 {
-    min(preferred(t), taxable_income(y, f, t))
+/// How much of `part` of a gain a limit counts (`US.countedPart`).
+fn counted_part(
+    y: &Figures,
+    f: Filing,
+    t: &Totals,
+    rates: &Schedule,
+    gain: u128,
+    part: u128,
+) -> u128 {
+    counted(
+        rates.top,
+        filed(&y.capital_gains, f),
+        regular_base(y, f, t),
+        gain,
+        part,
+    )
 }
 
-/// The adjusted net capital gain in the taxable excess (`US.amtGain`).
-fn amt_gain(y: &Figures, f: Filing, t: &Totals) -> u128 {
-    min(preferred(t), taxable_excess(y, f, t))
+/// A tax whose foreign tax credit is limited (`US.Limited`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limited<'a> {
+    pub tax: u128,
+    /// The income the baskets share, and what of it is taxed.
+    income: u128,
+    taxed: u128,
+    /// The gain in that.
+    gain: u128,
+    rates: &'a Schedule,
+    /// The income with the gain as a limit that adjusts it counts it.
+    adjusted: u128,
+    /// Whether electing out turns on the minimum tax's rate too.
+    subject: bool,
 }
 
-/// A capital gain rate differential (`US.differential`,
-/// `US.amtDifferential`): §1(h) lowers the tax by `s` on an income with
-/// `gain` in it, whose bands start at `below`.
-fn differential(s: &Schedule, c: &Schedule, income: u128, gain: u128, below: u128) -> bool {
-    let base = sub(income, gain);
-    0 < base && stacked(s, c, base, gain, below) < owed_all(s, income)
+/// The regular tax (`Limited.regular`).
+pub fn regular<'a>(y: &'a Figures, f: Filing, t: &Totals) -> Limited<'a> {
+    let tax = regular_tax(y, f, t);
+    let income = taxable_income(y, f, t);
+    let gain = min(preferred(t), income);
+    let rates = filed(&y.ordinary, f);
+    Limited {
+        tax,
+        income,
+        taxed: income,
+        gain,
+        rates,
+        adjusted: regular_base(y, f, t) + counted_part(y, f, t, rates, gain, gain),
+        subject: tax < tentative_tax(y, f, t),
+    }
+}
+
+/// The tentative minimum tax (`Limited.minimum`).
+fn minimum<'a>(y: &'a Figures, f: Filing, t: &Totals) -> Limited<'a> {
+    let income = amti(y, f, t);
+    let taxed = taxable_excess(y, f, t);
+    let gain = min(preferred(t), taxed);
+    let rates = filed(&y.minimum, f);
+    let uncounted = sub(gain, counted_part(y, f, t, rates, gain, gain));
+    Limited {
+        tax: tentative_tax(y, f, t),
+        income,
+        taxed,
+        gain,
+        rates,
+        adjusted: sub(income, uncounted),
+        subject: true,
+    }
+}
+
+/// A capital gain rate differential (`US.differential`).
+fn differential(y: &Figures, f: Filing, t: &Totals, l: &Limited) -> bool {
+    let rest = sub(l.taxed, l.gain);
+    0 < rest
+        && stacked(
+            l.rates,
+            filed(&y.capital_gains, f),
+            rest,
+            l.gain,
+            regular_base(y, f, t),
+        ) < owed_all(l.rates, l.taxed)
 }
 
 /// Gross income in all categories from all sources that §1(h) taxes.
@@ -505,82 +568,39 @@ fn preferred_total(t: &Totals) -> u128 {
     all_sources(&t.preferred.passive) + all_sources(&t.preferred.general)
 }
 
-/// A basket's part of the return's `gain` (`US.gainPart`, `US.amtGainPart`).
-fn gain_part(t: &Totals, gain: u128, c: Category, s: Source) -> u128 {
-    share(gain, basket(&t.preferred, c, s), preferred_total(t))
+/// A basket's part of the gain (`US.gainPart`).
+fn gain_part(t: &Totals, l: &Limited, c: Category, s: Source) -> u128 {
+    share(l.gain, basket(&t.preferred, c, s), preferred_total(t))
 }
 
-/// The part of `gain` from outside the US (`US.foreignPreferred`,
-/// `US.amtForeignPreferred`).
-fn foreign_preferred(t: &Totals, gain: u128) -> u128 {
-    gain_part(t, gain, Passive, Canada)
-        + gain_part(t, gain, Passive, Resourced)
-        + gain_part(t, gain, General, Canada)
-        + gain_part(t, gain, General, Resourced)
+/// The gain from outside the US (`US.foreignPreferred`).
+fn foreign_preferred(t: &Totals, l: &Limited) -> u128 {
+    gain_part(t, l, Passive, Canada)
+        + gain_part(t, l, Passive, Resourced)
+        + gain_part(t, l, General, Canada)
+        + gain_part(t, l, General, Resourced)
 }
 
-/// The conditions `US.electsOut` and `US.amtElectsOut` share: the highest §1
-/// rate on what is not gain, and how much of `gain` is from outside the US.
-fn little_gain(y: &Figures, f: Filing, t: &Totals, gain: u128) -> bool {
-    let s = filed(&y.ordinary, f);
-    rate_at(&s.bands, 0, s.top, sub(regular_base(y, f, t), 1)) <= highest_gain_rate()
-        && foreign_preferred(t, gain) < 2000000
-}
-
-/// And the last: at most 26 percent on the taxable excess less the gain.
-fn low_minimum(y: &Figures, f: Filing, t: &Totals) -> bool {
+/// The minimum tax's rate on its taxable excess less the gain.
+fn minimum_rate(y: &Figures, f: Filing, t: &Totals) -> u128 {
     let s = filed(&y.minimum, f);
-    let base = sub(taxable_excess(y, f, t), amt_gain(y, f, t));
-    rate_at(&s.bands, 0, s.top, sub(base, 1)) <= 260000
+    let excess = taxable_excess(y, f, t);
+    let rest = sub(excess, min(preferred(t), excess));
+    rate_at(&s.bands, 0, s.top, sub(rest, 1))
 }
 
 /// Eligible to elect out of the adjustment, and so taken to
 /// (`US.electsOut`).
-fn elects_out(y: &Figures, f: Filing, t: &Totals) -> bool {
-    little_gain(y, f, t, preferred_taxed(y, f, t))
-        && (tentative_tax(y, f, t) <= regular_tax(y, f, t) || low_minimum(y, f, t))
+fn elects_out(y: &Figures, f: Filing, t: &Totals, l: &Limited) -> bool {
+    let s = filed(&y.ordinary, f);
+    rate_at(&s.bands, 0, s.top, sub(regular_base(y, f, t), 1)) <= highest_gain_rate()
+        && foreign_preferred(t, l) < 2000000
+        && (!l.subject || minimum_rate(y, f, t) <= 260000)
 }
 
-/// The same in the minimum tax's limit (`US.amtElectsOut`).
-fn amt_elects_out(y: &Figures, f: Filing, t: &Totals) -> bool {
-    little_gain(y, f, t, amt_gain(y, f, t)) && low_minimum(y, f, t)
-}
-
-/// The regular credit's limit adjusts the gain (`US.adjusts`).
-fn adjusts(y: &Figures, f: Filing, t: &Totals) -> bool {
-    differential(
-        filed(&y.ordinary, f),
-        filed(&y.capital_gains, f),
-        taxable_income(y, f, t),
-        preferred_taxed(y, f, t),
-        regular_base(y, f, t),
-    ) && !elects_out(y, f, t)
-}
-
-/// The minimum tax's does (`US.amtAdjusts`).
-fn amt_adjusts(y: &Figures, f: Filing, t: &Totals) -> bool {
-    differential(
-        filed(&y.minimum, f),
-        filed(&y.capital_gains, f),
-        taxable_excess(y, f, t),
-        amt_gain(y, f, t),
-        regular_base(y, f, t),
-    ) && !amt_elects_out(y, f, t)
-}
-
-/// What a limit reads of the tax it is on, the regular or the minimum.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Taxed {
-    /// The income taxed: `US.taxableIncome` or `US.amti`.
-    income: u128,
-    /// The gain in it: `US.preferredTaxed` or `US.amtGain`.
-    gain: u128,
-    /// Where the gain's bands start: `US.regularBase`.
-    below: u128,
-    /// The tax's highest rate.
-    top: u128,
-    /// Whether the limit adjusts the gain: `US.adjusts` or `US.amtAdjusts`.
-    adjusts: bool,
+/// Whether the limit adjusts the gain (`US.adjusts`).
+fn adjusts(y: &Figures, f: Filing, t: &Totals, l: &Limited) -> bool {
+    differential(y, f, t, l) && !elects_out(y, f, t, l)
 }
 
 /// Whether a foreign capital loss is adjusted (`US.lossApplies`).
@@ -666,102 +686,73 @@ fn loss_spread(f: Filing, t: &Totals, whole: u128) -> u128 {
     )
 }
 
-/// A basket's income in a limit that adjusts the gain, less the part of its
-/// gain not counted (`US.limitIncome`, `US.amtLimitIncome`).
+/// A basket's share of the income, less the part of its gain not counted.
 fn less_uncounted(
+    y: &Figures,
+    f: Filing,
     t: &Totals,
-    x: &Taxed,
-    rates: &Schedule,
+    l: &Limited,
     shares: &Baskets,
     c: Category,
     s: Source,
 ) -> u128 {
-    let part = gain_part(t, x.gain, c, s);
-    let count = counted(x.top, rates, x.below, x.gain, part);
+    let part = gain_part(t, l, c, s);
+    let count = counted_part(y, f, t, l.rates, l.gain, part);
     sub(basket(shares, c, s), sub(part, count))
 }
 
-/// Each basket's income in a limit (`US.limitIncome`, `US.amtLimitIncome`).
-fn limit_income(f: Filing, t: &Totals, x: &Taxed, rates: &Schedule) -> Baskets {
-    let shares = bears_all(f, t, x.income);
-    if !x.adjusts {
+/// Each basket's income in a limit (`US.limitIncome`).
+fn limit_income(y: &Figures, f: Filing, t: &Totals, l: &Limited, adjusts: bool) -> Baskets {
+    let shares = bears_all(f, t, l.income);
+    if !adjusts {
         shares
     } else if loss_applies(t) {
+        let rates = filed(&y.capital_gains, f);
         with_loss(
             t,
             &shares,
-            loss_spread(f, t, x.income),
-            x.gain,
-            sub(x.gain, counted(x.top, rates, x.below, x.gain, x.gain)),
-            loss_uncounted(t, x.top, rates, x.below, x.gain),
+            loss_spread(f, t, l.income),
+            l.gain,
+            sub(l.gain, counted_part(y, f, t, l.rates, l.gain, l.gain)),
+            loss_uncounted(t, l.rates.top, rates, regular_base(y, f, t), l.gain),
         )
     } else {
         PerCategory {
             passive: PerSource {
-                us: less_uncounted(t, x, rates, &shares, Passive, Us),
-                canada: less_uncounted(t, x, rates, &shares, Passive, Canada),
-                resourced: less_uncounted(t, x, rates, &shares, Passive, Resourced),
+                us: less_uncounted(y, f, t, l, &shares, Passive, Us),
+                canada: less_uncounted(y, f, t, l, &shares, Passive, Canada),
+                resourced: less_uncounted(y, f, t, l, &shares, Passive, Resourced),
             },
             general: PerSource {
-                us: less_uncounted(t, x, rates, &shares, General, Us),
-                canada: less_uncounted(t, x, rates, &shares, General, Canada),
-                resourced: less_uncounted(t, x, rates, &shares, General, Resourced),
+                us: less_uncounted(y, f, t, l, &shares, General, Us),
+                canada: less_uncounted(y, f, t, l, &shares, General, Canada),
+                resourced: less_uncounted(y, f, t, l, &shares, General, Resourced),
             },
         }
     }
 }
 
-/// A credit's limit: the whole it divides by and each basket's income in it.
+/// The limit on a tax's credit: the whole it divides by (`US.limitWhole`) and
+/// each basket's income in it (`US.limitIncome`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limit {
     pub whole: u128,
     pub income: Baskets,
 }
 
-/// The regular credit's limit (`US.limitWhole`, `US.limitIncome`).
-pub fn limit(y: &Figures, f: Filing, t: &Totals) -> Limit {
-    let rates = filed(&y.capital_gains, f);
-    let x = Taxed {
-        income: taxable_income(y, f, t),
-        gain: preferred_taxed(y, f, t),
-        below: regular_base(y, f, t),
-        top: filed(&y.ordinary, f).top,
-        adjusts: adjusts(y, f, t),
-    };
+/// The limit on a tax's credit.
+pub fn limit(y: &Figures, f: Filing, t: &Totals, l: &Limited) -> Limit {
+    let adjusts = adjusts(y, f, t, l);
     Limit {
-        whole: if x.adjusts {
-            x.below + counted(x.top, rates, x.below, x.gain, x.gain)
-        } else {
-            x.income
-        },
-        income: limit_income(f, t, &x, rates),
+        whole: if adjusts { l.adjusted } else { l.income },
+        income: limit_income(y, f, t, l, adjusts),
     }
 }
 
-/// The minimum tax's (`US.amtLimitWhole`, `US.amtLimitIncome`).
-fn amt_limit(y: &Figures, f: Filing, t: &Totals) -> Limit {
-    let rates = filed(&y.capital_gains, f);
-    let x = Taxed {
-        income: amti(y, f, t),
-        gain: amt_gain(y, f, t),
-        below: regular_base(y, f, t),
-        top: filed(&y.minimum, f).top,
-        adjusts: amt_adjusts(y, f, t),
-    };
-    Limit {
-        whole: if x.adjusts {
-            let count = counted(x.top, rates, x.below, x.gain, x.gain);
-            sub(x.income, sub(x.gain, count))
-        } else {
-            x.income
-        },
-        income: limit_income(f, t, &x, rates),
-    }
-}
-
-/// The foreign tax credit against a tax (`US.regularCredit`, `US.amtCredit`).
-fn limited_credit(tax: u128, l: &Limit, paid: &Baskets) -> u128 {
-    min(tax, credit_on(tax, l.whole, &l.income, paid))
+/// A tax's foreign tax credit (`US.limitedCredit`).
+fn limited_credit(y: &Figures, f: Filing, t: &Totals, l: &Limited, paid: &Baskets) -> u128 {
+    let x = limit(y, f, t, l);
+    min(l.tax, credit_on(l.tax, x.whole, &x.income, paid))
 }
 
 /// A return's tax, in its parts (`US.Owed`).
@@ -782,15 +773,15 @@ pub fn owed_total(o: &Owed) -> u128 {
 /// A return's tax for the year, from its members' years added up
 /// (`US.owedOn`, whose `t` is `totals members`).
 pub fn owed(y: &Figures, f: Filing, t: &Totals, paid: &Baskets, treaty: u128) -> Owed {
-    let regular = regular_tax(y, f, t);
-    let foreign = limited_credit(regular, &limit(y, f, t), paid);
-    let credit = foreign + min(treaty, sub(regular, foreign));
-    let tentative = tentative_tax(y, f, t);
-    let minimum_credit = limited_credit(tentative, &amt_limit(y, f, t), paid);
+    let r = regular(y, f, t);
+    let foreign = limited_credit(y, f, t, &r, paid);
+    let credit = foreign + min(treaty, sub(r.tax, foreign));
+    let m = minimum(y, f, t);
+    let minimum_credit = limited_credit(y, f, t, &m, paid);
     Owed {
-        regular,
+        regular: r.tax,
         credit,
-        minimum: sub(sub(tentative, minimum_credit), sub(regular, credit)),
+        minimum: sub(sub(m.tax, minimum_credit), sub(r.tax, credit)),
         niit: niit_on(f, t),
         additional: additional(t),
     }
