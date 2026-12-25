@@ -2,9 +2,6 @@ module
 
 public import Merrillfront.Law.Facts
 public import Merrillfront.Law.Treatment
-public import Merrillfront.Law.Canada.IdenticalProperties
-public import Merrillfront.Law.Canada.Taxpayers
-public import Merrillfront.Core.Cast
 
 /-!
 # Property passing at a death, in Canada
@@ -17,16 +14,8 @@ supplied, the encoding takes the clearest reading and marks it **Open**;
 `Law/README.md` lists them, and the provisions not encoded.
 
 What is given, not worked out: each person's residence in Canada and whether
-their legal representative elects out (`Status`), how an account is held and
-each owner's part (`Holding`), who died, the spouse or common-law partner who
-survives them, and each lot's value.
-
-## Examples
-
-The first examples are from the statute text, and name the paragraph they
-apply. Those after them are the only CRA worked examples with numbers that
-reach a death, from Income Tax Folio S6-F4-C1, citing its revision, with the
-official numbers and what of each the spec leaves out.
+their legal representative elects out (`Status`), who died, the spouse or
+common-law partner who survives them, and each lot's value.
 -/
 
 @[expose] public section
@@ -52,17 +41,7 @@ dead person's property at once: it can elect for all or none, not for some. -/
 def rollsOver (died : Status) (spouse : Option Status) : Bool :=
   died.residentInCanada && !died.electsOutOfRollover && spouse.any (·.residentInCanada)
 
-/-- **Which part of a block a death changes, from ITA s. 70(5)(a).** It deems
-each capital property of the taxpayer disposed of, so Canada counts what is
-the dead person's own: each owner's shares of the block.
-
-**Open:** whose a jointly held account is, and in what part, is property law
-that was not supplied; the weights are taken as each owner's own. -/
-def counts {Person : Type} (_holding : Holding Person) (shares : Ownership Person) (_died : Person)
-    (_spouse : Option (Person × Status)) : Ownership Person :=
-  shares
-
-/-- **What a death does to that part, from ITA s. 70(5) and 70(6).** Where the
+/-- **What a death does to what the dead person owned, from ITA s. 70(5) and 70(6).** Where the
 share rolls over (`rollsOver`), 70(5)(a) and (b) do not apply (70(6)(c)); the
 taxpayer is deemed to have disposed of it for its adjusted cost base, and the
 spouse to have acquired it at that cost (70(6)(d)(ii)). It carries over and

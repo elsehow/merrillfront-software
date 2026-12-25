@@ -15,8 +15,7 @@ statute text: the federal Income Tax Act (ITA) ss. 3, 5, 56(1)(a), 60(e.1),
 127.5 to 127.55, 146(8), 146.3(5) and 180.2, with Art. XVIII(5) of the Canada–US
 treaty; and the BC Income Tax Act (BC ITA) ss. 4.1, 4.3, 4.301, 4.31, 4.32,
 4.64, 4.68, 4.69, 4.71, 4.76 and 4.8. The year's amounts
-are a `Rates`, which Canada's treatment for the year carries
-(`TaxTreatment.rates`; 2026's in `Canada/Rates.lean`).
+are a `Rates` (2026's in `Canada/Rates.lean`).
 
 **One shape for both levels.** BC taxes "taxable income" as the federal Act
 computes it (BC ITA s. 4(1), "income for the year"; s. 4.1(1)), on the same
@@ -25,10 +24,7 @@ basic personal amount, the age amount tapered at 15% of income over a
 threshold, the pension amount, the CPP and EI credit (BC ITA s. 4.64 applies
 s. 118.7), and a credit for each kind of dividend as a fraction of the
 gross-up. So a level of tax is a `Part`, and the federal level and BC's are
-two of them: what is proved of a part holds for both. A second
-`TaxTreatment` for BC would repeat what a treatment holds (shelters, pools,
-a death, a loss) for a province that has none of its own; a part is smaller.
-Where the two differ, a part says so in its data: only the federal basic
+two of them: what is proved of a part holds for both. Where the two differ, a part says so in its data: only the federal basic
 personal amount is reduced at high incomes (s. 118(1.1)), only BC has a tax
 reduction (BC ITA s. 4.301), and only the federal level has the Canada
 employment amount (s. 118(10)).

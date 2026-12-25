@@ -6,8 +6,8 @@ public import Merrillfront.Law.Treatment
 /-!
 # What the US reads of a person
 
-Whom the US taxes, a person's spouse for its purposes, and when its rule at a
-death applies (`view`, `moment`), from the text supplied:
+Whom the US taxes and a person's spouse for its purposes (`view`), from the text
+supplied:
 
 * IRS Pub. 54 (12/2025), "If you are a U.S. citizen or resident alien, your
   worldwide income is generally subject to U.S. income tax, regardless of
@@ -28,7 +28,6 @@ death applies (`view`, `moment`), from the text supplied:
   no one: Canada's Act defines one as "a person who cohabits ... in a
   conjugal relationship with the taxpayer" (ITA s. 248(1)), not a marriage,
   so the US reads them as no spouse.
-* IRC §1014(a)(1): the value "at the date of the decedent's death".
 
 **Open.** A resident alien (Pub. 54's green card and substantial presence
 tests) is taxed as a citizen is; no fact here says a person is resident in
@@ -49,9 +48,5 @@ Pub. 550; §301.7701-18(a)), never a common-law partner. -/
 def view {Person : Type} (f : Facts Person Status) : Legal Person :=
   let spouse := if f.status.commonLaw then none else f.spouse
   ⟨f.status.usCitizen || f.status.electsUSResidence && spouse.isSome, spouse⟩
-
-/-- **The US's rule at a death applies at it** (§1014(a)(1), "at the date of
-the decedent's death"), reading the facts as the death leaves them. -/
-def moment : Moment := .atDeath
 
 end Merrillfront.Law.US

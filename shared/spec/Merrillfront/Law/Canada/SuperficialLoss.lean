@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Law.WashSale
+public import Merrillfront.Law.Facts
 
 /-!
 # Superficial losses, in Canada
@@ -18,12 +18,10 @@ namespace Merrillfront.Law.Canada
 days before and ends 30 days after the disposition, the taxpayer or a person
 affiliated with the taxpayer acquires a property ... that is, or is identical
 to, the particular property". Paragraph (b), that the property is still owned
-when the period ends, is not asked (`Bars`).
+when the period ends, is not asked.
 
-**Not encoded:** the dispositions s. 54(c) to (h) except: the spec's deemed
-dispositions at a death (s. 70) are not sales, so never make a superficial
-loss (54(c)), and a household's sales are none of the others; a right to
-acquire as identical property (54(i)). -/
+**Not encoded:** the dispositions s. 54(c) to (h) except, which a household's
+sales are none of; a right to acquire as identical property (54(i)). -/
 def replacing : ℕ := 30
 
 end Merrillfront.Law.Canada

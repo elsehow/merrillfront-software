@@ -20,7 +20,7 @@ on the amount by which the salary and wages, "not exceeding the employee's
 additional maximum pensionable earnings", exceed "the employee's maximum
 pensionable earnings". The CPP rates appear in Schedules 1 and 2
 (ss. 11.1, 11.2). Schedule 1 lowers the employee base rate from 4.95%
-to 4.75% in 2027 (`Canada.Rates.inForce`). The EI rate and maximums
+to 4.75% in 2027 (`Payroll.inForce`). The EI rate and maximums
 are the CRA's.
 
 Each is a schedule whose top rate is nil (`contribution`), so

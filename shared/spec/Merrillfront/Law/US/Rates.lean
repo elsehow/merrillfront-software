@@ -20,14 +20,12 @@ breakpoints the same way.
   IRA contributions (§219(b)(5)).
 * `Rates`: §1's schedule for each filing, and §1(h)'s, with the year's
   standard deduction (§63), deduction for seniors (§151(d)(5)(C)), minimum tax
-  amounts (§55) and limits. A year's rates are
-  part of the US's treatment for that year (`TaxTreatment.rates`), which says
-  whether they are enacted or assumed; an enactment can change them.
+  amounts (§55) and limits: the rates of the US's law for that year
+  (`TaxTreatment.rates`).
 * `Rates.inForce`: what of a year's rates a later year keeps, each provision
   enacted for a span of years ending with it (`seniorThrough`).
 * `rates2026`: 2026, from Rev. Proc. 2025-32, §§4.01, 4.03, 4.10 and 4.14,
-  §55(d)(4) and §151(d)(5)(C) as amended, and Notice 2025-67, the rates of
-  `US.y2026`.
+  §55(d)(4) and §151(d)(5)(C) as amended, and Notice 2025-67.
 * `rates2027`: 2027, from Rev. Proc. 2026-35, §§3.01, 3.03, 3.11 and 3.15,
   and Notice 2026-66.
 
@@ -221,7 +219,7 @@ def seniorThrough : ℕ := 2028
 /-! ## Provisions enacted for a span of years -/
 
 /-- **What of a year's rates a later year keeps**, when its law is assumed from
-that year's (`TaxTreatment.lapse`): a provision enacted only through a year
+that year's: a provision enacted only through a year
 applies in none after it. Of the US's figures only the deduction for seniors
 has an end of its own (`seniorThrough`). §1(j)'s tables apply to every
 taxable year beginning after 2017, Pub. L. 119-21, §70101, having struck
@@ -233,6 +231,10 @@ year's amounts for inflation is not a lapse: an assumed year keeps the
 amounts it assumes. -/
 def Rates.inForce (year : TaxYear) (r : Rates) : Rates :=
   if seniorThrough < year.year then { r with senior := 0 } else r
+
+/-- 2026's rules assumed for 2028 keep §151(d)(5)(C)'s $6,000; assumed for
+2029 they do not, the deduction having ended with 2028. -/
+example : (Rates.inForce 2028 rates2026).senior = 600000 ∧ (Rates.inForce 2029 rates2026).senior = 0 := by decide
 
 /-! ## Examples, from Rev. Proc. 2025-32 -/
 
@@ -450,5 +452,8 @@ example :
       (r.ordinary .other).tax 19730000 = 4019900 ∧ (r.ordinary .other).tax 25052500 = 5723100 ∧
       (r.ordinary .other).tax 62635000 = 18876975 ∧ (r.ordinary .separate).tax 37580000 = 10107725 := by
   decide
+
+/-- 2025 has the $6,000 too, which took effect with it. -/
+example (limits : Limits) : (rates2025 limits).senior = 600000 := rfl
 
 end Merrillfront.Law.US

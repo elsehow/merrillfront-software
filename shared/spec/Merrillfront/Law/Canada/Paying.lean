@@ -22,8 +22,7 @@ the balance's day, the CRA's 5000-G (2025):
 * **The household's reduced instalments, its behaviour.** The household
   pays no more by an instalment day than its estimate of the year's tax so
   far: the tax on the year's records through the end of the month before,
-  less what was withheld toward it (`Paying.owing`'s `cap`,
-  `Laws.instalments`). Two readings are ours, not the supplied text's: the
+  less what was withheld toward it. Two readings are ours, not the supplied text's: the
   estimate made again at each instalment, and of the tax built up by then,
   where (a)(i) names one estimate "for the year", a quarter of it paid each
   time; and the estimate net of withholding, which is the CRA's (its chart

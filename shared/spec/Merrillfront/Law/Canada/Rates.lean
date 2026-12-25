@@ -11,9 +11,7 @@ indexation table for 2024 to 2027 (modified 2026-11-26) states them; the OAS
 recovery threshold from the same table; BC's schedule (BC ITA s. 4.1(1), "5.6%"
 in the lowest band) and credit amounts as the BC government's pages for 2026
 state them (indexed by 2.2%, BC ITA s. 4.52(4.24)); and the contributions on
-wages (`payroll2026`). Canada's treatment for 2026 carries them
-(`Canada.y2026`); 2027's are enacted (`rates2027`); a later year's treatment
-carries its own, assumed until enacted (`Standing`).
+wages (`payroll2026`). 2027's are enacted too (`rates2027`).
 
 The rates fixed in the text are the text's: the 15% taper of the age amount
 (s. 118(2); BC ITA s. 4.31), the $2,000 and $1,000 pension amounts (s. 118(3);

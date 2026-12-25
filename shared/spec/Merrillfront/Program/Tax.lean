@@ -7,6 +7,10 @@ public import Merrillfront.Law.Canada.AtRate
 public import Merrillfront.Law.US.HoldingPeriod
 public import Merrillfront.Law.US
 public import Merrillfront.Law.Canada
+public import Merrillfront.Law.US.Death
+public import Merrillfront.Law.US.Paying
+public import Merrillfront.Law.Canada.IdenticalProperties
+public import Merrillfront.Law.Canada.Paying
 
 /-! # The law of the US and Canada, plugged in
 
@@ -203,11 +207,11 @@ def sales (h : Household) : List Sale := (h.history.zipIdx.filterMap fun (e, i) 
 def prices (h : Household) (year : ℕ) : Market := (h.history.filter (·.month / 12 = year)).getLast?.elim h.market (·.market)
 def dollar (h : Household) (year : ℕ) : ℚ := (prices h year).sell f.loonie
 
-def usLaw {P : Type} [DecidableEq P] (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ P Wrapper Status Merrillfront.Law.US.Rates :=
-  { Merrillfront.Law.US.y2026.assume ⟨year⟩ "" with rates := (f.figures year (prices h)).us }
+def usLaw {P : Type} (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ P Wrapper Status Merrillfront.Law.US.Rates :=
+  Merrillfront.Law.US.law ⟨year⟩ (f.figures year (prices h)).us
 
-def canadaLaw {P : Type} [DecidableEq P] (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ P Wrapper Status Merrillfront.Law.Canada.Rates :=
-  { Merrillfront.Law.Canada.y2026.assume ⟨year⟩ "" with rates := (f.figures year (prices h)).canada }
+def canadaLaw {P : Type} (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ P Wrapper Status Merrillfront.Law.Canada.Rates :=
+  Merrillfront.Law.Canada.law ⟨year⟩ (f.figures year (prices h)).canada
 
 /-- One of the household. The statutes want a list of everyone they may read of. -/
 abbrev Member := Fin f.people

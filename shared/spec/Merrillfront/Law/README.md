@@ -7,10 +7,10 @@ encodes, quotes the words it turns on, and marks its own open readings.
 **Output.** [`Returns.of`](Returns.lean): from the year's payments, each
 country's record of gains, everyone's facts and what each carries in, the
 year's returns in both countries, what is owed, and what each carries out.
-[`TaxTreatment`](Treatment.lean) is a country's law for one year: whom it
-taxes, which accounts it shelters, its rule at a death, how it matches a loss
-to its replacement, its rates, and the days its tax is due.
-[`Withholding.lean`](Withholding.lean) is the least a payer must withhold.
+[`TaxTreatment`](Treatment.lean) is a country's law for one year, as a return
+reads it: whom it taxes, which accounts it shelters, and its rates. When its tax
+is due, what it does at a death, and in how many days another purchase bars a
+loss are beside it (`US/`, `Canada/`).
 [`Canada/Deductions.lean`](Canada/Deductions.lean) is what an employer deducts
 from a payment.
 
@@ -32,10 +32,9 @@ beside the law they test.
 
 ## Given, not checked
 
-Citizenship, residence, marriage and common-law partnership, who inherits, how
-an account is held and what each owner furnished, an account's wrapper and the
-treaty elections on it, which securities are identical, a lot's value at a
-death, and an election out of the spousal rollover.
+Citizenship, residence, marriage and common-law partnership, an account's one
+owner, its wrapper and the treaty elections on it, which securities are
+identical, a lot's value at a death, and an election out of the spousal rollover.
 
 ## Our readings
 
@@ -45,16 +44,15 @@ Where the text is silent, ambiguous or was not supplied:
   IRA but not a 529 plan or an HSA. An owner's Roth IRA is sheltered under the
   treaty election only while nothing is contributed as a resident of Canada.
 * **Barred losses.** The law bars a loss share for share, and by whoever is
-  affiliated with the seller. We bar the whole loss, whoever in the household
-  acquired: more than either law does, never less. Such a sale is refused, so
-  no loss is deferred or denied, and a lot arrives with any past adjustment
+  affiliated with the seller; we count whoever in the household acquired. The
+  forecast bars a loss on as many shares as were bought within a month, and does
+  not add it to the cost of what replaced them. The rebalancer sells nothing that
+  could lose beside such a purchase. A lot arrives with any past adjustment
   already in its cost.
-* **Canada's pools.** A joint lot enters each owner's own pool in their part.
-  The exact proportion of the cost is taken, rounded down once; the CRA's guide
-  rounds the average first.
+* **Canada's pools.** The exact proportion of the cost is taken, rounded down
+  once; the CRA's guide rounds the average first.
 * **A death.** Canada's deemed sale applies whoever died. An election out of the
-  rollover is for all of the property. A share passing partly to the spouse is
-  deemed sold whole.
+  rollover is for all of the property.
 * **A gain's source.** The Canadian tax paid on one gain (§865(g)(2)) is its
   share, by positive Canadian gain, of the tax on the net inclusion. Canadian
   residence stands for a foreign tax home. A loss is tested by the rate a gain
@@ -95,8 +93,8 @@ Where the text is silent, ambiguous or was not supplied:
   contributions it returns: Canada's tax on one is overstated.
 * The frozen pension part of a Roth IRA contributed to while resident in Canada:
   the whole account is taken as not sheltered there.
-* The dead spouse's share of a joint lot keeps its own date (§1223(9) would make
-  it long-term at once). It matters only for a sale within a year of buying.
-* PFICs: a household names the funds it never holds. Options, short sales,
-  straddles, and property other than shares and cash.
+* A joint account, and how much of one is in an estate (§2040).
+* What a plan's payer must withhold (§3405; ITA s. 153(1)).
+* PFICs, options, short sales, straddles, and property other than shares and
+  cash.
 * Attribution of gains between spouses, and third countries' taxes.

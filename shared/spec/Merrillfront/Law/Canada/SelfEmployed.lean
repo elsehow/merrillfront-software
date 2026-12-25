@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Law.Canada
+public import Merrillfront.Law.Canada.Payroll
 
 /-!
 # CPP on self-employment alone
@@ -53,7 +53,7 @@ example :
 
 /-- Hold dollar thresholds fixed to isolate Schedule 1's change. -/
 example :
-    let next := (Rates.inForce 2027 rates2026).payroll
+    let next := payroll2027
     contribution payroll2026 50_000_00 = 5_533_50 ∧
     deduction payroll2026 50_000_00 = 3_231_75 ∧
     creditBase payroll2026 50_000_00 = 2_301_75 ∧

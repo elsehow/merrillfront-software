@@ -6,8 +6,8 @@ public import Merrillfront.Law.Treatment
 /-!
 # What Canada reads of a person
 
-Whom Canada taxes, a person's spouse for its purposes, and when its rule at a
-death applies (`view`, `moment`), from the text supplied:
+Whom Canada taxes and a person's spouse for its purposes (`view`), from the text
+supplied:
 
 * Income Tax Folio S5-F2-C1 (effective March 31, 2026), ¶1.1: "Residents of
   Canada are generally taxed on their worldwide income"; the treaty with the
@@ -20,7 +20,6 @@ death applies (`view`, `moment`), from the text supplied:
   90 days ... because of a breakdown". s. 252(3): a spouse includes a party to
   a void or voidable marriage, for s. 70(6), 73(1), 146(16) and the others it
   lists.
-* ITA s. 70(5)(a): disposed of "immediately before the taxpayer's death".
 
 **Open.** s. 2(1), which charges tax on a person resident in Canada at any
 time in the year, and s. 2(3) and 115, which tax a non-resident's taxable
@@ -40,9 +39,5 @@ namespace Merrillfront.Law.Canada
 70(6), 251.1(1)(a), 248(1)) is the person the facts say they married,
 whether they did or are partners (`Status.commonLaw`). -/
 def view {Person : Type} (f : Facts Person Status) : Legal Person := ⟨f.status.residentInCanada, f.spouse⟩
-
-/-- **Canada's rule at a death applies immediately before it** (s. 70(5)(a)),
-reading the facts as they stood then. -/
-def moment : Moment := .immediatelyBefore
 
 end Merrillfront.Law.Canada

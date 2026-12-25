@@ -57,33 +57,4 @@ def previous (d : Date) : Date :=
     ⟨d.year - 1, 12, 31, by decide, ⟨by decide, by simp [daysIn]⟩⟩
   else d
 
-theorem days_previous (d : Date) : d.previous.days = d.days - 1 := by
-  have day := d.day_valid.1
-  have month := d.month_valid
-  unfold previous
-  split_ifs with laterDay laterMonth laterYear
-  · simp only [days]
-    omega
-  · have first : d.day = 1 := by omega
-    have step : d.month - 1 = (d.month - 1 - 1) + 1 := by omega
-    simp only [days, first, Nat.sub_self, Nat.add_zero]
-    conv_rhs => rw [step, monthsDays]
-    have := one_le_daysIn d.year (d.month - 1)
-    rw [← step]
-    omega
-  · have first : d.day = 1 := by omega
-    have january : d.month = 1 := by omega
-    have step : d.year = (d.year - 1) + 1 := by omega
-    have december : monthsDays (d.year - 1) 11 + 31 = daysInYear (d.year - 1) := by
-      rw [← monthsDays_twelve]
-      simp [monthsDays, daysIn]
-    simp only [days, first, january, Nat.sub_self, monthsDays, Nat.add_zero]
-    change yearStart (d.year - 1) + monthsDays (d.year - 1) 11 + 30 = yearStart d.year - 1
-    conv_rhs => rw [step, yearStart_succ]
-    omega
-  · have first : d.day = 1 := by omega
-    have january : d.month = 1 := by omega
-    have year : d.year = 0 := by omega
-    simp [days, first, january, year, monthsDays, yearStart]
-
 end Merrillfront.Date

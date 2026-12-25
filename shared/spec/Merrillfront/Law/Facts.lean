@@ -5,13 +5,10 @@ public import Mathlib.Data.Nat.Notation
 /-!
 # What the US and Canadian law read
 
-The inputs the encodings in `Law/US` and `Law/Canada` read, beyond the
-ledger and how an account is held: what kind of account an account is
-(`Wrapper`), what is known about a person (`Status`), and what a payment into
-the household is (`Item`). A household gives each account a wrapper and each
-member their facts, as a receipt's basis is given, and what comes from
-outside says what each payment is, as it gives a quote. Nothing here checks
-them against the law.
+The facts the encodings in `Law/US` and `Law/Canada` read: what kind of
+account an account is (`Wrapper`), what is known about a person (`Status`),
+and what a payment into the household is (`Item`). Each is given. Nothing here
+checks them against the law.
 
 The invented facts at the end are for the examples.
 -/
@@ -21,8 +18,7 @@ The invented facts at the end are for the examples.
 namespace Merrillfront.Law
 
 /-- How an account is registered for tax, as the treatments know it: an
-ordinary, taxable account, and eight that one country or both shelter. How
-its owners hold it is not here but in its `Holding`. -/
+ordinary, taxable account, and eight that one country or both shelter. -/
 inductive Wrapper where
   | ordinary
   | rrsp

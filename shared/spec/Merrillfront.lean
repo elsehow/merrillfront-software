@@ -10,9 +10,7 @@ public import Merrillfront.Program.RuleExample
 public import Merrillfront.Program.Proof.State
 public import Merrillfront.Program.Proof.Next
 public import Merrillfront.Program.Proof.Note
--- Core accounting: the holdings and each country's records (the books) and their proved Rust, shares, ownership and
--- dates; and the invented cast the examples use.
-public import Merrillfront.Core.Cast
+-- Core accounting: the holdings and each country's records (the books) and their proved Rust, shares, ownership and dates.
 public import Merrillfront.Core.Shares.Spec
 public import Merrillfront.Core.Ownership.Spec
 public import Merrillfront.Core.Time.Spec
@@ -23,7 +21,6 @@ public import Merrillfront.Core.Books.Contract
 public import Merrillfront.Core.Extracted.Books
 -- Law: tax treatments and schedules.
 public import Merrillfront.Law.Schedule
-public import Merrillfront.Law.WashSale
 public import Merrillfront.Law.Treatment
 public import Merrillfront.Law.TaxYear
 public import Merrillfront.Law.Taxed
@@ -31,7 +28,6 @@ public import Merrillfront.Law.Currency
 public import Merrillfront.Law.Engine.Proof.Currency
 public import Merrillfront.Law.Engine.Proof.AtRate
 public import Merrillfront.Law.Facts
-public import Merrillfront.Law.Life
 public import Merrillfront.Law.US.Shelters
 public import Merrillfront.Law.US.Death
 public import Merrillfront.Law.US.WashSale

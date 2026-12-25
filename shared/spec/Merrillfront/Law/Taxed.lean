@@ -10,8 +10,6 @@ A country taxes a gain as it is realized only in an account it does not
 shelter (`US/Shelters.lean`, `Canada/Shelters.lean`).
 
 * `Realized`: a gain realized on a date, in an account; negative for a loss.
-  The record kept beside the books says where and when
-  (`Household/Register.lean`).
 * `TaxTreatment.taxed`: what a country's law for a tax year taxes of such a
   record: the gains realized on dates in that year, in the accounts it does
   not shelter.
@@ -21,12 +19,8 @@ sale on December 31 counts in that year, and one on January 1 in the next.
 The treatment's type says which year's law it is, so a year's gains are read
 under that year's shelters and no other's.
 
-Each country keeps its own books, so each reads its own record: the US's
-gains are measured from US basis, Canada's from Canadian cost.
-
-A trade in a sheltered account can still change what a country taxes, but
-only through a loss of an account it does not shelter: a replacement bought
-in it bars that loss (Rev. Rul. 2008-5).
+Each country reads its own record: the US's gains are measured from US basis,
+Canada's from Canadian cost.
 
 Beside the gains, what a person is paid (`Payment`): on a date, into or out
 of an account, an amount, and what it is (`Flow`): income from outside, such as
@@ -96,13 +90,6 @@ structure Payment (Person Account Item : Type) where
   flow : Flow Account Item
 deriving DecidableEq, Repr
 
-/-- What a payment brings into the household's cash: its amount, unless it is
-a withdrawal. -/
-def Payment.paidIn {Person Account Item : Type} (p : Payment Person Account Item) : ℕ :=
-  match p.flow with
-  | .withdrawn _ | .contributed | .given _ => 0
-  | _ => p.amount
-
 namespace TaxTreatment
 
 variable {year : TaxYear} {Person Wrapper Status Rates Account : Type}
@@ -113,21 +100,6 @@ shelter. -/
 def taxed (t : TaxTreatment year Person Wrapper Status Rates) (wrapper : Account → Wrapper)
     (rs : List (Realized Account)) : ℤ :=
   (rs.map fun r => if r.date.taxYear = year ∧ t.shelters (wrapper r.account) = false then r.gain else 0).sum
-
-/-- **What a country taxes in a year reads only the gains of that year**: a
-record and its gains dated in the year are taxed the same. -/
-theorem taxed_filter (t : TaxTreatment year Person Wrapper Status Rates) (wrapper : Account → Wrapper)
-    (rs : List (Realized Account)) : t.taxed wrapper (rs.filter fun r => r.date.taxYear = year) = t.taxed wrapper rs := by
-  induction rs with
-  | nil => rfl
-  | cons r rs ih =>
-    by_cases inYear : r.date.taxYear = year
-    · simp [inYear, taxed] at ih ⊢
-      exact ih
-    · simp [inYear, taxed] at ih ⊢
-      exact ih
-
-variable [Fintype Account] [DecidableEq Account]
 
 end TaxTreatment
 end Merrillfront

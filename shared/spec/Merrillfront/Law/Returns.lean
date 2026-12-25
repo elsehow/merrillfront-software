@@ -8,7 +8,6 @@ public import Merrillfront.Law.Canada.IncomeTax
 public import Merrillfront.Law.Canada.Carryover
 public import Merrillfront.Law.Taxed
 public import Merrillfront.Law.Facts
-public import Merrillfront.Law.Life
 public import Mathlib.Data.FinEnum
 
 /-!
@@ -350,10 +349,6 @@ structure Returns (Person Account : Type) where
   canada : List (CanadaReturn Person)
   carried : Person → Carry Account
   sources : Person → StockSales.Sourced
-
-/-- What the year's returns owe, all of them. -/
-def Returns.due {Person Account : Type} (r : Returns Person Account) : ℕ :=
-  (r.us.map USReturn.due).sum + (r.canada.map CanadaReturn.due).sum
 
 /-- The sum of `f` over a list. -/
 def total {α : Type} (l : List α) (f : α → ℕ) : ℕ := (l.map f).sum
@@ -995,72 +990,6 @@ def of (us : TaxTreatment year Person Wrapper Status US.Rates) (ca : TaxTreatmen
     (sales : Person → List StockSales.Disposition) (carried : Person → Carry Account) : Returns Person Account :=
   assemble g us ca (paidTo year paid) (fun p => us.taxed g.wrapper (usGains p))
     (fun p => ca.taxed g.wrapper (caGains p) - donated (paidTo year paid p) true) sales carried
-
-/-! ### What is proved -/
-
-variable (us : TaxTreatment year Person Wrapper Status US.Rates) (ca : TaxTreatment year Person Wrapper Status Canada.Rates)
-  (paid : List (Payment Person Account Item)) (usGains caGains : Person → List (Realized Account))
-  (sales : Person → List StockSales.Disposition) (carried : Person → Carry Account)
-
-omit [DecidableEq Account] [FinEnum Person] in
-theorem paidTo_filter (p : Person) :
-    paidTo year (paid.filter fun x => x.date.taxYear = year) p = paidTo year paid p := by
-  unfold paidTo
-  rw [List.filter_filter]
-  refine List.filter_congr fun x _ => ?_
-  by_cases inYear : x.date.taxYear = year <;> simp [inYear]
-
-/-- **The returns do not read the order of a person's dispositions**: they read them only through
-their sum (`Stage.positive`, the residual) and their classification (`Stage.classified`, each
-disposition sourced on its own, `StockSales.classifyAll_perm`). So the year's sales may be told in any
-order: the ledger's rows, in the order of its sales, and the specification's pairs of them, in the order
-of its books, give the same returns. -/
-theorem of_perm {sales' : Person → List StockSales.Disposition} (h : ∀ p, (sales p).Perm (sales' p)) :
-    of g us ca paid usGains caGains sales carried = of g us ca paid usGains caGains sales' carried := by
-  unfold of
-  generalize paidTo year paid = pd
-  generalize (fun p => us.taxed g.wrapper (usGains p)) = uG
-  generalize (fun p => ca.taxed g.wrapper (caGains p) - donated (pd p) true) = cG
-  have sums : ∀ p (f : StockSales.Disposition → ℤ), ((sales p).map f).sum = ((sales' p).map f).sum :=
-    fun p f => ((h p).map f).sum_eq
-  have hd : ∀ p, (Stage.dispositions (year := year) g uG cG sales p).Perm
-      (Stage.dispositions (year := year) g uG cG sales' p) := fun p => by
-    unfold Stage.dispositions
-    rw [sums p (·.us), sums p (·.canada), sums p (·.long)]
-    exact (h p).append_right _
-  have hpos : Stage.positive (year := year) g uG cG sales = Stage.positive (year := year) g uG cG sales' :=
-    funext fun p => ((hd p).map _).sum_eq
-  have hcls : Stage.classified g us ca pd uG cG sales carried = Stage.classified g us ca pd uG cG sales' carried :=
-    funext fun p => by
-      unfold Stage.classified
-      rw [hpos]
-      exact StockSales.classifyAll_perm _ _ _ (hd p) _
-  have hs : Stage.sourced g us ca pd uG cG sales carried = Stage.sourced g us ca pd uG cG sales' carried :=
-    funext fun p => by simp only [Stage.sourced, hcls]
-  have hb : Stage.base g us ca pd uG cG sales carried = Stage.base g us ca pd uG cG sales' carried :=
-    funext fun p => by simp only [Stage.base, hcls, hpos]
-  have hu : Stage.usCredit g us ca pd uG cG sales carried = Stage.usCredit g us ca pd uG cG sales' carried :=
-    funext fun p => funext fun k => by simp only [Stage.usCredit, hb]
-  have ht : Stage.treaty g us ca pd uG cG sales carried = Stage.treaty g us ca pd uG cG sales' carried :=
-    funext fun p => funext fun k => by simp only [Stage.treaty, hu]
-  have hc : Stage.canadaPaid g us ca pd uG cG sales carried = Stage.canadaPaid g us ca pd uG cG sales' carried :=
-    funext fun p => funext fun c => funext fun s => by simp only [Stage.canadaPaid, hu, hb]
-  have ho : Stage.opening g us ca pd uG cG sales carried = Stage.opening g us ca pd uG cG sales' carried :=
-    funext fun p => funext fun c => funext fun s => by simp only [Stage.opening, hs]
-  have hw : Stage.weights g us ca pd uG cG sales carried = Stage.weights g us ca pd uG cG sales' carried := by
-    simp only [Stage.weights, hs, ho]
-  have hp : Stage.preferred g us ca pd uG cG sales carried = Stage.preferred g us ca pd uG cG sales' carried :=
-    funext fun p => funext fun c => funext fun s => by simp only [Stage.preferred, hs]
-  have hm : Stage.memberTotals g us ca pd uG cG sales carried =
-      Stage.memberTotals g us ca pd uG cG sales' carried :=
-    funext fun p => by simp only [Stage.memberTotals, hw, hp, hs]
-  have hur : Stage.usReturn g us ca pd uG cG sales carried = Stage.usReturn g us ca pd uG cG sales' carried :=
-    funext fun grp => by simp only [Stage.usReturn, hm, hc, ht]
-  have hr : Stage.usReturns g us ca pd uG cG sales carried = Stage.usReturns g us ca pd uG cG sales' carried := by
-    simp only [Stage.usReturns, hur]
-  have hco : Stage.carriedOut g us ca pd uG cG sales carried = Stage.carriedOut g us ca pd uG cG sales' carried :=
-    funext fun p => by simp only [Stage.carriedOut, hr]
-  simp only [assemble, hr, hco, hs]
 
 end Returns
 

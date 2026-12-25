@@ -21,8 +21,7 @@ Pub. 505 (2026) and, for the balance, Pub. 54 (12/2025):
   ((d)(1)(C)). "Tax" is the income tax and the tax of chapter 2A (the NIIT),
   less the credits but for §31's ((f)). The year's own tax is known only once
   the year is over, so the household pays on the year before's
-  (`priorYear`, which `Assessment.base` carries), which is never less than
-  the lesser of the two.
+  (`priorYear`), which is never less than the lesser of the two.
 * "the amount of the credit allowed under section 31 for the taxable year
   shall be deemed a payment of estimated tax", in equal parts on the due
   dates "unless the taxpayer establishes the dates on which all amounts were
@@ -35,13 +34,12 @@ Pub. 505 (2026) and, for the balance, Pub. 54 (12/2025):
 * Payments are "credited against unpaid required installments in the order
   in which such installments are required to be paid" ((b)(3)), so each
   installment is the required installments to its day less what was paid on
-  account by then (`Paying.owing`), as Pub. 505's Worksheet 2-12 figures the
+  account by then, as Pub. 505's Worksheet 2-12 figures the
   "next required payment".
 * **The household's reduced installments, its behaviour and not the law.**
   The household pays no more by a due date than its estimate of the year's
   tax so far: the tax on the year's records through the end of the month
-  before, withholding counting as paid (`Paying.owing`'s `cap`,
-  `Laws.instalments`). Section 6654 has no such election: each required
+  before, withholding counting as paid. Section 6654 has no such election: each required
   installment is a quarter of the lesser of the two parts of (d)(1)(B), and
   the estimate can be under both, since under progressive rates the tax on
   part of a year is less than that part's share of the year's tax. So the

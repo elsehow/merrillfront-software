@@ -5,41 +5,18 @@ public import Mathlib.Order.Interval.Finset.Nat
 public import Mathlib.SetTheory.Cardinal.Finite
 
 /-!
-# Dates and months
+# Dates
 
-A calendar date, and the number of days to it from the start of the calendar,
-with a proof that the two say the same thing. The law speaks in calendar
-dates and in days: a sale on December 31 is in that year's return, a window
-runs from 30 days before a sale to 30 days after it, and a holding period is
-more than a year. So a date is a calendar date, well formed by construction,
-and its day count is what days are added to and windows measured in.
+A calendar date, and the number of days to it from the start of the calendar.
+The law speaks in both: a sale on December 31 is in that year's return, and a
+holding period is more than a year.
 
 * `Date`: a year, a month from 1 to 12 and a day from 1 to the days in that
   month, in the Gregorian calendar, leap years included, run back to year 0.
   February 29 of a year that is not a leap year cannot be written down, nor
   can April 31, month 13 or day 0.
-* `Date.days`: the days from 1 January of year 0 to the date.
-* `Date.next`, `Date.addDays`: the next day, and `n` days later, worked out on
-  the calendar: the end of a month goes to the first of the next, and the end
-  of a year to 1 January of the next.
-* `Date.within n d a`: the date `a` falls in the period from `n` days before `d`
-  to `n` days after it, both included.
-* `Month`: a calendar month, counted from January of year 0, its first day,
-  and the month a date falls in.
-
-What is proved, for every date:
-
-1. **The calendar and the day count correspond.** The next day is one day
-   later (`days_next`), so `n` days later is `n` later (`days_addDays`), and
-   every day count is exactly one date (`days_bijective`). So dates are
-   ordered by their day counts, and that is the calendar's order.
-2. **A window is symmetric**: `a` is within `n` days of `d` exactly when `d` is
-   within `n` days of `a` (`within_comm`). It is the dates no more than `n` days
-   from `d`, before or after (`within_iff`).
-3. **A date's month is in the date's year** (`year_toMonth`).
-
-Nothing here happens at a date. The books' histories have no dates; when an
-operation needs one, the history carries it beside the operation.
+* `Date.days`: the days from 1 January of year 0 to the date. No two dates have
+  the same (`days_injective`).
 -/
 
 @[expose] public section
@@ -154,51 +131,6 @@ theorem days_in_year (d : Date) : yearStart d.year ≤ d.days ∧ d.days < yearS
   unfold days at *
   omega
 
-/-- The next day: the next day of the month, or else the first of the next
-month, or else 1 January of the next year. -/
-def next (d : Date) : Date :=
-  if within : d.day < daysIn d.year d.month then
-    { d with day := d.day + 1, day_valid := ⟨by omega, by omega⟩ }
-  else if before : d.month < 12 then
-    ⟨d.year, d.month + 1, 1, ⟨by omega, by omega⟩, ⟨le_rfl, one_le_daysIn _ _⟩⟩
-  else
-    ⟨d.year + 1, 1, 1, ⟨le_rfl, by omega⟩, ⟨le_rfl, one_le_daysIn _ _⟩⟩
-
-/-- `n` days after the date. -/
-def addDays (d : Date) (n : ℕ) : Date := next^[n] d
-
-/-- Dates in the order of their day counts. With `days_bijective`, that is the
-calendar's order. -/
-instance : LE Date := ⟨fun d e => d.days ≤ e.days⟩
-instance (d e : Date) : Decidable (d ≤ e) := inferInstanceAs (Decidable (d.days ≤ e.days))
-
-/-- **The next day is one day later.** -/
-theorem days_next (d : Date) : d.next.days = d.days + 1 := by
-  have month := d.month_valid
-  have day := d.day_valid
-  unfold next
-  split_ifs with within before
-  · simp only [days]; omega
-  · have full : d.day = daysIn d.year d.month := by omega
-    obtain ⟨m, hm⟩ : ∃ m, d.month = m + 1 := ⟨d.month - 1, by omega⟩
-    simp only [days, hm, full, Nat.add_sub_cancel, monthsDays] at *
-    have := one_le_daysIn d.year (m + 1)
-    omega
-  · have december : d.month = 12 := by omega
-    have full : d.day = 31 := by simp [daysIn, december] at day within; omega
-    simp only [days, december, full, yearStart_succ, ← monthsDays_twelve]
-    simp [monthsDays, daysIn]
-    omega
-
-/-- **`n` days later is `n` later in the day count.** -/
-theorem days_addDays (d : Date) (n : ℕ) : (d.addDays n).days = d.days + n := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    simp only [addDays, Function.iterate_succ_apply'] at *
-    rw [days_next, ih]
-    omega
-
 /-- No two dates have the same day count. -/
 theorem days_injective : Function.Injective days := by
   intro d e same
@@ -225,70 +157,6 @@ theorem days_injective : Function.Injective days := by
 /-- 1 January of year 0, from which days are counted. -/
 def epoch : Date := ⟨0, 1, 1, by decide, by decide⟩
 
-/-- **The calendar and the day count correspond.** Every day count is exactly
-one date: the date that many days after 1 January of year 0. -/
-theorem days_bijective : Function.Bijective days :=
-  ⟨days_injective, fun n => ⟨epoch.addDays n, by
-    rw [days_addDays]
-    have : epoch.days = 0 := rfl
-    omega⟩⟩
-
-/-! ## Windows -/
-
-/-- `a` falls in the period from `n` days before `d` to `n` days after it, both
-included: it is no later than `n` days after `d`, and `d` is no later than `n`
-days after it. The law's 30 days before and after a sale is `within 30`. -/
-def within (d : Date) (n : ℕ) (a : Date) : Prop := a ≤ d.addDays n ∧ d ≤ a.addDays n
-
-instance (d : Date) (n : ℕ) (a : Date) : Decidable (d.within n a) :=
-  inferInstanceAs (Decidable (_ ∧ _))
-
-/-- A date is within `n` days of `d` exactly when its day count is no more than
-`n` from `d`'s, before or after. -/
-theorem within_iff (d : Date) (n : ℕ) (a : Date) :
-    d.within n a ↔ (a.days : ℤ) - d.days ≤ n ∧ (d.days : ℤ) - a.days ≤ n := by
-  change (a.days ≤ (d.addDays n).days ∧ d.days ≤ (a.addDays n).days) ↔ _
-  rw [days_addDays, days_addDays]
-  omega
-
-/-- **A window is symmetric.** A date is within `n` days of another exactly when
-the other is within `n` days of it. -/
-theorem within_comm (d : Date) (n : ℕ) (a : Date) : d.within n a ↔ a.within n d :=
-  And.comm
-
 end Date
-
-/-! ## Months -/
-
-/-- A calendar month, by the number of months from January of year 0 to it:
-twelve times its year, plus 0 for January up to 11 for December. Every number
-is a month, so a month that does not exist cannot be written down, and `t`
-months after a month is a month. -/
-structure Month where
-  index : ℕ
-deriving DecidableEq, Repr
-
-namespace Month
-
-/-- The year a month is in. -/
-def year (m : Month) : ℕ := m.index / 12
-
-/-- `t` months after `m`. -/
-instance : HAdd Month ℕ Month := ⟨fun m t => ⟨m.index + t⟩⟩
-
-/-- The first day of a month. -/
-def first (m : Month) : Date :=
-  ⟨m.year, m.index % 12 + 1, 1, by omega, ⟨le_rfl, one_le_daysIn _ _⟩⟩
-
-end Month
-
-/-- The month a date falls in. -/
-def Date.toMonth (d : Date) : Month := ⟨12 * d.year + (d.month - 1)⟩
-
-/-- **A date's month is in the date's year.** -/
-theorem Date.year_toMonth (d : Date) : d.toMonth.year = d.year := by
-  have := d.month_valid
-  simp only [toMonth, Month.year]
-  omega
 
 end Merrillfront

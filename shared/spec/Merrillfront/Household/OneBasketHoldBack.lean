@@ -32,9 +32,8 @@ is at least its part of the cost, however many shares of each are sold. So the c
 finished basket finds a loss only among the lots it was already asked about, and
 `never_refused` says that it then refuses none.
 
-**What is not proved here.** The ledger's own records, which split each sale between two
-owners and take the Canadian cost out of a pool, one lot after another. The margin is meant to
-cover those too; the simulator checks each order it carries out.
+**What is not proved here.** The books' own records, which take the Canadian cost out of a
+pool, one lot after another. The margin is meant to cover those too.
 -/
 
 @[expose] public section
