@@ -94,3 +94,18 @@ Where the text is silent, ambiguous or was not supplied:
 * PFICs, options, short sales, straddles, and property other than shares and
   cash.
 * Attribution of gains between spouses, and third countries' taxes.
+* An RRSP premium above the year's room is not deducted in a later year (ITA
+  s. 146(5)(a)): Canada's tax comes out too high.
+
+The next are from memory, and their statutes have not been read here:
+
+* The net capital losses of someone who died, which s. 111(2) sets against any
+  income of the year of death and the year before: Canada's tax comes out too
+  high.
+* CPP contributions stop at 70. Here they go on.
+* A US employer's wages carry US social security tax, and not CPP and EI. Here
+  all wages carry CPP and EI.
+* A US credit for Canada's recovery of Old Age Security: US tax may come out too
+  high.
+* The US deduction for what is paid into an HSA (§223): US tax comes out too
+  high.
