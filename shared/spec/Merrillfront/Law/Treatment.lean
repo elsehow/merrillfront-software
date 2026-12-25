@@ -12,8 +12,7 @@ public import Merrillfront.Law.Schedule
 law reads of a person besides their membership and marriage (`Status`), and the
 shape of a country's rates are parameters.
 
-`Passing` is what a country does at a death to the shares that pass, and
-`Paying` when a year's tax is paid: instalments on account, each a share of a
+`Paying` is when a year's tax is paid: instalments on account, each a share of a
 base the year before's returns make, and the balance on a due day, each a day
 of the year or of the next (`Payday`).
 -/
@@ -29,20 +28,6 @@ deriving DecidableEq, Repr
 
 /-- A tax year written as its number: `2026`. -/
 instance (year : ℕ) : OfNat TaxYear year := ⟨⟨year⟩⟩
-
-/-- What a country does at a death to the share of a lot that passes. A share
-can keep its basis or be given its value as its basis, and only one given its
-value can realize a gain, so a carryover that realizes something cannot be
-written down. -/
-inductive Passing where
-  /-- Its basis becomes its value, and nothing is realized. -/
-  | stepUp
-  /-- It is treated as sold at its value: the gain is realized, and the value
-  is its basis. -/
-  | deemSale
-  /-- It keeps its basis, and nothing is realized. -/
-  | carryOver
-deriving DecidableEq, Repr
 
 /-- What a country's law may read of a person. `Status` is what it reads
 besides membership and marriage: for the US and Canada, `Law/Facts.lean`. -/

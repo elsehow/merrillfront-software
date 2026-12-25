@@ -6,7 +6,6 @@ public import Merrillfront.Law.Canada.AtRate
 public import Merrillfront.Law.US.HoldingPeriod
 public import Merrillfront.Law.US
 public import Merrillfront.Law.Canada
-public import Merrillfront.Law.US.Death
 public import Merrillfront.Law.US.Paying
 public import Merrillfront.Law.Canada.IdenticalProperties
 public import Merrillfront.Law.Canada.Paying
@@ -177,7 +176,7 @@ enough (§ 1223(9)). -/
 def basis (before : List Event) (purchase : ℕ) (bought : Event) (lot : Change) : ℤ × Bool :=
   let deaths := before.zipIdx.filter fun (e, i) =>
     let who := f.owner (before.take i) lot.account
-    purchase < i ∧ e.word = .died who ∧ Merrillfront.Law.US.atDeath (f.status who) ((f.spouse who).map f.status) = .stepUp
+    purchase < i ∧ e.word = .died who
   match deaths.getLast? with
   | some (e, _) => (cents e (some lot), true)
   | none => (((f.cost bought).getD 0).1, false)

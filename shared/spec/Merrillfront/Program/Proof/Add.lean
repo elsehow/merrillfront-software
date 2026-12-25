@@ -491,19 +491,13 @@ theorem sell_is {p : Usize} {c : household.Change} {got : Option household.Chang
 
 /-! ## A death -/
 
-theorem steps_up_is {who : Usize} {b : Bool} (run : act.steps_up g who = .ok b) : b = true := by
-  revert run; unfold act.steps_up; back; rintro ⟨_, -, _, -, _, -, run⟩
-  rw [USA.at_death run]; rfl
-
 theorem die_is {who : Usize} {n : Usize} (is : Is f r h) (told : Told g f) (word : e.word = .died who.val) (now : e.month = r.month.val)
     (prices : Prices r.market.sell e.market.sell) (all : e.changes = changes cs) (none : act.shares cs = .ok n) (zero : n.val = 0)
     (run : act.die r g who = .ok r') : Reads f h e r r' := by
   have cost : f.cost e = Option.none := by simp [Facts.cost, word]
   have plain : Plain f h.history e := ⟨by simp [Facts.sale, word], cost, by simp [word], by simp [word], by simp [word]⟩
   revert run; unfold act.die; back; simp only [replace_eq]; back
-  rintro ⟨alive, halive, _, isnone, to_, hto, _, _, ⟨-, rfl⟩, b, hb, ls, ds, hls, run⟩
-  obtain rfl := steps_up_is hb
-  obtain ⟨ls', step, rfl, rfl⟩ : ∃ a, act.stepped r.lots r.market r.owner who = .ok a ∧ a = ls ∧ r.died.set who (some r.month) = ds := by simpa using hls
+  rintro ⟨alive, halive, _, isnone, to_, hto, _, _, ⟨-, rfl⟩, ls', step, run⟩
   have next := heir_is is told hto
   have each := stepped_is prices step
   have lots_ : ls'.val.map lot = lots f (h.history ++ [e]) := by

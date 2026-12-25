@@ -103,10 +103,10 @@ theorem sum_by_asset (s : Finset ℕ) (a : Account) (p : Asset → ℚ) (L : Lis
 theorem basis_next {i : ℕ} (here : i < H.length) (b : Event) (c : Change) : f.basis (H ++ [e]) i b c =
     if e.word = .died (f.owner H c.account) then (cents e (some c), true) else f.basis H i b c := by
   have : ∀ L : List Event, (L.zipIdx.filter fun (x, j) => decide (let who := f.owner (L.take j) c.account
-      i < j ∧ x.word = .died who ∧ Merrillfront.Law.US.atDeath (f.status who) ((f.spouse who).map f.status) = .stepUp)) =
+      i < j ∧ x.word = .died who)) =
       L.zipIdx.filterMap fun (x, j) => if i < j ∧ x.word = .died (f.owner (L.take j) c.account) then some (x, j) else none := fun L => by
     rw [← List.filterMap_eq_filter]; refine List.filterMap_congr fun ⟨x, j⟩ _ => ?_
-    simp [Option.guard, Merrillfront.Law.US.atDeath]
+    simp [Option.guard]
   unfold Facts.basis; dsimp only
   rw [this, this, read_next (fun L x j => if i < j ∧ x.word = .died (f.owner L c.account) then some (x, j) else none)]
   by_cases h : e.word = .died (f.owner H c.account) <;> simp [here, h]

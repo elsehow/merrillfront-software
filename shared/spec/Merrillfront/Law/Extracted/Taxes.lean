@@ -9218,10 +9218,4 @@ def returns.carry_none : Result returns.Carry := do
       gifts := v1
     }
 
-/-- [taxes::us::at_death]:
-    Source: 'src/us.rs', lines 1436:0-1438:1
-    Visibility: public -/
-def us.at_death (_died : Status) (_spouse : Option Status) : Result Bool := do
-  ok true
-
 end taxes

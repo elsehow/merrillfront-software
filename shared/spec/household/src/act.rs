@@ -3,7 +3,6 @@
 use crate::*;
 use std::mem::replace;
 use taxes::returns::pension;
-use taxes::us::at_death;
 use taxes::{loss, same_wrapper, signed, to_nat, Flow};
 
 /// `x / y`, rounded up; nothing of nothing.
@@ -396,15 +395,6 @@ fn note(mut h: Household, f: &Facts, word: Word, changes: &Vec<Change>) -> House
     }
 }
 
-/// Whether the US gives what someone had a new cost at their death.
-fn steps_up(f: &Facts, who: Person) -> bool {
-    let spouse = match f.spouse[who] {
-        Some(spouse) => Some(f.status[spouse]),
-        None => None,
-    };
-    at_death(f.status[who], spouse)
-}
-
 /// The lots of someone who died, each at its worth today.
 fn stepped(mut lots: Vec<Lot>, m: &Market, owner: &Vec<Person>, who: Person) -> Vec<Lot> {
     let mut i = 0;
@@ -468,9 +458,7 @@ fn die(mut h: Household, f: &Facts, who: Person) -> Household {
     assert!(h.died[who].is_none());
     let heir = heir(&h, f, who);
     h.died[who] = Some(h.month);
-    if steps_up(f, who) {
-        h.lots = stepped(h.lots, &h.market, &h.owner, who);
-    }
+    h.lots = stepped(h.lots, &h.market, &h.owner, who);
     if heir != who {
         h.owner = inherit(h.owner, who, heir);
         let gone = replace(&mut h.pools[who], Vec::new());

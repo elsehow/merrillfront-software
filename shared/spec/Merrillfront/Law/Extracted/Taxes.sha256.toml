@@ -1,7 +1,7 @@
 # SHA-256 of the proved Rust and of its translation, written by rust/extract.sh.
 "../taxes/src/lib.rs" = "38c5b36835bda4ebbb874ef5299c1cc110191c31f48eff6251de92a92630d808"
 "../taxes/src/schedule.rs" = "91acc5e76deb2222b7e425a0e3471833b6fb4f067bdbe06ea70c176a36877295"
-"../taxes/src/us.rs" = "a86c9c408269ad5fd02fb7bd797017fc9c6491fa7bca599eb906b95294618bda"
+"../taxes/src/us.rs" = "d74c604f027bbb36d6743a24e7f228ac9413f57e947e18ec9bdee0306412e77c"
 "../taxes/src/canada.rs" = "feafca3daf88e8b015765f490837c1718ffc1206867305c449f2073328a45645"
 "../taxes/src/treaty.rs" = "496e2b026f2d82fed35d177f499f91930785fa37632a98f0ffeff68a01508af0"
 "../taxes/src/returns.rs" = "8b5888b199c0edd762932c4e69acf939e98901d8ec118de744cfe9810d7f6b8c"
@@ -14,4 +14,4 @@
 "../taxes/src/currency.rs" = "01e460ba8a049316c440f6f5bbfe4c3c491c36193662cbcbfc65e1281c9104b4"
 "../taxes/src/holding.rs" = "a005b033bda2dfb5caf00568dc8d8a30dff601950dd44c4c41a5c32495d53ea9"
 "../taxes/src/paying.rs" = "5585121cbd7f4681f4ac800f15293d19076c0bef9d8f0ab2d7e75e8c2df93449"
-"../Merrillfront/Law/Extracted/Taxes.lean" = "bcd86605e43b7ed22cab91e3907fd5a0d9a73fe6c4822f9fae9eb72c0285fc87"
+"../Merrillfront/Law/Extracted/Taxes.lean" = "2060a4355b88f7815095e510bcadc414dfdb3e5240b2188eff8054cec623f794"

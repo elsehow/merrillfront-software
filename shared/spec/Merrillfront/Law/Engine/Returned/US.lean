@@ -1,7 +1,6 @@
 module
 
 public import Merrillfront.Law.Engine.Returned.Canada
-public import Merrillfront.Law.US.Death
 public import Merrillfront.Law.US.Paying
 
 /-!
@@ -655,10 +654,5 @@ theorem owed_total {q : taxes.us.Owed} : taxes.us.owed_total q = .ok v → v.val
 /-- What the next year's instalments read of this year's tax (§6654(d)(1)(C)). -/
 theorem prior_year {t a : U128} {s : Bool} : taxes.us.prior_year t a s = .ok v → v.val = US.priorYear t.val a.val s := by
   cases s <;> runs taxes.us.prior_year US.priorYear, US.priorThreshold
-
-/-- What a death does to a cost (IRC §1014(a)). -/
-theorem at_death {died : taxes.Status} {spouse : Option taxes.Status} {b : Bool} : taxes.us.at_death died spouse = .ok b →
-    b = decide (US.atDeath (status died) (spouse.map status) = .stepUp) := by
-  unfold taxes.us.at_death; back; rintro rfl; rfl
 
 end Merrillfront.Law.RustTaxes.Returned.USA

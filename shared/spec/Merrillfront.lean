@@ -33,7 +33,6 @@ public import Merrillfront.Law.TaxYear
 public import Merrillfront.Law.Taxed
 public import Merrillfront.Law.Facts
 public import Merrillfront.Law.US.Shelters
-public import Merrillfront.Law.US.Death
 public import Merrillfront.Law.US.WashSale
 public import Merrillfront.Law.US.HoldingPeriod
 public import Merrillfront.Law.US

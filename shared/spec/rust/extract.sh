@@ -57,8 +57,7 @@ sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml
-(cd ../taxes && "$tools/charon" cargo --preset=aeneas --start-from taxes::returns::assess --start-from taxes::us::at_death \
-    --start-from taxes::currency \
+(cd ../taxes && "$tools/charon" cargo --preset=aeneas --start-from taxes::returns::assess --start-from taxes::currency \
     --start-from taxes::holding --start-from taxes::paying \
     --start-from taxes::returns::sales::_::projection \
     --start-from '{core::clone::Clone for taxes::Wrapper}' \

@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace household
 
 /-- [household::act::part]:
-    Source: 'src/act.rs', lines 10:0-16:1 -/
+    Source: 'src/act.rs', lines 9:0-15:1 -/
 def act.part (x : Std.U128) (y : Std.U128) : Result Std.U128 := do
   if y = 0#u128
   then ok 0#u128
@@ -30,7 +30,7 @@ def act.part (x : Std.U128) (y : Std.U128) : Result Std.U128 := do
        i1 / y
 
 /-- [household::act::plus]:
-    Source: 'src/act.rs', lines 18:0-20:1 -/
+    Source: 'src/act.rs', lines 17:0-19:1 -/
 def act.plus (x : Std.U128) (n : Std.I128) : Result Std.U128 := do
   let i ← taxes.to_nat n
   let i1 ← x + i
@@ -46,7 +46,7 @@ structure Change where
   amount : Std.I128
 
 /-- [household::act::came]: loop body 0:
-    Source: 'src/act.rs', lines 26:4-32:5 -/
+    Source: 'src/act.rs', lines 25:4-31:5 -/
 @[rust_loop_body]
 def act.came_loop.body
   (changes : alloc.vec.Vec Change) (found : Option Change) (i : Std.Usize) :
@@ -70,7 +70,7 @@ def act.came_loop.body
   else ok (done found)
 
 /-- [household::act::came]: loop 0:
-    Source: 'src/act.rs', lines 26:4-32:5 -/
+    Source: 'src/act.rs', lines 25:4-31:5 -/
 @[rust_loop]
 def act.came_loop
   (changes : alloc.vec.Vec Change) (found : Option Change) (i : Std.Usize) :
@@ -81,13 +81,13 @@ def act.came_loop
     (found, i)
 
 /-- [household::act::came]:
-    Source: 'src/act.rs', lines 23:0-34:1 -/
+    Source: 'src/act.rs', lines 22:0-33:1 -/
 @[reducible]
 def act.came (changes : alloc.vec.Vec Change) : Result (Option Change) := do
   act.came_loop changes none 0#usize
 
 /-- [household::act::went]: loop body 0:
-    Source: 'src/act.rs', lines 40:4-46:5 -/
+    Source: 'src/act.rs', lines 39:4-45:5 -/
 @[rust_loop_body]
 def act.went_loop.body
   (changes : alloc.vec.Vec Change) (found : Option Change) (i : Std.Usize) :
@@ -111,7 +111,7 @@ def act.went_loop.body
   else ok (done found)
 
 /-- [household::act::went]: loop 0:
-    Source: 'src/act.rs', lines 40:4-46:5 -/
+    Source: 'src/act.rs', lines 39:4-45:5 -/
 @[rust_loop]
 def act.went_loop
   (changes : alloc.vec.Vec Change) (found : Option Change) (i : Std.Usize) :
@@ -122,7 +122,7 @@ def act.went_loop
     (found, i)
 
 /-- [household::act::went]:
-    Source: 'src/act.rs', lines 37:0-48:1 -/
+    Source: 'src/act.rs', lines 36:0-47:1 -/
 @[reducible]
 def act.went (changes : alloc.vec.Vec Change) : Result (Option Change) := do
   act.went_loop changes none 0#usize
@@ -140,7 +140,7 @@ structure Market where
 @[global_simps, irreducible] def SCALE : Std.U128 := 1000000000000#u128
 
 /-- [household::act::cents]:
-    Source: 'src/act.rs', lines 51:0-56:1 -/
+    Source: 'src/act.rs', lines 50:0-55:1 -/
 def act.cents (m : Market) (c : Option Change) : Result Std.U128 := do
   match c with
   | none => ok 0#u128
@@ -160,7 +160,7 @@ def act.cents (m : Market) (c : Option Change) : Result Std.U128 := do
 @[global_simps, irreducible] def LOONIE : Std.Usize := 1#usize
 
 /-- [household::act::canadian]:
-    Source: 'src/act.rs', lines 59:0-61:1 -/
+    Source: 'src/act.rs', lines 58:0-60:1 -/
 def act.canadian (m : Market) (n : Std.U128) : Result Std.U128 := do
   let i ← n * SCALE
   let i1 ←
@@ -169,7 +169,7 @@ def act.canadian (m : Market) (n : Std.U128) : Result Std.U128 := do
   i / i1
 
 /-- [household::act::shares]: loop body 0:
-    Source: 'src/act.rs', lines 67:4-72:5 -/
+    Source: 'src/act.rs', lines 66:4-71:5 -/
 @[rust_loop_body]
 def act.shares_loop.body
   (changes : alloc.vec.Vec Change) (n : Std.Usize) (i : Std.Usize) :
@@ -189,7 +189,7 @@ def act.shares_loop.body
   else ok (done n)
 
 /-- [household::act::shares]: loop 0:
-    Source: 'src/act.rs', lines 67:4-72:5 -/
+    Source: 'src/act.rs', lines 66:4-71:5 -/
 @[rust_loop]
 def act.shares_loop
   (changes : alloc.vec.Vec Change) (n : Std.Usize) (i : Std.Usize) :
@@ -200,13 +200,13 @@ def act.shares_loop
     (n, i)
 
 /-- [household::act::shares]:
-    Source: 'src/act.rs', lines 64:0-74:1 -/
+    Source: 'src/act.rs', lines 63:0-73:1 -/
 @[reducible]
 def act.shares (changes : alloc.vec.Vec Change) : Result Std.Usize := do
   act.shares_loop changes 0#usize 0#usize
 
 /-- [household::act::worth]: loop body 0:
-    Source: 'src/act.rs', lines 80:4-83:5 -/
+    Source: 'src/act.rs', lines 79:4-82:5 -/
 @[rust_loop_body]
 def act.worth_loop.body
   (m : Market) (owns : alloc.vec.Vec Std.U128) (n : Std.U128) (x : Std.Usize) :
@@ -228,7 +228,7 @@ def act.worth_loop.body
   else ok (done n)
 
 /-- [household::act::worth]: loop 0:
-    Source: 'src/act.rs', lines 80:4-83:5 -/
+    Source: 'src/act.rs', lines 79:4-82:5 -/
 @[rust_loop]
 def act.worth_loop
   (m : Market) (owns : alloc.vec.Vec Std.U128) (n : Std.U128) (x : Std.Usize) :
@@ -239,14 +239,14 @@ def act.worth_loop
     (n, x)
 
 /-- [household::act::worth]:
-    Source: 'src/act.rs', lines 77:0-85:1 -/
+    Source: 'src/act.rs', lines 76:0-84:1 -/
 def act.worth
   (m : Market) (owns : alloc.vec.Vec Std.U128) : Result Std.U128 := do
   let n ← act.worth_loop m owns 0#u128 0#usize
   n / SCALE
 
 /-- [household::act::pay_in]: loop body 0:
-    Source: 'src/act.rs', lines 91:4-96:5 -/
+    Source: 'src/act.rs', lines 90:4-95:5 -/
 @[rust_loop_body]
 def act.pay_in_loop.body
   (m : Market) (changes : alloc.vec.Vec Change) (n : Std.U128) (i : Std.Usize)
@@ -270,7 +270,7 @@ def act.pay_in_loop.body
   else ok (done n)
 
 /-- [household::act::pay_in]: loop 0:
-    Source: 'src/act.rs', lines 91:4-96:5 -/
+    Source: 'src/act.rs', lines 90:4-95:5 -/
 @[rust_loop]
 def act.pay_in_loop
   (m : Market) (changes : alloc.vec.Vec Change) (n : Std.U128) (i : Std.Usize)
@@ -282,14 +282,14 @@ def act.pay_in_loop
     (n, i)
 
 /-- [household::act::pay_in]:
-    Source: 'src/act.rs', lines 88:0-98:1 -/
+    Source: 'src/act.rs', lines 87:0-97:1 -/
 @[reducible]
 def act.pay_in
   (m : Market) (changes : alloc.vec.Vec Change) : Result Std.U128 := do
   act.pay_in_loop m changes 0#u128 0#usize
 
 /-- [household::act::ordinary]:
-    Source: 'src/act.rs', lines 100:0-105:1 -/
+    Source: 'src/act.rs', lines 99:0-104:1 -/
 def act.ordinary (w : taxes.Wrapper) : Result Bool := do
   match w with
   | taxes.Wrapper.Ordinary => ok true
@@ -390,14 +390,14 @@ structure Household where
   years : alloc.vec.Vec Year
 
 /-- [household::act::this_year]:
-    Source: 'src/act.rs', lines 108:0-110:1 -/
+    Source: 'src/act.rs', lines 107:0-109:1 -/
 def act.this_year (h : Household) (f : Facts) : Result Std.Usize := do
   let i ← h.month / 12#u32
   let i1 ← i - f.first
   ok (UScalar.cast .Usize i1)
 
 /-- [household::act::paid]:
-    Source: 'src/act.rs', lines 113:0-135:1 -/
+    Source: 'src/act.rs', lines 112:0-134:1 -/
 def act.paid
   (h : Household) (f : Facts) (person : Std.Usize) (account : Std.Usize)
   (amount : Std.U128) (flow : taxes.Flow) :
@@ -425,7 +425,7 @@ def act.paid
   ok { h with years := v1 }
 
 /-- [household::act::contributed]: loop body 0:
-    Source: 'src/act.rs', lines 141:4-150:5 -/
+    Source: 'src/act.rs', lines 140:4-149:5 -/
 @[rust_loop_body]
 def act.contributed_loop.body
   (f : Facts) (who : Std.Usize) (changes : alloc.vec.Vec Change)
@@ -462,7 +462,7 @@ def act.contributed_loop.body
   else ok (done h)
 
 /-- [household::act::contributed]: loop 0:
-    Source: 'src/act.rs', lines 141:4-150:5 -/
+    Source: 'src/act.rs', lines 140:4-149:5 -/
 @[rust_loop]
 def act.contributed_loop
   (h : Household) (f : Facts) (who : Std.Usize)
@@ -474,7 +474,7 @@ def act.contributed_loop
     (h, i)
 
 /-- [household::act::contributed]:
-    Source: 'src/act.rs', lines 139:0-152:1 -/
+    Source: 'src/act.rs', lines 138:0-151:1 -/
 @[reducible]
 def act.contributed
   (h : Household) (f : Facts) (who : Std.Usize)
@@ -484,7 +484,7 @@ def act.contributed
   act.contributed_loop h f who changes 0#usize
 
 /-- [household::act::received]:
-    Source: 'src/act.rs', lines 155:0-172:1 -/
+    Source: 'src/act.rs', lines 154:0-171:1 -/
 def act.received
   (h : Household) (f : Facts) (item : taxes.Item) (who : Std.Usize)
   (account : Std.Usize) (changes : alloc.vec.Vec Change) :
@@ -567,7 +567,7 @@ def law.may_pay (h : Household) (f : Facts) (a : Std.Usize) : Result Bool := do
   else ok true
 
 /-- [household::act::moved]:
-    Source: 'src/act.rs', lines 176:0-190:1 -/
+    Source: 'src/act.rs', lines 175:0-189:1 -/
 def act.moved
   (h : Household) (f : Facts) (p : Change) (c : Change) :
   Result Household
@@ -611,7 +611,7 @@ def act.moved
       act.paid h f who c.account n taxes.Flow.Contributed
 
 /-- [household::act::replace_sold]: loop body 0:
-    Source: 'src/act.rs', lines 195:4-203:5 -/
+    Source: 'src/act.rs', lines 194:4-202:5 -/
 @[rust_loop_body]
 def act.replace_sold_loop.body
   (x : Std.Usize) (month : Std.U32) (n : Std.U128) (sales : alloc.vec.Vec Sale)
@@ -642,7 +642,7 @@ def act.replace_sold_loop.body
   else ok (done sales)
 
 /-- [household::act::replace_sold]: loop 0:
-    Source: 'src/act.rs', lines 195:4-203:5 -/
+    Source: 'src/act.rs', lines 194:4-202:5 -/
 @[rust_loop]
 def act.replace_sold_loop
   (sales : alloc.vec.Vec Sale) (x : Std.Usize) (month : Std.U32) (n : Std.U128)
@@ -654,7 +654,7 @@ def act.replace_sold_loop
     (sales, i)
 
 /-- [household::act::replace_sold]:
-    Source: 'src/act.rs', lines 193:0-205:1 -/
+    Source: 'src/act.rs', lines 192:0-204:1 -/
 @[reducible]
 def act.replace_sold
   (sales : alloc.vec.Vec Sale) (x : Std.Usize) (month : Std.U32) (n : Std.U128)
@@ -664,7 +664,7 @@ def act.replace_sold
   act.replace_sold_loop sales x month n 0#usize
 
 /-- [household::act::replace_in]:
-    Source: 'src/act.rs', lines 207:0-211:1 -/
+    Source: 'src/act.rs', lines 206:0-210:1 -/
 def act.replace_in
   (years : alloc.vec.Vec Year) (y : Std.Usize) (x : Std.Usize)
   (month : Std.U32) (n : Std.U128) :
@@ -682,7 +682,7 @@ def act.replace_in
   ok (index_mut_back1 { y2 with sales := v1 })
 
 /-- [household::act::pooled]:
-    Source: 'src/act.rs', lines 484:0-489:1 -/
+    Source: 'src/act.rs', lines 472:0-477:1 -/
 def act.pooled (w : taxes.Wrapper) : Result Bool := do
   match w with
   | taxes.Wrapper.Ordinary => ok true
@@ -696,7 +696,7 @@ def act.pooled (w : taxes.Wrapper) : Result Bool := do
   | taxes.Wrapper.Roth => ok false
 
 /-- [household::act::buy]:
-    Source: 'src/act.rs', lines 214:0-244:1 -/
+    Source: 'src/act.rs', lines 213:0-243:1 -/
 def act.buy
   (h : Household) (f : Facts) (c : Change) (us : Std.U128) (canada : Std.U128)
   :
@@ -765,7 +765,7 @@ def act.buy
     ok { h with lots := v, pools := v1, bought := v2 }
 
 /-- [household::act::find]: loop body 0:
-    Source: 'src/act.rs', lines 249:4-251:5 -/
+    Source: 'src/act.rs', lines 248:4-250:5 -/
 @[rust_loop_body]
 def act.find_loop.body
   (lots : alloc.vec.Vec Lot) (purchase : Std.Usize) (i : Std.Usize) :
@@ -783,7 +783,7 @@ def act.find_loop.body
   else ok (done i)
 
 /-- [household::act::find]: loop 0:
-    Source: 'src/act.rs', lines 249:4-251:5 -/
+    Source: 'src/act.rs', lines 248:4-250:5 -/
 @[rust_loop]
 def act.find_loop
   (lots : alloc.vec.Vec Lot) (purchase : Std.Usize) (i : Std.Usize) :
@@ -794,14 +794,14 @@ def act.find_loop
     i
 
 /-- [household::act::find]:
-    Source: 'src/act.rs', lines 247:0-253:1 -/
+    Source: 'src/act.rs', lines 246:0-252:1 -/
 @[reducible]
 def act.find
   (lots : alloc.vec.Vec Lot) (purchase : Std.Usize) : Result Std.Usize := do
   act.find_loop lots purchase 0#usize
 
 /-- [household::act::long]:
-    Source: 'src/act.rs', lines 257:0-263:1 -/
+    Source: 'src/act.rs', lines 256:0-262:1 -/
 def act.long (lot : Lot) (month : Std.U32) : Result Bool := do
   if lot.inherited
   then ok true
@@ -809,7 +809,7 @@ def act.long (lot : Lot) (month : Std.U32) : Result Bool := do
        ok (i < month)
 
 /-- [household::act::without]: loop body 0:
-    Source: 'src/act.rs', lines 269:4-274:5 -/
+    Source: 'src/act.rs', lines 268:4-273:5 -/
 @[rust_loop_body]
 def act.without_loop.body
   (lots : alloc.vec.Vec Lot) (gone : Std.Usize) (rest : alloc.vec.Vec Lot)
@@ -833,7 +833,7 @@ def act.without_loop.body
   else ok (done rest)
 
 /-- [household::act::without]: loop 0:
-    Source: 'src/act.rs', lines 269:4-274:5 -/
+    Source: 'src/act.rs', lines 268:4-273:5 -/
 @[rust_loop]
 def act.without_loop
   (lots : alloc.vec.Vec Lot) (gone : Std.Usize) (rest : alloc.vec.Vec Lot)
@@ -845,7 +845,7 @@ def act.without_loop
     (rest, i)
 
 /-- [household::act::without]:
-    Source: 'src/act.rs', lines 266:0-276:1 -/
+    Source: 'src/act.rs', lines 265:0-275:1 -/
 def act.without
   (lots : alloc.vec.Vec Lot) (gone : Std.Usize) :
   Result (alloc.vec.Vec Lot)
@@ -855,7 +855,7 @@ def act.without
   act.without_loop lots gone rest 0#usize
 
 /-- [household::act::sell]:
-    Source: 'src/act.rs', lines 279:0-326:1 -/
+    Source: 'src/act.rs', lines 278:0-325:1 -/
 def act.sell
   (h : Household) (f : Facts) (purchase : Std.Usize) (gone : Change)
   (got : Option Change) :
@@ -963,7 +963,7 @@ inductive Country where
 | Canada : Country
 
 /-- [household::act::country]:
-    Source: 'src/act.rs', lines 328:0-333:1 -/
+    Source: 'src/act.rs', lines 327:0-332:1 -/
 def act.country (c : Country) : Result Std.Usize := do
   match c with
   | Country.Us => ok 0#usize
@@ -975,14 +975,14 @@ def act.country (c : Country) : Result Std.Usize := do
 @[global_simps, irreducible] def DOLLAR : Std.Usize := 0#usize
 
 /-- [household::act::unit]:
-    Source: 'src/act.rs', lines 336:0-341:1 -/
+    Source: 'src/act.rs', lines 335:0-340:1 -/
 def act.unit (c : Country) : Result Std.Usize := do
   match c with
   | Country.Us => ok DOLLAR
   | Country.Canada => ok LOONIE
 
 /-- [household::act::total]: loop body 0:
-    Source: 'src/act.rs', lines 346:4-351:5 -/
+    Source: 'src/act.rs', lines 345:4-350:5 -/
 @[rust_loop_body]
 def act.total_loop.body
   (changes : alloc.vec.Vec Change) (x : Std.Usize) (n : Std.I128)
@@ -1003,7 +1003,7 @@ def act.total_loop.body
   else ok (done n)
 
 /-- [household::act::total]: loop 0:
-    Source: 'src/act.rs', lines 346:4-351:5 -/
+    Source: 'src/act.rs', lines 345:4-350:5 -/
 @[rust_loop]
 def act.total_loop
   (changes : alloc.vec.Vec Change) (x : Std.Usize) (n : Std.I128)
@@ -1015,7 +1015,7 @@ def act.total_loop
     (n, i)
 
 /-- [household::act::total]:
-    Source: 'src/act.rs', lines 343:0-353:1 -/
+    Source: 'src/act.rs', lines 342:0-352:1 -/
 @[reducible]
 def act.total
   (changes : alloc.vec.Vec Change) (x : Std.Usize) : Result Std.I128 := do
@@ -1039,7 +1039,7 @@ inductive Word where
 | Other : Std.U32 → Word
 
 /-- [household::act::heir]:
-    Source: 'src/act.rs', lines 452:0-463:1 -/
+    Source: 'src/act.rs', lines 442:0-453:1 -/
 def act.heir
   (h : Household) (f : Facts) (who : Std.Usize) : Result Std.Usize := do
   let o ←
@@ -1057,7 +1057,7 @@ def act.heir
     else ok who
 
 /-- [household::act::join]: loop body 0:
-    Source: 'src/act.rs', lines 440:4-447:5 -/
+    Source: 'src/act.rs', lines 430:4-437:5 -/
 @[rust_loop_body]
 def act.join_loop.body
   («from» : alloc.vec.Vec Pool) («to» : alloc.vec.Vec Pool) (x : Std.Usize)
@@ -1083,7 +1083,7 @@ def act.join_loop.body
   else ok (done «to»)
 
 /-- [household::act::join]: loop 0:
-    Source: 'src/act.rs', lines 440:4-447:5 -/
+    Source: 'src/act.rs', lines 430:4-437:5 -/
 @[rust_loop]
 def act.join_loop
   («to» : alloc.vec.Vec Pool) («from» : alloc.vec.Vec Pool) (x : Std.Usize)
@@ -1095,7 +1095,7 @@ def act.join_loop
     («to», x)
 
 /-- [household::act::join]:
-    Source: 'src/act.rs', lines 438:0-449:1 -/
+    Source: 'src/act.rs', lines 428:0-439:1 -/
 @[reducible]
 def act.join
   («to» : alloc.vec.Vec Pool) («from» : alloc.vec.Vec Pool) :
@@ -1104,7 +1104,7 @@ def act.join
   act.join_loop «to» «from» 0#usize
 
 /-- [household::act::inherit]: loop body 0:
-    Source: 'src/act.rs', lines 428:4-433:5 -/
+    Source: 'src/act.rs', lines 418:4-423:5 -/
 @[rust_loop_body]
 def act.inherit_loop.body
   (who : Std.Usize) (heir : Std.Usize) (owner : alloc.vec.Vec Std.Usize)
@@ -1132,7 +1132,7 @@ def act.inherit_loop.body
   else ok (done owner)
 
 /-- [household::act::inherit]: loop 0:
-    Source: 'src/act.rs', lines 428:4-433:5 -/
+    Source: 'src/act.rs', lines 418:4-423:5 -/
 @[rust_loop]
 def act.inherit_loop
   (owner : alloc.vec.Vec Std.Usize) (who : Std.Usize) (heir : Std.Usize)
@@ -1144,7 +1144,7 @@ def act.inherit_loop
     (owner, a)
 
 /-- [household::act::inherit]:
-    Source: 'src/act.rs', lines 426:0-435:1 -/
+    Source: 'src/act.rs', lines 416:0-425:1 -/
 @[reducible]
 def act.inherit
   (owner : alloc.vec.Vec Std.Usize) (who : Std.Usize) (heir : Std.Usize) :
@@ -1153,7 +1153,7 @@ def act.inherit
   act.inherit_loop owner who heir 0#usize
 
 /-- [household::act::stepped]: loop body 0:
-    Source: 'src/act.rs', lines 411:4-422:5 -/
+    Source: 'src/act.rs', lines 401:4-412:5 -/
 @[rust_loop_body]
 def act.stepped_loop.body
   (m : Market) (owner : alloc.vec.Vec Std.Usize) (who : Std.Usize)
@@ -1187,7 +1187,7 @@ def act.stepped_loop.body
   else ok (done lots)
 
 /-- [household::act::stepped]: loop 0:
-    Source: 'src/act.rs', lines 411:4-422:5 -/
+    Source: 'src/act.rs', lines 401:4-412:5 -/
 @[rust_loop]
 def act.stepped_loop
   (lots : alloc.vec.Vec Lot) (m : Market) (owner : alloc.vec.Vec Std.Usize)
@@ -1199,7 +1199,7 @@ def act.stepped_loop
     (lots, i)
 
 /-- [household::act::stepped]:
-    Source: 'src/act.rs', lines 409:0-424:1 -/
+    Source: 'src/act.rs', lines 399:0-414:1 -/
 @[reducible]
 def act.stepped
   (lots : alloc.vec.Vec Lot) (m : Market) (owner : alloc.vec.Vec Std.Usize)
@@ -1208,28 +1208,8 @@ def act.stepped
   := do
   act.stepped_loop lots m owner who 0#usize
 
-/-- [household::act::steps_up]:
-    Source: 'src/act.rs', lines 400:0-406:1 -/
-def act.steps_up (f : Facts) (who : Std.Usize) : Result Bool := do
-  let o ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option
-      Std.Usize)) f.spouse who
-  let spouse ←
-    match o with
-    | none => ok none
-    | some spouse1 =>
-      do
-      let s ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          taxes.Status) f.status spouse1
-      ok (some s)
-  let s ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice taxes.Status)
-      f.status who
-  taxes.us.at_death s spouse
-
 /-- [household::act::die]:
-    Source: 'src/act.rs', lines 467:0-481:1 -/
+    Source: 'src/act.rs', lines 457:0-469:1 -/
 def act.die
   (h : Household) (f : Facts) (who : Std.Usize) : Result Household := do
   let o ←
@@ -1241,39 +1221,33 @@ def act.die
   let (_, index_mut_back) ←
     alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
       Std.U32)) h.died who
-  let b1 ← act.steps_up f who
-  let (v, v1) ←
-    if b1
-    then
-      do
-      let v2 ← act.stepped h.lots h.market h.owner who
-      let v3 := index_mut_back (some h.month)
-      ok (v2, v3)
-    else let v2 := index_mut_back (some h.month)
-         ok (h.lots, v2)
+  let v ← act.stepped h.lots h.market h.owner who
   if heir != who
   then
-    let v2 ← act.inherit h.owner who heir
-    let (v3, index_mut_back1) ←
+    let v1 ← act.inherit h.owner who heir
+    let (v2, index_mut_back1) ←
       alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
         (alloc.vec.Vec Pool)) h.pools who
-    let (gone, v4) := core.mem.replace v3 (alloc.vec.Vec.new Pool)
-    let v5 := index_mut_back1 v4
-    let (v6, index_mut_back2) ←
+    let (gone, v3) := core.mem.replace v2 (alloc.vec.Vec.new Pool)
+    let v4 := index_mut_back1 v3
+    let (v5, index_mut_back2) ←
       alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (alloc.vec.Vec Pool)) v5 heir
-    let («to», v7) := core.mem.replace v6 (alloc.vec.Vec.new Pool)
-    let v8 ← act.join «to» gone
-    let v9 := index_mut_back2 v7
+        (alloc.vec.Vec Pool)) v4 heir
+    let («to», v6) := core.mem.replace v5 (alloc.vec.Vec.new Pool)
+    let v7 ← act.join «to» gone
+    let v8 := index_mut_back2 v6
     let (_, index_mut_back3) ←
       alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (alloc.vec.Vec Pool)) v9 heir
-    let v10 := index_mut_back3 v8
-    ok { h with lots := v, owner := v2, died := v1, pools := v10 }
-  else ok { h with lots := v, died := v1 }
+        (alloc.vec.Vec Pool)) v8 heir
+    let v9 := index_mut_back (some h.month)
+    let v10 := index_mut_back3 v7
+    ok { h with lots := v, owner := v1, died := v9, pools := v10 }
+  else
+    let v1 := index_mut_back (some h.month)
+    ok { h with lots := v, died := v1 }
 
 /-- [household::act::note]:
-    Source: 'src/act.rs', lines 356:0-397:1 -/
+    Source: 'src/act.rs', lines 355:0-396:1 -/
 def act.note
   (h : Household) (f : Facts) (word : Word) (changes : alloc.vec.Vec Change) :
   Result Household
@@ -1354,7 +1328,7 @@ def act.note
   | Word.Other _ => ok h
 
 /-- [household::act::hold]: loop body 0:
-    Source: 'src/act.rs', lines 494:4-498:5 -/
+    Source: 'src/act.rs', lines 482:4-486:5 -/
 @[rust_loop_body]
 def act.hold_loop.body
   (changes : alloc.vec.Vec Change)
@@ -1388,7 +1362,7 @@ def act.hold_loop.body
   else ok (done owns)
 
 /-- [household::act::hold]: loop 0:
-    Source: 'src/act.rs', lines 494:4-498:5 -/
+    Source: 'src/act.rs', lines 482:4-486:5 -/
 @[rust_loop]
 def act.hold_loop
   (owns : alloc.vec.Vec (alloc.vec.Vec Std.U128))
@@ -1400,7 +1374,7 @@ def act.hold_loop
     (owns, i)
 
 /-- [household::act::hold]:
-    Source: 'src/act.rs', lines 492:0-500:1 -/
+    Source: 'src/act.rs', lines 480:0-488:1 -/
 @[reducible]
 def act.hold
   (owns : alloc.vec.Vec (alloc.vec.Vec Std.U128))
@@ -1410,7 +1384,7 @@ def act.hold
   act.hold_loop owns changes 0#usize
 
 /-- [household::act::read]:
-    Source: 'src/act.rs', lines 504:0-526:1 -/
+    Source: 'src/act.rs', lines 492:0-514:1 -/
 def act.read
   (h : Household) (f : Facts) (word : Word) (changes : alloc.vec.Vec Change) :
   Result Household
@@ -1454,7 +1428,7 @@ def act.read
                     act.note h f word changes
 
 /-- [household::act::add]:
-    Source: 'src/act.rs', lines 529:0-538:1
+    Source: 'src/act.rs', lines 517:0-526:1
     Visibility: public -/
 def act.add
   (h : Household) (f : Facts) (word : Word) (changes : alloc.vec.Vec Change) :
@@ -1488,7 +1462,7 @@ structure Trade where
   taken : Std.U128
 
 /-- [household::act::trade]:
-    Source: 'src/act.rs', lines 542:0-560:1
+    Source: 'src/act.rs', lines 530:0-548:1
     Visibility: public -/
 def act.trade (h : Household) (f : Facts) (t : Trade) : Result Household := do
   let v ←
@@ -1532,7 +1506,7 @@ structure Bill where
   amount : Std.I128
 
 /-- [household::act::pay]:
-    Source: 'src/act.rs', lines 563:0-573:1
+    Source: 'src/act.rs', lines 551:0-561:1
     Visibility: public -/
 def act.pay
   (h : Household) (f : Facts) (payer : Std.Usize) (b : Bill) :
@@ -1557,7 +1531,7 @@ def act.pay
   ok (h1, n)
 
 /-- [household::act::owed]:
-    Source: 'src/act.rs', lines 576:0-588:1
+    Source: 'src/act.rs', lines 564:0-576:1
     Visibility: public -/
 def act.owed (h : Household) (f : Facts) (due : Bill) : Result Bill := do
   match due.word with
@@ -1807,7 +1781,7 @@ def law.bills (h : Household) (f : Facts) : Result (alloc.vec.Vec Bill) := do
   law.bills_loop h f (alloc.vec.Vec.new Bill) 0#usize
 
 /-- [household::act::settle]: loop body 0:
-    Source: 'src/act.rs', lines 593:4-596:5 -/
+    Source: 'src/act.rs', lines 581:4-584:5 -/
 @[rust_loop_body]
 def act.settle_loop0.body
   (f : Facts) (d : Decision) (h : Household) (i : Std.Usize) :
@@ -1825,7 +1799,7 @@ def act.settle_loop0.body
   else ok (done (h, d.payer))
 
 /-- [household::act::settle]: loop 0:
-    Source: 'src/act.rs', lines 593:4-596:5 -/
+    Source: 'src/act.rs', lines 581:4-584:5 -/
 @[rust_loop]
 def act.settle_loop0
   (h : Household) (f : Facts) (d : Decision) (i : Std.Usize) :
@@ -1836,7 +1810,7 @@ def act.settle_loop0
     (h, i)
 
 /-- [household::act::settle]: loop body 1:
-    Source: 'src/act.rs', lines 599:4-603:5 -/
+    Source: 'src/act.rs', lines 587:4-591:5 -/
 @[rust_loop_body]
 def act.settle_loop1.body
   (f : Facts) (i : Std.Usize) (due : alloc.vec.Vec Bill) (h : Household)
@@ -1855,7 +1829,7 @@ def act.settle_loop1.body
   else ok (done h)
 
 /-- [household::act::settle]: loop 1:
-    Source: 'src/act.rs', lines 599:4-603:5 -/
+    Source: 'src/act.rs', lines 587:4-591:5 -/
 @[rust_loop]
 def act.settle_loop1
   (h : Household) (f : Facts) (i : Std.Usize) (due : alloc.vec.Vec Bill)
@@ -1867,7 +1841,7 @@ def act.settle_loop1
     (h, i1)
 
 /-- [household::act::settle]:
-    Source: 'src/act.rs', lines 591:0-605:1 -/
+    Source: 'src/act.rs', lines 579:0-593:1 -/
 def act.settle
   (h : Household) (f : Facts) (d : Decision) : Result Household := do
   let (h1, i) ← act.settle_loop0 h f d 0#usize
@@ -1875,7 +1849,7 @@ def act.settle
   act.settle_loop1 h1 f i due 0#usize
 
 /-- [household::act::act]: loop body 0:
-    Source: 'src/act.rs', lines 613:4-625:5
+    Source: 'src/act.rs', lines 601:4-613:5
     Visibility: public -/
 @[rust_loop_body]
 def act.act_loop0.body
@@ -1899,7 +1873,7 @@ def act.act_loop0.body
   else ok (done (h, spent))
 
 /-- [household::act::act]: loop 0:
-    Source: 'src/act.rs', lines 613:4-625:5
+    Source: 'src/act.rs', lines 601:4-613:5
     Visibility: public -/
 @[rust_loop]
 def act.act_loop0
@@ -1913,7 +1887,7 @@ def act.act_loop0
     (h, spent, i1)
 
 /-- [household::act::act]: loop body 1:
-    Source: 'src/act.rs', lines 627:4-630:5
+    Source: 'src/act.rs', lines 615:4-618:5
     Visibility: public -/
 @[rust_loop_body]
 def act.act_loop1.body
@@ -1931,7 +1905,7 @@ def act.act_loop1.body
   else ok (done h)
 
 /-- [household::act::act]: loop 1:
-    Source: 'src/act.rs', lines 627:4-630:5
+    Source: 'src/act.rs', lines 615:4-618:5
     Visibility: public -/
 @[rust_loop]
 def act.act_loop1
@@ -1943,7 +1917,7 @@ def act.act_loop1
     (h, i)
 
 /-- [household::act::act]:
-    Source: 'src/act.rs', lines 609:0-632:1
+    Source: 'src/act.rs', lines 597:0-620:1
     Visibility: public -/
 def act.act
   (h : Household) (f : Facts) (d : Decision) :
@@ -1957,7 +1931,7 @@ def act.act
   ok (h3, spent1)
 
 /-- [household::act::blank]:
-    Source: 'src/act.rs', lines 635:0-646:1 -/
+    Source: 'src/act.rs', lines 623:0-634:1 -/
 def act.blank (people : Std.Usize) : Result Year := do
   let v ← alloc.vec.from_elem_global core.clone.CloneU128 0#u128 people
   let a := Array.repeat 2#usize 0#i128
@@ -1987,7 +1961,7 @@ def Pool.Insts.CoreCloneClone : core.clone.Clone Pool := {
 }
 
 /-- [household::act::empty]: loop body 0:
-    Source: 'src/act.rs', lines 654:4-656:5
+    Source: 'src/act.rs', lines 642:4-644:5
     Visibility: public -/
 @[rust_loop_body]
 def act.empty_loop.body
@@ -2002,7 +1976,7 @@ def act.empty_loop.body
   else ok (done died)
 
 /-- [household::act::empty]: loop 0:
-    Source: 'src/act.rs', lines 654:4-656:5
+    Source: 'src/act.rs', lines 642:4-644:5
     Visibility: public -/
 @[rust_loop]
 def act.empty_loop
@@ -2014,7 +1988,7 @@ def act.empty_loop
     died
 
 /-- [household::act::empty]:
-    Source: 'src/act.rs', lines 650:0-670:1
+    Source: 'src/act.rs', lines 638:0-658:1
     Visibility: public -/
 def act.empty
   (month : Std.U32) (market : Market) (owner : alloc.vec.Vec Std.Usize)
@@ -2059,7 +2033,7 @@ def act.empty
     }
 
 /-- [household::act::begin]:
-    Source: 'src/act.rs', lines 673:0-683:1 -/
+    Source: 'src/act.rs', lines 661:0-671:1 -/
 def act.begin
   (h : Household) (f : Facts) (market : Market) : Result Household := do
   let i ←
@@ -3091,7 +3065,7 @@ def law.close (h : Household) (f : Facts) : Result Closed := do
     }
 
 /-- [household::act::close]:
-    Source: 'src/act.rs', lines 686:0-692:1 -/
+    Source: 'src/act.rs', lines 674:0-680:1 -/
 def act.close (h : Household) (f : Facts) : Result Household := do
   let n := alloc.vec.Vec.len h.years
   let i ← h.month % 12#u32
@@ -3290,7 +3264,7 @@ def law.asked
     else ok (Array.make 2#usize [ none, none ])
 
 /-- [household::act::ask]:
-    Source: 'src/act.rs', lines 695:0-701:1 -/
+    Source: 'src/act.rs', lines 683:0-689:1 -/
 def act.ask
   (h : Household) (f : Facts) (back : Std.Usize) : Result Household := do
   let n := alloc.vec.Vec.len h.years
@@ -3313,7 +3287,7 @@ structure Arrival where
   events : alloc.vec.Vec (Word × (alloc.vec.Vec Change))
 
 /-- [household::act::arrive]: loop body 0:
-    Source: 'src/act.rs', lines 708:4-711:5
+    Source: 'src/act.rs', lines 696:4-699:5
     Visibility: public -/
 @[rust_loop_body]
 def act.arrive_loop.body
@@ -3333,7 +3307,7 @@ def act.arrive_loop.body
   else ok (done h)
 
 /-- [household::act::arrive]: loop 0:
-    Source: 'src/act.rs', lines 708:4-711:5
+    Source: 'src/act.rs', lines 696:4-699:5
     Visibility: public -/
 @[rust_loop]
 def act.arrive_loop
@@ -3346,7 +3320,7 @@ def act.arrive_loop
     (h, i)
 
 /-- [household::act::arrive]:
-    Source: 'src/act.rs', lines 705:0-713:1
+    Source: 'src/act.rs', lines 693:0-701:1
     Visibility: public -/
 def act.arrive
   (h : Household) (f : Facts) (next : Arrival) : Result Household := do
@@ -3357,19 +3331,19 @@ def act.arrive
   act.arrive_loop f next.events h4 0#usize
 
 /-- Trait declaration: [household::act::World]
-    Source: 'src/act.rs', lines 717:0-719:1
+    Source: 'src/act.rs', lines 705:0-707:1
     Visibility: public -/
 structure act.World (Self : Type _) where
   next : Self → Household → Result Arrival
 
 /-- Trait declaration: [household::act::Policy]
-    Source: 'src/act.rs', lines 720:0-722:1
+    Source: 'src/act.rs', lines 708:0-710:1
     Visibility: public -/
 structure act.Policy (Self : Type _) where
   decide : Self → Household → Result Decision
 
 /-- [household::act::live]:
-    Source: 'src/act.rs', lines 726:0-736:1
+    Source: 'src/act.rs', lines 714:0-724:1
     Visibility: public -/
 def act.live
   {W : Type _} {P : Type _} (WorldInst : act.World W) (PolicyInst : act.Policy

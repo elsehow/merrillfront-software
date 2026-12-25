@@ -264,7 +264,7 @@ theorem sell_still {p : Usize} {c : household.Change} {got : Option household.Ch
 
 theorem die_still {who : Usize} (run : act.die r g who = .ok r') : Still r r' := by
   revert run; unfold act.die; back; simp only [replace_eq]; back
-  rintro ⟨_, -, _, -, _, -, _, _, -, _, -, _, _, -, ⟨-, _, -, _, _, -, _, _, -, _, -, _, _, -, rfl⟩ | ⟨-, rfl⟩⟩ <;> exact ⟨rfl, rfl⟩
+  rintro ⟨_, -, _, -, _, -, _, _, -, _, -, ⟨-, _, -, _, _, -, _, _, -, _, -, _, _, -, rfl⟩ | ⟨-, rfl⟩⟩ <;> exact ⟨rfl, rfl⟩
 
 theorem note_still {w : household.Word} {cs : alloc.vec.Vec household.Change} (run : act.note r g w cs = .ok r') : Still r r' := by
   revert run; unfold act.note; back
