@@ -73,10 +73,10 @@ theorem contains_ {n : ℕ} {l : List (Fin n)} {P : Fin n} (hv : Names v.val l) 
 /-! ## Returns -/
 
 /-- A return's members, by number, and how it is filed. -/
-def grouped (r : alloc.vec.Vec Usize × taxes.us.Filing) : List ℕ × US.Filing := (r.1.val.map (·.val), filing r.2)
+def grouped (r : alloc.vec.Vec Usize × taxes.us.rates.Filing) : List ℕ × US.Filing := (r.1.val.map (·.val), filing r.2)
 def lawGroup {n : ℕ} (r : List (Fin n) × US.Filing) : List ℕ × US.Filing := (r.1.map (·.val), r.2)
 
-theorem group_at {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)} {L : List (List (Fin n) × US.Filing)}
+theorem group_at {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.rates.Filing)} {L : List (List (Fin n) × US.Filing)}
     (hg : gs.val.map grouped = L.map lawGroup) {i : ℕ} {r} (h : gs.val[i]? = some r) :
     ∃ grp, L[i]? = some grp ∧ Names r.1.val grp.1 ∧ filing r.2 = grp.2 := by
   have := congrArg (·[i]?) hg; simp only [List.getElem?_map, h, Option.map_some] at this
@@ -89,8 +89,8 @@ theorem read_at {α β γ : Type} {v : List α} {l : List β} {f : α → γ} {h
   have := congrArg (·[j]?) e; simp only [List.getElem?_map, hr, Option.map_some] at this
   obtain ⟨x, hx, e⟩ := Option.map_eq_some_iff.mp this.symm; exact ⟨x, hx, e.symm⟩
 
-theorem group_of_ {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)} {L : List (List (Fin n) × US.Filing)}
-    (hg : gs.val.map grouped = L.map lawGroup) (hq : q.val = Q.val) {o : Option (alloc.vec.Vec Usize × taxes.us.Filing)}
+theorem group_of_ {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.rates.Filing)} {L : List (List (Fin n) × US.Filing)}
+    (hg : gs.val.map grouped = L.map lawGroup) (hq : q.val = Q.val) {o : Option (alloc.vec.Vec Usize × taxes.us.rates.Filing)}
     (run : taxes.treaty_year.group_of gs q = .ok o) : o.map grouped = (L.find? (Q ∈ ·.1)).map lawGroup := by
   let f (e : List ℕ × US.Filing) := if q.val ∈ e.1 then some e else none
   have := find_loop gs.val (·.val) (·.map grouped) (f ∘ grouped) ?_ run

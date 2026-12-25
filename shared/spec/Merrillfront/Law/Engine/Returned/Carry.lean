@@ -5,9 +5,7 @@ public import Merrillfront.Law.Engine.Returned.US
 /-!
 # Whatever the Rust returns of amounts carried is the law's
 
-`schedule.rs`'s lists of amounts carried (`Law/Carryover.lean`), and `us.rs`'s
-year of carried foreign tax, of one taxpayer or of two (`Law/US/Carryover.lean`).
-A list of foreign tax carried is ten years long (`ten`).
+`schedule.rs`'s lists of amounts carried (`Law/Carryover.lean`).
 -/
 
 @[expose] public section
@@ -94,41 +92,6 @@ theorem list_sum {i : Usize} : taxes.list_sum l i = .ok a → a.val = ((nums l).
       simp_all [nums, ← List.map_drop]
     · simp_all
 
-/-- Ten years of foreign tax carried. -/
-def ten (c : taxes.us.Carried) : Prop := c.left.val.length = 10
-
-variable {c d : taxes.us.Carried} {y z : taxes.us.Year}
-
-theorem carried_eq (h : ten c) : (carried c).left = nums c.left := years_eq (by simpa [ten] using h)
-
-@[grind →] theorem excess : taxes.us.excess y = .ok a → a.val = (year y).excess := by runs taxes.us.excess year, US.Year.excess
-
-@[grind →] theorem unused : taxes.us.unused y = .ok a → a.val = (year y).unused := by runs taxes.us.unused year, US.Year.unused
-
-theorem carried_of {L : List ℕ} {n : ℕ} (hl : nums c.left = L) (len : L.length = 10) (hr : c.room.val = n) : carried c = ⟨L, len, n⟩ := by
-  subst hl hr; simp [carried, years_eq len]
-
-theorem carried_year {o : taxes.us.Carried × taxes.us.Moved} (h : ten c) : taxes.us.carried_year c y = .ok o →
-    (carried o.1, moved o.2) = (carried c).year (year y) := by
-  unfold taxes.us.carried_year; back
-  rintro ⟨e, he, l, r, hl, u, hu, a, ha, v, hv, b, hb, m, hm, x, hx, rfl⟩
-  have he := excess he; have hu := unused hu; have hl := absorb hl; have hx := head hx
-  refine Prod.ext (carried_of ?_ _ ?_) ?_ <;>
-    simp [US.Carried.year, moved, shift hv, hl, he, ha, hu, hb, hm, hx, carried_eq h, show (carried c).room = c.room.val from rfl]
-
-theorem couple {o : (taxes.us.Carried × taxes.us.Carried) × (taxes.us.Moved × taxes.us.Moved)} (h : ten c) (h' : ten d) :
-    taxes.us.couple c d y z = .ok o →
-    ((carried o.1.1, carried o.1.2), (moved o.2.1, moved o.2.2)) = (carried c).couple (carried d) (year y) (year z) := by
-  unfold taxes.us.couple; back
-  rintro ⟨ua, h1, ub, h2, ea, h3, eb, h4, na, nb, ra, rb, hn, la, lb, xa, xb, hl, ba, bb, _, _, hb, va, h5, vb, h6, s1, h7, s2, h8, s3, h9,
-    b1, h10, x1, h11, s4, h12, s5, h13, s6, h14, b2, h15, x2, h16, rfl⟩
-  have hn := absorb_pair hn; have hl := absorb_both hl; have hb := absorb_pair hb
-  rw [unused h1, unused h2, excess h3, excess h4] at hn
-  rw [← carried_eq h, ← carried_eq h'] at hl
-  simp only [US.Carried.couple, hn, hl, show (carried c).room = c.room.val from rfl, show (carried d).room = d.room.val from rfl, hb]
-  refine Prod.ext (Prod.ext (carried_of (shift h5) _ rfl) (carried_of (shift h6) _ rfl)) (Prod.ext ?_ ?_) <;>
-    simp [moved, h9, h10, h14, h15, head h11, head h16, list_sum h7, list_sum h8, list_sum h12, list_sum h13, carried_eq h, carried_eq h']
-
 /-! ## Amounts carried forward -/
 
 theorem forward_eq {n : ℕ} (h : l.val.length = n) : forward n l = ⟨nums l, by simpa using h⟩ := by
@@ -140,25 +103,12 @@ theorem copy_list : taxes.copy_list l = .ok m → m.val = l.val := by
   · simp
   · rintro ⟨_, _⟩ o; runs taxes.copy_list_loop.body
 
-theorem copy_carried {c d : taxes.us.Carried} : taxes.us.copy_carried c = .ok d → carried d = carried c := by
-  unfold taxes.us.copy_carried; back; rintro ⟨l, hl, rfl⟩; simp [carried, nums, copy_list hl]
-
 theorem zeros {n : Usize} : taxes.zeros n = .ok m → m.val = List.replicate n.val 0#u128 := by
   intro run
   have := push_loop (List.range n.val) (·.2.val) (·.1.val) (·.val) (fun _ => 0#u128) ?_ run
   · simpa [List.map_const'] using this
   · rintro ⟨_, _⟩ o; unfold taxes.zeros_loop.body; back
     rintro (⟨h, a, ha, b, hb, rfl⟩ | ⟨h, rfl⟩) <;> simp_all
-
-/-- Whoever carries nothing in. -/
-theorem carry_none {c : taxes.returns.Carry} : taxes.returns.carry_none = .ok c → carry c = Law.Carry.none := by
-  unfold taxes.returns.carry_none taxes.us_year.carry_none taxes.us_year.none_carried taxes.us_year.none_from taxes.canada_year.carry_none; back
-  rintro ⟨_, ⟨_, ⟨_, ⟨v, hv, rfl⟩, rfl⟩, rfl⟩, _, ⟨m, hm, g, hg, rfl⟩, rfl⟩
-  have foreign : (usCarry ⟨⟨⟨⟨v, 0#u128⟩, ⟨v, 0#u128⟩, ⟨v, 0#u128⟩⟩, ⟨⟨v, 0#u128⟩, ⟨v, 0#u128⟩, ⟨v, 0#u128⟩⟩⟩, ⟨0#u128, 0#u128⟩⟩).foreign = fun _ _ => .none := by
-    funext k s; cases k <;> cases s <;> simp [usCarry, perCategory, perSource, carried, US.Carried.none, nums, zeros hv, years]
-  refine (Law.Carry.mk.injEq ..).mpr ⟨(US.Carry.mk.injEq ..).mpr ⟨foreign, rfl⟩, ?_⟩
-  simp [canadaCarry, Canada.Carry.none, forward_eq (n := 7) (l := m) (by simp [zeros hm]), forward_eq (n := 5) (l := g) (by simp [zeros hg]),
-    Forward.none, nums, zeros hm, zeros hg]
 
 theorem copy_canada {c d : taxes.canada_year.Carry} : taxes.canada_year.copy_carry c = .ok d →
     canadaCarry d = canadaCarry c ∧ d.minimum.val = c.minimum.val ∧ d.gifts.val = c.gifts.val := by

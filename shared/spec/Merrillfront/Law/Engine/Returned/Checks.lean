@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Law.Engine.Returned.Carry
+public import Merrillfront.Law.Engine.Returned.US.Carryover
 
 /-!
 # What a run says of its figures
@@ -22,8 +22,8 @@ theorem check_schedule {s : taxes.schedule.Schedule} (run : taxes.schedule.check
     (by rintro i o; runs taxes.schedule.check_loop.body) run
   simp_all [scheduleOk]
 
-theorem check_figures {y : taxes.us.Figures} (run : taxes.us.check_figures y = .ok ()) : figuresOk y := by
-  revert run; unfold taxes.us.check_figures taxes.us.check_filings; back
+theorem check_figures {y : taxes.us.rates.Figures} (run : taxes.us.rates.check_figures y = .ok ()) : figuresOk y := by
+  revert run; unfold taxes.us.rates.check_figures taxes.us.rates.check_filings; back
   rintro ⟨_, ⟨_, a, _, b, c⟩, _, ⟨_, d, _, e, f⟩, _, ⟨_, g, _, h, i⟩, p⟩
   refine ⟨fun f' => ?_, p⟩
   cases f' <;> simp only [perFiling, id, check_schedule, *, and_self]
@@ -45,7 +45,7 @@ structure PersonOk (n : ℕ) (w : taxes.returns.Person) : Prop where
 theorem check_name {o : Option Usize} {n : Usize} {u : Unit} (run : taxes.returns.check_name o n = .ok u) : ∀ q, o = some q → q.val < n.val := by
   cases o <;> revert run <;> unfold taxes.returns.check_name <;> back <;> grind
 
-theorem check_years {c : taxes.PerSource taxes.us.Carried} {u : Unit} (run : taxes.returns.check_years c = .ok u) :
+theorem check_years {c : taxes.PerSource taxes.us.carryover.Carried} {u : Unit} (run : taxes.returns.check_years c = .ok u) :
     ∀ s, Carry.ten (perSource id c s) := by
   revert run; unfold taxes.returns.check_years; back; simp only [UScalar.eq_equiv]
   rintro h s; cases s <;> simp_all [Carry.ten, perSource]

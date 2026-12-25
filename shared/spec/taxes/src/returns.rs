@@ -11,8 +11,10 @@ use crate::canada;
 use crate::canada_year::{self, copy_carry};
 use crate::treaty::{self, Benefit, Included};
 use crate::treaty_year::{self, Year};
-use crate::us::{self, Carried, Figures, Plan};
-use crate::us_year;
+use crate::us;
+use crate::us::carryover::Carried;
+use crate::us::rates::Figures;
+use crate::us::retirement::Plan;
 use crate::{
     shelters, signed, sub, Date, Facts, Flow, Item, Legal, Payment, PerSource, Program, Realized,
     Shelters, Wrapper,
@@ -28,7 +30,7 @@ pub use reading::past59;
 /// (`Carry`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Carry {
-    pub us: us_year::Carry,
+    pub us: us::year::Carry,
     pub canada: canada_year::Carry,
 }
 
@@ -72,7 +74,7 @@ pub struct Input {
 /// contract.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Returns {
-    pub us: Vec<us_year::Assessed>,
+    pub us: Vec<us::year::Assessed>,
     /// By person.
     pub canada: Vec<Option<canada_year::Assessed>>,
     pub carried: Vec<Carry>,
@@ -244,7 +246,7 @@ fn check_years(c: &PerSource<Carried>) {
 /// Refuses an input that means nothing: figures with a rate over 100%, or a
 /// person `check_person` refuses.
 fn check(input: &Input) {
-    us::check_figures(&input.us_figures);
+    us::rates::check_figures(&input.us_figures);
     canada::check_rates(&input.canada_rates);
     let mut p = 0;
     while p < input.people.len() {
@@ -274,7 +276,7 @@ fn all_carried_out(input: &Input, both: &Year) -> Vec<Carry> {
     while p < input.people.len() {
         let carried = &input.people[p].carried;
         out.push(Carry {
-            us: us_year::carries(&both.us, p, &carried.us),
+            us: us::year::carries(&both.us, p, &carried.us),
             canada: canada_out(&both.canada[p], &carried.canada),
         });
         p += 1;
@@ -306,7 +308,7 @@ pub fn refund(r: &Returns) -> u128 {
     let mut sum = 0;
     let mut i = 0;
     while i < r.us.len() {
-        sum += us_year::refund(&r.us[i]);
+        sum += us::year::refund(&r.us[i]);
         i += 1;
     }
     sum
@@ -318,7 +320,7 @@ pub fn us_base(r: &Returns) -> u128 {
     let mut i = 0;
     while i < r.us.len() {
         let u = &r.us[i];
-        sum += us::prior_year(us_year::due(u), u.agi, us::is_separate(u.filing));
+        sum += us::paying::prior_year(us::year::due(u), u.agi, us::rates::is_separate(u.filing));
         i += 1;
     }
     sum
@@ -334,7 +336,7 @@ fn us_due(r: &Returns) -> u128 {
     let mut sum = 0;
     let mut i = 0;
     while i < r.us.len() {
-        sum += us_year::due(&r.us[i]);
+        sum += us::year::due(&r.us[i]);
         i += 1;
     }
     sum
@@ -399,7 +401,7 @@ pub fn settle(input: &Input, r: Returns) -> Assessed {
 /// Nothing carried (`Carry.none`).
 pub fn carry_none() -> Carry {
     Carry {
-        us: us_year::carry_none(),
+        us: us::year::carry_none(),
         canada: canada_year::carry_none(),
     }
 }

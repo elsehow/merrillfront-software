@@ -25,6 +25,16 @@ variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
 
 /-! ## The returns -/
 
+/-- Whoever carries nothing in. -/
+theorem carry_none {c : taxes.returns.Carry} : taxes.returns.carry_none = .ok c → carry c = Law.Carry.none := by
+  unfold taxes.returns.carry_none taxes.us.year.carry_none taxes.us.year.none_carried taxes.canada_year.carry_none; back
+  rintro ⟨_, ⟨_, ⟨a, ha, rfl⟩, rfl⟩, _, ⟨m, hm, g, hg, rfl⟩, rfl⟩
+  have foreign : (usCarry ⟨⟨⟨a, a, a⟩, ⟨a, a, a⟩⟩, ⟨0#u128, 0#u128⟩⟩).foreign = fun _ _ => .none := by
+    funext k s; cases k <;> cases s <;> exact Carry.none_from ha
+  refine (Law.Carry.mk.injEq ..).mpr ⟨(US.Carry.mk.injEq ..).mpr ⟨foreign, rfl⟩, ?_⟩
+  simp [canadaCarry, Canada.Carry.none, Carry.forward_eq (n := 7) (l := m) (by simp [Carry.zeros hm]), Carry.forward_eq (n := 5) (l := g) (by simp [Carry.zeros hg]),
+    Forward.none, nums, Carry.zeros hm, Carry.zeros hg]
+
 theorem canada_out_ {r : Option taxes.canada_year.Assessed} {c o : taxes.canada_year.Carry} : canada_out r c = .ok o →
     canadaCarry o = (r.map canadaAssessed).elim { canadaCarry c with owing := 0 } (·.carries) := by
   unfold canada_out; cases r <;> back

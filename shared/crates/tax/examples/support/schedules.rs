@@ -6,7 +6,7 @@ use std::fmt::Write;
 use tax::engine::figures;
 use taxes::canada::{Fraction, Part, Tapered};
 use taxes::schedule::Schedule;
-use taxes::us::PerFiling;
+use taxes::us::rates::PerFiling;
 
 fn pct(rate: u128, unit: u128) -> String {
     assert_eq!(rate % unit, 0, "rate needs a finer unit than Lean's pct");

@@ -40,7 +40,7 @@ theorem age_ {P : Fin x.people.length} {b : taxes.Date} {a : U128} (hb : g.born 
 
 /-! ## As the US reads it -/
 
-theorem us_received_ (hd : (input x).Describes g us ca) (hq : q.val = P.val) (h : ReportOf g us ca y P) {m : taxes.us.Received} (run : us_received x q y = .ok m) :
+theorem us_received_ (hd : (input x).Describes g us ca) (hq : q.val = P.val) (h : ReportOf g us ca y P) {m : taxes.us.tax_return.Received} (run : us_received x q y = .ok m) :
     receivedValid m ∧ received m = (Returns.american g us (paidIn x g P) ((input x).carried P) P (usLong x g us P) (usShort x g us P)).received := by
   revert run; unfold us_received; back
   rintro ⟨who, hw, wa, hwa, int, hint, di, hdi, gn, hgn, gs, hgs, no, hno, ql, hql, ds, hds, be, hbe, ag, hag, lo, hlo, sg, hsg, sl, hsl, ca', hca, rfl⟩
@@ -79,16 +79,16 @@ theorem us_received_ (hd : (input x).Describes g us ca) (hq : q.val = P.val) (h 
   · rw [gains_ (hg ▸ hd.usShelters) rfl hsg, ← hg]; rfl
   · rw [losses_ (hg ▸ hd.usShelters) rfl hsl, ← hg]; rfl
 
-theorem copy_sources_ {c o : taxes.PerSource taxes.us.Carried} : copy_sources c = .ok o →
+theorem copy_sources_ {c o : taxes.PerSource taxes.us.carryover.Carried} : copy_sources c = .ok o →
     perSource carried o = perSource carried c ∧ ∀ s, Carry.ten (perSource id c s) → Carry.ten (perSource id o s) := by
-  have ten {c d : taxes.us.Carried} (h : taxes.us.copy_carried c = .ok d) : Carry.ten c → Carry.ten d := by
-    revert h; unfold taxes.us.copy_carried Carry.ten; back; rintro ⟨l, hl, rfl⟩; rw [Carry.copy_list hl]; exact id
+  have ten {c d : taxes.us.carryover.Carried} (h : taxes.us.carryover.copy_carried c = .ok d) : Carry.ten c → Carry.ten d := by
+    revert h; unfold taxes.us.carryover.copy_carried Carry.ten; back; rintro ⟨l, hl, rfl⟩; rw [Carry.copy_list hl]; exact id
   unfold copy_sources; back; rintro ⟨a, ha, b, hb, c, hc, rfl⟩
   refine ⟨?_, fun s => ?_⟩
   · funext s; cases s; exacts [Carry.copy_carried ha, Carry.copy_carried hb, Carry.copy_carried hc]
   · cases s; exacts [ten ha, ten hb, ten hc]
 
-theorem american_ (hd : (input x).Describes g us ca) (hn : Named x) (hq : q.val = P.val) (hy : ReportOf g us ca y P) {o : taxes.us_year.Member} :
+theorem american_ (hd : (input x).Describes g us ca) (hn : Named x) (hq : q.val = P.val) (hy : ReportOf g us ca y P) {o : taxes.us.year.Member} :
     american x q y = .ok o → USYear.MemberOf o (Returns.american g us (paidIn x g P) ((input x).carried P) P (usLong x g us P) (usShort x g us P)) := by
   unfold american; back; rintro ⟨w, hw, m, hm, a, ha, b, hb, rfl⟩
   obtain ⟨hv, hm⟩ := us_received_ hd hq hy hm
@@ -162,11 +162,11 @@ theorem residents_ (hd : (input x).Describes g us ca) (hn : Named x) {rs : alloc
     (hr : List.Forall₂ (ReportOf g us ca) rs.val (List.finRange x.people.length)) {o : taxes.treaty_year.Residents} (run : residents x rs = .ok o) :
     TreatyYear.ResidentsOf o fun p => Returns.resident g us ca (paidIn x g p) ((input x).carried p) p (usLong x g us p) (usShort x g us p) (caGain x g ca p) := by
   revert run; unfold residents; back; rintro ⟨a, b, c, d, run, rfl⟩
-  let S := alloc.vec.Vec taxes.us_year.Member × alloc.vec.Vec (Option taxes.canada_year.Member) × alloc.vec.Vec (alloc.vec.Vec (U128 × taxes.treaty.Item)) ×
+  let S := alloc.vec.Vec taxes.us.year.Member × alloc.vec.Vec (Option taxes.canada_year.Member) × alloc.vec.Vec (alloc.vec.Vec (U128 × taxes.treaty.Item)) ×
     alloc.vec.Vec Bool × Usize
   have step (s : S) o (h : residents_loop.body x rs s.1 s.2.1 s.2.2.1 s.2.2.2.1 s.2.2.2.2 = .ok o) : match o with
       | .done y => (List.finRange x.people.length)[s.2.2.2.2.val]? = none ∧ y = (s.1, s.2.1, s.2.2.1, s.2.2.2.1)
-      | .cont s' => ∃ (p : Fin x.people.length) (a : taxes.us_year.Member) (b : Option taxes.canada_year.Member) (c : alloc.vec.Vec (U128 × taxes.treaty.Item))
+      | .cont s' => ∃ (p : Fin x.people.length) (a : taxes.us.year.Member) (b : Option taxes.canada_year.Member) (c : alloc.vec.Vec (U128 × taxes.treaty.Item))
           (d : Bool), ((List.finRange x.people.length)[s.2.2.2.2.val]? = some p ∧ s'.2.2.2.2.val = s.2.2.2.2.val + 1) ∧
           (s'.1.val = s.1.val ++ [a] ∧ s'.2.1.val = s.2.1.val ++ [b] ∧ s'.2.2.1.val = s.2.2.1.val ++ [c] ∧ s'.2.2.2.1.val = s.2.2.2.1.val ++ [d]) ∧
           let R := Returns.resident g us ca (paidIn x g p) ((input x).carried p) p (usLong x g us p) (usShort x g us p) (caGain x g ca p)

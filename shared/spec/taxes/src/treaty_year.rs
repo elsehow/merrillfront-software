@@ -2,8 +2,9 @@
 use crate::canada;
 use crate::canada_year;
 use crate::treaty::{self, Item};
-use crate::us::{self, Figures, Filing, Totals};
-use crate::us_year;
+use crate::us;
+use crate::us::rates::{Figures, Filing};
+use crate::us::tax_return::Totals;
 use crate::{contains, no_income, pick, same_kind, Income, Kind, PerKind, PerSource};
 
 /// What the US tells Canada of a person (`CanadaUS.FromUS`).
@@ -25,7 +26,7 @@ pub struct FromCanada {
 /// whether they are married.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Residents {
-    pub american: Vec<us_year::Member>,
+    pub american: Vec<us::year::Member>,
     pub canadian: Vec<Option<canada_year::Member>>,
     pub arising: Vec<Vec<(u128, Item)>>,
     pub married: Vec<bool>,
@@ -34,7 +35,7 @@ pub struct Residents {
 /// A year's returns (`CanadaUS.Year`), Canada's by person.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Year {
-    pub us: Vec<us_year::Assessed>,
+    pub us: Vec<us::year::Assessed>,
     pub canada: Vec<Option<canada_year::Assessed>>,
 }
 
@@ -76,11 +77,11 @@ fn if_not_citizen(y: &Figures, married: bool, items: &Vec<(u128, Item)>) -> PerK
 }
 
 /// What everyone's year adds to a US return.
-fn all_totals(of: &Vec<us_year::Member>) -> Vec<Totals> {
+fn all_totals(of: &Vec<us::year::Member>) -> Vec<Totals> {
     let mut out = Vec::new();
     let mut p = 0;
     while p < of.len() {
-        out.push(us::member_totals(&of[p].received));
+        out.push(us::tax_return::member_totals(&of[p].received));
         p += 1;
     }
     out
@@ -96,7 +97,7 @@ fn home_tax(
 ) -> PerKind<u128> {
     match group_of(returns, p) {
         None => crate::no_kind(),
-        Some(g) => us_year::home_tax(y, g.1, &pick(each, &g.0), &of.american[p].received),
+        Some(g) => us::year::home_tax(y, g.1, &pick(each, &g.0), &of.american[p].received),
     }
 }
 
@@ -220,14 +221,14 @@ pub fn year(
     returns: &Vec<(Vec<usize>, Filing)>,
     of: &Residents,
 ) -> Year {
-    let us = from_us(y, returns, of);
-    let canada = all_canadian(r, of, &us);
-    let (paid, treaty) = relief(&us, &canada);
+    let told = from_us(y, returns, of);
+    let canada = all_canadian(r, of, &told);
+    let (paid, treaty) = relief(&told, &canada);
     let mut out = Vec::new();
     let mut i = 0;
     while i < returns.len() {
         let g = &returns[i];
-        out.push(us_year::assess(y, g.1, &g.0, &of.american, &paid, &treaty));
+        out.push(us::year::assess(y, g.1, &g.0, &of.american, &paid, &treaty));
         i += 1;
     }
     Year { us: out, canada }

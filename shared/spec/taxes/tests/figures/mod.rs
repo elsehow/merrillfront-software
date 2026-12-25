@@ -4,7 +4,7 @@
 
 use taxes::canada::{self, Fraction, Part, Payroll, Tapered};
 use taxes::schedule::{Band, Schedule};
-use taxes::us::{Exemption, Figures, PerFiling};
+use taxes::us::rates::{Exemption, Figures, PerFiling};
 
 pub fn pct(percent: u128) -> u128 {
     percent * 10000

@@ -75,7 +75,7 @@ fn gains_arise_where_the_tax_on_all_of_them_says() {
 fn capital_gain_limit_examples_before_rate_adjustments() {
     // Reg. §1.904(b)-1(a)(4), Examples 1–3. The other category's net
     // loss does not by itself limit a positive category.
-    use taxes::{schedule::share, us_year::stock_reduction};
+    use taxes::{schedule::share, us::stock_sales::stock_reduction};
     assert_eq!(6000 - stock_reduction(6000, 3000, 2000), 4000);
     let admitted = 500 - stock_reduction(500, 0, 150 - 50);
     let first = share(admitted, 300, 500);

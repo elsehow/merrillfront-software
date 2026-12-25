@@ -2645,13 +2645,13 @@ def figures.canadian
     Source: 'src/figures.rs', lines 161:0-166:1 -/
 def figures.exemption
   (amount : Std.U128) (phase_out_from : Std.U128) :
-  Result taxes.us.Exemption
+  Result taxes.us.rates.Exemption
   := do
   ok { amount, phase_out_from }
 
 /-- [household::figures::american]:
     Source: 'src/figures.rs', lines 83:0-159:1 -/
-def figures.american (l : figures.Level) : Result taxes.us.Figures := do
+def figures.american (l : figures.Level) : Result taxes.us.rates.Figures := do
   let s ←
     lift (Array.to_slice
       (Array.make 6#usize [
@@ -2786,7 +2786,7 @@ def figures.level
     Visibility: public -/
 def figures.figures
   (h : Household) (f : Facts) (year : Std.U32) :
-  Result (taxes.us.Figures × taxes.canada.Rates)
+  Result (taxes.us.rates.Figures × taxes.canada.Rates)
   := do
   let i ← figures.ENACTED - 1#u32
   massert (i <= year)

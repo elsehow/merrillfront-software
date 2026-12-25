@@ -104,37 +104,37 @@ def income (i : taxes.Income) : Income :=
     | .benefits => amounts i.benefits⟩
 
 /-- A Rust category. -/
-def category : taxes.us.Category → US.Category
+def category : taxes.us.foreign_tax_credit.Category → US.Category
   | .Passive => .passive
   | .General => .general
 
 /-- A Rust value per category, as a function of the category. -/
-def perCategory {α β : Type} (f : α → β) (x : taxes.us.PerCategory α) : US.Category → β
+def perCategory {α β : Type} (f : α → β) (x : taxes.us.foreign_tax_credit.PerCategory α) : US.Category → β
   | .passive => f x.passive
   | .general => f x.general
 
 /-- Amounts per category and source. -/
-def baskets (x : taxes.us.PerCategory (taxes.PerSource U128)) : US.Category → Source → ℕ :=
+def baskets (x : taxes.us.foreign_tax_credit.PerCategory (taxes.PerSource U128)) : US.Category → Source → ℕ :=
   perCategory amounts x
 
 /-- A Rust filing. -/
-def filing : taxes.us.Filing → US.Filing
+def filing : taxes.us.rates.Filing → US.Filing
   | .Joint => .joint
   | .Separate => .separate
   | .Other => .other
 
 /-- A Rust value per filing, as a function of the filing. -/
-def perFiling {α β : Type} (f : α → β) (x : taxes.us.PerFiling α) : US.Filing → β
+def perFiling {α β : Type} (f : α → β) (x : taxes.us.rates.PerFiling α) : US.Filing → β
   | .joint => f x.joint
   | .separate => f x.separate
   | .other => f x.other
 
 /-! ## The US -/
 
-def exemption (e : taxes.us.Exemption) : US.Exemption := ⟨e.amount.val, e.phase_out_from.val⟩
+def exemption (e : taxes.us.rates.Exemption) : US.Exemption := ⟨e.amount.val, e.phase_out_from.val⟩
 
 /-- The US's figures. -/
-def figures (y : taxes.us.Figures) : US.Rates where
+def figures (y : taxes.us.rates.Figures) : US.Rates where
   ordinary := perFiling schedule y.ordinary
   capitalGains := perFiling schedule y.capital_gains
   basicDeduction := perFiling (·.val) y.basic_deduction
@@ -144,7 +144,7 @@ def figures (y : taxes.us.Figures) : US.Rates where
   phaseOut := rate y.phase_out
   minimum := perFiling schedule y.minimum
 
-def plan : taxes.us.Plan → US.Plan
+def plan : taxes.us.retirement.Plan → US.Plan
   | .Employer after => .employer after.val
   | .Governmental => .governmental
   | .Ira after => .ira after.val
@@ -152,17 +152,17 @@ def plan : taxes.us.Plan → US.Plan
   | .Canadian value => .canadian value.val
   | .Benefit => .benefit
 
-def distribution (d : taxes.us.Distribution) : US.Distribution :=
+def distribution (d : taxes.us.retirement.Distribution) : US.Distribution :=
   ⟨plan d.plan, d.amount.val, d.investment.val, d.aged, category d.category, source d.source⟩
 
 /-- Capital losses carried. -/
-def losses (l : taxes.us.Losses) : US.Losses := ⟨l.short.val, l.long.val⟩
+def losses (l : taxes.us.capital_loss.Losses) : US.Losses := ⟨l.short.val, l.long.val⟩
 
 /-- A return's capital gains and losses. -/
-def capital (c : taxes.us.Capital) : US.Capital := ⟨c.long_gain.val, c.short_gain.val, c.short.val, c.long.val⟩
+def capital (c : taxes.us.capital_loss.Capital) : US.Capital := ⟨c.long_gain.val, c.short_gain.val, c.short.val, c.long.val⟩
 
 /-- A member's year. Qualified dividends are read as at most the dividends. -/
-def received (m : taxes.us.Received) : US.Received where
+def received (m : taxes.us.tax_return.Received) : US.Received where
   income := income m.income
   qualified s := min (amounts m.qualified s) ((income m.income).amount .dividends s)
   qualified_le _ := Nat.min_le_right _ _
@@ -179,15 +179,15 @@ def received (m : taxes.us.Received) : US.Received where
   shortLoss := m.short_loss.val
 
 /-- A member's year needs no clamping. -/
-def receivedValid (m : taxes.us.Received) : Prop :=
+def receivedValid (m : taxes.us.tax_return.Received) : Prop :=
   ∀ s, amounts m.qualified s ≤ amounts m.income.dividends s
 
-def totals (t : taxes.us.Totals) : US.Totals :=
+def totals (t : taxes.us.tax_return.Totals) : US.Totals :=
   ⟨t.wages.val, t.ordinary.val, t.qualified.val, capital t.capital, t.benefits.val,
     t.investment.val, t.early.val, t.aged.val, baskets t.foreign, baskets t.preferred, t.cash.val,
     t.currency_loss.val, t.foreign_loss.val, t.own_income.val, t.own_gain.val⟩
 
-def owed (o : taxes.us.Owed) : US.Owed :=
+def owed (o : taxes.us.tax_return.Owed) : US.Owed :=
   ⟨o.regular.val, o.credit.val, o.minimum.val, o.niit.val, o.additional.val⟩
 
 /-- A list read as ten years long: cut to ten, or filled with nothing. -/
@@ -200,11 +200,11 @@ theorem years_eq {n : ℕ} {l : List ℕ} (long : l.length = n) : years n l = l 
   simp [years, ← long]
 
 /-- Unused foreign tax carried, ten years of it. -/
-def carried (c : taxes.us.Carried) : US.Carried := ⟨years 10 (nums c.left), length_years _ _, c.room.val⟩
+def carried (c : taxes.us.carryover.Carried) : US.Carried := ⟨years 10 (nums c.left), length_years _ _, c.room.val⟩
 
-def year (y : taxes.us.Year) : US.Year := ⟨y.limit.val, y.paid.val⟩
+def year (y : taxes.us.carryover.Year) : US.Year := ⟨y.limit.val, y.paid.val⟩
 
-def moved (m : taxes.us.Moved) : US.Moved := ⟨m.unused.val, m.absorbed.val, m.back.val, m.expired.val⟩
+def moved (m : taxes.us.carryover.Moved) : US.Moved := ⟨m.unused.val, m.absorbed.val, m.back.val, m.expired.val⟩
 
 /-! ## Canada -/
 
@@ -250,7 +250,7 @@ def canadaRatesOk (r : taxes.canada.Rates) : Prop :=
   partOk r.federal ∧ partOk r.province ∧ r.payroll.base.val ≤ 1000000 ∧ r.payroll.first.val ≤ 1000000 ∧
     r.payroll.second.val ≤ 1000000 ∧ r.payroll.ei.val ≤ 1000000
 
-def figuresOk (y : taxes.us.Figures) : Prop :=
+def figuresOk (y : taxes.us.rates.Figures) : Prop :=
   (∀ f, scheduleOk (perFiling id y.ordinary f) ∧ scheduleOk (perFiling id y.capital_gains f) ∧
     scheduleOk (perFiling id y.minimum f)) ∧ y.phase_out.val ≤ 1000000
 
@@ -340,7 +340,7 @@ def shelters (s : taxes.Shelters) : Wrapper → Bool
 /-- An account's wrapper, ordinary past the end. -/
 def wrappers (w : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : Wrapper := (w.val.map wrapper).getD a .ordinary
 
-def usCarry (c : taxes.us_year.Carry) : US.Carry := ⟨perCategory (perSource carried) c.foreign, losses c.losses⟩
+def usCarry (c : taxes.us.year.Carry) : US.Carry := ⟨perCategory (perSource carried) c.foreign, losses c.losses⟩
 
 def canadaCarry (c : taxes.canada_year.Carry) : Canada.Carry :=
   ⟨forward 7 c.minimum, c.rrsp_room.val, c.losses.val, forward 5 c.gifts, c.owing.val⟩
@@ -381,15 +381,15 @@ def input (x : taxes.returns.Input) : Engine.Input where
 
 /-! ### The US's -/
 
-def usMember (x : taxes.us_year.Member) : US.Member := ⟨received x.received, perCategory (perSource carried) x.foreign⟩
+def usMember (x : taxes.us.year.Member) : US.Member := ⟨received x.received, perCategory (perSource carried) x.foreign⟩
 
 /-- Tax paid abroad. -/
 def usForeign (x : taxes.Income) : US.Foreign := (income x).amount
 
-def sourced (r : taxes.us_year.Sourced) : StockSales.Sourced := ⟨amounts r.gain, amounts r.long, r.foreign_loss.val, r.domestic_loss.val⟩
+def sourced (r : taxes.us.stock_sales.Sourced) : StockSales.Sourced := ⟨amounts r.gain, amounts r.long, r.foreign_loss.val, r.domestic_loss.val⟩
 
 /-- A US return, its people among `n`. -/
-def usAssessed (n : ℕ) (r : taxes.us_year.Assessed) : US.Assessed (Fin n) :=
+def usAssessed (n : ℕ) (r : taxes.us.year.Assessed) : US.Assessed (Fin n) :=
   ⟨r.members.val.filterMap (person n), filing r.filing, owed r.owed, r.agi.val,
     r.carried.val.filterMap fun m => (person n m.1).map (·, perCategory (perSource fun x => (carried x.1, moved x.2)) m.2),
     r.losses.val.filterMap fun m => (person n m.1).map (·, losses m.2)⟩

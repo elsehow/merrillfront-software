@@ -2,13 +2,13 @@ module
 
 public import Merrillfront.Law.Engine.Returned.CanadaYear
 public import Merrillfront.Law.Engine.Returned.Reading
-public import Merrillfront.Law.Engine.Returned.USYear
+public import Merrillfront.Law.Engine.Returned.US.Year
 public import Merrillfront.Law.Treaty.Year
 
 /-!
 # Whatever the Rust's treaty year is, it is the law's
 
-One lemma for each function of `treaty_year.rs`, and `year_` for a year's returns.
+One lemma for each function of `treaty_year.rs`, and those of `treaty.rs`'s tax on someone who is no citizen; and `year_` for a year's returns.
 -/
 
 @[expose] public section
@@ -42,6 +42,57 @@ structure ResidentsOf (r : Residents) (O : Fin n → CanadaUS.Resident) : Prop w
 def fromUs (u : FromUs) : CanadaUS.FromUS := ⟨kinds u.tax, kinds u.if_not_citizen⟩
 def fromCanada (c : FromCanada) : CanadaUS.FromCanada := ⟨(income c.tax).amount, kinds c.deduction⟩
 
+/-! ## What the US would tax someone who is no citizen -/
+
+section NonCitizen
+
+variable {xs : alloc.vec.Vec (U128 × taxes.treaty.Item)} {i : Usize} {v : U128}
+
+theorem fixed_from : taxes.treaty.fixed_from xs i = .ok v → v.val = (((xs.val.drop i.val).map paidItem).map fun
+    | (gross, .dividends _) | (gross, .pensions _ true) => min (CanadaUS.fixedRate.of gross) (CanadaUS.dividendCap.of gross)
+    | (gross, .pensions _ false) => CanadaUS.fixedRate.of gross
+    | _ => 0).sum := by
+  generalize h : xs.val.drop i.val = l
+  induction l generalizing i v with
+  | nil =>
+    have : xs.val.length ≤ i.val := by simpa using h
+    rw [taxes.treaty.fixed_from]; back; rintro (⟨_, _⟩ | ⟨_, rfl⟩) <;> first | omega | rfl
+  | cons x rest ih =>
+    obtain ⟨hx, tl⟩ := drop_cons h
+    rw [taxes.treaty.fixed_from]; back
+    rintro (⟨_, g, k, hx', w, hw, j, hj, r, hr, hv⟩ | ⟨h, _⟩)
+    · have := ih (by rw [hj]; exact tl) hr
+      obtain rfl : x = (g, k) := by simp_all
+      revert hw; cases k <;> back <;> grind [paidItem, treatyItem, CanadaUS.fixedRate, CanadaUS.dividendCap, Rate.of_eq]
+    · have := (List.getElem?_eq_some_iff.mp hx).1; omega
+
+theorem wages_from : taxes.treaty.wages_from xs i = .ok v → v.val = (((xs.val.drop i.val).map paidItem).map fun | (gross, .wages ..) => gross | _ => 0).sum := by
+  generalize h : xs.val.drop i.val = l
+  induction l generalizing i v with
+  | nil =>
+    have : xs.val.length ≤ i.val := by simpa using h
+    rw [taxes.treaty.wages_from]; back; rintro (⟨_, _⟩ | ⟨_, rfl⟩) <;> first | omega | rfl
+  | cons x rest ih =>
+    obtain ⟨hx, tl⟩ := drop_cons h
+    rw [taxes.treaty.wages_from]; back
+    rintro (⟨_, g, k, hx', w, hw, j, hj, r, hr, hv⟩ | ⟨h, _⟩)
+    · have := ih (by rw [hj]; exact tl) hr
+      obtain rfl : x = (g, k) := by simp_all
+      revert hw; cases k <;> back <;> grind [paidItem, treatyItem]
+    · have := (List.getElem?_eq_some_iff.mp hx).1; omega
+
+theorem non_citizen_tax {Y : US.Rates} {y : taxes.us.rates.Figures} (h : USA.FiguresOf Y y) {married : Bool} : taxes.treaty.non_citizen_tax y married xs = .ok v →
+    v.val = CanadaUS.nonCitizenTax Y married (xs.val.map paidItem) := by
+  unfold taxes.treaty.non_citizen_tax; back
+  rintro ⟨a, ha, f, hf, S, hs, b, hb, w, hw, hv⟩
+  have hf : filing f = US.nonresidentFiling married := by revert hf; cases married <;> runs taxes.us.nonresident.nonresident_filing filing, US.nonresidentFiling
+  obtain ⟨ok, -, -, -, e, -⟩ := USA.fields (f := f) h
+  have hs : S = perFiling id y.ordinary (filing f) := by revert hs; cases f <;> runs taxes.us.rates.filed perFiling, filing
+  have ht := CA.tax (hs ▸ ok) hw; rw [hs, ← e, hf, wages_from hb] at ht
+  rw [hv, fixed_from ha, ht]; rfl
+
+end NonCitizen
+
 /-! ## What the US tells Canada -/
 
 theorem of_kind_ {v o : alloc.vec.Vec (U128 × taxes.treaty.Item)} {k : taxes.Kind} : of_kind v k = .ok o →
@@ -63,23 +114,23 @@ theorem of_kind_ {v o : alloc.vec.Vec (U128 × taxes.treaty.Item)} {k : taxes.Ki
       revert ho; grind [push_inv, paidItem]
     · simpa using h
 
-theorem if_not_citizen_ {y : taxes.us.Figures} {Y : US.Rates} (hf : USA.FiguresOf Y y) {b : Bool} {v : alloc.vec.Vec (U128 × taxes.treaty.Item)}
+theorem if_not_citizen_ {y : taxes.us.rates.Figures} {Y : US.Rates} (hf : USA.FiguresOf Y y) {b : Bool} {v : alloc.vec.Vec (U128 × taxes.treaty.Item)}
     {o : taxes.PerKind U128} : if_not_citizen y b v = .ok o →
     kinds o = fun k => CanadaUS.nonCitizenTax Y b ((v.val.map paidItem).filter (·.2.kind = k)) := by
   have one {k : taxes.Kind} {w a} (h : of_kind v k = .ok w) (ha : taxes.treaty.non_citizen_tax y b w = .ok a) :
       a.val = CanadaUS.nonCitizenTax Y b ((v.val.map paidItem).filter (·.2.kind = kind k)) := by
-    rw [USA.non_citizen_tax hf ha, ← of_kind_ h]; rfl
+    rw [non_citizen_tax hf ha, ← of_kind_ h]
   unfold if_not_citizen; back; rintro ⟨a, ha, i, hi, a1, ha1, i1, hi1, a2, ha2, i2, hi2, a3, ha3, i3, hi3, a4, ha4, i4, hi4, a5, ha5, i5, hi5, rfl⟩
   funext k; cases k; exacts [one ha hi, one ha1 hi1, one ha2 hi2, one ha3 hi3, one ha4 hi4, one ha5 hi5]
 
 section Year
 
-variable {Y : US.Rates} {C : Canada.Rates} {y : taxes.us.Figures} {c : taxes.canada.Rates} (hf : USA.FiguresOf Y y) (hc : canadaRatesOk c)
-  {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)} {G : List (List (Fin n) × US.Filing)} (hg : gs.val.map grouped = G.map lawGroup)
+variable {Y : US.Rates} {C : Canada.Rates} {y : taxes.us.rates.Figures} {c : taxes.canada.Rates} (hf : USA.FiguresOf Y y) (hc : canadaRatesOk c)
+  {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.rates.Filing)} {G : List (List (Fin n) × US.Filing)} (hg : gs.val.map grouped = G.map lawGroup)
   {r : Residents} {O : Fin n → CanadaUS.Resident} (hr : ResidentsOf r O)
 
 include hr in
-theorem all_totals_ {o : alloc.vec.Vec taxes.us.Totals} (run : all_totals r.american = .ok o) :
+theorem all_totals_ {o : alloc.vec.Vec taxes.us.tax_return.Totals} (run : all_totals r.american = .ok o) :
     Table o.val totals fun p => (O p).american.received.totals := by
   refine table_loop (List.finRange n) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
   have len : r.american.val.length = n := by simpa using hr.american.length_eq
@@ -90,7 +141,7 @@ theorem all_totals_ {o : alloc.vec.Vec taxes.us.Totals} (run : all_totals r.amer
   · exact ⟨by simpa [len] using h, rfl⟩
 
 include hf hg hr in
-theorem home_tax_ {each : alloc.vec.Vec taxes.us.Totals} (he : Table each.val totals fun p => (O p).american.received.totals) {q : Usize} {P : Fin n}
+theorem home_tax_ {each : alloc.vec.Vec taxes.us.tax_return.Totals} (he : Table each.val totals fun p => (O p).american.received.totals) {q : Usize} {P : Fin n}
     (hq : q.val = P.val) {o : taxes.PerKind U128} : home_tax y gs r each q = .ok o → kinds o = (CanadaUS.fromUS Y G O P).tax := by
   unfold home_tax; back; rintro ⟨w, hw, h⟩
   have hw := group_of_ hg hq hw
@@ -210,7 +261,7 @@ theorem relief_ {us : alloc.vec.Vec FromUs} {ca : alloc.vec.Vec (Option taxes.ca
 
 include hf hg hr in
 theorem us_returns_ {paid : alloc.vec.Vec taxes.Income} {treaty : alloc.vec.Vec U128} {F : Fin n → US.Foreign} {T : Fin n → ℕ} (hp : Table paid.val usForeign F)
-    (ht : Table treaty.val (·.val) T) {o : alloc.vec.Vec taxes.us_year.Assessed} (run : year_loop y gs r paid treaty (alloc.vec.Vec.new _) 0#usize = .ok o) :
+    (ht : Table treaty.val (·.val) T) {o : alloc.vec.Vec taxes.us.year.Assessed} (run : year_loop y gs r paid treaty (alloc.vec.Vec.new _) 0#usize = .ok o) :
     List.Forall₂ (fun a g => usAssessed n a = US.assess Y g.2 g.1 (fun p => (O p).american) F T ∧ ∀ m ∈ a.carried.val, m.1.val < n) o.val G := by
   refine table_loop G (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
   rintro ⟨out, i⟩ o; unfold year_loop.body; back

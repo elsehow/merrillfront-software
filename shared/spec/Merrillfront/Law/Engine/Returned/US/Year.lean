@@ -1,37 +1,39 @@
 module
 
-public import Merrillfront.Law.Engine.Returned.Carry
 public import Merrillfront.Law.Engine.Returned.People
+public import Merrillfront.Law.Engine.Returned.US.Carryover
+public import Merrillfront.Law.Engine.Returned.US.StockSales
+public import Merrillfront.Law.Engine.Returned.US.TaxReturn
 
 /-!
 # Whatever the Rust's US return is, it is the law's
 
-One lemma for each function of `us_year.rs`: `home_tax_` for the tax before
+One lemma for each function of `us/year.rs`: `home_tax_` for the tax before
 any credit, `assess_` for the return, and `carries_` for what someone carries
 out of the year.
 -/
 
 @[expose] public section
 
-open Aeneas Aeneas.Std ControlFlow
+open Aeneas Aeneas.Std ControlFlow taxes.us
 
 namespace Merrillfront.Law.RustTaxes.Returned.USYear
 
-open taxes.us_year People
+open taxes.us.year People
+open taxes.us.stock_sales (Placed Sourced)
+open USA (Bases mine)
 
 attribute [local grind =] UScalar.ofNatCore_val_eq Usize.ofNatCore_val_eq
 
-abbrev Bases := alloc.vec.Vec (taxes.us.PerCategory (taxes.PerSource U128))
-
 /-- `r` is `M`'s year, with qualified dividends among its dividends and ten years of each carried tax. -/
-structure MemberOf (r : taxes.us_year.Member) (M : US.Member) : Prop where
+structure MemberOf (r : year.Member) (M : US.Member) : Prop where
   valid : receivedValid r.received
   ten : ∀ c s, Carry.ten (perSource id (perCategory id r.foreign c) s)
   eq : usMember r = M
 
 /-! ## Before any credit -/
 
-theorem in_us_ {m : taxes.us.Received} {f : taxes.PerKind U128} : in_us m = .ok f → USA.kinds f = fun k => if k = .gains then 0 else (received m).inUS k := by
+theorem in_us_ {m : tax_return.Received} {f : taxes.PerKind U128} : in_us m = .ok f → USA.kinds f = fun k => if k = .gains then 0 else (received m).inUS k := by
   unfold in_us; back; rintro ⟨a, ha, b, hb, rfl⟩
   have ha := USA.count (fun d => if d.source = .us then d.taxable else 0) (by each) ha
   have : US.sumOf ((received m).distributions.filter (·.source = .us)) US.Distribution.taxable = a.val := by
@@ -42,8 +44,8 @@ theorem in_us_ {m : taxes.us.Received} {f : taxes.PerKind U128} : in_us m = .ok 
     | cons d l ih => by_cases h : d.source = .us <;> simp_all [US.sumOf]
   funext k; cases k <;> simp [US.Received.inUS, this, perKind, hb] <;> rfl
 
-theorem home_tax_ {y : taxes.us.Figures} {Y : US.Rates} (hf : USA.FiguresOf Y y) {f : taxes.us.Filing} {each : alloc.vec.Vec taxes.us.Totals}
-    {ms : List US.Received} (he : each.val.map totals = ms.map US.Received.totals) {m : taxes.us.Received} {o : taxes.PerKind U128} :
+theorem home_tax_ {y : rates.Figures} {Y : US.Rates} (hf : USA.FiguresOf Y y) {f : rates.Filing} {each : alloc.vec.Vec tax_return.Totals}
+    {ms : List US.Received} (he : each.val.map totals = ms.map US.Received.totals) {m : tax_return.Received} {o : taxes.PerKind U128} :
     home_tax y f each m = .ok o → USA.kinds o = US.homeTax Y (filing f) ms (received m) := by
   unfold home_tax; back; rintro ⟨t, ht, a, ha, b, hb, c, hc, r, hr, i, hi, h⟩
   have ht : totals t = US.totals ms := by rw [USA.total ht, US.totals]; exact congrArg (List.foldr US.Totals.add US.Totals.zero) he
@@ -55,9 +57,9 @@ theorem home_tax_ {y : taxes.us.Figures} {Y : US.Rates} (hf : USA.FiguresOf Y y)
 
 theorem gains_arise_ {ab : Bool} {a b : U128} {o : taxes.Source} : gains_arise ab a b = .ok o →
     source o = if US.saleAtHome true ab a.val b.val then (if ab then .resourced else .us) else .canada := by
-  unfold gains_arise taxes.us.sale_at_home; back; cases ab <;> grind [US.saleAtHome, source]
+  unfold gains_arise foreign_tax_credit.sale_at_home; back; cases ab <;> grind [US.saleAtHome, source]
 
-theorem foreign_sources_ {i : taxes.Income} {c : taxes.us.Category} {o : taxes.PerSource U128} : foreign_sources i c = .ok o →
+theorem foreign_sources_ {i : taxes.Income} {c : foreign_tax_credit.Category} {o : taxes.PerSource U128} : foreign_sources i c = .ok o →
     amounts o = US.foreignIn (income i) (category c) := by
   unfold foreign_sources; back; rintro ⟨a, ha, b, hb, d, hd, rfl⟩
   funext s; cases s; exacts [USA.foreign_in ha, USA.foreign_in hb, USA.foreign_in hd]
@@ -74,7 +76,7 @@ theorem placed_ {r : Member} {M : US.Member} (hm : MemberOf r M) {i : taxes.Inco
     rw [gains_arise_ hz, hg]; rfl
   have hg : g.val = (usMember r).gains := hg
   have hs : sourced s = (usMember r).sourced (usForeign i) := by
-    revert hs; unfold taxes.us_year.sourced; back
+    revert hs; unfold year.sourced; back
     rintro ⟨a, ha, b, hb, c, hc, p, hp, q, hq, e, he, h⟩
     have hp := USA.all_at hp; have hq := USA.all_at hq
     have tl : c.val = (received r.received).loss + (received r.received).shortLoss + (received r.received).carried.short + (received r.received).carried.long := by
@@ -91,7 +93,7 @@ theorem placed_ {r : Member} {M : US.Member} (hm : MemberOf r M) {i : taxes.Inco
     funext c' s'
     simp only [US.Member.opening, e, show (usMember r).received = received r.received from rfl, ← hf, ← hg]
     cases c' <;> cases s' <;> simp [baskets, perCategory, amounts, perSource, *]
-  · revert htx; unfold taxes.us_year.taxed; back; rintro ⟨a, ha, b, hb, c, hc, rfl⟩
+  · revert htx; unfold year.taxed; back; rintro ⟨a, ha, b, hb, c, hc, rfl⟩
     have ha := USA.all_at ha; have hb := foreign_sources_ hb; have hc := foreign_sources_ hc
     show baskets _ = (usMember r).taxed (usForeign i)
     funext c' s'
@@ -101,138 +103,6 @@ theorem placed_ {r : Member} {M : US.Member} (hm : MemberOf r M) {i : taxes.Inco
     cases c' <;> cases s' <;> simp [Income.sum, Kind.all, Source.all, US.category, US.sumOf, income, usForeign, amounts, perSource] at ha ⊢ <;> simp [ha]
 
 variable {n : ℕ} {rows : alloc.vec.Vec Placed} {v : alloc.vec.Vec Usize} {i q : Usize} {l : List (Fin n)} {b o : Bases}
-
-/-! ## A return's sales -/
-
-theorem capital_weights_ {a b c d : U128} {w} : capital_weights a b c d = .ok w →
-    (w.1.val, w.2.1.val, w.2.2.1.val, w.2.2.2.val) = StockSales.capitalWeights a.val b.val c.val d.val := by
-  unfold capital_weights stock_reduction; back
-  rintro ⟨s, hs, o, ho, p, hp, t, ht, k, ⟨e, he, hk⟩, a', ha, f, hf, d', hd, c', hc, x, hx, rfl⟩
-  have hf := CA.share hf
-  simp only [StockSales.capitalWeights, StockSales.split, StockSales.reduction, Prod.mk.injEq]
-  have h1 : o.val = a.val - c.val := by omega
-  have h2 : k.val = min (a.val + b.val - c.val) d.val := by omega
-  rw [← h1, ← h2, ← hp, show p.val - k.val = a'.val by omega, ← hf]; omega
-
-/-- A member's sales and credit basis, as the law's allocation reads them. -/
-def mine (r : Placed) : StockSales.Sourced × StockSales.Basket := (sourced r.sourced, baskets r.opening)
-
-theorem gains_from_ {o : taxes.PerSource U128} : gains_from rows i = .ok o →
-    amounts o = fun s => (((rows.val.drop i.val).map mine).map (·.1.gain s)).sum := by
-  generalize h : rows.val.drop i.val = l
-  induction l generalizing i o with
-  | nil => rw [gains_from]; back; have := List.drop_eq_nil_iff.mp h; rintro (⟨h, _⟩ | ⟨_, h⟩); exacts [by omega, USA.nothing h]
-  | cons a l ih =>
-    obtain ⟨ha, hl⟩ := drop_cons h
-    rw [gains_from]; back; rintro (⟨_, b, hb, j, hj, w, hw, h⟩ | ⟨h, _⟩)
-    · obtain rfl : a = b := by simp_all
-      rw [USA.add_sources h, ih (hj ▸ hl) hw]; rfl
-    · exact absurd (List.getElem?_eq_some_iff.mp ha).1 h
-
-theorem losses_from_ {o : U128 × U128} : losses_from rows i = .ok o →
-    let l := (rows.val.drop i.val).map mine
-    o.1.val = (l.map (·.1.foreignLoss)).sum ∧ o.2.val = (l.map (·.1.domesticLoss)).sum := by
-  generalize h : rows.val.drop i.val = l
-  induction l generalizing i o with
-  | nil => rw [losses_from]; back; have := List.drop_eq_nil_iff.mp h; rintro (⟨h, _⟩ | ⟨_, rfl⟩); exacts [by omega, ⟨rfl, rfl⟩]
-  | cons a l ih =>
-    obtain ⟨ha, hl⟩ := drop_cons h
-    rw [losses_from]; back; rintro (⟨_, b, hb, j, hj, c, d, hw, e, he, f, hf, rfl⟩ | ⟨h, _⟩)
-    · obtain rfl : a = b := by simp_all
-      obtain ⟨h1, h2⟩ := ih (hj ▸ hl) hw
-      exact ⟨he.trans (by rw [h1]; rfl), hf.trans (by rw [h2]; rfl)⟩
-    · exact absurd (List.getElem?_eq_some_iff.mp ha).1 h
-
-theorem restore_ {a : taxes.PerSource U128} (run : restore rows a = .ok o) : o.val.map baskets = StockSales.restore (rows.val.map mine) (amounts a) := by
-  have := list_loop rows.val (·.2.2.val) (fun s l y => rows.val.drop s.2.2.val = l →
-    y.val.map baskets = s.2.1.val.map baskets ++ StockSales.restore (l.map mine) (amounts s.1)) ?_ run rfl
-  · simpa using this
-  · rintro ⟨a, out, i⟩ o; unfold restore_loop.body; back
-    rintro (⟨h, m, hm, all, hall, x, hx, y, hy, z, hz, x1, hx1, x2, hx2, y1, hy1, y2, hy2, z1, hz1, z2, hz2, out', ho, x3, hx3, y3, hy3, z3, hz3,
-      j, hj, rfl⟩ | ⟨h, rfl⟩)
-    · refine ⟨m, hm, hj, fun l v ih hl => ?_⟩
-      rw [ih (hj ▸ (drop_cons hl).2), ho, List.map_append, List.append_assoc]; congr 1
-      have hall := gains_from_ hall; rw [hl] at hall
-      simp only [List.map_cons, List.map_nil, List.singleton_append, mine, StockSales.restore, show (sourced m.sourced).gain = amounts m.sourced.gain from rfl] at hall ⊢
-      have admit : ∀ s, amounts ⟨x, y, z⟩ s = share (amounts a s) (amounts m.sourced.gain s) (amounts all s) := by
-        intro s; cases s; exacts [CA.share hx, CA.share hy, CA.share hz]
-      simp only [← congrFun hall, ← admit]
-      refine congrArg₂ _ ?_ (congrArg _ ?_)
-      · funext c s; cases c <;> cases s <;> simp [baskets, perCategory, amounts, perSource, *]
-      · funext s; cases s; exacts [hx3, hy3, hz3]
-    · exact ⟨by simpa using h, by simp [StockSales.restore]⟩
-
-/-! ## Losses applied against other income -/
-
-/-- The columns of the bases a loss is applied against. -/
-def cells : Columns → List (US.Category × Source)
-  | .Ordinary => [(.passive, .canada)]
-  | .Foreign => [(.passive, .resourced), (.general, .canada), (.general, .resourced)]
-  | .Domestic => [(.passive, .us), (.general, .us)]
-
-theorem capacity_ {c : Columns} {b} {y : U128} : capacity c b = .ok y → y.val = StockSales.capacity (cells c) (baskets b) := by
-  cases c <;> unfold capacity <;> back <;> simp [StockSales.capacity, cells, baskets, perCategory, amounts, perSource] <;> grind
-
-theorem reduce_ {a left total x l t : U128} {row : StockSales.Basket} {c : US.Category} {z : Source} (ha : a.val = row c z) :
-    reduce a left total = .ok (x, l, t) → StockSales.reduceCell (row, left.val, total.val) (c, z) = (row.put (c, z) x.val, l.val, t.val) := by
-  unfold reduce; back; rintro ⟨x, hx, y, hy, z, hz, u, hu, w, hw, rfl, rfl, rfl⟩
-  have hy := CA.share hy; simp [StockSales.reduceCell, StockSales.reduceBalance, hz, hu, hw, hy, hx, ← ha]
-
-theorem reduce_row_ {c : Columns} {b o} {left total : U128} : reduce_row c b left total = .ok o →
-    (baskets o.1, o.2.1.val, o.2.2.val) = StockSales.reduceRow (cells c) (baskets b) left.val total.val := by
-  cases c <;> unfold reduce_row <;> back <;> simp only [StockSales.reduceRow, cells, List.foldl_cons, List.foldl_nil]
-  · rintro ⟨x, l, t, h, rfl⟩; rw [reduce_ rfl h]
-    congr 1; funext c s; cases c <;> cases s <;> rfl
-  · rintro ⟨x, l, t, h, y, l', t', h', z, l'', t'', h'', rfl⟩; rw [reduce_ rfl h, reduce_ rfl h', reduce_ rfl h'']
-    congr 1; funext c s; cases c <;> cases s <;> rfl
-  · rintro ⟨x, l, t, h, y, l', t', h', rfl⟩; rw [reduce_ rfl h, reduce_ rfl h']
-    congr 1; funext c s; cases c <;> cases s <;> rfl
-
-theorem capacity_from_ {c : Columns} {y : U128} : capacity_from c b i = .ok y →
-    y.val = (((b.val.drop i.val).map baskets).map (StockSales.capacity (cells c))).sum := by
-  generalize h : b.val.drop i.val = l
-  induction l generalizing i y with
-  | nil => rw [capacity_from]; back; have := List.drop_eq_nil_iff.mp h; rintro (⟨h, _⟩ | ⟨_, rfl⟩); exacts [by omega, rfl]
-  | cons a l ih =>
-    obtain ⟨ha, hl⟩ := drop_cons h
-    rw [capacity_from]; back; rintro (⟨_, a', ha', m, hm, j, hj, w, hw, h⟩ | ⟨h, _⟩)
-    · obtain rfl : a = a' := by simp_all
-      rw [h, ih (hj ▸ hl) hw, capacity_ hm]; rfl
-    · exact absurd (List.getElem?_eq_some_iff.mp ha).1 h
-
-theorem reduce_across_ {c : Columns} {left r : U128} (run : reduce_across c b left = .ok (o, r)) :
-    let law := StockSales.reduceAcross (cells c) (b.val.map baskets) left.val
-    o.val.map baskets = law.1 ∧ r.val = law.2 := by
-  have := list_loop b.val (·.2.2.val) (fun s l (y : Bases × U128) => b.val.drop s.2.2.val = l →
-    let law := StockSales.reduceAcross (cells c) (l.map baskets) s.1.val
-    y.1.val.map baskets = s.2.1.val.map baskets ++ law.1 ∧ y.2.val = law.2) ?_ run rfl
-  · simpa using this
-  · rintro ⟨a, out, i⟩ o; unfold reduce_across_loop.body; back
-    rintro (⟨h, t, ht, m, hm, m', a', t', hrow, out', ho, j, hj, rfl⟩ | ⟨h, rfl⟩)
-    · refine ⟨m, hm, hj, fun l v ih hl => ?_⟩
-      have ht := capacity_from_ ht; rw [hl] at ht
-      have hrow := reduce_row_ hrow
-      obtain ⟨h1, h2⟩ := ih (hj ▸ (drop_cons hl).2)
-      rw [h1, h2, ho]; simp only [List.map_cons, StockSales.reduceAcross] at ht ⊢
-      simp only [← ht, ← hrow]; simp
-    · exact ⟨by simpa using h, by simp [StockSales.reduceAcross]⟩
-
-/-! ## The allocation -/
-
-theorem allocate_ {f : taxes.us.Filing} : allocate f rows = .ok o → o.val.map baskets = StockSales.allocate (filing f) (rows.val.map mine) := by
-  unfold allocate; back
-  rintro ⟨f, d, hl, c, hc, a, ha, s1, hs1, s2, hs2, ll, hll, s3, hs3, u, hu, fo, hfo, dom, hdom, nt, hnt, w1, w2, w3, w4, hw, adm, hadm, re, hre,
-    b1, r1, h1', b2, r2, h2', r3, hr3, b4, r4, h4, rfl⟩
-  obtain ⟨h1, h2⟩ := losses_from_ hl; have hga := gains_from_ ha
-  simp only [UScalar.ofNatCore_val_eq, List.drop_zero] at h1 h2 hga
-  have at_ s : ((rows.val.map mine).map (·.1.gain s)).sum = amounts a s := (congrFun hga s).symm
-  have hll := USA.loss_limit hll; have hfo := CA.share hfo; have hw := capital_weights_ hw
-  have hre := restore_ hre
-  obtain ⟨e1, e1'⟩ := reduce_across_ h1'; obtain ⟨e2, e2'⟩ := reduce_across_ h2'; obtain ⟨e3, -⟩ := reduce_across_ h4
-  simp only [StockSales.allocate, ← h1, ← h2, ← hc, at_]
-  simp only [show amounts a .us = a.us.val from rfl, show amounts a .canada = a.canada.val from rfl, show amounts a .resourced = a.resourced.val from rfl,
-    ← hll, ← hs1, ← hs2, ← hs3, ← hu, ← hfo, ← hdom, ← hnt, ← hw, ← hadm]
-  rw [e3, hr3, e2, e2', e1, e1', hre]; rfl
 
 /-! ## A return's members -/
 
@@ -260,9 +130,9 @@ theorem all_placed_ (hv : Names v.val l) : all_placed of v paid = .ok rows → r
 omit hO in
 /-- What a return reads of a member. -/
 theorem totals_ {r : Member} {M : US.Member} {f : US.Foreign} (hm : MemberOf r M) {z : Sourced} (hz : RustTaxes.sourced z = M.sourced f)
-    {b : taxes.us.PerCategory (taxes.PerSource U128)} {o : taxes.us.Totals} : taxes.us_year.totals r.received z b = .ok o → RustTaxes.totals o = M.totals f (baskets b) := by
+    {b : foreign_tax_credit.PerCategory (taxes.PerSource U128)} {o : tax_return.Totals} : year.totals r.received z b = .ok o → RustTaxes.totals o = M.totals f (baskets b) := by
   obtain ⟨hv, -, rfl⟩ := hm
-  unfold taxes.us_year.totals; back; rintro ⟨a, ha, c, hc, t, ht, rfl⟩
+  unfold year.totals; back; rintro ⟨a, ha, c, hc, t, ht, rfl⟩
   have ht := USA.member_totals hv ht; have ha := USA.add_sources ha; have hc := USA.nothing hc
   have pr : baskets ⟨a, c⟩ = fun c s => if c = .passive then (received r.received).qualified s + (RustTaxes.sourced z).long s else 0 := by
     funext c' s'; cases c'
@@ -272,11 +142,11 @@ theorem totals_ {r : Member} {M : US.Member} {f : US.Foreign} (hm : MemberOf r M
   rw [show (usMember r).received = received r.received from rfl, ← ht, ← pr]; rfl
 
 /-- **What a return reads of each of its members**, and that it reads them all. -/
-theorem each_ (hv : Names v.val l) (hr : rows.val.map placedRow = l.map fun p => lawRow (O p) (F p)) {f : taxes.us.Filing} {o : alloc.vec.Vec taxes.us.Totals}
+theorem each_ (hv : Names v.val l) (hr : rows.val.map placedRow = l.map fun p => lawRow (O p) (F p)) {f : rates.Filing} {o : alloc.vec.Vec tax_return.Totals}
     (run : each of v rows f = .ok o) : let law := US.Assessed.each (filing f) l O F
       o.val.map RustTaxes.totals = law.map (·.2) ∧ law.map (·.1) = l := by
   revert run; unfold each; back; rintro ⟨b, hb, run⟩
-  have hb := allocate_ hb
+  have hb := USA.allocate_ hb
   have : rows.val.map mine = l.map fun p => ((O p).sourced (F p), (O p).opening (F p)) := by
     have := congrArg (List.map fun r => (r.1, r.2.1)) hr; rw [List.map_map, List.map_map] at this; exact this
   rw [this] at hb; unfold US.Assessed.each; dsimp only; rw [← hb]
@@ -300,8 +170,8 @@ end
 
 /-! ## Carried foreign tax -/
 
-variable {each : alloc.vec.Vec taxes.us.Totals} {lim : taxes.us.PerCategory (taxes.PerSource U128)} {p : Usize} {A P : Fin n}
-  {c : taxes.us.Category} {s : taxes.Source} {k : List (Fin n)}
+variable {each : alloc.vec.Vec tax_return.Totals} {lim : foreign_tax_credit.PerCategory (taxes.PerSource U128)} {p : Usize} {A P : Fin n}
+  {c : foreign_tax_credit.Category} {s : taxes.Source} {k : List (Fin n)}
 
 local notation "Tax" => fun p => US.Member.taxed (O p) (F p)
 
@@ -309,14 +179,14 @@ local notation "Tax" => fun p => US.Member.taxed (O p) (F p)
 def paidOn (paid : StockSales.Basket) (c : US.Category) (s : Source) : ℕ :=
   if s = .us then 0 else paid c s + if s = .canada then paid c .us else 0
 
-theorem year_in_ {r : Placed} {a : U128} {y : taxes.us.Year} : year_in r c s a = .ok y →
+theorem year_in_ {r : Placed} {a : U128} {y : carryover.Year} : year_in r c s a = .ok y →
     year y = ⟨a.val, paidOn (baskets r.taxed) (category c) (source s)⟩ := by
   cases s <;> unfold year_in <;> back
   · rintro rfl; rfl
   · rintro ⟨u, hu, w, hw, t, ht, rfl⟩; simp [year, paidOn, source, ht, USA.basket hu, USA.basket hw]
   · rintro ⟨u, hu, rfl⟩; simp [year, paidOn, source, USA.basket hu]
 
-theorem carried_in_ (hO : List.Forall₂ (fun r p => MemberOf r (O p)) of.val (List.finRange n)) {y : taxes.us.Carried} (hp : p.val = P.val) :
+theorem carried_in_ (hO : List.Forall₂ (fun r p => MemberOf r (O p)) of.val (List.finRange n)) {y : carryover.Carried} (hp : p.val = P.val) :
     carried_in of p c s = .ok y → Carry.ten y ∧ carried y = (O P).foreign (category c) (source s) := by
   unfold carried_in; back; rintro ⟨w, hw, t, ht, h⟩; rw [hp] at hw
   obtain ⟨-, ok, e⟩ := table_at (p := P) hO hw
@@ -326,13 +196,13 @@ theorem carried_in_ (hO : List.Forall₂ (fun r p => MemberOf r (O p)) of.val (L
 
 /-- What the first or second of a return's members paid Canada. -/
 theorem year_at (hr : rows.val.map (baskets ·.taxed) = k.map Tax) {j : ℕ} {r : Placed} (h : rows.val[j]? = some r)
-    (hP : k[j]? = some P) {a : U128} {y : taxes.us.Year} (hy : year_in r c s a = .ok y) :
+    (hP : k[j]? = some P) {a : U128} {y : carryover.Year} (hy : year_in r c s a = .ok y) :
     year y = ⟨a.val, paidOn (Tax P) (category c) (source s)⟩ := by
   obtain ⟨Q, hQ, e⟩ := read_at hr h; obtain rfl : P = Q := by simp_all
   rw [year_in_ hy, e]
 
 theorem moved_one (hO : List.Forall₂ (fun r p => MemberOf r (O p)) of.val (List.finRange n)) (hv : Names v.val [A]) (hr : rows.val.map (baskets ·.taxed) = [A].map Tax) {first : Bool}
-    {o : taxes.us.Carried × taxes.us.Moved} {L : StockSales.Basket} (hl : baskets lim = L) : moved_in of rows each v lim first c s = .ok o →
+    {o : carryover.Carried × carryover.Moved} {L : StockSales.Basket} (hl : baskets lim = L) : moved_in of rows each v lim first c s = .ok o →
     (carried o.1, moved o.2) = ((O A).foreign (category c) (source s)).year ⟨L (category c) (source s), paidOn (Tax A) (category c) (source s)⟩ := by
   have one : v.val.length = 1 := by simpa using congrArg List.length hv
   unfold moved_in; back; simp only [UScalar.eq_equiv]
@@ -347,12 +217,12 @@ def both (L : StockSales.Basket) (T U : US.Totals) (tax : Fin n → StockSales.B
   let shares := US.limitShares (L c s) (T.foreign c s) (U.foreign c s)
   US.Carried.couple ((O A).foreign c s) ((O A').foreign c s) ⟨shares.1, paidOn (tax A) c s⟩ ⟨shares.2, paidOn (tax A') c s⟩
 
-theorem pair_at {T U : US.Totals} (he : each.val.map totals = [T, U]) {t u : taxes.us.Totals} (ht : each.val[(0#usize).val]? = some t)
+theorem pair_at {T U : US.Totals} (he : each.val.map totals = [T, U]) {t u : tax_return.Totals} (ht : each.val[(0#usize).val]? = some t)
     (hu : each.val[(1#usize).val]? = some u) : totals t = T ∧ totals u = U := by
   generalize each.val = w at *; rcases w with _ | ⟨a, _ | ⟨b, _⟩⟩ <;> simp_all
 
 theorem moved_two (hO : List.Forall₂ (fun r p => MemberOf r (O p)) of.val (List.finRange n)) {A' : Fin n} (hv : Names v.val [A, A']) (hr : rows.val.map (baskets ·.taxed) = [A, A'].map Tax)
-    {T U : US.Totals} (he : each.val.map totals = [T, U]) {first : Bool} {o : taxes.us.Carried × taxes.us.Moved} {L : StockSales.Basket} (hl : baskets lim = L) :
+    {T U : US.Totals} (he : each.val.map totals = [T, U]) {first : Bool} {o : carryover.Carried × carryover.Moved} {L : StockSales.Basket} (hl : baskets lim = L) :
     moved_in of rows each v lim first c s = .ok o → let r := both (O := O) L T U Tax A A' (category c) (source s)
       (carried o.1, moved o.2) = if first then (r.1.1, r.2.1) else (r.1.2, r.2.2) := by
   have two : v.val.length = 2 := by simpa using congrArg List.length hv
@@ -364,14 +234,14 @@ theorem moved_two (hO : List.Forall₂ (fun r p => MemberOf r (O p)) of.val (Lis
   obtain ⟨t1, hc1⟩ := carried_in_ hO e hc1; obtain ⟨t2, hc2⟩ := carried_in_ hO e' hc2
   obtain ⟨hT, hU⟩ := pair_at he ht ht'
   have hs : (s1.val, s2.val) = US.limitShares (L (category c) (source s)) (T.foreign (category c) (source s)) (U.foreign (category c) (source s)) := by
-    rw [← hT, ← hU, ← hl]; revert hs; unfold taxes.us.limit_shares; back
+    rw [← hT, ← hU, ← hl]; revert hs; unfold carryover.limit_shares; back
     rintro ⟨i, hi, j, hj, k, hk, rfl, rfl⟩; have := CA.share hj; simp [US.limitShares, hk, this, hi, USA.basket hli, USA.basket hfa, USA.basket hfb, totals]
   have h2 := Carry.couple t1 t2 hcouple
   rw [hc1, hc2, year_at hr hr1 rfl hy1, year_at hr hr2 rfl hy2] at h2
   simp only [both, ← hs, ← h2]; rcases h with ⟨rfl, rfl⟩ | ⟨f, rfl⟩ <;> simp_all
 
 /-- A Rust record of what the year does with a member's carried tax, and what it means. -/
-abbrev MovedAll := taxes.us.PerCategory (taxes.PerSource (taxes.us.Carried × taxes.us.Moved))
+abbrev MovedAll := foreign_tax_credit.PerCategory (taxes.PerSource (carryover.Carried × carryover.Moved))
 
 def readMoved (m : MovedAll) : US.Category → Source → US.Carried × US.Moved := perCategory (perSource fun m => (carried m.1, moved m.2)) m
 
@@ -413,7 +283,7 @@ theorem carried_on_ (hO : List.Forall₂ (fun r p => MemberOf r (O p)) of.val (L
       simp only [ByName, ho', ho, List.map_append, List.map_cons, h1, h2, e, e']; rfl
     · simp [len] at h
 
-theorem losses_on_ {l : taxes.us.Losses} {o : alloc.vec.Vec (Usize × taxes.us.Losses)} : losses_on v l each = .ok o →
+theorem losses_on_ {l : capital_loss.Losses} {o : alloc.vec.Vec (Usize × capital_loss.Losses)} : losses_on v l each = .ok o →
     ByName o.val losses (US.Assessed.lossesOn E (losses l)) := by
   have len : v.val.length = k.length := by simpa using congrArg List.length hv
   unfold losses_on; back; simp only [UScalar.eq_equiv]
@@ -467,7 +337,7 @@ theorem names_ {o : alloc.vec.Vec Usize} (run : names v = .ok o) : o.val = v.val
   · simp
   · rintro ⟨_, _⟩ o; runs names_loop.body
 
-theorem basket_limits_ {Y : US.Rates} {f : US.Filing} {t : US.Totals} {a : U128} {l : taxes.us.Limit} {o : taxes.PerSource U128} (ha : a.val = US.regularTax Y f t)
+theorem basket_limits_ {Y : US.Rates} {f : US.Filing} {t : US.Totals} {a : U128} {l : tax_return.Limit} {o : taxes.PerSource U128} (ha : a.val = US.regularTax Y f t)
     (hw : l.whole.val = US.limitWhole Y f t t.preferredIn) (hi : baskets l.income = US.limitIncome Y f t t.preferredIn) :
     basket_limits a l c = .ok o → amounts o = US.basketLimit Y f t (category c) := by
   unfold basket_limits; back; rintro ⟨u, hu, w, hw', u', hu', w', hw'', rfl⟩
@@ -476,7 +346,7 @@ theorem basket_limits_ {Y : US.Rates} {f : US.Filing} {t : US.Totals} {a : U128}
 
 include hO hF hT in
 /-- **Whatever `assess` returns is the law's**, and what it carries is its members'. -/
-theorem assess_ {y : taxes.us.Figures} {Y : US.Rates} (hf : USA.FiguresOf Y y) (hv : Names v.val k) {f : taxes.us.Filing} {o : Assessed} :
+theorem assess_ {y : rates.Figures} {Y : US.Rates} (hf : USA.FiguresOf Y y) (hv : Names v.val k) {f : rates.Filing} {o : Assessed} :
     assess y f v of paid treaty = .ok o → usAssessed n o = US.assess Y (filing f) k O F T ∧ ∀ m ∈ o.carried.val, m.1.val < n := by
   unfold assess; back
   rintro ⟨_, h1, _, h2, rows, hrows, each, heach, t, ht, reg, hreg, l, hl, lp, hlp, lg, hlg, moved, hmoved, pp, hpp, pg, hpg, tr, htr, tc, htc, ns, hy, ow, how',
@@ -547,7 +417,7 @@ theorem moved_of_ {P : Fin n} (hp : p.val = P.val) {o : Option MovedAll} (run : 
     | some m => revert h'; back; rintro rfl; exact .inr ⟨r, hr, ho, (congrArg Option.isSome ho).symm⟩
   · exact .inl ⟨by simpa using h, rfl⟩
 
-theorem losses_of_ {P : Fin n} (hp : p.val = P.val) {o : Option taxes.us.Losses} (run : losses_of ur p = .ok o) :
+theorem losses_of_ {P : Fin n} (hp : p.val = P.val) {o : Option capital_loss.Losses} (run : losses_of ur p = .ok o) :
     o.map losses = (((ur.val.map (usAssessed n)).flatMap (·.losses)).find? (·.1 = P)).map (·.2) := by
   rw [find_entry, List.findSome?_map]
   refine find_loop ur.val (·.val) (·.map losses) _ ?_ run
@@ -559,7 +429,7 @@ theorem losses_of_ {P : Fin n} (hp : p.val = P.val) {o : Option taxes.us.Losses}
     | some m => revert h'; back; rintro rfl; exact .inr ⟨r, hr, ho, (congrArg Option.isSome ho).symm⟩
   · exact .inl ⟨by simpa using h, rfl⟩
 
-theorem left_ {m : Option MovedAll} {c o : taxes.us.PerCategory (taxes.PerSource taxes.us.Carried)} : left m c = .ok o →
+theorem left_ {m : Option MovedAll} {c o : foreign_tax_credit.PerCategory (taxes.PerSource carryover.Carried)} : left m c = .ok o →
     perCategory (perSource carried) o = (m.map readMoved).elim (perCategory (perSource carried) c) fun x k s => (x k s).1 := by
   have one {k s r} : left_in m c k s = .ok r → carried r = (m.map readMoved).elim (perCategory (perSource carried) c) (fun x k s => (x k s).1) (category k) (source s) := by
     unfold left_in; cases m <;> back
@@ -571,7 +441,7 @@ theorem left_ {m : Option MovedAll} {c o : taxes.us.PerCategory (taxes.PerSource
   exacts [one ha, one hb, one hd, one ha', one hb', one hd']
 
 /-- **What someone carries out of the year.** -/
-theorem carries_ {P : Fin n} (hp : p.val = P.val) {c o : taxes.us_year.Carry} : carries ur p c = .ok o →
+theorem carries_ {P : Fin n} (hp : p.val = P.val) {c o : year.Carry} : carries ur p c = .ok o →
     usCarry o = US.carries (ur.val.map (usAssessed n)) P (usCarry c) := by
   unfold carries; back; rintro ⟨m, hm, f, hf, l, hl, lo, hlo, rfl⟩
   have hm := moved_of_ hp hm; have hl := losses_of_ hp hl

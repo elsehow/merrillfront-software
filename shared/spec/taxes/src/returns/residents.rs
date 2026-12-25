@@ -6,8 +6,10 @@ use crate::canada;
 use crate::canada_year;
 use crate::treaty::{self, Benefit};
 use crate::treaty_year::Residents;
-use crate::us::{self, copy_carried, Carried, PerCategory, Received};
-use crate::us_year;
+use crate::us;
+use crate::us::carryover::{copy_carried, Carried};
+use crate::us::foreign_tax_credit::PerCategory;
+use crate::us::tax_return::Received;
 use crate::{all_at, loss, nothing, same_source, to_nat, Income, Kind, PerSource, Source};
 
 /// A person's year as a US return reads it (`Returns.usReceived`).
@@ -25,7 +27,7 @@ fn us_received(input: &Input, p: usize, y: &Reported) -> Received {
             benefits: nothing(),
         },
         qualified: sources(&y.us, Pick::Qualified),
-        distributions: us::copy_distributions(&y.distributions),
+        distributions: us::retirement::copy_distributions(&y.distributions),
         benefits: amount(&y.us, Pick::Section86(abroad), None),
         age: age(&person.born, year),
         loss: losses(year, s, w, &person.us_gains),
@@ -48,9 +50,9 @@ fn copy_sources(c: &PerSource<Carried>) -> PerSource<Carried> {
 }
 
 /// A person's year as the US reads it (`Returns.american`).
-fn american(input: &Input, p: usize, y: &Reported) -> us_year::Member {
+fn american(input: &Input, p: usize, y: &Reported) -> us::year::Member {
     let foreign = &input.people[p].carried.us.foreign;
-    us_year::Member {
+    us::year::Member {
         received: us_received(input, p, y),
         foreign: PerCategory {
             passive: copy_sources(&foreign.passive),

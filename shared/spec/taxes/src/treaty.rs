@@ -2,7 +2,8 @@
 //! Canada (`Law/Treaty/CanadaUS.lean`).
 
 use crate::schedule::{rate_of, tax};
-use crate::us::{filed, Figures, Filing};
+use crate::us::nonresident::nonresident_filing;
+use crate::us::rates::{filed, Figures};
 use crate::{max, min, sub, Kind, Source};
 
 /// Under whose legislation a social security benefit is paid
@@ -108,15 +109,6 @@ pub fn source(gross: u128, i: Item) -> Source {
         Source::Resourced
     } else {
         Source::Canada
-    }
-}
-
-/// A nonresident alien's filing (`US.nonresidentFiling`).
-pub fn nonresident_filing(married: bool) -> Filing {
-    if married {
-        Filing::Separate
-    } else {
-        Filing::Other
     }
 }
 

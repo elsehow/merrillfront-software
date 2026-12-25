@@ -103,7 +103,7 @@ macro "tables" : tactic => `(tactic| (unfold enacted; split <;> rename_i early <
   Canada.bc2026Schedule, Canada.bc2027Schedule, Canada.federal29From, Canada.federal33From, Canada.payroll2026, Canada.payroll2027, Canada.Payroll.inForce, Canada.pct,
   Canada.Part.at, Canada.Tapered.at, Canada.Payroll.at]))
 
-theorem american_ {o : taxes.us.Figures} (run : figures.american l = .ok o) :
+theorem american_ {o : taxes.us.rates.Figures} (run : figures.american l = .ok o) :
     RustTaxes.figures o = (american (grown l) (enacted l.year.val).1).inForce ⟨l.year.val⟩ := by
   revert run; unfold figures.american figures.exemption; back'
   rintro ⟨_, rfl, s1, h1, _, rfl, s2, h2, _, rfl, s3, h3, _, rfl, s4, h4, _, rfl, s5, h5, _, rfl, s6, h6, i1, a1, i2, a2, i3, a3, i4, a4, i5, a5,
@@ -177,7 +177,7 @@ theorem level_ {c : household.Country} {set year : U32} (run : figures.level r g
       erw [ha, hb, hc, hd]; rw [price, price, price, price, div_div_div_cancel_right₀ whole, div_div_div_cancel_right₀ whole, div_div_div_eq, e₁, e₂]; push_cast; ring
 
 /-- **Whatever Rust returns for a year's figures are the page's.** -/
-theorem figures_is {year : U32} {o : taxes.us.Figures × taxes.canada.Rates} (run : figures.figures r g year = .ok o) :
+theorem figures_is {year : U32} {o : taxes.us.rates.Figures × taxes.canada.Rates} (run : figures.figures r g year = .ok o) :
     indexed (asset 1) (asset 2) (asset 3) year.val (Facts.prices h) = ⟨RustTaxes.figures o.1, RustTaxes.canadaRates o.2⟩ := by
   revert run; unfold figures.figures; back'
   rintro ⟨_, -, _, -, federal, hf, bc, hb, rates, hr, us, hu, a, ha, p, hp, c, hc, rfl⟩

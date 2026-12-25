@@ -53,8 +53,7 @@ Proc. 2014-55, with IRS Pubs. 575 and 590-B (2025).
 
 What is proved:
 
-1. **A distribution never includes more than it pays, and never recovers more
-   of the investment than remains** (`taxable_le`, `excluded_le`).
+1. **A distribution never includes more than it pays** (`taxable_le`).
 2. **No additional tax falls on an amount the return does not include**
    (`early_le`).
 

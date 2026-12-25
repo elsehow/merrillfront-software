@@ -8,7 +8,9 @@ use super::{
 use crate::dates::days_in;
 use crate::schedule::share;
 use crate::treaty::{self, Benefit};
-use crate::us::{self, Category, Distribution, Plan};
+use crate::us;
+use crate::us::foreign_tax_credit::Category;
+use crate::us::retirement::{Distribution, Plan};
 use crate::{
     copy_list, loss, same_kind, same_source, same_wrapper, shelters, sub, to_nat, Date, Flow, Item,
     Kind, Payment, PerSource, Program, Realized, Shelters, Source, Wrapper,
@@ -319,7 +321,7 @@ fn premium(wrappers: &Vec<Wrapper>, x: &Payment) -> u128 {
 fn included(wrappers: &Vec<Wrapper>, x: &Payment, d: &Option<Distribution>) -> u128 {
     match pension(wrapper(wrappers, x.account)) {
         Some(true) => match d {
-            Some(d) => share(x.amount, us::taxable(d), d.amount),
+            Some(d) => share(x.amount, us::retirement::taxable(d), d.amount),
             None => x.amount,
         },
         _ => x.amount,
@@ -350,7 +352,7 @@ fn distributions(
             None => 0,
             Some(d) => {
                 out.push((x.person, d));
-                us::excluded(&d)
+                us::retirement::excluded(&d)
             }
         };
         let left = sub(held + premium(&input.wrappers, x), excluded);

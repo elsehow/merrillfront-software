@@ -1,6 +1,6 @@
 //! Who files, and how (`Law/Returns.lean`).
 use super::Input;
-use crate::us::Filing;
+use crate::us::rates::Filing;
 use crate::{contains, idx_of};
 
 /// Whom a country files for: everyone it taxes (`Returns.filers`).

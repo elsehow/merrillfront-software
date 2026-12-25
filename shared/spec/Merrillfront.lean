@@ -68,7 +68,10 @@ public import Merrillfront.Law.Engine.Returned.Filing
 public import Merrillfront.Law.Engine.Returned.Canada
 public import Merrillfront.Law.Engine.Returned.CanadaYear
 public import Merrillfront.Law.Engine.Returned.US
-public import Merrillfront.Law.Engine.Returned.USYear
+public import Merrillfront.Law.Engine.Returned.US.Carryover
+public import Merrillfront.Law.Engine.Returned.US.StockSales
+public import Merrillfront.Law.Engine.Returned.US.TaxReturn
+public import Merrillfront.Law.Engine.Returned.US.Year
 public import Merrillfront.Law.Engine.Returned.TreatyYear
 public import Merrillfront.Law.Engine.Returned.Residents
 public import Merrillfront.Law.Engine.Returned.Assess

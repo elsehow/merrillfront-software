@@ -10,8 +10,8 @@ use household::{
     Arrival, Change, DOLLAR, Facts, Household, LOONIE, Market, SCALE, Word, arrive, empty,
 };
 use taxes::returns::{Carry, carry_none};
-use taxes::us::{Carried, Losses, PerCategory};
-use taxes::{Date, PerSource, Status, Wrapper, canada_year, us_year};
+use taxes::us::{self, capital_loss::Losses, carryover::Carried, foreign_tax_credit::PerCategory};
+use taxes::{Date, PerSource, Status, Wrapper, canada_year};
 
 pub fn names(r: &input::Request) -> Result<Names, String> {
     let of = |keys: Vec<&String>| keys.into_iter().cloned().collect::<Vec<_>>();
@@ -73,7 +73,7 @@ fn carry(c: Option<&input::Carry>) -> Result<Carry, String> {
         })
     };
     Ok(Carry {
-        us: us_year::Carry {
+        us: us::year::Carry {
             foreign: PerCategory {
                 passive: foreign(&c.passive)?,
                 general: foreign(&c.general)?,

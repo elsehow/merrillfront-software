@@ -8,7 +8,7 @@ use super::{EngineError, Tally, input};
 use chrono::NaiveDate;
 use rust_decimal::{Decimal, RoundingStrategy};
 use taxes::canada_year::{Assessed, due};
-use taxes::{currency::half_up, us, us_year};
+use taxes::{currency::half_up, us};
 
 /// One person of a trial: their date of birth, and what each country reads
 /// of their year.
@@ -133,7 +133,7 @@ pub fn assess(t: &Trial) -> Result<TrialYear, TrialError> {
     let input = input(t, &tallies, (num, den))?;
     let assessed = taxes::returns::assess(&input);
     let returns = assessed.year;
-    let sum = |part: fn(&us::Owed) -> u128| -> Decimal {
+    let sum = |part: fn(&us::tax_return::Owed) -> u128| -> Decimal {
         returns.us.iter().map(|r| dollars(part(&r.owed))).sum()
     };
     let carried = returns.carried.iter();
@@ -159,7 +159,7 @@ pub fn assess(t: &Trial) -> Result<TrialYear, TrialError> {
         canada: canada.collect(),
         // Less what the year refunds of the year before's (a carryback of
         // unused foreign tax).
-        tax: dollars(returns.us.iter().map(us_year::due).sum()) - dollars(assessed.refund)
+        tax: dollars(returns.us.iter().map(us::year::due).sum()) - dollars(assessed.refund)
             + dollars(returns.canada.iter().flatten().map(due).sum()),
     })
 }

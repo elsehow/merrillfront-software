@@ -106,7 +106,7 @@ def groupFor {Person Account : Type} [DecidableEq Person] {year : TaxYear} (g : 
 theorem us_groups_eq {Person Account : Type} [DecidableEq Person] {year : TaxYear} (g : Given Person Account)
     (us : TaxTreatment year Person Wrapper Status US.Rates) (l : List Person) : Returns.usGroups g us l = l.filterMap (groupFor g us l) := rfl
 
-theorem group_ {o : Option (alloc.vec.Vec Usize × taxes.us.Filing)} (hd : (input x).Describes g us ca) (hn : Named x) (hv : Names v.val l)
+theorem group_ {o : Option (alloc.vec.Vec Usize × taxes.us.rates.Filing)} (hd : (input x).Describes g us ca) (hn : Named x) (hv : Names v.val l)
     (hp : p.val = P.val) : taxes.returns.filing.group x v p = .ok o → o.map grouped = (groupFor g us l P).map lawGroup := by
   unfold taxes.returns.filing.group; back; rintro ⟨ms, hms, a, ha, h⟩
   have ha := partner_ hd hn hv hp ha
@@ -137,7 +137,7 @@ theorem group_ {o : Option (alloc.vec.Vec Usize × taxes.us.Filing)} (hd : (inpu
       · simp [hb, ← h, grouped, lawGroup, hms, hp, filing]
     · simp [j, ← h, grouped, lawGroup, hms, hp, filing]
 
-theorem us_groups_ {o : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)} (hd : (input x).Describes g us ca) (hn : Named x)
+theorem us_groups_ {o : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.rates.Filing)} (hd : (input x).Describes g us ca) (hn : Named x)
     (hv : Names v.val l) : us_groups x v = .ok o → o.val.map grouped = (Returns.usGroups g us l).map lawGroup := by
   intro run
   rw [pick_loop v.val (·.2.val) (·.1.val.map grouped) (·.val.map grouped)

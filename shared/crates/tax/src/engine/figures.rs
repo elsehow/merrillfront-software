@@ -1,4 +1,4 @@
-//! A year's figures for the proved engine (`us::Figures`, `canada::Rates`),
+//! A year's figures for the proved engine (`us::rates::Figures`, `canada::Rates`),
 //! in whole cents and millionths, straight from the vendored tables in
 //! `data/tax`. The specification's dated inputs are exported from these same
 //! figures.
@@ -23,7 +23,7 @@ use serde_yaml::Value;
 use std::sync::LazyLock;
 use taxes::canada::{self, Fraction, Part, Tapered};
 use taxes::schedule::{Band, Schedule};
-use taxes::us::{Exemption, Figures, PerFiling};
+use taxes::us::rates::{Exemption, Figures, PerFiling};
 
 /// The tax years whose tables production vendors, oldest first. A year with
 /// a table is assessed on its own figures; nothing reads another year's.

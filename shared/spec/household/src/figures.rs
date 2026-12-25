@@ -6,7 +6,7 @@ use crate::*;
 use taxes::canada::{Fraction, Part, Payroll, Rates, Tapered};
 use taxes::currency::{canada_at, nearest};
 use taxes::schedule::{Band, Schedule};
-use taxes::us::{Exemption, Figures, PerFiling};
+use taxes::us::rates::{Exemption, Figures, PerFiling};
 
 /// What living costs in each country, as an asset nobody owns.
 pub const US_PRICES: Asset = 2;

@@ -8,8 +8,8 @@
 //! Each function follows the specification's definition of the same name,
 //! definition for definition, so that the proof can say the translated Rust
 //! computes what the specification does: `schedule` holds `Schedule.lean`,
-//! `ForeignTax.lean` and `Carryover.lean`; `us` and `us_year` the US's return
-//! (`Law/US/*`); `canada` and `canada_year` Canada's (`Law/Canada/*`);
+//! `ForeignTax.lean` and `Carryover.lean`; `us` the US's return, a file for each
+//! page of `Law/US`; `canada` and `canada_year` Canada's (`Law/Canada/*`);
 //! `treaty` and `treaty_year` what passes between them (`Law/Treaty/*`); and
 //! `returns` what each reads of what was reported (`Law/Returns.lean`,
 //! `Law/Engine/Spec.lean`). Neither country's files name the other's.
@@ -58,7 +58,6 @@ pub mod schedule;
 pub mod treaty;
 pub mod treaty_year;
 pub mod us;
-pub mod us_year;
 
 /// `a - b`, or nothing if `b` is more: the specification's subtraction.
 pub fn sub(a: u128, b: u128) -> u128 {
@@ -213,6 +212,15 @@ pub fn all_at(x: u128, s: Source) -> PerSource<u128> {
 /// All of `x`, from every source (`US.sumOf Source.all`).
 pub fn all_sources(x: &PerSource<u128>) -> u128 {
     x.us + x.canada + x.resourced
+}
+
+/// Two amounts from each source, added up.
+pub fn add_sources(a: &PerSource<u128>, b: &PerSource<u128>) -> PerSource<u128> {
+    PerSource {
+        us: a.us + b.us,
+        canada: a.canada + b.canada,
+        resourced: a.resourced + b.resourced,
+    }
 }
 
 /// Something for each kind of income.
