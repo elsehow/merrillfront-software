@@ -1,7 +1,7 @@
 module
 
 public import Merrillfront.Law.Engine.Returned.Carry
-public import Merrillfront.Law.Engine.Returned.Holding
+public import Merrillfront.Law.Engine.Returned.Dates
 
 /-!
 # What the Rust reads of a person's payments is what the law reads
@@ -196,7 +196,7 @@ theorem given_of {cash : Bool} : paid_total ws ps (.Given cash) = .ok y →
 /-! ## The retirement distributions -/
 
 theorem check_day {d : taxes.Date} : taxes.returns.reading.check_day d = .ok () → dateValid d := by
-  unfold taxes.returns.reading.check_day; back; grind [dateValid, Holding.days_in]
+  unfold taxes.returns.reading.check_day; back; grind [dateValid, Dates.days_in]
 
 theorem past59 {born d : taxes.Date} {o : Bool} {g : Given (Fin n) ℕ} (hb : g.born p = date born) :
     taxes.returns.reading.past59 born d = .ok o → o = g.past59 p (date d) := by

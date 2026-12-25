@@ -1788,10 +1788,10 @@ def currency.half_up
   let i3 ← 2#u128 * den
   i2 / i3
 
-/-- [taxes::holding::is_leap]:
-    Source: 'src/holding.rs', lines 10:0-12:1
+/-- [taxes::dates::is_leap]:
+    Source: 'src/dates.rs', lines 4:0-6:1
     Visibility: public -/
-def holding.is_leap (year : Std.U128) : Result Bool := do
+def dates.is_leap (year : Std.U128) : Result Bool := do
   let i ← year % 4#u128
   if i = 0#u128
   then
@@ -1802,13 +1802,12 @@ def holding.is_leap (year : Std.U128) : Result Bool := do
          ok (i2 = 0#u128)
   else ok false
 
-/-- [taxes::holding::days_in]:
-    Source: 'src/holding.rs', lines 16:0-28:1
+/-- [taxes::dates::days_in]:
+    Source: 'src/dates.rs', lines 10:0-22:1
     Visibility: public -/
-def holding.days_in
-  (year : Std.U128) (month : Std.U128) : Result Std.U128 := do
+def dates.days_in (year : Std.U128) (month : Std.U128) : Result Std.U128 := do
   if month = 2#u128
-  then let b ← holding.is_leap year
+  then let b ← dates.is_leap year
        if b
        then ok 29#u128
        else ok 28#u128
@@ -1824,26 +1823,6 @@ def holding.days_in
         else if month = 11#u128
              then ok 30#u128
              else ok 31#u128
-
-/-- [taxes::Date]
-    Source: 'src/lib.rs', lines 282:0-286:1
-    Visibility: public -/
-structure Date where
-  year : Std.U128
-  month : Std.U128
-  day : Std.U128
-
-/-- [taxes::holding::holding_anniversary]:
-    Source: 'src/holding.rs', lines 32:0-42:1
-    Visibility: public -/
-def holding.holding_anniversary (start : Date) : Result Date := do
-  if start.year = core.num.U128.MAX
-  then ok start
-  else
-    let year ← start.year + 1#u128
-    let i ← holding.days_in year start.month
-    let i1 ← min start.day i
-    ok { start with year, day := i1 }
 
 /-- [taxes::to_nat]:
     Source: 'src/lib.rs', lines 99:0-105:1
@@ -1982,6 +1961,14 @@ def no_income : Result Income := do
       pensions := ps,
       benefits := ps
     }
+
+/-- [taxes::Date]
+    Source: 'src/lib.rs', lines 282:0-286:1
+    Visibility: public -/
+structure Date where
+  year : Std.U128
+  month : Std.U128
+  day : Std.U128
 
 /-- [taxes::Wrapper]
     Source: 'src/lib.rs', lines 290:0-306:1
@@ -3770,7 +3757,7 @@ def returns.reading.check_day (d : Date) : Result Unit := do
   massert (1#u128 <= d.month)
   massert (d.month <= 12#u128)
   massert (1#u128 <= d.day)
-  let i ← holding.days_in d.year d.month
+  let i ← dates.days_in d.year d.month
   massert (d.day <= i)
   ok ()
 

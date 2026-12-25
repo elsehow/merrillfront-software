@@ -2,7 +2,6 @@ module
 
 public import Merrillfront.Law.Dates
 public import Merrillfront.Law.Taxed
-public import Merrillfront.Law.US.WashSale
 
 /-!
 # Character of US securities sales

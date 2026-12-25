@@ -51,7 +51,7 @@
 pub mod canada;
 pub mod canada_year;
 pub mod currency;
-pub mod holding;
+pub mod dates;
 pub mod paying;
 pub mod returns;
 pub mod schedule;

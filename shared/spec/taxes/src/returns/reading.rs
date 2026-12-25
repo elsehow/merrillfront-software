@@ -5,7 +5,7 @@ use super::{
     annuity, canada_amount, investment_in, item_of, item_treaty, pension, plan, read,
     social_security, wrapper, Input,
 };
-use crate::holding::days_in;
+use crate::dates::days_in;
 use crate::schedule::share;
 use crate::treaty;
 use crate::us::{self, Category, Distribution, Plan};

@@ -24,11 +24,9 @@ public import Merrillfront.Law.TaxYear
 public import Merrillfront.Law.Taxed
 public import Merrillfront.Law.Facts
 public import Merrillfront.Law.US.Shelters
-public import Merrillfront.Law.US.WashSale
 public import Merrillfront.Law.US.HoldingPeriod
 public import Merrillfront.Law.US
 public import Merrillfront.Law.Canada.Shelters
-public import Merrillfront.Law.Canada.SuperficialLoss
 public import Merrillfront.Law.Canada.IdenticalProperties
 public import Merrillfront.Law.Canada
 public import Merrillfront.Law.ForeignTax
@@ -75,5 +73,5 @@ public import Merrillfront.Law.Engine.Returned.TreatyYear
 public import Merrillfront.Law.Engine.Returned.Residents
 public import Merrillfront.Law.Engine.Returned.Assess
 public import Merrillfront.Law.Engine.Returned.Currency
-public import Merrillfront.Law.Engine.Returned.Holding
+public import Merrillfront.Law.Engine.Returned.Dates
 public import Merrillfront.Law.Engine.Returned.Paying

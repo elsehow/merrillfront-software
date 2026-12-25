@@ -2,7 +2,7 @@ module
 
 public import Merrillfront.Program.Proof.Next
 public import Merrillfront.Law.Engine.Returned.Reading
-public import Merrillfront.Law.Engine.Returned.Holding
+public import Merrillfront.Law.Engine.Returned.Dates
 
 /-! # What the law reads of an event
 
@@ -339,7 +339,7 @@ theorem paid_is {p a : Usize} {n : U128} {fl : taxes.Flow} (told : Told g f) (ru
   rintro ⟨a1, ⟨-, h1⟩, _, rfl, a2, h2, a3, h3, _, rfl, y, hy, o, _, ⟨ho, rfl⟩, v, hv, rfl⟩
   have small {x : U32} : (UScalar.cast UScalarTy.U128 x).val = x.val := by
     rw [UScalar.cast_val_eq]; apply Nat.mod_eq_of_lt; scalar_tac
-  have date := (RustTaxes.Returned.Holding.reads_date (r := ⟨UScalar.cast .U128 a1, UScalar.cast .U128 a3, 1#u128⟩) (d := day r.month.val)
+  have date := (RustTaxes.Returned.Dates.reads_date (r := ⟨UScalar.cast .U128 a1, UScalar.cast .U128 a3, 1#u128⟩) (d := day r.month.val)
     ⟨by rw [small, h1]; rfl, by rw [small, h3, (rem32_inv (by simp)).mp h2]; rfl, rfl⟩).2
   have here := this_year_is hy; have first := told.first
   refine ⟨_, rfl, one_year ho (P := fun i => Gains (if _ = f.first + i then _ else [])) ⟨v, rfl, ?_⟩ fun i ne => ⟨(yearAt r.years i).payments, rfl, ?_⟩⟩

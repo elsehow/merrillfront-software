@@ -13,8 +13,7 @@ each country for its own ([`US.assess`](US/Year.lean),
 other's.
 [`TaxTreatment`](Treatment.lean) is a country's law for one year, as a return
 reads it: whom it taxes, which accounts it shelters, and its rates. When its tax
-is due, what it does at a death, and in how many days another purchase bars a
-loss are beside it (`US/`, `Canada/`).
+is due, and what it does at a death, are beside it (`US/`, `Canada/`).
 
 Rates are for 2025, 2026 and 2027. A later year assumes an earlier year's law,
 indexed.
@@ -24,8 +23,8 @@ indexed.
 Whatever the [Rust tax engine](../../taxes/src) returns is `Returns.of` to the
 cent, with the refund, the next instalments' bases and what is carried
 (`RustTaxes.Returned.assess_`), whatever it is given: an amount too large, a
-date that is no day or a rate over 100% is refused. So are the holding period
-and Canada's figures in US dollars. Each has a row in [Coverage](../../Coverage.lean). The schedules in
+date that is no day or a rate over 100% is refused. So are Canada's figures in
+US dollars. Each has a row in [Coverage](../../Coverage.lean). The schedules in
 `Rates.lean` are generated from the program's data and a test compares them.
 
 Not proved: that these readings are right. Official worked examples are checked
@@ -44,11 +43,13 @@ Where the text is silent, ambiguous or was not supplied:
 * **Shelters.** The US shelters an RRSP but not a TFSA. Canada shelters a US
   IRA but not a 529 plan or an HSA. An owner's Roth IRA is sheltered under the
   treaty election only while nothing is contributed as a resident of Canada.
-* **Barred losses.** The law bars a loss share for share, and by whoever is
-  affiliated with the seller; we count whoever in the household acquired. The
-  forecast bars a loss on as many shares as were bought within a month, and does
-  not add it to the cost of what replaced them. A lot arrives with any past adjustment
-  already in its cost.
+* **Barred losses.** The law bars a loss on shares acquired from 30 days before
+  the sale to 30 days after (§1091(a); s. 54, "superficial loss", (a)), share
+  for share, and by whoever is affiliated with the seller; we count whoever in
+  the household acquired. The forecast bars a loss on as many shares as were
+  bought within a month, does not ask whether Canada finds them still owned at
+  the end of the period ((b)), and does not add the loss to the cost of what
+  replaced them. A lot arrives with any past adjustment already in its cost.
 * **Canada's pools.** The exact proportion of the cost is taken, rounded down
   once; the CRA's guide rounds the average first.
 * **A gain's source.** The 10% of tax paid abroad (§865(g)(2)) is asked once of

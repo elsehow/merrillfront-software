@@ -1,5 +1,5 @@
 import Lean
-import Merrillfront.Law.Engine.Returned.Holding
+import Merrillfront.Law.Engine.Returned.Dates
 import Merrillfront.Law.Engine.Returned.Paying
 import Merrillfront.Law.Engine.Returned.Assess
 import Merrillfront.Law.Engine.Returned.Currency
@@ -33,10 +33,9 @@ private def covers (operation proof : Name) : CommandElabM Unit := do
     throwError "{proof} assumes {extra}"
 
 run_cmd do
-  -- The US holding period on dates that are days.
-  covers ``taxes.holding.is_leap ``RustTaxes.Returned.Holding.is_leap
-  covers ``taxes.holding.days_in ``RustTaxes.Returned.Holding.days_in
-  covers ``taxes.holding.holding_anniversary ``RustTaxes.Returned.Holding.holding_anniversary
+  -- The calendar.
+  covers ``taxes.dates.is_leap ``RustTaxes.Returned.Dates.is_leap
+  covers ``taxes.dates.days_in ``RustTaxes.Returned.Dates.days_in
 
   -- Canada's figures at the year's rate, in whole cents.
   covers ``taxes.currency.nearest ``RustTaxes.Returned.Currency.nearest_
