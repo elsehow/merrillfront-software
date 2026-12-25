@@ -245,20 +245,20 @@ theorem filed_ (hn : Named x) (hq : q.val = P.val) {a b : U128} {i : taxes.canad
       { income := canadaIncome i, aged := 65 ≤ g.age P (input x).year, deathYear := !(g.facts P).member,
         carried := (Cs P).minimum.left.sum, netCapitalLosses := (Cs P).canadaLosses, gifts := claimedGifts g ca Cs Paid P,
         donated := Returns.donated (Paid P) false,
-        rrspDeduction := Canada.deduction (contributedTo g.wrapper (Paid P) .rrsp) (contributedTo g.wrapper (Paid P) .rrsp) (Cs P).rrspRoom,
+        rrspDeduction := Canada.deduction (total (Paid P) (premium g)) (total (Paid P) (premium g)) (Cs P).rrspRoom,
         foreign := a.val, foreignTax := b.val } := by
   unfold taxes.returns.treaty_stage.filed; back
   rintro ⟨w, hw, y, hy, c, hc, e, he, d, hd', m, hm, f, hf, l, hl, rfl⟩
   rw [hq] at hw hy
   have hy := table_at hr hy; obtain ⟨-, -, h3, -, h5⟩ := of_person hd hw
   have ok := (hn w (List.mem_of_getElem? hw)).minimum
+  have hg : g.wrapper = wrappers x.wrappers := hd.wrapper
   have hf := claimed_gifts_ hd hn hr hq hf
-  have hc := contributed_to P hc; have hl := Reading.donated P hl; have hd' := CA.deduction hd'; have hm := Carry.list_sum hm
+  have hc := premiums P hg hc; have hl := Reading.donated P hl; have hd' := CA.deduction hd'; have hm := Carry.list_sum hm
   have born : g.born P = date w.born := by obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw; exact congrFun hd.born P
   have he := age_ born he
-  have hg : g.wrapper = wrappers x.wrappers := hd.wrapper
-  rw [hy.canadian, ← hg] at hc; rw [hy.canadian] at hl
-  simp [canadaReturn, h3, h5, hf, hl, hd', hc, hm, he, carry, Carry.forward_eq ok]; rfl
+  rw [hy.canadian] at hc; rw [hy.canadian] at hl
+  simp [canadaReturn, h3, h5, hf, hl, hd', hc, hm, he, carry, Carry.forward_eq ok]
 
 omit hd hr in
 theorem widen {a : U64} {b : I128} : lift (UScalar.hcast .I128 a) = .ok b → b.val = a.val := by

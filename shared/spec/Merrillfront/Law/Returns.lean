@@ -422,44 +422,38 @@ theorem usQualified_le (p : Person) (xs : List (Payment Person Account Item × C
   refine total_le _ _ _ fun e _ => ?_
   split <;> split <;> simp_all
 
-/-- **A person's retirement distributions in the year**, with the investment
-in each account's contract left after them: each withdrawal from a pension,
-whose plan its account's wrapper says (`Wrapper.plan`): an IRA (§408(d)), a
-401(k) or 403(b) (§402(a)), a governmental §457(b) plan (§457(a)(1)(A)) or an
-RRSP (Rev. Proc. 2014-55, `US.Plan.canadian`), and
-whether they have attained 59½ on its date (`past59`); and each
-Canadian benefit the US includes as an annuity, as it does for a resident of
-Canada (`resident`; `CanadaUS.benefit`). Each is passive category income
-(`US.category`), arising where the treaty says for a person whose tax home is
-abroad or not (`abroad`). -/
-def distributions (wrapper : Account → Wrapper) (past59 : Date → Bool) (abroad resident : Bool) :
-    (Account → ℕ) → List (Payment Person Account Item × CanadaUS.Item) → List US.Distribution × (Account → ℕ)
-  | investment, [] => ([], investment)
-  | investment, (x, item) :: rest =>
-    match item, x.flow with
-    | .pensions usPlan periodic, .withdrawn worth =>
-      let d : US.Distribution :=
-        { plan := (wrapper x.account).plan worth x.amount
-          amount := x.amount
-          investment := investment x.account
-          aged := past59 x.date
-          category := US.category .pensions
-          source := CanadaUS.source abroad x.amount (.pensions usPlan periodic) }
-      let later := distributions wrapper past59 abroad resident
-        (Function.update investment x.account (investment x.account - d.excluded)) rest
-      (d :: later.1, later.2)
-    | .benefits b, _ =>
-      if CanadaUS.benefit resident b = .annuity then
-        let later := distributions wrapper past59 abroad resident investment rest
-        (⟨.benefit, x.amount, 0, false, US.category .benefits, CanadaUS.source abroad x.amount (.benefits b)⟩ ::
-          later.1, later.2)
-      else distributions wrapper past59 abroad resident investment rest
-    | _, _ => distributions wrapper past59 abroad resident investment rest
+/-- **The retirement distribution a payment to `p` is**, if it is one, with
+`investment` in the contract of its account: a withdrawal from a pension,
+whose plan its account's wrapper says (`Wrapper.plan`), and whether they have
+attained 59½ on its date (`past59`); and a Canadian benefit the US includes as
+an annuity, as it does for a resident of Canada (`CanadaUS.benefit`). Each is
+passive category income (`US.category`), arising where the treaty says for a
+person whose tax home is abroad or not. -/
+def distribution (p : Person) (investment : ℕ) (x : Payment Person Account Item) : Option US.Distribution :=
+  let plan := g.wrapper x.account
+  match x.flow, x.item?.map Item.treaty with
+  | .withdrawn worth, _ => plan.pension.map fun usPlan => ⟨plan.plan worth x.amount, x.amount, investment, g.past59 p x.date,
+      US.category .pensions, CanadaUS.source (g.abroad p) x.amount (.pensions usPlan false)⟩
+  | _, some (.benefits b) =>
+    if CanadaUS.benefit (g.facts p).status.residentInCanada b = .annuity then
+      some ⟨.benefit, x.amount, 0, false, US.category .benefits, CanadaUS.source (g.abroad p) x.amount (.benefits b)⟩ else none
+  | _, _ => none
 
-/-- `p`'s distributions in the year. -/
-def distributionsOf (p : Person) : (Account → ℕ) → List (Payment Person Account Item × CanadaUS.Item) →
-    List US.Distribution × (Account → ℕ) :=
-  distributions g.wrapper (g.past59 p) (g.abroad p) (g.facts p).status.residentInCanada
+/-- What a payment pays into an RRSP. -/
+def premium (x : Payment Person Account Item) : ℕ :=
+  if x.flow = .contributed ∧ g.wrapper x.account = .rrsp then x.amount else 0
+
+/-- **`p`'s retirement distributions in the year**, by the payments `xs`, in
+order, with the investment in each account's contract left after them. The US
+deducts nothing paid into an RRSP, so it is an investment there from that day
+(§72(e)(6)). -/
+def distributions (p : Person) : (Account → ℕ) → List (Payment Person Account Item) → List US.Distribution × (Account → ℕ)
+  | investment, [] => ([], investment)
+  | investment, x :: rest =>
+    let d := distribution g p (investment x.account) x
+    let later := distributions p (Function.update investment x.account
+      (investment x.account + premium g x - d.elim 0 (·.excluded))) rest
+    (d.toList ++ later.1, later.2)
 
 /-- What was contributed in the year, by the payments `xs`, to accounts of
 wrapper `w`, as the run made the contributions. -/
@@ -582,14 +576,14 @@ their 401(k) or 403(b) paid them the year before, which they carry
 if it is one, a net loss if it is less than nothing, and the capital losses
 they carry in (§1212(b)), which the return nets. -/
 def usReceived (p : Person) (xs : List (Payment Person Account Item × CanadaUS.Item)) (gain : ℤ) (gainAt : Source)
-    (investment : Account → ℕ) (contributed sponsorWages : ℕ) (carried : US.Losses) (cash : ℕ) : US.Received where
+    (distributions : List US.Distribution) (contributed sponsorWages : ℕ) (carried : US.Losses) (cash : ℕ) : US.Received where
   income := ⟨fun k s => if k = .gains then (if s = gainAt then gain.toNat else 0) else usIncome g p xs k s⟩
   qualified := usQualified g p xs
   qualified_le s := by simpa using usQualified_le g p xs s
   deferred := deferredInto g p xs
   deferred_le s := by simpa using deferredInto_le g p xs s
   sponsorWages := sponsorWages
-  distributions := (distributionsOf g p investment xs).1
+  distributions := distributions
   benefits := amount xs fun e =>
     match e.2 with
     | .benefits b => CanadaUS.benefit (g.facts p).status.residentInCanada b = .socialSecurity
@@ -769,7 +763,7 @@ def groups := usGroups g us (filers g us)
 /-- **The US tax each person's income arising in the US bears**, by kind, at
 their return's regular tax: its share by gross income, the gains net of the
 capital losses that absorb them (s. 126(1)(b)(i), (7)). -/
-def first (p : Person) := usReceived g (year := year) p (xsUS g us paid p) (usGain p) .canada (carried p).investment
+def first (p : Person) := usReceived g (year := year) p (xsUS g us paid p) (usGain p) .canada (distributions g p (carried p).investment (paid p)).1
   (contributedTo g.wrapper (paid p) .ira) (carried p).sponsorWages (carried p).usLosses (givenOf (paid p) true)
 def usTax (p : Person) (k : Kind) := ((groups g us).find? (p ∈ ·.1)).elim 0 fun grp =>
   let t := US.totals us.rates.limits (grp.1.map (first g us paid usGain carried))
@@ -792,8 +786,7 @@ def filed (p : Person) : Canada.Return :=
   { income := caIncome (xsCA g ca paid p) (caGain p) (deducted g us ca paid usGain carried p), aged := 65 ≤ g.age p year,
     deathYear := !(g.facts p).member, carried := (carried p).minimum.left.sum, netCapitalLosses := (carried p).canadaLosses,
     gifts := claimedGifts g ca carried paid p, donated := donated (paid p) false,
-    rrspDeduction := Canada.deduction (contributedTo g.wrapper (paid p) .rrsp)
-      (contributedTo g.wrapper (paid p) .rrsp) (carried p).rrspRoom,
+    rrspDeduction := Canada.deduction (total (paid p) (premium g)) (total (paid p) (premium g)) (carried p).rrspRoom,
     foreign := total fromUS (caFromUS g ca paid p) - deducted g us ca paid usGain carried p,
     foreignTax := total fromUS (creditable g us ca paid usGain carried p) }
 
@@ -864,7 +857,7 @@ def canadaPaid (p : Person) (c : US.Category) (s : Source) :=
 
 /-- **The US return's reading of a member's year.** It places no gain: the
 sales source them. -/
-def received (p : Person) := usReceived g (year := year) p (xsUS g us paid p) (usGain p) .us (carried p).investment
+def received (p : Person) := usReceived g (year := year) p (xsUS g us paid p) (usGain p) .us (distributions g p (carried p).investment (paid p)).1
   (contributedTo g.wrapper (paid p) .ira) (carried p).sponsorWages (carried p).usLosses (givenOf (paid p) true)
 
 /-- **Each member's credit basis**: their receipt's foreign income with the
@@ -930,7 +923,7 @@ def carriedOut (p : Person) : Carry Account :=
   let usReturns := usReturns g us ca paid usGain caGain sales carried
   let caReturns := caReturns g us ca paid usGain caGain carried
   ⟨((usReturns.flatMap (·.carried)).find? (·.1 = p)).elim (carried p).foreign fun x c s => (x.2 c s).1,
-    (distributionsOf g p (carried p).investment (xsUS g us paid p)).2,
+    (distributions g p (carried p).investment (paid p)).2,
     ((caReturns.find? (·.person = p)).map (·.carried.1)).getD (carried p).minimum,
     ((caReturns.find? (·.person = p)).map fun r => (carried p).rrspRoom - r.filed.rrspDeduction +
       Canada.newRoom ca.rates.rrspLimit r.filed.income.employment 0).getD (carried p).rrspRoom,

@@ -191,7 +191,7 @@ fn carried_out(
         canada_out(input, canada_of(ca_returns, p), carried);
     Carry {
         foreign: left(moved_of(us_returns, p), &carried.foreign),
-        investment: distributions(w, &person.born, abroad, &carried.investment, &y.us).1,
+        investment: distributions(w, &person.born, abroad, &carried.investment, &y.paid).1,
         minimum,
         rrsp_room,
         sponsor_wages: paid_total(w, &y.paid, Of::Sponsored),

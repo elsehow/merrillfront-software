@@ -12,7 +12,7 @@ use crate::treaty;
 use crate::us::{self, Filing, Losses, Received, Totals};
 use crate::{
     list_sum, loss, min, nothing, same_kind, same_source, sub, to_nat, Income, Kind, PerSource,
-    Source, Wrapper,
+    Source,
 };
 
 /// What the stages before the sales found for one person, each named as
@@ -194,7 +194,7 @@ fn filed(
 ) -> Return {
     let person = &input.people[p];
     let y = &reports[p];
-    let rrsp = paid_total(&input.wrappers, &y.canadian, Of::Contributed(Wrapper::Rrsp));
+    let rrsp = paid_total(&input.wrappers, &y.canadian, Of::Premium);
     Return {
         income,
         aged: 65 <= age(&person.born, input.year),

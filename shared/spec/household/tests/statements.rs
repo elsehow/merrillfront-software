@@ -229,7 +229,6 @@ fn moving_one_s_own_money_changes_no_tax() {
 /// The US gives no deduction for what is paid into an RRSP, so none of it is
 /// income when it comes back.
 #[test]
-#[ignore = "waits for what is paid into a plan to be an investment in it"]
 fn the_us_does_not_tax_the_same_money_twice() {
     whatever_the_household(1, &INCOME, |dice, mut home| {
         for s in &mut home.facts.status {

@@ -2,8 +2,8 @@
 //! (`Law/Returns.lean`): the payments of the year, each with the treaty's
 //! description of it and where it arises, and what they come to.
 use super::{
-    age, annuity, canada_amount, deferred_of, investment_in, item_of, plan, read, same_deferring,
-    social_security, wrapper, Input,
+    age, annuity, canada_amount, deferred_of, investment_in, item_of, item_treaty, pension, plan,
+    read, same_deferring, social_security, wrapper, Input,
 };
 use crate::holding::days_in;
 use crate::treaty;
@@ -207,6 +207,8 @@ pub fn sources(wrappers: &Vec<Wrapper>, xs: &Vec<Row>, pick: Pick) -> PerSource<
 pub enum Of {
     /// `Returns.contributedTo`.
     Contributed(Wrapper),
+    /// `Returns.premium`.
+    Premium,
     /// `Returns.givenOf`, of cash only or all.
     Given(bool),
     /// `Returns.donated`, the losses or the gains.
@@ -217,6 +219,7 @@ pub enum Of {
 
 fn paid_worth(wrappers: &Vec<Wrapper>, of: Of, x: &Payment) -> u128 {
     match (of, x.flow) {
+        (Of::Premium, _) => premium(wrappers, x),
         (Of::Contributed(w), Flow::Contributed) => {
             if same_wrapper(wrapper(wrappers, x.account), w) {
                 x.amount
@@ -269,28 +272,38 @@ pub fn past59(born: &Date, date: &Date) -> bool {
     714 < months || (months == 714 && born.day <= date.day)
 }
 
-/// The retirement distribution a row is, if it is one, with `investment` in
-/// the contract of its account.
+/// The retirement distribution a payment is, if it is one, with `investment`
+/// in the contract of its account (`Returns.distribution`).
 fn distribution(
     wrappers: &Vec<Wrapper>,
     born: &Date,
     abroad: bool,
     investment: u128,
-    r: &Row,
+    x: &Payment,
 ) -> Option<Distribution> {
-    let x = &r.paid;
-    let (plan, investment, aged) = match (r.item, x.flow) {
-        (treaty::Item::Pensions(_, _), Flow::Withdrawn(worth)) => {
-            let plan = plan(wrapper(wrappers, x.account), worth, x.amount);
-            (plan, investment, past59(born, &x.date))
-        }
-        (treaty::Item::Benefits(b), _) => {
-            if !annuity(treaty::benefit(abroad, b)) {
-                return None;
+    let (item, plan, investment, aged) = match x.flow {
+        Flow::Withdrawn(worth) => {
+            let from = wrapper(wrappers, x.account);
+            match pension(from) {
+                None => return None,
+                Some(us_plan) => (
+                    treaty::Item::Pensions(us_plan, false),
+                    plan(from, worth, x.amount),
+                    investment,
+                    past59(born, &x.date),
+                ),
             }
-            (Plan::Benefit, 0, false)
         }
-        _ => return None,
+        _ => match item_of(x) {
+            None => return None,
+            Some(i) => {
+                let item = item_treaty(i);
+                if !includes_annuity(abroad, item) {
+                    return None;
+                }
+                (item, Plan::Benefit, 0, false)
+            }
+        },
     };
     Some(Distribution {
         plan,
@@ -298,8 +311,30 @@ fn distribution(
         investment,
         aged,
         category: Category::Passive,
-        source: treaty::source(abroad, x.amount, r.item),
+        source: treaty::source(abroad, x.amount, item),
     })
+}
+
+/// Whether the US includes an item as an annuity.
+fn includes_annuity(abroad: bool, item: treaty::Item) -> bool {
+    match item {
+        treaty::Item::Benefits(b) => annuity(treaty::benefit(abroad, b)),
+        _ => false,
+    }
+}
+
+/// What a payment pays into an RRSP (`Returns.premium`).
+fn premium(wrappers: &Vec<Wrapper>, x: &Payment) -> u128 {
+    match x.flow {
+        Flow::Contributed => {
+            if same_wrapper(wrapper(wrappers, x.account), Wrapper::Rrsp) {
+                x.amount
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
 }
 
 /// A person's retirement distributions in the year, with the investment in
@@ -309,22 +344,26 @@ pub fn distributions(
     born: &Date,
     abroad: bool,
     investment: &Vec<u128>,
-    xs: &Vec<Row>,
+    xs: &Vec<Payment>,
 ) -> (Vec<Distribution>, Vec<u128>) {
     let mut out = Vec::new();
     let mut investment = copy_list(investment);
     let mut i = 0;
     while i < xs.len() {
-        let account = xs[i].paid.account;
-        let held = investment_in(&investment, account);
-        match distribution(wrappers, born, abroad, held, &xs[i]) {
-            None => {}
+        let x = &xs[i];
+        let held = investment_in(&investment, x.account);
+        let excluded = match distribution(wrappers, born, abroad, held, x) {
+            None => 0,
             Some(d) => {
-                if account < investment.len() {
-                    investment[account] = sub(held, us::excluded(&d));
-                }
                 out.push(d);
+                us::excluded(&d)
             }
+        };
+        let left = sub(held + premium(wrappers, x), excluded);
+        if x.account < investment.len() {
+            investment[x.account] = left;
+        } else {
+            assert!(left == 0);
         }
         i += 1;
     }
@@ -425,7 +464,7 @@ pub fn us_received(input: &Input, p: usize, y: &Reported, gain_at: Source) -> Re
         deferred_elective: sources(w, &y.us, Pick::Deferred(Deferring::Elective)),
         deferred_governmental: sources(w, &y.us, Pick::Deferred(Deferring::Governmental)),
         sponsor_wages: person.carried.sponsor_wages,
-        distributions: distributions(w, &person.born, abroad, held, &y.us).0,
+        distributions: distributions(w, &person.born, abroad, held, &y.paid).0,
         benefits: amount(w, &y.us, Pick::Section86(abroad), None),
         exempt_interest: 0,
         contribution: paid_total(w, &y.paid, Of::Contributed(Wrapper::Ira)),

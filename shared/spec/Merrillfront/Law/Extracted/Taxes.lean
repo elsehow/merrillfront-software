@@ -2295,7 +2295,7 @@ structure returns.reading.Row where
   source : Source
 
 /-- [taxes::returns::reading::Reported]
-    Source: 'src/returns/reading.rs', lines 352:0-359:1
+    Source: 'src/returns/reading.rs', lines 391:0-398:1
     Visibility: public -/
 structure returns.reading.Reported where
   paid : alloc.vec.Vec Payment
@@ -2471,18 +2471,35 @@ def returns.wrapper
       wrappers account
   else ok Wrapper.Ordinary
 
+/-- [taxes::returns::reading::premium]:
+    Source: 'src/returns/reading.rs', lines 327:0-338:1 -/
+def returns.reading.premium
+  (wrappers : alloc.vec.Vec Wrapper) (x : Payment) : Result Std.U128 := do
+  match x.flow with
+  | Flow.Income _ _ => ok 0#u128
+  | Flow.Earned _ => ok 0#u128
+  | Flow.Withdrawn _ => ok 0#u128
+  | Flow.Contributed =>
+    let w ← returns.wrapper wrappers x.account
+    let b ← same_wrapper w Wrapper.Rrsp
+    if b
+    then ok x.amount
+    else ok 0#u128
+  | Flow.Given _ => ok 0#u128
+
 /-- [taxes::returns::reading::Of]
-    Source: 'src/returns/reading.rs', lines 207:0-216:1
+    Source: 'src/returns/reading.rs', lines 207:0-218:1
     Visibility: public -/
 @[discriminant isize]
 inductive returns.reading.Of where
 | Contributed : Wrapper → returns.reading.Of
+| Premium : returns.reading.Of
 | Given : Bool → returns.reading.Of
 | Donated : Bool → returns.reading.Of
 | Sponsored : returns.reading.Of
 
 /-- [taxes::returns::reading::paid_worth]:
-    Source: 'src/returns/reading.rs', lines 218:0-245:1 -/
+    Source: 'src/returns/reading.rs', lines 220:0-248:1 -/
 def returns.reading.paid_worth
   (wrappers : alloc.vec.Vec Wrapper) (of : returns.reading.Of) (x : Payment) :
   Result Std.U128
@@ -2500,6 +2517,7 @@ def returns.reading.paid_worth
       then ok x.amount
       else ok 0#u128
     | Flow.Given _ => ok 0#u128
+  | returns.reading.Of.Premium => returns.reading.premium wrappers x
   | returns.reading.Of.Given b =>
     match x.flow with
     | Flow.Income _ _ => ok 0#u128
@@ -2548,7 +2566,7 @@ def returns.reading.paid_worth
     | Flow.Given _ => ok 0#u128
 
 /-- [taxes::returns::reading::paid_total]: loop body 0:
-    Source: 'src/returns/reading.rs', lines 251:4-254:5
+    Source: 'src/returns/reading.rs', lines 254:4-257:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.reading.paid_total_loop.body
@@ -2568,7 +2586,7 @@ def returns.reading.paid_total_loop.body
   else ok (done sum)
 
 /-- [taxes::returns::reading::paid_total]: loop 0:
-    Source: 'src/returns/reading.rs', lines 251:4-254:5
+    Source: 'src/returns/reading.rs', lines 254:4-257:5
     Visibility: public -/
 @[rust_loop]
 def returns.reading.paid_total_loop
@@ -2582,7 +2600,7 @@ def returns.reading.paid_total_loop
     (sum, i)
 
 /-- [taxes::returns::reading::paid_total]:
-    Source: 'src/returns/reading.rs', lines 248:0-256:1
+    Source: 'src/returns/reading.rs', lines 251:0-259:1
     Visibility: public -/
 @[reducible]
 def returns.reading.paid_total
@@ -3327,32 +3345,6 @@ def returns.investment_in
       investment account
   else ok 0#u128
 
-/-- [taxes::treaty::Included]
-    Source: 'src/treaty.rs', lines 179:0-183:1
-    Visibility: public -/
-@[discriminant isize]
-inductive treaty.Included where
-| Exempt : treaty.Included
-| SocialSecurity : treaty.Included
-| Annuity : treaty.Included
-
-/-- [taxes::treaty::benefit]:
-    Source: 'src/treaty.rs', lines 186:0-203:1
-    Visibility: public -/
-def treaty.benefit
-  (resident_in_canada : Bool) (b : treaty.Benefit) :
-  Result treaty.Included
-  := do
-  match b with
-  | treaty.Benefit.Us =>
-    if resident_in_canada
-    then ok treaty.Included.Exempt
-    else ok treaty.Included.SocialSecurity
-  | treaty.Benefit.Canadian =>
-    if resident_in_canada
-    then ok treaty.Included.Annuity
-    else ok treaty.Included.SocialSecurity
-
 /-- [taxes::us::sale_at_home]:
     Source: 'src/us.rs', lines 196:0-198:1
     Visibility: public -/
@@ -3419,14 +3411,16 @@ def treaty.source
     then ok Source.Resourced
     else ok Source.Canada
 
-/-- [taxes::returns::annuity]:
-    Source: 'src/returns.rs', lines 282:0-287:1
+/-- [taxes::returns::item_of]:
+    Source: 'src/returns.rs', lines 245:0-251:1
     Visibility: public -/
-def returns.annuity (i : treaty.Included) : Result Bool := do
-  match i with
-  | treaty.Included.Exempt => ok false
-  | treaty.Included.SocialSecurity => ok false
-  | treaty.Included.Annuity => ok true
+def returns.item_of (x : Payment) : Result (Option Item) := do
+  match x.flow with
+  | Flow.Income i _ => ok (some i)
+  | Flow.Earned i => ok (some i)
+  | Flow.Withdrawn _ => ok none
+  | Flow.Contributed => ok none
+  | Flow.Given _ => ok none
 
 /-- [taxes::returns::plan]:
     Source: 'src/returns.rs', lines 196:0-204:1
@@ -3447,8 +3441,88 @@ def returns.plan
   | Wrapper.Governmental => ok us.Plan.Governmental
   | Wrapper.Roth => ok (us.Plan.Roth true)
 
+/-- [taxes::returns::pension]:
+    Source: 'src/returns.rs', lines 185:0-193:1
+    Visibility: public -/
+def returns.pension (w : Wrapper) : Result (Option Bool) := do
+  match w with
+  | Wrapper.Ordinary => ok none
+  | Wrapper.Rrsp => ok (some false)
+  | Wrapper.Tfsa => ok none
+  | Wrapper.Ira => ok (some true)
+  | Wrapper.Plan529 => ok none
+  | Wrapper.Hsa => ok none
+  | Wrapper.Elective => ok (some true)
+  | Wrapper.Governmental => ok (some true)
+  | Wrapper.Roth => ok none
+
+/-- [taxes::returns::item_treaty]:
+    Source: 'src/returns.rs', lines 168:0-181:1
+    Visibility: public -/
+def returns.item_treaty (i : Item) : Result treaty.Item := do
+  match i with
+  | Item.Wages in_us brief => ok (treaty.Item.Wages in_us brief)
+  | Item.Interest us_payer => ok (treaty.Item.Interest us_payer)
+  | Item.Dividends us_payer _ _ => ok (treaty.Item.Dividends us_payer)
+  | Item.Benefits program =>
+    match program with
+    | Program.SocialSecurity => ok (treaty.Item.Benefits treaty.Benefit.Us)
+    | Program.Cpp => ok (treaty.Item.Benefits treaty.Benefit.Canadian)
+    | Program.Oas => ok (treaty.Item.Benefits treaty.Benefit.Canadian)
+  | Item.ParentalEi => ok (treaty.Item.Wages false false)
+  | Item.QualifyingTopUp => ok (treaty.Item.Wages false false)
+
+/-- [taxes::treaty::Included]
+    Source: 'src/treaty.rs', lines 179:0-183:1
+    Visibility: public -/
+@[discriminant isize]
+inductive treaty.Included where
+| Exempt : treaty.Included
+| SocialSecurity : treaty.Included
+| Annuity : treaty.Included
+
+/-- [taxes::treaty::benefit]:
+    Source: 'src/treaty.rs', lines 186:0-203:1
+    Visibility: public -/
+def treaty.benefit
+  (resident_in_canada : Bool) (b : treaty.Benefit) :
+  Result treaty.Included
+  := do
+  match b with
+  | treaty.Benefit.Us =>
+    if resident_in_canada
+    then ok treaty.Included.Exempt
+    else ok treaty.Included.SocialSecurity
+  | treaty.Benefit.Canadian =>
+    if resident_in_canada
+    then ok treaty.Included.Annuity
+    else ok treaty.Included.SocialSecurity
+
+/-- [taxes::returns::annuity]:
+    Source: 'src/returns.rs', lines 282:0-287:1
+    Visibility: public -/
+def returns.annuity (i : treaty.Included) : Result Bool := do
+  match i with
+  | treaty.Included.Exempt => ok false
+  | treaty.Included.SocialSecurity => ok false
+  | treaty.Included.Annuity => ok true
+
+/-- [taxes::returns::reading::includes_annuity]:
+    Source: 'src/returns/reading.rs', lines 319:0-324:1 -/
+def returns.reading.includes_annuity
+  (abroad : Bool) (item : treaty.Item) : Result Bool := do
+  match item with
+  | treaty.Item.Wages _ _ => ok false
+  | treaty.Item.Interest _ => ok false
+  | treaty.Item.Dividends _ => ok false
+  | treaty.Item.Gains _ => ok false
+  | treaty.Item.Pensions _ _ => ok false
+  | treaty.Item.Benefits b =>
+    let i ← treaty.benefit abroad b
+    returns.annuity i
+
 /-- [taxes::returns::reading::check_day]:
-    Source: 'src/returns/reading.rs', lines 259:0-262:1 -/
+    Source: 'src/returns/reading.rs', lines 262:0-265:1 -/
 def returns.reading.check_day (d : Date) : Result Unit := do
   massert (1#u128 <= d.month)
   massert (d.month <= 12#u128)
@@ -3458,7 +3532,7 @@ def returns.reading.check_day (d : Date) : Result Unit := do
   ok ()
 
 /-- [taxes::returns::reading::past59]:
-    Source: 'src/returns/reading.rs', lines 265:0-270:1
+    Source: 'src/returns/reading.rs', lines 268:0-273:1
     Visibility: public -/
 def returns.reading.past59 (born : Date) (date : Date) : Result Bool := do
   returns.reading.check_day born
@@ -3475,63 +3549,121 @@ def returns.reading.past59 (born : Date) (date : Date) : Result Bool := do
        else ok false
 
 /-- [taxes::returns::reading::distribution]:
-    Source: 'src/returns/reading.rs', lines 274:0-303:1 -/
+    Source: 'src/returns/reading.rs', lines 277:0-316:1 -/
 def returns.reading.distribution
   (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
-  (investment : Std.U128) (r : returns.reading.Row) :
+  (investment : Std.U128) (x : Payment) :
   Result (Option us.Distribution)
   := do
-  match r.item with
-  | treaty.Item.Wages _ _ => ok none
-  | treaty.Item.Interest _ => ok none
-  | treaty.Item.Dividends _ => ok none
-  | treaty.Item.Gains _ => ok none
-  | treaty.Item.Pensions _ _ =>
-    match r.paid.flow with
-    | Flow.Income _ _ => ok none
-    | Flow.Earned _ => ok none
-    | Flow.Withdrawn worth =>
-      let w ← returns.wrapper wrappers r.paid.account
-      let plan ← returns.plan w worth r.paid.amount
-      let aged ← returns.reading.past59 born r.paid.date
-      let s ← treaty.source abroad r.paid.amount r.item
+  match x.flow with
+  | Flow.Income _ _ =>
+    let o ← returns.item_of x
+    match o with
+    | none => ok none
+    | some i =>
+      let item ← returns.item_treaty i
+      let b ← returns.reading.includes_annuity abroad item
+      if b
+      then
+        let s ← treaty.source abroad x.amount item
+        ok (some
+          {
+            plan := us.Plan.Benefit,
+            amount := x.amount,
+            investment := 0#u128,
+            aged := false,
+            category := us.Category.Passive,
+            source := s
+          })
+      else ok none
+  | Flow.Earned _ =>
+    let o ← returns.item_of x
+    match o with
+    | none => ok none
+    | some i =>
+      let item ← returns.item_treaty i
+      let b ← returns.reading.includes_annuity abroad item
+      if b
+      then
+        let s ← treaty.source abroad x.amount item
+        ok (some
+          {
+            plan := us.Plan.Benefit,
+            amount := x.amount,
+            investment := 0#u128,
+            aged := false,
+            category := us.Category.Passive,
+            source := s
+          })
+      else ok none
+  | Flow.Withdrawn worth =>
+    let «from» ← returns.wrapper wrappers x.account
+    let o ← returns.pension «from»
+    match o with
+    | none => ok none
+    | some us_plan =>
+      let plan ← returns.plan «from» worth x.amount
+      let aged ← returns.reading.past59 born x.date
+      let s ←
+        treaty.source abroad x.amount (treaty.Item.Pensions us_plan false)
       ok (some
         {
           plan,
-          amount := r.paid.amount,
+          amount := x.amount,
           investment,
           aged,
           category := us.Category.Passive,
           source := s
         })
-    | Flow.Contributed => ok none
-    | Flow.Given _ => ok none
-  | treaty.Item.Benefits b =>
-    let i ← treaty.benefit abroad b
-    let b1 ← returns.annuity i
-    if b1
-    then
-      let s ← treaty.source abroad r.paid.amount r.item
-      ok (some
-        {
-          plan := us.Plan.Benefit,
-          amount := r.paid.amount,
-          investment := 0#u128,
-          aged := false,
-          category := us.Category.Passive,
-          source := s
-        })
-    else ok none
+  | Flow.Contributed =>
+    let o ← returns.item_of x
+    match o with
+    | none => ok none
+    | some i =>
+      let item ← returns.item_treaty i
+      let b ← returns.reading.includes_annuity abroad item
+      if b
+      then
+        let s ← treaty.source abroad x.amount item
+        ok (some
+          {
+            plan := us.Plan.Benefit,
+            amount := x.amount,
+            investment := 0#u128,
+            aged := false,
+            category := us.Category.Passive,
+            source := s
+          })
+      else ok none
+  | Flow.Given _ =>
+    let o ← returns.item_of x
+    match o with
+    | none => ok none
+    | some i =>
+      let item ← returns.item_treaty i
+      let b ← returns.reading.includes_annuity abroad item
+      if b
+      then
+        let s ← treaty.source abroad x.amount item
+        ok (some
+          {
+            plan := us.Plan.Benefit,
+            amount := x.amount,
+            investment := 0#u128,
+            aged := false,
+            category := us.Category.Passive,
+            source := s
+          })
+      else ok none
 
 /-- [taxes::returns::reading::distributions]: loop body 0:
-    Source: 'src/returns/reading.rs', lines 317:4-330:5
+    Source: 'src/returns/reading.rs', lines 352:4-369:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.reading.distributions_loop.body
   (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
-  (xs : alloc.vec.Vec returns.reading.Row)
-  (out : alloc.vec.Vec us.Distribution) (investment : alloc.vec.Vec Std.U128)
-  (i : Std.Usize) :
+  (xs : alloc.vec.Vec Payment) (out : alloc.vec.Vec us.Distribution)
+  (investment : alloc.vec.Vec Std.U128) (i : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec
     Std.U128) × Std.Usize) ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec
     Std.U128)))
@@ -3539,43 +3671,44 @@ def returns.reading.distributions_loop.body
   let i1 := alloc.vec.Vec.len xs
   if i < i1
   then
-    let r ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.reading.Row) xs i
-    let held ← returns.investment_in investment r.paid.account
-    let o ← returns.reading.distribution wrappers born abroad held r
-    let (out1, investment1) ←
+    let x ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment) xs i
+    let held ← returns.investment_in investment x.account
+    let o ← returns.reading.distribution wrappers born abroad held x
+    let (out1, excluded) ←
       match o with
-      | none => ok (out, investment)
+      | none => ok (out, 0#u128)
       | some d =>
         do
-        let i2 := alloc.vec.Vec.len investment
-        let investment2 ←
-          if r.paid.account < i2
-          then
-            do
-            let i3 ← us.excluded d
-            let i4 ← sub held i3
-            let (_, index_mut_back) ←
-              alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-                Std.U128) investment r.paid.account
-            ok (index_mut_back i4)
-          else ok investment
         let out2 ← alloc.vec.Vec.push out d
-        ok (out2, investment2)
-    let i2 ← i + 1#usize
-    ok (cont (out1, investment1, i2))
+        let excluded1 ← us.excluded d
+        ok (out2, excluded1)
+    let i2 ← returns.reading.premium wrappers x
+    let i3 ← held + i2
+    let left ← sub i3 excluded
+    let i4 := alloc.vec.Vec.len investment
+    massert ((x.account < i4) || (left = 0#u128))
+    let investment1 ←
+      if x.account < i4
+      then
+        do
+        let (_, index_mut_back) ←
+          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+            Std.U128) investment x.account
+        ok (index_mut_back left)
+      else ok investment
+    let i5 ← i + 1#usize
+    ok (cont (out1, investment1, i5))
   else ok (done (out, investment))
 
 /-- [taxes::returns::reading::distributions]: loop 0:
-    Source: 'src/returns/reading.rs', lines 317:4-330:5
+    Source: 'src/returns/reading.rs', lines 352:4-369:5
     Visibility: public -/
 @[rust_loop]
 def returns.reading.distributions_loop
   (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
-  (xs : alloc.vec.Vec returns.reading.Row)
-  (out : alloc.vec.Vec us.Distribution) (investment : alloc.vec.Vec Std.U128)
-  (i : Std.Usize) :
+  (xs : alloc.vec.Vec Payment) (out : alloc.vec.Vec us.Distribution)
+  (investment : alloc.vec.Vec Std.U128) (i : Std.Usize) :
   Result ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec Std.U128))
   := do
   loop
@@ -3584,12 +3717,11 @@ def returns.reading.distributions_loop
     (out, investment, i)
 
 /-- [taxes::returns::reading::distributions]:
-    Source: 'src/returns/reading.rs', lines 307:0-332:1
+    Source: 'src/returns/reading.rs', lines 342:0-371:1
     Visibility: public -/
 def returns.reading.distributions
   (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
-  (investment : alloc.vec.Vec Std.U128)
-  (xs : alloc.vec.Vec returns.reading.Row) :
+  (investment : alloc.vec.Vec Std.U128) (xs : alloc.vec.Vec Payment) :
   Result ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec Std.U128))
   := do
   let investment1 ← copy_list investment
@@ -3618,7 +3750,7 @@ def returns.carrying.carried_out
   let (_, v) ←
     returns.reading.distributions input.wrappers person.born
       person.facts.status.resident_in_canada person.carried.investment
-      y.us
+      y.paid
   let i ←
     returns.reading.paid_total input.wrappers y.paid
       returns.reading.Of.Sponsored
@@ -4003,37 +4135,6 @@ def returns.reading.paid_to
   := do
   returns.reading.paid_to_loop year paid p (alloc.vec.Vec.new Payment) 0#usize
 
-/-- [taxes::returns::pension]:
-    Source: 'src/returns.rs', lines 185:0-193:1
-    Visibility: public -/
-def returns.pension (w : Wrapper) : Result (Option Bool) := do
-  match w with
-  | Wrapper.Ordinary => ok none
-  | Wrapper.Rrsp => ok (some false)
-  | Wrapper.Tfsa => ok none
-  | Wrapper.Ira => ok (some true)
-  | Wrapper.Plan529 => ok none
-  | Wrapper.Hsa => ok none
-  | Wrapper.Elective => ok (some true)
-  | Wrapper.Governmental => ok (some true)
-  | Wrapper.Roth => ok none
-
-/-- [taxes::returns::item_treaty]:
-    Source: 'src/returns.rs', lines 168:0-181:1
-    Visibility: public -/
-def returns.item_treaty (i : Item) : Result treaty.Item := do
-  match i with
-  | Item.Wages in_us brief => ok (treaty.Item.Wages in_us brief)
-  | Item.Interest us_payer => ok (treaty.Item.Interest us_payer)
-  | Item.Dividends us_payer _ _ => ok (treaty.Item.Dividends us_payer)
-  | Item.Benefits program =>
-    match program with
-    | Program.SocialSecurity => ok (treaty.Item.Benefits treaty.Benefit.Us)
-    | Program.Cpp => ok (treaty.Item.Benefits treaty.Benefit.Canadian)
-    | Program.Oas => ok (treaty.Item.Benefits treaty.Benefit.Canadian)
-  | Item.ParentalEi => ok (treaty.Item.Wages false false)
-  | Item.QualifyingTopUp => ok (treaty.Item.Wages false false)
-
 /-- [taxes::returns::read]:
     Source: 'src/returns.rs', lines 225:0-242:1
     Visibility: public -/
@@ -4330,17 +4431,6 @@ def returns.social_security (i : treaty.Included) : Result Bool := do
   | treaty.Included.Exempt => ok false
   | treaty.Included.SocialSecurity => ok true
   | treaty.Included.Annuity => ok false
-
-/-- [taxes::returns::item_of]:
-    Source: 'src/returns.rs', lines 245:0-251:1
-    Visibility: public -/
-def returns.item_of (x : Payment) : Result (Option Item) := do
-  match x.flow with
-  | Flow.Income i _ => ok (some i)
-  | Flow.Earned i => ok (some i)
-  | Flow.Withdrawn _ => ok none
-  | Flow.Contributed => ok none
-  | Flow.Given _ => ok none
 
 /-- [taxes::returns::reading::counts]:
     Source: 'src/returns/reading.rs', lines 120:0-154:1 -/
@@ -4706,7 +4796,7 @@ def returns.reading.sources
   ok { us := i, canada := i1, resourced := i2 }
 
 /-- [taxes::returns::reading::taxed]: loop body 0:
-    Source: 'src/returns/reading.rs', lines 339:4-345:5 -/
+    Source: 'src/returns/reading.rs', lines 378:4-384:5 -/
 @[rust_loop_body]
 def returns.reading.taxed_loop.body
   (year : Std.U128) (s : Shelters) (wrappers : alloc.vec.Vec Wrapper)
@@ -4733,7 +4823,7 @@ def returns.reading.taxed_loop.body
   else ok (done sum)
 
 /-- [taxes::returns::reading::taxed]: loop 0:
-    Source: 'src/returns/reading.rs', lines 339:4-345:5 -/
+    Source: 'src/returns/reading.rs', lines 378:4-384:5 -/
 @[rust_loop]
 def returns.reading.taxed_loop
   (year : Std.U128) (s : Shelters) (wrappers : alloc.vec.Vec Wrapper)
@@ -4746,7 +4836,7 @@ def returns.reading.taxed_loop
     (sum, i)
 
 /-- [taxes::returns::reading::taxed]:
-    Source: 'src/returns/reading.rs', lines 336:0-347:1 -/
+    Source: 'src/returns/reading.rs', lines 375:0-386:1 -/
 @[reducible]
 def returns.reading.taxed
   (year : Std.U128) (s : Shelters) (wrappers : alloc.vec.Vec Wrapper)
@@ -4756,7 +4846,7 @@ def returns.reading.taxed
   returns.reading.taxed_loop year s wrappers rs 0#i128 0#usize
 
 /-- [taxes::returns::reading::reported]:
-    Source: 'src/returns/reading.rs', lines 363:0-381:1
+    Source: 'src/returns/reading.rs', lines 402:0-420:1
     Visibility: public -/
 def returns.reading.reported
   (input : returns.Input) (canadian : alloc.vec.Vec Payment) (p : Std.Usize) :
@@ -4797,7 +4887,7 @@ def returns.reading.reported
     }
 
 /-- [taxes::returns::reading::all_reported]: loop body 0:
-    Source: 'src/returns/reading.rs', lines 387:4-390:5
+    Source: 'src/returns/reading.rs', lines 426:4-429:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.reading.all_reported_loop.body
@@ -4816,7 +4906,7 @@ def returns.reading.all_reported_loop.body
   else ok (done out)
 
 /-- [taxes::returns::reading::all_reported]: loop 0:
-    Source: 'src/returns/reading.rs', lines 387:4-390:5
+    Source: 'src/returns/reading.rs', lines 426:4-429:5
     Visibility: public -/
 @[rust_loop]
 def returns.reading.all_reported_loop
@@ -4830,7 +4920,7 @@ def returns.reading.all_reported_loop
     (out, p)
 
 /-- [taxes::returns::reading::all_reported]:
-    Source: 'src/returns/reading.rs', lines 384:0-392:1
+    Source: 'src/returns/reading.rs', lines 423:0-431:1
     Visibility: public -/
 @[reducible]
 def returns.reading.all_reported
@@ -4841,7 +4931,7 @@ def returns.reading.all_reported
     returns.reading.Reported) 0#usize
 
 /-- [taxes::returns::reading::all_at]:
-    Source: 'src/returns/reading.rs', lines 395:0-406:1
+    Source: 'src/returns/reading.rs', lines 434:0-445:1
     Visibility: public -/
 def returns.reading.all_at
   (x : Std.U128) (s : Source) : Result (PerSource Std.U128) := do
@@ -4857,7 +4947,7 @@ def returns.age (born : Date) (year : Std.U128) : Result Std.U128 := do
   sub year born.year
 
 /-- [taxes::returns::reading::us_received]:
-    Source: 'src/returns/reading.rs', lines 410:0-443:1
+    Source: 'src/returns/reading.rs', lines 449:0-482:1
     Visibility: public -/
 def returns.reading.us_received
   (input : returns.Input) (p : Std.Usize) (y : returns.reading.Reported)
@@ -4890,7 +4980,7 @@ def returns.reading.us_received
   let (v, _) ←
     returns.reading.distributions input.wrappers person.born
       person.facts.status.resident_in_canada person.carried.investment
-      y.us
+      y.paid
   let i1 ←
     returns.reading.amount input.wrappers y.us (returns.reading.Pick.Section86
       person.facts.status.resident_in_canada) none
@@ -6738,7 +6828,7 @@ def returns.treaty_stage.filed
       returns.reading.Reported) reports p
   let rrsp ←
     returns.reading.paid_total input.wrappers y.canadian
-      (returns.reading.Of.Contributed Wrapper.Rrsp)
+      returns.reading.Of.Premium
   let i ← returns.age person.born input.year
   let i1 ← canada.deduction rrsp rrsp person.carried.rrsp_room
   let i2 ← list_sum person.carried.minimum 0#usize

@@ -211,8 +211,7 @@ theorem carried_out_ (hq : q.val = Q.val) {o : taxes.returns.Carry} : carried_ou
   have ab : g.abroad Q = w.facts.status.resident_in_canada := by
     obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw; exact congrArg (·.status.residentInCanada) (congrFun hd.facts Q)
   have hi := congrArg Prod.snd (distributions_of Q hd.wrapper born ab hi)
-  rw [hy.rowsUS, List.map_map] at hi
-  have hi := hi.trans (congrArg (fun l => (Returns.distributionsOf g Q (invested w.carried.investment) l).2) (List.map_id (Stage.xsUS g us Paid Q)))
+  rw [hy.paid] at hi
   obtain ⟨h1, h2, h3, h4⟩ := canada_out_ hr' ho
   rw [hR] at h2
   unfold Stage.carriedOut; rw [hcs]
