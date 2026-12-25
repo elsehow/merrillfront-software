@@ -192,6 +192,7 @@ fn the_checker_tests_run_first_against_the_locked_manifest() {
         "test --locked --workspace -- --test-threads=2",
         "test --locked --manifest-path spec/rust/Cargo.toml",
         "test --locked --manifest-path spec/taxes/Cargo.toml",
+        "test --locked --manifest-path spec/household/Cargo.toml",
     ];
     let shared_stages: Vec<_> = log
         .lines()

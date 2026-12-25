@@ -96,7 +96,11 @@ pub(crate) fn stages(shared: &Path) -> Vec<Stage> {
             ],
         ),
     ];
-    for manifest in ["spec/rust/Cargo.toml", "spec/taxes/Cargo.toml"] {
+    for manifest in [
+        "spec/rust/Cargo.toml",
+        "spec/taxes/Cargo.toml",
+        "spec/household/Cargo.toml",
+    ] {
         stages.push(Stage::new(
             shared,
             ["cargo", "test", "--locked", "--manifest-path", manifest],
