@@ -15,8 +15,7 @@ and uses trade dates for securities traded on an established market.
 February 29 acquisition, February 28 of the next year completes one year.
 
 IRC §1223(9) deems an eligible §1014 disposition within one year of death
-long-term. `inheritedHoldingStart` gives the production coordinate for that
-treatment.
+long-term, which `Program/Tax.lean` reads (`Facts.sale`).
 
 Each operation takes eligibility as given. The coordinate arithmetic is over
 the Core calendar, which starts in year 0. Production uses a bounded calendar.
@@ -41,12 +40,6 @@ def classifyHoldingPeriod (start sold : Date) : GainCharacter :=
 theorem longTerm_iff (start sold : Date) :
     classifyHoldingPeriod start sold = .longTerm ↔ (holdingAnniversary start).days < sold.days := by
   simp [classifyHoldingPeriod]
-
-/-- The day before the corresponding date in the previous year. Available
-when both the previous year and the additional day exist in the calendar. -/
-def inheritedHoldingStart (death : Date) : Option Date :=
-  let prior := death.withYear (death.year - 1)
-  if 0 < death.year ∧ 0 < prior.days then some prior.previous else none
 
 /-! ## Official examples and calendar boundaries -/
 

@@ -73,25 +73,6 @@ def Classification.add (a b : Classification) : Classification where
   treatyLong := a.treatyLong + b.treatyLong
   domesticLong := a.domesticLong + b.domesticLong
 
-/-- The long-term part of each source's gains is within them. -/
-def Classification.LongsFit (c : Classification) : Prop :=
-  c.canadianLong ≤ c.canadianGain ∧ c.treatyLong ≤ c.treatyGain ∧ c.domesticLong ≤ c.domesticGain
-
-theorem Classification.LongsFit.add {a b : Classification} (ha : a.LongsFit) (hb : b.LongsFit) :
-    (a.add b).LongsFit := by
-  obtain ⟨a1, a2, a3⟩ := ha
-  obtain ⟨b1, b2, b3⟩ := hb
-  simp only [LongsFit, Classification.add]
-  omega
-
-def Classification.usTotal (a : Classification) : ℕ :=
-  a.canadianGain + a.treatyGain + a.domesticGain + a.foreignLoss + a.domesticLoss
-
-theorem Classification.usTotal_add (a b : Classification) :
-    (a.add b).usTotal = a.usTotal + b.usTotal := by
-  simp only [Classification.usTotal, Classification.add]
-  omega
-
 /-- Decide a single disposition's source. Gains in the CAD book weight the
 estimated payment, which apportions the pool. A gain's long-term part, at
 most the gain, goes with it. -/
@@ -114,60 +95,9 @@ def classify (abroad : Bool) (pool positive : ℕ)
     | .resourced => { treatyGain := gain, estimated, treatyLong := long }
     | .us => { domesticGain := gain, estimated, domesticLong := long }
 
-theorem classify_longsFit (abroad : Bool) (pool positive : ℕ) (sale : Disposition) :
-    (classify abroad pool positive sale).LongsFit := by
-  simp only [classify]
-  split
-  · split <;> simp [Classification.LongsFit]
-  · split <;> simp [Classification.LongsFit]
-
-theorem classify_bounds (abroad : Bool) (pool positive : ℕ)
-    (sale : Disposition) :
-    let c := classify abroad pool positive sale
-    c.usTotal = sale.us.natAbs ∧ c.canadianWeight ≤ sale.canada.toNat ∧ c.estimated ≤ 1 := by
-  simp only [classify]
-  split
-  · split <;> simp [Classification.usTotal] <;> omega
-  · split <;> simp [Classification.usTotal] <;>
-      constructor
-      <;> first | omega | split <;> omega
-
 def classifyAll (abroad : Bool) (pool positive : ℕ)
     (sales : List Disposition) (start : Classification := {}) : Classification :=
   sales.foldl (fun c sale => c.add (classify abroad pool positive sale)) start
-
-theorem classifyAll_longsFit (abroad : Bool) (pool positive : ℕ) :
-    ∀ (sales : List Disposition) (start : Classification), start.LongsFit →
-      (classifyAll abroad pool positive sales start).LongsFit
-  | [], _, h => h
-  | sale :: sales, _, h =>
-    classifyAll_longsFit abroad pool positive sales _ (h.add (classify_longsFit abroad pool positive sale))
-
-theorem classifyAll_bounds (abroad : Bool) (pool positive : ℕ)
-    (sales : List Disposition) (start : Classification) :
-    let c := classifyAll abroad pool positive sales start
-    c.usTotal = start.usTotal + (sales.map (·.us.natAbs)).sum ∧
-    c.canadianWeight ≤ start.canadianWeight + (sales.map (·.canada.toNat)).sum ∧
-    c.estimated ≤ start.estimated + sales.length := by
-  induction sales generalizing start with
-  | nil => simp [classifyAll]
-  | cons sale sales ih =>
-    let c := classify abroad pool positive sale
-    obtain ⟨singleUS, singleCA, singleCount⟩ := classify_bounds abroad pool positive sale
-    obtain ⟨restUS, restCA, restCount⟩ := ih (start.add c)
-    rw [Classification.usTotal_add] at restUS
-    change (classifyAll abroad pool positive sales (start.add c)).canadianWeight ≤
-      start.canadianWeight + c.canadianWeight + (sales.map (·.canada.toNat)).sum at restCA
-    change (classifyAll abroad pool positive sales (start.add c)).estimated ≤
-      start.estimated + c.estimated + sales.length at restCount
-    simp only [classifyAll, List.foldl_cons, List.map_cons, List.sum_cons, List.length_cons]
-    change (classifyAll abroad pool positive sales (start.add c)).usTotal = _ ∧
-      (classifyAll abroad pool positive sales (start.add c)).canadianWeight ≤ _ ∧
-      (classifyAll abroad pool positive sales (start.add c)).estimated ≤ _
-    change c.usTotal = _ at singleUS
-    change c.canadianWeight ≤ _ at singleCA
-    change c.estimated ≤ _ at singleCount
-    exact ⟨by omega, by omega, by omega⟩
 
 /-- Allocate one balance's share of a reduction. The next balance sees
 the remaining reduction and the total of the balances still to visit. -/

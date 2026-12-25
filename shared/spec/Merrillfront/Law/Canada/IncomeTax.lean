@@ -124,8 +124,6 @@ structure Tapered where
 /-- The amount at an income. -/
 def Tapered.amountAt (t : Tapered) (income : ℕ) : ℕ := t.amount - t.rate.of (income - t.start)
 
-theorem Tapered.amountAt_le (t : Tapered) (income : ℕ) : t.amountAt income ≤ t.amount := Nat.sub_le _ _
-
 /-! ## A level of tax -/
 
 /-- **One level of tax on a Canadian return**: the federal level or a
@@ -478,10 +476,6 @@ def specialCredit : ℕ := max (federalCredit r x) (min (2 * x.foreignTax / 3) (
 
 /-- s. 127.5(a): the minimum amount less the special foreign tax credit. -/
 def minimumTax : ℕ := if x.deathYear then 0 else minimumAmount r x - specialCredit r x
-
-theorem minimumTax_le : minimumTax r x ≤ minimumAmount r x := by
-  unfold minimumTax
-  split <;> omega
 
 /-- The federal regular tax, with its foreign tax credit. -/
 def federalRegular : ℕ := regular r x r.federal x.foreignTax

@@ -1,4 +1,4 @@
-//! Currency rules in Core/Money/Spec and Law/Currency. Rates are positive
+//! Currency rules, as `Law/Canada/AtRate.lean` states them. Rates are positive
 //! fractions, amounts are in the currency's hundredths.
 
 use crate::canada::{Part, Payroll, Rates, Tapered};

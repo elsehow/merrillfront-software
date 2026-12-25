@@ -12,7 +12,7 @@
 "../taxes/src/returns/sales.rs" = "808606b2b8d6ca02a4d9836005ed13a5a3bd5c1c2ea70a6beb4a121bdc5db2a4"
 "../taxes/src/returns/us_returns.rs" = "7496c98f3181e6a9b92a31a9f15799e2a5d30b6d852a64121af97ec16d9b3a69"
 "../taxes/src/returns/carrying.rs" = "edd49d2b3ccedf4bb28a53d09525c06c009ed2f26bfca8f9e2ed5c864842c12f"
-"../taxes/src/currency.rs" = "51bc8025c2bba46dc290b1653c2d69f96129df91348d1f9f88cfccd74d181b12"
+"../taxes/src/currency.rs" = "01e460ba8a049316c440f6f5bbfe4c3c491c36193662cbcbfc65e1281c9104b4"
 "../taxes/src/holding.rs" = "a005b033bda2dfb5caf00568dc8d8a30dff601950dd44c4c41a5c32495d53ea9"
 "../taxes/src/paying.rs" = "5585121cbd7f4681f4ac800f15293d19076c0bef9d8f0ab2d7e75e8c2df93449"
 "../Merrillfront/Law/Extracted/Taxes.lean" = "cd1b6f9ac970b9f1b806622d0b84c10734b40f1c3064f9935e43f24316b02ac5"

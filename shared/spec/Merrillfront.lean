@@ -29,7 +29,6 @@ public import Merrillfront.Law.Schedule
 public import Merrillfront.Law.Treatment
 public import Merrillfront.Law.TaxYear
 public import Merrillfront.Law.Taxed
-public import Merrillfront.Law.Currency
 public import Merrillfront.Law.Facts
 public import Merrillfront.Law.US.Shelters
 public import Merrillfront.Law.US.Death

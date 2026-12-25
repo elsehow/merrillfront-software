@@ -26,9 +26,6 @@ namespace Merrillfront.Law.RustTaxes
 /-- A Rust rate, read as at most 100%. -/
 def rate (r : U128) : Rate := ⟨min r.val 1000000, Nat.min_le_right _ _⟩
 
-theorem rate_millionths {r : U128} (ok : r.val ≤ 1000000) : (rate r).millionths = r.val := by
-  simp [rate, ok]
-
 /-- A Rust band. -/
 def band (b : taxes.schedule.Band) : Band := ⟨b.width.val, rate b.rate⟩
 
