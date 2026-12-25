@@ -68,15 +68,6 @@ def rateAt : List Band → Rate → ℕ → ℕ
   | band :: above, top, income =>
     if income < band.width then band.rate.millionths else rateAt above top (income - band.width)
 
-/-- A schedule whose rate never falls as income rises. -/
-def Rising (s : Schedule) : Prop := ∀ income more, income ≤ more → rateAt s.bands s.top income ≤ rateAt s.bands s.top more
-
-/-- §1(h)'s rates rise: 0, 15, then 20 percent. -/
-theorem capitalGainRates_rising (zeroTop fifteenWidth : ℕ) : Rising (capitalGainRates zeroTop fifteenWidth) := by
-  intro income more le
-  simp only [capitalGainRates, rateAt]
-  split_ifs <;> omega
-
 /-- **§55(d)(1), (2) for one filing**: the exemption amount, and the
 alternative minimum taxable income above which it phases out. -/
 structure Exemption where
@@ -121,7 +112,7 @@ def iraAt (l : Limits) (age : ℕ) : ℕ := l.ira + if 50 ≤ age then l.iraCatc
 
 end Limits
 
-/-- **The US's figures for a tax year**: the schedule §1 taxes a return's
+/-- **The US's rates for a tax year**: the schedule §1 taxes a return's
 taxable income at, and the one §1(h) puts on its adjusted net capital gain,
 for each filing; the basic standard deduction (§63(c)(2), (7)) and the
 additional amount for each member aged 65 (§63(f)); the deduction for each
@@ -129,7 +120,7 @@ senior (§151(d)(5)(C)(i): $6,000 in a taxable year beginning before 2029, and
 nil after); the minimum tax's exemption and where it phases out (§55(d)(1),
 (2), (4)), the share of income it phases out by, and its rates (§55(b)(1)(A),
 (C)); and the limits on saving for retirement. -/
-structure Figures where
+structure Rates where
   ordinary : Filing → Schedule
   capitalGains : Filing → Schedule
   basicDeduction : Filing → ℕ
@@ -139,11 +130,6 @@ structure Figures where
   phaseOut : Rate
   minimum : Filing → Schedule
   limits : Limits
-
-/-- **The US's rates for a tax year**: its figures, with §1(h)'s schedules
-rising by construction. -/
-structure Rates extends Figures where
-  rising : ∀ f, Rising (capitalGains f)
 
 /-! ## 2026 -/
 
@@ -192,7 +178,6 @@ def rates2026 : Rates where
     | .joint => capitalGainRates 9890000 (61370000 - 9890000)
     | .separate => capitalGainRates 4945000 (30685000 - 4945000)
     | .other => capitalGainRates 4945000 (54550000 - 4945000)
-  rising f := by cases f <;> exact capitalGainRates_rising _ _
   basicDeduction
     | .joint => 3220000
     | .separate => 1610000
@@ -315,7 +300,6 @@ def rates2027 : Rates where
     | .joint => capitalGainRates 10210000 (63360000 - 10210000)
     | .separate => capitalGainRates 5105000 (31680000 - 5105000)
     | .other => capitalGainRates 5105000 (56320000 - 5105000)
-  rising f := by cases f <;> exact capitalGainRates_rising _ _
   basicDeduction
     | .joint => 3320000
     | .separate => 1660000
@@ -416,7 +400,6 @@ def rates2025 (limits : Limits) : Rates where
     | .joint => capitalGainRates 9670000 (60005000 - 9670000)
     | .separate => capitalGainRates 4835000 (30000000 - 4835000)
     | .other => capitalGainRates 4835000 (53340000 - 4835000)
-  rising f := by cases f <;> exact capitalGainRates_rising _ _
   basicDeduction
     | .joint => 3150000
     | .separate => 1575000

@@ -128,7 +128,7 @@ def limits (l : taxes.us.Limits) : US.Limits :=
   ⟨l.deferral.val, l.catch_up.val, l.catch_up_at60.val, l.roth_catch_up.val, l.ira.val, l.ira_catch_up.val⟩
 
 /-- The US's figures. -/
-def figures (y : taxes.us.Figures) : US.Figures where
+def figures (y : taxes.us.Figures) : US.Rates where
   ordinary := perFiling schedule y.ordinary
   capitalGains := perFiling schedule y.capital_gains
   basicDeduction := perFiling (·.val) y.basic_deduction

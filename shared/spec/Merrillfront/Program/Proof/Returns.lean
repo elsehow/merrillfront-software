@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Program.Proof.Note
+public import Merrillfront.Program.Proof.Figures
 public import Merrillfront.Law.Engine.Returned.Assess
 
 /-! # A year's returns are the page's
@@ -40,7 +40,7 @@ theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year :
     (sold : List.Forall₂ (fun v p => v.val.map RustTaxes.disposition = sales p) X.sales.val (List.finRange n))
     (now : X.year.val = year) (wrapper : G.wrapper = RustTaxes.wrappers X.wrappers)
     (joint : G.joint ⟨year⟩ = X.joint) (before : G.joint ⟨year - 1⟩ = X.joint_before)
-    (figures : us.rates.toFigures = RustTaxes.figures X.us_figures) (rates : ca.rates = RustTaxes.canadaRates X.canada_rates)
+    (figures : us.rates = RustTaxes.figures X.us_figures) (rates : ca.rates = RustTaxes.canadaRates X.canada_rates)
     (usView : us.view = US.view) (caView : ca.view = Canada.view)
     (usShelters : ∀ a, us.shelters (G.wrapper a) = RustTaxes.shelters X.us_shelters (G.wrapper a))
     (caShelters : ∀ a, ca.shelters (G.wrapper a) = RustTaxes.shelters X.canada_shelters (G.wrapper a))
@@ -254,19 +254,6 @@ section Household
 variable (is : Is f r h)
 include is
 
-theorem price_is {year : U32} {x : Usize} {n : U128} (told : Told g f) (run : law.price r g year x = .ok n) :
-    f.first ≤ year.val ∧ (Facts.prices h year.val).sell (asset x.val) = price n := by
-  revert run; unfold law.price; back'; rintro ⟨i, hi, _, rfl, y, hy, run⟩
-  rw [size] at hy
-  have now := (is.years i.val).prices
-  rw [hy, Option.getD_some, told.first, show g.first.val + i.val = year.val by omega] at now
-  refine ⟨by rw [told.first]; omega, ?_⟩
-  unfold Facts.prices
-  revert now run; generalize (h.history.filter (·.month / 12 = year.val)).getLast? = last
-  cases y.prices <;> back <;> intro run now <;> cases now
-  · exact is.sell _ _ run
-  · exact ‹Prices _ _› _ _ run
-
 theorem dollar_is {year : U32} {n : U128} (told : Told g f) (run : law.price r g year LOONIE = .ok n) : f.dollar h year.val = price n := by
   rw [Facts.dollar, told.loonie, ← loonie]; exact (price_is is told run).2
 
@@ -340,10 +327,13 @@ structure Lawful (g : household.Facts) (f : Facts) : Prop extends Told g f where
   /-- An account past the end of the list is an ordinary one. -/
   wrappers : f.wrapper = RustTaxes.wrappers g.wrapper
   before : ∀ p c, g.before.val[p]? = some c → RustTaxes.carry c = f.before p
-  figures : ∀ {r h year o}, Is f r h → figures.figures r g year = .ok o →
-    (f.figures year.val (Facts.prices h)).us.toFigures = RustTaxes.figures o.1 ∧ (f.figures year.val (Facts.prices h)).canada = RustTaxes.canadaRates o.2
-  /-- A year's figures follow from the prices up to that year. -/
-  near : ∀ {year P Q}, (∀ y, f.first ≤ y → y ≤ year → P y = Q y) → f.figures year P = f.figures year Q
+  figures : f.figures = indexed (asset 1) (asset 2) (asset 3)
+  /-- Figures after 2027 follow from that year's prices, so the records begin by then. -/
+  early : f.first ≤ 2027
+
+/-- A year's figures follow from the prices up to that year. -/
+theorem Lawful.near (told : Lawful g f) {year : ℕ} {P Q : ℕ → Market} (begun : f.first ≤ year) (same : ∀ y, f.first ≤ y → y ≤ year → P y = Q y) :
+    f.figures year P = f.figures year Q := by rw [told.figures]; exact Figures.near begun told.early same
 
 /-- The page's shelters are the statutes', and so are the crate's. -/
 theorem sheltered (ws : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : US.shelters (RustTaxes.wrappers ws a) = RustTaxes.shelters taxes.US_SHELTERS (RustTaxes.wrappers ws a) ∧
@@ -382,7 +372,7 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
     have := congrArg (List.filterMap fun x : Merrillfront.Payment Person Account Item => (f.member? x.person).map ({ x with person := · })) now.payments
     rw [List.filterMap_map, List.filterMap_flatMap, during, List.flatMap_map] at this
     exact this.symm
-  have figures := told.figures is hf
+  have figures := (congrFun (congrFun told.figures i.val) (Facts.prices h)).trans (Figures.figures_is is told.toTold hf)
   refine (engine_is (X := ⟨_, _, _, _, _, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (caGains := ?caGains) (sales := ?sales) ?page ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
   case page => simp only [R, Facts.returnsOf, Facts.returns]; rw [paid, sales_in now]
   · refine table_loop (List.finRange f.people) (·.2.val) (·.1.val) (·.val) _ ?_ hps (by simp)
@@ -431,8 +421,8 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
   · exact told.wrappers
   · exact told.joint
   · exact told.joint
-  · rw [← hi]; exact figures.1
-  · rw [← hi]; exact figures.2
+  · rw [← hi]; exact congrArg (·.us) figures
+  · rw [← hi]; exact congrArg (·.canada) figures
   · rfl
   · rfl
   · intro a; dsimp only; rw [told.wrappers]; exact (sheltered _ _).1

@@ -46,10 +46,13 @@ theorem update_inv : Array.update v i a = .ok t ↔ (∃ b, v.val[i.val]? = some
   unfold Array.update; rw [Array.getElem?_Usize_eq]; split <;> rename_i h <;> rw [h]
   · simp
   · simp only [Option.some.injEq, exists_eq', true_and, Result.ok.injEq]; exact eq_comm
+theorem slice_inv {v : Slice α} : Slice.index_usize v i = .ok a ↔ v.val[i.val]? = some a := by
+  show (match v.val[i.val]? with | none => _ | some x => _) = _ ↔ _
+  split <;> simp_all
 end Arrays
 
 /-- `back`, and then what this crate adds. -/
-macro "back'" : tactic => `(tactic| (back; try simp only [div32_inv, at_inv, at_mut_inv, update_inv, lift, UScalar.lt_equiv, UScalar.le_equiv,
+macro "back'" : tactic => `(tactic| (back; try simp only [div32_inv, at_inv, slice_inv, at_mut_inv, update_inv, lift, UScalar.lt_equiv, UScalar.le_equiv,
   UScalar.ofNatCore_val_eq, Usize.ofNatCore_val_eq, bind_inv, Result.ok.injEq]))
 
 theorem part {x y z : U128} (run : act.part x y = .ok z) : (z.val : ℤ) = -(-(x.val : ℤ) / y.val) := by

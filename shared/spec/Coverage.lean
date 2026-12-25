@@ -93,6 +93,7 @@ run_cmd do
   covers ``taxes.returns.net_due ``RustTaxes.Returned.net_due_
 
   -- A month of the household, under the law of the US and Canada.
+  covers ``household.figures.figures ``Domain.Tax.Proof.Figures.figures_is
   covers ``household.law.bills ``Domain.Tax.Proof.bills_is
   covers ``household.act.live ``Domain.Tax.Proof.month_lived
   covers ``household.rule.trades ``Domain.Tax.Proof.Rules.trades_is

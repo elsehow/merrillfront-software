@@ -2669,12 +2669,12 @@ def law.check
   law.check_loop f paid 0#usize
 
 /-- [household::figures::rate]:
-    Source: 'src/figures.rs', lines 71:0-73:1 -/
+    Source: 'src/figures.rs', lines 62:0-64:1 -/
 def figures.rate (ten_thousandths : Std.U128) : Result Std.U128 := do
   ten_thousandths * 100#u128
 
 /-- [household::figures::tapered]:
-    Source: 'src/figures.rs', lines 274:0-281:1 -/
+    Source: 'src/figures.rs', lines 265:0-272:1 -/
 def figures.tapered
   (amount : Std.U128) (start : Std.U128) (ten_thousandths : Std.U128) :
   Result taxes.canada.Tapered
@@ -2683,18 +2683,18 @@ def figures.tapered
   ok { amount, start, rate }
 
 /-- [household::figures::Level]
-    Source: 'src/figures.rs', lines 30:0-33:1 -/
+    Source: 'src/figures.rs', lines 21:0-24:1 -/
 structure figures.Level where
   year : Std.U32
   prices : Std.U128
 
 /-- [household::figures::ENACTED]
-    Source: 'src/figures.rs', lines 26:0-26:30
+    Source: 'src/figures.rs', lines 17:0-17:30
     Visibility: public -/
 @[global_simps, irreducible] def figures.ENACTED : Std.U32 := 2027#u32
 
 /-- [household::figures::indexed]:
-    Source: 'src/figures.rs', lines 62:0-65:1 -/
+    Source: 'src/figures.rs', lines 53:0-56:1 -/
 def figures.indexed
   (l : figures.Level) (in_2026 : Std.U128) (in_2027 : Std.U128) :
   Result Std.U128
@@ -2706,7 +2706,7 @@ def figures.indexed
   taxes.currency.nearest i 10000#u128
 
 /-- [household::figures::schedule]: loop body 0:
-    Source: 'src/figures.rs', lines 81:4-87:5 -/
+    Source: 'src/figures.rs', lines 72:4-78:5 -/
 @[rust_loop_body]
 def figures.schedule_loop.body
   (l : figures.Level) (bands : Slice (Std.U128 × Std.U128 × Std.U128))
@@ -2728,7 +2728,7 @@ def figures.schedule_loop.body
   else ok (done out)
 
 /-- [household::figures::schedule]: loop 0:
-    Source: 'src/figures.rs', lines 81:4-87:5 -/
+    Source: 'src/figures.rs', lines 72:4-78:5 -/
 @[rust_loop]
 def figures.schedule_loop
   (l : figures.Level) (bands : Slice (Std.U128 × Std.U128 × Std.U128))
@@ -2741,7 +2741,7 @@ def figures.schedule_loop
     (out, «from», i)
 
 /-- [household::figures::schedule]:
-    Source: 'src/figures.rs', lines 77:0-90:1 -/
+    Source: 'src/figures.rs', lines 68:0-81:1 -/
 def figures.schedule
   (l : figures.Level) (bands : Slice (Std.U128 × Std.U128 × Std.U128))
   (top : Std.U128) :
@@ -2754,12 +2754,12 @@ def figures.schedule
   ok { bands := out, top := top1 }
 
 /-- [household::figures::fixed]:
-    Source: 'src/figures.rs', lines 67:0-69:1 -/
+    Source: 'src/figures.rs', lines 58:0-60:1 -/
 def figures.fixed (dollars : Std.U128) : Result Std.U128 := do
   dollars * 100#u128
 
 /-- [household::figures::canadian]:
-    Source: 'src/figures.rs', lines 186:0-272:1 -/
+    Source: 'src/figures.rs', lines 177:0-263:1 -/
 def figures.canadian
   (l : figures.Level) (bc : figures.Level) : Result taxes.canada.Rates := do
   let fourth ← figures.indexed l 181440#u128 186157#u128
@@ -2873,7 +2873,7 @@ def figures.canadian
     }
 
 /-- [household::figures::exemption]:
-    Source: 'src/figures.rs', lines 179:0-184:1 -/
+    Source: 'src/figures.rs', lines 170:0-175:1 -/
 def figures.exemption
   (amount : Std.U128) (phase_out_from : Std.U128) :
   Result taxes.us.Exemption
@@ -2881,7 +2881,7 @@ def figures.exemption
   ok { amount, phase_out_from }
 
 /-- [household::figures::american]:
-    Source: 'src/figures.rs', lines 92:0-177:1 -/
+    Source: 'src/figures.rs', lines 83:0-168:1 -/
 def figures.american (l : figures.Level) : Result taxes.us.Figures := do
   let s ←
     lift (Array.to_slice
@@ -2985,17 +2985,17 @@ def figures.american (l : figures.Level) : Result taxes.us.Figures := do
     }
 
 /-- [household::figures::CANADIAN_PRICES]
-    Source: 'src/figures.rs', lines 22:0-22:37
+    Source: 'src/figures.rs', lines 13:0-13:37
     Visibility: public -/
 @[global_simps, irreducible] def figures.CANADIAN_PRICES : Std.Usize := 3#usize
 
 /-- [household::figures::US_PRICES]
-    Source: 'src/figures.rs', lines 21:0-21:31
+    Source: 'src/figures.rs', lines 12:0-12:31
     Visibility: public -/
 @[global_simps, irreducible] def figures.US_PRICES : Std.Usize := 2#usize
 
 /-- [household::figures::level]:
-    Source: 'src/figures.rs', lines 46:0-60:1 -/
+    Source: 'src/figures.rs', lines 37:0-51:1 -/
 def figures.level
   (h : Household) (f : Facts) (c : Country) (set : Std.U32) (year : Std.U32) :
   Result figures.Level
@@ -3024,11 +3024,11 @@ def figures.level
     ok { year, prices }
 
 /-- [household::figures::FROZEN]
-    Source: 'src/figures.rs', lines 27:0-27:25 -/
+    Source: 'src/figures.rs', lines 18:0-18:25 -/
 @[global_simps, irreducible] def figures.FROZEN : Std.U32 := 2030#u32
 
 /-- [household::figures::figures]:
-    Source: 'src/figures.rs', lines 35:0-44:1
+    Source: 'src/figures.rs', lines 26:0-35:1
     Visibility: public -/
 def figures.figures
   (h : Household) (f : Facts) (year : Std.U32) :

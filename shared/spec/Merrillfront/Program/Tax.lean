@@ -72,7 +72,7 @@ structure Facts where
   first : ℕ
   before : Person → Carry Account
   lastYear : Country → ℕ
-  /-- Each year's, given each year's prices: what a Canadian dollar is worth, and what things cost. -/
+  /-- Each year's, given each year's prices: what a Canadian dollar is worth, and what things cost (`indexed`). -/
   figures : ℕ → (ℕ → Market) → Figures
 
 /-! ## Reading the history -/

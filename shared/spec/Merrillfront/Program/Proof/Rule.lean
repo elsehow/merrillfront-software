@@ -67,10 +67,6 @@ theorem up_is (pos : 0 < y.val) (run : rule.up x y = .ok z) : z.val = max 0 ⌈(
 
 end Numbers
 
-theorem slice_inv {α : Type} {v : Slice α} {i : Usize} {a : α} : Slice.index_usize v i = .ok a ↔ v.val[i.val]? = some a := by
-  show (match v.val[i.val]? with | none => _ | some x => _) = _ ↔ _
-  split <;> simp_all
-
 /-- `back`, and then what the rule adds. -/
 macro "back!" : tactic => `(tactic| (back; try simp only [slice_inv, at_inv, imul_inv, larger_inv, smaller_inv, cent_inv, whole_at, billion_at, lift,
   bind_inv, Result.ok.injEq]))

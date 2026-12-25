@@ -1,12 +1,11 @@
 //! The household's law (`spec/household`) on this crate's tables and against its
 //! answers for a year.
 
-use household::figures::figures;
 use household::*;
 use rust_decimal::Decimal;
 use serde_json::json;
+use tax::engine::Sale;
 use tax::engine::trial::{TrialYear, trial_with_sales};
-use tax::engine::{Sale, figures::stated};
 use taxes::returns::carry_none;
 use taxes::{Date, Item, Status, Wrapper};
 
@@ -68,19 +67,6 @@ fn to(account: Account, asset: Asset, amount: i128) -> Change {
         account,
         asset,
         amount,
-    }
-}
-
-#[test]
-fn enacted_figures_are_the_vendored_tables() {
-    let f = facts(true);
-    let mut h = opened(market(SCALE, &[]));
-    while h.month < 12 * 2027 {
-        h = next(h, &f, vec![]);
-    }
-    for year in [2026, 2027] {
-        let table = stated(year as i32, Decimal::ONE).unwrap();
-        assert_eq!(figures(&h, &f, year), (table.us, table.canada));
     }
 }
 

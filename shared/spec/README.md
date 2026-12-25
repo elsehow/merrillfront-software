@@ -11,7 +11,8 @@ The program is four things, each saying one thing.
 with them. Read it first, and then the others beside it:
 [the forecast](Merrillfront/Program/Forecast.lean), a function of the world, the
 law, the policy, the household and which lives to live;
-[the law plugged in](Merrillfront/Program/Tax.lean); and
+[the law plugged in](Merrillfront/Program/Tax.lean), with
+[each year's figures](Merrillfront/Program/Figures.lean); and
 [the rebalancing rule](Merrillfront/Program/Rule.lean). Two worked examples run
 them: [a couple's year](Merrillfront/Program/TaxExample.lean) and
 [a household that rebalances](Merrillfront/Program/RuleExample.lean).
@@ -46,8 +47,10 @@ A layer imports only those above it in the table.
   its trades cost, and nothing else (`accounted`).
 * Whatever a month of the household's Rust returns is what the pages say, the
   bills of the law of the US and Canada among it (`Proof.month_lived`), and so
-  are its rebalancing rule's trades (`Rules.trades_is`), if each year's figures,
-  the world and the policy it asks are theirs too.
+  are its rebalancing rule's trades (`Rules.trades_is`), if the world and the
+  policy it asks are theirs too.
+* So are each year's figures (`Proof.Figures.figures_is`): 2026's, 2027's, and
+  after that 2027's grown with prices (`indexed`).
 * Whatever the tax engine's Rust returns is the year's returns
   (`RustTaxes.Returned.assess_`).
 * The rebalancer's Rust gives the household's one basket
@@ -62,9 +65,8 @@ of the program is proved.
 
 * That a reading of the law is right, that the market model is, or that a
   policy is wise.
-* That a year's figures are the statutes' (`household/src/figures.rs`), and that
-  the forecast's world and policy are the pages'. Tests compare its months with
-  the pages' examples.
+* That the forecast's world and policy are the pages'. Tests compare its months
+  with the pages' examples.
 * That the household's Rust and the tax engine always answer: they may refuse.
   A test lives ordinary and extreme years, and none is refused.
 * The adapters around the proved Rust: reading inputs, converting the market's

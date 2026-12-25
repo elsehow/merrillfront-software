@@ -102,7 +102,7 @@ include hd hr
 
 theorem first_totals_ {o : alloc.vec.Vec taxes.us.Totals} (run : first_totals x rs = .ok o) (P : Fin x.people.length) (t)
     (ht : o.val[P.val]? = some t) : totals t = (Stage.first g us Paid (usGain g us) Cs P).totals us.rates.limits := by
-  have hl : limits x.us_figures.limits = us.rates.limits := by rw [show us.rates.limits = us.rates.toFigures.limits from rfl, hd.usFigures]; rfl
+  have hl : limits x.us_figures.limits = us.rates.limits := by rw [hd.usFigures]; rfl
   refine table_at (R := fun t P => totals t = (Stage.first g us Paid (usGain g us) Cs P).totals us.rates.limits) ?_ ht
   refine table_loop (List.finRange x.people.length) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
   rintro ⟨out, p⟩ o; unfold first_totals_loop.body; back

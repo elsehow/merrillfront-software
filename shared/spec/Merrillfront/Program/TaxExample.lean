@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Program.Tax
+public import Merrillfront.Program.Figures
 
 /-! # An invented couple's year, under the real law
 
@@ -31,9 +31,7 @@ def facts : Facts where
   first := 2026
   before _ := .none
   lastYear _ := 0
-  figures year _ := {
-    us := if year ≤ 2026 then Merrillfront.Law.US.rates2026 else Merrillfront.Law.US.rates2027
-    canada := (if year ≤ 2026 then Merrillfront.Law.Canada.rates2026 else Merrillfront.Law.Canada.rates2027).at 3 4 }
+  figures := indexed loonie (.other 2) (.other 3)
 
 /-- What a Canadian dollar is worth. A share is $80. -/
 def market (canadian : ℚ) : Market :=
@@ -71,10 +69,7 @@ def par : Market := market 1
 
 /-- Carl, and what he carries into 2026. -/
 def alone (before : Merrillfront.Law.Carry Account) : Facts := { facts with
-  people := 1, spouse := fun _ => none, joint := false, opener := fun _ => ann, before := fun _ => before
-  figures := fun year _ => {
-    us := if year ≤ 2026 then Merrillfront.Law.US.rates2026 else Merrillfront.Law.US.rates2027
-    canada := if year ≤ 2026 then Merrillfront.Law.Canada.rates2026 else Merrillfront.Law.Canada.rates2027 } }
+  people := 1, spouse := fun _ => none, joint := false, opener := fun _ => ann, before := fun _ => before }
 
 /-- $10,000 out of an IRA of $50,000, half of which he paid tax on before: each country includes $5,000 of it (treaty Art. XVIII(1)). -/
 example :
@@ -91,4 +86,18 @@ example :
     let r := (alone .none).returnsOf h 2026
     r.canada.map (fun c => (c.filed.income.pension, c.contributions)) = [(20000000, 0)] ∧ r.us.map (·.due) = [3000000] := by decide +kernel
 
+/-! ## After 2027 -/
+
+/-- What living costs in either country doubles every year. -/
+def doubling (year : ℕ) : Market :=
+  let price := fun x => if x = .other 2 ∨ x = .other 3 then 2 ^ (year - 2027) else 1
+  ⟨price, price, fun _ => le_rfl⟩
+
+/-- The US's standard deduction doubles with it. The one for seniors never does, and ends with 2028. British Columbia's basic amount first
+grows in 2031, and Canada's gift credit starts at C$200 forever. -/
+example :
+    let figures := fun year => facts.figures year doubling
+    [2027, 2028, 2029].map (fun year => ((figures year).us.basicDeduction .joint, (figures year).us.senior)) = [(3320000, 600000), (6640000, 600000), (13280000, 0)] ∧
+    [2028, 2030, 2031].map (fun year => ((figures year).canada.federal.basic, (figures year).canada.province.basic, (figures year).canada.federal.giftFirst)) =
+      [(3375800, 1321600, 20000), (13503200, 1321600, 20000), (27006400, 2643200, 20000)] := by decide +kernel
 end Domain.TaxExample

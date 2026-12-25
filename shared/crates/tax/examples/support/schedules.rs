@@ -247,7 +247,6 @@ pub fn us(year: i32) -> String {
             zero.width
         )
     });
-    out.push_str("  rising f := by cases f <;> exact capitalGainRates_rising _ _\n");
     per_filing(
         &mut out,
         "basicDeduction",

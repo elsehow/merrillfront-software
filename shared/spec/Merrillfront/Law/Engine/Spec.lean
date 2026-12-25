@@ -108,7 +108,7 @@ structure Input where
   canadaView : Fin people → Legal (Fin people)
   usShelters : Wrapper → Bool
   canadaShelters : Wrapper → Bool
-  usFigures : US.Figures
+  usFigures : US.Rates
   canadaRates : Canada.Rates
   paid : List (Payment (Fin people) ℕ Item)
   usGains : Fin people → List (Realized ℕ)
@@ -143,7 +143,7 @@ structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fi
   currencyGain : ∀ p, (g.usCurrency e.year p).toNat = e.usCurrencyGain p
   shortGain : ∀ p, (g.usShort e.year p).toNat = e.usShortGain p
   shortLoss : ∀ p, (-g.usShort e.year p).toNat = e.usShortLoss p
-  usFigures : us.rates.toFigures = e.usFigures
+  usFigures : us.rates = e.usFigures
   canadaRates : ca.rates = e.canadaRates
   usShelters : ∀ a, us.shelters (g.wrapper a) = e.usShelters (g.wrapper a)
   canadaShelters : ∀ a, ca.shelters (g.wrapper a) = e.canadaShelters (g.wrapper a)

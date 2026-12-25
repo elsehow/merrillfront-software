@@ -39,7 +39,7 @@ theorem perFiling_eq {α β : Type} (g : α → β) (x : taxes.us.PerFiling α) 
 /-- `y` holds the year's US figures, each rate at most 100%. -/
 structure FiguresOf (Y : US.Rates) (y : taxes.us.Figures) : Prop where
   ok : figuresOk y
-  eq : Y.toFigures = figures y
+  eq : Y = figures y
 
 theorem fields (h : FiguresOf Y y) : let on {α} (x : taxes.us.PerFiling α) := perFiling id x F
     scheduleOk (on y.ordinary) ∧ scheduleOk (on y.capital_gains) ∧ scheduleOk (on y.minimum) ∧ y.phase_out.val ≤ 1000000 ∧

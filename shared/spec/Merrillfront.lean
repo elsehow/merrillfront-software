@@ -4,12 +4,14 @@ module
 public import Merrillfront.Program.Domain
 public import Merrillfront.Program.Forecast
 public import Merrillfront.Program.Tax
+public import Merrillfront.Program.Figures
 public import Merrillfront.Program.TaxExample
 public import Merrillfront.Program.Rule
 public import Merrillfront.Program.RuleExample
 public import Merrillfront.Program.Proof.State
 public import Merrillfront.Program.Proof.Next
 public import Merrillfront.Program.Proof.Note
+public import Merrillfront.Program.Proof.Figures
 public import Merrillfront.Program.Proof.Returns
 public import Merrillfront.Program.Proof.Law
 public import Merrillfront.Program.Proof.Add

@@ -1,15 +1,6 @@
-//! **Each year's figures** (`Facts.figures`), in dollars and in ten-thousandths.
-//!
-//! An `indexed` amount is 2026's, then 2027's, as enacted (`Law/US/Rates.lean`,
-//! `Law/Canada/Rates.lean`), and after that grows with what living costs in its
-//! country. A `fixed` one is a number of dollars in its statute, and stays.
-//! Amounts the engine holds itself are of that kind.
-//!
-//! Where this is simpler than the statutes:
-//! - Limits that follow wages follow prices: the RRSP limit (ITA s. 146(1)), and
-//!   the maximums of the CPP (CPP s. 18) and EI (EIA s. 4).
-//! - Amounts grow by the year's own prices, not by an index of earlier months.
-//! - They are not rounded to the multiples the statutes name.
+//! **Each year's figures** (`indexed`, in `Program/Figures.lean`), in dollars
+//! and in ten-thousandths: 2026's and 2027's of what is indexed, and the fixed
+//! amounts once. Amounts the engine holds itself are fixed too.
 use crate::law::price;
 use crate::*;
 use taxes::canada::{Fraction, Part, Payroll, Rates, Tapered};

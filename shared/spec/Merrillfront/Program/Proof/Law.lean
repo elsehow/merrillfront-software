@@ -182,7 +182,7 @@ theorem same_ {year : ℕ} (lived : Lived f h year) (now : h'.history = h.histor
 
 theorem Same.returns {year y : ℕ} (same : Same f h h' year) (told : Lawful g f) (begun : f.first ≤ y) (past : y ≤ year) (k : f.Member → Carry Account) :
     f.returns h' y k = f.returns h y k := by
-  have figures := told.near fun z lo hi => same.prices z lo (hi.trans past)
+  have figures := told.near begun fun z lo hi => same.prices z lo (hi.trans past)
   have paid := congrArg (List.flatMap fun (b, e) => (f.payments b e).filterMap fun x => (f.member? x.person).map ({ x with person := · })) (same.paid y past)
   simp only [during, List.flatMap_map] at paid
   unfold Facts.returns Facts.usLaw Facts.canadaLaw Facts.dollar
@@ -204,7 +204,7 @@ theorem ClosedIs.still {year : ℕ} {c : household.Closed} (same : Same f h h' y
   tax k := by rw [was.tax]; unfold Facts.ofYear; rw [same.returnsOf told begun le_rfl]
   base k := by
     rw [was.base]; unfold Facts.base; simp only [Nat.add_sub_cancel]
-    rw [same.returnsOf told begun le_rfl, told.near fun z lo hi => same.prices z lo hi, same.carried told year (by omega)]; simp only [same.held year le_rfl]
+    rw [same.returnsOf told begun le_rfl, told.near begun fun z lo hi => same.prices z lo hi, same.carried told year (by omega)]; simp only [same.held year le_rfl]
   carried p x at_ := by rw [was.carried p x at_, same.carried told _ le_rfl]
 
 /-! ## An event leaves alone what the law has kept -/
