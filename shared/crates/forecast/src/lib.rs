@@ -6,13 +6,14 @@ mod home;
 pub mod input;
 mod life;
 mod policy;
-mod stub;
 mod world;
 
 pub use world::{centred, reads, throw};
 
 use home::read;
-use household::{Arrival, DOLLAR, Decision, Facts, Household, LOONIE, SCALE, Trade, Word};
+use household::{
+    Arrival, Bill, DOLLAR, Decision, Facts, Household, LOONIE, SCALE, Trade, Word, act, arrive, law,
+};
 use input::{Lives, Map, Month, Request};
 use life::{Names, States, fetches, level, nearest, worth};
 use policy::Policy;
@@ -20,7 +21,6 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use stub::{act, arrive, owed};
 use world::World;
 
 /// Everything here is in today's money: a line's in its own, and the rest in
@@ -225,6 +225,12 @@ fn sell_everything(h: &Household, bank: usize) -> Vec<Trade> {
     all
 }
 
+/// What it still owes under each of the law's bills.
+fn owed(h: &Household, f: &Facts) -> Vec<Bill> {
+    let bills = law::bills(h, f).into_iter();
+    bills.map(|due| household::owed(h, f, due)).collect()
+}
+
 /// Buy the Canadian dollars that Canadian bills still need.
 fn loonies(h: &Household, f: &Facts, bank: usize) -> Trade {
     let bills = owed(h, f).into_iter().filter(|b| b.asset == LOONIE);
@@ -258,7 +264,7 @@ impl Case {
             return Err("no months to live, or wealth asked for in a month not lived".into());
         }
         Ok(Self {
-            world: World::read(&r.world, &names, &today)?,
+            world: World::read(&r.world, &names, &facts, &today)?,
             policy: Policy::read(&r.policy, &names, &today)?,
             lines: r.policy.spending.iter().map(|s| s.what.clone()).collect(),
             months: r.months,

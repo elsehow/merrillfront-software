@@ -241,6 +241,27 @@ fn a_household_changes_course_by_its_own_wealth_that_very_month() {
 }
 
 #[test]
+fn a_roth_ira_gives_untaxed_once_its_owner_is_59_and_a_half() {
+    let mut request = still(1_000);
+    request["household"]["accounts"]["ira"]["kind"] = json!("roth");
+    request["household"]["people"]["bob"]["born"] = json!("1967-10-02");
+    request["household"]["history"][0]["events"][0]["changes"] =
+        json!([["bank", "usd", 100_000], ["ira", "usd", 1_000_000]]);
+    request["policy"]["spending"] = json!([line("living", 1_000, json!({}))]);
+    request["months"] = json!(12);
+    request["wealth_at"] = json!([]);
+    let life = only(&request);
+    let short = ["2027-02", "2027-03", "2027-04"];
+    let living = json!({ "asked": 1_200_000, "got": 900_000, "short": short });
+    assert_eq!(life["spending"]["living"], living);
+    assert_eq!(life["taxes"], json!([0, 0]));
+    let wages = example()["world"]["money"][0].clone();
+    request["world"]["money"] = json!([wages]);
+    request["world"]["money"][0]["amounts"] = json!({ "ira": wages["amounts"]["bank"] });
+    assert!(refusal(&request).contains("a Roth IRA"));
+}
+
+#[test]
 fn a_schedule_can_count_from_a_change() {
     let mut request = still(10_000);
     // Something begins in June. It costs $500 for two months, and then $100.
@@ -263,8 +284,8 @@ fn a_schedule_can_count_from_a_change() {
 fn a_pension_grows_with_the_months_worked() {
     let mut request = still(10_000);
     request["world"]["money"] = json!([{
-        "what": { "received": ["cpp", "ann"] }, "account": "bank", "per_month_of": "ann works",
-        "amount": { "money": "usd", "real": false, "monthly": { "from": { "2027-01": 0, "2027-06": 700 } } },
+        "what": { "received": ["cpp", "ann"] }, "per_month_of": "ann works",
+        "amounts": { "bank": { "money": "usd", "real": false, "monthly": { "from": { "2027-01": 0, "2027-06": 700 } } } },
         "when": { "ann": true }
     }]);
     // The world ends the work in April, after February and March.
@@ -286,7 +307,7 @@ fn at_the_last_death_all_is_sold_and_paid_out() {
         life["switched"],
         json!([["2027-04", "ann", false], ["2027-09", "bob", false]])
     );
-    let end = json!({ "month": "2027-09", "accounts": { "bank": 1_000_000, "ira": 0 }, "after_tax": 1_000_000 });
+    let end = json!({ "month": "2027-09", "accounts": { "bank": 1_000_000, "ira": 0, "plan": 0 }, "after_tax": 1_000_000 });
     assert_eq!(life["end"], end);
     assert_eq!(life["wealth"], json!([1_000_000, 1_000_000, null]));
     assert_eq!(life["taxes"], json!([0, 0]));
@@ -328,9 +349,9 @@ fn prices_move_by_history_and_everything_is_told_in_todays_money() {
 
 /// Every record's fields. The keys of the others are the caller's names.
 fn fields(v: &Value, at: String, all: &mut Vec<String>) {
-    const NAMED: [&str; 11] = [
+    const NAMED: [&str; 12] = [
         "history", "expected", "assets", "from", "when", "people", "accounts", "states", "prices",
-        "cases", "since/1",
+        "cases", "since/1", "amounts",
     ];
     match v {
         Value::Object(map) => {
@@ -446,6 +467,12 @@ fn what_makes_no_sense_is_refused() {
         json!({ "ann works": true }),
         "\"ann\" is true",
     );
+    let some = json!({ "money": "usd", "real": true, "monthly": { "from": { "2027-01": 1 } } });
+    refused(
+        "/world/money/1/amounts",
+        json!({ "bank": some, "ira": some }),
+        "from two accounts",
+    );
     refused("/policy/decides/0/state", json!("bob"), "who lives");
     refused("/policy/rule/accounts", json!(["bank"]), "every account");
     refused("/policy/rule/target", json!(800_000_001), "millionths");
@@ -461,7 +488,10 @@ fn what_makes_no_sense_is_refused() {
     );
     refused("/household/people/ann/spouse", Value::Null, "not married");
     refused("/household/history/1/prices", Value::Null, "without prices");
-    refused("/household/first_tax_year", json!(2020), "without prices");
+    refused("/household/first_tax_year", json!(2025), "not known");
+    refused("/household/first_tax_year", json!(2028), "not known");
+    let abroad = "/household/people/bob/resident_in_canada";
+    refused(abroad, json!(false), "a spouse inherits");
     refused(
         "/household/history/0/events/0/what",
         json!("buy"),
@@ -470,7 +500,7 @@ fn what_makes_no_sense_is_refused() {
     refused(
         "/household/history/0/events/1/what",
         json!("other"),
-        "bought 0",
+        "neither bought nor sold",
     );
 }
 

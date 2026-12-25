@@ -152,10 +152,11 @@ pub struct Switch<T> {
 #[serde(deny_unknown_fields)]
 pub struct Flow {
     pub what: Arrives,
-    pub account: String,
-    pub amount: Amount,
+    /// By account. Pay that goes partly into an employer's plan is one flow: the
+    /// law reads all of an employer's pay together.
+    pub amounts: Map<Amount>,
     pub when: When,
-    /// The amount is for each month from today that this state has been true.
+    /// An amount is for each month from today that this state has been true.
     #[serde(deserialize_with = "said")]
     pub per_month_of: Option<State>,
 }
@@ -331,6 +332,9 @@ pub enum Kind {
     Hsa,
     Elective,
     Governmental,
+    /// The owner's treaty election is in force, nothing was put in while they
+    /// lived in Canada, and the first contribution is five years old.
+    Roth,
 }
 
 /// A month of the household's history.

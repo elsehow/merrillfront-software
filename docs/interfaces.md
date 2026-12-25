@@ -17,9 +17,8 @@ list and never the ones below.
 | `finplan-rebalance` | Which trades the rebalancing rule makes on a set of holdings, with the review of that basket; what income a year projects to; and which asset class a security is. | `propose`, `rebalancing_rule`, `review` with `kind: "income"`, `classify_securities` (`{"symbols": [...]}`) |
 | `finplan-forecast` | How each of many numbered lives goes, given a world, a policy and a household: what each line of spending asked and got, the months it was short, wealth, taxes, what changed and when, and what is left after the last death. | None: the request is the question. |
 
-`finplan-forecast` still answers with an invented law and an invented rule
-(`shared/crates/forecast/src/stub.rs`), so nothing it says is a forecast yet. Until
-it is, the month and the policies in use are the `sim` and `strategy` crates.
+Until `finplan-forecast` has been compared with them on one household, the month and
+the policies in use are the `sim` and `strategy` crates.
 
 ### `finplan-forecast`
 
@@ -42,8 +41,13 @@ is required, `null` says nothing, and anything else is refused.
   policy: each names places in the request and what stands there instead.
 - **Fitting** is the caller's: run some lives with the numbers to choose from as
   cases, and say in `fitted_on` which lives those were. They are then refused.
-- **An account with two owners** is refused: owners' shares are not supported. Nothing
-  is held back from a withdrawal.
+- **Tax figures** are those enacted for 2026 and 2027. After that, an amount its
+  statute indexes grows with that country's living costs, and an amount fixed in
+  dollars stays (`shared/spec/household/src/figures.rs`).
+- **A Roth IRA** gives nothing before its owner is 59½, whatever the rule says, and
+  nothing may be put into one.
+- **Refused**: an account with two owners, and spouses of whom one lives outside
+  Canada. Nothing is held back from a withdrawal.
 - **The answer** is in today's money. The caller summarizes it.
 
 The settings a request carries are the caller's. The repository holds invented

@@ -2,13 +2,12 @@
 //! and a month's throws bring to a household.
 
 use crate::input::{self, Arrives};
-use crate::life::{
-    self, Amount, BILLION, CANADIAN_PRICES, Names, Schedule, States, Switch, US_PRICES, When, each,
-    place,
-};
-use household::{Arrival, Change, Country, DOLLAR, Household, LOONIE, Market, SCALE, Word};
+use crate::life::{self, Amount, BILLION, Names, Schedule, States, Switch, When, each, place};
+use household::figures::{CANADIAN_PRICES, US_PRICES};
+use household::{Arrival, Change, Country, DOLLAR, Facts, Household, LOONIE, Market, SCALE, Word};
 use sha2::{Digest, Sha256};
-use taxes::{Item, Program};
+use taxes::returns::deferring;
+use taxes::{Item, Program, Wrapper};
 
 pub struct World {
     /// The columns, moved so that each has the average expected of it, in
@@ -35,8 +34,7 @@ struct Chance {
 struct Flow {
     /// Its tax year is the month's.
     word: Word,
-    account: usize,
-    amount: Amount,
+    amounts: Vec<(usize, Amount)>,
     when: When,
     per_month_of: Option<usize>,
 }
@@ -97,8 +95,21 @@ pub fn country(c: input::Country) -> Country {
     }
 }
 
+fn change(account: usize, asset: usize, amount: i128) -> Change {
+    Change {
+        account,
+        asset,
+        amount,
+    }
+}
+
 impl World {
-    pub fn read(w: &input::World, names: &Names, today: &Household) -> Result<Self, String> {
+    pub fn read(
+        w: &input::World,
+        names: &Names,
+        facts: &Facts,
+        today: &Household,
+    ) -> Result<Self, String> {
         let columns: Vec<String> = w.history.keys().cloned().collect();
         let months = w.history.values().next().map_or(0, Vec::len);
         let left_out = |i: usize| {
@@ -197,10 +208,25 @@ impl World {
                     names.people[who]
                 ));
             }
+            let amount = |(a, n): (&String, &input::Amount)| {
+                Ok((place(&names.accounts, a)?, Amount::read(n, names, today)?))
+            };
+            let amounts: Vec<_> = f
+                .amounts
+                .iter()
+                .map(amount)
+                .collect::<Result<_, String>>()?;
+            let plan = |(a, _): &&(usize, Amount)| deferring(facts.wrapper[*a]).is_some();
+            let received = matches!(word, Word::Received(..));
+            if !received && amounts.len() > 1 || amounts.iter().filter(plan).count() > 1 {
+                return Err("money held back from two accounts, or pay into two plans".into());
+            }
+            if (amounts.iter()).any(|(a, _)| facts.wrapper[*a] == Wrapper::Roth) {
+                return Err("nothing may be put into a Roth IRA".into());
+            }
             Ok(Flow {
                 word,
-                account: place(&names.accounts, &f.account)?,
-                amount: Amount::read(&f.amount, names, today)?,
+                amounts,
                 when,
                 per_month_of: f
                     .per_month_of
@@ -241,20 +267,27 @@ impl World {
         (Market { buy, sell }, pays)
     }
 
-    /// What the next month brings. What the household owns pays first. Then
-    /// whatever happens by chance does, and `states` with it. Then money comes.
+    /// What the next month brings. What each account holds pays first, once for
+    /// each kind of income. Then whatever happens by chance does, and `states`
+    /// with it. Then money comes.
     pub fn brings(&self, life: u64, h: &Household, states: &mut States) -> Arrival {
         let month = h.month + 1;
         let (market, pays) = self.prices(life, month, &h.market);
         let mut events = Vec::new();
         for (account, owns) in h.owns.iter().enumerate() {
-            for (asset, n) in owns.iter().enumerate() {
-                if let Some((item, _)) = self.assets[asset].pays {
-                    let money = self.assets[asset].money;
-                    let amount = n * pays[asset] / market.sell[money];
-                    let word = Word::Received(item, h.owner[account]);
-                    events.push((word, account, money, amount as i128));
+            let mut paid: Vec<(Item, usize, u128)> = Vec::new();
+            for (asset, a) in self.assets.iter().enumerate() {
+                let Some((item, _)) = a.pays else { continue };
+                let worth = owns[asset] * pays[asset];
+                match paid.iter_mut().find(|p| (p.0, p.1) == (item, a.money)) {
+                    Some(p) => p.2 += worth,
+                    None => paid.push((item, a.money, worth)),
                 }
+            }
+            for (item, money, worth) in paid {
+                let amount = (worth / market.sell[money]) as i128;
+                let word = Word::Received(item, h.owner[account]);
+                events.push((word, vec![change(account, money, amount)]));
             }
         }
         let people = h.died.len();
@@ -265,31 +298,26 @@ impl World {
         for (months, on) in states.months.iter_mut().zip(&states.on) {
             *months += u32::from(*on);
         }
-        let flows = self.flows.iter().filter(|f| states.hold(&f.when)).map(|f| {
+        events.retain(|(_, changes)| changes[0].amount != 0);
+        events.extend(words.into_iter().map(|w| (w, vec![])));
+        for f in self.flows.iter().filter(|f| states.hold(&f.when)) {
             let times = f.per_month_of.map_or(1, |s| states.months[s].into());
-            let amount = (f.amount.at(states, month, &market) * times) as i128;
-            let (word, amount) = match f.word {
-                Word::Withheld(c, _, who) => (Word::Withheld(c, month / 12, who), -amount),
-                Word::Premiums(_, who) => (Word::Premiums(month / 12, who), -amount),
-                word => (word, amount),
+            let (word, sign) = match f.word {
+                Word::Withheld(c, _, who) => (Word::Withheld(c, month / 12, who), -1),
+                Word::Premiums(_, who) => (Word::Premiums(month / 12, who), -1),
+                word => (word, 1),
             };
-            (word, f.account, f.amount.money, amount)
-        });
-        let change = |(word, account, asset, amount)| {
-            (
-                word,
-                vec![Change {
-                    account,
-                    asset,
-                    amount,
-                }],
-            )
-        };
-        let moves = |e: &(Word, usize, usize, i128)| e.3 != 0;
-        let events = (events.into_iter().filter(moves).map(change))
-            .chain(words.into_iter().map(|w| (w, vec![])))
-            .chain(flows.filter(moves).map(change))
-            .collect();
+            let mut changes = Vec::new();
+            for (account, n) in &f.amounts {
+                let amount = (n.at(states, month, &market) * times) as i128;
+                if amount > 0 {
+                    changes.push(change(*account, n.money, sign * amount));
+                }
+            }
+            if !changes.is_empty() {
+                events.push((word, changes));
+            }
+        }
         Arrival { market, events }
     }
 }

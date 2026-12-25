@@ -1,14 +1,12 @@
 //! A household as a forecast follows it: itself, and what is true of it.
 
 use crate::input::{self, Map};
+use household::figures::{CANADIAN_PRICES, US_PRICES};
 use household::{DOLLAR, Household, LOONIE, Market, SCALE, Word};
 use std::collections::HashSet;
 
 /// Of the price of one: the unit of every return, share and chance.
 pub const BILLION: u128 = 1_000_000_000;
-/// What living costs in each country, as an asset nobody owns.
-pub const US_PRICES: usize = 2;
-pub const CANADIAN_PRICES: usize = 3;
 
 /// The request's names. A thing's place in its list is its number.
 pub struct Names {

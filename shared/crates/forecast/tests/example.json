@@ -31,17 +31,20 @@
       { "state": "ann disabled", "to": false, "when": {}, "on": { "since": ["ann disabled", { "0": 80000000, "24": 4000000 }] } }
     ],
     "money": [
-      { "what": { "received": [{ "wages": { "in_us": false, "brief": false } }, "ann"] }, "account": "bank",
-        "amount": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 900000, "2035-01": 1000000 } } },
+      { "what": { "received": [{ "wages": { "in_us": false, "brief": false } }, "ann"] },
+        "amounts": {
+          "bank": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 900000, "2035-01": 1000000 } } },
+          "plan": { "money": "usd", "real": true, "monthly": { "from": { "2027-01": 50000 } } }
+        },
         "when": { "ann": true, "ann works": true, "ann disabled": false }, "per_month_of": null },
-      { "what": { "withheld": ["canada", "ann"] }, "account": "bank",
-        "amount": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 250000 } } },
+      { "what": { "withheld": ["canada", "ann"] },
+        "amounts": { "bank": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 250000 } } } },
         "when": { "ann": true, "ann works": true, "ann disabled": false }, "per_month_of": null },
-      { "what": { "premiums": "ann" }, "account": "bank",
-        "amount": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 45000 } } },
+      { "what": { "premiums": "ann" },
+        "amounts": { "bank": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 45000 } } } },
         "when": { "ann": true, "ann works": true, "ann disabled": false }, "per_month_of": null },
-      { "what": { "received": ["cpp", "ann"] }, "account": "bank",
-        "amount": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 0, "2050-04": 300 } } },
+      { "what": { "received": ["cpp", "ann"] },
+        "amounts": { "bank": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 0, "2050-04": 300 } } } },
         "when": { "ann": true }, "per_month_of": "ann works" }
     ]
   },
@@ -50,7 +53,7 @@
     "fitted_on": [],
     "rule": {
       "stock": "stock fund", "bond": "bond fund", "stocks": ["stock fund"], "target": 800000000, "drift": 50000000,
-      "bank": "bank", "accounts": ["ira", "bank"], "givers": ["bank", "ira"]
+      "bank": "bank", "accounts": ["ira", "plan", "bank"], "givers": ["bank", "ira"]
     },
     "spending": [
       { "what": "living", "charity": false, "amount": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 600000 } } }, "when": {} },
@@ -71,7 +74,11 @@
       "bob": { "born": "1984-10-02", "spouse": "ann", "us_citizen": true, "resident_in_canada": true, "elects_out_of_rollover": false, "elects_us_residence": false, "common_law": false, "carried_in": null }
     },
     "joint_return": true,
-    "accounts": { "bank": { "owners": ["ann"], "kind": "ordinary" }, "ira": { "owners": ["bob"], "kind": "ira" } },
+    "accounts": {
+      "bank": { "owners": ["ann"], "kind": "ordinary" },
+      "ira": { "owners": ["bob"], "kind": "ira" },
+      "plan": { "owners": ["ann"], "kind": "elective" }
+    },
     "states": { "ann works": true, "ann disabled": false, "giving": false, "tight": false },
     "first_tax_year": 2027,
     "instalments_on": { "us": 0, "canada": 0 },

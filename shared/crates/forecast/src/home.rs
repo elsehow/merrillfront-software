@@ -1,11 +1,14 @@
 //! The household today, from its history.
 
 use crate::input;
-use crate::life::{BILLION, CANADIAN_PRICES, Names, States, US_PRICES, each, once, place};
-use crate::stub::{arrive, empty};
+use crate::life::{BILLION, Names, States, each, once, place};
 use crate::world::{country, item};
 use chrono::Datelike;
-use household::{Arrival, Change, DOLLAR, Facts, Household, Market, SCALE, Word};
+use household::figures::{CANADIAN_PRICES, ENACTED, US_PRICES};
+use household::law::{may_pay, rolls_over};
+use household::{
+    Arrival, Change, DOLLAR, Facts, Household, LOONIE, Market, SCALE, Word, arrive, empty,
+};
 use taxes::returns::Carry;
 use taxes::us::{Carried, Losses, PerCategory};
 use taxes::{Date, PerSource, Status, Wrapper};
@@ -39,6 +42,7 @@ fn wrapper(k: input::Kind) -> Wrapper {
         input::Kind::Hsa => Wrapper::Hsa,
         input::Kind::Elective => Wrapper::Elective,
         input::Kind::Governmental => Wrapper::Governmental,
+        input::Kind::Roth => Wrapper::Roth,
     }
 }
 
@@ -113,12 +117,19 @@ fn facts(h: &input::Household, names: &Names) -> Result<Facts, String> {
             .collect::<Result<_, _>>()?,
         last_year: [h.instalments_on.us.into(), h.instalments_on.canada.into()],
     };
-    let married =
-        |(p, s): (usize, &Option<usize>)| s.is_none_or(|s| s != p && facts.spouse[s] == Some(p));
-    match facts.spouse.iter().enumerate().all(married) {
-        true => Ok(facts),
-        false => Err("someone's spouse is not married to them".into()),
+    if !(ENACTED - 1..=ENACTED).contains(&facts.first) {
+        return Err("a first tax year whose figures, or a later one's, are not known".into());
     }
+    for (p, s) in facts.spouse.iter().enumerate() {
+        let Some(s) = *s else { continue };
+        if s == p || facts.spouse[s] != Some(p) {
+            return Err("someone's spouse is not married to them".into());
+        }
+        if !rolls_over(&facts.status[p], &facts.status[s]) {
+            return Err("an estate that Canada taxes, though a spouse inherits".into());
+        }
+    }
+    Ok(facts)
 }
 
 fn word(w: &input::Word, names: &Names) -> Result<Word, String> {
@@ -138,9 +149,10 @@ fn word(w: &input::Word, names: &Names) -> Result<Word, String> {
     })
 }
 
-/// Whoever reads one of these prices divides by it, and stops.
+/// But for a dollar's, whoever reads one of these prices divides by it, and stops.
 fn unpriced(names: &Names) -> Market {
-    let prices = vec![0; names.assets.len()];
+    let mut prices = vec![0; names.assets.len()];
+    prices[DOLLAR] = SCALE;
     Market {
         buy: prices.clone(),
         sell: prices,
@@ -215,18 +227,25 @@ pub fn read(h: &input::Household, names: &Names) -> Result<(Facts, Household, St
                     amount: (*amount).into(),
                 })
             };
-            let changes = e
-                .changes
-                .iter()
-                .map(change)
-                .collect::<Result<_, String>>()?;
-            Ok((word(&e.what, names)?, changes))
+            let changes = (e.changes.iter().map(change)).collect::<Result<Vec<_>, String>>()?;
+            let word = word(&e.what, names)?;
+            let traded = matches!(word, Word::Buy | Word::Had(..) | Word::Sell(_));
+            if changes.iter().filter(|c| c.asset > LOONIE).count() != usize::from(traded) {
+                return Err("shares not of one asset, or neither bought nor sold".into());
+            }
+            Ok((word, changes))
         };
         let events = past
             .events
             .iter()
             .map(event)
-            .collect::<Result<_, String>>()?;
+            .collect::<Result<Vec<_>, String>>()?;
+        let early = |c: &Change| c.amount < 0 && !may_pay(&now, &facts, c.account);
+        let moved =
+            |(w, changes): &(Word, Vec<Change>)| *w == Word::Move && changes.iter().any(early);
+        if h.first_tax_year <= past.month.0 / 12 && events.iter().any(moved) {
+            return Err("a Roth IRA that paid out before its owner was 59½".into());
+        }
         now = arrive(
             now,
             &facts,
@@ -238,21 +257,6 @@ pub fn read(h: &input::Household, names: &Names) -> Result<(Facts, Household, St
     }
     if h.history.last().is_none_or(|p| p.prices.is_none()) || now.died.iter().all(Option::is_some) {
         return Err("today has no prices, or nobody is alive".into());
-    }
-    let lots = |a: usize, x: usize| {
-        let here = now.lots.iter().filter(|l| (l.account, l.asset) == (a, x));
-        here.map(|l| l.left).sum::<u128>()
-    };
-    for (a, owns) in now.owns.iter().enumerate() {
-        for (x, n) in owns.iter().enumerate().skip(US_PRICES) {
-            if lots(a, x) != *n {
-                let (account, asset) = (&names.accounts[a], &names.assets[x]);
-                return Err(format!(
-                    "{account:?} has {n} of {asset:?}, and bought {}",
-                    lots(a, x)
-                ));
-            }
-        }
     }
     let alive = now.died.iter().map(Option::is_none);
     let on: Vec<bool> = alive.chain(h.states.values().copied()).collect();

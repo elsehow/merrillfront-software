@@ -3,8 +3,9 @@
 
 use crate::input;
 use crate::life::{self, Amount, Names, States, Switch, When, once, place, worth};
-use crate::stub::{Rule, owed, trades};
-use household::{Decision, Facts, Household, Word};
+use crate::owed;
+use household::rule::{Rule, trades};
+use household::{Decision, Facts, Household, Word, law};
 
 pub struct Policy {
     pub rule: Rule,
@@ -105,7 +106,8 @@ impl Policy {
 
     /// The month's decision, and which lines of spending are in it. First what
     /// becomes true or false by the wealth there is, and `states` with it. Then
-    /// what to spend, and the trades for it.
+    /// what to spend, and the trades for it. A Roth IRA gives nothing before
+    /// what it pays is untaxed.
     pub fn decide(&self, f: &Facts, h: &Household, states: &mut States) -> (Decision, Vec<usize>) {
         let wealth = worth(h);
         let happens = |s: &Switch<Wealth>, states: &States| {
@@ -120,7 +122,9 @@ impl Policy {
                 lines.push(i);
             }
         }
-        let trades = trades(&self.rule, f, h, &owed(h, f), &spends);
+        let mut rule = self.rule.clone();
+        rule.givers.retain(|a| law::may_pay(h, f, *a));
+        let trades = trades(&rule, f, h, &owed(h, f), &spends);
         (
             Decision {
                 trades,
