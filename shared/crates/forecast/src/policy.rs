@@ -52,7 +52,6 @@ impl Policy {
             bond: asset(&r.bond)?,
             is_stock,
             target: 0,
-            drift: millionths(r.drift)?,
             bank: account(&r.bank)?,
             accounts: accounts(&r.accounts)?,
             givers: accounts(&r.givers)?,

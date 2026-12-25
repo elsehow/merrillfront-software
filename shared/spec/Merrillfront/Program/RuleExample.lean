@@ -55,7 +55,7 @@ def start : Tax.Household where
   month := 2027 * 12
   market := market 10000
 
-/-- 80% in stocks, trading at 5% away. It spends C$5,000 a month, and $30,000 of tuition in April. -/
+/-- 80% in stocks. It spends C$5,000 a month, and $30,000 of tuition in April. -/
 def rule : Rule where
   facts
   law := tenth
@@ -64,7 +64,6 @@ def rule : Rule where
   bond := bonds
   isStock x := x = world
   target := 4/5
-  drift := 1/20
   bank
   accounts := [ira, bank]
   givers := [bank, ira]

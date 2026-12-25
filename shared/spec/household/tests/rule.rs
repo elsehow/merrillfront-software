@@ -74,7 +74,6 @@ fn it_makes_the_trades_the_page_prints() {
         bond: BONDS,
         is_stock: vec![false, false, true, false],
         target: 800_000,
-        drift: 50_000,
         bank: BANK,
         accounts: vec![IRA, BANK],
         givers: vec![BANK, IRA],
@@ -92,10 +91,11 @@ fn it_makes_the_trades_the_page_prints() {
         vec![to_dollars, world(12, 120_000), bonds(6)],
         vec![to_dollars, world(12, 120_000), bonds(6)],
         vec![
+            sold(1, WORLD, 114, 798_000),
             sold(7, BONDS, 225, 1_125_000),
             sold(13, BONDS, 6, 30_000),
             sold(19, BONDS, 6, 30_000),
-            sold(1, WORLD, 238, 1_666_000),
+            sold(1, WORLD, 124, 868_000),
             to_dollars,
         ],
         vec![to_dollars, world(21, 147_000)],
@@ -113,16 +113,16 @@ fn it_makes_the_trades_the_page_prints() {
             sold(6, WORLD, 50, 500_000),
             sold(12, WORLD, 12, 120_000),
             sold(18, WORLD, 12, 120_000),
-            sold(80, WORLD, 8, 80_000),
-            sold(87, WORLD, 12, 120_000),
-            sold(3, WORLD, 177, 1_770_000),
-            sold(49, BONDS, 1, 5_000),
-            sold(54, BONDS, 30, 150_000),
-            sold(59, BONDS, 30, 150_000),
-            sold(64, BONDS, 30, 150_000),
-            sold(69, BONDS, 30, 150_000),
-            sold(74, BONDS, 15, 75_000),
-            (Other(0), DOLLAR, 389_202, LOONIE, 518_935),
+            sold(81, WORLD, 8, 80_000),
+            sold(88, WORLD, 12, 120_000),
+            sold(3, WORLD, 178, 1_780_000),
+            sold(50, BONDS, 1, 5_000),
+            sold(55, BONDS, 30, 150_000),
+            sold(60, BONDS, 30, 150_000),
+            sold(65, BONDS, 30, 150_000),
+            sold(70, BONDS, 30, 150_000),
+            sold(75, BONDS, 14, 70_000),
+            (Other(0), DOLLAR, 395_367, LOONIE, 527_155),
         ],
     ];
     let mut h = start();
@@ -133,7 +133,7 @@ fn it_makes_the_trades_the_page_prints() {
                 word: Word::Other(year),
                 asset: LOONIE,
                 amount: if h.month == 24339 && year == 2027 {
-                    718_935
+                    727_155
                 } else {
                     0
                 },

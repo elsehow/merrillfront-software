@@ -332,7 +332,6 @@ fn prices_move_by_history_and_everything_is_told_in_todays_money() {
     let mut living = line("living", 1_000, json!({}));
     living["amount"]["real"] = json!(true);
     request["policy"]["spending"] = json!([living]);
-    request["policy"]["rule"]["drift"] = json!(1_000_000_000);
     request["months"] = json!(1);
     request["wealth_at"] = json!(["2027-01", "2027-02"]);
     let life = only(&request);

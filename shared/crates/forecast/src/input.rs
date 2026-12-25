@@ -224,13 +224,12 @@ pub struct Rule {
     pub stocks: Vec<String>,
     /// The first of these whose states hold.
     pub target: Vec<Target>,
-    pub drift: u32,
     pub bank: String,
     pub accounts: Vec<String>,
     pub givers: Vec<String>,
 }
 
-/// The share in stocks to bring the household back to.
+/// The share it wants in stocks.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Target {

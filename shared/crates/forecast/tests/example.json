@@ -52,7 +52,7 @@
   "policy": {
     "fitted_on": [],
     "rule": {
-      "stock": "stock fund", "bond": "bond fund", "stocks": ["stock fund"], "target": [{ "when": { "ann works": false }, "share": 700000000 }, { "when": {}, "share": 800000000 }], "drift": 50000000,
+      "stock": "stock fund", "bond": "bond fund", "stocks": ["stock fund"], "target": [{ "when": { "ann works": false }, "share": 700000000 }, { "when": {}, "share": 800000000 }],
       "bank": "bank", "accounts": ["ira", "plan", "bank"], "givers": ["bank", "ira"]
     },
     "spending": [

@@ -4,8 +4,9 @@ public import Merrillfront.Program.Tax
 
 /-! # A policy for what it owns
 
-Each month: bring the share of stocks back if it has drifted too far, raise the cash that will be needed, and invest what is left
-over. Each step looks at the household as the steps before it leave it. Nothing is searched for and nothing is scored. -/
+Each month: raise the cash that will be needed, and invest what is left over. What must be sold is first what there is too much of,
+and what is bought is first what there is too little of. Nothing is sold only to bring the share of stocks back. Each step looks at the
+household as the steps before it leave it. Nothing is searched for and nothing is scored. -/
 
 @[expose] public section
 
@@ -23,9 +24,8 @@ structure Rule where
   stock : Asset
   bond : Asset
   isStock : Asset → Bool
-  /-- The share it wants in stocks, and how far that may drift. -/
+  /-- The share it wants in stocks. -/
   target : ℚ
-  drift : ℚ
   /-- The account that pays its bills, all of its accounts, and those that give cash when the bank is short, in order. -/
   bank : Account
   accounts : List Account
@@ -94,15 +94,14 @@ where go (enough : ℤ) : List Lot → List Trade
 
 /-! ## What it does -/
 
-/-- Bring the share of stocks back, once it has drifted too far: sell stocks, or sell bonds for what spare cash cannot buy. -/
-def restore : List Trade :=
-  if |r.lacks h| ≤ r.drift * r.wealth h then []
-  else if r.lacks h < 0 then r.sell h (-r.lacks h) (r.isStock ·.asset)
-  else r.sell h (r.lacks h - (r.accounts.map (r.spare h)).sum) (!r.isStock ·.asset)
+/-- What the bank is short of, but for the dollars an account has. -/
+def missing (a : Account) : ℚ := -r.spare h r.bank - if a = r.bank then 0 else h.owns a .dollar
 
-/-- If the bank account is short, an account sells for what is missing, bonds before stocks, -/
-def raise (a : Account) (stocks : Bool) : List Trade :=
-  r.sell h (-r.spare h r.bank - if a = r.bank then 0 else h.owns a .dollar) fun l => l.account = a ∧ r.isStock l.asset = stocks
+/-- If the bank is short, an account sells for what is missing: stocks as far as there are too many, -/
+def trim (a : Account) : List Trade := r.sell h (min (r.missing h a) (-r.lacks h)) fun l => l.account = a ∧ r.isStock l.asset = true
+
+/-- then bonds, and then any stocks, -/
+def raise (a : Account) (stocks : Bool) : List Trade := r.sell h (r.missing h a) fun l => l.account = a ∧ r.isStock l.asset = stocks
 
 /-- and hands it over. -/
 def hand (a : Account) : List Trade :=
@@ -135,7 +134,7 @@ end Plan
 /-- **The rule.** -/
 def Rule.trades (r : Rule) (h : Household) : List Trade :=
   let p : Plan := ⟨r, r.needs h⟩
-  (Plan.inTurn h ([p.restore] ++ r.givers.flatMap (fun a => [(p.raise · a false), (p.raise · a true), (p.hand · a)]) ++
+  (Plan.inTurn h (r.givers.flatMap (fun a => [(p.trim · a), (p.raise · a false), (p.raise · a true), (p.hand · a)]) ++
     r.accounts.map (fun a => (p.exchange · a)) ++ r.accounts.map (fun a => (p.invest · a)))).filter (0 < ·.given)
 
 /-- **The policy**: the rule for what it owns, and what it spends. -/

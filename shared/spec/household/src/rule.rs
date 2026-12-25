@@ -22,7 +22,6 @@ pub struct Rule {
     pub is_stock: Vec<bool>,
     /// In millionths.
     pub target: i128,
-    pub drift: i128,
     pub bank: Account,
     pub accounts: Vec<Account>,
     pub givers: Vec<Account>,
@@ -59,9 +58,9 @@ pub fn trades(
 ) -> Vec<Trade> {
     let needs = [needs(owed, spends, DOLLAR), needs(owed, spends, LOONIE)];
     let mut now = start(r, h, needs);
-    restore(r, facts, h, &mut now);
     let mut i = 0;
     while i < r.givers.len() {
+        trim(r, facts, h, &mut now, r.givers[i]);
         raise(r, facts, h, &mut now, r.givers[i], false);
         raise(r, facts, h, &mut now, r.givers[i], true);
         hand(r, h, &mut now, r.givers[i]);
@@ -192,14 +191,14 @@ fn far(facts: &Facts, h: &Household, lot: &Lot) -> i128 {
     larger(worth - cost, cost - worth) * BILLION / worth
 }
 
-/// The lots it may sell, of stocks or of the rest, and of one account or of all.
+/// The lots an account may sell, of stocks or of the rest.
 /// One that would fetch nothing is not sold.
 fn offers(
     r: &Rule,
     facts: &Facts,
     h: &Household,
     now: &Now,
-    from: Option<Account>,
+    from: Account,
     stocks: bool,
 ) -> Vec<Offer> {
     let mut all = Vec::with_capacity(now.left.len());
@@ -208,7 +207,7 @@ fn offers(
         let lot = &h.lots[i];
         if now.left[i] > 0
             && r.is_stock[lot.asset] == stocks
-            && among(from, lot.account)
+            && lot.account == from
             && sell_price(h, lot.asset) > 0
         {
             all.push(Offer {
@@ -229,7 +228,7 @@ fn sell(
     h: &Household,
     now: &mut Now,
     mut enough: i128,
-    from: Option<Account>,
+    from: Account,
     stocks: bool,
 ) {
     if enough <= 0 {
@@ -261,22 +260,20 @@ fn sell_lot(r: &Rule, h: &Household, now: &mut Now, place: usize, enough: i128) 
     taken
 }
 
-fn restore(r: &Rule, facts: &Facts, h: &Household, now: &mut Now) {
-    let lacks = lacks(r, h, now);
-    if larger(lacks, 0 - lacks) <= r.drift * wealth(r, h, now) {
-        return;
-    }
-    if lacks < 0 {
-        sell(r, facts, h, now, up(0 - lacks, CENT * WHOLE), None, true);
-    } else {
-        let short = lacks - spares(r, h, now) * WHOLE;
-        sell(r, facts, h, now, up(short, CENT * WHOLE), None, false);
-    }
+fn missing(r: &Rule, h: &Household, now: &Now, a: Account) -> i128 {
+    let has = if a == r.bank { 0 } else { now.dollars[a] };
+    short(r, h, now) - has
+}
+
+fn trim(r: &Rule, facts: &Facts, h: &Household, now: &mut Now, a: Account) {
+    let over = up(0 - lacks(r, h, now), CENT * WHOLE);
+    let most = smaller(missing(r, h, now, a), over);
+    sell(r, facts, h, now, most, a, true);
 }
 
 fn raise(r: &Rule, facts: &Facts, h: &Household, now: &mut Now, a: Account, stocks: bool) {
-    let has = if a == r.bank { 0 } else { now.dollars[a] };
-    sell(r, facts, h, now, short(r, h, now) - has, Some(a), stocks);
+    let most = missing(r, h, now, a);
+    sell(r, facts, h, now, most, a, stocks);
 }
 
 fn hand(r: &Rule, h: &Household, now: &mut Now, a: Account) {
@@ -367,13 +364,6 @@ fn nearest(offers: &[Offer], left: &[i128]) -> Option<Offer> {
 fn nearer(a: Offer, best: Option<Offer>) -> bool {
     match best {
         Some(b) => a.far < b.far,
-        None => true,
-    }
-}
-
-fn among(from: Option<Account>, a: Account) -> bool {
-    match from {
-        Some(only) => a == only,
         None => true,
     }
 }

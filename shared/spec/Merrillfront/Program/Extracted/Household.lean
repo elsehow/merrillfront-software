@@ -1613,7 +1613,7 @@ def law.in_its_money
                       law.floor n SCALE i
 
 /-- [household::rule::larger]:
-    Source: 'src/rule.rs', lines 381:0-387:1 -/
+    Source: 'src/rule.rs', lines 371:0-377:1 -/
 def rule.larger (a : Std.I128) (b : Std.I128) : Result Std.I128 := do
   if a < b
   then ok b
@@ -2870,7 +2870,7 @@ def act.close (h : Household) (f : Facts) : Result Household := do
   else ok h
 
 /-- [household::rule::smaller]:
-    Source: 'src/rule.rs', lines 389:0-395:1 -/
+    Source: 'src/rule.rs', lines 379:0-385:1 -/
 def rule.smaller (a : Std.I128) (b : Std.I128) : Result Std.I128 := do
   if a < b
   then ok a
@@ -3156,20 +3156,19 @@ def rule.CENT : Result Std.I128 := ok (UScalar.hcast .I128 SCALE)
 @[global_simps, irreducible] def rule.BILLION : Std.I128 := 1000000000#i128
 
 /-- [household::rule::Rule]
-    Source: 'src/rule.rs', lines 18:0-29:1
+    Source: 'src/rule.rs', lines 18:0-28:1
     Visibility: public -/
 structure rule.Rule where
   stock : Std.Usize
   bond : Std.Usize
   is_stock : alloc.vec.Vec Bool
   target : Std.I128
-  drift : Std.I128
   bank : Std.Usize
   accounts : alloc.vec.Vec Std.Usize
   givers : alloc.vec.Vec Std.Usize
 
 /-- [household::rule::needs]: loop body 0:
-    Source: 'src/rule.rs', lines 36:4-41:5
+    Source: 'src/rule.rs', lines 35:4-40:5
     Visibility: public -/
 @[rust_loop_body]
 def rule.needs_loop0.body
@@ -3191,7 +3190,7 @@ def rule.needs_loop0.body
   else ok (done sum)
 
 /-- [household::rule::needs]: loop 0:
-    Source: 'src/rule.rs', lines 36:4-41:5
+    Source: 'src/rule.rs', lines 35:4-40:5
     Visibility: public -/
 @[rust_loop]
 def rule.needs_loop0
@@ -3203,7 +3202,7 @@ def rule.needs_loop0
     (sum, i)
 
 /-- [household::rule::needs]: loop body 1:
-    Source: 'src/rule.rs', lines 43:4-48:5
+    Source: 'src/rule.rs', lines 42:4-47:5
     Visibility: public -/
 @[rust_loop_body]
 def rule.needs_loop1.body
@@ -3226,7 +3225,7 @@ def rule.needs_loop1.body
   else ok (done sum)
 
 /-- [household::rule::needs]: loop 1:
-    Source: 'src/rule.rs', lines 43:4-48:5
+    Source: 'src/rule.rs', lines 42:4-47:5
     Visibility: public -/
 @[rust_loop]
 def rule.needs_loop1
@@ -3239,7 +3238,7 @@ def rule.needs_loop1
     (sum, i)
 
 /-- [household::rule::needs]:
-    Source: 'src/rule.rs', lines 33:0-50:1
+    Source: 'src/rule.rs', lines 32:0-49:1
     Visibility: public -/
 def rule.needs
   (owed : Slice Bill) (spends : Slice (Word × Std.Usize × Std.U128))
@@ -3250,7 +3249,7 @@ def rule.needs
   rule.needs_loop1 spends x sum 0#usize
 
 /-- [household::rule::up]:
-    Source: 'src/rule.rs', lines 398:0-404:1 -/
+    Source: 'src/rule.rs', lines 388:0-394:1 -/
 def rule.up (n : Std.I128) («by» : Std.I128) : Result Std.I128 := do
   if n <= 0#i128
   then ok 0#i128
@@ -3259,7 +3258,7 @@ def rule.up (n : Std.I128) («by» : Std.I128) : Result Std.I128 := do
        i1 + 1#i128
 
 /-- [household::rule::Now]
-    Source: 'src/rule.rs', lines 85:0-96:1 -/
+    Source: 'src/rule.rs', lines 84:0-95:1 -/
 structure rule.Now where
   needs : Array Std.I128 2#usize
   dollars : alloc.vec.Vec Std.I128
@@ -3270,7 +3269,7 @@ structure rule.Now where
   trades : alloc.vec.Vec Trade
 
 /-- [household::rule::{household::rule::Now}::add]:
-    Source: 'src/rule.rs', lines 345:4-351:5 -/
+    Source: 'src/rule.rs', lines 342:4-348:5 -/
 def rule.Now.add
   (self : rule.Now) (a : Std.Usize) (x : Std.Usize) (n : Std.I128) :
   Result rule.Now
@@ -3295,7 +3294,7 @@ def rule.Now.add
     else ok self
 
 /-- [household::rule::{household::rule::Now}::swap]:
-    Source: 'src/rule.rs', lines 329:4-343:5 -/
+    Source: 'src/rule.rs', lines 326:4-340:5 -/
 def rule.Now.swap
   (self : rule.Now) (word : Word) (give : (Std.Usize × Std.Usize × Std.I128))
   (take : (Std.Usize × Std.Usize × Std.I128)) :
@@ -3325,7 +3324,7 @@ def rule.Now.swap
   else ok self2
 
 /-- [household::rule::buy_price]:
-    Source: 'src/rule.rs', lines 142:0-144:1 -/
+    Source: 'src/rule.rs', lines 141:0-143:1 -/
 def rule.buy_price (h : Household) (x : Std.Usize) : Result Std.I128 := do
   let i ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128)
@@ -3333,7 +3332,7 @@ def rule.buy_price (h : Household) (x : Std.Usize) : Result Std.I128 := do
   taxes.signed i
 
 /-- [household::rule::sell_price]:
-    Source: 'src/rule.rs', lines 138:0-140:1 -/
+    Source: 'src/rule.rs', lines 137:0-139:1 -/
 def rule.sell_price (h : Household) (x : Std.Usize) : Result Std.I128 := do
   let i ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128)
@@ -3341,7 +3340,7 @@ def rule.sell_price (h : Household) (x : Std.Usize) : Result Std.I128 := do
   taxes.signed i
 
 /-- [household::rule::count]:
-    Source: 'src/rule.rs', lines 131:0-136:1 -/
+    Source: 'src/rule.rs', lines 130:0-135:1 -/
 def rule.count
   (r : rule.Rule) (h : Household) (now : rule.Now) (x : Std.Usize)
   (shares : Std.I128) :
@@ -3361,7 +3360,7 @@ def rule.count
   else ok { now with worth := i2 }
 
 /-- [household::rule::buy]:
-    Source: 'src/rule.rs', lines 314:0-322:1 -/
+    Source: 'src/rule.rs', lines 311:0-319:1 -/
 def rule.buy
   (r : rule.Rule) (h : Household) (now : rule.Now) (a : Std.Usize)
   (x : Std.Usize) (money : Std.I128) :
@@ -3380,7 +3379,7 @@ def rule.buy
   ok (given, now2)
 
 /-- [household::rule::spare]:
-    Source: 'src/rule.rs', lines 150:0-157:1 -/
+    Source: 'src/rule.rs', lines 149:0-156:1 -/
 def rule.spare
   (r : rule.Rule) (h : Household) (now : rule.Now) (a : Std.Usize) :
   Result Std.I128
@@ -3408,7 +3407,7 @@ def rule.spare
   else ok cash
 
 /-- [household::rule::spares]: loop body 0:
-    Source: 'src/rule.rs', lines 163:4-166:5 -/
+    Source: 'src/rule.rs', lines 162:4-165:5 -/
 @[rust_loop_body]
 def rule.spares_loop.body
   (r : rule.Rule) (h : Household) (now : rule.Now) (sum : Std.I128)
@@ -3428,7 +3427,7 @@ def rule.spares_loop.body
   else ok (done sum)
 
 /-- [household::rule::spares]: loop 0:
-    Source: 'src/rule.rs', lines 163:4-166:5 -/
+    Source: 'src/rule.rs', lines 162:4-165:5 -/
 @[rust_loop]
 def rule.spares_loop
   (r : rule.Rule) (h : Household) (now : rule.Now) (sum : Std.I128)
@@ -3440,21 +3439,21 @@ def rule.spares_loop
     (sum, i)
 
 /-- [household::rule::spares]:
-    Source: 'src/rule.rs', lines 160:0-168:1 -/
+    Source: 'src/rule.rs', lines 159:0-167:1 -/
 @[reducible]
 def rule.spares
   (r : rule.Rule) (h : Household) (now : rule.Now) : Result Std.I128 := do
   rule.spares_loop r h now 0#i128 0#usize
 
 /-- [household::rule::wealth]:
-    Source: 'src/rule.rs', lines 175:0-177:1 -/
+    Source: 'src/rule.rs', lines 174:0-176:1 -/
 def rule.wealth
   (r : rule.Rule) (h : Household) (now : rule.Now) : Result Std.I128 := do
   let i ← rule.spares r h now
   now.worth + i
 
 /-- [household::rule::lacks]:
-    Source: 'src/rule.rs', lines 180:0-182:1 -/
+    Source: 'src/rule.rs', lines 179:0-181:1 -/
 def rule.lacks
   (r : rule.Rule) (h : Household) (now : rule.Now) : Result Std.I128 := do
   let i ← rule.wealth r h now
@@ -3463,7 +3462,7 @@ def rule.lacks
   i1 - i2
 
 /-- [household::rule::invest]:
-    Source: 'src/rule.rs', lines 307:0-311:1 -/
+    Source: 'src/rule.rs', lines 304:0-308:1 -/
 def rule.invest
   (r : rule.Rule) (h : Household) (now : rule.Now) (a : Std.Usize) :
   Result rule.Now
@@ -3481,7 +3480,7 @@ def rule.invest
   ok now2
 
 /-- [household::rule::exchange]:
-    Source: 'src/rule.rs', lines 289:0-305:1 -/
+    Source: 'src/rule.rs', lines 286:0-302:1 -/
 def rule.exchange
   (r : rule.Rule) (h : Household) (now : rule.Now) (a : Std.Usize) :
   Result rule.Now
@@ -3518,7 +3517,7 @@ def rule.exchange
     rule.Now.swap now1 (Word.Other 0#u32) (a, LOONIE, many) (a, DOLLAR, taken)
 
 /-- [household::rule::short]:
-    Source: 'src/rule.rs', lines 171:0-173:1 -/
+    Source: 'src/rule.rs', lines 170:0-172:1 -/
 def rule.short
   (r : rule.Rule) (h : Household) (now : rule.Now) : Result Std.I128 := do
   let i ← rule.spare r h now r.bank
@@ -3527,7 +3526,7 @@ def rule.short
   rule.up i1 i2
 
 /-- [household::rule::hand]:
-    Source: 'src/rule.rs', lines 282:0-287:1 -/
+    Source: 'src/rule.rs', lines 279:0-284:1 -/
 def rule.hand
   (r : rule.Rule) (h : Household) (now : rule.Now) (a : Std.Usize) :
   Result rule.Now
@@ -3542,21 +3541,39 @@ def rule.hand
     rule.Now.swap now Word.Move (a, DOLLAR, n) (r.bank, DOLLAR, n)
   else ok now
 
+/-- [household::rule::missing]:
+    Source: 'src/rule.rs', lines 263:0-266:1 -/
+def rule.missing
+  (r : rule.Rule) (h : Household) (now : rule.Now) (a : Std.Usize) :
+  Result Std.I128
+  := do
+  let (now1, has) ←
+    if a = r.bank
+    then ok (now, 0#i128)
+    else
+      do
+      let has1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.I128)
+          now.dollars a
+      ok (now, has1)
+  let i ← rule.short r h now1
+  i - has
+
 /-- [household::rule::Offer]
-    Source: 'src/rule.rs', lines 100:0-103:1 -/
+    Source: 'src/rule.rs', lines 99:0-102:1 -/
 structure rule.Offer where
   place : Std.Usize
   far : Std.I128
 
 /-- [household::rule::nearer]:
-    Source: 'src/rule.rs', lines 367:0-372:1 -/
+    Source: 'src/rule.rs', lines 364:0-369:1 -/
 def rule.nearer (a : rule.Offer) (best : Option rule.Offer) : Result Bool := do
   match best with
   | none => ok true
   | some b => ok (a.far < b.far)
 
 /-- [household::rule::nearest]: loop body 0:
-    Source: 'src/rule.rs', lines 358:4-363:5 -/
+    Source: 'src/rule.rs', lines 355:4-360:5 -/
 @[rust_loop_body]
 def rule.nearest_loop.body
   (offers : Slice rule.Offer) (left : Slice Std.I128)
@@ -3581,7 +3598,7 @@ def rule.nearest_loop.body
   else ok (done best)
 
 /-- [household::rule::nearest]: loop 0:
-    Source: 'src/rule.rs', lines 358:4-363:5 -/
+    Source: 'src/rule.rs', lines 355:4-360:5 -/
 @[rust_loop]
 def rule.nearest_loop
   (offers : Slice rule.Offer) (left : Slice Std.I128)
@@ -3593,7 +3610,7 @@ def rule.nearest_loop
     (best, i)
 
 /-- [household::rule::nearest]:
-    Source: 'src/rule.rs', lines 355:0-365:1 -/
+    Source: 'src/rule.rs', lines 352:0-362:1 -/
 @[reducible]
 def rule.nearest
   (offers : Slice rule.Offer) (left : Slice Std.I128) :
@@ -3602,7 +3619,7 @@ def rule.nearest
   rule.nearest_loop offers left none 0#usize
 
 /-- [household::rule::sell_lot]:
-    Source: 'src/rule.rs', lines 248:0-262:1 -/
+    Source: 'src/rule.rs', lines 247:0-261:1 -/
 def rule.sell_lot
   (r : rule.Rule) (h : Household) (now : rule.Now) (place : Std.Usize)
   (enough : Std.I128) :
@@ -3633,16 +3650,8 @@ def rule.sell_lot
       shares) (lot.account, DOLLAR, taken)
   ok (taken, now2)
 
-/-- [household::rule::among]:
-    Source: 'src/rule.rs', lines 374:0-379:1 -/
-def rule.among
-  («from» : Option Std.Usize) (a : Std.Usize) : Result Bool := do
-  match «from» with
-  | none => ok true
-  | some «only» => ok (a = «only»)
-
 /-- [household::rule::taxed]:
-    Source: 'src/rule.rs', lines 146:0-148:1 -/
+    Source: 'src/rule.rs', lines 145:0-147:1 -/
 def rule.taxed (facts : Facts) (a : Std.Usize) : Result Bool := do
   let w ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice taxes.Wrapper)
@@ -3659,7 +3668,7 @@ def rule.taxed (facts : Facts) (a : Std.Usize) : Result Bool := do
   | taxes.Wrapper.Roth => ok false
 
 /-- [household::rule::far]:
-    Source: 'src/rule.rs', lines 186:0-193:1 -/
+    Source: 'src/rule.rs', lines 185:0-192:1 -/
 def rule.far
   (facts : Facts) (h : Household) (lot : Lot) : Result Std.I128 := do
   let b ← rule.taxed facts lot.account
@@ -3679,11 +3688,11 @@ def rule.far
   else ok 0#i128
 
 /-- [household::rule::offers]: loop body 0:
-    Source: 'src/rule.rs', lines 207:4-220:5 -/
+    Source: 'src/rule.rs', lines 206:4-219:5 -/
 @[rust_loop_body]
 def rule.offers_loop.body
   (facts : Facts) (h : Household) (v : alloc.vec.Vec Std.I128)
-  («from» : Option Std.Usize) (stocks : Bool) (r : rule.Rule)
+  («from» : Std.Usize) (stocks : Bool) (r : rule.Rule)
   (all : alloc.vec.Vec rule.Offer) (i : Std.Usize) :
   Result (ControlFlow (rule.Rule × (alloc.vec.Vec rule.Offer) × Std.Usize)
     (alloc.vec.Vec rule.Offer))
@@ -3705,10 +3714,9 @@ def rule.offers_loop.body
         let v1 ←
           if b = stocks
           then
-            do
-            let b1 ← rule.among «from» lot.account
-            if b1
+            if lot.account = «from»
             then
+              do
               let i3 ← rule.sell_price h lot.asset
               if i3 > 0#i128
               then
@@ -3724,12 +3732,12 @@ def rule.offers_loop.body
   else ok (done all)
 
 /-- [household::rule::offers]: loop 0:
-    Source: 'src/rule.rs', lines 207:4-220:5 -/
+    Source: 'src/rule.rs', lines 206:4-219:5 -/
 @[rust_loop]
 def rule.offers_loop
   (r : rule.Rule) (facts : Facts) (h : Household) (v : alloc.vec.Vec Std.I128)
-  («from» : Option Std.Usize) (stocks : Bool)
-  (all : alloc.vec.Vec rule.Offer) (i : Std.Usize) :
+  («from» : Std.Usize) (stocks : Bool) (all : alloc.vec.Vec rule.Offer)
+  (i : Std.Usize) :
   Result (alloc.vec.Vec rule.Offer)
   := do
   loop
@@ -3738,10 +3746,10 @@ def rule.offers_loop
     (r, all, i)
 
 /-- [household::rule::offers]:
-    Source: 'src/rule.rs', lines 197:0-222:1 -/
+    Source: 'src/rule.rs', lines 196:0-221:1 -/
 def rule.offers
   (r : rule.Rule) (facts : Facts) (h : Household) (now : rule.Now)
-  («from» : Option Std.Usize) (stocks : Bool) :
+  («from» : Std.Usize) (stocks : Bool) :
   Result (alloc.vec.Vec rule.Offer)
   := do
   let i := alloc.vec.Vec.len now.left
@@ -3749,7 +3757,7 @@ def rule.offers
   rule.offers_loop r facts h now.left «from» stocks all 0#usize
 
 /-- [household::rule::sell]: loop body 0:
-    Source: 'src/rule.rs', lines 239:4-245:1 -/
+    Source: 'src/rule.rs', lines 238:4-244:1 -/
 @[rust_loop_body]
 def rule.sell_loop.body
   (r : rule.Rule) (h : Household) (offers : alloc.vec.Vec rule.Offer)
@@ -3770,7 +3778,7 @@ def rule.sell_loop.body
   else ok (done now)
 
 /-- [household::rule::sell]: loop 0:
-    Source: 'src/rule.rs', lines 239:4-245:1 -/
+    Source: 'src/rule.rs', lines 238:4-244:1 -/
 @[rust_loop]
 def rule.sell_loop
   (r : rule.Rule) (h : Household) (now : rule.Now) (enough : Std.I128)
@@ -3782,10 +3790,10 @@ def rule.sell_loop
     (now, enough)
 
 /-- [household::rule::sell]:
-    Source: 'src/rule.rs', lines 226:0-245:1 -/
+    Source: 'src/rule.rs', lines 225:0-244:1 -/
 def rule.sell
   (r : rule.Rule) (facts : Facts) (h : Household) (now : rule.Now)
-  (enough : Std.I128) («from» : Option Std.Usize) (stocks : Bool) :
+  (enough : Std.I128) («from» : Std.Usize) (stocks : Bool) :
   Result rule.Now
   := do
   if enough <= 0#i128
@@ -3795,56 +3803,33 @@ def rule.sell
     rule.sell_loop r h now enough offers
 
 /-- [household::rule::raise]:
-    Source: 'src/rule.rs', lines 277:0-280:1 -/
+    Source: 'src/rule.rs', lines 274:0-277:1 -/
 def rule.raise
   (r : rule.Rule) (facts : Facts) (h : Household) (now : rule.Now)
   (a : Std.Usize) (stocks : Bool) :
   Result rule.Now
   := do
-  let (now1, has) ←
-    if a = r.bank
-    then ok (now, 0#i128)
-    else
-      do
-      let has1 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.I128)
-          now.dollars a
-      ok (now, has1)
-  let i ← rule.short r h now1
-  let i1 ← i - has
-  rule.sell r facts h now1 i1 (some a) stocks
+  let most ← rule.missing r h now a
+  rule.sell r facts h now most a stocks
 
-/-- [household::rule::restore]:
-    Source: 'src/rule.rs', lines 264:0-275:1 -/
-def rule.restore
-  (r : rule.Rule) (facts : Facts) (h : Household) (now : rule.Now) :
+/-- [household::rule::trim]:
+    Source: 'src/rule.rs', lines 268:0-272:1 -/
+def rule.trim
+  (r : rule.Rule) (facts : Facts) (h : Household) (now : rule.Now)
+  (a : Std.Usize) :
   Result rule.Now
   := do
-  let lacks ← rule.lacks r h now
-  let i ← 0#i128 - lacks
-  let i1 ← rule.larger lacks i
-  let i2 ← rule.wealth r h now
-  let i3 ← r.drift * i2
-  if i1 <= i3
-  then ok now
-  else
-    if lacks < 0#i128
-    then
-      let i4 ← rule.CENT
-      let i5 ← i4 * rule.WHOLE
-      let i6 ← rule.up i i5
-      rule.sell r facts h now i6 none true
-    else
-      let i4 ← rule.spares r h now
-      let i5 ← i4 * rule.WHOLE
-      let short ← lacks - i5
-      let i6 ← rule.CENT
-      let i7 ← i6 * rule.WHOLE
-      let i8 ← rule.up short i7
-      rule.sell r facts h now i8 none false
+  let i ← rule.lacks r h now
+  let i1 ← 0#i128 - i
+  let i2 ← rule.CENT
+  let i3 ← i2 * rule.WHOLE
+  let over ← rule.up i1 i3
+  let i4 ← rule.missing r h now a
+  let most ← rule.smaller i4 over
+  rule.sell r facts h now most a true
 
 /-- [household::rule::start]: loop body 0:
-    Source: 'src/rule.rs', lines 116:4-120:5 -/
+    Source: 'src/rule.rs', lines 115:4-119:5 -/
 @[rust_loop_body]
 def rule.start_loop0.body
   (v : alloc.vec.Vec (alloc.vec.Vec Std.U128)) (v1 : alloc.vec.Vec Std.I128)
@@ -3873,7 +3858,7 @@ def rule.start_loop0.body
   else ok (done (v1, v2))
 
 /-- [household::rule::start]: loop 0:
-    Source: 'src/rule.rs', lines 116:4-120:5 -/
+    Source: 'src/rule.rs', lines 115:4-119:5 -/
 @[rust_loop]
 def rule.start_loop0
   (v : alloc.vec.Vec (alloc.vec.Vec Std.U128)) (v1 : alloc.vec.Vec Std.I128)
@@ -3885,7 +3870,7 @@ def rule.start_loop0
     (v1, v2, a)
 
 /-- [household::rule::start]: loop body 1:
-    Source: 'src/rule.rs', lines 122:4-126:5 -/
+    Source: 'src/rule.rs', lines 121:4-125:5 -/
 @[rust_loop_body]
 def rule.start_loop1.body
   (r : rule.Rule) (i : Std.U32) (m : Market) (i1 : Std.Usize)
@@ -3924,7 +3909,7 @@ def rule.start_loop1.body
   else ok (done now)
 
 /-- [household::rule::start]: loop 1:
-    Source: 'src/rule.rs', lines 122:4-126:5 -/
+    Source: 'src/rule.rs', lines 121:4-125:5 -/
 @[rust_loop]
 def rule.start_loop1
   (r : rule.Rule) (i : Std.U32) (m : Market) (i1 : Std.Usize)
@@ -3941,7 +3926,7 @@ def rule.start_loop1
     (now, i2)
 
 /-- [household::rule::start]:
-    Source: 'src/rule.rs', lines 105:0-128:1 -/
+    Source: 'src/rule.rs', lines 104:0-127:1 -/
 def rule.start
   (r : rule.Rule) (h : Household) (needs : Array Std.I128 2#usize) :
   Result rule.Now
@@ -3966,15 +3951,15 @@ def rule.start
     } 0#usize
 
 /-- [household::rule::trades]: loop body 0:
-    Source: 'src/rule.rs', lines 64:4-69:5
+    Source: 'src/rule.rs', lines 62:4-68:5
     Visibility: public -/
 @[rust_loop_body]
 def rule.trades_loop0.body
   (r : rule.Rule) (facts : Facts) (h : Household) (now : rule.Now)
   (i : Std.Usize) :
   Result (ControlFlow (rule.Now × Std.Usize) (Std.Usize × Std.Usize ×
-    (alloc.vec.Vec Bool) × Std.I128 × Std.I128 × Std.Usize × (alloc.vec.Vec
-    Std.Usize) × (alloc.vec.Vec Std.Usize) × rule.Now))
+    (alloc.vec.Vec Bool) × Std.I128 × Std.Usize × (alloc.vec.Vec Std.Usize)
+    × (alloc.vec.Vec Std.Usize) × rule.Now))
   := do
   let i1 := alloc.vec.Vec.len r.givers
   if i < i1
@@ -3982,47 +3967,48 @@ def rule.trades_loop0.body
     let i2 ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
         r.givers i
-    let now1 ← rule.raise r facts h now i2 false
-    let now2 ← rule.raise r facts h now1 i2 true
-    let now3 ← rule.hand r h now2 i2
+    let now1 ← rule.trim r facts h now i2
+    let now2 ← rule.raise r facts h now1 i2 false
+    let now3 ← rule.raise r facts h now2 i2 true
+    let now4 ← rule.hand r h now3 i2
     let i3 ← i + 1#usize
-    ok (cont (now3, i3))
+    ok (cont (now4, i3))
   else
-    ok (done (r.stock, r.bond, r.is_stock, r.target, r.drift, r.bank,
-      r.accounts, r.givers, now))
+    ok (done (r.stock, r.bond, r.is_stock, r.target, r.bank, r.accounts,
+      r.givers, now))
 
 /-- [household::rule::trades]: loop 0:
-    Source: 'src/rule.rs', lines 64:4-69:5
+    Source: 'src/rule.rs', lines 62:4-68:5
     Visibility: public -/
 @[rust_loop]
 def rule.trades_loop0
   (r : rule.Rule) (facts : Facts) (h : Household) (now : rule.Now)
   (i : Std.Usize) :
   Result (Std.Usize × Std.Usize × (alloc.vec.Vec Bool) × Std.I128 ×
-    Std.I128 × Std.Usize × (alloc.vec.Vec Std.Usize) × (alloc.vec.Vec
-    Std.Usize) × rule.Now)
+    Std.Usize × (alloc.vec.Vec Std.Usize) × (alloc.vec.Vec Std.Usize) ×
+    rule.Now)
   := do
   loop
     (fun (now1, i1) => rule.trades_loop0.body r facts h now1 i1)
     (now, i)
 
 /-- [household::rule::trades]: loop body 1:
-    Source: 'src/rule.rs', lines 71:4-74:5
+    Source: 'src/rule.rs', lines 70:4-73:5
     Visibility: public -/
 @[rust_loop_body]
 def rule.trades_loop1.body
   (i : Std.Usize) (i1 : Std.Usize) (v : alloc.vec.Vec Bool) (i2 : Std.I128)
-  (i3 : Std.I128) (i4 : Std.Usize) (v1 : alloc.vec.Vec Std.Usize)
+  (i3 : Std.Usize) (v1 : alloc.vec.Vec Std.Usize)
   (v2 : alloc.vec.Vec Std.Usize) (h : Household) (now : rule.Now)
-  (i5 : Std.Usize) :
+  (i4 : Std.Usize) :
   Result (ControlFlow (rule.Now × Std.Usize) rule.Now)
   := do
-  let i6 := alloc.vec.Vec.len v1
-  if i5 < i6
+  let i5 := alloc.vec.Vec.len v1
+  if i4 < i5
   then
-    let i7 ←
+    let i6 ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) v1
-        i5
+        i4
     let now1 ←
       rule.exchange
         {
@@ -4030,47 +4016,46 @@ def rule.trades_loop1.body
           bond := i1,
           is_stock := v,
           target := i2,
-          drift := i3,
-          bank := i4,
+          bank := i3,
           accounts := v1,
           givers := v2
-        } h now i7
-    let i8 ← i5 + 1#usize
-    ok (cont (now1, i8))
+        } h now i6
+    let i7 ← i4 + 1#usize
+    ok (cont (now1, i7))
   else ok (done now)
 
 /-- [household::rule::trades]: loop 1:
-    Source: 'src/rule.rs', lines 71:4-74:5
+    Source: 'src/rule.rs', lines 70:4-73:5
     Visibility: public -/
 @[rust_loop]
 def rule.trades_loop1
   (i : Std.Usize) (i1 : Std.Usize) (v : alloc.vec.Vec Bool) (i2 : Std.I128)
-  (i3 : Std.I128) (i4 : Std.Usize) (v1 : alloc.vec.Vec Std.Usize)
+  (i3 : Std.Usize) (v1 : alloc.vec.Vec Std.Usize)
   (v2 : alloc.vec.Vec Std.Usize) (h : Household) (now : rule.Now)
-  (i5 : Std.Usize) :
+  (i4 : Std.Usize) :
   Result rule.Now
   := do
   loop
-    (fun (now1, i6) => rule.trades_loop1.body i i1 v i2 i3 i4 v1 v2 h now1 i6)
-    (now, i5)
+    (fun (now1, i5) => rule.trades_loop1.body i i1 v i2 i3 v1 v2 h now1 i5)
+    (now, i4)
 
 /-- [household::rule::trades]: loop body 2:
-    Source: 'src/rule.rs', lines 76:4-79:5
+    Source: 'src/rule.rs', lines 75:4-78:5
     Visibility: public -/
 @[rust_loop_body]
 def rule.trades_loop2.body
   (i : Std.Usize) (i1 : Std.Usize) (v : alloc.vec.Vec Bool) (i2 : Std.I128)
-  (i3 : Std.I128) (i4 : Std.Usize) (v1 : alloc.vec.Vec Std.Usize)
+  (i3 : Std.Usize) (v1 : alloc.vec.Vec Std.Usize)
   (v2 : alloc.vec.Vec Std.Usize) (h : Household) (now : rule.Now)
-  (i5 : Std.Usize) :
+  (i4 : Std.Usize) :
   Result (ControlFlow (rule.Now × Std.Usize) rule.Now)
   := do
-  let i6 := alloc.vec.Vec.len v1
-  if i5 < i6
+  let i5 := alloc.vec.Vec.len v1
+  if i4 < i5
   then
-    let i7 ←
+    let i6 ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) v1
-        i5
+        i4
     let now1 ←
       rule.invest
         {
@@ -4078,32 +4063,31 @@ def rule.trades_loop2.body
           bond := i1,
           is_stock := v,
           target := i2,
-          drift := i3,
-          bank := i4,
+          bank := i3,
           accounts := v1,
           givers := v2
-        } h now i7
-    let i8 ← i5 + 1#usize
-    ok (cont (now1, i8))
+        } h now i6
+    let i7 ← i4 + 1#usize
+    ok (cont (now1, i7))
   else ok (done now)
 
 /-- [household::rule::trades]: loop 2:
-    Source: 'src/rule.rs', lines 76:4-79:5
+    Source: 'src/rule.rs', lines 75:4-78:5
     Visibility: public -/
 @[rust_loop]
 def rule.trades_loop2
   (i : Std.Usize) (i1 : Std.Usize) (v : alloc.vec.Vec Bool) (i2 : Std.I128)
-  (i3 : Std.I128) (i4 : Std.Usize) (v1 : alloc.vec.Vec Std.Usize)
+  (i3 : Std.Usize) (v1 : alloc.vec.Vec Std.Usize)
   (v2 : alloc.vec.Vec Std.Usize) (h : Household) (now : rule.Now)
-  (i5 : Std.Usize) :
+  (i4 : Std.Usize) :
   Result rule.Now
   := do
   loop
-    (fun (now1, i6) => rule.trades_loop2.body i i1 v i2 i3 i4 v1 v2 h now1 i6)
-    (now, i5)
+    (fun (now1, i5) => rule.trades_loop2.body i i1 v i2 i3 v1 v2 h now1 i5)
+    (now, i4)
 
 /-- [household::rule::trades]:
-    Source: 'src/rule.rs', lines 53:0-81:1
+    Source: 'src/rule.rs', lines 52:0-80:1
     Visibility: public -/
 def rule.trades
   (r : rule.Rule) (facts : Facts) (h : Household) (owed : Slice Bill)
@@ -4113,11 +4097,10 @@ def rule.trades
   let i ← rule.needs owed spends DOLLAR
   let i1 ← rule.needs owed spends LOONIE
   let now ← rule.start r h (Array.make 2#usize [ i, i1 ])
-  let now1 ← rule.restore r facts h now
-  let (i2, i3, v, i4, i5, i6, v1, v2, now2) ←
-    rule.trades_loop0 r facts h now1 0#usize
-  let now3 ← rule.trades_loop1 i2 i3 v i4 i5 i6 v1 v2 h now2 0#usize
-  let now4 ← rule.trades_loop2 i2 i3 v i4 i5 i6 v1 v2 h now3 0#usize
-  ok now4.trades
+  let (i2, i3, v, i4, i5, v1, v2, now1) ←
+    rule.trades_loop0 r facts h now 0#usize
+  let now2 ← rule.trades_loop1 i2 i3 v i4 i5 v1 v2 h now1 0#usize
+  let now3 ← rule.trades_loop2 i2 i3 v i4 i5 v1 v2 h now2 0#usize
+  ok now3.trades
 
 end household
