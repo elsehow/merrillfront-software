@@ -16,7 +16,7 @@
 //! * **One unit of account.** The engine has one currency; amounts are US
 //!   cents, Canada's converted at the year's rate.
 
-pub use taxes::returns::sales::{LossRule, Sale, Sources};
+pub use taxes::returns::sales::{Sale, Sources};
 pub mod facet;
 pub mod figures;
 pub mod trial;
