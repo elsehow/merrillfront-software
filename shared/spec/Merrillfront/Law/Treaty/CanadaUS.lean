@@ -266,7 +266,7 @@ def usCredit (us atSource canada credited : ℕ) : ℕ :=
 has credited it**: Canada's tax on it before its credit, less Canada's credit
 and the US's treaty credit. It is a foreign tax of the income's category all
 the same (Treas. Reg. §1.904-6(a)), which the US credits under §904 with the
-category's other taxes (`US.credit`): the worksheet's credit comes off the
+category's other taxes (`US.limitedCredit`): the worksheet's credit comes off the
 category's taxes first (Pub. 514, worksheet line 21; Form 1116, line 12). -/
 def leftover (us atSource canada credited : ℕ) : ℕ := canada - credited - usCredit us atSource canada credited
 

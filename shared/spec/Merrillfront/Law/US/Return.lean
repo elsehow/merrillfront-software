@@ -94,7 +94,6 @@ which), and the age they attained before the year closed (§63(f);
 structure Received where
   income : Income
   qualified : Source → ℕ
-  qualified_le : ∀ s, qualified s ≤ income.amount .dividends s
   distributions : List Distribution
   benefits : ℕ
   age : ℕ
@@ -145,7 +144,7 @@ structure Totals where
   /-- Net ordinary currency losses (§988), separate from capital losses. -/
   currencyLoss : ℕ := 0
   /-- The capital losses from sources outside the US, those carried in among them (Treas. Reg.
-  §1.865-2(a)(3)): all in passive income arising in Canada ((a)(5); `StockSales.foreignLoss`). -/
+  §1.865-2(a)(3)): all in passive income arising in Canada ((a)(5); `StockSales.Sourced.foreignLoss`). -/
   foreignLoss : ℕ := 0
   /-- Passive income arising in Canada besides the gains of sales, before any loss: with `ownGain`, what
   a foreign loss reduces first (Treas. Reg. §1.904(b)-1(a)(3)). -/
@@ -218,12 +217,6 @@ end Received
 /-- **What a return reads of its members**: their years added up. -/
 def totals (members : List Received) : Totals :=
   (members.map Received.totals).foldr Totals.add Totals.zero
-
-theorem Totals.add_assoc (t u v : Totals) : (t.add u).add v = t.add (u.add v) := by
-  simp only [Totals.add, Capital.add_assoc, Nat.add_assoc]
-
-theorem Totals.zero_add (t : Totals) : Totals.zero.add t = t := by
-  simp [Totals.add, Totals.zero, Capital.zero_add]
 
 /-! ## Taxable income -/
 

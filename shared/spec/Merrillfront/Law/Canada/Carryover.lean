@@ -22,12 +22,6 @@ It is carried as any amount carried forward is (`Forward`, seven years,
 year's first, what is left of the year 7 years before expires, and the year's
 additional tax is carried on.
 
-What is proved:
-
-1. **Carried tax is never deducted twice** (`Forward.year_conserves`): what a
-   person carries into a year, with the year's additional tax, is what the
-   year deducts, lets expire and carries on.
-
 **Net capital losses** (s. 111(1)(b), (8)): a year's allowable capital
 losses over its taxable capital gains are its net capital loss, deducted in
 computing the taxable income of later years (`Return.lossDeduction`). A

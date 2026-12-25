@@ -38,7 +38,7 @@ fn tapered(t: Tapered) -> String {
 }
 
 fn fraction(f: Fraction) -> String {
-    format!("⟨{}, {}, by decide⟩", f.num, f.den)
+    format!("⟨{}, {}⟩", f.num, f.den)
 }
 
 fn canadian_part(out: &mut String, name: &str, p: &Part, basic_from: &str, basic_width: &str) {

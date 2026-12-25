@@ -73,12 +73,6 @@ deriving DecidableEq, Repr
 def Capital.add (a b : Capital) : Capital :=
   ⟨a.longGain + b.longGain, a.shortGain + b.shortGain, a.short + b.short, a.long + b.long⟩
 
-theorem Capital.add_assoc (a b c : Capital) : (a.add b).add c = a.add (b.add c) := by
-  simp only [Capital.add, Nat.add_assoc]
-
-theorem Capital.zero_add (a : Capital) : Capital.add ⟨0, 0, 0, 0⟩ a = a := by
-  simp [Capital.add]
-
 /-- **§1211(b)(1)**: $3,000, or $1,500 on a married individual's separate
 return. -/
 def lossLimit : Filing → ℕ

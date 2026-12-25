@@ -9,7 +9,7 @@ use crate::canada::income_tax::{
 use crate::canada::paying::net_tax_owing;
 use crate::canada::payroll::contributions;
 use crate::canada::registered::{deduction, new_room};
-use crate::schedule::{by_kind, forward_year, share, Moved};
+use crate::schedule::{by_kind, forward_year, share};
 use crate::{
     copy_list, income_total, kinds_total, list_sum, min, nothing, sub, zeros, Kind, PerKind,
     PerSource,
@@ -82,8 +82,6 @@ pub struct Assessed {
     pub base: crate::Income,
     /// That credit, on each kind of income.
     pub credited: PerKind<u128>,
-    pub minimum: Moved,
-    pub gifts: Moved,
     pub carries: Carry,
 }
 
@@ -208,9 +206,8 @@ pub fn assess(r: &Rates, x: &Member, foreign: &Foreign) -> Assessed {
     );
     let (federal, provincial, recovery) = (federal(r, &f), provincial(r, &f), recovery(r, &f));
     let after = federal + provincial + recovery;
-    let (minimum_left, minimum) =
-        forward_year(&x.carried.minimum, carry_room(r, &f), additional_tax(r, &f));
-    let (gifts_left, gifts) = forward_year(&x.carried.gifts, total_gifts(r, &f), x.given);
+    let minimum = forward_year(&x.carried.minimum, carry_room(r, &f), additional_tax(r, &f));
+    let gifts = forward_year(&x.carried.gifts, total_gifts(r, &f), x.given);
     let wages = f.income.employment;
     Assessed {
         filed: f,
@@ -221,14 +218,12 @@ pub fn assess(r: &Rates, x: &Member, foreign: &Foreign) -> Assessed {
         before,
         base: base(x, &f, deducted),
         credited: by_kind(sub(before, after), &creditable, f.foreign_tax),
-        minimum,
-        gifts,
         carries: Carry {
-            minimum: minimum_left,
+            minimum,
             rrsp_room: sub(x.carried.rrsp_room, f.rrsp_deduction)
                 + new_room(r.rrsp_limit, wages, 0),
             losses: losses_out(&f),
-            gifts: gifts_left,
+            gifts,
             owing: net_tax_owing(after, x.withheld),
         },
     }

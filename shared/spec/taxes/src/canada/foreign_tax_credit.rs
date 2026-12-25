@@ -18,7 +18,7 @@ pub fn taxable_capital_gain(gain: u128) -> u128 {
     gain / 2
 }
 
-/// 15% (`Canada.fifteen`).
+/// 15%.
 pub const FIFTEEN: u128 = 150000;
 
 /// s. 20(11)'s deduction (`Canada.overFifteen`).

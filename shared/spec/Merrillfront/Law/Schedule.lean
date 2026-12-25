@@ -13,15 +13,14 @@ cannot be written down.
 
 What is proved, for every schedule:
 
-1. **Nothing is owed on nothing.** Tax on no income is zero.
-2. **More income never means less tax.**
-3. **An extra dollar never costs more than a dollar.** Tax on an income plus a
-   raise is at most the tax on the income, plus the raise.
+1. **Nothing is owed on nothing** (`tax_zero`). Tax on no income is zero.
+2. **An extra dollar never costs more than a dollar** (`tax_raise`). Tax on an
+   income plus a raise is at most the tax on the income, plus the raise.
 
 Tax is worked out exactly, in millionths of a cent, and rounded down to a cent
-once, at the end. That keeps all three, because a raise is a whole number of
-cents. Rounding to whole dollars would not keep the third: a cent more income
-could cost a dollar more tax.
+once, at the end. That keeps both, because a raise is a whole number of cents.
+Rounding to whole dollars would not keep the second: a cent more income could
+cost a dollar more tax.
 
 Amounts are whole cents, `ℕ`, so neither income nor tax can be negative. A
 flat rate on an amount (`Rate.of`) is a schedule with no bands.

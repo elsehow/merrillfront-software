@@ -147,28 +147,13 @@ pub fn absorb_both(
     ((left_a, left_b), rooms)
 }
 
-/// What a year does with amounts carried forward (`Forward.Moved`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Moved {
-    pub used: u128,
-    pub expired: u128,
-    pub added: u128,
-}
-
 /// A year of amounts carried forward (`Forward.year`): `room` uses what was
 /// carried, then the year's own `added`, the earliest first.
-pub fn forward_year(left: &Vec<u128>, room: u128, added: u128) -> (Vec<u128>, Moved) {
+pub fn forward_year(left: &Vec<u128>, room: u128, added: u128) -> Vec<u128> {
     let mut all = crate::copy_list(left);
     all.push(added);
-    let (rest, unused) = absorb(room, &all);
-    (
-        tail(&rest),
-        Moved {
-            used: crate::sub(room, unused),
-            expired: head(&rest),
-            added,
-        },
-    )
+    let (rest, _) = absorb(room, &all);
+    tail(&rest)
 }
 
 /// The first entry of a list, or nothing (`l.headD 0`).

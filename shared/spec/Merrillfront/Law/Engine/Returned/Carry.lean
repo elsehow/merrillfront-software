@@ -111,13 +111,13 @@ theorem copy_canada {c d : taxes.canada.year.Carry} : taxes.canada.year.copy_car
 theorem copied (hl : taxes.copy_list l = .ok m) {k : alloc.vec.Vec U128} (hk : k.val = m.val ++ [a]) : nums k = nums l ++ [a.val] := by
   simp [nums, hk, copy_list hl]
 
-theorem forward_year {n : ℕ} {z : alloc.vec.Vec U128 × taxes.schedule.Moved} (h : l.val.length = n) :
-    taxes.schedule.forward_year l r a = .ok z → (forward n z.1, forwardMoved z.2) = (forward n l).year r.val a.val := by
+theorem forward_year {n : ℕ} {z : alloc.vec.Vec U128} (h : l.val.length = n) :
+    taxes.schedule.forward_year l r a = .ok z → forward n z = (forward n l).year r.val a.val := by
   unfold taxes.schedule.forward_year; back
-  rintro ⟨c, hc, d, hd, k, u, hk, t, ht, e, he, x, hx, rfl⟩
+  rintro ⟨c, hc, d, hd, k, u, hk, ht⟩
   have hk := absorb hk; rw [copied hc hd] at hk; have ht := tail ht
-  have len : t.val.length = n := by have := congrArg List.length ht; simp [hk, absorb_length] at this; omega
+  have len : z.val.length = n := by have := congrArg List.length ht; simp [hk, absorb_length] at this; omega
   rw [forward_eq h, forward_eq len]
-  simp [Forward.year, forwardMoved, ht, hk, head hx, he]
+  simp [Forward.year, ht, hk]
 
 end Merrillfront.Law.RustTaxes.Returned.Carry

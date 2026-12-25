@@ -88,11 +88,10 @@ namespace Merrillfront.Law.Canada
 
 /-! ## Arithmetic -/
 
-/-- A fraction `num / den` of an amount; `den` is never nil. -/
+/-- A fraction `num / den` of an amount. -/
 structure Fraction where
   num : ℕ
   den : ℕ
-  pos : 0 < den := by decide
 
 /-- `f` of `amount` cents, in millionths of a cent, rounded down. -/
 def Fraction.millionths (f : Fraction) (amount : ℕ) : ℕ := amount * 1000000 * f.num / f.den

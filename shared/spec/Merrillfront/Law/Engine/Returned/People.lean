@@ -132,14 +132,4 @@ theorem by_name_among {α β : Type} {v : List (Usize × α)} {read : α → β}
   obtain ⟨b, -, e⟩ := List.mem_map.mp this
   exact (Prod.mk.inj e).1 ▸ b.1.isLt
 
-theorem names_read {v : List Usize} (h : Names v l) : v.filterMap (person n) = l := by
-  induction v generalizing l with
-  | nil => cases l <;> simp_all [Names]
-  | cons a v ih =>
-    rcases l with _ | ⟨b, l⟩
-    · simp [Names] at h
-    · simp only [Names, List.map_cons, List.cons.injEq] at h
-      have : person n a = some b := by simp [person, h.1]
-      simp [this, ih h.2]
-
 end Merrillfront.Law.RustTaxes.Returned.People

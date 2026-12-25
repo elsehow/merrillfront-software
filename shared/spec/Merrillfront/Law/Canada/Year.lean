@@ -69,9 +69,6 @@ structure Assessed where
   /-- That credit (s. 126(1)), which is one for the country, divided among the kinds of income by what may be credited of the tax on each:
   **our reading**. -/
   credited : Kind → ℕ
-  /-- What the year did with the minimum tax and the gifts carried. -/
-  minimum : Forward.Moved
-  gifts : Forward.Moved
   /-- What they carry out. -/
   carries : Carry
 
@@ -118,17 +115,15 @@ end Member
 def assess : Assessed :=
   let f := x.filed foreign
   let before := Return.tax r { f with foreignTax := 0 }
-  let minimum := x.carried.minimum.year (f.carryRoom r) (f.additionalTax r)
-  let gifts := x.carried.gifts.year (f.totalGifts r) x.given
   let wages := f.income.employment
   { filed := f, federal := f.federal r, provincial := f.provincial r, recovery := f.recovery r
     contributions := r.payroll.baseCpp.tax wages + r.payroll.enhanced.tax wages + r.payroll.premium.tax (wages - f.income.topUp)
     before, base := x.base foreign
     credited := fun k => share (before - Return.tax r f) (x.creditable foreign k) f.foreignTax
-    minimum := minimum.2, gifts := gifts.2
     carries :=
-      { minimum := minimum.1, rrspRoom := x.carried.rrspRoom - f.rrspDeduction + newRoom r.rrspLimit wages 0
-        losses := f.lossesOut, gifts := gifts.1, owing := netTaxOwing (Return.tax r f) x.withheld } }
+      { minimum := x.carried.minimum.year (f.carryRoom r) (f.additionalTax r)
+        rrspRoom := x.carried.rrspRoom - f.rrspDeduction + newRoom r.rrspLimit wages 0
+        losses := f.lossesOut, gifts := x.carried.gifts.year (f.totalGifts r) x.given, owing := netTaxOwing (Return.tax r f) x.withheld } }
 
 end
 

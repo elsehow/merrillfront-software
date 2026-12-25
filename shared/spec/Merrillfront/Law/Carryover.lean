@@ -18,9 +18,9 @@ each year's room allows, the earliest year's first: unused foreign tax
   what was carried and then its own (`Forward.year`).
 
 What is proved: **nothing is absorbed twice or lost** (`absorb_sum`,
-`absorbBoth_conserves`, `Forward.year_conserves`):
-what is left of the amounts, with the room, is what they were, with what is
-left of the room; and **the room absorbs all it can** (`absorb_room`): what is left of it is what it exceeds them by.
+`absorbBoth_conserves`): what is left of the amounts, with the room, is what
+they were, with what is left of the room; and **the room absorbs all it can**
+(`absorb_room`): what is left of it is what it exceeds them by.
 -/
 
 @[expose] public section
@@ -112,19 +112,10 @@ structure Forward (n : ℕ) where
 /-- Nothing carried. -/
 def Forward.none (n : ℕ) : Forward n := ⟨List.replicate n 0, by simp⟩
 
-/-- What a year does with amounts carried forward: what it uses, what
-expires, and what it adds. -/
-structure Forward.Moved where
-  used : ℕ
-  expired : ℕ
-  added : ℕ
-deriving DecidableEq, Repr
-
 /-- **A year of amounts carried forward**: the year's `room` uses what was
 carried and then the year's own `added`, the earliest first (`absorb`); what
 is left of the year `n` years before expires; the rest is carried on. -/
-def Forward.year {n : ℕ} (c : Forward n) (room added : ℕ) : Forward n × Forward.Moved :=
-  (⟨(absorb room (c.left ++ [added])).1.tail, by simp [absorb_length, c.length]⟩,
-    ⟨room - (absorb room (c.left ++ [added])).2, (absorb room (c.left ++ [added])).1.headD 0, added⟩)
+def Forward.year {n : ℕ} (c : Forward n) (room added : ℕ) : Forward n :=
+  ⟨(absorb room (c.left ++ [added])).1.tail, by simp [absorb_length, c.length]⟩
 
 end Merrillfront.Law

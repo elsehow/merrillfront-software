@@ -98,10 +98,9 @@ end Member
 
 /-! ## A return -/
 
-/-- **A US return for the year**: its members and how it is filed, its tax in parts, its adjusted gross income (§62), what the year did with
+/-- **A US return for the year**: how it is filed, its tax in parts, its adjusted gross income (§62), what the year did with
 each member's carried tax in each separate limitation, and the capital losses each carries out (§1212(b)). -/
 structure Assessed (Person : Type) where
-  members : List Person
   filing : Filing
   owed : Owed
   agi : ℕ
@@ -162,7 +161,7 @@ def assess (of : Person → Member) (paid : Person → Foreign) (treaty : Person
   let tax := fun p => (of p).taxed (paid p)
   let carried := carriedOn (fun p => (of p).foreign) each (basketLimit y filing t) fun p c s =>
     if s = .us then 0 else tax p c s + if s = .canada then tax p c .us else 0
-  { members, filing, agi := agi filing t, carried, losses := lossesOn each (lossesOut y filing t)
+  { filing, agi := agi filing t, carried, losses := lossesOn each (lossesOut y filing t)
     owed := owedOn y filing t (fun c s => sumOf members (tax · c s) + sumOf carried fun x => (x.2 c s).2.absorbed) (sumOf members treaty) }
 
 /-- **What someone carries out of the year**, from its US returns: what they carried in, if they are on none. -/

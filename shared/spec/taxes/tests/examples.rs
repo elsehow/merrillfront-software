@@ -519,9 +519,8 @@ fn gifts_section_118_1() {
         ..x
     };
     assert_eq!(canada::income_tax::total_gifts(&r, &big), 7500000);
-    let (left, moved) = taxes::schedule::forward_year(&vec![0; 5], 7500000, 9000000);
-    assert_eq!(left.iter().sum::<u128>(), 1500000);
-    assert_eq!(moved.used, 7500000);
+    let left = taxes::schedule::forward_year(&vec![0; 5], 7500000, 9000000);
+    assert_eq!(left, vec![0, 0, 0, 0, 1500000]);
 }
 
 // `Law/Canada/Rates.lean`
@@ -862,7 +861,8 @@ fn the_worked_year() {
     assert!(r.us[1..]
         .iter()
         .all(|u| tax_return::owed_total(&u.owed) == 0));
-    assert_eq!(r.us[0].members, vec![ADA, BEN]);
+    let whose: Vec<usize> = r.us[0].losses.iter().map(|l| l.0).collect();
+    assert_eq!(whose, vec![ADA, BEN]);
     assert_eq!(r.us[0].filing, Filing::Joint);
     assert_eq!(
         r.us[0].owed,
@@ -918,13 +918,11 @@ fn gifts_claimed_by_their_giver() {
     let r = returns::assess(&input).year;
     let of = |p: usize| r.canada[p].as_ref().unwrap();
     let (a, b) = (of(ADA), of(BEN));
-    let moved = |all| taxes::schedule::Moved {
-        used: all,
-        expired: 0,
-        added: all,
-    };
     assert_eq!((a.filed.gifts, b.filed.gifts), (30000, 100000));
-    assert_eq!((a.gifts, b.gifts), (moved(30000), moved(100000)));
+    assert_eq!(
+        (&a.carries.gifts, &b.carries.gifts),
+        (&vec![0; 5], &vec![0; 5])
+    );
     // Ben owes Canada nothing, so his credit is lost.
     assert_eq!(b.federal, 0);
 }

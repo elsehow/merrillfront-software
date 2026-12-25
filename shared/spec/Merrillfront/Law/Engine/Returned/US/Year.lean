@@ -25,9 +25,8 @@ open USA (Bases mine)
 
 attribute [local grind =] UScalar.ofNatCore_val_eq Usize.ofNatCore_val_eq
 
-/-- `r` is `M`'s year, with qualified dividends among its dividends and ten years of each carried tax. -/
+/-- `r` is `M`'s year, with ten years of each carried tax. -/
 structure MemberOf (r : year.Member) (M : US.Member) : Prop where
-  valid : receivedValid r.received
   ten : ∀ c s, Carry.ten (perSource id (perCategory id r.foreign c) s)
   eq : usMember r = M
 
@@ -70,7 +69,7 @@ def lawRow (M : US.Member) (paid : US.Foreign) := (M.sourced paid, M.opening pai
 
 theorem placed_ {r : Member} {M : US.Member} (hm : MemberOf r M) {i : taxes.Income} {o : Placed} : placed r.received i = .ok o →
     placedRow o = lawRow M (usForeign i) := by
-  obtain ⟨hv, -, rfl⟩ := hm
+  obtain ⟨-, rfl⟩ := hm
   unfold placed; back; rintro ⟨g, hg, z, hz, s, hs, t, ht, op, hop, tx, htx, rfl⟩
   have hz : source z = (usMember r).gainsArise (usForeign i) := by
     rw [gains_arise_ hz, hg]; rfl
@@ -85,7 +84,7 @@ theorem placed_ {r : Member} {M : US.Member} (hm : MemberOf r M) {i : taxes.Inco
     show _ = StockSales.Sourced.mk _ _ (if r.received.abroad then _ else _) (if r.received.abroad then _ else _)
     have he : e.val = if r.received.abroad then c.val else 0 := by rcases he with ⟨h, he⟩ | ⟨h, he⟩ <;> simp [h, ← he]
     rcases h with ⟨h, rfl⟩ | ⟨h, rfl⟩ <;> refine (StockSales.Sourced.mk.injEq ..).mpr ⟨hp, hq, he.trans ?_, ?_⟩ <;> simp only [h, tl] <;> rfl
-  have hf : baskets t.foreign = (received r.received).totals.foreign := congrArg (·.foreign) (USA.member_totals hv ht)
+  have hf : baskets t.foreign = (received r.received).totals.foreign := congrArg (·.foreign) (USA.member_totals ht)
   refine Prod.ext hs (Prod.ext ?_ ?_)
   · revert hop; unfold opening; back; rintro ⟨a, ha, b, hb, c, hc, d, hd, rfl⟩
     show baskets _ = (usMember r).opening (usForeign i)
@@ -131,12 +130,12 @@ omit hO in
 /-- What a return reads of a member. -/
 theorem totals_ {r : Member} {M : US.Member} {f : US.Foreign} (hm : MemberOf r M) {z : Sourced} (hz : RustTaxes.sourced z = M.sourced f)
     {b : foreign_tax_credit.PerCategory (taxes.PerSource U128)} {o : tax_return.Totals} : year.totals r.received z b = .ok o → RustTaxes.totals o = M.totals f (baskets b) := by
-  obtain ⟨hv, -, rfl⟩ := hm
+  obtain ⟨-, rfl⟩ := hm
   unfold year.totals; back; rintro ⟨a, ha, c, hc, t, ht, rfl⟩
-  have ht := USA.member_totals hv ht; have ha := USA.add_sources ha; have hc := USA.nothing hc
+  have ht := USA.member_totals ht; have ha := USA.add_sources ha; have hc := USA.nothing hc
   have pr : baskets ⟨a, c⟩ = fun c s => if c = .passive then (received r.received).qualified s + (RustTaxes.sourced z).long s else 0 := by
     funext c' s'; cases c'
-    · exact (congrFun ha s').trans (by rw [USA.qualified hv]; rfl)
+    · exact (congrFun ha s').trans rfl
     · exact congrFun hc s'
   unfold US.Member.totals; rw [← hz]; dsimp only
   rw [show (usMember r).received = received r.received from rfl, ← ht, ← pr]; rfl
@@ -189,7 +188,7 @@ theorem year_in_ {r : Placed} {a : U128} {y : carryover.Year} : year_in r c s a 
 theorem carried_in_ (hO : List.Forall₂ (fun r p => MemberOf r (O p)) of.val (List.finRange n)) {y : carryover.Carried} (hp : p.val = P.val) :
     carried_in of p c s = .ok y → Carry.ten y ∧ carried y = (O P).foreign (category c) (source s) := by
   unfold carried_in; back; rintro ⟨w, hw, t, ht, h⟩; rw [hp] at hw
-  obtain ⟨-, ok, e⟩ := table_at (p := P) hO hw
+  obtain ⟨ok, e⟩ := table_at (p := P) hO hw
   have ok := ok (category c) (source s)
   have h := USA.at_ h; have ht := USA.in_category ht; rw [← ht, ← h] at ok
   refine ⟨ok, ?_⟩; rw [← e, h, ht]; cases c <;> cases s <;> rfl
@@ -332,11 +331,6 @@ theorem paid_ (hr : rows.val.map (baskets ·.taxed) = k.map Tax) {ms : alloc.vec
   funext c s; cases c <;> cases s
   exacts [paid_in_ hr hm ha, paid_in_ hr hm hb, paid_in_ hr hm hd, paid_in_ hr hm ha', paid_in_ hr hm hb', paid_in_ hr hm hd']
 
-theorem names_ {o : alloc.vec.Vec Usize} (run : names v = .ok o) : o.val = v.val := by
-  rw [push_loop v.val (·.2.val) (·.1.val) (·.val) id ?_ run]
-  · simp
-  · rintro ⟨_, _⟩ o; runs names_loop.body
-
 theorem basket_limits_ {Y : US.Rates} {f : US.Filing} {t : US.Totals} {a : U128} {l : tax_return.Limit} {o : taxes.PerSource U128} (ha : a.val = US.regularTax Y f t)
     (hl : l.whole.val = US.limitWhole Y f t (.regular Y f t) t.preferredIn ∧ baskets l.income = US.limitIncome Y f t (.regular Y f t) t.preferredIn) :
     basket_limits a l c = .ok o → amounts o = US.basketLimit Y f t (category c) := by
@@ -350,7 +344,7 @@ include hO hF hT in
 theorem assess_ {y : rates.Figures} {Y : US.Rates} (hf : USA.FiguresOf Y y) (hv : Names v.val k) {f : rates.Filing} {o : Assessed} :
     assess y f v of paid treaty = .ok o → usAssessed n o = US.assess Y (filing f) k O F T ∧ ∀ m ∈ o.carried.val, m.1.val < n := by
   unfold assess; back
-  rintro ⟨_, h1, _, h2, rows, hrows, each, heach, t, ht, reg, hreg, l, hl, lp, hlp, lg, hlg, moved, hmoved, pp, hpp, pg, hpg, tr, htr, tc, htc, ns, hy, ow, how',
+  rintro ⟨_, h1, _, h2, rows, hrows, each, heach, t, ht, reg, hreg, l, hl, lp, hlp, lg, hlg, moved, hmoved, pp, hpp, pg, hpg, tr, htr, tc, htc, ow, how',
     a, ha, lo, hlo, ls, hls, rfl⟩
   have hr := all_placed_ hO hF hv hrows
   obtain ⟨he, hE⟩ := each_ hO hv hr heach
@@ -370,7 +364,7 @@ theorem assess_ {y : rates.Figures} {Y : US.Rates} (hf : USA.FiguresOf Y y) (hv 
     rw [Carry.list_sum htc]; exact congrArg List.sum (show nums tr = _ from pick_ (read := fun a : U128 => a.val) (f := T) (table_iff.mp hT).2 hv htr)
   have hls := losses_on_ hE he hv h1 h2 hls
   rw [paid, htc] at how'; rw [hlo] at hls
-  exact ⟨(US.Assessed.mk.injEq ..).mpr ⟨names_read ((congrArg _ (names_ hy)).trans hv), rfl, how', ha, by_name_read hmoved, by_name_read hls⟩, by_name_among hmoved⟩
+  exact ⟨(US.Assessed.mk.injEq ..).mpr ⟨rfl, how', ha, by_name_read hmoved, by_name_read hls⟩, by_name_among hmoved⟩
 
 end Return
 

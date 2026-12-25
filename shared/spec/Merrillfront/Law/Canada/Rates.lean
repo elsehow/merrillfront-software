@@ -59,8 +59,8 @@ def federal2026 : Part where
   pension := 200000
   employment := 150100
   reduction := ⟨0, 0, pct 0⟩
-  otherCredit := ⟨9, 13, by decide⟩
-  eligibleCredit := ⟨6, 11, by decide⟩
+  otherCredit := ⟨9, 13⟩
+  eligibleCredit := ⟨6, 11⟩
   giftRate := pct 29
   giftFirst := 20000
 
@@ -82,8 +82,8 @@ def bc2026 : Part where
   pension := 100000
   employment := 0
   reduction := ⟨69000, 2557000, pct 3.56⟩
-  otherCredit := ⟨15, 100, by decide⟩
-  eligibleCredit := ⟨828, 1900, by decide⟩
+  otherCredit := ⟨15, 100⟩
+  eligibleCredit := ⟨828, 1900⟩
   giftRate := pct 16.8
   giftFirst := 20000
 
@@ -198,8 +198,8 @@ def federal2027 : Part where
   pension := 200000
   employment := 154000
   reduction := ⟨0, 0, pct 0⟩
-  otherCredit := ⟨9, 13, by decide⟩
-  eligibleCredit := ⟨6, 11, by decide⟩
+  otherCredit := ⟨9, 13⟩
+  eligibleCredit := ⟨6, 11⟩
   giftRate := pct 29
   giftFirst := 20000
 
@@ -221,8 +221,8 @@ def bc2027 : Part where
   pension := 100000
   employment := 0
   reduction := ⟨69000, 2557000, pct 3.56⟩
-  otherCredit := ⟨15, 100, by decide⟩
-  eligibleCredit := ⟨828, 1900, by decide⟩
+  otherCredit := ⟨15, 100⟩
+  eligibleCredit := ⟨828, 1900⟩
   giftRate := pct 16.8
   giftFirst := 20000
 
@@ -278,8 +278,8 @@ def federal2025 : Part where
   pension := 200000
   employment := 147100
   reduction := ⟨0, 0, pct 0⟩
-  otherCredit := ⟨9, 13, by decide⟩
-  eligibleCredit := ⟨6, 11, by decide⟩
+  otherCredit := ⟨9, 13⟩
+  eligibleCredit := ⟨6, 11⟩
   giftRate := pct 29
   giftFirst := 20000
 
@@ -301,8 +301,8 @@ def bc2025 : Part where
   pension := 100000
   employment := 0
   reduction := ⟨56200, 2502000, pct 3.56⟩
-  otherCredit := ⟨15, 100, by decide⟩
-  eligibleCredit := ⟨828, 1900, by decide⟩
+  otherCredit := ⟨15, 100⟩
+  eligibleCredit := ⟨828, 1900⟩
   giftRate := pct 16.8
   giftFirst := 20000
 

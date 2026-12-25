@@ -58,7 +58,6 @@ type AllMoved = PerCategory<PerSource<(Carried, Moved)>>;
 /// A US return for the year (`US.Assessed`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assessed {
-    pub members: Vec<usize>,
     pub filing: Filing,
     pub owed: Owed,
     pub agi: u128,
@@ -365,17 +364,6 @@ fn losses_on(members: &Vec<usize>, out: &Losses, each: &Vec<Totals>) -> Vec<(usi
     v
 }
 
-/// The members, again.
-fn names(members: &Vec<usize>) -> Vec<usize> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < members.len() {
-        out.push(members[i]);
-        i += 1;
-    }
-    out
-}
-
 /// A US return for the year (`US.assess`), of one member or two: their years
 /// `of`, the foreign tax they `paid` and what a `treaty` has it credit them
 /// besides, by person.
@@ -404,7 +392,6 @@ pub fn assess(
     };
     let treaty = crate::list_sum(&pick(treaty, members), 0);
     Assessed {
-        members: names(members),
         filing,
         owed: tax_return::owed(y, filing, &t, &credited, treaty),
         agi: tax_return::agi(filing, &t),

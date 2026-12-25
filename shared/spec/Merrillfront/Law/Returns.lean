@@ -183,15 +183,6 @@ structure Returns (Person Account : Type) where
 /-- The sum of `f` over a list. -/
 def total {α : Type} (l : List α) (f : α → ℕ) : ℕ := (l.map f).sum
 
-theorem total_le {α : Type} (l : List α) (f g : α → ℕ) (le : ∀ x ∈ l, f x ≤ g x) : total l f ≤ total l g := by
-  induction l with
-  | nil => simp [total]
-  | cons x rest ih =>
-    simp only [total, List.map_cons, List.sum_cons] at ih ⊢
-    have := le x List.mem_cons_self
-    have := ih fun y mem => le y (List.mem_cons_of_mem _ mem)
-    omega
-
 /-- **What the year refunds of the year before's US tax** (`US.Assessed.refund`). -/
 def Returns.refund {Person Account : Type} (r : Returns Person Account) : ℕ := total r.us (·.refund)
 
@@ -230,12 +221,6 @@ def usIncome (xs : List (Payment Person Account Item × CanadaUS.Item)) (k : Kin
 def usQualified (xs : List (Payment Person Account Item × CanadaUS.Item)) (s : Source) : ℕ :=
   amount xs fun e => (e.1.item?.any fun | .dividends _ _ qualified => qualified | _ => false) ∧
     e.2.kind = .dividends ∧ source xs e.2 = s
-
-omit [DecidableEq Person] [DecidableEq Account] [FinEnum Person] in
-theorem usQualified_le (xs : List (Payment Person Account Item × CanadaUS.Item)) (s : Source) :
-    usQualified xs s ≤ usIncome xs .dividends s := by
-  refine total_le _ _ _ fun e _ => ?_
-  split <;> split <;> simp_all
 
 /-- Whether the US includes an item as an annuity: a pension paid for life,
 and a Canadian benefit of a resident of Canada (`CanadaUS.benefit`). -/
@@ -302,7 +287,6 @@ def usReceived (p : Person) (xs : List (Payment Person Account Item × CanadaUS.
   let down := fun l : List ℤ => (l.map fun gain => (-gain).toNat).sum
   { income := ⟨fun k s => if k = .gains then (if s = .us then up long else 0) else usIncome xs k s⟩
     qualified := usQualified xs
-    qualified_le s := by simpa using usQualified_le xs s
     distributions
     benefits := amount xs fun e =>
       match e.2 with

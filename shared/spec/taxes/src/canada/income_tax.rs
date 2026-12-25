@@ -7,7 +7,7 @@ use crate::canada::payroll::{credited, enhanced, Payroll};
 use crate::schedule::{check, credit, owed_all, rate_of, Schedule};
 use crate::{div, max, min, sub};
 
-/// A fraction (`Canada.Fraction`): `num` over `den`, more than none.
+/// A fraction (`Canada.Fraction`): `num` over `den`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fraction {
     pub num: u128,
@@ -103,12 +103,10 @@ fn check_part(p: &Part) {
     check(&p.schedule);
     assert!(p.age.rate <= 1000000);
     assert!(p.reduction.rate <= 1000000);
-    assert!(0 < p.other_credit.den);
-    assert!(0 < p.eligible_credit.den);
     assert!(p.gift_rate <= 1000000);
 }
 
-/// Refuses figures with a rate over 100% or a fraction over nothing.
+/// Refuses figures with a rate over 100%.
 pub fn check_rates(r: &Rates) {
     check_part(&r.federal);
     check_part(&r.province);

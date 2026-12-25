@@ -41,52 +41,40 @@ macro "each" : tactic => `(tactic| (rintro ⟨_ | _ | _ | _ | _ | _, _, _, _, _,
 theorem received_fields (m : tax_return.Received) : (received m).age = m.age.val ∧
     (received m).currencyGain = m.currency_gain.val ∧ (received m).abroad = m.abroad ∧
     (received m).shortGain = m.short_gain.val ∧
-    (received m).income = income m.income ∧ (received m).distributions = m.distributions.val.map distribution := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (received m).qualified = amounts m.qualified ∧ (received m).income = income m.income ∧ (received m).distributions = m.distributions.val.map distribution := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 grind_pattern received_fields => received m
 
 section Received
 
-variable (hv : receivedValid m)
-include hv
-
-theorem qualified : amounts m.qualified = (received m).qualified := by
-  funext s; have := hv s; simp [received, income]; omega
-
-omit hv in
 @[grind →] theorem currency_in : tax_return.currency_in m c s = .ok v → v.val = (received m).currencyIn (category c) (source s) := by
   unfold tax_return.currency_in; simp only [same_category, same_source]; back
   cases h : m.abroad <;> grind [US.Received.currencyIn, category, source]
 
-omit hv in
 @[grind →] theorem short_in : tax_return.short_in m c s = .ok v →
     v.val = if category c = .passive ∧ source s = .us then (received m).shortGain else 0 := by
   unfold tax_return.short_in; simp only [same_category, same_source]; back
   grind [category, source]
 
-omit hv in
 theorem counts_in {ds : alloc.vec.Vec retirement.Distribution} : tax_return.count ds (.In c s) = .ok v →
     v.val = US.sumOf (ds.val.map distribution) fun d => if d.category = category c ∧ d.source = source s then d.taxable else 0 :=
   count _ (by each)
 
-omit hv in
 @[grind →] theorem foreign_of : tax_return.foreign_of m c s = .ok v →
     v.val = (received m).totals.foreign (category c) (source s) := by
   unfold tax_return.foreign_of; back
   rintro ⟨a, ha, b, hb, d, hd, e, he, f, hf, hv'⟩
   grind [US.Received.totals, counts_in, category]
 
-omit hv in
 @[grind →] theorem foreign_sources {o : taxes.PerSource U128} : tax_return.foreign_sources m c = .ok o →
     amounts o = (received m).totals.foreign (category c) := by
   intro h; funext s; cases s <;> revert h <;> simp only [amounts, perSource] <;> runs tax_return.foreign_sources source
 
 theorem ordinary_of : tax_return.ordinary_of m = .ok v → v.val = (received m).totals.ordinary := by
-  simp [US.Received.totals, US.Received.qualifiedTotal, sum_kind, received_fields, income, ← qualified hv]
+  simp [US.Received.totals, US.Received.qualifiedTotal, sum_kind, received_fields, income]
   have {ds a} (h : tax_return.count ds .Taxable = .ok a) := count US.Distribution.taxable (by each) h
   runs tax_return.ordinary_of source
 
-omit hv in
 theorem investment_of : tax_return.investment_of m = .ok v → v.val = (received m).totals.investment := by
   simp [US.Received.totals, US.netInvestmentIncome, sum_kind, received_fields, income]
   have {ds a} (h : tax_return.count ds .Canadian = .ok a) := count (fun d => match d.plan with | .canadian _ => d.taxable | _ => 0) (by each) h
@@ -98,14 +86,14 @@ theorem member_totals : tax_return.member_totals m = .ok t → T = (received m).
     fg, hfg, pr, hpr, no, hno, cl, hcl, rfl⟩
   have hf := foreign_sources hfp; have hf' := foreign_sources hfg
   simp only [totals, US.Received.totals, US.Totals.mk.injEq, capital, US.Capital.mk.injEq]
-  refine ⟨?_, ordinary_of hv ho, ?_, ⟨?_, rfl, hsh, hlo⟩, rfl, investment_of hinv,
+  refine ⟨?_, ordinary_of ho, ?_, ⟨?_, rfl, hsh, hlo⟩, rfl, investment_of hinv,
     count US.Distribution.early (by each) hea, by grind, ?_, ?_, rfl, hcl, by simp, ?_, by simp⟩
   · rw [all_sources hw, sum_kind]; simp [received_fields, income]
-  · rw [all_sources hq, qualified hv]; rfl
+  · rw [all_sources hq]; rfl
   · rw [all_sources hg, sum_kind]; simp [received_fields, income]
   · funext c; cases c <;> assumption
   · funext c s; cases c
-    · simp only [baskets, perCategory, add_sources hpr, ← qualified hv, ite_true]
+    · simp only [baskets, perCategory, add_sources hpr, ite_true]
       cases s <;> simp [Income.sum, Kind.all, Source.all, received_fields, income]
     · exact congrFun (nothing hno) s
   · exact (congrFun hf .canada).trans (US.Received.totals_ownIncome (received m)).symm

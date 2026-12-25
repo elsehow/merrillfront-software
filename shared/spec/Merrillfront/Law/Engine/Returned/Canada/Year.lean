@@ -76,7 +76,7 @@ theorem assess_ {r : taxes.canada.income_tax.Rates} (ok : canadaRatesOk r) (h7 :
     {o : Assessed} : assess r x foreign = .ok o → canadaAssessed o = Canada.assess (canadaRates r) (canadaMember x) (canadaForeign foreign) := by
   unfold assess; back
   rintro ⟨fr, hfr, d, hd, cr, hcr, t, ht, u, hu, t', ht', f, hf, bf, hbf, fe, hfe, pr, hpr, re, hre, s, hs, af, haf,
-    room, hroom, ad, had, ml, mm, hmin, tg, htg, gl, gm, hgif, co, hco, ba, hba, df, hdf, by_, hby, rr, hrr, nr, hnr, rm, hrm, lo, hlo, ow, how, rfl⟩
+    room, hroom, ad, had, ml, hmin, tg, htg, gl, hgif, co, hco, ba, hba, df, hdf, by_, hby, rr, hrr, nr, hnr, rm, hrm, lo, hlo, ow, how, rfl⟩
   have hfr := from_abroad_ hfr; have hd := deducted_ hfr hd; have hcr := creditable_ hfr hcr
   have hF : canadaReturn f = (canadaMember x).filed (canadaForeign foreign) := by
     rw [filed_ h7 h5 hf, hu, kinds_total ht, kinds_total ht', hcr, hfr, hd]; rfl
@@ -92,7 +92,7 @@ theorem assess_ {r : taxes.canada.income_tax.Rates} (ok : canadaRatesOk r) (h7 :
   have he : f.income.employment.val = (canadaReturn f).income.employment := rfl
   simp only [Canada.assess, ← hF, show (canadaMember x).carried.minimum = forward 7 x.carried.minimum from rfl,
     show (canadaMember x).carried.gifts = forward 5 x.carried.gifts from rfl, show (canadaMember x).given = x.given.val from rfl, ← hmin, ← hgif]
-  refine (Canada.Assessed.mk.injEq ..).mpr ⟨rfl, hfe, hpr, hre, hco, hbf, hba, ?_, rfl, rfl, ?_⟩
+  refine (Canada.Assessed.mk.injEq ..).mpr ⟨rfl, hfe, hpr, hre, hco, hbf, hba, ?_, ?_⟩
   · refine (USA.by_kind hby).trans ?_; rw [hcr, hdf, hbf, haf]; rfl
   · refine (Canada.Carry.mk.injEq ..).mpr ⟨rfl, ?_, hlo, rfl, ?_⟩
     · exact hrm.trans (by rw [hrr, hnr]; rfl)

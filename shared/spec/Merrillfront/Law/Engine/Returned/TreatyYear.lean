@@ -126,7 +126,7 @@ theorem all_totals_ {o : alloc.vec.Vec taxes.us.tax_return.Totals} (run : all_to
   rintro ⟨out, p⟩ o; unfold all_totals_loop.body; back
   rintro (⟨h, m, hm, t, ht, out', ho, p', hp, rfl⟩ | ⟨h, rfl⟩)
   · have M := table_at (p := ⟨p.val, len ▸ h⟩) hr.american hm
-    exact ⟨⟨p.val, len ▸ h⟩, t, by simp [← len, h], hp, ho, by rw [USA.member_totals M.valid ht, ← M.eq]; rfl⟩
+    exact ⟨⟨p.val, len ▸ h⟩, t, by simp [← len, h], hp, ho, by rw [USA.member_totals ht, ← M.eq]; rfl⟩
   · exact ⟨by simpa [len] using h, rfl⟩
 
 include hf hg hr in

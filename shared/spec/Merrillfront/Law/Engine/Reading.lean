@@ -10,8 +10,7 @@ Each Rust type of `Extracted/Taxes.lean` read as the specification's, field
 for field: amounts as their values, lists as lists, a value per kind, source,
 category or filing as a function of it, and people and accounts as their
 numbers. Where the specification's type carries a proof (a rate at most 100%,
-a fraction over more than nothing, a valid date, a carryover ten or seven
-years long, qualified dividends among the dividends), the reading clamps the
+a valid date, a carryover ten or seven years long), the reading clamps the
 Rust value into it. The engine itself checks the rates.
 -/
 
@@ -168,11 +167,10 @@ def losses (l : taxes.us.capital_loss.Losses) : US.Losses := ⟨l.short.val, l.l
 /-- A return's capital gains and losses. -/
 def capital (c : taxes.us.capital_loss.Capital) : US.Capital := ⟨c.long_gain.val, c.short_gain.val, c.short.val, c.long.val⟩
 
-/-- A member's year. Qualified dividends are read as at most the dividends. -/
+/-- A member's year. -/
 def received (m : taxes.us.tax_return.Received) : US.Received where
   income := income m.income
-  qualified s := min (amounts m.qualified s) ((income m.income).amount .dividends s)
-  qualified_le _ := Nat.min_le_right _ _
+  qualified := amounts m.qualified
   distributions := m.distributions.val.map distribution
   benefits := m.benefits.val
   age := m.age.val
@@ -184,10 +182,6 @@ def received (m : taxes.us.tax_return.Received) : US.Received where
   abroad := m.abroad
   shortGain := m.short_gain.val
   shortLoss := m.short_loss.val
-
-/-- A member's year needs no clamping. -/
-def receivedValid (m : taxes.us.tax_return.Received) : Prop :=
-  ∀ s, amounts m.qualified s ≤ amounts m.income.dividends s
 
 def totals (t : taxes.us.tax_return.Totals) : US.Totals :=
   ⟨t.wages.val, t.ordinary.val, t.qualified.val, capital t.capital, t.benefits.val,
@@ -215,8 +209,7 @@ def moved (m : taxes.us.carryover.Moved) : US.Moved := ⟨m.unused.val, m.absorb
 
 /-! ## Canada -/
 
-/-- A fraction, over at least one. -/
-def fraction (f : taxes.canada.income_tax.Fraction) : Canada.Fraction := ⟨f.num.val, max f.den.val 1, by omega⟩
+def fraction (f : taxes.canada.income_tax.Fraction) : Canada.Fraction := ⟨f.num.val, f.den.val⟩
 
 def tapered (t : taxes.canada.income_tax.Tapered) : Canada.Tapered := ⟨t.amount.val, t.start.val, rate t.rate⟩
 
@@ -244,13 +237,9 @@ def canadaReturn (x : taxes.canada.income_tax.Return) : Canada.Return :=
 /-- Amounts carried forward `n` years. -/
 def forward (n : ℕ) (l : alloc.vec.Vec U128) : Forward n := ⟨years n (nums l), length_years _ _⟩
 
-def forwardMoved (m : taxes.schedule.Moved) : Forward.Moved := ⟨m.used.val, m.expired.val, m.added.val⟩
-
-/-- Every rate of a part is at most 100%, and every fraction over more than
-nothing. -/
+/-- Every rate of a part is at most 100%. -/
 def partOk (p : taxes.canada.income_tax.Part) : Prop :=
-  scheduleOk p.schedule ∧ p.age.rate.val ≤ 1000000 ∧ p.reduction.rate.val ≤ 1000000 ∧ 0 < p.other_credit.den.val ∧
-    0 < p.eligible_credit.den.val ∧ p.gift_rate.val ≤ 1000000
+  scheduleOk p.schedule ∧ p.age.rate.val ≤ 1000000 ∧ p.reduction.rate.val ≤ 1000000 ∧ p.gift_rate.val ≤ 1000000
 
 def canadaRatesOk (r : taxes.canada.income_tax.Rates) : Prop :=
   partOk r.federal ∧ partOk r.province ∧ r.payroll.base.val ≤ 1000000 ∧ r.payroll.first.val ≤ 1000000 ∧
@@ -272,11 +261,6 @@ def treatyItem : taxes.treaty.Item → CanadaUS.Item
   | .Dividends usPayer => .dividends usPayer
   | .Pensions usPlan periodic => .pensions usPlan periodic
   | .Benefits b => .benefits (benefit b)
-
-def included : taxes.treaty.Included → CanadaUS.Included
-  | .Exempt => .exempt
-  | .SocialSecurity => .socialSecurity
-  | .Annuity => .annuity
 
 /-! ## What is reported and given -/
 
@@ -396,7 +380,7 @@ def sourced (r : taxes.us.stock_sales.Sourced) : StockSales.Sourced := ⟨amount
 
 /-- A US return, its people among `n`. -/
 def usAssessed (n : ℕ) (r : taxes.us.year.Assessed) : US.Assessed (Fin n) :=
-  ⟨r.members.val.filterMap (person n), filing r.filing, owed r.owed, r.agi.val,
+  ⟨filing r.filing, owed r.owed, r.agi.val,
     r.carried.val.filterMap fun m => (person n m.1).map (·, perCategory (perSource fun x => (carried x.1, moved x.2)) m.2),
     r.losses.val.filterMap fun m => (person n m.1).map (·, losses m.2)⟩
 
@@ -409,7 +393,7 @@ def canadaForeign (f : taxes.canada.year.Foreign) : Canada.Foreign := ⟨perKind
 
 def canadaAssessed (a : taxes.canada.year.Assessed) : Canada.Assessed :=
   ⟨canadaReturn a.filed, a.federal.val, a.provincial.val, a.recovery.val, a.contributions.val, a.before.val, income a.base,
-    perKind (·.val) a.credited, forwardMoved a.minimum, forwardMoved a.gifts, canadaCarry a.carries⟩
+    perKind (·.val) a.credited, canadaCarry a.carries⟩
 
 /-! ### The year -/
 

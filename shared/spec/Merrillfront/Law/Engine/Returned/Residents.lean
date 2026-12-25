@@ -41,7 +41,7 @@ theorem age_ {P : Fin x.people.length} {b : taxes.Date} {a : U128} (hb : g.born 
 /-! ## As the US reads it -/
 
 theorem us_received_ (hd : (input x).Describes g us ca) (hq : q.val = P.val) (h : ReportOf g us ca y P) {m : taxes.us.tax_return.Received} (run : us_received x q y = .ok m) :
-    receivedValid m ∧ received m = (Returns.american g us (paidIn x g P) ((input x).carried P) P (usLong x g us P) (usShort x g us P)).received := by
+    received m = (Returns.american g us (paidIn x g P) ((input x).carried P) P (usLong x g us P) (usShort x g us P)).received := by
   revert run; unfold us_received; back
   rintro ⟨who, hw, wa, hwa, int, hint, di, hdi, gn, hgn, gs, hgs, no, hno, ql, hql, ds, hds, be, hbe, ag, hag, lo, hlo, sg, hsg, sl, hsl, ca', hca, rfl⟩
   rw [hq] at hw; obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw
@@ -64,12 +64,8 @@ theorem us_received_ (hd : (input x).Describes g us ca) (hq : q.val = P.val) (h 
         else Returns.usIncome (Returns.items g us.shelters ((paidIn x g P).map (·.1))) k s⟩ := by
     simp only [income, Income.mk.injEq]; funext k s
     cases k <;> simp [wages, interest, dividends, gains, nothing, none, kind]
-  refine ⟨fun s => ?_, ?_⟩
-  · rw [qualified, dividends]; exact Returns.usQualified_le _ s
   simp only [received, Returns.american, Returns.usReceived, US.Received.mk.injEq]
-  refine ⟨inc, ?_, ?_, ?_, age_ (congrFun hd.born P) hag, ?_, rfl, ?_, ?_, ?_, ha.symm, ?_, ?_⟩
-  · funext s
-    simpa [inc, qualified] using Returns.usQualified_le (Returns.items g us.shelters ((paidIn x g P).map (·.1))) s
+  refine ⟨inc, qualified, ?_, ?_, age_ (congrFun hd.born P) hag, ?_, rfl, ?_, ?_, ?_, ha.symm, ?_, ?_⟩
   · rw [USA.copy_distributions hds]; exact h.distributions
   · rw [ben, ← ha]; rfl
   · rw [losses_ (hg ▸ hd.usShelters) rfl hlo, ← hg]; rfl
@@ -91,10 +87,10 @@ theorem copy_sources_ {c o : taxes.PerSource taxes.us.carryover.Carried} : copy_
 theorem american_ (hd : (input x).Describes g us ca) (hn : Named x) (hq : q.val = P.val) (hy : ReportOf g us ca y P) {o : taxes.us.year.Member} :
     american x q y = .ok o → USYear.MemberOf o (Returns.american g us (paidIn x g P) ((input x).carried P) P (usLong x g us P) (usShort x g us P)) := by
   unfold american; back; rintro ⟨w, hw, m, hm, a, ha, b, hb, rfl⟩
-  obtain ⟨hv, hm⟩ := us_received_ hd hq hy hm
+  have hm := us_received_ hd hq hy hm
   rw [hq] at hw; have ok := (hn w (List.mem_of_getElem? hw)).foreign; have hc := (of_person hd hw).2.2.2
   obtain ⟨ha, ha'⟩ := copy_sources_ ha; obtain ⟨hb, hb'⟩ := copy_sources_ hb
-  refine ⟨hv, fun c s => ?_, (US.Member.mk.injEq ..).mpr ⟨hm, ?_⟩⟩
+  refine ⟨fun c s => ?_, (US.Member.mk.injEq ..).mpr ⟨hm, ?_⟩⟩
   · cases c; exacts [ha' s (ok .passive s), hb' s (ok .general s)]
   · rw [hc]; funext c; cases c; exacts [ha, hb]
 

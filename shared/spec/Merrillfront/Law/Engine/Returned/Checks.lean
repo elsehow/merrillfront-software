@@ -5,9 +5,9 @@ public import Merrillfront.Law.Engine.Returned.US.Carryover
 /-!
 # What a run says of its figures
 
-`taxes::returns::assemble` starts by refusing figures with a rate over 100%
-or a fraction over nothing, a person whose spouse names nobody,
-and carryovers of the wrong length, so a run that returned had none.
+`taxes::returns::assemble` starts by refusing figures with a rate over 100%, a
+person whose spouse names nobody, and carryovers of the wrong length, so a run
+that returned had none.
 -/
 
 @[expose] public section
