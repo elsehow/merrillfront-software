@@ -28,8 +28,8 @@ def markedCell (g : Array (Array I64 3#usize) 2#usize) (marks : Array I64 2#usiz
   let c0 := fun i j => if i = 0 ∧ j = 2 then clampV (Year.cell g 0 2 + m0) else Year.cell g i j
   if i = 1 ∧ j = 2 then clampV (c0 1 2 + m1) else c0 i j
 
-theorem us_eq : books.paying.US = 0#usize := by unfold books.paying.US; rfl
-theorem canada_eq : books.paying.CANADA = 1#usize := by unfold books.paying.CANADA; rfl
+theorem us_eq : books.taxes.paying.US = 0#usize := by unfold books.taxes.paying.US; rfl
+theorem canada_eq : books.taxes.paying.CANADA = 1#usize := by unfold books.taxes.paying.CANADA; rfl
 
 /-- Each country's withholding of the year, the two owners' added, US first, then Canada: none
 when either does not fit `u64`. -/

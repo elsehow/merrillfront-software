@@ -316,7 +316,7 @@ theorem account_owner_dates (r : books.ledger.Return) (i : Usize) (hi : i.val < 
   figure real_of_spec _ _
   step with Array.index_usize_spec r.annual.withheld i (by simpa using hi) as ⟨withheld, withheld_eq⟩
   subst withheld_eq
-  rw [show books.paying.CANADA = 1#usize from Closes.canada_eq]
+  rw [show books.taxes.paying.CANADA = 1#usize from Closes.canada_eq]
   step with ixb_spec (α := U64) (n := 2#usize) _ 1#usize (by decide) as ⟨x, x_eq⟩
   subst x_eq
   figure real_of_spec _ _
@@ -584,7 +584,7 @@ def estimateV (dueUs dueCa : ℤ) (withheld : List (List ℕ)) (demanded : ℕ �
           let total := l.1 - demanded.1 + l.2 - demanded.2
           if -2 ^ 63 ≤ total ∧ total < 2 ^ 63 then some (total, ou.toNat, l.2.toNat) else none
 
-theorem footing_val (law : books.paying.Paying) (owed left : I64) :
+theorem footing_val (law : books.taxes.paying.Paying) (owed left : I64) :
     books.ledger.footing law owed left ⦃ r => r.val = (if law.counts_withheld then owed.val else left.val).toNat ⦄ := by
   unfold books.ledger.footing
   cases law.counts_withheld

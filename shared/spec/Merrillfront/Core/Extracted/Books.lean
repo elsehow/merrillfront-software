@@ -42,7 +42,7 @@ structure taxes.returns.sales.Sale where
   loss_rule : taxes.returns.sales.LossRule
 
 /-- [taxes::Date]
-    Source: '../taxes/src/lib.rs', lines 225:0-225:15
+    Source: '../taxes/src/lib.rs', lines 226:0-226:15
     Name pattern: [taxes::Date]
     Visibility: public -/
 @[rust_type "taxes::Date"]
@@ -175,7 +175,7 @@ def taxes.holding.before (a : taxes.Date) (b : taxes.Date) : Result Bool := do
     else ok false
 
 /-- [taxes::min]:
-    Source: '../taxes/src/lib.rs', lines 79:0-79:36
+    Source: '../taxes/src/lib.rs', lines 80:0-80:36
     Name pattern: [taxes::min]
     Visibility: public -/
 @[rust_fun "taxes::min"]
@@ -301,6 +301,123 @@ def taxes.holding.long_term_days
         let d ← taxes.holding.date_of_day start
         let d1 ← taxes.holding.date_of_day sold
         taxes.holding.long_term d d1
+
+/-- [taxes::paying::US]
+    Source: '../taxes/src/paying.rs', lines 8:0-8:19
+    Name pattern: [taxes::paying::US]
+    Visibility: public -/
+@[global_simps, irreducible, rust_const "taxes::paying::US"]
+def taxes.paying.US : Std.Usize := 0#usize
+
+/-- [taxes::paying::CANADA]
+    Source: '../taxes/src/paying.rs', lines 10:0-10:23
+    Name pattern: [taxes::paying::CANADA]
+    Visibility: public -/
+@[global_simps, irreducible, rust_const "taxes::paying::CANADA"]
+def taxes.paying.CANADA : Std.Usize := 1#usize
+
+/-- [taxes::paying::ASSESSED_IN]
+    Source: '../taxes/src/paying.rs', lines 15:0-15:26
+    Name pattern: [taxes::paying::ASSESSED_IN]
+    Visibility: public -/
+@[global_simps, irreducible, rust_const "taxes::paying::ASSESSED_IN"]
+def taxes.paying.ASSESSED_IN : Std.U32 := 2#u32
+
+/-- [taxes::paying::Payday]
+    Source: '../taxes/src/paying.rs', lines 20:0-20:17
+    Name pattern: [taxes::paying::Payday]
+    Visibility: public -/
+@[rust_type "taxes::paying::Payday"]
+structure taxes.paying.Payday where
+  next : Bool
+  month : Std.U32
+  day : Std.U32
+
+/-- [taxes::paying::Instalment]
+    Source: '../taxes/src/paying.rs', lines 29:0-29:21
+    Name pattern: [taxes::paying::Instalment]
+    Visibility: public -/
+@[rust_type "taxes::paying::Instalment"]
+structure taxes.paying.Instalment where
+  day : taxes.paying.Payday
+  share : Std.U64
+
+/-- [taxes::paying::Paying]
+    Source: '../taxes/src/paying.rs', lines 38:0-38:17
+    Name pattern: [taxes::paying::Paying]
+    Visibility: public -/
+@[rust_type "taxes::paying::Paying"]
+structure taxes.paying.Paying where
+  instalments : Array taxes.paying.Instalment 4#usize
+  due : taxes.paying.Payday
+  counts_withheld : Bool
+
+/-- [taxes::paying::quarter]:
+    Source: '../taxes/src/paying.rs', lines 45:0-45:58
+    Name pattern: [taxes::paying::quarter] -/
+@[rust_fun "taxes::paying::quarter"]
+def taxes.paying.quarter
+  (next : Bool) (month : Std.U32) (day : Std.U32) :
+  Result taxes.paying.Instalment
+  := do
+  ok { day := { next, month, day }, share := 250000#u64 }
+
+/-- [taxes::paying::us]:
+    Source: '../taxes/src/paying.rs', lines 56:0-56:21
+    Name pattern: [taxes::paying::us]
+    Visibility: public -/
+@[rust_fun "taxes::paying::us"]
+def taxes.paying.us : Result taxes.paying.Paying := do
+  let i ← taxes.paying.quarter false 4#u32 15#u32
+  let i1 ← taxes.paying.quarter false 6#u32 15#u32
+  let i2 ← taxes.paying.quarter false 9#u32 15#u32
+  let i3 ← taxes.paying.quarter true 1#u32 15#u32
+  ok
+    {
+      instalments := (Array.make 4#usize [ i, i1, i2, i3 ]),
+      due := { next := true, month := 4#u32, day := 15#u32 },
+      counts_withheld := true
+    }
+
+/-- [taxes::paying::canada]:
+    Source: '../taxes/src/paying.rs', lines 77:0-77:25
+    Name pattern: [taxes::paying::canada]
+    Visibility: public -/
+@[rust_fun "taxes::paying::canada"]
+def taxes.paying.canada : Result taxes.paying.Paying := do
+  let i ← taxes.paying.quarter false 3#u32 15#u32
+  let i1 ← taxes.paying.quarter false 6#u32 15#u32
+  let i2 ← taxes.paying.quarter false 9#u32 15#u32
+  let i3 ← taxes.paying.quarter false 12#u32 15#u32
+  ok
+    {
+      instalments := (Array.make 4#usize [ i, i1, i2, i3 ]),
+      due := { next := true, month := 4#u32, day := 30#u32 },
+      counts_withheld := false
+    }
+
+/-- [taxes::paying::of]:
+    Source: '../taxes/src/paying.rs', lines 95:0-95:35
+    Name pattern: [taxes::paying::of]
+    Visibility: public -/
+@[rust_fun "taxes::paying::of"]
+def taxes.paying.of (country : Std.Usize) : Result taxes.paying.Paying := do
+  if country = taxes.paying.US
+  then taxes.paying.us
+  else taxes.paying.canada
+
+/-- [taxes::paying::share_of]:
+    Source: '../taxes/src/paying.rs', lines 104:0-104:45
+    Name pattern: [taxes::paying::share_of]
+    Visibility: public -/
+@[rust_fun "taxes::paying::share_of"]
+def taxes.paying.share_of
+  (share : Std.U64) (base : Std.U64) : Result Std.U64 := do
+  let i ← lift (UScalar.cast .U128 share)
+  let i1 ← lift (UScalar.cast .U128 base)
+  let i2 ← i * i1
+  let i3 ← i2 / 1000000#u128
+  ok (UScalar.cast .U64 i3)
 
 /-- [taxes::returns::sales::{taxes::returns::sales::Sale}::projection]:
     Source: '../taxes/src/returns/sales.rs', lines 29:4-29:65
@@ -9164,90 +9281,6 @@ def ledger.opening_left
               let i8 ← lift (IScalar.cast .I64 left)
               ok (core.result.Result.Ok i8)
 
-/-- [books::paying::Payday]
-    Source: 'src/paying.rs', lines 22:0-26:1
-    Visibility: public -/
-structure paying.Payday where
-  next : Bool
-  month : Std.U32
-  day : Std.U32
-
-/-- [books::paying::Instalment]
-    Source: 'src/paying.rs', lines 31:0-34:1
-    Visibility: public -/
-structure paying.Instalment where
-  day : paying.Payday
-  share : Std.U64
-
-/-- [books::paying::quarter]:
-    Source: 'src/paying.rs', lines 47:0-52:1 -/
-def paying.quarter
-  (next : Bool) (month : Std.U32) (day : Std.U32) :
-  Result paying.Instalment
-  := do
-  ok { day := { next, month, day }, share := 250000#u64 }
-
-/-- [books::paying::Paying]
-    Source: 'src/paying.rs', lines 40:0-44:1
-    Visibility: public -/
-structure paying.Paying where
-  instalments : Array paying.Instalment 4#usize
-  due : paying.Payday
-  counts_withheld : Bool
-
-/-- [books::paying::canada]:
-    Source: 'src/paying.rs', lines 79:0-94:1
-    Visibility: public -/
-def paying.canada : Result paying.Paying := do
-  let i ← paying.quarter false 3#u32 15#u32
-  let i1 ← paying.quarter false 6#u32 15#u32
-  let i2 ← paying.quarter false 9#u32 15#u32
-  let i3 ← paying.quarter false 12#u32 15#u32
-  ok
-    {
-      instalments := (Array.make 4#usize [ i, i1, i2, i3 ]),
-      due := { next := true, month := 4#u32, day := 30#u32 },
-      counts_withheld := false
-    }
-
-/-- [books::paying::us]:
-    Source: 'src/paying.rs', lines 58:0-73:1
-    Visibility: public -/
-def paying.us : Result paying.Paying := do
-  let i ← paying.quarter false 4#u32 15#u32
-  let i1 ← paying.quarter false 6#u32 15#u32
-  let i2 ← paying.quarter false 9#u32 15#u32
-  let i3 ← paying.quarter true 1#u32 15#u32
-  ok
-    {
-      instalments := (Array.make 4#usize [ i, i1, i2, i3 ]),
-      due := { next := true, month := 4#u32, day := 15#u32 },
-      counts_withheld := true
-    }
-
-/-- [books::paying::US]
-    Source: 'src/paying.rs', lines 10:0-10:24
-    Visibility: public -/
-@[global_simps, irreducible] def paying.US : Std.Usize := 0#usize
-
-/-- [books::paying::of]:
-    Source: 'src/paying.rs', lines 97:0-103:1
-    Visibility: public -/
-def paying.of (country : Std.Usize) : Result paying.Paying := do
-  if country = paying.US
-  then paying.us
-  else paying.canada
-
-/-- [books::paying::ASSESSED_IN]
-    Source: 'src/paying.rs', lines 17:0-17:31
-    Visibility: public -/
-@[global_simps, irreducible] def paying.ASSESSED_IN : Std.U32 := 2#u32
-
-/-- [books::paying::CANADA]
-    Source: 'src/paying.rs', lines 12:0-12:28
-    Visibility: public -/
-@[global_simps, irreducible] def paying.CANADA : Std.Usize := 1#usize
-
 /-- [books::ledger::opening_owing]:
     Source: 'src/ledger.rs', lines 397:0-445:1
     Visibility: public -/
@@ -9261,47 +9294,50 @@ def ledger.opening_owing
     if month > 12#u32
     then ok (core.result.Result.Err postings.Fault.Range)
     else
-      let i ← Array.index_usize position.tax paying.US
-      let i1 ← Array.index_usize position.withheld paying.US
-      let i2 ← Array.index_usize position.paid paying.US
-      let i3 ← Array.index_usize position.next paying.US
+      let i ← Array.index_usize position.tax taxes.paying.US
+      let i1 ← Array.index_usize position.withheld taxes.paying.US
+      let i2 ← Array.index_usize position.paid taxes.paying.US
+      let i3 ← Array.index_usize position.next taxes.paying.US
       let r ← ledger.opening_left i i1 i2 i3
       let cf ← core.result.Result.Insts.CoreOpsTry.branch r
       match cf with
       | core.ops.control_flow.ControlFlow.Continue val =>
-        let i4 ← Array.index_usize position.tax paying.CANADA
-        let i5 ← Array.index_usize position.withheld paying.CANADA
-        let i6 ← Array.index_usize position.paid paying.CANADA
-        let i7 ← Array.index_usize position.next paying.CANADA
+        let i4 ← Array.index_usize position.tax taxes.paying.CANADA
+        let i5 ← Array.index_usize position.withheld taxes.paying.CANADA
+        let i6 ← Array.index_usize position.paid taxes.paying.CANADA
+        let i7 ← Array.index_usize position.next taxes.paying.CANADA
         let r1 ← ledger.opening_left i4 i5 i6 i7
         let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
         match cf1 with
         | core.ops.control_flow.ControlFlow.Continue val1 =>
           let b ←
-            if month > paying.ASSESSED_IN
-            then do
-                 let p ← paying.of paying.US
-                 ok (month > p.due.month)
+            if month > taxes.paying.ASSESSED_IN
+            then
+              do
+              let p ← taxes.paying.of taxes.paying.US
+              ok (month > p.due.month)
             else ok false
           let b1 ←
-            if month > paying.ASSESSED_IN
-            then do
-                 let p ← paying.of paying.CANADA
-                 ok (month > p.due.month)
+            if month > taxes.paying.ASSESSED_IN
+            then
+              do
+              let p ← taxes.paying.of taxes.paying.CANADA
+              ok (month > p.due.month)
             else ok false
           let a ←
-            if month > paying.ASSESSED_IN
+            if month > taxes.paying.ASSESSED_IN
             then ok position.next
             else ok (Array.repeat 2#usize 0#u64)
           let a1 := Array.repeat 2#usize false
           if month = 1#u32
           then
-            let i8 ← Array.index_usize position.paid_this_year paying.US
+            let i8 ←
+              Array.index_usize position.paid_this_year taxes.paying.US
             if i8 != 0#u64
             then ok (core.result.Result.Err postings.Fault.Range)
             else
               let i9 ←
-                Array.index_usize position.paid_this_year paying.CANADA
+                Array.index_usize position.paid_this_year taxes.paying.CANADA
               if i9 != 0#u64
               then ok (core.result.Result.Err postings.Fault.Range)
               else
@@ -9319,7 +9355,7 @@ def ledger.opening_owing
                               withheld := position.withheld,
                               next := position.next
                             }),
-                        assessed := (month > paying.ASSESSED_IN),
+                        assessed := (month > taxes.paying.ASSESSED_IN),
                         settled := (Array.make 2#usize [ b, b1 ])
                       }
                   })
@@ -9337,7 +9373,7 @@ def ledger.opening_owing
                           withheld := position.withheld,
                           next := position.next
                         }),
-                    assessed := (month > paying.ASSESSED_IN),
+                    assessed := (month > taxes.paying.ASSESSED_IN),
                     settled := (Array.make 2#usize [ b, b1 ])
                   },
                 this :=
@@ -10777,14 +10813,14 @@ def ledger.record_facts
   (fx : Std.U64) :
   Result ((core.result.Result Std.U64 postings.Fault) × ledger.Annual)
   := do
-  let a ← Array.index_usize facts.withheld paying.US
+  let a ← Array.index_usize facts.withheld taxes.paying.US
   let i ← Array.index_usize a 0#usize
   let i1 ← Array.index_usize a 1#usize
   let r ← year.credit i i1 fx
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
-    let a1 ← Array.index_usize facts.withheld paying.CANADA
+    let a1 ← Array.index_usize facts.withheld taxes.paying.CANADA
     let i2 ← Array.index_usize a1 0#usize
     let i3 ← Array.index_usize a1 1#usize
     let r1 ← year.credit i2 i3 fx
@@ -10792,7 +10828,7 @@ def ledger.record_facts
     match cf1 with
     | core.ops.control_flow.ControlFlow.Continue val1 =>
       let (a2, index_mut_back) ← Array.index_mut_usize annual.withheld who
-      let (i4, index_mut_back1) ← Array.index_mut_usize a2 paying.US
+      let (i4, index_mut_back1) ← Array.index_mut_usize a2 taxes.paying.US
       let (r2, i5) ← year.accrue i4 val
       let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
       match cf2 with
@@ -10800,7 +10836,8 @@ def ledger.record_facts
         let a3 := index_mut_back1 i5
         let a4 := index_mut_back a3
         let (a5, index_mut_back2) ← Array.index_mut_usize a4 who
-        let (i6, index_mut_back3) ← Array.index_mut_usize a5 paying.CANADA
+        let (i6, index_mut_back3) ←
+          Array.index_mut_usize a5 taxes.paying.CANADA
         let (r3, i7) ← year.accrue i6 val1
         let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
         match cf3 with
@@ -12801,7 +12838,7 @@ def ledger.distribute
   (withheld : Std.U64) (toward : Std.Usize) :
   Result ((core.result.Result Unit ledger.Failure) × ledger.Annual)
   := do
-  if toward > paying.CANADA
+  if toward > taxes.paying.CANADA
   then ok (core.result.Result.Err ledger.Failure.Unfit, annual)
   else
     match payee with
@@ -14621,7 +14658,7 @@ def ledger.account_owner
                                   let a2 ←
                                     Array.index_usize r.annual.withheld i
                                   let i17 ←
-                                    Array.index_usize a2 paying.CANADA
+                                    Array.index_usize a2 taxes.paying.CANADA
                                   let r17 ← ledger.real_of i17 r.level
                                   let cf16 ←
                                     core.result.Result.Insts.CoreOpsTry.branch
@@ -15051,15 +15088,15 @@ def ledger.withheld_toward
   Result (core.result.Result (Array Std.U64 2#usize) postings.Fault)
   := do
   let a ← Array.index_usize annual.withheld 0#usize
-  let i ← Array.index_usize a paying.US
+  let i ← Array.index_usize a taxes.paying.US
   let i1 ← lift (UScalar.cast .U128 i)
   let a1 ← Array.index_usize annual.withheld 1#usize
-  let i2 ← Array.index_usize a1 paying.US
+  let i2 ← Array.index_usize a1 taxes.paying.US
   let i3 ← lift (UScalar.cast .U128 i2)
   let us ← i1 + i3
-  let i4 ← Array.index_usize a paying.CANADA
+  let i4 ← Array.index_usize a taxes.paying.CANADA
   let i5 ← lift (UScalar.cast .U128 i4)
-  let i6 ← Array.index_usize a1 paying.CANADA
+  let i6 ← Array.index_usize a1 taxes.paying.CANADA
   let i7 ← lift (UScalar.cast .U128 i6)
   let ca ← i5 + i7
   let i8 ← lift (UScalar.cast .U128 core.num.U64.MAX)
@@ -15134,19 +15171,19 @@ def ledger.left_of
   (tax : ledger.Tax) (withheld : Array Std.U64 2#usize) (level : Std.U64) :
   Result (core.result.Result (Array Std.I64 2#usize) postings.Fault)
   := do
-  let i ← Array.index_usize tax.due paying.US
+  let i ← Array.index_usize tax.due taxes.paying.US
   let r ← ledger.nominal i level
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
-    let i1 ← Array.index_usize withheld paying.US
+    let i1 ← Array.index_usize withheld taxes.paying.US
     let i2 ← year.due val i1
-    let i3 ← Array.index_usize tax.due paying.CANADA
+    let i3 ← Array.index_usize tax.due taxes.paying.CANADA
     let r1 ← ledger.nominal i3 level
     let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
     match cf1 with
     | core.ops.control_flow.ControlFlow.Continue val1 =>
-      let i4 ← Array.index_usize withheld paying.CANADA
+      let i4 ← Array.index_usize withheld taxes.paying.CANADA
       let i5 ← year.due val1 i4
       ok (core.result.Result.Ok (Array.make 2#usize [ i2, i5 ]))
     | core.ops.control_flow.ControlFlow.Break residual =>
@@ -15201,9 +15238,9 @@ def ledger.close
     let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
     match cf1 with
     | core.ops.control_flow.ControlFlow.Continue val1 =>
-      let i ← Array.index_usize val.due paying.US
+      let i ← Array.index_usize val.due taxes.paying.US
       let i1 ← lift (IScalar.cast .I128 i)
-      let i2 ← Array.index_usize val.due paying.CANADA
+      let i2 ← Array.index_usize val.due taxes.paying.CANADA
       let i3 ← lift (IScalar.cast .I128 i2)
       let i4 ← i1 + i3
       let i5 ← year.clamp i4
@@ -15215,9 +15252,9 @@ def ledger.close
         let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
         match cf3 with
         | core.ops.control_flow.ControlFlow.Continue val3 =>
-          let i6 ← Array.index_usize val3 paying.US
+          let i6 ← Array.index_usize val3 taxes.paying.US
           let i7 ← lift (IScalar.cast .I128 i6)
-          let i8 ← Array.index_usize val3 paying.CANADA
+          let i8 ← Array.index_usize val3 taxes.paying.CANADA
           let i9 ← lift (IScalar.cast .I128 i8)
           let i10 ← i7 + i9
           let remaining ← year.clamp i10
@@ -15225,13 +15262,13 @@ def ledger.close
           let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
           match cf4 with
           | core.ops.control_flow.ControlFlow.Continue val4 =>
-            let i11 ← Array.index_usize val.base paying.US
+            let i11 ← Array.index_usize val.base taxes.paying.US
             let i12 ← lift (UScalar.hcast .I64 i11)
             let r5 ← ledger.nominal i12 st.tallies.level
             let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
             match cf5 with
             | core.ops.control_flow.ControlFlow.Continue val5 =>
-              let i13 ← Array.index_usize val.base paying.CANADA
+              let i13 ← Array.index_usize val.base taxes.paying.CANADA
               let i14 ← lift (UScalar.hcast .I64 i13)
               let r6 ← ledger.nominal i14 st.tallies.level
               let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r6
@@ -15241,14 +15278,14 @@ def ledger.close
                 | none =>
                   let i15 ←
                     Array.index_usize (Array.make 2#usize [ val5, val6 ])
-                      paying.US
+                      taxes.paying.US
                   let i16 ←
                     if i15 < 0#i64
                     then ok 0#u64
                     else ok (IScalar.hcast .U64 i15)
                   let i17 ←
                     Array.index_usize (Array.make 2#usize [ val5, val6 ])
-                      paying.CANADA
+                      taxes.paying.CANADA
                   let i18 ←
                     if i17 < 0#i64
                     then ok 0#u64
@@ -15326,23 +15363,23 @@ def ledger.close
                       let i17 ← lift (IScalar.cast .I128 i6)
                       let i18 ← lift (IScalar.cast .I128 i8)
                       let living ← i17 + i18
-                      let i19 ← Array.index_usize val8 paying.US
+                      let i19 ← Array.index_usize val8 taxes.paying.US
                       let i20 ← lift (IScalar.cast .I128 i19)
-                      let i21 ← Array.index_usize val8 paying.CANADA
+                      let i21 ← Array.index_usize val8 taxes.paying.CANADA
                       let i22 ← lift (IScalar.cast .I128 i21)
                       let i23 ← i20 + i22
                       let i24 ← i23 - living
                       let death ← year.clamp i24
                       let i25 ←
                         Array.index_usize (Array.make 2#usize [ val5, val6 ])
-                          paying.US
+                          taxes.paying.US
                       let i26 ←
                         if i25 < 0#i64
                         then ok 0#u64
                         else ok (IScalar.hcast .U64 i25)
                       let i27 ←
                         Array.index_usize (Array.make 2#usize [ val5, val6 ])
-                          paying.CANADA
+                          taxes.paying.CANADA
                       let i28 ←
                         if i27 < 0#i64
                         then ok 0#u64
@@ -15470,21 +15507,11 @@ def ledger.fits
       let i2 ← lift (IScalar.cast .I64 total1)
       ok (core.result.Result.Ok i2)
 
-/-- [books::paying::share_of]:
-    Source: 'src/paying.rs', lines 106:0-108:1
-    Visibility: public -/
-def paying.share_of (share : Std.U64) (base : Std.U64) : Result Std.U64 := do
-  let i ← lift (UScalar.cast .U128 share)
-  let i1 ← lift (UScalar.cast .U128 base)
-  let i2 ← i * i1
-  let i3 ← i2 / 1000000#u128
-  ok (UScalar.cast .U64 i3)
-
 /-- [books::ledger::instalments]: loop body 0:
     Source: 'src/ledger.rs', lines 1517:4-1529:5 -/
 @[rust_loop_body]
 def ledger.instalments_loop.body
-  (a : Array Std.U64 2#usize) (a1 : Array paying.Instalment 4#usize)
+  (a : Array Std.U64 2#usize) (a1 : Array taxes.paying.Instalment 4#usize)
   (country : Std.Usize) (next : Bool) (month : Std.U32) (cap : Std.U64)
   (credited : Std.I128) (shares : Std.I128) (total1 : Std.I128) (i : Std.Usize)
   :
@@ -15494,7 +15521,7 @@ def ledger.instalments_loop.body
   then
     let instalment ← Array.index_usize a1 i
     let i1 ← Array.index_usize a country
-    let i2 ← paying.share_of instalment.share i1
+    let i2 ← taxes.paying.share_of instalment.share i1
     let i3 ← lift (UScalar.hcast .I128 i2)
     let shares1 ← shares + i3
     let i4 ← lift (UScalar.hcast .I128 cap)
@@ -15522,7 +15549,7 @@ def ledger.instalments_loop.body
     Source: 'src/ledger.rs', lines 1517:4-1529:5 -/
 @[rust_loop]
 def ledger.instalments_loop
-  (a : Array Std.U64 2#usize) (a1 : Array paying.Instalment 4#usize)
+  (a : Array Std.U64 2#usize) (a1 : Array taxes.paying.Instalment 4#usize)
   (country : Std.Usize) (next : Bool) (month : Std.U32) (cap : Std.U64)
   (credited : Std.I128) (shares : Std.I128) (total1 : Std.I128) (i : Std.Usize)
   :
@@ -15536,7 +15563,7 @@ def ledger.instalments_loop
 /-- [books::ledger::instalments]:
     Source: 'src/ledger.rs', lines 1499:0-1537:1 -/
 def ledger.instalments
-  (dues : ledger.Dues) (law : paying.Paying) (country : Std.Usize)
+  (dues : ledger.Dues) (law : taxes.paying.Paying) (country : Std.Usize)
   (next : Bool) (month : Std.U32) (withheld : Std.U64) (cap : Std.U64) :
   Result (Std.I128 × ledger.Dues)
   := do
@@ -15564,7 +15591,7 @@ def ledger.instalments
 /-- [books::ledger::estimate_of]:
     Source: 'src/ledger.rs', lines 1617:0-1631:1 -/
 def ledger.estimate_of
-  (law : paying.Paying) (left : Std.I64) (withheld : Std.U64) :
+  (law : taxes.paying.Paying) (left : Std.I64) (withheld : Std.U64) :
   Result Std.U64
   := do
   let i ← lift (IScalar.cast .I128 left)
@@ -15594,7 +15621,7 @@ def ledger.fall_due_loop.body
   := do
   if country < 2#usize
   then
-    let law ← paying.of country
+    let law ← taxes.paying.of country
     let (o, earlier, closed_cap) ←
       match owing.before.closed with
       | none => ok (none, 0#u64, core.num.U64.MAX)
@@ -15675,7 +15702,7 @@ def ledger.fall_due
       ok ({ before := owing.this, this := ledger.EMPTY_DUES } : ledger.Owing)
     else ok owing
   let owing2 ←
-    if month = paying.ASSESSED_IN
+    if month = taxes.paying.ASSESSED_IN
     then
       do
       let (o, b, d) ←
@@ -15827,7 +15854,7 @@ def ledger.settle_up
 /-- [books::ledger::footing]:
     Source: 'src/ledger.rs', lines 1686:0-1693:1 -/
 def ledger.footing
-  (law : paying.Paying) (owed : Std.I64) (left : Std.I64) :
+  (law : taxes.paying.Paying) (owed : Std.I64) (left : Std.I64) :
   Result Std.U64
   := do
   let tax ← if law.counts_withheld
@@ -15853,12 +15880,12 @@ def ledger.estimate_open
     let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
     match cf1 with
     | core.ops.control_flow.ControlFlow.Continue val1 =>
-      let i ← Array.index_usize tax.due paying.US
+      let i ← Array.index_usize tax.due taxes.paying.US
       let r2 ← ledger.nominal i state.tallies.level
       let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
       match cf2 with
       | core.ops.control_flow.ControlFlow.Continue val2 =>
-        let i1 ← Array.index_usize tax.due paying.CANADA
+        let i1 ← Array.index_usize tax.due taxes.paying.CANADA
         let r3 ← ledger.nominal i1 state.tallies.level
         let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
         match cf3 with
@@ -15868,24 +15895,26 @@ def ledger.estimate_open
             if b
             then ok state.owing.this.demanded
             else ok (Array.repeat 2#usize 0#u64)
-          let i2 ← Array.index_usize val1 paying.US
+          let i2 ← Array.index_usize val1 taxes.paying.US
           let i3 ← lift (IScalar.cast .I128 i2)
-          let i4 ← Array.index_usize demanded paying.US
+          let i4 ← Array.index_usize demanded taxes.paying.US
           let i5 ← lift (UScalar.hcast .I128 i4)
           let i6 ← i3 - i5
-          let i7 ← Array.index_usize val1 paying.CANADA
+          let i7 ← Array.index_usize val1 taxes.paying.CANADA
           let i8 ← lift (IScalar.cast .I128 i7)
           let i9 ← i6 + i8
-          let i10 ← Array.index_usize demanded paying.CANADA
+          let i10 ← Array.index_usize demanded taxes.paying.CANADA
           let i11 ← lift (UScalar.hcast .I128 i10)
           let total1 ← i9 - i11
-          let p ← paying.of paying.US
+          let p ← taxes.paying.of taxes.paying.US
           let i12 ←
-            Array.index_usize (Array.make 2#usize [ val2, val3 ]) paying.US
+            Array.index_usize (Array.make 2#usize [ val2, val3 ])
+              taxes.paying.US
           let i13 ← ledger.footing p i12 i2
-          let p1 ← paying.of paying.CANADA
+          let p1 ← taxes.paying.of taxes.paying.CANADA
           let i14 ←
-            Array.index_usize (Array.make 2#usize [ val2, val3 ]) paying.CANADA
+            Array.index_usize (Array.make 2#usize [ val2, val3 ])
+              taxes.paying.CANADA
           let i15 ← ledger.footing p1 i14 i7
           let r4 ← ledger.fits total1
           let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
@@ -15916,7 +15945,9 @@ def ledger.estimate_open
 /-- [books::ledger::falls]:
     Source: 'src/ledger.rs', lines 1724:0-1727:1 -/
 def ledger.falls
-  (law : paying.Paying) (i : Std.Usize) (month : Std.U32) : Result Bool := do
+  (law : taxes.paying.Paying) (i : Std.Usize) (month : Std.U32) :
+  Result Bool
+  := do
   let i1 ← Array.index_usize law.instalments i
   if i1.day.next
   then ok false
@@ -15925,7 +15956,7 @@ def ledger.falls
 /-- [books::ledger::instalment_in]:
     Source: 'src/ledger.rs', lines 1731:0-1733:1 -/
 def ledger.instalment_in
-  (law : paying.Paying) (month : Std.U32) : Result Bool := do
+  (law : taxes.paying.Paying) (month : Std.U32) : Result Bool := do
   let b ← ledger.falls law 0#usize month
   if b
   then ok true
@@ -15948,7 +15979,7 @@ def ledger.estimate_ahead
   Result ((core.result.Result Unit postings.Fault) × ledger.State)
   := do
   let now ← ledger.month_of calendar month
-  let p ← paying.of paying.US
+  let p ← taxes.paying.of taxes.paying.US
   let b ← ledger.instalment_in p now
   if b
   then
@@ -15975,7 +16006,7 @@ def ledger.estimate_ahead
           Unit (core.convert.FromSame postings.Fault) residual
       ok (r1, st)
   else
-    let p1 ← paying.of paying.CANADA
+    let p1 ← taxes.paying.of taxes.paying.CANADA
     let b1 ← ledger.instalment_in p1 now
     if b1
     then
@@ -19913,12 +19944,12 @@ def withholding.most_withheld_percent
 def withholding.withheld_toward
   (plan : withholding.PlanKind) : Result Std.Usize := do
   match plan with
-  | withholding.PlanKind.Ira => ok paying.US
-  | withholding.PlanKind.Elective => ok paying.US
-  | withholding.PlanKind.Governmental => ok paying.US
-  | withholding.PlanKind.RrspQuebec => ok paying.CANADA
-  | withholding.PlanKind.RrspOtherProvince => ok paying.CANADA
-  | withholding.PlanKind.RrspOutside => ok paying.CANADA
+  | withholding.PlanKind.Ira => ok taxes.paying.US
+  | withholding.PlanKind.Elective => ok taxes.paying.US
+  | withholding.PlanKind.Governmental => ok taxes.paying.US
+  | withholding.PlanKind.RrspQuebec => ok taxes.paying.CANADA
+  | withholding.PlanKind.RrspOtherProvince => ok taxes.paying.CANADA
+  | withholding.PlanKind.RrspOutside => ok taxes.paying.CANADA
 
 /-- [books::year::view_payouts]: loop body 0:
     Source: 'src/year.rs', lines 264:4-269:1

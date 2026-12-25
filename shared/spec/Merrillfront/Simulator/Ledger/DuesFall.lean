@@ -22,8 +22,8 @@ open Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.Journal
 
 /-- A share of a base, exactly: its millionths, rounded down. -/
 theorem share_of_val (share base : U64) (whole : share.val ≤ 1000000) :
-    books.paying.share_of share base ⦃ r => r.val = share.val * base.val / 1000000 ⦄ := by
-  unfold books.paying.share_of
+    books.taxes.paying.share_of share base ⦃ r => r.val = share.val * base.val / 1000000 ⦄ := by
+  unfold books.taxes.paying.share_of
   simp only [lift, bind_ok]
   have h1 := Year.up128 share
   have h2 := Year.up128 base
@@ -48,14 +48,14 @@ shares `shares` of the base the instalments before them made: at each instalment
 is added, and if its day is in the month (`next`, `month`), what the shares make, or the estimate `cap`
 if that is less, beyond what was `credited`, never below nothing. -/
 def instOwed (base : ℕ) (next : Bool) (month : ℕ) (cap credited : ℕ) :
-    List books.paying.Instalment → ℕ → ℕ
+    List books.taxes.paying.Instalment → ℕ → ℕ
   | [], _ => 0
   | x :: rest, shares =>
     let s := shares + x.share.val * base / 1000000
     (if x.day.next = next ∧ x.day.month.val = month then min s cap - credited else 0) +
       instOwed base next month cap credited rest s
 
-theorem instalments_loop_val (a : Array U64 2#usize) (a1 : Array books.paying.Instalment 4#usize)
+theorem instalments_loop_val (a : Array U64 2#usize) (a1 : Array books.taxes.paying.Instalment 4#usize)
     (country : Usize) (hc : country.val < 2) (next : Bool) (month : U32) (cap : U64) (credited : ℕ)
     (cr : I128) (hcr : cr.val = credited) (whole : ∀ x ∈ a1.val, x.share.val ≤ 1000000) (sn tn : ℕ)
     (shares total : I128) (i : Usize) (hi : i.val ≤ 4) (hs : shares.val = sn) (hsb : sn ≤ i.val * 2 ^ 64)
@@ -140,7 +140,7 @@ theorem instalments_loop_val (a : Array U64 2#usize) (a1 : Array books.paying.In
 /-- **A country's instalments toward a year, exactly**: what `instOwed` makes of its paying, credited
 with what was demanded and, if the law counts it, what was `withheld`; what was demanded grows by it, at
 most to the largest `u64`, and nothing else of the dues changes. -/
-theorem instalments_val (dues : books.ledger.Dues) (law : books.paying.Paying) (country : Usize)
+theorem instalments_val (dues : books.ledger.Dues) (law : books.taxes.paying.Paying) (country : Usize)
     (hc : country.val < 2) (next : Bool) (month : U32) (withheld cap : U64)
     (whole : ∀ x ∈ law.instalments.val, x.share.val ≤ 1000000) :
     books.ledger.instalments dues law country next month withheld cap ⦃ r =>
@@ -210,7 +210,7 @@ theorem instalments_val (dues : books.ledger.Dues) (law : books.paying.Paying) (
         simp [Array.set_val_eq, List.getElem?_set_ne (Ne.symm hk)]
 
 /-- The paying of the country `c` (`paying::of`): the US's for 0, Canada's otherwise. -/
-def payingOf (c : ℕ) : books.paying.Paying :=
+def payingOf (c : ℕ) : books.taxes.paying.Paying :=
   if c = 0 then
     { instalments := Array.make 4#usize [⟨⟨false, 4#u32, 15#u32⟩, 250000#u64⟩, ⟨⟨false, 6#u32, 15#u32⟩, 250000#u64⟩,
         ⟨⟨false, 9#u32, 15#u32⟩, 250000#u64⟩, ⟨⟨true, 1#u32, 15#u32⟩, 250000#u64⟩],
@@ -221,19 +221,19 @@ def payingOf (c : ℕ) : books.paying.Paying :=
       due := ⟨true, 4#u32, 30#u32⟩, counts_withheld := false }
 
 /-- The ledger's US paying is the specification's of the US's index. -/
-theorem us_eq : books.paying.us = Result.ok (payingOf 0) := by
-  unfold books.paying.us books.paying.quarter payingOf
+theorem us_eq : books.taxes.paying.us = Result.ok (payingOf 0) := by
+  unfold books.taxes.paying.us books.taxes.paying.quarter payingOf
   simp
 
 /-- The ledger's Canadian paying is the specification's of Canada's index. -/
-theorem canada_eq : books.paying.canada = Result.ok (payingOf 1) := by
-  unfold books.paying.canada books.paying.quarter payingOf
+theorem canada_eq : books.taxes.paying.canada = Result.ok (payingOf 1) := by
+  unfold books.taxes.paying.canada books.taxes.paying.quarter payingOf
   simp
 
-theorem of_eq (c : Usize) : books.paying.of c = Result.ok (payingOf c.val) := by
-  unfold books.paying.of books.paying.us books.paying.canada books.paying.quarter payingOf
-  have hus : books.paying.US = 0#usize := by simp only [books.paying.US]
-  by_cases h : c = books.paying.US
+theorem of_eq (c : Usize) : books.taxes.paying.of c = Result.ok (payingOf c.val) := by
+  unfold books.taxes.paying.of books.taxes.paying.us books.taxes.paying.canada books.taxes.paying.quarter payingOf
+  have hus : books.taxes.paying.US = 0#usize := by simp only [books.taxes.paying.US]
+  by_cases h : c = books.taxes.paying.US
   · rw [h, hus]
     simp
   · have : c.val ≠ 0 := fun e => h (by rw [hus]; apply UScalar.eq_of_val_eq; rw [e]; rfl)
@@ -539,11 +539,11 @@ theorem fall_due_val (owing : books.ledger.Owing) (annual : books.ledger.Annual)
     · have : month.val ≠ 1 := fun e => h (UScalar.eq_of_val_eq (by rw [e]; rfl))
       simp [h, this]
   simp only [bind_ok]
-  generalize hw2 : (if month = books.paying.ASSESSED_IN then _ else _ : Result books.ledger.Owing) = second
+  generalize hw2 : (if month = books.taxes.paying.ASSESSED_IN then _ else _ : Result books.ledger.Owing) = second
   obtain ⟨owing2, rfl, h2⟩ : ∃ o, second = Result.ok o ∧ o = prepared owing month.val := by
     rw [← hw2]; unfold prepared; rw [← h1]
-    have ha : books.paying.ASSESSED_IN = 2#u32 := by simp only [books.paying.ASSESSED_IN]
-    by_cases h : month = books.paying.ASSESSED_IN
+    have ha : books.taxes.paying.ASSESSED_IN = 2#u32 := by simp only [books.taxes.paying.ASSESSED_IN]
+    by_cases h : month = books.taxes.paying.ASSESSED_IN
     · have : month.val = 2 := by rw [h, ha]; rfl
       simp only [eq_true h, eq_true this, ite_true]
       by_cases hb : owing1.before.assessed = true

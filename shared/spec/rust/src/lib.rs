@@ -761,7 +761,7 @@ pub mod decide;
 pub mod ledger;
 pub mod lots;
 pub mod month;
-pub mod paying;
+pub use taxes::paying;
 pub mod postings;
 pub mod request;
 pub mod rounding;

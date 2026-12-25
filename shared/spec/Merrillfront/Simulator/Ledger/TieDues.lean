@@ -460,9 +460,9 @@ theorem opening_owing_spec (m : U32) (p : books.ledger.Position) :
   rename_i c1 c2
   have hm1 : 1 ≤ m.val := by have : (1#u32).val ≤ m.val := not_lt.mp c1; simpa using this
   have hm12 : m.val ≤ 12 := by have : m.val ≤ (12#u32).val := not_lt.mp c2; simpa using this
-  have us : books.paying.US.val = 0 := by simp [books.paying.US]
-  have ca : books.paying.CANADA.val = 1 := by simp [books.paying.CANADA]
-  simp only [ix2 _ books.paying.US (by omega), ix2 _ books.paying.CANADA (by omega), us, ca, bind_ok]
+  have us : books.taxes.paying.US.val = 0 := by simp [books.taxes.paying.US]
+  have ca : books.taxes.paying.CANADA.val = 1 := by simp [books.taxes.paying.CANADA]
+  simp only [ix2 _ books.taxes.paying.US (by omega), ix2 _ books.taxes.paying.CANADA (by omega), us, ca, bind_ok]
   step with opening_left_spec as ⟨ru, _, hru⟩
   rcases ru with lu | fu
   swap
@@ -475,9 +475,9 @@ theorem opening_owing_spec (m : U32) (p : books.ledger.Position) :
   · simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
   obtain ⟨hlc, htc, hnc⟩ := hrc lc rfl
   simp only [bind_ok]
-  have hc : books.paying.CANADA ≠ books.paying.US := by simp [books.paying.US, books.paying.CANADA]
-  simp only [books.paying.of, books.paying.us, books.paying.canada, books.paying.quarter, hc, ↓reduceIte,
-    bind_ok, books.paying.ASSESSED_IN]
+  have hc : books.taxes.paying.CANADA ≠ books.taxes.paying.US := by simp [books.taxes.paying.US, books.taxes.paying.CANADA]
+  simp only [books.taxes.paying.of, books.taxes.paying.us, books.taxes.paying.canada, books.taxes.paying.quarter, hc, ↓reduceIte,
+    bind_ok, books.taxes.paying.ASSESSED_IN]
   have left_k : ∀ k : Fin 2, ((Array.make 2#usize [lu, lc] (by simp)).val[k.val]!).val =
       (p.tax.val[k.val]!).val - (p.withheld.val[k.val]!).val ∧ (p.next.val[k.val]!).val ≤ 2 ^ 63 - 1 ∧
         -2 ^ 63 < (p.tax.val[k.val]!).val := by
@@ -543,9 +543,9 @@ theorem opening_owing_ok (m : U32) (p : books.ledger.Position) (hf : OpeningFits
   unfold books.ledger.opening_owing
   have c1 : ¬ m < 1#u32 := by scalar_tac
   have c2 : ¬ m > 12#u32 := by scalar_tac
-  have us : books.paying.US.val = 0 := by simp [books.paying.US]
-  have ca : books.paying.CANADA.val = 1 := by simp [books.paying.CANADA]
-  simp only [c1, c2, ↓reduceIte, ix2 _ books.paying.US (by omega), ix2 _ books.paying.CANADA (by omega), us,
+  have us : books.taxes.paying.US.val = 0 := by simp [books.taxes.paying.US]
+  have ca : books.taxes.paying.CANADA.val = 1 := by simp [books.taxes.paying.CANADA]
+  simp only [c1, c2, ↓reduceIte, ix2 _ books.taxes.paying.US (by omega), ix2 _ books.taxes.paying.CANADA (by omega), us,
     ca, bind_ok]
   step with opening_left_spec as ⟨ru, hru, _⟩
   obtain ⟨lu, rfl⟩ := hru (fits 0)
@@ -553,9 +553,9 @@ theorem opening_owing_ok (m : U32) (p : books.ledger.Position) (hf : OpeningFits
   step with opening_left_spec as ⟨rc, hrc, _⟩
   obtain ⟨lc, rfl⟩ := hrc (fits 1)
   simp only [bind_ok]
-  have hc : books.paying.CANADA ≠ books.paying.US := by simp [books.paying.US, books.paying.CANADA]
-  simp only [books.paying.of, books.paying.us, books.paying.canada, books.paying.quarter, hc, ↓reduceIte,
-    bind_ok, books.paying.ASSESSED_IN]
+  have hc : books.taxes.paying.CANADA ≠ books.taxes.paying.US := by simp [books.taxes.paying.US, books.taxes.paying.CANADA]
+  simp only [books.taxes.paying.of, books.taxes.paying.us, books.taxes.paying.canada, books.taxes.paying.quarter, hc, ↓reduceIte,
+    bind_ok, books.taxes.paying.ASSESSED_IN]
   have jan' : m = 1#u32 → p.paid_this_year.val[0]! = 0#u64 ∧ p.paid_this_year.val[1]! = 0#u64 := by
     intro e
     have e' : m.val = 1 := by rw [e]; rfl

@@ -90,8 +90,8 @@ theorem begin_month_estimate {A : Type} (AI : books.ledger.Engine A) (st : books
           | .Ok (_, e) => .ok (.Ok (), { st with estimate := e })
           | .Err f => .ok (.Err f, st)
       else .ok (.Ok (), st) := by
-  have us : (books.paying.US).val = 0 := by simp only [books.paying.US]; rfl
-  have ca : (books.paying.CANADA).val = 1 := by simp only [books.paying.CANADA]; rfl
+  have us : (books.taxes.paying.US).val = 0 := by simp only [books.taxes.paying.US]; rfl
+  have ca : (books.taxes.paying.CANADA).val = 1 := by simp only [books.taxes.paying.CANADA]; rfl
   unfold books.ledger.estimate_ahead falling
   rw [month_of_eq]
   simp only [bind_ok, DuesFall.of_eq, us, ca, instalment_in_eq]

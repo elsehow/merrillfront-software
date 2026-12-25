@@ -338,8 +338,8 @@ theorem record_facts_spec (annual : books.ledger.Annual) (who : Usize) (hw : who
           facts.governmental_usd.val fx.val)
         (creditOf uu.val uc.val cu.val cc.val fx.val) p ⦄ := by
   unfold books.ledger.record_facts
-  simp only [show books.paying.US = 0#usize by unfold books.paying.US; rfl,
-    show books.paying.CANADA = 1#usize by unfold books.paying.CANADA; rfl,
+  simp only [show books.taxes.paying.US = 0#usize by unfold books.taxes.paying.US; rfl,
+    show books.taxes.paying.CANADA = 1#usize by unfold books.taxes.paying.CANADA; rfl,
     ix0 _ hf, ix1 _ hf, ix0 _ h0, ix1 _ h0, ix0 _ h1, ix1 _ h1, bind_ok]
   step*
   all_goals subst_vars
@@ -570,7 +570,7 @@ theorem distribute_spec (annual : books.ledger.Annual) (payee : Option Usize)
         rowsOf p.2.benefits = run.2.1 ∧ rowsOf p.2.withheld = run.2.2 ∧
         rowsOf p.2.leave = rowsOf annual.leave ⦄ := by
   unfold books.ledger.distribute
-  simp only [show books.paying.CANADA = 1#usize by unfold books.paying.CANADA; rfl]
+  simp only [show books.taxes.paying.CANADA = 1#usize by unfold books.taxes.paying.CANADA; rfl]
   step*
   all_goals subst_vars
   all_goals simp only [reduceCtorEq, false_and, or_false, false_or] at *

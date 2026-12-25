@@ -20,8 +20,8 @@ namespace Merrillfront.Simulator.Ledger.Dues
 open Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.Journal
 
 theorem share_of_spec (share base : U64) :
-    books.paying.share_of share base ⦃ _ => True ⦄ := by
-  unfold books.paying.share_of
+    books.taxes.paying.share_of share base ⦃ _ => True ⦄ := by
+  unfold books.taxes.paying.share_of
   simp only [lift, bind_ok]
   have h1 := Year.up128 share
   have h2 := Year.up128 base
@@ -46,7 +46,7 @@ theorem capped (shares : I128) (cap : U64) :
   · have : ¬ shares.val < cap.val := by rw [← hc]; exact hlt
     exact ⟨UScalar.hcast .I128 cap, by simp [hlt], by rw [hc]; omega⟩
 
-theorem instalments_loop_spec (a : Array U64 2#usize) (a1 : Array books.paying.Instalment 4#usize)
+theorem instalments_loop_spec (a : Array U64 2#usize) (a1 : Array books.taxes.paying.Instalment 4#usize)
     (country : Usize) (hc : country.val < 2) (next : Bool) (month : U32) (cap : U64) (credited : I128)
     (hcr : 0 ≤ credited.val) (shares total : I128) (i : Usize) (hi : i.val ≤ 4)
     (hs : 0 ≤ shares.val ∧ shares.val ≤ i.val * 2 ^ 64)
@@ -96,7 +96,7 @@ theorem instalments_loop_spec (a : Array U64 2#usize) (a1 : Array books.paying.I
   · simp only
     exact ⟨hi, hs.1, hs.2, ht.1, ht.2⟩
 
-theorem instalments_spec (dues : books.ledger.Dues) (law : books.paying.Paying) (country : Usize)
+theorem instalments_spec (dues : books.ledger.Dues) (law : books.taxes.paying.Paying) (country : Usize)
     (hc : country.val < 2) (next : Bool) (month : U32) (withheld cap : U64) :
     books.ledger.instalments dues law country next month withheld cap ⦃ r =>
       0 ≤ r.1.val ∧ r.1.val ≤ 2 ^ 69 ⦄ := by
@@ -131,15 +131,15 @@ theorem instalments_spec (dues : books.ledger.Dues) (law : books.paying.Paying) 
 
 attribute [local step] instalments_spec
 
-theorem of_spec (country : Usize) : books.paying.of country ⦃ _ => True ⦄ := by
-  unfold books.paying.of books.paying.us books.paying.canada books.paying.quarter
+theorem of_spec (country : Usize) : books.taxes.paying.of country ⦃ _ => True ⦄ := by
+  unfold books.taxes.paying.of books.taxes.paying.us books.taxes.paying.canada books.taxes.paying.quarter
   split <;> simp
 
 attribute [local step] of_spec
 
 /-- **A closed year's estimate, exactly** (`ledger::estimate_of`): what its close left, with what was
 withheld if the law counts it, never below nothing and at most the largest `u64`. -/
-theorem estimate_of_val (law : books.paying.Paying) (left : I64) (withheld : U64) :
+theorem estimate_of_val (law : books.taxes.paying.Paying) (left : I64) (withheld : U64) :
     books.ledger.estimate_of law left withheld ⦃ r =>
       r.val = min (2 ^ 64 - 1) (left.val + if law.counts_withheld then (withheld.val : ℤ) else 0).toNat ⦄ := by
   unfold books.ledger.estimate_of
@@ -186,7 +186,7 @@ theorem estimate_of_val (law : books.paying.Paying) (left : I64) (withheld : U64
         Int.emod_eq_of_lt h0' (by simp only [UScalarTy.numBits]; omega)
       rw [e]
 
-theorem estimate_of_spec (law : books.paying.Paying) (left : I64) (withheld : U64) :
+theorem estimate_of_spec (law : books.taxes.paying.Paying) (left : I64) (withheld : U64) :
     books.ledger.estimate_of law left withheld ⦃ _ => True ⦄ :=
   WP.spec_mono (estimate_of_val law left withheld) (fun _ _ => trivial)
 
@@ -247,7 +247,7 @@ theorem fall_due_spec (owing : books.ledger.Owing) (annual : books.ledger.Annual
   obtain ⟨owing1, rfl⟩ : ∃ o, first = Result.ok o := by
     rw [← hw]; split <;> exact ⟨_, rfl⟩
   simp only [bind_ok]
-  generalize hw2 : (if month = books.paying.ASSESSED_IN then _ else _ : Result books.ledger.Owing) = second
+  generalize hw2 : (if month = books.taxes.paying.ASSESSED_IN then _ else _ : Result books.ledger.Owing) = second
   obtain ⟨owing2, rfl⟩ : ∃ o, second = Result.ok o := by
     rw [← hw2]; split
     · split

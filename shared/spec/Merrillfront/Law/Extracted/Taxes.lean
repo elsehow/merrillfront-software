@@ -38,7 +38,7 @@ structure returns.sales.Sale where
   loss_rule : returns.sales.LossRule
 
 /-- [taxes::Date]
-    Source: 'src/lib.rs', lines 225:0-229:1
+    Source: 'src/lib.rs', lines 226:0-230:1
     Visibility: public -/
 structure Date where
   year : Std.U128
@@ -101,7 +101,7 @@ structure account.Assessment where
   kept : alloc.vec.Vec account.Kept
 
 /-- [taxes::Wrapper]
-    Source: 'src/lib.rs', lines 233:0-242:1
+    Source: 'src/lib.rs', lines 234:0-243:1
     Visibility: public -/
 @[discriminant isize]
 inductive Wrapper where
@@ -141,7 +141,7 @@ def account.WRAPPERS : Array Wrapper 7#usize :=
 @[global_simps, irreducible] def account.HSA : Std.Usize := 6#usize
 
 /-- [taxes::Shelters]
-    Source: 'src/lib.rs', lines 265:0-274:1
+    Source: 'src/lib.rs', lines 266:0-275:1
     Visibility: public -/
 structure Shelters where
   ordinary : Bool
@@ -263,7 +263,7 @@ def account.died_last_year
   account.died_last_year_loop owners year 0#usize
 
 /-- [taxes::loss]:
-    Source: 'src/lib.rs', lines 112:0-118:1
+    Source: 'src/lib.rs', lines 113:0-119:1
     Visibility: public -/
 def loss (gain : Std.I128) : Result Std.U128 := do
   if gain < 0#i128
@@ -272,7 +272,7 @@ def loss (gain : Std.I128) : Result Std.U128 := do
   else ok 0#u128
 
 /-- [taxes::to_nat]:
-    Source: 'src/lib.rs', lines 96:0-102:1
+    Source: 'src/lib.rs', lines 97:0-103:1
     Visibility: public -/
 def to_nat (gain : Std.I128) : Result Std.U128 := do
   if gain > 0#i128
@@ -331,7 +331,7 @@ def account.size (gain : Std.I128) : Result Std.U128 := do
   i + i1
 
 /-- [taxes::Gift]
-    Source: 'src/lib.rs', lines 321:0-324:1
+    Source: 'src/lib.rs', lines 322:0-325:1
     Visibility: public -/
 @[discriminant isize]
 inductive Gift where
@@ -339,14 +339,14 @@ inductive Gift where
 | Securities : Std.I128 → Gift
 
 /-- [taxes::Deferral]
-    Source: 'src/lib.rs', lines 313:0-316:1
+    Source: 'src/lib.rs', lines 314:0-317:1
     Visibility: public -/
 structure Deferral where
   plan : Std.Usize
   amount : Std.U128
 
 /-- [taxes::Program]
-    Source: 'src/lib.rs', lines 292:0-296:1
+    Source: 'src/lib.rs', lines 293:0-297:1
     Visibility: public -/
 @[discriminant isize]
 inductive Program where
@@ -355,7 +355,7 @@ inductive Program where
 | Oas : Program
 
 /-- [taxes::Item]
-    Source: 'src/lib.rs', lines 300:0-309:1
+    Source: 'src/lib.rs', lines 301:0-310:1
     Visibility: public -/
 @[discriminant isize]
 inductive Item where
@@ -367,7 +367,7 @@ inductive Item where
 | QualifyingTopUp : Item
 
 /-- [taxes::Flow]
-    Source: 'src/lib.rs', lines 328:0-334:1
+    Source: 'src/lib.rs', lines 329:0-335:1
     Visibility: public -/
 @[discriminant isize]
 inductive Flow where
@@ -378,7 +378,7 @@ inductive Flow where
 | Given : Gift → Flow
 
 /-- [taxes::Payment]
-    Source: 'src/lib.rs', lines 338:0-344:1
+    Source: 'src/lib.rs', lines 339:0-345:1
     Visibility: public -/
 structure Payment where
   person : Std.Usize
@@ -403,7 +403,7 @@ def account.push_payment
   else ok paid
 
 /-- [taxes::min]:
-    Source: 'src/lib.rs', lines 79:0-85:1
+    Source: 'src/lib.rs', lines 80:0-86:1
     Visibility: public -/
 def min (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a <= b
@@ -411,7 +411,7 @@ def min (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   else ok b
 
 /-- [taxes::sub]:
-    Source: 'src/lib.rs', lines 61:0-67:1
+    Source: 'src/lib.rs', lines 62:0-68:1
     Visibility: public -/
 def sub (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a < b
@@ -436,7 +436,7 @@ def account.push_income
   account.push_payment paid2 p date account.HSA i1 (Flow.Earned item)
 
 /-- [taxes::Realized]
-    Source: 'src/lib.rs', lines 349:0-353:1
+    Source: 'src/lib.rs', lines 350:0-354:1
     Visibility: public -/
 structure Realized where
   date : Date
@@ -513,7 +513,7 @@ structure us.Carried where
   room : Std.U128
 
 /-- [taxes::copy_list]: loop body 0:
-    Source: 'src/lib.rs', lines 385:4-388:5
+    Source: 'src/lib.rs', lines 386:4-389:5
     Visibility: public -/
 @[rust_loop_body]
 def copy_list_loop.body
@@ -532,7 +532,7 @@ def copy_list_loop.body
   else ok (done out)
 
 /-- [taxes::copy_list]: loop 0:
-    Source: 'src/lib.rs', lines 385:4-388:5
+    Source: 'src/lib.rs', lines 386:4-389:5
     Visibility: public -/
 @[rust_loop]
 def copy_list_loop
@@ -544,7 +544,7 @@ def copy_list_loop
     (out, i)
 
 /-- [taxes::copy_list]:
-    Source: 'src/lib.rs', lines 382:0-390:1
+    Source: 'src/lib.rs', lines 383:0-391:1
     Visibility: public -/
 @[reducible]
 def copy_list
@@ -601,7 +601,7 @@ def returns.zeros (n : Std.Usize) : Result (alloc.vec.Vec Std.U128) := do
   returns.zeros_loop n (alloc.vec.Vec.new Std.U128) 0#usize
 
 /-- [taxes::PerSource]
-    Source: 'src/lib.rs', lines 172:0-176:1
+    Source: 'src/lib.rs', lines 173:0-177:1
     Visibility: public -/
 structure PerSource (T : Type _) where
   us : T
@@ -688,14 +688,14 @@ structure returns.GiftClaim where
   up_to : Option Std.U128
 
 /-- [taxes::Legal]
-    Source: 'src/lib.rs', lines 376:0-379:1
+    Source: 'src/lib.rs', lines 377:0-380:1
     Visibility: public -/
 structure Legal where
   taxes : Bool
   spouse : Option Std.Usize
 
 /-- [taxes::Status]
-    Source: 'src/lib.rs', lines 357:0-363:1
+    Source: 'src/lib.rs', lines 358:0-364:1
     Visibility: public -/
 structure Status where
   us_citizen : Bool
@@ -705,7 +705,7 @@ structure Status where
   common_law : Bool
 
 /-- [taxes::Facts]
-    Source: 'src/lib.rs', lines 367:0-371:1
+    Source: 'src/lib.rs', lines 368:0-372:1
     Visibility: public -/
 structure Facts where
   member : Bool
@@ -1538,7 +1538,7 @@ inductive us.Category where
 | General : us.Category
 
 /-- [taxes::Source]
-    Source: 'src/lib.rs', lines 133:0-137:1
+    Source: 'src/lib.rs', lines 134:0-138:1
     Visibility: public -/
 @[discriminant isize]
 inductive Source where
@@ -1558,7 +1558,7 @@ structure us.Distribution where
   source : Source
 
 /-- [taxes::Income]
-    Source: 'src/lib.rs', lines 204:0-211:1
+    Source: 'src/lib.rs', lines 205:0-212:1
     Visibility: public -/
 structure Income where
   wages : PerSource Std.U128
@@ -1718,7 +1718,8 @@ def returns.refund (r : returns.Returns) : Result Std.U128 := do
   returns.refund_loop0 r 0#u128 0#usize
 
 /-- [taxes::account::net_due]: loop body 0:
-    Source: 'src/account.rs', lines 458:4-461:5 -/
+    Source: 'src/account.rs', lines 458:4-461:5
+    Visibility: public -/
 @[rust_loop_body]
 def account.net_due_loop0.body
   (r : returns.Returns) (owed : Std.U128) (i : Std.Usize) :
@@ -1739,7 +1740,8 @@ def account.net_due_loop0.body
   else ok (done (r.us, r.canada, r.carried, r.sources, owed))
 
 /-- [taxes::account::net_due]: loop 0:
-    Source: 'src/account.rs', lines 458:4-461:5 -/
+    Source: 'src/account.rs', lines 458:4-461:5
+    Visibility: public -/
 @[rust_loop]
 def account.net_due_loop0
   (r : returns.Returns) (owed : Std.U128) (i : Std.Usize) :
@@ -1752,7 +1754,8 @@ def account.net_due_loop0
     (owed, i)
 
 /-- [taxes::account::net_due]: loop body 1:
-    Source: 'src/account.rs', lines 464:4-468:5 -/
+    Source: 'src/account.rs', lines 464:4-468:5
+    Visibility: public -/
 @[rust_loop_body]
 def account.net_due_loop1.body
   (v : alloc.vec.Vec returns.CanadaReturn) (canadian : Std.U128)
@@ -1774,7 +1777,8 @@ def account.net_due_loop1.body
   else ok (done canadian)
 
 /-- [taxes::account::net_due]: loop 1:
-    Source: 'src/account.rs', lines 464:4-468:5 -/
+    Source: 'src/account.rs', lines 464:4-468:5
+    Visibility: public -/
 @[rust_loop]
 def account.net_due_loop1
   (v : alloc.vec.Vec returns.CanadaReturn) (canadian : Std.U128)
@@ -1786,7 +1790,8 @@ def account.net_due_loop1
     (canadian, j)
 
 /-- [taxes::account::net_due]:
-    Source: 'src/account.rs', lines 455:0-470:1 -/
+    Source: 'src/account.rs', lines 455:0-470:1
+    Visibility: public -/
 def account.net_due (r : returns.Returns) : Result (Std.I128 × Std.I128) := do
   let (v, v1, v2, v3, owed) ← account.net_due_loop0 r 0#u128 0#usize
   let canadian ← account.net_due_loop1 v1 0#u128 0#usize
@@ -2354,7 +2359,7 @@ def schedule.absorb_both
   ok ((left_a, left_b), rooms1)
 
 /-- [taxes::list_sum]:
-    Source: 'src/lib.rs', lines 393:0-399:1
+    Source: 'src/lib.rs', lines 394:0-400:1
     Visibility: public -/
 def list_sum
   (v : alloc.vec.Vec Std.U128) (i : Std.Usize) : Result Std.U128 := do
@@ -2925,7 +2930,7 @@ structure us.Limit where
   income : us.PerCategory (PerSource Std.U128)
 
 /-- [taxes::div]:
-    Source: 'src/lib.rs', lines 71:0-77:1
+    Source: 'src/lib.rs', lines 72:0-78:1
     Visibility: public -/
 def div (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if b = 0#u128
@@ -3408,7 +3413,7 @@ def us.amt_counted_part
   us.counted s.top s1 i i1 part
 
 /-- [taxes::all_sources]:
-    Source: 'src/lib.rs', lines 197:0-199:1
+    Source: 'src/lib.rs', lines 198:0-200:1
     Visibility: public -/
 def all_sources (x : PerSource Std.U128) : Result Std.U128 := do
   let i ← x.us + x.canada
@@ -3431,7 +3436,7 @@ def us.in_category
   | us.Category.General => ok x.general
 
 /-- [taxes::at]:
-    Source: 'src/lib.rs', lines 179:0-185:1
+    Source: 'src/lib.rs', lines 180:0-186:1
     Visibility: public -/
 def «at» {T : Type _} (x : PerSource T) (s : Source) : Result T := do
   match s with
@@ -3614,7 +3619,7 @@ def us.same_category (a : us.Category) (b : us.Category) : Result Bool := do
     | us.Category.General => ok true
 
 /-- [taxes::source_index]:
-    Source: 'src/lib.rs', lines 157:0-163:1
+    Source: 'src/lib.rs', lines 158:0-164:1
     Visibility: public -/
 def source_index (s : Source) : Result Std.U8 := do
   match s with
@@ -3623,7 +3628,7 @@ def source_index (s : Source) : Result Std.U8 := do
   | Source.Resourced => ok 2#u8
 
 /-- [taxes::same_source]:
-    Source: 'src/lib.rs', lines 166:0-168:1
+    Source: 'src/lib.rs', lines 167:0-169:1
     Visibility: public -/
 def same_source (a : Source) (b : Source) : Result Bool := do
   let i ← source_index a
@@ -4518,7 +4523,7 @@ def us.ira_at (l : us.Limits) (age : Std.U128) : Result Std.U128 := do
   l.ira + i
 
 /-- [taxes::nothing]:
-    Source: 'src/lib.rs', lines 188:0-194:1
+    Source: 'src/lib.rs', lines 189:0-195:1
     Visibility: public -/
 def nothing : Result (PerSource Std.U128) := do
   ok { us := 0#u128, canada := 0#u128, resourced := 0#u128 }
@@ -5242,7 +5247,7 @@ def returns.gain_sources
   else ok { us := i, canada := i1, resourced := 0#u128 }
 
 /-- [taxes::Kind]
-    Source: 'src/lib.rs', lines 122:0-129:1
+    Source: 'src/lib.rs', lines 123:0-130:1
     Visibility: public -/
 @[discriminant isize]
 inductive Kind where
@@ -5512,7 +5517,7 @@ def returns.deferred_of
   | Flow.Given _ => ok none
 
 /-- [taxes::kind_index]:
-    Source: 'src/lib.rs', lines 140:0-149:1
+    Source: 'src/lib.rs', lines 141:0-150:1
     Visibility: public -/
 def kind_index (k : Kind) : Result Std.U8 := do
   match k with
@@ -5524,7 +5529,7 @@ def kind_index (k : Kind) : Result Std.U8 := do
   | Kind.Benefits => ok 5#u8
 
 /-- [taxes::same_kind]:
-    Source: 'src/lib.rs', lines 152:0-154:1
+    Source: 'src/lib.rs', lines 153:0-155:1
     Visibility: public -/
 def same_kind (a : Kind) (b : Kind) : Result Bool := do
   let i ← kind_index a
@@ -6089,7 +6094,7 @@ def returns.us_received
     }
 
 /-- [taxes::wrapper_index]:
-    Source: 'src/lib.rs', lines 245:0-256:1
+    Source: 'src/lib.rs', lines 246:0-257:1
     Visibility: public -/
 def wrapper_index (w : Wrapper) : Result Std.U8 := do
   match w with
@@ -6103,7 +6108,7 @@ def wrapper_index (w : Wrapper) : Result Std.U8 := do
   | Wrapper.Governmental => ok 7#u8
 
 /-- [taxes::same_wrapper]:
-    Source: 'src/lib.rs', lines 259:0-261:1
+    Source: 'src/lib.rs', lines 260:0-262:1
     Visibility: public -/
 def same_wrapper (a : Wrapper) (b : Wrapper) : Result Bool := do
   let i ← wrapper_index a
@@ -7123,7 +7128,7 @@ def canada.provincial_carryover
   i2 / 1000#u128
 
 /-- [taxes::max]:
-    Source: 'src/lib.rs', lines 87:0-93:1
+    Source: 'src/lib.rs', lines 88:0-94:1
     Visibility: public -/
 def max (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a <= b
@@ -8124,7 +8129,7 @@ def returns.us_tax
     returns.FromUs) 0#usize
 
 /-- [taxes::income_total]:
-    Source: 'src/lib.rs', lines 214:0-221:1
+    Source: 'src/lib.rs', lines 215:0-222:1
     Visibility: public -/
 def income_total (i : Income) : Result Std.U128 := do
   let i1 ← all_sources i.wages
@@ -8180,7 +8185,7 @@ def returns.canada_paid_sources
   ok { us := i, canada := i1, resourced := i2 }
 
 /-- [taxes::shelters]:
-    Source: 'src/lib.rs', lines 277:0-288:1
+    Source: 'src/lib.rs', lines 278:0-289:1
     Visibility: public -/
 def shelters (s : Shelters) (w : Wrapper) : Result Bool := do
   match w with
@@ -10802,12 +10807,393 @@ def holding.inherited_holding_start (death : Date) : Result (Option Date) := do
          ok (some d)
 
 /-- [taxes::signed]:
-    Source: 'src/lib.rs', lines 105:0-109:1
+    Source: 'src/lib.rs', lines 106:0-110:1
     Visibility: public -/
 def signed (x : Std.U128) : Result Std.I128 := do
   let gain ← lift (UScalar.hcast .I128 x)
   massert (0#i128 <= gain)
   ok gain
+
+/-- [taxes::{impl core::clone::Clone for taxes::PerSource<T>}::clone]:
+    Source: 'src/lib.rs', lines 172:9-172:14
+    Visibility: public -/
+def PerSource.Insts.CoreCloneClone.clone
+  {T : Type _} (corecloneCloneInst : core.clone.Clone T) (self : PerSource T) :
+  Result (PerSource T)
+  := do
+  let t ← corecloneCloneInst.clone self.us
+  let t1 ← corecloneCloneInst.clone self.canada
+  let t2 ← corecloneCloneInst.clone self.resourced
+  ok { us := t, canada := t1, resourced := t2 }
+
+/-- Trait implementation: [taxes::{impl core::clone::Clone for taxes::PerSource<T>}]
+    Source: 'src/lib.rs', lines 172:9-172:14 -/
+@[reducible]
+def PerSource.Insts.CoreCloneClone {T : Type _} (corecloneCloneInst :
+  core.clone.Clone T) : core.clone.Clone (PerSource T) := {
+  clone := PerSource.Insts.CoreCloneClone.clone corecloneCloneInst
+}
+
+/-- [taxes::{impl core::clone::Clone for taxes::Wrapper}::clone]:
+    Source: 'src/lib.rs', lines 233:9-233:14
+    Visibility: public -/
+def Wrapper.Insts.CoreCloneClone.clone (self : Wrapper) : Result Wrapper := do
+  ok self
+
+/-- [taxes::{impl core::clone::Clone for taxes::Payment}::clone]:
+    Source: 'src/lib.rs', lines 338:9-338:14
+    Visibility: public -/
+def Payment.Insts.CoreCloneClone.clone (self : Payment) : Result Payment := do
+  ok self
+
+/-- [taxes::paying::US]
+    Source: 'src/paying.rs', lines 8:0-8:24
+    Visibility: public -/
+@[global_simps, irreducible] def paying.US : Std.Usize := 0#usize
+
+/-- [taxes::paying::CANADA]
+    Source: 'src/paying.rs', lines 10:0-10:28
+    Visibility: public -/
+@[global_simps, irreducible] def paying.CANADA : Std.Usize := 1#usize
+
+/-- [taxes::paying::ASSESSED_IN]
+    Source: 'src/paying.rs', lines 15:0-15:31
+    Visibility: public -/
+@[global_simps, irreducible] def paying.ASSESSED_IN : Std.U32 := 2#u32
+
+/-- [taxes::paying::Payday]
+    Source: 'src/paying.rs', lines 20:0-24:1
+    Visibility: public -/
+structure paying.Payday where
+  next : Bool
+  month : Std.U32
+  day : Std.U32
+
+/-- [taxes::paying::{impl core::clone::Clone for taxes::paying::Payday}::clone]:
+    Source: 'src/paying.rs', lines 19:9-19:14
+    Visibility: public -/
+def paying.Payday.Insts.CoreCloneClone.clone
+  (self : paying.Payday) : Result paying.Payday := do
+  ok self
+
+/-- Trait implementation: [taxes::paying::{impl core::clone::Clone for taxes::paying::Payday}]
+    Source: 'src/paying.rs', lines 19:9-19:14 -/
+@[reducible]
+def paying.Payday.Insts.CoreCloneClone : core.clone.Clone paying.Payday := {
+  clone := paying.Payday.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [taxes::paying::{impl core::marker::Copy for taxes::paying::Payday}]
+    Source: 'src/paying.rs', lines 19:16-19:20 -/
+@[reducible]
+def paying.Payday.Insts.CoreMarkerCopy : core.marker.Copy paying.Payday := {
+  cloneInst := paying.Payday.Insts.CoreCloneClone
+}
+
+/-- [taxes::paying::{impl core::fmt::Debug for taxes::paying::Payday}::fmt]:
+    Source: 'src/paying.rs', lines 19:22-19:27
+    Visibility: public -/
+def paying.Payday.Insts.CoreFmtDebug.fmt
+  (self : paying.Payday) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugBool self.next
+  let dyn1 := Dyn.mk _ core.fmt.DebugU32 self.month
+  let dyn2 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) self.day
+  core.fmt.Formatter.debug_struct_field3_finish f (toStr
+    "Payday next month day") dyn dyn1 dyn2
+
+/-- Trait implementation: [taxes::paying::{impl core::fmt::Debug for taxes::paying::Payday}]
+    Source: 'src/paying.rs', lines 19:22-19:27 -/
+@[reducible]
+def paying.Payday.Insts.CoreFmtDebug : core.fmt.Debug paying.Payday := {
+  fmt := paying.Payday.Insts.CoreFmtDebug.fmt
+}
+
+/-- [taxes::paying::{impl core::cmp::PartialEq<taxes::paying::Payday> for taxes::paying::Payday}::eq]:
+    Source: 'src/paying.rs', lines 19:29-19:38
+    Visibility: public -/
+def paying.Payday.Insts.CoreCmpPartialEqPayday.eq
+  (self : paying.Payday) (other : paying.Payday) : Result Bool := do
+  if self.next = other.next
+  then if self.month = other.month
+       then ok (self.day = other.day)
+       else ok false
+  else ok false
+
+/-- Trait implementation: [taxes::paying::{impl core::cmp::PartialEq<taxes::paying::Payday> for taxes::paying::Payday}]
+    Source: 'src/paying.rs', lines 19:29-19:38 -/
+@[reducible]
+def paying.Payday.Insts.CoreCmpPartialEqPayday : core.cmp.PartialEq
+  paying.Payday paying.Payday := {
+  eq := paying.Payday.Insts.CoreCmpPartialEqPayday.eq
+}
+
+/-- Trait implementation: [taxes::paying::{impl core::marker::StructuralPartialEq for taxes::paying::Payday}]
+    Source: 'src/paying.rs', lines 19:29-19:38 -/
+@[reducible]
+def paying.Payday.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq paying.Payday := {
+}
+
+/-- [taxes::paying::{impl core::cmp::Eq for taxes::paying::Payday}::assert_fields_are_eq]:
+    Source: 'src/paying.rs', lines 19:40-19:42
+    Visibility: public -/
+def paying.Payday.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : paying.Payday) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [taxes::paying::{impl core::cmp::Eq for taxes::paying::Payday}]
+    Source: 'src/paying.rs', lines 19:40-19:42 -/
+@[reducible]
+def paying.Payday.Insts.CoreCmpEq : core.cmp.Eq paying.Payday := {
+  partialEqInst := paying.Payday.Insts.CoreCmpPartialEqPayday
+  assert_fields_are_eq := paying.Payday.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [taxes::paying::Instalment]
+    Source: 'src/paying.rs', lines 29:0-32:1
+    Visibility: public -/
+structure paying.Instalment where
+  day : paying.Payday
+  share : Std.U64
+
+/-- [taxes::paying::{impl core::clone::Clone for taxes::paying::Instalment}::clone]:
+    Source: 'src/paying.rs', lines 28:9-28:14
+    Visibility: public -/
+def paying.Instalment.Insts.CoreCloneClone.clone
+  (self : paying.Instalment) : Result paying.Instalment := do
+  ok self
+
+/-- Trait implementation: [taxes::paying::{impl core::clone::Clone for taxes::paying::Instalment}]
+    Source: 'src/paying.rs', lines 28:9-28:14 -/
+@[reducible]
+def paying.Instalment.Insts.CoreCloneClone : core.clone.Clone paying.Instalment
+  := {
+  clone := paying.Instalment.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [taxes::paying::{impl core::marker::Copy for taxes::paying::Instalment}]
+    Source: 'src/paying.rs', lines 28:16-28:20 -/
+@[reducible]
+def paying.Instalment.Insts.CoreMarkerCopy : core.marker.Copy paying.Instalment
+  := {
+  cloneInst := paying.Instalment.Insts.CoreCloneClone
+}
+
+/-- [taxes::paying::{impl core::fmt::Debug for taxes::paying::Instalment}::fmt]:
+    Source: 'src/paying.rs', lines 28:22-28:27
+    Visibility: public -/
+def paying.Instalment.Insts.CoreFmtDebug.fmt
+  (self : paying.Instalment) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ paying.Payday.Insts.CoreFmtDebug self.day
+  let dyn1 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self.share
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "Instalment day share") dyn dyn1
+
+/-- Trait implementation: [taxes::paying::{impl core::fmt::Debug for taxes::paying::Instalment}]
+    Source: 'src/paying.rs', lines 28:22-28:27 -/
+@[reducible]
+def paying.Instalment.Insts.CoreFmtDebug : core.fmt.Debug paying.Instalment
+  := {
+  fmt := paying.Instalment.Insts.CoreFmtDebug.fmt
+}
+
+/-- [taxes::paying::{impl core::cmp::PartialEq<taxes::paying::Instalment> for taxes::paying::Instalment}::eq]:
+    Source: 'src/paying.rs', lines 28:29-28:38
+    Visibility: public -/
+def paying.Instalment.Insts.CoreCmpPartialEqInstalment.eq
+  (self : paying.Instalment) (other : paying.Instalment) : Result Bool := do
+  if self.share = other.share
+  then paying.Payday.Insts.CoreCmpPartialEqPayday.eq self.day other.day
+  else ok false
+
+/-- Trait implementation: [taxes::paying::{impl core::cmp::PartialEq<taxes::paying::Instalment> for taxes::paying::Instalment}]
+    Source: 'src/paying.rs', lines 28:29-28:38 -/
+@[reducible]
+def paying.Instalment.Insts.CoreCmpPartialEqInstalment : core.cmp.PartialEq
+  paying.Instalment paying.Instalment := {
+  eq := paying.Instalment.Insts.CoreCmpPartialEqInstalment.eq
+}
+
+/-- Trait implementation: [taxes::paying::{impl core::marker::StructuralPartialEq for taxes::paying::Instalment}]
+    Source: 'src/paying.rs', lines 28:29-28:38 -/
+@[reducible]
+def paying.Instalment.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq paying.Instalment := {
+}
+
+/-- [taxes::paying::{impl core::cmp::Eq for taxes::paying::Instalment}::assert_fields_are_eq]:
+    Source: 'src/paying.rs', lines 28:40-28:42
+    Visibility: public -/
+def paying.Instalment.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : paying.Instalment) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [taxes::paying::{impl core::cmp::Eq for taxes::paying::Instalment}]
+    Source: 'src/paying.rs', lines 28:40-28:42 -/
+@[reducible]
+def paying.Instalment.Insts.CoreCmpEq : core.cmp.Eq paying.Instalment := {
+  partialEqInst := paying.Instalment.Insts.CoreCmpPartialEqInstalment
+  assert_fields_are_eq :=
+    paying.Instalment.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [taxes::paying::Paying]
+    Source: 'src/paying.rs', lines 38:0-42:1
+    Visibility: public -/
+structure paying.Paying where
+  instalments : Array paying.Instalment 4#usize
+  due : paying.Payday
+  counts_withheld : Bool
+
+/-- [taxes::paying::{impl core::clone::Clone for taxes::paying::Paying}::clone]:
+    Source: 'src/paying.rs', lines 37:9-37:14
+    Visibility: public -/
+def paying.Paying.Insts.CoreCloneClone.clone
+  (self : paying.Paying) : Result paying.Paying := do
+  ok self
+
+/-- Trait implementation: [taxes::paying::{impl core::clone::Clone for taxes::paying::Paying}]
+    Source: 'src/paying.rs', lines 37:9-37:14 -/
+@[reducible]
+def paying.Paying.Insts.CoreCloneClone : core.clone.Clone paying.Paying := {
+  clone := paying.Paying.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [taxes::paying::{impl core::marker::Copy for taxes::paying::Paying}]
+    Source: 'src/paying.rs', lines 37:16-37:20 -/
+@[reducible]
+def paying.Paying.Insts.CoreMarkerCopy : core.marker.Copy paying.Paying := {
+  cloneInst := paying.Paying.Insts.CoreCloneClone
+}
+
+/-- [taxes::paying::{impl core::fmt::Debug for taxes::paying::Paying}::fmt]:
+    Source: 'src/paying.rs', lines 37:22-37:27
+    Visibility: public -/
+def paying.Paying.Insts.CoreFmtDebug.fmt
+  (self : paying.Paying) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn :=
+    Dyn.mk _ (Array.Insts.CoreFmtDebug 4#usize
+      paying.Instalment.Insts.CoreFmtDebug) self.instalments
+  let dyn1 := Dyn.mk _ paying.Payday.Insts.CoreFmtDebug self.due
+  let dyn2 :=
+    Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) self.counts_withheld
+  core.fmt.Formatter.debug_struct_field3_finish f (toStr
+    "Paying instalments due counts_withheld") dyn dyn1 dyn2
+
+/-- Trait implementation: [taxes::paying::{impl core::fmt::Debug for taxes::paying::Paying}]
+    Source: 'src/paying.rs', lines 37:22-37:27 -/
+@[reducible]
+def paying.Paying.Insts.CoreFmtDebug : core.fmt.Debug paying.Paying := {
+  fmt := paying.Paying.Insts.CoreFmtDebug.fmt
+}
+
+/-- [taxes::paying::{impl core::cmp::PartialEq<taxes::paying::Paying> for taxes::paying::Paying}::eq]:
+    Source: 'src/paying.rs', lines 37:29-37:38
+    Visibility: public -/
+def paying.Paying.Insts.CoreCmpPartialEqPaying.eq
+  (self : paying.Paying) (other : paying.Paying) : Result Bool := do
+  if self.counts_withheld = other.counts_withheld
+  then
+    let b ←
+      core.array.equality.PartialEqArray.eq
+        paying.Instalment.Insts.CoreCmpPartialEqInstalment self.instalments
+        other.instalments
+    if b
+    then paying.Payday.Insts.CoreCmpPartialEqPayday.eq self.due other.due
+    else ok false
+  else ok false
+
+/-- Trait implementation: [taxes::paying::{impl core::cmp::PartialEq<taxes::paying::Paying> for taxes::paying::Paying}]
+    Source: 'src/paying.rs', lines 37:29-37:38 -/
+@[reducible]
+def paying.Paying.Insts.CoreCmpPartialEqPaying : core.cmp.PartialEq
+  paying.Paying paying.Paying := {
+  eq := paying.Paying.Insts.CoreCmpPartialEqPaying.eq
+}
+
+/-- Trait implementation: [taxes::paying::{impl core::marker::StructuralPartialEq for taxes::paying::Paying}]
+    Source: 'src/paying.rs', lines 37:29-37:38 -/
+@[reducible]
+def paying.Paying.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq paying.Paying := {
+}
+
+/-- [taxes::paying::{impl core::cmp::Eq for taxes::paying::Paying}::assert_fields_are_eq]:
+    Source: 'src/paying.rs', lines 37:40-37:42
+    Visibility: public -/
+def paying.Paying.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : paying.Paying) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [taxes::paying::{impl core::cmp::Eq for taxes::paying::Paying}]
+    Source: 'src/paying.rs', lines 37:40-37:42 -/
+@[reducible]
+def paying.Paying.Insts.CoreCmpEq : core.cmp.Eq paying.Paying := {
+  partialEqInst := paying.Paying.Insts.CoreCmpPartialEqPaying
+  assert_fields_are_eq := paying.Paying.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [taxes::paying::quarter]:
+    Source: 'src/paying.rs', lines 45:0-50:1 -/
+def paying.quarter
+  (next : Bool) (month : Std.U32) (day : Std.U32) :
+  Result paying.Instalment
+  := do
+  ok { day := { next, month, day }, share := 250000#u64 }
+
+/-- [taxes::paying::us]:
+    Source: 'src/paying.rs', lines 56:0-71:1
+    Visibility: public -/
+def paying.us : Result paying.Paying := do
+  let i ← paying.quarter false 4#u32 15#u32
+  let i1 ← paying.quarter false 6#u32 15#u32
+  let i2 ← paying.quarter false 9#u32 15#u32
+  let i3 ← paying.quarter true 1#u32 15#u32
+  ok
+    {
+      instalments := (Array.make 4#usize [ i, i1, i2, i3 ]),
+      due := { next := true, month := 4#u32, day := 15#u32 },
+      counts_withheld := true
+    }
+
+/-- [taxes::paying::canada]:
+    Source: 'src/paying.rs', lines 77:0-92:1
+    Visibility: public -/
+def paying.canada : Result paying.Paying := do
+  let i ← paying.quarter false 3#u32 15#u32
+  let i1 ← paying.quarter false 6#u32 15#u32
+  let i2 ← paying.quarter false 9#u32 15#u32
+  let i3 ← paying.quarter false 12#u32 15#u32
+  ok
+    {
+      instalments := (Array.make 4#usize [ i, i1, i2, i3 ]),
+      due := { next := true, month := 4#u32, day := 30#u32 },
+      counts_withheld := false
+    }
+
+/-- [taxes::paying::of]:
+    Source: 'src/paying.rs', lines 95:0-101:1
+    Visibility: public -/
+def paying.of (country : Std.Usize) : Result paying.Paying := do
+  if country = paying.US
+  then paying.us
+  else paying.canada
+
+/-- [taxes::paying::share_of]:
+    Source: 'src/paying.rs', lines 104:0-106:1
+    Visibility: public -/
+def paying.share_of (share : Std.U64) (base : Std.U64) : Result Std.U64 := do
+  let i ← lift (UScalar.cast .U128 share)
+  let i1 ← lift (UScalar.cast .U128 base)
+  let i2 ← i * i1
+  let i3 ← i2 / 1000000#u128
+  ok (UScalar.cast .U64 i3)
 
 /-- [taxes::payroll::nearest]:
     Source: 'src/payroll.rs', lines 11:0-13:1
@@ -12556,6 +12942,70 @@ def returns.reading.us_received
       short_gain := person.us_short_gain,
       short_loss := person.us_short_loss,
       gain_at
+    }
+
+/-- [taxes::us::{impl core::clone::Clone for taxes::us::Carried}::clone]:
+    Source: 'src/us.rs', lines 1497:9-1497:14
+    Visibility: public -/
+def us.Carried.Insts.CoreCloneClone.clone
+  (self : us.Carried) : Result us.Carried := do
+  let v ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.left
+  let i ← lift (core.clone.impls.CloneU128.clone self.room)
+  ok { left := v, room := i }
+
+/-- Trait implementation: [taxes::us::{impl core::clone::Clone for taxes::us::Carried}]
+    Source: 'src/us.rs', lines 1497:9-1497:14 -/
+@[reducible]
+def us.Carried.Insts.CoreCloneClone : core.clone.Clone us.Carried := {
+  clone := us.Carried.Insts.CoreCloneClone.clone
+}
+
+/-- [taxes::us::{impl core::clone::Clone for taxes::us::Losses}::clone]:
+    Source: 'src/us.rs', lines 387:9-387:14
+    Visibility: public -/
+def us.Losses.Insts.CoreCloneClone.clone
+  (self : us.Losses) : Result us.Losses := do
+  ok self
+
+/-- [taxes::us::{impl core::clone::Clone for taxes::us::PerCategory<T>}::clone]:
+    Source: 'src/us.rs', lines 127:9-127:14
+    Visibility: public -/
+def us.PerCategory.Insts.CoreCloneClone.clone
+  {T : Type _} (corecloneCloneInst : core.clone.Clone T)
+  (self : us.PerCategory T) :
+  Result (us.PerCategory T)
+  := do
+  let t ← corecloneCloneInst.clone self.passive
+  let t1 ← corecloneCloneInst.clone self.general
+  ok { passive := t, general := t1 }
+
+/-- [taxes::returns::{impl core::clone::Clone for taxes::returns::Carry}::clone]:
+    Source: 'src/returns.rs', lines 30:9-30:14
+    Visibility: public -/
+def returns.Carry.Insts.CoreCloneClone.clone
+  (self : returns.Carry) : Result returns.Carry := do
+  let pc ←
+    us.PerCategory.Insts.CoreCloneClone.clone (PerSource.Insts.CoreCloneClone
+      us.Carried.Insts.CoreCloneClone) self.foreign
+  let v ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.investment
+  let v1 ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.minimum
+  let i ← lift (core.clone.impls.CloneU128.clone self.rrsp_room)
+  let i1 ← lift (core.clone.impls.CloneU128.clone self.sponsor_wages)
+  let i2 ← lift (core.clone.impls.CloneU128.clone self.owing)
+  let l ← us.Losses.Insts.CoreCloneClone.clone self.us_losses
+  let i3 ← lift (core.clone.impls.CloneU128.clone self.canada_losses)
+  let v2 ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.gifts
+  ok
+    {
+      foreign := pc,
+      investment := v,
+      minimum := v1,
+      rrsp_room := i,
+      sponsor_wages := i1,
+      owing := i2,
+      us_losses := l,
+      canada_losses := i3,
+      gifts := v2
     }
 
 end taxes

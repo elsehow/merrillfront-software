@@ -67,16 +67,16 @@ theorem most_withheld_percent_spec (plan : books.withholding.PlanKind) :
     | exact percentOf_mono (by unfold Law.Canada.lumpSumRate; simp only; split_ifs <;> decide) amount
 
 /-- **The country a plan's withholding goes toward**: the one country that requires anything withheld
-from it, the US (`books.paying.US`) from an IRA, a 401(k), a 403(b) or a governmental 457(b) plan and
-Canada (`books.paying.CANADA`) from an RRSP; the other requires nothing of any withdrawal from it. -/
+from it, the US (`books.taxes.paying.US`) from an IRA, a 401(k), a 403(b) or a governmental 457(b) plan and
+Canada (`books.taxes.paying.CANADA`) from an RRSP; the other requires nothing of any withdrawal from it. -/
 theorem withheld_toward_spec (plan : books.withholding.PlanKind) :
     books.withholding.withheld_toward plan ⦃ c =>
-      (c = books.paying.US → ∀ amount,
+      (c = books.taxes.paying.US → ∀ amount,
         Law.Canada.minimumWithheld (planResidence plan) (planWrapper plan) amount = 0) ∧
-      (c = books.paying.CANADA → ∀ amount, Law.US.minimumWithheld (planWrapper plan) amount = 0) ∧
-      (c = books.paying.US ∨ c = books.paying.CANADA) ⦄ := by
+      (c = books.taxes.paying.CANADA → ∀ amount, Law.US.minimumWithheld (planWrapper plan) amount = 0) ∧
+      (c = books.taxes.paying.US ∨ c = books.taxes.paying.CANADA) ⦄ := by
   unfold books.withholding.withheld_toward
   cases plan <;> simp [planWrapper, planResidence, Law.US.minimumWithheld, Law.Canada.minimumWithheld,
-    books.paying.US, books.paying.CANADA]
+    books.taxes.paying.US, books.taxes.paying.CANADA]
 
 end Merrillfront.Simulator.Ledger

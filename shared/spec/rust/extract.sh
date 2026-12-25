@@ -2,8 +2,9 @@
 # Regenerate the translations the proofs are about:
 # ../Merrillfront/Core/Extracted/Books.lean from src (the books, orders, rounding, the
 # ledger's integer postings, the tax year's figures and when its tax is paid, with the
-# holding period of ../taxes/src/holding.rs that a sale's terms read and the engine's sale
-# of ../taxes/src/returns/sales.rs that the year's sales become), and
+# holding period of ../taxes/src/holding.rs that a sale's terms read, the paydays of
+# ../taxes/src/paying.rs and the engine's sale of ../taxes/src/returns/sales.rs that the
+# year's sales become), and
 # ../Merrillfront/Law/Extracted/Taxes.lean from ../taxes/src (the tax engine,
 # from its assessment entry point).
 #
@@ -84,10 +85,6 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::ledger::outstanding --start-from books::ledger::settle_up \
     --start-from books::ledger::open --start-from books::ledger::unrealized --start-from books::ledger::opening_owing --start-from books::ledger::estimate_open \
     --start-from books::ledger::state_deaths --start-from books::ledger::begin_month --start-from books::ledger::finish_month --start-from books::month::month --start-from books::ledger::closes_year \
-    --start-from books::paying::us --start-from books::paying::canada \
-    --start-from books::paying::of --start-from books::paying::share_of \
-    --start-from books::paying::US --start-from books::paying::CANADA \
-    --start-from books::paying::ASSESSED_IN \
     --start-from books::lots::refresh_pool_entry \
     --start-from books::lots::Ticket::select \
     --start-from books::lots::receive \
@@ -104,7 +101,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from '{books::lots::Proceeds for _}::cents' \
     --start-from books::lots::Effects::observe \
     --start-from '{books::lots::Terms for _}::long' \
-    --include taxes::holding --include taxes::min --include taxes::Date \
+    --include taxes::holding --include taxes::paying --include taxes::min --include taxes::Date \
     --include taxes::returns::sales \
     --include taxes::account::Owner --include taxes::account::Year --include taxes::account::Kept \
     --include taxes::account::Assessment \
@@ -116,7 +113,7 @@ sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
 sed -i "s|'$(cd .. && pwd)/|'../|" ../Merrillfront/Core/Extracted/Books.lean
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
-  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/choice.rs src/companies.rs src/decide.rs src/answer.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/paying.rs src/withholding.rs src/request.rs src/month.rs ../taxes/src/lib.rs ../taxes/src/holding.rs ../taxes/src/returns/sales.rs ../taxes/src/account.rs ../Merrillfront/Core/Extracted/Books.lean; do
+  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/choice.rs src/companies.rs src/decide.rs src/answer.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/withholding.rs src/request.rs src/month.rs ../taxes/src/lib.rs ../taxes/src/holding.rs ../taxes/src/paying.rs ../taxes/src/returns/sales.rs ../taxes/src/account.rs ../Merrillfront/Core/Extracted/Books.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml
@@ -125,7 +122,11 @@ sed -i "s|'$(cd .. && pwd)/|'../|" ../Merrillfront/Core/Extracted/Books.lean
     --start-from taxes::returns::member_sales::members_sales \
     --start-from taxes::returns::reading::all_reported --start-from taxes::returns::reading::us_received \
     --start-from taxes::currency --start-from taxes::canadian_claims \
-    --start-from taxes::holding \
+    --start-from taxes::holding --start-from taxes::paying \
+    --start-from taxes::returns::sales::_::projection \
+    --start-from '{core::clone::Clone for taxes::Wrapper}::clone' \
+    --start-from '{core::clone::Clone for taxes::Payment}::clone' \
+    --start-from '{core::clone::Clone for taxes::returns::Carry}::clone' \
     --start-from taxes::payroll --start-from taxes::account::assess --dest-file=target/taxes.llbc)
 "$tools/aeneas" -backend lean ../taxes/target/taxes.llbc -dest ../Merrillfront/Law/Extracted
 tax_translation=../Merrillfront/Law/Extracted/Taxes.lean
@@ -134,7 +135,7 @@ mv "$tax_translation.tmp" "$tax_translation"
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
   for file in ../taxes/src/lib.rs ../taxes/src/schedule.rs ../taxes/src/us.rs ../taxes/src/canada.rs \
-      ../taxes/src/treaty.rs ../taxes/src/returns.rs ../taxes/src/returns/sales.rs ../taxes/src/returns/member_sales.rs ../taxes/src/returns/reading.rs ../taxes/src/currency.rs ../taxes/src/holding.rs ../taxes/src/canadian_claims.rs \
+      ../taxes/src/treaty.rs ../taxes/src/returns.rs ../taxes/src/returns/sales.rs ../taxes/src/returns/member_sales.rs ../taxes/src/returns/reading.rs ../taxes/src/currency.rs ../taxes/src/holding.rs ../taxes/src/paying.rs ../taxes/src/canadian_claims.rs \
       ../taxes/src/payroll.rs ../taxes/src/account.rs ../Merrillfront/Law/Extracted/Taxes.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done

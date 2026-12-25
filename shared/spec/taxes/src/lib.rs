@@ -51,6 +51,7 @@ pub mod canada;
 pub mod canadian_claims;
 pub mod currency;
 pub mod holding;
+pub mod paying;
 pub mod payroll;
 pub mod returns;
 pub mod schedule;

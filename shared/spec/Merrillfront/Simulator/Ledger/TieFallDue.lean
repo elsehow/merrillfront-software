@@ -38,12 +38,12 @@ open Merrillfront Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.Du
 
 /-- **A ledger instalment is the law's**: the same share of the base, on a day of the same month, in the
 year or the next alike. -/
-def Corresp (x : books.paying.Instalment) (d : Payday × Rate) : Prop :=
+def Corresp (x : books.taxes.paying.Instalment) (d : Payday × Rate) : Prop :=
   x.share.val = d.2.millionths ∧ x.day.next = d.1.next ∧ x.day.month.val = d.1.month
 
 /-- **The ledger's paying is the law's**: its instalments in turn, whether tax withheld counts, and the
 balance's month, a month of the next year. -/
-structure PaysAs (lp : books.paying.Paying) (p : Paying) : Prop where
+structure PaysAs (lp : books.taxes.paying.Paying) (p : Paying) : Prop where
   instalments : List.Forall₂ Corresp lp.instalments.val p.instalments
   counts : lp.counts_withheld = p.countsWithheld
   due_month : lp.due.month.val = p.due.month
@@ -75,7 +75,7 @@ theorem on_toMonth (d : Payday) (Y : TaxYear) (M : Month) (nxt : Bool)
 the same base, capped and credited alike, the instalments corresponding in turn. -/
 theorem owing_in_month {J : Type} (j : J) (Y : TaxYear) (M : Month) (nxt : Bool)
     (hM : M.year = Y.year + if nxt then 1 else 0) (base cap cred : ℕ) :
-    ∀ (lx : List books.paying.Instalment) (ps : List (Payday × Rate)), List.Forall₂ Corresp lx ps →
+    ∀ (lx : List books.taxes.paying.Instalment) (ps : List (Payday × Rate)), List.Forall₂ Corresp lx ps →
       ∀ b : ℕ, (((Paying.owing Y base (fun _ => cap) (fun _ => cred) ps b).filterMap fun (day, amount) =>
           if day.toMonth = M then some (⟨j, Y, day, false, amount⟩ : TaxDue J) else none).map
             (·.amount.toNat)).sum = instOwed base nxt (TieDues.calendar M) cap cred lx b
@@ -261,7 +261,7 @@ theorem forall₂_mem_right {α β : Type} {Rel : α → β → Prop} :
       exact ⟨a, List.mem_cons_of_mem _ am, ra⟩
 
 theorem instOwed_none (base : ℕ) (nxt : Bool) (c cap cred : ℕ) :
-    ∀ (lx : List books.paying.Instalment) (b : ℕ), (∀ x ∈ lx, ¬ (x.day.next = nxt ∧ x.day.month.val = c)) →
+    ∀ (lx : List books.taxes.paying.Instalment) (b : ℕ), (∀ x ∈ lx, ¬ (x.day.next = nxt ∧ x.day.month.val = c)) →
       instOwed base nxt c cap cred lx b = 0
   | [], _, _ => rfl
   | x :: rest, b, h => by

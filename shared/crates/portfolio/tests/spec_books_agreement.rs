@@ -44,12 +44,12 @@ fn the_proof_is_about_these_books() {
             "src/year.rs",
             "src/ledger.rs",
             "src/lots.rs",
-            "src/paying.rs",
             "src/withholding.rs",
             "src/request.rs",
             "src/month.rs",
             "../taxes/src/lib.rs",
             "../taxes/src/holding.rs",
+            "../taxes/src/paying.rs",
             "../taxes/src/returns/sales.rs",
             "../taxes/src/account.rs",
             "../Merrillfront/Core/Extracted/Books.lean"
@@ -87,7 +87,7 @@ fn public_book_operations_have_proof_links() {
                 && !row.starts_with("ledger.")
                 && !row.starts_with("lots.")
                 && !row.starts_with("withholding.")
-                && !row.starts_with("paying.")
+                && !row.starts_with("taxes.paying.")
                 && !row.starts_with("request.")
                 && !row.starts_with("month.")
         })
@@ -135,7 +135,10 @@ fn public_order_and_rounding_operations_have_proof_links() {
             "withholding",
             include_str!("../../../spec/rust/src/withholding.rs"),
         ),
-        ("paying", include_str!("../../../spec/rust/src/paying.rs")),
+        (
+            "taxes.paying",
+            include_str!("../../../spec/taxes/src/paying.rs"),
+        ),
         ("request", include_str!("../../../spec/rust/src/request.rs")),
         ("month", include_str!("../../../spec/rust/src/month.rs")),
     ] {

@@ -309,8 +309,8 @@ run_cmd do
   covers ``books.ledger.nominal ``Merrillfront.Simulator.Ledger.Closes.nominal_spec
   covers ``books.ledger.left_of ``Merrillfront.Simulator.Ledger.Closes.left_of_spec
   -- The month's dues: each returns, and in a month with no tax day nothing falls due.
-  covers ``books.paying.share_of ``Merrillfront.Simulator.Ledger.Dues.share_of_spec
-  covers ``books.paying.of ``Merrillfront.Simulator.Ledger.Dues.of_spec
+  covers ``books.taxes.paying.share_of ``Merrillfront.Simulator.Ledger.Dues.share_of_spec
+  covers ``books.taxes.paying.of ``Merrillfront.Simulator.Ledger.Dues.of_spec
   covers ``books.ledger.instalments_loop ``Merrillfront.Simulator.Ledger.Dues.instalments_loop_spec
   covers ``books.ledger.instalments ``Merrillfront.Simulator.Ledger.Dues.instalments_spec
   covers ``books.ledger.fall_due_loop ``Merrillfront.Simulator.Ledger.Dues.fall_due_loop_spec
@@ -319,10 +319,10 @@ run_cmd do
   covers ``books.ledger.post_dues ``Merrillfront.Simulator.Ledger.Dues.post_dues_spec
   covers ``books.ledger.post_dues ``Merrillfront.Simulator.Ledger.Dues.post_dues_ok
   -- The month's dues exactly: each country's instalments and balance, the total.
-  covers ``books.paying.share_of ``Merrillfront.Simulator.Ledger.DuesFall.share_of_val
-  covers ``books.paying.of ``Merrillfront.Simulator.Ledger.DuesFall.of_eq
-  covers ``books.paying.us ``Merrillfront.Simulator.Ledger.DuesFall.us_eq
-  covers ``books.paying.canada ``Merrillfront.Simulator.Ledger.DuesFall.canada_eq
+  covers ``books.taxes.paying.share_of ``Merrillfront.Simulator.Ledger.DuesFall.share_of_val
+  covers ``books.taxes.paying.of ``Merrillfront.Simulator.Ledger.DuesFall.of_eq
+  covers ``books.taxes.paying.us ``Merrillfront.Simulator.Ledger.DuesFall.us_eq
+  covers ``books.taxes.paying.canada ``Merrillfront.Simulator.Ledger.DuesFall.canada_eq
   covers ``books.ledger.instalments_loop ``Merrillfront.Simulator.Ledger.DuesFall.instalments_loop_val
   covers ``books.ledger.instalments ``Merrillfront.Simulator.Ledger.DuesFall.instalments_val
   covers ``books.ledger.fall_due_loop ``Merrillfront.Simulator.Ledger.DuesFall.fall_due_loop_val

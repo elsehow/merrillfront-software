@@ -452,7 +452,7 @@ pub fn input(y: &Year, filing: &Vec<usize>, us_figures: Figures, canada: &Rates)
 
 /// Each country's tax on the returns, the US's less what they refund of the
 /// year before's.
-fn net_due(r: &Returns) -> (i128, i128) {
+pub fn net_due(r: &Returns) -> (i128, i128) {
     let mut owed = 0;
     let mut i = 0;
     while i < r.us.len() {

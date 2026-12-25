@@ -3,8 +3,6 @@
 //! account on the law's days, each a share of the base the year before's
 //! return makes, and the balance on the due day; and the month whose first
 //! day assesses the year before (`Laws.assessing`).
-//!
-//! Written in the plain style of [`crate::postings`].
 
 /// The US, by index, in the ledger's figures for each country.
 pub const US: usize = 0;
@@ -13,7 +11,7 @@ pub const CANADA: usize = 1;
 
 /// The month whose first day assesses the year before (`Laws.assessing`):
 /// February, the first month to begin once every loss of the year is
-/// decided, `basket::REPLACEMENT_DAYS` days after it ends.
+/// decided, 30 days after it ends (IRC §1091(a), ITA s. 54).
 pub const ASSESSED_IN: u32 = 2;
 
 /// A day a year's tax is paid on, relative to the year (`Payday`): a month
