@@ -34,9 +34,6 @@ rises.
 
 namespace Merrillfront.Law.Canada
 
-/-- A rate of `n` ten-thousandths: 20.5% is `pct 2050`. -/
-def pct (n : ℕ) (atMost : n ≤ 10000 := by decide) : Rate := ⟨n * 100, by omega⟩
-
 /-! The federal basic personal amount phases out from the 29% threshold to
  the 33% threshold (ITA s. 118(1.1)). The minimum tax exemption starts at the
  29% threshold (s. 127.51). The RRSP dollar limit is from T4040, Chart 3, line
@@ -47,10 +44,10 @@ def federal29From : ℕ := 18144000
 def federal33From : ℕ := 25848200
 
 def federal2026Schedule : Schedule :=
-  ⟨[⟨5852300, pct 1400⟩,
-    ⟨11704500 - 5852300, pct 2050⟩,
-    ⟨federal29From - 11704500, pct 2600⟩,
-    ⟨federal33From - federal29From, pct 2900⟩], pct 3300⟩
+  ⟨[⟨5852300, pct 14⟩,
+    ⟨11704500 - 5852300, pct 20.5⟩,
+    ⟨federal29From - 11704500, pct 26⟩,
+    ⟨federal33From - federal29From, pct 29⟩], pct 33⟩
 
 def federal2026 : Part where
   schedule := federal2026Schedule
@@ -58,22 +55,22 @@ def federal2026 : Part where
   basicCut := 162300
   basicFrom := federal29From
   basicWidth := federal33From - federal29From
-  age := ⟨920800, 4643200, pct 1500⟩
+  age := ⟨920800, 4643200, pct 15⟩
   pension := 200000
   employment := 150100
   reduction := ⟨0, 0, pct 0⟩
   otherCredit := ⟨9, 13, by decide⟩
   eligibleCredit := ⟨6, 11, by decide⟩
-  giftRate := pct 2900
+  giftRate := pct 29
   giftFirst := 20000
 
 def bc2026Schedule : Schedule :=
-  ⟨[⟨5036300, pct 560⟩,
-    ⟨10072800 - 5036300, pct 770⟩,
-    ⟨11564800 - 10072800, pct 1050⟩,
-    ⟨14043000 - 11564800, pct 1229⟩,
-    ⟨19040500 - 14043000, pct 1470⟩,
-    ⟨26554500 - 19040500, pct 1680⟩], pct 2050⟩
+  ⟨[⟨5036300, pct 5.6⟩,
+    ⟨10072800 - 5036300, pct 7.7⟩,
+    ⟨11564800 - 10072800, pct 10.5⟩,
+    ⟨14043000 - 11564800, pct 12.29⟩,
+    ⟨19040500 - 14043000, pct 14.7⟩,
+    ⟨26554500 - 19040500, pct 16.8⟩], pct 20.5⟩
 
 def bc2026 : Part where
   schedule := bc2026Schedule
@@ -81,13 +78,13 @@ def bc2026 : Part where
   basicCut := 0
   basicFrom := 0
   basicWidth := 0
-  age := ⟨592700, 4411900, pct 1500⟩
+  age := ⟨592700, 4411900, pct 15⟩
   pension := 100000
   employment := 0
-  reduction := ⟨69000, 2557000, pct 356⟩
+  reduction := ⟨69000, 2557000, pct 3.56⟩
   otherCredit := ⟨15, 100, by decide⟩
   eligibleCredit := ⟨828, 1900, by decide⟩
-  giftRate := pct 1680
+  giftRate := pct 16.8
   giftFirst := 20000
 
 def rates2026 : Rates where
@@ -186,10 +183,10 @@ as T4127's BC tables and factor S state them. -/
 
 -- Begin figures from data/tax/{ca,bc}/brackets_2027.yaml
 def federal2027Schedule : Schedule :=
-  ⟨[⟨6004400, pct 1400⟩,
-    ⟨12008800 - 6004400, pct 2050⟩,
-    ⟨18615700 - 12008800, pct 2600⟩,
-    ⟨26520300 - 18615700, pct 2900⟩], pct 3300⟩
+  ⟨[⟨6004400, pct 14⟩,
+    ⟨12008800 - 6004400, pct 20.5⟩,
+    ⟨18615700 - 12008800, pct 26⟩,
+    ⟨26520300 - 18615700, pct 29⟩], pct 33⟩
 
 def federal2027 : Part where
   schedule := federal2027Schedule
@@ -197,22 +194,22 @@ def federal2027 : Part where
   basicCut := 166500
   basicFrom := 18615700
   basicWidth := 26520300 - 18615700
-  age := ⟨944800, 4763900, pct 1500⟩
+  age := ⟨944800, 4763900, pct 15⟩
   pension := 200000
   employment := 154000
   reduction := ⟨0, 0, pct 0⟩
   otherCredit := ⟨9, 13, by decide⟩
   eligibleCredit := ⟨6, 11, by decide⟩
-  giftRate := pct 2900
+  giftRate := pct 29
   giftFirst := 20000
 
 def bc2027Schedule : Schedule :=
-  ⟨[⟨5036300, pct 560⟩,
-    ⟨10072800 - 5036300, pct 770⟩,
-    ⟨11564800 - 10072800, pct 1050⟩,
-    ⟨14043000 - 11564800, pct 1229⟩,
-    ⟨19040500 - 14043000, pct 1470⟩,
-    ⟨26554500 - 19040500, pct 1680⟩], pct 2050⟩
+  ⟨[⟨5036300, pct 5.6⟩,
+    ⟨10072800 - 5036300, pct 7.7⟩,
+    ⟨11564800 - 10072800, pct 10.5⟩,
+    ⟨14043000 - 11564800, pct 12.29⟩,
+    ⟨19040500 - 14043000, pct 14.7⟩,
+    ⟨26554500 - 19040500, pct 16.8⟩], pct 20.5⟩
 
 def bc2027 : Part where
   schedule := bc2027Schedule
@@ -220,13 +217,13 @@ def bc2027 : Part where
   basicCut := 0
   basicFrom := 0
   basicWidth := 0
-  age := ⟨592700, 4411900, pct 1500⟩
+  age := ⟨592700, 4411900, pct 15⟩
   pension := 100000
   employment := 0
-  reduction := ⟨69000, 2557000, pct 356⟩
+  reduction := ⟨69000, 2557000, pct 3.56⟩
   otherCredit := ⟨15, 100, by decide⟩
   eligibleCredit := ⟨828, 1900, by decide⟩
-  giftRate := pct 1680
+  giftRate := pct 16.8
   giftFirst := 20000
 
 def rates2027 : Rates where
@@ -266,10 +263,10 @@ those are the parameters of `rates2025`. -/
 
 -- Begin figures from data/tax/{ca,bc}/brackets_2025.yaml
 def federal2025Schedule : Schedule :=
-  ⟨[⟨5737500, pct 1450⟩,
-    ⟨11475000 - 5737500, pct 2050⟩,
-    ⟨17788200 - 11475000, pct 2600⟩,
-    ⟨25341400 - 17788200, pct 2900⟩], pct 3300⟩
+  ⟨[⟨5737500, pct 14.5⟩,
+    ⟨11475000 - 5737500, pct 20.5⟩,
+    ⟨17788200 - 11475000, pct 26⟩,
+    ⟨25341400 - 17788200, pct 29⟩], pct 33⟩
 
 def federal2025 : Part where
   schedule := federal2025Schedule
@@ -277,22 +274,22 @@ def federal2025 : Part where
   basicCut := 159100
   basicFrom := 17788200
   basicWidth := 25341400 - 17788200
-  age := ⟨902800, 4552200, pct 1500⟩
+  age := ⟨902800, 4552200, pct 15⟩
   pension := 200000
   employment := 147100
   reduction := ⟨0, 0, pct 0⟩
   otherCredit := ⟨9, 13, by decide⟩
   eligibleCredit := ⟨6, 11, by decide⟩
-  giftRate := pct 2900
+  giftRate := pct 29
   giftFirst := 20000
 
 def bc2025Schedule : Schedule :=
-  ⟨[⟨4927900, pct 506⟩,
-    ⟨9856000 - 4927900, pct 770⟩,
-    ⟨11315800 - 9856000, pct 1050⟩,
-    ⟨13740700 - 11315800, pct 1229⟩,
-    ⟨18630600 - 13740700, pct 1470⟩,
-    ⟨25982900 - 18630600, pct 1680⟩], pct 2050⟩
+  ⟨[⟨4927900, pct 5.06⟩,
+    ⟨9856000 - 4927900, pct 7.7⟩,
+    ⟨11315800 - 9856000, pct 10.5⟩,
+    ⟨13740700 - 11315800, pct 12.29⟩,
+    ⟨18630600 - 13740700, pct 14.7⟩,
+    ⟨25982900 - 18630600, pct 16.8⟩], pct 20.5⟩
 
 def bc2025 : Part where
   schedule := bc2025Schedule
@@ -300,13 +297,13 @@ def bc2025 : Part where
   basicCut := 0
   basicFrom := 0
   basicWidth := 0
-  age := ⟨579900, 4316900, pct 1500⟩
+  age := ⟨579900, 4316900, pct 15⟩
   pension := 100000
   employment := 0
-  reduction := ⟨56200, 2502000, pct 356⟩
+  reduction := ⟨56200, 2502000, pct 3.56⟩
   otherCredit := ⟨15, 100, by decide⟩
   eligibleCredit := ⟨828, 1900, by decide⟩
-  giftRate := pct 1680
+  giftRate := pct 16.8
   giftFirst := 20000
 
 def rates2025 (rrspLimit instalmentThreshold : ℕ) : Rates where

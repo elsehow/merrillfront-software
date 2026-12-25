@@ -41,7 +41,7 @@ def threshold : Filing → ℕ
   | .other => 20000000
 
 /-- §1411(a)(1): 3.8 percent. -/
-def niitRate : Rate := ⟨38000, by decide⟩
+def niitRate : Rate := pct 3.8
 
 /-- **Net investment income, from §1411(c)(1)(A)(i) and (iii)**: interest,
 dividends and net gain, from whatever source. Wages are not, nor pensions and

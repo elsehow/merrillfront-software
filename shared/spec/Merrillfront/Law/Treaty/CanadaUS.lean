@@ -186,10 +186,10 @@ def source (gross : ℕ) (item : Item) : Source :=
 
 /-- 15%, X(2)(b)'s cap on the US's tax on a dividend paid to a resident of
 Canada, and XVIII(2)(a)'s on a periodic pension payment. -/
-def dividendCap : Rate := ⟨150000, by decide⟩
+def dividendCap : Rate := pct 15
 
 /-- §871(a)(1)(A): 30 percent of the amount received. -/
-def fixedRate : Rate := ⟨300000, by decide⟩
+def fixedRate : Rate := pct 30
 
 /-- **What the US would tax a resident of Canada on their items if they were
 not a citizen**, the amount XXIV(4)(a) and (5)(b) refer to, from IRC §871: on a
@@ -249,7 +249,7 @@ XVIII(5)(a)**: a US social security benefit is taxed there "as though it were a
 benefit under the Canada Pension Plan, except that 15 per cent ... shall be
 exempt". -/
 def exemptInCanada (gross : ℕ) : Item → ℕ
-  | .benefits .us => (⟨150000, by decide⟩ : Rate).of gross
+  | .benefits .us => (pct 15).of gross
   | _ => 0
 
 /-! ## The ordering of the credits -/

@@ -78,11 +78,11 @@ theorem share_whole {a t : ℕ} (h : t ≤ a) : _root_.Merrillfront.share a t a 
 
 @[grind →] theorem credited (ok : PayrollOk q) :
     payroll.credited q a b = .ok y → y.val = (payroll q).credited a.val b.val := by
-  runs payroll.credited Payroll.credited, Payroll.baseCpp, Payroll.premium, Canada.contribution, Schedule.tax, Schedule.owed, Canada.nil,
+  runs payroll.credited Payroll.credited, Payroll.baseCpp, Payroll.premium, Canada.contribution, Schedule.tax, Schedule.owed,
     payroll, rate, PayrollOk
 
 @[grind →] theorem enhanced (ok : PayrollOk q) : payroll.enhanced q a = .ok y → y.val = (payroll q).enhanced.tax a.val := by
-  runs payroll.enhanced Payroll.enhanced, Schedule.tax, Schedule.owed, Canada.nil, payroll, rate, PayrollOk
+  unfold payroll.enhanced; back; simp [Payroll.enhanced, Schedule.tax, Schedule.owed, payroll]; grind [rate, PayrollOk]
 
 theorem contributions (ok : PayrollOk q) : payroll.contributions q a b = .ok y →
     y.val = (payroll q).baseCpp.tax a.val + (payroll q).enhanced.tax a.val + (payroll q).premium.tax (a.val - b.val) := by
@@ -97,7 +97,7 @@ theorem contributions (ok : PayrollOk q) : payroll.contributions q a b = .ok y �
 @[grind →] theorem over_fifteen :
     foreign_tax_credit.over_fifteen k a b = .ok y → y.val = overFifteen (kind k) a.val b.val := by
     cases k <;> runs foreign_tax_credit.over_fifteen foreign_tax_credit.from_property, overFifteen, fromProperty, kind,
-    Rate.of_eq, fifteen
+    Rate.of_eq
 
 @[grind →] theorem non_business_income_tax :
     foreign_tax_credit.non_business_income_tax k a b = .ok y →
@@ -107,7 +107,7 @@ theorem contributions (ok : PayrollOk q) : payroll.contributions q a b = .ok y �
 /-! ## Registered plans -/
 
 theorem new_room : registered.new_room a b c = .ok y → y.val = newRoom a.val b.val c.val := by
-    runs registered.new_room newRoom, Rate.of_eq, eighteen
+    runs registered.new_room newRoom, Rate.of_eq
 
 theorem deduction : registered.deduction a b c = .ok y → y.val = Canada.deduction a.val b.val c.val := by
     runs registered.deduction Canada.deduction
@@ -163,7 +163,7 @@ theorem top_from (run : income_tax.top_from p = .ok y) : y.val = (part p).topFro
     runs income_tax.adjusted Return.adjusted, Return.enhanced, canadaRates, canadaReturn, canadaIncome
 
 theorem recovery_from (ha : a.val = (X).adjusted R) : income_tax.recovery_from r x a = .ok y → y.val = (X).recovery R := by
-  runs income_tax.recovery_from Return.recovery, Rate.of_eq, fifteen, canadaRates, canadaReturn, canadaIncome
+  runs income_tax.recovery_from Return.recovery, Rate.of_eq, canadaRates, canadaReturn, canadaIncome
 
 @[grind →] theorem recovery (ok : canadaRatesOk r) : income_tax.recovery r x = .ok y → y.val = (X).recovery R := by
     runs income_tax.recovery Return.recovery, recovery_from, canadaReturn, canadaIncome
@@ -195,7 +195,7 @@ theorem recovery_from (ha : a.val = (X).adjusted R) : income_tax.recovery_from r
 
 @[grind →] theorem total_gifts (ok : canadaRatesOk r) :
     income_tax.total_gifts r x = .ok y → y.val = (X).totalGifts R := by
-    runs income_tax.total_gifts Return.totalGifts, Return.threeQuarters, Rate.of_eq, canadaReturn
+    runs income_tax.total_gifts Return.totalGifts, Rate.of_eq, canadaReturn
 
 @[grind →] theorem gift_credit (ok : canadaRatesOk r) (okp : partOk p) :
     income_tax.gift_credit r x p = .ok y → y.val = (X).giftCredit R (part p) := by

@@ -56,7 +56,7 @@ every year after 2017, adjusted for inflation. The rates on unrecaptured §1250
 gain and 28-percent rate gain ((E), (F)) apply to property the household does
 not hold. -/
 def capitalGainRates (zeroTop fifteenWidth : ℕ) : Schedule :=
-  ⟨[⟨zeroTop, ⟨0, by decide⟩⟩, ⟨fifteenWidth, ⟨150000, by decide⟩⟩], ⟨200000, by decide⟩⟩
+  ⟨[⟨zeroTop, pct 0⟩, ⟨fifteenWidth, pct 15⟩], pct 20⟩
 
 /-- The rate, in millionths, on the cent above `income`. -/
 def rateAt : List Band → Rate → ℕ → ℕ
@@ -90,9 +90,6 @@ structure Rates where
   minimum : Filing → Schedule
 
 /-! ## 2026 -/
-
-/-- A rate of `percent` percent. -/
-def pct (percent : ℕ) (atMost : percent ≤ 100 := by decide) : Rate := ⟨percent * 10000, by omega⟩
 
 /-- **§55(b)(1)(A)'s rates**: 26 percent of the taxable excess up to
 `breakpoint`, and 28 percent above it. -/

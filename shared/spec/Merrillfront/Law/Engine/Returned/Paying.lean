@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Law.Extracted.Taxes
+public import Merrillfront.Law.Engine.Reading
 public import Merrillfront.Law.US.Paying
 public import Merrillfront.Law.Canada.Paying
 
@@ -22,6 +22,6 @@ theorem of_ {c : Usize} {p : taxes.paying.Paying} (run : taxes.paying.of c = .ok
       p.due.next = law.due.next ∧ p.due.month.val = law.due.month ∧ p.counts_withheld = law.countsWithheld := by
   have : c = taxes.paying.US ↔ c.val = 0 := by rw [UScalar.eq_equiv, taxes.paying.US]; rfl
   unfold taxes.paying.of taxes.paying.quarter at run
-  by_cases h : c.val = 0 <;> simp [this, h] at run <;> subst run <;> simp [h, Array.make, US.paying, Canada.paying, US.pct, Canada.pct]
+  by_cases h : c.val = 0 <;> simp [this, h] at run <;> subst run <;> simp [h, Array.make, US.paying, Canada.paying]
 
 end Merrillfront.Law.RustTaxes.Returned.Paying

@@ -44,6 +44,13 @@ def nums (v : alloc.vec.Vec U128) : List ℕ := v.val.map (·.val)
 theorem Rate.of_eq (r : Rate) (amount : ℕ) : r.of amount = r.millionths * amount / 1000000 := by
   simp [Rate.of, Schedule.tax, Schedule.owed]
 
+@[simp] theorem pct_whole (n : ℕ) (h) : (pct (no_index (OfNat.ofNat n)) h).millionths = (OfNat.ofNat n : ℕ) * 10000 := rfl
+grind_pattern pct_whole => (pct (OfNat.ofNat n) h).millionths
+
+@[simp, grind =] theorem pct_decimal (n k : ℕ) (h) :
+    (pct (OfScientific.ofScientific n true k) h).millionths = if k ≤ 4 then n * 10 ^ (4 - k) else 1000001 := by
+  simp [pct, OfScientific.ofScientific]
+
 /-! ## Kinds, sources and wrappers -/
 
 /-- A Rust kind. -/

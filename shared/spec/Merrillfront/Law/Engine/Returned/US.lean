@@ -114,8 +114,6 @@ theorem rate_at_from {j : Usize} (ok : scheduleOk S) : rates.rate_at S.bands j S
 
 @[grind =] theorem schedule_top : (schedule S).top = rate S.top := rfl
 
-theorem pct_eq {p : ℕ} (h : p ≤ 100) (a : ℕ) : (US.pct p h).of a = p * 10000 * a / 1000000 := by simp [Rate.of_eq, US.pct]
-
 /-! ## The foreign tax credit -/
 
 @[grind →] theorem basket {x : foreign_tax_credit.PerCategory (taxes.PerSource U128)} : foreign_tax_credit.basket x c s = .ok v →
@@ -147,7 +145,7 @@ theorem same_category {c c' : foreign_tax_credit.Category} : foreign_tax_credit.
 
 @[grind →] theorem excluded : retirement.excluded d = .ok v → v.val = (distribution d).excluded := by
   rcases d with ⟨_ | _ | _ | _ | _ | _, _, _, _, _, _⟩ <;> simp only [US.Distribution.excluded, distribution, plan] <;>
-    runs retirement.excluded US.pct
+    runs retirement.excluded Rate.of_eq
 
 @[grind →] theorem taxable : retirement.taxable d = .ok v → v.val = (distribution d).taxable := by
   runs retirement.taxable US.Distribution.taxable, distribution

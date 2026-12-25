@@ -39,13 +39,10 @@ What is proved:
 
 namespace Merrillfront.Law.Canada
 
-/-- 18%: T4040, Chart 3, line 30. -/
-def eighteen : Rate := ⟨180000, by decide⟩
-
 /-- **T4040, Chart 3, lines 30 to 34**: the room a year adds: 18% of the
 previous year's earned income, up to the year's RRSP dollar limit, less the
 previous year's pension adjustment, not below nil. -/
-def newRoom (dollarLimit earned adjustment : ℕ) : ℕ := min (eighteen.of earned) dollarLimit - adjustment
+def newRoom (dollarLimit earned adjustment : ℕ) : ℕ := min ((pct 18).of earned) dollarLimit - adjustment
 
 /-- **A year never adds more room than the dollar limit.** -/
 theorem newRoom_le (dollarLimit earned adjustment : ℕ) : newRoom dollarLimit earned adjustment ≤ dollarLimit := by

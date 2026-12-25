@@ -228,7 +228,7 @@ gain ($200 × 0.7568) + $100", where it counts $251.35. Which $50 and $100 she
 includes unadjusted comes from the US capital loss adjustment
 (`StockSales.capitalWeights`); here the split is taken from the example. -/
 example :
-    let top : Rate := ⟨370000, by decide⟩
+    let top : Rate := pct 37
     counted top ⟨[], pct 15⟩ 0 10000 10000 + 5000 = 9054 ∧
       counted top ⟨[], pct 28⟩ 0 20000 20000 + 10000 = 25135 := by
   decide
@@ -237,7 +237,7 @@ example :
 15% gain, which the spec reproduces, and "$104.15 (($120 × 0.7568) + $13.33)"
 of 28% gain, where it counts $104.14. The split is taken, as for Mary. -/
 example :
-    let top : Rate := ⟨370000, by decide⟩
+    let top : Rate := pct 37
     counted top ⟨[], pct 15⟩ 0 18000 18000 + 2000 = 9297 ∧
       counted top ⟨[], pct 28⟩ 0 12000 12000 + 1333 = 10414 := by
   decide
@@ -249,7 +249,7 @@ counts $542.85 over $2,222.85, where the four-place factors round 15/35 and
 25/35 up. Example 3: CC's denominator, $2,500 of ordinary income and $100 at
 25%, is "$2571.42", which the spec reproduces. -/
 example :
-    let top : Rate := ⟨350000, by decide⟩
+    let top : Rate := pct 35
     50000 + counted top ⟨[], pct 15⟩ 0 10000 10000 = 54285 ∧
       200000 + counted top ⟨[], pct 28⟩ 0 10000 10000 + counted top ⟨[], pct 25⟩ 0 20000 20000 = 222285 ∧
       250000 + counted top ⟨[], pct 25⟩ 0 10000 10000 = 257142 := by

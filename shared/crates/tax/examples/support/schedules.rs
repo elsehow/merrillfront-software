@@ -8,12 +8,12 @@ use taxes::canada::income_tax::{Fraction, Part, Tapered};
 use taxes::schedule::Schedule;
 use taxes::us::rates::PerFiling;
 
-fn pct(rate: u128, unit: u128) -> String {
-    assert_eq!(rate % unit, 0, "rate needs a finer unit than Lean's pct");
-    format!("pct {}", rate / unit)
+/// A rate in millionths, as Lean's `pct` reads it.
+fn pct(rate: u128) -> String {
+    format!("pct {}", Decimal::new(rate as i64, 4).normalize())
 }
 
-fn schedule(s: &Schedule, unit: u128, threshold: impl Fn(u128) -> String) -> String {
+fn schedule(s: &Schedule, threshold: impl Fn(u128) -> String) -> String {
     let mut at = 0;
     let mut out = String::from("  ⟨[");
     for (i, band) in s.bands.iter().enumerate() {
@@ -26,15 +26,15 @@ fn schedule(s: &Schedule, unit: u128, threshold: impl Fn(u128) -> String) -> Str
         } else {
             format!("{} - {}", threshold(next), threshold(at))
         };
-        write!(out, "⟨{width}, {}⟩", pct(band.rate, unit)).unwrap();
+        write!(out, "⟨{width}, {}⟩", pct(band.rate)).unwrap();
         at = next;
     }
-    writeln!(out, "], {}⟩", pct(s.top, unit)).unwrap();
+    writeln!(out, "], {}⟩", pct(s.top)).unwrap();
     out
 }
 
 fn tapered(t: Tapered) -> String {
-    format!("⟨{}, {}, {}⟩", t.amount, t.start, pct(t.rate, 100))
+    format!("⟨{}, {}, {}⟩", t.amount, t.start, pct(t.rate))
 }
 
 fn fraction(f: Fraction) -> String {
@@ -68,7 +68,7 @@ fn canadian_part(out: &mut String, name: &str, p: &Part, basic_from: &str, basic
     writeln!(
         out,
         "  giftRate := {}\n  giftFirst := {}\n",
-        pct(p.gift_rate, 100),
+        pct(p.gift_rate),
         p.gift_first
     )
     .unwrap();
@@ -100,7 +100,7 @@ fn canada_named() -> String {
     )
     .unwrap();
     out.push_str("def federal2026Schedule : Schedule :=\n");
-    out.push_str(&schedule(&y.federal.schedule, 100, |n| match n {
+    out.push_str(&schedule(&y.federal.schedule, |n| match n {
         n if n == from => "federal29From".into(),
         n if n == to => "federal33From".into(),
         n => n.to_string(),
@@ -114,7 +114,7 @@ fn canada_named() -> String {
         "federal33From - federal29From",
     );
     out.push_str("def bc2026Schedule : Schedule :=\n");
-    out.push_str(&schedule(&y.province.schedule, 100, |n| n.to_string()));
+    out.push_str(&schedule(&y.province.schedule, |n| n.to_string()));
     out.push('\n');
     canadian_part(
         &mut out,
@@ -142,7 +142,7 @@ fn canada_of(year: i32) -> String {
     let to = from + y.federal.basic_width;
     assert_eq!(from, y.minimum_exemption);
     writeln!(out, "def federal{year}Schedule : Schedule :=").unwrap();
-    out.push_str(&schedule(&y.federal.schedule, 100, |n| n.to_string()));
+    out.push_str(&schedule(&y.federal.schedule, |n| n.to_string()));
     out.push('\n');
     canadian_part(
         &mut out,
@@ -152,7 +152,7 @@ fn canada_of(year: i32) -> String {
         &format!("{to} - {from}"),
     );
     writeln!(out, "def bc{year}Schedule : Schedule :=").unwrap();
-    out.push_str(&schedule(&y.province.schedule, 100, |n| n.to_string()));
+    out.push_str(&schedule(&y.province.schedule, |n| n.to_string()));
     out.push('\n');
     canadian_part(
         &mut out,
@@ -218,7 +218,7 @@ pub fn us(year: i32) -> String {
         ("single", &y.ordinary.other),
     ] {
         writeln!(out, "def {name}{year} : Schedule :=").unwrap();
-        out.push_str(&schedule(s, 10_000, |n| n.to_string()));
+        out.push_str(&schedule(s, |n| n.to_string()));
         out.push('\n');
     }
     writeln!(out, "def rates{year} : Rates where").unwrap();
@@ -255,7 +255,7 @@ pub fn us(year: i32) -> String {
     per_filing(&mut out, "exemption", &y.exemption, |e| {
         format!("⟨{}, {}⟩", e.amount, e.phase_out_from)
     });
-    writeln!(out, "  phaseOut := {}", pct(y.phase_out, 10_000)).unwrap();
+    writeln!(out, "  phaseOut := {}", pct(y.phase_out)).unwrap();
     per_filing(&mut out, "minimum", &y.minimum, |s| {
         let [band] = &s.bands[..] else {
             panic!("expected one finite IRC §55(b)(1)(A) band");

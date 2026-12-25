@@ -77,8 +77,8 @@ June 15, September 15 and December 15 (s. 156(1)(a)(ii)), and the balance on
 April 30 of the next year (5000-G). Tax withheld counts toward the balance
 (s. 156.1(4)), not the instalments. -/
 def paying : Paying where
-  instalments := [(.mk false 3 15, pct 2500), (.mk false 6 15, pct 2500), (.mk false 9 15, pct 2500),
-    (.mk false 12 15, pct 2500)]
+  instalments := [(.mk false 3 15, pct 25), (.mk false 6 15, pct 25), (.mk false 9 15, pct 25),
+    (.mk false 12 15, pct 25)]
   due := .mk true 4 30
   countsWithheld := false
 

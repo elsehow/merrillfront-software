@@ -161,13 +161,13 @@ theorem total {each : alloc.vec.Vec tax_return.Totals} {i : Usize} : tax_return.
   cases f <;> runs tax_return.gift_cap US.giftCap, filing
 
 @[grind →] theorem charitable : tax_return.charitable f t = .ok v → v.val = US.charitable F T := by
-  runs tax_return.charitable US.charitable, totals, pct_eq
+  runs tax_return.charitable US.charitable, totals, Rate.of_eq
 
 @[grind →] theorem niit_on : tax_return.niit_on f t = .ok v → v.val = US.niitOn F T := by
   runs tax_return.niit_on US.niitOn, totals
 
 @[grind →] theorem additional : tax_return.additional t = .ok v → v.val = US.additional T := by
-  runs tax_return.additional US.additional, US.earlyRate, pct_eq, totals
+  runs tax_return.additional US.additional, US.earlyRate, Rate.of_eq, totals
 
 section Figures
 
@@ -179,7 +179,7 @@ include h
 
 @[grind →] theorem senior : tax_return.senior y f t = .ok v → v.val = US.senior Y F T := by
   have six {a b v w : U128} (h : minimum_tax.allowed ⟨a, b⟩ 60000#u128 v = .ok w) :
-    w.val = (US.Exemption.mk a.val b.val).allowed (US.pct 6) v.val := allowed (by simp) h
+    w.val = (US.Exemption.mk a.val b.val).allowed (pct 6) v.val := allowed (by simp) h
   runs tax_return.senior US.senior, totals
 
 @[grind →] theorem taxable_income : tax_return.taxable_income y f t = .ok v → v.val = US.taxableIncome Y F T := by
@@ -246,7 +246,7 @@ theorem sum_groupings (g : US.Category → Source → ℕ) : (US.sumOf US.groupi
 /-! ## The credits' limits -/
 
 @[grind →] theorem highest_gain_rate : tax_return.highest_gain_rate = .ok v → v.val = US.highestGainRate.millionths := by
-  runs tax_return.highest_gain_rate US.highestGainRate, US.pct
+  runs tax_return.highest_gain_rate US.highestGainRate
 
 @[grind =] theorem preferred_in (k : US.Category) (r : Source) : (T).preferredIn k r = baskets t.preferred k r := rfl
 
@@ -327,7 +327,7 @@ theorem minimum : tax_return.minimum y f t = .ok l → L = US.Limited.minimum Y 
   runs tax_return.minimum_rate
 
 @[grind →] theorem elects_out : tax_return.elects_out y f t l = .ok o → o = decide (US.electsOut Y F T L P) := by
-  runs tax_return.elects_out US.electsOut, US.pct
+  runs tax_return.elects_out US.electsOut
 
 variable (ok : scheduleOk l.rates)
 include ok

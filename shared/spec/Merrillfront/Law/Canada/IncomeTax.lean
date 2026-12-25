@@ -237,10 +237,10 @@ structure Income where
 namespace Income
 
 /-- s. 82(1)(b)(i): 15%, for taxation years after 2018. -/
-def grossUpOther : Rate := ⟨150000, by decide⟩
+def grossUpOther : Rate := pct 15
 
 /-- s. 82(1)(b)(ii): 38%, for taxation years ending after 2011. -/
-def grossUpEligible : Rate := ⟨380000, by decide⟩
+def grossUpEligible : Rate := pct 38
 
 /-- **s. 3(a)** without the gross-up: every kind of income received. -/
 def received (i : Income) : ℕ :=
@@ -287,7 +287,7 @@ structure Return where
   deathYear : Bool := false
 
 /-- 20.5%: s. 127.51, A, and s. 127.54(2)(b)(ii). -/
-def minimumRate : Rate := ⟨205000, by decide⟩
+def minimumRate : Rate := pct 20.5
 
 namespace Return
 
@@ -307,7 +307,7 @@ def adjusted : ℕ :=
 /-- **s. 180.2(2)**: the OAS recovery tax: the lesser of the OAS included in
 income and 15% of the adjusted income over the threshold. B, the Part XIII
 rate, is nil for a resident. -/
-def recovery : ℕ := min x.income.oas (fifteen.of (adjusted r x - r.oasThreshold))
+def recovery : ℕ := min x.income.oas ((pct 15).of (adjusted r x - r.oasThreshold))
 
 /-- Income for the year (s. 3): adjusted income less the OAS recovery tax, "the
 taxpayer's tax payable under Part I.2 for the year" (s. 60(w)). -/
@@ -346,9 +346,6 @@ def amounts (p : Part) : ℕ :=
 /-- A part's tax reduction (BC ITA s. 4.301). -/
 def reduction (p : Part) : ℕ := p.reduction.amountAt (net r x)
 
-/-- 75%: s. 118.1(1), "total gifts", (iii). -/
-def threeQuarters : Rate := ⟨750000, by decide⟩
-
 /-- **s. 118.1(1), "total gifts"**: the least of the total charitable gifts
 and the lesser of income and 0.75A + 0.25(B + C + D − E), A the income for
 the year (s. 3, `net`). B is nil: a gift of securities has no taxable capital
@@ -356,7 +353,7 @@ gain (s. 38(a.1)), and one of cash none; C, D and E, of property the household d
 not hold, nil. So 75% of income, rounded down to a cent. (ii), income whole
 in the year of death or the year before, is not stated. The total charitable
 gifts are those the return claims (`gifts`). -/
-def totalGifts : ℕ := min x.gifts (threeQuarters.of (net r x))
+def totalGifts : ℕ := min x.gifts ((pct 75).of (net r x))
 
 /-- **s. 118.1(3); BC ITA s. 4.4(2)**: a part's gift credit, in millionths of
 a cent: A × B + C × D + E × F. A is the appropriate percentage, B "the
@@ -481,7 +478,7 @@ def tax : ℕ := federal r x + provincial r x + recovery r x
 /-- **A gift's credit never exceeds its limits**: the total gifts claimed are
 at most the total charitable gifts and 75% of income (s. 118.1(1)), and each
 part credits at most them, every rate being at most 100%. -/
-theorem totalGifts_le : totalGifts r x ≤ x.gifts ∧ totalGifts r x ≤ threeQuarters.of (net r x) :=
+theorem totalGifts_le : totalGifts r x ≤ x.gifts ∧ totalGifts r x ≤ (pct 75).of (net r x) :=
   ⟨Nat.min_le_left _ _, Nat.min_le_right _ _⟩
 
 theorem giftCredit_le (p : Part) : giftCredit r x p ≤ 1000000 * totalGifts r x := by

@@ -110,7 +110,7 @@ pub fn us2026() -> Figures {
     }
 }
 
-/// A Canadian rate in basis points (`Canada.pct`).
+/// A rate in hundredths of a percent.
 pub fn bp(n: u128) -> u128 {
     n * 100
 }

@@ -98,9 +98,9 @@ theorem schedule_ {t : Slice (U128 × U128 × U128)} {s : taxes.schedule.Schedul
 
 /-- The tables say what is enacted, in either year. -/
 macro "tables" : tactic => `(tactic| (unfold enacted; split <;> rename_i early <;> simp [early, Fits, said, Array.to_slice, Array.make, nothing, widthAt, RustTaxes.fraction,
-  US.rates2026, US.rates2027, US.joint2026, US.joint2027, US.separate2026, US.separate2027, US.single2026, US.single2027, US.capitalGainRates, US.minimumRates, US.pct,
+  US.rates2026, US.rates2027, US.joint2026, US.joint2027, US.separate2026, US.separate2027, US.single2026, US.single2027, US.capitalGainRates, US.minimumRates,
   Canada.rates2026, Canada.rates2027, Canada.federal2026, Canada.federal2027, Canada.bc2026, Canada.bc2027, Canada.federal2026Schedule, Canada.federal2027Schedule,
-  Canada.bc2026Schedule, Canada.bc2027Schedule, Canada.federal29From, Canada.federal33From, Canada.payroll2026, Canada.payroll2027, Canada.Payroll.inForce, Canada.pct,
+  Canada.bc2026Schedule, Canada.bc2027Schedule, Canada.federal29From, Canada.federal33From, Canada.payroll2026, Canada.payroll2027, Canada.Payroll.inForce,
   Canada.Part.at, Canada.Tapered.at, Canada.Payroll.at]))
 
 theorem american_ {o : taxes.us.rates.Figures} (run : figures.american l = .ok o) :

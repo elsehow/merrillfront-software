@@ -62,14 +62,11 @@ qualified donee and exchanges for securities so given, are of gifts the spec
 does not make. -/
 def taxableCapitalGain (gain : ℕ) : ℕ := gain / 2
 
-/-- 15%, for s. 20(11). -/
-def fifteen : Rate := ⟨150000, by decide⟩
-
 /-- **s. 20(11)**: of `paid` foreign tax on `income` of kind `k`, what an
 individual deducts in computing that income: the amount by which the tax
 exceeds 15% of the income, if it is income from property; else nothing. -/
 def overFifteen (k : Kind) (income paid : ℕ) : ℕ :=
-  if fromProperty k then paid - fifteen.of income else 0
+  if fromProperty k then paid - (pct 15).of income else 0
 
 /-- **s. 126(7), "non-business-income tax", (b)**: the tax paid less the part
 deductible under 20(11). The rest of the definition's exclusions are of taxes

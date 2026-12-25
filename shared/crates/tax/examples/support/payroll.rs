@@ -1,5 +1,6 @@
 //! Only the dated inputs are generated. The definitions and the statutory
 //! examples in the surrounding Lean source remain independent.
+use rust_decimal::Decimal;
 use std::fmt::Write;
 use tax::ca::payroll::ROWS;
 use taxes::canada::payroll::Payroll;
@@ -9,7 +10,7 @@ const TABLE: i32 = 2026;
 
 /// A row's fields.
 fn stated(p: Payroll) -> [(&'static str, String); 8] {
-    let rate = |n: u128| format!("⟨{n}, by decide⟩");
+    let rate = |n: u128| format!("pct {}", Decimal::new(n as i64, 4).normalize());
     let ympe = p.exemption + p.contributory;
     [
         ("exemption", p.exemption.to_string()),

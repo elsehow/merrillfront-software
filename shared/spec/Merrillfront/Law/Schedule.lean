@@ -42,6 +42,20 @@ structure Rate where
   millionths : ℕ
   le_whole : millionths ≤ 1000000 := by decide
 
+/-- A percentage, in millionths of the whole. Its numerals read as a statute's do: `28`, `20.5`. One that is not
+a whole number of millionths, past four decimal places, reads as over 100%, so no rate has it. -/
+structure Percent where
+  millionths : ℕ
+
+instance (n : ℕ) : OfNat Percent n := ⟨⟨n * 10000⟩⟩
+
+instance : OfScientific Percent :=
+  ⟨fun digits point places => ⟨if point ∧ places ≤ 4 then digits * 10 ^ (4 - places) else 1000001⟩⟩
+
+/-- **The rate a percentage says**: 20.5% is `pct 20.5`. -/
+def pct (percent : Percent) (le_whole : percent.millionths ≤ 1000000 := by decide) : Rate :=
+  ⟨percent.millionths, le_whole⟩
+
 /-- A band of income taxed at one rate: the `width` cents above where the band
 below it ends. -/
 structure Band where
@@ -119,8 +133,12 @@ An invented schedule, not any country's law, used the way unit tests are
 used: each `example` is a small claim that Lean checks when the file builds.
 -/
 
-/-- So is tax on a rate with more digits: 12.29% of $10.01 is 123.0229 cents. -/
-example : (Schedule.mk [] ⟨122900, by decide⟩).tax 1001 = 123 := by decide
+/-- 28% is 280000 millionths, 20.5% is 205000 and 1.4959% is 14959. -/
+example : (pct 28).millionths = 280000 ∧ (pct 20.5).millionths = 205000 ∧ (pct 1.4959).millionths = 14959 := by
+  decide
+
+/-- Tax is rounded down to a cent: 12.29% of $10.01 is 123.0229 cents. -/
+example : (Schedule.mk [] (pct 12.29)).tax 1001 = 123 := by decide
 
 /-- A rate over 100% cannot be written down. -/
 example : ¬ ∃ rate : Rate, rate.millionths = 1000001 := by

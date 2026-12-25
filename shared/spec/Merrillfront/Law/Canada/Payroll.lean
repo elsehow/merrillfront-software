@@ -48,11 +48,8 @@ year owes either way, except for the proration, which is not stated.
 
 namespace Merrillfront.Law.Canada
 
-/-- No rate. -/
-def nil : Rate := ⟨0, by decide⟩
-
 /-- A contribution: `rate` on the earnings above `floor`, up to `width` more. -/
-def contribution (floor width : ℕ) (rate : Rate) : Schedule := ⟨[⟨floor, nil⟩, ⟨width, rate⟩], nil⟩
+def contribution (floor width : ℕ) (rate : Rate) : Schedule := ⟨[⟨floor, pct 0⟩, ⟨width, rate⟩], pct 0⟩
 
 /-- **A year's contributions on wages.** The CPP's basic exemption, its
 contributory earnings (the year's maximum pensionable earnings less the
@@ -83,7 +80,7 @@ on the base's band, and the second (s. 8(1.2)), on the band above it, which
 s. 60(e.1) deducts. One
 schedule, as their bands do not overlap. -/
 def enhanced (p : Payroll) : Schedule :=
-  ⟨[⟨p.exemption, nil⟩, ⟨p.contributory, p.first⟩, ⟨p.additional, p.second⟩], nil⟩
+  ⟨[⟨p.exemption, pct 0⟩, ⟨p.contributory, p.first⟩, ⟨p.additional, p.second⟩], pct 0⟩
 
 /-- **s. 118.7**: what is credited of a year's wages: the base CPP
 contribution and the EI premium, each up to its maximum. -/
@@ -103,14 +100,14 @@ def payroll2026 : Payroll where
   contributory := 7460000 - 350000
   additional := 8500000 - 7460000
   insurable := 6890000
-  base := ⟨49500, by decide⟩
-  first := ⟨10000, by decide⟩
-  second := ⟨40000, by decide⟩
-  ei := ⟨16300, by decide⟩
+  base := pct 4.95
+  first := pct 1
+  second := pct 4
+  ei := pct 1.63
 
 def Payroll.inForce (year : ℕ) (p : Payroll) : Payroll :=
   let p := if 2027 ≤ year then
-    { p with contributory := 7670000 - 350000, additional := 8740000 - 7670000, insurable := 7080000, base := ⟨47500, by decide⟩, ei := ⟨16400, by decide⟩ }
+    { p with contributory := 7670000 - 350000, additional := 8740000 - 7670000, insurable := 7080000, base := pct 4.75, ei := pct 1.64 }
   else p
   p
 -- End payroll figures
@@ -150,10 +147,10 @@ def payroll2025 : Payroll where
   contributory := 7130000 - 350000
   additional := 8120000 - 7130000
   insurable := 6570000
-  base := ⟨49500, by decide⟩
-  first := ⟨10000, by decide⟩
-  second := ⟨40000, by decide⟩
-  ei := ⟨16400, by decide⟩
+  base := pct 4.95
+  first := pct 1
+  second := pct 4
+  ei := pct 1.64
 -- End payroll figures
 
 /-- The 2025 maxima of Schedule 8, Part 3: EI, $1,077.48 (the T1's line 31200
