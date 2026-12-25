@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::GateResult;
 
-const LAYERS: &[&str] = &["Core", "Law", "Program", "Household"];
+const LAYERS: &[&str] = &["Law", "Program"];
 
 fn lean_modules(directory: &Path, modules: &mut Vec<PathBuf>) -> GateResult<()> {
     for entry in fs::read_dir(directory)
@@ -137,8 +137,8 @@ mod tests {
     #[test]
     fn only_the_header_is_read() {
         assert_eq!(
-            imports("public import all Merrillfront.Core.Time"),
-            ["Merrillfront.Core.Time"]
+            imports("public import all Merrillfront.Law.Dates"),
+            ["Merrillfront.Law.Dates"]
         );
         let source = "-- generated\nmodule\npublic import Aeneas\n\n/-!\nimport Merrillfront.Program.Tax\n-/\nimport Merrillfront.Program.Tax\n";
         assert_eq!(imports(source), ["Aeneas"]);
@@ -154,18 +154,10 @@ mod tests {
             ),
             (
                 "Merrillfront/Law/Return.lean",
-                "module\nimport Merrillfront.Core.Time\nimport Merrillfront.Household.Spec\n",
-            ),
-            (
-                "Merrillfront/Core/Time.lean",
                 "module\nimport Merrillfront.Program.Tax\nimport Merrillfront.Tax.Spec\n",
             ),
             (
                 "Merrillfront/Program/Tax.lean",
-                "module\nimport Merrillfront.Law.Return\n",
-            ),
-            (
-                "Merrillfront/Household/Spec.lean",
                 "module\nimport Merrillfront.Law.Return\n",
             ),
             (
@@ -181,10 +173,9 @@ mod tests {
         assert_eq!(
             check(&scratch.0.join("Merrillfront")).unwrap(),
             [
-                "Core/Time.lean: Core imports Merrillfront.Program.Tax, from Program, a higher layer",
-                "Core/Time.lean: imports Merrillfront.Tax.Spec, which is in no layer",
-                "Law/Return.lean: Law imports Merrillfront.Household.Spec, from Household, a higher layer",
-                "Ledger/Spec.lean: in no layer; move it under one of Core, Law, Program, Household",
+                "Law/Return.lean: Law imports Merrillfront.Program.Tax, from Program, a higher layer",
+                "Law/Return.lean: imports Merrillfront.Tax.Spec, which is in no layer",
+                "Ledger/Spec.lean: in no layer; move it under one of Law, Program",
                 "Merrillfront.Law.Example: not reached by the default Lean build",
                 "Merrillfront.Ledger.Spec: not reached by the default Lean build",
             ]

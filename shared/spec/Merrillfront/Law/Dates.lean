@@ -15,8 +15,7 @@ holding period is more than a year.
   month, in the Gregorian calendar, leap years included, run back to year 0.
   February 29 of a year that is not a leap year cannot be written down, nor
   can April 31, month 13 or day 0.
-* `Date.days`: the days from 1 January of year 0 to the date. No two dates have
-  the same (`days_injective`).
+* `Date.days`: the days from 1 January of year 0 to the date.
 -/
 
 @[expose] public section
@@ -97,16 +96,6 @@ theorem monthsDays_mono (year : ℕ) {a b : ℕ} (le : a ≤ b) : monthsDays yea
   | base => exact le_rfl
   | succ b _ ih => simp only [monthsDays]; omega
 
-/-- If `x` is on the `a`-th stair of a rising staircase `f`, and also on its
-`b`-th, then `a = b`. A date's year is the one whose days hold its day count,
-and its month likewise. -/
-theorem stair_unique {f : ℕ → ℕ} (mono : ∀ {a b}, a ≤ b → f a ≤ f b) {a b x : ℕ}
-    (a_le : f a ≤ x) (lt_a : x < f (a + 1)) (b_le : f b ≤ x) (lt_b : x < f (b + 1)) : a = b := by
-  by_contra ne
-  rcases Nat.lt_or_gt_of_ne ne with lt | lt
-  · have := @mono (a + 1) b (by omega); omega
-  · have := @mono (b + 1) a (by omega); omega
-
 namespace Date
 
 /-- The days from 1 January of year 0 to the date. -/
@@ -131,31 +120,54 @@ theorem days_in_year (d : Date) : yearStart d.year ≤ d.days ∧ d.days < yearS
   unfold days at *
   omega
 
-/-- No two dates have the same day count. -/
-theorem days_injective : Function.Injective days := by
-  intro d e same
-  have year : d.year = e.year :=
-    stair_unique yearStart_mono d.days_in_year.1 d.days_in_year.2
-      (same ▸ e.days_in_year.1) (same ▸ e.days_in_year.2)
-  have dm := d.days_in_month
-  have em := e.days_in_month
-  rw [← same, ← year] at em
-  have dm1 : d.month - 1 + 1 = d.month := by have := d.month_valid; omega
-  have em1 : e.month - 1 + 1 = e.month := by have := e.month_valid; omega
-  have month : d.month - 1 = e.month - 1 :=
-    stair_unique (monthsDays_mono d.year) dm.2 (dm1 ▸ dm.1) em.2 (em1 ▸ em.1)
-  have month' : d.month = e.month := by omega
-  have day : d.day = e.day := by
-    have := d.day_valid; have := e.day_valid
-    unfold days at same
-    rw [year, month'] at same
+/-- Day counts are ordered by year, month and day. -/
+theorem days_lt_iff (d e : Date) :
+    d.days < e.days ↔ d.year < e.year ∨
+      (d.year = e.year ∧ (d.month < e.month ∨ (d.month = e.month ∧ d.day < e.day))) := by
+  have byYear (a b : Date) (earlier : a.year < b.year) : a.days < b.days :=
+    lt_of_lt_of_le a.days_in_year.2
+      (le_trans (yearStart_mono (Nat.succ_le_of_lt earlier)) b.days_in_year.1)
+  have byMonth (a b : Date) (year : a.year = b.year) (earlier : a.month < b.month) :
+      a.days < b.days := by
+    have aBounds := a.days_in_month
+    have bBounds := b.days_in_month
+    have months := monthsDays_mono b.year (show a.month ≤ b.month - 1 by omega)
+    rw [year] at aBounds
+    have aYear := a.days_in_year.1
+    have bYear := b.days_in_year.1
+    rw [year] at aYear
     omega
-  obtain ⟨_, _, _, _, _⟩ := d
-  obtain ⟨_, _, _, _, _⟩ := e
-  simp_all
+  have byDay (a b : Date) (year : a.year = b.year) (month : a.month = b.month) :
+      a.days < b.days ↔ a.day < b.day := by
+    have aDay := a.day_valid.1
+    have bDay := b.day_valid.1
+    unfold days
+    rw [year, month]
+    omega
+  rcases lt_trichotomy d.year e.year with earlier | same | later
+  · simp [earlier, byYear _ _ earlier]
+  · rcases lt_trichotomy d.month e.month with earlier | month | later
+    · simp [same, earlier, byMonth _ _ same earlier]
+    · simp [same, month, byDay _ _ same month]
+    · simp [same, Nat.not_lt_of_ge later.le, Nat.ne_of_gt later,
+        Nat.not_lt_of_ge (byMonth _ _ same.symm later).le]
+  · simp [Nat.not_lt_of_ge later.le, Nat.ne_of_gt later, Nat.not_lt_of_ge (byYear _ _ later).le]
 
-/-- 1 January of year 0, from which days are counted. -/
-def epoch : Date := ⟨0, 1, 1, by decide, by decide⟩
+/-- The same month and day in `year`, capped at the month's last day. -/
+def withYear (d : Date) (year : ℕ) : Date :=
+  ⟨year, d.month, min d.day (daysIn year d.month), d.month_valid,
+    ⟨le_min d.day_valid.1 (one_le_daysIn _ _), min_le_right _ _⟩⟩
+
+/-- The previous day, or 1 January of year 0 if already there. -/
+def previous (d : Date) : Date :=
+  if day : 1 < d.day then
+    { d with day := d.day - 1, day_valid := ⟨by omega, le_trans (Nat.sub_le ..) d.day_valid.2⟩ }
+  else if month : 1 < d.month then
+    ⟨d.year, d.month - 1, daysIn d.year (d.month - 1),
+      ⟨by omega, le_trans (Nat.sub_le ..) d.month_valid.2⟩, ⟨one_le_daysIn _ _, le_rfl⟩⟩
+  else if year : 0 < d.year then
+    ⟨d.year - 1, 12, 31, by decide, ⟨by decide, by simp [daysIn]⟩⟩
+  else d
 
 end Date
 

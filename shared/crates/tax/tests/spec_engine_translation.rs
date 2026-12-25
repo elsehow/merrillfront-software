@@ -2,76 +2,54 @@
 //! of their current sources.
 
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// A proof is about the Lean that Charon and Aeneas translate from a crate in
-/// `shared/spec`. The crate's `extract.sh` records the SHA-256 of each source
-/// file and of the translation beside it. If any has changed since, the proof
-/// may be about other code than the crate's.
-fn is_of(krate: &str, record: &str, files: &[&str]) {
-    let rust = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../spec")
-        .join(krate);
+/// `shared/spec`. `extract.sh` there records the SHA-256 of each of the crate's
+/// sources and of the translation, beside it. If any has changed since, the
+/// proof may be about other code than the crate's.
+fn is_of(krate: &str, translation: &str) {
+    let spec = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec");
+    let mut files = Vec::new();
+    sources(&spec.join(krate).join("src"), &mut files);
+    files.push(spec.join(translation).with_extension("lean"));
+    let hash = |file: &PathBuf| {
+        let path = file.strip_prefix(&spec).unwrap().display();
+        let bytes = std::fs::read(file).unwrap();
+        format!("\"{path}\" = \"{:x}\"", Sha256::digest(&bytes))
+    };
+    let mut now: Vec<_> = files.iter().map(hash).collect();
+    now.sort();
+    let recorded = spec.join(translation).with_extension("sha256.toml");
     let recorded =
-        std::fs::read_to_string(rust.join(record)).expect("extract.sh records what it translated");
-    let mut checked = Vec::new();
-    for line in recorded.lines().filter(|line| !line.starts_with('#')) {
-        let (path, hash) = line
-            .split_once(" = ")
-            .map(|(path, hash)| (path.trim_matches('"'), hash.trim_matches('"')))
-            .expect("a line `\"path\" = \"hash\"`");
-        let bytes = std::fs::read(rust.join(path)).expect("a file extract.sh recorded");
-        assert_eq!(
-            format!("{:x}", Sha256::digest(&bytes)),
-            hash,
-            "{path} has changed since it was translated: run `sh shared/spec/{krate}/extract.sh`, \
-             then `lake build` in `shared/spec`"
-        );
-        checked.push(path);
+        std::fs::read_to_string(recorded).expect("extract.sh records what it translated");
+    let mut recorded: Vec<_> = recorded.lines().filter(|l| !l.starts_with('#')).collect();
+    recorded.sort();
+    assert_eq!(
+        now, recorded,
+        "{krate} has changed since it was translated: run `sh shared/spec/extract.sh`, then \
+         `lake build` in `shared/spec`"
+    );
+}
+
+fn sources(dir: &Path, files: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        match path.is_dir() {
+            true => sources(&path, files),
+            false => files.push(path),
+        }
     }
-    assert_eq!(checked, files);
 }
 
 #[test]
 fn the_proof_is_about_this_tax_engine() {
-    is_of(
-        "rust",
-        "../Merrillfront/Law/Extracted/Taxes.sha256.toml",
-        &[
-            "../taxes/src/lib.rs",
-            "../taxes/src/schedule.rs",
-            "../taxes/src/us.rs",
-            "../taxes/src/canada.rs",
-            "../taxes/src/treaty.rs",
-            "../taxes/src/returns.rs",
-            "../taxes/src/returns/reading.rs",
-            "../taxes/src/returns/filing.rs",
-            "../taxes/src/returns/treaty_stage.rs",
-            "../taxes/src/returns/sales.rs",
-            "../taxes/src/returns/us_returns.rs",
-            "../taxes/src/returns/carrying.rs",
-            "../taxes/src/currency.rs",
-            "../taxes/src/holding.rs",
-            "../taxes/src/paying.rs",
-            "../Merrillfront/Law/Extracted/Taxes.lean",
-        ],
-    );
+    is_of("taxes", "Merrillfront/Law/Extracted/Taxes");
 }
 
 #[test]
 fn the_proof_is_about_this_household() {
-    is_of(
-        "household",
-        "../Merrillfront/Program/Extracted/Household.sha256.toml",
-        &[
-            "src/lib.rs",
-            "src/act.rs",
-            "src/figures.rs",
-            "src/law.rs",
-            "src/rule.rs",
-            "../Merrillfront/Program/Extracted/Household.lean",
-        ],
-    );
+    is_of("household", "Merrillfront/Program/Extracted/Household");
 }
 
 /// Each public function of the paydays has a proof (`Coverage.lean`).
@@ -80,7 +58,7 @@ fn the_paydays_have_proof_links() {
     let index = include_str!("../../../spec/Coverage.lean");
     let source = include_str!("../../../spec/taxes/src/paying.rs");
     for line in source.lines() {
-        if let Some(name) = line.strip_prefix("pub fn ") {
+        if let Some(name) = line.trim_start().strip_prefix("pub fn ") {
             let name = name.split('(').next().unwrap();
             let row = format!("covers ``taxes.paying.{name} ");
             assert!(index.contains(&row), "Review proof links for {name}");

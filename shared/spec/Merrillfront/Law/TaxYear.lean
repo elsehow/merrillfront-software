@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Core.Time.Spec
+public import Merrillfront.Law.Dates
 public import Merrillfront.Law.Treatment
 
 /-!

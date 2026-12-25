@@ -1,7 +1,7 @@
 module
 
 public import Merrillfront.Law.Canada.IncomeTax
-public import Merrillfront.Core.Shares.Spec
+public import Merrillfront.Law.Nearest
 public import Mathlib.Data.Rat.Defs
 
 /-!

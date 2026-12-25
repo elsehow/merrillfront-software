@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Core.Time.Calendar
+public import Merrillfront.Law.Dates
 public import Merrillfront.Law.Taxed
 public import Merrillfront.Law.US.WashSale
 

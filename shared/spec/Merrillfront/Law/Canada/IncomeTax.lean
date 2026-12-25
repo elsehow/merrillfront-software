@@ -3,7 +3,7 @@ module
 public import Merrillfront.Law.Canada.ForeignTaxCredit
 public import Merrillfront.Law.Canada.Payroll
 public import Merrillfront.Law.Canada.Registered
-public import Merrillfront.Core.Time.Spec
+public import Merrillfront.Law.Dates
 
 /-!
 # A Canadian return's tax

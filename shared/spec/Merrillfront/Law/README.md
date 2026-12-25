@@ -43,8 +43,7 @@ Where the text is silent, ambiguous or was not supplied:
 * **Barred losses.** The law bars a loss share for share, and by whoever is
   affiliated with the seller; we count whoever in the household acquired. The
   forecast bars a loss on as many shares as were bought within a month, and does
-  not add it to the cost of what replaced them. The rebalancer sells nothing that
-  could lose beside such a purchase. A lot arrives with any past adjustment
+  not add it to the cost of what replaced them. A lot arrives with any past adjustment
   already in its cost.
 * **Canada's pools.** The exact proportion of the cost is taken, rounded down
   once; the CRA's guide rounds the average first.
