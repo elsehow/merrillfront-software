@@ -8,7 +8,7 @@
 //! the treaty's (`treaty_year`).
 
 use crate::canada;
-use crate::canada_year::{self, copy_carry};
+use crate::canada::year::copy_carry;
 use crate::treaty::{self, Benefit, Included};
 use crate::treaty_year::{self, Year};
 use crate::us;
@@ -31,7 +31,7 @@ pub use reading::past59;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Carry {
     pub us: us::year::Carry,
-    pub canada: canada_year::Carry,
+    pub canada: canada::year::Carry,
 }
 
 /// A person's year-end facts, birth date, each country's reading of them
@@ -64,7 +64,7 @@ pub struct Input {
     pub us_shelters: Shelters,
     pub canada_shelters: Shelters,
     pub us_figures: Figures,
-    pub canada_rates: canada::Rates,
+    pub canada_rates: canada::income_tax::Rates,
     pub paid: Vec<Payment>,
     /// The investment in each account's contract as the year begins.
     pub investment: Vec<u128>,
@@ -76,7 +76,7 @@ pub struct Input {
 pub struct Returns {
     pub us: Vec<us::year::Assessed>,
     /// By person.
-    pub canada: Vec<Option<canada_year::Assessed>>,
+    pub canada: Vec<Option<canada::year::Assessed>>,
     pub carried: Vec<Carry>,
     pub investment: Vec<u128>,
 }
@@ -247,7 +247,7 @@ fn check_years(c: &PerSource<Carried>) {
 /// person `check_person` refuses.
 fn check(input: &Input) {
     us::rates::check_figures(&input.us_figures);
-    canada::check_rates(&input.canada_rates);
+    canada::income_tax::check_rates(&input.canada_rates);
     let mut p = 0;
     while p < input.people.len() {
         check_person(&input.people[p], input.people.len());
@@ -257,12 +257,12 @@ fn check(input: &Input) {
 
 /// What `p` carries out of Canada's return, or what they carried in.
 fn canada_out(
-    of: &Option<canada_year::Assessed>,
-    carried: &canada_year::Carry,
-) -> canada_year::Carry {
+    of: &Option<canada::year::Assessed>,
+    carried: &canada::year::Carry,
+) -> canada::year::Carry {
     match of {
         Some(r) => copy_carry(&r.carries),
-        None => canada_year::Carry {
+        None => canada::year::Carry {
             owing: 0,
             ..copy_carry(carried)
         },
@@ -347,7 +347,7 @@ fn canada_due(r: &Returns) -> u128 {
     let mut p = 0;
     while p < r.canada.len() {
         sum += match &r.canada[p] {
-            Some(c) => canada_year::due(c),
+            Some(c) => canada::year::due(c),
             None => 0,
         };
         p += 1;
@@ -355,10 +355,10 @@ fn canada_due(r: &Returns) -> u128 {
     sum
 }
 
-/// What a net tax owing this year and the year before is to the next year's
-/// instalments (`Engine.canadaBase`).
-fn instalment_base(threshold: u128, owing: u128, before: u128) -> u128 {
-    if owing <= threshold && before <= threshold {
+/// What a person's net tax owing, with the year before's, is to the next
+/// year's instalments (`Engine.canadaBase`).
+fn instalment_base(r: &canada::income_tax::Rates, owing: u128, before: u128) -> u128 {
+    if canada::paying::exempt(r, owing, before) {
         0
     } else {
         owing
@@ -367,13 +367,12 @@ fn instalment_base(threshold: u128, owing: u128, before: u128) -> u128 {
 
 /// The base of the next year's Canadian instalments (`Engine.canadaBase`).
 pub fn canada_base(input: &Input, r: &Returns) -> u128 {
-    let threshold = input.canada_rates.instalment_threshold;
     let mut sum = 0;
     let mut p = 0;
     while p < r.canada.len() {
         let before = input.people[p].carried.canada.owing;
         sum += match &r.canada[p] {
-            Some(c) => instalment_base(threshold, c.carries.owing, before),
+            Some(c) => instalment_base(&input.canada_rates, c.carries.owing, before),
             None => 0,
         };
         p += 1;
@@ -402,6 +401,6 @@ pub fn settle(input: &Input, r: Returns) -> Assessed {
 pub fn carry_none() -> Carry {
     Carry {
         us: us::year::carry_none(),
-        canada: canada_year::carry_none(),
+        canada: canada::year::carry_none(),
     }
 }

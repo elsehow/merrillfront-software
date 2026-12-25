@@ -209,29 +209,29 @@ def moved (m : taxes.us.carryover.Moved) : US.Moved := ⟨m.unused.val, m.absorb
 /-! ## Canada -/
 
 /-- A fraction, over at least one. -/
-def fraction (f : taxes.canada.Fraction) : Canada.Fraction := ⟨f.num.val, max f.den.val 1, by omega⟩
+def fraction (f : taxes.canada.income_tax.Fraction) : Canada.Fraction := ⟨f.num.val, max f.den.val 1, by omega⟩
 
-def tapered (t : taxes.canada.Tapered) : Canada.Tapered := ⟨t.amount.val, t.start.val, rate t.rate⟩
+def tapered (t : taxes.canada.income_tax.Tapered) : Canada.Tapered := ⟨t.amount.val, t.start.val, rate t.rate⟩
 
-def part (p : taxes.canada.Part) : Canada.Part :=
+def part (p : taxes.canada.income_tax.Part) : Canada.Part :=
   ⟨schedule p.schedule, p.basic.val, p.basic_cut.val, p.basic_from.val, p.basic_width.val, tapered p.age,
     p.pension.val, p.employment.val, tapered p.reduction, fraction p.other_credit, fraction p.eligible_credit,
     rate p.gift_rate, p.gift_first.val⟩
 
-def payroll (p : taxes.canada.Payroll) : Canada.Payroll :=
+def payroll (p : taxes.canada.payroll.Payroll) : Canada.Payroll :=
   ⟨p.exemption.val, p.contributory.val, p.additional.val, p.insurable.val, rate p.base, rate p.first, rate p.second,
     rate p.ei⟩
 
-def canadaRates (r : taxes.canada.Rates) : Canada.Rates :=
+def canadaRates (r : taxes.canada.income_tax.Rates) : Canada.Rates :=
   ⟨r.rrsp_limit.val, part r.federal, part r.province, payroll r.payroll, r.oas_threshold.val, r.minimum_exemption.val,
     r.instalment_threshold.val⟩
 
-def canadaIncome (i : taxes.canada.Income) : Canada.Income :=
+def canadaIncome (i : taxes.canada.income_tax.Income) : Canada.Income :=
   ⟨i.employment.val, i.pension.val, i.arrangement.val, i.cpp.val, i.oas.val, i.exempt.val, i.rrsp.val,
     i.rrif.val, i.interest.val, i.eligible.val, i.other.val, i.gains.val, i.losses.val, i.parental_ei.val, i.top_up.val⟩
 
 /-- A Canadian return, never of a year of departure. -/
-def canadaReturn (x : taxes.canada.Return) : Canada.Return :=
+def canadaReturn (x : taxes.canada.income_tax.Return) : Canada.Return :=
   ⟨canadaIncome x.income, x.aged, x.rrsp_deduction.val, x.foreign.val, x.foreign_tax.val, x.carried.val,
     x.net_capital_losses.val, x.gifts.val, none, x.death_year⟩
 
@@ -242,11 +242,11 @@ def forwardMoved (m : taxes.schedule.Moved) : Forward.Moved := ⟨m.used.val, m.
 
 /-- Every rate of a part is at most 100%, and every fraction over more than
 nothing. -/
-def partOk (p : taxes.canada.Part) : Prop :=
+def partOk (p : taxes.canada.income_tax.Part) : Prop :=
   scheduleOk p.schedule ∧ p.age.rate.val ≤ 1000000 ∧ p.reduction.rate.val ≤ 1000000 ∧ 0 < p.other_credit.den.val ∧
     0 < p.eligible_credit.den.val ∧ p.gift_rate.val ≤ 1000000
 
-def canadaRatesOk (r : taxes.canada.Rates) : Prop :=
+def canadaRatesOk (r : taxes.canada.income_tax.Rates) : Prop :=
   partOk r.federal ∧ partOk r.province ∧ r.payroll.base.val ≤ 1000000 ∧ r.payroll.first.val ≤ 1000000 ∧
     r.payroll.second.val ≤ 1000000 ∧ r.payroll.ei.val ≤ 1000000
 
@@ -342,7 +342,7 @@ def wrappers (w : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : Wrapper := (w.val.map
 
 def usCarry (c : taxes.us.year.Carry) : US.Carry := ⟨perCategory (perSource carried) c.foreign, losses c.losses⟩
 
-def canadaCarry (c : taxes.canada_year.Carry) : Canada.Carry :=
+def canadaCarry (c : taxes.canada.year.Carry) : Canada.Carry :=
   ⟨forward 7 c.minimum, c.rrsp_room.val, c.losses.val, forward 5 c.gifts, c.owing.val⟩
 
 /-- What a person carries. -/
@@ -396,12 +396,12 @@ def usAssessed (n : ℕ) (r : taxes.us.year.Assessed) : US.Assessed (Fin n) :=
 
 /-! ### Canada's -/
 
-def canadaMember (x : taxes.canada_year.Member) : Canada.Member :=
+def canadaMember (x : taxes.canada.year.Member) : Canada.Member :=
   ⟨canadaIncome x.income, income x.arising, x.aged, x.death_year, x.given.val, x.premiums.val, x.withheld.val, canadaCarry x.carried⟩
 
-def canadaForeign (f : taxes.canada_year.Foreign) : Canada.Foreign := ⟨perKind (·.val) f.paid, perKind (·.val) f.most⟩
+def canadaForeign (f : taxes.canada.year.Foreign) : Canada.Foreign := ⟨perKind (·.val) f.paid, perKind (·.val) f.most⟩
 
-def canadaAssessed (a : taxes.canada_year.Assessed) : Canada.Assessed :=
+def canadaAssessed (a : taxes.canada.year.Assessed) : Canada.Assessed :=
   ⟨canadaReturn a.filed, a.federal.val, a.provincial.val, a.recovery.val, a.contributions.val, a.before.val, income a.base,
     perKind (·.val) a.credited, forwardMoved a.minimum, forwardMoved a.gifts, canadaCarry a.carries⟩
 

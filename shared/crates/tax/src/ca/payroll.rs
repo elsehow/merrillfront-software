@@ -1,12 +1,12 @@
 //! Dated employee contribution parameters outside Quebec, from
 //! `data/tax/ca/cpp_ei_2025.yaml` and `data/tax/ca/cpp_ei_2026.yaml`, as the
-//! proved engine reads them (`taxes::canada::Payroll`), in Canadian cents.
+//! proved engine reads them (`taxes::canada::payroll::Payroll`), in Canadian cents.
 
 use crate::engine::figures::millionths;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use std::sync::LazyLock;
-use taxes::canada::Payroll;
+use taxes::canada::payroll::Payroll;
 
 #[derive(Deserialize)]
 struct Table {

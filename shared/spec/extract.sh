@@ -33,7 +33,7 @@ record() {
 }
 
 translate taxes --start-from taxes::returns::assess --start-from taxes::currency \
-    --start-from taxes::paying \
+    --start-from taxes::canada::at_rate --start-from taxes::paying \
     --start-from '{core::clone::Clone for taxes::Wrapper}' \
     --start-from '{core::clone::Clone for taxes::Payment}' \
     --start-from '{core::clone::Clone for taxes::returns::Carry}::clone' \

@@ -9,7 +9,7 @@
 //! definition for definition, so that the proof can say the translated Rust
 //! computes what the specification does: `schedule` holds `Schedule.lean`,
 //! `ForeignTax.lean` and `Carryover.lean`; `us` the US's return, a file for each
-//! page of `Law/US`; `canada` and `canada_year` Canada's (`Law/Canada/*`);
+//! page of `Law/US`; `canada` Canada's, one for each of `Law/Canada`;
 //! `treaty` and `treaty_year` what passes between them (`Law/Treaty/*`); and
 //! `returns` what each reads of what was reported (`Law/Returns.lean`,
 //! `Law/Engine/Spec.lean`). Neither country's files name the other's.
@@ -49,7 +49,6 @@
 )]
 
 pub mod canada;
-pub mod canada_year;
 pub mod currency;
 pub mod dates;
 pub mod paying;

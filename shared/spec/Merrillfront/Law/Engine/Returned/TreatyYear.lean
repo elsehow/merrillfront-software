@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Law.Engine.Returned.CanadaYear
+public import Merrillfront.Law.Engine.Returned.Canada.Year
 public import Merrillfront.Law.Engine.Returned.Reading
 public import Merrillfront.Law.Engine.Returned.US.Year
 public import Merrillfront.Law.Treaty.Year
@@ -26,7 +26,7 @@ attribute [local grind =] UScalar.ofNatCore_val_eq Usize.ofNatCore_val_eq
 def paidItem (x : U128 × taxes.treaty.Item) : ℕ × CanadaUS.Item := (x.1.val, treatyItem x.2)
 
 /-- `r` is `M`'s year as Canada reads it, with seven years of minimum tax and five of gifts. -/
-def CanadianOf (r : Option taxes.canada_year.Member) (M : Option Canada.Member) : Prop :=
+def CanadianOf (r : Option taxes.canada.year.Member) (M : Option Canada.Member) : Prop :=
   r.map canadaMember = M ∧ ∀ m ∈ r, m.carried.minimum.val.length = 7 ∧ m.carried.gifts.val.length = 5
 
 variable {n : ℕ}
@@ -114,7 +114,7 @@ theorem if_not_citizen_ {y : taxes.us.rates.Figures} {Y : US.Rates} (hf : USA.Fi
 
 section Year
 
-variable {Y : US.Rates} {C : Canada.Rates} {y : taxes.us.rates.Figures} {c : taxes.canada.Rates} (hf : USA.FiguresOf Y y) (hc : canadaRatesOk c)
+variable {Y : US.Rates} {C : Canada.Rates} {y : taxes.us.rates.Figures} {c : taxes.canada.income_tax.Rates} (hf : USA.FiguresOf Y y) (hc : canadaRatesOk c)
   {gs : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.rates.Filing)} {G : List (List (Fin n) × US.Filing)} (hg : gs.val.map grouped = G.map lawGroup)
   {r : Residents} {O : Fin n → CanadaUS.Resident} (hr : ResidentsOf r O)
 
@@ -164,7 +164,7 @@ theorem from_us_ {o : alloc.vec.Vec FromUs} (run : from_us y gs r = .ok o) : Tab
 /-! ## What Canada tells the US -/
 
 include hc hr in
-theorem all_canadian_ {us : alloc.vec.Vec FromUs} (hu : Table us.val fromUs (CanadaUS.fromUS Y G O)) {o : alloc.vec.Vec (Option taxes.canada_year.Assessed)}
+theorem all_canadian_ {us : alloc.vec.Vec FromUs} (hu : Table us.val fromUs (CanadaUS.fromUS Y G O)) {o : alloc.vec.Vec (Option taxes.canada.year.Assessed)}
     (run : all_canadian c r us = .ok o) : Table o.val (Option.map canadaAssessed) (CanadaUS.canadian Y (canadaRates c) G O) := by
   refine table_loop (List.finRange n) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
   have len : r.canadian.val.length = n := by simpa using hr.canadian.length_eq
@@ -182,7 +182,7 @@ theorem all_canadian_ {us : alloc.vec.Vec FromUs} (hu : Table us.val fromUs (Can
       exact congrArg some (CanadaYear.assess_ hc (L m rfl).1 (L m rfl).2 ha)
   · exact ⟨by simpa [len] using h, rfl⟩
 
-theorem from_canada_ {a : Option taxes.canada_year.Assessed} {o : FromCanada} : from_canada a = .ok o →
+theorem from_canada_ {a : Option taxes.canada.year.Assessed} {o : FromCanada} : from_canada a = .ok o →
     fromCanada o = (a.map canadaAssessed).elim {} fun c => ⟨c.bears, c.credited⟩ := by
   unfold from_canada; cases a <;> back
   · rintro ⟨i, hi, k, hk, rfl⟩
@@ -218,7 +218,7 @@ theorem left_ {o : taxes.Income} : taxes.treaty_year.left u k = .ok o → usFore
   unfold taxes.treaty_year.left; back; rintro ⟨a, ha, b, hb, c, hc, d, hd, e, he, f, hf, rfl⟩
   funext k; cases k; exacts [one ha, one hb, one hc, one hd, one he, one hf]
 
-theorem relief_ {us : alloc.vec.Vec FromUs} {ca : alloc.vec.Vec (Option taxes.canada_year.Assessed)} {U : Fin n → CanadaUS.FromUS}
+theorem relief_ {us : alloc.vec.Vec FromUs} {ca : alloc.vec.Vec (Option taxes.canada.year.Assessed)} {U : Fin n → CanadaUS.FromUS}
     {D : Fin n → Option Canada.Assessed} (hu : Table us.val fromUs U) (hd : Table ca.val (Option.map canadaAssessed) D)
     {o : alloc.vec.Vec taxes.Income × alloc.vec.Vec U128} (run : relief us ca = .ok o) :
     let F p : CanadaUS.FromCanada := (D p).elim {} fun c => ⟨c.bears, c.credited⟩

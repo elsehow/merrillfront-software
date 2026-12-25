@@ -108,7 +108,7 @@ theorem canada_arising_ (hy : ReportOf g us ca y P) {i : taxes.Income} : canada_
   simp only [income, Returns.caArising, Income.mk.injEq]
   funext k z; cases k <;> simp [ha, hb, hc, hd, he, hn, kind] <;> rfl
 
-theorem canada_income_ (hy : ReportOf g us ca y P) {gain : I128} {i : taxes.canada.Income} : canada_income y gain = .ok i →
+theorem canada_income_ (hy : ReportOf g us ca y P) {gain : I128} {i : taxes.canada.income_tax.Income} : canada_income y gain = .ok i →
     canadaIncome i = Returns.caIncome (Returns.items g ca.shelters ((paidIn x g P).map (Returns.included g))) gain.val := by
   unfold canada_income; back
   rintro ⟨a, ha, n, hn, b, hb, c, hc, o, ho, s', hs', s, hs, r, hr, i, hi, e, he, t, ht, u, hu, l, hl, m, hm, q, hq, rfl⟩
@@ -118,7 +118,7 @@ theorem canada_income_ (hy : ReportOf g us ca y P) {gain : I128} {i : taxes.cana
   exact ⟨of (by trivial) ha, of (by trivial) hn, of (by trivial) hb, of (by trivial) hc, of (by trivial) ho, by rw [exempt_ hs, of (by trivial) hs']; rfl, of (by trivial) hr, rfl,
     of (by trivial) hi, of (by trivial) he, of (by trivial) ht, hu, hl, of (by trivial) hm, of (by trivial) hq⟩
 
-theorem canadian_ (hd : (input x).Describes g us ca) (hn : Named x) (hq : q.val = P.val) (hy : ReportOf g us ca y P) {o : taxes.canada_year.Member} :
+theorem canadian_ (hd : (input x).Describes g us ca) (hn : Named x) (hq : q.val = P.val) (hy : ReportOf g us ca y P) {o : taxes.canada.year.Member} :
     canadian x q y = .ok o → canadaMember o = Returns.canadian g ca (paidIn x g P) ((input x).carried P) P (caGain x g ca P) ∧
       o.carried.minimum.val.length = 7 ∧ o.carried.gifts.val.length = 5 := by
   unfold canadian; back
@@ -162,11 +162,11 @@ theorem residents_ (hd : (input x).Describes g us ca) (hn : Named x) {rs : alloc
     (hr : List.Forall₂ (ReportOf g us ca) rs.val (List.finRange x.people.length)) {o : taxes.treaty_year.Residents} (run : residents x rs = .ok o) :
     TreatyYear.ResidentsOf o fun p => Returns.resident g us ca (paidIn x g p) ((input x).carried p) p (usLong x g us p) (usShort x g us p) (caGain x g ca p) := by
   revert run; unfold residents; back; rintro ⟨a, b, c, d, run, rfl⟩
-  let S := alloc.vec.Vec taxes.us.year.Member × alloc.vec.Vec (Option taxes.canada_year.Member) × alloc.vec.Vec (alloc.vec.Vec (U128 × taxes.treaty.Item)) ×
+  let S := alloc.vec.Vec taxes.us.year.Member × alloc.vec.Vec (Option taxes.canada.year.Member) × alloc.vec.Vec (alloc.vec.Vec (U128 × taxes.treaty.Item)) ×
     alloc.vec.Vec Bool × Usize
   have step (s : S) o (h : residents_loop.body x rs s.1 s.2.1 s.2.2.1 s.2.2.2.1 s.2.2.2.2 = .ok o) : match o with
       | .done y => (List.finRange x.people.length)[s.2.2.2.2.val]? = none ∧ y = (s.1, s.2.1, s.2.2.1, s.2.2.2.1)
-      | .cont s' => ∃ (p : Fin x.people.length) (a : taxes.us.year.Member) (b : Option taxes.canada_year.Member) (c : alloc.vec.Vec (U128 × taxes.treaty.Item))
+      | .cont s' => ∃ (p : Fin x.people.length) (a : taxes.us.year.Member) (b : Option taxes.canada.year.Member) (c : alloc.vec.Vec (U128 × taxes.treaty.Item))
           (d : Bool), ((List.finRange x.people.length)[s.2.2.2.2.val]? = some p ∧ s'.2.2.2.2.val = s.2.2.2.2.val + 1) ∧
           (s'.1.val = s.1.val ++ [a] ∧ s'.2.1.val = s.2.1.val ++ [b] ∧ s'.2.2.1.val = s.2.2.1.val ++ [c] ∧ s'.2.2.2.1.val = s.2.2.2.1.val ++ [d]) ∧
           let R := Returns.resident g us ca (paidIn x g p) ((input x).carried p) p (usLong x g us p) (usShort x g us p) (caGain x g ca p)

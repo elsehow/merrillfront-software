@@ -2,7 +2,7 @@
 //! examples in the surrounding Lean source remain independent.
 use std::fmt::Write;
 use tax::ca::payroll::ROWS;
-use taxes::canada::Payroll;
+use taxes::canada::payroll::Payroll;
 
 /// The table `lean` exports; an earlier year's row stands alone.
 const TABLE: i32 = 2026;

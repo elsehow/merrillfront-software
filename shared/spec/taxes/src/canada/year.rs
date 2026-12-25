@@ -1,9 +1,14 @@
 //! A Canadian return for a year (`Law/Canada/Year.lean`).
-use crate::canada::{
-    additional_tax, capital, carry_room, contributions, deduction, federal, loss_deduction,
-    losses_out, new_room, non_business_income_tax, over_fifteen, provincial, recovery, return_tax,
+
+use crate::canada::carryover::losses_out;
+use crate::canada::foreign_tax_credit::{non_business_income_tax, over_fifteen};
+use crate::canada::income_tax::{
+    additional_tax, capital, carry_room, federal, loss_deduction, provincial, recovery, return_tax,
     total_gifts, Income, Rates, Return,
 };
+use crate::canada::paying::net_tax_owing;
+use crate::canada::payroll::contributions;
+use crate::canada::registered::{deduction, new_room};
 use crate::schedule::{by_kind, forward_year, share, Moved};
 use crate::{
     copy_list, income_total, kinds_total, list_sum, min, nothing, sub, zeros, Kind, PerKind,
@@ -224,7 +229,7 @@ pub fn assess(r: &Rates, x: &Member, foreign: &Foreign) -> Assessed {
                 + new_room(r.rrsp_limit, wages, 0),
             losses: losses_out(&f),
             gifts: gifts_left,
-            owing: sub(after, x.withheld),
+            owing: net_tax_owing(after, x.withheld),
         },
     }
 }

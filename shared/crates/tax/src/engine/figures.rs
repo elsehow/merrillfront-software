@@ -1,4 +1,4 @@
-//! A year's figures for the proved engine (`us::rates::Figures`, `canada::Rates`),
+//! A year's figures for the proved engine (`us::rates::Figures`, `canada::income_tax::Rates`),
 //! in whole cents and millionths, straight from the vendored tables in
 //! `data/tax`. The specification's dated inputs are exported from these same
 //! figures.
@@ -9,7 +9,7 @@
 //! income it taxes, so Canadian tax on US-dollar income under converted
 //! thresholds is the Canadian-dollar tax, converted, up to a cent's rounding.
 //! The tables are read once, Canada's in Canadian cents, and converted by the
-//! proved `taxes::currency::canada_at`.
+//! proved `taxes::canada::at_rate::canada_at`.
 //!
 //! The tables are compiled in: one that lacks a figure or is out of order
 //! stops the program when it is first read, and every test of a year reads it.
@@ -21,7 +21,8 @@ use rust_decimal::prelude::ToPrimitive;
 use serde::Deserialize;
 use serde_yaml::Value;
 use std::sync::LazyLock;
-use taxes::canada::{self, Fraction, Part, Tapered};
+use taxes::canada;
+use taxes::canada::income_tax::{Fraction, Part, Tapered};
 use taxes::schedule::{Band, Schedule};
 use taxes::us::rates::{Exemption, Figures, PerFiling};
 
@@ -35,7 +36,7 @@ pub const YEARS: [i32; 3] = [2025, 2026, 2027];
 #[derive(Clone, Debug)]
 pub struct Stated {
     pub us: Figures,
-    pub canada: canada::Rates,
+    pub canada: canada::income_tax::Rates,
     pub unstated: Vec<&'static str>,
 }
 
@@ -239,7 +240,7 @@ fn read([joint, separate, single, federal, province]: [Document; 5]) -> Table {
         }),
     };
     let year = federal.number("base_year") as i32;
-    let canada = canada::Rates {
+    let canada = canada::income_tax::Rates {
         rrsp_limit,
         federal: Part {
             basic: basic("max"),
@@ -285,7 +286,7 @@ pub fn stated(year: i32, usd_per_cad: Decimal) -> Result<Stated, EngineError> {
     }
     figures.canada.payroll = payroll::in_force(year);
     let (num, den) = quote(usd_per_cad)?;
-    figures.canada = taxes::currency::canada_at(&figures.canada, num, den);
+    figures.canada = taxes::canada::at_rate::canada_at(&figures.canada, num, den);
     Ok(figures)
 }
 

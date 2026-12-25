@@ -4,7 +4,7 @@
 use rust_decimal::Decimal;
 use std::fmt::Write;
 use tax::engine::figures;
-use taxes::canada::{Fraction, Part, Tapered};
+use taxes::canada::income_tax::{Fraction, Part, Tapered};
 use taxes::schedule::Schedule;
 use taxes::us::rates::PerFiling;
 

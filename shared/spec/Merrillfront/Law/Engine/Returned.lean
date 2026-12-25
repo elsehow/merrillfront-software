@@ -161,7 +161,7 @@ macro "back" : tactic => `(tactic| try simp only [bind_inv, ite_inv, add_inv, mu
   UScalar.le_equiv, UScalar.ofNatCore_val_eq, Usize.ofNatCore_val_eq,
   IScalar.eq_equiv, IScalar.lt_equiv, IScalar.le_equiv, IScalar.ofInt_val_eq,
   alloc.vec.Vec.len, Prod.exists, Prod.mk.injEq, uncurry_apply_pair, Result.ok.injEq, ControlFlow.cont.injEq,
-  ControlFlow.done.injEq, taxes.canada.FIFTEEN, taxes.canada.MINIMUM_RATE])
+  ControlFlow.done.injEq, taxes.canada.foreign_tax_credit.FIFTEEN, taxes.canada.income_tax.MINIMUM_RATE])
 
 /-- `f` returned `y`: read the run backwards, then close with the definitions given. -/
 macro "runs" f:ident ds:ident,* : tactic => `(tactic| (unfold $f:ident; back; grind [$[$ds:ident],*]))

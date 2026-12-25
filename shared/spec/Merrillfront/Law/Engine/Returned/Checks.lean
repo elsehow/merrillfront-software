@@ -28,8 +28,8 @@ theorem check_figures {y : taxes.us.rates.Figures} (run : taxes.us.rates.check_f
   refine ⟨fun f' => ?_, p⟩
   cases f' <;> simp only [perFiling, id, check_schedule, *, and_self]
 
-theorem check_rates {r : taxes.canada.Rates} (run : taxes.canada.check_rates r = .ok ()) : canadaRatesOk r := by
-  revert run; unfold taxes.canada.check_rates taxes.canada.check_part; back
+theorem check_rates {r : taxes.canada.income_tax.Rates} (run : taxes.canada.income_tax.check_rates r = .ok ()) : canadaRatesOk r := by
+  revert run; unfold taxes.canada.income_tax.check_rates taxes.canada.income_tax.check_part; back
   rintro ⟨_, ⟨_, a, h⟩, _, ⟨_, b, k⟩, p⟩
   have := check_schedule a; have := check_schedule b
   simp_all [canadaRatesOk, partOk]

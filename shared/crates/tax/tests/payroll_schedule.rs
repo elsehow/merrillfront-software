@@ -25,7 +25,7 @@ fn the_2025_lean_inputs_match_that_year_s_row() {
 
 #[test]
 fn a_year_s_contributions_stop_at_the_published_maxima() {
-    use taxes::canada::contributions;
+    use taxes::canada::payroll::contributions;
     // CPP to the first ceiling, CPP2 to the second, and EI. 2026: CRA; CEIC. 2027: CRA T4127,
     // 124th Edition: $4,209.00, $428.00 and $1,161.12.
     for (year, first, second, cpp, cpp2, ei) in [

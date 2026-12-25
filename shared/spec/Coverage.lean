@@ -39,7 +39,7 @@ run_cmd do
 
   -- Canada's figures at the year's rate, in whole cents.
   covers ``taxes.currency.nearest ``RustTaxes.Returned.Currency.nearest_
-  covers ``taxes.currency.canada_at ``RustTaxes.Returned.Currency.canada_at
+  covers ``taxes.canada.at_rate.canada_at ``RustTaxes.Returned.Currency.canada_at
   covers ``taxes.currency.half_up ``RustTaxes.Returned.Currency.half_up
 
   -- A year's returns, whatever the engine is given, and each country's tax on them.

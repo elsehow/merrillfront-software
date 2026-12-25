@@ -5,8 +5,9 @@
 mod figures;
 
 use figures::*;
-use taxes::canada::{self, Return};
-use taxes::canada_year::{self, Assessed};
+use taxes::canada;
+use taxes::canada::income_tax::Return;
+use taxes::canada::year::Assessed;
 use taxes::returns::{self, Input, Person};
 use taxes::schedule::{owed_all, share, tax, Schedule};
 use taxes::treaty;
@@ -429,19 +430,19 @@ fn capital_losses_on_a_joint_return() {
 fn net_capital_losses() {
     let r = canada2026();
     let loss = canada_return(
-        canada::Income {
+        canada::income_tax::Income {
             gains: 1000000,
             losses: 3000000,
             ..no_canadian_income()
         },
         false,
     );
-    assert_eq!(canada::net_capital_loss(&loss), 1000000);
-    assert_eq!(canada::losses_out(&loss), 1000000);
+    assert_eq!(canada::income_tax::net_capital_loss(&loss), 1000000);
+    assert_eq!(canada::carryover::losses_out(&loss), 1000000);
     let later = Return {
         net_capital_losses: 1000000,
         ..canada_return(
-            canada::Income {
+            canada::income_tax::Income {
                 interest: 5000000,
                 gains: 800000,
                 ..no_canadian_income()
@@ -449,9 +450,9 @@ fn net_capital_losses() {
             false,
         )
     };
-    assert_eq!(canada::loss_deduction(&later), 400000);
-    assert_eq!(canada::losses_out(&later), 600000);
-    assert_eq!(canada::taxable(&r, &later), 5000000);
+    assert_eq!(canada::income_tax::loss_deduction(&later), 400000);
+    assert_eq!(canada::carryover::losses_out(&later), 600000);
+    assert_eq!(canada::income_tax::taxable(&r, &later), 5000000);
 }
 
 // `Law/US/Return.lean` and `Law/Canada/Carryover.lean`: gifts
@@ -497,21 +498,27 @@ fn gifts_section_118_1() {
     let x = Return {
         gifts: 100000,
         ..canada_return(
-            canada::Income {
+            canada::income_tax::Income {
                 pension: 10000000,
                 ..no_canadian_income()
             },
             false,
         )
     };
-    assert_eq!(canada::total_gifts(&r, &x), 100000);
-    assert_eq!(canada::gift_credit(&r, &x, &r.federal), 26000000000);
-    assert_eq!(canada::gift_credit(&r, &x, &r.province), 14560000000);
+    assert_eq!(canada::income_tax::total_gifts(&r, &x), 100000);
+    assert_eq!(
+        canada::income_tax::gift_credit(&r, &x, &r.federal),
+        26000000000
+    );
+    assert_eq!(
+        canada::income_tax::gift_credit(&r, &x, &r.province),
+        14560000000
+    );
     let big = Return {
         gifts: 9000000,
         ..x
     };
-    assert_eq!(canada::total_gifts(&r, &big), 7500000);
+    assert_eq!(canada::income_tax::total_gifts(&r, &big), 7500000);
     let (left, moved) = taxes::schedule::forward_year(&vec![0; 5], 7500000, 9000000);
     assert_eq!(left.iter().sum::<u128>(), 1500000);
     assert_eq!(moved.used, 7500000);
@@ -519,7 +526,7 @@ fn gifts_section_118_1() {
 
 // `Law/Canada/Rates.lean`
 
-fn canada_return(income: canada::Income, aged: bool) -> Return {
+fn canada_return(income: canada::income_tax::Income, aged: bool) -> Return {
     Return {
         income,
         aged,
@@ -533,8 +540,8 @@ fn canada_return(income: canada::Income, aged: bool) -> Return {
     }
 }
 
-fn no_canadian_income() -> canada::Income {
-    canada::Income {
+fn no_canadian_income() -> canada::income_tax::Income {
+    canada::income_tax::Income {
         parental_ei: 0,
         top_up: 0,
         employment: 0,
@@ -558,14 +565,14 @@ fn canada_2026_amounts() {
     let r = canada2026();
     let f = &r.federal;
     assert_eq!(
-        [18144000, 25848200, 30000000, 21996100].map(|i| canada::basic_amount(f, i)),
+        [18144000, 25848200, 30000000, 21996100].map(|i| canada::income_tax::basic_amount(f, i)),
         [1645200, 1482900, 1482900, 1564050]
     );
     assert_eq!(
         (
-            canada::lowest(f),
-            canada::lowest(&r.province),
-            canada::provincial_share(&r)
+            canada::income_tax::lowest(f),
+            canada::income_tax::lowest(&r.province),
+            canada::income_tax::provincial_share(&r)
         ),
         (140000, 56000, 400)
     );
@@ -575,7 +582,7 @@ fn canada_2026_amounts() {
     );
     let reduction = &r.province.reduction;
     assert_eq!(
-        [2557000, 4495200, 4495300].map(|i| canada::amount_at(reduction, i)),
+        [2557000, 4495200, 4495300].map(|i| canada::income_tax::amount_at(reduction, i)),
         [69000, 1, 0]
     );
 }
@@ -584,16 +591,16 @@ fn canada_2026_amounts() {
 fn canada_minimum_tax_binds() {
     let r = canada2026();
     let gain = canada_return(
-        canada::Income {
+        canada::income_tax::Income {
             gains: 60000000,
             ..no_canadian_income()
         },
         false,
     );
-    assert_eq!(canada::federal_regular(&r, &gain), 7089999);
-    assert_eq!(canada::minimum_tax(&r, &gain), 8476677);
-    assert_eq!(canada::federal(&r, &gain), 8476677);
-    assert_eq!(canada::provincial_minimum(&r, &gain), 554671);
+    assert_eq!(canada::income_tax::federal_regular(&r, &gain), 7089999);
+    assert_eq!(canada::income_tax::minimum_tax(&r, &gain), 8476677);
+    assert_eq!(canada::income_tax::federal(&r, &gain), 8476677);
+    assert_eq!(canada::income_tax::provincial_minimum(&r, &gain), 554671);
     // A prior loss can absorb the full regular inclusion and still leave
     // minimum tax. The annual regular-income allocation cannot identify
     // the tax paid on this sale.
@@ -601,17 +608,23 @@ fn canada_minimum_tax_binds() {
         net_capital_losses: 30_000_000,
         ..gain
     };
-    assert_eq!(canada::taxable(&r, &sheltered), 0);
-    assert_eq!(canada::adjusted_taxable(&r, &sheltered), 30_000_000);
-    assert!(canada::minimum_tax(&r, &sheltered) > 0);
+    assert_eq!(canada::income_tax::taxable(&r, &sheltered), 0);
+    assert_eq!(
+        canada::income_tax::adjusted_taxable(&r, &sheltered),
+        30_000_000
+    );
+    assert!(canada::income_tax::minimum_tax(&r, &sheltered) > 0);
     let smaller = canada_return(
-        canada::Income {
+        canada::income_tax::Income {
             gains: 30000000,
             ..no_canadian_income()
         },
         false,
     );
-    assert!(canada::minimum_tax(&r, &smaller) <= canada::federal_regular(&r, &smaller));
+    assert!(
+        canada::income_tax::minimum_tax(&r, &smaller)
+            <= canada::income_tax::federal_regular(&r, &smaller)
+    );
 }
 
 #[test]
@@ -619,7 +632,7 @@ fn canada_returns_2026() {
     let r = canada2026();
     let pension = |employment| {
         canada_return(
-            canada::Income {
+            canada::income_tax::Income {
                 pension: 2400000,
                 employment,
                 ..no_canadian_income()
@@ -627,11 +640,11 @@ fn canada_returns_2026() {
             false,
         )
     };
-    assert_eq!(canada::return_tax(&r, &pension(0)), 77672);
-    assert_eq!(canada::return_tax(&r, &pension(100000)), 77443);
+    assert_eq!(canada::income_tax::return_tax(&r, &pension(0)), 77672);
+    assert_eq!(canada::income_tax::return_tax(&r, &pension(100000)), 77443);
     let salary = |eligible| {
         canada_return(
-            canada::Income {
+            canada::income_tax::Income {
                 employment: 2000000,
                 eligible,
                 ..no_canadian_income()
@@ -639,10 +652,10 @@ fn canada_returns_2026() {
             false,
         )
     };
-    assert_eq!(canada::return_tax(&r, &salary(0)), 10349);
-    assert_eq!(canada::return_tax(&r, &salary(100000)), 8942);
+    assert_eq!(canada::income_tax::return_tax(&r, &salary(0)), 10349);
+    assert_eq!(canada::income_tax::return_tax(&r, &salary(100000)), 8942);
     let base = canada_return(
-        canada::Income {
+        canada::income_tax::Income {
             pension: 9000000,
             oas: 900000,
             ..no_canadian_income()
@@ -650,7 +663,7 @@ fn canada_returns_2026() {
         true,
     );
     let more = canada_return(
-        canada::Income {
+        canada::income_tax::Income {
             pension: 9000000,
             oas: 900000,
             interest: 100000,
@@ -658,9 +671,12 @@ fn canada_returns_2026() {
         },
         true,
     );
-    assert_eq!(canada::recovery(&r, &base), 55155);
-    assert_eq!(canada::recovery(&r, &more), 70155);
-    assert_eq!(canada::net(&r, &more), canada::net(&r, &base) + 85000);
+    assert_eq!(canada::income_tax::recovery(&r, &base), 55155);
+    assert_eq!(canada::income_tax::recovery(&r, &more), 70155);
+    assert_eq!(
+        canada::income_tax::net(&r, &more),
+        canada::income_tax::net(&r, &base) + 85000
+    );
 }
 
 // `Law/Treaty/CanadaUS.lean`, on the worked year's figures
@@ -746,9 +762,9 @@ fn worked_year() -> Input {
             canada_gains: gains,
             carried: returns::Carry {
                 us: us_year::carry_none(),
-                canada: canada_year::Carry {
+                canada: canada::year::Carry {
                     owing,
-                    ..canada_year::carry_none()
+                    ..canada::year::carry_none()
                 },
             },
             withheld,
@@ -1063,7 +1079,7 @@ fn joint_netting_preserves_the_surviving_character() {
 fn parental_benefit_and_qualifying_employer_supplement() {
     let r = canada2026();
     let x = canada_return(
-        canada::Income {
+        canada::income_tax::Income {
             employment: 2_000_000,
             top_up: 1_000_000,
             parental_ei: 3_000_000,
@@ -1071,14 +1087,14 @@ fn parental_benefit_and_qualifying_employer_supplement() {
         },
         false,
     );
-    assert_eq!(canada::received(&x.income), 5_000_000);
+    assert_eq!(canada::income_tax::received(&x.income), 5_000_000);
     assert_eq!(
-        canada::credited(&r.payroll, 2_000_000, 1_000_000),
+        canada::payroll::credited(&r.payroll, 2_000_000, 1_000_000),
         81_675 + 16_300
     );
     assert_eq!(
-        canada::contributions(&r.payroll, 2_000_000, 1_000_000),
+        canada::payroll::contributions(&r.payroll, 2_000_000, 1_000_000),
         81_675 + 16_500 + 16_300
     );
-    assert_eq!(canada::taxable(&r, &x), 5_000_000 - 16_500);
+    assert_eq!(canada::income_tax::taxable(&r, &x), 5_000_000 - 16_500);
 }

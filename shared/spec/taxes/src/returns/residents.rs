@@ -3,7 +3,6 @@
 use super::reading::{amount, gains, losses, net, paid_total, sources, Of, Pick, Reported, Row};
 use super::{age, Input};
 use crate::canada;
-use crate::canada_year;
 use crate::treaty::{self, Benefit};
 use crate::treaty_year::Residents;
 use crate::us;
@@ -75,9 +74,9 @@ fn canada_arising(y: &Reported) -> Income {
 }
 
 /// A person's income as Canada reads it (`Returns.caIncome`).
-fn canada_income(y: &Reported, gain: i128) -> canada::Income {
+fn canada_income(y: &Reported, gain: i128) -> canada::income_tax::Income {
     let xs = &y.canada;
-    canada::Income {
+    canada::income_tax::Income {
         employment: amount(xs, Pick::Employment, None),
         pension: amount(xs, Pick::Pension, None),
         arrangement: amount(xs, Pick::Arrangement, None),
@@ -101,7 +100,7 @@ fn canada_income(y: &Reported, gain: i128) -> canada::Income {
 
 /// A person's year as Canada reads it (`Returns.canadian`). A filer is alive during
 /// the year; their membership says whether they survive it.
-fn canadian(input: &Input, p: usize, y: &Reported) -> canada_year::Member {
+fn canadian(input: &Input, p: usize, y: &Reported) -> canada::year::Member {
     let person = &input.people[p];
     let gain = net(
         input.year,
@@ -109,7 +108,7 @@ fn canadian(input: &Input, p: usize, y: &Reported) -> canada_year::Member {
         &input.wrappers,
         &person.canada_gains,
     );
-    canada_year::Member {
+    canada::year::Member {
         income: canada_income(y, gain),
         arising: canada_arising(y),
         aged: 65 <= age(&person.born, input.year),
@@ -117,7 +116,7 @@ fn canadian(input: &Input, p: usize, y: &Reported) -> canada_year::Member {
         given: paid_total(&input.wrappers, &y.canadian, Of::Given(false)),
         premiums: paid_total(&input.wrappers, &y.canadian, Of::Premium),
         withheld: person.withheld,
-        carried: canada_year::copy_carry(&person.carried.canada),
+        carried: canada::year::copy_carry(&person.carried.canada),
     }
 }
 

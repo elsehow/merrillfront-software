@@ -104,9 +104,9 @@ theorem zeros {n : Usize} : taxes.zeros n = .ok m → m.val = List.replicate n.v
   · rintro ⟨_, _⟩ o; unfold taxes.zeros_loop.body; back
     rintro (⟨h, a, ha, b, hb, rfl⟩ | ⟨h, rfl⟩) <;> simp_all
 
-theorem copy_canada {c d : taxes.canada_year.Carry} : taxes.canada_year.copy_carry c = .ok d →
+theorem copy_canada {c d : taxes.canada.year.Carry} : taxes.canada.year.copy_carry c = .ok d →
     canadaCarry d = canadaCarry c ∧ d.minimum.val = c.minimum.val ∧ d.gifts.val = c.gifts.val := by
-  unfold taxes.canada_year.copy_carry; back; rintro ⟨a, ha, b, hb, rfl⟩; simp [canadaCarry, forward, nums, copy_list ha, copy_list hb]
+  unfold taxes.canada.year.copy_carry; back; rintro ⟨a, ha, b, hb, rfl⟩; simp [canadaCarry, forward, nums, copy_list ha, copy_list hb]
 
 theorem copied (hl : taxes.copy_list l = .ok m) {k : alloc.vec.Vec U128} (hk : k.val = m.val ++ [a]) : nums k = nums l ++ [a.val] := by
   simp [nums, hk, copy_list hl]

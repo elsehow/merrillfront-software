@@ -11,7 +11,7 @@ use household::{
 };
 use taxes::returns::{Carry, carry_none};
 use taxes::us::{self, capital_loss::Losses, carryover::Carried, foreign_tax_credit::PerCategory};
-use taxes::{Date, PerSource, Status, Wrapper, canada_year};
+use taxes::{Date, PerSource, Status, Wrapper, canada};
 
 pub fn names(r: &input::Request) -> Result<Names, String> {
     let of = |keys: Vec<&String>| keys.into_iter().cloned().collect::<Vec<_>>();
@@ -83,7 +83,7 @@ fn carry(c: Option<&input::Carry>) -> Result<Carry, String> {
                 long: c.us_losses.1.into(),
             },
         },
-        canada: canada_year::Carry {
+        canada: canada::year::Carry {
             minimum: all(&c.minimum, 7)?,
             rrsp_room: c.rrsp_room.into(),
             losses: c.canada_losses.into(),

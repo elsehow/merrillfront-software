@@ -3,8 +3,10 @@
 //! amounts once. Amounts the engine holds itself are fixed too.
 use crate::law::price;
 use crate::*;
-use taxes::canada::{Fraction, Part, Payroll, Rates, Tapered};
-use taxes::currency::{canada_at, nearest};
+use taxes::canada::at_rate::canada_at;
+use taxes::canada::income_tax::{Fraction, Part, Rates, Tapered};
+use taxes::canada::payroll::Payroll;
+use taxes::currency::nearest;
 use taxes::schedule::{Band, Schedule};
 use taxes::us::rates::{Exemption, Figures, PerFiling};
 

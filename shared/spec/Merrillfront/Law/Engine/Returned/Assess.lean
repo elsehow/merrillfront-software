@@ -27,7 +27,7 @@ variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
 
 /-- Whoever carries nothing in. -/
 theorem carry_none {c : taxes.returns.Carry} : taxes.returns.carry_none = .ok c → carry c = Law.Carry.none := by
-  unfold taxes.returns.carry_none taxes.us.year.carry_none taxes.us.year.none_carried taxes.canada_year.carry_none; back
+  unfold taxes.returns.carry_none taxes.us.year.carry_none taxes.us.year.none_carried taxes.canada.year.carry_none; back
   rintro ⟨_, ⟨_, ⟨a, ha, rfl⟩, rfl⟩, _, ⟨m, hm, g, hg, rfl⟩, rfl⟩
   have foreign : (usCarry ⟨⟨⟨a, a, a⟩, ⟨a, a, a⟩⟩, ⟨0#u128, 0#u128⟩⟩).foreign = fun _ _ => .none := by
     funext k s; cases k <;> cases s <;> exact Carry.none_from ha
@@ -35,7 +35,7 @@ theorem carry_none {c : taxes.returns.Carry} : taxes.returns.carry_none = .ok c 
   simp [canadaCarry, Canada.Carry.none, Carry.forward_eq (n := 7) (l := m) (by simp [Carry.zeros hm]), Carry.forward_eq (n := 5) (l := g) (by simp [Carry.zeros hg]),
     Forward.none, nums, Carry.zeros hm, Carry.zeros hg]
 
-theorem canada_out_ {r : Option taxes.canada_year.Assessed} {c o : taxes.canada_year.Carry} : canada_out r c = .ok o →
+theorem canada_out_ {r : Option taxes.canada.year.Assessed} {c o : taxes.canada.year.Carry} : canada_out r c = .ok o →
     canadaCarry o = (r.map canadaAssessed).elim { canadaCarry c with owing := 0 } (·.carries) := by
   unfold canada_out; cases r <;> back
   · rintro ⟨d, hd, rfl⟩; have := (Carry.copy_canada hd).1
@@ -107,8 +107,8 @@ theorem canada_base_ (hl : r.canada.val.length = x.people.length) {o : U128} (ru
   rw [sum_loop (List.finRange x.people.length) (·.2.val) (·.1.val) (·.val) (fun p => ((returns x.people.length r).canada p).elim 0 fun c =>
     if Canada.exempt (canadaRates x.canada_rates) c.carries.owing ((input x).carried p).canada.owing then 0 else c.carries.owing) ?_ run]
   · simp [Engine.canadaBase, total, Filing.finRange_eq]
-  · have one {t w b o : U128} : instalment_base t w b = .ok o → o.val = if w.val ≤ t.val ∧ b.val ≤ t.val then 0 else w.val := by
-      unfold instalment_base; back; grind
+  · have one {w b o : U128} : instalment_base x.canada_rates w b = .ok o → o.val = if Canada.exempt (canadaRates x.canada_rates) w.val b.val then 0 else w.val := by
+      unfold instalment_base; back; rintro ⟨e, he, h⟩; rw [← CA.exempt he]; grind
     rintro ⟨s, p⟩ o; unfold canada_base_loop.body; back
     rintro (⟨h, w, hw, c, hc, a, ha, s', hs, p', hp, rfl⟩ | ⟨h, rfl⟩)
     · have h : p.val < x.people.length := by simpa [hl] using h
@@ -119,7 +119,7 @@ theorem canada_base_ (hl : r.canada.val.length = x.people.length) {o : U128} (ru
       cases c with
       | none => obtain rfl : _ = a := by simpa using ha
                 rfl
-      | some c => rw [one ha]; exact congrArg (s.val + ·) (if_congr (by simp [Canada.exempt]; rfl) rfl rfl)
+      | some c => rw [one ha]; rfl
     · exact ⟨by simpa [hl] using h, rfl⟩
 
 /-- What the year settles, from its returns. -/

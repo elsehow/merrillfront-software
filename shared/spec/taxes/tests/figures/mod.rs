@@ -2,7 +2,9 @@
 //! the tests of this directory.
 #![allow(dead_code)]
 
-use taxes::canada::{self, Fraction, Part, Payroll, Tapered};
+use taxes::canada;
+use taxes::canada::income_tax::{Fraction, Part, Tapered};
+use taxes::canada::payroll::Payroll;
 use taxes::schedule::{Band, Schedule};
 use taxes::us::rates::{Exemption, Figures, PerFiling};
 
@@ -114,7 +116,7 @@ pub fn bp(n: u128) -> u128 {
 }
 
 /// `Canada.rates2026`.
-pub fn canada2026() -> canada::Rates {
+pub fn canada2026() -> canada::income_tax::Rates {
     let federal = Part {
         schedule: Schedule {
             bands: bands(&[
@@ -182,7 +184,7 @@ pub fn canada2026() -> canada::Rates {
             den: 1900,
         },
     };
-    canada::Rates {
+    canada::income_tax::Rates {
         rrsp_limit: 3381000,
         federal,
         province,

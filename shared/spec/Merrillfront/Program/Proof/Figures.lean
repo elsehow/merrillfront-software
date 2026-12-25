@@ -121,7 +121,7 @@ theorem american_ {o : taxes.us.rates.Figures} (run : figures.american l = .ok o
       [refine indexed_ a6 ?_; refine indexed_ a7 ?_; refine indexed_ a8 ?_; refine indexed_ a9 ?_; refine indexed_ a10 ?_; refine indexed_ a9 ?_] <;> tables
   · cases f <;> [refine schedule_ h7 ?_ ?_; refine schedule_ h8 ?_ ?_; refine schedule_ h9 ?_ ?_] <;> tables
 
-theorem canadian_ {o : taxes.canada.Rates} (same : bc.year = l.year) (run : figures.canadian l bc = .ok o) :
+theorem canadian_ {o : taxes.canada.income_tax.Rates} (same : bc.year = l.year) (run : figures.canadian l bc = .ok o) :
     RustTaxes.canadaRates o = canadian (grown l) (grown bc) (enacted l.year.val).2 := by
   revert run; unfold figures.canadian figures.tapered; back'
   rintro ⟨a1, h1, a2, h2, a3, h3, a4, h4, a5, h5, _, rfl, s1, hs1, a6, h6, a7, h7, a8, h8, a9, h9, a10, h10, _, ⟨a11, h11, rfl⟩, a12, h12, a13, h13, _, ⟨a14, h14, rfl⟩,
@@ -177,7 +177,7 @@ theorem level_ {c : household.Country} {set year : U32} (run : figures.level r g
       erw [ha, hb, hc, hd]; rw [price, price, price, price, div_div_div_cancel_right₀ whole, div_div_div_cancel_right₀ whole, div_div_div_eq, e₁, e₂]; push_cast; ring
 
 /-- **Whatever Rust returns for a year's figures are the page's.** -/
-theorem figures_is {year : U32} {o : taxes.us.rates.Figures × taxes.canada.Rates} (run : figures.figures r g year = .ok o) :
+theorem figures_is {year : U32} {o : taxes.us.rates.Figures × taxes.canada.income_tax.Rates} (run : figures.figures r g year = .ok o) :
     indexed (asset 1) (asset 2) (asset 3) year.val (Facts.prices h) = ⟨RustTaxes.figures o.1, RustTaxes.canadaRates o.2⟩ := by
   revert run; unfold figures.figures; back'
   rintro ⟨_, -, _, -, federal, hf, bc, hb, rates, hr, us, hu, a, ha, p, hp, c, hc, rfl⟩

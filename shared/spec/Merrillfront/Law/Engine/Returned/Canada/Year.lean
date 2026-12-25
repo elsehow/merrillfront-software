@@ -7,7 +7,7 @@ public import Merrillfront.Law.Engine.Returned.US
 /-!
 # Whatever the Rust's Canadian return is, it is the law's
 
-One lemma for each function of `canada_year.rs`, and `assess_` for the return.
+One lemma for each function of `canada/year.rs`, and `assess_` for the return.
 -/
 
 @[expose] public section
@@ -16,7 +16,7 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Law.RustTaxes.Returned.CanadaYear
 
-open taxes.canada_year
+open taxes.canada.year
 open USA (kinds)
 
 theorem kinds_total {x : taxes.PerKind U128} {t : U128} : taxes.kinds_total x = .ok t → t.val = (Kind.all.map (kinds x)).sum := by
@@ -50,7 +50,7 @@ theorem creditable_ (hf : kinds from' = fun k => (income x.arising).amount k .us
   funext k; rw [Canada.Member.creditable, show (canadaMember x).arising.amount k .us = kinds from' k from (congrFun hf k).symm]
   cases k; exacts [one ha, one hb, one hc, one he, one hf', one hg]
 
-theorem base_ {f : taxes.canada.Return} {o : taxes.Income} (hf : canadaReturn f = (canadaMember x).filed (canadaForeign foreign))
+theorem base_ {f : taxes.canada.income_tax.Return} {o : taxes.Income} (hf : canadaReturn f = (canadaMember x).filed (canadaForeign foreign))
     (hd : d.val = (canadaMember x).deducted (canadaForeign foreign)) : base x f d = .ok o → income o = (canadaMember x).base (canadaForeign foreign) := by
   unfold base; back; rintro ⟨a, ha, b, hb, c, hc, n, hn, e, he, rfl⟩
   have hn := USA.nothing hn
@@ -59,7 +59,7 @@ theorem base_ {f : taxes.canada.Return} {o : taxes.Income} (hf : canadaReturn f 
   clear hf hd; funext k s; have := congrFun hn s
   cases k <;> cases s <;> simp_all [amounts, perSource, canadaMember, income, canadaReturn]
 
-theorem filed_ (h7 : x.carried.minimum.val.length = 7) (h5 : x.carried.gifts.val.length = 5) {a t : U128} {o : taxes.canada.Return} : filed x a d t = .ok o →
+theorem filed_ (h7 : x.carried.minimum.val.length = 7) (h5 : x.carried.gifts.val.length = 5) {a t : U128} {o : taxes.canada.income_tax.Return} : filed x a d t = .ok o →
     canadaReturn o =
     let m := canadaMember x
     { income := { m.income with interest := m.income.interest - d.val }, aged := m.aged, deathYear := m.deathYear
@@ -72,7 +72,7 @@ theorem due_ {a : Assessed} {o : U128} : due a = .ok o → o.val = (canadaAssess
   unfold due; back; rintro ⟨b, hb, c, hc, h⟩; rw [h, hc, hb]; rfl
 
 /-- **Whatever `assess` returns is the law's.** -/
-theorem assess_ {r : taxes.canada.Rates} (ok : canadaRatesOk r) (h7 : x.carried.minimum.val.length = 7) (h5 : x.carried.gifts.val.length = 5)
+theorem assess_ {r : taxes.canada.income_tax.Rates} (ok : canadaRatesOk r) (h7 : x.carried.minimum.val.length = 7) (h5 : x.carried.gifts.val.length = 5)
     {o : Assessed} : assess r x foreign = .ok o → canadaAssessed o = Canada.assess (canadaRates r) (canadaMember x) (canadaForeign foreign) := by
   unfold assess; back
   rintro ⟨fr, hfr, d, hd, cr, hcr, t, ht, u, hu, t', ht', f, hf, bf, hbf, fe, hfe, pr, hpr, re, hre, s, hs, af, haf,
@@ -96,6 +96,6 @@ theorem assess_ {r : taxes.canada.Rates} (ok : canadaRatesOk r) (h7 : x.carried.
   · refine (USA.by_kind hby).trans ?_; rw [hcr, hdf, hbf, haf]; rfl
   · refine (Canada.Carry.mk.injEq ..).mpr ⟨rfl, ?_, hlo, rfl, ?_⟩
     · exact hrm.trans (by rw [hrr, hnr]; rfl)
-    · exact how.trans (by rw [haf]; rfl)
+    · exact (CA.net_tax_owing how).trans (by rw [haf]; rfl)
 
 end Merrillfront.Law.RustTaxes.Returned.CanadaYear

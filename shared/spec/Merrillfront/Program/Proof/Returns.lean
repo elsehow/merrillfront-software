@@ -231,7 +231,7 @@ theorem canada_view_is {o : taxes.Facts} {l : taxes.Legal} (run : law.canada_vie
 
 theorem carry_copied (c : taxes.returns.Carry) : taxes.returns.Carry.Insts.CoreCloneClone.clone c = .ok c := by
   have nums := copied (c := core.clone.CloneU128) fun _ => rfl
-  simp [taxes.returns.Carry.Insts.CoreCloneClone.clone, taxes.us.year.Carry.Insts.CoreCloneClone.clone, taxes.canada_year.Carry.Insts.CoreCloneClone.clone,
+  simp [taxes.returns.Carry.Insts.CoreCloneClone.clone, taxes.us.year.Carry.Insts.CoreCloneClone.clone, taxes.canada.year.Carry.Insts.CoreCloneClone.clone,
     taxes.us.foreign_tax_credit.PerCategory.Insts.CoreCloneClone.clone, taxes.PerSource.Insts.CoreCloneClone.clone,
     taxes.us.carryover.Carried.Insts.CoreCloneClone.clone, taxes.us.capital_loss.Losses.Insts.CoreCloneClone.clone, nums, lift,
     core.clone.impls.CloneU128.clone]

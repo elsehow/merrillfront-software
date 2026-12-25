@@ -7,7 +7,7 @@ use super::figures::dollars;
 use super::{EngineError, Tally, input};
 use chrono::NaiveDate;
 use rust_decimal::{Decimal, RoundingStrategy};
-use taxes::canada_year::{Assessed, due};
+use taxes::canada::year::{Assessed, due};
 use taxes::{currency::half_up, us};
 
 /// One person of a trial: their date of birth, and what each country reads
