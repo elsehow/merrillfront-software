@@ -511,22 +511,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rebalance"
-version = "0.0.0-dev"
-dependencies = [
- "books",
- "chrono",
- "domain",
- "portfolio",
- "rust_decimal",
- "serde",
- "serde_json",
- "sha2",
- "tax",
- "tax-optimize",
-]
-
-[[package]]
 name = "rend"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -734,17 +718,6 @@ dependencies = [
  "serde_yaml",
  "sha2",
  "taxes",
- "thiserror",
-]
-
-[[package]]
-name = "tax-optimize"
-version = "0.0.0-dev"
-dependencies = [
- "domain",
- "rust_decimal",
- "serde",
- "serde_json",
  "thiserror",
 ]
 

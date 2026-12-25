@@ -1,31 +1,14 @@
-//! The programs are layered tax, rebalancer, forecaster (`docs/interfaces.md`):
-//! a program names nothing of the programs above it. The tax program's sources
-//! never name the rebalancer's crate or the forecaster's, and the rebalancer's
-//! never names the forecaster's.
+//! The forecast is above the tax program (`docs/interfaces.md`), whose sources
+//! never name it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::GateResult;
 
-/// A source tree and the words it must not contain.
-struct Rule {
-    paths: &'static [&'static str],
-    forbidden: &'static [&'static str],
-}
-
-const RULES: &[Rule] = &[
-    Rule {
-        paths: &[
-            "shared/crates/cli/src/bin/finplan-tax.rs",
-            "shared/crates/cli/src/bin/finplan_tax",
-        ],
-        forbidden: &["rebalance", "forecast"],
-    },
-    Rule {
-        paths: &["shared/crates/rebalance/src"],
-        forbidden: &["forecast"],
-    },
+const TAX_PROGRAM: &[&str] = &[
+    "shared/crates/cli/src/bin/finplan-tax.rs",
+    "shared/crates/cli/src/bin/finplan_tax",
 ];
 
 fn sources(path: &Path, files: &mut Vec<PathBuf>) -> GateResult<()> {
@@ -48,26 +31,23 @@ fn names(source: &str, word: &str) -> bool {
         .any(|token| token == word)
 }
 
-fn check(root: &Path, rules: &[Rule]) -> GateResult<Vec<String>> {
+/// The files under `paths` that name `word`.
+fn check(root: &Path, paths: &[&str], word: &str) -> GateResult<Vec<String>> {
+    let mut files = Vec::new();
+    for path in paths {
+        sources(&root.join(path), &mut files)?;
+    }
+    files.sort();
     let mut problems = Vec::new();
-    for rule in rules {
-        let mut files = Vec::new();
-        for path in rule.paths {
-            sources(&root.join(path), &mut files)?;
-        }
-        files.sort();
-        for file in files {
-            let text = fs::read_to_string(&file)
-                .map_err(|error| format!("reading {}: {error}", file.display()))?;
-            let relative = file.strip_prefix(root).map_err(|error| error.to_string())?;
-            for word in rule.forbidden {
-                if names(&text, word) {
-                    problems.push(format!(
-                        "{}: names `{word}`, which is in a higher program",
-                        relative.display()
-                    ));
-                }
-            }
+    for file in files {
+        let text = fs::read_to_string(&file)
+            .map_err(|error| format!("reading {}: {error}", file.display()))?;
+        let relative = file.strip_prefix(root).map_err(|error| error.to_string())?;
+        if names(&text, word) {
+            problems.push(format!(
+                "{}: names `{word}`, which is in a higher program",
+                relative.display()
+            ));
         }
     }
     Ok(problems)
@@ -79,53 +59,39 @@ mod tests {
     use crate::shared::Scratch;
 
     #[test]
-    fn lower_programs_name_nothing_above_them() {
+    fn the_tax_program_names_nothing_above_it() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        assert_eq!(check(&root, RULES).unwrap(), Vec::<String>::new());
+        assert_eq!(
+            check(&root, TAX_PROGRAM, "forecast").unwrap(),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
     fn whole_words_only() {
         assert!(names("use forecast::run;", "forecast"));
-        assert!(names("// the rebalance rule", "rebalance"));
+        assert!(names("// the forecast rule", "forecast"));
         assert!(!names("forecasts forecaster", "forecast"));
-        assert!(!names("rebalancer", "rebalance"));
     }
 
     #[test]
-    fn reports_each_word_in_each_file() {
+    fn reports_each_file_that_names_it() {
         let scratch = Scratch::new().unwrap();
         for (name, source) in [
-            ("tax/bin.rs", "use rebalance::cash;\nfn main() {}\n"),
-            (
-                "tax/part/more.rs",
-                "use rebalance::go;\nuse forecast::run;\n",
-            ),
+            ("tax/bin.rs", "use forecast::cash;\nfn main() {}\n"),
+            ("tax/part/more.rs", "use tax::go;\nuse forecast::run;\n"),
             ("tax/part/clean.rs", "fn clean() {}\n"),
-            ("rule/lib.rs", "use forecast::score;\n"),
-            ("rule/other.rs", "use rebalance::cash;\n"),
+            ("other/lib.rs", "use forecast::score;\n"),
         ] {
             let path = scratch.0.join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, source).unwrap();
         }
-        let rules = [
-            Rule {
-                paths: &["tax"],
-                forbidden: &["rebalance", "forecast"],
-            },
-            Rule {
-                paths: &["rule"],
-                forbidden: &["forecast"],
-            },
-        ];
         assert_eq!(
-            check(&scratch.0, &rules).unwrap(),
+            check(&scratch.0, &["tax"], "forecast").unwrap(),
             [
-                "tax/bin.rs: names `rebalance`, which is in a higher program",
-                "tax/part/more.rs: names `rebalance`, which is in a higher program",
+                "tax/bin.rs: names `forecast`, which is in a higher program",
                 "tax/part/more.rs: names `forecast`, which is in a higher program",
-                "rule/lib.rs: names `forecast`, which is in a higher program",
             ]
         );
     }

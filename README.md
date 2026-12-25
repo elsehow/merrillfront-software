@@ -10,17 +10,6 @@ credentials belong here.
 
 ## Development
 
-### Rebalancing inputs
-
-The benchmark target is an input to the rebalancer. VT is the current default
-and worked example, not a hard-coded requirement or a required portfolio holding.
-Select `target_fund` and supply its dated holdings in the pinned composition
-bundle, alongside composition data for the funds being evaluated. A missing
-benchmark composition is rejected; selecting a ticker alone does not supply its
-weights. The allocation and `target_basis` specify which sleeve and exposure basis
-to match. See the [rebalancer API and input pipeline](shared/docs/rebalance-api-and-warnings.md)
-and [composition policy configuration](shared/docs/composition-optimizer.md).
-
 ### Setup and checks
 
 Use the pinned Rust toolchain in `shared/` (`tools/bootstrap_linux.sh` installs

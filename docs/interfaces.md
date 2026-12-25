@@ -7,15 +7,12 @@ through the interfaces on this page. Nothing here knows its caller.
 ## The programs
 
 Each program reads a JSON request on standard input and prints a JSON result.
-The rebalancer takes `{"operation": ..., "request": {...}}`; the tax program takes
-the request with `operation` inside it. Each may use the ones above it in this
-list and never the ones below.
+The tax program never uses the forecast.
 
 | Program | What it answers | Operations |
 |---|---|---|
 | `finplan-tax` | Tax questions about a household's facts. | `canadian_pools`, `canadian_opening_basis`, `year` (see `shared/docs/tax-program.md`) |
-| `finplan-rebalance` | Which trades the rebalancing rule makes on a set of holdings, with the review of that basket; what income a year projects to; and which asset class a security is. | `propose`, `rebalancing_rule`, `review` with `kind: "income"`, `classify_securities` (`{"symbols": [...]}`) |
-| `finplan-forecast` | How each of many numbered lives goes, given a world, a policy and a household: what each line of spending asked and got, the months it was short, wealth, taxes, what changed and when, and what is left after the last death. | None: the request is the question. |
+| `finplan-forecast` | What the policy does today: its trades, the bills, and the tax before and after. And how each of many numbered lives goes, given a world, a policy and a household: what each line of spending asked and got, the months it was short, wealth, taxes, what changed and when, and what is left after the last death. | None: the request is the question. |
 
 ### `finplan-forecast`
 
@@ -60,19 +57,18 @@ examples only, in tests.
   a crate depends on internals and breaks without notice.
 - **Anything that reads one broker's reports, formats its orders or prepares
   fund data.** That is a caller's business and lives in the caller's repository,
-  which calls `finplan-tax` and `finplan-rebalance` and no other program.
+  which calls these programs.
 
 ## Rules for what may live here
 
 1. **No household workflow.** Check-ins, budgets, reviews of one household's
    cash or accounts and report wording belong to the caller.
 2. **No broker formats.** Reading a broker's reports and writing its order
-   tickets belong to the caller. The programs take holdings and return trades.
+   tickets belong to the caller.
 3. **No real settings.** Targets, limits, reserves, fees and fund choices arrive
    in the request.
-4. **The rules.** The forecast runs the rule of
-   `shared/spec/Merrillfront/Program/Rule.lean`. The rebalancing program still
-   runs its own, older one. Both use the same tax calculation.
+4. **One rule.** What to trade today and what a forecast trades are the same rule,
+   that of `shared/spec/Merrillfront/Program/Rule.lean`, under the same law.
 5. **Proofs are about what a program does.** Every statement proved under
    `shared/spec` is about code one of the programs runs. Code that only a
    caller would run is not proved here, because a proof here could not follow it.
