@@ -12,10 +12,11 @@ pub use world::{centred, reads, throw};
 
 use home::read;
 use household::{
-    Arrival, Bill, DOLLAR, Decision, Facts, Household, LOONIE, SCALE, Trade, Word, act, arrive, law,
+    Bill, DOLLAR, Decision, Facts, Household, LOONIE, SCALE, Trade, Word, act, add, arrive, law,
+    trade,
 };
-use input::{Lives, Map, Month, Request};
-use life::{Names, States, fetches, level, nearest, worth};
+use input::{Country, Event, Lives, Map, Money, Month, Request};
+use life::{Names, States, fetches, level, nearest, pass, worth};
 use policy::Policy;
 use serde::Serialize;
 use serde_json::Value;
@@ -34,8 +35,48 @@ pub struct Output {
 #[derive(Serialize)]
 pub struct Judged {
     pub fitted_on: Vec<Lives>,
+    pub today: Today,
     /// In the order of their numbers.
     pub lives: Vec<Lived>,
+}
+
+/// What the policy does today. It is before any luck, so every life begins so.
+#[derive(Serialize)]
+pub struct Today {
+    /// What it decides becomes true or false: the month, the state, and which.
+    pub switched: Vec<(Month, String, bool)>,
+    /// In the order they are made, each as the request's history tells an event.
+    pub trades: Vec<Event>,
+    /// In the order they are paid.
+    pub bills: Vec<Paid>,
+    /// `null` before the first tax year.
+    pub tax: Option<Tax>,
+}
+
+/// A bill, in cents of its own money. Below zero, it is due to the household.
+#[derive(Serialize)]
+pub struct Paid {
+    pub what: What,
+    pub money: Money,
+    pub asked: i128,
+    pub got: i128,
+    pub short: i128,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum What {
+    Tax(Country, u32),
+    Spending(String),
+}
+
+/// This calendar year's tax in each country if nothing more happens in it,
+/// before the trades and after them. It is in US cents, with CPP and EI in
+/// Canada's, and what was held back or paid toward it is not taken off.
+#[derive(Serialize)]
+pub struct Tax {
+    pub before: [i128; 2],
+    pub after: [i128; 2],
 }
 
 #[derive(Serialize)]
@@ -168,15 +209,7 @@ impl Record<'_> {
                     after_tax: self.cents(&h, worth(&h)),
                 };
             }
-            let market = h.market.clone();
-            h = arrive(
-                h,
-                &self.case.facts,
-                Arrival {
-                    market,
-                    events: vec![],
-                },
-            );
+            h = pass(h, &self.case.facts);
             trades = vec![loonies(&h, &self.case.facts, payer)];
         }
     }
@@ -276,6 +309,59 @@ impl Case {
         })
     }
 
+    fn switched(&self, states: &States) -> Vec<(Month, String, bool)> {
+        let name =
+            |(m, s, to): &(u32, usize, bool)| (Month(*m), self.names.states[*s].clone(), *to);
+        states.log.iter().map(name).collect()
+    }
+
+    /// What the first month of every life does.
+    fn today(&self) -> Today {
+        let (h, f, mut states) = (&self.today, &self.facts, self.states.clone());
+        let (d, lines) = self.policy.decide(f, h, &mut states);
+        let (after, got) = act(h.clone(), f, &d);
+        let bill = |what, money, asked, got| Paid {
+            what,
+            money: [Money::Usd, Money::Cad][money],
+            asked,
+            got,
+            short: asked - got,
+        };
+        let taxes = owed(h, f).into_iter().filter(|b| b.amount != 0).map(|b| {
+            let Word::Tax(c, year) = b.word else {
+                unreachable!("the law's bills are taxes")
+            };
+            let (y, c) = ((year - f.first) as usize, c as usize);
+            let got = after.years[y].paid[c] - h.years[y].paid[c];
+            let country = [Country::Us, Country::Canada][c];
+            bill(What::Tax(country, year), b.asset, b.amount, got)
+        });
+        let spent = lines.iter().zip(&d.spends).zip(got);
+        let spent = spent.map(|((line, (_, money, asked)), got)| {
+            let what = What::Spending(self.lines[*line].clone());
+            bill(what, *money, *asked as i128, got)
+        });
+        let traded = d.trades.iter().fold(h.clone(), |h, t| trade(h, f, t));
+        Today {
+            switched: self.switched(&states),
+            trades: d.trades.iter().map(|t| self.names.event(t)).collect(),
+            bills: taxes.chain(spent).collect(),
+            tax: (self.tax(h.clone()).zip(self.tax(traded)))
+                .map(|(before, after)| Tax { before, after }),
+        }
+    }
+
+    /// This calendar year's tax if nothing more happens in it, at today's
+    /// prices: what it closes with in the February after.
+    fn tax(&self, h: Household) -> Option<[i128; 2]> {
+        let y = (h.month / 12).checked_sub(self.facts.first)? as usize;
+        let mut h = add(h, &self.facts, Word::Other(0), &vec![]);
+        while h.years[y].closed.is_none() {
+            h = pass(h, &self.facts);
+        }
+        h.years.swap_remove(y).closed.map(|c| c.tax)
+    }
+
     /// **A life** (`life`).
     fn live(&self, life: u64) -> Lived {
         let (mut h, mut states) = (self.today.clone(), self.states.clone());
@@ -307,13 +393,11 @@ impl Case {
             let next = self.world.brings(life, &h, &mut states);
             h = arrive(h, &self.facts, next);
         }
-        let name =
-            |(m, s, to): &(u32, usize, bool)| (Month(*m), self.names.states[*s].clone(), *to);
         Lived {
             spending: self.lines.iter().cloned().zip(record.lines).collect(),
             wealth,
             taxes: record.taxes,
-            switched: states.log.iter().map(name).collect(),
+            switched: self.switched(&states),
             end,
         }
     }
@@ -364,18 +448,16 @@ pub fn run(request: &[u8], threads: usize) -> Result<Output, String> {
     let lives = read.lives;
     let end = |l: &Lives| l.first.checked_add(l.count);
     let last = end(&lives).ok_or("lives past the last number")?;
-    if lives.count == 0 || read.cases.is_empty() {
-        return Err("no lives to live, or no case to live them in".into());
+    if read.cases.is_empty() {
+        return Err("no case".into());
     }
     let mut cases = Vec::new();
     for (name, changes) in &read.cases {
         let case = || {
             let request = changed(&value, changes)?;
             let fitted_on = request.policy.fitted_on.clone();
-            if fitted_on
-                .iter()
-                .any(|l| l.first < last && end(l).is_none_or(|e| lives.first < e))
-            {
+            let lived = |l: &Lives| l.first.max(lives.first) < end(l).unwrap_or(last).min(last);
+            if fitted_on.iter().any(lived) {
                 return Err("a policy is not judged on the lives it was fitted to".into());
             }
             Ok((Case::read(&request)?, fitted_on))
@@ -390,6 +472,7 @@ pub fn run(request: &[u8], threads: usize) -> Result<Output, String> {
             name.clone(),
             Judged {
                 fitted_on,
+                today: case.today(),
                 lives: case.all(lives, threads),
             },
         )

@@ -2,7 +2,7 @@
 
 use crate::input::{self, Map};
 use household::figures::{CANADIAN_PRICES, US_PRICES};
-use household::{DOLLAR, Household, LOONIE, Market, SCALE, Word};
+use household::{Arrival, DOLLAR, Facts, Household, LOONIE, Market, SCALE, Trade, Word, arrive};
 use std::collections::{BTreeMap, HashSet};
 
 /// Of the price of one: the unit of every return, share and chance.
@@ -15,6 +15,28 @@ pub struct Names {
     pub states: Vec<String>,
     pub accounts: Vec<String>,
     pub assets: Vec<String>,
+}
+
+impl Names {
+    /// A trade, as a request's history tells it.
+    pub fn event(&self, t: &Trade) -> input::Event {
+        let change = |a: usize, x: usize, n: i128| {
+            let n = n.try_into().expect("more than a history can tell");
+            (self.accounts[a].clone(), self.assets[x].clone(), n)
+        };
+        input::Event {
+            what: match t.word {
+                Word::Buy => input::Word::Buy,
+                Word::Sell(purchase) => input::Word::Sell(purchase),
+                Word::Move => input::Word::Move,
+                _ => input::Word::Other,
+            },
+            changes: vec![
+                change(t.payer, t.give, -(t.given as i128)),
+                change(t.into, t.take, t.taken as i128),
+            ],
+        }
+    }
 }
 
 pub fn place(names: &[String], name: &str) -> Result<usize, String> {
@@ -207,6 +229,12 @@ pub fn switch<T>(
         }
     }
     words
+}
+
+/// A month passes, and nothing happens.
+pub fn pass(h: Household, f: &Facts) -> Household {
+    let (market, events) = (h.market.clone(), vec![]);
+    arrive(h, f, Arrival { market, events })
 }
 
 /// What some of a household's things would fetch, in US cents.

@@ -1,7 +1,7 @@
 //! The household today, from its history.
 
 use crate::input;
-use crate::life::{BILLION, Names, States, each, once, place};
+use crate::life::{BILLION, Names, States, each, once, pass, place};
 use crate::world::{country, item};
 use chrono::Datelike;
 use household::figures::{CANADIAN_PRICES, ENACTED, US_PRICES};
@@ -205,15 +205,7 @@ pub fn read(h: &input::Household, names: &Names) -> Result<(Facts, Household, St
             return Err("a history out of order".into());
         }
         while now.month + 1 < past.month.0 {
-            let market = now.market.clone();
-            now = arrive(
-                now,
-                &facts,
-                Arrival {
-                    market,
-                    events: vec![],
-                },
-            );
+            now = pass(now, &facts);
         }
         let event = |e: &input::Event| {
             let change = |(account, asset, amount): &(String, String, i64)| {

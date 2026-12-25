@@ -1,6 +1,7 @@
 //! The forecast program on invented households.
 
-use forecast::{centred, input::Request, reads, run, throw};
+use forecast::input::{Map, Request};
+use forecast::{centred, reads, run, throw};
 use serde_json::{Value, json};
 
 fn example() -> Value {
@@ -362,6 +363,132 @@ fn prices_move_by_history_and_everything_is_told_in_todays_money() {
     assert_eq!(life["spending"]["living"]["got"], json!(100_000));
 }
 
+// What the policy does today.
+
+fn bank(what: Value, changes: &[(&str, i64)]) -> Value {
+    let change = |(asset, n): &(&str, i64)| json!(["bank", asset, n]);
+    json!({ "what": what, "changes": changes.iter().map(change).collect::<Vec<_>>() })
+}
+
+/// Ann earned a million dollars and spent it. She has $1,000, and 200 shares at
+/// $50: 100 that cost $40 each and then 100 that cost $48.
+fn two_lots() -> Value {
+    let mut request = still(1_000);
+    let had = |cost: u64| json!({ "had": { "us": cost, "canada": cost } });
+    let wages = json!({ "received": [{ "wages": { "in_us": false, "brief": false } }, "ann"] });
+    request["household"]["history"][0]["events"] = json!([
+        bank(had(400_000), &[("stock fund", 100)]),
+        bank(had(480_000), &[("stock fund", 100)]),
+    ]);
+    request["household"]["history"][1]["prices"]["stock fund"] = json!(5_000_000_000_000_u64);
+    request["household"]["history"][1]["events"] = json!([
+        bank(wages, &[("usd", 100_000_000)]),
+        bank(json!("other"), &[("usd", -99_900_000)]),
+    ]);
+    request["policy"]["spending"] = json!([line("living", 7_000, json!({}))]);
+    request
+}
+
+#[test]
+fn today_sells_the_shares_nearest_their_cost_and_says_what_that_adds_to_tax() {
+    let mut request = two_lots();
+    request["lives"]["count"] = json!(0);
+    request["policy"]["rule"]["target"] = json!([{ "when": {}, "share": 1_000_000_000 }]);
+    let case = &answer(&request)["cases"]["only"];
+    assert_eq!(case["lives"], json!([]));
+    // $6,000 is 120 shares: the 100 that cost $48, and 20 of the others.
+    let trades = [
+        bank(
+            json!({ "sell": 1 }),
+            &[("stock fund", -100), ("usd", 500_000)],
+        ),
+        bank(
+            json!({ "sell": 0 }),
+            &[("stock fund", -20), ("usd", 100_000)],
+        ),
+    ];
+    assert_eq!(case["today"]["trades"], json!(trades));
+    let living = json!({ "what": { "spending": "living" }, "money": "usd", "asked": 700_000, "got": 700_000, "short": 0 });
+    assert_eq!(case["today"]["bills"], json!([living]));
+    let tax = |when: &str, c: usize| case["today"]["tax"][when][c].as_i64().unwrap();
+    let more = |c: usize| tax("after", c) - tax("before", c);
+    // The US gain is 100 * $2 + 20 * $10. Canada's tax is credited against all
+    // but the 3.8% of § 1411. In Canada every share cost $44, and half of
+    // 120 * $6 is taxed at 53.5%.
+    let by_hand = [40_000 * 38 / 1000, 36_000 * 535 / 1000];
+    assert!(more(0).abs_diff(by_hand[0]) <= 1 && more(1).abs_diff(by_hand[1]) <= 1);
+}
+
+#[test]
+fn today_says_what_is_short_and_has_no_tax_before_the_first_tax_year() {
+    let mut request = still(1_000);
+    request["policy"]["spending"] = json!([line("living", 3_000, json!({}))]);
+    let today = &answer(&request)["cases"]["only"]["today"];
+    assert_eq!(today["trades"], json!([]));
+    assert_eq!(today["bills"][0]["short"], json!(200_000));
+    assert_eq!(today["tax"], json!({ "before": [0, 0], "after": [0, 0] }));
+    request["wealth_at"] = json!([]);
+    let early = request.to_string().replace("2027-01", "2026-12");
+    let early = answer(&serde_json::from_str(&early).unwrap());
+    assert_eq!(early["cases"]["only"]["today"]["tax"], Value::Null);
+}
+
+/// Its trades bring the cash its bills need. And the life that is lived from
+/// the month after, with what `today` says written into the history, goes on as
+/// the whole one does.
+#[test]
+fn today_is_the_first_month_of_a_life() {
+    let mut request = two_lots();
+    let certain = |who: &str| json!({ "state": who, "to": false, "when": {}, "on": { "from": { "2027-01": 0, "2028-07": 1_000_000_000 } } });
+    request["world"]["switches"] = json!([certain("ann"), certain("bob")]);
+    request["policy"]["spending"][0]["amount"]["money"] = json!("cad");
+    request["wealth_at"] = json!(["2028-06"]);
+    let history = request["household"]["history"].as_array_mut().unwrap();
+    let ira = json!({ "what": { "had": { "us": 1, "canada": 1 } }, "changes": [["ira", "stock fund", 20_000]] });
+    history[0]["events"].as_array_mut().unwrap().push(ira);
+    // In April 2028 both countries' returns for 2027 are due.
+    let mut april = history[1].clone();
+    april["month"] = json!("2028-04");
+    april["prices"]["cad"] = json!(730_000_000);
+    april["events"] = json!([]);
+    history.push(april.clone());
+    let whole = answer(&request)["cases"]["only"].clone();
+    let (today, whole) = (&whole["today"], &whole["lives"][0]);
+
+    let mut events = today["trades"].as_array().unwrap().clone();
+    let changes = |e: &Value| e["changes"].as_array().unwrap().clone();
+    let mut cash = Map::from([("usd".to_string(), 100_000), ("cad".to_string(), 0)]);
+    for change in events.iter().flat_map(changes).filter(|c| c[0] == "bank") {
+        let asset = change[1].as_str().unwrap().to_string();
+        *cash.entry(asset).or_default() += change[2].as_i64().unwrap();
+    }
+    let bills = today["bills"].as_array().unwrap();
+    let [tax, living] = &bills[..] else {
+        panic!("{today:#}")
+    };
+    assert_eq!(tax["what"], json!({ "tax": ["canada", 2027] }));
+    assert_eq!((&tax["short"], &living["short"]), (&json!(0), &json!(0)));
+    let [tax, living] = [tax, living].map(|b| b["got"].as_i64().unwrap());
+    assert_eq!((cash["usd"], cash["cad"]), (0, tax + living));
+
+    events.push(bank(json!({ "tax": ["canada", 2027] }), &[("cad", -tax)]));
+    events.push(bank(json!("other"), &[("cad", -living)]));
+    april["month"] = json!("2028-05");
+    let history = request["household"]["history"].as_array_mut().unwrap();
+    history[2]["events"] = json!(events);
+    history.push(april);
+    let rest = only(&request);
+    assert_eq!(
+        (&rest["wealth"], &rest["end"]),
+        (&whole["wealth"], &whole["end"])
+    );
+    assert!(rest["end"]["after_tax"].as_i64() > Some(0));
+    let of = |life: &Value, at: &str| life.pointer(at).unwrap().as_i64().unwrap();
+    let first = |at: &str| of(whole, at) - of(&rest, at);
+    assert_eq!(first("/spending/living/got"), living);
+    assert_eq!((first("/taxes/0"), first("/taxes/1")), (0, tax * 73 / 100));
+}
+
 // What it refuses.
 
 /// Every record's fields. The keys of the others are the caller's names.
@@ -433,7 +560,6 @@ fn what_makes_no_sense_is_refused() {
         json!([{ "first": 9, "count": u64::MAX }]),
         "fitted to",
     );
-    refused("/lives/count", json!(0), "no lives");
     refused("/wealth_at", json!(["2093-02"]), "not lived");
     refused(
         "/world/expected",

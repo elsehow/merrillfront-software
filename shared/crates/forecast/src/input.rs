@@ -60,7 +60,7 @@ pub struct Request {
     pub cases: Map<Map<Value>>,
 }
 
-/// So many lives, numbered from the first.
+/// So many lives, numbered from the first. None asks for `today` alone.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lives {
@@ -83,7 +83,7 @@ pub enum Schedule {
     Since(State, BTreeMap<u32, u64>),
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Money {
     Usd,
@@ -177,7 +177,7 @@ pub enum Arrives {
     Premiums(String),
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Item {
     Wages {
@@ -199,7 +199,7 @@ pub enum Item {
     QualifyingTopUp,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Country {
     Us,
@@ -364,7 +364,7 @@ pub struct Past {
     pub events: Vec<Event>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Event {
     pub what: Word,
@@ -372,7 +372,7 @@ pub struct Event {
     pub changes: Vec<(String, String, i64)>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Word {
     Received(Item, String),
